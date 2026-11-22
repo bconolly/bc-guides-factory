@@ -86,6 +86,8 @@ The guide's chapter 12 prompt also asks for a skill for each stage (intent inter
 
 ## Licences
 
+The template is licensed under the BC Guides Template Licence (see `LICENSE`). In short: if you bought it, use and modify it in your own and your clients' projects, and don't share or resell it.
+
 The vendored `security-audit` skill is from [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill), MIT licence, Cloudflare, Inc. It is vendored at commit `c1c8a8c` (see `template/.claude/skills/security-audit/SOURCE.md`). Do not edit it here. Update it by re-vendoring.
 
 The BC Guides logos are for BC Guides products. The guide itself is not in this repo.
