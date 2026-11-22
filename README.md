@@ -8,6 +8,12 @@ The agents, rules and CI I use to build software with AI. It follows the workflo
 
 It was first proven on [bc-gramcast](https://github.com/bconolly/bc-gramcast), a Reels and Shorts scheduler. The files here are the generic versions of the ones that project used.
 
+## About
+
+I'm Brenden Conolly, and I run BC Guides. I'm a 30-year IT veteran who specialises in high-performing teams. My guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production.
+
+This repo is the working harness behind my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). You can find the guide and my other guides in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
+
 ## What is in here
 
 ```
