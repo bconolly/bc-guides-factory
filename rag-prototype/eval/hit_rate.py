@@ -1,0 +1,70 @@
+"""Primary retrieval metric: hit rate @1/@3 and MRR@10 on the labelled query set.
+
+    python -m eval.hit_rate                      # hybrid, with lang filter
+    python -m eval.hit_rate --mode vector        # compare retrievers
+    python -m eval.hit_rate --no-lang-filter     # harder: search both languages
+    python -m eval.hit_rate --out eval/results/hybrid.json
+
+A query is a hit@k if ANY of its expected entry ids is in the top k.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+from pathlib import Path
+
+from rag import config
+from rag.search import search
+
+
+def load(path: Path) -> list[dict]:
+    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+
+
+def evaluate(queries: list[dict], mode: str, lang_filter: bool) -> dict:
+    rows = []
+    for q in queries:
+        hits = search(q["query"], k=10, lang=q["lang"] if lang_filter else None, mode=mode)
+        ids = [h.entry_id for h in hits]
+        rank = next((i + 1 for i, e in enumerate(ids) if e in q["expected"]), None)
+        rows.append({**q, "rank": rank, "top3": ids[:3]})
+
+    def summary(rs: list[dict]) -> dict:
+        n = len(rs)
+        return {
+            "n": n,
+            "hit@1": round(sum(r["rank"] == 1 for r in rs) / n, 3),
+            "hit@3": round(sum(bool(r["rank"]) and r["rank"] <= 3 for r in rs) / n, 3),
+            "mrr@10": round(statistics.fmean(1 / r["rank"] if r["rank"] else 0 for r in rs), 3),
+        }
+
+    return {
+        "mode": mode, "lang_filter": lang_filter, "embedder": config.EMBEDDER, "model": config.EMBED_MODEL,
+        "all": summary(rows),
+        "by_lang": {l: summary([r for r in rows if r["lang"] == l]) for l in sorted({r["lang"] for r in rows})},
+        "misses@3": [{"id": r["id"], "query": r["query"], "expected": r["expected"], "got": r["top3"]}
+                     for r in rows if not (r["rank"] and r["rank"] <= 3)],
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--set", default="eval/retrieval_eval.jsonl")
+    ap.add_argument("--mode", choices=["hybrid", "vector", "text"], default="hybrid")
+    ap.add_argument("--no-lang-filter", action="store_true")
+    ap.add_argument("--out")
+    a = ap.parse_args()
+    res = evaluate(load(Path(a.set)), a.mode, not a.no_lang_filter)
+    if config.EMBEDDER == "hash":
+        res["warning"] = "hash embedder: smoke test only, not a measure of retrieval quality"
+    text = json.dumps(res, indent=2)
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(text)
+    print(json.dumps({k: res[k] for k in ("mode", "lang_filter", "embedder", "all", "by_lang")}, indent=2))
+    print(f"{len(res['misses@3'])} misses at k=3 (see --out file for details)")
+
+
+if __name__ == "__main__":
+    main()

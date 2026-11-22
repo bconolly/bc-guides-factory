@@ -1,0 +1,25 @@
+task_id,stack,category,repo,base_commit,dir,status
+rust-01,rust,axum handler + extractor + error type,rust,TODO,tasks/rust-01,draft
+rust-02,rust,sqlx query with integration test,rust,TODO,tasks/rust-02,draft
+rust-03,rust,tokio task with cancellation,rust,TODO,tasks/rust-03,draft
+rust-04,rust,serde model with validation and unit tests,rust,TODO,tasks/rust-04,draft
+rust-05,rust,CLI subcommand with clap,rust,TODO,tasks/rust-05,draft
+rust-06,rust,refactor to a trait with mock in tests,rust,TODO,tasks/rust-06,draft
+rust-07,rust,TODO: your own Rust task,rust,TODO,tasks/rust-07,draft
+rust-08,rust,TODO: your own Rust task,rust,TODO,tasks/rust-08,draft
+rust-09,rust,TODO: your own Rust task,rust,TODO,tasks/rust-09,draft
+rust-10,rust,TODO: your own Rust task,rust,TODO,tasks/rust-10,draft
+rust-11,rust,TODO: your own Rust task,rust,TODO,tasks/rust-11,draft
+rust-12,rust,TODO: your own Rust task,rust,TODO,tasks/rust-12,draft
+react-01,react,shadcn Form + zod + error states,react,TODO,tasks/react-01,draft
+react-02,react,DataTable with sorting and paging,react,TODO,tasks/react-02,draft
+react-03,react,Dialog flow with optimistic update,react,TODO,tasks/react-03,draft
+react-04,react,custom hook with Vitest + RTL tests,react,TODO,tasks/react-04,draft
+react-05,react,TanStack Query list + detail,react,TODO,tasks/react-05,draft
+react-06,react,accessibility fix with a test that proves it,react,TODO,tasks/react-06,draft
+react-07,react,TODO: your own React task,react,TODO,tasks/react-07,draft
+react-08,react,TODO: your own React task,react,TODO,tasks/react-08,draft
+react-09,react,TODO: your own React task,react,TODO,tasks/react-09,draft
+react-10,react,TODO: your own React task,react,TODO,tasks/react-10,draft
+react-11,react,TODO: your own React task,react,TODO,tasks/react-11,draft
+react-12,react,TODO: your own React task,react,TODO,tasks/react-12,draft
