@@ -1,0 +1,29 @@
+name: Installer tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  bash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash tests/install_test.sh
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: PowerShell 7
+        shell: pwsh
+        run: pwsh -File tests/install.tests.ps1
+      - name: Windows PowerShell 5.1
+        shell: powershell
+        run: powershell -File tests/install.tests.ps1
