@@ -8,10 +8,18 @@ The agents, rules and CI I use to build software with AI. It follows the workflo
 
 It was first proven on [bc-gramcast](https://github.com/bconolly/bc-gramcast), a Reels and Shorts scheduler. The files here are the generic versions of the ones that project used.
 
+## About
+
+I'm Brenden Conolly, and I run BC Guides. I'm a 30-year IT veteran who specialises in high-performing teams. My guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production.
+
+This repo is the working harness behind my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). You can find the guide and my other guides in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
+
 ## What is in here
 
 ```
-template/                    Copy the contents of this folder into a new project
+install.sh                   Lightweight installer: copies template/, asks a few questions
+tests/install_test.sh        Tests for the installer (bash tests/install_test.sh)
+template/                    What the installer copies into a project
   CLAUDE.md                  The harness rules (always, never, agents)
   .claude/agents/            developer, code-reviewer, security-reviewer, judge
   .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
@@ -26,12 +34,14 @@ assets/brand/               BC Guides logos (horizontal and square, light and da
 
 ## How to use it in a new project
 
-1. Create the project repo and open it in Claude Code.
-2. Copy the contents of `template/` into the project root, keeping the dotfolders:
-   `cp -R path/to/bc-guides-factory/template/. .`
-3. Edit `CLAUDE.md`. The commands and the "domain crate" rule assume the default Rust stack. Change them if the project uses something else. Edit `.github/workflows/ci.yml` the same way (remove the `web` job if there is no front end).
-4. Start with the interview (below). Do not ask for code yet.
-5. Run the logo rule: every screen shows the BC Guides logo from `assets/brand/`.
+1. Create the project repo (or open an existing one) and clone this repo beside it.
+2. Run the installer from the project folder: `path/to/bc-guides-factory/install.sh`. You can also pass the project folder: `install.sh path/to/project`.
+3. The installer looks at the folder (stack, git, CI, `web/`, `wrangler.toml`), copies `template/` in without overwriting anything, and asks for the project name, purpose, stack, test and lint commands and deploy target. It records the answers in a `## Project` section of `CLAUDE.md`. If `CLAUDE.md` already exists it is kept, the template is saved as `CLAUDE.harness.md`, and the answers are printed for you to add by hand.
+4. For a non-Rust stack it skips `rust-toolchain.toml` and `ci.yml`. The "domain crate" rule in `CLAUDE.md` is written for the default Rust stack, so edit it if needed. Edit `ci.yml` too (remove the `web` job if there is no front end).
+5. Start with the interview (below). Do not ask for code yet.
+6. Every screen shows the BC Guides logo from `assets/brand/`.
+
+To do it by hand instead, copy `template/` into the project root: `cp -R path/to/bc-guides-factory/template/. .`
 
 Do not commit secrets. `.gitignore` covers `.env` files and `.dev.vars`, and `CLAUDE.md` says never to log tokens, API keys or presigned URLs.
 
@@ -75,6 +85,8 @@ The guide's chapter 12 prompt also asks for a skill for each stage (intent inter
 | [bc-guides-mods](https://github.com/bconolly/bc-guides-mods) | Claude Code mods, such as the tracker plugin. Public. |
 
 ## Licences
+
+The template is licensed under the BC Guides Template Licence (see `LICENSE`). In short: if you bought it, use and modify it in your own and your clients' projects, and don't share or resell it.
 
 The vendored `security-audit` skill is from [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill), MIT licence, Cloudflare, Inc. It is vendored at commit `c1c8a8c` (see `template/.claude/skills/security-audit/SOURCE.md`). Do not edit it here. Update it by re-vendoring.
 
