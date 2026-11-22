@@ -17,8 +17,9 @@ This repo is the working harness behind my guide, [Beyond Vibe Coding](https://p
 ## What is in here
 
 ```
-install.sh                   Lightweight installer: copies template/, asks a few questions
-tests/install_test.sh        Tests for the installer (bash tests/install_test.sh)
+install.sh                   Installer for macOS, Linux and WSL (bash)
+install.ps1                  Installer for Windows (PowerShell)
+tests/                       Installer tests (install_test.sh and install.tests.ps1)
 template/                    What the installer copies into a project
   CLAUDE.md                  The harness rules (always, never, agents)
   .claude/agents/            developer, code-reviewer, security-reviewer, judge
@@ -35,13 +36,17 @@ assets/brand/               BC Guides logos (horizontal and square, light and da
 ## How to use it in a new project
 
 1. Create the project repo (or open an existing one) and clone this repo beside it.
-2. Run the installer from the project folder: `path/to/bc-guides-factory/install.sh`. You can also pass the project folder: `install.sh path/to/project`.
+2. Run the installer for your system. It works on the current folder, or pass the project folder.
+   - macOS, Linux or WSL: `path/to/bc-guides-factory/install.sh` (or `install.sh path/to/project`)
+   - Windows (PowerShell): `path\to\bc-guides-factory\install.ps1` (or `install.ps1 -Target path\to\project`). If PowerShell blocks the script, run `powershell -ExecutionPolicy Bypass -File path\to\bc-guides-factory\install.ps1` for that one run.
 3. The installer looks at the folder (stack, git, CI, `web/`, `wrangler.toml`), copies `template/` in without overwriting anything, and asks for the project name, purpose, stack, test and lint commands and deploy target. It records the answers in a `## Project` section of `CLAUDE.md`. If `CLAUDE.md` already exists it is kept, the template is saved as `CLAUDE.harness.md`, and the answers are printed for you to add by hand.
 4. For a non-Rust stack it skips `rust-toolchain.toml` and `ci.yml`. The "domain crate" rule in `CLAUDE.md` is written for the default Rust stack, so edit it if needed. Edit `ci.yml` too (remove the `web` job if there is no front end).
 5. Start with the interview (below). Do not ask for code yet.
 6. Every screen shows the BC Guides logo from `assets/brand/`.
 
-To do it by hand instead, copy `template/` into the project root: `cp -R path/to/bc-guides-factory/template/. .`
+To do it by hand instead, copy the contents of `template/` into the project root, keeping the dotfolders. On macOS, Linux or WSL: `cp -R path/to/bc-guides-factory/template/. .`. On Windows: `Copy-Item -Recurse -Force path\to\bc-guides-factory\template\* .` in PowerShell (the `-Force` also copies the dotfiles, but it overwrites existing files, so use it on a fresh project).
+
+The tests run in GitHub Actions on Ubuntu (bash) and Windows (PowerShell 7 and Windows PowerShell 5.1). Locally: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`.
 
 Do not commit secrets. `.gitignore` covers `.env` files and `.dev.vars`, and `CLAUDE.md` says never to log tokens, API keys or presigned URLs.
 
