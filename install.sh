@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Lightweight installer for the BC Guides harness.
+# Usage: ./install.sh [target-dir]    (default: current directory)
+# Copies template/ into the target without overwriting anything, looks at the
+# codebase, asks a few questions and records the answers in CLAUDE.md.
+set -eu
+
+SRC="$(cd "$(dirname "$0")" && pwd)/template"
+TARGET="${1:-.}"
+[ -d "$TARGET" ] || { echo "Target folder not found: $TARGET" >&2; exit 1; }
+TARGET="$(cd "$TARGET" && pwd)"
+
+# --- Discovery (read-only) ---
+stack="Rust"; test_cmd="cargo nextest run --workspace"; lint_cmd="cargo clippy --workspace --all-targets -- -D warnings"
+if [ -f "$TARGET/Cargo.toml" ]; then :
+elif [ -f "$TARGET/package.json" ]; then stack="Node"; test_cmd="npm test"; lint_cmd="npm run lint"
+elif [ -f "$TARGET/pyproject.toml" ] || [ -f "$TARGET/requirements.txt" ]; then stack="Python"; test_cmd="pytest"; lint_cmd="ruff check ."
+elif [ -f "$TARGET/go.mod" ]; then stack="Go"; test_cmd="go test ./..."; lint_cmd="go vet ./..."
+fi
+found=""
+[ -d "$TARGET/.git" ] && found="$found git"
+[ -d "$TARGET/web" ] && found="$found web/"
+[ -f "$TARGET/wrangler.toml" ] && found="$found wrangler.toml"
+[ -d "$TARGET/.github/workflows" ] && found="$found CI"
+echo "Looking at $TARGET"
+echo "  Detected stack: $stack"
+echo "  Also found:${found:- nothing else}"
+
+# --- Copy without overwriting ---
+copied=0; kept=0
+while IFS= read -r -d '' f; do
+  rel="${f#"$SRC"/}"
+  if [ "$stack" != "Rust" ]; then
+    case "$rel" in rust-toolchain.toml|.github/workflows/ci.yml) echo "  skipped $rel (Rust only)"; continue;; esac
+  fi
+  dest="$TARGET/$rel"
+  if [ "$rel" = "CLAUDE.md" ] && [ -e "$dest" ]; then
+    cp "$f" "$TARGET/CLAUDE.harness.md"; echo "  kept your CLAUDE.md, saved template as CLAUDE.harness.md (merge it by hand)"; kept=$((kept+1)); continue
+  fi
+  if [ -e "$dest" ]; then echo "  kept existing $rel"; kept=$((kept+1)); continue; fi
+  mkdir -p "$(dirname "$dest")"; cp "$f" "$dest"; copied=$((copied+1))
+done < <(find "$SRC" -type f -print0)
+echo "Copied $copied files, kept $kept existing."
+
+# --- Questions ---
+ask() { local a=""; read -r -p "$1 [$2]: " a || true; printf '%s' "${a:-$2}"; }
+echo; echo "A few questions to fill in CLAUDE.md (Enter accepts the default)."
+name="$(ask 'Project name' "$(basename "$TARGET")")"
+purpose="$(ask 'One line: what does it do and for whom' 'to be filled in')"
+stack="$(ask 'Stack' "$stack")"
+test_cmd="$(ask 'Test command' "$test_cmd")"
+lint_cmd="$(ask 'Lint command' "$lint_cmd")"
+deploy="$(ask 'Where does it deploy' 'not decided')"
+
+# --- Record answers ---
+block="$(printf '\n## Project\n- Name: %s\n- Purpose: %s\n- Stack: %s\n- Test command: %s\n- Lint command: %s\n- Deploy: %s\n- The commands above override the default Rust commands in "Always".\n' \
+  "$name" "$purpose" "$stack" "$test_cmd" "$lint_cmd" "$deploy")"
+if [ -f "$TARGET/CLAUDE.harness.md" ] || [ ! -f "$TARGET/CLAUDE.md" ]; then
+  echo "Your CLAUDE.md was kept, so add this to it by hand:"; printf '%s\n' "$block"
+elif ! grep -q '^## Project$' "$TARGET/CLAUDE.md"; then
+  printf '%s\n' "$block" >> "$TARGET/CLAUDE.md"; echo "Recorded answers in CLAUDE.md."
+fi
+echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Tests for install.sh. Run: bash tests/install_test.sh
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+pass=0; fail=0
+check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+new() { mktemp -d; }
+
+# 1. Empty dir: copies template, defaults to Rust, writes answers into CLAUDE.md
+d=$(new)
+printf 'My App\nA test app\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "copies agents" "[ -f $d/.claude/agents/developer.md ]"
+check "copies security skill" "[ -f $d/.claude/skills/security-audit/SKILL.md ]"
+check "copies rust toolchain on empty dir" "[ -f $d/rust-toolchain.toml ]"
+check "writes project name" "grep -q 'Name: My App' $d/CLAUDE.md"
+check "writes purpose" "grep -q 'Purpose: A test app' $d/CLAUDE.md"
+check "default stack is Rust" "grep -q 'Stack: Rust' $d/CLAUDE.md"
+
+# 2. Node project: detects Node, skips Rust-only files
+d=$(new); echo '{"name":"x"}' > "$d/package.json"
+printf 'Web\nSite\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "detects Node" "grep -q 'Stack: Node' $d/CLAUDE.md"
+check "skips rust-toolchain for Node" "[ ! -f $d/rust-toolchain.toml ]"
+check "skips ci.yml for Node" "[ ! -f $d/.github/workflows/ci.yml ]"
+check "still copies agents for Node" "[ -f $d/.claude/agents/code-reviewer.md ]"
+
+# 3. Never overwrites: existing CLAUDE.md is kept, template saved beside it
+d=$(new); echo "mine" > "$d/CLAUDE.md"
+printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "keeps existing CLAUDE.md" "[ \"\$(cat $d/CLAUDE.md)\" = mine ]"
+check "saves template as CLAUDE.harness.md" "[ -f $d/CLAUDE.harness.md ]"
+
+# 4. Existing agent file is not overwritten
+d=$(new); mkdir -p "$d/.claude/agents"; echo "custom" > "$d/.claude/agents/developer.md"
+printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "keeps existing agent file" "[ \"\$(cat $d/.claude/agents/developer.md)\" = custom ]"
+
+# 5. Missing target dir is rejected
+check "rejects missing dir" "! bash $ROOT/install.sh /nonexistent/xyz </dev/null >/dev/null 2>&1"
+
+echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
