@@ -1,1 +1,81 @@
+<p align="center">
+  <img src="assets/brand/BC-Guides-logo-h-light.png" alt="BC Guides" width="360">
+</p>
+
 # bc-guides-factory
+
+The agents, rules and CI I use to build software with AI. It follows the workflow in my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and the harness is ready to use.
+
+It was first proven on [bc-gramcast](https://github.com/bconolly/bc-gramcast), a Reels and Shorts scheduler. The files here are the generic versions of the ones that project used.
+
+## What is in here
+
+```
+template/                    Copy the contents of this folder into a new project
+  CLAUDE.md                  The harness rules (always, never, agents)
+  .claude/agents/            developer, code-reviewer, security-reviewer, judge
+  .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
+  .github/workflows/ci.yml   CI for a Rust backend plus a web front end
+  rust-toolchain.toml        Pins the Rust toolchain
+  .gitignore                 Keeps build output, .env files and .dev.vars out of git
+docs/
+  stride-table.md           STRIDE threat table to fill in before the plan is approved
+  evals.md                  Basic evals, one row per approved learning
+assets/brand/               BC Guides logos (horizontal and square, light and dark)
+```
+
+## How to use it in a new project
+
+1. Create the project repo and open it in Claude Code.
+2. Copy the contents of `template/` into the project root, keeping the dotfolders:
+   `cp -R path/to/bc-guides-factory/template/. .`
+3. Edit `CLAUDE.md`. The commands and the "domain crate" rule assume the default Rust stack. Change them if the project uses something else. Edit `.github/workflows/ci.yml` the same way (remove the `web` job if there is no front end).
+4. Start with the interview (below). Do not ask for code yet.
+5. Run the logo rule: every screen shows the BC Guides logo from `assets/brand/`.
+
+Do not commit secrets. `.gitignore` covers `.env` files and `.dev.vars`, and `CLAUDE.md` says never to log tokens, API keys or presigned URLs.
+
+## The workflow
+
+Plan first, then build and check.
+
+1. **Interview.** The AI interviews you to frame the intent. No code.
+2. **UX, then architecture.** Mockups become goals and acceptance criteria. Architecture follows DDD, vertical slices and SOLID, with ACID transactions wherever there is a data store.
+3. **Security, cost and CI.** Authentication, authorisation and roles are answered up front. Fill in `docs/stride-table.md` for each trust boundary.
+4. **Plan approval.** Nothing is built until you approve the plan.
+5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Linter on every edit, task tests on every task, all tests when a slice is done.
+6. **Review on a different model.** The reviewers run on a different model from the developer.
+7. **Three-turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner.
+
+Any failed check goes back to the developer.
+
+## Agents
+
+| Agent | Model | Job |
+|---|---|---|
+| `developer` | Sonnet | Builds one task, test first. Writes all the code. |
+| `code-reviewer` | Opus | Reviews every change for correctness, design and `CLAUDE.md` rules. At most 8 findings per turn. |
+| `security-reviewer` | Opus | Reviews every change with the security-audit skill in guidance mode. Separates confirmed findings from ones that need validation. |
+| `judge` | Opus | Optional. Scores a finished slice against the acceptance criteria. |
+
+The models are set in each agent's frontmatter. Keep the reviewers on a different model from the developer.
+
+## What is not in here yet
+
+The guide's chapter 12 prompt also asks for a skill for each stage (intent interview, UX, architecture, security, plan approval and TDD) and for hooks where they are needed. I have not built those yet, so they are not in this repo.
+
+## Related repos
+
+| Repo | Role |
+|---|---|
+| [bc-gramcast](https://github.com/bconolly/bc-gramcast) | The worked example. Public, MIT. |
+| [bc-guides-skills](https://github.com/bconolly/bc-guides-skills) | My own skills, such as `bc-guides-brand`. Private. Skills live there, not here. |
+| [bc-guides](https://github.com/bconolly/bc-guides) | The guides. Private. |
+| [bc-guides-hq](https://github.com/bconolly/bc-guides-hq) | The home repo that points at the others. Private. |
+| [bc-guides-mods](https://github.com/bconolly/bc-guides-mods) | Claude Code mods, such as the tracker plugin. Public. |
+
+## Licences
+
+The vendored `security-audit` skill is from [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill), MIT licence, Cloudflare, Inc. It is vendored at commit `c1c8a8c` (see `template/.claude/skills/security-audit/SOURCE.md`). Do not edit it here. Update it by re-vendoring.
+
+The BC Guides logos are for BC Guides products. The guide itself is not in this repo.
