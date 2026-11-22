@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "snippets": {
+      "command": "uv",
+      "args": ["run", "--directory", "${RAG_PROTOTYPE_DIR}", "python", "-m", "rag.mcp_server"],
+      "env": {
+        "RAG_DATABASE_URL": "postgresql://rag:rag@localhost:5433/rag",
+        "OLLAMA_URL": "http://localhost:11434",
+        "RAG_MCP_LOG": "${RAG_MCP_LOG}"
+      }
+    }
+  }
+}

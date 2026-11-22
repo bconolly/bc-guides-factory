@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+verify/rust/target/
+verify/react/node_modules/
+verify/react/src/library/
+experiment/work/
+experiment/runs/*
+!experiment/runs/.gitkeep
+eval/results/

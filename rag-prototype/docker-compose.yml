@@ -1,0 +1,34 @@
+# Local RAG stack: Postgres 17 + pgvector, and Ollama for embeddings.
+# Start:  docker compose up -d
+# Model:  docker compose exec ollama ollama pull nomic-embed-text
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: rag
+      POSTGRES_DB: rag
+    ports:
+      - "5433:5432"   # 5433 on the host to avoid clashing with a local Postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro   # runs 001_schema.sql on first start only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    # On macOS, Docker cannot use the Apple GPU. Running Ollama natively
+    # (brew install ollama) is faster; if you do, delete this service and
+    # leave OLLAMA_URL at http://localhost:11434.
+
+volumes:
+  pgdata:
+  ollama:

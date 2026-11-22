@@ -1,0 +1,60 @@
+{"id": "q001", "query": "return a 404 JSON error from an axum handler when the record is missing", "lang": "rust", "expected": ["rust-axum-handler-apperror"]}
+{"id": "q002", "query": "custom error type that implements IntoResponse for axum", "lang": "rust", "expected": ["rust-axum-handler-apperror"]}
+{"id": "q003", "query": "test an axum router without starting a server using oneshot", "lang": "rust", "expected": ["rust-axum-handler-apperror"]}
+{"id": "q004", "query": "POST endpoint that validates the json body and returns 201 created", "lang": "rust", "expected": ["rust-axum-handler-apperror"]}
+{"id": "q005", "query": "should I use anyhow or thiserror in a library crate", "lang": "rust", "expected": ["rust-thiserror-lib-anyhow-bin"]}
+{"id": "q006", "query": "add context to an io error so the message says which file failed", "lang": "rust", "expected": ["rust-thiserror-lib-anyhow-bin"]}
+{"id": "q007", "query": "error enum with #[from] conversions for ParseIntError and io::Error", "lang": "rust", "expected": ["rust-thiserror-lib-anyhow-bin"]}
+{"id": "q008", "query": "sqlx query_as with FromRow struct for postgres", "lang": "rust", "expected": ["rust-sqlx-query-as-repo"]}
+{"id": "q009", "query": "integration test against a real postgres database with a fresh db per test", "lang": "rust", "expected": ["rust-sqlx-query-as-repo"]}
+{"id": "q010", "query": "insert a row and get the generated id back with RETURNING in sqlx", "lang": "rust", "expected": ["rust-sqlx-query-as-repo"]}
+{"id": "q011", "query": "check whether an UPDATE matched any row (rows_affected)", "lang": "rust", "expected": ["rust-sqlx-query-as-repo"]}
+{"id": "q012", "query": "graceful shutdown of a background tokio task", "lang": "rust", "expected": ["rust-tokio-cancellation-token"]}
+{"id": "q013", "query": "CancellationToken with tokio::select! loop", "lang": "rust", "expected": ["rust-tokio-cancellation-token"]}
+{"id": "q014", "query": "test code that uses tokio intervals without waiting in real time", "lang": "rust", "expected": ["rust-tokio-cancellation-token"]}
+{"id": "q015", "query": "run at most 4 async requests at the same time", "lang": "rust", "expected": ["rust-tokio-joinset-bounded"]}
+{"id": "q016", "query": "JoinSet with a Semaphore to limit concurrency", "lang": "rust", "expected": ["rust-tokio-joinset-bounded"]}
+{"id": "q017", "query": "spawn many tokio tasks and collect results in the original order", "lang": "rust", "expected": ["rust-tokio-joinset-bounded"]}
+{"id": "q018", "query": "validate an email field while deserialising JSON with serde", "lang": "rust", "expected": ["rust-serde-validated-newtype"]}
+{"id": "q019", "query": "reject unknown fields in a serde struct", "lang": "rust", "expected": ["rust-serde-validated-newtype"]}
+{"id": "q020", "query": "serde try_from newtype for a range-checked number", "lang": "rust", "expected": ["rust-serde-validated-newtype"]}
+{"id": "q021", "query": "camelCase JSON field names with a default for a missing bool", "lang": "rust", "expected": ["rust-serde-validated-newtype"]}
+{"id": "q022", "query": "add a subcommand to a clap derive CLI", "lang": "rust", "expected": ["rust-clap-derive-subcommands"]}
+{"id": "q023", "query": "repeatable --tag flag and -vvv verbosity count in clap", "lang": "rust", "expected": ["rust-clap-derive-subcommands"]}
+{"id": "q024", "query": "unit test command line argument parsing", "lang": "rust", "expected": ["rust-clap-derive-subcommands"]}
+{"id": "q025", "query": "make a service that sends email testable without hitting smtp", "lang": "rust", "expected": ["rust-trait-fake-for-tests"]}
+{"id": "q026", "query": "hand written mock for a trait that records calls", "lang": "rust", "expected": ["rust-trait-fake-for-tests"]}
+{"id": "q027", "query": "refactor a concrete dependency into a trait so tests can swap it", "lang": "rust", "expected": ["rust-trait-fake-for-tests"]}
+{"id": "q028", "query": "table driven tests for a parser in rust", "lang": "rust", "expected": ["rust-table-driven-tests"]}
+{"id": "q029", "query": "test many input cases in one test with a helpful failure message", "lang": "rust", "expected": ["rust-table-driven-tests"]}
+{"id": "q030", "query": "rust test function that returns Result so I can use the question mark", "lang": "rust", "expected": ["rust-table-driven-tests"]}
+{"id": "q031", "query": "load config from environment variables with defaults", "lang": "rust", "expected": ["rust-config-from-env"]}
+{"id": "q032", "query": "test env var config without std::env::set_var", "lang": "rust", "expected": ["rust-config-from-env"]}
+{"id": "q033", "query": "required DATABASE_URL and optional PORT parsing", "lang": "rust", "expected": ["rust-config-from-env"]}
+{"id": "q034", "query": "shadcn form with zod validation", "lang": "ts", "expected": ["react-shadcn-form-zod"]}
+{"id": "q035", "query": "show server side validation errors on the right form field with react-hook-form setError", "lang": "ts", "expected": ["react-shadcn-form-zod"]}
+{"id": "q036", "query": "disable the submit button while the form is submitting", "lang": "ts", "expected": ["react-shadcn-form-zod"]}
+{"id": "q037", "query": "test a react-hook-form form with user-event typing and submit", "lang": "ts", "expected": ["react-shadcn-form-zod-test"]}
+{"id": "q038", "query": "assert a zod validation message appears after clicking save", "lang": "ts", "expected": ["react-shadcn-form-zod-test", "react-shadcn-form-zod"]}
+{"id": "q039", "query": "shadcn data table with sorting and pagination", "lang": "ts", "expected": ["react-tanstack-datatable"]}
+{"id": "q040", "query": "useReactTable getSortedRowModel getPaginationRowModel example", "lang": "ts", "expected": ["react-tanstack-datatable"]}
+{"id": "q041", "query": "table empty state No results row", "lang": "ts", "expected": ["react-tanstack-datatable"]}
+{"id": "q042", "query": "test clicking a column header sorts the table rows", "lang": "ts", "expected": ["react-tanstack-datatable-test"]}
+{"id": "q043", "query": "tanstack query list and detail view", "lang": "ts", "expected": ["react-query-list-detail"]}
+{"id": "q044", "query": "query key factory for consistent invalidation", "lang": "ts", "expected": ["react-query-list-detail"]}
+{"id": "q045", "query": "useQuery that only runs when an id is selected (enabled option)", "lang": "ts", "expected": ["react-query-list-detail"]}
+{"id": "q046", "query": "render a component that uses useQuery in a test with QueryClientProvider", "lang": "ts", "expected": ["react-query-test-wrapper"]}
+{"id": "q047", "query": "turn off retries in tests so the error state shows straight away", "lang": "ts", "expected": ["react-query-test-wrapper"]}
+{"id": "q048", "query": "optimistic update with useMutation and rollback on error", "lang": "ts", "expected": ["react-dialog-optimistic-rename"]}
+{"id": "q049", "query": "edit dialog that saves with a mutation and closes", "lang": "ts", "expected": ["react-dialog-optimistic-rename"]}
+{"id": "q050", "query": "test that the cache updates before the server responds and rolls back on failure", "lang": "ts", "expected": ["react-optimistic-update-test"]}
+{"id": "q051", "query": "debounce a search input value in react", "lang": "ts", "expected": ["react-use-debounced-value"]}
+{"id": "q052", "query": "test a custom hook with fake timers", "lang": "ts", "expected": ["react-hook-test-fake-timers"]}
+{"id": "q053", "query": "renderHook rerender with new props", "lang": "ts", "expected": ["react-hook-test-fake-timers"]}
+{"id": "q054", "query": "icon only button needs an accessible label", "lang": "ts", "expected": ["react-a11y-icon-button"]}
+{"id": "q055", "query": "toggle button with aria-pressed", "lang": "ts", "expected": ["react-a11y-icon-button", "react-a11y-test"]}
+{"id": "q056", "query": "write a test that proves the button has an accessible name", "lang": "ts", "expected": ["react-a11y-test"]}
+{"id": "q057", "query": "how should I type props and merge className in a new component", "lang": "ts", "expected": ["react-component-conventions"]}
+{"id": "q058", "query": "do I still need forwardRef in react 19", "lang": "ts", "expected": ["react-component-conventions"]}
+{"id": "q059", "query": "toBeInTheDocument is not a function in vitest", "lang": "ts", "expected": ["react-vitest-setup"]}
+{"id": "q060", "query": "jsdom missing ResizeObserver when testing radix dialog", "lang": "ts", "expected": ["react-vitest-setup"]}

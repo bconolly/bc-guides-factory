@@ -1,0 +1,11 @@
+# Arm C: 10 entries pasted into CLAUDE.md. Edit before the first run, then freeze.
+rust-axum-handler-apperror
+rust-sqlx-query-as-repo
+rust-tokio-cancellation-token
+rust-serde-validated-newtype
+rust-trait-fake-for-tests
+react-shadcn-form-zod
+react-tanstack-datatable
+react-dialog-optimistic-rename
+react-query-test-wrapper
+react-vitest-setup
