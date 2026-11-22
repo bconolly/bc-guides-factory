@@ -19,6 +19,7 @@ experiment from the spec (22/11/2026) to test whether it actually cuts cost.
 ## Layout
 
 ```
+scripts/                  one-command wrappers (setup, verify, ingest, search, eval, experiment, down, run-all)
 docker-compose.yml        Postgres 17 + pgvector, Ollama
 sql/001_schema.sql        entries + chunks, HNSW (cosine) + GIN full-text
 rag/                      chunking (tree-sitter), embed (Ollama), ingest, search (RRF), mcp_server
@@ -31,7 +32,44 @@ eval/giskard_eval.py      Giskard v3 checks: deterministic top-3 check + optiona
 experiment/               tasks.csv, task template, arms A/B/C, run.py, analyse.py
 ```
 
-## Run it
+## Quick start (scripts)
+
+Needs Docker, [uv](https://docs.astral.sh/uv/), Python 3.12+, curl, and for verification
+cargo and Node 20+. The scripts are bash (macOS, Linux, or WSL/Git Bash on Windows). Each
+one checks what it needs first and stops with a message saying what to do. All are safe to
+re-run. Settings can go in an optional `.env` file here (git-ignored).
+
+```bash
+scripts/run-all.sh                 # setup + verify + ingest + smoke search + eval (all free)
+SKIP_VERIFY=1 scripts/run-all.sh   # same, without the cargo/npm library tests
+scripts/run-all.sh --eval          # also installs Giskard
+```
+
+| Script | What it does |
+|---|---|
+| `scripts/setup.sh [--eval]` | Starts Postgres (and Ollama in Docker unless it already runs natively), waits for both, pulls `nomic-embed-text` if missing, runs `uv sync`. |
+| `scripts/verify.sh [rust\|react]` | Runs each library entry's own tests and updates `library/verified.json`. |
+| `scripts/ingest.sh [--prune\|--force]` | Loads `library/` into Postgres. Unchanged files are skipped. |
+| `scripts/search.sh "<query>" [--lang rust\|ts] [--mode text] ...` | Command-line search. |
+| `scripts/eval.sh` | Hit rate for text, vector and hybrid, the no-language-filter variant, and Giskard checks. The LLM judge runs only if `ANTHROPIC_API_KEY` and `RAG_JUDGE_MODEL` are set (`RAG_JUDGE_LIMIT`, default 10). Output in `eval/results/`. |
+| `scripts/mcp-add.sh` | Run it from your project folder: registers the `snippets` MCP server with Claude Code there. |
+| `scripts/experiment.sh plan\|pilot\|full <model-id>` | The paid 3-arm experiment. Checks `repos.env`, ready tasks and an ingested library first, rebuilds arm C, then runs. `pilot` is 3 tasks x 3 arms x 1 rep (`PILOT_TASKS=a,b,c` to change). |
+| `scripts/experiment.sh analyse` | Summarises `experiment/runs/results.csv`. |
+| `scripts/down.sh [--wipe]` | Stops the containers. `--wipe` also deletes the database and model volumes. |
+
+`run-all.sh` never runs the experiment, because that uses real Claude Code runs and costs money.
+
+**What was tested (22/11/2026, cloud sandbox):** `ingest`, `search`, `eval` (with Giskard
+deterministic checks), `verify` (10 Rust, 13 React entries passed), `mcp-add` (server showed
+as connected in `claude mcp get`) and `experiment.sh plan` ran against Postgres 16 +
+pgvector with `RAG_EMBEDDER=hash`, plus every error path for missing prerequisites.
+**Not tested:** `setup.sh` and `down.sh` end to end (Docker Hub rate-limited the pgvector
+image and the Ollama model registry was blocked), real `nomic-embed-text` embeddings,
+`experiment.sh pilot`/`full` with real Claude Code, and the Giskard LLM judge.
+
+The manual steps below are what the scripts run.
+
+## Run it (manual steps)
 
 Needs Docker, [uv](https://docs.astral.sh/uv/), Python 3.12+, and for verification
 cargo and Node 20+.

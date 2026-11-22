@@ -7,3 +7,4 @@ experiment/work/
 experiment/runs/*
 !experiment/runs/.gitkeep
 eval/results/
+.env
