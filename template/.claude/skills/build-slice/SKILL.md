@@ -11,11 +11,11 @@ This skill runs the build loop and owns the review turn count, because a subagen
 1. Check that `docs/plan/APPROVED` exists. Stop and say so if it does not.
 2. For each task of the slice in `docs/plan/plan.md`, in order:
    - Record the base ref (`git rev-parse HEAD`) and keep it for every turn of this task. Call `developer` with the task id.
-   - Add the row `| T1 | built | 0 | |` to `docs/plan/progress.md`.
+   - Add the row `| <task id> | built | 0 | |` to `docs/plan/progress.md`.
    - Call `code-reviewer` and `security-reviewer` in the same message with the task id, the base ref and turn 1.
-   - Set the row to `reviewed`, with the turn and both verdicts: `| T1 | reviewed | 1 | code: CHANGES, sec: PASS |`.
+   - Set the row to `reviewed`, with the turn and both verdicts: `| <task id> | reviewed | 1 | code: CHANGES, sec: PASS |`.
    - If both ended with `VERDICT: PASS`, set the row to `done`.
-   - If either ended with `VERDICT: CHANGES`, call `developer` with the findings and set the row back to `built`. Then call the reviewers again with the next turn number and the earlier findings, and set the row to `reviewed` again.
+   - If either ended with `VERDICT: CHANGES` and the turn is below 3, call `developer` with the findings and set the row back to `built`. Then call the reviewers again with the next turn number and the earlier findings, and set the row to `reviewed` again.
    - The Stop hook blocks while any row is `built`, so a row is `built` only between a developer call and its review.
 3. After turn 3 with a `VERDICT: CHANGES`, leave the row `reviewed` and stop. Tell the owner what is still open and what will be tightened, and wait. Never start a turn 4 without an owner message.
 4. When every task is done, call `developer` to run all tests.

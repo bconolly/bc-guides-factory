@@ -95,9 +95,9 @@ check "format.sh ignores a rust file outside the project" fmt_outside
 rm -rf "$O"
 # Edition comes from the nearest Cargo.toml, so edition 2024 style is used for a 2024 member crate.
 mkdir -p "$F/crates/m/src"; printf '[package]\nname="m"\nedition = "2024"\n' > "$F/crates/m/Cargo.toml"
-printf 'use b::x;\nuse a::y;\nfn   f( ){}\n' > "$F/crates/m/src/lib.rs"
+printf 'use std::{io, Read as R, alpha};\nfn   f( ){}\n' > "$F/crates/m/src/lib.rs"
 fmt "$F/crates/m/src/lib.rs"
-check "format.sh uses the nearest Cargo.toml edition" grep -q '^fn f() {}' "$F/crates/m/src/lib.rs"
+check "format.sh uses the nearest Cargo.toml edition" grep -q '^use std::{Read as R, alpha, io};' "$F/crates/m/src/lib.rs"
 printf 'mod child;\nfn   f( ){}\n' > "$F/crates/m/src/other.rs"; printf 'fn   child( ){}\n' > "$F/crates/m/src/child.rs"
 fmt "$F/crates/m/src/other.rs"
 check "format.sh does not rewrite child modules" grep -q 'fn   child' "$F/crates/m/src/child.rs"
