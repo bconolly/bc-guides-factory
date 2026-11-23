@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -41,12 +42,25 @@ class Entry:
         return hashlib.sha256((meta + self.code).encode()).hexdigest()
 
 
+def _reject_unquoted_hash(path: Path, header_lines: list[str]) -> None:
+    """YAML treats ' #' in an unquoted value as the start of a comment, so
+    `title: Tests in a #[cfg(test)] module` silently loads as `Tests in a`.
+    Fail loudly for the free-text fields instead of ingesting a truncated one."""
+    for raw in header_lines:
+        line = raw.removeprefix("//").removeprefix(" ")
+        m = re.match(r"(title|when_to_use):\s*(\S.*)$", line)
+        if m and m.group(2)[0] not in "\"'|>" and " #" in m.group(2):
+            raise ValueError(f"{path}: {m.group(1)} contains ' #' but is not quoted, so YAML would cut it "
+                             f"off at the '#'. Wrap the value in double quotes.")
+
+
 def parse_entry(path: Path, verified: dict[str, str] | None = None) -> Entry:
     lines = path.read_text().splitlines()
     if not lines or lines[0].strip() != "// ---":
         raise ValueError(f"{path}: missing '// ---' metadata header")
     end = next(i for i in range(1, len(lines)) if lines[i].strip() == "// ---")
     header = "\n".join(l.removeprefix("//").removeprefix(" ") for l in lines[1:end])
+    _reject_unquoted_hash(path, lines[1:end])
     meta = yaml.safe_load(header) or {}
     missing = [k for k in REQUIRED if k not in meta]
     if missing:

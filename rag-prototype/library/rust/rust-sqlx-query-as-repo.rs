@@ -2,8 +2,8 @@
 // id: rust-sqlx-query-as-repo
 // kind: snippet
 // framework: [sqlx, tokio, postgres]
-// title: sqlx Postgres repository with query_as, FromRow and a #[sqlx::test] integration test
-// when_to_use: Writing a small data-access layer over Postgres with sqlx - insert with RETURNING, list with a filter, update and check rows_affected - plus an integration test that gets a fresh test database per test via #[sqlx::test]. Uses runtime-checked queries, so it compiles without DATABASE_URL.
+// title: "sqlx Postgres repository with query_as, FromRow and a #[sqlx::test] integration test"
+// when_to_use: 'Writing a small data-access layer over Postgres with sqlx - insert with RETURNING, list with a filter, update and check rows_affected - plus an integration test that gets a fresh test database per test via #[sqlx::test]. Uses runtime-checked queries, so it compiles without DATABASE_URL.'
 // deps: {sqlx: "0.8 (runtime-tokio, postgres, macros, migrate)", tokio: "1"}
 // ---
 use sqlx::PgPool;

@@ -2,7 +2,7 @@
 // id: rust-table-driven-tests
 // kind: test_pattern
 // framework: [std]
-// title: Table-driven unit tests in a #[cfg(test)] module, with Result-returning tests
+// title: "Table-driven unit tests in a #[cfg(test)] module, with Result-returning tests"
 // when_to_use: Writing unit tests for a pure function with many input cases (parsers, formatters, validators). One table of (input, expected) cases looped with a labelled assert, separate tables for error cases, and tests that return Result so ? works.
 // deps: {}
 // ---

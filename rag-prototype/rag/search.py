@@ -35,6 +35,7 @@ class Hit:
     score: float
     vec_rank: int | None
     text_rank: int | None
+    vec_sim: float | None = None   # cosine similarity of the best vector candidate, if any
 
 
 def to_or_tsquery(q: str) -> str:
@@ -43,8 +44,16 @@ def to_or_tsquery(q: str) -> str:
     return " | ".join(dict.fromkeys(toks))
 
 
+def query_terms(q: str) -> list[str]:
+    return to_or_tsquery(q).split(" | ") if to_or_tsquery(q) else []
+
+
 def search(query: str, k: int = 3, lang: str | None = None, kind: str | None = None,
-           framework: str | None = None, mode: str = "hybrid") -> list[Hit]:
+           framework: str | None = None, mode: str = "hybrid",
+           min_vec_sim: float | None = None) -> list[Hit]:
+    """Hybrid search. A hit is dropped unless it matched >= config.MIN_TEXT_TERMS distinct query
+    terms or its cosine similarity is >= min_vec_sim (default config.MIN_VECTOR_SIM)."""
+    min_sim = config.MIN_VECTOR_SIM if min_vec_sim is None else min_vec_sim
     where, params = ["TRUE"], {}
     if lang:
         where.append("e.lang = %(lang)s"); params["lang"] = lang
@@ -56,7 +65,8 @@ def search(query: str, k: int = 3, lang: str | None = None, kind: str | None = N
     use_vec, use_text = mode in ("hybrid", "vector"), mode in ("hybrid", "text")
     params |= {"n": CANDIDATES, "rrf": RRF_K,
                "qv": embed_query(query) if use_vec else None,
-               "qt": to_or_tsquery(query) or "x_no_terms_x"}
+               "qt": to_or_tsquery(query) or "x_no_terms_x", "min_sim": min_sim,
+               "terms": query_terms(query), "min_terms": min(config.MIN_TEXT_TERMS, len(query_terms(query)))}
 
     # Metadata filter is applied inside each retriever, before ranking.
     # Note: with a filter, HNSW may return fewer than n rows (pgvector >= 0.8
@@ -64,17 +74,19 @@ def search(query: str, k: int = 3, lang: str | None = None, kind: str | None = N
     # a sequential scan is fast anyway).
     sql = f"""
     WITH vec AS (
-        SELECT c.id, row_number() OVER (ORDER BY c.embedding <=> %(qv)s::vector) AS r
+        SELECT c.id, row_number() OVER (ORDER BY c.embedding <=> %(qv)s::vector) AS r,
+               1 - (c.embedding <=> %(qv)s::vector) AS sim
         FROM chunks c JOIN entries e ON e.id = c.entry_id
         WHERE {filt} AND {'TRUE' if use_vec else 'FALSE'}
         ORDER BY c.embedding <=> %(qv)s::vector LIMIT %(n)s
     ), txt AS (
-        SELECT c.id, row_number() OVER (ORDER BY ts_rank_cd(c.search_text, q) DESC) AS r
+        SELECT c.id, row_number() OVER (ORDER BY ts_rank_cd(c.search_text, q) DESC) AS r,
+               (SELECT count(*) FROM unnest(%(terms)s::text[]) t WHERE c.search_text @@ to_tsquery('simple', t)) AS nterms
         FROM chunks c JOIN entries e ON e.id = c.entry_id, to_tsquery('simple', %(qt)s) q
         WHERE {filt} AND {'TRUE' if use_text else 'FALSE'} AND c.search_text @@ q
         ORDER BY ts_rank_cd(c.search_text, q) DESC LIMIT %(n)s
     ), fused AS (
-        SELECT coalesce(vec.id, txt.id) AS id, vec.r AS vr, txt.r AS tr,
+        SELECT coalesce(vec.id, txt.id) AS id, vec.r AS vr, txt.r AS tr, vec.sim AS vs, txt.nterms AS tn,
                coalesce(1.0/(%(rrf)s + vec.r), 0) + coalesce(1.0/(%(rrf)s + txt.r), 0) AS score
         FROM vec FULL OUTER JOIN txt ON vec.id = txt.id
     ), best AS (   -- one chunk per entry: the best-scoring one
@@ -83,8 +95,9 @@ def search(query: str, k: int = 3, lang: str | None = None, kind: str | None = N
         ORDER BY c.entry_id, f.score DESC
     )
     SELECT b.entry_id, e.title, e.kind, e.lang, e.framework, e.when_to_use,
-           e.verified_at::text, b.symbol, b.code, b.token_est, b.score, b.vr, b.tr
+           e.verified_at::text, b.symbol, b.code, b.token_est, b.score, b.vr, b.tr, b.vs
     FROM best b JOIN entries e ON e.id = b.entry_id
+    WHERE b.tn >= %(min_terms)s OR b.vs >= %(min_sim)s
     ORDER BY b.score DESC LIMIT %(k)s
     """
     params["k"] = k
@@ -92,7 +105,7 @@ def search(query: str, k: int = 3, lang: str | None = None, kind: str | None = N
         if not use_vec:
             sql = sql.replace("%(qv)s::vector", "NULL::vector")
         cur.execute(sql, params)
-        return [Hit(*row[:10], float(row[10]), row[11], row[12]) for row in cur.fetchall()]
+        return [Hit(*row[:10], float(row[10]), row[11], row[12], None if row[13] is None else float(row[13])) for row in cur.fetchall()]
 
 
 def within_budget(hits: list[Hit], budget: int | None = None) -> list[Hit]:
@@ -114,14 +127,17 @@ def main() -> None:
     ap.add_argument("--kind", choices=["template", "snippet", "test_pattern", "convention"])
     ap.add_argument("--framework")
     ap.add_argument("--mode", choices=["hybrid", "vector", "text"], default="hybrid")
+    ap.add_argument("--min-sim", type=float, help="cosine similarity floor for vector-only hits (default RAG_MIN_VECTOR_SIM)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
-    hits = search(a.query, a.k, a.lang, a.kind, a.framework, a.mode)
+    hits = search(a.query, a.k, a.lang, a.kind, a.framework, a.mode, a.min_sim)
     if a.json:
         print(json.dumps([asdict(h) for h in hits], indent=2, default=str))
         return
+    if not hits:
+        print("No matching snippets.")
     for i, h in enumerate(hits, 1):
-        print(f"{i}. [{h.score:.4f} v={h.vec_rank} t={h.text_rank}] {h.entry_id} - {h.title} (~{h.token_est} tok)")
+        print(f"{i}. [{h.score:.4f} v={h.vec_rank} t={h.text_rank} sim={'-' if h.vec_sim is None else f'{h.vec_sim:.2f}'}] {h.entry_id} - {h.title} (~{h.token_est} tok)")
 
 
 if __name__ == "__main__":

@@ -142,7 +142,13 @@ def main() -> None:
     tasks = list(csv.DictReader((HERE / "tasks.csv").open()))
     if a.tasks:
         keep = set(a.tasks.split(","))
+        unknown = keep - {t["task_id"] for t in tasks}
+        if unknown:
+            raise SystemExit(f"Unknown task ids in --tasks: {sorted(unknown)}")
         tasks = [t for t in tasks if t["task_id"] in keep]
+        draft = [t["task_id"] for t in tasks if t["status"] != "ready"]
+        if draft:  # e.g. the pilot's default tasks: never spend money on a half-written task
+            raise SystemExit(f"Refusing: not status=ready in tasks.csv: {draft}. Finish them first (README, Experiment step 1).")
     else:
         tasks = [t for t in tasks if t["status"] == "ready"]
     plan = [(t, arm, rep) for t in tasks for arm in a.arms.split(",") for rep in range(1, a.reps + 1)]
