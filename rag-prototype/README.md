@@ -53,7 +53,7 @@ scripts/run-all.sh --eval          # also installs Giskard
 | `scripts/search.sh "<query>" [--lang rust\|ts] [--mode text] ...` | Command-line search. |
 | `scripts/eval.sh` | Hit rate for text, vector and hybrid, the no-language-filter variant, and Giskard checks. The LLM judge runs only if `ANTHROPIC_API_KEY` and `RAG_JUDGE_MODEL` are set (`RAG_JUDGE_LIMIT`, default 10). Output in `eval/results/`. |
 | `scripts/mcp-add.sh` | Run it from your project folder: registers the `snippets` MCP server with Claude Code there. |
-| `scripts/experiment.sh plan\|pilot\|full <model-id>` | The paid 3-arm experiment. Checks `repos.env`, ready tasks and an ingested library first, rebuilds arm C, then runs. `pilot` is 3 tasks x 3 arms x 1 rep (`PILOT_TASKS=a,b,c` to change). |
+| `scripts/experiment.sh plan\|pilot\|full <model-id>` | The paid 3-arm experiment. `plan` and `full` refuse while any task in `tasks.csv` is `draft` (`ALLOW_PARTIAL=1` overrides); `pilot` refuses if any of its tasks is not `ready`. Checks `repos.env`, ready tasks and an ingested library first, rebuilds arm C, then runs. `pilot` is 3 tasks x 3 arms x 1 rep (`PILOT_TASKS=a,b,c` to change). |
 | `scripts/experiment.sh analyse` | Summarises `experiment/runs/results.csv`. |
 | `scripts/down.sh [--wipe]` | Stops the containers. `--wipe` also deletes the database and model volumes. |
 
@@ -103,7 +103,31 @@ claude mcp add snippets -- uv run --directory /abs/path/to/rag-prototype python 
 
 Settings are environment variables (see `rag/config.py`): `RAG_DATABASE_URL`,
 `OLLAMA_URL`, `RAG_EMBED_MODEL`, `RAG_MAX_CHUNK_TOKENS` (1200), `RAG_RESULT_TOKEN_BUDGET`
-(3000 tokens per tool call), `RAG_MCP_LOG` (JSONL log of tool calls, used by the experiment).
+(3000 tokens per tool call), `RAG_MCP_LOG` (JSONL log of tool calls, used by the experiment),
+`RAG_MIN_TEXT_TERMS` (2) and `RAG_MIN_VECTOR_SIM` (0.55), explained next.
+
+### Relevance floor ("No matching snippets")
+
+A result is returned only if it matched at least `RAG_MIN_TEXT_TERMS` distinct query terms
+in the text index, **or** its cosine similarity to the query is at least `RAG_MIN_VECTOR_SIM`.
+RRF scores cannot do this job: they depend on rank alone, so the best vector-only result
+always scores 1/61 (about 0.0164) whether or not it is relevant. That is why the fillers in
+the 23/11/2026 test (an off-topic query with a Rust filter, text rank None, top score near
+0.016) could not be removed with a score cutoff.
+
+- **Tested** (text side, no embeddings needed): `kubernetes operator in go` with `--lang rust`
+  now returns "No matching snippets". Before the change, text-only mode already returned
+  nothing for it and hybrid returned 5 vector-only fillers. A single generic word such as
+  "module" or "list" used to be enough to match, so the term count was added; on the 8
+  off-topic queries in `eval/offtopic_queries.jsonl` the text side returns nothing for 5, and
+  `RAG_MIN_TEXT_TERMS=3` returns nothing for all 8 but drops one on-topic query from hit@3
+  (0.983 vs 1.000), so the default stays 2.
+- **Not tested**: the 0.55 vector floor. It is a starting guess for `nomic-embed-text`,
+  not a measured value, because the model could not be downloaded in the cloud sandbox where
+  this was written. Run `uv run python -m eval.calibrate_threshold` on your machine: it prints
+  the similarity range of the expected entries against the range of off-topic results and
+  tells you whether a gap exists. `eval.hit_rate` reports an `offtopic` block (how many
+  off-topic queries returned nothing; those queries were written by Claude, not by you).
 
 ### Adding entries
 
@@ -164,10 +188,31 @@ Free-text header fields (`title`, `when_to_use`) are read as written. Quotes are
 
 ## Known limitations
 
-- Search ranks but does not filter: it always returns the top-ranked entries, even when none is
-  relevant. The MCP tool therefore defaults to `k=2` and caps at 3 (`RAG_MCP_DEFAULT_K`,
-  `RAG_MCP_MAX_K`). A real similarity cutoff needs measured distances for relevant and unrelated
-  queries first, so it is not added yet.
+- **Hybrid did not beat text-only in the 23/11/2026 test** (60 queries, real embeddings):
+  tied overall (hit@1 0.883 for both), better on Rust (0.970 vs 0.939) and worse on React
+  (0.778 vs 0.815), as reported by the tester (metric not stated for the per-language
+  figures). Do not read this as hybrid being
+  better. The queries were written by Claude after the library, so they share its wording
+  and favour keyword matching. Settle it with your own queries (next point) before tuning.
+- **Your own queries:** copy `eval/own_queries.example.jsonl` to `eval/own_queries.jsonl`
+  and write 20+ requests the way you would type them to Claude Code, each with the entry id
+  it should return. They load automatically and are reported separately (`by_source`) from
+  Claude's 60. The example file contains placeholders only; none of its text is yours.
+- **Library entries assume a stack.** Gramcast uses the `worker` crate, so the axum, tokio
+  and sqlx entries do not apply directly there (tags: `axum`, `tokio`, `sqlx` in
+  `framework`). Pass `framework` to `search_snippets` or `--framework` to the CLI, or write
+  `worker` entries. Entries tagged only `std`, `serde`, `thiserror`, `anyhow` or `clap` are
+  not tied to a server runtime, but that is read from the tags, not checked against Gramcast.
+- Title truncation (YAML read ` #` as a comment, cutting `#[cfg(test)]` titles) was also fixed
+  on main by auto-quoting header values; this branch adds no extra guard. Fixing it changed
+  one text-only ranking (an axum router test query now ranks the sqlx entry first because
+  its full `when_to_use` is now indexed). With the term floor above, text-only on Claude's 60
+  queries is back to hit@1 0.883, hit@3 1.000, MRR@10 0.942 (same as the tested run).
+  Checked with Postgres 16 + pgvector 0.6 and the hash embedder; the text-only figures do
+  not use embeddings.
+
+- The MCP tool still defaults to `k=2` and caps at 3 (`RAG_MCP_DEFAULT_K`, `RAG_MCP_MAX_K`),
+  on top of the relevance floor above.
 - The eval queries were written by Claude after the library, so they share its wording.
   Expect them to overstate hit rate. Add 20+ queries in your own words before tuning.
 - Token counts in the MCP log are estimates (characters / 3.5), not tokenizer counts.

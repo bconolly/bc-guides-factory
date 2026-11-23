@@ -1,0 +1,2 @@
+{"id": "own001", "query": "FORMAT EXAMPLE ONLY - replace with a request exactly as you would type it to Claude Code", "lang": "rust", "expected": ["rust-config-from-env"]}
+{"id": "own002", "query": "FORMAT EXAMPLE ONLY - another request in your own words", "lang": "ts", "expected": ["react-use-debounced-value"]}
