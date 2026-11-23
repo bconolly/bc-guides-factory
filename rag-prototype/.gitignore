@@ -9,3 +9,7 @@ experiment/runs/*
 eval/results/
 .env
 .ingest-hook.log
+.auto-update.log
+.auto-update-state
+library/_rejected/
+.auto-update.last.json
