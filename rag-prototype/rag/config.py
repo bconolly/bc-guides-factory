@@ -20,7 +20,7 @@ RESULT_TOKEN_BUDGET = int(os.environ.get("RAG_RESULT_TOKEN_BUDGET", "3000"))
 # 0.626 and the first guess of 0.55 let fillers through (0.55 to 0.59). Only 8 off-topic samples,
 # so re-run `python -m eval.calibrate_threshold` after adding queries of your own.
 MIN_VECTOR_SIM = float(os.environ.get("RAG_MIN_VECTOR_SIM", "0.65"))
-MIN_TEXT_TERMS = int(os.environ.get("RAG_MIN_TEXT_TERMS", "2"))
+MIN_TEXT_TERMS = int(os.environ.get("RAG_MIN_TEXT_TERMS", "3"))
 
 # search_snippets (MCP) returns the top-ranked entries with no minimum score, so extra
 # results are often unrelated (about 500 tokens each). Default to 2 and cap at 3.
