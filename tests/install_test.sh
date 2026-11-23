@@ -11,7 +11,7 @@ d=$(new)
 printf 'My App\nA test app\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 check "copies agents" "[ -f $d/.claude/agents/developer.md ]"
 check "copies security skill" "[ -f $d/.claude/skills/security-audit/SKILL.md ]"
-check "copies STRIDE and security questions" "grep -q Authentication $d/docs/plan/security.md"
+check "copies STRIDE and security questions" "grep -q '^## Authentication' $d/docs/plan/security.md && grep -q '^## Authorisation' $d/docs/plan/security.md && grep -q '^## Roles' $d/docs/plan/security.md"
 check "copies plan template" "[ -f $d/docs/plan/plan.md ]"
 check "copies evals" "[ -f $d/docs/evals.md ]"
 check "copies rust toolchain on empty dir" "[ -f $d/rust-toolchain.toml ]"
