@@ -21,6 +21,9 @@ import yaml
 
 LANG_BY_SUFFIX = {".rs": "rust", ".ts": "ts", ".tsx": "ts"}
 REQUIRED = ("id", "kind", "title", "when_to_use")
+# Free-text fields. YAML would read an unquoted " #" as a comment (cutting "#[cfg(test)]"
+# off a title) and a ": " as a new key, so these are read as written unless quoted.
+TEXT_KEYS = ("title", "when_to_use")
 
 
 @dataclass
@@ -42,16 +45,14 @@ class Entry:
         return hashlib.sha256((meta + self.code).encode()).hexdigest()
 
 
-def _reject_unquoted_hash(path: Path, header_lines: list[str]) -> None:
-    """YAML treats ' #' in an unquoted value as the start of a comment, so
-    `title: Tests in a #[cfg(test)] module` silently loads as `Tests in a`.
-    Fail loudly for the free-text fields instead of ingesting a truncated one."""
-    for raw in header_lines:
-        line = raw.removeprefix("//").removeprefix(" ")
-        m = re.match(r"(title|when_to_use):\s*(\S.*)$", line)
-        if m and m.group(2)[0] not in "\"'|>" and " #" in m.group(2):
-            raise ValueError(f"{path}: {m.group(1)} contains ' #' but is not quoted, so YAML would cut it "
-                             f"off at the '#'. Wrap the value in double quotes.")
+def _quote_text_fields(header: str) -> str:
+    def fix(m: re.Match) -> str:
+        value = m.group(2).strip()
+        if not value or value[0] in "\"'|>":
+            return m.group(0)  # already quoted, or a block scalar: leave it to YAML
+        return f"{m.group(1)}: {json.dumps(value)}"
+
+    return re.sub(rf"^({'|'.join(TEXT_KEYS)}):[ \t]*(.*)$", fix, header, flags=re.MULTILINE)
 
 
 def parse_entry(path: Path, verified: dict[str, str] | None = None) -> Entry:
@@ -60,8 +61,7 @@ def parse_entry(path: Path, verified: dict[str, str] | None = None) -> Entry:
         raise ValueError(f"{path}: missing '// ---' metadata header")
     end = next(i for i in range(1, len(lines)) if lines[i].strip() == "// ---")
     header = "\n".join(l.removeprefix("//").removeprefix(" ") for l in lines[1:end])
-    _reject_unquoted_hash(path, lines[1:end])
-    meta = yaml.safe_load(header) or {}
+    meta = yaml.safe_load(_quote_text_fields(header)) or {}
     missing = [k for k in REQUIRED if k not in meta]
     if missing:
         raise ValueError(f"{path}: header missing {missing}")

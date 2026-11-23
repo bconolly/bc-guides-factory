@@ -3,7 +3,7 @@
 // kind: convention
 // framework: [thiserror, anyhow]
 // title: Error handling convention - thiserror enums in libraries, anyhow with context in binaries
-// when_to_use: 'Deciding how to define and propagate errors in a Rust crate. Library code returns a typed error enum built with thiserror and #[from]; application or main code uses anyhow::Result and .context() to add human-readable context.'
+// when_to_use: Deciding how to define and propagate errors in a Rust crate. Library code returns a typed error enum built with thiserror and #[from]; application or main code uses anyhow::Result and .context() to add human-readable context.
 // deps: {thiserror: "2", anyhow: "1"}
 // ---
 // Convention:

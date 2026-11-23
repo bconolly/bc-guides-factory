@@ -177,6 +177,15 @@ highest in both retrievers. Add a test, run the verify script, then `rag.ingest`
   index uses the `simple` config so identifiers like `query_as` and `useForm` are not stemmed.
 - **nomic-embed-text** prefixes (`search_document:` / `search_query:`) are applied in `rag/embed.py`.
 
+## Tests
+
+```bash
+uv run python -m unittest discover -s tests    # header parsing and k limits; no database or Ollama needed
+```
+
+Free-text header fields (`title`, `when_to_use`) are read as written. Quotes are optional, so
+`#[cfg(test)]` and `a: b` are safe in them.
+
 ## Known limitations
 
 - **Hybrid did not beat text-only in the 23/11/2026 test** (60 queries, real embeddings):
@@ -194,15 +203,16 @@ highest in both retrievers. Add a test, run the verify script, then `rag.ingest`
   `framework`). Pass `framework` to `search_snippets` or `--framework` to the CLI, or write
   `worker` entries. Entries tagged only `std`, `serde`, `thiserror`, `anyhow` or `clap` are
   not tied to a server runtime, but that is read from the tags, not checked against Gramcast.
-- Headers: values containing ` #` (for example `#[cfg(test)]`) must be quoted. YAML read
-  them as comments and cut titles and `when_to_use` off; four entries were affected and are
-  fixed, and ingest now fails with a clear message instead. Fixing the truncation changed one
-  text-only ranking (an axum router test query now ranks the sqlx entry first because its
-  full `when_to_use` is now indexed). With the term floor above, text-only on Claude's 60
+- Title truncation (YAML read ` #` as a comment, cutting `#[cfg(test)]` titles) was also fixed
+  on main by auto-quoting header values; this branch adds no extra guard. Fixing it changed
+  one text-only ranking (an axum router test query now ranks the sqlx entry first because
+  its full `when_to_use` is now indexed). With the term floor above, text-only on Claude's 60
   queries is back to hit@1 0.883, hit@3 1.000, MRR@10 0.942 (same as the tested run).
   Checked with Postgres 16 + pgvector 0.6 and the hash embedder; the text-only figures do
   not use embeddings.
 
+- The MCP tool still defaults to `k=2` and caps at 3 (`RAG_MCP_DEFAULT_K`, `RAG_MCP_MAX_K`),
+  on top of the relevance floor above.
 - The eval queries were written by Claude after the library, so they share its wording.
   Expect them to overstate hit rate. Add 20+ queries in your own words before tuning.
 - Token counts in the MCP log are estimates (characters / 3.5), not tokenizer counts.

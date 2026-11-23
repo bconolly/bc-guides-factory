@@ -3,7 +3,7 @@
 // kind: snippet
 // framework: [serde, serde_json]
 // title: serde model with validated newtypes via try_from, deny_unknown_fields and unit tests
-// when_to_use: 'Deserialising request or config JSON where fields must be validated at parse time (email format, numeric range). Uses #[serde(try_from = "String")] newtypes so invalid data never becomes a value, plus deny_unknown_fields and defaults, with unit tests for good and bad input.'
+// when_to_use: Deserialising request or config JSON where fields must be validated at parse time (email format, numeric range). Uses #[serde(try_from = "String")] newtypes so invalid data never becomes a value, plus deny_unknown_fields and defaults, with unit tests for good and bad input.
 // deps: {serde: "1 (derive)", serde_json: "1"}
 // ---
 use serde::{Deserialize, Serialize};

@@ -20,3 +20,12 @@ RESULT_TOKEN_BUDGET = int(os.environ.get("RAG_RESULT_TOKEN_BUDGET", "3000"))
 # `python -m eval.calibrate_threshold` against your own queries before relying on it.
 MIN_VECTOR_SIM = float(os.environ.get("RAG_MIN_VECTOR_SIM", "0.55"))
 MIN_TEXT_TERMS = int(os.environ.get("RAG_MIN_TEXT_TERMS", "2"))
+
+# search_snippets (MCP) returns the top-ranked entries with no minimum score, so extra
+# results are often unrelated (about 500 tokens each). Default to 2 and cap at 3.
+MCP_DEFAULT_K = int(os.environ.get("RAG_MCP_DEFAULT_K", "2"))
+MCP_MAX_K = int(os.environ.get("RAG_MCP_MAX_K", "3"))
+
+
+def clamp_k(k: int) -> int:
+    return max(1, min(k, MCP_MAX_K))
