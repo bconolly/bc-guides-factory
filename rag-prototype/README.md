@@ -143,6 +143,46 @@ highest in both retrievers. Add a test, run the verify script, then `rag.ingest`
 (unchanged files are skipped; `--prune` removes deleted ones). The spec target is 100 to
 200 entries from your own code.
 
+### Seeding the library (what was done, and what is still a plan)
+
+**What actually happened (22 to 23/11/2026):**
+1. **First seed, generic.** Claude wrote 24 entries for common stacks (axum, tokio, sqlx,
+   TanStack, react-hook-form/zod) from general knowledge, not from BC's code. Each has its own
+   tests and passed (23 of 24; one has none).
+2. **Poor fit, found by testing.** On Gramcast (a `worker`/D1 Rust app with a dependency-free
+   `domain` crate, and a React app with no TanStack/zod/hook-form) most of those entries did not
+   apply. Retrieval scored well on queries written from the library itself (hit@1 about 0.88),
+   which says nothing about fit.
+3. **Second seed, from the real repo.** Claude read the Gramcast code (crates, web app) and its
+   git history (Gramcast's merged PRs #10 to #13, seen as merge commits), picked patterns that recur (ports and fakes,
+   use cases tested with `pollster`, DTO to domain mapping, D1 error handling, fetch client,
+   list screens and their tests), and wrote 8 simplified, self-contained entries with passing
+   tests (PR #9). These were found with real embeddings at hit@1 and hit@3 1.000, but the same
+   author wrote entries and queries, so treat that as "findable", not "useful".
+4. **First real signal.** The first real Claude Code session in Gramcast (log via `RAG_MCP_LOG`)
+   used the new Rust entries and fetched them, and exposed a bug (`lang: "react"`, fixed in #10).
+
+**What was not done:** PR conversations and review comments were *not* read (only code and git
+history; reading them needs GitHub access beyond read-only clone). So "code in a repo plus PRs
+and comments" describes the intended method, not what produced the current entries.
+
+**Recommended method (a hypothesis, not yet shown to save tokens):**
+- Seed from the repo you actually work in, not from general knowledge. Look for patterns that
+  recur three or more times, and for dependencies you do **not** use, so entries match your stack.
+- Mine merged PRs and review comments for corrections ("use X, not Y", "this needs a test for Z").
+  A repeated reviewer correction is the best candidate for an entry or convention, because it is
+  exactly what an agent got wrong before. Do this with `gh pr list --state merged` and
+  `gh api repos/OWNER/REPO/pulls/N/comments`, and record the PR number in the entry's `source`.
+- Keep entries small and self-contained, written so the example compiles and passes its own tests
+  before ingest (`verify/`), with a `when_to_use` phrased the way an agent would ask.
+- Test with real agent queries from `RAG_MCP_LOG`, not queries written by the entry's author.
+- Re-seed as the repo changes. Retire entries whose pattern was removed.
+
+**Why this matters, and the caveat.** The first test showed the library is only as useful as its
+overlap with your code: 7 of the 10 generic Rust entries clearly did not apply to Gramcast (axum, tokio x2, sqlx, thiserror/anyhow, clap, config-from-env), and the React entries built on TanStack, hook-form/zod and dialogs did not either. Whether
+the repo-derived seed actually cuts token use or rework is **not measured yet**; that needs the
+3-arm experiment (`scripts/experiment.sh`) with real tasks.
+
 ## Experiment (Phases 1 and 4)
 
 1. Write the tasks **before** adding more entries, from real work. `experiment/tasks.csv`
