@@ -15,7 +15,7 @@ commits=$(git rev-list --no-merges "$base..$head")
 for c in $commits; do
   n=$(git show --numstat --format= "$c" -- . \
         ':(exclude)Cargo.lock' ':(exclude)package-lock.json' ':(exclude)yarn.lock' \
-        ':(exclude)pnpm-lock.yaml' ':(exclude)npm-shrinkwrap.json' ':(exclude)bun.lock' ':(exclude)bun.lockb' ':(exclude)*/Cargo.lock' ':(exclude)*/package-lock.json' \
+        ':(exclude)pnpm-lock.yaml' ':(exclude)npm-shrinkwrap.json' ':(exclude)bun.lock' ':(exclude)bun.lockb' ':(exclude)*/npm-shrinkwrap.json' ':(exclude)*/bun.lock' ':(exclude)*/bun.lockb' ':(exclude)*/Cargo.lock' ':(exclude)*/package-lock.json' \
         ':(exclude)*/yarn.lock' ':(exclude)*/pnpm-lock.yaml' \
       | awk '$1 ~ /^[0-9]+$/ { total += $1 + $2 } END { print total + 0 }')
   if [ "$n" -gt "$limit" ]; then
