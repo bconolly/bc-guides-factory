@@ -3,7 +3,11 @@
     "deny": [
       "Read(.env)",
       "Read(.env.*)",
-      "Read(.dev.vars)"
+      "Read(.dev.vars)",
+      "Edit(docs/plan/APPROVED)",
+      "Edit(.claude/hooks/**)",
+      "Edit(.claude/settings.json)",
+      "Edit(.claude/settings.local.json)"
     ]
   },
   "hooks": {

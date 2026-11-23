@@ -18,7 +18,16 @@ root="${CLAUDE_PROJECT_DIR:-$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/de
 root="${root:-$PWD}"
 root="${root%/}"
 
-# Approved: allow everything.
+# Protected before and after approval, compared without regard to case: the marker
+# and the gate itself. The marker is written by the owner approving through Bash, never by Edit or Write.
+lower=$(printf '%s' "$file" | tr 'A-Z' 'a-z')
+lroot=$(printf '%s' "$root" | tr 'A-Z' 'a-z')
+case "$lower" in
+  "$lroot"/docs/plan/approved|"$lroot"/.claude/hooks/*|"$lroot"/.claude/settings*.json)
+    deny "Plan gate files are protected. The owner approves with the plan-approval skill." ;;
+esac
+
+# Approved: allow everything else.
 [ -f "$root/docs/plan/APPROVED" ] && exit 0
 
 # Not approved: allow only docs/ and .claude/ inside the project, with no .. segments.

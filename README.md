@@ -77,10 +77,11 @@ The models are set in each agent's frontmatter. Keep the reviewers on a differen
 
 ## Plan gate and its limits
 
-`.claude/settings.json` runs `.claude/hooks/plan-gate.sh` before every `Edit` or `Write`. Until `docs/plan/APPROVED` exists it refuses edits outside `docs/` and `.claude/`. The `plan-approval` skill writes that file, only after you say yes. It also denies reading `.env`, `.env.*` and `.dev.vars`.
+`.claude/settings.json` runs `.claude/hooks/plan-gate.sh` before every `Edit` or `Write`. Until `docs/plan/APPROVED` exists it refuses edits outside `docs/` and `.claude/`. The `plan-approval` skill writes that file with a Bash command, only after you say yes, so you see and allow the command. The gate refuses `Edit` and `Write` on the marker, on `.claude/hooks/` and on `.claude/settings*.json`, before and after approval. The settings also deny reading `.env`, `.env.*` and `.dev.vars`.
 
 Limits, stated plainly:
-- A `Bash` command can still write files past the gate. So can `NotebookEdit`, which the matcher does not cover.
+- A `Bash` command can still write files past the gate, including the marker. That is why the marker is written through a Bash command you approve. `NotebookEdit` is not covered by the matcher. Whether a `MultiEdit` tool exists in your Claude Code version is not verified here.
+- If the hook script is missing or `bash` is not found, the hook fails with a code other than 2, which Claude Code treats as a non-blocking error, so the gate fails open.
 - The `Read` deny rules are applied on a best-effort basis to Claude's file tools, per the Claude Code permissions docs. They are not a sandbox.
 - The hook needs `jq`. Without it the gate denies every edit, including in `docs/`, and says why.
 - If a project already has `.claude/settings.json`, the installer keeps yours and the gate is not installed. Merge the `hooks` and `permissions` blocks by hand.
