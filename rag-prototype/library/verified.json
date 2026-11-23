@@ -5,6 +5,10 @@
   "react-api-client-test": "2026-11-23",
   "react-dialog-optimistic-rename": "2026-11-22",
   "react-hook-test-fake-timers": "2026-11-22",
+  "react-inline-delete-confirm": "2026-11-23",
+  "react-inline-delete-confirm-test": "2026-11-23",
+  "react-labelled-native-select": "2026-11-23",
+  "react-labelled-native-select-test": "2026-11-23",
   "react-optimistic-update-test": "2026-11-22",
   "react-query-list-detail": "2026-11-22",
   "react-query-test-wrapper": "2026-11-22",
@@ -29,5 +33,6 @@
   "rust-tokio-cancellation-token": "2026-11-22",
   "rust-tokio-joinset-bounded": "2026-11-22",
   "rust-trait-fake-for-tests": "2026-11-22",
+  "rust-version-checked-store-compare-and-set": "2026-11-23",
   "rust-worker-dto-to-domain-mapping": "2026-11-23"
 }

@@ -26,5 +26,7 @@ mod rust_tokio_cancellation_token;
 mod rust_tokio_joinset_bounded;
 #[path = "../../../library/rust/rust-trait-fake-for-tests.rs"]
 mod rust_trait_fake_for_tests;
+#[path = "../../../library/rust/rust-version-checked-store-compare-and-set.rs"]
+mod rust_version_checked_store_compare_and_set;
 #[path = "../../../library/rust/rust-worker-dto-to-domain-mapping.rs"]
 mod rust_worker_dto_to_domain_mapping;

@@ -13,3 +13,9 @@
 {"id": "g013", "query": "api client wrapper around fetch that throws an ApiError with the server message", "lang": "ts", "expected": ["react-api-client-fixed-errors"]}
 {"id": "g014", "query": "test api client error responses with it.each for an html body and a network failure", "lang": "ts", "expected": ["react-api-client-test"]}
 {"id": "g015", "query": "list screen with a loading line, an empty message and role alert on error", "lang": "ts", "expected": ["react-queue-screen"]}
+{"id": "g016", "query": "update a token only if the row still has the version I loaded, skip the write if the owner reconnected", "lang": "rust", "expected": ["rust-version-checked-store-compare-and-set"]}
+{"id": "g017", "query": "optimistic concurrency with a nonce column in D1 so a scheduled job cannot overwrite the owner's change", "lang": "rust", "expected": ["rust-version-checked-store-compare-and-set"]}
+{"id": "g018", "query": "inline confirm delete block with Cancel focused first and buttons disabled while deleting", "lang": "ts", "expected": ["react-inline-delete-confirm"]}
+{"id": "g019", "query": "test a confirm delete component for initial focus, error alert and already deleted notice", "lang": "ts", "expected": ["react-inline-delete-confirm-test"]}
+{"id": "g020", "query": "labelled native select for weekday with shadcn styling and a typed value", "lang": "ts", "expected": ["react-labelled-native-select"]}
+{"id": "g021", "query": "test a native select with getByLabelText and selectOptions", "lang": "ts", "expected": ["react-labelled-native-select-test"]}
