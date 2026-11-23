@@ -1,4 +1,18 @@
-# STRIDE table template
+# Security plan
+
+## Authentication
+
+Who signs in, and how? Cover social logins and multi-factor authentication. Write the answer here.
+
+## Authorisation
+
+What may each signed-in user do, and what must be refused? Write the answer here.
+
+## Roles
+
+Which roles exist, and what can each one reach? Write the answer here.
+
+## STRIDE table
 
 Fill this in at the architecture step, before the approval gate. Use one row per trust boundary and threat. A trust boundary is any point where data or a request crosses between parts of the system with different levels of trust, such as browser to server or server to database.
 

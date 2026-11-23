@@ -13,6 +13,9 @@ function Install($d, $extra = @{}) {
 $d = NewDir; Install $d
 Check 'copies agents' (Test-Path "$d/.claude/agents/developer.md")
 Check 'copies security skill' (Test-Path "$d/.claude/skills/security-audit/SKILL.md")
+Check 'copies STRIDE and security questions' ((Get-Content "$d/docs/plan/security.md" -Raw) -match 'Authentication')
+Check 'copies plan template' (Test-Path "$d/docs/plan/plan.md")
+Check 'copies evals' (Test-Path "$d/docs/evals.md")
 Check 'copies rust toolchain on empty dir' (Test-Path "$d/rust-toolchain.toml")
 Check 'writes project name' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Name: My App')
 Check 'writes purpose' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Purpose: A test app')
