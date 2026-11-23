@@ -74,6 +74,18 @@ Any failed check goes back to the developer.
 
 The models are set in each agent's frontmatter. Keep the reviewers on a different model from the developer.
 
+
+## Plan gate and its limits
+
+`.claude/settings.json` runs `.claude/hooks/plan-gate.sh` before every `Edit` or `Write`. Until `docs/plan/APPROVED` exists it refuses edits outside `docs/` and `.claude/`. The `plan-approval` skill writes that file, only after you say yes. It also denies reading `.env`, `.env.*` and `.dev.vars`.
+
+Limits, stated plainly:
+- A `Bash` command can still write files past the gate. So can `NotebookEdit`, which the matcher does not cover.
+- The `Read` deny rules are applied on a best-effort basis to Claude's file tools, per the Claude Code permissions docs. They are not a sandbox.
+- The hook needs `jq`. Without it the gate denies every edit outside the allowed folders and says why.
+- If a project already has `.claude/settings.json`, the installer keeps yours and the gate is not installed. Merge the `hooks` and `permissions` blocks by hand.
+- Windows: the hooks docs say hooks run in Git Bash, or in PowerShell when Git Bash is not installed, and that a failing hook can block the tool call in that case (checked 23/11/2026). The script is bash, so Windows needs Git for Windows or WSL. This has not been tested on Windows here.
+
 ## What is not in here yet
 
 The guide's chapter 12 prompt also asks for a skill for each stage (intent interview, UX, architecture, security, plan approval and TDD) and for hooks where they are needed. I have not built those yet, so they are not in this repo.
