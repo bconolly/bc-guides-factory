@@ -67,4 +67,12 @@ check "settings.json blocks when the gate cannot run" jq -e '.hooks.PreToolUse[]
 check "settings.json denies Read(.env.*)" jq -e '.permissions.deny | index("Read(.env.*)")' "$T/.claude/settings.json"
 check "settings.json wires the plan gate on Edit|Write" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write") | .hooks[].command | contains("plan-gate.sh")' "$T/.claude/settings.json"
 
+check "settings.json runs format.sh after Edit|Write" jq -e '.hooks.PostToolUse[] | select(.matcher=="Edit|Write") | .hooks[].command | contains("format.sh")' "$T/.claude/settings.json"
+check "settings.json runs review-check.sh on Stop" jq -e '.hooks.Stop[].hooks[].command | contains("review-check.sh")' "$T/.claude/settings.json"
+developer_preloads_tdd() { awk 'NR>1&&$0=="---"{exit} /^skills:/{f=1;next} f&&/^  - /{print $2} f&&!/^  - /{f=0}' "$T/.claude/agents/developer.md" | grep -qx tdd; }
+check "developer preloads the tdd skill" developer_preloads_tdd
+for n in tdd build-slice; do check "skill $n exists" test -f "$T/.claude/skills/$n/SKILL.md"; done
+build_slice_names_the_loop() { local f="$T/.claude/skills/build-slice/SKILL.md" w; for w in developer code-reviewer security-reviewer judge progress.md "VERDICT: CHANGES" "turn 3" "docs/evals.md"; do grep -q -- "$w" "$f" || return 1; done; }
+check "build-slice names the loop, the cap and the evals row" build_slice_names_the_loop
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

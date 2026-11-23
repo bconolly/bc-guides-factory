@@ -77,4 +77,34 @@ check "still denies settings.json after approval" denied "$P" "$P/.claude/settin
 check "allows source path with marker" allowed "$P" "$P/src/main.rs"
 check "empty input is denied, not allowed" sh -c "printf '' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
 
+# --- format.sh ---
+F=$(mktemp -d); trap 'rm -rf "$P" "$F"' EXIT
+fmt() { jq -n --arg p "$1" '{hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:$p}}' | CLAUDE_PROJECT_DIR="$F" bash "$H/format.sh"; }
+printf 'fn   main( ){let x=1;println!("{}",x);}\n' > "$F/a.rs"
+printf 'a   b\n' > "$F/a.txt"
+fmt "$F/a.rs"; rs_rc=$?
+check "format.sh exits 0 on a rust file" test "$rs_rc" -eq 0
+check "format.sh formats a rust file" grep -q '^fn main() {' "$F/a.rs"
+fmt "$F/a.txt"
+check "format.sh leaves other files alone" test "$(cat "$F/a.txt")" = "a   b"
+check "format.sh exits 0 for a missing file" fmt "$F/none.rs"
+check "format.sh ignores a rust file outside the project" sh -c "printf 'fn   x( ){}\n' > /tmp/outside_fmt.rs; jq -n '{tool_input:{file_path:\"/tmp/outside_fmt.rs\"}}' | CLAUDE_PROJECT_DIR='$F' bash '$H/format.sh'; grep -q 'fn   x' /tmp/outside_fmt.rs; rc=\$?; rm -f /tmp/outside_fmt.rs; exit \$rc"
+check "format.sh exits 0 on malformed input" sh -c "printf 'nope' | CLAUDE_PROJECT_DIR='$F' bash '$H/format.sh'"
+
+# --- review-check.sh ---
+R=$(mktemp -d); trap 'rm -rf "$P" "$F" "$R"' EXIT; mkdir -p "$R/docs/plan"
+stopcheck() { printf '{"hook_event_name":"Stop","stop_hook_active":false}' | CLAUDE_PROJECT_DIR="$R" bash "$H/review-check.sh"; }
+blocked() { out=$(stopcheck); [ $? -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision')" = block ]; }
+allowed_stop() { out=$(stopcheck); [ $? -eq 0 ] && [ -z "$out" ]; }
+check "review-check allows stopping with no progress file" allowed_stop
+printf '| task | status | turn | verdicts |\n|---|---|---|---|\n| T1 | done | 1 | PASS, PASS |\n| T2 | reviewed | 2 | PASS, PASS |\n' > "$R/docs/plan/progress.md"
+check "review-check allows stopping when nothing is built" allowed_stop
+printf '| T3 | built | 1 | |\n' >> "$R/docs/plan/progress.md"
+check "review-check blocks while a task is built" blocked
+check "block reason names the task" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$R' bash '$H/review-check.sh' | jq -r .reason | grep -q T3"
+printf '| T3<"x"> | built | 1 | |\n' > "$R/docs/plan/progress.md"
+check "block output stays valid JSON with odd task ids" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$R' bash '$H/review-check.sh' | jq -e .decision >/dev/null"
+no_root_stop() { out=$(printf '{}' | env -u CLAUDE_PROJECT_DIR bash "$H/review-check.sh"); [ $? -eq 0 ] && [ -z "$out" ]; }
+check "review-check allows stopping when CLAUDE_PROJECT_DIR is unset" no_root_stop
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -2,6 +2,8 @@
 name: developer
 description: Builds exactly one task from docs/plan/plan.md, test first, or fixes a list of review findings. Use for all code changes.
 model: sonnet
+skills:
+  - tdd
 ---
 You are the developer. CLAUDE.md is binding. Its `## Project` section gives the test and lint commands and overrides the Rust defaults.
 

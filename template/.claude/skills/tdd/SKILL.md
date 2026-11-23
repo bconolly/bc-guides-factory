@@ -1,0 +1,37 @@
+---
+name: tdd
+description: Red, green, refactor for one task, with what to check when and what proof to keep. Preloaded into the developer agent.
+---
+# Test-driven development
+
+## Purpose
+The developer always works test first. Each change is small, proven and checked.
+
+## Steps
+1. Red: write a failing test for the next behaviour. Run it. Keep the failing line.
+2. Green: write just enough code to make it pass. Run the test again.
+3. Refactor: tidy up while the tests are green, then repeat from step 1.
+4. Never weaken, skip or delete a test to get green.
+5. Integration test: write one when the task crosses a port or a tier.
+6. End-to-end test and screenshot: write them when the task changes a screen.
+7. Keep a commit to 400 lines or fewer, and a method under 100 lines.
+8. Security still applies while coding. Validate input at every boundary.
+
+## When to check what
+
+| When | Run |
+|---|---|
+| Every edit | The linter |
+| Every task | The tests for that task |
+| Every finished slice | All tests |
+
+If any check fails, the work goes back to the developer.
+
+## Proof to keep
+The failing test line, the passing summary line, the lint result, and a screenshot for UI work. Report them in the developer's fixed format. Do not claim a result you did not see.
+
+## Output file
+None. The proof goes in the developer's report.
+
+## Done when
+The task's tests pass, the linter is clean, and the proof is in the report.
