@@ -6,6 +6,12 @@ mod rust_axum_handler_apperror;
 mod rust_clap_derive_subcommands;
 #[path = "../../../library/rust/rust-config-from-env.rs"]
 mod rust_config_from_env;
+#[path = "../../../library/rust/rust-d1-unique-violation-to-domain-error.rs"]
+mod rust_d1_unique_violation_to_domain_error;
+#[path = "../../../library/rust/rust-error-enum-no-dependencies.rs"]
+mod rust_error_enum_no_dependencies;
+#[path = "../../../library/rust/rust-port-trait-async-use-case.rs"]
+mod rust_port_trait_async_use_case;
 #[path = "../../../library/rust/rust-serde-validated-newtype.rs"]
 mod rust_serde_validated_newtype;
 #[path = "../../../library/rust/rust-sqlx-query-as-repo.rs"]
@@ -20,3 +26,5 @@ mod rust_tokio_cancellation_token;
 mod rust_tokio_joinset_bounded;
 #[path = "../../../library/rust/rust-trait-fake-for-tests.rs"]
 mod rust_trait_fake_for_tests;
+#[path = "../../../library/rust/rust-worker-dto-to-domain-mapping.rs"]
+mod rust_worker_dto_to_domain_mapping;
