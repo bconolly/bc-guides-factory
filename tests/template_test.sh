@@ -36,4 +36,25 @@ for n in code-reviewer security-reviewer judge; do
 done
 check "developer body has TASK:" grep -q 'TASK:' "$T/.claude/agents/developer.md"
 
+# Skills: each folder has a SKILL.md with name matching the folder, a description, and 60 lines or fewer.
+# The vendored security-audit skill is excluded (not ours to edit).
+skill_ok() {
+  local f="$1" n="$2"
+  [ -f "$f" ] && [ "$(fm "$f" name)" = "$n" ] && has_fm "$f" description && [ "$(wc -l < "$f")" -le 60 ]
+}
+for d in "$T"/.claude/skills/*/; do
+  n=$(basename "$d")
+  [ "$n" = security-audit ] && continue
+  check "skill $n is valid" skill_ok "$d/SKILL.md" "$n"
+done
+for n in intent-interview ux architecture security-plan; do
+  check "skill $n exists" test -f "$T/.claude/skills/$n/SKILL.md"
+done
+for n in designer architect; do
+  check "agent $n exists" test -f "$T/.claude/agents/$n.md"
+done
+check "architect tools are Read, Grep, Glob, Write, Edit" test "$(fm "$T/.claude/agents/architect.md" tools)" = "Read, Grep, Glob, Write, Edit"
+check "architect model is opus" test "$(fm "$T/.claude/agents/architect.md" model)" = opus
+check "designer has no tools line" test -z "$(fm "$T/.claude/agents/designer.md" tools)"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
