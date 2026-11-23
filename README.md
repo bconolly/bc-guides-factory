@@ -19,15 +19,20 @@ This repo is the working harness behind my guide, [Beyond Vibe Coding](https://p
 ```
 install.sh                   Installer for macOS, Linux and WSL (bash)
 install.ps1                  Installer for Windows (PowerShell)
-tests/                       Installer tests (install_test.sh and install.tests.ps1)
+tests/                       install_test.sh, install.tests.ps1, template_test.sh, hooks_test.sh, ci_test.sh
+docs/evals.md                The factory's own evals, with results
 template/                    What the installer copies into a project
   CLAUDE.md                  The harness rules (always, never, agents)
-  .claude/agents/            developer, code-reviewer, security-reviewer, judge
+  .claude/agents/            developer, code-reviewer, security-reviewer, judge, designer, architect
+  .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice
   .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
-  .github/workflows/ci.yml   CI for a Rust backend plus a web front end
+  .claude/hooks/             plan-gate.sh, format.sh, review-check.sh
+  .claude/settings.json      Wires the hooks and denies reading .env and .dev.vars
+  .github/workflows/ci.yml   CI for a Rust backend plus a web front end, with SBOMs, npm audit and a commit size check
+  .github/scripts/           check-commit-size.sh
   docs/plan/plan.md          The plan, with the planning gate checklist
   docs/plan/security.md      Authentication, authorisation, roles and the STRIDE table
-  docs/evals.md              Basic evals, one row per approved learning
+  docs/evals.md              Basic evals for your project, one row per approved learning
   rust-toolchain.toml        Pins the Rust toolchain
   .gitignore                 Keeps build output, .env files and .dev.vars out of git
 assets/brand/               BC Guides logos (horizontal and square, light and dark)
@@ -41,7 +46,7 @@ assets/brand/               BC Guides logos (horizontal and square, light and da
    - Windows (PowerShell): `path\to\bc-guides-factory\install.ps1` (or `install.ps1 -Target path\to\project`). If PowerShell blocks the script, run `powershell -ExecutionPolicy Bypass -File path\to\bc-guides-factory\install.ps1` for that one run.
 3. The installer looks at the folder (stack, git, CI, `web/`, `wrangler.toml`), copies `template/` in without overwriting anything, and asks for the project name, purpose, stack, test and lint commands and deploy target. It records the answers in a `## Project` section of `CLAUDE.md`. If `CLAUDE.md` already exists it is kept, the template is saved as `CLAUDE.harness.md`, and the answers are printed for you to add by hand.
 4. For a non-Rust stack it skips `rust-toolchain.toml` and `ci.yml`. The "domain crate" rule in `CLAUDE.md` is written for the default Rust stack, so edit it if needed. Edit `ci.yml` too (remove the `web` job if there is no front end).
-5. Start with the interview (below). Do not ask for code yet.
+5. Start with the `intent-interview` skill (see the workflow below). Do not ask for code yet.
 
 To do it by hand instead, copy the contents of `template/` into the project root, keeping the dotfolders. On macOS, Linux or WSL: `cp -R path/to/bc-guides-factory/template/. .`. On Windows: `Copy-Item -Recurse -Force path\to\bc-guides-factory\template\* .` in PowerShell (the `-Force` also copies the dotfiles, but it overwrites existing files, so use it on a fresh project).
 
@@ -69,8 +74,10 @@ Any failed check goes back to the developer.
 |---|---|---|
 | `developer` | Sonnet | Builds one task, test first. Writes all the code. |
 | `code-reviewer` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. At most 8 findings per turn. |
-| `security-reviewer` | Opus | Reviews every change with the security-audit skill in guidance mode. Separates confirmed findings from ones that need validation. |
-| `judge` | Opus | Optional. Scores a finished slice against the acceptance criteria. |
+| `security-reviewer` | Opus | Reviews every change with the security-audit skill in guidance mode, the STRIDE table and new dependencies. Read-only. |
+| `judge` | Opus | Optional. Scores a finished slice against the acceptance criteria and gives a row for `docs/evals.md`. Read-only. |
+| `designer` | Sonnet | Builds static mockups and screenshots and drafts acceptance criteria. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
+| `architect` | Opus | Writes the architecture, slices and tasks, cost estimate and STRIDE rows. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
 
 The models are set in each agent's frontmatter. Keep the reviewers on a different model from the developer.
 
@@ -90,16 +97,27 @@ Limits, stated plainly:
 - The gate checks paths as text and lowercases ASCII only. Whether macOS or Windows file systems can reach a protected file through a Unicode lookalike name or a different path to the same folder has not been checked.
 - The gate checks paths as text. A symbolic link inside `docs/` that points elsewhere would get past it. Creating one needs Bash, which is already listed above.
 
-## What is not in here yet
+## Where each stage of the guide lives
 
-The guide's chapter 12 prompt also asks for a skill for each stage (intent interview, UX, architecture, security, plan approval and TDD) and for hooks where they are needed. I have not built those yet, so they are not in this repo.
+| Guide stage | Chapter | Component |
+|---|---|---|
+| Intent interview | 2 | `intent-interview` skill |
+| UX mockups to acceptance criteria | 3 | `ux` skill and `designer` agent |
+| Architecture | 4 | `architecture` skill and `architect` agent |
+| Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size) |
+| Approval gate | 6 | `plan-approval` skill and `plan-gate.sh` hook |
+| TDD build | 7 | `tdd` skill, `developer` agent, `format.sh` hook |
+| Review, judge, three-turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `judge`, `review-check.sh` hook |
+| Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
+
+Not built yet: sandbox setup and language servers (both on the guide's Build checklist), a Codex version of the harness, and risk tiers for reviews.
 
 ## Related repos
 
 | Repo | Role |
 |---|---|
 | [bc-gramcast](https://github.com/bconolly/bc-gramcast) | The worked example. Public, MIT. |
-| [bc-guides-skills](https://github.com/bconolly/bc-guides-skills) | My own skills, such as `bc-guides-brand`. Private. Skills live there, not here. |
+| [bc-guides-skills](https://github.com/bconolly/bc-guides-skills) | My own skills, such as `bc-guides-brand`. Private. The stage skills of this harness live in `template/.claude/skills/`, not there. |
 | [bc-guides](https://github.com/bconolly/bc-guides) | The guides. Private. |
 | [bc-guides-hq](https://github.com/bconolly/bc-guides-hq) | The home repo that points at the others. Private. |
 | [bc-guides-mods](https://github.com/bconolly/bc-guides-mods) | Claude Code mods, such as the tracker plugin. Public. |

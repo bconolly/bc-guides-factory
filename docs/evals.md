@@ -1,0 +1,23 @@
+# Factory evals
+
+These check the harness in `template/`. BC approved all seven on 24/11/2026. The template ships its own generic `template/docs/evals.md` for buyers' projects, so these rows stay here.
+
+| Eval | Check | Source |
+|---|---|---|
+| No project names in the template | `grep -rniE 'gramcast\|crates/domain' template --exclude-dir=security-audit` returns nothing | Factory harness review 23/11/2026 (B1, B2) |
+| Checkers are read-only | `code-reviewer`, `security-reviewer` and `judge` declare `tools` with no `Edit` or `Write` | Factory harness review 23/11/2026 |
+| Fixed verdict | Every reviewer and judge output ends with a `VERDICT:` line | Factory harness review 23/11/2026 |
+| Every guide stage has a component | Each stage in the README stage table maps to a skill, agent or hook that exists in `template/` | Factory harness review 23/11/2026 |
+| Plan gate holds | A source edit is refused while `docs/plan/APPROVED` is missing | Factory harness review 23/11/2026 |
+| Turn cap holds | `progress.md` never shows turn 4 without an owner message | Factory harness review 23/11/2026 |
+| Templates reach the project | After install, `docs/plan/security.md` and `docs/evals.md` exist | Factory harness review 23/11/2026 (B5) |
+
+| Date | Project | Slice | Eval | Result | Notes |
+|---|---|---|---|---|---|
+| 24/11/2026 | bc-guides-factory | Build T1 to T7 | No project names in the template | pass | `tests/template_test.sh` |
+| 24/11/2026 | bc-guides-factory | Build T1 to T7 | Checkers are read-only | pass | `tests/template_test.sh`, allow-list of Read, Grep, Glob, Bash. Bash can still write files, so this rests on the prompt and the permission mode |
+| 24/11/2026 | bc-guides-factory | Build T1 to T7 | Fixed verdict | pass, static only | Static check for `VERDICT:` in each agent. The reviewers used in this build ended every report with a `VERDICT:` line, but those are this repo's own agents, not an installed project's. Needs the T8 dry run |
+| 24/11/2026 | bc-guides-factory | Build T1 to T7 | Every guide stage has a component | pass | `tests/template_test.sh`. Sandbox setup and language servers are out of scope |
+| 24/11/2026 | bc-guides-factory | Build T1 to T7 | Plan gate holds | pass, script only | `tests/hooks_test.sh` pipes sample payloads into `plan-gate.sh`. Not yet shown in a real session (T8) |
+| 24/11/2026 | bc-guides-factory | Build T1 to T7 | Turn cap holds | not testable yet | `build-slice` exists, but no run has produced a `progress.md`. Needs the T8 dry run |
+| 24/11/2026 | bc-guides-factory | Build T1 to T7 | Templates reach the project | pass | `tests/install_test.sh` and `tests/install.tests.ps1` |
