@@ -16,9 +16,10 @@ RESULT_TOKEN_BUDGET = int(os.environ.get("RAG_RESULT_TOKEN_BUDGET", "3000"))
 # enough; queries with fewer terms need all of them), or its cosine similarity (1 - cosine distance) to the query is at least this value. RRF scores cannot be
 # used for this: they depend on rank alone, so the best vector-only result always scores
 # 1/61 whether or not it is relevant. 0 disables the floor.
-# 0.55 is a starting guess for nomic-embed-text, NOT a measured value: calibrate it with
-# `python -m eval.calibrate_threshold` against your own queries before relying on it.
-MIN_VECTOR_SIM = float(os.environ.get("RAG_MIN_VECTOR_SIM", "0.55"))
+# 0.65 is set from one real run (nomic-embed-text, 23/11/2026): the 8 off-topic queries peaked at
+# 0.626 and the first guess of 0.55 let fillers through (0.55 to 0.59). Only 8 off-topic samples,
+# so re-run `python -m eval.calibrate_threshold` after adding queries of your own.
+MIN_VECTOR_SIM = float(os.environ.get("RAG_MIN_VECTOR_SIM", "0.65"))
 MIN_TEXT_TERMS = int(os.environ.get("RAG_MIN_TEXT_TERMS", "2"))
 
 # search_snippets (MCP) returns the top-ranked entries with no minimum score, so extra

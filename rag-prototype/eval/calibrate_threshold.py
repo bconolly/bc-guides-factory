@@ -30,25 +30,31 @@ def main() -> None:
     off = load(Path("eval/offtopic_queries.jsonl"))
 
     # min_vec_sim=-1 and vector mode: see raw similarities, ignoring the floor.
-    pos = []
+    pos, vec_only = [], []
     for q in labelled:
         sims = [h.vec_sim for h in search(q["query"], k=10, lang=q["lang"], mode="vector", min_vec_sim=-1)
                 if h.entry_id in q["expected"]]
         if sims:
             pos.append((max(sims), q))
+            # Would the text gate (>= RAG_MIN_TEXT_TERMS terms) keep this hit without the vector floor?
+            in_text = any(h.entry_id in q["expected"] for h in search(q["query"], k=10, lang=q["lang"], mode="text"))
+            if not in_text:
+                vec_only.append((max(sims), q))
     neg = [max((h.vec_sim for h in search(q["query"], k=5, lang=q.get("lang"), mode="vector", min_vec_sim=-1)), default=0.0)
            for q in off]
     ps = sorted(p for p, _ in pos)
     print(f"on-topic (best expected entry): n={len(ps)} min={ps[0]:.3f} p10={ps[len(ps)//10]:.3f} "
           f"median={statistics.median(ps):.3f}")
     print(f"off-topic (best returned):      n={len(neg)} max={max(neg):.3f} median={statistics.median(neg):.3f}")
+    print(f"on-topic queries kept ONLY by the vector floor (text gate misses them): {len(vec_only)} of {len(pos)}"
+          + (f", their similarities min={min(p for p, _ in vec_only):.3f}" if vec_only else ""))
     print(f"current floor RAG_MIN_VECTOR_SIM={config.MIN_VECTOR_SIM}")
     if max(neg) < ps[0]:
         print(f"Separable: any floor in ({max(neg):.3f}, {ps[0]:.3f}) cuts all off-topic and no on-topic hit.")
     else:
-        cut = sum(p < max(neg) for p in ps)
-        print(f"Overlap: a floor at {max(neg):.3f} would cut {cut} of {len(ps)} on-topic vector hits. "
-              "Remember a text match keeps a hit regardless of the floor.")
+        cut = sum(p < max(neg) for p, _ in vec_only)
+        print(f"Overlap in raw similarity, but a text match keeps a hit regardless of the floor. "
+              f"A floor just above {max(neg):.3f} would cut {cut} of the {len(vec_only)} vector-dependent on-topic hits.")
 
 
 if __name__ == "__main__":
