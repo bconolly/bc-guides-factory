@@ -17,7 +17,7 @@ gate() {
 denied()  { out=$(gate "$1" "$2"); [ $? -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision' 2>/dev/null)" = deny ]; }
 allowed() { out=$(gate "$1" "$2"); [ $? -eq 0 ] && [ -z "$out" ]; }
 
-P=$(mktemp -d); mkdir -p "$P/docs/plan"
+P=$(mktemp -d); trap 'rm -rf "$P"' EXIT; mkdir -p "$P/docs/plan"
 check "allows docs path without marker" allowed "$P" "$P/docs/plan/intent.md"
 check "allows .claude path without marker" allowed "$P" "$P/.claude/agents/x.md"
 check "denies source path without marker" denied "$P" "$P/src/main.rs"
@@ -29,6 +29,24 @@ check "denies writing the marker in other case" denied "$P" "$P/docs/plan/approv
 check "denies rewriting the hook script" denied "$P" "$P/.claude/hooks/plan-gate.sh"
 check "denies rewriting settings.json" denied "$P" "$P/.claude/settings.json"
 check "denies rewriting settings.local.json" denied "$P" "$P/.claude/settings.local.json"
+# Other payload shapes and failure modes
+rm -f "$P/docs/plan/APPROVED"
+check "Edit payload to source is denied" sh -c "jq -n --arg p '$P/src/a.rs' '{tool_name:\"Edit\",tool_input:{file_path:\$p}}' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
+check "malformed JSON is denied" sh -c "printf '{not json' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
+check "unset CLAUDE_PROJECT_DIR is denied" sh -c "jq -n '{tool_input:{file_path:\"$P/docs/a.md\"}}' | env -u CLAUDE_PROJECT_DIR bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
+check "missing jq is denied with its own reason" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$P' PATH=/nonexistent /bin/bash '$H/plan-gate.sh' | grep -q 'needs jq'"
+mkdir "$P/docs/plan/APPROVED"
+check "marker that is a folder does not unlock" denied "$P" "$P/src/main.rs"
+rmdir "$P/docs/plan/APPROVED"
+
+# Windows style paths
+check "allows backslash docs path" allowed 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\plan\intent.md'
+check "allows docs path with mixed-case drive letter" allowed 'c:\Users\bc\proj' 'C:\Users\bc\proj\docs\a.md'
+check "allows docs path with Git Bash style root" allowed '/c/Users/bc/proj' 'C:\Users\bc\proj\docs\a.md'
+check "denies backslash source path" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\src\x.rs'
+check "denies backslash climb out of docs" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\..\src\x.rs'
+check "denies backslash marker write" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\plan\APPROVED'
+
 echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
 check "still denies the marker after approval" denied "$P" "$P/docs/plan/APPROVED"
 check "still denies the hook script after approval" denied "$P" "$P/.claude/hooks/plan-gate.sh"

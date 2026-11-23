@@ -14,9 +14,20 @@ input=$(cat)
 file=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
 [ -n "$file" ] || deny "Plan not approved. Run the plan-approval skill."
 
-root="${CLAUDE_PROJECT_DIR:-$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)}"
-root="${root:-$PWD}"
-root="${root%/}"
+# The project root must come from Claude Code. Do not guess it from the working directory.
+[ -n "${CLAUDE_PROJECT_DIR:-}" ] || deny "Plan gate could not find the project folder. Plan not approved."
+
+# Normalise Windows paths: forward slashes, Git Bash /c/ form to c:/, lowercase drive letter, no trailing slash.
+norm() {
+  local p="${1//\\//}"
+  case "$p" in
+    /[A-Za-z]/*) p="$(printf '%s' "${p:1:1}" | tr 'A-Z' 'a-z'):${p:2}" ;;
+    [A-Za-z]:/*) p="$(printf '%s' "${p:0:1}" | tr 'A-Z' 'a-z')${p:1}" ;;
+  esac
+  printf '%s' "${p%/}"
+}
+file=$(norm "$file")
+root=$(norm "$CLAUDE_PROJECT_DIR")
 
 # Protected before and after approval, compared without regard to case: the marker
 # and the gate itself. The marker is written by the owner approving through Bash, never by Edit or Write.
@@ -28,7 +39,7 @@ case "$lower" in
 esac
 
 # Approved: allow everything else.
-[ -f "$root/docs/plan/APPROVED" ] && exit 0
+[ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && exit 0
 
 # Not approved: allow only docs/ and .claude/ inside the project, with no .. segments.
 case "$file" in

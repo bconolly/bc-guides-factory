@@ -81,11 +81,12 @@ The models are set in each agent's frontmatter. Keep the reviewers on a differen
 
 Limits, stated plainly:
 - A `Bash` command can still write files past the gate, including the marker. That is why the marker is written through a Bash command you approve. `NotebookEdit` is not covered by the matcher. Whether a `MultiEdit` tool exists in your Claude Code version is not verified here.
-- If the hook script is missing or `bash` is not found, the hook fails with a code other than 2, which Claude Code treats as a non-blocking error, so the gate fails open.
+- The hook sets `onFailure` to `block`, so if the script is missing or `bash` cannot start it, the edit is blocked instead of allowed. The hooks docs say this field needs Claude Code v2.1.295 or later. On an older version the gate fails open.
 - The `Read` deny rules are applied on a best-effort basis to Claude's file tools, per the Claude Code permissions docs. They are not a sandbox.
 - The hook needs `jq`. Without it the gate denies every edit, including in `docs/`, and says why.
 - If a project already has `.claude/settings.json`, the installer keeps yours and the gate is not installed. Merge the `hooks` and `permissions` blocks by hand.
-- Windows: the hooks docs say hooks run in Git Bash, or in PowerShell when Git Bash is not installed, and that a failing hook can block the tool call in that case (checked 23/11/2026). The script is bash, so Windows needs Git for Windows or WSL. This has not been tested on Windows here.
+- Windows: the hooks docs say hooks run in Git Bash, or in PowerShell when Git Bash is not installed. The script is bash, so install Git for Windows. Without it the gate cannot run and, because of `onFailure`, edits are blocked. The script handles Windows style paths, tested with sample payloads only. It has not been run on Windows here.
+- The gate checks paths as text. A symbolic link inside `docs/` that points elsewhere would get past it. Creating one needs Bash, which is already listed above.
 
 ## What is not in here yet
 
