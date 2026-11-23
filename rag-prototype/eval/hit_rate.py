@@ -9,7 +9,7 @@ A query is a hit@k if ANY of its expected entry ids is in the top k.
 
 Your own queries: put them in eval/own_queries.jsonl (same format as retrieval_eval.jsonl,
 see eval/own_queries.example.jsonl). If that file exists it is loaded automatically and the
-results gain a `by_source` block (claude = written by Claude, own = written by you), so the
+results gain a `by_source` block (claude = written by Claude from the library, gramcast = written by Claude from Gramcast's code, own = written by you), so the
 two are never averaged together unnoticed.
 
 Off-topic queries (eval/offtopic_queries.jsonl) have no expected entry; the right answer is
@@ -69,12 +69,16 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--set", default="eval/retrieval_eval.jsonl")
     ap.add_argument("--own", default="eval/own_queries.jsonl", help="your own queries, loaded if the file exists")
+    ap.add_argument("--gramcast", default="eval/gramcast_queries.jsonl",
+                    help="queries written by Claude from Gramcast's code (source: gramcast), loaded if the file exists")
     ap.add_argument("--offtopic", default="eval/offtopic_queries.jsonl")
     ap.add_argument("--mode", choices=["hybrid", "vector", "text"], default="hybrid")
     ap.add_argument("--no-lang-filter", action="store_true")
     ap.add_argument("--out")
     a = ap.parse_args()
     queries = load(Path(a.set))
+    if Path(a.gramcast).exists():
+        queries += load(Path(a.gramcast), source="gramcast")
     if Path(a.own).exists():
         queries += load(Path(a.own), source="own")
     res = evaluate(queries, a.mode, not a.no_lang_filter)

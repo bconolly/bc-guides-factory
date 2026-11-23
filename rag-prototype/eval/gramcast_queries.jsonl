@@ -1,0 +1,15 @@
+{"id": "g001", "query": "add a use case that checks the queue then inserts through a repository port and maps the slot-taken race", "lang": "rust", "expected": ["rust-port-trait-async-use-case"]}
+{"id": "g002", "query": "write a fake PostRepository for tests and drive the async use case with pollster", "lang": "rust", "expected": ["rust-port-trait-async-use-case", "rust-trait-fake-for-tests"]}
+{"id": "g003", "query": "define a repository trait with async fn so the domain crate does not know about storage", "lang": "rust", "expected": ["rust-port-trait-async-use-case"]}
+{"id": "g004", "query": "error enum with Display and std::error::Error without thiserror", "lang": "rust", "expected": ["rust-error-enum-no-dependencies"]}
+{"id": "g005", "query": "implement From so the question mark converts the upload error into AppError", "lang": "rust", "expected": ["rust-error-enum-no-dependencies"]}
+{"id": "g006", "query": "serde request body that rejects unknown fields and maps platform strings to the domain enum", "lang": "rust", "expected": ["rust-worker-dto-to-domain-mapping"]}
+{"id": "g007", "query": "map domain errors to http status codes and fixed messages in the worker", "lang": "rust", "expected": ["rust-worker-dto-to-domain-mapping"]}
+{"id": "g008", "query": "classify a D1 UNIQUE constraint failed error as slot taken", "lang": "rust", "expected": ["rust-d1-unique-violation-to-domain-error"]}
+{"id": "g009", "query": "check rows changed after a D1 update before treating the write as applied", "lang": "rust", "expected": ["rust-d1-unique-violation-to-domain-error"]}
+{"id": "g010", "query": "table-driven test over several inputs and expected outputs", "lang": "rust", "expected": ["rust-table-driven-tests"]}
+{"id": "g011", "query": "test a screen that fetches on mount: loading, empty, error and list states", "lang": "ts", "expected": ["react-queue-screen-test", "react-queue-screen"]}
+{"id": "g012", "query": "stub global fetch in vitest and return a Response", "lang": "ts", "expected": ["react-queue-screen-test", "react-api-client-test"]}
+{"id": "g013", "query": "api client wrapper around fetch that throws an ApiError with the server message", "lang": "ts", "expected": ["react-api-client-fixed-errors"]}
+{"id": "g014", "query": "test api client error responses with it.each for an html body and a network failure", "lang": "ts", "expected": ["react-api-client-test"]}
+{"id": "g015", "query": "list screen with a loading line, an empty message and role alert on error", "lang": "ts", "expected": ["react-queue-screen"]}

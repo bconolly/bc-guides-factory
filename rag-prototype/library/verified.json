@@ -1,11 +1,15 @@
 {
   "react-a11y-icon-button": "2026-11-22",
   "react-a11y-test": "2026-11-22",
+  "react-api-client-fixed-errors": "2026-11-23",
+  "react-api-client-test": "2026-11-23",
   "react-dialog-optimistic-rename": "2026-11-22",
   "react-hook-test-fake-timers": "2026-11-22",
   "react-optimistic-update-test": "2026-11-22",
   "react-query-list-detail": "2026-11-22",
   "react-query-test-wrapper": "2026-11-22",
+  "react-queue-screen": "2026-11-23",
+  "react-queue-screen-test": "2026-11-23",
   "react-shadcn-form-zod": "2026-11-22",
   "react-shadcn-form-zod-test": "2026-11-22",
   "react-tanstack-datatable": "2026-11-22",
@@ -15,11 +19,15 @@
   "rust-axum-handler-apperror": "2026-11-22",
   "rust-clap-derive-subcommands": "2026-11-22",
   "rust-config-from-env": "2026-11-22",
+  "rust-d1-unique-violation-to-domain-error": "2026-11-23",
+  "rust-error-enum-no-dependencies": "2026-11-23",
+  "rust-port-trait-async-use-case": "2026-11-23",
   "rust-serde-validated-newtype": "2026-11-22",
   "rust-sqlx-query-as-repo": "2026-11-22",
   "rust-table-driven-tests": "2026-11-22",
   "rust-thiserror-lib-anyhow-bin": "2026-11-22",
   "rust-tokio-cancellation-token": "2026-11-22",
   "rust-tokio-joinset-bounded": "2026-11-22",
-  "rust-trait-fake-for-tests": "2026-11-22"
+  "rust-trait-fake-for-tests": "2026-11-22",
+  "rust-worker-dto-to-domain-mapping": "2026-11-23"
 }

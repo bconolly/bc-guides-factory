@@ -204,11 +204,20 @@ Free-text header fields (`title`, `when_to_use`) are read as written. Quotes are
   and write 20+ requests the way you would type them to Claude Code, each with the entry id
   it should return. They load automatically and are reported separately (`by_source`) from
   Claude's 60. The example file contains placeholders only; none of its text is yours.
-- **Library entries assume a stack.** Gramcast uses the `worker` crate, so the axum, tokio
-  and sqlx entries do not apply directly there (tags: `axum`, `tokio`, `sqlx` in
-  `framework`). Pass `framework` to `search_snippets` or `--framework` to the CLI, or write
-  `worker` entries. Entries tagged only `std`, `serde`, `thiserror`, `anyhow` or `clap` are
-  not tied to a server runtime, but that is read from the tags, not checked against Gramcast.
+- **Library entries assume a stack.** Gramcast (checked 23/11/2026 against its `Cargo.toml` files,
+  `web/package.json` and source) uses the `worker` crate with D1, a dependency-free `domain` crate
+  with hand-written error enums, and ports with hand-written fakes. Its web app has no TanStack,
+  react-hook-form or zod. So the axum, tokio, sqlx, thiserror/anyhow, clap and config-from-env
+  entries, and the TanStack, hook-form/zod and dialog entries, do not apply to it. Eight entries
+  derived from Gramcast's patterns were added (async port + use case with fakes, no-dependency
+  error enum, worker DTO to domain mapping, D1 unique-violation classifier, fetch API client,
+  list screen, and tests for them). They were written by Claude from Gramcast's code, simplified
+  into self-contained snippets, and each has passing tests (the D1 entry tests only its pure
+  classifier; the `worker` adapter code is shown in a comment and is not compiled). Pass
+  `framework` to `search_snippets` or `--framework` to the CLI to narrow results.
+  `eval/gramcast_queries.jsonl` has 15 matching queries (`by_source: gramcast`). The same author
+  wrote the queries and entries, so those numbers only show the entries are findable, not that
+  real agent queries will find them. Collect real ones with `RAG_MCP_LOG`.
 - Title truncation (YAML read ` #` as a comment, cutting `#[cfg(test)]` titles) was also fixed
   on main by auto-quoting header values; this branch adds no extra guard. Fixing it changed
   one text-only ranking (an axum router test query now ranks the sqlx entry first because
