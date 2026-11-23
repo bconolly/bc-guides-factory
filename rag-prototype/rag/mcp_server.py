@@ -5,7 +5,7 @@ Register (from the repo you are coding in):
 
 Tools:
     search_snippets(query, lang?, kind?, framework?, k=2, max 3) -> best matches, capped by token budget
-    get_snippet(entry_id) -> every chunk of one entry
+    get_snippet(entry_id, refetch=False) -> chunks of one entry not already shown
 """
 from __future__ import annotations
 
@@ -19,8 +19,10 @@ from mcp.server.mcpserver import MCPServer
 from . import config
 from .db import connect
 from .search import search, within_budget
+from .sent import SentTracker
 
 server = MCPServer("snippets")
+sent = SentTracker()  # one MCP server process per Claude Code session
 # Optional log of every call, so the experiment can count retrieval calls and tokens added.
 LOG = os.environ.get("RAG_MCP_LOG")
 
@@ -60,17 +62,34 @@ def search_snippets(query: str, lang: str | None = None, kind: str | None = None
           "ms": round((time.time() - t0) * 1000)})
     if not hits:
         return "No matching snippets. Proceed without the library."
+    for h in hits:
+        sent.record(h.entry_id, h.code)
     return "\n\n".join(_fmt(h) for h in hits)
 
 
 @server.tool()
-def get_snippet(entry_id: str) -> str:
-    """Return every chunk of one library entry, by id (from search_snippets)."""
+def get_snippet(entry_id: str, refetch: bool = False) -> str:
+    """Return the chunks of one library entry that search_snippets has not already shown you.
+
+    Most entries are a single chunk and search_snippets already returned all of it, so you
+    usually do NOT need this. Call it only when an entry is split into several chunks and
+    you need the rest. If the text was returned earlier but is no longer in your context,
+    pass refetch=true.
+    """
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT code FROM chunks WHERE entry_id = %s ORDER BY ordinal", (entry_id,))
         rows = [r[0] for r in cur.fetchall()]
-    _log({"tool": "get_snippet", "id": entry_id, "token_est": sum(len(r) for r in rows) // 3})
-    return "\n\n".join(rows) if rows else f"No entry {entry_id!r}."
+    if not rows:
+        _log({"tool": "get_snippet", "id": entry_id, "token_est": 0})
+        return f"No entry {entry_id!r}."
+    todo = rows if refetch else sent.unsent(entry_id, rows)
+    sent.mark_all(entry_id, rows if refetch else todo)
+    _log({"tool": "get_snippet", "id": entry_id, "refetch": refetch, "skipped": len(rows) - len(todo),
+          "token_est": sum(len(r) for r in todo) // 3})
+    if not todo:
+        return (f"{entry_id!r} was already returned in full earlier in this session; nothing new. "
+                "Scroll back to it, or call get_snippet with refetch=true if it is no longer in context.")
+    return "\n\n".join(todo)
 
 
 if __name__ == "__main__":
