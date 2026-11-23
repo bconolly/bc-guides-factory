@@ -32,9 +32,11 @@ norm() {
 file=$(norm "$file")
 root=$(norm "$CLAUDE_PROJECT_DIR")
 
-# A .. segment can hide the real target. Refuse it before and after approval.
+# Refuse paths that are not in plain form, before and after approval: .. segments,
+# a part ending in a dot or space (Windows trims these), a second colon (alternate data
+# stream) and the \\?\ prefix. Doubled slashes and /./ were already removed by norm.
 case "$file" in
-  *"/../"*|*"/..") deny "Plan gate refuses paths with .. segments." ;;
+  *"/../"*|*"/.."|*[.\ ]/*|*[.\ ]|?*:*:*|*"/?/"*) deny "Plan gate refuses paths that are not in plain form." ;;
 esac
 
 # Protected before and after approval, compared without regard to case: the marker

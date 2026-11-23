@@ -31,6 +31,20 @@ check "denies writing the marker in other case" denied "$P" "$P/docs/plan/approv
 check "denies rewriting the hook script" denied "$P" "$P/.claude/hooks/plan-gate.sh"
 check "denies rewriting settings.json" denied "$P" "$P/.claude/settings.json"
 check "denies rewriting settings.local.json" denied "$P" "$P/.claude/settings.local.json"
+# Non-plain paths must be denied with and without the marker.
+plain_form_cases() {
+  local tag="$1"
+  check "$tag: denies docs/./plan/APPROVED" denied "$P" "$P/docs/./plan/APPROVED"
+  check "$tag: denies docs//plan/APPROVED" denied "$P" "$P/docs//plan/APPROVED"
+  check "$tag: denies .claude/./hooks" denied "$P" "$P/.claude/./hooks/plan-gate.sh"
+  check "$tag: denies .claude//settings.json" denied "$P" "$P/.claude//settings.json"
+  check "$tag: denies marker with trailing dot" denied 'C:\p' 'C:\p\docs\plan\APPROVED.'
+  check "$tag: denies marker with trailing space" denied 'C:\p' 'C:\p\docs\plan\APPROVED '
+  check "$tag: denies alternate data stream" denied 'C:\p' 'C:\p\docs\plan\APPROVED:x:$DATA'
+  check "$tag: denies extended-length prefix" denied 'C:\p' '\\?\C:\p\docs\plan\APPROVED'
+}
+
+plain_form_cases "no marker"
 # Other payload shapes and failure modes
 rm -f "$P/docs/plan/APPROVED"
 check "Edit payload to source is denied" sh -c "jq -n --arg p '$P/src/a.rs' '{tool_name:\"Edit\",tool_input:{file_path:\$p}}' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
@@ -50,10 +64,12 @@ check "denies backslash climb out of docs" denied 'C:\Users\bc\proj' 'C:\Users\b
 check "denies backslash marker write" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\plan\APPROVED'
 
 echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
+plain_form_cases "approved"
 check "denies marker with ./ segment after approval" denied "$P" "$P/docs/plan/./APPROVED"
 check "denies marker with double slash after approval" denied "$P" "$P//docs/plan/APPROVED"
 check "denies climb to settings after approval" denied "$P" "$P/src/../.claude/settings.json"
 check "denies ./ path to hook script after approval" denied "$P" "$P/./.claude/hooks/plan-gate.sh"
+check "denies climb to hook script after approval" denied "$P" "$P/src/../.claude/hooks/plan-gate.sh"
 check "still denies the marker after approval" denied "$P" "$P/docs/plan/APPROVED"
 check "still denies the hook script after approval" denied "$P" "$P/.claude/hooks/plan-gate.sh"
 check "still denies settings.json after approval" denied "$P" "$P/.claude/settings.json"
