@@ -45,12 +45,16 @@ def search_snippets(query: str, lang: str | None = None, kind: str | None = None
 
     Use for: axum/tokio/sqlx/serde/clap patterns, error types, test patterns (Rust #[test],
     Vitest + React Testing Library), shadcn Form/Table/Dialog, TanStack Query.
-    lang: "rust" or "ts". kind: template | snippet | test_pattern | convention.
+    lang: "rust" or "ts" (React/TSX is "ts"; "react" and "tsx" are accepted). kind: template | snippet | test_pattern | convention.
     Returns up to k matches (default 2, at most 3) as code, within a fixed token budget.
     Results are ranked, not filtered by relevance: ignore any that do not fit the task.
     """
     t0 = time.time()
-    hits = within_budget(search(query, k=config.clamp_k(k), lang=lang, kind=kind, framework=framework))
+    try:
+        hits = within_budget(search(query, k=config.clamp_k(k), lang=lang, kind=kind, framework=framework))
+    except ValueError as e:  # bad lang/kind value: tell the agent instead of returning nothing
+        _log({"tool": "search_snippets", "query": query, "lang": lang, "kind": kind, "error": str(e)})
+        return str(e)
     _log({"tool": "search_snippets", "query": query, "lang": lang, "kind": kind,
           "ids": [h.entry_id for h in hits], "token_est": sum(h.token_est for h in hits),
           "ms": round((time.time() - t0) * 1000)})
