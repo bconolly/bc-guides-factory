@@ -104,7 +104,7 @@ claude mcp add snippets -- uv run --directory /abs/path/to/rag-prototype python 
 Settings are environment variables (see `rag/config.py`): `RAG_DATABASE_URL`,
 `OLLAMA_URL`, `RAG_EMBED_MODEL`, `RAG_MAX_CHUNK_TOKENS` (1200), `RAG_RESULT_TOKEN_BUDGET`
 (3000 tokens per tool call), `RAG_MCP_LOG` (JSONL log of tool calls, used by the experiment),
-`RAG_MIN_TEXT_TERMS` (2) and `RAG_MIN_VECTOR_SIM` (0.55), explained next.
+`RAG_MIN_TEXT_TERMS` (2) and `RAG_MIN_VECTOR_SIM` (0.65), explained next.
 
 ### Relevance floor ("No matching snippets")
 
@@ -122,12 +122,15 @@ the 23/11/2026 test (an off-topic query with a Rust filter, text rank None, top 
   off-topic queries in `eval/offtopic_queries.jsonl` the text side returns nothing for 5, and
   `RAG_MIN_TEXT_TERMS=3` returns nothing for all 8 but drops one on-topic query from hit@3
   (0.983 vs 1.000), so the default stays 2.
-- **Not tested**: the 0.55 vector floor. It is a starting guess for `nomic-embed-text`,
-  not a measured value, because the model could not be downloaded in the cloud sandbox where
-  this was written. Run `uv run python -m eval.calibrate_threshold` on your machine: it prints
-  the similarity range of the expected entries against the range of off-topic results and
-  tells you whether a gap exists. `eval.hit_rate` reports an `offtopic` block (how many
-  off-topic queries returned nothing; those queries were written by Claude, not by you).
+- **Vector floor (0.65):** set from one real run on 23/11/2026 with `nomic-embed-text`. The
+  first guess, 0.55, let fillers through: for "kubernetes operator in go" with the Rust filter
+  they scored 0.59, 0.57 and 0.55. `eval.calibrate_threshold` then showed the 8 off-topic
+  queries peak at 0.626, while on-topic similarities run from 0.575 (min) to a median of 0.712,
+  so the ranges overlap. 0.65 sits just above the off-topic peak. It costs little because a hit
+  that matches 2+ query terms is kept regardless of the floor; only a hit found by meaning alone
+  (similarity between 0.575 and 0.65) is lost. The script now reports how many on-topic queries
+  depend on the vector floor. Only 8 off-topic samples (written by Claude, not you), so re-run it
+  after adding your own queries.
 
 ### Adding entries
 
