@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Stop hook. Blocks stopping while docs/plan/progress.md has a task with status "built",
-# which means it was built but not yet reviewed. Rows look like: | T1 | built | 1 | verdicts |
+# which means it was built (or fixed) and not yet reviewed. Rows look like: | T1 | built | 1 | verdicts |
+# After a review turn the row is "reviewed", so stopping to ask the owner after turn 3 is allowed.
 # Claude Code ends the turn after 8 blocked stops in a row, so a stuck row cannot loop forever.
 # Needs no jq. Task ids are reduced to safe characters before they go into the JSON.
 
@@ -9,9 +10,9 @@ progress="$root/docs/plan/progress.md"
 [ -n "$root" ] && [ -f "$progress" ] || exit 0
 
 tasks=$(awk -F'|' '
-  { gsub(/^[ \t]+|[ \t]+$/, "", $2); gsub(/^[ \t]+|[ \t]+$/, "", $3) }
-  $3 == "built" { print $2 }' "$progress" | tr -cd 'A-Za-z0-9._\n-' | paste -sd, -)
+  { id = $2; st = tolower($3); gsub(/[`*_ \t]/, "", st) }
+  st == "built" { gsub(/[^A-Za-z0-9._-]/, "", id); print (id == "" ? "unnamed" : id) }' "$progress" | paste -sd, -)
 [ -n "$tasks" ] || exit 0
 
-printf '{"decision":"block","reason":"Built but not reviewed: %s. Run the code-reviewer and security-reviewer on each task and update docs/plan/progress.md."}\n' "$tasks"
+printf '{"decision":"block","reason":"Built but not reviewed: %s. Run the code-reviewer and security-reviewer on each task and update docs/plan/progress.md. After turn 3 with CHANGES, set the row to reviewed, tell the owner and stop."}\n' "$tasks"
 exit 0

@@ -7,6 +7,7 @@ pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
+command -v rustfmt >/dev/null || { echo "rustfmt is required to run these tests"; exit 1; }
 
 # --- plan-gate.sh ---
 # gate <project dir> <file path>: runs the hook with a PreToolUse Write payload, prints its stdout.
@@ -88,7 +89,18 @@ check "format.sh formats a rust file" grep -q '^fn main() {' "$F/a.rs"
 fmt "$F/a.txt"
 check "format.sh leaves other files alone" test "$(cat "$F/a.txt")" = "a   b"
 check "format.sh exits 0 for a missing file" fmt "$F/none.rs"
-check "format.sh ignores a rust file outside the project" sh -c "printf 'fn   x( ){}\n' > /tmp/outside_fmt.rs; jq -n '{tool_input:{file_path:\"/tmp/outside_fmt.rs\"}}' | CLAUDE_PROJECT_DIR='$F' bash '$H/format.sh'; grep -q 'fn   x' /tmp/outside_fmt.rs; rc=\$?; rm -f /tmp/outside_fmt.rs; exit \$rc"
+O=$(mktemp -d); printf 'fn   x( ){}\n' > "$O/outside.rs"
+fmt_outside() { jq -n --arg p "$O/outside.rs" '{tool_input:{file_path:$p}}' | CLAUDE_PROJECT_DIR="$F" bash "$H/format.sh"; grep -q 'fn   x' "$O/outside.rs"; }
+check "format.sh ignores a rust file outside the project" fmt_outside
+rm -rf "$O"
+# Edition comes from the nearest Cargo.toml, so edition 2024 style is used for a 2024 member crate.
+mkdir -p "$F/crates/m/src"; printf '[package]\nname="m"\nedition = "2024"\n' > "$F/crates/m/Cargo.toml"
+printf 'use b::x;\nuse a::y;\nfn   f( ){}\n' > "$F/crates/m/src/lib.rs"
+fmt "$F/crates/m/src/lib.rs"
+check "format.sh uses the nearest Cargo.toml edition" grep -q '^fn f() {}' "$F/crates/m/src/lib.rs"
+printf 'mod child;\nfn   f( ){}\n' > "$F/crates/m/src/other.rs"; printf 'fn   child( ){}\n' > "$F/crates/m/src/child.rs"
+fmt "$F/crates/m/src/other.rs"
+check "format.sh does not rewrite child modules" grep -q 'fn   child' "$F/crates/m/src/child.rs"
 check "format.sh exits 0 on malformed input" sh -c "printf 'nope' | CLAUDE_PROJECT_DIR='$F' bash '$H/format.sh'"
 
 # --- review-check.sh ---
@@ -99,9 +111,15 @@ allowed_stop() { out=$(stopcheck); [ $? -eq 0 ] && [ -z "$out" ]; }
 check "review-check allows stopping with no progress file" allowed_stop
 printf '| task | status | turn | verdicts |\n|---|---|---|---|\n| T1 | done | 1 | PASS, PASS |\n| T2 | reviewed | 2 | PASS, PASS |\n' > "$R/docs/plan/progress.md"
 check "review-check allows stopping when nothing is built" allowed_stop
+printf '| T1 | reviewed | 3 | code: CHANGES, sec: PASS |\n' > "$R/docs/plan/progress.md"
+check "review-check allows the turn 3 stop when the row is reviewed" allowed_stop
 printf '| T3 | built | 1 | |\n' >> "$R/docs/plan/progress.md"
 check "review-check blocks while a task is built" blocked
 check "block reason names the task" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$R' bash '$H/review-check.sh' | jq -r .reason | grep -q T3"
+printf '| T4 | `Built` | 1 | |\n' > "$R/docs/plan/progress.md"
+check "review-check blocks on backticks and capitals" blocked
+printf '| <> | built | 1 | |\n' > "$R/docs/plan/progress.md"
+check "review-check blocks when the id is all stripped characters" blocked
 printf '| T3<"x"> | built | 1 | |\n' > "$R/docs/plan/progress.md"
 check "block output stays valid JSON with odd task ids" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$R' bash '$H/review-check.sh' | jq -e .decision >/dev/null"
 no_root_stop() { out=$(printf '{}' | env -u CLAUDE_PROJECT_DIR bash "$H/review-check.sh"); [ $? -eq 0 ] && [ -z "$out" ]; }
