@@ -25,11 +25,11 @@ template/                    What the installer copies into a project
   .claude/agents/            developer, code-reviewer, security-reviewer, judge
   .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
   .github/workflows/ci.yml   CI for a Rust backend plus a web front end
+  docs/plan/plan.md          The plan, with the planning gate checklist
+  docs/plan/security.md      Authentication, authorisation, roles and the STRIDE table
+  docs/evals.md              Basic evals, one row per approved learning
   rust-toolchain.toml        Pins the Rust toolchain
   .gitignore                 Keeps build output, .env files and .dev.vars out of git
-docs/
-  stride-table.md           STRIDE threat table to fill in before the plan is approved
-  evals.md                  Basic evals, one row per approved learning
 assets/brand/               BC Guides logos (horizontal and square, light and dark)
 ```
 
@@ -55,7 +55,7 @@ Plan first, then build and check.
 
 1. **Interview.** The AI interviews you to frame the intent. No code.
 2. **UX, then architecture.** Mockups become goals and acceptance criteria. Architecture follows DDD, vertical slices and SOLID, with ACID transactions wherever there is a data store.
-3. **Security, cost and CI.** Authentication, authorisation and roles are answered up front. Fill in `docs/stride-table.md` for each trust boundary.
+3. **Security, cost and CI.** Authentication, authorisation and roles are answered up front. Fill in `docs/plan/security.md` for each trust boundary.
 4. **Plan approval.** Nothing is built until you approve the plan.
 5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Linter on every edit, task tests on every task, all tests when a slice is done.
 6. **Review on a different model.** The reviewers run on a different model from the developer.
