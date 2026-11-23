@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Tests for the CI helper scripts in template/.github/scripts. Run: bash tests/ci_test.sh
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+S="$ROOT/template/.github/scripts/check-commit-size.sh"
+pass=0; fail=0
+check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+
+R=$(mktemp -d); trap 'rm -rf "$R"' EXIT
+cd "$R" && git init -q && git config user.email t@example.com && git config user.name t && git config commit.gpgsign false
+echo base > base.txt && git add -A && git commit -qm base
+BASE=$(git rev-parse HEAD)
+lines() { seq 1 "$1" | sed 's/^/line /'; }
+
+lines 400 > small.txt; git add -A; git commit -qm "400 lines"
+check "passes a commit of exactly 400 lines" bash "$S" "$BASE" HEAD
+lines 401 > big.txt; git add -A; git commit -qm "401 lines"
+check "fails a commit of 401 lines" bash -c "! bash '$S' '$BASE' HEAD"
+git reset -q --hard "$BASE"
+
+lines 5000 > Cargo.lock; lines 5000 > package-lock.json; lines 5000 > yarn.lock; lines 5000 > pnpm-lock.yaml; lines 10 > a.txt
+git add -A; git commit -qm "locks and 10 lines"
+check "ignores lock files" bash "$S" "$BASE" HEAD
+git reset -q --hard "$BASE"
+
+lines 300 > p.txt; git add -A; git commit -qm one
+lines 300 > q.txt; git add -A; git commit -qm two
+check "counts each commit on its own, not the total" bash "$S" "$BASE" HEAD
+git reset -q --hard "$BASE"
+
+lines 300 > m.txt; git add -A; git commit -qm one
+lines 100 >> m.txt; lines 301 > n.txt; git add -A; git commit -qm "401 changed lines over two files"
+check "adds up all files in one commit" bash -c "! bash '$S' '$BASE' HEAD"
+git reset -q --hard "$BASE"
+
+head -c 3000 /dev/urandom > blob.bin; git add -A; git commit -qm binary
+check "does not fail on a binary file" bash "$S" "$BASE" HEAD
+check "fails without arguments" bash -c "! bash '$S'"
+
+echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

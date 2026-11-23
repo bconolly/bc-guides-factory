@@ -75,4 +75,23 @@ for n in tdd build-slice; do check "skill $n exists" test -f "$T/.claude/skills/
 build_slice_names_the_loop() { local f="$T/.claude/skills/build-slice/SKILL.md" w; for w in developer code-reviewer security-reviewer judge progress.md "VERDICT: CHANGES" "turn 3" "docs/evals.md"; do grep -q -- "$w" "$f" || return 1; done; }
 check "build-slice names the loop, the cap and the evals row" build_slice_names_the_loop
 
+CI="$T/.github/workflows/ci.yml"
+check "ci.yml runs npm audit at high in the web job" grep -q 'npm audit --audit-level=high' "$CI"
+check "ci.yml makes an SBOM for Rust and web" sh -c "grep -q 'cargo cyclonedx' '$CI' && grep -q 'npm sbom' '$CI'"
+check "ci.yml checks commit size" grep -q 'check-commit-size.sh' "$CI"
+check "ci.yml tool versions are pinned" grep -q 'cargo-cyclonedx@' "$CI"
+check "ci.yml actions are pinned to a commit" sh -c "! grep -E 'uses: *[^ ]+@' '$CI' | grep -vE '@[0-9a-f]{40}( |$)'"
+check "commit size script exists" test -f "$T/.github/scripts/check-commit-size.sh"
+
+# Eval: every guide stage has a component in template/.
+stage_has_components() { local f; for f in "$@"; do [ -e "$T/$f" ] || { echo "missing $f"; return 1; }; done; }
+check "stage intent interview has a component" stage_has_components .claude/skills/intent-interview/SKILL.md
+check "stage UX has a component" stage_has_components .claude/skills/ux/SKILL.md .claude/agents/designer.md
+check "stage architecture has a component" stage_has_components .claude/skills/architecture/SKILL.md .claude/agents/architect.md
+check "stage security and CI has a component" stage_has_components .claude/skills/security-plan/SKILL.md docs/plan/security.md .github/workflows/ci.yml
+check "stage approval gate has a component" stage_has_components .claude/skills/plan-approval/SKILL.md .claude/hooks/plan-gate.sh
+check "stage TDD build has a component" stage_has_components .claude/skills/tdd/SKILL.md .claude/agents/developer.md .claude/hooks/format.sh
+check "stage review and judge has a component" stage_has_components .claude/skills/build-slice/SKILL.md .claude/agents/code-reviewer.md .claude/agents/security-reviewer.md .claude/agents/judge.md .claude/hooks/review-check.sh
+check "stage things you cannot take back has a component" stage_has_components .claude/settings.json CLAUDE.md
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
