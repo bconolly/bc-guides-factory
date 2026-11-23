@@ -3,7 +3,12 @@
   GO if arm B lowers median cost per PASSING task by >= 20% against A,
   B's pass rate is not lower than A's, and B beats C. Compared per task (paired).
 
-    python experiment/analyse.py [--results experiment/runs/results.csv]
+    python experiment/analyse.py [--results experiment/runs/results.csv] [--metric cost|tokens|fresh]
+
+--metric picks what "cost" means in the rule (no API key needed for tokens/fresh):
+  cost    total_cost_usd reported by `claude -p` (default; may be notional on a subscription)
+  tokens  input + cache creation + cache read + output tokens
+  fresh   input + cache creation + output tokens (leaves out cache reads)
 """
 from __future__ import annotations
 
@@ -21,11 +26,26 @@ def f(x):
         return None
 
 
+def metric_value(r, metric):
+    """One run's cost under the chosen metric, or None if the fields are missing."""
+    if metric == "cost":
+        return f(r["cost_usd"])
+    parts = [f(r["input_tokens"]), f(r["cache_creation_tokens"]), f(r["output_tokens"])]
+    if metric == "tokens":
+        parts.append(f(r["cache_read_tokens"]))
+    if any(p is None for p in parts):
+        return None
+    return sum(parts)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--metric", choices=["cost", "tokens", "fresh"], default="cost")
     ap.add_argument("--results", default=str(Path(__file__).parent / "runs/results.csv"))
     a = ap.parse_args()
     rows = list(csv.DictReader(open(a.results)))
+    for r in rows:
+        r["_m"] = metric_value(r, a.metric)
     if not rows:
         raise SystemExit("no runs yet")
 
@@ -37,26 +57,27 @@ def main() -> None:
 
     def cell(task, arm):
         rs = by.get((task, arm), [])
-        passing = [f(r["cost_usd"]) for r in rs if r["passed"] == "True" and f(r["cost_usd"]) is not None]
+        passing = [r["_m"] for r in rs if r["passed"] == "True" and r["_m"] is not None]
         return {
             "n": len(rs),
             "pass_rate": sum(r["passed"] == "True" for r in rs) / len(rs) if rs else None,
             # cost per passing task = total spend / passes (a failed run's spend still counts)
-            "cost_per_pass": (sum(f(r["cost_usd"]) or 0 for r in rs) / max(1, sum(r["passed"] == "True" for r in rs))
+            "cost_per_pass": (sum(r["_m"] or 0 for r in rs) / max(1, sum(r["passed"] == "True" for r in rs))
                               if rs and any(r["passed"] == "True" for r in rs) else None),
             "median_cost_passing": statistics.median(passing) if passing else None,
             "median_turns": statistics.median([f(r["num_turns"]) or 0 for r in rs]) if rs else None,
             "mcp_calls": sum(int(r["mcp_calls"] or 0) for r in rs),
         }
 
-    print("Per task (cost per passing run in USD, pass rate, median turns)")
+    unit = "USD" if a.metric == "cost" else "tokens"
+    print(f"Per task ({a.metric} per passing run in {unit}, pass rate, median turns)")
     print("task".ljust(12) + "".join(f"{arm:>28}" for arm in arms))
     table = {t: {arm: cell(t, arm) for arm in arms} for t in tasks}
     for t in tasks:
         line = t.ljust(12)
         for arm in arms:
             c = table[t][arm]
-            cp = f"{c['cost_per_pass']:.3f}" if c["cost_per_pass"] is not None else "  -  "
+            cp = (f"{c['cost_per_pass']:.3f}" if a.metric == "cost" else f"{c['cost_per_pass']:.0f}") if c["cost_per_pass"] is not None else "  -  "
             pr = f"{c['pass_rate']:.0%}" if c["pass_rate"] is not None else "-"
             line += f"{cp:>12} {pr:>6} t={c['median_turns'] or '-':<6}"
         print(line)
@@ -70,6 +91,8 @@ def main() -> None:
         }
 
     summ = {arm: overall(arm) for arm in arms}
+    if any(r["_m"] is None for r in rows):
+        print(f"WARNING: {sum(r['_m'] is None for r in rows)} run(s) lack the fields for metric '{a.metric}' and count as 0.")
     print("\nOverall:", {k: {m: round(v, 4) for m, v in d.items()} for k, d in summ.items()})
 
     if {"A", "B"} <= set(arms):
@@ -80,7 +103,7 @@ def main() -> None:
         med_change = statistics.median(rel) if rel else None
         print(f"\nPaired tasks with passes in A and B: {len(pairs)}")
         if med_change is not None:
-            print(f"Median per-task change in cost per pass, B vs A: {med_change:+.1%}")
+            print(f"Median per-task change in {a.metric} per pass, B vs A: {med_change:+.1%}")
             wins = sum(r < 0 for r in rel)
             print(f"B cheaper on {wins}/{len(rel)} tasks")
         cond_cost = med_change is not None and med_change <= -0.20
