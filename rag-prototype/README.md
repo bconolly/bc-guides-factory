@@ -50,6 +50,7 @@ scripts/run-all.sh --eval          # also installs Giskard
 | `scripts/setup.sh [--eval]` | Starts Postgres (and Ollama in Docker unless it already runs natively), waits for both, pulls `nomic-embed-text` if missing, runs `uv sync`. |
 | `scripts/verify.sh [rust\|react]` | Runs each library entry's own tests and updates `library/verified.json`. |
 | `scripts/ingest.sh [--prune\|--force]` | Loads `library/` into Postgres. Unchanged files are skipped. |
+| `scripts/install-hooks.sh [--remove]` | One-off per clone. Installs a git `post-merge` hook: after a `git pull`/merge that changes `library/`, it runs `ingest.sh --prune` in the background (log: `.ingest-hook.log`). Needs Postgres and Ollama running; if they are down it logs the error and the pull still succeeds. Refuses to overwrite a `post-merge` hook that isn't ours. |
 | `scripts/search.sh "<query>" [--lang rust\|ts] [--mode text] ...` | Command-line search. |
 | `scripts/eval.sh` | Hit rate for text, vector and hybrid, the no-language-filter variant, and Giskard checks. The LLM judge runs only if `ANTHROPIC_API_KEY` and `RAG_JUDGE_MODEL` are set (`RAG_JUDGE_LIMIT`, default 10). Output in `eval/results/`. |
 | `scripts/mcp-add.sh` | Run it from your project folder: registers the `snippets` MCP server with Claude Code there. |
