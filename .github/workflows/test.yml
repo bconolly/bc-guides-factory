@@ -15,6 +15,7 @@ jobs:
           persist-credentials: false
       - run: bash tests/install_test.sh
       - run: bash tests/template_test.sh
+      - run: bash tests/hooks_test.sh
   windows:
     runs-on: windows-latest
     timeout-minutes: 10

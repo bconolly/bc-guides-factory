@@ -59,4 +59,12 @@ check "architect model is opus" test "$(fm "$T/.claude/agents/architect.md" mode
 check "designer model is sonnet" test "$(fm "$T/.claude/agents/designer.md" model)" = sonnet
 check "designer has no tools line" test -z "$(fm "$T/.claude/agents/designer.md" tools)"
 
+check "skill plan-approval exists" test -f "$T/.claude/skills/plan-approval/SKILL.md"
+check "settings.json is valid JSON" jq -e . "$T/.claude/settings.json"
+check "settings.json denies .dev.vars and .env reads" jq -e '.permissions.deny | index("Read(.dev.vars)") and index("Read(.env)")' "$T/.claude/settings.json"
+check "settings.json denies edits to the marker and the gate" jq -e '.permissions.deny | index("Edit(/docs/plan/APPROVED)") and index("Edit(/.claude/hooks/**)") and index("Edit(/.claude/settings.json)")' "$T/.claude/settings.json"
+check "settings.json blocks when the gate cannot run" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write") | .hooks[] | .onFailure=="block"' "$T/.claude/settings.json"
+check "settings.json denies Read(.env.*)" jq -e '.permissions.deny | index("Read(.env.*)")' "$T/.claude/settings.json"
+check "settings.json wires the plan gate on Edit|Write" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write") | .hooks[].command | contains("plan-gate.sh")' "$T/.claude/settings.json"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
