@@ -10,7 +10,8 @@ check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+
 # Frontmatter value of a key (first block only)
 fm() { awk -v k="$2" 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} NR>1&&index($0,k":")==1{sub(k": *","");print;exit}' "$1"; }
 has_fm() { [ -n "$(fm "$1" "$2")" ]; }
-tools_have_no_edit() { [ -f "$1" ] && ! fm "$1" tools | grep -qwE 'Edit|Write'; }
+# Allow-list: every listed tool must be one of Read, Grep, Glob, Bash.
+tools_have_no_edit() { [ -f "$1" ] || return 1; ! fm "$1" tools | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -vxE 'Read|Grep|Glob|Bash|' | grep -q .; }
 # Passes only when grep ran and found nothing (exit 1). Exit 2 (error) fails.
 no_project_names() { [ -d "$T" ] || return 1; grep -rniE 'gramcast|crates/domain' "$T" --exclude-dir=security-audit -q; [ $? -eq 1 ]; }
 

@@ -68,7 +68,7 @@ Any failed check goes back to the developer.
 | Agent | Model | Job |
 |---|---|---|
 | `developer` | Sonnet | Builds one task, test first. Writes all the code. |
-| `code-reviewer` | Opus | Reviews every change for correctness, design and `CLAUDE.md` rules. At most 8 findings per turn. |
+| `code-reviewer` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. At most 8 findings per turn. |
 | `security-reviewer` | Opus | Reviews every change with the security-audit skill in guidance mode. Separates confirmed findings from ones that need validation. |
 | `judge` | Opus | Optional. Scores a finished slice against the acceptance criteria. |
 
