@@ -54,7 +54,7 @@ scripts/run-all.sh --eval          # also installs Giskard
 | `scripts/eval.sh` | Hit rate for text, vector and hybrid, the no-language-filter variant, and Giskard checks. The LLM judge runs only if `ANTHROPIC_API_KEY` and `RAG_JUDGE_MODEL` are set (`RAG_JUDGE_LIMIT`, default 10). Output in `eval/results/`. |
 | `scripts/mcp-add.sh` | Run it from your project folder: registers the `snippets` MCP server with Claude Code there. |
 | `scripts/experiment.sh plan\|pilot\|full <model-id>` | The paid 3-arm experiment. `plan` and `full` refuse while any task in `tasks.csv` is `draft` (`ALLOW_PARTIAL=1` overrides); `pilot` refuses if any of its tasks is not `ready`. Checks `repos.env`, ready tasks and an ingested library first, rebuilds arm C, then runs. `pilot` is 3 tasks x 3 arms x 1 rep (`PILOT_TASKS=a,b,c` to change). |
-| `scripts/experiment.sh analyse` | Summarises `experiment/runs/results.csv`. |
+| `scripts/experiment.sh analyse` | Summarises `experiment/runs/results.csv`. `ANALYSE_METRIC=tokens` or `fresh` ranks arms by tokens instead of `total_cost_usd` (no API key needed; `fresh` leaves out cache reads). Default is `cost`. |
 | `scripts/down.sh [--wipe]` | Stops the containers. `--wipe` also deletes the database and model volumes. |
 
 `run-all.sh` never runs the experiment, because that uses real Claude Code runs and costs money.

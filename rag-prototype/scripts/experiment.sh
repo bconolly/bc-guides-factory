@@ -15,7 +15,7 @@ usage() { die "Usage: scripts/experiment.sh plan|pilot|full <model-id>   or   sc
 
 if [ "$cmd" = analyse ]; then
   [ -s experiment/runs/results.csv ] || die "No results yet (experiment/runs/results.csv). Run pilot or full first."
-  uv run python experiment/analyse.py
+  uv run python experiment/analyse.py ${ANALYSE_METRIC:+--metric "$ANALYSE_METRIC"}
   exit
 fi
 case "$cmd" in plan|pilot|full) ;; *) usage ;; esac
@@ -43,7 +43,7 @@ uv run python experiment/arms/build_static_claude_md.py
 case "$cmd" in
   plan)  uv run python experiment/run.py --model "$model" --dry-run ;;
   pilot) uv run python experiment/run.py --model "$model" --tasks "${PILOT_TASKS:-rust-01,rust-02,react-01}" --reps 1
-         uv run python experiment/analyse.py ;;
+         uv run python experiment/analyse.py ${ANALYSE_METRIC:+--metric "$ANALYSE_METRIC"} ;;
   full)  uv run python experiment/run.py --model "$model"
-         uv run python experiment/analyse.py ;;
+         uv run python experiment/analyse.py ${ANALYSE_METRIC:+--metric "$ANALYSE_METRIC"} ;;
 esac
