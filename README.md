@@ -87,6 +87,7 @@ Limits, stated plainly:
 - If a project already has `.claude/settings.json`, the installer keeps yours and the gate is not installed. Merge the `hooks` and `permissions` blocks by hand.
 - Windows: the hooks docs say hooks run in Git Bash, or in PowerShell when Git Bash is not installed. The script is bash, so install Git for Windows. Without it the gate cannot run and, because of `onFailure`, edits are blocked. The script handles Windows style paths, tested with sample payloads only. It has not been run on Windows here.
 - Because the gate protects `.claude/hooks/` and `.claude/settings*.json` for good, you edit those files by hand, not through Claude.
+- The gate checks paths as text and lowercases ASCII only. Whether macOS or Windows file systems can reach a protected file through a Unicode lookalike name or a different path to the same folder has not been checked.
 - The gate checks paths as text. A symbolic link inside `docs/` that points elsewhere would get past it. Creating one needs Bash, which is already listed above.
 
 ## What is not in here yet
