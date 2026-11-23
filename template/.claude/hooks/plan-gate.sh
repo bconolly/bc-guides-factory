@@ -24,10 +24,18 @@ norm() {
     /[A-Za-z]/*) p="$(printf '%s' "${p:1:1}" | tr 'A-Z' 'a-z'):${p:2}" ;;
     [A-Za-z]:/*) p="$(printf '%s' "${p:0:1}" | tr 'A-Z' 'a-z')${p:1}" ;;
   esac
+  while [[ $p == *//* ]]; do p=${p//\/\//\/}; done
+  while [[ $p == */./* ]]; do p=${p//\/.\//\/}; done
+  p=${p%/.}
   printf '%s' "${p%/}"
 }
 file=$(norm "$file")
 root=$(norm "$CLAUDE_PROJECT_DIR")
+
+# A .. segment can hide the real target. Refuse it before and after approval.
+case "$file" in
+  *"/../"*|*"/..") deny "Plan gate refuses paths with .. segments." ;;
+esac
 
 # Protected before and after approval, compared without regard to case: the marker
 # and the gate itself. The marker is written by the owner approving through Bash, never by Edit or Write.
@@ -41,9 +49,8 @@ esac
 # Approved: allow everything else.
 [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && exit 0
 
-# Not approved: allow only docs/ and .claude/ inside the project, with no .. segments.
+# Not approved: allow only docs/ and .claude/ inside the project, (.. segments were refused above).
 case "$file" in
-  *"/../"*|*"/..") deny "Plan not approved. Run the plan-approval skill." ;;
   "$root"/docs/*|"$root"/.claude/*) exit 0 ;;
 esac
 deny "Plan not approved. Run the plan-approval skill."

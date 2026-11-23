@@ -4,10 +4,10 @@
       "Read(.env)",
       "Read(.env.*)",
       "Read(.dev.vars)",
-      "Edit(docs/plan/APPROVED)",
-      "Edit(.claude/hooks/**)",
-      "Edit(.claude/settings.json)",
-      "Edit(.claude/settings.local.json)"
+      "Edit(/docs/plan/APPROVED)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/.claude/settings.local.json)"
     ]
   },
   "hooks": {
