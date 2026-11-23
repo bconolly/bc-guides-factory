@@ -42,7 +42,6 @@ assets/brand/               BC Guides logos (horizontal and square, light and da
 3. The installer looks at the folder (stack, git, CI, `web/`, `wrangler.toml`), copies `template/` in without overwriting anything, and asks for the project name, purpose, stack, test and lint commands and deploy target. It records the answers in a `## Project` section of `CLAUDE.md`. If `CLAUDE.md` already exists it is kept, the template is saved as `CLAUDE.harness.md`, and the answers are printed for you to add by hand.
 4. For a non-Rust stack it skips `rust-toolchain.toml` and `ci.yml`. The "domain crate" rule in `CLAUDE.md` is written for the default Rust stack, so edit it if needed. Edit `ci.yml` too (remove the `web` job if there is no front end).
 5. Start with the interview (below). Do not ask for code yet.
-6. Every screen shows the BC Guides logo from `assets/brand/`.
 
 To do it by hand instead, copy the contents of `template/` into the project root, keeping the dotfolders. On macOS, Linux or WSL: `cp -R path/to/bc-guides-factory/template/. .`. On Windows: `Copy-Item -Recurse -Force path\to\bc-guides-factory\template\* .` in PowerShell (the `-Force` also copies the dotfiles, but it overwrites existing files, so use it on a fresh project).
 

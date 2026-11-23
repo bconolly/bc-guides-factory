@@ -12,7 +12,6 @@ Built with the "Beyond vibe coding" workflow. The build plan for this project is
 - Logic lives in the domain crate. The API layer only validates and maps.
 - Platform, storage and scheduler code sit behind traits (ports and adapters).
 - Show proof at each step: test summaries, and screenshots for UI.
-- Every screen shows the BC Guides logo (brand assets in assets/brand/ of the factory repo).
 
 ## Never (rules, because these can't be taken back)
 - Never commit secrets, tokens or `.dev.vars`. Secrets live in platform secrets and CI secrets.
@@ -21,8 +20,9 @@ Built with the "Beyond vibe coding" workflow. The build plan for this project is
 - Never add a dependency without checking it exists, is maintained and is the intended package.
 
 ## Agents (see .claude/agents)
-- `developer` (Sonnet) writes all code, test first.
-- `code-reviewer` (Opus) reviews every change. A different model from the developer, capped at three turns.
-- `security-reviewer` (Opus) reviews every change with Cloudflare's security-audit skill (`.claude/skills/security-audit`) in guidance mode.
-- `judge` (Opus, optional) scores a finished slice against the acceptance criteria.
+Models are set in each agent's frontmatter.
+- `developer` writes all code, test first.
+- `code-reviewer` reviews every change. A different model from the developer, capped at three turns.
+- `security-reviewer` reviews every change with Cloudflare's security-audit skill (`.claude/skills/security-audit`) in guidance mode.
+- `judge` (optional) scores a finished slice against the acceptance criteria.
 - Any failed check goes back to the developer. After three review turns, stop and ask the owner before continuing.
