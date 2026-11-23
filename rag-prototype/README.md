@@ -104,7 +104,7 @@ claude mcp add snippets -- uv run --directory /abs/path/to/rag-prototype python 
 Settings are environment variables (see `rag/config.py`): `RAG_DATABASE_URL`,
 `OLLAMA_URL`, `RAG_EMBED_MODEL`, `RAG_MAX_CHUNK_TOKENS` (1200), `RAG_RESULT_TOKEN_BUDGET`
 (3000 tokens per tool call), `RAG_MCP_LOG` (JSONL log of tool calls, used by the experiment),
-`RAG_MIN_TEXT_TERMS` (2) and `RAG_MIN_VECTOR_SIM` (0.65), explained next.
+`RAG_MIN_TEXT_TERMS` (3) and `RAG_MIN_VECTOR_SIM` (0.65), explained next.
 
 ### Relevance floor ("No matching snippets")
 
@@ -120,8 +120,11 @@ the 23/11/2026 test (an off-topic query with a Rust filter, text rank None, top 
   nothing for it and hybrid returned 5 vector-only fillers. A single generic word such as
   "module" or "list" used to be enough to match, so the term count was added; on the 8
   off-topic queries in `eval/offtopic_queries.jsonl` the text side returns nothing for 5, and
-  `RAG_MIN_TEXT_TERMS=3` returns nothing for all 8 but drops one on-topic query from hit@3
-  (0.983 vs 1.000), so the default stays 2.
+  the default of 2 let 3 of the 8 through. On BC's machine with real embeddings (23/11/2026),
+  `RAG_MIN_TEXT_TERMS=3` returned nothing for all 8 and Claude's 60 queries scored hit@1 0.900,
+  hit@3 1.000, MRR@10 0.950 (hybrid with the 2-term default: 0.883 / 1.000 / 0.942), so 3 is the
+  default. In the cloud sandbox with the hash embedder, 3 lost one on-topic hit@3 (0.983);
+  that did not reproduce with real embeddings. A query with fewer than 3 terms needs all of them.
 - **Vector floor (0.65):** set from one real run on 23/11/2026 with `nomic-embed-text`. The
   first guess, 0.55, let fillers through: for "kubernetes operator in go" with the Rust filter
   they scored 0.59, 0.57 and 0.55. `eval.calibrate_threshold` then showed the 8 off-topic
