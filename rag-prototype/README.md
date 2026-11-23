@@ -218,6 +218,7 @@ Free-text header fields (`title`, `when_to_use`) are read as written. Quotes are
   `eval/gramcast_queries.jsonl` has 15 matching queries (`by_source: gramcast`). The same author
   wrote the queries and entries, so those numbers only show the entries are findable, not that
   real agent queries will find them. Collect real ones with `RAG_MCP_LOG`.
+- **`lang` values:** React/TypeScript entries are tagged `ts`. Claude Code sent `lang: "react"` in 7 queries in the first real Gramcast session (log of 23/11/2026), which matched nothing, so every React query came back empty. `react`, `tsx`, `typescript`, `js` and `rs` are now accepted as aliases, and an unknown `lang` or `kind` returns a message naming the valid values instead of an empty result.
 - Title truncation (YAML read ` #` as a comment, cutting `#[cfg(test)]` titles) was also fixed
   on main by auto-quoting header values; this branch adds no extra guard. Fixing it changed
   one text-only ranking (an axum router test query now ranks the sqlx entry first because

@@ -44,6 +44,31 @@ def to_or_tsquery(q: str) -> str:
     return " | ".join(dict.fromkeys(toks))
 
 
+LANG_ALIASES = {"rust": "rust", "rs": "rust",
+                "ts": "ts", "tsx": "ts", "typescript": "ts", "js": "ts", "jsx": "ts",
+                "javascript": "ts", "react": "ts"}
+KINDS = ("template", "snippet", "test_pattern", "convention")
+
+
+def normalise_lang(lang: str | None) -> str | None:
+    """The library tags React/TypeScript entries `ts`. Agents often send `react` or `tsx`;
+    accept those, and refuse unknown values instead of silently matching nothing."""
+    if not lang:
+        return None
+    try:
+        return LANG_ALIASES[lang.strip().lower()]
+    except KeyError:
+        raise ValueError(f"Unknown lang {lang!r}. Use 'rust' or 'ts' (React/TypeScript).") from None
+
+
+def normalise_kind(kind: str | None) -> str | None:
+    if not kind:
+        return None
+    if kind not in KINDS:
+        raise ValueError(f"Unknown kind {kind!r}. Use one of: {', '.join(KINDS)}.")
+    return kind
+
+
 def query_terms(q: str) -> list[str]:
     return to_or_tsquery(q).split(" | ") if to_or_tsquery(q) else []
 
@@ -54,6 +79,7 @@ def search(query: str, k: int = 3, lang: str | None = None, kind: str | None = N
     """Hybrid search. A hit is dropped unless it matched >= config.MIN_TEXT_TERMS distinct query
     terms or its cosine similarity is >= min_vec_sim (default config.MIN_VECTOR_SIM)."""
     min_sim = config.MIN_VECTOR_SIM if min_vec_sim is None else min_vec_sim
+    lang, kind = normalise_lang(lang), normalise_kind(kind)
     where, params = ["TRUE"], {}
     if lang:
         where.append("e.lang = %(lang)s"); params["lang"] = lang
@@ -123,7 +149,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("query")
     ap.add_argument("-k", type=int, default=3)
-    ap.add_argument("--lang", choices=["rust", "ts"])
+    ap.add_argument("--lang", help="rust or ts (react, tsx also accepted)")
     ap.add_argument("--kind", choices=["template", "snippet", "test_pattern", "convention"])
     ap.add_argument("--framework")
     ap.add_argument("--mode", choices=["hybrid", "vector", "text"], default="hybrid")
