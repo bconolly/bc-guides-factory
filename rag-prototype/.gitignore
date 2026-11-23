@@ -8,3 +8,4 @@ experiment/runs/*
 !experiment/runs/.gitkeep
 eval/results/
 .env
+.ingest-hook.log
