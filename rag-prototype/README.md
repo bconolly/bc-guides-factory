@@ -153,8 +153,21 @@ highest in both retrievers. Add a test, run the verify script, then `rag.ingest`
   index uses the `simple` config so identifiers like `query_as` and `useForm` are not stemmed.
 - **nomic-embed-text** prefixes (`search_document:` / `search_query:`) are applied in `rag/embed.py`.
 
+## Tests
+
+```bash
+uv run python -m unittest discover -s tests    # header parsing and k limits; no database or Ollama needed
+```
+
+Free-text header fields (`title`, `when_to_use`) are read as written. Quotes are optional, so
+`#[cfg(test)]` and `a: b` are safe in them.
+
 ## Known limitations
 
+- Search ranks but does not filter: it always returns the top-ranked entries, even when none is
+  relevant. The MCP tool therefore defaults to `k=2` and caps at 3 (`RAG_MCP_DEFAULT_K`,
+  `RAG_MCP_MAX_K`). A real similarity cutoff needs measured distances for relevant and unrelated
+  queries first, so it is not added yet.
 - The eval queries were written by Claude after the library, so they share its wording.
   Expect them to overstate hit rate. Add 20+ queries in your own words before tuning.
 - Token counts in the MCP log are estimates (characters / 3.5), not tokenizer counts.
