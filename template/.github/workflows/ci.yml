@@ -32,6 +32,7 @@ jobs:
         with:
           name: sbom-rust
           path: "**/*.cdx.json"
+          if-no-files-found: error
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -59,6 +60,7 @@ jobs:
         with:
           name: sbom-web
           path: web/sbom-web.cdx.json
+          if-no-files-found: error
   commit-size:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

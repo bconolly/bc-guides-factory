@@ -76,8 +76,8 @@ Any failed check goes back to the developer.
 | `code-reviewer` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. At most 8 findings per turn. |
 | `security-reviewer` | Opus | Reviews every change with the security-audit skill in guidance mode, the STRIDE table and new dependencies. Read-only. |
 | `judge` | Opus | Optional. Scores a finished slice against the acceptance criteria and gives a row for `docs/evals.md`. Read-only. |
-| `designer` | Sonnet | Builds static mockups and screenshots and drafts acceptance criteria. Writes only under `docs/plan/`. |
-| `architect` | Opus | Writes the architecture, slices and tasks, cost estimate and STRIDE rows. Writes only under `docs/plan/`. |
+| `designer` | Sonnet | Builds static mockups and screenshots and drafts acceptance criteria. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
+| `architect` | Opus | Writes the architecture, slices and tasks, cost estimate and STRIDE rows. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
 
 The models are set in each agent's frontmatter. Keep the reviewers on a different model from the developer.
 

@@ -35,6 +35,15 @@ git reset -q --hard "$BASE"
 
 head -c 3000 /dev/urandom > blob.bin; git add -A; git commit -qm binary
 check "does not fail on a binary file" bash "$S" "$BASE" HEAD
+check "fails on an unknown base sha" bash -c "! bash '$S' deadbeefdeadbeefdeadbeefdeadbeefdeadbeef HEAD"
+mkdir -p web && lines 5000 > web/package-lock.json && lines 5 > web/a.txt; git add -A; git commit -qm "nested lock"
+check "ignores a lock file in a subfolder" bash "$S" "$BASE" HEAD
+git reset -q --hard "$BASE"
+git checkout -q -b side; lines 300 > side1.txt; git add -A; git commit -qm "side 300"; lines 300 > side2.txt; git add -A; git commit -qm "side 300 more"; git checkout -q -; MAINB=$(git rev-parse --abbrev-ref HEAD)
+git checkout -q "$MAINB" 2>/dev/null; lines 5 > t.txt; git add -A; git commit -qm "main small"
+BASE2=$(git rev-parse HEAD)
+git merge -q --no-ff side -m "merge side" 2>/dev/null
+check "skips merge commits (600 lines in the merge, 300 per commit)" bash "$S" "$BASE2" HEAD
 check "fails without arguments" bash -c "! bash '$S'"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
