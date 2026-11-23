@@ -20,6 +20,7 @@ Every build starts with an interview, not with code. The answers frame everythin
 4. Do not write code. Do not propose a design or an architecture.
 5. Summarise the answers back to the owner in a short list and ask them to correct it.
 6. Write the confirmed summary to `docs/plan/intent.md`.
+7. Do not record secrets, credentials or personal data in plan files.
 
 ## Output file
 `docs/plan/intent.md`, with a heading for each of the six areas above.

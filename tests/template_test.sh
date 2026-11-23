@@ -38,9 +38,10 @@ check "developer body has TASK:" grep -q 'TASK:' "$T/.claude/agents/developer.md
 
 # Skills: each folder has a SKILL.md with name matching the folder, a description, and 60 lines or fewer.
 # The vendored security-audit skill is excluded (not ours to edit).
+has_sections() { local s; for s in Purpose Steps "Output file" "Done when"; do grep -qx "## $s" "$1" || return 1; done; }
 skill_ok() {
   local f="$1" n="$2"
-  [ -f "$f" ] && [ "$(fm "$f" name)" = "$n" ] && has_fm "$f" description && [ "$(wc -l < "$f")" -le 60 ]
+  [ -f "$f" ] && [ "$(fm "$f" name)" = "$n" ] && has_fm "$f" description && [ "$(wc -l < "$f")" -le 60 ] && has_sections "$f"
 }
 for d in "$T"/.claude/skills/*/; do
   n=$(basename "$d")
@@ -55,6 +56,7 @@ for n in designer architect; do
 done
 check "architect tools are Read, Grep, Glob, Write, Edit" test "$(fm "$T/.claude/agents/architect.md" tools)" = "Read, Grep, Glob, Write, Edit"
 check "architect model is opus" test "$(fm "$T/.claude/agents/architect.md" model)" = opus
+check "designer model is sonnet" test "$(fm "$T/.claude/agents/designer.md" model)" = sonnet
 check "designer has no tools line" test -z "$(fm "$T/.claude/agents/designer.md" tools)"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

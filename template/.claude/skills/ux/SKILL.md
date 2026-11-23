@@ -18,6 +18,7 @@ Design the experience before the architecture. The mockups become the acceptance
 5. Take the owner's feedback and call `designer` again. Repeat until the owner is happy.
 6. Write numbered acceptance criteria, AC-1 and up. Each one must be checkable by a test or a screenshot.
 7. Write the criteria and the mockup list to `docs/plan/ux.md`.
+8. Do not record secrets, credentials or personal data in plan files.
 
 ## Output file
 `docs/plan/ux.md`, with the owner's answers, the mockup files in `docs/plan/mockups/`, and the numbered criteria.
