@@ -82,7 +82,7 @@ The models are set in each agent's frontmatter. Keep the reviewers on a differen
 Limits, stated plainly:
 - A `Bash` command can still write files past the gate. So can `NotebookEdit`, which the matcher does not cover.
 - The `Read` deny rules are applied on a best-effort basis to Claude's file tools, per the Claude Code permissions docs. They are not a sandbox.
-- The hook needs `jq`. Without it the gate denies every edit outside the allowed folders and says why.
+- The hook needs `jq`. Without it the gate denies every edit, including in `docs/`, and says why.
 - If a project already has `.claude/settings.json`, the installer keeps yours and the gate is not installed. Merge the `hooks` and `permissions` blocks by hand.
 - Windows: the hooks docs say hooks run in Git Bash, or in PowerShell when Git Bash is not installed, and that a failing hook can block the tool call in that case (checked 23/11/2026). The script is bash, so Windows needs Git for Windows or WSL. This has not been tested on Windows here.
 

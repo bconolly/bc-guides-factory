@@ -16,6 +16,7 @@ Check 'copies security skill' (Test-Path "$d/.claude/skills/security-audit/SKILL
 $sec = "$d/docs/plan/security.md"
 $secText = if (Test-Path $sec) { Get-Content $sec -Raw } else { '' }
 Check 'copies STRIDE and security questions' (($secText -match '(?m)^## Authentication') -and ($secText -match '(?m)^## Authorisation') -and ($secText -match '(?m)^## Roles'))
+Check 'copies plan gate hook and settings' ((Test-Path "$d/.claude/hooks/plan-gate.sh") -and (Test-Path "$d/.claude/settings.json"))
 Check 'copies plan template' (Test-Path "$d/docs/plan/plan.md")
 Check 'copies evals' (Test-Path "$d/docs/evals.md")
 Check 'copies rust toolchain on empty dir' (Test-Path "$d/rust-toolchain.toml")
