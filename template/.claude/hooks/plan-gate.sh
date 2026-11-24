@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PreToolUse hook for Edit, Write, MultiEdit and NotebookEdit. Before docs/plan/APPROVED exists it allows only
 # plain ASCII paths under docs/plan/, with no symlinks on the way. After approval it
-# allows everything except the marker, .claude/ (agents, skills, hooks, settings) and the root CLAUDE.md and .mcp.json.
+# allows everything except the marker, .claude/ (agents, skills, hooks, settings), the root CLAUDE.md, CLAUDE.local.md and .mcp.json,
+# and root-level files whose names are not plain ASCII.
 # Fails closed: bad input or a missing jq is a deny.
 # Needs jq. Limits: a Bash command can still write files past this gate.
 # ASCII only for text comparisons: names are compared byte by byte, never with Unicode case rules.
@@ -50,7 +51,7 @@ case "$file" in
 esac
 
 # Protected before and after approval: the approval marker, everything under .claude/
-# (agents, skills, hooks, settings) and CLAUDE.md and .mcp.json at the project root. The owner changes these by hand, and approves with
+# (agents, skills, hooks, settings) and CLAUDE.md, CLAUDE.local.md and .mcp.json at the project root. The owner changes these by hand, and approves with
 # the plan-approval skill (a Bash command), never through Edit or Write.
 # Three checks, because a name can reach the same file in more than one way:
 # 1. the path as text, compared without regard to ASCII case;
@@ -63,7 +64,7 @@ case "$file" in "$root"/*) inside=1; rel=${file#"$root"/} ;; esac
 protected=0; haslink=0
 if [ "$inside" = 1 ]; then
   lrel=$(printf '%s' "$rel" | tr 'A-Z' 'a-z')
-  case "$lrel" in .claude|.claude/*|docs/plan/approved|claude.md|.mcp.json) protected=1 ;; esac
+  case "$lrel" in .claude|.claude/*|docs/plan/approved|claude.md|claude.local.md|.mcp.json) protected=1 ;; esac
   same() { [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]; }
   p="$root"
   IFS=/ read -r -a parts <<< "$rel"
@@ -75,19 +76,24 @@ if [ "$inside" = 1 ]; then
   same "$file" "$root/docs/plan/APPROVED" && protected=1
   # The root CLAUDE.md and .mcp.json (not copies in subfolders), including hard links to them.
   same "$file" "$root/CLAUDE.md" && protected=1
+  same "$file" "$root/CLAUDE.local.md" && protected=1
   same "$file" "$root/.mcp.json" && protected=1
   # A symlink or hard link to any file under .claude/ is the same file.
   if [ -e "$file" ] && [ -d "$root/.claude" ] && [ -n "$(find "$root/.claude" -type f -samefile "$file" -print -quit 2>/dev/null)" ]; then protected=1; fi
 fi
-[ "$protected" = 0 ] || deny "Plan gate files are protected. Edit .claude/ by hand. The owner approves with the plan-approval skill."
+[ "$protected" = 0 ] || deny "Protected file (.claude/, root CLAUDE.md, CLAUDE.local.md, .mcp.json or the approval marker). The owner edits it by hand."
 
 # Before and after approval: only paths written under the project folder as given by Claude Code,
 # and none through a symbolic link, because a link can lead into .claude/ (also a new or dangling one).
 [ "$inside" = 1 ] || deny "Plan gate allows only paths inside the project folder."
 [ "$haslink" = 0 ] || deny "Plan gate refuses paths through symbolic links. Edit the real path."
 
-# Approved (a real file, not a link or folder): allow everything else.
-if [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && [ ! -L "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ]; then exit 0; fi
+# Approved (a real file, not a link or folder): allow everything else, except that a root-level file
+# must have a plain ASCII name. A file system may fold a name such as .mcp.jſon onto .mcp.json.
+if [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && [ ! -L "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ]; then
+  [[ "$rel" == */* ]] || [[ "$rel" =~ ^[A-Za-z0-9._@+-]+$ ]] || deny "Plan gate refuses a root file name that is not plain ASCII."
+  exit 0
+fi
 
 # Not approved: allow only docs/plan/ with plain ASCII names.
 # (.. segments were refused above.)

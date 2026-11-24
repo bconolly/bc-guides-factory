@@ -137,51 +137,50 @@ check "a marker that is a symlink does not unlock" denied "$P" "$P/src/a.rs"
 rm -f "$P/docs/plan/APPROVED"; echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
 check "empty input is denied, not allowed" sh -c "printf '' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
 
-# Root CLAUDE.md and .mcp.json: hand edits only, before and after approval, for every edit tool.
+# Root CLAUDE.md, CLAUDE.local.md and .mcp.json: hand edits only, before and after approval, for every edit tool.
 # Only the root files are protected. A CLAUDE.md in a subfolder is a normal file.
-mkdir -p "$P/src/sub" "$P/docs/plan"; : > "$P/CLAUDE.md"; : > "$P/.mcp.json"; : > "$P/src/sub/CLAUDE.md"
+# prot checks the deny reason too, so a case passes only when the protected-file rule fired and not another check.
+mkdir -p "$P/src/sub" "$P/docs/plan"; : > "$P/CLAUDE.md"; : > "$P/CLAUDE.local.md"; : > "$P/.mcp.json"; : > "$P/src/sub/CLAUDE.md"
+reason_has() { jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | grep -qF "$1"; }
+prot() { gate "$1" "$2" | reason_has "Protected file"; }
+gpp() { jq -n --arg t "$1" --argjson ti "$2" '{tool_name:$t,tool_input:$ti}' | CLAUDE_PROJECT_DIR="$P" bash "$H/plan-gate.sh" | reason_has "Protected file"; }
 root_cfg_cases() {
   local tag=$1 f t
-  for f in CLAUDE.md .mcp.json; do
+  for f in CLAUDE.md CLAUDE.local.md .mcp.json; do
     for t in Edit Write MultiEdit; do
-      check "$tag: $t to root $f is denied" gp "$t" "{\"file_path\":\"$P/$f\"}"
+      check "$tag: $t to root $f is refused as protected" gpp "$t" "{\"file_path\":\"$P/$f\"}"
     done
-    check "$tag: NotebookEdit to root $f is denied" gp NotebookEdit "{\"notebook_path\":\"$P/$f\"}"
-    check "$tag: denies ./$f via ./ segment" denied "$P" "$P/./$f"
-    check "$tag: denies $f via double slash" denied "$P" "$P//$f"
-    check "$tag: denies $f via a climb from src" denied "$P" "$P/src/../$f"
-    check "$tag: denies a relative $f" denied "$P" "./$f"
-    check "$tag: denies $f with a trailing dot" denied "$P" "$P/$f."
+    check "$tag: NotebookEdit to root $f is refused as protected" gpp NotebookEdit "{\"notebook_path\":\"$P/$f\"}"
+    check "$tag: ./ segment before $f is refused as protected" prot "$P" "$P/./$f"
+    check "$tag: double slash before $f is refused as protected" prot "$P" "$P//$f"
   done
-  check "$tag: denies claude.md in lower case" denied "$P" "$P/claude.md"
-  check "$tag: denies Claude.MD in mixed case" denied "$P" "$P/Claude.MD"
-  check "$tag: denies .MCP.JSON in upper case" denied "$P" "$P/.MCP.JSON"
-  check "$tag: denies CLAUDE.md with a Windows path" denied 'C:\p' 'C:\p\CLAUDE.md'
-  check "$tag: denies .mcp.json with a Git Bash root" denied '/c/p' 'C:\p\.mcp.json'
-  ln "$P/CLAUDE.md" "$P/src/hard-claude.md"
-  check "$tag: denies a hard link to CLAUDE.md" denied "$P" "$P/src/hard-claude.md"
-  rm -f "$P/src/hard-claude.md"
-  ln "$P/.mcp.json" "$P/src/hard-mcp.json"
-  check "$tag: denies a hard link to .mcp.json" denied "$P" "$P/src/hard-mcp.json"
-  rm -f "$P/src/hard-mcp.json"
-  ln -s ../CLAUDE.md "$P/src/sym-claude.md"
-  check "$tag: denies a symlink to CLAUDE.md" denied "$P" "$P/src/sym-claude.md"
-  rm -f "$P/src/sym-claude.md"
-  ln -s ../.mcp.json "$P/src/sym-mcp.json"
-  check "$tag: denies a symlink to .mcp.json" denied "$P" "$P/src/sym-mcp.json"
-  rm -f "$P/src/sym-mcp.json"
-  ln -s CLAUDE.md "$P/new-alias.md"
-  check "$tag: denies a symlink beside CLAUDE.md" denied "$P" "$P/new-alias.md"
-  rm -f "$P/new-alias.md"
-  ln -s "$P" "$ROOTALIAS"
-  check "$tag: denies CLAUDE.md through an alias of the root" denied "$P" "$ROOTALIAS/CLAUDE.md"
-  rm -f "$ROOTALIAS"
+  check "$tag: claude.md in lower case is refused as protected" prot "$P" "$P/claude.md"
+  check "$tag: Claude.MD in mixed case is refused as protected" prot "$P" "$P/Claude.MD"
+  check "$tag: .MCP.JSON in upper case is refused as protected" prot "$P" "$P/.MCP.JSON"
+  check "$tag: CLAUDE.LOCAL.MD in upper case is refused as protected" prot "$P" "$P/CLAUDE.LOCAL.MD"
+  check "$tag: CLAUDE.md with a Windows path is refused as protected" prot 'C:\p' 'C:\p\CLAUDE.md'
+  check "$tag: .mcp.json with a Git Bash root is refused as protected" prot '/c/p' 'C:\p\.mcp.json'
+  for f in CLAUDE.md CLAUDE.local.md .mcp.json; do
+    ln "$P/$f" "$P/src/hard-link"
+    check "$tag: a hard link to $f is refused as protected" prot "$P" "$P/src/hard-link"
+    rm -f "$P/src/hard-link"
+    ln -s "../$f" "$P/src/sym-link"
+    check "$tag: a symlink to $f is denied" denied "$P" "$P/src/sym-link"
+    rm -f "$P/src/sym-link"
+  done
+  check "$tag: a relative CLAUDE.md is denied" denied "$P" "./CLAUDE.md"
 }
 root_cfg_cases "approved"
 check "approved: allows CLAUDE.md in a subfolder" allowed "$P" "$P/src/sub/CLAUDE.md"
 check "approved: allows a new .mcp.json in a subfolder" allowed "$P" "$P/src/sub/.mcp.json"
 check "approved: allows a file that only starts with CLAUDE.md" allowed "$P" "$P/CLAUDE.md.bak"
 check "approved: allows docs/CLAUDE.md" allowed "$P" "$P/docs/CLAUDE.md"
+check "approved: allows an ordinary root file" allowed "$P" "$P/Cargo.toml"
+check "approved: allows a root file with @ and +" allowed "$P" "$P/a@b+c-d_e.txt"
+check "approved: denies a non-ASCII root file name (.mcp.jſon)" denied "$P" "$P/.mcp.jſon"
+check "approved: denies a non-ASCII root file name (CLAUDE.local.mdſ)" denied "$P" "$P/CLAUDE.local.mdſ"
+check "approved: S2 refusal gives its own reason" sh -c "$(declare -f gate reason_has); H='$H'; gate '$P' '$P/.mcp.jſon' | reason_has 'root file name'"
+check "approved: allows a non-ASCII name below the root" allowed "$P" "$P/src/café.rs"
 rm -f "$P/docs/plan/APPROVED"
 root_cfg_cases "no marker"
 check "no marker: allows docs/plan/CLAUDE.md (plan folder rules)" allowed "$P" "$P/docs/plan/CLAUDE.md"

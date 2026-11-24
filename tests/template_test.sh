@@ -90,7 +90,10 @@ build_slice_waits_for_developer() {
 check "build-slice sets building before every developer call and built only after it returns" build_slice_waits_for_developer
 
 check "developer report format has UNDO: <commit to revert>" grep -qF 'UNDO: <commit to revert>' "$T/.claude/agents/developer.md"
-check "security-reviewer flags changes to workflows, CLAUDE.md and .mcp.json for owner acceptance" sh -c "grep -F '.github/workflows/' '$T/.claude/agents/security-reviewer.md' | grep -F 'CLAUDE.md' | grep -F '.mcp.json' | grep -qF \"owner's acceptance\""
+sr_flags_owner_files() { local f="$T/.claude/agents/security-reviewer.md" w; for w in '.github/workflows/' '.claude/' 'docs/plan/APPROVED' 'any `CLAUDE.md`' '`CLAUDE.local.md`' '`.mcp.json`' 'whatever the filter below' 'SR-<n> | confirmed (owner acceptance needed) | file:line | owner reviews the change' 'the verdict is CHANGES until the owner accepts it'; do grep -qF -- "$w" "$f" || return 1; done; grep -F 'PASS means' "$f" | grep -qF 'owner acceptance'; }
+check "security-reviewer always reports owner-gated paths with a fixed format and CHANGES" sr_flags_owner_files
+check "security-reviewer has no blank line before the owner-gated step" sh -c "! grep -B1 -F 'Any diff that touches' '$T/.claude/agents/security-reviewer.md' | head -1 | grep -qx ''"
+check "settings.json denies edits to root CLAUDE.md, CLAUDE.local.md and .mcp.json" jq -e '.permissions.deny | index("Edit(/CLAUDE.md)") and index("Edit(/CLAUDE.local.md)") and index("Edit(/.mcp.json)")' "$T/.claude/settings.json"
 EV="$ROOT/docs/evals.md"
 for e in "Owner closes a CHANGES verdict" "Deferred findings are tracked" "Progress is committed" "Judge fail has a next step"; do
   check "root evals.md has a row for: $e" sh -c "grep -F '| $e |' '$EV' | grep -qF 'Dry run T8, 24/11/2026'"
