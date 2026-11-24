@@ -137,6 +137,60 @@ check "a marker that is a symlink does not unlock" denied "$P" "$P/src/a.rs"
 rm -f "$P/docs/plan/APPROVED"; echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
 check "empty input is denied, not allowed" sh -c "printf '' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
 
+# Root CLAUDE.md, CLAUDE.local.md and .mcp.json: hand edits only, before and after approval, for every edit tool.
+# Only the root files are protected. A CLAUDE.md in a subfolder is a normal file.
+# prot checks the deny reason too, so a case passes only when the protected-file rule fired and not another check.
+mkdir -p "$P/src/sub" "$P/docs/plan"; : > "$P/CLAUDE.md"; : > "$P/CLAUDE.local.md"; : > "$P/.mcp.json"; : > "$P/src/sub/CLAUDE.md"
+reason_has() { jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | grep -qF "$1"; }
+prot() { gate "$1" "$2" | reason_has "Protected file"; }
+gpp() { jq -n --arg t "$1" --argjson ti "$2" '{tool_name:$t,tool_input:$ti}' | CLAUDE_PROJECT_DIR="$P" bash "$H/plan-gate.sh" | reason_has "Protected file"; }
+root_cfg_cases() {
+  local tag=$1 f t
+  for f in CLAUDE.md CLAUDE.local.md .mcp.json; do
+    for t in Edit Write MultiEdit; do
+      check "$tag: $t to root $f is refused as protected" gpp "$t" "{\"file_path\":\"$P/$f\"}"
+    done
+    check "$tag: NotebookEdit to root $f is refused as protected" gpp NotebookEdit "{\"notebook_path\":\"$P/$f\"}"
+    check "$tag: ./ segment before $f is refused as protected" prot "$P" "$P/./$f"
+    check "$tag: double slash before $f is refused as protected" prot "$P" "$P//$f"
+  done
+  check "$tag: claude.md in lower case is refused as protected" prot "$P" "$P/claude.md"
+  check "$tag: Claude.MD in mixed case is refused as protected" prot "$P" "$P/Claude.MD"
+  check "$tag: .MCP.JSON in upper case is refused as protected" prot "$P" "$P/.MCP.JSON"
+  check "$tag: CLAUDE.LOCAL.MD in upper case is refused as protected" prot "$P" "$P/CLAUDE.LOCAL.MD"
+  check "$tag: CLAUDE.md with a Windows path is refused as protected" prot 'C:\p' 'C:\p\CLAUDE.md'
+  check "$tag: .mcp.json with a Git Bash root is refused as protected" prot '/c/p' 'C:\p\.mcp.json'
+  for f in CLAUDE.md CLAUDE.local.md .mcp.json; do
+    ln "$P/$f" "$P/src/hard-link"
+    check "$tag: a hard link to $f is refused as protected" prot "$P" "$P/src/hard-link"
+    rm -f "$P/src/hard-link"
+    ln -s "../$f" "$P/src/sym-link"
+    check "$tag: a symlink to $f is denied" denied "$P" "$P/src/sym-link"
+    rm -f "$P/src/sym-link"
+  done
+  check "$tag: a relative CLAUDE.md is denied" denied "$P" "./CLAUDE.md"
+}
+root_cfg_cases "approved"
+check "approved: allows CLAUDE.md in a subfolder" allowed "$P" "$P/src/sub/CLAUDE.md"
+check "approved: allows a new .mcp.json in a subfolder" allowed "$P" "$P/src/sub/.mcp.json"
+check "approved: allows a file that only starts with CLAUDE.md" allowed "$P" "$P/CLAUDE.md.bak"
+check "approved: allows docs/CLAUDE.md" allowed "$P" "$P/docs/CLAUDE.md"
+check "approved: allows an ordinary root file" allowed "$P" "$P/Cargo.toml"
+check "approved: allows a root file with a space" allowed "$P" "$P/release notes.md"
+check "approved: allows a root file with @ and +" allowed "$P" "$P/a@b+c-d_e.txt"
+check "approved: denies a non-ASCII root file name (.mcp.jſon)" denied "$P" "$P/.mcp.jſon"
+check "approved: denies a non-ASCII root file name (CLAUDE.local.mdſ)" denied "$P" "$P/CLAUDE.local.mdſ"
+check "approved: S2 refusal gives its own reason" sh -c "$(declare -f gate reason_has); H='$H'; gate '$P' '$P/.mcp.jſon' | reason_has 'root file name'"
+check "approved: allows a non-ASCII name below the root" allowed "$P" "$P/src/café.rs"
+rm -f "$P/docs/plan/APPROVED"
+root_cfg_cases "no marker"
+check "no marker: allows docs/plan/CLAUDE.md (plan folder rules)" allowed "$P" "$P/docs/plan/CLAUDE.md"
+check "no marker: still denies CLAUDE.md in a source subfolder" denied "$P" "$P/src/sub/CLAUDE.md"
+echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
+# Edit and Write to .github/workflows stay allowed after approval: planned tasks change CI.
+mkdir -p "$P/.github/workflows"; : > "$P/.github/workflows/ci.yml"
+check "approved: allows .github/workflows/ci.yml" allowed "$P" "$P/.github/workflows/ci.yml"
+
 # --- format.sh ---
 F=$(mktemp -d); trap 'rm -rf "$P" "$F"' EXIT
 fmt() { jq -n --arg p "$1" '{hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:$p}}' | CLAUDE_PROJECT_DIR="$F" bash "$H/format.sh"; }

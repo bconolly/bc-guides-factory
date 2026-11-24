@@ -33,4 +33,5 @@ GREEN: <test summary line>
 LINT: pass | fail
 UI PROOF: <screenshot path or n/a>
 NEW DEPENDENCIES: <list or none>
+UNDO: <commit to revert>
 NOT DONE: <items or none>

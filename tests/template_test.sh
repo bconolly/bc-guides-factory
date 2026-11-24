@@ -121,6 +121,15 @@ check "build-slice has no git guard machinery" sh -c "! grep -E 'guard ref|merge
 check "build-slice commits the record with explicit paths (N4)" has_all "$bs" 'git add -- docs/plan/progress.md docs/plan/deferred.md && git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md'
 check "build-slice lists deferred.md as an output file" sh -c "sed -n '/^## Output file/,/^## Done/p' '$bs' | grep -qF docs/plan/deferred.md"
 check "judge ends with a VERDICT line" grep -qF 'VERDICT: PASS | FAIL' "$T/.claude/agents/judge.md"
+check "developer report format has UNDO: <commit to revert>" grep -qF 'UNDO: <commit to revert>' "$T/.claude/agents/developer.md"
+sr_flags_owner_files() { local f="$T/.claude/agents/security-reviewer.md" w; for w in '.github/workflows/' '.claude/' 'docs/plan/APPROVED' 'any `CLAUDE.md`' '`CLAUDE.local.md`' '`.mcp.json`' 'whatever the filter below' 'SR-<n> | confirmed (owner acceptance needed) | file:line | owner reviews the change' 'the verdict is CHANGES until the owner accepts it' '5. (all turns) Any diff'; do grep -qF -- "$w" "$f" || return 1; done; grep -F 'PASS means' "$f" | grep -qF 'owner acceptance'; }
+check "security-reviewer always reports owner-gated paths with a fixed format and CHANGES" sr_flags_owner_files
+check "security-reviewer has no blank line before the owner-gated step" sh -c "! grep -B1 -F 'Any diff that touches' '$T/.claude/agents/security-reviewer.md' | head -1 | grep -qx ''"
+check "settings.json denies edits to root CLAUDE.md, CLAUDE.local.md and .mcp.json" jq -e '.permissions.deny | index("Edit(/CLAUDE.md)") and index("Edit(/CLAUDE.local.md)") and index("Edit(/.mcp.json)")' "$T/.claude/settings.json"
+EV="$ROOT/docs/evals.md"
+for e in "Owner closes a CHANGES verdict" "Deferred findings are tracked" "Progress is committed" "Judge fail has a next step"; do
+  check "root evals.md has a row for: $e" sh -c "grep -F '| $e |' '$EV' | grep -qF 'Dry run T8, 24/11/2026'"
+done
 
 CI="$T/.github/workflows/ci.yml"
 check "ci.yml runs npm audit at high in the web job" grep -q 'npm audit --audit-level=high' "$CI"
