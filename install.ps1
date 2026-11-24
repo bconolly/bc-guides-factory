@@ -7,7 +7,7 @@ If CLAUDE.md already has the installer's "## Project" section (the heading and i
 "The commands above override" line, outside code fences) the project is set up: the
 questions are skipped and the answers kept. -Reconfigure asks again and replaces only
 the lines the installer wrote in that section.
-In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in three
+In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in four
 commits that fit the 400 line limit, and checks the commits are still there afterwards.
 -Commit skips the question, -NoCommit skips the whole step. It never uses --no-verify.
 The answer parameters skip their prompts (used by the tests).
@@ -139,7 +139,7 @@ if ($setupDone -and -not $Reconfigure) {
   }
 }
 # --- Commit what the installer wrote ---
-# Only new files the installer wrote, with explicit paths (never git add -A), in three commits.
+# Only new files the installer wrote, with explicit paths (never git add -A), in four commits.
 # Hooks always run (no --no-verify). A refused commit, a hook that adds other files, or a commit
 # that is undone afterwards is reported plainly. fsmonitor is off for these git calls.
 # Paths get git's ":(literal)" prefix. The GIT_LITERAL_PATHSPECS variable is not used, because it would
@@ -190,14 +190,14 @@ if ($inGit) {
       }
       if ($go) {
         $ok = $true; $made = 0; $doneFiles = @(); $extra = ''; $err = ''; $prefix = ("$(Invoke-Git @('rev-parse', '--show-prefix'))").Trim()
-        foreach ($part in 1, 2, 3) {
+        foreach ($part in 1, 2, 3, 4) {
           $sel = @($files | Where-Object {
-            $n = if ($_ -like '.claude/skills/steward/*') { 3 } elseif ($_ -like '.claude/agents/*' -or $_ -like '.claude/skills/*') { 1 } elseif ($_ -like '.claude/hooks/*' -or $_ -eq '.claude/settings.json') { 2 } else { 3 }
+            $n = if ($_ -like '.claude/agents/*' -or $_ -like '.github/*') { 1 } elseif ($_ -like '.claude/skills/*') { 2 } elseif ($_ -like '.claude/hooks/*' -or $_ -eq '.claude/settings.json') { 3 } else { 4 }
             $n -eq $part })
           if ($sel.Count -eq 0) { continue }
           $o1 = Invoke-Git (@('add', '--') + (Lit $sel))
           $rc = $script:gitExit; $o2 = ''
-          if ($rc -eq 0) { $o2 = Invoke-Git (@('commit', '-q', '-m', "Add BC Guides harness (part $part of 3)", '--') + (Lit $sel)); $rc = $script:gitExit }
+          if ($rc -eq 0) { $o2 = Invoke-Git (@('commit', '-q', '-m', "Add BC Guides harness (part $part of 4)", '--') + (Lit $sel)); $rc = $script:gitExit }
           if ($rc -eq 0) {
             $made++; $doneFiles += $sel
             # A hook can change which files the commit holds. Compare with what we meant to commit.
@@ -211,7 +211,7 @@ if ($inGit) {
         $todo = @($files | Where-Object { $doneFiles -notcontains $_ })
         if (-not $ok) {
           if ($todo.Count -gt 0) { Invoke-Git (@('reset', '-q', '--') + (Lit $todo)) | Out-Null }
-          if ($made -gt 0) { $commitMsg = "Part of the commit is done and part is not. $made of 3 commits were made. Git refused the next one, so $($todo.Count) files are in your folder and not staged. Nothing was bypassed." }
+          if ($made -gt 0) { $commitMsg = "Part of the commit is done and part is not. $made of 4 commits were made. Git refused the next one, so $($todo.Count) files are in your folder and not staged. Nothing was bypassed." }
           else { $commitMsg = 'Could not commit. The files are in your folder and are not staged. Nothing was bypassed.' }
           if ($err) { $commitMsg += " Git said: $err" }
           $commitMsg += ' Commit the rest by hand.'
@@ -232,6 +232,6 @@ if ($inGit) {
 }
 if ((-not $committed) -and ($anyCommit -eq 0) -and (Test-Path -LiteralPath (Join-Path $Target '.git')) -and $copied -gt 0) {
   Write-Host 'Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree.'
-  Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in three parts: .claude/agents and .claude/skills (except .claude/skills/steward), then .claude/hooks and .claude/settings.json, then everything else, including .claude/skills/steward. Run git status first and check nothing private is staged.'
+  Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in four parts: .claude/agents and .github, then .claude/skills, then .claude/hooks and .claude/settings.json, then everything else. Run git status first and check nothing private is staged.'
 }
 Write-Host 'Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet.'

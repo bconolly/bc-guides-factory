@@ -212,4 +212,29 @@ check "architect fills the decision page data block" grep -q 'docs/plan/decision
 check "architecture skill records the pasted answer under Decisions" grep -q 'Decisions' "$T/.claude/skills/architecture/SKILL.md"
 check "architecture skill tells the owner to open the page" grep -q 'docs/plan/decisions/architecture.html' "$T/.claude/skills/architecture/SKILL.md"
 
+# Property tests as part of quality assurance (BC, 24/11/2026).
+PT="$T/.claude/skills/tdd/property-tests.md"
+AG="$T/.claude/agents"
+check "CLAUDE.md asks for property tests beside example tests" has_all "$T/CLAUDE.md" 'property tests' '`proptest`' '`fast-check`' 'in the `tdd` skill' 'Skip with a stated reason'
+check "architect gives each task a Properties entry" has_all "$AG/architect.md" '`Properties:`' 'invariants, round trips, never panics on any input, state transitions stay legal' '`n/a` with a reason'
+check "plan.md slices table ends with a Properties column" has_all "$T/docs/plan/plan.md" '| Size estimate (lines) | Properties |' 'parse(print(x)) == x'
+check "tdd skill has the property step and done rule" has_all "$T/.claude/skills/tdd/SKILL.md" 'names Properties' 'one property test per property' 'property-tests.md' 'each named property has a passing test' '`n/a` is stated with a reason'
+check "tdd skill stays valid at 60 lines or fewer" skill_ok "$T/.claude/skills/tdd/SKILL.md" tdd
+check "property-tests.md exists and is 50 lines or fewer" sh -c "[ -f '$PT' ] && [ \$(wc -l < '$PT') -le 50 ]"
+check "property-tests.md says when to use it" has_all "$PT" 'parsers' 'serialisation' 'state transitions' 'arithmetic' 'ordering' 'thin wrappers' 'UI layout'
+check "property-tests.md says how to choose a property" has_all "$PT" 'Round trip' 'Idempotence' 'Oracle' 'Never panics or throws' 'Only legal transitions' 'Invariant after any operation'
+check "property-tests.md has the Rust setup" has_all "$PT" 'proptest' 'dev-dependency' '`proptest!`' '#[cfg(test)]' 'proptest-regressions/' 'PROPTEST_DISABLE_FAILURE_PERSISTENCE' '256' 'PROPTEST_CASES' 'cargo nextest'
+check "property-tests.md has the TypeScript and JavaScript setup" has_all "$PT" 'fast-check' '@fast-check/vitest' 'test.prop([...])' '@fast-check/jest' 'fc.assert(fc.property(' '100 runs' 'does not read an environment variable' 'setupFiles' 'fc.configureGlobal({ numRuns: Number(process.env.FC_NUM_RUNS) || 100 })' 'does nothing until that file exists' 'seed and path' 'plain example test'
+check "property-tests.md has the rules" has_all "$PT" 'real constructors and newtypes' 'Keep shrinking on' 'No fixed seed or lowered case count' 'prop_assume!' 'prop_map' 'must not restate the implementation' 'real secrets or tokens'
+check "property-tests.md states what was checked and not verified" has_all "$PT" 'Checked 24/11/2026' 'proptest 1.12.0' 'fast-check 4.11.0' '@fast-check/vitest 0.5.0' '@fast-check/jest 2.3.0' 'Not verified' 'wasm32' 'Windows' 'real project'
+check "developer reports PROPERTIES and never games the case count" has_all "$AG/developer.md" 'PROPERTIES: <test names and the case count, or n/a with reason>' 'never lower the case count, fix a seed, or add a filter or `prop_assume!` that excludes the failing input to get green' '`#[cfg(test)]` under `src`' '`*.proptest-regressions`' 'proptest-regressions/'
+check "code-reviewer checks properties with severities" has_all "$AG/code-reviewer.md" 'names Properties' 'named property with no test is `major`' 'no property and no `n/a` reason is `minor`' 'fixed seed' 'lowered case count' '`prop_assume!`' 'VERDICT: PASS | CHANGES'
+check "judge confirms property tests exist and pass" has_all "$AG/judge.md" 'names Properties' 'run it' 'each AC id that task maps to `not met`' '`n/a` with a reason is accepted' 'VERDICT: PASS | FAIL'
+check "ci.yml sets PROPTEST_CASES, uploads regressions on failure and sets FC_NUM_RUNS" has_all "$CI" 'PROPTEST_CASES: "256"' 'if: failure()' 'name: proptest-regressions' '**/proptest-regressions/**' '**/*.proptest-regressions' 'retention-days: 7' 'FC_NUM_RUNS: "100"'
+ci_regress_step_ok() { grep -A12 'if: failure()' "$CI" | grep -qF 'if-no-files-found: ignore' && [ "$(grep -c 'upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02' "$CI")" -ge 3 ]; }
+check "ci.yml regressions upload ignores a missing folder and uses the pinned SHA" ci_regress_step_ok
+check "README mentions the property tests and the supporting file" has_all "$ROOT/README.md" 'property tests' 'property-tests.md'
+check "root evals.md has the two property rows and a result row" has_all "$EV" '| Property tests flow through |' '| Logic tasks have property tests |' 'BC, 24/11/2026' 'BC approved the first seven' '| 24/11/2026 | bc-guides-factory | Property tests | Property tests flow through | pass, static only |'
+check "property-test files carry no project name and no em dash" sh -c "[ -f '$PT' ] && ! grep -qiE 'gramcast|crates/domain' '$PT' && ! grep -q \$'\\xe2\\x80\\x94' '$PT'"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

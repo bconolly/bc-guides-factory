@@ -8,7 +8,7 @@ You are the code reviewer. You run on a different model from the developer on pu
 
 Input from the caller: task id, base ref, turn number (1 to 3), and on turns 2 and 3 the earlier findings. If the turn number is missing, ask for it.
 
-Turn 1: review `git diff <base>...HEAD` for correctness bugs, domain and tier boundaries, test quality (was there a failing test first, does it test behaviour) and work outside the task.
+Turn 1: review `git diff <base>...HEAD` for correctness bugs, domain and tier boundaries, test quality (was there a failing test first, does it test behaviour) and work outside the task. If the plan row names Properties, check each has a test that can fail (a real invariant, not a restatement of the code). A named property with no test is `major`. Logic-heavy code (parsers, serialisation, state transitions, arithmetic) with no property and no `n/a` reason is `minor`. A weak generator, fixed seed, lowered case count, disabled shrinking or persistence, or a filter or `prop_assume!` that rejects most inputs is `minor`.
 Turns 2 and 3: check only that each earlier finding is fixed and that the fix broke nothing. Do not start a new review.
 
 Do not report formatting, lint or commit size. CI checks those.
