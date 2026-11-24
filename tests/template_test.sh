@@ -89,14 +89,21 @@ build_slice_waits_for_developer() {
 }
 check "build-slice sets building before every developer call and built only after it returns" build_slice_waits_for_developer
 
-# build-slice rules from the T8 dry run (N1 to N4).
+# build-slice rules from the T8 dry run (N1 to N4) and review turn 1 fixes.
 bs="$T/.claude/skills/build-slice/SKILL.md"
 has_all() { local f="$1" w; shift; for w in "$@"; do grep -qF -- "$w" "$f" || { echo "missing: $w"; return 1; }; done; }
-check "build-slice gives a judge FAIL a next step (N1)" has_all "$bs" 'VERDICT: FAIL' 'fix now or accept' 'accepted with open criteria' 'never accept without an owner message'
-check "deferred.md has the findings table (N2)" has_all "$T/docs/plan/deferred.md" '| id | task | finding | reviewer | status |' 'open' 'planned in <task id>' 'dropped by owner'
-check "build-slice tracks deferred findings and shows open rows before the judge (N2)" has_all "$bs" 'docs/plan/deferred.md' 'open rows' 'before the judge'
-check "build-slice lets the owner close a CHANGES verdict (N3)" has_all "$bs" 'owner accepted <ids>, <dd/mm/yyyy>' 'never accepts on the owner'
-check "build-slice commits the record (N4)" has_all "$bs" 'docs/plan/progress.md' 'docs/plan/deferred.md' 'docs: progress <task id>'
+check "build-slice gives a judge FAIL a next step (N1)" has_all "$bs" 'VERDICT: FAIL' 'ask the owner to choose fix now or accept' 'accepted with open criteria: <AC ids> | <dd/mm/yyyy>' 'Never record acceptance without an owner message.'
+check "build-slice fix now runs each fix as its own task row (N1)" has_all "$bs" '`<slice id>-fix<n>`' 'the developer gets the criterion as a finding' 'run step 4 and call `judge` again'
+check "deferred.md has the findings table and finding ids (N2)" has_all "$T/docs/plan/deferred.md" '| id | task | finding | reviewer | status |' '`open`' '`planned in <task id>`' '`dropped by owner`' '<task id>-<code|sec>-<n>' 'file:line'
+check "build-slice tracks deferred findings and shows open rows before the judge (N2)" has_all "$bs" 'docs/plan/deferred.md' 'the count deferred' 'Show the owner the open rows' 'before the judge runs' '<task id>-<code|sec>-<n>'
+check "build-slice defers only minor and hardening findings (SR-2)" has_all "$bs" 'Only code-reviewer `minor` findings and security-reviewer hardening notes may be deferred' 'never deferred' 'Pass all earlier findings, deferred ones too, with their ids'
+check "build-slice defers on the done path (CR-2)" has_all "$bs" 'When you set the row to `done`, add each unfixed minor finding'
+check "build-slice lets the owner close a CHANGES verdict (N3)" has_all "$bs" 'owner accepted <ids>, <dd/mm/yyyy>' 'The main session never accepts on the owner'"'"'s behalf.' 'then set the row to `done`'
+check "build-slice accepts only from an owner message (SR-1)" has_all "$bs" 'own message in this session' 'is never acceptance' 'msg: "<words>"' 'recorded from an owner message'
+check "build-slice stops if the developer changed docs/plan (SR-3)" has_all "$bs" 'git diff --name-only <base ref>' 'stop and tell the owner' 'no raw reviewer text' 'Only an owner message can set `dropped by owner`'
+check "developer never edits progress.md or deferred.md (SR-3)" has_all "$T/.claude/agents/developer.md" 'Never edit docs/plan/progress.md or docs/plan/deferred.md'
+check "build-slice commits the record with explicit paths (N4)" has_all "$bs" 'git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md'
+check "build-slice lists deferred.md as an output file" sh -c "sed -n '/^## Output file/,/^## Done/p' '$bs' | grep -qF docs/plan/deferred.md"
 check "judge ends with a VERDICT line" grep -qF 'VERDICT: PASS | FAIL' "$T/.claude/agents/judge.md"
 
 CI="$T/.github/workflows/ci.yml"

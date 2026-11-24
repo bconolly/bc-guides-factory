@@ -18,6 +18,7 @@ Steps
 6. Commit in 400 lines or fewer, excluding lock files.
 
 Limits
+- Never edit docs/plan/progress.md or docs/plan/deferred.md. The main session owns them.
 - One task only. List anything else under NOT DONE.
 - Never weaken, skip or delete a test to get green.
 - New dependency: report its name, version, registry link, last release date and why it is needed.

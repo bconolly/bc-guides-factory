@@ -1,6 +1,6 @@
 # Deferred findings
 
-Minor review findings that are not fixed in their task go here, one row each. Show the owner the open rows before the judge runs.
+Minor review findings that are not fixed in their task go here, one row each. Finding ids are `<task id>-<code|sec>-<n>`. Write a one-line summary with file:line. Never put secrets, tokens or presigned URLs here. Show the owner the open rows before the judge runs.
 
 Status is one of: `open`, `planned in <task id>`, `dropped by owner`. Only the owner drops a finding.
 
