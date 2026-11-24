@@ -8,3 +8,10 @@ Record pass or fail for each slice. Add a row when a learning is approved by the
 
 | Date | Project | Slice | Eval | Result | Notes |
 |---|---|---|---|---|---|
+
+## Reviewer misses
+
+Add a row when a defect is found after both reviewers passed. A second row for the same kind of miss is a proposed rule for the owner, never added without approval.
+
+| Date | Task | What slipped | Caught by | Gate that should have caught it | Times seen |
+|---|---|---|---|---|---|
