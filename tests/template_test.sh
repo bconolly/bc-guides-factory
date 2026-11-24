@@ -167,4 +167,40 @@ readme_has_steward_facts() { local w; for w in "v2.1.330" "2.63" "2.38" "native 
 check "README states the /steward prerequisites, trust warning and limits" readme_has_steward_facts
 check "README has the Unproven line" grep -qF 'Unproven: we have not yet run `/steward` with this file. The three-push stop is a request to Claude, not a control.' "$R"
 
+# Decision page: one fixed, self-contained template the architect fills with a JSON data block.
+P="$T/docs/plan/decisions/decision-page.html"
+page_json_ok() { [ -f "$P" ] || return 1; node -e '
+const s=require("fs").readFileSync(process.argv[1],"utf8");
+const m=s.match(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/);
+if(!m)process.exit(1);if(m[1].includes("<"))process.exit(1);const d=JSON.parse(m[1]);
+if(!d.title||!Array.isArray(d.decisions)||!d.decisions.length||!Array.isArray(d.decided)||!d.diagram||!Array.isArray(d.diagram.layers))process.exit(1);
+const ids=d.decisions.map(x=>x.id);if(new Set(ids).size!==ids.length)process.exit(1);
+for(const x of d.decisions){if(!x.id||!x.question||!Array.isArray(x.options)||x.options.length<2)process.exit(1);
+const ks=x.options.map(o=>o.key);if(new Set(ks).size!==ks.length)process.exit(1);
+for(const o of x.options){if(!o.key||!o.label||!o.for||!o.against)process.exit(1)}}' "$P"; }
+page_no_external() { [ -f "$P" ] || return 1; ! grep -qiE 'https?:|src="//|@import|<link|<img|<iframe|data:image' "$P"; }
+page_no_logo() { [ -f "$P" ] || return 1; ! grep -qiE 'logo|bc guides|bc-guides' "$P"; }
+page_safe_render() { [ -f "$P" ] || return 1; ! grep -qE 'innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function' "$P"; }
+page_has_controls() { [ -f "$P" ] || return 1; grep -q 'Copy answer' "$P" && grep -q 'Download decisions.json' "$P" && grep -q 'name="viewport"' "$P" && grep -q 'type="radio"\|"radio"' "$P"; }
+no_em_dash() { local f; for f in "$@"; do [ -f "$f" ] || return 1; grep -q $'\xe2\x80\x94' "$f" && return 1; done; return 0; }
+check "decision page template exists" test -f "$P"
+check "decision page data block parses with the required fields" page_json_ok
+check "decision page has no external script, link, image or URL" page_no_external
+check "decision page has no logo" page_no_logo
+check "decision page renders data without innerHTML or eval" page_safe_render
+check "decision page has radio controls, Copy answer, Download and a viewport" page_has_controls
+check "decision page, architect and architecture skill have no em dash" no_em_dash "$P" "$T/.claude/agents/architect.md" "$T/.claude/skills/architecture/SKILL.md"
+page_escape_note() { grep -qF "Escape every \"<\" in the JSON as \\u003c" "$P"; }
+page_csp_ok() { [ -f "$P" ] || return 1; node -e '
+const s=require("fs").readFileSync(process.argv[1],"utf8"),c=require("crypto");
+const sc=s.match(/<script>([\s\S]*?)<\/script>/)[1];
+const h="sha256-"+c.createHash("sha256").update(sc).digest("base64");
+if(!s.includes("script-src '"'"'"+h+"'"'"'")||!s.includes("default-src '"'"'none'"'"'"))process.exit(1)' "$P"; }
+check "decision page CSP pins the hash of its script" page_csp_ok
+check "decision page tells the filler to escape <" page_escape_note
+check "architect keeps an existing Decisions section" grep -q "Keep any Decisions section" "$T/.claude/agents/architect.md"
+check "architect fills the decision page data block" grep -q 'docs/plan/decisions/architecture.html' "$T/.claude/agents/architect.md"
+check "architecture skill records the pasted answer under Decisions" grep -q 'Decisions' "$T/.claude/skills/architecture/SKILL.md"
+check "architecture skill tells the owner to open the page" grep -q 'docs/plan/decisions/architecture.html' "$T/.claude/skills/architecture/SKILL.md"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
