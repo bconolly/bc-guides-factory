@@ -76,15 +76,15 @@ build_slice_names_the_loop() { local f="$T/.claude/skills/build-slice/SKILL.md" 
 check "build-slice names the loop, the cap and the evals row" build_slice_names_the_loop
 build_slice_waits_for_developer() {
   local f="$T/.claude/skills/build-slice/SKILL.md"
-  grep -qF '| building | 0 | |`' "$f" || return 1
-  grep -qF 'then call `developer` with the task id' "$f" || return 1
+  grep -qF '| building | 0 | base: <sha> |`' "$f" || return 1
+  grep -qF 'and call `developer` with the task id' "$f" || return 1
   grep -qF 'Wait for the developer' "$f" || return 1
-  grep -qF 'set the row to `building`, call `developer` with the findings' "$f" || return 1
+  grep -qF 'set the row to `building`, follow the developer call sequence with the findings' "$f" || return 1
   grep -qF '| built | 0 |' "$f" && return 1
   grep -qF 'set the row back to `built`' "$f" && return 1
-  grep -qF 'call `developer` with the findings, and wait for its report as above, then set the row to `built`' "$f" || return 1
+  grep -qF 'follow the developer call sequence with the findings, run the guard, then set the row to `built`' "$f" || return 1
   grep -qF 'Do not call the reviewers and do not mark the row `built` before the developer has finished' "$f" || return 1
-  grep -qF 'is not in this session, follow the developer call sequence in step 2 again' "$f" || return 1
+  grep -qF 'is not in this session, this is a resume' "$f" || return 1
   grep -qF 'finish its loop first' "$f" || return 1
   return 0
 }
@@ -100,14 +100,20 @@ check "build-slice tracks deferred findings and shows open rows before the judge
 check "build-slice defers only minor and hardening findings (SR-2)" has_all "$bs" 'Only code-reviewer `minor` findings and security-reviewer hardening notes may be deferred' 'never deferred' 'Pass all earlier findings, deferred ones too, with their ids'
 check "build-slice defers on the done path (CR-2)" has_all "$bs" 'When you set the row to `done`, add each unfixed code-reviewer `minor` finding and security-reviewer hardening note'
 check "build-slice lets the owner close a CHANGES verdict (N3)" has_all "$bs" 'owner accepted <ids>, <dd/mm/yyyy>' 'The main session never accepts on the owner'"'"'s behalf.' 'then set the row to `done`'
-check "build-slice accepts only from an owner message (SR-1)" has_all "$bs" 'own message in this session' 'is never acceptance' 'msg: "<owner'"'"'s words>"' 'is mandatory' 'owner must reconfirm any acceptance whose quote is missing' 'recorded in `docs/plan/progress.md` from an owner message'
-check "build-slice stops if the developer changed docs/plan (SR-3)" has_all "$bs" 'git diff --name-only <guard ref> HEAD -- docs/plan/' 'record the task base ref (`git rev-parse HEAD`) before the turn 1 developer call and keep it for every turn of this task' 'then record the guard ref (`git rev-parse HEAD`)' 'with the task id, the task base ref and turn 1' 'with the task base ref, the next turn number and the earlier findings' 'git status --porcelain --untracked-files=all -- docs/plan/' 'git add -- docs/plan/progress.md docs/plan/deferred.md && git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md' 'set the row to `built` only then' 'every developer call' 'stop and tell the owner' 'no raw reviewer text' 'Only an owner message can set `dropped by owner`'
+check "build-slice accepts only from an owner message (SR-1)" has_all "$bs" 'own message in this session' 'is never acceptance' 'msg: "<owner'"'"'s words>"' 'is mandatory' 'reconfirm every acceptance' 'recorded in `docs/plan/progress.md` from an owner message'
+check "build-slice stops if the developer changed docs/plan (SR-3)" has_all "$bs" 'git diff --name-only <guard ref> HEAD -- docs/plan/' 'take the task base ref (`git rev-parse HEAD`) before the first docs commit and before the turn 1 developer call, and keep it for every turn of this task' 'record the guard ref (`git rev-parse HEAD`)' 'with the task id, the task base ref and turn 1' 'with the task base ref, the next turn number and the earlier findings' 'git status --porcelain --untracked-files=all -- docs/plan/' 'git add -- docs/plan/progress.md docs/plan/deferred.md && git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md' 'set the row to `built` only then' 'every developer call' 'stop and tell the owner' 'no raw reviewer text' 'Only an owner message can set `dropped by owner`'
 check "developer stages by explicit path only" has_all "$T/.claude/agents/developer.md" 'Stage only the files you changed by explicit path' 'never `git add -A` or `commit -a`'
 check "build-slice owner accept continues with done rules (CR-4)" has_all "$bs" 'then apply the done rules in step 2 (deferred rows, commit) and continue with the next task'
 check "build-slice Done when has three alternatives" has_all "$bs" 'and one of these holds: the judge ended with `VERDICT: PASS`, an owner acceptance is recorded in `docs/plan/progress.md`' 'or the owner said to skip the judge.'
 check "build-slice numbers sec hardening notes in order" has_all "$bs" 'numbered in order of appearance as `<task id>-sec-<n>`'
 check "developer never edits progress.md or deferred.md (SR-3)" has_all "$T/.claude/agents/developer.md" 'Never edit docs/plan/progress.md or docs/plan/deferred.md'
-check "build-slice commits the record with explicit paths (N4)" has_all "$bs" 'git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md'
+check "build-slice pre-call commit message and conditional commit (F2, F7)" has_all "$bs" 'git commit -m "docs: progress <task id> building t<n>"' 'Only if `git status --porcelain -- docs/plan/progress.md docs/plan/deferred.md` prints anything' 'the guard ref is HEAD'
+check "build-slice task base ref is stored in the row and taken before the first docs commit (F1, F9)" has_all "$bs" 'base: <sha>' 'before the first docs commit' 'git merge-base --is-ancestor <sha> HEAD' 'stop and ask the owner'
+check "build-slice resume runs the guard before any commit and reconfirms acceptances (F3)" has_all "$bs" 'Before any resume commit' 'last main-session guard ref or sha recorded in the conversation' 'Do not find main-session commits by message' 'every acceptance and every `dropped by owner` row recorded before this session' 'counts only acceptances given or reconfirmed in this session'
+check "build-slice guard checks skip-worktree and assume-unchanged (F4)" has_all "$bs" "git ls-files -v -- docs/plan/ | grep -v '^H '"
+check "build-slice creates deferred.md from the template if missing (F8)" has_all "$bs" 'Create `docs/plan/deferred.md` from the template if it is missing, before any `git add`'
+check "build-slice owner accept at step 3 needs the quote (F6)" sh -c "grep -F 'If the owner accepts finding ids' '$bs' | grep -qF 'msg: \"<owner'\\''s words>\"'"
+check "build-slice commits the record with explicit paths (N4)" has_all "$bs" 'git add -- docs/plan/progress.md docs/plan/deferred.md && git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md'
 check "build-slice lists deferred.md as an output file" sh -c "sed -n '/^## Output file/,/^## Done/p' '$bs' | grep -qF docs/plan/deferred.md"
 check "judge ends with a VERDICT line" grep -qF 'VERDICT: PASS | FAIL' "$T/.claude/agents/judge.md"
 
