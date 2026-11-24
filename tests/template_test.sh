@@ -212,4 +212,26 @@ check "architect fills the decision page data block" grep -q 'docs/plan/decision
 check "architecture skill records the pasted answer under Decisions" grep -q 'Decisions' "$T/.claude/skills/architecture/SKILL.md"
 check "architecture skill tells the owner to open the page" grep -q 'docs/plan/decisions/architecture.html' "$T/.claude/skills/architecture/SKILL.md"
 
+# Verification gap fixes (A to F).
+A="$T/.claude/agents"
+check "architect asks for a How to run it block (A)" has_all "$A/architect.md" '- "How to run it": the boot command, one flow to drive end to end, and where the proof lands (screenshot path or test output). Write "n/a" for a library with no app.'
+check "developer runs the How to run it flow and reports VERIFY (A)" has_all "$A/developer.md" 'then run the "How to run it" flow from docs/plan/architecture.md when the task changes behaviour you can drive' 'VERIFY: <command run and result, or n/a>'
+verify_after_ui_proof() { awk '/^UI PROOF:/{u=NR} /^VERIFY:/{v=NR} END{exit !(u&&v==u+1)}' "$A/developer.md"; }
+check "developer VERIFY line follows UI PROOF (A)" verify_after_ui_proof
+check "judge uses the How to run it block and VERIFY lines (A)" has_all "$A/judge.md" '"How to run it" block in docs/plan/architecture.md' "developers' VERIFY lines" 'no VERIFY evidence'
+check "security-reviewer always flags .github/scripts/ (B)" has_all "$A/security-reviewer.md" 'touches `.github/workflows/`, `.github/scripts/`, `.claude/`'
+check "developer records a new dependency in dependencies.md (C)" has_all "$A/developer.md" 'also add it to docs/plan/dependencies.md in the same commit'
+check "code-reviewer has the dependency record diff trigger (C)" has_all "$A/code-reviewer.md" 'adds a dependency to a manifest (Cargo.toml, package.json), docs/plan/dependencies.md must change in the same diff, otherwise report a major finding' 'first diff-triggered rule' 'same miss appears in two tasks'
+check "template evals.md has a Reviewer misses table (D)" has_all "$T/docs/evals.md" '## Reviewer misses' '| Date | Task | What slipped | Caught by | Gate that should have caught it | Times seen |' 'add a row when a defect is found after both reviewers passed' 'proposed rule for the owner, never added without approval'
+check "build-slice prunes open rows and records misses (D)" has_all "$bs" 'open rows from earlier slices' 'ask the owner to drop each' 'Never drop one yourself' 'found after both reviewers passed' 'Reviewer misses table in `docs/evals.md`' 'Propose a rule when the same kind of miss is already there'
+check "developer has the flaky test rule (F)" has_all "$A/developer.md" 'Never delete or weaken a test, and never skip one, except a test proven flaky (it passes and fails on the same code across repeated runs)' 'report `FLAKY: <test>, <runs and failure signature>` under NOT DONE' 'only after the owner has accepted its id'
+check "tdd step 4 has the flaky test rule (F)" has_all "$T/.claude/skills/tdd/SKILL.md" 'never skip one, except a test proven flaky (it passes and fails on the same code across repeated runs)' 'report `FLAKY: <test>, <runs and failure signature>` under NOT DONE'
+check "build-slice records FLAKY as a deferred row released by the owner (F)" has_all "$bs" '`<task id>-flaky-<n>`' 'status `open`' 'releases the delete'
+check "code-reviewer blocks a deleted or weakened test (F)" has_all "$A/code-reviewer.md" 'deleted or weakened test is a blocker unless the owner accepted it as proven flaky (deferred.md row, owner quote)'
+check "steward keeps its old test rule (F)" has_all "$S" 'Never weaken, skip or delete a test to get green.'
+check "no em dash in the edited agents, skills and evals (A to F)" no_em_dash "$A/architect.md" "$A/developer.md" "$A/judge.md" "$A/security-reviewer.md" "$A/code-reviewer.md" "$bs" "$T/.claude/skills/tdd/SKILL.md" "$T/docs/evals.md" "$EV"
+for e in "Verify recipe reaches the developer report and judge" "Scripts folder is flagged by the security reviewer" "Dependency record rule" "Miss record and prune step"; do
+  check "root evals.md has an eval row and a result row for: $e" sh -c "[ \$(grep -cF '| $e |' '$EV') -eq 2 ] && grep -F '| $e |' '$EV' | grep -qF '25/11/2026' && grep -F '| $e |' '$EV' | grep -qF 'pass, static only'"
+done
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

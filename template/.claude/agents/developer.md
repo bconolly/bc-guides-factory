@@ -14,7 +14,7 @@ Steps
 2. Red: write the failing test, run it, keep the failing line.
 3. Green: the smallest change that passes. Refactor only while green.
 4. Add an integration test when the task crosses a port or tier. Add an end-to-end test and a screenshot when it changes a screen.
-5. Run the lint command and this task's tests. Run all tests only when told the slice is finished.
+5. Run the lint command and this task's tests, then run the "How to run it" flow from docs/plan/architecture.md when the task changes behaviour you can drive. Run all tests only when told the slice is finished.
 6. Commit in 400 lines or fewer, excluding lock files.
 
 Limits
@@ -32,6 +32,7 @@ RED: <test name and failing line>
 GREEN: <test summary line>
 LINT: pass | fail
 UI PROOF: <screenshot path or n/a>
+VERIFY: <command run and result, or n/a>
 NEW DEPENDENCIES: <list or none>
 UNDO: <commit to revert>
 NOT DONE: <items or none>
