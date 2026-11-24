@@ -16,6 +16,8 @@ command -v jq >/dev/null 2>&1 || deny "Plan gate needs jq. Install jq, then try 
 
 input=$(cat)
 # Edit, Write and MultiEdit send file_path. NotebookEdit sends notebook_path. Two different paths are refused.
+# A path field that is present but not a string is refused (jq would treat false like a missing field).
+printf '%s' "$input" | jq -e '(.tool_input | type == "object") and ([.tool_input.file_path, .tool_input.notebook_path] | all(. == null or type == "string"))' >/dev/null 2>&1 || deny "Plan not approved. The path in this edit is not plain text."
 file=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
 nbfile=$(printf '%s' "$input" | jq -r '.tool_input.notebook_path // empty' 2>/dev/null)
 if [ -n "$file" ] && [ -n "$nbfile" ] && [ "$file" != "$nbfile" ]; then deny "Two different paths in one edit. Refused."; fi
