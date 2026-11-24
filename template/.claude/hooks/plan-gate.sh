@@ -74,7 +74,7 @@ if [ "$inside" = 1 ]; then
     [ -L "$p" ] && haslink=1
   done
   same "$file" "$root/docs/plan/APPROVED" && protected=1
-  # The root CLAUDE.md and .mcp.json (not copies in subfolders), including hard links to them.
+  # The root CLAUDE.md, CLAUDE.local.md and .mcp.json (not copies in subfolders), including hard links to them.
   same "$file" "$root/CLAUDE.md" && protected=1
   same "$file" "$root/CLAUDE.local.md" && protected=1
   same "$file" "$root/.mcp.json" && protected=1
@@ -90,8 +90,9 @@ fi
 
 # Approved (a real file, not a link or folder): allow everything else, except that a root-level file
 # must have a plain ASCII name. A file system may fold a name such as .mcp.jſon onto .mcp.json.
+re_root='^[A-Za-z0-9._ @+-]+$'
 if [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && [ ! -L "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ]; then
-  [[ "$rel" == */* ]] || [[ "$rel" =~ ^[A-Za-z0-9._@+-]+$ ]] || deny "Plan gate refuses a root file name that is not plain ASCII."
+  [[ "$rel" == */* ]] || [[ "$rel" =~ $re_root ]] || deny "Plan gate refuses a root file name that is not plain ASCII."
   exit 0
 fi
 

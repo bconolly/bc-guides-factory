@@ -176,6 +176,7 @@ check "approved: allows a new .mcp.json in a subfolder" allowed "$P" "$P/src/sub
 check "approved: allows a file that only starts with CLAUDE.md" allowed "$P" "$P/CLAUDE.md.bak"
 check "approved: allows docs/CLAUDE.md" allowed "$P" "$P/docs/CLAUDE.md"
 check "approved: allows an ordinary root file" allowed "$P" "$P/Cargo.toml"
+check "approved: allows a root file with a space" allowed "$P" "$P/release notes.md"
 check "approved: allows a root file with @ and +" allowed "$P" "$P/a@b+c-d_e.txt"
 check "approved: denies a non-ASCII root file name (.mcp.jſon)" denied "$P" "$P/.mcp.jſon"
 check "approved: denies a non-ASCII root file name (CLAUDE.local.mdſ)" denied "$P" "$P/CLAUDE.local.mdſ"
