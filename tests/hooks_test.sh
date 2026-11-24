@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Tests for the hook scripts in template/.claude/hooks. Run: bash tests/hooks_test.sh
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+H="$ROOT/template/.claude/hooks"
+pass=0; fail=0
+check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+
+command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
+command -v rustfmt >/dev/null || { echo "rustfmt is required to run these tests"; exit 1; }
+
+# --- plan-gate.sh ---
+# gate <project dir> <file path>: runs the hook with a PreToolUse Write payload, prints its stdout.
+gate() {
+  jq -n --arg p "$2" '{hook_event_name:"PreToolUse",tool_name:"Write",tool_input:{file_path:$p,content:"x"}}' \
+    | CLAUDE_PROJECT_DIR="$1" bash "$H/plan-gate.sh"
+}
+denied()  { out=$(gate "$1" "$2"); [ $? -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision' 2>/dev/null)" = deny ]; }
+allowed() { out=$(gate "$1" "$2"); [ $? -eq 0 ] && [ -z "$out" ]; }
+
+P=$(mktemp -d); trap 'rm -rf "$P"' EXIT; mkdir -p "$P/docs/plan"
+check "allows docs path without marker" allowed "$P" "$P/docs/plan/intent.md"
+check "allows .claude path without marker" allowed "$P" "$P/.claude/agents/x.md"
+check "denies source path without marker" denied "$P" "$P/src/main.rs"
+check "denies path that climbs out of docs" denied "$P" "$P/docs/../src/main.rs"
+check "denies path outside the project" denied "$P" "/tmp/elsewhere.txt"
+check "deny reason names the skill" test "$(gate "$P" "$P/src/main.rs" | jq -r '.hookSpecificOutput.permissionDecisionReason')" = "Plan not approved. Run the plan-approval skill."
+check "denies writing the marker itself" denied "$P" "$P/docs/plan/APPROVED"
+check "denies marker with ./ segment before approval" denied "$P" "$P/docs/plan/./APPROVED"
+check "denies marker with double slash before approval" denied "$P" "$P//docs/plan/APPROVED"
+check "denies writing the marker in other case" denied "$P" "$P/docs/plan/approved"
+check "denies rewriting the hook script" denied "$P" "$P/.claude/hooks/plan-gate.sh"
+check "denies rewriting settings.json" denied "$P" "$P/.claude/settings.json"
+check "denies rewriting settings.local.json" denied "$P" "$P/.claude/settings.local.json"
+# Non-plain paths must be denied with and without the marker.
+plain_form_cases() {
+  local tag="$1"
+  check "$tag: denies docs/./plan/APPROVED" denied "$P" "$P/docs/./plan/APPROVED"
+  check "$tag: denies docs//plan/APPROVED" denied "$P" "$P/docs//plan/APPROVED"
+  check "$tag: denies .claude/./hooks" denied "$P" "$P/.claude/./hooks/plan-gate.sh"
+  check "$tag: denies .claude//settings.json" denied "$P" "$P/.claude//settings.json"
+  check "$tag: denies marker with trailing dot" denied 'C:\p' 'C:\p\docs\plan\APPROVED.'
+  check "$tag: denies marker with trailing space" denied 'C:\p' 'C:\p\docs\plan\APPROVED '
+  check "$tag: denies alternate data stream" denied 'C:\p' 'C:\p\docs\plan\APPROVED:x:$DATA'
+  check "$tag: denies 8.3 short name" denied "$P" "$P/.claude/SETTIN~1.JSO"
+  check "$tag: denies extended-length prefix" denied 'C:\p' '\\?\C:\p\docs\plan\APPROVED'
+}
+
+plain_form_cases "no marker"
+# Other payload shapes and failure modes
+rm -f "$P/docs/plan/APPROVED"
+check "Edit payload to source is denied" sh -c "jq -n --arg p '$P/src/a.rs' '{tool_name:\"Edit\",tool_input:{file_path:\$p}}' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
+check "malformed JSON is denied" sh -c "printf '{not json' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
+check "unset CLAUDE_PROJECT_DIR is denied" sh -c "jq -n '{tool_input:{file_path:\"$P/docs/a.md\"}}' | env -u CLAUDE_PROJECT_DIR bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
+check "missing jq is denied with its own reason" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$P' PATH=/nonexistent /bin/bash '$H/plan-gate.sh' | grep -q 'needs jq'"
+mkdir "$P/docs/plan/APPROVED"
+check "marker that is a folder does not unlock" denied "$P" "$P/src/main.rs"
+rmdir "$P/docs/plan/APPROVED"
+
+# Windows style paths
+check "allows backslash docs path" allowed 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\plan\intent.md'
+check "allows docs path with mixed-case drive letter" allowed 'c:\Users\bc\proj' 'C:\Users\bc\proj\docs\a.md'
+check "allows docs path with Git Bash style root" allowed '/c/Users/bc/proj' 'C:\Users\bc\proj\docs\a.md'
+check "denies backslash source path" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\src\x.rs'
+check "denies backslash climb out of docs" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\..\src\x.rs'
+check "denies backslash marker write" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\plan\APPROVED'
+
+echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
+plain_form_cases "approved"
+check "denies marker with ./ segment after approval" denied "$P" "$P/docs/plan/./APPROVED"
+check "denies marker with double slash after approval" denied "$P" "$P//docs/plan/APPROVED"
+check "denies climb to settings after approval" denied "$P" "$P/src/../.claude/settings.json"
+check "denies ./ path to hook script after approval" denied "$P" "$P/./.claude/hooks/plan-gate.sh"
+check "denies climb to hook script after approval" denied "$P" "$P/src/../.claude/hooks/plan-gate.sh"
+check "still denies the marker after approval" denied "$P" "$P/docs/plan/APPROVED"
+check "still denies the hook script after approval" denied "$P" "$P/.claude/hooks/plan-gate.sh"
+check "still denies settings.json after approval" denied "$P" "$P/.claude/settings.json"
+check "allows source path with marker" allowed "$P" "$P/src/main.rs"
+check "empty input is denied, not allowed" sh -c "printf '' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
+
+# --- format.sh ---
+F=$(mktemp -d); trap 'rm -rf "$P" "$F"' EXIT
+fmt() { jq -n --arg p "$1" '{hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:$p}}' | CLAUDE_PROJECT_DIR="$F" bash "$H/format.sh"; }
+printf 'fn   main( ){let x=1;println!("{}",x);}\n' > "$F/a.rs"
+printf 'a   b\n' > "$F/a.txt"
+fmt "$F/a.rs"; rs_rc=$?
+check "format.sh exits 0 on a rust file" test "$rs_rc" -eq 0
+check "format.sh formats a rust file" grep -q '^fn main() {' "$F/a.rs"
+fmt "$F/a.txt"
+check "format.sh leaves other files alone" test "$(cat "$F/a.txt")" = "a   b"
+check "format.sh exits 0 for a missing file" fmt "$F/none.rs"
+O=$(mktemp -d); printf 'fn   x( ){}\n' > "$O/outside.rs"
+fmt_outside() { jq -n --arg p "$O/outside.rs" '{tool_input:{file_path:$p}}' | CLAUDE_PROJECT_DIR="$F" bash "$H/format.sh"; grep -q 'fn   x' "$O/outside.rs"; }
+check "format.sh ignores a rust file outside the project" fmt_outside
+rm -rf "$O"
+# Edition comes from the nearest Cargo.toml, so edition 2024 style is used for a 2024 member crate.
+mkdir -p "$F/crates/m/src"; printf '[package]\nname="m"\nedition = "2024"\n' > "$F/crates/m/Cargo.toml"
+printf 'use std::{io, Read as R, alpha};\nfn   f( ){}\n' > "$F/crates/m/src/lib.rs"
+fmt "$F/crates/m/src/lib.rs"
+check "format.sh uses the nearest Cargo.toml edition" grep -q '^use std::{Read as R, alpha, io};' "$F/crates/m/src/lib.rs"
+printf 'mod child;\nfn   f( ){}\n' > "$F/crates/m/src/other.rs"; printf 'fn   child( ){}\n' > "$F/crates/m/src/child.rs"
+fmt "$F/crates/m/src/other.rs"
+check "format.sh does not rewrite child modules" grep -q 'fn   child' "$F/crates/m/src/child.rs"
+check "format.sh exits 0 on malformed input" sh -c "printf 'nope' | CLAUDE_PROJECT_DIR='$F' bash '$H/format.sh'"
+
+# --- review-check.sh ---
+R=$(mktemp -d); trap 'rm -rf "$P" "$F" "$R"' EXIT; mkdir -p "$R/docs/plan"
+stopcheck() { printf '{"hook_event_name":"Stop","stop_hook_active":false}' | CLAUDE_PROJECT_DIR="$R" bash "$H/review-check.sh"; }
+blocked() { out=$(stopcheck); [ $? -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision')" = block ]; }
+allowed_stop() { out=$(stopcheck); [ $? -eq 0 ] && [ -z "$out" ]; }
+check "review-check allows stopping with no progress file" allowed_stop
+printf '| task | status | turn | verdicts |\n|---|---|---|---|\n| T1 | done | 1 | PASS, PASS |\n| T2 | reviewed | 2 | PASS, PASS |\n' > "$R/docs/plan/progress.md"
+check "review-check allows stopping when nothing is built" allowed_stop
+printf '| T1 | reviewed | 3 | code: CHANGES, sec: PASS |\n' > "$R/docs/plan/progress.md"
+check "review-check allows the turn 3 stop when the row is reviewed" allowed_stop
+printf '| T3 | built | 1 | |\n' >> "$R/docs/plan/progress.md"
+check "review-check blocks while a task is built" blocked
+check "block reason names the task" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$R' bash '$H/review-check.sh' | jq -r .reason | grep -q T3"
+printf '| T4 | `Built` | 1 | |\n' > "$R/docs/plan/progress.md"
+check "review-check blocks on backticks and capitals" blocked
+printf '| <> | built | 1 | |\n' > "$R/docs/plan/progress.md"
+check "review-check blocks when the id is all stripped characters" blocked
+printf '| T3<"x"> | built | 1 | |\n' > "$R/docs/plan/progress.md"
+check "block output stays valid JSON with odd task ids" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$R' bash '$H/review-check.sh' | jq -e .decision >/dev/null"
+no_root_stop() { out=$(printf '{}' | env -u CLAUDE_PROJECT_DIR bash "$H/review-check.sh"); [ $? -eq 0 ] && [ -z "$out" ]; }
+check "review-check allows stopping when CLAUDE_PROJECT_DIR is unset" no_root_stop
+
+echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

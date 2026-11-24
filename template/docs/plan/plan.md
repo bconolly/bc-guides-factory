@@ -1,0 +1,53 @@
+# Plan
+
+The single plan for this project. The approval gate checks it. Do not write code until it is approved.
+
+## Intent
+
+Summary of docs/plan/intent.md.
+
+## UX and acceptance criteria
+
+Acceptance criteria with ids (AC-1, AC-2 and so on), from docs/plan/ux.md.
+
+## Architecture
+
+Summary of docs/plan/architecture.md.
+
+## Security
+
+Summary of docs/plan/security.md.
+
+## Cost
+
+Estimate, with a source for each figure or "unknown".
+
+## CI and deployment
+
+How CI runs and where the project deploys.
+
+## Slices and tasks
+
+| Task id | Slice | AC ids | Files | Size estimate (lines) |
+|---|---|---|---|---|
+| (example) T1 | S1 | AC-1 | src/lib.rs | 120 |
+
+## Planning gate checklist
+
+- [ ] Intent framed through the interview
+- [ ] UX mocked up
+- [ ] Goals and acceptance criteria written from the mockups
+- [ ] Architecture uses DDD and vertical slices
+- [ ] SOLID principles applied
+- [ ] ACID transactions wherever there is a data store
+- [ ] APIs separate the tiers, with logic in the right tier
+- [ ] Event driven where more than one domain is involved
+- [ ] Authentication answered, including social logins and MFA
+- [ ] Authorisation and roles answered
+- [ ] NIST and OWASP guidance applied
+- [ ] STRIDE table filled in for each trust boundary
+- [ ] SBOM kept, and trusted libraries only
+- [ ] CI security checks in place before PR acceptance
+- [ ] Costs considered
+- [ ] CI planned and deployment assessed
+- [ ] Plan approved

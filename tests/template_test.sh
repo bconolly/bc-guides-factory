@@ -3,17 +3,15 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$ROOT/template"
-pass=0; fail=0; skip=0
+pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 
-# TODO T2: agent checks are skipped until the agents are rewritten. Set SKIP_AGENTS=0 in T2 and delete this note.
-SKIP_AGENTS=1
-agent_check() { if [ "$SKIP_AGENTS" = 1 ]; then skip=$((skip+1)); echo "skip $1 (TODO T2)"; else check "$@"; fi; }
 
 # Frontmatter value of a key (first block only)
 fm() { awk -v k="$2" 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} NR>1&&index($0,k":")==1{sub(k": *","");print;exit}' "$1"; }
 has_fm() { [ -n "$(fm "$1" "$2")" ]; }
-tools_have_no_edit() { [ -f "$1" ] && ! fm "$1" tools | grep -qwE 'Edit|Write'; }
+# Allow-list: every listed tool must be one of Read, Grep, Glob, Bash.
+tools_have_no_edit() { [ -f "$1" ] || return 1; ! fm "$1" tools | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -vxE 'Read|Grep|Glob|Bash|' | grep -q .; }
 # Passes only when grep ran and found nothing (exit 1). Exit 2 (error) fails.
 no_project_names() { [ -d "$T" ] || return 1; grep -rniE 'gramcast|crates/domain' "$T" --exclude-dir=security-audit -q; [ $? -eq 1 ]; }
 
@@ -22,20 +20,78 @@ check "no project names in template" no_project_names
 for f in "$T"/.claude/agents/*.md; do
   n=$(basename "$f" .md)
   for k in name description model; do
-    agent_check "$n has $k" has_fm "$f" "$k"
+    check "$n has $k" has_fm "$f" "$k"
   done
   case "$n" in
     developer|designer) ;;
-    *) agent_check "$n has tools" has_fm "$f" tools ;;
+    *) check "$n has tools" has_fm "$f" tools ;;
   esac
 done
 
 for n in code-reviewer security-reviewer judge; do
   f="$T/.claude/agents/$n.md"
-  agent_check "$n exists" test -f "$f"
-  agent_check "$n tools exclude Edit and Write" tools_have_no_edit "$f"
-  agent_check "$n body has VERDICT:" grep -q 'VERDICT:' "$f"
+  check "$n exists" test -f "$f"
+  check "$n tools exclude Edit and Write" tools_have_no_edit "$f"
+  check "$n body has VERDICT:" grep -q 'VERDICT:' "$f"
 done
-agent_check "developer body has TASK:" grep -q 'TASK:' "$T/.claude/agents/developer.md"
+check "developer body has TASK:" grep -q 'TASK:' "$T/.claude/agents/developer.md"
 
-echo "$pass passed, $fail failed, $skip skipped"; [ "$fail" -eq 0 ]
+# Skills: each folder has a SKILL.md with name matching the folder, a description, and 60 lines or fewer.
+# The vendored security-audit skill is excluded (not ours to edit).
+has_sections() { local s; for s in Purpose Steps "Output file" "Done when"; do grep -qx "## $s" "$1" || return 1; done; }
+skill_ok() {
+  local f="$1" n="$2"
+  [ -f "$f" ] && [ "$(fm "$f" name)" = "$n" ] && has_fm "$f" description && [ "$(wc -l < "$f")" -le 60 ] && has_sections "$f"
+}
+for d in "$T"/.claude/skills/*/; do
+  n=$(basename "$d")
+  [ "$n" = security-audit ] && continue
+  check "skill $n is valid" skill_ok "$d/SKILL.md" "$n"
+done
+for n in intent-interview ux architecture security-plan; do
+  check "skill $n exists" test -f "$T/.claude/skills/$n/SKILL.md"
+done
+for n in designer architect; do
+  check "agent $n exists" test -f "$T/.claude/agents/$n.md"
+done
+check "architect tools are Read, Grep, Glob, Write, Edit" test "$(fm "$T/.claude/agents/architect.md" tools)" = "Read, Grep, Glob, Write, Edit"
+check "architect model is opus" test "$(fm "$T/.claude/agents/architect.md" model)" = opus
+check "designer model is sonnet" test "$(fm "$T/.claude/agents/designer.md" model)" = sonnet
+check "designer has no tools line" test -z "$(fm "$T/.claude/agents/designer.md" tools)"
+
+check "skill plan-approval exists" test -f "$T/.claude/skills/plan-approval/SKILL.md"
+check "settings.json is valid JSON" jq -e . "$T/.claude/settings.json"
+check "settings.json denies .dev.vars and .env reads" jq -e '.permissions.deny | index("Read(.dev.vars)") and index("Read(.env)")' "$T/.claude/settings.json"
+check "settings.json denies edits to the marker and the gate" jq -e '.permissions.deny | index("Edit(/docs/plan/APPROVED)") and index("Edit(/.claude/hooks/**)") and index("Edit(/.claude/settings.json)")' "$T/.claude/settings.json"
+check "settings.json blocks when the gate cannot run" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write") | .hooks[] | .onFailure=="block"' "$T/.claude/settings.json"
+check "settings.json denies Read(.env.*)" jq -e '.permissions.deny | index("Read(.env.*)")' "$T/.claude/settings.json"
+check "settings.json wires the plan gate on Edit|Write" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write") | .hooks[].command | contains("plan-gate.sh")' "$T/.claude/settings.json"
+
+check "settings.json runs format.sh after Edit|Write" jq -e '.hooks.PostToolUse[] | select(.matcher=="Edit|Write") | .hooks[].command | contains("format.sh")' "$T/.claude/settings.json"
+check "settings.json runs review-check.sh on Stop" jq -e '.hooks.Stop[].hooks[].command | contains("review-check.sh")' "$T/.claude/settings.json"
+developer_preloads_tdd() { awk 'NR>1&&$0=="---"{exit} /^skills:/{f=1;next} f&&/^  - /{print $2} f&&!/^  - /{f=0}' "$T/.claude/agents/developer.md" | grep -qx tdd; }
+check "developer preloads the tdd skill" developer_preloads_tdd
+for n in tdd build-slice; do check "skill $n exists" test -f "$T/.claude/skills/$n/SKILL.md"; done
+build_slice_names_the_loop() { local f="$T/.claude/skills/build-slice/SKILL.md" w; for w in developer code-reviewer security-reviewer judge progress.md "VERDICT: CHANGES" "turn 3" "docs/evals.md"; do grep -q -- "$w" "$f" || return 1; done; }
+check "build-slice names the loop, the cap and the evals row" build_slice_names_the_loop
+
+CI="$T/.github/workflows/ci.yml"
+check "ci.yml runs npm audit at high in the web job" grep -q 'npm audit --audit-level=high' "$CI"
+check "ci.yml makes an SBOM for Rust and web" sh -c "grep -q 'cargo cyclonedx' '$CI' && grep -q 'npm sbom' '$CI'"
+check "ci.yml checks commit size" grep -q 'check-commit-size.sh' "$CI"
+check "ci.yml tool versions are pinned" grep -q 'cargo-cyclonedx@' "$CI"
+check "ci.yml actions are pinned to a commit" sh -c "! grep -E 'uses: *[^ ]+@' '$CI' | grep -vE '@[0-9a-f]{40}( |$)'"
+check "commit size script exists" test -f "$T/.github/scripts/check-commit-size.sh"
+
+# Eval: every guide stage has a component in template/.
+stage_has_components() { local f; for f in "$@"; do [ -e "$T/$f" ] || { echo "missing $f"; return 1; }; done; }
+check "stage intent interview has a component" stage_has_components .claude/skills/intent-interview/SKILL.md
+check "stage UX has a component" stage_has_components .claude/skills/ux/SKILL.md .claude/agents/designer.md
+check "stage architecture has a component" stage_has_components .claude/skills/architecture/SKILL.md .claude/agents/architect.md
+check "stage security and CI has a component" stage_has_components .claude/skills/security-plan/SKILL.md docs/plan/security.md .github/workflows/ci.yml
+check "stage approval gate has a component" stage_has_components .claude/skills/plan-approval/SKILL.md .claude/hooks/plan-gate.sh
+check "stage TDD build has a component" stage_has_components .claude/skills/tdd/SKILL.md .claude/agents/developer.md .claude/hooks/format.sh
+check "stage review and judge has a component" stage_has_components .claude/skills/build-slice/SKILL.md .claude/agents/code-reviewer.md .claude/agents/security-reviewer.md .claude/agents/judge.md .claude/hooks/review-check.sh
+check "stage things you cannot take back has a component" stage_has_components .claude/settings.json CLAUDE.md
+
+echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
