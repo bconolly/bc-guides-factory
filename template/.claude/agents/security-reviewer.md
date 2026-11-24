@@ -21,6 +21,8 @@ Input from the caller: task id, base ref, turn number (1 to 3), and on turns 2 a
 3. STRIDE: read docs/plan/security.md. For each row this diff touches, confirm the mitigation or test exists in the code. List rows that are still open.
 4. New dependencies in the diff: check each is the intended package and is named in the developer's report.
 
+5. Any diff that touches `.github/workflows/`, `CLAUDE.md` or `.mcp.json` is reported as a finding that needs the owner's acceptance.
+
 Turns 2 and 3: check only the earlier findings and the fix diff.
 
 Report only candidates with a named lower-trust principal, a crossed boundary and a concrete result:

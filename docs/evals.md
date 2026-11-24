@@ -14,6 +14,10 @@ These check the harness in `template/`. BC approved all seven on 24/11/2026. The
 | Installer does not re-ask | A second install in a set-up project asks no questions and keeps the answers and the user's edits. `--reconfigure` replaces only the lines the installer wrote, keeps the user's own lines, and ignores code fences. CRLF files and a leftover `CLAUDE.harness.md` are handled | BC, 24/11/2026 |
 | Installer commits only its own files | On yes it commits only the new files it wrote, never the user's other changes, skips on staged changes, a secret-looking file or no git, never bypasses hooks, and reports a refused or undone commit plainly | BC, 24/11/2026 |
 | Templates reach the project | After install, `docs/plan/security.md` and `docs/evals.md` exist | Factory harness review 23/11/2026 (B5) |
+| Judge fail has a next step | `tests/template_test.sh` checks statically that `build-slice` lists unmet criteria and offers fix now or accept. Rule from the sibling PR (branch `claude/s9-build-slice-rules`). Not yet shown in a real run | Dry run T8, 24/11/2026 |
+| Deferred findings are tracked | `tests/template_test.sh` checks statically that `template/docs/plan/deferred.md` exists and `build-slice` sends unfixed minor findings there. Sibling PR rule. Not yet shown in a real run | Dry run T8, 24/11/2026 |
+| Owner closes a CHANGES verdict | `tests/template_test.sh` checks statically that `build-slice` allows `done` after `CHANGES` only on a `PASS` or the owner naming accepted finding ids. Sibling PR rule. Not yet shown in a real run | Dry run T8, 24/11/2026 |
+| Progress is committed | `tests/template_test.sh` checks statically that `build-slice` commits `docs/plan/progress.md` with `docs: progress <task id>`. Sibling PR rule. Not yet shown in a real run | Dry run T8, 24/11/2026 |
 
 | Date | Project | Slice | Eval | Result | Notes |
 |---|---|---|---|---|---|

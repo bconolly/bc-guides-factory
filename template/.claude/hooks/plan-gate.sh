@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook for Edit, Write, MultiEdit and NotebookEdit. Before docs/plan/APPROVED exists it allows only
 # plain ASCII paths under docs/plan/, with no symlinks on the way. After approval it
-# allows everything except the marker and .claude/ (agents, skills, hooks, settings).
+# allows everything except the marker, .claude/ (agents, skills, hooks, settings) and the root CLAUDE.md and .mcp.json.
 # Fails closed: bad input or a missing jq is a deny.
 # Needs jq. Limits: a Bash command can still write files past this gate.
 # ASCII only for text comparisons: names are compared byte by byte, never with Unicode case rules.
@@ -49,8 +49,8 @@ case "$file" in
   *"/../"*|*"/.."|*[.\ ]/*|*[.\ ]|?*:*:*|*"/?/"*|*"~"*|*[[:cntrl:]]*) deny "Plan gate refuses paths that are not in plain form." ;;
 esac
 
-# Protected before and after approval: the approval marker and everything under .claude/
-# (agents, skills, hooks, settings). The owner changes these by hand, and approves with
+# Protected before and after approval: the approval marker, everything under .claude/
+# (agents, skills, hooks, settings) and CLAUDE.md and .mcp.json at the project root. The owner changes these by hand, and approves with
 # the plan-approval skill (a Bash command), never through Edit or Write.
 # Three checks, because a name can reach the same file in more than one way:
 # 1. the path as text, compared without regard to ASCII case;
@@ -63,7 +63,7 @@ case "$file" in "$root"/*) inside=1; rel=${file#"$root"/} ;; esac
 protected=0; haslink=0
 if [ "$inside" = 1 ]; then
   lrel=$(printf '%s' "$rel" | tr 'A-Z' 'a-z')
-  case "$lrel" in .claude|.claude/*|docs/plan/approved) protected=1 ;; esac
+  case "$lrel" in .claude|.claude/*|docs/plan/approved|claude.md|.mcp.json) protected=1 ;; esac
   same() { [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]; }
   p="$root"
   IFS=/ read -r -a parts <<< "$rel"
@@ -73,6 +73,9 @@ if [ "$inside" = 1 ]; then
     [ -L "$p" ] && haslink=1
   done
   same "$file" "$root/docs/plan/APPROVED" && protected=1
+  # The root CLAUDE.md and .mcp.json (not copies in subfolders), including hard links to them.
+  same "$file" "$root/CLAUDE.md" && protected=1
+  same "$file" "$root/.mcp.json" && protected=1
   # A symlink or hard link to any file under .claude/ is the same file.
   if [ -e "$file" ] && [ -d "$root/.claude" ] && [ -n "$(find "$root/.claude" -type f -samefile "$file" -print -quit 2>/dev/null)" ]; then protected=1; fi
 fi

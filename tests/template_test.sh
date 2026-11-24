@@ -89,6 +89,13 @@ build_slice_waits_for_developer() {
 }
 check "build-slice sets building before every developer call and built only after it returns" build_slice_waits_for_developer
 
+check "developer report format has UNDO: <commit to revert>" grep -qF 'UNDO: <commit to revert>' "$T/.claude/agents/developer.md"
+check "security-reviewer flags changes to workflows, CLAUDE.md and .mcp.json for owner acceptance" sh -c "grep -F '.github/workflows/' '$T/.claude/agents/security-reviewer.md' | grep -F 'CLAUDE.md' | grep -F '.mcp.json' | grep -qF \"owner's acceptance\""
+EV="$ROOT/docs/evals.md"
+for e in "Owner closes a CHANGES verdict" "Deferred findings are tracked" "Progress is committed" "Judge fail has a next step"; do
+  check "root evals.md has a row for: $e" sh -c "grep -F '| $e |' '$EV' | grep -qF 'Dry run T8, 24/11/2026'"
+done
+
 CI="$T/.github/workflows/ci.yml"
 check "ci.yml runs npm audit at high in the web job" grep -q 'npm audit --audit-level=high' "$CI"
 check "ci.yml makes an SBOM for Rust and web" sh -c "grep -q 'cargo cyclonedx' '$CI' && grep -q 'npm sbom' '$CI'"

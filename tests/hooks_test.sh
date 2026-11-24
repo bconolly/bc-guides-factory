@@ -137,6 +137,60 @@ check "a marker that is a symlink does not unlock" denied "$P" "$P/src/a.rs"
 rm -f "$P/docs/plan/APPROVED"; echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
 check "empty input is denied, not allowed" sh -c "printf '' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
 
+# Root CLAUDE.md and .mcp.json: hand edits only, before and after approval, for every edit tool.
+# Only the root files are protected. A CLAUDE.md in a subfolder is a normal file.
+mkdir -p "$P/src/sub" "$P/docs/plan"; : > "$P/CLAUDE.md"; : > "$P/.mcp.json"; : > "$P/src/sub/CLAUDE.md"
+root_cfg_cases() {
+  local tag=$1 f t
+  for f in CLAUDE.md .mcp.json; do
+    for t in Edit Write MultiEdit; do
+      check "$tag: $t to root $f is denied" gp "$t" "{\"file_path\":\"$P/$f\"}"
+    done
+    check "$tag: NotebookEdit to root $f is denied" gp NotebookEdit "{\"notebook_path\":\"$P/$f\"}"
+    check "$tag: denies ./$f via ./ segment" denied "$P" "$P/./$f"
+    check "$tag: denies $f via double slash" denied "$P" "$P//$f"
+    check "$tag: denies $f via a climb from src" denied "$P" "$P/src/../$f"
+    check "$tag: denies a relative $f" denied "$P" "./$f"
+    check "$tag: denies $f with a trailing dot" denied "$P" "$P/$f."
+  done
+  check "$tag: denies claude.md in lower case" denied "$P" "$P/claude.md"
+  check "$tag: denies Claude.MD in mixed case" denied "$P" "$P/Claude.MD"
+  check "$tag: denies .MCP.JSON in upper case" denied "$P" "$P/.MCP.JSON"
+  check "$tag: denies CLAUDE.md with a Windows path" denied 'C:\p' 'C:\p\CLAUDE.md'
+  check "$tag: denies .mcp.json with a Git Bash root" denied '/c/p' 'C:\p\.mcp.json'
+  ln "$P/CLAUDE.md" "$P/src/hard-claude.md"
+  check "$tag: denies a hard link to CLAUDE.md" denied "$P" "$P/src/hard-claude.md"
+  rm -f "$P/src/hard-claude.md"
+  ln "$P/.mcp.json" "$P/src/hard-mcp.json"
+  check "$tag: denies a hard link to .mcp.json" denied "$P" "$P/src/hard-mcp.json"
+  rm -f "$P/src/hard-mcp.json"
+  ln -s ../CLAUDE.md "$P/src/sym-claude.md"
+  check "$tag: denies a symlink to CLAUDE.md" denied "$P" "$P/src/sym-claude.md"
+  rm -f "$P/src/sym-claude.md"
+  ln -s ../.mcp.json "$P/src/sym-mcp.json"
+  check "$tag: denies a symlink to .mcp.json" denied "$P" "$P/src/sym-mcp.json"
+  rm -f "$P/src/sym-mcp.json"
+  ln -s CLAUDE.md "$P/new-alias.md"
+  check "$tag: denies a symlink beside CLAUDE.md" denied "$P" "$P/new-alias.md"
+  rm -f "$P/new-alias.md"
+  ln -s "$P" "$ROOTALIAS"
+  check "$tag: denies CLAUDE.md through an alias of the root" denied "$P" "$ROOTALIAS/CLAUDE.md"
+  rm -f "$ROOTALIAS"
+}
+root_cfg_cases "approved"
+check "approved: allows CLAUDE.md in a subfolder" allowed "$P" "$P/src/sub/CLAUDE.md"
+check "approved: allows a new .mcp.json in a subfolder" allowed "$P" "$P/src/sub/.mcp.json"
+check "approved: allows a file that only starts with CLAUDE.md" allowed "$P" "$P/CLAUDE.md.bak"
+check "approved: allows docs/CLAUDE.md" allowed "$P" "$P/docs/CLAUDE.md"
+rm -f "$P/docs/plan/APPROVED"
+root_cfg_cases "no marker"
+check "no marker: allows docs/plan/CLAUDE.md (plan folder rules)" allowed "$P" "$P/docs/plan/CLAUDE.md"
+check "no marker: still denies CLAUDE.md in a source subfolder" denied "$P" "$P/src/sub/CLAUDE.md"
+echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
+# Edit and Write to .github/workflows stay allowed after approval: planned tasks change CI.
+mkdir -p "$P/.github/workflows"; : > "$P/.github/workflows/ci.yml"
+check "approved: allows .github/workflows/ci.yml" allowed "$P" "$P/.github/workflows/ci.yml"
+
 # --- format.sh ---
 F=$(mktemp -d); trap 'rm -rf "$P" "$F"' EXIT
 fmt() { jq -n --arg p "$1" '{hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:$p}}' | CLAUDE_PROJECT_DIR="$F" bash "$H/format.sh"; }
