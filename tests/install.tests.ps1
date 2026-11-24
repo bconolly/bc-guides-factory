@@ -185,12 +185,12 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'a commit undone by a hook is detected and not called a success' (($out -match 'no longer there') -and ($out -cnotmatch 'Committed \d'))
   Check 'the undone commit leaves nothing staged' ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq '')
 
-  # A hook that refuses only part 2: part 1 stays committed and the message says so
+  # A hook that refuses only part 3 (hooks): parts 1 and 2 stay committed and the message says so
   $d = NewRepo
   Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`nif git diff --cached --name-only | grep -q '^.claude/hooks/'; then echo 'no hooks please' >&2; exit 1; fi" -NoNewline
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
-  Check 'a refusal on part 2 says part 1 is committed and shows the reason' (($out -match '1 of 3 commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
+  Check 'a refusal on part 3 says parts 1 and 2 are committed and shows the reason' (($out -match '2 of 4 commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('ls-files'))" -match '\.claude/skills/steward/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
 
   # A fresh repo with no commits: Committed, and no false hook warning
   $d = NewDir; G $d @('init', '-q') | Out-Null; G $d @('config', 'commit.gpgsign', 'false') | Out-Null

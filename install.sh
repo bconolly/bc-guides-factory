@@ -7,7 +7,7 @@
 # "The commands above override" line, outside code fences) the project is set up: the
 # questions are skipped and the answers kept. --reconfigure asks again and replaces only
 # the lines the installer wrote in that section.
-# In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in three
+# In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in four
 # commits that fit the 400 line limit, and checks the commits are still there afterwards.
 # --commit skips the question, --no-commit skips the whole step. It never uses --no-verify. A folder name starting with - needs --.
 set -eu
@@ -136,7 +136,7 @@ else
   fi
 fi
 # --- Commit what the installer wrote ---
-# Only new files the installer wrote, with explicit paths (never git add -A), in three commits.
+# Only new files the installer wrote, with explicit paths (never git add -A), in four commits.
 # Hooks always run (no --no-verify). A refused commit, a hook that adds other files, or a commit
 # that is undone afterwards is reported plainly. fsmonitor is off for these git calls.
 # Paths get git's ":(literal)" prefix. The GIT_LITERAL_PATHSPECS variable is not used, because
@@ -172,20 +172,20 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
     fi
     if [ "$go" = 1 ]; then
       ok=1; made=0; done_files=(); extra=""; err=""; prefix="$(g rev-parse --show-prefix 2>/dev/null)"
-      for part in 1 2 3; do
+      for part in 1 2 3 4; do
         sel=()
         for p in "${files[@]}"; do
           case "$p" in
-            .claude/skills/steward/*) n=3 ;;
-            .claude/agents/*|.claude/skills/*) n=1 ;;
-            .claude/hooks/*|.claude/settings.json) n=2 ;;
-            *) n=3 ;;
+            .claude/agents/*|.github/*) n=1 ;;
+            .claude/skills/*) n=2 ;;
+            .claude/hooks/*|.claude/settings.json) n=3 ;;
+            *) n=4 ;;
           esac
           [ "$n" = "$part" ] && sel+=("$p")
         done
         [ "${#sel[@]}" -gt 0 ] || continue
         litarr "${sel[@]}"
-        if err="$(g add -- "${LIT[@]}" 2>&1 >/dev/null && g commit -q -m "Add BC Guides harness (part $part of 3)" -- "${LIT[@]}" 2>&1 >/dev/null)"; then
+        if err="$(g add -- "${LIT[@]}" 2>&1 >/dev/null && g commit -q -m "Add BC Guides harness (part $part of 4)" -- "${LIT[@]}" 2>&1 >/dev/null)"; then
           made=$((made+1)); done_files+=("${sel[@]}")
           # A hook can change which files the commit holds. Compare with what we meant to commit.
           # diff-tree prints paths from the top of the repo, so the target's own prefix is added to ours.
@@ -204,7 +204,7 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
       done
       if [ "$ok" = 0 ]; then
         if [ "${#todo[@]}" -gt 0 ]; then litarr "${todo[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true; fi
-        if [ "$made" -gt 0 ]; then commit_msg="Part of the commit is done and part is not. $made of 3 commits were made. Git refused the next one, so ${#todo[@]} files are in your folder and not staged. Nothing was bypassed."
+        if [ "$made" -gt 0 ]; then commit_msg="Part of the commit is done and part is not. $made of 4 commits were made. Git refused the next one, so ${#todo[@]} files are in your folder and not staged. Nothing was bypassed."
         else commit_msg="Could not commit. The files are in your folder and are not staged. Nothing was bypassed."; fi
         [ -z "$err" ] || commit_msg="$commit_msg Git said: $err"
         commit_msg="$commit_msg Commit the rest by hand."
@@ -227,6 +227,6 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
 fi
 if [ "$committed" = 0 ] && [ "$any_commit" = 0 ] && { [ -e "$TARGET/.git" ] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; } && [ "$copied" -gt 0 ]; then
   echo "Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree."
-  echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in three parts: .claude/agents and .claude/skills (except .claude/skills/steward), then .claude/hooks and .claude/settings.json, then everything else, including .claude/skills/steward. Run git status first and check nothing private is staged."
+  echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in four parts: .claude/agents and .github, then .claude/skills, then .claude/hooks and .claude/settings.json, then everything else. Run git status first and check nothing private is staged."
 fi
 echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."

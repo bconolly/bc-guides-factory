@@ -168,6 +168,8 @@ check "does not commit the user's edit to a tracked file" "git -C $d status --po
 check "leaves nothing of the installer uncommitted" "! git -C $d status --porcelain | grep -v 'notes.txt\\|base.txt' | grep -q ."
 check "every installer commit fits the size limit" "bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1 || (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
 check "the commit message says what it is" "git -C $d log --format=%s $BASE..HEAD | grep -q 'BC Guides harness'"
+check "the installer makes four commits, part N of 4" "[ \"\$(git -C $d log --format=%s $BASE..HEAD | grep -c 'part [1-4] of 4)')\" = 4 ]"
+check "part 1 is the agents and .github, part 2 the skills" "git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/agents/' && ! git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/skills/' && git -C $d show --name-only --format= HEAD~2 | grep -q '^.claude/skills/steward/'"
 
 d=$(repo); printf "${ANS}n\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 check "answer n does not commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
@@ -206,10 +208,10 @@ check "a commit undone by a hook is detected and not called a success" "printf '
 
 check "the undone commit leaves nothing staged" "[ -z \"\$(git -C $d diff --cached --name-only)\" ]"
 
-# A hook that refuses only part 2: part 1 stays committed and the message says so
+# A hook that refuses only part 3 (hooks): parts 1 and 2 stay committed and the message says so
 d=$(repo); printf '#!/bin/sh\nif git diff --cached --name-only | grep -q "^.claude/hooks/"; then echo "no hooks please" >&2; exit 1; fi\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
 out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
-check "a refusal on part 2 says part 1 is committed and shows git's reason" "printf '%s' \"\$out\" | grep -q '1 of 3 commits' && printf '%s' \"\$out\" | grep -q 'no hooks please' && git -C $d ls-files | grep -q '^.claude/agents/' && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
+check "a refusal on part 3 says parts 1 and 2 are committed and shows git's reason" "printf '%s' \"\$out\" | grep -q '2 of 4 commits' && printf '%s' \"\$out\" | grep -q 'no hooks please' && git -C $d ls-files | grep -q '^.claude/agents/' && git -C $d ls-files | grep -q '^.claude/skills/steward/' && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
 
 # A hook that adds the user's other files to the commit is reported
 d=$(repo); echo mine > "$d/mine.txt"; printf '#!/bin/sh\ngit add mine.txt\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
