@@ -217,8 +217,8 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`nif [ -n `"`$(git diff --cached --name-only -- '*.sh')`" ]; then echo 'shell scripts need review' >&2; exit 1; fi" -NoNewline
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
-  if ($out -notmatch 'shell scripts need review') { Write-Host "DEBUG glob hook output: $out" }
-  Check 'a hook that uses a glob pathspec still refuses the commit' ($out -match 'shell scripts need review')
+  # The console wraps long lines, so compare with the whitespace collapsed.
+  Check 'a hook that uses a glob pathspec still refuses the commit' ((($out | Out-String) -replace '\s+', ' ') -match 'shell scripts need review')
   Check 'GIT_LITERAL_PATHSPECS is not left set in the session' (-not $env:GIT_LITERAL_PATHSPECS)
 
   # -NoCommit wins over -Commit; an already tracked path is left out; ordinary words with sk- are not keys
