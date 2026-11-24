@@ -122,6 +122,33 @@ check "rejects an unknown flag" "! bash $ROOT/install.sh --reconfig $d </dev/nul
 check "rejects two folders" "! bash $ROOT/install.sh $d $d </dev/null >/dev/null 2>&1"
 check "accepts -- before the folder" "printf 'A\nB\n\n\n\n\n' | bash $ROOT/install.sh -- $d >/dev/null 2>&1"
 
+# Setup is judged on the first Project section only
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+{ printf '# Mine\n\n## Project\nmy notes\n\n'; cat "$d/CLAUDE.md"; } > "$d/c.tmp" && mv "$d/c.tmp" "$d/CLAUDE.md"
+out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a user Project heading before the installer's is not setup" "! printf '%s' \"\$out\" | grep -q 'Already set up'"
+
+# CRLF stays CRLF after --reconfigure
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+sed -i 's/$/\r/' "$d/CLAUDE.md"
+printf 'Crlf\nX\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" >/dev/null 2>&1
+check "--reconfigure keeps every line CRLF" "grep -q 'Name: Crlf' $d/CLAUDE.md && [ \"\$(grep -vc \$'\\r\$' $d/CLAUDE.md)\" = 0 ]"
+
+# Symbolic links are never written through
+d=$(new); echo "# Mine" > "$d/CLAUDE.md"; echo victim > "$d/victim.txt"; ln -s victim.txt "$d/CLAUDE.harness.md"
+printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "CLAUDE.harness.md that is a symlink is not written through" "[ \"\$(cat $d/victim.txt)\" = victim ]"
+d=$(new); mkdir -p "$d/.claude/agents"; ln -s ../../outside.txt "$d/.claude/agents/developer.md"
+printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "a dangling symlink at a template path is kept, not written through" "[ ! -e $d/outside.txt ] && [ -L $d/.claude/agents/developer.md ]"
+d=$(new)
+printf 'First\nBuys\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+mv "$d/CLAUDE.md" "$d/real.md"; ln -s real.md "$d/CLAUDE.md"
+printf 'Z\nZ\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" >/dev/null 2>&1
+check "--reconfigure refuses a CLAUDE.md that is a symlink" "grep -q 'Name: First' $d/real.md && [ -L $d/CLAUDE.md ]"
+
 # 7. Missing target dir is rejected
 check "rejects missing dir" "! bash $ROOT/install.sh /nonexistent/xyz </dev/null >/dev/null 2>&1"
 

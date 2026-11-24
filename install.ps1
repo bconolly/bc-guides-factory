@@ -23,17 +23,20 @@ $Src = Join-Path $PSScriptRoot 'template'
 if (-not (Test-Path -LiteralPath $Target -PathType Container)) { throw "Target folder not found: $Target" }
 $Target = (Resolve-Path -LiteralPath $Target).Path
 $claude = Join-Path $Target 'CLAUDE.md'
+function Exists($p) { $null -ne (Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue) }
+function IsLink($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) }
+$ord = [StringComparison]::Ordinal
 $setupDone = $false
-if (Test-Path -LiteralPath $claude) {
-  $f = $false; $h = $false; $m = $false
+# Set up means: the first "## Project" section outside a code fence holds the installer's marker line.
+if ((Test-Path -LiteralPath $claude -PathType Leaf) -and -not (IsLink $claude)) {
+  $f = $false; $seen = $false; $insec = $false; $m = $false
   foreach ($l in [IO.File]::ReadAllLines($claude)) {
-    if ($l.StartsWith('```')) { $f = -not $f }
-    elseif (-not $f) {
-      if ($l -ceq '## Project') { $h = $true }
-      if ($l.StartsWith('- The commands above override the default')) { $m = $true }
-    }
+    if ($l.StartsWith('```', $ord)) { $f = -not $f; continue }
+    if ($f) { continue }
+    if ($l.StartsWith('## ', $ord)) { $insec = (-not $seen) -and ($l -ceq '## Project'); if ($insec) { $seen = $true } }
+    elseif ($insec -and $l.StartsWith('- The commands above override the default', $ord)) { $m = $true }
   }
-  $setupDone = $h -and $m
+  $setupDone = $seen -and $m
 }
 
 # --- Discovery (read-only) ---
@@ -60,15 +63,16 @@ Get-ChildItem -LiteralPath $Src -Recurse -File -Force | ForEach-Object {
     Write-Host "  skipped $rel (Rust only)"; return
   }
   $dest = Join-Path $Target $rel
-  if ($rel -eq 'CLAUDE.md' -and (Test-Path -LiteralPath $dest) -and $setupDone) {
+  if ($rel -eq 'CLAUDE.md' -and (Exists $dest) -and $setupDone) {
     Write-Host '  kept existing CLAUDE.md'; $script:kept++; return
   }
-  if ($rel -eq 'CLAUDE.md' -and (Test-Path -LiteralPath $dest)) {
-    Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $Target 'CLAUDE.harness.md')
-    Write-Host '  kept your CLAUDE.md, saved template as CLAUDE.harness.md (merge it by hand)'
+  if ($rel -eq 'CLAUDE.md' -and (Exists $dest)) {
+    $h = Join-Path $Target 'CLAUDE.harness.md'
+    if (Exists $h) { Write-Host '  kept your CLAUDE.md and the existing CLAUDE.harness.md (merge the template by hand)' }
+    else { Copy-Item -LiteralPath $_.FullName -Destination $h; Write-Host '  kept your CLAUDE.md, saved template as CLAUDE.harness.md (merge it by hand)' }
     $script:kept++; $script:harness = $true; return
   }
-  if (Test-Path -LiteralPath $dest) { Write-Host "  kept existing $rel"; $script:kept++; return }
+  if (Exists $dest) { Write-Host "  kept existing $rel"; $script:kept++; return }
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
   Copy-Item -LiteralPath $_.FullName -Destination $dest
   $script:copied++
@@ -101,6 +105,7 @@ if ($setupDone -and -not $Reconfigure) {
   if ($harness -or -not (Test-Path -LiteralPath $claude)) {
     Write-Host 'Your CLAUDE.md was kept, so add this to it by hand:'; Write-Host $block
   } elseif ($setupDone) {
+    if (IsLink $claude) { throw 'CLAUDE.md is a symbolic link. Edit the real file by hand.' }
     # Replace the first Project section outside a code fence. Only the lines the installer wrote
     # (the answers and the "commands above" line) are dropped; the user's own lines stay.
     $text = [IO.File]::ReadAllText($claude)
@@ -108,16 +113,18 @@ if ($setupDone -and -not $Reconfigure) {
     $blockLines = @($block -split "`n" | Select-Object -Skip 1)
     $out = New-Object System.Collections.Generic.List[string]; $skip = $false; $done = $false; $fence = $false
     foreach ($l in ($text -split "`r?`n")) {
-      if ($l.StartsWith('```')) { $fence = -not $fence }
+      if ($l.StartsWith('```', $ord)) { $fence = -not $fence }
       if (-not $done -and -not $fence -and $l -ceq '## Project') { foreach ($b in $blockLines) { $out.Add($b) }; $done = $true; $skip = $true; continue }
-      if ($skip -and $l.StartsWith('## ')) { $skip = $false }
-      if ($skip -and ($l -cmatch '^- (Name|Purpose|Stack|Test command|Lint command|Deploy): ' -or $l.StartsWith('- The commands above override'))) { continue }
+      if ($skip -and $l.StartsWith('## ', $ord)) { $skip = $false }
+      if ($skip -and ($l -cmatch '^- (Name|Purpose|Stack|Test command|Lint command|Deploy): ' -or $l.StartsWith('- The commands above override', $ord))) { continue }
       $out.Add($l)
     }
     [IO.File]::WriteAllText($claude, ($out -join $nl), (New-Object System.Text.UTF8Encoding $false))
     Write-Host 'Replaced the answers in the Project section of CLAUDE.md.'
   } else {
-    [IO.File]::AppendAllText($claude, $block + "`n", (New-Object System.Text.UTF8Encoding $false))
+    $existing = [IO.File]::ReadAllText($claude)
+    $nl = if ($existing.Contains("`r`n")) { "`r`n" } else { "`n" }
+    [IO.File]::AppendAllText($claude, (($block -split "`n") -join $nl) + $nl, (New-Object System.Text.UTF8Encoding $false))
     Write-Host 'Recorded answers in CLAUDE.md.'
   }
 }

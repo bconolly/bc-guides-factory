@@ -27,12 +27,12 @@ TARGET="${TARGET:-.}"
 case "$TARGET" in /*) ;; *) TARGET="./$TARGET" ;; esac
 TARGET="$(CDPATH= cd -P -- "$TARGET" && pwd)"
 setup_done=0; harness=0
-if [ -f "$TARGET/CLAUDE.md" ] && awk '
+if [ -f "$TARGET/CLAUDE.md" ] && [ ! -L "$TARGET/CLAUDE.md" ] && awk '
     { sub(/\r$/, "") }
     /^```/ { f = !f }
-    !f && /^## Project$/ { h = 1 }
-    !f && /^- The commands above override the default/ { m = 1 }
-    END { exit !(h && m) }' "$TARGET/CLAUDE.md"; then setup_done=1; fi
+    !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1 }
+    !f && insec && /^- The commands above override the default/ { m = 1 }
+    END { exit !(seen && m) }' "$TARGET/CLAUDE.md"; then setup_done=1; fi
 
 # --- Discovery (read-only) ---
 stack="Rust"; test_cmd="cargo nextest run --workspace"; lint_cmd="cargo clippy --workspace --all-targets -- -D warnings"
@@ -58,13 +58,19 @@ while IFS= read -r -d '' f; do
     case "$rel" in rust-toolchain.toml|.github/workflows/ci.yml) echo "  skipped $rel (Rust only)"; continue;; esac
   fi
   dest="$TARGET/$rel"
-  if [ "$rel" = "CLAUDE.md" ] && [ -e "$dest" ] && [ "$setup_done" = 1 ]; then
+  if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; } && [ "$setup_done" = 1 ]; then
     echo "  kept existing CLAUDE.md"; kept=$((kept+1)); continue
   fi
-  if [ "$rel" = "CLAUDE.md" ] && [ -e "$dest" ]; then
-    cp "$f" "$TARGET/CLAUDE.harness.md"; harness=1; echo "  kept your CLAUDE.md, saved template as CLAUDE.harness.md (merge it by hand)"; kept=$((kept+1)); continue
+  if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; }; then
+    harness=1; kept=$((kept+1))
+    if [ -e "$TARGET/CLAUDE.harness.md" ] || [ -L "$TARGET/CLAUDE.harness.md" ]; then
+      echo "  kept your CLAUDE.md and the existing CLAUDE.harness.md (merge the template by hand)"
+    else
+      cp "$f" "$TARGET/CLAUDE.harness.md"; echo "  kept your CLAUDE.md, saved template as CLAUDE.harness.md (merge it by hand)"
+    fi
+    continue
   fi
-  if [ -e "$dest" ]; then echo "  kept existing $rel"; kept=$((kept+1)); continue; fi
+  if [ -e "$dest" ] || [ -L "$dest" ]; then echo "  kept existing $rel"; kept=$((kept+1)); continue; fi
   mkdir -p "$(dirname "$dest")"; cp "$f" "$dest"; copied=$((copied+1))
 done < <(find "$SRC" -type f -print0)
 echo "Copied $copied files, kept $kept existing."
@@ -88,6 +94,7 @@ else
   if [ "$harness" = 1 ] || [ ! -f "$TARGET/CLAUDE.md" ]; then
     echo "Your CLAUDE.md was kept, so add this to it by hand:"; printf '%s\n' "$block"
   elif [ "$setup_done" = 1 ]; then
+    [ ! -L "$TARGET/CLAUDE.md" ] || { echo "CLAUDE.md is a symbolic link. Edit the real file by hand." >&2; exit 1; }
     # Replace the first Project section outside a code fence. Only the lines the installer wrote
     # (the answers and the "commands above" line) are dropped; the user's own lines stay.
     tmp="$(mktemp)"; blockfile="$(mktemp)"; printf '%s\n' "$block" | sed '1{/^$/d;}' > "$blockfile"
@@ -97,7 +104,7 @@ else
       { raw = $0; l = $0; sub(/\r$/, "", l) }
       l ~ /^```/ { fence = !fence }
       !done && !fence && l == "## Project" {
-        while ((getline line < bf) > 0) print line (cr ? "\r" : "")
+        while ((getline line < bf) > 0) print line (cr == 1 ? "\r" : "")
         done = 1; skip = 1; next
       }
       skip && l ~ /^## / { skip = 0 }
@@ -110,7 +117,9 @@ else
       rm -f "$tmp" "$blockfile"; echo "Could not update CLAUDE.md. It was left as it was." >&2; exit 1
     fi
   else
-    printf '%s\n' "$block" >> "$TARGET/CLAUDE.md"; echo "Recorded answers in CLAUDE.md."
+    if grep -q "$(printf '\r')" "$TARGET/CLAUDE.md"; then printf '%s\n' "$block" | sed "s/\$/$(printf '\r')/" >> "$TARGET/CLAUDE.md"
+    else printf '%s\n' "$block" >> "$TARGET/CLAUDE.md"; fi
+    echo "Recorded answers in CLAUDE.md."
   fi
 fi
 if { [ -e "$TARGET/.git" ] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; } && [ "$copied" -gt 0 ]; then

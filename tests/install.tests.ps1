@@ -114,6 +114,24 @@ $d = NewDir; Install $d @{ Name = 'First' }
 Install $d @{ Name = 'Sixth'; Reconfigure = $true }
 Check 'a leftover CLAUDE.harness.md does not block -Reconfigure' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Name: Sixth')
 
+# Setup is judged on the first Project section only
+$d = NewDir; Install $d @{ Name = 'First' }
+$all = Get-Content "$d/CLAUDE.md" -Raw
+"# Mine`n`n## Project`nmy notes`n`n$all" | Set-Content "$d/CLAUDE.md"
+Check 'a user Project heading before the installer one is not setup' (-not ((InstallOut $d) -match 'Already set up'))
+
+# CRLF stays CRLF after -Reconfigure
+$d = NewDir; Install $d @{ Name = 'First' }
+[IO.File]::WriteAllText("$d/CLAUDE.md", ((Get-Content "$d/CLAUDE.md" -Raw) -replace "`r?`n", "`r`n"))
+Install $d @{ Name = 'Crlf'; Reconfigure = $true }
+$raw = [IO.File]::ReadAllText("$d/CLAUDE.md")
+Check '-Reconfigure keeps every line CRLF' (($raw -match 'Name: Crlf') -and -not ($raw -match "[^`r]`n"))
+
+# CLAUDE.harness.md that already exists is kept, not overwritten
+$d = NewDir; 'mine' | Set-Content "$d/CLAUDE.md"; 'old harness' | Set-Content "$d/CLAUDE.harness.md"
+Install $d
+Check 'an existing CLAUDE.harness.md is not overwritten' ((Get-Content "$d/CLAUDE.harness.md" -Raw).Trim() -eq 'old harness')
+
 # 7. Missing target dir is rejected
 $threw = $false; try { Install (Join-Path ([IO.Path]::GetTempPath()) 'nonexistent-xyz') } catch { $threw = $true }
 Check 'rejects missing dir' $threw
