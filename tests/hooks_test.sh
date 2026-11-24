@@ -228,6 +228,10 @@ printf '| T1 | reviewed | 3 | code: CHANGES, sec: PASS |\n' > "$R/docs/plan/prog
 check "review-check allows the turn 3 stop when the row is reviewed" allowed_stop
 printf '| T1.1 | building | 0 | |\n' > "$R/docs/plan/progress.md"
 check "review-check allows stopping while a developer call is still running (building)" allowed_stop
+printf '| T1.1 | building | 0 | base: 0123456789abcdef0123456789abcdef01234567 |\n' > "$R/docs/plan/progress.md"
+check "review-check allows stopping on a building row that carries a base sha" allowed_stop
+printf '| T1.1 | built | 1 | base: 0123456789abcdef0123456789abcdef01234567 |\n' > "$R/docs/plan/progress.md"
+check "review-check blocks a built row that carries a base sha" blocked
 printf '| T1.1 | reviewed | 3 | code: CHANGES, sec: PASS |\n' > "$R/docs/plan/progress.md"
 printf '| T3 | built | 1 | |\n' >> "$R/docs/plan/progress.md"
 check "review-check blocks while a task is built" blocked
