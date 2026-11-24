@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-l35/1t/22HS1kP4FPIfhrDceBqnCq44/qPr7YSHMTZA='; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-KYkcn1lvnhLODgItBl5EDg7kPYP5Aks0dQl8mKVlExc='; style-src 'unsafe-inline'">
 <title>Decisions</title>
 <!-- Fixed template. Copy it, then change ONLY the JSON block with id="data". Never edit the script. Keep every key, even as []. Escape every "<" in the JSON as \u003c, or a </script> in the text breaks the page. -->
 <style>
@@ -107,17 +107,17 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
     el("td", "", x.text, tr);
   });
   if (!(D.decided || []).length) $("decidedCard").hidden = true;
-  function clean(t) { return String(t).replace(/[\p{Cc}\p{Cf}\p{Co}]/gu, " "); }
+  function clean(t) { return String(t).replace(/[\p{Cc}\p{Cf}\p{Co}\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]/gu, " "); }
   function find(d) { return d.options.filter(function (o) { return o.key === ans[d.id]; })[0]; }
   function render() {
     var n = Object.keys(ans).length, total = D.decisions.length, c = $("count");
     c.textContent = n + " of " + total + " answered";
     c.className = "pill " + (n === total ? "p-done" : "p-open");
     var lines = D.decisions.filter(function (d) { return ans[d.id] || notes[d.id]; }).map(function (d) {
-      var n = (notes[d.id] || "").replace(/\s*\n\s*/g, " ").trim();
-      return "- " + d.id + " " + clean(d.question) + ": " + (ans[d.id] ? clean(find(d).label) : "(no option)") + (n ? " (note: " + clean(n) + ")" : "");
+      var note = (notes[d.id] || "").replace(/\s*\n\s*/g, " ").trim();
+      return "- " + clean(d.id) + " " + clean(d.question) + ": " + (ans[d.id] ? clean(find(d).label) : "(no option)") + (note ? " (note: " + clean(note) + ")" : "");
     });
-    text = lines.length ? "DECISIONS (" + (D.stage || D.title) + ")\n" + lines.join("\n") : "";
+    text = lines.length ? "DECISIONS (" + clean(D.stage || D.title) + ")\n" + lines.join("\n") : "";
     $("out").textContent = text || "Answer a decision to see the text that goes back to the plan.";
   }
   $("tb").addEventListener("change", function (e) {
