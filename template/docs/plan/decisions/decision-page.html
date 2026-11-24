@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-l35/1t/22HS1kP4FPIfhrDceBqnCq44/qPr7YSHMTZA='; style-src 'unsafe-inline'">
 <title>Decisions</title>
-<!-- Fixed template. Copy it, then change ONLY the JSON block with id="data". Never edit the script. Escape "<" as < inside the JSON. -->
+<!-- Fixed template. Copy it, then change ONLY the JSON block with id="data". Never edit the script. Keep every key, even as []. Escape every "<" in the JSON as \u003c, or a </script> in the text breaks the page. -->
 <style>
 :root{--ink:#14202b;--accent:#2f7d6d;--amber:#d9962b;--paper:#f1efe9;--card:#fff;--mute:#5b6671;--line:#dfe3e2}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 .wrap{max-width:1040px;margin:0 auto;padding:20px 16px 48px}h1{font-family:Georgia,serif;font-size:2rem;line-height:1.15;margin:8px 0 4px}.sub{color:var(--mute);margin:0 0 16px}
@@ -67,11 +68,11 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
   $("title").textContent = D.title;
   $("sub").textContent = D.subtitle || "";
   $("source").textContent = D.source || "";
-  D.diagram.layers.forEach(function (l, i) {
+  (D.diagram.layers || []).forEach(function (l, i) {
     var row = el("div", "layer", "", $("diagram"));
     el("div", "name", l.name, row);
     var ns = el("div", "nodes", "", row);
-    l.nodes.forEach(function (n) { el("div", n.key ? "node key" : "node", n.text, ns); });
+    (l.nodes || []).forEach(function (n) { el("div", n.key ? "node key" : "node", n.text, ns); });
     if (i < D.diagram.layers.length - 1) el("div", "arrow", "↓", $("diagram"));
   });
   D.decisions.forEach(function (d) {
@@ -99,20 +100,22 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
       el("td", "", o.against, tr).setAttribute("data-l", "Against or unknown");
     });
   });
-  D.decided.forEach(function (x) {
+  (D.decided || []).forEach(function (x) {
     var tr = el("tr", "", "", $("decided"));
     el("b", "", x.title, el("td", "", "", tr));
     el("span", "pill p-done", "Decided", el("td", "", "", tr));
     el("td", "", x.text, tr);
   });
-  if (!D.decided.length) $("decidedCard").hidden = true;
+  if (!(D.decided || []).length) $("decidedCard").hidden = true;
+  function clean(t) { return String(t).replace(/[\p{Cc}\p{Cf}\p{Co}]/gu, " "); }
   function find(d) { return d.options.filter(function (o) { return o.key === ans[d.id]; })[0]; }
   function render() {
     var n = Object.keys(ans).length, total = D.decisions.length, c = $("count");
     c.textContent = n + " of " + total + " answered";
     c.className = "pill " + (n === total ? "p-done" : "p-open");
-    var lines = D.decisions.filter(function (d) { return ans[d.id]; }).map(function (d) {
-      return "- " + d.id + " " + d.question + ": " + find(d).label + (notes[d.id] ? " (note: " + notes[d.id] + ")" : "");
+    var lines = D.decisions.filter(function (d) { return ans[d.id] || notes[d.id]; }).map(function (d) {
+      var n = (notes[d.id] || "").replace(/\s*\n\s*/g, " ").trim();
+      return "- " + d.id + " " + clean(d.question) + ": " + (ans[d.id] ? clean(find(d).label) : "(no option)") + (n ? " (note: " + clean(n) + ")" : "");
     });
     text = lines.length ? "DECISIONS (" + (D.stage || D.title) + ")\n" + lines.join("\n") : "";
     $("out").textContent = text || "Answer a decision to see the text that goes back to the plan.";
