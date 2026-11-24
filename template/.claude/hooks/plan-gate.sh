@@ -40,7 +40,7 @@ root=$(norm "$CLAUDE_PROJECT_DIR")
 # a part ending in a dot or space (Windows trims these), a second colon (alternate data
 # stream), a ~ (Windows 8.3 short names) and the \\?\ prefix. Doubled slashes and /./ were already removed by norm.
 case "$file" in
-  *"/../"*|*"/.."|*[.\ ]/*|*[.\ ]|?*:*:*|*"/?/"*|*"~"*) deny "Plan gate refuses paths that are not in plain form." ;;
+  *"/../"*|*"/.."|*[.\ ]/*|*[.\ ]|?*:*:*|*"/?/"*|*"~"*|*[[:cntrl:]]*) deny "Plan gate refuses paths that are not in plain form." ;;
 esac
 
 # Protected before and after approval: the approval marker and everything under .claude/
@@ -68,14 +68,23 @@ if [ "$inside" = 1 ]; then
   done
   same "$file" "$root/docs/plan/APPROVED" && protected=1
   # A symlink or hard link to any file under .claude/ is the same file.
-  if [ -e "$file" ] && [ -d "$root/.claude" ] && [ -n "$(find "$root/.claude" -type f -exec test {} -ef "$file" \; -print -quit 2>/dev/null)" ]; then protected=1; fi
+  if [ -e "$file" ] && [ -d "$root/.claude" ] && [ -n "$(find "$root/.claude" -type f -samefile "$file" -print -quit 2>/dev/null)" ]; then protected=1; fi
 fi
 [ "$protected" = 0 ] || deny "Plan gate files are protected. Edit .claude/ by hand. The owner approves with the plan-approval skill."
+
+# Before and after approval: only paths written under the project folder as given by Claude Code,
+# and none through a symbolic link, because a link can lead into .claude/ (also a new or dangling one).
+[ "$inside" = 1 ] || deny "Plan gate allows only paths inside the project folder."
+[ "$haslink" = 0 ] || deny "Plan gate refuses paths through symbolic links. Edit the real path."
 
 # Approved (a real file, not a link or folder): allow everything else.
 if [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && [ ! -L "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ]; then exit 0; fi
 
-# Not approved: allow only docs/plan/ inside the project, with plain ASCII names and no symlinks.
+# Not approved: allow only docs/plan/ with plain ASCII names.
 # (.. segments were refused above.)
-if [ "$inside" = 1 ] && [ "$haslink" = 0 ] && [[ "$lrel" == docs/plan/?* ]] && [[ "$rel" =~ ^[A-Za-z0-9._\ /-]+$ ]]; then exit 0; fi
+# A file with more than one hard link is refused too, because the other name may be a source file.
+re='^[A-Za-z0-9._ /@+-]+$'
+if [[ "$lrel" == docs/plan/?* ]] && [[ "$rel" =~ $re ]]; then
+  [ ! -e "$file" ] || [ -z "$(find "$file" -prune -links +1 2>/dev/null)" ] && exit 0
+fi
 deny "Plan not approved. Run the plan-approval skill."
