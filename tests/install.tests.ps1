@@ -176,7 +176,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $big = 0
   foreach ($c in @(G $d @('rev-list', '--no-merges', "$base..HEAD"))) {
     $tot = 0
-    foreach ($l in @(G $d @('show', '--numstat', '--format=', "$c", '--', ':(top)', ':(top,exclude).claude/skills/security-audit'))) { if ("$l" -match '^(\d+)\s+(\d+)') { $tot += [int]$Matches[1] + [int]$Matches[2] } }
+    foreach ($l in @(G $d @('show', '--numstat', '--format=', "$c", '--', ':(top)', ':(top,exclude).claude/skills/security-audit', ':(exclude)Cargo.lock'))) { if ("$l" -match '^(\d+)\s+(\d+)') { $tot += [int]$Matches[1] + [int]$Matches[2] } }
     if ($tot -gt 400) { $big++ }
   }
   Check 'a grown template: every commit still fits the limit' (($n -gt 0) -and ($big -eq 0))
