@@ -171,6 +171,21 @@ check "the commit message says what it is" "git -C $d log --format=%s $BASE..HEA
 check "the installer makes four commits, part N of 4" "[ \"\$(git -C $d log --format=%s $BASE..HEAD | grep -c 'part [1-4] of 4)')\" = 4 ]"
 check "part 1 is the agents and .github, part 2 the skills" "git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/agents/' && ! git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/skills/' && git -C $d show --name-only --format= HEAD~3 | grep -q '^.github/' && git -C $d show --name-only --format= HEAD~2 | grep -q '^.claude/skills/steward/' && git -C $d show --name-only --format= HEAD~1 | grep -q '^.claude/hooks/'"
 
+# The template grows (BC, 24/11/2026): the installer adds commits instead of breaking the CI size check
+G2=$(new); cp "$ROOT/install.sh" "$G2/"; cp -R "$ROOT/template" "$G2/template"
+for i in $(seq 1 300); do echo "line $i"; done > "$G2/template/.claude/skills/steward/big-a.md"
+for i in $(seq 1 350); do echo "line $i"; done > "$G2/template/docs/big-b.md"
+for i in $(seq 1 900); do echo "line $i"; done > "$G2/template/.claude/skills/security-audit/big-c.md"
+d=$(repo); BASE=$(git -C "$d" rev-parse HEAD)
+out=$(printf "${ANS}\n" | bash "$G2/install.sh" "$d" 2>&1)
+check "a grown template: every commit still fits the limit" "(cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD)"
+check "a grown template: more than four commits, numbered part N of M" "n=\$(git -C $d rev-list --count $BASE..HEAD); [ \$n -gt 4 ] && git -C $d log --format=%s -1 | grep -q \"part \$n of \$n)\""
+check "a grown template: every file is committed, nothing left over" "[ -z \"\$(git -C $d status --porcelain)\" ] && printf '%s' \"\$out\" | grep -q '^Committed'"
+check "a grown template: the vendored security-audit file adds no commit" "git -C $d ls-files | grep -q 'security-audit/big-c.md'"
+for i in $(seq 1 450); do echo "line $i"; done > "$G2/template/docs/huge.md"
+d=$(repo); out=$(printf "${ANS}\n" | bash "$G2/install.sh" "$d" 2>&1)
+check "a single file over the limit is warned about by name" "printf '%s' \"\$out\" | grep -q 'warning: docs/huge.md is 450 lines'"
+
 d=$(repo); printf "${ANS}n\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 check "answer n does not commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
 d=$(repo); printf "${ANS}" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1

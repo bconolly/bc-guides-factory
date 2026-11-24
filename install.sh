@@ -7,8 +7,8 @@
 # "The commands above override" line, outside code fences) the project is set up: the
 # questions are skipped and the answers kept. --reconfigure asks again and replaces only
 # the lines the installer wrote in that section.
-# In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in four
-# commits that fit the 400 line limit, and checks the commits are still there afterwards.
+# In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in as many
+# commits as it takes to fit the 400 line limit (grouped by folder, packed by size), and checks the commits are still there afterwards.
 # --commit skips the question, --no-commit skips the whole step. It never uses --no-verify. A folder name starting with - needs --.
 set -eu
 
@@ -136,13 +136,32 @@ else
   fi
 fi
 # --- Commit what the installer wrote ---
-# Only new files the installer wrote, with explicit paths (never git add -A), in four commits.
+# Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
+# 400 line limit needs. Files are grouped (agents and .github, skills, hooks and settings, the rest) and
+# packed in that order by their line count, a new commit at each group, so growing the template adds a commit instead of breaking CI.
 # Hooks always run (no --no-verify). A refused commit, a hook that adds other files, or a commit
 # that is undone afterwards is reported plainly. fsmonitor is off for these git calls.
 # Paths get git's ":(literal)" prefix. The GIT_LITERAL_PATHSPECS variable is not used, because
 # git passes it on to the user's own hooks and it would change what their glob pathspecs match.
 g() { git -C "$TARGET" -c core.fsmonitor=false -c core.quotepath=off "$@"; }
 litarr() { LIT=(); local p; for p in "$@"; do LIT+=(":(literal)$p"); done; }
+# Mirrors template/.github/scripts/check-commit-size.sh: lock files, the vendored security-audit skill and
+# binary files count as 0 lines. Anything else counts its lines (a new file is all additions).
+limit=400
+weight() {
+  case "$1" in
+    .claude/skills/security-audit/*|Cargo.lock|package-lock.json|yarn.lock|pnpm-lock.yaml|npm-shrinkwrap.json|bun.lock|bun.lockb|*/Cargo.lock|*/package-lock.json|*/yarn.lock|*/pnpm-lock.yaml|*/npm-shrinkwrap.json|*/bun.lock|*/bun.lockb) echo 0; return ;;
+  esac
+  if grep -Iq '' "$TARGET/$1" 2>/dev/null; then grep -c '' "$TARGET/$1" || true; else echo 0; fi
+}
+group() {
+  case "$1" in
+    .claude/agents/*|.github/*) echo 1 ;;
+    .claude/skills/*) echo 2 ;;
+    .claude/hooks/*|.claude/settings.json) echo 3 ;;
+    *) echo 4 ;;
+  esac
+}
 committed=0; commit_msg=""; any_commit=0
 if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   files=()
@@ -172,20 +191,23 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
     fi
     if [ "$go" = 1 ]; then
       ok=1; made=0; done_files=(); extra=""; err=""; prefix="$(g rev-parse --show-prefix 2>/dev/null)"
-      for part in 1 2 3 4; do
+      ordered=()
+      for gr in 1 2 3 4; do for p in "${files[@]}"; do [ "$(group "$p")" = "$gr" ] && ordered+=("$p"); done; done
+      partof=(); nparts=1; used=0; lastgr=""
+      for p in "${ordered[@]}"; do
+        w="$(weight "$p")"; gr="$(group "$p")"
+        # A new commit starts at each group and whenever the next file would push this one over the limit.
+        if [ "$used" -gt 0 ] && { [ "$gr" != "$lastgr" ] || [ $((used + w)) -gt "$limit" ]; }; then nparts=$((nparts+1)); used=0; fi
+        lastgr="$gr"
+        partof+=("$nparts"); used=$((used + w))
+        [ "$w" -le "$limit" ] || echo "  warning: $p is $w lines on its own, over the $limit line limit of the CI size check"
+      done
+      for part in $(seq 1 "$nparts"); do
         sel=()
-        for p in "${files[@]}"; do
-          case "$p" in
-            .claude/agents/*|.github/*) n=1 ;;
-            .claude/skills/*) n=2 ;;
-            .claude/hooks/*|.claude/settings.json) n=3 ;;
-            *) n=4 ;;
-          esac
-          [ "$n" = "$part" ] && sel+=("$p")
-        done
+        for i in "${!ordered[@]}"; do [ "${partof[$i]}" = "$part" ] && sel+=("${ordered[$i]}"); done
         [ "${#sel[@]}" -gt 0 ] || continue
         litarr "${sel[@]}"
-        if err="$(g add -- "${LIT[@]}" 2>&1 >/dev/null && g commit -q -m "Add BC Guides harness (part $part of 4)" -- "${LIT[@]}" 2>&1 >/dev/null)"; then
+        if err="$(g add -- "${LIT[@]}" 2>&1 >/dev/null && g commit -q -m "Add BC Guides harness (part $part of $nparts)" -- "${LIT[@]}" 2>&1 >/dev/null)"; then
           made=$((made+1)); done_files+=("${sel[@]}")
           # A hook can change which files the commit holds. Compare with what we meant to commit.
           # diff-tree prints paths from the top of the repo, so the target's own prefix is added to ours.
@@ -204,7 +226,7 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
       done
       if [ "$ok" = 0 ]; then
         if [ "${#todo[@]}" -gt 0 ]; then litarr "${todo[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true; fi
-        if [ "$made" -gt 0 ]; then commit_msg="Part of the commit is done and part is not. $made of 4 commits were made. Git refused the next one, so ${#todo[@]} files are in your folder and not staged. Nothing was bypassed."
+        if [ "$made" -gt 0 ]; then commit_msg="Part of the commit is done and part is not. $made of $nparts commits were made. Git refused the next one, so ${#todo[@]} files are in your folder and not staged. Nothing was bypassed."
         else commit_msg="Could not commit. The files are in your folder and are not staged. Nothing was bypassed."; fi
         [ -z "$err" ] || commit_msg="$commit_msg Git said: $err"
         commit_msg="$commit_msg Commit the rest by hand."
@@ -227,6 +249,6 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
 fi
 if [ "$committed" = 0 ] && [ "$any_commit" = 0 ] && { [ -e "$TARGET/.git" ] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; } && [ "$copied" -gt 0 ]; then
   echo "Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree."
-  echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in four parts: .claude/agents and .github, then .claude/skills, then .claude/hooks and .claude/settings.json, then everything else. Run git status first and check nothing private is staged."
+  echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so split the first commit so none is bigger: .claude/agents and .github, then .claude/skills, then .claude/hooks and .claude/settings.json, then everything else, and split a part again if it is over. Run git status first and check nothing private is staged."
 fi
 echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."
