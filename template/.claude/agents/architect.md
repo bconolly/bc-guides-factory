@@ -14,6 +14,7 @@ Produce `docs/plan/architecture.md` with:
 - ports (traits) for platform, storage and scheduler
 - data stores and transaction boundaries
 - events, only when more than one domain is involved
+- optional, not a default: for a feature with a lifecycle, model its state as an explicit enum with a tested transition function in the domain crate. Skip it when a feature has no lifecycle.
 - slices in build order, with tasks of 400 lines or fewer, each mapped to AC ids
 - CI and deploy approach
 - cost estimate, with a source for each figure or "unknown". Never invent a price or a limit.

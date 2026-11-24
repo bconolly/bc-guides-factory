@@ -176,6 +176,7 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
         sel=()
         for p in "${files[@]}"; do
           case "$p" in
+            .claude/skills/steward/*) n=3 ;;
             .claude/agents/*|.claude/skills/*) n=1 ;;
             .claude/hooks/*|.claude/settings.json) n=2 ;;
             *) n=3 ;;
@@ -226,6 +227,6 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
 fi
 if [ "$committed" = 0 ] && [ "$any_commit" = 0 ] && { [ -e "$TARGET/.git" ] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; } && [ "$copied" -gt 0 ]; then
   echo "Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree."
-  echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in three parts: .claude/agents and .claude/skills, then .claude/hooks and .claude/settings.json, then everything else. Run git status first and check nothing private is staged."
+  echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in three parts: .claude/agents and .claude/skills (except .claude/skills/steward), then .claude/hooks and .claude/settings.json, then everything else, including .claude/skills/steward. Run git status first and check nothing private is staged."
 fi
 echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."
