@@ -56,4 +56,17 @@ git reset -q --hard "$BASE"
 mkdir -p .claude/skills && lines 401 > .claude/skills/other.md; git add -A; git commit -qm "401 in another skill"
 check "only the security-audit folder is excluded" bash -c "! bash '$S' '$BASE' HEAD"
 
+# Running from a subfolder must still count files at the repo root.
+git reset -q --hard "$BASE"
+mkdir -p sub; lines 500 > root-big.txt; git add -A; git commit -qm "500 at root"
+check "counts the whole repo when run from a subfolder" bash -c "cd sub && ! bash '$S' '$BASE' HEAD"
+
+# The installer's advice: the template in three commits must pass this check.
+git reset -q --hard "$BASE"
+cp -R "$ROOT/template/." . && rm -rf .claude/skills/security-audit && cp -R "$ROOT/template/.claude/skills/security-audit" .claude/skills/
+git add .claude/agents .claude/skills; git commit -qm "agents and skills"
+git add .claude/hooks .claude/settings.json; git commit -qm "hooks and settings"
+git add -A; git commit -qm "rest"
+check "the installer's three-part first commit passes the size check" bash "$S" "$BASE" HEAD
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

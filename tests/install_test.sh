@@ -47,6 +47,11 @@ d=$(new)
 out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
 check "no commit note without git" "! printf '%s' \"\$out\" | grep -q 'Commit the new harness files'"
 
+# A .git file (worktree or submodule) counts as a git repo
+d=$(new); echo "gitdir: /elsewhere" > "$d/.git"
+out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "treats a .git file as a git repo" "printf '%s' \"\$out\" | grep -q 'Commit the new harness files'"
+
 # 6. Missing target dir is rejected
 check "rejects missing dir" "! bash $ROOT/install.sh /nonexistent/xyz </dev/null >/dev/null 2>&1"
 

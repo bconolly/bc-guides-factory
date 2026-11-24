@@ -14,7 +14,7 @@ commits=$(git rev-list --no-merges "$base..$head")
 
 # A lock file renamed to a non-lock name counts in full, because its source path is excluded.
 for c in $commits; do
-  n=$(git show --numstat --format= "$c" -- . \
+  n=$(git show --numstat --format= "$c" -- ':(top)' \
         ':(top,exclude).claude/skills/security-audit' ':(exclude)Cargo.lock' ':(exclude)package-lock.json' ':(exclude)yarn.lock' \
         ':(exclude)pnpm-lock.yaml' ':(exclude)npm-shrinkwrap.json' ':(exclude)bun.lock' ':(exclude)bun.lockb' ':(exclude)*/npm-shrinkwrap.json' ':(exclude)*/bun.lock' ':(exclude)*/bun.lockb' ':(exclude)*/Cargo.lock' ':(exclude)*/package-lock.json' \
         ':(exclude)*/yarn.lock' ':(exclude)*/pnpm-lock.yaml' \
