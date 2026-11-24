@@ -81,7 +81,10 @@ build_slice_waits_for_developer() {
   grep -qF 'set the row to `building`, call `developer` with the findings' "$f" || return 1
   grep -qF '| built | 0 |' "$f" && return 1
   grep -qF 'set the row back to `built`' "$f" && return 1
-  grep -qF 'left `building`' "$f" || return 1
+  grep -qF 'call `developer` with the findings, and wait for its report as above, then set the row to `built`' "$f" || return 1
+  grep -qF 'Do not call the reviewers and do not mark the row `built` before the developer has finished' "$f" || return 1
+  grep -qF 'is not in this session, call `developer` again with the task id and the same base ref' "$f" || return 1
+  grep -qF 'finish its loop first' "$f" || return 1
   return 0
 }
 check "build-slice sets building before every developer call and built only after it returns" build_slice_waits_for_developer
