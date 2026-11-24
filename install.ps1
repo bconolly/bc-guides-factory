@@ -7,8 +7,8 @@ If CLAUDE.md already has the installer's "## Project" section (the heading and i
 "The commands above override" line, outside code fences) the project is set up: the
 questions are skipped and the answers kept. -Reconfigure asks again and replaces only
 the lines the installer wrote in that section.
-In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in four
-commits that fit the 400 line limit, and checks the commits are still there afterwards.
+In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in as many
+commits as it takes to fit the 400 line limit (grouped by folder, packed by size), and checks the commits are still there afterwards.
 -Commit skips the question, -NoCommit skips the whole step. It never uses --no-verify.
 The answer parameters skip their prompts (used by the tests).
 #>
@@ -139,7 +139,10 @@ if ($setupDone -and -not $Reconfigure) {
   }
 }
 # --- Commit what the installer wrote ---
-# Only new files the installer wrote, with explicit paths (never git add -A), in four commits.
+# Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
+# 400 line limit needs. Files are grouped (agents and .github, skills, hooks and settings, the rest) and
+# packed in that order by their line count, with a new commit at each group, so growing the template adds
+# a commit instead of breaking CI.
 # Hooks always run (no --no-verify). A refused commit, a hook that adds other files, or a commit
 # that is undone afterwards is reported plainly. fsmonitor is off for these git calls.
 # Paths get git's ":(literal)" prefix. The GIT_LITERAL_PATHSPECS variable is not used, because it would
@@ -151,6 +154,27 @@ function Lit($paths) { @($paths | ForEach-Object { ":(literal)$_" }) }
 function Invoke-Git([string[]]$GitArgs) {
   $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   try { $o = & $gitExe -C $Target -c core.fsmonitor=false -c core.quotepath=off @GitArgs 2>&1; $script:gitExit = $LASTEXITCODE; $o } finally { $ErrorActionPreference = $old }
+}
+# Mirrors template/.github/scripts/check-commit-size.sh: lock files, the vendored security-audit skill and
+# binary files count as 0 lines. Anything else counts its lines (a new file is all additions).
+$limit = 400
+$lockRe = '(^|/)(Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json|bun\.lock|bun\.lockb)$'
+function Get-Weight([string]$p) {
+  # CI excludes the skill by its path from the repo top, so only when the target is the repo root.
+  if ((-not $prefix) -and $p -like '.claude/skills/security-audit/*') { return 0 }
+  if ($p -cmatch $lockRe) { return 0 }
+  $full = Join-Path $Target $p
+  # Like git: binary means a NUL byte in the first 8000 bytes.
+  $fs = [IO.File]::OpenRead($full)
+  try { $buf = New-Object byte[] 8000; $got = $fs.Read($buf, 0, 8000) } finally { $fs.Dispose() }
+  if ($got -gt 0 -and [Array]::IndexOf($buf, [byte]0, 0, $got) -ge 0) { return 0 }
+  @([IO.File]::ReadAllLines($full)).Count
+}
+function Get-Group([string]$p) {
+  if ($p -like '.claude/agents/*' -or $p -like '.github/*') { 1 }
+  elseif ($p -like '.claude/skills/*') { 2 }
+  elseif ($p -like '.claude/hooks/*' -or $p -eq '.claude/settings.json') { 3 }
+  else { 4 }
 }
 $committed = $false; $commitMsg = ''; $inGit = $false; $anyCommit = 0
 if ((-not $NoCommit) -and $written.Count -gt 0 -and $gitExe) {
@@ -190,14 +214,23 @@ if ($inGit) {
       }
       if ($go) {
         $ok = $true; $made = 0; $doneFiles = @(); $extra = ''; $err = ''; $prefix = ("$(Invoke-Git @('rev-parse', '--show-prefix'))").Trim()
-        foreach ($part in 1, 2, 3, 4) {
-          $sel = @($files | Where-Object {
-            $n = if ($_ -like '.claude/agents/*' -or $_ -like '.github/*') { 1 } elseif ($_ -like '.claude/skills/*') { 2 } elseif ($_ -like '.claude/hooks/*' -or $_ -eq '.claude/settings.json') { 3 } else { 4 }
-            $n -eq $part })
+        # Ordinal sort inside each group, so the split is the same on every system (the bash installer uses LC_ALL=C sort).
+        $sorted = @($files); [Array]::Sort($sorted, [StringComparer]::Ordinal)
+        $ordered = @(1..4 | ForEach-Object { $g = $_; $sorted | Where-Object { (Get-Group $_) -eq $g } })
+        $partOf = @(); $nparts = 1; $used = 0; $lastGr = 0
+        foreach ($p in $ordered) {
+          $w = Get-Weight $p; $gr = Get-Group $p
+          # A new commit starts at each group and whenever the next file would push this one over the limit.
+          if (($lastGr -ne 0) -and (($gr -ne $lastGr) -or (($used -gt 0) -and (($used + $w) -gt $limit)))) { $nparts++; $used = 0 }
+          $lastGr = $gr; $partOf += $nparts; $used += $w
+          if ($w -gt $limit) { Write-Host "  warning: $p is $w lines on its own, over the $limit line limit of the CI size check" }
+        }
+        foreach ($part in 1..$nparts) {
+          $sel = @(for ($i = 0; $i -lt $ordered.Count; $i++) { if ($partOf[$i] -eq $part) { $ordered[$i] } })
           if ($sel.Count -eq 0) { continue }
           $o1 = Invoke-Git (@('add', '--') + (Lit $sel))
           $rc = $script:gitExit; $o2 = ''
-          if ($rc -eq 0) { $o2 = Invoke-Git (@('commit', '-q', '-m', "Add BC Guides harness (part $part of 4)", '--') + (Lit $sel)); $rc = $script:gitExit }
+          if ($rc -eq 0) { $o2 = Invoke-Git (@('commit', '-q', '-m', "Add BC Guides harness (part $part of $nparts)", '--') + (Lit $sel)); $rc = $script:gitExit }
           if ($rc -eq 0) {
             $made++; $doneFiles += $sel
             # A hook can change which files the commit holds. Compare with what we meant to commit.
@@ -211,7 +244,7 @@ if ($inGit) {
         $todo = @($files | Where-Object { $doneFiles -notcontains $_ })
         if (-not $ok) {
           if ($todo.Count -gt 0) { Invoke-Git (@('reset', '-q', '--') + (Lit $todo)) | Out-Null }
-          if ($made -gt 0) { $commitMsg = "Part of the commit is done and part is not. $made of 4 commits were made. Git refused the next one, so $($todo.Count) files are in your folder and not staged. Nothing was bypassed." }
+          if ($made -gt 0) { $commitMsg = "Part of the commit is done and part is not. $made of $nparts commits were made. Git refused the next one, so $($todo.Count) files are in your folder and not staged. Nothing was bypassed." }
           else { $commitMsg = 'Could not commit. The files are in your folder and are not staged. Nothing was bypassed.' }
           if ($err) { $commitMsg += " Git said: $err" }
           $commitMsg += ' Commit the rest by hand.'
@@ -232,6 +265,6 @@ if ($inGit) {
 }
 if ((-not $committed) -and ($anyCommit -eq 0) -and (Test-Path -LiteralPath (Join-Path $Target '.git')) -and $copied -gt 0) {
   Write-Host 'Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree.'
-  Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in four parts: .claude/agents and .github, then .claude/skills, then .claude/hooks and .claude/settings.json, then everything else. Run git status first and check nothing private is staged.'
+  Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so split the first commit so none is bigger: .claude/agents and .github, then .claude/skills, then .claude/hooks and .claude/settings.json, then everything else, and split a part again if it is over. Run git status first and check nothing private is staged.'
 }
 Write-Host 'Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet.'

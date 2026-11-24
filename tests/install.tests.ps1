@@ -162,6 +162,32 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'part 1 is the agents and .github, part 2 the skills, part 3 the hooks' (($p1 -match '\.claude/agents/') -and ($p1 -match '\.github/') -and ($p1 -notmatch '\.claude/skills/') -and ($p2 -match '\.claude/skills/steward/') -and ($p3 -match '\.claude/hooks/'))
   Check 'says what it committed' ($out -cmatch 'Committed \d')
 
+  # The template grows (BC, 24/11/2026): the installer adds commits instead of breaking the CI size check
+  $g2 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g2; Copy-Item (Join-Path $Root 'template') (Join-Path $g2 'template') -Recurse
+  1..300 | ForEach-Object { "line $_" } | Set-Content "$g2/template/.claude/skills/steward/big-a.md"
+  1..350 | ForEach-Object { "line $_" } | Set-Content "$g2/template/docs/big-b.md"
+  1..900 | ForEach-Object { "line $_" } | Set-Content "$g2/template/.claude/skills/security-audit/big-c.md"
+  1..450 | ForEach-Object { "line $_" } | Set-Content "$g2/template/Cargo.lock"
+  [IO.File]::WriteAllBytes("$g2/template/docs/blob.bin", (New-Object byte[] 3000))
+  $d = NewRepo; $base = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = ''; CommitAnswer = '' }
+  $out = (& (Join-Path $g2 'install.ps1') @a 6>&1 | Out-String)
+  $n = [int]("$(G $d @('rev-list', '--count', "$base..HEAD"))".Trim())
+  $big = 0
+  foreach ($c in @(G $d @('rev-list', '--no-merges', "$base..HEAD"))) {
+    $tot = 0
+    foreach ($l in @(G $d @('show', '--numstat', '--format=', "$c", '--', ':(top)', ':(top,exclude).claude/skills/security-audit', ':(exclude)Cargo.lock'))) { if ("$l" -match '^(\d+)\s+(\d+)') { $tot += [int]$Matches[1] + [int]$Matches[2] } }
+    if ($tot -gt 400) { $big++ }
+  }
+  Check 'a grown template: every commit still fits the limit' (($n -gt 0) -and ($big -eq 0))
+  Check 'a grown template: more than four commits, numbered part N of M' (($n -gt 4) -and ("$(G $d @('log', '--format=%s', '-1'))" -match "part $n of $n\)"))
+  Check 'a grown template: every file is committed, nothing left over' (("$(G $d @('status', '--porcelain'))".Trim() -eq '') -and ($out -cmatch 'Committed \d'))
+  Check 'a grown template: security-audit, a lock file and a binary add no warning' (("$(G $d @('ls-files'))" -match 'security-audit/big-c\.md') -and ("$(G $d @('ls-files'))" -match 'Cargo\.lock') -and ($out -notmatch 'warning:'))
+  1..450 | ForEach-Object { "line $_" } | Set-Content "$g2/template/docs/huge.md"
+  $d = NewRepo; $a.Target = $d
+  $out = (& (Join-Path $g2 'install.ps1') @a 6>&1 | Out-String)
+  Check 'a single file over the limit is warned about by name' ($out -match 'warning: docs/huge\.md is 450 lines')
+
   $d = NewRepo; Install $d @{ CommitAnswer = 'n' }
   Check 'answer n does not commit' ((Count $d) -eq 1)
   $d = NewRepo; Install $d @{ NoCommit = $true }
