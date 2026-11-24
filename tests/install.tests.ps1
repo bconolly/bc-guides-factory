@@ -5,7 +5,8 @@ $script:pass = 0; $script:fail = 0
 function Check($name, [bool]$ok) { if ($ok) { $script:pass++; "ok   $name" } else { $script:fail++; "FAIL $name" } }
 function NewDir { $d = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid()); New-Item -ItemType Directory $d | Out-Null; $d }
 function Install($d, $extra = @{}) {
-  $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' } + $extra
+  $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' }
+  foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }
   & (Join-Path $Root 'install.ps1') @a | Out-Null
 }
 
@@ -41,8 +42,9 @@ $d = NewDir; New-Item -ItemType Directory "$d/.claude/agents" -Force | Out-Null;
 Check 'keeps existing agent file' ((Get-Content "$d/.claude/agents/developer.md" -Raw).Trim() -eq 'custom')
 
 # 5. Git repo: tells the user to commit the new files first; no git, no note
-function InstallOut($d) {
+function InstallOut($d, $extra = @{}) {
   $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' }
+  foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }
   (& (Join-Path $Root 'install.ps1') @a 6>&1 | Out-String)
 }
 $d = NewDir; New-Item -ItemType Directory "$d/.git" | Out-Null
@@ -50,7 +52,33 @@ Check 'tells a git user to commit first' ((InstallOut $d) -match 'Commit the new
 $d = NewDir
 Check 'no commit note without git' (-not ((InstallOut $d) -match 'Commit the new harness files'))
 
-# 6. Missing target dir is rejected
+# 6. Second run in a set-up project: no questions, answers kept, nothing overwritten
+$d = NewDir; Install $d @{ Name = 'First' }
+Add-Content "$d/CLAUDE.md" 'my own note'
+$out = InstallOut $d @{ Name = 'Second' }
+$text = Get-Content "$d/CLAUDE.md" -Raw
+Check 'second run does not ask the questions' (-not ($out -match 'A few questions'))
+Check 'second run says setup was found' ($out -match 'Already set up')
+Check 'second run keeps the first answers' (($text -match 'Name: First') -and -not ($text -match 'Name: Second'))
+Check 'second run leaves one Project section' (([regex]::Matches($text, '(?m)^## Project\s*$')).Count -eq 1)
+Check 'second run keeps the user own edits' ($text -match 'my own note')
+Check 'second run does not write CLAUDE.harness.md' (-not (Test-Path "$d/CLAUDE.harness.md"))
+
+# A Project section added by hand also counts as set up
+$d = NewDir; "# Mine`n`n## Project`n- Name: Hand" | Set-Content "$d/CLAUDE.md"
+$out = InstallOut $d
+Check 'a hand-written Project section counts as set up' (($out -match 'Already set up') -and -not (Test-Path "$d/CLAUDE.harness.md"))
+
+# -Reconfigure asks again and replaces only the Project section
+$d = NewDir; Install $d @{ Name = 'First' }
+Add-Content "$d/CLAUDE.md" "`n## Later section`nkeep me"
+Install $d @{ Name = 'Third'; Reconfigure = $true }
+$text = Get-Content "$d/CLAUDE.md" -Raw
+Check '-Reconfigure replaces the answers' (($text -match 'Name: Third') -and -not ($text -match 'Name: First'))
+Check '-Reconfigure leaves one Project section' (([regex]::Matches($text, '(?m)^## Project\s*$')).Count -eq 1)
+Check '-Reconfigure keeps the sections around it' (($text -match 'keep me') -and ($text -match '(?m)^## Always'))
+
+# 7. Missing target dir is rejected
 $threw = $false; try { Install (Join-Path ([IO.Path]::GetTempPath()) 'nonexistent-xyz') } catch { $threw = $true }
 Check 'rejects missing dir' $threw
 

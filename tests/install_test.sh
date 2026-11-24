@@ -52,7 +52,36 @@ d=$(new); echo "gitdir: /elsewhere" > "$d/.git"
 out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
 check "treats a .git file as a git repo" "printf '%s' \"\$out\" | grep -q 'Commit the new harness files'"
 
-# 6. Missing target dir is rejected
+# 6. Second run in a set-up project: no questions, answers kept, nothing overwritten
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+echo "my own note" >> "$d/CLAUDE.md"
+out=$(printf 'Second\nOther\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "second run does not ask the questions" "! printf '%s' \"\$out\" | grep -q 'A few questions'"
+check "second run says setup was found" "printf '%s' \"\$out\" | grep -q 'Already set up'"
+check "second run keeps the first answers" "grep -q 'Name: First' $d/CLAUDE.md && ! grep -q 'Name: Second' $d/CLAUDE.md"
+check "second run leaves one Project section" "[ \"\$(grep -c '^## Project\$' $d/CLAUDE.md)\" = 1 ]"
+check "second run keeps the user's own edits" "grep -q 'my own note' $d/CLAUDE.md"
+check "second run does not write CLAUDE.harness.md" "[ ! -f $d/CLAUDE.harness.md ]"
+check "second run with no input does not hang or fail" "bash $ROOT/install.sh $d </dev/null >/dev/null 2>&1"
+
+# A Project section added by hand also counts as set up
+d=$(new); printf '# Mine\n\n## Project\n- Name: Hand\n' > "$d/CLAUDE.md"
+out=$(bash "$ROOT/install.sh" "$d" </dev/null 2>&1)
+check "a hand-written Project section counts as set up" "printf '%s' \"\$out\" | grep -q 'Already set up' && [ ! -f $d/CLAUDE.harness.md ]"
+
+# --reconfigure asks again and replaces only the Project section
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+printf '\n## Later section\nkeep me\n' >> "$d/CLAUDE.md"
+printf 'Third\nNew purpose\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" >/dev/null 2>&1
+check "--reconfigure replaces the answers" "grep -q 'Name: Third' $d/CLAUDE.md && ! grep -q 'Name: First' $d/CLAUDE.md"
+check "--reconfigure leaves one Project section" "[ \"\$(grep -c '^## Project\$' $d/CLAUDE.md)\" = 1 ]"
+check "--reconfigure keeps the sections around it" "grep -q 'keep me' $d/CLAUDE.md && grep -q '^## Always' $d/CLAUDE.md"
+printf 'Fourth\nX\n\n\n\n\n' | (cd "$d" && bash "$ROOT/install.sh" --reconfigure) >/dev/null 2>&1
+check "--reconfigure works with the default folder" "grep -q 'Name: Fourth' $d/CLAUDE.md"
+
+# 7. Missing target dir is rejected
 check "rejects missing dir" "! bash $ROOT/install.sh /nonexistent/xyz </dev/null >/dev/null 2>&1"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

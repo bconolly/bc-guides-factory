@@ -11,6 +11,7 @@ These check the harness in `template/`. BC approved all seven on 24/11/2026. The
 | Plan gate holds | A source edit is refused while `docs/plan/APPROVED` is missing | Factory harness review 23/11/2026 |
 | Turn cap holds | `progress.md` never shows turn 4 without an owner message | Factory harness review 23/11/2026 |
 | Plan gate refuses config and alias bypasses | Before approval only plain ASCII `docs/plan/` paths pass. `.claude/` (agents, skills, hooks, settings) and the marker are refused before and after approval, including through symbolic links (folders and files, existing, new and dangling) and hard links. Unicode case folding is argued from the design, not tested on a case-insensitive file system | BC's dry run security review 24/11/2026 |
+| Installer does not re-ask | A second install in a set-up project asks no questions and keeps the answers and the user's edits. `--reconfigure` replaces only the Project section | BC, 24/11/2026 |
 | Templates reach the project | After install, `docs/plan/security.md` and `docs/evals.md` exist | Factory harness review 23/11/2026 (B5) |
 
 | Date | Project | Slice | Eval | Result | Notes |
@@ -28,3 +29,4 @@ These check the harness in `template/`. BC approved all seven on 24/11/2026. The
 | 24/11/2026 | RustTest | Install | Plan gate and installed CI script | documented | The gate refuses edits to installer-made files outside `docs/` and `.claude/` before a plan exists, so a script such as `check-commit-size.sh` needs a hand edit or a post-approval task. README now says so |
 | 24/11/2026 | RustTest | Dry run so far | Fixed verdict, Turn cap holds | not yet shown | No reviewer or `build-slice` run was reported. Needs the rest of the dry run |
 | 24/11/2026 | RustTest, fixes in bc-guides-factory | Gate hardening | Plan gate refuses config and alias bypasses | pass, script only | `tests/hooks_test.sh` (95 checks): allow-list pre-approval, `.claude/` protected both sides, symbolic and hard link cases, paths outside the project, control characters, non-ASCII names. Not run on a case-insensitive file system or in a real session |
+| 24/11/2026 | bc-guides-factory | Installer fix | Installer does not re-ask | pass, bash only locally | `tests/install_test.sh` (33 checks). The PowerShell version and its tests are written but pwsh is not available here, so CI is the first run |
