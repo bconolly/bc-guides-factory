@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Edit and Write. Before docs/plan/APPROVED exists it allows only
+# PreToolUse hook for Edit, Write, MultiEdit and NotebookEdit. Before docs/plan/APPROVED exists it allows only
 # plain ASCII paths under docs/plan/, with no symlinks on the way. After approval it
 # allows everything except the marker and .claude/ (agents, skills, hooks, settings).
 # Fails closed: bad input or a missing jq is a deny.
@@ -15,7 +15,13 @@ deny() {
 command -v jq >/dev/null 2>&1 || deny "Plan gate needs jq. Install jq, then try again."
 
 input=$(cat)
+# Edit, Write and MultiEdit send file_path. NotebookEdit sends notebook_path. Two different paths are refused.
+# A path field that is present but not a string is refused (jq would treat false like a missing field).
+printf '%s' "$input" | jq -e '(.tool_input | type == "object") and ([.tool_input.file_path, .tool_input.notebook_path] | all(. == null or type == "string"))' >/dev/null 2>&1 || deny "Plan not approved. The path in this edit is not plain text."
 file=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
+nbfile=$(printf '%s' "$input" | jq -r '.tool_input.notebook_path // empty' 2>/dev/null)
+if [ -n "$file" ] && [ -n "$nbfile" ] && [ "$file" != "$nbfile" ]; then deny "Two different paths in one edit. Refused."; fi
+[ -n "$file" ] || file="$nbfile"
 [ -n "$file" ] || deny "Plan not approved. Run the plan-approval skill."
 
 # The project root must come from Claude Code. Do not guess it from the working directory.
