@@ -222,7 +222,7 @@ if ($inGit) {
           if ($gone) {
             Invoke-Git (@('reset', '-q', '--') + (Lit $files)) | Out-Null
             $commitMsg = "The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
-          } elseif ($extra) { $commitMsg = "A hook changed which files the commits hold (commit part(s):$extra of $made). Review HEAD before you push." }
+          } elseif ($extra) { $commitMsg = "A hook changed which files the commits hold (commits$extra, of $made made). Review HEAD before you push." }
           else { $committed = $true; Write-Host "Committed $($files.Count) new files in $made commit(s). Git hooks ran as normal. Your other changes were not touched." }
         }
       }

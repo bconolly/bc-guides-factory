@@ -142,7 +142,6 @@ fi
 # Paths get git's ":(literal)" prefix. The GIT_LITERAL_PATHSPECS variable is not used, because
 # git passes it on to the user's own hooks and it would change what their glob pathspecs match.
 g() { git -C "$TARGET" -c core.fsmonitor=false -c core.quotepath=off "$@"; }
-lit() { local p; for p in "$@"; do printf ':(literal)%s\n' "$p"; done; }
 litarr() { LIT=(); local p; for p in "$@"; do LIT+=(":(literal)$p"); done; }
 committed=0; commit_msg=""; any_commit=0
 if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
@@ -216,7 +215,7 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
           litarr "${files[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true
           commit_msg="The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
         elif [ -n "$extra" ]; then
-          commit_msg="A hook changed which files the commits hold (commit part(s):$extra of $made). Review HEAD before you push."
+          commit_msg="A hook changed which files the commits hold (commits$extra, of $made made). Review HEAD before you push."
         else
           committed=1; echo "Committed ${#files[@]} new files in $made commit(s). Git hooks ran as normal. Your other changes were not touched."
         fi
