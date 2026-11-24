@@ -74,6 +74,20 @@ check "developer preloads the tdd skill" developer_preloads_tdd
 for n in tdd build-slice; do check "skill $n exists" test -f "$T/.claude/skills/$n/SKILL.md"; done
 build_slice_names_the_loop() { local f="$T/.claude/skills/build-slice/SKILL.md" w; for w in developer code-reviewer security-reviewer judge progress.md "VERDICT: CHANGES" "turn 3" "docs/evals.md"; do grep -q -- "$w" "$f" || return 1; done; }
 check "build-slice names the loop, the cap and the evals row" build_slice_names_the_loop
+build_slice_waits_for_developer() {
+  local f="$T/.claude/skills/build-slice/SKILL.md"
+  grep -qF '| building | 0 | |` to `docs/plan/progress.md`, then call `developer`' "$f" || return 1
+  grep -qF 'Wait for the developer' "$f" || return 1
+  grep -qF 'set the row to `building`, call `developer` with the findings' "$f" || return 1
+  grep -qF '| built | 0 |' "$f" && return 1
+  grep -qF 'set the row back to `built`' "$f" && return 1
+  grep -qF 'call `developer` with the findings, and wait for its report as above, then set the row to `built`' "$f" || return 1
+  grep -qF 'Do not call the reviewers and do not mark the row `built` before the developer has finished' "$f" || return 1
+  grep -qF 'is not in this session, call `developer` again with the task id and the same base ref' "$f" || return 1
+  grep -qF 'finish its loop first' "$f" || return 1
+  return 0
+}
+check "build-slice sets building before every developer call and built only after it returns" build_slice_waits_for_developer
 
 CI="$T/.github/workflows/ci.yml"
 check "ci.yml runs npm audit at high in the web job" grep -q 'npm audit --audit-level=high' "$CI"

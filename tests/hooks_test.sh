@@ -172,6 +172,9 @@ printf '| task | status | turn | verdicts |\n|---|---|---|---|\n| T1 | done | 1 
 check "review-check allows stopping when nothing is built" allowed_stop
 printf '| T1 | reviewed | 3 | code: CHANGES, sec: PASS |\n' > "$R/docs/plan/progress.md"
 check "review-check allows the turn 3 stop when the row is reviewed" allowed_stop
+printf '| T1.1 | building | 0 | |\n' > "$R/docs/plan/progress.md"
+check "review-check allows stopping while a developer call is still running (building)" allowed_stop
+printf '| T1.1 | reviewed | 3 | code: CHANGES, sec: PASS |\n' > "$R/docs/plan/progress.md"
 printf '| T3 | built | 1 | |\n' >> "$R/docs/plan/progress.md"
 check "review-check blocks while a task is built" blocked
 check "block reason names the task" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$R' bash '$H/review-check.sh' | jq -r .reason | grep -q T3"
