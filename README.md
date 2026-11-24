@@ -24,7 +24,7 @@ docs/evals.md                The factory's own evals, with results
 template/                    What the installer copies into a project
   CLAUDE.md                  The harness rules (always, never, agents)
   .claude/agents/            developer, code-reviewer, security-reviewer, judge, designer, architect
-  .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice
+  .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice, steward
   .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
   .claude/hooks/             plan-gate.sh, format.sh, review-check.sh
   .claude/settings.json      Wires the hooks and denies reading .env and .dev.vars
@@ -113,8 +113,32 @@ Limits, stated plainly:
 | TDD build | 7 | `tdd` skill, `developer` agent, `format.sh` hook |
 | Review, judge, three-turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `judge`, `review-check.sh` hook |
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
+| After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
 
 Not built yet: sandbox setup and language servers (both on the guide's Build checklist), a Codex version of the harness, and risk tiers for reviews.
+
+## After the pull request: `/steward` (optional)
+
+`/steward` watches your own open pull request from a terminal session and works on failing checks, merge conflicts and review comments. The template does not run it. Once you have opened a pull request for the finished slice, you can run it. The rules it reads are in `.claude/skills/steward/SKILL.md`, the path the Claude Code docs name for this.
+
+What it needs, from the Claude Code docs (code.claude.com/docs/en/ship-command):
+- A GitHub pull request, a terminal session (not cloud sessions), Claude Code v2.1.330 or later, `gh` 2.63 or later and git 2.38 or later.
+- Your own open pull request with its branch checked out, and `gh` signed in (`gh auth login`).
+- No watch on native Windows, and no watch in `bypassPermissions` mode.
+
+Why the template points to `/steward` and not `/ship`: `/ship` repeats the code review and commits every uncommitted file.
+
+Run a watch only where you trust everyone who can merge to the base branch or push to your branch. Any of them can run programs on your computer with your credentials.
+
+Keep auto-merge off. The docs say that during a watch Claude Code blocks merge, approve, auto-merge and force-push when Claude acts unprompted, but not while it answers a message you typed, and in auto mode Claude may then be allowed to merge.
+
+If auto-merge is on, GitHub merges once the checks and reviews allow, and what Claude does during the watch, such as pushing a fix, can bring that about. To turn it off, run `gh pr merge --disable-auto <number>`.
+
+`/steward` and `/ship` read the copy of the rules file in your checkout. PR Steward reads files from the default branch. Anyone who can push to the pull request's branch can change the rules file, and so can Claude through the shell, so the rules are requests, not controls. Editing the file while a watch runs ends the watch.
+
+Real protection is branch protection: required review from someone other than the author, required status checks and no admin bypass.
+
+Unproven: we have not yet run `/steward` with this file. The three-push stop is a request to Claude, not a control.
 
 ## Related repos
 

@@ -20,6 +20,7 @@ This skill runs the build loop and owns the review turn count, because a subagen
 3. After turn 3 with a `VERDICT: CHANGES`, leave the row `reviewed` and stop. Tell the owner what is still open and what will be tightened, and wait. Never start a turn 4 without an owner message.
 4. When every task is done, check that no row is `building` or `built` (if one is, finish its loop first), then call `developer` to run all tests.
 5. Call `judge` with the slice id if the owner wants it. Append its `EVALS ROW` line to `docs/evals.md`.
+6. Once the pull request is open, the owner can run `/steward` to tend it (see the `steward` skill). This skill does not run it.
 
 ## Output file
 `docs/plan/progress.md`, and a row in `docs/evals.md` when the judge runs.
