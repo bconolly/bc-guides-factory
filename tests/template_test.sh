@@ -122,6 +122,9 @@ check "build-slice has one states table as the single authority for transitions"
 check "build-slice table states the guards" has_all "$bs" 'is 40 hex' 'unless an owner message authorises turn 4' 'PASS on both reviewers' '`owner accepted` row with a `msg: "` quote' 'followed by a fix task or an acceptance row'
 check "build-slice writes the judged-fail row with its follow-up in one edit" has_all "$bs" 'ask the owner to choose fix now or accept' 'FIRST' 'in the same edit'
 check "build-slice names the progress-check limits" has_all "$bs" '`progress-check.sh` checks the record structure at Stop' 'cannot prove the owner said anything' 'does not cover edits made with Bash'
+check "build-slice step 6 gives exact slice rows that start with a pipe" has_all "$bs" '`| slice <id> | judged-fail | <dd/mm/yyyy> |`' '`| slice <id> | accepted with open criteria: <AC ids> | <dd/mm/yyyy> | msg: "<owner'"'"'s words>" |`'
+check "build-slice keeps the turn 4 quote through done and makes turn 4 the hard cap" has_all "$bs" 'quote stays in the cell through `done`' 'Turn 4 is the hard cap' 'turn 5 always blocks'
+check "template .gitignore ignores the progress sidecar" grep -qxF 'docs/plan/.progress-seen*' "$T/.gitignore"
 check "build-slice has no git guard machinery" sh -c "! grep -E 'guard ref|merge-base|ls-files|building t<n>|--porcelain' '$bs'"
 check "build-slice commits the record with explicit paths (N4)" has_all "$bs" 'git add -- docs/plan/progress.md docs/plan/deferred.md && git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md'
 check "build-slice lists deferred.md as an output file" sh -c "sed -n '/^## Output file/,/^## Done/p' '$bs' | grep -qF docs/plan/deferred.md"

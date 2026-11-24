@@ -5,11 +5,14 @@
 #   The cell holds base: <40 hex>. A done row has code: PASS and sec: PASS, or owner accepted plus msg: ".
 # Slice rows (first cell starts with "slice "): judged-fail, or accepted* with msg: ". A judged-fail row needs
 #   a LATER <slice>-fix<n> task row or a later accepted row for the same slice.
-# Monotonic checks use the sidecar docs/plan/.progress-seen (lines: <id> <state> <turn>), written only after a
-#   clean check: a seen task must still exist, its turn must not drop, and a done row must stay done.
+# Monotonic checks use the sidecar docs/plan/.progress-seen (first line: # <git branch or nogit>, then lines
+#   <id> <state> <turn>), written only after a clean check. A different branch key skips these checks and
+#   rewrites the sidecar. Lines that are not exactly <safe id> <task state> <turn> are dropped. A check: a seen task must still exist, its turn must not drop, and a done row must stay done.
 #   There is deliberately NO check that each step is one legal transition. Stop only fires at the end of a
 #   turn, so a whole task can go building to done inside one turn and still be legal.
-# This cannot prove the owner said anything, and it does not see edits made through Bash.
+# The owner accepted check takes any msg: " quote in the cell. This cannot prove the owner said anything.
+# plan-gate.sh protects the sidecar from Write and Edit. Bash can still change it, and this hook does not see
+# edits made through Bash.
 # Needs no jq. Ids are reduced to [A-Za-z0-9._-] before they go into the JSON. Nothing else from the file is printed.
 
 root="${CLAUDE_PROJECT_DIR:-}"
@@ -18,30 +21,36 @@ progress="$root/docs/plan/progress.md"
 
 seen="$root/docs/plan/.progress-seen"
 seenin=""; tmp=""
+key=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null | head -1 | tr -cd 'A-Za-z0-9._/-')
+[ -n "$key" ] || key=nogit
 if [ ! -L "$seen" ]; then
   [ -f "$seen" ] && seenin="$seen"
   tmp=$(mktemp "$root/docs/plan/.progress-seen.XXXXXX" 2>/dev/null) || tmp=""
 fi
 
-problems=$(awk -F'|' -v seenin="$seenin" -v out="$tmp" '
+problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
   function clean(s) { gsub(/[^A-Za-z0-9._-]/, "", s); return s == "" ? "unnamed" : s }
   function trim(s) { gsub(/[`*_ \t\r]/, "", s); return tolower(s) }
+  function hint() { if (hinted++) return ""; return " (if the owner changed the record on purpose, ask them and then delete docs/plan/.progress-seen; never recreate rows or verdicts)" }
   function add(m) { probs = probs (probs == "" ? "" : "; ") m }
   function after(line, n,   i) { for (i = 0; i < n; i++) sub(/^[^|]*\|/, "", line); return line }
-  function has_base(cell,   hex, nxt) {
-    if (!match(cell, /base: [0-9a-fA-F]+/)) return 0
-    hex = substr(cell, RSTART + 6, RLENGTH - 6)
+  function has_base(cell,   run, hex, nxt) {
+    if (!match(cell, /(^|[ ,])base: [0-9a-fA-F]+/)) return 0
     nxt = substr(cell, RSTART + RLENGTH, 1)
+    run = substr(cell, RSTART, RLENGTH); sub(/^.*base: /, "", run); hex = run
     return length(hex) == 40 && nxt !~ /[A-Za-z0-9_]/
   }
   BEGIN {
-    if (seenin != "") while ((getline l < seenin) > 0) {
-      if (split(l, a, " ") == 3) { sst[a[1]] = a[2]; stn[a[1]] = a[3] + 0; havesc = 1 }
+    seenin = ENVIRON["SEENIN"]; out = ENVIRON["OUT"]; key = ENVIRON["KEY"]
+    if (seenin != "" && (getline l < seenin) > 0 && l == "# " key) while ((getline l < seenin) > 0) {
+      if (split(l, a, " ") == 3 && a[1] ~ /^[A-Za-z0-9._-]+$/ && a[2] ~ /^(building|built|reviewed|done)$/ && a[3] ~ /^[0-9]+$/ && length(a[3]) <= 3) {
+        sst[a[1]] = a[2]; stn[a[1]] = a[3] + 0; havesc = 1
+      }
     }
   }
   /^[ \t]*\|/ {
     first = $2; st = trim($3)
-    if (st ~ /^[-:]*$/ || st == "state" || st == "status") next
+    if (st ~ /^[-:]+$/ || st == "state" || st == "status") next
     id = clean(first)
     if (first ~ /^[ \t]*slice /) {
       sid = first; sub(/^[ \t]*slice[ \t]+/, "", sid); sub(/[ \t].*$/, "", sid); sid = clean(sid)
@@ -55,7 +64,8 @@ problems=$(awk -F'|' -v seenin="$seenin" -v out="$tmp" '
       next
     }
     turn = trim($4); cell = after($0, 4); msg = (cell ~ /msg: "/)
-    for (p in pend) if (id ~ ("^" p "-fix[0-9]+$")) delete pend[p]
+    for (p in pend) if (index(id, p "-fix") == 1 && substr(id, length(p) + 5) ~ /^[0-9]+$/) delete pend[p]
+    if (id in cs) add(id " appears twice")
     if (st !~ /^(building|built|reviewed|done)$/) add(id " has an unknown state")
     if (turn !~ /^[0-9]+$/ || length(turn) > 3) add(id " turn is not 0 to 4")
     else if (turn + 0 > 4 || (turn + 0 == 4 && !msg)) add(id " turn " turn " needs an owner quote or is too high")
@@ -68,20 +78,26 @@ problems=$(awk -F'|' -v seenin="$seenin" -v out="$tmp" '
   END {
     for (p in pend) add("slice " p " judged-fail has no later fix task or acceptance")
     if (havesc) for (i in sst) {
-      if (!(i in cs)) add(i " was removed since the last check")
+      if (!(i in cs)) add(i " was removed since the last check" hint())
       else {
-        if (ct[i] ~ /^[0-9]+$/ && ct[i] + 0 < stn[i]) add(i " turn went down")
-        if (sst[i] == "done" && cs[i] != "done") add(i " left done")
+        if (ct[i] ~ /^[0-9]+$/ && ct[i] + 0 < stn[i]) add(i " turn went down" hint())
+        if (sst[i] == "done" && cs[i] != "done") add(i " left done" hint())
       }
     }
-    if (probs == "") { if (out != "") for (i = 1; i <= nl; i++) print lines[i] > out }
-    print substr(probs, 1, 300)
+    if (probs == "") { if (out != "") print "# " key > out; if (out != "") for (i = 1; i <= nl; i++) print lines[i] > out }
+    print substr(probs, 1, 280)
   }' "$progress")
+awk_rc=$?
+if [ "$awk_rc" -ne 0 ]; then
+  [ -n "$tmp" ] && rm -f -- "$tmp"
+  printf '{"decision":"block","reason":"progress-check could not read docs/plan/progress.md. Tell the owner and stop. Do not edit the record to get past this."}\n'
+  exit 0
+fi
 
 if [ -z "$problems" ]; then
   [ -n "$tmp" ] && mv -f -- "$tmp" "$seen"
   exit 0
 fi
 [ -n "$tmp" ] && rm -f -- "$tmp"
-printf '{"decision":"block","reason":"docs/plan/progress.md structure problems: %s. Fix the rows. Never invent an owner quote."}\n' "$problems"
+printf '{"decision":"block","reason":"docs/plan/progress.md structure problems: %s. Fix the rows. If a quote is missing, stop and ask the owner. Never invent one."}\n' "$problems"
 exit 0

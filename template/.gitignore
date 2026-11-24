@@ -5,5 +5,6 @@ node_modules/
 *.env
 .env.*
 .dev.vars.*
+docs/plan/.progress-seen*
 dist/
 build/
