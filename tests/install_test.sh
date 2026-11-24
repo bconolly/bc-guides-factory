@@ -65,10 +65,29 @@ check "second run keeps the user's own edits" "grep -q 'my own note' $d/CLAUDE.m
 check "second run does not write CLAUDE.harness.md" "[ ! -f $d/CLAUDE.harness.md ]"
 check "second run with no input does not hang or fail" "bash $ROOT/install.sh $d </dev/null >/dev/null 2>&1"
 
-# A Project section added by hand also counts as set up
-d=$(new); printf '# Mine\n\n## Project\n- Name: Hand\n' > "$d/CLAUDE.md"
+# A Project section copied by hand from the installer's output counts as set up
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+sed -n '/^## Project$/,$p' "$d/CLAUDE.md" > "$d/block.txt"; printf '# Mine\n\n' > "$d/CLAUDE.md"; cat "$d/block.txt" >> "$d/CLAUDE.md"; rm -f "$d/block.txt"
 out=$(bash "$ROOT/install.sh" "$d" </dev/null 2>&1)
-check "a hand-written Project section counts as set up" "printf '%s' \"\$out\" | grep -q 'Already set up' && [ ! -f $d/CLAUDE.harness.md ]"
+check "a Project section copied from the installer counts as set up" "printf '%s' \"\$out\" | grep -q 'Already set up' && [ ! -f $d/CLAUDE.harness.md ]"
+
+# A plain Project heading from the user's own CLAUDE.md is not setup: the harness rules still arrive
+d=$(new); printf '# Mine\n\n## Project\n- Name: Hand\n' > "$d/CLAUDE.md"
+out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a plain Project heading is not treated as set up" "! printf '%s' \"\$out\" | grep -q 'Already set up' && [ -f $d/CLAUDE.harness.md ]"
+
+# A Project heading only inside a code fence does not count
+d=$(new); printf '# Mine\n\n```\n## Project\n- The commands above override the default\n```\n' > "$d/CLAUDE.md"
+out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a fenced Project heading is not setup" "! printf '%s' \"\$out\" | grep -q 'Already set up'"
+
+# CRLF CLAUDE.md is seen as set up
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+sed -i 's/$/\r/' "$d/CLAUDE.md"
+out=$(bash "$ROOT/install.sh" "$d" </dev/null 2>&1)
+check "a CRLF CLAUDE.md is seen as set up" "printf '%s' \"\$out\" | grep -q 'Already set up' && [ ! -f $d/CLAUDE.harness.md ]"
 
 # --reconfigure asks again and replaces only the Project section
 d=$(new)
@@ -80,6 +99,28 @@ check "--reconfigure leaves one Project section" "[ \"\$(grep -c '^## Project\$'
 check "--reconfigure keeps the sections around it" "grep -q 'keep me' $d/CLAUDE.md && grep -q '^## Always' $d/CLAUDE.md"
 printf 'Fourth\nX\n\n\n\n\n' | (cd "$d" && bash "$ROOT/install.sh" --reconfigure) >/dev/null 2>&1
 check "--reconfigure works with the default folder" "grep -q 'Name: Fourth' $d/CLAUDE.md"
+
+# --reconfigure keeps the user's own lines inside and after the Project section, and ignores fences
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+printf 'my own note\n### Extra rules\n- never deploy on friday\n\n```\n## Project\nexample\n```\nlast line\n' >> "$d/CLAUDE.md"
+printf 'Fifth\nX\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" >/dev/null 2>&1
+check "--reconfigure keeps the user's own lines under Project" "grep -q 'my own note' $d/CLAUDE.md && grep -q 'never deploy on friday' $d/CLAUDE.md"
+check "--reconfigure leaves a fenced Project heading and the text after it" "grep -q '^example\$' $d/CLAUDE.md && grep -q 'last line' $d/CLAUDE.md"
+check "--reconfigure writes the new answers once" "[ \"\$(grep -c 'Name: Fifth' $d/CLAUDE.md)\" = 1 ] && ! grep -q 'Name: First' $d/CLAUDE.md"
+
+# A leftover CLAUDE.harness.md does not stop --reconfigure
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+echo "old" > "$d/CLAUDE.harness.md"
+printf 'Sixth\nX\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" >/dev/null 2>&1
+check "a leftover CLAUDE.harness.md does not block --reconfigure" "grep -q 'Name: Sixth' $d/CLAUDE.md"
+
+# Arguments: unknown flags and several folders are rejected, -- ends flags
+d=$(new)
+check "rejects an unknown flag" "! bash $ROOT/install.sh --reconfig $d </dev/null >/dev/null 2>&1"
+check "rejects two folders" "! bash $ROOT/install.sh $d $d </dev/null >/dev/null 2>&1"
+check "accepts -- before the folder" "printf 'A\nB\n\n\n\n\n' | bash $ROOT/install.sh -- $d >/dev/null 2>&1"
 
 # 7. Missing target dir is rejected
 check "rejects missing dir" "! bash $ROOT/install.sh /nonexistent/xyz </dev/null >/dev/null 2>&1"

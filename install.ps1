@@ -3,8 +3,10 @@ Lightweight installer for the BC Guides harness (Windows PowerShell and PowerShe
 Usage: .\install.ps1 [-Target <folder>] [-Reconfigure]     (default: current folder)
 Copies template\ into the target without overwriting anything, looks at the
 codebase, asks a few questions and records the answers in CLAUDE.md.
-If CLAUDE.md already has a "## Project" section the project is set up: the questions
-are skipped and the answers kept. -Reconfigure asks again and replaces that section.
+If CLAUDE.md already has the installer's "## Project" section (the heading and its
+"The commands above override" line, outside code fences) the project is set up: the
+questions are skipped and the answers kept. -Reconfigure asks again and replaces only
+the lines the installer wrote in that section.
 The answer parameters skip their prompts (used by the tests).
 #>
 [CmdletBinding()]
@@ -21,7 +23,18 @@ $Src = Join-Path $PSScriptRoot 'template'
 if (-not (Test-Path -LiteralPath $Target -PathType Container)) { throw "Target folder not found: $Target" }
 $Target = (Resolve-Path -LiteralPath $Target).Path
 $claude = Join-Path $Target 'CLAUDE.md'
-$setupDone = (Test-Path -LiteralPath $claude) -and [bool](Select-String -LiteralPath $claude -Pattern '^## Project$' -Quiet)
+$setupDone = $false
+if (Test-Path -LiteralPath $claude) {
+  $f = $false; $h = $false; $m = $false
+  foreach ($l in [IO.File]::ReadAllLines($claude)) {
+    if ($l.StartsWith('```')) { $f = -not $f }
+    elseif (-not $f) {
+      if ($l -ceq '## Project') { $h = $true }
+      if ($l.StartsWith('- The commands above override the default')) { $m = $true }
+    }
+  }
+  $setupDone = $h -and $m
+}
 
 # --- Discovery (read-only) ---
 $stack = 'Rust'; $testCmd = 'cargo nextest run --workspace'; $lintCmd = 'cargo clippy --workspace --all-targets -- -D warnings'
@@ -64,9 +77,9 @@ Write-Host "Copied $copied files, kept $kept existing."
 
 # --- Questions (Enter accepts the default) ---
 function Ask($key, $label, $default) {
-  if ($bound.ContainsKey($key)) { $v = $bound[$key]; if ([string]::IsNullOrEmpty($v)) { return $default } else { return $v } }
-  $a = Read-Host "$label [$default]"
-  if ([string]::IsNullOrWhiteSpace($a)) { $default } else { $a }
+  if ($bound.ContainsKey($key)) { $v = $bound[$key]; if ([string]::IsNullOrEmpty($v)) { $v = $default } }
+  else { $v = Read-Host "$label [$default]"; if ([string]::IsNullOrWhiteSpace($v)) { $v = $default } }
+  $v -replace '[\x00-\x1f\x7f]', ''
 }
 if ($setupDone -and -not $Reconfigure) {
   Write-Host ''; Write-Host 'Already set up (CLAUDE.md has a Project section). Keeping your answers. Run with -Reconfigure to answer the questions again.'
@@ -88,18 +101,23 @@ if ($setupDone -and -not $Reconfigure) {
   if ($harness -or -not (Test-Path -LiteralPath $claude)) {
     Write-Host 'Your CLAUDE.md was kept, so add this to it by hand:'; Write-Host $block
   } elseif ($setupDone) {
-    # Replace only the Project section: from its heading up to the next "## " heading or the end.
+    # Replace the first Project section outside a code fence. Only the lines the installer wrote
+    # (the answers and the "commands above" line) are dropped; the user's own lines stay.
+    $text = [IO.File]::ReadAllText($claude)
+    $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
     $blockLines = @($block -split "`n" | Select-Object -Skip 1)
-    $out = New-Object System.Collections.Generic.List[string]; $skip = $false
-    foreach ($l in [IO.File]::ReadAllLines($claude)) {
-      if ($l -eq '## Project') { foreach ($b in $blockLines) { $out.Add($b) }; $skip = $true; continue }
-      if ($skip -and $l.StartsWith('## ')) { $skip = $false; $out.Add('') }
-      if (-not $skip) { $out.Add($l) }
+    $out = New-Object System.Collections.Generic.List[string]; $skip = $false; $done = $false; $fence = $false
+    foreach ($l in ($text -split "`r?`n")) {
+      if ($l.StartsWith('```')) { $fence = -not $fence }
+      if (-not $done -and -not $fence -and $l -ceq '## Project') { foreach ($b in $blockLines) { $out.Add($b) }; $done = $true; $skip = $true; continue }
+      if ($skip -and $l.StartsWith('## ')) { $skip = $false }
+      if ($skip -and ($l -cmatch '^- (Name|Purpose|Stack|Test command|Lint command|Deploy): ' -or $l.StartsWith('- The commands above override'))) { continue }
+      $out.Add($l)
     }
-    [IO.File]::WriteAllLines($claude, $out.ToArray(), (New-Object System.Text.UTF8Encoding $false))
-    Write-Host 'Replaced the Project section in CLAUDE.md.'
+    [IO.File]::WriteAllText($claude, ($out -join $nl), (New-Object System.Text.UTF8Encoding $false))
+    Write-Host 'Replaced the answers in the Project section of CLAUDE.md.'
   } else {
-    Add-Content -LiteralPath $claude -Value $block
+    [IO.File]::AppendAllText($claude, $block + "`n", (New-Object System.Text.UTF8Encoding $false))
     Write-Host 'Recorded answers in CLAUDE.md.'
   }
 }

@@ -64,10 +64,31 @@ Check 'second run leaves one Project section' (([regex]::Matches($text, '(?m)^##
 Check 'second run keeps the user own edits' ($text -match 'my own note')
 Check 'second run does not write CLAUDE.harness.md' (-not (Test-Path "$d/CLAUDE.harness.md"))
 
-# A Project section added by hand also counts as set up
+# A Project section copied by hand from the installer's output counts as set up
+$d = NewDir; Install $d @{ Name = 'First' }
+$all = Get-Content "$d/CLAUDE.md" -Raw
+$block = $all.Substring($all.IndexOf("## Project"))
+"# Mine`n`n$block" | Set-Content "$d/CLAUDE.md"
+$out = InstallOut $d
+Check 'a Project section copied from the installer counts as set up' (($out -match 'Already set up') -and -not (Test-Path "$d/CLAUDE.harness.md"))
+
+# A plain Project heading from the user's own CLAUDE.md is not setup: the harness rules still arrive
 $d = NewDir; "# Mine`n`n## Project`n- Name: Hand" | Set-Content "$d/CLAUDE.md"
 $out = InstallOut $d
-Check 'a hand-written Project section counts as set up' (($out -match 'Already set up') -and -not (Test-Path "$d/CLAUDE.harness.md"))
+Check 'a plain Project heading is not treated as set up' (-not ($out -match 'Already set up') -and (Test-Path "$d/CLAUDE.harness.md"))
+
+# A Project heading only inside a code fence does not count
+$d = NewDir; ('# Mine', '', '```', '## Project', '- The commands above override the default', '```') -join "`n" | Set-Content "$d/CLAUDE.md"
+Check 'a fenced Project heading is not setup' (-not ((InstallOut $d) -match 'Already set up'))
+
+# A lower-case heading does not count (same as the bash installer)
+$d = NewDir; ('# Mine', '', '## project', '- The commands above override the default') -join "`n" | Set-Content "$d/CLAUDE.md"
+Check 'a lower-case project heading is not setup' (-not ((InstallOut $d) -match 'Already set up'))
+
+# CRLF CLAUDE.md is seen as set up
+$d = NewDir; Install $d @{ Name = 'First' }
+[IO.File]::WriteAllText("$d/CLAUDE.md", ((Get-Content "$d/CLAUDE.md" -Raw) -replace "`r?`n", "`r`n"))
+Check 'a CRLF CLAUDE.md is seen as set up' ((InstallOut $d) -match 'Already set up')
 
 # -Reconfigure asks again and replaces only the Project section
 $d = NewDir; Install $d @{ Name = 'First' }
@@ -77,6 +98,21 @@ $text = Get-Content "$d/CLAUDE.md" -Raw
 Check '-Reconfigure replaces the answers' (($text -match 'Name: Third') -and -not ($text -match 'Name: First'))
 Check '-Reconfigure leaves one Project section' (([regex]::Matches($text, '(?m)^## Project\s*$')).Count -eq 1)
 Check '-Reconfigure keeps the sections around it' (($text -match 'keep me') -and ($text -match '(?m)^## Always'))
+
+# -Reconfigure keeps the user's own lines inside and after the Project section, and ignores fences
+$d = NewDir; Install $d @{ Name = 'First' }
+Add-Content "$d/CLAUDE.md" ("my own note`n### Extra rules`n- never deploy on friday`n`n" + '```' + "`n## Project`nexample`n" + '```' + "`nlast line")
+Install $d @{ Name = 'Fifth'; Reconfigure = $true }
+$text = Get-Content "$d/CLAUDE.md" -Raw
+Check '-Reconfigure keeps the user own lines under Project' (($text -match 'my own note') -and ($text -match 'never deploy on friday'))
+Check '-Reconfigure leaves a fenced Project heading and the text after it' (($text -match '(?m)^example\s*$') -and ($text -match 'last line'))
+Check '-Reconfigure writes the new answers once' (([regex]::Matches($text, 'Name: Fifth')).Count -eq 1 -and -not ($text -match 'Name: First'))
+
+# A leftover CLAUDE.harness.md does not stop -Reconfigure
+$d = NewDir; Install $d @{ Name = 'First' }
+'old' | Set-Content "$d/CLAUDE.harness.md"
+Install $d @{ Name = 'Sixth'; Reconfigure = $true }
+Check 'a leftover CLAUDE.harness.md does not block -Reconfigure' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Name: Sixth')
 
 # 7. Missing target dir is rejected
 $threw = $false; try { Install (Join-Path ([IO.Path]::GetTempPath()) 'nonexistent-xyz') } catch { $threw = $true }
