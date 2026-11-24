@@ -139,19 +139,20 @@ fi
 # Only new files the installer wrote, with explicit paths (never git add -A), in three commits.
 # Hooks always run (no --no-verify). A refused commit, a hook that adds other files, or a commit
 # that is undone afterwards is reported plainly. fsmonitor is off for these git calls.
-export GIT_LITERAL_PATHSPECS=1
-g() { git -C "$TARGET" -c core.fsmonitor=false "$@"; }
-# check-ignore does not support literal pathspecs. The paths are the installer's own plain names.
-gi() { GIT_LITERAL_PATHSPECS=0 git -C "$TARGET" -c core.fsmonitor=false check-ignore "$@"; }
+# Paths get git's ":(literal)" prefix. The GIT_LITERAL_PATHSPECS variable is not used, because
+# git passes it on to the user's own hooks and it would change what their glob pathspecs match.
+g() { git -C "$TARGET" -c core.fsmonitor=false -c core.quotepath=off "$@"; }
+lit() { local p; for p in "$@"; do printf ':(literal)%s\n' "$p"; done; }
+litarr() { LIT=(); local p; for p in "$@"; do LIT+=(":(literal)$p"); done; }
 committed=0; commit_msg=""; any_commit=0
 if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   files=()
   for p in "${written[@]}"; do
-    if gi -q -- "$p" 2>/dev/null; then echo "  not committing $p (your .gitignore ignores it)"
-    elif g ls-files --error-unmatch -- "$p" >/dev/null 2>&1; then echo "  not committing $p (git already tracks that path)"
+    if g check-ignore -q -- "$p" 2>/dev/null; then echo "  not committing $p (your .gitignore ignores it)"
+    elif g ls-files --error-unmatch -- ":(literal)$p" >/dev/null 2>&1; then echo "  not committing $p (git already tracks that path)"
     else files+=("$p"); fi
   done
-  secret_re='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}'
+  secret_re='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
   hit=""
   for p in "${files[@]+"${files[@]}"}"; do
     if grep -Eq -- "$secret_re" "$TARGET/$p" 2>/dev/null; then hit="$p"; break; fi
@@ -171,7 +172,7 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
       fi
     fi
     if [ "$go" = 1 ]; then
-      ok=1; made=0; done_files=(); extra=""; err=""
+      ok=1; made=0; done_files=(); extra=""; err=""; prefix="$(g rev-parse --show-prefix 2>/dev/null)"
       for part in 1 2 3; do
         sel=()
         for p in "${files[@]}"; do
@@ -183,11 +184,14 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
           [ "$n" = "$part" ] && sel+=("$p")
         done
         [ "${#sel[@]}" -gt 0 ] || continue
-        if err="$(g add -- "${sel[@]}" 2>&1 >/dev/null && g commit -q -m "Add BC Guides harness (part $part of 3)" -- "${sel[@]}" 2>&1 >/dev/null)"; then
+        litarr "${sel[@]}"
+        if err="$(g add -- "${LIT[@]}" 2>&1 >/dev/null && g commit -q -m "Add BC Guides harness (part $part of 3)" -- "${LIT[@]}" 2>&1 >/dev/null)"; then
           made=$((made+1)); done_files+=("${sel[@]}")
-          # A hook can add other files to the commit. Compare what it holds with what we meant to commit.
-          got="$(g diff-tree --no-commit-id --name-only -r HEAD 2>/dev/null | sort)"; want="$(printf '%s\n' "${sel[@]}" | sort)"
-          [ "$got" = "$want" ] || extra="part $part"
+          # A hook can change which files the commit holds. Compare with what we meant to commit.
+          # diff-tree prints paths from the top of the repo, so the target's own prefix is added to ours.
+          got="$(g diff-tree --root --no-commit-id --name-only -r HEAD 2>/dev/null | sort)"
+          want="$(for p in "${sel[@]}"; do printf '%s%s\n' "$prefix" "$p"; done | sort)"
+          [ "$got" = "$want" ] || extra="$extra $part"
         else
           ok=0; break
         fi
@@ -199,7 +203,7 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
         [ "$c" = 1 ] || todo+=("$p")
       done
       if [ "$ok" = 0 ]; then
-        [ "${#todo[@]}" -eq 0 ] || g reset -q -- "${todo[@]}" >/dev/null 2>&1 || true
+        if [ "${#todo[@]}" -gt 0 ]; then litarr "${todo[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true; fi
         if [ "$made" -gt 0 ]; then commit_msg="Part of the commit is done and part is not. $made of 3 commits were made. Git refused the next one, so ${#todo[@]} files are in your folder and not staged. Nothing was bypassed."
         else commit_msg="Could not commit. The files are in your folder and are not staged. Nothing was bypassed."; fi
         [ -z "$err" ] || commit_msg="$commit_msg Git said: $err"
@@ -209,10 +213,10 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
         gone=0
         for p in "${files[@]}"; do g cat-file -e "HEAD:./$p" 2>/dev/null || gone=1; done
         if [ "$gone" = 1 ]; then
-          g reset -q -- "${files[@]}" >/dev/null 2>&1 || true
+          litarr "${files[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true
           commit_msg="The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
         elif [ -n "$extra" ]; then
-          commit_msg="A hook added files the installer did not write to the commit ($extra of $made commits). Review HEAD before you push."
+          commit_msg="A hook changed which files the commits hold (commit part(s):$extra of $made). Review HEAD before you push."
         else
           committed=1; echo "Committed ${#files[@]} new files in $made commit(s). Git hooks ran as normal. Your other changes were not touched."
         fi

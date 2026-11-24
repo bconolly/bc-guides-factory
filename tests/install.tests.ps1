@@ -187,6 +187,40 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $out = InstallOut $d @{ CommitAnswer = '' }
   Check 'a refusal on part 2 says part 1 is committed and shows the reason' (($out -match '1 of 3 commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
 
+  # A fresh repo with no commits: Committed, and no false hook warning
+  $d = NewDir; G $d @('init', '-q') | Out-Null; G $d @('config', 'commit.gpgsign', 'false') | Out-Null
+  $out = InstallOut $d @{ Commit = $true }
+  Check 'a fresh repo says Committed and no false hook warning' (($out -match 'Committed') -and ($out -notmatch 'A hook changed'))
+
+  # A target below the top of the repo: no false warning, the user's files untouched
+  $r = NewRepo; New-Item -ItemType Directory "$r/pkg/app" -Force | Out-Null; 'mine' | Set-Content "$r/mine.txt"
+  $out = InstallOut "$r/pkg/app" @{ Commit = $true }
+  Check 'a subfolder target commits cleanly' (($out -match 'Committed') -and ($out -notmatch 'A hook changed') -and ("$(G $r @('ls-files'))" -match 'pkg/app/\.claude/settings\.json') -and ("$(G $r @('ls-files'))" -notmatch 'mine\.txt'))
+
+  # A hook that adds the user's other files to the commit is reported
+  $d = NewRepo; 'mine' | Set-Content "$d/mine.txt"
+  Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`ngit add mine.txt" -NoNewline
+  if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  Check 'a hook that adds other files is reported, not called success' (($out -match 'A hook changed which files') -and ($out -notmatch 'Committed'))
+
+  # Hooks see the same environment as always: a glob pathspec in a hook still matches, and the variable is not left set
+  $d = NewRepo
+  Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`nif [ -n `"`$(git diff --cached --name-only -- '*.sh')`" ]; then echo 'shell scripts need review' >&2; exit 1; fi" -NoNewline
+  if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  Check 'a hook that uses a glob pathspec still refuses the commit' ($out -match 'shell scripts need review')
+  Check 'GIT_LITERAL_PATHSPECS is not left set in the session' (-not $env:GIT_LITERAL_PATHSPECS)
+
+  # -NoCommit wins over -Commit; an already tracked path is left out; ordinary words with sk- are not keys
+  $d = NewRepo; Install $d @{ Commit = $true; NoCommit = $true }
+  Check '-NoCommit wins when both are given' ((Count $d) -eq 1)
+  $d = NewRepo; New-Item -ItemType Directory "$d/docs" | Out-Null; 'old' | Set-Content "$d/docs/evals.md"; G $d @('add', '-A') | Out-Null; G $d @('commit', '-qm', 'docs') | Out-Null; Remove-Item "$d/docs/evals.md"
+  Install $d @{ CommitAnswer = '' }
+  Check 'an already tracked path is left out of the commit' (("$(G $d @('show', 'HEAD:docs/evals.md'))".Trim() -eq 'old') -and ("$(G $d @('log', '--format=%s', '-n', '3'))" -match 'BC Guides harness'))
+  $d = NewRepo; Install $d @{ Purpose = 'a risk-based-prioritisation-tool for teams'; CommitAnswer = '' }
+  Check 'a word like risk-based-... is not taken for a key' ("$(G $d @('ls-files'))" -match 'CLAUDE\.md')
+
   # Secret patterns for this project's own key types
   $d = NewRepo; Install $d @{ Purpose = 'key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123'; CommitAnswer = '' }
   Check 'an Anthropic style key stops the commit' ((Count $d) -eq 1)

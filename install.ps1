@@ -142,13 +142,15 @@ if ($setupDone -and -not $Reconfigure) {
 # Only new files the installer wrote, with explicit paths (never git add -A), in three commits.
 # Hooks always run (no --no-verify). A refused commit, a hook that adds other files, or a commit
 # that is undone afterwards is reported plainly. fsmonitor is off for these git calls.
+# Paths get git's ":(literal)" prefix. The GIT_LITERAL_PATHSPECS variable is not used, because it would
+# stay set in the user's PowerShell session and git passes it on to the user's own hooks.
 # The helper must not be called Git: PowerShell would call the function, not git.exe.
 $gitExe = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-$env:GIT_LITERAL_PATHSPECS = '1'
+function Lit($paths) { @($paths | ForEach-Object { ":(literal)$_" }) }
 # git writes progress to stderr, which would stop this script under -ErrorAction Stop in Windows PowerShell 5.1.
 function Invoke-Git([string[]]$GitArgs) {
   $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  try { $o = & $gitExe -C $Target -c core.fsmonitor=false @GitArgs 2>&1; $script:gitExit = $LASTEXITCODE; $o } finally { $ErrorActionPreference = $old }
+  try { $o = & $gitExe -C $Target -c core.fsmonitor=false -c core.quotepath=off @GitArgs 2>&1; $script:gitExit = $LASTEXITCODE; $o } finally { $ErrorActionPreference = $old }
 }
 $committed = $false; $commitMsg = ''; $inGit = $false; $anyCommit = 0
 if ((-not $NoCommit) -and $written.Count -gt 0 -and $gitExe) {
@@ -158,14 +160,14 @@ if ((-not $NoCommit) -and $written.Count -gt 0 -and $gitExe) {
 if ($inGit) {
   $files = @()
   foreach ($p in $written) {
-    # check-ignore does not support literal pathspecs. The paths are the installer's own plain names.
-    $env:GIT_LITERAL_PATHSPECS = '0'; Invoke-Git @('check-ignore', '-q', '--', $p) | Out-Null; $ignored = ($script:gitExit -eq 0); $env:GIT_LITERAL_PATHSPECS = '1'
+    # check-ignore does not accept pathspec magic. The paths are the installer's own plain names.
+    Invoke-Git @('check-ignore', '-q', '--', $p) | Out-Null; $ignored = ($script:gitExit -eq 0)
     if ($ignored) { Write-Host "  not committing $p (your .gitignore ignores it)"; continue }
-    Invoke-Git @('ls-files', '--error-unmatch', '--', $p) | Out-Null
+    Invoke-Git @('ls-files', '--error-unmatch', '--', ":(literal)$p") | Out-Null
     if ($script:gitExit -eq 0) { Write-Host "  not committing $p (git already tracks that path)"; continue }
     $files += $p
   }
-  $secretRe = '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}'
+  $secretRe = '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
   $hit = ''
   foreach ($p in $files) { if (Select-String -LiteralPath (Join-Path $Target $p) -Pattern $secretRe -CaseSensitive -Quiet) { $hit = $p; break } }
   if ($files.Count -eq 0) { }
@@ -187,27 +189,28 @@ if ($inGit) {
         if ($null -ne $ans -and $ans -match '^(|y|yes)$') { $go = $true }
       }
       if ($go) {
-        $ok = $true; $made = 0; $doneFiles = @(); $extra = ''; $err = ''
+        $ok = $true; $made = 0; $doneFiles = @(); $extra = ''; $err = ''; $prefix = ("$(Invoke-Git @('rev-parse', '--show-prefix'))").Trim()
         foreach ($part in 1, 2, 3) {
           $sel = @($files | Where-Object {
             $n = if ($_ -like '.claude/agents/*' -or $_ -like '.claude/skills/*') { 1 } elseif ($_ -like '.claude/hooks/*' -or $_ -eq '.claude/settings.json') { 2 } else { 3 }
             $n -eq $part })
           if ($sel.Count -eq 0) { continue }
-          $o1 = Invoke-Git (@('add', '--') + $sel)
+          $o1 = Invoke-Git (@('add', '--') + (Lit $sel))
           $rc = $script:gitExit; $o2 = ''
-          if ($rc -eq 0) { $o2 = Invoke-Git (@('commit', '-q', '-m', "Add BC Guides harness (part $part of 3)", '--') + $sel); $rc = $script:gitExit }
+          if ($rc -eq 0) { $o2 = Invoke-Git (@('commit', '-q', '-m', "Add BC Guides harness (part $part of 3)", '--') + (Lit $sel)); $rc = $script:gitExit }
           if ($rc -eq 0) {
             $made++; $doneFiles += $sel
-            # A hook can add other files to the commit. Compare what it holds with what we meant to commit.
-            $got = @(Invoke-Git @('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD') | ForEach-Object { "$_" } | Sort-Object)
-            $want = @($sel | Sort-Object)
-            if (($got -join '|') -ne ($want -join '|')) { $extra = "part $part" }
+            # A hook can change which files the commit holds. Compare with what we meant to commit.
+            # diff-tree prints paths from the top of the repo, so the target's own prefix is added to ours.
+            $got = @(Invoke-Git @('diff-tree', '--root', '--no-commit-id', '--name-only', '-r', 'HEAD') | Where-Object { $_ -is [string] } | Sort-Object)
+            $want = @($sel | ForEach-Object { "$prefix$_" } | Sort-Object)
+            if (($got -join '|') -ne ($want -join '|')) { $extra += " $part" }
           } else { $ok = $false; $err = ((@($o1) + @($o2)) | ForEach-Object { "$_" }) -join ' '; break }
         }
         $anyCommit = $made
         $todo = @($files | Where-Object { $doneFiles -notcontains $_ })
         if (-not $ok) {
-          if ($todo.Count -gt 0) { Invoke-Git (@('reset', '-q', '--') + $todo) | Out-Null }
+          if ($todo.Count -gt 0) { Invoke-Git (@('reset', '-q', '--') + (Lit $todo)) | Out-Null }
           if ($made -gt 0) { $commitMsg = "Part of the commit is done and part is not. $made of 3 commits were made. Git refused the next one, so $($todo.Count) files are in your folder and not staged. Nothing was bypassed." }
           else { $commitMsg = 'Could not commit. The files are in your folder and are not staged. Nothing was bypassed.' }
           if ($err) { $commitMsg += " Git said: $err" }
@@ -217,9 +220,9 @@ if ($inGit) {
           $gone = $false
           foreach ($p in $files) { Invoke-Git @('cat-file', '-e', "HEAD:./$p") | Out-Null; if ($script:gitExit -ne 0) { $gone = $true } }
           if ($gone) {
-            Invoke-Git (@('reset', '-q', '--') + $files) | Out-Null
+            Invoke-Git (@('reset', '-q', '--') + (Lit $files)) | Out-Null
             $commitMsg = "The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
-          } elseif ($extra) { $commitMsg = "A hook added files the installer did not write to the commit ($extra of $made commits). Review HEAD before you push." }
+          } elseif ($extra) { $commitMsg = "A hook changed which files the commits hold (commit part(s):$extra of $made). Review HEAD before you push." }
           else { $committed = $true; Write-Host "Committed $($files.Count) new files in $made commit(s). Git hooks ran as normal. Your other changes were not touched." }
         }
       }

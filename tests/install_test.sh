@@ -211,7 +211,7 @@ check "a refusal on part 2 says part 1 is committed and shows git's reason" "pri
 # A hook that adds the user's other files to the commit is reported
 d=$(repo); echo mine > "$d/mine.txt"; printf '#!/bin/sh\ngit add mine.txt\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
 out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
-check "a hook that adds other files is reported, not called success" "printf '%s' \"\$out\" | grep -q 'A hook added files' && ! printf '%s' \"\$out\" | grep -q '^Committed'"
+check "a hook that adds other files is reported, not called success" "printf '%s' \"\$out\" | grep -q 'A hook changed which files' && ! printf '%s' \"\$out\" | grep -q '^Committed'"
 
 # Secret patterns for this project's own key types
 d=$(repo); printf 'A\nkey sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123\n\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
@@ -222,7 +222,23 @@ check "a fine-grained GitHub token stops the commit" "[ \"\$(git -C $d rev-list 
 # A new repo with no commits yet
 d=$(new); git init -q "$d"; git -C "$d" config commit.gpgsign false
 printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" --commit "$(d2=$(new); git init -q "$d2"; git -C "$d2" config commit.gpgsign false; printf '%s' "$d2")" 2>&1)
 check "a repo with no commits yet gets the commits" "git -C $d ls-files | grep -q '^.claude/settings.json$'"
+check "a fresh repo says Committed and no false hook warning" "printf '%s' \"\$out\" | grep -q '^Committed' && ! printf '%s' \"\$out\" | grep -q 'A hook changed'"
+
+# A target below the top of the repo: no false warning, user's files untouched, glob hooks still run
+r=$(repo); mkdir -p "$r/pkg/app"; echo mine > "$r/mine.txt"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" --commit "$r/pkg/app" 2>&1)
+check "a subfolder target commits cleanly with no false hook warning" "printf '%s' \"\$out\" | grep -q '^Committed' && ! printf '%s' \"\$out\" | grep -q 'A hook changed' && git -C $r ls-files | grep -q '^pkg/app/.claude/settings.json$' && ! git -C $r ls-files | grep -q '^mine.txt$'"
+
+# Hooks must see the same environment as always: a glob pathspec in a hook still matches
+d=$(repo); printf '#!/bin/sh\nif [ -n "$(git diff --cached --name-only -- "*.sh")" ]; then echo "shell scripts need review" >&2; exit 1; fi\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a hook that uses a glob pathspec still refuses the commit" "printf '%s' \"\$out\" | grep -q 'shell scripts need review' && ! git -C $d ls-files | grep -q 'plan-gate.sh'"
+
+# Ordinary words with sk- in them do not look like keys
+d=$(repo); printf 'A\na risk-based-prioritisation-tool for teams\n\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "a word like risk-based-... is not taken for a key" "git -C $d ls-files | grep -q '^CLAUDE.md$'"
 
 # A path the user deleted from a tracked file and has not committed is not rewritten or committed
 d=$(repo); mkdir -p "$d/docs"; echo old > "$d/docs/evals.md"; git -C "$d" add -A; git -C "$d" commit -qm docs; rm "$d/docs/evals.md"
