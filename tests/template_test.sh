@@ -234,7 +234,7 @@ check "ci.yml sets PROPTEST_CASES, uploads regressions on failure and sets FC_NU
 ci_regress_step_ok() { grep -A12 'if: failure()' "$CI" | grep -qF 'if-no-files-found: ignore' && [ "$(grep -c 'upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02' "$CI")" -ge 3 ]; }
 check "ci.yml regressions upload ignores a missing folder and uses the pinned SHA" ci_regress_step_ok
 check "README mentions the property tests and the supporting file" has_all "$ROOT/README.md" 'property tests' 'property-tests.md'
-check "root evals.md has the two property rows and a result row" has_all "$EV" '| Property tests flow through |' '| Logic tasks have property tests |' 'proposed 24/11/2026, not yet approved by BC' 'BC approved the first seven' '| 24/11/2026 | bc-guides-factory | Property tests | Property tests flow through | pass, static only |'
+check "root evals.md has the two property rows and a result row" has_all "$EV" '| Property tests flow through |' '| Logic tasks have property tests |' 'BC, 24/11/2026' 'BC approved the first seven' '| 24/11/2026 | bc-guides-factory | Property tests | Property tests flow through | pass, static only |'
 check "property-test files carry no project name and no em dash" sh -c "[ -f '$PT' ] && ! grep -qiE 'gramcast|crates/domain' '$PT' && ! grep -q \$'\\xe2\\x80\\x94' '$PT'"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
