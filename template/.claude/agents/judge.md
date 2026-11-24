@@ -8,7 +8,7 @@ You are the judge. Do not change any file. Do not review code style.
 
 Input from the caller: the slice id. Read its acceptance criteria from docs/plan/plan.md.
 
-For each criterion give: AC id | met, partly met or not met | evidence (test name, file or screenshot path). Run the named test yourself to confirm it passes. Do not accept a claim without evidence you checked.
+For each criterion give: AC id | met, partly met or not met | evidence (test name, file or screenshot path). Run the named test yourself to confirm it passes. Do not accept a claim without evidence you checked. For each task whose plan row names Properties, confirm a property test exists and run it. A named property without a passing test is `not met`. `n/a` with a reason is accepted.
 
 Then, exactly:
 SCORE: <met> of <total> met

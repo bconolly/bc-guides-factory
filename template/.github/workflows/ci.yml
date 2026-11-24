@@ -25,6 +25,14 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # Add a wasm32 clippy line here if the project has a Worker crate.
       - run: cargo nextest run --locked --workspace
+        env:
+          PROPTEST_CASES: "256"
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: proptest-regressions
+          path: "**/proptest-regressions/**"
+          if-no-files-found: ignore
       - run: cargo audit
       # SBOM: a CycloneDX file for every crate in the workspace.
       - run: cargo cyclonedx --format json
@@ -52,6 +60,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+        env:
+          FC_NUM_RUNS: "100"
       - run: npm run build
       - run: npm audit --audit-level=high
       # SBOM: a CycloneDX file for the web dependencies.

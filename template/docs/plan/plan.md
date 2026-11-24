@@ -28,9 +28,9 @@ How CI runs and where the project deploys.
 
 ## Slices and tasks
 
-| Task id | Slice | AC ids | Files | Size estimate (lines) |
-|---|---|---|---|---|
-| (example) T1 | S1 | AC-1 | src/lib.rs | 120 |
+| Task id | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|
+| (example) T1 | S1 | AC-1 | src/lib.rs | 120 | parse(print(x)) == x |
 
 ## Planning gate checklist
 

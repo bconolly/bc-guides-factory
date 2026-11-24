@@ -6,6 +6,7 @@ Built with the "Beyond vibe coding" workflow. The build plan for this project is
 - Quality and security of the code come ahead of prose. Be efficient.
 - Interview first, then an approved plan, then code. Write no code until the owner approves the plan.
 - Red/green TDD: write a failing test, make it pass, then refactor.
+- Write property tests for pure logic, parsers, serialisation and state transitions, beside the example tests: Rust `proptest`, TypeScript and JavaScript `fast-check`. Details are in the `tdd` skill. Skip with a stated reason when a task has no such logic.
 - Commits of 400 lines or fewer. Methods under 100 lines.
 - Linter on every edit, task tests on every task, all tests when a slice is done. Default Rust stack:
   `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace`.
