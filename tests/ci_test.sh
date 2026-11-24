@@ -46,4 +46,14 @@ git merge -q --no-ff side -m "merge side" 2>/dev/null
 check "skips merge commits (600 lines in the merge, 300 per commit)" bash "$S" "$BASE2" HEAD
 check "fails without arguments" bash -c "! bash '$S'"
 
+# Vendored security-audit skill is excluded; the same size elsewhere still fails.
+git reset -q --hard "$BASE"
+mkdir -p .claude/skills/security-audit && lines 900 > .claude/skills/security-audit/validate.cjs; git add -A; git commit -qm "vendored 900 lines"
+check "ignores the vendored security-audit skill" bash "$S" "$BASE" HEAD
+lines 401 > other.txt; git add -A; git commit -qm "401 elsewhere"
+check "still fails 401 lines outside the vendored skill" bash -c "! bash '$S' '$BASE' HEAD"
+git reset -q --hard "$BASE"
+mkdir -p .claude/skills && lines 401 > .claude/skills/other.md; git add -A; git commit -qm "401 in another skill"
+check "only the security-audit folder is excluded" bash -c "! bash '$S' '$BASE' HEAD"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

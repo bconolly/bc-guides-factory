@@ -81,4 +81,8 @@ if ($harness -or -not (Test-Path -LiteralPath $claude)) {
   Add-Content -LiteralPath $claude -Value $block
   Write-Host 'Recorded answers in CLAUDE.md.'
 }
+if ((Test-Path -LiteralPath (Join-Path $Target '.git')) -and $copied -gt 0) {
+  Write-Host 'Commit the new harness files before you start Claude Code (git add -A; git commit). Some setups refuse to dispatch agents over an uncommitted tree.'
+  Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so split a large first commit, for example .claude/ first and the rest second.'
+}
 Write-Host 'Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet.'

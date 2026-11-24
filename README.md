@@ -86,6 +86,8 @@ The models are set in each agent's frontmatter. Keep the reviewers on a differen
 
 `.claude/settings.json` runs `.claude/hooks/plan-gate.sh` before every `Edit` or `Write`. Until `docs/plan/APPROVED` exists it refuses edits outside `docs/` and `.claude/`. The `plan-approval` skill writes that file with a Bash command, only after you say yes, so you see and allow the command. The gate refuses `Edit` and `Write` on the marker, on `.claude/hooks/` and on `.claude/settings*.json`, before and after approval. The settings also deny reading `.env`, `.env.*` and `.dev.vars`.
 
+Before approval, the gate also refuses edits to files outside `docs/` and `.claude/` that the installer put there, such as `.github/scripts/check-commit-size.sh` or `rust-toolchain.toml`. That is intended. If one of them needs a change before the plan exists, make the change by hand outside Claude, or add it to the plan as a task and let the `developer` make it after approval. Do not work around the gate. The gate always protects `.claude/hooks/` and `.claude/settings*.json`, so those are hand edits only.
+
 Limits, stated plainly:
 - A `Bash` command can still write files past the gate, including the marker. That is why the marker is written through a Bash command you approve. `NotebookEdit` is not covered by the matcher. Whether a `MultiEdit` tool exists in your Claude Code version is not verified here.
 - The hook sets `onFailure` to `block`, so if the script is missing or `bash` cannot start it, the edit is blocked instead of allowed. The hooks docs say this field needs Claude Code v2.1.295 or later. On an older version the gate fails open.

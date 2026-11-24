@@ -60,4 +60,8 @@ if [ -f "$TARGET/CLAUDE.harness.md" ] || [ ! -f "$TARGET/CLAUDE.md" ]; then
 elif ! grep -q '^## Project$' "$TARGET/CLAUDE.md"; then
   printf '%s\n' "$block" >> "$TARGET/CLAUDE.md"; echo "Recorded answers in CLAUDE.md."
 fi
+if [ -d "$TARGET/.git" ] && [ "$copied" -gt 0 ]; then
+  echo "Commit the new harness files before you start Claude Code (git add -A && git commit). Some setups refuse to dispatch agents over an uncommitted tree."
+  echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so split a large first commit, for example .claude/ first and the rest second."
+fi
 echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."
