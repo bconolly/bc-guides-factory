@@ -40,7 +40,17 @@ Check 'saves template as CLAUDE.harness.md' (Test-Path "$d/CLAUDE.harness.md")
 $d = NewDir; New-Item -ItemType Directory "$d/.claude/agents" -Force | Out-Null; 'custom' | Set-Content "$d/.claude/agents/developer.md"; Install $d
 Check 'keeps existing agent file' ((Get-Content "$d/.claude/agents/developer.md" -Raw).Trim() -eq 'custom')
 
-# 5. Missing target dir is rejected
+# 5. Git repo: tells the user to commit the new files first; no git, no note
+function InstallOut($d) {
+  $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' }
+  (& (Join-Path $Root 'install.ps1') @a 6>&1 | Out-String)
+}
+$d = NewDir; New-Item -ItemType Directory "$d/.git" | Out-Null
+Check 'tells a git user to commit first' ((InstallOut $d) -match 'Commit the new harness files')
+$d = NewDir
+Check 'no commit note without git' (-not ((InstallOut $d) -match 'Commit the new harness files'))
+
+# 6. Missing target dir is rejected
 $threw = $false; try { Install (Join-Path ([IO.Path]::GetTempPath()) 'nonexistent-xyz') } catch { $threw = $true }
 Check 'rejects missing dir' $threw
 

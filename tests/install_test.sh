@@ -39,7 +39,20 @@ d=$(new); mkdir -p "$d/.claude/agents"; echo "custom" > "$d/.claude/agents/devel
 printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 check "keeps existing agent file" "[ \"\$(cat $d/.claude/agents/developer.md)\" = custom ]"
 
-# 5. Missing target dir is rejected
+# 5. Git repo: tells the user to commit the new files first; no git, no note
+d=$(new); git init -q "$d"
+out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "tells a git user to commit first" "printf '%s' \"\$out\" | grep -q 'Commit the new harness files'"
+d=$(new)
+out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "no commit note without git" "! printf '%s' \"\$out\" | grep -q 'Commit the new harness files'"
+
+# A .git file (worktree or submodule) counts as a git repo
+d=$(new); echo "gitdir: /elsewhere" > "$d/.git"
+out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "treats a .git file as a git repo" "printf '%s' \"\$out\" | grep -q 'Commit the new harness files'"
+
+# 6. Missing target dir is rejected
 check "rejects missing dir" "! bash $ROOT/install.sh /nonexistent/xyz </dev/null >/dev/null 2>&1"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

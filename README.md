@@ -84,7 +84,9 @@ The models are set in each agent's frontmatter. Keep the reviewers on a differen
 
 ## Plan gate and its limits
 
-`.claude/settings.json` runs `.claude/hooks/plan-gate.sh` before every `Edit` or `Write`. Until `docs/plan/APPROVED` exists it refuses edits outside `docs/` and `.claude/`. The `plan-approval` skill writes that file with a Bash command, only after you say yes, so you see and allow the command. The gate refuses `Edit` and `Write` on the marker, on `.claude/hooks/` and on `.claude/settings*.json`, before and after approval. The settings also deny reading `.env`, `.env.*` and `.dev.vars`.
+`.claude/settings.json` runs `.claude/hooks/plan-gate.sh` before every `Edit` or `Write`. Until `docs/plan/APPROVED` exists it allows only plain ASCII file names under `docs/plan/`, with no symbolic link on the way, and refuses everything else. After approval it allows everything except the marker and `.claude/` (agents, skills, hooks and settings), which are always refused. The `plan-approval` skill writes the marker with a Bash command, only after you say yes, so you see and allow the command. The settings also deny reading `.env`, `.env.*` and `.dev.vars`.
+
+Before approval, the gate refuses edits to everything outside `docs/plan/`, including `docs/` files such as `docs/evals.md` and files the installer put elsewhere, such as `.github/scripts/check-commit-size.sh` or `rust-toolchain.toml`. That is intended. If one of them needs a change before the plan exists, make the change by hand outside Claude, or add it to the plan as a task and let the `developer` make it after approval. Do not work around the gate.
 
 Limits, stated plainly:
 - A `Bash` command can still write files past the gate, including the marker. That is why the marker is written through a Bash command you approve. `NotebookEdit` is not covered by the matcher. Whether a `MultiEdit` tool exists in your Claude Code version is not verified here.
@@ -93,9 +95,9 @@ Limits, stated plainly:
 - The hook needs `jq`. Without it the gate denies every edit, including in `docs/`, and says why.
 - If a project already has `.claude/settings.json`, the installer keeps yours and the gate is not installed. Merge the `hooks` and `permissions` blocks by hand.
 - Windows: the hooks docs say hooks run in Git Bash, or in PowerShell when Git Bash is not installed. The script is bash, so install Git for Windows. Without it the gate cannot run and, because of `onFailure`, edits are blocked. The script handles Windows style paths, tested with sample payloads only. It has not been run on Windows here.
-- Because the gate protects `.claude/hooks/` and `.claude/settings*.json` for good, you edit those files by hand, not through Claude.
-- The gate checks paths as text and lowercases ASCII only. Whether macOS or Windows file systems can reach a protected file through a Unicode lookalike name or a different path to the same folder has not been checked.
-- The gate checks paths as text. A symbolic link inside `docs/` that points elsewhere would get past it. Creating one needs Bash, which is already listed above.
+- Because the gate protects all of `.claude/` for good, you edit agents, skills, hooks and settings by hand, not through Claude.
+- Names are compared as text with ASCII case folding only, and also by identity (same device and inode) with the real `.claude/` folder and marker, so a hard link or a case or Unicode variant that the file system maps to the same file is refused. The identity check was tested with symbolic and hard links on Linux. It was not run on a case-insensitive file system (macOS, Windows), so the Unicode case-folding part is argued from the design, not shown there.
+- The gate refuses any path that goes through a symbolic link, before and after approval, and any path not written under the project folder as Claude Code gives it (a relative path, or the project reached through an alias, is refused). So to edit a file through a link, use its real path. Hard links to `.claude/` files are refused. Before approval a hard linked file in `docs/plan/` is refused too. Creating a link needs Bash, which is already listed above. There is no PowerShell version of the gate. On Windows the same bash script runs in Git Bash. Whether Claude Code's `Write` follows a link at the last part of a path was not checked, so links are refused either way.
 
 ## Where each stage of the guide lives
 

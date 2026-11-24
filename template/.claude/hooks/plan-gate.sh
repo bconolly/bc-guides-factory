@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# PreToolUse hook for Edit and Write. Refuses edits outside docs/ and .claude/
-# until docs/plan/APPROVED exists. Fails closed: bad input or a missing jq is a deny.
+# PreToolUse hook for Edit and Write. Before docs/plan/APPROVED exists it allows only
+# plain ASCII paths under docs/plan/, with no symlinks on the way. After approval it
+# allows everything except the marker and .claude/ (agents, skills, hooks, settings).
+# Fails closed: bad input or a missing jq is a deny.
 # Needs jq. Limits: a Bash command can still write files past this gate.
+# ASCII only for text comparisons: names are compared byte by byte, never with Unicode case rules.
+export LC_ALL=C
 
 deny() {
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"
@@ -36,23 +40,51 @@ root=$(norm "$CLAUDE_PROJECT_DIR")
 # a part ending in a dot or space (Windows trims these), a second colon (alternate data
 # stream), a ~ (Windows 8.3 short names) and the \\?\ prefix. Doubled slashes and /./ were already removed by norm.
 case "$file" in
-  *"/../"*|*"/.."|*[.\ ]/*|*[.\ ]|?*:*:*|*"/?/"*|*"~"*) deny "Plan gate refuses paths that are not in plain form." ;;
+  *"/../"*|*"/.."|*[.\ ]/*|*[.\ ]|?*:*:*|*"/?/"*|*"~"*|*[[:cntrl:]]*) deny "Plan gate refuses paths that are not in plain form." ;;
 esac
 
-# Protected before and after approval, compared without regard to case: the marker
-# and the gate itself. The marker is written by the owner approving through Bash, never by Edit or Write.
-lower=$(printf '%s' "$file" | tr 'A-Z' 'a-z')
-lroot=$(printf '%s' "$root" | tr 'A-Z' 'a-z')
-case "$lower" in
-  "$lroot"/docs/plan/approved|"$lroot"/.claude/hooks/*|"$lroot"/.claude/settings*.json)
-    deny "Plan gate files are protected. The owner approves with the plan-approval skill." ;;
-esac
+# Protected before and after approval: the approval marker and everything under .claude/
+# (agents, skills, hooks, settings). The owner changes these by hand, and approves with
+# the plan-approval skill (a Bash command), never through Edit or Write.
+# Three checks, because a name can reach the same file in more than one way:
+# 1. the path as text, compared without regard to ASCII case;
+# 2. each folder on the way, and the file, compared with the real ones by identity (same
+#    device and inode), which catches symlinks, hard links and a file system that folds
+#    case or Unicode in its own way;
+# 3. before approval only, the allow-list below, which accepts nothing but plain ASCII names.
+inside=0; rel=""
+case "$file" in "$root"/*) inside=1; rel=${file#"$root"/} ;; esac
+protected=0; haslink=0
+if [ "$inside" = 1 ]; then
+  lrel=$(printf '%s' "$rel" | tr 'A-Z' 'a-z')
+  case "$lrel" in .claude|.claude/*|docs/plan/approved) protected=1 ;; esac
+  same() { [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]; }
+  p="$root"
+  IFS=/ read -r -a parts <<< "$rel"
+  for c in "${parts[@]}"; do
+    p="$p/$c"
+    same "$p" "$root/.claude" && protected=1
+    [ -L "$p" ] && haslink=1
+  done
+  same "$file" "$root/docs/plan/APPROVED" && protected=1
+  # A symlink or hard link to any file under .claude/ is the same file.
+  if [ -e "$file" ] && [ -d "$root/.claude" ] && [ -n "$(find "$root/.claude" -type f -samefile "$file" -print -quit 2>/dev/null)" ]; then protected=1; fi
+fi
+[ "$protected" = 0 ] || deny "Plan gate files are protected. Edit .claude/ by hand. The owner approves with the plan-approval skill."
 
-# Approved: allow everything else.
-[ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && exit 0
+# Before and after approval: only paths written under the project folder as given by Claude Code,
+# and none through a symbolic link, because a link can lead into .claude/ (also a new or dangling one).
+[ "$inside" = 1 ] || deny "Plan gate allows only paths inside the project folder."
+[ "$haslink" = 0 ] || deny "Plan gate refuses paths through symbolic links. Edit the real path."
 
-# Not approved: allow only docs/ and .claude/ inside the project, (.. segments were refused above).
-case "$file" in
-  "$root"/docs/*|"$root"/.claude/*) exit 0 ;;
-esac
+# Approved (a real file, not a link or folder): allow everything else.
+if [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && [ ! -L "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ]; then exit 0; fi
+
+# Not approved: allow only docs/plan/ with plain ASCII names.
+# (.. segments were refused above.)
+# A file with more than one hard link is refused too, because the other name may be a source file.
+re='^[A-Za-z0-9._ /@+-]+$'
+if [[ "$lrel" == docs/plan/?* ]] && [[ "$rel" =~ $re ]]; then
+  [ ! -e "$file" ] || [ -z "$(find "$file" -prune -links +1 2>/dev/null)" ] && exit 0
+fi
 deny "Plan not approved. Run the plan-approval skill."

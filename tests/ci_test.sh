@@ -46,4 +46,27 @@ git merge -q --no-ff side -m "merge side" 2>/dev/null
 check "skips merge commits (600 lines in the merge, 300 per commit)" bash "$S" "$BASE2" HEAD
 check "fails without arguments" bash -c "! bash '$S'"
 
+# Vendored security-audit skill is excluded; the same size elsewhere still fails.
+git reset -q --hard "$BASE"
+mkdir -p .claude/skills/security-audit && lines 900 > .claude/skills/security-audit/validate.cjs; git add -A; git commit -qm "vendored 900 lines"
+check "ignores the vendored security-audit skill" bash "$S" "$BASE" HEAD
+lines 401 > other.txt; git add -A; git commit -qm "401 elsewhere"
+check "still fails 401 lines outside the vendored skill" bash -c "! bash '$S' '$BASE' HEAD"
+git reset -q --hard "$BASE"
+mkdir -p .claude/skills && lines 401 > .claude/skills/other.md; git add -A; git commit -qm "401 in another skill"
+check "only the security-audit folder is excluded" bash -c "! bash '$S' '$BASE' HEAD"
+
+# Running from a subfolder must still count files at the repo root.
+git reset -q --hard "$BASE"
+mkdir -p sub; lines 500 > root-big.txt; git add -A; git commit -qm "500 at root"
+check "counts the whole repo when run from a subfolder" bash -c "cd sub && ! bash '$S' '$BASE' HEAD"
+
+# The installer's advice: the template in three commits must pass this check.
+git reset -q --hard "$BASE"
+cp -R "$ROOT/template/." . && rm -rf .claude/skills/security-audit && cp -R "$ROOT/template/.claude/skills/security-audit" .claude/skills/
+git add .claude/agents .claude/skills; git commit -qm "agents and skills"
+git add .claude/hooks .claude/settings.json; git commit -qm "hooks and settings"
+git add -A; git commit -qm "rest"
+check "the installer's three-part first commit passes the size check" bash "$S" "$BASE" HEAD
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
