@@ -14,6 +14,7 @@ function Install($d, $extra = @{}) {
 $d = NewDir; Install $d
 Check 'copies agents' (Test-Path "$d/.claude/agents/developer.md")
 Check 'copies security skill' (Test-Path "$d/.claude/skills/security-audit/SKILL.md")
+Check 'copies steward skill' (Test-Path "$d/.claude/skills/steward/SKILL.md")
 $sec = "$d/docs/plan/security.md"
 $secText = if (Test-Path $sec) { Get-Content $sec -Raw } else { '' }
 Check 'copies STRIDE and security questions' (($secText -match '(?m)^## Authentication') -and ($secText -match '(?m)^## Authorisation') -and ($secText -match '(?m)^## Roles'))

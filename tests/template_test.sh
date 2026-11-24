@@ -108,4 +108,20 @@ check "stage TDD build has a component" stage_has_components .claude/skills/tdd/
 check "stage review and judge has a component" stage_has_components .claude/skills/build-slice/SKILL.md .claude/agents/code-reviewer.md .claude/agents/security-reviewer.md .claude/agents/judge.md .claude/hooks/review-check.sh
 check "stage things you cannot take back has a component" stage_has_components .claude/settings.json CLAUDE.md
 
+# Optional last stage: /steward reads this file (docs: code.claude.com/docs/en/ship-command).
+S="$T/.claude/skills/steward/SKILL.md"
+steward_has_rules() { local w; [ -f "$S" ] || return 1; for w in "three" "ask the owner" "weaken, skip or delete a test" "commit to revert" "Never merge" "approve" "auto-merge" "force-push" "secret" ".dev.vars" ".claude/" ".github/workflows/" "400 lines" "no new dependency" "Fix only what" "reply" "Unproven"; do grep -qi -- "$w" "$S" || { echo "missing: $w"; return 1; }; done; }
+steward_no_install_lines() { [ -f "$S" ] || return 1; ! grep -qiE 'npm install|curl|wget|pip install|cargo install' "$S"; }
+check "steward skill exists" test -f "$S"
+check "steward skill is 60 lines or fewer" sh -c "[ -f '$S' ] && [ \"\$(wc -l < '$S')\" -le 60 ]"
+check "steward skill is named steward" test "$(fm "$S" name)" = steward
+check "steward skill has a description" has_fm "$S" description
+check "steward skill contains each rule" steward_has_rules
+check "steward skill has no install or download lines" steward_no_install_lines
+check "steward skill passes the skill check" skill_ok "$S" steward
+check "build-slice points the owner to /steward" grep -q '/steward' "$T/.claude/skills/build-slice/SKILL.md"
+R="$ROOT/README.md"
+check "README stage table has the /steward row" grep -q 'After the pull request (optional).*`/steward`' "$R"
+check "README has the Unproven line" grep -qF 'Unproven: we have not yet run `/steward` with this file. The three-push stop is a request to Claude, not a control.' "$R"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
