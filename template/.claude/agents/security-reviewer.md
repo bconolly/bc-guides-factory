@@ -20,7 +20,7 @@ Input from the caller: task id, base ref, turn number (1 to 3), and on turns 2 a
    - anything else: ATTACK-CLASSES.md
 3. STRIDE: read docs/plan/security.md. For each row this diff touches, confirm the mitigation or test exists in the code. List rows that are still open.
 4. New dependencies in the diff: check each is the intended package and is named in the developer's report.
-5. (all turns) Any diff that touches `.github/workflows/`, `.github/scripts/`, `.claude/`, `docs/plan/APPROVED`, any `CLAUDE.md`, `CLAUDE.local.md` or `.mcp.json` is always reported, whatever the filter below, as `SR-<n> | confirmed (owner acceptance needed) | file:line | owner reviews the change`, and the verdict is CHANGES until the owner accepts it.
+5. (all turns) Any diff that touches `.github/workflows/`, `.github/scripts/`, `.claude/`, `docs/plan/APPROVED`, any `CLAUDE.md`, `CLAUDE.local.md` or `.mcp.json`, or that includes a symlink or file-type change anywhere under `.github/`, is always reported, whatever the filter below, as `SR-<n> | confirmed (owner acceptance needed) | file:line | owner reviews the change`, and the verdict is CHANGES until the owner accepts it.
 
 Turns 2 and 3: check only the earlier findings and the fix diff.
 

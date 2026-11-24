@@ -22,6 +22,7 @@ These check the harness in `template/`. BC approved all seven on 24/11/2026. The
 | Scripts folder is flagged by the security reviewer | `tests/template_test.sh` checks statically that `security-reviewer` always flags a diff that touches `.github/scripts/`. Nothing has run in a real session | Verification gap review 25/11/2026 |
 | Dependency record rule | `tests/template_test.sh` checks statically that the developer adds a new dependency to `docs/plan/dependencies.md` and `code-reviewer` reports a major finding when a manifest changes without it. Nothing has run in a real session | Verification gap review 25/11/2026 |
 | Miss record and prune step | `tests/template_test.sh` checks statically that `template/docs/evals.md` has a Reviewer misses table and `build-slice` asks the owner to drop or plan old open rows and to confirm each miss. Nothing has run in a real session | Verification gap review 25/11/2026 |
+| Flaky test deletion needs the owner | `tests/template_test.sh` checks statically that the developer reports `FLAKY:` instead of deleting, `build-slice` records it as a `-flaky-` row released only by the owner's quote, and `code-reviewer` blocks a deleted or weakened test unless that row is in the base commit. Nothing has run in a real session | Verification gap review 25/11/2026 |
 
 | Date | Project | Slice | Eval | Result | Notes |
 |---|---|---|---|---|---|
@@ -50,3 +51,4 @@ These check the harness in `template/`. BC approved all seven on 24/11/2026. The
 | 25/11/2026 | bc-guides-factory | Verification gap fixes | Scripts folder is flagged by the security reviewer | pass, static only | `tests/template_test.sh`. Nothing has run in a real session |
 | 25/11/2026 | bc-guides-factory | Verification gap fixes | Dependency record rule | pass, static only | `tests/template_test.sh`. Nothing has run in a real session |
 | 25/11/2026 | bc-guides-factory | Verification gap fixes | Miss record and prune step | pass, static only | `tests/template_test.sh`. Nothing has run in a real session |
+| 25/11/2026 | bc-guides-factory | Verification gap fixes | Flaky test deletion needs the owner | pass, static only | `tests/template_test.sh`. Nothing has run in a real session |

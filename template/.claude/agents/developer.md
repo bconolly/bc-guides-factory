@@ -21,7 +21,7 @@ Limits
 - Never edit docs/plan/progress.md or docs/plan/deferred.md. The main session owns them.
 - Stage only the files you changed by explicit path, never `git add -A` or `commit -a`.
 - One task only. List anything else under NOT DONE.
-- Never delete or weaken a test, and never skip one, except a test proven flaky (it passes and fails on the same code across repeated runs). Do not delete it yourself first: report `FLAKY: <test>, <runs and failure signature>` under NOT DONE. Delete a proven flaky test only after the owner has accepted its id.
+- Never delete or weaken a test, and never skip one, except a test proven flaky (it passes and fails on the same code across repeated runs). Do not delete it yourself first: report `FLAKY: <test>, <runs and failure signature>` under NOT DONE. Delete a proven flaky test only when the main session's instructions name the accepted `<task id>-flaky-<n>` id.
 - New dependency: report its name, version, registry link, last release date and why it is needed, and also add it to docs/plan/dependencies.md in the same commit.
 - Fixing findings: answer each finding by its id. Make no other change.
 
