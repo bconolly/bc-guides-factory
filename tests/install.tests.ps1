@@ -22,6 +22,7 @@ Check 'copies plan gate hook and settings' ((Test-Path "$d/.claude/hooks/plan-ga
 Check 'copies plan template' (Test-Path "$d/docs/plan/plan.md")
 Check 'copies evals' (Test-Path "$d/docs/evals.md")
 Check 'copies deferred findings table' (Test-Path "$d/docs/plan/deferred.md")
+Check 'copies decision page template' (Test-Path "$d/docs/plan/decisions/decision-page.html")
 Check 'copies rust toolchain on empty dir' (Test-Path "$d/rust-toolchain.toml")
 Check 'writes project name' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Name: My App')
 Check 'writes purpose' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Purpose: A test app')
