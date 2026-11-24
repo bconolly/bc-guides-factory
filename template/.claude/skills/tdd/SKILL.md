@@ -12,7 +12,7 @@ The developer always works test first. Each change is small, proven and checked.
 2. Green: write just enough code to make it pass. Run the test again.
 3. Properties: when the task row names Properties, write one property test per property. Run it red first where possible and keep the failing line. See `property-tests.md` in this folder.
 4. Refactor: tidy up while the tests are green, then repeat from step 1.
-5. Never weaken, skip or delete a test to get green.
+5. Never delete or weaken a test, and never skip one, except a test proven flaky (it passes and fails on the same code across repeated runs). Do not delete it yourself first: report `FLAKY: <test>, <runs and failure signature>` under NOT DONE. Delete only when the main session's instructions name the accepted `<task id>-flaky-<n>` id.
 6. Integration test: write one when the task crosses a port or a tier.
 7. End-to-end test and screenshot: write them when the task changes a screen.
 8. Keep a commit to 400 lines or fewer, and a method under 100 lines.

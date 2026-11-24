@@ -114,7 +114,7 @@ check "build-slice confirms at session start for building rows and recorded acce
 check "build-slice validates the base before use and never substitutes (item 3)" has_all "$bs" '`<base>` is the `base: <sha>` from the row' 'exactly 40 hex characters before the first command that uses it' 'no `base:` or it is not 40 hex, stop and tell the owner' 'Never substitute HEAD or another ref'
 check "build-slice owner acceptance names every open blocker, major and security id (item 4)" has_all "$bs" 'names EVERY open blocker, major and confirmed security finding id of that task' 'list the uncovered ids back to the owner and do not set `done`'
 check "build-slice defers needs_validation items (item 5)" has_all "$bs" '`needs_validation` item (with its missing fact)'
-check "build-slice commits the slice acceptance and evals row (item 6)" has_all "$bs" 'git add -- docs/plan/progress.md docs/evals.md && git commit -m "docs: progress slice <slice id>" -- docs/plan/progress.md docs/evals.md' 'After an acceptance, run the same commit as in step 5'
+check "build-slice commits the slice acceptance and evals row (item 6)" has_all "$bs" 'git add -- docs/plan/progress.md docs/plan/deferred.md docs/evals.md && git commit -m "docs: progress slice <slice id>" -- docs/plan/progress.md docs/plan/deferred.md docs/evals.md' 'After an acceptance, run the same commit as in step 5'
 check "build-slice checks ids before they go into a command (item 7)" has_all "$bs" '`<task id>` and `<slice id>` match `^[A-Za-z0-9._-]+$`'
 check "build-slice dropped by owner needs the owner message, ids and quote (item 8)" has_all "$bs" "Only the owner's own message in this session can set \`dropped by owner\`, with the ids named and the \`msg:" 'quote'
 check "build-slice states its limit honestly" has_all "$bs" 'cannot stop a developer with Bash and write access to `.git` from changing the record' 'the owner reviews the record at resume and at the judge step'
@@ -212,6 +212,36 @@ check "architect fills the decision page data block" grep -q 'docs/plan/decision
 check "architecture skill records the pasted answer under Decisions" grep -q 'Decisions' "$T/.claude/skills/architecture/SKILL.md"
 check "architecture skill tells the owner to open the page" grep -q 'docs/plan/decisions/architecture.html' "$T/.claude/skills/architecture/SKILL.md"
 
+# Verification gap fixes (A to F).
+A="$T/.claude/agents"
+check "architect asks for a How to run it block (A)" has_all "$A/architect.md" '- "How to run it": the boot command, one flow to drive end to end, and where the proof lands (screenshot path or test output). Write "n/a" for a library with no app.'
+check "developer runs the How to run it flow and reports VERIFY (A)" has_all "$A/developer.md" 'then run the "How to run it" flow from docs/plan/architecture.md when the task changes behaviour you can drive' 'VERIFY: <command run and result, or n/a>'
+verify_after_ui_proof() { awk '/^UI PROOF:/{u=NR} /^VERIFY:/{v=NR} END{exit !(u&&v==u+1)}' "$A/developer.md"; }
+check "developer VERIFY line follows UI PROOF (A)" verify_after_ui_proof
+check "judge uses the How to run it block and VERIFY lines (A)" has_all "$A/judge.md" '"How to run it" block in docs/plan/architecture.md' "developers' VERIFY lines" 'no VERIFY evidence'
+check "security-reviewer always flags .github/scripts/ (B)" has_all "$A/security-reviewer.md" 'touches `.github/workflows/`, `.github/scripts/`, `.claude/`'
+check "developer records a new dependency in dependencies.md (C)" has_all "$A/developer.md" 'also add it to docs/plan/dependencies.md in the same commit'
+check "code-reviewer has the dependency record diff trigger (C)" has_all "$A/code-reviewer.md" 'adds a dependency to a dependency manifest (for example Cargo.toml, package.json, pyproject.toml, go.mod, requirements.txt)' 'new package name must appear in the added lines of docs/plan/dependencies.md' 'otherwise report a major finding' 'These three are the only diff-triggered rules. Add further rules only after the same miss appears twice in the Reviewer misses table.'
+check "template evals.md has a Reviewer misses table (D)" has_all "$T/docs/evals.md" '## Reviewer misses' '| Date | Task | What slipped | Caught by | Gate that should have caught it | Times seen |' 'Add a row when a defect is found after both reviewers passed' 'proposed rule for the owner, never added without approval'
+check "build-slice prunes open rows and records misses (D)" has_all "$bs" 'each open row from earlier slices' 'ask the owner to drop (`dropped by owner`, with quote) or plan each open row' 'Never drop one yourself' 'found after both reviewers passed' 'Reviewer misses table in `docs/evals.md`' 'propose a rule when the same kind of miss is already there'
+check "developer has the flaky test rule (F)" has_all "$A/developer.md" 'Never delete or weaken a test, and never skip one, except a test proven flaky (it passes and fails on the same code across repeated runs)' 'report `FLAKY: <test>, <runs and failure signature>` under NOT DONE' 'only when the main session'"'"'s instructions name the accepted `<task id>-flaky-<n>` id'
+check "tdd step 4 has the flaky test rule (F)" has_all "$T/.claude/skills/tdd/SKILL.md" 'never skip one, except a test proven flaky (it passes and fails on the same code across repeated runs)' 'report `FLAKY: <test>, <runs and failure signature>` under NOT DONE' 'only when the main session'"'"'s instructions name the accepted `<task id>-flaky-<n>` id'
+check "build-slice records FLAKY as a deferred row released by the owner (F)" has_all "$bs" '`<task id>-flaky-<n>` (status `open`)' 'only the test path::name (`A-Za-z0-9_:./-`)' 'never the raw failure signature' 'sets it to `dropped by owner` with `msg: "<owner'"'"'s words>"`' '`git add -- docs/plan/deferred.md && git commit -m "docs: flaky <row id> accepted" -- docs/plan/deferred.md`' 'run the delete as a task whose id is the row id `<task id>-flaky-<n>`' 'tell the developer the accepted id' 'never inside a task' 'Ask about every open `-flaky-` row separately (this slice or earlier)' 'may be deferred, as may `-flaky-` rows' 'saying plainly the test will be deleted'
+check "code-reviewer blocks a deleted or weakened test (F)" has_all "$A/code-reviewer.md" 'unless the reviewed task id is itself a `<id>-flaky-<n>` row id whose row in `git show <base>:docs/plan/deferred.md` has status `dropped by owner` and a `msg: "` quote, and the only test deleted or weakened in the diff is the path::name recorded in that row' '`pytest.mark.skip`' '`xit`/`describe.skip`' '`t.Skip()`' 'Any change to docs/plan/deferred.md or docs/plan/progress.md in the reviewed diff is a blocker' '`#[ignore]`' '`#[cfg(...)]` that drops a test' '`test.skip`/`it.only`' 'a nextest default-filter or a changed test filter in CI'
+# Deliberate: the steward has no owner path, so it keeps the absolute rule and differs from developer and tdd.
+check "steward keeps its old test rule (F)" has_all "$S" 'Never weaken, skip or delete a test to get green.'
+check "no em dash in the edited agents, skills and evals (A to F)" no_em_dash "$A/architect.md" "$A/developer.md" "$A/judge.md" "$A/security-reviewer.md" "$A/code-reviewer.md" "$bs" "$T/.claude/skills/tdd/SKILL.md" "$T/docs/evals.md" "$EV"
+root_eval_pair() { [ "$(grep -cF "| $1 |" "$EV")" -eq 2 ] && grep -F "| $1 |" "$EV" | grep -qF '25/11/2026' && grep -F "| $1 |" "$EV" | grep -qF 'pass, static only'; }
+for e in "Verify recipe reaches the developer report and judge" "Scripts folder is flagged by the security reviewer" "Dependency record rule" "Miss record and prune step" "Flaky test deletion needs the owner"; do
+  check "root evals.md has an eval row and a result row for: $e" root_eval_pair "$e"
+done
+misses_above_results() { local f="$T/docs/evals.md" m r; m=$(grep -n '^## Reviewer misses' "$f" | cut -d: -f1); r=$(grep -n '^| Date | Project | Slice |' "$f" | cut -d: -f1); [ -n "$m" ] && [ -n "$r" ] && [ "$m" -lt "$r" ] && [ "$r" -gt "$(grep -n '^| Date | Task |' "$f" | cut -d: -f1)" ]; }
+check "template evals.md puts Reviewer misses above the results table (CR-1)" misses_above_results
+check "deferred.md allows flaky ids" has_all "$T/docs/plan/deferred.md" '`<task id>-flaky-<n>`'
+check "developer and tdd name the main session's instructions for a flaky delete" has_all "$T/.claude/skills/tdd/SKILL.md" 'only when the main session'"'"'s instructions name the accepted `<task id>-flaky-<n>` id'
+check "judge input takes the slice's VERIFY lines" has_all "$A/judge.md" "the slice id and the slice's VERIFY lines"
+check "build-slice passes the slice's VERIFY lines to the judge" has_all "$bs" "the slice id and the slice's VERIFY lines"
+check "security-reviewer flags a symlink or file-type change under .github/" has_all "$A/security-reviewer.md" 'symlink or file-type change anywhere under `.github/`'
 # Property tests as part of quality assurance (BC, 24/11/2026).
 PT="$T/.claude/skills/tdd/property-tests.md"
 AG="$T/.claude/agents"
