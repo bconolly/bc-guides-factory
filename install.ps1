@@ -43,6 +43,8 @@ if (Test-Path -LiteralPath $claude -PathType Leaf) {
   $setupDone = $seen -and $m
 }
 
+if ($setupDone -and $Reconfigure -and (IsLink $claude)) { throw 'CLAUDE.md is a symbolic link. Edit the real file by hand, or point -Reconfigure at the folder that holds it.' }
+
 # --- Discovery (read-only) ---
 $stack = 'Rust'; $testCmd = 'cargo nextest run --workspace'; $lintCmd = 'cargo clippy --workspace --all-targets -- -D warnings'
 function Has($p) { Test-Path -LiteralPath (Join-Path $Target $p) }
@@ -77,6 +79,10 @@ Get-ChildItem -LiteralPath $Src -Recurse -File -Force | ForEach-Object {
     $script:kept++; $script:harness = $true; return
   }
   if (Exists $dest) { Write-Host "  kept existing $rel"; $script:kept++; return }
+  # Never write through a symbolic link that stands in for a parent folder.
+  $par = $Target; $link = $false
+  foreach ($sg in ((Split-Path -Parent $rel) -split '[\\/]')) { if (-not $sg) { continue }; $par = Join-Path $par $sg; if (IsLink $par) { $link = $true } }
+  if ($link) { Write-Host "  skipped $rel (a parent folder is a symbolic link)"; $script:kept++; return }
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
   Copy-Item -LiteralPath $_.FullName -Destination $dest
   $script:copied++; $script:written += $rel
@@ -89,7 +95,6 @@ function Ask($key, $label, $default) {
   else { $v = Read-Host "$label [$default]"; if ([string]::IsNullOrWhiteSpace($v)) { $v = $default } }
   $v -replace '[\x00-\x1f\x7f]', ''
 }
-if ($setupDone -and $Reconfigure -and (IsLink $claude)) { throw 'CLAUDE.md is a symbolic link. Edit the real file by hand, or point -Reconfigure at the folder that holds it.' }
 if ($setupDone -and -not $Reconfigure) {
   Write-Host ''; Write-Host 'Already set up (CLAUDE.md has a Project section). Keeping your answers. Run with -Reconfigure to answer the questions again.'
 } else {
@@ -134,64 +139,95 @@ if ($setupDone -and -not $Reconfigure) {
   }
 }
 # --- Commit what the installer wrote ---
+# Only new files the installer wrote, with explicit paths (never git add -A), in three commits.
+# Hooks always run (no --no-verify). A refused commit, a hook that adds other files, or a commit
+# that is undone afterwards is reported plainly. fsmonitor is off for these git calls.
+# The helper must not be called Git: PowerShell would call the function, not git.exe.
+$gitExe = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+$env:GIT_LITERAL_PATHSPECS = '1'
 # git writes progress to stderr, which would stop this script under -ErrorAction Stop in Windows PowerShell 5.1.
-function Git([string[]]$GitArgs) {
+function Invoke-Git([string[]]$GitArgs) {
   $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  try { $o = & git -C $Target @GitArgs 2>&1; $script:gitExit = $LASTEXITCODE; $o } finally { $ErrorActionPreference = $old }
+  try { $o = & $gitExe -C $Target -c core.fsmonitor=false @GitArgs 2>&1; $script:gitExit = $LASTEXITCODE; $o } finally { $ErrorActionPreference = $old }
 }
-$committed = $false; $commitMsg = ''; $inGit = $false
-if ((-not $NoCommit) -and $written.Count -gt 0 -and (Get-Command git -ErrorAction SilentlyContinue)) {
-  $r = Git @('rev-parse', '--is-inside-work-tree')
-  $inGit = ($script:gitExit -eq 0) -and ("$r" -match 'true')
+$committed = $false; $commitMsg = ''; $inGit = $false; $anyCommit = 0
+if ((-not $NoCommit) -and $written.Count -gt 0 -and $gitExe) {
+  $r = Invoke-Git @('rev-parse', '--is-inside-work-tree')
+  $inGit = ($script:gitExit -eq 0) -and ("$r".Trim() -eq 'true')
 }
 if ($inGit) {
   $files = @()
   foreach ($p in $written) {
-    Git (@('check-ignore', '-q', '--', $p)) | Out-Null
-    if ($script:gitExit -eq 0) { Write-Host "  not committing $p (your .gitignore ignores it)" } else { $files += $p }
+    # check-ignore does not support literal pathspecs. The paths are the installer's own plain names.
+    $env:GIT_LITERAL_PATHSPECS = '0'; Invoke-Git @('check-ignore', '-q', '--', $p) | Out-Null; $ignored = ($script:gitExit -eq 0); $env:GIT_LITERAL_PATHSPECS = '1'
+    if ($ignored) { Write-Host "  not committing $p (your .gitignore ignores it)"; continue }
+    Invoke-Git @('ls-files', '--error-unmatch', '--', $p) | Out-Null
+    if ($script:gitExit -eq 0) { Write-Host "  not committing $p (git already tracks that path)"; continue }
+    $files += $p
   }
-  $secretRe = '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{20,}'
+  $secretRe = '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}'
   $hit = ''
   foreach ($p in $files) { if (Select-String -LiteralPath (Join-Path $Target $p) -Pattern $secretRe -CaseSensitive -Quiet) { $hit = $p; break } }
   if ($files.Count -eq 0) { }
   elseif ($hit) { $commitMsg = "Did not commit: $hit looks like it holds a secret. Check it, then commit by hand." }
   else {
-    Git @('diff', '--cached', '--quiet') | Out-Null
+    Invoke-Git @('diff', '--cached', '--quiet') | Out-Null
     if ($script:gitExit -ne 0) { $commitMsg = 'Did not commit: you have staged changes, and the installer leaves them alone. Commit or unstage them first.' }
     else {
       $go = $false
       if ($Commit) { $go = $true }
       else {
-        if ($PSBoundParameters.ContainsKey('CommitAnswer')) { $ans = $CommitAnswer } else { $ans = Read-Host "Commit these $($files.Count) new files now (only these, nothing else)? [Y/n]" }
+        $ans = $null
+        if ($PSBoundParameters.ContainsKey('CommitAnswer')) { $ans = $CommitAnswer }
+        elseif (-not [Console]::IsInputRedirected) {
+          $top = ("$(Invoke-Git @('rev-parse', '--show-toplevel'))").Trim()
+          try { $ans = Read-Host "Commit these $($files.Count) new files now, to the repo at $top (only these, nothing else)? [Y/n]" } catch { $ans = $null }
+        }
+        # No answer at all (input closed or redirected) means no.
         if ($null -ne $ans -and $ans -match '^(|y|yes)$') { $go = $true }
       }
       if ($go) {
-        $ok = $true; $made = 0; $expected = ''
+        $ok = $true; $made = 0; $doneFiles = @(); $extra = ''; $err = ''
         foreach ($part in 1, 2, 3) {
           $sel = @($files | Where-Object {
             $n = if ($_ -like '.claude/agents/*' -or $_ -like '.claude/skills/*') { 1 } elseif ($_ -like '.claude/hooks/*' -or $_ -eq '.claude/settings.json') { 2 } else { 3 }
             $n -eq $part })
           if ($sel.Count -eq 0) { continue }
-          Git (@('add', '--') + $sel) | Out-Null
-          if ($script:gitExit -eq 0) { Git (@('commit', '-q', '-m', "Add BC Guides harness (part $part of 3)", '--') + $sel) | Out-Null }
-          if ($script:gitExit -eq 0) { $made++; $expected = ("$(Git @('rev-parse', 'HEAD'))").Trim() } else { $ok = $false; break }
+          $o1 = Invoke-Git (@('add', '--') + $sel)
+          $rc = $script:gitExit; $o2 = ''
+          if ($rc -eq 0) { $o2 = Invoke-Git (@('commit', '-q', '-m', "Add BC Guides harness (part $part of 3)", '--') + $sel); $rc = $script:gitExit }
+          if ($rc -eq 0) {
+            $made++; $doneFiles += $sel
+            # A hook can add other files to the commit. Compare what it holds with what we meant to commit.
+            $got = @(Invoke-Git @('diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD') | ForEach-Object { "$_" } | Sort-Object)
+            $want = @($sel | Sort-Object)
+            if (($got -join '|') -ne ($want -join '|')) { $extra = "part $part" }
+          } else { $ok = $false; $err = ((@($o1) + @($o2)) | ForEach-Object { "$_" }) -join ' '; break }
         }
+        $anyCommit = $made
+        $todo = @($files | Where-Object { $doneFiles -notcontains $_ })
         if (-not $ok) {
-          Git (@('reset', '-q', '--') + $files) | Out-Null
-          $commitMsg = 'Could not commit (a git hook, a missing git name or email, or another tool refused). The files are in your folder and are not staged. Nothing was bypassed. Commit them by hand.'
+          if ($todo.Count -gt 0) { Invoke-Git (@('reset', '-q', '--') + $todo) | Out-Null }
+          if ($made -gt 0) { $commitMsg = "Part of the commit is done and part is not. $made of 3 commits were made. Git refused the next one, so $($todo.Count) files are in your folder and not staged. Nothing was bypassed." }
+          else { $commitMsg = 'Could not commit. The files are in your folder and are not staged. Nothing was bypassed.' }
+          if ($err) { $commitMsg += " Git said: $err" }
+          $commitMsg += ' Commit the rest by hand.'
         } else {
           # A hook or another tool can undo a commit after it was made. Check before saying it worked.
-          $gone = (("$(Git @('rev-parse', 'HEAD'))").Trim() -ne $expected)
-          foreach ($p in $files) { Git @('cat-file', '-e', "HEAD:./$p") | Out-Null; if ($script:gitExit -ne 0) { $gone = $true } }
-          if ($gone) { $commitMsg = "The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths." }
-          else { $committed = $true; Write-Host "Committed $($files.Count) new files in $made commit(s). Your other changes were not touched." }
+          $gone = $false
+          foreach ($p in $files) { Invoke-Git @('cat-file', '-e', "HEAD:./$p") | Out-Null; if ($script:gitExit -ne 0) { $gone = $true } }
+          if ($gone) {
+            Invoke-Git (@('reset', '-q', '--') + $files) | Out-Null
+            $commitMsg = "The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
+          } elseif ($extra) { $commitMsg = "A hook added files the installer did not write to the commit ($extra of $made commits). Review HEAD before you push." }
+          else { $committed = $true; Write-Host "Committed $($files.Count) new files in $made commit(s). Git hooks ran as normal. Your other changes were not touched." }
         }
       }
     }
   }
   if ($commitMsg) { Write-Host $commitMsg }
 }
-if ((-not $committed) -and (Test-Path -LiteralPath (Join-Path $Target '.git')) -and $copied -gt 0) {
+if ((-not $committed) -and ($anyCommit -eq 0) -and (Test-Path -LiteralPath (Join-Path $Target '.git')) -and $copied -gt 0) {
   Write-Host 'Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree.'
   Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in three parts: .claude/agents and .claude/skills, then .claude/hooks and .claude/settings.json, then everything else. Run git status first and check nothing private is staged.'
 }

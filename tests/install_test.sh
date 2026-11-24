@@ -201,6 +201,43 @@ d=$(repo); printf '#!/bin/sh\ngit reset -q --soft HEAD~1\n' > "$d/.git/hooks/pos
 out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
 check "a commit undone by a hook is detected and not called a success" "printf '%s' \"\$out\" | grep -q 'no longer there' && ! printf '%s' \"\$out\" | grep -q '^Committed' && [ -f $d/.claude/settings.json ]"
 
+check "the undone commit leaves nothing staged" "[ -z \"\$(git -C $d diff --cached --name-only)\" ]"
+
+# A hook that refuses only part 2: part 1 stays committed and the message says so
+d=$(repo); printf '#!/bin/sh\nif git diff --cached --name-only | grep -q "^.claude/hooks/"; then echo "no hooks please" >&2; exit 1; fi\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a refusal on part 2 says part 1 is committed and shows git's reason" "printf '%s' \"\$out\" | grep -q '1 of 3 commits' && printf '%s' \"\$out\" | grep -q 'no hooks please' && git -C $d ls-files | grep -q '^.claude/agents/' && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
+
+# A hook that adds the user's other files to the commit is reported
+d=$(repo); echo mine > "$d/mine.txt"; printf '#!/bin/sh\ngit add mine.txt\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a hook that adds other files is reported, not called success" "printf '%s' \"\$out\" | grep -q 'A hook added files' && ! printf '%s' \"\$out\" | grep -q '^Committed'"
+
+# Secret patterns for this project's own key types
+d=$(repo); printf 'A\nkey sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123\n\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "an Anthropic style key stops the commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+d=$(repo); printf 'A\nkey github_pat_abcdefghijklmnopqrstuvwxyz01\n\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "a fine-grained GitHub token stops the commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+
+# A new repo with no commits yet
+d=$(new); git init -q "$d"; git -C "$d" config commit.gpgsign false
+printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "a repo with no commits yet gets the commits" "git -C $d ls-files | grep -q '^.claude/settings.json$'"
+
+# A path the user deleted from a tracked file and has not committed is not rewritten or committed
+d=$(repo); mkdir -p "$d/docs"; echo old > "$d/docs/evals.md"; git -C "$d" add -A; git -C "$d" commit -qm docs; rm "$d/docs/evals.md"
+printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "an already tracked path is left out of the commit" "[ \"\$(git -C $d show HEAD:docs/evals.md)\" = old ] && git -C $d log --format=%s -n 3 | grep -q 'BC Guides harness'"
+
+# A symlink that stands in for a parent folder is never written through
+d=$(new); out_dir=$(new); ln -s "$out_dir" "$d/docs"
+printf "${ANS}\n" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
+check "a symlinked parent folder is skipped, nothing lands outside" "[ -z \"\$(ls -A $out_dir)\" ] && [ -f $d/.claude/settings.json ]"
+
+# --no-commit wins over --commit
+d=$(repo); printf "${ANS}\n" | bash "$ROOT/install.sh" --commit --no-commit "$d" >/dev/null 2>&1
+check "--no-commit wins when both flags are given" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+
 d=$(new); printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 check "outside git nothing is committed and nothing breaks" "[ -f $d/CLAUDE.md ] && [ ! -d $d/.git ]"
 

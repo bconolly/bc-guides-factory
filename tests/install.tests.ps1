@@ -169,13 +169,34 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'an answer that looks like a token stops the commit' ((Count $d) -eq 1)
   $d = NewRepo
   Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`necho refused >&2`nexit 1" -NoNewline
+  if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
   Check 'a refusing pre-commit hook: no commit, nothing staged, says so' (((Count $d) -eq 1) -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq '') -and ($out -match 'Could not commit') -and ($out -notmatch 'Committed'))
   Check 'the installed files stay after a refused commit' ((Test-Path "$d/.claude/settings.json") -and (Test-Path "$d/CLAUDE.md"))
   $d = NewRepo
   Set-Content "$d/.git/hooks/post-commit" -Value "#!/bin/sh`ngit reset -q --soft HEAD~1" -NoNewline
+  if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/post-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
   Check 'a commit undone by a hook is detected and not called a success' (($out -match 'no longer there') -and ($out -notmatch 'Committed'))
+  Check 'the undone commit leaves nothing staged' ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq '')
+
+  # A hook that refuses only part 2: part 1 stays committed and the message says so
+  $d = NewRepo
+  Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`nif git diff --cached --name-only | grep -q '^.claude/hooks/'; then echo 'no hooks please' >&2; exit 1; fi" -NoNewline
+  if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  Check 'a refusal on part 2 says part 1 is committed and shows the reason' (($out -match '1 of 3 commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
+
+  # Secret patterns for this project's own key types
+  $d = NewRepo; Install $d @{ Purpose = 'key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123'; CommitAnswer = '' }
+  Check 'an Anthropic style key stops the commit' ((Count $d) -eq 1)
+  $d = NewRepo; Install $d @{ Purpose = 'key github_pat_abcdefghijklmnopqrstuvwxyz01'; CommitAnswer = '' }
+  Check 'a fine-grained GitHub token stops the commit' ((Count $d) -eq 1)
+
+  # A symlink that stands in for a parent folder is never written through (skipped where links cannot be made)
+  $d = NewDir; $outDir = NewDir; $mk = $true
+  try { New-Item -ItemType SymbolicLink -Path "$d/docs" -Target $outDir -ErrorAction Stop | Out-Null } catch { $mk = $false }
+  if ($mk) { Install $d @{ NoCommit = $true }; Check 'a symlinked parent folder is skipped, nothing lands outside' (-not (Get-ChildItem $outDir -Force) -and (Test-Path "$d/.claude/settings.json")) }
 } else { 'skip commit checks (git not found)' }
 
 # 7. Missing target dir is rejected

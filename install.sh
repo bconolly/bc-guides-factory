@@ -19,7 +19,7 @@ for a in "$@"; do
     case "$a" in
       --) flags=0; continue ;;
       --reconfigure) reconf=1; continue ;;
-      --commit) commit_mode=yes; continue ;;
+      --commit) [ "$commit_mode" = no ] || commit_mode=yes; continue ;;
       --no-commit) commit_mode=no; continue ;;
       -*) echo "Unknown option: $a (use -- before a folder name that starts with -)" >&2; exit 2 ;;
     esac
@@ -38,6 +38,10 @@ if [ -f "$TARGET/CLAUDE.md" ] && awk '
     !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1 }
     !f && insec && /^- The commands above override the default/ { m = 1 }
     END { exit !(seen && m) }' "$TARGET/CLAUDE.md"; then setup_done=1; fi
+
+if [ "$setup_done" = 1 ] && [ "$reconf" = 1 ] && [ -L "$TARGET/CLAUDE.md" ]; then
+  echo "CLAUDE.md is a symbolic link. Edit the real file by hand, or point --reconfigure at the folder that holds it." >&2; exit 1
+fi
 
 # --- Discovery (read-only) ---
 stack="Rust"; test_cmd="cargo nextest run --workspace"; lint_cmd="cargo clippy --workspace --all-targets -- -D warnings"
@@ -76,13 +80,14 @@ while IFS= read -r -d '' f; do
     continue
   fi
   if [ -e "$dest" ] || [ -L "$dest" ]; then echo "  kept existing $rel"; kept=$((kept+1)); continue; fi
+  # Never write through a symbolic link that stands in for a parent folder.
+  par="$TARGET"; link=0; IFS=/ read -r -a segs <<< "$(dirname "$rel")"
+  for sg in "${segs[@]}"; do [ "$sg" = . ] && continue; par="$par/$sg"; [ -L "$par" ] && link=1; done
+  if [ "$link" = 1 ]; then echo "  skipped $rel (a parent folder is a symbolic link)"; kept=$((kept+1)); continue; fi
   mkdir -p "$(dirname "$dest")"; cp "$f" "$dest"; copied=$((copied+1)); written+=("$rel")
 done < <(find "$SRC" -type f -print0)
 echo "Copied $copied files, kept $kept existing."
 
-if [ "$setup_done" = 1 ] && [ "$reconf" = 1 ] && [ -L "$TARGET/CLAUDE.md" ]; then
-  echo "CLAUDE.md is a symbolic link. Edit the real file by hand, or point --reconfigure at the folder that holds it." >&2; exit 1
-fi
 if [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; then
   echo; echo "Already set up (CLAUDE.md has a Project section). Keeping your answers. Run with --reconfigure to answer the questions again."
 else
@@ -131,13 +136,22 @@ else
   fi
 fi
 # --- Commit what the installer wrote ---
-committed=0; commit_msg=""
-if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+# Only new files the installer wrote, with explicit paths (never git add -A), in three commits.
+# Hooks always run (no --no-verify). A refused commit, a hook that adds other files, or a commit
+# that is undone afterwards is reported plainly. fsmonitor is off for these git calls.
+export GIT_LITERAL_PATHSPECS=1
+g() { git -C "$TARGET" -c core.fsmonitor=false "$@"; }
+# check-ignore does not support literal pathspecs. The paths are the installer's own plain names.
+gi() { GIT_LITERAL_PATHSPECS=0 git -C "$TARGET" -c core.fsmonitor=false check-ignore "$@"; }
+committed=0; commit_msg=""; any_commit=0
+if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   files=()
   for p in "${written[@]}"; do
-    if git -C "$TARGET" check-ignore -q -- "$p" 2>/dev/null; then echo "  not committing $p (your .gitignore ignores it)"; else files+=("$p"); fi
+    if gi -q -- "$p" 2>/dev/null; then echo "  not committing $p (your .gitignore ignores it)"
+    elif g ls-files --error-unmatch -- "$p" >/dev/null 2>&1; then echo "  not committing $p (git already tracks that path)"
+    else files+=("$p"); fi
   done
-  secret_re='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{20,}'
+  secret_re='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}'
   hit=""
   for p in "${files[@]+"${files[@]}"}"; do
     if grep -Eq -- "$secret_re" "$TARGET/$p" 2>/dev/null; then hit="$p"; break; fi
@@ -145,19 +159,19 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && git -C "$TARGET" re
   if [ "${#files[@]}" -eq 0 ]; then :
   elif [ -n "$hit" ]; then
     commit_msg="Did not commit: $hit looks like it holds a secret. Check it, then commit by hand."
-  elif ! git -C "$TARGET" diff --cached --quiet 2>/dev/null; then
+  elif ! g diff --cached --quiet 2>/dev/null; then
     commit_msg="Did not commit: you have staged changes, and the installer leaves them alone. Commit or unstage them first."
   else
     go=0
     if [ "$commit_mode" = yes ]; then go=1
     else
       ans=""
-      if read -r -p "Commit these ${#files[@]} new files now (only these, nothing else)? [Y/n]: " ans; then
+      if read -r -p "Commit these ${#files[@]} new files now, to the repo at $(g rev-parse --show-toplevel 2>/dev/null) (only these, nothing else)? [Y/n]: " ans; then
         case "$ans" in ""|[Yy]|[Yy][Ee][Ss]) go=1 ;; esac
       fi
     fi
     if [ "$go" = 1 ]; then
-      ok=1; made=0; expected=""
+      ok=1; made=0; done_files=(); extra=""; err=""
       for part in 1 2 3; do
         sel=()
         for p in "${files[@]}"; do
@@ -169,32 +183,45 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && git -C "$TARGET" re
           [ "$n" = "$part" ] && sel+=("$p")
         done
         [ "${#sel[@]}" -gt 0 ] || continue
-        if git -C "$TARGET" add -- "${sel[@]}" >/dev/null 2>&1 \
-           && git -C "$TARGET" commit -q -m "Add BC Guides harness (part $part of 3)" -- "${sel[@]}" >/dev/null 2>&1; then
-          made=$((made+1)); expected="$(git -C "$TARGET" rev-parse HEAD)"
+        if err="$(g add -- "${sel[@]}" 2>&1 >/dev/null && g commit -q -m "Add BC Guides harness (part $part of 3)" -- "${sel[@]}" 2>&1 >/dev/null)"; then
+          made=$((made+1)); done_files+=("${sel[@]}")
+          # A hook can add other files to the commit. Compare what it holds with what we meant to commit.
+          got="$(g diff-tree --no-commit-id --name-only -r HEAD 2>/dev/null | sort)"; want="$(printf '%s\n' "${sel[@]}" | sort)"
+          [ "$got" = "$want" ] || extra="part $part"
         else
           ok=0; break
         fi
       done
+      any_commit="$made"
+      todo=()
+      for p in "${files[@]}"; do
+        c=0; for q in "${done_files[@]+"${done_files[@]}"}"; do [ "$q" = "$p" ] && c=1; done
+        [ "$c" = 1 ] || todo+=("$p")
+      done
       if [ "$ok" = 0 ]; then
-        git -C "$TARGET" reset -q -- "${files[@]}" >/dev/null 2>&1 || true
-        commit_msg="Could not commit (a git hook, a missing git name or email, or another tool refused). The files are in your folder and are not staged. Nothing was bypassed. Commit them by hand."
+        [ "${#todo[@]}" -eq 0 ] || g reset -q -- "${todo[@]}" >/dev/null 2>&1 || true
+        if [ "$made" -gt 0 ]; then commit_msg="Part of the commit is done and part is not. $made of 3 commits were made. Git refused the next one, so ${#todo[@]} files are in your folder and not staged. Nothing was bypassed."
+        else commit_msg="Could not commit. The files are in your folder and are not staged. Nothing was bypassed."; fi
+        [ -z "$err" ] || commit_msg="$commit_msg Git said: $err"
+        commit_msg="$commit_msg Commit the rest by hand."
       else
         # A hook or another tool can undo a commit after it was made. Check before saying it worked.
         gone=0
-        [ "$(git -C "$TARGET" rev-parse HEAD 2>/dev/null)" = "$expected" ] || gone=1
-        for p in "${files[@]}"; do git -C "$TARGET" cat-file -e "HEAD:./$p" 2>/dev/null || gone=1; done
+        for p in "${files[@]}"; do g cat-file -e "HEAD:./$p" 2>/dev/null || gone=1; done
         if [ "$gone" = 1 ]; then
-          commit_msg="The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
+          g reset -q -- "${files[@]}" >/dev/null 2>&1 || true
+          commit_msg="The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
+        elif [ -n "$extra" ]; then
+          commit_msg="A hook added files the installer did not write to the commit ($extra of $made commits). Review HEAD before you push."
         else
-          committed=1; echo "Committed ${#files[@]} new files in $made commit(s). Your other changes were not touched."
+          committed=1; echo "Committed ${#files[@]} new files in $made commit(s). Git hooks ran as normal. Your other changes were not touched."
         fi
       fi
     fi
   fi
   [ -z "$commit_msg" ] || echo "$commit_msg"
 fi
-if [ "$committed" = 0 ] && { [ -e "$TARGET/.git" ] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; } && [ "$copied" -gt 0 ]; then
+if [ "$committed" = 0 ] && [ "$any_commit" = 0 ] && { [ -e "$TARGET/.git" ] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; } && [ "$copied" -gt 0 ]; then
   echo "Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree."
   echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in three parts: .claude/agents and .claude/skills, then .claude/hooks and .claude/settings.json, then everything else. Run git status first and check nothing private is staged."
 fi
