@@ -149,10 +149,13 @@ litarr() { LIT=(); local p; for p in "$@"; do LIT+=(":(literal)$p"); done; }
 # binary files count as 0 lines. Anything else counts its lines (a new file is all additions).
 limit=400
 weight() {
+  # CI excludes the skill by its path from the repo top, so only when the target is the repo root.
+  [ -n "$prefix" ] || case "$1" in .claude/skills/security-audit/*) echo 0; return ;; esac
   case "$1" in
-    .claude/skills/security-audit/*|Cargo.lock|package-lock.json|yarn.lock|pnpm-lock.yaml|npm-shrinkwrap.json|bun.lock|bun.lockb|*/Cargo.lock|*/package-lock.json|*/yarn.lock|*/pnpm-lock.yaml|*/npm-shrinkwrap.json|*/bun.lock|*/bun.lockb) echo 0; return ;;
+    Cargo.lock|package-lock.json|yarn.lock|pnpm-lock.yaml|npm-shrinkwrap.json|bun.lock|bun.lockb|*/Cargo.lock|*/package-lock.json|*/yarn.lock|*/pnpm-lock.yaml|*/npm-shrinkwrap.json|*/bun.lock|*/bun.lockb) echo 0; return ;;
   esac
-  if grep -Iq '' "$TARGET/$1" 2>/dev/null; then grep -c '' "$TARGET/$1" || true; else echo 0; fi
+  # Like git: binary means a NUL byte in the first 8000 bytes.
+  if [ "$(head -c 8000 "$TARGET/$1" | tr -dc '\000' | wc -c)" -gt 0 ]; then echo 0; else grep -c '' "$TARGET/$1" || true; fi
 }
 group() {
   case "$1" in
@@ -192,12 +195,12 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
     if [ "$go" = 1 ]; then
       ok=1; made=0; done_files=(); extra=""; err=""; prefix="$(g rev-parse --show-prefix 2>/dev/null)"
       ordered=()
-      for gr in 1 2 3 4; do for p in "${files[@]}"; do [ "$(group "$p")" = "$gr" ] && ordered+=("$p"); done; done
+      for gr in 1 2 3 4; do for p in $(printf '%s\n' "${files[@]}" | LC_ALL=C sort); do [ "$(group "$p")" = "$gr" ] && ordered+=("$p"); done; done
       partof=(); nparts=1; used=0; lastgr=""
       for p in "${ordered[@]}"; do
         w="$(weight "$p")"; gr="$(group "$p")"
         # A new commit starts at each group and whenever the next file would push this one over the limit.
-        if [ "$used" -gt 0 ] && { [ "$gr" != "$lastgr" ] || [ $((used + w)) -gt "$limit" ]; }; then nparts=$((nparts+1)); used=0; fi
+        if [ -n "$lastgr" ] && { [ "$gr" != "$lastgr" ] || { [ "$used" -gt 0 ] && [ $((used + w)) -gt "$limit" ]; }; }; then nparts=$((nparts+1)); used=0; fi
         lastgr="$gr"
         partof+=("$nparts"); used=$((used + w))
         [ "$w" -le "$limit" ] || echo "  warning: $p is $w lines on its own, over the $limit line limit of the CI size check"

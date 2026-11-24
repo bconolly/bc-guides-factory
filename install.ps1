@@ -160,9 +160,14 @@ function Invoke-Git([string[]]$GitArgs) {
 $limit = 400
 $lockRe = '(^|/)(Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json|bun\.lock|bun\.lockb)$'
 function Get-Weight([string]$p) {
-  if ($p -like '.claude/skills/security-audit/*' -or $p -cmatch $lockRe) { return 0 }
+  # CI excludes the skill by its path from the repo top, so only when the target is the repo root.
+  if ((-not $prefix) -and $p -like '.claude/skills/security-audit/*') { return 0 }
+  if ($p -cmatch $lockRe) { return 0 }
   $full = Join-Path $Target $p
-  if ([IO.File]::ReadAllBytes($full) -contains 0) { return 0 }
+  # Like git: binary means a NUL byte in the first 8000 bytes.
+  $fs = [IO.File]::OpenRead($full)
+  try { $buf = New-Object byte[] 8000; $got = $fs.Read($buf, 0, 8000) } finally { $fs.Dispose() }
+  if ($got -gt 0 -and [Array]::IndexOf($buf, [byte]0, 0, $got) -ge 0) { return 0 }
   @([IO.File]::ReadAllLines($full)).Count
 }
 function Get-Group([string]$p) {
@@ -209,12 +214,14 @@ if ($inGit) {
       }
       if ($go) {
         $ok = $true; $made = 0; $doneFiles = @(); $extra = ''; $err = ''; $prefix = ("$(Invoke-Git @('rev-parse', '--show-prefix'))").Trim()
-        $ordered = @(1..4 | ForEach-Object { $g = $_; $files | Where-Object { (Get-Group $_) -eq $g } })
+        # Ordinal sort inside each group, so the split is the same on every system (the bash installer uses LC_ALL=C sort).
+        $sorted = @($files); [Array]::Sort($sorted, [StringComparer]::Ordinal)
+        $ordered = @(1..4 | ForEach-Object { $g = $_; $sorted | Where-Object { (Get-Group $_) -eq $g } })
         $partOf = @(); $nparts = 1; $used = 0; $lastGr = 0
         foreach ($p in $ordered) {
           $w = Get-Weight $p; $gr = Get-Group $p
           # A new commit starts at each group and whenever the next file would push this one over the limit.
-          if ($used -gt 0 -and (($gr -ne $lastGr) -or (($used + $w) -gt $limit))) { $nparts++; $used = 0 }
+          if (($lastGr -ne 0) -and (($gr -ne $lastGr) -or (($used -gt 0) -and (($used + $w) -gt $limit)))) { $nparts++; $used = 0 }
           $lastGr = $gr; $partOf += $nparts; $used += $w
           if ($w -gt $limit) { Write-Host "  warning: $p is $w lines on its own, over the $limit line limit of the CI size check" }
         }

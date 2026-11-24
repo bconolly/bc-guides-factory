@@ -167,6 +167,8 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   1..300 | ForEach-Object { "line $_" } | Set-Content "$g2/template/.claude/skills/steward/big-a.md"
   1..350 | ForEach-Object { "line $_" } | Set-Content "$g2/template/docs/big-b.md"
   1..900 | ForEach-Object { "line $_" } | Set-Content "$g2/template/.claude/skills/security-audit/big-c.md"
+  1..450 | ForEach-Object { "line $_" } | Set-Content "$g2/template/Cargo.lock"
+  [IO.File]::WriteAllBytes("$g2/template/docs/blob.bin", (New-Object byte[] 3000))
   $d = NewRepo; $base = "$(G $d @('rev-parse', 'HEAD'))".Trim()
   $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = ''; CommitAnswer = '' }
   $out = (& (Join-Path $g2 'install.ps1') @a 6>&1 | Out-String)
@@ -180,7 +182,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'a grown template: every commit still fits the limit' (($n -gt 0) -and ($big -eq 0))
   Check 'a grown template: more than four commits, numbered part N of M' (($n -gt 4) -and ("$(G $d @('log', '--format=%s', '-1'))" -match "part $n of $n\)"))
   Check 'a grown template: every file is committed, nothing left over' (("$(G $d @('status', '--porcelain'))".Trim() -eq '') -and ($out -cmatch 'Committed \d'))
-  Check 'a grown template: the vendored security-audit file is committed' ("$(G $d @('ls-files'))" -match 'security-audit/big-c\.md')
+  Check 'a grown template: security-audit, a lock file and a binary add no warning' (("$(G $d @('ls-files'))" -match 'security-audit/big-c\.md') -and ("$(G $d @('ls-files'))" -match 'Cargo\.lock') -and ($out -notmatch 'warning:'))
   1..450 | ForEach-Object { "line $_" } | Set-Content "$g2/template/docs/huge.md"
   $d = NewRepo; $a.Target = $d
   $out = (& (Join-Path $g2 'install.ps1') @a 6>&1 | Out-String)
