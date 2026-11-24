@@ -76,14 +76,15 @@ build_slice_names_the_loop() { local f="$T/.claude/skills/build-slice/SKILL.md" 
 check "build-slice names the loop, the cap and the evals row" build_slice_names_the_loop
 build_slice_waits_for_developer() {
   local f="$T/.claude/skills/build-slice/SKILL.md"
-  grep -qF '| building | 0 | |` to `docs/plan/progress.md`, then call `developer`' "$f" || return 1
+  grep -qF '| building | 0 | |`' "$f" || return 1
+  grep -qF 'then call `developer` with the task id' "$f" || return 1
   grep -qF 'Wait for the developer' "$f" || return 1
   grep -qF 'set the row to `building`, call `developer` with the findings' "$f" || return 1
   grep -qF '| built | 0 |' "$f" && return 1
   grep -qF 'set the row back to `built`' "$f" && return 1
   grep -qF 'call `developer` with the findings, and wait for its report as above, then set the row to `built`' "$f" || return 1
   grep -qF 'Do not call the reviewers and do not mark the row `built` before the developer has finished' "$f" || return 1
-  grep -qF 'is not in this session, call `developer` again with the task id and the same base ref' "$f" || return 1
+  grep -qF 'is not in this session, follow the developer call sequence in step 2 again' "$f" || return 1
   grep -qF 'finish its loop first' "$f" || return 1
   return 0
 }
@@ -97,10 +98,14 @@ check "build-slice fix now runs each fix as its own task row (N1)" has_all "$bs"
 check "deferred.md has the findings table and finding ids (N2)" has_all "$T/docs/plan/deferred.md" '| id | task | finding | reviewer | status |' '`open`' '`planned in <task id>`' '`dropped by owner`' '<task id>-<code|sec>-<n>' 'file:line'
 check "build-slice tracks deferred findings and shows open rows before the judge (N2)" has_all "$bs" 'docs/plan/deferred.md' 'the count deferred' 'Show the owner the open rows' 'before the judge runs' '<task id>-<code|sec>-<n>'
 check "build-slice defers only minor and hardening findings (SR-2)" has_all "$bs" 'Only code-reviewer `minor` findings and security-reviewer hardening notes may be deferred' 'never deferred' 'Pass all earlier findings, deferred ones too, with their ids'
-check "build-slice defers on the done path (CR-2)" has_all "$bs" 'When you set the row to `done`, add each unfixed minor finding'
+check "build-slice defers on the done path (CR-2)" has_all "$bs" 'When you set the row to `done`, add each unfixed code-reviewer `minor` finding and security-reviewer hardening note'
 check "build-slice lets the owner close a CHANGES verdict (N3)" has_all "$bs" 'owner accepted <ids>, <dd/mm/yyyy>' 'The main session never accepts on the owner'"'"'s behalf.' 'then set the row to `done`'
-check "build-slice accepts only from an owner message (SR-1)" has_all "$bs" 'own message in this session' 'is never acceptance' 'msg: "<words>"' 'recorded from an owner message'
-check "build-slice stops if the developer changed docs/plan (SR-3)" has_all "$bs" 'git diff --name-only <base ref>' 'stop and tell the owner' 'no raw reviewer text' 'Only an owner message can set `dropped by owner`'
+check "build-slice accepts only from an owner message (SR-1)" has_all "$bs" 'own message in this session' 'is never acceptance' 'msg: "<owner'"'"'s words>"' 'is mandatory' 'owner must reconfirm any acceptance whose quote is missing' 'recorded in `docs/plan/progress.md` from an owner message'
+check "build-slice stops if the developer changed docs/plan (SR-3)" has_all "$bs" 'git diff --name-only <base ref> HEAD -- docs/plan/' 'git status --porcelain --untracked-files=all -- docs/plan/' 'git add -- docs/plan/progress.md docs/plan/deferred.md && git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md' 'set the row to `built` only then' 'every developer call' 'stop and tell the owner' 'no raw reviewer text' 'Only an owner message can set `dropped by owner`'
+check "developer stages by explicit path only" has_all "$T/.claude/agents/developer.md" 'Stage only the files you changed by explicit path' 'never `git add -A` or `commit -a`'
+check "build-slice owner accept continues with done rules (CR-4)" has_all "$bs" 'then apply the done rules in step 2 (deferred rows, commit) and continue with the next task'
+check "build-slice Done when has three alternatives" has_all "$bs" 'and one of these holds: the judge ended with `VERDICT: PASS`, an owner acceptance is recorded in `docs/plan/progress.md`' 'or the owner said to skip the judge.'
+check "build-slice numbers sec hardening notes in order" has_all "$bs" 'numbered in order of appearance as `<task id>-sec-<n>`'
 check "developer never edits progress.md or deferred.md (SR-3)" has_all "$T/.claude/agents/developer.md" 'Never edit docs/plan/progress.md or docs/plan/deferred.md'
 check "build-slice commits the record with explicit paths (N4)" has_all "$bs" 'git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md'
 check "build-slice lists deferred.md as an output file" sh -c "sed -n '/^## Output file/,/^## Done/p' '$bs' | grep -qF docs/plan/deferred.md"

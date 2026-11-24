@@ -19,6 +19,7 @@ Steps
 
 Limits
 - Never edit docs/plan/progress.md or docs/plan/deferred.md. The main session owns them.
+- Stage only the files you changed by explicit path, never `git add -A` or `commit -a`.
 - One task only. List anything else under NOT DONE.
 - Never weaken, skip or delete a test to get green.
 - New dependency: report its name, version, registry link, last release date and why it is needed.
