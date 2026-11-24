@@ -1,18 +1,22 @@
 <#
 Lightweight installer for the BC Guides harness (Windows PowerShell and PowerShell 7).
-Usage: .\install.ps1 [-Target <folder>] [-Reconfigure]     (default: current folder)
+Usage: .\install.ps1 [-Target <folder>] [-Reconfigure] [-Commit | -NoCommit]     (default: current folder)
 Copies template\ into the target without overwriting anything, looks at the
 codebase, asks a few questions and records the answers in CLAUDE.md.
 If CLAUDE.md already has the installer's "## Project" section (the heading and its
 "The commands above override" line, outside code fences) the project is set up: the
 questions are skipped and the answers kept. -Reconfigure asks again and replaces only
 the lines the installer wrote in that section.
+In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in three
+commits that fit the 400 line limit, and checks the commits are still there afterwards.
+-Commit skips the question, -NoCommit skips the whole step. It never uses --no-verify.
 The answer parameters skip their prompts (used by the tests).
 #>
 [CmdletBinding()]
 param(
   [string]$Target = '.',
-  [switch]$Reconfigure,
+  [switch]$Reconfigure, [switch]$Commit, [switch]$NoCommit,
+  [string]$CommitAnswer,
   [string]$Name, [string]$Purpose, [string]$Stack,
   [string]$TestCommand, [string]$LintCommand, [string]$Deploy
 )
@@ -23,12 +27,12 @@ $Src = Join-Path $PSScriptRoot 'template'
 if (-not (Test-Path -LiteralPath $Target -PathType Container)) { throw "Target folder not found: $Target" }
 $Target = (Resolve-Path -LiteralPath $Target).Path
 $claude = Join-Path $Target 'CLAUDE.md'
-function Exists($p) { $null -ne (Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue) }
-function IsLink($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) }
+function Exists($p) { try { [void][IO.File]::GetAttributes($p); $true } catch { $false } }
+function IsLink($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and (($i.LinkType -eq 'SymbolicLink') -or ($i.LinkType -eq 'Junction')) }
 $ord = [StringComparison]::Ordinal
 $setupDone = $false
 # Set up means: the first "## Project" section outside a code fence holds the installer's marker line.
-if ((Test-Path -LiteralPath $claude -PathType Leaf) -and -not (IsLink $claude)) {
+if (Test-Path -LiteralPath $claude -PathType Leaf) {
   $f = $false; $seen = $false; $insec = $false; $m = $false
   foreach ($l in [IO.File]::ReadAllLines($claude)) {
     if ($l.StartsWith('```', $ord)) { $f = -not $f; continue }
@@ -56,7 +60,7 @@ Write-Host "  Detected stack: $stack"
 Write-Host ("  Also found: " + $(if ($found) { $found -join ' ' } else { 'nothing else' }))
 
 # --- Copy without overwriting ---
-$copied = 0; $kept = 0; $harness = $false
+$copied = 0; $kept = 0; $harness = $false; $written = @()
 Get-ChildItem -LiteralPath $Src -Recurse -File -Force | ForEach-Object {
   $rel = $_.FullName.Substring($Src.Length).TrimStart('\', '/') -replace '\\', '/'
   if ($stack -ne 'Rust' -and ($rel -eq 'rust-toolchain.toml' -or $rel -eq '.github/workflows/ci.yml')) {
@@ -75,7 +79,7 @@ Get-ChildItem -LiteralPath $Src -Recurse -File -Force | ForEach-Object {
   if (Exists $dest) { Write-Host "  kept existing $rel"; $script:kept++; return }
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
   Copy-Item -LiteralPath $_.FullName -Destination $dest
-  $script:copied++
+  $script:copied++; $script:written += $rel
 }
 Write-Host "Copied $copied files, kept $kept existing."
 
@@ -85,6 +89,7 @@ function Ask($key, $label, $default) {
   else { $v = Read-Host "$label [$default]"; if ([string]::IsNullOrWhiteSpace($v)) { $v = $default } }
   $v -replace '[\x00-\x1f\x7f]', ''
 }
+if ($setupDone -and $Reconfigure -and (IsLink $claude)) { throw 'CLAUDE.md is a symbolic link. Edit the real file by hand, or point -Reconfigure at the folder that holds it.' }
 if ($setupDone -and -not $Reconfigure) {
   Write-Host ''; Write-Host 'Already set up (CLAUDE.md has a Project section). Keeping your answers. Run with -Reconfigure to answer the questions again.'
 } else {
@@ -128,7 +133,65 @@ if ($setupDone -and -not $Reconfigure) {
     Write-Host 'Recorded answers in CLAUDE.md.'
   }
 }
-if ((Test-Path -LiteralPath (Join-Path $Target '.git')) -and $copied -gt 0) {
+# --- Commit what the installer wrote ---
+# git writes progress to stderr, which would stop this script under -ErrorAction Stop in Windows PowerShell 5.1.
+function Git([string[]]$GitArgs) {
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { $o = & git -C $Target @GitArgs 2>&1; $script:gitExit = $LASTEXITCODE; $o } finally { $ErrorActionPreference = $old }
+}
+$committed = $false; $commitMsg = ''; $inGit = $false
+if ((-not $NoCommit) -and $written.Count -gt 0 -and (Get-Command git -ErrorAction SilentlyContinue)) {
+  $r = Git @('rev-parse', '--is-inside-work-tree')
+  $inGit = ($script:gitExit -eq 0) -and ("$r" -match 'true')
+}
+if ($inGit) {
+  $files = @()
+  foreach ($p in $written) {
+    Git (@('check-ignore', '-q', '--', $p)) | Out-Null
+    if ($script:gitExit -eq 0) { Write-Host "  not committing $p (your .gitignore ignores it)" } else { $files += $p }
+  }
+  $secretRe = '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{20,}'
+  $hit = ''
+  foreach ($p in $files) { if (Select-String -LiteralPath (Join-Path $Target $p) -Pattern $secretRe -CaseSensitive -Quiet) { $hit = $p; break } }
+  if ($files.Count -eq 0) { }
+  elseif ($hit) { $commitMsg = "Did not commit: $hit looks like it holds a secret. Check it, then commit by hand." }
+  else {
+    Git @('diff', '--cached', '--quiet') | Out-Null
+    if ($script:gitExit -ne 0) { $commitMsg = 'Did not commit: you have staged changes, and the installer leaves them alone. Commit or unstage them first.' }
+    else {
+      $go = $false
+      if ($Commit) { $go = $true }
+      else {
+        if ($PSBoundParameters.ContainsKey('CommitAnswer')) { $ans = $CommitAnswer } else { $ans = Read-Host "Commit these $($files.Count) new files now (only these, nothing else)? [Y/n]" }
+        if ($null -ne $ans -and $ans -match '^(|y|yes)$') { $go = $true }
+      }
+      if ($go) {
+        $ok = $true; $made = 0; $expected = ''
+        foreach ($part in 1, 2, 3) {
+          $sel = @($files | Where-Object {
+            $n = if ($_ -like '.claude/agents/*' -or $_ -like '.claude/skills/*') { 1 } elseif ($_ -like '.claude/hooks/*' -or $_ -eq '.claude/settings.json') { 2 } else { 3 }
+            $n -eq $part })
+          if ($sel.Count -eq 0) { continue }
+          Git (@('add', '--') + $sel) | Out-Null
+          if ($script:gitExit -eq 0) { Git (@('commit', '-q', '-m', "Add BC Guides harness (part $part of 3)", '--') + $sel) | Out-Null }
+          if ($script:gitExit -eq 0) { $made++; $expected = ("$(Git @('rev-parse', 'HEAD'))").Trim() } else { $ok = $false; break }
+        }
+        if (-not $ok) {
+          Git (@('reset', '-q', '--') + $files) | Out-Null
+          $commitMsg = 'Could not commit (a git hook, a missing git name or email, or another tool refused). The files are in your folder and are not staged. Nothing was bypassed. Commit them by hand.'
+        } else {
+          # A hook or another tool can undo a commit after it was made. Check before saying it worked.
+          $gone = (("$(Git @('rev-parse', 'HEAD'))").Trim() -ne $expected)
+          foreach ($p in $files) { Git @('cat-file', '-e', "HEAD:./$p") | Out-Null; if ($script:gitExit -ne 0) { $gone = $true } }
+          if ($gone) { $commitMsg = "The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths." }
+          else { $committed = $true; Write-Host "Committed $($files.Count) new files in $made commit(s). Your other changes were not touched." }
+        }
+      }
+    }
+  }
+  if ($commitMsg) { Write-Host $commitMsg }
+}
+if ((-not $committed) -and (Test-Path -LiteralPath (Join-Path $Target '.git')) -and $copied -gt 0) {
   Write-Host 'Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree.'
   Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in three parts: .claude/agents and .claude/skills, then .claude/hooks and .claude/settings.json, then everything else. Run git status first and check nothing private is staged.'
 }

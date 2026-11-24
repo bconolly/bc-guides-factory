@@ -146,8 +146,63 @@ check "a dangling symlink at a template path is kept, not written through" "[ ! 
 d=$(new)
 printf 'First\nBuys\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 mv "$d/CLAUDE.md" "$d/real.md"; ln -s real.md "$d/CLAUDE.md"
-printf 'Z\nZ\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" >/dev/null 2>&1
-check "--reconfigure refuses a CLAUDE.md that is a symlink" "grep -q 'Name: First' $d/real.md && [ -L $d/CLAUDE.md ]"
+out=$(bash "$ROOT/install.sh" "$d" </dev/null 2>&1)
+check "a symlinked CLAUDE.md that is set up is not asked again" "printf '%s' \"\$out\" | grep -q 'Already set up' && [ ! -f $d/CLAUDE.harness.md ]"
+out=$(printf 'Z\nZ\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" 2>&1); rc=$?
+check "--reconfigure refuses a symlinked CLAUDE.md, and says why" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -q 'symbolic link' && grep -q 'Name: First' $d/real.md && [ -L $d/CLAUDE.md ]"
+
+# --- Commit at install (BC, 24/11/2026): on yes, only the files the installer wrote ---
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+repo() { local r; r=$(new); git init -q "$r"; git -C "$r" config commit.gpgsign false; echo base > "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm base; printf '%s' "$r"; }
+ANS='A\nB\n\n\n\n\n'
+
+d=$(repo); echo "mine" > "$d/notes.txt"; echo "edit" >> "$d/base.txt"
+BASE=$(git -C "$d" rev-parse HEAD)
+printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "commits the installed files on Enter (yes)" "git -C $d ls-files | grep -q '^.claude/settings.json$' && git -C $d ls-files | grep -q '^CLAUDE.md$'"
+check "does not commit the user's untracked file" "! git -C $d ls-files | grep -q '^notes.txt$' && git -C $d status --porcelain | grep -q '^?? notes.txt'"
+check "does not commit the user's edit to a tracked file" "git -C $d status --porcelain | grep -q '^ M base.txt'"
+check "leaves nothing of the installer uncommitted" "! git -C $d status --porcelain | grep -v 'notes.txt\\|base.txt' | grep -q ."
+check "every installer commit fits the size limit" "bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1 || (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
+check "the commit message says what it is" "git -C $d log --format=%s $BASE..HEAD | grep -q 'BC Guides harness'"
+
+d=$(repo); printf "${ANS}n\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "answer n does not commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+d=$(repo); printf "${ANS}" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "no answer (end of input) does not commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+d=$(repo); printf "${ANS}\n" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
+check "--no-commit does not commit and does not ask" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+d=$(repo); printf "${ANS}" | bash "$ROOT/install.sh" --commit "$d" >/dev/null 2>&1
+check "--commit commits without asking" "git -C $d ls-files | grep -q '^.claude/settings.json$'"
+
+d=$(repo); echo staged > "$d/staged.txt"; git -C "$d" add staged.txt
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "staged changes: no commit, staged file untouched" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ] && git -C $d diff --cached --name-only | grep -q '^staged.txt$' && printf '%s' \"\$out\" | grep -q 'staged'"
+
+d=$(repo)
+printf 'A\nuses ghp_abcdefghijklmnopqrstuvwxyz0123456789AB\n\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "an answer that looks like a token stops the commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+
+d=$(repo); echo ".claude/" > "$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" commit -qm ignore
+printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "files the user ignores are skipped, the rest still committed" "! git -C $d ls-files | grep -q '^.claude/' && git -C $d ls-files | grep -q '^CLAUDE.md$'"
+
+d=$(repo); out=$(env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null bash -c "printf '${ANS}\n' | bash $ROOT/install.sh $d" 2>&1)
+check "a failed commit leaves nothing staged and says so" "[ -z \"\$(git -C $d diff --cached --name-only)\" ] && printf '%s' \"\$out\" | grep -qi 'could not commit'"
+
+# A hook that refuses the commit: reported plainly, nothing staged, never bypassed
+d=$(repo); printf '#!/bin/sh\necho refused >&2\nexit 1\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a refusing pre-commit hook: no commit, nothing staged, says so" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ] && [ -z \"\$(git -C $d diff --cached --name-only)\" ] && printf '%s' \"\$out\" | grep -qi 'could not commit' && ! printf '%s' \"\$out\" | grep -q '^Committed'"
+check "the installed files stay in the folder after a refused commit" "[ -f $d/.claude/settings.json ] && [ -f $d/CLAUDE.md ]"
+
+# A hook that undoes the commit afterwards (like a governance hook): detected, not reported as success
+d=$(repo); printf '#!/bin/sh\ngit reset -q --soft HEAD~1\n' > "$d/.git/hooks/post-commit"; chmod +x "$d/.git/hooks/post-commit"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a commit undone by a hook is detected and not called a success" "printf '%s' \"\$out\" | grep -q 'no longer there' && ! printf '%s' \"\$out\" | grep -q '^Committed' && [ -f $d/.claude/settings.json ]"
+
+d=$(new); printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "outside git nothing is committed and nothing breaks" "[ -f $d/CLAUDE.md ] && [ ! -d $d/.git ]"
 
 # 7. Missing target dir is rejected
 check "rejects missing dir" "! bash $ROOT/install.sh /nonexistent/xyz </dev/null >/dev/null 2>&1"

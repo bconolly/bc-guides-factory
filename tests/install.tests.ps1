@@ -132,6 +132,52 @@ $d = NewDir; 'mine' | Set-Content "$d/CLAUDE.md"; 'old harness' | Set-Content "$
 Install $d
 Check 'an existing CLAUDE.harness.md is not overwritten' ((Get-Content "$d/CLAUDE.harness.md" -Raw).Trim() -eq 'old harness')
 
+# Symlinked CLAUDE.md that is set up is not asked again (skipped where links cannot be made)
+$d = NewDir; Install $d @{ Name = 'First' }
+$linked = $true
+try { Move-Item "$d/CLAUDE.md" "$d/real.md"; New-Item -ItemType SymbolicLink -Path "$d/CLAUDE.md" -Target "$d/real.md" -ErrorAction Stop | Out-Null } catch { $linked = $false }
+if ($linked) {
+  Check 'a symlinked CLAUDE.md that is set up is not asked again' ((InstallOut $d) -match 'Already set up')
+  $threw = $false; try { Install $d @{ Name = 'Z'; Reconfigure = $true } } catch { $threw = $true }
+  Check '-Reconfigure refuses a symlinked CLAUDE.md' ($threw -and ((Get-Content "$d/real.md" -Raw) -match 'Name: First'))
+} else { 'skip symlink checks (cannot create a symbolic link here)' }
+
+# --- Commit at install (BC, 24/11/2026): on yes, only the files the installer wrote ---
+$env:GIT_AUTHOR_NAME = 't'; $env:GIT_AUTHOR_EMAIL = 't@example.com'; $env:GIT_COMMITTER_NAME = 't'; $env:GIT_COMMITTER_EMAIL = 't@example.com'
+function G($r, [string[]]$a) { $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { & git -C $r @a 2>&1 } finally { $ErrorActionPreference = $old } }
+function NewRepo { $r = NewDir; G $r @('init', '-q') | Out-Null; G $r @('config', 'commit.gpgsign', 'false') | Out-Null; 'base' | Set-Content "$r/base.txt"; G $r @('add', '-A') | Out-Null; G $r @('commit', '-qm', 'base') | Out-Null; $r }
+function Count($r) { [int]("$(G $r @('rev-list', '--count', 'HEAD'))".Trim()) }
+if (Get-Command git -ErrorAction SilentlyContinue) {
+  $d = NewRepo; 'mine' | Set-Content "$d/notes.txt"
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  $tracked = "$(G $d @('ls-files'))"
+  Check 'commits the installed files on Enter (yes)' (($tracked -match '\.claude/settings\.json') -and ($tracked -match 'CLAUDE\.md'))
+  Check "does not commit the user's untracked file" (($tracked -notmatch 'notes\.txt') -and ("$(G $d @('status', '--porcelain'))" -match '\?\? notes\.txt'))
+  Check 'the commit message says what it is' ("$(G $d @('log', '--format=%s'))" -match 'BC Guides harness')
+  Check 'says what it committed' ($out -match 'Committed')
+
+  $d = NewRepo; Install $d @{ CommitAnswer = 'n' }
+  Check 'answer n does not commit' ((Count $d) -eq 1)
+  $d = NewRepo; Install $d @{ NoCommit = $true }
+  Check '-NoCommit does not commit' ((Count $d) -eq 1)
+  $d = NewRepo; Install $d @{ Commit = $true }
+  Check '-Commit commits without asking' ("$(G $d @('ls-files'))" -match '\.claude/settings\.json')
+  $d = NewRepo; 'x' | Set-Content "$d/staged.txt"; G $d @('add', 'staged.txt') | Out-Null
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  Check 'staged changes: no commit, staged file untouched' (((Count $d) -eq 1) -and ("$(G $d @('diff', '--cached', '--name-only'))" -match 'staged\.txt') -and ($out -match 'staged'))
+  $d = NewRepo; Install $d @{ Purpose = 'uses ghp_abcdefghijklmnopqrstuvwxyz0123456789AB'; CommitAnswer = '' }
+  Check 'an answer that looks like a token stops the commit' ((Count $d) -eq 1)
+  $d = NewRepo
+  Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`necho refused >&2`nexit 1" -NoNewline
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  Check 'a refusing pre-commit hook: no commit, nothing staged, says so' (((Count $d) -eq 1) -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq '') -and ($out -match 'Could not commit') -and ($out -notmatch 'Committed'))
+  Check 'the installed files stay after a refused commit' ((Test-Path "$d/.claude/settings.json") -and (Test-Path "$d/CLAUDE.md"))
+  $d = NewRepo
+  Set-Content "$d/.git/hooks/post-commit" -Value "#!/bin/sh`ngit reset -q --soft HEAD~1" -NoNewline
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  Check 'a commit undone by a hook is detected and not called a success' (($out -match 'no longer there') -and ($out -notmatch 'Committed'))
+} else { 'skip commit checks (git not found)' }
+
 # 7. Missing target dir is rejected
 $threw = $false; try { Install (Join-Path ([IO.Path]::GetTempPath()) 'nonexistent-xyz') } catch { $threw = $true }
 Check 'rejects missing dir' $threw
