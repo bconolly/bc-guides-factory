@@ -5,7 +5,8 @@ $script:pass = 0; $script:fail = 0
 function Check($name, [bool]$ok) { if ($ok) { $script:pass++; "ok   $name" } else { $script:fail++; "FAIL $name" } }
 function NewDir { $d = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid()); New-Item -ItemType Directory $d | Out-Null; $d }
 function Install($d, $extra = @{}) {
-  $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' } + $extra
+  $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' }
+  foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }
   & (Join-Path $Root 'install.ps1') @a | Out-Null
 }
 
@@ -41,8 +42,9 @@ $d = NewDir; New-Item -ItemType Directory "$d/.claude/agents" -Force | Out-Null;
 Check 'keeps existing agent file' ((Get-Content "$d/.claude/agents/developer.md" -Raw).Trim() -eq 'custom')
 
 # 5. Git repo: tells the user to commit the new files first; no git, no note
-function InstallOut($d) {
+function InstallOut($d, $extra = @{}) {
   $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' }
+  foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }
   (& (Join-Path $Root 'install.ps1') @a 6>&1 | Out-String)
 }
 $d = NewDir; New-Item -ItemType Directory "$d/.git" | Out-Null
@@ -50,7 +52,190 @@ Check 'tells a git user to commit first' ((InstallOut $d) -match 'Commit the new
 $d = NewDir
 Check 'no commit note without git' (-not ((InstallOut $d) -match 'Commit the new harness files'))
 
-# 6. Missing target dir is rejected
+# 6. Second run in a set-up project: no questions, answers kept, nothing overwritten
+$d = NewDir; Install $d @{ Name = 'First' }
+Add-Content "$d/CLAUDE.md" 'my own note'
+$out = InstallOut $d @{ Name = 'Second' }
+$text = Get-Content "$d/CLAUDE.md" -Raw
+Check 'second run does not ask the questions' (-not ($out -match 'A few questions'))
+Check 'second run says setup was found' ($out -match 'Already set up')
+Check 'second run keeps the first answers' (($text -match 'Name: First') -and -not ($text -match 'Name: Second'))
+Check 'second run leaves one Project section' (([regex]::Matches($text, '(?m)^## Project\s*$')).Count -eq 1)
+Check 'second run keeps the user own edits' ($text -match 'my own note')
+Check 'second run does not write CLAUDE.harness.md' (-not (Test-Path "$d/CLAUDE.harness.md"))
+
+# A Project section copied by hand from the installer's output counts as set up
+$d = NewDir; Install $d @{ Name = 'First' }
+$all = Get-Content "$d/CLAUDE.md" -Raw
+$block = $all.Substring($all.IndexOf("## Project"))
+"# Mine`n`n$block" | Set-Content "$d/CLAUDE.md"
+$out = InstallOut $d
+Check 'a Project section copied from the installer counts as set up' (($out -match 'Already set up') -and -not (Test-Path "$d/CLAUDE.harness.md"))
+
+# A plain Project heading from the user's own CLAUDE.md is not setup: the harness rules still arrive
+$d = NewDir; "# Mine`n`n## Project`n- Name: Hand" | Set-Content "$d/CLAUDE.md"
+$out = InstallOut $d
+Check 'a plain Project heading is not treated as set up' (-not ($out -match 'Already set up') -and (Test-Path "$d/CLAUDE.harness.md"))
+
+# A Project heading only inside a code fence does not count
+$d = NewDir; ('# Mine', '', '```', '## Project', '- The commands above override the default', '```') -join "`n" | Set-Content "$d/CLAUDE.md"
+Check 'a fenced Project heading is not setup' (-not ((InstallOut $d) -match 'Already set up'))
+
+# A lower-case heading does not count (same as the bash installer)
+$d = NewDir; ('# Mine', '', '## project', '- The commands above override the default') -join "`n" | Set-Content "$d/CLAUDE.md"
+Check 'a lower-case project heading is not setup' (-not ((InstallOut $d) -match 'Already set up'))
+
+# CRLF CLAUDE.md is seen as set up
+$d = NewDir; Install $d @{ Name = 'First' }
+[IO.File]::WriteAllText("$d/CLAUDE.md", ((Get-Content "$d/CLAUDE.md" -Raw) -replace "`r?`n", "`r`n"))
+Check 'a CRLF CLAUDE.md is seen as set up' ((InstallOut $d) -match 'Already set up')
+
+# -Reconfigure asks again and replaces only the Project section
+$d = NewDir; Install $d @{ Name = 'First' }
+Add-Content "$d/CLAUDE.md" "`n## Later section`nkeep me"
+Install $d @{ Name = 'Third'; Reconfigure = $true }
+$text = Get-Content "$d/CLAUDE.md" -Raw
+Check '-Reconfigure replaces the answers' (($text -match 'Name: Third') -and -not ($text -match 'Name: First'))
+Check '-Reconfigure leaves one Project section' (([regex]::Matches($text, '(?m)^## Project\s*$')).Count -eq 1)
+Check '-Reconfigure keeps the sections around it' (($text -match 'keep me') -and ($text -match '(?m)^## Always'))
+
+# -Reconfigure keeps the user's own lines inside and after the Project section, and ignores fences
+$d = NewDir; Install $d @{ Name = 'First' }
+Add-Content "$d/CLAUDE.md" ("my own note`n### Extra rules`n- never deploy on friday`n`n" + '```' + "`n## Project`nexample`n" + '```' + "`nlast line")
+Install $d @{ Name = 'Fifth'; Reconfigure = $true }
+$text = Get-Content "$d/CLAUDE.md" -Raw
+Check '-Reconfigure keeps the user own lines under Project' (($text -match 'my own note') -and ($text -match 'never deploy on friday'))
+Check '-Reconfigure leaves a fenced Project heading and the text after it' (($text -match '(?m)^example\s*$') -and ($text -match 'last line'))
+Check '-Reconfigure writes the new answers once' (([regex]::Matches($text, 'Name: Fifth')).Count -eq 1 -and -not ($text -match 'Name: First'))
+
+# A leftover CLAUDE.harness.md does not stop -Reconfigure
+$d = NewDir; Install $d @{ Name = 'First' }
+'old' | Set-Content "$d/CLAUDE.harness.md"
+Install $d @{ Name = 'Sixth'; Reconfigure = $true }
+Check 'a leftover CLAUDE.harness.md does not block -Reconfigure' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Name: Sixth')
+
+# Setup is judged on the first Project section only
+$d = NewDir; Install $d @{ Name = 'First' }
+$all = Get-Content "$d/CLAUDE.md" -Raw
+"# Mine`n`n## Project`nmy notes`n`n$all" | Set-Content "$d/CLAUDE.md"
+Check 'a user Project heading before the installer one is not setup' (-not ((InstallOut $d) -match 'Already set up'))
+
+# CRLF stays CRLF after -Reconfigure
+$d = NewDir; Install $d @{ Name = 'First' }
+[IO.File]::WriteAllText("$d/CLAUDE.md", ((Get-Content "$d/CLAUDE.md" -Raw) -replace "`r?`n", "`r`n"))
+Install $d @{ Name = 'Crlf'; Reconfigure = $true }
+$raw = [IO.File]::ReadAllText("$d/CLAUDE.md")
+Check '-Reconfigure keeps every line CRLF' (($raw -match 'Name: Crlf') -and -not ($raw -match "[^`r]`n"))
+
+# CLAUDE.harness.md that already exists is kept, not overwritten
+$d = NewDir; 'mine' | Set-Content "$d/CLAUDE.md"; 'old harness' | Set-Content "$d/CLAUDE.harness.md"
+Install $d
+Check 'an existing CLAUDE.harness.md is not overwritten' ((Get-Content "$d/CLAUDE.harness.md" -Raw).Trim() -eq 'old harness')
+
+# Symlinked CLAUDE.md that is set up is not asked again (skipped where links cannot be made)
+$d = NewDir; Install $d @{ Name = 'First' }
+$linked = $true
+try { Move-Item "$d/CLAUDE.md" "$d/real.md"; New-Item -ItemType SymbolicLink -Path "$d/CLAUDE.md" -Target "$d/real.md" -ErrorAction Stop | Out-Null } catch { $linked = $false }
+if ($linked) {
+  Check 'a symlinked CLAUDE.md that is set up is not asked again' ((InstallOut $d) -match 'Already set up')
+  $threw = $false; try { Install $d @{ Name = 'Z'; Reconfigure = $true } } catch { $threw = $true }
+  Check '-Reconfigure refuses a symlinked CLAUDE.md' ($threw -and ((Get-Content "$d/real.md" -Raw) -match 'Name: First'))
+} else { 'skip symlink checks (cannot create a symbolic link here)' }
+
+# --- Commit at install (BC, 24/11/2026): on yes, only the files the installer wrote ---
+$env:GIT_AUTHOR_NAME = 't'; $env:GIT_AUTHOR_EMAIL = 't@example.com'; $env:GIT_COMMITTER_NAME = 't'; $env:GIT_COMMITTER_EMAIL = 't@example.com'
+function G($r, [string[]]$a) { $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { & git -C $r @a 2>&1 } finally { $ErrorActionPreference = $old } }
+function NewRepo { $r = NewDir; G $r @('init', '-q') | Out-Null; G $r @('config', 'commit.gpgsign', 'false') | Out-Null; 'base' | Set-Content "$r/base.txt"; G $r @('add', '-A') | Out-Null; G $r @('commit', '-qm', 'base') | Out-Null; $r }
+function Count($r) { [int]("$(G $r @('rev-list', '--count', 'HEAD'))".Trim()) }
+if (Get-Command git -ErrorAction SilentlyContinue) {
+  $d = NewRepo; 'mine' | Set-Content "$d/notes.txt"
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  $tracked = "$(G $d @('ls-files'))"
+  Check 'commits the installed files on Enter (yes)' (($tracked -match '\.claude/settings\.json') -and ($tracked -match 'CLAUDE\.md'))
+  Check "does not commit the user's untracked file" (($tracked -notmatch 'notes\.txt') -and ("$(G $d @('status', '--porcelain'))" -match '\?\? notes\.txt'))
+  Check 'the commit message says what it is' ("$(G $d @('log', '--format=%s'))" -match 'BC Guides harness')
+  Check 'says what it committed' ($out -cmatch 'Committed \d')
+
+  $d = NewRepo; Install $d @{ CommitAnswer = 'n' }
+  Check 'answer n does not commit' ((Count $d) -eq 1)
+  $d = NewRepo; Install $d @{ NoCommit = $true }
+  Check '-NoCommit does not commit' ((Count $d) -eq 1)
+  $d = NewRepo; Install $d @{ Commit = $true }
+  Check '-Commit commits without asking' ("$(G $d @('ls-files'))" -match '\.claude/settings\.json')
+  $d = NewRepo; 'x' | Set-Content "$d/staged.txt"; G $d @('add', 'staged.txt') | Out-Null
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  Check 'staged changes: no commit, staged file untouched' (((Count $d) -eq 1) -and ("$(G $d @('diff', '--cached', '--name-only'))" -match 'staged\.txt') -and ($out -match 'staged'))
+  $d = NewRepo; Install $d @{ Purpose = 'uses ghp_abcdefghijklmnopqrstuvwxyz0123456789AB'; CommitAnswer = '' }
+  Check 'an answer that looks like a token stops the commit' ((Count $d) -eq 1)
+  $d = NewRepo
+  Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`necho refused >&2`nexit 1" -NoNewline
+  if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  $cnt = Count $d; $stg = "$(G $d @('diff', '--cached', '--name-only'))".Trim()
+  Check 'a refusing pre-commit hook: no commit, nothing staged, says so' (($cnt -eq 1) -and ($stg -eq '') -and ($out -match 'Could not commit') -and ($out -cnotmatch 'Committed \d'))
+  if (($cnt -ne 1) -or ($stg -ne '') -or ($out -notmatch 'Could not commit') -or ($out -cmatch 'Committed \d')) { Write-Host "DIAG count=$cnt staged=[$stg] output=[$out]" }
+  Check 'the installed files stay after a refused commit' ((Test-Path "$d/.claude/settings.json") -and (Test-Path "$d/CLAUDE.md"))
+  $d = NewRepo
+  Set-Content "$d/.git/hooks/post-commit" -Value "#!/bin/sh`ngit reset -q --soft HEAD~1" -NoNewline
+  if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/post-commit" }
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  Check 'a commit undone by a hook is detected and not called a success' (($out -match 'no longer there') -and ($out -cnotmatch 'Committed \d'))
+  Check 'the undone commit leaves nothing staged' ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq '')
+
+  # A hook that refuses only part 2: part 1 stays committed and the message says so
+  $d = NewRepo
+  Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`nif git diff --cached --name-only | grep -q '^.claude/hooks/'; then echo 'no hooks please' >&2; exit 1; fi" -NoNewline
+  if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  Check 'a refusal on part 2 says part 1 is committed and shows the reason' (($out -match '1 of 3 commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
+
+  # A fresh repo with no commits: Committed, and no false hook warning
+  $d = NewDir; G $d @('init', '-q') | Out-Null; G $d @('config', 'commit.gpgsign', 'false') | Out-Null
+  $out = InstallOut $d @{ Commit = $true }
+  Check 'a fresh repo says Committed and no false hook warning' (($out -cmatch 'Committed \d') -and ($out -notmatch 'A hook changed'))
+
+  # A target below the top of the repo: no false warning, the user's files untouched
+  $r = NewRepo; New-Item -ItemType Directory "$r/pkg/app" -Force | Out-Null; 'mine' | Set-Content "$r/mine.txt"
+  $out = InstallOut "$r/pkg/app" @{ Commit = $true }
+  Check 'a subfolder target commits cleanly' (($out -cmatch 'Committed \d') -and ($out -notmatch 'A hook changed') -and ("$(G $r @('ls-files'))" -match 'pkg/app/\.claude/settings\.json') -and ("$(G $r @('ls-files'))" -notmatch 'mine\.txt'))
+
+  # A hook that adds the user's other files to the commit is reported
+  $d = NewRepo; 'mine' | Set-Content "$d/mine.txt"
+  Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`ngit add mine.txt" -NoNewline
+  if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  Check 'a hook that adds other files is reported, not called success' (($out -match 'A hook changed which files') -and ($out -cnotmatch 'Committed \d'))
+
+  # Hooks see the same environment as always: a glob pathspec in a hook still matches, and the variable is not left set
+  $d = NewRepo
+  Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`nif [ -n `"`$(git diff --cached --name-only -- '*.sh')`" ]; then echo 'shell scripts need review' >&2; exit 1; fi" -NoNewline
+  if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
+  $out = InstallOut $d @{ CommitAnswer = '' }
+  Check 'a hook that uses a glob pathspec still refuses the commit' ($out -match 'shell scripts need review')
+  Check 'GIT_LITERAL_PATHSPECS is not left set in the session' (-not $env:GIT_LITERAL_PATHSPECS)
+
+  # -NoCommit wins over -Commit; an already tracked path is left out; ordinary words with sk- are not keys
+  $d = NewRepo; Install $d @{ Commit = $true; NoCommit = $true }
+  Check '-NoCommit wins when both are given' ((Count $d) -eq 1)
+  $d = NewRepo; New-Item -ItemType Directory "$d/docs" | Out-Null; 'old' | Set-Content "$d/docs/evals.md"; G $d @('add', '-A') | Out-Null; G $d @('commit', '-qm', 'docs') | Out-Null; Remove-Item "$d/docs/evals.md"
+  Install $d @{ CommitAnswer = '' }
+  Check 'an already tracked path is left out of the commit' (("$(G $d @('show', 'HEAD:docs/evals.md'))".Trim() -eq 'old') -and ("$(G $d @('log', '--format=%s', '-n', '3'))" -match 'BC Guides harness'))
+  $d = NewRepo; Install $d @{ Purpose = 'a risk-based-prioritisation-tool for teams'; CommitAnswer = '' }
+  Check 'a word like risk-based-... is not taken for a key' ("$(G $d @('ls-files'))" -match 'CLAUDE\.md')
+
+  # Secret patterns for this project's own key types
+  $d = NewRepo; Install $d @{ Purpose = 'key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123'; CommitAnswer = '' }
+  Check 'an Anthropic style key stops the commit' ((Count $d) -eq 1)
+  $d = NewRepo; Install $d @{ Purpose = 'key github_pat_abcdefghijklmnopqrstuvwxyz01'; CommitAnswer = '' }
+  Check 'a fine-grained GitHub token stops the commit' ((Count $d) -eq 1)
+
+  # A symlink that stands in for a parent folder is never written through (skipped where links cannot be made)
+  $d = NewDir; $outDir = NewDir; $mk = $true
+  try { New-Item -ItemType SymbolicLink -Path "$d/docs" -Target $outDir -ErrorAction Stop | Out-Null } catch { $mk = $false }
+  if ($mk) { Install $d @{ NoCommit = $true }; Check 'a symlinked parent folder is skipped, nothing lands outside' (-not (Get-ChildItem $outDir -Force) -and (Test-Path "$d/.claude/settings.json")) }
+} else { 'skip commit checks (git not found)' }
+
+# 7. Missing target dir is rejected
 $threw = $false; try { Install (Join-Path ([IO.Path]::GetTempPath()) 'nonexistent-xyz') } catch { $threw = $true }
 Check 'rejects missing dir' $threw
 

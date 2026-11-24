@@ -52,7 +52,212 @@ d=$(new); echo "gitdir: /elsewhere" > "$d/.git"
 out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
 check "treats a .git file as a git repo" "printf '%s' \"\$out\" | grep -q 'Commit the new harness files'"
 
-# 6. Missing target dir is rejected
+# 6. Second run in a set-up project: no questions, answers kept, nothing overwritten
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+echo "my own note" >> "$d/CLAUDE.md"
+out=$(printf 'Second\nOther\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "second run does not ask the questions" "! printf '%s' \"\$out\" | grep -q 'A few questions'"
+check "second run says setup was found" "printf '%s' \"\$out\" | grep -q 'Already set up'"
+check "second run keeps the first answers" "grep -q 'Name: First' $d/CLAUDE.md && ! grep -q 'Name: Second' $d/CLAUDE.md"
+check "second run leaves one Project section" "[ \"\$(grep -c '^## Project\$' $d/CLAUDE.md)\" = 1 ]"
+check "second run keeps the user's own edits" "grep -q 'my own note' $d/CLAUDE.md"
+check "second run does not write CLAUDE.harness.md" "[ ! -f $d/CLAUDE.harness.md ]"
+check "second run with no input does not hang or fail" "bash $ROOT/install.sh $d </dev/null >/dev/null 2>&1"
+
+# A Project section copied by hand from the installer's output counts as set up
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+sed -n '/^## Project$/,$p' "$d/CLAUDE.md" > "$d/block.txt"; printf '# Mine\n\n' > "$d/CLAUDE.md"; cat "$d/block.txt" >> "$d/CLAUDE.md"; rm -f "$d/block.txt"
+out=$(bash "$ROOT/install.sh" "$d" </dev/null 2>&1)
+check "a Project section copied from the installer counts as set up" "printf '%s' \"\$out\" | grep -q 'Already set up' && [ ! -f $d/CLAUDE.harness.md ]"
+
+# A plain Project heading from the user's own CLAUDE.md is not setup: the harness rules still arrive
+d=$(new); printf '# Mine\n\n## Project\n- Name: Hand\n' > "$d/CLAUDE.md"
+out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a plain Project heading is not treated as set up" "! printf '%s' \"\$out\" | grep -q 'Already set up' && [ -f $d/CLAUDE.harness.md ]"
+
+# A Project heading only inside a code fence does not count
+d=$(new); printf '# Mine\n\n```\n## Project\n- The commands above override the default\n```\n' > "$d/CLAUDE.md"
+out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a fenced Project heading is not setup" "! printf '%s' \"\$out\" | grep -q 'Already set up'"
+
+# CRLF CLAUDE.md is seen as set up
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+sed -i 's/$/\r/' "$d/CLAUDE.md"
+out=$(bash "$ROOT/install.sh" "$d" </dev/null 2>&1)
+check "a CRLF CLAUDE.md is seen as set up" "printf '%s' \"\$out\" | grep -q 'Already set up' && [ ! -f $d/CLAUDE.harness.md ]"
+
+# --reconfigure asks again and replaces only the Project section
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+printf '\n## Later section\nkeep me\n' >> "$d/CLAUDE.md"
+printf 'Third\nNew purpose\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" >/dev/null 2>&1
+check "--reconfigure replaces the answers" "grep -q 'Name: Third' $d/CLAUDE.md && ! grep -q 'Name: First' $d/CLAUDE.md"
+check "--reconfigure leaves one Project section" "[ \"\$(grep -c '^## Project\$' $d/CLAUDE.md)\" = 1 ]"
+check "--reconfigure keeps the sections around it" "grep -q 'keep me' $d/CLAUDE.md && grep -q '^## Always' $d/CLAUDE.md"
+printf 'Fourth\nX\n\n\n\n\n' | (cd "$d" && bash "$ROOT/install.sh" --reconfigure) >/dev/null 2>&1
+check "--reconfigure works with the default folder" "grep -q 'Name: Fourth' $d/CLAUDE.md"
+
+# --reconfigure keeps the user's own lines inside and after the Project section, and ignores fences
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+printf 'my own note\n### Extra rules\n- never deploy on friday\n\n```\n## Project\nexample\n```\nlast line\n' >> "$d/CLAUDE.md"
+printf 'Fifth\nX\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" >/dev/null 2>&1
+check "--reconfigure keeps the user's own lines under Project" "grep -q 'my own note' $d/CLAUDE.md && grep -q 'never deploy on friday' $d/CLAUDE.md"
+check "--reconfigure leaves a fenced Project heading and the text after it" "grep -q '^example\$' $d/CLAUDE.md && grep -q 'last line' $d/CLAUDE.md"
+check "--reconfigure writes the new answers once" "[ \"\$(grep -c 'Name: Fifth' $d/CLAUDE.md)\" = 1 ] && ! grep -q 'Name: First' $d/CLAUDE.md"
+
+# A leftover CLAUDE.harness.md does not stop --reconfigure
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+echo "old" > "$d/CLAUDE.harness.md"
+printf 'Sixth\nX\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" >/dev/null 2>&1
+check "a leftover CLAUDE.harness.md does not block --reconfigure" "grep -q 'Name: Sixth' $d/CLAUDE.md"
+
+# Arguments: unknown flags and several folders are rejected, -- ends flags
+d=$(new)
+check "rejects an unknown flag" "! bash $ROOT/install.sh --reconfig $d </dev/null >/dev/null 2>&1"
+check "rejects two folders" "! bash $ROOT/install.sh $d $d </dev/null >/dev/null 2>&1"
+check "accepts -- before the folder" "printf 'A\nB\n\n\n\n\n' | bash $ROOT/install.sh -- $d >/dev/null 2>&1"
+
+# Setup is judged on the first Project section only
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+{ printf '# Mine\n\n## Project\nmy notes\n\n'; cat "$d/CLAUDE.md"; } > "$d/c.tmp" && mv "$d/c.tmp" "$d/CLAUDE.md"
+out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a user Project heading before the installer's is not setup" "! printf '%s' \"\$out\" | grep -q 'Already set up'"
+
+# CRLF stays CRLF after --reconfigure
+d=$(new)
+printf 'First\nBuys things\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+sed -i 's/$/\r/' "$d/CLAUDE.md"
+printf 'Crlf\nX\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" >/dev/null 2>&1
+check "--reconfigure keeps every line CRLF" "grep -q 'Name: Crlf' $d/CLAUDE.md && [ \"\$(grep -vc \$'\\r\$' $d/CLAUDE.md)\" = 0 ]"
+
+# Symbolic links are never written through
+d=$(new); echo "# Mine" > "$d/CLAUDE.md"; echo victim > "$d/victim.txt"; ln -s victim.txt "$d/CLAUDE.harness.md"
+printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "CLAUDE.harness.md that is a symlink is not written through" "[ \"\$(cat $d/victim.txt)\" = victim ]"
+d=$(new); mkdir -p "$d/.claude/agents"; ln -s ../../outside.txt "$d/.claude/agents/developer.md"
+printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "a dangling symlink at a template path is kept, not written through" "[ ! -e $d/outside.txt ] && [ -L $d/.claude/agents/developer.md ]"
+d=$(new)
+printf 'First\nBuys\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+mv "$d/CLAUDE.md" "$d/real.md"; ln -s real.md "$d/CLAUDE.md"
+out=$(bash "$ROOT/install.sh" "$d" </dev/null 2>&1)
+check "a symlinked CLAUDE.md that is set up is not asked again" "printf '%s' \"\$out\" | grep -q 'Already set up' && [ ! -f $d/CLAUDE.harness.md ]"
+out=$(printf 'Z\nZ\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" 2>&1); rc=$?
+check "--reconfigure refuses a symlinked CLAUDE.md, and says why" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -q 'symbolic link' && grep -q 'Name: First' $d/real.md && [ -L $d/CLAUDE.md ]"
+
+# --- Commit at install (BC, 24/11/2026): on yes, only the files the installer wrote ---
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+repo() { local r; r=$(new); git init -q "$r"; git -C "$r" config commit.gpgsign false; echo base > "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm base; printf '%s' "$r"; }
+ANS='A\nB\n\n\n\n\n'
+
+d=$(repo); echo "mine" > "$d/notes.txt"; echo "edit" >> "$d/base.txt"
+BASE=$(git -C "$d" rev-parse HEAD)
+printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "commits the installed files on Enter (yes)" "git -C $d ls-files | grep -q '^.claude/settings.json$' && git -C $d ls-files | grep -q '^CLAUDE.md$'"
+check "does not commit the user's untracked file" "! git -C $d ls-files | grep -q '^notes.txt$' && git -C $d status --porcelain | grep -q '^?? notes.txt'"
+check "does not commit the user's edit to a tracked file" "git -C $d status --porcelain | grep -q '^ M base.txt'"
+check "leaves nothing of the installer uncommitted" "! git -C $d status --porcelain | grep -v 'notes.txt\\|base.txt' | grep -q ."
+check "every installer commit fits the size limit" "bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1 || (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
+check "the commit message says what it is" "git -C $d log --format=%s $BASE..HEAD | grep -q 'BC Guides harness'"
+
+d=$(repo); printf "${ANS}n\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "answer n does not commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+d=$(repo); printf "${ANS}" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "no answer (end of input) does not commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+d=$(repo); printf "${ANS}\n" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
+check "--no-commit does not commit and does not ask" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+d=$(repo); printf "${ANS}" | bash "$ROOT/install.sh" --commit "$d" >/dev/null 2>&1
+check "--commit commits without asking" "git -C $d ls-files | grep -q '^.claude/settings.json$'"
+
+d=$(repo); echo staged > "$d/staged.txt"; git -C "$d" add staged.txt
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "staged changes: no commit, staged file untouched" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ] && git -C $d diff --cached --name-only | grep -q '^staged.txt$' && printf '%s' \"\$out\" | grep -q 'staged'"
+
+d=$(repo)
+printf 'A\nuses ghp_abcdefghijklmnopqrstuvwxyz0123456789AB\n\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "an answer that looks like a token stops the commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+
+d=$(repo); echo ".claude/" > "$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" commit -qm ignore
+printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "files the user ignores are skipped, the rest still committed" "! git -C $d ls-files | grep -q '^.claude/' && git -C $d ls-files | grep -q '^CLAUDE.md$'"
+
+d=$(repo); out=$(env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null bash -c "printf '${ANS}\n' | bash $ROOT/install.sh $d" 2>&1)
+check "a failed commit leaves nothing staged and says so" "[ -z \"\$(git -C $d diff --cached --name-only)\" ] && printf '%s' \"\$out\" | grep -qi 'could not commit'"
+
+# A hook that refuses the commit: reported plainly, nothing staged, never bypassed
+d=$(repo); printf '#!/bin/sh\necho refused >&2\nexit 1\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a refusing pre-commit hook: no commit, nothing staged, says so" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ] && [ -z \"\$(git -C $d diff --cached --name-only)\" ] && printf '%s' \"\$out\" | grep -qi 'could not commit' && ! printf '%s' \"\$out\" | grep -q '^Committed'"
+check "the installed files stay in the folder after a refused commit" "[ -f $d/.claude/settings.json ] && [ -f $d/CLAUDE.md ]"
+
+# A hook that undoes the commit afterwards (like a governance hook): detected, not reported as success
+d=$(repo); printf '#!/bin/sh\ngit reset -q --soft HEAD~1\n' > "$d/.git/hooks/post-commit"; chmod +x "$d/.git/hooks/post-commit"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a commit undone by a hook is detected and not called a success" "printf '%s' \"\$out\" | grep -q 'no longer there' && ! printf '%s' \"\$out\" | grep -q '^Committed' && [ -f $d/.claude/settings.json ]"
+
+check "the undone commit leaves nothing staged" "[ -z \"\$(git -C $d diff --cached --name-only)\" ]"
+
+# A hook that refuses only part 2: part 1 stays committed and the message says so
+d=$(repo); printf '#!/bin/sh\nif git diff --cached --name-only | grep -q "^.claude/hooks/"; then echo "no hooks please" >&2; exit 1; fi\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a refusal on part 2 says part 1 is committed and shows git's reason" "printf '%s' \"\$out\" | grep -q '1 of 3 commits' && printf '%s' \"\$out\" | grep -q 'no hooks please' && git -C $d ls-files | grep -q '^.claude/agents/' && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
+
+# A hook that adds the user's other files to the commit is reported
+d=$(repo); echo mine > "$d/mine.txt"; printf '#!/bin/sh\ngit add mine.txt\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a hook that adds other files is reported, not called success" "printf '%s' \"\$out\" | grep -q 'A hook changed which files' && ! printf '%s' \"\$out\" | grep -q '^Committed'"
+
+# Secret patterns for this project's own key types
+d=$(repo); printf 'A\nkey sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123\n\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "an Anthropic style key stops the commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+d=$(repo); printf 'A\nkey github_pat_abcdefghijklmnopqrstuvwxyz01\n\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "a fine-grained GitHub token stops the commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+
+# A new repo with no commits yet
+d=$(new); git init -q "$d"; git -C "$d" config commit.gpgsign false
+printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" --commit "$(d2=$(new); git init -q "$d2"; git -C "$d2" config commit.gpgsign false; printf '%s' "$d2")" 2>&1)
+check "a repo with no commits yet gets the commits" "git -C $d ls-files | grep -q '^.claude/settings.json$'"
+check "a fresh repo says Committed and no false hook warning" "printf '%s' \"\$out\" | grep -q '^Committed' && ! printf '%s' \"\$out\" | grep -q 'A hook changed'"
+
+# A target below the top of the repo: no false warning, user's files untouched, glob hooks still run
+r=$(repo); mkdir -p "$r/pkg/app"; echo mine > "$r/mine.txt"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" --commit "$r/pkg/app" 2>&1)
+check "a subfolder target commits cleanly with no false hook warning" "printf '%s' \"\$out\" | grep -q '^Committed' && ! printf '%s' \"\$out\" | grep -q 'A hook changed' && git -C $r ls-files | grep -q '^pkg/app/.claude/settings.json$' && ! git -C $r ls-files | grep -q '^mine.txt$'"
+
+# Hooks must see the same environment as always: a glob pathspec in a hook still matches
+d=$(repo); printf '#!/bin/sh\nif [ -n "$(git diff --cached --name-only -- "*.sh")" ]; then echo "shell scripts need review" >&2; exit 1; fi\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
+out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a hook that uses a glob pathspec still refuses the commit" "printf '%s' \"\$out\" | grep -q 'shell scripts need review' && ! git -C $d ls-files | grep -q 'plan-gate.sh'"
+
+# Ordinary words with sk- in them do not look like keys
+d=$(repo); printf 'A\na risk-based-prioritisation-tool for teams\n\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "a word like risk-based-... is not taken for a key" "git -C $d ls-files | grep -q '^CLAUDE.md$'"
+
+# A path the user deleted from a tracked file and has not committed is not rewritten or committed
+d=$(repo); mkdir -p "$d/docs"; echo old > "$d/docs/evals.md"; git -C "$d" add -A; git -C "$d" commit -qm docs; rm "$d/docs/evals.md"
+printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "an already tracked path is left out of the commit" "[ \"\$(git -C $d show HEAD:docs/evals.md)\" = old ] && git -C $d log --format=%s -n 3 | grep -q 'BC Guides harness'"
+
+# A symlink that stands in for a parent folder is never written through
+d=$(new); out_dir=$(new); ln -s "$out_dir" "$d/docs"
+printf "${ANS}\n" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
+check "a symlinked parent folder is skipped, nothing lands outside" "[ -z \"\$(ls -A $out_dir)\" ] && [ -f $d/.claude/settings.json ]"
+
+# --no-commit wins over --commit
+d=$(repo); printf "${ANS}\n" | bash "$ROOT/install.sh" --commit --no-commit "$d" >/dev/null 2>&1
+check "--no-commit wins when both flags are given" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+
+d=$(new); printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "outside git nothing is committed and nothing breaks" "[ -f $d/CLAUDE.md ] && [ ! -d $d/.git ]"
+
+# 7. Missing target dir is rejected
 check "rejects missing dir" "! bash $ROOT/install.sh /nonexistent/xyz </dev/null >/dev/null 2>&1"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
