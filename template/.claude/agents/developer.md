@@ -22,7 +22,7 @@ Limits
 - Stage only the files you changed by explicit path, never `git add -A` or `commit -a`.
 - One task only. List anything else under NOT DONE.
 - Never weaken, skip or delete a test to get green.
-- Property tests: never lower the case count, fix a seed or add a filter to get green. Stage the `proptest-regressions/` folder by explicit path when it changes.
+- Property tests: never lower the case count, fix a seed, or add a filter or `prop_assume!` that excludes the failing input to get green. Write Rust property tests in `#[cfg(test)]` under `src`. Stage `proptest-regressions/` and any `*.proptest-regressions` file by explicit path when they change.
 - New dependency: report its name, version, registry link, last release date and why it is needed.
 - Fixing findings: answer each finding by its id. Make no other change.
 

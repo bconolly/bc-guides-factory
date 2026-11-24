@@ -169,7 +169,7 @@ check "leaves nothing of the installer uncommitted" "! git -C $d status --porcel
 check "every installer commit fits the size limit" "bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1 || (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
 check "the commit message says what it is" "git -C $d log --format=%s $BASE..HEAD | grep -q 'BC Guides harness'"
 check "the installer makes four commits, part N of 4" "[ \"\$(git -C $d log --format=%s $BASE..HEAD | grep -c 'part [1-4] of 4)')\" = 4 ]"
-check "part 1 is the agents and .github, part 2 the skills" "git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/agents/' && ! git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/skills/' && git -C $d show --name-only --format= HEAD~2 | grep -q '^.claude/skills/steward/'"
+check "part 1 is the agents and .github, part 2 the skills" "git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/agents/' && ! git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/skills/' && git -C $d show --name-only --format= HEAD~3 | grep -q '^.github/' && git -C $d show --name-only --format= HEAD~2 | grep -q '^.claude/skills/steward/' && git -C $d show --name-only --format= HEAD~1 | grep -q '^.claude/hooks/'"
 
 d=$(repo); printf "${ANS}n\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 check "answer n does not commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"

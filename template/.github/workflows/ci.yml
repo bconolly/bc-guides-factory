@@ -31,8 +31,11 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: proptest-regressions
-          path: "**/proptest-regressions/**"
+          path: |
+            **/proptest-regressions/**
+            **/*.proptest-regressions
           if-no-files-found: ignore
+          retention-days: 7
       - run: cargo audit
       # SBOM: a CycloneDX file for every crate in the workspace.
       - run: cargo cyclonedx --format json

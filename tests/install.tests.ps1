@@ -157,6 +157,9 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'commits the installed files on Enter (yes)' (($tracked -match '\.claude/settings\.json') -and ($tracked -match 'CLAUDE\.md'))
   Check "does not commit the user's untracked file" (($tracked -notmatch 'notes\.txt') -and ("$(G $d @('status', '--porcelain'))" -match '\?\? notes\.txt'))
   Check 'the commit message says what it is' ("$(G $d @('log', '--format=%s'))" -match 'BC Guides harness')
+  Check 'the installer makes four commits, part N of 4' ((@(G $d @('log', '--format=%s')) | Where-Object { $_ -match 'part [1-4] of 4\)' }).Count -eq 4)
+  $p1 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~3'))"; $p2 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~2'))"; $p3 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~1'))"
+  Check 'part 1 is the agents and .github, part 2 the skills, part 3 the hooks' (($p1 -match '\.claude/agents/') -and ($p1 -match '\.github/') -and ($p1 -notmatch '\.claude/skills/') -and ($p2 -match '\.claude/skills/steward/') -and ($p3 -match '\.claude/hooks/'))
   Check 'says what it committed' ($out -cmatch 'Committed \d')
 
   $d = NewRepo; Install $d @{ CommitAnswer = 'n' }
