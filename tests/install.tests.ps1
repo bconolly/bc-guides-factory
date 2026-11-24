@@ -154,7 +154,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'commits the installed files on Enter (yes)' (($tracked -match '\.claude/settings\.json') -and ($tracked -match 'CLAUDE\.md'))
   Check "does not commit the user's untracked file" (($tracked -notmatch 'notes\.txt') -and ("$(G $d @('status', '--porcelain'))" -match '\?\? notes\.txt'))
   Check 'the commit message says what it is' ("$(G $d @('log', '--format=%s'))" -match 'BC Guides harness')
-  Check 'says what it committed' ($out -match 'Committed')
+  Check 'says what it committed' ($out -cmatch 'Committed \d')
 
   $d = NewRepo; Install $d @{ CommitAnswer = 'n' }
   Check 'answer n does not commit' ((Count $d) -eq 1)
@@ -172,14 +172,14 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
   $cnt = Count $d; $stg = "$(G $d @('diff', '--cached', '--name-only'))".Trim()
-  Check 'a refusing pre-commit hook: no commit, nothing staged, says so' (($cnt -eq 1) -and ($stg -eq '') -and ($out -match 'Could not commit') -and ($out -notmatch 'Committed'))
-  if (($cnt -ne 1) -or ($stg -ne '') -or ($out -notmatch 'Could not commit') -or ($out -match 'Committed')) { Write-Host "DIAG count=$cnt staged=[$stg] output=[$out]" }
+  Check 'a refusing pre-commit hook: no commit, nothing staged, says so' (($cnt -eq 1) -and ($stg -eq '') -and ($out -match 'Could not commit') -and ($out -cnotmatch 'Committed \d'))
+  if (($cnt -ne 1) -or ($stg -ne '') -or ($out -notmatch 'Could not commit') -or ($out -cmatch 'Committed \d')) { Write-Host "DIAG count=$cnt staged=[$stg] output=[$out]" }
   Check 'the installed files stay after a refused commit' ((Test-Path "$d/.claude/settings.json") -and (Test-Path "$d/CLAUDE.md"))
   $d = NewRepo
   Set-Content "$d/.git/hooks/post-commit" -Value "#!/bin/sh`ngit reset -q --soft HEAD~1" -NoNewline
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/post-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
-  Check 'a commit undone by a hook is detected and not called a success' (($out -match 'no longer there') -and ($out -notmatch 'Committed'))
+  Check 'a commit undone by a hook is detected and not called a success' (($out -match 'no longer there') -and ($out -cnotmatch 'Committed \d'))
   Check 'the undone commit leaves nothing staged' ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq '')
 
   # A hook that refuses only part 2: part 1 stays committed and the message says so
@@ -192,19 +192,19 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   # A fresh repo with no commits: Committed, and no false hook warning
   $d = NewDir; G $d @('init', '-q') | Out-Null; G $d @('config', 'commit.gpgsign', 'false') | Out-Null
   $out = InstallOut $d @{ Commit = $true }
-  Check 'a fresh repo says Committed and no false hook warning' (($out -match 'Committed') -and ($out -notmatch 'A hook changed'))
+  Check 'a fresh repo says Committed and no false hook warning' (($out -cmatch 'Committed \d') -and ($out -notmatch 'A hook changed'))
 
   # A target below the top of the repo: no false warning, the user's files untouched
   $r = NewRepo; New-Item -ItemType Directory "$r/pkg/app" -Force | Out-Null; 'mine' | Set-Content "$r/mine.txt"
   $out = InstallOut "$r/pkg/app" @{ Commit = $true }
-  Check 'a subfolder target commits cleanly' (($out -match 'Committed') -and ($out -notmatch 'A hook changed') -and ("$(G $r @('ls-files'))" -match 'pkg/app/\.claude/settings\.json') -and ("$(G $r @('ls-files'))" -notmatch 'mine\.txt'))
+  Check 'a subfolder target commits cleanly' (($out -cmatch 'Committed \d') -and ($out -notmatch 'A hook changed') -and ("$(G $r @('ls-files'))" -match 'pkg/app/\.claude/settings\.json') -and ("$(G $r @('ls-files'))" -notmatch 'mine\.txt'))
 
   # A hook that adds the user's other files to the commit is reported
   $d = NewRepo; 'mine' | Set-Content "$d/mine.txt"
   Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`ngit add mine.txt" -NoNewline
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
-  Check 'a hook that adds other files is reported, not called success' (($out -match 'A hook changed which files') -and ($out -notmatch 'Committed'))
+  Check 'a hook that adds other files is reported, not called success' (($out -match 'A hook changed which files') -and ($out -cnotmatch 'Committed \d'))
 
   # Hooks see the same environment as always: a glob pathspec in a hook still matches, and the variable is not left set
   $d = NewRepo
