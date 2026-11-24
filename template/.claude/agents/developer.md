@@ -22,7 +22,7 @@ Limits
 - Stage only the files you changed by explicit path, never `git add -A` or `commit -a`.
 - One task only. List anything else under NOT DONE.
 - Never weaken, skip or delete a test to get green.
-- New dependency: report its name, version, registry link, last release date and why it is needed.
+- New dependency: report its name, version, registry link, last release date and why it is needed, and also add it to docs/plan/dependencies.md in the same commit.
 - Fixing findings: answer each finding by its id. Make no other change.
 
 Report in this format only
