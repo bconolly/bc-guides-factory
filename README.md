@@ -26,7 +26,7 @@ template/                    What the installer copies into a project
   .claude/agents/            developer, code-reviewer, security-reviewer, judge, designer, architect
   .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice, steward
   .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
-  .claude/hooks/             plan-gate.sh, format.sh, review-check.sh
+  .claude/hooks/             plan-gate.sh, format.sh, review-check.sh, progress-check.sh
   .claude/settings.json      Wires the hooks and denies reading .env and .dev.vars
   .github/workflows/ci.yml   CI for a Rust backend plus a web front end, with SBOMs, npm audit and a commit size check
   .github/scripts/           check-commit-size.sh

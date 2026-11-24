@@ -245,6 +245,79 @@ check "block output stays valid JSON with odd task ids" sh -c "printf '{}' | CLA
 no_root_stop() { out=$(printf '{}' | env -u CLAUDE_PROJECT_DIR bash "$H/review-check.sh"); [ $? -eq 0 ] && [ -z "$out" ]; }
 check "review-check allows stopping when CLAUDE_PROJECT_DIR is unset" no_root_stop
 
+# --- progress-check.sh ---
+G=$(mktemp -d); trap 'rm -rf "$P" "$F" "$R" "$G"' EXIT; mkdir -p "$G/docs/plan"
+GP="$G/docs/plan/progress.md"; GS="$G/docs/plan/.progress-seen"
+SHA=0123456789abcdef0123456789abcdef01234567
+pcheck() { printf '{"hook_event_name":"Stop"}' | CLAUDE_PROJECT_DIR="$G" bash "$H/progress-check.sh"; }
+pblocked() { out=$(pcheck); [ $? -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision')" = block ]; }
+pallowed() { out=$(pcheck); [ $? -eq 0 ] && [ -z "$out" ]; }
+rows() { rm -f "$GS"; printf '%s\n' "$@" > "$GP"; }
+rm -f "$GS"
+no_env_pc() { out=$(printf '{}' | env -u CLAUDE_PROJECT_DIR bash "$H/progress-check.sh"); [ $? -eq 0 ] && [ -z "$out" ]; }
+check "progress-check is silent when CLAUDE_PROJECT_DIR is unset" no_env_pc
+rm -f "$GP"
+check "progress-check is silent with no progress file" pallowed
+rows '| task | state | turn | cell |' '|---|---|---|---|' 'free text' "| T1 | done | 1 | base: $SHA, code: PASS, sec: PASS |" "| T2 | reviewed | 3 | base: $SHA, code: CHANGES, sec: PASS |" "| T3 | \`building\` | 0 | base: $SHA |"
+check "progress-check passes valid rows silently" pallowed
+rows "| T1 | started | 0 | base: $SHA |"
+check "progress-check blocks an unknown state" pblocked
+rows "| T1 | reviewed | 4 | base: $SHA, code: CHANGES |"
+check "progress-check blocks turn 4 without an owner quote" pblocked
+rows "| T1 | reviewed | 4 | base: $SHA, msg: \"go on\" |"
+check "progress-check allows turn 4 with an owner quote" pallowed
+rows "| T1 | reviewed | 5 | base: $SHA, msg: \"go on\" |"
+check "progress-check blocks turn 5" pblocked
+rows "| T1 | reviewed | x | base: $SHA |"
+check "progress-check blocks a non-numeric turn" pblocked
+rows "| T1 | building | 0 | no base here |"
+check "progress-check blocks a missing base" pblocked
+rows "| T1 | building | 0 | base: ${SHA%?} |"
+check "progress-check blocks a 39 hex base" pblocked
+rows "| T1 | building | 0 | base: ${SHA}a |"
+check "progress-check blocks a 41 hex base" pblocked
+rows "| T1 | done | 1 | base: $SHA, code: PASS |"
+check "progress-check blocks done without both PASS" pblocked
+rows "| T1 | done | 4 | base: $SHA, owner accepted B1, 24/11/2026, msg: \"fine\" |"
+check "progress-check allows done by owner accepted with a quote" pallowed
+rows "| T1 | done | 3 | base: $SHA, owner accepted B1, 24/11/2026 |"
+check "progress-check blocks owner accepted without a quote" pblocked
+rows "| slice S1 | judged-fail | 24/11/2026 |"
+check "progress-check blocks judged-fail with no follow-up" pblocked
+rows "| slice S1 | judged-fail | 24/11/2026 |" "| S1-fix1 | building | 0 | base: $SHA |"
+check "progress-check allows judged-fail followed by a fix row" pallowed
+rows "| slice S1 | judged-fail | 24/11/2026 |" "| slice S1 | accepted with open criteria: AC1 | 24/11/2026 | msg: \"ok\" |"
+check "progress-check allows judged-fail followed by acceptance" pallowed
+rows "| S1-fix1 | building | 0 | base: $SHA |" "| slice S1 | judged-fail | 24/11/2026 |"
+check "progress-check blocks a fix row that comes before the judged-fail" pblocked
+rows "| slice S1 | accepted with open criteria: AC1 | 24/11/2026 |"
+check "progress-check blocks acceptance without a quote" pblocked
+# Sidecar. Deliberately no one-step transition check: Stop fires once per turn, so building to done in one turn is legal.
+rows "| T1 | reviewed | 2 | base: $SHA, code: CHANGES |"; pcheck >/dev/null
+check "progress-check writes the sidecar after a clean check" grep -qx 'T1 reviewed 2' "$GS"
+rows "| T1 | reviewed | 1 | base: $SHA, code: CHANGES |"; printf 'T1 reviewed 2\n' > "$GS"
+check "progress-check blocks a turn that decreases" pblocked
+rows "| T9 | building | 0 | base: $SHA |"; printf 'T1 reviewed 2\n' > "$GS"
+check "progress-check blocks a deleted row" pblocked
+rows "| T1 | reviewed | 1 | base: $SHA, code: CHANGES |"; printf 'T1 done 1\n' > "$GS"
+check "progress-check blocks a done row that reverts" pblocked
+rows "| T1 | done | 1 | base: $SHA, code: PASS, sec: PASS |"; printf 'T1 building 0\n' > "$GS"
+check "progress-check allows building to done in one step" pallowed
+rows "| T1 | bogus | 1 | base: $SHA |"; printf 'T1 building 0\n' > "$GS"; pcheck >/dev/null
+check "progress-check leaves the sidecar alone when it blocks" grep -qx 'T1 building 0' "$GS"
+rows "| T1 | building | 0 | base: $SHA |"; rm -f "$GS"; printf 'T1 done 3\n' > "$G/seen-target"; ln -s "$G/seen-target" "$GS"
+check "progress-check ignores a symlinked sidecar" pallowed
+check "progress-check does not write through a symlinked sidecar" test "$(cat "$G/seen-target")" = 'T1 done 3'
+rm -f "$GS" "$G/seen-target"
+rows "| T3<\"x\"\\\\> | bogus | 9 | |"
+check "progress-check keeps JSON valid with odd ids" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$G' bash '$H/progress-check.sh' | jq -e .decision >/dev/null"
+rows "| $(printf 'A%.0s' $(seq 1 300)) | bogus | 9 | |" "| B$(printf 'B%.0s' $(seq 1 300)) | bogus | 9 | |"
+check "progress-check caps the reason length" sh -c "[ \$(printf '{}' | CLAUDE_PROJECT_DIR='$G' bash '$H/progress-check.sh' | jq -r .reason | wc -c) -le 420 ]"
+rows "| T1 | built | 1 | base: $SHA |" "| T2 | bogus | 0 | base: $SHA |"
+both_hooks() { a=$(pcheck); b=$(printf '{}' | CLAUDE_PROJECT_DIR="$G" bash "$H/review-check.sh"); printf '%s' "$a" | jq -e .decision >/dev/null && printf '%s' "$b" | jq -e .decision >/dev/null; }
+check "both Stop hooks can run together" both_hooks
+rm -f "$GS"
+
 # NotebookEdit after approval: source allowed, .claude and the marker refused
 mkdir -p "$P/docs/plan" "$P/src"; : > "$P/docs/plan/APPROVED"
 check "NotebookEdit to source is allowed after approval" nb_allowed "$P/src/a.ipynb"

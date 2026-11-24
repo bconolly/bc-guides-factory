@@ -192,7 +192,7 @@ if ($inGit) {
         $ok = $true; $made = 0; $doneFiles = @(); $extra = ''; $err = ''; $prefix = ("$(Invoke-Git @('rev-parse', '--show-prefix'))").Trim()
         foreach ($part in 1, 2, 3) {
           $sel = @($files | Where-Object {
-            $n = if ($_ -like '.claude/agents/*' -or $_ -like '.claude/skills/*') { 1 } elseif ($_ -like '.claude/hooks/*' -or $_ -eq '.claude/settings.json') { 2 } else { 3 }
+            $n = if ($_ -like '.claude/skills/steward/*') { 3 } elseif ($_ -like '.claude/agents/*' -or $_ -like '.claude/skills/*') { 1 } elseif ($_ -like '.claude/hooks/*' -or $_ -eq '.claude/settings.json') { 2 } else { 3 }
             $n -eq $part })
           if ($sel.Count -eq 0) { continue }
           $o1 = Invoke-Git (@('add', '--') + (Lit $sel))
@@ -232,6 +232,6 @@ if ($inGit) {
 }
 if ((-not $committed) -and ($anyCommit -eq 0) -and (Test-Path -LiteralPath (Join-Path $Target '.git')) -and $copied -gt 0) {
   Write-Host 'Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree.'
-  Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in three parts: .claude/agents and .claude/skills, then .claude/hooks and .claude/settings.json, then everything else. Run git status first and check nothing private is staged.'
+  Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so make the first commit in three parts: .claude/agents and .claude/skills (except .claude/skills/steward), then .claude/hooks and .claude/settings.json, then everything else, including .claude/skills/steward. Run git status first and check nothing private is staged.'
 }
 Write-Host 'Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet.'

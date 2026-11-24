@@ -68,7 +68,8 @@ check "settings.json denies Read(.env.*)" jq -e '.permissions.deny | index("Read
 check "settings.json wires the plan gate on Edit|Write|NotebookEdit|MultiEdit" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write|NotebookEdit|MultiEdit") | .hooks[].command | contains("plan-gate.sh")' "$T/.claude/settings.json"
 
 check "settings.json runs format.sh after Edit, Write and MultiEdit" jq -e '.hooks.PostToolUse[] | select(.matcher=="Edit|Write|MultiEdit") | .hooks[].command | contains("format.sh")' "$T/.claude/settings.json"
-check "settings.json runs review-check.sh on Stop" jq -e '.hooks.Stop[].hooks[].command | contains("review-check.sh")' "$T/.claude/settings.json"
+check "settings.json runs review-check.sh on Stop" jq -e '[.hooks.Stop[].hooks[].command] | any(contains("review-check.sh"))' "$T/.claude/settings.json"
+check "settings.json runs progress-check.sh on Stop beside review-check.sh" jq -e '[.hooks.Stop[].hooks[].command] | any(contains("progress-check.sh")) and any(contains("review-check.sh"))' "$T/.claude/settings.json"
 developer_preloads_tdd() { awk 'NR>1&&$0=="---"{exit} /^skills:/{f=1;next} f&&/^  - /{print $2} f&&!/^  - /{f=0}' "$T/.claude/agents/developer.md" | grep -qx tdd; }
 check "developer preloads the tdd skill" developer_preloads_tdd
 for n in tdd build-slice; do check "skill $n exists" test -f "$T/.claude/skills/$n/SKILL.md"; done
@@ -117,9 +118,14 @@ check "build-slice commits the slice acceptance and evals row (item 6)" has_all 
 check "build-slice checks ids before they go into a command (item 7)" has_all "$bs" '`<task id>` and `<slice id>` match `^[A-Za-z0-9._-]+$`'
 check "build-slice dropped by owner needs the owner message, ids and quote (item 8)" has_all "$bs" "Only the owner's own message in this session can set \`dropped by owner\`, with the ids named and the \`msg:" 'quote'
 check "build-slice states its limit honestly" has_all "$bs" 'cannot stop a developer with Bash and write access to `.git` from changing the record' 'the owner reviews the record at resume and at the judge step'
+check "build-slice has one states table as the single authority for transitions" has_all "$bs" '## States' 'single authority for transitions' '| `building` |' '| `built` |' '| `reviewed` |' '| `done` |' '| `judged-fail` |' '| `accepted` |'
+check "build-slice table states the guards" has_all "$bs" 'is 40 hex' 'unless an owner message authorises turn 4' 'PASS on both reviewers' '`owner accepted` row with a `msg: "` quote' 'followed by a fix task or an acceptance row'
+check "build-slice writes the judged-fail row with its follow-up in one edit" has_all "$bs" 'ask the owner to choose fix now or accept' 'FIRST' 'in the same edit'
+check "build-slice names the progress-check limits" has_all "$bs" '`progress-check.sh` checks the record structure at Stop' 'cannot prove the owner said anything' 'does not cover edits made with Bash'
 check "build-slice has no git guard machinery" sh -c "! grep -E 'guard ref|merge-base|ls-files|building t<n>|--porcelain' '$bs'"
 check "build-slice commits the record with explicit paths (N4)" has_all "$bs" 'git add -- docs/plan/progress.md docs/plan/deferred.md && git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md'
 check "build-slice lists deferred.md as an output file" sh -c "sed -n '/^## Output file/,/^## Done/p' '$bs' | grep -qF docs/plan/deferred.md"
+check "architect has an optional lifecycle bullet" has_all "$T/.claude/agents/architect.md" "for a feature with a lifecycle, model its state as an explicit enum with a tested transition function in the domain crate" "optional, not a default" "Skip it when a feature has no lifecycle"
 check "judge ends with a VERDICT line" grep -qF 'VERDICT: PASS | FAIL' "$T/.claude/agents/judge.md"
 check "developer report format has UNDO: <commit to revert>" grep -qF 'UNDO: <commit to revert>' "$T/.claude/agents/developer.md"
 sr_flags_owner_files() { local f="$T/.claude/agents/security-reviewer.md" w; for w in '.github/workflows/' '.claude/' 'docs/plan/APPROVED' 'any `CLAUDE.md`' '`CLAUDE.local.md`' '`.mcp.json`' 'whatever the filter below' 'SR-<n> | confirmed (owner acceptance needed) | file:line | owner reviews the change' 'the verdict is CHANGES until the owner accepts it' '5. (all turns) Any diff'; do grep -qF -- "$w" "$f" || return 1; done; grep -F 'PASS means' "$f" | grep -qF 'owner acceptance'; }
@@ -147,7 +153,7 @@ check "stage architecture has a component" stage_has_components .claude/skills/a
 check "stage security and CI has a component" stage_has_components .claude/skills/security-plan/SKILL.md docs/plan/security.md .github/workflows/ci.yml
 check "stage approval gate has a component" stage_has_components .claude/skills/plan-approval/SKILL.md .claude/hooks/plan-gate.sh
 check "stage TDD build has a component" stage_has_components .claude/skills/tdd/SKILL.md .claude/agents/developer.md .claude/hooks/format.sh
-check "stage review and judge has a component" stage_has_components .claude/skills/build-slice/SKILL.md .claude/agents/code-reviewer.md .claude/agents/security-reviewer.md .claude/agents/judge.md .claude/hooks/review-check.sh
+check "stage review and judge has a component" stage_has_components .claude/skills/build-slice/SKILL.md .claude/agents/code-reviewer.md .claude/agents/security-reviewer.md .claude/agents/judge.md .claude/hooks/review-check.sh .claude/hooks/progress-check.sh
 check "stage things you cannot take back has a component" stage_has_components .claude/settings.json CLAUDE.md
 
 # Optional last stage: /steward reads this file (docs: code.claude.com/docs/en/ship-command).

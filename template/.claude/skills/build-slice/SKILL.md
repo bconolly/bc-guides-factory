@@ -7,6 +7,16 @@ description: Build one slice of the approved plan task by task. Runs the develop
 ## Purpose
 This skill runs the build loop and owns the review turn count, because a subagent call starts fresh and cannot count turns. Run it in the main session.
 
+## States (single authority for transitions)
+| State | Moves from | Guard |
+|---|---|---|
+| `building` | start, or `reviewed` after CHANGES | `base: <sha>` is 40 hex. Turn is 3 or below unless an owner message authorises turn 4. |
+| `built` | `building` | The developer call has returned. |
+| `reviewed` | `built` | Both reviewers returned. The row has the turn and both verdicts. |
+| `done` | `reviewed` | `code: PASS` and `sec: PASS`, meaning PASS on both reviewers, or an `owner accepted` row with a `msg: "` quote. |
+| `judged-fail` | judge `VERDICT: FAIL` | The main session asks the owner to choose fix now or accept FIRST, then writes this row in the same edit as its fix task row or acceptance row, so the Stop hook never traps a pending question. It must be followed by a fix task or an acceptance row. |
+| `accepted` | `judged-fail` | The owner's message, as a `msg: "` quote. |
+
 ## Steps
 1. Check that `docs/plan/APPROVED` exists. Stop and say so if it does not. Create `docs/plan/deferred.md` from the template if it is missing. Check that `<task id>` and `<slice id>` match `^[A-Za-z0-9._-]+$` before they go into a command.
    - At the start of a session, stop and ask the owner to confirm the record if a row is left `building` without its report here, or if `progress.md` or `deferred.md` already hold any `owner accepted`, `accepted with open criteria` or `dropped by owner` entry. Do not continue on your own.
@@ -32,6 +42,7 @@ This skill runs the build loop and owns the review turn count, because a subagen
 4. When every task is done, check that no row is `building` or `built` (if one is, finish its loop first), then call `developer` to run all tests.
 5. Show the owner the open rows of `docs/plan/deferred.md` before the judge runs. Call `judge` with the slice id if the owner wants it. Append its `EVALS ROW` line to `docs/evals.md`. Then run `git add -- docs/plan/progress.md docs/evals.md && git commit -m "docs: progress slice <slice id>" -- docs/plan/progress.md docs/evals.md`.
    - Limit: this skill cannot stop a developer with Bash and write access to `.git` from changing the record, so the owner reviews the record at resume and at the judge step.
+   - `progress-check.sh` checks the record structure at Stop, cannot prove the owner said anything, and does not cover edits made with Bash.
 6. If the judge ends with `VERDICT: FAIL`, list each criterion that is not met and ask the owner to choose fix now or accept.
    - Fix now: each fix gets a task row `<slice id>-fix<n>`, the developer gets the criterion as a finding, and the fix goes through step 2 with its own three-turn loop. When all fixes are done, run step 4 and call `judge` again.
    - Accept: record `slice <id> | accepted with open criteria: <AC ids> | <dd/mm/yyyy>` in `docs/plan/progress.md` with the mandatory quote `msg: "<owner's words>"`. Never record acceptance without an owner message. Acceptance counts only from the owner's own message in this session. After an acceptance, run the same commit as in step 5.
