@@ -89,6 +89,16 @@ build_slice_waits_for_developer() {
 }
 check "build-slice sets building before every developer call and built only after it returns" build_slice_waits_for_developer
 
+# build-slice rules from the T8 dry run (N1 to N4).
+bs="$T/.claude/skills/build-slice/SKILL.md"
+has_all() { local f="$1" w; shift; for w in "$@"; do grep -qF -- "$w" "$f" || { echo "missing: $w"; return 1; }; done; }
+check "build-slice gives a judge FAIL a next step (N1)" has_all "$bs" 'VERDICT: FAIL' 'fix now or accept' 'accepted with open criteria' 'never accept without an owner message'
+check "deferred.md has the findings table (N2)" has_all "$T/docs/plan/deferred.md" '| id | task | finding | reviewer | status |' 'open' 'planned in <task id>' 'dropped by owner'
+check "build-slice tracks deferred findings and shows open rows before the judge (N2)" has_all "$bs" 'docs/plan/deferred.md' 'open rows' 'before the judge'
+check "build-slice lets the owner close a CHANGES verdict (N3)" has_all "$bs" 'owner accepted <ids>, <dd/mm/yyyy>' 'never accepts on the owner'
+check "build-slice commits the record (N4)" has_all "$bs" 'docs/plan/progress.md' 'docs/plan/deferred.md' 'docs: progress <task id>'
+check "judge ends with a VERDICT line" grep -qF 'VERDICT: PASS | FAIL' "$T/.claude/agents/judge.md"
+
 CI="$T/.github/workflows/ci.yml"
 check "ci.yml runs npm audit at high in the web job" grep -q 'npm audit --audit-level=high' "$CI"
 check "ci.yml makes an SBOM for Rust and web" sh -c "grep -q 'cargo cyclonedx' '$CI' && grep -q 'npm sbom' '$CI'"

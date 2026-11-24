@@ -15,6 +15,7 @@ check "copies STRIDE and security questions" "grep -q '^## Authentication' $d/do
 check "copies plan gate hook and settings" "[ -f $d/.claude/hooks/plan-gate.sh ] && [ -f $d/.claude/settings.json ]"
 check "copies plan template" "[ -f $d/docs/plan/plan.md ]"
 check "copies evals" "[ -f $d/docs/evals.md ]"
+check "copies deferred findings table" "[ -f $d/docs/plan/deferred.md ]"
 check "copies rust toolchain on empty dir" "[ -f $d/rust-toolchain.toml ]"
 check "writes project name" "grep -q 'Name: My App' $d/CLAUDE.md"
 check "writes purpose" "grep -q 'Purpose: A test app' $d/CLAUDE.md"
