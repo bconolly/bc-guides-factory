@@ -11,7 +11,7 @@ The developer always works test first. Each change is small, proven and checked.
 1. Red: write a failing test for the next behaviour. Run it. Keep the failing line.
 2. Green: write just enough code to make it pass. Run the test again.
 3. Refactor: tidy up while the tests are green, then repeat from step 1.
-4. Never weaken, skip or delete a test to get green.
+4. Never delete or weaken a test, and never skip one, except a test proven flaky (it passes and fails on the same code across repeated runs). Do not delete it yourself first: report `FLAKY: <test>, <runs and failure signature>` under NOT DONE. Delete only after the owner has accepted its id.
 5. Integration test: write one when the task crosses a port or a tier.
 6. End-to-end test and screenshot: write them when the task changes a screen.
 7. Keep a commit to 400 lines or fewer, and a method under 100 lines.
