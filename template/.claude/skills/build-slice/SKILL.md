@@ -35,6 +35,7 @@ This skill runs the build loop and owns the review turn count, because a subagen
 6. If the judge ends with `VERDICT: FAIL`, list each criterion that is not met and ask the owner to choose fix now or accept.
    - Fix now: each fix gets a task row `<slice id>-fix<n>`, the developer gets the criterion as a finding, and the fix goes through step 2 with its own three-turn loop. When all fixes are done, run step 4 and call `judge` again.
    - Accept: record `slice <id> | accepted with open criteria: <AC ids> | <dd/mm/yyyy>` in `docs/plan/progress.md` with the mandatory quote `msg: "<owner's words>"`. Never record acceptance without an owner message. Acceptance counts only from the owner's own message in this session. After an acceptance, run the same commit as in step 5.
+7. Once the pull request is open, the owner can run `/steward` to tend it (see the `steward` skill). This skill does not run it.
 
 ## Output file
 `docs/plan/progress.md`, `docs/plan/deferred.md`, and a row in `docs/evals.md` when the judge runs.
