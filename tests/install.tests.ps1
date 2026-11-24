@@ -171,7 +171,9 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`necho refused >&2`nexit 1" -NoNewline
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
-  Check 'a refusing pre-commit hook: no commit, nothing staged, says so' (((Count $d) -eq 1) -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq '') -and ($out -match 'Could not commit') -and ($out -notmatch 'Committed'))
+  $cnt = Count $d; $stg = "$(G $d @('diff', '--cached', '--name-only'))".Trim()
+  Check 'a refusing pre-commit hook: no commit, nothing staged, says so' (($cnt -eq 1) -and ($stg -eq '') -and ($out -match 'Could not commit') -and ($out -notmatch 'Committed'))
+  if (($cnt -ne 1) -or ($stg -ne '') -or ($out -notmatch 'Could not commit') -or ($out -match 'Committed')) { Write-Host "DIAG count=$cnt staged=[$stg] output=[$out]" }
   Check 'the installed files stay after a refused commit' ((Test-Path "$d/.claude/settings.json") -and (Test-Path "$d/CLAUDE.md"))
   $d = NewRepo
   Set-Content "$d/.git/hooks/post-commit" -Value "#!/bin/sh`ngit reset -q --soft HEAD~1" -NoNewline
