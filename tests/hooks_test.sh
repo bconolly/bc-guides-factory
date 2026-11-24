@@ -54,6 +54,14 @@ plain_form_cases "no marker"
 # Other payload shapes and failure modes
 rm -f "$P/docs/plan/APPROVED"
 check "Edit payload to source is denied" sh -c "jq -n --arg p '$P/src/a.rs' '{tool_name:\"Edit\",tool_input:{file_path:\$p}}' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
+# Tools other than Edit and Write: the path field differs (NotebookEdit uses notebook_path)
+gp() { jq -n --arg t "$1" --argjson ti "$2" '{tool_name:$t,tool_input:$ti}' | CLAUDE_PROJECT_DIR="$P" bash "$H/plan-gate.sh" | jq -e '.hookSpecificOutput.permissionDecision=="deny"' >/dev/null; }
+check "NotebookEdit to source is denied before approval" gp NotebookEdit "{\"notebook_path\":\"$P/src/a.ipynb\",\"new_source\":\"x\"}"
+check "MultiEdit to source is denied before approval" gp MultiEdit "{\"file_path\":\"$P/src/a.rs\",\"edits\":[]}"
+check "NotebookEdit with no path is denied" gp NotebookEdit '{"new_source":"x"}'
+check "NotebookEdit to the hook script is denied" gp NotebookEdit "{\"notebook_path\":\"$P/.claude/hooks/plan-gate.sh\"}"
+check "two different paths in one payload are denied" gp NotebookEdit "{\"file_path\":\"$P/docs/plan/a.md\",\"notebook_path\":\"$P/src/a.ipynb\"}"
+check "NotebookEdit under docs/plan is allowed before approval" sh -c "! gp NotebookEdit '{\"notebook_path\":\"$P/docs/plan/a.ipynb\"}'"
 check "malformed JSON is denied" sh -c "printf '{not json' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
 check "unset CLAUDE_PROJECT_DIR is denied" sh -c "jq -n '{tool_input:{file_path:\"$P/docs/a.md\"}}' | env -u CLAUDE_PROJECT_DIR bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
 check "missing jq is denied with its own reason" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$P' PATH=/nonexistent /bin/bash '$H/plan-gate.sh' | grep -q 'needs jq'"

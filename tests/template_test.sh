@@ -63,11 +63,11 @@ check "skill plan-approval exists" test -f "$T/.claude/skills/plan-approval/SKIL
 check "settings.json is valid JSON" jq -e . "$T/.claude/settings.json"
 check "settings.json denies .dev.vars and .env reads" jq -e '.permissions.deny | index("Read(.dev.vars)") and index("Read(.env)")' "$T/.claude/settings.json"
 check "settings.json denies edits to the marker and the gate" jq -e '.permissions.deny | index("Edit(/docs/plan/APPROVED)") and index("Edit(/.claude/hooks/**)") and index("Edit(/.claude/settings.json)") and index("Edit(/.claude/agents/**)") and index("Edit(/.claude/skills/**)")' "$T/.claude/settings.json"
-check "settings.json blocks when the gate cannot run" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write") | .hooks[] | .onFailure=="block"' "$T/.claude/settings.json"
+check "settings.json blocks when the gate cannot run" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write|NotebookEdit|MultiEdit") | .hooks[] | .onFailure=="block"' "$T/.claude/settings.json"
 check "settings.json denies Read(.env.*)" jq -e '.permissions.deny | index("Read(.env.*)")' "$T/.claude/settings.json"
-check "settings.json wires the plan gate on Edit|Write" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write") | .hooks[].command | contains("plan-gate.sh")' "$T/.claude/settings.json"
+check "settings.json wires the plan gate on Edit|Write|NotebookEdit|MultiEdit" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write|NotebookEdit|MultiEdit") | .hooks[].command | contains("plan-gate.sh")' "$T/.claude/settings.json"
 
-check "settings.json runs format.sh after Edit|Write" jq -e '.hooks.PostToolUse[] | select(.matcher=="Edit|Write") | .hooks[].command | contains("format.sh")' "$T/.claude/settings.json"
+check "settings.json runs format.sh after Edit, Write and MultiEdit" jq -e '.hooks.PostToolUse[] | select(.matcher=="Edit|Write|MultiEdit") | .hooks[].command | contains("format.sh")' "$T/.claude/settings.json"
 check "settings.json runs review-check.sh on Stop" jq -e '.hooks.Stop[].hooks[].command | contains("review-check.sh")' "$T/.claude/settings.json"
 developer_preloads_tdd() { awk 'NR>1&&$0=="---"{exit} /^skills:/{f=1;next} f&&/^  - /{print $2} f&&!/^  - /{f=0}' "$T/.claude/agents/developer.md" | grep -qx tdd; }
 check "developer preloads the tdd skill" developer_preloads_tdd
