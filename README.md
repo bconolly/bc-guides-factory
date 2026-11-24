@@ -123,11 +123,20 @@ Not built yet: sandbox setup and language servers (both on the guide's Build che
 
 What it needs, from the Claude Code docs (code.claude.com/docs/en/ship-command):
 - A GitHub pull request, a terminal session (not cloud sessions), Claude Code v2.1.330 or later, `gh` 2.63 or later and git 2.38 or later.
+- Your own open pull request with its branch checked out, and `gh` signed in (`gh auth login`).
 - No watch on native Windows, and no watch in `bypassPermissions` mode.
 
 Why the template points to `/steward` and not `/ship`: `/ship` repeats the code review and commits every uncommitted file.
 
-Keep auto-merge off. The docs say that during a watch Claude Code blocks merge, approve, auto-merge and force-push when Claude acts unprompted, but not while it answers a message you typed, and in auto mode Claude may then be allowed to merge. Anyone who can merge can also write the rules file. Editing the file while a watch runs ends the watch.
+Run a watch only where you trust everyone who can merge to the base branch or push to your branch. Any of them can run programs on your computer with your credentials.
+
+Keep auto-merge off. The docs say that during a watch Claude Code blocks merge, approve, auto-merge and force-push when Claude acts unprompted, but not while it answers a message you typed, and in auto mode Claude may then be allowed to merge.
+
+If auto-merge is on, GitHub merges once the checks and reviews allow, and what Claude does during the watch, such as pushing a fix, can bring that about. To turn it off, run `gh pr merge --disable-auto <number>`.
+
+`/steward` and `/ship` read the copy of the rules file in your checkout. PR Steward reads files from the default branch. Anyone who can push to the pull request's branch can change the rules file, and so can Claude through the shell, so the rules are requests, not controls. Editing the file while a watch runs ends the watch.
+
+Real protection is branch protection: required review from someone other than the author, required status checks and no admin bypass.
 
 Unproven: we have not yet run `/steward` with this file. The three-push stop is a request to Claude, not a control.
 
