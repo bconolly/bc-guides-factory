@@ -48,7 +48,7 @@ assets/brand/               BC Guides logos (horizontal and square, light and da
 4. For a non-Rust stack it skips `rust-toolchain.toml` and `ci.yml`. The "domain crate" rule in `CLAUDE.md` is written for the default Rust stack, so edit it if needed. Edit `ci.yml` too (remove the `web` job if there is no front end).
 5. Start with the `intent-interview` skill (see the workflow below). Do not ask for code yet.
 
-In a git repo the installer then asks "Commit these N new files now?" (Enter means yes). On yes it commits only the new files it wrote, in three commits that fit the 400 line limit of the CI check, and never touches your other changes. It skips the commit if you have staged changes, if a file looks like it holds a secret, or if your `.gitignore` ignores a file (that file is left out). `--commit` (`-Commit` on Windows) skips the question and `--no-commit` (`-NoCommit`) skips the step. It never uses `--no-verify`, and git hooks run as normal. If a git hook or another tool refuses the commit, adds other files to it, or undoes it, the installer says so plainly (with git's reason), leaves the files in the folder and does not stage them. A hook that undoes the commit after the installer has finished cannot be detected. If you have `GIT_LITERAL_PATHSPECS` set in your own environment the commit step fails safely (the installer reports it could not commit). A path that git already tracks is left out of the commit, and the installer skips any template file whose parent folder is a symbolic link. Environments with their own commit governance, such as a hook that requires a recorded review for some paths, may undo the installer's commit. In that case follow that process for those paths, for example a reviewed pull request.
+In a git repo the installer then asks "Commit these N new files now?" (Enter means yes). On yes it commits only the new files it wrote, in four commits that fit the 400 line limit of the CI check, and never touches your other changes. It skips the commit if you have staged changes, if a file looks like it holds a secret, or if your `.gitignore` ignores a file (that file is left out). `--commit` (`-Commit` on Windows) skips the question and `--no-commit` (`-NoCommit`) skips the step. It never uses `--no-verify`, and git hooks run as normal. If a git hook or another tool refuses the commit, adds other files to it, or undoes it, the installer says so plainly (with git's reason), leaves the files in the folder and does not stage them. A hook that undoes the commit after the installer has finished cannot be detected. If you have `GIT_LITERAL_PATHSPECS` set in your own environment the commit step fails safely (the installer reports it could not commit). A path that git already tracks is left out of the commit, and the installer skips any template file whose parent folder is a symbolic link. Environments with their own commit governance, such as a hook that requires a recorded review for some paths, may undo the installer's commit. In that case follow that process for those paths, for example a reviewed pull request.
 
 To do it by hand instead, copy the contents of `template/` into the project root, keeping the dotfolders. On macOS, Linux or WSL: `cp -R path/to/bc-guides-factory/template/. .`. On Windows: `Copy-Item -Recurse -Force path\to\bc-guides-factory\template\* .` in PowerShell (the `-Force` also copies the dotfiles, but it overwrites existing files, so use it on a fresh project).
 
@@ -64,7 +64,7 @@ Plan first, then build and check.
 2. **UX, then architecture.** Mockups become goals and acceptance criteria. Architecture follows DDD, vertical slices and SOLID, with ACID transactions wherever there is a data store.
 3. **Security, cost and CI.** Authentication, authorisation and roles are answered up front. Fill in `docs/plan/security.md` for each trust boundary.
 4. **Plan approval.** Nothing is built until you approve the plan.
-5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Linter on every edit, task tests on every task, all tests when a slice is done.
+5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Write property tests for logic (`proptest`, `fast-check`). Linter on every edit, task tests on every task, all tests when a slice is done.
 6. **Review on a different model.** The reviewers run on a different model from the developer.
 7. **Three-turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner.
 
@@ -110,7 +110,7 @@ Limits, stated plainly:
 | Architecture | 4 | `architecture` skill and `architect` agent |
 | Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size) |
 | Approval gate | 6 | `plan-approval` skill and `plan-gate.sh` hook |
-| TDD build | 7 | `tdd` skill, `developer` agent, `format.sh` hook |
+| TDD build | 7 | `tdd` skill (with `property-tests.md`), `developer` agent, `format.sh` hook |
 | Review, judge, three-turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `judge`, `review-check.sh` hook |
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
 | After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
