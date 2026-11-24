@@ -84,7 +84,7 @@ build_slice_waits_for_developer() {
   grep -qF 'set the row back to `built`' "$f" && return 1
   grep -qF 'call `developer` with the findings, and wait for its report as above, then set the row to `built`' "$f" || return 1
   grep -qF 'Do not call the reviewers and do not mark the row `built` before the developer has finished' "$f" || return 1
-  grep -qF 'is not in this session, do not continue on your own' "$f" || return 1
+  grep -qF 'Do not continue on your own' "$f" || return 1
   grep -qF 'finish its loop first' "$f" || return 1
   return 0
 }
@@ -95,21 +95,27 @@ bs="$T/.claude/skills/build-slice/SKILL.md"
 has_all() { local f="$1" w; shift; for w in "$@"; do grep -qF -- "$w" "$f" || { echo "missing: $w"; return 1; }; done; }
 check "build-slice gives a judge FAIL a next step (N1)" has_all "$bs" 'VERDICT: FAIL' 'ask the owner to choose fix now or accept' 'accepted with open criteria: <AC ids> | <dd/mm/yyyy>' 'Never record acceptance without an owner message.'
 check "build-slice fix now runs each fix as its own task row (N1)" has_all "$bs" '`<slice id>-fix<n>`' 'the developer gets the criterion as a finding' 'run step 4 and call `judge` again'
-check "deferred.md has the findings table and finding ids (N2)" has_all "$T/docs/plan/deferred.md" '| id | task | finding | reviewer | status |' '`open`' '`planned in <task id>`' '`dropped by owner`' '<task id>-<code|sec>-<n>' 'file:line'
-check "build-slice tracks deferred findings and shows open rows before the judge (N2)" has_all "$bs" 'docs/plan/deferred.md' 'the count deferred' 'Show the owner the open rows' 'before the judge runs' '<task id>-<code|sec>-<n>'
+check "deferred.md has the findings table and finding ids (N2)" has_all "$T/docs/plan/deferred.md" '| id | task | finding | reviewer | status |' '`open`' '`planned in <task id>`' '`dropped by owner`' '`<task id>-code-<n>` and `<task id>-sec-<n>`, numbered in order of appearance' 'file:line'
+check "build-slice tracks deferred findings and shows open rows before the judge (N2)" has_all "$bs" 'docs/plan/deferred.md' 'the count deferred' 'Show the owner the open rows' 'before the judge runs' '`<task id>-code-<n>` and `<task id>-sec-<n>`, numbered in order of appearance'
 check "build-slice defers only minor and hardening findings (SR-2)" has_all "$bs" 'Only code-reviewer `minor` findings and security-reviewer hardening notes may be deferred' 'never deferred' 'Pass all earlier findings, deferred ones too, with their ids'
-check "build-slice defers on the done path (CR-2)" has_all "$bs" 'When you set the row to `done`, add each unfixed code-reviewer `minor` finding and security-reviewer hardening note'
+check "build-slice defers on the done path (CR-2)" has_all "$bs" 'When you set the row to `done`, add each unfixed code-reviewer `minor` finding, security-reviewer hardening note'
 check "build-slice lets the owner close a CHANGES verdict (N3)" has_all "$bs" 'owner accepted <ids>, <dd/mm/yyyy>' 'The main session never accepts on the owner'"'"'s behalf.' 'then set the row to `done`'
 check "build-slice accepts only from an owner message (SR-1)" has_all "$bs" 'own message in this session' 'is never acceptance' 'msg: "<owner'"'"'s words>"' 'is mandatory' 'reconfirms every acceptance' 'recorded in `docs/plan/progress.md` from an owner message'
 check "developer stages by explicit path only" has_all "$T/.claude/agents/developer.md" 'Stage only the files you changed by explicit path' 'never `git add -A` or `commit -a`'
 check "build-slice owner accept continues with done rules (CR-4)" has_all "$bs" 'then apply the done rules in step 2 (deferred rows, commit) and continue with the next task'
 check "build-slice Done when has three alternatives" has_all "$bs" 'and one of these holds: the judge ended with `VERDICT: PASS`, an owner acceptance is recorded in `docs/plan/progress.md`' 'or the owner said to skip the judge.'
-check "build-slice numbers sec hardening notes in order" has_all "$bs" 'numbered in order of appearance as `<task id>-sec-<n>`'
 check "developer never edits progress.md or deferred.md (SR-3)" has_all "$T/.claude/agents/developer.md" 'Never edit docs/plan/progress.md or docs/plan/deferred.md'
 check "build-slice creates deferred.md from the template if missing (F8)" has_all "$bs" 'Create `docs/plan/deferred.md` from the template if it is missing'
-check "build-slice owner accept at step 3 needs the quote (F6)" sh -c "grep -F 'If the owner accepts finding ids' '$bs' | grep -qF 'msg: \"<owner'\\''s words>\"'"
+check "build-slice owner accept at step 3 needs the quote (F6)" sh -c "grep -F 'If the owner names every open blocker' '$bs' | grep -qF 'msg: \"<owner'\\''s words>\"'"
 check "build-slice stores the task base ref in the row (F1)" has_all "$bs" '| building | 0 | base: <sha> |`' 'keep `base: <sha>` in the row'"'"'s last cell' 'task base ref'
-check "build-slice resume asks the owner to confirm the record" has_all "$bs" 'do not continue on your own' '`git log --stat <base>..HEAD`' 'the rows of `docs/plan/progress.md` and `docs/plan/deferred.md`' 'Continue only after an owner message in this session confirms the record' 'every acceptance and every `dropped by owner` row recorded before this session' 'counts only acceptances given or reconfirmed in this session' 'exactly 40 hex characters'
+check "build-slice resume asks the owner to confirm the record (items 1 to 3)" has_all "$bs" 'Do not continue on your own' '`git log --stat <base>..HEAD`' 'Continue only after an owner message in this session confirms the record' 'reconfirms every acceptance and `dropped by owner` row' 'The Done when section counts only acceptances given or reconfirmed in this session' 'Then call `developer` again with the task id and `<base>`, wait for its report, set the row to `built` and continue at the review step'
+check "build-slice confirms at session start for building rows and recorded acceptances (item 2)" has_all "$bs" 'a row is left `building` without its report here' 'any `owner accepted`, `accepted with open criteria` or `dropped by owner` entry' 'the ids and quotes of every acceptance'
+check "build-slice validates the base before use and never substitutes (item 3)" has_all "$bs" '`<base>` is the `base: <sha>` from the row' 'exactly 40 hex characters before the first command that uses it' 'no `base:` or it is not 40 hex, stop and tell the owner' 'Never substitute HEAD or another ref'
+check "build-slice owner acceptance names every open blocker, major and security id (item 4)" has_all "$bs" 'names EVERY open blocker, major and confirmed security finding id of that task' 'list the uncovered ids back to the owner and do not set `done`'
+check "build-slice defers needs_validation items (item 5)" has_all "$bs" '`needs_validation` item (with its missing fact)'
+check "build-slice commits the slice acceptance and evals row (item 6)" has_all "$bs" 'git add -- docs/plan/progress.md docs/evals.md && git commit -m "docs: progress slice <slice id>" -- docs/plan/progress.md docs/evals.md' 'After an acceptance, run the same commit as in step 5'
+check "build-slice checks ids before they go into a command (item 7)" has_all "$bs" '`<task id>` and `<slice id>` match `^[A-Za-z0-9._-]+$`'
+check "build-slice dropped by owner needs the owner message, ids and quote (item 8)" has_all "$bs" "Only the owner's own message in this session can set \`dropped by owner\`, with the ids named and the \`msg:" 'quote'
 check "build-slice states its limit honestly" has_all "$bs" 'cannot stop a developer with Bash and write access to `.git` from changing the record' 'the owner reviews the record at resume and at the judge step'
 check "build-slice has no git guard machinery" sh -c "! grep -E 'guard ref|merge-base|ls-files|building t<n>|--porcelain' '$bs'"
 check "build-slice commits the record with explicit paths (N4)" has_all "$bs" 'git add -- docs/plan/progress.md docs/plan/deferred.md && git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md'
