@@ -20,7 +20,12 @@ allowed() { out=$(gate "$1" "$2"); [ $? -eq 0 ] && [ -z "$out" ]; }
 
 P=$(mktemp -d); trap 'rm -rf "$P"' EXIT; mkdir -p "$P/docs/plan"
 check "allows docs path without marker" allowed "$P" "$P/docs/plan/intent.md"
-check "allows .claude path without marker" allowed "$P" "$P/.claude/agents/x.md"
+check "denies .claude agents without marker" denied "$P" "$P/.claude/agents/x.md"
+check "denies .claude skills without marker" denied "$P" "$P/.claude/skills/x/SKILL.md"
+check "denies other docs files without marker" denied "$P" "$P/docs/notes.md"
+check "allows docs/plan mockup without marker" allowed "$P" "$P/docs/plan/mockups/home.html"
+check "denies non-ASCII name in docs/plan without marker" denied "$P" "$P/docs/plan/caf$(printf '\303\251').md"
+check "denies Kelvin sign look-alike in .claude path" denied "$P" "$P/.claude/hoo$(printf '\342\204\252')/x"
 check "denies source path without marker" denied "$P" "$P/src/main.rs"
 check "denies path that climbs out of docs" denied "$P" "$P/docs/../src/main.rs"
 check "denies path outside the project" denied "$P" "/tmp/elsewhere.txt"
@@ -57,10 +62,20 @@ mkdir "$P/docs/plan/APPROVED"
 check "marker that is a folder does not unlock" denied "$P" "$P/src/main.rs"
 rmdir "$P/docs/plan/APPROVED"
 
+# Symlinks and aliases, before approval
+mkdir -p "$P/src" "$P/.claude/hooks" "$P/.claude/agents"; : > "$P/src/main.rs"; : > "$P/.claude/hooks/plan-gate.sh"
+ln -s ../../src/main.rs "$P/docs/plan/link-to-src.md"
+ln -s ../.claude "$P/docs/link-to-claude"
+ln -s ../.claude "$P/docs/plan/alias"
+check "denies a symlink in docs/plan that points at source" denied "$P" "$P/docs/plan/link-to-src.md"
+check "denies a path through a symlinked folder" denied "$P" "$P/docs/plan/alias/agents/x.md"
+check "denies a symlinked docs folder that points at .claude" denied "$P" "$P/docs/link-to-claude/hooks/plan-gate.sh"
+rm -f "$P/docs/plan/link-to-src.md" "$P/docs/plan/alias" "$P/docs/link-to-claude"
+
 # Windows style paths
 check "allows backslash docs path" allowed 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\plan\intent.md'
-check "allows docs path with mixed-case drive letter" allowed 'c:\Users\bc\proj' 'C:\Users\bc\proj\docs\a.md'
-check "allows docs path with Git Bash style root" allowed '/c/Users/bc/proj' 'C:\Users\bc\proj\docs\a.md'
+check "allows docs path with mixed-case drive letter" allowed 'c:\Users\bc\proj' 'C:\Users\bc\proj\docs\plan\a.md'
+check "allows docs path with Git Bash style root" allowed '/c/Users/bc/proj' 'C:\Users\bc\proj\docs\plan\a.md'
 check "denies backslash source path" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\src\x.rs'
 check "denies backslash climb out of docs" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\..\src\x.rs'
 check "denies backslash marker write" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\plan\APPROVED'
@@ -76,6 +91,22 @@ check "still denies the marker after approval" denied "$P" "$P/docs/plan/APPROVE
 check "still denies the hook script after approval" denied "$P" "$P/.claude/hooks/plan-gate.sh"
 check "still denies settings.json after approval" denied "$P" "$P/.claude/settings.json"
 check "allows source path with marker" allowed "$P" "$P/src/main.rs"
+check "denies .claude agents after approval" denied "$P" "$P/.claude/agents/developer.md"
+check "denies .claude skills after approval" denied "$P" "$P/.claude/skills/tdd/SKILL.md"
+check "denies new file in .claude after approval" denied "$P" "$P/.claude/new.md"
+check "allows other docs after approval" allowed "$P" "$P/docs/evals.md"
+ln -s ../.claude/hooks/plan-gate.sh "$P/src/sneaky.rs"
+ln -s .claude "$P/cfg"
+check "denies a symlink to the hook script after approval" denied "$P" "$P/src/sneaky.rs"
+check "denies a path through a symlinked folder to .claude after approval" denied "$P" "$P/cfg/hooks/plan-gate.sh"
+ln "$P/.claude/hooks/plan-gate.sh" "$P/src/hardlink.rs"
+check "denies a hard link to the hook script after approval" denied "$P" "$P/src/hardlink.rs"
+ln -s docs/plan/APPROVED "$P/marker-alias"
+check "denies a symlink to the marker after approval" denied "$P" "$P/marker-alias"
+rm -f "$P/src/sneaky.rs" "$P/cfg" "$P/src/hardlink.rs" "$P/marker-alias"
+rm "$P/docs/plan/APPROVED"; ln -s ../../src/main.rs "$P/docs/plan/APPROVED"
+check "a marker that is a symlink does not unlock" denied "$P" "$P/src/a.rs"
+rm -f "$P/docs/plan/APPROVED"; echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
 check "empty input is denied, not allowed" sh -c "printf '' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
 
 # --- format.sh ---
