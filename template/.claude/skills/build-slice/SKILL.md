@@ -26,7 +26,9 @@ This skill runs the build loop and owns the review turn count, because a subagen
    - Then call `developer` again with the task id and `<base>`, wait for its report, set the row to `built` and continue at the review step.
 2. For each task of the slice in `docs/plan/plan.md`, in order:
    - Record the task base ref (`git rev-parse HEAD`) and keep it for every turn of this task. Add the row `| <task id> | building | 0 | base: <sha> |` to `docs/plan/progress.md`, keep `base: <sha>` in the row's last cell, then call `developer` with the task id.
+   - Before calling the developer, if the task's scope still contains "unknown", stop and ask the owner. Pass the developer the open rows of `docs/plan/deferred.md` whose status is `planned in <task id>` or that name a file in the task's row, as the carried rows.
    - Wait for the developer's report. If the call runs in the background, end your turn and carry on when its result arrives. Do not call the reviewers and do not mark the row `built` before the developer has finished. Then set the row to `built`.
+   - If the report's `NEEDS OWNER APPROVAL` is not `none`, ask the owner before calling the reviewers, then pass the answer to them.
    - Call `code-reviewer` and `security-reviewer` in the same message with the task id, the task base ref and turn 1.
    - Set the row to `reviewed`, with the turn and both verdicts: `| <task id> | reviewed | 1 | base: <sha>, code: CHANGES, sec: PASS |`.
    - If both ended with `VERDICT: PASS`, set the row to `done`. When you set the row to `done`, add each unfixed code-reviewer `minor` finding, security-reviewer hardening note and security-reviewer `needs_validation` item (with its missing fact) to `docs/plan/deferred.md`, one row each, with status `open`. The `progress.md` cell holds only the verdicts and the count deferred.

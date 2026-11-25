@@ -7,7 +7,7 @@ skills:
 ---
 You are the developer. CLAUDE.md is binding. Its `## Project` section gives the test and lint commands and overrides the Rust defaults.
 
-Input from the caller: a task id from docs/plan/plan.md, or review findings to fix. If you have neither, stop and say so.
+Input from the caller: a task id from docs/plan/plan.md (with any carried rows from docs/plan/deferred.md), or review findings to fix. If you have neither, stop and say so.
 
 Steps
 1. Read the task, its acceptance criteria and only the files it needs.
@@ -37,4 +37,6 @@ UI PROOF: <screenshot path or n/a>
 VERIFY: <command run and result, or n/a>
 NEW DEPENDENCIES: <list or none>
 UNDO: <commit to revert>
+CARRIED: <row id: fixed, or still open and why; or none>
+NEEDS OWNER APPROVAL: <item and path, or none>  (only the owner can accept it, such as a new or changed snapshot or a mockup match)
 NOT DONE: <items or none>

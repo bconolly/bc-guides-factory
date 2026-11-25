@@ -267,4 +267,16 @@ check "README mentions the property tests and the supporting file" has_all "$ROO
 check "root evals.md has the two property rows and a result row" has_all "$EV" '| Property tests flow through |' '| Logic tasks have property tests |' 'BC, 24/11/2026' 'BC approved the first seven' '| 24/11/2026 | bc-guides-factory | Property tests | Property tests flow through | pass, static only |'
 check "property-test files carry no project name and no em dash" sh -c "[ -f '$PT' ] && ! grep -qiE 'gramcast|crates/domain' '$PT' && ! grep -q \$'\\xe2\\x80\\x94' '$PT'"
 
+# S10: four narrow changes from the brief trial (BC, 25/11/2026).
+check "build-slice carries deferred rows planned in the task into the developer call" has_all "$bs" 'planned in <task id>' 'or that name a file in the task'"'"'s row' 'carried row'
+check "developer reports each carried row as fixed or still open" has_all "$AG/developer.md" 'CARRIED: <row id: fixed, or still open and why; or none>'
+check "architect keeps unknowns out of task rows" has_all "$AG/architect.md" 'may not rest on something marked unknown' 'under `OPEN QUESTIONS`' 'spike task'
+check "build-slice stops on unknown in scope before calling the developer" has_all "$bs" 'scope still contains "unknown"' 'stop and ask the owner'
+check "developer report has NEEDS OWNER APPROVAL" has_all "$AG/developer.md" 'NEEDS OWNER APPROVAL: <item and path, or none>' 'snapshot' 'mockup match'
+check "build-slice asks the owner before the reviewers and passes the answer" has_all "$bs" 'NEEDS OWNER APPROVAL' 'ask the owner before calling the reviewers' 'pass the answer'
+check "architect lists every end-of-slice criterion against a task, per-slice items too" has_all "$AG/architect.md" 'against a task in that slice' 'real-app screenshot'
+check "plan.md says the judge scores only AC ids listed against the slice's tasks" has_all "$T/docs/plan/plan.md" 'AC ids listed against a task of the slice'
+check "judge scores only owned AC ids and lists others as not owned" has_all "$AG/judge.md" 'only the AC ids listed against the slice'"'"'s tasks' 'not owned by this slice' 'without counting it'
+check "build-slice stays at 60 lines or fewer" skill_ok "$T/.claude/skills/build-slice/SKILL.md" build-slice
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
