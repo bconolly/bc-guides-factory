@@ -28,6 +28,8 @@ How CI runs and where the project deploys.
 
 ## Slices and tasks
 
+The judge scores only the AC ids listed against a task of the slice. A per-slice check (for example a real-app screenshot) needs a task that owns it.
+
 | Task id | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|
 | (example) T1 | S1 | AC-1 | src/lib.rs | 120 | parse(print(x)) == x |
