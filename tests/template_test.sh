@@ -273,7 +273,7 @@ check "developer reports each carried row as fixed or still open" has_all "$AG/d
 check "architect keeps unknowns out of task rows" has_all "$AG/architect.md" 'may not rest on something marked unknown' 'under `OPEN QUESTIONS`' 'spike task'
 check "build-slice stops on unknown in scope before calling the developer" has_all "$bs" 'still contain "unknown"' 'stop and ask the owner'
 check "developer report has NEEDS OWNER APPROVAL" has_all "$AG/developer.md" 'NEEDS OWNER APPROVAL: <item and path, or none>' 'snapshot' 'mockup match'
-check "build-slice asks the owner before the reviewers and passes the answer" has_all "$bs" 'NEEDS OWNER APPROVAL' 'keep the row `building`' 'Only the owner'"'"'s own message' 'A no goes back to the developer as a finding' 'pass any quote to both reviewers'
+check "build-slice asks the owner before the reviewers and passes the answer" has_all "$bs" 'NEEDS OWNER APPROVAL' 'keep the row `building`' 'Only the owner'"'"'s own message' 'A no goes back to the developer as a finding' 'pass any quote to both reviewers' 'After two noes on the same item' 'continue only on their quoted answer'
 check "architect lists every end-of-slice criterion against a task, per-slice items too" has_all "$AG/architect.md" 'against a task in that slice' 'real-app screenshot'
 check "plan.md says the judge scores only AC ids listed against the slice's tasks" has_all "$T/docs/plan/plan.md" 'AC ids listed against a task of the slice'
 check "judge scores only owned AC ids and lists others as not owned" has_all "$AG/judge.md" 'only the AC ids listed against the slice'"'"'s tasks' 'not owned by this slice' 'without counting it' 'UNOWNED: <AC ids that no task lists, or none>' 'does not change the score or the verdict'
