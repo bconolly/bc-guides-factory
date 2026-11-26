@@ -70,4 +70,13 @@ git add .claude/hooks .claude/settings.json; git commit -qm "hooks and settings"
 git add -A; git commit -qm "rest"
 check "the installer's four-part first commit passes the size check" bash "$S" "$BASE" HEAD
 
+# The workflow itself: mutation and coverage never gate, and the hardening stays.
+W="$ROOT/template/.github/workflows/ci.yml"
+check "ci.yml keeps persist-credentials false on every checkout" bash -c "[ \$(grep -c 'actions/checkout@' '$W') -eq \$(grep -c 'persist-credentials: false' '$W') ]"
+check "ci.yml has at least four continue-on-error steps" bash -c "[ \$(grep -cF 'continue-on-error: true' '$W') -ge 4 ]"
+check "ci.yml has no mutation or coverage threshold" bash -c "! grep -qiE 'thresholds|fail-under|fail-uncovered|\"break\"[[:space:]]*:|(^|[[:space:]])break[[:space:]]*:' '$W'"
+check "ci.yml timeouts: rust 55, web 35, and every report step has its own 15, 10 or 10" bash -c "grep -A3 -E '^  rust:' '$W' | grep -qF 'timeout-minutes: 55' && grep -A3 -E '^  web:' '$W' | grep -qF 'timeout-minutes: 35' && [ \$(grep -cE 'timeout-minutes: (15|10)\$' '$W') -ge 4 ]"
+check "ci.yml report steps come after the SBOM uploads" bash -c "ln() { grep -nF \"\$1\" '$W' | head -1 | cut -d: -f1; }; [ \$(ln 'name: sbom-rust') -lt \$(ln 'Install mutation and coverage tools') ] && [ \$(ln 'Install mutation and coverage tools') -lt \$(ln 'Mutation testing on changed code') ] && [ \$(ln 'Mutation testing on changed code') -lt \$(ln 'Coverage summary, Rust') ] && [ \$(ln 'name: sbom-web') -lt \$(ln 'Coverage summary, web') ] && [ \$(ln 'Coverage summary, web') -lt \$(ln 'Mutation testing on changed files') ]"
+check "ci.yml Stryker is never downloaded by npx" bash -c "grep -qF 'npx --no -- stryker run' '$W' && ! grep -qE 'npx +stryker' '$W'"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

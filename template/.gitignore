@@ -8,3 +8,7 @@ node_modules/
 docs/plan/.progress-seen*
 dist/
 build/
+/mutants.out/
+/mutants-report/
+/web/.stryker-tmp/
+/web/reports/
