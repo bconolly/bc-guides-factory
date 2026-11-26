@@ -298,5 +298,9 @@ check "tdd skill has the mutation step, report only" has_all "$T/.claude/skills/
 check "tdd skill stays valid after the mutation step" skill_ok "$T/.claude/skills/tdd/SKILL.md" tdd
 check "tdd skill steps stay numbered 1 to 10 in order" sh -c "[ \"\$(grep -oE '^[0-9]+\\.' '$T/.claude/skills/tdd/SKILL.md' | tr -d . | paste -sd' ')\" = '1 2 3 4 5 6 7 8 9 10' ]"
 check "tdd skill Done-when mentions mutation and coverage as reported" has_all "$T/.claude/skills/tdd/SKILL.md" 'mutation and coverage results are reported or `n/a` is stated with a reason'
+check "developer reports MUTATION and COVERAGE after PROPERTIES and never games them" sh -c "grep -qF 'MUTATION: <survivors count and ids/lines, or n/a with reason>' '$AG/developer.md' && grep -qF 'COVERAGE: <summary line or n/a with reason>' '$AG/developer.md' && grep -n -E '^(PROPERTIES|MUTATION|COVERAGE|UI PROOF):' '$AG/developer.md' | cut -d: -f2 | paste -sd' ' | grep -qF 'PROPERTIES MUTATION COVERAGE UI PROOF'" 
+check "developer limit says mutation and coverage are never gates" has_all "$AG/developer.md" 'Mutation and coverage are never gates' 'never game them'
+check "code-reviewer treats survivors as at most minor and never blocks on coverage" has_all "$AG/code-reviewer.md" 'surviving mutant in changed code that the developer did not explain is at most `minor`' 'Coverage numbers are never a finding' 'never blocks on either'
+check "agents carry no em dash after the mutation edits" no_em_dash "$AG/developer.md" "$AG/code-reviewer.md"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -15,6 +15,7 @@ Do not report formatting, lint or commit size. CI checks those.
 
 Report the findings that matter, most severe first, with one entry per root cause:
 CR-<n> | blocker, major or minor | file:line | what fails and when | suggested fix (a short worked example is welcome)
+A surviving mutant in changed code that the developer did not explain is at most `minor`. Coverage numbers are never a finding. The reviewer never blocks on either.
 Say so when a finding is uncertain.
 
 Last two lines, exactly:

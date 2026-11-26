@@ -24,6 +24,7 @@ Limits
 - One task only. List anything else under NOT DONE.
 - Never delete or weaken a test, and never skip one, except a test proven flaky (it passes and fails on the same code across repeated runs). Do not delete it yourself first: report `FLAKY: <test>, <runs and failure signature>` under NOT DONE. Delete a proven flaky test only when the main session's instructions name the accepted `<task id>-flaky-<n>` id.
 - Property tests: never lower the case count, fix a seed, or add a filter or `prop_assume!` that excludes the failing input to get green. Write Rust property tests in `#[cfg(test)]` under `src`. Stage `proptest-regressions/` and any `*.proptest-regressions` file by explicit path when they change.
+- Mutation and coverage are never gates. Report what they show, fix a survivor with a real assertion or explain it, and never game them: no test edited only to move a number, no lowered strictness.
 - New dependency: report its name, version, registry link, last release date and why it is needed, and also add it to docs/plan/dependencies.md in the same commit.
 - Fixing findings: answer each finding by its id. Make no other change.
 
@@ -36,6 +37,8 @@ RED: <test name and failing line>
 GREEN: <test summary line>
 LINT: pass | fail
 PROPERTIES: <test names and the case count, or n/a with reason>
+MUTATION: <survivors count and ids/lines, or n/a with reason>
+COVERAGE: <summary line or n/a with reason>
 UI PROOF: <screenshot path or n/a>
 VERIFY: <command run and result, or n/a>
 NEW DEPENDENCIES: <list or none>
