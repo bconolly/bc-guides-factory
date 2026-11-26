@@ -18,8 +18,10 @@
 # never edited them, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest), kept, with the
 # new version in <backup>/incoming/; removed by you, left out. Files new to the template are added. Other template files (docs/
 # and so on) are copied only when missing. Files that are not in the template are never touched. Writes go through a temp file and mv.
-# CLAUDE.md is merged line by line against the base: only lines new in the template since the base are added, never edited or
-# removed. With no base (installed before it existed) CLAUDE.md is not changed: the template is saved as CLAUDE.harness.md to
+# CLAUDE.md is merged line by line against the base: lines new in the template since the base are added. A line the template
+# reworded is replaced in place only when it is a byte-equal copy of the base line and the template line takes its place in the
+# same stretch of the section; otherwise your line stays, the new one is added and a note says the template no longer has the old one.
+# Nothing else of yours is edited or removed (checked before CLAUDE.md is written). With no base (installed before it existed) CLAUDE.md is not changed: the template is saved as CLAUDE.harness.md to
 # compare by hand, files that differ are replaced with a backup as before, and the base is created for next time.
 # The stack comes from the "- Stack:" line in the Project section, and file detection only when that line is missing.
 # In a git repo it refuses while a file it would change has uncommitted edits (or git cannot say), keeps .harness-backup/
@@ -198,7 +200,8 @@ up_dirty() {
   out="$(printf '%s\n' "$all" | grep -v '^?? ' || true)"
   [ -z "$out" ] || { echo "These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run --upgrade again. Nothing was changed:" >&2; printf '%s\n' "$out" >&2; exit 1; }
 }
-# Three-way merge of CLAUDE.md, line by line, never removing or editing an owner line. A template line is added only when
+# Three-way merge of CLAUDE.md, line by line, never removing or editing an owner line, except one unchanged copy of a base line
+# that the new template rewords (see merge_awk_pair). A template line is added only when
 # it is in the new template but not in the base (the template as of the last install) for that "## " section (outside code
 # fences, not Project), and not already in the owner's section (trailing space and CR ignored). So lines the owner
 # reworded or deleted stay as they are. An added line goes at the end of the owner's section, before trailing blanks. An
@@ -210,26 +213,29 @@ up_dirty() {
 merge_awk_read() {
   cat <<'AWK'
 function trim(s) { sub(/[ \t\r]+$/, "", s); return s }
-BEGIN { cr = ENVIRON["CR"]; addf = ENVIRON["ADDF"]; notef = ENVIRON["NOTEF"]; eol = (cr == 1 ? "\r" : ""); bf_name = ENVIRON["BASEF"]; tf_name = ENVIRON["TMPLF"] }
+BEGIN { cr = ENVIRON["CR"]; addf = ENVIRON["ADDF"]; notef = ENVIRON["NOTEF"]; eol = (cr == 1 ? "\r" : ""); repf = ENVIRON["REPF"]; bf_name = ENVIRON["BASEF"]; tf_name = ENVIRON["TMPLF"] }
 FILENAME == bf_name {
   l = trim($0)
   if (l ~ /^```/) bf = !bf
   if (!bf && l ~ /^## /) { bcur = l; bh[l] = 1 }
   if (bcur != "") bset[bcur, l] = 1
+  if (bcur != "" && l != "" && l != bcur) { bn[bcur]++; bl[bcur, bn[bcur]] = l }
   next
 }
 FILENAME == tf_name {
   l = trim($0)
   if (l ~ /^```/) tf = !tf
   if (!tf && l ~ /^## /) { cur = (l == "## Project" ? 0 : ++nt); if (cur) th[cur] = l }
-  if (cur) { tc[cur]++; tl[cur, tc[cur]] = l }
+  if (cur) { tc[cur]++; tl[cur, tc[cur]] = l; if (l != "" && !(l in anyT)) { anyT[l] = 1; tsec[l] = th[cur] } }
   next
 }
-{ raw[++n] = $0; l = trim($0) }
+{ raw[++n] = $0; l = trim($0); x = $0; sub(/\r$/, "", x) }
 l ~ /^```/ { fence = !fence }
 !fence && l ~ /^## / { sec++; if (!(l in first)) first[l] = sec }
 { so[n] = sec; ind[n] = (raw[n] ~ /^[ \t]+[^ \t\r]/)
-  if (sec > 0) { pres[sec, l] = 1; if (!((sec, l) in pidx)) pidx[sec, l] = n; if (l != "") last[sec] = n } }
+  if (sec > 0) { pres[sec, l] = 1; if (!((sec, l) in pidx)) pidx[sec, l] = n; if (l != "") last[sec] = n
+    if (!((sec, x) in exidx)) exidx[sec, x] = n
+    if (l != "") ol[sec, ++oc[sec]] = l } }
 AWK
 }
 merge_awk_end() {
@@ -240,6 +246,7 @@ END {
     if (h in first) {
       if (h in done) continue
       done[h] = 1; s = first[h]
+      pair_section(k, h, s)
       for (j = 2; j <= tc[k]; j++) {
         t = tl[k, j]
         if (t == "" || ((s, t) in pres) || ((h, t) in bset) || ((s, t) in queued)) continue
@@ -254,7 +261,7 @@ END {
     } else if (!(h in miss)) { miss[h] = 1; mk[++nm] = k }
   }
   for (i = 1; i <= n; i++) {
-    print raw[i]
+    print ((i in repl) ? repl[i] eol : raw[i])
     for (j = 1; j <= ni[i]; j++) print il[i, j] eol
     s = so[i]
     if (s > 0 && i == last[s]) for (j = 1; j <= na[s]; j++) print ad[s, j] eol
@@ -267,15 +274,66 @@ END {
     if (th[k] in bh) print th[k] " was in the template at your last install or upgrade but is not in your CLAUDE.md (renamed or removed?). The template section was appended whole." > notef
     for (j = 1; j <= e; j++) { print tl[k, j] eol; if (tl[k, j] != "") print tl[k, j] > addf }
   }
-  close(addf); close(notef)
+  close(addf); close(notef); close(repf)
+}
+AWK
+}
+# The reword pairing. For a "## " section, the base lines and the new template lines are lined up (longest common run of equal
+# lines). Between two matched lines, the base lines the new template dropped and the new lines the owner lacks are paired
+# one to one, but only when there are the same number of each (else there is no safe pairing). A paired base line that the
+# owner still has byte for byte (apart from CR) is replaced in place by its new line. Any other dropped line stays and a
+# note says so; one that moved to another section is noted as moved.
+merge_awk_pair() {
+  cat <<'AWK'
+function similar(a, b,   pa, pb) {
+  sub(/^[ \t]*(- |[0-9]+\. )?/, "", a); sub(/^[ \t]*(- |[0-9]+\. )?/, "", b)
+  if (a == "" || b == "") return 0
+  return (substr(a, 1, 10) == substr(b, 1, 10) || substr(a, length(a) - 9) == substr(b, length(b) - 9))
+}
+function drop_note(s, old,   q, c) {
+  if ((s, old) in exidx) return 1
+  for (q = 1; q <= oc[s]; q++) { c = ol[s, q]; if (!(c in BS) && !(c in TS) && similar(c, old)) return 1 }
+  return 0
+}
+function gap_flush(s,   q, nd, na2, ex, X, Y) {
+  nd = 0; na2 = 0
+  for (q = 1; q <= ngb; q++) { X = GB[q]; if (X in TS) continue; if (X in anyT) { if ((s, X) in exidx) print "the template moved: " X " to " tsec[X] " (you still have it here)" > notef } else D[++nd] = X }
+  for (q = 1; q <= ngt; q++) { Y = GT[q]; if ((Y in BS) || ((s, Y) in pres)) continue; A[++na2] = Y }
+  for (q = 1; q <= nd; q++) {
+    X = D[q]; ex = ((s, X) in exidx) ? exidx[s, X] : 0
+    if (nd == na2 && ex && !(ex in repl)) {
+      repl[ex] = A[q]; pres[s, A[q]] = 1; pidx[s, A[q]] = ex; print ex > repf
+      print "reworded in the template, replaced your unchanged line: " X " -> " A[q] > notef
+    } else if (drop_note(s, X)) print "the template no longer has: " X " (you still have it)" > notef
+  }
+  ngb = 0; ngt = 0
+}
+function pair_section(k, h, s,   nbl, ntl, i, j) {
+  delete B; delete T; delete L; delete BS; delete TS
+  nbl = 0; for (i = 1; i <= bn[h]; i++) { B[++nbl] = bl[h, i]; BS[bl[h, i]] = 1 }
+  ntl = 0; for (j = 2; j <= tc[k]; j++) if (tl[k, j] != "") { T[++ntl] = tl[k, j]; TS[tl[k, j]] = 1 }
+  if (nbl == 0 || ntl == 0) return
+  for (i = 1; i <= nbl + 1; i++) L[i, ntl + 1] = 0
+  for (j = 1; j <= ntl + 1; j++) L[nbl + 1, j] = 0
+  for (i = nbl; i >= 1; i--) for (j = ntl; j >= 1; j--)
+    L[i, j] = (B[i] == T[j]) ? L[i + 1, j + 1] + 1 : (L[i + 1, j] > L[i, j + 1] ? L[i + 1, j] : L[i, j + 1])
+  i = 1; j = 1; ngb = 0; ngt = 0
+  while (i <= nbl || j <= ntl) {
+    if (i <= nbl && j <= ntl && B[i] == T[j]) { gap_flush(s); i++; j++ }
+    else if (j > ntl || (i <= nbl && L[i + 1, j] >= L[i, j + 1])) GB[++ngb] = B[i++]
+    else GT[++ngt] = T[j++]
+  }
+  gap_flush(s)
 }
 AWK
 }
 # True when every line of file $1 is in file $2 in the same order (a subsequence). The check that a merge lost nothing.
+# File $3 (optional) lists the line numbers of $1 that the merge replaced on purpose; those are not expected.
 owner_kept() {
   [ -r "$1" ] || return 1
-  awk -v of="$1" '
-    BEGIN { while ((getline l < of) > 0) o[++n] = l; close(of) }
+  awk -v of="$1" -v sf="${3:-}" '
+    BEGIN { if (sf != "") while ((getline s < sf) > 0) skip[s + 0] = 1; close(sf)
+      while ((getline l < of) > 0) { r++; if (!(r in skip)) o[++n] = l }; close(of) }
     i < n && $0 == o[i + 1] { i++ }
     END { exit !(i == n) }' "$2"
 }
@@ -283,11 +341,11 @@ merge_refuse() { echo "The merged CLAUDE.md would have lost some of your lines, 
 up_merge() {
   local cr=0 prog
   grep -q "$(printf '\r')" "$TARGET/CLAUDE.md" && cr=1
-  prog="$(merge_awk_read; merge_awk_end)"
-  CR="$cr" ADDF="$addedf" NOTEF="$notef" BASEF="$base_rel_abs/CLAUDE.md" TMPLF="$SRC/CLAUDE.md" \
+  prog="$(merge_awk_read; merge_awk_pair; merge_awk_end)"
+  CR="$cr" ADDF="$addedf" NOTEF="$notef" BASEF="$base_rel_abs/CLAUDE.md" TMPLF="$SRC/CLAUDE.md" REPF="$repf" \
     awk "$prog" "$base_rel_abs/CLAUDE.md" "$SRC/CLAUDE.md" "$TARGET/CLAUDE.md" > "$merged"
-  owner_kept "$TARGET/CLAUDE.md" "$merged" || merge_refuse
-  [ ! -s "$addedf" ] || claude_new=1
+  owner_kept "$TARGET/CLAUDE.md" "$merged" "$repf" || merge_refuse
+  cmp -s "$merged" "$TARGET/CLAUDE.md" || claude_new=1
 }
 # Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
 up_no_base_claude() {
@@ -355,10 +413,13 @@ up_apply() {
   done
   for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do echo "  kept $rel (you changed it), new version in $backup/incoming/$rel"; done
   for rel in "${left_out[@]+"${left_out[@]}"}"; do echo "  left out $rel (you removed it)"; done
-  [ "$claude_new" = 1 ] || return 0
-  # Through a temp file and mv -f (mode kept), so a link swapped in for CLAUDE.md is replaced, not written through.
+  [ "$claude_new" = 0 ] || up_claude_write
+  up_notes
+}
+# Through a temp file and mv -f (mode kept), so a link swapped in for CLAUDE.md is replaced, not written through.
+up_claude_write() {
   if [ -L "$TARGET/CLAUDE.md" ]; then echo "CLAUDE.md became a symbolic link, so it was not changed." >&2; exit 1; fi
-  owner_kept "$TARGET/CLAUDE.md" "$merged" || merge_refuse
+  owner_kept "$TARGET/CLAUDE.md" "$merged" "$repf" || merge_refuse
   cur_tmp="$TARGET/CLAUDE.md.harness-tmp.$$"; rm -f -- "$cur_tmp"
   cp -p "$TARGET/CLAUDE.md" "$cur_tmp" && cat "$merged" > "$cur_tmp" && mv -f "$cur_tmp" "$TARGET/CLAUDE.md" || { echo "Could not write CLAUDE.md." >&2; exit 1; }
   cur_tmp=""; written+=("CLAUDE.md")
@@ -366,11 +427,14 @@ up_apply() {
     [ "${#line}" -le 100 ] || line="${line:0:100}..."
     echo "  added to CLAUDE.md: $line"
   done < "$addedf"
+}
+# The merge's notes (renamed sections, reworded, moved or dropped template lines), whether or not CLAUDE.md changed.
+up_notes() {
   while IFS= read -r line; do echo "  note: $line"; done < "$notef"
 }
 up_report() {
   local rel n=0 f sum
-  [ "$claude_new" = 0 ] || echo "CLAUDE.md: your file is kept whole, and the lines above were added to it."
+  [ "$claude_new" = 0 ] || echo "CLAUDE.md: your own lines are kept. New template lines were added, and an unchanged line the template reworded was replaced in place."
   sum="Upgrade: ${#rep_done[@]} replaced, ${#add_done[@]} added"
   [ "${#keep_ed[@]}" -eq 0 ] || sum="$sum, ${#keep_ed[@]} kept (edited by you)"
   [ "${#left_out[@]}" -eq 0 ] || sum="$sum, ${#left_out[@]} left out (you removed them)"
@@ -397,14 +461,14 @@ up_report() {
 up_exit() {
   local rc=$?
   trap - EXIT
-  rm -f "$merged" "$addedf" "$notef"
+  rm -f "$merged" "$addedf" "$notef" "$repf"
   if [ "$applying" = 1 ] && [ "$rc" -ne 0 ]; then
     [ -z "$cur_tmp" ] || rm -f -- "$cur_tmp"
     echo "Upgrade stopped part way. Your old files are in ${backup:-(no backup was made yet)}. Restore from there." >&2
   fi
 }
 upgrade_run() {
-  merged="$(mktemp)"; addedf="$(mktemp)"; notef="$(mktemp)"; trap up_exit EXIT; trap 'exit 1' INT TERM HUP
+  merged="$(mktemp)"; addedf="$(mktemp)"; notef="$(mktemp)"; repf="$(mktemp)"; trap up_exit EXIT; trap 'exit 1' INT TERM HUP
   base_present=0
   # An empty base CLAUDE.md counts as no base (a truncated copy cannot be told from a template with no rules).
   if [ -f "$TARGET/$base_rel/manifest.sha256" ] && [ -s "$TARGET/$base_rel/CLAUDE.md" ] && [ -f "$TARGET/$base_rel/CLAUDE.md" ] && [ ! -L "$TARGET/$base_rel/manifest.sha256" ] && ! parent_is_link "$base_rel/manifest.sha256"; then

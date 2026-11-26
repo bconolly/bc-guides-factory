@@ -599,4 +599,36 @@ w=$(new); printf '#!/bin/sh\ncase "$*" in *bset*) /usr/bin/awk "$@" | sed 5d ;; 
 out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
 check "a merge that would lose an owner line is refused: exit 1, CLAUDE.md as it was, and it says so" "[ $rc -eq 1 ] && cmp -s $d/claude.orig $d/CLAUDE.md && printf '%s' \"\$out\" | grep -q 'would have lost some of your lines, so CLAUDE.md was not changed' && [ ! -e $d/.harness-backup ]"
 
+# --- Review turn 3, item 2: a line the template reworded ---
+OLDC='- Commits of 400 lines or fewer. Methods under 100 lines.'; NEWC='- Commits of 300 lines or fewer. Methods under 80 lines.'
+# tmpl <sed expr>: a copy of the installer with a changed template, in $G
+tmpl() { G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; sed -i "$1" "$G/template/CLAUDE.md"; }
+upg() { env -u CLAUDECODE bash "$G/install.sh" --upgrade "$1" </dev/null 2>&1; }
+lineno() { grep -nxF -- "$2" "$1" | head -1 | cut -d: -f1; }
+tmpl "s|^$OLDC\$|$NEWC|"
+d=$(new); base_install "$d"; cp "$d/CLAUDE.md" "$d/claude.orig"; n0=$(lineno "$d/CLAUDE.md" "$OLDC"); grep -vxF -- "$OLDC" "$d/claude.orig" > "$d/claude.rest"
+out=$(upg "$d"); rc=$?
+check "reword: an unchanged line is replaced in place, not duplicated" "[ $rc -eq 0 ] && [ \"\$(lineno $d/CLAUDE.md '$NEWC')\" = $n0 ] && ! grep -qF -- '$OLDC' $d/CLAUDE.md && [ \"\$(grep -cF -- '$NEWC' $d/CLAUDE.md)\" = 1 ]"
+check "reword: every other owner line is still there, in order, and the replacement is reported" "subseq $d/claude.rest $d/CLAUDE.md && printf '%s' \"\$out\" | grep -qF 'note: reworded in the template, replaced your unchanged line' && ! printf '%s' \"\$out\" | grep -q 'no longer has'"
+out2=$(upg "$d")
+check "reword: the base moved on, so the next upgrade is quiet" "printf '%s' \"\$out2\" | grep -q 'Already up to date' && [ \"\$(grep -cF -- '$NEWC' $d/CLAUDE.md)\" = 1 ]"
+d=$(new); base_install "$d"; sed -i 's/$/\r/' "$d/CLAUDE.md"; upg "$d" >/dev/null
+check "reword: a CRLF CLAUDE.md stays CRLF with the line replaced" "grep -qF -- '$NEWC' $d/CLAUDE.md && [ \"\$(grep -vc \$'\\r\$' $d/CLAUDE.md)\" = 0 ] && ! grep -qF -- '$OLDC' $d/CLAUDE.md"
+d=$(new); base_install "$d"; EDC='- Commits of 250 lines or fewer. Methods under 100 lines.'; sed -i "s|^$OLDC\$|$EDC|" "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
+out=$(upg "$d"); rc=$?
+check "reword: a line the owner edited is kept, the new line is added once, and the note says so" "[ $rc -eq 0 ] && subseq $d/claude.orig $d/CLAUDE.md && grep -qxF -- '$EDC' $d/CLAUDE.md && [ \"\$(grep -cxF -- '$NEWC' $d/CLAUDE.md)\" = 1 ] && printf '%s' \"\$out\" | grep -qF 'the template no longer has: $OLDC (you still have it)'"
+# a reword that cannot be paired (one line gone, two new): nothing is replaced, the note is printed
+tmpl "s|^$OLDC\$|$NEWC\n- a second new line|"
+d=$(new); base_install "$d"; cp "$d/CLAUDE.md" "$d/claude.orig"; out=$(upg "$d")
+check "reword: one line gone and two new has no safe pairing: the owner line stays, both new lines are added, note printed" "subseq $d/claude.orig $d/CLAUDE.md && grep -qxF -- '$OLDC' $d/CLAUDE.md && grep -qxF -- '$NEWC' $d/CLAUDE.md && grep -qx -- '- a second new line' $d/CLAUDE.md && printf '%s' \"\$out\" | grep -qF 'the template no longer has: $OLDC (you still have it)'"
+# a line that moved to another section
+MOVED='- Show proof at each step: test summaries, and screenshots for UI.'
+tmpl "/^$MOVED\$/d; s|^- Never add a dependency.*|&\n$MOVED|"
+d=$(new); base_install "$d"; cp "$d/CLAUDE.md" "$d/claude.orig"; out=$(upg "$d"); rc=$?
+check "reword: a line moved to another section is kept where it was, added once in its new section, and noted" "[ $rc -eq 0 ] && subseq $d/claude.orig $d/CLAUDE.md && [ \"\$(grep -cxF -- '$MOVED' $d/CLAUDE.md)\" = 2 ] && printf '%s' \"\$out\" | grep -qF 'the template moved: $MOVED'"
+# a dropped line that the template simply no longer has, and nothing replaces: kept with a note
+tmpl "/^$OLDC\$/d"
+d=$(new); base_install "$d"; cp "$d/CLAUDE.md" "$d/claude.orig"; out=$(upg "$d")
+check "reword: a line the template dropped is never deleted from the owner, and the note says the template no longer has it" "cmp -s $d/claude.orig $d/CLAUDE.md && printf '%s' \"\$out\" | grep -qF 'the template no longer has: $OLDC (you still have it)'"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
