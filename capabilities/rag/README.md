@@ -1,4 +1,6 @@
-# Snippet RAG prototype (Rust + React/shadcn)
+# Snippet RAG capability (Rust + React/shadcn)
+
+**Install, check or remove it with `install.sh`** (see the factory README, "Optional capability: snippet RAG"). It is opt-in, config lives in `.env` (copy `.env.example`), and the MCP server is registered in Claude Code's local scope only. The steps below are what it runs. After the move from `rag-prototype/` (26/11/2026), re-run `scripts/install-hooks.sh` if you installed the git hook earlier, because the old hook points at the old path, and re-register the MCP server (`scripts/mcp-add.sh --remove`, then `scripts/mcp-add.sh`) from your project folder.
 
 Local library of vetted templates, snippets, test patterns and conventions that
 Claude Code can search through an MCP tool, plus the evaluation and the 3-arm
@@ -49,18 +51,20 @@ scripts/run-all.sh --eval          # also installs Giskard
 |---|---|
 | `scripts/setup.sh [--eval]` | Starts Postgres (and Ollama in Docker unless it already runs natively), waits for both, pulls `nomic-embed-text` if missing, runs `uv sync`. |
 | `scripts/verify.sh [rust\|react]` | Runs each library entry's own tests and updates `library/verified.json`. |
-| `scripts/ingest.sh [--prune\|--force]` | Loads `library/` into Postgres. Unchanged files are skipped. |
+| `scripts/ingest.sh [--prune\|--force]` | Loads `library/` into Postgres. Unchanged entries are skipped (a re-run of the tests that only moves the verified date updates the date, with no re-embedding). |
 | `scripts/install-hooks.sh [--remove]` | One-off per clone. Installs a git `post-merge` hook: after a `git pull`/merge that changes `library/`, it runs `ingest.sh --prune` in the background (log: `.ingest-hook.log`). Needs Postgres and Ollama running; if they are down it logs the error and the pull still succeeds. Refuses to overwrite a `post-merge` hook that isn't ours. |
 | `scripts/auto-update.sh [--dry-run]` | No hand editing. Pulls `RAG_SOURCE_REPO` (set in `.env`); if Rust/TS source changed since the last run, asks `claude -p` (your logged-in CLI, no API key) to draft up to 3 entries, runs each through `verify.sh`, moves failures to `library/_rejected/`, and ingests the rest. Uses subscription tokens only when source changed. Log: `.auto-update.log`. |
-| `scripts/install-schedule.sh [HH\|--remove]` | macOS only. Runs `auto-update.sh` daily (default 06:00) via launchd. |
+| `scripts/install-schedule.sh [HH\|--remove]` | macOS only. Plist and `launchctl` calls tested with a fake `launchctl`; a real launchd run on a Mac has not been done. Runs `auto-update.sh` daily (default 06:00) via launchd. |
 | `scripts/search.sh "<query>" [--lang rust\|ts] [--mode text] ...` | Command-line search. |
 | `scripts/eval.sh` | Hit rate for text, vector and hybrid, the no-language-filter variant, and Giskard checks. The LLM judge runs only if `ANTHROPIC_API_KEY` and `RAG_JUDGE_MODEL` are set (`RAG_JUDGE_LIMIT`, default 10). Output in `eval/results/`. |
-| `scripts/mcp-add.sh` | Run it from your project folder: registers the `snippets` MCP server with Claude Code there. |
+| `scripts/mcp-add.sh [--remove]` | Run it from your project folder: registers (or removes) the `snippets` MCP server with Claude Code there, in local scope. |
 | `scripts/experiment.sh plan\|pilot\|full <model-id>` | The paid 3-arm experiment. `plan` and `full` refuse while any task in `tasks.csv` is `draft` (`ALLOW_PARTIAL=1` overrides); `pilot` refuses if any of its tasks is not `ready`. Checks `repos.env`, ready tasks and an ingested library first, rebuilds arm C, then runs. `pilot` is 3 tasks x 3 arms x 1 rep (`PILOT_TASKS=a,b,c` to change). |
 | `scripts/experiment.sh analyse` | Summarises `experiment/runs/results.csv`. `ANALYSE_METRIC=tokens` or `fresh` ranks arms by tokens instead of `total_cost_usd` (no API key needed; `fresh` leaves out cache reads). Default is `cost`. |
 | `scripts/down.sh [--wipe]` | Stops the containers. `--wipe` also deletes the database and model volumes. |
 
 `run-all.sh` never runs the experiment, because that uses real Claude Code runs and costs money.
+
+**Checked 26/11/2026 (cloud sandbox, Claude Code 2.1.332):** the `claude -p` flags used by `auto-update.sh` and `experiment/run.py` (`--output-format json`, `--permission-mode`, `--allowedTools`, `--add-dir`, `--max-turns`) are accepted and the JSON carries `usage` and `total_cost_usd`. `--max-turns` is accepted but missing from `claude --help`.
 
 **What was tested (22/11/2026, cloud sandbox):** `ingest`, `search`, `eval` (with Giskard
 deterministic checks), `verify` (10 Rust, 13 React entries passed), `mcp-add` (server showed
@@ -101,7 +105,7 @@ uv run python -m eval.giskard_eval                      # deterministic checks o
 ANTHROPIC_API_KEY=... uv run python -m eval.giskard_eval --judge anthropic/<model-id> --limit 10
 
 # 6. Use it from Claude Code (in the repo you are working on)
-claude mcp add snippets -- uv run --directory /abs/path/to/rag-prototype python -m rag.mcp_server
+claude mcp add snippets -- uv run --directory /abs/path/to/bc-guides-factory/capabilities/rag python -m rag.mcp_server
 ```
 
 Settings are environment variables (see `rag/config.py`): `RAG_DATABASE_URL`,

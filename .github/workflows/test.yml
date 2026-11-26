@@ -17,6 +17,17 @@ jobs:
       - run: bash tests/template_test.sh
       - run: bash tests/hooks_test.sh
       - run: bash tests/ci_test.sh
+      - run: bash tests/rag_install_test.sh
+  rag-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: pip install uv
+      - run: uv run python -m unittest discover -s tests
+        working-directory: capabilities/rag
   windows:
     runs-on: windows-latest
     timeout-minutes: 10

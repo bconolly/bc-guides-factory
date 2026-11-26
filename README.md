@@ -35,6 +35,7 @@ template/                    What the installer copies into a project
   docs/evals.md              Basic evals for your project, one row per approved learning
   rust-toolchain.toml        Pins the Rust toolchain
   .gitignore                 Keeps build output, .env files and .dev.vars out of git
+capabilities/rag/            Optional: snippet library with search for Claude Code (not installed by install.sh)
 assets/brand/               BC Guides logos (horizontal and square, light and dark)
 ```
 
@@ -55,6 +56,18 @@ To do it by hand instead, copy the contents of `template/` into the project root
 The tests run in GitHub Actions on Ubuntu (bash) and Windows (PowerShell 7 and Windows PowerShell 5.1). Locally: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`.
 
 Do not commit secrets. `.gitignore` covers `.env` files and `.dev.vars`, and `CLAUDE.md` says never to log tokens, API keys or presigned URLs.
+
+## Optional capability: snippet RAG
+
+`capabilities/rag/` is a local library of vetted Rust and React snippets that Claude Code can search through an MCP server (Postgres with pgvector, Ollama embeddings). It is opt-in. `install.sh` never installs it, and a project that has not opted in has no MCP server, no config and no database.
+
+```bash
+capabilities/rag/install.sh --project path/to/project        # needs Docker, uv, claude
+capabilities/rag/install.sh status --project path/to/project
+capabilities/rag/install.sh uninstall --project path/to/project [--wipe]
+```
+
+It writes `capabilities/rag/.env` (git-ignored, see `.env.example`), starts the containers, ingests the library and registers the `snippets` server in Claude Code's local scope, so nothing is added to the project's files or `.mcp.json`. Uninstall removes the registration, the git hook and the schedule and stops the containers; `--wipe` also deletes the database, the model and `.env`. Whether it cuts cost has not been measured, so there are no savings figures yet. Details, limits and the experiment are in `capabilities/rag/README.md`. Tests: `bash tests/rag_install_test.sh`.
 
 ## The workflow
 

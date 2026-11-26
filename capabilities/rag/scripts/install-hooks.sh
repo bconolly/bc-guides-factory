@@ -6,12 +6,12 @@
 need git "Install git."
 gitdir="$(git -C "$ROOT" rev-parse --path-format=absolute --git-path hooks)"
 dest="$gitdir/post-merge"
-mark="# rag-prototype auto re-ingest"
+mark="# rag auto re-ingest"
 if [ "${1:-}" = "--remove" ]; then
-  if [ -f "$dest" ] && grep -q "$mark" "$dest"; then rm "$dest"; say "Removed $dest"; else say "Nothing to remove"; fi
+  if [ -f "$dest" ] && grep -q "auto re-ingest" "$dest"; then rm "$dest"; say "Removed $dest"; else say "Nothing to remove"; fi
   exit 0
 fi
-if [ -f "$dest" ] && ! grep -q "$mark" "$dest"; then
+if [ -f "$dest" ] && ! grep -q "auto re-ingest" "$dest"; then
   die "$dest already exists and is not ours. Add a call to $ROOT/scripts/hooks/post-merge to it by hand."
 fi
 mkdir -p "$gitdir"

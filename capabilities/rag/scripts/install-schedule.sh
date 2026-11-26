@@ -14,14 +14,15 @@ case "$hour" in ''|*[!0-9]*) die "Hour must be 0-23";; esac
 [ "$hour" -le 23 ] || die "Hour must be 0-23"
 grep -q '^RAG_SOURCE_REPO=' "$ROOT/.env" 2>/dev/null || die "Add RAG_SOURCE_REPO=/absolute/path/to/bc-gramcast to $ROOT/.env first"
 mkdir -p "$(dirname "$plist")"
-# launchd has a minimal PATH, so pass the current one (finds claude, uv, cargo, node).
+# launchd has a minimal PATH, so pass the current one (finds claude, uv, cargo, node). XML-escaped.
+xpath="$(printf '%s' "$PATH" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')"
 cat > "$plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>$label</string>
   <key>ProgramArguments</key><array><string>$ROOT/scripts/auto-update.sh</string></array>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$PATH</string><key>HOME</key><string>$HOME</string></dict>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$xpath</string><key>HOME</key><string>$HOME</string></dict>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>$hour</integer><key>Minute</key><integer>0</integer></dict>
   <key>StandardOutPath</key><string>$ROOT/.auto-update.log</string>
   <key>StandardErrorPath</key><string>$ROOT/.auto-update.log</string>
