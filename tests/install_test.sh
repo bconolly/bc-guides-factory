@@ -448,4 +448,17 @@ check "base: with no sha256 tool the base is skipped, the install works and says
 d=$(new); old_install "$d"; echo stale > "$d/.claude/agents/developer.md"; out=$(up "$d")
 check "base: the base folder is not counted as the owner's files" "! printf '%s' \"\$out\" | grep -q '^Note:'"
 
+# --- Upgrade reads the stack from the Project section, and falls back to file detection only without it ---
+d=$(new); printf 'Py\nApp\nPython\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; rm -rf "$d/$BASEDIR"
+sed -i 's/^## Project$/&\n```\n- Stack: Node\n```/' "$d/CLAUDE.md"
+echo "old ci" > "$d/.github/workflows/ci.yml"; echo stale > "$d/.claude/agents/developer.md"
+out=$(up "$d")
+check "stack: a recorded Python stack (no package.json at the root) keeps ci.yml, and a fenced Stack line is ignored" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && printf '%s' \"\$out\" | grep -q 'skipped .github/workflows/ci.yml (Rust only)'"
+d=$(new); old_install "$d"; echo '{"name":"x"}' > "$d/package.json"; echo "old ci" > "$d/.github/workflows/ci.yml"
+up "$d" >/dev/null
+check "stack: a recorded Rust stack wins over a package.json at the root" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+d=$(new); old_install "$d"; sed -i '/^- Stack: /d' "$d/CLAUDE.md"; echo '{"name":"x"}' > "$d/package.json"; echo "old ci" > "$d/.github/workflows/ci.yml"
+up "$d" >/dev/null
+check "stack: with no Stack line it falls back to detection (Node, so ci.yml is kept)" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ]"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

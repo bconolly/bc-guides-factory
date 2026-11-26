@@ -69,8 +69,21 @@ found=""
 [ -d "$TARGET/web" ] && found="$found web/"
 [ -f "$TARGET/wrangler.toml" ] && found="$found wrangler.toml"
 [ -d "$TARGET/.github/workflows" ] && found="$found CI"
+# An upgrade trusts the "- Stack:" line the owner confirmed in the Project section (outside code fences) over file detection.
+stack_src=""
+if [ "$upgrade" = 1 ]; then
+  rec="$(awk '
+    { sub(/\r$/, "") }
+    /^```/ { f = !f }
+    !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1; next }
+    !f && insec && /^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' "$TARGET/CLAUDE.md")"
+  if [ -n "$rec" ]; then
+    stack="$rec"; [ "$(printf '%s' "$stack" | tr 'A-Z' 'a-z')" != rust ] || stack=Rust
+    stack_src=" (from the Project section of CLAUDE.md)"
+  fi
+fi
 echo "Looking at $TARGET"
-echo "  Detected stack: $stack"
+echo "  Stack: $stack$stack_src"
 echo "  Also found:${found:- nothing else}"
 
 # git with fsmonitor off, and a list of ":(literal)" pathspecs (see the commit step below).
