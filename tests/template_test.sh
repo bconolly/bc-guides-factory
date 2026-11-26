@@ -341,5 +341,7 @@ check "README is titled Armature and shows the banner image (once, with the BC G
 check "Armature brand files exist (image, banner text, banner colour, banner script)" sh -c "test -f '$ROOT/docs/brand/armature-variant-B-dark.png' && test -f '$ROOT/assets/banner/armature-banner.txt' && test -f '$ROOT/assets/banner/armature-banner.ansi' && test -x '$ROOT/assets/banner/armature-banner.sh'"
 check "banner script prints plain text when NO_COLOR is set and colour on a terminal-free run stays plain" sh -c "out=\$(NO_COLOR=1 sh '$ROOT/assets/banner/armature-banner.sh'); echo \"\$out\" | grep -qF 'by BC Guides' && ! echo \"\$out\" | grep -q \$'\\x1b'"
 check "banner files have no em dash" no_em_dash "$ROOT/assets/banner/armature-banner.txt" "$ROOT/assets/banner/armature-banner.ansi" "$ROOT/assets/banner/armature-banner.sh"
+check "build-slice puts owner questions on a decision card with why, benefit and if skipped" has_all "$T/.claude/skills/build-slice/decision-cards.md" '# Decision cards' 'Why:' 'Benefit:' 'If skipped:' 'Group rows by theme' 'Never invent a benefit' 'Approve all'
+check "build-slice step 5 uses decision cards for deferred rows, flaky tests and reviewer misses" has_all "$bs" 'Put each question in step 5 on a decision card' 'decision-cards.md'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
