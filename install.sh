@@ -85,9 +85,46 @@ parent_is_link() {
   return 1
 }
 
+# --- Base record: .claude/harness-base/ holds a copy of the template CLAUDE.md and a manifest of sha256 hashes of the
+# replace-set files as the installer last wrote them. --upgrade uses it to tell the owner's edits from old template text.
+base_rel=.claude/harness-base
+if command -v sha256sum >/dev/null 2>&1; then hasher="sha256sum"
+elif command -v shasum >/dev/null 2>&1; then hasher="shasum -a 256"
+else hasher=""; fi
+hash_of() { $hasher < "$1" | cut -d' ' -f1; }
+# The hash the manifest recorded for a path (empty when there is none).
+mf_hash() { awk -v r="$1" 'length($0) > 66 && substr($0, 67) == r { print substr($0, 1, 64); exit }' "$TARGET/$base_rel/manifest.sha256" 2>/dev/null || true; }
+# Writes a copy of $1 to $TARGET/$2 through a temp file in the same folder and mv -f, so a link swapped in meanwhile is replaced, not written through.
+cur_tmp=""
+put_file() {
+  local dest="$TARGET/$2"
+  if [ -L "$dest" ] || [ -d "$dest" ] || parent_is_link "$2"; then echo "  skipped $2 (a symbolic link or a folder is in the way)"; return 1; fi
+  mkdir -p "$(dirname "$dest")"
+  cur_tmp="$dest.harness-tmp.$$"; rm -f -- "$cur_tmp"
+  cp "$1" "$cur_tmp"; mv -f "$cur_tmp" "$dest"; cur_tmp=""
+}
+put_if_changed() {
+  if [ -f "$TARGET/$2" ] && [ ! -L "$TARGET/$2" ] && cmp -s "$1" "$TARGET/$2"; then return 0; fi
+  if put_file "$1" "$2"; then echo "  wrote $2"; written+=("$2"); fi
+}
+# A manifest line for each replace-set file that now equals the template (the template's hash), else the old line if there was
+# one (an owner's edited copy is never recorded). Then the template CLAUDE.md as the base.
+write_base() {
+  if [ -z "$hasher" ]; then echo "Neither sha256sum nor shasum was found, so the base record was not written. A later --upgrade cannot tell your edits from old template text."; return 0; fi
+  local f rel h m; m="$(mktemp)"; chmod 644 "$m"
+  while IFS= read -r -d '' f; do
+    rel="${f#"$SRC"/}"; in_replace_set "$rel" || continue
+    if [ "$stack" != Rust ] && [ "$rel" = .github/workflows/ci.yml ]; then continue; fi
+    if [ -f "$TARGET/$rel" ] && [ ! -L "$TARGET/$rel" ] && cmp -s "$f" "$TARGET/$rel"; then h="$(hash_of "$f")"; else h="$(mf_hash "$rel")"; fi
+    [ -z "$h" ] || printf '%s  %s\n' "$h" "$rel"
+  done < <(find "$SRC" -type f -print0) | LC_ALL=C sort > "$m"
+  put_if_changed "$m" "$base_rel/manifest.sha256"; put_if_changed "$SRC/CLAUDE.md" "$base_rel/CLAUDE.md"
+  rm -f "$m"
+}
+
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
-in_replace_set() { case "$1" in .claude/*|.github/scripts/*|.github/workflows/ci.yml) return 0 ;; esac; return 1; }
+in_replace_set() { case "$1" in .claude/harness-base/*) return 1 ;; .claude/*|.github/scripts/*|.github/workflows/ci.yml) return 0 ;; esac; return 1; }
 up_plan() {
   local f rel dest
   while IFS= read -r -d '' f; do
@@ -197,7 +234,7 @@ up_report() {
   fi
   if [ -n "$backup" ]; then echo "The backup folder is not committed. Delete it when you no longer need it, or add .harness-backup/ to your .gitignore."; fi
   if [ -d "$TARGET/.claude" ]; then
-    while IFS= read -r -d '' f; do [ -e "$SRC/${f#"$TARGET"/}" ] || n=$((n+1)); done < <(find "$TARGET/.claude" ! -type d -print0)
+    while IFS= read -r -d '' f; do case "${f#"$TARGET"/}" in .claude/harness-base/*) continue ;; esac; [ -e "$SRC/${f#"$TARGET"/}" ] || n=$((n+1)); done < <(find "$TARGET/.claude" ! -type d -print0)
     [ "$n" -eq 0 ] || echo "Note: $n files in .claude/ are not part of the template. They were left alone."
   fi
 }
@@ -209,7 +246,7 @@ upgrade_run() {
     echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; echo "Already up to date."; return 0
   fi
   up_changed=1
-  up_backup; up_apply; up_report
+  up_backup; up_apply; write_base; up_report
 }
 
 # --- Copy without overwriting ---
@@ -287,6 +324,8 @@ else
     echo "Recorded answers in CLAUDE.md."
   fi
 fi
+# The base record, on a first install only (not when --reconfigure just changes the answers).
+if [ "$reconf" = 0 ] && [ "$setup_done" = 0 ]; then write_base; fi
 fi
 # --- Commit what the installer wrote ---
 # Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
@@ -320,7 +359,7 @@ group() {
     *) echo 4 ;;
   esac
 }
-is_upgraded() { local q; for q in "${upg[@]+"${upg[@]}"}"; do [ "$q" = "$1" ] && return 0; done; return 1; }
+is_upgraded() { local q; [ "$upgrade" = 1 ] && case "$1" in .claude/harness-base/*) return 0 ;; esac; for q in "${upg[@]+"${upg[@]}"}"; do [ "$q" = "$1" ] && return 0; done; return 1; }
 msg_head="Add BC Guides harness"; noun=new
 [ "$upgrade" = 0 ] || { msg_head="Upgrade BC Guides harness"; noun=changed; }
 committed=0; commit_msg=""; any_commit=0

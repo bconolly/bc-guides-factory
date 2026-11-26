@@ -424,6 +424,28 @@ for i in $(seq 1 300); do echo "line $i"; done > "$G3/template/.claude/skills/ux
 d=$(old_repo); cp "$G3/template/.claude/skills/steward/big-a.md" "$G3/template/.claude/skills/ux/big-b.md" "$d/.claude/skills/steward/" ; mv "$d/.claude/skills/steward/big-b.md" "$d/.claude/skills/ux/big-b.md"
 sed -i '5s/.*/old five/' "$d/.claude/skills/steward/big-a.md"; sed -i '7s/.*/old seven/' "$d/.claude/skills/ux/big-b.md"; git -C "$d" add -A; git -C "$d" commit -qm bigs; BASE=$(git -C "$d" rev-parse HEAD)
 out=$(env -u CLAUDECODE bash "$G3/install.sh" --upgrade --commit "$d" </dev/null 2>&1)
-check "git: two big files with a one line change each fit in one commit (weight is the diff)" "[ \"\$(git -C $d rev-list --count $BASE..HEAD)\" = 1 ] && git -C $d log --format=%s -1 | grep -q 'part 1 of 1' && (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
+check "git: two big files with a one line change each fit in one commit, the base record in a second (weight is the diff)" "[ \"\$(git -C $d rev-list --count $BASE..HEAD)\" = 2 ] && git -C $d log --format=%s -1 | grep -q 'part 2 of 2' && git -C $d show --name-only --format= HEAD~1 | grep -q 'big-a.md' && (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
+
+
+# --- Base record: the installer notes what it wrote, so --upgrade can tell the owner's edits from old template text ---
+BASEDIR=.claude/harness-base
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+d=$(repo); BASE=$(git -C "$d" rev-parse HEAD); printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+nrep=$(cd "$ROOT/template" && find .claude .github/scripts .github/workflows/ci.yml -type f | wc -l)
+check "base: a fresh install writes the template CLAUDE.md and a manifest" "cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && [ -s $d/$BASEDIR/manifest.sha256 ]"
+check "base: the manifest has one line per replace-set file, with the template hash, and not itself" "[ \"\$(wc -l < $d/$BASEDIR/manifest.sha256)\" = $nrep ] && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && grep -q '  .github/workflows/ci.yml\$' $d/$BASEDIR/manifest.sha256 && ! grep -q 'harness-base\\|  docs/' $d/$BASEDIR/manifest.sha256"
+check "base: the base files are committed with the rest, nothing left over" "git -C $d ls-files | grep -q '^$BASEDIR/CLAUDE.md\$' && git -C $d ls-files | grep -q '^$BASEDIR/manifest.sha256\$' && [ -z \"\$(git -C $d status --porcelain)\" ]"
+check "base: the first install is still four commits, each within the limit" "[ \"\$(git -C $d rev-list --count $BASE..HEAD)\" = 4 ] && (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
+d=$(new); echo '{"name":"x"}' > "$d/package.json"; mkdir -p "$d/.claude/agents"; echo custom > "$d/.claude/agents/developer.md"
+printf 'Web\nSite\n\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
+check "base: ci.yml is left out for Node, and a file the owner already had is not recorded" "! grep -q 'ci.yml' $d/$BASEDIR/manifest.sha256 && ! grep -q 'agents/developer.md' $d/$BASEDIR/manifest.sha256 && grep -q 'agents/judge.md' $d/$BASEDIR/manifest.sha256"
+d=$(new); printf "${ANS}" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; rm -rf "$d/$BASEDIR"
+printf 'R\nR\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure --no-commit "$d" >/dev/null 2>&1
+check "base: --reconfigure alone does not write a base" "[ ! -e $d/$BASEDIR ]"
+nb=$(new); for f in /usr/bin/* /bin/*; do case "${f##*/}" in sha256sum|shasum) ;; *) ln -sf "$f" "$nb/${f##*/}" ;; esac; done
+d=$(new); out=$(printf "${ANS}" | PATH="$nb" /usr/bin/bash "$ROOT/install.sh" --no-commit "$d" 2>&1)
+check "base: with no sha256 tool the base is skipped, the install works and says so" "[ -f $d/.claude/settings.json ] && [ ! -e $d/$BASEDIR ] && printf '%s' \"\$out\" | grep -q 'base record was not written'"
+d=$(new); old_install "$d"; echo stale > "$d/.claude/agents/developer.md"; out=$(up "$d")
+check "base: the base folder is not counted as the owner's files" "! printf '%s' \"\$out\" | grep -q '^Note:'"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
