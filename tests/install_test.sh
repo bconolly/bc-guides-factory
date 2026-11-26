@@ -282,4 +282,67 @@ check "outside git nothing is committed and nothing breaks" "[ -f $d/CLAUDE.md ]
 # 7. Missing target dir is rejected
 check "rejects missing dir" "! bash $ROOT/install.sh /nonexistent/xyz </dev/null >/dev/null 2>&1"
 
+# --- Upgrade (--upgrade): an old install is brought up to the current template ---
+UPANS='Up\nApp\n\n\n\n\n'
+old_install() { printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$1" >/dev/null 2>&1; }
+up() { local t="$1"; shift; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$@" "$t" </dev/null 2>&1; }
+backup_of() { ls -d "$1"/.harness-backup/*/ 2>/dev/null | head -1 | sed 's,/$,,'; }
+
+d=$(new); old_install "$d"
+echo "old developer" > "$d/.claude/agents/developer.md"; echo "mine" > "$d/.claude/agents/my-agent.md"
+echo "my hook" > "$d/.claude/hooks/my-hook.sh"
+echo "my plan" >> "$d/docs/plan/plan.md"; echo "my evals" >> "$d/docs/evals.md"; echo "my deferred" >> "$d/docs/plan/deferred.md"
+echo "my ignore" >> "$d/.gitignore"; rm "$d/.claude/agents/judge.md"
+cp "$d/docs/plan/plan.md" "$d/plan.keep"; cp "$d/docs/evals.md" "$d/evals.keep"; cp "$d/docs/plan/deferred.md" "$d/def.keep"; cp "$d/.gitignore" "$d/ign.keep"
+out=$(up "$d"); rc=$?; b=$(backup_of "$d")
+check "upgrade replaces a stale agent file" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md"
+check "upgrade keeps the old copy in a timestamped backup folder" "[ -n '$b' ] && [ \"\$(cat $b/.claude/agents/developer.md)\" = 'old developer' ]"
+check "upgrade adds a missing template file" "cmp -s $ROOT/template/.claude/agents/judge.md $d/.claude/agents/judge.md && printf '%s' \"\$out\" | grep -q '^  added .claude/agents/judge.md'"
+check "upgrade says what it replaced and the summary" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q '^  replaced .claude/agents/developer.md' && printf '%s' \"\$out\" | grep -q '^Upgrade: 1 replaced, 1 added, [0-9]* unchanged\\.\$'"
+check "upgrade names the backup folder and warns about the replaced file" "printf '%s' \"\$out\" | grep -qF '$b' && printf '%s' \"\$out\" | grep -q 'your copy is in'"
+check "upgrade leaves the owner's own agent and hook alone" "[ \"\$(cat $d/.claude/agents/my-agent.md)\" = mine ] && [ \"\$(cat $d/.claude/hooks/my-hook.sh)\" = 'my hook' ] && [ ! -e $b/.claude/agents/my-agent.md ]"
+check "upgrade notes the files in .claude that are not in the template" "printf '%s' \"\$out\" | grep -q '2 file.* in .claude/'"
+check "upgrade never touches the plan, evals, deferred findings or .gitignore" "cmp -s $d/docs/plan/plan.md $d/plan.keep && cmp -s $d/docs/evals.md $d/evals.keep && cmp -s $d/docs/plan/deferred.md $d/def.keep && cmp -s $d/.gitignore $d/ign.keep"
+check "upgrade ends by telling the user to start a new session" "printf '%s' \"\$out\" | tail -1 | grep -q '^Done. Upgrade finished. Start Claude Code in a new session so it picks up the new agents and hooks.\$'"
+out2=$(up "$d"); n1=$(ls "$d/.harness-backup" | wc -l)
+check "a second upgrade changes nothing and says so" "printf '%s' \"\$out2\" | grep -q '^Already up to date\\.\$' && printf '%s' \"\$out2\" | grep -q '^Upgrade: 0 replaced, 0 added,' && [ $n1 -eq 1 ]"
+d=$(new); old_install "$d"; out=$(up "$d")
+check "an up to date project gets no backup folder" "[ ! -e $d/.harness-backup ] && printf '%s' \"\$out\" | grep -q 'Already up to date'"
+
+d=$(new); old_install "$d"; cat > "$d/.claude/hooks/plan-gate.sh" <<< "#!/bin/sh"; chmod 644 "$d/.claude/hooks/plan-gate.sh"; echo "#old" > "$d/.claude/hooks/progress-check.sh"; chmod 755 "$d/.claude/hooks/progress-check.sh"
+up "$d" >/dev/null
+check "a replaced hook script takes the template's mode (executable)" "[ -x $d/.claude/hooks/plan-gate.sh ]"
+check "a replaced file that the template ships non-executable is not made executable" "[ ! -x $d/.claude/hooks/progress-check.sh ]"
+
+d=$(new); old_install "$d"; echo stale > "$d/.claude/agents/developer.md"
+out=$(env CLAUDECODE=1 bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
+check "upgrade refuses inside Claude Code, changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'own terminal' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
+out=$(env CLAUDECODE= bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
+check "an empty CLAUDECODE does not block the upgrade" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md"
+
+d=$(new); out=$(up "$d"); rc=$?
+check "upgrade refuses a project that is not set up" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'Not set up yet. Run the installer without --upgrade first.' && [ ! -e $d/.claude ]"
+d=$(new); old_install "$d"; out=$(up "$d" --reconfigure); rc=$?
+check "--upgrade with --reconfigure is an error (exit 2)" "[ $rc -eq 2 ]"
+
+d=$(new); old_install "$d"; o=$(new); cp -R "$d/.claude/agents/." "$o/"; echo stale > "$o/developer.md"; rm -rf "$d/.claude/agents"; ln -s "$o" "$d/.claude/agents"
+out=$(up "$d")
+check "a symlinked parent folder is skipped and nothing lands outside" "[ \"\$(cat $o/developer.md)\" = stale ] && [ ! -e $o/judge.md.new ] && printf '%s' \"\$out\" | grep -q 'skipped .claude/agents/developer.md (a parent folder is a symbolic link)' && [ ! -e $d/.harness-backup ]"
+d=$(new); old_install "$d"; echo victim > "$d/victim.txt"; rm "$d/.claude/agents/judge.md"; ln -s ../../victim.txt "$d/.claude/agents/judge.md"
+out=$(up "$d")
+check "a symlinked file is skipped, not written through" "[ \"\$(cat $d/victim.txt)\" = victim ] && [ -L $d/.claude/agents/judge.md ] && printf '%s' \"\$out\" | grep -q 'skipped .claude/agents/judge.md (is a symbolic link)'"
+d=$(new); old_install "$d"; mkdir "$d/.harness-backup-real"; echo stale > "$d/.claude/agents/developer.md"; mv "$d/.harness-backup-real" "$d/elsewhere"; ln -s elsewhere "$d/.harness-backup"
+out=$(up "$d"); rc=$?
+check "a symlinked .harness-backup stops the upgrade before anything changes" "[ $rc -eq 1 ] && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ -z \"\$(ls -A $d/elsewhere)\" ]"
+
+d=$(new); echo '{"name":"x"}' > "$d/package.json"; printf 'Web\nSite\n\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; echo stale > "$d/.claude/agents/developer.md"
+out=$(up "$d")
+check "Node stack: the agents are upgraded but ci.yml and rust-toolchain are not created" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ ! -e $d/.github/workflows/ci.yml ] && [ ! -e $d/rust-toolchain.toml ]"
+echo "my ci" > "$d/.github/workflows/ci.yml" 2>/dev/null || { mkdir -p "$d/.github/workflows"; echo "my ci" > "$d/.github/workflows/ci.yml"; }
+up "$d" >/dev/null
+check "Node stack: an existing ci.yml is not touched" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'my ci' ]"
+d=$(new); old_install "$d"; echo "old ci" > "$d/.github/workflows/ci.yml"; echo "old script" > "$d/.github/scripts/check-commit-size.sh"
+up "$d" >/dev/null
+check "Rust stack: ci.yml and the CI scripts are replaced" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml && cmp -s $ROOT/template/.github/scripts/check-commit-size.sh $d/.github/scripts/check-commit-size.sh"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

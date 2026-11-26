@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lightweight installer for the BC Guides harness.
-# Usage: ./install.sh [--reconfigure] [--commit | --no-commit] [target-dir]    (default: current directory)
+# Usage: ./install.sh [--reconfigure | --upgrade] [--commit | --no-commit] [target-dir]    (default: current directory)
 # Copies template/ into the target without overwriting anything, looks at the
 # codebase, asks a few questions and records the answers in CLAUDE.md.
 # If CLAUDE.md already has the installer's "## Project" section (the heading and its
@@ -10,15 +10,22 @@
 # In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in as many
 # commits as it takes to fit the 400 line limit (grouped by folder, packed by size), and checks the commits are still there afterwards.
 # --commit skips the question, --no-commit skips the whole step. It never uses --no-verify. A folder name starting with - needs --.
+# --upgrade brings a set-up project up to the current template. Run it in your own terminal, not inside Claude Code
+# (the plan gate refuses edits to .claude/). It replaces the template files under .claude/ and .github/scripts/ and
+# .github/workflows/ci.yml when they differ, after copying the old versions to .harness-backup/<timestamp>/. Files that are not in
+# the template are never touched. Other template files (docs/ and so on) are copied only when missing. CLAUDE.md
+# is kept whole: missing rules and sections are appended, nothing is edited or removed, the Project section is not touched.
+# In a git repo it refuses while a file it would change has uncommitted edits, and commits only what it changed.
 set -eu
 
 SRC="$(cd "$(dirname "$0")" && pwd)/template"
-TARGET=""; reconf=0; flags=1; commit_mode=ask; written=()
+TARGET=""; reconf=0; upgrade=0; flags=1; commit_mode=ask; written=(); rep=(); add=(); upg=(); unchanged=0
 for a in "$@"; do
   if [ "$flags" = 1 ]; then
     case "$a" in
       --) flags=0; continue ;;
       --reconfigure) reconf=1; continue ;;
+      --upgrade) upgrade=1; continue ;;
       --commit) [ "$commit_mode" = no ] || commit_mode=yes; continue ;;
       --no-commit) commit_mode=no; continue ;;
       -*) echo "Unknown option: $a (use -- before a folder name that starts with -)" >&2; exit 2 ;;
@@ -27,6 +34,7 @@ for a in "$@"; do
   [ -z "$TARGET" ] || { echo "Only one target folder is allowed." >&2; exit 2; }
   TARGET="$a"
 done
+[ "$upgrade$reconf" != 11 ] || { echo "--upgrade and --reconfigure cannot be used together." >&2; exit 2; }
 TARGET="${TARGET:-.}"
 [ -d "$TARGET" ] || { echo "Target folder not found: $TARGET" >&2; exit 1; }
 case "$TARGET" in /*) ;; *) TARGET="./$TARGET" ;; esac
@@ -41,6 +49,11 @@ if [ -f "$TARGET/CLAUDE.md" ] && awk '
 
 if [ "$setup_done" = 1 ] && [ "$reconf" = 1 ] && [ -L "$TARGET/CLAUDE.md" ]; then
   echo "CLAUDE.md is a symbolic link. Edit the real file by hand, or point --reconfigure at the folder that holds it." >&2; exit 1
+fi
+
+if [ "$upgrade" = 1 ]; then
+  [ "$setup_done" = 1 ] || { echo "Not set up yet. Run the installer without --upgrade first." >&2; exit 1; }
+  [ -z "${CLAUDECODE:-}" ] || { echo "Run --upgrade from your own terminal, not inside Claude Code. The plan gate refuses edits to .claude/ once a plan exists. Nothing was changed." >&2; exit 1; }
 fi
 
 # --- Discovery (read-only) ---
@@ -59,8 +72,80 @@ echo "Looking at $TARGET"
 echo "  Detected stack: $stack"
 echo "  Also found:${found:- nothing else}"
 
+# True when a folder between the target and the file $1 is a symbolic link (never write through one).
+parent_is_link() {
+  local par="$TARGET" sg; local -a segs
+  IFS=/ read -r -a segs <<< "$(dirname "$1")"
+  for sg in "${segs[@]}"; do [ "$sg" = . ] && continue; par="$par/$sg"; [ -L "$par" ] && return 0; done
+  return 1
+}
+
+# --- Upgrade: replace stale harness files, never touch the owner's own ---
+# Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
+in_replace_set() { case "$1" in .claude/*|.github/scripts/*|.github/workflows/ci.yml) return 0 ;; esac; return 1; }
+up_plan() {
+  local f rel dest
+  while IFS= read -r -d '' f; do
+    rel="${f#"$SRC"/}"; dest="$TARGET/$rel"
+    if [ "$stack" != "Rust" ]; then
+      case "$rel" in rust-toolchain.toml|.github/workflows/ci.yml) echo "  skipped $rel (Rust only)"; continue;; esac
+    fi
+    if [ "$rel" = CLAUDE.md ]; then continue; fi
+    if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
+    if [ -L "$dest" ]; then echo "  skipped $rel (is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
+    if [ ! -e "$dest" ]; then add+=("$rel")
+    elif in_replace_set "$rel" && [ -f "$dest" ] && ! cmp -s "$f" "$dest"; then rep+=("$rel")
+    else unchanged=$((unchanged+1)); fi
+  done < <(find "$SRC" -type f -print0)
+}
+# Copies each file that will change to .harness-backup/<timestamp>/<path> before anything is replaced.
+up_backup() {
+  local ts n=0 rel; backup=""
+  [ "${#upg[@]}" -gt 0 ] || return 0
+  if [ -L "$TARGET/.harness-backup" ]; then echo ".harness-backup is a symbolic link. Remove it and run --upgrade again. Nothing was changed." >&2; exit 1; fi
+  mkdir -p "$TARGET/.harness-backup"; ts="$(date +%Y%m%d-%H%M%S)"; backup="$TARGET/.harness-backup/$ts"
+  until mkdir "$backup" 2>/dev/null; do
+    n=$((n+1)); backup="$TARGET/.harness-backup/$ts-$n"
+    [ "$n" -lt 1000 ] || { echo "Could not make a backup folder. Nothing was changed." >&2; exit 1; }
+  done
+  for rel in "${upg[@]}"; do mkdir -p "$backup/$(dirname "$rel")"; cp -p "$TARGET/$rel" "$backup/$rel"; done
+  echo "Backup of the old versions: $backup"
+}
+up_apply() {
+  local rel
+  for rel in "${rep[@]+"${rep[@]}"}"; do
+    rm -f "$TARGET/$rel"; cp "$SRC/$rel" "$TARGET/$rel"; echo "  replaced $rel"; written+=("$rel")
+  done
+  for rel in "${add[@]+"${add[@]}"}"; do
+    mkdir -p "$(dirname "$TARGET/$rel")"; cp "$SRC/$rel" "$TARGET/$rel"; echo "  added $rel"; written+=("$rel")
+  done
+}
+up_report() {
+  local rel n=0 f
+  echo "Upgrade: ${#rep[@]} replaced, ${#add[@]} added, $unchanged unchanged."
+  if [ "${#rep[@]}" -gt 0 ]; then
+    echo "Files replaced because they differed from the new template. If you edited any of these on purpose, your copy is in $backup:"
+    for rel in "${rep[@]}"; do echo "  $rel"; done
+  fi
+  if [ -n "$backup" ]; then echo "The backup folder is not committed. Delete it when you no longer need it, or add .harness-backup/ to your .gitignore."; fi
+  if [ -d "$TARGET/.claude" ]; then
+    while IFS= read -r -d '' f; do [ -e "$SRC/${f#"$TARGET"/}" ] || n=$((n+1)); done < <(find "$TARGET/.claude" ! -type d -print0)
+    [ "$n" -eq 0 ] || echo "Note: $n files in .claude/ are not part of the template. They were left alone."
+  fi
+}
+upgrade_run() {
+  up_plan
+  upg=("${rep[@]+"${rep[@]}"}")
+  if [ "${#rep[@]}" -eq 0 ] && [ "${#add[@]}" -eq 0 ]; then
+    echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; echo "Already up to date."; return 0
+  fi
+  up_changed=1
+  up_backup; up_apply; up_report
+}
+
 # --- Copy without overwriting ---
-copied=0; kept=0
+copied=0; kept=0; up_changed=0; backup=""
+if [ "$upgrade" = 1 ]; then upgrade_run; else
 while IFS= read -r -d '' f; do
   rel="${f#"$SRC"/}"
   if [ "$stack" != "Rust" ]; then
@@ -81,9 +166,7 @@ while IFS= read -r -d '' f; do
   fi
   if [ -e "$dest" ] || [ -L "$dest" ]; then echo "  kept existing $rel"; kept=$((kept+1)); continue; fi
   # Never write through a symbolic link that stands in for a parent folder.
-  par="$TARGET"; link=0; IFS=/ read -r -a segs <<< "$(dirname "$rel")"
-  for sg in "${segs[@]}"; do [ "$sg" = . ] && continue; par="$par/$sg"; [ -L "$par" ] && link=1; done
-  if [ "$link" = 1 ]; then echo "  skipped $rel (a parent folder is a symbolic link)"; kept=$((kept+1)); continue; fi
+  if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; kept=$((kept+1)); continue; fi
   mkdir -p "$(dirname "$dest")"; cp "$f" "$dest"; copied=$((copied+1)); written+=("$rel")
 done < <(find "$SRC" -type f -print0)
 echo "Copied $copied files, kept $kept existing."
@@ -134,6 +217,7 @@ else
     else printf '%s\n' "$block" >> "$TARGET/CLAUDE.md"; fi
     echo "Recorded answers in CLAUDE.md."
   fi
+fi
 fi
 # --- Commit what the installer wrote ---
 # Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
@@ -254,4 +338,6 @@ if [ "$committed" = 0 ] && [ "$any_commit" = 0 ] && { [ -e "$TARGET/.git" ] || g
   echo "Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree."
   echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so split the first commit so none is bigger: .claude/agents and .github, then .claude/skills, then .claude/hooks and .claude/settings.json, then everything else, and split a part again if it is over. Run git status first and check nothing private is staged."
 fi
-echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."
+if [ "$upgrade" = 0 ]; then echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."
+elif [ "$up_changed" = 1 ]; then echo "Done. Upgrade finished. Start Claude Code in a new session so it picks up the new agents and hooks."
+else echo "Done."; fi
