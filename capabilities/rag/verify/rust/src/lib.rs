@@ -6,6 +6,8 @@ mod rust_axum_handler_apperror;
 mod rust_clap_derive_subcommands;
 #[path = "../../../library/rust/rust-config-from-env.rs"]
 mod rust_config_from_env;
+#[path = "../../../library/rust/rust-cross-language-message-contract-test.rs"]
+mod rust_cross_language_message_contract_test;
 #[path = "../../../library/rust/rust-d1-unique-violation-to-domain-error.rs"]
 mod rust_d1_unique_violation_to_domain_error;
 #[path = "../../../library/rust/rust-error-enum-no-dependencies.rs"]
@@ -14,6 +16,8 @@ mod rust_error_enum_no_dependencies;
 mod rust_port_trait_async_use_case;
 #[path = "../../../library/rust/rust-serde-validated-newtype.rs"]
 mod rust_serde_validated_newtype;
+#[path = "../../../library/rust/rust-sqlite3-cli-sql-test-skip-unless-ci.rs"]
+mod rust_sqlite3_cli_sql_test_skip_unless_ci;
 #[path = "../../../library/rust/rust-sqlx-query-as-repo.rs"]
 mod rust_sqlx_query_as_repo;
 #[path = "../../../library/rust/rust-table-driven-tests.rs"]
