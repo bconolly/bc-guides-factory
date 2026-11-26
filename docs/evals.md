@@ -1,6 +1,6 @@
 # Factory evals
 
-These check the harness in `template/`. BC approved the first seven on 24/11/2026. BC confirmed the two property test rows on 24/11/2026 and the two mutation and coverage rows on 26/11/2026. The template ships its own generic `template/docs/evals.md` for buyers' projects, so these rows stay here.
+These check the harness in `template/`. BC approved the first seven on 24/11/2026. BC confirmed the two property test rows on 24/11/2026 the two mutation and coverage rows on 26/11/2026, and the four S10 rows on 26/11/2026. The template ships its own generic `template/docs/evals.md` for buyers' projects, so these rows stay here.
 
 | Eval | Check | Source |
 |---|---|---|
@@ -27,6 +27,10 @@ These check the harness in `template/`. BC approved the first seven on 24/11/202
 | Logic tasks have property tests | In a real slice, every task whose plan row names Properties has a property test that passed in CI. Count tasks with Properties against property tests added, and record how many property failures were found and fixed | BC, 24/11/2026 |
 | Mutation and coverage stay report only | `tests/template_test.sh` checks statically that ci.yml mutation and coverage steps are `continue-on-error` with no thresholds, and that developer and code-reviewer never gate on them. Not yet shown in a real run | BC, 26/11/2026 |
 | Logic tasks report mutation survivors | In a real slice, every task that changes logic has a `MUTATION:` line with survivors fixed by a real assertion or explained, and no test edited only to move a number. Count survivors found, fixed and explained | BC, 26/11/2026 |
+| Deferred findings are carried in | `tests/template_test.sh` checks statically (S10, PR 37) that `build-slice` passes the developer the `deferred.md` rows that are `planned in <task id>`, plus `open` rows naming a file in the task's row (never `-flaky-` rows), and that the developer reports each on a `CARRIED:` line that never changes a row's status. Not yet shown in a real run. In a real slice, count rows carried against rows addressed | BC, 26/11/2026 |
+| No unknown reaches the developer | `tests/template_test.sh` checks statically (S10, PR 37) that `build-slice` stops and asks the owner before the task row is added if the plan row or architecture scope lines contain "unknown", and that `architect` puts unknowns under OPEN QUESTIONS or in a spike task. Not yet shown in a real run | BC, 26/11/2026 |
+| Owner approvals come before review | `tests/template_test.sh` checks statically (S10, PR 37) that the developer report has `NEEDS OWNER APPROVAL` and `build-slice` asks while the row is `building`, accepts only the owner's own quoted message, and stops after two noes. It depends on the developer reporting the item: a check that treats any changed snapshot as needing approval is not built. Not yet shown in a real run | BC, 26/11/2026 |
+| Judge scores only owned criteria | `tests/template_test.sh` checks statically (S10, PR 37) that the architect lists every end-of-slice criterion against a task and the judge scores only those AC ids, lists others as "not owned by this slice" and prints an `UNOWNED:` line that does not change the verdict. Not yet shown in a real run | BC, 26/11/2026 |
 
 | Date | Project | Slice | Eval | Result | Notes |
 |---|---|---|---|---|---|
