@@ -69,6 +69,7 @@ check "settings.json is valid JSON" jq -e . "$T/.claude/settings.json"
 check "settings.json denies .dev.vars and .env reads" jq -e '.permissions.deny | index("Read(.dev.vars)") and index("Read(.env)")' "$T/.claude/settings.json"
 check "settings.json denies edits to the marker and the gate" jq -e '.permissions.deny | index("Edit(/docs/plan/APPROVED)") and index("Edit(/.claude/hooks/**)") and index("Edit(/.claude/settings.json)") and index("Edit(/.claude/agents/**)") and index("Edit(/.claude/skills/**)")' "$T/.claude/settings.json"
 check "settings.json blocks when the gate cannot run" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write|NotebookEdit|MultiEdit") | .hooks[] | .onFailure=="block"' "$T/.claude/settings.json"
+check "settings.json denies edits and writes to the base record (.claude/harness-base)" jq -e '.permissions.deny | index("Edit(/.claude/harness-base/**)") and index("Write(/.claude/harness-base/**)")' "$T/.claude/settings.json"
 check "settings.json denies Read(.env.*)" jq -e '.permissions.deny | index("Read(.env.*)")' "$T/.claude/settings.json"
 check "settings.json wires the plan gate on Edit|Write|NotebookEdit|MultiEdit" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write|NotebookEdit|MultiEdit") | .hooks[].command | contains("plan-gate.sh")' "$T/.claude/settings.json"
 

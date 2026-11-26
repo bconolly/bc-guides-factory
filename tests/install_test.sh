@@ -480,10 +480,10 @@ rm "$d/.claude/agents/reader.md"; sed -i '/  .claude\/agents\/reader.md$/d' "$d/
 echo "my evals" >> "$d/docs/evals.md"; cp "$d/docs/evals.md" "$d/evals.keep"
 out=$(up "$d"); rc=$?; b=$(backup_of "$d"); inc="$b/incoming/.claude/agents/security-reviewer.md"
 check "base: a file the owner never edited is replaced, with a backup" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ \"\$(cat $b/.claude/agents/developer.md)\" = 'old developer' ]"
-check "base: a file the owner edited is kept, and the new version is in backup/incoming" "[ \"\$(cat $d/.claude/agents/security-reviewer.md)\" = 'my edit' ] && cmp -s $ROOT/template/.claude/agents/security-reviewer.md $inc && printf '%s' \"\$out\" | grep -qF 'kept .claude/agents/security-reviewer.md (you changed it), new version in $inc'"
+check "base: a file the owner edited is kept, and the new version is in backup/incoming" "[ \"\$(cat $d/.claude/agents/security-reviewer.md)\" = 'my edit' ] && cmp -s $ROOT/template/.claude/agents/security-reviewer.md $inc && printf '%s' \"\$out\" | grep -q 'kept .claude/agents/security-reviewer.md (differs from the recorded base) ([0-9]* lines differ), new version in '"$inc""
 check "base: a file the owner removed is not added back, and is reported" "[ ! -e $d/.claude/agents/judge.md ] && printf '%s' \"\$out\" | grep -q 'left out .claude/agents/judge.md (you removed it)'"
 check "base: a file new to the template is added" "cmp -s $ROOT/template/.claude/agents/reader.md $d/.claude/agents/reader.md && printf '%s' \"\$out\" | grep -q '^  added .claude/agents/reader.md'"
-check "base: the summary counts replaced, added, kept and left out" "printf '%s' \"\$out\" | grep -q '^Upgrade: 1 replaced, 1 added, 1 kept (edited by you), 1 left out (you removed them), [0-9]* unchanged\\.\$'"
+check "base: the summary counts replaced, added, kept and left out" "printf '%s' \"\$out\" | grep -q '^Upgrade: 1 replaced, 1 added, 1 kept (differ from the recorded base), 1 left out (you removed them), [0-9]* unchanged\\.\$'"
 check "base: the manifest keeps the old lines for kept and removed files, and never the owner's hash" "grep -q '  .claude/agents/judge.md\$' $d/$BASEDIR/manifest.sha256 && grep -qx \"$(printf 'old reviewer\n' | sha256sum | cut -d' ' -f1)  .claude/agents/security-reviewer.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/reader.md")  .claude/agents/reader.md\" $d/$BASEDIR/manifest.sha256"
 check "base: docs the owner edited are not touched" "cmp -s $d/docs/evals.md $d/evals.keep"
 out2=$(up "$d"); rc=$?
@@ -720,5 +720,17 @@ check "CLAUDE.md lines in the added list are printed without control characters"
 # i. CLAUDE.harness.md is kept out of git next to .harness-backup/
 d=$(old_repo); out=$(upc "$d"); ex=$(git -C "$d" rev-parse --git-path info/exclude); case "$ex" in /*) ;; *) ex="$d/$ex" ;; esac
 check "exclude: CLAUDE.harness.md goes into info/exclude when it is written, once" "[ \"\$(grep -cx '/CLAUDE.harness.md' $ex)\" = 1 ] && [ -f $d/CLAUDE.harness.md ] && [ -z \"\$(git -C $d status --porcelain)\" ]"
+
+# --- Review turn 3, g: the kept-file wording and the size of the difference for files that run or grant things ---
+d=$(new); base_install "$d"; age "$d" .claude/hooks/plan-gate.sh "old gate"; printf 'my gate\nline two\n' > "$d/.claude/hooks/plan-gate.sh"
+age "$d" .claude/settings.json "old settings"; printf '{"mine": true}\n' > "$d/.claude/settings.json"
+age "$d" .github/scripts/check-commit-size.sh "old size"; printf 'my size\n' > "$d/.github/scripts/check-commit-size.sh"
+age "$d" .claude/agents/developer.md "old developer"; printf 'my developer\n' > "$d/.claude/agents/developer.md"
+out=$(up "$d"); b=$(backup_of "$d")
+nh=$(diff "$d/.claude/hooks/plan-gate.sh" "$ROOT/template/.claude/hooks/plan-gate.sh" | grep -c '^[<>]'); ns=$(diff "$d/.claude/settings.json" "$ROOT/template/.claude/settings.json" | grep -c '^[<>]'); na=$(diff "$d/.claude/agents/developer.md" "$ROOT/template/.claude/agents/developer.md" | grep -c '^[<>]')
+check "kept: the line says differs from the recorded base, not that the owner changed it" "printf '%s' \"\$out\" | grep -qF 'kept .claude/hooks/plan-gate.sh (differs from the recorded base)' && ! printf '%s' \"\$out\" | grep -q 'you changed'"
+check "kept: a hook, settings.json and an agent also say how many lines differ" "printf '%s' \"\$out\" | grep -qF 'kept .claude/hooks/plan-gate.sh (differs from the recorded base) ($nh lines differ), new version in $b/incoming/.claude/hooks/plan-gate.sh' && printf '%s' \"\$out\" | grep -qF 'kept .claude/settings.json (differs from the recorded base) ($ns lines differ)' && printf '%s' \"\$out\" | grep -qF 'kept .claude/agents/developer.md (differs from the recorded base) ($na lines differ)'"
+check "kept: another file gets no line count" "printf '%s' \"\$out\" | grep -qF 'kept .github/scripts/check-commit-size.sh (differs from the recorded base), new version in' && [ \"\$(printf '%s' \"\$out\" | grep -c 'lines differ')\" = 3 ]"
+check "kept: the closing note says they differ from the recorded base" "printf '%s' \"\$out\" | grep -q '^Kept because they differ from the recorded base' && ! printf '%s' \"\$out\" | grep -q 'Kept because you changed'"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

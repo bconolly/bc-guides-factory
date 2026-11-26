@@ -464,14 +464,19 @@ up_exclude() {
   backup_ignored=1
 }
 up_apply() {
-  local rel
+  local rel cnt
   for rel in "${rep[@]+"${rep[@]}"}"; do
     if put_file "$SRC/$rel" "$rel"; then echo "  replaced $rel"; written+=("$rel"); rep_done+=("$rel"); fi
   done
   for rel in "${add[@]+"${add[@]}"}"; do
     if put_file "$SRC/$rel" "$rel"; then echo "  added $rel"; written+=("$rel"); add_done+=("$rel"); fi
   done
-  for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do echo "  kept $rel (you changed it), new version in $backup/incoming/$rel"; done
+  for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do
+    # Files that run or grant things also say how much differs (diff lines), so a small change can be told from a rewrite.
+    cnt=""
+    case "$rel" in .claude/hooks/*|.claude/settings.json|.claude/agents/*) cnt=" ($(diff "$TARGET/$rel" "$SRC/$rel" 2>/dev/null | grep -c '^[<>]' || true) lines differ)" ;; esac
+    echo "  kept $rel (differs from the recorded base)$cnt, new version in $backup/incoming/$rel"
+  done
   for rel in "${left_out[@]+"${left_out[@]}"}"; do echo "  left out $rel (you removed it)"; done
   [ "$claude_new" = 0 ] || up_claude_write
   up_notes
@@ -499,7 +504,7 @@ up_report() {
   local rel n=0 f sum
   [ "$claude_new" = 0 ] || echo "CLAUDE.md: your own lines are kept. New template lines were added, and an unchanged line the template reworded was replaced in place."
   sum="Upgrade: ${#rep_done[@]} replaced, ${#add_done[@]} added"
-  [ "${#keep_ed[@]}" -eq 0 ] || sum="$sum, ${#keep_ed[@]} kept (edited by you)"
+  [ "${#keep_ed[@]}" -eq 0 ] || sum="$sum, ${#keep_ed[@]} kept (differ from the recorded base)"
   [ "${#left_out[@]}" -eq 0 ] || sum="$sum, ${#left_out[@]} left out (you removed them)"
   echo "$sum, $unchanged unchanged."
   if [ "${#rep_done[@]}" -gt 0 ]; then
@@ -512,7 +517,7 @@ up_report() {
     printf '%s\n' "$deny_extra" | while IFS= read -r line; do echo "    $line"; done
     echo "  Your copy is in $backup/.claude/settings.json if it was replaced. If it was kept, the new version is in $backup/incoming/.claude/settings.json. Check the rules still say what you want."
   fi
-  if [ "${#keep_ed[@]}" -gt 0 ]; then echo "Kept because you changed them. Compare each with the new version in $backup/incoming/ when you want the template's changes."; fi
+  if [ "${#keep_ed[@]}" -gt 0 ]; then echo "Kept because they differ from the recorded base (your edits, or no record of them). Compare each with the new version in $backup/incoming/ when you want the template's changes."; fi
   if [ "$backup_ignored" = 1 ]; then echo "The backup folder is ignored by git and never committed. Delete it when you no longer need it."
   elif [ -n "$backup" ]; then echo "The backup folder is not committed. Delete it when you no longer need it, or add .harness-backup/ to your .gitignore."; fi
   if [ -d "$TARGET/.claude" ]; then
