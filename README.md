@@ -23,7 +23,7 @@ tests/                       install_test.sh, install.tests.ps1, template_test.s
 docs/evals.md                The factory's own evals, with results
 template/                    What the installer copies into a project
   CLAUDE.md                  The harness rules (always, never, agents)
-  .claude/agents/            developer, code-reviewer, security-reviewer, judge, designer, architect
+  .claude/agents/            developer, code-reviewer, security-reviewer, judge, designer, architect, reader
   .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice, steward
   .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
   .claude/hooks/             plan-gate.sh, format.sh, review-check.sh, progress-check.sh
@@ -91,10 +91,13 @@ Any failed check goes back to the developer.
 | `code-reviewer` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. At most 8 findings per turn. |
 | `security-reviewer` | Opus | Reviews every change with the security-audit skill in guidance mode, the STRIDE table and new dependencies. Read-only. |
 | `judge` | Opus | Optional. Scores a finished slice against the acceptance criteria and gives a row for `docs/evals.md`. Read-only. |
+| `reader` | Haiku | Reads one long document and answers numbered questions with verbatim quotes and locations, or `NOT FOUND`. Read-only. For specs, PDFs and long plan files, never for review. Haiku may miss detail, so the developer reads the original for anything it changes. |
 | `designer` | Sonnet | Builds static mockups and screenshots and drafts acceptance criteria. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
 | `architect` | Opus | Writes the architecture, slices and tasks, cost estimate and STRIDE rows. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
 
 The models are set in each agent's frontmatter. Keep the reviewers on a different model from the developer.
+
+Optional, on your own machine: run `/advisor fable` so a stronger model is consulted at decision points. Claude Code saves it to your user settings (the `advisorModel` key), and subagents inherit it. The template does not set it. The docs do not say whether a project `.claude/settings.json` honours it or whether it works in cloud sessions, and `claude-fable-5-2` was not confirmed as a valid ID, so use the alias `fable`.
 
 
 ## Plan gate and its limits
