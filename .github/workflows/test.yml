@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
       - run: pip install uv
-      - run: uv run python -m unittest discover -s tests
+      - run: uv run --locked python -m unittest discover -s tests
         working-directory: capabilities/rag
   windows:
     runs-on: windows-latest

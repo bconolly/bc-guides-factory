@@ -67,7 +67,7 @@ capabilities/rag/install.sh status --project path/to/project
 capabilities/rag/install.sh uninstall --project path/to/project [--wipe]
 ```
 
-It writes `capabilities/rag/.env` (git-ignored, see `.env.example`), starts the containers, ingests the library and registers the `snippets` server in Claude Code's local scope, so nothing is added to the project's files or `.mcp.json`. Uninstall removes the registration, the git hook and the schedule and stops the containers; `--wipe` also deletes the database, the model and `.env`. Whether it cuts cost has not been measured, so there are no savings figures yet. Details, limits and the experiment are in `capabilities/rag/README.md`. Tests: `bash tests/rag_install_test.sh`.
+It writes `capabilities/rag/.env` (git-ignored, see `.env.example`), starts the containers, ingests the library and registers the `snippets` server in Claude Code's local scope, so nothing is added to the project's files or `.mcp.json`. Uninstall removes the registration, the git hook and the schedule and stops the containers; `--wipe` also deletes the database, the model and `.env`. Whether it cuts cost has not been measured, so there are no savings figures yet. On macOS, run Ollama natively (`brew services start ollama`) rather than in Docker. Status, architecture, limits and the experiment are in `capabilities/rag/README.md`. Tests: `bash tests/rag_install_test.sh`.
 
 ## The workflow
 
