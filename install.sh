@@ -111,7 +111,7 @@ parent_is_file() {
 
 # --- Base record: .claude/harness-base/ holds a copy of the template CLAUDE.md and a manifest of sha256 hashes of the
 # replace-set files as the installer last wrote them. --upgrade uses it to tell the owner's edits from old template text.
-base_rel=.claude/harness-base
+base_rel=.claude/harness-base; base_rel_abs="$TARGET/$base_rel"
 if command -v sha256sum >/dev/null 2>&1; then hasher="sha256sum"
 elif command -v shasum >/dev/null 2>&1; then hasher="shasum -a 256"
 else hasher=""; fi
@@ -177,21 +177,35 @@ up_plan() {
 # In a git repo, refuses while a file the upgrade would replace or merge (or CLAUDE.md) has uncommitted changes.
 up_dirty() {
   [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || return 0
-  local out; litarr CLAUDE.md "${rep[@]+"${rep[@]}"}"
+  local out; local -a paths=("${rep[@]+"${rep[@]}"}")
+  [ "$claude_new" = 0 ] || paths+=(CLAUDE.md)  # CLAUDE.md only when it will change
+  [ "${#paths[@]}" -gt 0 ] || return 0         # no paths would mean the whole tree
+  litarr "${paths[@]}"
   out="$(g status --porcelain -- "${LIT[@]}" 2>/dev/null)"
   [ -z "$out" ] || { echo "These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run --upgrade again. Nothing was changed:" >&2; printf '%s\n' "$out" >&2; exit 1; }
 }
-# Merges template/CLAUDE.md into the owner's file without removing or editing any of their lines. For each "## " heading
-# of the template (outside code fences, not Project): in a section the owner has, template lines that are not blank and not
-# already there (trailing space and CR ignored) go at the end of that section, before its trailing blank lines. A section
-# the owner lacks is appended whole. Writes the result to $merged and each added line to $addedf (empty when nothing changes).
+# Three-way merge of CLAUDE.md, line by line, never removing or editing an owner line. A template line is added only when
+# it is in the new template but not in the base (the template as of the last install) for that "## " section (outside code
+# fences, not Project), and not already in the owner's section (trailing space and CR ignored). So lines the owner
+# reworded or deleted stay as they are. An added line goes at the end of the owner's section, before trailing blanks. An
+# indented line follows its parent: added with it when the parent is new, else right after the owner's copy of the parent
+# (and its indented lines), else at the section end. A section the owner lacks (renamed or removed) is appended whole and noted.
+# Writes the result to $merged, each added line to $addedf and each note to $notef (all empty when nothing changes).
 up_merge() {
   local cr=0
   grep -q "$(printf '\r')" "$TARGET/CLAUDE.md" && cr=1
-  CR="$cr" ADDF="$addedf" awk '
+  CR="$cr" ADDF="$addedf" NOTEF="$notef" awk '
     function trim(s) { sub(/[ \t\r]+$/, "", s); return s }
-    BEGIN { cr = ENVIRON["CR"]; addf = ENVIRON["ADDF"]; eol = (cr == 1 ? "\r" : "") }
-    NR == FNR {
+    BEGIN { cr = ENVIRON["CR"]; addf = ENVIRON["ADDF"]; notef = ENVIRON["NOTEF"]; eol = (cr == 1 ? "\r" : "") }
+    FNR == 1 { fi++ }
+    fi == 1 {
+      l = trim($0)
+      if (l ~ /^```/) bf = !bf
+      if (!bf && l ~ /^## /) { bcur = l; bh[l] = 1 }
+      if (bcur != "") bset[bcur, l] = 1
+      next
+    }
+    fi == 2 {
       l = trim($0)
       if (l ~ /^```/) tf = !tf
       if (!tf && l ~ /^## /) { cur = (l == "## Project" ? 0 : ++nt); if (cur) th[cur] = l }
@@ -201,7 +215,8 @@ up_merge() {
     { raw[++n] = $0; l = trim($0) }
     l ~ /^```/ { fence = !fence }
     !fence && l ~ /^## / { sec++; if (!(l in first)) first[l] = sec }
-    { so[n] = sec; if (sec > 0) { pres[sec, l] = 1; if (l != "") last[sec] = n } }
+    { so[n] = sec; ind[n] = (raw[n] ~ /^[ \t]+[^ \t\r]/)
+      if (sec > 0) { pres[sec, l] = 1; if (!((sec, l) in pidx)) pidx[sec, l] = n; if (l != "") last[sec] = n } }
     END {
       for (k = 1; k <= nt; k++) {
         h = th[k]
@@ -210,12 +225,20 @@ up_merge() {
           done[h] = 1; s = first[h]
           for (j = 2; j <= tc[k]; j++) {
             t = tl[k, j]
-            if (t != "" && !((s, t) in pres)) { pres[s, t] = 1; na[s]++; ad[s, na[s]] = t; print t > addf }
+            if (t == "" || ((s, t) in pres) || ((h, t) in bset) || ((s, t) in queued)) continue
+            queued[s, t] = 1; print t > addf
+            p = ""; pq = 0
+            if (t ~ /^[ \t]/) for (q = j - 1; q >= 2; q--) if (tl[k, q] != "" && tl[k, q] !~ /^[ \t]/) { p = tl[k, q]; pq = isnew[k, q]; break }
+            if (p != "" && !pq && ((s, p) in pidx)) {
+              e = pidx[s, p]; while (e + 1 <= n && so[e + 1] == s && ind[e + 1]) e++
+              ni[e]++; il[e, ni[e]] = t
+            } else { isnew[k, j] = 1; na[s]++; ad[s, na[s]] = t }
           }
         } else if (!(h in miss)) { miss[h] = 1; mk[++nm] = k }
       }
       for (i = 1; i <= n; i++) {
         print raw[i]
+        for (j = 1; j <= ni[i]; j++) print il[i, j] eol
         s = so[i]
         if (s > 0 && i == last[s]) for (j = 1; j <= na[s]; j++) print ad[s, j] eol
       }
@@ -224,11 +247,18 @@ up_merge() {
         k = mk[m]; e = tc[k]
         while (e > 1 && tl[k, e] == "") e--
         if (m > 1) print eol
+        if (th[k] in bh) print th[k] " was in the template at your last install or upgrade but is not in your CLAUDE.md (renamed or removed?). The template section was appended whole." > notef
         for (j = 1; j <= e; j++) { print tl[k, j] eol; if (tl[k, j] != "") print tl[k, j] > addf }
       }
-      close(addf)
-    }' "$SRC/CLAUDE.md" "$TARGET/CLAUDE.md" > "$merged"
+      close(addf); close(notef)
+    }' "$base_rel_abs/CLAUDE.md" "$SRC/CLAUDE.md" "$TARGET/CLAUDE.md" > "$merged"
   [ ! -s "$addedf" ] || claude_new=1
+}
+# Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
+up_no_base_claude() {
+  echo "CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md)."
+  if ( set -C; cat "$SRC/CLAUDE.md" > "$TARGET/CLAUDE.harness.md" ) 2>/dev/null; then echo "  wrote CLAUDE.harness.md (the new template). Delete it when you have merged what you want. It is not committed."
+  else echo "  CLAUDE.harness.md already exists, so it was left as it is."; fi
 }
 # Copies each file that will change to .harness-backup/<timestamp>/<path> before anything is replaced, and the incoming
 # template version of each file the owner edited (kept) to <backup>/incoming/<path>.
@@ -265,6 +295,7 @@ up_apply() {
     [ "${#line}" -le 100 ] || line="${line:0:100}..."
     echo "  added to CLAUDE.md: $line"
   done < "$addedf"
+  while IFS= read -r line; do echo "  note: $line"; done < "$notef"
 }
 up_report() {
   local rel n=0 f sum
@@ -289,21 +320,21 @@ up_report() {
 up_exit() {
   local rc=$?
   trap - EXIT
-  rm -f "$merged" "$addedf"
+  rm -f "$merged" "$addedf" "$notef"
   if [ "$applying" = 1 ] && [ "$rc" -ne 0 ]; then
     [ -z "$cur_tmp" ] || rm -f -- "$cur_tmp"
     echo "Upgrade stopped part way. Your old files are in ${backup:-(no backup was made yet)}. Restore from there." >&2
   fi
 }
 upgrade_run() {
-  merged="$(mktemp)"; addedf="$(mktemp)"; trap up_exit EXIT; trap 'exit 1' INT TERM HUP
+  merged="$(mktemp)"; addedf="$(mktemp)"; notef="$(mktemp)"; trap up_exit EXIT; trap 'exit 1' INT TERM HUP
   base_present=0
   if [ -f "$TARGET/$base_rel/manifest.sha256" ] && [ -f "$TARGET/$base_rel/CLAUDE.md" ] && [ ! -L "$TARGET/$base_rel/manifest.sha256" ] && ! parent_is_link "$base_rel/manifest.sha256"; then
     if [ -n "$hasher" ]; then base_present=1; else echo "No sha256sum or shasum found, so the recorded base is ignored."; fi
   fi
-  up_plan; up_merge; up_dirty
+  up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty
   upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
-  applying=1; up_backup; up_apply; write_base; applying=0
+  applying=1; up_backup; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
   if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ]; then up_changed=1; up_report
   else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { echo "  ${#left_out[@]} left out (you removed them):"; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
