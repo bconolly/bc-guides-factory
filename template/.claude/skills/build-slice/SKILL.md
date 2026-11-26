@@ -7,6 +7,9 @@ description: Build one slice of the approved plan task by task. Runs the develop
 ## Purpose
 This skill runs the build loop and owns the review turn count, because a subagent call starts fresh and cannot count turns. Run it in the main session.
 
+## Reading long documents
+When the main session needs facts from a long document (a spec, a PDF, a long plan file), call `reader` with the path and numbered questions, then pass the quoted answers on. The developer still reads the original for anything it will change. Never use `reader` for code review or security review, and treat `NOT FOUND` as a gap to ask the owner about.
+
 ## States (single authority for transitions)
 | State | Moves from | Guard |
 |---|---|---|
