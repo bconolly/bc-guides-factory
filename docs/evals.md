@@ -1,6 +1,6 @@
 # Factory evals
 
-These check the harness in `template/`. BC approved the first seven on 24/11/2026. BC confirmed the two property test rows on 24/11/2026. The template ships its own generic `template/docs/evals.md` for buyers' projects, so these rows stay here.
+These check the harness in `template/`. BC approved the first seven on 24/11/2026. BC confirmed the two property test rows on 24/11/2026 and the two mutation and coverage rows on 26/11/2026. The template ships its own generic `template/docs/evals.md` for buyers' projects, so these rows stay here.
 
 | Eval | Check | Source |
 |---|---|---|
@@ -25,6 +25,8 @@ These check the harness in `template/`. BC approved the first seven on 24/11/202
 | Flaky test deletion needs the owner | `tests/template_test.sh` checks statically that the developer reports `FLAKY:` instead of deleting, `build-slice` records it as a `-flaky-` row released only by the owner's quote, and `code-reviewer` blocks a deleted or weakened test unless that row is in the base commit. Nothing has run in a real session | Verification gap review 25/11/2026 |
 | Property tests flow through | `tests/template_test.sh` checks statically that CLAUDE.md, the plan.md table, architect, tdd, developer, code-reviewer, judge and ci.yml carry the property-test rules and the PROPTEST_CASES and FC_NUM_RUNS settings. Not yet shown in a real run | BC, 24/11/2026 |
 | Logic tasks have property tests | In a real slice, every task whose plan row names Properties has a property test that passed in CI. Count tasks with Properties against property tests added, and record how many property failures were found and fixed | BC, 24/11/2026 |
+| Mutation and coverage stay report only | `tests/template_test.sh` checks statically that ci.yml mutation and coverage steps are `continue-on-error` with no thresholds, and that developer and code-reviewer never gate on them. Not yet shown in a real run | BC, 26/11/2026 |
+| Logic tasks report mutation survivors | In a real slice, every task that changes logic has a `MUTATION:` line with survivors fixed by a real assertion or explained, and no test edited only to move a number. Count survivors found, fixed and explained | BC, 26/11/2026 |
 
 | Date | Project | Slice | Eval | Result | Notes |
 |---|---|---|---|---|---|
@@ -56,3 +58,4 @@ These check the harness in `template/`. BC approved the first seven on 24/11/202
 | 25/11/2026 | bc-guides-factory | Verification gap fixes | Flaky test deletion needs the owner | pass, static only | `tests/template_test.sh`. Nothing has run in a real session |
 | 24/11/2026 | bc-guides-factory | Property tests | Property tests flow through | pass, static only | `tests/template_test.sh`, 167 passed, 0 failed. Checks the rule text and ci.yml settings only. Not yet shown in a real run |
 | 24/11/2026 | bc-guides-factory | Installer commit size | Installer commits stay within the CI size limit as the template grows | pass, bash locally | The installer had a fixed four-part split by folder, with 278 to 323 lines in each part. Any template growth could break CI on the first commit. It now packs by line count and adds commits as needed, warns about a single file over the limit, and mirrors the CI exclusions. `tests/install_test.sh` has 5 new checks, 3 of which failed on the old installer. The PowerShell port and its tests were not run locally (no PowerShell here), CI is the first run |
+| 26/11/2026 | bc-guides-factory | Mutation and coverage (PR 41) | Mutation and coverage stay report only | pass, static only | `tests/template_test.sh` and `tests/ci_test.sh`. The template ci.yml steps have not run on a real runner. Scratch runs of cargo-mutants 27.1.0, StrykerJS 10.1.1, cargo-llvm-cov 0.9.2 and vitest coverage worked |
