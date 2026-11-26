@@ -379,4 +379,51 @@ d=$(new); old_install "$d"; mv "$d/CLAUDE.md" "$d/real.md"; ln -s real.md "$d/CL
 out=$(up "$d"); rc=$?
 check "a symlinked CLAUDE.md stops the upgrade, nothing changed" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'symbolic link' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
 
+# --- Upgrade in a git repo: refuses over uncommitted edits, commits only what it changed ---
+old_repo() { local r; r=$(repo); rm "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm nobase; printf "$UPANS" | bash "$ROOT/install.sh" --commit "$r" >/dev/null 2>&1; printf '%s' "$r"; }
+upc() { local t="$1"; shift; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --commit "$@" "$t" </dev/null 2>&1; }
+
+d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo "my edit" >> "$d/.claude/agents/developer.md"
+echo "unrelated" > "$d/notes.txt"; c0=$(git -C "$d" rev-list --count HEAD)
+out=$(upc "$d"); rc=$?
+check "git: an uncommitted edit to a file it would replace stops the upgrade, nothing changed" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'commit or stash' && printf '%s' \"\$out\" | grep -q '.claude/agents/developer.md' && tail -1 $d/.claude/agents/developer.md | grep -q 'my edit' && [ ! -e $d/.harness-backup ] && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ]"
+git -C "$d" checkout -q -- .claude/agents/developer.md; echo "mine" >> "$d/CLAUDE.md"
+out=$(upc "$d"); rc=$?
+check "git: an uncommitted edit to CLAUDE.md stops the upgrade too" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'commit or stash' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ]"
+
+d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; sed -i "/^$PROPLINE/d" "$d/CLAUDE.md"; git -C "$d" commit -qam stale
+echo "unrelated" > "$d/notes.txt"; echo "dirty" >> "$d/base.txt" 2>/dev/null; echo "wip" > "$d/docs/wip.md"
+BASE=$(git -C "$d" rev-parse HEAD)
+out=$(upc "$d"); rc=$?
+check "git: commits the replaced files and CLAUDE.md in numbered upgrade commits" "[ $rc -eq 0 ] && git -C $d log --format=%s $BASE..HEAD | grep -c '^Upgrade BC Guides harness (part [12] of 2)\$' | grep -q 2 && git -C $d diff --name-only $BASE HEAD | grep -q '^.claude/agents/developer.md\$' && git -C $d diff --name-only $BASE HEAD | grep -q '^CLAUDE.md\$' && printf '%s' \"\$out\" | grep -q '^Committed 2 changed files' && ! git -C $d log --format=%s $BASE..HEAD | grep -q 'Add BC Guides'"
+check "git: an unrelated dirty file stays dirty and is not committed" "git -C $d status --porcelain | grep -q '^?? notes.txt\$' && git -C $d status --porcelain | grep -q '^?? docs/wip.md\$' && ! git -C $d diff --name-only $BASE HEAD | grep -q 'notes.txt'"
+check "git: the backup folder is not committed and not staged" "[ -d $d/.harness-backup ] && ! git -C $d ls-files | grep -q harness-backup && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
+check "git: the working tree matches the template after the commit" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ -z \"\$(git -C $d status --porcelain .claude CLAUDE.md)\" ]"
+c1=$(git -C "$d" rev-list --count HEAD); out=$(upc "$d")
+check "git: a second upgrade makes no commit" "printf '%s' \"\$out\" | grep -q 'Already up to date' && [ \"\$(git -C $d rev-list --count HEAD)\" = $c1 ]"
+
+d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale
+out=$(printf '\n' | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$d" 2>&1)
+check "git: asks before committing, and Enter means yes" "git -C $d log --format=%s -1 | grep -q '^Upgrade BC Guides harness'"
+d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; c1=$(git -C "$d" rev-list --count HEAD)
+out=$(env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" </dev/null 2>&1)
+check "git: --no-commit leaves the changes uncommitted and does not print the install trailer" "[ \"\$(git -C $d rev-list --count HEAD)\" = $c1 ] && ! printf '%s' \"\$out\" | grep -q 'Commit the new harness files' && git -C $d status --porcelain | grep -q 'developer.md'"
+
+# Very different old files: still packed into commits of 400 changed lines or fewer
+d=$(old_repo); BASE0=$(git -C "$d" rev-parse HEAD)
+for f in $(git -C "$d" ls-files .claude .github); do : > "$d/$f"; done; git -C "$d" commit -qam "empty the old files"; BASE=$(git -C "$d" rev-parse HEAD)
+out=$(upc "$d")
+check "git: emptied old files: every commit is 400 changed lines or fewer" "(cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
+check "git: emptied old files: several commits, numbered, nothing left over" "n=\$(git -C $d rev-list --count $BASE..HEAD); [ \$n -gt 2 ] && git -C $d log --format=%s -1 | grep -q \"^Upgrade BC Guides harness (part \$n of \$n)\$\" && [ -z \"\$(git -C $d status --porcelain)\" -o -z \"\$(git -C $d status --porcelain | grep -v harness-backup)\" ]"
+check "git: emptied old files: the files match the template again" "git -C $d diff --quiet $BASE0 HEAD -- .claude .github"
+
+# A small edit to a big tracked file counts as its changed lines, not its length
+G3=$(new); cp "$ROOT/install.sh" "$G3/"; cp -R "$ROOT/template" "$G3/template"
+for i in $(seq 1 300); do echo "line $i"; done > "$G3/template/.claude/skills/steward/big-a.md"
+for i in $(seq 1 300); do echo "line $i"; done > "$G3/template/.claude/skills/ux/big-b.md"
+d=$(old_repo); cp "$G3/template/.claude/skills/steward/big-a.md" "$G3/template/.claude/skills/ux/big-b.md" "$d/.claude/skills/steward/" ; mv "$d/.claude/skills/steward/big-b.md" "$d/.claude/skills/ux/big-b.md"
+sed -i '5s/.*/old five/' "$d/.claude/skills/steward/big-a.md"; sed -i '7s/.*/old seven/' "$d/.claude/skills/ux/big-b.md"; git -C "$d" add -A; git -C "$d" commit -qm bigs; BASE=$(git -C "$d" rev-parse HEAD)
+out=$(env -u CLAUDECODE bash "$G3/install.sh" --upgrade --commit "$d" </dev/null 2>&1)
+check "git: two big files with a one line change each fit in one commit (weight is the diff)" "[ \"\$(git -C $d rev-list --count $BASE..HEAD)\" = 1 ] && git -C $d log --format=%s -1 | grep -q 'part 1 of 1' && (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

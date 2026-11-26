@@ -73,6 +73,10 @@ echo "Looking at $TARGET"
 echo "  Detected stack: $stack"
 echo "  Also found:${found:- nothing else}"
 
+# git with fsmonitor off, and a list of ":(literal)" pathspecs (see the commit step below).
+g() { git -C "$TARGET" -c core.fsmonitor=false -c core.quotepath=off "$@"; }
+litarr() { LIT=(); local p; for p in "$@"; do LIT+=(":(literal)$p"); done; }
+
 # True when a folder between the target and the file $1 is a symbolic link (never write through one).
 parent_is_link() {
   local par="$TARGET" sg; local -a segs
@@ -98,6 +102,13 @@ up_plan() {
     elif in_replace_set "$rel" && [ -f "$dest" ] && ! cmp -s "$f" "$dest"; then rep+=("$rel")
     else unchanged=$((unchanged+1)); fi
   done < <(find "$SRC" -type f -print0)
+}
+# In a git repo, refuses while a file the upgrade would replace or merge (or CLAUDE.md) has uncommitted changes.
+up_dirty() {
+  [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || return 0
+  local out; litarr CLAUDE.md "${rep[@]+"${rep[@]}"}"
+  out="$(g status --porcelain -- "${LIT[@]}" 2>/dev/null)"
+  [ -z "$out" ] || { echo "These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run --upgrade again. Nothing was changed:" >&2; printf '%s\n' "$out" >&2; exit 1; }
 }
 # Merges template/CLAUDE.md into the owner's file without removing or editing any of their lines. For each "## " heading
 # of the template (outside code fences, not Project): in a section the owner has, template lines that are not blank and not
@@ -192,8 +203,8 @@ up_report() {
 }
 upgrade_run() {
   merged="$(mktemp)"; addedf="$(mktemp)"; trap 'rm -f "$merged" "$addedf"' EXIT
-  up_plan; up_merge
-  upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")
+  up_plan; up_merge; up_dirty
+  upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
   if [ "${#upg[@]}" -eq 0 ] && [ "${#add[@]}" -eq 0 ]; then
     echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; echo "Already up to date."; return 0
   fi
@@ -285,8 +296,6 @@ fi
 # that is undone afterwards is reported plainly. fsmonitor is off for these git calls.
 # Paths get git's ":(literal)" prefix. The GIT_LITERAL_PATHSPECS variable is not used, because
 # git passes it on to the user's own hooks and it would change what their glob pathspecs match.
-g() { git -C "$TARGET" -c core.fsmonitor=false -c core.quotepath=off "$@"; }
-litarr() { LIT=(); local p; for p in "$@"; do LIT+=(":(literal)$p"); done; }
 # Mirrors template/.github/scripts/check-commit-size.sh: lock files, the vendored security-audit skill and
 # binary files count as 0 lines. Anything else counts its lines (a new file is all additions).
 limit=400
@@ -296,6 +305,10 @@ weight() {
   case "$1" in
     Cargo.lock|package-lock.json|yarn.lock|pnpm-lock.yaml|npm-shrinkwrap.json|bun.lock|bun.lockb|*/Cargo.lock|*/package-lock.json|*/yarn.lock|*/pnpm-lock.yaml|*/npm-shrinkwrap.json|*/bun.lock|*/bun.lockb) echo 0; return ;;
   esac
+  # A file already in HEAD (an upgrade changed it) counts its added and deleted lines, as CI does. Binary files print "-" and count 0.
+  if g cat-file -e "HEAD:./$1" 2>/dev/null; then
+    g diff --numstat HEAD -- ":(literal)$1" | awk '$1 ~ /^[0-9]+$/ { s += $1 } $2 ~ /^[0-9]+$/ { s += $2 } END { print s + 0 }'; return
+  fi
   # Like git: binary means a NUL byte in the first 8000 bytes.
   if [ "$(head -c 8000 "$TARGET/$1" | tr -dc '\000' | wc -c)" -gt 0 ]; then echo 0; else grep -c '' "$TARGET/$1" || true; fi
 }
@@ -307,12 +320,15 @@ group() {
     *) echo 4 ;;
   esac
 }
+is_upgraded() { local q; for q in "${upg[@]+"${upg[@]}"}"; do [ "$q" = "$1" ] && return 0; done; return 1; }
+msg_head="Add BC Guides harness"; noun=new
+[ "$upgrade" = 0 ] || { msg_head="Upgrade BC Guides harness"; noun=changed; }
 committed=0; commit_msg=""; any_commit=0
 if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   files=()
   for p in "${written[@]}"; do
     if g check-ignore -q -- "$p" 2>/dev/null; then echo "  not committing $p (your .gitignore ignores it)"
-    elif g ls-files --error-unmatch -- ":(literal)$p" >/dev/null 2>&1; then echo "  not committing $p (git already tracks that path)"
+    elif ! is_upgraded "$p" && g ls-files --error-unmatch -- ":(literal)$p" >/dev/null 2>&1; then echo "  not committing $p (git already tracks that path)"
     else files+=("$p"); fi
   done
   secret_re='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
@@ -330,7 +346,7 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
     if [ "$commit_mode" = yes ]; then go=1
     else
       ans=""
-      if read -r -p "Commit these ${#files[@]} new files now, to the repo at $(g rev-parse --show-toplevel 2>/dev/null) (only these, nothing else)? [Y/n]: " ans; then
+      if read -r -p "Commit these ${#files[@]} $noun files now, to the repo at $(g rev-parse --show-toplevel 2>/dev/null) (only these, nothing else)? [Y/n]: " ans; then
         case "$ans" in ""|[Yy]|[Yy][Ee][Ss]) go=1 ;; esac
       fi
     fi
@@ -352,7 +368,7 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
         for i in "${!ordered[@]}"; do [ "${partof[$i]}" = "$part" ] && sel+=("${ordered[$i]}"); done
         [ "${#sel[@]}" -gt 0 ] || continue
         litarr "${sel[@]}"
-        if err="$(g add -- "${LIT[@]}" 2>&1 >/dev/null && g commit -q -m "Add BC Guides harness (part $part of $nparts)" -- "${LIT[@]}" 2>&1 >/dev/null)"; then
+        if err="$(g add -- "${LIT[@]}" 2>&1 >/dev/null && g commit -q -m "$msg_head (part $part of $nparts)" -- "${LIT[@]}" 2>&1 >/dev/null)"; then
           made=$((made+1)); done_files+=("${sel[@]}")
           # A hook can change which files the commit holds. Compare with what we meant to commit.
           # diff-tree prints paths from the top of the repo, so the target's own prefix is added to ours.
@@ -385,14 +401,14 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
         elif [ -n "$extra" ]; then
           commit_msg="A hook changed which files the commits hold (commits$extra, of $made made). Review HEAD before you push."
         else
-          committed=1; echo "Committed ${#files[@]} new files in $made commit(s). Git hooks ran as normal. Your other changes were not touched."
+          committed=1; echo "Committed ${#files[@]} $noun files in $made commit(s). Git hooks ran as normal. Your other changes were not touched."
         fi
       fi
     fi
   fi
   [ -z "$commit_msg" ] || echo "$commit_msg"
 fi
-if [ "$committed" = 0 ] && [ "$any_commit" = 0 ] && { [ -e "$TARGET/.git" ] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; } && [ "$copied" -gt 0 ]; then
+if [ "$committed" = 0 ] && [ "$any_commit" = 0 ] && { [ -e "$TARGET/.git" ] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; } && [ "$copied" -gt 0 ] && [ "$upgrade" = 0 ]; then
   echo "Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree."
   echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so split the first commit so none is bigger: .claude/agents and .github, then .claude/skills, then .claude/hooks and .claude/settings.json, then everything else, and split a part again if it is over. Run git status first and check nothing private is staged."
 fi
