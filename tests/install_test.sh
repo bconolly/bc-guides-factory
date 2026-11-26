@@ -345,4 +345,38 @@ d=$(new); old_install "$d"; echo "old ci" > "$d/.github/workflows/ci.yml"; echo 
 up "$d" >/dev/null
 check "Rust stack: ci.yml and the CI scripts are replaced" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml && cmp -s $ROOT/template/.github/scripts/check-commit-size.sh $d/.github/scripts/check-commit-size.sh"
 
+# --- Upgrade: CLAUDE.md is merged, never replaced ---
+subseq() { awk 'NR==FNR{o[++n]=$0;next} i<n && $0==o[i+1]{i++} END{exit !(i==n)}' "$1" "$2"; }
+PROPLINE='- Write property tests for pure logic'
+d=$(new); old_install "$d"
+sed -i "/^$PROPLINE/d" "$d/CLAUDE.md"; sed -i '/^## Agents/,/^## Project/{/^## Project/!d;}' "$d/CLAUDE.md"
+sed -i 's/^- Never log tokens.*/&   /' "$d/CLAUDE.md"
+sed -i 's/^- Commits of 400 lines.*/&\n- my own rule about naming/' "$d/CLAUDE.md"
+printf '\n## My notes\nkeep me\n\n```\n## Agents\n```\n' >> "$d/CLAUDE.md"
+cp "$d/CLAUDE.md" "$d/claude.orig"
+out=$(up "$d"); rc=$?; b=$(backup_of "$d")
+check "merge: the owner's Project section and own lines are kept" "[ $rc -eq 0 ] && grep -q 'Name: Up' $d/CLAUDE.md && grep -q '^- my own rule about naming\$' $d/CLAUDE.md && grep -q '^keep me\$' $d/CLAUDE.md && [ \"\$(grep -c '^## Project\$' $d/CLAUDE.md)\" = 1 ]"
+check "merge: a missing rule line comes back at the end of its section" "grep -q '^$PROPLINE' $d/CLAUDE.md && [ \$(grep -n '^$PROPLINE' $d/CLAUDE.md | cut -d: -f1) -eq \$(( \$(grep -n '^## Never' $d/CLAUDE.md | cut -d: -f1) - 2 )) ]"
+check "merge: a missing section is appended whole, even when a fenced heading looks like it" "grep -q '^- \`developer\` writes all code, test first.\$' $d/CLAUDE.md && [ \"\$(grep -c '^## Agents (see .claude/agents)\$' $d/CLAUDE.md)\" = 1 ] && tail -1 $d/CLAUDE.md | grep -q 'After three review turns'"
+check "merge: a line that differs only in trailing space is not added again" "[ \"\$(grep -c '^- Never log tokens' $d/CLAUDE.md)\" = 1 ]"
+check "merge: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
+check "merge: tells the user which lines it added" "printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: $PROPLINE' && printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: ## Agents (see .claude/agents)$'"
+check "merge: the original CLAUDE.md is in the backup" "cmp -s $d/claude.orig $b/CLAUDE.md"
+check "merge: never writes CLAUDE.harness.md" "[ ! -e $d/CLAUDE.harness.md ]"
+out2=$(up "$d"); n1=$(ls "$d/.harness-backup" | wc -l)
+check "merge: a second upgrade adds nothing and makes no new backup" "printf '%s' \"\$out2\" | grep -q 'Already up to date' && [ $n1 -eq 1 ]"
+
+d=$(new); old_install "$d"; sed -i "/^$PROPLINE/d" "$d/CLAUDE.md"; sed -i 's/$/\r/' "$d/CLAUDE.md"
+up "$d" >/dev/null
+check "merge: a CRLF CLAUDE.md stays CRLF, with the line restored" "grep -q '^$PROPLINE' $d/CLAUDE.md && [ \"\$(grep -vc \$'\\r\$' $d/CLAUDE.md)\" = 0 ]"
+d=$(new); old_install "$d"
+long=$(printf 'x%.0s' $(seq 1 150))
+d2=$(new); cp -R "$ROOT/template" "$d2/template"; cp "$ROOT/install.sh" "$d2/"; sed -i "s/^- Never add a dependency.*/&\n- $long/" "$d2/template/CLAUDE.md"
+out=$(env -u CLAUDECODE bash "$d2/install.sh" --upgrade "$d" </dev/null 2>&1)
+check "merge: a long added line is cut at 100 characters in the output" "printf '%s' \"\$out\" | awk '/^  added to CLAUDE.md: - xxx/ { f = (length(\$0) < 140) } END { exit !f }'"
+
+d=$(new); old_install "$d"; mv "$d/CLAUDE.md" "$d/real.md"; ln -s real.md "$d/CLAUDE.md"; echo stale > "$d/.claude/agents/developer.md"
+out=$(up "$d"); rc=$?
+check "a symlinked CLAUDE.md stops the upgrade, nothing changed" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'symbolic link' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

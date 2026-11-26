@@ -53,6 +53,7 @@ fi
 
 if [ "$upgrade" = 1 ]; then
   [ "$setup_done" = 1 ] || { echo "Not set up yet. Run the installer without --upgrade first." >&2; exit 1; }
+  [ ! -L "$TARGET/CLAUDE.md" ] || { echo "CLAUDE.md is a symbolic link. Merge the template into the real file by hand. Nothing was changed." >&2; exit 1; }
   [ -z "${CLAUDECODE:-}" ] || { echo "Run --upgrade from your own terminal, not inside Claude Code. The plan gate refuses edits to .claude/ once a plan exists. Nothing was changed." >&2; exit 1; }
 fi
 
@@ -98,6 +99,55 @@ up_plan() {
     else unchanged=$((unchanged+1)); fi
   done < <(find "$SRC" -type f -print0)
 }
+# Merges template/CLAUDE.md into the owner's file without removing or editing any of their lines. For each "## " heading
+# of the template (outside code fences, not Project): in a section the owner has, template lines that are not blank and not
+# already there (trailing space and CR ignored) go at the end of that section, before its trailing blank lines. A section
+# the owner lacks is appended whole. Writes the result to $merged and each added line to $addedf (empty when nothing changes).
+up_merge() {
+  local cr=0
+  grep -q "$(printf '\r')" "$TARGET/CLAUDE.md" && cr=1
+  CR="$cr" ADDF="$addedf" awk '
+    function trim(s) { sub(/[ \t\r]+$/, "", s); return s }
+    BEGIN { cr = ENVIRON["CR"]; addf = ENVIRON["ADDF"]; eol = (cr == 1 ? "\r" : "") }
+    NR == FNR {
+      l = trim($0)
+      if (l ~ /^```/) tf = !tf
+      if (!tf && l ~ /^## /) { cur = (l == "## Project" ? 0 : ++nt); if (cur) th[cur] = l }
+      if (cur) { tc[cur]++; tl[cur, tc[cur]] = l }
+      next
+    }
+    { raw[++n] = $0; l = trim($0) }
+    l ~ /^```/ { fence = !fence }
+    !fence && l ~ /^## / { sec++; if (!(l in first)) first[l] = sec }
+    { so[n] = sec; if (sec > 0) { pres[sec, l] = 1; if (l != "") last[sec] = n } }
+    END {
+      for (k = 1; k <= nt; k++) {
+        h = th[k]
+        if (h in first) {
+          if (h in done) continue
+          done[h] = 1; s = first[h]
+          for (j = 2; j <= tc[k]; j++) {
+            t = tl[k, j]
+            if (t != "" && !((s, t) in pres)) { pres[s, t] = 1; na[s]++; ad[s, na[s]] = t; print t > addf }
+          }
+        } else if (!(h in miss)) { miss[h] = 1; mk[++nm] = k }
+      }
+      for (i = 1; i <= n; i++) {
+        print raw[i]
+        s = so[i]
+        if (s > 0 && i == last[s]) for (j = 1; j <= na[s]; j++) print ad[s, j] eol
+      }
+      if (n > 0 && nm > 0 && trim(raw[n]) != "") print eol
+      for (m = 1; m <= nm; m++) {
+        k = mk[m]; e = tc[k]
+        while (e > 1 && tl[k, e] == "") e--
+        if (m > 1) print eol
+        for (j = 1; j <= e; j++) { print tl[k, j] eol; if (tl[k, j] != "") print tl[k, j] > addf }
+      }
+      close(addf)
+    }' "$SRC/CLAUDE.md" "$TARGET/CLAUDE.md" > "$merged"
+  [ ! -s "$addedf" ] || claude_new=1
+}
 # Copies each file that will change to .harness-backup/<timestamp>/<path> before anything is replaced.
 up_backup() {
   local ts n=0 rel; backup=""
@@ -119,9 +169,16 @@ up_apply() {
   for rel in "${add[@]+"${add[@]}"}"; do
     mkdir -p "$(dirname "$TARGET/$rel")"; cp "$SRC/$rel" "$TARGET/$rel"; echo "  added $rel"; written+=("$rel")
   done
+  [ "$claude_new" = 1 ] || return 0
+  cat "$merged" > "$TARGET/CLAUDE.md"; written+=("CLAUDE.md")
+  while IFS= read -r line; do
+    [ "${#line}" -le 100 ] || line="${line:0:100}..."
+    echo "  added to CLAUDE.md: $line"
+  done < "$addedf"
 }
 up_report() {
   local rel n=0 f
+  [ "$claude_new" = 0 ] || echo "CLAUDE.md: your file is kept whole, and the lines above were added to it."
   echo "Upgrade: ${#rep[@]} replaced, ${#add[@]} added, $unchanged unchanged."
   if [ "${#rep[@]}" -gt 0 ]; then
     echo "Files replaced because they differed from the new template. If you edited any of these on purpose, your copy is in $backup:"
@@ -134,9 +191,10 @@ up_report() {
   fi
 }
 upgrade_run() {
-  up_plan
-  upg=("${rep[@]+"${rep[@]}"}")
-  if [ "${#rep[@]}" -eq 0 ] && [ "${#add[@]}" -eq 0 ]; then
+  merged="$(mktemp)"; addedf="$(mktemp)"; trap 'rm -f "$merged" "$addedf"' EXIT
+  up_plan; up_merge
+  upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")
+  if [ "${#upg[@]}" -eq 0 ] && [ "${#add[@]}" -eq 0 ]; then
     echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; echo "Already up to date."; return 0
   fi
   up_changed=1
@@ -144,7 +202,7 @@ upgrade_run() {
 }
 
 # --- Copy without overwriting ---
-copied=0; kept=0; up_changed=0; backup=""
+copied=0; kept=0; up_changed=0; backup=""; claude_new=0
 if [ "$upgrade" = 1 ]; then upgrade_run; else
 while IFS= read -r -d '' f; do
   rel="${f#"$SRC"/}"
