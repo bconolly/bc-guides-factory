@@ -662,4 +662,27 @@ check "plain re-run: the template later changes the new file, and --upgrade repl
 d=$(new); old_install "$d"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
 check "plain re-run: a project with no base does not get one" "[ ! -e $d/$BASEDIR ]"
 
+# --- Review turn 3, item 6 and hardening a, d, f ---
+# 6. Staged changes stop an upgrade that would commit, before anything is written
+d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo staged > "$d/staged.txt"; git -C "$d" add staged.txt; c0=$(git -C "$d" rev-list --count HEAD)
+out=$(upc "$d"); rc=$?
+check "git: staged changes stop the upgrade before anything is written, in the installer's words" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'you have staged changes, and the installer leaves them alone. Commit or unstage them first' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ] && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ] && git -C $d diff --cached --name-only | grep -q '^staged.txt\$'"
+out=$(env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" </dev/null 2>&1); rc=$?
+check "git: with --no-commit staged changes do not matter" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md"
+# a. temp files: random name, exclusive create, the template's mode, mv -f; CLAUDE.md keeps its own mode
+d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; age "$d" .claude/hooks/plan-gate.sh "old gate"; both "$d" "/^$PROPLINE/d"; chmod 640 "$d/CLAUDE.md"
+w=$(new); printf '#!/bin/sh\necho "$2" >> %s/log\nexec %s "$@"\n' "$w" "$(command -v mv)" > "$w/mv"; chmod +x "$w/mv"
+env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null >/dev/null 2>&1
+check "temp files: every temp name has a random part after the process id" "[ \"\$(grep -c 'harness-tmp\\.[0-9]*\\.[0-9][0-9]*\$' $w/log)\" -ge 3 ] && ! grep -q 'harness-tmp\\.[0-9]*\$' $w/log"
+check "temp files: a replaced hook has the template's mode and CLAUDE.md keeps its own" "[ \"\$(stat -c %a $d/.claude/hooks/plan-gate.sh)\" = \"\$(stat -c %a $ROOT/template/.claude/hooks/plan-gate.sh)\" ] && [ \"\$(stat -c %a $d/CLAUDE.md)\" = 640 ] && grep -q '^$PROPLINE' $d/CLAUDE.md"
+# f. CLAUDE.md changed after the merge was computed: refused, not overwritten
+d=$(new); base_install "$d"; both "$d" "/^$PROPLINE/d"
+w=$(new); printf '#!/bin/sh\ncase "$*" in *CLAUDE.md.harness-tmp*) echo "edited meanwhile" >> %s/CLAUDE.md ;; esac\nexec %s "$@"\n' "$d" "$(command -v chmod)" > "$w/chmod"; chmod +x "$w/chmod"
+out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
+check "CLAUDE.md edited after the merge was computed: refused, the edit is kept, no temp file is left" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'CLAUDE.md changed while the upgrade ran' && tail -1 $d/CLAUDE.md | grep -q 'edited meanwhile' && ! grep -q '^$PROPLINE' $d/CLAUDE.md && [ -z \"\$(find $d -name '*.harness-tmp.*')\" ]"
+# d. a manifest with CRLF line ends still matches
+d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; sed -i 's/$/\r/' "$d/$BASEDIR/manifest.sha256"
+out=$(up "$d")
+check "manifest with CRLF line ends: the hash still matches, so the unedited file is replaced, not kept" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && ! printf '%s' \"\$out\" | grep -q 'kept'"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

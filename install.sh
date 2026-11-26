@@ -127,15 +127,28 @@ elif command -v shasum >/dev/null 2>&1; then hasher="shasum -a 256"
 else hasher=""; fi
 hash_of() { $hasher < "$1" | cut -d' ' -f1; }
 # The hash the manifest recorded for a path (empty when there is none).
-mf_hash() { awk -v r="$1" 'length($0) > 66 && substr($0, 67) == r { print substr($0, 1, 64); exit }' "$TARGET/$base_rel/manifest.sha256" 2>/dev/null || true; }
-# Writes a copy of $1 to $TARGET/$2 through a temp file in the same folder and mv -f, so a link swapped in meanwhile is replaced, not written through.
+mf_hash() { awk -v r="$1" '{ sub(/\r$/, "") } length($0) > 66 && substr($0, 67) == r { print substr($0, 1, 64); exit }' "$TARGET/$base_rel/manifest.sha256" 2>/dev/null || true; }
+# The mode of file $1 as octal digits, masked with the octal $2 (755 for a template file, so no group or other write bit).
+file_mode() {
+  local m; m="$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null)" || m=""
+  case "$m" in [0-7][0-7][0-7]|[0-7][0-7][0-7][0-7]) printf '%o' $(( 8#$m & 8#$2 )) ;; *) if [ -x "$1" ]; then echo 755; else echo 644; fi ;; esac
+}
+# Makes a temp file beside $2 (a random name, created exclusively so nothing already there is followed or reused), fills it
+# from $1 and gives it the mode of $3 (masked by $4). The caller moves it into place with mv -f and clears cur_tmp.
 cur_tmp=""
+stage_tmp() {
+  local t="$2.harness-tmp.$$.$RANDOM$RANDOM"
+  ( set -C; : > "$t" ) 2>/dev/null || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
+  cur_tmp="$t"
+  cat "$1" > "$t" && chmod "$(file_mode "$3" "$4")" "$t" || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
+}
+# Writes a copy of $1 to $TARGET/$2 through a temp file in the same folder and mv -f, so a link swapped in meanwhile is replaced, not written through.
 put_file() {
   local dest="$TARGET/$2"
   if [ -L "$dest" ] || [ -d "$dest" ] || parent_is_link "$2"; then echo "  skipped $2 (a symbolic link or a folder is in the way)"; return 1; fi
   mkdir -p "$(dirname "$dest")" || { echo "Could not make the folder for $2." >&2; exit 1; }
-  cur_tmp="$dest.harness-tmp.$$"; rm -f -- "$cur_tmp"
-  cp "$1" "$cur_tmp" && mv -f "$cur_tmp" "$dest" || { echo "Could not write $2." >&2; exit 1; }
+  stage_tmp "$1" "$dest" "$1" 755
+  mv -f "$cur_tmp" "$dest" || { echo "Could not write $2." >&2; exit 1; }
   cur_tmp=""
 }
 put_if_changed() {
@@ -208,6 +221,10 @@ up_dirty() {
   if [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
     [ ! -e "$TARGET/.git" ] || { echo "Could not read the git status of this project (it has a .git but git cannot use it). Fix that or move .git away, then run --upgrade again. Nothing was changed." >&2; exit 1; }
     return 0
+  fi
+  # The commit step leaves staged changes alone and does not commit then, so refuse now, before any file is written.
+  if [ "$commit_mode" != no ] && ! g diff --cached --quiet 2>/dev/null; then
+    echo "Did not upgrade: you have staged changes, and the installer leaves them alone. Commit or unstage them first (or use --no-commit). Nothing was changed." >&2; exit 1
   fi
   local -a paths=("${rep[@]+"${rep[@]}"}")
   [ "$claude_new" = 0 ] || paths+=(CLAUDE.md)
@@ -356,11 +373,14 @@ owner_kept() {
 }
 merge_refuse() { echo "The merged CLAUDE.md would have lost some of your lines, so CLAUDE.md was not changed. Nothing else was changed either." >&2; exit 1; }
 up_merge() {
-  local cr=0 prog
+  local cr=0 prog h2
   grep -q "$(printf '\r')" "$TARGET/CLAUDE.md" && cr=1
+  claude_hash="$(hash_of "$TARGET/CLAUDE.md")"
   prog="$(merge_awk_read; merge_awk_pair; merge_awk_end)"
   CR="$cr" ADDF="$addedf" NOTEF="$notef" BASEF="$base_rel_abs/CLAUDE.md" TMPLF="$SRC/CLAUDE.md" REPF="$repf" \
     awk "$prog" "$base_rel_abs/CLAUDE.md" "$SRC/CLAUDE.md" "$TARGET/CLAUDE.md" > "$merged"
+  h2="$(hash_of "$TARGET/CLAUDE.md")"
+  [ "$h2" = "$claude_hash" ] || { echo "CLAUDE.md changed while the upgrade was reading it, so nothing was changed. Run --upgrade again." >&2; exit 1; }
   owner_kept "$TARGET/CLAUDE.md" "$merged" "$repf" || merge_refuse
   cmp -s "$merged" "$TARGET/CLAUDE.md" || claude_new=1
 }
@@ -436,9 +456,11 @@ up_apply() {
 # Through a temp file and mv -f (mode kept), so a link swapped in for CLAUDE.md is replaced, not written through.
 up_claude_write() {
   if [ -L "$TARGET/CLAUDE.md" ]; then echo "CLAUDE.md became a symbolic link, so it was not changed." >&2; exit 1; fi
+  stage_tmp "$merged" "$TARGET/CLAUDE.md" "$TARGET/CLAUDE.md" 777
+  # The merge was computed from the file as it was then. If it changed since, the merge is stale: refuse, keep the owner's file.
+  [ "$(hash_of "$TARGET/CLAUDE.md")" = "$claude_hash" ] || { echo "CLAUDE.md changed while the upgrade ran, so it was not changed. Run --upgrade again." >&2; exit 1; }
   owner_kept "$TARGET/CLAUDE.md" "$merged" "$repf" || merge_refuse
-  cur_tmp="$TARGET/CLAUDE.md.harness-tmp.$$"; rm -f -- "$cur_tmp"
-  cp -p "$TARGET/CLAUDE.md" "$cur_tmp" && cat "$merged" > "$cur_tmp" && mv -f "$cur_tmp" "$TARGET/CLAUDE.md" || { echo "Could not write CLAUDE.md." >&2; exit 1; }
+  mv -f "$cur_tmp" "$TARGET/CLAUDE.md" || { echo "Could not write CLAUDE.md." >&2; exit 1; }
   cur_tmp=""; written+=("CLAUDE.md")
   while IFS= read -r line; do
     [ "${#line}" -le 100 ] || line="${line:0:100}..."
@@ -499,7 +521,7 @@ upgrade_run() {
 }
 
 # --- Copy without overwriting ---
-copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); left_out=(); rep_done=(); add_done=(); base_present=0
+claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); left_out=(); rep_done=(); add_done=(); base_present=0
 if [ "$upgrade" = 1 ]; then upgrade_run; else
 while IFS= read -r -d '' f; do
   rel="${f#"$SRC"/}"
