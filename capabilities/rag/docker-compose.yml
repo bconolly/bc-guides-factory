@@ -1,6 +1,9 @@
 # Local RAG stack: Postgres 17 + pgvector, and Ollama for embeddings.
 # Start:  docker compose up -d
 # Model:  docker compose exec ollama ollama pull nomic-embed-text
+# Project name pinned to the folder's old name so existing volumes (database, Ollama model) keep working
+# after the move from rag-prototype/ to capabilities/rag/.
+name: rag-prototype
 services:
   db:
     image: pgvector/pgvector:pg17

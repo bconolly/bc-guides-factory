@@ -28,13 +28,18 @@ def embed_text(e: Entry, code: str) -> str:
 
 def ingest(root: Path, force: bool = False, prune: bool = False) -> dict:
     entries = load_library(root)
-    stats = {"seen": len(entries), "updated": 0, "unchanged": 0, "chunks": 0, "pruned": 0}
+    stats = {"seen": len(entries), "updated": 0, "unchanged": 0, "verified_updated": 0, "chunks": 0, "pruned": 0}
     with connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT id, content_hash FROM entries")
-        existing = dict(cur.fetchall())
+        cur.execute("SELECT id, content_hash, verified_at::text FROM entries")
+        existing = {r[0]: (r[1], r[2]) for r in cur.fetchall()}
         for e in entries:
-            if not force and existing.get(e.id) == e.content_hash + f":{config.EMBEDDER}":
+            old_hash, old_verified = existing.get(e.id, (None, None))
+            if not force and old_hash == e.content_hash + f":{config.EMBEDDER}":
                 stats["unchanged"] += 1
+                if old_verified != e.verified_at:
+                    # Only the verified date moved (tests were re-run): no re-embedding needed.
+                    cur.execute("UPDATE entries SET verified_at = %s WHERE id = %s", (e.verified_at, e.id))
+                    stats["verified_updated"] += 1
                 continue
             chunks = chunk_code(e.code, e.lang)
             vecs = embed_documents([embed_text(e, c.code) for c in chunks])

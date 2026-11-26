@@ -2,13 +2,14 @@
 # Git post-merge hook (runs after `git pull` / `git merge`): if library/ changed,
 # re-ingest it into the local Postgres so search/MCP never serve a stale library.
 # Never fails the pull: if Postgres or Ollama is down it logs and carries on.
-# Install with: rag-prototype/scripts/install-hooks.sh
+# Install with: capabilities/rag/scripts/install-hooks.sh
 top="$(git rev-parse --show-toplevel)"
-proto="$top/rag-prototype"
+proto="$(cd "$(dirname "$0")/../.." && pwd)"
+rel="${proto#"$top"/}"
 log="$proto/.ingest-hook.log"
 [ -d "$proto/library" ] || exit 0
 git rev-parse -q --verify ORIG_HEAD >/dev/null || exit 0
-changed="$(git diff --name-only ORIG_HEAD HEAD -- rag-prototype/library 2>/dev/null)"
+changed="$(git diff --name-only ORIG_HEAD HEAD -- "$rel/library" 2>/dev/null)"
 [ -n "$changed" ] || exit 0
 echo "library/ changed ($(echo "$changed" | wc -l | tr -d ' ') files): re-ingesting in the background. Log: $log"
 (

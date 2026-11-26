@@ -1,7 +1,7 @@
 """MCP server exposing the snippet library to Claude Code (stdio).
 
 Register (from the repo you are coding in):
-    claude mcp add snippets -- uv run --directory /path/to/rag-prototype python -m rag.mcp_server
+    claude mcp add snippets -- uv run --directory /path/to/bc-guides-factory/capabilities/rag python -m rag.mcp_server
 
 Tools:
     search_snippets(query, lang?, kind?, framework?, k=2, max 3) -> best matches, capped by token budget
