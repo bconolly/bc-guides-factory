@@ -475,7 +475,7 @@ check "stack: with no Stack line it falls back to detection (Node, so ci.yml is 
 # --- Upgrade with a base: the owner's edits are kept, old template text is replaced ---
 d=$(new); base_install "$d"
 age "$d" .claude/agents/developer.md "old developer"
-echo "my edit" > "$d/.claude/agents/security-reviewer.md"; rm "$d/.claude/agents/judge.md"
+age "$d" .claude/agents/security-reviewer.md "old reviewer"; echo "my edit" > "$d/.claude/agents/security-reviewer.md"; rm "$d/.claude/agents/judge.md"
 rm "$d/.claude/agents/reader.md"; sed -i '/  .claude\/agents\/reader.md$/d' "$d/$BASEDIR/manifest.sha256"
 echo "my evals" >> "$d/docs/evals.md"; cp "$d/docs/evals.md" "$d/evals.keep"
 out=$(up "$d"); rc=$?; b=$(backup_of "$d"); inc="$b/incoming/.claude/agents/security-reviewer.md"
@@ -484,14 +484,14 @@ check "base: a file the owner edited is kept, and the new version is in backup/i
 check "base: a file the owner removed is not added back, and is reported" "[ ! -e $d/.claude/agents/judge.md ] && printf '%s' \"\$out\" | grep -q 'left out .claude/agents/judge.md (you removed it)'"
 check "base: a file new to the template is added" "cmp -s $ROOT/template/.claude/agents/reader.md $d/.claude/agents/reader.md && printf '%s' \"\$out\" | grep -q '^  added .claude/agents/reader.md'"
 check "base: the summary counts replaced, added, kept and left out" "printf '%s' \"\$out\" | grep -q '^Upgrade: 1 replaced, 1 added, 1 kept (edited by you), 1 left out (you removed them), [0-9]* unchanged\\.\$'"
-check "base: the manifest keeps the old lines for kept and removed files, and never the owner's hash" "grep -q '  .claude/agents/judge.md\$' $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/security-reviewer.md")  .claude/agents/security-reviewer.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/reader.md")  .claude/agents/reader.md\" $d/$BASEDIR/manifest.sha256"
+check "base: the manifest keeps the old lines for kept and removed files, and never the owner's hash" "grep -q '  .claude/agents/judge.md\$' $d/$BASEDIR/manifest.sha256 && grep -qx \"$(printf 'old reviewer\n' | sha256sum | cut -d' ' -f1)  .claude/agents/security-reviewer.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/reader.md")  .claude/agents/reader.md\" $d/$BASEDIR/manifest.sha256"
 check "base: docs the owner edited are not touched" "cmp -s $d/docs/evals.md $d/evals.keep"
 out2=$(up "$d"); rc=$?
 check "base: a second upgrade still keeps the edit and leaves out the removal, exit 0" "[ $rc -eq 0 ] && [ \"\$(cat $d/.claude/agents/security-reviewer.md)\" = 'my edit' ] && printf '%s' \"\$out2\" | grep -q 'kept .claude/agents/security-reviewer.md' && printf '%s' \"\$out2\" | grep -q 'left out .claude/agents/judge.md' && [ ! -e $d/.claude/agents/judge.md ]"
 d=$(new); base_install "$d"; echo "my edit" > "$d/.claude/agents/developer.md"; sed -i '/  .claude\/agents\/developer.md$/d' "$d/$BASEDIR/manifest.sha256"
 out=$(up "$d")
 check "base: an edited file with no manifest line is unknown, so it is kept" "[ \"\$(cat $d/.claude/agents/developer.md)\" = 'my edit' ] && printf '%s' \"\$out\" | grep -q 'kept .claude/agents/developer.md'"
-d=$(new); base_install "$d"; echo "my edit" > "$d/.claude/agents/developer.md"; out=$(up "$d"); b=$(backup_of "$d")
+d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; echo "my edit" > "$d/.claude/agents/developer.md"; out=$(up "$d"); b=$(backup_of "$d")
 check "base: only kept files: the backup holds the incoming copy and nothing else" "[ -n '$b' ] && [ -f $b/incoming/.claude/agents/developer.md ] && [ ! -e $b/.claude/agents/developer.md ]"
 d=$(new); old_install "$d"; echo "old developer" > "$d/.claude/agents/developer.md"; echo "my edit" > "$d/.claude/agents/security-reviewer.md"; rm "$d/.claude/agents/judge.md"
 out=$(up "$d"); rc=$?; b=$(backup_of "$d")
@@ -580,7 +580,7 @@ DENYJSON='{"permissions":{"deny":[
 ]}}'
 d=$(new); base_install "$d"; age "$d" .claude/settings.json "$DENYJSON"; out=$(up "$d"); b=$(backup_of "$d")
 check "deny: a replaced settings.json with a deny rule the template lacks gets a warning naming the file and the backup" "printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json has deny rules' && printf '%s' \"\$out\" | grep -qF 'Bash(rm -rf *)' && printf '%s' \"\$out\" | grep -qF '$b/.claude/settings.json' && ! printf '%s' \"\$out\" | grep -qF 'Read(.env)\"'"
-d=$(new); base_install "$d"; printf '%s\n' "$DENYJSON" > "$d/.claude/settings.json"; out=$(up "$d"); b=$(backup_of "$d")
+d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"old":1}'; printf '%s\n' "$DENYJSON" > "$d/.claude/settings.json"; out=$(up "$d"); b=$(backup_of "$d")
 check "deny: a kept settings.json gets the warning too" "grep -qF 'Bash(rm -rf *)' $d/.claude/settings.json && printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json has deny rules' && printf '%s' \"\$out\" | grep -qF '$b/incoming/.claude/settings.json'"
 d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Read(.env)"]}}'; out=$(up "$d")
 check "deny: no warning when every deny rule is in the new template" "cmp -s $ROOT/template/.claude/settings.json $d/.claude/settings.json && ! printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json'"
@@ -630,5 +630,36 @@ check "reword: a line moved to another section is kept where it was, added once 
 tmpl "/^$OLDC\$/d"
 d=$(new); base_install "$d"; cp "$d/CLAUDE.md" "$d/claude.orig"; out=$(upg "$d")
 check "reword: a line the template dropped is never deleted from the owner, and the note says the template no longer has it" "cmp -s $d/claude.orig $d/CLAUDE.md && printf '%s' \"\$out\" | grep -qF 'the template no longer has: $OLDC (you still have it)'"
+
+# --- Review turn 3, items 3 to 5: stack, owner edits with an unchanged template, plain re-run ---
+# 3. A stack line that merely mentions Rust, a recorded ci.yml, or a Rust looking ci.yml all mean ci.yml is upgraded
+d=$(new); printf 'Mix\nApp\nRust + TypeScript (Workers)\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
+check "stack: a Rust + TypeScript install records ci.yml in the manifest" "grep -q '  .github/workflows/ci.yml\$' $d/$BASEDIR/manifest.sha256"
+age "$d" .github/workflows/ci.yml "old ci"; out=$(up "$d")
+check "stack: 'Rust + TypeScript (Workers)' upgrades ci.yml" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml && ! printf '%s' \"\$out\" | grep -q 'Rust only'"
+d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"
+out=$(up "$d")
+check "stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'skipped .github/workflows/ci.yml (Rust only)'"
+d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; age "$d" .github/workflows/ci.yml "old ci"; up "$d" >/dev/null
+check "stack: ci.yml in the manifest means it is upgraded whatever the Stack line says" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
+check "stack: a ci.yml that runs cargo is the Rust one, so it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+# 4. An owner edited file whose template side has not moved is not a change: no copy, no backup folder
+d=$(new); base_install "$d"; echo "my edit" > "$d/.claude/agents/developer.md"
+o1=$(up "$d"); o2=$(up "$d"); o3=$(up "$d")
+check "unchanged template: three upgrades in a row make no backup folder and the last says Already up to date" "[ ! -e $d/.harness-backup ] && printf '%s' \"\$o1\" | grep -q 'Already up to date' && printf '%s' \"\$o3\" | grep -q 'Already up to date' && ! printf '%s' \"\$o3\" | grep -q 'kept' && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'my edit' ]"
+age "$d" .claude/agents/reader.md "old reader"; echo "my reader" > "$d/.claude/agents/reader.md"; o4=$(up "$d")
+check "unchanged template: once the template does move, the edited file is kept and the incoming copy is saved" "printf '%s' \"\$o4\" | grep -q 'kept .claude/agents/reader.md' && [ -f $(backup_of "$d")/incoming/.claude/agents/reader.md ] && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'my edit' ]"
+# 5. A plain re-run in a set-up project records the template files it adds, so a later --upgrade replaces them
+G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; echo "extra v1" > "$G/template/.claude/agents/extra.md"
+d=$(new); base_install "$d"; cp "$d/$BASEDIR/CLAUDE.md" "$d/base.keep"; echo "my agent" > "$d/.claude/agents/mine.md"; echo "my edit" > "$d/.claude/agents/developer.md"
+sed -i 's/^- Never add a dependency.*/&\n- a rule from a newer template/' "$G/template/CLAUDE.md"
+bash "$G/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
+check "plain re-run: the new template file is copied and recorded, nothing the owner edited is recorded as the template's" "[ \"\$(cat $d/.claude/agents/extra.md)\" = 'extra v1' ] && grep -qx \"$(sha "$d/.claude/agents/extra.md")  .claude/agents/extra.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && ! grep -q 'mine.md' $d/$BASEDIR/manifest.sha256"
+check "plain re-run: the base CLAUDE.md is not advanced, so a later upgrade still adds the new rule" "cmp -s $d/base.keep $d/$BASEDIR/CLAUDE.md"
+echo "extra v2" > "$G/template/.claude/agents/extra.md"; out=$(upg "$d")
+check "plain re-run: the template later changes the new file, and --upgrade replaces it instead of keeping it" "[ \"\$(cat $d/.claude/agents/extra.md)\" = 'extra v2' ] && printf '%s' \"\$out\" | grep -q '^  replaced .claude/agents/extra.md' && ! printf '%s' \"\$out\" | grep -q 'kept .claude/agents/extra.md' && grep -q '^- a rule from a newer template\$' $d/CLAUDE.md"
+d=$(new); old_install "$d"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
+check "plain re-run: a project with no base does not get one" "[ ! -e $d/$BASEDIR ]"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

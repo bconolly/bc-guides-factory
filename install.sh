@@ -15,8 +15,8 @@
 # --upgrade brings a set-up project up to the current template. Run it in your own terminal, not inside Claude Code
 # (the plan gate refuses edits to .claude/). It uses the base to tell your edits from old template text. Files under
 # .claude/, .github/scripts/ and .github/workflows/ci.yml: equal to the new template, unchanged; equal to the base, so you
-# never edited them, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest), kept, with the
-# new version in <backup>/incoming/; removed by you, left out. Files new to the template are added. Other template files (docs/
+# never edited them, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest) and the template has moved since the base, kept, with the
+# new version in <backup>/incoming/ (if the template has not moved, there is nothing to bring: counted as unchanged); removed by you, left out. Files new to the template are added. Other template files (docs/
 # and so on) are copied only when missing. Files that are not in the template are never touched. Writes go through a temp file and mv.
 # CLAUDE.md is merged line by line against the base: lines new in the template since the base are added. A line the template
 # reworded is replaced in place only when it is a byte-equal copy of the base line and the template line takes its place in the
@@ -143,28 +143,42 @@ put_if_changed() {
   if put_file "$1" "$2"; then echo "  wrote $2"; written+=("$2"); fi
 }
 # A manifest line for each replace-set file that now equals the template (the template's hash), else the old line if there was
-# one (an owner's edited copy is never recorded). Then the template CLAUDE.md as the base.
+# one (an owner's edited copy is never recorded). A ci.yml equal to the template is recorded whatever the stack says. Then the
+# template CLAUDE.md as the base.
 write_base() {
+  # "manifest" as $1: a plain re-run of the installer, which did not merge CLAUDE.md, so the base CLAUDE.md is left as it is.
   if [ -z "$hasher" ]; then echo "Neither sha256sum nor shasum was found, so the base record was not written. A later --upgrade cannot tell your edits from old template text."; return 0; fi
   local f rel h m; m="$(mktemp)"; chmod 644 "$m"
   while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"; in_replace_set "$rel" || continue
-    if [ "$stack" != Rust ] && [ "$rel" = .github/workflows/ci.yml ]; then continue; fi
     if [ -f "$TARGET/$rel" ] && [ ! -L "$TARGET/$rel" ] && cmp -s "$f" "$TARGET/$rel"; then h="$(hash_of "$f")"; else h="$(mf_hash "$rel")"; fi
     [ -z "$h" ] || printf '%s  %s\n' "$h" "$rel"
   done < <(find "$SRC" -type f -print0) | LC_ALL=C sort > "$m"
-  put_if_changed "$m" "$base_rel/manifest.sha256"; put_if_changed "$SRC/CLAUDE.md" "$base_rel/CLAUDE.md"
+  put_if_changed "$m" "$base_rel/manifest.sha256"; [ "${1:-}" = manifest ] || put_if_changed "$SRC/CLAUDE.md" "$base_rel/CLAUDE.md"
   rm -f "$m"
 }
 
+# True when the recorded base can be trusted: both files are real, non-empty files and no link is in the way.
+base_ok() {
+  local m="$TARGET/$base_rel/manifest.sha256" c="$TARGET/$base_rel/CLAUDE.md"
+  [ -f "$m" ] && [ -s "$c" ] && [ -f "$c" ] && [ ! -L "$m" ] && [ ! -L "$c" ] && ! parent_is_link "$base_rel/manifest.sha256"
+}
+# True for a Rust project: the recorded Stack mentions Rust, the base recorded ci.yml, or the project's own ci.yml runs cargo.
+stack_rust() {
+  local ci="$TARGET/.github/workflows/ci.yml"
+  case "$stack" in *[Rr]ust*) return 0 ;; esac
+  [ "$base_present" = 1 ] && [ -n "$(mf_hash .github/workflows/ci.yml)" ] && return 0
+  [ -f "$ci" ] && [ ! -L "$ci" ] && grep -q cargo "$ci" 2>/dev/null
+}
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
 in_replace_set() { case "$1" in .claude/harness-base/*) return 1 ;; .claude/*|.github/scripts/*|.github/workflows/ci.yml) return 0 ;; esac; return 1; }
 up_plan() {
-  local f rel dest bh bad
+  local f rel dest bh bad rust=0
+  ! stack_rust || rust=1
   while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"; dest="$TARGET/$rel"
-    if [ "$stack" != "Rust" ]; then
+    if [ "$rust" = 0 ]; then
       case "$rel" in rust-toolchain.toml|.github/workflows/ci.yml) echo "  skipped $rel (Rust only)"; continue;; esac
     fi
     if [ "$rel" = CLAUDE.md ]; then continue; fi
@@ -178,8 +192,11 @@ up_plan() {
       if [ "$base_present" = 0 ]; then rep+=("$rel")   # no base: edits cannot be told from old template text
       else
         bh="$(mf_hash "$rel")"
-        # Equal to the base: the owner never edited it, the template moved on. Anything else is theirs.
-        if [ -n "$bh" ] && [ "$(hash_of "$dest")" = "$bh" ]; then rep+=("$rel"); else keep_ed+=("$rel"); fi
+        # The template side equals the base: it has not moved, so whatever is there is the owner's and there is nothing to bring.
+        # Equal to the base on the owner side: they never edited it and the template moved on. Anything else is theirs.
+        if [ -n "$bh" ] && [ "$(hash_of "$f")" = "$bh" ]; then unchanged=$((unchanged+1))
+        elif [ -n "$bh" ] && [ "$(hash_of "$dest")" = "$bh" ]; then rep+=("$rel")
+        else keep_ed+=("$rel"); fi
       fi
     else unchanged=$((unchanged+1)); fi
   done < <(find "$SRC" -type f -print0)
@@ -470,8 +487,8 @@ up_exit() {
 upgrade_run() {
   merged="$(mktemp)"; addedf="$(mktemp)"; notef="$(mktemp)"; repf="$(mktemp)"; trap up_exit EXIT; trap 'exit 1' INT TERM HUP
   base_present=0
-  # An empty base CLAUDE.md counts as no base (a truncated copy cannot be told from a template with no rules).
-  if [ -f "$TARGET/$base_rel/manifest.sha256" ] && [ -s "$TARGET/$base_rel/CLAUDE.md" ] && [ -f "$TARGET/$base_rel/CLAUDE.md" ] && [ ! -L "$TARGET/$base_rel/manifest.sha256" ] && ! parent_is_link "$base_rel/manifest.sha256"; then
+  # An empty base CLAUDE.md counts as no base (see base_ok).
+  if base_ok; then
     if [ -n "$hasher" ]; then base_present=1; else echo "No sha256sum or shasum found, so the recorded base is ignored."; fi
   fi
   up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty; up_deny
@@ -556,8 +573,10 @@ else
     echo "Recorded answers in CLAUDE.md."
   fi
 fi
-# The base record, on a first install only (not when --reconfigure just changes the answers).
-if [ "$reconf" = 0 ] && [ "$setup_done" = 0 ]; then write_base; fi
+# The base record, on a first install (not when --reconfigure just changes the answers). A plain re-run of a set-up project
+# that has a base only records the template files it just copied (the manifest), and leaves the base CLAUDE.md alone.
+if [ "$reconf" = 0 ] && [ "$setup_done" = 0 ]; then write_base
+elif [ "$reconf" = 0 ] && base_ok; then write_base manifest; fi
 fi
 # --- Commit what the installer wrote ---
 # Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
