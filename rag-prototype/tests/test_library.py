@@ -47,3 +47,18 @@ class HeaderParsing(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ContentHash(unittest.TestCase):
+    def test_verified_date_does_not_change_the_hash(self):
+        p = entry_file("T", "W")
+        a = parse_entry(p, {"x": "2026-11-22"})
+        b = parse_entry(p, {"x": "2026-11-26"})
+        self.assertNotEqual(a.verified_at, b.verified_at)
+        self.assertEqual(a.content_hash, b.content_hash)
+
+    def test_content_change_changes_the_hash(self):
+        self.assertNotEqual(
+            parse_entry(entry_file("T", "W")).content_hash,
+            parse_entry(entry_file("T", "W2")).content_hash,
+        )

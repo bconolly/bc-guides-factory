@@ -41,7 +41,10 @@ class Entry:
 
     @property
     def content_hash(self) -> str:
-        meta = json.dumps([self.title, self.when_to_use, self.framework, self.deps, self.verified_at])
+        # verified_at is left out on purpose: re-running the tests changes the date but not the
+        # content, and a changed hash would re-embed the entry for nothing. Ingest updates the
+        # date on its own (see rag/ingest.py).
+        meta = json.dumps([self.title, self.when_to_use, self.framework, self.deps])
         return hashlib.sha256((meta + self.code).encode()).hexdigest()
 
 
