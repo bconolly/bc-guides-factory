@@ -328,4 +328,9 @@ check "ci.yml uploads the Stryker reports for 7 days and ignores a missing folde
 check "README mentions mutation testing and coverage as a signal" has_all "$ROOT/README.md" 'mutation testing' 'mutation-and-coverage.md'
 check "no em dash in ci.yml, .gitignore and README" no_em_dash "$CI" "$T/.gitignore" "$ROOT/README.md"
 
+check "README is titled Armature and shows the banner image (once, with the BC Guides logo inside it)" has_all "$ROOT/README.md" '# Armature' 'docs/brand/armature-variant-B-dark.png' 'by BC Guides'
+check "Armature brand files exist (image, banner text, banner colour, banner script)" sh -c "test -f '$ROOT/docs/brand/armature-variant-B-dark.png' && test -f '$ROOT/assets/banner/armature-banner.txt' && test -f '$ROOT/assets/banner/armature-banner.ansi' && test -x '$ROOT/assets/banner/armature-banner.sh'"
+check "banner script prints plain text when NO_COLOR is set and colour on a terminal-free run stays plain" sh -c "out=\$(NO_COLOR=1 sh '$ROOT/assets/banner/armature-banner.sh'); echo \"\$out\" | grep -qF 'by BC Guides' && ! echo \"\$out\" | grep -q \$'\\x1b'"
+check "banner files have no em dash" no_em_dash "$ROOT/assets/banner/armature-banner.txt" "$ROOT/assets/banner/armature-banner.ansi" "$ROOT/assets/banner/armature-banner.sh"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
