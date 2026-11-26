@@ -1,8 +1,21 @@
 <p align="center">
-  <img src="assets/brand/BC-Guides-logo-h-light.png" alt="BC Guides" width="360">
+  <img src="docs/brand/armature-variant-B-dark.png" alt="Armature by BC Guides" width="720">
 </p>
 
-# bc-guides-factory
+# Armature
+
+```text
+  ┃   ┃   ┃    █████╗ ██████╗ ███╗   ███╗ █████╗ ████████╗██╗   ██╗██████╗ ███████╗
+  ┣━━━╋━━━┫   ██╔══██╗██╔══██╗████╗ ████║██╔══██╗╚══██╔══╝██║   ██║██╔══██╗██╔════╝
+  ┃   ┃   ┃   ███████║██████╔╝██╔████╔██║███████║   ██║   ██║   ██║██████╔╝█████╗  
+  ┣━━━╋▬▬▬┫   ██╔══██║██╔══██╗██║╚██╔╝██║██╔══██║   ██║   ██║   ██║██╔══██╗██╔══╝  
+  ┃   ┃   ┃   ██║  ██║██║  ██║██║ ╚═╝ ██║██║  ██║   ██║   ╚██████╔╝██║  ██║███████╗
+  ┣━━━╋━━━┫   ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝╚═╝  ╚═╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝╚══════╝
+
+             by BC Guides
+```
+
+Armature is the starter harness from BC Guides: a frame you build on, with one amber plank for the human approval gate. This repo is still called `bc-guides-factory`.
 
 The agents, rules and CI I use to build software with AI. It follows the workflow in my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and the harness is ready to use.
 
@@ -37,6 +50,8 @@ template/                    What the installer copies into a project
   .gitignore                 Keeps build output, .env files and .dev.vars out of git
 capabilities/rag/            Optional: snippet library with search for Claude Code (not installed by install.sh)
 assets/brand/               BC Guides logos (horizontal and square, light and dark)
+assets/banner/              The Armature terminal banner (armature-banner.sh prints it)
+docs/brand/                 The Armature header image (the BC Guides logo is inside it)
 ```
 
 ## How to use it in a new project
