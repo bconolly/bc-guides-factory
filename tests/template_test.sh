@@ -302,5 +302,14 @@ check "developer reports MUTATION and COVERAGE after PROPERTIES and never games 
 check "developer limit says mutation and coverage are never gates" has_all "$AG/developer.md" 'Mutation and coverage are never gates' 'never game them'
 check "code-reviewer treats survivors as at most minor and never blocks on coverage" has_all "$AG/code-reviewer.md" 'surviving mutant in changed code that the developer did not explain is at most `minor`' 'Coverage numbers are never a finding' 'never blocks on either'
 check "agents carry no em dash after the mutation edits" no_em_dash "$AG/developer.md" "$AG/code-reviewer.md"
+check "ci.yml has a non-blocking mutation step for pull requests only" sh -c "grep -A8 -F 'name: Mutation testing on changed code' '$CI' | grep -qF \"if: github.event_name == 'pull_request'\" && grep -A8 -F 'name: Mutation testing on changed code' '$CI' | grep -qF 'continue-on-error: true'"
+check "ci.yml mutation step diffs the base, runs cargo mutants in diff mode and uploads mutants.out" has_all "$CI" 'cargo-mutants@27.1.0' 'cargo-llvm-cov@0.9.2' "git diff \"\$BASE_SHA\"...HEAD -- '*.rs'" 'cargo mutants --in-diff' '--test-tool nextest' 'name: mutants-out' 'mutants.out' 'retention-days: 7'
+check "ci.yml coverage steps write a summary and never block" has_all "$CI" 'cargo llvm-cov nextest --locked --workspace --summary-only' 'GITHUB_STEP_SUMMARY' 'llvm-tools-preview' "hashFiles('web/stryker.config.json') != ''" 'npx stryker run' '@vitest/coverage-v8'
+check "ci.yml every mutation and coverage step is continue-on-error" sh -c "[ \$(grep -cE 'name: (Mutation|Coverage)' '$CI') -ge 4 ] && [ \$(grep -cF 'continue-on-error: true' '$CI') -ge 4 ]"
+check "ci.yml pins every action by sha and keeps contents: read" sh -c "! grep -E '^ +- uses:|^ +uses:' '$CI' | grep -vE '@[0-9a-f]{40}' && grep -qx 'permissions:' '$CI' && grep -qx '  contents: read' '$CI'"
+check "ci.yml sets no gate on mutation or coverage" sh -c "! grep -qiE 'thresholds|fail-under|--fail-under|break' '$CI'"
+check "template .gitignore covers the mutation outputs" has_all "$T/.gitignore" 'mutants.out/' '.stryker-tmp/' 'reports/'
+check "README mentions mutation testing and coverage as a signal" has_all "$ROOT/README.md" 'mutation testing' 'mutation-and-coverage.md'
+check "no em dash in ci.yml, .gitignore and README" no_em_dash "$CI" "$T/.gitignore" "$ROOT/README.md"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

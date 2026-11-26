@@ -70,4 +70,10 @@ git add .claude/hooks .claude/settings.json; git commit -qm "hooks and settings"
 git add -A; git commit -qm "rest"
 check "the installer's four-part first commit passes the size check" bash "$S" "$BASE" HEAD
 
+# The workflow itself: mutation and coverage never gate, and the hardening stays.
+W="$ROOT/template/.github/workflows/ci.yml"
+check "ci.yml keeps persist-credentials false on every checkout" bash -c "[ \$(grep -c 'actions/checkout@' '$W') -eq \$(grep -c 'persist-credentials: false' '$W') ]"
+check "ci.yml has at least four continue-on-error steps" bash -c "[ \$(grep -cF 'continue-on-error: true' '$W') -ge 4 ]"
+check "ci.yml has no mutation or coverage threshold" bash -c "! grep -qiE 'thresholds|fail-under|break' '$W'"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -64,7 +64,7 @@ Plan first, then build and check.
 2. **UX, then architecture.** Mockups become goals and acceptance criteria. Architecture follows DDD, vertical slices and SOLID, with ACID transactions wherever there is a data store.
 3. **Security, cost and CI.** Authentication, authorisation and roles are answered up front. Fill in `docs/plan/security.md` for each trust boundary.
 4. **Plan approval.** Nothing is built until you approve the plan.
-5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Write property tests for logic (`proptest`, `fast-check`). Linter on every edit, task tests on every task, all tests when a slice is done.
+5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Write property tests for logic (`proptest`, `fast-check`). Report survivors from mutation testing on changed code, and coverage, as signals only, never gates (`mutation-and-coverage.md`). Linter on every edit, task tests on every task, all tests when a slice is done.
 6. **Review on a different model.** The reviewers run on a different model from the developer.
 7. **Three-turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner.
 
@@ -110,7 +110,7 @@ Limits, stated plainly:
 | Architecture | 4 | `architecture` skill and `architect` agent |
 | Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size) |
 | Approval gate | 6 | `plan-approval` skill and `plan-gate.sh` hook |
-| TDD build | 7 | `tdd` skill (with `property-tests.md`), `developer` agent, `format.sh` hook |
+| TDD build | 7 | `tdd` skill (with `property-tests.md` and `mutation-and-coverage.md`), `developer` agent, `format.sh` hook |
 | Review, judge, three-turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `judge`, `review-check.sh` hook |
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
 | After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
