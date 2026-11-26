@@ -98,6 +98,17 @@ parent_is_link() {
   return 1
 }
 
+# Prints the first folder on the way to the file $1 that is really a regular file (a write there could never work).
+parent_is_file() {
+  local par="$TARGET" sg; local -a segs
+  IFS=/ read -r -a segs <<< "$(dirname "$1")"
+  for sg in "${segs[@]}"; do
+    [ "$sg" = . ] && continue
+    par="$par/$sg"; if [ -e "$par" ] && [ ! -d "$par" ]; then echo "$par"; return 0; fi
+  done
+  return 1
+}
+
 # --- Base record: .claude/harness-base/ holds a copy of the template CLAUDE.md and a manifest of sha256 hashes of the
 # replace-set files as the installer last wrote them. --upgrade uses it to tell the owner's edits from old template text.
 base_rel=.claude/harness-base
@@ -112,9 +123,10 @@ cur_tmp=""
 put_file() {
   local dest="$TARGET/$2"
   if [ -L "$dest" ] || [ -d "$dest" ] || parent_is_link "$2"; then echo "  skipped $2 (a symbolic link or a folder is in the way)"; return 1; fi
-  mkdir -p "$(dirname "$dest")"
+  mkdir -p "$(dirname "$dest")" || { echo "Could not make the folder for $2." >&2; exit 1; }
   cur_tmp="$dest.harness-tmp.$$"; rm -f -- "$cur_tmp"
-  cp "$1" "$cur_tmp"; mv -f "$cur_tmp" "$dest"; cur_tmp=""
+  cp "$1" "$cur_tmp" && mv -f "$cur_tmp" "$dest" || { echo "Could not write $2." >&2; exit 1; }
+  cur_tmp=""
 }
 put_if_changed() {
   if [ -f "$TARGET/$2" ] && [ ! -L "$TARGET/$2" ] && cmp -s "$1" "$TARGET/$2"; then return 0; fi
@@ -139,7 +151,7 @@ write_base() {
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
 in_replace_set() { case "$1" in .claude/harness-base/*) return 1 ;; .claude/*|.github/scripts/*|.github/workflows/ci.yml) return 0 ;; esac; return 1; }
 up_plan() {
-  local f rel dest bh
+  local f rel dest bh bad
   while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"; dest="$TARGET/$rel"
     if [ "$stack" != "Rust" ]; then
@@ -148,6 +160,7 @@ up_plan() {
     if [ "$rel" = CLAUDE.md ]; then continue; fi
     if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
     if [ -L "$dest" ]; then echo "  skipped $rel (is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
+    if bad="$(parent_is_file "$rel")"; then echo "${bad#"$TARGET"/} is a file, not a folder, so $rel cannot be written there. Nothing was changed." >&2; exit 1; fi
     if [ ! -e "$dest" ]; then
       # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template.
       if [ "$base_present" = 1 ] && in_replace_set "$rel" && [ -n "$(mf_hash "$rel")" ]; then left_out+=("$rel"); else add+=("$rel"); fi
@@ -243,7 +256,11 @@ up_apply() {
   for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do echo "  kept $rel (you changed it), new version in $backup/incoming/$rel"; done
   for rel in "${left_out[@]+"${left_out[@]}"}"; do echo "  left out $rel (you removed it)"; done
   [ "$claude_new" = 1 ] || return 0
-  cat "$merged" > "$TARGET/CLAUDE.md"; written+=("CLAUDE.md")
+  # Through a temp file and mv -f (mode kept), so a link swapped in for CLAUDE.md is replaced, not written through.
+  if [ -L "$TARGET/CLAUDE.md" ]; then echo "CLAUDE.md became a symbolic link, so it was not changed." >&2; exit 1; fi
+  cur_tmp="$TARGET/CLAUDE.md.harness-tmp.$$"; rm -f -- "$cur_tmp"
+  cp -p "$TARGET/CLAUDE.md" "$cur_tmp" && cat "$merged" > "$cur_tmp" && mv -f "$cur_tmp" "$TARGET/CLAUDE.md" || { echo "Could not write CLAUDE.md." >&2; exit 1; }
+  cur_tmp=""; written+=("CLAUDE.md")
   while IFS= read -r line; do
     [ "${#line}" -le 100 ] || line="${line:0:100}..."
     echo "  added to CLAUDE.md: $line"
@@ -268,21 +285,31 @@ up_report() {
     [ "$n" -eq 0 ] || echo "Note: $n files in .claude/ are not part of the template. They were left alone."
   fi
 }
+# On any failure while files are being written: remove the temp file in flight and say where the old files are.
+up_exit() {
+  local rc=$?
+  trap - EXIT
+  rm -f "$merged" "$addedf"
+  if [ "$applying" = 1 ] && [ "$rc" -ne 0 ]; then
+    [ -z "$cur_tmp" ] || rm -f -- "$cur_tmp"
+    echo "Upgrade stopped part way. Your old files are in ${backup:-(no backup was made yet)}. Restore from there." >&2
+  fi
+}
 upgrade_run() {
-  merged="$(mktemp)"; addedf="$(mktemp)"; trap 'rm -f "$merged" "$addedf"' EXIT
+  merged="$(mktemp)"; addedf="$(mktemp)"; trap up_exit EXIT; trap 'exit 1' INT TERM HUP
   base_present=0
   if [ -f "$TARGET/$base_rel/manifest.sha256" ] && [ -f "$TARGET/$base_rel/CLAUDE.md" ] && [ ! -L "$TARGET/$base_rel/manifest.sha256" ] && ! parent_is_link "$base_rel/manifest.sha256"; then
     if [ -n "$hasher" ]; then base_present=1; else echo "No sha256sum or shasum found, so the recorded base is ignored."; fi
   fi
   up_plan; up_merge; up_dirty
   upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
-  up_backup; up_apply; write_base
+  applying=1; up_backup; up_apply; write_base; applying=0
   if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ]; then up_changed=1; up_report
   else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { echo "  ${#left_out[@]} left out (you removed them):"; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
 
 # --- Copy without overwriting ---
-copied=0; kept=0; up_changed=0; backup=""; claude_new=0; keep_ed=(); left_out=(); rep_done=(); add_done=(); base_present=0
+copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; keep_ed=(); left_out=(); rep_done=(); add_done=(); base_present=0
 if [ "$upgrade" = 1 ]; then upgrade_run; else
 while IFS= read -r -d '' f; do
   rel="${f#"$SRC"/}"

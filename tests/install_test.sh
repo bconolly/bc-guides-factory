@@ -492,4 +492,16 @@ check "no base: the first upgrade creates the base from the new template files" 
 d=$(new); old_install "$d"; out=$(up "$d")
 check "no base and nothing to replace: the base is still created, and it is said" "[ -f $d/$BASEDIR/manifest.sha256 ] && printf '%s' \"\$out\" | grep -q 'wrote $BASEDIR/manifest.sha256'"
 
+# --- Upgrade writes are atomic, checked first, and a failure says where the old files are ---
+d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; rm -rf "$d/docs"; echo "i am a file" > "$d/docs"
+out=$(up "$d"); rc=$?
+check "apply: a parent folder that is a regular file stops the upgrade before any change" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'docs is a file' && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'old developer' ] && [ ! -e $d/.harness-backup ]"
+d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; age "$d" .claude/agents/code-reviewer.md "old reviewer"
+w=$(new); printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in *code-reviewer.md) echo "injected failure" >&2; exit 1;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$w/mv"; chmod +x "$w/mv"
+out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?; b=$(backup_of "$d")
+check "apply: a write that fails says the upgrade stopped, names the backup and removes its temp files" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -qF 'Upgrade stopped part way. Your old files are in $b. Restore from there.' && [ -z \"\$(find $d -name '*.harness-tmp.*')\" ] && [ \"\$(cat $b/.claude/agents/code-reviewer.md)\" = 'old reviewer' ]"
+d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; ln "$d/.claude/agents/developer.md" "$d/linked.txt"
+up "$d" >/dev/null
+check "apply: a replaced file is a new file (mv over it), not written through a hard link" "[ \"\$(cat $d/linked.txt)\" = 'old developer' ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ -z \"\$(find $d -name '*.harness-tmp.*')\" ]"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
