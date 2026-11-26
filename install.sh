@@ -126,6 +126,8 @@ if command -v sha256sum >/dev/null 2>&1; then hasher="sha256sum"
 elif command -v shasum >/dev/null 2>&1; then hasher="shasum -a 256"
 else hasher=""; fi
 hash_of() { $hasher < "$1" | cut -d' ' -f1; }
+# Text that came from a file is printed without control characters (no escape sequences reach the terminal). Newlines stay.
+clean() { tr -d '\000-\011\013-\037\177'; }
 # The hash the manifest recorded for a path (empty when there is none).
 mf_hash() { awk -v r="$1" '{ sub(/\r$/, "") } length($0) > 66 && substr($0, 67) == r { print substr($0, 1, 64); exit }' "$TARGET/$base_rel/manifest.sha256" 2>/dev/null || true; }
 # The mode of file $1 as octal digits, masked with the octal $2 (755 for a template file, so no group or other write bit).
@@ -230,9 +232,9 @@ up_dirty() {
   [ "$claude_new" = 0 ] || paths+=(CLAUDE.md)
   [ "${#paths[@]}" -gt 0 ] || return 0  # no paths would mean the whole tree
   litarr "${paths[@]}"
-  all="$(g status --porcelain -- "${LIT[@]}" 2>&1)" || { echo "Could not read the git status. Nothing was changed. Git said: $all" >&2; exit 1; }
+  all="$(g status --porcelain -- "${LIT[@]}" 2>&1)" || { echo "Could not read the git status. Nothing was changed. Git said: $(printf '%s' "$all" | clean)" >&2; exit 1; }
   out="$(printf '%s\n' "$all" | grep -v '^?? ' || true)"
-  [ -z "$out" ] || { echo "These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run --upgrade again. Nothing was changed:" >&2; printf '%s\n' "$out" >&2; exit 1; }
+  [ -z "$out" ] || { echo "These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run --upgrade again. Nothing was changed:" >&2; printf '%s\n' "$out" | clean >&2; exit 1; }
 }
 # Three-way merge of CLAUDE.md, line by line, never removing or editing an owner line, except one unchanged copy of a base line
 # that the new template rewords (see merge_awk_pair). A template line is added only when
@@ -388,18 +390,25 @@ up_merge() {
 up_no_base_claude() {
   echo "CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md)."
   if ( set -C; cat "$SRC/CLAUDE.md" > "$TARGET/CLAUDE.harness.md" ) 2>/dev/null; then echo "  wrote CLAUDE.harness.md (the new template). Delete it when you have merged what you want. It is not committed."
+    git_exclude "/$(g rev-parse --show-prefix 2>/dev/null)CLAUDE.harness.md" || true
   else echo "  CLAUDE.harness.md already exists, so it was left as it is."; fi
 }
-# The quoted entries of the "deny" list in a settings file. Grep level, not a JSON parser: it reads from "deny" to the next "]".
+# The entries of the "deny" list in a settings file, without control characters. With jq when it can read the file as JSON,
+# else at grep level (not a JSON parser: it reads from "deny" to the next "]" and takes the quoted strings).
 deny_entries() {
-  awk '
-    { line = $0 }
-    !inb && /"deny"[ \t]*:/ { inb = 1; sub(/.*"deny"[ \t]*:/, "", line) }
-    inb {
-      end = index(line, "]"); body = (end ? substr(line, 1, end - 1) : line)
-      while (match(body, /"([^"\\]|\\.)*"/)) { print substr(body, RSTART + 1, RLENGTH - 2); body = substr(body, RSTART + RLENGTH) }
-      if (end) inb = 0
-    }' "$1"
+  local out
+  if command -v jq >/dev/null 2>&1 && out="$(jq -r '(.permissions.deny // [])[] | strings' "$1" 2>/dev/null)"; then
+    [ -z "$out" ] || printf '%s\n' "$out"
+  else
+    awk '
+      { line = $0 }
+      !inb && /"deny"[ \t]*:/ { inb = 1; sub(/.*"deny"[ \t]*:/, "", line) }
+      inb {
+        end = index(line, "]"); body = (end ? substr(line, 1, end - 1) : line)
+        while (match(body, /"([^"\\]|\\.)*"/)) { print substr(body, RSTART + 1, RLENGTH - 2); body = substr(body, RSTART + RLENGTH) }
+        if (end) inb = 0
+      }' "$1"
+  fi | clean
 }
 # Run before anything is written: the owner's deny rules that the new template does not have, when settings.json is replaced or kept.
 up_deny() {
@@ -411,7 +420,14 @@ up_deny() {
   deny_extra="$(deny_entries "$TARGET/$rel" | grep -vxF -f <(deny_entries "$SRC/$rel") || true)"
 }
 # Copies each file that will change to .harness-backup/<timestamp>/<path> before anything is replaced, and the incoming
-# template version of each file the owner edited (kept) to <backup>/incoming/<path>.
+# template version of each file the owner edited (kept) to <backup>/incoming/<path>. Nothing is followed through a link: each
+# source is looked at again just before its copy, and cp -P copies a link as a link.
+backup_copy() {
+  local rel="$1" src="$TARGET/$1"
+  if [ ! -f "$src" ] || [ -L "$src" ] || parent_is_link "$rel"; then echo "$rel changed while the upgrade ran (it is no longer a plain file). Nothing was changed." >&2; exit 1; fi
+  mkdir -p "$backup/$(dirname "$rel")"; cp -P -p "$src" "$backup/$rel"
+  if [ -L "$backup/$rel" ] || [ ! -f "$backup/$rel" ]; then echo "$rel changed while the upgrade ran (it is no longer a plain file). Nothing was changed." >&2; exit 1; fi
+}
 up_backup() {
   local ts n=0 rel; backup=""
   [ "${#upg[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || return 0
@@ -421,23 +437,30 @@ up_backup() {
     n=$((n+1)); backup="$TARGET/.harness-backup/$ts-$n"
     [ "$n" -lt 1000 ] || { echo "Could not make a backup folder. Nothing was changed." >&2; exit 1; }
   done
-  for rel in "${upg[@]+"${upg[@]}"}"; do mkdir -p "$backup/$(dirname "$rel")"; cp -p "$TARGET/$rel" "$backup/$rel"; done
+  # The folder may have been swapped for a link between the checks: look again now that the timestamped folder exists.
+  if [ -L "$TARGET/.harness-backup" ] || [ -L "$backup" ]; then echo ".harness-backup became a symbolic link. Nothing was changed." >&2; exit 1; fi
+  for rel in "${upg[@]+"${upg[@]}"}"; do backup_copy "$rel"; done
   for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do mkdir -p "$backup/incoming/$(dirname "$rel")"; cp "$SRC/$rel" "$backup/incoming/$rel"; done
   echo "Backup of the old versions: $backup"
   up_exclude
 }
-# In a git repo the backups are kept out of git: an entry in info/exclude (not the owner's .gitignore) and a .gitignore inside.
-up_exclude() {
+# In a git repo, adds the pattern $1 to .git/info/exclude (not the owner's .gitignore) unless it is there. Never writes through a
+# link. Returns 0 when git ignores the pattern after this, 1 when it could not be done (not a repo, a link, no write access).
+git_exclude() {
   local ex
-  [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || return 0
-  ex="$(g rev-parse --git-path info/exclude 2>/dev/null)" || return 0
+  [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || return 1
+  ex="$(g rev-parse --git-path info/exclude 2>/dev/null)" || return 1
   case "$ex" in /*) ;; *) ex="$TARGET/$ex" ;; esac
-  if ! grep -qxF '.harness-backup/' "$ex" 2>/dev/null; then
-    mkdir -p "$(dirname "$ex")" 2>/dev/null || return 0
-    { [ ! -s "$ex" ] || [ -z "$(tail -c1 "$ex")" ] || printf '\n'; printf '.harness-backup/\n'; } >> "$ex" 2>/dev/null || return 0
-    echo "Added .harness-backup/ to $ex so git ignores the backups."
-  fi
-  if [ ! -e "$TARGET/.harness-backup/.gitignore" ] && [ ! -L "$TARGET/.harness-backup/.gitignore" ]; then printf '*\n' > "$TARGET/.harness-backup/.gitignore"; fi
+  if [ -L "$ex" ]; then echo "  $ex is a symbolic link, so $1 was not added to it."; return 1; fi
+  grep -qxF -- "$1" "$ex" 2>/dev/null && return 0
+  mkdir -p "$(dirname "$ex")" 2>/dev/null || return 1
+  { [ ! -s "$ex" ] || [ -z "$(tail -c1 "$ex")" ] || printf '\n'; printf '%s\n' "$1"; } >> "$ex" 2>/dev/null || return 1
+  echo "Added $1 to $ex so git ignores it."
+}
+# The backups are kept out of git: an entry in info/exclude and a .gitignore inside (created exclusively, never through a link).
+up_exclude() {
+  git_exclude '.harness-backup/' || return 0
+  if [ ! -e "$TARGET/.harness-backup/.gitignore" ] && [ ! -L "$TARGET/.harness-backup/.gitignore" ]; then ( set -C; printf '*\n' > "$TARGET/.harness-backup/.gitignore" ) 2>/dev/null || true; fi
   backup_ignored=1
 }
 up_apply() {
@@ -463,13 +486,14 @@ up_claude_write() {
   mv -f "$cur_tmp" "$TARGET/CLAUDE.md" || { echo "Could not write CLAUDE.md." >&2; exit 1; }
   cur_tmp=""; written+=("CLAUDE.md")
   while IFS= read -r line; do
+    line="$(printf '%s' "$line" | clean)"
     [ "${#line}" -le 100 ] || line="${line:0:100}..."
     echo "  added to CLAUDE.md: $line"
   done < "$addedf"
 }
 # The merge's notes (renamed sections, reworded, moved or dropped template lines), whether or not CLAUDE.md changed.
 up_notes() {
-  while IFS= read -r line; do echo "  note: $line"; done < "$notef"
+  while IFS= read -r line; do echo "  note: $(printf '%s' "$line" | clean)"; done < "$notef"
 }
 up_report() {
   local rel n=0 f sum
@@ -515,7 +539,7 @@ upgrade_run() {
   fi
   up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty; up_deny
   upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
-  applying=1; up_backup; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
+  up_backup; applying=1; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
   if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ]; then up_changed=1; up_report
   else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { echo "  ${#left_out[@]} left out (you removed them):"; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
@@ -701,7 +725,7 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
         if [ "${#todo[@]}" -gt 0 ]; then litarr "${todo[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true; fi
         if [ "$made" -gt 0 ]; then commit_msg="Part of the commit is done and part is not. $made of $nparts commits were made. Git refused the next one, so ${#todo[@]} files are in your folder and not staged. Nothing was bypassed."
         else commit_msg="Could not commit. The files are in your folder and are not staged. Nothing was bypassed."; fi
-        [ -z "$err" ] || commit_msg="$commit_msg Git said: $err"
+        [ -z "$err" ] || commit_msg="$commit_msg Git said: $(printf '%s' "$err" | clean)"
         commit_msg="$commit_msg Commit the rest by hand."
       else
         # A hook or another tool can undo a commit after it was made. Check before saying it worked.

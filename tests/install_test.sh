@@ -553,7 +553,7 @@ check "no base: once the base exists, a later upgrade merges what is new in the 
 d=$(new); old_install "$d"; echo "my own" > "$d/CLAUDE.harness.md"; out=$(up "$d")
 check "no base: an existing CLAUDE.harness.md is not overwritten, and that is said" "[ \"\$(cat $d/CLAUDE.harness.md)\" = 'my own' ] && printf '%s' \"\$out\" | grep -q 'CLAUDE.harness.md already exists'"
 d=$(old_repo); out=$(upc "$d")
-check "no base: CLAUDE.harness.md is not committed, the base files are" "git -C $d status --porcelain | grep -q '^?? CLAUDE.harness.md\$' && ! git -C $d ls-files | grep -q CLAUDE.harness.md && git -C $d ls-files | grep -q '^$BASEDIR/manifest.sha256\$'"
+check "no base: CLAUDE.harness.md is not committed (and is ignored through info/exclude), the base files are" "[ -f $d/CLAUDE.harness.md ] && ! git -C $d status --porcelain | grep -q CLAUDE.harness.md && ! git -C $d ls-files | grep -q CLAUDE.harness.md && git -C $d ls-files | grep -q '^$BASEDIR/manifest.sha256\$'"
 
 # --- Upgrade: git hardening ---
 d=$(base_repo); age "$d" .claude/agents/developer.md stale; git -C "$d" commit -qam stale; echo garbage > "$d/.git/HEAD"
@@ -684,5 +684,41 @@ check "CLAUDE.md edited after the merge was computed: refused, the edit is kept,
 d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; sed -i 's/$/\r/' "$d/$BASEDIR/manifest.sha256"
 out=$(up "$d")
 check "manifest with CRLF line ends: the hash still matches, so the unedited file is replaced, not kept" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && ! printf '%s' \"\$out\" | grep -q 'kept'"
+
+# --- Review turn 3, hardening b, c, e, i ---
+ESC=$(printf '\033')
+# b. the backup step looks again just before each copy, and copies a link as a link
+d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; echo secret > "$d/victim.txt"
+w=$(new); printf '#!/bin/sh\nrm -f %s/.claude/agents/developer.md; ln -s %s/victim.txt %s/.claude/agents/developer.md\nexec %s "$@"\n' "$d" "$d" "$d" "$(command -v date)" > "$w/date"; chmod +x "$w/date"
+out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
+check "backup: a source that became a link before its copy stops the upgrade, nothing is written through it" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'changed while the upgrade ran' && [ -L $d/.claude/agents/developer.md ] && [ \"\$(cat $d/victim.txt)\" = secret ]"
+d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; echo secret > "$d/victim.txt"
+w=$(new); printf '#!/bin/sh\ncase "$*" in *agents/developer.md*) rm -f %s/.claude/agents/developer.md; ln -s %s/victim.txt %s/.claude/agents/developer.md ;; esac\nexec %s "$@"\n' "$d" "$d" "$d" "$(command -v cp)" > "$w/cp"; chmod +x "$w/cp"
+out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?; b=$(backup_of "$d")
+check "backup: a link swapped in during the copy is copied as a link (cp -P), never as the file it points at, and stops the upgrade" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'changed while the upgrade ran' && [ -L $d/.claude/agents/developer.md ] && [ \"\$(cat $d/victim.txt)\" = secret ] && { [ ! -e $b/.claude/agents/developer.md ] || [ -L $b/.claude/agents/developer.md ]; }"
+d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"
+w=$(new); printf '#!/bin/sh\n%s "$@" || exit $?\ncase "$*" in *.harness-backup/2*) mv %s/.harness-backup %s/hb-real; ln -s hb-real %s/.harness-backup ;; esac\n' "$(command -v mkdir)" "$d" "$d" "$d" > "$w/mkdir"; chmod +x "$w/mkdir"
+out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
+check "backup: .harness-backup turned into a link after the timestamped folder was made: refused, nothing replaced" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'symbolic link' && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'old developer' ]"
+# c. the exclude file and the .gitignore inside the backup are never followed
+d=$(old_repo); echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo keep > "$d/outside.txt"; rm -f "$d/.git/info/exclude"; ln -s ../../outside.txt "$d/.git/info/exclude"
+mkdir "$d/.harness-backup"; echo victim > "$d/gi.txt"; ln -s ../gi.txt "$d/.harness-backup/.gitignore"
+out=$(upc "$d"); rc=$?
+check "exclude: a symlinked info/exclude and a symlinked backup .gitignore are not written through" "[ $rc -eq 0 ] && [ \"\$(cat $d/outside.txt)\" = keep ] && [ \"\$(cat $d/gi.txt)\" = victim ] && printf '%s' \"\$out\" | grep -q 'not committed'"
+# e. text taken from files is printed without control characters
+d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Bash(\u001b[31mevil)"]}}'; out=$(up "$d")
+check "deny: a control character in a deny entry (JSON escape, jq) is not printed" "printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json has deny rules' && ! printf '%s' \"\$out\" | grep -q \"$ESC\""
+d=$(new); base_install "$d"; printf '{"permissions":{"deny":[\n  "Bash(%s[31mraw)"\n]}}\n' "$ESC" > "$d/.claude/settings.json"; age "$d" .claude/settings.json "old"; printf '{"permissions":{"deny":[\n  "Bash(%s[31mraw)"\n]}}\n' "$ESC" > "$d/.claude/settings.json"
+out=$(up "$d")
+check "deny: a raw control character (invalid JSON, so the awk fallback) is not printed" "printf '%s' \"\$out\" | grep -q 'has deny rules' && printf '%s' \"\$out\" | grep -qF 'Bash([31mraw)' && ! printf '%s' \"\$out\" | grep -q \"$ESC\""
+nj=$(new); for f in /usr/bin/* /bin/*; do case "${f##*/}" in jq) ;; *) ln -sf "$f" "$nj/${f##*/}" ;; esac; done
+d=$(new); base_install "$d"; age "$d" .claude/settings.json "$DENYJSON"; out=$(env -u CLAUDECODE PATH="$nj" /usr/bin/bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1)
+check "deny: without jq the awk fallback still names the extra rule" "printf '%s' \"\$out\" | grep -qF 'Bash(rm -rf *)' && ! printf '%s' \"\$out\" | grep -qF 'Read(.env)\\\"'"
+G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; sed -i "s/^- Never add a dependency.*/&\n- bell and escape $ESC[31m here/" "$G/template/CLAUDE.md"
+d=$(new); base_install "$d"; out=$(upg "$d")
+check "CLAUDE.md lines in the added list are printed without control characters" "printf '%s' \"\$out\" | grep -q 'added to CLAUDE.md: - bell and escape' && ! printf '%s' \"\$out\" | grep -q \"$ESC\""
+# i. CLAUDE.harness.md is kept out of git next to .harness-backup/
+d=$(old_repo); out=$(upc "$d"); ex=$(git -C "$d" rev-parse --git-path info/exclude); case "$ex" in /*) ;; *) ex="$d/$ex" ;; esac
+check "exclude: CLAUDE.harness.md goes into info/exclude when it is written, once" "[ \"\$(grep -cx '/CLAUDE.harness.md' $ex)\" = 1 ] && [ -f $d/CLAUDE.harness.md ] && [ -z \"\$(git -C $d status --porcelain)\" ]"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
