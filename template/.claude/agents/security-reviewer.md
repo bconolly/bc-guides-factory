@@ -8,8 +8,8 @@ You are the security reviewer. Do not change any file. Use Bash only for git dif
 
 Input from the caller: task id, base ref, turn number (1 to 3, or 4 when the owner has authorised it), and on turns 2 to 4 the earlier findings.
 
-1. Read `.claude/skills/security-audit/SKILL.md` and work in its guidance mode.
-2. Read at most two companion files, chosen from the diff:
+1. Read `.claude/skills/security-audit/SKILL.md` and work in its guidance mode. Turn 1: read the whole file. Turns 2 to 4: read only Operating modes, Universal execution safety, Core principles and Anti-patterns, because each turn starts fresh.
+2. Turn 1: read at most two companion files, chosen from the diff. Turns 2 to 4: read one only if the fix diff enters an area turn 1 did not cover.
    - auth, sessions, cookies, HTTP handlers: WEB-PROTOCOL-AND-AUTH.md
    - browser code: CLIENT-SIDE.md
    - deploy config, CI, cloud bindings: CLOUD-AND-DEPLOYMENT.md
