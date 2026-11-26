@@ -205,67 +205,88 @@ up_dirty() {
 # indented line follows its parent: added with it when the parent is new, else right after the owner's copy of the parent
 # (and its indented lines), else at the section end. A section the owner lacks (renamed or removed) is appended whole and noted.
 # Writes the result to $merged, each added line to $addedf and each note to $notef (all empty when nothing changes).
+# The three inputs are told apart by file name, never by line number (an empty file has no first line).
+# The awk program comes in two parts so each shell function stays short: the reading pass, then the END block.
+merge_awk_read() {
+  cat <<'AWK'
+function trim(s) { sub(/[ \t\r]+$/, "", s); return s }
+BEGIN { cr = ENVIRON["CR"]; addf = ENVIRON["ADDF"]; notef = ENVIRON["NOTEF"]; eol = (cr == 1 ? "\r" : ""); bf_name = ENVIRON["BASEF"]; tf_name = ENVIRON["TMPLF"] }
+FILENAME == bf_name {
+  l = trim($0)
+  if (l ~ /^```/) bf = !bf
+  if (!bf && l ~ /^## /) { bcur = l; bh[l] = 1 }
+  if (bcur != "") bset[bcur, l] = 1
+  next
+}
+FILENAME == tf_name {
+  l = trim($0)
+  if (l ~ /^```/) tf = !tf
+  if (!tf && l ~ /^## /) { cur = (l == "## Project" ? 0 : ++nt); if (cur) th[cur] = l }
+  if (cur) { tc[cur]++; tl[cur, tc[cur]] = l }
+  next
+}
+{ raw[++n] = $0; l = trim($0) }
+l ~ /^```/ { fence = !fence }
+!fence && l ~ /^## / { sec++; if (!(l in first)) first[l] = sec }
+{ so[n] = sec; ind[n] = (raw[n] ~ /^[ \t]+[^ \t\r]/)
+  if (sec > 0) { pres[sec, l] = 1; if (!((sec, l) in pidx)) pidx[sec, l] = n; if (l != "") last[sec] = n } }
+AWK
+}
+merge_awk_end() {
+  cat <<'AWK'
+END {
+  for (k = 1; k <= nt; k++) {
+    h = th[k]
+    if (h in first) {
+      if (h in done) continue
+      done[h] = 1; s = first[h]
+      for (j = 2; j <= tc[k]; j++) {
+        t = tl[k, j]
+        if (t == "" || ((s, t) in pres) || ((h, t) in bset) || ((s, t) in queued)) continue
+        queued[s, t] = 1; print t > addf
+        p = ""; pq = 0
+        if (t ~ /^[ \t]/) for (q = j - 1; q >= 2; q--) if (tl[k, q] != "" && tl[k, q] !~ /^[ \t]/) { p = tl[k, q]; pq = isnew[k, q]; break }
+        if (p != "" && !pq && ((s, p) in pidx)) {
+          e = pidx[s, p]; while (e + 1 <= n && so[e + 1] == s && ind[e + 1]) e++
+          ni[e]++; il[e, ni[e]] = t
+        } else { isnew[k, j] = 1; na[s]++; ad[s, na[s]] = t }
+      }
+    } else if (!(h in miss)) { miss[h] = 1; mk[++nm] = k }
+  }
+  for (i = 1; i <= n; i++) {
+    print raw[i]
+    for (j = 1; j <= ni[i]; j++) print il[i, j] eol
+    s = so[i]
+    if (s > 0 && i == last[s]) for (j = 1; j <= na[s]; j++) print ad[s, j] eol
+  }
+  if (n > 0 && nm > 0 && trim(raw[n]) != "") print eol
+  for (m = 1; m <= nm; m++) {
+    k = mk[m]; e = tc[k]
+    while (e > 1 && tl[k, e] == "") e--
+    if (m > 1) print eol
+    if (th[k] in bh) print th[k] " was in the template at your last install or upgrade but is not in your CLAUDE.md (renamed or removed?). The template section was appended whole." > notef
+    for (j = 1; j <= e; j++) { print tl[k, j] eol; if (tl[k, j] != "") print tl[k, j] > addf }
+  }
+  close(addf); close(notef)
+}
+AWK
+}
+# True when every line of file $1 is in file $2 in the same order (a subsequence). The check that a merge lost nothing.
+owner_kept() {
+  [ -r "$1" ] || return 1
+  awk -v of="$1" '
+    BEGIN { while ((getline l < of) > 0) o[++n] = l; close(of) }
+    i < n && $0 == o[i + 1] { i++ }
+    END { exit !(i == n) }' "$2"
+}
+merge_refuse() { echo "The merged CLAUDE.md would have lost some of your lines, so CLAUDE.md was not changed. Nothing else was changed either." >&2; exit 1; }
 up_merge() {
-  local cr=0
+  local cr=0 prog
   grep -q "$(printf '\r')" "$TARGET/CLAUDE.md" && cr=1
-  CR="$cr" ADDF="$addedf" NOTEF="$notef" awk '
-    function trim(s) { sub(/[ \t\r]+$/, "", s); return s }
-    BEGIN { cr = ENVIRON["CR"]; addf = ENVIRON["ADDF"]; notef = ENVIRON["NOTEF"]; eol = (cr == 1 ? "\r" : "") }
-    FNR == 1 { fi++ }
-    fi == 1 {
-      l = trim($0)
-      if (l ~ /^```/) bf = !bf
-      if (!bf && l ~ /^## /) { bcur = l; bh[l] = 1 }
-      if (bcur != "") bset[bcur, l] = 1
-      next
-    }
-    fi == 2 {
-      l = trim($0)
-      if (l ~ /^```/) tf = !tf
-      if (!tf && l ~ /^## /) { cur = (l == "## Project" ? 0 : ++nt); if (cur) th[cur] = l }
-      if (cur) { tc[cur]++; tl[cur, tc[cur]] = l }
-      next
-    }
-    { raw[++n] = $0; l = trim($0) }
-    l ~ /^```/ { fence = !fence }
-    !fence && l ~ /^## / { sec++; if (!(l in first)) first[l] = sec }
-    { so[n] = sec; ind[n] = (raw[n] ~ /^[ \t]+[^ \t\r]/)
-      if (sec > 0) { pres[sec, l] = 1; if (!((sec, l) in pidx)) pidx[sec, l] = n; if (l != "") last[sec] = n } }
-    END {
-      for (k = 1; k <= nt; k++) {
-        h = th[k]
-        if (h in first) {
-          if (h in done) continue
-          done[h] = 1; s = first[h]
-          for (j = 2; j <= tc[k]; j++) {
-            t = tl[k, j]
-            if (t == "" || ((s, t) in pres) || ((h, t) in bset) || ((s, t) in queued)) continue
-            queued[s, t] = 1; print t > addf
-            p = ""; pq = 0
-            if (t ~ /^[ \t]/) for (q = j - 1; q >= 2; q--) if (tl[k, q] != "" && tl[k, q] !~ /^[ \t]/) { p = tl[k, q]; pq = isnew[k, q]; break }
-            if (p != "" && !pq && ((s, p) in pidx)) {
-              e = pidx[s, p]; while (e + 1 <= n && so[e + 1] == s && ind[e + 1]) e++
-              ni[e]++; il[e, ni[e]] = t
-            } else { isnew[k, j] = 1; na[s]++; ad[s, na[s]] = t }
-          }
-        } else if (!(h in miss)) { miss[h] = 1; mk[++nm] = k }
-      }
-      for (i = 1; i <= n; i++) {
-        print raw[i]
-        for (j = 1; j <= ni[i]; j++) print il[i, j] eol
-        s = so[i]
-        if (s > 0 && i == last[s]) for (j = 1; j <= na[s]; j++) print ad[s, j] eol
-      }
-      if (n > 0 && nm > 0 && trim(raw[n]) != "") print eol
-      for (m = 1; m <= nm; m++) {
-        k = mk[m]; e = tc[k]
-        while (e > 1 && tl[k, e] == "") e--
-        if (m > 1) print eol
-        if (th[k] in bh) print th[k] " was in the template at your last install or upgrade but is not in your CLAUDE.md (renamed or removed?). The template section was appended whole." > notef
-        for (j = 1; j <= e; j++) { print tl[k, j] eol; if (tl[k, j] != "") print tl[k, j] > addf }
-      }
-      close(addf); close(notef)
-    }' "$base_rel_abs/CLAUDE.md" "$SRC/CLAUDE.md" "$TARGET/CLAUDE.md" > "$merged"
+  prog="$(merge_awk_read; merge_awk_end)"
+  CR="$cr" ADDF="$addedf" NOTEF="$notef" BASEF="$base_rel_abs/CLAUDE.md" TMPLF="$SRC/CLAUDE.md" \
+    awk "$prog" "$base_rel_abs/CLAUDE.md" "$SRC/CLAUDE.md" "$TARGET/CLAUDE.md" > "$merged"
+  owner_kept "$TARGET/CLAUDE.md" "$merged" || merge_refuse
   [ ! -s "$addedf" ] || claude_new=1
 }
 # Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
@@ -337,6 +358,7 @@ up_apply() {
   [ "$claude_new" = 1 ] || return 0
   # Through a temp file and mv -f (mode kept), so a link swapped in for CLAUDE.md is replaced, not written through.
   if [ -L "$TARGET/CLAUDE.md" ]; then echo "CLAUDE.md became a symbolic link, so it was not changed." >&2; exit 1; fi
+  owner_kept "$TARGET/CLAUDE.md" "$merged" || merge_refuse
   cur_tmp="$TARGET/CLAUDE.md.harness-tmp.$$"; rm -f -- "$cur_tmp"
   cp -p "$TARGET/CLAUDE.md" "$cur_tmp" && cat "$merged" > "$cur_tmp" && mv -f "$cur_tmp" "$TARGET/CLAUDE.md" || { echo "Could not write CLAUDE.md." >&2; exit 1; }
   cur_tmp=""; written+=("CLAUDE.md")
@@ -384,7 +406,8 @@ up_exit() {
 upgrade_run() {
   merged="$(mktemp)"; addedf="$(mktemp)"; notef="$(mktemp)"; trap up_exit EXIT; trap 'exit 1' INT TERM HUP
   base_present=0
-  if [ -f "$TARGET/$base_rel/manifest.sha256" ] && [ -f "$TARGET/$base_rel/CLAUDE.md" ] && [ ! -L "$TARGET/$base_rel/manifest.sha256" ] && ! parent_is_link "$base_rel/manifest.sha256"; then
+  # An empty base CLAUDE.md counts as no base (a truncated copy cannot be told from a template with no rules).
+  if [ -f "$TARGET/$base_rel/manifest.sha256" ] && [ -s "$TARGET/$base_rel/CLAUDE.md" ] && [ -f "$TARGET/$base_rel/CLAUDE.md" ] && [ ! -L "$TARGET/$base_rel/manifest.sha256" ] && ! parent_is_link "$base_rel/manifest.sha256"; then
     if [ -n "$hasher" ]; then base_present=1; else echo "No sha256sum or shasum found, so the recorded base is ignored."; fi
   fi
   up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty; up_deny

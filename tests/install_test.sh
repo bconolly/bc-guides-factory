@@ -373,13 +373,15 @@ check "merge: never writes CLAUDE.harness.md" "[ ! -e $d/CLAUDE.harness.md ]"
 out2=$(up "$d"); n1=$(ls "$d/.harness-backup" | wc -l)
 check "merge: a second upgrade adds nothing and makes no new backup" "printf '%s' \"\$out2\" | grep -q 'Already up to date' && [ $n1 -eq 1 ]"
 
-d=$(new); base_install "$d"; both "$d" "/^$PROPLINE/d"; sed -i 's/$/\r/' "$d/CLAUDE.md"
+d=$(new); base_install "$d"; both "$d" "/^$PROPLINE/d"; sed -i 's/$/\r/' "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
 up "$d" >/dev/null
+check "merge: CRLF: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
 check "merge: a CRLF CLAUDE.md stays CRLF, with the line restored" "grep -q '^$PROPLINE' $d/CLAUDE.md && [ \"\$(grep -vc \$'\\r\$' $d/CLAUDE.md)\" = 0 ]"
 d=$(new); base_install "$d"
 long=$(printf 'x%.0s' $(seq 1 150))
 d2=$(new); cp -R "$ROOT/template" "$d2/template"; cp "$ROOT/install.sh" "$d2/"; sed -i "s/^- Never add a dependency.*/&\n- $long/" "$d2/template/CLAUDE.md"
-out=$(env -u CLAUDECODE bash "$d2/install.sh" --upgrade "$d" </dev/null 2>&1)
+cp "$d/CLAUDE.md" "$d/claude.orig"; out=$(env -u CLAUDECODE bash "$d2/install.sh" --upgrade "$d" </dev/null 2>&1)
+check "merge: a long added line is added and every owner line is still there, in order" "grep -q '^- x\{150\}\$' $d/CLAUDE.md && subseq $d/claude.orig $d/CLAUDE.md"
 check "merge: a long added line is cut at 100 characters in the output" "printf '%s' \"\$out\" | awk '/^  added to CLAUDE.md: - xxx/ { f = (length(\$0) < 140) } END { exit !f }'"
 
 d=$(new); old_install "$d"; mv "$d/CLAUDE.md" "$d/real.md"; ln -s real.md "$d/CLAUDE.md"; echo stale > "$d/.claude/agents/developer.md"
@@ -514,23 +516,29 @@ check "apply: a replaced file is a new file (mv over it), not written through a 
 GRAMLINE='- Logic lives in `crates/domain`. The Worker and API only validate and map.'
 d=$(new); base_install "$d"
 sed -i "s|^- Logic lives in the domain crate.*|$GRAMLINE|" "$d/CLAUDE.md"; sed -i '/^- Never post to a real external account/d' "$d/CLAUDE.md"
-both "$d" "/^$PROPLINE/d"; sed -i '/^- `reader`/a - an old rule only the old template had' "$d/$BASEDIR/CLAUDE.md" "$d/CLAUDE.md"
+both "$d" "/^$PROPLINE/d"; sed -i '/^- `reader`/a - an old rule only the old template had' "$d/$BASEDIR/CLAUDE.md" "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
 out=$(up "$d")
+check "three-way: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
 check "three-way: a line the owner reworded is not added again, and the new template line is" "[ \"\$(grep -c 'Logic lives' $d/CLAUDE.md)\" = 1 ] && grep -qxF -- \"\$GRAMLINE\" $d/CLAUDE.md && grep -q '^$PROPLINE' $d/CLAUDE.md && [ \"\$(printf '%s' \"\$out\" | grep -c '^  added to CLAUDE.md:')\" = 1 ]"
 check "three-way: a template line the owner deleted is not put back" "! grep -q 'Never post to a real external account' $d/CLAUDE.md"
 check "three-way: a line removed from the template is not removed from the owner's file" "grep -q 'an old rule only the old template had' $d/CLAUDE.md"
 check "three-way: the base is now the new template, so the next upgrade is quiet" "cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && up $d | grep -q 'Already up to date'"
-d=$(new); base_install "$d"; sed -i 's/^## Never (rules.*/## Never do/' "$d/CLAUDE.md"
+d=$(new); base_install "$d"; sed -i 's/^## Never (rules.*/## Never do/' "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
 out=$(up "$d")
+check "three-way: renamed section: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
 check "three-way: a renamed section is appended whole and the user is told" "grep -q '^## Never (rules, because' $d/CLAUDE.md && grep -q '^## Never do\$' $d/CLAUDE.md && printf '%s' \"\$out\" | grep -q '^  note: .*## Never (rules, because.*not in your CLAUDE.md'"
 d=$(new); base_install "$d"; PAR='- Linter on every edit'
-both "$d" '/^  `cargo fmt --all --check`/d'; up "$d" >/dev/null
+both "$d" '/^  `cargo fmt --all --check`/d'; cp "$d/CLAUDE.md" "$d/claude.orig"; up "$d" >/dev/null
+check "three-way: indented line after its parent: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
 check "three-way: a new indented line goes right after its unchanged parent" "[ \"\$(grep -n '^  \`cargo fmt' $d/CLAUDE.md | cut -d: -f1)\" = \"\$(( \$(grep -n '^$PAR' $d/CLAUDE.md | cut -d: -f1) + 1 ))\" ]"
-d=$(new); base_install "$d"; both "$d" '/^- Linter on every edit/,/^  `cargo fmt/d'; up "$d" >/dev/null
+d=$(new); base_install "$d"; both "$d" '/^- Linter on every edit/,/^  `cargo fmt/d'; cp "$d/CLAUDE.md" "$d/claude.orig"; up "$d" >/dev/null
+check "three-way: parent and child added together: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
 check "three-way: a new parent line and its indented line are added together, in order" "grep -A1 '^$PAR' $d/CLAUDE.md | tail -1 | grep -q '^  .cargo fmt --all --check'"
-d=$(new); base_install "$d"; both "$d" '/^  `cargo fmt --all --check`/d'; sed -i 's/^- Linter on every edit/- Lint on every edit/' "$d/CLAUDE.md"; up "$d" >/dev/null
+d=$(new); base_install "$d"; both "$d" '/^  `cargo fmt --all --check`/d'; sed -i 's/^- Linter on every edit/- Lint on every edit/' "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"; up "$d" >/dev/null
+check "three-way: reworded parent: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
 check "three-way: an indented line whose parent the owner reworded goes at the section end" "[ \"\$(grep -c 'cargo fmt --all --check' $d/CLAUDE.md)\" = 1 ] && [ \"\$(grep -n 'cargo fmt --all --check' $d/CLAUDE.md | cut -d: -f1)\" = \"\$(( \$(grep -n '^## Never' $d/CLAUDE.md | cut -d: -f1) - 2 ))\" ]"
-d=$(new); base_install "$d"; both "$d" "/^$PROPLINE/d"; ln "$d/CLAUDE.md" "$d/claude.link"; up "$d" >/dev/null
+d=$(new); base_install "$d"; both "$d" "/^$PROPLINE/d"; ln "$d/CLAUDE.md" "$d/claude.link"; cp "$d/CLAUDE.md" "$d/claude.orig"; up "$d" >/dev/null
+check "three-way: hard link case: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
 check "three-way: the merged CLAUDE.md is a new file (mv over it), a hard link keeps the old text" "! grep -q '^$PROPLINE' $d/claude.link && grep -q '^$PROPLINE' $d/CLAUDE.md && [ -z \"\$(find $d -name '*.harness-tmp.*')\" ]"
 
 # No base (a project installed before the base existed): CLAUDE.md is not edited, the template is saved beside it
@@ -576,5 +584,19 @@ d=$(new); base_install "$d"; printf '%s\n' "$DENYJSON" > "$d/.claude/settings.js
 check "deny: a kept settings.json gets the warning too" "grep -qF 'Bash(rm -rf *)' $d/.claude/settings.json && printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json has deny rules' && printf '%s' \"\$out\" | grep -qF '$b/incoming/.claude/settings.json'"
 d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Read(.env)"]}}'; out=$(up "$d")
 check "deny: no warning when every deny rule is in the new template" "cmp -s $ROOT/template/.claude/settings.json $d/.claude/settings.json && ! printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json'"
+
+# --- Review turn 3, item 1: an empty or truncated base never makes the merge drop owner lines ---
+d=$(new); base_install "$d"; sed -i "/^$PROPLINE/d" "$d/CLAUDE.md"; printf 'my own rule\n' >> "$d/CLAUDE.md"; : > "$d/$BASEDIR/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
+out=$(up "$d"); rc=$?
+check "empty base: counts as no base, CLAUDE.md is untouched and the owner lines are all there" "[ $rc -eq 0 ] && cmp -s $d/claude.orig $d/CLAUDE.md && printf '%s' \"\$out\" | grep -q 'no recorded base'"
+check "empty base: the base is rewritten from the template, so the next upgrade merges normally" "cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md"
+d=$(new); base_install "$d"; sed -i "/^$PROPLINE/d" "$d/CLAUDE.md"; printf 'my own rule\n' >> "$d/CLAUDE.md"; head -8 "$ROOT/template/CLAUDE.md" > "$d/$BASEDIR/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
+out=$(up "$d"); rc=$?
+check "truncated base: every owner line is still there, in order, and the upgrade works" "[ $rc -eq 0 ] && subseq $d/claude.orig $d/CLAUDE.md && grep -q '^my own rule\$' $d/CLAUDE.md && grep -q '^$PROPLINE' $d/CLAUDE.md"
+# A merge that would lose an owner line is refused, and CLAUDE.md stays as it was
+d=$(new); base_install "$d"; both "$d" "/^$PROPLINE/d"; cp "$d/CLAUDE.md" "$d/claude.orig"
+w=$(new); printf '#!/bin/sh\ncase "$*" in *bset*) /usr/bin/awk "$@" | sed 5d ;; *) exec /usr/bin/awk "$@" ;; esac\n' > "$w/awk"; chmod +x "$w/awk"
+out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
+check "a merge that would lose an owner line is refused: exit 1, CLAUDE.md as it was, and it says so" "[ $rc -eq 1 ] && cmp -s $d/claude.orig $d/CLAUDE.md && printf '%s' \"\$out\" | grep -q 'would have lost some of your lines, so CLAUDE.md was not changed' && [ ! -e $d/.harness-backup ]"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
