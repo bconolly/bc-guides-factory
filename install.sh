@@ -139,7 +139,7 @@ write_base() {
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
 in_replace_set() { case "$1" in .claude/harness-base/*) return 1 ;; .claude/*|.github/scripts/*|.github/workflows/ci.yml) return 0 ;; esac; return 1; }
 up_plan() {
-  local f rel dest
+  local f rel dest bh
   while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"; dest="$TARGET/$rel"
     if [ "$stack" != "Rust" ]; then
@@ -148,8 +148,16 @@ up_plan() {
     if [ "$rel" = CLAUDE.md ]; then continue; fi
     if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
     if [ -L "$dest" ]; then echo "  skipped $rel (is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
-    if [ ! -e "$dest" ]; then add+=("$rel")
-    elif in_replace_set "$rel" && [ -f "$dest" ] && ! cmp -s "$f" "$dest"; then rep+=("$rel")
+    if [ ! -e "$dest" ]; then
+      # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template.
+      if [ "$base_present" = 1 ] && in_replace_set "$rel" && [ -n "$(mf_hash "$rel")" ]; then left_out+=("$rel"); else add+=("$rel"); fi
+    elif in_replace_set "$rel" && [ -f "$dest" ] && ! cmp -s "$f" "$dest"; then
+      if [ "$base_present" = 0 ]; then rep+=("$rel")   # no base: edits cannot be told from old template text
+      else
+        bh="$(mf_hash "$rel")"
+        # Equal to the base: the owner never edited it, the template moved on. Anything else is theirs.
+        if [ -n "$bh" ] && [ "$(hash_of "$dest")" = "$bh" ]; then rep+=("$rel"); else keep_ed+=("$rel"); fi
+      fi
     else unchanged=$((unchanged+1)); fi
   done < <(find "$SRC" -type f -print0)
 }
@@ -209,27 +217,31 @@ up_merge() {
     }' "$SRC/CLAUDE.md" "$TARGET/CLAUDE.md" > "$merged"
   [ ! -s "$addedf" ] || claude_new=1
 }
-# Copies each file that will change to .harness-backup/<timestamp>/<path> before anything is replaced.
+# Copies each file that will change to .harness-backup/<timestamp>/<path> before anything is replaced, and the incoming
+# template version of each file the owner edited (kept) to <backup>/incoming/<path>.
 up_backup() {
   local ts n=0 rel; backup=""
-  [ "${#upg[@]}" -gt 0 ] || return 0
+  [ "${#upg[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || return 0
   if [ -L "$TARGET/.harness-backup" ]; then echo ".harness-backup is a symbolic link. Remove it and run --upgrade again. Nothing was changed." >&2; exit 1; fi
   mkdir -p "$TARGET/.harness-backup"; ts="$(date +%Y%m%d-%H%M%S)"; backup="$TARGET/.harness-backup/$ts"
   until mkdir "$backup" 2>/dev/null; do
     n=$((n+1)); backup="$TARGET/.harness-backup/$ts-$n"
     [ "$n" -lt 1000 ] || { echo "Could not make a backup folder. Nothing was changed." >&2; exit 1; }
   done
-  for rel in "${upg[@]}"; do mkdir -p "$backup/$(dirname "$rel")"; cp -p "$TARGET/$rel" "$backup/$rel"; done
+  for rel in "${upg[@]+"${upg[@]}"}"; do mkdir -p "$backup/$(dirname "$rel")"; cp -p "$TARGET/$rel" "$backup/$rel"; done
+  for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do mkdir -p "$backup/incoming/$(dirname "$rel")"; cp "$SRC/$rel" "$backup/incoming/$rel"; done
   echo "Backup of the old versions: $backup"
 }
 up_apply() {
   local rel
   for rel in "${rep[@]+"${rep[@]}"}"; do
-    rm -f "$TARGET/$rel"; cp "$SRC/$rel" "$TARGET/$rel"; echo "  replaced $rel"; written+=("$rel")
+    if put_file "$SRC/$rel" "$rel"; then echo "  replaced $rel"; written+=("$rel"); rep_done+=("$rel"); fi
   done
   for rel in "${add[@]+"${add[@]}"}"; do
-    mkdir -p "$(dirname "$TARGET/$rel")"; cp "$SRC/$rel" "$TARGET/$rel"; echo "  added $rel"; written+=("$rel")
+    if put_file "$SRC/$rel" "$rel"; then echo "  added $rel"; written+=("$rel"); add_done+=("$rel"); fi
   done
+  for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do echo "  kept $rel (you changed it), new version in $backup/incoming/$rel"; done
+  for rel in "${left_out[@]+"${left_out[@]}"}"; do echo "  left out $rel (you removed it)"; done
   [ "$claude_new" = 1 ] || return 0
   cat "$merged" > "$TARGET/CLAUDE.md"; written+=("CLAUDE.md")
   while IFS= read -r line; do
@@ -238,13 +250,18 @@ up_apply() {
   done < "$addedf"
 }
 up_report() {
-  local rel n=0 f
+  local rel n=0 f sum
   [ "$claude_new" = 0 ] || echo "CLAUDE.md: your file is kept whole, and the lines above were added to it."
-  echo "Upgrade: ${#rep[@]} replaced, ${#add[@]} added, $unchanged unchanged."
-  if [ "${#rep[@]}" -gt 0 ]; then
-    echo "Files replaced because they differed from the new template. If you edited any of these on purpose, your copy is in $backup:"
-    for rel in "${rep[@]}"; do echo "  $rel"; done
+  sum="Upgrade: ${#rep_done[@]} replaced, ${#add_done[@]} added"
+  [ "${#keep_ed[@]}" -eq 0 ] || sum="$sum, ${#keep_ed[@]} kept (edited by you)"
+  [ "${#left_out[@]}" -eq 0 ] || sum="$sum, ${#left_out[@]} left out (you removed them)"
+  echo "$sum, $unchanged unchanged."
+  if [ "${#rep_done[@]}" -gt 0 ]; then
+    if [ "$base_present" = 1 ]; then echo "Files replaced because you had not changed them since the last install or upgrade. The old copies are in $backup:"
+    else echo "Files replaced because they differed from the new template (no base was recorded, so your edits cannot be told apart). If you edited any of these on purpose, your copy is in $backup:"; fi
+    for rel in "${rep_done[@]}"; do echo "  $rel"; done
   fi
+  if [ "${#keep_ed[@]}" -gt 0 ]; then echo "Kept because you changed them. Compare each with the new version in $backup/incoming/ when you want the template's changes."; fi
   if [ -n "$backup" ]; then echo "The backup folder is not committed. Delete it when you no longer need it, or add .harness-backup/ to your .gitignore."; fi
   if [ -d "$TARGET/.claude" ]; then
     while IFS= read -r -d '' f; do case "${f#"$TARGET"/}" in .claude/harness-base/*) continue ;; esac; [ -e "$SRC/${f#"$TARGET"/}" ] || n=$((n+1)); done < <(find "$TARGET/.claude" ! -type d -print0)
@@ -253,17 +270,19 @@ up_report() {
 }
 upgrade_run() {
   merged="$(mktemp)"; addedf="$(mktemp)"; trap 'rm -f "$merged" "$addedf"' EXIT
+  base_present=0
+  if [ -f "$TARGET/$base_rel/manifest.sha256" ] && [ -f "$TARGET/$base_rel/CLAUDE.md" ] && [ ! -L "$TARGET/$base_rel/manifest.sha256" ] && ! parent_is_link "$base_rel/manifest.sha256"; then
+    if [ -n "$hasher" ]; then base_present=1; else echo "No sha256sum or shasum found, so the recorded base is ignored."; fi
+  fi
   up_plan; up_merge; up_dirty
   upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
-  if [ "${#upg[@]}" -eq 0 ] && [ "${#add[@]}" -eq 0 ]; then
-    echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; echo "Already up to date."; return 0
-  fi
-  up_changed=1
-  up_backup; up_apply; write_base; up_report
+  up_backup; up_apply; write_base
+  if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ]; then up_changed=1; up_report
+  else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { echo "  ${#left_out[@]} left out (you removed them):"; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
 
 # --- Copy without overwriting ---
-copied=0; kept=0; up_changed=0; backup=""; claude_new=0
+copied=0; kept=0; up_changed=0; backup=""; claude_new=0; keep_ed=(); left_out=(); rep_done=(); add_done=(); base_present=0
 if [ "$upgrade" = 1 ]; then upgrade_run; else
 while IFS= read -r -d '' f; do
   rel="${f#"$SRC"/}"
