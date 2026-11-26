@@ -286,4 +286,17 @@ check "build-slice stays at 60 lines or fewer" skill_ok "$T/.claude/skills/build
 check "security-reviewer reads key skill sections on turns 2 to 4" has_all "$AG/security-reviewer.md" 'Turn 1: read the whole file. Turns 2 to 4: read only Operating modes, Universal execution safety, Core principles and Anti-patterns' 'each turn starts fresh' 'Turns 2 to 4: read one only if the fix diff enters an area turn 1 did not cover' 'Turns 2 to 4: check only the earlier findings and the fix diff.' 'named lower-trust principal'
 check "security-audit SKILL.md keeps the sections the reviewer reads on turns 2 to 4" has_all "$T/.claude/skills/security-audit/SKILL.md" '## Operating modes' '## Universal execution safety' '## Core principles' '## Anti-patterns'
 
+# Mutation testing on changed code and coverage as a signal, report only (BC, 26/11/2026).
+MC="$T/.claude/skills/tdd/mutation-and-coverage.md"
+check "mutation-and-coverage.md exists and is 50 lines or fewer" sh -c "[ -f '$MC' ] && [ \$(wc -l < '$MC') -le 50 ]"
+check "mutation-and-coverage.md has the Rust mutation facts" has_all "$MC" 'cargo mutants --in-diff <diff file> --test-tool nextest -o <dir>' 'exits 2' 'MISSED' 'tolerate a non-zero exit' 'mutants.out' 'missed.txt' 'Gitignore `mutants.out`'
+check "mutation-and-coverage.md has the TypeScript mutation facts" has_all "$MC" 'StrykerJS' '@stryker-mutator/vitest-runner' 'no diff mode' '--mutate "src/file.ts:START-END"' 'thresholds.break' 'Never set one' '.stryker-tmp/' 'reports/' '"testRunner": "vitest"' '"coverageAnalysis": "perTest"' '"json", "clear-text"'
+check "mutation-and-coverage.md says how to read survivors and that coverage is a signal" has_all "$MC" 'equivalent mutant' 'Never lower test strictness' 'cargo llvm-cov nextest --summary-only' 'llvm-tools-preview' 'vitest run --coverage' '@vitest/coverage-v8' 'SIGNAL ONLY' 'no percentage target and no gate' '100% line coverage can still leave mutants surviving'
+check "mutation-and-coverage.md states what was checked and not verified" has_all "$MC" 'Checked 26/11/2026' 'cargo-mutants 27.1.0' 'cargo-llvm-cov 0.9.2' 'StrykerJS 10.1.1' 'Not verified' 'Windows' 'wasm32' 'a real slice' 'taiki-e/install-action'
+check "mutation-and-coverage.md carries no project name and no em dash" sh -c "[ -f '$MC' ] && ! grep -qiE 'gramcast|crates/domain' '$MC' && ! grep -q \$'\\xe2\\x80\\x94' '$MC'"
+check "tdd skill has the mutation step, report only" has_all "$T/.claude/skills/tdd/SKILL.md" 'mutation on the changed code and coverage' 'mutation-and-coverage.md' 'report only' 'never edit a test just to move a number'
+check "tdd skill stays valid after the mutation step" skill_ok "$T/.claude/skills/tdd/SKILL.md" tdd
+check "tdd skill steps stay numbered 1 to 10 in order" sh -c "[ \"\$(grep -oE '^[0-9]+\\.' '$T/.claude/skills/tdd/SKILL.md' | tr -d . | paste -sd' ')\" = '1 2 3 4 5 6 7 8 9 10' ]"
+check "tdd skill Done-when mentions mutation and coverage as reported" has_all "$T/.claude/skills/tdd/SKILL.md" 'mutation and coverage results are reported or `n/a` is stated with a reason'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
