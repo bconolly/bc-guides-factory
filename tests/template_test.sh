@@ -289,10 +289,10 @@ check "security-audit SKILL.md keeps the sections the reviewer reads on turns 2 
 # Mutation testing on changed code and coverage as a signal, report only (BC, 26/11/2026).
 MC="$T/.claude/skills/tdd/mutation-and-coverage.md"
 check "mutation-and-coverage.md exists and is 50 lines or fewer" sh -c "[ -f '$MC' ] && [ \$(wc -l < '$MC') -le 50 ]"
-check "mutation-and-coverage.md has the Rust mutation facts" has_all "$MC" 'cargo mutants --in-diff <diff file> --test-tool nextest -o <dir>' 'exits 2' 'MISSED' 'tolerate a non-zero exit' 'mutants.out' 'missed.txt' 'Gitignore `mutants.out`'
-check "mutation-and-coverage.md has the TypeScript mutation facts" has_all "$MC" 'StrykerJS' '@stryker-mutator/vitest-runner' 'no diff mode' '--mutate "src/file.ts:START-END"' 'thresholds.break' 'Never set one' '.stryker-tmp/' 'reports/' '"testRunner": "vitest"' '"coverageAnalysis": "perTest"' '"json", "clear-text"'
+check "mutation-and-coverage.md has the Rust mutation facts" has_all "$MC" 'cargo mutants --in-diff <diff file> --test-tool nextest -o <dir>' 'exits 2' 'MISSED' 'tolerate a non-zero exit' 'mutants.out' 'missed.txt' 'Gitignore `/mutants.out/`' '`/mutants-report/`'
+check "mutation-and-coverage.md has the TypeScript mutation facts" has_all "$MC" 'StrykerJS' '@stryker-mutator/vitest-runner' 'no diff mode' '--mutate "src/file.ts:START-END"' 'thresholds.break' 'Never set one' '/web/.stryker-tmp/' '/web/reports/' 'must both be pinned devDependencies' '@stryker-mutator/core' 'npx --no -- stryker run' '"testRunner": "vitest"' '"coverageAnalysis": "perTest"' '"json", "clear-text"'
 check "mutation-and-coverage.md says how to read survivors and that coverage is a signal" has_all "$MC" 'equivalent mutant' 'Never lower test strictness' 'cargo llvm-cov nextest --summary-only' 'llvm-tools-preview' 'vitest run --coverage' '@vitest/coverage-v8' 'SIGNAL ONLY' 'no percentage target and no gate' '100% line coverage can still leave mutants surviving'
-check "mutation-and-coverage.md states what was checked and not verified" has_all "$MC" 'Checked 26/11/2026' 'cargo-mutants 27.1.0' 'cargo-llvm-cov 0.9.2' 'StrykerJS 10.1.1' 'Not verified' 'Windows' 'wasm32' 'a real slice' 'taiki-e/install-action'
+check "mutation-and-coverage.md states what was checked and not verified" has_all "$MC" 'Checked 26/11/2026' 'cargo-mutants 27.1.0' 'cargo-llvm-cov 0.9.2' 'StrykerJS 10.1.1' 'Not verified' 'Windows' 'wasm32' 'a real slice' 'taiki-e/install-action manifest at the pinned sha lists cargo-mutants 27.1.0 and cargo-llvm-cov 0.9.2' 'by reading its manifest' 'still not run in CI'
 check "mutation-and-coverage.md carries no project name and no em dash" sh -c "[ -f '$MC' ] && ! grep -qiE 'gramcast|crates/domain' '$MC' && ! grep -q \$'\\xe2\\x80\\x94' '$MC'"
 check "tdd skill has the mutation step, report only" has_all "$T/.claude/skills/tdd/SKILL.md" 'mutation on the changed code and coverage' 'mutation-and-coverage.md' 'report only' 'never edit a test just to move a number'
 check "tdd skill stays valid after the mutation step" skill_ok "$T/.claude/skills/tdd/SKILL.md" tdd
@@ -304,11 +304,24 @@ check "code-reviewer treats survivors as at most minor and never blocks on cover
 check "agents carry no em dash after the mutation edits" no_em_dash "$AG/developer.md" "$AG/code-reviewer.md"
 check "ci.yml has a non-blocking mutation step for pull requests only" sh -c "grep -A8 -F 'name: Mutation testing on changed code' '$CI' | grep -qF \"if: github.event_name == 'pull_request'\" && grep -A8 -F 'name: Mutation testing on changed code' '$CI' | grep -qF 'continue-on-error: true'"
 check "ci.yml mutation step diffs the base, runs cargo mutants in diff mode and uploads mutants.out" has_all "$CI" 'cargo-mutants@27.1.0' 'cargo-llvm-cov@0.9.2' "git diff \"\$BASE_SHA\"...HEAD -- '*.rs'" 'cargo mutants --in-diff' '--test-tool nextest' 'name: mutants-out' 'mutants.out' 'retention-days: 7'
-check "ci.yml coverage steps write a summary and never block" has_all "$CI" 'cargo llvm-cov nextest --locked --workspace --summary-only' 'GITHUB_STEP_SUMMARY' 'llvm-tools-preview' "hashFiles('web/stryker.config.json') != ''" 'npx stryker run' '@vitest/coverage-v8'
+check "ci.yml coverage steps write a summary and never block" has_all "$CI" 'cargo llvm-cov nextest --locked --workspace --summary-only' 'GITHUB_STEP_SUMMARY' 'llvm-tools-preview' "hashFiles('web/stryker.config.json') != ''" 'npx --no -- stryker run' '@vitest/coverage-v8' "grep -q '@stryker-mutator/core' package.json" 'coverage exited'
 check "ci.yml every mutation and coverage step is continue-on-error" sh -c "[ \$(grep -cE 'name: (Mutation|Coverage)' '$CI') -ge 4 ] && [ \$(grep -cF 'continue-on-error: true' '$CI') -ge 4 ]"
 check "ci.yml pins every action by sha and keeps contents: read" sh -c "! grep -E '^ +- uses:|^ +uses:' '$CI' | grep -vE '@[0-9a-f]{40}' && grep -qx 'permissions:' '$CI' && grep -qx '  contents: read' '$CI'"
-check "ci.yml sets no gate on mutation or coverage" sh -c "! grep -qiE 'thresholds|fail-under|--fail-under|break' '$CI'"
-check "template .gitignore covers the mutation outputs" has_all "$T/.gitignore" 'mutants.out/' '.stryker-tmp/' 'reports/'
+check "ci.yml sets no gate on mutation or coverage" sh -c "! grep -qiE 'thresholds|fail-under|\"break\"[[:space:]]*:|(^|[[:space:]])break[[:space:]]*:' '$CI'"
+check "template .gitignore anchors the mutation outputs" sh -c "for e in /mutants.out/ /mutants-report/ /web/.stryker-tmp/ /web/reports/; do grep -qxF \$e '$T/.gitignore' || exit 1; done; ! grep -qxE '(mutants.out|mutants-report|\.stryker-tmp|reports)/' '$T/.gitignore'"
+step_body() { awk -v n="- name: $1" 'index($0,n){p=1;print;next} p&&/^      - /{p=0} p' "$CI"; }
+step_ok() { local b; b=$(step_body "$1"); [ -n "$b" ] && grep -qF 'continue-on-error: true' <<<"$b" && grep -qF "timeout-minutes: $2" <<<"$b"; }
+check "ci.yml Rust mutation step has its own continue-on-error and 15 minute timeout" step_ok 'Mutation testing on changed code (report only)' 15
+check "ci.yml Rust coverage step has its own continue-on-error and 10 minute timeout" step_ok 'Coverage summary, Rust (signal only)' 10
+check "ci.yml web coverage step has its own continue-on-error and 10 minute timeout" step_ok 'Coverage summary, web (signal only)' 10
+check "ci.yml Stryker step has its own continue-on-error and 10 minute timeout" step_ok 'Mutation testing on changed files (report only)' 10
+check "ci.yml installs mutation and coverage tools in a separate optional step" sh -c "grep -F 'tool: cargo-nextest' '$CI' | grep -vqE 'cargo-mutants|cargo-llvm-cov' && b=\$(awk '/- name: Install mutation and coverage tools/{p=1;print;next} p&&/^      - /{p=0} p' '$CI') && echo \"\$b\" | grep -qF 'continue-on-error: true' && echo \"\$b\" | grep -qF 'taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c' && echo \"\$b\" | grep -qF 'tool: cargo-mutants@27.1.0,cargo-llvm-cov@0.9.2'"
+check "ci.yml dependent steps skip when the tool is missing" sh -c "grep -qF 'command -v cargo-mutants' '$CI' && grep -qF 'command -v cargo-llvm-cov' '$CI'"
+check "ci.yml job timeouts leave room for the report steps (rust 45, web 30)" sh -c "grep -A3 -E '^  rust:' '$CI' | grep -qF 'timeout-minutes: 45' && grep -A3 -E '^  web:' '$CI' | grep -qF 'timeout-minutes: 30'"
+check "ci.yml coverage summaries close the code fence when the command fails" sh -c "[ \$(grep -cF 'coverage exited' '$CI') -ge 2 ]"
+check "ci.yml Stryker step never downloads and is gated on package.json" sh -c "! grep -qE 'npx +stryker|npx +(-y|--yes)' '$CI' && grep -qF \"grep -q '@stryker-mutator/core' package.json\" '$CI'"
+check "ci.yml Stryker files cover ts and tsx and skip test and spec files" has_all "$CI" "'src/*.ts' 'src/*.tsx'" '(test|spec)' 
+check "ci.yml uploads the Stryker reports for 7 days and ignores a missing folder" sh -c "b=\$(awk '/- name: Upload Stryker report/{p=1;print;next} p&&/^      - /{p=0} p' '$CI'); echo \"\$b\" | grep -qF 'path: web/reports' && echo \"\$b\" | grep -qF 'if-no-files-found: ignore' && echo \"\$b\" | grep -qF 'retention-days: 7'"
 check "README mentions mutation testing and coverage as a signal" has_all "$ROOT/README.md" 'mutation testing' 'mutation-and-coverage.md'
 check "no em dash in ci.yml, .gitignore and README" no_em_dash "$CI" "$T/.gitignore" "$ROOT/README.md"
 

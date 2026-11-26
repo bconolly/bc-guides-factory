@@ -74,6 +74,8 @@ check "the installer's four-part first commit passes the size check" bash "$S" "
 W="$ROOT/template/.github/workflows/ci.yml"
 check "ci.yml keeps persist-credentials false on every checkout" bash -c "[ \$(grep -c 'actions/checkout@' '$W') -eq \$(grep -c 'persist-credentials: false' '$W') ]"
 check "ci.yml has at least four continue-on-error steps" bash -c "[ \$(grep -cF 'continue-on-error: true' '$W') -ge 4 ]"
-check "ci.yml has no mutation or coverage threshold" bash -c "! grep -qiE 'thresholds|fail-under|break' '$W'"
+check "ci.yml has no mutation or coverage threshold" bash -c "! grep -qiE 'thresholds|fail-under|\"break\"[[:space:]]*:|(^|[[:space:]])break[[:space:]]*:' '$W'"
+check "ci.yml timeouts: rust 45, web 30, and every report step has its own 15, 10 or 10" bash -c "grep -A3 -E '^  rust:' '$W' | grep -qF 'timeout-minutes: 45' && grep -A3 -E '^  web:' '$W' | grep -qF 'timeout-minutes: 30' && [ \$(grep -cE 'timeout-minutes: (15|10)\$' '$W') -ge 4 ]"
+check "ci.yml Stryker is never downloaded by npx" bash -c "grep -qF 'npx --no -- stryker run' '$W' && ! grep -qE 'npx +stryker' '$W'"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
