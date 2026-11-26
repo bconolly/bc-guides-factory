@@ -10,12 +10,20 @@
 # In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in as many
 # commits as it takes to fit the 400 line limit (grouped by folder, packed by size), and checks the commits are still there afterwards.
 # --commit skips the question, --no-commit skips the whole step. It never uses --no-verify. A folder name starting with - needs --.
+# The installer also records a base in .claude/harness-base/ (a copy of the template CLAUDE.md and manifest.sha256, the
+# sha256 of each template file it wrote under .claude/, .github/scripts/ and ci.yml). It is committed with the other files.
 # --upgrade brings a set-up project up to the current template. Run it in your own terminal, not inside Claude Code
-# (the plan gate refuses edits to .claude/). It replaces the template files under .claude/ and .github/scripts/ and
-# .github/workflows/ci.yml when they differ, after copying the old versions to .harness-backup/<timestamp>/. Files that are not in
-# the template are never touched. Other template files (docs/ and so on) are copied only when missing. CLAUDE.md
-# is kept whole: missing rules and sections are appended, nothing is edited or removed, the Project section is not touched.
-# In a git repo it refuses while a file it would change has uncommitted edits, and commits only what it changed.
+# (the plan gate refuses edits to .claude/). It uses the base to tell your edits from old template text. Files under
+# .claude/, .github/scripts/ and .github/workflows/ci.yml: equal to the new template, unchanged; equal to the base, so you
+# never edited them, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest), kept, with the
+# new version in <backup>/incoming/; removed by you, left out. Files new to the template are added. Other template files (docs/
+# and so on) are copied only when missing. Files that are not in the template are never touched. Writes go through a temp file and mv.
+# CLAUDE.md is merged line by line against the base: only lines new in the template since the base are added, never edited or
+# removed. With no base (installed before it existed) CLAUDE.md is not changed: the template is saved as CLAUDE.harness.md to
+# compare by hand, files that differ are replaced with a backup as before, and the base is created for next time.
+# The stack comes from the "- Stack:" line in the Project section, and file detection only when that line is missing.
+# In a git repo it refuses while a file it would change has uncommitted edits (or git cannot say), keeps .harness-backup/
+# out of git through .git/info/exclude, and commits only what it changed (the secret scan runs again after the question).
 set -eu
 
 SRC="$(cd "$(dirname "$0")" && pwd)/template"
@@ -174,14 +182,20 @@ up_plan() {
     else unchanged=$((unchanged+1)); fi
   done < <(find "$SRC" -type f -print0)
 }
-# In a git repo, refuses while a file the upgrade would replace or merge (or CLAUDE.md) has uncommitted changes.
+# In a git repo, refuses while a file the upgrade would replace or merge has uncommitted changes (CLAUDE.md only when it will
+# change). Untracked files do not block: they are backed up. If git itself cannot answer, it refuses.
 up_dirty() {
-  [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || return 0
-  local out; local -a paths=("${rep[@]+"${rep[@]}"}")
-  [ "$claude_new" = 0 ] || paths+=(CLAUDE.md)  # CLAUDE.md only when it will change
-  [ "${#paths[@]}" -gt 0 ] || return 0         # no paths would mean the whole tree
+  local out all
+  if [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    [ ! -e "$TARGET/.git" ] || { echo "Could not read the git status of this project (it has a .git but git cannot use it). Fix that or move .git away, then run --upgrade again. Nothing was changed." >&2; exit 1; }
+    return 0
+  fi
+  local -a paths=("${rep[@]+"${rep[@]}"}")
+  [ "$claude_new" = 0 ] || paths+=(CLAUDE.md)
+  [ "${#paths[@]}" -gt 0 ] || return 0  # no paths would mean the whole tree
   litarr "${paths[@]}"
-  out="$(g status --porcelain -- "${LIT[@]}" 2>/dev/null)"
+  all="$(g status --porcelain -- "${LIT[@]}" 2>&1)" || { echo "Could not read the git status. Nothing was changed. Git said: $all" >&2; exit 1; }
+  out="$(printf '%s\n' "$all" | grep -v '^?? ' || true)"
   [ -z "$out" ] || { echo "These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run --upgrade again. Nothing was changed:" >&2; printf '%s\n' "$out" >&2; exit 1; }
 }
 # Three-way merge of CLAUDE.md, line by line, never removing or editing an owner line. A template line is added only when
@@ -260,6 +274,26 @@ up_no_base_claude() {
   if ( set -C; cat "$SRC/CLAUDE.md" > "$TARGET/CLAUDE.harness.md" ) 2>/dev/null; then echo "  wrote CLAUDE.harness.md (the new template). Delete it when you have merged what you want. It is not committed."
   else echo "  CLAUDE.harness.md already exists, so it was left as it is."; fi
 }
+# The quoted entries of the "deny" list in a settings file. Grep level, not a JSON parser: it reads from "deny" to the next "]".
+deny_entries() {
+  awk '
+    { line = $0 }
+    !inb && /"deny"[ \t]*:/ { inb = 1; sub(/.*"deny"[ \t]*:/, "", line) }
+    inb {
+      end = index(line, "]"); body = (end ? substr(line, 1, end - 1) : line)
+      while (match(body, /"([^"\\]|\\.)*"/)) { print substr(body, RSTART + 1, RLENGTH - 2); body = substr(body, RSTART + RLENGTH) }
+      if (end) inb = 0
+    }' "$1"
+}
+# Run before anything is written: the owner's deny rules that the new template does not have, when settings.json is replaced or kept.
+up_deny() {
+  local rel=.claude/settings.json q hit=0
+  deny_extra=""
+  for q in "${rep[@]+"${rep[@]}"}"; do [ "$q" != "$rel" ] || hit=1; done
+  for q in "${keep_ed[@]+"${keep_ed[@]}"}"; do [ "$q" != "$rel" ] || hit=1; done
+  [ "$hit" = 1 ] || return 0
+  deny_extra="$(deny_entries "$TARGET/$rel" | grep -vxF -f <(deny_entries "$SRC/$rel") || true)"
+}
 # Copies each file that will change to .harness-backup/<timestamp>/<path> before anything is replaced, and the incoming
 # template version of each file the owner edited (kept) to <backup>/incoming/<path>.
 up_backup() {
@@ -274,6 +308,21 @@ up_backup() {
   for rel in "${upg[@]+"${upg[@]}"}"; do mkdir -p "$backup/$(dirname "$rel")"; cp -p "$TARGET/$rel" "$backup/$rel"; done
   for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do mkdir -p "$backup/incoming/$(dirname "$rel")"; cp "$SRC/$rel" "$backup/incoming/$rel"; done
   echo "Backup of the old versions: $backup"
+  up_exclude
+}
+# In a git repo the backups are kept out of git: an entry in info/exclude (not the owner's .gitignore) and a .gitignore inside.
+up_exclude() {
+  local ex
+  [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || return 0
+  ex="$(g rev-parse --git-path info/exclude 2>/dev/null)" || return 0
+  case "$ex" in /*) ;; *) ex="$TARGET/$ex" ;; esac
+  if ! grep -qxF '.harness-backup/' "$ex" 2>/dev/null; then
+    mkdir -p "$(dirname "$ex")" 2>/dev/null || return 0
+    { [ ! -s "$ex" ] || [ -z "$(tail -c1 "$ex")" ] || printf '\n'; printf '.harness-backup/\n'; } >> "$ex" 2>/dev/null || return 0
+    echo "Added .harness-backup/ to $ex so git ignores the backups."
+  fi
+  if [ ! -e "$TARGET/.harness-backup/.gitignore" ] && [ ! -L "$TARGET/.harness-backup/.gitignore" ]; then printf '*\n' > "$TARGET/.harness-backup/.gitignore"; fi
+  backup_ignored=1
 }
 up_apply() {
   local rel
@@ -309,8 +358,14 @@ up_report() {
     else echo "Files replaced because they differed from the new template (no base was recorded, so your edits cannot be told apart). If you edited any of these on purpose, your copy is in $backup:"; fi
     for rel in "${rep_done[@]}"; do echo "  $rel"; done
   fi
+  if [ -n "$deny_extra" ]; then
+    echo "Warning: .claude/settings.json has deny rules that the new template does not have (a replaced file loses them, a kept file keeps them):"
+    printf '%s\n' "$deny_extra" | while IFS= read -r line; do echo "    $line"; done
+    echo "  Your copy is in $backup/.claude/settings.json if it was replaced. If it was kept, the new version is in $backup/incoming/.claude/settings.json. Check the rules still say what you want."
+  fi
   if [ "${#keep_ed[@]}" -gt 0 ]; then echo "Kept because you changed them. Compare each with the new version in $backup/incoming/ when you want the template's changes."; fi
-  if [ -n "$backup" ]; then echo "The backup folder is not committed. Delete it when you no longer need it, or add .harness-backup/ to your .gitignore."; fi
+  if [ "$backup_ignored" = 1 ]; then echo "The backup folder is ignored by git and never committed. Delete it when you no longer need it."
+  elif [ -n "$backup" ]; then echo "The backup folder is not committed. Delete it when you no longer need it, or add .harness-backup/ to your .gitignore."; fi
   if [ -d "$TARGET/.claude" ]; then
     while IFS= read -r -d '' f; do case "${f#"$TARGET"/}" in .claude/harness-base/*) continue ;; esac; [ -e "$SRC/${f#"$TARGET"/}" ] || n=$((n+1)); done < <(find "$TARGET/.claude" ! -type d -print0)
     [ "$n" -eq 0 ] || echo "Note: $n files in .claude/ are not part of the template. They were left alone."
@@ -332,7 +387,7 @@ upgrade_run() {
   if [ -f "$TARGET/$base_rel/manifest.sha256" ] && [ -f "$TARGET/$base_rel/CLAUDE.md" ] && [ ! -L "$TARGET/$base_rel/manifest.sha256" ] && ! parent_is_link "$base_rel/manifest.sha256"; then
     if [ -n "$hasher" ]; then base_present=1; else echo "No sha256sum or shasum found, so the recorded base is ignored."; fi
   fi
-  up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty
+  up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty; up_deny
   upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
   applying=1; up_backup; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
   if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ]; then up_changed=1; up_report
@@ -340,7 +395,7 @@ upgrade_run() {
 }
 
 # --- Copy without overwriting ---
-copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; keep_ed=(); left_out=(); rep_done=(); add_done=(); base_present=0
+copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); left_out=(); rep_done=(); add_done=(); base_present=0
 if [ "$upgrade" = 1 ]; then upgrade_run; else
 while IFS= read -r -d '' f; do
   rel="${f#"$SRC"/}"
@@ -461,10 +516,8 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
     else files+=("$p"); fi
   done
   secret_re='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
-  hit=""
-  for p in "${files[@]+"${files[@]}"}"; do
-    if grep -Eq -- "$secret_re" "$TARGET/$p" 2>/dev/null; then hit="$p"; break; fi
-  done
+  secret_hit() { local q; for q in "${files[@]+"${files[@]}"}"; do if grep -Eq -- "$secret_re" "$TARGET/$q" 2>/dev/null; then echo "$q"; return 0; fi; done; return 1; }
+  hit="$(secret_hit || true)"
   if [ "${#files[@]}" -eq 0 ]; then :
   elif [ -n "$hit" ]; then
     commit_msg="Did not commit: $hit looks like it holds a secret. Check it, then commit by hand."
@@ -479,6 +532,8 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
         case "$ans" in ""|[Yy]|[Yy][Ee][Ss]) go=1 ;; esac
       fi
     fi
+    # A file may have been edited while the prompt waited: scan again before anything is added.
+    if [ "$go" = 1 ] && hit="$(secret_hit)"; then go=0; commit_msg="Did not commit: $hit looks like it holds a secret. Check it, then commit by hand."; fi
     if [ "$go" = 1 ]; then
       ok=1; made=0; done_files=(); extra=""; err=""; prefix="$(g rev-parse --show-prefix 2>/dev/null)"
       ordered=()

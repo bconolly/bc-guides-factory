@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Tests for install.sh. Run: bash tests/install_test.sh
+# Needs GNU tools: the tests use GNU sed -i (on macOS install gsed, or change each sed -i to sed -i ''), and sha256sum.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
@@ -343,7 +344,7 @@ check "a symlinked .harness-backup stops the upgrade before anything changes" "[
 d=$(new); echo '{"name":"x"}' > "$d/package.json"; printf 'Web\nSite\n\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; echo stale > "$d/.claude/agents/developer.md"; rm -rf "$d/.claude/harness-base"
 out=$(up "$d")
 check "Node stack: the agents are upgraded but ci.yml and rust-toolchain are not created" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ ! -e $d/.github/workflows/ci.yml ] && [ ! -e $d/rust-toolchain.toml ]"
-echo "my ci" > "$d/.github/workflows/ci.yml" 2>/dev/null || { mkdir -p "$d/.github/workflows"; echo "my ci" > "$d/.github/workflows/ci.yml"; }
+mkdir -p "$d/.github/workflows"; echo "my ci" > "$d/.github/workflows/ci.yml"
 up "$d" >/dev/null
 check "Node stack: an existing ci.yml is not touched" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'my ci' ]"
 d=$(new); old_install "$d"; echo "old ci" > "$d/.github/workflows/ci.yml"; echo "old script" > "$d/.github/scripts/check-commit-size.sh"
@@ -545,5 +546,35 @@ d=$(new); old_install "$d"; echo "my own" > "$d/CLAUDE.harness.md"; out=$(up "$d
 check "no base: an existing CLAUDE.harness.md is not overwritten, and that is said" "[ \"\$(cat $d/CLAUDE.harness.md)\" = 'my own' ] && printf '%s' \"\$out\" | grep -q 'CLAUDE.harness.md already exists'"
 d=$(old_repo); out=$(upc "$d")
 check "no base: CLAUDE.harness.md is not committed, the base files are" "git -C $d status --porcelain | grep -q '^?? CLAUDE.harness.md\$' && ! git -C $d ls-files | grep -q CLAUDE.harness.md && git -C $d ls-files | grep -q '^$BASEDIR/manifest.sha256\$'"
+
+# --- Upgrade: git hardening ---
+d=$(base_repo); age "$d" .claude/agents/developer.md stale; git -C "$d" commit -qam stale; echo garbage > "$d/.git/HEAD"
+out=$(upc "$d"); rc=$?
+check "git: when git status itself fails the upgrade refuses and changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
+d=$(old_repo); git -C "$d" rm -q --cached .claude/agents/developer.md; git -C "$d" commit -qm untrack; echo stale > "$d/.claude/agents/developer.md"
+out=$(upc "$d"); rc=$?; b=$(backup_of "$d")
+check "git: an untracked harness file does not block, it is backed up and replaced" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ \"\$(cat $b/.claude/agents/developer.md)\" = stale ]"
+d=$(old_repo); echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo "git ignore me" > "$d/.git/info/exclude"
+out=$(upc "$d"); ex=$(git -C "$d" rev-parse --git-path info/exclude); case "$ex" in /*) ;; *) ex="$d/$ex" ;; esac; out2=$(upc "$d")
+check "git: .harness-backup/ goes into info/exclude once, with a .gitignore inside, and is said" "[ \"\$(grep -cx '.harness-backup/' $ex)\" = 1 ] && grep -q 'git ignore me' $ex && printf '%s' \"\$out\" | grep -q 'info/exclude' && [ \"\$(cat $d/.harness-backup/.gitignore)\" = '*' ] && ! git -C $d status --porcelain | grep -q harness-backup && [ -z \"\$(git -C $d status --porcelain | grep -v CLAUDE.harness.md)\" ]"
+r=$(repo); mkdir -p "$r/pkg/app"; printf "$UPANS" | bash "$ROOT/install.sh" --commit "$r/pkg/app" >/dev/null 2>&1; git -C "$r" rm -rqf pkg/app/.claude/harness-base; git -C "$r" commit -qm strip
+echo stale > "$r/pkg/app/.claude/agents/developer.md"; git -C "$r" commit -qam stale; echo mine > "$r/mine.txt"; BASE=$(git -C "$r" rev-parse HEAD)
+out=$(upc "$r/pkg/app"); rc=$?
+check "git: a target below the top of the repo upgrades and commits under its own prefix" "[ $rc -eq 0 ] && git -C $r diff --name-only $BASE HEAD | grep -q '^pkg/app/.claude/agents/developer.md\$' && git -C $r diff --name-only $BASE HEAD | grep -q '^pkg/app/.claude/harness-base/manifest.sha256\$' && ! git -C $r diff --name-only $BASE HEAD | grep -q mine.txt && printf '%s' \"\$out\" | grep -q '^Committed'"
+d=$(old_repo); echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; c0=$(git -C "$d" rev-list --count HEAD); of=$(mktemp)
+{ for i in $(seq 1 100); do grep -q '^Upgrade: ' "$of" && break; sleep 0.1; done; sleep 1; echo "token ghp_abcdefghijklmnopqrstuvwxyz0123456789AB" >> "$d/.claude/agents/developer.md"; echo; } | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$d" > "$of" 2>&1
+check "git: a file edited while the commit prompt waited is scanned again, and nothing is committed" "grep -q 'looks like it holds a secret' $of && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ] && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
+
+# --- Upgrade: a replaced or kept settings.json that has deny rules the template lacks ---
+DENYJSON='{"permissions":{"deny":[
+  "Read(.env)",
+  "Bash(rm -rf *)"
+]}}'
+d=$(new); base_install "$d"; age "$d" .claude/settings.json "$DENYJSON"; out=$(up "$d"); b=$(backup_of "$d")
+check "deny: a replaced settings.json with a deny rule the template lacks gets a warning naming the file and the backup" "printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json has deny rules' && printf '%s' \"\$out\" | grep -qF 'Bash(rm -rf *)' && printf '%s' \"\$out\" | grep -qF '$b/.claude/settings.json' && ! printf '%s' \"\$out\" | grep -qF 'Read(.env)\"'"
+d=$(new); base_install "$d"; printf '%s\n' "$DENYJSON" > "$d/.claude/settings.json"; out=$(up "$d"); b=$(backup_of "$d")
+check "deny: a kept settings.json gets the warning too" "grep -qF 'Bash(rm -rf *)' $d/.claude/settings.json && printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json has deny rules' && printf '%s' \"\$out\" | grep -qF '$b/incoming/.claude/settings.json'"
+d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Read(.env)"]}}'; out=$(up "$d")
+check "deny: no warning when every deny rule is in the new template" "cmp -s $ROOT/template/.claude/settings.json $d/.claude/settings.json && ! printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json'"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
