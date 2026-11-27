@@ -657,7 +657,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $big = 0
   foreach ($c in @(G $d @('rev-list', '--no-merges', "$b2..HEAD"))) {
     $tot = 0
-    foreach ($ln in @(G $d @('show', '--numstat', '--format=', "$c"))) { if ("$ln" -match '^(\d+)\s+(\d+)') { $tot += [int]$Matches[1] + [int]$Matches[2] } }
+    foreach ($ln in @(G $d @('show', '--numstat', '--format=', "$c"))) { if (("$ln" -match '^(\d+)\s+(\d+)\s+(.*)$') -and ($Matches[3] -notlike '.claude/skills/security-audit/*')) { $tot += [int]$Matches[1] + [int]$Matches[2] } }  # CI leaves the vendored security-audit skill out of the count
     if ($tot -gt 400) { $big++ }
   }
   $n = [int]("$(G $d @('rev-list', '--count', "$b2..HEAD"))".Trim())
@@ -681,7 +681,10 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'git: an untracked harness file does not block, it is backed up and replaced' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'stale'))
   $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put (ExcludeOf $d) "git ignore me`n"
   $r = UpC $d; $ex = ExcludeOf $d; $r2 = UpC $d
-  Check 'git: .harness-backup/ goes into info/exclude once, with a .gitignore inside, and is said' ((@([IO.File]::ReadAllLines($ex) | Where-Object { $_ -ceq '.harness-backup/' }).Count -eq 1) -and ((Txt $ex) -match 'git ignore me') -and ($r.Out -match 'info/exclude') -and ((Txt "$d/.harness-backup/.gitignore").Trim() -ceq '*') -and (@(Porc $d | Where-Object { ($_ -match 'harness-backup') -or ($_ -match 'CLAUDE\.harness\.md') }).Count -eq 0))
+  Check 'git: .harness-backup/ goes into info/exclude once' ((@([IO.File]::ReadAllLines($ex) | Where-Object { $_ -ceq '.harness-backup/' }).Count -eq 1) -and ((Txt $ex) -match 'git ignore me'))
+  Check 'git: adding .harness-backup/ to info/exclude is said' ($r.Out -match 'info/exclude')
+  Check 'git: .harness-backup/ has a .gitignore inside' ((Test-Path "$d/.harness-backup/.gitignore") -and ((Txt "$d/.harness-backup/.gitignore").Trim() -ceq '*'))
+  Check 'git: the backup folder and CLAUDE.harness.md do not show in git status' (@(Porc $d | Where-Object { ($_ -match 'harness-backup') -or ($_ -match 'CLAUDE\.harness\.md') }).Count -eq 0)
   # A CRLF info/exclude (Windows editors) that already lists the folder is not appended to again
   $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put (ExcludeOf $d) ".harness-backup/`r`n"; $r = UpC $d
   Check 'git: a CRLF info/exclude that already has .harness-backup/ is not given a second entry' (@([IO.File]::ReadAllLines((ExcludeOf $d)) | Where-Object { $_.TrimEnd("`r") -ceq '.harness-backup/' }).Count -eq 1)
