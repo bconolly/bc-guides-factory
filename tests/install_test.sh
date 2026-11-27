@@ -673,7 +673,7 @@ check "git: with --no-commit staged changes do not matter" "[ $rc -eq 0 ] && cmp
 d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; age "$d" .claude/hooks/plan-gate.sh "old gate"; both "$d" "/^$PROPLINE/d"; chmod 640 "$d/CLAUDE.md"
 w=$(new); printf '#!/bin/sh\necho "$2" >> %s/log\nexec %s "$@"\n' "$w" "$(command -v mv)" > "$w/mv"; chmod +x "$w/mv"
 env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null >/dev/null 2>&1
-check "temp files: every temp name has a random part after the process id" "[ \"\$(grep -c 'harness-tmp\\.[0-9]*\\.[0-9][0-9]*\$' $w/log)\" -ge 3 ] && ! grep -q 'harness-tmp\\.[0-9]*\$' $w/log"
+check "temp files: every temp name (mktemp, beside the target) has 8 random characters" "[ \"\$(grep -c 'harness-tmp\\.[A-Za-z0-9]\\{8\\}\$' $w/log)\" -ge 3 ] && ! grep -q 'harness-tmp\\.[A-Za-z0-9]\\{0,7\\}\$' $w/log"
 check "temp files: a replaced hook has the template's mode and CLAUDE.md keeps its own" "[ \"\$(stat -c %a $d/.claude/hooks/plan-gate.sh)\" = \"\$(stat -c %a $ROOT/template/.claude/hooks/plan-gate.sh)\" ] && [ \"\$(stat -c %a $d/CLAUDE.md)\" = 640 ] && grep -q '^$PROPLINE' $d/CLAUDE.md"
 # f. CLAUDE.md changed after the merge was computed: refused, not overwritten
 d=$(new); base_install "$d"; both "$d" "/^$PROPLINE/d"
@@ -732,5 +732,53 @@ check "kept: the line says differs from the recorded base, not that the owner ch
 check "kept: a hook, settings.json and an agent also say how many lines differ" "printf '%s' \"\$out\" | grep -qF 'kept .claude/hooks/plan-gate.sh (differs from the recorded base) ($nh lines differ), new version in $b/incoming/.claude/hooks/plan-gate.sh' && printf '%s' \"\$out\" | grep -qF 'kept .claude/settings.json (differs from the recorded base) ($ns lines differ)' && printf '%s' \"\$out\" | grep -qF 'kept .claude/agents/developer.md (differs from the recorded base) ($na lines differ)'"
 check "kept: another file gets no line count" "printf '%s' \"\$out\" | grep -qF 'kept .github/scripts/check-commit-size.sh (differs from the recorded base), new version in' && [ \"\$(printf '%s' \"\$out\" | grep -c 'lines differ')\" = 3 ]"
 check "kept: the closing note says they differ from the recorded base" "printf '%s' \"\$out\" | grep -q '^Kept because they differ from the recorded base' && ! printf '%s' \"\$out\" | grep -q 'Kept because you changed'"
+
+# --- Review turn 4: reword pairing keys, fences, base checks, stack word match, hardening ---
+tmpl "s|^$OLDC\$|$NEWC|"
+# 1. an owner line with trailing spaces is still the unchanged copy: replaced in place, once, with a note
+d=$(new); base_install "$d"; sed -i "s|^$OLDC\$|$OLDC  |" "$d/CLAUDE.md"; n0=$(grep -nF -- "$OLDC" "$d/CLAUDE.md" | head -1 | cut -d: -f1)
+out=$(upg "$d"); rc=$?
+check "reword: an owner line with trailing spaces is replaced in place by the reworded line, nothing duplicated, note printed" "[ $rc -eq 0 ] && [ \"\$(lineno $d/CLAUDE.md '$NEWC')\" = $n0 ] && ! grep -qF -- '$OLDC' $d/CLAUDE.md && [ \"\$(grep -cF -- '$NEWC' $d/CLAUDE.md)\" = 1 ] && printf '%s' \"\$out\" | grep -qF 'replaced your unchanged line'"
+# 2. the owner moved the old rule to another section: still noted, with the section
+d=$(new); base_install "$d"; grep -vxF -- "$OLDC" "$d/CLAUDE.md" | sed 's|^- Never add a dependency.*|&\n'"$OLDC"'|' > "$d/c.new"; cp "$d/c.new" "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
+out=$(upg "$d"); rc=$?
+check "reword: an old rule the owner moved to another section is noted with that section, and kept" "[ $rc -eq 0 ] && subseq $d/claude.orig $d/CLAUDE.md && printf '%s' \"\$out\" | grep -qF 'the template no longer has: $OLDC (you still have it in ## Never' && [ \"\$(grep -cxF -- '$NEWC' $d/CLAUDE.md)\" = 1 ]"
+# 3. a quoted copy inside a code fence is not the owner's rule: fence untouched, new rule added outside
+d=$(new); base_install "$d"; sed -i "s|^$OLDC\$|\`\`\`\n$OLDC\n\`\`\`|" "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
+out=$(upg "$d"); rc=$?
+nf=$(awk -v o="$OLDC" '/^```/ { f = !f; next } f && $0 == o { c++ } END { print c + 0 }' "$d/CLAUDE.md"); nn=$(awk -v o="$NEWC" '/^```/ { f = !f; next } !f && $0 == o { c++ } END { print c + 0 }' "$d/CLAUDE.md")
+check "reword: a line quoted in a code fence is never rewritten, and the new rule is added outside the fence" "[ $rc -eq 0 ] && subseq $d/claude.orig $d/CLAUDE.md && [ $nf = 1 ] && [ $nn = 1 ] && [ \"\$(grep -cF -- '$NEWC' $d/CLAUDE.md)\" = 1 ]"
+# 4. a base with no heading outside a fence counts as no base
+d=$(new); base_install "$d"; cp "$d/CLAUDE.md" "$d/claude.orig"; printf '  \n\t\n' > "$d/$BASEDIR/CLAUDE.md"; out=$(up "$d"); rc=$?
+check "base: a whitespace-only base CLAUDE.md counts as no base: CLAUDE.md untouched, template saved beside it" "[ $rc -eq 0 ] && cmp -s $d/claude.orig $d/CLAUDE.md && printf '%s' \"\$out\" | grep -q 'has no recorded base' && [ -f $d/CLAUDE.harness.md ]"
+d=$(new); base_install "$d"; printf 'no headings here\n```\n## only in a fence\n```\n' > "$d/$BASEDIR/CLAUDE.md"; out=$(up "$d")
+check "base: a base with no ## line outside a fence counts as no base" "printf '%s' \"\$out\" | grep -q 'has no recorded base' && [ -f $d/CLAUDE.harness.md ]"
+# 7. the no-base wording says what the new base means
+d=$(new); old_install "$d"; out=$(up "$d")
+check "no base: the message and the closing note say the base is recorded from the new template, so unmerged lines count as removed" "printf '%s' \"\$out\" | grep '^CLAUDE.md has no recorded base' | grep -q 'recorded from the new template' && printf '%s' \"\$out\" | grep '^CLAUDE.md has no recorded base' | grep -q 'count as removed' && printf '%s' \"\$out\" | grep '^The base is now recorded' | grep -q 'from the new template' && printf '%s' \"\$out\" | grep '^The base is now recorded' | grep -q 'count as removed by you'"
+# 8. Stack Rust detection matches the word
+d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Trustless Go/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"; out=$(up "$d")
+check "stack: a word that merely contains rust (Trustless) is not Rust" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'skipped .github/workflows/ci.yml (Rust only)'"
+d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: rust\/Workers/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
+check "stack: rust as a word (lower case, next to a slash) is Rust" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+# S1. the temp file is made by mktemp beside the target and must be a plain file
+d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; echo secret > "$d/victim.txt"
+w=$(new); printf '#!/bin/sh\ncase "$1" in *.harness-tmp.*) t="${1%%XXXXXXXX}swapped"; ln -s %s/victim.txt "$t"; echo "$t" ;; *) exec %s "$@" ;; esac\n' "$d" "$(command -v mktemp)" > "$w/mktemp"; chmod +x "$w/mktemp"
+out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
+check "temp: a link where mktemp's file should be is refused, and nothing is written through it" "[ $rc -eq 1 ] && [ \"\$(cat $d/victim.txt)\" = secret ] && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'old developer' ]"
+# S2. a path with a backslash (awk -v would mangle it) still gets the owner-line check
+d="$(new)/a\\tb"; mkdir -p "$d"; base_install "$d"; both "$d" "/^$PROPLINE/d"; cp "$d/CLAUDE.md" "$d/claude.orig"
+w=$(new); printf '#!/bin/sh\ncase "$*" in *bset*) /usr/bin/awk "$@" | sed 5d ;; *) exec /usr/bin/awk "$@" ;; esac\n' > "$w/awk"; chmod +x "$w/awk"
+out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
+check "owner_kept: the file paths are not mangled (backslash in the folder name): a lossy merge is still refused" "[ $rc -eq 1 ] && cmp -s '$d/claude.orig' '$d/CLAUDE.md' && printf '%s' \"\$out\" | grep -q 'would have lost some of your lines'"
+# S3. the Stack value is printed without control characters
+d=$(new); base_install "$d"; sed -i "s/^- Stack: .*/- Stack: Go${ESC}[31mred/" "$d/CLAUDE.md"; out=$(up "$d")
+check "stack: a control character in the recorded Stack line is not printed" "printf '%s' \"\$out\" | grep -q 'Stack: Go' && ! printf '%s' \"\$out\" | grep -q \"$ESC\""
+# S4. in a git repo only a committed base is trusted
+d=$(base_repo); echo "- edited" >> "$d/$BASEDIR/CLAUDE.md"; out=$(upc "$d"); rc=$?
+check "git: a base that differs from HEAD stops the upgrade and the message names the folder" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF '$BASEDIR' && printf '%s' \"\$out\" | grep -q 'Nothing was changed' && [ ! -e $d/.harness-backup ]"
+d=$(repo); printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; echo stale > "$d/.claude/agents/developer.md"
+out=$(up "$d"); rc=$?
+check "git: an untracked base stops the upgrade the same way" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF '$BASEDIR' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ]"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

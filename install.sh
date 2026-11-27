@@ -79,6 +79,8 @@ found=""
 [ -d "$TARGET/web" ] && found="$found web/"
 [ -f "$TARGET/wrangler.toml" ] && found="$found wrangler.toml"
 [ -d "$TARGET/.github/workflows" ] && found="$found CI"
+# Text that came from a file is printed without control characters (no escape sequences reach the terminal). Newlines stay.
+clean() { tr -d '\000-\011\013-\037\177'; }
 # An upgrade trusts the "- Stack:" line the owner confirmed in the Project section (outside code fences) over file detection.
 stack_src=""
 if [ "$upgrade" = 1 ]; then
@@ -88,7 +90,7 @@ if [ "$upgrade" = 1 ]; then
     !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1; next }
     !f && insec && /^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' "$TARGET/CLAUDE.md")"
   if [ -n "$rec" ]; then
-    stack="$rec"; [ "$(printf '%s' "$stack" | tr 'A-Z' 'a-z')" != rust ] || stack=Rust
+    stack="$(printf '%s' "$rec" | clean)"; [ "$(printf '%s' "$stack" | tr 'A-Z' 'a-z')" != rust ] || stack=Rust
     stack_src=" (from the Project section of CLAUDE.md)"
   fi
 fi
@@ -126,8 +128,6 @@ if command -v sha256sum >/dev/null 2>&1; then hasher="sha256sum"
 elif command -v shasum >/dev/null 2>&1; then hasher="shasum -a 256"
 else hasher=""; fi
 hash_of() { $hasher < "$1" | cut -d' ' -f1; }
-# Text that came from a file is printed without control characters (no escape sequences reach the terminal). Newlines stay.
-clean() { tr -d '\000-\011\013-\037\177'; }
 # The hash the manifest recorded for a path (empty when there is none).
 mf_hash() { awk -v r="$1" '{ sub(/\r$/, "") } length($0) > 66 && substr($0, 67) == r { print substr($0, 1, 64); exit }' "$TARGET/$base_rel/manifest.sha256" 2>/dev/null || true; }
 # The mode of file $1 as octal digits, masked with the octal $2 (755 for a template file, so no group or other write bit).
@@ -135,13 +135,14 @@ file_mode() {
   local m; m="$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null)" || m=""
   case "$m" in [0-7][0-7][0-7]|[0-7][0-7][0-7][0-7]) printf '%o' $(( 8#$m & 8#$2 )) ;; *) if [ -x "$1" ]; then echo 755; else echo 644; fi ;; esac
 }
-# Makes a temp file beside $2 (a random name, created exclusively so nothing already there is followed or reused), fills it
+# Makes a temp file beside $2 (mktemp: a random name, created exclusively, so nothing already there is followed or reused; it must be a plain file), fills it
 # from $1 and gives it the mode of $3 (masked by $4). The caller moves it into place with mv -f and clears cur_tmp.
 cur_tmp=""
 stage_tmp() {
-  local t="$2.harness-tmp.$$.$RANDOM$RANDOM"
-  ( set -C; : > "$t" ) 2>/dev/null || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
+  local t
+  t="$(mktemp "$2.harness-tmp.XXXXXXXX" 2>/dev/null)" || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
   cur_tmp="$t"
+  [ -f "$t" ] && [ ! -L "$t" ] || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
   cat "$1" > "$t" && chmod "$(file_mode "$3" "$4")" "$t" || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
 }
 # Writes a copy of $1 to $TARGET/$2 through a temp file in the same folder and mv -f, so a link swapped in meanwhile is replaced, not written through.
@@ -173,15 +174,18 @@ write_base() {
   rm -f "$m"
 }
 
-# True when the recorded base can be trusted: both files are real, non-empty files and no link is in the way.
+# True when the recorded base can be trusted: both files are real, non-empty files, no link is in the way, and the base CLAUDE.md has a heading.
 base_ok() {
   local m="$TARGET/$base_rel/manifest.sha256" c="$TARGET/$base_rel/CLAUDE.md"
-  [ -f "$m" ] && [ -s "$c" ] && [ -f "$c" ] && [ ! -L "$m" ] && [ ! -L "$c" ] && ! parent_is_link "$base_rel/manifest.sha256"
+  [ -f "$m" ] && [ -s "$c" ] && [ -f "$c" ] && [ ! -L "$m" ] && [ ! -L "$c" ] && ! parent_is_link "$base_rel/manifest.sha256" || return 1
+  # A base with no "## " line outside a code fence (blank, or just text) is no base either.
+  awk '{ sub(/\r$/, "") } /^```/ { f = !f } !f && /^## / { found = 1 } END { exit !found }' "$c"
 }
 # True for a Rust project: the recorded Stack mentions Rust, the base recorded ci.yml, or the project's own ci.yml runs cargo.
 stack_rust() {
   local ci="$TARGET/.github/workflows/ci.yml"
-  case "$stack" in *[Rr]ust*) return 0 ;; esac
+  # Word match, so "Trustless" is not Rust. The small remaining risk: a stack like "Node (no Rust)" still counts as Rust.
+  printf '%s\n' "$stack" | grep -iqw rust && return 0
   [ "$base_present" = 1 ] && [ -n "$(mf_hash .github/workflows/ci.yml)" ] && return 0
   [ -f "$ci" ] && [ ! -L "$ci" ] && grep -q cargo "$ci" 2>/dev/null
 }
@@ -217,7 +221,7 @@ up_plan() {
   done < <(find "$SRC" -type f -print0)
 }
 # In a git repo, refuses while a file the upgrade would replace or merge has uncommitted changes (CLAUDE.md only when it will
-# change). Untracked files do not block: they are backed up. If git itself cannot answer, it refuses.
+# change), or the recorded base is not committed as it is. Untracked files do not block: they are backed up. If git itself cannot answer, it refuses.
 up_dirty() {
   local out all
   if [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
@@ -227,6 +231,14 @@ up_dirty() {
   # The commit step leaves staged changes alone and does not commit then, so refuse now, before any file is written.
   if [ "$commit_mode" != no ] && ! g diff --cached --quiet 2>/dev/null; then
     echo "Did not upgrade: you have staged changes, and the installer leaves them alone. Commit or unstage them first (or use --no-commit). Nothing was changed." >&2; exit 1
+  fi
+  # Only a committed base is trusted: one that is modified, staged or not in git at all could have been planted.
+  if [ "$base_present" = 1 ]; then
+    litarr "$base_rel"
+    all="$(g status --porcelain -- "${LIT[@]}" 2>&1)" || { echo "Could not read the git status. Nothing was changed. Git said: $(printf '%s' "$all" | clean)" >&2; exit 1; }
+    if [ -n "$all" ] || ! g ls-files --error-unmatch -- "${LIT[@]}" >/dev/null 2>&1; then
+      echo "Did not upgrade: the recorded base in $base_rel/ is not committed, or differs from the last commit, so it cannot be trusted. Commit it (or restore it with git checkout) and run --upgrade again. Nothing was changed." >&2; exit 1
+    fi
   fi
   local -a paths=("${rep[@]+"${rep[@]}"}")
   [ "$claude_new" = 0 ] || paths+=(CLAUDE.md)
@@ -265,12 +277,14 @@ FILENAME == tf_name {
   if (cur) { tc[cur]++; tl[cur, tc[cur]] = l; if (l != "" && !(l in anyT)) { anyT[l] = 1; tsec[l] = th[cur] } }
   next
 }
-{ raw[++n] = $0; l = trim($0); x = $0; sub(/\r$/, "", x) }
-l ~ /^```/ { fence = !fence }
-!fence && l ~ /^## / { sec++; if (!(l in first)) first[l] = sec }
+{ raw[++n] = $0; l = trim($0) }
+{ fl = fence }
+l ~ /^```/ { fence = !fence; fl = 1 }
+!fence && l ~ /^## / { sec++; if (!(l in first)) first[l] = sec; sechead[sec] = l }
 { so[n] = sec; ind[n] = (raw[n] ~ /^[ \t]+[^ \t\r]/)
-  if (sec > 0) { pres[sec, l] = 1; if (!((sec, l) in pidx)) pidx[sec, l] = n; if (l != "") last[sec] = n
-    if (!((sec, x) in exidx)) exidx[sec, x] = n
+  if (sec > 0) { if (l != "") last[sec] = n
+    # Lines inside a code fence (and the fence lines) are quoted text, not rules: never recorded for adds or reword pairing.
+    if (!fl) { pres[sec, l] = 1; if (!((sec, l) in pidx)) pidx[sec, l] = n; if (!((sec, l) in exidx)) exidx[sec, l] = n }
     if (l != "") ol[sec, ++oc[sec]] = l } }
 AWK
 }
@@ -318,7 +332,7 @@ AWK
 # lines). Between two matched lines, the base lines the new template dropped and the new lines the owner lacks are paired
 # one to one, but only when there are the same number of each (else there is no safe pairing). A paired base line that the
 # owner still has byte for byte (apart from CR) is replaced in place by its new line. Any other dropped line stays and a
-# note says so; one that moved to another section is noted as moved.
+# note says so (naming the section when the owner moved it); one the template moved to another section is noted as moved.
 merge_awk_pair() {
   cat <<'AWK'
 function similar(a, b,   pa, pb) {
@@ -331,7 +345,12 @@ function drop_note(s, old,   q, c) {
   for (q = 1; q <= oc[s]; q++) { c = ol[s, q]; if (!(c in BS) && !(c in TS) && similar(c, old)) return 1 }
   return 0
 }
-function gap_flush(s,   q, nd, na2, ex, X, Y) {
+# The heading of another section where the owner has the (trimmed) line $2, or "".
+function elsewhere(s, old,   q) {
+  for (q = 1; q <= sec; q++) if (q != s && ((q, old) in pres)) return sechead[q]
+  return ""
+}
+function gap_flush(s,   q, nd, na2, ex, X, Y, eh) {
   nd = 0; na2 = 0
   for (q = 1; q <= ngb; q++) { X = GB[q]; if (X in TS) continue; if (X in anyT) { if ((s, X) in exidx) print "the template moved: " X " to " tsec[X] " (you still have it here)" > notef } else D[++nd] = X }
   for (q = 1; q <= ngt; q++) { Y = GT[q]; if ((Y in BS) || ((s, Y) in pres)) continue; A[++na2] = Y }
@@ -340,6 +359,8 @@ function gap_flush(s,   q, nd, na2, ex, X, Y) {
     if (nd == na2 && ex && !(ex in repl)) {
       repl[ex] = A[q]; pres[s, A[q]] = 1; pidx[s, A[q]] = ex; print ex > repf
       print "reworded in the template, replaced your unchanged line: " X " -> " A[q] > notef
+    } else if ((eh = elsewhere(s, X)) != "" && !((s, X) in exidx)) {
+      print "the template no longer has: " X " (you still have it in " eh ")" > notef
     } else if (drop_note(s, X)) print "the template no longer has: " X " (you still have it)" > notef
   }
   ngb = 0; ngt = 0
@@ -367,11 +388,14 @@ AWK
 # File $3 (optional) lists the line numbers of $1 that the merge replaced on purpose; those are not expected.
 owner_kept() {
   [ -r "$1" ] || return 1
-  awk -v of="$1" -v sf="${3:-}" '
-    BEGIN { if (sf != "") while ((getline s < sf) > 0) skip[s + 0] = 1; close(sf)
-      while ((getline l < of) > 0) { r++; if (!(r in skip)) o[++n] = l }; close(of) }
+  # Paths go in through ENVIRON (awk -v would process backslashes). A file awk cannot read fails the check, never passes it.
+  OF="$1" SF="${3:-}" awk '
+    BEGIN { of = ENVIRON["OF"]; sf = ENVIRON["SF"]
+      if (sf != "") { while ((rc = (getline s < sf)) > 0) skip[s + 0] = 1; if (rc < 0) bad = 1; close(sf) }
+      while (!bad && (rc = (getline l < of)) > 0) { r++; if (!(r in skip)) o[++n] = l }
+      if (rc < 0) bad = 1; close(of) }
     i < n && $0 == o[i + 1] { i++ }
-    END { exit !(i == n) }' "$2"
+    END { if (bad) exit 1; exit !(i == n) }' "$2"
 }
 merge_refuse() { echo "The merged CLAUDE.md would have lost some of your lines, so CLAUDE.md was not changed. Nothing else was changed either." >&2; exit 1; }
 up_merge() {
@@ -388,10 +412,11 @@ up_merge() {
 }
 # Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
 up_no_base_claude() {
-  echo "CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md)."
+  echo "CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md). The base is recorded from the new template, so template lines you do not merge by hand from CLAUDE.harness.md will count as removed by you on the next upgrade."
   if ( set -C; cat "$SRC/CLAUDE.md" > "$TARGET/CLAUDE.harness.md" ) 2>/dev/null; then echo "  wrote CLAUDE.harness.md (the new template). Delete it when you have merged what you want. It is not committed."
     git_exclude "/$(g rev-parse --show-prefix 2>/dev/null)CLAUDE.harness.md" || true
   else echo "  CLAUDE.harness.md already exists, so it was left as it is."; fi
+  echo "The base is now recorded from the new template. Template lines you do not merge by hand from CLAUDE.harness.md will count as removed by you on the next upgrade."
 }
 # The entries of the "deny" list in a settings file, without control characters. With jq when it can read the file as JSON,
 # else at grep level (not a JSON parser: it reads from "deny" to the next "]" and takes the quoted strings).
