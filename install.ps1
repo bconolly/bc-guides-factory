@@ -30,6 +30,102 @@ $claude = Join-Path $Target 'CLAUDE.md'
 function Exists($p) { try { [void][IO.File]::GetAttributes($p); $true } catch { $false } }
 function IsLink($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and (($i.LinkType -eq 'SymbolicLink') -or ($i.LinkType -eq 'Junction')) }
 $ord = [StringComparison]::Ordinal
+# The helper must not be called Git: PowerShell would call the function, not git.exe.
+$gitExe = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+function Lit($paths) { @($paths | ForEach-Object { ":(literal)$_" }) }
+# git writes progress to stderr, which would stop this script under -ErrorAction Stop in Windows PowerShell 5.1.
+function Invoke-Git([string[]]$GitArgs) {
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { $o = & $gitExe -C $Target -c core.fsmonitor=false -c core.quotepath=off @GitArgs 2>&1; $script:gitExit = $LASTEXITCODE; $o } finally { $ErrorActionPreference = $old }
+}
+# --- Base record: .claude/harness-base/ holds a copy of the template CLAUDE.md and a manifest (sha256, two spaces, path) of the
+# replace-set files as the installer last wrote them. -Upgrade uses it to tell the owner's edits from old template text.
+$baseRel = '.claude/harness-base'
+$curTmp = ''; $mf = $null
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$tmplRel = @(Get-ChildItem -LiteralPath $Src -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($Src.Length).TrimStart('\', '/') -replace '\\', '/' })
+[Array]::Sort($tmplRel, [StringComparer]::Ordinal)
+function Get-BytesSha([byte[]]$bytes) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+}
+function Get-Sha([string]$p) { Get-BytesSha ([IO.File]::ReadAllBytes($p)) }
+function RelTo([string]$p) { $p.Substring($Target.Length).TrimStart('\', '/') -replace '\\', '/' }
+function IsPlain([string]$p) { (Test-Path -LiteralPath $p -PathType Leaf) -and -not (IsLink $p) }
+function ParentIsLink([string]$rel) {
+  $par = $Target
+  foreach ($sg in ((Split-Path -Parent $rel) -split '[\\/]')) { if (-not $sg) { continue }; $par = Join-Path $par $sg; if (IsLink $par) { return $true } }
+  $false
+}
+# Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
+function InReplaceSet([string]$rel) {
+  if ($rel.StartsWith("$baseRel/", $ord)) { return $false }
+  $rel.StartsWith('.claude/', $ord) -or $rel.StartsWith('.github/scripts/', $ord) -or ($rel -ceq '.github/workflows/ci.yml')
+}
+# The hash the manifest recorded for a path (empty when there is none).
+function Get-MfHash([string]$rel) {
+  if ($null -eq $script:mf) {
+    $script:mf = New-Object 'System.Collections.Generic.Dictionary[string,string]'
+    $p = Join-Path $Target "$baseRel/manifest.sha256"
+    if (IsPlain $p) {
+      foreach ($ln in [IO.File]::ReadAllLines($p)) {
+        $ln = $ln.TrimEnd("`r")
+        if (($ln.Length -gt 66) -and -not $script:mf.ContainsKey($ln.Substring(66))) { $script:mf[$ln.Substring(66)] = $ln.Substring(0, 64) }
+      }
+    }
+  }
+  if ($script:mf.ContainsKey($rel)) { $script:mf[$rel] } else { '' }
+}
+# Temp files sit beside the file they replace, with a random name, created exclusively, then moved over it, so a link swapped in
+# meanwhile is replaced, not written through. $script:curTmp names the one in flight, for cleanup.
+function New-TmpName([string]$dest) { "$dest.harness-tmp." + [Guid]::NewGuid().ToString('N').Substring(0, 8) }
+function Move-IntoPlace([string]$tmp, [string]$dest) {
+  try {
+    if (Exists $dest) { [IO.File]::Replace($tmp, $dest, $null) } else { [IO.File]::Move($tmp, $dest) }
+  } catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; $script:curTmp = ''; throw "Could not write $(RelTo $dest)." }
+  $script:curTmp = ''
+}
+# Writes the bytes to $Target/$rel through a temp file, unless the file already holds them.
+function Put-Bytes([byte[]]$bytes, [string]$rel) {
+  $dest = Join-Path $Target $rel
+  if ((IsPlain $dest) -and ((Get-BytesSha $bytes) -ceq (Get-Sha $dest))) { return }
+  if ((IsLink $dest) -or (Test-Path -LiteralPath $dest -PathType Container) -or (ParentIsLink $rel)) { Write-Host "  skipped $rel (a symbolic link or a folder is in the way)"; return }
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+  $tmp = New-TmpName $dest; $script:curTmp = $tmp
+  $fs = [IO.File]::Open($tmp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+  try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }
+  Move-IntoPlace $tmp $dest
+  Write-Host "  wrote $rel"; $script:written += $rel
+}
+# A manifest line for each replace-set file that now equals the template (the template's hash), else the old line if there was
+# one (an owner's edited copy is never recorded). A ci.yml equal to the template is recorded whatever the stack says. Then the
+# template CLAUDE.md as the base. $manifestOnly: a plain re-run, which did not merge CLAUDE.md, so the base CLAUDE.md stays.
+function Write-Base([bool]$manifestOnly = $false) {
+  $lines = New-Object System.Collections.Generic.List[string]
+  foreach ($rel in $tmplRel) {
+    if (-not (InReplaceSet $rel)) { continue }
+    $from = Join-Path $Src $rel; $dest = Join-Path $Target $rel
+    if ((IsPlain $dest) -and ((Get-Sha $from) -ceq (Get-Sha $dest))) { $h = Get-Sha $from } else { $h = Get-MfHash $rel }
+    if ($h) { $lines.Add("$h  $rel") }
+  }
+  $arr = @($lines); [Array]::Sort($arr, [StringComparer]::Ordinal)
+  $text = if ($arr.Count -gt 0) { ($arr -join "`n") + "`n" } else { '' }
+  Put-Bytes ($utf8.GetBytes($text)) "$baseRel/manifest.sha256"
+  if (-not $manifestOnly) { Put-Bytes ([IO.File]::ReadAllBytes((Join-Path $Src 'CLAUDE.md'))) "$baseRel/CLAUDE.md" }
+}
+# True when the recorded base can be trusted: both files are real, non-empty files, no link is in the way, and the base CLAUDE.md has a heading.
+function Test-BaseOk {
+  $m = Join-Path $Target "$baseRel/manifest.sha256"; $c = Join-Path $Target "$baseRel/CLAUDE.md"
+  if (-not ((IsPlain $m) -and (IsPlain $c))) { return $false }
+  if (((Get-Item -LiteralPath $c -Force).Length -eq 0) -or (ParentIsLink "$baseRel/manifest.sha256")) { return $false }
+  # A base with no "## " line outside a code fence (blank, or just text) is no base either.
+  $fence = $false
+  foreach ($ln in [IO.File]::ReadAllLines($c)) {
+    if ($ln.StartsWith('```', $ord)) { $fence = -not $fence }
+    elseif ((-not $fence) -and $ln.StartsWith('## ', $ord)) { return $true }
+  }
+  $false
+}
 $setupDone = $false
 # Set up means: the first "## Project" section outside a code fence holds the installer's marker line.
 if (Test-Path -LiteralPath $claude -PathType Leaf) {
@@ -138,6 +234,10 @@ if ($setupDone -and -not $Reconfigure) {
     Write-Host 'Recorded answers in CLAUDE.md.'
   }
 }
+# The base record, on a first install (not when -Reconfigure just changes the answers). A plain re-run of a set-up project
+# that has a base only records the template files it just copied (the manifest), and leaves the base CLAUDE.md alone.
+if ((-not $Reconfigure) -and (-not $setupDone)) { Write-Base }
+elseif ((-not $Reconfigure) -and (Test-BaseOk)) { Write-Base $true }
 # --- Commit what the installer wrote ---
 # Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
 # 400 line limit needs. Files are grouped (agents and .github, skills, hooks and settings, the rest) and
@@ -148,13 +248,6 @@ if ($setupDone -and -not $Reconfigure) {
 # Paths get git's ":(literal)" prefix. The GIT_LITERAL_PATHSPECS variable is not used, because it would
 # stay set in the user's PowerShell session and git passes it on to the user's own hooks.
 # The helper must not be called Git: PowerShell would call the function, not git.exe.
-$gitExe = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-function Lit($paths) { @($paths | ForEach-Object { ":(literal)$_" }) }
-# git writes progress to stderr, which would stop this script under -ErrorAction Stop in Windows PowerShell 5.1.
-function Invoke-Git([string[]]$GitArgs) {
-  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  try { $o = & $gitExe -C $Target -c core.fsmonitor=false -c core.quotepath=off @GitArgs 2>&1; $script:gitExit = $LASTEXITCODE; $o } finally { $ErrorActionPreference = $old }
-}
 # Mirrors template/.github/scripts/check-commit-size.sh: lock files, the vendored security-audit skill and
 # binary files count as 0 lines. Anything else counts its lines (a new file is all additions).
 $limit = 400

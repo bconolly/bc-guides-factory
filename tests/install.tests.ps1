@@ -272,5 +272,44 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 $threw = $false; try { Install (Join-Path ([IO.Path]::GetTempPath()) 'nonexistent-xyz') } catch { $threw = $true }
 Check 'rejects missing dir' $threw
 
+# --- Base record (BC, 27/11/2026): the installer notes what it wrote, so -Upgrade can tell the owner's edits from old template text ---
+$BaseDir = '.claude/harness-base'
+$TmplDir = Join-Path $Root 'template'
+function Sha($p) { $s = [Security.Cryptography.SHA256]::Create(); $fs = [IO.File]::OpenRead($p); try { ([BitConverter]::ToString($s.ComputeHash($fs)) -replace '-', '').ToLowerInvariant() } finally { $fs.Dispose(); $s.Dispose() } }
+function Txt($p) { [IO.File]::ReadAllText($p) }
+function Put($p, $t) { [IO.File]::WriteAllText($p, $t) }
+function RelFiles($dir) { @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($dir.Length).TrimStart('\', '/') -replace '\\', '/' }) }
+$nrep = @(RelFiles $TmplDir | Where-Object { $_ -cmatch '^(\.claude/|\.github/scripts/|\.github/workflows/ci\.yml$)' }).Count
+$d = NewDir; Install $d @{ NoCommit = $true }
+$mfl = if (Test-Path "$d/$BaseDir/manifest.sha256") { @([IO.File]::ReadAllLines("$d/$BaseDir/manifest.sha256")) } else { @() }
+Check 'base: a fresh install writes the template CLAUDE.md and a manifest' ((Test-Path "$d/$BaseDir/CLAUDE.md") -and ((Sha "$d/$BaseDir/CLAUDE.md") -ceq (Sha "$TmplDir/CLAUDE.md")) -and ($mfl.Count -gt 0))
+Check 'base: the manifest has one line per replace-set file with the template hash, and not itself' (($mfl.Count -eq $nrep) -and ($mfl -ccontains ((Sha "$TmplDir/.claude/agents/developer.md") + '  .claude/agents/developer.md')) -and (@($mfl | Where-Object { $_ -cmatch '  \.github/workflows/ci\.yml$' }).Count -eq 1) -and (@($mfl | Where-Object { $_ -cmatch 'harness-base|  docs/' }).Count -eq 0))
+$d = NewDir; '{"name":"x"}' | Set-Content "$d/package.json"; New-Item -ItemType Directory "$d/.claude/agents" -Force | Out-Null; Put "$d/.claude/agents/developer.md" "custom`n"
+Install $d @{ NoCommit = $true }
+$mft = Txt "$d/$BaseDir/manifest.sha256"
+Check 'base: ci.yml is left out for Node, and a file the owner already had is not recorded' (($mft -notmatch 'ci\.yml') -and ($mft -notmatch 'agents/developer\.md') -and ($mft -match 'agents/judge\.md'))
+$d = NewDir; Install $d @{ NoCommit = $true }; Remove-Item "$d/$BaseDir" -Recurse -Force
+Install $d @{ Name = 'R'; Reconfigure = $true; NoCommit = $true }
+Check 'base: -Reconfigure alone does not write a base' (-not (Test-Path "$d/$BaseDir"))
+if (Get-Command git -ErrorAction SilentlyContinue) {
+  $d = NewRepo; Install $d @{ CommitAnswer = '' }
+  $tr = "$(G $d @('ls-files'))"
+  Check 'base: the base files are committed with the rest, nothing left over' (($tr -match 'harness-base/CLAUDE\.md') -and ($tr -match 'harness-base/manifest\.sha256') -and ("$(G $d @('status', '--porcelain'))".Trim() -eq ''))
+}
+
+# A plain re-run in a set-up project records the template files it adds, so a later -Upgrade can replace them
+$g3 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g3; Copy-Item $TmplDir (Join-Path $g3 'template') -Recurse
+Put "$g3/template/.claude/agents/extra.md" "extra v1`n"
+$d = NewDir; Install $d @{ NoCommit = $true }; $baseKept = Sha "$d/$BaseDir/CLAUDE.md"
+Put "$d/.claude/agents/mine.md" "my agent`n"; Put "$d/.claude/agents/developer.md" "my edit`n"
+$tc = Txt "$g3/template/CLAUDE.md"; Put "$g3/template/CLAUDE.md" ($tc -replace '(?m)^(- Never add a dependency[^\r\n]*)', "`$1`n- a rule from a newer template")
+& (Join-Path $g3 'install.ps1') -Target $d -NoCommit | Out-Null
+$mft = Txt "$d/$BaseDir/manifest.sha256"
+Check 'plain re-run: the new template file is copied and recorded, nothing the owner edited is recorded as the template' (((Txt "$d/.claude/agents/extra.md").Trim() -ceq 'extra v1') -and ($mft -match ((Sha "$d/.claude/agents/extra.md") + '  \.claude/agents/extra\.md')) -and ($mft -match ((Sha "$TmplDir/.claude/agents/developer.md") + '  \.claude/agents/developer\.md')) -and ($mft -notmatch 'mine\.md'))
+Check 'plain re-run: the base CLAUDE.md is not advanced, so a later upgrade still adds the new rule' ((Sha "$d/$BaseDir/CLAUDE.md") -ceq $baseKept)
+$d = NewDir; Install $d @{ NoCommit = $true }; Remove-Item "$d/$BaseDir" -Recurse -Force
+Install $d @{ NoCommit = $true }
+Check 'plain re-run: a project with no base does not get one' (-not (Test-Path "$d/$BaseDir"))
+
 "$script:pass passed, $script:fail failed"
 if ($script:fail -gt 0) { exit 1 }
