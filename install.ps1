@@ -565,6 +565,34 @@ function Get-DiffCount([string]$pa, [string]$pb) {
   }
   ($x.Count - $prev[$y.Count]) + ($y.Count - $prev[$y.Count])
 }
+# In a git repo, refuses while a file the upgrade would replace or merge has uncommitted changes (CLAUDE.md only when it will change),
+# or the recorded base is not committed as it is. Untracked files do not block: they are backed up. If git itself cannot answer, it refuses.
+function Test-UpDirty {
+  $inRepo = $false
+  if ($gitExe) { $rp = Invoke-Git @('rev-parse', '--is-inside-work-tree'); $inRepo = ($script:gitExit -eq 0) -and ("$rp".Trim() -eq 'true') }
+  if (-not $inRepo) {
+    if (Exists (Join-Path $Target '.git')) { throw 'Could not read the git status of this project (it has a .git but git cannot use it). Fix that or move .git away, then run -Upgrade again. Nothing was changed.' }
+    return
+  }
+  # The commit step leaves staged changes alone and does not commit then, so refuse now, before any file is written.
+  if (-not $NoCommit) {
+    Invoke-Git @('diff', '--cached', '--quiet') | Out-Null
+    if ($script:gitExit -ne 0) { throw 'Did not upgrade: you have staged changes, and the installer leaves them alone. Commit or unstage them first (or use -NoCommit). Nothing was changed.' }
+  }
+  # Only a committed base is trusted: one that is modified, staged or not in git at all could have been planted.
+  if ($basePresent) {
+    $st = @(Invoke-Git (@('status', '--porcelain', '--') + (Lit @($baseRel))) | ForEach-Object { "$_" })
+    if ($script:gitExit -ne 0) { throw "Could not read the git status. Nothing was changed. Git said: $(Clean ($st -join ' '))" }
+    Invoke-Git (@('ls-files', '--error-unmatch', '--') + (Lit @($baseRel))) | Out-Null
+    if (($st.Count -gt 0) -or ($script:gitExit -ne 0)) { throw "Did not upgrade: the recorded base in $baseRel/ is not committed, or differs from the last commit, so it cannot be trusted. Commit it (or restore it with git checkout) and run -Upgrade again. Nothing was changed." }
+  }
+  $paths = @($rep); if ($claudeNew) { $paths += 'CLAUDE.md' }
+  if ($paths.Count -eq 0) { return }   # no paths would mean the whole tree
+  $st = @(Invoke-Git (@('status', '--porcelain', '--') + (Lit $paths)) | ForEach-Object { "$_" })
+  if ($script:gitExit -ne 0) { throw "Could not read the git status. Nothing was changed. Git said: $(Clean ($st -join ' '))" }
+  $dirty = @($st | Where-Object { $_ -and -not $_.StartsWith('?? ', $ord) })
+  if ($dirty.Count -gt 0) { throw ("These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run -Upgrade again. Nothing was changed:`n" + ((@($dirty | ForEach-Object { Clean $_ })) -join "`n")) }
+}
 # Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
 function Write-UpNoBase {
   Write-Host 'CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md). The base is recorded from the new template, so template lines you do not merge by hand from CLAUDE.harness.md will count as removed by you on the next upgrade.'
@@ -653,6 +681,7 @@ function Invoke-Upgrade {
   $script:basePresent = Test-BaseOk   # an empty base CLAUDE.md counts as no base
   Get-UpPlan
   if ($basePresent) { Invoke-UpMerge }
+  Test-UpDirty
   Get-UpDeny
   foreach ($rel in $rep) { $upg.Add($rel) }   # paths the upgrade changed in files git may track
   if ($claudeNew) { $upg.Add('CLAUDE.md') }
@@ -769,11 +798,31 @@ elseif ((-not $Reconfigure) -and (Test-BaseOk)) { Write-Base $true }
 # Mirrors template/.github/scripts/check-commit-size.sh: lock files, the vendored security-audit skill and
 # binary files count as 0 lines. Anything else counts its lines (a new file is all additions).
 $limit = 400
+$secretRe = '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
+# The first of the files that looks like it holds a secret, or ''.
+function Find-Secret($list) {
+  foreach ($p in $list) { if (Select-String -LiteralPath (Join-Path $Target $p) -Pattern $secretRe -CaseSensitive -Quiet) { return $p } }
+  ''
+}
+# An upgrade's own paths may already be tracked: the base record and each file it replaced or merged.
+function Test-Upgraded([string]$p) { ($Upgrade -and $p.StartsWith("$baseRel/", $ord)) -or $upg.Contains($p) }
+$msgHead = 'Add BC Guides harness'; $noun = 'new'
+if ($Upgrade) { $msgHead = 'Upgrade BC Guides harness'; $noun = 'changed' }
 $lockRe = '(^|/)(Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json|bun\.lock|bun\.lockb)$'
 function Get-Weight([string]$p) {
   # CI excludes the skill by its path from the repo top, so only when the target is the repo root.
   if ((-not $prefix) -and $p -like '.claude/skills/security-audit/*') { return 0 }
   if ($p -cmatch $lockRe) { return 0 }
+  # A file already in HEAD (an upgrade changed it) counts its added and deleted lines, as CI does. Binary files print "-" and count 0.
+  Invoke-Git @('cat-file', '-e', "HEAD:./$p") | Out-Null
+  if ($script:gitExit -eq 0) {
+    $tot = 0
+    foreach ($ln in @(Invoke-Git (@('diff', '--numstat', 'HEAD', '--') + (Lit @($p))))) {
+      $nm = [regex]::Match("$ln", '^(\d+|-)\t(\d+|-)\t')
+      if ($nm.Success) { foreach ($gi in 1, 2) { if ($nm.Groups[$gi].Value -ne '-') { $tot += [int]$nm.Groups[$gi].Value } } }
+    }
+    return $tot
+  }
   $full = Join-Path $Target $p
   # Like git: binary means a NUL byte in the first 8000 bytes.
   $fs = [IO.File]::OpenRead($full)
@@ -799,12 +848,10 @@ if ($inGit) {
     Invoke-Git @('check-ignore', '-q', '--', $p) | Out-Null; $ignored = ($script:gitExit -eq 0)
     if ($ignored) { Write-Host "  not committing $p (your .gitignore ignores it)"; continue }
     Invoke-Git @('ls-files', '--error-unmatch', '--', ":(literal)$p") | Out-Null
-    if ($script:gitExit -eq 0) { Write-Host "  not committing $p (git already tracks that path)"; continue }
+    if (($script:gitExit -eq 0) -and -not (Test-Upgraded $p)) { Write-Host "  not committing $p (git already tracks that path)"; continue }
     $files += $p
   }
-  $secretRe = '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
-  $hit = ''
-  foreach ($p in $files) { if (Select-String -LiteralPath (Join-Path $Target $p) -Pattern $secretRe -CaseSensitive -Quiet) { $hit = $p; break } }
+  $hit = Find-Secret $files
   if ($files.Count -eq 0) { }
   elseif ($hit) { $commitMsg = "Did not commit: $hit looks like it holds a secret. Check it, then commit by hand." }
   else {
@@ -818,11 +865,13 @@ if ($inGit) {
         if ($PSBoundParameters.ContainsKey('CommitAnswer')) { $ans = $CommitAnswer }
         elseif (-not [Console]::IsInputRedirected) {
           $top = ("$(Invoke-Git @('rev-parse', '--show-toplevel'))").Trim()
-          try { $ans = Read-Host "Commit these $($files.Count) new files now, to the repo at $top (only these, nothing else)? [Y/n]" } catch { $ans = $null }
+          try { $ans = Read-Host "Commit these $($files.Count) $noun files now, to the repo at $top (only these, nothing else)? [Y/n]" } catch { $ans = $null }
         }
         # No answer at all (input closed or redirected) means no.
         if ($null -ne $ans -and $ans -match '^(|y|yes)$') { $go = $true }
       }
+      # A file may have been edited while the prompt waited: scan again before anything is added.
+      if ($go) { $hit = Find-Secret $files; if ($hit) { $go = $false; $commitMsg = "Did not commit: $hit looks like it holds a secret. Check it, then commit by hand." } }
       if ($go) {
         $ok = $true; $made = 0; $doneFiles = @(); $extra = ''; $err = ''; $prefix = ("$(Invoke-Git @('rev-parse', '--show-prefix'))").Trim()
         # Ordinal sort inside each group, so the split is the same on every system (the bash installer uses LC_ALL=C sort).
@@ -841,7 +890,7 @@ if ($inGit) {
           if ($sel.Count -eq 0) { continue }
           $o1 = Invoke-Git (@('add', '--') + (Lit $sel))
           $rc = $script:gitExit; $o2 = ''
-          if ($rc -eq 0) { $o2 = Invoke-Git (@('commit', '-q', '-m', "Add BC Guides harness (part $part of $nparts)", '--') + (Lit $sel)); $rc = $script:gitExit }
+          if ($rc -eq 0) { $o2 = Invoke-Git (@('commit', '-q', '-m', "$msgHead (part $part of $nparts)", '--') + (Lit $sel)); $rc = $script:gitExit }
           if ($rc -eq 0) {
             $made++; $doneFiles += $sel
             # A hook can change which files the commit holds. Compare with what we meant to commit.
@@ -867,7 +916,7 @@ if ($inGit) {
             Invoke-Git (@('reset', '-q', '--') + (Lit $files)) | Out-Null
             $commitMsg = "The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
           } elseif ($extra) { $commitMsg = "A hook changed which files the commits hold (commits$extra, of $made made). Review HEAD before you push." }
-          else { $committed = $true; Write-Host "Committed $($files.Count) new files in $made commit(s). Git hooks ran as normal. Your other changes were not touched." }
+          else { $committed = $true; Write-Host "Committed $($files.Count) $noun files in $made commit(s). Git hooks ran as normal. Your other changes were not touched." }
         }
       }
     }
