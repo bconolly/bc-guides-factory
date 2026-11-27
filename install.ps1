@@ -1,6 +1,6 @@
 <#
 Lightweight installer for the BC Guides harness (Windows PowerShell and PowerShell 7).
-Usage: .\install.ps1 [-Target <folder>] [-Reconfigure] [-Commit | -NoCommit]     (default: current folder)
+Usage: .\install.ps1 [-Target <folder>] [-Reconfigure | -Upgrade] [-Commit | -NoCommit]     (default: current folder)
 Copies template\ into the target without overwriting anything, looks at the
 codebase, asks a few questions and records the answers in CLAUDE.md.
 If CLAUDE.md already has the installer's "## Project" section (the heading and its
@@ -10,18 +10,27 @@ the lines the installer wrote in that section.
 In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in as many
 commits as it takes to fit the 400 line limit (grouped by folder, packed by size), and checks the commits are still there afterwards.
 -Commit skips the question, -NoCommit skips the whole step. It never uses --no-verify.
+The installer also records a base in .claude/harness-base/ (a copy of the template CLAUDE.md and manifest.sha256, the sha256 of
+each template file it wrote under .claude/, .github/scripts/ and ci.yml). It is committed with the other files.
+-Upgrade brings a set-up project up to the current template (the same as install.sh --upgrade). Run it in your own terminal, not
+inside Claude Code. Files under .claude/, .github/scripts/ and ci.yml: equal to the new template, unchanged; equal to the base,
+so never edited, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest) and the template
+has moved since the base, kept, with the new version in <backup>/incoming/; removed by you, left out. Files new to the template
+are added, other template files (docs/ and so on) only when missing, and files that are not in the template are never touched.
+The stack comes from the "- Stack:" line in the Project section. Writes go through a temp file and a move.
 The answer parameters skip their prompts (used by the tests).
 #>
 [CmdletBinding()]
 param(
   [string]$Target = '.',
-  [switch]$Reconfigure, [switch]$Commit, [switch]$NoCommit,
+  [switch]$Reconfigure, [switch]$Upgrade, [switch]$Commit, [switch]$NoCommit,
   [string]$CommitAnswer,
   [string]$Name, [string]$Purpose, [string]$Stack,
   [string]$TestCommand, [string]$LintCommand, [string]$Deploy
 )
 $ErrorActionPreference = 'Stop'
 $bound = $PSBoundParameters
+if ($Upgrade -and $Reconfigure) { throw '-Upgrade and -Reconfigure cannot be used together.' }
 
 $Src = Join-Path $PSScriptRoot 'template'
 if (-not (Test-Path -LiteralPath $Target -PathType Container)) { throw "Target folder not found: $Target" }
@@ -51,6 +60,17 @@ function Get-BytesSha([byte[]]$bytes) {
 }
 function Get-Sha([string]$p) { Get-BytesSha ([IO.File]::ReadAllBytes($p)) }
 function RelTo([string]$p) { $p.Substring($Target.Length).TrimStart('\', '/') -replace '\\', '/' }
+# Text that came from a file is printed without control characters (no escape sequences reach the terminal). Newlines stay.
+function Clean([string]$s) { [regex]::Replace($s, '[\x00-\x09\x0B-\x1F\x7F]', '') }
+# CLAUDE.md and the base are read byte for byte (Latin-1 maps every byte to one character), so the merge cannot change a character it does not touch.
+$latin1 = [Text.Encoding]::GetEncoding(28591)
+function Read-Lines([string]$p) {
+  $t = $latin1.GetString([IO.File]::ReadAllBytes($p))
+  if ($t.Length -eq 0) { return , @() }
+  $a = @($t -split "`n")
+  if ($t.EndsWith("`n", $ord)) { $a = @($a[0..($a.Length - 2)]) }
+  , $a
+}
 function IsPlain([string]$p) { (Test-Path -LiteralPath $p -PathType Leaf) -and -not (IsLink $p) }
 function ParentIsLink([string]$rel) {
   $par = $Target
@@ -140,6 +160,11 @@ if (Test-Path -LiteralPath $claude -PathType Leaf) {
 }
 
 if ($setupDone -and $Reconfigure -and (IsLink $claude)) { throw 'CLAUDE.md is a symbolic link. Edit the real file by hand, or point -Reconfigure at the folder that holds it.' }
+if ($Upgrade) {
+  if (-not $setupDone) { throw 'Not set up yet. Run the installer without -Upgrade first.' }
+  if (IsLink $claude) { throw 'CLAUDE.md is a symbolic link. Merge the template into the real file by hand. Nothing was changed.' }
+  if ($env:CLAUDECODE) { throw 'Run -Upgrade from your own terminal, not inside Claude Code. The plan gate refuses edits to .claude/ once a plan exists. Nothing was changed.' }
+}
 
 # --- Discovery (read-only) ---
 $stack = 'Rust'; $testCmd = 'cargo nextest run --workspace'; $lintCmd = 'cargo clippy --workspace --all-targets -- -D warnings'
@@ -153,12 +178,223 @@ if (Has '.git') { $found += 'git' }
 if (Has 'web') { $found += 'web/' }
 if (Has 'wrangler.toml') { $found += 'wrangler.toml' }
 if (Has '.github/workflows') { $found += 'CI' }
+# An upgrade trusts the "- Stack:" line the owner confirmed in the Project section (outside code fences) over file detection.
+$stackSrc = ''
+if ($Upgrade) {
+  $rec = ''; $f = $false; $seen = $false; $insec = $false
+  foreach ($l in [IO.File]::ReadAllLines($claude)) {
+    if ($l.StartsWith('```', $ord)) { $f = -not $f; continue }
+    if ($f) { continue }
+    if ($l.StartsWith('## ', $ord)) { $insec = (-not $seen) -and ($l -ceq '## Project'); if ($insec) { $seen = $true }; continue }
+    if ($insec -and $l.StartsWith('- Stack:', $ord)) { $rec = $l.Substring(8).Trim(' ', "`t"); break }
+  }
+  if ($rec) {
+    $stack = Clean $rec; if ($stack.ToLowerInvariant() -ceq 'rust') { $stack = 'Rust' }
+    $stackSrc = ' (from the Project section of CLAUDE.md)'
+  }
+}
 Write-Host "Looking at $Target"
-Write-Host "  Detected stack: $stack"
+if ($Upgrade) { Write-Host "  Stack: $stack$stackSrc" } else { Write-Host "  Detected stack: $stack" }
 Write-Host ("  Also found: " + $(if ($found) { $found -join ' ' } else { 'nothing else' }))
+
+# --- Upgrade: replace stale harness files, never touch the owner's own ---
+$rep = New-Object System.Collections.Generic.List[string]; $add = New-Object System.Collections.Generic.List[string]
+$keepEd = New-Object System.Collections.Generic.List[string]; $leftOut = New-Object System.Collections.Generic.List[string]
+$upg = New-Object System.Collections.Generic.List[string]; $repDone = New-Object System.Collections.Generic.List[string]; $addDone = New-Object System.Collections.Generic.List[string]
+$unchanged = 0; $backup = ''; $backupIgnored = $false; $basePresent = $false; $upChanged = $false
+# True for a Rust project: the recorded Stack mentions Rust, the base recorded ci.yml, or the project's own ci.yml runs cargo.
+function Test-StackRust {
+  # Word match, so "Trustless" is not Rust. The small remaining risk: a stack like "Node (no Rust)" still counts as Rust.
+  if ([regex]::IsMatch($stack, '(?<![A-Za-z0-9_])rust(?![A-Za-z0-9_])', [Text.RegularExpressions.RegexOptions]::IgnoreCase)) { return $true }
+  if ($basePresent -and (Get-MfHash '.github/workflows/ci.yml')) { return $true }
+  $ci = Join-Path $Target '.github/workflows/ci.yml'
+  [bool]((IsPlain $ci) -and (Select-String -LiteralPath $ci -Pattern 'cargo' -SimpleMatch -CaseSensitive -Quiet))
+}
+# The first folder on the way to $rel that is really a regular file (a write there could never work), or ''.
+function Get-ParentFile([string]$rel) {
+  $par = $Target
+  foreach ($sg in ((Split-Path -Parent $rel) -split '[\\/]')) {
+    if (-not $sg) { continue }
+    $par = Join-Path $par $sg
+    if ((Exists $par) -and -not (Test-Path -LiteralPath $par -PathType Container)) { return (RelTo $par) }
+  }
+  ''
+}
+# Sorts every template file into replace (the owner never edited it), add, keep (edited, or not in the manifest), left out
+# (in the manifest but removed) or unchanged. Writes nothing.
+function Get-UpPlan {
+  $rust = Test-StackRust
+  foreach ($rel in $tmplRel) {
+    $from = Join-Path $Src $rel; $dest = Join-Path $Target $rel
+    if ((-not $rust) -and (($rel -ceq 'rust-toolchain.toml') -or ($rel -ceq '.github/workflows/ci.yml'))) { Write-Host "  skipped $rel (Rust only)"; continue }
+    if ($rel -ceq 'CLAUDE.md') { continue }
+    if (ParentIsLink $rel) { Write-Host "  skipped $rel (a parent folder is a symbolic link)"; $script:unchanged++; continue }
+    if (IsLink $dest) { Write-Host "  skipped $rel (is a symbolic link)"; $script:unchanged++; continue }
+    $bad = Get-ParentFile $rel
+    if ($bad) { throw "$bad is a file, not a folder, so $rel cannot be written there. Nothing was changed." }
+    if (-not (Exists $dest)) {
+      # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template.
+      if ($basePresent -and (InReplaceSet $rel) -and (Get-MfHash $rel)) { $leftOut.Add($rel) } else { $add.Add($rel) }
+    } elseif ((InReplaceSet $rel) -and (Test-Path -LiteralPath $dest -PathType Leaf) -and ((Get-Sha $from) -cne (Get-Sha $dest))) {
+      if (-not $basePresent) { $rep.Add($rel); continue }   # no base: edits cannot be told from old template text
+      $bh = Get-MfHash $rel
+      # The template side equals the base: it has not moved, so whatever is there is the owner's and there is nothing to bring.
+      # Equal to the base on the owner side: they never edited it and the template moved on. Anything else is theirs.
+      if ($bh -and ((Get-Sha $from) -ceq $bh)) { $script:unchanged++ }
+      elseif ($bh -and ((Get-Sha $dest) -ceq $bh)) { $rep.Add($rel) }
+      else { $keepEd.Add($rel) }
+    } else { $script:unchanged++ }
+  }
+}
+# In a git repo, adds the pattern to .git/info/exclude (not the owner's .gitignore) unless it is there. Never writes through a
+# link. True when git ignores the pattern after this, false when it could not be done (not a repo, a link, no write access).
+function Add-GitExclude([string]$pat) {
+  if (-not $gitExe) { return $false }
+  $r = Invoke-Git @('rev-parse', '--is-inside-work-tree')
+  if (($script:gitExit -ne 0) -or ("$r".Trim() -ne 'true')) { return $false }
+  $ex = ("$(Invoke-Git @('rev-parse', '--git-path', 'info/exclude'))").Trim()
+  if (($script:gitExit -ne 0) -or (-not $ex)) { return $false }
+  if (-not [IO.Path]::IsPathRooted($ex)) { $ex = Join-Path $Target $ex }
+  if (IsLink $ex) { Write-Host "  $ex is a symbolic link, so $pat was not added to it."; return $false }
+  $cur = ''
+  if (Test-Path -LiteralPath $ex -PathType Leaf) { $cur = [IO.File]::ReadAllText($ex); if ($cur.Split("`n") -ccontains $pat) { return $true } }
+  try {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ex) | Out-Null
+    $lead = if (($cur.Length -gt 0) -and -not $cur.EndsWith("`n", $ord)) { "`n" } else { '' }
+    [IO.File]::AppendAllText($ex, "$lead$pat`n", $utf8)
+  } catch { return $false }
+  Write-Host "Added $pat to $ex so git ignores it."
+  $true
+}
+# The backups are kept out of git: an entry in info/exclude and a .gitignore inside (created exclusively, never through a link).
+function Set-BackupIgnore {
+  if (-not (Add-GitExclude '.harness-backup/')) { return }
+  $gi = Join-Path $Target '.harness-backup/.gitignore'
+  if (-not (Exists $gi) -and -not (IsLink $gi)) {
+    try { $fs = [IO.File]::Open($gi, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write); try { $fs.Write([byte[]](42, 10), 0, 2) } finally { $fs.Dispose() } } catch { }
+  }
+  $script:backupIgnored = $true
+}
+# Copies a file that will change to <backup>/<path> before anything is replaced. Each source is looked at again just before its copy.
+function Copy-ToBackup([string]$rel) {
+  $from = Join-Path $Target $rel
+  $gone = "$rel changed while the upgrade ran (it is no longer a plain file). Nothing was changed."
+  if ((-not (IsPlain $from)) -or (ParentIsLink $rel)) { throw $gone }
+  $to = Join-Path $script:backup $rel
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
+  [IO.File]::Copy($from, $to, $false)
+  if ((IsLink $from) -or (IsLink $to) -or -not (Test-Path -LiteralPath $to -PathType Leaf)) { throw $gone }
+}
+# Copies each file that will change to .harness-backup/<timestamp>/<path>, and the incoming template version of each file the owner
+# edited (kept) to <backup>/incoming/<path>.
+function New-UpBackup {
+  $script:backup = ''
+  if (($upg.Count -eq 0) -and ($keepEd.Count -eq 0)) { return }
+  $hb = Join-Path $Target '.harness-backup'
+  if (IsLink $hb) { throw '.harness-backup is a symbolic link. Remove it and run -Upgrade again. Nothing was changed.' }
+  New-Item -ItemType Directory -Force -Path $hb | Out-Null
+  $ts = Get-Date -Format 'yyyyMMdd-HHmmss'; $bk = Join-Path $hb $ts; $n = 0
+  while ($true) {
+    try { New-Item -ItemType Directory -Path $bk -ErrorAction Stop | Out-Null; break }
+    catch { $n++; if ($n -ge 1000) { throw 'Could not make a backup folder. Nothing was changed.' }; $bk = Join-Path $hb "$ts-$n" }
+  }
+  $script:backup = $bk
+  # The folder may have been swapped for a link between the checks: look again now that the timestamped folder exists.
+  if ((IsLink $hb) -or (IsLink $bk)) { throw '.harness-backup became a symbolic link. Nothing was changed.' }
+  foreach ($rel in $upg) { Copy-ToBackup $rel }
+  foreach ($rel in $keepEd) {
+    $to = Join-Path $bk "incoming/$rel"
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
+    [IO.File]::Copy((Join-Path $Src $rel), $to, $false)
+  }
+  Write-Host "Backup of the old versions: $bk"
+  Set-BackupIgnore
+}
+# Copies the template file to $Target/$rel through a temp file (the template's mode) and a move. False when a link or a folder is in the way.
+function Put-File([string]$from, [string]$rel) {
+  $dest = Join-Path $Target $rel
+  if ((IsLink $dest) -or (Test-Path -LiteralPath $dest -PathType Container) -or (ParentIsLink $rel)) { Write-Host "  skipped $rel (a symbolic link or a folder is in the way)"; return $false }
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+  $tmp = New-TmpName $dest; $script:curTmp = $tmp
+  try { [IO.File]::Copy($from, $tmp, $false) } catch { $script:curTmp = ''; throw "Could not write $rel." }
+  if ((IsLink $tmp) -or -not (Test-Path -LiteralPath $tmp -PathType Leaf)) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; $script:curTmp = ''; throw "Could not write $rel." }
+  Move-IntoPlace $tmp $dest
+  $true
+}
+# How many lines differ between two files (lines only in one of them), found with a longest common subsequence.
+# Read-Lines wraps its result in an array so an empty or one line file stays an array: assign it, never wrap it in @().
+function Get-DiffCount([string]$pa, [string]$pb) {
+  $x = Read-Lines $pa; $y = Read-Lines $pb
+  $prev = New-Object 'int[]' ($y.Count + 1); $cur = New-Object 'int[]' ($y.Count + 1)
+  for ($i = 1; $i -le $x.Count; $i++) {
+    for ($j = 1; $j -le $y.Count; $j++) {
+      if ($x[$i - 1] -ceq $y[$j - 1]) { $cur[$j] = $prev[$j - 1] + 1 }
+      elseif ($prev[$j] -ge $cur[$j - 1]) { $cur[$j] = $prev[$j] }
+      else { $cur[$j] = $cur[$j - 1] }
+    }
+    $t = $prev; $prev = $cur; $cur = $t
+  }
+  ($x.Count - $prev[$y.Count]) + ($y.Count - $prev[$y.Count])
+}
+function Invoke-UpApply {
+  foreach ($rel in $rep) { if (Put-File (Join-Path $Src $rel) $rel) { Write-Host "  replaced $rel"; $script:written += $rel; $repDone.Add($rel) } }
+  foreach ($rel in $add) { if (Put-File (Join-Path $Src $rel) $rel) { Write-Host "  added $rel"; $script:written += $rel; $addDone.Add($rel) } }
+  foreach ($rel in $keepEd) {
+    # Files that run or grant things also say how much differs (lines), so a small change can be told from a rewrite.
+    $cnt = ''
+    if ($rel.StartsWith('.claude/hooks/', $ord) -or $rel.StartsWith('.claude/agents/', $ord) -or ($rel -ceq '.claude/settings.json')) {
+      $cnt = " ($(Get-DiffCount (Join-Path $Target $rel) (Join-Path $Src $rel)) lines differ)"
+    }
+    Write-Host "  kept $rel (differs from the recorded base)$cnt, new version in $backup/incoming/$rel"
+  }
+  foreach ($rel in $leftOut) { Write-Host "  left out $rel (you removed it)" }
+}
+function Write-UpReport {
+  $sum = "Upgrade: $($repDone.Count) replaced, $($addDone.Count) added"
+  if ($keepEd.Count -gt 0) { $sum += ", $($keepEd.Count) kept (differ from the recorded base)" }
+  if ($leftOut.Count -gt 0) { $sum += ", $($leftOut.Count) left out (you removed them)" }
+  Write-Host "$sum, $unchanged unchanged."
+  if ($repDone.Count -gt 0) {
+    if ($basePresent) { Write-Host "Files replaced because you had not changed them since the last install or upgrade. The old copies are in ${backup}:" }
+    else { Write-Host "Files replaced because they differed from the new template (no base was recorded, so your edits cannot be told apart). If you edited any of these on purpose, your copy is in ${backup}:" }
+    foreach ($rel in $repDone) { Write-Host "  $rel" }
+  }
+  if ($keepEd.Count -gt 0) { Write-Host "Kept because they differ from the recorded base (your edits, or no record of them). Compare each with the new version in $backup/incoming/ when you want the template's changes." }
+  if ($backupIgnored) { Write-Host 'The backup folder is ignored by git and never committed. Delete it when you no longer need it.' }
+  elseif ($backup) { Write-Host 'The backup folder is not committed. Delete it when you no longer need it, or add .harness-backup/ to your .gitignore.' }
+  $cd = Join-Path $Target '.claude'; $n = 0
+  if (Test-Path -LiteralPath $cd -PathType Container) {
+    foreach ($fi in @(Get-ChildItem -LiteralPath $cd -Recurse -Force -File -ErrorAction SilentlyContinue)) {
+      $r2 = RelTo $fi.FullName
+      if ((-not $r2.StartsWith("$baseRel/", $ord)) -and ($tmplRel -cnotcontains $r2)) { $n++ }
+    }
+    if ($n -gt 0) { Write-Host "Note: $n files in .claude/ are not part of the template. They were left alone." }
+  }
+}
+function Invoke-Upgrade {
+  $script:basePresent = Test-BaseOk   # an empty base CLAUDE.md counts as no base
+  Get-UpPlan
+  foreach ($rel in $rep) { $upg.Add($rel) }   # paths the upgrade changed in files git may track
+  New-UpBackup
+  try { Invoke-UpApply; Write-Base }
+  catch {
+    # On any failure while files are being written: remove the temp file in flight and say where the old files are.
+    if ($script:curTmp) { Remove-Item -LiteralPath $script:curTmp -Force -ErrorAction SilentlyContinue }
+    $where = if ($backup) { $backup } else { '(no backup was made yet)' }
+    Write-Host "Upgrade stopped part way. Your old files are in $where. Restore from there."
+    throw
+  }
+  if (($written.Count -gt 0) -or ($keepEd.Count -gt 0)) { $script:upChanged = $true; Write-UpReport }
+  else {
+    Write-Host "Upgrade: 0 replaced, 0 added, $unchanged unchanged."
+    if ($leftOut.Count -gt 0) { Write-Host "  $($leftOut.Count) left out (you removed them):"; foreach ($rel in $leftOut) { Write-Host "    $rel" } }
+    Write-Host 'Already up to date.'
+  }
+}
 
 # --- Copy without overwriting ---
 $copied = 0; $kept = 0; $harness = $false; $written = @()
+if ($Upgrade) { Invoke-Upgrade } else {
 Get-ChildItem -LiteralPath $Src -Recurse -File -Force | ForEach-Object {
   $rel = $_.FullName.Substring($Src.Length).TrimStart('\', '/') -replace '\\', '/'
   if ($stack -ne 'Rust' -and ($rel -eq 'rust-toolchain.toml' -or $rel -eq '.github/workflows/ci.yml')) {
@@ -238,6 +474,7 @@ if ($setupDone -and -not $Reconfigure) {
 # that has a base only records the template files it just copied (the manifest), and leaves the base CLAUDE.md alone.
 if ((-not $Reconfigure) -and (-not $setupDone)) { Write-Base }
 elseif ((-not $Reconfigure) -and (Test-BaseOk)) { Write-Base $true }
+}
 # --- Commit what the installer wrote ---
 # Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
 # 400 line limit needs. Files are grouped (agents and .github, skills, hooks and settings, the rest) and
@@ -356,8 +593,10 @@ if ($inGit) {
   }
   if ($commitMsg) { Write-Host $commitMsg }
 }
-if ((-not $committed) -and ($anyCommit -eq 0) -and (Test-Path -LiteralPath (Join-Path $Target '.git')) -and $copied -gt 0) {
+if ((-not $committed) -and ($anyCommit -eq 0) -and (Test-Path -LiteralPath (Join-Path $Target '.git')) -and $copied -gt 0 -and (-not $Upgrade)) {
   Write-Host 'Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree.'
   Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so split the first commit so none is bigger: .claude/agents and .github, then .claude/skills, then .claude/hooks and .claude/settings.json, then everything else, and split a part again if it is over. Run git status first and check nothing private is staged.'
 }
-Write-Host 'Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet.'
+if (-not $Upgrade) { Write-Host 'Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet.' }
+elseif ($upChanged) { Write-Host 'Done. Upgrade finished. Start Claude Code in a new session so it picks up the new agents and hooks.' }
+else { Write-Host 'Done.' }
