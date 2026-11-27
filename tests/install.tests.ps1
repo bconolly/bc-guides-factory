@@ -548,7 +548,7 @@ $d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; $n0 = LineIdx $orig ('^
 $r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
 Check 'reword: an unchanged line is replaced in place, not duplicated' ((-not $r.Threw) -and ((LineIdx $new ('^' + (Rx $NEWC))) -eq $n0) -and -not $new.Contains($OLDC) -and ((Cnt $new (Rx $NEWC)) -eq 1))
 Check 'reword: every other owner line is still there, in order, and the replacement is reported' ((Subseq $rest $new) -and $r.Out.Contains('note: reworded in the template, replaced your unchanged line') -and ($r.Out -notmatch 'no longer has'))
-Check 'reword: the base moved on, so the next upgrade is quiet' (((UpG $g $d).Out -cmatch 'Already up to date') -and ((Count (Txt "$d/CLAUDE.md") (Rx $NEWC)) -eq 1))
+Check 'reword: the base moved on, so the next upgrade is quiet' (((UpG $g $d).Out -cmatch 'Already up to date') -and ((Cnt (Txt "$d/CLAUDE.md") (Rx $NEWC)) -eq 1))
 $d = NewDir; BaseInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace "`r?`n", "`r`n"); UpG $g $d | Out-Null; $new = Txt "$d/CLAUDE.md"
 Check 'reword: a CRLF CLAUDE.md stays CRLF with the line replaced' ($new.Contains($NEWC) -and ($new -cnotmatch '(?<!\r)\n') -and -not $new.Contains($OLDC))
 $d = NewDir; BaseInstall $d; $EDC = '- Commits of 250 lines or fewer. Methods under 100 lines.'; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace ('(?m)^' + (Rx $OLDC)), $EDC); $orig = Txt "$d/CLAUDE.md"
@@ -682,6 +682,9 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put (ExcludeOf $d) "git ignore me`n"
   $r = UpC $d; $ex = ExcludeOf $d; $r2 = UpC $d
   Check 'git: .harness-backup/ goes into info/exclude once, with a .gitignore inside, and is said' ((@([IO.File]::ReadAllLines($ex) | Where-Object { $_ -ceq '.harness-backup/' }).Count -eq 1) -and ((Txt $ex) -match 'git ignore me') -and ($r.Out -match 'info/exclude') -and ((Txt "$d/.harness-backup/.gitignore").Trim() -ceq '*') -and (@(Porc $d | Where-Object { ($_ -match 'harness-backup') -or ($_ -match 'CLAUDE\.harness\.md') }).Count -eq 0))
+  # A CRLF info/exclude (Windows editors) that already lists the folder is not appended to again
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put (ExcludeOf $d) ".harness-backup/`r`n"; $r = UpC $d
+  Check 'git: a CRLF info/exclude that already has .harness-backup/ is not given a second entry' (@([IO.File]::ReadAllLines((ExcludeOf $d)) | Where-Object { $_.TrimEnd("`r") -ceq '.harness-backup/' }).Count -eq 1)
   $r = NewRepo; New-Item -ItemType Directory "$r/pkg/app" -Force | Out-Null; Install "$r/pkg/app" @{ Commit = $true }
   G $r @('rm', '-rqf', 'pkg/app/.claude/harness-base') | Out-Null; G $r @('commit', '-qm', 'strip') | Out-Null
   Put "$r/pkg/app/.claude/agents/developer.md" "stale`n"; Cm $r 'stale'; Put "$r/mine.txt" "mine`n"; $b4 = "$(G $r @('rev-parse', 'HEAD'))".Trim()

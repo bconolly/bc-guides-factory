@@ -487,7 +487,7 @@ function Add-GitExclude([string]$pat) {
   if (-not [IO.Path]::IsPathRooted($ex)) { $ex = Join-Path $Target $ex }
   if (IsLink $ex) { Write-Host "  $ex is a symbolic link, so $pat was not added to it."; return $false }
   $cur = ''
-  if (Test-Path -LiteralPath $ex -PathType Leaf) { $cur = [IO.File]::ReadAllText($ex); if ($cur.Split("`n") -ccontains $pat) { return $true } }
+  if (Test-Path -LiteralPath $ex -PathType Leaf) { $cur = [IO.File]::ReadAllText($ex); if (($cur -split "`r?`n") -ccontains $pat) { return $true } }
   try {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ex) | Out-Null
     $lead = if (($cur.Length -gt 0) -and -not $cur.EndsWith("`n", $ord)) { "`n" } else { '' }
