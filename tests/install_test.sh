@@ -755,7 +755,7 @@ d=$(new); base_install "$d"; printf 'no headings here\n```\n## only in a fence\n
 check "base: a base with no ## line outside a fence counts as no base" "printf '%s' \"\$out\" | grep -q 'has no recorded base' && [ -f $d/CLAUDE.harness.md ]"
 # 7. the no-base wording says what the new base means
 d=$(new); old_install "$d"; out=$(up "$d")
-check "no base: the message and the closing note say the base is recorded from the new template, so unmerged lines count as removed" "printf '%s' \"\$out\" | grep '^CLAUDE.md has no recorded base' | grep -q 'recorded from the new template' && printf '%s' \"\$out\" | grep '^CLAUDE.md has no recorded base' | grep -q 'count as removed' && printf '%s' \"\$out\" | grep '^The base is now recorded' | grep -q 'from the new template' && printf '%s' \"\$out\" | grep '^The base is now recorded' | grep -q 'count as removed by you'"
+check "no base: the base-recorded note is printed once, saying unmerged lines count as removed" "[ \"\$(printf '%s' \"\$out\" | grep -c 'recorded from the new template')\" = 1 ] && [ \"\$(printf '%s' \"\$out\" | grep -c 'count as removed')\" = 1 ] && printf '%s' \"\$out\" | grep '^The base is now recorded' | grep -q 'count as removed by you'"
 # 8. Stack Rust detection matches the word
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Trustless Go/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"; out=$(up "$d")
 check "stack: a word that merely contains rust (Trustless) is not Rust" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'skipped .github/workflows/ci.yml (Rust only)'"
@@ -780,5 +780,12 @@ check "git: a base that differs from HEAD stops the upgrade and the message name
 d=$(repo); printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; echo stale > "$d/.claude/agents/developer.md"
 out=$(up "$d"); rc=$?
 check "git: an untracked base stops the upgrade the same way" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF '$BASEDIR' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ]"
+# S5. an untracked base that git ignores is trusted (it cannot arrive by pull or PR); one that is not ignored still stops the upgrade
+d=$(repo); echo ".claude/" > "$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" commit -qm ignore; printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
+echo stale > "$d/.claude/agents/developer.md"; out=$(up "$d"); rc=$?
+check "git: an untracked base that is ignored does not stop the upgrade" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && ! printf '%s' \"\$out\" | grep -q 'not committed'"
+d=$(repo); echo ".claude/harness-base/" > "$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" commit -qm ignore; printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
+git -C "$d" add -f .claude/agents; git -C "$d" commit -qm agents; echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; out=$(up "$d"); rc=$?
+check "git: an ignored base folder alone is trusted the same way" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -602,7 +602,7 @@ Check 'no base: once the base exists, a later upgrade merges what is new in the 
 $d = NewDir; OldInstall $d; Put "$d/CLAUDE.harness.md" "my own`n"; $r = Up $d
 Check 'no base: an existing CLAUDE.harness.md is not overwritten, and that is said' (((Txt "$d/CLAUDE.harness.md").Trim() -ceq 'my own') -and ($r.Out -cmatch 'CLAUDE\.harness\.md already exists'))
 $d = NewDir; OldInstall $d; $r = Up $d
-Check 'no base: the message and the closing note say the base is recorded from the new template, so unmerged lines count as removed' (($r.Out -cmatch '(?m)^CLAUDE\.md has no recorded base.*recorded from the new template.*count as removed') -and ($r.Out -cmatch '(?m)^The base is now recorded.*from the new template.*count as removed by you'))
+Check 'no base: the base-recorded note is printed once, saying unmerged lines count as removed' ((@($r.Out -split "`n" | Where-Object { $_ -cmatch 'recorded from the new template' }).Count -eq 1) -and (@($r.Out -split "`n" | Where-Object { $_ -cmatch 'count as removed' }).Count -eq 1) -and ($r.Out -cmatch '(?m)^The base is now recorded.*count as removed by you'))
 
 # --- Upgrade: a replaced or kept settings.json that has deny rules the template lacks ---
 $DENYJSON = "{`"permissions`":{`"deny`":[`n  `"Read(.env)`",`n  `"Bash(rm -rf *)`"`n]}}`n"
@@ -691,6 +691,10 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'git: a base that differs from HEAD stops the upgrade and the message names the folder' ($r.Threw -and $r.Err.Contains($BaseDir) -and ($r.Err -match 'Nothing was changed') -and -not (Test-Path "$d/.harness-backup"))
   $d = NewRepo; Install $d @{ NoCommit = $true }; Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
   Check 'git: an untracked base stops the upgrade the same way' ($r.Threw -and $r.Err.Contains($BaseDir) -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale'))
+  $d = NewRepo; Put "$d/.gitignore" ".claude/`n"; Cm $d 'ignore'; Install $d @{ NoCommit = $true }; Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
+  Check 'git: an untracked base that is ignored does not stop the upgrade' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")))
+  $d = NewRepo; Put "$d/.gitignore" ".claude/harness-base/`n"; Cm $d 'ignore'; Install $d @{ NoCommit = $true }; G $d @('add', '-f', '.claude/agents') | Out-Null; Put "$d/.claude/agents/developer.md" "stale`n"; G $d @('add', '-f', '.claude/agents') | Out-Null; G $d @('commit', '-qm', 'agents') | Out-Null; $r = Up $d
+  Check 'git: an ignored base folder alone is trusted the same way' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")))
   $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put "$d/staged.txt" "staged`n"; G $d @('add', 'staged.txt') | Out-Null; $c0 = Count $d
   $r = UpC $d
   Check "git: staged changes stop the upgrade before anything is written, in the installer's words" ($r.Threw -and ($r.Err -match 'you have staged changes, and the installer leaves them alone\. Commit or unstage them first') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup") -and ((Count $d) -eq $c0) -and ("$(G $d @('diff', '--cached', '--name-only'))" -match 'staged\.txt'))
