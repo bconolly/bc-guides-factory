@@ -56,6 +56,17 @@ docs/brand/                  The Armature header image (the BC Guides logo is in
 
 In a git repo the installer offers to commit only the new files it wrote, in commits that fit the 400 line limit. `--commit` (`-Commit`) skips the question and `--no-commit` (`-NoCommit`) skips the step. It never uses `--no-verify`. The full rules for existing files, hooks and failures are in [docs/installer.md](docs/installer.md), which also has the manual copy steps.
 
+### Upgrading a project
+
+To bring an installed project up to this repo's latest template, run the installer with `--upgrade` (`-Upgrade` on Windows) in your own terminal, not inside Claude Code. Commit or stash your changes first. Open a new Claude Code session afterwards so it reads the new files.
+
+- It replaces `.claude/`, `.github/scripts/` and `.github/workflows/ci.yml`. It never touches `docs/plan`, `docs/evals.md`, `deferred.md` or your own files.
+- Before replacing a file it copies yours to `.harness-backup/<timestamp>/`. A file you edited since the last install is kept, and the new version goes in `.harness-backup/<timestamp>/incoming/` for you to compare.
+- `.claude/harness-base/` records the template as last installed. The upgrade compares against it to tell your edits from the template's changes, and merges new template lines into `CLAUDE.md` without removing yours.
+- A project installed before the base existed has none. The first upgrade then replaces files that differ (with a backup), leaves `CLAUDE.md` alone and writes `CLAUDE.harness.md` to compare by hand.
+
+Details are in [docs/installer.md](docs/installer.md).
+
 Tests: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`. CI runs them on Ubuntu and Windows.
 
 ## Optional capability: snippet RAG

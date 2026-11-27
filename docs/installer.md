@@ -10,4 +10,18 @@ In a git repo the installer then asks "Commit these N new files now?" (Enter mea
 
 To do it by hand instead, copy the contents of `template/` into the project root, keeping the dotfolders. On macOS, Linux or WSL: `cp -R path/to/bc-guides-factory/template/. .`. On Windows: `Copy-Item -Recurse -Force path\to\bc-guides-factory\template\* .` in PowerShell (the `-Force` also copies the dotfiles, but it overwrites existing files, so use it on a fresh project).
 
+## Upgrading (`--upgrade`, `-Upgrade` on Windows)
+
+Run it in your own terminal, not inside Claude Code, with your changes committed or stashed. Open a new Claude Code session afterwards.
+
+What it replaces: `.claude/`, `.github/scripts/` and `.github/workflows/ci.yml` (ci.yml only for a Rust project). Files new to the template are added. It never touches `docs/plan`, `docs/evals.md`, `deferred.md`, your `.gitignore` or any file of your own.
+
+Backups: before it replaces a file it copies yours to `.harness-backup/<timestamp>/`. A file you edited (it differs from the recorded base) and that the template has since changed is kept, and the new version is saved in `.harness-backup/<timestamp>/incoming/`. The backup folder is ignored through `.git/info/exclude`, not committed, and is yours to delete.
+
+The base: `.claude/harness-base/` holds a copy of the template `CLAUDE.md` and a manifest of file hashes, as of the last install or upgrade. `CLAUDE.md` is merged line by line against it. Template lines you reworded or deleted stay as you have them, and none of your lines is removed. In a git repo the base must match the last commit, or be ignored by git. Otherwise the upgrade refuses, because a base nobody reviewed could have been planted.
+
+No base (a project installed before upgrades existed): the first upgrade replaces files that differ from the new template, after backing them up, leaves `CLAUDE.md` alone and writes the new template as `CLAUDE.harness.md` (not committed) to compare by hand. It then records the base from the new template, so template lines you do not merge by hand will count as removed by you on the next upgrade.
+
+In a git repo it refuses if a file it would change has uncommitted edits or you have staged changes, and it commits what it changed unless you pass `--no-commit` (`-NoCommit`). It also warns when your `.claude/settings.json` has deny rules the new template lacks, since a replaced file loses them.
+
 The tests run in GitHub Actions on Ubuntu (bash) and Windows (PowerShell 7 and Windows PowerShell 5.1). Locally: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`.

@@ -272,5 +272,517 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 $threw = $false; try { Install (Join-Path ([IO.Path]::GetTempPath()) 'nonexistent-xyz') } catch { $threw = $true }
 Check 'rejects missing dir' $threw
 
+# --- Base record (BC, 27/11/2026): the installer notes what it wrote, so -Upgrade can tell the owner's edits from old template text ---
+$BaseDir = '.claude/harness-base'
+$TmplDir = Join-Path $Root 'template'
+function Sha($p) { $s = [Security.Cryptography.SHA256]::Create(); $fs = [IO.File]::OpenRead($p); try { ([BitConverter]::ToString($s.ComputeHash($fs)) -replace '-', '').ToLowerInvariant() } finally { $fs.Dispose(); $s.Dispose() } }
+function Txt($p) { [IO.File]::ReadAllText($p) }
+function Put($p, $t) { [IO.File]::WriteAllText($p, $t) }
+function RelFiles($dir) { @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($dir.Length).TrimStart('\', '/') -replace '\\', '/' }) }
+$nrep = @(RelFiles $TmplDir | Where-Object { $_ -cmatch '^(\.claude/|\.github/scripts/|\.github/workflows/ci\.yml$)' }).Count
+$d = NewDir; Install $d @{ NoCommit = $true }
+$mfl = if (Test-Path "$d/$BaseDir/manifest.sha256") { @([IO.File]::ReadAllLines("$d/$BaseDir/manifest.sha256")) } else { @() }
+Check 'base: a fresh install writes the template CLAUDE.md and a manifest' ((Test-Path "$d/$BaseDir/CLAUDE.md") -and ((Sha "$d/$BaseDir/CLAUDE.md") -ceq (Sha "$TmplDir/CLAUDE.md")) -and ($mfl.Count -gt 0))
+Check 'base: the manifest has one line per replace-set file with the template hash, and not itself' (($mfl.Count -eq $nrep) -and ($mfl -ccontains ((Sha "$TmplDir/.claude/agents/developer.md") + '  .claude/agents/developer.md')) -and (@($mfl | Where-Object { $_ -cmatch '  \.github/workflows/ci\.yml$' }).Count -eq 1) -and (@($mfl | Where-Object { $_ -cmatch 'harness-base|  docs/' }).Count -eq 0))
+$d = NewDir; '{"name":"x"}' | Set-Content "$d/package.json"; New-Item -ItemType Directory "$d/.claude/agents" -Force | Out-Null; Put "$d/.claude/agents/developer.md" "custom`n"
+Install $d @{ NoCommit = $true }
+$mft = Txt "$d/$BaseDir/manifest.sha256"
+Check 'base: ci.yml is left out for Node, and a file the owner already had is not recorded' (($mft -notmatch 'ci\.yml') -and ($mft -notmatch 'agents/developer\.md') -and ($mft -match 'agents/judge\.md'))
+$d = NewDir; Install $d @{ NoCommit = $true }; Remove-Item "$d/$BaseDir" -Recurse -Force
+Install $d @{ Name = 'R'; Reconfigure = $true; NoCommit = $true }
+Check 'base: -Reconfigure alone does not write a base' (-not (Test-Path "$d/$BaseDir"))
+if (Get-Command git -ErrorAction SilentlyContinue) {
+  $d = NewRepo; Install $d @{ CommitAnswer = '' }
+  $tr = "$(G $d @('ls-files'))"
+  Check 'base: the base files are committed with the rest, nothing left over' (($tr -match 'harness-base/CLAUDE\.md') -and ($tr -match 'harness-base/manifest\.sha256') -and ("$(G $d @('status', '--porcelain'))".Trim() -eq ''))
+}
+
+# A plain re-run in a set-up project records the template files it adds, so a later -Upgrade can replace them
+$g3 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g3; Copy-Item $TmplDir (Join-Path $g3 'template') -Recurse
+Put "$g3/template/.claude/agents/extra.md" "extra v1`n"
+$d = NewDir; Install $d @{ NoCommit = $true }; $baseKept = Sha "$d/$BaseDir/CLAUDE.md"
+Put "$d/.claude/agents/mine.md" "my agent`n"; Put "$d/.claude/agents/developer.md" "my edit`n"
+$tc = Txt "$g3/template/CLAUDE.md"; Put "$g3/template/CLAUDE.md" ($tc -replace '(?m)^(- Never add a dependency[^\r\n]*)', "`$1`n- a rule from a newer template")
+& (Join-Path $g3 'install.ps1') -Target $d -NoCommit | Out-Null
+$mft = Txt "$d/$BaseDir/manifest.sha256"
+Check 'plain re-run: the new template file is copied and recorded, nothing the owner edited is recorded as the template' (((Txt "$d/.claude/agents/extra.md").Trim() -ceq 'extra v1') -and ($mft -match ((Sha "$d/.claude/agents/extra.md") + '  \.claude/agents/extra\.md')) -and ($mft -match ((Sha "$TmplDir/.claude/agents/developer.md") + '  \.claude/agents/developer\.md')) -and ($mft -notmatch 'mine\.md'))
+Check 'plain re-run: the base CLAUDE.md is not advanced, so a later upgrade still adds the new rule' ((Sha "$d/$BaseDir/CLAUDE.md") -ceq $baseKept)
+$d = NewDir; Install $d @{ NoCommit = $true }; Remove-Item "$d/$BaseDir" -Recurse -Force
+Install $d @{ NoCommit = $true }
+Check 'plain re-run: a project with no base does not get one' (-not (Test-Path "$d/$BaseDir"))
+
+# --- Upgrade (-Upgrade): an old install is brought up to the current template ---
+function BaseInstall($d) { Install $d @{ NoCommit = $true } }
+function OldInstall($d) { BaseInstall $d; Remove-Item "$d/$BaseDir" -Recurse -Force }  # a project installed before the base record existed
+# Up: runs the upgrade with CLAUDECODE unset (or $cc), and returns what it printed and what it threw.
+function Up($d, $extra = @{}, $cc = $null, $inst = $null) {
+  if (-not $inst) { $inst = Join-Path $Root 'install.ps1' }
+  $a = @{ Target = $d; Upgrade = $true }
+  foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }
+  $lines = New-Object System.Collections.Generic.List[string]; $err = ''
+  $old = $env:CLAUDECODE; $env:CLAUDECODE = $cc
+  try { & $inst @a 6>&1 | ForEach-Object { $lines.Add("$_") } } catch { $err = $_.Exception.Message } finally { $env:CLAUDECODE = $old }
+  $out = ($lines -join "`n")
+  [pscustomobject]@{ Out = $out; Err = $err; Threw = ($err -ne ''); All = "$out`n$err" }
+}
+function BackupOf($d) { $b = Get-ChildItem "$d/.harness-backup" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1; if ($b) { $b.FullName } else { '' } }
+function ShaText($t) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($t))) -replace '-', '').ToLowerInvariant() } finally { $s.Dispose() } }
+# Age: the file holds old template text, and the base remembers it (the template moved on since).
+function Age($d, $rel, $text) {
+  Put "$d/$rel" "$text`n"; $mp = "$d/$BaseDir/manifest.sha256"
+  $new = @([IO.File]::ReadAllLines($mp) | ForEach-Object { if ($_.EndsWith("  $rel", [StringComparison]::Ordinal)) { (Sha "$d/$rel") + "  $rel" } else { $_ } })
+  Put $mp (($new -join "`n") + "`n")
+}
+function DropMf($d, $rel) { $mp = "$d/$BaseDir/manifest.sha256"; Put $mp ((@([IO.File]::ReadAllLines($mp) | Where-Object { -not $_.EndsWith("  $rel", [StringComparison]::Ordinal) }) -join "`n") + "`n") }
+function SetStack($d, $v) { Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*', "- Stack: $v") }
+function IsLinkT($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and ($i.LinkType -eq 'SymbolicLink') }
+$canLink = $true; $lt = NewDir
+try { New-Item -ItemType SymbolicLink -Path "$lt/l" -Target $lt -ErrorAction Stop | Out-Null } catch { $canLink = $false }
+
+$d = NewDir; OldInstall $d
+Put "$d/.claude/agents/developer.md" "old developer`n"; Put "$d/.claude/agents/my-agent.md" "mine`n"; Put "$d/.claude/hooks/my-hook.sh" "my hook`n"
+Add-Content "$d/docs/plan/plan.md" 'my plan'; Add-Content "$d/docs/evals.md" 'my evals'; Add-Content "$d/docs/plan/deferred.md" 'my deferred'
+Remove-Item "$d/.claude/agents/judge.md"
+$keep = @{}; foreach ($f in @('docs/plan/plan.md', 'docs/evals.md', 'docs/plan/deferred.md')) { $keep[$f] = Sha "$d/$f" }
+$r = Up $d; $b = BackupOf $d
+Check 'upgrade replaces a stale agent file' ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md"))
+Check 'upgrade keeps the old copy in a timestamped backup folder' (($b -ne '') -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'old developer'))
+Check 'upgrade adds a missing template file' (((Sha "$TmplDir/.claude/agents/judge.md") -ceq (Sha "$d/.claude/agents/judge.md")) -and ($r.Out -cmatch '(?m)^  added \.claude/agents/judge\.md$'))
+Check 'upgrade says what it replaced and the summary' ((-not $r.Threw) -and ($r.Out -cmatch '(?m)^  replaced \.claude/agents/developer\.md$') -and ($r.Out -cmatch '(?m)^Upgrade: 1 replaced, 1 added, \d+ unchanged\.$'))
+Check 'upgrade names the backup folder and warns about the replaced file' ($r.Out.Contains((Split-Path -Leaf $b)) -and ($r.Out -cmatch 'your copy is in'))
+Check "upgrade leaves the owner's own agent and hook alone" (((Txt "$d/.claude/agents/my-agent.md").Trim() -ceq 'mine') -and ((Txt "$d/.claude/hooks/my-hook.sh").Trim() -ceq 'my hook') -and -not (Test-Path "$b/.claude/agents/my-agent.md"))
+Check 'upgrade notes the files in .claude that are not in the template' ($r.Out -cmatch 'Note: 2 files in \.claude/')
+Check 'upgrade never touches the plan, evals or deferred findings' ((@($keep.Keys | Where-Object { (Sha "$d/$_") -cne $keep[$_] }).Count) -eq 0)
+Check 'upgrade ends by telling the user to start a new session' ($r.Out -cmatch '(?m)^Done\. Upgrade finished\. Start Claude Code in a new session so it picks up the new agents and hooks\.$')
+$r2 = Up $d
+Check 'a second upgrade changes nothing and says so' (($r2.Out -cmatch '(?m)^Already up to date\.$') -and ($r2.Out -cmatch '(?m)^Upgrade: 0 replaced, 0 added,') -and (@(Get-ChildItem "$d/.harness-backup" -Directory).Count -eq 1))
+$d = NewDir; BaseInstall $d; $r = Up $d
+Check 'an up to date project gets no backup folder' ((-not (Test-Path "$d/.harness-backup")) -and ($r.Out -cmatch 'Already up to date'))
+
+$d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"
+$r = Up $d @{} '1'
+Check 'upgrade refuses inside Claude Code, changes nothing' ($r.Threw -and ($r.Err -match 'own terminal') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup"))
+$d = NewDir; $r = Up $d
+Check 'upgrade refuses a project that is not set up' ($r.Threw -and ($r.Err -match 'Not set up yet\. Run the installer without -Upgrade first\.') -and -not (Test-Path "$d/.claude"))
+$d = NewDir; OldInstall $d; $r = Up $d @{ Reconfigure = $true }
+Check '-Upgrade with -Reconfigure is an error' ($r.Threw -and ($r.Err -match 'cannot be used together'))
+
+if ($canLink) {
+  $d = NewDir; OldInstall $d; $o = NewDir; Copy-Item "$d/.claude/agents/*" $o; Put "$o/developer.md" "stale`n"
+  Remove-Item "$d/.claude/agents" -Recurse -Force; New-Item -ItemType SymbolicLink -Path "$d/.claude/agents" -Target $o | Out-Null
+  $r = Up $d
+  Check 'a symlinked parent folder is skipped and nothing lands outside' (((Txt "$o/developer.md").Trim() -ceq 'stale') -and ($r.Out -cmatch 'skipped \.claude/agents/developer\.md \(a parent folder is a symbolic link\)') -and -not (Test-Path "$d/.harness-backup"))
+  $d = NewDir; OldInstall $d; Put "$d/victim.txt" "victim`n"; Remove-Item "$d/.claude/agents/judge.md"
+  New-Item -ItemType SymbolicLink -Path "$d/.claude/agents/judge.md" -Target "$d/victim.txt" | Out-Null
+  $r = Up $d
+  Check 'a symlinked file is skipped, not written through' (((Txt "$d/victim.txt").Trim() -ceq 'victim') -and (IsLinkT "$d/.claude/agents/judge.md") -and ($r.Out -cmatch 'skipped \.claude/agents/judge\.md \(is a symbolic link\)'))
+  $d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"; $e = NewDir
+  New-Item -ItemType SymbolicLink -Path "$d/.harness-backup" -Target $e | Out-Null
+  $r = Up $d
+  Check 'a symlinked .harness-backup stops the upgrade before anything changes' ($r.Threw -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and (@(Get-ChildItem $e -Force).Count -eq 0))
+  $d = NewDir; OldInstall $d; Move-Item "$d/CLAUDE.md" "$d/real.md"; New-Item -ItemType SymbolicLink -Path "$d/CLAUDE.md" -Target "$d/real.md" | Out-Null
+  Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
+  Check 'a symlinked CLAUDE.md stops the upgrade, nothing changed' ($r.Threw -and ($r.Err -match 'symbolic link') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup"))
+} else { 'skip upgrade symlink checks (cannot create a symbolic link here)' }
+
+$d = NewDir; '{"name":"x"}' | Set-Content "$d/package.json"; BaseInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"; Remove-Item "$d/$BaseDir" -Recurse -Force
+$r = Up $d
+Check 'Node stack: the agents are upgraded but ci.yml and rust-toolchain are not created' (((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and -not (Test-Path "$d/.github/workflows/ci.yml") -and -not (Test-Path "$d/rust-toolchain.toml"))
+New-Item -ItemType Directory "$d/.github/workflows" -Force | Out-Null; Put "$d/.github/workflows/ci.yml" "my ci`n"; $r = Up $d
+Check 'Node stack: an existing ci.yml is not touched' ((-not $r.Threw) -and ((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'my ci'))
+$d = NewDir; OldInstall $d; Put "$d/.github/workflows/ci.yml" "old ci`n"; Put "$d/.github/scripts/check-commit-size.sh" "old script`n"; Up $d | Out-Null
+Check 'Rust stack: ci.yml and the CI scripts are replaced' (((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml")) -and ((Sha "$TmplDir/.github/scripts/check-commit-size.sh") -ceq (Sha "$d/.github/scripts/check-commit-size.sh")))
+
+# --- Upgrade reads the stack from the Project section, and falls back to file detection only without it ---
+$d = NewDir; Install $d @{ Stack = 'Python'; NoCommit = $true }; Remove-Item "$d/$BaseDir" -Recurse -Force
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^## Project\r?$', "## Project`n``````n- Stack: Node`n``````")
+New-Item -ItemType Directory "$d/.github/workflows" -Force | Out-Null; Put "$d/.github/workflows/ci.yml" "old ci`n"; Put "$d/.claude/agents/developer.md" "stale`n"
+$r = Up $d
+Check 'stack: a recorded Python stack keeps ci.yml, and a fenced Stack line is ignored' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ($r.Out -cmatch 'skipped \.github/workflows/ci\.yml \(Rust only\)'))
+$d = NewDir; OldInstall $d; Put "$d/package.json" '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; Up $d | Out-Null
+Check 'stack: a recorded Rust stack wins over a package.json at the root' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$d = NewDir; OldInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*\r?\n', ''); Put "$d/package.json" '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
+Check 'stack: with no Stack line it falls back to detection (Node, so ci.yml is kept)' ((-not $r.Threw) -and ((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci'))
+$d = NewDir; Install $d @{ Stack = 'Rust + TypeScript (Workers)'; NoCommit = $true }
+Check 'stack: a Rust + TypeScript install records ci.yml in the manifest' ((Txt "$d/$BaseDir/manifest.sha256") -match '  \.github/workflows/ci\.yml')
+Age $d .github/workflows/ci.yml 'old ci'; $r = Up $d
+Check "stack: 'Rust + TypeScript (Workers)' upgrades ci.yml" (((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml")) -and ($r.Out -cnotmatch 'Rust only'))
+$d = NewDir; OldInstall $d; SetStack $d 'Go'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
+Check 'stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ($r.Out -cmatch 'skipped \.github/workflows/ci\.yml \(Rust only\)'))
+$d = NewDir; BaseInstall $d; SetStack $d 'Go'; Age $d .github/workflows/ci.yml 'old ci'; Up $d | Out-Null
+Check 'stack: ci.yml in the manifest means it is upgraded whatever the Stack line says' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$d = NewDir; OldInstall $d; SetStack $d 'Go'; Put "$d/.github/workflows/ci.yml" "run: cargo test`n"; Up $d | Out-Null
+Check 'stack: a ci.yml that runs cargo is the Rust one, so it is upgraded' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$d = NewDir; OldInstall $d; SetStack $d 'Trustless Go'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
+Check 'stack: a word that merely contains rust (Trustless) is not Rust' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ($r.Out -cmatch 'skipped \.github/workflows/ci\.yml \(Rust only\)'))
+$d = NewDir; OldInstall $d; SetStack $d 'rust/Workers'; Put "$d/.github/workflows/ci.yml" "old ci`n"; Up $d | Out-Null
+Check 'stack: rust as a word (lower case, next to a slash) is Rust' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$d = NewDir; BaseInstall $d; SetStack $d ('Go' + [char]27 + '[31mred'); $r = Up $d
+Check 'stack: a control character in the recorded Stack line is not printed' (($r.Out -cmatch 'Stack: Go') -and -not $r.Out.Contains([string][char]27))
+
+# --- Upgrade with a base: the owner's edits are kept, old template text is replaced ---
+$d = NewDir; BaseInstall $d
+Age $d .claude/agents/developer.md 'old developer'
+Age $d .claude/agents/security-reviewer.md 'old reviewer'; Put "$d/.claude/agents/security-reviewer.md" "my edit`n"; Remove-Item "$d/.claude/agents/judge.md"
+Remove-Item "$d/.claude/agents/reader.md"; DropMf $d .claude/agents/reader.md
+Add-Content "$d/docs/evals.md" 'my evals'; $evKeep = Sha "$d/docs/evals.md"
+$r = Up $d; $b = BackupOf $d; $inc = "$b/incoming/.claude/agents/security-reviewer.md"
+Check 'base: a file the owner never edited is replaced, with a backup' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'old developer'))
+Check 'base: a file the owner edited is kept, and the new version is in backup/incoming' (((Txt "$d/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and ((Sha "$TmplDir/.claude/agents/security-reviewer.md") -ceq (Sha $inc)) -and ($r.Out -cmatch '(?m)^  kept \.claude/agents/security-reviewer\.md \(differs from the recorded base\) \(\d+ lines differ\), new version in '))
+Check 'base: a file the owner removed is not added back, and is reported' ((-not (Test-Path "$d/.claude/agents/judge.md")) -and ($r.Out -cmatch '(?m)^  left out \.claude/agents/judge\.md \(you removed it\)$'))
+Check 'base: a file new to the template is added' (((Sha "$TmplDir/.claude/agents/reader.md") -ceq (Sha "$d/.claude/agents/reader.md")) -and ($r.Out -cmatch '(?m)^  added \.claude/agents/reader\.md$'))
+Check 'base: the summary counts replaced, added, kept and left out' ($r.Out -cmatch '(?m)^Upgrade: 1 replaced, 1 added, 1 kept \(differ from the recorded base\), 1 left out \(you removed them\), \d+ unchanged\.$')
+$mft = (Txt "$d/$BaseDir/manifest.sha256")
+Check "base: the manifest keeps the old lines for kept and removed files, and never the owner's hash" (($mft -cmatch '  \.claude/agents/judge\.md') -and ($mft.Contains((ShaText "old reviewer`n") + '  .claude/agents/security-reviewer.md')) -and ($mft.Contains((Sha "$TmplDir/.claude/agents/developer.md") + '  .claude/agents/developer.md')) -and ($mft.Contains((Sha "$TmplDir/.claude/agents/reader.md") + '  .claude/agents/reader.md')))
+Check 'base: docs the owner edited are not touched' ((Sha "$d/docs/evals.md") -ceq $evKeep)
+$r2 = Up $d
+Check 'base: a second upgrade still keeps the edit and leaves out the removal' ((-not $r2.Threw) -and ((Txt "$d/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and ($r2.Out -cmatch 'kept \.claude/agents/security-reviewer\.md') -and ($r2.Out -cmatch 'left out \.claude/agents/judge\.md') -and -not (Test-Path "$d/.claude/agents/judge.md"))
+$d = NewDir; BaseInstall $d; Put "$d/.claude/agents/developer.md" "my edit`n"; DropMf $d .claude/agents/developer.md; $r = Up $d
+Check 'base: an edited file with no manifest line is unknown, so it is kept' (((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'my edit') -and ($r.Out -cmatch 'kept \.claude/agents/developer\.md'))
+$d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Put "$d/.claude/agents/developer.md" "my edit`n"; $r = Up $d; $b = BackupOf $d
+Check 'base: only kept files: the backup holds the incoming copy and nothing else' (($b -ne '') -and (Test-Path "$b/incoming/.claude/agents/developer.md") -and -not (Test-Path "$b/.claude/agents/developer.md"))
+$d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "old developer`n"; Put "$d/.claude/agents/security-reviewer.md" "my edit`n"; Remove-Item "$d/.claude/agents/judge.md"
+$r = Up $d; $b = BackupOf $d
+Check 'no base: differing files are replaced as before, with the warning, and a missing file is added again' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/security-reviewer.md") -ceq (Sha "$d/.claude/agents/security-reviewer.md")) -and ((Txt "$b/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and (Test-Path "$d/.claude/agents/judge.md") -and ($r.Out -cmatch 'your copy is in') -and ($r.Out -cnotmatch 'kept \.claude'))
+Check 'no base: the first upgrade creates the base from the new template files' (((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md")) -and ((Txt "$d/$BaseDir/manifest.sha256").Contains((Sha "$TmplDir/.claude/agents/developer.md") + '  .claude/agents/developer.md')) -and (@([IO.File]::ReadAllLines("$d/$BaseDir/manifest.sha256")).Count -eq $nrep))
+$d = NewDir; OldInstall $d; $r = Up $d
+Check 'no base and nothing to replace: the base is still created, and it is said' ((Test-Path "$d/$BaseDir/manifest.sha256") -and ($r.Out -cmatch 'wrote \.claude/harness-base/manifest\.sha256'))
+$d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
+Check 'base: the base folder is not counted as the owner files' ((-not $r.Threw) -and ($r.Out -cnotmatch '(?m)^Note:'))
+
+# An owner edited file whose template side has not moved is not a change: no copy, no backup folder
+$d = NewDir; BaseInstall $d; Put "$d/.claude/agents/developer.md" "my edit`n"
+$o1 = Up $d; $o2 = Up $d; $o3 = Up $d
+Check 'unchanged template: three upgrades in a row make no backup folder and the last says Already up to date' ((-not (Test-Path "$d/.harness-backup")) -and ($o1.Out -cmatch 'Already up to date') -and ($o3.Out -cmatch 'Already up to date') -and ($o3.Out -cnotmatch 'kept') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'my edit'))
+Age $d .claude/agents/reader.md 'old reader'; Put "$d/.claude/agents/reader.md" "my reader`n"; $o4 = Up $d
+Check 'unchanged template: once the template does move, the edited file is kept and the incoming copy is saved' (($o4.Out -cmatch 'kept \.claude/agents/reader\.md') -and (Test-Path "$(BackupOf $d)/incoming/.claude/agents/reader.md") -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'my edit'))
+
+# The kept-file wording, and the size of the difference for files that run or grant things
+$d = NewDir; BaseInstall $d
+Age $d .claude/hooks/plan-gate.sh 'old gate'; Put "$d/.claude/hooks/plan-gate.sh" "my gate`nline two`n"
+Age $d .claude/settings.json 'old settings'; Put "$d/.claude/settings.json" "{`"mine`": true}`n"
+Age $d .github/scripts/check-commit-size.sh 'old size'; Put "$d/.github/scripts/check-commit-size.sh" "my size`n"
+Age $d .claude/agents/developer.md 'old developer'; Put "$d/.claude/agents/developer.md" "my developer`n"
+$r = Up $d; $b = BackupOf $d
+function NLines($p) { @([IO.File]::ReadAllLines($p)).Count }
+$nh = 2 + (NLines "$TmplDir/.claude/hooks/plan-gate.sh"); $ns = 1 + (NLines "$TmplDir/.claude/settings.json"); $na = 1 + (NLines "$TmplDir/.claude/agents/developer.md")
+Check 'kept: the line says differs from the recorded base, not that the owner changed it' ($r.Out.Contains('kept .claude/hooks/plan-gate.sh (differs from the recorded base)') -and ($r.Out -cnotmatch 'you changed'))
+Check 'kept: a hook, settings.json and an agent also say how many lines differ' ($r.Out.Contains("kept .claude/hooks/plan-gate.sh (differs from the recorded base) ($nh lines differ), new version in ") -and $r.Out.Contains("kept .claude/settings.json (differs from the recorded base) ($ns lines differ)") -and $r.Out.Contains("kept .claude/agents/developer.md (differs from the recorded base) ($na lines differ)"))
+Check 'kept: another file gets no line count' ($r.Out.Contains('kept .github/scripts/check-commit-size.sh (differs from the recorded base), new version in') -and (([regex]::Matches($r.Out, 'lines differ')).Count -eq 3))
+Check 'kept: the closing note says they differ from the recorded base' (($r.Out -cmatch '(?m)^Kept because they differ from the recorded base') -and ($r.Out -cnotmatch 'Kept because you changed'))
+
+# Upgrade writes are checked first: a parent folder that is a regular file stops it before any change
+$d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Remove-Item "$d/docs" -Recurse -Force; Put "$d/docs" "i am a file`n"
+$r = Up $d
+Check 'apply: a parent folder that is a regular file stops the upgrade before any change' ($r.Threw -and ($r.Err -match 'docs is a file') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'old developer') -and -not (Test-Path "$d/.harness-backup"))
+
+# --- Upgrade: CLAUDE.md is merged line by line against the base, never replaced ---
+$PROP = '- Write property tests for pure logic'
+function Rx($t) { [regex]::Escape($t) }
+function DelLines($p, $re) { Put $p ((((Txt $p) -split "`n") | Where-Object { $_ -cnotmatch $re }) -join "`n") }
+function Both($d, $re) { DelLines "$d/CLAUDE.md" $re; DelLines "$d/$BaseDir/CLAUDE.md" $re }  # the template moved on: the owner (never edited) and the base both lack the line
+function Subseq($orig, $new) { $o = @($orig -split "`n"); $i = 0; foreach ($x in @($new -split "`n")) { if (($i -lt $o.Count) -and ($x -ceq $o[$i])) { $i++ } }; $i -eq $o.Count }
+function LineIdx($text, $re) { $a = @($text -split "`n"); for ($i = 0; $i -lt $a.Count; $i++) { if ($a[$i] -cmatch $re) { return $i } }; -1 }
+function Cnt($text, $re) { ([regex]::Matches($text, $re, 'Multiline')).Count }
+function TmplCopy($edit) { $g = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g; Copy-Item $TmplDir (Join-Path $g 'template') -Recurse; Put "$g/template/CLAUDE.md" (& $edit (Txt "$g/template/CLAUDE.md")); $g }
+function UpG($g, $d) { Up $d @{} $null (Join-Path $g 'install.ps1') }
+$d = NewDir; BaseInstall $d
+Both $d "^$PROP"
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?ms)^## Agents[^\n]*\n.*?(?=^## Project)', '')
+Put "$d/$BaseDir/CLAUDE.md" ((Txt "$d/$BaseDir/CLAUDE.md") -replace '(?ms)^## Agents.*\z', '')
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^(- Never log tokens[^\r\n]*)', '$1   ' -replace '(?m)^(- Commits of 400 lines[^\r\n]*)', "`$1`n- my own rule about naming")
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "`n## My notes`nkeep me`n`n``````n## Agents`n``````n")
+$orig = Txt "$d/CLAUDE.md"; Put "$d/claude.orig" $orig
+$r = Up $d; $b = BackupOf $d; $new = Txt "$d/CLAUDE.md"
+Check "merge: the owner's Project section and own lines are kept" ((-not $r.Threw) -and ($new -match 'Name: My App') -and ($new -cmatch '(?m)^- my own rule about naming\r?$') -and ($new -cmatch '(?m)^keep me\r?$') -and ((Cnt $new '^## Project\r?$') -eq 1))
+Check 'merge: a missing rule line comes back at the end of its section' (($new -cmatch ('(?m)^' + (Rx $PROP))) -and ((LineIdx $new ('^' + (Rx $PROP))) -eq ((LineIdx $new '^## Never') - 2)))
+$lastLine = @($new -split "`n" | Where-Object { $_.Trim() })[-1]
+Check 'merge: a missing section is appended whole, even when a fenced heading looks like it' (($new -cmatch '(?m)^- `developer` writes all code, test first\.\r?$') -and ((Cnt $new '^## Agents \(see \.claude/agents\)\r?$') -eq 1) -and ($lastLine -match 'After three review turns'))
+Check 'merge: a line that differs only in trailing space is not added again' ((Cnt $new '^- Never log tokens') -eq 1)
+Check 'merge: every owner line is still there, in order' (Subseq $orig $new)
+Check 'merge: tells the user which lines it added' (($r.Out -cmatch ('(?m)^  added to CLAUDE\.md: ' + (Rx $PROP))) -and ($r.Out -cmatch '(?m)^  added to CLAUDE\.md: ## Agents \(see \.claude/agents\)'))
+Check 'merge: the original CLAUDE.md is in the backup' ((Sha "$d/claude.orig") -ceq (Sha "$b/CLAUDE.md"))
+Check 'merge: never writes CLAUDE.harness.md' (-not (Test-Path "$d/CLAUDE.harness.md"))
+$r2 = Up $d
+Check 'merge: a second upgrade adds nothing and makes no new backup' (($r2.Out -cmatch 'Already up to date') -and (@(Get-ChildItem "$d/.harness-backup" -Directory).Count -eq 1))
+$d = NewDir; BaseInstall $d; Both $d "^$PROP"; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace "`r?`n", "`r`n"); $orig = Txt "$d/CLAUDE.md"
+Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'merge: CRLF: every owner line is still there, in order, and the line is restored' ((Subseq $orig $new) -and ($new -cmatch ('(?m)^' + (Rx $PROP))))
+Check 'merge: a CRLF CLAUDE.md stays CRLF' ($new -cnotmatch '(?<!\r)\n')
+$g = TmplCopy { param($t) $t -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n- " + ('x' * 150)) }
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; $r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'merge: a long added line is added and every owner line is still there, in order' (($new -cmatch '(?m)^- x{150}\r?$') -and (Subseq $orig $new))
+Check 'merge: a long added line is cut at 100 characters in the output' (@($r.Out -split "`n" | Where-Object { $_ -cmatch '^  added to CLAUDE\.md: - xxx' -and $_.Length -lt 140 }).Count -eq 1)
+
+# Three-way: the owner's reworded and deleted lines stay as they are
+$GRAM = '- Logic lives in `crates/domain`. The Worker and API only validate and map.'
+$d = NewDir; BaseInstall $d
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Logic lives in the domain crate[^\r\n]*', $GRAM.Replace('$', '$$'))
+DelLines "$d/CLAUDE.md" '^- Never post to a real external account'
+Both $d "^$PROP"
+foreach ($f in @("$d/CLAUDE.md", "$d/$BaseDir/CLAUDE.md")) { Put $f ((Txt $f) -replace '(?m)^(- `reader`[^\r\n]*)', "`$1`n- an old rule only the old template had") }
+$orig = Txt "$d/CLAUDE.md"; $r = Up $d; $new = Txt "$d/CLAUDE.md"
+Check 'three-way: every owner line is still there, in order' (Subseq $orig $new)
+Check 'three-way: a line the owner reworded is not added again, and the new template line is' (((Cnt $new 'Logic lives') -eq 1) -and $new.Contains($GRAM) -and ($new -cmatch ('(?m)^' + (Rx $PROP))) -and ((Cnt $r.Out '^  added to CLAUDE\.md:') -eq 1))
+Check 'three-way: a template line the owner deleted is not put back' ($new -notmatch 'Never post to a real external account')
+Check "three-way: a line removed from the template is not removed from the owner's file" ($new -match 'an old rule only the old template had')
+Check 'three-way: the base is now the new template, so the next upgrade is quiet' (((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md")) -and ((Up $d).Out -cmatch 'Already up to date'))
+$d = NewDir; BaseInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^## Never \(rules[^\r\n]*', '## Never do'); $orig = Txt "$d/CLAUDE.md"
+$r = Up $d; $new = Txt "$d/CLAUDE.md"
+Check 'three-way: renamed section: every owner line is still there, in order' (Subseq $orig $new)
+Check 'three-way: a renamed section is appended whole and the user is told' (($new -cmatch '(?m)^## Never \(rules, because') -and ($new -cmatch '(?m)^## Never do\r?$') -and ($r.Out -cmatch '(?m)^  note: .*## Never \(rules, because.*not in your CLAUDE\.md'))
+$PAR = '- Linter on every edit'; $CARGO = '^  `cargo fmt --all --check`'
+$d = NewDir; BaseInstall $d; Both $d $CARGO; $orig = Txt "$d/CLAUDE.md"; Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'three-way: a new indented line goes right after its unchanged parent, owner lines kept in order' ((Subseq $orig $new) -and ((LineIdx $new $CARGO) -eq ((LineIdx $new ('^' + (Rx $PAR))) + 1)))
+$d = NewDir; BaseInstall $d; Both $d ('^(' + (Rx $PAR) + '|  `cargo fmt)'); $orig = Txt "$d/CLAUDE.md"; Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'three-way: a new parent line and its indented line are added together, in order' ((Subseq $orig $new) -and ((LineIdx $new $CARGO) -eq ((LineIdx $new ('^' + (Rx $PAR))) + 1)))
+$d = NewDir; BaseInstall $d; Both $d $CARGO; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Linter on every edit', '- Lint on every edit'); $orig = Txt "$d/CLAUDE.md"; Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'three-way: an indented line whose parent the owner reworded goes at the section end' ((Subseq $orig $new) -and ((Cnt $new 'cargo fmt --all --check') -eq 1) -and ((LineIdx $new 'cargo fmt --all --check') -eq ((LineIdx $new '^## Never') - 2)))
+
+# A line the template reworded
+$OLDC = '- Commits of 400 lines or fewer. Methods under 100 lines.'; $NEWC = '- Commits of 300 lines or fewer. Methods under 80 lines.'
+$g = TmplCopy { param($t) $t -replace ('(?m)^' + (Rx $OLDC)), $NEWC }
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; $n0 = LineIdx $orig ('^' + (Rx $OLDC)); $rest = ((($orig -split "`n") | Where-Object { $_ -cnotmatch ('^' + (Rx $OLDC)) }) -join "`n")
+$r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: an unchanged line is replaced in place, not duplicated' ((-not $r.Threw) -and ((LineIdx $new ('^' + (Rx $NEWC))) -eq $n0) -and -not $new.Contains($OLDC) -and ((Cnt $new (Rx $NEWC)) -eq 1))
+Check 'reword: every other owner line is still there, in order, and the replacement is reported' ((Subseq $rest $new) -and $r.Out.Contains('note: reworded in the template, replaced your unchanged line') -and ($r.Out -notmatch 'no longer has'))
+Check 'reword: the base moved on, so the next upgrade is quiet' (((UpG $g $d).Out -cmatch 'Already up to date') -and ((Cnt (Txt "$d/CLAUDE.md") (Rx $NEWC)) -eq 1))
+$d = NewDir; BaseInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace "`r?`n", "`r`n"); UpG $g $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'reword: a CRLF CLAUDE.md stays CRLF with the line replaced' ($new.Contains($NEWC) -and ($new -cnotmatch '(?<!\r)\n') -and -not $new.Contains($OLDC))
+$d = NewDir; BaseInstall $d; $EDC = '- Commits of 250 lines or fewer. Methods under 100 lines.'; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace ('(?m)^' + (Rx $OLDC)), $EDC); $orig = Txt "$d/CLAUDE.md"
+$r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: a line the owner edited is kept, the new line is added once, and the note says so' ((Subseq $orig $new) -and ($new -cmatch ('(?m)^' + (Rx $EDC))) -and ((Cnt $new ('^' + (Rx $NEWC))) -eq 1) -and $r.Out.Contains("the template no longer has: $OLDC (you still have it)"))
+$d = NewDir; BaseInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace ('(?m)^' + (Rx $OLDC)), ($OLDC + '  ')); $n0 = LineIdx (Txt "$d/CLAUDE.md") (Rx $OLDC)
+$r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: an owner line with trailing spaces is replaced in place by the reworded line, nothing duplicated, note printed' (((LineIdx $new ('^' + (Rx $NEWC))) -eq $n0) -and -not $new.Contains($OLDC) -and ((Cnt $new (Rx $NEWC)) -eq 1) -and $r.Out.Contains('replaced your unchanged line'))
+$g2 = TmplCopy { param($t) $t -replace ('(?m)^' + (Rx $OLDC)), ($NEWC + "`n- a second new line") }
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; $r = UpG $g2 $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: one line gone and two new has no safe pairing: the owner line stays, both new lines are added, note printed' ((Subseq $orig $new) -and ($new -cmatch ('(?m)^' + (Rx $OLDC))) -and ($new -cmatch ('(?m)^' + (Rx $NEWC))) -and ($new -cmatch '(?m)^- a second new line') -and $r.Out.Contains("the template no longer has: $OLDC (you still have it)"))
+$MOVED = '- Show proof at each step: test summaries, and screenshots for UI.'
+$g3 = TmplCopy { param($t) ($t -replace ('(?m)^' + (Rx $MOVED) + '\r?\n'), '') -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n" + $MOVED) }
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; $r = UpG $g3 $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: a line moved to another section is kept where it was, added once in its new section, and noted' ((Subseq $orig $new) -and ((Cnt $new ('^' + (Rx $MOVED))) -eq 2) -and $r.Out.Contains("the template moved: $MOVED"))
+$g4 = TmplCopy { param($t) $t -replace ('(?m)^' + (Rx $OLDC) + '\r?\n'), '' }
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; $r = UpG $g4 $d
+Check 'reword: a line the template dropped is never deleted from the owner, and the note says the template no longer has it' (((Txt "$d/CLAUDE.md") -ceq $orig) -and $r.Out.Contains("the template no longer has: $OLDC (you still have it)"))
+$d = NewDir; BaseInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace ('(?m)^' + (Rx $OLDC) + '\r?\n'), '') ; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n" + $OLDC))
+$orig = Txt "$d/CLAUDE.md"; $r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: an old rule the owner moved to another section is noted with that section, and kept' ((Subseq $orig $new) -and $r.Out.Contains("the template no longer has: $OLDC (you still have it in ## Never") -and ((Cnt $new ('^' + (Rx $NEWC))) -eq 1))
+$d = NewDir; BaseInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace ('(?m)^' + (Rx $OLDC)), ('```' + "`n$OLDC`n" + '```')); $orig = Txt "$d/CLAUDE.md"
+$r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: a line quoted in a code fence is never rewritten, and the new rule is added outside the fence' ((-not $r.Threw) -and (Subseq $orig $new) -and ((Cnt $new ('^' + (Rx $OLDC))) -eq 1) -and ((Cnt $new ('^' + (Rx $NEWC))) -eq 1))
+$ESC = [string][char]27
+$g5 = TmplCopy { param($t) $t -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n- bell and escape $([char]27)[31m here") }
+$d = NewDir; BaseInstall $d; $r = UpG $g5 $d
+Check 'CLAUDE.md lines in the added list are printed without control characters' (($r.Out -cmatch 'added to CLAUDE\.md: - bell and escape') -and -not $r.Out.Contains($ESC))
+
+# An empty, truncated or heading-less base never makes the merge drop owner lines
+$d = NewDir; BaseInstall $d; DelLines "$d/CLAUDE.md" "^$PROP"; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "my own rule`n"); Put "$d/$BaseDir/CLAUDE.md" ''; $orig = Txt "$d/CLAUDE.md"
+$r = Up $d
+Check 'empty base: counts as no base, CLAUDE.md is untouched and the owner lines are all there' ((-not $r.Threw) -and ((Txt "$d/CLAUDE.md") -ceq $orig) -and ($r.Out -cmatch 'no recorded base'))
+Check 'empty base: the base is rewritten from the template, so the next upgrade merges normally' ((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md"))
+$d = NewDir; BaseInstall $d; DelLines "$d/CLAUDE.md" "^$PROP"; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "my own rule`n"); Put "$d/$BaseDir/CLAUDE.md" ((@((Txt "$TmplDir/CLAUDE.md") -split "`n")[0..7]) -join "`n"); $orig = Txt "$d/CLAUDE.md"
+$r = Up $d; $new = Txt "$d/CLAUDE.md"
+Check 'truncated base: every owner line is still there, in order, and the upgrade works' ((-not $r.Threw) -and (Subseq $orig $new) -and ($new -cmatch '(?m)^my own rule') -and ($new -cmatch ('(?m)^' + (Rx $PROP))))
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; Put "$d/$BaseDir/CLAUDE.md" "  `n`t`n"; $r = Up $d
+Check 'base: a whitespace-only base CLAUDE.md counts as no base: CLAUDE.md untouched, template saved beside it' ((-not $r.Threw) -and ((Txt "$d/CLAUDE.md") -ceq $orig) -and ($r.Out -cmatch 'has no recorded base') -and (Test-Path "$d/CLAUDE.harness.md"))
+$d = NewDir; BaseInstall $d; Put "$d/$BaseDir/CLAUDE.md" ("no headings here`n``````n## only in a fence`n``````n"); $r = Up $d
+Check 'base: a base with no ## line outside a fence counts as no base' (($r.Out -cmatch 'has no recorded base') -and (Test-Path "$d/CLAUDE.harness.md"))
+
+# No base (a project installed before the base existed): CLAUDE.md is not edited, the template is saved beside it
+$d = NewDir; OldInstall $d; DelLines "$d/CLAUDE.md" "^$PROP"; $keepC = Sha "$d/CLAUDE.md"; $r = Up $d
+Check 'no base: CLAUDE.md is untouched, the template is saved as CLAUDE.harness.md and the user is told how to compare' ((-not $r.Threw) -and ((Sha "$d/CLAUDE.md") -ceq $keepC) -and ((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/CLAUDE.harness.md")) -and $r.Out.Contains('CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md).'))
+$r = Up $d
+Check 'no base: the second run does not put back a line the base already knew about' (((Txt "$d/CLAUDE.md") -notmatch ('(?m)^' + (Rx $PROP))) -and ($r.Out -cmatch 'Already up to date') -and ($r.Out -cnotmatch 'no recorded base'))
+$g6 = TmplCopy { param($t) $t -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n- a rule from a newer template") }
+$r = UpG $g6 $d
+Check 'no base: once the base exists, a later upgrade merges what is new in the template' (((Txt "$d/CLAUDE.md") -cmatch '(?m)^- a rule from a newer template') -and ((Txt "$d/$BaseDir/CLAUDE.md") -cmatch '(?m)^- a rule from a newer template'))
+$d = NewDir; OldInstall $d; Put "$d/CLAUDE.harness.md" "my own`n"; $r = Up $d
+Check 'no base: an existing CLAUDE.harness.md is not overwritten, and that is said' (((Txt "$d/CLAUDE.harness.md").Trim() -ceq 'my own') -and ($r.Out -cmatch 'CLAUDE\.harness\.md already exists'))
+$d = NewDir; OldInstall $d; $r = Up $d
+Check 'no base: the base-recorded note is printed once, saying unmerged lines count as removed' ((@($r.Out -split "`n" | Where-Object { $_ -cmatch 'recorded from the new template' }).Count -eq 1) -and (@($r.Out -split "`n" | Where-Object { $_ -cmatch 'count as removed' }).Count -eq 1) -and ($r.Out -cmatch '(?m)^The base is now recorded.*count as removed by you'))
+
+# --- Upgrade: a replaced or kept settings.json that has deny rules the template lacks ---
+$DENYJSON = "{`"permissions`":{`"deny`":[`n  `"Read(.env)`",`n  `"Bash(rm -rf *)`"`n]}}`n"
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json $DENYJSON.TrimEnd(); $r = Up $d; $b = BackupOf $d
+Check 'deny: a replaced settings.json with a deny rule the template lacks gets a warning naming the file and the backup' (($r.Out -cmatch 'Warning: \.claude/settings\.json has deny rules') -and $r.Out.Contains('Bash(rm -rf *)') -and $r.Out.Contains((Split-Path -Leaf $b) + '/.claude/settings.json') -and -not $r.Out.Contains('Read(.env)"'))
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json '{"old":1}'; Put "$d/.claude/settings.json" $DENYJSON; $r = Up $d
+Check 'deny: a kept settings.json gets the warning too' (((Txt "$d/.claude/settings.json").Contains('Bash(rm -rf *)')) -and ($r.Out -cmatch 'Warning: \.claude/settings\.json has deny rules') -and ($r.Out -cmatch 'incoming'))
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json '{"permissions":{"deny":["Read(.env)"]}}'; $r = Up $d
+Check 'deny: no warning when every deny rule is in the new template' (((Sha "$TmplDir/.claude/settings.json") -ceq (Sha "$d/.claude/settings.json")) -and ($r.Out -cnotmatch 'Warning: \.claude/settings\.json'))
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json ('{"permissions":{"deny":["Bash(\u001b[31mevil)"]}}'); $r = Up $d
+Check 'deny: a control character in a deny entry (JSON escape) is not printed' (($r.Out -cmatch 'Warning: \.claude/settings\.json has deny rules') -and -not $r.Out.Contains($ESC))
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json ("{`"permissions`":{`"deny`":[`n  `"Bash(" + $ESC + "[31mraw)`"`n]}}"); $r = Up $d
+Check 'deny: a raw control character (invalid JSON, so the text fallback) is not printed' (($r.Out -cmatch 'has deny rules') -and $r.Out.Contains('Bash([31mraw)') -and -not $r.Out.Contains($ESC))
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json ($DENYJSON.TrimEnd() + ' trailing'); $r = Up $d
+Check 'deny: invalid JSON still names the extra rule through the text fallback' ($r.Out.Contains('Bash(rm -rf *)') -and -not $r.Out.Contains('Read(.env)"'))
+
+# --- Upgrade: refusals, failures and byte exactness. Each fault is injected into a patched copy of install.ps1 (never into the real one). ---
+function PatchInst([string]$old, [string]$new) {
+  $g = NewDir; Copy-Item $TmplDir (Join-Path $g 'template') -Recurse
+  $t = [IO.File]::ReadAllText((Join-Path $Root 'install.ps1'))
+  if (-not $t.Contains($old)) { throw "PatchInst: not found in install.ps1: $old" }
+  [IO.File]::WriteAllText((Join-Path $g 'install.ps1'), $t.Replace($old, $new))
+  Join-Path $g 'install.ps1'
+}
+function TmpLeft($d) { @(Get-ChildItem -LiteralPath $d -Recurse -Force -File | Where-Object { $_.Name -like '*.harness-tmp.*' }).Count }
+function Link($path, $target) { New-Item -ItemType SymbolicLink -Path $path -Target $target -ErrorAction Stop | Out-Null }
+
+# UTF-16 CLAUDE.md: refused before anything is looked at
+$d = NewDir; BaseInstall $d; $t16 = Txt "$d/CLAUDE.md"
+[IO.File]::WriteAllText("$d/CLAUDE.md", $t16, [Text.Encoding]::Unicode); $h16 = Sha "$d/CLAUDE.md"; $r = Up $d
+Check 'utf-16: a CLAUDE.md with a UTF-16 BOM stops the upgrade and nothing is changed' ($r.Threw -and ($r.Err -cmatch 'CLAUDE\.md is not UTF-8 \(it looks like UTF-16\)\. Save it as UTF-8 and run -Upgrade again\. Nothing was changed\.') -and ((Sha "$d/CLAUDE.md") -ceq $h16) -and -not (Test-Path "$d/.harness-backup"))
+[IO.File]::WriteAllText("$d/CLAUDE.md", $t16, (New-Object System.Text.UnicodeEncoding $true, $true)); $r = Up $d
+Check 'utf-16: a big-endian BOM stops it too' ($r.Threw -and ($r.Err -cmatch 'looks like UTF-16'))
+[IO.File]::WriteAllText("$d/CLAUDE.md", $t16, (New-Object System.Text.UnicodeEncoding $false, $false)); $r = Up $d
+Check 'utf-16: with no BOM, a NUL byte stops it' ($r.Threw -and ($r.Err -cmatch 'looks like UTF-16'))
+
+# A template reword between an en dash and an em dash (non-ASCII, through the Latin-1 round trip) replaces the line in place
+$EN = [string][char]0x2013; $EM = [string][char]0x2014; $NEVERLOG = '- Never log tokens, API keys or presigned URLs.'
+$gd = TmplCopy { param($t) $t -replace ('(?m)^' + (Rx $NEVERLOG)), "- Never log tokens $EM ever." }
+$d = NewDir; BaseInstall $d; $se = "- Never log tokens $EN ever."
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace ('(?m)^' + (Rx $NEVERLOG)), $se); Put "$d/$BaseDir/CLAUDE.md" ((Txt "$d/$BaseDir/CLAUDE.md") -replace ('(?m)^' + (Rx $NEVERLOG)), $se)
+$orig = Txt "$d/CLAUDE.md"; $n0 = LineIdx $orig ('^' + (Rx $se)); $r = UpG $gd $d; $new = Txt "$d/CLAUDE.md"
+Check 'dashes: a line the template changed from an en dash to an em dash is replaced in place, not duplicated' ((-not $r.Threw) -and ((LineIdx $new ('^' + (Rx "- Never log tokens $EM ever."))) -eq $n0) -and -not $new.Contains($EN) -and ((Cnt $new (Rx "- Never log tokens $EM ever.")) -eq 1))
+
+# Bytes: an owner CLAUDE.md with a UTF-8 BOM, e acute, a right quote, an em dash and a lone 0xFF byte is kept exactly, and the added line is the template's bytes
+$l1 = [Text.Encoding]::GetEncoding(28591); $NEWR = '- new rule caf' + [char]0xE9 + ' ' + [char]0x2019 + ' ' + $EM
+$gb = TmplCopy { param($t) $t -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n" + $NEWR) }
+$d = NewDir; BaseInstall $d
+$ob = [IO.File]::ReadAllBytes("$d/CLAUDE.md"); $extra = [byte[]](0x2D, 0x20, 0xC3, 0xA9, 0x20, 0xE2, 0x80, 0x99, 0x20, 0xE2, 0x80, 0x94, 0x20, 0xFF, 0x0A)
+$owner = [byte[]]([byte[]](0xEF, 0xBB, 0xBF) + $ob + $extra); [IO.File]::WriteAllBytes("$d/CLAUDE.md", $owner)
+$r = UpG $gb $d; $nb = [IO.File]::ReadAllBytes("$d/CLAUDE.md"); $oS = $l1.GetString($owner); $nS = $l1.GetString($nb)
+$needle = $l1.GetString([Text.Encoding]::UTF8.GetBytes($NEWR)); $tS = $l1.GetString([IO.File]::ReadAllBytes("$gb/template/CLAUDE.md"))
+Check 'bytes: every owner line is kept byte for byte and in order (BOM, UTF-8 text, a lone 0xFF)' ((-not $r.Threw) -and (Subseq $oS $nS) -and (($nb[0..2] -join ',') -ceq '239,187,191') -and ([Array]::IndexOf($nb, [byte]255) -ge 0))
+Check 'bytes: the added line is the template line, byte for byte, once' ($tS.Contains($needle) -and ($nS.Contains($needle)) -and (($nS.Split([string[]]@($needle), [StringSplitOptions]::None).Count - 1) -eq 1))
+
+# A merge that would lose an owner line is refused by Test-OwnerKept
+$inst = PatchInst '$res = Merge-Build ($text.Contains("`r"))' '$res = Merge-Build ($text.Contains("`r")); $res.RemoveAt(5)'
+$d = NewDir; BaseInstall $d; Both $d "^$PROP"; $h0 = Sha "$d/CLAUDE.md"; $r = Up $d @{} $null $inst
+Check 'owner_kept: a merge that would lose an owner line is refused, CLAUDE.md is as it was, nothing else changed' ($r.Threw -and ($r.Err -cmatch 'would have lost some of your lines, so CLAUDE\.md was not changed') -and ((Sha "$d/CLAUDE.md") -ceq $h0) -and -not (Test-Path "$d/.harness-backup"))
+
+# CLAUDE.md edited after the merge was worked out: refused, the edit is kept, no temp file is left
+$inst = PatchInst '# The merge was computed from the file as it was then.' '[IO.File]::AppendAllText($claude, "edited meanwhile`n"); # The merge was computed from the file as it was then.'
+$d = NewDir; BaseInstall $d; Both $d "^$PROP"; $r = Up $d @{} $null $inst; $tl = @([IO.File]::ReadAllLines("$d/CLAUDE.md"))
+Check 'stale merge: CLAUDE.md edited after the merge was computed is refused, the edit is kept, no temp file is left' ($r.Threw -and ($r.Err -cmatch 'CLAUDE\.md changed while the upgrade ran') -and ($tl[$tl.Count - 1] -ceq 'edited meanwhile') -and ((Txt "$d/CLAUDE.md") -cnotmatch ('(?m)^' + (Rx $PROP))) -and ((TmpLeft $d) -eq 0))
+
+# A failed write: says the upgrade stopped, names the backup, leaves no temp file
+$inst = PatchInst 'if (Exists $dest) { [IO.File]::Replace(' 'if ($dest -like ''*code-reviewer.md'') { throw ''injected failure'' }; if (Exists $dest) { [IO.File]::Replace('
+$d = NewDir; BaseInstall $d; Age $d .claude/agents/code-reviewer.md 'old reviewer'; $r = Up $d @{} $null $inst; $b = BackupOf $d
+Check 'apply: a write that fails says the upgrade stopped, names the backup and leaves no temp file' ($r.Threw -and ($b -ne '') -and ($r.Out -cmatch ('Upgrade stopped part way\. Your old files are in .*' + [regex]::Escape((Split-Path -Leaf $b)) + '\. Restore from there\.')) -and ($r.Err -cmatch 'Could not write \.claude/agents/code-reviewer\.md') -and ((TmpLeft $d) -eq 0) -and ((Txt "$b/.claude/agents/code-reviewer.md").Trim() -ceq 'old reviewer'))
+
+# A read-only CLAUDE.md is merged and stays read-only
+$d = NewDir; BaseInstall $d; Both $d "^$PROP"; Set-ItemProperty -LiteralPath "$d/CLAUDE.md" -Name IsReadOnly -Value $true; $r = Up $d; $ro = (Get-Item -LiteralPath "$d/CLAUDE.md").IsReadOnly
+Set-ItemProperty -LiteralPath "$d/CLAUDE.md" -Name IsReadOnly -Value $false
+Check 'read-only: a read-only CLAUDE.md is merged, and is read-only afterwards' ((-not $r.Threw) -and ((Txt "$d/CLAUDE.md") -cmatch ('(?m)^' + (Rx $PROP))) -and $ro -and ((TmpLeft $d) -eq 0))
+
+# Source swapped for a link around the backup copy (skipped when links cannot be made)
+if ($canLink) {
+  $swap = 'if ($rel -ceq ''.claude/agents/developer.md'') { Remove-Item -LiteralPath $from -Force; New-Item -ItemType SymbolicLink -Path $from -Target (Join-Path $Target ''victim.txt'') | Out-Null }; '
+  $inst = PatchInst 'if ((-not (IsPlain $from)) -or (ParentIsLink $rel)) { throw $gone }' ($swap + 'if ((-not (IsPlain $from)) -or (ParentIsLink $rel)) { throw $gone }')
+  $d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Put "$d/victim.txt" "secret`n"; $r = Up $d @{} $null $inst
+  Check 'backup: a source that became a link before its copy stops the upgrade, nothing is written through it' ($r.Threw -and ($r.Err -cmatch 'changed while the upgrade ran') -and (IsLinkT "$d/.claude/agents/developer.md") -and ((Txt "$d/victim.txt").Trim() -ceq 'secret'))
+  $inst = PatchInst 'if ((IsLink $from) -or (IsLink $to) -or -not (Test-Path -LiteralPath $to -PathType Leaf)) {' ($swap + 'if ((IsLink $from) -or (IsLink $to) -or -not (Test-Path -LiteralPath $to -PathType Leaf)) {')
+  $d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Put "$d/victim.txt" "secret`n"; $r = Up $d @{} $null $inst; $b = BackupOf $d
+  Check 'backup: a source that became a link during its copy stops the upgrade and the copy is deleted' ($r.Threw -and ($r.Err -cmatch 'changed while the upgrade ran') -and ($b -ne '') -and -not (Test-Path -LiteralPath "$b/.claude/agents/developer.md") -and ((Txt "$d/victim.txt").Trim() -ceq 'secret'))
+  $d = NewDir; OldInstall $d; Put "$d/victim.txt" "secret`n"; Put "$d/never-made.txt" "x"; Link "$d/CLAUDE.harness.md" "$d/never-made.txt"; Remove-Item -LiteralPath "$d/never-made.txt"; $r = Up $d
+  Check 'no base: a link where CLAUDE.harness.md goes is not written through, and the existing-file message is printed' ((-not $r.Threw) -and -not (Test-Path -LiteralPath "$d/never-made.txt") -and ($r.Out -cmatch 'CLAUDE\.harness\.md already exists'))
+} else { 'skip link swap checks (symbolic links cannot be created here)' }
+
+# Text from a file is printed without C1 controls or bidi overrides
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json ('{"permissions":{"deny":["Bash(\u202eevil\u0085x)"]}}'); $r = Up $d
+Check 'deny: a C1 control and a bidi override in a deny entry are not printed' (($r.Out -cmatch 'has deny rules') -and $r.Out.Contains('Bash(evilx)') -and -not $r.Out.Contains([string][char]0x202E) -and -not $r.Out.Contains([string][char]0x85))
+
+# --- Upgrade in a git repo: refuses over uncommitted edits, commits only what it changed ---
+if (Get-Command git -ErrorAction SilentlyContinue) {
+  function BaseRepo { $r = NewRepo; Remove-Item "$r/base.txt"; G $r @('add', '-A') | Out-Null; G $r @('commit', '-qm', 'nobase') | Out-Null; Install $r @{ Commit = $true }; $r }
+  function OldRepo { $r = BaseRepo; G $r @('rm', '-rqf', $BaseDir) | Out-Null; G $r @('commit', '-qm', 'strip base') | Out-Null; $r }
+  function UpC($d, $extra = @{}) { $e = @{ Commit = $true }; foreach ($k in $extra.Keys) { $e[$k] = $extra[$k] }; Up $d $e }
+  function Cm($d, $m) { G $d @('commit', '-qam', $m) | Out-Null }
+  function Subjects($d, $range) { @(G $d @('log', '--format=%s', $range) | ForEach-Object { "$_" }) }
+  function Changed($d, $a, $b) { @(G $d @('diff', '--name-only', $a, $b) | ForEach-Object { "$_" }) }
+  function Porc($d) { @(G $d @('status', '--porcelain') | ForEach-Object { "$_" }) }
+  function ExcludeOf($d) { $x = "$(G $d @('rev-parse', '--git-path', 'info/exclude'))".Trim(); if ([IO.Path]::IsPathRooted($x)) { $x } else { Join-Path $d $x } }
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Add-Content "$d/.claude/agents/developer.md" 'my edit'; Put "$d/notes.txt" "unrelated`n"; $c0 = Count $d
+  $r = UpC $d
+  Check 'git: an uncommitted edit to a file it would replace stops the upgrade, nothing changed' ($r.Threw -and ($r.Err -match 'commit or stash') -and ($r.Err -match 'agents/developer\.md') -and ((Txt "$d/.claude/agents/developer.md") -match 'my edit') -and -not (Test-Path "$d/.harness-backup") -and ((Count $d) -eq $c0))
+  $d = BaseRepo; Both $d "^$PROP"; Cm $d 'template moved'; Add-Content "$d/CLAUDE.md" 'mine'; $r = UpC $d
+  Check 'git: an uncommitted edit to CLAUDE.md stops the upgrade when CLAUDE.md is about to change' ($r.Threw -and ($r.Err -match 'commit or stash') -and ($r.Err -match 'CLAUDE\.md') -and ((Txt "$d/CLAUDE.md") -notmatch ('(?m)^' + (Rx $PROP))))
+  $d = BaseRepo; Add-Content "$d/CLAUDE.md" 'mine'; $c0 = Count $d; $r = UpC $d
+  Check 'git: an uncommitted edit to CLAUDE.md does not block when the upgrade leaves CLAUDE.md alone' ((-not $r.Threw) -and ($r.Out -cmatch 'Already up to date') -and ((Count $d) -eq $c0) -and ((Txt "$d/CLAUDE.md").TrimEnd() -cmatch 'mine$'))
+
+  $d = BaseRepo; Age $d .claude/agents/developer.md stale; Both $d "^$PROP"; Cm $d 'stale'
+  Put "$d/notes.txt" "unrelated`n"; Put "$d/docs/wip.md" "wip`n"; $b0 = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  $r = UpC $d; $ch = Changed $d $b0 HEAD
+  Check 'git: commits the replaced files and CLAUDE.md in numbered upgrade commits' ((-not $r.Threw) -and (@(Subjects $d "$b0..HEAD" | Where-Object { $_ -cmatch '^Upgrade BC Guides harness \(part [12] of 2\)$' }).Count -eq 2) -and ($ch -ccontains '.claude/agents/developer.md') -and ($ch -ccontains 'CLAUDE.md') -and ($r.Out -cmatch '(?m)^Committed \d+ changed files') -and -not (Subjects $d "$b0..HEAD" | Where-Object { $_ -match 'Add BC Guides' }))
+  $pc = Porc $d
+  Check 'git: an unrelated dirty file stays dirty and is not committed' (($pc -ccontains '?? notes.txt') -and ($pc -ccontains '?? docs/wip.md') -and -not ($ch -ccontains 'notes.txt'))
+  Check 'git: the backup folder is not committed and not staged' ((Test-Path "$d/.harness-backup") -and ("$(G $d @('ls-files'))" -notmatch 'harness-backup') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
+  Check 'git: the working tree matches the template after the commit' (((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and (@(G $d @('status', '--porcelain', '.claude', 'CLAUDE.md')).Count -eq 0))
+  $c1 = Count $d; $r = UpC $d
+  Check 'git: a second upgrade makes no commit' (($r.Out -cmatch 'Already up to date') -and ((Count $d) -eq $c1))
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; $r = Up $d @{ CommitAnswer = '' }
+  Check 'git: asks before committing, and Enter means yes' ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch '^Upgrade BC Guides harness')
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; $c1 = Count $d; $r = Up $d @{ NoCommit = $true }
+  Check 'git: -NoCommit leaves the changes uncommitted and does not print the install trailer' (((Count $d) -eq $c1) -and ($r.Out -cnotmatch 'Commit the new harness files') -and (@(Porc $d | Where-Object { $_ -match 'developer\.md' }).Count -gt 0))
+  $d = OldRepo; $b1 = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  foreach ($f in @(G $d @('ls-files', '.claude', '.github') | Where-Object { $_ -is [string] })) { [IO.File]::WriteAllText("$d/$f", '') }
+  Cm $d 'empty the old files'; $b2 = "$(G $d @('rev-parse', 'HEAD'))".Trim(); $r = UpC $d
+  $big = 0
+  foreach ($c in @(G $d @('rev-list', '--no-merges', "$b2..HEAD"))) {
+    $tot = 0
+    foreach ($ln in @(G $d @('show', '--numstat', '--format=', "$c"))) { if (("$ln" -match '^(\d+)\s+(\d+)\s+(.*)$') -and ($Matches[3] -notlike '.claude/skills/security-audit/*')) { $tot += [int]$Matches[1] + [int]$Matches[2] } }  # CI leaves the vendored security-audit skill out of the count
+    if ($tot -gt 400) { $big++ }
+  }
+  $n = [int]("$(G $d @('rev-list', '--count', "$b2..HEAD"))".Trim())
+  Check 'git: emptied old files: every commit is 400 changed lines or fewer' (($n -gt 0) -and ($big -eq 0))
+  Check 'git: emptied old files: several commits, numbered, nothing left over' (($n -gt 2) -and ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch "^Upgrade BC Guides harness \(part $n of $n\)$") -and (@(Porc $d | Where-Object { $_ -notmatch 'harness-backup|CLAUDE\.harness\.md' }).Count -eq 0))
+  Check 'git: emptied old files: the files match the template again' (@(Changed $d $b1 HEAD | Where-Object { ($_ -match '^(\.claude|\.github)/') -and ($_ -notmatch 'harness-base') }).Count -eq 0)
+
+  # A small edit to a big tracked file counts as its changed lines, not its length
+  $g8 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g8; Copy-Item $TmplDir (Join-Path $g8 'template') -Recurse
+  $bigText = ((1..300 | ForEach-Object { "line $_" }) -join "`n") + "`n"
+  Put "$g8/template/.claude/skills/steward/big-a.md" $bigText; Put "$g8/template/.claude/skills/steward/big-b.md" $bigText
+  $d = OldRepo; Put "$d/.claude/skills/steward/big-a.md" ($bigText -replace 'line 5\n', "old five`n"); Put "$d/.claude/skills/steward/big-b.md" ($bigText -replace 'line 7\n', "old seven`n")
+  G $d @('add', '-A') | Out-Null; G $d @('commit', '-qm', 'bigs') | Out-Null; $b3 = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  $r = Up $d @{ Commit = $true } $null (Join-Path $g8 'install.ps1')
+  Check 'git: two big files with a one line change each fit in one commit, the base record in a second (weight is the diff)' (([int]("$(G $d @('rev-list', '--count', "$b3..HEAD"))".Trim()) -eq 2) -and ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch 'part 2 of 2') -and ("$(G $d @('show', '--name-only', '--format=', 'HEAD~1'))" -match 'big-a\.md'))
+
+  # Hardening
+  $d = BaseRepo; Age $d .claude/agents/developer.md stale; Cm $d 'stale'; Put "$d/.git/HEAD" "garbage`n"; $r = UpC $d
+  Check 'git: when git status itself fails the upgrade refuses and changes nothing' ($r.Threw -and ($r.Err -match 'could not read the git status') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup"))
+  $d = OldRepo; G $d @('rm', '-q', '--cached', '.claude/agents/developer.md') | Out-Null; Cm $d 'untrack'; Put "$d/.claude/agents/developer.md" "stale`n"; $r = UpC $d; $b = BackupOf $d
+  Check 'git: an untracked harness file does not block, it is backed up and replaced' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'stale'))
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put (ExcludeOf $d) "git ignore me`n"
+  $r = UpC $d; $ex = ExcludeOf $d; $r2 = UpC $d
+  Check 'git: .harness-backup/ goes into info/exclude once' ((@([IO.File]::ReadAllLines($ex) | Where-Object { $_ -ceq '.harness-backup/' }).Count -eq 1) -and ((Txt $ex) -match 'git ignore me'))
+  Check 'git: adding .harness-backup/ to info/exclude is said' ($r.Out -match 'info[\\/]exclude')
+  Check 'git: .harness-backup/ has a .gitignore inside' ((Test-Path "$d/.harness-backup/.gitignore") -and ((Txt "$d/.harness-backup/.gitignore").Trim() -ceq '*'))
+  Check 'git: the backup folder and CLAUDE.harness.md do not show in git status' (@(Porc $d | Where-Object { ($_ -match 'harness-backup') -or ($_ -match 'CLAUDE\.harness\.md') }).Count -eq 0)
+  # A CRLF info/exclude (Windows editors) that already lists the folder is not appended to again
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put (ExcludeOf $d) ".harness-backup/`r`n"; $r = UpC $d
+  Check 'git: a CRLF info/exclude that already has .harness-backup/ is not given a second entry' (@([IO.File]::ReadAllLines((ExcludeOf $d)) | Where-Object { $_.TrimEnd("`r") -ceq '.harness-backup/' }).Count -eq 1)
+  $r = NewRepo; New-Item -ItemType Directory "$r/pkg/app" -Force | Out-Null; Install "$r/pkg/app" @{ Commit = $true }
+  G $r @('rm', '-rqf', 'pkg/app/.claude/harness-base') | Out-Null; G $r @('commit', '-qm', 'strip') | Out-Null
+  Put "$r/pkg/app/.claude/agents/developer.md" "stale`n"; Cm $r 'stale'; Put "$r/mine.txt" "mine`n"; $b4 = "$(G $r @('rev-parse', 'HEAD'))".Trim()
+  $o = UpC "$r/pkg/app"; $ch = Changed $r $b4 HEAD
+  Check 'git: a target below the top of the repo upgrades and commits under its own prefix' ((-not $o.Threw) -and ($ch -ccontains 'pkg/app/.claude/agents/developer.md') -and ($ch -ccontains 'pkg/app/.claude/harness-base/manifest.sha256') -and -not ($ch -ccontains 'mine.txt') -and ($o.Out -cmatch '(?m)^Committed'))
+  $d = BaseRepo; Add-Content "$d/$BaseDir/CLAUDE.md" '- edited'; $r = UpC $d
+  Check 'git: a base that differs from HEAD stops the upgrade and the message names the folder' ($r.Threw -and $r.Err.Contains($BaseDir) -and ($r.Err -match 'Nothing was changed') -and -not (Test-Path "$d/.harness-backup"))
+  $d = NewRepo; Install $d @{ NoCommit = $true }; Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
+  Check 'git: an untracked base stops the upgrade the same way' ($r.Threw -and $r.Err.Contains($BaseDir) -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale'))
+  $d = NewRepo; Put "$d/.gitignore" ".claude/`n"; Cm $d 'ignore'; Install $d @{ NoCommit = $true }; Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
+  Check 'git: an untracked base that is ignored does not stop the upgrade' ((-not $r.Threw) -and ($r.Out -cmatch '(?m)^Upgrade: '))
+  $d = NewRepo; Put "$d/.gitignore" ".claude/harness-base/`n"; Cm $d 'ignore'; Install $d @{ NoCommit = $true }; G $d @('add', '-f', '.claude/agents') | Out-Null; Put "$d/.claude/agents/developer.md" "stale`n"; G $d @('add', '-f', '.claude/agents') | Out-Null; G $d @('commit', '-qm', 'agents') | Out-Null; $r = Up $d
+  Check 'git: an ignored base folder alone is trusted the same way' ((-not $r.Threw) -and ($r.Out -cmatch '(?m)^Upgrade: '))
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put "$d/staged.txt" "staged`n"; G $d @('add', 'staged.txt') | Out-Null; $c0 = Count $d
+  $r = UpC $d
+  Check "git: staged changes stop the upgrade before anything is written, in the installer's words" ($r.Threw -and ($r.Err -match 'you have staged changes, and the installer leaves them alone\. Commit or unstage them first') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup") -and ((Count $d) -eq $c0) -and ("$(G $d @('diff', '--cached', '--name-only'))" -match 'staged\.txt'))
+  $r = Up $d @{ NoCommit = $true }
+  Check 'git: with -NoCommit staged changes do not matter' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")))
+  $d = OldRepo; $r = UpC $d; $exl = @([IO.File]::ReadAllLines((ExcludeOf $d)))
+  Check 'no base: CLAUDE.harness.md is not committed (and is ignored through info/exclude, once), the base files are' ((Test-Path "$d/CLAUDE.harness.md") -and (@(Porc $d | Where-Object { $_ -match 'CLAUDE\.harness\.md' }).Count -eq 0) -and ("$(G $d @('ls-files'))" -notmatch 'CLAUDE\.harness\.md') -and ("$(G $d @('ls-files'))" -match 'harness-base/manifest\.sha256') -and (@($exl | Where-Object { $_ -ceq '/CLAUDE.harness.md' }).Count -eq 1))
+} else { 'skip upgrade git checks (git not found)' }
+
 "$script:pass passed, $script:fail failed"
 if ($script:fail -gt 0) { exit 1 }

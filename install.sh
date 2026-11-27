@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lightweight installer for the BC Guides harness.
-# Usage: ./install.sh [--reconfigure] [--commit | --no-commit] [target-dir]    (default: current directory)
+# Usage: ./install.sh [--reconfigure | --upgrade] [--commit | --no-commit] [target-dir]    (default: current directory)
 # Copies template/ into the target without overwriting anything, looks at the
 # codebase, asks a few questions and records the answers in CLAUDE.md.
 # If CLAUDE.md already has the installer's "## Project" section (the heading and its
@@ -10,15 +10,32 @@
 # In a git repo, after asking (Enter means yes), it commits only the new files it wrote, in as many
 # commits as it takes to fit the 400 line limit (grouped by folder, packed by size), and checks the commits are still there afterwards.
 # --commit skips the question, --no-commit skips the whole step. It never uses --no-verify. A folder name starting with - needs --.
+# The installer also records a base in .claude/harness-base/ (a copy of the template CLAUDE.md and manifest.sha256, the
+# sha256 of each template file it wrote under .claude/, .github/scripts/ and ci.yml). It is committed with the other files.
+# --upgrade brings a set-up project up to the current template. Run it in your own terminal, not inside Claude Code
+# (the plan gate refuses edits to .claude/). It uses the base to tell your edits from old template text. Files under
+# .claude/, .github/scripts/ and .github/workflows/ci.yml: equal to the new template, unchanged; equal to the base, so you
+# never edited them, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest) and the template has moved since the base, kept, with the
+# new version in <backup>/incoming/ (if the template has not moved, there is nothing to bring: counted as unchanged); removed by you, left out. Files new to the template are added. Other template files (docs/
+# and so on) are copied only when missing. Files that are not in the template are never touched. Writes go through a temp file and mv.
+# CLAUDE.md is merged line by line against the base: lines new in the template since the base are added. A line the template
+# reworded is replaced in place only when it is a byte-equal copy of the base line and the template line takes its place in the
+# same stretch of the section; otherwise your line stays, the new one is added and a note says the template no longer has the old one.
+# Nothing else of yours is edited or removed (checked before CLAUDE.md is written). With no base (installed before it existed) CLAUDE.md is not changed: the template is saved as CLAUDE.harness.md to
+# compare by hand, files that differ are replaced with a backup as before, and the base is created for next time.
+# The stack comes from the "- Stack:" line in the Project section, and file detection only when that line is missing.
+# In a git repo it refuses while a file it would change has uncommitted edits (or git cannot say), keeps .harness-backup/
+# out of git through .git/info/exclude, and commits only what it changed (the secret scan runs again after the question).
 set -eu
 
 SRC="$(cd "$(dirname "$0")" && pwd)/template"
-TARGET=""; reconf=0; flags=1; commit_mode=ask; written=()
+TARGET=""; reconf=0; upgrade=0; flags=1; commit_mode=ask; written=(); rep=(); add=(); upg=(); unchanged=0
 for a in "$@"; do
   if [ "$flags" = 1 ]; then
     case "$a" in
       --) flags=0; continue ;;
       --reconfigure) reconf=1; continue ;;
+      --upgrade) upgrade=1; continue ;;
       --commit) [ "$commit_mode" = no ] || commit_mode=yes; continue ;;
       --no-commit) commit_mode=no; continue ;;
       -*) echo "Unknown option: $a (use -- before a folder name that starts with -)" >&2; exit 2 ;;
@@ -27,6 +44,7 @@ for a in "$@"; do
   [ -z "$TARGET" ] || { echo "Only one target folder is allowed." >&2; exit 2; }
   TARGET="$a"
 done
+[ "$upgrade$reconf" != 11 ] || { echo "--upgrade and --reconfigure cannot be used together." >&2; exit 2; }
 TARGET="${TARGET:-.}"
 [ -d "$TARGET" ] || { echo "Target folder not found: $TARGET" >&2; exit 1; }
 case "$TARGET" in /*) ;; *) TARGET="./$TARGET" ;; esac
@@ -43,6 +61,12 @@ if [ "$setup_done" = 1 ] && [ "$reconf" = 1 ] && [ -L "$TARGET/CLAUDE.md" ]; the
   echo "CLAUDE.md is a symbolic link. Edit the real file by hand, or point --reconfigure at the folder that holds it." >&2; exit 1
 fi
 
+if [ "$upgrade" = 1 ]; then
+  [ "$setup_done" = 1 ] || { echo "Not set up yet. Run the installer without --upgrade first." >&2; exit 1; }
+  [ ! -L "$TARGET/CLAUDE.md" ] || { echo "CLAUDE.md is a symbolic link. Merge the template into the real file by hand. Nothing was changed." >&2; exit 1; }
+  [ -z "${CLAUDECODE:-}" ] || { echo "Run --upgrade from your own terminal, not inside Claude Code. The plan gate refuses edits to .claude/ once a plan exists. Nothing was changed." >&2; exit 1; }
+fi
+
 # --- Discovery (read-only) ---
 stack="Rust"; test_cmd="cargo nextest run --workspace"; lint_cmd="cargo clippy --workspace --all-targets -- -D warnings"
 if [ -f "$TARGET/Cargo.toml" ]; then :
@@ -55,12 +79,508 @@ found=""
 [ -d "$TARGET/web" ] && found="$found web/"
 [ -f "$TARGET/wrangler.toml" ] && found="$found wrangler.toml"
 [ -d "$TARGET/.github/workflows" ] && found="$found CI"
+# Text that came from a file is printed without control characters (no escape sequences reach the terminal). Newlines stay.
+clean() { tr -d '\000-\011\013-\037\177'; }
+# An upgrade trusts the "- Stack:" line the owner confirmed in the Project section (outside code fences) over file detection.
+stack_src=""
+if [ "$upgrade" = 1 ]; then
+  rec="$(awk '
+    { sub(/\r$/, "") }
+    /^```/ { f = !f }
+    !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1; next }
+    !f && insec && /^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' "$TARGET/CLAUDE.md")"
+  if [ -n "$rec" ]; then
+    stack="$(printf '%s' "$rec" | clean)"; [ "$(printf '%s' "$stack" | tr 'A-Z' 'a-z')" != rust ] || stack=Rust
+    stack_src=" (from the Project section of CLAUDE.md)"
+  fi
+fi
 echo "Looking at $TARGET"
-echo "  Detected stack: $stack"
+echo "  Stack: $stack$stack_src"
 echo "  Also found:${found:- nothing else}"
 
+# git with fsmonitor off, and a list of ":(literal)" pathspecs (see the commit step below).
+g() { git -C "$TARGET" -c core.fsmonitor=false -c core.quotepath=off "$@"; }
+litarr() { LIT=(); local p; for p in "$@"; do LIT+=(":(literal)$p"); done; }
+
+# True when a folder between the target and the file $1 is a symbolic link (never write through one).
+parent_is_link() {
+  local par="$TARGET" sg; local -a segs
+  IFS=/ read -r -a segs <<< "$(dirname "$1")"
+  for sg in "${segs[@]}"; do [ "$sg" = . ] && continue; par="$par/$sg"; [ -L "$par" ] && return 0; done
+  return 1
+}
+
+# Prints the first folder on the way to the file $1 that is really a regular file (a write there could never work).
+parent_is_file() {
+  local par="$TARGET" sg; local -a segs
+  IFS=/ read -r -a segs <<< "$(dirname "$1")"
+  for sg in "${segs[@]}"; do
+    [ "$sg" = . ] && continue
+    par="$par/$sg"; if [ -e "$par" ] && [ ! -d "$par" ]; then echo "$par"; return 0; fi
+  done
+  return 1
+}
+
+# --- Base record: .claude/harness-base/ holds a copy of the template CLAUDE.md and a manifest of sha256 hashes of the
+# replace-set files as the installer last wrote them. --upgrade uses it to tell the owner's edits from old template text.
+base_rel=.claude/harness-base; base_rel_abs="$TARGET/$base_rel"
+if command -v sha256sum >/dev/null 2>&1; then hasher="sha256sum"
+elif command -v shasum >/dev/null 2>&1; then hasher="shasum -a 256"
+else hasher=""; fi
+hash_of() { $hasher < "$1" | cut -d' ' -f1; }
+# The hash the manifest recorded for a path (empty when there is none).
+mf_hash() { awk -v r="$1" '{ sub(/\r$/, "") } length($0) > 66 && substr($0, 67) == r { print substr($0, 1, 64); exit }' "$TARGET/$base_rel/manifest.sha256" 2>/dev/null || true; }
+# The mode of file $1 as octal digits, masked with the octal $2 (755 for a template file, so no group or other write bit).
+file_mode() {
+  local m; m="$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null)" || m=""
+  case "$m" in [0-7][0-7][0-7]|[0-7][0-7][0-7][0-7]) printf '%o' $(( 8#$m & 8#$2 )) ;; *) if [ -x "$1" ]; then echo 755; else echo 644; fi ;; esac
+}
+# Makes a temp file beside $2 (mktemp: a random name, created exclusively, so nothing already there is followed or reused; it must be a plain file), fills it
+# from $1 and gives it the mode of $3 (masked by $4). The caller moves it into place with mv -f and clears cur_tmp.
+cur_tmp=""
+stage_tmp() {
+  local t
+  t="$(mktemp "$2.harness-tmp.XXXXXXXX" 2>/dev/null)" || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
+  cur_tmp="$t"
+  [ -f "$t" ] && [ ! -L "$t" ] || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
+  cat "$1" > "$t" && chmod "$(file_mode "$3" "$4")" "$t" || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
+}
+# Writes a copy of $1 to $TARGET/$2 through a temp file in the same folder and mv -f, so a link swapped in meanwhile is replaced, not written through.
+put_file() {
+  local dest="$TARGET/$2"
+  if [ -L "$dest" ] || [ -d "$dest" ] || parent_is_link "$2"; then echo "  skipped $2 (a symbolic link or a folder is in the way)"; return 1; fi
+  mkdir -p "$(dirname "$dest")" || { echo "Could not make the folder for $2." >&2; exit 1; }
+  stage_tmp "$1" "$dest" "$1" 755
+  mv -f "$cur_tmp" "$dest" || { echo "Could not write $2." >&2; exit 1; }
+  cur_tmp=""
+}
+put_if_changed() {
+  if [ -f "$TARGET/$2" ] && [ ! -L "$TARGET/$2" ] && cmp -s "$1" "$TARGET/$2"; then return 0; fi
+  if put_file "$1" "$2"; then echo "  wrote $2"; written+=("$2"); fi
+}
+# A manifest line for each replace-set file that now equals the template (the template's hash), else the old line if there was
+# one (an owner's edited copy is never recorded). A ci.yml equal to the template is recorded whatever the stack says. Then the
+# template CLAUDE.md as the base.
+write_base() {
+  # "manifest" as $1: a plain re-run of the installer, which did not merge CLAUDE.md, so the base CLAUDE.md is left as it is.
+  if [ -z "$hasher" ]; then echo "Neither sha256sum nor shasum was found, so the base record was not written. A later --upgrade cannot tell your edits from old template text."; return 0; fi
+  local f rel h m; m="$(mktemp)"; chmod 644 "$m"
+  while IFS= read -r -d '' f; do
+    rel="${f#"$SRC"/}"; in_replace_set "$rel" || continue
+    if [ -f "$TARGET/$rel" ] && [ ! -L "$TARGET/$rel" ] && cmp -s "$f" "$TARGET/$rel"; then h="$(hash_of "$f")"; else h="$(mf_hash "$rel")"; fi
+    [ -z "$h" ] || printf '%s  %s\n' "$h" "$rel"
+  done < <(find "$SRC" -type f -print0) | LC_ALL=C sort > "$m"
+  put_if_changed "$m" "$base_rel/manifest.sha256"; [ "${1:-}" = manifest ] || put_if_changed "$SRC/CLAUDE.md" "$base_rel/CLAUDE.md"
+  rm -f "$m"
+}
+
+# True when the recorded base can be trusted: both files are real, non-empty files, no link is in the way, and the base CLAUDE.md has a heading.
+base_ok() {
+  local m="$TARGET/$base_rel/manifest.sha256" c="$TARGET/$base_rel/CLAUDE.md"
+  [ -f "$m" ] && [ -s "$c" ] && [ -f "$c" ] && [ ! -L "$m" ] && [ ! -L "$c" ] && ! parent_is_link "$base_rel/manifest.sha256" || return 1
+  # A base with no "## " line outside a code fence (blank, or just text) is no base either.
+  awk '{ sub(/\r$/, "") } /^```/ { f = !f } !f && /^## / { found = 1 } END { exit !found }' "$c"
+}
+# True for a Rust project: the recorded Stack mentions Rust, the base recorded ci.yml, or the project's own ci.yml runs cargo.
+stack_rust() {
+  local ci="$TARGET/.github/workflows/ci.yml"
+  # Word match, so "Trustless" is not Rust. The small remaining risk: a stack like "Node (no Rust)" still counts as Rust.
+  printf '%s\n' "$stack" | grep -iqw rust && return 0
+  [ "$base_present" = 1 ] && [ -n "$(mf_hash .github/workflows/ci.yml)" ] && return 0
+  [ -f "$ci" ] && [ ! -L "$ci" ] && grep -q cargo "$ci" 2>/dev/null
+}
+# --- Upgrade: replace stale harness files, never touch the owner's own ---
+# Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
+in_replace_set() { case "$1" in .claude/harness-base/*) return 1 ;; .claude/*|.github/scripts/*|.github/workflows/ci.yml) return 0 ;; esac; return 1; }
+up_plan() {
+  local f rel dest bh bad rust=0
+  ! stack_rust || rust=1
+  while IFS= read -r -d '' f; do
+    rel="${f#"$SRC"/}"; dest="$TARGET/$rel"
+    if [ "$rust" = 0 ]; then
+      case "$rel" in rust-toolchain.toml|.github/workflows/ci.yml) echo "  skipped $rel (Rust only)"; continue;; esac
+    fi
+    if [ "$rel" = CLAUDE.md ]; then continue; fi
+    if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
+    if [ -L "$dest" ]; then echo "  skipped $rel (is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
+    if bad="$(parent_is_file "$rel")"; then echo "${bad#"$TARGET"/} is a file, not a folder, so $rel cannot be written there. Nothing was changed." >&2; exit 1; fi
+    if [ ! -e "$dest" ]; then
+      # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template.
+      if [ "$base_present" = 1 ] && in_replace_set "$rel" && [ -n "$(mf_hash "$rel")" ]; then left_out+=("$rel"); else add+=("$rel"); fi
+    elif in_replace_set "$rel" && [ -f "$dest" ] && ! cmp -s "$f" "$dest"; then
+      if [ "$base_present" = 0 ]; then rep+=("$rel")   # no base: edits cannot be told from old template text
+      else
+        bh="$(mf_hash "$rel")"
+        # The template side equals the base: it has not moved, so whatever is there is the owner's and there is nothing to bring.
+        # Equal to the base on the owner side: they never edited it and the template moved on. Anything else is theirs.
+        if [ -n "$bh" ] && [ "$(hash_of "$f")" = "$bh" ]; then unchanged=$((unchanged+1))
+        elif [ -n "$bh" ] && [ "$(hash_of "$dest")" = "$bh" ]; then rep+=("$rel")
+        else keep_ed+=("$rel"); fi
+      fi
+    else unchanged=$((unchanged+1)); fi
+  done < <(find "$SRC" -type f -print0)
+}
+# In a git repo, refuses while a file the upgrade would replace or merge has uncommitted changes (CLAUDE.md only when it will
+# change), or the recorded base is not committed as it is. Untracked files do not block: they are backed up. If git itself cannot answer, it refuses.
+up_dirty() {
+  local out all
+  if [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    [ ! -e "$TARGET/.git" ] || { echo "Could not read the git status of this project (it has a .git but git cannot use it). Fix that or move .git away, then run --upgrade again. Nothing was changed." >&2; exit 1; }
+    return 0
+  fi
+  # The commit step leaves staged changes alone and does not commit then, so refuse now, before any file is written.
+  if [ "$commit_mode" != no ] && ! g diff --cached --quiet 2>/dev/null; then
+    echo "Did not upgrade: you have staged changes, and the installer leaves them alone. Commit or unstage them first (or use --no-commit). Nothing was changed." >&2; exit 1
+  fi
+  # Only a committed base is trusted: one that is modified, staged or not in git at all could have been planted (unless git ignores it).
+  if [ "$base_present" = 1 ]; then
+    litarr "$base_rel"
+    all="$(g status --porcelain -- "${LIT[@]}" 2>&1)" || { echo "Could not read the git status. Nothing was changed. Git said: $(printf '%s' "$all" | clean)" >&2; exit 1; }
+    if [ -n "$all" ] || ! g ls-files --error-unmatch -- "${LIT[@]}" >/dev/null 2>&1; then
+      # An untracked base that git ignores is trusted: an ignored file cannot arrive by a pull or a pull request.
+      if [ -z "$all" ] && [ -z "$(g ls-files -- "${LIT[@]}" 2>/dev/null)" ] && g check-ignore -q -- "$base_rel/CLAUDE.md" 2>/dev/null && g check-ignore -q -- "$base_rel/manifest.sha256" 2>/dev/null; then :
+      else
+        echo "Did not upgrade: the recorded base in $base_rel/ is not committed, or differs from the last commit, so it cannot be trusted. Commit it (or restore it with git checkout) and run --upgrade again. Nothing was changed." >&2; exit 1
+      fi
+    fi
+  fi
+  local -a paths=("${rep[@]+"${rep[@]}"}")
+  [ "$claude_new" = 0 ] || paths+=(CLAUDE.md)
+  [ "${#paths[@]}" -gt 0 ] || return 0  # no paths would mean the whole tree
+  litarr "${paths[@]}"
+  all="$(g status --porcelain -- "${LIT[@]}" 2>&1)" || { echo "Could not read the git status. Nothing was changed. Git said: $(printf '%s' "$all" | clean)" >&2; exit 1; }
+  out="$(printf '%s\n' "$all" | grep -v '^?? ' || true)"
+  [ -z "$out" ] || { echo "These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run --upgrade again. Nothing was changed:" >&2; printf '%s\n' "$out" | clean >&2; exit 1; }
+}
+# Three-way merge of CLAUDE.md, line by line, never removing or editing an owner line, except one unchanged copy of a base line
+# that the new template rewords (see merge_awk_pair). A template line is added only when
+# it is in the new template but not in the base (the template as of the last install) for that "## " section (outside code
+# fences, not Project), and not already in the owner's section (trailing space and CR ignored). So lines the owner
+# reworded or deleted stay as they are. An added line goes at the end of the owner's section, before trailing blanks. An
+# indented line follows its parent: added with it when the parent is new, else right after the owner's copy of the parent
+# (and its indented lines), else at the section end. A section the owner lacks (renamed or removed) is appended whole and noted.
+# Writes the result to $merged, each added line to $addedf and each note to $notef (all empty when nothing changes).
+# The three inputs are told apart by file name, never by line number (an empty file has no first line).
+# The awk program comes in two parts so each shell function stays short: the reading pass, then the END block.
+merge_awk_read() {
+  cat <<'AWK'
+function trim(s) { sub(/[ \t\r]+$/, "", s); return s }
+BEGIN { cr = ENVIRON["CR"]; addf = ENVIRON["ADDF"]; notef = ENVIRON["NOTEF"]; eol = (cr == 1 ? "\r" : ""); repf = ENVIRON["REPF"]; bf_name = ENVIRON["BASEF"]; tf_name = ENVIRON["TMPLF"] }
+FILENAME == bf_name {
+  l = trim($0)
+  if (l ~ /^```/) bf = !bf
+  if (!bf && l ~ /^## /) { bcur = l; bh[l] = 1 }
+  if (bcur != "") bset[bcur, l] = 1
+  if (bcur != "" && l != "" && l != bcur) { bn[bcur]++; bl[bcur, bn[bcur]] = l }
+  next
+}
+FILENAME == tf_name {
+  l = trim($0)
+  if (l ~ /^```/) tf = !tf
+  if (!tf && l ~ /^## /) { cur = (l == "## Project" ? 0 : ++nt); if (cur) th[cur] = l }
+  if (cur) { tc[cur]++; tl[cur, tc[cur]] = l; if (l != "" && !(l in anyT)) { anyT[l] = 1; tsec[l] = th[cur] } }
+  next
+}
+{ raw[++n] = $0; l = trim($0) }
+{ fl = fence }
+l ~ /^```/ { fence = !fence; fl = 1 }
+!fence && l ~ /^## / { sec++; if (!(l in first)) first[l] = sec; sechead[sec] = l }
+{ so[n] = sec; ind[n] = (raw[n] ~ /^[ \t]+[^ \t\r]/)
+  if (sec > 0) { if (l != "") last[sec] = n
+    # Lines inside a code fence (and the fence lines) are quoted text, not rules: never recorded for adds or reword pairing.
+    if (!fl) { pres[sec, l] = 1; if (!((sec, l) in pidx)) pidx[sec, l] = n; if (!((sec, l) in exidx)) exidx[sec, l] = n }
+    if (l != "") ol[sec, ++oc[sec]] = l } }
+AWK
+}
+merge_awk_end() {
+  cat <<'AWK'
+END {
+  for (k = 1; k <= nt; k++) {
+    h = th[k]
+    if (h in first) {
+      if (h in done) continue
+      done[h] = 1; s = first[h]
+      pair_section(k, h, s)
+      for (j = 2; j <= tc[k]; j++) {
+        t = tl[k, j]
+        if (t == "" || ((s, t) in pres) || ((h, t) in bset) || ((s, t) in queued)) continue
+        queued[s, t] = 1; print t > addf
+        p = ""; pq = 0
+        if (t ~ /^[ \t]/) for (q = j - 1; q >= 2; q--) if (tl[k, q] != "" && tl[k, q] !~ /^[ \t]/) { p = tl[k, q]; pq = isnew[k, q]; break }
+        if (p != "" && !pq && ((s, p) in pidx)) {
+          e = pidx[s, p]; while (e + 1 <= n && so[e + 1] == s && ind[e + 1]) e++
+          ni[e]++; il[e, ni[e]] = t
+        } else { isnew[k, j] = 1; na[s]++; ad[s, na[s]] = t }
+      }
+    } else if (!(h in miss)) { miss[h] = 1; mk[++nm] = k }
+  }
+  for (i = 1; i <= n; i++) {
+    print ((i in repl) ? repl[i] eol : raw[i])
+    for (j = 1; j <= ni[i]; j++) print il[i, j] eol
+    s = so[i]
+    if (s > 0 && i == last[s]) for (j = 1; j <= na[s]; j++) print ad[s, j] eol
+  }
+  if (n > 0 && nm > 0 && trim(raw[n]) != "") print eol
+  for (m = 1; m <= nm; m++) {
+    k = mk[m]; e = tc[k]
+    while (e > 1 && tl[k, e] == "") e--
+    if (m > 1) print eol
+    if (th[k] in bh) print th[k] " was in the template at your last install or upgrade but is not in your CLAUDE.md (renamed or removed?). The template section was appended whole." > notef
+    for (j = 1; j <= e; j++) { print tl[k, j] eol; if (tl[k, j] != "") print tl[k, j] > addf }
+  }
+  close(addf); close(notef); close(repf)
+}
+AWK
+}
+# The reword pairing. For a "## " section, the base lines and the new template lines are lined up (longest common run of equal
+# lines). Between two matched lines, the base lines the new template dropped and the new lines the owner lacks are paired
+# one to one, but only when there are the same number of each (else there is no safe pairing). A paired base line that the
+# owner still has byte for byte (apart from CR) is replaced in place by its new line. Any other dropped line stays and a
+# note says so (naming the section when the owner moved it); one the template moved to another section is noted as moved.
+merge_awk_pair() {
+  cat <<'AWK'
+function similar(a, b,   pa, pb) {
+  sub(/^[ \t]*(- |[0-9]+\. )?/, "", a); sub(/^[ \t]*(- |[0-9]+\. )?/, "", b)
+  if (a == "" || b == "") return 0
+  return (substr(a, 1, 10) == substr(b, 1, 10) || substr(a, length(a) - 9) == substr(b, length(b) - 9))
+}
+function drop_note(s, old,   q, c) {
+  if ((s, old) in exidx) return 1
+  for (q = 1; q <= oc[s]; q++) { c = ol[s, q]; if (!(c in BS) && !(c in TS) && similar(c, old)) return 1 }
+  return 0
+}
+# The heading of another section where the owner has the (trimmed) line $2, or "".
+function elsewhere(s, old,   q) {
+  for (q = 1; q <= sec; q++) if (q != s && ((q, old) in pres)) return sechead[q]
+  return ""
+}
+function gap_flush(s,   q, nd, na2, ex, X, Y, eh) {
+  nd = 0; na2 = 0
+  for (q = 1; q <= ngb; q++) { X = GB[q]; if (X in TS) continue; if (X in anyT) { if ((s, X) in exidx) print "the template moved: " X " to " tsec[X] " (you still have it here)" > notef } else D[++nd] = X }
+  for (q = 1; q <= ngt; q++) { Y = GT[q]; if ((Y in BS) || ((s, Y) in pres)) continue; A[++na2] = Y }
+  for (q = 1; q <= nd; q++) {
+    X = D[q]; ex = ((s, X) in exidx) ? exidx[s, X] : 0
+    if (nd == na2 && ex && !(ex in repl)) {
+      repl[ex] = A[q]; pres[s, A[q]] = 1; pidx[s, A[q]] = ex; print ex > repf
+      print "reworded in the template, replaced your unchanged line: " X " -> " A[q] > notef
+    } else if ((eh = elsewhere(s, X)) != "" && !((s, X) in exidx)) {
+      print "the template no longer has: " X " (you still have it in " eh ")" > notef
+    } else if (drop_note(s, X)) print "the template no longer has: " X " (you still have it)" > notef
+  }
+  ngb = 0; ngt = 0
+}
+function pair_section(k, h, s,   nbl, ntl, i, j) {
+  delete B; delete T; delete L; delete BS; delete TS
+  nbl = 0; for (i = 1; i <= bn[h]; i++) { B[++nbl] = bl[h, i]; BS[bl[h, i]] = 1 }
+  ntl = 0; for (j = 2; j <= tc[k]; j++) if (tl[k, j] != "") { T[++ntl] = tl[k, j]; TS[tl[k, j]] = 1 }
+  if (nbl == 0 || ntl == 0) return
+  for (i = 1; i <= nbl + 1; i++) L[i, ntl + 1] = 0
+  for (j = 1; j <= ntl + 1; j++) L[nbl + 1, j] = 0
+  for (i = nbl; i >= 1; i--) for (j = ntl; j >= 1; j--)
+    L[i, j] = (B[i] == T[j]) ? L[i + 1, j + 1] + 1 : (L[i + 1, j] > L[i, j + 1] ? L[i + 1, j] : L[i, j + 1])
+  i = 1; j = 1; ngb = 0; ngt = 0
+  while (i <= nbl || j <= ntl) {
+    if (i <= nbl && j <= ntl && B[i] == T[j]) { gap_flush(s); i++; j++ }
+    else if (j > ntl || (i <= nbl && L[i + 1, j] >= L[i, j + 1])) GB[++ngb] = B[i++]
+    else GT[++ngt] = T[j++]
+  }
+  gap_flush(s)
+}
+AWK
+}
+# True when every line of file $1 is in file $2 in the same order (a subsequence). The check that a merge lost nothing.
+# File $3 (optional) lists the line numbers of $1 that the merge replaced on purpose; those are not expected.
+owner_kept() {
+  [ -r "$1" ] || return 1
+  # Paths go in through ENVIRON (awk -v would process backslashes). A file awk cannot read fails the check, never passes it.
+  OF="$1" SF="${3:-}" awk '
+    BEGIN { of = ENVIRON["OF"]; sf = ENVIRON["SF"]
+      if (sf != "") { while ((rc = (getline s < sf)) > 0) skip[s + 0] = 1; if (rc < 0) bad = 1; close(sf) }
+      while (!bad && (rc = (getline l < of)) > 0) { r++; if (!(r in skip)) o[++n] = l }
+      if (rc < 0) bad = 1; close(of) }
+    i < n && $0 == o[i + 1] { i++ }
+    END { if (bad) exit 1; exit !(i == n) }' "$2"
+}
+merge_refuse() { echo "The merged CLAUDE.md would have lost some of your lines, so CLAUDE.md was not changed. Nothing else was changed either." >&2; exit 1; }
+up_merge() {
+  local cr=0 prog h2
+  grep -q "$(printf '\r')" "$TARGET/CLAUDE.md" && cr=1
+  claude_hash="$(hash_of "$TARGET/CLAUDE.md")"
+  prog="$(merge_awk_read; merge_awk_pair; merge_awk_end)"
+  CR="$cr" ADDF="$addedf" NOTEF="$notef" BASEF="$base_rel_abs/CLAUDE.md" TMPLF="$SRC/CLAUDE.md" REPF="$repf" \
+    awk "$prog" "$base_rel_abs/CLAUDE.md" "$SRC/CLAUDE.md" "$TARGET/CLAUDE.md" > "$merged"
+  h2="$(hash_of "$TARGET/CLAUDE.md")"
+  [ "$h2" = "$claude_hash" ] || { echo "CLAUDE.md changed while the upgrade was reading it, so nothing was changed. Run --upgrade again." >&2; exit 1; }
+  owner_kept "$TARGET/CLAUDE.md" "$merged" "$repf" || merge_refuse
+  cmp -s "$merged" "$TARGET/CLAUDE.md" || claude_new=1
+}
+# Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
+up_no_base_claude() {
+  echo "CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md)."
+  if ( set -C; cat "$SRC/CLAUDE.md" > "$TARGET/CLAUDE.harness.md" ) 2>/dev/null; then echo "  wrote CLAUDE.harness.md (the new template). Delete it when you have merged what you want. It is not committed."
+    git_exclude "/$(g rev-parse --show-prefix 2>/dev/null)CLAUDE.harness.md" || true
+  else echo "  CLAUDE.harness.md already exists, so it was left as it is."; fi
+  echo "The base is now recorded from the new template. Template lines you do not merge by hand from CLAUDE.harness.md will count as removed by you on the next upgrade."
+}
+# The entries of the "deny" list in a settings file, without control characters. With jq when it can read the file as JSON,
+# else at grep level (not a JSON parser: it reads from "deny" to the next "]" and takes the quoted strings).
+deny_entries() {
+  local out
+  if command -v jq >/dev/null 2>&1 && out="$(jq -r '(.permissions.deny // [])[] | strings' "$1" 2>/dev/null)"; then
+    [ -z "$out" ] || printf '%s\n' "$out"
+  else
+    awk '
+      { line = $0 }
+      !inb && /"deny"[ \t]*:/ { inb = 1; sub(/.*"deny"[ \t]*:/, "", line) }
+      inb {
+        end = index(line, "]"); body = (end ? substr(line, 1, end - 1) : line)
+        while (match(body, /"([^"\\]|\\.)*"/)) { print substr(body, RSTART + 1, RLENGTH - 2); body = substr(body, RSTART + RLENGTH) }
+        if (end) inb = 0
+      }' "$1"
+  fi | clean
+}
+# Run before anything is written: the owner's deny rules that the new template does not have, when settings.json is replaced or kept.
+up_deny() {
+  local rel=.claude/settings.json q hit=0
+  deny_extra=""
+  for q in "${rep[@]+"${rep[@]}"}"; do [ "$q" != "$rel" ] || hit=1; done
+  for q in "${keep_ed[@]+"${keep_ed[@]}"}"; do [ "$q" != "$rel" ] || hit=1; done
+  [ "$hit" = 1 ] || return 0
+  deny_extra="$(deny_entries "$TARGET/$rel" | grep -vxF -f <(deny_entries "$SRC/$rel") || true)"
+}
+# Copies each file that will change to .harness-backup/<timestamp>/<path> before anything is replaced, and the incoming
+# template version of each file the owner edited (kept) to <backup>/incoming/<path>. Nothing is followed through a link: each
+# source is looked at again just before its copy, and cp -P copies a link as a link.
+backup_copy() {
+  local rel="$1" src="$TARGET/$1"
+  if [ ! -f "$src" ] || [ -L "$src" ] || parent_is_link "$rel"; then echo "$rel changed while the upgrade ran (it is no longer a plain file). Nothing was changed." >&2; exit 1; fi
+  mkdir -p "$backup/$(dirname "$rel")"; cp -P -p "$src" "$backup/$rel"
+  if [ -L "$backup/$rel" ] || [ ! -f "$backup/$rel" ]; then echo "$rel changed while the upgrade ran (it is no longer a plain file). Nothing was changed." >&2; exit 1; fi
+}
+up_backup() {
+  local ts n=0 rel; backup=""
+  [ "${#upg[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || return 0
+  if [ -L "$TARGET/.harness-backup" ]; then echo ".harness-backup is a symbolic link. Remove it and run --upgrade again. Nothing was changed." >&2; exit 1; fi
+  mkdir -p "$TARGET/.harness-backup"; ts="$(date +%Y%m%d-%H%M%S)"; backup="$TARGET/.harness-backup/$ts"
+  until mkdir "$backup" 2>/dev/null; do
+    n=$((n+1)); backup="$TARGET/.harness-backup/$ts-$n"
+    [ "$n" -lt 1000 ] || { echo "Could not make a backup folder. Nothing was changed." >&2; exit 1; }
+  done
+  # The folder may have been swapped for a link between the checks: look again now that the timestamped folder exists.
+  if [ -L "$TARGET/.harness-backup" ] || [ -L "$backup" ]; then echo ".harness-backup became a symbolic link. Nothing was changed." >&2; exit 1; fi
+  for rel in "${upg[@]+"${upg[@]}"}"; do backup_copy "$rel"; done
+  for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do mkdir -p "$backup/incoming/$(dirname "$rel")"; cp "$SRC/$rel" "$backup/incoming/$rel"; done
+  echo "Backup of the old versions: $backup"
+  up_exclude
+}
+# In a git repo, adds the pattern $1 to .git/info/exclude (not the owner's .gitignore) unless it is there. Never writes through a
+# link. Returns 0 when git ignores the pattern after this, 1 when it could not be done (not a repo, a link, no write access).
+git_exclude() {
+  local ex
+  [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || return 1
+  ex="$(g rev-parse --git-path info/exclude 2>/dev/null)" || return 1
+  case "$ex" in /*) ;; *) ex="$TARGET/$ex" ;; esac
+  if [ -L "$ex" ]; then echo "  $ex is a symbolic link, so $1 was not added to it."; return 1; fi
+  grep -qxF -- "$1" "$ex" 2>/dev/null && return 0
+  mkdir -p "$(dirname "$ex")" 2>/dev/null || return 1
+  { [ ! -s "$ex" ] || [ -z "$(tail -c1 "$ex")" ] || printf '\n'; printf '%s\n' "$1"; } >> "$ex" 2>/dev/null || return 1
+  echo "Added $1 to $ex so git ignores it."
+}
+# The backups are kept out of git: an entry in info/exclude and a .gitignore inside (created exclusively, never through a link).
+up_exclude() {
+  git_exclude '.harness-backup/' || return 0
+  if [ ! -e "$TARGET/.harness-backup/.gitignore" ] && [ ! -L "$TARGET/.harness-backup/.gitignore" ]; then ( set -C; printf '*\n' > "$TARGET/.harness-backup/.gitignore" ) 2>/dev/null || true; fi
+  backup_ignored=1
+}
+up_apply() {
+  local rel cnt
+  for rel in "${rep[@]+"${rep[@]}"}"; do
+    if put_file "$SRC/$rel" "$rel"; then echo "  replaced $rel"; written+=("$rel"); rep_done+=("$rel"); fi
+  done
+  for rel in "${add[@]+"${add[@]}"}"; do
+    if put_file "$SRC/$rel" "$rel"; then echo "  added $rel"; written+=("$rel"); add_done+=("$rel"); fi
+  done
+  for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do
+    # Files that run or grant things also say how much differs (diff lines), so a small change can be told from a rewrite.
+    cnt=""
+    case "$rel" in .claude/hooks/*|.claude/settings.json|.claude/agents/*) cnt=" ($(diff "$TARGET/$rel" "$SRC/$rel" 2>/dev/null | grep -c '^[<>]' || true) lines differ)" ;; esac
+    echo "  kept $rel (differs from the recorded base)$cnt, new version in $backup/incoming/$rel"
+  done
+  for rel in "${left_out[@]+"${left_out[@]}"}"; do echo "  left out $rel (you removed it)"; done
+  [ "$claude_new" = 0 ] || up_claude_write
+  up_notes
+}
+# Through a temp file and mv -f (mode kept), so a link swapped in for CLAUDE.md is replaced, not written through.
+up_claude_write() {
+  if [ -L "$TARGET/CLAUDE.md" ]; then echo "CLAUDE.md became a symbolic link, so it was not changed." >&2; exit 1; fi
+  stage_tmp "$merged" "$TARGET/CLAUDE.md" "$TARGET/CLAUDE.md" 777
+  # The merge was computed from the file as it was then. If it changed since, the merge is stale: refuse, keep the owner's file.
+  [ "$(hash_of "$TARGET/CLAUDE.md")" = "$claude_hash" ] || { echo "CLAUDE.md changed while the upgrade ran, so it was not changed. Run --upgrade again." >&2; exit 1; }
+  owner_kept "$TARGET/CLAUDE.md" "$merged" "$repf" || merge_refuse
+  mv -f "$cur_tmp" "$TARGET/CLAUDE.md" || { echo "Could not write CLAUDE.md." >&2; exit 1; }
+  cur_tmp=""; written+=("CLAUDE.md")
+  while IFS= read -r line; do
+    line="$(printf '%s' "$line" | clean)"
+    [ "${#line}" -le 100 ] || line="${line:0:100}..."
+    echo "  added to CLAUDE.md: $line"
+  done < "$addedf"
+}
+# The merge's notes (renamed sections, reworded, moved or dropped template lines), whether or not CLAUDE.md changed.
+up_notes() {
+  while IFS= read -r line; do echo "  note: $(printf '%s' "$line" | clean)"; done < "$notef"
+}
+up_report() {
+  local rel n=0 f sum
+  [ "$claude_new" = 0 ] || echo "CLAUDE.md: your own lines are kept. New template lines were added, and an unchanged line the template reworded was replaced in place."
+  sum="Upgrade: ${#rep_done[@]} replaced, ${#add_done[@]} added"
+  [ "${#keep_ed[@]}" -eq 0 ] || sum="$sum, ${#keep_ed[@]} kept (differ from the recorded base)"
+  [ "${#left_out[@]}" -eq 0 ] || sum="$sum, ${#left_out[@]} left out (you removed them)"
+  echo "$sum, $unchanged unchanged."
+  if [ "${#rep_done[@]}" -gt 0 ]; then
+    if [ "$base_present" = 1 ]; then echo "Files replaced because you had not changed them since the last install or upgrade. The old copies are in $backup:"
+    else echo "Files replaced because they differed from the new template (no base was recorded, so your edits cannot be told apart). If you edited any of these on purpose, your copy is in $backup:"; fi
+    for rel in "${rep_done[@]}"; do echo "  $rel"; done
+  fi
+  if [ -n "$deny_extra" ]; then
+    echo "Warning: .claude/settings.json has deny rules that the new template does not have (a replaced file loses them, a kept file keeps them):"
+    printf '%s\n' "$deny_extra" | while IFS= read -r line; do echo "    $line"; done
+    echo "  Your copy is in $backup/.claude/settings.json if it was replaced. If it was kept, the new version is in $backup/incoming/.claude/settings.json. Check the rules still say what you want."
+  fi
+  if [ "${#keep_ed[@]}" -gt 0 ]; then echo "Kept because they differ from the recorded base (your edits, or no record of them). Compare each with the new version in $backup/incoming/ when you want the template's changes."; fi
+  if [ "$backup_ignored" = 1 ]; then echo "The backup folder is ignored by git and never committed. Delete it when you no longer need it."
+  elif [ -n "$backup" ]; then echo "The backup folder is not committed. Delete it when you no longer need it, or add .harness-backup/ to your .gitignore."; fi
+  if [ -d "$TARGET/.claude" ]; then
+    while IFS= read -r -d '' f; do case "${f#"$TARGET"/}" in .claude/harness-base/*) continue ;; esac; [ -e "$SRC/${f#"$TARGET"/}" ] || n=$((n+1)); done < <(find "$TARGET/.claude" ! -type d -print0)
+    [ "$n" -eq 0 ] || echo "Note: $n files in .claude/ are not part of the template. They were left alone."
+  fi
+}
+# On any failure while files are being written: remove the temp file in flight and say where the old files are.
+up_exit() {
+  local rc=$?
+  trap - EXIT
+  rm -f "$merged" "$addedf" "$notef" "$repf"
+  if [ "$applying" = 1 ] && [ "$rc" -ne 0 ]; then
+    [ -z "$cur_tmp" ] || rm -f -- "$cur_tmp"
+    echo "Upgrade stopped part way. Your old files are in ${backup:-(no backup was made yet)}. Restore from there." >&2
+  fi
+}
+upgrade_run() {
+  merged="$(mktemp)"; addedf="$(mktemp)"; notef="$(mktemp)"; repf="$(mktemp)"; trap up_exit EXIT; trap 'exit 1' INT TERM HUP
+  base_present=0
+  # An empty base CLAUDE.md counts as no base (see base_ok).
+  if base_ok; then
+    if [ -n "$hasher" ]; then base_present=1; else echo "No sha256sum or shasum found, so the recorded base is ignored."; fi
+  fi
+  up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty; up_deny
+  upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
+  up_backup; applying=1; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
+  if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ]; then up_changed=1; up_report
+  else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { echo "  ${#left_out[@]} left out (you removed them):"; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
+}
+
 # --- Copy without overwriting ---
-copied=0; kept=0
+claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); left_out=(); rep_done=(); add_done=(); base_present=0
+if [ "$upgrade" = 1 ]; then upgrade_run; else
 while IFS= read -r -d '' f; do
   rel="${f#"$SRC"/}"
   if [ "$stack" != "Rust" ]; then
@@ -81,9 +601,7 @@ while IFS= read -r -d '' f; do
   fi
   if [ -e "$dest" ] || [ -L "$dest" ]; then echo "  kept existing $rel"; kept=$((kept+1)); continue; fi
   # Never write through a symbolic link that stands in for a parent folder.
-  par="$TARGET"; link=0; IFS=/ read -r -a segs <<< "$(dirname "$rel")"
-  for sg in "${segs[@]}"; do [ "$sg" = . ] && continue; par="$par/$sg"; [ -L "$par" ] && link=1; done
-  if [ "$link" = 1 ]; then echo "  skipped $rel (a parent folder is a symbolic link)"; kept=$((kept+1)); continue; fi
+  if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; kept=$((kept+1)); continue; fi
   mkdir -p "$(dirname "$dest")"; cp "$f" "$dest"; copied=$((copied+1)); written+=("$rel")
 done < <(find "$SRC" -type f -print0)
 echo "Copied $copied files, kept $kept existing."
@@ -135,6 +653,11 @@ else
     echo "Recorded answers in CLAUDE.md."
   fi
 fi
+# The base record, on a first install (not when --reconfigure just changes the answers). A plain re-run of a set-up project
+# that has a base only records the template files it just copied (the manifest), and leaves the base CLAUDE.md alone.
+if [ "$reconf" = 0 ] && [ "$setup_done" = 0 ]; then write_base
+elif [ "$reconf" = 0 ] && base_ok; then write_base manifest; fi
+fi
 # --- Commit what the installer wrote ---
 # Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
 # 400 line limit needs. Files are grouped (agents and .github, skills, hooks and settings, the rest) and
@@ -143,8 +666,6 @@ fi
 # that is undone afterwards is reported plainly. fsmonitor is off for these git calls.
 # Paths get git's ":(literal)" prefix. The GIT_LITERAL_PATHSPECS variable is not used, because
 # git passes it on to the user's own hooks and it would change what their glob pathspecs match.
-g() { git -C "$TARGET" -c core.fsmonitor=false -c core.quotepath=off "$@"; }
-litarr() { LIT=(); local p; for p in "$@"; do LIT+=(":(literal)$p"); done; }
 # Mirrors template/.github/scripts/check-commit-size.sh: lock files, the vendored security-audit skill and
 # binary files count as 0 lines. Anything else counts its lines (a new file is all additions).
 limit=400
@@ -154,6 +675,10 @@ weight() {
   case "$1" in
     Cargo.lock|package-lock.json|yarn.lock|pnpm-lock.yaml|npm-shrinkwrap.json|bun.lock|bun.lockb|*/Cargo.lock|*/package-lock.json|*/yarn.lock|*/pnpm-lock.yaml|*/npm-shrinkwrap.json|*/bun.lock|*/bun.lockb) echo 0; return ;;
   esac
+  # A file already in HEAD (an upgrade changed it) counts its added and deleted lines, as CI does. Binary files print "-" and count 0.
+  if g cat-file -e "HEAD:./$1" 2>/dev/null; then
+    g diff --numstat HEAD -- ":(literal)$1" | awk '$1 ~ /^[0-9]+$/ { s += $1 } $2 ~ /^[0-9]+$/ { s += $2 } END { print s + 0 }'; return
+  fi
   # Like git: binary means a NUL byte in the first 8000 bytes.
   if [ "$(head -c 8000 "$TARGET/$1" | tr -dc '\000' | wc -c)" -gt 0 ]; then echo 0; else grep -c '' "$TARGET/$1" || true; fi
 }
@@ -165,19 +690,20 @@ group() {
     *) echo 4 ;;
   esac
 }
+is_upgraded() { local q; [ "$upgrade" = 1 ] && case "$1" in .claude/harness-base/*) return 0 ;; esac; for q in "${upg[@]+"${upg[@]}"}"; do [ "$q" = "$1" ] && return 0; done; return 1; }
+msg_head="Add BC Guides harness"; noun=new
+[ "$upgrade" = 0 ] || { msg_head="Upgrade BC Guides harness"; noun=changed; }
 committed=0; commit_msg=""; any_commit=0
 if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   files=()
   for p in "${written[@]}"; do
     if g check-ignore -q -- "$p" 2>/dev/null; then echo "  not committing $p (your .gitignore ignores it)"
-    elif g ls-files --error-unmatch -- ":(literal)$p" >/dev/null 2>&1; then echo "  not committing $p (git already tracks that path)"
+    elif ! is_upgraded "$p" && g ls-files --error-unmatch -- ":(literal)$p" >/dev/null 2>&1; then echo "  not committing $p (git already tracks that path)"
     else files+=("$p"); fi
   done
   secret_re='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
-  hit=""
-  for p in "${files[@]+"${files[@]}"}"; do
-    if grep -Eq -- "$secret_re" "$TARGET/$p" 2>/dev/null; then hit="$p"; break; fi
-  done
+  secret_hit() { local q; for q in "${files[@]+"${files[@]}"}"; do if grep -Eq -- "$secret_re" "$TARGET/$q" 2>/dev/null; then echo "$q"; return 0; fi; done; return 1; }
+  hit="$(secret_hit || true)"
   if [ "${#files[@]}" -eq 0 ]; then :
   elif [ -n "$hit" ]; then
     commit_msg="Did not commit: $hit looks like it holds a secret. Check it, then commit by hand."
@@ -188,10 +714,12 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
     if [ "$commit_mode" = yes ]; then go=1
     else
       ans=""
-      if read -r -p "Commit these ${#files[@]} new files now, to the repo at $(g rev-parse --show-toplevel 2>/dev/null) (only these, nothing else)? [Y/n]: " ans; then
+      if read -r -p "Commit these ${#files[@]} $noun files now, to the repo at $(g rev-parse --show-toplevel 2>/dev/null) (only these, nothing else)? [Y/n]: " ans; then
         case "$ans" in ""|[Yy]|[Yy][Ee][Ss]) go=1 ;; esac
       fi
     fi
+    # A file may have been edited while the prompt waited: scan again before anything is added.
+    if [ "$go" = 1 ] && hit="$(secret_hit)"; then go=0; commit_msg="Did not commit: $hit looks like it holds a secret. Check it, then commit by hand."; fi
     if [ "$go" = 1 ]; then
       ok=1; made=0; done_files=(); extra=""; err=""; prefix="$(g rev-parse --show-prefix 2>/dev/null)"
       ordered=()
@@ -210,7 +738,7 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
         for i in "${!ordered[@]}"; do [ "${partof[$i]}" = "$part" ] && sel+=("${ordered[$i]}"); done
         [ "${#sel[@]}" -gt 0 ] || continue
         litarr "${sel[@]}"
-        if err="$(g add -- "${LIT[@]}" 2>&1 >/dev/null && g commit -q -m "Add BC Guides harness (part $part of $nparts)" -- "${LIT[@]}" 2>&1 >/dev/null)"; then
+        if err="$(g add -- "${LIT[@]}" 2>&1 >/dev/null && g commit -q -m "$msg_head (part $part of $nparts)" -- "${LIT[@]}" 2>&1 >/dev/null)"; then
           made=$((made+1)); done_files+=("${sel[@]}")
           # A hook can change which files the commit holds. Compare with what we meant to commit.
           # diff-tree prints paths from the top of the repo, so the target's own prefix is added to ours.
@@ -231,7 +759,7 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
         if [ "${#todo[@]}" -gt 0 ]; then litarr "${todo[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true; fi
         if [ "$made" -gt 0 ]; then commit_msg="Part of the commit is done and part is not. $made of $nparts commits were made. Git refused the next one, so ${#todo[@]} files are in your folder and not staged. Nothing was bypassed."
         else commit_msg="Could not commit. The files are in your folder and are not staged. Nothing was bypassed."; fi
-        [ -z "$err" ] || commit_msg="$commit_msg Git said: $err"
+        [ -z "$err" ] || commit_msg="$commit_msg Git said: $(printf '%s' "$err" | clean)"
         commit_msg="$commit_msg Commit the rest by hand."
       else
         # A hook or another tool can undo a commit after it was made. Check before saying it worked.
@@ -243,15 +771,17 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
         elif [ -n "$extra" ]; then
           commit_msg="A hook changed which files the commits hold (commits$extra, of $made made). Review HEAD before you push."
         else
-          committed=1; echo "Committed ${#files[@]} new files in $made commit(s). Git hooks ran as normal. Your other changes were not touched."
+          committed=1; echo "Committed ${#files[@]} $noun files in $made commit(s). Git hooks ran as normal. Your other changes were not touched."
         fi
       fi
     fi
   fi
   [ -z "$commit_msg" ] || echo "$commit_msg"
 fi
-if [ "$committed" = 0 ] && [ "$any_commit" = 0 ] && { [ -e "$TARGET/.git" ] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; } && [ "$copied" -gt 0 ]; then
+if [ "$committed" = 0 ] && [ "$any_commit" = 0 ] && { [ -e "$TARGET/.git" ] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; } && [ "$copied" -gt 0 ] && [ "$upgrade" = 0 ]; then
   echo "Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree."
   echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so split the first commit so none is bigger: .claude/agents and .github, then .claude/skills, then .claude/hooks and .claude/settings.json, then everything else, and split a part again if it is over. Run git status first and check nothing private is staged."
 fi
-echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."
+if [ "$upgrade" = 0 ]; then echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."
+elif [ "$up_changed" = 1 ]; then echo "Done. Upgrade finished. Start Claude Code in a new session so it picks up the new agents and hooks."
+else echo "Done."; fi
