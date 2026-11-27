@@ -61,7 +61,7 @@ function Get-BytesSha([byte[]]$bytes) {
 function Get-Sha([string]$p) { Get-BytesSha ([IO.File]::ReadAllBytes($p)) }
 function RelTo([string]$p) { $p.Substring($Target.Length).TrimStart('\', '/') -replace '\\', '/' }
 # Text that came from a file is printed without control characters (no escape sequences reach the terminal). Newlines stay.
-function Clean([string]$s) { [regex]::Replace($s, '[\x00-\x09\x0B-\x1F\x7F]', '') }
+function StripCtl([string]$s) { [regex]::Replace($s, '[\x00-\x09\x0B-\x1F\x7F]', '') }
 # CLAUDE.md and the base are read byte for byte (Latin-1 maps every byte to one character), so the merge cannot change a character it does not touch.
 $latin1 = [Text.Encoding]::GetEncoding(28591)
 # Lines split on LF only (a CR stays on its line), as awk reads them. The result is wrapped in an array so an empty or one line
@@ -74,7 +74,7 @@ function Split-Text([string]$t) {
 }
 function Read-Lines([string]$p) { Split-Text ($latin1.GetString([IO.File]::ReadAllBytes($p))) }
 # A line taken from CLAUDE.md as it is shown on screen: back to UTF-8, without control characters.
-function Show([string]$t) { Clean ($utf8.GetString($latin1.GetBytes($t))) }
+function Show([string]$t) { StripCtl ($utf8.GetString($latin1.GetBytes($t))) }
 function IsPlain([string]$p) { (Test-Path -LiteralPath $p -PathType Leaf) -and -not (IsLink $p) }
 function ParentIsLink([string]$rel) {
   $par = $Target
@@ -193,7 +193,7 @@ if ($Upgrade) {
     if ($insec -and $l.StartsWith('- Stack:', $ord)) { $rec = $l.Substring(8).Trim(' ', "`t"); break }
   }
   if ($rec) {
-    $stack = Clean $rec; if ($stack.ToLowerInvariant() -ceq 'rust') { $stack = 'Rust' }
+    $stack = StripCtl $rec; if ($stack.ToLowerInvariant() -ceq 'rust') { $stack = 'Rust' }
     $stackSrc = ' (from the Project section of CLAUDE.md)'
   }
 }
@@ -582,7 +582,7 @@ function Test-UpDirty {
   # Only a committed base is trusted: one that is modified, staged or not in git at all could have been planted.
   if ($basePresent) {
     $st = @(Invoke-Git (@('status', '--porcelain', '--') + (Lit @($baseRel))) | ForEach-Object { "$_" })
-    if ($script:gitExit -ne 0) { throw "Could not read the git status. Nothing was changed. Git said: $(Clean ($st -join ' '))" }
+    if ($script:gitExit -ne 0) { throw "Could not read the git status. Nothing was changed. Git said: $(StripCtl ($st -join ' '))" }
     Invoke-Git (@('ls-files', '--error-unmatch', '--') + (Lit @($baseRel))) | Out-Null
     $untracked = $script:gitExit -ne 0
     # An untracked base that git ignores is trusted: an ignored file cannot arrive by a pull or a pull request.
@@ -596,9 +596,9 @@ function Test-UpDirty {
   $paths = @($rep); if ($claudeNew) { $paths += 'CLAUDE.md' }
   if ($paths.Count -eq 0) { return }   # no paths would mean the whole tree
   $st = @(Invoke-Git (@('status', '--porcelain', '--') + (Lit $paths)) | ForEach-Object { "$_" })
-  if ($script:gitExit -ne 0) { throw "Could not read the git status. Nothing was changed. Git said: $(Clean ($st -join ' '))" }
+  if ($script:gitExit -ne 0) { throw "Could not read the git status. Nothing was changed. Git said: $(StripCtl ($st -join ' '))" }
   $dirty = @($st | Where-Object { $_ -and -not $_.StartsWith('?? ', $ord) })
-  if ($dirty.Count -gt 0) { throw ("These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run -Upgrade again. Nothing was changed:`n" + ((@($dirty | ForEach-Object { Clean $_ })) -join "`n")) }
+  if ($dirty.Count -gt 0) { throw ("These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run -Upgrade again. Nothing was changed:`n" + ((@($dirty | ForEach-Object { StripCtl $_ })) -join "`n")) }
 }
 # Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
 function Write-UpNoBase {
@@ -632,7 +632,7 @@ function Get-DenyEntries([string]$p) {
       foreach ($qm in [regex]::Matches($body, '"((?:[^"\\]|\\.)*)"')) { $out += $qm.Groups[1].Value }
     }
   }
-  @($out | ForEach-Object { Clean $_ })
+  @($out | ForEach-Object { StripCtl $_ })
 }
 # Run before anything is written: the owner's deny rules that the new template does not have, when settings.json is replaced or kept.
 function Get-UpDeny {
