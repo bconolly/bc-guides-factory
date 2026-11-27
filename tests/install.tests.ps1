@@ -682,7 +682,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put (ExcludeOf $d) "git ignore me`n"
   $r = UpC $d; $ex = ExcludeOf $d; $r2 = UpC $d
   Check 'git: .harness-backup/ goes into info/exclude once' ((@([IO.File]::ReadAllLines($ex) | Where-Object { $_ -ceq '.harness-backup/' }).Count -eq 1) -and ((Txt $ex) -match 'git ignore me'))
-  Check 'git: adding .harness-backup/ to info/exclude is said' ($r.Out -match 'info/exclude')
+  Check 'git: adding .harness-backup/ to info/exclude is said' ($r.Out -match 'info[\\/]exclude')
   Check 'git: .harness-backup/ has a .gitignore inside' ((Test-Path "$d/.harness-backup/.gitignore") -and ((Txt "$d/.harness-backup/.gitignore").Trim() -ceq '*'))
   Check 'git: the backup folder and CLAUDE.harness.md do not show in git status' (@(Porc $d | Where-Object { ($_ -match 'harness-backup') -or ($_ -match 'CLAUDE\.harness\.md') }).Count -eq 0)
   # A CRLF info/exclude (Windows editors) that already lists the folder is not appended to again
