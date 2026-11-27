@@ -311,5 +311,171 @@ $d = NewDir; Install $d @{ NoCommit = $true }; Remove-Item "$d/$BaseDir" -Recurs
 Install $d @{ NoCommit = $true }
 Check 'plain re-run: a project with no base does not get one' (-not (Test-Path "$d/$BaseDir"))
 
+# --- Upgrade (-Upgrade): an old install is brought up to the current template ---
+function BaseInstall($d) { Install $d @{ NoCommit = $true } }
+function OldInstall($d) { BaseInstall $d; Remove-Item "$d/$BaseDir" -Recurse -Force }  # a project installed before the base record existed
+# Up: runs the upgrade with CLAUDECODE unset (or $cc), and returns what it printed and what it threw.
+function Up($d, $extra = @{}, $cc = $null) {
+  $a = @{ Target = $d; Upgrade = $true }
+  foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }
+  $lines = New-Object System.Collections.Generic.List[string]; $err = ''
+  $old = $env:CLAUDECODE; $env:CLAUDECODE = $cc
+  try { & (Join-Path $Root 'install.ps1') @a 6>&1 | ForEach-Object { $lines.Add("$_") } } catch { $err = $_.Exception.Message } finally { $env:CLAUDECODE = $old }
+  $out = ($lines -join "`n")
+  [pscustomobject]@{ Out = $out; Err = $err; Threw = ($err -ne ''); All = "$out`n$err" }
+}
+function BackupOf($d) { $b = Get-ChildItem "$d/.harness-backup" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1; if ($b) { $b.FullName } else { '' } }
+function ShaText($t) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($t))) -replace '-', '').ToLowerInvariant() } finally { $s.Dispose() } }
+# Age: the file holds old template text, and the base remembers it (the template moved on since).
+function Age($d, $rel, $text) {
+  Put "$d/$rel" "$text`n"; $mp = "$d/$BaseDir/manifest.sha256"
+  $new = @([IO.File]::ReadAllLines($mp) | ForEach-Object { if ($_.EndsWith("  $rel", [StringComparison]::Ordinal)) { (Sha "$d/$rel") + "  $rel" } else { $_ } })
+  Put $mp (($new -join "`n") + "`n")
+}
+function DropMf($d, $rel) { $mp = "$d/$BaseDir/manifest.sha256"; Put $mp ((@([IO.File]::ReadAllLines($mp) | Where-Object { -not $_.EndsWith("  $rel", [StringComparison]::Ordinal) }) -join "`n") + "`n") }
+function SetStack($d, $v) { Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*', "- Stack: $v") }
+function IsLinkT($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and ($i.LinkType -eq 'SymbolicLink') }
+$canLink = $true; $lt = NewDir
+try { New-Item -ItemType SymbolicLink -Path "$lt/l" -Target $lt -ErrorAction Stop | Out-Null } catch { $canLink = $false }
+
+$d = NewDir; OldInstall $d
+Put "$d/.claude/agents/developer.md" "old developer`n"; Put "$d/.claude/agents/my-agent.md" "mine`n"; Put "$d/.claude/hooks/my-hook.sh" "my hook`n"
+Add-Content "$d/docs/plan/plan.md" 'my plan'; Add-Content "$d/docs/evals.md" 'my evals'; Add-Content "$d/docs/plan/deferred.md" 'my deferred'
+Remove-Item "$d/.claude/agents/judge.md"
+$keep = @{}; foreach ($f in @('docs/plan/plan.md', 'docs/evals.md', 'docs/plan/deferred.md')) { $keep[$f] = Sha "$d/$f" }
+$r = Up $d; $b = BackupOf $d
+Check 'upgrade replaces a stale agent file' ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md"))
+Check 'upgrade keeps the old copy in a timestamped backup folder' (($b -ne '') -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'old developer'))
+Check 'upgrade adds a missing template file' (((Sha "$TmplDir/.claude/agents/judge.md") -ceq (Sha "$d/.claude/agents/judge.md")) -and ($r.Out -cmatch '(?m)^  added \.claude/agents/judge\.md$'))
+Check 'upgrade says what it replaced and the summary' ((-not $r.Threw) -and ($r.Out -cmatch '(?m)^  replaced \.claude/agents/developer\.md$') -and ($r.Out -cmatch '(?m)^Upgrade: 1 replaced, 1 added, \d+ unchanged\.$'))
+Check 'upgrade names the backup folder and warns about the replaced file' ($r.Out.Contains((Split-Path -Leaf $b)) -and ($r.Out -cmatch 'your copy is in'))
+Check "upgrade leaves the owner's own agent and hook alone" (((Txt "$d/.claude/agents/my-agent.md").Trim() -ceq 'mine') -and ((Txt "$d/.claude/hooks/my-hook.sh").Trim() -ceq 'my hook') -and -not (Test-Path "$b/.claude/agents/my-agent.md"))
+Check 'upgrade notes the files in .claude that are not in the template' ($r.Out -cmatch 'Note: 2 files in \.claude/')
+Check 'upgrade never touches the plan, evals or deferred findings' ((@($keep.Keys | Where-Object { (Sha "$d/$_") -cne $keep[$_] }).Count) -eq 0)
+Check 'upgrade ends by telling the user to start a new session' ($r.Out -cmatch '(?m)^Done\. Upgrade finished\. Start Claude Code in a new session so it picks up the new agents and hooks\.$')
+$r2 = Up $d
+Check 'a second upgrade changes nothing and says so' (($r2.Out -cmatch '(?m)^Already up to date\.$') -and ($r2.Out -cmatch '(?m)^Upgrade: 0 replaced, 0 added,') -and (@(Get-ChildItem "$d/.harness-backup" -Directory).Count -eq 1))
+$d = NewDir; BaseInstall $d; $r = Up $d
+Check 'an up to date project gets no backup folder' ((-not (Test-Path "$d/.harness-backup")) -and ($r.Out -cmatch 'Already up to date'))
+
+$d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"
+$r = Up $d @{} '1'
+Check 'upgrade refuses inside Claude Code, changes nothing' ($r.Threw -and ($r.Err -match 'own terminal') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup"))
+$r = Up $d @{} ''
+Check 'an empty CLAUDECODE does not block the upgrade' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")))
+$d = NewDir; $r = Up $d
+Check 'upgrade refuses a project that is not set up' ($r.Threw -and ($r.Err -match 'Not set up yet\. Run the installer without -Upgrade first\.') -and -not (Test-Path "$d/.claude"))
+$d = NewDir; OldInstall $d; $r = Up $d @{ Reconfigure = $true }
+Check '-Upgrade with -Reconfigure is an error' ($r.Threw -and ($r.Err -match 'cannot be used together'))
+
+if ($canLink) {
+  $d = NewDir; OldInstall $d; $o = NewDir; Copy-Item "$d/.claude/agents/*" $o; Put "$o/developer.md" "stale`n"
+  Remove-Item "$d/.claude/agents" -Recurse -Force; New-Item -ItemType SymbolicLink -Path "$d/.claude/agents" -Target $o | Out-Null
+  $r = Up $d
+  Check 'a symlinked parent folder is skipped and nothing lands outside' (((Txt "$o/developer.md").Trim() -ceq 'stale') -and ($r.Out -cmatch 'skipped \.claude/agents/developer\.md \(a parent folder is a symbolic link\)') -and -not (Test-Path "$d/.harness-backup"))
+  $d = NewDir; OldInstall $d; Put "$d/victim.txt" "victim`n"; Remove-Item "$d/.claude/agents/judge.md"
+  New-Item -ItemType SymbolicLink -Path "$d/.claude/agents/judge.md" -Target "$d/victim.txt" | Out-Null
+  $r = Up $d
+  Check 'a symlinked file is skipped, not written through' (((Txt "$d/victim.txt").Trim() -ceq 'victim') -and (IsLinkT "$d/.claude/agents/judge.md") -and ($r.Out -cmatch 'skipped \.claude/agents/judge\.md \(is a symbolic link\)'))
+  $d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"; $e = NewDir
+  New-Item -ItemType SymbolicLink -Path "$d/.harness-backup" -Target $e | Out-Null
+  $r = Up $d
+  Check 'a symlinked .harness-backup stops the upgrade before anything changes' ($r.Threw -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and (@(Get-ChildItem $e -Force).Count -eq 0))
+  $d = NewDir; OldInstall $d; Move-Item "$d/CLAUDE.md" "$d/real.md"; New-Item -ItemType SymbolicLink -Path "$d/CLAUDE.md" -Target "$d/real.md" | Out-Null
+  Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
+  Check 'a symlinked CLAUDE.md stops the upgrade, nothing changed' ($r.Threw -and ($r.Err -match 'symbolic link') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup"))
+} else { 'skip upgrade symlink checks (cannot create a symbolic link here)' }
+
+$d = NewDir; '{"name":"x"}' | Set-Content "$d/package.json"; BaseInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"; Remove-Item "$d/$BaseDir" -Recurse -Force
+$r = Up $d
+Check 'Node stack: the agents are upgraded but ci.yml and rust-toolchain are not created' (((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and -not (Test-Path "$d/.github/workflows/ci.yml") -and -not (Test-Path "$d/rust-toolchain.toml"))
+New-Item -ItemType Directory "$d/.github/workflows" -Force | Out-Null; Put "$d/.github/workflows/ci.yml" "my ci`n"; Up $d | Out-Null
+Check 'Node stack: an existing ci.yml is not touched' ((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'my ci')
+$d = NewDir; OldInstall $d; Put "$d/.github/workflows/ci.yml" "old ci`n"; Put "$d/.github/scripts/check-commit-size.sh" "old script`n"; Up $d | Out-Null
+Check 'Rust stack: ci.yml and the CI scripts are replaced' (((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml")) -and ((Sha "$TmplDir/.github/scripts/check-commit-size.sh") -ceq (Sha "$d/.github/scripts/check-commit-size.sh")))
+
+# --- Upgrade reads the stack from the Project section, and falls back to file detection only without it ---
+$d = NewDir; Install $d @{ Stack = 'Python'; NoCommit = $true }; Remove-Item "$d/$BaseDir" -Recurse -Force
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^## Project\r?$', "## Project`n``````n- Stack: Node`n``````")
+New-Item -ItemType Directory "$d/.github/workflows" -Force | Out-Null; Put "$d/.github/workflows/ci.yml" "old ci`n"; Put "$d/.claude/agents/developer.md" "stale`n"
+$r = Up $d
+Check 'stack: a recorded Python stack keeps ci.yml, and a fenced Stack line is ignored' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ($r.Out -cmatch 'skipped \.github/workflows/ci\.yml \(Rust only\)'))
+$d = NewDir; OldInstall $d; Put "$d/package.json" '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; Up $d | Out-Null
+Check 'stack: a recorded Rust stack wins over a package.json at the root' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$d = NewDir; OldInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*\r?\n', ''); Put "$d/package.json" '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; Up $d | Out-Null
+Check 'stack: with no Stack line it falls back to detection (Node, so ci.yml is kept)' ((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci')
+$d = NewDir; Install $d @{ Stack = 'Rust + TypeScript (Workers)'; NoCommit = $true }
+Check 'stack: a Rust + TypeScript install records ci.yml in the manifest' ((Txt "$d/$BaseDir/manifest.sha256") -match '  \.github/workflows/ci\.yml')
+Age $d .github/workflows/ci.yml 'old ci'; $r = Up $d
+Check "stack: 'Rust + TypeScript (Workers)' upgrades ci.yml" (((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml")) -and ($r.Out -cnotmatch 'Rust only'))
+$d = NewDir; OldInstall $d; SetStack $d 'Go'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
+Check 'stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ($r.Out -cmatch 'skipped \.github/workflows/ci\.yml \(Rust only\)'))
+$d = NewDir; BaseInstall $d; SetStack $d 'Go'; Age $d .github/workflows/ci.yml 'old ci'; Up $d | Out-Null
+Check 'stack: ci.yml in the manifest means it is upgraded whatever the Stack line says' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$d = NewDir; OldInstall $d; SetStack $d 'Go'; Put "$d/.github/workflows/ci.yml" "run: cargo test`n"; Up $d | Out-Null
+Check 'stack: a ci.yml that runs cargo is the Rust one, so it is upgraded' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$d = NewDir; OldInstall $d; SetStack $d 'Trustless Go'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
+Check 'stack: a word that merely contains rust (Trustless) is not Rust' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ($r.Out -cmatch 'skipped \.github/workflows/ci\.yml \(Rust only\)'))
+$d = NewDir; OldInstall $d; SetStack $d 'rust/Workers'; Put "$d/.github/workflows/ci.yml" "old ci`n"; Up $d | Out-Null
+Check 'stack: rust as a word (lower case, next to a slash) is Rust' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$d = NewDir; BaseInstall $d; SetStack $d ('Go' + [char]27 + '[31mred'); $r = Up $d
+Check 'stack: a control character in the recorded Stack line is not printed' (($r.Out -cmatch 'Stack: Go') -and -not $r.Out.Contains([string][char]27))
+
+# --- Upgrade with a base: the owner's edits are kept, old template text is replaced ---
+$d = NewDir; BaseInstall $d
+Age $d .claude/agents/developer.md 'old developer'
+Age $d .claude/agents/security-reviewer.md 'old reviewer'; Put "$d/.claude/agents/security-reviewer.md" "my edit`n"; Remove-Item "$d/.claude/agents/judge.md"
+Remove-Item "$d/.claude/agents/reader.md"; DropMf $d .claude/agents/reader.md
+Add-Content "$d/docs/evals.md" 'my evals'; $evKeep = Sha "$d/docs/evals.md"
+$r = Up $d; $b = BackupOf $d; $inc = "$b/incoming/.claude/agents/security-reviewer.md"
+Check 'base: a file the owner never edited is replaced, with a backup' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'old developer'))
+Check 'base: a file the owner edited is kept, and the new version is in backup/incoming' (((Txt "$d/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and ((Sha "$TmplDir/.claude/agents/security-reviewer.md") -ceq (Sha $inc)) -and ($r.Out -cmatch '(?m)^  kept \.claude/agents/security-reviewer\.md \(differs from the recorded base\) \(\d+ lines differ\), new version in '))
+Check 'base: a file the owner removed is not added back, and is reported' ((-not (Test-Path "$d/.claude/agents/judge.md")) -and ($r.Out -cmatch '(?m)^  left out \.claude/agents/judge\.md \(you removed it\)$'))
+Check 'base: a file new to the template is added' (((Sha "$TmplDir/.claude/agents/reader.md") -ceq (Sha "$d/.claude/agents/reader.md")) -and ($r.Out -cmatch '(?m)^  added \.claude/agents/reader\.md$'))
+Check 'base: the summary counts replaced, added, kept and left out' ($r.Out -cmatch '(?m)^Upgrade: 1 replaced, 1 added, 1 kept \(differ from the recorded base\), 1 left out \(you removed them\), \d+ unchanged\.$')
+$mft = (Txt "$d/$BaseDir/manifest.sha256")
+Check "base: the manifest keeps the old lines for kept and removed files, and never the owner's hash" (($mft -cmatch '  \.claude/agents/judge\.md') -and ($mft.Contains((ShaText "old reviewer`n") + '  .claude/agents/security-reviewer.md')) -and ($mft.Contains((Sha "$TmplDir/.claude/agents/developer.md") + '  .claude/agents/developer.md')) -and ($mft.Contains((Sha "$TmplDir/.claude/agents/reader.md") + '  .claude/agents/reader.md')))
+Check 'base: docs the owner edited are not touched' ((Sha "$d/docs/evals.md") -ceq $evKeep)
+$r2 = Up $d
+Check 'base: a second upgrade still keeps the edit and leaves out the removal' ((-not $r2.Threw) -and ((Txt "$d/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and ($r2.Out -cmatch 'kept \.claude/agents/security-reviewer\.md') -and ($r2.Out -cmatch 'left out \.claude/agents/judge\.md') -and -not (Test-Path "$d/.claude/agents/judge.md"))
+$d = NewDir; BaseInstall $d; Put "$d/.claude/agents/developer.md" "my edit`n"; DropMf $d .claude/agents/developer.md; $r = Up $d
+Check 'base: an edited file with no manifest line is unknown, so it is kept' (((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'my edit') -and ($r.Out -cmatch 'kept \.claude/agents/developer\.md'))
+$d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Put "$d/.claude/agents/developer.md" "my edit`n"; $r = Up $d; $b = BackupOf $d
+Check 'base: only kept files: the backup holds the incoming copy and nothing else' (($b -ne '') -and (Test-Path "$b/incoming/.claude/agents/developer.md") -and -not (Test-Path "$b/.claude/agents/developer.md"))
+$d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "old developer`n"; Put "$d/.claude/agents/security-reviewer.md" "my edit`n"; Remove-Item "$d/.claude/agents/judge.md"
+$r = Up $d; $b = BackupOf $d
+Check 'no base: differing files are replaced as before, with the warning, and a missing file is added again' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/security-reviewer.md") -ceq (Sha "$d/.claude/agents/security-reviewer.md")) -and ((Txt "$b/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and (Test-Path "$d/.claude/agents/judge.md") -and ($r.Out -cmatch 'your copy is in') -and ($r.Out -cnotmatch 'kept \.claude'))
+Check 'no base: the first upgrade creates the base from the new template files' (((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md")) -and ((Txt "$d/$BaseDir/manifest.sha256").Contains((Sha "$TmplDir/.claude/agents/developer.md") + '  .claude/agents/developer.md')) -and (@([IO.File]::ReadAllLines("$d/$BaseDir/manifest.sha256")).Count -eq $nrep))
+$d = NewDir; OldInstall $d; $r = Up $d
+Check 'no base and nothing to replace: the base is still created, and it is said' ((Test-Path "$d/$BaseDir/manifest.sha256") -and ($r.Out -cmatch 'wrote \.claude/harness-base/manifest\.sha256'))
+$d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
+Check 'base: the base folder is not counted as the owner files' ($r.Out -cnotmatch '(?m)^Note:')
+
+# An owner edited file whose template side has not moved is not a change: no copy, no backup folder
+$d = NewDir; BaseInstall $d; Put "$d/.claude/agents/developer.md" "my edit`n"
+$o1 = Up $d; $o2 = Up $d; $o3 = Up $d
+Check 'unchanged template: three upgrades in a row make no backup folder and the last says Already up to date' ((-not (Test-Path "$d/.harness-backup")) -and ($o1.Out -cmatch 'Already up to date') -and ($o3.Out -cmatch 'Already up to date') -and ($o3.Out -cnotmatch 'kept') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'my edit'))
+Age $d .claude/agents/reader.md 'old reader'; Put "$d/.claude/agents/reader.md" "my reader`n"; $o4 = Up $d
+Check 'unchanged template: once the template does move, the edited file is kept and the incoming copy is saved' (($o4.Out -cmatch 'kept \.claude/agents/reader\.md') -and (Test-Path "$(BackupOf $d)/incoming/.claude/agents/reader.md") -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'my edit'))
+
+# The kept-file wording, and the size of the difference for files that run or grant things
+$d = NewDir; BaseInstall $d
+Age $d .claude/hooks/plan-gate.sh 'old gate'; Put "$d/.claude/hooks/plan-gate.sh" "my gate`nline two`n"
+Age $d .claude/settings.json 'old settings'; Put "$d/.claude/settings.json" "{`"mine`": true}`n"
+Age $d .github/scripts/check-commit-size.sh 'old size'; Put "$d/.github/scripts/check-commit-size.sh" "my size`n"
+Age $d .claude/agents/developer.md 'old developer'; Put "$d/.claude/agents/developer.md" "my developer`n"
+$r = Up $d; $b = BackupOf $d
+function NLines($p) { @([IO.File]::ReadAllLines($p)).Count }
+$nh = 2 + (NLines "$TmplDir/.claude/hooks/plan-gate.sh"); $ns = 1 + (NLines "$TmplDir/.claude/settings.json"); $na = 1 + (NLines "$TmplDir/.claude/agents/developer.md")
+Check 'kept: the line says differs from the recorded base, not that the owner changed it' ($r.Out.Contains('kept .claude/hooks/plan-gate.sh (differs from the recorded base)') -and ($r.Out -cnotmatch 'you changed'))
+Check 'kept: a hook, settings.json and an agent also say how many lines differ' ($r.Out.Contains("kept .claude/hooks/plan-gate.sh (differs from the recorded base) ($nh lines differ), new version in ") -and $r.Out.Contains("kept .claude/settings.json (differs from the recorded base) ($ns lines differ)") -and $r.Out.Contains("kept .claude/agents/developer.md (differs from the recorded base) ($na lines differ)"))
+Check 'kept: another file gets no line count' ($r.Out.Contains('kept .github/scripts/check-commit-size.sh (differs from the recorded base), new version in') -and (([regex]::Matches($r.Out, 'lines differ')).Count -eq 3))
+Check 'kept: the closing note says they differ from the recorded base' (($r.Out -cmatch '(?m)^Kept because they differ from the recorded base') -and ($r.Out -cnotmatch 'Kept because you changed'))
+
+# Upgrade writes are checked first: a parent folder that is a regular file stops it before any change
+$d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Remove-Item "$d/docs" -Recurse -Force; Put "$d/docs" "i am a file`n"
+$r = Up $d
+Check 'apply: a parent folder that is a regular file stops the upgrade before any change' ($r.Threw -and ($r.Err -match 'docs is a file') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'old developer') -and -not (Test-Path "$d/.harness-backup"))
+
 "$script:pass passed, $script:fail failed"
 if ($script:fail -gt 0) { exit 1 }
