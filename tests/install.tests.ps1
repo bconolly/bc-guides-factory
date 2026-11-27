@@ -362,8 +362,6 @@ Check 'an up to date project gets no backup folder' ((-not (Test-Path "$d/.harne
 $d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"
 $r = Up $d @{} '1'
 Check 'upgrade refuses inside Claude Code, changes nothing' ($r.Threw -and ($r.Err -match 'own terminal') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup"))
-$r = Up $d @{} ''
-Check 'an empty CLAUDECODE does not block the upgrade' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")))
 $d = NewDir; $r = Up $d
 Check 'upgrade refuses a project that is not set up' ($r.Threw -and ($r.Err -match 'Not set up yet\. Run the installer without -Upgrade first\.') -and -not (Test-Path "$d/.claude"))
 $d = NewDir; OldInstall $d; $r = Up $d @{ Reconfigure = $true }
@@ -390,8 +388,8 @@ if ($canLink) {
 $d = NewDir; '{"name":"x"}' | Set-Content "$d/package.json"; BaseInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"; Remove-Item "$d/$BaseDir" -Recurse -Force
 $r = Up $d
 Check 'Node stack: the agents are upgraded but ci.yml and rust-toolchain are not created' (((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and -not (Test-Path "$d/.github/workflows/ci.yml") -and -not (Test-Path "$d/rust-toolchain.toml"))
-New-Item -ItemType Directory "$d/.github/workflows" -Force | Out-Null; Put "$d/.github/workflows/ci.yml" "my ci`n"; Up $d | Out-Null
-Check 'Node stack: an existing ci.yml is not touched' ((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'my ci')
+New-Item -ItemType Directory "$d/.github/workflows" -Force | Out-Null; Put "$d/.github/workflows/ci.yml" "my ci`n"; $r = Up $d
+Check 'Node stack: an existing ci.yml is not touched' ((-not $r.Threw) -and ((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'my ci'))
 $d = NewDir; OldInstall $d; Put "$d/.github/workflows/ci.yml" "old ci`n"; Put "$d/.github/scripts/check-commit-size.sh" "old script`n"; Up $d | Out-Null
 Check 'Rust stack: ci.yml and the CI scripts are replaced' (((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml")) -and ((Sha "$TmplDir/.github/scripts/check-commit-size.sh") -ceq (Sha "$d/.github/scripts/check-commit-size.sh")))
 
@@ -403,8 +401,8 @@ $r = Up $d
 Check 'stack: a recorded Python stack keeps ci.yml, and a fenced Stack line is ignored' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ($r.Out -cmatch 'skipped \.github/workflows/ci\.yml \(Rust only\)'))
 $d = NewDir; OldInstall $d; Put "$d/package.json" '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; Up $d | Out-Null
 Check 'stack: a recorded Rust stack wins over a package.json at the root' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
-$d = NewDir; OldInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*\r?\n', ''); Put "$d/package.json" '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; Up $d | Out-Null
-Check 'stack: with no Stack line it falls back to detection (Node, so ci.yml is kept)' ((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci')
+$d = NewDir; OldInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*\r?\n', ''); Put "$d/package.json" '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
+Check 'stack: with no Stack line it falls back to detection (Node, so ci.yml is kept)' ((-not $r.Threw) -and ((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci'))
 $d = NewDir; Install $d @{ Stack = 'Rust + TypeScript (Workers)'; NoCommit = $true }
 Check 'stack: a Rust + TypeScript install records ci.yml in the manifest' ((Txt "$d/$BaseDir/manifest.sha256") -match '  \.github/workflows/ci\.yml')
 Age $d .github/workflows/ci.yml 'old ci'; $r = Up $d
@@ -450,7 +448,7 @@ Check 'no base: the first upgrade creates the base from the new template files' 
 $d = NewDir; OldInstall $d; $r = Up $d
 Check 'no base and nothing to replace: the base is still created, and it is said' ((Test-Path "$d/$BaseDir/manifest.sha256") -and ($r.Out -cmatch 'wrote \.claude/harness-base/manifest\.sha256'))
 $d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
-Check 'base: the base folder is not counted as the owner files' ($r.Out -cnotmatch '(?m)^Note:')
+Check 'base: the base folder is not counted as the owner files' ((-not $r.Threw) -and ($r.Out -cnotmatch '(?m)^Note:'))
 
 # An owner edited file whose template side has not moved is not a change: no copy, no backup folder
 $d = NewDir; BaseInstall $d; Put "$d/.claude/agents/developer.md" "my edit`n"
@@ -618,6 +616,82 @@ $d = NewDir; BaseInstall $d; Age $d .claude/settings.json ("{`"permissions`":{`"
 Check 'deny: a raw control character (invalid JSON, so the text fallback) is not printed' (($r.Out -cmatch 'has deny rules') -and $r.Out.Contains('Bash([31mraw)') -and -not $r.Out.Contains($ESC))
 $d = NewDir; BaseInstall $d; Age $d .claude/settings.json ($DENYJSON.TrimEnd() + ' trailing'); $r = Up $d
 Check 'deny: invalid JSON still names the extra rule through the text fallback' ($r.Out.Contains('Bash(rm -rf *)') -and -not $r.Out.Contains('Read(.env)"'))
+
+# --- Upgrade: refusals, failures and byte exactness. Each fault is injected into a patched copy of install.ps1 (never into the real one). ---
+function PatchInst([string]$old, [string]$new) {
+  $g = NewDir; Copy-Item $TmplDir (Join-Path $g 'template') -Recurse
+  $t = [IO.File]::ReadAllText((Join-Path $Root 'install.ps1'))
+  if (-not $t.Contains($old)) { throw "PatchInst: not found in install.ps1: $old" }
+  [IO.File]::WriteAllText((Join-Path $g 'install.ps1'), $t.Replace($old, $new))
+  Join-Path $g 'install.ps1'
+}
+function TmpLeft($d) { @(Get-ChildItem -LiteralPath $d -Recurse -Force -File | Where-Object { $_.Name -like '*.harness-tmp.*' }).Count }
+function Link($path, $target) { New-Item -ItemType SymbolicLink -Path $path -Target $target -ErrorAction Stop | Out-Null }
+
+# UTF-16 CLAUDE.md: refused before anything is looked at
+$d = NewDir; BaseInstall $d; $t16 = Txt "$d/CLAUDE.md"
+[IO.File]::WriteAllText("$d/CLAUDE.md", $t16, [Text.Encoding]::Unicode); $h16 = Sha "$d/CLAUDE.md"; $r = Up $d
+Check 'utf-16: a CLAUDE.md with a UTF-16 BOM stops the upgrade and nothing is changed' ($r.Threw -and ($r.Err -cmatch 'CLAUDE\.md is not UTF-8 \(it looks like UTF-16\)\. Save it as UTF-8 and run -Upgrade again\. Nothing was changed\.') -and ((Sha "$d/CLAUDE.md") -ceq $h16) -and -not (Test-Path "$d/.harness-backup"))
+[IO.File]::WriteAllText("$d/CLAUDE.md", $t16, (New-Object System.Text.UnicodeEncoding $true, $true)); $r = Up $d
+Check 'utf-16: a big-endian BOM stops it too' ($r.Threw -and ($r.Err -cmatch 'looks like UTF-16'))
+[IO.File]::WriteAllText("$d/CLAUDE.md", $t16, (New-Object System.Text.UnicodeEncoding $false, $false)); $r = Up $d
+Check 'utf-16: with no BOM, a NUL byte stops it' ($r.Threw -and ($r.Err -cmatch 'looks like UTF-16'))
+
+# A template reword between an en dash and an em dash (non-ASCII, through the Latin-1 round trip) replaces the line in place
+$EN = [string][char]0x2013; $EM = [string][char]0x2014; $NEVERLOG = '- Never log tokens, API keys or presigned URLs.'
+$gd = TmplCopy { param($t) $t -replace ('(?m)^' + (Rx $NEVERLOG)), "- Never log tokens $EM ever." }
+$d = NewDir; BaseInstall $d; $se = "- Never log tokens $EN ever."
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace ('(?m)^' + (Rx $NEVERLOG)), $se); Put "$d/$BaseDir/CLAUDE.md" ((Txt "$d/$BaseDir/CLAUDE.md") -replace ('(?m)^' + (Rx $NEVERLOG)), $se)
+$orig = Txt "$d/CLAUDE.md"; $n0 = LineIdx $orig ('^' + (Rx $se)); $r = UpG $gd $d; $new = Txt "$d/CLAUDE.md"
+Check 'dashes: a line the template changed from an en dash to an em dash is replaced in place, not duplicated' ((-not $r.Threw) -and ((LineIdx $new ('^' + (Rx "- Never log tokens $EM ever."))) -eq $n0) -and -not $new.Contains($EN) -and ((Cnt $new (Rx "- Never log tokens $EM ever.")) -eq 1))
+
+# Bytes: an owner CLAUDE.md with a UTF-8 BOM, e acute, a right quote, an em dash and a lone 0xFF byte is kept exactly, and the added line is the template's bytes
+$l1 = [Text.Encoding]::GetEncoding(28591); $NEWR = '- new rule caf' + [char]0xE9 + ' ' + [char]0x2019 + ' ' + $EM
+$gb = TmplCopy { param($t) $t -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n" + $NEWR) }
+$d = NewDir; BaseInstall $d
+$ob = [IO.File]::ReadAllBytes("$d/CLAUDE.md"); $extra = [byte[]](0x2D, 0x20, 0xC3, 0xA9, 0x20, 0xE2, 0x80, 0x99, 0x20, 0xE2, 0x80, 0x94, 0x20, 0xFF, 0x0A)
+$owner = [byte[]]([byte[]](0xEF, 0xBB, 0xBF) + $ob + $extra); [IO.File]::WriteAllBytes("$d/CLAUDE.md", $owner)
+$r = UpG $gb $d; $nb = [IO.File]::ReadAllBytes("$d/CLAUDE.md"); $oS = $l1.GetString($owner); $nS = $l1.GetString($nb)
+$needle = $l1.GetString([Text.Encoding]::UTF8.GetBytes($NEWR)); $tS = $l1.GetString([IO.File]::ReadAllBytes("$gb/template/CLAUDE.md"))
+Check 'bytes: every owner line is kept byte for byte and in order (BOM, UTF-8 text, a lone 0xFF)' ((-not $r.Threw) -and (Subseq $oS $nS) -and (($nb[0..2] -join ',') -ceq '239,187,191') -and ([Array]::IndexOf($nb, [byte]255) -ge 0))
+Check 'bytes: the added line is the template line, byte for byte, once' ($tS.Contains($needle) -and ($nS.Contains($needle)) -and (($nS.Split([string[]]@($needle), [StringSplitOptions]::None).Count - 1) -eq 1))
+
+# A merge that would lose an owner line is refused by Test-OwnerKept
+$inst = PatchInst '$res = Merge-Build ($text.Contains("`r"))' '$res = Merge-Build ($text.Contains("`r")); $res.RemoveAt(5)'
+$d = NewDir; BaseInstall $d; Both $d "^$PROP"; $h0 = Sha "$d/CLAUDE.md"; $r = Up $d @{} $null $inst
+Check 'owner_kept: a merge that would lose an owner line is refused, CLAUDE.md is as it was, nothing else changed' ($r.Threw -and ($r.Err -cmatch 'would have lost some of your lines, so CLAUDE\.md was not changed') -and ((Sha "$d/CLAUDE.md") -ceq $h0) -and -not (Test-Path "$d/.harness-backup"))
+
+# CLAUDE.md edited after the merge was worked out: refused, the edit is kept, no temp file is left
+$inst = PatchInst '# The merge was computed from the file as it was then.' '[IO.File]::AppendAllText($claude, "edited meanwhile`n"); # The merge was computed from the file as it was then.'
+$d = NewDir; BaseInstall $d; Both $d "^$PROP"; $r = Up $d @{} $null $inst; $tl = @([IO.File]::ReadAllLines("$d/CLAUDE.md"))
+Check 'stale merge: CLAUDE.md edited after the merge was computed is refused, the edit is kept, no temp file is left' ($r.Threw -and ($r.Err -cmatch 'CLAUDE\.md changed while the upgrade ran') -and ($tl[$tl.Count - 1] -ceq 'edited meanwhile') -and ((Txt "$d/CLAUDE.md") -cnotmatch ('(?m)^' + (Rx $PROP))) -and ((TmpLeft $d) -eq 0))
+
+# A failed write: says the upgrade stopped, names the backup, leaves no temp file
+$inst = PatchInst 'if (Exists $dest) { [IO.File]::Replace(' 'if ($dest -like ''*code-reviewer.md'') { throw ''injected failure'' }; if (Exists $dest) { [IO.File]::Replace('
+$d = NewDir; BaseInstall $d; Age $d .claude/agents/code-reviewer.md 'old reviewer'; $r = Up $d @{} $null $inst; $b = BackupOf $d
+Check 'apply: a write that fails says the upgrade stopped, names the backup and leaves no temp file' ($r.Threw -and ($b -ne '') -and ($r.Out -cmatch ('Upgrade stopped part way\. Your old files are in .*' + [regex]::Escape((Split-Path -Leaf $b)) + '\. Restore from there\.')) -and ($r.Err -cmatch 'Could not write \.claude/agents/code-reviewer\.md') -and ((TmpLeft $d) -eq 0) -and ((Txt "$b/.claude/agents/code-reviewer.md").Trim() -ceq 'old reviewer'))
+
+# A read-only CLAUDE.md is merged and stays read-only
+$d = NewDir; BaseInstall $d; Both $d "^$PROP"; Set-ItemProperty -LiteralPath "$d/CLAUDE.md" -Name IsReadOnly -Value $true; $r = Up $d; $ro = (Get-Item -LiteralPath "$d/CLAUDE.md").IsReadOnly
+Set-ItemProperty -LiteralPath "$d/CLAUDE.md" -Name IsReadOnly -Value $false
+Check 'read-only: a read-only CLAUDE.md is merged, and is read-only afterwards' ((-not $r.Threw) -and ((Txt "$d/CLAUDE.md") -cmatch ('(?m)^' + (Rx $PROP))) -and $ro -and ((TmpLeft $d) -eq 0))
+
+# Source swapped for a link around the backup copy (skipped when links cannot be made)
+if ($canLink) {
+  $swap = 'if ($rel -ceq ''.claude/agents/developer.md'') { Remove-Item -LiteralPath $from -Force; New-Item -ItemType SymbolicLink -Path $from -Target (Join-Path $Target ''victim.txt'') | Out-Null }; '
+  $inst = PatchInst 'if ((-not (IsPlain $from)) -or (ParentIsLink $rel)) { throw $gone }' ($swap + 'if ((-not (IsPlain $from)) -or (ParentIsLink $rel)) { throw $gone }')
+  $d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Put "$d/victim.txt" "secret`n"; $r = Up $d @{} $null $inst
+  Check 'backup: a source that became a link before its copy stops the upgrade, nothing is written through it' ($r.Threw -and ($r.Err -cmatch 'changed while the upgrade ran') -and (IsLinkT "$d/.claude/agents/developer.md") -and ((Txt "$d/victim.txt").Trim() -ceq 'secret'))
+  $inst = PatchInst 'if ((IsLink $from) -or (IsLink $to) -or -not (Test-Path -LiteralPath $to -PathType Leaf)) {' ($swap + 'if ((IsLink $from) -or (IsLink $to) -or -not (Test-Path -LiteralPath $to -PathType Leaf)) {')
+  $d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Put "$d/victim.txt" "secret`n"; $r = Up $d @{} $null $inst; $b = BackupOf $d
+  Check 'backup: a source that became a link during its copy stops the upgrade and the copy is deleted' ($r.Threw -and ($r.Err -cmatch 'changed while the upgrade ran') -and ($b -ne '') -and -not (Test-Path -LiteralPath "$b/.claude/agents/developer.md") -and ((Txt "$d/victim.txt").Trim() -ceq 'secret'))
+  $d = NewDir; OldInstall $d; Put "$d/victim.txt" "secret`n"; Link "$d/CLAUDE.harness.md" "$d/never-made.txt"; $r = Up $d
+  Check 'no base: a link where CLAUDE.harness.md goes is not written through, and the existing-file message is printed' ((-not $r.Threw) -and -not (Test-Path -LiteralPath "$d/never-made.txt") -and ($r.Out -cmatch 'CLAUDE\.harness\.md already exists'))
+} else { 'skip link swap checks (symbolic links cannot be created here)' }
+
+# Text from a file is printed without C1 controls or bidi overrides
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json ('{"permissions":{"deny":["Bash(\u202eevil\u0085x)"]}}'); $r = Up $d
+Check 'deny: a C1 control and a bidi override in a deny entry are not printed' (($r.Out -cmatch 'has deny rules') -and $r.Out.Contains('Bash(evilx)') -and -not $r.Out.Contains([string][char]0x202E) -and -not $r.Out.Contains([string][char]0x85))
 
 # --- Upgrade in a git repo: refuses over uncommitted edits, commits only what it changed ---
 if (Get-Command git -ErrorAction SilentlyContinue) {

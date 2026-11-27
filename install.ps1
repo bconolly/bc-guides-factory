@@ -60,8 +60,9 @@ function Get-BytesSha([byte[]]$bytes) {
 }
 function Get-Sha([string]$p) { Get-BytesSha ([IO.File]::ReadAllBytes($p)) }
 function RelTo([string]$p) { $p.Substring($Target.Length).TrimStart('\', '/') -replace '\\', '/' }
-# Text that came from a file is printed without control characters (no escape sequences reach the terminal). Newlines stay.
-function StripCtl([string]$s) { [regex]::Replace($s, '[\x00-\x09\x0B-\x1F\x7F]', '') }
+# Text that came from a file is printed without control characters (C0 and C1, so no escape sequences reach the terminal) and
+# without bidi overrides (which can make text read backwards). Newlines stay.
+function StripCtl([string]$s) { [regex]::Replace($s, '[\x00-\x09\x0B-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]', '') }
 # CLAUDE.md and the base are read byte for byte (Latin-1 maps every byte to one character), so the merge cannot change a character it does not touch.
 $latin1 = [Text.Encoding]::GetEncoding(28591)
 # Lines split on LF only (a CR stays on its line), as awk reads them. The result is wrapped in an array so an empty or one line
@@ -151,13 +152,22 @@ function Test-BaseOk {
   $false
 }
 $setupDone = $false
-# Set up means: the first "## Project" section outside a code fence holds the installer's marker line.
+# The merge reads CLAUDE.md as bytes (one character per byte), which only suits UTF-8 or plain ASCII. A UTF-16 file (a BOM, or a
+# NUL byte anywhere) would be merged into garbage, so -Upgrade refuses it before anything else is looked at.
+if ($Upgrade -and (Test-Path -LiteralPath $claude -PathType Leaf)) {
+  $cb = [IO.File]::ReadAllBytes($claude)
+  $bom16 = ($cb.Length -ge 2) -and ((($cb[0] -eq 0xFF) -and ($cb[1] -eq 0xFE)) -or (($cb[0] -eq 0xFE) -and ($cb[1] -eq 0xFF)))
+  if ($bom16 -or ([Array]::IndexOf($cb, [byte]0) -ge 0)) { throw 'CLAUDE.md is not UTF-8 (it looks like UTF-16). Save it as UTF-8 and run -Upgrade again. Nothing was changed.' }
+}
+# Set up means: the first "## Project" section outside a code fence holds the installer's marker line. Read the way the merge reads it.
 if (Test-Path -LiteralPath $claude -PathType Leaf) {
   $f = $false; $seen = $false; $insec = $false; $m = $false
-  foreach ($l in [IO.File]::ReadAllLines($claude)) {
+  $cl = Read-Lines $claude
+  foreach ($l0 in $cl) {
+    $l = $l0.TrimEnd("`r")
     if ($l.StartsWith('```', $ord)) { $f = -not $f; continue }
     if ($f) { continue }
-    if ($l.StartsWith('## ', $ord)) { $insec = (-not $seen) -and ($l -ceq '## Project'); if ($insec) { $seen = $true } }
+    if ($l.StartsWith('## ', $ord)) { $insec = (-not $seen) -and [string]::Equals($l, '## Project', $ord); if ($insec) { $seen = $true } }
     elseif ($insec -and $l.StartsWith('- The commands above override the default', $ord)) { $m = $true }
   }
   $setupDone = $seen -and $m
@@ -186,14 +196,16 @@ if (Has '.github/workflows') { $found += 'CI' }
 $stackSrc = ''
 if ($Upgrade) {
   $rec = ''; $f = $false; $seen = $false; $insec = $false
-  foreach ($l in [IO.File]::ReadAllLines($claude)) {
+  $cl = Read-Lines $claude
+  foreach ($l0 in $cl) {
+    $l = $l0.TrimEnd("`r")
     if ($l.StartsWith('```', $ord)) { $f = -not $f; continue }
     if ($f) { continue }
-    if ($l.StartsWith('## ', $ord)) { $insec = (-not $seen) -and ($l -ceq '## Project'); if ($insec) { $seen = $true }; continue }
+    if ($l.StartsWith('## ', $ord)) { $insec = (-not $seen) -and [string]::Equals($l, '## Project', $ord); if ($insec) { $seen = $true }; continue }
     if ($insec -and $l.StartsWith('- Stack:', $ord)) { $rec = $l.Substring(8).Trim(' ', "`t"); break }
   }
   if ($rec) {
-    $stack = StripCtl $rec; if ($stack.ToLowerInvariant() -ceq 'rust') { $stack = 'Rust' }
+    $stack = Show $rec; if ([string]::Equals($stack.ToLowerInvariant(), 'rust', $ord)) { $stack = 'Rust' }
     $stackSrc = ' (from the Project section of CLAUDE.md)'
   }
 }
@@ -212,6 +224,8 @@ Write-Host ("  Also found: " + $(if ($found) { $found -join ' ' } else { 'nothin
 $SEP = [string][char]0
 $MG = @{}
 function RTrim([string]$t) { $t.TrimEnd(' ', "`t", "`r") }
+# -ceq is culture-sensitive (an ignorable character such as U+00AD compares equal to nothing), so lines are compared by ordinal value.
+function Same([string]$a, [string]$b) { [string]::Equals($a, $b, $ord) }
 function Add-ToList($dict, $key, [string]$v) {
   if (-not $dict.ContainsKey($key)) { $dict[$key] = New-Object System.Collections.Generic.List[string] }
   $dict[$key].Add($v)
@@ -237,7 +251,7 @@ function Merge-Read([string[]]$baseLines, [string[]]$tmplLines, [string[]]$ownLi
     if ((-not $bf) -and $ln.StartsWith('## ', $ord)) { $bcur = $ln; [void]$MG.bh.Add($ln) }
     if ($bcur.Length -gt 0) {
       [void]$MG.bset.Add("$bcur$SEP$ln")
-      if (($ln.Length -gt 0) -and ($ln -cne $bcur)) { Add-ToList $MG.bl $bcur $ln }
+      if (($ln.Length -gt 0) -and (-not (Same $ln $bcur))) { Add-ToList $MG.bl $bcur $ln }
     }
   }
   $tf = $false; $cur = -1
@@ -245,7 +259,7 @@ function Merge-Read([string[]]$baseLines, [string[]]$tmplLines, [string[]]$ownLi
     $ln = RTrim $raw
     if ($ln.StartsWith('```', $ord)) { $tf = -not $tf }
     if ((-not $tf) -and $ln.StartsWith('## ', $ord)) {
-      if ($ln -ceq '## Project') { $cur = -1 }
+      if (Same $ln '## Project') { $cur = -1 }
       else { $MG.th.Add($ln); $MG.tl.Add((New-Object System.Collections.Generic.List[string])); $cur = $MG.th.Count - 1 }
     }
     if ($cur -ge 0) {
@@ -279,8 +293,8 @@ function Merge-Read([string[]]$baseLines, [string[]]$tmplLines, [string[]]$ownLi
 function Merge-Similar([string]$x, [string]$y) {
   $x = [regex]::Replace($x, '^[ \t]*(- |[0-9]+\. )?', ''); $y = [regex]::Replace($y, '^[ \t]*(- |[0-9]+\. )?', '')
   if (($x.Length -eq 0) -or ($y.Length -eq 0)) { return $false }
-  if ($x.Substring(0, [Math]::Min(10, $x.Length)) -ceq $y.Substring(0, [Math]::Min(10, $y.Length))) { return $true }
-  $x.Substring([Math]::Max(0, $x.Length - 10)) -ceq $y.Substring([Math]::Max(0, $y.Length - 10))
+  if (Same ($x.Substring(0, [Math]::Min(10, $x.Length))) ($y.Substring(0, [Math]::Min(10, $y.Length)))) { return $true }
+  Same ($x.Substring([Math]::Max(0, $x.Length - 10))) ($y.Substring([Math]::Max(0, $y.Length - 10)))
 }
 function Merge-DropNote([int]$s, [string]$old) {
   if ($MG.exidx.ContainsKey("$s$SEP$old")) { return $true }
@@ -331,14 +345,14 @@ function Merge-PairSection([int]$k, [string]$h, [int]$s) {
   $lcs = New-Object 'int[,]' ($nb + 2), ($nt + 2)
   for ($i = $nb - 1; $i -ge 0; $i--) {
     for ($j = $nt - 1; $j -ge 0; $j--) {
-      if ($bl[$i] -ceq $tl[$j]) { $lcs[$i, $j] = $lcs[($i + 1), ($j + 1)] + 1 }
+      if (Same ($bl[$i]) ($tl[$j])) { $lcs[$i, $j] = $lcs[($i + 1), ($j + 1)] + 1 }
       elseif ($lcs[($i + 1), $j] -gt $lcs[$i, ($j + 1)]) { $lcs[$i, $j] = $lcs[($i + 1), $j] }
       else { $lcs[$i, $j] = $lcs[$i, ($j + 1)] }
     }
   }
   $i = 0; $j = 0; $gb = New-Object System.Collections.Generic.List[string]; $gt = New-Object System.Collections.Generic.List[string]
   while (($i -lt $nb) -or ($j -lt $nt)) {
-    if (($i -lt $nb) -and ($j -lt $nt) -and ($bl[$i] -ceq $tl[$j])) { Merge-GapFlush $s $gb $gt; $gb.Clear(); $gt.Clear(); $i++; $j++ }
+    if (($i -lt $nb) -and ($j -lt $nt) -and (Same ($bl[$i]) ($tl[$j]))) { Merge-GapFlush $s $gb $gt; $gb.Clear(); $gt.Clear(); $i++; $j++ }
     elseif (($j -ge $nt) -or (($i -lt $nb) -and ($lcs[($i + 1), $j] -ge $lcs[$i, ($j + 1)]))) { $gb.Add($bl[$i]); $i++ }
     else { $gt.Add($tl[$j]); $j++ }
   }
@@ -395,7 +409,7 @@ function Test-OwnerKept($own, $res, $skip) {
   $want = New-Object System.Collections.Generic.List[string]
   for ($i = 0; $i -lt $own.Count; $i++) { if (-not $skip.Contains($i + 1)) { $want.Add($own[$i]) } }
   $at = 0
-  foreach ($x in $res) { if (($at -lt $want.Count) -and ($x -ceq $want[$at])) { $at++ } }
+  foreach ($x in $res) { if (($at -lt $want.Count) -and (Same $x ($want[$at]))) { $at++ } }
   $at -eq $want.Count
 }
 $mergeRefused = 'The merged CLAUDE.md would have lost some of your lines, so CLAUDE.md was not changed. Nothing else was changed either.'
@@ -410,7 +424,7 @@ function Invoke-UpMerge {
   if (-not (Test-OwnerKept $own $res $MG.replIdx)) { throw $mergeRefused }
   $script:mergedLines = $res
   $same = ($own.Count -eq $res.Count)
-  for ($i = 0; $same -and ($i -lt $own.Count); $i++) { if ($own[$i] -cne $res[$i]) { $same = $false } }
+  for ($i = 0; $same -and ($i -lt $own.Count); $i++) { if (-not (Same ($own[$i]) ($res[$i]))) { $same = $false } }
   $script:claudeNew = -not $same
 }
 # Through a temp file and a move (mode kept: the temp starts as a copy of CLAUDE.md), so a link swapped in for it is replaced, not written through.
@@ -422,8 +436,14 @@ function Write-UpClaude {
   # The merge was computed from the file as it was then. If it changed since, the merge is stale: refuse, keep the owner's file.
   if ((Get-Sha $claude) -cne $claudeHash) { throw 'CLAUDE.md changed while the upgrade ran, so it was not changed. Run -Upgrade again.' }
   if (-not (Test-OwnerKept (Read-Lines $claude) $mergedLines $MG.replIdx)) { throw $mergeRefused }
-  [IO.File]::WriteAllBytes($tmp, $latin1.GetBytes((($mergedLines -join "`n") + "`n")))
-  Move-IntoPlace $tmp $claude
+  # A read-only CLAUDE.md: the temp file is a copy, so it is read-only too and could not be written. Clear the flag on the temp
+  # file and on the file it replaces (Replace refuses a read-only target), then put the owner's flag back.
+  $attr = [IO.File]::GetAttributes($claude); $ro = ($attr -band [IO.FileAttributes]::ReadOnly) -ne 0
+  if ($ro) { $rw = $attr -bxor [IO.FileAttributes]::ReadOnly; [IO.File]::SetAttributes($tmp, $rw); [IO.File]::SetAttributes($claude, $rw) }
+  try {
+    [IO.File]::WriteAllBytes($tmp, $latin1.GetBytes((($mergedLines -join "`n") + "`n")))
+    Move-IntoPlace $tmp $claude
+  } finally { if ($ro -and (Exists $claude)) { [IO.File]::SetAttributes($claude, $attr) } }
   $script:written += 'CLAUDE.md'
   foreach ($ln in $MG.added) { $t = Show $ln; if ($t.Length -gt 100) { $t = $t.Substring(0, 100) + '...' }; Write-Host "  added to CLAUDE.md: $t" }
 }
@@ -513,7 +533,7 @@ function Copy-ToBackup([string]$rel) {
   $to = Join-Path $script:backup $rel
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
   [IO.File]::Copy($from, $to, $false)
-  if ((IsLink $from) -or (IsLink $to) -or -not (Test-Path -LiteralPath $to -PathType Leaf)) { throw $gone }
+  if ((IsLink $from) -or (IsLink $to) -or -not (Test-Path -LiteralPath $to -PathType Leaf)) { Remove-Item -LiteralPath $to -Force -ErrorAction SilentlyContinue; throw $gone }
 }
 # Copies each file that will change to .harness-backup/<timestamp>/<path>, and the incoming template version of each file the owner
 # edited (kept) to <backup>/incoming/<path>.
@@ -603,12 +623,15 @@ function Test-UpDirty {
 # Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
 function Write-UpNoBase {
   Write-Host 'CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md).'
-  $made = $false
-  try {
-    $fs = [IO.File]::Open((Join-Path $Target 'CLAUDE.harness.md'), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
-    try { $tb = [IO.File]::ReadAllBytes((Join-Path $Src 'CLAUDE.md')); $fs.Write($tb, 0, $tb.Length) } finally { $fs.Dispose() }
-    $made = $true
-  } catch { }
+  $made = $false; $hm = Join-Path $Target 'CLAUDE.harness.md'
+  # CreateNew follows a link (even a dangling one), so a link or anything else already there is left alone.
+  if ((-not (Exists $hm)) -and (-not (IsLink $hm))) {
+    try {
+      $fs = [IO.File]::Open($hm, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+      try { $tb = [IO.File]::ReadAllBytes((Join-Path $Src 'CLAUDE.md')); $fs.Write($tb, 0, $tb.Length) } finally { $fs.Dispose() }
+      $made = $true
+    } catch { }
+  }
   if ($made) {
     Write-Host '  wrote CLAUDE.harness.md (the new template). Delete it when you have merged what you want. It is not committed.'
     $pre = ''
@@ -913,7 +936,7 @@ if ($inGit) {
           if ($todo.Count -gt 0) { Invoke-Git (@('reset', '-q', '--') + (Lit $todo)) | Out-Null }
           if ($made -gt 0) { $commitMsg = "Part of the commit is done and part is not. $made of $nparts commits were made. Git refused the next one, so $($todo.Count) files are in your folder and not staged. Nothing was bypassed." }
           else { $commitMsg = 'Could not commit. The files are in your folder and are not staged. Nothing was bypassed.' }
-          if ($err) { $commitMsg += " Git said: $err" }
+          if ($err) { $commitMsg += " Git said: $(StripCtl $err)" }
           $commitMsg += ' Commit the rest by hand.'
         } else {
           # A hook or another tool can undo a commit after it was made. Check before saying it worked.
