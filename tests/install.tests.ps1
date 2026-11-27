@@ -315,12 +315,13 @@ Check 'plain re-run: a project with no base does not get one' (-not (Test-Path "
 function BaseInstall($d) { Install $d @{ NoCommit = $true } }
 function OldInstall($d) { BaseInstall $d; Remove-Item "$d/$BaseDir" -Recurse -Force }  # a project installed before the base record existed
 # Up: runs the upgrade with CLAUDECODE unset (or $cc), and returns what it printed and what it threw.
-function Up($d, $extra = @{}, $cc = $null) {
+function Up($d, $extra = @{}, $cc = $null, $inst = $null) {
+  if (-not $inst) { $inst = Join-Path $Root 'install.ps1' }
   $a = @{ Target = $d; Upgrade = $true }
   foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }
   $lines = New-Object System.Collections.Generic.List[string]; $err = ''
   $old = $env:CLAUDECODE; $env:CLAUDECODE = $cc
-  try { & (Join-Path $Root 'install.ps1') @a 6>&1 | ForEach-Object { $lines.Add("$_") } } catch { $err = $_.Exception.Message } finally { $env:CLAUDECODE = $old }
+  try { & $inst @a 6>&1 | ForEach-Object { $lines.Add("$_") } } catch { $err = $_.Exception.Message } finally { $env:CLAUDECODE = $old }
   $out = ($lines -join "`n")
   [pscustomobject]@{ Out = $out; Err = $err; Threw = ($err -ne ''); All = "$out`n$err" }
 }
@@ -476,6 +477,147 @@ Check 'kept: the closing note says they differ from the recorded base' (($r.Out 
 $d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Remove-Item "$d/docs" -Recurse -Force; Put "$d/docs" "i am a file`n"
 $r = Up $d
 Check 'apply: a parent folder that is a regular file stops the upgrade before any change' ($r.Threw -and ($r.Err -match 'docs is a file') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'old developer') -and -not (Test-Path "$d/.harness-backup"))
+
+# --- Upgrade: CLAUDE.md is merged line by line against the base, never replaced ---
+$PROP = '- Write property tests for pure logic'
+function Rx($t) { [regex]::Escape($t) }
+function DelLines($p, $re) { Put $p ((((Txt $p) -split "`n") | Where-Object { $_ -cnotmatch $re }) -join "`n") }
+function Both($d, $re) { DelLines "$d/CLAUDE.md" $re; DelLines "$d/$BaseDir/CLAUDE.md" $re }  # the template moved on: the owner (never edited) and the base both lack the line
+function Subseq($orig, $new) { $o = @($orig -split "`n"); $i = 0; foreach ($x in @($new -split "`n")) { if (($i -lt $o.Count) -and ($x -ceq $o[$i])) { $i++ } }; $i -eq $o.Count }
+function LineIdx($text, $re) { $a = @($text -split "`n"); for ($i = 0; $i -lt $a.Count; $i++) { if ($a[$i] -cmatch $re) { return $i } }; -1 }
+function Cnt($text, $re) { ([regex]::Matches($text, $re, 'Multiline')).Count }
+function TmplCopy($edit) { $g = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g; Copy-Item $TmplDir (Join-Path $g 'template') -Recurse; Put "$g/template/CLAUDE.md" (& $edit (Txt "$g/template/CLAUDE.md")); $g }
+function UpG($g, $d) { Up $d @{} $null (Join-Path $g 'install.ps1') }
+$d = NewDir; BaseInstall $d
+Both $d "^$PROP"
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?ms)^## Agents[^\n]*\n.*?(?=^## Project)', '')
+Put "$d/$BaseDir/CLAUDE.md" ((Txt "$d/$BaseDir/CLAUDE.md") -replace '(?ms)^## Agents.*\z', '')
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^(- Never log tokens[^\r\n]*)', '$1   ' -replace '(?m)^(- Commits of 400 lines[^\r\n]*)', "`$1`n- my own rule about naming")
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "`n## My notes`nkeep me`n`n``````n## Agents`n``````n")
+$orig = Txt "$d/CLAUDE.md"; Put "$d/claude.orig" $orig
+$r = Up $d; $b = BackupOf $d; $new = Txt "$d/CLAUDE.md"
+Check "merge: the owner's Project section and own lines are kept" ((-not $r.Threw) -and ($new -match 'Name: My App') -and ($new -cmatch '(?m)^- my own rule about naming\r?$') -and ($new -cmatch '(?m)^keep me\r?$') -and ((Cnt $new '^## Project\r?$') -eq 1))
+Check 'merge: a missing rule line comes back at the end of its section' (($new -cmatch ('(?m)^' + (Rx $PROP))) -and ((LineIdx $new ('^' + (Rx $PROP))) -eq ((LineIdx $new '^## Never') - 2)))
+$lastLine = @($new -split "`n" | Where-Object { $_.Trim() })[-1]
+Check 'merge: a missing section is appended whole, even when a fenced heading looks like it' (($new -cmatch '(?m)^- `developer` writes all code, test first\.\r?$') -and ((Cnt $new '^## Agents \(see \.claude/agents\)\r?$') -eq 1) -and ($lastLine -match 'After three review turns'))
+Check 'merge: a line that differs only in trailing space is not added again' ((Cnt $new '^- Never log tokens') -eq 1)
+Check 'merge: every owner line is still there, in order' (Subseq $orig $new)
+Check 'merge: tells the user which lines it added' (($r.Out -cmatch ('(?m)^  added to CLAUDE\.md: ' + (Rx $PROP))) -and ($r.Out -cmatch '(?m)^  added to CLAUDE\.md: ## Agents \(see \.claude/agents\)'))
+Check 'merge: the original CLAUDE.md is in the backup' ((Sha "$d/claude.orig") -ceq (Sha "$b/CLAUDE.md"))
+Check 'merge: never writes CLAUDE.harness.md' (-not (Test-Path "$d/CLAUDE.harness.md"))
+$r2 = Up $d
+Check 'merge: a second upgrade adds nothing and makes no new backup' (($r2.Out -cmatch 'Already up to date') -and (@(Get-ChildItem "$d/.harness-backup" -Directory).Count -eq 1))
+$d = NewDir; BaseInstall $d; Both $d "^$PROP"; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace "`r?`n", "`r`n"); $orig = Txt "$d/CLAUDE.md"
+Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'merge: CRLF: every owner line is still there, in order, and the line is restored' ((Subseq $orig $new) -and ($new -cmatch ('(?m)^' + (Rx $PROP))))
+Check 'merge: a CRLF CLAUDE.md stays CRLF' ($new -cnotmatch '(?<!\r)\n')
+$g = TmplCopy { param($t) $t -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n- " + ('x' * 150)) }
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; $r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'merge: a long added line is added and every owner line is still there, in order' (($new -cmatch '(?m)^- x{150}\r?$') -and (Subseq $orig $new))
+Check 'merge: a long added line is cut at 100 characters in the output' (@($r.Out -split "`n" | Where-Object { $_ -cmatch '^  added to CLAUDE\.md: - xxx' -and $_.Length -lt 140 }).Count -eq 1)
+
+# Three-way: the owner's reworded and deleted lines stay as they are
+$GRAM = '- Logic lives in `crates/domain`. The Worker and API only validate and map.'
+$d = NewDir; BaseInstall $d
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Logic lives in the domain crate[^\r\n]*', $GRAM.Replace('$', '$$'))
+DelLines "$d/CLAUDE.md" '^- Never post to a real external account'
+Both $d "^$PROP"
+foreach ($f in @("$d/CLAUDE.md", "$d/$BaseDir/CLAUDE.md")) { Put $f ((Txt $f) -replace '(?m)^(- `reader`[^\r\n]*)', "`$1`n- an old rule only the old template had") }
+$orig = Txt "$d/CLAUDE.md"; $r = Up $d; $new = Txt "$d/CLAUDE.md"
+Check 'three-way: every owner line is still there, in order' (Subseq $orig $new)
+Check 'three-way: a line the owner reworded is not added again, and the new template line is' (((Cnt $new 'Logic lives') -eq 1) -and $new.Contains($GRAM) -and ($new -cmatch ('(?m)^' + (Rx $PROP))) -and ((Cnt $r.Out '^  added to CLAUDE\.md:') -eq 1))
+Check 'three-way: a template line the owner deleted is not put back' ($new -notmatch 'Never post to a real external account')
+Check "three-way: a line removed from the template is not removed from the owner's file" ($new -match 'an old rule only the old template had')
+Check 'three-way: the base is now the new template, so the next upgrade is quiet' (((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md")) -and ((Up $d).Out -cmatch 'Already up to date'))
+$d = NewDir; BaseInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^## Never \(rules[^\r\n]*', '## Never do'); $orig = Txt "$d/CLAUDE.md"
+$r = Up $d; $new = Txt "$d/CLAUDE.md"
+Check 'three-way: renamed section: every owner line is still there, in order' (Subseq $orig $new)
+Check 'three-way: a renamed section is appended whole and the user is told' (($new -cmatch '(?m)^## Never \(rules, because') -and ($new -cmatch '(?m)^## Never do\r?$') -and ($r.Out -cmatch '(?m)^  note: .*## Never \(rules, because.*not in your CLAUDE\.md'))
+$PAR = '- Linter on every edit'; $CARGO = '^  `cargo fmt --all --check`'
+$d = NewDir; BaseInstall $d; Both $d $CARGO; $orig = Txt "$d/CLAUDE.md"; Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'three-way: a new indented line goes right after its unchanged parent, owner lines kept in order' ((Subseq $orig $new) -and ((LineIdx $new $CARGO) -eq ((LineIdx $new ('^' + (Rx $PAR))) + 1)))
+$d = NewDir; BaseInstall $d; Both $d ('^(' + (Rx $PAR) + '|  `cargo fmt)'); $orig = Txt "$d/CLAUDE.md"; Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'three-way: a new parent line and its indented line are added together, in order' ((Subseq $orig $new) -and ((LineIdx $new $CARGO) -eq ((LineIdx $new ('^' + (Rx $PAR))) + 1)))
+$d = NewDir; BaseInstall $d; Both $d $CARGO; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Linter on every edit', '- Lint on every edit'); $orig = Txt "$d/CLAUDE.md"; Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'three-way: an indented line whose parent the owner reworded goes at the section end' ((Subseq $orig $new) -and ((Cnt $new 'cargo fmt --all --check') -eq 1) -and ((LineIdx $new 'cargo fmt --all --check') -eq ((LineIdx $new '^## Never') - 2)))
+
+# A line the template reworded
+$OLDC = '- Commits of 400 lines or fewer. Methods under 100 lines.'; $NEWC = '- Commits of 300 lines or fewer. Methods under 80 lines.'
+$g = TmplCopy { param($t) $t -replace ('(?m)^' + (Rx $OLDC)), $NEWC }
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; $n0 = LineIdx $orig ('^' + (Rx $OLDC)); $rest = ((($orig -split "`n") | Where-Object { $_ -cnotmatch ('^' + (Rx $OLDC)) }) -join "`n")
+$r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: an unchanged line is replaced in place, not duplicated' ((-not $r.Threw) -and ((LineIdx $new ('^' + (Rx $NEWC))) -eq $n0) -and -not $new.Contains($OLDC) -and ((Cnt $new (Rx $NEWC)) -eq 1))
+Check 'reword: every other owner line is still there, in order, and the replacement is reported' ((Subseq $rest $new) -and $r.Out.Contains('note: reworded in the template, replaced your unchanged line') -and ($r.Out -notmatch 'no longer has'))
+Check 'reword: the base moved on, so the next upgrade is quiet' (((UpG $g $d).Out -cmatch 'Already up to date') -and ((Count (Txt "$d/CLAUDE.md") (Rx $NEWC)) -eq 1))
+$d = NewDir; BaseInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace "`r?`n", "`r`n"); UpG $g $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'reword: a CRLF CLAUDE.md stays CRLF with the line replaced' ($new.Contains($NEWC) -and ($new -cnotmatch '(?<!\r)\n') -and -not $new.Contains($OLDC))
+$d = NewDir; BaseInstall $d; $EDC = '- Commits of 250 lines or fewer. Methods under 100 lines.'; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace ('(?m)^' + (Rx $OLDC)), $EDC); $orig = Txt "$d/CLAUDE.md"
+$r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: a line the owner edited is kept, the new line is added once, and the note says so' ((Subseq $orig $new) -and ($new -cmatch ('(?m)^' + (Rx $EDC))) -and ((Cnt $new ('^' + (Rx $NEWC))) -eq 1) -and $r.Out.Contains("the template no longer has: $OLDC (you still have it)"))
+$d = NewDir; BaseInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace ('(?m)^' + (Rx $OLDC)), ($OLDC + '  ')); $n0 = LineIdx (Txt "$d/CLAUDE.md") (Rx $OLDC)
+$r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: an owner line with trailing spaces is replaced in place by the reworded line, nothing duplicated, note printed' (((LineIdx $new ('^' + (Rx $NEWC))) -eq $n0) -and -not $new.Contains($OLDC) -and ((Cnt $new (Rx $NEWC)) -eq 1) -and $r.Out.Contains('replaced your unchanged line'))
+$g2 = TmplCopy { param($t) $t -replace ('(?m)^' + (Rx $OLDC)), ($NEWC + "`n- a second new line") }
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; $r = UpG $g2 $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: one line gone and two new has no safe pairing: the owner line stays, both new lines are added, note printed' ((Subseq $orig $new) -and ($new -cmatch ('(?m)^' + (Rx $OLDC))) -and ($new -cmatch ('(?m)^' + (Rx $NEWC))) -and ($new -cmatch '(?m)^- a second new line') -and $r.Out.Contains("the template no longer has: $OLDC (you still have it)"))
+$MOVED = '- Show proof at each step: test summaries, and screenshots for UI.'
+$g3 = TmplCopy { param($t) ($t -replace ('(?m)^' + (Rx $MOVED) + '\r?\n'), '') -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n" + $MOVED) }
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; $r = UpG $g3 $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: a line moved to another section is kept where it was, added once in its new section, and noted' ((Subseq $orig $new) -and ((Cnt $new ('^' + (Rx $MOVED))) -eq 2) -and $r.Out.Contains("the template moved: $MOVED"))
+$g4 = TmplCopy { param($t) $t -replace ('(?m)^' + (Rx $OLDC) + '\r?\n'), '' }
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; $r = UpG $g4 $d
+Check 'reword: a line the template dropped is never deleted from the owner, and the note says the template no longer has it' (((Txt "$d/CLAUDE.md") -ceq $orig) -and $r.Out.Contains("the template no longer has: $OLDC (you still have it)"))
+$d = NewDir; BaseInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace ('(?m)^' + (Rx $OLDC) + '\r?\n'), '') ; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n" + $OLDC))
+$orig = Txt "$d/CLAUDE.md"; $r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: an old rule the owner moved to another section is noted with that section, and kept' ((Subseq $orig $new) -and $r.Out.Contains("the template no longer has: $OLDC (you still have it in ## Never") -and ((Cnt $new ('^' + (Rx $NEWC))) -eq 1))
+$d = NewDir; BaseInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace ('(?m)^' + (Rx $OLDC)), ('```' + "`n$OLDC`n" + '```')); $orig = Txt "$d/CLAUDE.md"
+$r = UpG $g $d; $new = Txt "$d/CLAUDE.md"
+Check 'reword: a line quoted in a code fence is never rewritten, and the new rule is added outside the fence' ((-not $r.Threw) -and (Subseq $orig $new) -and ((Cnt $new ('^' + (Rx $OLDC))) -eq 1) -and ((Cnt $new ('^' + (Rx $NEWC))) -eq 1))
+$ESC = [string][char]27
+$g5 = TmplCopy { param($t) $t -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n- bell and escape $([char]27)[31m here") }
+$d = NewDir; BaseInstall $d; $r = UpG $g5 $d
+Check 'CLAUDE.md lines in the added list are printed without control characters' (($r.Out -cmatch 'added to CLAUDE\.md: - bell and escape') -and -not $r.Out.Contains($ESC))
+
+# An empty, truncated or heading-less base never makes the merge drop owner lines
+$d = NewDir; BaseInstall $d; DelLines "$d/CLAUDE.md" "^$PROP"; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "my own rule`n"); Put "$d/$BaseDir/CLAUDE.md" ''; $orig = Txt "$d/CLAUDE.md"
+$r = Up $d
+Check 'empty base: counts as no base, CLAUDE.md is untouched and the owner lines are all there' ((-not $r.Threw) -and ((Txt "$d/CLAUDE.md") -ceq $orig) -and ($r.Out -cmatch 'no recorded base'))
+Check 'empty base: the base is rewritten from the template, so the next upgrade merges normally' ((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md"))
+$d = NewDir; BaseInstall $d; DelLines "$d/CLAUDE.md" "^$PROP"; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "my own rule`n"); Put "$d/$BaseDir/CLAUDE.md" ((@((Txt "$TmplDir/CLAUDE.md") -split "`n")[0..7]) -join "`n"); $orig = Txt "$d/CLAUDE.md"
+$r = Up $d; $new = Txt "$d/CLAUDE.md"
+Check 'truncated base: every owner line is still there, in order, and the upgrade works' ((-not $r.Threw) -and (Subseq $orig $new) -and ($new -cmatch '(?m)^my own rule') -and ($new -cmatch ('(?m)^' + (Rx $PROP))))
+$d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; Put "$d/$BaseDir/CLAUDE.md" "  `n`t`n"; $r = Up $d
+Check 'base: a whitespace-only base CLAUDE.md counts as no base: CLAUDE.md untouched, template saved beside it' ((-not $r.Threw) -and ((Txt "$d/CLAUDE.md") -ceq $orig) -and ($r.Out -cmatch 'has no recorded base') -and (Test-Path "$d/CLAUDE.harness.md"))
+$d = NewDir; BaseInstall $d; Put "$d/$BaseDir/CLAUDE.md" ("no headings here`n``````n## only in a fence`n``````n"); $r = Up $d
+Check 'base: a base with no ## line outside a fence counts as no base' (($r.Out -cmatch 'has no recorded base') -and (Test-Path "$d/CLAUDE.harness.md"))
+
+# No base (a project installed before the base existed): CLAUDE.md is not edited, the template is saved beside it
+$d = NewDir; OldInstall $d; DelLines "$d/CLAUDE.md" "^$PROP"; $keepC = Sha "$d/CLAUDE.md"; $r = Up $d
+Check 'no base: CLAUDE.md is untouched, the template is saved as CLAUDE.harness.md and the user is told how to compare' ((-not $r.Threw) -and ((Sha "$d/CLAUDE.md") -ceq $keepC) -and ((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/CLAUDE.harness.md")) -and $r.Out.Contains('CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md).'))
+$r = Up $d
+Check 'no base: the second run does not put back a line the base already knew about' (((Txt "$d/CLAUDE.md") -notmatch ('(?m)^' + (Rx $PROP))) -and ($r.Out -cmatch 'Already up to date') -and ($r.Out -cnotmatch 'no recorded base'))
+$g6 = TmplCopy { param($t) $t -replace '(?m)^(- Never add a dependency[^\r\n]*)', ('$1' + "`n- a rule from a newer template") }
+$r = UpG $g6 $d
+Check 'no base: once the base exists, a later upgrade merges what is new in the template' (((Txt "$d/CLAUDE.md") -cmatch '(?m)^- a rule from a newer template') -and ((Txt "$d/$BaseDir/CLAUDE.md") -cmatch '(?m)^- a rule from a newer template'))
+$d = NewDir; OldInstall $d; Put "$d/CLAUDE.harness.md" "my own`n"; $r = Up $d
+Check 'no base: an existing CLAUDE.harness.md is not overwritten, and that is said' (((Txt "$d/CLAUDE.harness.md").Trim() -ceq 'my own') -and ($r.Out -cmatch 'CLAUDE\.harness\.md already exists'))
+$d = NewDir; OldInstall $d; $r = Up $d
+Check 'no base: the message and the closing note say the base is recorded from the new template, so unmerged lines count as removed' (($r.Out -cmatch '(?m)^CLAUDE\.md has no recorded base.*recorded from the new template.*count as removed') -and ($r.Out -cmatch '(?m)^The base is now recorded.*from the new template.*count as removed by you'))
+
+# --- Upgrade: a replaced or kept settings.json that has deny rules the template lacks ---
+$DENYJSON = "{`"permissions`":{`"deny`":[`n  `"Read(.env)`",`n  `"Bash(rm -rf *)`"`n]}}`n"
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json $DENYJSON.TrimEnd(); $r = Up $d; $b = BackupOf $d
+Check 'deny: a replaced settings.json with a deny rule the template lacks gets a warning naming the file and the backup' (($r.Out -cmatch 'Warning: \.claude/settings\.json has deny rules') -and $r.Out.Contains('Bash(rm -rf *)') -and $r.Out.Contains((Split-Path -Leaf $b) + '/.claude/settings.json') -and -not $r.Out.Contains('Read(.env)"'))
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json '{"old":1}'; Put "$d/.claude/settings.json" $DENYJSON; $r = Up $d
+Check 'deny: a kept settings.json gets the warning too' (((Txt "$d/.claude/settings.json").Contains('Bash(rm -rf *)')) -and ($r.Out -cmatch 'Warning: \.claude/settings\.json has deny rules') -and ($r.Out -cmatch 'incoming'))
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json '{"permissions":{"deny":["Read(.env)"]}}'; $r = Up $d
+Check 'deny: no warning when every deny rule is in the new template' (((Sha "$TmplDir/.claude/settings.json") -ceq (Sha "$d/.claude/settings.json")) -and ($r.Out -cnotmatch 'Warning: \.claude/settings\.json'))
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json ('{"permissions":{"deny":["Bash(\u001b[31mevil)"]}}'); $r = Up $d
+Check 'deny: a control character in a deny entry (JSON escape) is not printed' (($r.Out -cmatch 'Warning: \.claude/settings\.json has deny rules') -and -not $r.Out.Contains($ESC))
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json ("{`"permissions`":{`"deny`":[`n  `"Bash(" + $ESC + "[31mraw)`"`n]}}"); $r = Up $d
+Check 'deny: a raw control character (invalid JSON, so the text fallback) is not printed' (($r.Out -cmatch 'has deny rules') -and $r.Out.Contains('Bash([31mraw)') -and -not $r.Out.Contains($ESC))
+$d = NewDir; BaseInstall $d; Age $d .claude/settings.json ($DENYJSON.TrimEnd() + ' trailing'); $r = Up $d
+Check 'deny: invalid JSON still names the extra rule through the text fallback' ($r.Out.Contains('Bash(rm -rf *)') -and -not $r.Out.Contains('Read(.env)"'))
 
 "$script:pass passed, $script:fail failed"
 if ($script:fail -gt 0) { exit 1 }
