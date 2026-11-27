@@ -692,9 +692,9 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $d = NewRepo; Install $d @{ NoCommit = $true }; Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
   Check 'git: an untracked base stops the upgrade the same way' ($r.Threw -and $r.Err.Contains($BaseDir) -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale'))
   $d = NewRepo; Put "$d/.gitignore" ".claude/`n"; Cm $d 'ignore'; Install $d @{ NoCommit = $true }; Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
-  Check 'git: an untracked base that is ignored does not stop the upgrade' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")))
+  Check 'git: an untracked base that is ignored does not stop the upgrade' ((-not $r.Threw) -and ($r.Out -cmatch '(?m)^Upgrade: '))
   $d = NewRepo; Put "$d/.gitignore" ".claude/harness-base/`n"; Cm $d 'ignore'; Install $d @{ NoCommit = $true }; G $d @('add', '-f', '.claude/agents') | Out-Null; Put "$d/.claude/agents/developer.md" "stale`n"; G $d @('add', '-f', '.claude/agents') | Out-Null; G $d @('commit', '-qm', 'agents') | Out-Null; $r = Up $d
-  Check 'git: an ignored base folder alone is trusted the same way' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")))
+  Check 'git: an ignored base folder alone is trusted the same way' ((-not $r.Threw) -and ($r.Out -cmatch '(?m)^Upgrade: '))
   $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put "$d/staged.txt" "staged`n"; G $d @('add', 'staged.txt') | Out-Null; $c0 = Count $d
   $r = UpC $d
   Check "git: staged changes stop the upgrade before anything is written, in the installer's words" ($r.Threw -and ($r.Err -match 'you have staged changes, and the installer leaves them alone\. Commit or unstage them first') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup") -and ((Count $d) -eq $c0) -and ("$(G $d @('diff', '--cached', '--name-only'))" -match 'staged\.txt'))

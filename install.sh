@@ -232,12 +232,16 @@ up_dirty() {
   if [ "$commit_mode" != no ] && ! g diff --cached --quiet 2>/dev/null; then
     echo "Did not upgrade: you have staged changes, and the installer leaves them alone. Commit or unstage them first (or use --no-commit). Nothing was changed." >&2; exit 1
   fi
-  # Only a committed base is trusted: one that is modified, staged or not in git at all could have been planted.
+  # Only a committed base is trusted: one that is modified, staged or not in git at all could have been planted (unless git ignores it).
   if [ "$base_present" = 1 ]; then
     litarr "$base_rel"
     all="$(g status --porcelain -- "${LIT[@]}" 2>&1)" || { echo "Could not read the git status. Nothing was changed. Git said: $(printf '%s' "$all" | clean)" >&2; exit 1; }
     if [ -n "$all" ] || ! g ls-files --error-unmatch -- "${LIT[@]}" >/dev/null 2>&1; then
-      echo "Did not upgrade: the recorded base in $base_rel/ is not committed, or differs from the last commit, so it cannot be trusted. Commit it (or restore it with git checkout) and run --upgrade again. Nothing was changed." >&2; exit 1
+      # An untracked base that git ignores is trusted: an ignored file cannot arrive by a pull or a pull request.
+      if [ -z "$all" ] && [ -z "$(g ls-files -- "${LIT[@]}" 2>/dev/null)" ] && g check-ignore -q -- "$base_rel/CLAUDE.md" 2>/dev/null && g check-ignore -q -- "$base_rel/manifest.sha256" 2>/dev/null; then :
+      else
+        echo "Did not upgrade: the recorded base in $base_rel/ is not committed, or differs from the last commit, so it cannot be trusted. Commit it (or restore it with git checkout) and run --upgrade again. Nothing was changed." >&2; exit 1
+      fi
     fi
   fi
   local -a paths=("${rep[@]+"${rep[@]}"}")
@@ -412,7 +416,7 @@ up_merge() {
 }
 # Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
 up_no_base_claude() {
-  echo "CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md). The base is recorded from the new template, so template lines you do not merge by hand from CLAUDE.harness.md will count as removed by you on the next upgrade."
+  echo "CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md)."
   if ( set -C; cat "$SRC/CLAUDE.md" > "$TARGET/CLAUDE.harness.md" ) 2>/dev/null; then echo "  wrote CLAUDE.harness.md (the new template). Delete it when you have merged what you want. It is not committed."
     git_exclude "/$(g rev-parse --show-prefix 2>/dev/null)CLAUDE.harness.md" || true
   else echo "  CLAUDE.harness.md already exists, so it was left as it is."; fi

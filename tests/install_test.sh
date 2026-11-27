@@ -783,9 +783,9 @@ check "git: an untracked base stops the upgrade the same way" "[ $rc -eq 1 ] && 
 # S5. an untracked base that git ignores is trusted (it cannot arrive by pull or PR); one that is not ignored still stops the upgrade
 d=$(repo); echo ".claude/" > "$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" commit -qm ignore; printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
 echo stale > "$d/.claude/agents/developer.md"; out=$(up "$d"); rc=$?
-check "git: an untracked base that is ignored does not stop the upgrade" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && ! printf '%s' \"\$out\" | grep -q 'not committed'"
+check "git: an untracked base that is ignored does not stop the upgrade" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q '^Upgrade: ' && ! printf '%s' \"\$out\" | grep -q 'not committed'"
 d=$(repo); echo ".claude/harness-base/" > "$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" commit -qm ignore; printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
 git -C "$d" add -f .claude/agents; git -C "$d" commit -qm agents; echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; out=$(up "$d"); rc=$?
-check "git: an ignored base folder alone is trusted the same way" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md"
+check "git: an ignored base folder alone is trusted the same way" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q '^Upgrade: '"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

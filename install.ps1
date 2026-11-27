@@ -584,7 +584,14 @@ function Test-UpDirty {
     $st = @(Invoke-Git (@('status', '--porcelain', '--') + (Lit @($baseRel))) | ForEach-Object { "$_" })
     if ($script:gitExit -ne 0) { throw "Could not read the git status. Nothing was changed. Git said: $(Clean ($st -join ' '))" }
     Invoke-Git (@('ls-files', '--error-unmatch', '--') + (Lit @($baseRel))) | Out-Null
-    if (($st.Count -gt 0) -or ($script:gitExit -ne 0)) { throw "Did not upgrade: the recorded base in $baseRel/ is not committed, or differs from the last commit, so it cannot be trusted. Commit it (or restore it with git checkout) and run -Upgrade again. Nothing was changed." }
+    $untracked = $script:gitExit -ne 0
+    # An untracked base that git ignores is trusted: an ignored file cannot arrive by a pull or a pull request.
+    $trusted = $false
+    if ($untracked -and ($st.Count -eq 0)) {
+      $lf = @(Invoke-Git (@('ls-files', '--') + (Lit @($baseRel))))
+      if (($script:gitExit -eq 0) -and ($lf.Count -eq 0)) { Invoke-Git @('check-ignore', '-q', '--', "$baseRel/CLAUDE.md") | Out-Null; $trusted = ($script:gitExit -eq 0); if ($trusted) { Invoke-Git @('check-ignore', '-q', '--', "$baseRel/manifest.sha256") | Out-Null; $trusted = ($script:gitExit -eq 0) } }
+    }
+    if (-not $trusted -and (($st.Count -gt 0) -or $untracked)) { throw "Did not upgrade: the recorded base in $baseRel/ is not committed, or differs from the last commit, so it cannot be trusted. Commit it (or restore it with git checkout) and run -Upgrade again. Nothing was changed." }
   }
   $paths = @($rep); if ($claudeNew) { $paths += 'CLAUDE.md' }
   if ($paths.Count -eq 0) { return }   # no paths would mean the whole tree
@@ -595,7 +602,7 @@ function Test-UpDirty {
 }
 # Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
 function Write-UpNoBase {
-  Write-Host 'CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md). The base is recorded from the new template, so template lines you do not merge by hand from CLAUDE.harness.md will count as removed by you on the next upgrade.'
+  Write-Host 'CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md).'
   $made = $false
   try {
     $fs = [IO.File]::Open((Join-Path $Target 'CLAUDE.harness.md'), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
