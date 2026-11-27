@@ -64,13 +64,17 @@ function RelTo([string]$p) { $p.Substring($Target.Length).TrimStart('\', '/') -r
 function Clean([string]$s) { [regex]::Replace($s, '[\x00-\x09\x0B-\x1F\x7F]', '') }
 # CLAUDE.md and the base are read byte for byte (Latin-1 maps every byte to one character), so the merge cannot change a character it does not touch.
 $latin1 = [Text.Encoding]::GetEncoding(28591)
-function Read-Lines([string]$p) {
-  $t = $latin1.GetString([IO.File]::ReadAllBytes($p))
+# Lines split on LF only (a CR stays on its line), as awk reads them. The result is wrapped in an array so an empty or one line
+# file stays an array: assign it, never wrap the call in @().
+function Split-Text([string]$t) {
   if ($t.Length -eq 0) { return , @() }
   $a = @($t -split "`n")
   if ($t.EndsWith("`n", $ord)) { $a = @($a[0..($a.Length - 2)]) }
   , $a
 }
+function Read-Lines([string]$p) { Split-Text ($latin1.GetString([IO.File]::ReadAllBytes($p))) }
+# A line taken from CLAUDE.md as it is shown on screen: back to UTF-8, without control characters.
+function Show([string]$t) { Clean ($utf8.GetString($latin1.GetBytes($t))) }
 function IsPlain([string]$p) { (Test-Path -LiteralPath $p -PathType Leaf) -and -not (IsLink $p) }
 function ParentIsLink([string]$rel) {
   $par = $Target
@@ -197,11 +201,237 @@ Write-Host "Looking at $Target"
 if ($Upgrade) { Write-Host "  Stack: $stack$stackSrc" } else { Write-Host "  Detected stack: $stack" }
 Write-Host ("  Also found: " + $(if ($found) { $found -join ' ' } else { 'nothing else' }))
 
+# --- Upgrade: three-way merge of CLAUDE.md, line by line (the same as the awk program in install.sh) ---
+# Never removes or edits an owner line, except one unchanged copy of a base line that the new template rewords (see Merge-GapFlush).
+# A template line is added only when it is in the new template but not in the base (the template as of the last install) for that
+# "## " section (outside code fences, not Project), and not already in the owner's section (trailing space and CR ignored). So
+# lines the owner reworded or deleted stay as they are. An added line goes at the end of the owner's section, before trailing
+# blanks. An indented line follows its parent: added with it when the parent is new, else right after the owner's copy of the
+# parent (and its indented lines), else at the section end. A section the owner lacks (renamed or removed) is appended whole and
+# noted. Line numbers are 1-based, as in awk. Keys that pair a section with a line are "section", a NUL, then the line.
+$SEP = [string][char]0
+$MG = @{}
+function RTrim([string]$t) { $t.TrimEnd(' ', "`t", "`r") }
+function Add-ToList($dict, $key, [string]$v) {
+  if (-not $dict.ContainsKey($key)) { $dict[$key] = New-Object System.Collections.Generic.List[string] }
+  $dict[$key].Add($v)
+}
+function Merge-Init {
+  $g = 'System.Collections.Generic.'
+  $script:MG = @{
+    bh = New-Object "${g}HashSet[string]"; bset = New-Object "${g}HashSet[string]"; BS = New-Object "${g}HashSet[string]"; TS = New-Object "${g}HashSet[string]"
+    bl = New-Object "${g}Dictionary[string,${g}List[string]]"; th = New-Object "${g}List[string]"; tl = New-Object "${g}List[${g}List[string]]"
+    anyT = New-Object "${g}Dictionary[string,string]"; first = New-Object "${g}Dictionary[string,int]"; sechead = New-Object "${g}Dictionary[int,string]"
+    last = New-Object "${g}Dictionary[int,int]"; pres = New-Object "${g}HashSet[string]"; pidx = New-Object "${g}Dictionary[string,int]"
+    exidx = New-Object "${g}Dictionary[string,int]"; ol = New-Object "${g}Dictionary[int,${g}List[string]]"; ni = New-Object "${g}Dictionary[int,${g}List[string]]"
+    ad = New-Object "${g}Dictionary[int,${g}List[string]]"; repl = New-Object "${g}Dictionary[int,string]"; replIdx = New-Object "${g}HashSet[int]"
+    mk = New-Object "${g}List[int]"; notes = New-Object "${g}List[string]"; added = New-Object "${g}List[string]"; n = 0; sec = 0
+  }
+}
+# The reading pass: the base lines by section, the new template lines by section, and the owner's lines with their sections.
+function Merge-Read([string[]]$baseLines, [string[]]$tmplLines, [string[]]$ownLines) {
+  $bf = $false; $bcur = ''
+  foreach ($raw in $baseLines) {
+    $ln = RTrim $raw
+    if ($ln.StartsWith('```', $ord)) { $bf = -not $bf }
+    if ((-not $bf) -and $ln.StartsWith('## ', $ord)) { $bcur = $ln; [void]$MG.bh.Add($ln) }
+    if ($bcur.Length -gt 0) {
+      [void]$MG.bset.Add("$bcur$SEP$ln")
+      if (($ln.Length -gt 0) -and ($ln -cne $bcur)) { Add-ToList $MG.bl $bcur $ln }
+    }
+  }
+  $tf = $false; $cur = -1
+  foreach ($raw in $tmplLines) {
+    $ln = RTrim $raw
+    if ($ln.StartsWith('```', $ord)) { $tf = -not $tf }
+    if ((-not $tf) -and $ln.StartsWith('## ', $ord)) {
+      if ($ln -ceq '## Project') { $cur = -1 }
+      else { $MG.th.Add($ln); $MG.tl.Add((New-Object System.Collections.Generic.List[string])); $cur = $MG.th.Count - 1 }
+    }
+    if ($cur -ge 0) {
+      $MG.tl[$cur].Add($ln)
+      if (($ln.Length -gt 0) -and -not $MG.anyT.ContainsKey($ln)) { $MG.anyT[$ln] = $MG.th[$cur] }
+    }
+  }
+  $MG.n = $ownLines.Count; $MG.raw = $ownLines
+  $MG.so = New-Object 'int[]' ($ownLines.Count + 2); $MG.ind = New-Object 'bool[]' ($ownLines.Count + 2)
+  $fence = $false
+  for ($i = 1; $i -le $ownLines.Count; $i++) {
+    $raw = $ownLines[$i - 1]; $ln = RTrim $raw; $quoted = $fence
+    if ($ln.StartsWith('```', $ord)) { $fence = -not $fence; $quoted = $true }
+    if ((-not $fence) -and $ln.StartsWith('## ', $ord)) {
+      $MG.sec = $MG.sec + 1
+      if (-not $MG.first.ContainsKey($ln)) { $MG.first[$ln] = $MG.sec }
+      $MG.sechead[$MG.sec] = $ln
+    }
+    $MG.so[$i] = $MG.sec; $MG.ind[$i] = [regex]::IsMatch($raw, '^[ \t]+[^ \t\r]')
+    if ($MG.sec -gt 0) {
+      if ($ln.Length -gt 0) { $MG.last[$MG.sec] = $i; Add-ToList $MG.ol $MG.sec $ln }
+      # Lines inside a code fence (and the fence lines) are quoted text, not rules: never recorded for adds or reword pairing.
+      if (-not $quoted) {
+        $key = "$($MG.sec)$SEP$ln"; [void]$MG.pres.Add($key)
+        if (-not $MG.pidx.ContainsKey($key)) { $MG.pidx[$key] = $i }
+        if (-not $MG.exidx.ContainsKey($key)) { $MG.exidx[$key] = $i }
+      }
+    }
+  }
+}
+function Merge-Similar([string]$x, [string]$y) {
+  $x = [regex]::Replace($x, '^[ \t]*(- |[0-9]+\. )?', ''); $y = [regex]::Replace($y, '^[ \t]*(- |[0-9]+\. )?', '')
+  if (($x.Length -eq 0) -or ($y.Length -eq 0)) { return $false }
+  if ($x.Substring(0, [Math]::Min(10, $x.Length)) -ceq $y.Substring(0, [Math]::Min(10, $y.Length))) { return $true }
+  $x.Substring([Math]::Max(0, $x.Length - 10)) -ceq $y.Substring([Math]::Max(0, $y.Length - 10))
+}
+function Merge-DropNote([int]$s, [string]$old) {
+  if ($MG.exidx.ContainsKey("$s$SEP$old")) { return $true }
+  if ($MG.ol.ContainsKey($s)) {
+    foreach ($c in $MG.ol[$s]) { if ((-not $MG.BS.Contains($c)) -and (-not $MG.TS.Contains($c)) -and (Merge-Similar $c $old)) { return $true } }
+  }
+  $false
+}
+# The heading of another section where the owner has the (trimmed) line, or ''.
+function Merge-Elsewhere([int]$s, [string]$old) {
+  for ($q = 1; $q -le $MG.sec; $q++) { if (($q -ne $s) -and $MG.pres.Contains("$q$SEP$old")) { return $MG.sechead[$q] } }
+  ''
+}
+# One gap between two matched lines: the base lines the new template dropped and the new lines the owner lacks are paired one to
+# one, but only when there are the same number of each. A paired base line that the owner still has (apart from trailing space
+# and CR) is replaced in place by its new line. Any other dropped line stays and a note says so (naming the section when the
+# owner moved it); one the template moved to another section is noted as moved.
+function Merge-GapFlush([int]$s, $gapBase, $gapTmpl) {
+  $dropped = New-Object System.Collections.Generic.List[string]; $fresh = New-Object System.Collections.Generic.List[string]
+  foreach ($x in $gapBase) {
+    if ($MG.TS.Contains($x)) { continue }
+    if ($MG.anyT.ContainsKey($x)) { if ($MG.exidx.ContainsKey("$s$SEP$x")) { $MG.notes.Add("the template moved: $x to $($MG.anyT[$x]) (you still have it here)") } }
+    else { $dropped.Add($x) }
+  }
+  foreach ($y in $gapTmpl) { if ($MG.BS.Contains($y) -or $MG.pres.Contains("$s$SEP$y")) { continue }; $fresh.Add($y) }
+  for ($q = 0; $q -lt $dropped.Count; $q++) {
+    $x = $dropped[$q]; $ex = 0
+    if ($MG.exidx.ContainsKey("$s$SEP$x")) { $ex = $MG.exidx["$s$SEP$x"] }
+    if (($dropped.Count -eq $fresh.Count) -and ($ex -gt 0) -and (-not $MG.repl.ContainsKey($ex))) {
+      $new = $fresh[$q]; $MG.repl[$ex] = $new; [void]$MG.pres.Add("$s$SEP$new"); $MG.pidx["$s$SEP$new"] = $ex; [void]$MG.replIdx.Add($ex)
+      $MG.notes.Add("reworded in the template, replaced your unchanged line: $x -> $new")
+    } else {
+      $eh = Merge-Elsewhere $s $x
+      if (($eh.Length -gt 0) -and -not $MG.exidx.ContainsKey("$s$SEP$x")) { $MG.notes.Add("the template no longer has: $x (you still have it in $eh)") }
+      elseif (Merge-DropNote $s $x) { $MG.notes.Add("the template no longer has: $x (you still have it)") }
+    }
+  }
+}
+# Lines up the base lines and the new template lines of one section (longest common run of equal lines) and flushes each gap.
+function Merge-PairSection([int]$k, [string]$h, [int]$s) {
+  $MG.BS.Clear(); $MG.TS.Clear()
+  $bl = New-Object System.Collections.Generic.List[string]; $tl = New-Object System.Collections.Generic.List[string]
+  if ($MG.bl.ContainsKey($h)) { foreach ($x in $MG.bl[$h]) { $bl.Add($x); [void]$MG.BS.Add($x) } }
+  $sect = $MG.tl[$k]
+  for ($j = 1; $j -lt $sect.Count; $j++) { if ($sect[$j].Length -gt 0) { $tl.Add($sect[$j]); [void]$MG.TS.Add($sect[$j]) } }
+  $nb = $bl.Count; $nt = $tl.Count
+  if (($nb -eq 0) -or ($nt -eq 0)) { return }
+  $lcs = New-Object 'int[,]' ($nb + 2), ($nt + 2)
+  for ($i = $nb - 1; $i -ge 0; $i--) {
+    for ($j = $nt - 1; $j -ge 0; $j--) {
+      if ($bl[$i] -ceq $tl[$j]) { $lcs[$i, $j] = $lcs[($i + 1), ($j + 1)] + 1 }
+      elseif ($lcs[($i + 1), $j] -gt $lcs[$i, ($j + 1)]) { $lcs[$i, $j] = $lcs[($i + 1), $j] }
+      else { $lcs[$i, $j] = $lcs[$i, ($j + 1)] }
+    }
+  }
+  $i = 0; $j = 0; $gb = New-Object System.Collections.Generic.List[string]; $gt = New-Object System.Collections.Generic.List[string]
+  while (($i -lt $nb) -or ($j -lt $nt)) {
+    if (($i -lt $nb) -and ($j -lt $nt) -and ($bl[$i] -ceq $tl[$j])) { Merge-GapFlush $s $gb $gt; $gb.Clear(); $gt.Clear(); $i++; $j++ }
+    elseif (($j -ge $nt) -or (($i -lt $nb) -and ($lcs[($i + 1), $j] -ge $lcs[$i, ($j + 1)]))) { $gb.Add($bl[$i]); $i++ }
+    else { $gt.Add($tl[$j]); $j++ }
+  }
+  Merge-GapFlush $s $gb $gt
+}
+# The end pass: for each template section, pair its lines, then queue each new line (after its parent, or at the section end).
+function Merge-Adds {
+  $done = New-Object 'System.Collections.Generic.HashSet[string]'; $queued = New-Object 'System.Collections.Generic.HashSet[string]'
+  $isNew = New-Object 'System.Collections.Generic.HashSet[string]'; $missSeen = New-Object 'System.Collections.Generic.HashSet[string]'
+  for ($k = 0; $k -lt $MG.th.Count; $k++) {
+    $h = $MG.th[$k]
+    if (-not $MG.first.ContainsKey($h)) { if ($missSeen.Add($h)) { $MG.mk.Add($k) }; continue }
+    if (-not $done.Add($h)) { continue }
+    $s = $MG.first[$h]; $sect = $MG.tl[$k]
+    Merge-PairSection $k $h $s
+    for ($j = 1; $j -lt $sect.Count; $j++) {
+      $t = $sect[$j]
+      if (($t.Length -eq 0) -or $MG.pres.Contains("$s$SEP$t") -or $MG.bset.Contains("$h$SEP$t") -or $queued.Contains("$s$SEP$t")) { continue }
+      [void]$queued.Add("$s$SEP$t"); $MG.added.Add($t)
+      $p = ''; $pq = $false
+      if ($t -cmatch '^[ \t]') {
+        for ($q = $j - 1; $q -ge 1; $q--) { if (($sect[$q].Length -gt 0) -and ($sect[$q] -cnotmatch '^[ \t]')) { $p = $sect[$q]; $pq = $isNew.Contains("$k,$q"); break } }
+      }
+      if (($p.Length -gt 0) -and (-not $pq) -and $MG.pidx.ContainsKey("$s$SEP$p")) {
+        $e = $MG.pidx["$s$SEP$p"]
+        while (($e + 1 -le $MG.n) -and ($MG.so[$e + 1] -eq $s) -and $MG.ind[$e + 1]) { $e++ }
+        Add-ToList $MG.ni $e $t
+      } else { [void]$isNew.Add("$k,$j"); Add-ToList $MG.ad $s $t }
+    }
+  }
+}
+# The merged file as a list of lines: the owner's lines with the replacements and additions, then the sections the owner lacks.
+function Merge-Build([bool]$cr) {
+  $eol = if ($cr) { "`r" } else { '' }
+  $res = New-Object System.Collections.Generic.List[string]
+  for ($i = 1; $i -le $MG.n; $i++) {
+    if ($MG.repl.ContainsKey($i)) { $res.Add($MG.repl[$i] + $eol) } else { $res.Add($MG.raw[$i - 1]) }
+    if ($MG.ni.ContainsKey($i)) { foreach ($x in $MG.ni[$i]) { $res.Add($x + $eol) } }
+    $s = $MG.so[$i]
+    if (($s -gt 0) -and ($i -eq $MG.last[$s]) -and $MG.ad.ContainsKey($s)) { foreach ($x in $MG.ad[$s]) { $res.Add($x + $eol) } }
+  }
+  if ($MG.n -gt 0) { $lastRaw = $MG.raw[$MG.n - 1]; if (($MG.mk.Count -gt 0) -and ((RTrim $lastRaw).Length -gt 0)) { $res.Add($eol) } }
+  for ($m1 = 0; $m1 -lt $MG.mk.Count; $m1++) {
+    $k = $MG.mk[$m1]; $sect = $MG.tl[$k]; $e = $sect.Count - 1
+    while (($e -gt 0) -and ($sect[$e].Length -eq 0)) { $e-- }
+    if ($m1 -gt 0) { $res.Add($eol) }
+    if ($MG.bh.Contains($MG.th[$k])) { $MG.notes.Add("$($MG.th[$k]) was in the template at your last install or upgrade but is not in your CLAUDE.md (renamed or removed?). The template section was appended whole.") }
+    for ($j = 0; $j -le $e; $j++) { $res.Add($sect[$j] + $eol); if ($sect[$j].Length -gt 0) { $MG.added.Add($sect[$j]) } }
+  }
+  , $res
+}
+# True when every line of $own (but the replaced ones, by 1-based number) is in $res in the same order. The check that a merge lost nothing.
+function Test-OwnerKept($own, $res, $skip) {
+  $want = New-Object System.Collections.Generic.List[string]
+  for ($i = 0; $i -lt $own.Count; $i++) { if (-not $skip.Contains($i + 1)) { $want.Add($own[$i]) } }
+  $at = 0
+  foreach ($x in $res) { if (($at -lt $want.Count) -and ($x -ceq $want[$at])) { $at++ } }
+  $at -eq $want.Count
+}
+$mergeRefused = 'The merged CLAUDE.md would have lost some of your lines, so CLAUDE.md was not changed. Nothing else was changed either.'
+$claudeHash = ''; $claudeNew = $false; $mergedLines = $null
+function Invoke-UpMerge {
+  $bytes = [IO.File]::ReadAllBytes($claude); $script:claudeHash = Get-BytesSha $bytes
+  $text = $latin1.GetString($bytes); $own = Split-Text $text
+  Merge-Init
+  Merge-Read (Read-Lines (Join-Path $Target "$baseRel/CLAUDE.md")) (Read-Lines (Join-Path $Src 'CLAUDE.md')) $own
+  Merge-Adds
+  $res = Merge-Build ($text.Contains("`r"))
+  if (-not (Test-OwnerKept $own $res $MG.replIdx)) { throw $mergeRefused }
+  $script:mergedLines = $res
+  $same = ($own.Count -eq $res.Count)
+  for ($i = 0; $same -and ($i -lt $own.Count); $i++) { if ($own[$i] -cne $res[$i]) { $same = $false } }
+  $script:claudeNew = -not $same
+}
+# Through a temp file and a move (mode kept: the temp starts as a copy of CLAUDE.md), so a link swapped in for it is replaced, not written through.
+function Write-UpClaude {
+  if (IsLink $claude) { throw 'CLAUDE.md became a symbolic link, so it was not changed.' }
+  $tmp = New-TmpName $claude; $script:curTmp = $tmp
+  try { [IO.File]::Copy($claude, $tmp, $false) } catch { $script:curTmp = ''; throw 'Could not write CLAUDE.md.' }
+  if ((IsLink $tmp) -or -not (Test-Path -LiteralPath $tmp -PathType Leaf)) { throw 'Could not write CLAUDE.md.' }
+  # The merge was computed from the file as it was then. If it changed since, the merge is stale: refuse, keep the owner's file.
+  if ((Get-Sha $claude) -cne $claudeHash) { throw 'CLAUDE.md changed while the upgrade ran, so it was not changed. Run -Upgrade again.' }
+  if (-not (Test-OwnerKept (Read-Lines $claude) $mergedLines $MG.replIdx)) { throw $mergeRefused }
+  [IO.File]::WriteAllBytes($tmp, $latin1.GetBytes((($mergedLines -join "`n") + "`n")))
+  Move-IntoPlace $tmp $claude
+  $script:written += 'CLAUDE.md'
+  foreach ($ln in $MG.added) { $t = Show $ln; if ($t.Length -gt 100) { $t = $t.Substring(0, 100) + '...' }; Write-Host "  added to CLAUDE.md: $t" }
+}
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
 $rep = New-Object System.Collections.Generic.List[string]; $add = New-Object System.Collections.Generic.List[string]
 $keepEd = New-Object System.Collections.Generic.List[string]; $leftOut = New-Object System.Collections.Generic.List[string]
 $upg = New-Object System.Collections.Generic.List[string]; $repDone = New-Object System.Collections.Generic.List[string]; $addDone = New-Object System.Collections.Generic.List[string]
-$unchanged = 0; $backup = ''; $backupIgnored = $false; $basePresent = $false; $upChanged = $false
+$unchanged = 0; $backup = ''; $backupIgnored = $false; $basePresent = $false; $upChanged = $false; $denyExtra = @()
 # True for a Rust project: the recorded Stack mentions Rust, the base recorded ci.yml, or the project's own ci.yml runs cargo.
 function Test-StackRust {
   # Word match, so "Trustless" is not Rust. The small remaining risk: a stack like "Node (no Rust)" still counts as Rust.
@@ -322,7 +552,6 @@ function Put-File([string]$from, [string]$rel) {
   $true
 }
 # How many lines differ between two files (lines only in one of them), found with a longest common subsequence.
-# Read-Lines wraps its result in an array so an empty or one line file stays an array: assign it, never wrap it in @().
 function Get-DiffCount([string]$pa, [string]$pb) {
   $x = Read-Lines $pa; $y = Read-Lines $pb
   $prev = New-Object 'int[]' ($y.Count + 1); $cur = New-Object 'int[]' ($y.Count + 1)
@@ -336,6 +565,47 @@ function Get-DiffCount([string]$pa, [string]$pb) {
   }
   ($x.Count - $prev[$y.Count]) + ($y.Count - $prev[$y.Count])
 }
+# Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
+function Write-UpNoBase {
+  Write-Host 'CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md). The base is recorded from the new template, so template lines you do not merge by hand from CLAUDE.harness.md will count as removed by you on the next upgrade.'
+  $made = $false
+  try {
+    $fs = [IO.File]::Open((Join-Path $Target 'CLAUDE.harness.md'), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    try { $tb = [IO.File]::ReadAllBytes((Join-Path $Src 'CLAUDE.md')); $fs.Write($tb, 0, $tb.Length) } finally { $fs.Dispose() }
+    $made = $true
+  } catch { }
+  if ($made) {
+    Write-Host '  wrote CLAUDE.harness.md (the new template). Delete it when you have merged what you want. It is not committed.'
+    $pre = ''
+    if ($gitExe) { $po = Invoke-Git @('rev-parse', '--show-prefix'); if ($script:gitExit -eq 0) { $pre = "$po".Trim() } }
+    [void](Add-GitExclude "/${pre}CLAUDE.harness.md")
+  } else { Write-Host '  CLAUDE.harness.md already exists, so it was left as it is.' }
+  Write-Host 'The base is now recorded from the new template. Template lines you do not merge by hand from CLAUDE.harness.md will count as removed by you on the next upgrade.'
+}
+# The entries of the "deny" list in a settings file, without control characters. Read as JSON when it parses, else at text level
+# (not a JSON parser: it reads from "deny" to the next "]" and takes the quoted strings).
+function Get-DenyEntries([string]$p) {
+  $out = @()
+  try {
+    $j = [IO.File]::ReadAllText($p) | ConvertFrom-Json
+    foreach ($e in @($j.permissions.deny)) { if ($e -is [string]) { $out += $e } }
+  } catch {
+    $out = @(); $tx = [IO.File]::ReadAllText($p); $mm = [regex]::Match($tx, '"deny"\s*:')
+    if ($mm.Success) {
+      $body = $tx.Substring($mm.Index + $mm.Length); $end = $body.IndexOf(']')
+      if ($end -ge 0) { $body = $body.Substring(0, $end) }
+      foreach ($qm in [regex]::Matches($body, '"((?:[^"\\]|\\.)*)"')) { $out += $qm.Groups[1].Value }
+    }
+  }
+  @($out | ForEach-Object { Clean $_ })
+}
+# Run before anything is written: the owner's deny rules that the new template does not have, when settings.json is replaced or kept.
+function Get-UpDeny {
+  $rel = '.claude/settings.json'
+  if (-not ($rep.Contains($rel) -or $keepEd.Contains($rel))) { return }
+  $mine = @(Get-DenyEntries (Join-Path $Target $rel)); $tm = @(Get-DenyEntries (Join-Path $Src $rel))
+  $script:denyExtra = @($mine | Where-Object { $tm -cnotcontains $_ })
+}
 function Invoke-UpApply {
   foreach ($rel in $rep) { if (Put-File (Join-Path $Src $rel) $rel) { Write-Host "  replaced $rel"; $script:written += $rel; $repDone.Add($rel) } }
   foreach ($rel in $add) { if (Put-File (Join-Path $Src $rel) $rel) { Write-Host "  added $rel"; $script:written += $rel; $addDone.Add($rel) } }
@@ -348,8 +618,11 @@ function Invoke-UpApply {
     Write-Host "  kept $rel (differs from the recorded base)$cnt, new version in $backup/incoming/$rel"
   }
   foreach ($rel in $leftOut) { Write-Host "  left out $rel (you removed it)" }
+  if ($claudeNew) { Write-UpClaude }
+  if ($basePresent) { foreach ($nt in $MG.notes) { Write-Host "  note: $(Show $nt)" } }
 }
 function Write-UpReport {
+  if ($claudeNew) { Write-Host 'CLAUDE.md: your own lines are kept. New template lines were added, and an unchanged line the template reworded was replaced in place.' }
   $sum = "Upgrade: $($repDone.Count) replaced, $($addDone.Count) added"
   if ($keepEd.Count -gt 0) { $sum += ", $($keepEd.Count) kept (differ from the recorded base)" }
   if ($leftOut.Count -gt 0) { $sum += ", $($leftOut.Count) left out (you removed them)" }
@@ -358,6 +631,11 @@ function Write-UpReport {
     if ($basePresent) { Write-Host "Files replaced because you had not changed them since the last install or upgrade. The old copies are in ${backup}:" }
     else { Write-Host "Files replaced because they differed from the new template (no base was recorded, so your edits cannot be told apart). If you edited any of these on purpose, your copy is in ${backup}:" }
     foreach ($rel in $repDone) { Write-Host "  $rel" }
+  }
+  if ($denyExtra.Count -gt 0) {
+    Write-Host 'Warning: .claude/settings.json has deny rules that the new template does not have (a replaced file loses them, a kept file keeps them):'
+    foreach ($dn in $denyExtra) { Write-Host "    $dn" }
+    Write-Host "  Your copy is in $backup/.claude/settings.json if it was replaced. If it was kept, the new version is in $backup/incoming/.claude/settings.json. Check the rules still say what you want."
   }
   if ($keepEd.Count -gt 0) { Write-Host "Kept because they differ from the recorded base (your edits, or no record of them). Compare each with the new version in $backup/incoming/ when you want the template's changes." }
   if ($backupIgnored) { Write-Host 'The backup folder is ignored by git and never committed. Delete it when you no longer need it.' }
@@ -374,9 +652,12 @@ function Write-UpReport {
 function Invoke-Upgrade {
   $script:basePresent = Test-BaseOk   # an empty base CLAUDE.md counts as no base
   Get-UpPlan
+  if ($basePresent) { Invoke-UpMerge }
+  Get-UpDeny
   foreach ($rel in $rep) { $upg.Add($rel) }   # paths the upgrade changed in files git may track
+  if ($claudeNew) { $upg.Add('CLAUDE.md') }
   New-UpBackup
-  try { Invoke-UpApply; Write-Base }
+  try { Invoke-UpApply; if (-not $basePresent) { Write-UpNoBase }; Write-Base }
   catch {
     # On any failure while files are being written: remove the temp file in flight and say where the old files are.
     if ($script:curTmp) { Remove-Item -LiteralPath $script:curTmp -Force -ErrorAction SilentlyContinue }
