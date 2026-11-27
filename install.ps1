@@ -105,8 +105,8 @@ function Get-MfHash([string]$rel) {
 function New-TmpName([string]$dest) { "$dest.harness-tmp." + [Guid]::NewGuid().ToString('N').Substring(0, 8) }
 function Move-IntoPlace([string]$tmp, [string]$dest) {
   try {
-    if (Exists $dest) { [IO.File]::Replace($tmp, $dest, $null) } else { [IO.File]::Move($tmp, $dest) }
-  } catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; $script:curTmp = ''; throw "Could not write $(RelTo $dest)." }
+    if (Exists $dest) { [IO.File]::Replace($tmp, $dest, [NullString]::Value) } else { [IO.File]::Move($tmp, $dest) }
+  } catch { $why = $_.Exception.Message; Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; $script:curTmp = ''; throw "Could not write $(RelTo $dest). $(StripCtl $why)" }
   $script:curTmp = ''
 }
 # Writes the bytes to $Target/$rel through a temp file, unless the file already holds them.
