@@ -685,7 +685,7 @@ if ($canLink) {
   $inst = PatchInst 'if ((IsLink $from) -or (IsLink $to) -or -not (Test-Path -LiteralPath $to -PathType Leaf)) {' ($swap + 'if ((IsLink $from) -or (IsLink $to) -or -not (Test-Path -LiteralPath $to -PathType Leaf)) {')
   $d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Put "$d/victim.txt" "secret`n"; $r = Up $d @{} $null $inst; $b = BackupOf $d
   Check 'backup: a source that became a link during its copy stops the upgrade and the copy is deleted' ($r.Threw -and ($r.Err -cmatch 'changed while the upgrade ran') -and ($b -ne '') -and -not (Test-Path -LiteralPath "$b/.claude/agents/developer.md") -and ((Txt "$d/victim.txt").Trim() -ceq 'secret'))
-  $d = NewDir; OldInstall $d; Put "$d/victim.txt" "secret`n"; Link "$d/CLAUDE.harness.md" "$d/never-made.txt"; $r = Up $d
+  $d = NewDir; OldInstall $d; Put "$d/victim.txt" "secret`n"; Put "$d/never-made.txt" "x"; Link "$d/CLAUDE.harness.md" "$d/never-made.txt"; Remove-Item -LiteralPath "$d/never-made.txt"; $r = Up $d
   Check 'no base: a link where CLAUDE.harness.md goes is not written through, and the existing-file message is printed' ((-not $r.Threw) -and -not (Test-Path -LiteralPath "$d/never-made.txt") -and ($r.Out -cmatch 'CLAUDE\.harness\.md already exists'))
 } else { 'skip link swap checks (symbolic links cannot be created here)' }
 
