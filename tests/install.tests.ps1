@@ -619,5 +619,86 @@ Check 'deny: a raw control character (invalid JSON, so the text fallback) is not
 $d = NewDir; BaseInstall $d; Age $d .claude/settings.json ($DENYJSON.TrimEnd() + ' trailing'); $r = Up $d
 Check 'deny: invalid JSON still names the extra rule through the text fallback' ($r.Out.Contains('Bash(rm -rf *)') -and -not $r.Out.Contains('Read(.env)"'))
 
+# --- Upgrade in a git repo: refuses over uncommitted edits, commits only what it changed ---
+if (Get-Command git -ErrorAction SilentlyContinue) {
+  function BaseRepo { $r = NewRepo; Remove-Item "$r/base.txt"; G $r @('add', '-A') | Out-Null; G $r @('commit', '-qm', 'nobase') | Out-Null; Install $r @{ Commit = $true }; $r }
+  function OldRepo { $r = BaseRepo; G $r @('rm', '-rqf', $BaseDir) | Out-Null; G $r @('commit', '-qm', 'strip base') | Out-Null; $r }
+  function UpC($d, $extra = @{}) { $e = @{ Commit = $true }; foreach ($k in $extra.Keys) { $e[$k] = $extra[$k] }; Up $d $e }
+  function Cm($d, $m) { G $d @('commit', '-qam', $m) | Out-Null }
+  function Subjects($d, $range) { @(G $d @('log', '--format=%s', $range) | ForEach-Object { "$_" }) }
+  function Changed($d, $a, $b) { @(G $d @('diff', '--name-only', $a, $b) | ForEach-Object { "$_" }) }
+  function Porc($d) { @(G $d @('status', '--porcelain') | ForEach-Object { "$_" }) }
+  function ExcludeOf($d) { $x = "$(G $d @('rev-parse', '--git-path', 'info/exclude'))".Trim(); if ([IO.Path]::IsPathRooted($x)) { $x } else { Join-Path $d $x } }
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Add-Content "$d/.claude/agents/developer.md" 'my edit'; Put "$d/notes.txt" "unrelated`n"; $c0 = Count $d
+  $r = UpC $d
+  Check 'git: an uncommitted edit to a file it would replace stops the upgrade, nothing changed' ($r.Threw -and ($r.Err -match 'commit or stash') -and ($r.Err -match 'agents/developer\.md') -and ((Txt "$d/.claude/agents/developer.md") -match 'my edit') -and -not (Test-Path "$d/.harness-backup") -and ((Count $d) -eq $c0))
+  $d = BaseRepo; Both $d "^$PROP"; Cm $d 'template moved'; Add-Content "$d/CLAUDE.md" 'mine'; $r = UpC $d
+  Check 'git: an uncommitted edit to CLAUDE.md stops the upgrade when CLAUDE.md is about to change' ($r.Threw -and ($r.Err -match 'commit or stash') -and ($r.Err -match 'CLAUDE\.md') -and ((Txt "$d/CLAUDE.md") -notmatch ('(?m)^' + (Rx $PROP))))
+  $d = BaseRepo; Add-Content "$d/CLAUDE.md" 'mine'; $c0 = Count $d; $r = UpC $d
+  Check 'git: an uncommitted edit to CLAUDE.md does not block when the upgrade leaves CLAUDE.md alone' ((-not $r.Threw) -and ($r.Out -cmatch 'Already up to date') -and ((Count $d) -eq $c0) -and ((Txt "$d/CLAUDE.md").TrimEnd() -cmatch 'mine$'))
+
+  $d = BaseRepo; Age $d .claude/agents/developer.md stale; Both $d "^$PROP"; Cm $d 'stale'
+  Put "$d/notes.txt" "unrelated`n"; Put "$d/docs/wip.md" "wip`n"; $b0 = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  $r = UpC $d; $ch = Changed $d $b0 HEAD
+  Check 'git: commits the replaced files and CLAUDE.md in numbered upgrade commits' ((-not $r.Threw) -and (@(Subjects $d "$b0..HEAD" | Where-Object { $_ -cmatch '^Upgrade BC Guides harness \(part [12] of 2\)$' }).Count -eq 2) -and ($ch -ccontains '.claude/agents/developer.md') -and ($ch -ccontains 'CLAUDE.md') -and ($r.Out -cmatch '(?m)^Committed \d+ changed files') -and -not (Subjects $d "$b0..HEAD" | Where-Object { $_ -match 'Add BC Guides' }))
+  $pc = Porc $d
+  Check 'git: an unrelated dirty file stays dirty and is not committed' (($pc -ccontains '?? notes.txt') -and ($pc -ccontains '?? docs/wip.md') -and -not ($ch -ccontains 'notes.txt'))
+  Check 'git: the backup folder is not committed and not staged' ((Test-Path "$d/.harness-backup") -and ("$(G $d @('ls-files'))" -notmatch 'harness-backup') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
+  Check 'git: the working tree matches the template after the commit' (((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and (@(G $d @('status', '--porcelain', '.claude', 'CLAUDE.md')).Count -eq 0))
+  $c1 = Count $d; $r = UpC $d
+  Check 'git: a second upgrade makes no commit' (($r.Out -cmatch 'Already up to date') -and ((Count $d) -eq $c1))
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; $r = Up $d @{ CommitAnswer = '' }
+  Check 'git: asks before committing, and Enter means yes' ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch '^Upgrade BC Guides harness')
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; $c1 = Count $d; $r = Up $d @{ NoCommit = $true }
+  Check 'git: -NoCommit leaves the changes uncommitted and does not print the install trailer' (((Count $d) -eq $c1) -and ($r.Out -cnotmatch 'Commit the new harness files') -and (@(Porc $d | Where-Object { $_ -match 'developer\.md' }).Count -gt 0))
+  $d = OldRepo; $b1 = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  foreach ($f in @(G $d @('ls-files', '.claude', '.github') | Where-Object { $_ -is [string] })) { [IO.File]::WriteAllText("$d/$f", '') }
+  Cm $d 'empty the old files'; $b2 = "$(G $d @('rev-parse', 'HEAD'))".Trim(); $r = UpC $d
+  $big = 0
+  foreach ($c in @(G $d @('rev-list', '--no-merges', "$b2..HEAD"))) {
+    $tot = 0
+    foreach ($ln in @(G $d @('show', '--numstat', '--format=', "$c"))) { if ("$ln" -match '^(\d+)\s+(\d+)') { $tot += [int]$Matches[1] + [int]$Matches[2] } }
+    if ($tot -gt 400) { $big++ }
+  }
+  $n = [int]("$(G $d @('rev-list', '--count', "$b2..HEAD"))".Trim())
+  Check 'git: emptied old files: every commit is 400 changed lines or fewer' (($n -gt 0) -and ($big -eq 0))
+  Check 'git: emptied old files: several commits, numbered, nothing left over' (($n -gt 2) -and ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch "^Upgrade BC Guides harness \(part $n of $n\)$") -and (@(Porc $d | Where-Object { $_ -notmatch 'harness-backup|CLAUDE\.harness\.md' }).Count -eq 0))
+  Check 'git: emptied old files: the files match the template again' (@(Changed $d $b1 HEAD | Where-Object { ($_ -match '^(\.claude|\.github)/') -and ($_ -notmatch 'harness-base') }).Count -eq 0)
+
+  # A small edit to a big tracked file counts as its changed lines, not its length
+  $g8 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g8; Copy-Item $TmplDir (Join-Path $g8 'template') -Recurse
+  $bigText = ((1..300 | ForEach-Object { "line $_" }) -join "`n") + "`n"
+  Put "$g8/template/.claude/skills/steward/big-a.md" $bigText; Put "$g8/template/.claude/skills/steward/big-b.md" $bigText
+  $d = OldRepo; Put "$d/.claude/skills/steward/big-a.md" ($bigText -replace 'line 5\n', "old five`n"); Put "$d/.claude/skills/steward/big-b.md" ($bigText -replace 'line 7\n', "old seven`n")
+  G $d @('add', '-A') | Out-Null; G $d @('commit', '-qm', 'bigs') | Out-Null; $b3 = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  $r = Up $d @{ Commit = $true } $null (Join-Path $g8 'install.ps1')
+  Check 'git: two big files with a one line change each fit in one commit, the base record in a second (weight is the diff)' (([int]("$(G $d @('rev-list', '--count', "$b3..HEAD"))".Trim()) -eq 2) -and ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch 'part 2 of 2') -and ("$(G $d @('show', '--name-only', '--format=', 'HEAD~1'))" -match 'big-a\.md'))
+
+  # Hardening
+  $d = BaseRepo; Age $d .claude/agents/developer.md stale; Cm $d 'stale'; Put "$d/.git/HEAD" "garbage`n"; $r = UpC $d
+  Check 'git: when git status itself fails the upgrade refuses and changes nothing' ($r.Threw -and ($r.Err -match 'could not read the git status') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup"))
+  $d = OldRepo; G $d @('rm', '-q', '--cached', '.claude/agents/developer.md') | Out-Null; Cm $d 'untrack'; Put "$d/.claude/agents/developer.md" "stale`n"; $r = UpC $d; $b = BackupOf $d
+  Check 'git: an untracked harness file does not block, it is backed up and replaced' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'stale'))
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put (ExcludeOf $d) "git ignore me`n"
+  $r = UpC $d; $ex = ExcludeOf $d; $r2 = UpC $d
+  Check 'git: .harness-backup/ goes into info/exclude once, with a .gitignore inside, and is said' ((@([IO.File]::ReadAllLines($ex) | Where-Object { $_ -ceq '.harness-backup/' }).Count -eq 1) -and ((Txt $ex) -match 'git ignore me') -and ($r.Out -match 'info/exclude') -and ((Txt "$d/.harness-backup/.gitignore").Trim() -ceq '*') -and (@(Porc $d | Where-Object { ($_ -match 'harness-backup') -or ($_ -match 'CLAUDE\.harness\.md') }).Count -eq 0))
+  $r = NewRepo; New-Item -ItemType Directory "$r/pkg/app" -Force | Out-Null; Install "$r/pkg/app" @{ Commit = $true }
+  G $r @('rm', '-rqf', 'pkg/app/.claude/harness-base') | Out-Null; G $r @('commit', '-qm', 'strip') | Out-Null
+  Put "$r/pkg/app/.claude/agents/developer.md" "stale`n"; Cm $r 'stale'; Put "$r/mine.txt" "mine`n"; $b4 = "$(G $r @('rev-parse', 'HEAD'))".Trim()
+  $o = UpC "$r/pkg/app"; $ch = Changed $r $b4 HEAD
+  Check 'git: a target below the top of the repo upgrades and commits under its own prefix' ((-not $o.Threw) -and ($ch -ccontains 'pkg/app/.claude/agents/developer.md') -and ($ch -ccontains 'pkg/app/.claude/harness-base/manifest.sha256') -and -not ($ch -ccontains 'mine.txt') -and ($o.Out -cmatch '(?m)^Committed'))
+  $d = BaseRepo; Add-Content "$d/$BaseDir/CLAUDE.md" '- edited'; $r = UpC $d
+  Check 'git: a base that differs from HEAD stops the upgrade and the message names the folder' ($r.Threw -and $r.Err.Contains($BaseDir) -and ($r.Err -match 'Nothing was changed') -and -not (Test-Path "$d/.harness-backup"))
+  $d = NewRepo; Install $d @{ NoCommit = $true }; Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
+  Check 'git: an untracked base stops the upgrade the same way' ($r.Threw -and $r.Err.Contains($BaseDir) -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale'))
+  $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put "$d/staged.txt" "staged`n"; G $d @('add', 'staged.txt') | Out-Null; $c0 = Count $d
+  $r = UpC $d
+  Check "git: staged changes stop the upgrade before anything is written, in the installer's words" ($r.Threw -and ($r.Err -match 'you have staged changes, and the installer leaves them alone\. Commit or unstage them first') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup") -and ((Count $d) -eq $c0) -and ("$(G $d @('diff', '--cached', '--name-only'))" -match 'staged\.txt'))
+  $r = Up $d @{ NoCommit = $true }
+  Check 'git: with -NoCommit staged changes do not matter' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")))
+  $d = OldRepo; $r = UpC $d; $exl = @([IO.File]::ReadAllLines((ExcludeOf $d)))
+  Check 'no base: CLAUDE.harness.md is not committed (and is ignored through info/exclude, once), the base files are' ((Test-Path "$d/CLAUDE.harness.md") -and (@(Porc $d | Where-Object { $_ -match 'CLAUDE\.harness\.md' }).Count -eq 0) -and ("$(G $d @('ls-files'))" -notmatch 'CLAUDE\.harness\.md') -and ("$(G $d @('ls-files'))" -match 'harness-base/manifest\.sha256') -and (@($exl | Where-Object { $_ -ceq '/CLAUDE.harness.md' }).Count -eq 1))
+} else { 'skip upgrade git checks (git not found)' }
+
 "$script:pass passed, $script:fail failed"
 if ($script:fail -gt 0) { exit 1 }
