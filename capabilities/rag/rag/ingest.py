@@ -4,6 +4,9 @@
     python -m rag.ingest --path other/   # another folder
     python -m rag.ingest --force         # re-embed even if unchanged
     python -m rag.ingest --prune         # delete entries no longer on disk
+    python -m rag.ingest --learnings ~/proj [--project-name N] [--prune]
+        # one-way copy of ~/proj/docs/plan/learnings.md (read only); --prune drops this
+        # project's learnings that were removed from the file. Never touches library entries.
 """
 from __future__ import annotations
 
@@ -14,9 +17,10 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from . import config
-from .chunking import chunk_code
+from .chunking import Chunk, chunk_code, token_estimate
 from .db import connect
 from .embed import embed_documents
+from .learnings import id_prefix, load_learnings, project_name
 from .library import Entry, load_library
 
 
@@ -26,10 +30,28 @@ def embed_text(e: Entry, code: str) -> str:
     return f"{e.title}\n{e.when_to_use}\nframework: {', '.join(e.framework)}\n\n{code}"
 
 
+SCHEMA_002 = Path(__file__).resolve().parent.parent / "sql" / "002_learning_kind.sql"
+
+
 def ingest(root: Path, force: bool = False, prune: bool = False) -> dict:
-    entries = load_library(root)
+    # Library prune must never delete learnings: they come from a project file, not library/.
+    return _sync(load_library(root), force, ("DELETE FROM entries WHERE kind <> 'learning' AND NOT (id = ANY(%s))", ()) if prune else None)
+
+
+def ingest_learnings(project_dir: Path, project: str | None = None, force: bool = False, prune: bool = False) -> dict:
+    """One-way copy of the project's learnings.md into the RAG. Reads the file, never writes it."""
+    name = project_name(project_dir, project)
+    entries = load_learnings(project_dir, name)  # raises on a missing or unsafe file, before any prune
+    prefix = id_prefix(name)
+    stmt = ("DELETE FROM entries WHERE kind = 'learning' AND starts_with(id, %s) AND NOT (id = ANY(%s))", (prefix,))
+    return _sync(entries, force, stmt if prune else None, migrate=True)
+
+
+def _sync(entries: list[Entry], force: bool, prune_stmt: tuple[str, tuple] | None, migrate: bool = False) -> dict:
     stats = {"seen": len(entries), "updated": 0, "unchanged": 0, "verified_updated": 0, "chunks": 0, "pruned": 0}
     with connect() as conn, conn.cursor() as cur:
+        if migrate:
+            cur.execute(SCHEMA_002.read_text())  # idempotent: allows kind 'learning' and lang 'text'
         cur.execute("SELECT id, content_hash, verified_at::text FROM entries")
         existing = {r[0]: (r[1], r[2]) for r in cur.fetchall()}
         for e in entries:
@@ -41,7 +63,7 @@ def ingest(root: Path, force: bool = False, prune: bool = False) -> dict:
                     cur.execute("UPDATE entries SET verified_at = %s WHERE id = %s", (e.verified_at, e.id))
                     stats["verified_updated"] += 1
                 continue
-            chunks = chunk_code(e.code, e.lang)
+            chunks = [Chunk(0, None, e.code.strip(), token_estimate(e.code))] if e.lang == "text" else chunk_code(e.code, e.lang)
             vecs = embed_documents([embed_text(e, c.code) for c in chunks])
             cur.execute(
                 """
@@ -66,8 +88,9 @@ def ingest(root: Path, force: bool = False, prune: bool = False) -> dict:
                 )
             stats["updated"] += 1
             stats["chunks"] += len(chunks)
-        if prune:
-            cur.execute("DELETE FROM entries WHERE NOT (id = ANY(%s))", ([e.id for e in entries],))
+        if prune_stmt:
+            sql, lead = prune_stmt
+            cur.execute(sql, (*lead, [e.id for e in entries]))
             stats["pruned"] = cur.rowcount
         conn.commit()
     return stats
@@ -78,8 +101,17 @@ def main() -> None:
     ap.add_argument("--path", default="library")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--prune", action="store_true")
+    ap.add_argument("--learnings", metavar="PROJECT_DIR", help="copy PROJECT_DIR/docs/plan/learnings.md (read only)")
+    ap.add_argument("--project-name", help="id prefix for learnings (default: the folder name)")
     a = ap.parse_args()
-    print(json.dumps(ingest(Path(a.path), a.force, a.prune), indent=2))
+    if a.learnings:
+        try:
+            result = ingest_learnings(Path(a.learnings), a.project_name, a.force, a.prune)
+        except ValueError as e:
+            raise SystemExit(f"error: {e}") from None
+    else:
+        result = ingest(Path(a.path), a.force, a.prune)
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
