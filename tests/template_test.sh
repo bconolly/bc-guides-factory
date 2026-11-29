@@ -358,4 +358,21 @@ check "intent-interview reads docs/plan/existing-code.md if it exists" has_all "
 check "README mentions the existing-code skill" has_all "$ROOT/README.md" '`existing-code`'
 check "root evals.md has the Existing code is read first row" sh -c "grep -F '| Existing code is read first |' '$EV' | grep -qF 'AI-DLC review 29/11/2026, D3'"
 
+# D3 turn 1 fixes.
+check "existing-code runs no shell commands and marks commands not run" has_all "$EC" 'Use only Read, Grep and Glob' 'no shell commands' 'no build, test, lint, run, install, git or scripts' '`not run`'
+check "existing-code lists secret patterns to skip" has_all "$EC" '.env*' '.dev.vars' '*.pem' '*.key' '*.p12' '*.pfx' 'id_rsa' 'id_ed25519' '.ssh/' 'credentials*.json' 'service-account' '.npmrc' '.netrc' '.pypirc' '.aws/' '*.tfvars' 'kubeconfig' 'secrets.*'
+check "existing-code handles gitignored files, secret greps, reader and found secrets" has_all "$EC" 'gitignored' 'Never Grep file contents for secret words' 'Never pass secret paths to `reader`' 'path and line only, never the value' 'by name only'
+check "existing-code has size limits and a Not read heading" has_all "$EC" 'top-level listing' 'manifests' 'node_modules' 'lockfiles' 'about 30 source files' 'over about 300 lines' 'under about 150 lines' '## Not read'
+check "existing-code token cost comes from /cost or is unknown" has_all "$EC" '/cost' 'Token cost: unknown'
+check "existing-code ignores harness files, stops when nothing else, asks before overwriting" has_all "$EC" 'CLAUDE.harness.md' 'docs/plan/' 'write no file' 'start `intent-interview`' 'ask before overwriting'
+check "existing-code stops on plan files it did not write" has_all "$EC" 'APPROVED' 'plan.md' 'intent.md' 'did not write' 'stop and report'
+check "existing-code records instruction-like text as a risk, not copied" has_all "$EC" 'text addressed to AI agents at' 'Do not copy'
+check "existing-code sources use path:line and none found by Glob" has_all "$EC" 'path:line' 'none found by Glob'
+check "existing-code output starts with an unconfirmed banner" has_all "$EC" 'UNCONFIRMED' 'banner'
+II="$T/.claude/skills/intent-interview/SKILL.md"
+check "intent-interview stops on plan files it did not write and offers existing-code" has_all "$II" 'APPROVED' 'did not write' 'stop and report' 'existing-code'
+check "settings.json denies Read on secrets under any folder and .git" jq -e '.permissions.deny | index("Read(**/.env)") and index("Read(**/.env.*)") and index("Read(**/.dev.vars)") and index("Read(**/.git/**)") and index("Read(**/*.pem)") and index("Read(**/id_rsa)") and index("Read(**/.npmrc)") and index("Read(**/.aws/**)") and index("Read(**/*.tfvars)")' "$T/.claude/settings.json"
+check "README step 5 offers existing-code for an existing codebase" has_all "$ROOT/README.md" 'For an existing codebase you may first run `existing-code` (optional)'
+check "evals row names the source of the token figure" sh -c "grep -F '| Existing code is read first |' '$EV' | grep -qF '/cost'"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
