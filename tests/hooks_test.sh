@@ -369,5 +369,27 @@ check "NotebookEdit to .claude is denied after approval" gp NotebookEdit "{\"not
 check "NotebookEdit to the marker is denied after approval" gp NotebookEdit "{\"notebook_path\":\"$P/docs/plan/APPROVED\"}"
 rm -f "$P/docs/plan/APPROVED"
 
+# --- plan-approval/check-owners.sh ---
+CO="$ROOT/template/.claude/skills/plan-approval/check-owners.sh"
+# plan_with <dir> <deferred lines>: AC-1 to AC-3 are defined, AC-1 and AC-2 are in task rows, AC-3 is only in prose.
+plan_with() {
+  mkdir -p "$1/docs/plan"
+  printf '%s\n' '# Plan' '' '## UX and acceptance criteria' '' '- AC-1: a' '- AC-2: b' '- AC-3: c' '' \
+    '## Slices and tasks' '' 'AC-3 is mentioned here in prose only.' '' '| Task id | Slice | AC ids | Files | Size | Properties |' '|---|---|---|---|---|---|' \
+    '| T1 | S1 | AC-1 | a.rs | 10 | x |' '| T2 | S1 | AC-2, AC-9 | b.rs | 10 | y |' '' '## Deferred' '' "${@:2}" > "$1/docs/plan/plan.md"
+}
+O=$(mktemp -d); trap 'rm -rf "$P" "$O"' EXIT
+plan_with "$O/a" '(none)'
+check "check-owners fails and names the orphan id" sh -c "(cd '$O/a' && out=\$(bash '$CO'); rc=\$?; [ \"\$out\" = 'UNOWNED: AC-3' ] && [ \$rc -ne 0 ])"
+plan_with "$O/b" '- AC-3: needs a real device, planned for the next release'
+check "check-owners passes when an id is deferred with a reason" sh -c "(cd '$O/b' && [ \"\$(bash '$CO')\" = 'UNOWNED: none' ])"
+plan_with "$O/c" '- AC-3:' '- AC-3: '
+check "check-owners counts a deferred id with no reason as unowned" sh -c "(cd '$O/c' && bash '$CO' | grep -qx 'UNOWNED: AC-3')"
+plan_with "$O/d" '- AC-3: later'; sed -i 's/$/\r/' "$O/d/docs/plan/plan.md"
+check "check-owners works with CRLF files" sh -c "(cd '$O/d' && [ \"\$(bash '$CO')\" = 'UNOWNED: none' ])"
+mkdir -p "$O/e"
+check "check-owners fails when plan.md is missing" sh -c "! (cd '$O/e' && bash '$CO' >/dev/null 2>&1)"
+check "check-owners is executable plain bash with no eval or network" sh -c "[ -x '$CO' ] && head -1 '$CO' | grep -q bash && ! grep -qE 'eval|curl|wget' '$CO'"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
 

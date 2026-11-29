@@ -8,7 +8,7 @@ Summary of docs/plan/intent.md.
 
 ## UX and acceptance criteria
 
-Acceptance criteria with ids (AC-1, AC-2 and so on), from docs/plan/ux.md.
+Acceptance criteria with ids (AC-1, AC-2 and so on), from docs/plan/ux.md. Start each one on its own line, as `- AC-1: ...`.
 
 ## Architecture
 
@@ -33,6 +33,10 @@ The judge scores only the AC ids listed against a task of the slice. A per-slice
 | Task id | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|
 | (example) T1 | S1 | AC-1 | src/lib.rs | 120 | parse(print(x)) == x |
+
+## Deferred
+
+An acceptance criterion with no task goes here with a written reason, as `- AC-9: reason`. An id with no reason counts as unowned.
 
 ## Planning gate checklist
 
