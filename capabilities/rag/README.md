@@ -56,7 +56,7 @@ capabilities/rag/install.sh uninstall --project ~/path/to/project [--wipe]
 | Script | Does |
 |---|---|
 | `scripts/setup.sh [--eval]` | Starts Postgres. Uses Ollama if it already runs natively, otherwise starts the Ollama container. Pulls the model if it is missing, then runs `uv sync`. |
-| `scripts/verify.sh [rust\|react]` | Runs every entry's tests and stamps `library/verified.json`. Rust needs the database. |
+| `scripts/verify.sh [rust\|react]` | Runs lint/type checks then every entry's tests, and stamps (only if the lint/type check passes) `library/verified.json`. Rust needs the database. |
 | `scripts/ingest.sh [--prune\|--force]` | Loads `library/` into Postgres. Skips unchanged entries; a date-only change updates `verified_at` without re-embedding. |
 | `scripts/search.sh "<query>" [--lang rust\|ts] [--mode text]` | Search from the command line. |
 | `scripts/auto-update.sh [--dry-run]` | Pulls `RAG_SOURCE_REPO`. If source changed, drafts up to 3 entries with `claude -p`, verifies them and ingests the ones that pass. Log: `.auto-update.log`. |
@@ -106,7 +106,7 @@ All optional, in `.env` (git-ignored; template in `.env.example`):
 
 Each entry is one file in `library/rust` or `library/react`. It starts with a header in comments (`id`, `kind`, `framework`, `title`, `when_to_use`, `deps`) and the code follows. `when_to_use` is weighted highest in both retrievers, so write it the way you would ask for the snippet.
 
-To add an entry: copy an existing one, add tests, run `scripts/verify.sh`, then `scripts/ingest.sh`. An entry counts as verified only if it is in `verified.json`, which only `verify/` writes.
+To add an entry: copy an existing one, add tests, run `scripts/verify.sh`, then `scripts/ingest.sh`. An entry counts as verified only if it is in `verified.json`, which only `verify/` writes, and only after the language's lint/type check (`cargo clippy -D warnings`, `tsc --noEmit`) and the entry's own tests pass. The lint check covers the whole harness, so one failing entry blocks stamping for that language until it is fixed.
 
 **Seeding approach.** The first 24 entries were written from general knowledge for common stacks (axum, tokio, sqlx, TanStack, react-hook-form/zod). Most did not fit bc-gramcast, which uses `worker` with D1, a dependency-free `domain` crate, and no TanStack or zod. Entries since then come from bc-gramcast's code and history, partly through `auto-update.sh`. What has worked best is patterns that recur in your own repo, plus corrections that recur in review. Use `framework` and `lang` filters to keep stack-specific results out.
 
