@@ -15,7 +15,7 @@ No code is written until the owner approves the plan. The marker file `docs/plan
 5. Ask the owner for a yes to approve the plan. Wait for the answer.
 6. On a yes in the conversation, first tick "Plan approved" in `plan.md`. The hash must be taken after the last edit to `plan.md`, so make no further edit to it. Then write the marker with a Bash command, not Edit or Write, which the plan gate refuses for this file. Run `mkdir -p docs/plan && printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(git hash-object docs/plan/plan.md)" > docs/plan/APPROVED`, so the owner sees and allows the command. Line 2 of the marker is then the hash of the plan as approved.
 7. Never write the marker without the owner's yes in the conversation. Never write it to get past the gate.
-8. If the owner changes the plan after approval, delete the marker and run this skill again. For a single added row (the `bugfix` skill), start at step 3 and do not reassemble.
+8. If the owner changes the plan after approval, delete the marker and run this skill again. For a single added bug row (the `bugfix` skill), start at step 3 and do not reassemble. For a behaviour change, update the source docs and run every step.
 
 ## Output file
 `docs/plan/plan.md` and, only after a yes, `docs/plan/APPROVED`.
