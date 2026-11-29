@@ -29,3 +29,10 @@ def format_hit(h) -> str:
     fence = "rust" if h.lang == "rust" else "tsx"
     return (f"### {h.title}\nid: {h.entry_id} | {h.kind} | {', '.join(h.framework)} | {verified}\n"
             f"When to use: {h.when_to_use}\n```{fence}\n{h.code}\n```")
+
+
+def format_snippet_rows(entry_id: str, kind: str, deps: dict, chunks: list[str]) -> str:
+    """get_snippet output: learnings keep their kind, scope and date and are framed as data."""
+    if kind == "learning":
+        return "\n\n".join(format_learning(entry_id, kind, deps or {}, c) for c in chunks)
+    return "\n\n".join(chunks)

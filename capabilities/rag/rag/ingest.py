@@ -40,8 +40,8 @@ def ingest(root: Path, force: bool = False, prune: bool = False) -> dict:
 
 def ingest_learnings(project_dir: Path, project: str | None = None, force: bool = False, prune: bool = False) -> dict:
     """One-way copy of the project's learnings.md into the RAG. Reads the file, never writes it."""
+    entries = load_learnings(project_dir, project)  # raises on a missing or unsafe file, before any prune
     prefix = id_prefix(project or project_dir.resolve().name)
-    entries = load_learnings(project_dir, project)
     stmt = ("DELETE FROM entries WHERE kind = 'learning' AND starts_with(id, %s) AND NOT (id = ANY(%s))", (prefix,))
     return _sync(entries, force, stmt if prune else None, migrate=True)
 
@@ -104,7 +104,10 @@ def main() -> None:
     ap.add_argument("--project-name", help="id prefix for learnings (default: the folder name)")
     a = ap.parse_args()
     if a.learnings:
-        result = ingest_learnings(Path(a.learnings), a.project_name, a.force, a.prune)
+        try:
+            result = ingest_learnings(Path(a.learnings), a.project_name, a.force, a.prune)
+        except ValueError as e:
+            raise SystemExit(f"error: {e}") from None
     else:
         result = ingest(Path(a.path), a.force, a.prune)
     print(json.dumps(result, indent=2))

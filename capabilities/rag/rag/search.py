@@ -76,7 +76,7 @@ def query_terms(q: str) -> list[str]:
 
 def search(query: str, k: int = 3, lang: str | None = None, kind: str | None = None,
            framework: str | None = None, mode: str = "hybrid",
-           min_vec_sim: float | None = None) -> list[Hit]:
+           min_vec_sim: float | None = None, project: str | None = None) -> list[Hit]:
     """Hybrid search. A hit is dropped unless it matched >= config.MIN_TEXT_TERMS distinct query
     terms or its cosine similarity is >= min_vec_sim (default config.MIN_VECTOR_SIM)."""
     min_sim = config.MIN_VECTOR_SIM if min_vec_sim is None else min_vec_sim
@@ -88,6 +88,8 @@ def search(query: str, k: int = 3, lang: str | None = None, kind: str | None = N
         where.append("e.kind = %(kind)s"); params["kind"] = kind
     if framework:
         where.append("%(fw)s = ANY(e.framework)"); params["fw"] = framework
+    if project:  # learnings only carry a project, in deps
+        where.append("e.deps->>'project' = %(project)s"); params["project"] = project
     filt = " AND ".join(where)
     use_vec, use_text = mode in ("hybrid", "vector"), mode in ("hybrid", "text")
     params |= {"n": CANDIDATES, "rrf": RRF_K,
@@ -153,11 +155,12 @@ def main() -> None:
     ap.add_argument("--lang", help="rust or ts (react, tsx also accepted)")
     ap.add_argument("--kind", choices=list(KINDS))
     ap.add_argument("--framework")
+    ap.add_argument("--project", help="learnings only: project name")
     ap.add_argument("--mode", choices=["hybrid", "vector", "text"], default="hybrid")
     ap.add_argument("--min-sim", type=float, help="cosine similarity floor for vector-only hits (default RAG_MIN_VECTOR_SIM)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
-    hits = search(a.query, a.k, a.lang, a.kind, a.framework, a.mode, a.min_sim)
+    hits = search(a.query, a.k, a.lang, a.kind, a.framework, a.mode, a.min_sim, a.project)
     if a.json:
         print(json.dumps([asdict(h) for h in hits], indent=2, default=str))
         return

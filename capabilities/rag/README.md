@@ -120,6 +120,9 @@ A project's `docs/plan/learnings.md` is the source of its owner-approved learnin
 scripts/ingest.sh --learnings ~/path/to/project [--project-name NAME] [--prune]
 ```
 
+- **Who writes `learnings.md`:** only the owner approves lines, through the build-slice step 5 decision card (the A5a change). The RAG copy is read only from that file and never written back.
+- **Shared store:** one RAG serves every project, so an unfiltered search can return learnings from all projects. Use `kind="learning"` with `project="<name>"` (also `--project` on the CLI) to keep to one project. Project names must already be lowercase slugs such as `foo` or `foo-bar`, and the id prefix `learning-<name>-L` keeps `foo` and `foo-bar` apart.
+- **Refused, with a non-zero exit and the reason:** a missing `learnings.md` (never prunes on a missing file), a symlink or a path resolving outside the project, a file over 1 MB, a sentence over 500 characters, a duplicate number (`L01` and `L1` are the same), and a library file that claims kind `learning`.
 - Safe to re-run: unchanged lines are skipped, changed lines are re-embedded. `--prune` removes only that project's learnings that are no longer in the file. The library's `--prune` never removes learnings.
 - The first run applies `sql/002_learning_kind.sql` (adds the `learning` kind and the `text` lang to the CHECK constraints). It is idempotent and Docker runs it for new databases.
 - Learnings have no tests and no `verified_at`, and `verify.sh` never sees them. A malformed learning line stops the run with its line number.

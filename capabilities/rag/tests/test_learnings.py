@@ -23,7 +23,7 @@ GOOD = (
 
 class Parsing(unittest.TestCase):
     def test_builds_learning_entries(self):
-        a, b = parse_learnings(GOOD, "My Project", Path("learnings.md"))
+        a, b = parse_learnings(GOOD, "my-project", Path("learnings.md"))
         self.assertEqual(a.id, "learning-my-project-L1")
         self.assertEqual((a.kind, a.lang), ("learning", "text"))
         self.assertEqual(a.title, "Learning L1: web forms")
@@ -55,17 +55,19 @@ class Parsing(unittest.TestCase):
         for line in ("- L1 (29/11/2026, scope: a): c.", "- L1 (30/11/2026, scope: a): b.", "- L1 (29/11/2026, scope: z): b."):
             self.assertNotEqual(base, parse_learnings(line + "\n", "p", Path("x"))[0].content_hash, line)
 
-    def test_project_slug_is_safe_for_ids(self):
-        self.assertEqual(project_slug("My_Project 2!"), "my-project-2")
-        with self.assertRaises(ValueError):
-            project_slug("!!!")
+    def test_project_name_must_already_be_a_slug(self):
+        self.assertEqual(project_slug("my-project-2"), "my-project-2")
+        for bad in ("My_Project 2!", "My-Project", "a--b", "-a", "a-", "", "!!!"):
+            with self.assertRaises(ValueError, msg=bad):
+                project_slug(bad)
 
     def test_load_reads_only_docs_plan_learnings(self):
         d = Path(tempfile.mkdtemp()) / "proj"
         (d / "docs" / "plan").mkdir(parents=True)
         (d / "docs" / "plan" / "learnings.md").write_text(GOOD)
         self.assertEqual([e.id for e in load_learnings(d)], ["learning-proj-L1", "learning-proj-L2"])
-        self.assertEqual(load_learnings(Path(tempfile.mkdtemp()) / "none"), [])
+        with self.assertRaisesRegex(ValueError, "not found"):
+            load_learnings(Path(tempfile.mkdtemp()) / "none")
 
     def test_library_loader_never_picks_up_markdown(self):
         d = Path(tempfile.mkdtemp())
@@ -165,7 +167,7 @@ class OneWayIngest(unittest.TestCase):
         sql, params = next((s, p) for s, p in calls if s.startswith("DELETE FROM entries"))
         self.assertIn("kind = 'learning'", sql)
         self.assertIn("starts_with(id, %s)", sql)
-        self.assertEqual(params[0], "learning-proj-")
+        self.assertEqual(params[0], "learning-proj-L")
 
     def test_no_prune_means_no_delete(self):
         d, _ = self.project()
