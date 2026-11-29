@@ -38,6 +38,16 @@ def metric_value(r, metric):
     return sum(parts)
 
 
+def lint_rate(rs):
+    """Share of runs with lint_ok == "True", or None if the column is missing/empty (old results files)."""
+    vals = [r.get("lint_ok") for r in rs if r.get("lint_ok") not in (None, "")]
+    return sum(v == "True" for v in vals) / len(vals) if vals else None
+
+
+def fmt_pct(x):
+    return f"{x:.0%}" if x is not None else "-"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--metric", choices=["cost", "tokens", "fresh"], default="cost")
@@ -67,25 +77,27 @@ def main() -> None:
             "median_cost_passing": statistics.median(passing) if passing else None,
             "median_turns": statistics.median([f(r["num_turns"]) or 0 for r in rs]) if rs else None,
             "mcp_calls": sum(int(r["mcp_calls"] or 0) for r in rs),
+            "lint_rate": lint_rate(rs),
         }
 
     unit = "USD" if a.metric == "cost" else "tokens"
-    print(f"Per task ({a.metric} per passing run in {unit}, pass rate, median turns)")
-    print("task".ljust(12) + "".join(f"{arm:>28}" for arm in arms))
+    print(f"Per task ({a.metric} per passing run in {unit}, pass rate, lint pass rate, median turns)")
+    print("task".ljust(12) + "".join(f"{arm:>40}" for arm in arms))
     table = {t: {arm: cell(t, arm) for arm in arms} for t in tasks}
     for t in tasks:
         line = t.ljust(12)
         for arm in arms:
             c = table[t][arm]
             cp = (f"{c['cost_per_pass']:.3f}" if a.metric == "cost" else f"{c['cost_per_pass']:.0f}") if c["cost_per_pass"] is not None else "  -  "
-            pr = f"{c['pass_rate']:.0%}" if c["pass_rate"] is not None else "-"
-            line += f"{cp:>12} {pr:>6} t={c['median_turns'] or '-':<6}"
+            pr = fmt_pct(c["pass_rate"])
+            line += f"{cp:>12} {pr:>6} lint={fmt_pct(c['lint_rate']):<5} t={c['median_turns'] or '-':<6}"
         print(line)
 
     def overall(arm):
         rs = [r for r in rows if r["arm"] == arm]
         return {
             "pass_rate": sum(r["passed"] == "True" for r in rs) / len(rs),
+            "lint_rate": lint_rate(rs),
             "median_cost_per_pass": statistics.median(
                 [table[t][arm]["cost_per_pass"] for t in tasks if table[t][arm]["cost_per_pass"] is not None] or [float("nan")]),
         }
@@ -93,7 +105,8 @@ def main() -> None:
     summ = {arm: overall(arm) for arm in arms}
     if any(r["_m"] is None for r in rows):
         print(f"WARNING: {sum(r['_m'] is None for r in rows)} run(s) lack the fields for metric '{a.metric}' and count as 0.")
-    print("\nOverall:", {k: {m: round(v, 4) for m, v in d.items()} for k, d in summ.items()})
+    print("\nOverall:", {k: {m: (round(v, 4) if v is not None else None) for m, v in d.items()} for k, d in summ.items()})
+    print("(lint_rate is reported only; it is not part of the decision rule.)")
 
     if {"A", "B"} <= set(arms):
         # Paired: tasks where both A and B have at least one pass.
