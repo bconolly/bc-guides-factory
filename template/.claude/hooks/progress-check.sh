@@ -10,7 +10,7 @@
 #   rewrites the sidecar. Lines that are not exactly <safe id> <task state> <turn> are dropped. A check: a seen task must still exist, its turn must not drop, and a done row must stay done.
 #   There is deliberately NO check that each step is one legal transition. Stop only fires at the end of a
 #   turn, so a whole task can go building to done inside one turn and still be legal.
-# A done row with closed: needs none or ids like code-1@2f (f fixed, d deferred, a owner-accepted), no turn above the row's.
+# A done row with closed: needs none or ids like code-1@2f (f fixed, d deferred, a owner-accepted at the row's turn, w withdrawn), no turn above the row's.
 # The owner accepted check takes any msg: " quote in the cell. This cannot prove the owner said anything.
 # plan-gate.sh protects the sidecar from Write and Edit. Bash can still change it, and this hook does not see
 # edits made through Bash.
@@ -42,11 +42,11 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
     return length(hex) == 40 && nxt !~ /[A-Za-z0-9_]/
   }
   function add_closed(id, t, turn,   n, i, p, tok) {
-    sub(/, msg: ".*$/, "", t); sub(/[ \t|]*$/, "", t)
-    tok = "(code|sec)-[0-9]+@[0-9]+[fda]"
-    if (t !~ ("^(none|" tok "(, " tok ")*)$")) { add(id " closed: must be none or ids like code-1@2f"); return }
+    sub(/, msg:.*$/, "", t); sub(/[ \t\r|]*$/, "", t)
+    tok = "(code|sec)-[0-9]+@[1-9][0-9]*[fdaw]"
+    if (t !~ ("^(none|" tok "(, " tok ")*)$")) { add(id " closed: must be none or ids like code-1@2f, last in the cell before any owner quote"); return }
     n = split(t, p, ", ")
-    for (i = 1; i <= n; i++) if (p[i] != "none" && substr(p[i], index(p[i], "@") + 1) + 0 > turn + 0) { add(id " closed: turn is above the row turn"); return }
+    for (i = 1; i <= n; i++) if (p[i] != "none" && (substr(p[i], index(p[i], "@") + 1) + 0 > turn + 0 || (p[i] ~ /a$/ && substr(p[i], index(p[i], "@") + 1) + 0 != turn + 0))) { add(id " closed: turn is above the row turn, or an a is not at it"); return }
   }
   BEGIN {
     seenin = ENVIRON["SEENIN"]; out = ENVIRON["OUT"]; key = ENVIRON["KEY"]
@@ -80,7 +80,8 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
     if (!has_base(cell)) add(id " needs base: and 40 hex characters")
     if (st == "done" && !((cell ~ /code: PASS/ && cell ~ /sec: PASS/) || (cell ~ /owner accepted/ && msg)))
       add(id " done needs PASS from both reviewers or owner accepted with a quote")
-    if (st == "done" && match(cell, /closed: /)) add_closed(id, substr(cell, RSTART + RLENGTH), turn)
+    c = cell; gsub(/msg: "[^"]*"/, "msg:", c)
+    if (st == "done" && match(c, /(^|[ ,])closed: /)) add_closed(id, substr(c, RSTART + RLENGTH), turn)
     cs[id] = st; ct[id] = turn
     if (turn ~ /^[0-9]+$/ && length(turn) <= 3) { cur[id] = 1; lines[++nl] = id " " st " " turn }
   }
