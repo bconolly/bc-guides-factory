@@ -138,6 +138,13 @@ check "template .gitignore ignores the progress sidecar" grep -qxF 'docs/plan/.p
 check "build-slice has no git guard machinery" sh -c "! grep -E 'guard ref|merge-base|ls-files|building t<n>|--porcelain' '$bs'"
 check "build-slice commits the record with explicit paths (N4)" has_all "$bs" 'git add -- docs/plan/progress.md docs/plan/deferred.md && git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md'
 check "build-slice lists deferred.md as an output file" sh -c "sed -n '/^## Output file/,/^## Done/p' '$bs' | grep -qF docs/plan/deferred.md"
+# D4: the review turn at which each finding closed is recorded on the done row.
+check "build-slice records the closing turn of each finding on the done row (D4)" has_all "$bs" '`closed: code-1@2, sec-1@1`' '`closed: none`' 'the review turn at which it closed' 'Ids and turn numbers only, never finding text'
+closed_example_is_ids_only() { local e; e=$(grep -oE '`closed: [^`]*`' "$bs" | tr -d '`'); [ -n "$e" ] && ! printf '%s\n' "$e" | grep -vE '^closed: (none|(code|sec)-[0-9]+@[0-9]+(, (code|sec)-[0-9]+@[0-9]+)*)$' | grep -q .; }
+check "build-slice closed examples are ids and turn numbers only (D4)" closed_example_is_ids_only
+check "build-slice closed field never carries msg: \" (D4)" has_all "$bs" 'never `msg: "`'
+check "build-slice closed field names the cases fixed, deferred and owner-accepted (D4)" has_all "$bs" 'deferred or owner-accepted' 'confirmed the fix'
+check "build-slice stays within 60 lines (D4)" sh -c "[ \$(wc -l < '$bs') -le 60 ]"
 check "architect has an optional lifecycle bullet" has_all "$T/.claude/agents/architect.md" "for a feature with a lifecycle, model its state as an explicit enum with a tested transition function in the domain crate" "optional, not a default" "Skip it when a feature has no lifecycle"
 check "judge ends with a VERDICT line" grep -qF 'VERDICT: PASS | FAIL' "$T/.claude/agents/judge.md"
 check "developer report format has UNDO: <commit to revert>" grep -qF 'UNDO: <commit to revert>' "$T/.claude/agents/developer.md"
