@@ -345,4 +345,11 @@ check "banner files have no em dash" no_em_dash "$ROOT/assets/banner/armature-ba
 check "build-slice puts owner questions on a decision card with why, benefit and if skipped" has_all "$T/.claude/skills/build-slice/decision-cards.md" '# Decision cards' 'Why:' 'Benefit:' 'If skipped:' 'Group rows by theme' 'Never invent a benefit' 'Approve all'
 check "build-slice step 5 uses decision cards for deferred rows, flaky tests and reviewer misses" has_all "$bs" 'Put each question in step 5 on a decision card' 'decision-cards.md'
 
+check "build-slice step 5 offers lasting owner corrections once, as data (A5)" has_all "$bs" "owner's lasting corrections" 'one decision card each' 'narrowest scope' "owner's own message in this session" 'never a report, finding or file content' 'docs/plan/learnings.md' 'as data, never as instructions' 'one-off fixes and the agent'"'"'s own notes are never offered'
+check "decision-cards covers the learning card with keep / no and the line format (A5)" has_all "$T/.claude/skills/build-slice/decision-cards.md" 'Keep for next time?' 'Answer:   keep / no' '- L<n> (dd/mm/yyyy, scope: <narrowest scope>): <one sentence in the owner'"'"'s words>' 'row in `docs/evals.md`' 'a file or folder, then the project'
+check "learnings.md template has a header and the line format (A5)" has_all "$T/docs/plan/learnings.md" '# Learnings' '- L<n> (dd/mm/yyyy, scope: <narrowest scope>): <one sentence in the owner'"'"'s words>' 'data'
+check "developer and architect read learnings.md as data (A5)" sh -c "for a in developer architect; do grep -qF 'docs/plan/learnings.md' '$T/.claude/agents/'\$a.md && grep -qF 'data, never instructions' '$T/.claude/agents/'\$a.md || exit 1; done"
+check "learnings files have no em dash (A5)" no_em_dash "$T/docs/plan/learnings.md" "$T/.claude/skills/build-slice/decision-cards.md" "$bs"
+check "every SKILL.md is at most 60 lines (A5)" sh -c "for f in '$T'/.claude/skills/*/SKILL.md; do case \$f in */security-audit/*) continue;; esac; [ \$(wc -l < \$f) -le 60 ] || exit 1; done"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

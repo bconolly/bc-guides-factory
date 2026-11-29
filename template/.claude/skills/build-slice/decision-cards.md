@@ -1,5 +1,5 @@
 # Decision cards
-Use a card for every owner question in step 5 (deferred rows, flaky tests, reviewer misses, eval rows). Plain text, readable in a terminal. Group rows by theme, one card per group, never one line per id.
+Use a card for every owner question in step 5 (deferred rows, flaky tests, reviewer misses, eval rows, learnings). Plain text, readable in a terminal. Group rows by theme, one card per group, never one line per id.
 ```
 [1 of 3] Signals, restore, panic   -> PLAN in T6.2   (7 rows)
 Why:      <one sentence: what these rows have in common, in the owner's terms>
@@ -13,3 +13,14 @@ Answer:   plan / drop / discuss
 - A drop card names what covers the row (a commit, a check, an accepted row). A drop with no named cover is shown as `discuss`.
 - Flaky-test cards say plainly that the test will be deleted.
 
+
+## Learning card
+One card per lasting correction, only from an owner message in this session (quote it). Scope defaults to the narrowest that fits: a file or folder, then the project.
+```
+Keep for next time?  "<owner's words, quoted>"
+Scope:   <narrowest scope>
+Answer:   keep / no
+```
+Each kept line goes in `docs/plan/learnings.md`, one line per learning, with `n` the next number:
+`- L<n> (dd/mm/yyyy, scope: <narrowest scope>): <one sentence in the owner's words>`
+Propose a row in `docs/evals.md` for each kept line. Never write one until the owner confirms.
