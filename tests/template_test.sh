@@ -99,6 +99,7 @@ check "build-slice sets building before every developer call and built only afte
 
 # build-slice rules from the T8 dry run (N1 to N4) and review turn 1 fixes.
 bs="$T/.claude/skills/build-slice/SKILL.md"
+has_all_in() { local a="$1" b="$2" f w; shift 2; for f in "$a" "$b"; do for w in "$@"; do grep -qF -- "$w" "$f" || { echo "missing in $f: $w"; return 1; }; done; done; }
 has_all() { local f="$1" w; shift; for w in "$@"; do grep -qF -- "$w" "$f" || { echo "missing: $w"; return 1; }; done; }
 check "build-slice gives a judge FAIL a next step (N1)" has_all "$bs" 'VERDICT: FAIL' 'ask the owner to choose fix now or accept' 'accepted with open criteria: <AC ids> | <dd/mm/yyyy>' 'Never record acceptance without an owner message.'
 check "build-slice fix now runs each fix as its own task row (N1)" has_all "$bs" '`<slice id>-fix<n>`' 'the developer gets the criterion as a finding' 'run step 4 and call `judge` again'
@@ -350,6 +351,9 @@ check "check-owners.sh has no em dash" no_em_dash "$PA/check-owners.sh"
 check "banner files have no em dash" no_em_dash "$ROOT/assets/banner/armature-banner.txt" "$ROOT/assets/banner/armature-banner.ansi" "$ROOT/assets/banner/armature-banner.sh"
 check "build-slice puts owner questions on a decision card with why, benefit and if skipped" has_all "$T/.claude/skills/build-slice/decision-cards.md" '# Decision cards' 'Why:' 'Benefit:' 'If skipped:' 'Group rows by theme' 'Never invent a benefit' 'Approve all'
 check "build-slice step 5 uses decision cards for deferred rows, flaky tests and reviewer misses" has_all "$bs" 'Put each question in step 5 on a decision card' 'decision-cards.md'
+check "both reviewers print a HEAD: line from git rev-parse HEAD (A2)" has_all_in "$A/code-reviewer.md" "$A/security-reviewer.md" 'HEAD: <sha>' 'git rev-parse HEAD' '40 hex'
+check "build-slice stores head: <sha> in the reviewed row and requires both HEAD lines equal (A2)" has_all "$bs" '| reviewed | 1 | base: <sha>, head: <sha>, code: CHANGES, sec: PASS |' 'Both `HEAD:` lines must be equal' 'exactly 40 hex'
+check "build-slice checks the diff since head names only progress.md and deferred.md before done (A2)" has_all "$bs" 'git diff --name-only <head>..HEAD' 'only `docs/plan/progress.md` and `docs/plan/deferred.md`' 'back to `building`'
 
 # A1 (AI-DLC review): approval covers the plan as it stands. Tick first, then hash, so the stored hash matches the final plan.md.
 pa="$T/.claude/skills/plan-approval/SKILL.md"
