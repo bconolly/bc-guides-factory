@@ -157,9 +157,9 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'commits the installed files on Enter (yes)' (($tracked -match '\.claude/settings\.json') -and ($tracked -match 'CLAUDE\.md'))
   Check "does not commit the user's untracked file" (($tracked -notmatch 'notes\.txt') -and ("$(G $d @('status', '--porcelain'))" -match '\?\? notes\.txt'))
   Check 'the commit message says what it is' ("$(G $d @('log', '--format=%s'))" -match 'BC Guides harness')
-  Check 'the installer makes four commits, part N of 4' ((@(G $d @('log', '--format=%s')) | Where-Object { $_ -match 'part [1-4] of 4\)' }).Count -eq 4)
-  $p1 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~3'))"; $p2 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~2'))"; $p3 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~1'))"
-  Check 'part 1 is the agents and .github, part 2 the skills, part 3 the hooks' (($p1 -match '\.claude/agents/') -and ($p1 -match '\.github/') -and ($p1 -notmatch '\.claude/skills/') -and ($p2 -match '\.claude/skills/steward/') -and ($p3 -match '\.claude/hooks/'))
+  Check 'the installer makes five commits, part N of 5' ((@(G $d @('log', '--format=%s')) | Where-Object { $_ -match 'part [1-5] of 5\)' }).Count -eq 5)
+  $p1 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~4'))"; $p2 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~3'))"; $p3 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~2'))"; $p4 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~1'))"
+  Check 'part 1 is the agents and .github, parts 2 and 3 split the skills, part 4 the hooks' (($p1 -match '\.claude/agents/') -and ($p1 -match '\.github/') -and ($p1 -notmatch '\.claude/skills/') -and ($p2 -match '\.claude/skills/build-slice/') -and ($p2 -notmatch '\.claude/skills/steward/') -and ($p3 -match '\.claude/skills/steward/') -and ($p3 -notmatch '\.claude/skills/build-slice/') -and ($p4 -match '\.claude/hooks/'))
   Check 'says what it committed' ($out -cmatch 'Committed \d')
 
   # The template grows (BC, 24/11/2026): the installer adds commits instead of breaking the CI size check
@@ -180,7 +180,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     if ($tot -gt 400) { $big++ }
   }
   Check 'a grown template: every commit still fits the limit' (($n -gt 0) -and ($big -eq 0))
-  Check 'a grown template: more than four commits, numbered part N of M' (($n -gt 4) -and ("$(G $d @('log', '--format=%s', '-1'))" -match "part $n of $n\)"))
+  Check 'a grown template: more than five commits, numbered part N of M' (($n -gt 5) -and ("$(G $d @('log', '--format=%s', '-1'))" -match "part $n of $n\)"))
   Check 'a grown template: every file is committed, nothing left over' (("$(G $d @('status', '--porcelain'))".Trim() -eq '') -and ($out -cmatch 'Committed \d'))
   Check 'a grown template: security-audit, a lock file and a binary add no warning' (("$(G $d @('ls-files'))" -match 'security-audit/big-c\.md') -and ("$(G $d @('ls-files'))" -match 'Cargo\.lock') -and ($out -notmatch 'warning:'))
   1..450 | ForEach-Object { "line $_" } | Set-Content "$g2/template/docs/huge.md"
@@ -214,12 +214,12 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'a commit undone by a hook is detected and not called a success' (($out -match 'no longer there') -and ($out -cnotmatch 'Committed \d'))
   Check 'the undone commit leaves nothing staged' ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq '')
 
-  # A hook that refuses only part 3 (hooks): parts 1 and 2 stay committed and the message says so
+  # A hook that refuses only part 4 (hooks): parts 1 to 3 stay committed and the message says so
   $d = NewRepo
   Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`nif git diff --cached --name-only | grep -q '^.claude/hooks/'; then echo 'no hooks please' >&2; exit 1; fi" -NoNewline
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
-  Check 'a refusal on part 3 says parts 1 and 2 are committed and shows the reason' (($out -match '2 of 4 commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('ls-files'))" -match '\.claude/skills/steward/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
+  Check 'a refusal on part 4 says parts 1 to 3 are committed and shows the reason' (($out -match '3 of 5 commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('ls-files'))" -match '\.claude/skills/steward/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
 
   # A fresh repo with no commits: Committed, and no false hook warning
   $d = NewDir; G $d @('init', '-q') | Out-Null; G $d @('config', 'commit.gpgsign', 'false') | Out-Null

@@ -61,14 +61,15 @@ git reset -q --hard "$BASE"
 mkdir -p sub; lines 500 > root-big.txt; git add -A; git commit -qm "500 at root"
 check "counts the whole repo when run from a subfolder" bash -c "cd sub && ! bash '$S' '$BASE' HEAD"
 
-# The installer's advice: the template in four commits must pass this check.
+# The installer's advice: the template in five commits must pass this check.
 git reset -q --hard "$BASE"
 cp -R "$ROOT/template/." . && rm -rf .claude/skills/security-audit && cp -R "$ROOT/template/.claude/skills/security-audit" .claude/skills/
 git add .claude/agents .github; git commit -qm "agents and github"
-git add .claude/skills; git commit -qm "skills"
+git add .claude/skills/[a-p]*; git commit -qm "skills a to p"
+git add .claude/skills; git commit -qm "skills s to u"
 git add .claude/hooks .claude/settings.json; git commit -qm "hooks and settings"
 git add -A; git commit -qm "rest"
-check "the installer's four-part first commit passes the size check" bash "$S" "$BASE" HEAD
+check "the installer's five-part first commit passes the size check" bash "$S" "$BASE" HEAD
 
 # The workflow itself: mutation and coverage never gate, and the hardening stays.
 W="$ROOT/template/.github/workflows/ci.yml"

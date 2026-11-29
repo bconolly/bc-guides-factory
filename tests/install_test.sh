@@ -169,8 +169,8 @@ check "does not commit the user's edit to a tracked file" "git -C $d status --po
 check "leaves nothing of the installer uncommitted" "! git -C $d status --porcelain | grep -v 'notes.txt\\|base.txt' | grep -q ."
 check "every installer commit fits the size limit" "bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1 || (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
 check "the commit message says what it is" "git -C $d log --format=%s $BASE..HEAD | grep -q 'BC Guides harness'"
-check "the installer makes four commits, part N of 4" "[ \"\$(git -C $d log --format=%s $BASE..HEAD | grep -c 'part [1-4] of 4)')\" = 4 ]"
-check "part 1 is the agents and .github, part 2 the skills" "git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/agents/' && ! git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/skills/' && git -C $d show --name-only --format= HEAD~3 | grep -q '^.github/' && git -C $d show --name-only --format= HEAD~2 | grep -q '^.claude/skills/steward/' && git -C $d show --name-only --format= HEAD~1 | grep -q '^.claude/hooks/'"
+check "the installer makes five commits, part N of 5" "[ \"\$(git -C $d log --format=%s $BASE..HEAD | grep -c 'part [1-5] of 5)')\" = 5 ]"
+check "part 1 is the agents and .github, parts 2 and 3 split the skills, part 4 the hooks" "git -C $d show --name-only --format= HEAD~4 | grep -q '^.claude/agents/' && ! git -C $d show --name-only --format= HEAD~4 | grep -q '^.claude/skills/' && git -C $d show --name-only --format= HEAD~4 | grep -q '^.github/' && git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/skills/build-slice/' && ! git -C $d show --name-only --format= HEAD~3 | grep -q '^.claude/skills/steward/' && git -C $d show --name-only --format= HEAD~2 | grep -q '^.claude/skills/steward/' && ! git -C $d show --name-only --format= HEAD~2 | grep -q '^.claude/skills/build-slice/' && git -C $d show --name-only --format= HEAD~1 | grep -q '^.claude/hooks/'"
 
 # The template grows (BC, 24/11/2026): the installer adds commits instead of breaking the CI size check
 G2=$(new); cp "$ROOT/install.sh" "$G2/"; cp -R "$ROOT/template" "$G2/template"
@@ -182,7 +182,7 @@ head -c 3000 /dev/zero > "$G2/template/docs/blob.bin"
 d=$(repo); BASE=$(git -C "$d" rev-parse HEAD)
 out=$(printf "${ANS}\n" | bash "$G2/install.sh" "$d" 2>&1)
 check "a grown template: every commit still fits the limit" "(cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD)"
-check "a grown template: more than four commits, numbered part N of M" "n=\$(git -C $d rev-list --count $BASE..HEAD); [ \$n -gt 4 ] && git -C $d log --format=%s -1 | grep -q \"part \$n of \$n)\""
+check "a grown template: more than five commits, numbered part N of M" "n=\$(git -C $d rev-list --count $BASE..HEAD); [ \$n -gt 5 ] && git -C $d log --format=%s -1 | grep -q \"part \$n of \$n)\""
 check "a grown template: every file is committed, nothing left over" "[ -z \"\$(git -C $d status --porcelain)\" ] && printf '%s' \"\$out\" | grep -q '^Committed'"
 check "a grown template: security-audit, a lock file and a binary add no warning" "git -C $d ls-files | grep -q 'security-audit/big-c.md' && git -C $d ls-files | grep -q '^Cargo.lock$' && ! printf '%s' \"\$out\" | grep -q 'warning:'"
 for i in $(seq 1 450); do echo "line $i"; done > "$G2/template/docs/huge.md"
@@ -226,10 +226,10 @@ check "a commit undone by a hook is detected and not called a success" "printf '
 
 check "the undone commit leaves nothing staged" "[ -z \"\$(git -C $d diff --cached --name-only)\" ]"
 
-# A hook that refuses only part 3 (hooks): parts 1 and 2 stay committed and the message says so
+# A hook that refuses only part 4 (hooks): parts 1 to 3 stay committed and the message says so
 d=$(repo); printf '#!/bin/sh\nif git diff --cached --name-only | grep -q "^.claude/hooks/"; then echo "no hooks please" >&2; exit 1; fi\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
 out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
-check "a refusal on part 3 says parts 1 and 2 are committed and shows git's reason" "printf '%s' \"\$out\" | grep -q '2 of 4 commits' && printf '%s' \"\$out\" | grep -q 'no hooks please' && git -C $d ls-files | grep -q '^.claude/agents/' && git -C $d ls-files | grep -q '^.claude/skills/steward/' && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
+check "a refusal on part 4 says parts 1 to 3 are committed and shows git's reason" "printf '%s' \"\$out\" | grep -q '3 of 5 commits' && printf '%s' \"\$out\" | grep -q 'no hooks please' && git -C $d ls-files | grep -q '^.claude/agents/' && git -C $d ls-files | grep -q '^.claude/skills/steward/' && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
 
 # A hook that adds the user's other files to the commit is reported
 d=$(repo); echo mine > "$d/mine.txt"; printf '#!/bin/sh\ngit add mine.txt\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
@@ -446,7 +446,7 @@ nrep=$(cd "$ROOT/template" && find .claude .github/scripts .github/workflows/ci.
 check "base: a fresh install writes the template CLAUDE.md and a manifest" "cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && [ -s $d/$BASEDIR/manifest.sha256 ]"
 check "base: the manifest has one line per replace-set file, with the template hash, and not itself" "[ \"\$(wc -l < $d/$BASEDIR/manifest.sha256)\" = $nrep ] && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && grep -q '  .github/workflows/ci.yml\$' $d/$BASEDIR/manifest.sha256 && ! grep -q 'harness-base\\|  docs/' $d/$BASEDIR/manifest.sha256"
 check "base: the base files are committed with the rest, nothing left over" "git -C $d ls-files | grep -q '^$BASEDIR/CLAUDE.md\$' && git -C $d ls-files | grep -q '^$BASEDIR/manifest.sha256\$' && [ -z \"\$(git -C $d status --porcelain)\" ]"
-check "base: the first install is still four commits, each within the limit" "[ \"\$(git -C $d rev-list --count $BASE..HEAD)\" = 4 ] && (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
+check "base: the first install is still five commits, each within the limit" "[ \"\$(git -C $d rev-list --count $BASE..HEAD)\" = 5 ] && (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
 d=$(new); echo '{"name":"x"}' > "$d/package.json"; mkdir -p "$d/.claude/agents"; echo custom > "$d/.claude/agents/developer.md"
 printf 'Web\nSite\n\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
 check "base: ci.yml is left out for Node, and a file the owner already had is not recorded" "! grep -q 'ci.yml' $d/$BASEDIR/manifest.sha256 && ! grep -q 'agents/developer.md' $d/$BASEDIR/manifest.sha256 && grep -q 'agents/judge.md' $d/$BASEDIR/manifest.sha256"
