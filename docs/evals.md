@@ -31,6 +31,7 @@ These check the harness in `template/`. BC approved the first seven on 24/11/202
 | No unknown reaches the developer | `tests/template_test.sh` checks statically (S10, PR 37) that `build-slice` stops and asks the owner before the task row is added if the plan row or architecture scope lines contain "unknown", and that `architect` puts unknowns under OPEN QUESTIONS or in a spike task. Not yet shown in a real run | BC, 26/11/2026 |
 | Owner approvals come before review | `tests/template_test.sh` checks statically (S10, PR 37) that the developer report has `NEEDS OWNER APPROVAL` and `build-slice` asks while the row is `building`, accepts only the owner's own quoted message, and stops after two noes. It depends on the developer reporting the item: a check that treats any changed snapshot as needing approval is not built. Not yet shown in a real run | BC, 26/11/2026 |
 | Judge scores only owned criteria | `tests/template_test.sh` checks statically (S10, PR 37) that the architect lists every end-of-slice criterion against a task and the judge scores only those AC ids, lists others as "not owned by this slice" and prints an `UNOWNED:` line that does not change the verdict. Not yet shown in a real run | BC, 26/11/2026 |
+| Verdict matches the code | `tests/template_test.sh` checks statically (A2) that both reviewers print a `HEAD: <sha>` line, `build-slice` stores it as `head: <sha>` in the `reviewed` row and sets `done` only when `git diff --name-only <head>..HEAD` names just `progress.md` and `deferred.md`. Not yet shown in a real run | AI-DLC review 29/11/2026, A2 |
 
 | Date | Project | Slice | Eval | Result | Notes |
 |---|---|---|---|---|---|
@@ -73,3 +74,4 @@ These check the harness in `template/`. BC approved the first seven on 24/11/202
 | 27/11/2026 | RustTest | S4 | No unknown reaches the developer | not shown | No unknown was reported in S4's plan rows |
 | 27/11/2026 | RustTest | S4 | Acceptance criteria (AC-18 screenshot) | fail, repeated | No real-app screenshot for S4, because the sandbox blocked the terminal capture. Missing in S1 to S4 |
 | 27/11/2026 | bc-guides-factory | Decision cards (PR 49) | Owner questions in step 5 name why and benefit per group | not yet shown | `tests/template_test.sh` checks the card rules text only. Needs a real slice-end run, then check the owner can answer from the cards without opening deferred.md |
+| 29/11/2026 | bc-guides-factory | AI-DLC A2 | Verdict matches the code | pass, static only | `tests/template_test.sh`. Not run in a real session. Wording only proposed, BC confirms |
