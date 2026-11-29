@@ -13,7 +13,7 @@ No code is written until the owner approves the plan. The marker file `docs/plan
 3. Go through the planning gate checklist in `plan.md`. Tick an item only with evidence, and write the evidence beside it. Leave an item unticked if there is none.
 4. Show the owner every unticked item, every open STRIDE row, and every cost marked "unknown".
 5. Ask the owner for a yes to approve the plan. Wait for the answer.
-6. On a yes in the conversation, write the marker with a Bash command, not Edit or Write, which the plan gate refuses for this file. Run `mkdir -p docs/plan && printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(git hash-object docs/plan/plan.md)" > docs/plan/APPROVED`, so the owner sees and allows the command. Then tick "Plan approved" in `plan.md`.
+6. On a yes in the conversation, first tick "Plan approved" in `plan.md`. The hash must be taken after the last edit to `plan.md`, so make no further edit to it. Then write the marker with a Bash command, not Edit or Write, which the plan gate refuses for this file. Run `mkdir -p docs/plan && printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(git hash-object docs/plan/plan.md)" > docs/plan/APPROVED`, so the owner sees and allows the command. Line 2 of the marker is then the hash of the plan as approved.
 7. Never write the marker without the owner's yes in the conversation. Never write it to get past the gate.
 8. If the owner changes the plan after approval, delete the marker and run this skill again.
 

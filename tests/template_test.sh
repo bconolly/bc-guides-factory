@@ -359,5 +359,11 @@ check "plan-gate names learnings.md in its deny reason and header (A5 code-1)" h
 check "evals row for owner corrections is not yet shown (A5 code-5)" sh -c "grep -F 'Owner corrections are offered once' '$ROOT/docs/evals.md' | grep -qF 'not yet shown'"
 check "learnings files have no em dash (A5)" no_em_dash "$T/docs/plan/learnings.md" "$T/.claude/skills/build-slice/decision-cards.md" "$bs"
 check "every SKILL.md is at most 60 lines (A5)" sh -c "for f in '$T'/.claude/skills/*/SKILL.md; do case \$f in */security-audit/*) continue;; esac; [ \$(wc -l < \$f) -le 60 ] || exit 1; done"
+# A1 (AI-DLC review): approval covers the plan as it stands. Tick first, then hash, so the stored hash matches the final plan.md.
+pa="$T/.claude/skills/plan-approval/SKILL.md"
+plan_approval_ticks_before_hashing() { local l t h; l=$(grep -F 'On a yes in the conversation' "$pa") || return 1; t=${l%%tick \"Plan approved\"*}; h=${l%%git hash-object*}; [ "$t" != "$l" ] && [ "$h" != "$l" ] && [ ${#t} -lt ${#h} ]; }
+check "A1 plan-approval step 6 ticks Plan approved before the marker command hashes plan.md" plan_approval_ticks_before_hashing
+check "A1 plan-approval never edits plan.md after the hash is written" has_all "$pa" 'The hash must be taken after the last edit to `plan.md`'
+check "A1 build-slice step 1 compares the plan hash with line 2 of APPROVED and stops on a mismatch" has_all "$bs" 'git hash-object docs/plan/plan.md' 'line 2 of `docs/plan/APPROVED`' 'stop and ask the owner to approve again' 'Never write or fix the marker'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
