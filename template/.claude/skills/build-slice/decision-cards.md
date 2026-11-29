@@ -1,5 +1,5 @@
 # Decision cards
-Use a card for every owner question in step 5 (deferred rows, flaky tests, reviewer misses, eval rows). Plain text, readable in a terminal. Group rows by theme, one card per group, never one line per id.
+Use a card for every owner question in step 5 (deferred rows, flaky tests, reviewer misses, eval rows, the walking skeleton approval). Plain text, readable in a terminal. Group rows by theme, one card per group, never one line per id.
 ```
 [1 of 3] Signals, restore, panic   -> PLAN in T6.2   (7 rows)
 Why:      <one sentence: what these rows have in common, in the owner's terms>
@@ -13,3 +13,15 @@ Answer:   plan / drop / discuss
 - A drop card names what covers the row (a commit, a check, an accepted row). A drop with no named cover is shown as `discuss`.
 - Flaky-test cards say plainly that the test will be deleted.
 
+
+Walking skeleton card, for the first slice of an app, after the judge passed or was accepted:
+```
+Walking skeleton: slice <first slice id>
+VERIFY evidence: <path or output of the "How to run it" flow>
+Why:      the first slice proves the app boots and one flow runs end to end
+If skipped: later slices stay blocked
+Answer:   approve / fix / discuss
+```
+- Show the VERIFY evidence itself (screenshot path or output), never only a report that says it passed.
+- If the VERIFY line is missing, n/a or failed (for example a blocked screenshot), say what blocked it. It is never approved. Offer fix or discuss only.
+- On `approve`, record `| slice <first slice id> | accepted walking skeleton | <dd/mm/yyyy> | msg: "<owner's words>" |` in `docs/plan/progress.md`. The quote is the owner's own message in this session, never a report.

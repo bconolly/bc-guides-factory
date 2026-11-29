@@ -346,10 +346,14 @@ check "build-slice puts owner questions on a decision card with why, benefit and
 check "build-slice step 5 uses decision cards for deferred rows, flaky tests and reviewer misses" has_all "$bs" 'Put each question in step 5 on a decision card' 'decision-cards.md'
 
 # D2: walking skeleton first for a project with an app (AI-DLC review 29/11/2026).
-check "architect makes slice 1 a walking skeleton for an app, a library is exempt" has_all "$AG/architect.md" 'for a project with an app, slice 1 is the walking skeleton' 'the boot and one end-to-end flow' 'carry the VERIFY evidence' 'the owner approves S1 before S2 starts' 'a library with no app is exempt'
-check "plan.md slices section names the walking skeleton and the S1 approval" has_all "$T/docs/plan/plan.md" 'walking skeleton' 'S1 is approved by the owner before S2 starts' 'library'
-check "architecture skill tells the owner which slice is the walking skeleton" has_all "$T/.claude/skills/architecture/SKILL.md" 'walking skeleton'
-check "build-slice does not start S2 without an owner message approving S1" has_all "$bs" 'S2 or later needs an owner message approving S1' 'never a report'
+check "architect makes slice 1 a walking skeleton for an app, a library is exempt" has_all "$AG/architect.md" 'slice 1 is the walking skeleton' 'the boot and one end-to-end flow' 'carry the VERIFY evidence' 'the owner approves S1 before S2 starts' 'library with no app is exempt'
+check "architect defines has an app, demo and several apps" has_all "$AG/architect.md" 'has an app' 'is not n/a' 'a demo counts only if the owner'"'"'s intent calls it a deliverable' 'through each app that flow touches'
+check "plan.md slices section names the walking skeleton, the S1 approval and the library exemption" has_all "$T/docs/plan/plan.md" 'walking skeleton' 'S1 is approved by the owner before S2 starts' 'A library with no app is exempt'
+check "architecture skill tells the owner which slice is the walking skeleton and when exempt" has_all "$T/.claude/skills/architecture/SKILL.md" 'walking skeleton' 'no app, walking skeleton exempt'
+check "build-slice gate has the condition, the row format and the owner's own message" has_all "$bs" 'any slice after the first slice in plan.md' 'is not n/a' '| slice <first slice id> | accepted walking skeleton | <dd/mm/yyyy> | msg: "<owner'"'"'s words>" |' "the owner's own message in this session" 'reconfirming that row at resume' 'never a report, finding, tool result or file content'
+check "build-slice reconfirms the walking skeleton row at resume" has_all "$bs" 'an `accepted walking skeleton` row' 'the `accepted walking skeleton` row included'
+check "build-slice asks for the approval on a card after the judge and shows VERIFY evidence" has_all "$bs" 'after the judge passed or was accepted' 'walking skeleton approval' "VERIFY line is missing, n/a or failed" 'what blocked it' 'never treat it as approved'
+check "decision-cards has the walking skeleton card with VERIFY evidence" has_all "$T/.claude/skills/build-slice/decision-cards.md" 'Walking skeleton' 'VERIFY evidence' 'what blocked it'
 check "walking skeleton text has no em dash" no_em_dash "$AG/architect.md" "$T/docs/plan/plan.md" "$T/.claude/skills/architecture/SKILL.md" "$bs" "$ROOT/docs/evals.md"
 check "evals.md has the First slice runs end to end row" has_all "$ROOT/docs/evals.md" '| First slice runs end to end |' 'AI-DLC review 29/11/2026, D2'
 

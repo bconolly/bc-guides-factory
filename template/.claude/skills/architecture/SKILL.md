@@ -13,7 +13,7 @@ Design the architecture once the UX is agreed. It uses domain-driven design, ver
 3. Read the `OPEN QUESTIONS:` section at the end of the report. Tell the owner to open `docs/plan/decisions/architecture.html`, answer there, and paste the copied block into the chat. Add it to a Decisions section of `architecture.md`. Ask any question left over in chat, one at a time.
 4. Call `architect` again with the answers. Repeat until no question is unanswered. If the owner defers a question, record it as open in `architecture.md`.
 5. Check that every cost figure has a source or says "unknown". Reject any invented price or limit.
-6. Show the owner a short summary of the slices and tasks (for an app, say S1 is the walking skeleton) and ask for any changes.
+6. Show the owner a short summary of the slices and tasks (for an app, say S1 is the walking skeleton; with no app, say "no app, walking skeleton exempt") and ask for any changes.
 
 ## Output file
 `docs/plan/architecture.md`, written by the `architect`. STRIDE rows for each trust boundary are appended to `docs/plan/security.md`.

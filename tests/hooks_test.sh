@@ -344,6 +344,12 @@ check "an awk failure leaves no temp file" sh -c "! ls '$G/docs/plan/' | grep -q
 rm -rf "$SH"
 rows "| slice S1 | judged-fail | 24/11/2026 |" "| slice S1 | accepted with open criteria: AC1, AC2 | 24/11/2026 | msg: \"ok\" |"
 check "the step 6 slice row formats pass" pallowed
+rows "| slice S1 | accepted walking skeleton | 29/11/2026 | msg: \"looks good\" |"
+check "the walking skeleton approval row with a quote passes (D2)" pallowed
+rows "| slice S1 | accepted walking skeleton | 29/11/2026 |"
+check "the walking skeleton approval row without a quote is blocked (D2)" pblocked
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted walking skeleton | 29/11/2026 | msg: \"looks good\" |"
+check "a walking skeleton approval does not clear a judged-fail (D2)" pblocked
 rows "| T1 | done | 4 | base: $SHA, code: PASS, sec: PASS, msg: \"go on\" |"
 check "a turn 4 done row with PASS, PASS and the quote passes" pallowed
 rows "| T1 | done | 4 | base: $SHA, code: PASS, sec: PASS |"

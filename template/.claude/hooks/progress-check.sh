@@ -58,7 +58,7 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
       msg = ($0 ~ /msg: "/)
       if (st ~ /^accepted/) {
         if (!msg) add("slice " sid " acceptance needs an owner quote")
-        delete pend[sid]
+        if (st !~ /^accepted walking skeleton/) delete pend[sid]
       } else if (st ~ /^judged-fail/) pend[sid] = 1
       else add("slice " sid " has an unknown state")
       next
