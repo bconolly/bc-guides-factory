@@ -8,7 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 from . import config
 from .db import connect
@@ -36,6 +36,7 @@ class Hit:
     vec_rank: int | None
     text_rank: int | None
     vec_sim: float | None = None   # cosine similarity of the best vector candidate, if any
+    deps: dict = field(default_factory=dict)  # for a learning: date, scope, project
 
 
 def to_or_tsquery(q: str) -> str:
@@ -46,8 +47,8 @@ def to_or_tsquery(q: str) -> str:
 
 LANG_ALIASES = {"rust": "rust", "rs": "rust",
                 "ts": "ts", "tsx": "ts", "typescript": "ts", "js": "ts", "jsx": "ts",
-                "javascript": "ts", "react": "ts"}
-KINDS = ("template", "snippet", "test_pattern", "convention")
+                "javascript": "ts", "react": "ts", "text": "text"}
+KINDS = ("template", "snippet", "test_pattern", "convention", "learning")
 
 
 def normalise_lang(lang: str | None) -> str | None:
@@ -58,7 +59,7 @@ def normalise_lang(lang: str | None) -> str | None:
     try:
         return LANG_ALIASES[lang.strip().lower()]
     except KeyError:
-        raise ValueError(f"Unknown lang {lang!r}. Use 'rust' or 'ts' (React/TypeScript).") from None
+        raise ValueError(f"Unknown lang {lang!r}. Use 'rust', 'ts' (React/TypeScript) or 'text'.") from None
 
 
 def normalise_kind(kind: str | None) -> str | None:
@@ -121,7 +122,7 @@ def search(query: str, k: int = 3, lang: str | None = None, kind: str | None = N
         ORDER BY c.entry_id, f.score DESC
     )
     SELECT b.entry_id, e.title, e.kind, e.lang, e.framework, e.when_to_use,
-           e.verified_at::text, b.symbol, b.code, b.token_est, b.score, b.vr, b.tr, b.vs
+           e.verified_at::text, b.symbol, b.code, b.token_est, b.score, b.vr, b.tr, b.vs, e.deps
     FROM best b JOIN entries e ON e.id = b.entry_id
     WHERE b.tn >= %(min_terms)s OR b.vs >= %(min_sim)s
     ORDER BY b.score DESC LIMIT %(k)s
@@ -131,7 +132,7 @@ def search(query: str, k: int = 3, lang: str | None = None, kind: str | None = N
         if not use_vec:
             sql = sql.replace("%(qv)s::vector", "NULL::vector")
         cur.execute(sql, params)
-        return [Hit(*row[:10], float(row[10]), row[11], row[12], None if row[13] is None else float(row[13])) for row in cur.fetchall()]
+        return [Hit(*row[:10], float(row[10]), row[11], row[12], None if row[13] is None else float(row[13]), row[14] or {}) for row in cur.fetchall()]
 
 
 def within_budget(hits: list[Hit], budget: int | None = None) -> list[Hit]:
@@ -150,7 +151,7 @@ def main() -> None:
     ap.add_argument("query")
     ap.add_argument("-k", type=int, default=3)
     ap.add_argument("--lang", help="rust or ts (react, tsx also accepted)")
-    ap.add_argument("--kind", choices=["template", "snippet", "test_pattern", "convention"])
+    ap.add_argument("--kind", choices=list(KINDS))
     ap.add_argument("--framework")
     ap.add_argument("--mode", choices=["hybrid", "vector", "text"], default="hybrid")
     ap.add_argument("--min-sim", type=float, help="cosine similarity floor for vector-only hits (default RAG_MIN_VECTOR_SIM)")

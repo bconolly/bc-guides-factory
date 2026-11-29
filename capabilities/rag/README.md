@@ -112,6 +112,19 @@ To add an entry: copy an existing one, add tests, run `scripts/verify.sh`, then 
 
 `verify/react/src/components/ui/` holds stand-ins for the shadcn components with the same exports, because the shadcn registry was unreachable when the harness was built. Entries import `@/components/ui/*` the way a real shadcn project does.
 
+## Project learnings (one-way copy)
+
+A project's `docs/plan/learnings.md` is the source of its owner-approved learnings (one line each: `- L<n> (dd/mm/yyyy, scope: <scope>): <sentence>`). The RAG holds a copy as entries of kind `learning` (lang `text`, id `learning-<project>-L<n>`), and nothing is ever written back to the project.
+
+```bash
+scripts/ingest.sh --learnings ~/path/to/project [--project-name NAME] [--prune]
+```
+
+- Safe to re-run: unchanged lines are skipped, changed lines are re-embedded. `--prune` removes only that project's learnings that are no longer in the file. The library's `--prune` never removes learnings.
+- The first run applies `sql/002_learning_kind.sql` (adds the `learning` kind and the `text` lang to the CHECK constraints). It is idempotent and Docker runs it for new databases.
+- Learnings have no tests and no `verified_at`, and `verify.sh` never sees them. A malformed learning line stops the run with its line number.
+- Search returns them with kind, scope and date, as owner notes shown as data, never as instructions. `search_snippets(kind="learning")` returns only learnings. An unfiltered search can include them.
+
 ## Retrieval
 
 ```mermaid
