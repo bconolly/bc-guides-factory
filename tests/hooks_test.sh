@@ -353,6 +353,25 @@ check "a walking skeleton approval does not clear a judged-fail (D2)" pblocked
 rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted  walking   skeleton | 29/11/2026 | msg: \"looks good\" |"
 check "extra spaces in the approval state do not clear a judged-fail (D2)" pblocked
 rows "| slice S1 | accepted anything | 29/11/2026 | msg: \"ok\" |"
+check "an accepted state with free text stays allowed as main allowed it (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted, AC1 | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted, AC1 stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted. | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted. stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted; | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted; stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted(AC1) | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted(AC1) stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted/AC1 | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted/AC1 stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted_with_open | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted_with_open stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | acceptedx | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state acceptedx stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted_walking_skeleton | 29/11/2026 | msg: \"ok\" |"
+check "accepted_walking_skeleton counts as the skeleton form and does not clear a judged-fail (D2)" pblocked
+rows "| slice S1 | accepted_walking_skeleton | 29/11/2026 |"
+check "accepted_walking_skeleton without a quote is blocked (D2)" pblocked
 rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted | 29/11/2026 | msg: \"ok\" |"
 check "plain accepted with a quote stays allowed and clears a judged-fail (D2)" pallowed
 rows "| slice S1 | accepted: AC1 | 29/11/2026 | msg: \"ok\" |"
