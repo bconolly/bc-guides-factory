@@ -134,6 +134,10 @@ check "build-slice writes the judged-fail row with its follow-up in one edit" ha
 check "build-slice names the progress-check limits" has_all "$bs" '`progress-check.sh` checks the record structure at Stop' 'cannot prove the owner said anything' 'does not cover edits made with Bash'
 check "build-slice step 6 gives exact slice rows that start with a pipe" has_all "$bs" '`| slice <id> | judged-fail | <dd/mm/yyyy> |`' '`| slice <id> | accepted with open criteria: <AC ids> | <dd/mm/yyyy> | msg: "<owner'"'"'s words>" |`'
 check "build-slice keeps the turn 4 quote through done and makes turn 4 the hard cap" has_all "$bs" 'quote stays in the cell through `done`' 'Turn 4 is the hard cap' 'turn 5 always blocks'
+check "build-slice caps fix rounds at 3 and then asks the owner (A4)" has_all "$bs" 'After 3 fix rounds in a slice, stop and ask the owner' 'decision card' 'a fourth needs the owner'"'"'s own message quoted as `msg: "`'
+check "build-slice failed full test run creates a fix task naming the cause task (A4)" has_all "$bs" 'If the full test run fails, add a `<slice id>-fix<n>` task' 'names the task the developer diagnosed as the cause'
+check "build-slice fix rounds share one counter across tests and judge (A4)" has_all "$bs" 'one `<n>` counter covers failed test runs and judge fixes'
+check "build-slice fix never lowers a quality target or removes a test (A4)" has_all "$bs" 'never lower a quality target' 'never delete or skip a test to make it pass'
 check "template .gitignore ignores the progress sidecar" grep -qxF 'docs/plan/.progress-seen*' "$T/.gitignore"
 check "build-slice has no git guard machinery" sh -c "! grep -E 'guard ref|merge-base|ls-files|building t<n>|--porcelain' '$bs'"
 check "build-slice commits the record with explicit paths (N4)" has_all "$bs" 'git add -- docs/plan/progress.md docs/plan/deferred.md && git commit -m "docs: progress <task id>" -- docs/plan/progress.md docs/plan/deferred.md'
