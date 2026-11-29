@@ -23,5 +23,5 @@ If skipped: later slices stay blocked
 Answer:   approve / fix / discuss
 ```
 - Show the VERIFY evidence itself (screenshot path or output), never only a report that says it passed.
-- If the VERIFY line is missing, n/a or failed (for example a blocked screenshot), say what blocked it. It is never approved. Offer fix or discuss only.
+- If the VERIFY line is missing, n/a or failed (for example a blocked screenshot), say what blocked it. It is never approved. Offer fix or discuss only. `fix` follows the step 6 Fix now route.
 - On `approve`, record `| slice <first slice id> | accepted walking skeleton | <dd/mm/yyyy> | msg: "<owner's words>" |` in `docs/plan/progress.md`. The quote is the owner's own message in this session, never a report.
