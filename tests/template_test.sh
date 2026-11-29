@@ -168,7 +168,7 @@ PA="$T/.claude/skills/plan-approval"
 check "plan-approval step 4 runs check-owners.sh" grep -qF 'bash .claude/skills/plan-approval/check-owners.sh' "$PA/SKILL.md"
 check "plan-approval shows unowned AC ids as unticked items" grep -qF 'unowned AC id as an unticked item' "$PA/SKILL.md"
 check "check-owners.sh is executable" test -x "$PA/check-owners.sh"
-check "plan template has a Deferred section" grep -qx '## Deferred' "$T/docs/plan/plan.md"
+check "plan template has a Deferred section" grep -qx '## Deferred acceptance criteria' "$T/docs/plan/plan.md"
 check "stage approval gate has a component" stage_has_components .claude/skills/plan-approval/SKILL.md .claude/hooks/plan-gate.sh
 check "stage TDD build has a component" stage_has_components .claude/skills/tdd/SKILL.md .claude/agents/developer.md .claude/hooks/format.sh
 check "stage review and judge has a component" stage_has_components .claude/skills/build-slice/SKILL.md .claude/agents/code-reviewer.md .claude/agents/security-reviewer.md .claude/agents/judge.md .claude/hooks/review-check.sh .claude/hooks/progress-check.sh

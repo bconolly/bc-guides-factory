@@ -376,7 +376,7 @@ plan_with() {
   mkdir -p "$1/docs/plan"
   printf '%s\n' '# Plan' '' '## UX and acceptance criteria' '' '- AC-1: a' '- AC-2: b' '- AC-3: c' '' \
     '## Slices and tasks' '' 'AC-3 is mentioned here in prose only.' '' '| Task id | Slice | AC ids | Files | Size | Properties |' '|---|---|---|---|---|---|' \
-    '| T1 | S1 | AC-1 | a.rs | 10 | x |' '| T2 | S1 | AC-2, AC-9 | b.rs | 10 | y |' '' '## Deferred' '' "${@:2}" > "$1/docs/plan/plan.md"
+    '| T1 | S1 | AC-1 | a.rs | 10 | x |' '| T2 | S1 | AC-2, AC-9 | b.rs | 10 | y |' '' '## Deferred acceptance criteria' '' "${@:2}" > "$1/docs/plan/plan.md"
 }
 O=$(mktemp -d); trap 'rm -rf "$P" "$O"' EXIT
 plan_with "$O/a" '(none)'
@@ -388,8 +388,31 @@ check "check-owners counts a deferred id with no reason as unowned" sh -c "(cd '
 plan_with "$O/d" '- AC-3: later'; sed -i 's/$/\r/' "$O/d/docs/plan/plan.md"
 check "check-owners works with CRLF files" sh -c "(cd '$O/d' && [ \"\$(bash '$CO')\" = 'UNOWNED: none' ])"
 mkdir -p "$O/e"
-check "check-owners fails when plan.md is missing" sh -c "! (cd '$O/e' && bash '$CO' >/dev/null 2>&1)"
+check "check-owners exits 2 with a message when plan.md is missing" sh -c "(cd '$O/e' && out=\$(bash '$CO' 2>&1); rc=\$?; [ \$rc -eq 2 ] && printf '%s' \"\$out\" | grep -q 'Cannot read')"
 check "check-owners is executable plain bash with no eval or network" sh -c "[ -x '$CO' ] && head -1 '$CO' | grep -q bash && ! grep -qE 'eval|curl|wget' '$CO'"
+# co <dir>: prints "<stdout>|<exit code>" from a run in that project.
+co() { (cd "$1" && out=$(bash "$CO" 2>/dev/null); echo "$out|$?"); }
+# mkplan <dir> <lines...>: writes the lines as plan.md.
+mkplan() { mkdir -p "$1/docs/plan"; printf '%s\n' "${@:2}" > "$1/docs/plan/plan.md"; }
+TASKS=('## Slices and tasks' '' '| Task id | Slice | AC ids | Files |' '|---|---|---|---|' '| T1 | S1 | AC-1 | a |' '')
+mkplan "$O/f" '## UX and acceptance criteria' '' 'No criteria here.' '' "${TASKS[@]}"
+check "check-owners reports no AC ids found and exits 2" test "$(co "$O/f")" = 'UNOWNED: no AC ids found|2'
+mkplan "$O/g" '## UX and acceptance criteria' '' 'No criteria here.'
+check "check-owners reports no AC ids found when the section is missing" test "$(co "$O/g")" = 'UNOWNED: no AC ids found|2'
+mkplan "$O/h" '## ux AND Acceptance Criteria  ' '' '1. AC-1: a' '2) AC-2: b' '+ AC-3: c' '### AC-4: d' '| AC-5 | e |' '' "${TASKS[@]}"
+check "check-owners accepts numbered, plus, heading and pipe definitions and any heading case" test "$(co "$O/h")" = 'UNOWNED: AC-2, AC-3, AC-4, AC-5|1'
+mkplan "$O/i" '## UX and acceptance criteria' '' '- AC-1: a' '' '## Slices and tasks' '' '| Task id | Slice | AC ids |' '|---|---|---|' '| (example) T1 | S1 | AC-1 |'
+check "check-owners ignores the example row" test "$(co "$O/i")" = 'UNOWNED: AC-1|1'
+mkplan "$O/j" '## UX and acceptance criteria' '' '- AC-1: a' '- AC-2: b' '- AC-3: c' '- AC-4: d' '- AC-5: e' '' '## Deferred acceptance criteria' '' '- AC-1: TBD' '- AC-2: todo' '- AC-3: N/A' '- AC-4: 123' '- AC-5: waiting on the vendor'
+check "check-owners rejects TBD, todo, n/a and reasons with no letter" test "$(co "$O/j")" = 'UNOWNED: AC-1, AC-2, AC-3, AC-4|1'
+mkplan "$O/k" '## UX and acceptance criteria' '' '- AC-1: a' '```' '- AC-2: inside a fence' '```' '' "${TASKS[@]}"
+check "check-owners skips fenced code blocks" test "$(co "$O/k")" = 'UNOWNED: none|0'
+mkplan "$O/l" '## UX and acceptance criteria' '' '- AC-1: a' '' '## Deferred' '' '- AC-1: a real reason'
+check "check-owners does not accept the old Deferred heading" test "$(co "$O/l")" = 'UNOWNED: AC-1|1'
+mkdir -p "$O/m=x/docs/plan"; cp "$O/b/docs/plan/plan.md" "$O/m=x/docs/plan/plan.md"
+check "check-owners works in a folder whose name has an equals sign" sh -c "(cd '$O/m=x' && [ \"\$(bash '$CO' docs/plan/plan.md)\" = 'UNOWNED: none' ])"
+check "check-owners uses no bash associative arrays" sh -c "! grep -q 'declare -A' '$CO'"
+
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
 

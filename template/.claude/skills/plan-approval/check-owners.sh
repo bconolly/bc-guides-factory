@@ -1,47 +1,54 @@
 #!/usr/bin/env bash
-# Checks that every acceptance criterion in docs/plan/plan.md has an owner before the plan is approved.
-# Defined: a line in "## UX and acceptance criteria" that starts with an id (AC-1 and so on), after an optional list marker.
-# Owned: the id is in the "AC ids" cell of a task row in "## Slices and tasks", or in "## Deferred" as "- AC-n: reason"
-#   with a written reason. An id only mentioned in prose is not owned.
-# Prints "UNOWNED: AC-x, AC-y" or "UNOWNED: none". Exits 1 when any are unowned, 2 when plan.md cannot be read.
-# Read-only and offline: it only reads the plan. Run from the project root (or pass the plan path as $1).
+# Every AC id defined in plan.md must be in a task row or a "Deferred acceptance criteria" line with a real reason.
+# Prints "UNOWNED: AC-x, AC-y" or "UNOWNED: none" (exit 1 if any). "UNOWNED: no AC ids found" and Cannot-read exit 2.
+# Read-only and offline. Fenced code is skipped. Run from the project root, or pass the plan path as $1.
 set -u
 plan="${1:-docs/plan/plan.md}"
 [ -f "$plan" ] && [ -r "$plan" ] || { echo "Cannot read $plan" >&2; exit 2; }
 
-# One awk pass prints "D <id>" for each definition and "O <id>" for each owned id.
-facts=$(awk '
+# The plan goes in on stdin (a name like x=y is never an awk assignment). Ids must match ^AC-[0-9]+$.
+result=$(awk '
+  function heading(s) { s = tolower(s); sub(/[ \t]+$/, "", s); return s }
+  function ok(id) { return id ~ /^AC-[0-9]+$/ }
   { sub(/\r$/, "") }
-  /^## / { sec = $0; next }
-  sec == "## UX and acceptance criteria" && match($0, /^[ \t]*([-*][ \t]+|\|[ \t]*)?(\*\*)?AC-[0-9]+/) {
-    id = substr($0, RSTART, RLENGTH); sub(/^.*AC-/, "AC-", id); print "D " id
+  /^[ \t]*(```|~~~)/ { fence = !fence; next }
+  fence { next }
+  /^## / {
+    h = heading($0); sec = ""
+    if (h == "## ux and acceptance criteria") sec = "ux"
+    else if (h == "## slices and tasks") sec = "tasks"
+    else if (h == "## deferred acceptance criteria") sec = "deferred"
+    next
   }
-  sec == "## Slices and tasks" && /^[ \t]*\|/ {
-    n = split($0, c, "|"); cell = c[4]
-    while (match(cell, /AC-[0-9]+/)) { print "O " substr(cell, RSTART, RLENGTH); cell = substr(cell, RSTART + RLENGTH) }
+  sec == "ux" && match($0, /^[ \t]*(([-*+]|[0-9]+[.)]|###)[ \t]+|\|[ \t]*)?(\*\*)?AC-[0-9]+/) {
+    id = substr($0, RSTART, RLENGTH); sub(/^.*AC-/, "AC-", id)
+    if (ok(id) && !(id in def)) { def[id] = 1; order[++n] = id }
   }
-  sec == "## Deferred" && match($0, /^[ \t]*[-*][ \t]+AC-[0-9]+[ \t]*:[ \t]*[^ \t]/) {
-    line = $0; sub(/^[ \t]*[-*][ \t]+/, "", line); id = line; sub(/[ \t]*:.*$/, "", id); print "O " id
+  sec == "tasks" && /^[ \t]*\|/ {
+    split($0, c, "|")
+    if (c[2] ~ /\(example\)/ || c[2] ~ /^[ \t]*:?-+:?[ \t]*$/ || tolower(c[2]) ~ /task id/) next
+    cell = c[4]
+    while (match(cell, /AC-[0-9]+/)) {
+      id = substr(cell, RSTART, RLENGTH); cell = substr(cell, RSTART + RLENGTH)
+      if (ok(id)) owned[id] = 1
+    }
   }
-' "$plan") || { echo "Cannot read $plan" >&2; exit 2; }
+  sec == "deferred" && match($0, /^[ \t]*[-*+][ \t]+AC-[0-9]+[ \t]*:/) {
+    line = $0; sub(/^[ \t]*[-*+][ \t]+/, "", line)
+    id = line; sub(/[ \t]*:.*$/, "", id)
+    reason = line; sub(/^[^:]*:[ \t]*/, "", reason); sub(/[ \t]+$/, "", reason)
+    lr = tolower(reason); sub(/[.!]+$/, "", lr)
+    if (ok(id) && reason ~ /[A-Za-z]/ && lr != "tbd" && lr != "todo" && lr != "n/a" && lr != "na") owned[id] = 1
+  }
+  END {
+    if (n == 0) { print "NONE"; exit }
+    for (i = 1; i <= n; i++) if (!(order[i] in owned)) miss = miss (miss == "" ? "" : ", ") order[i]
+    print (miss == "" ? "UNOWNED: none" : "UNOWNED: " miss)
+  }
+' < "$plan") || { echo "Cannot read $plan" >&2; exit 2; }
 
-declare -A owned=()
-declare -a defined=()
-while read -r kind id; do
-  [[ "$id" =~ ^AC-[0-9]+$ ]] || continue
-  case "$kind" in
-    O) owned["$id"]=1 ;;
-    D) defined+=("$id") ;;
-  esac
-done <<< "$facts"
-
-declare -A seen=()
-missing=""
-for id in "${defined[@]+"${defined[@]}"}"; do
-  [ -z "${seen[$id]+x}" ] || continue
-  seen["$id"]=1
-  [ -n "${owned[$id]+x}" ] || missing="${missing:+$missing, }$id"
-done
-
-if [ -n "$missing" ]; then echo "UNOWNED: $missing"; exit 1; fi
-echo "UNOWNED: none"
+case "$result" in
+  NONE) echo "UNOWNED: no AC ids found"; exit 2 ;;
+  "UNOWNED: none") echo "$result" ;;
+  *) echo "$result"; exit 1 ;;
+esac

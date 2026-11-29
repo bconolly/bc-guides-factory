@@ -34,9 +34,9 @@ The judge scores only the AC ids listed against a task of the slice. A per-slice
 |---|---|---|---|---|---|
 | (example) T1 | S1 | AC-1 | src/lib.rs | 120 | parse(print(x)) == x |
 
-## Deferred
+## Deferred acceptance criteria
 
-An acceptance criterion with no task goes here with a written reason, as `- AC-9: reason`. An id with no reason counts as unowned.
+An acceptance criterion with no task goes here with a written reason, as `- AC-9: reason`. An id with no reason counts as unowned. Review findings go in deferred.md instead.
 
 ## Planning gate checklist
 
