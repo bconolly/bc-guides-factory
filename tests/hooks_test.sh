@@ -368,6 +368,26 @@ rows "| T1 | done | 4 | base: $SHA, code: PASS, sec: PASS |"
 check "a turn 4 done row without the quote blocks" pblocked
 rows "| T1 | done | 5 | base: $SHA, code: PASS, sec: PASS, msg: \"go on\" |"
 check "turn 5 blocks even with PASS, PASS and a quote" pblocked
+rows "| T1 | done | 3 | base: $SHA, code: PASS, sec: PASS, deferred: 1, closed: code-1@2f, code-2@3d, sec-1@3a |" "| T2 | done | 1 | base: $SHA, code: PASS, sec: PASS, closed: none |"
+check "a done row carrying closed: ids and turns passes (D4)" pallowed
+rows "| T1 | done | 3 | base: $SHA, code: CHANGES, sec: PASS, closed: code-1@2f |"
+check "a closed: field does not stand in for PASS on both reviewers (D4)" pblocked
+rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, closed: code-1@2f, sec-1@1d, msg: \"ok\" |"
+check "a closed: field before an owner quote passes (D4)" pallowed
+for bad in "code-1@0f" "code-1@1a" "code-1@2" "code-1@2x" "none, code-1@1f" "text-1@1f" "code-1@3f" "code-1@1f,sec-1@1f"; do
+  rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, closed: $bad |"
+  check "a malformed or too-late closed: ($bad) blocks (D4)" pblocked
+done
+rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, closed: code-1@2a, sec-1@1w, code-2@2f |"
+check "closed: accepts a at the row turn and w (D4)" pallowed
+rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, msg: \"it was closed: yes\" |"
+check "an owner quote containing closed: with no field passes (D4)" pallowed
+rows "| T1 | done | 3 | base: $SHA, code: PASS, sec: PASS, msg: \"it was closed: yes\", closed: code-1@3a |"
+check "that quote followed by a closed: field passes (D4)" pallowed
+rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, unclosed: foo |"
+check "unclosed: is not treated as the field (D4)" pallowed
+rows "$(printf '| T1 | done | 2 | base: %s, code: PASS, sec: PASS, closed: code-1@2f |\r' "$SHA")"
+check "a CRLF row with closed: passes (D4)" pallowed
 rows "| T1 | building | 0 | xbase: $SHA |"
 check "base must start a word" pblocked
 rows "| T1 |  | 0 | base: $SHA |"
