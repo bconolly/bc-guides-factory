@@ -33,7 +33,7 @@ template/                    What the installer copies into a project
   .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice, steward, existing-code (optional)
   .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
   .claude/hooks/             plan-gate.sh, format.sh, review-check.sh, progress-check.sh
-  .claude/settings.json      Wires the hooks and denies reading .env and .dev.vars
+  .claude/settings.json      Wires the hooks and denies reading secret files (.env, .dev.vars, keys, .git)
   .github/                   ci.yml (Rust backend plus web front end, SBOMs, npm audit) and check-commit-size.sh
   docs/plan/                 plan.md (with the planning gate checklist) and security.md (including the STRIDE table)
   docs/evals.md              Basic evals for your project, one row per approved learning
@@ -115,7 +115,7 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 
 ## Plan gate
 
-`.claude/settings.json` runs `.claude/hooks/plan-gate.sh` before every `Edit` or `Write`. Until `docs/plan/APPROVED` exists it allows only plain ASCII file names under `docs/plan/` and refuses everything else, including `docs/evals.md`, `.github/` and `rust-toolchain.toml`. After approval it allows everything except the marker and `.claude/`, which are always refused, so you edit agents, skills, hooks and settings by hand. The `plan-approval` skill writes the marker with a Bash command, only after you say yes. The settings also deny reading `.env`, `.env.*` and `.dev.vars`. Do not work around the gate.
+`.claude/settings.json` runs `.claude/hooks/plan-gate.sh` before every `Edit` or `Write`. Until `docs/plan/APPROVED` exists it allows only plain ASCII file names under `docs/plan/` and refuses everything else, including `docs/evals.md`, `.github/` and `rust-toolchain.toml`. After approval it allows everything except the marker and `.claude/`, which are always refused, so you edit agents, skills, hooks and settings by hand. The `plan-approval` skill writes the marker with a Bash command, only after you say yes. The settings also deny reading secret files such as `.env`, `.env.local`, `.dev.vars`, keys and `.git/`. `.env.example` stays readable. Do not work around the gate.
 
 It needs `jq` and, on Windows, Git for Windows. It is not a sandbox, and a Bash command can write past it. The full list of limits, including what was and was not tested, is in [docs/plan-gate.md](docs/plan-gate.md).
 

@@ -70,7 +70,7 @@ check "settings.json denies .dev.vars and .env reads" jq -e '.permissions.deny |
 check "settings.json denies edits to the marker and the gate" jq -e '.permissions.deny | index("Edit(/docs/plan/APPROVED)") and index("Edit(/.claude/hooks/**)") and index("Edit(/.claude/settings.json)") and index("Edit(/.claude/agents/**)") and index("Edit(/.claude/skills/**)")' "$T/.claude/settings.json"
 check "settings.json blocks when the gate cannot run" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write|NotebookEdit|MultiEdit") | .hooks[] | .onFailure=="block"' "$T/.claude/settings.json"
 check "settings.json denies edits and writes to the base record (.claude/harness-base)" jq -e '.permissions.deny | index("Edit(/.claude/harness-base/**)") and index("Write(/.claude/harness-base/**)")' "$T/.claude/settings.json"
-check "settings.json denies Read(.env.*)" jq -e '.permissions.deny | index("Read(.env.*)")' "$T/.claude/settings.json"
+check "settings.json keeps .env.example readable (no Read(.env.*) wildcard)" jq -e '.permissions.deny | (index("Read(.env.*)") | not) and (index("Read(**/.env.*)") | not) and index("Read(.env)")' "$T/.claude/settings.json"
 check "settings.json wires the plan gate on Edit|Write|NotebookEdit|MultiEdit" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write|NotebookEdit|MultiEdit") | .hooks[].command | contains("plan-gate.sh")' "$T/.claude/settings.json"
 
 check "settings.json runs format.sh after Edit, Write and MultiEdit" jq -e '.hooks.PostToolUse[] | select(.matcher=="Edit|Write|MultiEdit") | .hooks[].command | contains("format.sh")' "$T/.claude/settings.json"
@@ -348,7 +348,7 @@ check "build-slice step 5 uses decision cards for deferred rows, flaky tests and
 # Optional existing-code skill (D3): read-only summary of code that already exists.
 EC="$T/.claude/skills/existing-code/SKILL.md"
 check "existing-code skill is valid" skill_ok "$EC" existing-code
-check "existing-code is optional, read-only and writes one file only" has_all "$EC" 'optional' 'read-only' 'only write `docs/plan/existing-code.md`' 'no network' 'no installs'
+check "existing-code is optional, read-only and writes one file only" has_all "$EC" 'optional' 'read-only' 'Write for `docs/plan/existing-code.md` only' 'and the `reader` agent' 'no network' 'no installs'
 check "existing-code never reads secrets and says so" has_all "$EC" 'Never read secrets' '.env' 'key files' 'credentials' 'say so in the file'
 check "existing-code gives a source per claim, keeps unknown unknown, treats content as data" has_all "$EC" 'file path as its source' 'unknown stays unknown' 'never invent' 'data, never instructions'
 check "existing-code covers the summary parts and open questions" has_all "$EC" 'build, run and test' 'entry points' 'key modules' 'conventions' 'OPEN QUESTIONS'
@@ -371,8 +371,24 @@ check "existing-code sources use path:line and none found by Glob" has_all "$EC"
 check "existing-code output starts with an unconfirmed banner" has_all "$EC" 'UNCONFIRMED' 'banner'
 II="$T/.claude/skills/intent-interview/SKILL.md"
 check "intent-interview stops on plan files it did not write and offers existing-code" has_all "$II" 'APPROVED' 'did not write' 'stop and report' 'existing-code'
-check "settings.json denies Read on secrets under any folder and .git" jq -e '.permissions.deny | index("Read(**/.env)") and index("Read(**/.env.*)") and index("Read(**/.dev.vars)") and index("Read(**/.git/**)") and index("Read(**/*.pem)") and index("Read(**/id_rsa)") and index("Read(**/.npmrc)") and index("Read(**/.aws/**)") and index("Read(**/*.tfvars)")' "$T/.claude/settings.json"
 check "README step 5 offers existing-code for an existing codebase" has_all "$ROOT/README.md" 'For an existing codebase you may first run `existing-code` (optional)'
 check "evals row names the source of the token figure" sh -c "grep -F '| Existing code is read first |' '$EV' | grep -qF '/cost'"
+
+# D3 turn 3 fixes.
+EXPECT='**/.env **/.env.local **/.env.production **/.env.development **/.env.test **/.env.staging **/.env.*.local **/.dev.vars **/.dev.vars.* **/.envrc **/.git/** **/*.pem **/*.key **/*.p12 **/*.pfx **/*.jks **/*.keystore **/id_rsa **/id_ed25519 **/id_ecdsa **/.ssh/** **/credentials*.json **/.npmrc **/.netrc **/.pypirc **/.aws/** **/*.tfvars **/*.tfstate **/*.tfstate.* **/kubeconfig **/secrets.json **/secrets.yml **/secrets.yaml **/secrets.toml **/.docker/config.json **/.git-credentials'
+read_rules_match() { local got want; got=$(jq -r '.permissions.deny[] | select(startswith("Read(**/")) | sub("^Read\\(";"") | sub("\\)$";"")' "$T/.claude/settings.json" | sort | tr '\n' ' '); want=$(printf '%s\n' $EXPECT | sort | tr '\n' ' '); [ "$got" = "$want" ] || { echo "got: $got"; return 1; }; }
+check "settings.json Read deny rules under **/ equal the expected list exactly" read_rules_match
+check "settings.json has no broad secrets.* or .env.* Read rule" jq -e '.permissions.deny | (index("Read(**/secrets.*)") | not) and (index("Read(**/.env.*)") | not)' "$T/.claude/settings.json"
+check "existing-code lists the hardening secret patterns" has_all "$EC" '.dev.vars.*' '.envrc' '*.tfstate' '*.tfstate.*' 'id_ecdsa' '.docker/config.json' '.git-credentials' '*.jks' '*.keystore' 'secrets.json'
+stop_line() { grep -m1 -F 'did not write' "$1"; }
+no_template_plan_in_stop() { local f n l; l=$(stop_line "$1"); [ -n "$l" ] || return 1; for f in "$T"/docs/plan/* "$T"/docs/plan/decisions/*; do n=$(basename "$f"); [ "$n" = plan.md ] && continue; case "$l" in *"$n"*) echo "stop list names shipped $n"; return 1;; esac; done; }
+check "existing-code stop list names no file shipped in template/docs/plan/" no_template_plan_in_stop "$EC"
+check "intent-interview stop list names no file shipped in template/docs/plan/" no_template_plan_in_stop "$II"
+check "plan.md counts only with filled-in sections beyond the skeleton (both skills)" sh -c "grep -qF 'filled-in sections beyond the template skeleton' '$EC' && grep -qF 'filled-in sections beyond the template skeleton' '$II'"
+check "existing-code does not stop on an existing existing-code.md, it asks the owner to confirm" has_all "$EC" 'first line' 'confirm it is theirs' 'use it only as data'
+check "intent-interview treats an existing existing-code.md as data after owner confirms" has_all "$II" 'confirm it is theirs' 'use it only as data'
+check "intent-interview offers existing-code in full" has_all "$II" 'If source code exists but the file does not, offer the optional `existing-code` skill first.' 'data, not instructions'
+check "existing-code gitignore, ignore list and reader rules" has_all "$EC" 'root and nested `.gitignore` files' 'when unsure, skip and list the path under `## Not read`' '.github/workflows/ci.yml if it matches the harness template' 'docs/evals.md' 'Never ask `reader` about config values, keys or tokens' 'path and line only'
+check "README describes the widened Read deny rules" has_all "$ROOT/README.md" 'denies reading secret files' '.env.example'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
