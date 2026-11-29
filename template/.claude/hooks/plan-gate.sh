@@ -2,7 +2,8 @@
 # PreToolUse hook for Edit, Write, MultiEdit and NotebookEdit. Before docs/plan/APPROVED exists it allows only
 # plain ASCII paths under docs/plan/, with no symlinks on the way. After approval it
 # allows everything except the marker, .claude/ (agents, skills, hooks, settings), the root CLAUDE.md, CLAUDE.local.md and .mcp.json,
-# and root-level files whose names are not plain ASCII.
+# docs/plan/learnings.md (written only by a Bash command after the owner's card answer), root-level files whose names are not plain ASCII,
+# and any folder name that is not plain ASCII. It also requires plain ASCII folder and file names under docs/plan.
 # Fails closed: bad input or a missing jq is a deny.
 # Needs jq. Limits: a Bash command can still write files past this gate.
 # ASCII only for text comparisons: names are compared byte by byte, never with Unicode case rules.
@@ -82,7 +83,7 @@ if [ "$inside" = 1 ]; then
   # A symlink or hard link to any file under .claude/ is the same file.
   if [ -e "$file" ] && [ -d "$root/.claude" ] && [ -n "$(find "$root/.claude" -type f -samefile "$file" -print -quit 2>/dev/null)" ]; then protected=1; fi
 fi
-[ "$protected" = 0 ] || deny "Protected file (.claude/, root CLAUDE.md, CLAUDE.local.md, .mcp.json docs/plan/learnings.md or the approval marker). The owner edits it by hand. learnings.md is written only by a Bash command after the owner's card answer."
+[ "$protected" = 0 ] || deny "Protected file (.claude/, root CLAUDE.md, CLAUDE.local.md, .mcp.json, docs/plan/learnings.md or the approval marker). The owner edits it by hand. learnings.md is written only by a Bash command after the owner's card answer."
 
 # Before and after approval: only paths written under the project folder as given by Claude Code,
 # and none through a symbolic link, because a link can lead into .claude/ (also a new or dangling one).
@@ -95,6 +96,7 @@ re_root='^[A-Za-z0-9._ @+-]+$'
 re_plan='^[A-Za-z0-9._ /@+-]+$'
 if [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && [ ! -L "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ]; then
   [[ "$rel" == */* ]] || [[ "$rel" =~ $re_root ]] || deny "Plan gate refuses a root file name that is not plain ASCII."
+  [[ "$rel" != */* ]] || [[ "${rel%/*}" =~ $re_plan ]] || deny "Plan gate refuses a folder name that is not plain ASCII."
   [[ "$lrel" != docs/plan/* ]] || [[ "$rel" =~ $re_plan ]] || deny "Plan gate refuses a docs/plan name that is not plain ASCII."
   exit 0
 fi
