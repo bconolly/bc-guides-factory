@@ -50,7 +50,7 @@ case "$file" in
   *"/../"*|*"/.."|*[.\ ]/*|*[.\ ]|?*:*:*|*"/?/"*|*"~"*|*[[:cntrl:]]*) deny "Plan gate refuses paths that are not in plain form." ;;
 esac
 
-# Protected before and after approval: the approval marker, docs/plan/learnings.md (only the owner's card answer writes it, by a Bash command), the progress-check sidecar docs/plan/.progress-seen*, everything under .claude/
+# Protected before and after approval: the approval marker, docs/plan/learnings.md (written only by a Bash command after the owner's card answer), the progress-check sidecar docs/plan/.progress-seen*, everything under .claude/
 # (agents, skills, hooks, settings) and CLAUDE.md, CLAUDE.local.md and .mcp.json at the project root. The owner changes these by hand, and approves with
 # the plan-approval skill (a Bash command), never through Edit or Write.
 # Three checks, because a name can reach the same file in more than one way:
@@ -82,7 +82,7 @@ if [ "$inside" = 1 ]; then
   # A symlink or hard link to any file under .claude/ is the same file.
   if [ -e "$file" ] && [ -d "$root/.claude" ] && [ -n "$(find "$root/.claude" -type f -samefile "$file" -print -quit 2>/dev/null)" ]; then protected=1; fi
 fi
-[ "$protected" = 0 ] || deny "Protected file (.claude/, root CLAUDE.md, CLAUDE.local.md, .mcp.json or the approval marker). The owner edits it by hand."
+[ "$protected" = 0 ] || deny "Protected file (.claude/, root CLAUDE.md, CLAUDE.local.md, .mcp.json docs/plan/learnings.md or the approval marker). The owner edits it by hand. learnings.md is written only by a Bash command after the owner's card answer."
 
 # Before and after approval: only paths written under the project folder as given by Claude Code,
 # and none through a symbolic link, because a link can lead into .claude/ (also a new or dangling one).
@@ -92,8 +92,10 @@ fi
 # Approved (a real file, not a link or folder): allow everything else, except that a root-level file
 # must have a plain ASCII name. A file system may fold a name such as .mcp.jſon onto .mcp.json.
 re_root='^[A-Za-z0-9._ @+-]+$'
+re_plan='^[A-Za-z0-9._ /@+-]+$'
 if [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && [ ! -L "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ]; then
   [[ "$rel" == */* ]] || [[ "$rel" =~ $re_root ]] || deny "Plan gate refuses a root file name that is not plain ASCII."
+  [[ "$lrel" != docs/plan/* ]] || [[ "$rel" =~ $re_plan ]] || deny "Plan gate refuses a docs/plan name that is not plain ASCII."
   exit 0
 fi
 
