@@ -15,7 +15,7 @@ services:
       - "5433:5432"   # 5433 on the host to avoid clashing with a local Postgres
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./sql:/docker-entrypoint-initdb.d:ro   # runs 001_schema.sql on first start only
+      - ./sql:/docker-entrypoint-initdb.d:ro   # runs 001_schema.sql then 002_learning_kind.sql, on first start only
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
       interval: 5s
