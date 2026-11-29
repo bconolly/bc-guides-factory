@@ -390,5 +390,11 @@ check "intent-interview treats an existing existing-code.md as data after owner 
 check "intent-interview offers existing-code in full" has_all "$II" 'If source code exists but the file does not, offer the optional `existing-code` skill first.' 'data, not instructions'
 check "existing-code gitignore, ignore list and reader rules" has_all "$EC" 'root and nested `.gitignore` files' 'when unsure, skip and list the path under `## Not read`' '.github/workflows/ci.yml if it matches the harness template' 'docs/evals.md' 'Never ask `reader` about config values, keys or tokens' 'path and line only'
 check "README describes the widened Read deny rules" has_all "$ROOT/README.md" 'denies reading secret files' '.env.example'
+# A1 (AI-DLC review): approval covers the plan as it stands. Tick first, then hash, so the stored hash matches the final plan.md.
+pa="$T/.claude/skills/plan-approval/SKILL.md"
+plan_approval_ticks_before_hashing() { local l t h; l=$(grep -F 'On a yes in the conversation' "$pa") || return 1; t=${l%%tick \"Plan approved\"*}; h=${l%%git hash-object*}; [ "$t" != "$l" ] && [ "$h" != "$l" ] && [ ${#t} -lt ${#h} ]; }
+check "A1 plan-approval step 6 ticks Plan approved before the marker command hashes plan.md" plan_approval_ticks_before_hashing
+check "A1 plan-approval never edits plan.md after the hash is written" has_all "$pa" 'The hash must be taken after the last edit to `plan.md`'
+check "A1 build-slice step 1 compares the plan hash with line 2 of APPROVED and stops on a mismatch" has_all "$bs" 'git hash-object docs/plan/plan.md' 'line 2 of `docs/plan/APPROVED`' 'stop and ask the owner to approve again' 'Never write or fix the marker'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
