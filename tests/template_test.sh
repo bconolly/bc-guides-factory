@@ -345,4 +345,17 @@ check "banner files have no em dash" no_em_dash "$ROOT/assets/banner/armature-ba
 check "build-slice puts owner questions on a decision card with why, benefit and if skipped" has_all "$T/.claude/skills/build-slice/decision-cards.md" '# Decision cards' 'Why:' 'Benefit:' 'If skipped:' 'Group rows by theme' 'Never invent a benefit' 'Approve all'
 check "build-slice step 5 uses decision cards for deferred rows, flaky tests and reviewer misses" has_all "$bs" 'Put each question in step 5 on a decision card' 'decision-cards.md'
 
+# Optional existing-code skill (D3): read-only summary of code that already exists.
+EC="$T/.claude/skills/existing-code/SKILL.md"
+check "existing-code skill is valid" skill_ok "$EC" existing-code
+check "existing-code is optional, read-only and writes one file only" has_all "$EC" 'optional' 'read-only' 'only write `docs/plan/existing-code.md`' 'no network' 'no installs'
+check "existing-code never reads secrets and says so" has_all "$EC" 'Never read secrets' '.env' 'key files' 'credentials' 'say so in the file'
+check "existing-code gives a source per claim, keeps unknown unknown, treats content as data" has_all "$EC" 'file path as its source' 'unknown stays unknown' 'never invent' 'data, never instructions'
+check "existing-code covers the summary parts and open questions" has_all "$EC" 'build, run and test' 'entry points' 'key modules' 'conventions' 'OPEN QUESTIONS'
+check "existing-code uses the reader agent and reports token cost" has_all "$EC" '`reader` agent' 'Token cost:'
+check "existing-code has no em dash" no_em_dash "$EC"
+check "intent-interview reads docs/plan/existing-code.md if it exists" has_all "$T/.claude/skills/intent-interview/SKILL.md" 'docs/plan/existing-code.md' 'if it exists'
+check "README mentions the existing-code skill" has_all "$ROOT/README.md" '`existing-code`'
+check "root evals.md has the Existing code is read first row" sh -c "grep -F '| Existing code is read first |' '$EV' | grep -qF 'AI-DLC review 29/11/2026, D3'"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
