@@ -345,4 +345,12 @@ check "banner files have no em dash" no_em_dash "$ROOT/assets/banner/armature-ba
 check "build-slice puts owner questions on a decision card with why, benefit and if skipped" has_all "$T/.claude/skills/build-slice/decision-cards.md" '# Decision cards' 'Why:' 'Benefit:' 'If skipped:' 'Group rows by theme' 'Never invent a benefit' 'Approve all'
 check "build-slice step 5 uses decision cards for deferred rows, flaky tests and reviewer misses" has_all "$bs" 'Put each question in step 5 on a decision card' 'decision-cards.md'
 
+# D2: walking skeleton first for a project with an app (AI-DLC review 29/11/2026).
+check "architect makes slice 1 a walking skeleton for an app, a library is exempt" has_all "$AG/architect.md" 'for a project with an app, slice 1 is the walking skeleton' 'the boot and one end-to-end flow' 'carry the VERIFY evidence' 'the owner approves S1 before S2 starts' 'a library with no app is exempt'
+check "plan.md slices section names the walking skeleton and the S1 approval" has_all "$T/docs/plan/plan.md" 'walking skeleton' 'S1 is approved by the owner before S2 starts' 'library'
+check "architecture skill tells the owner which slice is the walking skeleton" has_all "$T/.claude/skills/architecture/SKILL.md" 'walking skeleton'
+check "build-slice does not start S2 without an owner message approving S1" has_all "$bs" 'S2 or later needs an owner message approving S1' 'never a report'
+check "walking skeleton text has no em dash" no_em_dash "$AG/architect.md" "$T/docs/plan/plan.md" "$T/.claude/skills/architecture/SKILL.md" "$bs" "$ROOT/docs/evals.md"
+check "evals.md has the First slice runs end to end row" has_all "$ROOT/docs/evals.md" '| First slice runs end to end |' 'AI-DLC review 29/11/2026, D2'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
