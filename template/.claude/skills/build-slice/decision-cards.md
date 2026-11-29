@@ -24,3 +24,4 @@ Answer:   keep / no
 Each kept line goes in `docs/plan/learnings.md`, one line per learning, with `n` the next number:
 `- L<n> (dd/mm/yyyy, scope: <narrowest scope>): <one sentence in the owner's words>`
 Propose a row in `docs/evals.md` for each kept line. Never write one until the owner confirms.
+Only the card answer writes `docs/plan/learnings.md`, never an agent on its own. Edit and Write are refused, so append with `cat >> docs/plan/learnings.md <<'EOF'` (quoted marker, the one line, `EOF`) as a Bash command the owner sees and allows. The ingest into a RAG is only run by the owner, never from an agent turn.

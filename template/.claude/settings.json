@@ -5,6 +5,7 @@
       "Read(.env.*)",
       "Read(.dev.vars)",
       "Edit(/docs/plan/APPROVED)",
+      "Edit(/docs/plan/learnings.md)",
       "Edit(/CLAUDE.md)",
       "Edit(/CLAUDE.local.md)",
       "Edit(/.mcp.json)",

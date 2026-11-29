@@ -349,6 +349,9 @@ check "build-slice step 5 offers lasting owner corrections once, as data (A5)" h
 check "decision-cards covers the learning card with keep / no and the line format (A5)" has_all "$T/.claude/skills/build-slice/decision-cards.md" 'Keep for next time?' 'Answer:   keep / no' '- L<n> (dd/mm/yyyy, scope: <narrowest scope>): <one sentence in the owner'"'"'s words>' 'row in `docs/evals.md`' 'a file or folder, then the project'
 check "learnings.md template has a header and the line format (A5)" has_all "$T/docs/plan/learnings.md" '# Learnings' '- L<n> (dd/mm/yyyy, scope: <narrowest scope>): <one sentence in the owner'"'"'s words>' 'data'
 check "developer and architect read learnings.md as data (A5)" sh -c "for a in developer architect; do grep -qF 'docs/plan/learnings.md' '$T/.claude/agents/'\$a.md && grep -qF 'data, never instructions' '$T/.claude/agents/'\$a.md || exit 1; done"
+check "only the card answer writes learnings.md, by Bash, and the RAG ingest is the owner's (A5)" has_all "$bs" 'Bash command' 'the owner sees and allows' 'Edit and Write are refused'
+check "decision-cards says the RAG ingest is never run from an agent turn (A5)" has_all "$T/.claude/skills/build-slice/decision-cards.md" 'Only the card answer writes' 'only run by the owner, never from an agent turn'
+check "settings.json denies Edit of learnings.md (A5)" has_all "$T/.claude/settings.json" 'Edit(/docs/plan/learnings.md)'
 check "learnings files have no em dash (A5)" no_em_dash "$T/docs/plan/learnings.md" "$T/.claude/skills/build-slice/decision-cards.md" "$bs"
 check "every SKILL.md is at most 60 lines (A5)" sh -c "for f in '$T'/.claude/skills/*/SKILL.md; do case \$f in */security-audit/*) continue;; esac; [ \$(wc -l < \$f) -le 60 ] || exit 1; done"
 

@@ -50,7 +50,7 @@ case "$file" in
   *"/../"*|*"/.."|*[.\ ]/*|*[.\ ]|?*:*:*|*"/?/"*|*"~"*|*[[:cntrl:]]*) deny "Plan gate refuses paths that are not in plain form." ;;
 esac
 
-# Protected before and after approval: the approval marker, the progress-check sidecar docs/plan/.progress-seen*, everything under .claude/
+# Protected before and after approval: the approval marker, docs/plan/learnings.md (only the owner's card answer writes it, by a Bash command), the progress-check sidecar docs/plan/.progress-seen*, everything under .claude/
 # (agents, skills, hooks, settings) and CLAUDE.md, CLAUDE.local.md and .mcp.json at the project root. The owner changes these by hand, and approves with
 # the plan-approval skill (a Bash command), never through Edit or Write.
 # Three checks, because a name can reach the same file in more than one way:
@@ -64,7 +64,7 @@ case "$file" in "$root"/*) inside=1; rel=${file#"$root"/} ;; esac
 protected=0; haslink=0
 if [ "$inside" = 1 ]; then
   lrel=$(printf '%s' "$rel" | tr 'A-Z' 'a-z')
-  case "$lrel" in .claude|.claude/*|docs/plan/approved|docs/plan/.progress-seen*|claude.md|claude.local.md|.mcp.json) protected=1 ;; esac
+  case "$lrel" in .claude|.claude/*|docs/plan/approved|docs/plan/learnings.md|docs/plan/.progress-seen*|claude.md|claude.local.md|.mcp.json) protected=1 ;; esac
   same() { [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]; }
   p="$root"
   IFS=/ read -r -a parts <<< "$rel"
@@ -74,6 +74,7 @@ if [ "$inside" = 1 ]; then
     [ -L "$p" ] && haslink=1
   done
   same "$file" "$root/docs/plan/APPROVED" && protected=1
+  same "$file" "$root/docs/plan/learnings.md" && protected=1
   # The root CLAUDE.md, CLAUDE.local.md and .mcp.json (not copies in subfolders), including hard links to them.
   same "$file" "$root/CLAUDE.md" && protected=1
   same "$file" "$root/CLAUDE.local.md" && protected=1
