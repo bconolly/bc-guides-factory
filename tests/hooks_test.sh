@@ -313,6 +313,10 @@ rows "| T1 | done | 1 | base: $SHA, code: PASS, sec: PASS |"; printf '# nogit\nT
 check "progress-check allows building to done in one step" pallowed
 rows "| T1 | bogus | 1 | base: $SHA |"; printf '# nogit\nT1 building 0\n' > "$GS"; pcheck >/dev/null
 check "progress-check leaves the sidecar alone when it blocks" grep -qx 'T1 building 0' "$GS" && ! grep -q bogus "$GS"
+rows '| task | state | turn | cell |' '|---|---|---|---|' "| T1 | reviewed | 2 | base: $SHA, code: CHANGES |" 'repro-before: "the page said msg: \"x\" then failed"' 'repro-after: "it works"' 'FIX-2 removed by owner'
+check "progress-check allows below-table repro and removed by owner lines" pallowed
+rows '| task | state | turn | cell |' '|---|---|---|---|' "| T1 | reviewed | 2 | base: $SHA, code: CHANGES |" 'repro-before: "the page said msg: \"x\" then failed"' 'repro-after: "it works"' 'FIX-2 removed by owner'; pcheck >/dev/null
+check "progress-check writes the sidecar with below-table lines present" grep -qx 'T1 reviewed 2' "$GS"
 rows "| T1 | building | 0 | base: $SHA |"; rm -f "$GS"; printf 'T1 done 3\n' > "$G/seen-target"; ln -s "$G/seen-target" "$GS"
 check "progress-check ignores a symlinked sidecar" pallowed
 check "progress-check does not write through a symlinked sidecar" test "$(cat "$G/seen-target")" = 'T1 done 3'
