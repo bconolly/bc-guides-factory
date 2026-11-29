@@ -282,6 +282,8 @@ rm -f "$GP"
 check "progress-check is silent with no progress file" pallowed
 rows '| task | state | turn | cell |' '|---|---|---|---|' 'free text' "| T1 | done | 1 | base: $SHA, code: PASS, sec: PASS |" "| T2 | reviewed | 3 | base: $SHA, code: CHANGES, sec: PASS |" "| T3 | \`building\` | 0 | base: $SHA |"
 check "progress-check passes valid rows silently" pallowed
+rows "| T1 | reviewed | 1 | base: $SHA, head: $SHA, code: PASS, sec: PASS |"
+check "progress-check accepts a head: field after base" pallowed
 rows "| T1 | started | 0 | base: $SHA |"
 check "progress-check blocks an unknown state" pblocked
 rows "| T1 | reviewed | 4 | base: $SHA, code: CHANGES |"
