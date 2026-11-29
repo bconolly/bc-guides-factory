@@ -375,7 +375,7 @@ check "README step 5 offers existing-code for an existing codebase" has_all "$RO
 check "evals row names the source of the token figure" sh -c "grep -F '| Existing code is read first |' '$EV' | grep -qF '/cost'"
 
 # D3 turn 3 fixes.
-EXPECT='**/.env **/.env.local **/.env.production **/.env.development **/.env.test **/.env.staging **/.env.*.local **/.env.keys **/.env.prod **/.env.dev **/.env.preview **/.env.ci **/.env.bak **/.env.backup **/.env.*.bak **/.env.local.* **/.dev.vars **/.dev.vars.local **/.dev.vars.production **/.dev.vars.staging **/.dev.vars.development **/.envrc **/.git/** **/*.pem **/*.key **/*.p12 **/*.pfx **/*.jks **/*.keystore **/*.ppk **/*.kdbx **/id_rsa **/id_dsa **/id_ed25519 **/id_ecdsa **/.ssh/** **/credentials*.json **/.npmrc **/.netrc **/.pypirc **/.aws/** **/.cargo/credentials **/.cargo/credentials.toml **/.pgpass **/.htpasswd **/.vault-token **/*.tfvars **/*.tfstate **/*.tfstate.* **/kubeconfig **/secrets.json **/secrets.yml **/secrets.yaml **/secrets.toml **/secrets.env **/secrets.ini **/secrets.properties **/secrets.conf **/secrets.xml **/secrets.txt **/secrets.*.json **/secrets.*.yaml **/secrets.*.yml **/secrets/** **/.secrets/** **/.docker/config.json **/.git-credentials'
+EXPECT='**/.env **/.env.local **/.env.production **/.env.development **/.env.test **/.env.staging **/.env.*.local **/.env.keys **/.env.prod **/.env.dev **/.env.preview **/.env.ci **/.env.bak **/.env.backup **/.env.*.bak **/.env.local.* **/.dev.vars **/.dev.vars.* **/.envrc **/.git/** **/*.pem **/*.key **/*.p12 **/*.pfx **/*.jks **/*.keystore **/*.ppk **/*.kdbx **/id_rsa **/id_dsa **/id_ed25519 **/id_ecdsa **/.ssh/** **/credentials*.json **/.npmrc **/.netrc **/.pypirc **/.aws/** **/.cargo/credentials **/.cargo/credentials.toml **/.pgpass **/.htpasswd **/.vault-token **/*.tfvars **/*.tfstate **/*.tfstate.* **/kubeconfig **/secrets.json **/secrets.yml **/secrets.yaml **/secrets.toml **/secrets.env **/secrets.ini **/secrets.properties **/secrets.conf **/secrets.xml **/secrets.txt **/secrets.*.json **/secrets.*.yaml **/secrets.*.yml **/client_secret*.json **/token.json **/Secrets*.toml **/secrets.*.toml **/.secrets **/.kube/** **/.wrangler/** **/.env.me **/secrets/** **/.secrets/** **/.docker/config.json **/.git-credentials'
 read_rules_match() { local got want; got=$(jq -r '.permissions.deny[] | select(startswith("Read(**/")) | sub("^Read\\(";"") | sub("\\)$";"")' "$T/.claude/settings.json" | sort | tr '\n' ' '); want=$(printf '%s\n' $EXPECT | sort | tr '\n' ' '); [ "$got" = "$want" ] || { echo "got: $got"; return 1; }; }
 check "settings.json Read deny rules under **/ equal the expected list exactly" read_rules_match
 check "settings.json has no broad secrets.* or .env.* Read rule" jq -e '.permissions.deny | (index("Read(**/secrets.*)") | not) and (index("Read(**/.env.*)") | not)' "$T/.claude/settings.json"
@@ -399,17 +399,22 @@ check "A1 build-slice step 1 compares the plan hash with line 2 of APPROVED and 
 
 # D3 turn 4 fixes.
 denied_name() { local n="$1" r; while IFS= read -r r; do r="${r#Read(**/}"; r="${r%)}"; case "$r" in */*) continue;; esac; case "$n" in $r) return 0;; esac; done < <(jq -r '.permissions.deny[] | select(startswith("Read(**/"))' "$T/.claude/settings.json"); return 1; }
-for n in .env.keys secrets.local.json .env.prod .env.bak .env.local.old secrets.env secrets.txt id_dsa .pgpass .dev.vars.production x.ppk x.kdbx; do check "deny rules cover $n" denied_name "$n"; done
+for n in .env.keys secrets.local.json .env.prod .env.bak .env.local.old secrets.env secrets.txt id_dsa .pgpass .dev.vars.production x.ppk x.kdbx .dev.vars.example client_secret_123.json token.json Secrets.toml Secrets.dev.toml secrets.prod.toml .secrets .env.me; do check "deny rules cover $n" denied_name "$n"; done
 readable_name() { ! denied_name "$1"; }
-for n in .env.example .env.sample secrets.rs .dev.vars.example main.rs; do check "deny rules leave $n readable" readable_name "$n"; done
+for n in .env.example .env.sample secrets.rs main.rs; do check "deny rules leave $n readable" readable_name "$n"; done
 step1() { grep -m1 -E '^1\. ' "$EC"; }
 step1_covers_template() { local l f d; l=$(step1); for f in $(cd "$T" && find . -type f -not -path './.claude/*' | sed 's|^\./||'); do d="$f"; local ok=0; while [ "$d" != . ]; do case "$l" in *"$d"*) ok=1; break;; esac; d=$(dirname "$d"); [ "$d" = . ] || d="$d/"; d="${d%/}"; done; [ $ok = 1 ] || { echo "step 1 misses $f"; return 1; }; done; }
 check "existing-code step 1 names or covers every non-.claude template file" step1_covers_template
-check "existing-code step 1 uses the manifest and reports changed files as open questions" has_all "$EC" '.claude/harness-base/manifest.sha256' 'rust-toolchain.toml' '.gitignore' 'open question' 
-check "existing-code exempts .dev.vars.example and lists the new secret names" has_all "$EC" '.dev.vars.example' '.env.keys' '.env.prod' 'secrets.*.json' '.cargo/credentials' '.pgpass' '.htpasswd' '.vault-token' 'id_dsa' '*.ppk' '*.kdbx' 'secrets/' '.secrets/'
+check "existing-code step 1 uses the manifest and reports changed files as open questions" has_all "$EC" '.claude/harness-base/manifest.sha256' 'rust-toolchain.toml' '.gitignore' 'one OPEN QUESTION' 
+check "existing-code says .dev.vars.* includes .dev.vars.example and lists the new secret names" has_all "$EC" '`.dev.vars.*` includes `.dev.vars.example`' 'client_secret*.json' 'token.json' 'Secrets*.toml' '.kube/' '.wrangler/' '.env.me' '.env.keys' '.env.prod' 'secrets.*.json' '.cargo/credentials' '.pgpass' '.htpasswd' '.vault-token' 'id_dsa' '*.ppk' '*.kdbx' 'secrets/' '.secrets/'
 check "existing-code regenerates when the owner is unsure" has_all "$EC" 'Did you run existing-code in an earlier session? If not, it will be regenerated.' 'regenerate'
 check "intent-interview says reused OPEN QUESTIONS and not run commands are unverified" has_all "$II" 'unverified' '`not run`' 'never be copied into plan.md as steps to run'
 check "both skills name the placeholder skeleton for plan.md" sh -c "grep -qF 'only the shipped placeholder text, the (example) row and unticked boxes' '$EC' && grep -qF 'only the shipped placeholder text, the (example) row and unticked boxes' '$II'"
-check "README lists the extra denied secret names" has_all "$ROOT/README.md" '.env.keys' 'secrets.json'
+check "README lists the extra denied secret names" has_all "$ROOT/README.md" '.env.keys' 'secrets.json' '.dev.vars.*'
+
+# D3 turn 5 fixes.
+check "existing-code step 1 ignores harness-base, .claude/ without a manifest and .harness-backup/, trusts only shipped paths" has_all "$EC" '.claude/harness-base/' 'If the manifest is missing, ignore all of `.claude/`' '.harness-backup/' 'Do not try to detect edits to harness files' 'one OPEN QUESTION asking whether the owner changed any of them' 'only for paths under'
+check "existing-code lists .dev.vars.example under Not read" has_all "$EC" 'list it under `## Not read`'
+check "intent-interview drops an unconfirmed existing-code.md and widens the unverified rule" has_all "$II" 'do not use it and offer `existing-code` to regenerate it' 'anything in existing-code.md'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
