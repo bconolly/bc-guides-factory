@@ -1,5 +1,5 @@
 # Decision cards
-Use a card for every owner question in step 5 (deferred rows, flaky tests, reviewer misses, eval rows). Plain text, readable in a terminal. Group rows by theme, one card per group, never one line per id.
+Use a card for every owner question in step 5 (deferred rows, flaky tests, reviewer misses, eval rows) and for the fix-round cap in step 4 or step 6. Plain text, readable in a terminal. Group rows by theme, one card per group, never one line per id.
 ```
 [1 of 3] Signals, restore, panic   -> PLAN in T6.2   (7 rows)
 Why:      <one sentence: what these rows have in common, in the owner's terms>
@@ -12,4 +12,4 @@ Answer:   plan / drop / discuss
 - Write Why, Benefit and If skipped from the recorded finding text. If the text does not support a benefit, write `unknown` there. Never invent a benefit.
 - A drop card names what covers the row (a commit, a check, an accepted row). A drop with no named cover is shown as `discuss`.
 - Flaky-test cards say plainly that the test will be deleted.
-
+- Fix-round cap card: Why = the failures by round, Rows = the fix task ids, Answer = one more round / accept (judge only) / stop. Offer accept only for a judge FAIL.
