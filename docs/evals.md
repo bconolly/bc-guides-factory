@@ -74,4 +74,4 @@ These check the harness in `template/`. BC approved the first seven on 24/11/202
 | 27/11/2026 | RustTest | S4 | No unknown reaches the developer | not shown | No unknown was reported in S4's plan rows |
 | 27/11/2026 | RustTest | S4 | Acceptance criteria (AC-18 screenshot) | fail, repeated | No real-app screenshot for S4, because the sandbox blocked the terminal capture. Missing in S1 to S4 |
 | 27/11/2026 | bc-guides-factory | Decision cards (PR 49) | Owner questions in step 5 name why and benefit per group | not yet shown | `tests/template_test.sh` checks the card rules text only. Needs a real slice-end run, then check the owner can answer from the cards without opening deferred.md |
-| 29/11/2026 | bc-guides-factory | AI-DLC A2 | Verdict matches the code | pass, static only | `tests/template_test.sh`. Not run in a real session. Wording only proposed, BC confirms |
+| 29/11/2026 | bc-guides-factory | AI-DLC A2 | Verdict matches the code | pass, static only | `tests/template_test.sh`. Not run in a real session. Wording confirmed by BC 29/11/2026 |
