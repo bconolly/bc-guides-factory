@@ -20,7 +20,7 @@ from . import config
 from .chunking import Chunk, chunk_code, token_estimate
 from .db import connect
 from .embed import embed_documents
-from .learnings import id_prefix, load_learnings
+from .learnings import id_prefix, load_learnings, project_name
 from .library import Entry, load_library
 
 
@@ -40,8 +40,9 @@ def ingest(root: Path, force: bool = False, prune: bool = False) -> dict:
 
 def ingest_learnings(project_dir: Path, project: str | None = None, force: bool = False, prune: bool = False) -> dict:
     """One-way copy of the project's learnings.md into the RAG. Reads the file, never writes it."""
-    entries = load_learnings(project_dir, project)  # raises on a missing or unsafe file, before any prune
-    prefix = id_prefix(project or project_dir.resolve().name)
+    name = project_name(project_dir, project)
+    entries = load_learnings(project_dir, name)  # raises on a missing or unsafe file, before any prune
+    prefix = id_prefix(name)
     stmt = ("DELETE FROM entries WHERE kind = 'learning' AND starts_with(id, %s) AND NOT (id = ANY(%s))", (prefix,))
     return _sync(entries, force, stmt if prune else None, migrate=True)
 

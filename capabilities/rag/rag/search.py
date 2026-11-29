@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, field
 from . import config
 from .db import connect
 from .embed import embed_query
+from .learnings import project_slug
 
 RRF_K = 60          # standard RRF constant
 CANDIDATES = 20     # top-N from each retriever before fusion
@@ -88,8 +89,8 @@ def search(query: str, k: int = 3, lang: str | None = None, kind: str | None = N
         where.append("e.kind = %(kind)s"); params["kind"] = kind
     if framework:
         where.append("%(fw)s = ANY(e.framework)"); params["fw"] = framework
-    if project:  # learnings only carry a project, in deps
-        where.append("e.deps->>'project' = %(project)s"); params["project"] = project
+    if project:  # only learnings carry a project, in deps
+        where.append("e.kind = 'learning' AND e.deps->>'project' = %(project)s"); params["project"] = project_slug(project)
     filt = " AND ".join(where)
     use_vec, use_text = mode in ("hybrid", "vector"), mode in ("hybrid", "text")
     params |= {"n": CANDIDATES, "rrf": RRF_K,
