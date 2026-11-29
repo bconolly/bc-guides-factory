@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Runs each Rust library entry's own tests; on pass, records today's date in library/verified.json.
+# Lints (clippy -D warnings), then runs each Rust library entry's own tests; on pass, records today's date in library/verified.json.
+# A clippy failure stops the run before anything is stamped and exits non-zero. Clippy covers the whole
+# harness, so one lint-failing entry blocks stamping for every Rust entry until it is fixed.
 # Needs: cargo, and DATABASE_URL for rust-sqlx-query-as-repo (any Postgres where the user can CREATE DATABASE).
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -13,7 +15,7 @@ for p in mods:
 Path("src/lib.rs").write_text("\n".join(lines) + "\n")
 PY
 cargo build --tests -q || exit 1
-cargo clippy --tests -q -- -D warnings || echo "clippy reported issues (entries still verified on tests only)"
+cargo clippy --tests -q -- -D warnings || { echo "FAIL: clippy reported issues; nothing stamped (see above)" >&2; exit 1; }
 pass=(); fail=()
 for f in "$ROOT"/library/rust/*.rs; do
   id=$(basename "$f" .rs); mod=${id//-/_}
