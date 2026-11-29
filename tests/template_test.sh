@@ -348,4 +348,12 @@ check "build-slice step 5 uses decision cards for deferred rows, flaky tests and
 check "both reviewers print a HEAD: line from git rev-parse HEAD (A2)" has_all_in "$A/code-reviewer.md" "$A/security-reviewer.md" 'HEAD: <sha>' 'git rev-parse HEAD' '40 hex'
 check "build-slice stores head: <sha> in the reviewed row and requires both HEAD lines equal (A2)" has_all "$bs" '| reviewed | 1 | base: <sha>, head: <sha>, code: CHANGES, sec: PASS |' 'Both `HEAD:` lines must be equal' 'exactly 40 hex'
 check "build-slice checks the diff since head names only progress.md and deferred.md before done (A2)" has_all "$bs" 'git diff --name-only <head>..HEAD' 'only `docs/plan/progress.md` and `docs/plan/deferred.md`' 'back to `building`'
+
+# A1 (AI-DLC review): approval covers the plan as it stands. Tick first, then hash, so the stored hash matches the final plan.md.
+pa="$T/.claude/skills/plan-approval/SKILL.md"
+plan_approval_ticks_before_hashing() { local l t h; l=$(grep -F 'On a yes in the conversation' "$pa") || return 1; t=${l%%tick \"Plan approved\"*}; h=${l%%git hash-object*}; [ "$t" != "$l" ] && [ "$h" != "$l" ] && [ ${#t} -lt ${#h} ]; }
+check "A1 plan-approval step 6 ticks Plan approved before the marker command hashes plan.md" plan_approval_ticks_before_hashing
+check "A1 plan-approval never edits plan.md after the hash is written" has_all "$pa" 'The hash must be taken after the last edit to `plan.md`'
+check "A1 build-slice step 1 compares the plan hash with line 2 of APPROVED and stops on a mismatch" has_all "$bs" 'git hash-object docs/plan/plan.md' 'line 2 of `docs/plan/APPROVED`' 'stop and ask the owner to approve again' 'Never write or fix the marker'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

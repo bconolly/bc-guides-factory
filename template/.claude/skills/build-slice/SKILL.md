@@ -21,7 +21,7 @@ When the main session needs facts from a long document (a spec, a PDF, a long pl
 | `accepted` | `judged-fail` | The owner's message, as a `msg: "` quote. |
 
 ## Steps
-1. Check that `docs/plan/APPROVED` exists. Stop and say so if it does not. Create `docs/plan/deferred.md` from the template if it is missing. Check that `<task id>` and `<slice id>` match `^[A-Za-z0-9._-]+$` before they go into a command.
+1. Check that `docs/plan/APPROVED` exists. Stop and say so if it does not. Then run `git hash-object docs/plan/plan.md` and compare it with line 2 of `docs/plan/APPROVED`. On a mismatch, or if line 2 is missing, stop and ask the owner to approve again (the owner re-runs `plan-approval`). Never write or fix the marker yourself. Create `docs/plan/deferred.md` from the template if it is missing. Check that `<task id>` and `<slice id>` match `^[A-Za-z0-9._-]+$` before they go into a command.
    - At the start of a session, stop and ask the owner to confirm the record if a row is left `building` without its report here, or if `progress.md` or `deferred.md` already hold any `owner accepted`, `accepted with open criteria` or `dropped by owner` entry. Do not continue on your own.
    - Show the owner a summary: the `building` row, `git log --stat <base>..HEAD`, the rows of `docs/plan/progress.md` and `docs/plan/deferred.md`, and the ids and quotes of every acceptance and `dropped by owner` entry.
    - `<base>` is the `base: <sha>` from the row. Check that it is exactly 40 hex characters before the first command that uses it. If the row has no `base:` or it is not 40 hex, stop and tell the owner. Never substitute HEAD or another ref.
