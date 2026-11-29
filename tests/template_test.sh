@@ -378,12 +378,15 @@ check "D1 bugfix repro quotes sit on their own lines below the table, never in a
 bugfix_step6_split() { local n; n=$(grep -cE '^   - (Automated|Manual) route: ' "$bf"); [ "$n" -eq 2 ] && ! grep -E '^6\. ' "$bf" | grep -qF 'Manual route'; }
 check "D1 bugfix step 6 is split into an automated and a manual sub-bullet" bugfix_step6_split
 check "D1 bugfix step 9 notes the removed task and bars resuming its building row" has_all "$bf" 'add a note line below the table' 'FIX-<n> removed by owner' 'must not be resumed'
-check "D1 build-slice session-start stop lists a removed by owner line below the table" has_all "$bs" 'or if a `<task id> removed by owner` line is below the table' 'never resume that row'
-check "D1 build-slice resume bullet excludes a removed row" has_all "$bs" 'unless a `<task id> removed by owner` line is below the table'
-check "D1 build-slice step 4 excepts a building row with a removed by owner note" has_all "$bs" 'except a row with a `removed by owner` note, which is never finished'
+check "D1 build-slice session-start stop needs the exact quoted removal line at the start of a line, task id first" has_all "$bs" 'or if a line below the table starts with `<task id> removed by owner: "` (task id first, exact quoted form, at the start of a line' 'never resume that row'
+check "D1 build-slice resume bullet excludes only a quoted removal line" has_all "$bs" 'unless a line below the table starts with `<task id> removed by owner: "`'
+check "D1 build-slice summary lists every removal note with its quote and the owner reconfirms them" has_all "$bs" 'and removal note entry' 'reconfirms every acceptance and `dropped by owner` row, and every removal note'
+check "D1 build-slice step 4 excepts only a row whose quoted note the owner gave or reconfirmed this session" has_all "$bs" 'except a row whose quoted `<task id> removed by owner: "` note the owner gave or reconfirmed in this session, which is never finished; otherwise stop and ask the owner'
+check "D1 build-slice done-when excepts an owner-confirmed removed row" has_all "$bs" 'Every task row is `done`, except an owner-confirmed removed row'
 check "D1 bugfix step 8 owner revert also writes the step 9 note" has_all "$bf" 'the owner-revert branch also writes the step 9 note'
 check "D1 bugfix step 4 picks FIX id unused in plan, progress or removed lines" has_all "$bf" 'the next `FIX-<n>` not used in `plan.md`, `progress.md` or any `removed by owner` line'
 check "D1 bugfix step 7 repro quote is one line without newlines or a leading pipe" has_all "$bf" 'on one line, with newlines and any leading `|` removed'
+check "D1 bugfix step 9 note goes on one line as in step 7" has_all "$bf" 'add a note line below the table in `progress.md`, on one line, '
 check "D1 bugfix step 9 note carries the owner's words without the msg prefix" has_all "$bf" '`FIX-<n> removed by owner: "<owner'"'"'s words>"`'
 bugfix_line_limits() { local f; for f in "$T"/.claude/skills/*/SKILL.md; do case "$f" in */security-audit/*) continue;; esac; [ "$(wc -l < "$f")" -le 60 ] || return 1; done; }
 check "D1 every SKILL.md is 60 lines or fewer" bugfix_line_limits
