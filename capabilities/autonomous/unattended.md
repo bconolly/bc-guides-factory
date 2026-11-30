@@ -1,4 +1,4 @@
-# Unattended mode for build-slice (rules sent in the prompt)
+# Unattended mode for build-slice
 
 The runner `run.sh` puts this text in the prompt, after the first line `UNATTENDED RUN`. It applies only when the whole first line of the prompt that started the session is exactly `UNATTENDED RUN` (case-sensitive, no leading space). Without that line none of it applies and the `build-slice` skill runs exactly as written. This file lives outside `.claude/`, so `install.sh --upgrade` never touches it. This file adds earlier stops and changes step 5 and step 6 in three named ways: the judge always runs, a judge `VERDICT: FAIL` starts a fix round within the cap instead of asking, and owner questions go to `docs/plan/gate2.md` instead of cards. It never adds a permission and never records an owner decision.
 
