@@ -3,7 +3,7 @@
 # Rows look like: | <id> | <state> | <turn> | <cell> |  (header, separator and other lines are skipped).
 # Task rows: state is building, built, reviewed or done. Turn is 0 to 3, or 4 with an owner quote (msg: ").
 #   The cell holds base: <40 hex>. A done row has code: PASS and sec: PASS, or owner accepted plus msg: ".
-# Slice rows (first cell starts with "slice "): judged-fail, or accepted* with msg: ". A judged-fail row needs
+# Slice rows (first cell starts with "slice "): judged-fail, or any accepted* (the accepted walking skeleton form is strict), with msg: ". A judged-fail row needs
 #   a LATER <slice>-fix<n> task row or a later accepted row for the same slice.
 # Monotonic checks use the sidecar docs/plan/.progress-seen (first line: # <git branch or nogit>, then lines
 #   <id> <state> <turn>), written only after a clean check. A different branch key skips these checks and
@@ -64,9 +64,11 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
       sid = first; sub(/^[ \t]*slice[ \t]+/, "", sid); sub(/[ \t].*$/, "", sid); sid = clean(sid)
       st = tolower($3); gsub(/^[ \t`*]+/, "", st)
       msg = ($0 ~ /msg: "/)
+      w = st; gsub(/[-_*` \t]+/, " ", w); sub(/^ +/, "", w)
       if (st ~ /^accepted/) {
         if (!msg) add("slice " sid " acceptance needs an owner quote")
-        delete pend[sid]
+        if (w ~ /^accepted walking/) { if (w !~ /^accepted walking skeleton( |$)/) add("slice " sid " has an unknown state") }
+        else delete pend[sid]   # the walking skeleton form does not clear judged-fail
       } else if (st ~ /^judged-fail/) pend[sid] = 1
       else add("slice " sid " has an unknown state")
       next
