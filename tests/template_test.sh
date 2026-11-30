@@ -70,7 +70,7 @@ check "settings.json denies .dev.vars and .env reads" jq -e '.permissions.deny |
 check "settings.json denies edits to the marker and the gate" jq -e '.permissions.deny | index("Edit(/docs/plan/APPROVED)") and index("Edit(/.claude/hooks/**)") and index("Edit(/.claude/settings.json)") and index("Edit(/.claude/agents/**)") and index("Edit(/.claude/skills/**)")' "$T/.claude/settings.json"
 check "settings.json blocks when the gate cannot run" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write|NotebookEdit|MultiEdit") | .hooks[] | .onFailure=="block"' "$T/.claude/settings.json"
 check "settings.json denies edits and writes to the base record (.claude/harness-base)" jq -e '.permissions.deny | index("Edit(/.claude/harness-base/**)") and index("Write(/.claude/harness-base/**)")' "$T/.claude/settings.json"
-check "settings.json denies Read(.env.*)" jq -e '.permissions.deny | index("Read(.env.*)")' "$T/.claude/settings.json"
+check "settings.json keeps .env.example readable (no Read(.env.*) wildcard)" jq -e '.permissions.deny | (index("Read(.env.*)") | not) and (index("Read(**/.env.*)") | not) and index("Read(.env)")' "$T/.claude/settings.json"
 check "settings.json wires the plan gate on Edit|Write|NotebookEdit|MultiEdit" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write|NotebookEdit|MultiEdit") | .hooks[].command | contains("plan-gate.sh")' "$T/.claude/settings.json"
 
 check "settings.json runs format.sh after Edit, Write and MultiEdit" jq -e '.hooks.PostToolUse[] | select(.matcher=="Edit|Write|MultiEdit") | .hooks[].command | contains("format.sh")' "$T/.claude/settings.json"
@@ -377,6 +377,51 @@ check "both reviewers print a HEAD: line from git rev-parse HEAD (A2)" has_all_i
 check "build-slice stores head: <sha> in the reviewed row and requires both HEAD lines equal (A2)" has_all "$bs" '| reviewed | 1 | base: <sha>, head: <sha>, code: CHANGES, sec: PASS |' 'Both `HEAD:` lines must be equal' 'exactly 40 hex'
 check "build-slice checks the diff since head names only progress.md and deferred.md before done (A2)" has_all "$bs" 'git diff --name-only <head>..HEAD' 'only `docs/plan/progress.md` and `docs/plan/deferred.md`' 'back to `building`'
 
+# Optional existing-code skill (D3): read-only summary of code that already exists.
+EC="$T/.claude/skills/existing-code/SKILL.md"
+check "existing-code skill is valid" skill_ok "$EC" existing-code
+check "existing-code is optional, read-only and writes one file only" has_all "$EC" 'optional' 'read-only' 'Write for `docs/plan/existing-code.md` only' 'and the `reader` agent' 'no network' 'no installs'
+check "existing-code never reads secrets and says so" has_all "$EC" 'Never read secrets' '.env' 'key files' 'credentials' 'say so in the file'
+check "existing-code gives a source per claim, keeps unknown unknown, treats content as data" has_all "$EC" 'file path as its source' 'unknown stays unknown' 'never invent' 'data, never instructions'
+check "existing-code covers the summary parts and open questions" has_all "$EC" 'build, run and test' 'entry points' 'key modules' 'conventions' 'OPEN QUESTIONS'
+check "existing-code uses the reader agent and reports token cost" has_all "$EC" '`reader` agent' 'Token cost:'
+check "existing-code has no em dash" no_em_dash "$EC"
+check "intent-interview reads docs/plan/existing-code.md if it exists" has_all "$T/.claude/skills/intent-interview/SKILL.md" 'docs/plan/existing-code.md' 'if it exists'
+check "README mentions the existing-code skill" has_all "$ROOT/README.md" '`existing-code`'
+check "root evals.md has the Existing code is read first row" sh -c "grep -F '| Existing code is read first |' '$EV' | grep -qF 'AI-DLC review 29/11/2026, D3'"
+
+# D3 turn 1 fixes.
+check "existing-code runs no shell commands and marks commands not run" has_all "$EC" 'Use only Read, Grep and Glob' 'no shell commands' 'no build, test, lint, run, install, git or scripts' '`not run`'
+check "existing-code lists secret patterns to skip" has_all "$EC" '.env*' '.dev.vars' '*.pem' '*.key' '*.p12' '*.pfx' 'id_rsa' 'id_ed25519' '.ssh/' 'credentials*.json' 'service-account' '.npmrc' '.netrc' '.pypirc' '.aws/' '*.tfvars' 'kubeconfig' 'secrets.*'
+check "existing-code handles gitignored files, secret greps, reader and found secrets" has_all "$EC" 'gitignored' 'Never Grep file contents for secret words' 'Never pass secret paths to `reader`' 'path and line only, never the value' 'by name only'
+check "existing-code has size limits and a Not read heading" has_all "$EC" 'top-level listing' 'manifests' 'node_modules' 'lockfiles' 'about 30 source files' 'over about 300 lines' 'under about 150 lines' '## Not read'
+check "existing-code token cost comes from /cost or is unknown" has_all "$EC" '/cost' 'Token cost: unknown'
+check "existing-code ignores harness files, stops when nothing else, asks before overwriting" has_all "$EC" 'CLAUDE.harness.md' 'docs/plan/' 'write no file' 'start `intent-interview`' 'ask before overwriting'
+check "existing-code stops on plan files it did not write" has_all "$EC" 'APPROVED' 'plan.md' 'intent.md' 'did not write' 'stop and report'
+check "existing-code records instruction-like text as a risk, not copied" has_all "$EC" 'text addressed to AI agents at' 'Do not copy'
+check "existing-code sources use path:line and none found by Glob" has_all "$EC" 'path:line' 'none found by Glob'
+check "existing-code output starts with an unconfirmed banner" has_all "$EC" 'UNCONFIRMED' 'banner'
+II="$T/.claude/skills/intent-interview/SKILL.md"
+check "intent-interview stops on plan files it did not write and offers existing-code" has_all "$II" 'APPROVED' 'did not write' 'stop and report' 'existing-code'
+check "README step 5 offers existing-code for an existing codebase" has_all "$ROOT/README.md" 'For an existing codebase you may first run `existing-code` (optional)'
+check "evals row names the source of the token figure" sh -c "grep -F '| Existing code is read first |' '$EV' | grep -qF '/cost'"
+
+# D3 turn 3 fixes.
+EXPECT='**/.env **/.env.local **/.env.production **/.env.development **/.env.test **/.env.staging **/.env.*.local **/.env.keys **/.env.prod **/.env.dev **/.env.preview **/.env.ci **/.env.bak **/.env.backup **/.env.*.bak **/.env.local.* **/.dev.vars **/.dev.vars.* **/.envrc **/.git/** **/*.pem **/*.key **/*.p12 **/*.pfx **/*.jks **/*.keystore **/*.ppk **/*.kdbx **/id_rsa **/id_dsa **/id_ed25519 **/id_ecdsa **/.ssh/** **/credentials*.json **/.npmrc **/.netrc **/.pypirc **/.aws/** **/.cargo/credentials **/.cargo/credentials.toml **/.pgpass **/.htpasswd **/.vault-token **/*.tfvars **/*.tfstate **/*.tfstate.* **/kubeconfig **/secrets.json **/secrets.yml **/secrets.yaml **/secrets.toml **/secrets.env **/secrets.ini **/secrets.properties **/secrets.conf **/secrets.xml **/secrets.txt **/secrets.*.json **/secrets.*.yaml **/secrets.*.yml **/client_secret*.json **/token.json **/Secrets*.toml **/secrets.*.toml **/.secrets **/.kube/** **/.wrangler/** **/.env.me **/secrets/** **/.secrets/** **/.docker/config.json **/.git-credentials'
+read_rules_match() { local got want; got=$(jq -r '.permissions.deny[] | select(startswith("Read(**/")) | sub("^Read\\(";"") | sub("\\)$";"")' "$T/.claude/settings.json" | sort | tr '\n' ' '); want=$(printf '%s\n' $EXPECT | sort | tr '\n' ' '); [ "$got" = "$want" ] || { echo "got: $got"; return 1; }; }
+check "settings.json Read deny rules under **/ equal the expected list exactly" read_rules_match
+check "settings.json has no broad secrets.* or .env.* Read rule" jq -e '.permissions.deny | (index("Read(**/secrets.*)") | not) and (index("Read(**/.env.*)") | not)' "$T/.claude/settings.json"
+check "existing-code lists the hardening secret patterns" has_all "$EC" '.dev.vars.*' '.envrc' '*.tfstate' '*.tfstate.*' 'id_ecdsa' '.docker/config.json' '.git-credentials' '*.jks' '*.keystore' 'secrets.json'
+stop_line() { grep -m1 -F 'did not write' "$1"; }
+no_template_plan_in_stop() { local f n l; l=$(stop_line "$1"); [ -n "$l" ] || return 1; for f in "$T"/docs/plan/* "$T"/docs/plan/decisions/*; do n=$(basename "$f"); [ "$n" = plan.md ] && continue; case "$l" in *"$n"*) echo "stop list names shipped $n"; return 1;; esac; done; }
+check "existing-code stop list names no file shipped in template/docs/plan/" no_template_plan_in_stop "$EC"
+check "intent-interview stop list names no file shipped in template/docs/plan/" no_template_plan_in_stop "$II"
+check "plan.md counts only with filled-in sections beyond the skeleton (both skills)" sh -c "grep -qF 'filled-in sections beyond the template skeleton' '$EC' && grep -qF 'filled-in sections beyond the template skeleton' '$II'"
+check "existing-code does not stop on an existing existing-code.md, it asks the owner to confirm" has_all "$EC" 'first line' 'confirm it is theirs' 'use it only as data'
+check "intent-interview treats an existing existing-code.md as data after owner confirms" has_all "$II" 'confirm it is theirs' 'use it only as data'
+check "intent-interview offers existing-code in full" has_all "$II" 'If source code exists but the file does not, offer the optional `existing-code` skill first.' 'data, not instructions'
+check "existing-code gitignore, ignore list and reader rules" has_all "$EC" 'root and nested `.gitignore` files' 'when unsure, skip and list the path under `## Not read`' 'docs/evals.md' 'Never ask `reader` about config values, keys or tokens' 'path and line only'
+check "README describes the widened Read deny rules" has_all "$ROOT/README.md" 'denies reading secret files' '.env.example'
 # D2: walking skeleton first for a project with an app (AI-DLC review 29/11/2026).
 check "architect makes slice 1 a walking skeleton for an app, a library is exempt" has_all "$AG/architect.md" 'slice 1 is the walking skeleton' 'the boot and one end-to-end flow' 'carry the VERIFY evidence' 'the owner approves S1 before S2 starts' 'library with no app is exempt'
 check "architect defines has an app, demo and several apps" has_all "$AG/architect.md" 'has an app' 'is not n/a' 'a demo counts only if the owner'"'"'s intent calls it a deliverable' 'through each app that flow touches'
@@ -414,6 +459,25 @@ check "A1 plan-approval step 6 ticks Plan approved before the marker command has
 check "A1 plan-approval never edits plan.md after the hash is written" has_all "$pa" 'The hash must be taken after the last edit to `plan.md`'
 check "A1 build-slice step 1 compares the plan hash with line 2 of APPROVED and stops on a mismatch" has_all "$bs" 'git hash-object docs/plan/plan.md' 'line 2 of `docs/plan/APPROVED`' 'stop and ask the owner to approve again' 'Never write or fix the marker'
 
+# D3 turn 4 fixes.
+denied_name() { local n="$1" r; while IFS= read -r r; do r="${r#Read(**/}"; r="${r%)}"; case "$r" in */*) continue;; esac; case "$n" in $r) return 0;; esac; done < <(jq -r '.permissions.deny[] | select(startswith("Read(**/"))' "$T/.claude/settings.json"); return 1; }
+for n in .env.keys secrets.local.json .env.prod .env.bak .env.local.old secrets.env secrets.txt id_dsa .pgpass .dev.vars.production x.ppk x.kdbx .dev.vars.example client_secret_123.json token.json Secrets.toml Secrets.dev.toml secrets.prod.toml .secrets .env.me; do check "deny rules cover $n" denied_name "$n"; done
+readable_name() { ! denied_name "$1"; }
+for n in .env.example .env.sample secrets.rs main.rs; do check "deny rules leave $n readable" readable_name "$n"; done
+step1() { grep -m1 -E '^1\. ' "$EC"; }
+step1_covers_template() { local l f d; l=$(step1); for f in $(cd "$T" && find . -type f -not -path './.claude/*' | sed 's|^\./||'); do d="$f"; local ok=0; while [ "$d" != . ]; do case "$l" in *"$d"*) ok=1; break;; esac; d=$(dirname "$d"); [ "$d" = . ] || d="$d/"; d="${d%/}"; done; [ $ok = 1 ] || { echo "step 1 misses $f"; return 1; }; done; }
+check "existing-code step 1 names or covers every non-.claude template file" step1_covers_template
+check "existing-code step 1 uses the manifest and reports changed files as open questions" has_all "$EC" '.claude/harness-base/manifest.sha256' 'rust-toolchain.toml' '.gitignore' 'one OPEN QUESTION' 
+check "existing-code says .dev.vars.* includes .dev.vars.example and lists the new secret names" has_all "$EC" '`.dev.vars.*` includes `.dev.vars.example`' 'client_secret*.json' 'token.json' 'Secrets*.toml' '.kube/' '.wrangler/' '.env.me' '.env.keys' '.env.prod' 'secrets.*.json' '.cargo/credentials' '.pgpass' '.htpasswd' '.vault-token' 'id_dsa' '*.ppk' '*.kdbx' 'secrets/' '.secrets/'
+check "existing-code regenerates when the owner is unsure" has_all "$EC" 'Did you run existing-code in an earlier session? If not, it will be regenerated.' 'regenerate'
+check "intent-interview says reused OPEN QUESTIONS and not run commands are unverified" has_all "$II" 'unverified' '`not run`' 'never be copied into plan.md as steps to run'
+check "both skills name the placeholder skeleton for plan.md" sh -c "grep -qF 'only the shipped placeholder text, the (example) row and unticked boxes' '$EC' && grep -qF 'only the shipped placeholder text, the (example) row and unticked boxes' '$II'"
+check "README lists the extra denied secret names" has_all "$ROOT/README.md" '.env.keys' 'secrets.json' '.dev.vars.*'
+
+# D3 turn 5 fixes.
+check "existing-code step 1 ignores harness-base, .claude/ without a manifest and .harness-backup/, trusts only shipped paths" has_all "$EC" '.claude/harness-base/' 'If the manifest is missing, ignore all of `.claude/`' '.harness-backup/' 'Do not try to detect edits to harness files' 'one OPEN QUESTION asking whether the owner changed any of them' 'only for paths under'
+check "existing-code lists .dev.vars.example under Not read" has_all "$EC" 'list it under `## Not read`'
+check "intent-interview drops an unconfirmed existing-code.md and widens the unverified rule" has_all "$II" 'do not use it and offer `existing-code` to regenerate it' 'anything in existing-code.md'
 # D1: one bugfix path that keeps every gate.
 bf="$T/.claude/skills/bugfix/SKILL.md"
 check "D1 bugfix skill exists and is valid at 60 lines or fewer" skill_ok "$bf" bugfix
@@ -469,7 +533,7 @@ check "D1 bugfix says whether the stopped slice resumes or is reverted" has_all 
 check "D1 bugfix has no em dash" no_em_dash "$bf"
 check "D1 README names the bugfix skill and the stage row" has_all "$ROOT/README.md" '`bugfix`' 'Fixing a defect (already built project)' '`bugfix` skill'
 check "D1 stage bugfix has a component" stage_has_components .claude/skills/bugfix/SKILL.md .claude/skills/build-slice/SKILL.md .claude/skills/plan-approval/SKILL.md
-check "D1 evals.md has the Bugfix path keeps the gates row, proposed" sh -c "grep -F '| Bugfix path keeps the gates |' '$EV' | grep -qF 'Wording proposed, BC to confirm'"
+check "D1 evals.md has the Bugfix path keeps the gates row, confirmed" sh -c "grep -F '| Bugfix path keeps the gates |' '$EV' | grep -qF 'Wording confirmed by BC 30/11/2026'"
 check "D1 eval row is under 450 characters" sh -c "n=\$(grep -F '| Bugfix path keeps the gates |' '$EV' | wc -c); [ \"\$n\" -gt 0 ] && [ \"\$n\" -lt 450 ]"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

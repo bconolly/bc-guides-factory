@@ -30,10 +30,10 @@ docs/plan-gate.md            Plan gate limits
 template/                    What the installer copies into a project
   CLAUDE.md                  The harness rules (always, never, agents)
   .claude/agents/            developer, code-reviewer, security-reviewer, judge, designer, architect, reader
-  .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice, bugfix, steward
+  .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice, bugfix, steward, existing-code (optional)
   .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
   .claude/hooks/             plan-gate.sh, format.sh, review-check.sh, progress-check.sh
-  .claude/settings.json      Wires the hooks and denies reading .env and .dev.vars
+  .claude/settings.json      Wires the hooks and denies reading secret files (.env, .dev.vars, keys, .git)
   .github/                   ci.yml (Rust backend plus web front end, SBOMs, npm audit) and check-commit-size.sh
   docs/plan/                 plan.md (with the planning gate checklist) and security.md (including the STRIDE table)
   docs/evals.md              Basic evals for your project, one row per approved learning
@@ -52,7 +52,7 @@ docs/brand/                  The Armature header image (the BC Guides logo is in
    - Windows (PowerShell): `path\to\bc-guides-factory\install.ps1` (or `install.ps1 -Target path\to\project`). If PowerShell blocks the script, run `powershell -ExecutionPolicy Bypass -File path\to\bc-guides-factory\install.ps1` for that one run.
 3. The installer copies `template/` in without overwriting anything and asks for the project name, purpose, stack, test and lint commands and deploy target. It records the answers in a `## Project` section of `CLAUDE.md`. An existing `CLAUDE.md` is kept and the template is saved as `CLAUDE.harness.md`. To answer the questions again, use `--reconfigure` (`-Reconfigure` on Windows).
 4. For a non-Rust stack it skips `rust-toolchain.toml` and `ci.yml`. Edit the "domain crate" rule in `CLAUDE.md`, and edit `ci.yml` (remove the `web` job if there is no front end).
-5. Start with the `intent-interview` skill. Do not ask for code yet.
+5. Start with the `intent-interview` skill. For an existing codebase you may first run `existing-code` (optional). Do not ask for code yet.
 
 In a git repo the installer offers to commit only the new files it wrote, in commits that fit the 400 line limit. `--commit` (`-Commit`) skips the question and `--no-commit` (`-NoCommit`) skips the step. It never uses `--no-verify`. The full rules for existing files, hooks and failures are in [docs/installer.md](docs/installer.md), which also has the manual copy steps.
 
@@ -115,7 +115,7 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 
 ## Plan gate
 
-`.claude/settings.json` runs `.claude/hooks/plan-gate.sh` before every `Edit` or `Write`. Until `docs/plan/APPROVED` exists it allows only plain ASCII file names under `docs/plan/` and refuses everything else, including `docs/evals.md`, `.github/` and `rust-toolchain.toml`. After approval it allows everything except the marker and `.claude/`, which are always refused, so you edit agents, skills, hooks and settings by hand. The `plan-approval` skill writes the marker with a Bash command, only after you say yes. The settings also deny reading `.env`, `.env.*` and `.dev.vars`. Do not work around the gate.
+`.claude/settings.json` runs `.claude/hooks/plan-gate.sh` before every `Edit` or `Write`. Until `docs/plan/APPROVED` exists it allows only plain ASCII file names under `docs/plan/` and refuses everything else, including `docs/evals.md`, `.github/` and `rust-toolchain.toml`. After approval it allows everything except the marker and `.claude/`, which are always refused, so you edit agents, skills, hooks and settings by hand. The `plan-approval` skill writes the marker with a Bash command, only after you say yes. The settings also deny reading secret files by name, such as `.env`, `.env.keys`, `.env.prod`, `.dev.vars` and `.dev.vars.*` (so `.dev.vars.example` too), `secrets.json`, keys and `.git/`. `.env.example`, `.env.sample` and source like `secrets.rs` stay readable. Do not work around the gate.
 
 It needs `jq` and, on Windows, Git for Windows. It is not a sandbox, and a Bash command can write past it. The full list of limits, including what was and was not tested, is in [docs/plan-gate.md](docs/plan-gate.md).
 
@@ -131,6 +131,7 @@ It needs `jq` and, on Windows, Git for Windows. It is not a sandbox, and a Bash 
 | TDD build | 7 | `tdd` skill (with `property-tests.md` and `mutation-and-coverage.md`), `developer` agent, `format.sh` hook |
 | Review, judge, three-turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `judge`, `review-check.sh` hook |
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
+| Existing code read first (optional) | n/a | `existing-code` skill, read-only, writes `docs/plan/existing-code.md` for the interview to read |
 | Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test, a one-row plan you approve, then `build-slice` with both reviewers |
 | After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
 
