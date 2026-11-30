@@ -52,8 +52,11 @@ def find_stale(entries: list[Entry], repo: Path) -> list[Stale]:
 
 
 def check_entries(entries: list[Entry], repo: Path) -> list[str]:
+    """The report lines for stdout. The reason for each stale entry goes to stderr."""
     checked = sum(1 for e in entries if e.source_quote)
     stale = find_stale(entries, repo)
+    for s in stale:
+        print(f"  {s.entry_id}: {s.reason}", file=sys.stderr)
     return [f"STALE: {s.entry_id}" for s in stale] + [f"{len(stale)} stale of {checked} checked"]
 
 
@@ -76,12 +79,9 @@ def main() -> int:
     if repo is None or not (repo / ".git").exists():
         print("skipped: set RAG_SOURCE_REPO to the source repo to check source quotes", file=sys.stderr)
         return 0
-    stale = find_stale(entries, repo)
-    for s in stale:
-        print(f"STALE: {s.entry_id}")
-        print(f"  {s.reason}", file=sys.stderr)
-    print(f"{len(stale)} stale of {sum(1 for e in entries if e.source_quote)} checked")
-    return 1 if stale and a.strict else 0
+    lines = check_entries(entries, repo)
+    print("\n".join(lines))
+    return 1 if len(lines) > 1 and a.strict else 0
 
 
 if __name__ == "__main__":

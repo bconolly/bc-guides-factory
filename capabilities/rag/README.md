@@ -114,7 +114,7 @@ Each entry is one file in `library/rust` or `library/react`. It starts with a he
 // source_quote: fn claim_job(id: JobId) -> Result<Job>
 ```
 
-- `source` is a path inside `RAG_SOURCE_REPO` (characters `A-Za-z0-9_./-`, no leading `/`, no `..`) and a sha of 7 to 40 hex characters, or the literal `HEAD`. `source_quote` needs a `source`, must be one line of at most 500 characters with no control characters, and is matched as a fixed string. A malformed value makes ingest and `verify.sh` fail with the file name.
+- `source` is a path inside `RAG_SOURCE_REPO` (characters `A-Za-z0-9_./-`, no leading `/`, no `..`) and a sha of 7 to 40 hex characters, or the literal `HEAD`. `source_quote` needs a `source`, must be one line of at most 200 characters with no control characters, and is matched as a fixed string. A malformed value makes ingest and `verify.sh` fail with the file name.
 - `scripts/stale-check.sh` runs `git show <sha>:<path>` in `RAG_SOURCE_REPO` and prints `STALE: <entry id>` for each entry whose quote is no longer in that file (or whose file or sha cannot be read), then a count. With `HEAD` it reads the committed file, not uncommitted edits. Entries without a quote are skipped, and with no `RAG_SOURCE_REPO` the check is skipped with a message.
 - **Stale is a flag only.** Nothing is edited, deleted or de-ranked, and `verify.sh` still passes. You decide whether to refresh the entry. `auto-update.sh` drafts record both fields from the commit they came from, and rejects a draft whose quote it cannot find.
 - Ingest stores them in the `source_ref` and `source_quote` columns (`sql/003_source_ref.sql`, applied automatically to an existing database).

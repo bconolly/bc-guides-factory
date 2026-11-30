@@ -498,7 +498,6 @@ check "check-owners works in a folder whose name has an equals sign" sh -c "(cd 
 check "check-owners uses no bash associative arrays" sh -c "! grep -q 'declare -A' '$CO'"
 
 
-echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
 
 
 # --- build-slice/check-quotes.sh (O2) and finding-stats.sh (O3), Open Code Review review 01/12/2026 ---
@@ -544,6 +543,11 @@ check "check-quotes exits 2 for a ref with an option in it" test "$(cqrc 'x' "--
 check "check-quotes exits 2 with no arguments" test "$(cqrc 'x')" = 2
 check "check-quotes is executable plain bash with no eval or network" sh -c "[ -x '$CQ' ] && head -1 '$CQ' | grep -q bash && ! grep -qE 'eval|curl|wget' '$CQ'"
 check "check-quotes only reads (no git write commands)" sh -c "! grep -qE 'git (commit|add|checkout|reset|push|fetch|clean|rm)' '$CQ'"
+check "check-quotes ignores lines that only say fixed or withdrawn" test "$(cq $'CR-1 | fixed\nSR-2 | withdrawn\nCR-3 | minor | src/a.rs:5 | `line 5 filler` | x | y')" = 'QUOTE-OK CR-3;QUOTES: 1 ok, 0 moved, 0 missing;|0'
+check "check-quotes ignores fixed and withdrawn lines when they are the only input" test "$(cq $'CR-12 | fixed\nSR-7 | withdrawn  ')" = 'QUOTES: 0 ok, 0 moved, 0 missing;|0'
+check "check-quotes still checks a fixed line that carries a location or other text" test "$(cq $'CR-1 | fixed | src/a.rs:5 | `invented code here` | x\nCR-2 | fixed because I said so')" = 'QUOTE-MISSING CR-1;QUOTE-MISSING CR-2;QUOTES: 0 ok, 0 moved, 2 missing;|1'
+check "check-quotes reads a line number with a leading zero as decimal" test "$(cq $'CR-1 | minor | src/a.rs:08 | `line 8 filler` | x | y\nCR-2 | minor | src/a.rs:09 | `line 10 filler` | x | y')" = 'QUOTE-OK CR-1;QUOTE-OK CR-2;QUOTES: 2 ok, 0 moved, 0 missing;|0'
+check "check-quotes reads 0000000000008 as line 8 too" test "$(cq 'CR-1 | minor | src/a.rs:0000000000008 | `line 8 filler` | x | y')" = 'QUOTE-OK CR-1;QUOTES: 1 ok, 0 moved, 0 missing;|0'
 
 # fs <file> [plan]: stdout of finding-stats.sh on a progress file, "|rc".
 fsr() { out=$(cd "$(dirname "$1")" && bash "$FS" "$1" 2>/dev/null); rc=$?; echo "$(echo "$out" | tr '\n' ';')|$rc"; }
@@ -572,3 +576,5 @@ check "finding-stats reads the default path docs/plan/progress.md" sh -c "mkdir 
 check "finding-stats exits 2 when the file is missing" sh -c "bash '$FS' '$Q/nope.md' >/dev/null 2>&1; [ \$? -eq 2 ]"
 check "finding-stats is executable plain bash with no eval or network and does not write" sh -c "[ -x '$FS' ] && head -1 '$FS' | grep -q bash && ! grep -qE 'eval|curl|wget|>>' '$FS'"
 rm -rf "$Q"
+
+echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

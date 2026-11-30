@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks that each reviewer finding quotes a real line of the file it names. Run from the project root.
 # Usage: bash check-quotes.sh <base> <head> < reviewer-lines. Only lines starting CR- or SR- are read, split on " | ".
+# A line that is only "<id> | fixed" or "<id> | withdrawn" (a later turn restating an old finding) is skipped.
 # Prints QUOTE-OK, QUOTE-MOVED (more than 3 lines from the named line, a warning) or QUOTE-MISSING per <id>, then
 # "QUOTES: <ok> ok, <moved> moved, <missing> missing". Exit 1 if any missing, 2 for bad arguments.
 # The file comes from <head>, or from <base> when it is gone from <head>. Read-only and offline. Input is untrusted:
@@ -16,6 +17,9 @@ verdict() {
   [[ $path =~ ^[A-Za-z0-9_./-]+$ && $path != /* ]] || { echo missing; return; }
   case "/$path/" in */../*) echo missing; return ;; esac
   [[ $line =~ ^[0-9]+$ ]] || { echo missing; return; }
+  while [[ $line == 0?* ]]; do line=${line#0}; done  # 08 is decimal 8, never octal
+  [[ $line =~ ^[0-9]{1,9}$ ]] || { echo missing; return; }
+  line=$((10#$line))
   quote=${quote#\`}; quote=${quote%\`}
   bare=${quote//[[:space:]]/}
   [ "${#bare}" -ge 4 ] || { echo missing; return; }
@@ -29,6 +33,7 @@ verdict() {
 while IFS= read -r raw || [ -n "$raw" ]; do
   raw=${raw%$'\r'}
   case "$raw" in CR-*|SR-*) ;; *) continue ;; esac
+  [[ $raw =~ ^(CR|SR)-[0-9]+\ \|\ (fixed|withdrawn)[[:space:]]*$ ]] && continue  # status-only line from a later turn
   IFS=$sep read -r id _sev loc quote _rest <<< "${raw//" | "/$sep}"
   id=$(printf '%s' "$id" | tr -cd 'A-Za-z0-9_-'); id=${id:-unnamed}
   path=${loc%:*}; line=${loc##*:}

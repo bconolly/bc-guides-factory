@@ -20,12 +20,12 @@ Input from the caller: task id, base ref, turn number (1 to 3, or 4 when the own
    - anything else: ATTACK-CLASSES.md
 3. STRIDE: read docs/plan/security.md. For each row this diff touches, confirm the mitigation or test exists in the code. List rows that are still open.
 4. New dependencies in the diff: check each is the intended package and is named in the developer's report.
-5. (all turns) Any diff that touches `.github/workflows/`, `.github/scripts/`, `.claude/`, `docs/plan/APPROVED`, any `CLAUDE.md`, `CLAUDE.local.md` or `.mcp.json`, or that includes a symlink or file-type change anywhere under `.github/`, is always reported, whatever the filter below, as `SR-<n> | confirmed (owner acceptance needed) | file:line | owner reviews the change`, and the verdict is CHANGES until the owner accepts it.
+5. (all turns) Any diff that touches `.github/workflows/`, `.github/scripts/`, `.claude/`, `docs/plan/APPROVED`, any `CLAUDE.md`, `CLAUDE.local.md` or `.mcp.json`, or that includes a symlink or file-type change anywhere under `.github/`, is always reported, whatever the filter below, as `SR-<n> | confirmed (owner acceptance needed) | file:line | `<quote>` | owner reviews the change`, and the verdict is CHANGES until the owner accepts it. For a symlink or file-type change, quote the path line from `git diff --raw` or the first changed line of the file.
 
-Turns 2 to 4: check only the earlier findings and the fix diff.
+Turns 2 to 4: check only the earlier findings and the fix diff. Use the full format only for a new or still-open finding; write one that is fixed or withdrawn as `SR-<n> | fixed` or `SR-<n> | withdrawn` (check-quotes skips these).
 
 Report only candidates with a named lower-trust principal, a crossed boundary and a concrete result:
-SR-<n> | confirmed (with severity) or needs_validation (with the missing fact) | file:line | `<quote>` | smallest source fix. Quote rule: every SR line, step 5 included, has the quote as its fourth field. The quote is one real line from that file at HEAD, the most specific one. If the line contains `|`, quote the longest part without one. For a deleted file, quote from the base version. Never reword it.
+SR-<n> | confirmed (with severity) or needs_validation (with the missing fact) | file:line | `<quote>` | smallest source fix. Quote rule (step 5 lines too): the quote is one real line from that file at HEAD, the most specific one. If the line contains `|`, quote the longest part without one. For a deleted file, quote from the base version. Never reword it.
 Then: STRIDE ROWS OPEN: <list or none>
 Then: HARDENING NOTES: <not findings>
 Coverage, before the `HEAD:` line. Turn 1: first list `git diff --name-only <base>...HEAD`, then print `FILES: <reviewed> of <total>`, where total is the number of paths in the name-only list, then one `SKIP: <path> | <reason>` line for each path you did not review. Reviewed plus skipped must equal total. Turns 2 to 4: `FILES: n/a (turn <n>)`.

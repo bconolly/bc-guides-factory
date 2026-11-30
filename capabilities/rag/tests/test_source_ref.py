@@ -1,12 +1,18 @@
 """Optional `source` / `source_quote` header fields, and the read-only stale check.
 No database or Ollama needed. The stale tests build a throwaway git repo.
 """
+import contextlib
+import io
+import os
+import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from rag.library import parse_entry
+from rag import stale
+from rag.library import MAX_QUOTE, load_library, parse_entry
 from rag.stale import check_entries, find_stale
 
 SHA = "a" * 40
@@ -86,6 +92,15 @@ class HeaderFields(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse("// source: a.rs@HEAD\n// source_quote: " + "x" * 501 + "\n")
 
+    def test_quote_limit_is_200_and_matches_the_auto_update_prompt(self):
+        parse("// source: a.rs@HEAD\n// source_quote: " + "x" * 200 + "\n")
+        with self.assertRaises(ValueError):
+            parse("// source: a.rs@HEAD\n// source_quote: " + "x" * 201 + "\n")
+        script = (Path(__file__).resolve().parent.parent / "scripts" / "auto-update.sh").read_text()
+        self.assertEqual(MAX_QUOTE, 200)
+        self.assertIn(f"at most {MAX_QUOTE} characters", script)
+        self.assertEqual(re.findall(r"at most (\d+) characters", script), [str(MAX_QUOTE)])
+
     def test_fields_change_the_content_hash_only_when_present(self):
         plain = parse("").content_hash
         self.assertEqual(plain, parse("").content_hash)
@@ -159,6 +174,110 @@ class StaleCheck(unittest.TestCase):
 
     def test_report_with_nothing_to_check(self):
         self.assertEqual(check_entries([parse_entry(entry_file())], self.repo), ["0 stale of 0 checked"])
+
+
+class StaleMain(unittest.TestCase):
+    """`main` with patched argv and environment: exit codes and output."""
+
+    def setUp(self):
+        self.repo = Path(tempfile.mkdtemp())
+        git(self.repo, "init", "-q")
+        (self.repo / "a.rs").write_text("fn here() {}\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "one")
+        self.lib = Path(tempfile.mkdtemp())
+
+    def put(self, name: str, quote: str) -> Path:
+        p = self.lib / name
+        p.write_text(
+            f"// ---\n// id: {p.stem}\n// kind: snippet\n// framework: [std]\n// title: T\n"
+            f"// when_to_use: W\n// deps: {{}}\n// source: a.rs@HEAD\n// source_quote: {quote}\n// ---\nfn main() {{}}\n"
+        )
+        return p
+
+    def run_main(self, *argv, env=None):
+        out, err = io.StringIO(), io.StringIO()
+        base = {k: v for k, v in os.environ.items() if k != "RAG_SOURCE_REPO"}
+        base.update(env or {})
+        with mock.patch("sys.argv", ["rag.stale", *argv]), mock.patch.dict(os.environ, base, clear=True), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = stale.main()
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_stale_only_flags_and_exits_0(self):
+        self.put("s.rs", "fn gone() {}")
+        rc, out, _ = self.run_main("--path", str(self.lib), "--repo", str(self.repo))
+        self.assertEqual((rc, out), (0, "STALE: s\n1 stale of 1 checked\n"))
+
+    def test_strict_exits_1_when_stale(self):
+        self.put("s.rs", "fn gone() {}")
+        rc, out, _ = self.run_main("--path", str(self.lib), "--repo", str(self.repo), "--strict")
+        self.assertEqual((rc, out), (1, "STALE: s\n1 stale of 1 checked\n"))
+
+    def test_strict_exits_0_when_fresh(self):
+        self.put("f.rs", "fn here() {}")
+        rc, out, _ = self.run_main("--path", str(self.lib), "--repo", str(self.repo), "--strict")
+        self.assertEqual((rc, out), (0, "0 stale of 1 checked\n"))
+
+    def test_malformed_header_exits_2(self):
+        (self.lib / "bad.rs").write_text("fn main() {}\n")
+        rc, out, err = self.run_main("--path", str(self.lib), "--repo", str(self.repo))
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("bad.rs", err)
+
+    def test_no_source_repo_skips_with_exit_0(self):
+        self.put("s.rs", "fn gone() {}")
+        rc, out, err = self.run_main("--path", str(self.lib), "--strict")
+        self.assertEqual((rc, out), (0, ""))
+        self.assertIn("skipped", err)
+
+    def test_repo_comes_from_the_environment(self):
+        self.put("s.rs", "fn gone() {}")
+        rc, out, _ = self.run_main("--path", str(self.lib), env={"RAG_SOURCE_REPO": str(self.repo)})
+        self.assertEqual((rc, out), (0, "STALE: s\n1 stale of 1 checked\n"))
+
+    def test_files_mode_checks_only_the_named_files(self):
+        stale_file = self.put("s.rs", "fn gone() {}")
+        fresh_file = self.put("f.rs", "fn here() {}")
+        rc, out, _ = self.run_main("--files", str(fresh_file), "--repo", str(self.repo), "--strict")
+        self.assertEqual((rc, out), (0, "0 stale of 1 checked\n"))
+        rc, out, _ = self.run_main("--files", str(stale_file), str(fresh_file), "--repo", str(self.repo), "--strict")
+        self.assertEqual((rc, out), (1, "STALE: s\n1 stale of 2 checked\n"))
+
+    def test_files_mode_with_a_malformed_file_exits_2(self):
+        bad = self.lib / "bad.rs"
+        bad.write_text("nope\n")
+        rc, _, _ = self.run_main("--files", str(bad), "--repo", str(self.repo))
+        self.assertEqual(rc, 2)
+
+
+class LibrarySkipsUnderscoreFolders(unittest.TestCase):
+    """library/_drafts and library/_rejected hold unverified or failed files: never loaded."""
+
+    def make(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "rust").mkdir()
+        (root / "rust" / "ok.rs").write_text(entry_file(ident="ok").read_text())
+        return root
+
+    def test_malformed_files_in_rejected_and_drafts_are_ignored(self):
+        root = self.make()
+        for d in ("_rejected", "_drafts/rust", "rust/_scratch"):
+            (root / d).mkdir(parents=True)
+            (root / d / "bad.rs").write_text("not a header\n")
+        self.assertEqual([e.id for e in load_library(root)], ["ok"])
+
+    def test_a_valid_but_rejected_entry_is_not_loaded(self):
+        root = self.make()
+        (root / "_rejected").mkdir()
+        (root / "_rejected" / "dup.rs").write_text(entry_file(ident="ok").read_text())  # would be a duplicate id
+        self.assertEqual([e.id for e in load_library(root)], ["ok"])
+
+    def test_a_root_whose_own_name_starts_with_underscore_still_loads(self):
+        base = Path(tempfile.mkdtemp()) / "_lib"
+        (base / "rust").mkdir(parents=True)
+        (base / "rust" / "ok.rs").write_text(entry_file(ident="ok").read_text())
+        self.assertEqual([e.id for e in load_library(base)], ["ok"])
 
 
 class IngestWiring(unittest.TestCase):

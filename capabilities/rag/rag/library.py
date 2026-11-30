@@ -31,7 +31,7 @@ TEXT_KEYS = ("title", "when_to_use", "source", "source_quote")
 # appear in that file at that sha (checked by rag/stale.py, which only flags and never edits).
 SOURCE_PATH_RE = re.compile(r"[A-Za-z0-9_./-]+")
 SOURCE_SHA_RE = re.compile(r"[0-9a-fA-F]{7,40}")
-MAX_QUOTE = 500
+MAX_QUOTE = 200
 
 
 @dataclass
@@ -131,13 +131,18 @@ def parse_entry(path: Path, verified: dict[str, str] | None = None) -> Entry:
     )
 
 
+def _is_held_back(path: Path, root: Path) -> bool:
+    # `_drafts` and `_rejected` (and any other `_` folder) hold unverified or failed files.
+    return any(part.startswith("_") for part in path.relative_to(root).parts)
+
+
 def load_library(root: Path) -> list[Entry]:
     vfile = root / "verified.json"  # written only by verify/ scripts after tests pass
     verified = json.loads(vfile.read_text()) if vfile.exists() else {}
     entries = [
         parse_entry(p, verified)
         for p in sorted(root.rglob("*"))
-        if p.suffix in LANG_BY_SUFFIX and p.is_file()
+        if p.suffix in LANG_BY_SUFFIX and p.is_file() and not _is_held_back(p, root)
     ]
     ids = [e.id for e in entries]
     dupes = {i for i in ids if ids.count(i) > 1}
