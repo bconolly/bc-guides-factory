@@ -193,14 +193,15 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   # Skill folders at the group boundary: p, a capitalised folder (Pz), q and a capitalised file directly under .claude/skills (same groups as install.sh)
   $g3 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g3; Copy-Item (Join-Path $Root 'template') (Join-Path $g3 'template') -Recurse
   foreach ($f in 'Pz/SKILL.md', 'q/SKILL.md', 'p/SKILL.md', 'Zloose.md') { $fp = "$g3/template/.claude/skills/$f"; New-Item -ItemType Directory -Force (Split-Path $fp) | Out-Null; 'x' | Set-Content $fp }
-  $d = NewRepo; $b3 = "$(G $d @('rev-parse', 'HEAD'))".Trim()
-  $a3 = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = ''; CommitAnswer = '' }
+  $d3 = NewRepo; $b3 = "$(G $d3 @('rev-parse', 'HEAD'))".Trim()
+  $a3 = @{ Target = $d3; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = ''; CommitAnswer = '' }
   $null = (& (Join-Path $g3 'install.ps1') @a3 6>&1 | Out-String)
-  $i3 = Idx $d $b3; $sa3 = Rng $i3 $SKA; $sb3 = Rng $i3 $SKB
-  Check 'skills p is in the a to p group' (((Rng $i3 '^\.claude/skills/p/')[1] -le $sa3[1]) -and ($sa3[1] -lt $sb3[0]))
-  Check 'a capitalised skill folder (Pz) is in the other skills, not a to p' (((Rng $i3 '^\.claude/skills/Pz/')[0] -ge $sb3[0]) -and ((Rng $i3 '^\.claude/skills/Pz/')[0] -gt (Rng $i3 '^\.claude/skills/p/')[1]))
-  Check 'skills q is in the other skills' ((Rng $i3 '^\.claude/skills/q/')[0] -gt $sa3[1])
-  Check 'a capitalised file directly under .claude/skills is in the other skills' ((Rng $i3 '^\.claude/skills/Zloose\.md')[0] -gt $sa3[1])
+  $i3 = Idx $d3 $b3; $sa3 = Rng $i3 $SKA; $sb3 = Rng $i3 $SKB
+  $rp = Rng $i3 '^\.claude/skills/p/'; $rpz = Rng $i3 '^\.claude/skills/Pz/'; $rq = Rng $i3 '^\.claude/skills/q/'; $rz = Rng $i3 '^\.claude/skills/Zloose\.md'
+  Check 'skills p is in the a to p group' (($null -ne $rp[1]) -and ($rp[1] -lt $sb3[0]))
+  Check 'a capitalised skill folder (Pz) is in the other skills, not a to p' (($null -ne $rpz[0]) -and ($rpz[0] -gt $rp[1]))
+  Check 'skills q is in the other skills' (($null -ne $rq[0]) -and ($rq[0] -gt $sa3[1]))
+  Check 'a capitalised file directly under .claude/skills is in the other skills' (($null -ne $rz[0]) -and ($rz[0] -gt $sa3[1]))
   Check 'a grown template: security-audit, a lock file and a binary add no warning' (("$(G $d @('ls-files'))" -match 'security-audit/big-c\.md') -and ("$(G $d @('ls-files'))" -match 'Cargo\.lock') -and ($out -notmatch 'warning:'))
   1..450 | ForEach-Object { "line $_" } | Set-Content "$g2/template/docs/huge.md"
   $d = NewRepo; $a.Target = $d
@@ -238,7 +239,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`nif git diff --cached --name-only | grep -q '^.claude/hooks/'; then echo 'no hooks please' >&2; exit 1; fi" -NoNewline
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
-  Check 'a refusal on the hooks commit says the earlier commits are committed and shows the reason' (($out -match '3 of \d+ commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('ls-files'))" -match '\.claude/skills/steward/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
+  Check 'a refusal on the hooks commit says the earlier commits are committed and shows the reason' (($out -match '\d+ of \d+ commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -notmatch '\.claude/hooks/') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('ls-files'))" -match '\.claude/skills/steward/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
 
   # A fresh repo with no commits: Committed, and no false hook warning
   $d = NewDir; G $d @('init', '-q') | Out-Null; G $d @('config', 'commit.gpgsign', 'false') | Out-Null

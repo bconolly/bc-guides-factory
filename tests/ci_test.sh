@@ -66,7 +66,7 @@ check "counts the whole repo when run from a subfolder" bash -c "cd sub && ! bas
 git reset -q --hard "$BASE"
 cp -R "$ROOT/template/." . && rm -rf .claude/skills/security-audit && cp -R "$ROOT/template/.claude/skills/security-audit" .claude/skills/
 git add .claude/agents .github; git commit -qm "agents and github"
-git add .claude/skills/[a-p]*; git commit -qm "skills a to p"
+git add .claude/skills/[abcdefghijklmnop]*; git commit -qm "skills a to p"
 git add .claude/skills; git commit -qm "the other skills"
 git add .claude/hooks .claude/settings.json; git commit -qm "hooks and settings"
 git add -A; git commit -qm "rest"

@@ -698,6 +698,7 @@ committed=0; commit_msg=""; any_commit=0
 if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   files=()
   for p in "${written[@]}"; do
+    case "$p" in *$'\n'*) echo "  not committing a file whose name has a line break (commit it by hand)"; continue ;; esac
     if g check-ignore -q -- "$p" 2>/dev/null; then echo "  not committing $p (your .gitignore ignores it)"
     elif ! is_upgraded "$p" && g ls-files --error-unmatch -- ":(literal)$p" >/dev/null 2>&1; then echo "  not committing $p (git already tracks that path)"
     else files+=("$p"); fi

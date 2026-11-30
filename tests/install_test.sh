@@ -171,7 +171,7 @@ check "every installer commit fits the size limit" "bash $ROOT/template/.github/
 check "the commit message says what it is" "git -C $d log --format=%s $BASE..HEAD | grep -q 'BC Guides harness'"
 # The commit count may grow with the template, so the tests check the boundaries and the numbering, not an exact count.
 # cidx DIR BASE first|last ERE: the oldest-first number of the first or last commit holding a file that matches the ERE.
-cidx() { git -C "$1" log --reverse --format=@@%h --name-only "$2..HEAD" | awk -v pat="$4" -v mode="$3" '/^@@/{n++;next} $0 ~ pat { if (mode=="first" && !f) {f=n} ; if (mode=="last") {f=n} } END{print f+0}'; }
+cidx() { git -C "$1" log --reverse --format=@@%h --name-only "$2..HEAD" | PAT="$4" awk -v mode="$3" '/^@@/{n++;next} $0 ~ ENVIRON["PAT"] { if (mode=="first" && !f) {f=n} ; if (mode=="last") {f=n} } END{print f+0}'; }
 SKA='^\.claude/skills/[abcdefghijklmnop]'; SKB='^\.claude/skills/[^abcdefghijklmnop]'
 check "the last commit says part N of N, and N may grow with the template" "n=\$(git -C $d rev-list --count $BASE..HEAD); [ \$n -ge 5 ] && git -C $d log --format=%s -1 | grep -q \"part \$n of \$n)\""
 check "part 1 is the agents and .github, with no skills" "h=\$(git -C $d log --reverse --format=%H $BASE..HEAD | head -1); git -C $d show --name-only --format= \$h | grep -q '^.claude/agents/' && git -C $d show --name-only --format= \$h | grep -q '^.github/' && ! git -C $d show --name-only --format= \$h | grep -q '^.claude/skills/'"
@@ -184,10 +184,16 @@ for f in Pz/SKILL.md q/SKILL.md p/SKILL.md Zloose.md; do mkdir -p "$(dirname "$G
 echo x > "$G3/template/docs/two words.md"; echo x > "$G3/template/docs/star*.md"
 d=$(repo); B3=$(git -C "$d" rev-parse HEAD); printf "${ANS}\n" | bash "$G3/install.sh" "$d" >/dev/null 2>&1
 check "a file name with a space or a glob character is committed whole, nothing left over" "git -C $d ls-files | grep -qx 'docs/two words.md' && git -C $d ls-files | grep -qxF 'docs/star*.md' && [ -z \"\$(git -C $d status --porcelain)\" ]"
-check "skills p is in the a to p group" "[ \$(cidx $d $B3 last '^\\.claude/skills/p/') -le \$(cidx $d $B3 last '$SKA') ] && [ \$(cidx $d $B3 last '$SKA') -lt \$(cidx $d $B3 first '$SKB') ]"
-check "a capitalised skill folder (Pz) is in the other skills, not a to p" "[ \$(cidx $d $B3 first '^\\.claude/skills/Pz/') -ge \$(cidx $d $B3 first '$SKB') ] && [ \$(cidx $d $B3 first '^\\.claude/skills/Pz/') -gt \$(cidx $d $B3 last '^\\.claude/skills/p/') ]"
-check "skills q is in the other skills" "[ \$(cidx $d $B3 first '^\\.claude/skills/q/') -gt \$(cidx $d $B3 last '$SKA') ]"
-check "a capitalised file directly under .claude/skills is in the other skills" "[ \$(cidx $d $B3 first '^\\.claude/skills/Zloose\\.md') -gt \$(cidx $d $B3 last '$SKA') ]"
+check "skills p is in the a to p group" "[ \$(cidx $d $B3 last '^\\.claude/skills/p/') -gt 0 ] && [ \$(cidx $d $B3 last '^\\.claude/skills/p/') -lt \$(cidx $d $B3 first '$SKB') ]"
+check "a capitalised skill folder (Pz) is in the other skills, not a to p" "[ \$(cidx $d $B3 first '^\\.claude/skills/Pz/') -gt 0 ] && [ \$(cidx $d $B3 first '^\\.claude/skills/Pz/') -gt \$(cidx $d $B3 last '^\\.claude/skills/p/') ]"
+check "skills q is in the other skills" "[ \$(cidx $d $B3 first '^\\.claude/skills/q/') -gt 0 ] && [ \$(cidx $d $B3 first '^\\.claude/skills/q/') -gt \$(cidx $d $B3 last '$SKA') ]"
+check "a capitalised file directly under .claude/skills is in the other skills" "[ \$(cidx $d $B3 first '^\\.claude/skills/Zloose\\.md') -gt 0 ] && [ \$(cidx $d $B3 first '^\\.claude/skills/Zloose\\.md') -gt \$(cidx $d $B3 last '$SKA') ]"
+
+# A template file name with a line break is never committed (it cannot be listed safely), and never drags a user file in
+G4=$(new); cp "$ROOT/install.sh" "$G4/"; cp -R "$ROOT/template" "$G4/template"
+echo x > "$G4/template/docs/a"$'\n'"notes.txt"
+d=$(repo); echo mine > "$d/notes.txt"; out=$(printf "${ANS}\n" | bash "$G4/install.sh" "$d" 2>&1)
+check "a template file name with a line break is skipped, the user's notes.txt is not committed" "! git -C $d ls-files | grep -qx 'notes.txt' && git -C $d status --porcelain | grep -q '^?? notes.txt' && printf '%s' \"\$out\" | grep -q 'line break'"
 
 # The template grows (BC, 24/11/2026): the installer adds commits instead of breaking the CI size check
 G2=$(new); cp "$ROOT/install.sh" "$G2/"; cp -R "$ROOT/template" "$G2/template"
@@ -246,7 +252,7 @@ check "the undone commit leaves nothing staged" "[ -z \"\$(git -C $d diff --cach
 # A hook that refuses the hooks commit: the commits before it stay committed and the message says so
 d=$(repo); printf '#!/bin/sh\nif git diff --cached --name-only | grep -q "^.claude/hooks/"; then echo "no hooks please" >&2; exit 1; fi\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
 out=$(printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" 2>&1)
-check "a refusal on the hooks commit says the earlier commits are committed and shows git's reason" "printf '%s' \"\$out\" | grep -q '3 of [0-9]* commits' && printf '%s' \"\$out\" | grep -q 'no hooks please' && git -C $d ls-files | grep -q '^.claude/agents/' && git -C $d ls-files | grep -q '^.claude/skills/steward/' && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
+check "a refusal on the hooks commit says the earlier commits are committed and shows git's reason" "printf '%s' \"\$out\" | grep -Eq '[0-9]+ of [0-9]+ commits' && printf '%s' \"\$out\" | grep -q 'no hooks please' && ! git -C $d ls-files | grep -q '^.claude/hooks/' && git -C $d ls-files | grep -q '^.claude/agents/' && git -C $d ls-files | grep -q '^.claude/skills/steward/' && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
 
 # A hook that adds the user's other files to the commit is reported
 d=$(repo); echo mine > "$d/mine.txt"; printf '#!/bin/sh\ngit add mine.txt\n' > "$d/.git/hooks/pre-commit"; chmod +x "$d/.git/hooks/pre-commit"
