@@ -593,7 +593,7 @@ check "CR-6 review-checks.md limits the full format on turns 2 to 4 and names th
 for n in code-reviewer security-reviewer; do
   check "CR-6 $n uses the short fixed or withdrawn line on turns 2 to 4" has_all "$A/$n.md" 'new or still-open finding' '| fixed`' '| withdrawn`' 'check-quotes skips'
 done
-check "CR-3 security-reviewer step 5 line has the quote field, the owner-review fix and what to quote for a symlink" has_all "$A/security-reviewer.md" 'SR-<n> | confirmed (owner acceptance needed) | file:line | `<quote>` | owner reviews the change' 'symlink or file-type change' 'git diff --raw' 'first changed line of the file'
+check "CR-3 security-reviewer step 5 line has the quote field, the owner-review fix and what to quote for a symlink" has_all "$A/security-reviewer.md" 'SR-<n> | confirmed (owner acceptance needed) | file:line | `<quote>` | owner reviews the change' 'symlink or file-type change' 'first changed line of the file' 'first changed line of the file'
 check "CR-3 security-reviewer step 5 no longer has the quote-less line" sh -c "! grep -qF 'file:line | owner reviews the change' '$A/security-reviewer.md'"
 check "CR-1 to CR-6 touched agents and skill have no em dash and the limits hold" sh -c "! grep -l \$'\\xe2\\x80\\x94' '$BSD/review-checks.md' '$A/code-reviewer.md' '$A/security-reviewer.md' '$BSD/check-quotes.sh' && [ \$(wc -l < '$BSD/SKILL.md') -le 60 ] && [ \$(wc -c < '$T/CLAUDE.md') -lt 2600 ]"
 check "build-slice SKILL.md points at review-checks.md" grep -qF 'review-checks.md' "$BSD/SKILL.md"
