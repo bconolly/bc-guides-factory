@@ -500,3 +500,75 @@ check "check-owners uses no bash associative arrays" sh -c "! grep -q 'declare -
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
 
+
+# --- build-slice/check-quotes.sh (O2) and finding-stats.sh (O3), Open Code Review review 01/12/2026 ---
+BSD="$ROOT/template/.claude/skills/build-slice"
+CQ="$BSD/check-quotes.sh"; FS="$BSD/finding-stats.sh"
+Q=$(mktemp -d)
+(
+  cd "$Q" && git init -q . && git config user.email t@example.com && git config user.name t && git config commit.gpgsign false
+  mkdir src
+  { for i in $(seq 1 30); do echo "line $i filler"; done; echo 'let re = a.*b[0-9]+(x);'; echo 'xaay'; } > src/a.rs
+  printf 'fn gone() { removed_marker_line(); }\n' > src/del.rs
+  git add -A && git commit -q -m base && git rev-parse HEAD > "$Q.base"
+  { for i in $(seq 1 30); do echo "line $i filler"; done; echo 'let re = a.*b[0-9]+(x);'; echo 'xaay'; echo 'let pipe = a | b;'; echo '--flag value here'; } > src/a.rs
+  git rm -q src/del.rs && git add -A && git commit -q -m head && git rev-parse HEAD > "$Q.head"
+)
+QB=$(cat "$Q.base"); QH=$(cat "$Q.head"); rm -f "$Q.base" "$Q.head"
+# cq <findings text> [base] [head]: prints "<stdout>|<exit code>" with the repo as the working folder.
+cq() { local in="$1" b="${2:-$QB}" h="${3:-$QH}"; (cd "$Q" && out=$(printf '%s\n' "$in" | bash "$CQ" "$b" "$h" 2>/dev/null); rc=$?; echo "$out" | tr '\n' ';'; echo "|$rc"); }
+cqrc() { (cd "$Q" && printf '%s\n' "$1" | bash "$CQ" "${@:2}" >/dev/null 2>&1; echo $?); }
+
+check "check-quotes ok when the quote is on the named line" test "$(cq 'CR-1 | major | src/a.rs:5 | `line 5 filler` | x | y')" = 'QUOTE-OK CR-1;QUOTES: 1 ok, 0 moved, 0 missing;|0'
+check "check-quotes ok within 3 lines of the named line" test "$(cq 'SR-2 | confirmed | src/a.rs:8 | `line 5 filler` | fix')" = 'QUOTE-OK SR-2;QUOTES: 1 ok, 0 moved, 0 missing;|0'
+check "check-quotes moved (warning only, exit 0) when further than 3 lines away" test "$(cq 'CR-1 | minor | src/a.rs:20 | `line 5 filler` | x | y')" = 'QUOTE-MOVED CR-1;QUOTES: 0 ok, 1 moved, 0 missing;|0'
+check "check-quotes missing exits 1 when the quote is not in the file" test "$(cq 'CR-1 | minor | src/a.rs:5 | `invented code here` | x | y')" = 'QUOTE-MISSING CR-1;QUOTES: 0 ok, 0 moved, 1 missing;|1'
+check "check-quotes missing for an absolute path" test "$(cq 'CR-1 | minor | /etc/passwd:1 | `root:x:0:0` | x | y')" = 'QUOTE-MISSING CR-1;QUOTES: 0 ok, 0 moved, 1 missing;|1'
+check "check-quotes missing for a .. component" test "$(cq 'CR-1 | minor | src/../src/a.rs:5 | `line 5 filler` | x | y')" = 'QUOTE-MISSING CR-1;QUOTES: 0 ok, 0 moved, 1 missing;|1'
+check "check-quotes missing for a path with odd characters" test "$(cq 'CR-1 | minor | src/a.rs;id:5 | `line 5 filler` | x | y')" = 'QUOTE-MISSING CR-1;QUOTES: 0 ok, 0 moved, 1 missing;|1'
+check "check-quotes missing for a quote under 4 non-space characters" test "$(cq 'CR-1 | minor | src/a.rs:5 | `a  b` | x | y')" = 'QUOTE-MISSING CR-1;QUOTES: 0 ok, 0 moved, 1 missing;|1'
+check "check-quotes missing when the quote has no backticks" test "$(cq 'CR-1 | minor | src/a.rs:5 | line 5 filler | x | y')" = 'QUOTE-MISSING CR-1;QUOTES: 0 ok, 0 moved, 1 missing;|1'
+check "check-quotes missing for a line that is not a number" test "$(cq 'CR-1 | minor | src/a.rs:five | `line 5 filler` | x | y')" = 'QUOTE-MISSING CR-1;QUOTES: 0 ok, 0 moved, 1 missing;|1'
+check "check-quotes matches regex metacharacters as plain text" test "$(cq 'CR-1 | minor | src/a.rs:31 | `let re = a.*b[0-9]+(x);` | x | y')" = 'QUOTE-OK CR-1;QUOTES: 1 ok, 0 moved, 0 missing;|0'
+check "check-quotes never treats the quote as a regex" test "$(cq 'CR-1 | minor | src/a.rs:32 | `x.*y` | x | y')" = 'QUOTE-MISSING CR-1;QUOTES: 0 ok, 0 moved, 1 missing;|1'
+check "check-quotes accepts a quote that starts with a dash" test "$(cq 'CR-1 | minor | src/a.rs:34 | `--flag value here` | x | y')" = 'QUOTE-OK CR-1;QUOTES: 1 ok, 0 moved, 0 missing;|0'
+check "check-quotes does not run a command inside the quote" sh -c "(cd '$Q' && printf '%s\n' 'CR-1 | minor | src/a.rs:5 | \`\$(touch pwned) line 5\` | x | y' | bash '$CQ' '$QB' '$QH' >/dev/null 2>&1; [ ! -e pwned ])"
+check "check-quotes uses the base version for a deleted file" test "$(cq 'CR-1 | major | src/del.rs:1 | `removed_marker_line();` | x | y')" = 'QUOTE-OK CR-1;QUOTES: 1 ok, 0 moved, 0 missing;|0'
+check "check-quotes ignores STRIDE and hardening lines and blank lines" test "$(cq $'STRIDE ROWS OPEN: none\nHARDENING NOTES: x\n\nHEAD: abc')" = 'QUOTES: 0 ok, 0 moved, 0 missing;|0'
+check "check-quotes counts a mix and exits 1" test "$(cq $'CR-1 | minor | src/a.rs:5 | `line 5 filler` | x | y\nSR-1 | confirmed | src/a.rs:5 | `nope nope` | fix\nCR-2 | minor | src/a.rs:25 | `line 5 filler` | x | y')" = 'QUOTE-OK CR-1;QUOTE-MISSING SR-1;QUOTE-MOVED CR-2;QUOTES: 1 ok, 1 moved, 1 missing;|1'
+check "check-quotes quotes the part of a line before a pipe" test "$(cq 'CR-1 | minor | src/a.rs:33 | `let pipe = a ` | x | y')" = 'QUOTE-OK CR-1;QUOTES: 1 ok, 0 moved, 0 missing;|0'
+check "check-quotes prints only the id for a finding with a hostile id" test "$(cq 'CR-1$(id)`x` | minor | src/a.rs:5 | `nope nope` | x | y')" = 'QUOTE-MISSING CR-1idx;QUOTES: 0 ok, 0 moved, 1 missing;|1'
+check "check-quotes exits 2 for a base that is not 40 hex" test "$(cqrc 'CR-1 | minor | src/a.rs:5 | `line 5 filler` | x | y' HEAD "$QH")" = 2
+check "check-quotes exits 2 for a head with 39 hex" test "$(cqrc 'CR-1 | minor | src/a.rs:5 | `line 5 filler` | x | y' "$QB" "${QH:1}")" = 2
+check "check-quotes exits 2 for a ref with an option in it" test "$(cqrc 'x' "--output=x$QB" "$QH")" = 2
+check "check-quotes exits 2 with no arguments" test "$(cqrc 'x')" = 2
+check "check-quotes is executable plain bash with no eval or network" sh -c "[ -x '$CQ' ] && head -1 '$CQ' | grep -q bash && ! grep -qE 'eval|curl|wget' '$CQ'"
+check "check-quotes only reads (no git write commands)" sh -c "! grep -qE 'git (commit|add|checkout|reset|push|fetch|clean|rm)' '$CQ'"
+
+# fs <file> [plan]: stdout of finding-stats.sh on a progress file, "|rc".
+fsr() { out=$(cd "$(dirname "$1")" && bash "$FS" "$1" 2>/dev/null); rc=$?; echo "$(echo "$out" | tr '\n' ';')|$rc"; }
+mkprog() { mkdir -p "$(dirname "$1")"; printf '%s\n' "${@:2}" > "$1"; }
+HEAD_ROWS=('| Task | State | Turn | Notes |' '|---|---|---|---|')
+mkprog "$Q/s1/progress.md" "${HEAD_ROWS[@]}" \
+  '| T1 | done | 2 | base: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, code: PASS, sec: PASS, closed: code-1@2f, code-2@1w, sec-1@2w |' \
+  '| T2 | done | 1 | base: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, code: PASS, sec: PASS, closed: none |' \
+  '| T3 | done | 3 | base: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, code: PASS, sec: PASS, closed: code-1@3d, msg: "closed: code-9@9w" |' \
+  '| T4 | reviewed | 1 | base: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, closed: code-1@1w |' \
+  '| T5 | done | 1 | base: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, code: PASS, sec: PASS |' \
+  '| slice S1 | accepted | 01/12/2026 | msg: "ok" |'
+printf '## Slices and tasks\n\n| Task id | Slice | AC ids | Files |\n|---|---|---|---|\n| T1 | S1 | AC-1 | a |\n| T2 | S1 | AC-2 | a |\n| T3 | S2 | AC-3 | a |\n| T4 | S3 | AC-4 | a |\n' > "$Q/s1/plan.md"
+check "finding-stats counts findings and the share closed w (done rows with closed: only)" test "$(fsr "$Q/s1/progress.md")" = 'FINDINGS: 4, CLOSED w: 2, SHARE w: 50.0%;SLICES WITH DONE ROWS: 2;|0'
+mkprog "$Q/s2/progress.md" "${HEAD_ROWS[@]}" '| T1 | done | 1 | base: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, code: PASS, sec: PASS, closed: none |'
+check "finding-stats with only closed: none prints n/a" test "$(fsr "$Q/s2/progress.md")" = 'FINDINGS: 0, CLOSED w: 0, SHARE w: n/a;SLICES WITH DONE ROWS: 0;|0'
+mkprog "$Q/s3/progress.md" "${HEAD_ROWS[@]}"
+check "finding-stats on an empty record prints n/a" test "$(fsr "$Q/s3/progress.md")" = 'FINDINGS: 0, CLOSED w: 0, SHARE w: n/a;SLICES WITH DONE ROWS: 0;|0'
+mkprog "$Q/s4/progress.md" "${HEAD_ROWS[@]}" '| T1 | built | 1 | base: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, closed: code-1@1w |'
+check "finding-stats ignores rows that are not done" test "$(fsr "$Q/s4/progress.md")" = 'FINDINGS: 0, CLOSED w: 0, SHARE w: n/a;SLICES WITH DONE ROWS: 0;|0'
+mkprog "$Q/s5/progress.md" "${HEAD_ROWS[@]}" '| T1 | done | 1 | base: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, code: PASS, sec: PASS, closed: code-1@1w, sec-1@1w, code-2@1f |'
+check "finding-stats gives one decimal" test "$(fsr "$Q/s5/progress.md")" = 'FINDINGS: 3, CLOSED w: 2, SHARE w: 66.7%;SLICES WITH DONE ROWS: 0;|0'
+mkprog "$Q/s6/progress.md" "${HEAD_ROWS[@]}" '| T1 | done | 1 | base: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, code: PASS, sec: PASS, closed: banana |'
+check "finding-stats skips a malformed closed: cell" test "$(fsr "$Q/s6/progress.md")" = 'FINDINGS: 0, CLOSED w: 0, SHARE w: n/a;SLICES WITH DONE ROWS: 0;|0'
+check "finding-stats reads the default path docs/plan/progress.md" sh -c "mkdir -p '$Q/s7/docs/plan' && cp '$Q/s5/progress.md' '$Q/s7/docs/plan/progress.md' && (cd '$Q/s7' && bash '$FS' | head -1 | grep -qx 'FINDINGS: 3, CLOSED w: 2, SHARE w: 66.7%')"
+check "finding-stats exits 2 when the file is missing" sh -c "bash '$FS' '$Q/nope.md' >/dev/null 2>&1; [ \$? -eq 2 ]"
+check "finding-stats is executable plain bash with no eval or network and does not write" sh -c "[ -x '$FS' ] && head -1 '$FS' | grep -q bash && ! grep -qE 'eval|curl|wget|>>' '$FS'"
+rm -rf "$Q"
