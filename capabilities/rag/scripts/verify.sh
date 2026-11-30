@@ -19,3 +19,6 @@ if [ "$which" = both ] || [ "$which" = react ]; then
 fi
 [ "$status" = 0 ] || die "Some entries failed (see above). Fix them and re-run, or skip this step in run-all with SKIP_VERIFY=1."
 say "All entries passed"
+# Flag-only: entries whose source_quote has left its source file. Never fails the run or edits anything.
+say "Checking source quotes"
+bash "$(dirname "$0")/stale-check.sh" || [ $? -ne 2 ] || die "An entry has a malformed source or source_quote header."
