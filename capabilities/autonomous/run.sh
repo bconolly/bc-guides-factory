@@ -41,16 +41,17 @@ done
 start_epoch=$(date +%s); start_iso=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 outcome="REFUSED"; detail="not started"; code=2
 base=""; head=""; cost="unknown"; nturns="unknown"; claude_rc="n/a"; stopline=""
-rdir=""; out_file=""; err_file=""; wd=""; cpid=""; subtype="n/a"
+proj_ok=""; rdir=""; out_file=""; err_file=""; wd=""; cpid=""; subtype="n/a"
 
-# Every git call on the project ignores the project'"'"'s own fsmonitor and hooks settings.
+# Every git call on the project ignores that project's own fsmonitor and hooks settings.
 g() { git -c core.fsmonitor=false -c core.hooksPath=/dev/null -C "$project" "$@"; }
 # Keep only plain characters, so nothing from the agent or the environment can shape the report.
 clean() { printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._:,/=-' | cut -c1-300; }
 
 write_report() {
   [ -n "$rdir" ] || return 0
-  [ -n "$head" ] || head=$(g rev-parse HEAD 2>/dev/null || true)
+  rtmp=$(mktemp "$rdir/report.XXXXXX" 2>/dev/null) || return 0
+  [ -n "$head" ] || [ -z "$proj_ok" ] || head=$(g rev-parse HEAD 2>/dev/null || true)
   {
     echo "# Unattended run report"
     echo
@@ -68,10 +69,10 @@ write_report() {
     echo "- Agent stop line: $(clean "$stopline")"
     echo "- Base commit: ${base:-none}"
     echo "- Head commit: ${head:-none}"
-  } > "$rdir/report.tmp" 2>/dev/null && mv -f -- "$rdir/report.tmp" "$rdir/report.md"
-  echo "report: $rdir/report.md"
+  } > "$rtmp" 2>/dev/null && mv -f -- "$rtmp" "$rdir/report.md" && echo "report: $rdir/report.md"
 }
 finish() {
+  trap '' INT TERM HUP
   [ -z "$wd" ] || { kill -TERM -- "-$wd" 2>/dev/null; kill "$wd" 2>/dev/null; }
   [ -z "$out_file" ] || rm -f -- "$out_file"
   [ -z "$err_file" ] || rm -f -- "$err_file"
@@ -94,6 +95,7 @@ mkdir -p "$rdir" 2>/dev/null || { rdir=""; echo "refused: cannot create the repo
 [ -z "$argerr" ] || refuse "$argerr"
 [ -d "$project" ] || refuse "--project must be a directory"
 project=$(cd "$project" && pwd)
+case "$(cd "$rdir" && pwd)/" in "$project"/*) refuse "the report directory must be outside the project" ;; esac
 
 num() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]; }
 int() { [[ "$1" =~ ^[0-9]+$ ]]; }
@@ -107,13 +109,20 @@ awk -v b="$budget" -v c="$CEILING_USD" 'BEGIN{exit !(b>0 && b<=c)}' || refuse "-
 { int "$timeout_secs" && [ "$timeout_secs" -ge 1 ] && [ "$timeout_secs" -le "$TIMEOUT_LIMIT" ]; } || refuse "--timeout-secs must be 1 to $TIMEOUT_LIMIT"
 
 g rev-parse --git-dir >/dev/null 2>&1 || refuse "not a git repository"
+[ "$(cd "$(g rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && pwd)" = "$project" ] || refuse "--project must be the top of a git repository"
+proj_ok=1
+[ -z "$(g config --local --get-regexp '^filter\..*\.(clean|smudge|process)$' 2>/dev/null)" ] || refuse "the project defines git filter drivers in its own .git/config"
 branch=$(g rev-parse --abbrev-ref HEAD 2>/dev/null)
 case "$branch" in main|master|HEAD) refuse "run on a feature branch, not $branch" ;; esac
-[ -z "$(g status --porcelain 2>/dev/null)" ] || refuse "working tree is not clean"
+[ -z "$(g status --porcelain --untracked-files=normal --ignore-submodules=none 2>/dev/null)" ] || refuse "working tree is not clean"
 plan="$project/docs/plan/plan.md"; marker="$project/docs/plan/APPROVED"
 { [ -f "$marker" ] && [ ! -L "$marker" ] && [ -f "$plan" ] && [ ! -L "$plan" ]; } || refuse "no approved plan (docs/plan/APPROVED and plan.md must be regular files)"
 want=$(sed -n 2p "$marker" | tr -d '\r '); have=$(g hash-object --no-filters -- docs/plan/plan.md)
-{ [ -n "$want" ] && [ "$want" = "$have" ]; } || refuse "plan.md differs from the approved hash"
+if ! { [ -n "$want" ] && [ "$want" = "$have" ]; }; then
+  hint=""
+  { [ -z "$(g config core.autocrlf 2>/dev/null)" ] && [ -z "$(g check-attr text eol -- docs/plan/plan.md 2>/dev/null | grep -v unspecified)" ]; } || hint=" (line-ending settings are present: core.autocrlf or text/eol attributes can change the hash)"
+  refuse "plan.md differs from the approved hash$hint"
+fi
 grep -qiE '\[x\][[:space:]]*plan approved' "$plan" || refuse "plan.md does not tick Plan approved"
 # The owner check and the rules come from this factory checkout, never from the project being run.
 [ -f "$FACTORY_OWNERS" ] || refuse "check-owners.sh is missing from the factory checkout"
@@ -130,7 +139,7 @@ err_file=$(mktemp) || refuse "cannot create a temp file"
 
 outcome="INTERRUPTED"; detail="claude was started and the runner did not finish"; code=6
 set -m
-( cd "$project" && exec env -u AUTONOMOUS_REPORT_DIR claude -p "$prompt" --permission-mode dontAsk --max-turns "$turns" --max-budget-usd "$budget" --output-format json ) >"$out_file" 2>"$err_file" &
+( cd "$project" && exec env -u AUTONOMOUS_REPORT_DIR claude -p "$prompt" --permission-mode dontAsk --max-turns "$turns" --max-budget-usd "$budget" --output-format json ) </dev/null >"$out_file" 2>"$err_file" &
 cpid=$!
 ( sleep "$timeout_secs"; touch "$rdir/.timeout"; kill -TERM -- "-$cpid" 2>/dev/null; sleep 3; kill -KILL -- "-$cpid" 2>/dev/null ) >/dev/null 2>&1 &
 wd=$!
@@ -156,6 +165,6 @@ case "$stopline" in
 esac
 case "$stopline" in
   "UNATTENDED DONE") outcome="DONE"; detail="agent reports done, gate 2 is next"; code=0; exit 0 ;;
-  "UNATTENDED STOP: "*) outcome="STOP"; detail="agent stopped: ${stopline#UNATTENDED STOP: }"; code=3; exit 3 ;;
+  "UNATTENDED STOP: "*) outcome="STOP"; detail="agent stopped: ${stopline#UNATTENDED STOP: }"; [ "$after" = "$want" ] || detail="$detail (plan.md also changed during the run)"; code=3; exit 3 ;;
   *) outcome="NO-STOP-LINE"; detail="no UNATTENDED DONE or STOP line, so not done"; code=5; exit 5 ;;
 esac

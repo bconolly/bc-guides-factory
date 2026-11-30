@@ -95,10 +95,10 @@ check "  ...and the report says why: claude is not installed" detail_has "claude
 reset; FAKE_MODE=done run --max-budget-usd 3 --max-turns 40 --timeout-secs 60
 A="$W/args"
 check "good run exits 0 and records DONE" bash -c "[ $(rc) = 0 ]" 
-check "report says DONE with cost and turns" bash -c "grep -q 'DONE' '$(report)report.md' && grep -q '1.25' '$(report)report.md' && grep -q '12' '$(report)report.md'"
+check "report says DONE with cost and turns" bash -c "grep -q 'Outcome: DONE' '$(report)report.md' && grep -q 'Estimated cost US\$: 1.25' '$(report)report.md' && grep -q 'Turns used: 12' '$(report)report.md'"
 check "claude gets the budget, the turn cap and dontAsk" bash -c "grep -qx -- '--max-budget-usd' '$A' && grep -qx '3' '$A' && grep -qx -- '--max-turns' '$A' && grep -qx '40' '$A' && grep -qx -- '--permission-mode' '$A' && grep -qx 'dontAsk' '$A'"
 check "claude is run in print mode with json output" bash -c "grep -qx -- '-p' '$A' && grep -qx -- '--output-format' '$A' && grep -qx 'json' '$A'"
-check "prompt's first line is exactly UNATTENDED RUN and names the slice" bash -c "[ \"\$(sed -n 1p '$A')\" = '-p' ] && [ \"\$(sed -n 2p '$A')\" = 'UNATTENDED RUN' ] && grep -q 'slice S1' '$A' && grep -q 'rules sent in the prompt' '$A'"
+check "prompt's first line is exactly UNATTENDED RUN and names the slice" bash -c "[ \"\$(sed -n 1p '$A')\" = '-p' ] && [ \"\$(sed -n 2p '$A')\" = 'UNATTENDED RUN' ] && grep -q 'slice S1' '$A' && grep -q '# Unattended mode for build-slice' '$A' && grep -q 'Never, in any unattended run' '$A'"
 check "report is outside the project and never holds the environment" bash -c "case '$(report)' in '$P'*) exit 1;; esac; ! grep -rq hunter2 '$R'"
 check "run leaves the project tree clean" bash -c "[ -z \"\$(git -C '$P' status --porcelain)\" ]"
 check "report holds base and head commits" bash -c "grep -q \"$(git -C "$P" rev-parse HEAD)\" '$(report)report.md'"
@@ -108,7 +108,7 @@ check "agent STOP line gives exit 3 and the code in the report" bash -c "[ $(rc)
 reset; FAKE_MODE=nostop run --max-budget-usd 3
 check "no DONE or STOP line gives exit 5 (never counted as done)" bash -c "[ $(rc) = 5 ] && grep -q 'NO-STOP-LINE' '$(report)report.md'"
 reset; FAKE_MODE=fail run --max-budget-usd 3
-check "claude failing gives exit 5 with its exit code in the report" bash -c "[ $(rc) = 5 ] && grep -q 'CLAUDE-ERROR' '$(report)report.md' && grep -q '7' '$(report)report.md'"
+check "claude failing gives exit 5 with its exit code in the report" bash -c "[ $(rc) = 5 ] && grep -q 'Outcome: CLAUDE-ERROR' '$(report)report.md' && grep -q 'claude exit status: 7' '$(report)report.md'"
 reset; FAKE_MODE=hang run --max-budget-usd 3 --timeout-secs 2
 check "hung claude is killed at the time cap: exit 4 and a TIMEOUT report" bash -c "[ $(rc) = 4 ] && grep -q 'TIMEOUT' '$(report)report.md'"
 check "no claude process is left behind after a timeout" bash -c "$(declare -f gone); gone '$W/pid' && gone '$W/cpid'"
@@ -128,7 +128,9 @@ check "  ...and the report says why" detail_has "unattended.md is missing"
 mkdir -p "$P4/.claude/skills/plan-approval"; printf '#!/usr/bin/env bash\nexit 0\n' > "$P4/.claude/skills/plan-approval/check-owners.sh"; git -C "$P4" add -A; git -C "$P4" commit -q -m fake
 reset; ( cd "$W" && bash "$RUN" --project "$P4" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "a project's own check-owners.sh cannot skip the owner check" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
-reset; ( cd "$W" && timeout 10 bash "$RUN" --project "$P" --report-dir "$R" --slice ) >"$W/out" 2>&1; r=$?
+reset; ( cd "$W" && bash "$RUN" --project "$P" --report-dir "$R" --slice ) >"$W/out" 2>&1 &
+lp=$!; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$lp" 2>/dev/null || break; sleep 0.3; done
+if kill -0 "$lp" 2>/dev/null; then kill -9 "$lp" 2>/dev/null; r=hang; else wait "$lp"; r=$?; fi
 check "a flag with no value exits 2 (does not loop) and leaves a report" bash -c "[ $r = 2 ] && grep -q 'needs a value' '$(report)report.md'"
 reset; ( cd "$W" && bash "$RUN" --report-dir "$R" --bogus ) >"$W/out" 2>&1; r=$?
 check "an unknown argument exits 2 and leaves a report" bash -c "[ $r = 2 ] && grep -q 'unknown argument' '$(report)report.md'"
@@ -152,6 +154,22 @@ reset; ( cd "$W" && FAKE_MODE=done bash "$RUN" --project "$P10" --report-dir "$R
 check "the project's own core.fsmonitor command is never run by the runner" bash -c "[ ! -f '$W/fsmonitor-ran' ]"
 reset; FAKE_MODE=done run --max-budget-usd 3
 check "claude does not inherit AUTONOMOUS_REPORT_DIR" bash -c "! grep -q '^AUTONOMOUS_REPORT_DIR=' '$W/env'"
+
+# Code review turn 2: stdin, report dir, repo top, filter drivers.
+reset; rm -f "$W/args"
+( cd "$W" && sleep 30 | FAKE_MODE=done bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1 &
+sp=$!; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$W/args" ] && break; sleep 0.3; done; sleep 1; kill "$sp" 2>/dev/null; pkill -f "sleep 30" 2>/dev/null
+check "claude's stdin is /dev/null, so an open pipe into the runner cannot hang it" bash -c "grep -q 'Outcome: DONE' '$(report)report.md'"
+reset; ( cd "$W" && bash "$RUN" --project "$P" --report-dir "$P/reports" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a report directory inside the project" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+rm -rf "$P/reports"
+mkdir -p "$P/sub"; reset; ( cd "$W" && bash "$RUN" --project "$P/sub" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a project that is a subdirectory of a repository" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'top of a git repository' '$(report)report.md'"
+P11="$W/filt"; mkproj "$P11"; git -C "$P11" config filter.x.clean cat
+reset; ( cd "$W" && bash "$RUN" --project "$P11" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a project that defines git filter drivers" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'filter drivers' '$(report)report.md'"
+reset; ( cd "$W" && bash "$RUN" --report-dir "$R" --bogus ) >"$W/out" 2>&1
+check "an early refusal does not name some other repository's head" bash -c "grep -q 'Head commit: none' '$(report)report.md'"
 
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
