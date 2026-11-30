@@ -11,7 +11,7 @@ No code is written until the owner approves the plan. The marker file `docs/plan
 1. Read `docs/plan/intent.md`, `ux.md`, `architecture.md` and `security.md`. Stop and say so if any is missing.
 2. Assemble `docs/plan/plan.md` from them: intent, UX and acceptance criteria, architecture, security, cost, CI and deployment, and slices and tasks.
 3. Go through the planning gate checklist in `plan.md`. Tick an item only with evidence, and write the evidence beside it. Leave an item unticked if there is none.
-4. Show the owner every unticked item, every open STRIDE row, and every cost marked "unknown".
+4. Run `bash .claude/skills/plan-approval/check-owners.sh`. It prints `UNOWNED: AC-x, AC-y`, `UNOWNED: none` or `UNOWNED: no AC ids found` (treat that as a stop: the criteria are not written as `- AC-1: ...` lines). Show the owner every unticked item, every open STRIDE row, every cost marked "unknown", and every unowned AC id as an unticked item ("AC-x has no task and no Deferred reason"). An id is owned only by a task row or a line under "Deferred acceptance criteria" with a reason.
 5. Ask the owner for a yes to approve the plan. Wait for the answer.
 6. On a yes in the conversation, first tick "Plan approved" in `plan.md`. The hash must be taken after the last edit to `plan.md`, so make no further edit to it. Then write the marker with a Bash command, not Edit or Write, which the plan gate refuses for this file. Run `mkdir -p docs/plan && printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(git hash-object docs/plan/plan.md)" > docs/plan/APPROVED`, so the owner sees and allows the command. Line 2 of the marker is then the hash of the plan as approved.
 7. Never write the marker without the owner's yes in the conversation. Never write it to get past the gate.

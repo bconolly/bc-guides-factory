@@ -187,6 +187,11 @@ check "stage intent interview has a component" stage_has_components .claude/skil
 check "stage UX has a component" stage_has_components .claude/skills/ux/SKILL.md .claude/agents/designer.md
 check "stage architecture has a component" stage_has_components .claude/skills/architecture/SKILL.md .claude/agents/architect.md
 check "stage security and CI has a component" stage_has_components .claude/skills/security-plan/SKILL.md docs/plan/security.md .github/workflows/ci.yml
+PA="$T/.claude/skills/plan-approval"
+check "plan-approval step 4 runs check-owners.sh" grep -qF 'bash .claude/skills/plan-approval/check-owners.sh' "$PA/SKILL.md"
+check "plan-approval shows unowned AC ids as unticked items" grep -qF 'unowned AC id as an unticked item' "$PA/SKILL.md"
+check "check-owners.sh is executable" test -x "$PA/check-owners.sh"
+check "plan template has a Deferred section" grep -qx '## Deferred acceptance criteria' "$T/docs/plan/plan.md"
 check "stage approval gate has a component" stage_has_components .claude/skills/plan-approval/SKILL.md .claude/hooks/plan-gate.sh
 check "stage TDD build has a component" stage_has_components .claude/skills/tdd/SKILL.md .claude/agents/developer.md .claude/hooks/format.sh
 check "stage review and judge has a component" stage_has_components .claude/skills/build-slice/SKILL.md .claude/agents/code-reviewer.md .claude/agents/security-reviewer.md .claude/agents/judge.md .claude/hooks/review-check.sh .claude/hooks/progress-check.sh
@@ -364,6 +369,7 @@ check "no em dash in ci.yml, .gitignore and README" no_em_dash "$CI" "$T/.gitign
 check "README is titled Armature and shows the banner image (once, with the BC Guides logo inside it)" has_all "$ROOT/README.md" '# Armature' 'docs/brand/armature-variant-B-dark.png' 'by BC Guides'
 check "Armature brand files exist (image, banner text, banner colour, banner script)" sh -c "test -f '$ROOT/docs/brand/armature-variant-B-dark.png' && test -f '$ROOT/assets/banner/armature-banner.txt' && test -f '$ROOT/assets/banner/armature-banner.ansi' && test -x '$ROOT/assets/banner/armature-banner.sh'"
 check "banner script prints plain text when NO_COLOR is set and colour on a terminal-free run stays plain" sh -c "out=\$(NO_COLOR=1 sh '$ROOT/assets/banner/armature-banner.sh'); echo \"\$out\" | grep -qF 'by BC Guides' && ! echo \"\$out\" | grep -q \$'\\x1b'"
+check "check-owners.sh has no em dash" no_em_dash "$PA/check-owners.sh"
 check "banner files have no em dash" no_em_dash "$ROOT/assets/banner/armature-banner.txt" "$ROOT/assets/banner/armature-banner.ansi" "$ROOT/assets/banner/armature-banner.sh"
 check "build-slice puts owner questions on a decision card with why, benefit and if skipped" has_all "$T/.claude/skills/build-slice/decision-cards.md" '# Decision cards' 'Why:' 'Benefit:' 'If skipped:' 'Group rows by theme' 'Never invent a benefit' 'Approve all'
 check "build-slice step 5 uses decision cards for deferred rows, flaky tests and reviewer misses" has_all "$bs" 'Put each question in step 5 on a decision card' 'decision-cards.md'
