@@ -817,7 +817,7 @@ elseif ((-not $Reconfigure) -and (Test-BaseOk)) { Write-Base $true }
 }
 # --- Commit what the installer wrote ---
 # Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
-# 400 line limit needs. Files are grouped (agents and .github, skills, hooks and settings, the rest) and
+# 400 line limit needs. Files are grouped (agents and .github, skills a to p, the other skills, hooks and settings, the rest) and
 # packed in that order by their line count, with a new commit at each group, so growing the template adds
 # a commit instead of breaking CI.
 # Hooks always run (no --no-verify). A refused commit, a hook that adds other files, or a commit
@@ -861,10 +861,11 @@ function Get-Weight([string]$p) {
   @([IO.File]::ReadAllLines($full)).Count
 }
 function Get-Group([string]$p) {
-  if ($p -like '.claude/agents/*' -or $p -like '.github/*') { 1 }
-  elseif ($p -like '.claude/skills/*') { 2 }
-  elseif ($p -like '.claude/hooks/*' -or $p -eq '.claude/settings.json') { 3 }
-  else { 4 }
+  if ($p -clike '.claude/agents/*' -or $p -clike '.github/*') { 1 }
+  elseif ($p -clike '.claude/skills/[abcdefghijklmnop]*') { 2 }
+  elseif ($p -clike '.claude/skills/*') { 3 }
+  elseif ($p -clike '.claude/hooks/*' -or $p -ceq '.claude/settings.json') { 4 }
+  else { 5 }
 }
 $committed = $false; $commitMsg = ''; $inGit = $false; $anyCommit = 0
 if ((-not $NoCommit) -and $written.Count -gt 0 -and $gitExe) {
@@ -906,7 +907,7 @@ if ($inGit) {
         $ok = $true; $made = 0; $doneFiles = @(); $extra = ''; $err = ''; $prefix = ("$(Invoke-Git @('rev-parse', '--show-prefix'))").Trim()
         # Ordinal sort inside each group, so the split is the same on every system (the bash installer uses LC_ALL=C sort).
         $sorted = @($files); [Array]::Sort($sorted, [StringComparer]::Ordinal)
-        $ordered = @(1..4 | ForEach-Object { $g = $_; $sorted | Where-Object { (Get-Group $_) -eq $g } })
+        $ordered = @(1..5 | ForEach-Object { $g = $_; $sorted | Where-Object { (Get-Group $_) -eq $g } })
         $partOf = @(); $nparts = 1; $used = 0; $lastGr = 0
         foreach ($p in $ordered) {
           $w = Get-Weight $p; $gr = Get-Group $p
@@ -955,7 +956,7 @@ if ($inGit) {
 }
 if ((-not $committed) -and ($anyCommit -eq 0) -and (Test-Path -LiteralPath (Join-Path $Target '.git')) -and $copied -gt 0 -and (-not $Upgrade)) {
   Write-Host 'Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree.'
-  Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so split the first commit so none is bigger: .claude/agents and .github, then .claude/skills, then .claude/hooks and .claude/settings.json, then everything else, and split a part again if it is over. Run git status first and check nothing private is staged.'
+  Write-Host 'CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so split the first commit so none is bigger: .claude/agents and .github, then .claude/skills in two halves (folders a to p, then the rest), then .claude/hooks and .claude/settings.json, then everything else, and split a part again if it is over. Run git status first and check nothing private is staged.'
 }
 if (-not $Upgrade) { Write-Host 'Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet.' }
 elseif ($upChanged) { Write-Host 'Done. Upgrade finished. Start Claude Code in a new session so it picks up the new agents and hooks.' }
