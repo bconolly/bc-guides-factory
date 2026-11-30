@@ -107,7 +107,7 @@ build_slice_waits_for_developer() {
 }
 check "build-slice sets building before every developer call and built only after it returns" build_slice_waits_for_developer
 
-# build-slice rules from the T8 dry run (N1 to N4), plus later fixes.
+# build-slice rules: judge FAIL next step, fix rows, deferred findings, owner accept, done paths.
 bs="$T/.claude/skills/build-slice/SKILL.md"
 has_all_in() { local a="$1" b="$2" f w; shift 2; for f in "$a" "$b"; do for w in "$@"; do grep -qF -- "$w" "$f" || { echo "missing in $f: $w"; return 1; }; done; done; }
 has_all() { local f="$1" w; shift; for w in "$@"; do grep -qF -- "$w" "$f" || { echo "missing: $w"; return 1; }; done; }

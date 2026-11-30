@@ -655,7 +655,7 @@ d=$(new); base_install "$d"; cp "$d/CLAUDE.md" "$d/claude.orig"; out=$(upg "$d")
 check "reword: a line the template dropped is never deleted from the owner, and the note says the template no longer has it" "cmp -s $d/claude.orig $d/CLAUDE.md && printf '%s' \"\$out\" | grep -qF 'the template no longer has: $OLDC (you still have it)'"
 
 # --- stack matching, owner edits with an unchanged template, plain re-run ---
-# 3. A stack line that merely mentions Rust, a recorded ci.yml, or a Rust looking ci.yml all mean ci.yml is upgraded
+# A stack line that merely mentions Rust, a recorded ci.yml, or a Rust looking ci.yml all mean ci.yml is upgraded
 d=$(new); printf 'Mix\nApp\nRust + TypeScript (Workers)\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
 check "stack: a Rust + TypeScript install records ci.yml in the manifest" "grep -q '  .github/workflows/ci.yml\$' $d/$BASEDIR/manifest.sha256"
 age "$d" .github/workflows/ci.yml "old ci"; out=$(up "$d")
@@ -667,13 +667,13 @@ d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"
 check "stack: ci.yml in the manifest means it is upgraded whatever the Stack line says" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
 check "stack: a ci.yml that runs cargo is the Rust one, so it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
-# 4. An owner edited file whose template side has not moved is not a change: no copy, no backup folder
+# An owner edited file whose template side has not moved is not a change: no copy, no backup folder
 d=$(new); base_install "$d"; echo "my edit" > "$d/.claude/agents/developer.md"
 o1=$(up "$d"); o2=$(up "$d"); o3=$(up "$d")
 check "unchanged template: three upgrades in a row make no backup folder and the last says Already up to date" "[ ! -e $d/.harness-backup ] && printf '%s' \"\$o1\" | grep -q 'Already up to date' && printf '%s' \"\$o3\" | grep -q 'Already up to date' && ! printf '%s' \"\$o3\" | grep -q 'kept' && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'my edit' ]"
 age "$d" .claude/agents/reader.md "old reader"; echo "my reader" > "$d/.claude/agents/reader.md"; o4=$(up "$d")
 check "unchanged template: once the template does move, the edited file is kept and the incoming copy is saved" "printf '%s' \"\$o4\" | grep -q 'kept .claude/agents/reader.md' && [ -f $(backup_of "$d")/incoming/.claude/agents/reader.md ] && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'my edit' ]"
-# 5. A plain re-run in a set-up project records the template files it adds, so a later --upgrade replaces them
+# A plain re-run in a set-up project records the template files it adds, so a later --upgrade replaces them
 G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; echo "extra v1" > "$G/template/.claude/agents/extra.md"
 d=$(new); base_install "$d"; cp "$d/$BASEDIR/CLAUDE.md" "$d/base.keep"; echo "my agent" > "$d/.claude/agents/mine.md"; echo "my edit" > "$d/.claude/agents/developer.md"
 sed -i 's/^- Never add a dependency.*/&\n- a rule from a newer template/' "$G/template/CLAUDE.md"
@@ -686,31 +686,31 @@ d=$(new); old_install "$d"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null 
 check "plain re-run: a project with no base does not get one" "[ ! -e $d/$BASEDIR ]"
 
 # --- staged changes, and the checks that run just before each write ---
-# 6. Staged changes stop an upgrade that would commit, before anything is written
+# Staged changes stop an upgrade that would commit, before anything is written
 d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo staged > "$d/staged.txt"; git -C "$d" add staged.txt; c0=$(git -C "$d" rev-list --count HEAD)
 out=$(upc "$d"); rc=$?
 check "git: staged changes stop the upgrade before anything is written, in the installer's words" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'you have staged changes, and the installer leaves them alone. Commit or unstage them first' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ] && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ] && git -C $d diff --cached --name-only | grep -q '^staged.txt\$'"
 out=$(env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" </dev/null 2>&1); rc=$?
 check "git: with --no-commit staged changes do not matter" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md"
-# a. temp files: random name, exclusive create, the template's mode, mv -f; CLAUDE.md keeps its own mode
+# temp files: random name, exclusive create, the template's mode, mv -f; CLAUDE.md keeps its own mode
 d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; age "$d" .claude/hooks/plan-gate.sh "old gate"; both "$d" "/^$PROPLINE/d"; chmod 640 "$d/CLAUDE.md"
 w=$(new); printf '#!/bin/sh\necho "$2" >> %s/log\nexec %s "$@"\n' "$w" "$(command -v mv)" > "$w/mv"; chmod +x "$w/mv"
 env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null >/dev/null 2>&1
 check "temp files: every temp name (mktemp, beside the target) has 8 random characters" "[ \"\$(grep -c 'harness-tmp\\.[A-Za-z0-9]\\{8\\}\$' $w/log)\" -ge 3 ] && ! grep -q 'harness-tmp\\.[A-Za-z0-9]\\{0,7\\}\$' $w/log"
 check "temp files: a replaced hook has the template's mode and CLAUDE.md keeps its own" "[ \"\$(stat -c %a $d/.claude/hooks/plan-gate.sh)\" = \"\$(stat -c %a $ROOT/template/.claude/hooks/plan-gate.sh)\" ] && [ \"\$(stat -c %a $d/CLAUDE.md)\" = 640 ] && grep -q '^$PROPLINE' $d/CLAUDE.md"
-# f. CLAUDE.md changed after the merge was computed: refused, not overwritten
+# CLAUDE.md changed after the merge was computed: refused, not overwritten
 d=$(new); base_install "$d"; both "$d" "/^$PROPLINE/d"
 w=$(new); printf '#!/bin/sh\ncase "$*" in *CLAUDE.md.harness-tmp*) echo "edited meanwhile" >> %s/CLAUDE.md ;; esac\nexec %s "$@"\n' "$d" "$(command -v chmod)" > "$w/chmod"; chmod +x "$w/chmod"
 out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
 check "CLAUDE.md edited after the merge was computed: refused, the edit is kept, no temp file is left" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'CLAUDE.md changed while the upgrade ran' && tail -1 $d/CLAUDE.md | grep -q 'edited meanwhile' && ! grep -q '^$PROPLINE' $d/CLAUDE.md && [ -z \"\$(find $d -name '*.harness-tmp.*')\" ]"
-# d. a manifest with CRLF line ends still matches
+# a manifest with CRLF line ends still matches
 d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; sed -i 's/$/\r/' "$d/$BASEDIR/manifest.sha256"
 out=$(up "$d")
 check "manifest with CRLF line ends: the hash still matches, so the unedited file is replaced, not kept" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && ! printf '%s' \"\$out\" | grep -q 'kept'"
 
 # --- backup safety: links, exclude files, control characters, git ignore ---
 ESC=$(printf '\033')
-# b. the backup step looks again just before each copy, and copies a link as a link
+# the backup step looks again just before each copy, and copies a link as a link
 d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; echo secret > "$d/victim.txt"
 w=$(new); printf '#!/bin/sh\nrm -f %s/.claude/agents/developer.md; ln -s %s/victim.txt %s/.claude/agents/developer.md\nexec %s "$@"\n' "$d" "$d" "$d" "$(command -v date)" > "$w/date"; chmod +x "$w/date"
 out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
@@ -723,12 +723,12 @@ d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer
 w=$(new); printf '#!/bin/sh\n%s "$@" || exit $?\ncase "$*" in *.harness-backup/2*) mv %s/.harness-backup %s/hb-real; ln -s hb-real %s/.harness-backup ;; esac\n' "$(command -v mkdir)" "$d" "$d" "$d" > "$w/mkdir"; chmod +x "$w/mkdir"
 out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
 check "backup: .harness-backup turned into a link after the timestamped folder was made: refused, nothing replaced" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'symbolic link' && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'old developer' ]"
-# c. the exclude file and the .gitignore inside the backup are never followed
+# the exclude file and the .gitignore inside the backup are never followed
 d=$(old_repo); echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo keep > "$d/outside.txt"; rm -f "$d/.git/info/exclude"; ln -s ../../outside.txt "$d/.git/info/exclude"
 mkdir "$d/.harness-backup"; echo victim > "$d/gi.txt"; ln -s ../gi.txt "$d/.harness-backup/.gitignore"
 out=$(upc "$d"); rc=$?
 check "exclude: a symlinked info/exclude and a symlinked backup .gitignore are not written through" "[ $rc -eq 0 ] && [ \"\$(cat $d/outside.txt)\" = keep ] && [ \"\$(cat $d/gi.txt)\" = victim ] && printf '%s' \"\$out\" | grep -q 'not committed'"
-# e. text taken from files is printed without control characters
+# text taken from files is printed without control characters
 d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Bash(\u001b[31mevil)"]}}'; out=$(up "$d")
 check "deny: a control character in a deny entry (JSON escape, jq) is not printed" "printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json has deny rules' && ! printf '%s' \"\$out\" | grep -q \"$ESC\""
 d=$(new); base_install "$d"; printf '{"permissions":{"deny":[\n  "Bash(%s[31mraw)"\n]}}\n' "$ESC" > "$d/.claude/settings.json"; age "$d" .claude/settings.json "old"; printf '{"permissions":{"deny":[\n  "Bash(%s[31mraw)"\n]}}\n' "$ESC" > "$d/.claude/settings.json"
@@ -740,7 +740,7 @@ check "deny: without jq the awk fallback still names the extra rule" "printf '%s
 G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; sed -i "s/^- Never add a dependency.*/&\n- bell and escape $ESC[31m here/" "$G/template/CLAUDE.md"
 d=$(new); base_install "$d"; out=$(upg "$d")
 check "CLAUDE.md lines in the added list are printed without control characters" "printf '%s' \"\$out\" | grep -q 'added to CLAUDE.md: - bell and escape' && ! printf '%s' \"\$out\" | grep -q \"$ESC\""
-# i. CLAUDE.harness.md is kept out of git next to .harness-backup/
+# CLAUDE.harness.md is kept out of git next to .harness-backup/
 d=$(old_repo); out=$(upc "$d"); ex=$(git -C "$d" rev-parse --git-path info/exclude); case "$ex" in /*) ;; *) ex="$d/$ex" ;; esac
 check "exclude: CLAUDE.harness.md goes into info/exclude when it is written, once" "[ \"\$(grep -cx '/CLAUDE.harness.md' $ex)\" = 1 ] && [ -f $d/CLAUDE.harness.md ] && [ -z \"\$(git -C $d status --porcelain)\" ]"
 
