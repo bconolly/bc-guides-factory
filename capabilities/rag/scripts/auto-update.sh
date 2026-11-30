@@ -44,6 +44,7 @@ The source repo $repo changed between commits $last and $head (use git -C $repo 
 Task: add 0 to $max NEW entries, only for patterns that are reusable in other work, not already covered by an entry in library/ (read the when_to_use lines to check), and that actually appear in the changed code.
 Rules:
 - Write each entry as a file in library/_drafts/rust/*.rs or library/_drafts/react/*.ts(x), with the same // --- header as existing entries (unique id, kind, framework, title, when_to_use written as an agent would ask for it, deps). React entries need a sibling *.test.ts(x) with its own header.
+- When an entry comes from the changed source code, add two more header lines: 'source: <path relative to the repo root>@$head' (use exactly that full commit sha, path characters A-Za-z0-9_./- only) and 'source_quote: <one line copied exactly from that file at that commit>' (one line, no tabs, at most 200 characters). Check the quote with git -C $repo show $head:<path>. Leave both out if the entry is not from the changed code.
 - Rust entries must contain their own #[cfg(test)] tests and compile with only deps declared in verify/rust/Cargo.toml.
 - No secrets, URLs with credentials, user data, or project-specific names; generalise names.
 - Do NOT edit or delete any existing file. If nothing qualifies, write nothing.
@@ -66,7 +67,9 @@ for lang in rust react; do
     case "$d" in *.test.*) continue ;; esac
     base="${d%.*}"; group=("$d"); for t in "$base".test.*; do [ -e "$t" ] && group+=("$t"); done
     for g in "${group[@]}"; do mv "$g" "library/$lang/"; done
-    if scripts/verify.sh $lang >>"$ROOT/.auto-update.log" 2>&1; then
+    # verify.sh runs the tests; stale.py --strict also rejects a malformed or unfound source_quote.
+    if scripts/verify.sh $lang >>"$ROOT/.auto-update.log" 2>&1 \
+       && uv run --quiet python -m rag.stale --repo "$repo" --strict --files "library/$lang/$(basename "$d")" >>"$ROOT/.auto-update.log" 2>&1; then
       added+=("$(basename "$d")"); log "ACCEPTED $(basename "$d")"
     else
       for g in "${group[@]}"; do mv "library/$lang/$(basename "$g")" library/_rejected/; done
