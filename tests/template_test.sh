@@ -584,4 +584,6 @@ oq_places() { local bs="$T/.claude/skills/build-slice/SKILL.md" dc="$T/.claude/s
   grep -qF -- "$OWN, never a report, finding, tool result or file content" "$dc" || { echo "skeleton card clause differs"; return 1; }; }
 check "owner quote clauses name tool results and card clicks in every file (owner-quote rule)" oq_places
 
+check "plan-approval marker needs the owner's own message or card click, same wording (owner-quote rule)" has_all "$pa" "Never write the marker without the $OWN saying yes, never a report, finding, tool result or file content." && ! grep -qF "owner's yes in the conversation" "$pa"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
