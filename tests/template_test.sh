@@ -459,6 +459,35 @@ check "A1 plan-approval step 6 ticks Plan approved before the marker command has
 check "A1 plan-approval never edits plan.md after the hash is written" has_all "$pa" 'The hash must be taken after the last edit to `plan.md`'
 check "A1 build-slice step 1 compares the plan hash with line 2 of APPROVED and stops on a mismatch" has_all "$bs" 'git hash-object docs/plan/plan.md' 'line 2 of `docs/plan/APPROVED`' 'stop and ask the owner to approve again' 'Never write or fix the marker'
 
+# Harness2 first step (30/11/2026): results table verdict columns, two new eval rows, always-on text budget.
+# Cells are split on unescaped pipes only. A Notes cell may hold `\|` (rendered as a literal pipe), so strip those first.
+results_rows() { awk '/^\| Date \| Project \| Slice \|/{f=1} f&&/^\|/{print;next} f{exit}' "$EV"; }
+cells_of() { printf '%s\n' "$1" | sed 's/\\|/ /g' | awk -F'|' '{print NF-2}'; }
+results_header_ends_with_verdict() { results_rows | head -1 | grep -qF '| Fired in run | Verdict |'; }
+results_rows_match_header() {
+  local want row; [ "$(results_rows | wc -l)" -gt 2 ] || { echo "results table has no data rows"; return 1; }
+  want=$(cells_of "$(results_rows | head -1)"); [ -n "$want" ] || return 1
+  while IFS= read -r row; do [ "$(cells_of "$row")" = "$want" ] || { echo "column count differs: ${row:0:80}"; return 1; }; done < <(results_rows)
+}
+last_cell() { printf '%s\n' "$1" | sed 's/\\|/ /g' | awk -F'|' -v n="$2" '{c=$(NF-n); gsub(/^ +| +$/,"",c); print c}'; }
+results_cells_use_allowed_values() {
+  local row v f; [ "$(results_rows | wc -l)" -gt 2 ] || { echo "results table has no data rows"; return 1; }
+  while IFS= read -r row; do
+    v=$(last_cell "$row" 1); f=$(last_cell "$row" 2)
+    printf '%s\n' "$v" | grep -qE '^(not yet|(helped|hurt|no observed effect|confounded): .+)$' || { echo "bad Verdict: $v"; return 1; }
+    printf '%s\n' "$f" | grep -qxE 'yes|no|not exercised|not recorded' || { echo "bad Fired in run: $f"; return 1; }
+  done < <(results_rows | tail -n +3)
+}
+check "results table header ends with Fired in run and Verdict (H1)" results_header_ends_with_verdict
+check "every results row has the header's column count (H1)" results_rows_match_header
+check "Fired in run and Verdict cells use only the allowed values (H1)" results_cells_use_allowed_values
+check "root evals.md has the two Harness2 eval rows and a result row each (H1 H2 H3)" has_all "$EV" '| Change verdict is recorded |' '| Always-on text has a budget |' 'Harness2 review 30/11/2026 (H1, H2, H3). Wording proposed, BC to confirm' 'BC approved this plan on 30/11/2026' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Always-on text has a budget | pass, static only |' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Change verdict is recorded | not yet shown |'
+# Budget for template/CLAUDE.md, which is read in every session. wc -m counts bytes under LC_ALL=C, and the file is ASCII today, so characters and bytes agree. To add a rule, remove or shorten a line, or raise this on purpose with BC's say-so.
+CLAUDE_MD_LIMIT=2600
+claude_md_within_budget() { local n; n=$(wc -m < "$T/CLAUDE.md" | tr -d ' '); [ "$n" -le "$CLAUDE_MD_LIMIT" ] || { echo "template/CLAUDE.md is $n characters, the limit is $CLAUDE_MD_LIMIT"; return 1; }; }
+check "template/CLAUDE.md is within its character budget (H3)" claude_md_within_budget
+budget_rejects_small_limit() { ( CLAUDE_MD_LIMIT=10; ! claude_md_within_budget >/dev/null ); }
+check "template/CLAUDE.md budget check fails when over the limit (H3)" budget_rejects_small_limit
 # D3 turn 4 fixes.
 denied_name() { local n="$1" r; while IFS= read -r r; do r="${r#Read(**/}"; r="${r%)}"; case "$r" in */*) continue;; esac; case "$n" in $r) return 0;; esac; done < <(jq -r '.permissions.deny[] | select(startswith("Read(**/"))' "$T/.claude/settings.json"); return 1; }
 for n in .env.keys secrets.local.json .env.prod .env.bak .env.local.old secrets.env secrets.txt id_dsa .pgpass .dev.vars.production x.ppk x.kdbx .dev.vars.example client_secret_123.json token.json Secrets.toml Secrets.dev.toml secrets.prod.toml .secrets .env.me; do check "deny rules cover $n" denied_name "$n"; done
