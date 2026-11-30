@@ -30,7 +30,7 @@ docs/plan-gate.md            Plan gate limits
 template/                    What the installer copies into a project
   CLAUDE.md                  The harness rules (always, never, agents)
   .claude/agents/            developer, code-reviewer, security-reviewer, judge, designer, architect, reader
-  .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice, steward, existing-code (optional)
+  .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice, bugfix, steward, existing-code (optional)
   .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
   .claude/hooks/             plan-gate.sh, format.sh, review-check.sh, progress-check.sh
   .claude/settings.json      Wires the hooks and denies reading secret files (.env, .dev.vars, keys, .git)
@@ -132,6 +132,7 @@ It needs `jq` and, on Windows, Git for Windows. It is not a sandbox, and a Bash 
 | Review, judge, three-turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `judge`, `review-check.sh` hook |
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
 | Existing code read first (optional) | n/a | `existing-code` skill, read-only, writes `docs/plan/existing-code.md` for the interview to read |
+| Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test, a one-row plan you approve, then `build-slice` with both reviewers |
 | After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
 
 Not built yet: sandbox setup and language servers (both on the guide's Build checklist), a Codex version of the harness, and risk tiers for reviews.

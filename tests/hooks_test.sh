@@ -254,6 +254,8 @@ printf '| T1.1 | building | 0 | base: 0123456789abcdef0123456789abcdef01234567 |
 check "review-check allows stopping on a building row that carries a base sha" allowed_stop
 printf '| T1.1 | built | 1 | base: 0123456789abcdef0123456789abcdef01234567 |\n' > "$R/docs/plan/progress.md"
 check "review-check blocks a built row that carries a base sha" blocked
+printf '| T1.1 | reviewed | 3 | code: CHANGES, sec: PASS |\nrepro-before: "x | y | built | z"\n' > "$R/docs/plan/progress.md"
+check "review-check ignores pipes in a below-table quote" allowed_stop
 printf '| T1.1 | reviewed | 3 | code: CHANGES, sec: PASS |\n' > "$R/docs/plan/progress.md"
 printf '| T3 | built | 1 | |\n' >> "$R/docs/plan/progress.md"
 check "review-check blocks while a task is built" blocked
@@ -329,6 +331,10 @@ rows "| T1 | done | 1 | base: $SHA, code: PASS, sec: PASS |"; printf '# nogit\nT
 check "progress-check allows building to done in one step" pallowed
 rows "| T1 | bogus | 1 | base: $SHA |"; printf '# nogit\nT1 building 0\n' > "$GS"; pcheck >/dev/null
 check "progress-check leaves the sidecar alone when it blocks" grep -qx 'T1 building 0' "$GS" && ! grep -q bogus "$GS"
+rows '| task | state | turn | cell |' '|---|---|---|---|' "| T1 | reviewed | 2 | base: $SHA, code: CHANGES |" 'repro-before: "the page said msg: "x" then failed"' 'repro-after: "it works"' 'FIX-2 removed by owner: "drop it"'
+check "progress-check allows below-table repro and removed by owner lines" pallowed
+rows '| task | state | turn | cell |' '|---|---|---|---|' "| T1 | reviewed | 2 | base: $SHA, code: CHANGES |" 'repro-before: "the page said msg: "x" then failed"' 'repro-after: "it works"' 'FIX-2 removed by owner: "drop it"'; pcheck >/dev/null
+check "progress-check writes the sidecar with below-table lines present" grep -qx 'T1 reviewed 2' "$GS"
 rows "| T1 | building | 0 | base: $SHA |"; rm -f "$GS"; printf 'T1 done 3\n' > "$G/seen-target"; ln -s "$G/seen-target" "$GS"
 check "progress-check ignores a symlinked sidecar" pallowed
 check "progress-check does not write through a symlinked sidecar" test "$(cat "$G/seen-target")" = 'T1 done 3'
