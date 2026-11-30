@@ -26,6 +26,7 @@ The run is over after that line. Never ask the owner a question, never wait, and
 | Step 4, the developer names no single task as the cause of a failed full test run, or a row is still `building` or `built` when every task should be done | `NO-CAUSE` |
 | The `reader` returns `NOT FOUND` for a fact the run needs | `READER-GAP` |
 | Any other place where `SKILL.md` says to stop, ask, tell or show the owner, or to wait for them, or where an answer must be the owner's own message or card click in this session | `OWNER-QUOTE` |
+| The prompt holds `UNATTENDED RUN` but not these rules (the pointer in `SKILL.md` ends the run before step 1) | `NO-RULES` |
 
 ## Step 5 and step 6 changes
 - Do not ask. Put no decision card in front of anyone. Run the judge, since nobody is there to decline it.
