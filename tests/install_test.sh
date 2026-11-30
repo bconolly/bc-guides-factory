@@ -608,7 +608,7 @@ check "deny: a kept settings.json gets the warning too" "grep -qF 'Bash(rm -rf *
 d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Read(.env)"]}}'; out=$(up "$d")
 check "deny: no warning when every deny rule is in the new template" "cmp -s $ROOT/template/.claude/settings.json $d/.claude/settings.json && ! printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json'"
 
-# --- Review turn 3, item 1: an empty or truncated base never makes the merge drop owner lines ---
+# --- an empty or truncated base never makes the merge drop owner lines ---
 d=$(new); base_install "$d"; sed -i "/^$PROPLINE/d" "$d/CLAUDE.md"; printf 'my own rule\n' >> "$d/CLAUDE.md"; : > "$d/$BASEDIR/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
 out=$(up "$d"); rc=$?
 check "empty base: counts as no base, CLAUDE.md is untouched and the owner lines are all there" "[ $rc -eq 0 ] && cmp -s $d/claude.orig $d/CLAUDE.md && printf '%s' \"\$out\" | grep -q 'no recorded base'"
@@ -622,7 +622,7 @@ w=$(new); printf '#!/bin/sh\ncase "$*" in *bset*) /usr/bin/awk "$@" | sed 5d ;; 
 out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
 check "a merge that would lose an owner line is refused: exit 1, CLAUDE.md as it was, and it says so" "[ $rc -eq 1 ] && cmp -s $d/claude.orig $d/CLAUDE.md && printf '%s' \"\$out\" | grep -q 'would have lost some of your lines, so CLAUDE.md was not changed' && [ ! -e $d/.harness-backup ]"
 
-# --- Review turn 3, item 2: a line the template reworded ---
+# --- a line the template reworded ---
 OLDC='- Commits of 400 lines or fewer. Methods under 100 lines.'; NEWC='- Commits of 300 lines or fewer. Methods under 80 lines.'
 # tmpl <sed expr>: a copy of the installer with a changed template, in $G
 tmpl() { G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; sed -i "$1" "$G/template/CLAUDE.md"; }
@@ -654,7 +654,7 @@ tmpl "/^$OLDC\$/d"
 d=$(new); base_install "$d"; cp "$d/CLAUDE.md" "$d/claude.orig"; out=$(upg "$d")
 check "reword: a line the template dropped is never deleted from the owner, and the note says the template no longer has it" "cmp -s $d/claude.orig $d/CLAUDE.md && printf '%s' \"\$out\" | grep -qF 'the template no longer has: $OLDC (you still have it)'"
 
-# --- Review turn 3, items 3 to 5: stack, owner edits with an unchanged template, plain re-run ---
+# --- stack matching, owner edits with an unchanged template, plain re-run ---
 # 3. A stack line that merely mentions Rust, a recorded ci.yml, or a Rust looking ci.yml all mean ci.yml is upgraded
 d=$(new); printf 'Mix\nApp\nRust + TypeScript (Workers)\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
 check "stack: a Rust + TypeScript install records ci.yml in the manifest" "grep -q '  .github/workflows/ci.yml\$' $d/$BASEDIR/manifest.sha256"
@@ -685,7 +685,7 @@ check "plain re-run: the template later changes the new file, and --upgrade repl
 d=$(new); old_install "$d"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
 check "plain re-run: a project with no base does not get one" "[ ! -e $d/$BASEDIR ]"
 
-# --- Review turn 3, item 6 and hardening a, d, f ---
+# --- staged changes, and the checks that run just before each write ---
 # 6. Staged changes stop an upgrade that would commit, before anything is written
 d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo staged > "$d/staged.txt"; git -C "$d" add staged.txt; c0=$(git -C "$d" rev-list --count HEAD)
 out=$(upc "$d"); rc=$?
@@ -708,7 +708,7 @@ d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer
 out=$(up "$d")
 check "manifest with CRLF line ends: the hash still matches, so the unedited file is replaced, not kept" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && ! printf '%s' \"\$out\" | grep -q 'kept'"
 
-# --- Review turn 3, hardening b, c, e, i ---
+# --- backup safety: links, exclude files, control characters, git ignore ---
 ESC=$(printf '\033')
 # b. the backup step looks again just before each copy, and copies a link as a link
 d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; echo secret > "$d/victim.txt"
@@ -744,7 +744,7 @@ check "CLAUDE.md lines in the added list are printed without control characters"
 d=$(old_repo); out=$(upc "$d"); ex=$(git -C "$d" rev-parse --git-path info/exclude); case "$ex" in /*) ;; *) ex="$d/$ex" ;; esac
 check "exclude: CLAUDE.harness.md goes into info/exclude when it is written, once" "[ \"\$(grep -cx '/CLAUDE.harness.md' $ex)\" = 1 ] && [ -f $d/CLAUDE.harness.md ] && [ -z \"\$(git -C $d status --porcelain)\" ]"
 
-# --- Review turn 3, g: the kept-file wording and the size of the difference for files that run or grant things ---
+# --- the kept-file wording and the size of the difference for files that run or grant things ---
 d=$(new); base_install "$d"; age "$d" .claude/hooks/plan-gate.sh "old gate"; printf 'my gate\nline two\n' > "$d/.claude/hooks/plan-gate.sh"
 age "$d" .claude/settings.json "old settings"; printf '{"mine": true}\n' > "$d/.claude/settings.json"
 age "$d" .github/scripts/check-commit-size.sh "old size"; printf 'my size\n' > "$d/.github/scripts/check-commit-size.sh"
@@ -756,7 +756,7 @@ check "kept: a hook, settings.json and an agent also say how many lines differ" 
 check "kept: another file gets no line count" "printf '%s' \"\$out\" | grep -qF 'kept .github/scripts/check-commit-size.sh (differs from the recorded base), new version in' && [ \"\$(printf '%s' \"\$out\" | grep -c 'lines differ')\" = 3 ]"
 check "kept: the closing note says they differ from the recorded base" "printf '%s' \"\$out\" | grep -q '^Kept because they differ from the recorded base' && ! printf '%s' \"\$out\" | grep -q 'Kept because you changed'"
 
-# --- Review turn 4: reword pairing keys, fences, base checks, stack word match, hardening ---
+# --- reworded lines: pairing keys, fences, base checks, stack word match ---
 tmpl "s|^$OLDC\$|$NEWC|"
 # 1. an owner line with trailing spaces is still the unchanged copy: replaced in place, once, with a note
 d=$(new); base_install "$d"; sed -i "s|^$OLDC\$|$OLDC  |" "$d/CLAUDE.md"; n0=$(grep -nF -- "$OLDC" "$d/CLAUDE.md" | head -1 | cut -d: -f1)

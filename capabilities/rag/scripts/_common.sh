@@ -41,7 +41,7 @@ require_embedder() {
     || die "Ollama has no '$RAG_EMBED_MODEL' model. Run scripts/setup.sh (it pulls the model)."
 }
 
-db_health() { # prints the db container's health status, or nothing
+db_health() { # empty when the container is not running
   local cid; cid="$(docker compose ps -q db 2>/dev/null || true)"
   [ -n "$cid" ] && docker inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null || true
 }

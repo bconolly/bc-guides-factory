@@ -1,4 +1,4 @@
-"""Review turn 2 and 3: MCP wiring, library prune without --prune, safe file read, filters."""
+"""MCP wiring, library prune without --prune, safe file read, filters."""
 import os
 import tempfile
 import unittest
