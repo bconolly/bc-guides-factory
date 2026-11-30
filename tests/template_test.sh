@@ -398,26 +398,28 @@ results_rows() { awk '/^\| Date \| Project \| Slice \|/{f=1} f&&/^\|/{print;next
 cells_of() { printf '%s\n' "$1" | sed 's/\\|/ /g' | awk -F'|' '{print NF-2}'; }
 results_header_ends_with_verdict() { results_rows | head -1 | grep -qF '| Fired in run | Verdict |'; }
 results_rows_match_header() {
-  local want row; want=$(cells_of "$(results_rows | head -1)"); [ -n "$want" ] || return 1
+  local want row; [ "$(results_rows | wc -l)" -gt 2 ] || { echo "results table has no data rows"; return 1; }
+  want=$(cells_of "$(results_rows | head -1)"); [ -n "$want" ] || return 1
   while IFS= read -r row; do [ "$(cells_of "$row")" = "$want" ] || { echo "column count differs: ${row:0:80}"; return 1; }; done < <(results_rows)
 }
 last_cell() { printf '%s\n' "$1" | sed 's/\\|/ /g' | awk -F'|' -v n="$2" '{c=$(NF-n); gsub(/^ +| +$/,"",c); print c}'; }
 results_cells_use_allowed_values() {
-  local row v f
+  local row v f; [ "$(results_rows | wc -l)" -gt 2 ] || { echo "results table has no data rows"; return 1; }
   while IFS= read -r row; do
     v=$(last_cell "$row" 1); f=$(last_cell "$row" 2)
-    printf '%s\n' "$v" | grep -qE '^(not yet|(helped|hurt|no observed effect|confounded)( .+)?)$' || { echo "bad Verdict: $v"; return 1; }
+    printf '%s\n' "$v" | grep -qE '^(not yet|(helped|hurt|no observed effect|confounded): .+)$' || { echo "bad Verdict: $v"; return 1; }
     printf '%s\n' "$f" | grep -qxE 'yes|no|not exercised|not recorded' || { echo "bad Fired in run: $f"; return 1; }
   done < <(results_rows | tail -n +3)
 }
 check "results table header ends with Fired in run and Verdict (H1)" results_header_ends_with_verdict
 check "every results row has the header's column count (H1)" results_rows_match_header
 check "Fired in run and Verdict cells use only the allowed values (H1)" results_cells_use_allowed_values
-check "root evals.md has the two Harness2 eval rows and a result row each (H1 H2 H3)" has_all "$EV" '| Change verdict is recorded |' '| Always-on text has a budget |' 'Harness² review 30/11/2026 (H1, H2, H3). Wording proposed, BC to confirm' 'BC approved this plan on 30/11/2026' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Always-on text has a budget | pass, static only |' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Change verdict is recorded | not yet shown |'
-# Budget for template/CLAUDE.md, which is read in every session. To add a rule, remove or shorten a line, or raise this on purpose with BC's say-so.
+check "root evals.md has the two Harness2 eval rows and a result row each (H1 H2 H3)" has_all "$EV" '| Change verdict is recorded |' '| Always-on text has a budget |' 'Harness2 review 30/11/2026 (H1, H2, H3). Wording proposed, BC to confirm' 'BC approved this plan on 30/11/2026' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Always-on text has a budget | pass, static only |' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Change verdict is recorded | not yet shown |'
+# Budget for template/CLAUDE.md, which is read in every session. wc -m counts bytes under LC_ALL=C, and the file is ASCII today, so characters and bytes agree. To add a rule, remove or shorten a line, or raise this on purpose with BC's say-so.
 CLAUDE_MD_LIMIT=2600
 claude_md_within_budget() { local n; n=$(wc -m < "$T/CLAUDE.md" | tr -d ' '); [ "$n" -le "$CLAUDE_MD_LIMIT" ] || { echo "template/CLAUDE.md is $n characters, the limit is $CLAUDE_MD_LIMIT"; return 1; }; }
 check "template/CLAUDE.md is within its character budget (H3)" claude_md_within_budget
-check "template/CLAUDE.md budget check fails when over the limit (H3)" sh -c "! (CLAUDE_MD_LIMIT=10; n=\$(wc -m < '$T/CLAUDE.md'); [ \$n -le \$CLAUDE_MD_LIMIT ])"
+budget_rejects_small_limit() { ( CLAUDE_MD_LIMIT=10; ! claude_md_within_budget >/dev/null ); }
+check "template/CLAUDE.md budget check fails when over the limit (H3)" budget_rejects_small_limit
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
