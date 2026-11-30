@@ -660,7 +660,7 @@ elif [ "$reconf" = 0 ] && base_ok; then write_base manifest; fi
 fi
 # --- Commit what the installer wrote ---
 # Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
-# 400 line limit needs. Files are grouped (agents and .github, skills a to p, skills s to u, hooks and settings, the rest) and
+# 400 line limit needs. Files are grouped (agents and .github, skills a to p, the other skills, hooks and settings, the rest) and
 # packed in that order by their line count, a new commit at each group, so growing the template adds a commit instead of breaking CI.
 # Hooks always run (no --no-verify). A refused commit, a hook that adds other files, or a commit
 # that is undone afterwards is reported plainly. fsmonitor is off for these git calls.
@@ -685,7 +685,7 @@ weight() {
 group() {
   case "$1" in
     .claude/agents/*|.github/*) echo 1 ;;
-    .claude/skills/[a-p]*) echo 2 ;;
+    .claude/skills/[abcdefghijklmnop]*) echo 2 ;;
     .claude/skills/*) echo 3 ;;
     .claude/hooks/*|.claude/settings.json) echo 4 ;;
     *) echo 5 ;;
@@ -724,7 +724,8 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
     if [ "$go" = 1 ]; then
       ok=1; made=0; done_files=(); extra=""; err=""; prefix="$(g rev-parse --show-prefix 2>/dev/null)"
       ordered=()
-      for gr in 1 2 3 4 5; do for p in $(printf '%s\n' "${files[@]}" | LC_ALL=C sort); do [ "$(group "$p")" = "$gr" ] && ordered+=("$p"); done; done
+      sorted=(); while IFS= read -r p; do sorted+=("$p"); done < <(printf '%s\n' "${files[@]}" | LC_ALL=C sort)
+      for gr in 1 2 3 4 5; do for p in "${sorted[@]}"; do [ "$(group "$p")" = "$gr" ] && ordered+=("$p"); done; done
       partof=(); nparts=1; used=0; lastgr=""
       for p in "${ordered[@]}"; do
         w="$(weight "$p")"; gr="$(group "$p")"

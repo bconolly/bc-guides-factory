@@ -817,7 +817,7 @@ elseif ((-not $Reconfigure) -and (Test-BaseOk)) { Write-Base $true }
 }
 # --- Commit what the installer wrote ---
 # Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
-# 400 line limit needs. Files are grouped (agents and .github, skills a to p, skills s to u, hooks and settings, the rest) and
+# 400 line limit needs. Files are grouped (agents and .github, skills a to p, the other skills, hooks and settings, the rest) and
 # packed in that order by their line count, with a new commit at each group, so growing the template adds
 # a commit instead of breaking CI.
 # Hooks always run (no --no-verify). A refused commit, a hook that adds other files, or a commit
@@ -861,10 +861,10 @@ function Get-Weight([string]$p) {
   @([IO.File]::ReadAllLines($full)).Count
 }
 function Get-Group([string]$p) {
-  if ($p -like '.claude/agents/*' -or $p -like '.github/*') { 1 }
-  elseif ($p -like '.claude/skills/[a-p]*') { 2 }
-  elseif ($p -like '.claude/skills/*') { 3 }
-  elseif ($p -like '.claude/hooks/*' -or $p -eq '.claude/settings.json') { 4 }
+  if ($p -clike '.claude/agents/*' -or $p -clike '.github/*') { 1 }
+  elseif ($p -clike '.claude/skills/[abcdefghijklmnop]*') { 2 }
+  elseif ($p -clike '.claude/skills/*') { 3 }
+  elseif ($p -clike '.claude/hooks/*' -or $p -ceq '.claude/settings.json') { 4 }
   else { 5 }
 }
 $committed = $false; $commitMsg = ''; $inGit = $false; $anyCommit = 0

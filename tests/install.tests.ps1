@@ -151,15 +151,23 @@ function G($r, [string[]]$a) { $old = $ErrorActionPreference; $ErrorActionPrefer
 function NewRepo { $r = NewDir; G $r @('init', '-q') | Out-Null; G $r @('config', 'commit.gpgsign', 'false') | Out-Null; 'base' | Set-Content "$r/base.txt"; G $r @('add', '-A') | Out-Null; G $r @('commit', '-qm', 'base') | Out-Null; $r }
 function Count($r) { [int]("$(G $r @('rev-list', '--count', 'HEAD'))".Trim()) }
 if (Get-Command git -ErrorAction SilentlyContinue) {
-  $d = NewRepo; 'mine' | Set-Content "$d/notes.txt"
+  $d = NewRepo; 'mine' | Set-Content "$d/notes.txt"; $base0 = "$(G $d @('rev-list', '--max-parents=0', 'HEAD'))".Trim()
   $out = InstallOut $d @{ CommitAnswer = '' }
   $tracked = "$(G $d @('ls-files'))"
   Check 'commits the installed files on Enter (yes)' (($tracked -match '\.claude/settings\.json') -and ($tracked -match 'CLAUDE\.md'))
   Check "does not commit the user's untracked file" (($tracked -notmatch 'notes\.txt') -and ("$(G $d @('status', '--porcelain'))" -match '\?\? notes\.txt'))
   Check 'the commit message says what it is' ("$(G $d @('log', '--format=%s'))" -match 'BC Guides harness')
-  Check 'the installer makes five commits, part N of 5' ((@(G $d @('log', '--format=%s')) | Where-Object { $_ -match 'part [1-5] of 5\)' }).Count -eq 5)
-  $p1 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~4'))"; $p2 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~3'))"; $p3 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~2'))"; $p4 = "$(G $d @('show', '--name-only', '--format=', 'HEAD~1'))"
-  Check 'part 1 is the agents and .github, parts 2 and 3 split the skills, part 4 the hooks' (($p1 -match '\.claude/agents/') -and ($p1 -match '\.github/') -and ($p1 -notmatch '\.claude/skills/') -and ($p2 -match '\.claude/skills/build-slice/') -and ($p2 -notmatch '\.claude/skills/steward/') -and ($p3 -match '\.claude/skills/steward/') -and ($p3 -notmatch '\.claude/skills/build-slice/') -and ($p4 -match '\.claude/hooks/'))
+  # The commit count may grow with the template, so check the boundaries and the numbering, not an exact count.
+  # Idx: file path -> number of the commit (oldest first) that holds it. Rng: lowest and highest number among paths matching a regex.
+  function Idx($r, $b) { $h = @{}; $i = 0; foreach ($c in @(G $r @('rev-list', '--reverse', "$b..HEAD"))) { $i++; foreach ($f in @(G $r @('show', '--name-only', '--format=', "$c"))) { if ("$f".Trim()) { $h["$f"] = $i } } }; $h }
+  function Rng($h, $re) { $v = @($h.Keys | Where-Object { $_ -cmatch $re } | ForEach-Object { $h[$_] }); $m = $v | Measure-Object -Minimum -Maximum; @($m.Minimum, $m.Maximum) }
+  $SKA = '^\.claude/skills/[abcdefghijklmnop]'; $SKB = '^\.claude/skills/[^abcdefghijklmnop]'
+  $ix = Idx $d $base0; $nc = [int]("$(G $d @('rev-list', '--count', "$base0..HEAD"))".Trim())
+  Check 'the last commit says part N of N, and N may grow with the template' (($nc -ge 5) -and ("$(G $d @('log', '--format=%s', '-1'))" -match "part $nc of $nc\)"))
+  $a = Rng $ix '^(\.claude/agents/|\.github/)'; $sa = Rng $ix $SKA; $sb = Rng $ix $SKB; $hk = Rng $ix '^(\.claude/hooks/|\.claude/settings\.json)'; $rs = Rng $ix '^(CLAUDE\.md|docs/|rust-toolchain\.toml)'
+  Check 'part 1 is the agents and .github, with no skills' (($a[0] -eq 1) -and ((Rng $ix '^\.claude/skills/')[0] -gt 1) -and ((Rng $ix '^\.github/')[0] -eq 1))
+  Check 'the agents and .github come before skills a to p, which come before the other skills' (($a[1] -lt $sa[0]) -and ($sa[1] -lt $sb[0]))
+  Check 'hooks and settings come after the skills and before the rest' (($sb[1] -lt $hk[0]) -and ($hk[1] -lt $rs[0]))
   Check 'says what it committed' ($out -cmatch 'Committed \d')
 
   # The template grows (BC, 24/11/2026): the installer adds commits instead of breaking the CI size check
@@ -182,6 +190,17 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'a grown template: every commit still fits the limit' (($n -gt 0) -and ($big -eq 0))
   Check 'a grown template: more than five commits, numbered part N of M' (($n -gt 5) -and ("$(G $d @('log', '--format=%s', '-1'))" -match "part $n of $n\)"))
   Check 'a grown template: every file is committed, nothing left over' (("$(G $d @('status', '--porcelain'))".Trim() -eq '') -and ($out -cmatch 'Committed \d'))
+  # Skill folders at the group boundary: p, a capitalised folder (Pz), q and a capitalised file directly under .claude/skills (same groups as install.sh)
+  $g3 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g3; Copy-Item (Join-Path $Root 'template') (Join-Path $g3 'template') -Recurse
+  foreach ($f in 'Pz/SKILL.md', 'q/SKILL.md', 'p/SKILL.md', 'Zloose.md') { $fp = "$g3/template/.claude/skills/$f"; New-Item -ItemType Directory -Force (Split-Path $fp) | Out-Null; 'x' | Set-Content $fp }
+  $d = NewRepo; $b3 = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  $a3 = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = ''; CommitAnswer = '' }
+  $null = (& (Join-Path $g3 'install.ps1') @a3 6>&1 | Out-String)
+  $i3 = Idx $d $b3; $sa3 = Rng $i3 $SKA; $sb3 = Rng $i3 $SKB
+  Check 'skills p is in the a to p group' (((Rng $i3 '^\.claude/skills/p/')[1] -le $sa3[1]) -and ($sa3[1] -lt $sb3[0]))
+  Check 'a capitalised skill folder (Pz) is in the other skills, not a to p' (((Rng $i3 '^\.claude/skills/Pz/')[0] -ge $sb3[0]) -and ((Rng $i3 '^\.claude/skills/Pz/')[0] -gt (Rng $i3 '^\.claude/skills/p/')[1]))
+  Check 'skills q is in the other skills' ((Rng $i3 '^\.claude/skills/q/')[0] -gt $sa3[1])
+  Check 'a capitalised file directly under .claude/skills is in the other skills' ((Rng $i3 '^\.claude/skills/Zloose\.md')[0] -gt $sa3[1])
   Check 'a grown template: security-audit, a lock file and a binary add no warning' (("$(G $d @('ls-files'))" -match 'security-audit/big-c\.md') -and ("$(G $d @('ls-files'))" -match 'Cargo\.lock') -and ($out -notmatch 'warning:'))
   1..450 | ForEach-Object { "line $_" } | Set-Content "$g2/template/docs/huge.md"
   $d = NewRepo; $a.Target = $d
@@ -214,12 +233,12 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'a commit undone by a hook is detected and not called a success' (($out -match 'no longer there') -and ($out -cnotmatch 'Committed \d'))
   Check 'the undone commit leaves nothing staged' ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq '')
 
-  # A hook that refuses only part 4 (hooks): parts 1 to 3 stay committed and the message says so
+  # A hook that refuses the hooks commit: the commits before it stay committed and the message says so
   $d = NewRepo
   Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`nif git diff --cached --name-only | grep -q '^.claude/hooks/'; then echo 'no hooks please' >&2; exit 1; fi" -NoNewline
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
-  Check 'a refusal on part 4 says parts 1 to 3 are committed and shows the reason' (($out -match '3 of 5 commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('ls-files'))" -match '\.claude/skills/steward/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
+  Check 'a refusal on the hooks commit says the earlier commits are committed and shows the reason' (($out -match '3 of \d+ commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('ls-files'))" -match '\.claude/skills/steward/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
 
   # A fresh repo with no commits: Committed, and no false hook warning
   $d = NewDir; G $d @('init', '-q') | Out-Null; G $d @('config', 'commit.gpgsign', 'false') | Out-Null
