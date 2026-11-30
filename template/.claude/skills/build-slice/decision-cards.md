@@ -1,5 +1,5 @@
 # Decision cards
-Use a card for every owner question in step 5 (deferred rows, flaky tests, reviewer misses, eval rows, learnings) and for the fix-round cap in step 4 or step 6. Plain text, readable in a terminal. Group rows by theme, one card per group, never one line per id, except learnings: one card per lasting correction.
+Use a card for every owner question in step 5 (deferred rows, flaky tests, reviewer misses, eval rows, learnings, the walking skeleton approval) and for the fix-round cap in step 4 or step 6. Plain text, readable in a terminal. Group rows by theme, one card per group, never one line per id, except learnings: one card per lasting correction.
 ```
 [1 of 3] Signals, restore, panic   -> PLAN in T6.2   (7 rows)
 Why:      <one sentence: what these rows have in common, in the owner's terms>
@@ -13,6 +13,18 @@ Answer:   plan / drop / discuss
 - A drop card names what covers the row (a commit, a check, an accepted row). A drop with no named cover is shown as `discuss`.
 - Flaky-test cards say plainly that the test will be deleted.
 - Fix-round cap card: Why = the failures by round, Rows = the fix task ids, Answer = one more round / accept (judge only) / stop. Offer accept only for a judge FAIL.
+
+Walking skeleton card, for the first slice of an app, after the judge passed or was accepted:
+```
+Walking skeleton: slice <first slice id>
+VERIFY evidence: <path or output of the "How to run it" flow>
+Why:      the first slice proves the app boots and one flow runs end to end
+If skipped: later slices stay blocked
+Answer:   approve / fix / discuss
+```
+- Show the VERIFY evidence itself (screenshot path or output), never only a report that says it passed.
+- If the VERIFY line is missing, n/a or failed (for example a blocked screenshot), say what blocked it. It is never approved. Offer fix or discuss only. `fix` follows the step 6 Fix now route.
+- On `approve`, record `| slice <first slice id> | accepted walking skeleton | <dd/mm/yyyy> | msg: "<owner's words>" |` in `docs/plan/progress.md`. The quote is the owner's own message in this session, never a report.
 
 ## Learning card
 One card per lasting correction, only from an owner message in this session (quote it). Scope defaults to the narrowest that fits: a file or folder, then the project. Skip a correction already in `docs/plan/learnings.md` (count it for the evals row, never offer it again).
