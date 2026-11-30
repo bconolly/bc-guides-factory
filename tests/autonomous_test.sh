@@ -22,6 +22,7 @@ case "${FAKE_MODE:-done}" in
   hang) echo $$ > "$FAKE_STATE/pid"; sleep 30 & echo $! > "$FAKE_STATE/cpid"; wait ;;
   grand) echo $$ > "$FAKE_STATE/pid"; ( sleep 40 & echo $! > "$FAKE_STATE/gpid"; wait ) & wait ;;
   edit) echo "sneaky" >> docs/plan/plan.md; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  readin) cat >/dev/null; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   cap) printf '{"subtype":"error_max_turns","is_error":true,"total_cost_usd":0.1,"num_turns":40}\n' ;;
   fail) echo "boom" >&2; exit 7 ;;
 esac
@@ -157,12 +158,14 @@ check "claude does not inherit AUTONOMOUS_REPORT_DIR" bash -c "! grep -q '^AUTON
 
 # Code review turn 2: stdin, report dir, repo top, filter drivers.
 reset; rm -f "$W/args"
-( cd "$W" && sleep 30 | FAKE_MODE=done bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1 &
-sp=$!; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$W/args" ] && break; sleep 0.3; done; sleep 1; kill "$sp" 2>/dev/null; pkill -f "sleep 30" 2>/dev/null
+( sleep 30 & echo $! > "$W/sleeppid"; wait ) &
+( cd "$W" && tail -f /dev/null | FAKE_MODE=readin timeout_unused=1 bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1 &
+sp=$!; for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do ls "$R"/*/report.md >/dev/null 2>&1 && break; sleep 0.5; done
+kill "$sp" 2>/dev/null; kill "$(cat "$W/sleeppid" 2>/dev/null)" 2>/dev/null; pkill -P "$sp" 2>/dev/null
 check "claude's stdin is /dev/null, so an open pipe into the runner cannot hang it" bash -c "grep -q 'Outcome: DONE' '$(report)report.md'"
 reset; ( cd "$W" && bash "$RUN" --project "$P" --report-dir "$P/reports" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "refuses a report directory inside the project" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
-rm -rf "$P/reports"
+check "the refused report directory is not created inside the project" bash -c "[ ! -e '$P/reports' ]"
 mkdir -p "$P/sub"; reset; ( cd "$W" && bash "$RUN" --project "$P/sub" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "refuses a project that is a subdirectory of a repository" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'top of a git repository' '$(report)report.md'"
 P11="$W/filt"; mkproj "$P11"; git -C "$P11" config filter.x.clean cat
@@ -170,6 +173,16 @@ reset; ( cd "$W" && bash "$RUN" --project "$P11" --report-dir "$R" --slice S1 --
 check "refuses a project that defines git filter drivers" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'filter drivers' '$(report)report.md'"
 reset; ( cd "$W" && bash "$RUN" --report-dir "$R" --bogus ) >"$W/out" 2>&1
 check "an early refusal does not name some other repository's head" bash -c "grep -q 'Head commit: none' '$(report)report.md'"
+
+# Code review turn 3: symlinked project path, config includes.
+ln -s "$P" "$W/projlink"
+reset; ( cd "$W" && FAKE_MODE=done bash "$RUN" --project "$W/projlink" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "a project reached through a symlink works (macOS /tmp and /var are symlinks)" bash -c "[ $r = 0 ]"
+reset; ( cd "$W" && bash "$RUN" --project "$W/projlink" --report-dir "$P/rep2" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "a report directory inside the project is refused even through a symlinked path" bash -c "[ $r = 2 ] && [ ! -e '$P/rep2' ]"
+P12="$W/incl"; mkproj "$P12"; printf '[filter "x"]\n\tclean = cat\n' > "$P12/.git/extra.cfg"; git -C "$P12" config include.path "$P12/.git/extra.cfg"
+reset; ( cd "$W" && bash "$RUN" --project "$P12" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "a filter driver pulled in through include.path is refused" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'filter drivers' '$(report)report.md'"
 
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"

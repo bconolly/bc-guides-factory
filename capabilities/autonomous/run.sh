@@ -69,7 +69,7 @@ write_report() {
     echo "- Agent stop line: $(clean "$stopline")"
     echo "- Base commit: ${base:-none}"
     echo "- Head commit: ${head:-none}"
-  } > "$rtmp" 2>/dev/null && mv -f -- "$rtmp" "$rdir/report.md" && echo "report: $rdir/report.md"
+  } > "$rtmp" 2>/dev/null && mv -f -- "$rtmp" "$rdir/report.md" && echo "report: $rdir/report.md" || rm -f -- "$rtmp"
 }
 finish() {
   trap '' INT TERM HUP
@@ -89,13 +89,18 @@ trap on_signal INT TERM HUP
 
 # The report folder comes first, so even a bad argument or project leaves a report.
 pname=unknown
-[ -d "$project" ] && pname=$(basename "$(cd "$project" && pwd)")
+if [ -d "$project" ]; then
+  pname=$(basename "$(cd "$project" && pwd -P)")
+  # Refuse a report directory inside the project before anything is created there.
+  rr="$report_root"; case "$rr" in /*) ;; *) rr="$PWD/$rr" ;; esac
+  anc="$rr"; while [ ! -d "$anc" ] && [ "$anc" != "/" ]; do anc=$(dirname "$anc"); done
+  case "$(cd "$anc" && pwd -P)/" in "$(cd "$project" && pwd -P)"/*) echo "refused: the report directory must be outside the project" >&2; exit 2 ;; esac
+fi
 rdir="$report_root/$(printf '%s' "$pname" | tr -cd 'A-Za-z0-9._-')-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 mkdir -p "$rdir" 2>/dev/null || { rdir=""; echo "refused: cannot create the report directory" >&2; exit 2; }
 [ -z "$argerr" ] || refuse "$argerr"
 [ -d "$project" ] || refuse "--project must be a directory"
-project=$(cd "$project" && pwd)
-case "$(cd "$rdir" && pwd)/" in "$project"/*) refuse "the report directory must be outside the project" ;; esac
+project=$(cd "$project" && pwd -P)
 
 num() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]; }
 int() { [[ "$1" =~ ^[0-9]+$ ]]; }
@@ -109,9 +114,10 @@ awk -v b="$budget" -v c="$CEILING_USD" 'BEGIN{exit !(b>0 && b<=c)}' || refuse "-
 { int "$timeout_secs" && [ "$timeout_secs" -ge 1 ] && [ "$timeout_secs" -le "$TIMEOUT_LIMIT" ]; } || refuse "--timeout-secs must be 1 to $TIMEOUT_LIMIT"
 
 g rev-parse --git-dir >/dev/null 2>&1 || refuse "not a git repository"
-[ "$(cd "$(g rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && pwd)" = "$project" ] || refuse "--project must be the top of a git repository"
+[ "$(cd "$(g rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && pwd -P)" = "$project" ] || refuse "--project must be the top of a git repository"
 proj_ok=1
-[ -z "$(g config --local --get-regexp '^filter\..*\.(clean|smudge|process)$' 2>/dev/null)" ] || refuse "the project defines git filter drivers in its own .git/config"
+filt='^filter\..*\.(clean|smudge|process)$'
+{ [ -z "$(g config --local --includes --get-regexp "$filt" 2>/dev/null)" ] && [ -z "$(g config --worktree --includes --get-regexp "$filt" 2>/dev/null)" ]; } || refuse "the project defines git filter drivers in its own .git/config"
 branch=$(g rev-parse --abbrev-ref HEAD 2>/dev/null)
 case "$branch" in main|master|HEAD) refuse "run on a feature branch, not $branch" ;; esac
 [ -z "$(g status --porcelain --untracked-files=normal --ignore-submodules=none 2>/dev/null)" ] || refuse "working tree is not clean"
@@ -165,6 +171,6 @@ case "$stopline" in
 esac
 case "$stopline" in
   "UNATTENDED DONE") outcome="DONE"; detail="agent reports done, gate 2 is next"; code=0; exit 0 ;;
-  "UNATTENDED STOP: "*) outcome="STOP"; detail="agent stopped: ${stopline#UNATTENDED STOP: }"; [ "$after" = "$want" ] || detail="$detail (plan.md also changed during the run)"; code=3; exit 3 ;;
+  "UNATTENDED STOP: "*) outcome="STOP"; detail="agent stopped: ${stopline#UNATTENDED STOP: }"; [ "$after" = "$want" ] || detail="plan.md also changed during the run; $detail"; code=3; exit 3 ;;
   *) outcome="NO-STOP-LINE"; detail="no UNATTENDED DONE or STOP line, so not done"; code=5; exit 5 ;;
 esac
