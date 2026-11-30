@@ -56,7 +56,7 @@ capabilities/rag/install.sh uninstall --project ~/path/to/project [--wipe]
 | Script | Does |
 |---|---|
 | `scripts/setup.sh [--eval]` | Starts Postgres. Uses Ollama if it already runs natively, otherwise starts the Ollama container. Pulls the model if it is missing, then runs `uv sync`. |
-| `scripts/verify.sh [rust\|react]` | Runs every entry's tests and stamps `library/verified.json`. Rust needs the database. |
+| `scripts/verify.sh [rust\|react]` | Runs lint/type checks then every entry's tests, and stamps (only if the lint/type check passes) `library/verified.json`. Rust needs the database. |
 | `scripts/ingest.sh [--prune\|--force]` | Loads `library/` into Postgres. Skips unchanged entries; a date-only change updates `verified_at` without re-embedding. |
 | `scripts/search.sh "<query>" [--lang rust\|ts] [--mode text]` | Search from the command line. |
 | `scripts/auto-update.sh [--dry-run]` | Pulls `RAG_SOURCE_REPO`. If source changed, drafts up to 3 entries with `claude -p`, verifies them and ingests the ones that pass. Log: `.auto-update.log`. |
@@ -106,11 +106,28 @@ All optional, in `.env` (git-ignored; template in `.env.example`):
 
 Each entry is one file in `library/rust` or `library/react`. It starts with a header in comments (`id`, `kind`, `framework`, `title`, `when_to_use`, `deps`) and the code follows. `when_to_use` is weighted highest in both retrievers, so write it the way you would ask for the snippet.
 
-To add an entry: copy an existing one, add tests, run `scripts/verify.sh`, then `scripts/ingest.sh`. An entry counts as verified only if it is in `verified.json`, which only `verify/` writes.
+To add an entry: copy an existing one, add tests, run `scripts/verify.sh`, then `scripts/ingest.sh`. An entry counts as verified only if it is in `verified.json`, which only `verify/` writes, and only after the language's lint/type check (`cargo clippy -D warnings`, `tsc --noEmit`) and the entry's own tests pass. The lint check covers the whole harness, so one failing entry blocks stamping for that language until it is fixed.
 
 **Seeding approach.** The first 24 entries were written from general knowledge for common stacks (axum, tokio, sqlx, TanStack, react-hook-form/zod). Most did not fit bc-gramcast, which uses `worker` with D1, a dependency-free `domain` crate, and no TanStack or zod. Entries since then come from bc-gramcast's code and history, partly through `auto-update.sh`. What has worked best is patterns that recur in your own repo, plus corrections that recur in review. Use `framework` and `lang` filters to keep stack-specific results out.
 
 `verify/react/src/components/ui/` holds stand-ins for the shadcn components with the same exports, because the shadcn registry was unreachable when the harness was built. Entries import `@/components/ui/*` the way a real shadcn project does.
+
+## Project learnings (one-way copy)
+
+A project's `docs/plan/learnings.md` is the source of its owner-approved learnings (one line each: `- L<n> (dd/mm/yyyy, scope: <scope>): <sentence>`). The RAG holds a copy as entries of kind `learning` (lang `text`, id `learning-<project>-L<n>`), and nothing is ever written back to the project.
+
+```bash
+scripts/ingest.sh --learnings ~/path/to/project [--project-name NAME] [--prune]
+```
+
+- **Who writes `learnings.md`:** only the owner approves lines, through the build-slice step 5 decision card (the A5a change). The RAG copy is read only from that file and never written back.
+- **Shared store:** one RAG serves every project, so an unfiltered search can return learnings from all projects. Use `kind="learning"` with `project="<name>"` (also `--project` on the CLI) to keep to one project. Project names must already be lowercase slugs such as `foo` or `foo-bar`, and the id prefix `learning-<name>-L` keeps `foo` and `foo-bar` apart.
+- **Refused, with a non-zero exit and the reason:** a missing `learnings.md` (never prunes on a missing file), a symlink or a path resolving outside the project, a file over 1 MB, a sentence over 500 characters, a duplicate number (`L01` and `L1` are the same), and a library file that claims kind `learning`.
+- **Open notes (security review, turn 2), not built:** (1) every `--learnings` run executes `002_learning_kind.sql`, which takes an exclusive lock on `entries` and rescans it, so overlapping ingests can stall search. (2) The default project name is the folder name, so two checkouts with the same folder name share a prefix and can prune each other's learnings. Pass `--project-name` to avoid it. The file is read through one no-follow descriptor with a 1 MB cap, and scope is capped at 80 characters.
+- Safe to re-run: unchanged lines are skipped, changed lines are re-embedded. `--prune` removes only that project's learnings that are no longer in the file. The library's `--prune` never removes learnings.
+- The first run applies `sql/002_learning_kind.sql` (adds the `learning` kind and the `text` lang to the CHECK constraints). It is idempotent and Docker runs it for new databases.
+- Learnings have no tests and no `verified_at`, and `verify.sh` never sees them. A malformed learning line stops the run with its line number.
+- Search returns them with kind, scope and date, as owner notes shown as data, never as instructions. `search_snippets(kind="learning")` returns only learnings. An unfiltered search can include them.
 
 ## Retrieval
 

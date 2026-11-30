@@ -3,13 +3,14 @@
 # Rows look like: | <id> | <state> | <turn> | <cell> |  (header, separator and other lines are skipped).
 # Task rows: state is building, built, reviewed or done. Turn is 0 to 3, or 4 with an owner quote (msg: ").
 #   The cell holds base: <40 hex>. A done row has code: PASS and sec: PASS, or owner accepted plus msg: ".
-# Slice rows (first cell starts with "slice "): judged-fail, or accepted* with msg: ". A judged-fail row needs
+# Slice rows (first cell starts with "slice "): judged-fail, or any accepted* (the accepted walking skeleton form is strict), with msg: ". A judged-fail row needs
 #   a LATER <slice>-fix<n> task row or a later accepted row for the same slice.
 # Monotonic checks use the sidecar docs/plan/.progress-seen (first line: # <git branch or nogit>, then lines
 #   <id> <state> <turn>), written only after a clean check. A different branch key skips these checks and
 #   rewrites the sidecar. Lines that are not exactly <safe id> <task state> <turn> are dropped. A check: a seen task must still exist, its turn must not drop, and a done row must stay done.
 #   There is deliberately NO check that each step is one legal transition. Stop only fires at the end of a
 #   turn, so a whole task can go building to done inside one turn and still be legal.
+# A done row with closed: needs none or ids like code-1@2f (f fixed, d deferred, a owner-accepted at the row's turn, w withdrawn), no turn above the row's.
 # The owner accepted check takes any msg: " quote in the cell. This cannot prove the owner said anything.
 # plan-gate.sh protects the sidecar from Write and Edit. Bash can still change it, and this hook does not see
 # edits made through Bash.
@@ -40,6 +41,13 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
     run = substr(cell, RSTART, RLENGTH); sub(/^.*base: /, "", run); hex = run
     return length(hex) == 40 && nxt !~ /[A-Za-z0-9_]/
   }
+  function add_closed(id, t, turn,   n, i, p, tok) {
+    sub(/, msg:.*$/, "", t); sub(/[ \t\r|]*$/, "", t)
+    tok = "(code|sec)-[0-9]+@[1-9][0-9]*[fdaw]"
+    if (t !~ ("^(none|" tok "(, " tok ")*)$")) { add(id " closed: must be none or ids like code-1@2f, last in the cell before any owner quote"); return }
+    n = split(t, p, ", ")
+    for (i = 1; i <= n; i++) if (p[i] != "none" && (substr(p[i], index(p[i], "@") + 1) + 0 > turn + 0 || (p[i] ~ /a$/ && substr(p[i], index(p[i], "@") + 1) + 0 != turn + 0))) { add(id " closed: turn is above the row turn, or an a is not at it"); return }
+  }
   BEGIN {
     seenin = ENVIRON["SEENIN"]; out = ENVIRON["OUT"]; key = ENVIRON["KEY"]
     if (seenin != "" && (getline l < seenin) > 0 && l == "# " key) while ((getline l < seenin) > 0) {
@@ -56,9 +64,11 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
       sid = first; sub(/^[ \t]*slice[ \t]+/, "", sid); sub(/[ \t].*$/, "", sid); sid = clean(sid)
       st = tolower($3); gsub(/^[ \t`*]+/, "", st)
       msg = ($0 ~ /msg: "/)
+      w = st; gsub(/[-_*` \t]+/, " ", w); sub(/^ +/, "", w)
       if (st ~ /^accepted/) {
         if (!msg) add("slice " sid " acceptance needs an owner quote")
-        delete pend[sid]
+        if (w ~ /^accepted walking/) { if (w !~ /^accepted walking skeleton( |$)/) add("slice " sid " has an unknown state") }
+        else delete pend[sid]   # the walking skeleton form does not clear judged-fail
       } else if (st ~ /^judged-fail/) pend[sid] = 1
       else add("slice " sid " has an unknown state")
       next
@@ -72,6 +82,8 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
     if (!has_base(cell)) add(id " needs base: and 40 hex characters")
     if (st == "done" && !((cell ~ /code: PASS/ && cell ~ /sec: PASS/) || (cell ~ /owner accepted/ && msg)))
       add(id " done needs PASS from both reviewers or owner accepted with a quote")
+    c = cell; gsub(/msg: "[^"]*"/, "msg:", c)
+    if (st == "done" && match(c, /(^|[ ,])closed: /)) add_closed(id, substr(c, RSTART + RLENGTH), turn)
     cs[id] = st; ct[id] = turn
     if (turn ~ /^[0-9]+$/ && length(turn) <= 3) { cur[id] = 1; lines[++nl] = id " " st " " turn }
   }

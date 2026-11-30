@@ -23,6 +23,9 @@ check "allows docs path without marker" allowed "$P" "$P/docs/plan/intent.md"
 check "denies .claude agents without marker" denied "$P" "$P/.claude/agents/x.md"
 check "denies .claude skills without marker" denied "$P" "$P/.claude/skills/x/SKILL.md"
 check "denies other docs files without marker" denied "$P" "$P/docs/notes.md"
+check "denies learningſ.md without marker (A5 sec-2)" denied "$P" "$P/docs/plan/learning$(printf '\305\277').md"
+check "denies learnings.md without marker (A5)" denied "$P" "$P/docs/plan/learnings.md"
+check "denies learnings.md in other case without marker (A5)" denied "$P" "$P/docs/plan/Learnings.MD"
 check "allows docs/plan mockup without marker" allowed "$P" "$P/docs/plan/mockups/home.html"
 check "denies non-ASCII name in docs/plan without marker" denied "$P" "$P/docs/plan/caf$(printf '\303\251').md"
 check "denies source path without marker" denied "$P" "$P/src/main.rs"
@@ -37,6 +40,19 @@ check "denies rewriting the hook script" denied "$P" "$P/.claude/hooks/plan-gate
 check "denies rewriting settings.json" denied "$P" "$P/.claude/settings.json"
 check "denies rewriting settings.local.json" denied "$P" "$P/.claude/settings.local.json"
 check "denies the progress sidecar before approval" denied "$P" "$P/docs/plan/.progress-seen"
+printf 'x\n' > "$P/docs/plan/APPROVED"
+check "denies learnings.md after approval (A5)" denied "$P" "$P/docs/plan/learnings.md"
+check "denies learnings.md in other case after approval (A5)" denied "$P" "$P/docs/plan/LEARNINGS.md"
+check "denies a non-ASCII name under docs/plan after approval (A5 sec-2)" denied "$P" "$P/docs/plan/learning$(printf '\305\277').md"
+check "learnings deny reason names the file and the Bash route (A5 code-1)" sh -c "jq -n --arg p '$P/docs/plan/learnings.md' '{tool_name:\"Write\",tool_input:{file_path:\$p}}' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -r '.hookSpecificOutput.permissionDecisionReason' | grep -qF 'Bash command after the owner' "
+check "denies a non-ASCII folder in front of docs/plan after approval (A5 sec-4)" denied "$P" "$P/doc$(printf '\305\277')/plan/learnings.md"
+check "denies a non-ASCII folder below docs after approval (A5 sec-4)" denied "$P" "$P/docs/pl$(printf '\305\277')n/learnings.md"
+check "approved: reason says a docs/plan name needs plain ASCII, with the comma (A5 code-12)" sh -c "$(declare -f gate); H='$H'; gate '$P' '$P/docs/plan/learning$(printf '\305\277').md' | grep -qF 'docs/plan name'"
+printf 'x\n' > "$P/docs/plan/learnings.md"; mkdir -p "$P/src"; ln "$P/docs/plan/learnings.md" "$P/src/x.md"
+check "denies a hard link to learnings.md after approval (A5 code-10)" denied "$P" "$P/src/x.md"
+rm -f "$P/src/x.md" "$P/docs/plan/learnings.md"
+check "still allows deferred.md after approval (A5)" allowed "$P" "$P/docs/plan/deferred.md"
+rm -f "$P/docs/plan/APPROVED"
 # Non-plain paths must be denied with and without the marker.
 plain_form_cases() {
   local tag="$1"
@@ -238,6 +254,8 @@ printf '| T1.1 | building | 0 | base: 0123456789abcdef0123456789abcdef01234567 |
 check "review-check allows stopping on a building row that carries a base sha" allowed_stop
 printf '| T1.1 | built | 1 | base: 0123456789abcdef0123456789abcdef01234567 |\n' > "$R/docs/plan/progress.md"
 check "review-check blocks a built row that carries a base sha" blocked
+printf '| T1.1 | reviewed | 3 | code: CHANGES, sec: PASS |\nrepro-before: "x | y | built | z"\n' > "$R/docs/plan/progress.md"
+check "review-check ignores pipes in a below-table quote" allowed_stop
 printf '| T1.1 | reviewed | 3 | code: CHANGES, sec: PASS |\n' > "$R/docs/plan/progress.md"
 printf '| T3 | built | 1 | |\n' >> "$R/docs/plan/progress.md"
 check "review-check blocks while a task is built" blocked
@@ -313,6 +331,10 @@ rows "| T1 | done | 1 | base: $SHA, code: PASS, sec: PASS |"; printf '# nogit\nT
 check "progress-check allows building to done in one step" pallowed
 rows "| T1 | bogus | 1 | base: $SHA |"; printf '# nogit\nT1 building 0\n' > "$GS"; pcheck >/dev/null
 check "progress-check leaves the sidecar alone when it blocks" grep -qx 'T1 building 0' "$GS" && ! grep -q bogus "$GS"
+rows '| task | state | turn | cell |' '|---|---|---|---|' "| T1 | reviewed | 2 | base: $SHA, code: CHANGES |" 'repro-before: "the page said msg: "x" then failed"' 'repro-after: "it works"' 'FIX-2 removed by owner: "drop it"'
+check "progress-check allows below-table repro and removed by owner lines" pallowed
+rows '| task | state | turn | cell |' '|---|---|---|---|' "| T1 | reviewed | 2 | base: $SHA, code: CHANGES |" 'repro-before: "the page said msg: "x" then failed"' 'repro-after: "it works"' 'FIX-2 removed by owner: "drop it"'; pcheck >/dev/null
+check "progress-check writes the sidecar with below-table lines present" grep -qx 'T1 reviewed 2' "$GS"
 rows "| T1 | building | 0 | base: $SHA |"; rm -f "$GS"; printf 'T1 done 3\n' > "$G/seen-target"; ln -s "$G/seen-target" "$GS"
 check "progress-check ignores a symlinked sidecar" pallowed
 check "progress-check does not write through a symlinked sidecar" test "$(cat "$G/seen-target")" = 'T1 done 3'
@@ -346,12 +368,72 @@ check "an awk failure leaves no temp file" sh -c "! ls '$G/docs/plan/' | grep -q
 rm -rf "$SH"
 rows "| slice S1 | judged-fail | 24/11/2026 |" "| slice S1 | accepted with open criteria: AC1, AC2 | 24/11/2026 | msg: \"ok\" |"
 check "the step 6 slice row formats pass" pallowed
+rows "| slice S1 | accepted walking skeleton | 29/11/2026 | msg: \"looks good\" |"
+check "the walking skeleton approval row with a quote passes (D2)" pallowed
+rows "| slice S1 | accepted walking skeleton | 29/11/2026 |"
+check "the walking skeleton approval row without a quote is blocked (D2)" pblocked
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted walking skeleton | 29/11/2026 | msg: \"looks good\" |"
+check "a walking skeleton approval does not clear a judged-fail (D2)" pblocked
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted  walking   skeleton | 29/11/2026 | msg: \"looks good\" |"
+check "extra spaces in the approval state do not clear a judged-fail (D2)" pblocked
+rows "| slice S1 | accepted anything | 29/11/2026 | msg: \"ok\" |"
+check "an accepted state with free text stays allowed as main allowed it (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted, AC1 | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted, AC1 stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted. | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted. stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted; | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted; stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted(AC1) | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted(AC1) stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted/AC1 | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted/AC1 stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted_with_open | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state accepted_with_open stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | acceptedx | 29/11/2026 | msg: \"ok\" |"
+check "hand-written state acceptedx stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted_walking_skeleton | 29/11/2026 | msg: \"ok\" |"
+check "accepted_walking_skeleton counts as the skeleton form and does not clear a judged-fail (D2)" pblocked
+rows "| slice S1 | accepted_walking_skeleton | 29/11/2026 |"
+check "accepted_walking_skeleton without a quote is blocked (D2)" pblocked
+rows "| slice S1 | judged-fail | 29/11/2026 |" "| slice S1 | accepted | 29/11/2026 | msg: \"ok\" |"
+check "plain accepted with a quote stays allowed and clears a judged-fail (D2)" pallowed
+rows "| slice S1 | accepted: AC1 | 29/11/2026 | msg: \"ok\" |"
+check "accepted with a colon stays allowed (D2)" pallowed
+rows "| slice S1 | **accepted** | 29/11/2026 | msg: \"ok\" |"
+check "bold accepted stays allowed (D2)" pallowed
+rows "| slice S1 | accepted with open criteria: AC1 | 29/11/2026 | msg: \"ok\" |"
+check "accepted with open criteria stays allowed (D2)" pallowed
+rows "| slice S1 | accepted walking skeleton extra | 29/11/2026 | msg: \"ok\" |"
+check "walking skeleton match is anchored, a trailing word still passes as that form (D2)" pallowed
+rows "| slice S1 | accepted walkingskeleton | 29/11/2026 | msg: \"ok\" |"
+check "a near miss of the walking skeleton form is blocked (D2)" pblocked
 rows "| T1 | done | 4 | base: $SHA, code: PASS, sec: PASS, msg: \"go on\" |"
 check "a turn 4 done row with PASS, PASS and the quote passes" pallowed
 rows "| T1 | done | 4 | base: $SHA, code: PASS, sec: PASS |"
 check "a turn 4 done row without the quote blocks" pblocked
 rows "| T1 | done | 5 | base: $SHA, code: PASS, sec: PASS, msg: \"go on\" |"
 check "turn 5 blocks even with PASS, PASS and a quote" pblocked
+rows "| T1 | done | 3 | base: $SHA, code: PASS, sec: PASS, deferred: 1, closed: code-1@2f, code-2@3d, sec-1@3a |" "| T2 | done | 1 | base: $SHA, code: PASS, sec: PASS, closed: none |"
+check "a done row carrying closed: ids and turns passes (D4)" pallowed
+rows "| T1 | done | 3 | base: $SHA, code: CHANGES, sec: PASS, closed: code-1@2f |"
+check "a closed: field does not stand in for PASS on both reviewers (D4)" pblocked
+rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, closed: code-1@2f, sec-1@1d, msg: \"ok\" |"
+check "a closed: field before an owner quote passes (D4)" pallowed
+for bad in "code-1@0f" "code-1@1a" "code-1@2" "code-1@2x" "none, code-1@1f" "text-1@1f" "code-1@3f" "code-1@1f,sec-1@1f"; do
+  rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, closed: $bad |"
+  check "a malformed or too-late closed: ($bad) blocks (D4)" pblocked
+done
+rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, closed: code-1@2a, sec-1@1w, code-2@2f |"
+check "closed: accepts a at the row turn and w (D4)" pallowed
+rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, msg: \"it was closed: yes\" |"
+check "an owner quote containing closed: with no field passes (D4)" pallowed
+rows "| T1 | done | 3 | base: $SHA, code: PASS, sec: PASS, msg: \"it was closed: yes\", closed: code-1@3a |"
+check "that quote followed by a closed: field passes (D4)" pallowed
+rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, unclosed: foo |"
+check "unclosed: is not treated as the field (D4)" pallowed
+rows "$(printf '| T1 | done | 2 | base: %s, code: PASS, sec: PASS, closed: code-1@2f |\r' "$SHA")"
+check "a CRLF row with closed: passes (D4)" pallowed
 rows "| T1 | building | 0 | xbase: $SHA |"
 check "base must start a word" pblocked
 rows "| T1 |  | 0 | base: $SHA |"
@@ -370,6 +452,51 @@ check "NotebookEdit to source is allowed after approval" nb_allowed "$P/src/a.ip
 check "NotebookEdit to .claude is denied after approval" gp NotebookEdit "{\"notebook_path\":\"$P/.claude/settings.json\"}"
 check "NotebookEdit to the marker is denied after approval" gp NotebookEdit "{\"notebook_path\":\"$P/docs/plan/APPROVED\"}"
 rm -f "$P/docs/plan/APPROVED"
+
+# --- plan-approval/check-owners.sh ---
+CO="$ROOT/template/.claude/skills/plan-approval/check-owners.sh"
+# plan_with <dir> <deferred lines>: AC-1 to AC-3 are defined, AC-1 and AC-2 are in task rows, AC-3 is only in prose.
+plan_with() {
+  mkdir -p "$1/docs/plan"
+  printf '%s\n' '# Plan' '' '## UX and acceptance criteria' '' '- AC-1: a' '- AC-2: b' '- AC-3: c' '' \
+    '## Slices and tasks' '' 'AC-3 is mentioned here in prose only.' '' '| Task id | Slice | AC ids | Files | Size | Properties |' '|---|---|---|---|---|---|' \
+    '| T1 | S1 | AC-1 | a.rs | 10 | x |' '| T2 | S1 | AC-2, AC-9 | b.rs | 10 | y |' '' '## Deferred acceptance criteria' '' "${@:2}" > "$1/docs/plan/plan.md"
+}
+O=$(mktemp -d); trap 'rm -rf "$P" "$O"' EXIT
+plan_with "$O/a" '(none)'
+check "check-owners fails and names the orphan id" sh -c "(cd '$O/a' && out=\$(bash '$CO'); rc=\$?; [ \"\$out\" = 'UNOWNED: AC-3' ] && [ \$rc -ne 0 ])"
+plan_with "$O/b" '- AC-3: needs a real device, planned for the next release'
+check "check-owners passes when an id is deferred with a reason" sh -c "(cd '$O/b' && [ \"\$(bash '$CO')\" = 'UNOWNED: none' ])"
+plan_with "$O/c" '- AC-3:' '- AC-3: '
+check "check-owners counts a deferred id with no reason as unowned" sh -c "(cd '$O/c' && bash '$CO' | grep -qx 'UNOWNED: AC-3')"
+plan_with "$O/d" '- AC-3: later'; sed -i 's/$/\r/' "$O/d/docs/plan/plan.md"
+check "check-owners works with CRLF files" sh -c "(cd '$O/d' && [ \"\$(bash '$CO')\" = 'UNOWNED: none' ])"
+mkdir -p "$O/e"
+check "check-owners exits 2 with a message when plan.md is missing" sh -c "(cd '$O/e' && out=\$(bash '$CO' 2>&1); rc=\$?; [ \$rc -eq 2 ] && printf '%s' \"\$out\" | grep -q 'Cannot read')"
+check "check-owners is executable plain bash with no eval or network" sh -c "[ -x '$CO' ] && head -1 '$CO' | grep -q bash && ! grep -qE 'eval|curl|wget' '$CO'"
+# co <dir>: prints "<stdout>|<exit code>" from a run in that project.
+co() { (cd "$1" && out=$(bash "$CO" 2>/dev/null); echo "$out|$?"); }
+# mkplan <dir> <lines...>: writes the lines as plan.md.
+mkplan() { mkdir -p "$1/docs/plan"; printf '%s\n' "${@:2}" > "$1/docs/plan/plan.md"; }
+TASKS=('## Slices and tasks' '' '| Task id | Slice | AC ids | Files |' '|---|---|---|---|' '| T1 | S1 | AC-1 | a |' '')
+mkplan "$O/f" '## UX and acceptance criteria' '' 'No criteria here.' '' "${TASKS[@]}"
+check "check-owners reports no AC ids found and exits 2" test "$(co "$O/f")" = 'UNOWNED: no AC ids found|2'
+mkplan "$O/g" '## UX and acceptance criteria' '' 'No criteria here.'
+check "check-owners reports no AC ids found when the section is missing" test "$(co "$O/g")" = 'UNOWNED: no AC ids found|2'
+mkplan "$O/h" '## ux AND Acceptance Criteria  ' '' '1. AC-1: a' '2) AC-2: b' '+ AC-3: c' '### AC-4: d' '| AC-5 | e |' '' "${TASKS[@]}"
+check "check-owners accepts numbered, plus, heading and pipe definitions and any heading case" test "$(co "$O/h")" = 'UNOWNED: AC-2, AC-3, AC-4, AC-5|1'
+mkplan "$O/i" '## UX and acceptance criteria' '' '- AC-1: a' '' '## Slices and tasks' '' '| Task id | Slice | AC ids |' '|---|---|---|' '| (example) T1 | S1 | AC-1 |'
+check "check-owners ignores the example row" test "$(co "$O/i")" = 'UNOWNED: AC-1|1'
+mkplan "$O/j" '## UX and acceptance criteria' '' '- AC-1: a' '- AC-2: b' '- AC-3: c' '- AC-4: d' '- AC-5: e' '' '## Deferred acceptance criteria' '' '- AC-1: TBD' '- AC-2: todo' '- AC-3: N/A' '- AC-4: 123' '- AC-5: waiting on the vendor'
+check "check-owners rejects TBD, todo, n/a and reasons with no letter" test "$(co "$O/j")" = 'UNOWNED: AC-1, AC-2, AC-3, AC-4|1'
+mkplan "$O/k" '## UX and acceptance criteria' '' '- AC-1: a' '```' '- AC-2: inside a fence' '```' '' "${TASKS[@]}"
+check "check-owners skips fenced code blocks" test "$(co "$O/k")" = 'UNOWNED: none|0'
+mkplan "$O/l" '## UX and acceptance criteria' '' '- AC-1: a' '' '## Deferred' '' '- AC-1: a real reason'
+check "check-owners does not accept the old Deferred heading" test "$(co "$O/l")" = 'UNOWNED: AC-1|1'
+mkdir -p "$O/m=x/docs/plan"; cp "$O/b/docs/plan/plan.md" "$O/m=x/docs/plan/plan.md"
+check "check-owners works in a folder whose name has an equals sign" sh -c "(cd '$O/m=x' && [ \"\$(bash '$CO' docs/plan/plan.md)\" = 'UNOWNED: none' ])"
+check "check-owners uses no bash associative arrays" sh -c "! grep -q 'declare -A' '$CO'"
+
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
 

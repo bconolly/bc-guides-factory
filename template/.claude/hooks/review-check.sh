@@ -11,8 +11,8 @@ progress="$root/docs/plan/progress.md"
 [ -n "$root" ] && [ -f "$progress" ] || exit 0
 
 tasks=$(awk -F'|' '
-  { id = $2; st = tolower($3); gsub(/[`*_ \t]/, "", st) }
-  st == "built" { gsub(/[^A-Za-z0-9._-]/, "", id); print (id == "" ? "unnamed" : id) }' "$progress" | paste -sd, -)
+  /^[ \t]*\|/ { id = $2; st = tolower($3); gsub(/[`*_ \t]/, "", st)
+    if (st == "built") { gsub(/[^A-Za-z0-9._-]/, "", id); print (id == "" ? "unnamed" : id) } }' "$progress" | paste -sd, -)
 [ -n "$tasks" ] || exit 0
 
 printf '{"decision":"block","reason":"Built but not reviewed: %s. Run the code-reviewer and security-reviewer on each task and update docs/plan/progress.md. If the reviewers already ran turn 3, set the row to reviewed, tell the owner and stop."}\n' "$tasks"

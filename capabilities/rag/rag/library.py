@@ -68,6 +68,9 @@ def parse_entry(path: Path, verified: dict[str, str] | None = None) -> Entry:
     missing = [k for k in REQUIRED if k not in meta]
     if missing:
         raise ValueError(f"{path}: header missing {missing}")
+    if meta["kind"] == "learning" or str(meta["id"]).startswith("learning-"):
+        # Only rag.learnings may create these, from a project's learnings.md.
+        raise ValueError(f"{path}: kind 'learning' and ids starting 'learning-' are reserved")
     return Entry(
         id=meta["id"],
         kind=meta["kind"],
