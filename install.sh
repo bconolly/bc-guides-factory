@@ -23,7 +23,6 @@
 # same stretch of the section; otherwise your line stays, the new one is added and a note says the template no longer has the old one.
 # Nothing else of yours is edited or removed (checked before CLAUDE.md is written). With no base (installed before it existed) CLAUDE.md is not changed: the template is saved as CLAUDE.harness.md to
 # compare by hand, files that differ are replaced with a backup as before, and the base is created for next time.
-# With no base, a file the last pre-base template shipped (prebase-files.txt) that is missing is not added (you probably deleted it): it is reported as not added, its template copy goes to the backup's incoming/ folder, and it is recorded in the new base. Other missing files are added.
 # The stack comes from the "- Stack:" line in the Project section, and file detection only when that line is missing.
 # In a git repo it refuses while a file it would change has uncommitted edits (or git cannot say), keeps .harness-backup/
 # out of git through .git/info/exclude, and commits only what it changed (the secret scan runs again after the question).
@@ -169,7 +168,6 @@ write_base() {
   while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"; in_replace_set "$rel" || continue
     if [ -f "$TARGET/$rel" ] && [ ! -L "$TARGET/$rel" ] && cmp -s "$f" "$TARGET/$rel"; then h="$(hash_of "$f")"; else h="$(mf_hash "$rel")"; fi
-    # A file left out of a no-base upgrade is recorded, so the next upgrade leaves it out too instead of adding it.
     if [ -z "$h" ] && [ "$base_present" = 0 ] && [ ! -e "$TARGET/$rel" ]; then for q in "${left_out[@]+"${left_out[@]}"}"; do [ "$q" != "$rel" ] || h="$(hash_of "$f")"; done; fi
     [ -z "$h" ] || printf '%s  %s\n' "$h" "$rel"
   done < <(find "$SRC" -type f -print0) | LC_ALL=C sort > "$m"
@@ -194,8 +192,6 @@ stack_rust() {
 }
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
-# True for a path in prebase-files.txt: the replace-set files of the last template released before the base record existed.
-# With no list (an installer copied without it) nothing counts, so a missing file is added as before.
 is_prebase() { grep -qxF -- "$1" "$(dirname "$SRC")/prebase-files.txt" 2>/dev/null; }
 in_replace_set() { case "$1" in .claude/harness-base/*) return 1 ;; .claude/*|.github/scripts/*|.github/workflows/ci.yml) return 0 ;; esac; return 1; }
 up_plan() {
@@ -211,9 +207,7 @@ up_plan() {
     if [ -L "$dest" ]; then echo "  skipped $rel (is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
     if bad="$(parent_is_file "$rel")"; then echo "${bad#"$TARGET"/} is a file, not a folder, so $rel cannot be written there. Nothing was changed." >&2; exit 1; fi
     if [ ! -e "$dest" ]; then
-      # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template. With no base there is
-      # no manifest, so a file that the last pre-base template shipped (prebase-files.txt) and is now missing is taken as removed:
-      # it is not added (the base then records it). Any other missing file is new to the template, and is added.
+      # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template.
       if in_replace_set "$rel" && { [ -n "$(mf_hash "$rel")" ] || { [ "$base_present" = 0 ] && is_prebase "$rel"; }; }; then left_out+=("$rel"); else add+=("$rel"); fi
     elif in_replace_set "$rel" && [ -f "$dest" ] && ! cmp -s "$f" "$dest"; then
       if [ "$base_present" = 0 ]; then rep+=("$rel")   # no base: edits cannot be told from old template text

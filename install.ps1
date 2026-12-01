@@ -17,7 +17,6 @@ inside Claude Code. Files under .claude/, .github/scripts/ and ci.yml: equal to 
 so never edited, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest) and the template
 has moved since the base, kept, with the new version in <backup>/incoming/; removed by you, left out. Files new to the template
 are added, other template files (docs/ and so on) only when missing, and files that are not in the template are never touched.
-With no base, a file the last pre-base template shipped (prebase-files.txt) that is missing is not added (you probably deleted it): it is reported as not added, its template copy goes to <backup>/incoming/, and it is recorded in the new base. Other missing files are added.
 The stack comes from the "- Stack:" line in the Project section. Writes go through a temp file and a move.
 The answer parameters skip their prompts (used by the tests).
 #>
@@ -84,8 +83,6 @@ function ParentIsLink([string]$rel) {
   $false
 }
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
-# True for a path in prebase-files.txt: the replace-set files of the last template released before the base record existed.
-# With no list (an installer copied without it) nothing counts, so a missing file is added as before.
 function Test-Prebase([string]$rel) {
   $pf = Join-Path $PSScriptRoot 'prebase-files.txt'
   if (-not (Test-Path -LiteralPath $pf -PathType Leaf)) { return $false }
@@ -140,7 +137,6 @@ function Write-Base([bool]$manifestOnly = $false) {
     if (-not (InReplaceSet $rel)) { continue }
     $from = Join-Path $Src $rel; $dest = Join-Path $Target $rel
     if ((IsPlain $dest) -and ((Get-Sha $from) -ceq (Get-Sha $dest))) { $h = Get-Sha $from } else { $h = Get-MfHash $rel }
-    # A file left out of a no-base upgrade is recorded, so the next upgrade leaves it out too instead of adding it.
     if ((-not $h) -and (-not $basePresent) -and (-not (Exists $dest)) -and $leftOut.Contains($rel)) { $h = Get-Sha $from }
     if ($h) { $lines.Add("$h  $rel") }
   }
@@ -495,8 +491,6 @@ function Get-UpPlan {
     if ($bad) { throw "$bad is a file, not a folder, so $rel cannot be written there. Nothing was changed." }
     if (-not (Exists $dest)) {
       # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template.
-      # With no base there is no manifest, so a file that the last pre-base template shipped (prebase-files.txt) and is now missing is taken
-      # as removed: it is not added (the base then records it). Any other missing file is new to the template, and is added.
       if ((InReplaceSet $rel) -and ((Get-MfHash $rel) -or ((-not $basePresent) -and (Test-Prebase $rel)))) { $leftOut.Add($rel) } else { $add.Add($rel) }
     } elseif ((InReplaceSet $rel) -and (Test-Path -LiteralPath $dest -PathType Leaf) -and ((Get-Sha $from) -cne (Get-Sha $dest))) {
       if (-not $basePresent) { $rep.Add($rel); continue }   # no base: edits cannot be told from old template text
