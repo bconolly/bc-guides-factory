@@ -30,6 +30,7 @@ jobs:
       - run: bash tests/autonomous_check_test.sh
       - run: bash tests/benchmark_evals_test.sh
       - run: bash tests/benchmark_hidden_test.sh
+      - run: bash tests/benchmark_prepare_test.sh
   rag-python:
     runs-on: ubuntu-latest
     timeout-minutes: 10

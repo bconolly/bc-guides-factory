@@ -1,0 +1,8 @@
+source_repo=https://github.com/exercism/rust
+licence=exercism/rust is MIT, Copyright 2021 Exercism. The Aider polyglot repo (Aider-AI/polyglot-benchmark) states no licence of its own. Nothing is copied into this repo
+commit=
+practice_dir=exercises/practice
+task=leap
+task=bob
+task=rna-transcription
+task=sublist
