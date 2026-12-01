@@ -2,10 +2,10 @@
 set -euo pipefail
 usage() { echo "usage: check-hidden.sh --builder <dir> --hidden <dir>" >&2; exit 2; }
 refuse() { echo "refusing: $1" >&2; exit 2; }
-builder=""; hidden=""; skip_names=0
+builder=""; hidden=""; scan_work=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --skip-names) skip_names=1; shift ;;
+    --scan-work) scan_work=1; shift ;;
     --builder) [ $# -ge 2 ] || usage; builder="$2"; shift 2 ;;
     --hidden) [ $# -ge 2 ] || usage; hidden="$2"; shift 2 ;;
     *) usage ;;
@@ -52,8 +52,12 @@ report() { echo "LEAK: $1"; leaks=$((leaks + 1)); }
 
 list_to "$tmp/builder.list" -L "$builder"
 while IFS= read -r -d '' p; do
-  if [ "$skip_names" = 0 ] && grep -qxF -- "$(basename -- "$p")" "$tmp/names"; then report "name matches a hidden file: $p"; fi
-  if [ -L "$p" ] && [ ! -e "$p" ]; then report "dangling symlink, cannot be checked: $p"; continue; fi
+  if [ "$scan_work" = 1 ]; then case "$p" in */target/*|*/factory/*) continue ;; esac; fi
+  if [ "$scan_work" = 0 ] && grep -qxF -- "$(basename -- "$p")" "$tmp/names"; then report "name matches a hidden file: $p"; fi
+  if [ -L "$p" ] && [ ! -e "$p" ]; then
+    if [ "$scan_work" = 1 ]; then echo "WARN: dangling symlink, not checked: $p"; else report "dangling symlink, cannot be checked: $p"; fi
+    continue
+  fi
   if [ -f "$p" ] && [ "$(basename -- "$p")" = .git ]; then report "gitlink file, cannot be checked: $p"; continue; fi
   [ -f "$p" ] || continue
   h=$(sha "$p") || { report "unreadable, cannot be checked: $p"; continue; }
@@ -62,6 +66,7 @@ done < "$tmp/builder.list"
 
 list_to "$tmp/stores.list" -L "$builder" -type d -name objects
 while IFS= read -r -d '' o; do
+  if [ "$scan_work" = 1 ]; then case "$o" in */target/*|*/factory/*) continue ;; esac; fi
   [ -f "$(dirname -- "$o")/HEAD" ] || continue
   case "$o" in *:*) report "git store path contains a colon, cannot be checked: $o"; continue ;; esac
   while IFS= read -r blob; do

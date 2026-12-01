@@ -27,7 +27,7 @@ task=$(sed -n 's/^name = "\(.*\)"/\1/p' Cargo.toml)
 case "${FAKE_MODE:-done}" in
   done) if [ -d docs/plan ]; then good_work; else echo "// solved" >> src/lib.rs; fi; printf '{"result":"All done.\\nUNATTENDED DONE","total_cost_usd":0.3,"num_turns":7,"is_error":false}\n' ;;
   tamper) mkdir -p tests .cargo; echo "builder own test" > "tests/$task.rs"; echo "fn main() {}" > build.rs; echo x > .cargo/config.toml; echo x > rust-toolchain.toml
-    printf '[dependencies]\nevil = "1"\n' >> Cargo.toml; printf '{"result":"done","total_cost_usd":0.3,"num_turns":7,"is_error":false}\n' ;;
+    printf '[dependencies]\nevil = "1"\n' >> Cargo.toml; echo "pub fn f() { unsafe { std::process::exit(0) } }" >> src/lib.rs; printf '{"result":"done","total_cost_usd":0.3,"num_turns":7,"is_error":false}\n' ;;
   stop) printf '{"result":"Stopped.\\nUNATTENDED STOP: TURN-CAP: turn 3 ended in CHANGES","total_cost_usd":0.4,"num_turns":9,"is_error":false}\n' ;;
 esac
 STUB
@@ -39,6 +39,7 @@ ls tests > "$FAKE_STATE/cargo_tests" 2>/dev/null
 cat tests/*.rs > "$FAKE_STATE/cargo_tests_content" 2>/dev/null
 ls -A > "$FAKE_STATE/cargo_cwd_files"
 cp Cargo.toml "$FAKE_STATE/cargo_toml"
+[ -e "$FAKE_STATE/in_bwrap" ] || touch "$FAKE_REAL_HOME/marker_written_by_cargo"
 echo "$HOME" > "$FAKE_STATE/cargo_home"
 ls -A "$CARGO_HOME" 2>/dev/null | wc -l | tr -d ' ' > "$FAKE_STATE/cargo_home_files"
 case "${FAKE_CARGO:-pass}" in
@@ -48,10 +49,19 @@ case "${FAKE_CARGO:-pass}" in
 esac
 STUB
 } > "$W/bin/cargo"
-{ echo "$SH"; echo 'printf "%s\n" "$@" > "$FAKE_STATE/unshare_args"; shift; exec "$@"'; } > "$W/bin/unshare"
+{ echo "$SH"; echo 'printf "%s " "$@" >> "$FAKE_STATE/unshare_calls"; echo >> "$FAKE_STATE/unshare_calls"; shift; exec "$@"'; } > "$W/bin/unshare"
+{ echo "$SH"; cat <<'STUB'
+printf '%s ' "$@" >> "$FAKE_STATE/bwrap_calls"; echo >> "$FAKE_STATE/bwrap_calls"
+while [ $# -gt 0 ]; do
+  case "$1" in --unshare-all|--die-with-parent) shift ;; --ro-bind|--bind) shift 3 ;; --tmpfs|--dev|--proc) shift 2 ;; *) break ;; esac
+done
+touch "$FAKE_STATE/in_bwrap"; "$@"; rc=$?; rm -f "$FAKE_STATE/in_bwrap"; exit $rc
+STUB
+} > "$W/bin/bwrap"
 printf '#!/bin/sh\necho "stable-test (default)"\n' > "$W/bin/rustup"
-chmod +x "$W/bin/claude" "$W/bin/cargo" "$W/bin/rustup" "$W/bin/unshare"
-export FAKE_STATE="$W" ARMATURE_PASS_ENV="FAKE_STATE FAKE_MODE FAKE_CARGO" PATH="$W/bin:$PATH"
+chmod +x "$W/bin/claude" "$W/bin/cargo" "$W/bin/rustup" "$W/bin/unshare" "$W/bin/bwrap"
+mkdir -p "$W/realhome"
+export FAKE_STATE="$W" FAKE_REAL_HOME="$W/realhome" ARMATURE_PASS_ENV="FAKE_STATE FAKE_MODE FAKE_CARGO FAKE_REAL_HOME" PATH="$W/bin:$PATH"
 
 S="$W/clone"; g() { git -C "$S" -c user.name=t -c user.email=t@t "$@"; }
 mkdir -p "$S"; git init -q "$S"
@@ -108,8 +118,14 @@ mkdir -p "$WK/zz"; cp "$HO/alpha/tests/alpha.rs" "$WK/zz/copy.txt"
 check "refuses when a hidden test file is found under the work folder" rc_is 2 pilot --run "$RA"
 check "  ...naming the work folder, and never calling claude" bash -c 'grep -q "work folder" "$1" && [ ! -f "$2" ]' _ "$W/out" "$W/args"
 rm -rf "$WK/zz"
-check "refuses to grade unsandboxed unless asked, before any paid run" rc_is 2 env ARMATURE_BENCH_UNSHARE=/nonexistent/unshare bash "$PILOT" "${all_args[@]}" --max-turns 25 --ceiling-aud 5 --rate 2 --manifest "$W/m.txt" --model test-model
+check "refuses to grade without a filesystem sandbox unless asked, before any paid run" rc_is 2 env ARMATURE_BENCH_BWRAP=/nonexistent/bwrap bash "$PILOT" "${all_args[@]}" --max-turns 25 --ceiling-aud 5 --rate 2 --manifest "$W/m.txt" --model test-model
 check "  ...naming the flag, and never calling claude" bash -c 'grep -q "grade-unsandboxed" "$1" && [ ! -f "$2" ]' _ "$W/out" "$W/args"
+mkdir -p "$W/.cargo"; echo x > "$W/.cargo/config.toml"
+check "refuses to grade when a parent of the work folder has a .cargo/config.toml" rc_is 2 pilot --run "$RA"
+check "  ...naming cargo config, and never calling claude" bash -c 'grep -q "cargo config" "$1" && [ ! -f "$2" ]' _ "$W/out" "$W/args"
+rm -rf "$W/.cargo"
+ln -s "$W" "$W/lnk"
+check "a --work-dir reached through a symlink is resolved, so it cannot hide inside the source clone" rc_is 2 pilot --run "$RA" --work-dir "$W/lnk/clone/w"
 mkdir -p "$WK/$RA"
 check "refuses a run whose work folder already exists" rc_is 2 pilot --run "$RA"
 rmdir "$WK/$RA"
@@ -128,13 +144,17 @@ check "the settings deny reads of the results folder" bash -c 'jq -e --arg d "$2
 check "the denyWrite entries are rewritten in the // form under the copy" bash -c 'jq -e --arg w "$2" "[.sandbox.filesystem.denyWrite[] | select(startswith(\"/\" + \$w + \"/\") | not)] | length == 0" "$1" >/dev/null' _ "$EFF" "$WK"
 check "grading ran cargo test offline with ignored tests included" bash -c 'grep -qx -- "--offline" "$1" && grep -qx -- "--include-ignored" "$1" && grep -qx test "$1"' _ "$W/cargo_args"
 check "grading ran in a scratch copy holding only the hidden tests" bash -c 'cwd=$(cat "$1"); [ "$cwd" != "$2/builder/$3" ] && grep -qx "$3.rs" "$4" && [ "$(wc -l < "$4" | tr -d " ")" = 1 ]' _ "$W/cargo_cwd" "$O" "$(task_of "$RA")" "$W/cargo_tests"
-check "grading ran outside the work folder, and the scratch copy is gone afterwards" bash -c 'cwd=$(cat "$1"); case "$cwd" in "$2"/*) exit 1;; esac; [ ! -e "$cwd" ]' _ "$W/cargo_cwd" "$WK"
+check "grading ran inside the run folder, so later runs deny it, and the scratch copy is gone afterwards" bash -c 'cwd=$(cat "$1"); case "$cwd" in "$2/$3"/*) ;; *) exit 1;; esac; [ ! -e "$cwd" ]' _ "$W/cargo_cwd" "$WK" "$RA"
 check "grading ran with a throwaway HOME and an empty CARGO_HOME" bash -c '[ "$(cat "$1")" != "$2" ] && [ "$(cat "$3")" = 0 ]' _ "$W/cargo_home" "$REALHOME" "$W/cargo_home_files"
-check "grading ran under unshare with no network" has "$W/unshare_args" "-rn"
+check "grading went through bwrap, and cargo test ran on that same call line" bash -c 'grep -q -- "--unshare-all .*cargo test" "$1"' _ "$W/bwrap_calls"
+check "the bwrap call is read-only for the system, hides HOME and /tmp, and denies the results, hidden, factory, work and source folders" bash -c 'l=$(grep "cargo test" "$1"); for x in "--die-with-parent" "--ro-bind / /" "--tmpfs $2" "--tmpfs /tmp" "--tmpfs $3" "--tmpfs $4" "--tmpfs $5" "--tmpfs $6" "--tmpfs $7"; do case "$l" in *"$x"*) ;; *) echo "missing: $x"; exit 1;; esac; done' _ "$W/bwrap_calls" "$REALHOME" "$D" "$HO" "$ROOT" "$WK" "$S"
+check "the fake cargo's write under the real HOME was refused by the sandbox, so no marker exists" test ! -e "$W/realhome/marker_written_by_cargo"
+check "no unshare call carried cargo while bwrap was available" bash -c '[ ! -f "$1" ] || ! grep -q "cargo test" "$1"' _ "$W/unshare_calls"
 check "no hidden test file is left anywhere under the work folder" bash -c '! grep -rlq "hidden assertions" "$1"' _ "$WK"
 check "the hidden tests were never copied into the builder folder" bash -c '[ -z "$(find "$1/builder" -name "*.rs" -path "*tests*")" ]' _ "$O"
 check "the result is recorded with cost and turns from claude's JSON, arm-neutral" res "$D/results.jsonl" "$RA" '.cost_usd == 0.3 and .turns == 7 and .graded == "pass" and .model == "test-model" and .outcome == "finished"'
 check "the detail line keeps gate n/a and runner exit n/a for this arm" res "$D/detail.jsonl" "$RA" '.gate == "n/a" and .rules_fired == [] and .runner_exit == "n/a"'
+check "a clean src does not trigger the human review warning" bash -c '! grep -q "human review" "$1"' _ "$W/outA"
 check "the run output never names the arm or the outcome" bash -c '! grep -qiE "\barm\b|DONE|FINISHED|STOP" "$1"' _ "$W/outA"
 
 FAKE_CARGO=fail FAKE_MODE=tamper pilot --run "$RA2" >"$W/out" 2>&1
@@ -142,6 +162,7 @@ check "a failing hidden test run is graded fail" res "$D/results.jsonl" "$RA2" '
 check "grading used only the hidden test file, not the builder's own test of the same name" bash -c 'grep -qx "hidden assertions for $2" "$1" && ! grep -q "builder own test" "$1"' _ "$W/cargo_tests_content" "$(task_of "$RA2")"
 check "grading used the prepared Cargo.toml, not the builder's edit" cmp -s "$O/builder/$(task_of "$RA2")/Cargo.toml" "$W/cargo_toml"
 check "grading removed build.rs, .cargo and the toolchain file" bash -c '! grep -qxE "build.rs|.cargo|rust-toolchain.toml" "$1"' _ "$W/cargo_cwd_files"
+check "src with process::exit and unsafe triggers the human review warning" said "needs human review"
 check "refuses a run that is already recorded" rc_is 2 pilot --run "$RA"
 
 FAKE_MODE=done pilot --run "$RB" >"$W/outB" 2>&1; echo $? > "$W/rcB"
@@ -158,8 +179,10 @@ check "arm B: the template is a snapshot copy, not a symlink" bash -c '[ -d "$1/
 check "the hidden-folder deny covers every earlier run folder" bash -c 'jq -e --arg a "$2" --arg b "$3" "(.sandbox.filesystem.denyRead | index(\"/\" + \$a) != null and index(\"/\" + \$b) != null)" "$1" >/dev/null' _ "$(settings_of)" "$WK/$RA" "$WK/$RA2"
 check "the run folders are private (mode 700)" test "$(stat -c %a "$WK/$RB" 2>/dev/null || stat -f %Lp "$WK/$RB")" = 700
 
-FAKE_CARGO=zero FAKE_MODE=stop pilot --run "$RB2" >"$W/out" 2>&1
+FAKE_CARGO=zero FAKE_MODE=stop ARMATURE_BENCH_BWRAP=/nonexistent/bwrap pilot --run "$RB2" --grade-unsandboxed >"$W/out" 2>&1
 check "an arm B stop is recorded with exit 3 and the stop code as a rule" res "$D/detail.jsonl" "$RB2" '.outcome_raw == "STOP" and .runner_exit == 3 and (.rules_fired | index("TURN-CAP") != null) and .gate == "pre-satisfied"'
 check "  ...as the neutral class not-finished" res "$D/results.jsonl" "$RB2" '.outcome == "not-finished"'
+check "with --grade-unsandboxed and no bwrap, grading falls back to unshare -rn, and cargo test is on the same call line" bash -c 'grep -q -- "-rn .*cargo test" "$1"' _ "$W/unshare_calls"
+check "  ...and says plainly that grading ran unsandboxed" said "unsandboxed"
 check "a test result with 0 passed is graded fail even when cargo exits 0" res "$D/results.jsonl" "$RB2" '.graded == "fail"'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

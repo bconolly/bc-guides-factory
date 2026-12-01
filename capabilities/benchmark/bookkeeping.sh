@@ -131,7 +131,9 @@ cmd_check_budget() {
   fi
   if [ -f "$dir/started.txt" ]; then
     local open
-    open=$(awk 'NR == FNR {done[$0] = 1; next} !($1 in done)' <(jq -r '.run' "$dir/results.jsonl" 2>/dev/null) "$dir/started.txt" | wc -l | tr -d ' ')
+    local done_ids=""
+    [ ! -f "$dir/results.jsonl" ] || done_ids=$(jq -r '.run' "$dir/results.jsonl" 2>/dev/null || true)
+    open=$(awk -v done="$done_ids" 'BEGIN {n = split(done, a, "\n"); for (i = 1; i <= n; i++) seen[a[i]] = 1} !($1 in seen)' "$dir/started.txt" | wc -l | tr -d ' ')
     spent=$(awk -v s="$spent" -v n="$open" -v p="$per_x" 'BEGIN{printf "%.10f", s + n * p}')
   fi
   if awk -v s="$spent" -v r="$rate" -v c="$ceiling" 'BEGIN{exit !(s*r > c)}'; then

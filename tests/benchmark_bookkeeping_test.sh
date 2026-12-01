@@ -107,6 +107,12 @@ check "start refuses a run that is already recorded" rc_is 2 bk start --dir "$D"
 check "start refuses a run id that is not in the order" rc_is 2 bk start --dir "$D" --run r99
 fresh; bk start --dir "$D" --run r01 >/dev/null; rec --run r01 --cost 0.1 --turns 1 --wall 1 --outcome DONE --graded pass >/dev/null
 check "a recorded run replaces its started marker, so it counts once at its real cost" rc_is 0 budget
+fresh; for i in 01 02 03 04 05 06 07 08; do bk start --dir "$D" --run r$i >/dev/null; done
+check "eight started runs and no results at all count at full budget, so the next run is refused" rc_is 2 budget
+check "  ...naming the spend target" said "spend target"
+fresh; bk start --dir "$D" --run r01 >/dev/null
+check "one started run with no results file passes the spend stop" rc_is 0 budget
+check "  ...and counts as one full per-run budget of spend" said "recorded spend US\$0.5794"
 check "check-budget refuses with no order file" rc_is 2 bk check-budget $M $B2 --dir "$W/nodir"
 
 fresh

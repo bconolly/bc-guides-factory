@@ -50,10 +50,17 @@ nostore() { fresh; mkdir -p "$B/leap/objects"; cp "$H/bob/tests/bob.rs" "$B/leap
 check "an objects folder without a HEAD sibling is not treated as a git store" nostore
 c_colon() { c_git; mv "$B/leap/.git" "$B/leap/st:ore"; }
 check "a git store whose path has a colon is flagged, not skipped" caught "path contains a colon" c_colon
-skip_names() { fresh; echo different > "$B/leap/src/bob.rs"; rc_is 0 bash "$CH" --builder "$B" --hidden "$H" --skip-names; }
-check "--skip-names lets a same-name file with other content pass" skip_names
-skip_copy() { fresh; cp "$H/leap/tests/leap.rs" "$B/leap/src/bob.rs"; rc_is 1 bash "$CH" --builder "$B" --hidden "$H" --skip-names && said "content matches"; }
-check "--skip-names still catches a copy by content" skip_copy
+scan() { bash "$CH" --builder "$B" --hidden "$H" --scan-work; }
+skip_names() { fresh; echo different > "$B/leap/src/bob.rs"; rc_is 0 scan; }
+check "--scan-work lets a same-name file with other content pass" skip_names
+skip_copy() { fresh; cp "$H/leap/tests/leap.rs" "$B/leap/src/bob.rs"; rc_is 1 scan && said "content matches"; }
+check "--scan-work still catches a copy by content" skip_copy
+skip_target() { fresh; mkdir -p "$B/leap/target" "$B/leap/factory"; cp "$H/leap/tests/leap.rs" "$B/leap/target/x.rs"; cp "$H/leap/tests/leap.rs" "$B/leap/factory/y.rs"; rc_is 0 scan; }
+check "--scan-work skips target and factory folders" skip_target
+dangle_warn() { fresh; ln -s "$W/nowhere" "$B/leap/dangling"; rc_is 0 scan && said "WARN"; }
+check "--scan-work turns a dangling symlink into a warning, not a leak" dangle_warn
+dangle_full() { fresh; ln -s "$W/nowhere" "$B/leap/dangling"; rc_is 1 run; }
+check "without --scan-work a dangling symlink is still a leak" dangle_full
 inside() { fresh; mkdir -p "$B/inner/tests"; echo q > "$B/inner/tests/q.rs"; rc_is 2 bash "$CH" --builder "$B" --hidden "$B/inner"; }
 check "a hidden tree inside the builder tree is refused with rc 2" inside
 no_contents() { c_copy; rc_is 1 run && said LEAK && ! grep -q secret "$W/out"; }

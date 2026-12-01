@@ -6,7 +6,8 @@ approved=0; grade_unsandboxed=0; prepared=""; hidden_out=""; source_dir=""; fact
 manifest="$HERE/tasks.txt"; ceiling=10; rate=1.51; turns=40; timeout_secs=1800; grade_secs=300
 BK="$HERE/bookkeeping.sh"
 UNSHARE="${ARMATURE_BENCH_UNSHARE:-unshare}"
-gdir=""; netless=0
+BWRAP="${ARMATURE_BENCH_BWRAP:-bwrap}"
+gdir=""; sandbox=""
 
 die() { echo "refused: $1" >&2; exit 2; }
 int() { [[ "$1" =~ ^[0-9]+$ ]]; }
@@ -44,6 +45,8 @@ check_args() {
   prepared=$(cd "$prepared" && pwd -P); hidden_out=$(cd "$hidden_out" && pwd -P); source_dir=$(cd "$source_dir" && pwd -P)
   factory=$(cd "$factory" && pwd -P); results=$(cd "$results" && pwd -P)
   work=$(abs "$work")
+  [ -d "$(dirname "$work")" ] || die "the parent of --work-dir must exist"
+  work="$(cd "$(dirname "$work")" && pwd -P)/$(basename "$work")"
   for v in prepared hidden_out source_dir factory results work; do
     [[ "${!v}" =~ ^[A-Za-z0-9._/-]+$ ]] || die "$v is not a plain path (letters, digits, . _ / - only): ${!v}"
   done
@@ -58,18 +61,32 @@ check_args() {
   [ -d "$prepared/builder/$task" ] || die "no builder folder for $task under --prepared"
 }
 
+pick_sandbox() {
+  if command -v "$BWRAP" >/dev/null 2>&1 && "$BWRAP" --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1; then
+    sandbox=bwrap
+  elif [ "$grade_unsandboxed" = 1 ]; then
+    if command -v "$UNSHARE" >/dev/null 2>&1 && "$UNSHARE" -rn true >/dev/null 2>&1; then sandbox=unshare; else sandbox=none; fi
+  else
+    die "no filesystem sandbox for grading (bwrap is unavailable). Grading runs the builder's code. Pass --grade-unsandboxed only on a throwaway machine"
+  fi
+}
+
 pre_checks() {
   if [ -f "$results/results.jsonl" ] && jq -e --arg r "$run" 'select(.run == $r)' "$results/results.jsonl" >/dev/null 2>&1; then die "run $run is already recorded"; fi
   if [ -f "$results/started.txt" ] && grep -qx -- "$run" "$results/started.txt"; then
     die "run $run has a started marker and no result. Look at its work folder, then clear the marker by hand before a rerun"
   fi
   [ ! -e "$work/$run" ] || die "the work folder for $run already exists: $work/$run"
-  if command -v "$UNSHARE" >/dev/null 2>&1 && "$UNSHARE" -rn true >/dev/null 2>&1; then netless=1
-  else [ "$grade_unsandboxed" = 1 ] || die "cannot grade without network here (unshare -rn is unavailable). Pass --grade-unsandboxed only on a throwaway machine"; fi
+  pick_sandbox
+  local up="$work/$run"
+  while [ "$up" != / ]; do
+    up=$(dirname "$up")
+    if [ -e "$up/.cargo/config" ] || [ -e "$up/.cargo/config.toml" ]; then die "a parent folder of the work folder has a cargo config ($up/.cargo), so grading would read it"; fi
+  done
   bash "$BK" check-budget --manifest "$manifest" --ceiling-aud "$ceiling" --rate "$rate" --dir "$results" || die "the spend stop says no"
   bash "$HERE/check-hidden.sh" --builder "$prepared/builder" --hidden "$hidden_out" >/dev/null || die "the leak check failed, so no run starts"
   if [ -d "$work" ]; then
-    bash "$HERE/check-hidden.sh" --builder "$work" --hidden "$hidden_out" --skip-names >/dev/null || die "a hidden test file or its content was found under the work folder, so no run starts"
+    bash "$HERE/check-hidden.sh" --builder "$work" --hidden "$hidden_out" --scan-work >/dev/null || die "a hidden test file or its content was found under the work folder, so no run starts"
   fi
   budget=$(bash "$BK" plan --manifest "$manifest" --ceiling-aud "$ceiling" --rate "$rate" | sed -n 's/^per_run_budget_usd=//p')
   [ -n "$budget" ] || die "could not work out the per-run budget"
@@ -167,7 +184,7 @@ arm_b() {
 grade() {
   graded="not graded"
   command -v cargo >/dev/null || return 0
-  gdir=$(mktemp -d) || return 0
+  gdir=$(mktemp -d "$work/$run/grade.XXXXXX") || return 0
   local scratch="$gdir/project" pre=() genv v rc n
   cp -RP "$project" "$scratch" || return 0
   rm -rf -- "$scratch/tests" "$scratch/target" "$scratch/build.rs" "$scratch/.cargo" "$scratch"/rust-toolchain*
@@ -179,12 +196,23 @@ grade() {
   for v in ${ARMATURE_PASS_ENV:-}; do
     if [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v-}" ]; then genv+=("$v=${!v}"); fi
   done
-  [ "$netless" = 0 ] || pre=("$UNSHARE" -rn)
-  (cd "$scratch" && capped "$gdir/.timeout" "$grade_secs" "${pre[@]}" env -i "${genv[@]}" cargo test --offline -- --include-ignored) >"$gdir/grade.log" 2>&1
+  case "$sandbox" in
+    bwrap)
+      pre=("$BWRAP" --unshare-all --die-with-parent --ro-bind / / --tmpfs "$HOME" --tmpfs /tmp --dev /dev --proc /proc)
+      for v in "$results" "$hidden_out" "$factory" "$work" "$source_dir"; do pre+=(--tmpfs "$v"); done
+      [ ! -d "${RUSTUP_HOME:-$HOME/.rustup}" ] || pre+=(--ro-bind "${RUSTUP_HOME:-$HOME/.rustup}" "${RUSTUP_HOME:-$HOME/.rustup}")
+      pre+=(--ro-bind "$(dirname "$(command -v cargo)")" "$(dirname "$(command -v cargo)")" --bind "$gdir" "$gdir") ;;
+    unshare) pre=("$UNSHARE" -rn); echo "warning: grading ran unsandboxed (no network only): builder code ran with this account's file access" ;;
+    *) echo "warning: grading ran unsandboxed with network: builder code ran with this account's full access" ;;
+  esac
+  (cd "$scratch" && capped "$gdir/.timeout" "$grade_secs" ${pre[@]+"${pre[@]}"} env -i "${genv[@]}" cargo test --offline -- --include-ignored) >"$gdir/grade.log" 2>&1
   rc=$?
   n=$(sed -n 's/^test result: ok\. \([0-9][0-9]*\) passed.*/\1/p' "$gdir/grade.log" | awk '{s += $1} END {print s + 0}')
   if [ "$rc" -eq 0 ] && [ "$n" -gt 0 ] && ! grep -q 'FAILED' "$gdir/grade.log"; then graded=pass; else graded=fail; fi
   cleanup; gdir=""
+  if grep -rqE 'process::exit|libc::|\bunsafe\b|extern "C"' "$project/src" 2>/dev/null; then
+    echo "warning: src/ uses process::exit, libc or unsafe code, so the graded result needs human review"
+  fi
 }
 
 parse_args "$@"
