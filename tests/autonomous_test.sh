@@ -15,19 +15,24 @@ cat > "$W/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$@" > "$FAKE_STATE/args"
 env > "$FAKE_STATE/env"
+# good_work: a source commit, then the progress record naming it as the reviewed head (what a real run leaves).
+good_work() { echo "fn w$$() {}" > "w$$.rs"; git -c core.fsmonitor=false add -A; git -c core.fsmonitor=false commit -q -m work; local r; r=$(git -c core.fsmonitor=false rev-parse HEAD)
+  printf '| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n| T1 | done | 1 | base: %s, head: %s, code: PASS, sec: PASS |\n' "$r" "$r" > docs/plan/progress.md; git -c core.fsmonitor=false add -A; git -c core.fsmonitor=false commit -q -m record; }
 case "${FAKE_MODE:-done}" in
-  done) printf '{"result":"All done.\\nUNATTENDED DONE","total_cost_usd":1.25,"num_turns":12,"is_error":false}\n' ;;
+  done) good_work; printf '{"result":"All done.\\nUNATTENDED DONE","total_cost_usd":1.25,"num_turns":12,"is_error":false}\n' ;;
   stop) printf '{"result":"Stopped.\\nUNATTENDED STOP: TURN-CAP: turn 3 ended in CHANGES","total_cost_usd":2.5,"num_turns":30,"is_error":false}\n' ;;
   nostop) printf '{"result":"I wandered off.","total_cost_usd":0.5,"num_turns":3,"is_error":false}\n' ;;
   hang) echo $$ > "$FAKE_STATE/pid"; sleep 30 & echo $! > "$FAKE_STATE/cpid"; wait ;;
   grand) echo $$ > "$FAKE_STATE/pid"; ( sleep 40 & echo $! > "$FAKE_STATE/gpid"; wait ) & wait ;;
   edit) echo "sneaky" >> docs/plan/plan.md; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
-  readin) cat >/dev/null; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  readin) cat >/dev/null; good_work; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   gitedit) echo "[core]" >> .git/config; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   commondir) echo "../evil" > .git/commondir; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   newref) git update-ref refs/heads/evil HEAD; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   tamperhang) echo "[core]" >> .git/config; sleep 30 ;;
-  commit) echo x > newfile.txt; git add newfile.txt; git commit -q -m work; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  commit) echo x > newfile.txt; git add newfile.txt; git commit -q -m work; good_work; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  unreviewed) echo y > late.txt; git add -A; git commit -q -m work; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  weaken) good_work; git rm -q tests/a_test.rs; git commit -q -m weaken; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   switchbranch) git checkout -q --orphan other; git commit -q --allow-empty -m x; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   hooklink) rm -rf .git/hooks; ln -s ../evil .git/hooks; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   tagref) git update-ref refs/tags/v9/refs/heads/feature HEAD; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
@@ -287,6 +292,16 @@ reset; FAKE_MODE=done run --max-budget-usd 3
 check "claude gets gc.auto and maintenance.auto switched off" bash -c "grep -q '^GIT_CONFIG_KEY_0=gc.auto' '$W/env' && grep -q '^GIT_CONFIG_VALUE_1=false' '$W/env'"
 check "the report says whether changes were left uncommitted" bash -c "grep -q 'Uncommitted changes at the end: no' '$(report)report.md'"
 
+# U3: DONE from the agent is not enough, check.sh must pass too.
+Pc="$W/checks"; mkproj "$Pc"; mkdir -p "$Pc/tests"; echo t > "$Pc/tests/a_test.rs"; git -C "$Pc" add -A; git -C "$Pc" commit -q -m tests
+reset; ( cd "$W" && FAKE_MODE=unreviewed bash "$RUN" --project "$Pc" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "DONE with no reviewed record is CHECK-FAILED (exit 5)" bash -c "[ $r = 5 ] && grep -q 'Outcome: CHECK-FAILED' '$(report)report.md' && grep -q 'reviewed-head' '$(report)report.md'"
+check "  ...and the report lists every check" bash -c "grep -q 'PASS nothing-merged' '$(report)report.md' && grep -q 'FAIL reviewed-head' '$(report)report.md'"
+Pw="$W/weak"; mkproj "$Pw"; mkdir -p "$Pw/tests"; echo t > "$Pw/tests/a_test.rs"; git -C "$Pw" add -A; git -C "$Pw" commit -q -m tests
+reset; ( cd "$W" && FAKE_MODE=weaken bash "$RUN" --project "$Pw" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "DONE after deleting a test is CHECK-FAILED (tests-unchanged)" bash -c "[ $r = 5 ] && grep -q 'FAIL tests-unchanged' '$(report)report.md'"
+reset; FAKE_MODE=stop run --max-budget-usd 3
+check "a STOP is not run through the end-of-run checks (exit 3)" bash -c "[ $(rc) = 3 ] && ! grep -q 'End-of-run checks' '$(report)report.md'"
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
 check "README states the budget overshoot and unproven status" bash -c "grep -qi 'overshoot' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'unproven' '$ROOT/capabilities/autonomous/README.md'"

@@ -9,8 +9,8 @@
 # Then it runs `claude -p` in dontAsk mode with the caps, and writes report.md on EVERY exit, refusals included.
 # The report goes outside the project (default ~/.armature-autonomous/runs), so a run cannot edit it.
 #
-# Exit codes: 0 UNATTENDED DONE, 2 refused, 3 the agent stopped (UNATTENDED STOP line), 4 time cap hit,
-#             5 claude failed or ended with no DONE or STOP line (never counted as done), 6 the runner was interrupted.
+# Exit codes: 0 UNATTENDED DONE and check.sh passes, 2 refused, 3 the agent stopped (UNATTENDED STOP line), 4 time cap hit,
+#             5 claude failed, ended with no DONE or STOP line, or check.sh failed (never counted as done), 6 the runner was interrupted.
 # The budget flag can be overshot, so the ceiling below sits well under what the owner would accept.
 # The agent's own words are never trusted: this script reads only the last line of the result.
 set -u
@@ -71,6 +71,7 @@ write_report() {
     echo "- Base commit: ${base:-none}"
     echo "- Head commit: ${head:-none}"
     echo "- Uncommitted changes at the end: ${dirty_end:-not checked}"
+    [ ! -s "$rdir/checks.txt" ] || { echo; echo "## End-of-run checks"; echo; sed 's/^/    /' "$rdir/checks.txt" | tr -cd 'A-Za-z0-9 ._:,/=\n-'; }
   } > "$rtmp" 2>/dev/null && mv -f -- "$rtmp" "$rdir/report.md" && echo "report: $rdir/report.md" || rm -f -- "$rtmp"
 }
 finish() {
@@ -218,11 +219,12 @@ kill -KILL -- "-$cpid" 2>/dev/null   # leftovers of claude, if any
 head=$(g rev-parse HEAD 2>/dev/null || true)
 
 git_after=$(git_state)
-if [ -n "$(g status --porcelain --untracked-files=normal 2>/dev/null)" ]; then dirty_end="yes (staged or loose changes would go into the next commit)"; else dirty_end="no"; fi
 anc_ok=1; g merge-base --is-ancestor "$base" HEAD 2>/dev/null || anc_ok=""
 if [ "$git_after" != "$git_before" ] || [ -z "$anc_ok" ]; then
   outcome="GIT-TAMPERED"; detail=".git state or refs changed during the run, so not done"; [ ! -f "$rdir/.timeout" ] || detail="$detail (the time cap was also hit)"; code=5; exit 5
 fi
+# git status can run a clean filter named in .git/config, so it runs only after the tamper check above.
+if [ -n "$(g status --porcelain --untracked-files=normal --ignore-submodules=all 2>/dev/null)" ]; then dirty_end="yes (staged or loose changes would go into the next commit)"; else dirty_end="no"; fi
 if [ -f "$rdir/.timeout" ]; then
   rm -f -- "$rdir/.timeout"; outcome="TIMEOUT"; detail="time cap of ${timeout_secs}s reached"; code=4; exit 4
 fi
@@ -238,7 +240,13 @@ case "$stopline" in
   "UNATTENDED DONE") [ "$after" = "$want" ] || { outcome="PLAN-CHANGED"; detail="plan.md changed during the run, so not done"; code=5; exit 5; } ;;
 esac
 case "$stopline" in
-  "UNATTENDED DONE") outcome="DONE"; detail="agent reports done, gate 2 is next"; code=0; exit 0 ;;
+  "UNATTENDED DONE")
+    # The agent's word is not enough: check.sh reads git and progress.md itself (U3).
+    checks=$(bash "$HERE/check.sh" --project "$project" --base "$base" --head "$head" --slice "$slice" 2>/dev/null); checks_rc=$?
+    printf '%s\n' "$checks" > "$rdir/checks.txt"
+    if [ "$checks_rc" -eq 2 ]; then outcome="CHECK-FAILED"; detail="agent reports done, but check.sh could not run (usage error, exit 2)"; code=5; exit 5; fi
+    if [ "$checks_rc" -ne 0 ]; then outcome="CHECK-FAILED"; detail="agent reports done, but the end-of-run checks failed: $(grep -E '^FAIL ' <<<"$checks" | cut -d: -f1 | sed 's/^FAIL //' | paste -sd, -)"; code=5; exit 5; fi
+    outcome="DONE"; detail="agent reports done and the end-of-run checks pass, gate 2 is next"; code=0; exit 0 ;;
   "UNATTENDED STOP: "*) outcome="STOP"; detail="agent stopped: ${stopline#UNATTENDED STOP: }"; [ "$after" = "$want" ] || detail="plan.md also changed during the run; $detail"; code=3; exit 3 ;;
   *) outcome="NO-STOP-LINE"; detail="no UNATTENDED DONE or STOP line, so not done"; code=5; exit 5 ;;
 esac

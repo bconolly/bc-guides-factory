@@ -11,7 +11,7 @@ An optional add-on for one run shape: the owner approves the plan (gate 1), the 
 | `unattended.md` | Rules for an unattended run (U0b, PR 71). The runner sends them in the prompt, so nothing is installed into a project and `install.sh --upgrade` never touches them. The only change under `template/` is a one-line pointer in `build-slice` |
 | `run.sh` | Runner: refuses to start unless the plan is approved and unchanged, sets the three caps, writes a report on every exit (U1) |
 | `settings.unattended.json` | Sandbox settings and the `dontAsk` Bash allowlist, passed to claude with `--settings` (U2). The runner refuses unless the sandbox is fail-closed |
-| End-of-run checker | Not built yet (U3) |
+| `check.sh` | End-of-run checker (U3). The runner calls it after an `UNATTENDED DONE`; it reads git and `progress.md` itself and never trusts the agent's report |
 
 ## Run it
 
@@ -69,6 +69,21 @@ The runner starts `claude -p --permission-mode dontAsk` with a per-run copy of t
 - Every git call ignores the project's own `core.fsmonitor` and hook settings, and hashes the plan with `--no-filters`.
 - The plan is hashed again after the run. If it changed, the run is never DONE (exit 5, `PLAN-CHANGED`).
 - The runner is stopped cleanly by Ctrl-C, SIGTERM or SIGHUP, which kill the whole claude process group.
+
+## End-of-run checks (`check.sh`)
+
+`bash capabilities/autonomous/check.sh --project DIR --base SHA` prints PASS or FAIL per check and exits 0 only if all pass. On `UNATTENDED DONE` the runner runs it, saves the lines in the report, and ends as `CHECK-FAILED` (exit 5) if any fails. It is not run after a STOP.
+
+| Check | Fails when |
+|---|---|
+| `tests-unchanged` | an existing test file (a `tests/` folder, `*_test.*`, `test_*`, `*.test.*`, `*.spec.*`) is deleted or has more lines removed than added, a skip, ignore or `.only` marker is added outside markdown and `docs/`, or more test markers (`#[test]`, `#[tokio::test]`, `#[cfg(test)]`, `it(`, `test(`) or assertion lines are removed than added in the whole diff |
+| `protected-untouched` | `.claude/`, `CLAUDE.md`, `.mcp.json`, `.gitmodules`, `docs/plan/plan.md`, `docs/plan/APPROVED`, `.github/workflows/`, `rust-toolchain*` or `.gitattributes` changed, in any letter case. Planned CI changes also fail, so you look at them |
+| `no-outside-symlinks` | a new or changed symlink has an absolute target or any `..` part (so legitimate `../x` links also fail and are for you to read), or a submodule is added |
+| `reviewed-head` | a task of the slice (from `plan.md` at the base) has no single `done` row, any row has an unknown status, a done row lacks a 40-hex `head:` that is a commit, or lacks `code: PASS` and `sec: PASS`, or any file outside `docs/plan/` changed after the last reviewed head. An `owner accepted` row counts only if it was already in `progress.md` at the base |
+| `nothing-merged` | the base is not an ancestor of HEAD, a merge commit is in the run, replace refs or `.git/shallow` exist, or the run ended on `main`, `master` or a detached HEAD |
+| `clean-tree` | uncommitted or untracked files remain, a file is hidden by `skip-worktree` or `assume-unchanged`, or the project defines git filter drivers (then `git status` is not run, because it would run the filter) |
+
+Limits: it only sees what git sees. Test detection is by path and by the markers above, so a test written some other way is not covered. The `PASS` text in `progress.md` is written by the agent, so the checks cannot prove a review happened, only that the record is consistent with the final code (the integrity of that record is task A2). Assertions changed inside a non-test path are seen only as line counts. A test switched off by a cfg the list does not know (for example `#[cfg(feature = "never")]` or `#[cfg(windows)]` above a test module) is not caught, so read the diff at gate 2.
 
 ## Gate 2
 
