@@ -74,6 +74,16 @@ check "a committed .gitattributes with a smudge filter never runs it" rc_is 0 ru
 check "  ...and the marker was never created" test ! -e "$W/marker"
 git -C "$S" rm -q .gitattributes; g commit -q -m noattrs; mkmanifest "$(git -C "$S" rev-parse HEAD)"
 check "after removing them the source is accepted again" rc_is 0 run
+git -C "$S" config extensions.partialClone origin
+check "a source with extensions.partialclone is refused" refused "filter, include"
+git -C "$S" config --unset extensions.partialClone
+git -C "$S" config remote.origin.promisor true
+check "a source with a promisor remote is refused" refused "filter, include"
+git -C "$S" config --unset remote.origin.promisor
+git -C "$S" config core.sshCommand "touch $W/ssh_marker"
+check "a source with core.sshCommand is refused and nothing ran" refused "filter, include"
+check "  ...no marker" test ! -e "$W/ssh_marker"
+git -C "$S" config --unset core.sshCommand
 mkdir -p "$O"; echo x > "$O/keep"
 check "an output folder that is not empty is refused" rc_is 2 bash "$PREP" --manifest "$W/m.txt" --source "$S" --out "$O" --hidden-out "$HO"
 rm -rf "$O"
@@ -102,6 +112,23 @@ mkclone; sub; check "a submodule entry inside an exercise is refused" refused "s
 mkclone; mkdir -p "$W/real/exercises"; mv "$S/exercises/practice" "$W/real/exercises/practice"; ln -s "$W/real/exercises/practice" "$S/exercises/practice"
 g add -A; g commit -q -m viasym; mkmanifest "$(git -C "$S" rev-parse HEAD)"
 check "an exercise reached through a symlinked parent folder is treated as missing" refused "missing"
+hex2bin() { printf "$(printf '%s' "$1" | sed 's/../\\x&/g')"; }
+entry() { printf '%s %s\0' "$1" "$2"; hex2bin "$3"; }
+evil_clone() {
+  mkclone
+  local d="exercises/practice/alpha" blob tree sub
+  blob=$(printf 'x\n' | git -C "$S" hash-object -w --stdin)
+  tree=$({ entry 100644 "$1" "$blob"; for sub in .docs src tests; do entry 40000 "$sub" "$(git -C "$S" rev-parse "HEAD:$d/$sub")"; done; entry 100644 Cargo.toml "$(git -C "$S" rev-parse "HEAD:$d/Cargo.toml")"; } | git -C "$S" hash-object -t tree --literally -w --stdin)
+  local pr ex rt c
+  pr=$({ entry 40000 alpha "$tree"; entry 40000 beta "$(git -C "$S" rev-parse "HEAD:exercises/practice/beta")"; } | git -C "$S" hash-object -t tree --literally -w --stdin)
+  ex=$({ entry 40000 practice "$pr"; } | git -C "$S" hash-object -t tree --literally -w --stdin)
+  rt=$({ entry 40000 exercises "$ex"; } | git -C "$S" hash-object -t tree --literally -w --stdin)
+  c=$(git -C "$S" -c user.name=t -c user.email=t@t commit-tree -m evil "$rt")
+  git -C "$S" update-ref HEAD "$c"; mkmanifest "$c"
+}
+evil_clone $'a\nb'; check "a tree entry with a newline in its name is refused" refused "newline"
+evil_clone $'a\rb'; check "a tree entry with a carriage return in its name is refused" refused "newline"
+evil_clone '..'; check "a tree entry named .. is refused" refused "path part"
 mkclone; cp "$S/exercises/practice/alpha/tests/alpha.rs" "$S/exercises/practice/alpha/src/lib.rs"; g add -A; g commit -q -m same; mkmanifest "$(git -C "$S" rev-parse HEAD)"
 check "a stub identical to its hidden test fails prepare through the leak check" rc_is 1 run
 check "the real manifest lists four distinct tasks, an empty commit and the source repo" test "$(grep -c '^task=' "$REAL")" = 4 -a "$(grep '^task=' "$REAL" | sort -u | wc -l | tr -d ' ')" = 4 -a "$(grep -c '^commit=$' "$REAL")" = 1 -a "$(grep -c '^source_repo=https://github.com/exercism/rust$' "$REAL")" = 1
