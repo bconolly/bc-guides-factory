@@ -67,7 +67,14 @@ rm p1.sh; printf '# v4 pinned\n' > p2.sh; run
 check "a comment that only starts with a pin tag still counts" out_has 'FAIL p2.sh: 1 comment lines, not in the baseline (a new file starts at 0)'
 rm p2.sh; printf 'echo a # see shellcheck disable=SC1 elsewhere\n' > p3.sh; run
 check "a pragma word later in the comment still counts" out_has 'FAIL p3.sh: 1 comment lines, not in the baseline (a new file starts at 0)'
-rm p3.sh; printf '# c\n' > capabilities/rag/libraryX/s.sh; run
+rm p3.sh; printf '# noqa: some prose\n' > p4.py; run
+check "a noqa with prose after the colon still counts" out_has 'FAIL p4.py: 1 comment lines, not in the baseline (a new file starts at 0)'
+rm p4.py; printf 'echo a # shellcheck disable=SC2086 and prose\n' > p5.sh; run
+check "a shellcheck disable with prose after the code still counts" out_has 'FAIL p5.sh: 1 comment lines, not in the baseline (a new file starts at 0)'
+rm p5.sh; printf 'x = 1  # noqa: E402, F401\necho a # shellcheck disable=SC2086,SC2034\n' > p6.py; run
+check "bare pragmas with one or more codes are not counted" rc_is 0
+rm p6.py
+printf '# c\n' > capabilities/rag/libraryX/s.sh; run
 check "a directory that only starts with the library name still counts" out_has 'FAIL capabilities/rag/libraryX/s.sh: 1 comment lines, not in the baseline (a new file starts at 0)'
 reset
 
@@ -86,6 +93,9 @@ reset
 printf 'a.sh abc\n' > "$BL"; run
 check "a non-numeric baseline count fails check" rc_is 2
 reset
+printf 'a.sh 1234567890\n' > "$BL"; run
+check "a baseline count of ten digits fails check" rc_is 2
+reset
 printf 'garbage\n' > "$BL"; run
 check "a baseline line without a count fails check" rc_is 2
 reset
@@ -102,6 +112,12 @@ printf '#!/bin/sh\n' > a.sh; run --update
 check "--update lowers the baseline after a shrink" bash -c '! grep -q "^a.sh " "$1"' _ "$BL"
 check "--update leaves no temp file in scripts/" bash -c '[ "$(ls -A scripts | wc -l)" -eq 2 ]'
 run; check "check passes after --update" rc_is 0
+reset
+REALMK=$(command -v mktemp)
+mkdir -p fakebin; printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/mk.log"\nexec %s "$@"\n' "$R" "$REALMK" > fakebin/mktemp; chmod +x fakebin/mktemp
+rm -f mk.log; PATH="$R/fakebin:$PATH" run; check "check mode passes with a logging mktemp" rc_is 0
+check "check mode never creates a temp file in scripts/" bash -c '! grep -q scripts "$1"' _ "$R/mk.log"
+reset
 run --bogus; check "an unknown option is refused" rc_is 2
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

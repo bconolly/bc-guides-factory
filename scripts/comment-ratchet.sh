@@ -7,9 +7,10 @@
 # or malformed, or a file name containing a newline.
 # Counted: whole-line and trailing comments in .sh .py .ps1 .yml .toml .sql .rs .ts .tsx .cjs.
 # Block comments and docstrings (/* */, """ """, <# #>) are not counted.
-# Not counted: shebangs, empty comments, Rust /// and //!, lint pragmas whose comment text starts
-# with noqa or "shellcheck disable=", and '# vN' pin tags. A trailing comment is a marker with a
-# space before and after it.
+# Not counted: shebangs, empty comments, Rust /// and //!, bare lint pragmas (noqa, noqa: E402,
+# shellcheck disable=SC2086, with nothing else in the comment) and '# vN' pin tags. A trailing
+# comment is a marker with a space before and after it. A marker inside a string is counted, so a
+# miscount can only fail the check, never hide a comment.
 # Left alone: the whole capabilities/rag/library/ directory, because library.py parses the header
 # comments of its snippet files, and the vendored security-audit skill.
 set -euo pipefail
@@ -25,7 +26,8 @@ esac
 if [ -L "$BASELINE" ] || { [ -e "$BASELINE" ] && [ ! -f "$BASELINE" ]; }; then
   echo "refusing: $BASELINE is a symlink or not a regular file" >&2; exit 2
 fi
-tmp=$(mktemp "$ROOT/scripts/.comment-baseline.XXXXXX")
+# Only --update writes into the working tree.
+if [ "$mode" = update ]; then tmp=$(mktemp "$ROOT/scripts/.comment-baseline.XXXXXX"); else tmp=$(mktemp); fi
 trap 'rm -f "$tmp"' EXIT
 
 # count_file <path>: prints the number of counted comment lines.
@@ -56,7 +58,7 @@ count_file() {
       if (rust && (substr(t, 1, 1) == "/" || substr(t, 1, 1) == "!")) next
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", t)
       if (t == "") next
-      if (t ~ /^(noqa(:|$)|shellcheck disable=)/) next
+      if (t ~ /^(noqa(: *[A-Z]+[0-9]+([, ]+[A-Z]+[0-9]+)*)?|shellcheck disable=SC[0-9]+(,SC[0-9]+)*)$/) next
       if (t ~ /^v[0-9][0-9.]*$/) next
       n++
     }
@@ -92,7 +94,7 @@ if [ "$mode" = update ]; then
   exit 0
 fi
 
-if [ -f "$BASELINE" ] && grep -qvE '^.+ [0-9]+$' "$BASELINE"; then
+if [ -f "$BASELINE" ] && grep -qvE '^.+ [0-9]{1,9}$' "$BASELINE"; then
   echo "refusing: $BASELINE has a line that is not 'path count'" >&2; exit 2
 fi
 bad=0
