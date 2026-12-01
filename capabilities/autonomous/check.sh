@@ -37,7 +37,7 @@ usage() { echo "check.sh: $1" >&2; exit 2; }
 project=$(cd "$project" && pwd -P)
 # Every git call ignores the project's own fsmonitor, hooks, external diff, textconv, attributes, replace refs and grafts.
 export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null GIT_ATTR_NOSYSTEM=1
-g() { git --no-replace-objects -c core.fsmonitor=false -c core.hooksPath=/dev/null -c diff.external= -c core.attributesFile=/dev/null -c color.ui=never -C "$project" "$@"; }
+g() { git --no-replace-objects -c core.fsmonitor=false -c core.hooksPath=/dev/null -c diff.external= -c core.attributesFile=/dev/null -c color.ui=never -c advice.graftFileDeprecated=false -C "$project" "$@"; }
 gd() { g diff --no-color --text --no-ext-diff --no-textconv --no-renames --full-index "$@"; }
 clean() { printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._:,/=-' | cut -c1-200; }
 base=$(g rev-parse --verify --quiet "$base^{commit}") || usage "--base is not a commit in the project"
@@ -48,7 +48,7 @@ pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $(clean "$2")"; overall=1; }
 
 TESTPATH='(^|/)(tests?|__tests__|specs?)/|(^|/)test_[^/]*$|_tests?\.[^/]*$|\.(test|spec)\.[^/]*$'
-SKIP='#\[ignore\b|cfg_attr\([^)]*ignore|\.skip\(|\bxit\(|\bxdescribe\(|\bit\.todo\(|\.only\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.skip\('
+SKIP='#!?\[[[:space:]]*ignore\b|cfg_attr[[:space:]]*\([^)]*ignore|#!?\[[[:space:]]*cfg[[:space:]]*\([[:space:]]*(any[[:space:]]*\([[:space:]]*\)|false\b|not[[:space:]]*\([[:space:]]*test\b)|#!?\[[[:space:]]*should_panic|\.skip\(|\bxit\(|\bxdescribe\(|\bit\.todo\(|\.only\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.skip\('
 MARK='^[[:space:]]*(#\[([A-Za-z_]+::)*test\b|#\[cfg\(test\)\]|(it|test)\()'
 ASSERT='\b(assert[A-Za-z_]*!?|expect|assertEquals|assertThat)\('
 PROTECTED='(^|/)\.claude/|(^|/)CLAUDE(\.local)?\.md$|(^|/)\.mcp\.json$|(^|/)\.gitmodules$|^docs/plan/(APPROVED|plan\.md)$|^\.github/workflows/|(^|/)rust-toolchain(\.toml)?$|(^|/)\.gitattributes$'
@@ -62,7 +62,7 @@ count() { grep -cE -- "$1" || true; }
 
 check_tests() {
   local e st path bad="" add rem body added removed
-  for e in "${changed[@]}"; do
+  for e in ${changed[@]+"${changed[@]}"}; do
     st=${e%%:*}; path=${e#*:}
     [[ "$path" =~ $TESTPATH ]] || continue
     case "$st" in
@@ -74,7 +74,7 @@ check_tests() {
   done
   body=$(gd -U0 "$base" "$head" -- . ':(exclude)docs' ':(exclude)*.md')
   added=$(grep -E '^\+[^+]' <<<"$body" | sed 's/^+//'); removed=$(grep -E '^-[^-]' <<<"$body" | sed 's/^-//')
-  grep -qE -- "$SKIP" <<<"$added" && bad="$bad skip-marker-added"
+  grep -qiE -- "$SKIP" <<<"$added" && bad="$bad skip-marker-added"
   [ "$(count "$MARK" <<<"$removed")" -le "$(count "$MARK" <<<"$added")" ] || bad="$bad test-markers-lost"
   [ "$(count "$ASSERT" <<<"$removed")" -le "$(count "$ASSERT" <<<"$added")" ] || bad="$bad assertions-lost"
   if [ -z "$bad" ]; then pass tests-unchanged; else fail tests-unchanged "$bad"; fi
@@ -82,7 +82,7 @@ check_tests() {
 
 check_protected() {
   local e bad=""
-  for e in "${changed[@]}"; do [[ "${e#*:}" =~ $PROTECTED ]] && bad="$bad ${e#*:}"; done
+  for e in ${changed[@]+"${changed[@]}"}; do [[ "${e#*:}" =~ $PROTECTED ]] && bad="$bad ${e#*:}"; done
   if [ -z "$bad" ]; then pass protected-untouched; else fail protected-untouched "changed:$bad"; fi
 }
 
@@ -105,21 +105,26 @@ plan_tasks() {
   g show "$base:docs/plan/plan.md" 2>/dev/null | awk -F'|' -v s="$slice" '
     tolower($2) ~ /task[ ]*id/ { intab = 1; next }
     intab && $0 !~ /^[ \t]*\|/ { intab = 0 }
-    intab { id = $2; sl = $3; gsub(/[ \t`*_]/, "", id); gsub(/[ \t`*_]/, "", sl)
+    intab { id = $2; sl = $3; gsub(/[ \t`*]/, "", id); gsub(/[ \t`*]/, "", sl)
       if (id != "" && id !~ /^-+$/ && (s == "" || sl == s)) { gsub(/[^A-Za-z0-9._-]/, "", id); print id } }'
 }
 
+# progress_rows: "id<TAB>status<TAB>verdicts" for each task row on stdin. Slice rows and headers are skipped.
+progress_rows() {
+  awk -F'|' '
+    /^[ \t]*\|/ { raw = $2; gsub(/^[ \t]+|[ \t]+$/, "", raw); id = $2; st = tolower($3); gsub(/[`*_ \t]/, "", st); gsub(/[`* \t]/, "", id)
+      if (id == "" || id ~ /^-+$/ || st == "status" || tolower(raw) ~ /^slice[ ]/) next
+      gsub(/[^A-Za-z0-9._-]/, "", id); print id "\t" st "\t" $5 }'
+}
+
 check_reviewed() {
-  local mode rows heads h latest="" cand ok bad="" files tasks t n baseprog
+  local mode rows baserows heads h latest="" cand ok bad="" files tasks t n
   mode=$(g ls-tree "$head" -- docs/plan/progress.md | awk '{print $1}')
   case "$mode" in 100644|100755) ;; *) fail reviewed-head "docs/plan/progress.md is missing or not a regular file at the head"; return ;; esac
   tasks=$(plan_tasks)
   [ -n "$tasks" ] || { fail reviewed-head "no tasks found in plan.md at the base for this slice"; return; }
-  baseprog=$(g show "$base:docs/plan/progress.md" 2>/dev/null || true)
-  rows=$(g show "$head:docs/plan/progress.md" | awk -F'|' '
-    /^[ \t]*\|/ { id = $2; st = tolower($3); gsub(/[`*_ \t]/, "", st); gsub(/[ \t]/, "", id)
-      if (id == "" || id ~ /^-+$/ || tolower(id) ~ /^task/) next
-      gsub(/[^A-Za-z0-9._-]/, "", id); print id "\t" st "\t" $5 }')
+  rows=$(g show "$head:docs/plan/progress.md" | progress_rows)
+  baserows=$(g show "$base:docs/plan/progress.md" 2>/dev/null | progress_rows)
   heads=()
   while IFS=$'\t' read -r id st cell; do
     [ -n "$id" ] || continue
@@ -127,7 +132,7 @@ check_reviewed() {
     h=$(grep -oE 'head: [0-9a-f]{40}([^0-9a-f]|$)' <<<"$cell" | head -1 | grep -oE '[0-9a-f]{40}')
     [ -n "$h" ] || { bad="$bad $id-has-no-40-hex-head"; continue; }
     # An owner-accepted row counts only if it was already in progress.md at the base: an unattended run cannot create one.
-    { grep -q 'code: PASS' <<<"$cell" && grep -q 'sec: PASS' <<<"$cell"; } || { grep -q 'owner accepted' <<<"$cell" && grep -qF -- "$cell" <<<"$baseprog"; } || { bad="$bad $id-lacks-both-PASS"; continue; }
+    { grep -q 'code: PASS' <<<"$cell" && grep -q 'sec: PASS' <<<"$cell"; } || { grep -q 'owner accepted' <<<"$cell" && grep -qxF -- "$id"$'\t'"done"$'\t'"$cell" <<<"$baserows"; } || { bad="$bad $id-lacks-both-PASS"; continue; }
     g cat-file -e "$h^{commit}" 2>/dev/null || { bad="$bad $id-head-not-a-commit"; continue; }
     heads+=("$h")
   done <<<"$rows"
@@ -148,7 +153,7 @@ check_reviewed() {
 
 check_merged() {
   local br
-  [ ! -e "$project/.git/shallow" ] || { fail nothing-merged "the repository is shallow"; return; }
+  [ "$(g rev-parse --is-shallow-repository 2>/dev/null)" != true ] || { fail nothing-merged "the repository is shallow"; return; }
   [ -z "$(g for-each-ref refs/replace 2>/dev/null)" ] || { fail nothing-merged "replace refs exist"; return; }
   g merge-base --is-ancestor "$base" "$head" 2>/dev/null || { fail nothing-merged "the base is not in the history of the head"; return; }
   [ -z "$(g rev-list --merges "$base..$head" 2>/dev/null)" ] || { fail nothing-merged "a merge commit is in the run"; return; }
@@ -165,7 +170,8 @@ check_clean() {
   fi
   hidden=$(g ls-files -v 2>/dev/null | grep -E '^[a-zS] ' | head -3 | cut -c3- | tr '\n' ' ')
   [ -z "$hidden" ] || { fail clean-tree "files hidden from git status:$hidden"; return; }
-  if [ -z "$(g status --porcelain --untracked-files=normal 2>/dev/null)" ]; then pass clean-tree; else fail clean-tree "uncommitted or untracked changes remain"; fi
+  [ -z "$(g ls-files -s 2>/dev/null | grep -E '^160000 ')" ] || { fail clean-tree "a submodule is in the index, so status was not run"; return; }
+  if [ -z "$(g status --porcelain --untracked-files=normal --ignore-submodules=all 2>/dev/null)" ]; then pass clean-tree; else fail clean-tree "uncommitted or untracked changes remain"; fi
 }
 
 check_tests; check_protected; check_symlinks; check_reviewed; check_merged; check_clean

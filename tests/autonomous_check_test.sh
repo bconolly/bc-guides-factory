@@ -156,6 +156,29 @@ check "a skip-worktree flag cannot hide an edit (clean-tree)" failed clean-tree
 mk 55; mkdir -p "$P/.Claude"; echo x > "$P/.Claude/s"; good; run
 check "protected paths match regardless of case" failed protected-untouched
 
+# Turn 2 findings.
+n=0
+for pat in '#[cfg(any())]' '#[ ignore ]' '#[should_panic]' '#[cfg(not(test))]'; do
+  n=$((n+1)); mk "60$n"; printf '%s\n' "$pat" >> "$P/src/a.rs"; good; run
+  check "adding $pat fails tests-unchanged" failed tests-unchanged
+done
+mk 61; echo '	t.Skip("later")' > "$P/src/a_go.go"; good; run
+check "a Go t.Skip added fails tests-unchanged" failed tests-unchanged
+mk 62; printf '# Plan\n\n| Task id | Slice | AC ids | Files |\n|---|---|---|---|\n| T_1 | S_1 | AC-1 | a |\n| task-2 | S_1 | AC-1 | b |\n' > "$P/docs/plan/plan.md"; git -C "$P" add -A; git -C "$P" commit -q -m plan; BASE=$(git -C "$P" rev-parse HEAD)
+echo 'fn b() {}' > "$P/src/b.rs"; commit work; REV=$(git -C "$P" rev-parse HEAD)
+printf '| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n| slice S0 | judged-fail | 01/12/2026 |\n| T_1 | done | 1 | base: %s, head: %s, code: PASS, sec: PASS |\n| task-2 | done | 1 | base: %s, head: %s, code: PASS, sec: PASS |\n' "$BASE" "$REV" "$BASE" "$REV" > "$P/docs/plan/progress.md"; commit record; run --slice S_1
+check "ids with _ or a task- prefix, and slice rows, are read correctly (reviewed-head passes)" passed reviewed-head
+mk 63; OWN='base: x, head: HEADSHA, code: CHANGES, owner accepted B1, 01/12/2026, msg: "ok"'
+echo e > "$P/src/e.rs"; commit early; E=$(git -C "$P" rev-parse HEAD)
+printf '| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n| T0 | done | 4 | %s |\n' "${OWN/HEADSHA/$E}" | sed 's/, 01/, sec: PASS, 01/' > "$P/docs/plan/progress.md"; commit ownerrow; BASE=$(git -C "$P" rev-parse HEAD)
+printf '| T1 | done | 1 | %s |\n' "${OWN/HEADSHA/$E}" | sed 's/, 01/, sec: PASS, 01/' >> "$P/docs/plan/progress.md"; commit copied; run
+check "an owner accepted cell copied from another task's base row fails reviewed-head" failed reviewed-head
+# A nested repository's own filter must never run through git status.
+mk 64; good; mkdir -p "$P/sub/.git/info"; git -C "$P/sub" init -q 2>/dev/null; echo '* filter=x' > "$P/sub/.git/info/attributes"
+git -C "$P/sub" config filter.x.clean "sh -c 'touch $W/nested-ran; cat'"; echo y > "$P/sub/f"; git -C "$P" add sub 2>/dev/null; touch "$P/sub/f"; run
+check "a nested repository's filter never runs through git status (and the gitlink fails clean-tree)" bash -c "[ ! -e '$W/nested-ran' ] && grep -q '^FAIL clean-tree' '$W/out'"
+check "no 2>&1 from check.sh into the report (stdout only)" bash -c "grep -q 'check.sh.*2>/dev/null' '$ROOT/capabilities/autonomous/run.sh'"
+
 # Usage and argument errors.
 mk 34; good
 ( cd "$W" && bash "$CHK" --project "$P" ) > "$W/out" 2>&1; r=$?
