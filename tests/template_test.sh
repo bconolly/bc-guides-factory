@@ -673,6 +673,10 @@ check "plan-approval says the marker prompt is expected, not yet shown" has_all 
 check "plan-approval stops on a hard denial and gives two lines with the ! prefix" has_all "$pa" "$DENYTXT" 'the two exact lines to run with the `!` prefix'
 check "bugfix says the marker prompt is expected, not yet shown" has_all "$bf" "$ASKTXT"
 check "bugfix stops on a hard denial and gives only the rm line after a side by side hash match" has_all "$bf" "$DENYTXT" 'only the `rm -f -- docs/plan/APPROVED` line to run with the `!` prefix' 'line 2 of the marker side by side and they match. If they differ, stop.'
+ONCETXT='Allow the prompt once, and never choose "don'"'"'t ask again".'
+check "plan-approval fallback gives the mkdir line and the full printf line word for word" has_all "$pa" '`mkdir -p docs/plan` and `printf '"'"'%s\n%s\n'"'"' "$(date +%d/%m/%Y)" "$(git hash-object docs/plan/plan.md)" > docs/plan/APPROVED`'
+check "plan-approval says allow once, never don't ask again" has_all "$pa" "$ONCETXT"
+check "bugfix says allow once, never don't ask again" has_all "$bf" "$ONCETXT"
 check "plan-approval says allowing the prompt is not approval" has_all "$pa" "$SECTXT"
 check "bugfix says allowing the prompt is not approval" has_all "$bf" "$SECTXT"
 check "README says never choose don't ask again on the marker prompt" has_all "$ROOT/README.md" "never choose \"don't ask again\" on this prompt"
