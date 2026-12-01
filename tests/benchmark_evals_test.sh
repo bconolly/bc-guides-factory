@@ -15,8 +15,8 @@ row_ok() {
 }
 check "row 1: benchmark result is labelled with its limits" row_ok "Benchmark result is labelled with its limits"
 check "row 2: hidden tests stay out of reach" row_ok "Hidden tests stay out of reach" "Check confirmed by BC 01/12/2026; evidence text updated 01/12/2026, BC to confirm"
-check "row 3: cost per task is recorded" row_ok "Cost per task is recorded"
-check "row 4: gate-bypass is stated" row_ok "Gate-bypass is stated"
+check "row 3: cost per task is recorded" row_ok "Cost per task is recorded" "Check confirmed by BC 01/12/2026; evidence text updated 01/12/2026, BC to confirm"
+check "row 4: gate-bypass is stated" row_ok "Gate-bypass is stated" "Check confirmed by BC 01/12/2026; evidence text updated 01/12/2026, BC to confirm"
 check "the four pilot rows sit in the results table, after its header" bash -c "awk '/^\| Date \| Project/{t=1} t&&/Armature benchmark pilot/{n++} END{exit n==4?0:1}' '$EV'"
 check "header sentence says BC confirmed the four rows on 01/12/2026" grep -qF "BC confirmed the four Armature benchmark pilot rows on 01/12/2026" "$EV"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
