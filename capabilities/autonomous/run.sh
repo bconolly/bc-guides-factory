@@ -141,12 +141,33 @@ jq -e '.sandbox.enabled == true and .sandbox.failIfUnavailable == true and .sand
   || refuse "settings.unattended.json is missing or the sandbox is not fail-closed (enabled, failIfUnavailable, allowUnsandboxedCommands false)"
 (cd "$project" && bash "$FACTORY_OWNERS" docs/plan/plan.md >/dev/null 2>&1) || refuse "a criterion has no owner (check-owners.sh)"
 base=$(g rev-parse HEAD)
+# The project's own .claude/settings.json is loaded with the run's settings, so it may not widen the fence.
+psj="$project/.claude/settings.json"
+if [ -f "$psj" ]; then
+  jq -e '
+    ((keys - ["permissions","hooks","$schema","statusLine","includeCoAuthoredBy","cleanupPeriodDays","model"]) | length == 0)
+    and ((.permissions // {}) | (keys - ["allow","deny","ask"]) | length == 0)
+    and ([(.permissions.allow // [])[] | select((startswith("Bash(") | not) or test("^Bash\\((bash|sh|zsh|env|xargs|eval|python3?|node|perl|ruby|curl|wget|ssh|scp|nc|sudo)[ :)*]") or . == "Bash(*)")] | length == 0)
+    and ([(.hooks // {})[][]?.hooks[]?.command | select(startswith("bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/") | not)] | length == 0)
+  ' "$psj" >/dev/null 2>&1 || refuse "the project's .claude/settings.json holds settings that could widen the unattended fence (sandbox, env, apiKeyHelper, broad allow rules or hooks other than the template's)"
+fi
 # Rust only: a toolchain file with a path makes rustup run a binary the project chose, from an unsandboxed hook.
 for tc in rust-toolchain.toml rust-toolchain; do
   [ ! -f "$project/$tc" ] || ! grep -qE '^[[:space:]]*path[[:space:]]*=' "$project/$tc" || refuse "$tc sets a toolchain path"
 done
-# What the sandbox must not change: git config, hooks and info are checksummed here and again after the run.
-git_state() { (cd "$project" && find .git/config .git/hooks .git/info .git/modules -type f 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do cksum "$f"; done | cksum); }
+# What the sandbox must not change. Before and after the run this state is compared: .git/config, commondir,
+# config.worktree, objects/info, hooks, info and modules; any top-level name in .git other than the usual ones;
+# the checked-out ref; and every ref except the run's own branch.
+[ ! -e "$project/.git/commondir" ] || refuse ".git/commondir exists (git would read config and hooks from elsewhere)"
+git_state() {
+  (
+    cd "$project" || exit 1
+    ls -A .git | LC_ALL=C sort | grep -vxE 'HEAD|index|COMMIT_EDITMSG|ORIG_HEAD|FETCH_HEAD|logs|objects|refs|packed-refs|description|info|hooks|config|branches'
+    find .git/config .git/commondir .git/config.worktree .git/objects/info .git/hooks .git/info .git/modules -type f 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do cksum "$f"; done
+    g symbolic-ref HEAD 2>/dev/null
+    g for-each-ref --format='%(refname) %(objectname)' 2>/dev/null | grep -vF "refs/heads/$branch " | LC_ALL=C sort
+  ) | cksum
+}
 git_before=$(git_state)
 
 # claude gets a short allowlist of the environment, so tokens like GH_TOKEN or NPM_TOKEN stay out of the run.
@@ -159,6 +180,12 @@ while IFS= read -r v; do CLAUDE_ENV+=("$v=${!v}"); done < <(compgen -e | grep -E
 for v in ${ARMATURE_PASS_ENV:-}; do
   [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v-}" ] && CLAUDE_ENV+=("$v=${!v}")
 done
+# Pin the Rust toolchain by environment, so no toolchain file written during the run (in any folder) can make the
+# unsandboxed format hook run a binary the project chose. RUSTUP_TOOLCHAIN beats every toolchain file.
+if command -v rustup >/dev/null 2>&1; then
+  tcname=$(cd "$project" && rustup show active-toolchain 2>/dev/null | awk 'NR==1{print $1}')
+  [ -z "$tcname" ] || CLAUDE_ENV+=("RUSTUP_TOOLCHAIN=$tcname")
+fi
 # The settings sent to claude are a copy with the project's absolute paths in denyWrite, so no relative-path rule has to be guessed.
 EFFECTIVE="$rdir/settings.json"
 jq --arg p "$project" '.sandbox.filesystem.denyWrite |= map(if startswith("/") then . else ($p + "/" + .) end)' "$SETTINGS" > "$EFFECTIVE" 2>/dev/null || refuse "cannot build the effective settings"
@@ -182,16 +209,19 @@ kill -TERM -- "-$wd" 2>/dev/null; kill "$wd" 2>/dev/null; wd=""
 kill -KILL -- "-$cpid" 2>/dev/null   # leftovers of claude, if any
 head=$(g rev-parse HEAD 2>/dev/null || true)
 
+git_after=$(git_state)
+anc_ok=1; g merge-base --is-ancestor "$base" HEAD 2>/dev/null || anc_ok=""
+if [ "$git_after" != "$git_before" ] || [ -z "$anc_ok" ]; then
+  outcome="GIT-TAMPERED"; detail=".git state or refs changed during the run, so not done"; [ ! -f "$rdir/.timeout" ] || detail="$detail (the time cap was also hit)"; code=5; exit 5
+fi
 if [ -f "$rdir/.timeout" ]; then
   rm -f -- "$rdir/.timeout"; outcome="TIMEOUT"; detail="time cap of ${timeout_secs}s reached"; code=4; exit 4
 fi
 after=$(g hash-object --no-filters -- docs/plan/plan.md 2>/dev/null || echo none)
-git_after=$(git_state)
 cost=$(jq -r '.total_cost_usd // "unknown"' "$out_file" 2>/dev/null || echo unknown)
 nturns=$(jq -r '.num_turns // "unknown"' "$out_file" 2>/dev/null || echo unknown)
 subtype=$(jq -r '.subtype // "n/a"' "$out_file" 2>/dev/null || echo n/a)
 iserr=$(jq -r '.is_error // false' "$out_file" 2>/dev/null || echo true)
-if [ "$git_after" != "$git_before" ]; then outcome="GIT-TAMPERED"; detail=".git config, hooks or info changed during the run, so not done"; code=5; exit 5; fi
 if [ "$claude_rc" -ne 0 ]; then outcome="CLAUDE-ERROR"; detail="claude exited with status $claude_rc"; code=5; exit 5; fi
 if [ "$iserr" != "false" ]; then outcome="CLAUDE-ERROR"; detail="claude reported an error or a cap: $subtype"; code=5; exit 5; fi
 stopline=$(jq -r '.result // ""' "$out_file" 2>/dev/null | awk 'NF{l=$0} END{print l}')

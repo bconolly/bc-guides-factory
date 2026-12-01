@@ -18,7 +18,10 @@
         ".mcp.json",
         "docs/plan/APPROVED",
         "rust-toolchain.toml",
-        "rust-toolchain"
+        "rust-toolchain",
+        ".git/commondir",
+        ".git/config.worktree",
+        ".git/objects/info"
       ]
     }
   },
