@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Checks the status cell of every row in deferred.md. Run from the project root.
-# Usage: bash check-deferred.sh [deferred.md] [progress.md]   (defaults under docs/plan/)
-# A status is `open`, `planned in <task id>`, `dropped by owner, msg: "<quote>"` or `fixed in <task id>`. The task of a
-# `fixed in` status must be `done` in progress.md, must not be the row's own task, and a -flaky- row is never `fixed in`.
-# A row with a bad id or the wrong column count is reported too. Nothing may follow the task id.
-# Prints "DEFERRED: ok", or "DEFERRED BAD: <row ids>" and exits 1. A missing file exits 2. Read-only, offline.
 set -u
 deferred="${1:-docs/plan/deferred.md}"
 progress="${2:-docs/plan/progress.md}"

@@ -577,7 +577,6 @@ check "finding-stats exits 2 when the file is missing" sh -c "bash '$FS' '$Q/nop
 check "finding-stats is executable plain bash with no eval or network and does not write" sh -c "[ -x '$FS' ] && head -1 '$FS' | grep -q bash && ! grep -qE 'eval|curl|wget|>>' '$FS'"
 rm -rf "$Q"
 
-# --- build-slice/check-deferred.sh (fixed status for deferred rows) ---
 CD="$ROOT/template/.claude/skills/build-slice/check-deferred.sh"
 D=$(mktemp -d); trap 'rm -rf "$P" "$O" "$D"' EXIT
 mkdef() { mkdir -p "$1"; printf '%s\n' '| id | task | finding | reviewer | status |' '|----|------|---------|----------|--------|' "${@:2}" > "$1/deferred.md"; }
