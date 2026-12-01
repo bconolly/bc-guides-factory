@@ -11,6 +11,7 @@ row_ok() {
   case "$r" in "| 01/12/2026 | bc-guides-factory | Armature benchmark pilot | "*) ;; *) echo "bad date, project or slice"; return 1 ;; esac
   case "$r" in *"| not yet shown |"*"| not exercised | not yet |") ;; *) echo "bad result, fired or verdict"; return 1 ;; esac
   case "$r" in *"confirmed by BC 01/12/2026"*) ;; *) echo "no confirmation wording"; return 1 ;; esac
+  case "$r" in *"Unproven until a real run"*) ;; *) echo "no unproven wording"; return 1 ;; esac
 }
 check "row 1: benchmark result is labelled with its limits" row_ok "Benchmark result is labelled with its limits"
 check "row 2: hidden tests stay out of reach" row_ok "Hidden tests stay out of reach"
