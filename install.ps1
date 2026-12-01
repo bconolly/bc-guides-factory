@@ -693,6 +693,10 @@ function Write-UpReport {
   if ($denyExtra.Count -gt 0) {
     Write-Host 'Warning: .claude/settings.json has deny rules that the new template does not have (a replaced file loses them, a kept file keeps them):'
     foreach ($dn in $denyExtra) { Write-Host "    $dn" }
+    if ($denyExtra -ccontains 'Edit(/docs/plan/APPROVED)') {
+      if ($keepEd.Contains('.claude/settings.json')) { Write-Host "  Your kept settings.json still denies Edit(/docs/plan/APPROVED). Move it to permissions.ask, as in $backup/incoming/.claude/settings.json." }
+      else { Write-Host '  Edit(/docs/plan/APPROVED) moved from deny to ask on purpose, so do not add it back to deny.' }
+    }
     Write-Host "  Your copy is in $backup/.claude/settings.json if it was replaced. If it was kept, the new version is in $backup/incoming/.claude/settings.json. Check the rules still say what you want."
   }
   if ($keepEd.Count -gt 0) { Write-Host "Kept because they differ from the recorded base (your edits, or no record of them). Compare each with the new version in $backup/incoming/ when you want the template's changes." }

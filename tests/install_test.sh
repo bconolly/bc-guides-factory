@@ -607,6 +607,11 @@ d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"old":1}'; printf 
 check "deny: a kept settings.json gets the warning too" "grep -qF 'Bash(rm -rf *)' $d/.claude/settings.json && printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json has deny rules' && printf '%s' \"\$out\" | grep -qF '$b/incoming/.claude/settings.json'"
 d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Read(.env)"]}}'; out=$(up "$d")
 check "deny: no warning when every deny rule is in the new template" "cmp -s $ROOT/template/.claude/settings.json $d/.claude/settings.json && ! printf '%s' \"\$out\" | grep -q 'Warning: .claude/settings.json'"
+MARKERJSON='{"permissions":{"deny":["Read(.env)","Edit(/docs/plan/APPROVED)"]}}'
+d=$(new); base_install "$d"; age "$d" .claude/settings.json "$MARKERJSON"; out=$(up "$d"); b=$(backup_of "$d")
+check "deny: an unmodified old settings.json with the marker in deny is replaced, backed up, and the warning names the marker" "cmp -s $ROOT/template/.claude/settings.json $d/.claude/settings.json && grep -qF 'Edit(/docs/plan/APPROVED)' $b/.claude/settings.json && printf '%s' \"\$out\" | grep -qF 'Edit(/docs/plan/APPROVED)' && printf '%s' \"\$out\" | grep -qF 'moved from deny to ask on purpose' && ! printf '%s' \"\$out\" | grep -qF 'still denies'"
+d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"old":1}'; printf '%s\n' "$MARKERJSON" > "$d/.claude/settings.json"; cp "$d/.claude/settings.json" "$d/mine.json"; out=$(up "$d"); b=$(backup_of "$d")
+check "deny: an owner-modified settings.json with the marker in deny is kept, the new one is in incoming/, and the warning names the marker" "cmp -s $d/mine.json $d/.claude/settings.json && cmp -s $ROOT/template/.claude/settings.json $b/incoming/.claude/settings.json && printf '%s' \"\$out\" | grep -qF 'Edit(/docs/plan/APPROVED)' && printf '%s' \"\$out\" | grep -qF 'Your kept settings.json still denies Edit(/docs/plan/APPROVED). Move it to permissions.ask, as in '$b'/incoming/.claude/settings.json.' && ! printf '%s' \"\$out\" | grep -qF 'moved from deny to ask on purpose'"
 
 # --- an empty or truncated base never makes the merge drop owner lines ---
 d=$(new); base_install "$d"; sed -i "/^$PROPLINE/d" "$d/CLAUDE.md"; printf 'my own rule\n' >> "$d/CLAUDE.md"; : > "$d/$BASEDIR/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"

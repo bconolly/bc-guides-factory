@@ -544,6 +544,10 @@ up_report() {
   if [ -n "$deny_extra" ]; then
     echo "Warning: .claude/settings.json has deny rules that the new template does not have (a replaced file loses them, a kept file keeps them):"
     printf '%s\n' "$deny_extra" | while IFS= read -r line; do echo "    $line"; done
+    if printf '%s\n' "$deny_extra" | grep -qxF 'Edit(/docs/plan/APPROVED)'; then
+      if [ "${#keep_ed[@]}" -gt 0 ] && printf '%s\n' "${keep_ed[@]}" | grep -qxF .claude/settings.json; then echo "  Your kept settings.json still denies Edit(/docs/plan/APPROVED). Move it to permissions.ask, as in $backup/incoming/.claude/settings.json."
+      else echo "  Edit(/docs/plan/APPROVED) moved from deny to ask on purpose, so do not add it back to deny."; fi
+    fi
     echo "  Your copy is in $backup/.claude/settings.json if it was replaced. If it was kept, the new version is in $backup/incoming/.claude/settings.json. Check the rules still say what you want."
   fi
   if [ "${#keep_ed[@]}" -gt 0 ]; then echo "Kept because they differ from the recorded base (your edits, or no record of them). Compare each with the new version in $backup/incoming/ when you want the template's changes."; fi
