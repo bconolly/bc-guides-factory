@@ -3,7 +3,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 manifest="$HERE/tasks.txt"; ceiling=10; rate=1.51; seed=""; dir=""; run=""; cost=""; turns=""; wall=""
 outcome=""; graded=""; rules=""; gate="n/a"; cjson=""; model="unknown"; tasks=()
-CEILING_MAX=10
+CEILING_MAX=10; RATE_MIN=1.2; RATE_MAX=2.0
 
 die() { echo "refused: $1" >&2; exit 2; }
 num() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]; }
@@ -30,6 +30,10 @@ load_tasks() {
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in task=*) tasks+=("${line#task=}") ;; esac
   done < "$manifest"
+  local t
+  for t in "${tasks[@]}"; do
+    [[ "$t" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "task name is not a plain lower-case slug: $t"
+  done
   [ "${#tasks[@]}" -gt 0 ] || die "the manifest lists no tasks"
 }
 
@@ -37,7 +41,7 @@ figures() {
   num "$ceiling" || die "--ceiling-aud must be a number"
   num "$rate" || die "--rate must be a number"
   awk -v c="$ceiling" -v m="$CEILING_MAX" 'BEGIN{exit !(c>0 && c<=m)}' || die "--ceiling-aud must be above 0 and at most A\$$CEILING_MAX"
-  awk -v r="$rate" 'BEGIN{exit !(r>0)}' || die "--rate must be above 0"
+  awk -v r="$rate" -v lo="$RATE_MIN" -v hi="$RATE_MAX" 'BEGIN{exit !(r>=lo && r<=hi)}' || die "--rate must be from $RATE_MIN to $RATE_MAX A\$ per US\$"
   load_tasks
   read -r total_x target_x per_x < <(awk -v c="$ceiling" -v r="$rate" -v n="${#tasks[@]}" 'BEGIN{t=c/r; g=t*0.7; printf "%.10f %.10f %.10f\n", t, g, g/(n*2)}')
 }
@@ -58,13 +62,13 @@ cmd_shuffle() {
   [ ! -e "$dir/order.txt" ] && [ ! -e "$dir/key.txt" ] || die "$dir already holds an order or a key"
   mkdir -p "$dir"
   local t
-  for t in "${tasks[@]}"; do printf '%s A\n%s B\n' "$t" "$t"; done | awk -v seed="$seed" '
+  for t in "${tasks[@]}"; do printf '%s A\n%s B\n' "$t" "$t"; done | (umask 077; awk -v seed="$seed" '
     { item[NR] = $0 }
     END {
       s = (seed % 2147483646) + 1
       for (i = NR; i > 1; i--) { s = (s * 48271) % 2147483647; j = (s % i) + 1; t = item[i]; item[i] = item[j]; item[j] = t }
       for (i = 1; i <= NR; i++) printf "r%02d %s\n", i, item[i]
-    }' > "$dir/.shuffled"
+    }' > "$dir/.shuffled")
   awk '{print $1, $2}' "$dir/.shuffled" > "$dir/order.txt"
   (umask 077; awk '{print $1, $3}' "$dir/.shuffled" > "$dir/key.txt")
   rm -f "$dir/.shuffled"
@@ -95,11 +99,16 @@ cmd_record() {
   word "$graded" || die "--graded is missing or has odd characters"
   word "$gate" || die "--gate has odd characters"
   [[ -z "$rules" || "$rules" =~ ^[A-Za-z0-9._:,\ -]+$ ]] || die "--rules has odd characters"
-  jq -nc --arg run "$run" --arg task "$task" --arg cost "$cost" --arg turns "$turns" --argjson wall "$wall" \
-    --arg outcome "$outcome" --arg graded "$graded" --arg rules "$rules" --arg gate "$gate" \
-    '{run:$run, task:$task, cost_usd:(try ($cost|tonumber) catch "unknown"), turns:(try ($turns|tonumber) catch "unknown"),
-      wall_secs:$wall, outcome:$outcome, graded:$graded, rules_fired:($rules|split(",")|map(select(length>0))), gate:$gate}' \
-    >> "$dir/results.jsonl"
+  [[ "$model" =~ ^[A-Za-z0-9._:-]+$ ]] || die "--model has odd characters"
+  local class=not-finished
+  case "$outcome" in DONE|FINISHED) class=finished ;; TIMEOUT) class=timeout ;; esac
+  jq -nc --arg run "$run" --arg task "$task" --arg model "$model" --arg class "$class" --arg cost "$cost" --arg turns "$turns" --argjson wall "$wall" \
+    --arg graded "$graded" \
+    '{run:$run, task:$task, model:$model, cost_usd:(try ($cost|tonumber) catch "unknown"), turns:(try ($turns|tonumber) catch "unknown"),
+      wall_secs:$wall, outcome:$class, graded:$graded}' >> "$dir/results.jsonl"
+  (umask 077; jq -nc --arg run "$run" --arg raw "$outcome" --arg rules "$rules" --arg gate "$gate" \
+    '{run:$run, outcome_raw:$raw, gate:$gate, rules_fired:($rules|split(",")|map(select(length>0))), runner_exit:"n/a"}' \
+    >> "$dir/detail.jsonl")
   echo "recorded $run"
 }
 
@@ -138,9 +147,12 @@ cmd_unblind() {
       | "arm \($a): runs=\($m|length) cost_usd=\($m|map(select(.cost_usd|type == "number").cost_usd)|add // 0) cost_unknown=\($m|map(select(.cost_usd|type != "number"))|length) turns=\($m|map(select(.turns|type == "number").turns)|add // 0) wall_secs=\($m|map(.wall_secs)|add // 0) passed=\($m|map(select(.graded == "pass"))|length)"' "$dir/results.jsonl"
   done
   echo "pilot, not proof: $(task_count) tasks, 1 run per arm"
-  echo "model: $model"
-  if jq -e 'select(.gate == "pre-satisfied")' "$dir/results.jsonl" >/dev/null 2>&1; then
-    echo "gate pre-satisfied: arm B plans were pre-approved from a fixed template, so this is not a test of the human gate"
+  echo "model: $(jq -rs 'map(.model) | unique | join(",") | if . == "" then "unknown" else . end' "$dir/results.jsonl")"
+  if [ -f "$dir/detail.jsonl" ]; then
+    jq -r --rawfile key "$dir/key.txt" '($key | split("\n") | map(select(length > 0) | split(" ") | {(.[0]): .[1]}) | add) as $k | "\(.run) \($k[.run]) \(.outcome_raw) exit=\(.runner_exit) gate=\(.gate) rules=\(.rules_fired | join(","))"' "$dir/detail.jsonl" | sort
+    if jq -e 'select(.gate == "pre-satisfied")' "$dir/detail.jsonl" >/dev/null 2>&1; then
+      echo "gate pre-satisfied: arm B plans were pre-approved from a fixed template, so this is not a test of the human gate"
+    fi
   fi
 }
 
