@@ -115,7 +115,7 @@ has_all_in() { local a="$1" b="$2" f w; shift 2; for f in "$a" "$b"; do for w in
 has_all() { local f="$1" w; shift; for w in "$@"; do grep -qF -- "$w" "$f" || { echo "missing: $w"; return 1; }; done; }
 check "build-slice gives a judge FAIL a next step (N1)" has_all "$bs" 'VERDICT: FAIL' 'ask the owner to choose fix now or accept' 'accepted with open criteria: <AC ids> | <dd/mm/yyyy>' 'Never record acceptance without the owner'"'"'s own message or card click in this session.'
 check "build-slice fix now runs each fix as its own task row (N1)" has_all "$bs" '`<slice id>-fix<n>`' 'the developer gets the criterion as a finding' 'run step 4 and call `judge` again'
-check "deferred.md has the findings table and finding ids (N2)" has_all "$T/docs/plan/deferred.md" '| id | task | finding | reviewer | status |' '`open`' '`planned in <task id>`' '`dropped by owner`' '`<task id>-code-<n>` and `<task id>-sec-<n>`, numbered in order of appearance' 'file:line'
+check "deferred.md has the findings table and finding ids (N2)" has_all "$T/docs/plan/deferred.md" '| id | task | finding | reviewer | status |' '`open`' '`planned in <task id>`' '`dropped by owner, msg: "<owner'"'"'s words>"`' '`<task id>-code-<n>` and `<task id>-sec-<n>`, numbered in order of appearance' 'file:line'
 check "build-slice tracks deferred findings and shows open rows before the judge (N2)" has_all "$bs" 'docs/plan/deferred.md' 'the count deferred' 'Show the owner the open rows' 'before the judge runs' '`<task id>-code-<n>` and `<task id>-sec-<n>`, numbered in order of appearance'
 check "build-slice defers only minor and hardening findings (SR-2)" has_all "$bs" 'Only code-reviewer `minor` findings and security-reviewer hardening notes may be deferred' 'never deferred' 'Pass all earlier findings, deferred ones too, with their ids'
 check "build-slice defers on the done path (CR-2)" has_all "$bs" 'When you set the row to `done`, add each unfixed code-reviewer `minor` finding, security-reviewer hardening note'
@@ -287,6 +287,9 @@ for e in "Verify recipe reaches the developer report and judge" "Scripts folder 
 done
 misses_above_results() { local f="$T/docs/evals.md" m r; m=$(grep -n '^## Reviewer misses' "$f" | cut -d: -f1); r=$(grep -n '^| Date | Project | Slice |' "$f" | cut -d: -f1); [ -n "$m" ] && [ -n "$r" ] && [ "$m" -lt "$r" ] && [ "$r" -gt "$(grep -n '^| Date | Task |' "$f" | cut -d: -f1)" ]; }
 check "template evals.md puts Reviewer misses above the results table (CR-1)" misses_above_results
+check "deferred.md lists the fixed in status (fixed rows)" has_all "$T/docs/plan/deferred.md" '`fixed in <task id>`' 'The task must be `done` in `progress.md` and not the row'"'"'s own task' 'A `-flaky-` row is never `fixed in`'
+check "build-slice sets fixed in for a row a done task fixes and runs check-deferred (fixed rows)" has_all "$bs" 'names an open or `planned in` row id as fixed' 'set that row to `fixed in <task id>`' 'not `dropped by owner`' 'needs no owner quote' 'Never for a `-flaky-` row' 'is never changed to `fixed`' 'check-deferred.sh' 'DEFERRED BAD' 'as one line, with no card'
+check "check-deferred.sh ships in the template and is executable (fixed rows)" test -x "$T/.claude/skills/build-slice/check-deferred.sh"
 check "deferred.md allows flaky ids" has_all "$T/docs/plan/deferred.md" '`<task id>-flaky-<n>`'
 check "developer and tdd name the main session's instructions for a flaky delete" has_all "$T/.claude/skills/tdd/SKILL.md" 'only when the main session'"'"'s instructions name the accepted `<task id>-flaky-<n>` id'
 check "judge input takes the slice's VERIFY lines" has_all "$A/judge.md" "the slice id and the slice's VERIFY lines"

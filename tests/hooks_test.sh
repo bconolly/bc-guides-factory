@@ -585,4 +585,27 @@ check "finding-stats exits 2 when the file is missing" sh -c "bash '$FS' '$Q/nop
 check "finding-stats is executable plain bash with no eval or network and does not write" sh -c "[ -x '$FS' ] && head -1 '$FS' | grep -q bash && ! grep -qE 'eval|curl|wget|>>' '$FS'"
 rm -rf "$Q"
 
+CD="$ROOT/template/.claude/skills/build-slice/check-deferred.sh"
+D=$(mktemp -d); trap 'rm -rf "$P" "$O" "$D"' EXIT
+mkdef() { mkdir -p "$1"; printf '%s\n' '| id | task | finding | reviewer | status |' '|----|------|---------|----------|--------|' "${@:2}" > "$1/deferred.md"; }
+mkprg() { printf '%s\n' '| task | state | turn | verdicts |' '|---|---|---|---|' "${@:2}" > "$1/progress.md"; }
+cdr() { local out rc; out=$(bash "$CD" "$1/deferred.md" "$D/progress.md" 2>/dev/null); rc=$?; echo "$out|$rc"; }
+mkprg "$D" '| T1 | done | 1 | x |' '| FIX-1 | done | 1 | x |' '| T9 | built | 1 | x |'
+mkdef "$D/a" '| T1-code-1 | T1 | a.rs:3 odd | code | open |' '| T1-sec-1 | T1 | b.rs:4 x | sec | planned in T9 |' '| T1-code-2 | T1 | c.rs:5 y | code | dropped by owner, msg: "drop" |' '| T1-code-3 | T1 | d.rs:6 z | code | fixed in FIX-1 |'
+check "check-deferred accepts open, planned, dropped and fixed in a done task" test "$(cdr "$D/a")" = 'DEFERRED: ok|0'
+mkdef "$D/b" '| T1-code-1 | T1 | a.rs:3 odd | code | fixed in T9 |'
+check "check-deferred refuses fixed in a task that is not done" test "$(cdr "$D/b")" = 'DEFERRED BAD: T1-code-1|1'
+mkdef "$D/c" '| T1-code-1 | T1 | a.rs:3 odd | code | fixed in NOPE |'
+check "check-deferred refuses fixed in an unknown task" test "$(cdr "$D/c")" = 'DEFERRED BAD: T1-code-1|1'
+mkdef "$D/d" '| T1-code-1 | T1 | a.rs:3 odd | code | fixed |' '| T1-code-2 | T1 | a.rs:3 odd | code | wontfix |'
+check "check-deferred refuses fixed with no task and unknown statuses" test "$(cdr "$D/d")" = 'DEFERRED BAD: T1-code-1, T1-code-2|1'
+mkdef "$D/e" '| T1-code-1 | T1 | a.rs:3 odd | code | fixed in FIX-1 $(x) |'
+check "check-deferred refuses extra text after the task id" test "$(cdr "$D/e")" = 'DEFERRED BAD: T1-code-1|1'
+mkdef "$D/f" '| T1-code-1 | T1 | a | code | dropped by owner |' '| T1-Code-5 | T1 | a | code | junk |' '| T1-code-3 | T1 | a | code | fixed in T1 |' '| T1-flaky-1 | T1 | a | code | fixed in FIX-1 |' '| T1-code-4 | T1 | a | x | code | open |'
+check "check-deferred refuses bare drop, bad id, own task, flaky fixed and extra columns" test "$(cdr "$D/f")" = 'DEFERRED BAD: T1-code-1, T1-Code-5, T1-code-3, T1-flaky-1, T1-code-4|1'
+: > "$D/empty.md"
+check "check-deferred does not pass everything on an empty progress.md" sh -c "bash '$CD' '$D/a/deferred.md' '$D/empty.md' | grep -q 'DEFERRED BAD'"
+check "check-deferred exits 2 when a file is missing" sh -c "bash '$CD' '$D/nope.md' '$D/progress.md' >/dev/null 2>&1; [ \$? -eq 2 ]"
+check "check-deferred is plain bash, read-only, no eval or network" sh -c "[ -x '$CD' ] && head -1 '$CD' | grep -q bash && ! grep -qE 'eval|curl|wget|>>' '$CD'"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
