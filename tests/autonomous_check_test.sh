@@ -195,6 +195,10 @@ mk 715; printf 'fn s(mut it: std::str::Chars) -> usize { it.skip(1).count() + co
 check "Rust it.skip(1), context.skip(2) and test.only(1) in a .rs file pass tests-unchanged" passed tests-unchanged
 mk 716; printf 'it.skip("x", () => {})\n' > "$P/src/x.test.ts"; good; run
 check "it.skip in a .ts file still fails tests-unchanged" failed tests-unchanged
+mk 718; printf 'describe.skip("x", () => {})\n' > "$P/src/a.test.mts"; good; run
+check "describe.skip in a .mts file fails tests-unchanged" failed tests-unchanged
+mk 719; printf 'it.skip("x", () => {})\n' > "$P/src/a.test.vue"; good; run
+check "it.skip in a .vue file fails tests-unchanged" failed tests-unchanged
 mk 717; printf '#[wasm_bindgen_test]\n#[should_panic]\nfn w() {}\n' >> "$P/src/a.rs"; good; run
 check "#[should_panic] on a new #[wasm_bindgen_test] passes tests-unchanged" passed tests-unchanged
 mk 713; sed -i 's/^#\[test\]$/#[test]\n#[should_panic]/' "$P/src/a.rs"; printf '#[cfg(test)]\nuse x;\n' >> "$P/src/a.rs"; good; run
