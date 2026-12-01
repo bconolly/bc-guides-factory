@@ -98,6 +98,15 @@ check "  ...naming the ceiling" said "ceiling"
 fresh; for i in 01 02 03 04 05 06; do rec --run r$i --cost unknown --turns unknown --wall 1 --outcome CLAUDE-ERROR --graded "not graded" >/dev/null; done
 rec --run r07 --cost 0.6 --turns 1 --wall 1 --outcome DONE --graded pass >/dev/null
 check "an unknown cost counts as the full per-run budget, so six unknowns and 0.6 stop the next run" rc_is 2 budget
+fresh; for i in 01 02 03 04 05 06; do bk start --dir "$D" --run r$i >/dev/null; done
+rec --run r07 --cost 0.6 --turns 1 --wall 1 --outcome DONE --graded pass >/dev/null
+check "started but unrecorded runs count at the full per-run budget" rc_is 2 budget
+check "  ...naming the spend target" said "spend target"
+check "start refuses a run that is already started" rc_is 2 bk start --dir "$D" --run r01
+check "start refuses a run that is already recorded" rc_is 2 bk start --dir "$D" --run r07
+check "start refuses a run id that is not in the order" rc_is 2 bk start --dir "$D" --run r99
+fresh; bk start --dir "$D" --run r01 >/dev/null; rec --run r01 --cost 0.1 --turns 1 --wall 1 --outcome DONE --graded pass >/dev/null
+check "a recorded run replaces its started marker, so it counts once at its real cost" rc_is 0 budget
 check "check-budget refuses with no order file" rc_is 2 bk check-budget $M $B2 --dir "$W/nodir"
 
 fresh

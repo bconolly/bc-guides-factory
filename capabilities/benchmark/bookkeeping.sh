@@ -113,12 +113,26 @@ cmd_record() {
   echo "recorded $run"
 }
 
+cmd_start() {
+  [ -f "$dir/order.txt" ] || die "no order.txt in $dir"
+  awk -v r="$run" '$1 == r {found = 1} END {exit !found}' "$dir/order.txt" || die "run id is not in order.txt: $run"
+  if [ -f "$dir/results.jsonl" ] && jq -e --arg r "$run" 'select(.run == $r)' "$dir/results.jsonl" >/dev/null 2>&1; then die "run $run is already recorded"; fi
+  if [ -f "$dir/started.txt" ] && grep -qx -- "$run" "$dir/started.txt"; then die "run $run was already started"; fi
+  echo "$run" >> "$dir/started.txt"
+  echo "started $run"
+}
+
 cmd_check_budget() {
   figures
   [ -f "$dir/order.txt" ] || die "no order.txt in $dir"
   local spent=0
   if [ -f "$dir/results.jsonl" ]; then
     spent=$(jq -s --argjson pr "$per_x" 'map(if (.cost_usd|type) == "number" then .cost_usd else $pr end) | add // 0' "$dir/results.jsonl")
+  fi
+  if [ -f "$dir/started.txt" ]; then
+    local open
+    open=$(awk 'NR == FNR {done[$0] = 1; next} !($1 in done)' <(jq -r '.run' "$dir/results.jsonl" 2>/dev/null) "$dir/started.txt" | wc -l | tr -d ' ')
+    spent=$(awk -v s="$spent" -v n="$open" -v p="$per_x" 'BEGIN{printf "%.10f", s + n * p}')
   fi
   if awk -v s="$spent" -v r="$rate" -v c="$ceiling" 'BEGIN{exit !(s*r > c)}'; then
     die "recorded spend US\$$(show "$spent") is past the A\$$ceiling ceiling"
@@ -157,11 +171,11 @@ cmd_unblind() {
   fi
 }
 
-[ $# -ge 1 ] || die "usage: bookkeeping.sh plan | shuffle | record | check-budget | report | unblind [options]"
+[ $# -ge 1 ] || die "usage: bookkeeping.sh plan | shuffle | record | start | check-budget | report | unblind [options]"
 sub="$1"; shift
-case "$sub" in plan|shuffle|record|check-budget|report|unblind) ;; *) die "unknown subcommand: $sub" ;; esac
+case "$sub" in plan|shuffle|record|start|check-budget|report|unblind) ;; *) die "unknown subcommand: $sub" ;; esac
 parse_opts "$@"
 case "$sub" in
-  plan) cmd_plan ;; shuffle) cmd_shuffle ;; record) cmd_record ;;
+  plan) cmd_plan ;; shuffle) cmd_shuffle ;; record) cmd_record ;; start) cmd_start ;;
   check-budget) cmd_check_budget ;; report) cmd_report ;; unblind) cmd_unblind ;;
 esac

@@ -2,9 +2,10 @@
 set -euo pipefail
 usage() { echo "usage: check-hidden.sh --builder <dir> --hidden <dir>" >&2; exit 2; }
 refuse() { echo "refusing: $1" >&2; exit 2; }
-builder=""; hidden=""
+builder=""; hidden=""; skip_names=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --skip-names) skip_names=1; shift ;;
     --builder) [ $# -ge 2 ] || usage; builder="$2"; shift 2 ;;
     --hidden) [ $# -ge 2 ] || usage; hidden="$2"; shift 2 ;;
     *) usage ;;
@@ -51,7 +52,7 @@ report() { echo "LEAK: $1"; leaks=$((leaks + 1)); }
 
 list_to "$tmp/builder.list" -L "$builder"
 while IFS= read -r -d '' p; do
-  grep -qxF -- "$(basename -- "$p")" "$tmp/names" && report "name matches a hidden file: $p"
+  if [ "$skip_names" = 0 ] && grep -qxF -- "$(basename -- "$p")" "$tmp/names"; then report "name matches a hidden file: $p"; fi
   if [ -L "$p" ] && [ ! -e "$p" ]; then report "dangling symlink, cannot be checked: $p"; continue; fi
   if [ -f "$p" ] && [ "$(basename -- "$p")" = .git ]; then report "gitlink file, cannot be checked: $p"; continue; fi
   [ -f "$p" ] || continue
