@@ -78,16 +78,17 @@ check_source() {
   head=$(gitx -C "$source_dir" rev-parse HEAD 2>/dev/null) || refuse "source is not a git clone: $source_dir"
   [ "$head" = "$commit" ] || refuse "the clone HEAD ($head) differs from the pinned commit ($commit)"
   local v
-  v=$(gitx -C "$source_dir" config --local --includes --name-only --get-regexp '^(filter\.|core\.hookspath$|include\.|includeif\.)' || true)
-  [ -z "$v" ] || refuse "the source clone config has a filter, include or core.hooksPath entry"
+  v=$(gitx -C "$source_dir" config --local --includes --name-only --get-regexp '^(filter\.|core\.hookspath$|core\.sshcommand$|include\.|includeif\.|extensions\.partialclone$|remote\..*\.promisor$)' || true)
+  [ -z "$v" ] || refuse "the source clone config has a filter, include, core.hooksPath, core.sshCommand, partialclone or promisor entry"
 }
 
 stage_task() {
-  local t="$1" prefix="$practice_dir/$1" meta path mode type oid rel part n=0 f
+  local t="$1" prefix="$practice_dir/$1" meta path mode type oid rel part n=0 f real
   local -a parts
   mkdir -p "$stage/$t"
   while IFS= read -r -d '' rec; do
     meta="${rec%%$'\t'*}"; path="${rec#*$'\t'}"
+    case "$path" in *$'\n'*|*$'\r'*) refuse "exercise $t has a path with a newline or carriage return" ;; esac
     read -r mode type oid <<< "$meta"
     case "$mode" in 120000|160000) refuse "exercise $t contains a symbolic link or submodule" ;; esac
     [ "$type" = blob ] || refuse "exercise $t has an entry that is not a file: $path"
@@ -98,6 +99,10 @@ stage_task() {
       case "$part" in ""|.|..) refuse "exercise $t has a path part that is empty, . or ..: $path" ;; esac
     done
     f="$stage/$t/$rel"
+    if command -v realpath >/dev/null 2>&1; then
+      real=$(realpath -m -- "$f" 2>/dev/null) || real="$f"
+      case "$real" in "$stage/$t"/*) ;; *) refuse "exercise $t has a path that leaves its folder: $path" ;; esac
+    fi
     mkdir -p "$(dirname -- "$f")"
     gitx -C "$source_dir" cat-file blob "$oid" > "$f" || refuse "cannot read a file of exercise $t from the pinned commit"
     n=$((n + 1))
@@ -125,7 +130,7 @@ parse_args "$@"
 parse_manifest
 check_paths
 check_source
-stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
+stage=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$stage"' EXIT
 for t in "${tasks[@]}"; do stage_task "$t"; done
 (umask 077; mkdir -p "$hidden_out"); chmod 700 "$hidden_out"
 mkdir -p "$out"
