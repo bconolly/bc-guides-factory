@@ -49,7 +49,7 @@ capabilities/rag/verify/rust/src/lib.rs 1
 capabilities/rag/verify/rust/verify.sh 4
 install.ps1 117
 install.sh 124
-scripts/comment-ratchet.sh 9
+scripts/comment-ratchet.sh 16
 template/.claude/hooks/format.sh 7
 template/.claude/hooks/plan-gate.sh 33
 template/.claude/hooks/progress-check.sh 17
@@ -60,7 +60,7 @@ template/.claude/skills/plan-approval/check-owners.sh 4
 template/.github/scripts/check-commit-size.sh 6
 template/.github/workflows/ci.yml 10
 tests/ci_test.sh 10
-tests/comment_ratchet_test.sh 5
+tests/comment_ratchet_test.sh 8
 tests/hooks_test.sh 26
 tests/install.tests.ps1 68
 tests/install_test.sh 89

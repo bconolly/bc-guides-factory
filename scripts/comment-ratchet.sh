@@ -3,10 +3,15 @@
 # Usage: scripts/comment-ratchet.sh [--check | --update]
 #   --check   (default) exit 1 if a file's count exceeds the baseline, or a new file has comments
 #   --update  rewrite the baseline from the working tree (owner use only)
+# Exit 2 means the run was refused: bad option, a baseline that is a symlink, not a regular file
+# or malformed, or a file name containing a newline.
 # Counted: whole-line and trailing comments in .sh .py .ps1 .yml .toml .sql .rs .ts .tsx .cjs.
-# Not counted: shebangs, empty comments, Rust /// and //!, lint pragmas (noqa, shellcheck disable,
-# #[allow), '# vN' pin tags, capabilities/rag/library/ (parsed by library.py) and the vendored
-# security-audit skill. A trailing comment is a marker with a space before and after it.
+# Block comments and docstrings (/* */, """ """, <# #>) are not counted.
+# Not counted: shebangs, empty comments, Rust /// and //!, lint pragmas whose comment text starts
+# with noqa or "shellcheck disable=", and '# vN' pin tags. A trailing comment is a marker with a
+# space before and after it.
+# Left alone: the whole capabilities/rag/library/ directory, because library.py parses the header
+# comments of its snippet files, and the vendored security-audit skill.
 set -euo pipefail
 ROOT="$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)"
 BASELINE="$ROOT/scripts/comment-baseline.txt"
@@ -17,15 +22,22 @@ case "${1:-}" in
   *) echo "usage: comment-ratchet.sh [--check | --update]" >&2; exit 2 ;;
 esac
 
+if [ -L "$BASELINE" ] || { [ -e "$BASELINE" ] && [ ! -f "$BASELINE" ]; }; then
+  echo "refusing: $BASELINE is a symlink or not a regular file" >&2; exit 2
+fi
+tmp=$(mktemp "$ROOT/scripts/.comment-baseline.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+
 # count_file <path>: prints the number of counted comment lines.
 count_file() {
-  local marker
+  local marker rust=0
   case "$1" in
     *.sh|*.py|*.ps1|*.yml|*.toml) marker='#' ;;
     *.sql) marker='--' ;;
     *.rs|*.ts|*.tsx|*.cjs) marker='//' ;;
   esac
-  awk -v m="$marker" -v rust="$([[ $1 == *.rs ]] && echo 1 || echo 0)" '
+  case "$1" in *.rs) rust=1 ;; esac
+  awk -v m="$marker" -v rust="$rust" '
     # The comment text on a line, or "\001" when there is none.
     function text_after(line,   t, p, rest) {
       t = line; sub(/^[[:space:]]+/, "", t)
@@ -44,48 +56,54 @@ count_file() {
       if (rust && (substr(t, 1, 1) == "/" || substr(t, 1, 1) == "!")) next
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", t)
       if (t == "") next
-      if ($0 ~ /noqa|shellcheck disable|#\[allow/) next
+      if (t ~ /^(noqa(:|$)|shellcheck disable=)/) next
       if (t ~ /^v[0-9][0-9.]*$/) next
       n++
     }
-    END { print n + 0 }' "$1"
+    END { print n + 0 }' "./$1"
 }
 
 # current: prints "path count" for every file with a counted comment, sorted.
 current() {
   cd "$ROOT"
-  git ls-files --cached --others --exclude-standard | sort -u | while IFS= read -r f; do
+  git -c core.quotePath=false ls-files -z --cached --others --exclude-standard | sort -zu |
+  while IFS= read -r -d '' f; do
     case "$f" in
+      *$'\n'*) echo "refusing: a file name contains a newline" >&2; exit 2 ;;
       *.sh|*.py|*.ps1|*.yml|*.toml|*.sql|*.rs|*.ts|*.tsx|*.cjs) ;;
       *) continue ;;
     esac
     case "$f" in
-      capabilities/rag/library/*|*/.claude/skills/security-audit/*|.claude/skills/security-audit/*|template/.claude/skills/security-audit/*) continue ;;
+      capabilities/rag/library/*|*/.claude/skills/security-audit/*|.claude/skills/security-audit/*) continue ;;
     esac
-    [ -f "$f" ] && [ ! -L "$f" ] || continue
-    n=$(count_file "$f")
-    [ "$n" -gt 0 ] && printf '%s %s\n' "$f" "$n"
+    if [ -f "$f" ] && [ ! -L "$f" ]; then
+      n=$(count_file "$f")
+      if [ "$n" -gt 0 ]; then printf '%s %s\n' "$f" "$n"; fi
+    fi
   done
-  return 0
 }
 
+current > "$tmp"
+
 if [ "$mode" = update ]; then
-  current > "$BASELINE"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$BASELINE"
   echo "baseline written: $(wc -l < "$BASELINE" | tr -d ' ') files"
   exit 0
 fi
 
-now=$(current)
+if [ -f "$BASELINE" ] && grep -qvE '^.+ [0-9]+$' "$BASELINE"; then
+  echo "refusing: $BASELINE has a line that is not 'path count'" >&2; exit 2
+fi
 bad=0
 while IFS= read -r line; do
-  [ -n "$line" ] || continue
   path=${line% *}; n=${line##* }
-  base=$(awk -v p="$path" '{ c = $NF; sub(/ [0-9]+$/, ""); if ($0 == p) { print c; exit } }' "$BASELINE" 2>/dev/null || true)
+  base=$(P="$path" awk '{ c = $NF; sub(/ [0-9]+$/, ""); if ($0 == ENVIRON["P"]) { print c; exit } }' "$BASELINE" 2>/dev/null || true)
   if [ -z "$base" ]; then
     echo "FAIL $path: $n comment lines, not in the baseline (a new file starts at 0)"; bad=1
   elif [ "$n" -gt "$base" ]; then
     echo "FAIL $path: $n comment lines, baseline $base"; bad=1
   fi
-done <<< "$now"
-[ "$bad" -eq 0 ] && echo "comment ratchet ok"
+done < "$tmp"
+if [ "$bad" -eq 0 ]; then echo "comment ratchet ok"; fi
 exit "$bad"
