@@ -10,6 +10,7 @@ A small harness for the pilot in `/factory/armature-benchmarks.md` ("Recommended
 |---|---|
 | `tasks.txt` | The four chosen exercises, the source repo, the licence note and the pinned commit (empty until fetched) |
 | `prepare.sh` | Builds a builder folder (under `--out`) and a hidden folder (under `--hidden-out`) for each task, then runs `check-hidden.sh` |
+| `bookkeeping.sh` | Run plan, shuffled run order with a blind key, results log, cumulative spend stop, blind report and unblind |
 | `check-hidden.sh` | Fails if a copy or link of a hidden test file is found under the builder tree |
 
 Both scripts are bash and use `git`. They make no network call.
@@ -70,12 +71,28 @@ The name check is meant to run before the build only, because the builder may le
 
 This is eval row 2 ("Hidden tests stay out of reach"). The row stays `not yet shown`. The script and its tests exist (on fake exercises only). Nothing has run on a real clone or a real builder run, and the read isolation above is not built. Do not claim the row is satisfied.
 
+## Run bookkeeping
+
+`bookkeeping.sh` has subcommands. It needs `jq`, makes no network call and runs no model. Unproven until a real run.
+
+| Subcommand | What it does |
+|---|---|
+| `plan` | Prints the ceiling (A$10 default, refused above A$10), the rate (A$1.51 per US$1 default), the US$ total, the spend target (70% of the total) and the per-run budget (target divided by tasks x 2). Figures are rounded down to 4 decimals. With the defaults and 4 tasks the per-run budget is about US$0.58, which may be tight for arm B. That is not yet measured |
+| `shuffle --seed N --dir D` | Shuffles the 8 (task, arm) runs with a fixed, portable generator. Writes `D/order.txt` (run id and task, no arm) and `D/key.txt` (run id and arm, mode 600). It refuses to overwrite either file |
+| `record --dir D --run r01 ...` | Appends one JSON line to `D/results.jsonl`: run, task (from `order.txt`), `cost_usd`, `turns`, `wall_secs`, `outcome`, `graded`, `rules_fired` (empty for arm A) and `gate`. `--claude-json FILE` reads `total_cost_usd` and `num_turns` the way `run.sh` does. Anything missing or unreadable is recorded as `unknown`, never estimated. The arm is never written to the results |
+| `check-budget --dir D` | Run before each run. Refuses when recorded spend plus this run's budget would pass the spend target, and always once recorded spend passes the A$ ceiling. A run with an unknown cost counts as its full budget, so a missing figure can only stop the pilot early |
+| `report --dir D` | A blind table of runs, cost, turns, time, outcome and grade. It never reads `key.txt` and shows no arm, gate or rules column |
+| `unblind --dir D --model NAME` | Reads `key.txt` and prints totals per arm, the model, the "pilot, not proof" label and, when any run recorded it, the "gate pre-satisfied" statement |
+
+Have someone who has not seen `key.txt` read the `report` output first.
+
 ## Tests
 
 ```
 bash tests/benchmark_evals_test.sh
 bash tests/benchmark_hidden_test.sh
 bash tests/benchmark_prepare_test.sh
+bash tests/benchmark_bookkeeping_test.sh
 ```
 
 They build fake exercises in a temporary folder. Nothing is copied from Aider or Exercism, and no real `claude` is called.
