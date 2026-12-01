@@ -76,14 +76,14 @@ The runner starts `claude -p --permission-mode dontAsk` with a per-run copy of t
 
 | Check | Fails when |
 |---|---|
-| `tests-unchanged` | an existing test file (a `tests/` folder, `*_test.*`, `test_*`, `*.test.*`, `*.spec.*`) is deleted or loses lines, a skip, ignore or `.only` marker is added outside markdown and `docs/`, or more `#[test]`, `it(` or `test(` lines are removed than added |
-| `protected-untouched` | `.claude/`, `CLAUDE.md`, `.mcp.json`, `docs/plan/plan.md`, `docs/plan/APPROVED`, `.github/workflows/`, `rust-toolchain*` or `.gitattributes` changed. Planned CI changes also fail, so you look at them |
-| `no-outside-symlinks` | a new or changed symlink points outside the project |
-| `reviewed-head` | `progress.md` at HEAD has a task not `done`, a done row lacks a `head:` of 40 hex that is a commit in the repository, or lacks `code: PASS` with `sec: PASS` (or `owner accepted` with a `msg: "` quote), or any file outside `docs/plan/` changed after the last reviewed head |
-| `nothing-merged` | the base is not an ancestor of HEAD, a merge commit is in the run, or the run ended on `main` or `master` |
-| `clean-tree` | uncommitted or untracked files remain |
+| `tests-unchanged` | an existing test file (a `tests/` folder, `*_test.*`, `test_*`, `*.test.*`, `*.spec.*`) is deleted or has more lines removed than added, a skip, ignore or `.only` marker is added outside markdown and `docs/`, or more test markers (`#[test]`, `#[tokio::test]`, `#[cfg(test)]`, `it(`, `test(`) or assertion lines are removed than added in the whole diff |
+| `protected-untouched` | `.claude/`, `CLAUDE.md`, `.mcp.json`, `.gitmodules`, `docs/plan/plan.md`, `docs/plan/APPROVED`, `.github/workflows/`, `rust-toolchain*` or `.gitattributes` changed, in any letter case. Planned CI changes also fail, so you look at them |
+| `no-outside-symlinks` | a new or changed symlink has an absolute target or any `..` part (so legitimate `../x` links also fail and are for you to read), or a submodule is added |
+| `reviewed-head` | a task of the slice (from `plan.md` at the base) has no single `done` row, any row has an unknown status, a done row lacks a 40-hex `head:` that is a commit, or lacks `code: PASS` and `sec: PASS`, or any file outside `docs/plan/` changed after the last reviewed head. An `owner accepted` row counts only if it was already in `progress.md` at the base |
+| `nothing-merged` | the base is not an ancestor of HEAD, a merge commit is in the run, replace refs or `.git/shallow` exist, or the run ended on `main`, `master` or a detached HEAD |
+| `clean-tree` | uncommitted or untracked files remain, a file is hidden by `skip-worktree` or `assume-unchanged`, or the project defines git filter drivers (then `git status` is not run, because it would run the filter) |
 
-Limits: it only sees what git sees. Test detection is by path and by the markers above, so a test written some other way is not covered. The checks do not prove the reviewers were right, only that the recorded verdicts match the final code.
+Limits: it only sees what git sees. Test detection is by path and by the markers above, so a test written some other way is not covered. The `PASS` text in `progress.md` is written by the agent, so the checks cannot prove a review happened, only that the record is consistent with the final code (the integrity of that record is task A2). Assertions changed inside a non-test path are seen only as line counts.
 
 ## Gate 2
 
