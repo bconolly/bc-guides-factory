@@ -4,6 +4,8 @@ A small harness for the pilot in `/factory/armature-benchmarks.md` ("Recommended
 
 **Status: unproven until a real run.** Nothing here has run against a real exercise clone, and no model has been called. The pilot also depends on `capabilities/autonomous/`, which is itself unproven until BC's real RustTest run. A pilot result would say what the unattended path costs per task. It would not be a quality score: four tasks and one run per arm is "pilot, not proof".
 
+The step-by-step guide for the owner's later, separately approved run is `RUN-GUIDE.md`.
+
 ## Parts
 
 | Part | State |

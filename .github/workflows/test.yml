@@ -33,6 +33,7 @@ jobs:
       - run: bash tests/benchmark_prepare_test.sh
       - run: bash tests/benchmark_bookkeeping_test.sh
       - run: bash tests/benchmark_pilot_test.sh
+      - run: bash tests/benchmark_guide_test.sh
   rag-python:
     runs-on: ubuntu-latest
     timeout-minutes: 10
