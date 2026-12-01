@@ -367,8 +367,8 @@ $keep = @{}; foreach ($f in @('docs/plan/plan.md', 'docs/evals.md', 'docs/plan/d
 $r = Up $d; $b = BackupOf $d
 Check 'upgrade replaces a stale agent file' ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md"))
 Check 'upgrade keeps the old copy in a timestamped backup folder' (($b -ne '') -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'old developer'))
-Check 'upgrade adds a missing template file' (((Sha "$TmplDir/.claude/agents/judge.md") -ceq (Sha "$d/.claude/agents/judge.md")) -and ($r.Out -cmatch '(?m)^  added \.claude/agents/judge\.md$'))
-Check 'upgrade says what it replaced and the summary' ((-not $r.Threw) -and ($r.Out -cmatch '(?m)^  replaced \.claude/agents/developer\.md$') -and ($r.Out -cmatch '(?m)^Upgrade: 1 replaced, 1 added, \d+ unchanged\.$'))
+Check 'upgrade does not add a missing replace-set file when there is no base (it may be a deletion)' ((-not (Test-Path "$d/.claude/agents/judge.md")) -and ($r.Out -cnotmatch '(?m)^  added \.claude/agents/judge\.md$') -and ($r.Out -cmatch '(?m)^  not added \.claude/agents/judge\.md '))
+Check 'upgrade says what it replaced and the summary' ((-not $r.Threw) -and ($r.Out -cmatch '(?m)^  replaced \.claude/agents/developer\.md$') -and ($r.Out -cmatch '(?m)^Upgrade: 1 replaced, 0 added, 1 not added \(missing\), \d+ unchanged\.$'))
 Check 'upgrade names the backup folder and warns about the replaced file' ($r.Out.Contains((Split-Path -Leaf $b)) -and ($r.Out -cmatch 'your copy is in'))
 Check "upgrade leaves the owner's own agent and hook alone" (((Txt "$d/.claude/agents/my-agent.md").Trim() -ceq 'mine') -and ((Txt "$d/.claude/hooks/my-hook.sh").Trim() -ceq 'my hook') -and -not (Test-Path "$b/.claude/agents/my-agent.md"))
 Check 'upgrade notes the files in .claude that are not in the template' ($r.Out -cmatch 'Note: 2 files in \.claude/')
@@ -463,7 +463,13 @@ $d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer';
 Check 'base: only kept files: the backup holds the incoming copy and nothing else' (($b -ne '') -and (Test-Path "$b/incoming/.claude/agents/developer.md") -and -not (Test-Path "$b/.claude/agents/developer.md"))
 $d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "old developer`n"; Put "$d/.claude/agents/security-reviewer.md" "my edit`n"; Remove-Item "$d/.claude/agents/judge.md"
 $r = Up $d; $b = BackupOf $d
-Check 'no base: differing files are replaced as before, with the warning, and a missing file is added again' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/security-reviewer.md") -ceq (Sha "$d/.claude/agents/security-reviewer.md")) -and ((Txt "$b/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and (Test-Path "$d/.claude/agents/judge.md") -and ($r.Out -cmatch 'your copy is in') -and ($r.Out -cnotmatch 'kept \.claude'))
+Check 'no base: differing files are replaced as before, with the warning, and a missing file is not added back' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/security-reviewer.md") -ceq (Sha "$d/.claude/agents/security-reviewer.md")) -and ((Txt "$b/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and (-not (Test-Path "$d/.claude/agents/judge.md")) -and ($r.Out -cmatch 'your copy is in') -and ($r.Out -cnotmatch 'kept \.claude'))
+Check 'no base: the missing file is recorded in the base, so the next upgrade leaves it out' ((Txt "$d/$BaseDir/manifest.sha256").Contains((Sha "$TmplDir/.claude/agents/judge.md") + '  .claude/agents/judge.md'))
+$r2 = Up $d
+Check 'no base: a second upgrade still does not add the file back' ((-not $r2.Threw) -and (-not (Test-Path "$d/.claude/agents/judge.md")) -and ($r2.Out -cmatch 'left out \.claude/agents/judge\.md'))
+$d = NewDir; OldInstall $d; Remove-Item "$d/.claude/skills/plan-approval/check-owners.sh"; Remove-Item "$d/.claude/agents/judge.md"; $r = Up $d; $b = BackupOf $d
+Check 'no base: a missing file the pre-base template never had is new, so it is added' (((Sha "$TmplDir/.claude/skills/plan-approval/check-owners.sh") -ceq (Sha "$d/.claude/skills/plan-approval/check-owners.sh")) -and ($r.Out -cmatch '(?m)^  added \.claude/skills/plan-approval/check-owners\.sh$') -and ($r.Out -cnotmatch 'not added \.claude/skills/plan-approval/check-owners\.sh'))
+Check "no base: the template copy of a file not added goes to the backup's incoming folder, and the message names it" (((Sha "$TmplDir/.claude/agents/judge.md") -ceq (Sha "$b/incoming/.claude/agents/judge.md")) -and $r.Out.Contains('incoming/.claude/agents/judge.md if you want it'))
 Check 'no base: the first upgrade creates the base from the new template files' (((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md")) -and ((Txt "$d/$BaseDir/manifest.sha256").Contains((Sha "$TmplDir/.claude/agents/developer.md") + '  .claude/agents/developer.md')) -and (@([IO.File]::ReadAllLines("$d/$BaseDir/manifest.sha256")).Count -eq $nrep))
 $d = NewDir; OldInstall $d; $r = Up $d
 Check 'no base and nothing to replace: the base is still created, and it is said' ((Test-Path "$d/$BaseDir/manifest.sha256") -and ($r.Out -cmatch 'wrote \.claude/harness-base/manifest\.sha256'))

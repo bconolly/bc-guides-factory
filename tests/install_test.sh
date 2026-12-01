@@ -326,8 +326,8 @@ cp "$d/docs/plan/plan.md" "$d/plan.keep"; cp "$d/docs/evals.md" "$d/evals.keep";
 out=$(up "$d"); rc=$?; b=$(backup_of "$d")
 check "upgrade replaces a stale agent file" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md"
 check "upgrade keeps the old copy in a timestamped backup folder" "[ -n '$b' ] && [ \"\$(cat $b/.claude/agents/developer.md)\" = 'old developer' ]"
-check "upgrade adds a missing template file" "cmp -s $ROOT/template/.claude/agents/judge.md $d/.claude/agents/judge.md && printf '%s' \"\$out\" | grep -q '^  added .claude/agents/judge.md'"
-check "upgrade says what it replaced and the summary" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q '^  replaced .claude/agents/developer.md' && printf '%s' \"\$out\" | grep -q '^Upgrade: 1 replaced, 1 added, [0-9]* unchanged\\.\$'"
+check "upgrade does not add a missing replace-set file when there is no base (it may be a deletion)" "[ ! -e $d/.claude/agents/judge.md ] && ! printf '%s' \"\$out\" | grep -q '^  added .claude/agents/judge.md' && printf '%s' \"\$out\" | grep -q '^  not added .claude/agents/judge.md'"
+check "upgrade says what it replaced and the summary" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q '^  replaced .claude/agents/developer.md' && printf '%s' \"\$out\" | grep -q '^Upgrade: 1 replaced, 0 added, 1 not added (missing), [0-9]* unchanged\\.\$'"
 check "upgrade names the backup folder and warns about the replaced file" "printf '%s' \"\$out\" | grep -qF '$b' && printf '%s' \"\$out\" | grep -q 'your copy is in'"
 check "upgrade leaves the owner's own agent and hook alone" "[ \"\$(cat $d/.claude/agents/my-agent.md)\" = mine ] && [ \"\$(cat $d/.claude/hooks/my-hook.sh)\" = 'my hook' ] && [ ! -e $b/.claude/agents/my-agent.md ]"
 check "upgrade notes the files in .claude that are not in the template" "printf '%s' \"\$out\" | grep -q '2 file.* in .claude/'"
@@ -518,7 +518,14 @@ d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer
 check "base: only kept files: the backup holds the incoming copy and nothing else" "[ -n '$b' ] && [ -f $b/incoming/.claude/agents/developer.md ] && [ ! -e $b/.claude/agents/developer.md ]"
 d=$(new); old_install "$d"; echo "old developer" > "$d/.claude/agents/developer.md"; echo "my edit" > "$d/.claude/agents/security-reviewer.md"; rm "$d/.claude/agents/judge.md"
 out=$(up "$d"); rc=$?; b=$(backup_of "$d")
-check "no base: differing files are replaced as before, with the warning, and a missing file is added again" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/security-reviewer.md $d/.claude/agents/security-reviewer.md && [ \"\$(cat $b/.claude/agents/security-reviewer.md)\" = 'my edit' ] && [ -f $d/.claude/agents/judge.md ] && printf '%s' \"\$out\" | grep -q 'your copy is in' && ! printf '%s' \"\$out\" | grep -q 'kept .claude'"
+check "no base: differing files are replaced as before, with the warning, and a missing file is not added back" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/security-reviewer.md $d/.claude/agents/security-reviewer.md && [ \"\$(cat $b/.claude/agents/security-reviewer.md)\" = 'my edit' ] && [ ! -e $d/.claude/agents/judge.md ] && printf '%s' \"\$out\" | grep -q 'your copy is in' && ! printf '%s' \"\$out\" | grep -q 'kept .claude'"
+check "no base: a missing file is reported as not added, and the summary counts it" "printf '%s' \"\$out\" | grep -q '^  not added .claude/agents/judge.md (missing, and with no recorded base' && printf '%s' \"\$out\" | grep -q '1 not added (missing)'"
+check "no base: the missing file is recorded, so the next upgrade leaves it out instead of adding it" "grep -qx \"$(sha "$ROOT/template/.claude/agents/judge.md")  .claude/agents/judge.md\" $d/$BASEDIR/manifest.sha256"
+out2=$(up "$d"); rc=$?
+check "no base: a second upgrade still does not add the file back" "[ $rc -eq 0 ] && [ ! -e $d/.claude/agents/judge.md ] && printf '%s' \"\$out2\" | grep -q 'left out .claude/agents/judge.md (you removed it)'"
+d=$(new); old_install "$d"; rm "$d/.claude/skills/plan-approval/check-owners.sh" "$d/.claude/agents/judge.md"; out=$(up "$d"); b=$(backup_of "$d")
+check "no base: a missing file the pre-base template never had is new, so it is added" "cmp -s $ROOT/template/.claude/skills/plan-approval/check-owners.sh $d/.claude/skills/plan-approval/check-owners.sh && printf '%s' \"\$out\" | grep -q '^  added .claude/skills/plan-approval/check-owners.sh' && ! printf '%s' \"\$out\" | grep -q 'not added .claude/skills/plan-approval/check-owners.sh'"
+check "no base: the template copy of a file not added goes to the backup's incoming folder, and the message names it" "cmp -s $ROOT/template/.claude/agents/judge.md $b/incoming/.claude/agents/judge.md && printf '%s' \"\$out\" | grep -qF \"incoming/.claude/agents/judge.md if you want it\""
 check "no base: the first upgrade creates the base from the new template files" "cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && [ \"\$(wc -l < $d/$BASEDIR/manifest.sha256)\" = $nrep ]"
 d=$(new); old_install "$d"; out=$(up "$d")
 check "no base and nothing to replace: the base is still created, and it is said" "[ -f $d/$BASEDIR/manifest.sha256 ] && printf '%s' \"\$out\" | grep -q 'wrote $BASEDIR/manifest.sha256'"

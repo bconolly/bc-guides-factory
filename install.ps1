@@ -83,6 +83,12 @@ function ParentIsLink([string]$rel) {
   $false
 }
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
+function Test-Prebase([string]$rel) {
+  $pf = Join-Path $PSScriptRoot 'prebase-files.txt'
+  if (-not (Test-Path -LiteralPath $pf -PathType Leaf)) { return $false }
+  foreach ($ln in [IO.File]::ReadAllLines($pf)) { if ($ln.TrimEnd("`r") -ceq $rel) { return $true } }
+  return $false
+}
 function InReplaceSet([string]$rel) {
   if ($rel.StartsWith("$baseRel/", $ord)) { return $false }
   $rel.StartsWith('.claude/', $ord) -or $rel.StartsWith('.github/scripts/', $ord) -or ($rel -ceq '.github/workflows/ci.yml')
@@ -131,6 +137,7 @@ function Write-Base([bool]$manifestOnly = $false) {
     if (-not (InReplaceSet $rel)) { continue }
     $from = Join-Path $Src $rel; $dest = Join-Path $Target $rel
     if ((IsPlain $dest) -and ((Get-Sha $from) -ceq (Get-Sha $dest))) { $h = Get-Sha $from } else { $h = Get-MfHash $rel }
+    if ((-not $h) -and (-not $basePresent) -and (-not (Exists $dest)) -and $leftOut.Contains($rel)) { $h = Get-Sha $from }
     if ($h) { $lines.Add("$h  $rel") }
   }
   $arr = @($lines); [Array]::Sort($arr, [StringComparer]::Ordinal)
@@ -484,7 +491,7 @@ function Get-UpPlan {
     if ($bad) { throw "$bad is a file, not a folder, so $rel cannot be written there. Nothing was changed." }
     if (-not (Exists $dest)) {
       # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template.
-      if ($basePresent -and (InReplaceSet $rel) -and (Get-MfHash $rel)) { $leftOut.Add($rel) } else { $add.Add($rel) }
+      if ((InReplaceSet $rel) -and ((Get-MfHash $rel) -or ((-not $basePresent) -and (Test-Prebase $rel)))) { $leftOut.Add($rel) } else { $add.Add($rel) }
     } elseif ((InReplaceSet $rel) -and (Test-Path -LiteralPath $dest -PathType Leaf) -and ((Get-Sha $from) -cne (Get-Sha $dest))) {
       if (-not $basePresent) { $rep.Add($rel); continue }   # no base: edits cannot be told from old template text
       $bh = Get-MfHash $rel
@@ -539,7 +546,8 @@ function Copy-ToBackup([string]$rel) {
 # edited (kept) to <backup>/incoming/<path>.
 function New-UpBackup {
   $script:backup = ''
-  if (($upg.Count -eq 0) -and ($keepEd.Count -eq 0)) { return }
+  $nb = if ($basePresent) { 0 } else { $leftOut.Count }
+  if (($upg.Count -eq 0) -and ($keepEd.Count -eq 0) -and ($nb -eq 0)) { return }
   $hb = Join-Path $Target '.harness-backup'
   if (IsLink $hb) { throw '.harness-backup is a symbolic link. Remove it and run -Upgrade again. Nothing was changed.' }
   New-Item -ItemType Directory -Force -Path $hb | Out-Null
@@ -556,6 +564,13 @@ function New-UpBackup {
     $to = Join-Path $bk "incoming/$rel"
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
     [IO.File]::Copy((Join-Path $Src $rel), $to, $false)
+  }
+  if ($nb -gt 0) {
+    foreach ($rel in $leftOut) {
+      $to = Join-Path $bk "incoming/$rel"
+      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
+      [IO.File]::Copy((Join-Path $Src $rel), $to, $false)
+    }
   }
   Write-Host "Backup of the old versions: $bk"
   Set-BackupIgnore
@@ -675,7 +690,10 @@ function Invoke-UpApply {
     }
     Write-Host "  kept $rel (differs from the recorded base)$cnt, new version in $backup/incoming/$rel"
   }
-  foreach ($rel in $leftOut) { Write-Host "  left out $rel (you removed it)" }
+  foreach ($rel in $leftOut) {
+    if ($basePresent) { Write-Host "  left out $rel (you removed it)" }
+    else { Write-Host "  not added $rel (missing, and with no recorded base the installer cannot tell a removal from a file new to the template). The template's copy is in $backup/incoming/$rel if you want it." }
+  }
   if ($claudeNew) { Write-UpClaude }
   if ($basePresent) { foreach ($nt in $MG.notes) { Write-Host "  note: $(Show $nt)" } }
 }
@@ -683,7 +701,7 @@ function Write-UpReport {
   if ($claudeNew) { Write-Host 'CLAUDE.md: your own lines are kept. New template lines were added, and an unchanged line the template reworded was replaced in place.' }
   $sum = "Upgrade: $($repDone.Count) replaced, $($addDone.Count) added"
   if ($keepEd.Count -gt 0) { $sum += ", $($keepEd.Count) kept (differ from the recorded base)" }
-  if ($leftOut.Count -gt 0) { $sum += ", $($leftOut.Count) left out (you removed them)" }
+  if ($leftOut.Count -gt 0) { if ($basePresent) { $sum += ", $($leftOut.Count) left out (you removed them)" } else { $sum += ", $($leftOut.Count) not added (missing)" } }
   Write-Host "$sum, $unchanged unchanged."
   if ($repDone.Count -gt 0) {
     if ($basePresent) { Write-Host "Files replaced because you had not changed them since the last install or upgrade. The old copies are in ${backup}:" }
@@ -731,7 +749,7 @@ function Invoke-Upgrade {
   if (($written.Count -gt 0) -or ($keepEd.Count -gt 0)) { $script:upChanged = $true; Write-UpReport }
   else {
     Write-Host "Upgrade: 0 replaced, 0 added, $unchanged unchanged."
-    if ($leftOut.Count -gt 0) { Write-Host "  $($leftOut.Count) left out (you removed them):"; foreach ($rel in $leftOut) { Write-Host "    $rel" } }
+    if ($leftOut.Count -gt 0) { if ($basePresent) { Write-Host "  $($leftOut.Count) left out (you removed them):" } else { Write-Host "  $($leftOut.Count) not added (missing, and there is no recorded base to say whether you removed them):" }; foreach ($rel in $leftOut) { Write-Host "    $rel" } }
     Write-Host 'Already up to date.'
   }
 }

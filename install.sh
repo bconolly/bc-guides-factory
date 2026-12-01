@@ -164,10 +164,11 @@ put_if_changed() {
 write_base() {
   # "manifest" as $1: a plain re-run of the installer, which did not merge CLAUDE.md, so the base CLAUDE.md is left as it is.
   if [ -z "$hasher" ]; then echo "Neither sha256sum nor shasum was found, so the base record was not written. A later --upgrade cannot tell your edits from old template text."; return 0; fi
-  local f rel h m; m="$(mktemp)"; chmod 644 "$m"
+  local f rel h m q; m="$(mktemp)"; chmod 644 "$m"
   while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"; in_replace_set "$rel" || continue
     if [ -f "$TARGET/$rel" ] && [ ! -L "$TARGET/$rel" ] && cmp -s "$f" "$TARGET/$rel"; then h="$(hash_of "$f")"; else h="$(mf_hash "$rel")"; fi
+    if [ -z "$h" ] && [ "$base_present" = 0 ] && [ ! -e "$TARGET/$rel" ]; then for q in "${left_out[@]+"${left_out[@]}"}"; do [ "$q" != "$rel" ] || h="$(hash_of "$f")"; done; fi
     [ -z "$h" ] || printf '%s  %s\n' "$h" "$rel"
   done < <(find "$SRC" -type f -print0) | LC_ALL=C sort > "$m"
   put_if_changed "$m" "$base_rel/manifest.sha256"; [ "${1:-}" = manifest ] || put_if_changed "$SRC/CLAUDE.md" "$base_rel/CLAUDE.md"
@@ -191,6 +192,7 @@ stack_rust() {
 }
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
+is_prebase() { grep -qxF -- "$1" "$(dirname "$SRC")/prebase-files.txt" 2>/dev/null; }
 in_replace_set() { case "$1" in .claude/harness-base/*) return 1 ;; .claude/*|.github/scripts/*|.github/workflows/ci.yml) return 0 ;; esac; return 1; }
 up_plan() {
   local f rel dest bh bad rust=0
@@ -206,7 +208,7 @@ up_plan() {
     if bad="$(parent_is_file "$rel")"; then echo "${bad#"$TARGET"/} is a file, not a folder, so $rel cannot be written there. Nothing was changed." >&2; exit 1; fi
     if [ ! -e "$dest" ]; then
       # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template.
-      if [ "$base_present" = 1 ] && in_replace_set "$rel" && [ -n "$(mf_hash "$rel")" ]; then left_out+=("$rel"); else add+=("$rel"); fi
+      if in_replace_set "$rel" && { [ -n "$(mf_hash "$rel")" ] || { [ "$base_present" = 0 ] && is_prebase "$rel"; }; }; then left_out+=("$rel"); else add+=("$rel"); fi
     elif in_replace_set "$rel" && [ -f "$dest" ] && ! cmp -s "$f" "$dest"; then
       if [ "$base_present" = 0 ]; then rep+=("$rel")   # no base: edits cannot be told from old template text
       else
@@ -458,8 +460,9 @@ backup_copy() {
   if [ -L "$backup/$rel" ] || [ ! -f "$backup/$rel" ]; then echo "$rel changed while the upgrade ran (it is no longer a plain file). Nothing was changed." >&2; exit 1; fi
 }
 up_backup() {
-  local ts n=0 rel; backup=""
-  [ "${#upg[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || return 0
+  local ts n=0 rel nb=0; backup=""
+  { [ "$base_present" = 1 ] || [ -z "$hasher" ]; } || nb=${#left_out[@]}
+  [ "${#upg[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || [ "$nb" -gt 0 ] || return 0
   if [ -L "$TARGET/.harness-backup" ]; then echo ".harness-backup is a symbolic link. Remove it and run --upgrade again. Nothing was changed." >&2; exit 1; fi
   mkdir -p "$TARGET/.harness-backup"; ts="$(date +%Y%m%d-%H%M%S)"; backup="$TARGET/.harness-backup/$ts"
   until mkdir "$backup" 2>/dev/null; do
@@ -470,6 +473,7 @@ up_backup() {
   if [ -L "$TARGET/.harness-backup" ] || [ -L "$backup" ]; then echo ".harness-backup became a symbolic link. Nothing was changed." >&2; exit 1; fi
   for rel in "${upg[@]+"${upg[@]}"}"; do backup_copy "$rel"; done
   for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do mkdir -p "$backup/incoming/$(dirname "$rel")"; cp "$SRC/$rel" "$backup/incoming/$rel"; done
+  if [ "$nb" -gt 0 ]; then for rel in "${left_out[@]}"; do mkdir -p "$backup/incoming/$(dirname "$rel")"; cp "$SRC/$rel" "$backup/incoming/$rel"; done; fi
   echo "Backup of the old versions: $backup"
   up_exclude
 }
@@ -506,7 +510,10 @@ up_apply() {
     case "$rel" in .claude/hooks/*|.claude/settings.json|.claude/agents/*) cnt=" ($(diff "$TARGET/$rel" "$SRC/$rel" 2>/dev/null | grep -c '^[<>]' || true) lines differ)" ;; esac
     echo "  kept $rel (differs from the recorded base)$cnt, new version in $backup/incoming/$rel"
   done
-  for rel in "${left_out[@]+"${left_out[@]}"}"; do echo "  left out $rel (you removed it)"; done
+  for rel in "${left_out[@]+"${left_out[@]}"}"; do
+    if [ "$base_present" = 1 ]; then echo "  left out $rel (you removed it)"
+    else echo "  not added $rel (missing, and with no recorded base the installer cannot tell a removal from a file new to the template). The template's copy is in $backup/incoming/$rel if you want it."; fi
+  done
   [ "$claude_new" = 0 ] || up_claude_write
   up_notes
 }
@@ -534,7 +541,9 @@ up_report() {
   [ "$claude_new" = 0 ] || echo "CLAUDE.md: your own lines are kept. New template lines were added, and an unchanged line the template reworded was replaced in place."
   sum="Upgrade: ${#rep_done[@]} replaced, ${#add_done[@]} added"
   [ "${#keep_ed[@]}" -eq 0 ] || sum="$sum, ${#keep_ed[@]} kept (differ from the recorded base)"
-  [ "${#left_out[@]}" -eq 0 ] || sum="$sum, ${#left_out[@]} left out (you removed them)"
+  if [ "${#left_out[@]}" -gt 0 ]; then
+    if [ "$base_present" = 1 ]; then sum="$sum, ${#left_out[@]} left out (you removed them)"; else sum="$sum, ${#left_out[@]} not added (missing)"; fi
+  fi
   echo "$sum, $unchanged unchanged."
   if [ "${#rep_done[@]}" -gt 0 ]; then
     if [ "$base_present" = 1 ]; then echo "Files replaced because you had not changed them since the last install or upgrade. The old copies are in $backup:"
@@ -579,7 +588,7 @@ upgrade_run() {
   upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
   up_backup; applying=1; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
   if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ]; then up_changed=1; up_report
-  else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { echo "  ${#left_out[@]} left out (you removed them):"; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
+  else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { if [ "$base_present" = 1 ]; then echo "  ${#left_out[@]} left out (you removed them):"; else echo "  ${#left_out[@]} not added (missing, and there is no recorded base to say whether you removed them):"; fi; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
 
 # --- Copy without overwriting ---
