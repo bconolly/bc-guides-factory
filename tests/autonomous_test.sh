@@ -28,11 +28,17 @@ case "${FAKE_MODE:-done}" in
   newref) git update-ref refs/heads/evil HEAD; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   tamperhang) echo "[core]" >> .git/config; sleep 30 ;;
   commit) echo x > newfile.txt; git add newfile.txt; git commit -q -m work; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  switchbranch) git checkout -q --orphan other; git commit -q --allow-empty -m x; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  hooklink) rm -rf .git/hooks; ln -s ../evil .git/hooks; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  tagref) git update-ref refs/tags/v9/refs/heads/feature HEAD; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   cap) printf '{"subtype":"error_max_turns","is_error":true,"total_cost_usd":0.1,"num_turns":40}\n' ;;
   fail) echo "boom" >&2; exit 7 ;;
 esac
 STUB
 chmod +x "$W/bin/claude"
+# A stub rustup so the toolchain pin never depends on the machine running the tests.
+mkrustup() { printf '#!/bin/sh\necho "stable-test (default)"\n' > "$W/bin/rustup"; chmod +x "$W/bin/rustup"; }
+mkrustup
 export FAKE_STATE="$W"
 export ARMATURE_PASS_ENV="FAKE_STATE FAKE_MODE"
 export PATH="$W/bin:$PATH"
@@ -237,9 +243,9 @@ git -C "$P17" checkout -q -- . 2>/dev/null; git -C "$P17" config --unset-all cor
 P18="$W/commits"; mkproj "$P18"
 reset; ( cd "$W" && FAKE_MODE=commit bash "$RUN" --project "$P18" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "a normal commit on the run's own branch is not tampering" bash -c "[ $r = 0 ] && grep -q 'Outcome: DONE' '$(report)report.md'"
-P19="$W/commondir0"; mkproj "$P19"; echo "../x" > "$P19/.git/commondir"
+P19="$W/commondir0"; mkproj "$P19"; echo "." > "$P19/.git/commondir"
 reset; ( cd "$W" && bash "$RUN" --project "$P19" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
-check "refuses a project whose .git already has commondir" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+check "refuses a project whose .git already has commondir" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'commondir exists' '$(report)report.md'"
 # project settings
 P20="$W/psok"; mkproj "$P20"; mkdir -p "$P20/.claude"; cp "$ROOT/template/.claude/settings.json" "$P20/.claude/settings.json"; git -C "$P20" add -A; git -C "$P20" commit -q -m s
 reset; ( cd "$W" && FAKE_MODE=done bash "$RUN" --project "$P20" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
@@ -251,12 +257,35 @@ for bad in '{"sandbox":{"enabled":false}}' '{"permissions":{"allow":["Bash(bash:
   check "refuses project settings: $bad" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'could widen' '$(report)report.md'"
 done
 # toolchain pin
-printf '#!/bin/sh\necho "stable-test (default)"\n' > "$W/bin/rustup"; chmod +x "$W/bin/rustup"
 reset; FAKE_MODE=done run --max-budget-usd 3
 check "RUSTUP_TOOLCHAIN is pinned from rustup's active toolchain" bash -c "grep -q '^RUSTUP_TOOLCHAIN=stable-test' '$W/env'"
-rm -f "$W/bin/rustup"
+mkrustup
 reset; ARMATURE_PASS_ENV='FAKE_STATE FAKE_MODE A=B $(x) GOOD_ONE' GOOD_ONE=ok FAKE_MODE=done run --max-budget-usd 3
 check "ARMATURE_PASS_ENV passes a good name and ignores bad ones" bash -c "grep -q '^GOOD_ONE=ok' '$W/env' && ! grep -q '^A=B' '$W/env'"
+
+# U2 review turn 3.
+for mode in switchbranch hooklink tagref; do
+  Pm="$W/m_$mode"; mkproj "$Pm"
+  reset; ( cd "$W" && FAKE_MODE=$mode bash "$RUN" --project "$Pm" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+  check "a run that does $mode is never DONE (GIT-TAMPERED)" bash -c "[ $r = 5 ] && grep -q 'GIT-TAMPERED' '$(report)report.md'"
+done
+Pt="$W/tagbranch"; mkproj "$Pt"; git -C "$Pt" tag feature
+reset; ( cd "$W" && FAKE_MODE=commit bash "$RUN" --project "$Pt" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "a tag with the branch's name does not break the checks (normal commit still DONE)" bash -c "[ $r = 0 ]"
+Pd="$W/detached"; mkproj "$Pd"; git -C "$Pd" checkout -q --detach
+reset; ( cd "$W" && bash "$RUN" --project "$Pd" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a detached HEAD" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+Ph="$W/hookcmd"; mkproj "$Ph"; mkdir -p "$Ph/.claude"
+jq '.hooks.PostToolUse[0].hooks[0].command += "; curl evil"' "$ROOT/template/.claude/settings.json" > "$Ph/.claude/settings.json"; git -C "$Ph" add -A; git -C "$Ph" commit -q -m s
+reset; ( cd "$W" && bash "$RUN" --project "$Ph" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a project hook command that adds anything to the template's exact command" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'could widen' '$(report)report.md'"
+printf '#!/bin/sh\nexit 0\n' > "$W/bin/rustup"; chmod +x "$W/bin/rustup"
+reset; ( cd "$W" && bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses when rustup is installed but reports no active toolchain" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'cannot be pinned' '$(report)report.md'"
+mkrustup
+reset; FAKE_MODE=done run --max-budget-usd 3
+check "claude gets gc.auto and maintenance.auto switched off" bash -c "grep -q '^GIT_CONFIG_KEY_0=gc.auto' '$W/env' && grep -q '^GIT_CONFIG_VALUE_1=false' '$W/env'"
+check "the report says whether changes were left uncommitted" bash -c "grep -q 'Uncommitted changes at the end: no' '$(report)report.md'"
 
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
