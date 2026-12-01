@@ -133,7 +133,7 @@ It needs `jq` and, on Windows, Git for Windows. It is not a sandbox, and a Bash 
 | Review, judge, three-turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `judge`, `review-check.sh` hook |
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
 | Existing code read first (optional) | n/a | `existing-code` skill, read-only, writes `docs/plan/existing-code.md` for the interview to read |
-| Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test, a one-row plan you approve, then `build-slice` with both reviewers |
+| Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test (or, for a behaviour-preserving change such as a rename, a change route), a one-row plan you approve, then `build-slice` with both reviewers |
 | After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
 
 Not built yet: sandbox setup and language servers (both on the guide's Build checklist), a Codex version of the harness, and risk tiers for reviews.
