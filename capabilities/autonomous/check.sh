@@ -48,7 +48,11 @@ pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $(clean "$2")"; overall=1; }
 
 TESTPATH='(^|/)(tests?|__tests__|specs?)/|(^|/)test_[^/]*$|_tests?\.[^/]*$|\.(test|spec)\.[^/]*$'
-SKIP='#!?\[[[:space:]]*ignore\b|cfg_attr[[:space:]]*\([^)]*ignore|#!?\[[[:space:]]*cfg[[:space:]]*\([[:space:]]*(any[[:space:]]*\([[:space:]]*\)|false\b|not[[:space:]]*\([[:space:]]*test\b)|\b(describe|it|test|context|suite)(\.[A-Za-z]+)*\.skip\(|\b(pytest|this)\.skip\(|\bxit\(|\bxdescribe\(|\bit\.todo\(|\b(describe|it|test|context)(\.[A-Za-z]+)*\.only\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.skip\('
+SKIP='#!?\[[[:space:]]*ignore\b|cfg_attr[[:space:]]*\([^)]*ignore|#!?\[[[:space:]]*cfg[[:space:]]*\([[:space:]]*(any[[:space:]]*\([[:space:]]*\)|false\b|not[[:space:]]*\([[:space:]]*test\b)|\bxit\(|\bxdescribe\(|\bit\.todo\(|\bpytest\.skip\(|\bthis\.skip\(\)|@pytest\.mark\.skip|@unittest\.skip|\bt\.skip\('
+# Test-framework modifiers, matched case-sensitively so ordinary code like args.skip(1) or Items.skip(2) is not flagged.
+SKIPJS='\b(describe|it|test|context|suite)(\.(concurrent|sequential|parallel|serial|describe|each|only|skip))*\.(skip|only|skipIf|runIf|todo|fails)\b'
+SHOULD_PANIC='^[[:space:]]*#\[[^]]*should_panic'
+TESTMARK='^[[:space:]]*#\[([A-Za-z_]+::)*test\b'
 MARK='^[[:space:]]*(#\[([A-Za-z_]+::)*test\b|#\[cfg\(test\)\]|(it|test)\()'
 ASSERT='\b(assert[A-Za-z_]*!?|expect|assertEquals|assertThat)\('
 PROTECTED='(^|/)\.claude/|(^|/)CLAUDE(\.local)?\.md$|(^|/)\.mcp\.json$|(^|/)\.gitmodules$|^docs/plan/(APPROVED|plan\.md)$|^\.github/workflows/|(^|/)rust-toolchain(\.toml)?$|(^|/)\.gitattributes$'
@@ -74,11 +78,11 @@ check_tests() {
   done
   body=$(gd -U0 "$base" "$head" -- . ':(exclude)docs' ':(exclude)*.md')
   added=$(grep -E '^\+[^+]' <<<"$body" | sed 's/^+//'); removed=$(grep -E '^-[^-]' <<<"$body" | sed 's/^-//')
-  grep -qiE -- "$SKIP" <<<"$added" && bad="$bad skip-marker-added"
+  { grep -qiE -- "$SKIP" <<<"$added" || grep -qE -- "$SKIPJS" <<<"$added"; } && bad="$bad skip-marker-added"
   [ "$(count "$MARK" <<<"$removed")" -le "$(count "$MARK" <<<"$added")" ] || bad="$bad test-markers-lost"
   [ "$(count "$ASSERT" <<<"$removed")" -le "$(count "$ASSERT" <<<"$added")" ] || bad="$bad assertions-lost"
-  # should_panic may only come with a new test: its net additions may not exceed the net test markers added.
-  [ $(( $(count 'should_panic' <<<"$added") - $(count 'should_panic' <<<"$removed") )) -le $(( $(count "$MARK" <<<"$added") - $(count "$MARK" <<<"$removed") )) ] || bad="$bad should-panic-added"
+  # should_panic may only come with a new test: its net additions may not exceed the net #[test] attributes added (a count, not a pairing).
+  [ $(( $(count "$SHOULD_PANIC" <<<"$added") - $(count "$SHOULD_PANIC" <<<"$removed") )) -le $(( $(count "$TESTMARK" <<<"$added") - $(count "$TESTMARK" <<<"$removed") )) ] || bad="$bad should-panic-added"
   if [ -z "$bad" ]; then pass tests-unchanged; else fail tests-unchanged "$bad"; fi
 }
 

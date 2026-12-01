@@ -185,12 +185,16 @@ check "no 2>&1 from check.sh into the report (stdout only)" bash -c "grep -q 'ch
 
 # U3b: imperative skips and should_panic on an existing test.
 n=0
-for line in 'pytest.skip("flaky")' 'this.skip();' 'test.concurrent.skip("x", () => {})' 'test.describe.parallel.only("x", () => {})'; do
+for line in 'pytest.skip("flaky")' 'this.skip();' 'test.concurrent.skip("x", () => {})' 'test.describe.parallel.only("x", () => {})' 'test.only.each([1])("x", () => {})' 'describe.skipIf(true)("x", () => {})' 'test.todo("x")'; do
   n=$((n+1)); mk "70$n"; printf '%s\n' "$line" > "$P/src/c.js"; good; run
   check "adding $line fails tests-unchanged" failed tests-unchanged
 done
-mk 710; printf 'fn s() { let _ = v.iter().skip(1).count(); let _ = a.only(2); }\n' >> "$P/src/a.rs"; good; run
-check ".iter().skip(1) and a plain .only(2) call still pass tests-unchanged" passed tests-unchanged
+mk 710; printf 'fn s() { let _ = v.iter().skip(1).count(); let _ = a.only(2); }\n' >> "$P/src/a.rs"; printf 'this.skip(1); context.args.skip(1); Test.Items.skip(2); it.next.skip(3);\n' > "$P/src/lex.ts"; good; run
+check ".iter().skip(1), a plain .only(2), this.skip(1), context.args.skip(1) and Items.skip(2) pass tests-unchanged" passed tests-unchanged
+mk 713; sed -i 's/^#\[test\]$/#[test]\n#[should_panic]/' "$P/src/a.rs"; printf '#[cfg(test)]\nuse x;\n' >> "$P/src/a.rs"; good; run
+check "#[should_panic] on an existing test with only a #[cfg(test)] line added fails tests-unchanged" failed tests-unchanged
+mk 714; echo '// a comment about should_panic' >> "$P/src/a.rs"; good; run
+check "a comment that mentions should_panic does not fail tests-unchanged" passed tests-unchanged
 mk 711; sed -i 's/^#\[test\]$/#[test]\n#[should_panic]/' "$P/src/a.rs"; good; run
 check "#[should_panic] added to an existing test fails tests-unchanged" failed tests-unchanged
 mk 712; printf '#[test]\n#[should_panic]\nfn t8() {}\n' >> "$P/src/a.rs"; good; run
