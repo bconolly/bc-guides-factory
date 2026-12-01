@@ -1,7 +1,9 @@
 """Settings from environment variables, with defaults matching docker-compose.yml."""
 import os
 
-DATABASE_URL = os.environ.get("RAG_DATABASE_URL", "postgresql://rag:rag@localhost:5433/rag")
+DATABASE_URL = os.environ.get(
+    "RAG_DATABASE_URL", f"postgresql://rag:rag@localhost:{os.environ.get('RAG_DB_PORT', '5433')}/rag"
+)
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 EMBED_MODEL = os.environ.get("RAG_EMBED_MODEL", "nomic-embed-text")
 EMBED_DIM = int(os.environ.get("RAG_EMBED_DIM", "768"))

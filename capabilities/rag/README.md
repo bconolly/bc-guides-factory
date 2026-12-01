@@ -89,7 +89,8 @@ All optional, in `.env` (git-ignored; template in `.env.example`):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `RAG_DATABASE_URL` | `postgresql://rag:rag@localhost:5433/rag` | Postgres (host port 5433) |
+| `RAG_DB_PORT` | `5433` | Host port Docker publishes Postgres on. Change it if 5433 is taken, then re-register the MCP server. |
+| `RAG_DATABASE_URL` | `postgresql://rag:rag@localhost:$RAG_DB_PORT/rag` | Postgres |
 | `OLLAMA_URL` | `http://localhost:11434` | Embeddings |
 | `RAG_EMBED_MODEL` | `nomic-embed-text` | |
 | `RAG_SOURCE_REPO` | none | Repo that `auto-update.sh` reads. Required for the schedule. |

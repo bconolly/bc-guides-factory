@@ -8,7 +8,8 @@ cd "$ROOT"
 # Optional local overrides (not committed): RAG_DATABASE_URL, OLLAMA_URL, RAG_EMBED_MODEL, ...
 if [ -f "$ROOT/.env" ]; then set -a; . "$ROOT/.env"; set +a; fi
 
-export RAG_DATABASE_URL="${RAG_DATABASE_URL:-postgresql://rag:rag@localhost:5433/rag}"
+export RAG_DB_PORT="${RAG_DB_PORT:-5433}"
+export RAG_DATABASE_URL="${RAG_DATABASE_URL:-postgresql://rag:rag@localhost:$RAG_DB_PORT/rag}"
 export OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"
 export RAG_EMBED_MODEL="${RAG_EMBED_MODEL:-nomic-embed-text}"
 
