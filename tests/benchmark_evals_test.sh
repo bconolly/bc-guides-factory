@@ -10,11 +10,11 @@ row_ok() {
   [ "$(printf '%s\n' "$r" | wc -l | tr -d ' ')" = 1 ] || { echo "more than one row: $1"; return 1; }
   case "$r" in "| 01/12/2026 | bc-guides-factory | Armature benchmark pilot | "*) ;; *) echo "bad date, project or slice"; return 1 ;; esac
   case "$r" in *"| not yet shown |"*"| not exercised | not yet |") ;; *) echo "bad result, fired or verdict"; return 1 ;; esac
-  case "$r" in *"confirmed by BC 01/12/2026"*) ;; *) echo "no confirmation wording"; return 1 ;; esac
+  case "$r" in *"confirmed by BC 01/12/2026"*) ;; *"${2:-no alternative}"*) ;; *) echo "no confirmation wording"; return 1 ;; esac
   case "$r" in *"Unproven until a real run"*) ;; *) echo "no unproven wording"; return 1 ;; esac
 }
 check "row 1: benchmark result is labelled with its limits" row_ok "Benchmark result is labelled with its limits"
-check "row 2: hidden tests stay out of reach" row_ok "Hidden tests stay out of reach"
+check "row 2: hidden tests stay out of reach" row_ok "Hidden tests stay out of reach" "Check confirmed by BC 01/12/2026; evidence text updated 01/12/2026, BC to confirm"
 check "row 3: cost per task is recorded" row_ok "Cost per task is recorded"
 check "row 4: gate-bypass is stated" row_ok "Gate-bypass is stated"
 check "the four pilot rows sit in the results table, after its header" bash -c "awk '/^\| Date \| Project/{t=1} t&&/Armature benchmark pilot/{n++} END{exit n==4?0:1}' '$EV'"
