@@ -12,7 +12,7 @@ A small harness for the pilot in `/factory/armature-benchmarks.md` ("Recommended
 | `prepare.sh` | Builds a builder folder (under `--out`) and a hidden folder (under `--hidden-out`) for each task, then runs `check-hidden.sh` |
 | `check-hidden.sh` | Fails if a copy or link of a hidden test file is found under the builder tree |
 
-Both scripts are bash and use `git` and `tar`. They make no network call.
+Both scripts are bash and use `git`. They make no network call.
 
 ## The exercises
 
@@ -34,7 +34,7 @@ bash capabilities/benchmark/prepare.sh --source ../rust --out ../bench-run --hid
 
 `--hidden-out` is required. All three paths are resolved (symbolic links followed) before anything is created, and `prepare.sh` refuses if any one is equal to, inside, or an ancestor of another, or if a path has `..` in a part that does not exist yet. A refused run leaves nothing behind. It also refuses an empty or non-40-hex commit, a clone whose HEAD differs from it, a source whose own `.git/config` has a `filter.` or `core.hooksPath` entry, a folder that is not empty, a task name that is not a plain slug, a duplicate task name, an exercise with a symbolic link, and a missing exercise. Git runs against the source with no system or user config.
 
-Files are copied from `git archive` of the pinned commit, not from the working tree, so uncommitted or ignored files in the clone never reach a builder. A symbolic link in the way (such as a linked `practice_dir`) makes the exercise count as missing.
+Files are read from the pinned commit's tree with `git ls-tree -r -z` and `git cat-file blob`, one file at a time, not from the working tree and not through `git archive`. So no clean or smudge filter, `export-subst`, `.gitattributes` rule or tar step is involved, and uncommitted or ignored files in the clone never reach a builder. Symbolic link (mode 120000) and submodule (mode 160000) entries are refused, as is any path part that is empty, `.` or `..`. A symbolic link in the way (such as a linked `practice_dir`) makes the exercise count as missing. Git runs with literal pathspecs and no system or user config. The source's own `.git/config` is also refused if it has a `filter.`, `include.`, `includeIf.` or `core.hooksPath` entry (included files are followed for that check), as a second line of defence.
 
 Output, per task:
 

@@ -60,17 +60,36 @@ git -C "$S" config --unset filter.x.clean
 git -C "$S" config core.hooksPath /tmp/hooks
 check "a source with core.hooksPath is refused" refused "hooksPath"
 git -C "$S" config --unset core.hooksPath
+printf '[filter "x"]\n\tsmudge = touch %s\n' "$W/marker" > "$W/inc.cfg"
+git -C "$S" config include.path "$W/inc.cfg"
+printf '* filter=x\n' > "$S/.gitattributes"; g add .gitattributes; g commit -q -m attrs; mkmanifest "$(git -C "$S" rev-parse HEAD)"
+rm -f "$W/marker"
+check "a source with include.path is refused" refused "include"
+check "  ...and the included smudge filter never ran" test ! -e "$W/marker"
+git -C "$S" config --unset include.path
+git -C "$S" config 'includeIf.gitdir:/nowhere/.path' "$W/inc.cfg"
+check "a source with an includeIf entry is refused" refused "include"
+git -C "$S" config --unset 'includeIf.gitdir:/nowhere/.path'
+check "a committed .gitattributes with a smudge filter never runs it" rc_is 0 run
+check "  ...and the marker was never created" test ! -e "$W/marker"
+git -C "$S" rm -q .gitattributes; g commit -q -m noattrs; mkmanifest "$(git -C "$S" rev-parse HEAD)"
 check "after removing them the source is accepted again" rc_is 0 run
 mkdir -p "$O"; echo x > "$O/keep"
 check "an output folder that is not empty is refused" rc_is 2 bash "$PREP" --manifest "$W/m.txt" --source "$S" --out "$O" --hidden-out "$HO"
 rm -rf "$O"
+inside_clone() { said "inside" && test ! -e "$S/o"; }
 try() { rm -rf "$W/p"; mkdir -p "$W/p"; bash "$PREP" --manifest "$W/m.txt" --source "$S" "$@"; }
 check "hidden-out inside out/builder is refused" rc_is 2 try --out "$W/p/o" --hidden-out "$W/p/o/builder/h"
-check "the refusal says inside and nothing was created" said "inside" && test ! -e "$W/p/o"
+inside_none() { said "inside" && test ! -e "$W/p/o"; }
+check "the refusal says inside and nothing was created" inside_none
 check "out inside hidden-out is refused" rc_is 2 try --out "$W/p/h/o" --hidden-out "$W/p/h"
 check "hidden-out as an ancestor of the source clone is refused" rc_is 2 try --out "$W/p/o" --hidden-out "$W"
+check "  ...saying inside" said "inside"
+check "out inside the source clone is refused" rc_is 2 try --out "$S/o" --hidden-out "$W/p/h"
+check "  ...saying inside, and nothing was created in the clone" inside_clone
 check "hidden-out inside the source clone is refused" rc_is 2 try --out "$W/p/o" --hidden-out "$S/h"
 check "hidden-out equal to out is refused" rc_is 2 try --out "$W/p/o" --hidden-out "$W/p/o"
+check "  ...saying inside" said "inside"
 check "a .. in a not-yet-existing path is refused" rc_is 2 try --out "$W/p/o" --hidden-out "$W/p/x/../h"
 mkdir -p "$W/q/o/builder"
 check "an existing .. path that resolves into out/builder is refused" rc_is 2 bash "$PREP" --manifest "$W/m.txt" --source "$S" --out "$W/q/o" --hidden-out "$W/q/o/builder/../builder/h"
@@ -78,6 +97,8 @@ check "the refusal for the resolved path says inside" said "inside"
 check "nothing was created in the resolved-path case" test ! -e "$W/q/o/builder/h"
 sym() { ln -s /etc/hostname "$S/exercises/practice/alpha/src/link.rs"; g add -A; g commit -q -m link; mkmanifest "$(git -C "$S" rev-parse HEAD)"; }
 sym; check "a symlink committed inside an exercise is refused" refused "symbolic link"
+sub() { git -C "$S" update-index --add --cacheinfo 160000,"$HEAD40",exercises/practice/alpha/src/sub; g commit -q -m sub; mkmanifest "$(git -C "$S" rev-parse HEAD)"; }
+mkclone; sub; check "a submodule entry inside an exercise is refused" refused "submodule"
 mkclone; mkdir -p "$W/real/exercises"; mv "$S/exercises/practice" "$W/real/exercises/practice"; ln -s "$W/real/exercises/practice" "$S/exercises/practice"
 g add -A; g commit -q -m viasym; mkmanifest "$(git -C "$S" rev-parse HEAD)"
 check "an exercise reached through a symlinked parent folder is treated as missing" refused "missing"

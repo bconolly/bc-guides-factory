@@ -31,7 +31,6 @@ probe_git() {
 list_to() {
   local out="$1"; shift
   find "$@" -print0 > "$out" 2> "$tmp/err" || refuse "find failed: $(head -c 300 "$tmp/err")"
-  [ ! -s "$tmp/err" ] || refuse "find failed: $(head -c 300 "$tmp/err")"
 }
 
 git init -q --bare "$tmp/probe" 2>/dev/null || refuse "could not create the probe repository"

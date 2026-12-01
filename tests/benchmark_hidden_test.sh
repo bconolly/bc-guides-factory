@@ -46,6 +46,10 @@ c_bare() { c_git; mv "$B/leap/.git" "$B/leap/store"; }
 check "a git store that is not named .git is still found" caught "hidden content is in a git object store" c_bare
 c_gitfile() { echo "gitdir: $W/elsewhere" > "$B/leap/.git"; }
 check "a .git file is flagged because its target cannot be checked" caught "gitlink file, cannot be checked" c_gitfile
+nostore() { fresh; mkdir -p "$B/leap/objects"; cp "$H/bob/tests/bob.rs" "$B/leap/objects/o1.txt"; rc_is 1 run && said "content matches" && ! grep -q "object store" "$W/out"; }
+check "an objects folder without a HEAD sibling is not treated as a git store" nostore
+c_colon() { c_git; mv "$B/leap/.git" "$B/leap/st:ore"; }
+check "a git store whose path has a colon is flagged, not skipped" caught "path contains a colon" c_colon
 inside() { fresh; mkdir -p "$B/inner/tests"; echo q > "$B/inner/tests/q.rs"; rc_is 2 bash "$CH" --builder "$B" --hidden "$B/inner"; }
 check "a hidden tree inside the builder tree is refused with rc 2" inside
 no_contents() { c_copy; rc_is 1 run && said LEAK && ! grep -q secret "$W/out"; }

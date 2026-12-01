@@ -6,7 +6,7 @@ commit=""; practice_dir=""; tasks=()
 
 usage() { echo "usage: prepare.sh --source <local clone> --out <new folder> --hidden-out <new folder> [--manifest <file>]" >&2; exit 2; }
 refuse() { echo "refusing: $1" >&2; exit 2; }
-gitx() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+gitx() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1 git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
 
 parse_args() {
   while [ $# -gt 0 ]; do
@@ -77,24 +77,39 @@ check_source() {
   local head
   head=$(gitx -C "$source_dir" rev-parse HEAD 2>/dev/null) || refuse "source is not a git clone: $source_dir"
   [ "$head" = "$commit" ] || refuse "the clone HEAD ($head) differs from the pinned commit ($commit)"
-  if gitx -C "$source_dir" config --local --name-only --get-regexp '^(filter\.|core\.hookspath$)' | grep -q .; then
-    refuse "the source clone config has a filter or core.hooksPath entry"
-  fi
+  local v
+  v=$(gitx -C "$source_dir" config --local --includes --name-only --get-regexp '^(filter\.|core\.hookspath$|include\.|includeif\.)' || true)
+  [ -z "$v" ] || refuse "the source clone config has a filter, include or core.hooksPath entry"
 }
 
 stage_task() {
-  local t="$1" d="$stage/$1/$practice_dir/$1"
+  local t="$1" prefix="$practice_dir/$1" meta path mode type oid rel part n=0 f
+  local -a parts
   mkdir -p "$stage/$t"
-  if ! gitx -C "$source_dir" archive --format=tar "$commit" -- "$practice_dir/$t" 2>/dev/null | tar -xf - -C "$stage/$t" 2>/dev/null || [ ! -d "$d" ]; then
-    refuse "exercise missing from the clone at the pinned commit: $t. The task list was picked by name and is unverified against the Aider copy"
-  fi
-  [ -z "$(find "$stage/$t" -type l -print -quit)" ] || refuse "exercise $t contains a symbolic link"
+  while IFS= read -r -d '' rec; do
+    meta="${rec%%$'\t'*}"; path="${rec#*$'\t'}"
+    read -r mode type oid <<< "$meta"
+    case "$mode" in 120000|160000) refuse "exercise $t contains a symbolic link or submodule" ;; esac
+    [ "$type" = blob ] || refuse "exercise $t has an entry that is not a file: $path"
+    case "$path" in "$prefix"/*) ;; *) refuse "unexpected path in exercise $t: $path" ;; esac
+    rel="${path#"$prefix"/}"
+    IFS=/ read -r -a parts <<< "$rel"
+    for part in "${parts[@]}"; do
+      case "$part" in ""|.|..) refuse "exercise $t has a path part that is empty, . or ..: $path" ;; esac
+    done
+    f="$stage/$t/$rel"
+    mkdir -p "$(dirname -- "$f")"
+    gitx -C "$source_dir" cat-file blob "$oid" > "$f" || refuse "cannot read a file of exercise $t from the pinned commit"
+    n=$((n + 1))
+  done < <(gitx -C "$source_dir" ls-tree -r -z --full-tree "$commit" -- "$prefix")
+  [ "$n" -gt 0 ] || refuse "exercise missing from the clone at the pinned commit: $t. The task list was picked by name and is unverified against the Aider copy"
+  local d="$stage/$t"
   [ -f "$d/Cargo.toml" ] && [ -d "$d/src" ] && [ -f "$d/.docs/instructions.md" ] || refuse "exercise $t lacks Cargo.toml, src or .docs/instructions.md"
   [ -n "$(find "$d/tests" -type f -print -quit 2>/dev/null)" ] || refuse "exercise $t has no test files"
 }
 
 build_task() {
-  local d="$stage/$1/$practice_dir/$1" b="$out/builder/$1" h="$hidden_out/$1"
+  local d="$stage/$1" b="$out/builder/$1" h="$hidden_out/$1"
   local g=(-c core.hooksPath=/dev/null -c user.name=benchmark -c user.email=benchmark@invalid -c commit.gpgsign=false)
   mkdir -p "$b/.docs" "$h"
   cp -RP "$d/Cargo.toml" "$d/src" "$b/"
