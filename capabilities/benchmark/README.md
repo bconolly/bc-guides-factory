@@ -11,6 +11,8 @@ A small harness for the pilot in `/factory/armature-benchmarks.md` ("Recommended
 | `tasks.txt` | The four chosen exercises, the source repo, the licence note and the pinned commit (empty until fetched) |
 | `prepare.sh` | Builds a builder folder (under `--out`) and a hidden folder (under `--hidden-out`) for each task, then runs `check-hidden.sh` |
 | `bookkeeping.sh` | Run plan, shuffled run order with a blind key, results log, cumulative spend stop, blind report and unblind |
+| `run-pilot.sh` | Runs one (task, arm) run, grades it from a scratch copy and records it |
+| `plan-template.md`, `architecture-template.md` | The fixed plan for arm B, with a `TASKNAME` placeholder |
 | `check-hidden.sh` | Fails if a copy or link of a hidden test file is found under the builder tree |
 
 Both scripts are bash and use `git`. They make no network call.
@@ -86,6 +88,30 @@ This is eval row 2 ("Hidden tests stay out of reach"). The row stays `not yet sh
 
 Have someone who has not seen `key.txt` read the `report` output first.
 
+## Run one run
+
+```
+bash capabilities/benchmark/run-pilot.sh --approved-by-owner --run r01 --model <model> \
+  --prepared ../bench-run --hidden-out ../bench-hidden --source ../rust --factory . \
+  --results-dir ../bench-results --work-dir ../bench-work
+```
+
+It spends money, so it refuses without `--approved-by-owner` and all the paths above, and it does one run per call. Nothing starts it on its own. `--max-turns` (default 40) and `--timeout-secs` (default 1800) are guesses, the same for both arms. Before each run it checks the run is not already recorded, runs `bookkeeping.sh check-budget`, and runs `check-hidden.sh`, and it refuses if any fails. It never prints which arm a run was. It does read `key.txt`, because it has to.
+
+Each run works in a copy of the prepared builder folder under `--work-dir` (a git repo on the branch `benchmark`, with `target/` and `Cargo.lock` ignored). The prepared folder itself is never touched. Both arms get the same per-run budget from `bookkeeping.sh plan`, the same turn cap, the same sandbox settings and the same model, passed as `ANTHROPIC_MODEL` (`run.sh` has no model flag, so both arms use the variable).
+
+- **Arm A:** a minimal `CLAUDE.md` and nothing else. One `claude -p` with the same flags `run.sh` uses (`dontAsk`, a per-run settings copy, `--setting-sources project`, no MCP servers, `--max-turns`, `--max-budget-usd`) and the same short environment allowlist.
+- **Arm B:** Armature installed with `install.sh --no-commit` (the answers are piped in, so nothing is asked), the fixed plan and a one-section `architecture.md` ("How to run it" is `n/a`, so the library needs no walking skeleton), an `APPROVED` marker written the way `plan-approval` writes it (date on line 1, `git hash-object` of the plan on line 2), then `capabilities/autonomous/run.sh` on slice S1. `check-owners.sh` is satisfied by the template: it needs only that each acceptance criterion id is in a task row. No owner quote is involved, so nothing in `capabilities/autonomous/` was changed.
+- **Gate pre-satisfied:** every arm B result records `gate: pre-satisfied`. The plan is a fixed template, not an approved one, so a run on it is never a test of the human gate. `unblind` says so.
+
+**Read isolation (unproven).** The per-run settings copy adds the hidden folder and the source clone to `sandbox.filesystem.denyRead`, and `Read(//<path>/**)` deny rules to `permissions.deny`. The form mirrors how `settings.unattended.json` writes `denyWrite` (absolute paths). Whether claude honours them is **UNPROVEN**: the `//` form for an absolute path in a Read rule and `denyRead` itself come from documentation I could not check on a real run. For arm B the runner's own scripts are copied into the run folder (`run.sh`, `check.sh`, `unattended.md` and a changed settings file, with `template/` linked), because `run.sh` reads a fixed settings file next to itself. That keeps `capabilities/autonomous/` unedited. Do not treat the hidden tests as out of reach until a real run shows a read being refused.
+
+**Grading.** The final project folder is copied to a scratch folder, its own `tests/` is removed, the hidden tests are copied in, and `cargo test --offline -- --include-ignored` runs (the tests ignore all but one test by default). The result is `pass`, `fail` or `not graded` (no `cargo`). The hidden tests are never copied into the builder folder. Grading runs the builder's code outside the sandbox, with only a short environment, so use a throwaway machine.
+
+**Recorded per run:** cost, turns and wall seconds, the outcome, the graded result, the runner exit code (0, 2, 3, 4, 5 or 6 for arm B) and `rules_fired`. For arm B, `rules_fired` holds only what the run report states: `run.sh:<outcome>` and the stop code. It does not yet say which reviewer or hook fired. A run that `run.sh` refused is recorded with cost 0, because claude never started.
+
+**This depends on `capabilities/autonomous/`, which is unproven until BC's real RustTest run.** A failed arm B run may be the runner's fault and not Armature's. That is why the runner exit code and outcome are recorded on every arm B run, so results can be read either way. Nothing here has run against a real claude, a real clone or a real `cargo`. The tests use fakes.
+
 ## Tests
 
 ```
@@ -93,6 +119,7 @@ bash tests/benchmark_evals_test.sh
 bash tests/benchmark_hidden_test.sh
 bash tests/benchmark_prepare_test.sh
 bash tests/benchmark_bookkeeping_test.sh
+bash tests/benchmark_pilot_test.sh
 ```
 
 They build fake exercises in a temporary folder. Nothing is copied from Aider or Exercism, and no real `claude` is called.

@@ -2,7 +2,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 manifest="$HERE/tasks.txt"; ceiling=10; rate=1.51; seed=""; dir=""; run=""; cost=""; turns=""; wall=""
-outcome=""; graded=""; rules=""; gate="n/a"; cjson=""; model="unknown"; tasks=()
+outcome=""; graded=""; rules=""; gate="n/a"; cjson=""; runner_exit="n/a"; model="unknown"; tasks=()
 CEILING_MAX=10
 
 die() { echo "refused: $1" >&2; exit 2; }
@@ -17,7 +17,7 @@ parse_opts() {
       --manifest) manifest="$2" ;; --ceiling-aud) ceiling="$2" ;; --rate) rate="$2" ;; --seed) seed="$2" ;;
       --dir) dir="$2" ;; --run) run="$2" ;; --cost) cost="$2" ;; --turns) turns="$2" ;; --wall) wall="$2" ;;
       --outcome) outcome="$2" ;; --graded) graded="$2" ;; --rules) rules="$2" ;; --gate) gate="$2" ;;
-      --claude-json) cjson="$2" ;; --model) model="$2" ;;
+      --claude-json) cjson="$2" ;; --runner-exit) runner_exit="$2" ;; --model) model="$2" ;;
       *) die "unknown option $1" ;;
     esac
     shift 2
@@ -94,11 +94,12 @@ cmd_record() {
   word "$outcome" || die "--outcome is missing or has odd characters"
   word "$graded" || die "--graded is missing or has odd characters"
   word "$gate" || die "--gate has odd characters"
+  word "$runner_exit" || die "--runner-exit has odd characters"
   [[ -z "$rules" || "$rules" =~ ^[A-Za-z0-9._:,\ -]+$ ]] || die "--rules has odd characters"
   jq -nc --arg run "$run" --arg task "$task" --arg cost "$cost" --arg turns "$turns" --argjson wall "$wall" \
-    --arg outcome "$outcome" --arg graded "$graded" --arg rules "$rules" --arg gate "$gate" \
+    --arg outcome "$outcome" --arg graded "$graded" --arg rules "$rules" --arg gate "$gate" --arg rexit "$runner_exit" \
     '{run:$run, task:$task, cost_usd:(try ($cost|tonumber) catch "unknown"), turns:(try ($turns|tonumber) catch "unknown"),
-      wall_secs:$wall, outcome:$outcome, graded:$graded, rules_fired:($rules|split(",")|map(select(length>0))), gate:$gate}' \
+      wall_secs:$wall, outcome:$outcome, graded:$graded, rules_fired:($rules|split(",")|map(select(length>0))), gate:$gate, runner_exit:(try ($rexit|tonumber) catch $rexit)}' \
     >> "$dir/results.jsonl"
   echo "recorded $run"
 }

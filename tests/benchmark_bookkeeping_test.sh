@@ -62,6 +62,10 @@ check "  ...for both cost and turns" bash -c 'jq -e "select(.run == \"r04\") | .
 check "unreadable claude JSON gives unknown, never an invented figure" rc_is 0 rec --run r05 --claude-json "$W/c3.json" --wall 5 --outcome CLAUDE-ERROR --graded "not graded"
 check "  ...for both cost and turns" bash -c 'jq -e "select(.run == \"r05\") | .cost_usd == \"unknown\" and .turns == \"unknown\"" "$1/results.jsonl" >/dev/null' _ "$D"
 
+check "record keeps the runner exit code as a number, and n/a by default" bash -c 'jq -e "select(.run == \"r01\") | .runner_exit == \"n/a\"" "$1/results.jsonl" >/dev/null' _ "$D"
+check "record stores --runner-exit as a number" rc_is 0 rec --run r06 --cost 0.1 --turns 1 --wall 1 --outcome STOP --graded fail --runner-exit 3
+check "  ...in the results line" bash -c 'jq -e "select(.run == \"r06\") | .runner_exit == 3" "$1/results.jsonl" >/dev/null' _ "$D"
+check "report leaves the runner exit code out" bash -c 'bash "$1" report --dir "$2" | grep -qiE "exit|runner"; [ $? = 1 ]' _ "$BK" "$D"
 B2="--ceiling-aud 10 --rate 1.51"
 fresh() { rm -rf "$D"; bk shuffle $M --seed 7 --dir "$D" >/dev/null; }
 budget() { bk check-budget $M $B2 --dir "$D"; }
