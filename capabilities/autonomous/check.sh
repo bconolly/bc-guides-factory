@@ -52,7 +52,7 @@ SKIP='#!?\[[[:space:]]*ignore\b|cfg_attr[[:space:]]*\([^)]*ignore|#!?\[[[:space:
 # Test-framework modifiers, matched case-sensitively so ordinary code like args.skip(1) or Items.skip(2) is not flagged.
 SKIPJS='\b(describe|it|test|context|suite)(\.(concurrent|sequential|parallel|serial|describe|each|only|skip))*\.(skip|only|skipIf|runIf|todo|fails)\b'
 SHOULD_PANIC='^[[:space:]]*#\[[^]]*should_panic'
-TESTMARK='^[[:space:]]*#\[([A-Za-z_]+::)*test\b'
+TESTMARK='^[[:space:]]*#\[(([A-Za-z_]+::)*([a-z_]*_)?test(_case)?\b|rstest\b)'
 MARK='^[[:space:]]*(#\[([A-Za-z_]+::)*test\b|#\[cfg\(test\)\]|(it|test)\()'
 ASSERT='\b(assert[A-Za-z_]*!?|expect|assertEquals|assertThat)\('
 PROTECTED='(^|/)\.claude/|(^|/)CLAUDE(\.local)?\.md$|(^|/)\.mcp\.json$|(^|/)\.gitmodules$|^docs/plan/(APPROVED|plan\.md)$|^\.github/workflows/|(^|/)rust-toolchain(\.toml)?$|(^|/)\.gitattributes$'
@@ -65,7 +65,7 @@ while IFS= read -r -d '' st && IFS= read -r -d '' path; do changed+=("$st:$path"
 count() { grep -cE -- "$1" || true; }
 
 check_tests() {
-  local e st path bad="" add rem body added removed
+  local e st path bad="" add rem body added removed jsadded
   for e in ${changed[@]+"${changed[@]}"}; do
     st=${e%%:*}; path=${e#*:}
     [[ "$path" =~ $TESTPATH ]] || continue
@@ -78,7 +78,9 @@ check_tests() {
   done
   body=$(gd -U0 "$base" "$head" -- . ':(exclude)docs' ':(exclude)*.md')
   added=$(grep -E '^\+[^+]' <<<"$body" | sed 's/^+//'); removed=$(grep -E '^-[^-]' <<<"$body" | sed 's/^-//')
-  { grep -qiE -- "$SKIP" <<<"$added" || grep -qE -- "$SKIPJS" <<<"$added"; } && bad="$bad skip-marker-added"
+  # Framework modifiers are looked for only in JavaScript and TypeScript files, so Rust like it.skip(1) is not flagged.
+  jsadded=$(gd -U0 "$base" "$head" -- '*.js' '*.jsx' '*.ts' '*.tsx' '*.mjs' '*.cjs' | grep -E '^\+[^+]' | sed 's/^+//')
+  { grep -qiE -- "$SKIP" <<<"$added" || grep -qE -- "$SKIPJS" <<<"$jsadded"; } && bad="$bad skip-marker-added"
   [ "$(count "$MARK" <<<"$removed")" -le "$(count "$MARK" <<<"$added")" ] || bad="$bad test-markers-lost"
   [ "$(count "$ASSERT" <<<"$removed")" -le "$(count "$ASSERT" <<<"$added")" ] || bad="$bad assertions-lost"
   # should_panic may only come with a new test: its net additions may not exceed the net #[test] attributes added (a count, not a pairing).

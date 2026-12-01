@@ -191,6 +191,12 @@ for line in 'pytest.skip("flaky")' 'this.skip();' 'test.concurrent.skip("x", () 
 done
 mk 710; printf 'fn s() { let _ = v.iter().skip(1).count(); let _ = a.only(2); }\n' >> "$P/src/a.rs"; printf 'this.skip(1); context.args.skip(1); Test.Items.skip(2); it.next.skip(3);\n' > "$P/src/lex.ts"; good; run
 check ".iter().skip(1), a plain .only(2), this.skip(1), context.args.skip(1) and Items.skip(2) pass tests-unchanged" passed tests-unchanged
+mk 715; printf 'fn s(mut it: std::str::Chars) -> usize { it.skip(1).count() + context.skip(2) + test.only(1) }\n' >> "$P/src/a.rs"; good; run
+check "Rust it.skip(1), context.skip(2) and test.only(1) in a .rs file pass tests-unchanged" passed tests-unchanged
+mk 716; printf 'it.skip("x", () => {})\n' > "$P/src/x.test.ts"; good; run
+check "it.skip in a .ts file still fails tests-unchanged" failed tests-unchanged
+mk 717; printf '#[wasm_bindgen_test]\n#[should_panic]\nfn w() {}\n' >> "$P/src/a.rs"; good; run
+check "#[should_panic] on a new #[wasm_bindgen_test] passes tests-unchanged" passed tests-unchanged
 mk 713; sed -i 's/^#\[test\]$/#[test]\n#[should_panic]/' "$P/src/a.rs"; printf '#[cfg(test)]\nuse x;\n' >> "$P/src/a.rs"; good; run
 check "#[should_panic] on an existing test with only a #[cfg(test)] line added fails tests-unchanged" failed tests-unchanged
 mk 714; echo '// a comment about should_panic' >> "$P/src/a.rs"; good; run
