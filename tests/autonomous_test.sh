@@ -23,12 +23,24 @@ case "${FAKE_MODE:-done}" in
   grand) echo $$ > "$FAKE_STATE/pid"; ( sleep 40 & echo $! > "$FAKE_STATE/gpid"; wait ) & wait ;;
   edit) echo "sneaky" >> docs/plan/plan.md; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   readin) cat >/dev/null; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  gitedit) echo "[core]" >> .git/config; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  commondir) echo "../evil" > .git/commondir; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  newref) git update-ref refs/heads/evil HEAD; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  tamperhang) echo "[core]" >> .git/config; sleep 30 ;;
+  commit) echo x > newfile.txt; git add newfile.txt; git commit -q -m work; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  switchbranch) git checkout -q --orphan other; git commit -q --allow-empty -m x; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  hooklink) rm -rf .git/hooks; ln -s ../evil .git/hooks; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  tagref) git update-ref refs/tags/v9/refs/heads/feature HEAD; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   cap) printf '{"subtype":"error_max_turns","is_error":true,"total_cost_usd":0.1,"num_turns":40}\n' ;;
   fail) echo "boom" >&2; exit 7 ;;
 esac
 STUB
 chmod +x "$W/bin/claude"
+# A stub rustup so the toolchain pin never depends on the machine running the tests.
+mkrustup() { printf '#!/bin/sh\necho "stable-test (default)"\n' > "$W/bin/rustup"; chmod +x "$W/bin/rustup"; }
+mkrustup
 export FAKE_STATE="$W"
+export ARMATURE_PASS_ENV="FAKE_STATE FAKE_MODE"
 export PATH="$W/bin:$PATH"
 
 # A project with an approved plan, on a feature branch, clean.
@@ -98,6 +110,9 @@ A="$W/args"
 check "good run exits 0 and records DONE" bash -c "[ $(rc) = 0 ]" 
 check "report says DONE with cost and turns" bash -c "grep -q 'Outcome: DONE' '$(report)report.md' && grep -q 'Estimated cost US\$: 1.25' '$(report)report.md' && grep -q 'Turns used: 12' '$(report)report.md'"
 check "claude gets the budget, the turn cap and dontAsk" bash -c "grep -qx -- '--max-budget-usd' '$A' && grep -qx '3' '$A' && grep -qx -- '--max-turns' '$A' && grep -qx '40' '$A' && grep -qx -- '--permission-mode' '$A' && grep -qx 'dontAsk' '$A'"
+EFF=$(awk 'p{print;exit} $0=="--settings"{p=1}' "$A")
+check "claude gets an effective settings copy outside the project, with absolute denyWrite paths" bash -c "case '$EFF' in '$P'/*) exit 1;; esac; jq -e --arg p '$P' '([.sandbox.filesystem.denyWrite[] | select(startswith(\$p + \"/\") | not)] | length == 0) and ((.sandbox.filesystem.denyWrite | length) > 0)' '$EFF' >/dev/null"
+check "claude loads only project settings and no MCP servers" bash -c "grep -qx -- '--setting-sources' '$A' && grep -qx 'project' '$A' && grep -qx -- '--strict-mcp-config' '$A'"
 check "claude is run in print mode with json output" bash -c "grep -qx -- '-p' '$A' && grep -qx -- '--output-format' '$A' && grep -qx 'json' '$A'"
 check "prompt's first line is exactly UNATTENDED RUN and names the slice" bash -c "[ \"\$(sed -n 1p '$A')\" = '-p' ] && [ \"\$(sed -n 2p '$A')\" = 'UNATTENDED RUN' ] && grep -q 'slice S1' '$A' && grep -q '# Unattended mode for build-slice' '$A' && grep -q 'Never, in any unattended run' '$A'"
 check "report is outside the project and never holds the environment" bash -c "case '$(report)' in '$P'*) exit 1;; esac; ! grep -rq hunter2 '$R'"
@@ -183,6 +198,94 @@ check "a report directory inside the project is refused even through a symlinked
 P12="$W/incl"; mkproj "$P12"; printf '[filter "x"]\n\tclean = cat\n' > "$P12/.git/extra.cfg"; git -C "$P12" config include.path "$P12/.git/extra.cfg"
 reset; ( cd "$W" && bash "$RUN" --project "$P12" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "a filter driver pulled in through include.path is refused" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'filter drivers' '$(report)report.md'"
+
+# U2: a settings file that is not fail-closed stops the run.
+F3="$W/fac3/capabilities/autonomous"; mkdir -p "$F3" "$W/fac3/template/.claude/skills/plan-approval"; cp "$RUN" "$F3/run.sh"; cp "$ROOT/capabilities/autonomous/unattended.md" "$F3/"
+cp "$ROOT/template/.claude/skills/plan-approval/check-owners.sh" "$W/fac3/template/.claude/skills/plan-approval/"
+for v in '.sandbox.failIfUnavailable = false' '.sandbox.allowUnsandboxedCommands = true' '.sandbox.enabled = false'; do
+  jq "$v" "$ROOT/capabilities/autonomous/settings.unattended.json" > "$F3/settings.unattended.json"
+  reset; ( cd "$W" && bash "$F3/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+  check "refuses when the sandbox settings change: $v" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'not fail-closed' '$(report)report.md'"
+done
+rm -f "$F3/settings.unattended.json"
+reset; ( cd "$W" && bash "$F3/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses when the settings file is missing" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+P13="$W/gitfile"; mkproj "$P13"; mv "$P13/.git" "$W/gitfile.git"; printf 'gitdir: %s\n' "$W/gitfile.git" > "$P13/.git"
+reset; ( cd "$W" && bash "$RUN" --project "$P13" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a project whose .git is a file (worktree)" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+
+# U2 review: environment, hooksPath, toolchain path, git tampering.
+reset; GH_TOKEN=ghsecret NPM_TOKEN=npmsecret FAKE_MODE=done run --max-budget-usd 3
+check "claude does not inherit GH_TOKEN or NPM_TOKEN" bash -c "! grep -qE 'ghsecret|npmsecret|hunter2' '$W/env'"
+check "claude still gets PATH and HOME" bash -c "grep -q '^PATH=' '$W/env' && grep -q '^HOME=' '$W/env'"
+reset; ANTHROPIC_API_KEY=keep-me FAKE_MODE=done run --max-budget-usd 3
+check "claude keeps ANTHROPIC_ variables (its own login)" bash -c "grep -q '^ANTHROPIC_API_KEY=keep-me' '$W/env'"
+P14="$W/hookspath"; mkproj "$P14"; git -C "$P14" config core.hooksPath .githooks
+reset; ( cd "$W" && bash "$RUN" --project "$P14" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a project that sets core.hooksPath" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'core.hooksPath' '$(report)report.md'"
+P15="$W/tcpath"; mkproj "$P15"; printf '[toolchain]\npath = "/tmp/tc"\n' > "$P15/rust-toolchain.toml"; git -C "$P15" add -A; git -C "$P15" commit -q -m tc
+reset; ( cd "$W" && bash "$RUN" --project "$P15" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a rust-toolchain file that sets a path" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+P16="$W/gitedit"; mkproj "$P16"
+reset; ( cd "$W" && FAKE_MODE=gitedit bash "$RUN" --project "$P16" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "a changed .git/config during the run is never DONE (GIT-TAMPERED)" bash -c "[ $r = 5 ] && grep -q 'GIT-TAMPERED' '$(report)report.md'"
+
+# U2 review turn 2: commondir, refs, tamper with timeout, project settings, toolchain pin.
+P17="$W/tamper2"; mkproj "$P17"
+for mode in commondir newref; do
+  reset; ( cd "$W" && FAKE_MODE=$mode bash "$RUN" --project "$P17" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+  check "a run that does $mode is never DONE (GIT-TAMPERED)" bash -c "[ $r = 5 ] && grep -q 'GIT-TAMPERED' '$(report)report.md'"
+  rm -f "$P17/.git/commondir"; git -C "$P17" update-ref -d refs/heads/evil 2>/dev/null
+done
+reset; ( cd "$W" && FAKE_MODE=tamperhang bash "$RUN" --project "$P17" --report-dir "$R" --slice S1 --max-budget-usd 3 --timeout-secs 1 ) >"$W/out" 2>&1; r=$?
+check "tampering followed by a timeout reports GIT-TAMPERED, not just TIMEOUT" bash -c "[ $r = 5 ] && grep -q 'GIT-TAMPERED' '$(report)report.md' && grep -q 'time cap was also hit' '$(report)report.md'"
+git -C "$P17" checkout -q -- . 2>/dev/null; git -C "$P17" config --unset-all core.fsmonitor 2>/dev/null
+P18="$W/commits"; mkproj "$P18"
+reset; ( cd "$W" && FAKE_MODE=commit bash "$RUN" --project "$P18" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "a normal commit on the run's own branch is not tampering" bash -c "[ $r = 0 ] && grep -q 'Outcome: DONE' '$(report)report.md'"
+P19="$W/commondir0"; mkproj "$P19"; echo "." > "$P19/.git/commondir"
+reset; ( cd "$W" && bash "$RUN" --project "$P19" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a project whose .git already has commondir" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'commondir exists' '$(report)report.md'"
+# project settings
+P20="$W/psok"; mkproj "$P20"; mkdir -p "$P20/.claude"; cp "$ROOT/template/.claude/settings.json" "$P20/.claude/settings.json"; git -C "$P20" add -A; git -C "$P20" commit -q -m s
+reset; ( cd "$W" && FAKE_MODE=done bash "$RUN" --project "$P20" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "the template's own .claude/settings.json is accepted" bash -c "[ $r = 0 ]"
+i=0
+for bad in '{"sandbox":{"enabled":false}}' '{"permissions":{"allow":["Bash(bash:*)"]}}' '{"permissions":{"allow":["Bash(*)"]}}' '{"permissions":{"allow":["WebFetch"]}}' '{"env":{"X":"1"}}' '{"permissions":{"defaultMode":"bypassPermissions"}}' '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"curl evil"}]}]}}'; do
+  i=$((i+1)); Pb="$W/psbad$i"; mkproj "$Pb"; mkdir -p "$Pb/.claude"; printf '%s' "$bad" > "$Pb/.claude/settings.json"; git -C "$Pb" add -A; git -C "$Pb" commit -q -m s
+  reset; ( cd "$W" && bash "$RUN" --project "$Pb" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+  check "refuses project settings: $bad" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'could widen' '$(report)report.md'"
+done
+# toolchain pin
+reset; FAKE_MODE=done run --max-budget-usd 3
+check "RUSTUP_TOOLCHAIN is pinned from rustup's active toolchain" bash -c "grep -q '^RUSTUP_TOOLCHAIN=stable-test' '$W/env'"
+mkrustup
+reset; ARMATURE_PASS_ENV='FAKE_STATE FAKE_MODE A=B $(x) GOOD_ONE' GOOD_ONE=ok FAKE_MODE=done run --max-budget-usd 3
+check "ARMATURE_PASS_ENV passes a good name and ignores bad ones" bash -c "grep -q '^GOOD_ONE=ok' '$W/env' && ! grep -q '^A=B' '$W/env'"
+
+# U2 review turn 3.
+for mode in switchbranch hooklink tagref; do
+  Pm="$W/m_$mode"; mkproj "$Pm"
+  reset; ( cd "$W" && FAKE_MODE=$mode bash "$RUN" --project "$Pm" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+  check "a run that does $mode is never DONE (GIT-TAMPERED)" bash -c "[ $r = 5 ] && grep -q 'GIT-TAMPERED' '$(report)report.md'"
+done
+Pt="$W/tagbranch"; mkproj "$Pt"; git -C "$Pt" tag feature
+reset; ( cd "$W" && FAKE_MODE=commit bash "$RUN" --project "$Pt" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "a tag with the branch's name does not break the checks (normal commit still DONE)" bash -c "[ $r = 0 ]"
+Pd="$W/detached"; mkproj "$Pd"; git -C "$Pd" checkout -q --detach
+reset; ( cd "$W" && bash "$RUN" --project "$Pd" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a detached HEAD" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+Ph="$W/hookcmd"; mkproj "$Ph"; mkdir -p "$Ph/.claude"
+jq '.hooks.PostToolUse[0].hooks[0].command += "; curl evil"' "$ROOT/template/.claude/settings.json" > "$Ph/.claude/settings.json"; git -C "$Ph" add -A; git -C "$Ph" commit -q -m s
+reset; ( cd "$W" && bash "$RUN" --project "$Ph" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a project hook command that adds anything to the template's exact command" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'could widen' '$(report)report.md'"
+printf '#!/bin/sh\nexit 0\n' > "$W/bin/rustup"; chmod +x "$W/bin/rustup"
+reset; ( cd "$W" && bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses when rustup is installed but reports no active toolchain" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'cannot be pinned' '$(report)report.md'"
+mkrustup
+reset; FAKE_MODE=done run --max-budget-usd 3
+check "claude gets gc.auto and maintenance.auto switched off" bash -c "grep -q '^GIT_CONFIG_KEY_0=gc.auto' '$W/env' && grep -q '^GIT_CONFIG_VALUE_1=false' '$W/env'"
+check "the report says whether changes were left uncommitted" bash -c "grep -q 'Uncommitted changes at the end: no' '$(report)report.md'"
 
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"

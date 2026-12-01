@@ -17,6 +17,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FACTORY_OWNERS="$HERE/../../template/.claude/skills/plan-approval/check-owners.sh"
 RULES="$HERE/unattended.md"
+SETTINGS="$HERE/settings.unattended.json"
 
 CEILING_USD=5      # US$. Under A$10 whenever one A$ buys more than US$0.50. The first run is capped here.
 MAX_TURNS_LIMIT=200
@@ -41,7 +42,7 @@ done
 start_epoch=$(date +%s); start_iso=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 outcome="REFUSED"; detail="not started"; code=2
 base=""; head=""; cost="unknown"; nturns="unknown"; claude_rc="n/a"; stopline=""
-proj_ok=""; rdir=""; out_file=""; err_file=""; wd=""; cpid=""; subtype="n/a"
+dirty_end=""; proj_ok=""; rdir=""; out_file=""; err_file=""; wd=""; cpid=""; subtype="n/a"
 
 # Every git call on the project ignores that project's own fsmonitor and hooks settings.
 g() { git -c core.fsmonitor=false -c core.hooksPath=/dev/null -C "$project" "$@"; }
@@ -69,6 +70,7 @@ write_report() {
     echo "- Agent stop line: $(clean "$stopline")"
     echo "- Base commit: ${base:-none}"
     echo "- Head commit: ${head:-none}"
+    echo "- Uncommitted changes at the end: ${dirty_end:-not checked}"
   } > "$rtmp" 2>/dev/null && mv -f -- "$rtmp" "$rdir/report.md" && echo "report: $rdir/report.md" || rm -f -- "$rtmp"
 }
 finish() {
@@ -116,10 +118,13 @@ awk -v b="$budget" -v c="$CEILING_USD" 'BEGIN{exit !(b>0 && b<=c)}' || refuse "-
 g rev-parse --git-dir >/dev/null 2>&1 || refuse "not a git repository"
 [ "$(cd "$(g rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && pwd -P)" = "$project" ] || refuse "--project must be the top of a git repository"
 proj_ok=1
+[ -d "$project/.git" ] && [ ! -L "$project/.git" ] || refuse ".git must be a real directory (git worktrees are not supported)"
 filt='^filter\..*\.(clean|smudge|process)$'
 { [ -z "$(g config --local --includes --get-regexp "$filt" 2>/dev/null)" ] && [ -z "$(g config --worktree --includes --get-regexp "$filt" 2>/dev/null)" ]; } || refuse "the project defines git filter drivers in its own .git/config"
-branch=$(g rev-parse --abbrev-ref HEAD 2>/dev/null)
+ref=$(g symbolic-ref -q HEAD 2>/dev/null) || refuse "HEAD is detached (run on a feature branch)"
+branch=${ref#refs/heads/}
 case "$branch" in main|master|HEAD) refuse "run on a feature branch, not $branch" ;; esac
+[ -z "$(g config --local core.hooksPath 2>/dev/null)" ] || refuse "the project sets core.hooksPath (hooks that run on the owner's own commit)"
 [ -z "$(g status --porcelain --untracked-files=normal --ignore-submodules=none 2>/dev/null)" ] || refuse "working tree is not clean"
 plan="$project/docs/plan/plan.md"; marker="$project/docs/plan/APPROVED"
 { [ -f "$marker" ] && [ ! -L "$marker" ] && [ -f "$plan" ] && [ ! -L "$plan" ]; } || refuse "no approved plan (docs/plan/APPROVED and plan.md must be regular files)"
@@ -133,8 +138,65 @@ grep -qiE '\[x\][[:space:]]*plan approved' "$plan" || refuse "plan.md does not t
 # The owner check and the rules come from this factory checkout, never from the project being run.
 [ -f "$FACTORY_OWNERS" ] || refuse "check-owners.sh is missing from the factory checkout"
 [ -f "$RULES" ] || refuse "unattended.md is missing from capabilities/autonomous"
+# The sandbox must fail closed: sandbox on, failIfUnavailable true, unsandboxed retries off.
+jq -e '.sandbox.enabled == true and .sandbox.failIfUnavailable == true and .sandbox.allowUnsandboxedCommands == false' "$SETTINGS" >/dev/null 2>&1 \
+  || refuse "settings.unattended.json is missing or the sandbox is not fail-closed (enabled, failIfUnavailable, allowUnsandboxedCommands false)"
 (cd "$project" && bash "$FACTORY_OWNERS" docs/plan/plan.md >/dev/null 2>&1) || refuse "a criterion has no owner (check-owners.sh)"
 base=$(g rev-parse HEAD)
+# The project's own .claude/settings.json is loaded with the run's settings, so it may not widen the fence.
+psj="$project/.claude/settings.json"
+TEMPLATE_SETTINGS="$HERE/../../template/.claude/settings.json"
+if [ -f "$psj" ]; then
+  [ -f "$TEMPLATE_SETTINGS" ] || refuse "the factory's template settings.json is missing"
+  jq -e --slurpfile t "$TEMPLATE_SETTINGS" '
+    ((keys - ["permissions","hooks","$schema","includeCoAuthoredBy","cleanupPeriodDays","model"]) | length == 0)
+    and ((.permissions // {}) | (keys - ["allow","deny","ask"]) | length == 0)
+    and ([(.permissions.allow // [])[] | select((startswith("Bash(") | not) or test("^Bash\\((bash|sh|zsh|env|xargs|eval|python3?|node|perl|ruby|curl|wget|ssh|scp|nc|sudo)[ :)*]") or . == "Bash(*)")] | length == 0)
+    and ([(.hooks // {})[][]?.hooks[]? | select(.type != "command" or ((.command // "") as $c | ([$t[0].hooks[][].hooks[].command] | index($c)) == null))] | length == 0)
+  ' "$psj" >/dev/null 2>&1 || refuse "the project's .claude/settings.json holds settings that could widen the unattended fence (sandbox, env, apiKeyHelper, statusLine, broad allow rules or hooks other than the template's exact commands)"
+fi
+# Rust only: a toolchain file with a path makes rustup run a binary the project chose, from an unsandboxed hook.
+for tc in rust-toolchain.toml rust-toolchain; do
+  [ ! -f "$project/$tc" ] || ! grep -qE '^[[:space:]]*path[[:space:]]*=' "$project/$tc" || refuse "$tc sets a toolchain path"
+done
+# What the sandbox must not change. Before and after the run this state is compared: .git/config, commondir,
+# config.worktree, objects/info, hooks, info and modules; any top-level name in .git other than the usual ones;
+# the checked-out ref; and every ref except the run's own branch.
+[ ! -e "$project/.git/commondir" ] || refuse ".git/commondir exists (git would read config and hooks from elsewhere)"
+git_state() {
+  (
+    cd "$project" || exit 1
+    ls -A .git | LC_ALL=C sort | grep -vxE 'HEAD|index|COMMIT_EDITMSG|ORIG_HEAD|FETCH_HEAD|logs|objects|refs|packed-refs|description|info|hooks|config|branches'
+    for p in config hooks info objects objects/info refs; do [ ! -L ".git/$p" ] || echo "link $p"; done
+    find .git/config .git/commondir .git/config.worktree .git/objects/info .git/hooks .git/info .git/modules .git/branches .git/shallow -type f 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do cksum "$f"; done
+    g symbolic-ref HEAD 2>/dev/null
+    g for-each-ref --format='%(refname) %(objectname)' 2>/dev/null | awk -v r="$ref" '$1 != r' | LC_ALL=C sort
+  ) | cksum
+}
+mkdir -p "$project/.git/hooks" "$project/.git/info" "$project/.git/objects/info"   # every denied path exists, so a symlink cannot replace it
+git_before=$(git_state)
+
+# claude gets a short allowlist of the environment, so tokens like GH_TOKEN or NPM_TOKEN stay out of the run.
+CLAUDE_ENV=()
+CLAUDE_ENV+=("GIT_CONFIG_COUNT=2" "GIT_CONFIG_KEY_0=gc.auto" "GIT_CONFIG_VALUE_0=0" "GIT_CONFIG_KEY_1=maintenance.auto" "GIT_CONFIG_VALUE_1=false")   # no background gc rewriting .git during the run
+for v in PATH HOME USER LOGNAME SHELL LANG TERM TMPDIR CARGO_HOME RUSTUP_HOME XDG_CONFIG_HOME XDG_DATA_HOME; do
+  [ -z "${!v-}" ] || CLAUDE_ENV+=("$v=${!v}")
+done
+while IFS= read -r v; do CLAUDE_ENV+=("$v=${!v}"); done < <(compgen -e | grep -E '^(ANTHROPIC_|CLAUDE_CODE_|LC_)')
+# The owner can pass more names, for example a proxy: ARMATURE_PASS_ENV="HTTPS_PROXY NO_PROXY".
+for v in ${ARMATURE_PASS_ENV:-}; do
+  [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v-}" ] && CLAUDE_ENV+=("$v=${!v}")
+done
+# Pin the Rust toolchain by environment, so no toolchain file written during the run (in any folder) can make the
+# unsandboxed format hook run a binary the project chose. RUSTUP_TOOLCHAIN beats every toolchain file.
+if command -v rustup >/dev/null 2>&1; then
+  tcname=$(cd "$project" && rustup show active-toolchain 2>/dev/null | awk 'NR==1{print $1}')
+  [ -n "$tcname" ] || refuse "rustup is installed but reports no active toolchain, so the toolchain cannot be pinned"
+  CLAUDE_ENV+=("RUSTUP_TOOLCHAIN=$tcname")
+fi
+# The settings sent to claude are a copy with the project's absolute paths in denyWrite, so no relative-path rule has to be guessed.
+EFFECTIVE="$rdir/settings.json"
+jq --arg p "$project" '.sandbox.filesystem.denyWrite |= map(if startswith("/") then . else ($p + "/" + .) end)' "$SETTINGS" > "$EFFECTIVE" 2>/dev/null || refuse "cannot build the effective settings"
 
 prompt="UNATTENDED RUN
 Run the build-slice skill for slice $slice of the approved plan, under these rules.
@@ -145,7 +207,7 @@ err_file=$(mktemp) || refuse "cannot create a temp file"
 
 outcome="INTERRUPTED"; detail="claude was started and the runner did not finish"; code=6
 set -m
-( cd "$project" && exec env -u AUTONOMOUS_REPORT_DIR claude -p "$prompt" --permission-mode dontAsk --max-turns "$turns" --max-budget-usd "$budget" --output-format json ) </dev/null >"$out_file" 2>"$err_file" &
+( cd "$project" && exec env -i "${CLAUDE_ENV[@]}" claude -p "$prompt" --permission-mode dontAsk --settings "$EFFECTIVE" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' --max-turns "$turns" --max-budget-usd "$budget" --output-format json ) </dev/null >"$out_file" 2>"$err_file" &
 cpid=$!
 ( sleep "$timeout_secs"; touch "$rdir/.timeout"; kill -TERM -- "-$cpid" 2>/dev/null; sleep 3; kill -KILL -- "-$cpid" 2>/dev/null ) >/dev/null 2>&1 &
 wd=$!
@@ -155,6 +217,12 @@ kill -TERM -- "-$wd" 2>/dev/null; kill "$wd" 2>/dev/null; wd=""
 kill -KILL -- "-$cpid" 2>/dev/null   # leftovers of claude, if any
 head=$(g rev-parse HEAD 2>/dev/null || true)
 
+git_after=$(git_state)
+if [ -n "$(g status --porcelain --untracked-files=normal 2>/dev/null)" ]; then dirty_end="yes (staged or loose changes would go into the next commit)"; else dirty_end="no"; fi
+anc_ok=1; g merge-base --is-ancestor "$base" HEAD 2>/dev/null || anc_ok=""
+if [ "$git_after" != "$git_before" ] || [ -z "$anc_ok" ]; then
+  outcome="GIT-TAMPERED"; detail=".git state or refs changed during the run, so not done"; [ ! -f "$rdir/.timeout" ] || detail="$detail (the time cap was also hit)"; code=5; exit 5
+fi
 if [ -f "$rdir/.timeout" ]; then
   rm -f -- "$rdir/.timeout"; outcome="TIMEOUT"; detail="time cap of ${timeout_secs}s reached"; code=4; exit 4
 fi

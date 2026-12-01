@@ -1,0 +1,85 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "network": {
+      "allowedDomains": []
+    },
+    "filesystem": {
+      "denyWrite": [
+        ".git/config",
+        ".git/hooks",
+        ".git/info",
+        ".git/modules",
+        ".gitattributes",
+        ".claude",
+        "CLAUDE.md",
+        ".mcp.json",
+        "docs/plan/APPROVED",
+        "rust-toolchain.toml",
+        "rust-toolchain",
+        ".git/commondir",
+        ".git/config.worktree",
+        ".git/objects/info"
+      ]
+    }
+  },
+  "permissions": {
+    "allow": [
+      "Edit(./**)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git hash-object:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(cargo test:*)",
+      "Bash(cargo nextest:*)",
+      "Bash(cargo fmt:*)",
+      "Bash(cargo clippy:*)",
+      "Bash(cargo check:*)",
+      "Bash(cargo build:*)",
+      "Bash(npm test:*)",
+      "Bash(npm run test:*)",
+      "Bash(npm run lint:*)",
+      "Bash(npm run build:*)"
+    ],
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(git merge:*)",
+      "Bash(git rebase:*)",
+      "Bash(git config:*)",
+      "Bash(git -c:*)",
+      "Bash(git --git-dir:*)",
+      "Bash(git --work-tree:*)",
+      "Bash(gh:*)",
+      "Bash(claude:*)",
+      "Bash(setsid:*)",
+      "Bash(nohup:*)",
+      "Bash(disown:*)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(ssh:*)",
+      "Bash(sudo:*)",
+      "Edit(docs/plan/APPROVED)",
+      "Edit(.git/**)",
+      "Edit(.gitattributes)",
+      "Edit(.claude/**)",
+      "Edit(CLAUDE.md)",
+      "Edit(.mcp.json)",
+      "Bash(git add -f:*)",
+      "Bash(git add --force:*)",
+      "Bash(git commit --no-verify:*)",
+      "Bash(git commit -n:*)",
+      "Edit(rust-toolchain.toml)",
+      "Edit(rust-toolchain)",
+      "WebFetch",
+      "WebSearch",
+      "mcp__*"
+    ]
+  }
+}

@@ -10,7 +10,7 @@ An optional add-on for one run shape: the owner approves the plan (gate 1), the 
 |---|---|
 | `unattended.md` | Rules for an unattended run (U0b, PR 71). The runner sends them in the prompt, so nothing is installed into a project and `install.sh --upgrade` never touches them. The only change under `template/` is a one-line pointer in `build-slice` |
 | `run.sh` | Runner: refuses to start unless the plan is approved and unchanged, sets the three caps, writes a report on every exit (U1) |
-| Sandbox settings and the `dontAsk` Bash allowlist | Not built yet (U2) |
+| `settings.unattended.json` | Sandbox settings and the `dontAsk` Bash allowlist, passed to claude with `--settings` (U2). The runner refuses unless the sandbox is fail-closed |
 | End-of-run checker | Not built yet (U3) |
 
 ## Run it
@@ -42,13 +42,33 @@ The runner refuses (exit 2) when: `claude` or `jq` is missing, a cap is invalid,
 
 `report.md` is written under `~/.armature-autonomous/runs/<project>-<time>-<pid>/` (override with `--report-dir`), outside the project so the agent cannot edit it. It holds the outcome, caps, estimated cost and turns, the claude exit status, the agent's last line (reduced to plain characters), and the base and head commits. Cost and turn figures come from the `total_cost_usd` and `num_turns` fields of the JSON output. Those field names are not yet confirmed on a real run, and the report says `unknown` when they are missing.
 
+## Sandbox and allowlist (`settings.unattended.json`)
+
+The runner starts `claude -p --permission-mode dontAsk` with a per-run copy of this file in the report folder, outside the project. In `dontAsk` mode anything not allowed is denied, so the allowlist is the fence.
+
+- **Sandbox:** on, `failIfUnavailable: true` (claude exits at startup if the sandbox cannot start, instead of running unsandboxed), `allowUnsandboxedCommands: false`, and an empty network allowlist. A first `cargo build` or `npm install` that needs crates.io or the npm registry will therefore fail: fetch dependencies before the run, or add the registry domains to `sandbox.network.allowedDomains` in your own copy of the file.
+- **Where the sandbox may not write:** `.git/config`, `.git/commondir`, `.git/config.worktree`, `.git/objects/info`, `.git/hooks`, `.git/info`, `.git/modules`, `.gitattributes`, `.claude`, `CLAUDE.md`, `.mcp.json`, `docs/plan/APPROVED`, `rust-toolchain.toml` and `rust-toolchain`. The runner writes these as absolute paths under your project in the per-run copy, because how relative paths resolve for a settings file in another folder is not documented. `.git` as a whole is not denied, because `git add` and `git commit` have to write the index and objects.
+- **File tools and hooks run outside the sandbox.** `Edit` deny rules cover the same paths (`Edit(./**)` is allowed, Write follows the Edit rules). The project's `format.sh` hook also runs outside the sandbox after each Rust edit, so the runner refuses a root `rust-toolchain` file with a `path`, write-protects the root toolchain files, and pins `RUSTUP_TOOLCHAIN` from `rustup show active-toolchain` for the run (refusing to start if rustup is installed but reports none) (the variable beats a toolchain file in any folder, so a file written into a subfolder cannot make rustup run a planted binary).
+- **Bash allowlist:** git read commands, `git add` and `git commit`, and the test and lint commands `cargo test`, `nextest`, `fmt`, `clippy`, `check`, `build` and `npm test`, `npm run test`, `lint`, `build`. **These are defaults. Put your project's own test and lint commands in the project's `.claude/settings.json` allow list**, because lists from several settings files combine. Every command you add runs code from your project.
+- **Denied on top:** `git push`, `merge`, `rebase`, `config`, `-c`, `--git-dir`, `--work-tree`, forced adds, `--no-verify` commits, `gh`, `claude`, `setsid`, `nohup`, `disown`, `curl`, `wget`, `ssh`, `sudo`, and the WebFetch, WebSearch and MCP tools, which run outside the sandbox. Deny rules win over allow rules. A compound command must match the allowlist for every part.
+- **Settings sources and MCP:** claude is started with `--setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}'`, so your user and local settings (and any broad allow rules in them) and your MCP servers do not apply. **These two flags come from a doc summary I could not verify.** If a claude version rejects them, claude exits with an error and the run is reported as CLAUDE-ERROR, so it fails closed.
+- **Environment:** claude gets only PATH, HOME, USER, LOGNAME, SHELL, LANG, TERM, TMPDIR, CARGO_HOME, RUSTUP_HOME, XDG_CONFIG_HOME, XDG_DATA_HOME and the `ANTHROPIC_*`, `CLAUDE_CODE_*` and `LC_*` variables. To pass more (a proxy, say), set `ARMATURE_PASS_ENV="HTTPS_PROXY NO_PROXY"`. Tokens such as `GH_TOKEN` and `NPM_TOKEN` stay out of the run.
+- **Git:** the runner refuses `core.hooksPath`, git filter drivers and an existing `.git/commondir`. Before and after the run it compares `.git/config`, `commondir`, `config.worktree`, `objects/info`, `hooks`, `info`, `modules`, any unusual top-level name in `.git`, the checked-out ref and every ref except the run's own branch, and it requires the start commit to be an ancestor of the end commit. Symlinks in place of `hooks`, `info`, `objects` and similar are caught, and the denied folders are created before the run so they exist to be protected. Any difference ends the run as `GIT-TAMPERED` (exit 5), even when the time cap was also hit. Background `gc` and maintenance are switched off for the run. The report also says whether uncommitted changes were left, since staged work would go into your next commit. A process that detaches from claude's process group could outlive the run, so check for leftovers before gate 2.
+- **The project's own `.claude/settings.json`** is loaded with the run's settings. The runner refuses it if it holds anything beyond `permissions` allow, deny and ask lists and hooks, if an allow rule is not a `Bash(...)` rule or starts a shell, interpreter or network tool, or if a hook is not exactly one of the template's own commands (read from this checkout's `template/.claude/settings.json`). `statusLine` is refused.
+- **Deny rules match by prefix**, so `git add -A --force` is not caught by `Bash(git add -f:*)`. They are best-effort. The sandbox, not these rules, limits what a commit hook can do during the run.
+
+**Reads are not limited.** Sandboxed build scripts can read files in your home folder, such as `~/.config/gh` or `~/.ssh`, and the `ANTHROPIC_*` variables. With no network the only way out is a commit you later push, so read the whole diff at gate 2, and check `.github/` files, which run in CI with your repository secrets once pushed.
+
+**Unproven (from the docs, not from a real run):** whether denying a path that does not exist yet (such as `.git/commondir`) stops a sandboxed command creating it (the runner's before and after comparison is the backstop), whether `Edit(./**)` is read as the project folder, whether the absolute `denyWrite` paths match, whether `dontAsk` allows `Edit` with that rule, whether a sandboxed `git commit` succeeds, and whether Edit rules follow symlinks. The docs name no example of `dontAsk` with `Edit` allowed. The first real run on a throwaway project shows this. A build script (`cargo build`, `npm test`) runs code, so the sandbox is the real limit there, not the allowlist.
+
+**Deviations to confirm:** nothing was added to `template/.claude/settings.json` (the scope said "off by default in the template"), because BC chose to keep add-on files separate. The agent cannot push or run `gh`, so opening the pull request is not part of this runner: the owner opens it, or a later task (U4) does.
+
 ## Checks the runner makes on itself
 
 - The owner check and the rules come from this factory checkout, never from the project, so a project script cannot skip them.
 - Every git call ignores the project's own `core.fsmonitor` and hook settings, and hashes the plan with `--no-filters`.
 - The plan is hashed again after the run. If it changed, the run is never DONE (exit 5, `PLAN-CHANGED`).
-- claude does not inherit `AUTONOMOUS_REPORT_DIR`. The runner is stopped cleanly by Ctrl-C, SIGTERM or SIGHUP, which kill the whole claude process group.
-- Not covered until U2: other environment variables are still inherited, and `.git/` and `.gitattributes` are not protected from the agent.
+- The runner is stopped cleanly by Ctrl-C, SIGTERM or SIGHUP, which kill the whole claude process group.
 
 ## Gate 2
 
