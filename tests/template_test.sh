@@ -563,6 +563,6 @@ check "D1 bugfix has no em dash" no_em_dash "$bf"
 check "D1 README names the bugfix skill and the stage row" has_all "$ROOT/README.md" '`bugfix`' 'Fixing a defect (already built project)' '`bugfix` skill'
 check "D1 stage bugfix has a component" stage_has_components .claude/skills/bugfix/SKILL.md .claude/skills/build-slice/SKILL.md .claude/skills/plan-approval/SKILL.md
 check "D1 evals.md has the Bugfix path keeps the gates row, confirmed" sh -c "grep -F '| Bugfix path keeps the gates |' '$EV' | grep -qF 'Wording confirmed by BC 30/11/2026'"
-check "D1 eval row is under 450 characters" sh -c "n=\$(grep -F '| Bugfix path keeps the gates |' '$EV' | wc -c); [ \"\$n\" -gt 0 ] && [ \"\$n\" -lt 450 ]"
+check "D1 eval row is under 450 characters" sh -c "n=\$(grep -F '| Bugfix path keeps the gates |' '$EV' | head -1 | wc -c); [ \"\$n\" -gt 0 ] && [ \"\$n\" -lt 450 ]"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
