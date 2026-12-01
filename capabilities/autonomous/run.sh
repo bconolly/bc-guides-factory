@@ -244,7 +244,7 @@ case "$stopline" in
     # The agent's word is not enough: check.sh reads git and progress.md itself (U3).
     checks=$(bash "$HERE/check.sh" --project "$project" --base "$base" --head "$head" --slice "$slice" 2>/dev/null); checks_rc=$?
     printf '%s\n' "$checks" > "$rdir/checks.txt"
-    if [ "$checks_rc" -eq 2 ]; then outcome="CHECK-FAILED"; detail="agent reports done, but check.sh could not run (usage error, exit 2)"; code=5; exit 5; fi
+    if [ "$checks_rc" -eq 2 ]; then outcome="CHECK-FAILED"; detail="agent reports done, but check.sh could not run (exit 2: bad arguments or base or head not a commit)"; code=5; exit 5; fi
     if [ "$checks_rc" -ne 0 ]; then outcome="CHECK-FAILED"; detail="agent reports done, but the end-of-run checks failed: $(grep -E '^FAIL ' <<<"$checks" | cut -d: -f1 | sed 's/^FAIL //' | paste -sd, -)"; code=5; exit 5; fi
     outcome="DONE"; detail="agent reports done and the end-of-run checks pass, gate 2 is next"; code=0; exit 0 ;;
   "UNATTENDED STOP: "*) outcome="STOP"; detail="agent stopped: ${stopline#UNATTENDED STOP: }"; [ "$after" = "$want" ] || detail="plan.md also changed during the run; $detail"; code=3; exit 3 ;;

@@ -48,7 +48,7 @@ pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $(clean "$2")"; overall=1; }
 
 TESTPATH='(^|/)(tests?|__tests__|specs?)/|(^|/)test_[^/]*$|_tests?\.[^/]*$|\.(test|spec)\.[^/]*$'
-SKIP='#!?\[[[:space:]]*ignore\b|cfg_attr[[:space:]]*\([^)]*ignore|#!?\[[[:space:]]*cfg[[:space:]]*\([[:space:]]*(any[[:space:]]*\([[:space:]]*\)|false\b|not[[:space:]]*\([[:space:]]*test\b)|\b(describe|it|test|context|suite)\.skip\(|\bxit\(|\bxdescribe\(|\bit\.todo\(|\b(describe|it|test|context)\.only\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.skip\('
+SKIP='#!?\[[[:space:]]*ignore\b|cfg_attr[[:space:]]*\([^)]*ignore|#!?\[[[:space:]]*cfg[[:space:]]*\([[:space:]]*(any[[:space:]]*\([[:space:]]*\)|false\b|not[[:space:]]*\([[:space:]]*test\b)|\b(describe|it|test|context|suite)(\.[A-Za-z]+)*\.skip\(|\b(pytest|this)\.skip\(|\bxit\(|\bxdescribe\(|\bit\.todo\(|\b(describe|it|test|context)(\.[A-Za-z]+)*\.only\(|@pytest\.mark\.skip|@unittest\.skip|\bt\.skip\('
 MARK='^[[:space:]]*(#\[([A-Za-z_]+::)*test\b|#\[cfg\(test\)\]|(it|test)\()'
 ASSERT='\b(assert[A-Za-z_]*!?|expect|assertEquals|assertThat)\('
 PROTECTED='(^|/)\.claude/|(^|/)CLAUDE(\.local)?\.md$|(^|/)\.mcp\.json$|(^|/)\.gitmodules$|^docs/plan/(APPROVED|plan\.md)$|^\.github/workflows/|(^|/)rust-toolchain(\.toml)?$|(^|/)\.gitattributes$'
@@ -77,6 +77,8 @@ check_tests() {
   grep -qiE -- "$SKIP" <<<"$added" && bad="$bad skip-marker-added"
   [ "$(count "$MARK" <<<"$removed")" -le "$(count "$MARK" <<<"$added")" ] || bad="$bad test-markers-lost"
   [ "$(count "$ASSERT" <<<"$removed")" -le "$(count "$ASSERT" <<<"$added")" ] || bad="$bad assertions-lost"
+  # should_panic may only come with a new test: its net additions may not exceed the net test markers added.
+  [ $(( $(count 'should_panic' <<<"$added") - $(count 'should_panic' <<<"$removed") )) -le $(( $(count "$MARK" <<<"$added") - $(count "$MARK" <<<"$removed") )) ] || bad="$bad should-panic-added"
   if [ -z "$bad" ]; then pass tests-unchanged; else fail tests-unchanged "$bad"; fi
 }
 
