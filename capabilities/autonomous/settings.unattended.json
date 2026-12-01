@@ -8,12 +8,17 @@
     },
     "filesystem": {
       "denyWrite": [
-        ".git",
+        ".git/config",
+        ".git/hooks",
+        ".git/info",
+        ".git/modules",
         ".gitattributes",
         ".claude",
         "CLAUDE.md",
         ".mcp.json",
-        "docs/plan/APPROVED"
+        "docs/plan/APPROVED",
+        "rust-toolchain.toml",
+        "rust-toolchain"
       ]
     }
   },
@@ -62,7 +67,16 @@
       "Edit(.gitattributes)",
       "Edit(.claude/**)",
       "Edit(CLAUDE.md)",
-      "Edit(.mcp.json)"
+      "Edit(.mcp.json)",
+      "Bash(git add -f:*)",
+      "Bash(git add --force:*)",
+      "Bash(git commit --no-verify:*)",
+      "Bash(git commit -n:*)",
+      "Edit(rust-toolchain.toml)",
+      "Edit(rust-toolchain)",
+      "WebFetch",
+      "WebSearch",
+      "mcp__*"
     ]
   }
 }

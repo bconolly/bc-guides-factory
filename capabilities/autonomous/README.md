@@ -44,23 +44,27 @@ The runner refuses (exit 2) when: `claude` or `jq` is missing, a cap is invalid,
 
 ## Sandbox and allowlist (`settings.unattended.json`)
 
-The runner starts `claude -p --permission-mode dontAsk --settings settings.unattended.json`. In `dontAsk` mode anything not allowed is denied, so the allowlist is the fence.
+The runner starts `claude -p --permission-mode dontAsk` with a per-run copy of this file in the report folder, outside the project. In `dontAsk` mode anything not allowed is denied, so the allowlist is the fence.
 
-- **Sandbox:** on, `failIfUnavailable: true` (claude exits at startup if the sandbox cannot start, instead of running unsandboxed), `allowUnsandboxedCommands: false`, and an empty network allowlist. `denyWrite` lists `.git`, `.gitattributes`, `.claude`, `CLAUDE.md`, `.mcp.json` and `docs/plan/APPROVED`. The sandbox covers shell commands only. File tools and hooks run outside it, so `Edit` rules deny the same paths.
-- **Edit and Write:** `Edit(./**)` is allowed (Write follows the Edit rules). Without it `dontAsk` refuses every write.
-- **Bash allowlist:** git read commands, `git add` and `git commit`, and these test and lint commands: `cargo test`, `nextest`, `fmt`, `clippy`, `check`, `build`, and `npm test`, `npm run test`, `lint`, `build`. **These are defaults. Put your project's own test and lint commands in the project's `.claude/settings.json` allow list**, because lists from several settings files combine. Add only commands you would run yourself.
-- **Denied on top:** `git push`, `merge`, `rebase`, `config`, `-c`, `--git-dir`, `--work-tree`, `gh`, `claude`, `setsid`, `nohup`, `disown`, `curl`, `wget`, `ssh`, `sudo`. Deny rules win over allow rules.
-- A compound command must match the allowlist for every part, so `git status && curl ...` is denied.
+- **Sandbox:** on, `failIfUnavailable: true` (claude exits at startup if the sandbox cannot start, instead of running unsandboxed), `allowUnsandboxedCommands: false`, and an empty network allowlist. A first `cargo build` or `npm install` that needs crates.io or the npm registry will therefore fail: fetch dependencies before the run, or add the registry domains to `sandbox.network.allowedDomains` in your own copy of the file.
+- **Where the sandbox may not write:** `.git/config`, `.git/hooks`, `.git/info`, `.git/modules`, `.gitattributes`, `.claude`, `CLAUDE.md`, `.mcp.json`, `docs/plan/APPROVED`, `rust-toolchain.toml` and `rust-toolchain`. The runner writes these as absolute paths under your project in the per-run copy, because how relative paths resolve for a settings file in another folder is not documented. `.git` as a whole is not denied, because `git add` and `git commit` have to write the index and objects.
+- **File tools and hooks run outside the sandbox.** `Edit` deny rules cover the same paths (`Edit(./**)` is allowed, Write follows the Edit rules). The project's `format.sh` hook also runs outside the sandbox after each Rust edit, so the runner refuses a `rust-toolchain` file with a `path` (rustup would run a binary the project chose), and the toolchain files are write-protected.
+- **Bash allowlist:** git read commands, `git add` and `git commit`, and the test and lint commands `cargo test`, `nextest`, `fmt`, `clippy`, `check`, `build` and `npm test`, `npm run test`, `lint`, `build`. **These are defaults. Put your project's own test and lint commands in the project's `.claude/settings.json` allow list**, because lists from several settings files combine. Every command you add runs code from your project.
+- **Denied on top:** `git push`, `merge`, `rebase`, `config`, `-c`, `--git-dir`, `--work-tree`, forced adds, `--no-verify` commits, `gh`, `claude`, `setsid`, `nohup`, `disown`, `curl`, `wget`, `ssh`, `sudo`, and the WebFetch, WebSearch and MCP tools, which run outside the sandbox. Deny rules win over allow rules. A compound command must match the allowlist for every part.
+- **Settings sources and MCP:** claude is started with `--setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}'`, so your user and local settings (and any broad allow rules in them) and your MCP servers do not apply. **These two flags come from a doc summary I could not verify.** If a claude version rejects them, claude exits with an error and the run is reported as CLAUDE-ERROR, so it fails closed.
+- **Environment:** claude gets only PATH, HOME, USER, LOGNAME, SHELL, LANG, TERM, TMPDIR, CARGO_HOME, RUSTUP_HOME, XDG_CONFIG_HOME, XDG_DATA_HOME and the `ANTHROPIC_*`, `CLAUDE_CODE_*` and `LC_*` variables. To pass more (a proxy, say), set `ARMATURE_PASS_ENV="HTTPS_PROXY NO_PROXY"`. Tokens such as `GH_TOKEN` and `NPM_TOKEN` stay out of the run.
+- **Git:** the runner refuses `core.hooksPath` and git filter drivers in the project's config, and checksums `.git/config`, `hooks`, `info` and `modules` before and after the run (`GIT-TAMPERED`, exit 5, if they changed).
 
-**Unproven (from the docs, not from a real run):** whether `Edit(./**)` is read as the project folder, whether the relative `denyWrite` paths match, and whether `dontAsk` allows `Edit` with that rule. The docs name no example of `dontAsk` with `Edit` allowed. The first real run on a throwaway project shows this. A build script (`cargo build`, `npm test`) runs code, so the sandbox is the real limit there, not the allowlist.
+**Unproven (from the docs, not from a real run):** whether `Edit(./**)` is read as the project folder, whether the absolute `denyWrite` paths match, whether `dontAsk` allows `Edit` with that rule, whether a sandboxed `git commit` succeeds, and whether Edit rules follow symlinks. The docs name no example of `dontAsk` with `Edit` allowed. The first real run on a throwaway project shows this. A build script (`cargo build`, `npm test`) runs code, so the sandbox is the real limit there, not the allowlist.
+
+**Deviations to confirm:** nothing was added to `template/.claude/settings.json` (the scope said "off by default in the template"), because BC chose to keep add-on files separate. The agent cannot push or run `gh`, so opening the pull request is not part of this runner: the owner opens it, or a later task (U4) does.
 
 ## Checks the runner makes on itself
 
 - The owner check and the rules come from this factory checkout, never from the project, so a project script cannot skip them.
 - Every git call ignores the project's own `core.fsmonitor` and hook settings, and hashes the plan with `--no-filters`.
 - The plan is hashed again after the run. If it changed, the run is never DONE (exit 5, `PLAN-CHANGED`).
-- claude does not inherit `AUTONOMOUS_REPORT_DIR`. The runner is stopped cleanly by Ctrl-C, SIGTERM or SIGHUP, which kill the whole claude process group.
-- Not covered: other environment variables are still inherited by claude.
+- The runner is stopped cleanly by Ctrl-C, SIGTERM or SIGHUP, which kill the whole claude process group.
 
 ## Gate 2
 

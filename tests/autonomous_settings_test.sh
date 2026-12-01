@@ -13,7 +13,8 @@ check "settings file exists and is valid JSON" jqt '.'
 check "sandbox is on and fails closed when unavailable" jqt '.sandbox.enabled == true and .sandbox.failIfUnavailable == true'
 check "unsandboxed retries are off" jqt '.sandbox.allowUnsandboxedCommands == false'
 check "network allowlist is empty" jqt '(.sandbox.network.allowedDomains // []) | length == 0'
-check "sandbox denies writes to .git, harness files and the approval marker" jqt '[".git",".claude","CLAUDE.md",".mcp.json","docs/plan/APPROVED"] - (.sandbox.filesystem.denyWrite // []) | length == 0'
+check "sandbox denies writes to .git config, hooks, info, modules, .gitattributes, harness files and the approval marker" jqt '[".git/config",".git/hooks",".git/info",".git/modules",".gitattributes",".claude","CLAUDE.md",".mcp.json","docs/plan/APPROVED","rust-toolchain.toml","rust-toolchain"] - (.sandbox.filesystem.denyWrite // []) | length == 0'
+check "sandbox does not deny all of .git (git add and commit must still write the index and objects)" jqt '(.sandbox.filesystem.denyWrite | index(".git")) == null'
 check "Edit and Write are allowed only inside the project (./**)" jqt '(.permissions.allow | index("Edit(./**)")) != null'
 check "no bare Bash allow and no Bash(*) allow" jqt '[.permissions.allow[] | select(. == "Bash" or . == "Bash(*)" or . == "Bash(:*)" or startswith("Bash(*"))] | length == 0'
 check "Bash allowlist holds git read and commit commands" jqt '(["Bash(git status:*)","Bash(git diff:*)","Bash(git log:*)","Bash(git add:*)","Bash(git commit:*)"] - .permissions.allow) | length == 0'
@@ -22,11 +23,15 @@ check "nothing allowed starts a shell, network tool or interpreter" jqt '[.permi
 check "nothing allowed can push, merge, approve or change git config" jqt '[.permissions.allow[] | select(test("git (push|merge|rebase|reset|config|remote|clean|checkout|switch|branch|tag|stash|cherry-pick|revert|commit-tree|update-ref|worktree)|gh |Bash\\(gh"))] | length == 0'
 check "deny list blocks push, merge, gh, claude, git config and detaching tools" jqt '(["Bash(git push:*)","Bash(git merge:*)","Bash(git config:*)","Bash(gh:*)","Bash(claude:*)","Bash(setsid:*)","Bash(nohup:*)","Bash(disown:*)","Bash(curl:*)","Bash(wget:*)","Bash(sudo:*)"] - .permissions.deny) | length == 0'
 check "deny list covers git -c and git --git-dir style bypasses" jqt '(["Bash(git -c:*)","Bash(git --git-dir:*)","Bash(git --work-tree:*)"] - .permissions.deny) | length == 0'
-check "deny list protects the plan marker, learnings and .git from Edit" jqt '(["Edit(docs/plan/APPROVED)","Edit(.git/**)","Edit(.claude/**)","Edit(CLAUDE.md)","Edit(.mcp.json)"] - .permissions.deny) | length == 0'
+check "deny list protects the plan marker, learnings and .git from Edit" jqt '(["Edit(docs/plan/APPROVED)","Edit(.git/**)","Edit(.gitattributes)","Edit(.claude/**)","Edit(CLAUDE.md)","Edit(.mcp.json)"] - .permissions.deny) | length == 0'
+check "deny list blocks forced add and hook-skipping commits" jqt '(["Bash(git add -f:*)","Bash(git add --force:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)"] - .permissions.deny) | length == 0'
+check "deny list blocks WebFetch, WebSearch and every MCP tool (they run outside the sandbox)" jqt '(["WebFetch","WebSearch","mcp__*"] - .permissions.deny) | length == 0'
+check "deny list protects the rust toolchain files from Edit" jqt '(["Edit(rust-toolchain.toml)","Edit(rust-toolchain)"] - .permissions.deny) | length == 0'
 check "no bypass or auto permission mode in the settings" bash -c "! grep -qiE 'bypassPermissions|\"defaultMode\"|dangerously' '$S'"
 
 # run.sh wiring
-check "run.sh passes the settings file with --settings" grep -q -- '--settings "\$SETTINGS"' "$RUN"
+check "run.sh passes an effective settings copy with --settings" grep -q -- '--settings "\$EFFECTIVE"' "$RUN"
+check "run.sh limits settings to the project and loads no MCP servers" bash -c "grep -q -- '--setting-sources project' '$RUN' && grep -q -- '--strict-mcp-config' '$RUN'"
 check "run.sh refuses unless the settings file keeps the sandbox fail-closed" bash -c "grep -q 'failIfUnavailable' '$RUN' && grep -q 'allowUnsandboxedCommands' '$RUN'"
 check "run.sh still never uses a bypass flag" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
 check "README documents the allowlist, the project test commands and what is unproven" bash -c "grep -qi 'allowlist' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'denyWrite' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'unproven' '$ROOT/capabilities/autonomous/README.md'"

@@ -117,10 +117,12 @@ awk -v b="$budget" -v c="$CEILING_USD" 'BEGIN{exit !(b>0 && b<=c)}' || refuse "-
 g rev-parse --git-dir >/dev/null 2>&1 || refuse "not a git repository"
 [ "$(cd "$(g rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && pwd -P)" = "$project" ] || refuse "--project must be the top of a git repository"
 proj_ok=1
+[ -d "$project/.git" ] && [ ! -L "$project/.git" ] || refuse ".git must be a real directory (git worktrees are not supported)"
 filt='^filter\..*\.(clean|smudge|process)$'
 { [ -z "$(g config --local --includes --get-regexp "$filt" 2>/dev/null)" ] && [ -z "$(g config --worktree --includes --get-regexp "$filt" 2>/dev/null)" ]; } || refuse "the project defines git filter drivers in its own .git/config"
 branch=$(g rev-parse --abbrev-ref HEAD 2>/dev/null)
 case "$branch" in main|master|HEAD) refuse "run on a feature branch, not $branch" ;; esac
+[ -z "$(g config --local core.hooksPath 2>/dev/null)" ] || refuse "the project sets core.hooksPath (hooks that run on the owner's own commit)"
 [ -z "$(g status --porcelain --untracked-files=normal --ignore-submodules=none 2>/dev/null)" ] || refuse "working tree is not clean"
 plan="$project/docs/plan/plan.md"; marker="$project/docs/plan/APPROVED"
 { [ -f "$marker" ] && [ ! -L "$marker" ] && [ -f "$plan" ] && [ ! -L "$plan" ]; } || refuse "no approved plan (docs/plan/APPROVED and plan.md must be regular files)"
@@ -139,6 +141,27 @@ jq -e '.sandbox.enabled == true and .sandbox.failIfUnavailable == true and .sand
   || refuse "settings.unattended.json is missing or the sandbox is not fail-closed (enabled, failIfUnavailable, allowUnsandboxedCommands false)"
 (cd "$project" && bash "$FACTORY_OWNERS" docs/plan/plan.md >/dev/null 2>&1) || refuse "a criterion has no owner (check-owners.sh)"
 base=$(g rev-parse HEAD)
+# Rust only: a toolchain file with a path makes rustup run a binary the project chose, from an unsandboxed hook.
+for tc in rust-toolchain.toml rust-toolchain; do
+  [ ! -f "$project/$tc" ] || ! grep -qE '^[[:space:]]*path[[:space:]]*=' "$project/$tc" || refuse "$tc sets a toolchain path"
+done
+# What the sandbox must not change: git config, hooks and info are checksummed here and again after the run.
+git_state() { (cd "$project" && find .git/config .git/hooks .git/info .git/modules -type f 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do cksum "$f"; done | cksum); }
+git_before=$(git_state)
+
+# claude gets a short allowlist of the environment, so tokens like GH_TOKEN or NPM_TOKEN stay out of the run.
+CLAUDE_ENV=()
+for v in PATH HOME USER LOGNAME SHELL LANG TERM TMPDIR CARGO_HOME RUSTUP_HOME XDG_CONFIG_HOME XDG_DATA_HOME; do
+  [ -z "${!v-}" ] || CLAUDE_ENV+=("$v=${!v}")
+done
+while IFS= read -r v; do CLAUDE_ENV+=("$v=${!v}"); done < <(compgen -e | grep -E '^(ANTHROPIC_|CLAUDE_CODE_|LC_)')
+# The owner can pass more names, for example a proxy: ARMATURE_PASS_ENV="HTTPS_PROXY NO_PROXY".
+for v in ${ARMATURE_PASS_ENV:-}; do
+  [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v-}" ] && CLAUDE_ENV+=("$v=${!v}")
+done
+# The settings sent to claude are a copy with the project's absolute paths in denyWrite, so no relative-path rule has to be guessed.
+EFFECTIVE="$rdir/settings.json"
+jq --arg p "$project" '.sandbox.filesystem.denyWrite |= map(if startswith("/") then . else ($p + "/" + .) end)' "$SETTINGS" > "$EFFECTIVE" 2>/dev/null || refuse "cannot build the effective settings"
 
 prompt="UNATTENDED RUN
 Run the build-slice skill for slice $slice of the approved plan, under these rules.
@@ -149,7 +172,7 @@ err_file=$(mktemp) || refuse "cannot create a temp file"
 
 outcome="INTERRUPTED"; detail="claude was started and the runner did not finish"; code=6
 set -m
-( cd "$project" && exec env -u AUTONOMOUS_REPORT_DIR claude -p "$prompt" --permission-mode dontAsk --settings "$SETTINGS" --max-turns "$turns" --max-budget-usd "$budget" --output-format json ) </dev/null >"$out_file" 2>"$err_file" &
+( cd "$project" && exec env -i "${CLAUDE_ENV[@]}" claude -p "$prompt" --permission-mode dontAsk --settings "$EFFECTIVE" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' --max-turns "$turns" --max-budget-usd "$budget" --output-format json ) </dev/null >"$out_file" 2>"$err_file" &
 cpid=$!
 ( sleep "$timeout_secs"; touch "$rdir/.timeout"; kill -TERM -- "-$cpid" 2>/dev/null; sleep 3; kill -KILL -- "-$cpid" 2>/dev/null ) >/dev/null 2>&1 &
 wd=$!
@@ -163,10 +186,12 @@ if [ -f "$rdir/.timeout" ]; then
   rm -f -- "$rdir/.timeout"; outcome="TIMEOUT"; detail="time cap of ${timeout_secs}s reached"; code=4; exit 4
 fi
 after=$(g hash-object --no-filters -- docs/plan/plan.md 2>/dev/null || echo none)
+git_after=$(git_state)
 cost=$(jq -r '.total_cost_usd // "unknown"' "$out_file" 2>/dev/null || echo unknown)
 nturns=$(jq -r '.num_turns // "unknown"' "$out_file" 2>/dev/null || echo unknown)
 subtype=$(jq -r '.subtype // "n/a"' "$out_file" 2>/dev/null || echo n/a)
 iserr=$(jq -r '.is_error // false' "$out_file" 2>/dev/null || echo true)
+if [ "$git_after" != "$git_before" ]; then outcome="GIT-TAMPERED"; detail=".git config, hooks or info changed during the run, so not done"; code=5; exit 5; fi
 if [ "$claude_rc" -ne 0 ]; then outcome="CLAUDE-ERROR"; detail="claude exited with status $claude_rc"; code=5; exit 5; fi
 if [ "$iserr" != "false" ]; then outcome="CLAUDE-ERROR"; detail="claude reported an error or a cap: $subtype"; code=5; exit 5; fi
 stopline=$(jq -r '.result // ""' "$out_file" 2>/dev/null | awk 'NF{l=$0} END{print l}')

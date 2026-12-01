@@ -23,12 +23,14 @@ case "${FAKE_MODE:-done}" in
   grand) echo $$ > "$FAKE_STATE/pid"; ( sleep 40 & echo $! > "$FAKE_STATE/gpid"; wait ) & wait ;;
   edit) echo "sneaky" >> docs/plan/plan.md; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   readin) cat >/dev/null; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
+  gitedit) echo "[core]" >> .git/config; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   cap) printf '{"subtype":"error_max_turns","is_error":true,"total_cost_usd":0.1,"num_turns":40}\n' ;;
   fail) echo "boom" >&2; exit 7 ;;
 esac
 STUB
 chmod +x "$W/bin/claude"
 export FAKE_STATE="$W"
+export ARMATURE_PASS_ENV="FAKE_STATE FAKE_MODE"
 export PATH="$W/bin:$PATH"
 
 # A project with an approved plan, on a feature branch, clean.
@@ -98,7 +100,9 @@ A="$W/args"
 check "good run exits 0 and records DONE" bash -c "[ $(rc) = 0 ]" 
 check "report says DONE with cost and turns" bash -c "grep -q 'Outcome: DONE' '$(report)report.md' && grep -q 'Estimated cost US\$: 1.25' '$(report)report.md' && grep -q 'Turns used: 12' '$(report)report.md'"
 check "claude gets the budget, the turn cap and dontAsk" bash -c "grep -qx -- '--max-budget-usd' '$A' && grep -qx '3' '$A' && grep -qx -- '--max-turns' '$A' && grep -qx '40' '$A' && grep -qx -- '--permission-mode' '$A' && grep -qx 'dontAsk' '$A'"
-check "claude gets the unattended settings file" bash -c "grep -qx -- '--settings' '$A' && grep -qx '$ROOT/capabilities/autonomous/settings.unattended.json' '$A'"
+EFF=$(awk 'p{print;exit} $0=="--settings"{p=1}' "$A")
+check "claude gets an effective settings copy outside the project, with absolute denyWrite paths" bash -c "case '$EFF' in '$P'/*) exit 1;; esac; jq -e --arg p '$P' '([.sandbox.filesystem.denyWrite[] | select(startswith(\$p + \"/\") | not)] | length == 0) and ((.sandbox.filesystem.denyWrite | length) > 0)' '$EFF' >/dev/null"
+check "claude loads only project settings and no MCP servers" bash -c "grep -qx -- '--setting-sources' '$A' && grep -qx 'project' '$A' && grep -qx -- '--strict-mcp-config' '$A'"
 check "claude is run in print mode with json output" bash -c "grep -qx -- '-p' '$A' && grep -qx -- '--output-format' '$A' && grep -qx 'json' '$A'"
 check "prompt's first line is exactly UNATTENDED RUN and names the slice" bash -c "[ \"\$(sed -n 1p '$A')\" = '-p' ] && [ \"\$(sed -n 2p '$A')\" = 'UNATTENDED RUN' ] && grep -q 'slice S1' '$A' && grep -q '# Unattended mode for build-slice' '$A' && grep -q 'Never, in any unattended run' '$A'"
 check "report is outside the project and never holds the environment" bash -c "case '$(report)' in '$P'*) exit 1;; esac; ! grep -rq hunter2 '$R'"
@@ -188,9 +192,33 @@ check "a filter driver pulled in through include.path is refused" bash -c "[ $r 
 # U2: a settings file that is not fail-closed stops the run.
 F3="$W/fac3/capabilities/autonomous"; mkdir -p "$F3" "$W/fac3/template/.claude/skills/plan-approval"; cp "$RUN" "$F3/run.sh"; cp "$ROOT/capabilities/autonomous/unattended.md" "$F3/"
 cp "$ROOT/template/.claude/skills/plan-approval/check-owners.sh" "$W/fac3/template/.claude/skills/plan-approval/"
-jq '.sandbox.failIfUnavailable = false' "$ROOT/capabilities/autonomous/settings.unattended.json" > "$F3/settings.unattended.json"
+for v in '.sandbox.failIfUnavailable = false' '.sandbox.allowUnsandboxedCommands = true' '.sandbox.enabled = false'; do
+  jq "$v" "$ROOT/capabilities/autonomous/settings.unattended.json" > "$F3/settings.unattended.json"
+  reset; ( cd "$W" && bash "$F3/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+  check "refuses when the sandbox settings change: $v" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'not fail-closed' '$(report)report.md'"
+done
+rm -f "$F3/settings.unattended.json"
 reset; ( cd "$W" && bash "$F3/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
-check "refuses when the sandbox settings are not fail-closed" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'not fail-closed' '$(report)report.md'"
+check "refuses when the settings file is missing" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+P13="$W/gitfile"; mkproj "$P13"; mv "$P13/.git" "$W/gitfile.git"; printf 'gitdir: %s\n' "$W/gitfile.git" > "$P13/.git"
+reset; ( cd "$W" && bash "$RUN" --project "$P13" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a project whose .git is a file (worktree)" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+
+# U2 review: environment, hooksPath, toolchain path, git tampering.
+reset; GH_TOKEN=ghsecret NPM_TOKEN=npmsecret FAKE_MODE=done run --max-budget-usd 3
+check "claude does not inherit GH_TOKEN or NPM_TOKEN" bash -c "! grep -qE 'ghsecret|npmsecret|hunter2' '$W/env'"
+check "claude still gets PATH and HOME" bash -c "grep -q '^PATH=' '$W/env' && grep -q '^HOME=' '$W/env'"
+reset; ANTHROPIC_API_KEY=keep-me FAKE_MODE=done run --max-budget-usd 3
+check "claude keeps ANTHROPIC_ variables (its own login)" bash -c "grep -q '^ANTHROPIC_API_KEY=keep-me' '$W/env'"
+P14="$W/hookspath"; mkproj "$P14"; git -C "$P14" config core.hooksPath .githooks
+reset; ( cd "$W" && bash "$RUN" --project "$P14" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a project that sets core.hooksPath" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'core.hooksPath' '$(report)report.md'"
+P15="$W/tcpath"; mkproj "$P15"; printf '[toolchain]\npath = "/tmp/tc"\n' > "$P15/rust-toolchain.toml"; git -C "$P15" add -A; git -C "$P15" commit -q -m tc
+reset; ( cd "$W" && bash "$RUN" --project "$P15" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses a rust-toolchain file that sets a path" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+P16="$W/gitedit"; mkproj "$P16"
+reset; ( cd "$W" && FAKE_MODE=gitedit bash "$RUN" --project "$P16" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "a changed .git/config during the run is never DONE (GIT-TAMPERED)" bash -c "[ $r = 5 ] && grep -q 'GIT-TAMPERED' '$(report)report.md'"
 
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
