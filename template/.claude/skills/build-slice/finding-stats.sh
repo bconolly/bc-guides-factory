@@ -9,6 +9,15 @@ progress="${1:-docs/plan/progress.md}"
 [ -f "$progress" ] && [ -r "$progress" ] || { echo "Cannot read $progress" >&2; exit 2; }
 plan="$(dirname -- "$progress")/plan.md"; [ -f "$plan" ] && [ -r "$plan" ] || plan=/dev/null
 awk -F'|' -v plan_file="$plan" '
+  function find_closed(c,   off, pos, len, rest) {
+    off = 0; pos = 0; len = 0; rest = c
+    while (match(rest, /(^|,[ ]*)closed: /)) {
+      pos = off + RSTART; len = RLENGTH
+      off += RSTART + RLENGTH - 1; rest = substr(rest, RSTART + RLENGTH)
+    }
+    RSTART = pos; RLENGTH = len
+    return pos > 0
+  }
   function strip(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
   function trim(s) { gsub(/[`*_ \t\r]/, "", s); return tolower(s) }
   function after(line, n,   i) { for (i = 0; i < n; i++) sub(/^[^|]*\|/, "", line); return line }
@@ -27,7 +36,7 @@ awk -F'|' -v plan_file="$plan" '
     if (trim($3) != "done") next
     cell = after($0, 4)
     gsub(/msg: "[^"]*"/, "msg:", cell)
-    if (!match(cell, /(^|[ ,])closed: /)) next
+    if (!find_closed(cell)) next
     t = substr(cell, RSTART + RLENGTH)
     sub(/, msg:.*$/, "", t); sub(/[ \t\r|]*$/, "", t)
     if (t !~ ("^(none|" tok "(, " tok ")*)$")) next
