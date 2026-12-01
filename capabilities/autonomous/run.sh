@@ -219,11 +219,12 @@ kill -KILL -- "-$cpid" 2>/dev/null   # leftovers of claude, if any
 head=$(g rev-parse HEAD 2>/dev/null || true)
 
 git_after=$(git_state)
-if [ -n "$(g status --porcelain --untracked-files=normal 2>/dev/null)" ]; then dirty_end="yes (staged or loose changes would go into the next commit)"; else dirty_end="no"; fi
 anc_ok=1; g merge-base --is-ancestor "$base" HEAD 2>/dev/null || anc_ok=""
 if [ "$git_after" != "$git_before" ] || [ -z "$anc_ok" ]; then
   outcome="GIT-TAMPERED"; detail=".git state or refs changed during the run, so not done"; [ ! -f "$rdir/.timeout" ] || detail="$detail (the time cap was also hit)"; code=5; exit 5
 fi
+# git status can run a clean filter named in .git/config, so it runs only after the tamper check above.
+if [ -n "$(g status --porcelain --untracked-files=normal 2>/dev/null)" ]; then dirty_end="yes (staged or loose changes would go into the next commit)"; else dirty_end="no"; fi
 if [ -f "$rdir/.timeout" ]; then
   rm -f -- "$rdir/.timeout"; outcome="TIMEOUT"; detail="time cap of ${timeout_secs}s reached"; code=4; exit 4
 fi
@@ -241,7 +242,7 @@ esac
 case "$stopline" in
   "UNATTENDED DONE")
     # The agent's word is not enough: check.sh reads git and progress.md itself (U3).
-    checks=$(bash "$HERE/check.sh" --project "$project" --base "$base" --head "$head" 2>&1); checks_rc=$?
+    checks=$(bash "$HERE/check.sh" --project "$project" --base "$base" --head "$head" --slice "$slice" 2>&1); checks_rc=$?
     printf '%s\n' "$checks" > "$rdir/checks.txt"
     if [ "$checks_rc" -ne 0 ]; then outcome="CHECK-FAILED"; detail="agent reports done, but the end-of-run checks failed: $(grep -E '^FAIL ' <<<"$checks" | cut -d: -f1 | sed 's/^FAIL //' | paste -sd, -)"; code=5; exit 5; fi
     outcome="DONE"; detail="agent reports done and the end-of-run checks pass, gate 2 is next"; code=0; exit 0 ;;

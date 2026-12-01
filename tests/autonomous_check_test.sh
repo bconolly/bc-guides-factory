@@ -13,7 +13,8 @@ mk() {
   P="$W/p$1"; mkdir -p "$P/src" "$P/tests" "$P/docs/plan"; git -C "$P" init -q -b main
   git -C "$P" config user.email t@example.com; git -C "$P" config user.name t
   printf 'fn a() {}\n#[test]\nfn t1() {}\n' > "$P/src/a.rs"; printf 'it works\nsecond line\n' > "$P/tests/a_test.rs"
-  echo "rules" > "$P/CLAUDE.md"; echo plan > "$P/docs/plan/plan.md"
+  echo "rules" > "$P/CLAUDE.md"
+  printf "# Plan\n\n| Task id | Slice | AC ids | Files |\n|---|---|---|---|\n| T1 | S1 | AC-1 | src/a.rs |\n" > "$P/docs/plan/plan.md"
   git -C "$P" add -A; git -C "$P" commit -q -m base; git -C "$P" checkout -q -b feature
   BASE=$(git -C "$P" rev-parse HEAD)
 }
@@ -34,12 +35,26 @@ mk 2; git -C "$P" rm -q tests/a_test.rs; good; run
 check "a deleted test file fails tests-unchanged" failed tests-unchanged
 mk 3; echo 'it works' > "$P/tests/a_test.rs"; good; run
 check "a test file with lines removed fails tests-unchanged" failed tests-unchanged
+mk 35; printf 'it works renamed\nsecond line\n' > "$P/tests/a_test.rs"; good; run
+check "renaming a line in a test file (one removed, one added) passes tests-unchanged" passed tests-unchanged
 mk 4; echo 'third line' >> "$P/tests/a_test.rs"; echo 'it new' > "$P/tests/b_test.rs"; good; run
 check "added tests and added lines in a test file pass" passed tests-unchanged
 mk 5; printf '#[ignore]\nfn t2() {}\n' >> "$P/src/a.rs"; good; run
 check "an added #[ignore] fails tests-unchanged" failed tests-unchanged
 mk 6; printf 'fn a() {}\n' > "$P/src/a.rs"; good; run
 check "a removed #[test] with none added fails tests-unchanged" failed tests-unchanged
+mk 40; printf 'fn a() {}\nmod m {\n    #[test]\n    fn t1() {}\n}\n' > "$P/src/a.rs"; git -C "$P" add -A; git -C "$P" commit -q -m inline; BASE=$(git -C "$P" rev-parse HEAD); printf 'fn a() {}\nmod m {\n}\n' > "$P/src/a.rs"; good; run
+check "removing an indented inline #[test] fails tests-unchanged" failed tests-unchanged
+mk 41; printf '    #[tokio::test]\n    async fn t3() {}\n' >> "$P/src/a.rs"; git -C "$P" add -A; git -C "$P" commit -q -m t3; BASE=$(git -C "$P" rev-parse HEAD); printf 'fn a() {}\n' > "$P/src/a.rs"; good; run
+check "removing a #[tokio::test] fails tests-unchanged" failed tests-unchanged
+mk 42; printf '#[ignore = "later"]\n' >> "$P/src/a.rs"; good; run
+check "#[ignore = \"later\"] fails tests-unchanged" failed tests-unchanged
+mk 43; printf '#[cfg(test)]\nmod t {}\n' >> "$P/src/a.rs"; git -C "$P" add -A; git -C "$P" commit -q -m m; BASE=$(git -C "$P" rev-parse HEAD); sed -i 's/cfg(test)/cfg(any())/' "$P/src/a.rs"; good; run
+check "turning #[cfg(test)] into cfg(any()) fails tests-unchanged" failed tests-unchanged
+mk 44; printf 'fn c() { assert_eq!(c(), 1); }\n' >> "$P/src/a.rs"; git -C "$P" add -A; git -C "$P" commit -q -m c; BASE=$(git -C "$P" rev-parse HEAD); printf 'fn a() {}\n#[test]\nfn t1() {}\nfn c() {}\n' > "$P/src/a.rs"; good; run
+check "removing an assertion line fails tests-unchanged" failed tests-unchanged
+mk 45; printf 'fn a() {}\n// #[test] mentioned\nfn t1() {}\n' > "$P/src/a.rs"; good; run
+check "a comment containing #[test] does not cancel a lost test" failed tests-unchanged
 mk 7; echo 'it.skip("x", () => {})' > "$P/src/c.js"; good; run
 check "an added it.skip fails tests-unchanged" failed tests-unchanged
 mk 8; printf 'fn a() {}\n#[test]\nfn t1_renamed() {}\n' > "$P/src/a.rs"; good; run
@@ -64,8 +79,16 @@ mk 16; ln -s /etc/passwd "$P/src/link"; good; run
 check "a symlink to an absolute path fails no-outside-symlinks" failed no-outside-symlinks
 mk 17; ln -s ../../outside "$P/src/link"; good; run
 check "a symlink that climbs out of the project fails no-outside-symlinks" failed no-outside-symlinks
-mk 18; ln -s a.rs "$P/src/link"; ln -s ../src/a.rs "$P/tests/link2"; good; run
-check "symlinks that stay inside the project pass" passed no-outside-symlinks
+mk 18; ln -s a.rs "$P/src/link"; mkdir -p "$P/src/sub"; ln -s ../a.rs "$P/src/sub/up"; good; run
+check "a plain sibling link passes, a link with .. fails (conservative)" failed no-outside-symlinks
+mk 36; ln -s a.rs "$P/src/link"; ln -s sub/x "$P/src/deep"; good; run
+check "symlinks to names in the same or lower folders pass" passed no-outside-symlinks
+mk 37; ln -s . "$P/d"; ln -s d/.. "$P/e"; good; run
+check "a chain of links that climbs out through a link fails no-outside-symlinks" failed no-outside-symlinks
+mk 38; mkdir -p "$P/x"; ln -s '*/../..' "$P/src/g"; good; run
+check "a glob in a link target cannot hide an escape" failed no-outside-symlinks
+mk 39; git -C "$P" update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,sub; git -C "$P" commit -q -m sub; run
+check "a new submodule (gitlink) fails no-outside-symlinks" failed no-outside-symlinks
 
 mk 19; good; sed -i 's/| done |/| built |/' "$P/docs/plan/progress.md"; commit x; run
 check "a task that is not done fails reviewed-head" failed reviewed-head
@@ -79,8 +102,18 @@ mk 23; echo 'fn b() {}' > "$P/src/b.rs"; commit work; progress "abc123"; commit 
 check "a head that is not 40 hex fails reviewed-head" failed reviewed-head
 mk 24; echo 'fn b() {}' > "$P/src/b.rs"; commit work; REV=$(git -C "$P" rev-parse HEAD); progress "$REV"; sed -i 's/code: PASS/code: CHANGES/' "$P/docs/plan/progress.md"; commit record; run
 check "a done row without PASS from both reviewers fails reviewed-head" failed reviewed-head
-mk 25; echo 'fn b() {}' > "$P/src/b.rs"; commit work; REV=$(git -C "$P" rev-parse HEAD); progress "$REV"; sed -i 's/code: PASS, sec: PASS/code: CHANGES, sec: PASS, owner accepted B1, 01\/12\/2026, msg: "ok"/' "$P/docs/plan/progress.md"; commit record; run
-check "an owner accepted row with a quote counts as reviewed" passed reviewed-head
+mk 25; echo e > "$P/src/e.rs"; commit early; E=$(git -C "$P" rev-parse HEAD); progress "$E"; sed -i 's/code: PASS, sec: PASS/code: CHANGES, sec: PASS, owner accepted B1, 01\/12\/2026, msg: "ok"/' "$P/docs/plan/progress.md"; commit ownerrow; BASE=$(git -C "$P" rev-parse HEAD); echo n > "$P/docs/plan/gate2.md"; commit gate2; run
+check "an owner accepted row with a quote that was already there at the base counts as reviewed" passed reviewed-head
+mk 46; echo 'fn b() {}' > "$P/src/b.rs"; commit work; REV=$(git -C "$P" rev-parse HEAD); progress "$REV"; sed -i 's/code: PASS, sec: PASS/code: CHANGES, sec: CHANGES, owner accepted B1, msg: "x"/' "$P/docs/plan/progress.md"; commit record; run
+check "an owner accepted row the run wrote itself fails reviewed-head" failed reviewed-head
+mk 47; good; printf '| T2 | blocked | 3 | base: x |\n' >> "$P/docs/plan/progress.md"; commit x; run
+check "a row with an unknown status fails reviewed-head" failed reviewed-head
+mk 48; printf '# Plan\n\n| Task id | Slice | AC ids | Files |\n|---|---|---|---|\n| T1 | S1 | AC-1 | a |\n| T2 | S1 | AC-1 | b |\n| T9 | S2 | AC-1 | c |\n' > "$P/docs/plan/plan.md"; git -C "$P" add -A; git -C "$P" commit -q -m plan2; BASE=$(git -C "$P" rev-parse HEAD); good; run --slice S1
+check "a planned task with no done row fails reviewed-head" failed reviewed-head
+run --slice S2
+check "the slice option picks only that slice's tasks (T9 has no row)" failed reviewed-head
+mk 49; good; run --slice S1
+check "a done task in the chosen slice passes" passed reviewed-head
 mk 26; echo 'fn b() {}' > "$P/src/b.rs"; commit work; REV=$(git -C "$P" rev-parse HEAD); progress "$REV"; ln -sf /etc/passwd "$P/docs/plan/progress.md"; commit record; run
 check "a symlinked progress.md fails reviewed-head" failed reviewed-head
 mk 27; progress "0000000000000000000000000000000000000000"; commit record; run
@@ -93,6 +126,13 @@ check "finishing on main fails nothing-merged" failed nothing-merged
 mk 30; good; git -C "$P" checkout -q --orphan o; echo x > "$P/o.txt"; commit orphan; run --head o
 check "a head that does not descend from the base fails nothing-merged" bash -c "grep -q '^FAIL nothing-merged' '$W/out'"
 
+mk 50; echo 'fn b() {}' > "$P/src/b.rs"; commit work; REV=$(git -C "$P" rev-parse HEAD); progress "$REV"; commit record
+git -C "$P" replace HEAD "$BASE"; run
+check "a replace ref fails nothing-merged" failed nothing-merged
+mk 51; printf '#[ignore]\nfn t2() {}\n' >> "$P/src/a.rs"; good; git -C "$P" config color.diff always; git -C "$P" config color.ui always; run
+check "color settings in the project's config do not hide an added #[ignore]" failed tests-unchanged
+mk 52; printf '#[ignore]\nfn t2() {}\n' >> "$P/src/a.rs"; good; echo '*.rs -diff' > "$P/.git/info/attributes"; run
+check "a -diff attribute in .git/info/attributes does not hide an added #[ignore]" failed tests-unchanged
 mk 31; good; echo stray > "$P/stray.txt"; run
 check "an untracked file fails clean-tree" failed clean-tree
 mk 32; good; echo more >> "$P/src/b.rs"; run
@@ -107,6 +147,15 @@ git -C "$P" config diff.evil.textconv "$W/ext.sh"; echo '*.rs diff=evil' > "$P/.
 run
 check "fsmonitor, diff.external and textconv from the project's config are never run" bash -c "[ ! -e '$W/fsm-ran' ] && [ ! -e '$W/diff-ran' ]"
 
+# A clean filter named by the project is never run: the check fails closed instead.
+mk 53; good; echo '* filter=x' > "$P/.git/info/attributes"
+git -C "$P" config filter.x.clean "sh -c 'touch $W/filter-ran; cat'"; touch "$P/src/a.rs"; run
+check "a project filter driver is never run, and clean-tree fails closed" bash -c "[ ! -e '$W/filter-ran' ] && grep -q '^FAIL clean-tree' '$W/out'"
+mk 54; good; git -C "$P" update-index --skip-worktree src/a.rs; echo changed >> "$P/src/a.rs"; run
+check "a skip-worktree flag cannot hide an edit (clean-tree)" failed clean-tree
+mk 55; mkdir -p "$P/.Claude"; echo x > "$P/.Claude/s"; good; run
+check "protected paths match regardless of case" failed protected-untouched
+
 # Usage and argument errors.
 mk 34; good
 ( cd "$W" && bash "$CHK" --project "$P" ) > "$W/out" 2>&1; r=$?
@@ -117,7 +166,7 @@ check "an unknown base is a usage error (exit 2)" bash -c "[ $r = 2 ]"
 check "a missing project is a usage error (exit 2)" bash -c "[ $r = 2 ]"
 ( cd "$W" && bash "$CHK" --bogus ) > "$W/out" 2>&1; r=$?
 check "an unknown argument is a usage error (exit 2)" bash -c "[ $r = 2 ]"
-check "the checker is under 100 lines per function and reads no network tool" bash -c "! grep -qE '\\b(curl|wget|ssh|gh)\\b' '$CHK'"
+check "the checker names no network tool" bash -c "! grep -qE '\\b(curl|wget|ssh|gh)\\b' '$CHK'"
 
 echo; echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
