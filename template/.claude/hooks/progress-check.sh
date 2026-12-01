@@ -42,8 +42,6 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
     return length(hex) == 40 && nxt !~ /[A-Za-z0-9_]/
   }
   function find_closed(c,   off, pos, len, rest) {
-    # The field is "closed: " at the start of the cell or after a comma. The last one wins, so older free text
-    # such as "CR-6 closed: owner approved" (a word before it, no comma) is not read as finding ids.
     off = 0; pos = 0; len = 0; rest = c
     while (match(rest, /(^|,[ ]*)closed: /)) {
       pos = off + RSTART; len = RLENGTH
