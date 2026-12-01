@@ -1,5 +1,6 @@
 .github/workflows/test.yml 3
 assets/banner/armature-banner.sh 1
+capabilities/autonomous/run.sh 19
 capabilities/rag/docker-compose.yml 10
 capabilities/rag/eval/calibrate_threshold.py 2
 capabilities/rag/eval/giskard_eval.py 3
@@ -59,10 +60,11 @@ template/.claude/skills/build-slice/finding-stats.sh 5
 template/.claude/skills/plan-approval/check-owners.sh 4
 template/.github/scripts/check-commit-size.sh 6
 template/.github/workflows/ci.yml 10
+tests/autonomous_test.sh 14
 tests/ci_test.sh 10
 tests/comment_ratchet_test.sh 12
 tests/hooks_test.sh 26
 tests/install.tests.ps1 68
 tests/install_test.sh 89
 tests/rag_install_test.sh 14
-tests/template_test.sh 31
+tests/template_test.sh 32
