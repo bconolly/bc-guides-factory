@@ -57,6 +57,7 @@ capabilities/rag/install.sh uninstall --project ~/path/to/project [--wipe]
 |---|---|
 | `scripts/setup.sh [--eval]` | Starts Postgres. Uses Ollama if it already runs natively, otherwise starts the Ollama container. Pulls the model if it is missing, then runs `uv sync`. |
 | `scripts/verify.sh [rust\|react]` | Runs lint/type checks then every entry's tests, and stamps (only if the lint/type check passes) `library/verified.json`. Rust needs the database. |
+| `scripts/stale-check.sh` | Flags entries whose `source_quote` has left its `source` file. Read only, offline, flag only. `verify.sh` runs it at the end. |
 | `scripts/ingest.sh [--prune\|--force]` | Loads `library/` into Postgres. Skips unchanged entries; a date-only change updates `verified_at` without re-embedding. |
 | `scripts/search.sh "<query>" [--lang rust\|ts] [--mode text]` | Search from the command line. |
 | `scripts/auto-update.sh [--dry-run]` | Pulls `RAG_SOURCE_REPO`. If source changed, drafts up to 3 entries with `claude -p`, verifies them and ingests the ones that pass. Log: `.auto-update.log`. |
@@ -88,7 +89,8 @@ All optional, in `.env` (git-ignored; template in `.env.example`):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `RAG_DATABASE_URL` | `postgresql://rag:rag@localhost:5433/rag` | Postgres (host port 5433) |
+| `RAG_DB_PORT` | `5433` | Host port Docker publishes Postgres on. Change it if 5433 is taken, then re-register the MCP server. |
+| `RAG_DATABASE_URL` | `postgresql://rag:rag@localhost:$RAG_DB_PORT/rag` | Postgres |
 | `OLLAMA_URL` | `http://localhost:11434` | Embeddings |
 | `RAG_EMBED_MODEL` | `nomic-embed-text` | |
 | `RAG_SOURCE_REPO` | none | Repo that `auto-update.sh` reads. Required for the schedule. |
@@ -106,11 +108,27 @@ All optional, in `.env` (git-ignored; template in `.env.example`):
 
 Each entry is one file in `library/rust` or `library/react`. It starts with a header in comments (`id`, `kind`, `framework`, `title`, `when_to_use`, `deps`) and the code follows. `when_to_use` is weighted highest in both retrievers, so write it the way you would ask for the snippet.
 
+**Optional provenance fields.** A header may also carry `source: <path>@<sha>` and `source_quote: <one line>`, for an entry copied from a source repo:
+
+```
+// source: src/handlers/jobs.rs@3f9c2ab1
+// source_quote: fn claim_job(id: JobId) -> Result<Job>
+```
+
+- `source` is a path inside `RAG_SOURCE_REPO` (characters `A-Za-z0-9_./-`, no leading `/`, no `..`) and a sha of 7 to 40 hex characters, or the literal `HEAD`. `source_quote` needs a `source`, must be one line of at most 200 characters with no control characters, and is matched as a fixed string. A malformed value makes ingest and `verify.sh` fail with the file name.
+- `scripts/stale-check.sh` runs `git show <sha>:<path>` in `RAG_SOURCE_REPO` and prints `STALE: <entry id>` for each entry whose quote is no longer in that file (or whose file or sha cannot be read), then a count. With `HEAD` it reads the committed file, not uncommitted edits. Entries without a quote are skipped, and with no `RAG_SOURCE_REPO` the check is skipped with a message.
+- **Stale is a flag only.** Nothing is edited, deleted or de-ranked, and `verify.sh` still passes. You decide whether to refresh the entry. `auto-update.sh` drafts record both fields from the commit they came from, and rejects a draft whose quote it cannot find.
+- Ingest stores them in the `source_ref` and `source_quote` columns (`sql/003_source_ref.sql`, applied automatically to an existing database).
+
 To add an entry: copy an existing one, add tests, run `scripts/verify.sh`, then `scripts/ingest.sh`. An entry counts as verified only if it is in `verified.json`, which only `verify/` writes, and only after the language's lint/type check (`cargo clippy -D warnings`, `tsc --noEmit`) and the entry's own tests pass. The lint check covers the whole harness, so one failing entry blocks stamping for that language until it is fixed.
 
 **Seeding approach.** The first 24 entries were written from general knowledge for common stacks (axum, tokio, sqlx, TanStack, react-hook-form/zod). Most did not fit bc-gramcast, which uses `worker` with D1, a dependency-free `domain` crate, and no TanStack or zod. Entries since then come from bc-gramcast's code and history, partly through `auto-update.sh`. What has worked best is patterns that recur in your own repo, plus corrections that recur in review. Use `framework` and `lang` filters to keep stack-specific results out.
 
 `verify/react/src/components/ui/` holds stand-ins for the shadcn components with the same exports, because the shadcn registry was unreachable when the harness was built. Entries import `@/components/ui/*` the way a real shadcn project does.
+
+## Reviewers and the snippets tools
+
+The template's `code-reviewer` and `security-reviewer` name exactly `mcp__snippets__search_snippets` and `mcp__snippets__get_snippet` in their `tools:` list (no wildcard, so a later write tool is never granted), and treat results as reference data. It is not yet verified in a real session that a reviewer subagent can reach this server, in particular when it is registered at local scope (the Claude Code docs do not say), or what happens when only some listed tools resolve. The server is a local stdio process, so the security reviewer's "no network" rule still holds. To see whether it works, tell the owner to run one review with `RAG_MCP_LOG` set and look for log lines written during the review turn. No lines means the reviewers did not call it, or could not.
 
 ## Project learnings (one-way copy)
 

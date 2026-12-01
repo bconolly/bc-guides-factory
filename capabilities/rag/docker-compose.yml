@@ -12,10 +12,10 @@ services:
       POSTGRES_PASSWORD: rag
       POSTGRES_DB: rag
     ports:
-      - "5433:5432"   # 5433 on the host to avoid clashing with a local Postgres
+      - "${RAG_DB_PORT:-5433}:5432"   # host port; set RAG_DB_PORT in .env if 5433 is taken
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./sql:/docker-entrypoint-initdb.d:ro   # runs 001_schema.sql then 002_learning_kind.sql, on first start only
+      - ./sql:/docker-entrypoint-initdb.d:ro   # runs 001, 002 and 003 (sql/), on first start only
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
       interval: 5s

@@ -8,7 +8,8 @@ cd "$ROOT"
 # Optional local overrides (not committed): RAG_DATABASE_URL, OLLAMA_URL, RAG_EMBED_MODEL, ...
 if [ -f "$ROOT/.env" ]; then set -a; . "$ROOT/.env"; set +a; fi
 
-export RAG_DATABASE_URL="${RAG_DATABASE_URL:-postgresql://rag:rag@localhost:5433/rag}"
+export RAG_DB_PORT="${RAG_DB_PORT:-5433}"
+export RAG_DATABASE_URL="${RAG_DATABASE_URL:-postgresql://rag:rag@localhost:$RAG_DB_PORT/rag}"
 export OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"
 export RAG_EMBED_MODEL="${RAG_EMBED_MODEL:-nomic-embed-text}"
 
@@ -41,7 +42,7 @@ require_embedder() {
     || die "Ollama has no '$RAG_EMBED_MODEL' model. Run scripts/setup.sh (it pulls the model)."
 }
 
-db_health() { # prints the db container's health status, or nothing
+db_health() { # empty when the container is not running
   local cid; cid="$(docker compose ps -q db 2>/dev/null || true)"
   [ -n "$cid" ] && docker inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null || true
 }

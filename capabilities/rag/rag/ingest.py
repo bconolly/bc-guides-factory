@@ -31,6 +31,7 @@ def embed_text(e: Entry, code: str) -> str:
 
 
 SCHEMA_002 = Path(__file__).resolve().parent.parent / "sql" / "002_learning_kind.sql"
+SCHEMA_003 = Path(__file__).resolve().parent.parent / "sql" / "003_source_ref.sql"
 
 
 def ingest(root: Path, force: bool = False, prune: bool = False) -> dict:
@@ -52,6 +53,7 @@ def _sync(entries: list[Entry], force: bool, prune_stmt: tuple[str, tuple] | Non
     with connect() as conn, conn.cursor() as cur:
         if migrate:
             cur.execute(SCHEMA_002.read_text())  # idempotent: allows kind 'learning' and lang 'text'
+        cur.execute(SCHEMA_003.read_text())  # idempotent; alters the table only if the columns are missing
         cur.execute("SELECT id, content_hash, verified_at::text FROM entries")
         existing = {r[0]: (r[1], r[2]) for r in cur.fetchall()}
         for e in entries:
@@ -68,16 +70,17 @@ def _sync(entries: list[Entry], force: bool, prune_stmt: tuple[str, tuple] | Non
             cur.execute(
                 """
                 INSERT INTO entries (id, kind, lang, framework, title, when_to_use, deps,
-                                     source, verified_at, content_hash, updated_at)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now())
+                                     source, source_ref, source_quote, verified_at, content_hash, updated_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now())
                 ON CONFLICT (id) DO UPDATE SET
                     kind=EXCLUDED.kind, lang=EXCLUDED.lang, framework=EXCLUDED.framework,
                     title=EXCLUDED.title, when_to_use=EXCLUDED.when_to_use, deps=EXCLUDED.deps,
-                    source=EXCLUDED.source, verified_at=EXCLUDED.verified_at,
+                    source=EXCLUDED.source, source_ref=EXCLUDED.source_ref,
+                    source_quote=EXCLUDED.source_quote, verified_at=EXCLUDED.verified_at,
                     content_hash=EXCLUDED.content_hash, updated_at=now()
                 """,
                 (e.id, e.kind, e.lang, e.framework, e.title, e.when_to_use, Jsonb(e.deps),
-                 str(e.path), e.verified_at, e.content_hash + f":{config.EMBEDDER}"),
+                 str(e.path), e.source_ref, e.source_quote, e.verified_at, e.content_hash + f":{config.EMBEDDER}"),
             )
             cur.execute("DELETE FROM chunks WHERE entry_id = %s", (e.id,))
             for c, v in zip(chunks, vecs):

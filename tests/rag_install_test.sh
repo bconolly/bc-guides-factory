@@ -29,10 +29,13 @@ trap cleanup EXIT
 # 1. The factory installer knows nothing about the capability.
 P1="$W/p1"; mkdir -p "$P1"
 bash "$ROOT/install.sh" --no-commit "$P1" </dev/null >/dev/null 2>&1
-no_rag_in_project() { ! find "$P1" -name '.mcp.json' -o -name '.env' | grep -q . && ! grep -rqiE 'snippets|capabilities/rag' "$P1"; }
+# The capability is not installed by the factory: no MCP config, no .env, no capability path. The only mentions of the snippets tools
+# are the reviewers' allow-list and the build-slice card text, which do nothing unless the owner installed the capability.
+RAG_MENTION_OK='^(\.claude/agents/(code|security)-reviewer\.md|\.claude/skills/build-slice/(SKILL|decision-cards)\.md)$'
+no_rag_in_project() { ! find "$P1" -name '.mcp.json' -o -name '.env' | grep -q . && ! grep -rqiE 'capabilities/rag' "$P1" && ! (cd "$P1" && grep -rliE 'snippets' . | sed 's|^\./||' | grep -vE "$RAG_MENTION_OK" | grep -q .); }
 check "factory install.sh leaves RAG out of a project" no_rag_in_project
 check "factory install.sh does not mention the capability" bash -c "! grep -qi 'capabilities' '$ROOT/install.sh' '$ROOT/install.ps1'"
-check "template has no RAG files" bash -c "! grep -rqiE 'mcp__snippets|capabilities/rag' '$ROOT/template' --exclude-dir=security-audit"
+check "template has no RAG files and names the snippets tools only in the two reviewers" bash -c "! grep -rqiE 'capabilities/rag' '$ROOT/template' --exclude-dir=security-audit && ! (cd '$ROOT/template' && grep -rliE 'mcp__snippets' . --exclude-dir=security-audit | sed 's|^\./||' | grep -vE '^\.claude/agents/(code|security)-reviewer\.md\$' | grep -q .)"
 
 # 2. Status before install.
 P2="$W/p2"; mkdir -p "$P2"

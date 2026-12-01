@@ -61,17 +61,38 @@ git reset -q --hard "$BASE"
 mkdir -p sub; lines 500 > root-big.txt; git add -A; git commit -qm "500 at root"
 check "counts the whole repo when run from a subfolder" bash -c "cd sub && ! bash '$S' '$BASE' HEAD"
 
-# The manual split advice the installer prints when it does not commit: this copy of template/ in six commits must pass this check.
-# It copies only template/, so it is smaller than a real install (which adds a few files and can need more commits).
+# The manual split advice the installer prints when it does not commit. It says to pack by line count, not by a fixed number
+# of parts: add one folder at a time in a set order, count with git diff --cached --numstat, commit before a folder would go over 400,
+# and split a folder by file if it alone is over. This follows that advice step by step on a copy of template/, so growing the
+# template adds a commit instead of breaking the check. (A copy of template/ only: a real install adds a few files.)
 git reset -q --hard "$BASE"
 cp -R "$ROOT/template/." . && rm -rf .claude/skills/security-audit && cp -R "$ROOT/template/.claude/skills/security-audit" .claude/skills/
-git add .claude/agents .github; git commit -qm "agents and github"
-git add .claude/skills/[abcdefghijklmnop]*; git commit -qm "skills a to p"
-git add .claude/skills; git commit -qm "the other skills"
-git add .claude/hooks; git commit -qm "hooks"
-git add .claude/settings.json; git commit -qm "settings"
-git add -A; git commit -qm "rest"
-check "the manual six-part split advice passes the size check on template/ alone" bash "$S" "$BASE" HEAD
+staged_lines() { git diff --cached --numstat | grep -vE '(^|/)(Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$|\.claude/skills/security-audit/' | awk '$1!="-"{n+=$1+$2} END{print n+0}'; }
+commits=0
+commit_staged() { git diff --cached --quiet || { git commit -qm "part $((commits+1))"; commits=$((commits+1)); }; }
+add_unit() {  # the advice: add, count, and commit first if this would go over 400
+  local u="$1" f
+  git add -- "$u" 2>/dev/null
+  if [ "$(staged_lines)" -gt 400 ]; then
+    git reset -q -- "$u"; commit_staged; git add -- "$u"
+    if [ "$(staged_lines)" -gt 400 ]; then   # one folder alone is over: go file by file
+      git reset -q -- "$u"
+      while IFS= read -r f; do
+        git add -- "$f"
+        if [ "$(staged_lines)" -gt 400 ]; then git reset -q -- "$f"; commit_staged; git add -- "$f"; fi
+      done < <(git ls-files -o --exclude-standard -- "$u")
+    fi
+  fi
+}
+add_unit .claude/agents; add_unit .github
+for d in .claude/skills/*/; do add_unit "${d%/}"; done
+add_unit .claude/hooks; add_unit .claude/settings.json
+commit_staged; git add -A; commit_staged
+check "the manual packing advice passes the size check on template/ alone ($commits commits)" bash "$S" "$BASE" HEAD
+check "the packing advice makes more than one commit and leaves nothing uncommitted" bash -c "[ $commits -gt 1 ] && [ -z \"\$(git status --porcelain)\" ]"
+for f in install.sh install.ps1; do
+  check "$f manual advice packs by line count (numstat, 400, one folder at a time, split a folder by file)" bash -c "l=\$(grep -F 'CI checks each commit' '$ROOT/$f'); for w in 'git diff --cached --numstat' '400' 'one folder at a time' 'by file' 'nothing private is staged'; do printf '%s' \"\$l\" | grep -qF \"\$w\" || exit 1; done; ! printf '%s' \"\$l\" | grep -qF 'two halves'"
+done
 
 # The workflow itself: mutation and coverage never gate, and the hardening stays.
 W="$ROOT/template/.github/workflows/ci.yml"

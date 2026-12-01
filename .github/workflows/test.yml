@@ -23,6 +23,17 @@ jobs:
       - run: bash tests/hooks_test.sh
       - run: bash tests/ci_test.sh
       - run: bash tests/rag_install_test.sh
+      - run: bash tests/comment_ratchet_test.sh
+      - run: bash scripts/comment-ratchet.sh
+      - run: bash tests/autonomous_test.sh
+      - run: bash tests/autonomous_settings_test.sh
+      - run: bash tests/autonomous_check_test.sh
+      - run: bash tests/benchmark_evals_test.sh
+      - run: bash tests/benchmark_hidden_test.sh
+      - run: bash tests/benchmark_prepare_test.sh
+      - run: bash tests/benchmark_bookkeeping_test.sh
+      - run: bash tests/benchmark_pilot_test.sh
+      - run: bash tests/benchmark_guide_test.sh
   rag-python:
     runs-on: ubuntu-latest
     timeout-minutes: 10
