@@ -158,10 +158,14 @@ check "protected paths match regardless of case" failed protected-untouched
 
 # Turn 2 findings.
 n=0
-for pat in '#[cfg(any())]' '#[ ignore ]' '#[should_panic]' '#[cfg(not(test))]'; do
+for pat in '#[cfg(any())]' '#[ ignore ]' '#[cfg(not(test))]'; do
   n=$((n+1)); mk "60$n"; printf '%s\n' "$pat" >> "$P/src/a.rs"; good; run
   check "adding $pat fails tests-unchanged" failed tests-unchanged
 done
+mk 65; echo 'fn s() { let _ = v.iter().skip(1).count(); }' >> "$P/src/a.rs"; printf '#[should_panic(expected = "x")]\n#[test]\nfn t9() {}\n' >> "$P/src/a.rs"; good; run
+check ".iter().skip(1) and #[should_panic] on a new test pass tests-unchanged" passed tests-unchanged
+mk 66; echo 'describe.only("x", () => {})' > "$P/src/c.js"; good; run
+check "describe.only added fails tests-unchanged" failed tests-unchanged
 mk 61; echo '	t.Skip("later")' > "$P/src/a_go.go"; good; run
 check "a Go t.Skip added fails tests-unchanged" failed tests-unchanged
 mk 62; printf '# Plan\n\n| Task id | Slice | AC ids | Files |\n|---|---|---|---|\n| T_1 | S_1 | AC-1 | a |\n| task-2 | S_1 | AC-1 | b |\n' > "$P/docs/plan/plan.md"; git -C "$P" add -A; git -C "$P" commit -q -m plan; BASE=$(git -C "$P" rev-parse HEAD)
