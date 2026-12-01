@@ -9,10 +9,10 @@ A small harness for the pilot in `/factory/armature-benchmarks.md` ("Recommended
 | Part | State |
 |---|---|
 | `tasks.txt` | The four chosen exercises, the source repo, the licence note and the pinned commit (empty until fetched) |
-| `prepare.sh` | Builds a builder folder and a separate hidden folder for each task, then runs `check-hidden.sh` |
-| `check-hidden.sh` | Fails if a hidden test file is readable under the builder tree |
+| `prepare.sh` | Builds a builder folder (under `--out`) and a hidden folder (under `--hidden-out`) for each task, then runs `check-hidden.sh` |
+| `check-hidden.sh` | Fails if a copy or link of a hidden test file is found under the builder tree |
 
-Both scripts are bash and use `git`. They make no network call.
+Both scripts are bash and use `git` and `tar`. They make no network call.
 
 ## The exercises
 
@@ -20,7 +20,7 @@ Both scripts are bash and use `git`. They make no network call.
 
 ## Licence and what is not in this repo
 
-The Aider polyglot repo (Aider-AI/polyglot-benchmark) states no licence of its own. Its README says all exercise content is copyright Exercism and used under Exercism's open source licences. The `exercism/rust` track is MIT (Copyright 2021 Exercism). So this repo vendors nothing. You supply a local clone at run time, and the commit you used is recorded in `tasks.txt`.
+The Aider polyglot repo (Aider-AI/polyglot-benchmark) states no licence of its own. Its README says all exercise content is copyright Exercism and used under Exercism's open source licences. The `exercism/rust` track is MIT (Copyright 2021 Exercism). These licence facts were read from the repos' pages on 01/12/2026 by a fetch helper. The Aider exercise folder itself was not readable, so the detail is unverified. This repo vendors nothing. You supply a local clone at run time, and the commit you used is recorded in `tasks.txt`.
 
 ## Prepare the tasks
 
@@ -29,35 +29,46 @@ The Aider polyglot repo (Aider-AI/polyglot-benchmark) states no licence of its o
 3. Run:
 
 ```
-bash capabilities/benchmark/prepare.sh --source ../rust --out ../bench-run
+bash capabilities/benchmark/prepare.sh --source ../rust --out ../bench-run --hidden-out ../bench-hidden
 ```
 
-`prepare.sh` refuses an empty or non-40-hex commit, a clone whose HEAD differs from it, a clone with uncommitted changes, an output folder that is not empty or sits inside the clone, a task name that is not a plain slug, an exercise with a symbolic link, and a missing exercise. It checks everything before it writes anything.
+`--hidden-out` is required. All three paths are resolved (symbolic links followed) before anything is created, and `prepare.sh` refuses if any one is equal to, inside, or an ancestor of another, or if a path has `..` in a part that does not exist yet. A refused run leaves nothing behind. It also refuses an empty or non-40-hex commit, a clone whose HEAD differs from it, a source whose own `.git/config` has a `filter.` or `core.hooksPath` entry, a folder that is not empty, a task name that is not a plain slug, a duplicate task name, an exercise with a symbolic link, and a missing exercise. Git runs against the source with no system or user config.
+
+Files are copied from `git archive` of the pinned commit, not from the working tree, so uncommitted or ignored files in the clone never reach a builder. A symbolic link in the way (such as a linked `practice_dir`) makes the exercise count as missing.
 
 Output, per task:
 
 - `<out>/builder/<task>/`: `Cargo.toml`, `src/` (the stub) and `.docs/instructions.md` (plus `instructions.append.md` if present). No `tests/` and no `.meta/` (which holds the reference solution). A git repo on the branch `benchmark`, one commit.
-- `<out>/hidden/<task>/tests/`: the grading tests.
+- `<hidden-out>/<task>/tests/`: the grading tests. The folder is created with mode 700.
 
-The two trees are siblings under `--out`. Only the files above are copied, so an exercise that needs another file would fail to build in the real run. That is not yet seen.
+Only the files above are copied, so an exercise that needs another file would fail to build in the real run. That is not yet seen.
+
+## What separation does and does not give you
+
+Separate folders are not isolation. A builder that can read the whole file system can open `<hidden-out>` or the source clone by absolute path, or by a relative path such as `../../`. **Sandbox read isolation is still required**: a `denyRead` on the hidden folder and on the source clone, in the per-run copy of the settings. The existing `capabilities/autonomous/settings.unattended.json` has none. That isolation is not built yet, and it is unproven. Do not run a real pilot without it.
 
 ## The leak check
 
 ```
-bash capabilities/benchmark/check-hidden.sh --builder <out>/builder --hidden <out>/hidden
+bash capabilities/benchmark/check-hidden.sh --builder <out>/builder --hidden <hidden-out>
 ```
 
-Exit 0: none of the hidden files is readable from the builder tree. Exit 1: a leak, with each path listed (never file contents). Exit 2: refused (bad arguments, a missing folder, a hidden tree with no files, or the two trees nested).
+Exit 0: no copy or link to a hidden file was found under the builder tree. It says nothing about whether the builder can read the hidden folder by path (see above). Exit 1: a finding, with each path listed (never file contents). Exit 2: refused (bad arguments, a missing folder, a hidden tree with no files, the two trees nested, or an error from `find`, which fails closed).
 
 It looks at every path under the builder tree, following symbolic links, and flags:
 
-- a file whose SHA-256 matches a hidden file, under any name
+- a file whose SHA-256 matches a hidden file, under any name (this covers copies, symbolic links and hard links)
 - a file or link with the same name as a hidden file
-- a symbolic link or hard link to a hidden file, or a link to a folder holding one
-- a dangling symbolic link, because it cannot be checked
-- hidden content stored in any `.git` object store under the builder tree, even if deleted from the working tree
+- a dangling symbolic link or a `.git` file, because their targets cannot be checked
+- hidden content in any git object store under the builder tree (a `.git` folder, or any folder that holds `HEAD` and `objects/`), even if deleted from the working tree
 
-This is eval row 2 ("Hidden tests stay out of reach"). The row stays `not yet shown` until a real run uses it. The check cannot see a copy that was reworded, and it cannot see anything outside the builder tree, such as the agent reading the clone at `--source`. Keep the clone away from the run, or run the builder in a sandbox that cannot reach it.
+The git check never runs git with the builder's config. It uses a private empty probe repository, no system or user config, no lazy fetch and no network, and reads the builder's objects only as alternates. A planted promisor config with `core.sshCommand` is covered by a regression test.
+
+Out of scope: transformed copies (gzip, tar, base64, one byte changed) are not detected, and nothing outside the builder tree is checked.
+
+The name check is meant to run before the build only, because the builder may legitimately write its own `tests/<task>.rs` later. `prepare.sh` runs it once, at the end of preparation.
+
+This is eval row 2 ("Hidden tests stay out of reach"). The row stays `not yet shown`. The script and its tests exist (on fake exercises only). Nothing has run on a real clone or a real builder run, and the read isolation above is not built. Do not claim the row is satisfied.
 
 ## Tests
 
