@@ -10,7 +10,7 @@ An optional add-on for one run shape: the owner approves the plan (gate 1), the 
 |---|---|
 | `unattended.md` | Rules for an unattended run (U0b, PR 71). The runner sends them in the prompt, so nothing is installed into a project and `install.sh --upgrade` never touches them. The only change under `template/` is a one-line pointer in `build-slice` |
 | `run.sh` | Runner: refuses to start unless the plan is approved and unchanged, sets the three caps, writes a report on every exit (U1) |
-| Sandbox settings and the `dontAsk` Bash allowlist | Not built yet (U2) |
+| `settings.unattended.json` | Sandbox settings and the `dontAsk` Bash allowlist, passed to claude with `--settings` (U2). The runner refuses unless the sandbox is fail-closed |
 | End-of-run checker | Not built yet (U3) |
 
 ## Run it
@@ -42,13 +42,25 @@ The runner refuses (exit 2) when: `claude` or `jq` is missing, a cap is invalid,
 
 `report.md` is written under `~/.armature-autonomous/runs/<project>-<time>-<pid>/` (override with `--report-dir`), outside the project so the agent cannot edit it. It holds the outcome, caps, estimated cost and turns, the claude exit status, the agent's last line (reduced to plain characters), and the base and head commits. Cost and turn figures come from the `total_cost_usd` and `num_turns` fields of the JSON output. Those field names are not yet confirmed on a real run, and the report says `unknown` when they are missing.
 
+## Sandbox and allowlist (`settings.unattended.json`)
+
+The runner starts `claude -p --permission-mode dontAsk --settings settings.unattended.json`. In `dontAsk` mode anything not allowed is denied, so the allowlist is the fence.
+
+- **Sandbox:** on, `failIfUnavailable: true` (claude exits at startup if the sandbox cannot start, instead of running unsandboxed), `allowUnsandboxedCommands: false`, and an empty network allowlist. `denyWrite` lists `.git`, `.gitattributes`, `.claude`, `CLAUDE.md`, `.mcp.json` and `docs/plan/APPROVED`. The sandbox covers shell commands only. File tools and hooks run outside it, so `Edit` rules deny the same paths.
+- **Edit and Write:** `Edit(./**)` is allowed (Write follows the Edit rules). Without it `dontAsk` refuses every write.
+- **Bash allowlist:** git read commands, `git add` and `git commit`, and these test and lint commands: `cargo test`, `nextest`, `fmt`, `clippy`, `check`, `build`, and `npm test`, `npm run test`, `lint`, `build`. **These are defaults. Put your project's own test and lint commands in the project's `.claude/settings.json` allow list**, because lists from several settings files combine. Add only commands you would run yourself.
+- **Denied on top:** `git push`, `merge`, `rebase`, `config`, `-c`, `--git-dir`, `--work-tree`, `gh`, `claude`, `setsid`, `nohup`, `disown`, `curl`, `wget`, `ssh`, `sudo`. Deny rules win over allow rules.
+- A compound command must match the allowlist for every part, so `git status && curl ...` is denied.
+
+**Unproven (from the docs, not from a real run):** whether `Edit(./**)` is read as the project folder, whether the relative `denyWrite` paths match, and whether `dontAsk` allows `Edit` with that rule. The docs name no example of `dontAsk` with `Edit` allowed. The first real run on a throwaway project shows this. A build script (`cargo build`, `npm test`) runs code, so the sandbox is the real limit there, not the allowlist.
+
 ## Checks the runner makes on itself
 
 - The owner check and the rules come from this factory checkout, never from the project, so a project script cannot skip them.
 - Every git call ignores the project's own `core.fsmonitor` and hook settings, and hashes the plan with `--no-filters`.
 - The plan is hashed again after the run. If it changed, the run is never DONE (exit 5, `PLAN-CHANGED`).
 - claude does not inherit `AUTONOMOUS_REPORT_DIR`. The runner is stopped cleanly by Ctrl-C, SIGTERM or SIGHUP, which kill the whole claude process group.
-- Not covered until U2: other environment variables are still inherited, and `.git/` and `.gitattributes` are not protected from the agent.
+- Not covered: other environment variables are still inherited by claude.
 
 ## Gate 2
 

@@ -17,6 +17,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FACTORY_OWNERS="$HERE/../../template/.claude/skills/plan-approval/check-owners.sh"
 RULES="$HERE/unattended.md"
+SETTINGS="$HERE/settings.unattended.json"
 
 CEILING_USD=5      # US$. Under A$10 whenever one A$ buys more than US$0.50. The first run is capped here.
 MAX_TURNS_LIMIT=200
@@ -133,6 +134,9 @@ grep -qiE '\[x\][[:space:]]*plan approved' "$plan" || refuse "plan.md does not t
 # The owner check and the rules come from this factory checkout, never from the project being run.
 [ -f "$FACTORY_OWNERS" ] || refuse "check-owners.sh is missing from the factory checkout"
 [ -f "$RULES" ] || refuse "unattended.md is missing from capabilities/autonomous"
+# The sandbox must fail closed: sandbox on, failIfUnavailable true, unsandboxed retries off.
+jq -e '.sandbox.enabled == true and .sandbox.failIfUnavailable == true and .sandbox.allowUnsandboxedCommands == false' "$SETTINGS" >/dev/null 2>&1 \
+  || refuse "settings.unattended.json is missing or the sandbox is not fail-closed (enabled, failIfUnavailable, allowUnsandboxedCommands false)"
 (cd "$project" && bash "$FACTORY_OWNERS" docs/plan/plan.md >/dev/null 2>&1) || refuse "a criterion has no owner (check-owners.sh)"
 base=$(g rev-parse HEAD)
 
@@ -145,7 +149,7 @@ err_file=$(mktemp) || refuse "cannot create a temp file"
 
 outcome="INTERRUPTED"; detail="claude was started and the runner did not finish"; code=6
 set -m
-( cd "$project" && exec env -u AUTONOMOUS_REPORT_DIR claude -p "$prompt" --permission-mode dontAsk --max-turns "$turns" --max-budget-usd "$budget" --output-format json ) </dev/null >"$out_file" 2>"$err_file" &
+( cd "$project" && exec env -u AUTONOMOUS_REPORT_DIR claude -p "$prompt" --permission-mode dontAsk --settings "$SETTINGS" --max-turns "$turns" --max-budget-usd "$budget" --output-format json ) </dev/null >"$out_file" 2>"$err_file" &
 cpid=$!
 ( sleep "$timeout_secs"; touch "$rdir/.timeout"; kill -TERM -- "-$cpid" 2>/dev/null; sleep 3; kill -KILL -- "-$cpid" 2>/dev/null ) >/dev/null 2>&1 &
 wd=$!

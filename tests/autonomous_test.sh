@@ -98,6 +98,7 @@ A="$W/args"
 check "good run exits 0 and records DONE" bash -c "[ $(rc) = 0 ]" 
 check "report says DONE with cost and turns" bash -c "grep -q 'Outcome: DONE' '$(report)report.md' && grep -q 'Estimated cost US\$: 1.25' '$(report)report.md' && grep -q 'Turns used: 12' '$(report)report.md'"
 check "claude gets the budget, the turn cap and dontAsk" bash -c "grep -qx -- '--max-budget-usd' '$A' && grep -qx '3' '$A' && grep -qx -- '--max-turns' '$A' && grep -qx '40' '$A' && grep -qx -- '--permission-mode' '$A' && grep -qx 'dontAsk' '$A'"
+check "claude gets the unattended settings file" bash -c "grep -qx -- '--settings' '$A' && grep -qx '$ROOT/capabilities/autonomous/settings.unattended.json' '$A'"
 check "claude is run in print mode with json output" bash -c "grep -qx -- '-p' '$A' && grep -qx -- '--output-format' '$A' && grep -qx 'json' '$A'"
 check "prompt's first line is exactly UNATTENDED RUN and names the slice" bash -c "[ \"\$(sed -n 1p '$A')\" = '-p' ] && [ \"\$(sed -n 2p '$A')\" = 'UNATTENDED RUN' ] && grep -q 'slice S1' '$A' && grep -q '# Unattended mode for build-slice' '$A' && grep -q 'Never, in any unattended run' '$A'"
 check "report is outside the project and never holds the environment" bash -c "case '$(report)' in '$P'*) exit 1;; esac; ! grep -rq hunter2 '$R'"
@@ -183,6 +184,13 @@ check "a report directory inside the project is refused even through a symlinked
 P12="$W/incl"; mkproj "$P12"; printf '[filter "x"]\n\tclean = cat\n' > "$P12/.git/extra.cfg"; git -C "$P12" config include.path "$P12/.git/extra.cfg"
 reset; ( cd "$W" && bash "$RUN" --project "$P12" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "a filter driver pulled in through include.path is refused" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'filter drivers' '$(report)report.md'"
+
+# U2: a settings file that is not fail-closed stops the run.
+F3="$W/fac3/capabilities/autonomous"; mkdir -p "$F3" "$W/fac3/template/.claude/skills/plan-approval"; cp "$RUN" "$F3/run.sh"; cp "$ROOT/capabilities/autonomous/unattended.md" "$F3/"
+cp "$ROOT/template/.claude/skills/plan-approval/check-owners.sh" "$W/fac3/template/.claude/skills/plan-approval/"
+jq '.sandbox.failIfUnavailable = false' "$ROOT/capabilities/autonomous/settings.unattended.json" > "$F3/settings.unattended.json"
+reset; ( cd "$W" && bash "$F3/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "refuses when the sandbox settings are not fail-closed" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'not fail-closed' '$(report)report.md'"
 
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
