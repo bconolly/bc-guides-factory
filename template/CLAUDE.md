@@ -13,6 +13,7 @@ Built with the "Beyond vibe coding" workflow. The build plan for this project is
 - Logic lives in the domain crate. The API layer only validates and maps.
 - Platform, storage and scheduler code sit behind traits (ports and adapters).
 - Show proof at each step: test summaries, and screenshots for UI.
+- Comment why, not what. No build-process history (review turns, slice ids) in comments.
 
 ## Never (rules, because these can't be taken back)
 - Never commit secrets, tokens or `.dev.vars`. Secrets live in platform secrets and CI secrets.

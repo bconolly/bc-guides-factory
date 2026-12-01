@@ -1,4 +1,4 @@
-"""Review turn 1 fixes for learnings: prefix boundary, missing file, limits, migration order,
+"""Learnings: prefix boundary, missing file, limits, migration order,
 pure rendering helpers and the search row shape. No database needed."""
 import tempfile
 import unittest
