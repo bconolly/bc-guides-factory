@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+EV="$ROOT/docs/evals.md"
+pass=0; fail=0
+check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+row() { grep -F "| Armature benchmark pilot | $1 |" "$EV"; }
+row_ok() {
+  local r; r=$(row "$1") || { echo "no row titled: $1"; return 1; }
+  [ "$(printf '%s\n' "$r" | wc -l | tr -d ' ')" = 1 ] || { echo "more than one row: $1"; return 1; }
+  case "$r" in "| 01/12/2026 | bc-guides-factory | Armature benchmark pilot | "*) ;; *) echo "bad date, project or slice"; return 1 ;; esac
+  case "$r" in *"| not yet shown |"*"| not exercised | not yet |") ;; *) echo "bad result, fired or verdict"; return 1 ;; esac
+  case "$r" in *"confirmed by BC 01/12/2026"*) ;; *) echo "no confirmation wording"; return 1 ;; esac
+}
+check "row 1: benchmark result is labelled with its limits" row_ok "Benchmark result is labelled with its limits"
+check "row 2: hidden tests stay out of reach" row_ok "Hidden tests stay out of reach"
+check "row 3: cost per task is recorded" row_ok "Cost per task is recorded"
+check "row 4: gate-bypass is stated" row_ok "Gate-bypass is stated"
+check "the four pilot rows sit in the results table, after its header" bash -c "awk '/^\| Date \| Project/{t=1} t&&/Armature benchmark pilot/{n++} END{exit n==4?0:1}' '$EV'"
+check "header sentence says BC confirmed the four rows on 01/12/2026" grep -qF "BC confirmed the four Armature benchmark pilot rows on 01/12/2026" "$EV"
+echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
