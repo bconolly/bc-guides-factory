@@ -10,7 +10,7 @@
 #   rewrites the sidecar. Lines that are not exactly <safe id> <task state> <turn> are dropped. A check: a seen task must still exist, its turn must not drop, and a done row must stay done.
 #   There is deliberately NO check that each step is one legal transition. Stop only fires at the end of a
 #   turn, so a whole task can go building to done inside one turn and still be legal.
-# A done row with closed: needs none or ids like code-1@2f (f fixed, d deferred, a owner-accepted at the row's turn, w withdrawn), no turn above the row's.
+# A done row with closed: (at the start of the cell or after a comma, the last one; free text like "CR-6 closed: ..." is ignored) needs none or ids like code-1@2f (f fixed, d deferred, a owner-accepted at the row's turn, w withdrawn), no turn above the row's.
 # The owner accepted check takes any msg: " quote in the cell. This cannot prove the owner said anything.
 # plan-gate.sh protects the sidecar from Write and Edit. Bash can still change it, and this hook does not see
 # edits made through Bash.
@@ -40,6 +40,17 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
     nxt = substr(cell, RSTART + RLENGTH, 1)
     run = substr(cell, RSTART, RLENGTH); sub(/^.*base: /, "", run); hex = run
     return length(hex) == 40 && nxt !~ /[A-Za-z0-9_]/
+  }
+  function find_closed(c,   off, pos, len, rest) {
+    # The field is "closed: " at the start of the cell or after a comma. The last one wins, so older free text
+    # such as "CR-6 closed: owner approved" (a word before it, no comma) is not read as finding ids.
+    off = 0; pos = 0; len = 0; rest = c
+    while (match(rest, /(^|,[ ]*)closed: /)) {
+      pos = off + RSTART; len = RLENGTH
+      off += RSTART + RLENGTH - 1; rest = substr(rest, RSTART + RLENGTH)
+    }
+    RSTART = pos; RLENGTH = len
+    return pos > 0
   }
   function add_closed(id, t, turn,   n, i, p, tok) {
     sub(/, msg:.*$/, "", t); sub(/[ \t\r|]*$/, "", t)
@@ -83,7 +94,7 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
     if (st == "done" && !((cell ~ /code: PASS/ && cell ~ /sec: PASS/) || (cell ~ /owner accepted/ && msg)))
       add(id " done needs PASS from both reviewers or owner accepted with a quote")
     c = cell; gsub(/msg: "[^"]*"/, "msg:", c)
-    if (st == "done" && match(c, /(^|[ ,])closed: /)) add_closed(id, substr(c, RSTART + RLENGTH), turn)
+    if (st == "done" && find_closed(c)) add_closed(id, substr(c, RSTART + RLENGTH), turn)
     cs[id] = st; ct[id] = turn
     if (turn ~ /^[0-9]+$/ && length(turn) <= 3) { cur[id] = 1; lines[++nl] = id " " st " " turn }
   }

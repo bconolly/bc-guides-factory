@@ -432,6 +432,12 @@ rows "| T1 | done | 3 | base: $SHA, code: PASS, sec: PASS, msg: \"it was closed:
 check "that quote followed by a closed: field passes (D4)" pallowed
 rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, unclosed: foo |"
 check "unclosed: is not treated as the field (D4)" pallowed
+rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, CR-6 closed: owner approved the change, closed: code-1@2f |"
+check "an old free-text note containing closed: before the field passes (D4)" pallowed
+rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, note CR-6 closed: owner approved the change |"
+check "free text with closed: and no field passes (D4)" pallowed
+rows "| T1 | done | 2 | base: $SHA, code: PASS, sec: PASS, CR-6 closed: owner approved, closed: code-1@3f |"
+check "a real closed: field after an old note is still checked (D4)" pblocked
 rows "$(printf '| T1 | done | 2 | base: %s, code: PASS, sec: PASS, closed: code-1@2f |\r' "$SHA")"
 check "a CRLF row with closed: passes (D4)" pallowed
 rows "| T1 | building | 0 | xbase: $SHA |"
@@ -572,6 +578,8 @@ mkprog "$Q/s5/progress.md" "${HEAD_ROWS[@]}" '| T1 | done | 1 | base: aaaaaaaaaa
 check "finding-stats gives one decimal" test "$(fsr "$Q/s5/progress.md")" = 'FINDINGS: 3, CLOSED w: 2, SHARE w: 66.7%;SLICES WITH DONE ROWS: 0;|0'
 mkprog "$Q/s6/progress.md" "${HEAD_ROWS[@]}" '| T1 | done | 1 | base: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, code: PASS, sec: PASS, closed: banana |'
 check "finding-stats skips a malformed closed: cell" test "$(fsr "$Q/s6/progress.md")" = 'FINDINGS: 0, CLOSED w: 0, SHARE w: n/a;SLICES WITH DONE ROWS: 0;|0'
+mkprog "$Q/s7/progress.md" "${HEAD_ROWS[@]}" '| T1 | done | 1 | base: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, code: PASS, sec: PASS, CR-6 closed: owner approved, closed: code-1@1w |'
+check "finding-stats reads the real closed: field after an old free-text note" test "$(fsr "$Q/s7/progress.md")" = 'FINDINGS: 1, CLOSED w: 1, SHARE w: 100.0%;SLICES WITH DONE ROWS: 0;|0'
 check "finding-stats reads the default path docs/plan/progress.md" sh -c "mkdir -p '$Q/s7/docs/plan' && cp '$Q/s5/progress.md' '$Q/s7/docs/plan/progress.md' && (cd '$Q/s7' && bash '$FS' | head -1 | grep -qx 'FINDINGS: 3, CLOSED w: 2, SHARE w: 66.7%')"
 check "finding-stats exits 2 when the file is missing" sh -c "bash '$FS' '$Q/nope.md' >/dev/null 2>&1; [ \$? -eq 2 ]"
 check "finding-stats is executable plain bash with no eval or network and does not write" sh -c "[ -x '$FS' ] && head -1 '$FS' | grep -q bash && ! grep -qE 'eval|curl|wget|>>' '$FS'"
