@@ -39,6 +39,7 @@ template/                    What the installer copies into a project
   docs/evals.md              Basic evals for your project, one row per approved learning
   rust-toolchain.toml, .gitignore
 capabilities/rag/            Optional snippet library with search (not installed by install.sh)
+capabilities/benchmark/      Optional pilot harness for a small Armature benchmark (unproven, never run; see RUN-GUIDE.md there)
 assets/brand/                BC Guides logos
 assets/banner/               The Armature terminal banner (armature-banner.sh prints it)
 docs/brand/                  The Armature header image (the BC Guides logo is inside it)
