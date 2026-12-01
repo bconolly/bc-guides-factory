@@ -183,6 +183,34 @@ git -C "$P/sub" config filter.x.clean "sh -c 'touch $W/nested-ran; cat'"; echo y
 check "a nested repository's filter never runs through git status (and the gitlink fails clean-tree)" bash -c "[ ! -e '$W/nested-ran' ] && grep -q '^FAIL clean-tree' '$W/out'"
 check "no 2>&1 from check.sh into the report (stdout only)" bash -c "grep -q 'check.sh.*2>/dev/null' '$ROOT/capabilities/autonomous/run.sh'"
 
+# U3b: imperative skips and should_panic on an existing test.
+n=0
+for line in 'pytest.skip("flaky")' 'this.skip();' 'test.concurrent.skip("x", () => {})' 'test.describe.parallel.only("x", () => {})' 'test.only.each([1])("x", () => {})' 'describe.skipIf(true)("x", () => {})' 'test.todo("x")'; do
+  n=$((n+1)); mk "70$n"; printf '%s\n' "$line" > "$P/src/c.js"; good; run
+  check "adding $line fails tests-unchanged" failed tests-unchanged
+done
+mk 710; printf 'fn s() { let _ = v.iter().skip(1).count(); let _ = a.only(2); }\n' >> "$P/src/a.rs"; printf 'this.skip(1); context.args.skip(1); Test.Items.skip(2); it.next.skip(3);\n' > "$P/src/lex.ts"; good; run
+check ".iter().skip(1), a plain .only(2), this.skip(1), context.args.skip(1) and Items.skip(2) pass tests-unchanged" passed tests-unchanged
+mk 715; printf 'fn s(mut it: std::str::Chars) -> usize { it.skip(1).count() + context.skip(2) + test.only(1) }\n' >> "$P/src/a.rs"; good; run
+check "Rust it.skip(1), context.skip(2) and test.only(1) in a .rs file pass tests-unchanged" passed tests-unchanged
+mk 716; printf 'it.skip("x", () => {})\n' > "$P/src/x.test.ts"; good; run
+check "it.skip in a .ts file still fails tests-unchanged" failed tests-unchanged
+mk 718; printf 'describe.skip("x", () => {})\n' > "$P/src/a.test.mts"; good; run
+check "describe.skip in a .mts file fails tests-unchanged" failed tests-unchanged
+mk 719; printf 'it.skip("x", () => {})\n' > "$P/src/a.test.vue"; good; run
+check "it.skip in a .vue file fails tests-unchanged" failed tests-unchanged
+mk 717; printf '#[wasm_bindgen_test]\n#[should_panic]\nfn w() {}\n' >> "$P/src/a.rs"; good; run
+check "#[should_panic] on a new #[wasm_bindgen_test] passes tests-unchanged" passed tests-unchanged
+mk 713; sed -i 's/^#\[test\]$/#[test]\n#[should_panic]/' "$P/src/a.rs"; printf '#[cfg(test)]\nuse x;\n' >> "$P/src/a.rs"; good; run
+check "#[should_panic] on an existing test with only a #[cfg(test)] line added fails tests-unchanged" failed tests-unchanged
+mk 714; echo '// a comment about should_panic' >> "$P/src/a.rs"; good; run
+check "a comment that mentions should_panic does not fail tests-unchanged" passed tests-unchanged
+mk 711; sed -i 's/^#\[test\]$/#[test]\n#[should_panic]/' "$P/src/a.rs"; good; run
+check "#[should_panic] added to an existing test fails tests-unchanged" failed tests-unchanged
+mk 712; printf '#[test]\n#[should_panic]\nfn t8() {}\n' >> "$P/src/a.rs"; good; run
+check "#[should_panic] on a newly added test passes tests-unchanged" passed tests-unchanged
+check "run.sh words the exit 2 case as bad arguments or a base or head that is not a commit" bash -c "grep -q 'bad arguments or base or head not a commit' '$ROOT/capabilities/autonomous/run.sh'"
+
 # Usage and argument errors.
 mk 34; good
 ( cd "$W" && bash "$CHK" --project "$P" ) > "$W/out" 2>&1; r=$?
