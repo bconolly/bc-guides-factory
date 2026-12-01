@@ -77,7 +77,9 @@ check "designer has no tools line" test -z "$(fm "$T/.claude/agents/designer.md"
 check "skill plan-approval exists" test -f "$T/.claude/skills/plan-approval/SKILL.md"
 check "settings.json is valid JSON" jq -e . "$T/.claude/settings.json"
 check "settings.json denies .dev.vars and .env reads" jq -e '.permissions.deny | index("Read(.dev.vars)") and index("Read(.env)")' "$T/.claude/settings.json"
-check "settings.json denies edits to the marker and the gate" jq -e '.permissions.deny | index("Edit(/docs/plan/APPROVED)") and index("Edit(/.claude/hooks/**)") and index("Edit(/.claude/settings.json)") and index("Edit(/.claude/agents/**)") and index("Edit(/.claude/skills/**)")' "$T/.claude/settings.json"
+check "settings.json denies edits to the gate, agents, skills and settings" jq -e '.permissions.deny | index("Edit(/.claude/hooks/**)") and index("Edit(/.claude/settings.json)") and index("Edit(/.claude/agents/**)") and index("Edit(/.claude/skills/**)")' "$T/.claude/settings.json"
+check "settings.json asks, not denies, for the marker so the owner sees the prompt" jq -e '(.permissions.deny | index("Edit(/docs/plan/APPROVED)") | not) and (.permissions.ask | index("Edit(/docs/plan/APPROVED)"))' "$T/.claude/settings.json"
+check "settings.json ask is intentionally exactly the marker" jq -e '.permissions.ask == ["Edit(/docs/plan/APPROVED)"]' "$T/.claude/settings.json"
 check "settings.json blocks when the gate cannot run" jq -e '.hooks.PreToolUse[] | select(.matcher=="Edit|Write|NotebookEdit|MultiEdit") | .hooks[] | .onFailure=="block"' "$T/.claude/settings.json"
 check "settings.json denies edits and writes to the base record (.claude/harness-base)" jq -e '.permissions.deny | index("Edit(/.claude/harness-base/**)") and index("Write(/.claude/harness-base/**)")' "$T/.claude/settings.json"
 check "settings.json keeps .env.example readable (no Read(.env.*) wildcard)" jq -e '.permissions.deny | (index("Read(.env.*)") | not) and (index("Read(**/.env.*)") | not) and index("Read(.env)")' "$T/.claude/settings.json"
@@ -663,5 +665,16 @@ check "unattended rules defer step 5 to docs/plan/gate2.md and add no learnings 
 check "unattended rules never merge, approve or force-push (U0b)" has_all "$UA" 'Merge a pull request, approve one, enable auto-merge, force-push'
 check "the pointer's rules heading is the first line of unattended.md (U0b)" bash -c "[ \"\$(head -1 '$UA')\" = '# Unattended mode for build-slice' ]"
 check "unattended rules carry the identical owner's words definition (U0b)" has_all "$UA" "$OQ_DEF"
+
+ASKTXT='`.claude/settings.json` sets edits to the marker to `ask` (not `deny`), so Claude Code should show the owner the exact command to allow (expected, not yet shown, see eval M1)'
+DENYTXT='If Claude Code shows a hard denial instead of a prompt, stop and tell the owner. Never work around it. Ask the owner to run it by hand only if the denial persists, and then give them'
+SECTXT="Allowing the Bash permission prompt is not approval of the plan: the yes must come first, in the owner's own message or card click."
+check "plan-approval says the marker prompt is expected, not yet shown" has_all "$pa" "$ASKTXT"
+check "plan-approval stops on a hard denial and gives two lines with the ! prefix" has_all "$pa" "$DENYTXT" 'the two exact lines to run with the `!` prefix'
+check "bugfix says the marker prompt is expected, not yet shown" has_all "$bf" "$ASKTXT"
+check "bugfix stops on a hard denial and gives only the rm line after a side by side hash match" has_all "$bf" "$DENYTXT" 'only the `rm -f -- docs/plan/APPROVED` line to run with the `!` prefix' 'line 2 of the marker side by side and they match. If they differ, stop.'
+check "plan-approval says allowing the prompt is not approval" has_all "$pa" "$SECTXT"
+check "bugfix says allowing the prompt is not approval" has_all "$bf" "$SECTXT"
+check "README says never choose don't ask again on the marker prompt" has_all "$ROOT/README.md" "never choose \"don't ask again\" on this prompt"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

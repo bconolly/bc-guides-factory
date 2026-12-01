@@ -22,6 +22,6 @@ The base: `.claude/harness-base/` holds a copy of the template `CLAUDE.md` and a
 
 No base (a project installed before upgrades existed): the first upgrade replaces files that differ from the new template, after backing them up, leaves `CLAUDE.md` alone and writes the new template as `CLAUDE.harness.md` (not committed) to compare by hand. It then records the base from the new template, so template lines you do not merge by hand will count as removed by you on the next upgrade.
 
-In a git repo it refuses if a file it would change has uncommitted edits or you have staged changes, and it commits what it changed unless you pass `--no-commit` (`-NoCommit`). It also warns when your `.claude/settings.json` has deny rules the new template lacks, since a replaced file loses them.
+In a git repo it refuses if a file it would change has uncommitted edits or you have staged changes, and it commits what it changed unless you pass `--no-commit` (`-NoCommit`). It also warns when your `.claude/settings.json` has deny rules the new template lacks, since a replaced file loses them. A rule that moved from `deny` to `ask`, such as the plan marker, is listed too, with one extra line saying `Edit(/docs/plan/APPROVED)` moved on purpose and should not be added back to `deny`.
 
 The tests run in GitHub Actions on Ubuntu (bash) and Windows (PowerShell 7 and Windows PowerShell 5.1). Locally: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`.

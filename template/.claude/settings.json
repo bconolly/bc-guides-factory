@@ -75,7 +75,6 @@
       "Read(**/.git-credentials)",
       "Read(.env)",
       "Read(.dev.vars)",
-      "Edit(/docs/plan/APPROVED)",
       "Edit(/docs/plan/learnings.md)",
       "Edit(/CLAUDE.md)",
       "Edit(/CLAUDE.local.md)",
@@ -87,6 +86,9 @@
       "Edit(/.claude/settings.local.json)",
       "Edit(/.claude/harness-base/**)",
       "Write(/.claude/harness-base/**)"
+    ],
+    "ask": [
+      "Edit(/docs/plan/APPROVED)"
     ]
   },
   "hooks": {
