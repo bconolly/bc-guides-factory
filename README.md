@@ -33,7 +33,7 @@ Plan first, then build and check.
 4. **Plan approval.** Nothing is built until you approve the plan.
 5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Write property tests for logic (`proptest`, `fast-check`). Report survivors from mutation testing on changed code, and coverage, as signals only, never gates (`mutation-and-coverage.md`). Linter on every edit, task tests on every task, all tests when a slice is done.
 6. **Review on a different model.** The reviewers run on a different model from the developer.
-7. **Three turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner. The Ralph Wiggum isn't bad, it just doesn't easily help you learn or improve.
+7. **Three turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner. Running it as a fully autonomous loop that keeps retrying until it finishes isn't bad, but you learn and improve less from it.
 
 Any failed check goes back to the developer.
 
