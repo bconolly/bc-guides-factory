@@ -1,11 +1,22 @@
 #!/usr/bin/env bash
 set -u
-want=""
-if [ "${1:-}" = "--slice" ]; then
-  want="${2:-}"; shift 2 2>/dev/null || { echo "--slice needs an id" >&2; exit 2; }
-  case "$want" in ""|*[!A-Za-z0-9._-]*) echo "Bad slice id" >&2; exit 2 ;; esac
+want=""; append=""; evals=""; project=""; progress=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --slice) [ $# -ge 2 ] || { echo "--slice needs an id" >&2; exit 2; }; want="$2"; shift 2 ;;
+    --append) [ $# -ge 2 ] || { echo "--append needs numbers such as 1,2" >&2; exit 2; }; append="$2"; shift 2 ;;
+    --evals) [ $# -ge 2 ] || { echo "--evals needs a path" >&2; exit 2; }; evals="$2"; shift 2 ;;
+    --project) [ $# -ge 2 ] || { echo "--project needs a name" >&2; exit 2; }; project="$2"; shift 2 ;;
+    --*) echo "Unknown option $1" >&2; exit 2 ;;
+    *) progress="$1"; shift ;;
+  esac
+done
+case "$want" in *[!A-Za-z0-9._-]*) echo "Bad slice id" >&2; exit 2 ;; esac
+if [ -n "$append" ]; then
+  [ -n "$want" ] || { echo "--append needs --slice" >&2; exit 2; }
+  case "$append" in *[!1-4,]*|,*|*,|*,,*) echo "--append takes numbers 1 to 4 such as 1,2" >&2; exit 2 ;; esac
 fi
-progress="${1:-docs/plan/progress.md}"
+progress="${progress:-docs/plan/progress.md}"
 [ -f "$progress" ] && [ -r "$progress" ] || { echo "Cannot read $progress" >&2; exit 2; }
 plan="$(dirname -- "$progress")/plan.md"; [ -f "$plan" ] && [ -r "$plan" ] || plan=/dev/null
 lines=$(awk -F'|' -v plan_file="$plan" -v want="$want" '
@@ -65,5 +76,36 @@ lines=$(awk -F'|' -v plan_file="$plan" -v want="$want" '
     }
   }' "$progress" | LC_ALL=C sort -t'|' -k1,1 -k2,2n)
 if [ -z "$lines" ]; then echo "NO DONE ROWS TO OBSERVE"; exit 0; fi
-printf '%s\n' "$lines" | awk -F'|' '{ v = $4; for (i = 5; i <= NF; i++) v = v "|" $i; printf "OBSERVATION %s | %s | %s\n", $1, $3, v }'
-echo "CANDIDATES ONLY: nothing was written. Confirm each with the owner before it goes in docs/evals.md."
+printf '%s\n' "$lines" | awk -F'|' '{ v = $4; for (i = 5; i <= NF; i++) v = v "|" $i; printf "OBSERVATION %s #%s | %s | %s\n", $1, $2, $3, v }'
+if [ -z "$append" ]; then
+  echo "CANDIDATES ONLY: nothing was written. Confirm each with the owner, then add the confirmed ones with --append <numbers> --slice <id>."
+  exit 0
+fi
+evals="${evals:-$(dirname -- "$progress")/../evals.md}"
+[ -f "$evals" ] && [ ! -L "$evals" ] && [ -w "$evals" ] || { echo "Cannot write $evals (missing, a symlink or read-only)" >&2; exit 2; }
+if [ -z "$project" ]; then top=$(git rev-parse --show-toplevel 2>/dev/null) || top="$PWD"; project=$(basename -- "$top"); fi
+project=$(printf '%s' "$project" | tr -cd 'A-Za-z0-9._ -'); [ -n "$project" ] || project=project
+cols=$(awk -F'|' '/^\| Date \| Project \|/ { print NF - 2; exit }' "$evals")
+case "$cols" in 6|8) ;; *) echo "No results table with 6 or 8 columns in $evals" >&2; exit 2 ;; esac
+today=$(date +%d/%m/%Y)
+rows=""; added=0
+for n in $(printf '%s' "$append" | tr ',' ' '); do
+  line=$(printf '%s\n' "$lines" | awk -F'|' -v s="$want" -v n="$n" '$1 == s && $2 == n { v = $4; for (i = 5; i <= NF; i++) v = v "|" $i; printf "%s|%s", $3, v; exit }')
+  if [ -z "$line" ]; then echo "SKIPPED #$n: no candidate for slice $want"; continue; fi
+  name=${line%%|*}; value=${line#*|}
+  if grep -qF -- "| $today | $project | $want | $name |" "$evals"; then echo "ALREADY RECORDED #$n: $name"; continue; fi
+  row="| $today | $project | $want | $name | observed | $value. Computed by observations.sh from progress.md, confirmed by the owner. |"
+  [ "$cols" = 8 ] && row="$row not recorded | not yet |"
+  rows="$rows$row"$'\n'; added=$((added + 1)); echo "APPENDING #$n: $name"
+done
+if [ "$added" -gt 0 ]; then
+  tmp=$(mktemp "$evals.XXXXXX") || { echo "Cannot create a temporary file beside $evals" >&2; exit 2; }
+  NEWROWS="$rows" awk '
+    function flush() { if (!done) { printf "%s", ENVIRON["NEWROWS"]; done = 1 } }
+    /^\| Date \| Project \|/ { intable = 1 }
+    intable && $0 !~ /^\|/ { flush(); intable = 0 }
+    { print }
+    END { if (intable) flush() }' "$evals" > "$tmp" && cat "$tmp" > "$evals"
+  rc=$?; rm -f "$tmp"; [ "$rc" -eq 0 ] || { echo "Could not write $evals" >&2; exit 2; }
+fi
+echo "APPENDED $added row(s) to $evals"

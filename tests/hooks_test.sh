@@ -597,14 +597,32 @@ check "finding-stats exits 2 when the file is missing" sh -c "bash '$FS' '$Q/nop
 check "finding-stats is executable plain bash with no eval or network and does not write" sh -c "[ -x '$FS' ] && head -1 '$FS' | grep -q bash && ! grep -qE 'eval|curl|wget|>>' '$FS'"
 OB="$BSD/observations.sh"
 obr() { out=$(cd "$(dirname "$1")" && bash "$OB" "${@:2}" 2>/dev/null); rc=$?; echo "$out|$rc"; }
-check "observations: slice S1 routing line counts f, d, a, w and late tasks" sh -c "$(declare -f obr); OB='$OB'; obr '$Q/s1/progress.md' --slice S1 '$Q/s1/progress.md' | grep -qF 'OBSERVATION S1 | Findings are routed by severity | sent back and fixed (f) 1, deferred (d) 0, owner-accepted (a) 0, withdrawn (w) 2; done tasks that closed at review turn 3 or 4: 0 of 2'"
+check "observations: slice S1 routing line counts f, d, a, w and late tasks" sh -c "$(declare -f obr); OB='$OB'; obr '$Q/s1/progress.md' --slice S1 '$Q/s1/progress.md' | grep -qF 'OBSERVATION S1 #1 | Findings are routed by severity | sent back and fixed (f) 1, deferred (d) 0, owner-accepted (a) 0, withdrawn (w) 2; done tasks that closed at review turn 3 or 4: 0 of 2'"
 check "observations: slice S1 false alarm share and closing turns" sh -c "$(declare -f obr); OB='$OB'; o=\$(obr '$Q/s1/progress.md' --slice S1 '$Q/s1/progress.md'); printf %s \"\$o\" | grep -qF 'closed w: 2 of 3 findings (66.7%)' && printf %s \"\$o\" | grep -qF 'f closures at turns 2, 3, 4: 1, 0, 0; a closures at turns 2, 3, 4: 0, 0, 0' && ! printf %s \"\$o\" | grep -qF 'OBSERVATION S2'"
 check "observations: slice S2 counts a deferral at turn 3 and ignores a closed: inside a quote" sh -c "$(declare -f obr); OB='$OB'; obr '$Q/s1/progress.md' --slice S2 '$Q/s1/progress.md' | grep -qF 'sent back and fixed (f) 0, deferred (d) 1, owner-accepted (a) 0, withdrawn (w) 0; done tasks that closed at review turn 3 or 4: 1 of 1'"
-check "observations: a done task with no closed: cell is reported and left out" sh -c "$(declare -f obr); OB='$OB'; obr '$Q/s1/progress.md' '$Q/s1/progress.md' | grep -qF 'OBSERVATION unknown | Closing turn is recorded | 1 done task(s) have no well-formed closed: cell'"
+check "observations: a done task with no closed: cell is reported and left out" sh -c "$(declare -f obr); OB='$OB'; obr '$Q/s1/progress.md' '$Q/s1/progress.md' | grep -qF 'OBSERVATION unknown #4 | Closing turn is recorded | 1 done task(s) have no well-formed closed: cell'"
 check "observations: ends with the candidates-only line and exits 0" sh -c "$(declare -f obr); OB='$OB'; obr '$Q/s1/progress.md' '$Q/s1/progress.md' | tail -2 | grep -qF 'CANDIDATES ONLY: nothing was written'"
 check "observations: an empty record prints NO DONE ROWS TO OBSERVE and exits 0" test "$(obr "$Q/s3/progress.md" "$Q/s3/progress.md")" = 'NO DONE ROWS TO OBSERVE|0'
 check "observations: a missing file and a bad slice id exit 2" sh -c "bash '$OB' '$Q/none.md' >/dev/null 2>&1; a=\$?; bash '$OB' --slice 'a b' '$Q/s1/progress.md' >/dev/null 2>&1; b=\$?; [ \$a -eq 2 ] && [ \$b -eq 2 ]"
-check "observations: executable plain bash with no eval, network or file writes" sh -c "[ -x '$OB' ] && head -1 '$OB' | grep -q bash && ! grep -qE '(^|[ ;(])eval[ ;(]|curl|wget|>>|tee ' '$OB'"
+mkdir -p "$Q/ap/docs/plan" "$Q/ap6/docs/plan" "$Q/ap7/docs/plan" "$Q/ap8/docs/plan"
+for d in ap ap6 ap7 ap8; do cp "$Q/s1/progress.md" "$Q/s1/plan.md" "$Q/$d/docs/plan/"; done
+printf '%s\n' '# Evals' '' '## Results' '' '| Date | Project | Slice | Eval | Result | Notes | Fired in run | Verdict |' '|---|---|---|---|---|---|---|---|' '| 01/12/2026 | p | S0 | old | pass | n | yes | helped: x |' '' 'Trailing text.' > "$Q/ap/docs/evals.md"
+printf '%s\n' '# Evals' '' '## Results' '' '| Date | Project | Slice | Eval | Result | Notes |' '|---|---|---|---|---|---|' '| 01/12/2026 | p | S0 | old | pass | n |' > "$Q/ap6/docs/evals.md"
+printf 'x\n' > "$Q/ap7/real.md"; ln -s ../real.md "$Q/ap7/docs/evals.md"; printf '%s\n' '# Evals' '' 'no table here' > "$Q/ap8/docs/evals.md"
+apr() { (cd "${APD:-$Q/ap}" && bash "$OB" "$@" docs/plan/progress.md 2>&1); }
+ap_row() { apr --slice S1 --append 1 --project demo >/dev/null; grep -qF '| demo | S1 | Findings are routed by severity | observed |' "$Q/ap/docs/evals.md" && grep -q 'not recorded | not yet |$' "$Q/ap/docs/evals.md" && [ "$(tail -1 "$Q/ap/docs/evals.md")" = 'Trailing text.' ] && [ "$(grep -c 'demo | S1' "$Q/ap/docs/evals.md")" = 1 ]; }
+ap_again() { before=$(cksum < "$Q/ap/docs/evals.md"); out=$(apr --slice S1 --append 1 --project demo); after=$(cksum < "$Q/ap/docs/evals.md"); [ "$before" = "$after" ] && printf '%s' "$out" | grep -qF 'ALREADY RECORDED #1' && printf '%s' "$out" | grep -qF 'APPENDED 0 row(s)'; }
+ap_print_only() { before=$(cksum < "$Q/ap/docs/evals.md"); apr --slice S1 >/dev/null; after=$(cksum < "$Q/ap/docs/evals.md"); [ "$before" = "$after" ]; }
+ap_skip() { out=$(apr --slice S1 --append 4 --project demo); printf '%s' "$out" | grep -qF 'SKIPPED #4' && printf '%s' "$out" | grep -qF 'APPENDED 0 row(s)'; }
+ap_six() { APD="$Q/ap6" apr --slice S1 --append 2 --project demo >/dev/null; grep -q 'False alarm rate is known | observed | .*confirmed by the owner. |$' "$Q/ap6/docs/evals.md" && ! grep -q 'not yet' "$Q/ap6/docs/evals.md"; }
+ap_refuse() { apr --append 1 >/dev/null; a=$?; apr --slice S1 --append 5 >/dev/null; b=$?; APD="$Q/ap7" apr --slice S1 --append 1 >/dev/null; c=$?; APD="$Q/ap8" apr --slice S1 --append 1 >/dev/null; d=$?; [ "$a" = 2 ] && [ "$b" = 2 ] && [ "$c" = 2 ] && [ "$d" = 2 ] && [ "$(cat "$Q/ap7/real.md")" = x ]; }
+check "observations --append adds one 8-column row inside the results table" ap_row
+check "observations --append again records nothing new (ALREADY RECORDED)" ap_again
+check "observations without --append leaves docs/evals.md untouched" ap_print_only
+check "observations --append skips a number with no candidate" ap_skip
+check "observations --append fills a 6-column results table and stops at Notes" ap_six
+check "observations --append refuses no slice, a bad number, a symlinked evals.md and a file with no results table" ap_refuse
+check "observations: executable plain bash with no eval or network" sh -c "[ -x '$OB' ] && head -1 '$OB' | grep -q bash && ! grep -qE '(^|[ ;(])eval[ ;(]|curl|wget' '$OB'"
 rm -rf "$Q"
 
 CD="$ROOT/template/.claude/skills/build-slice/check-deferred.sh"

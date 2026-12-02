@@ -725,7 +725,7 @@ check "plan-gate names the stale approval rule in its header and deny reason" ha
 check "reviewing state: build-slice sets it before the reviewers, the hook ignores it and never counts it done" has_all "$BSD/SKILL.md" '| `reviewing` | `built` |' 'Set the row to `reviewing` first, in the same edit, before the turn can end. Call `code-reviewer`' 'It holds no verdict, so it is never reviewed or done' '| `reviewed` | `reviewing` |' 'no row is `building`, `built` or `reviewing`'
 check "reviewing state: both hooks name it and review-check still blocks only built" sh -c "grep -qF 'reviewing' '$T/.claude/hooks/review-check.sh' && grep -qF 'building|built|reviewing|reviewed|done' '$T/.claude/hooks/progress-check.sh' && grep -qF 'st == \"built\"' '$T/.claude/hooks/review-check.sh' && [ \$(grep -c 'st == ' '$T/.claude/hooks/review-check.sh') -eq 1 ]"
 
-check "eval observations: review-checks.md runs observations.sh, calls the lines candidates and leaves verdicts to the owner" has_all "$BSD/review-checks.md" 'observations.sh --slice' '`OBSERVATION` lines' 'never a verdict' 'only for a line the owner confirms' 'stays with the owner'
+check "eval observations: review-checks.md runs observations.sh, calls the lines candidates and leaves verdicts to the owner" has_all "$BSD/review-checks.md" 'observations.sh --slice' '`OBSERVATION` lines' 'never a verdict' '--append <numbers>' 'an unconfirmed line is never added' 'stays with the owner'
 check "eval observations: the script and its doc have no em dash" no_em_dash "$BSD/observations.sh" "$BSD/review-checks.md"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
