@@ -693,4 +693,33 @@ check "plan-approval says allowing the prompt is not approval" has_all "$pa" "$S
 check "bugfix says allowing the prompt is not approval" has_all "$bf" "$SECTXT"
 check "plan-approval skill says never choose don't ask again on the marker prompt" has_all "$pa" "never choose \"don't ask again\""
 
+# Stale approval: after approval, a changed plan.md (marker line 2 differs, is missing, or plan.md is gone) limits edits to docs/plan/.
+gate_run() { # $1 project dir, $2 file path
+  printf '{"tool_input":{"file_path":"%s"}}' "$2" | CLAUDE_PROJECT_DIR="$1" bash "$T/.claude/hooks/plan-gate.sh"
+}
+gate_denies() { gate_run "$1" "$2" | grep -q '"permissionDecision":"deny"'; }
+gate_allows() { ! gate_denies "$1" "$2"; }
+gate_fixture() { # $1 dir; marker line 2 is the real blob hash of plan.md
+  mkdir -p "$1/docs/plan" "$1/src"; printf 'plan v1\n' > "$1/docs/plan/plan.md"
+  printf '01/01/2026\n%s\n' "$(git hash-object "$1/docs/plan/plan.md")" > "$1/docs/plan/APPROVED"
+}
+gate_stale_ok() {
+  command -v jq >/dev/null 2>&1 || return 0
+  local d; d=$(cd "$(mktemp -d)" && pwd -P) || return 1; gate_fixture "$d"
+  gate_allows "$d" "$d/src/main.rs" || return 1                       # fresh approval: code edits allowed
+  printf 'plan v2\n' > "$d/docs/plan/plan.md"
+  gate_denies "$d" "$d/src/main.rs" || return 1                       # plan changed: code edits refused
+  gate_allows "$d" "$d/docs/plan/plan.md" || return 1                 # plan docs stay editable
+  gate_allows "$d" "$d/docs/plan/ux.md" || return 1
+  printf '01/01/2026\n' > "$d/docs/plan/APPROVED"
+  gate_denies "$d" "$d/src/main.rs" || return 1                       # marker with no hash: refused
+  printf '01/01/2026\nnot-a-hash\n' > "$d/docs/plan/APPROVED"
+  gate_denies "$d" "$d/src/main.rs" || return 1                       # wrong hash: refused
+  gate_fixture "$d"; rm -f "$d/docs/plan/plan.md"
+  gate_denies "$d" "$d/src/main.rs" || return 1                       # plan.md missing: refused
+  rm -rf "$d"
+}
+check "plan-gate refuses code edits when plan.md changed since approval and still allows docs/plan" gate_stale_ok
+check "plan-gate names the stale approval rule in its header and deny reason" has_all "$T/.claude/hooks/plan-gate.sh" 'changed since approval' 'until the owner approves again'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
