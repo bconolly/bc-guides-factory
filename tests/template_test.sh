@@ -22,7 +22,7 @@ tools_allowed() {
 tools_have_no_edit() { tools_allowed "$1"; }
 reviewer_tools_ok() { tools_allowed "$1" mcp__snippets__search_snippets mcp__snippets__get_snippet; }
 # Passes only when grep ran and found nothing (exit 1). Exit 2 (error) fails.
-no_project_names() { [ -d "$T" ] || return 1; grep -rniE 'gramcast|crates/domain' "$T" --exclude-dir=security-audit -q; [ $? -eq 1 ]; }
+no_project_names() { [ -d "$T" ] || return 1; grep -rniE 'gramcast|crates/domain|rusttest' "$T" --exclude-dir=security-audit -q; [ $? -eq 1 ]; }
 
 check "no project names in template" no_project_names
 
@@ -318,7 +318,7 @@ ci_regress_step_ok() { grep -A12 'if: failure()' "$CI" | grep -qF 'if-no-files-f
 check "ci.yml regressions upload ignores a missing folder and uses the pinned SHA" ci_regress_step_ok
 check "README mentions the property tests and the supporting file" has_all "$ROOT/README.md" 'property tests' 'property-tests.md'
 check "root evals.md has the two property rows and a result row" has_all "$EV" '| Property tests flow through |' '| Logic tasks have property tests |' 'BC, 24/11/2026' 'BC approved the first seven' '| 24/11/2026 | bc-guides-factory | Property tests | Property tests flow through | pass, static only |'
-check "property-test files carry no project name and no em dash" sh -c "[ -f '$PT' ] && ! grep -qiE 'gramcast|crates/domain' '$PT' && ! grep -q \$'\\xe2\\x80\\x94' '$PT'"
+check "property-test files carry no project name and no em dash" sh -c "[ -f '$PT' ] && ! grep -qiE 'gramcast|crates/domain|rusttest' '$PT' && ! grep -q \$'\\xe2\\x80\\x94' '$PT'"
 
 # S10: four narrow changes from the brief trial (BC, 25/11/2026).
 check "build-slice carries deferred rows planned in the task into the developer call" has_all "$bs" 'planned in <task id>' 'name a file in the task'"'"'s row' 'carried rows' 'never `-flaky-` rows' 'never changes a row'"'"'s status'
@@ -346,7 +346,7 @@ check "mutation-and-coverage.md has the Rust mutation facts" has_all "$MC" 'carg
 check "mutation-and-coverage.md has the TypeScript mutation facts" has_all "$MC" 'StrykerJS' '@stryker-mutator/vitest-runner' 'no diff mode' '--mutate "src/file.ts:START-END"' 'thresholds.break' 'Never set one' '/web/.stryker-tmp/' '/web/reports/' 'must both be pinned devDependencies' '@stryker-mutator/core' 'npx --no -- stryker run' '"testRunner": "vitest"' '"coverageAnalysis": "perTest"' '"json", "clear-text"'
 check "mutation-and-coverage.md says how to read survivors and that coverage is a signal" has_all "$MC" 'equivalent mutant' 'Never lower test strictness' 'cargo llvm-cov nextest --summary-only' 'llvm-tools-preview' 'vitest run --coverage' '@vitest/coverage-v8' 'SIGNAL ONLY' 'no percentage target and no gate' '100% line coverage can still leave mutants surviving'
 check "mutation-and-coverage.md states what was checked and not verified" has_all "$MC" 'Checked 26/11/2026' 'cargo-mutants 27.1.0' 'cargo-llvm-cov 0.9.2' 'StrykerJS 10.1.1' 'Not verified' 'Windows' 'wasm32' 'a real slice' 'taiki-e/install-action manifest at the pinned sha lists cargo-mutants 27.1.0 and cargo-llvm-cov 0.9.2' 'by reading its manifest' 'still not run in CI'
-check "mutation-and-coverage.md carries no project name and no em dash" sh -c "[ -f '$MC' ] && ! grep -qiE 'gramcast|crates/domain' '$MC' && ! grep -q \$'\\xe2\\x80\\x94' '$MC'"
+check "mutation-and-coverage.md carries no project name and no em dash" sh -c "[ -f '$MC' ] && ! grep -qiE 'gramcast|crates/domain|rusttest' '$MC' && ! grep -q \$'\\xe2\\x80\\x94' '$MC'"
 check "tdd skill has the mutation step, report only" has_all "$T/.claude/skills/tdd/SKILL.md" 'mutation on the changed code and coverage' 'mutation-and-coverage.md' 'report only' 'never edit a test just to move a number'
 check "tdd skill stays valid after the mutation step" skill_ok "$T/.claude/skills/tdd/SKILL.md" tdd
 check "tdd skill steps stay numbered 1 to 10 in order" sh -c "[ \"\$(grep -oE '^[0-9]+\\.' '$T/.claude/skills/tdd/SKILL.md' | tr -d . | paste -sd' ')\" = '1 2 3 4 5 6 7 8 9 10' ]"
@@ -673,12 +673,16 @@ check "unattended rules never merge, approve or force-push (U0b)" has_all "$UA" 
 check "the pointer's rules heading is the first line of unattended.md (U0b)" bash -c "[ \"\$(head -1 '$UA')\" = '# Unattended mode for build-slice' ]"
 check "unattended rules carry the identical owner's words definition (U0b)" has_all "$UA" "$OQ_DEF"
 
-ASKTXT='`.claude/settings.json` sets edits to the marker to `ask` (not `deny`), so Claude Code should show the owner the exact command to allow (expected, not yet shown, see eval M1)'
+ASKTXT='`.claude/settings.json` sets edits to the marker to `ask` (not `deny`), so Claude Code may show the owner the exact command to allow. In auto mode Claude Code may run the marker command with no prompt, so the owner'"'"'s own message or card click is the gate'
+BUGTXT='The `rm` step is untested in auto mode.'
 DENYTXT='If Claude Code shows a hard denial instead of a prompt, stop and tell the owner. Never work around it. Ask the owner to run it by hand only if the denial persists, and then give them'
 SECTXT="Allowing the Bash permission prompt is not approval of the plan: the yes must come first, in the owner's own message or card click."
-check "plan-approval says the marker prompt is expected, not yet shown" has_all "$pa" "$ASKTXT"
+check "plan-approval says the auto mode marker write ran with no prompt" has_all "$pa" "$ASKTXT"
 check "plan-approval stops on a hard denial and gives two lines with the ! prefix" has_all "$pa" "$DENYTXT" 'the two exact lines to run with the `!` prefix'
-check "bugfix says the marker prompt is expected, not yet shown" has_all "$bf" "$ASKTXT"
+check "bugfix says the auto mode marker write ran with no prompt" has_all "$bf" "$ASKTXT" "$BUGTXT"
+GATETXT='in auto mode the marker write ran with no prompt (RustTest 02/12/2026), so the owner'"'"'s own message or card click is the gate and the ask rule may not prompt'
+check "README plan gate paragraph states the auto mode result" has_all "$ROOT/README.md" "$GATETXT" 'If Claude Code shows a hard denial instead, Claude stops and tells you. Allowing the prompt is not approval of the plan'
+check "docs/plan-gate.md states the auto mode result" has_all "$ROOT/docs/plan-gate.md" "$GATETXT" 'If Claude Code shows a hard denial instead of a prompt, Claude stops and tells you'
 check "bugfix stops on a hard denial and gives only the rm line after a side by side hash match" has_all "$bf" "$DENYTXT" 'only the `rm -f -- docs/plan/APPROVED` line to run with the `!` prefix' 'line 2 of the marker side by side and they match. If they differ, stop.'
 ONCETXT='Allow the prompt once, and never choose "don'"'"'t ask again".'
 check "plan-approval fallback gives the mkdir line and the full printf line word for word" has_all "$pa" '`mkdir -p docs/plan` and `printf '"'"'%s\n%s\n'"'"' "$(date +%d/%m/%Y)" "$(git hash-object docs/plan/plan.md)" > docs/plan/APPROVED`'
