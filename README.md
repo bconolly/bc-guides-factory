@@ -15,7 +15,7 @@
              by BC Guides
 ```
 
-Armature is the starter harness from BC Guides: a frame you build on, with one amber plank for the human approval gate. It holds the agents, rules and CI I use to build software with AI, following my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and the harness is ready.
+Armature is the starter factory from BC Guides: a frame you build on, with one amber plank for the human approval gate. It holds the agents, rules and CI I use to build software with AI, following my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and the factory is ready.
 
 I'm Brenden Conolly, and I run BC Guides. I'm a 30-year IT veteran who specialises in high-performing teams, and my guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. The guides are in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
 
@@ -28,7 +28,7 @@ docs/evals.md                The factory's own evals, with results
 docs/installer.md            Installer details
 docs/plan-gate.md            Plan gate limits
 template/                    What the installer copies into a project
-  CLAUDE.md                  The harness rules (always, never, agents)
+  CLAUDE.md                  The factory rules (always, never, agents)
   .claude/agents/            developer, code-reviewer, security-reviewer, judge, designer, architect, reader
   .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice, bugfix, steward, existing-code (optional)
   .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
@@ -39,7 +39,7 @@ template/                    What the installer copies into a project
   docs/evals.md              Basic evals for your project, one row per approved learning
   rust-toolchain.toml, .gitignore
 capabilities/rag/            Optional snippet library with search (not installed by install.sh)
-capabilities/benchmark/      Optional pilot harness for a small Armature benchmark (unproven, never run; see RUN-GUIDE.md there)
+capabilities/benchmark/      Optional pilot set-up for a small Armature benchmark (unproven, never run; see RUN-GUIDE.md there)
 assets/brand/                BC Guides logos
 assets/banner/               The Armature terminal banner (armature-banner.sh prints it)
 docs/brand/                  The Armature header image (the BC Guides logo is inside it)
@@ -141,7 +141,7 @@ Nothing is built until you approve the plan, and a hook holds the line.
 | Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test (or, for a behaviour-preserving change such as a rename, a change route), a one-row plan you approve, then `build-slice` with both reviewers |
 | After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
 
-Not built yet: sandbox setup and language servers (both on the guide's Build checklist), a Codex version of the harness, and risk tiers for reviews.
+Not built yet: sandbox setup and language servers (both on the guide's Build checklist), a Codex version of the factory, and risk tiers for reviews.
 
 ## After the pull request: `/steward` (optional)
 
