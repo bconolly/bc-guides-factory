@@ -15,7 +15,7 @@
              by BC Guides
 ```
 
-Armature is the starter harness from BC Guides: a frame you build on, with one amber plank for the human approval gate. It holds the agents, rules and CI I use to build software with AI, following my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and the harness is ready. It was first proven on [bc-gramcast](https://github.com/bconolly/bc-gramcast). This repo is still called `bc-guides-factory`.
+Armature is the starter harness from BC Guides: a frame you build on, with one amber plank for the human approval gate. It holds the agents, rules and CI I use to build software with AI, following my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and the harness is ready.
 
 I'm Brenden Conolly, and I run BC Guides. I'm a 30-year IT veteran who specialises in high-performing teams, and my guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. The guides are in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
 
@@ -47,10 +47,10 @@ docs/brand/                  The Armature header image (the BC Guides logo is in
 
 ## How to use it in a new project
 
-1. Create the project repo (or open an existing one) and clone this repo beside it.
+1. Create the project repo (or open an existing one) and clone Armature beside it.
 2. Run the installer. It works on the current folder, or pass the project folder.
-   - macOS, Linux or WSL: `path/to/bc-guides-factory/install.sh` (or `install.sh path/to/project`)
-   - Windows (PowerShell): `path\to\bc-guides-factory\install.ps1` (or `install.ps1 -Target path\to\project`). If PowerShell blocks the script, run `powershell -ExecutionPolicy Bypass -File path\to\bc-guides-factory\install.ps1` for that one run.
+   - macOS, Linux or WSL: `path/to/armature/install.sh` (or `install.sh path/to/project`)
+   - Windows (PowerShell): `path\to\armature\install.ps1` (or `install.ps1 -Target path\to\project`). If PowerShell blocks the script, run `powershell -ExecutionPolicy Bypass -File path\to\armature\install.ps1` for that one run.
 3. The installer copies `template/` in without overwriting anything and asks for the project name, purpose, stack, test and lint commands and deploy target. It records the answers in a `## Project` section of `CLAUDE.md`. An existing `CLAUDE.md` is kept and the template is saved as `CLAUDE.harness.md`. To answer the questions again, use `--reconfigure` (`-Reconfigure` on Windows).
 4. For a non-Rust stack it skips `rust-toolchain.toml` and `ci.yml`. Edit the "domain crate" rule in `CLAUDE.md`, and edit `ci.yml` (remove the `web` job if there is no front end).
 5. Start with the `intent-interview` skill. For an existing codebase you may first run `existing-code` (optional). Do not ask for code yet.
@@ -116,9 +116,14 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 
 ## Plan gate
 
-`.claude/settings.json` runs `.claude/hooks/plan-gate.sh` before every `Edit` or `Write`. Until `docs/plan/APPROVED` exists it allows only plain ASCII file names under `docs/plan/` and refuses everything else, including `docs/evals.md`, `.github/` and `rust-toolchain.toml`. After approval it allows everything except the marker and `.claude/`, which are always refused, so you edit agents, skills, hooks and settings by hand. The `plan-approval` skill writes the marker with a Bash command, only after you say yes. `settings.json` sets edits to the marker to `ask` (not `deny`), so Claude Code may show you the exact command to allow. Whether it prompts is not settled (eval M1 in `docs/evals.md`): in auto mode the marker write ran with no prompt (RustTest 02/12/2026), so the owner's own message or card click is the gate and the ask rule may not prompt. If Claude Code shows a hard denial instead, Claude stops and tells you. Allowing the prompt is not approval of the plan, and you should never choose "don't ask again" on this prompt. The settings also deny reading secret files by name, such as `.env`, `.env.keys`, `.env.prod`, `.dev.vars` and `.dev.vars.*` (so `.dev.vars.example` too), `secrets.json`, keys and `.git/`. `.env.example`, `.env.sample` and source like `secrets.rs` stay readable. Do not work around the gate.
+Nothing is built until you approve the plan, and a hook holds the line.
 
-It needs `jq` and, on Windows, Git for Windows. It is not a sandbox, and a Bash command can write past it. The full list of limits, including what was and was not tested, is in [docs/plan-gate.md](docs/plan-gate.md).
+- **Before approval.** `.claude/hooks/plan-gate.sh` runs before every `Edit`, `Write`, `NotebookEdit` and `MultiEdit`. It allows only plain ASCII file names under `docs/plan/` and refuses everything else.
+- **After approval.** It allows everything except the approval marker and `.claude/`, which are always refused. You edit agents, skills, hooks and settings by hand.
+- **The marker.** The `plan-approval` skill writes `docs/plan/APPROVED` with a Bash command, only after you say yes. `settings.json` sets edits to the marker to `ask` (not `deny`). In auto mode the marker write ran with no prompt, so your own message or card click is the gate (eval M1 in `docs/evals.md`). If Claude Code shows a hard denial instead, Claude stops and tells you. Allowing the prompt is not approval of the plan, and you should never choose "don't ask again" on this prompt.
+- **Secrets.** The settings deny reading secret files by name, such as `.env`, `.env.keys`, `.env.prod`, `.dev.vars` and `.dev.vars.*` (so `.dev.vars.example` too), `secrets.json`, keys and `.git/`. `.env.example`, `.env.sample` and source like `secrets.rs` stay readable.
+- **Needs.** `jq` and, on Windows, Git for Windows.
+- **Limits.** It is not a sandbox. A Bash command can write past it, so do not work around the gate. The full list is in [docs/plan-gate.md](docs/plan-gate.md).
 
 ## Where each stage of the guide lives
 
@@ -140,20 +145,12 @@ Not built yet: sandbox setup and language servers (both on the guide's Build che
 
 ## After the pull request: `/steward` (optional)
 
-`/steward` watches your own open pull request from a terminal session and works on failing checks, merge conflicts and review comments. The template does not run it. The rules it reads are in `.claude/skills/steward/SKILL.md`.
+`/steward` watches your own open pull request from a terminal session and works on failing checks, merge conflicts and review comments. The template does not run it. Its rules are in `.claude/skills/steward/SKILL.md`.
 
-What it needs, from the Claude Code docs (code.claude.com/docs/en/ship-command):
-- A GitHub pull request, a terminal session (not cloud sessions), Claude Code v2.1.330 or later, `gh` 2.63 or later and git 2.38 or later.
-- Your own open pull request with its branch checked out, and `gh` signed in (`gh auth login`).
-- No watch on native Windows, and no watch in `bypassPermissions` mode.
-
-The template points to `/steward` and not `/ship` because `/ship` repeats the code review and commits every uncommitted file.
-
-Run a watch only where you trust everyone who can merge to the base branch or push to your branch. Any of them can run programs on your computer with your credentials.
-
-Keep auto-merge off. During a watch Claude Code blocks merge, approve, auto-merge and force-push when Claude acts unprompted, but not while it answers a message you typed. If auto-merge is on, GitHub merges once checks and reviews allow, and a fix Claude pushes can bring that about. To turn it off, run `gh pr merge --disable-auto <number>`.
-
-Anyone who can push to the pull request's branch can change the rules file, and so can Claude through the shell, so the rules are requests, not controls. Editing the file while a watch runs ends the watch. Real protection is branch protection: required review from someone other than the author, required status checks and no admin bypass.
+- It needs a GitHub pull request, a terminal session (not cloud sessions), Claude Code v2.1.330 or later, `gh` 2.63 or later (signed in with `gh auth login`) and git 2.38 or later. There is no watch on native Windows or in `bypassPermissions` mode.
+- The template points to `/steward` and not `/ship` because `/ship` repeats the code review and commits every uncommitted file.
+- Keep auto-merge off (`gh pr merge --disable-auto <number>`). Run a watch only where you trust everyone who can merge to the base branch or push to your branch, because any of them can run programs on your computer with your credentials.
+- Anyone who can push to the pull request's branch can change the rules file, so the rules are requests, not controls. Real protection is branch protection.
 
 Unproven: we have not yet run `/steward` with this file. The three-push stop is a request to Claude, not a control.
 
@@ -161,10 +158,6 @@ Unproven: we have not yet run `/steward` with this file. The three-push stop is 
 
 | Repo | Role |
 |---|---|
-| [bc-gramcast](https://github.com/bconolly/bc-gramcast) | The worked example. Public, MIT. |
-| [bc-guides-skills](https://github.com/bconolly/bc-guides-skills) | My own skills, such as `bc-guides-brand`. Private. The stage skills of this harness live in `template/.claude/skills/`, not there. |
-| [bc-guides](https://github.com/bconolly/bc-guides) | The guides. Private. |
-| [bc-guides-hq](https://github.com/bconolly/bc-guides-hq) | The home repo that points at the others. Private. |
 | [bc-guides-mods](https://github.com/bconolly/bc-guides-mods) | Claude Code mods, such as the tracker plugin. Public. |
 
 ## Licences
