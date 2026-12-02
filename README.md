@@ -15,9 +15,9 @@
              by BC Guides
 ```
 
-Armature is the starter factory from BC Guides: a frame you build on, with one amber plank for the human approval gate. It holds the agents, rules and CI I use to build software with AI, following my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and the factory is ready.
+Armature is the starter factory from BC Guides: a frame you build on based on Rust and React. It holds the agents, rules and CI I use to build software with AI, following my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and the factory is ready.
 
-I'm Brenden Conolly, and I run BC Guides. I'm a 30-year IT veteran who specialises in high-performing teams, and my guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. The guides are in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
+I'm Brenden Conolly, and I run BC Guides. I'm a 30-year IT veteran who specialises in building high performing teams, and my guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. The guides are in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
 
 ## What is in here
 
@@ -39,10 +39,6 @@ template/                    What the installer copies into a project
   docs/evals.md              Basic evals for your project, one row per approved learning
   rust-toolchain.toml, .gitignore
 capabilities/rag/            Optional snippet library with search (not installed by install.sh)
-capabilities/benchmark/      Optional pilot set-up for a small Armature benchmark (unproven, never run; see RUN-GUIDE.md there)
-assets/brand/                BC Guides logos
-assets/banner/               The Armature terminal banner (armature-banner.sh prints it)
-docs/brand/                  The Armature header image (the BC Guides logo is inside it)
 ```
 
 ## How to use it in a new project
@@ -61,18 +57,13 @@ In a git repo the installer offers to commit only the new files it wrote, in com
 
 To bring an installed project up to this repo's latest template, run the installer with `--upgrade` (`-Upgrade` on Windows) in your own terminal, not inside Claude Code. Commit or stash your changes first. Open a new Claude Code session afterwards so it reads the new files.
 
-- It replaces `.claude/`, `.github/scripts/` and `.github/workflows/ci.yml`. It never touches `docs/plan`, `docs/evals.md`, `deferred.md` or your own files.
-- Before replacing a file it copies yours to `.harness-backup/<timestamp>/`. A file you edited since the last install is kept, and the new version goes in `.harness-backup/<timestamp>/incoming/` for you to compare.
-- `.claude/harness-base/` records the template as last installed. The upgrade compares against it to tell your edits from the template's changes, and merges new template lines into `CLAUDE.md` without removing yours.
-- A project installed before the base existed has none. The first upgrade then replaces files that differ (with a backup), leaves `CLAUDE.md` alone and writes `CLAUDE.harness.md` to compare by hand.
-
 Details are in [docs/installer.md](docs/installer.md).
 
 Tests: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`. CI runs them on Ubuntu and Windows.
 
 ## Optional capability: snippet RAG
 
-`capabilities/rag/` is a local library of vetted Rust and React snippets that Claude Code can search through an MCP server (Postgres with pgvector, Ollama embeddings). It is opt-in, and a project that has not opted in has no MCP server, config or database.
+`capabilities/rag/` is a local library of vetted Rust and React snippets that Claude Code can search through an MCP server (Postgres with pgvector, Ollama embeddings). It is opt-in, and a project that has not opted in has no MCP server, config or database. Why Rust and React? Because they're the most effective languages in the author's opinion for AI work. If you want to extend that support you can.
 
 ```bash
 capabilities/rag/install.sh --project path/to/project        # needs Docker, uv, claude
@@ -80,7 +71,7 @@ capabilities/rag/install.sh status --project path/to/project
 capabilities/rag/install.sh uninstall --project path/to/project [--wipe]
 ```
 
-It writes `capabilities/rag/.env` (git-ignored, see `.env.example`), starts the containers, ingests the library and registers the `snippets` server in Claude Code's local scope. Uninstall removes the registration, the git hook and the schedule and stops the containers. `--wipe` also deletes the database, the model and `.env`. Whether it cuts cost has not been measured. On macOS, run Ollama natively (`brew services start ollama`). Details are in `capabilities/rag/README.md`. Tests: `bash tests/rag_install_test.sh`.
+It writes `capabilities/rag/.env` (git-ignored, see `.env.example`), starts the containers, ingests the library and registers the `snippets` server in Claude Code's local scope. Uninstall removes the registration, the git hook and the schedule and stops the containers. `--wipe` also deletes the database, the model and `.env`. On macOS, run Ollama natively (`brew services start ollama`). Details are in `capabilities/rag/README.md`. Tests: `bash tests/rag_install_test.sh`.
 
 ## The workflow
 
@@ -96,10 +87,9 @@ Plan first, then build and check.
 4. **Plan approval.** Nothing is built until you approve the plan.
 5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Write property tests for logic (`proptest`, `fast-check`). Report survivors from mutation testing on changed code, and coverage, as signals only, never gates (`mutation-and-coverage.md`). Linter on every edit, task tests on every task, all tests when a slice is done.
 6. **Review on a different model.** The reviewers run on a different model from the developer.
-7. **Three-turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner.
+7. **Three turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner. The Ralph Wiggum isn't bad, it just doesn't easily help you learn or improve.
 
 Any failed check goes back to the developer.
-
 
 ## Agents
 
@@ -155,8 +145,6 @@ Not built yet: sandbox setup and language servers (both on the guide's Build che
 - The template points to `/steward` and not `/ship` because `/ship` repeats the code review and commits every uncommitted file.
 - Keep auto-merge off (`gh pr merge --disable-auto <number>`). Run a watch only where you trust everyone who can merge to the base branch or push to your branch, because any of them can run programs on your computer with your credentials.
 - Anyone who can push to the pull request's branch can change the rules file, so the rules are requests, not controls. Real protection is branch protection.
-
-Unproven: we have not yet run `/steward` with this file. The three-push stop is a request to Claude, not a control.
 
 ## Related repos
 
