@@ -17,7 +17,7 @@
 
 Armature is the starter factory from BC Guides: a frame you build on based on Rust and React. It holds the agents, rules and CI I use to build software with AI, following my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and the factory is ready.
 
-I'm Brenden Conolly, and I run BC Guides. I'm a 30-year IT veteran who specialises in building high performing teams, and my guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. The guides are in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
+I'm Brenden Conolly, and I run BC Guides. I have 30 years in technology and specialise in building high performing teams, and my guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. The guides are in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
 
 ## The workflow
 
