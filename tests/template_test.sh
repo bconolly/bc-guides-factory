@@ -673,12 +673,15 @@ check "unattended rules never merge, approve or force-push (U0b)" has_all "$UA" 
 check "the pointer's rules heading is the first line of unattended.md (U0b)" bash -c "[ \"\$(head -1 '$UA')\" = '# Unattended mode for build-slice' ]"
 check "unattended rules carry the identical owner's words definition (U0b)" has_all "$UA" "$OQ_DEF"
 
-ASKTXT='`.claude/settings.json` sets edits to the marker to `ask` (not `deny`), so Claude Code should show the owner the exact command to allow (expected, not yet shown, see eval M1)'
+ASKTXT='`.claude/settings.json` sets edits to the marker to `ask` (not `deny`), so Claude Code may show the owner the exact command to allow. In auto mode the marker write ran with no prompt (RustTest 02/12/2026), so the owner'"'"'s own yes in the conversation is the gate and the ask rule may not prompt'
 DENYTXT='If Claude Code shows a hard denial instead of a prompt, stop and tell the owner. Never work around it. Ask the owner to run it by hand only if the denial persists, and then give them'
 SECTXT="Allowing the Bash permission prompt is not approval of the plan: the yes must come first, in the owner's own message or card click."
-check "plan-approval says the marker prompt is expected, not yet shown" has_all "$pa" "$ASKTXT"
+check "plan-approval says the auto mode marker write ran with no prompt" has_all "$pa" "$ASKTXT"
 check "plan-approval stops on a hard denial and gives two lines with the ! prefix" has_all "$pa" "$DENYTXT" 'the two exact lines to run with the `!` prefix'
-check "bugfix says the marker prompt is expected, not yet shown" has_all "$bf" "$ASKTXT"
+check "bugfix says the auto mode marker write ran with no prompt" has_all "$bf" "$ASKTXT"
+GATETXT='in auto mode the marker write ran with no prompt (RustTest 02/12/2026), so the owner'"'"'s own yes in the conversation is the gate and the ask rule may not prompt'
+check "README plan gate paragraph states the auto mode result" has_all "$ROOT/README.md" "$GATETXT" 'If Claude Code shows a hard denial instead, Claude stops and tells you. Allowing the prompt is not approval of the plan'
+check "docs/plan-gate.md states the auto mode result" has_all "$ROOT/docs/plan-gate.md" "$GATETXT" 'If Claude Code shows a hard denial instead of a prompt, Claude stops and tells you'
 check "bugfix stops on a hard denial and gives only the rm line after a side by side hash match" has_all "$bf" "$DENYTXT" 'only the `rm -f -- docs/plan/APPROVED` line to run with the `!` prefix' 'line 2 of the marker side by side and they match. If they differ, stop.'
 ONCETXT='Allow the prompt once, and never choose "don'"'"'t ask again".'
 check "plan-approval fallback gives the mkdir line and the full printf line word for word" has_all "$pa" '`mkdir -p docs/plan` and `printf '"'"'%s\n%s\n'"'"' "$(date +%d/%m/%Y)" "$(git hash-object docs/plan/plan.md)" > docs/plan/APPROVED`'
