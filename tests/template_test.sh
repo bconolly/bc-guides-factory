@@ -681,8 +681,10 @@ check "plan-approval says the auto mode marker write ran with no prompt" has_all
 check "plan-approval stops on a hard denial and gives two lines with the ! prefix" has_all "$pa" "$DENYTXT" 'the two exact lines to run with the `!` prefix'
 check "bugfix says the auto mode marker write ran with no prompt" has_all "$bf" "$ASKTXT" "$BUGTXT"
 GATETXT='in auto mode the marker write ran with no prompt (RustTest 02/12/2026), so the owner'"'"'s own message or card click is the gate and the ask rule may not prompt'
-check "README plan gate paragraph states the auto mode result" has_all "$ROOT/README.md" "$GATETXT" 'If Claude Code shows a hard denial instead, Claude stops and tells you. Allowing the prompt is not approval of the plan'
-check "docs/plan-gate.md states the auto mode result" has_all "$ROOT/docs/plan-gate.md" "$GATETXT" 'If Claude Code shows a hard denial instead of a prompt, Claude stops and tells you'
+READMEGATE='In auto mode the marker write ran with no prompt, so your own message or card click is the gate'
+check "README plan gate section states the auto mode result" has_all "$ROOT/README.md" "$READMEGATE" 'If Claude Code shows a hard denial instead, Claude stops and tells you. Allowing the prompt is not approval of the plan'
+GATEDOC='in auto mode the marker write ran with no prompt, so the owner'"'"'s own message or card click is the gate and the ask rule may not prompt'
+check "docs/plan-gate.md states the auto mode result" has_all "$ROOT/docs/plan-gate.md" "$GATEDOC" 'If Claude Code shows a hard denial instead of a prompt, Claude stops and tells you'
 check "bugfix stops on a hard denial and gives only the rm line after a side by side hash match" has_all "$bf" "$DENYTXT" 'only the `rm -f -- docs/plan/APPROVED` line to run with the `!` prefix' 'line 2 of the marker side by side and they match. If they differ, stop.'
 ONCETXT='Allow the prompt once, and never choose "don'"'"'t ask again".'
 check "plan-approval fallback gives the mkdir line and the full printf line word for word" has_all "$pa" '`mkdir -p docs/plan` and `printf '"'"'%s\n%s\n'"'"' "$(date +%d/%m/%Y)" "$(git hash-object docs/plan/plan.md)" > docs/plan/APPROVED`'
