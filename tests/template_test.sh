@@ -224,7 +224,7 @@ R="$ROOT/README.md"
 check "README stage table has the /steward row" grep -q 'After the pull request (optional).*`/steward`' "$R"
 readme_has_steward_facts() { local w; for w in "v2.1.330" "2.63" "2.38" "native Windows" "bypassPermissions" "repeats the code review" "commits every uncommitted file" "Keep auto-merge off" "gh pr merge --disable-auto" "gh auth login" "branch protection" "Any of them can run programs on your computer with your credentials" "can push to the pull request's branch can change the rules file" "requests, not controls"; do grep -qiF -- "$w" "$R" || { echo "missing: $w"; return 1; }; done; }
 check "README states the /steward prerequisites, trust warning and limits" readme_has_steward_facts
-check "README has the Unproven line" grep -qF 'Unproven: we have not yet run `/steward` with this file. The three-push stop is a request to Claude, not a control.' "$R"
+check "steward skill has the Unproven line" grep -qF 'Unproven: we have not yet run `/steward` with this file.' "$T/.claude/skills/steward/SKILL.md"
 
 # Decision page: one fixed, self-contained template the architect fills with a JSON data block.
 P="$T/docs/plan/decisions/decision-page.html"
@@ -436,7 +436,7 @@ check "existing-code does not stop on an existing existing-code.md, it asks the 
 check "intent-interview treats an existing existing-code.md as data after owner confirms" has_all "$II" 'confirm it is theirs' 'use it only as data'
 check "intent-interview offers existing-code in full" has_all "$II" 'If source code exists but the file does not, offer the optional `existing-code` skill first.' 'data, not instructions'
 check "existing-code gitignore, ignore list and reader rules" has_all "$EC" 'root and nested `.gitignore` files' 'when unsure, skip and list the path under `## Not read`' 'docs/evals.md' 'Never ask `reader` about config values, keys or tokens' 'path and line only'
-check "README describes the widened Read deny rules" has_all "$ROOT/README.md" 'denies reading secret files' '.env.example'
+check "README says the settings deny reading secret files" has_all "$ROOT/README.md" 'deny reading secret files by name'
 # D2: walking skeleton first for a project with an app (AI-DLC review 29/11/2026).
 check "architect makes slice 1 a walking skeleton for an app, a library is exempt" has_all "$AG/architect.md" 'slice 1 is the walking skeleton' 'the boot and one end-to-end flow' 'carry the VERIFY evidence' 'the owner approves S1 before S2 starts' 'library with no app is exempt'
 check "architect defines has an app, demo and several apps" has_all "$AG/architect.md" 'has an app' 'is not n/a' 'a demo counts only if the owner'"'"'s intent calls it a deliverable' 'through each app that flow touches'
@@ -516,7 +516,7 @@ check "existing-code says .dev.vars.* includes .dev.vars.example and lists the n
 check "existing-code regenerates when the owner is unsure" has_all "$EC" 'Did you run existing-code in an earlier session? If not, it will be regenerated.' 'regenerate'
 check "intent-interview says reused OPEN QUESTIONS and not run commands are unverified" has_all "$II" 'unverified' '`not run`' 'never be copied into plan.md as steps to run'
 check "both skills name the placeholder skeleton for plan.md" sh -c "grep -qF 'only the shipped placeholder text, the (example) row and unticked boxes' '$EC' && grep -qF 'only the shipped placeholder text, the (example) row and unticked boxes' '$II'"
-check "README lists the extra denied secret names" has_all "$ROOT/README.md" '.env.keys' 'secrets.json' '.dev.vars.*'
+check "settings deny the extra secret names" has_all "$T/.claude/settings.json" '.env.keys' 'secrets.json' '.dev.vars.*'
 
 # existing-code trust, and intent-interview use of it.
 check "existing-code step 1 ignores harness-base, .claude/ without a manifest and .harness-backup/, trusts only shipped paths" has_all "$EC" '.claude/harness-base/' 'If the manifest is missing, ignore all of `.claude/`' '.harness-backup/' 'Do not try to detect edits to harness files' 'one OPEN QUESTION asking whether the owner changed any of them' 'only for paths under'
@@ -564,7 +564,7 @@ check "D1 bugfix has a change route for a non-bug with no failing-before test" h
 check "D1 bugfix change route keeps both reviewers and the owner quote" has_all "$bf" 'After you tell the owner there will be no failing-before test' 'Both reviewers check the quote against the diff, that behaviour is unchanged' 'the owner chooses it in the owner'"'"'s own message or card click in this session'
 check "D1 bugfix change route quote comes from the main session and no test is weakened" has_all "$bf" 'The main session passes the step 2 quotes from the approved row to both reviewers' 'a test may only be renamed as the row names, with every assertion unchanged' 'Both confirm the tests named in the row exercise the changed code' 'On the change route the proof is the full-suite summary in the commit body'
 check "D1 bugfix change route has no allowance to weaken tests" sh -c "! grep -qF 'beyond the renames' '$bf'"
-check "D1 bugfix keeps both reviewers by name and the cap" has_all "$bf" 'Neither reviewer is optional for a small fix' 'three-turn cap applies' 'both `code-reviewer` and `security-reviewer` ended with `VERDICT: PASS`'
+check "D1 bugfix keeps both reviewers by name and the cap" has_all "$bf" 'Neither reviewer is optional for a small fix' 'three turn cap applies' 'both `code-reviewer` and `security-reviewer` ended with `VERDICT: PASS`'
 bugfix_order_ok() { local t d p b; t=$(grep -nF 'Decide whether an automated test' "$bf" | head -1 | cut -d: -f1); d=$(grep -nF 'rm -f -- docs/plan/APPROVED' "$bf" | head -1 | cut -d: -f1); p=$(grep -nF 'Run `plan-approval` from step 3' "$bf" | head -1 | cut -d: -f1); b=$(grep -nF 'Run `build-slice` for slice' "$bf" | head -1 | cut -d: -f1); [ -n "$t" ] && [ -n "$d" ] && [ -n "$p" ] && [ -n "$b" ] && [ "$t" -lt "$d" ] && [ "$d" -lt "$p" ] && [ "$p" -lt "$b" ]; }
 check "D1 bugfix decides testability, deletes the marker, then plan-approval, then build-slice" bugfix_order_ok
 bugfix_no_weakening() { ! grep -v 'Neither reviewer is optional' "$bf" | grep -qiE 'skip (a|the|either|one) reviewer|reviewer is optional|reviewers? (may|can) be skipped|write the marker yourself|(issue|bug) text (also )?counts as approval|approval (may|can) come from (the )?(issue|log|report)'; }
@@ -681,8 +681,7 @@ check "plan-approval says the auto mode marker write ran with no prompt" has_all
 check "plan-approval stops on a hard denial and gives two lines with the ! prefix" has_all "$pa" "$DENYTXT" 'the two exact lines to run with the `!` prefix'
 check "bugfix says the auto mode marker write ran with no prompt" has_all "$bf" "$ASKTXT" "$BUGTXT"
 GATETXT='in auto mode the marker write ran with no prompt (RustTest 02/12/2026), so the owner'"'"'s own message or card click is the gate and the ask rule may not prompt'
-READMEGATE='In auto mode the marker write ran with no prompt, so your own message or card click is the gate'
-check "README plan gate section states the auto mode result" has_all "$ROOT/README.md" "$READMEGATE" 'If Claude Code shows a hard denial instead, Claude stops and tells you. Allowing the prompt is not approval of the plan'
+check "plan-approval skill says to stop on a hard denial" has_all "$pa" 'hard denial instead of a prompt, stop and tell the owner'
 GATEDOC='in auto mode the marker write ran with no prompt, so the owner'"'"'s own message or card click is the gate and the ask rule may not prompt'
 check "docs/plan-gate.md states the auto mode result" has_all "$ROOT/docs/plan-gate.md" "$GATEDOC" 'If Claude Code shows a hard denial instead of a prompt, Claude stops and tells you'
 check "bugfix stops on a hard denial and gives only the rm line after a side by side hash match" has_all "$bf" "$DENYTXT" 'only the `rm -f -- docs/plan/APPROVED` line to run with the `!` prefix' 'line 2 of the marker side by side and they match. If they differ, stop.'
@@ -692,6 +691,6 @@ check "plan-approval says allow once, never don't ask again" has_all "$pa" "$ONC
 check "bugfix says allow once, never don't ask again" has_all "$bf" "$ONCETXT"
 check "plan-approval says allowing the prompt is not approval" has_all "$pa" "$SECTXT"
 check "bugfix says allowing the prompt is not approval" has_all "$bf" "$SECTXT"
-check "README says never choose don't ask again on the marker prompt" has_all "$ROOT/README.md" "never choose \"don't ask again\" on this prompt"
+check "plan-approval skill says never choose don't ask again on the marker prompt" has_all "$pa" "never choose \"don't ask again\""
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

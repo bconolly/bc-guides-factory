@@ -17,7 +17,7 @@
 
 Armature is the starter factory from BC Guides: a frame you build on based on Rust and React. It holds the agents, rules and CI I use to build software with AI, following my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and the factory is ready.
 
-I'm Brenden Conolly, and I run BC Guides. I'm a 30-year IT veteran who specialises in building high performing teams, and my guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. The guides are in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
+I'm Brenden Conolly, and I run BC Guides. I have 30 years in technology and specialise in building high performing teams, and my guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. The guides are in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
 
 ## The workflow
 
@@ -33,16 +33,16 @@ Plan first, then build and check.
 4. **Plan approval.** Nothing is built until you approve the plan.
 5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Write property tests for logic (`proptest`, `fast-check`). Report survivors from mutation testing on changed code, and coverage, as signals only, never gates (`mutation-and-coverage.md`). Linter on every edit, task tests on every task, all tests when a slice is done.
 6. **Review on a different model.** The reviewers run on a different model from the developer.
-7. **Three turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner. The Ralph Wiggum isn't bad, it just doesn't easily help you learn or improve.
+7. **Three turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner. Running it as a fully autonomous loop that keeps retrying until it finishes isn't bad, but you learn and improve less from it.
 
 Any failed check goes back to the developer.
 
 ## How to use it in a new project
 
-1. Create the project repo (or open an existing one) and clone Armature beside it.
+1. Create the project repo (or open an existing one) and put a copy of this repo (`bc-guides-factory`) beside it.
 2. Run the installer. It works on the current folder, or pass the project folder.
-   - macOS, Linux or WSL: `path/to/armature/install.sh` (or `install.sh path/to/project`)
-   - Windows (PowerShell): `path\to\armature\install.ps1` (or `install.ps1 -Target path\to\project`). If PowerShell blocks the script, run `powershell -ExecutionPolicy Bypass -File path\to\armature\install.ps1` for that one run.
+   - macOS, Linux or WSL: `path/to/bc-guides-factory/install.sh` (or `install.sh path/to/project`)
+   - Windows (PowerShell): `path\to\bc-guides-factory\install.ps1` (or `install.ps1 -Target path\to\project`). If PowerShell blocks the script, run `powershell -ExecutionPolicy Bypass -File path\to\bc-guides-factory\install.ps1` for that one run.
 3. The installer copies `template/` in without overwriting anything and asks for the project name, purpose, stack, test and lint commands and deploy target. It records the answers in a `## Project` section of `CLAUDE.md`. An existing `CLAUDE.md` is kept and the template is saved as `CLAUDE.harness.md`. To answer the questions again, use `--reconfigure` (`-Reconfigure` on Windows).
 4. For a non-Rust stack it skips `rust-toolchain.toml` and `ci.yml`. Edit the "domain crate" rule in `CLAUDE.md`, and edit `ci.yml` (remove the `web` job if there is no front end).
 5. Start with the `intent-interview` skill. For an existing codebase you may first run `existing-code` (optional). Do not ask for code yet.
@@ -55,7 +55,7 @@ To bring an installed project up to this repo's latest template, run the install
 
 Details are in [docs/installer.md](docs/installer.md).
 
-Tests: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`. CI runs them on Ubuntu and Windows.
+Tests: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`. CI runs them on Ubuntu for every pull request and on Windows for pushes to main only.
 
 ## Optional capability: snippet RAG
 
@@ -106,7 +106,7 @@ Nothing is built until you approve the plan, and a hook holds the line.
 | Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size) |
 | Approval gate | 6 | `plan-approval` skill and `plan-gate.sh` hook |
 | TDD build | 7 | `tdd` skill (with `property-tests.md` and `mutation-and-coverage.md`), `developer` agent, `format.sh` hook |
-| Review, judge, three-turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `judge`, `review-check.sh` hook |
+| Review, judge, three turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `judge`, `review-check.sh` hook |
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
 | Existing code read first (optional) | n/a | `existing-code` skill, read-only, writes `docs/plan/existing-code.md` for the interview to read |
 | Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test (or, for a behaviour-preserving change such as a rename, a change route), a one-row plan you approve, then `build-slice` with both reviewers |
