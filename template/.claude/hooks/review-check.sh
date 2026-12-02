@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stop hook. Blocks stopping while docs/plan/progress.md has a task with status "built",
 # which means it was built (or fixed) and not yet reviewed. Rows look like: | T1 | built | 1 | verdicts |
-# A row is "building" while a developer call is still running. The hook ignores it.
+# A row is "building" while a developer runs and "reviewing" while both reviewers run. The hook ignores both. "reviewing" is never done.
 # After a review turn the row is "reviewed", so stopping to ask the owner after turn 3 is allowed.
 # Claude Code ends the turn after 8 blocked stops in a row, so a stuck row cannot loop forever.
 # Needs no jq. Task ids are reduced to safe characters before they go into the JSON.

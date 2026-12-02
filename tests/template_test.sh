@@ -722,4 +722,7 @@ gate_stale_ok() {
 check "plan-gate refuses code edits when plan.md changed since approval and still allows docs/plan" gate_stale_ok
 check "plan-gate names the stale approval rule in its header and deny reason" has_all "$T/.claude/hooks/plan-gate.sh" 'changed since approval' 'until the owner approves again'
 
+check "reviewing state: build-slice sets it before the reviewers, the hook ignores it and never counts it done" has_all "$BSD/SKILL.md" '| `reviewing` | `built` |' 'Set the row to `reviewing` first, in the same edit, before the turn can end. Call `code-reviewer`' 'It holds no verdict, so it is never reviewed or done' '| `reviewed` | `reviewing` |' 'no row is `building`, `built` or `reviewing`'
+check "reviewing state: both hooks name it and review-check still blocks only built" sh -c "grep -qF 'reviewing' '$T/.claude/hooks/review-check.sh' && grep -qF 'building|built|reviewing|reviewed|done' '$T/.claude/hooks/progress-check.sh' && grep -qF 'st == \"built\"' '$T/.claude/hooks/review-check.sh' && [ \$(grep -c 'st == ' '$T/.claude/hooks/review-check.sh') -eq 1 ]"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
