@@ -98,13 +98,13 @@ re_plan='^[A-Za-z0-9._ /@+-]+$'
 if [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && [ ! -L "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ]; then
   # Stale approval: line 2 of the marker is the git blob hash of plan.md as approved. If plan.md has changed
   # since (or the hash is missing or unreadable), only docs/plan/ may be edited until the owner approves again.
-  # Fails closed. Uses git when present, else computes the same blob hash with shasum.
+  # Fails closed. Hashes the raw bytes (git --no-filters, so a clean filter or .gitattributes cannot change the result), else computes the same blob hash with shasum.
   marker="$CLAUDE_PROJECT_DIR/docs/plan/APPROVED"; plan="$CLAUDE_PROJECT_DIR/docs/plan/plan.md"
   approved_hash=$(sed -n '2p' "$marker" 2>/dev/null | tr -d '\r \t')
   current_hash=""
   if [ -f "$plan" ] && [ ! -L "$plan" ]; then
     if command -v git >/dev/null 2>&1; then
-      current_hash=$(git hash-object -- "$plan" 2>/dev/null)
+      current_hash=$(git hash-object --no-filters -- "$plan" 2>/dev/null)
     elif command -v shasum >/dev/null 2>&1; then
       current_hash=$( { printf 'blob %s\0' "$(wc -c < "$plan" | tr -d ' ')"; cat "$plan"; } | shasum -a 1 | cut -d' ' -f1)
     fi
