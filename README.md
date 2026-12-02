@@ -19,28 +19,6 @@ Armature is the starter factory from BC Guides: a frame you build on based on Ru
 
 I'm Brenden Conolly, and I run BC Guides. I'm a 30-year IT veteran who specialises in building high performing teams, and my guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. The guides are in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
 
-## What is in here
-
-```
-install.sh, install.ps1      Installers (macOS, Linux and WSL; Windows PowerShell)
-tests/                       Installer, template, hook and CI tests
-docs/evals.md                The factory's own evals, with results
-docs/installer.md            Installer details
-docs/plan-gate.md            Plan gate limits
-template/                    What the installer copies into a project
-  CLAUDE.md                  The factory rules (always, never, agents)
-  .claude/agents/            developer, code-reviewer, security-reviewer, judge, designer, architect, reader
-  .claude/skills/            intent-interview, ux, architecture, security-plan, plan-approval, tdd, build-slice, bugfix, steward, existing-code (optional)
-  .claude/skills/security-audit/   Cloudflare's security-audit skill, vendored unchanged
-  .claude/hooks/             plan-gate.sh, format.sh, review-check.sh, progress-check.sh
-  .claude/settings.json      Wires the hooks and denies reading secret files (.env, .dev.vars, keys, .git)
-  .github/                   ci.yml (Rust backend plus web front end, SBOMs, npm audit) and check-commit-size.sh
-  docs/plan/                 plan.md (with the planning gate checklist) and security.md (including the STRIDE table)
-  docs/evals.md              Basic evals for your project, one row per approved learning
-  rust-toolchain.toml, .gitignore
-capabilities/rag/            Optional snippet library with search (not installed by install.sh)
-```
-
 ## How to use it in a new project
 
 1. Create the project repo (or open an existing one) and clone Armature beside it.
