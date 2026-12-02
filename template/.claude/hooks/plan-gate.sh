@@ -5,6 +5,7 @@
 # docs/plan/learnings.md (written only by a Bash command after the owner's card answer), root-level files whose names are not plain ASCII,
 # and any folder name that is not plain ASCII. It also requires plain ASCII folder and file names under docs/plan.
 # Fails closed: bad input or a missing jq is a deny.
+# After approval, if plan.md no longer matches line 2 of the marker (the git blob hash the owner approved), or that line is missing, only docs/plan/ may be edited until the owner approves again.
 # Needs jq. Limits: a Bash command can still write files past this gate.
 # ASCII only for text comparisons: names are compared byte by byte, never with Unicode case rules.
 export LC_ALL=C
@@ -95,6 +96,22 @@ fi
 re_root='^[A-Za-z0-9._ @+-]+$'
 re_plan='^[A-Za-z0-9._ /@+-]+$'
 if [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && [ ! -L "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ]; then
+  # Stale approval: line 2 of the marker is the git blob hash of plan.md as approved. If plan.md has changed
+  # since (or the hash is missing or unreadable), only docs/plan/ may be edited until the owner approves again.
+  # Fails closed. Uses git when present, else computes the same blob hash with shasum.
+  marker="$CLAUDE_PROJECT_DIR/docs/plan/APPROVED"; plan="$CLAUDE_PROJECT_DIR/docs/plan/plan.md"
+  approved_hash=$(sed -n '2p' "$marker" 2>/dev/null | tr -d '\r \t')
+  current_hash=""
+  if [ -f "$plan" ] && [ ! -L "$plan" ]; then
+    if command -v git >/dev/null 2>&1; then
+      current_hash=$(git hash-object -- "$plan" 2>/dev/null)
+    elif command -v shasum >/dev/null 2>&1; then
+      current_hash=$( { printf 'blob %s\0' "$(wc -c < "$plan" | tr -d ' ')"; cat "$plan"; } | shasum -a 1 | cut -d' ' -f1)
+    fi
+  fi
+  if [ -z "$approved_hash" ] || [ -z "$current_hash" ] || [ "$approved_hash" != "$current_hash" ]; then
+    [[ "$lrel" == docs/plan/?* ]] || deny "Plan changed since approval (or the marker has no hash). Edit only docs/plan/ until the owner approves again with the plan-approval skill."
+  fi
   [[ "$rel" == */* ]] || [[ "$rel" =~ $re_root ]] || deny "Plan gate refuses a root file name that is not plain ASCII."
   [[ "$rel" != */* ]] || [[ "${rel%/*}" =~ $re_plan ]] || deny "Plan gate refuses a folder name that is not plain ASCII."
   [[ "$lrel" != docs/plan/* ]] || [[ "$rel" =~ $re_plan ]] || deny "Plan gate refuses a docs/plan name that is not plain ASCII."
