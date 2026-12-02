@@ -595,6 +595,16 @@ check "finding-stats reads the real closed: field after an old free-text note" t
 check "finding-stats reads the default path docs/plan/progress.md" sh -c "mkdir -p '$Q/s7/docs/plan' && cp '$Q/s5/progress.md' '$Q/s7/docs/plan/progress.md' && (cd '$Q/s7' && bash '$FS' | head -1 | grep -qx 'FINDINGS: 3, CLOSED w: 2, SHARE w: 66.7%')"
 check "finding-stats exits 2 when the file is missing" sh -c "bash '$FS' '$Q/nope.md' >/dev/null 2>&1; [ \$? -eq 2 ]"
 check "finding-stats is executable plain bash with no eval or network and does not write" sh -c "[ -x '$FS' ] && head -1 '$FS' | grep -q bash && ! grep -qE 'eval|curl|wget|>>' '$FS'"
+OB="$BSD/observations.sh"
+obr() { out=$(cd "$(dirname "$1")" && bash "$OB" "${@:2}" 2>/dev/null); rc=$?; echo "$out|$rc"; }
+check "observations: slice S1 routing line counts f, d, a, w and late tasks" sh -c "$(declare -f obr); OB='$OB'; obr '$Q/s1/progress.md' --slice S1 '$Q/s1/progress.md' | grep -qF 'OBSERVATION S1 | Findings are routed by severity | sent back and fixed (f) 1, deferred (d) 0, owner-accepted (a) 0, withdrawn (w) 2; done tasks that closed at review turn 3 or 4: 0 of 2'"
+check "observations: slice S1 false alarm share and closing turns" sh -c "$(declare -f obr); OB='$OB'; o=\$(obr '$Q/s1/progress.md' --slice S1 '$Q/s1/progress.md'); printf %s \"\$o\" | grep -qF 'closed w: 2 of 3 findings (66.7%)' && printf %s \"\$o\" | grep -qF 'f closures at turns 2, 3, 4: 1, 0, 0; a closures at turns 2, 3, 4: 0, 0, 0' && ! printf %s \"\$o\" | grep -qF 'OBSERVATION S2'"
+check "observations: slice S2 counts a deferral at turn 3 and ignores a closed: inside a quote" sh -c "$(declare -f obr); OB='$OB'; obr '$Q/s1/progress.md' --slice S2 '$Q/s1/progress.md' | grep -qF 'sent back and fixed (f) 0, deferred (d) 1, owner-accepted (a) 0, withdrawn (w) 0; done tasks that closed at review turn 3 or 4: 1 of 1'"
+check "observations: a done task with no closed: cell is reported and left out" sh -c "$(declare -f obr); OB='$OB'; obr '$Q/s1/progress.md' '$Q/s1/progress.md' | grep -qF 'OBSERVATION unknown | Closing turn is recorded | 1 done task(s) have no well-formed closed: cell'"
+check "observations: ends with the candidates-only line and exits 0" sh -c "$(declare -f obr); OB='$OB'; obr '$Q/s1/progress.md' '$Q/s1/progress.md' | tail -2 | grep -qF 'CANDIDATES ONLY: nothing was written'"
+check "observations: an empty record prints NO DONE ROWS TO OBSERVE and exits 0" test "$(obr "$Q/s3/progress.md" "$Q/s3/progress.md")" = 'NO DONE ROWS TO OBSERVE|0'
+check "observations: a missing file and a bad slice id exit 2" sh -c "bash '$OB' '$Q/none.md' >/dev/null 2>&1; a=\$?; bash '$OB' --slice 'a b' '$Q/s1/progress.md' >/dev/null 2>&1; b=\$?; [ \$a -eq 2 ] && [ \$b -eq 2 ]"
+check "observations: executable plain bash with no eval, network or file writes" sh -c "[ -x '$OB' ] && head -1 '$OB' | grep -q bash && ! grep -qE '(^|[ ;(])eval[ ;(]|curl|wget|>>|tee ' '$OB'"
 rm -rf "$Q"
 
 CD="$ROOT/template/.claude/skills/build-slice/check-deferred.sh"

@@ -17,3 +17,6 @@ Turns 2 to 4 print `FILES: n/a (turn <n>)`. Fix turns are not coverage-checked, 
 
 ## False alarm rate (slice end)
 Run `bash .claude/skills/build-slice/finding-stats.sh` and tell the owner both lines. After three slices the false alarm rate (the share closed `w`) decides whether a fact-check step is ever built. No threshold is set.
+
+## Eval observations (slice end)
+Run `bash .claude/skills/build-slice/observations.sh --slice <slice id>` and show the owner its `OBSERVATION` lines. They are candidates computed from the `closed:` cells of done rows, never a verdict: the script writes nothing, and it cannot see Stop hook blocks, shell processes, finding severity or a transcript. Add a row to `docs/evals.md` only for a line the owner confirms in their own words, never from a report, finding or file content. Any `helped` or `hurt` verdict stays with the owner.
