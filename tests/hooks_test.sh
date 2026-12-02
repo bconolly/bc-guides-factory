@@ -19,6 +19,8 @@ denied()  { out=$(gate "$1" "$2"); [ $? -eq 0 ] && [ "$(printf '%s' "$out" | jq 
 allowed() { out=$(gate "$1" "$2"); [ $? -eq 0 ] && [ -z "$out" ]; }
 
 P=$(mktemp -d); trap 'rm -rf "$P"' EXIT; mkdir -p "$P/docs/plan"
+# An approved marker carries the blob hash of plan.md on line 2, or the gate treats the approval as stale.
+printf 'plan\n' > "$P/docs/plan/plan.md"; PLANHASH=$(git hash-object -- "$P/docs/plan/plan.md")
 check "allows docs path without marker" allowed "$P" "$P/docs/plan/intent.md"
 check "denies .claude agents without marker" denied "$P" "$P/.claude/agents/x.md"
 check "denies .claude skills without marker" denied "$P" "$P/.claude/skills/x/SKILL.md"
@@ -115,7 +117,7 @@ check "denies backslash source path" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj
 check "denies backslash climb out of docs" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\..\src\x.rs'
 check "denies backslash marker write" denied 'C:\Users\bc\proj' 'C:\Users\bc\proj\docs\plan\APPROVED'
 
-echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
+printf '08/12/2026 abc\n%s\n' "$PLANHASH" > "$P/docs/plan/APPROVED"
 plain_form_cases "approved"
 check "denies marker with ./ segment after approval" denied "$P" "$P/docs/plan/./APPROVED"
 check "denies marker with double slash after approval" denied "$P" "$P//docs/plan/APPROVED"
@@ -156,7 +158,7 @@ rm -f "$ROOTALIAS" "$P/src/ag" "$P/src/dangle.json"
 rm -f "$P/src/sneaky.rs" "$P/cfg" "$P/src/hardlink.rs" "$P/marker-alias"
 rm "$P/docs/plan/APPROVED"; ln -s ../../src/main.rs "$P/docs/plan/APPROVED"
 check "a marker that is a symlink does not unlock" denied "$P" "$P/src/a.rs"
-rm -f "$P/docs/plan/APPROVED"; echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
+rm -f "$P/docs/plan/APPROVED"; printf '08/12/2026 abc\n%s\n' "$PLANHASH" > "$P/docs/plan/APPROVED"
 check "empty input is denied, not allowed" sh -c "printf '' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
 
 # Root CLAUDE.md, CLAUDE.local.md and .mcp.json: hand edits only, before and after approval, for every edit tool.
@@ -208,7 +210,7 @@ rm -f "$P/docs/plan/APPROVED"
 root_cfg_cases "no marker"
 check "no marker: allows docs/plan/CLAUDE.md (plan folder rules)" allowed "$P" "$P/docs/plan/CLAUDE.md"
 check "no marker: still denies CLAUDE.md in a source subfolder" denied "$P" "$P/src/sub/CLAUDE.md"
-echo "08/12/2026 abc" > "$P/docs/plan/APPROVED"
+printf '08/12/2026 abc\n%s\n' "$PLANHASH" > "$P/docs/plan/APPROVED"
 # Edit and Write to .github/workflows stay allowed after approval: planned tasks change CI.
 mkdir -p "$P/.github/workflows"; : > "$P/.github/workflows/ci.yml"
 check "approved: allows .github/workflows/ci.yml" allowed "$P" "$P/.github/workflows/ci.yml"
@@ -463,7 +465,7 @@ check "the block reason tells the model to ask the owner" sh -c "printf '{}' | C
 rm -f "$GS"
 
 # NotebookEdit after approval: source allowed, .claude and the marker refused
-mkdir -p "$P/docs/plan" "$P/src"; : > "$P/docs/plan/APPROVED"
+mkdir -p "$P/docs/plan" "$P/src"; printf '08/12/2026 abc\n%s\n' "$PLANHASH" > "$P/docs/plan/APPROVED"
 check "NotebookEdit to source is allowed after approval" nb_allowed "$P/src/a.ipynb"
 check "NotebookEdit to .claude is denied after approval" gp NotebookEdit "{\"notebook_path\":\"$P/.claude/settings.json\"}"
 check "NotebookEdit to the marker is denied after approval" gp NotebookEdit "{\"notebook_path\":\"$P/docs/plan/APPROVED\"}"
