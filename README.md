@@ -84,6 +84,10 @@ It writes `capabilities/rag/.env` (git-ignored, see `.env.example`), starts the 
 
 ## The workflow
 
+<p align="center">
+  <img src="docs/brand/workflow/workflow.svg" alt="Armature workflow: interview, UX, architecture and security, then your approval at the amber gate, then a build and review loop that stops after three turns and asks you, ending in a pull request" width="900">
+</p>
+
 Plan first, then build and check.
 
 1. **Interview.** The AI interviews you to frame the intent. No code.
