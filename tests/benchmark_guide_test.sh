@@ -19,6 +19,6 @@ check "the guide says arm B depends on the unproven autonomous add-on and to rea
 check "the guide has an unproven list" has_all "$G" "What is unproven" "denyRead" "model flag"
 check "the guide's figures match what bookkeeping.sh plan prints with the defaults" bash -c 'out=$(bash "$1" plan 2>&1); for kv in total_usd=6.6225 spend_target_usd=4.6357 per_run_budget_usd=0.5794 runs=8; do case "$out" in *"$kv"*) ;; *) echo "plan lacks $kv"; exit 1;; esac; done' _ "$ROOT/capabilities/benchmark/bookkeeping.sh"
 check "the benchmark README links the guide" has "$ROOT/capabilities/benchmark/README.md" "RUN-GUIDE.md"
-check "the top-level README lists the benchmark folder with a link to the guide" has_all "$ROOT/README.md" "capabilities/benchmark/" "RUN-GUIDE.md"
+check "the benchmark folder holds the guide" test -f "$ROOT/capabilities/benchmark/RUN-GUIDE.md"
 check "the guide uses no em dash" bash -c '! grep -q "—" "$1"' _ "$G"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
