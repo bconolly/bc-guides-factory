@@ -159,6 +159,12 @@ rm "$P/docs/plan/APPROVED"; ln -s ../../src/main.rs "$P/docs/plan/APPROVED"
 check "a marker that is a symlink does not unlock" denied "$P" "$P/src/a.rs"
 rm -f "$P/docs/plan/APPROVED"; printf '08/12/2026 abc\n%s\n' "$PLANHASH" > "$P/docs/plan/APPROVED"
 check "empty input is denied, not allowed" sh -c "printf '' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
+printf 'edited\n' >> "$P/docs/plan/plan.md"
+check "approved: a source edit is denied once plan.md changed since approval" denied "$P" "$P/src/a.rs"
+check "approved: docs/plan stays editable once plan.md changed since approval" allowed "$P" "$P/docs/plan/notes.md"
+printf 'plan\n' > "$P/docs/plan/plan.md"; printf '08/12/2026 abc\n' > "$P/docs/plan/APPROVED"
+check "approved: a marker with no plan hash is stale, so a source edit is denied" denied "$P" "$P/src/a.rs"
+printf '08/12/2026 abc\n%s\n' "$PLANHASH" > "$P/docs/plan/APPROVED"
 
 # Root CLAUDE.md, CLAUDE.local.md and .mcp.json: hand edits only, before and after approval, for every edit tool.
 # Only the root files are protected. A CLAUDE.md in a subfolder is a normal file.
