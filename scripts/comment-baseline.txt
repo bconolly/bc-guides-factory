@@ -66,7 +66,7 @@ tests/autonomous_settings_test.sh 3
 tests/autonomous_test.sh 23
 tests/ci_test.sh 10
 tests/comment_ratchet_test.sh 12
-tests/hooks_test.sh 26
+tests/hooks_test.sh 27
 tests/install.tests.ps1 68
 tests/install_test.sh 89
 tests/rag_install_test.sh 14
