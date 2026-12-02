@@ -19,7 +19,6 @@ denied()  { out=$(gate "$1" "$2"); [ $? -eq 0 ] && [ "$(printf '%s' "$out" | jq 
 allowed() { out=$(gate "$1" "$2"); [ $? -eq 0 ] && [ -z "$out" ]; }
 
 P=$(mktemp -d); trap 'rm -rf "$P"' EXIT; mkdir -p "$P/docs/plan"
-# An approved marker carries the blob hash of plan.md on line 2, or the gate treats the approval as stale.
 printf 'plan\n' > "$P/docs/plan/plan.md"; PLANHASH=$(git hash-object -- "$P/docs/plan/plan.md")
 check "allows docs path without marker" allowed "$P" "$P/docs/plan/intent.md"
 check "denies .claude agents without marker" denied "$P" "$P/.claude/agents/x.md"
