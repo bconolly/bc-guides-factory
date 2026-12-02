@@ -254,6 +254,10 @@ printf '| T1.1 | building | 0 | base: 0123456789abcdef0123456789abcdef01234567 |
 check "review-check allows stopping on a building row that carries a base sha" allowed_stop
 printf '| T1.1 | built | 1 | base: 0123456789abcdef0123456789abcdef01234567 |\n' > "$R/docs/plan/progress.md"
 check "review-check blocks a built row that carries a base sha" blocked
+printf '| T1.1 | reviewing | 1 | base: 0123456789abcdef0123456789abcdef01234567 |\n' > "$R/docs/plan/progress.md"
+check "review-check allows stopping while reviewers run (reviewing)" allowed_stop
+printf '| T1.1 | reviewing | 1 | base: 0123456789abcdef0123456789abcdef01234567 |\n| T2 | built | 1 | base: 0123456789abcdef0123456789abcdef01234567 |\n' > "$R/docs/plan/progress.md"
+check "review-check still blocks a built row beside a reviewing row, and names only the built one" sh -c "printf '{}' | CLAUDE_PROJECT_DIR='$R' bash '$H/review-check.sh' | jq -r .reason | grep -q 'T2' && ! printf '{}' | CLAUDE_PROJECT_DIR='$R' bash '$H/review-check.sh' | jq -r .reason | grep -q 'T1.1'"
 printf '| T1.1 | reviewed | 3 | code: CHANGES, sec: PASS |\nrepro-before: "x | y | built | z"\n' > "$R/docs/plan/progress.md"
 check "review-check ignores pipes in a below-table quote" allowed_stop
 printf '| T1.1 | reviewed | 3 | code: CHANGES, sec: PASS |\n' > "$R/docs/plan/progress.md"
@@ -286,6 +290,12 @@ rows '| task | state | turn | cell |' '|---|---|---|---|' 'free text' "| T1 | do
 check "progress-check passes valid rows silently" pallowed
 rows "| T1 | reviewed | 1 | base: $SHA, head: $SHA, code: PASS, sec: PASS |"
 check "progress-check accepts a head: field after base" pallowed
+rows "| T1 | reviewing | 1 | base: $SHA |"
+check "progress-check accepts a reviewing row" pallowed
+rows "| T1 | done | 1 | base: $SHA |"
+check "progress-check blocks a done row that skipped review (no verdicts)" pblocked
+rows "| T1 | done | 1 | base: $SHA, code: PASS |"
+check "progress-check blocks a done row with only one PASS" pblocked
 rows "| T1 | started | 0 | base: $SHA |"
 check "progress-check blocks an unknown state" pblocked
 rows "| T1 | reviewed | 4 | base: $SHA, code: CHANGES |"

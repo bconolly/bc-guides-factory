@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stop hook, runs beside review-check.sh. Checks the STRUCTURE of docs/plan/progress.md only.
 # Rows look like: | <id> | <state> | <turn> | <cell> |  (header, separator and other lines are skipped).
-# Task rows: state is building, built, reviewed or done. Turn is 0 to 3, or 4 with an owner quote (msg: ").
+# Task rows: state is building, built, reviewing, reviewed or done. Turn is 0 to 3, or 4 with an owner quote (msg: ").
 #   The cell holds base: <40 hex>. A done row has code: PASS and sec: PASS, or owner accepted plus msg: ".
 # Slice rows (first cell starts with "slice "): judged-fail, or any accepted* (the accepted walking skeleton form is strict), with msg: ". A judged-fail row needs
 #   a LATER <slice>-fix<n> task row or a later accepted row for the same slice.
@@ -60,7 +60,7 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
   BEGIN {
     seenin = ENVIRON["SEENIN"]; out = ENVIRON["OUT"]; key = ENVIRON["KEY"]
     if (seenin != "" && (getline l < seenin) > 0 && l == "# " key) while ((getline l < seenin) > 0) {
-      if (split(l, a, " ") == 3 && a[1] ~ /^[A-Za-z0-9._-]+$/ && a[2] ~ /^(building|built|reviewed|done)$/ && a[3] ~ /^[0-9]+$/ && length(a[3]) <= 3) {
+      if (split(l, a, " ") == 3 && a[1] ~ /^[A-Za-z0-9._-]+$/ && a[2] ~ /^(building|built|reviewing|reviewed|done)$/ && a[3] ~ /^[0-9]+$/ && length(a[3]) <= 3) {
         sst[a[1]] = a[2]; stn[a[1]] = a[3] + 0; havesc = 1
       }
     }
@@ -85,7 +85,7 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
     turn = trim($4); cell = after($0, 4); msg = (cell ~ /msg: "/)
     for (p in pend) if (index(id, p "-fix") == 1 && substr(id, length(p) + 5) ~ /^[0-9]+$/) delete pend[p]
     if (id in cs) add(id " appears twice")
-    if (st !~ /^(building|built|reviewed|done)$/) add(id " has an unknown state")
+    if (st !~ /^(building|built|reviewing|reviewed|done)$/) add(id " has an unknown state")
     if (turn !~ /^[0-9]+$/ || length(turn) > 3) add(id " turn is not 0 to 4")
     else if (turn + 0 > 4 || (turn + 0 == 4 && !msg)) add(id " turn " turn " needs an owner quote or is too high")
     if (!has_base(cell)) add(id " needs base: and 40 hex characters")

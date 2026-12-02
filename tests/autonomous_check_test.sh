@@ -94,6 +94,8 @@ mk 19; good; sed -i 's/| done |/| built |/' "$P/docs/plan/progress.md"; commit x
 check "a task that is not done fails reviewed-head" failed reviewed-head
 mk 20; echo 'fn b() {}' > "$P/src/b.rs"; commit work; run
 check "no progress record fails reviewed-head" failed reviewed-head
+mk 190; good; sed 's/| done |/| reviewing |/' "$P/docs/plan/progress.md" > "$P/docs/plan/p.tmp" && mv "$P/docs/plan/p.tmp" "$P/docs/plan/progress.md"; commit x; run
+check "a task left in reviewing is not accepted as reviewed (fails reviewed-head)" failed reviewed-head
 mk 21; good; echo 'fn late() {}' > "$P/src/late.rs"; commit late; run
 check "a source commit after the reviewed head fails reviewed-head" failed reviewed-head
 mk 22; good; echo 'a note' > "$P/docs/plan/gate2.md"; commit gate2; run

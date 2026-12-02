@@ -136,7 +136,7 @@ check_reviewed() {
   heads=()
   while IFS=$'\t' read -r id st cell; do
     [ -n "$id" ] || continue
-    case "$st" in done) ;; building|built|reviewed) bad="$bad $id-is-$st"; continue ;; *) bad="$bad $id-has-unknown-status"; continue ;; esac
+    case "$st" in done) ;; building|built|reviewing|reviewed) bad="$bad $id-is-$st"; continue ;; *) bad="$bad $id-has-unknown-status"; continue ;; esac
     h=$(grep -oE 'head: [0-9a-f]{40}([^0-9a-f]|$)' <<<"$cell" | head -1 | grep -oE '[0-9a-f]{40}')
     [ -n "$h" ] || { bad="$bad $id-has-no-40-hex-head"; continue; }
     # An owner-accepted row counts only if it was already in progress.md at the base: an unattended run cannot create one.
