@@ -53,7 +53,7 @@ install.ps1 117
 install.sh 124
 scripts/comment-ratchet.sh 18
 template/.claude/hooks/format.sh 7
-template/.claude/hooks/plan-gate.sh 33
+template/.claude/hooks/plan-gate.sh 37
 template/.claude/hooks/progress-check.sh 17
 template/.claude/hooks/review-check.sh 6
 template/.claude/skills/build-slice/check-quotes.sh 10
@@ -70,4 +70,4 @@ tests/hooks_test.sh 27
 tests/install.tests.ps1 68
 tests/install_test.sh 89
 tests/rag_install_test.sh 14
-tests/template_test.sh 32
+tests/template_test.sh 41
