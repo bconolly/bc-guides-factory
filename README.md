@@ -19,6 +19,24 @@ Armature is the starter factory from BC Guides: a frame you build on based on Ru
 
 I'm Brenden Conolly, and I run BC Guides. I'm a 30-year IT veteran who specialises in building high performing teams, and my guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. The guides are in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
 
+## The workflow
+
+<p align="center">
+  <img src="docs/brand/workflow/workflow.svg" alt="Armature workflow: interview, UX, architecture and security, then your approval at the amber approval step, then a build, review and fix loop that stops after three turns and asks you, ending in a pull request" width="900">
+</p>
+
+Plan first, then build and check.
+
+1. **Interview.** The AI interviews you to frame the intent. No code.
+2. **UX, then architecture.** Mockups become goals and acceptance criteria. Architecture follows DDD, vertical slices and SOLID, with ACID transactions wherever there is a data store.
+3. **Security, cost and CI.** Authentication, authorisation and roles are answered up front. Fill in `docs/plan/security.md` for each trust boundary.
+4. **Plan approval.** Nothing is built until you approve the plan.
+5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Write property tests for logic (`proptest`, `fast-check`). Report survivors from mutation testing on changed code, and coverage, as signals only, never gates (`mutation-and-coverage.md`). Linter on every edit, task tests on every task, all tests when a slice is done.
+6. **Review on a different model.** The reviewers run on a different model from the developer.
+7. **Three turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner. The Ralph Wiggum isn't bad, it just doesn't easily help you learn or improve.
+
+Any failed check goes back to the developer.
+
 ## How to use it in a new project
 
 1. Create the project repo (or open an existing one) and clone Armature beside it.
@@ -51,24 +69,6 @@ capabilities/rag/install.sh uninstall --project path/to/project [--wipe]
 
 It writes `capabilities/rag/.env` (git-ignored, see `.env.example`), starts the containers, ingests the library and registers the `snippets` server in Claude Code's local scope. Uninstall removes the registration, the git hook and the schedule and stops the containers. `--wipe` also deletes the database, the model and `.env`. On macOS, run Ollama natively (`brew services start ollama`). Details are in `capabilities/rag/README.md`. Tests: `bash tests/rag_install_test.sh`.
 
-## The workflow
-
-<p align="center">
-  <img src="docs/brand/workflow/workflow.svg" alt="Armature workflow: interview, UX, architecture and security, then your approval at the amber approval step, then a build, review and fix loop that stops after three turns and asks you, ending in a pull request" width="900">
-</p>
-
-Plan first, then build and check.
-
-1. **Interview.** The AI interviews you to frame the intent. No code.
-2. **UX, then architecture.** Mockups become goals and acceptance criteria. Architecture follows DDD, vertical slices and SOLID, with ACID transactions wherever there is a data store.
-3. **Security, cost and CI.** Authentication, authorisation and roles are answered up front. Fill in `docs/plan/security.md` for each trust boundary.
-4. **Plan approval.** Nothing is built until you approve the plan.
-5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Write property tests for logic (`proptest`, `fast-check`). Report survivors from mutation testing on changed code, and coverage, as signals only, never gates (`mutation-and-coverage.md`). Linter on every edit, task tests on every task, all tests when a slice is done.
-6. **Review on a different model.** The reviewers run on a different model from the developer.
-7. **Three turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner. The Ralph Wiggum isn't bad, it just doesn't easily help you learn or improve.
-
-Any failed check goes back to the developer.
-
 ## Agents
 
 | Agent | Model | Job |
@@ -81,19 +81,18 @@ Any failed check goes back to the developer.
 | `designer` | Sonnet | Builds static mockups and screenshots and drafts acceptance criteria. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
 | `architect` | Opus | Writes the architecture, slices and tasks, cost estimate and STRIDE rows. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
 
-
 The models are set in each agent's frontmatter. Keep the reviewers on a different model from the developer.
 
-Optional: run `/advisor fable` on your own machine so a stronger model is consulted at decision points. It is saved to your user settings and subagents inherit it. The template does not set it. The docs do not say whether a project `.claude/settings.json` honours it or whether it works in cloud sessions, and `claude-fable-5-2` was not confirmed as a valid ID, so use the alias `fable`.
+Optional: run `/advisor fable` on your own machine so a stronger model is consulted at decision points.
 
 ## Plan gate
 
 Nothing is built until you approve the plan, and a hook holds the line.
 
-- **Before approval.** `.claude/hooks/plan-gate.sh` runs before every `Edit`, `Write`, `NotebookEdit` and `MultiEdit`. It allows only plain ASCII file names under `docs/plan/` and refuses everything else.
+- **Before approval.** `.claude/hooks/plan-gate.sh` runs before every `Edit`, `Write`, `NotebookEdit` and `MultiEdit`.
 - **After approval.** It allows everything except the approval marker and `.claude/`, which are always refused. You edit agents, skills, hooks and settings by hand.
-- **The marker.** The `plan-approval` skill writes `docs/plan/APPROVED` with a Bash command, only after you say yes. `settings.json` sets edits to the marker to `ask` (not `deny`). In auto mode the marker write ran with no prompt, so your own message or card click is the gate (eval M1 in `docs/evals.md`). If Claude Code shows a hard denial instead, Claude stops and tells you. Allowing the prompt is not approval of the plan, and you should never choose "don't ask again" on this prompt.
-- **Secrets.** The settings deny reading secret files by name, such as `.env`, `.env.keys`, `.env.prod`, `.dev.vars` and `.dev.vars.*` (so `.dev.vars.example` too), `secrets.json`, keys and `.git/`. `.env.example`, `.env.sample` and source like `secrets.rs` stay readable.
+- **The marker.** The `plan-approval` skill writes `docs/plan/APPROVED` with a Bash command, only after you say yes.
+- **Secrets.** The settings deny reading secret files by name.
 - **Needs.** `jq` and, on Windows, Git for Windows.
 - **Limits.** It is not a sandbox. A Bash command can write past it, so do not work around the gate. The full list is in [docs/plan-gate.md](docs/plan-gate.md).
 
@@ -112,8 +111,6 @@ Nothing is built until you approve the plan, and a hook holds the line.
 | Existing code read first (optional) | n/a | `existing-code` skill, read-only, writes `docs/plan/existing-code.md` for the interview to read |
 | Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test (or, for a behaviour-preserving change such as a rename, a change route), a one-row plan you approve, then `build-slice` with both reviewers |
 | After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
-
-Not built yet: sandbox setup and language servers (both on the guide's Build checklist), a Codex version of the factory, and risk tiers for reviews.
 
 ## After the pull request: `/steward` (optional)
 
