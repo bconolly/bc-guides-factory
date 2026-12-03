@@ -728,4 +728,10 @@ check "reviewing state: both hooks name it and review-check still blocks only bu
 check "eval observations: review-checks.md runs observations.sh, calls the lines candidates and leaves verdicts to the owner" has_all "$BSD/review-checks.md" 'observations.sh --slice' '`OBSERVATION` lines' 'never a verdict' 'only for a line the owner confirms' 'stays with the owner'
 check "eval observations: the script and its doc have no em dash" no_em_dash "$BSD/observations.sh" "$BSD/review-checks.md"
 
+NF="$T/.claude/skills/new-factory/SKILL.md"; ES="$T/.claude/skills/eval-set/SKILL.md"
+check "new-factory starts in shadow, drafts only, and moves a stage only on the owner's quote" has_all "$NF" 'Set its stage to `shadow`' 'it only drafts' 'Each move needs the owner'"'"'s own message or card click in this session'
+check "new-factory records each trait as yes, no or unknown and leaves the decision to the owner" has_all "$NF" 'yes, no or unknown for each, never a guess' 'The owner decides whether to go on'
+check "eval-set adds tasks only from real failures with owner approval and never edits a task to pass" has_all "$ES" 'Add a task only from something that really happened' 'Never from imagined failures' 'only after the owner approves it' 'Do not edit the task or its criteria to make it pass' 'A task with no evidence is `not run`'
+check "eval-tasks.md has a Tasks table and a Runs table" has_all "$T/docs/eval-tasks.md" '## Tasks' '## Runs'
+check "new-factory and eval-set are listed in CLAUDE.md and build-slice offers eval-set for a confirmed miss" sh -c "grep -qF '\`new-factory\`' '$T/CLAUDE.md' && grep -qF '\`eval-set\`' '$T/CLAUDE.md' && grep -qF 'offer to add it as a task with the \`eval-set\` skill' '$T/.claude/skills/build-slice/SKILL.md'"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
