@@ -6,7 +6,7 @@ A fixed list of tasks and what good looks like. Re-run after any change to an ag
 
 | Id | Input | Criteria | Check | Source | Status |
 |---|---|---|---|---|---|
-| ET-1 (example) | A one-line description of the task to run | What must be true of the result, in terms a script or the judge can check | script, judge or owner | The slice, miss or failure it came from | active |
+| ET-1 (example) | A one-line description of the task to run | What must be true of the result, in terms a script can check | script or owner | The slice, miss or failure it came from | active |
 
 ## Runs
 
