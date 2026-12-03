@@ -110,6 +110,8 @@ Nothing is built until you approve the plan, and a hook holds the line.
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
 | Existing code read first (optional) | n/a | `existing-code` skill, read-only, writes `docs/plan/existing-code.md` for the interview to read |
 | Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test (or, for a behaviour-preserving change such as a rename, a change route), a one-row plan you approve, then `build-slice` with both reviewers |
+| Re-run a fixed task list after a harness change (optional) | n/a | `eval-set` skill and `docs/eval-tasks.md`: tasks and criteria taken from real failures, re-run after any change to an agent, skill or hook |
+| Shared agent workflow for other recurring work (optional) | n/a | `new-factory` skill: notice, plan, shadow run, then improve, with a one-page brief in `docs/factories/` |
 | After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
 
 ## After the pull request: `/steward` (optional)
