@@ -12,7 +12,7 @@ These run in the `security` job of `.github/workflows/ci.yml`, plus one step in 
 
 ## When a check flags something
 
-- **Hidden character.** Remove it. In code, write the character as an escape, such as `"\u{200D}"` in Rust or `"‍"` in TypeScript, so that it is visible. An emoji with a zero-width joiner is fine in code, but not in an instruction file. If a real case can't be written another way, change the CI step to pass the file list without that file. That is an owner-reviewed `.github/` change.
+- **Hidden character.** Remove it. In code, write the character as an escape, such as `"\u{200D}"` in Rust or `"\u200D"` in TypeScript, so that it is visible. An emoji with a zero-width joiner is fine in code, but not in an instruction file. If a real case can't be written another way, change the CI step to pass the file list without that file. That is an owner-reviewed `.github/` change.
 - **Secret.** Treat it as leaked: rotate it first, then remove it from the history. Deleting it in a new commit is not enough.
 - **New dependency.** Check by hand that it is the package you meant: the name, the owner, the repository and the download count. Then add a line `cargo:<name>` or `npm:<name>` to `.github/new-dependency-allowlist.txt`. To change the age limit, pass `--min-age-days N` in the CI step.
 - **cargo-deny licence.** Add the licence to `allow` in `deny.toml` only if you accept its terms. For a git source, add it to `[sources] allow-git`.
