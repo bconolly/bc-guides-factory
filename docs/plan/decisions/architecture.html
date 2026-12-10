@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-KYkcn1lvnhLODgItBl5EDg7kPYP5Aks0dQl8mKVlExc='; style-src 'unsafe-inline'">
+<title>Decisions</title>
+<!-- Fixed template. Copy it, then change ONLY the JSON block with id="data". Never edit the script. Keep every key, even as []. Escape every "<" in the JSON as <, or a </script> in the text breaks the page. -->
+<style>
+:root{--ink:#14202b;--accent:#2f7d6d;--amber:#d9962b;--paper:#f1efe9;--card:#fff;--mute:#5b6671;--line:#dfe3e2}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:20px 16px 48px}h1{font-family:Georgia,serif;font-size:2rem;line-height:1.15;margin:8px 0 4px}.sub{color:var(--mute);margin:0 0 16px}
+.label{font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin:16px 0}
+h2{font-family:Georgia,serif;font-size:1.3rem;margin:4px 0 12px}.layer{margin:0 0 4px}.layer .name{font-size:.78rem;font-weight:700;color:var(--mute)}.nodes{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0}
+.node{border:1.5px solid var(--ink);border-radius:8px;padding:6px 12px;background:#fff}.node.key{border-color:var(--accent);border-width:3px;background:#e3f1ee}
+.arrow{color:var(--mute);margin:0 0 4px 8px}.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:.78rem;font-weight:700}.p-done{background:#e3f1ee;color:#1f5a4e}.p-open{background:#fbeccf;color:#7a4d06}
+table{width:100%;border-collapse:collapse;font-size:.95rem}th,td{text-align:left;vertical-align:top;padding:10px;border-top:1px solid var(--line)}th{font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);border-top:0}
+tr.rec td{background:#fdf6e8}.rec-tag{color:#7a4d06;font-weight:700;font-size:.78rem}label.opt{display:flex;gap:8px;align-items:flex-start;cursor:pointer;font-weight:600}
+input[type=radio]{margin-top:5px;accent-color:var(--accent);width:18px;height:18px}textarea{width:100%;min-height:54px;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;margin-top:8px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer}
+button.alt{background:#fff;color:var(--ink);border:1px solid var(--ink)}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:auto;font-size:.85rem;white-space:pre-wrap}.note{font-size:.85rem;color:var(--mute)}
+@media(max-width:700px){thead{display:none}tr,td{display:block}td{border:0;padding:4px 10px}tr{border-top:1px solid var(--line);padding:8px 0}td[data-l]::before{content:attr(data-l) ": ";font-weight:700;color:var(--mute);font-size:.8rem}}
+</style></head><body><div class="wrap">
+<span class="label" id="stage"></span>
+<h1 id="title"></h1><p class="sub" id="sub"></p>
+<section class="card"><div class="label">1 - Shape of the system</div><h2>Diagram</h2><div id="diagram"></div><p class="note" id="source"></p></section>
+<section class="card"><div class="label">2 - Your decisions</div><h2>Open decisions <span id="count" class="pill p-open"></span></h2>
+<table><thead><tr><th>Decision</th><th>Option</th><th>For</th><th>Against or unknown</th></tr></thead><tbody id="tb"></tbody></table>
+<div class="bar"><button id="copy" type="button">Copy answer</button><button id="dl" type="button" class="alt">Download decisions.json</button><span id="msg" class="note" role="status"></span></div>
+<pre id="out" aria-live="polite"></pre></section>
+<section class="card" id="decidedCard"><div class="label">Already decided</div><table><tbody id="decided"></tbody></table></section>
+</div>
+<script type="application/json" id="data">
+{
+  "title": "Slice 8: stack first, and Rust-only files",
+  "stage": "Architecture",
+  "subtitle": "Both installers ask the stack before copying, copy rust-toolchain.toml, deny.toml and ci.yml only for a Rust stack, and on an upgrade offer to remove unchanged copies from a non-Rust project. Pick an option for each decision, then copy or download the answer.",
+  "source": "Sources: install.sh (stack default at lines 71-75, upgrade plan at 186-224, copy loop at 594-620, questions at 622-633), install.ps1 (lines 191-220, 463-505, 757-801), .claude/harness-base/manifest.sha256 line 52, docs/plan/intent.md, docs/plan/ux.md.",
+  "diagram": {"layers": [
+    {"name": "Input", "nodes": [{"text": "Flags"}, {"text": "Stdin answers (bash)"}, {"text": "Answer parameters incl. new -RemoveAnswer (PowerShell)"}]},
+    {"name": "Discovery (read-only)", "nodes": [{"text": "Set-up check"}, {"text": "File detection"}, {"text": "Recorded Stack line"}]},
+    {"name": "Decision logic (pure)", "nodes": [{"text": "resolve_stack, before any copy", "key": true}, {"text": "is_rust_stack (whole word, any case)", "key": true}, {"text": "is_rust_only (3 fixed paths)", "key": true}, {"text": "rust_only_class: unchanged / changed / link / missing"}]},
+    {"name": "Plan, check, ask, backup, apply", "nodes": [{"text": "Copy loop (fresh install)"}, {"text": "Upgrade plan"}, {"text": "Removal offer, one question per file, yes only"}, {"text": "Backup to .harness-backup"}, {"text": "Remove after re-check"}]},
+    {"name": "Adapters", "nodes": [{"text": "Filesystem (temp file + move, never through a link)"}, {"text": "git wrapper (g / Invoke-Git), commit step"}]}
+  ]},
+  "decisions": [
+    {"id": "Q1", "question": "When a Stack line is recorded, does it alone decide Rust or not (manifest and cargo fallbacks only when there is no Stack line)?", "options": [
+      {"key": "a", "label": "Yes, the recorded Stack line decides alone", "for": "Without it, any project the faulty installer gave ci.yml counts as Rust (its manifest records ci.yml), so AC-4 never happens. This factory is one (manifest.sha256 line 52).", "against": "Four existing checks change (tests/install_test.sh 683-686, tests/install.tests.ps1 434-437). A project whose Stack line leaves out Rust but uses the Rust ci.yml gets it offered for removal (removed only on yes).", "suggested": true},
+      {"key": "b", "label": "No, keep the fallbacks as they are", "for": "No change to existing behaviour or tests.", "against": "AC-4 cannot be met for the projects the bug affected."}
+    ]},
+    {"id": "Q2", "question": "--upgrade with no recorded Stack line: what stack, and is removal offered?", "options": [
+      {"key": "a", "label": "Detect as today, no removal offer", "for": "Removal only ever acts on an answer the owner confirmed. No new prompt in the upgrade.", "against": "Such a project keeps its Rust-only files until the owner adds a Stack line or runs --reconfigure.", "suggested": true},
+      {"key": "b", "label": "Ask the Stack question during the upgrade", "for": "Gets a confirmed answer.", "against": "A new stdin line in the upgrade, and the answer is not recorded unless the upgrade also edits the Project section."},
+      {"key": "c", "label": "Detect and offer removal", "for": "Cleans up more projects.", "against": "Detection defaults to Rust with no manifest, and an unconfirmed guess drives a removal offer."}
+    ]},
+    {"id": "Q3", "question": "How is the removal offered?", "options": [
+      {"key": "a", "label": "One question per file, fixed order", "for": "Matches AC-4 (each file). The owner can keep ci.yml and drop deny.toml.", "against": "Up to three questions, so piped answers need up to three lines.", "suggested": true},
+      {"key": "b", "label": "One question for the whole list", "for": "One line to answer.", "against": "All or nothing."}
+    ]},
+    {"id": "Q4", "question": "Are tracked removals committed by the installer's upgrade commit?", "options": [
+      {"key": "a", "label": "Yes, with the other upgrade changes", "for": "The upgrade already commits only what it changed. The removal is visible in history.", "against": "The commit step needs a staged deletion and an inverted check after the commit (T8, T9).", "suggested": true},
+      {"key": "b", "label": "No, leave them as deletions to commit by hand", "for": "No change to the commit step.", "against": "The tree is left dirty after the upgrade, unlike every other change it makes."}
+    ]},
+    {"id": "Q5", "question": "A removal candidate has uncommitted git changes. What happens?", "options": [
+      {"key": "a", "label": "Leave it out of the offer, report it as kept", "for": "Never blocks the rest of the upgrade, and never removes work git has not saved.", "against": "The owner must run the upgrade again after committing to get the offer.", "suggested": true},
+      {"key": "b", "label": "Refuse the whole upgrade, as for replaced files", "for": "The same rule as other files.", "against": "A file about to be removed blocks unrelated upgrades."}
+    ]},
+    {"id": "Q6", "question": "AC-8, a fresh install into a copy of this factory: which copy?", "options": [
+      {"key": "a", "label": "Both: harness removed (questions asked) and as is (recorded stack)", "for": "The factory copy is already set up, so a plain copy skips the questions. Both readings are covered.", "against": "Two checks instead of one (about 50 lines).", "suggested": true},
+      {"key": "b", "label": "Only the copy with the harness removed", "for": "Matches the words 'answering Bash, Python, jq'.", "against": "Leaves the set-up re-run path unproven."}
+    ]},
+    {"id": "Q7", "question": "Run the Windows PowerShell tests on pull requests that touch the installer?", "options": [
+      {"key": "a", "label": "Yes, with a paths filter on install.ps1 and tests/install.tests.ps1", "for": "Half the slice is PowerShell. Today it is tested only after merge (test.yml lines 48-63).", "against": "More CI minutes. Cost unknown, not checked.", "suggested": true},
+      {"key": "b", "label": "No, keep CI as it is", "for": "No CI change.", "against": "PowerShell faults show up only on main. The parity name check (T3) catches missing tests, not broken ones."}
+    ]}
+  ],
+  "decided": [
+    {"title": "No answer keeps the file", "text": "EOF, an empty line, any answer other than y or yes, and a non-interactive PowerShell host all keep the file. AC-4 says so."},
+    {"title": "One Rust rule for install and upgrade", "text": "A whole-word, case-blind match on 'rust' everywhere. Today a fresh install uses exact equality (case-sensitive in bash, case-blind in PowerShell)."},
+    {"title": "Stack before copy", "text": "All six questions move before the copy. Recording the answers in CLAUDE.md stays after it. A set-up project without --reconfigure uses its recorded Stack line for the copy."},
+    {"title": "Unchanged means a template or manifest hash match", "text": "A Rust-only file is unchanged when its sha256 equals the current template's or the manifest's. Only ci.yml is in the manifest. Anything else is changed, kept and named."},
+    {"title": "Removed files are backed up", "text": "Each removed file is copied to .harness-backup first, re-checked as a plain file with the same hash, then removed. The manifest keeps the ci.yml line, which records it as removed by the owner."},
+    {"title": "Default stack unchanged", "text": "With no root manifest the default answer stays Rust. Better detection is out of scope (intent.md)."},
+    {"title": "Bash and PowerShell in step", "text": "Twin function names, paired tasks, the same check names with a 'rust-only:' prefix, and a parity test that compares the names in both suites."}
+  ]
+}
+</script>
+<script>
+(function () {
+  "use strict";
+  var D = JSON.parse(document.getElementById("data").textContent);
+  var $ = function (id) { return document.getElementById(id); };
+  var ans = {}, notes = {}, text = "";
+  function el(tag, cls, txt, parent) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (txt !== undefined) e.textContent = String(txt);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  document.title = D.title;
+  $("stage").textContent = D.stage || "";
+  $("title").textContent = D.title;
+  $("sub").textContent = D.subtitle || "";
+  $("source").textContent = D.source || "";
+  (D.diagram.layers || []).forEach(function (l, i) {
+    var row = el("div", "layer", "", $("diagram"));
+    el("div", "name", l.name, row);
+    var ns = el("div", "nodes", "", row);
+    (l.nodes || []).forEach(function (n) { el("div", n.key ? "node key" : "node", n.text, ns); });
+    if (i < D.diagram.layers.length - 1) el("div", "arrow", "↓", $("diagram"));
+  });
+  D.decisions.forEach(function (d) {
+    d.options.forEach(function (o, i) {
+      var tr = el("tr", o.suggested ? "rec" : "", "", $("tb"));
+      if (i === 0) {
+        var q = el("td", "", "", tr);
+        q.setAttribute("data-l", "Decision");
+        q.rowSpan = d.options.length;
+        el("b", "", d.id, q);
+        q.appendChild(document.createTextNode(" " + d.question));
+        var ta = el("textarea", "", "", q);
+        ta.setAttribute("aria-label", "Note for " + d.id);
+        ta.placeholder = "Optional note";
+        ta.dataset.id = d.id;
+      }
+      var c = el("td", "", "", tr);
+      c.setAttribute("data-l", "Option");
+      var lab = el("label", "opt", "", c);
+      var r = el("input", "", "", lab);
+      r.type = "radio"; r.name = d.id; r.value = o.key;
+      lab.appendChild(document.createTextNode(o.label));
+      if (o.suggested) el("div", "rec-tag", "Suggested", c);
+      el("td", "", o.for, tr).setAttribute("data-l", "For");
+      el("td", "", o.against, tr).setAttribute("data-l", "Against or unknown");
+    });
+  });
+  (D.decided || []).forEach(function (x) {
+    var tr = el("tr", "", "", $("decided"));
+    el("b", "", x.title, el("td", "", "", tr));
+    el("span", "pill p-done", "Decided", el("td", "", "", tr));
+    el("td", "", x.text, tr);
+  });
+  if (!(D.decided || []).length) $("decidedCard").hidden = true;
+  function clean(t) { return String(t).replace(/[\p{Cc}\p{Cf}\p{Co}\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]/gu, " "); }
+  function find(d) { return d.options.filter(function (o) { return o.key === ans[d.id]; })[0]; }
+  function render() {
+    var n = Object.keys(ans).length, total = D.decisions.length, c = $("count");
+    c.textContent = n + " of " + total + " answered";
+    c.className = "pill " + (n === total ? "p-done" : "p-open");
+    var lines = D.decisions.filter(function (d) { return ans[d.id] || notes[d.id]; }).map(function (d) {
+      var note = (notes[d.id] || "").replace(/\s*\n\s*/g, " ").trim();
+      return "- " + clean(d.id) + " " + clean(d.question) + ": " + (ans[d.id] ? clean(find(d).label) : "(no option)") + (note ? " (note: " + clean(note) + ")" : "");
+    });
+    text = lines.length ? "DECISIONS (" + clean(D.stage || D.title) + ")\n" + lines.join("\n") : "";
+    $("out").textContent = text || "Answer a decision to see the text that goes back to the plan.";
+  }
+  $("tb").addEventListener("change", function (e) {
+    if (e.target.type === "radio") { ans[e.target.name] = e.target.value; render(); }
+  });
+  $("tb").addEventListener("input", function (e) {
+    if (e.target.tagName === "TEXTAREA") { notes[e.target.dataset.id] = e.target.value; render(); }
+  });
+  $("copy").onclick = function () {
+    if (!text) { $("msg").textContent = "Answer a decision first."; return; }
+    var done = function () { $("msg").textContent = "Copied. Paste it into the chat."; };
+    var fail = function () { $("msg").textContent = "Copy failed. Select the text below and copy it."; };
+    try { navigator.clipboard.writeText(text).then(done, fail); } catch (x) { fail(); }
+  };
+  $("dl").onclick = function () {
+    var b = new Blob([JSON.stringify({ answers: ans, notes: notes }, null, 2)], { type: "application/json" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(b); a.download = "decisions.json"; a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  };
+  render();
+})();
+</script></body></html>
