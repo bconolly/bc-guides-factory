@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 CAPS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-CALLER_PWD="$PWD"
 usage() {
   cat >&2 <<'EOF'
 usage: cap.sh list      [--project DIR]
@@ -18,7 +17,7 @@ refuse() { echo "cap: $*" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || refuse "jq is required"
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
-name=""; project="$CALLER_PWD"; extra=()
+name=""; project="$PWD"; extra=()
 case "$cmd" in install|status|uninstall) [ $# -ge 1 ] || usage; name="$1"; shift ;; list|validate|doctor) ;; *) usage ;; esac
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -30,11 +29,13 @@ done
 case "$cmd" in install|uninstall) ;; *) [ "${#extra[@]}" -eq 0 ] || refuse "extra arguments are only for install and uninstall" ;; esac
 
 manifest_of() { printf '%s/%s/capability.json' "$CAPS" "$1"; }
+valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]]; }
+record_ok() { [ ! -L "$1" ] && jq -e '.schema == 1 and (.capabilities | type) == "object"' "$1" >/dev/null 2>&1; }
 all_names() { local d; for d in "$CAPS"/*/; do d="${d%/}"; [ -f "$d/capability.json" ] && [ ! -L "$d" ] && basename "$d"; done; }
 
 validate_one() {
   local n="$1" m; m="$(manifest_of "$n")"
-  [[ "$n" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "$n: folder name must match [a-z0-9][a-z0-9-]*"; return 1; }
+  valid_name "$n" || { echo "$n: folder name must match [a-z0-9][a-z0-9-]*"; return 1; }
   [ -f "$m" ] && [ ! -L "$m" ] || { echo "$n: capability.json missing or a symbolic link"; return 1; }
   jq -e . "$m" >/dev/null 2>&1 || { echo "$n: capability.json is not valid JSON"; return 1; }
   local problems
@@ -77,7 +78,7 @@ check_record_path() {
   local f="$1"
   [ ! -L "$project/.armature" ] || refuse "$project/.armature is a symbolic link"
   [ ! -L "$f" ] || refuse "$f is a symbolic link"
-  if [ -e "$f" ]; then jq -e '.schema == 1 and (.capabilities | type) == "object"' "$f" >/dev/null 2>&1 || refuse "$f is not a capability record (schema 1)"; fi
+  [ ! -e "$f" ] || record_ok "$f" || refuse "$f is not a capability record (schema 1)"
 }
 read_record() { local f="$1"; if [ -f "$f" ]; then cat "$f"; else echo '{"schema":1,"capabilities":{}}'; fi; }
 write_record() {
@@ -89,9 +90,12 @@ write_record() {
 ignore_local_record() {
   git -C "$project" rev-parse --git-dir >/dev/null 2>&1 || return 0
   git -C "$project" check-ignore -q .armature/capabilities.local.json 2>/dev/null && return 0
-  local ex; ex="$(git -C "$project" rev-parse --git-path info/exclude)"
+  local ex p=/.armature/capabilities.local.json; ex="$(git -C "$project" rev-parse --git-path info/exclude)"
   case "$ex" in /*) ;; *) ex="$project/$ex" ;; esac
-  mkdir -p "$(dirname "$ex")"; printf '/.armature/capabilities.local.json\n' >> "$ex"
+  if [ -L "$ex" ]; then echo "cap: $ex is a symbolic link, so $p was not added to it" >&2; return 0; fi
+  grep -qxF -- "$p" "$ex" 2>/dev/null && return 0
+  mkdir -p "$(dirname "$ex")"
+  { [ ! -s "$ex" ] || [ -z "$(tail -c1 "$ex")" ] || printf '\n'; printf '%s\n' "$p"; } >> "$ex"
   echo "cap: added .armature/capabilities.local.json to $ex so it stays out of git"
 }
 need_known() { [ -f "$(manifest_of "$1")" ] || refuse "unknown capability: $1 (see cap.sh list)"; validate_one "$1" >&2 || refuse "capability $1 has an invalid manifest"; }
@@ -100,11 +104,11 @@ run_command() {
   local n="$1" key="$2"; shift 2
   local argv=() a
   while IFS= read -r -d '' a; do [ "$a" = "{project}" ] && a="$project"; argv+=("$a"); done < <(jq -j --arg k "$key" '.commands[$k][] | ., "\u0000"' "$(manifest_of "$n")")
-  (cd "$CALLER_PWD" && bash "$CAPS/$n/${argv[0]}" "${argv[@]:1}" "$@")
+  bash "$CAPS/$n/${argv[0]}" "${argv[@]:1}" "$@"
 }
 
 do_list() {
-  local n with=0; [ "$project" != "$CALLER_PWD" ] || [ -d "$CALLER_PWD/.armature" ] && with=1
+  local n with=0; [ "$project" != "$PWD" ] || [ -d "$PWD/.armature" ] && with=1
   if [ "$with" = 1 ]; then resolve_project; fi
   printf '%-12s %-8s %-8s %s\n' NAME VERSION SCOPE DESCRIPTION
   for n in $(all_names); do
@@ -126,34 +130,31 @@ do_validate() {
   return "$bad"
 }
 
+load_cap() { need_known "$name"; resolve_project; m="$(manifest_of "$name")"; IFS=$'\t' read -r sc v < <(jq -r '[.scope, .version] | @tsv' "$m"); }
+
 do_install() {
-  need_known "$name"; resolve_project
-  local m sc miss f rc=0; m="$(manifest_of "$name")"; sc="$(jq -r .scope "$m")"
+  local m sc v miss f; load_cap
   [ "$sc" != none ] || refuse "$name is run per use and installs nothing. See capabilities/$name/$(jq -r .docs "$m")"
   miss="$(missing_requires "$name")"; [ -z "$miss" ] || refuse "$name needs: $miss"
   f="$(record_file "$sc")"; check_record_path "$f"
-  run_command "$name" install "${extra[@]+"${extra[@]}"}" || rc=$?
-  [ "$rc" -eq 0 ] || { echo "cap: $name install failed (exit $rc); nothing recorded" >&2; exit 1; }
-  write_record "$f" "$(read_record "$f" | jq --arg n "$name" --arg v "$(jq -r .version "$m")" --arg d "$(date -u +%Y-%m-%d)" '.capabilities[$n] = {version: $v, installed: $d}')"
+  run_command "$name" install "${extra[@]+"${extra[@]}"}" || { echo "cap: $name install failed (exit $?); nothing recorded" >&2; exit 1; }
+  write_record "$f" "$(read_record "$f" | jq --arg n "$name" --arg v "$v" --arg d "$(date -u +%Y-%m-%d)" '.capabilities[$n] = {version: $v, installed: $d}')"
   [ "$sc" != local ] || ignore_local_record
-  echo "cap: recorded $name $(jq -r .version "$m") in ${f#"$project"/}"
+  echo "cap: recorded $name $v in ${f#"$project"/}"
 }
 
 do_uninstall() {
-  need_known "$name"; resolve_project
-  local m sc f rc=0; m="$(manifest_of "$name")"; sc="$(jq -r .scope "$m")"
+  local m sc v f; load_cap
   [ "$sc" != none ] || refuse "$name installs nothing, so there is nothing to uninstall"
   f="$(record_file "$sc")"; check_record_path "$f"
-  run_command "$name" uninstall "${extra[@]+"${extra[@]}"}" || rc=$?
-  [ "$rc" -eq 0 ] || { echo "cap: $name uninstall failed (exit $rc); record kept" >&2; exit 1; }
+  run_command "$name" uninstall "${extra[@]+"${extra[@]}"}" || { echo "cap: $name uninstall failed (exit $?); record kept" >&2; exit 1; }
   if [ -f "$f" ]; then write_record "$f" "$(read_record "$f" | jq --arg n "$name" 'del(.capabilities[$n])')"; fi
   echo "cap: removed $name from ${f#"$project"/}"
 }
 
 do_status() {
-  need_known "$name"; resolve_project
-  local m sc f rv; m="$(manifest_of "$name")"; sc="$(jq -r .scope "$m")"
-  echo "$name $(jq -r .version "$m") (scope: $sc)"
+  local m sc v f rv; load_cap
+  echo "$name $v (scope: $sc)"
   if [ "$sc" = none ]; then echo "  run per use; nothing is installed"; return 0; fi
   f="$(record_file "$sc")"; check_record_path "$f"
   rv="$(read_record "$f" | jq -r --arg n "$name" '.capabilities[$n] | if . then "\(.version), installed \(.installed)" else empty end')"
@@ -167,13 +168,14 @@ do_doctor() {
   ok() { echo "ok   $*"; }; warn() { echo "WARN $*"; warns=$((warns+1)); }; fail() { echo "FAIL $*"; fails=$((fails+1)); }
   for sc in project local; do
     f="$(record_file "$sc")"; [ -e "$f" ] || [ -L "$f" ] || continue
-    if [ -L "$f" ] || ! jq -e '.schema == 1 and (.capabilities | type) == "object"' "$f" >/dev/null 2>&1; then fail "${f#"$project"/} is not a valid record"; continue; fi
+    if ! record_ok "$f"; then fail "${f#"$project"/} is not a valid record"; continue; fi
     for n in $(jq -r '.capabilities | keys[]' "$f"); do
-      local m rv mv miss pf; m="$(manifest_of "$n")"
-      if ! [[ "$n" =~ ^[a-z0-9][a-z0-9-]*$ ]] || [ ! -f "$m" ]; then fail "$n is recorded but this factory has no such capability"; continue; fi
+      local m rv mv ms miss pf; m="$(manifest_of "$n")"
+      if ! valid_name "$n" || [ ! -f "$m" ]; then fail "$n is recorded but this factory has no such capability"; continue; fi
       validate_one "$n" >/dev/null || { fail "$n has an invalid manifest (run cap.sh validate)"; continue; }
-      [ "$(jq -r .scope "$m")" = "$sc" ] || { fail "$n is recorded in ${f#"$project"/} but its scope is $(jq -r .scope "$m")"; continue; }
-      rv="$(jq -r --arg n "$n" '.capabilities[$n].version' "$f")"; mv="$(jq -r .version "$m")"
+      IFS=$'\t' read -r ms mv < <(jq -r '[.scope, .version] | @tsv' "$m")
+      [ "$ms" = "$sc" ] || { fail "$n is recorded in ${f#"$project"/} but its scope is $ms"; continue; }
+      rv="$(jq -r --arg n "$n" '.capabilities[$n].version' "$f")"
       if [ "$rv" = "$mv" ]; then ok "$n $mv recorded and current"; else warn "$n recorded at $rv, factory has $mv: run cap.sh install $n to update"; fi
       miss="$(missing_requires "$n")"; [ -z "$miss" ] || fail "$n needs: $miss"
       while IFS= read -r pf; do [ -e "$project/$pf" ] || fail "$n should have written $pf"; done < <(jq -r '.provides.project_files[]' "$m")

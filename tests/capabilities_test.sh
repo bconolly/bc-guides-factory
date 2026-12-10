@@ -5,6 +5,7 @@ pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 rc() { "$@" >/dev/null 2>&1; echo $?; }
+rejects() { ! bash "$CAP" validate >/dev/null 2>&1; }
 
 check "the factory's own manifests are valid" bash "$ROOT/capabilities/cap.sh" validate
 check "the rag manifest declares exactly the reviewers' two snippets tools" bash -c "[ \"\$(jq -c '.provides.reviewer_tools' '$ROOT/capabilities/rag/capability.json')\" = '[\"mcp__snippets__search_snippets\",\"mcp__snippets__get_snippet\"]' ]"
@@ -24,7 +25,7 @@ check "a valid set of test capabilities passes validate" bash "$CAP" validate
 
 bad() {
   local label="$1" patch="$2"; rm -rf "$C/zz"; mkcap zz local "$(jq -c ". * $patch" <<<"$INST")"
-  check "validate rejects $label" bash -c "! bash '$CAP' validate >/dev/null 2>&1"
+  check "validate rejects $label" rejects
   rm -rf "$C/zz"
 }
 bad "a wildcard reviewer tool" '{provides:{mcp_servers:["zz"],reviewer_tools:["mcp__zz__*"]}}'
@@ -40,11 +41,11 @@ bad "an unknown dependency" '{depends:["ghost"]}'
 bad "a requires entry with shell characters" '{requires:["bash; rm"]}'
 bad "a project file outside the project" '{provides:{project_files:["../x"]}}'
 rm -rf "$C/zz"; mkcap zz local '{}'
-check "validate rejects a local capability without install and uninstall" bash -c "! bash '$CAP' validate >/dev/null 2>&1"
+check "validate rejects a local capability without install and uninstall" rejects
 rm -rf "$C/zz"; mkcap zz none "$INST"
-check "validate rejects a per-use capability with install commands" bash -c "! bash '$CAP' validate >/dev/null 2>&1"
+check "validate rejects a per-use capability with install commands" rejects
 rm -rf "$C/zz"; mkdir -p "$C/zz" "$W/elsewhere"; echo '{}' > "$W/elsewhere/capability.json"; ln -s "$W/elsewhere/capability.json" "$C/zz/capability.json"
-check "validate rejects a symbolic link manifest" bash -c "! bash '$CAP' validate >/dev/null 2>&1"
+check "validate rejects a symbolic link manifest" rejects
 rm -rf "$C/zz"
 
 P="$W/project"; mkdir -p "$P"; git -C "$P" init -q
@@ -80,7 +81,8 @@ dout=$(bash "$CAP" doctor --project "$P")
 check "doctor accepts an agent tool a capability declares" grep -qF 'ok   r.md tool mcp__demo__read_thing is declared' <<<"$dout"
 check "doctor warns about an agent tool no capability declares" grep -qF 'WARN r.md lists mcp__mystery__do' <<<"$dout"
 
-check "a failed install records nothing and exits 1" bash -c "rm -f '$P/.armature/capabilities.local.json'; [ \$(FAIL_DEMO=1 bash '$CAP' install demo --project '$P' >/dev/null 2>&1; echo \$?) = 1 ] && [ ! -e '$P/.armature/capabilities.local.json' ]"
+rm -f "$P/.armature/capabilities.local.json"
+check "a failed install records nothing and exits 1" bash -c "[ \$(FAIL_DEMO=1 bash '$CAP' install demo --project '$P' >/dev/null 2>&1; echo \$?) = 1 ] && [ ! -e '$P/.armature/capabilities.local.json' ]"
 bash "$CAP" install demo --project "$P" >/dev/null 2>&1
 check "a failed uninstall keeps the record" bash -c "FAIL_DEMO=1 bash '$CAP' uninstall demo --project '$P' >/dev/null 2>&1; jq -e '.capabilities.demo' '$P/.armature/capabilities.local.json' >/dev/null"
 check "uninstall runs the command and removes the record" bash -c "bash '$CAP' uninstall demo --project '$P' >/dev/null 2>&1 && grep -qx 'uninstall .*' '$W/demo.calls' && jq -e '.capabilities | has(\"demo\") | not' '$P/.armature/capabilities.local.json' >/dev/null"
@@ -91,7 +93,9 @@ jq '.requires = ["bash"]' "$C/demo/capability.json" > "$W/m" && mv "$W/m" "$C/de
 P2="$W/p2"; mkdir -p "$P2" "$W/target"; ln -s "$W/target" "$P2/.armature"
 check "a symbolic link .armature folder is refused" [ "$(rc bash "$CAP" install demo --project "$P2")" = 2 ]
 P3="$W/p3"; mkdir -p "$P3/.armature"; echo '{"not":"a record"}' > "$P3/.armature/capabilities.local.json"
-check "a malformed record is refused, not overwritten" bash -c "[ \$(bash '$CAP' install demo --project '$P3' >/dev/null 2>&1; echo \$?) = 2 ] && grep -qF '\"not\"' '$P3/.armature/capabilities.local.json'"
-check "the factory's own manifests declare every MCP tool the template agents list" bash -c "cd '$ROOT' && for t in \$(grep -h '^tools:' template/.claude/agents/*.md | tr ',' '\n' | sed 's/^ *//;s/ *\$//;s/^tools: *//' | grep '^mcp__'); do jq -r '.provides.reviewer_tools[]' capabilities/*/capability.json | grep -qxF \"\$t\" || exit 1; done"
-
+check "a malformed record is refused, not overwritten" bash -c "[ $(rc bash "$CAP" install demo --project "$P3") = 2 ] && grep -qF '\"not\"' '$P3/.armature/capabilities.local.json'"
+declared=$(jq -r '.provides.reviewer_tools[]' "$ROOT"/capabilities/*/capability.json)
+agent_mcp_tools() { awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} NR>1&&/^tools:/{sub(/^tools: */,"");print;exit}' "$1" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep '^mcp__'; }
+all_agent_tools_declared() { local a t; for a in "$ROOT"/template/.claude/agents/*.md; do for t in $(agent_mcp_tools "$a"); do grep -qxF -- "$t" <<<"$declared" || return 1; done; done; }
+check "the factory's own manifests declare every MCP tool the template agents list" all_agent_tools_declared
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
