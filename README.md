@@ -57,7 +57,19 @@ Details are in [docs/installer.md](docs/installer.md).
 
 Tests: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`. CI runs them on Ubuntu for every pull request and on Windows for pushes to main only.
 
-## Optional capability: snippet RAG
+## Optional capabilities
+
+`capabilities/` holds opt-in add-ons. Each one has a manifest (`capability.json`), and one command, `capabilities/cap.sh`, lists, installs, checks and removes them:
+
+```bash
+capabilities/cap.sh list --project path/to/project
+capabilities/cap.sh install rag --project path/to/project
+capabilities/cap.sh doctor --project path/to/project   # after a factory upgrade
+```
+
+A project records what it has installed in `.armature/`. The contract, the scopes and the manifest fields are in `capabilities/README.md`. Tests: `bash tests/capabilities_test.sh`.
+
+### Snippet RAG
 
 `capabilities/rag/` is a local library of vetted Rust and React snippets that Claude Code can search through an MCP server (Postgres with pgvector, Ollama embeddings). It is opt-in, and a project that has not opted in has no MCP server, config or database. Why Rust and React? Because they're the most effective languages in the author's opinion for AI work. If you want to extend that support you can.
 

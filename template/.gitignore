@@ -12,3 +12,4 @@ build/
 /mutants-report/
 /web/.stryker-tmp/
 /web/reports/
+/.armature/capabilities.local.json
