@@ -51,15 +51,17 @@ do_install() {
 }
 
 do_status() {
+  local bad=0
   echo "Capability folder: $ROOT"
-  [ -f "$ROOT/.env" ] && echo "  .env:        present" || echo "  .env:        missing (not installed)"
+  if [ -f "$ROOT/.env" ]; then echo "  .env:        present"; else echo "  .env:        missing (not installed)"; bad=1; fi
   if command -v uv >/dev/null 2>&1 && [ -d "$ROOT/.venv" ] && db_up; then echo "  database:    reachable at $RAG_DATABASE_URL"; else echo "  database:    not reachable"; fi
   if command -v claude >/dev/null 2>&1; then
-    registered && echo "  MCP server:  registered in $project" || echo "  MCP server:  not registered in $project"
-  else echo "  MCP server:  claude not found"; fi
+    if registered; then echo "  MCP server:  registered in $project"; else echo "  MCP server:  not registered in $project"; bad=1; fi
+  else echo "  MCP server:  claude not found"; bad=1; fi
   hook="$(git -C "$ROOT" rev-parse --path-format=absolute --git-path hooks 2>/dev/null)/post-merge"
   grep -qs "auto re-ingest" "$hook" && echo "  git hook:    installed" || echo "  git hook:    not installed"
   [ ! -f "$HOME/Library/LaunchAgents/com.bcguides.rag-auto-update.plist" ] && echo "  schedule:    not installed" || echo "  schedule:    installed (daily, launchd)"
+  return "$bad"
 }
 
 do_uninstall() {

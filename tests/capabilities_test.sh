@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/scripts/lib/frontmatter.sh"
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
@@ -10,7 +11,7 @@ rejects() { ! bash "$CAP" validate >/dev/null 2>&1; }
 check "the factory's own manifests are valid" bash "$ROOT/capabilities/cap.sh" validate
 check "the rag manifest declares exactly the reviewers' two snippets tools" bash -c "[ \"\$(jq -c '.provides.reviewer_tools' '$ROOT/capabilities/rag/capability.json')\" = '[\"mcp__snippets__search_snippets\",\"mcp__snippets__get_snippet\"]' ]"
 
-F="$W/factory"; C="$F/capabilities"; mkdir -p "$C"; cp "$ROOT/capabilities/cap.sh" "$C/"
+F="$W/factory"; C="$F/capabilities"; mkdir -p "$C" "$F/scripts/lib"; cp "$ROOT/capabilities/cap.sh" "$C/"; cp "$ROOT/scripts/lib/frontmatter.sh" "$F/scripts/lib/"
 CAP="$C/cap.sh"
 mkcap() {
   local n="$1" scope="$2" body="$3"; mkdir -p "$C/$n"
@@ -21,6 +22,7 @@ INST='{"commands":{"install":["do.sh","install","{project}"],"status":["do.sh","
 mkcap demo local "$(jq -c '. * {provides:{mcp_servers:["demo"],reviewer_tools:["mcp__demo__read_thing"]}}' <<<"$INST")"
 mkcap shared project "$(jq -c '. * {provides:{project_files:[".github/workflows/shared.yml"]}}' <<<"$INST")"
 mkcap runner none '{"commands":{"run":["do.sh"]}}'
+mkcap child none '{"depends":["runner"],"commands":{"run":["do.sh","{project}"]}}'
 check "a valid set of test capabilities passes validate" bash "$CAP" validate
 
 bad() {
@@ -54,6 +56,16 @@ check "unknown capability is refused" [ "$(rc bash "$CAP" install ghost --projec
 check "installing a per-use capability is refused" [ "$(rc bash "$CAP" install runner --project "$P")" = 2 ]
 check "running against the factory itself is refused" [ "$(rc bash "$CAP" install demo --project "$F")" = 2 ]
 check "extra arguments outside install and uninstall are refused" [ "$(rc bash "$CAP" status demo --project "$P" -- x)" = 2 ]
+
+check "run passes extra arguments to the run command" bash -c "bash '$CAP' run runner --project '$P' -- --flag 'two words' >/dev/null 2>&1 && grep -qxF -- '--flag two words' '$W/runner.calls'"
+check "run substitutes the project in the run command" bash -c "bash '$CAP' run child --project '$P' >/dev/null 2>&1 && grep -qxF '$(cd "$P" && pwd -P)' '$W/child.calls'"
+check "run exits with the run command's own exit code" [ "$(FAIL_RUNNER=1 rc bash "$CAP" run runner --project "$P")" = 7 ]
+check "run is refused for a capability with no run command" [ "$(rc bash "$CAP" run demo --project "$P")" = 2 ]
+jq '.requires = ["bash","definitely-not-a-command"]' "$C/runner/capability.json" > "$W/m" && mv "$W/m" "$C/runner/capability.json"
+: > "$W/child.calls"
+check "run is refused when a required command is missing" [ "$(rc bash "$CAP" run runner --project "$P")" = 2 ]
+check "run is refused when a dependency's required command is missing" bash -c "[ \$(bash '$CAP' run child --project '$P' >/dev/null 2>&1; echo \$?) = 2 ] && [ ! -s '$W/child.calls' ]"
+jq '.requires = ["bash"]' "$C/runner/capability.json" > "$W/m" && mv "$W/m" "$C/runner/capability.json"
 
 out=$(bash "$CAP" install demo --project "$P" -- --flag "two words" 2>&1); code=$?
 check "install runs the manifest command with the project and extra arguments" bash -c "[ $code = 0 ] && grep -qxF 'install $(cd "$P" && pwd -P) --flag two words' '$W/demo.calls'"
@@ -95,7 +107,7 @@ check "a symbolic link .armature folder is refused" [ "$(rc bash "$CAP" install 
 P3="$W/p3"; mkdir -p "$P3/.armature"; echo '{"not":"a record"}' > "$P3/.armature/capabilities.local.json"
 check "a malformed record is refused, not overwritten" bash -c "[ $(rc bash "$CAP" install demo --project "$P3") = 2 ] && grep -qF '\"not\"' '$P3/.armature/capabilities.local.json'"
 declared=$(jq -r '.provides.reviewer_tools[]' "$ROOT"/capabilities/*/capability.json)
-agent_mcp_tools() { awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} NR>1&&/^tools:/{sub(/^tools: */,"");print;exit}' "$1" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep '^mcp__'; }
+agent_mcp_tools() { agent_tools "$1" | grep '^mcp__'; }
 all_agent_tools_declared() { local a t; for a in "$ROOT"/template/.claude/agents/*.md; do for t in $(agent_mcp_tools "$a"); do grep -qxF -- "$t" <<<"$declared" || return 1; done; done; }
 check "the factory's own manifests declare every MCP tool the template agents list" all_agent_tools_declared
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

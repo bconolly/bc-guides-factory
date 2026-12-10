@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 CAPS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+. "$CAPS/../scripts/lib/frontmatter.sh"
 usage() {
   cat >&2 <<'EOF'
 usage: cap.sh list      [--project DIR]
@@ -8,6 +9,7 @@ usage: cap.sh list      [--project DIR]
        cap.sh install   NAME [--project DIR] [-- ARGS...]
        cap.sh status    NAME [--project DIR]
        cap.sh uninstall NAME [--project DIR] [-- ARGS...]
+       cap.sh run       NAME [--project DIR] [-- ARGS...]
        cap.sh doctor    [--project DIR]
 The contract is in capabilities/README.md. Exit 0 ok, 1 a check or command failed, 2 refused.
 EOF
@@ -18,7 +20,7 @@ command -v jq >/dev/null 2>&1 || refuse "jq is required"
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 name=""; project="$PWD"; extra=()
-case "$cmd" in install|status|uninstall) [ $# -ge 1 ] || usage; name="$1"; shift ;; list|validate|doctor) ;; *) usage ;; esac
+case "$cmd" in install|status|uninstall|run) [ $# -ge 1 ] || usage; name="$1"; shift ;; list|validate|doctor) ;; *) usage ;; esac
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) [ $# -ge 2 ] || refuse "--project needs a folder"; project="$2"; shift 2 ;;
@@ -26,7 +28,7 @@ while [ $# -gt 0 ]; do
     *) refuse "unknown argument: $1" ;;
   esac
 done
-case "$cmd" in install|uninstall) ;; *) [ "${#extra[@]}" -eq 0 ] || refuse "extra arguments are only for install and uninstall" ;; esac
+case "$cmd" in install|uninstall|run) ;; *) [ "${#extra[@]}" -eq 0 ] || refuse "extra arguments are only for install, uninstall and run" ;; esac
 
 manifest_of() { printf '%s/%s/capability.json' "$CAPS" "$1"; }
 valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]]; }
@@ -152,6 +154,19 @@ do_uninstall() {
   echo "cap: removed $name from ${f#"$project"/}"
 }
 
+do_run() {
+  local m miss d; need_known "$name"; m="$(manifest_of "$name")"
+  [ -d "$project" ] || refuse "project folder not found: $project"
+  project="$(cd "$project" && pwd -P)"
+  jq -e '.commands.run' "$m" >/dev/null || refuse "$name has no run command"
+  miss="$(missing_requires "$name")"; [ -z "$miss" ] || refuse "$name needs: $miss"
+  for d in $(jq -r '.depends[]?' "$m"); do
+    need_known "$d"
+    miss="$(missing_requires "$d")"; [ -z "$miss" ] || refuse "$name depends on $d, which needs: $miss"
+  done
+  run_command "$name" run "${extra[@]+"${extra[@]}"}"
+}
+
 do_status() {
   local m sc v f rv; load_cap
   echo "$name $v (scope: $sc)"
@@ -192,12 +207,12 @@ do_doctor() {
       [ -n "$t" ] || continue
       if printf '%s\n' "$declared" | grep -qxF -- "$t"; then ok "$(basename "$agent") tool $t is declared by a capability"
       else warn "$(basename "$agent") lists $t, which no capability manifest declares"; fi
-    done < <(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} NR>1&&/^tools:/{sub(/^tools: */,"");print;exit}' "$agent" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep '^mcp__' || true)
+    done < <(agent_tools "$agent" | grep '^mcp__' || true)
   done
   echo "doctor: $fails failed, $warns warnings"
   [ "$fails" -eq 0 ]
 }
 
 case "$cmd" in
-  list) do_list ;; validate) do_validate ;; install) do_install ;; status) do_status ;; uninstall) do_uninstall ;; doctor) do_doctor ;;
+  list) do_list ;; validate) do_validate ;; install) do_install ;; status) do_status ;; uninstall) do_uninstall ;; run) do_run ;; doctor) do_doctor ;;
 esac
