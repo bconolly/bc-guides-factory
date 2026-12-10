@@ -2,15 +2,15 @@
 
 ## Authentication
 
-Who signs in, and how? Cover social logins and multi-factor authentication. Write the answer here.
+No sign-in. The installers are local command-line tools, run by the owner under their own account. They make no network calls and handle no accounts or tokens. Owner confirmed 10/12/2026.
 
 ## Authorisation
 
-What may each signed-in user do, and what must be refused? Write the answer here.
+The installers can do whatever the owner's account can do in the target folder. They must refuse: writing through a symbolic link, editing or removing an owner's changed file, and removing anything without the owner's typed yes. Owner confirmed 10/12/2026.
 
 ## Roles
 
-Which roles exist, and what can each one reach? Write the answer here.
+One role: the owner who runs the installer. There are no other users or service accounts. CI only runs the tests and never runs the installer against a real project. Owner confirmed 10/12/2026.
 
 ## STRIDE table
 
