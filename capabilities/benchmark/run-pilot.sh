@@ -5,8 +5,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 approved=0; grade_unsandboxed=0; prepared=""; hidden_out=""; source_dir=""; factory=""; results=""; work=""; model=""; run=""
 manifest="$HERE/tasks.txt"; ceiling=10; rate=1.51; turns=40; timeout_secs=1800; grade_secs=300
 BK="$HERE/bookkeeping.sh"
-UNSHARE="${ARMATURE_BENCH_UNSHARE:-unshare}"
-BWRAP="${ARMATURE_BENCH_BWRAP:-bwrap}"
+SB="$HERE/../_lib/sandbox.sh"
 gdir=""; sandbox=""
 
 die() { echo "refused: $1" >&2; exit 2; }
@@ -62,12 +61,14 @@ check_args() {
 }
 
 pick_sandbox() {
-  if command -v "$BWRAP" >/dev/null 2>&1 && "$BWRAP" --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1; then
-    sandbox=bwrap
-  elif [ "$grade_unsandboxed" = 1 ]; then
-    if command -v "$UNSHARE" >/dev/null 2>&1 && "$UNSHARE" -rn true >/dev/null 2>&1; then sandbox=unshare; else sandbox=none; fi
+  local probe rc
+  probe=$(mktemp -d) || die "cannot create a temporary folder"
+  bash "$SB" offline "$probe" -- true >/dev/null 2>&1; rc=$?
+  rm -rf -- "$probe"
+  if [ "$rc" = 0 ]; then sandbox=srt
+  elif [ "$grade_unsandboxed" = 1 ]; then sandbox=none
   else
-    die "no filesystem sandbox for grading (bwrap is unavailable). Grading runs the builder's code. Pass --grade-unsandboxed only on a throwaway machine"
+    die "no sandbox for grading (bash $SB offline fails: install sandbox-runtime and its tools). Grading runs the builder's code. Pass --grade-unsandboxed only on a throwaway machine"
   fi
 }
 
@@ -190,22 +191,19 @@ grade() {
   rm -rf -- "$scratch/tests" "$scratch/target" "$scratch/build.rs" "$scratch/.cargo" "$scratch"/rust-toolchain*
   cp "$prepared/builder/$task/Cargo.toml" "$scratch/Cargo.toml" || return 0
   cp -R "$hidden_out/$task/tests" "$scratch/tests" || return 0
-  mkdir -p "$gdir/home" "$gdir/cargo_home"
-  genv=("PATH=$PATH" "HOME=$gdir/home" "CARGO_HOME=$gdir/cargo_home")
+  mkdir -p "$gdir/home" "$gdir/cargo_home" "$gdir/tmp"
+  genv=("PATH=$PATH" "HOME=$gdir/home" "CARGO_HOME=$gdir/cargo_home" "TMPDIR=$gdir/tmp")
   [ ! -d "${RUSTUP_HOME:-$HOME/.rustup}" ] || genv+=("RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}")
   for v in ${ARMATURE_PASS_ENV:-}; do
     if [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v-}" ]; then genv+=("$v=${!v}"); fi
   done
-  case "$sandbox" in
-    bwrap)
-      pre=("$BWRAP" --unshare-all --die-with-parent --ro-bind / / --tmpfs "$HOME" --tmpfs /tmp --dev /dev --proc /proc)
-      for v in "$results" "$hidden_out" "$factory" "$work" "$source_dir"; do pre+=(--tmpfs "$v"); done
-      [ ! -d "${RUSTUP_HOME:-$HOME/.rustup}" ] || pre+=(--ro-bind "${RUSTUP_HOME:-$HOME/.rustup}" "${RUSTUP_HOME:-$HOME/.rustup}")
-      pre+=(--ro-bind "$(dirname "$(command -v cargo)")" "$(dirname "$(command -v cargo)")" --bind "$gdir" "$gdir") ;;
-    unshare) pre=("$UNSHARE" -rn); echo "warning: grading ran unsandboxed (no network only): builder code ran with this account's file access" ;;
-    *) echo "warning: grading ran unsandboxed with network: builder code ran with this account's full access" ;;
-  esac
-  (cd "$scratch" && capped "$gdir/.timeout" "$grade_secs" ${pre[@]+"${pre[@]}"} env -i "${genv[@]}" cargo test --offline -- --include-ignored) >"$gdir/grade.log" 2>&1
+  pre=(--hide "$results" --hide "$hidden_out" --hide "$source_dir" --hide "$factory")
+  for v in "$work"/* "$work/$run"/*; do
+    [ "$v" = "$work/$run" ] || [ "$v" = "$gdir" ] || pre+=(--hide "$v")
+  done
+  [ "$sandbox" = srt ] ||
+    echo "warning: grading ran unsandboxed with network: builder code ran with this account's full access"
+  (cd "$scratch" && capped "$gdir/.timeout" "$grade_secs" env ARMATURE_SANDBOX="$sandbox" bash "$SB" "${pre[@]}" offline "$gdir" -- env -i "${genv[@]}" cargo test --offline -- --include-ignored) >"$gdir/grade.log" 2>&1
   rc=$?
   n=$(sed -n 's/^test result: ok\. \([0-9][0-9]*\) passed.*/\1/p' "$gdir/grade.log" | awk '{s += $1} END {print s + 0}')
   if [ "$rc" -eq 0 ] && [ "$n" -gt 0 ] && ! grep -q 'FAILED' "$gdir/grade.log"; then graded=pass; else graded=fail; fi
