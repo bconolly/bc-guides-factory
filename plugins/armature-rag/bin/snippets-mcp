@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+dir="${ARMATURE_RAG_DIR:-$(cd "$(dirname "$0")/../../.." && pwd)/capabilities/rag}"
+if [ ! -f "$dir/scripts/mcp-serve.sh" ]; then
+  echo "armature-rag: no rag capability at $dir. Set ARMATURE_RAG_DIR to the factory's capabilities/rag folder." >&2
+  exit 1
+fi
+exec bash "$dir/scripts/mcp-serve.sh"

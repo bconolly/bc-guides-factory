@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "snippets": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/snippets-mcp",
+      "args": []
+    }
+  }
+}

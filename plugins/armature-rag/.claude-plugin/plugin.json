@@ -1,0 +1,8 @@
+{
+  "name": "armature-rag",
+  "version": "0.1.0",
+  "description": "The snippets MCP server for the rag capability: search_snippets and get_snippet over the local library of vetted Rust and React snippets.",
+  "author": {
+    "name": "Armature factory"
+  }
+}

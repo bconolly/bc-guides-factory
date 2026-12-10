@@ -13,3 +13,4 @@ build/
 /web/.stryker-tmp/
 /web/reports/
 /.armature/capabilities.local.json
+/.claude/settings.local.json

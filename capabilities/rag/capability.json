@@ -11,8 +11,8 @@
     "uninstall": ["install.sh", "uninstall", "--project", "{project}"]
   },
   "provides": {
-    "mcp_servers": ["snippets"],
-    "reviewer_tools": ["mcp__snippets__search_snippets", "mcp__snippets__get_snippet"],
+    "mcp_servers": ["plugin_armature-rag_snippets"],
+    "reviewer_tools": ["mcp__plugin_armature-rag_snippets__search_snippets", "mcp__plugin_armature-rag_snippets__get_snippet"],
     "project_files": []
   },
   "docs": "README.md"

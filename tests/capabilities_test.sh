@@ -9,7 +9,7 @@ rc() { "$@" >/dev/null 2>&1; echo $?; }
 rejects() { ! bash "$CAP" validate >/dev/null 2>&1; }
 
 check "the factory's own manifests are valid" bash "$ROOT/capabilities/cap.sh" validate
-check "the rag manifest declares exactly the reviewers' two snippets tools" bash -c "[ \"\$(jq -c '.provides.reviewer_tools' '$ROOT/capabilities/rag/capability.json')\" = '[\"mcp__snippets__search_snippets\",\"mcp__snippets__get_snippet\"]' ]"
+check "the rag manifest declares exactly the reviewers' two snippets tools" bash -c "[ \"\$(jq -c '.provides.reviewer_tools' '$ROOT/capabilities/rag/capability.json')\" = '[\"mcp__plugin_armature-rag_snippets__search_snippets\",\"mcp__plugin_armature-rag_snippets__get_snippet\"]' ]"
 
 F="$W/factory"; C="$F/capabilities"; mkdir -p "$C" "$F/scripts/lib"; cp "$ROOT/capabilities/cap.sh" "$C/"; cp "$ROOT/scripts/lib/frontmatter.sh" "$F/scripts/lib/"
 CAP="$C/cap.sh"

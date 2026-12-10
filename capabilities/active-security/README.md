@@ -35,7 +35,7 @@ claude plugin install armature-active-security@armature
 
 - The scope file is TOML (`scope.toml`), not YAML, because Python reads TOML with its standard library (`tomllib`).
 - Scanner output goes into `active-findings.json` as candidates, not straight into `findings.json`. The security-audit schema requires a source trace and evidence with file and line, which black-box scanners do not produce. The triage skill adds them.
-- The sandbox wrapper lives in the project (`.github/active-security/sandbox.sh`), because CI runs it there. It is not yet shared with `autonomous` and `benchmark`.
+- The sandbox wrapper is installed into the project (`.github/active-security/sandbox.sh`), because CI runs it there. Its only source is the factory's `capabilities/_lib/sandbox.sh`, which `benchmark` also uses.
 - bolero needs nothing from this capability: its tests run under `cargo test` in the existing CI. The `add-fuzz-target` skill covers both bolero and cargo-fuzz.
 
 ## Tested, and not tested

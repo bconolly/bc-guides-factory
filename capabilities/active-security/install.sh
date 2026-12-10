@@ -30,11 +30,23 @@ done
 project="$(cd "$project" && pwd -P)"
 case "$project/" in "$factory"/*) die "run this for a project, not inside the factory" ;; esac
 
+lib_files=(.github/active-security/sandbox.sh)
+
 files() {
   local kind
-  for kind in project seed; do
-    (cd "$here/$kind" && find . -type f | sed "s#^\./#$kind\t#")
-  done | LC_ALL=C sort -t $'\t' -k2
+  {
+    for kind in project seed; do
+      (cd "$here/$kind" && find . -type f | sed "s#^\./#$kind\t#")
+    done
+    printf 'lib\t%s\n' "${lib_files[@]}"
+  } | LC_ALL=C sort -t $'\t' -k2
+}
+
+src() {
+  case "$1" in
+    lib) printf '%s\n' "$factory/capabilities/_lib/${2##*/}" ;;
+    *) printf '%s\n' "$here/$1/$2" ;;
+  esac
 }
 
 check_path() {
@@ -52,12 +64,12 @@ do_install() {
     dest="$project/$rel"
     check_path "$rel"
     if [ -e "$dest" ]; then
-      if cmp -s "$here/$kind/$rel" "$dest"; then continue; fi
+      if cmp -s "$(src "$kind" "$rel")" "$dest"; then continue; fi
       if [ "$kind" = seed ]; then say "kept your $rel (it is yours, so it is never replaced)"; continue; fi
       if [ "$force" = 0 ]; then say "kept your changed $rel (use --force to replace it)"; kept=1; continue; fi
     fi
     mkdir -p "$(dirname "$dest")"
-    cp "$here/$kind/$rel" "$dest"
+    cp "$(src "$kind" "$rel")" "$dest"
     case "$rel" in *.sh) chmod +x "$dest" ;; esac
     say "wrote $rel"
   done < <(files)
@@ -77,7 +89,7 @@ do_status() {
   while IFS=$'\t' read -r kind rel; do
     dest="$project/$rel"
     if [ ! -e "$dest" ]; then echo "  missing  $rel"; bad=1
-    elif cmp -s "$here/$kind/$rel" "$dest"; then echo "  current  $rel"
+    elif cmp -s "$(src "$kind" "$rel")" "$dest"; then echo "  current  $rel"
     else echo "  changed  $rel"; fi
   done < <(files)
   for t in srt bwrap socat schemathesis nuclei docker cargo-fuzz; do
@@ -92,7 +104,7 @@ do_uninstall() {
     dest="$project/$rel"
     [ -e "$dest" ] || continue
     check_path "$rel"
-    if cmp -s "$here/$kind/$rel" "$dest"; then
+    if cmp -s "$(src "$kind" "$rel")" "$dest"; then
       rm -f "$dest"; say "removed $rel"
       dir="$(dirname "$rel")"
       while [ "$dir" != . ] && rmdir "$project/$dir" 2>/dev/null; do dir="$(dirname "$dir")"; done

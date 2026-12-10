@@ -76,6 +76,9 @@ check "the sandbox cannot write to .github" bash -c "bash '$SB' offline '$P' -- 
 check "the sandbox cannot change the scope" bash -c "bash '$SB' offline '$P' -- bash -c 'echo x >> \"$P/docs/plan/scope.toml\"' 2>/dev/null; ! grep -qx x '$P/docs/plan/scope.toml'"
 echo 'authorised_by = "x"' > "$W/other-scope.toml"
 check "the sandbox cannot change a scope passed with --protect" bash -c "bash '$SB' --protect '$W/other-scope.toml' offline '$P' -- bash -c 'echo x >> \"$W/other-scope.toml\"' 2>/dev/null; ! grep -qx x '$W/other-scope.toml'"
+mkdir -p "$W/hidden"; echo canary > "$W/hidden/secret"
+check "a path passed with --hide cannot be read" bash -c "! bash '$SB' --hide '$W/hidden' offline '$P' -- cat '$W/hidden/secret' 2>/dev/null | grep -q canary"
+check "  ...and the same path can be read without --hide" bash -c "bash '$SB' offline '$P' -- cat '$W/hidden/secret' 2>/dev/null | grep -q canary"
 check "tools get a throwaway HOME" bash -c "[ \"\$(bash '$SB' offline '$P' -- bash -c 'echo \$HOME' 2>/dev/null)\" != '$HOME' ]"
 check "the sandbox can write to the work folder" bash -c "bash '$SB' offline '$P' -- touch '$P/probe' 2>/dev/null; [ -e '$P/probe' ]"
 kill "$app_pid" 2>/dev/null
