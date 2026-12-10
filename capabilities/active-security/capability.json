@@ -35,7 +35,13 @@
     "reviewer_tools": [],
     "project_files": [
       ".github/active-security/findings.py",
+      ".github/active-security/pentest/backends/strix/install.sh",
+      ".github/active-security/pentest/backends/strix/run.sh",
       ".github/active-security/pentest/egress_proxy.py",
+      ".github/active-security/pentest/guest/egress.nft",
+      ".github/active-security/pentest/guest/guest.sh",
+      ".github/active-security/pentest/lima.sh",
+      ".github/active-security/pentest/pentest.sh",
       ".github/active-security/run.sh",
       ".github/active-security/sandbox.sh",
       ".github/active-security/scope.py",

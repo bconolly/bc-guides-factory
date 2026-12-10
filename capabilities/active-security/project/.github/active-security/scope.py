@@ -28,7 +28,8 @@ CI_KEYS = {"start", "ready_url", "targets", "tools"}
 TOOLS = {"schemathesis", "nuclei", "zap"}
 LLM_KEYS = {"target", "purpose", "provider", "path", "body", "response", "plugins", "strategies",
             "tests_per_plugin", "max_tests", "max_minutes", "concurrency"}
-PENTEST_KEYS = {"backend", "target", "model", "max_minutes", "instructions"}
+PENTEST_KEYS = {"backend", "target", "model", "max_minutes", "max_budget_usd", "scan_mode", "instructions"}
+PENTEST_SCAN_MODES = {"quick", "standard", "deep"}
 PENTEST_BACKENDS = {"strix"}
 LLM_PROVIDER_HOSTS = {"anthropic:messages:": "api.anthropic.com"}
 REMOTE_ONLY_STRATEGIES = {"audio", "citation", "gcg", "goat", "jailbreak:composite", "jailbreak:goblin",
@@ -269,6 +270,9 @@ def check_pentest(pentest, targets):
     model = pentest.get("model")
     if not isinstance(model, str) or not re.fullmatch(r"claude-[a-z0-9.-]+", model):
         raise Refused("pentest.model must be a Claude model id, for example claude-haiku-5-5")
+    mode = pentest.get("scan_mode", "quick")
+    if mode not in PENTEST_SCAN_MODES:
+        raise Refused(f"pentest.scan_mode must be one of {', '.join(sorted(PENTEST_SCAN_MODES))}")
     instructions = pentest.get("instructions", "")
     if not isinstance(instructions, str) or len(instructions) > 2000:
         raise Refused("pentest.instructions must be text of at most 2000 characters")
@@ -278,6 +282,8 @@ def check_pentest(pentest, targets):
         "url": target["url"],
         "model": model,
         "max_minutes": whole(pentest.get("max_minutes"), 1, 60, "pentest.max_minutes"),
+        "max_budget_usd": whole(pentest.get("max_budget_usd"), 1, 50, "pentest.max_budget_usd"),
+        "scan_mode": mode,
         "instructions": instructions.strip(),
         "allow": [target["allow"], "api.anthropic.com:443"],
     }
