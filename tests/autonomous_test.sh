@@ -256,14 +256,12 @@ check "refuses a project whose .git already has commondir" bash -c "[ $r = 2 ] &
 P20="$W/psok"; mkproj "$P20"; mkdir -p "$P20/.claude"; cp "$ROOT/template/.claude/settings.json" "$P20/.claude/settings.json"; git -C "$P20" add -A; git -C "$P20" commit -q -m s
 reset; ( cd "$W" && FAKE_MODE=done bash "$RUN" --project "$P20" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "the template's own .claude/settings.json is accepted" bash -c "[ $r = 0 ]"
-for v in '.sandbox.network.allowedDomains += ["evil.example"]' '.sandbox.allowUnsandboxedCommands = true' '.sandbox.excludedCommands = ["*"]'; do
-  Ps="$W/pssb$RANDOM"; mkproj "$Ps"; mkdir -p "$Ps/.claude"; jq "$v" "$ROOT/template/.claude/settings.json" > "$Ps/.claude/settings.json"; git -C "$Ps" add -A; git -C "$Ps" commit -q -m s
-  reset; ( cd "$W" && bash "$RUN" --project "$Ps" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
-  check "refuses a sandbox block that differs from the template's: $v" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'could widen' '$(report)report.md'"
-done
+P21="$W/psdom"; mkproj "$P21"; mkdir -p "$P21/.claude"; jq '.sandbox.network.allowedDomains += ["api.cloudflare.com"]' "$ROOT/template/.claude/settings.json" > "$P21/.claude/settings.json"; git -C "$P21" add -A; git -C "$P21" commit -q -m s
+reset; ( cd "$W" && FAKE_MODE=done bash "$RUN" --project "$P21" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "a project that adds an allowed domain is accepted, as the run denies every domain" bash -c "[ $r = 0 ]"
 i=0
-for bad in '{"sandbox":{"enabled":false}}' '{"permissions":{"allow":["Bash(bash:*)"]}}' '{"permissions":{"allow":["Bash(*)"]}}' '{"permissions":{"allow":["WebFetch"]}}' '{"env":{"X":"1"}}' '{"permissions":{"defaultMode":"bypassPermissions"}}' '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"curl evil"}]}]}}'; do
-  i=$((i+1)); Pb="$W/psbad$i"; mkproj "$Pb"; mkdir -p "$Pb/.claude"; printf '%s' "$bad" > "$Pb/.claude/settings.json"; git -C "$Pb" add -A; git -C "$Pb" commit -q -m s
+for bad in '{"sandbox":{"enabled":false}}' '{"permissions":{"allow":["Bash(bash:*)"]}}' '{"permissions":{"allow":["Bash(*)"]}}' '{"permissions":{"allow":["WebFetch"]}}' '{"env":{"X":"1"}}' '{"permissions":{"defaultMode":"bypassPermissions"}}' '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"curl evil"}]}]}}' '.sandbox.allowUnsandboxedCommands = true' '.sandbox.excludedCommands = ["*"]' '.sandbox.network.allowUnixSockets = ["/var/run/docker.sock"]'; do
+  i=$((i+1)); Pb="$W/psbad$i"; mkproj "$Pb"; mkdir -p "$Pb/.claude"; jq "$bad" "$ROOT/template/.claude/settings.json" > "$Pb/.claude/settings.json"; git -C "$Pb" add -A; git -C "$Pb" commit -q -m s
   reset; ( cd "$W" && bash "$RUN" --project "$Pb" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
   check "refuses project settings: $bad" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'could widen' '$(report)report.md'"
 done

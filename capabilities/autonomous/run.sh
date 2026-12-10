@@ -151,11 +151,11 @@ if [ -f "$psj" ]; then
   [ -f "$TEMPLATE_SETTINGS" ] || refuse "the factory's template settings.json is missing"
   jq -e --slurpfile t "$TEMPLATE_SETTINGS" '
     ((keys - ["permissions","hooks","sandbox","$schema","includeCoAuthoredBy","cleanupPeriodDays","model"]) | length == 0)
-    and ((has("sandbox") | not) or .sandbox == $t[0].sandbox)
+    and ((.sandbox // {} | del(.network.allowedDomains)) == ($t[0].sandbox | del(.network.allowedDomains)))
     and ((.permissions // {}) | (keys - ["allow","deny","ask"]) | length == 0)
     and ([(.permissions.allow // [])[] | select((startswith("Bash(") | not) or test("^Bash\\((bash|sh|zsh|env|xargs|eval|python3?|node|perl|ruby|curl|wget|ssh|scp|nc|sudo)[ :)*]") or . == "Bash(*)")] | length == 0)
     and ([(.hooks // {})[][]?.hooks[]? | select(.type != "command" or ((.command // "") as $c | ([$t[0].hooks[][].hooks[].command] | index($c)) == null))] | length == 0)
-  ' "$psj" >/dev/null 2>&1 || refuse "the project's .claude/settings.json holds settings that could widen the unattended fence (sandbox, env, apiKeyHelper, statusLine, broad allow rules, a sandbox block other than the template's, or hooks other than the template's exact commands)"
+  ' "$psj" >/dev/null 2>&1 || refuse "the project's .claude/settings.json holds settings that could widen the unattended fence (env, apiKeyHelper, statusLine, broad allow rules, sandbox settings other than the template's apart from allowedDomains, or hooks other than the template's exact commands)"
 fi
 # Rust only: a toolchain file with a path makes rustup run a binary the project chose, from an unsandboxed hook.
 for tc in rust-toolchain.toml rust-toolchain; do

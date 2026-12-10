@@ -796,15 +796,15 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --
 fi
 if [ "$committed" = 0 ] && [ "$any_commit" = 0 ] && { [ -e "$TARGET/.git" ] || git -C "$TARGET" rev-parse --is-inside-work-tree >/dev/null 2>&1; } && [ "$copied" -gt 0 ] && [ "$upgrade" = 0 ]; then
   echo "Commit the new harness files before you start Claude Code (git add, then git commit). Some setups refuse to dispatch agents over an uncommitted tree."
-  echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so pack the first commits by line count, not by a fixed number of parts. Add one folder at a time in this order: .claude/agents, .github, each folder in .claude/skills, .claude/hooks, .claude/settings.json, then everything else. After each git add, count with git diff --cached --numstat (lock files and the vendored security-audit skill do not count), and commit before adding a folder that would take the total over 400. If one folder is over 400 on its own, add it by file. Run git status first and check nothing private is staged."
+  echo "CI checks each commit on a pull request is 400 changed lines or fewer (lock files and the vendored security-audit skill excluded), so pack the first commits by line count, not by a fixed number of parts. Add one folder at a time in this order: .claude/agents, .github, each folder in .claude/skills, .claude/hooks, .claude/settings.json, then each remaining top-level folder or file, one at a time. After each git add, count with git diff --cached --numstat (lock files and the vendored security-audit skill do not count), and commit before adding a folder that would take the total over 400. If one folder is over 400 on its own, add it by file. Run git status first and check nothing private is staged."
 fi
 if [ "$(uname -s)" = Linux ]; then
-  sandbox_missing=""
-  for t in bwrap socat; do command -v "$t" >/dev/null 2>&1 || sandbox_missing="$sandbox_missing $t"; done
-  if grep -qi microsoft /proc/version 2>/dev/null && ! grep -qi wsl2 /proc/version 2>/dev/null; then
+  if grep -qi microsoft /proc/version 2>/dev/null && ! grep -qiE 'wsl2|microsoft-standard' /proc/version 2>/dev/null; then
     echo "Warning: Claude Code's Bash sandbox is on in .claude/settings.json and needs WSL2. This looks like WSL1, where Claude Code refuses to start. Convert it with: wsl --set-version <distro> 2"
-  elif [ -n "$sandbox_missing" ]; then
-    echo "Warning: Claude Code's Bash sandbox is on in .claude/settings.json and needs bubblewrap and socat (missing:$sandbox_missing). Claude Code refuses to start without them. Install them with: sudo apt-get install bubblewrap socat (or sudo dnf install bubblewrap socat)"
+  else
+    sandbox_missing=""
+    for t in bwrap socat; do command -v "$t" >/dev/null 2>&1 || sandbox_missing="$sandbox_missing $t"; done
+    [ -z "$sandbox_missing" ] || echo "Warning: Claude Code's Bash sandbox is on in .claude/settings.json and needs bubblewrap and socat (missing:$sandbox_missing). Claude Code refuses to start without them. Install them with: sudo apt-get install bubblewrap socat (or sudo dnf install bubblewrap socat)"
   fi
 fi
 if [ "$upgrade" = 0 ]; then echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."
