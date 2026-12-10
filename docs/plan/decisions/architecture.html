@@ -31,53 +31,30 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
 {
   "title": "Slice 8: stack first, and Rust-only files",
   "stage": "Architecture",
-  "subtitle": "Both installers ask the stack before copying, copy rust-toolchain.toml, deny.toml and ci.yml only for a Rust stack, and on an upgrade offer to remove unchanged copies from a non-Rust project. Pick an option for each decision, then copy or download the answer.",
+  "subtitle": "Both installers ask the stack before copying, copy rust-toolchain.toml, deny.toml and ci.yml only for a Rust stack, and on an upgrade offer, with one question, to remove the unchanged copies from a project whose recorded stack is not Rust. The owner answered every open decision on 10/12/2026, so nothing is left to pick.",
   "source": "Sources: install.sh (stack default at lines 71-75, upgrade plan at 186-224, copy loop at 594-620, questions at 622-633), install.ps1 (lines 191-220, 463-505, 757-801), .claude/harness-base/manifest.sha256 line 52, docs/plan/intent.md, docs/plan/ux.md.",
   "diagram": {"layers": [
     {"name": "Input", "nodes": [{"text": "Flags"}, {"text": "Stdin answers (bash)"}, {"text": "Answer parameters incl. new -RemoveAnswer (PowerShell)"}]},
     {"name": "Discovery (read-only)", "nodes": [{"text": "Set-up check"}, {"text": "File detection"}, {"text": "Recorded Stack line"}]},
     {"name": "Decision logic (pure)", "nodes": [{"text": "resolve_stack, before any copy", "key": true}, {"text": "is_rust_stack (whole word, any case)", "key": true}, {"text": "is_rust_only (3 fixed paths)", "key": true}, {"text": "rust_only_class: unchanged / changed / link / missing"}]},
-    {"name": "Plan, check, ask, backup, apply", "nodes": [{"text": "Copy loop (fresh install)"}, {"text": "Upgrade plan"}, {"text": "Removal offer, one question per file, yes only"}, {"text": "Backup to .harness-backup"}, {"text": "Remove after re-check"}]},
-    {"name": "Adapters", "nodes": [{"text": "Filesystem (temp file + move, never through a link)"}, {"text": "git wrapper (g / Invoke-Git), commit step"}]}
+    {"name": "Plan, check, ask, backup, apply", "nodes": [{"text": "Copy loop (fresh install)"}, {"text": "Upgrade plan"}, {"text": "Removal offer: list, then one question, yes only"}, {"text": "Backup to .harness-backup"}, {"text": "Remove after re-check"}]},
+    {"name": "Adapters", "nodes": [{"text": "Filesystem (temp file + move, never through a link)"}, {"text": "git wrapper (g / Invoke-Git), commit step incl. removals"}, {"text": "CI: Windows PowerShell tests on installer pull requests"}]}
   ]},
-  "decisions": [
-    {"id": "Q1", "question": "When a Stack line is recorded, does it alone decide Rust or not (manifest and cargo fallbacks only when there is no Stack line)?", "options": [
-      {"key": "a", "label": "Yes, the recorded Stack line decides alone", "for": "Without it, any project the faulty installer gave ci.yml counts as Rust (its manifest records ci.yml), so AC-4 never happens. This factory is one (manifest.sha256 line 52).", "against": "Four existing checks change (tests/install_test.sh 683-686, tests/install.tests.ps1 434-437). A project whose Stack line leaves out Rust but uses the Rust ci.yml gets it offered for removal (removed only on yes).", "suggested": true},
-      {"key": "b", "label": "No, keep the fallbacks as they are", "for": "No change to existing behaviour or tests.", "against": "AC-4 cannot be met for the projects the bug affected."}
-    ]},
-    {"id": "Q2", "question": "--upgrade with no recorded Stack line: what stack, and is removal offered?", "options": [
-      {"key": "a", "label": "Detect as today, no removal offer", "for": "Removal only ever acts on an answer the owner confirmed. No new prompt in the upgrade.", "against": "Such a project keeps its Rust-only files until the owner adds a Stack line or runs --reconfigure.", "suggested": true},
-      {"key": "b", "label": "Ask the Stack question during the upgrade", "for": "Gets a confirmed answer.", "against": "A new stdin line in the upgrade, and the answer is not recorded unless the upgrade also edits the Project section."},
-      {"key": "c", "label": "Detect and offer removal", "for": "Cleans up more projects.", "against": "Detection defaults to Rust with no manifest, and an unconfirmed guess drives a removal offer."}
-    ]},
-    {"id": "Q3", "question": "How is the removal offered?", "options": [
-      {"key": "a", "label": "One question per file, fixed order", "for": "Matches AC-4 (each file). The owner can keep ci.yml and drop deny.toml.", "against": "Up to three questions, so piped answers need up to three lines.", "suggested": true},
-      {"key": "b", "label": "One question for the whole list", "for": "One line to answer.", "against": "All or nothing."}
-    ]},
-    {"id": "Q4", "question": "Are tracked removals committed by the installer's upgrade commit?", "options": [
-      {"key": "a", "label": "Yes, with the other upgrade changes", "for": "The upgrade already commits only what it changed. The removal is visible in history.", "against": "The commit step needs a staged deletion and an inverted check after the commit (T8, T9).", "suggested": true},
-      {"key": "b", "label": "No, leave them as deletions to commit by hand", "for": "No change to the commit step.", "against": "The tree is left dirty after the upgrade, unlike every other change it makes."}
-    ]},
-    {"id": "Q5", "question": "A removal candidate has uncommitted git changes. What happens?", "options": [
-      {"key": "a", "label": "Leave it out of the offer, report it as kept", "for": "Never blocks the rest of the upgrade, and never removes work git has not saved.", "against": "The owner must run the upgrade again after committing to get the offer.", "suggested": true},
-      {"key": "b", "label": "Refuse the whole upgrade, as for replaced files", "for": "The same rule as other files.", "against": "A file about to be removed blocks unrelated upgrades."}
-    ]},
-    {"id": "Q6", "question": "AC-8, a fresh install into a copy of this factory: which copy?", "options": [
-      {"key": "a", "label": "Both: harness removed (questions asked) and as is (recorded stack)", "for": "The factory copy is already set up, so a plain copy skips the questions. Both readings are covered.", "against": "Two checks instead of one (about 50 lines).", "suggested": true},
-      {"key": "b", "label": "Only the copy with the harness removed", "for": "Matches the words 'answering Bash, Python, jq'.", "against": "Leaves the set-up re-run path unproven."}
-    ]},
-    {"id": "Q7", "question": "Run the Windows PowerShell tests on pull requests that touch the installer?", "options": [
-      {"key": "a", "label": "Yes, with a paths filter on install.ps1 and tests/install.tests.ps1", "for": "Half the slice is PowerShell. Today it is tested only after merge (test.yml lines 48-63).", "against": "More CI minutes. Cost unknown, not checked.", "suggested": true},
-      {"key": "b", "label": "No, keep CI as it is", "for": "No CI change.", "against": "PowerShell faults show up only on main. The parity name check (T3) catches missing tests, not broken ones."}
-    ]}
-  ],
+  "decisions": [],
   "decided": [
-    {"title": "No answer keeps the file", "text": "EOF, an empty line, any answer other than y or yes, and a non-interactive PowerShell host all keep the file. AC-4 says so."},
+    {"title": "Q1: the recorded Stack line decides alone", "text": "Owner, 10/12/2026. When a '- Stack:' line is recorded, it alone decides whether the project is Rust. The manifest and cargo fallbacks apply only with no Stack line. Four existing checks are rewritten (T5, T6)."},
+    {"title": "Q2: no Stack line, no offer", "text": "Owner, 10/12/2026. An upgrade with no Stack line detects the stack as today and makes no removal offer."},
+    {"title": "Q3: one question for the whole list", "text": "Owner, 10/12/2026. The unchanged Rust-only files are listed, then one question is asked. AC-4 in ux.md was revised to match. A yes removes all the listed files, anything else keeps them all."},
+    {"title": "Q4: removals are committed", "text": "Owner, 10/12/2026. Tracked removals are committed together with the upgrade's other changes (T9, T10)."},
+    {"title": "Q5: uncommitted candidates are left out", "text": "Owner, 10/12/2026. A removal candidate with uncommitted git changes is left out of the offer and reported as kept. It does not block the upgrade."},
+    {"title": "Q6: AC-8 checked both ways", "text": "Owner, 10/12/2026. A copy with the harness removed gets a fresh install answering 'Bash, Python, jq', and the set-up copy gets a plain re-run. Neither may gain a Rust-only file (T11)."},
+    {"title": "Q7: Windows tests on installer pull requests", "text": "Owner, 10/12/2026. A new workflow runs the PowerShell suite on pull requests that touch install.ps1 or tests/install.tests.ps1 (T1). The extra minutes cost an unknown amount."},
+    {"title": "No answer keeps the files", "text": "EOF, an empty line, any answer other than y or yes, and a non-interactive PowerShell host all keep every file. AC-4 says so."},
     {"title": "One Rust rule for install and upgrade", "text": "A whole-word, case-blind match on 'rust' everywhere. Today a fresh install uses exact equality (case-sensitive in bash, case-blind in PowerShell)."},
     {"title": "Stack before copy", "text": "All six questions move before the copy. Recording the answers in CLAUDE.md stays after it. A set-up project without --reconfigure uses its recorded Stack line for the copy."},
     {"title": "Unchanged means a template or manifest hash match", "text": "A Rust-only file is unchanged when its sha256 equals the current template's or the manifest's. Only ci.yml is in the manifest. Anything else is changed, kept and named."},
     {"title": "Removed files are backed up", "text": "Each removed file is copied to .harness-backup first, re-checked as a plain file with the same hash, then removed. The manifest keeps the ci.yml line, which records it as removed by the owner."},
-    {"title": "Default stack unchanged", "text": "With no root manifest the default answer stays Rust. Better detection is out of scope (intent.md)."},
+    {"title": "Default stack unchanged", "text": "Confirmed by the owner, 10/12/2026. With no root manifest the default answer stays Rust. Better detection is in docs/plan/backlog.md."},
     {"title": "Bash and PowerShell in step", "text": "Twin function names, paired tasks, the same check names with a 'rust-only:' prefix, and a parity test that compares the names in both suites."}
   ]
 }
