@@ -227,6 +227,9 @@ check "README stage table has the /steward row" grep -q 'After the pull request 
 readme_has_steward_facts() { local w; for w in "v2.1.330" "2.63" "2.38" "native Windows" "bypassPermissions" "repeats the code review" "commits every uncommitted file" "Keep auto-merge off" "gh pr merge --disable-auto" "gh auth login" "branch protection" "Any of them can run programs on your computer with your credentials" "can push to the pull request's branch can change the rules file" "requests, not controls"; do grep -qiF -- "$w" "$R" || { echo "missing: $w"; return 1; }; done; }
 check "README states the /steward prerequisites, trust warning and limits" readme_has_steward_facts
 check "steward skill has the Unproven line" grep -qF 'Unproven: we have not yet run `/steward` with this file.' "$T/.claude/skills/steward/SKILL.md"
+SIM="$T/.claude/skills/simplify/SKILL.md"
+check "simplify skill runs the four angles, sends fixes to the developer and has the Unproven line" has_all "$SIM" '**Reuse**' '**Simplification**' '**Efficiency**' '**Altitude**' 'to the `developer` agent' 'Unproven: we have not yet run `/simplify` with this file.'
+check "simplify skill has no em dash" sh -c "! grep -q — $SIM"
 
 # Decision page: one fixed, self-contained template the architect fills with a JSON data block.
 P="$T/docs/plan/decisions/decision-page.html"
