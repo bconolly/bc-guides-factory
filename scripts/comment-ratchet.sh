@@ -11,8 +11,8 @@
 # shellcheck disable=SC2086, with nothing else in the comment) and '# vN' pin tags. A trailing
 # comment is a marker with a space before and after it. A marker inside a string is counted, so a
 # miscount can only fail the check, never hide a comment.
-# Left alone: the whole capabilities/rag/library/ directory, because library.py parses the header
-# comments of its snippet files, and the vendored security-audit skill.
+# Left alone: capabilities/rag/library/ (library.py parses its header comments), the vendored security-audit
+# skill, and the factory's own installed harness (.claude/, .github/scripts/), copies of the counted template/.
 set -euo pipefail
 ROOT="$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)"
 BASELINE="$ROOT/scripts/comment-baseline.txt"
@@ -76,7 +76,7 @@ current() {
       *) continue ;;
     esac
     case "$f" in
-      capabilities/rag/library/*|*/.claude/skills/security-audit/*|.claude/skills/security-audit/*) continue ;;
+      capabilities/rag/library/*|*/.claude/skills/security-audit/*|.claude/*|.github/scripts/*) continue ;;
     esac
     if [ -f "$f" ] && [ ! -L "$f" ]; then
       n=$(count_file "$f")

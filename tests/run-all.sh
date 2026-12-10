@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -u
+cd "$(dirname "$0")/.."
+tests=(install template hooks ci security_checks rag_install capabilities active_security active_security_pentest
+  comment_ratchet autonomous autonomous_settings autonomous_check benchmark_evals benchmark_hidden benchmark_prepare
+  benchmark_bookkeeping benchmark_pilot benchmark_guide)
+failed=()
+for t in "${tests[@]}"; do
+  if out=$(bash "tests/${t}_test.sh" 2>&1); then echo "ok   $t: $(tail -1 <<<"$out")"
+  else echo "FAIL $t"; tail -20 <<<"$out"; failed+=("$t"); fi
+done
+if bash scripts/comment-ratchet.sh >/dev/null 2>&1; then echo "ok   comment ratchet"; else echo "FAIL comment ratchet"; failed+=(comment-ratchet); fi
+[ "${#failed[@]}" -eq 0 ] || { echo "failed: ${failed[*]}"; exit 1; }
