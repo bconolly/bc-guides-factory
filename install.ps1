@@ -483,7 +483,7 @@ function Get-UpPlan {
   $rust = Test-StackRust
   foreach ($rel in $tmplRel) {
     $from = Join-Path $Src $rel; $dest = Join-Path $Target $rel
-    if ((-not $rust) -and (($rel -ceq 'rust-toolchain.toml') -or ($rel -ceq '.github/workflows/ci.yml'))) { Write-Host "  skipped $rel (Rust only)"; continue }
+    if ((-not $rust) -and (($rel -ceq 'rust-toolchain.toml') -or ($rel -ceq 'deny.toml') -or ($rel -ceq '.github/workflows/ci.yml'))) { Write-Host "  skipped $rel (Rust only)"; continue }
     if ($rel -ceq 'CLAUDE.md') { continue }
     if (ParentIsLink $rel) { Write-Host "  skipped $rel (a parent folder is a symbolic link)"; $script:unchanged++; continue }
     if (IsLink $dest) { Write-Host "  skipped $rel (is a symbolic link)"; $script:unchanged++; continue }
@@ -759,7 +759,7 @@ $copied = 0; $kept = 0; $harness = $false; $written = @()
 if ($Upgrade) { Invoke-Upgrade } else {
 Get-ChildItem -LiteralPath $Src -Recurse -File -Force | ForEach-Object {
   $rel = $_.FullName.Substring($Src.Length).TrimStart('\', '/') -replace '\\', '/'
-  if ($stack -ne 'Rust' -and ($rel -eq 'rust-toolchain.toml' -or $rel -eq '.github/workflows/ci.yml')) {
+  if ($stack -ne 'Rust' -and ($rel -eq 'rust-toolchain.toml' -or $rel -eq 'deny.toml' -or $rel -eq '.github/workflows/ci.yml')) {
     Write-Host "  skipped $rel (Rust only)"; return
   }
   $dest = Join-Path $Target $rel

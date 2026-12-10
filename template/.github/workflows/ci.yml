@@ -21,7 +21,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2
         with:
-          tool: cargo-nextest@0.9.152,cargo-audit@0.23.0,cargo-cyclonedx@0.5.10
+          tool: cargo-nextest@0.9.152,cargo-audit@0.23.0,cargo-cyclonedx@0.5.10,cargo-deny@0.22.3
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # Add a wasm32 clippy line here if the project has a Worker crate.
@@ -38,6 +38,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - run: cargo audit
+      - name: Dependency sources, bans and licences (cargo-deny, deny.toml)
+        run: cargo deny --locked check bans licenses sources
       # SBOM: a CycloneDX file for every crate in the workspace.
       - run: cargo cyclonedx --format json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -156,6 +158,30 @@ jobs:
           path: web/reports
           if-no-files-found: ignore
           retention-days: 7
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: No hidden or bidi Unicode characters
+        run: bash .github/scripts/check-hidden-unicode.sh
+      - name: No secrets in the git history (gitleaks)
+        run: |
+          command -v go >/dev/null || { echo 'Go is not on this runner; gitleaks cannot be installed.'; exit 1; }
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          "$RUNNER_TEMP/bin/gitleaks" git --no-banner --redact .
+      - name: New dependencies exist and are not brand new
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/check-new-deps.py "$BASE_SHA"
+      - name: Semgrep (report only)
+        continue-on-error: true
+        timeout-minutes: 10
+        run: pipx run --spec semgrep==1.189.0 semgrep scan --config p/default --metrics=off --error
   commit-size:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

@@ -103,7 +103,7 @@ Nothing is built until you approve the plan, and a hook holds the line.
 | Intent interview | 2 | `intent-interview` skill |
 | UX mockups to acceptance criteria | 3 | `ux` skill and `designer` agent |
 | Architecture | 4 | `architecture` skill and `architect` agent |
-| Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size) |
+| Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size, and a `security` job: hidden Unicode, gitleaks, new-dependency age, cargo-deny, Semgrep report; see `docs/security-checks.md`) |
 | Approval gate | 6 | `plan-approval` skill and `plan-gate.sh` hook |
 | TDD build | 7 | `tdd` skill (with `property-tests.md` and `mutation-and-coverage.md`), `developer` agent, `format.sh` hook |
 | Review, judge, three turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `judge`, `review-check.sh` hook |
