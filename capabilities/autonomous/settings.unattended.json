@@ -4,7 +4,10 @@
     "failIfUnavailable": true,
     "allowUnsandboxedCommands": false,
     "network": {
-      "allowedDomains": []
+      "allowedDomains": [],
+      "deniedDomains": [
+        "*"
+      ]
     },
     "filesystem": {
       "denyWrite": [

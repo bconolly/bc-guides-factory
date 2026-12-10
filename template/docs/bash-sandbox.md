@@ -14,6 +14,7 @@
 - **macOS:** nothing to install.
 - **Linux and WSL2:** install bubblewrap and socat: `sudo apt-get install bubblewrap socat` (or `dnf`). The installer warns if they are missing.
 - **Windows:** run Claude Code inside a WSL2 distribution. On native Windows and WSL1 there is no sandbox, so Claude Code refuses to start in this project.
+- **Unattended runs** (the factory's `autonomous` capability): the runner denies every domain, which overrides this allowlist, so those runs stay offline.
 - **Claude Code on the web:** cloud sessions start anyway, because the container itself is the isolation. The network rules above are not enforced there; the environment's own network settings apply.
 
 ## Check it works
