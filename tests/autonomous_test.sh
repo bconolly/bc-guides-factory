@@ -117,6 +117,7 @@ check "report says DONE with cost and turns" bash -c "grep -q 'Outcome: DONE' '$
 check "claude gets the budget, the turn cap and dontAsk" bash -c "grep -qx -- '--max-budget-usd' '$A' && grep -qx '3' '$A' && grep -qx -- '--max-turns' '$A' && grep -qx '40' '$A' && grep -qx -- '--permission-mode' '$A' && grep -qx 'dontAsk' '$A'"
 EFF=$(awk 'p{print;exit} $0=="--settings"{p=1}' "$A")
 check "claude gets an effective settings copy outside the project, with absolute denyWrite paths" bash -c "case '$EFF' in '$P'/*) exit 1;; esac; jq -e --arg p '$P' '([.sandbox.filesystem.denyWrite[] | select(startswith(\$p + \"/\") | not)] | length == 0) and ((.sandbox.filesystem.denyWrite | length) > 0)' '$EFF' >/dev/null"
+check "claude's settings deny every network domain, whatever the project allows" jq -e '.sandbox.network.deniedDomains == ["*"]' "$EFF"
 check "claude loads only project settings and no MCP servers" bash -c "grep -qx -- '--setting-sources' '$A' && grep -qx 'project' '$A' && grep -qx -- '--strict-mcp-config' '$A'"
 check "claude is run in print mode with json output" bash -c "grep -qx -- '-p' '$A' && grep -qx -- '--output-format' '$A' && grep -qx 'json' '$A'"
 check "prompt's first line is exactly UNATTENDED RUN and names the slice" bash -c "[ \"\$(sed -n 1p '$A')\" = '-p' ] && [ \"\$(sed -n 2p '$A')\" = 'UNATTENDED RUN' ] && grep -q 'slice S1' '$A' && grep -q '# Unattended mode for build-slice' '$A' && grep -q 'Never, in any unattended run' '$A'"
@@ -207,7 +208,7 @@ check "a filter driver pulled in through include.path is refused" bash -c "[ $r 
 # U2: a settings file that is not fail-closed stops the run.
 F3="$W/fac3/capabilities/autonomous"; mkdir -p "$F3" "$W/fac3/template/.claude/skills/plan-approval"; cp "$RUN" "$F3/run.sh"; cp "$ROOT/capabilities/autonomous/unattended.md" "$F3/"
 cp "$ROOT/template/.claude/skills/plan-approval/check-owners.sh" "$W/fac3/template/.claude/skills/plan-approval/"
-for v in '.sandbox.failIfUnavailable = false' '.sandbox.allowUnsandboxedCommands = true' '.sandbox.enabled = false'; do
+for v in '.sandbox.failIfUnavailable = false' '.sandbox.allowUnsandboxedCommands = true' '.sandbox.enabled = false' '.sandbox.network.deniedDomains = []'; do
   jq "$v" "$ROOT/capabilities/autonomous/settings.unattended.json" > "$F3/settings.unattended.json"
   reset; ( cd "$W" && bash "$F3/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
   check "refuses when the sandbox settings change: $v" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'not fail-closed' '$(report)report.md'"
@@ -255,9 +256,12 @@ check "refuses a project whose .git already has commondir" bash -c "[ $r = 2 ] &
 P20="$W/psok"; mkproj "$P20"; mkdir -p "$P20/.claude"; cp "$ROOT/template/.claude/settings.json" "$P20/.claude/settings.json"; git -C "$P20" add -A; git -C "$P20" commit -q -m s
 reset; ( cd "$W" && FAKE_MODE=done bash "$RUN" --project "$P20" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "the template's own .claude/settings.json is accepted" bash -c "[ $r = 0 ]"
+P21="$W/psdom"; mkproj "$P21"; mkdir -p "$P21/.claude"; jq '.sandbox.network.allowedDomains += ["api.cloudflare.com"]' "$ROOT/template/.claude/settings.json" > "$P21/.claude/settings.json"; git -C "$P21" add -A; git -C "$P21" commit -q -m s
+reset; ( cd "$W" && FAKE_MODE=done bash "$RUN" --project "$P21" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "a project that adds an allowed domain is accepted, as the run denies every domain" bash -c "[ $r = 0 ]"
 i=0
-for bad in '{"sandbox":{"enabled":false}}' '{"permissions":{"allow":["Bash(bash:*)"]}}' '{"permissions":{"allow":["Bash(*)"]}}' '{"permissions":{"allow":["WebFetch"]}}' '{"env":{"X":"1"}}' '{"permissions":{"defaultMode":"bypassPermissions"}}' '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"curl evil"}]}]}}'; do
-  i=$((i+1)); Pb="$W/psbad$i"; mkproj "$Pb"; mkdir -p "$Pb/.claude"; printf '%s' "$bad" > "$Pb/.claude/settings.json"; git -C "$Pb" add -A; git -C "$Pb" commit -q -m s
+for bad in '{"sandbox":{"enabled":false}}' '{"permissions":{"allow":["Bash(bash:*)"]}}' '{"permissions":{"allow":["Bash(*)"]}}' '{"permissions":{"allow":["WebFetch"]}}' '{"env":{"X":"1"}}' '{"permissions":{"defaultMode":"bypassPermissions"}}' '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"curl evil"}]}]}}' '.sandbox.allowUnsandboxedCommands = true' '.sandbox.excludedCommands = ["*"]' '.sandbox.network.allowUnixSockets = ["/var/run/docker.sock"]'; do
+  i=$((i+1)); Pb="$W/psbad$i"; mkproj "$Pb"; mkdir -p "$Pb/.claude"; jq "$bad" "$ROOT/template/.claude/settings.json" > "$Pb/.claude/settings.json"; git -C "$Pb" add -A; git -C "$Pb" commit -q -m s
   reset; ( cd "$W" && bash "$RUN" --project "$Pb" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
   check "refuses project settings: $bad" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'could widen' '$(report)report.md'"
 done

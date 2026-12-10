@@ -87,11 +87,12 @@ add_unit() {  # the advice: add, count, and commit first if this would go over 4
 add_unit .claude/agents; add_unit .github
 for d in .claude/skills/*/; do add_unit "${d%/}"; done
 add_unit .claude/hooks; add_unit .claude/settings.json
+while IFS= read -r u; do add_unit "$u"; done < <(git ls-files -o --exclude-standard | cut -d/ -f1 | sort -u)
 commit_staged; git add -A; commit_staged
 check "the manual packing advice passes the size check on template/ alone ($commits commits)" bash "$S" "$BASE" HEAD
 check "the packing advice makes more than one commit and leaves nothing uncommitted" bash -c "[ $commits -gt 1 ] && [ -z \"\$(git status --porcelain)\" ]"
 for f in install.sh install.ps1; do
-  check "$f manual advice packs by line count (numstat, 400, one folder at a time, split a folder by file)" bash -c "l=\$(grep -F 'CI checks each commit' '$ROOT/$f'); for w in 'git diff --cached --numstat' '400' 'one folder at a time' 'by file' 'nothing private is staged'; do printf '%s' \"\$l\" | grep -qF \"\$w\" || exit 1; done; ! printf '%s' \"\$l\" | grep -qF 'two halves'"
+  check "$f manual advice packs by line count (numstat, 400, one folder at a time, split a folder by file)" bash -c "l=\$(grep -F 'CI checks each commit' '$ROOT/$f'); for w in 'git diff --cached --numstat' '400' 'one folder at a time' 'each remaining top-level folder or file' 'by file' 'nothing private is staged'; do printf '%s' \"\$l\" | grep -qF \"\$w\" || exit 1; done; ! printf '%s' \"\$l\" | grep -qF 'two halves'"
 done
 
 # The workflow itself: mutation and coverage never gate, and the hardening stays.

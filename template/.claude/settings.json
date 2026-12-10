@@ -88,7 +88,8 @@
       "Write(/.claude/harness-base/**)"
     ],
     "ask": [
-      "Edit(/docs/plan/APPROVED)"
+      "Edit(/docs/plan/APPROVED)",
+      "Bash(dangerouslyDisableSandbox:true)"
     ]
   },
   "hooks": {
@@ -129,5 +130,21 @@
         ]
       }
     ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "network": {
+      "allowedDomains": [
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io",
+        "static.rust-lang.org",
+        "registry.npmjs.org",
+        "github.com",
+        "codeload.github.com",
+        "release-assets.githubusercontent.com"
+      ]
+    }
   }
 }

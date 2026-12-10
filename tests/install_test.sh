@@ -52,6 +52,9 @@ check "tells a git user to commit first" "printf '%s' \"\$out\" | grep -q 'Commi
 d=$(new)
 out=$(printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
 check "no commit note without git" "! printf '%s' \"\$out\" | grep -q 'Commit the new harness files'"
+if command -v bwrap >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
+  check "no sandbox warning when bubblewrap and socat are present" "! printf '%s' \"\$out\" | grep -q 'needs bubblewrap'"
+fi
 
 # A .git file (worktree or submodule) counts as a git repo
 d=$(new); echo "gitdir: /elsewhere" > "$d/.git"
@@ -824,5 +827,11 @@ check "git: an untracked base that is ignored does not stop the upgrade" "[ $rc 
 d=$(repo); echo ".claude/harness-base/" > "$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" commit -qm ignore; printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
 git -C "$d" add -f .claude/agents; git -C "$d" commit -qm agents; echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; out=$(up "$d"); rc=$?
 check "git: an ignored base folder alone is trusted the same way" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q '^Upgrade: '"
+
+if [ "$(uname -s)" = Linux ] && ! grep -qi microsoft /proc/version 2>/dev/null; then
+  nb=$(new); ln -s /usr/bin/* /bin/* "$nb"/ 2>/dev/null; rm -f "$nb/bwrap" "$nb/socat"
+  d=$(new); out=$(printf "${ANS}" | PATH="$nb" /usr/bin/bash "$ROOT/install.sh" --no-commit "$d" 2>&1)
+  check "warns when the Bash sandbox's bubblewrap and socat are missing" "printf '%s' \"\$out\" | grep -q 'needs bubblewrap and socat (missing: bwrap socat)'"
+fi
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -140,8 +140,8 @@ grep -qiE '\[x\][[:space:]]*plan approved' "$plan" || refuse "plan.md does not t
 [ -f "$FACTORY_OWNERS" ] || refuse "check-owners.sh is missing from the factory checkout"
 [ -f "$RULES" ] || refuse "unattended.md is missing from capabilities/autonomous"
 # The sandbox must fail closed: sandbox on, failIfUnavailable true, unsandboxed retries off.
-jq -e '.sandbox.enabled == true and .sandbox.failIfUnavailable == true and .sandbox.allowUnsandboxedCommands == false' "$SETTINGS" >/dev/null 2>&1 \
-  || refuse "settings.unattended.json is missing or the sandbox is not fail-closed (enabled, failIfUnavailable, allowUnsandboxedCommands false)"
+jq -e '.sandbox.enabled == true and .sandbox.failIfUnavailable == true and .sandbox.allowUnsandboxedCommands == false and .sandbox.network.deniedDomains == ["*"]' "$SETTINGS" >/dev/null 2>&1 \
+  || refuse "settings.unattended.json is missing or the sandbox is not fail-closed (enabled, failIfUnavailable, allowUnsandboxedCommands false, every domain denied)"
 (cd "$project" && bash "$FACTORY_OWNERS" docs/plan/plan.md >/dev/null 2>&1) || refuse "a criterion has no owner (check-owners.sh)"
 base=$(g rev-parse HEAD)
 # The project's own .claude/settings.json is loaded with the run's settings, so it may not widen the fence.
@@ -150,11 +150,12 @@ TEMPLATE_SETTINGS="$HERE/../../template/.claude/settings.json"
 if [ -f "$psj" ]; then
   [ -f "$TEMPLATE_SETTINGS" ] || refuse "the factory's template settings.json is missing"
   jq -e --slurpfile t "$TEMPLATE_SETTINGS" '
-    ((keys - ["permissions","hooks","$schema","includeCoAuthoredBy","cleanupPeriodDays","model"]) | length == 0)
+    ((keys - ["permissions","hooks","sandbox","$schema","includeCoAuthoredBy","cleanupPeriodDays","model"]) | length == 0)
+    and ((.sandbox // {} | del(.network.allowedDomains)) == ($t[0].sandbox | del(.network.allowedDomains)))
     and ((.permissions // {}) | (keys - ["allow","deny","ask"]) | length == 0)
     and ([(.permissions.allow // [])[] | select((startswith("Bash(") | not) or test("^Bash\\((bash|sh|zsh|env|xargs|eval|python3?|node|perl|ruby|curl|wget|ssh|scp|nc|sudo)[ :)*]") or . == "Bash(*)")] | length == 0)
     and ([(.hooks // {})[][]?.hooks[]? | select(.type != "command" or ((.command // "") as $c | ([$t[0].hooks[][].hooks[].command] | index($c)) == null))] | length == 0)
-  ' "$psj" >/dev/null 2>&1 || refuse "the project's .claude/settings.json holds settings that could widen the unattended fence (sandbox, env, apiKeyHelper, statusLine, broad allow rules or hooks other than the template's exact commands)"
+  ' "$psj" >/dev/null 2>&1 || refuse "the project's .claude/settings.json holds settings that could widen the unattended fence (env, apiKeyHelper, statusLine, broad allow rules, sandbox settings other than the template's apart from allowedDomains, or hooks other than the template's exact commands)"
 fi
 # Rust only: a toolchain file with a path makes rustup run a binary the project chose, from an unsandboxed hook.
 for tc in rust-toolchain.toml rust-toolchain; do
