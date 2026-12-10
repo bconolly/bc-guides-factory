@@ -6,3 +6,6 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
+| T1-sec-2 | T1 | `runs-on: windows-latest` is a moving image label; pinning e.g. `windows-2022` would make runs reproducible (.github/workflows/installer-windows-pr.yml) | security-reviewer | open |
+| T1-sec-3 | T1 | The `paths` filter means edits to the workflow file itself do not trigger the job; noted as fine for security (.github/workflows/installer-windows-pr.yml) | security-reviewer | open |
+| T1-sec-5 | T1 | STRIDE row "Windows PR CI" in docs/plan/security.md still says "open (planned)"; mitigations and tests are in place | security-reviewer | open |
