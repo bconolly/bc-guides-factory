@@ -19,7 +19,7 @@ import sys
 SEVERITIES = ["info", "low", "medium", "high", "critical"]
 ZAP_RISK = {"0": "info", "1": "low", "2": "medium", "3": "high"}
 FIELDS = ["tool", "target", "exit", "report", "log", "note"]
-SUCCESS_CODES = {"schemathesis": {0, 1}, "nuclei": {0}, "zap": {0, 1, 2}, "promptfoo": {0, 100}}
+SUCCESS_CODES = {"schemathesis": {0, 1}, "nuclei": {0}, "zap": {0, 1, 2}, "promptfoo": {0, 100}, "strix": {0, 2}}
 PROMPTFOO_ERROR = 2
 
 
@@ -115,7 +115,17 @@ def parse_promptfoo(path, target, report):
         yield {"_error": f"{errored} promptfoo tests could not reach the target or the grader; see {report}"}
 
 
-PARSERS = {"schemathesis": parse_schemathesis, "nuclei": parse_nuclei, "zap": parse_zap, "promptfoo": parse_promptfoo}
+def parse_strix(path, target, report):
+    for vuln in load_json(path):
+        where = f"{vuln.get('method') or ''} {vuln.get('endpoint') or vuln.get('target') or target}".strip()
+        poc = str(vuln.get("poc_description") or "")
+        yield candidate(
+            "strix", target, str(vuln.get("cwe") or "strix"), vuln.get("title"), norm_severity(vuln.get("severity")),
+            where, (poc[:300] or "see the report") + f" (Strix {vuln.get('id', '')}, {report})", report, str(vuln.get("title") or ""),
+        )
+
+
+PARSERS = {"schemathesis": parse_schemathesis, "nuclei": parse_nuclei, "zap": parse_zap, "promptfoo": parse_promptfoo, "strix": parse_strix}
 
 
 def relative(path, root):

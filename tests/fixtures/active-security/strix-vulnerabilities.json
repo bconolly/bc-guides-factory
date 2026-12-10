@@ -1,0 +1,18 @@
+[
+  {
+    "id": "vuln-0001",
+    "title": "SQL injection in search",
+    "severity": "high",
+    "target": "https://pr-1.app.pages.dev",
+    "endpoint": "/api/search",
+    "method": "GET",
+    "cwe": "CWE-89",
+    "poc_description": "Send q=' OR 1=1-- to /api/search and every row is returned."
+  },
+  {
+    "id": "vuln-0002",
+    "title": "Missing security headers",
+    "severity": "info",
+    "target": "https://pr-1.app.pages.dev"
+  }
+]
