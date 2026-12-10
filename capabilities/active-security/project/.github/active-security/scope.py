@@ -30,8 +30,9 @@ LLM_KEYS = {"target", "purpose", "provider", "path", "body", "response", "plugin
             "tests_per_plugin", "max_tests", "max_minutes", "concurrency"}
 PENTEST_KEYS = {"backend", "target", "model", "max_minutes", "max_budget_usd", "scan_mode", "instructions"}
 PENTEST_SCAN_MODES = {"quick", "standard", "deep"}
-PENTEST_BACKENDS = {"strix"}
-LLM_PROVIDER_HOSTS = {"anthropic:messages:": "api.anthropic.com"}
+PENTEST_BACKENDS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pentest", "backends")
+ANTHROPIC_API_HOST = "api.anthropic.com"
+LLM_PROVIDER_HOSTS = {"anthropic:messages:": ANTHROPIC_API_HOST}
 REMOTE_ONLY_STRATEGIES = {"audio", "citation", "gcg", "goat", "jailbreak:composite", "jailbreak:goblin",
                           "jailbreak:hydra", "jailbreak:likert", "jailbreak:meta"}
 STAGING_SUFFIXES = (".pages.dev", ".workers.dev")
@@ -202,16 +203,20 @@ def names_list(value, field):
     return value
 
 
+def named_target(targets, table, where):
+    target = {t["name"]: t for t in targets}.get(table.get("target"))
+    if target is None:
+        raise Refused(f"{where}.target must name one of the [[targets]]")
+    return target
+
+
 def check_llm(llm, targets):
     if llm is None:
         return None
     if not isinstance(llm, dict):
         raise Refused("[llm] must be a table")
     unknown(llm, LLM_KEYS, "[llm]")
-    by_name = {t["name"]: t for t in targets}
-    target = by_name.get(llm.get("target"))
-    if target is None:
-        raise Refused("llm.target must name one of the [[targets]]")
+    target = named_target(targets, llm, "llm")
     purpose = llm.get("purpose")
     if not isinstance(purpose, str) or not purpose.strip() or "CHANGE ME" in purpose:
         raise Refused("llm.purpose must say what the app's LLM feature does and must never do")
@@ -260,11 +265,10 @@ def check_pentest(pentest, targets):
         raise Refused("[pentest] must be a table")
     unknown(pentest, PENTEST_KEYS, "[pentest]")
     backend = pentest.get("backend")
-    if backend not in PENTEST_BACKENDS:
-        raise Refused(f"pentest.backend must be one of {', '.join(sorted(PENTEST_BACKENDS))}")
-    target = {t["name"]: t for t in targets}.get(pentest.get("target"))
-    if target is None:
-        raise Refused("pentest.target must name one of the [[targets]]")
+    backends = sorted(os.listdir(PENTEST_BACKENDS_DIR)) if os.path.isdir(PENTEST_BACKENDS_DIR) else []
+    if backend not in backends:
+        raise Refused(f"pentest.backend must be one of: {', '.join(backends) or 'none installed'}")
+    target = named_target(targets, pentest, "pentest")
     if target["kind"] != "staging":
         raise Refused("pentest.target must be a staging preview; the agent runs in a VM that cannot reach your machine")
     model = pentest.get("model")
@@ -285,7 +289,7 @@ def check_pentest(pentest, targets):
         "max_budget_usd": whole(pentest.get("max_budget_usd"), 1, 50, "pentest.max_budget_usd"),
         "scan_mode": mode,
         "instructions": instructions.strip(),
-        "allow": [target["allow"], "api.anthropic.com:443"],
+        "allow": [target["allow"], f"{ANTHROPIC_API_HOST}:443"],
     }
 
 

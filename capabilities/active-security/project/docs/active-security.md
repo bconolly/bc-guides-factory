@@ -90,7 +90,7 @@ What a run does:
 2. Shows the backend, target, model, limits, allowed hosts and scope expiry, and asks you to type the target name. The decision is saved in `approval.json`, approved or not. A pipe or an agent cannot approve.
 3. Creates a throwaway Lima VM (Ubuntu LTS) in a fresh `LIMA_HOME`: no host folders (`--mount-none`, then checked inside the VM), no port forwards, no host proxy settings.
 4. Installs Docker, Strix and its sandbox image (pinned by digest) inside the VM.
-5. Locks the VM's network down with nftables before the agent starts. Only a proxy user may connect out, and the proxy (`egress_proxy.py`) allows only the target and `api.anthropic.com`. It also cannot reach private or link-local addresses, so not your machine through the VM's gateway. Container traffic is not forwarded. The run stops if a direct connection still works or the proxy accepts an unlisted host.
+5. Locks the VM's network down with nftables before the agent starts. Only a proxy user may connect out, and the proxy (`guest/egress_proxy.py`) allows only the target and `api.anthropic.com`. It also cannot reach private or link-local addresses, so not your machine through the VM's gateway. Container traffic is not forwarded. The run stops if a direct connection still works or the proxy accepts an unlisted host.
 6. Runs Strix headless with telemetry and update checks off, with the key passed on standard input.
 7. Copies Strix's run folder and the egress log (`egress.jsonl`, every allowed and refused request) back, deletes the VM, and writes `active-findings.json` and `summary.md`.
 

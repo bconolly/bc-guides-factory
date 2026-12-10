@@ -18,7 +18,7 @@ capabilities/cap.sh uninstall active-security --project ../app
 | `.github/active-security/setup-ci.sh` | Installs the sandbox and tools on Ubuntu CI. It holds every pinned version. The factory's own e2e job uses it too |
 | `.github/active-security/findings.py` | Writes `active-findings.json` and `summary.md`, and decides what blocks |
 | `.github/workflows/security-active.yml` | Fuzz smoke run, and DAST against a local build when the scope has `[ci]` |
-| `.github/active-security/pentest/` | The pentest agent: `pentest.sh` (approval and run), `lima.sh` (VM driver), `guest/` (network lockdown inside the VM), `egress_proxy.py` (allowlist proxy) and `backends/strix/` (the Strix adapter) |
+| `.github/active-security/pentest/` | The pentest agent: `pentest.sh` (approval and run), `lima.sh` (VM driver), `guest/` (the network lockdown and allowlist proxy inside the VM) and `backends/strix/` (the Strix adapter). A backend is one folder: `adapter.env` (its report file), `install.sh` (run as root in the VM) and `run.sh` (reads `/opt/armature/config.json` and the key on standard input; the proxy, work folder and time limit are set for it) |
 | `docs/plan/scope.toml` (from `seed/`) | An expired placeholder scope. Nothing runs until the owner fills it in |
 | `docs/active-security.md` | How to use it |
 

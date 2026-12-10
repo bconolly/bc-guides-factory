@@ -198,6 +198,37 @@ check "an [llm] table without max_tests is refused" scope_refused "$(base; print
 check "an [llm] target that is not in the scope is refused" scope_refused "$(base; llm_swap '^target = .*' 'target = "prod"')"
 check "an unknown [llm] key is refused" scope_refused "$(base; printf '%s\n' "$LLM"; echo 'remote = true')"
 
+PENTEST='[[targets]]
+name = "staging"
+url = "https://pr-1.app.pages.dev"
+
+[pentest]
+backend = "strix"
+target = "staging"
+model = "claude-haiku-5-5"
+max_minutes = 30
+max_budget_usd = 5'
+pentest_swap() { printf '%s\n' "$PENTEST" | sed "s|$1|$2|"; }
+{ base; printf '%s\n' "$PENTEST"; } > "$W/pentest.toml"
+check "a [pentest] table allows only the target and the Anthropic API" bash -c "python3 '$AS/scope.py' check '$W/pentest.toml' | jq -e '.pentest.allow == [\"pr-1.app.pages.dev:443\", \"api.anthropic.com:443\"] and .pentest.scan_mode == \"quick\"' >/dev/null"
+check "a loopback pentest target is refused" scope_refused "$(base; pentest_swap '^target = "staging"' 'target = "local"')"
+check "a backend without an adapter folder is refused" scope_refused "$(base; pentest_swap '^backend = .*' 'backend = "artex"')"
+check "a non-Claude pentest model is refused" scope_refused "$(base; pentest_swap '^model = .*' 'model = "gpt-5"')"
+check "more than 60 pentest minutes is refused" scope_refused "$(base; pentest_swap 'max_minutes = 30' 'max_minutes = 61')"
+check "a [pentest] table without a spend cap is refused" scope_refused "$(base; printf '%s\n' "$PENTEST" | grep -v '^max_budget_usd')"
+check "an unknown scan mode is refused" scope_refused "$(base; printf '%s\n' "$PENTEST"; echo 'scan_mode = "endless"')"
+check "an unknown [pentest] key is refused" scope_refused "$(base; printf '%s\n' "$PENTEST"; echo 'allow_hosts = ["evil.example"]')"
+
+mkfix
+mkdir -p "$O/strix/strix_runs/r_1"
+cp "$ROOT/tests/fixtures/active-security/strix-vulnerabilities.json" "$O/strix/strix_runs/r_1/vulnerabilities.json"
+row strix staging 2 strix/strix_runs/r_1/vulnerabilities.json pentest.log ""
+check "Strix findings become candidates and are signals only" [ "$(rc python3 "$FP" "$O")" = 0 ]
+check "a Strix finding keeps its CWE, severity and location" jq -e '.candidates[0] | .rule == "CWE-89" and .severity == "high" and .location == "GET /api/search" and .blocking == false' "$O/active-findings.json" >/dev/null
+mkfix
+row strix staging 1 strix/no-report pentest.log ""
+check "a Strix error is reported as a tool error" [ "$(rc python3 "$FP" "$O")" = 2 ]
+
 PF="$ROOT/tests/fixtures/active-security/promptfoo-result.json"
 mkfix
 row promptfoo local 100 promptfoo-local.json promptfoo-local.log ""
