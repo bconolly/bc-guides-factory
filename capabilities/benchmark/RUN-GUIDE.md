@@ -7,8 +7,8 @@ Arm B depends on `capabilities/autonomous/`, which is itself unproven until BC's
 ## 1. Prerequisites
 
 - A throwaway machine or virtual machine, because grading runs code an agent wrote and a mistake here would run it with your account's access.
-- `claude` (logged in, with the billing you intend to use), `jq`, `cargo` (a Rust toolchain that works offline for crates with no dependencies), `git` and `bwrap` (bubblewrap). Without `bwrap` the runner refuses to grade unless you pass `--grade-unsandboxed`, which runs the builder's code with your full account.
-- This repo checked out on a feature branch with the P1 to P3 changes. Mac is not supported for grading, because `bwrap` is Linux only.
+- `claude` (logged in, with the billing you intend to use), `jq`, `cargo` (a Rust toolchain that works offline for crates with no dependencies), `git` and sandbox-runtime (`srt`; on Linux also `bwrap`, `socat` and `rg`). Without a working sandbox the runner refuses to grade unless you pass `--grade-unsandboxed`, which runs the builder's code with your full account.
+- This repo checked out on a feature branch with the P1 to P3 changes. Grading on a Mac uses `srt`'s macOS sandbox, which has not been tested with this runner.
 
 ## 2. Get the exercises and pin the commit
 
@@ -81,7 +81,7 @@ How to read it:
 - `capabilities/autonomous/` itself, and the fixed plan template (`plan-template.md`) passing its checks on a real run.
 - That the four exercises exist in the Aider copy, and that the stub-only copy builds.
 - The per-run budget being enough for arm B, and that the budget flag holds.
-- Grading under `bwrap` on a real machine, and a reliable defence against forged passes.
+- Grading under `srt` on a real machine (tested only in a Linux container so far), and a reliable defence against forged passes.
 
 ## 9. After the run
 
