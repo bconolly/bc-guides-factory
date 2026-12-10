@@ -1,6 +1,6 @@
 # Active security and plugin architecture: design
 
-Status: draft for discussion, 10/12/2026. Nothing here is built yet, apart from the spike in `docs/spikes/plugin-reach/`.
+Status: draft for discussion, updated 10/12/2026 with the owner's second round of answers. Nothing here is built yet, apart from the spike in `docs/spikes/plugin-reach/`.
 
 ## Goal
 
@@ -16,6 +16,13 @@ Defence in depth for what Armature builds, against traditional and AI-based atta
 | Plugin architecture | Hybrid. A Claude Code plugin holds the agent-facing parts. A thin Armature layer handles CI, the scope file, the sandbox and upgrades. Chosen after checking the Claude Code plugin docs and the spike. |
 | Do findings block merges? | No, they are signals, like mutation testing. Two exceptions block: a reproducible fuzz crash, and a confirmed high or critical finding. |
 | Factory self-protection (L0) | Core, in the template for every project. Not part of the optional plugin. |
+| ARTEX | Allowed as an optional backend for the gated pentest agent, run inside a throwaway VM (see slice 5). Never bundled. |
+| Rust dependency checks | `cargo-deny` now. `cargo-vet` maybe later. |
+| SAST | Semgrep Community Edition. |
+| LLM red-teaming | promptfoo. |
+| Staging targets | Cloudflare preview deployments per PR, test data only. |
+| Canary tokens | canarytokens.org, opt-in, off by default. |
+| Platforms | Linux and macOS. Windows through WSL. |
 
 ## Where the factory stands today
 
@@ -61,13 +68,13 @@ These defend the build process against AI-based attacks on coding agents.
 
 | Control | Attack it addresses | Notes |
 |---|---|---|
-| OS sandbox for Bash, using Claude Code's sandbox (`@anthropic-ai/sandbox-runtime`: bubblewrap on Linux, Seatbelt on macOS) with a domain allowlist | Bash writing past the plan gate; data exfiltration after prompt injection | Needs checking on Windows/WSL. Must not break `cargo`/`npm` registry access. |
+| OS sandbox for Bash, using Claude Code's sandbox (`@anthropic-ai/sandbox-runtime`: bubblewrap on Linux, Seatbelt on macOS) with a domain allowlist | Bash writing past the plan gate; data exfiltration after prompt injection | Linux and macOS; Windows through WSL. Must not break `cargo`/`npm` registry access. |
 | Invisible-Unicode scan (bidi and zero-width characters) of `CLAUDE.md`, `.claude/**`, `docs/plan/**` and the rules files of installed plugins, in CI and as a hook | "Rules File Backdoor" hidden instructions | Cheap and deterministic. |
 | Dependency existence and allowlist check: `cargo-deny` (sources, licences, bans), an npm check that the package exists and has some age | Slopsquatting (hallucinated package names) | Extends the existing "never add a dependency without checking" rule into a deterministic check. |
-| Secret scanning in CI (gitleaks or similar) | Leaked credentials | The installer's commit-time regex is the only check today. |
-| Canary tokens in agent workspaces (Thinkst Canarytokens) | Detecting exfiltration | Owner opt-in, because it needs a canarytokens.org account or a self-hosted instance. |
+| Secret scanning in CI (gitleaks) | Leaked credentials | The installer's commit-time regex is the only check today. |
+| Canary tokens in agent workspaces (Thinkst Canarytokens, canarytokens.org) | Detecting exfiltration | Owner opt-in, off by default. |
 | MCP config review: list and diff `.mcp.json` and the MCP servers of enabled plugins | Malicious or "rug pull" MCP servers | The reviewer already flags `.mcp.json` changes. Don't adopt Snyk Agent Scan without care: it sends tool descriptions to Snyk, and one report says v0.4.3 ran stdio commands from the config it was scanning. |
-| SAST: semgrep or CodeQL | Traditional code flaws | Tool choice open. |
+| SAST: Semgrep Community Edition | Traditional code flaws | Rust and TypeScript rules. |
 
 ### L1: static CI (core, existing plus L0 additions)
 
@@ -80,8 +87,8 @@ No change beyond the L0 CI items.
 | Rust fuzzing | `bolero` (fuzz and property tests in one harness, runs under `cargo test`), `cargo-fuzz` for deeper runs on nightly | Smoke run in CI, deep runs locally |
 | API, stateful | Schemathesis, driven by the OpenAPI spec (needs the app to publish one, e.g. `utoipa`) | CI against a local build, locally against staging |
 | Web and API scanning | ZAP baseline and API scans, Nuclei for known misconfigurations | CI (baseline), locally (full) |
-| LLM features | promptfoo (OWASP LLM preset) or DeepTeam (maps to the OWASP Agentic Top 10 2026 and MITRE ATLAS), garak sweeps | Locally, on demand, with a cost budget |
-| Autonomous pentest agent (gated) | Shannon Lite (AGPL-3.0, white-box) or Strix. CAI is archived, so it is excluded. | Locally against staging, with owner approval per run |
+| LLM features | promptfoo (OWASP LLM preset), garak sweeps | Locally, on demand, with a cost budget |
+| Autonomous pentest agent (gated) | Swappable backends: Shannon Lite (AGPL-3.0, white-box), Strix, or ARTEX in a throwaway VM. CAI is archived, so it is excluded. | Locally against a Cloudflare preview deployment, with owner approval per run |
 
 All L2 output goes into the existing `findings.json` schema (`confirmed`, `needs_validation`, `rejected`) and updates the STRIDE row it tests. The blocking rule is in the decisions table above.
 
@@ -147,22 +154,30 @@ The Armature layer has one CLI for every capability: `install | status | uninsta
 
 ## Proposed slices (each one a PR for review)
 
-1. **L0 core checks:** the invisible-Unicode scan, `cargo-deny`, secret scanning and the npm package-existence check, added to the template CI with tests.
+1. **L0 core checks:** the invisible-Unicode scan, `cargo-deny`, gitleaks, Semgrep CE and the npm package-existence check, added to the template CI with tests.
 2. **Capability contract:** `capability.json`, the shared CLI, `.armature/capabilities.json`, upgrade awareness, the shared sandbox primitive, and the plugin marketplace skeleton. Agents switch to wildcards.
 3. **Active plugin, deterministic tools:** bolero and cargo-fuzz, Schemathesis, ZAP baseline, Nuclei, `scope.yml`, the CI workflow, and output into `findings.json`.
-4. **LLM red-teaming:** promptfoo or DeepTeam (to be chosen), mapped to OWASP LLM and Agentic, with a cost budget.
-5. **Gated autonomous pentest agent:** a staging-only adapter with per-run approval and egress logging.
+4. **LLM red-teaming:** promptfoo, mapped to OWASP LLM and Agentic, with a cost budget.
+5. **Gated autonomous pentest agent:** a staging-only adapter with per-run approval and egress logging. It has one adapter interface with swappable backends (Shannon Lite, Strix, ARTEX).
+
+   **ARTEX backend.** ARTEX's own docs say its runner is "a privileged control-plane service, not a sandbox for attacker code" (`egress-audit.md`), and that VM and gVisor profiles are separate proposals, not supported setups. So the isolation is ours. For each engagement the adapter:
+
+   1. Creates a throwaway Linux VM (Multipass, Lima or a small cloud VM) with no host folders mounted.
+   2. Installs ARTEX at a pinned, reviewed commit, built from source, and checks the release attestations (v0.7.0 and later).
+   3. Uses rootless Podman where possible (`ARTEX_DOCKER_SOCK`).
+   4. Sets `ARTEX_TASK_BUDGET_*`, `ARTEX_INTENT_BUDGET_*` and `ARTEX_NOISE_PROFILE=quiet`.
+   5. Loads `docs/plan/scope.yml` into both ARTEX's scope rules and a VM firewall that allows outbound traffic only to the preview deployment and the LLM API. That also covers nmap and Bash traffic, which ARTEX does not rate-limit.
+   6. Uses a dedicated, spend-capped LLM key and throwaway staging credentials.
+   7. Runs one engagement, exports findings into `findings.json` and destroys the VM.
+
+   **What stays unsolved:** trust in the code (single committer, upstream gone), the AGPL-3.0 licence (it is never bundled; the adapter only calls it), and its coverage, which is network and web only.
 6. **L0 Bash sandbox:** after checking it on Windows/WSL and macOS.
 7. **Migrating `rag`, `autonomous` and `benchmark`** to the contract.
 
 ## Open questions
 
-- Is `cargo-deny` enough for Rust dependencies, or do we want `cargo-vet` audits too?
-- Semgrep or CodeQL for SAST? CodeQL is free only for public repos (to be checked).
-- promptfoo (acquired by OpenAI on 09/03/2026, still open source) or DeepTeam for LLM red-teaming?
-- Who provides temporary staging: Cloudflare preview deployments per PR, or a separate account?
-- Canary tokens: canarytokens.org or self-hosted?
-- Windows support for the sandbox and the active plugin: required, or Linux/macOS only?
+- `cargo-vet`: whether to add per-crate audits after slice 1.
+- How to keep Cloudflare preview deployments to test data only, and how to stop them reaching production bindings.
 
 ## Sources
 
