@@ -55,6 +55,53 @@ concurrency = 2
 
 promptfoo is local only: hosted generation, telemetry, sharing and update checks are off, and the sandbox lets it reach only the target and `api.anthropic.com`. Strategies that need promptfoo's hosted service (`jailbreak:meta`, `jailbreak:composite`, `goat`, `jailbreak:hydra` and others) are refused. Plugins that need it (harmful content, bias, SSRF, BOLA, BFLA, indirect prompt injection and others) are skipped by promptfoo, so coverage is partial. Failed tests become candidates; they never block on their own.
 
+## AI pentest agent (Strix)
+
+An autonomous agent that attacks a staging preview. It is off unless the scope has a `[pentest]` table, runs only when the owner starts it at a terminal, and never runs in CI: `bash .github/active-security/pentest/pentest.sh`.
+
+```toml
+[pentest]
+backend = "strix"
+target = "staging"
+model = "claude-haiku-5-5"
+max_minutes = 30
+max_budget_usd = 5
+scan_mode = "quick"
+instructions = "Focus on the /api routes. Do not create accounts."
+```
+
+| Key | Meaning |
+|---|---|
+| `backend` | The agent. Only `strix` (Strix 1.8.0, Apache-2.0) for now. Others are added as one adapter folder under `pentest/backends/` |
+| `target` | One of the `[[targets]]`, and it must be a Cloudflare preview. Loopback targets are refused, because the VM cannot reach your machine |
+| `model` | The Claude model the agent uses, with your key |
+| `max_minutes` (1-60) | Wall-clock limit. The agent is killed at the limit, then the VM is deleted |
+| `max_budget_usd` (1-50) | Strix's own spend cap (`--max-budget`). It is checked after each model response, so it can go slightly over |
+| `scan_mode` | `quick` (default), `standard` or `deep` |
+| `instructions` | Optional, at most 2000 characters, passed to the agent |
+
+What you need: [Lima](https://lima-vm.io) (`limactl`), KVM on Linux (the VM is very slow without it), `jq`, Python 3.11+, and `ANTHROPIC_API_KEY` set to a **dedicated key**. Set a spend limit on that key in the Claude Console as well; the spend cap above is the backend's, not Anthropic's.
+
+Strix's own docs say Claude models need Anthropic's Cyber Verification Program, otherwise safety classifiers block most offensive tasks. Expect a run without it to find little.
+
+What a run does:
+
+1. Checks the scope and refuses without a `[pentest]` table, a key or a terminal.
+2. Shows the backend, target, model, limits, allowed hosts and scope expiry, and asks you to type the target name. The decision is saved in `approval.json`, approved or not. A pipe or an agent cannot approve.
+3. Creates a throwaway Lima VM (Ubuntu LTS) in a fresh `LIMA_HOME`: no host folders (`--mount-none`, then checked inside the VM), no port forwards, no host proxy settings.
+4. Installs Docker, Strix and its sandbox image (pinned by digest) inside the VM.
+5. Locks the VM's network down with nftables before the agent starts. Only a proxy user may connect out, and the proxy (`guest/egress_proxy.py`) allows only the target and `api.anthropic.com`. It also cannot reach private or link-local addresses, so not your machine through the VM's gateway. Container traffic is not forwarded. The run stops if a direct connection still works or the proxy accepts an unlisted host.
+6. Runs Strix headless with telemetry and update checks off, with the key passed on standard input.
+7. Copies Strix's run folder and the egress log (`egress.jsonl`, every allowed and refused request) back, deletes the VM, and writes `active-findings.json` and `summary.md`.
+
+Strix findings are candidates. They never block on their own. A finding blocks only once `triage-active-findings` confirms it as high or critical.
+
+Known limits:
+
+- Tools in the agent's sandbox that ignore the proxy settings cannot reach the target. They fail closed and show up as refused or failed requests, not as leaks.
+- The install step inside the VM pins Strix's version, but not the hashes of its Python dependencies.
+- Lima, Strix and the live run have not been tested by the factory's CI. CI covers the scope rules, the approval and VM steps with a fake VM, and the nftables rules with the proxy in network namespaces.
+
 ## Running locally
 
 ```bash

@@ -26,6 +26,7 @@ jobs:
       - run: bash tests/rag_install_test.sh
       - run: bash tests/capabilities_test.sh
       - run: bash tests/active_security_test.sh
+      - run: bash tests/active_security_pentest_test.sh
       - run: bash tests/comment_ratchet_test.sh
       - run: bash scripts/comment-ratchet.sh
       - run: bash tests/autonomous_test.sh
@@ -49,6 +50,10 @@ jobs:
       - run: bash tests/active_security_e2e_test.sh
         env:
           ARMATURE_E2E_REQUIRED: "1"
+      - name: Pentest VM egress rules, in network namespaces
+        run: |
+          sudo apt-get install -y -qq nftables
+          sudo env ARMATURE_E2E_REQUIRED=1 bash tests/active_security_egress_test.sh
   rag-python:
     runs-on: ubuntu-latest
     timeout-minutes: 10
