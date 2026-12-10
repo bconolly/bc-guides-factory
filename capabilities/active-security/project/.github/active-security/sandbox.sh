@@ -48,8 +48,9 @@ srt="${ARMATURE_SRT:-srt}"
 command -v "$srt" >/dev/null 2>&1 || die "sandbox-runtime (srt) not found. Install it (see setup-ci.sh for the pinned version), or set ARMATURE_SANDBOX=none to run unsandboxed."
 case "$(uname -s)" in
   Linux)
-    command -v bwrap >/dev/null 2>&1 || die "bubblewrap (bwrap) not found. Install it, for example: sudo apt-get install -y bubblewrap socat"
-    command -v socat >/dev/null 2>&1 || die "socat not found. Install it, for example: sudo apt-get install -y bubblewrap socat"
+    command -v bwrap >/dev/null 2>&1 || die "bubblewrap (bwrap) not found. Install it, for example: sudo apt-get install -y bubblewrap socat ripgrep"
+    command -v socat >/dev/null 2>&1 || die "socat not found. Install it, for example: sudo apt-get install -y bubblewrap socat ripgrep"
+    command -v rg >/dev/null 2>&1 || die "ripgrep (rg) not found. Install it, for example: sudo apt-get install -y bubblewrap socat ripgrep"
     ;;
   Darwin) command -v sandbox-exec >/dev/null 2>&1 || die "sandbox-exec not found" ;;
   *) die "unsupported platform $(uname -s). On Windows, run this inside WSL." ;;

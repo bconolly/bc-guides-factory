@@ -8,7 +8,7 @@ cargo_fuzz_version=0.13.2
 
 sandbox() {
   sudo apt-get update -qq
-  sudo apt-get install -y -qq bubblewrap socat
+  sudo apt-get install -y -qq bubblewrap socat ripgrep
   if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
     sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
   fi

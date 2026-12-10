@@ -7,7 +7,7 @@ check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+
 missing=""
 for t in srt jq python3 curl schemathesis nuclei; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
 if [ "$(uname -s)" = Linux ]; then
-  for t in bwrap socat; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
+  for t in bwrap socat rg; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
 fi
 if [ -n "$missing" ]; then
   if [ "${ARMATURE_E2E_REQUIRED:-0}" = 1 ]; then echo "FAIL missing:$missing"; exit 1; fi
@@ -46,11 +46,14 @@ EOF
 
 export HOME="$W/home"; mkdir -p "$HOME/.ssh"; echo canary > "$HOME/.ssh/id_canary"
 export ARMATURE_NUCLEI_TEMPLATES="$FIX/server-header.yaml"
+if ! bash "$P/.github/active-security/sandbox.sh" offline "$P" -- true 2> "$W/probe.err"; then
+  echo "FAIL the sandbox cannot run a command at all:"; cat "$W/probe.err"; exit 1
+fi
 out="$W/out"
 (cd "$P" && bash .github/active-security/run.sh --ci --no-template-update --out "$out") > "$W/run.log" 2>&1
 code=$?
 check "the CI-mode run exits 0 (signals only)" [ "$code" = 0 ]
-[ "$code" = 0 ] || tail -40 "$W/run.log"
+[ "$code" = 0 ] || { tail -40 "$W/run.log"; tail -20 "$out"/*.log; }
 check "both tools ran in the srt sandbox" bash -c "jq -e '.meta.sandbox == \"srt\" and ([.runs[] | select(.status == \"ok\" and .isolation == \"srt\")] | length) == 2' '$out/active-findings.json' >/dev/null"
 check "Schemathesis found the server error through the sandbox" bash -c "jq -e 'any(.candidates[]; .tool == \"schemathesis\" and .rule == \"ST101\")' '$out/active-findings.json' >/dev/null"
 check "Nuclei matched the test template through the sandbox" bash -c "jq -e 'any(.candidates[]; .tool == \"nuclei\" and .rule == \"demo-server-header\")' '$out/active-findings.json' >/dev/null"
