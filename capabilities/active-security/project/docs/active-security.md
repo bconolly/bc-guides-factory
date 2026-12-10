@@ -37,7 +37,7 @@ Needs bash 4 or later, Python 3.11 or later, and jq. Install only the tools you 
 |---|---|
 | Sandbox | sandbox-runtime (npm), plus `bubblewrap`, `socat` and `ripgrep` on Linux. macOS uses its built-in `sandbox-exec`. Windows: use WSL |
 | Schemathesis | pipx |
-| Nuclei | `go install`. Templates are updated outside the sandbox before each run, unless `--no-template-update` |
+| Nuclei | The release binary (CI checks its sha256), or `go install`. Templates are updated outside the sandbox before each run, unless `--no-template-update` |
 | ZAP | Docker. The image is pinned by digest in `run.sh` |
 | cargo-fuzz | Needs the nightly toolchain |
 
