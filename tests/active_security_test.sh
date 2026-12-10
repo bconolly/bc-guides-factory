@@ -7,6 +7,7 @@ W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 rc() { "$@" >/dev/null 2>&1; echo $?; }
 CAPDIR="$ROOT/capabilities/active-security"
 AS="$CAPDIR/project/.github/active-security"
+SBX="$ROOT/capabilities/_lib/sandbox.sh"
 export ARMATURE_TODAY=10/12/2026
 
 base() {
@@ -68,17 +69,19 @@ check "a symbolic link scope file is refused" [ "$(rc python3 "$AS/scope.py" che
 check "invalid TOML is refused" scope_refused "this is = = not toml"
 
 mkdir -p "$W/sbx"
-check "the sandbox refuses to run when srt is missing" bash -c "[ \$(ARMATURE_SRT=/nonexistent/srt bash '$AS/sandbox.sh' offline '$W/sbx' -- true >/dev/null 2>&1; echo \$?) = 2 ]"
-check "ARMATURE_SANDBOX=none runs the command and warns" bash -c "out=\$(ARMATURE_SANDBOX=none bash '$AS/sandbox.sh' offline '$W/sbx' -- echo ran 2>&1); grep -q WARNING <<<\"\$out\" && grep -qx ran <<<\"\$out\""
-check "an unknown sandbox kind is refused" bash -c "[ \$(ARMATURE_SANDBOX=docker bash '$AS/sandbox.sh' offline '$W/sbx' -- true >/dev/null 2>&1; echo \$?) = 2 ]"
-check "an unknown sandbox mode is refused" bash -c "[ \$(bash '$AS/sandbox.sh' open '$W/sbx' -- true >/dev/null 2>&1; echo \$?) = 2 ]"
-check "net mode needs the scope JSON" bash -c "[ \$(ARMATURE_SANDBOX=none bash '$AS/sandbox.sh' net '$W/missing.json' '$W/sbx' -- true >/dev/null 2>&1; echo \$?) = 2 ]"
+check "the sandbox refuses to run when srt is missing" bash -c "[ \$(ARMATURE_SRT=/nonexistent/srt bash '$SBX' offline '$W/sbx' -- true >/dev/null 2>&1; echo \$?) = 2 ]"
+check "ARMATURE_SANDBOX=none runs the command and warns" bash -c "out=\$(ARMATURE_SANDBOX=none bash '$SBX' offline '$W/sbx' -- echo ran 2>&1); grep -q WARNING <<<\"\$out\" && grep -qx ran <<<\"\$out\""
+check "an unknown sandbox kind is refused" bash -c "[ \$(ARMATURE_SANDBOX=docker bash '$SBX' offline '$W/sbx' -- true >/dev/null 2>&1; echo \$?) = 2 ]"
+check "an unknown sandbox mode is refused" bash -c "[ \$(bash '$SBX' open '$W/sbx' -- true >/dev/null 2>&1; echo \$?) = 2 ]"
+check "net mode needs the scope JSON" bash -c "[ \$(ARMATURE_SANDBOX=none bash '$SBX' net '$W/missing.json' '$W/sbx' -- true >/dev/null 2>&1; echo \$?) = 2 ]"
 
 P="$W/proj"; mkdir -p "$P"
 INST="$CAPDIR/install.sh"
 check "install writes every project file" bash -c "bash '$INST' install --project '$P' >/dev/null && for f in \$(jq -r '.provides.project_files[]' '$CAPDIR/capability.json'); do [ -f '$P/'\$f ] || exit 1; done"
 check "installed scripts are executable" bash -c "[ -x '$P/.github/active-security/run.sh' ] && [ -x '$P/.github/active-security/sandbox.sh' ]"
-check "the manifest lists exactly the files under project/ and seed/" bash -c "[ \"\$(for k in project seed; do (cd '$CAPDIR/'\$k && find . -type f | sed 's#^\./##'); done | LC_ALL=C sort)\" = \"\$(jq -r '.provides.project_files[]' '$CAPDIR/capability.json')\" ]"
+check "the manifest lists exactly the files under project/ and seed/, plus the shared sandbox" bash -c "[ \"\$({ for k in project seed; do (cd '$CAPDIR/'\$k && find . -type f | sed 's#^\./##'); done; echo .github/active-security/sandbox.sh; } | LC_ALL=C sort)\" = \"\$(jq -r '.provides.project_files[]' '$CAPDIR/capability.json')\" ]"
+check "the installed sandbox is identical to its only source, capabilities/_lib/sandbox.sh" cmp -s "$SBX" "$P/.github/active-security/sandbox.sh"
+check "no second copy of the sandbox is kept under the capability" bash -c "[ -z \"\$(find '$CAPDIR' -name sandbox.sh)\" ]"
 check "status passes after install" [ "$(rc bash "$INST" status --project "$P")" = 0 ]
 echo 'local change' >> "$P/.github/active-security/run.sh"
 printf 'authorised_by = "Me"\n' > "$P/docs/plan/scope.toml"
