@@ -1,0 +1,81 @@
+# Capabilities
+
+Optional add-ons to the factory. The factory's own `install.sh` never installs, mentions or upgrades them. A project uses one only if the owner chooses to.
+
+| Capability | Scope | What it is |
+|---|---|---|
+| `rag` | local | Snippet library and the `snippets` MCP server (`rag/README.md`) |
+| `autonomous` | none (run per use) | Runner for one unattended build-slice run (`autonomous/README.md`) |
+| `benchmark` | none (run per use) | Benchmark pilot. Needs `autonomous` (`benchmark/README.md`) |
+
+## The shared command
+
+```bash
+capabilities/cap.sh list      [--project DIR]               # what exists, and what the project has recorded
+capabilities/cap.sh install   NAME [--project DIR] [-- ARGS] # runs the capability's own installer, then records it
+capabilities/cap.sh status    NAME [--project DIR]
+capabilities/cap.sh uninstall NAME [--project DIR] [-- ARGS]
+capabilities/cap.sh doctor    [--project DIR]                # checks every recorded capability, e.g. after an upgrade
+capabilities/cap.sh validate                                 # checks every manifest (run by the factory's tests)
+```
+
+`--project` defaults to the current folder. Arguments after `--` go to the capability's own installer unchanged, for example `cap.sh install rag --project ../app -- --no-start`. Each capability's own scripts still work directly, so `cap.sh` is a wrapper, not a replacement. Needs `bash` and `jq`.
+
+Exit codes: 0 ok, 1 a check or the capability's command failed, 2 refused (bad arguments, unknown capability, missing requirement, symbolic link or malformed record).
+
+## What a project records
+
+- `.armature/capabilities.json`: capabilities with `project` scope, the ones that put files into the repo, such as a CI workflow. Commit it, so collaborators and `doctor` know the project relies on them.
+- `.armature/capabilities.local.json`: capabilities with `local` scope, set up per machine (for example `rag`, which registers its MCP server in Claude Code's local scope). `cap.sh` adds it to `.git/info/exclude` if git does not already ignore it.
+
+Each record holds the capability's name, version and install date. `install` writes the record only after the capability's own installer succeeds, and `uninstall` removes the entry only after its uninstaller succeeds.
+
+## After a factory upgrade
+
+`install.sh --upgrade` stays capability-free. Upgrades replace only `.claude/`, `.github/scripts/` and `.github/workflows/ci.yml`, and a capability never writes into those, so an upgrade cannot break one. Run `cap.sh doctor` afterwards. It fails if something is wrong, and only warns if a version is out of date:
+
+- **Fails** when a recorded capability no longer exists in this factory, its manifest is invalid, a required command is missing, a file it should have written is gone, or its status command fails.
+- **Warns** when the factory has a newer version than the one recorded. To update, run `cap.sh install NAME` again.
+- **Warns** when a project agent lists an `mcp__` tool that no capability manifest declares.
+
+## The manifest: `capabilities/<name>/capability.json`
+
+```json
+{
+  "schema": 1,
+  "name": "rag",
+  "version": "0.1.0",
+  "description": "One line.",
+  "scope": "local",
+  "requires": ["bash", "docker", "uv", "curl", "claude"],
+  "depends": [],
+  "commands": {
+    "install": ["install.sh", "install", "--project", "{project}"],
+    "status": ["install.sh", "status", "--project", "{project}"],
+    "uninstall": ["install.sh", "uninstall", "--project", "{project}"]
+  },
+  "provides": {
+    "mcp_servers": ["snippets"],
+    "reviewer_tools": ["mcp__snippets__search_snippets", "mcp__snippets__get_snippet"],
+    "project_files": []
+  },
+  "docs": "README.md"
+}
+```
+
+- `name` equals the folder name: lower case letters, digits and hyphens. `version` is `MAJOR.MINOR.PATCH`.
+- `scope`:
+  - `project`: writes files into the repo, recorded in the committed file.
+  - `local`: per-machine set-up, recorded in the local file.
+  - `none`: run per use, nothing installed or recorded.
+  - `project` and `local` must have `install` and `uninstall` commands; `none` must not.
+- `commands` are argument lists, never shell strings. The first entry is a script inside the capability folder, run with `bash`. A whole argument `{project}` becomes the project's absolute path. Nothing is passed through `eval` or a shell.
+- `requires` is a list of command names that must be on `PATH`. `depends` names other capabilities.
+- `provides.reviewer_tools` lists the exact, **read-only** MCP tool names a read-only agent (`code-reviewer`, `security-reviewer`) may list in `tools:`. They must have the form `mcp__<server>__<tool>`, on a server in `mcp_servers`. Wildcards are refused, so a write tool added to the server later never reaches a reviewer silently. The factory's tests allow a reviewer only the base four tools plus the tools that some manifest declares.
+- `provides.project_files` lists paths, relative to the project, that the installer writes. `doctor` checks that they exist.
+
+A new capability needs a folder, a manifest, tests in `tests/`, a line in `.github/workflows/test.yml` and a README. `cap.sh validate` must pass.
+
+## Not here yet
+
+There is no shared sandbox primitive and no Claude Code plugin marketplace yet. Both arrive with the first capability that uses them, the active-security plugin, slice 3 of `docs/active-security-design.md`. Until then, `autonomous` and `benchmark` keep their own sandbox set-up.

@@ -51,6 +51,8 @@ capabilities/rag/install.sh status --project ~/path/to/project
 capabilities/rag/install.sh uninstall --project ~/path/to/project [--wipe]
 ```
 
+The same through the shared command, which also records it in the project's `.armature/capabilities.local.json`: `capabilities/cap.sh install rag --project ~/path/to/project` (extra options after `--`, for example `-- --wipe` on uninstall). See `capabilities/README.md`.
+
 `uninstall` removes the MCP registration, the git hook and the schedule, and stops the containers. `--wipe` also deletes the database, the model volume and `.env`. To re-point only the MCP server, use `scripts/mcp-add.sh --remove` and then `scripts/mcp-add.sh` from the project folder: a full uninstall also removes the hook and the schedule.
 
 | Script | Does |

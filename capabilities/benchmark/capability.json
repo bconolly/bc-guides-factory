@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "benchmark",
+  "version": "0.1.0",
+  "description": "Pilot harness comparing a plain build with the factory on four Rust exercises. Needs the autonomous capability.",
+  "scope": "none",
+  "requires": [
+    "bash",
+    "git",
+    "jq",
+    "claude",
+    "cargo"
+  ],
+  "depends": [
+    "autonomous"
+  ],
+  "commands": {
+    "run": [
+      "run-pilot.sh"
+    ]
+  },
+  "provides": {
+    "mcp_servers": [],
+    "reviewer_tools": [],
+    "project_files": []
+  },
+  "docs": "README.md"
+}

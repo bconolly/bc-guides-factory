@@ -20,7 +20,7 @@ tools_allowed() {
   done < <(fm "$f" tools | tr ',' '\n' | sed 's/^ *//;s/ *$//')
 }
 tools_have_no_edit() { tools_allowed "$1"; }
-reviewer_tools_ok() { tools_allowed "$1" mcp__snippets__search_snippets mcp__snippets__get_snippet; }
+reviewer_tools_ok() { local x; x=$(jq -r '.provides.reviewer_tools[]' "$ROOT"/capabilities/*/capability.json) || return 1; tools_allowed "$1" $x; }
 # Passes only when grep ran and found nothing (exit 1). Exit 2 (error) fails.
 no_project_names() { [ -d "$T" ] || return 1; grep -rniE 'gramcast|crates/domain|rusttest' "$T" --exclude-dir=security-audit -q; [ $? -eq 1 ]; }
 
@@ -41,7 +41,7 @@ for n in code-reviewer security-reviewer judge; do
   f="$T/.claude/agents/$n.md"
   check "$n exists" test -f "$f"
   case "$n" in judge) check "$n tools exclude Edit and Write" tools_have_no_edit "$f" ;;
-    *) check "$n tools exclude Edit and Write (only the two read-only snippets tools beyond the base four)" reviewer_tools_ok "$f" ;; esac
+    *) check "$n tools exclude Edit and Write (only read-only tools a capability manifest declares beyond the base four)" reviewer_tools_ok "$f" ;; esac
   check "$n body has VERDICT:" grep -q 'VERDICT:' "$f"
 done
 check "developer body has TASK:" grep -q 'TASK:' "$T/.claude/agents/developer.md"
@@ -618,12 +618,12 @@ TMPD=$(mktemp -d); trap 'rm -rf "$TMPD"' EXIT
 mkagent() { printf -- '---\nname: x\ntools: %s\n---\nbody\n' "$2" > "$TMPD/$1.md"; echo "$TMPD/$1.md"; }
 check "R6 server tool names are search_snippets and get_snippet (read-only)" sh -c "grep -qF 'def search_snippets' '$MCPS' && grep -qF 'def get_snippet' '$MCPS' && [ \$(grep -c '@server.tool' '$MCPS') -eq 2 ]"
 check "R6 reviewer allow-list accepts the two exact names" reviewer_tools_ok "$(mkagent ok 'Read, Grep, Glob, Bash, mcp__snippets__search_snippets, mcp__snippets__get_snippet')"
-check "R6 reviewer allow-list rejects a wildcard" bash -c "$(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent w 'Read, Grep, Glob, Bash, mcp__snippets__*')'"
-check "R6 reviewer allow-list rejects the whole server name" bash -c "$(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent s 'Read, Grep, Glob, Bash, mcp__snippets')'"
-check "R6 reviewer allow-list rejects another mcp tool" bash -c "$(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent o 'Read, Grep, Glob, Bash, mcp__other__search_snippets')'"
-check "R6 reviewer allow-list rejects a later write tool on the same server" bash -c "$(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent g 'Read, Grep, Glob, Bash, mcp__snippets__ingest_snippet')'"
-check "R6 reviewer allow-list still rejects Edit" bash -c "$(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent e 'Read, Grep, Glob, Bash, Edit, mcp__snippets__get_snippet')'"
-check "R6 reviewer allow-list rejects Write" bash -c "$(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent wr 'Read, Write, mcp__snippets__get_snippet')'"
+check "R6 reviewer allow-list rejects a wildcard" bash -c "ROOT='$ROOT'; $(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent w 'Read, Grep, Glob, Bash, mcp__snippets__*')'"
+check "R6 reviewer allow-list rejects the whole server name" bash -c "ROOT='$ROOT'; $(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent s 'Read, Grep, Glob, Bash, mcp__snippets')'"
+check "R6 reviewer allow-list rejects another mcp tool" bash -c "ROOT='$ROOT'; $(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent o 'Read, Grep, Glob, Bash, mcp__other__search_snippets')'"
+check "R6 reviewer allow-list rejects a later write tool on the same server" bash -c "ROOT='$ROOT'; $(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent g 'Read, Grep, Glob, Bash, mcp__snippets__ingest_snippet')'"
+check "R6 reviewer allow-list still rejects Edit" bash -c "ROOT='$ROOT'; $(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent e 'Read, Grep, Glob, Bash, Edit, mcp__snippets__get_snippet')'"
+check "R6 reviewer allow-list rejects Write" bash -c "ROOT='$ROOT'; $(declare -f fm tools_allowed reviewer_tools_ok); ! reviewer_tools_ok '$(mkagent wr 'Read, Write, mcp__snippets__get_snippet')'"
 check "R6 judge allow-list rejects the snippets tools" bash -c "$(declare -f fm tools_allowed tools_have_no_edit); ! tools_have_no_edit '$(mkagent j 'Read, Grep, Glob, Bash, mcp__snippets__get_snippet')'"
 for n in code-reviewer security-reviewer; do
   check "R6 $n declares both exact tool names" sh -c "fm_line=\$(grep -m1 '^tools:' '$A/$n.md'); [ \"\$fm_line\" = 'tools: Read, Grep, Glob, Bash, mcp__snippets__search_snippets, mcp__snippets__get_snippet' ]"
