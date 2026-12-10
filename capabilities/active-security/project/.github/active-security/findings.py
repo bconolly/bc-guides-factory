@@ -1,7 +1,5 @@
 """Merge active-scan results into active-findings.json and summary.md.
 
-Usage: findings.py OUT_DIR [--confirmed FINDINGS_JSON]...
-
 Scanner output is black-box, so every item is a candidate. The
 triage-active-findings skill traces a candidate to source before it can enter
 the security-audit findings.json as confirmed, needs_validation or rejected.
@@ -11,7 +9,7 @@ confirmed high or critical record in a --confirmed file), 2 a tool failed or
 the input is unreadable.
 """
 
-import glob
+import argparse
 import hashlib
 import json
 import os
@@ -20,6 +18,8 @@ import sys
 
 SEVERITIES = ["info", "low", "medium", "high", "critical"]
 ZAP_RISK = {"0": "info", "1": "low", "2": "medium", "3": "high"}
+FIELDS = ["tool", "target", "exit", "report", "log", "note"]
+SUCCESS_CODES = {"schemathesis": {0, 1}, "nuclei": {0}, "zap": {0, 1, 2}}
 
 
 def norm_severity(value):
@@ -29,123 +29,110 @@ def norm_severity(value):
     return value if value in SEVERITIES else "info"
 
 
-def candidate_id(*parts):
-    return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:16]
+def candidate(tool, target, rule, title, severity, location, reproduce, evidence, *id_extra, blocking=False):
+    return {
+        "id": hashlib.sha256("\x1f".join([tool, target, rule, location, *id_extra]).encode()).hexdigest()[:16],
+        "tool": tool,
+        "rule": rule,
+        "title": title or rule,
+        "severity": severity,
+        "target": target,
+        "location": location,
+        "reproduce": reproduce,
+        "evidence": evidence,
+        "blocking": blocking,
+        "status": "candidate",
+    }
 
 
-def target_of(path, prefix, suffix):
-    base = os.path.basename(path)
-    return base[len(prefix):-len(suffix)]
+def load_json(path):
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
 
 
-def from_schemathesis(out):
-    items = []
-    for path in sorted(glob.glob(os.path.join(out, "schemathesis-*.json"))):
-        target = target_of(path, "schemathesis-", ".json")
-        with open(path, encoding="utf-8") as handle:
-            report = json.load(handle)
-        seed = report.get("seed")
-        for failure in report.get("failures", []):
-            for operation in failure.get("operations", []) or ["(unknown operation)"]:
-                rule = failure.get("code") or failure.get("type") or "schemathesis"
-                items.append({
-                    "id": candidate_id("schemathesis", target, rule, operation),
-                    "tool": "schemathesis",
-                    "rule": rule,
-                    "title": failure.get("title") or failure.get("type") or rule,
-                    "severity": norm_severity(failure.get("severity")),
-                    "target": target,
-                    "location": operation,
-                    "reproduce": f"Re-run Schemathesis with --seed {seed} and --include-path for this operation; see {os.path.basename(path)}",
-                    "evidence": os.path.basename(path),
-                })
-    return items
+def parse_schemathesis(path, target, report):
+    data = load_json(path)
+    seed = data.get("seed")
+    for failure in data.get("failures", []):
+        rule = failure.get("code") or failure.get("type") or "schemathesis"
+        for operation in failure.get("operations", []) or ["(unknown operation)"]:
+            yield candidate(
+                "schemathesis", target, rule, failure.get("title") or failure.get("type"),
+                norm_severity(failure.get("severity")), operation,
+                f"Re-run Schemathesis with --seed {seed} and --include-path for this operation; see {report}", report,
+            )
 
 
-def from_nuclei(out):
-    items = []
-    for path in sorted(glob.glob(os.path.join(out, "nuclei-*.jsonl"))):
-        target = target_of(path, "nuclei-", ".jsonl")
-        with open(path, encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                hit = json.loads(line)
-                info = hit.get("info") or {}
-                rule = hit.get("template-id") or "nuclei"
-                where = hit.get("matched-at") or hit.get("url") or hit.get("host") or ""
-                items.append({
-                    "id": candidate_id("nuclei", target, rule, where, str(hit.get("matcher-name", ""))),
-                    "tool": "nuclei",
-                    "rule": rule,
-                    "title": info.get("name") or rule,
-                    "severity": norm_severity(info.get("severity")),
-                    "target": target,
-                    "location": where,
-                    "reproduce": hit.get("curl-command") or f"nuclei -u {where} -id {rule}",
-                    "evidence": os.path.basename(path),
-                })
-    return items
+def parse_nuclei(path, target, report):
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            hit = json.loads(line)
+            info = hit.get("info") or {}
+            rule = hit.get("template-id") or "nuclei"
+            where = hit.get("matched-at") or hit.get("url") or hit.get("host") or ""
+            yield candidate(
+                "nuclei", target, rule, info.get("name"), norm_severity(info.get("severity")), where,
+                hit.get("curl-command") or f"nuclei -u {where} -id {rule}", report, str(hit.get("matcher-name", "")),
+            )
 
 
-def from_zap(out):
-    items = []
-    for path in sorted(glob.glob(os.path.join(out, "zap-*.json"))):
-        target = target_of(path, "zap-", ".json")
-        with open(path, encoding="utf-8") as handle:
-            report = json.load(handle)
-        for site in report.get("site", []):
-            for alert in site.get("alerts", []):
-                rule = str(alert.get("alertRef") or alert.get("pluginid") or "zap")
-                instances = alert.get("instances") or [{}]
-                for inst in instances:
-                    where = f"{inst.get('method', '')} {inst.get('uri', site.get('@name', ''))}".strip()
-                    items.append({
-                        "id": candidate_id("zap", target, rule, where, str(inst.get("param", ""))),
-                        "tool": "zap",
-                        "rule": rule,
-                        "title": alert.get("name") or alert.get("alert") or rule,
-                        "severity": ZAP_RISK.get(str(alert.get("riskcode")), "info"),
-                        "target": target,
-                        "location": where,
-                        "reproduce": f"Request {where}" + (f" with parameter {inst['param']}" if inst.get("param") else ""),
-                        "evidence": os.path.basename(path),
-                    })
-    return items
+def parse_zap(path, target, report):
+    for site in load_json(path).get("site", []):
+        for alert in site.get("alerts", []):
+            rule = str(alert.get("alertRef") or alert.get("pluginid") or "zap")
+            for inst in alert.get("instances") or [{}]:
+                where = f"{inst.get('method', '')} {inst.get('uri', site.get('@name', ''))}".strip()
+                param = inst.get("param", "")
+                yield candidate(
+                    "zap", target, rule, alert.get("name") or alert.get("alert"),
+                    ZAP_RISK.get(str(alert.get("riskcode")), "info"), where,
+                    f"Request {where}" + (f" with parameter {param}" if param else ""), report, str(param),
+                )
+
+
+PARSERS = {"schemathesis": parse_schemathesis, "nuclei": parse_nuclei, "zap": parse_zap}
 
 
 def relative(path, root):
-    if root and path.startswith(root.rstrip("/") + "/"):
-        return path[len(root.rstrip("/")) + 1:]
-    return path
+    prefix = (root or "").rstrip("/") + "/"
+    return path[len(prefix):] if root and path.startswith(prefix) else path
 
 
-def fuzz_crash(out, row, root):
-    log_path = os.path.join(out, row["note"])
+def parse_fuzz_log(out, row, root):
     try:
-        with open(log_path, encoding="utf-8", errors="replace") as handle:
+        with open(os.path.join(out, row["log"]), encoding="utf-8", errors="replace") as handle:
             log = handle.read()
     except OSError:
-        return None, "missing log"
+        return None
     artifact = re.search(r"Test unit written to (\S+)", log)
     panic = re.search(r"panicked at ([^\n]+?):(\d+):(\d+)", log)
     if not artifact and not panic and "ERROR: libFuzzer" not in log:
-        return None, f"cargo fuzz exited {row['exit']} without a crash; see {row['note']}"
+        return None
     location = f"{relative(panic.group(1), root)}:{panic.group(2)}" if panic else "(no panic location in the log)"
-    reproduce = f"cargo +nightly fuzz run {row['target']} {relative(artifact.group(1), root)}" if artifact else f"see {row['note']}"
-    return {
-        "id": candidate_id("fuzz", row["target"], location),
-        "tool": "cargo-fuzz",
-        "rule": "fuzz-crash",
-        "title": f"Fuzz target {row['target']} crashed",
-        "severity": "high",
-        "target": row["target"],
-        "location": location,
-        "reproduce": reproduce,
-        "evidence": row["note"],
-        "blocking": True,
-    }, None
+    reproduce = f"cargo +nightly fuzz run {row['target']} {relative(artifact.group(1), root)}" if artifact else f"see {row['log']}"
+    return candidate(
+        "cargo-fuzz", row["target"], "fuzz-crash", f"Fuzz target {row['target']} crashed", "high",
+        location, reproduce, row["log"], blocking=True,
+    )
+
+
+def classify(out, row, root):
+    if row["exit"] == "skip":
+        return "skipped", [], None
+    code = int(row["exit"])
+    if row["tool"] == "fuzz":
+        if code == 0:
+            return "ok", [], None
+        crash = parse_fuzz_log(out, row, root)
+        if crash:
+            return "crash", [crash], None
+        return "error", [], f"cargo fuzz exited {code} without a crash; see {row['log']}"
+    report = os.path.join(out, row["report"])
+    if code not in SUCCESS_CODES[row["tool"]] or not os.path.isfile(report):
+        return "error", [], f"exit {code}; see {row['log']}"
+    return "ok", list(PARSERS[row["tool"]](report, row["target"], row["report"])), None
 
 
 def read_rows(out):
@@ -153,19 +140,16 @@ def read_rows(out):
     with open(os.path.join(out, "run.tsv"), encoding="utf-8") as handle:
         for line in handle:
             parts = line.rstrip("\n").split("\t")
-            if len(parts) != 6:
+            if len(parts) != len(FIELDS):
                 raise ValueError(f"malformed run.tsv line: {line!r}")
-            tool, target, status, code, isolation, note = parts
-            rows.append({"tool": tool, "target": target, "status": status, "exit": code, "isolation": isolation, "note": note})
+            rows.append(dict(zip(FIELDS, parts)))
     return rows
 
 
 def confirmed_blockers(paths):
     blockers = []
     for path in paths:
-        with open(path, encoding="utf-8") as handle:
-            records = json.load(handle)
-        for record in records:
+        for record in load_json(path):
             severity = (record.get("severity") or {}).get("overall_severity")
             if record.get("verdict") == "confirmed" and severity in ("high", "critical"):
                 blockers.append({"fingerprint": record.get("fingerprint"), "title": record.get("title"), "severity": severity, "file": path})
@@ -179,7 +163,7 @@ def summary(meta, rows, candidates, errors, confirmed):
     lines.append("| Tool | Target | Status | Isolation | Note |")
     lines.append("|---|---|---|---|---|")
     for r in rows:
-        lines.append(f"| {r['tool']} | {r['target']} | {r['status']} (exit {r['exit']}) | {r['isolation']} | {r['note']} |")
+        lines.append(f"| {r['tool']} | {r['target']} | {r['status']} (exit {r['exit']}) | {r['isolation']} | {r['note'] or r['log']} |")
     lines.append("")
     counts = {s: sum(1 for c in candidates if c["severity"] == s) for s in reversed(SEVERITIES)}
     lines.append("Candidates: " + ", ".join(f"{s} {n}" for s, n in counts.items()) + ".")
@@ -201,56 +185,34 @@ def summary(meta, rows, candidates, errors, confirmed):
 
 
 def main(argv):
-    args = argv[1:]
-    if not args:
-        sys.stderr.write("usage: findings.py OUT_DIR [--confirmed FINDINGS_JSON]...\n")
-        return 2
-    out = args.pop(0)
-    confirmed_paths = []
-    while args:
-        flag = args.pop(0)
-        if flag != "--confirmed" or not args:
-            sys.stderr.write("usage: findings.py OUT_DIR [--confirmed FINDINGS_JSON]...\n")
-            return 2
-        confirmed_paths.append(args.pop(0))
+    parser = argparse.ArgumentParser(prog="findings.py")
+    parser.add_argument("out")
+    parser.add_argument("--confirmed", action="append", default=[], metavar="FINDINGS_JSON")
+    args = parser.parse_args(argv[1:])
+    out = args.out
     try:
-        with open(os.path.join(out, "meta.json"), encoding="utf-8") as handle:
-            meta = json.load(handle)
+        meta = load_json(os.path.join(out, "meta.json"))
         rows = read_rows(out)
-        candidates = from_schemathesis(out) + from_nuclei(out) + from_zap(out)
-        errors = [f"{r['tool']} {r['target']}: exit {r['exit']}, {r['note']}" for r in rows if r["status"] == "error"]
+        found, errors = [], []
         for row in rows:
-            if row["tool"] == "fuzz" and row["status"] == "done" and row["exit"] != "0":
-                crash, problem = fuzz_crash(out, row, meta.get("root"))
-                if crash:
-                    candidates.append(crash)
-                else:
-                    errors.append(f"fuzz {row['target']}: {problem}")
-        confirmed = confirmed_blockers(confirmed_paths)
+            row["isolation"] = "docker" if row["tool"] == "zap" else meta.get("sandbox")
+            row["status"], items, error = classify(out, row, meta.get("root"))
+            found.extend(items)
+            if error:
+                errors.append(f"{row['tool']} {row['target']}: {error}")
+        confirmed = confirmed_blockers(args.confirmed)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         sys.stderr.write(f"findings: cannot read results in {out}: {exc}\n")
         return 2
-    for c in candidates:
-        c.setdefault("blocking", False)
-        c["status"] = "candidate"
-    seen = set()
-    unique = []
-    for c in sorted(candidates, key=lambda c: (-SEVERITIES.index(c["severity"]), c["tool"], c["id"])):
-        if c["id"] not in seen:
-            seen.add(c["id"])
-            unique.append(c)
-    report = {
-        "schema": 1,
-        "meta": meta,
-        "runs": rows,
-        "candidates": unique,
-        "confirmed_blockers": confirmed,
-        "errors": errors,
-    }
+    by_id = {}
+    for c in sorted(found, key=lambda c: (-SEVERITIES.index(c["severity"]), c["tool"], c["id"])):
+        by_id.setdefault(c["id"], c)
+    candidates = list(by_id.values())
+    report = {"schema": 1, "meta": meta, "runs": rows, "candidates": candidates, "confirmed_blockers": confirmed, "errors": errors}
     with open(os.path.join(out, "active-findings.json"), "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
         handle.write("\n")
-    text = summary(meta, rows, unique, errors, confirmed)
+    text = summary(meta, rows, candidates, errors, confirmed)
     with open(os.path.join(out, "summary.md"), "w", encoding="utf-8") as handle:
         handle.write(text)
     step = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -258,11 +220,9 @@ def main(argv):
         with open(step, "a", encoding="utf-8") as handle:
             handle.write(text)
     sys.stdout.write(text)
-    if any(c["blocking"] for c in unique) or confirmed:
+    if any(c["blocking"] for c in candidates) or confirmed:
         return 1
-    if errors:
-        return 2
-    return 0
+    return 2 if errors else 0
 
 
 if __name__ == "__main__":

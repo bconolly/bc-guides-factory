@@ -33,8 +33,8 @@ swap() { base | sed "s|$1|$2|"; }
 check "a valid scope passes" scope_ok "$(base)"
 base > "$W/a.toml"
 check "the scope JSON gives the sandbox host:port" bash -c "python3 '$AS/scope.py' check '$W/a.toml' | jq -e '.targets[0].allow == \"127.0.0.1:18090\" and .requests_per_second == 5' >/dev/null"
-check "the shipped placeholder scope is refused" [ "$(rc python3 "$AS/scope.py" check "$CAPDIR/project/docs/plan/scope.toml")" = 2 ]
-check "the placeholder name is refused even with valid dates" bash -c "sed -e 's/01\/01\/2000\"\$/31\/12\/2026\"/' '$CAPDIR/project/docs/plan/scope.toml' > '$W/p.toml'; [ \$(python3 '$AS/scope.py' check '$W/p.toml' 2>&1 >/dev/null | grep -c placeholder) = 1 ]"
+check "the shipped placeholder scope is refused" [ "$(rc python3 "$AS/scope.py" check "$CAPDIR/seed/docs/plan/scope.toml")" = 2 ]
+check "the placeholder name is refused even with valid dates" bash -c "sed -e 's/01\/01\/2000\"\$/31\/12\/2026\"/' '$CAPDIR/seed/docs/plan/scope.toml' > '$W/p.toml'; [ \$(python3 '$AS/scope.py' check '$W/p.toml' 2>&1 >/dev/null | grep -c placeholder) = 1 ]"
 check "an expired scope is refused" scope_refused "$(swap 'expires_on = "31/12/2026"' 'expires_on = "09/12/2026"')"
 check "a scope authorised in the future is refused" scope_refused "$(swap 'authorised_on = "01/12/2026"' 'authorised_on = "11/12/2026"')"
 check "a date not written dd/mm/yyyy is refused" scope_refused "$(swap 'expires_on = "31/12/2026"' 'expires_on = "2026-12-31"')"
@@ -78,7 +78,7 @@ P="$W/proj"; mkdir -p "$P"
 INST="$CAPDIR/install.sh"
 check "install writes every project file" bash -c "bash '$INST' install --project '$P' >/dev/null && for f in \$(jq -r '.provides.project_files[]' '$CAPDIR/capability.json'); do [ -f '$P/'\$f ] || exit 1; done"
 check "installed scripts are executable" bash -c "[ -x '$P/.github/active-security/run.sh' ] && [ -x '$P/.github/active-security/sandbox.sh' ]"
-check "the manifest lists exactly the files under project/" bash -c "[ \"\$(cd '$CAPDIR/project' && find . -type f | sed 's#^\./##' | LC_ALL=C sort)\" = \"\$(jq -r '.provides.project_files[]' '$CAPDIR/capability.json')\" ]"
+check "the manifest lists exactly the files under project/ and seed/" bash -c "[ \"\$(for k in project seed; do (cd '$CAPDIR/'\$k && find . -type f | sed 's#^\./##'); done | LC_ALL=C sort)\" = \"\$(jq -r '.provides.project_files[]' '$CAPDIR/capability.json')\" ]"
 check "status passes after install" [ "$(rc bash "$INST" status --project "$P")" = 0 ]
 echo 'local change' >> "$P/.github/active-security/run.sh"
 printf 'authorised_by = "Me"\n' > "$P/docs/plan/scope.toml"
@@ -126,7 +126,7 @@ check "a scan with only signals exits 0 and records sandbox none" bash -c "ARMAT
 check "candidates are sorted by severity, highest first" bash -c "jq -e '[.candidates[].severity] == [\"critical\", \"low\"]' '$W/r5/active-findings.json' >/dev/null"
 check "the scope's rate limit and time limit reach Schemathesis" bash -c "grep -q -- '--rate-limit 5/s --max-time 120' '$W/st.args'"
 check "Nuclei runs without update checks or interactsh, with dangerous tags excluded" bash -c "grep -q -- '-duc -ni -silent -rl 5 -timeout 10 -etags dos,intrusive,fuzz,oast' '$W/nu.args'"
-check "fuzz with no fuzz/ folder is skipped, not failed" bash -c "ARMATURE_SANDBOX=none bash '$RUN' --tools fuzz --out '$W/r6' >/dev/null 2>&1 && grep -q \$'^fuzz\t-\tskipped' '$W/r6/run.tsv'"
+check "fuzz with no fuzz/ folder is skipped, not failed" bash -c "ARMATURE_SANDBOX=none bash '$RUN' --tools fuzz --out '$W/r6' >/dev/null 2>&1 && grep -q \$'^fuzz\t-\tskip' '$W/r6/run.tsv'"
 
 O="$W/out"; mkdir -p "$O"
 mkfix() {
@@ -137,24 +137,31 @@ mkfix() {
 row() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "$O/run.tsv"; }
 FP="$AS/findings.py"
 mkfix
-row zap local ok 2 docker ""
-cat > "$O/zap-local.json" <<'EOF'
+row zap local 2 zap-local/zap.json zap-local.log ""
+mkdir -p "$O/zap-local"
+cat > "$O/zap-local/zap.json" <<'EOF'
 {"site": [{"@name": "http://127.0.0.1:18090", "alerts": [{"pluginid": "10038", "alertRef": "10038-1", "name": "Content Security Policy Header Not Set", "riskcode": "2", "instances": [{"uri": "http://127.0.0.1:18090/", "method": "GET"}, {"uri": "http://127.0.0.1:18090/", "method": "GET"}]}]}]}
 EOF
 check "ZAP alerts become candidates with the ZAP risk as severity, duplicates merged" bash -c "python3 '$FP' '$O' >/dev/null; jq -e '(.candidates | length) == 1 and .candidates[0].severity == \"medium\" and .candidates[0].tool == \"zap\"' '$O/active-findings.json' >/dev/null"
 check "signals alone exit 0" [ "$(rc python3 "$FP" "$O")" = 0 ]
+check "a ZAP exit code outside 0-2 is a tool error" bash -c "printf 'zap\tlocal\t3\tzap-local/zap.json\tzap-local.log\t\n' > '$O/run.tsv'; [ \$(python3 '$FP' '$O' >/dev/null 2>&1; echo \$?) = 2 ]"
 mkfix
-row fuzz parse done 1 srt fuzz-parse.log
+printf '{"template-id": "old", "info": {"severity": "high"}}\n' > "$O/nuclei-stale.jsonl"
+row nuclei local 0 nuclei-local.jsonl nuclei-local.log ""
+: > "$O/nuclei-local.jsonl"
+check "only reports listed in run.tsv are read, so a reused results folder adds nothing stale" bash -c "python3 '$FP' '$O' >/dev/null; jq -e '(.candidates | length) == 0 and .runs[0].status == \"ok\" and .runs[0].isolation == \"srt\"' '$O/active-findings.json' >/dev/null"
+mkfix
+row fuzz parse 1 "" fuzz-parse.log ""
 printf "thread '<unnamed>' panicked at /work/app/src/lib.rs:3:9:\nboom\nTest unit written to /work/app/fuzz/artifacts/parse/crash-abc\n" > "$O/fuzz-parse.log"
 check "a fuzz crash blocks with exit 1" [ "$(rc python3 "$FP" "$O")" = 1 ]
 check "a fuzz crash gives repo-relative paths and a reproduce line" bash -c "jq -e '.candidates[0].location == \"src/lib.rs:3\" and .candidates[0].reproduce == \"cargo +nightly fuzz run parse fuzz/artifacts/parse/crash-abc\" and .candidates[0].blocking' '$O/active-findings.json' >/dev/null"
 check "the summary goes to the GitHub job summary" bash -c "GITHUB_STEP_SUMMARY='$W/step.md' python3 '$FP' '$O' >/dev/null; grep -q 'Blocking' '$W/step.md'"
 mkfix
-row fuzz parse done 101 srt fuzz-parse.log
+row fuzz parse 101 "" fuzz-parse.log ""
 printf 'error: could not compile\n' > "$O/fuzz-parse.log"
 check "a fuzz build failure is a tool error, exit 2, not a crash" bash -c "[ \$(python3 '$FP' '$O' >/dev/null 2>&1; echo \$?) = 2 ] && jq -e '(.candidates | length) == 0 and (.errors | length) == 1' '$O/active-findings.json' >/dev/null"
 mkfix
-row nuclei local error 1 srt "see nuclei-local.log"
+row nuclei local 1 nuclei-local.jsonl nuclei-local.log ""
 check "a failed tool exits 2" [ "$(rc python3 "$FP" "$O")" = 2 ]
 mkfix
 printf 'not\ta\trow\n' > "$O/run.tsv"
@@ -167,7 +174,7 @@ check "a confirmed medium finding does not block" [ "$(rc python3 "$FP" "$O" --c
 
 check "the workflow pins every action to a full commit" bash -c "! grep -E '^\s*-?\s*uses:' '$CAPDIR/project/.github/workflows/security-active.yml' | grep -vE '@[0-9a-f]{40}\s*\$'"
 check "the workflow reads only and keeps no git credentials" bash -c "f='$CAPDIR/project/.github/workflows/security-active.yml'; grep -q '^  contents: read' \"\$f\" && [ \$(grep -c 'persist-credentials: false' \"\$f\") = \$(grep -c 'actions/checkout@' \"\$f\") ]"
-check "the workflow scans only with a [ci] table" grep -q "grep -q '^\\\\\[ci\\\\\]' docs/plan/scope.toml" "$CAPDIR/project/.github/workflows/security-active.yml"
+check "the workflow scans only with a [ci] table, read as TOML" grep -q '"ci" in tomllib.load' "$CAPDIR/project/.github/workflows/security-active.yml"
 check "the ZAP image is pinned by digest" grep -qE 'zap_image="ghcr.io/zaproxy/zaproxy:[0-9.]+@sha256:[0-9a-f]{64}"' "$AS/run.sh"
 
 M="$ROOT/plugins/.claude-plugin/marketplace.json"
