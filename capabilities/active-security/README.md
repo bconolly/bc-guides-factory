@@ -8,19 +8,20 @@ capabilities/cap.sh status active-security --project ../app
 capabilities/cap.sh uninstall active-security --project ../app
 ```
 
-`install` copies the files under `project/` into the project:
+`install` copies the files under `project/` and `seed/` into the project:
 
 | File | What it does |
 |---|---|
 | `.github/active-security/scope.py` | Checks `docs/plan/scope.toml` and prints it as JSON |
 | `.github/active-security/sandbox.sh` | Runs a command in sandbox-runtime (`srt`), allowed only the scope's hosts (`net`) or nothing (`offline`) |
 | `.github/active-security/run.sh` | Runs the tools and collects their results |
+| `.github/active-security/setup-ci.sh` | Installs the sandbox and tools on Ubuntu CI. It holds every pinned version. The factory's own e2e job uses it too |
 | `.github/active-security/findings.py` | Writes `active-findings.json` and `summary.md`, and decides what blocks |
 | `.github/workflows/security-active.yml` | Fuzz smoke run, and DAST against a local build when the scope has `[ci]` |
-| `docs/plan/scope.toml` | An expired placeholder scope. Nothing runs until the owner fills it in |
+| `docs/plan/scope.toml` (from `seed/`) | An expired placeholder scope. Nothing runs until the owner fills it in |
 | `docs/active-security.md` | How to use it |
 
-It never replaces a file you have changed (unless you pass `-- --force`), and never replaces `docs/plan/scope.toml`. `uninstall` removes only the files that are unchanged.
+It never replaces a file you have changed (unless you pass `-- --force`), and never replaces a `seed/` file such as `docs/plan/scope.toml`. `uninstall` removes only the files that are unchanged.
 
 The Claude Code skills that drive it are a plugin in `plugins/armature-active-security/`. Install it with:
 

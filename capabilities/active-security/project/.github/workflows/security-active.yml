@@ -27,20 +27,9 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No fuzz/Cargo.toml, so there is nothing to fuzz." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Sandbox
+      - name: Sandbox and fuzz tools
         if: steps.has.outputs.run == 'true'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq bubblewrap socat
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          npm install -g @anthropic-ai/sandbox-runtime@0.0.83
-      - name: Fuzz tools
-        if: steps.has.outputs.run == 'true'
-        run: |
-          rustup toolchain install nightly --profile minimal
-          cargo install cargo-fuzz@0.13.2 --locked
+        run: bash .github/active-security/setup-ci.sh sandbox fuzz
       - name: Fuzz smoke run
         if: steps.has.outputs.run == 'true'
         run: bash .github/active-security/run.sh --tools fuzz --fuzz-seconds 60 --out target/active-security/fuzz
@@ -60,30 +49,16 @@ jobs:
           persist-credentials: false
       - id: has
         run: |
-          if [ -f docs/plan/scope.toml ] && grep -q '^\[ci\]' docs/plan/scope.toml; then
+          if [ -f docs/plan/scope.toml ] && python3 -c 'import sys, tomllib; sys.exit(0 if "ci" in tomllib.load(open(sys.argv[1], "rb")) else 1)' docs/plan/scope.toml; then
+            python3 .github/active-security/scope.py check docs/plan/scope.toml > /dev/null
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "docs/plan/scope.toml has no [ci] table, so no scan runs in CI." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Check the scope
+      - name: Sandbox and scanners
         if: steps.has.outputs.run == 'true'
-        run: python3 .github/active-security/scope.py check docs/plan/scope.toml > /dev/null
-      - name: Sandbox
-        if: steps.has.outputs.run == 'true'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq bubblewrap socat
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          npm install -g @anthropic-ai/sandbox-runtime@0.0.83
-      - name: Scanners
-        if: steps.has.outputs.run == 'true'
-        run: |
-          pipx install schemathesis==4.35.3
-          go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@v3.11.1
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+        run: bash .github/active-security/setup-ci.sh sandbox scanners
       - name: Scan
         if: steps.has.outputs.run == 'true'
         run: bash .github/active-security/run.sh --ci --out target/active-security/dast

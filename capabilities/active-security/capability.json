@@ -38,6 +38,7 @@
       ".github/active-security/run.sh",
       ".github/active-security/sandbox.sh",
       ".github/active-security/scope.py",
+      ".github/active-security/setup-ci.sh",
       ".github/workflows/security-active.yml",
       "docs/active-security.md",
       "docs/plan/scope.toml"

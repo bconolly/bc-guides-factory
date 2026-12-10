@@ -71,6 +71,9 @@ check "offline mode cannot reach the target" bash -c "[ \"\$(bash '$SB' offline 
 check "the sandbox cannot read ~/.ssh" bash -c "! bash '$SB' offline '$P' -- cat '$HOME/.ssh/id_canary' 2>/dev/null | grep -q canary"
 check "the sandbox cannot write to .github" bash -c "bash '$SB' offline '$P' -- touch '$P/.github/probe' 2>/dev/null; [ ! -e '$P/.github/probe' ]"
 check "the sandbox cannot change the scope" bash -c "bash '$SB' offline '$P' -- bash -c 'echo x >> \"$P/docs/plan/scope.toml\"' 2>/dev/null; ! grep -qx x '$P/docs/plan/scope.toml'"
+echo 'authorised_by = "x"' > "$W/other-scope.toml"
+check "the sandbox cannot change a scope passed with --protect" bash -c "bash '$SB' --protect '$W/other-scope.toml' offline '$P' -- bash -c 'echo x >> \"$W/other-scope.toml\"' 2>/dev/null; ! grep -qx x '$W/other-scope.toml'"
+check "tools get a throwaway HOME" bash -c "[ \"\$(bash '$SB' offline '$P' -- bash -c 'echo \$HOME' 2>/dev/null)\" != '$HOME' ]"
 check "the sandbox can write to the work folder" bash -c "bash '$SB' offline '$P' -- touch '$P/probe' 2>/dev/null; [ -e '$P/probe' ]"
 kill "$app_pid" 2>/dev/null
 

@@ -27,7 +27,6 @@ ZAP_KEYS = {"active_scan"}
 CI_KEYS = {"start", "ready_url", "targets", "tools"}
 TOOLS = {"schemathesis", "nuclei", "zap"}
 STAGING_SUFFIXES = (".pages.dev", ".workers.dev")
-LOOPBACK_NAMES = {"localhost"}
 
 
 class Refused(Exception):
@@ -57,7 +56,7 @@ def unknown(table, allowed, where):
 
 
 def is_loopback(host):
-    if host in LOOPBACK_NAMES:
+    if host == "localhost":
         return True
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -77,16 +76,19 @@ def under(host, parent):
     return host == parent or host.endswith("." + parent)
 
 
-def check_target(raw, production, seen):
+def whole(value, low, high, field):
+    if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+        raise Refused(f"{field} must be a whole number from {low} to {high}")
+    return value
+
+
+def check_target(raw, production):
     if not isinstance(raw, dict):
         raise Refused("each [[targets]] entry must be a table")
     unknown(raw, TARGET_KEYS, "[[targets]]")
     name = raw.get("name")
     if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", name):
         raise Refused("target name must be lower case letters, digits and hyphens")
-    if name in seen:
-        raise Refused(f"target name {name} is listed twice")
-    seen.add(name)
     url = raw.get("url")
     if not isinstance(url, str):
         raise Refused(f"target {name} needs a url")
@@ -119,8 +121,6 @@ def check_target(raw, production, seen):
     return {
         "name": name,
         "url": url.rstrip("/"),
-        "host": host,
-        "port": port,
         "kind": kind,
         "allow": f"{allow_host}:{port}",
         "openapi": openapi,
@@ -151,17 +151,16 @@ def check(data):
     if not isinstance(limits, dict):
         raise Refused("[limits] is required")
     unknown(limits, LIMIT_KEYS, "[limits]")
-    rps = limits.get("requests_per_second")
-    minutes = limits.get("max_minutes")
-    if not isinstance(rps, int) or isinstance(rps, bool) or not 1 <= rps <= 50:
-        raise Refused("limits.requests_per_second must be a whole number from 1 to 50")
-    if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= 120:
-        raise Refused("limits.max_minutes must be a whole number from 1 to 120")
+    rps = whole(limits.get("requests_per_second"), 1, 50, "limits.requests_per_second")
+    minutes = whole(limits.get("max_minutes"), 1, 120, "limits.max_minutes")
     raw_targets = data.get("targets")
     if not isinstance(raw_targets, list) or not raw_targets:
         raise Refused("at least one [[targets]] entry is required")
-    seen = set()
-    targets = [check_target(t, production, seen) for t in raw_targets]
+    targets = [check_target(t, production) for t in raw_targets]
+    names = [t["name"] for t in targets]
+    for name in names:
+        if names.count(name) > 1:
+            raise Refused(f"target name {name} is listed twice")
     zap = data.get("zap", {})
     if not isinstance(zap, dict):
         raise Refused("[zap] must be a table")

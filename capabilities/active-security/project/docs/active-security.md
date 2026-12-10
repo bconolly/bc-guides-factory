@@ -31,19 +31,19 @@ bash .github/active-security/run.sh --tools fuzz --fuzz-seconds 600
 bash .github/active-security/run.sh --tools zap --target preview
 ```
 
-Needs bash 4 or later, Python 3.11 or later, and jq. Install only the tools you use:
+Needs bash 4 or later, Python 3.11 or later, and jq. Install only the tools you use. The pinned versions and the exact install commands are in `.github/active-security/setup-ci.sh`, which CI runs (`setup-ci.sh sandbox scanners fuzz`, on Ubuntu):
 
-| Tool | Install |
+| Tool | Notes |
 |---|---|
-| Sandbox | `npm i -g @anthropic-ai/sandbox-runtime@0.0.83`, plus `bubblewrap` and `socat` on Linux. macOS uses its built-in `sandbox-exec`. Windows: use WSL |
-| Schemathesis | `pipx install schemathesis==4.35.3` |
-| Nuclei | `go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@v3.11.1` |
+| Sandbox | sandbox-runtime (npm), plus `bubblewrap` and `socat` on Linux. macOS uses its built-in `sandbox-exec`. Windows: use WSL |
+| Schemathesis | pipx |
+| Nuclei | `go install`. Templates are updated outside the sandbox before each run, unless `--no-template-update` |
 | ZAP | Docker. The image is pinned by digest in `run.sh` |
-| cargo-fuzz | `rustup toolchain install nightly` and `cargo install cargo-fuzz@0.13.2 --locked` |
+| cargo-fuzz | Needs the nightly toolchain |
 
 ## The sandbox
 
-Schemathesis, Nuclei and cargo-fuzz run inside sandbox-runtime (`srt`). In network mode the only hosts it can reach are the selected targets' host and port. In offline mode, used for fuzzing, it can reach nothing. Either way it cannot read common credential files (`~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.claude` and others), and it cannot write to `.git`, `.github` or the scope file.
+Schemathesis, Nuclei and cargo-fuzz run inside sandbox-runtime (`srt`). In network mode the only hosts it can reach are the selected targets' host and port. In offline mode, used for fuzzing, it can reach nothing. Either way it cannot read common credential files (`~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.claude` and others), and it cannot write to `.git`, `.github` or the scope file in use. Tools get a throwaway `HOME`, so nothing they write persists outside the project and the results folder.
 
 If the sandbox is missing the run stops. `ARMATURE_SANDBOX=none` runs without it, prints a warning and records `sandbox: none` in the results.
 

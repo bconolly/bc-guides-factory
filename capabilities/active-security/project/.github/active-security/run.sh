@@ -31,7 +31,6 @@ while [ $# -gt 0 ]; do
     --ci) ci=1 ;;
     --no-template-update) update=0 ;;
     --confirmed) [ $# -ge 2 ] || usage; [ -f "$2" ] || die "no findings file at $2"; confirmed+=(--confirmed "$2"); shift ;;
-    -h|--help) usage ;;
     *) usage ;;
   esac
   shift
@@ -44,34 +43,34 @@ out="${out:-$root/target/active-security/$(date +%Y%m%d-%H%M%S)}"
 mkdir -p "$out"
 out="$(cd "$out" && pwd -P)"
 : > "$out/run.tsv"
-export ARMATURE_SANDBOX_WRITE="$out${ARMATURE_SANDBOX_WRITE:+:$ARMATURE_SANDBOX_WRITE}"
 
-record() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" >> "$out/run.tsv"; }
-
-net_tools_wanted() { case ",$tools," in *,schemathesis,*|*,nuclei,*|*,zap,*) return 0 ;; esac; return 1; }
+record() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "$out/run.tsv"; }
 
 if [ -z "$tools" ] && [ "$ci" = 0 ]; then
   tools="schemathesis,nuclei"
   [ -f "$root/fuzz/Cargo.toml" ] && tools="$tools,fuzz"
 fi
 
-if [ "$ci" = 1 ] || net_tools_wanted; then
+case ",$tools," in *,schemathesis,*|*,nuclei,*|*,zap,*) net=1 ;; *) net=0 ;; esac
+if [ "$ci" = 1 ] || [ "$net" = 1 ]; then
   python3 "$here/scope.py" check "$scope" > "$out/scope.json" || die "the scope was refused, so no active scan runs"
+  scope="$(cd "$(dirname "$scope")" && pwd -P)/$(basename "$scope")"
 fi
 if [ "$ci" = 1 ]; then
   jq -e '.ci' "$out/scope.json" >/dev/null || die "--ci needs a [ci] table in the scope"
   [ -n "$tools" ] || tools="$(jq -r '.ci.tools | join(",")' "$out/scope.json")"
-  if [ ${#only[@]} -eq 0 ]; then mapfile -t only < <(jq -r '.ci.targets[]' "$out/scope.json"); fi
-  for n in "${only[@]}"; do
-    jq -e --arg n "$n" '.ci.targets | index($n)' "$out/scope.json" >/dev/null || die "--ci only scans the targets listed in ci.targets, not $n"
-  done
+  if [ ${#only[@]} -eq 0 ]; then
+    mapfile -t only < <(jq -r '.ci.targets[]' "$out/scope.json")
+  else
+    jq -e --argjson names "$(jq -n '$ARGS.positional' --args "${only[@]}")" '$names - .ci.targets == []' "$out/scope.json" >/dev/null \
+      || die "--ci only scans the targets listed in ci.targets"
+  fi
 fi
 
 IFS=',' read -r -a tool_list <<< "$tools"
 for t in "${tool_list[@]}"; do
   case "$t" in
-    schemathesis) command -v schemathesis >/dev/null 2>&1 || die "schemathesis not found. pipx install schemathesis==4.35.3" ;;
-    nuclei) command -v nuclei >/dev/null 2>&1 || die "nuclei not found. go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@v3.11.1" ;;
+    schemathesis|nuclei) command -v "$t" >/dev/null 2>&1 || die "$t not found. Install it (pinned version in .github/active-security/setup-ci.sh)" ;;
     zap) command -v docker >/dev/null 2>&1 || die "zap runs in Docker, and docker was not found" ;;
     fuzz) command -v cargo >/dev/null 2>&1 || die "cargo not found" ;;
     *) die "unknown tool: $t" ;;
@@ -79,15 +78,13 @@ for t in "${tool_list[@]}"; do
 done
 
 if [ -f "$out/scope.json" ]; then
-  for n in "${only[@]+"${only[@]}"}"; do
-    jq -e --arg n "$n" 'any(.targets[]; .name == $n)' "$out/scope.json" >/dev/null || die "target $n is not in the scope"
-  done
-  names="$(printf '%s\n' "${only[@]+"${only[@]}"}" | jq -R 'select(length > 0)' | jq -s .)"
-  jq --argjson names "$names" 'if ($names | length) > 0 then .targets |= map(select(.name as $n | $names | index($n))) else . end' \
-    "$out/scope.json" > "$out/scope.selected.json"
-  [ "$(jq '.targets | length' "$out/scope.selected.json")" -gt 0 ] || die "no targets selected"
-  rps="$(jq -r '.requests_per_second' "$out/scope.json")"
-  minutes="$(jq -r '.max_minutes' "$out/scope.json")"
+  jq --argjson names "$(jq -n '$ARGS.positional' --args "${only[@]+"${only[@]}"}")" '
+    ($names - [.targets[].name]) as $unknown
+    | if ($unknown | length) > 0 then error("target not in the scope: \($unknown | join(", "))") else . end
+    | if ($names | length) > 0 then .targets |= map(select(.name as $n | $names | index($n))) else . end
+  ' "$out/scope.json" > "$out/scope.selected.json" 2> "$out/select.err" \
+    || die "$(sed 's/^jq: error ([^)]*): //' "$out/select.err")"
+  IFS=$'\t' read -r rps minutes zap_active < <(jq -r '[.requests_per_second, .max_minutes, .zap_active_scan] | @tsv' "$out/scope.json")
 fi
 
 sandbox_kind="${ARMATURE_SANDBOX:-srt}"
@@ -103,8 +100,24 @@ limit() {
   else say "no timeout command found, so the time limit is not enforced"; "$@"; fi
 }
 
+sandboxed() {
+  local mode="$1" secs="$2"; shift 2
+  local args=(--write "$out")
+  [ -n "${scope:-}" ] && args+=(--protect "$scope")
+  if [ "$mode" = net ]; then args+=(net "$out/scope.selected.json"); else args+=(offline); fi
+  limit "$secs" bash "$here/sandbox.sh" "${args[@]}" "$root" -- "$@"
+}
+
+attempt() {
+  local tool="$1" target="$2" report="$3"; shift 3
+  local rc=0
+  say "$tool -> $target"
+  "$@" > "$out/$tool-$target.log" 2>&1 || rc=$?
+  record "$tool" "$target" "$rc" "$report" "$tool-$target.log" ""
+}
+
 app_pid=""
-stop_app() { if [ -n "$app_pid" ]; then kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true; fi; }
+stop_app() { if [ -n "$app_pid" ]; then kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true; app_pid=""; fi; }
 trap stop_app EXIT
 if [ "$ci" = 1 ]; then
   mapfile -t start < <(jq -r '.ci.start[]' "$out/scope.json")
@@ -121,54 +134,36 @@ if [ "$ci" = 1 ]; then
   [ "$ok" = 1 ] || { tail -20 "$out/app.log" >&2; die "the app did not become ready at $ready"; }
 fi
 
-targets() { jq -c '.targets[]' "$out/scope.selected.json"; }
+targets() { jq -r '.targets[] | [.name, .url, (.openapi // ""), .kind] | @tsv' "$out/scope.selected.json"; }
 
 run_schemathesis() {
-  local t name url spec rc
-  while IFS= read -r t; do
-    name="$(jq -r '.name' <<< "$t")"; url="$(jq -r '.url' <<< "$t")"; spec="$(jq -r '.openapi // empty' <<< "$t")"
-    if [ -z "$spec" ]; then record schemathesis "$name" skipped 0 srt "no openapi in the scope"; continue; fi
+  local name url spec kind
+  while IFS=$'\t' read -r name url spec kind; do
+    if [ -z "$spec" ]; then record schemathesis "$name" skip "" "" "no openapi in the scope"; continue; fi
     case "$spec" in http://*|https://*) ;; *) spec="$root/$spec" ;; esac
-    say "schemathesis -> $name"
-    set +e
-    limit $((minutes * 60 + 60)) bash "$here/sandbox.sh" net "$out/scope.selected.json" "$root" -- \
+    attempt schemathesis "$name" "schemathesis-$name.json" sandboxed net $((minutes * 60 + 60)) \
       schemathesis run "$spec" --url "$url" --checks all --rate-limit "${rps}/s" --max-time $((minutes * 60)) \
-      --report json --report-json-path "$out/schemathesis-$name.json" > "$out/schemathesis-$name.log" 2>&1
-    rc=$?
-    set -e
-    if [ -f "$out/schemathesis-$name.json" ] && [ "$rc" -le 1 ]; then record schemathesis "$name" ok "$rc" "$sandbox_kind" ""
-    else record schemathesis "$name" error "$rc" "$sandbox_kind" "see schemathesis-$name.log"; fi
+      --report json --report-json-path "$out/schemathesis-$name.json"
   done < <(targets)
 }
 
 run_nuclei() {
-  local t name url rc extra=()
+  local name url spec kind templates=()
   if [ "$update" = 1 ]; then nuclei -duc -silent -update-templates >/dev/null 2>&1 || say "nuclei template update failed; using the templates already present"; fi
-  [ -n "${ARMATURE_NUCLEI_TEMPLATES:-}" ] && extra=(-t "$ARMATURE_NUCLEI_TEMPLATES")
-  mkdir -p "$HOME/.config/nuclei" "$HOME/.cache/nuclei" "$HOME/.pdcp"
-  while IFS= read -r t; do
-    name="$(jq -r '.name' <<< "$t")"; url="$(jq -r '.url' <<< "$t")"
-    say "nuclei -> $name"
-    set +e
-    ARMATURE_SANDBOX_WRITE="$ARMATURE_SANDBOX_WRITE:$HOME/.config/nuclei:$HOME/.cache/nuclei:$HOME/.pdcp" \
-    limit $((minutes * 60 + 60)) bash "$here/sandbox.sh" net "$out/scope.selected.json" "$root" -- \
+  if [ -n "${ARMATURE_NUCLEI_TEMPLATES:-}" ]; then templates=(-t "$ARMATURE_NUCLEI_TEMPLATES")
+  elif [ -d "$HOME/nuclei-templates" ]; then templates=(-t "$HOME/nuclei-templates"); fi
+  while IFS=$'\t' read -r name url spec kind; do
+    attempt nuclei "$name" "nuclei-$name.jsonl" sandboxed net $((minutes * 60 + 60)) \
       bash -c 'if [ -n "${HTTP_PROXY:-}" ]; then exec nuclei -proxy "$HTTP_PROXY" "$@"; else exec nuclei "$@"; fi' nuclei \
       -u "$url" -duc -ni -silent -rl "$rps" -timeout 10 -etags dos,intrusive,fuzz,oast \
-      -jsonl -omit-raw -o "$out/nuclei-$name.jsonl" "${extra[@]+"${extra[@]}"}" > "$out/nuclei-$name.log" 2>&1
-    rc=$?
-    set -e
-    touch "$out/nuclei-$name.jsonl"
-    if [ "$rc" = 0 ]; then record nuclei "$name" ok 0 "$sandbox_kind" ""
-    else record nuclei "$name" error "$rc" "$sandbox_kind" "see nuclei-$name.log"; fi
+      -jsonl -omit-raw -o "$out/nuclei-$name.jsonl" "${templates[@]+"${templates[@]}"}"
   done < <(targets)
 }
 
 run_zap() {
-  local t name url kind script rc net=()
-  script=zap-baseline.py
-  [ "$(jq -r '.zap_active_scan' "$out/scope.json")" = true ] && script=zap-full-scan.py
-  while IFS= read -r t; do
-    name="$(jq -r '.name' <<< "$t")"; url="$(jq -r '.url' <<< "$t")"; kind="$(jq -r '.kind' <<< "$t")"
+  local name url spec kind script=zap-baseline.py net
+  [ "$zap_active" = true ] && script=zap-full-scan.py
+  while IFS=$'\t' read -r name url spec kind; do
     net=()
     if [ "$kind" = loopback ]; then
       if [ "$(uname -s)" = Linux ]; then net=(--network host)
@@ -176,43 +171,32 @@ run_zap() {
     fi
     mkdir -p "$out/zap-$name"
     chmod 777 "$out/zap-$name"
-    say "zap ($script) -> $name"
-    set +e
-    limit $((minutes * 60 + 300)) docker run --rm "${net[@]+"${net[@]}"}" -v "$out/zap-$name:/zap/wrk:rw" "$zap_image" \
-      "$script" -t "$url" -J zap.json -m "$minutes" -I > "$out/zap-$name.log" 2>&1
-    rc=$?
-    set -e
-    if [ -f "$out/zap-$name/zap.json" ] && [ "$rc" -le 2 ]; then
-      cp "$out/zap-$name/zap.json" "$out/zap-$name.json"; record zap "$name" ok "$rc" docker ""
-    else record zap "$name" error "$rc" docker "see zap-$name.log"; fi
+    attempt zap "$name" "zap-$name/zap.json" limit $((minutes * 60 + 300)) \
+      docker run --rm "${net[@]+"${net[@]}"}" -v "$out/zap-$name:/zap/wrk:rw" "$zap_image" \
+      "$script" -t "$url" -J zap.json -m "$minutes" -I
   done < <(targets)
 }
 
 run_fuzz() {
-  local manifest="$root/fuzz/Cargo.toml" ft rc
-  if [ ! -f "$manifest" ]; then record fuzz - skipped 0 "$sandbox_kind" "no fuzz/Cargo.toml"; return; fi
-  command -v cargo-fuzz >/dev/null 2>&1 || die "cargo-fuzz not found. cargo install cargo-fuzz@0.13.2 --locked"
+  local manifest="$root/fuzz/Cargo.toml" ft
+  if [ ! -f "$manifest" ]; then record fuzz - skip "" "" "no fuzz/Cargo.toml"; return; fi
+  command -v cargo-fuzz >/dev/null 2>&1 || die "cargo-fuzz not found. Install it (pinned version in .github/active-security/setup-ci.sh)"
   cargo fetch --manifest-path "$manifest" >/dev/null
   mapfile -t fuzz_targets < <(cd "$root" && cargo +nightly fuzz list)
-  [ ${#fuzz_targets[@]} -gt 0 ] || { record fuzz - skipped 0 "$sandbox_kind" "no fuzz targets"; return; }
+  [ ${#fuzz_targets[@]} -gt 0 ] || { record fuzz - skip "" "" "no fuzz targets"; return; }
   for ft in "${fuzz_targets[@]}"; do
-    say "cargo fuzz -> $ft ($fuzz_seconds s, offline)"
-    set +e
-    (cd "$root" && limit $((fuzz_seconds + 600)) bash "$here/sandbox.sh" offline "$root" -- \
-      env CARGO_NET_OFFLINE=true cargo +nightly fuzz run "$ft" -- -max_total_time="$fuzz_seconds") > "$out/fuzz-$ft.log" 2>&1
-    rc=$?
-    set -e
+    attempt fuzz "$ft" "" sandboxed offline $((fuzz_seconds + 600)) \
+      env CARGO_NET_OFFLINE=true cargo +nightly fuzz run "$ft" -- -max_total_time="$fuzz_seconds"
     if [ -d "$root/fuzz/artifacts/$ft" ]; then mkdir -p "$out/fuzz-artifacts"; cp -R "$root/fuzz/artifacts/$ft" "$out/fuzz-artifacts/"; fi
-    record fuzz "$ft" done "$rc" "$sandbox_kind" "fuzz-$ft.log"
   done
 }
 
+caller="$PWD"
+cd "$root"
 for t in "${tool_list[@]}"; do "run_$t"; done
+cd "$caller"
 stop_app
-app_pid=""
-set +e
-python3 "$here/findings.py" "$out" "${confirmed[@]+"${confirmed[@]}"}"
-rc=$?
-set -e
+rc=0
+python3 "$here/findings.py" "$out" "${confirmed[@]+"${confirmed[@]}"}" || rc=$?
 say "results in $out"
 exit "$rc"
