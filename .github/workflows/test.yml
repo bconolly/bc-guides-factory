@@ -25,6 +25,7 @@ jobs:
       - run: bash tests/security_checks_test.sh
       - run: bash tests/rag_install_test.sh
       - run: bash tests/capabilities_test.sh
+      - run: bash tests/active_security_test.sh
       - run: bash tests/comment_ratchet_test.sh
       - run: bash scripts/comment-ratchet.sh
       - run: bash tests/autonomous_test.sh
@@ -36,6 +37,27 @@ jobs:
       - run: bash tests/benchmark_bookkeeping_test.sh
       - run: bash tests/benchmark_pilot_test.sh
       - run: bash tests/benchmark_guide_test.sh
+  active-security-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Sandbox and scanners, as the project workflow installs them
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap socat
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          npm install -g @anthropic-ai/sandbox-runtime@0.0.83
+          pipx install schemathesis==4.35.3
+          go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@v3.11.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - run: bash tests/active_security_e2e_test.sh
+        env:
+          ARMATURE_E2E_REQUIRED: "1"
   rag-python:
     runs-on: ubuntu-latest
     timeout-minutes: 10
