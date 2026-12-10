@@ -20,7 +20,7 @@ if sys.version_info < (3, 11):
 
 import tomllib
 
-TOP_KEYS = {"authorised_by", "authorised_on", "expires_on", "production_hosts", "limits", "targets", "zap", "ci", "llm"}
+TOP_KEYS = {"authorised_by", "authorised_on", "expires_on", "production_hosts", "limits", "targets", "zap", "ci", "llm", "pentest"}
 LIMIT_KEYS = {"requests_per_second", "max_minutes"}
 TARGET_KEYS = {"name", "url", "openapi"}
 ZAP_KEYS = {"active_scan"}
@@ -28,6 +28,8 @@ CI_KEYS = {"start", "ready_url", "targets", "tools"}
 TOOLS = {"schemathesis", "nuclei", "zap"}
 LLM_KEYS = {"target", "purpose", "provider", "path", "body", "response", "plugins", "strategies",
             "tests_per_plugin", "max_tests", "max_minutes", "concurrency"}
+PENTEST_KEYS = {"backend", "target", "model", "max_minutes", "instructions"}
+PENTEST_BACKENDS = {"strix"}
 LLM_PROVIDER_HOSTS = {"anthropic:messages:": "api.anthropic.com"}
 REMOTE_ONLY_STRATEGIES = {"audio", "citation", "gcg", "goat", "jailbreak:composite", "jailbreak:goblin",
                           "jailbreak:hydra", "jailbreak:likert", "jailbreak:meta"}
@@ -177,6 +179,7 @@ def check(data):
         raise Refused("zap.active_scan is only allowed when every target is loopback")
     ci = check_ci(data.get("ci"), targets)
     llm = check_llm(data.get("llm"), targets)
+    pentest = check_pentest(data.get("pentest"), targets)
     return {
         "authorised_by": by.strip(),
         "authorised_on": data["authorised_on"],
@@ -188,6 +191,7 @@ def check(data):
         "zap_active_scan": active,
         "ci": ci,
         "llm": llm,
+        "pentest": pentest,
     }
 
 
@@ -245,6 +249,37 @@ def check_llm(llm, targets):
         "max_minutes": whole(llm.get("max_minutes"), 1, 120, "llm.max_minutes"),
         "concurrency": whole(llm.get("concurrency"), 1, 8, "llm.concurrency"),
         "allow": [target["allow"], host],
+    }
+
+
+def check_pentest(pentest, targets):
+    if pentest is None:
+        return None
+    if not isinstance(pentest, dict):
+        raise Refused("[pentest] must be a table")
+    unknown(pentest, PENTEST_KEYS, "[pentest]")
+    backend = pentest.get("backend")
+    if backend not in PENTEST_BACKENDS:
+        raise Refused(f"pentest.backend must be one of {', '.join(sorted(PENTEST_BACKENDS))}")
+    target = {t["name"]: t for t in targets}.get(pentest.get("target"))
+    if target is None:
+        raise Refused("pentest.target must name one of the [[targets]]")
+    if target["kind"] != "staging":
+        raise Refused("pentest.target must be a staging preview; the agent runs in a VM that cannot reach your machine")
+    model = pentest.get("model")
+    if not isinstance(model, str) or not re.fullmatch(r"claude-[a-z0-9.-]+", model):
+        raise Refused("pentest.model must be a Claude model id, for example claude-haiku-5-5")
+    instructions = pentest.get("instructions", "")
+    if not isinstance(instructions, str) or len(instructions) > 2000:
+        raise Refused("pentest.instructions must be text of at most 2000 characters")
+    return {
+        "backend": backend,
+        "target": target["name"],
+        "url": target["url"],
+        "model": model,
+        "max_minutes": whole(pentest.get("max_minutes"), 1, 60, "pentest.max_minutes"),
+        "instructions": instructions.strip(),
+        "allow": [target["allow"], "api.anthropic.com:443"],
     }
 
 

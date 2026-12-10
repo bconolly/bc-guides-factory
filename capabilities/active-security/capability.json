@@ -35,6 +35,7 @@
     "reviewer_tools": [],
     "project_files": [
       ".github/active-security/findings.py",
+      ".github/active-security/pentest/egress_proxy.py",
       ".github/active-security/run.sh",
       ".github/active-security/sandbox.sh",
       ".github/active-security/scope.py",
