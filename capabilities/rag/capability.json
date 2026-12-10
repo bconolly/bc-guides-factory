@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "name": "rag",
+  "version": "0.1.0",
+  "description": "Local library of vetted Rust and React snippets, searchable through the snippets MCP server.",
+  "scope": "local",
+  "requires": ["bash", "docker", "uv", "curl", "claude"],
+  "commands": {
+    "install": ["install.sh", "install", "--project", "{project}"],
+    "status": ["install.sh", "status", "--project", "{project}"],
+    "uninstall": ["install.sh", "uninstall", "--project", "{project}"]
+  },
+  "provides": {
+    "mcp_servers": ["snippets"],
+    "reviewer_tools": ["mcp__snippets__search_snippets", "mcp__snippets__get_snippet"],
+    "project_files": []
+  },
+  "docs": "README.md"
+}

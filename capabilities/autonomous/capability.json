@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "autonomous",
+  "version": "0.1.0",
+  "description": "Runner for one unattended build-slice run between the two owner gates. Nothing is installed into a project.",
+  "scope": "none",
+  "requires": ["bash", "git", "jq", "claude"],
+  "commands": {
+    "run": ["run.sh"]
+  },
+  "provides": {
+    "mcp_servers": [],
+    "reviewer_tools": [],
+    "project_files": []
+  },
+  "docs": "README.md"
+}
