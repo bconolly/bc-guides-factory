@@ -1,0 +1,16 @@
+authorised_by = "CHANGE ME: the project owner's name"
+authorised_on = "01/01/2000"
+expires_on = "01/01/2000"
+production_hosts = ["example.com"]
+
+[limits]
+requests_per_second = 5
+max_minutes = 10
+
+[[targets]]
+name = "local"
+url = "http://127.0.0.1:8080"
+openapi = "http://127.0.0.1:8080/openapi.json"
+
+[zap]
+active_scan = false
