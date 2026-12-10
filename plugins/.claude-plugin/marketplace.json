@@ -8,6 +8,11 @@
       "name": "armature-active-security",
       "source": "./armature-active-security",
       "description": "Skills that run and triage the active-security capability's sandboxed scans."
+    },
+    {
+      "name": "armature-rag",
+      "source": "./armature-rag",
+      "description": "The snippets MCP server for the rag capability."
     }
   ],
   "metadata": {

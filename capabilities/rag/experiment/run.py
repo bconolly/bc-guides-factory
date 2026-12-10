@@ -68,7 +68,7 @@ def apply_arm(arm: str, run_id: str) -> tuple[list[str], Path | None]:
         resolved = RUNS / f"{run_id}.mcp-config.json"
         resolved.write_text(cfg)
         return ["--mcp-config", str(resolved), "--strict-mcp-config",
-                "--allowedTools", "mcp__snippets__search_snippets,mcp__snippets__get_snippet"], log
+                "--allowedTools", "mcp__plugin_armature-rag_snippets__search_snippets,mcp__plugin_armature-rag_snippets__get_snippet"], log
     if arm == "C":
         static = HERE / "arms/static_snippets.md"
         if not static.exists():

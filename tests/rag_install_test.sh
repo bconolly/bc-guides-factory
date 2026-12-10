@@ -9,14 +9,15 @@ check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+
 
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin" "$W/state"
-# Fake claude: records calls; `mcp get` succeeds only after `mcp add` and before `mcp remove`.
+# Fake claude: records calls; the plugin's server is found only after `plugin install` and before `plugin uninstall`.
 cat > "$W/bin/claude" <<STUB
 #!/usr/bin/env bash
 echo "\$PWD \$*" >> "$W/state/calls"
 case "\$1 \$2" in
-  "mcp add") touch "$W/state/registered" ;;
-  "mcp remove") rm -f "$W/state/registered" ;;
-  "mcp get") [ -f "$W/state/registered" ] ;;
+  "plugin install") touch "$W/state/registered" ;;
+  "plugin uninstall") rm -f "$W/state/registered" ;;
+  "mcp remove") rm -f "$W/state/old" ;;
+  "mcp get") case "\$3" in plugin:armature-rag:snippets) [ -f "$W/state/registered" ] ;; snippets) [ -f "$W/state/old" ] ;; *) exit 1 ;; esac ;;
 esac
 STUB
 printf '#!/usr/bin/env bash\nexit 1\n' > "$W/bin/uv"   # db_up finds no database
@@ -35,7 +36,7 @@ RAG_MENTION_OK='^(\.claude/agents/(code|security)-reviewer\.md|\.claude/skills/b
 no_rag_in_project() { ! find "$P1" -name '.mcp.json' -o -name '.env' | grep -q . && ! grep -rqiE 'capabilities/rag' "$P1" && ! (cd "$P1" && grep -rliE 'snippets' . | sed 's|^\./||' | grep -vE "$RAG_MENTION_OK" | grep -q .); }
 check "factory install.sh leaves RAG out of a project" no_rag_in_project
 check "factory install.sh does not mention the capability" bash -c "! grep -qi 'capabilities' '$ROOT/install.sh' '$ROOT/install.ps1'"
-check "template has no RAG files and names the snippets tools only in the two reviewers" bash -c "! grep -rqiE 'capabilities/rag' '$ROOT/template' --exclude-dir=security-audit && ! (cd '$ROOT/template' && grep -rliE 'mcp__snippets' . --exclude-dir=security-audit | sed 's|^\./||' | grep -vE '^\.claude/agents/(code|security)-reviewer\.md\$' | grep -q .)"
+check "template has no RAG files and names the snippets tools only in the two reviewers" bash -c "! grep -rqiE 'capabilities/rag' '$ROOT/template' --exclude-dir=security-audit && ! (cd '$ROOT/template' && grep -rliE 'mcp__plugin_armature-rag_snippets__' . --exclude-dir=security-audit | sed 's|^\./||' | grep -vE '^\.claude/agents/(code|security)-reviewer\.md\$' | grep -q .)"
 
 # 2. Status before install.
 P2="$W/p2"; mkdir -p "$P2"
@@ -47,21 +48,35 @@ check "status exits non-zero when not installed" bash -c "! bash '$RAG/install.s
 bash "$RAG/install.sh" --no-start --project "$P2" --source-repo "$ROOT" >"$W/out" 2>&1
 check "install exits 0" test $? -eq 0
 check "install writes .env with the source repo" grep -q "^RAG_SOURCE_REPO=$ROOT\$" "$RAG/.env"
-check "install registers in local scope for the project" grep -q "^$P2 mcp add snippets -s local" "$W/state/calls"
+check "install enables the armature-rag plugin in local scope for the project" grep -qx "$P2 plugin install armature-rag@armature --scope local" "$W/state/calls"
+check "  ...after adding the factory's plugins marketplace" grep -qx "$P2 plugin marketplace add $ROOT/plugins" "$W/state/calls"
 check "install writes nothing into the project" bash -c "[ -z \"\$(ls -A '$P2')\" ]"
 check "status says registered" bash -c "$(declare -f status); P2='$P2'; RAG='$RAG'; PATH='$PATH'; W='$W'; status | grep -q 'MCP server:  registered'"
 check "status exits 0 when installed" bash "$RAG/install.sh" status --project "$P2"
 
 # 4. Install twice registers once.
 bash "$RAG/install.sh" --no-start --project "$P2" >/dev/null 2>&1
-check "second install does not add again" test "$(grep -c 'mcp add' "$W/state/calls")" -eq 1
+check "second install does not add again" test "$(grep -c 'plugin install' "$W/state/calls")" -eq 1
 
 # 5. Uninstall --wipe removes the registration and .env.
 bash "$RAG/install.sh" uninstall --project "$P2" --wipe >/dev/null 2>&1
-check "uninstall removes the MCP server" grep -q "^$P2 mcp remove snippets -s local" "$W/state/calls"
+check "uninstall removes the plugin from the project" grep -qx "$P2 plugin uninstall armature-rag@armature --scope local" "$W/state/calls"
 check "uninstall --wipe removes .env" test ! -f "$RAG/.env"
 check "status exits non-zero after uninstall" bash -c "! bash '$RAG/install.sh' status --project '$P2' >/dev/null 2>&1"
 check "uninstall twice is harmless" bash "$RAG/install.sh" uninstall --project "$P2"
+
+P3="$W/p3"; mkdir -p "$P3"; touch "$W/state/old"
+bash "$RAG/install.sh" --no-start --project "$P3" >/dev/null 2>&1
+check "install removes an older direct snippets registration" bash -c "grep -qx '$P3 mcp remove snippets -s local' '$W/state/calls' && [ ! -e '$W/state/old' ]"
+bash "$RAG/install.sh" uninstall --project "$P3" >/dev/null 2>&1
+
+PL="$ROOT/plugins/armature-rag"
+check "the marketplace lists armature-rag from its folder" bash -c "jq -e '.plugins[] | select(.name == \"armature-rag\" and .source == \"./armature-rag\")' '$ROOT/plugins/.claude-plugin/marketplace.json' >/dev/null"
+check "the plugin's server runs the launcher inside the plugin" bash -c "jq -e '.mcpServers | keys == [\"snippets\"] and .snippets.command == \"\${CLAUDE_PLUGIN_ROOT}/bin/snippets-mcp\"' '$PL/.mcp.json' >/dev/null"
+check "the manifest's server and tool names are the plugin's names" bash -c "s=plugin_\$(jq -r .name '$PL/.claude-plugin/plugin.json')_\$(jq -r '.mcpServers | keys[0]' '$PL/.mcp.json'); jq -e --arg s \"\$s\" '.provides.mcp_servers == [\$s] and .provides.reviewer_tools == [\"mcp__\" + \$s + \"__search_snippets\", \"mcp__\" + \$s + \"__get_snippet\"]' '$RAG/capability.json' >/dev/null"
+mkdir -p "$W/serve"; printf '#!/usr/bin/env bash\necho "$PWD $*"\n' > "$W/serve/uv"; chmod +x "$W/serve/uv"
+check "the launcher starts this capability's server" bash -c "[ \"\$(env -u ARMATURE_RAG_DIR PATH='$W/serve:$PATH' '$PL/bin/snippets-mcp')\" = '$RAG run --quiet python -m rag.mcp_server' ]"
+check "ARMATURE_RAG_DIR pointing nowhere stops it, with nothing on stdout" bash -c "out=\$(ARMATURE_RAG_DIR='$W/none' '$PL/bin/snippets-mcp' 2>'$W/serve/err'); [ \$? = 1 ] && [ -z \"\$out\" ] && grep -q ARMATURE_RAG_DIR '$W/serve/err'"
 
 # 6. Refuses to run inside the capability folder, and rejects bad options.
 check "refuses --project inside the capability folder" bash -c "! bash '$RAG/install.sh' status --project '$RAG' >/dev/null 2>&1"

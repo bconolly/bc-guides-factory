@@ -27,7 +27,7 @@ case "$project" in /*) ;; *) project="$CALLER_PWD/$project" ;; esac
 project="$(cd "$project" && pwd)"
 [ "$project" != "$ROOT" ] || die "Run this for your project, not inside the capability folder. Use --project DIR."
 
-registered() { (cd "$project" && claude mcp get snippets >/dev/null 2>&1); }
+registered() { (cd "$project" && claude mcp get plugin:armature-rag:snippets >/dev/null 2>&1); }
 
 do_install() {
   need claude "Install Claude Code: https://docs.claude.com/en/docs/claude-code"
