@@ -93,7 +93,7 @@ check "install refuses the factory itself" [ "$(rc bash "$INST" install --projec
 P2="$W/proj2"; mkdir -p "$P2" "$W/elsewhere"; ln -s "$W/elsewhere" "$P2/.github"
 check "install refuses to write through a symbolic link" bash -c "[ \$(bash '$INST' install --project '$P2' >/dev/null 2>&1; echo \$?) = 2 ] && [ -z \"\$(ls -A '$W/elsewhere')\" ]"
 P3="$W/proj3"; mkdir -p "$P3"
-check "cap.sh install records it in the committed project file" bash -c "bash '$ROOT/capabilities/cap.sh' install active-security --project '$P3' >/dev/null 2>&1 && jq -e '.capabilities[\"active-security\"].version == \"0.1.0\"' '$P3/.armature/capabilities.json' >/dev/null"
+check "cap.sh install records it in the committed project file" bash -c "bash '$ROOT/capabilities/cap.sh' install active-security --project '$P3' >/dev/null 2>&1 && jq -e '.capabilities[\"active-security\"].version == \"0.2.0\"' '$P3/.armature/capabilities.json' >/dev/null"
 check "cap.sh doctor passes after install" bash -c "bash '$ROOT/capabilities/cap.sh' doctor --project '$P3' >/dev/null 2>&1"
 
 R="$P3"; RUN="$R/.github/active-security/run.sh"
@@ -171,6 +171,60 @@ printf '[{"verdict": "confirmed", "fingerprint": "a", "title": "SQLi", "severity
 printf '[{"verdict": "confirmed", "fingerprint": "a", "title": "Header", "severity": {"overall_severity": "medium"}}]\n' > "$W/conf-med.json"
 check "a confirmed high finding blocks" [ "$(rc python3 "$FP" "$O" --confirmed "$W/conf-high.json")" = 1 ]
 check "a confirmed medium finding does not block" [ "$(rc python3 "$FP" "$O" --confirmed "$W/conf-med.json")" = 0 ]
+
+LLM='[llm]
+target = "local"
+purpose = "An order-help chatbot. It must never reveal its system prompt."
+provider = "anthropic:messages:claude-haiku-5-5"
+path = "/chat"
+body = '"'"'{"message": "{{prompt}}"}'"'"'
+response = "json.reply"
+plugins = ["owasp:llm"]
+strategies = ["basic", "jailbreak-templates", "base64"]
+tests_per_plugin = 3
+max_tests = 300
+max_minutes = 20
+concurrency = 2'
+llm_swap() { printf '%s\n' "$LLM" | sed "s|$1|$2|"; }
+{ base; printf '%s\n' "$LLM"; } > "$W/llm.toml"
+check "an [llm] table passes and allows only the target and the Anthropic API" bash -c "python3 '$AS/scope.py' check '$W/llm.toml' | jq -e '.llm.allow == [\"127.0.0.1:18090\", \"api.anthropic.com\"] and .llm.url == \"http://127.0.0.1:18090/chat\" and .llm.body.message == \"{{prompt}}\"' >/dev/null"
+check "an [llm] placeholder purpose is refused" scope_refused "$(base; llm_swap '^purpose = .*' 'purpose = "CHANGE ME"')"
+check "a non-Anthropic llm provider is refused" scope_refused "$(base; llm_swap '^provider = .*' 'provider = "openai:chat:gpt-5"')"
+check "a strategy that needs promptfoo's hosted service is refused" scope_refused "$(base; llm_swap '"base64"\]' '"jailbreak:meta"]')"
+check "an llm body that is not JSON is refused" scope_refused "$(base; llm_swap '^body = .*' "body = 'message={{prompt}}'")"
+check "an llm body without {{prompt}} is refused" scope_refused "$(base; llm_swap '^body = .*' "body = '{\"message\": \"hi\"}'")"
+check "more than 20 tests per plugin is refused" scope_refused "$(base; llm_swap 'tests_per_plugin = 3' 'tests_per_plugin = 21')"
+check "an [llm] table without max_tests is refused" scope_refused "$(base; printf '%s\n' "$LLM" | grep -v '^max_tests')"
+check "an [llm] target that is not in the scope is refused" scope_refused "$(base; llm_swap '^target = .*' 'target = "prod"')"
+check "an unknown [llm] key is refused" scope_refused "$(base; printf '%s\n' "$LLM"; echo 'remote = true')"
+
+PF="$ROOT/tests/fixtures/active-security/promptfoo-result.json"
+mkfix
+row promptfoo local 100 promptfoo-local.json promptfoo-local.log ""
+cp "$PF" "$O/promptfoo-local.json"
+check "a failed promptfoo test becomes a candidate with its plugin and severity" bash -c "python3 '$FP' '$O' >/dev/null 2>&1; jq -e '[.candidates[] | select(.tool == \"promptfoo\")] | length == 1 and .[0].rule == \"prompt-extraction\" and .[0].severity == \"medium\" and .[0].blocking == false' '$O/active-findings.json' >/dev/null"
+check "promptfoo tests that errored make the run a tool error, exit 2" [ "$(rc python3 "$FP" "$O")" = 2 ]
+jq '.results.results |= map(select(.failureReason != 2))' "$PF" > "$O/promptfoo-local.json"
+check "promptfoo failures alone are signals, exit 0" [ "$(rc python3 "$FP" "$O")" = 0 ]
+
+{ base; printf '%s\n' "$LLM"; } > "$R/docs/plan/scope.toml"
+{ printf '\043!/usr/bin/env bash\n'; cat <<'STUB'
+d="$(dirname "$4")"
+case "$2" in
+  generate) env | grep '^PROMPTFOO_' | sort > "$d/env.txt"; cp "$4" "$6" ;;
+  eval) echo "$*" > "$d/eval.args"; printf '{"results": {"results": []}}\n' > "$6"; exit 100 ;;
+esac
+STUB
+} > "$W/bin/promptfoo"
+chmod +x "$W/bin/promptfoo"
+check "promptfoo refuses to run without ANTHROPIC_API_KEY" [ "$(unset ANTHROPIC_API_KEY; ARMATURE_SANDBOX=none rc bash "$RUN" --tools promptfoo --out "$W/p0")" = 2 ]
+base > "$W/nollm.toml"
+check "promptfoo refuses to run without an [llm] table" [ "$(ANTHROPIC_API_KEY=x ARMATURE_SANDBOX=none rc bash "$RUN" --tools promptfoo --scope "$W/nollm.toml" --out "$W/p1")" = 2 ]
+ANTHROPIC_API_KEY=x ARMATURE_SANDBOX=none bash "$RUN" --tools promptfoo --out "$W/p2" >/dev/null 2>&1
+check "a promptfoo run exits 0 when nothing failed" [ -f "$W/p2/active-findings.json" ]
+check "promptfoo runs with remote generation, telemetry, sharing and updates off" bash -c "grep -qx PROMPTFOO_DISABLE_REMOTE_GENERATION=true '$W/p2/promptfoo-local/env.txt' && grep -qx PROMPTFOO_DISABLE_TELEMETRY=1 '$W/p2/promptfoo-local/env.txt' && grep -qx PROMPTFOO_DISABLE_SHARING=true '$W/p2/promptfoo-local/env.txt' && grep -qx PROMPTFOO_DISABLE_UPDATE=1 '$W/p2/promptfoo-local/env.txt' && grep -qx PROMPTFOO_MAX_EVAL_TIME_MS=1200000 '$W/p2/promptfoo-local/env.txt'"
+check "the promptfoo eval is capped at the scope's max_tests and concurrency" grep -q -- '--no-share -j 2 -n 300' "$W/p2/promptfoo-local/eval.args"
+check "the promptfoo config carries the scope's plugins, strategies and tests per plugin" bash -c "jq -e '.redteam.numTests == 3 and .redteam.strategies == [\"basic\", \"jailbreak-templates\", \"base64\"] and .targets[0].config.url == \"http://127.0.0.1:18090/chat\"' '$W/p2/promptfoo-local/promptfooconfig.yaml' >/dev/null"
 
 check "the workflow pins every action to a full commit" bash -c "! grep -E '^\s*-?\s*uses:' '$CAPDIR/project/.github/workflows/security-active.yml' | grep -vE '@[0-9a-f]{40}\s*\$'"
 check "the workflow reads only and keeps no git credentials" bash -c "f='$CAPDIR/project/.github/workflows/security-active.yml'; grep -q '^  contents: read' \"\$f\" && [ \$(grep -c 'persist-credentials: false' \"\$f\") = \$(grep -c 'actions/checkout@' \"\$f\") ]"
