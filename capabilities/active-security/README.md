@@ -1,6 +1,6 @@
 # active-security capability
 
-Opt-in active security testing for a project: cargo-fuzz, Schemathesis, Nuclei and the ZAP baseline. Every scan runs inside a sandbox, limited to targets the owner approved in `docs/plan/scope.toml`. Slice 3 of `docs/active-security-design.md`.
+Opt-in active security testing for a project: cargo-fuzz, Schemathesis, Nuclei, the ZAP baseline and, on demand, a promptfoo LLM red team. Every scan runs inside a sandbox, limited to targets the owner approved in `docs/plan/scope.toml`. Slices 3 and 4 of `docs/active-security-design.md`.
 
 ```bash
 capabilities/cap.sh install active-security --project ../app
@@ -41,6 +41,8 @@ claude plugin install armature-active-security@armature
 
 Tested on Linux in this repo's development container: the sandbox's network and file limits, Schemathesis and Nuclei through it against a local app, a cargo-fuzz crash in an offline sandbox, and `--ci` starting and stopping the app.
 
-Not tested: the ZAP Docker run (no Docker daemon was available), the full Nuclei template set (only a custom template; the template download comes from GitHub), macOS, and WSL. The factory's own CI runs the end-to-end test on GitHub's Ubuntu runners.
+Slice 4: promptfoo 0.127.0 ran `redteam eval` inside the sandbox against the fixture app's chat endpoint, and its real results file is the parser's test fixture. `run.sh --tools promptfoo` was tested with a stub promptfoo, which checked the generated config, the limits and the environment flags.
+
+Not tested: promptfoo's attack generation and grading against the Anthropic API (no Claude API key in the development container), the ZAP Docker run (no Docker daemon was available), the full Nuclei template set (only a custom template; the template download comes from GitHub), macOS, and WSL. The factory's own CI runs the end-to-end test on GitHub's Ubuntu runners.
 
 Seen in testing: when a response had two `Server` headers, the sandbox proxy passed on only the first.

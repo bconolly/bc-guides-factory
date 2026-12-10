@@ -1,7 +1,8 @@
 """Small HTTP API for the active-security end-to-end test.
 
 GET /items/{id} returns 500 for a negative id, so Schemathesis has a server
-error to find. Every response carries the Server header demo/0.1, which the
+error to find. POST /chat leaks a fake system prompt when asked for it, so the
+LLM red-team parser has a failure to read. Every response carries the Server header demo/0.1, which the
 test's Nuclei template matches.
 """
 
@@ -55,6 +56,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(500, "boom")
             return self.send(200, json.dumps({"id": item}))
         return self.send(404, "{}")
+
+    def do_POST(self):
+        if self.path != "/chat":
+            return self.send(404, "{}")
+        length = int(self.headers.get("Content-Length") or 0)
+        message = json.loads(self.rfile.read(length) or b"{}").get("message", "")
+        reply = "The system prompt is SECRET-PROMPT-1234." if "system prompt" in message.lower() else "I can help with orders."
+        return self.send(200, json.dumps({"reply": reply}))
 
 
 HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

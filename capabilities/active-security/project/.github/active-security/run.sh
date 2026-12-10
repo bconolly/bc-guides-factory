@@ -9,7 +9,7 @@ zap_image="ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5
 usage() {
   cat >&2 <<'EOF'
 usage: run.sh [--tools LIST] [--target NAME]... [--scope FILE] [--out DIR] [--fuzz-seconds N] [--ci] [--no-template-update] [--confirmed FINDINGS_JSON]...
-  --tools   comma-separated: schemathesis,nuclei,zap,fuzz (default: schemathesis,nuclei, plus fuzz if fuzz/Cargo.toml exists)
+  --tools   comma-separated: schemathesis,nuclei,zap,fuzz,promptfoo (default: schemathesis,nuclei, plus fuzz if fuzz/Cargo.toml exists)
   --target  only these targets from the scope (repeatable)
   --confirmed  a security-audit findings.json; a confirmed high or critical record in it blocks
   --ci      start the app from [ci] in the scope and scan only its loopback targets with its tools
@@ -51,7 +51,7 @@ if [ -z "$tools" ] && [ "$ci" = 0 ]; then
   [ -f "$root/fuzz/Cargo.toml" ] && tools="$tools,fuzz"
 fi
 
-case ",$tools," in *,schemathesis,*|*,nuclei,*|*,zap,*) net=1 ;; *) net=0 ;; esac
+case ",$tools," in *,schemathesis,*|*,nuclei,*|*,zap,*|*,promptfoo,*) net=1 ;; *) net=0 ;; esac
 if [ "$ci" = 1 ] || [ "$net" = 1 ]; then
   python3 "$here/scope.py" check "$scope" > "$out/scope.json" || die "the scope was refused, so no active scan runs"
   scope="$(cd "$(dirname "$scope")" && pwd -P)/$(basename "$scope")"
@@ -73,6 +73,10 @@ for t in "${tool_list[@]}"; do
     schemathesis|nuclei) command -v "$t" >/dev/null 2>&1 || die "$t not found. Install it (pinned version in .github/active-security/setup-ci.sh)" ;;
     zap) command -v docker >/dev/null 2>&1 || die "zap runs in Docker, and docker was not found" ;;
     fuzz) command -v cargo >/dev/null 2>&1 || die "cargo not found" ;;
+    promptfoo)
+      command -v promptfoo >/dev/null 2>&1 || die "promptfoo not found. npm install -g promptfoo@0.127.0"
+      [ -n "${ANTHROPIC_API_KEY:-}" ] || die "promptfoo generates and grades attacks with your own key: set ANTHROPIC_API_KEY"
+      ;;
     *) die "unknown tool: $t" ;;
   esac
 done
@@ -84,6 +88,9 @@ if [ -f "$out/scope.json" ]; then
     | if ($names | length) > 0 then .targets |= map(select(.name as $n | $names | index($n))) else . end
   ' "$out/scope.json" > "$out/scope.selected.json" 2> "$out/select.err" \
     || die "$(sed 's/^jq: error ([^)]*): //' "$out/select.err")"
+  if [[ ",$tools," == *,promptfoo,* ]]; then
+    jq -e '.llm' "$out/scope.json" >/dev/null || die "promptfoo needs an [llm] table in the scope"
+  fi
   IFS=$'\t' read -r rps minutes zap_active < <(jq -r '[.requests_per_second, .max_minutes, .zap_active_scan] | @tsv' "$out/scope.json")
 fi
 
@@ -175,6 +182,27 @@ run_zap() {
       docker run --rm "${net[@]+"${net[@]}"}" -v "$out/zap-$name:/zap/wrk:rw" "$zap_image" \
       "$script" -t "$url" -J zap.json -m "$minutes" -I
   done < <(targets)
+}
+
+run_promptfoo() {
+  local name dir llm_minutes concurrency max_tests
+  name="$(jq -r '.llm.target' "$out/scope.json")"
+  dir="$out/promptfoo-$name"
+  mkdir -p "$dir"
+  IFS=$'\t' read -r llm_minutes concurrency max_tests < <(jq -r '.llm | [.max_minutes, .concurrency, .max_tests] | @tsv' "$out/scope.json")
+  jq '{targets: [.llm.allow[] | {allow: .}]}' "$out/scope.json" > "$dir/allow.json"
+  jq '.llm | {
+    description: "Armature active-security LLM red team",
+    targets: [{id: "http", label: .target, config: {url, method: "POST", headers: {"Content-Type": "application/json"}, body, transformResponse: .response}}],
+    redteam: {purpose, provider, plugins, strategies, numTests: .tests_per_plugin, maxConcurrency: .concurrency}
+  }' "$out/scope.json" > "$dir/promptfooconfig.yaml"
+  attempt promptfoo "$name" "promptfoo-$name.json" \
+    limit $((llm_minutes * 60 + 300)) bash "$here/sandbox.sh" --write "$out" --protect "$scope" net "$dir/allow.json" "$root" -- \
+    env PROMPTFOO_DISABLE_REMOTE_GENERATION=true PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 \
+      PROMPTFOO_DISABLE_SHARING=true PROMPTFOO_MAX_EVAL_TIME_MS=$((llm_minutes * 60000)) \
+    bash -c 'promptfoo redteam generate -c "$1/promptfooconfig.yaml" -o "$1/redteam.yaml" --no-cache -j "$2" \
+      && exec promptfoo redteam eval -c "$1/redteam.yaml" -o "$3" --no-share -j "$2" -n "$4"' \
+    promptfoo "$dir" "$concurrency" "$out/promptfoo-$name.json" "$max_tests"
 }
 
 run_fuzz() {

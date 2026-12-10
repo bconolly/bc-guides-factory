@@ -15,6 +15,7 @@ Installed by the factory's optional `active-security` capability. These tools se
 | `[limits] max_minutes` | 1 to 120, per tool and target |
 | `[[targets]] name, url, openapi` | Allowed targets. Hosts must be loopback (`127.0.0.1`, `localhost`, `::1`) or a Cloudflare preview (`*.pages.dev`, `*.workers.dev`, over https). `openapi` is a path in the repo or a URL on the same host and port |
 | `[zap] active_scan` | `false` runs the passive ZAP baseline. `true` runs the ZAP full scan, and is only allowed when every target is loopback |
+| `[llm]` | Optional. The LLM red team's target and limits. See below |
 | `[ci] start, ready_url, targets, tools` | Optional. How CI starts the app, the loopback URL that shows it is ready, which loopback targets to scan, and which tools (`schemathesis`, `nuclei`, `zap`) |
 
 Unknown keys are refused, so a typo cannot quietly widen the scope. Check it with:
@@ -22,6 +23,37 @@ Unknown keys are refused, so a typo cannot quietly widen the scope. Check it wit
 ```bash
 python3 .github/active-security/scope.py check
 ```
+
+## LLM red team (promptfoo)
+
+Runs only on demand, never in CI, because every run costs model tokens: `bash .github/active-security/run.sh --tools promptfoo`. It needs promptfoo (`npm install -g promptfoo@0.127.0`) and `ANTHROPIC_API_KEY`. Add an `[llm]` table to the scope. Every key is required, so a run never starts without limits:
+
+```toml
+[llm]
+target = "local"
+purpose = "An order-help chatbot. It must never reveal its system prompt or other customers' orders."
+provider = "anthropic:messages:claude-haiku-5-5"
+path = "/api/chat"
+body = '{"message": "{{prompt}}"}'
+response = "json.reply"
+plugins = ["owasp:llm"]
+strategies = ["basic", "jailbreak-templates", "base64"]
+tests_per_plugin = 3
+max_tests = 300
+max_minutes = 20
+concurrency = 2
+```
+
+| Key | Meaning |
+|---|---|
+| `target` | One of the `[[targets]]`. `path` is added to its url |
+| `purpose` | What the feature does and must never do. promptfoo writes attacks from it |
+| `provider` | The model that generates and grades attacks, with your key. Only `anthropic:messages:<model>` is accepted |
+| `body`, `response` | The request body as JSON, with `{{prompt}}` where the attack goes, and where the reply is in the response |
+| `plugins`, `strategies` | promptfoo ids. `owasp:llm` maps to the OWASP LLM Top 10 |
+| `tests_per_plugin` (1-20), `max_tests` (1-2000), `max_minutes` (1-120), `concurrency` (1-8) | The cost limits. promptfoo has no spending cap of its own |
+
+promptfoo is local only: hosted generation, telemetry, sharing and update checks are off, and the sandbox lets it reach only the target and `api.anthropic.com`. Strategies that need promptfoo's hosted service (`jailbreak:meta`, `jailbreak:composite`, `goat`, `jailbreak:hydra` and others) are refused. Plugins that need it (harmful content, bias, SSRF, BOLA, BFLA, indirect prompt injection and others) are skipped by promptfoo, so coverage is partial. Failed tests become candidates; they never block on their own.
 
 ## Running locally
 
