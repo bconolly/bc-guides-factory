@@ -1,0 +1,74 @@
+name: security-active
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-active-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: has
+        run: |
+          if [ -f fuzz/Cargo.toml ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No fuzz/Cargo.toml, so there is nothing to fuzz." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Sandbox and fuzz tools
+        if: steps.has.outputs.run == 'true'
+        run: bash .github/active-security/setup-ci.sh sandbox fuzz
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: steps.has.outputs.run == 'true'
+        with:
+          workspaces: fuzz -> target
+      - name: Fuzz smoke run
+        if: steps.has.outputs.run == 'true'
+        run: bash .github/active-security/run.sh --tools fuzz --fuzz-seconds 60 --out target/active-security/fuzz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.has.outputs.run == 'true'
+        with:
+          name: active-security-fuzz
+          path: target/active-security/fuzz
+          if-no-files-found: ignore
+
+  dast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: has
+        run: |
+          if [ -f docs/plan/scope.toml ] && python3 -c 'import sys, tomllib; sys.exit(0 if "ci" in tomllib.load(open(sys.argv[1], "rb")) else 1)' docs/plan/scope.toml; then
+            python3 .github/active-security/scope.py check docs/plan/scope.toml > /dev/null
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "docs/plan/scope.toml has no [ci] table, so no scan runs in CI." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Sandbox and scanners
+        if: steps.has.outputs.run == 'true'
+        run: bash .github/active-security/setup-ci.sh sandbox scanners
+      - name: Scan
+        if: steps.has.outputs.run == 'true'
+        run: bash .github/active-security/run.sh --ci --out target/active-security/dast
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.has.outputs.run == 'true'
+        with:
+          name: active-security-dast
+          path: target/active-security/dast
+          if-no-files-found: ignore

@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd -P)"
+factory="$(cd "$here/../.." && pwd -P)"
+
+die() { echo "active-security: $*" >&2; exit 2; }
+say() { echo "active-security: $*"; }
+
+usage() {
+  echo "usage: install.sh install|status|uninstall --project DIR [--force]" >&2
+  exit 2
+}
+
+[ $# -ge 1 ] || usage
+cmd="$1"; shift
+case "$cmd" in install|status|uninstall) ;; *) usage ;; esac
+project=""; force=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --project) [ $# -ge 2 ] || usage; project="$2"; shift ;;
+    --force) force=1 ;;
+    *) usage ;;
+  esac
+  shift
+done
+[ -n "$project" ] || usage
+[ -d "$project" ] || die "project folder not found: $project"
+[ ! -L "$project" ] || die "the project path is a symbolic link: $project"
+project="$(cd "$project" && pwd -P)"
+case "$project/" in "$factory"/*) die "run this for a project, not inside the factory" ;; esac
+
+files() {
+  local kind
+  for kind in project seed; do
+    (cd "$here/$kind" && find . -type f | sed "s#^\./#$kind\t#")
+  done | LC_ALL=C sort -t $'\t' -k2
+}
+
+check_path() {
+  local rel="$1" part="$project"
+  local IFS=/
+  for seg in $rel; do
+    part="$part/$seg"
+    [ ! -L "$part" ] || die "refusing to write through a symbolic link: $part"
+  done
+}
+
+do_install() {
+  local kind rel dest kept=0
+  while IFS=$'\t' read -r kind rel; do
+    dest="$project/$rel"
+    check_path "$rel"
+    if [ -e "$dest" ]; then
+      if cmp -s "$here/$kind/$rel" "$dest"; then continue; fi
+      if [ "$kind" = seed ]; then say "kept your $rel (it is yours, so it is never replaced)"; continue; fi
+      if [ "$force" = 0 ]; then say "kept your changed $rel (use --force to replace it)"; kept=1; continue; fi
+    fi
+    mkdir -p "$(dirname "$dest")"
+    cp "$here/$kind/$rel" "$dest"
+    case "$rel" in *.sh) chmod +x "$dest" ;; esac
+    say "wrote $rel"
+  done < <(files)
+  [ "$kept" = 0 ] || say "some files were kept; compare them with $here/project"
+  cat <<EOF
+active-security: next steps
+  1. Fill in docs/plan/scope.toml (who authorised it, dates as dd/mm/yyyy, targets). Nothing runs until it is valid.
+  2. Install the local tools: see docs/active-security.md.
+  3. Optional, the Claude Code skills:
+       claude plugin marketplace add $factory/plugins
+       claude plugin install armature-active-security@armature
+EOF
+}
+
+do_status() {
+  local kind rel dest bad=0
+  while IFS=$'\t' read -r kind rel; do
+    dest="$project/$rel"
+    if [ ! -e "$dest" ]; then echo "  missing  $rel"; bad=1
+    elif cmp -s "$here/$kind/$rel" "$dest"; then echo "  current  $rel"
+    else echo "  changed  $rel"; fi
+  done < <(files)
+  for t in srt bwrap socat schemathesis nuclei docker cargo-fuzz; do
+    if command -v "$t" >/dev/null 2>&1; then echo "  tool     $t found"; else echo "  tool     $t not found"; fi
+  done
+  return "$bad"
+}
+
+do_uninstall() {
+  local kind rel dest dir
+  while IFS=$'\t' read -r kind rel; do
+    dest="$project/$rel"
+    [ -e "$dest" ] || continue
+    check_path "$rel"
+    if cmp -s "$here/$kind/$rel" "$dest"; then
+      rm -f "$dest"; say "removed $rel"
+      dir="$(dirname "$rel")"
+      while [ "$dir" != . ] && rmdir "$project/$dir" 2>/dev/null; do dir="$(dirname "$dir")"; done
+    else say "kept your changed $rel; remove it yourself if you no longer need it"; fi
+  done < <(files)
+}
+
+"do_$cmd"

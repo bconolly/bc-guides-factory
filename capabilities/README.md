@@ -7,6 +7,7 @@ Optional add-ons to the factory. The factory's own `install.sh` never installs, 
 | `rag` | local | Snippet library and the `snippets` MCP server (`rag/README.md`) |
 | `autonomous` | none (run per use) | Runner for one unattended build-slice run (`autonomous/README.md`) |
 | `benchmark` | none (run per use) | Benchmark pilot. Needs `autonomous` (`benchmark/README.md`) |
+| `active-security` | project | Sandboxed fuzzing, Schemathesis, Nuclei and ZAP baseline within an owner-approved scope (`active-security/README.md`) |
 
 ## The shared command
 
@@ -60,6 +61,10 @@ Each record holds the capability's name, version and install date. `install` wri
 
 A new capability needs a folder, a manifest, tests in `tests/`, a line in `.github/workflows/test.yml` and a README. `cap.sh validate` must pass.
 
+## Plugins
+
+`plugins/` is a Claude Code plugin marketplace named `armature`. A plugin holds the agent-facing parts of a capability (skills), and the capability holds what goes into the project and CI. The first is `armature-active-security`. Add the marketplace with `claude plugin marketplace add /path/to/bc-guides-factory/plugins`.
+
 ## Not here yet
 
-There is no shared sandbox primitive and no Claude Code plugin marketplace yet. Both arrive with the first capability that uses them, the active-security plugin, slice 3 of `docs/active-security-design.md`. Until then, `autonomous` and `benchmark` keep their own sandbox set-up.
+The sandbox wrapper lives in the `active-security` project files, because CI runs it there. `autonomous` and `benchmark` still keep their own sandbox set-up, until they move to the contract (slice 7 of `docs/active-security-design.md`).

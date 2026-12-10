@@ -1,0 +1,15 @@
+id: demo-server-header
+info:
+  name: Demo server version disclosed
+  author: armature-test
+  severity: low
+  tags: test
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/"
+    matchers:
+      - type: word
+        part: header
+        words:
+          - "demo/0.1"

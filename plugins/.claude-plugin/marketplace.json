@@ -1,0 +1,16 @@
+{
+  "name": "armature",
+  "owner": {
+    "name": "Armature factory"
+  },
+  "plugins": [
+    {
+      "name": "armature-active-security",
+      "source": "./armature-active-security",
+      "description": "Skills that run and triage the active-security capability's sandboxed scans."
+    }
+  ],
+  "metadata": {
+    "description": "Armature factory plugins. Each one pairs with a capability in capabilities/."
+  }
+}
