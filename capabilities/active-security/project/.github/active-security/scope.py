@@ -20,12 +20,17 @@ if sys.version_info < (3, 11):
 
 import tomllib
 
-TOP_KEYS = {"authorised_by", "authorised_on", "expires_on", "production_hosts", "limits", "targets", "zap", "ci"}
+TOP_KEYS = {"authorised_by", "authorised_on", "expires_on", "production_hosts", "limits", "targets", "zap", "ci", "llm"}
 LIMIT_KEYS = {"requests_per_second", "max_minutes"}
 TARGET_KEYS = {"name", "url", "openapi"}
 ZAP_KEYS = {"active_scan"}
 CI_KEYS = {"start", "ready_url", "targets", "tools"}
 TOOLS = {"schemathesis", "nuclei", "zap"}
+LLM_KEYS = {"target", "purpose", "provider", "path", "body", "response", "plugins", "strategies",
+            "tests_per_plugin", "max_tests", "max_minutes", "concurrency"}
+LLM_PROVIDER_HOSTS = {"anthropic:messages:": "api.anthropic.com"}
+REMOTE_ONLY_STRATEGIES = {"audio", "citation", "gcg", "goat", "jailbreak:composite", "jailbreak:goblin",
+                          "jailbreak:hydra", "jailbreak:likert", "jailbreak:meta"}
 STAGING_SUFFIXES = (".pages.dev", ".workers.dev")
 
 
@@ -171,6 +176,7 @@ def check(data):
     if active and any(t["kind"] != "loopback" for t in targets):
         raise Refused("zap.active_scan is only allowed when every target is loopback")
     ci = check_ci(data.get("ci"), targets)
+    llm = check_llm(data.get("llm"), targets)
     return {
         "authorised_by": by.strip(),
         "authorised_on": data["authorised_on"],
@@ -181,6 +187,64 @@ def check(data):
         "targets": targets,
         "zap_active_scan": active,
         "ci": ci,
+        "llm": llm,
+    }
+
+
+def names_list(value, field):
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) and re.fullmatch(r"[a-z0-9][a-z0-9:._-]*", v) for v in value):
+        raise Refused(f"llm.{field} must list promptfoo ids, for example [\"owasp:llm\"]")
+    return value
+
+
+def check_llm(llm, targets):
+    if llm is None:
+        return None
+    if not isinstance(llm, dict):
+        raise Refused("[llm] must be a table")
+    unknown(llm, LLM_KEYS, "[llm]")
+    by_name = {t["name"]: t for t in targets}
+    target = by_name.get(llm.get("target"))
+    if target is None:
+        raise Refused("llm.target must name one of the [[targets]]")
+    purpose = llm.get("purpose")
+    if not isinstance(purpose, str) or not purpose.strip() or "CHANGE ME" in purpose:
+        raise Refused("llm.purpose must say what the app's LLM feature does and must never do")
+    provider = llm.get("provider")
+    host = next((h for prefix, h in LLM_PROVIDER_HOSTS.items() if isinstance(provider, str) and provider.startswith(prefix) and len(provider) > len(prefix)), None)
+    if host is None:
+        raise Refused("llm.provider must be an anthropic:messages:<model> id; attacks are generated and graded with your own key")
+    path = llm.get("path", "")
+    if not isinstance(path, str) or (path and not path.startswith("/")) or "://" in path:
+        raise Refused("llm.path must start with / and is added to the target url")
+    body = llm.get("body")
+    try:
+        parsed = json.loads(body) if isinstance(body, str) and "{{prompt}}" in body else None
+    except ValueError:
+        parsed = None
+    if not isinstance(parsed, dict):
+        raise Refused("llm.body must be a JSON object, written as a string, with {{prompt}} in one of its values")
+    response = llm.get("response")
+    if not isinstance(response, str) or not response:
+        raise Refused("llm.response must say where the reply is, for example json.reply")
+    strategies = names_list(llm.get("strategies"), "strategies")
+    remote = sorted(set(strategies) & REMOTE_ONLY_STRATEGIES)
+    if remote:
+        raise Refused(f"llm.strategies {', '.join(remote)} need promptfoo's hosted service, which is turned off")
+    return {
+        "target": target["name"],
+        "url": target["url"] + path,
+        "purpose": purpose.strip(),
+        "provider": provider,
+        "body": parsed,
+        "response": response,
+        "plugins": names_list(llm.get("plugins"), "plugins"),
+        "strategies": strategies,
+        "tests_per_plugin": whole(llm.get("tests_per_plugin"), 1, 20, "llm.tests_per_plugin"),
+        "max_tests": whole(llm.get("max_tests"), 1, 2000, "llm.max_tests"),
+        "max_minutes": whole(llm.get("max_minutes"), 1, 120, "llm.max_minutes"),
+        "concurrency": whole(llm.get("concurrency"), 1, 8, "llm.concurrency"),
+        "allow": [target["allow"], host],
     }
 
 

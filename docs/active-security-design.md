@@ -1,6 +1,6 @@
 # Active security and plugin architecture: design
 
-Status: updated 10/12/2026. Built: the spike (`docs/spikes/plugin-reach/`), slice 1 (L0 checks), slice 2 (capability contract) and slice 3 (`capabilities/active-security/` and `plugins/`). Slice 3 differs from this design in four places, listed in `capabilities/active-security/README.md`: the scope file is `scope.toml`, scanner output goes to `active-findings.json` for triage, the sandbox wrapper lives in the project, and bolero needs no runner.
+Status: updated 10/12/2026. Built: the spike (`docs/spikes/plugin-reach/`), slice 1 (L0 checks), slice 2 (capability contract), slice 3 (`capabilities/active-security/` and `plugins/`) and slice 4 (promptfoo LLM red team, local only, on demand, owner-set limits in the scope's `[llm]` table). Slice 3 differs from this design in four places, listed in `capabilities/active-security/README.md`: the scope file is `scope.toml`, scanner output goes to `active-findings.json` for triage, the sandbox wrapper lives in the project, and bolero needs no runner.
 
 ## Goal
 

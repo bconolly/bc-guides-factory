@@ -1,7 +1,7 @@
 {
   "name": "armature-active-security",
   "version": "0.1.0",
-  "description": "Skills that run and triage the active-security capability's sandboxed scans: active-scan, triage-active-findings and add-fuzz-target.",
+  "description": "Skills that run and triage the active-security capability's sandboxed scans: active-scan, llm-redteam, triage-active-findings and add-fuzz-target.",
   "author": {
     "name": "Armature factory"
   }

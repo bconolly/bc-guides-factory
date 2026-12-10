@@ -19,7 +19,8 @@ import sys
 SEVERITIES = ["info", "low", "medium", "high", "critical"]
 ZAP_RISK = {"0": "info", "1": "low", "2": "medium", "3": "high"}
 FIELDS = ["tool", "target", "exit", "report", "log", "note"]
-SUCCESS_CODES = {"schemathesis": {0, 1}, "nuclei": {0}, "zap": {0, 1, 2}}
+SUCCESS_CODES = {"schemathesis": {0, 1}, "nuclei": {0}, "zap": {0, 1, 2}, "promptfoo": {0, 100}}
+PROMPTFOO_ERROR = 2
 
 
 def norm_severity(value):
@@ -92,7 +93,29 @@ def parse_zap(path, target, report):
                 )
 
 
-PARSERS = {"schemathesis": parse_schemathesis, "nuclei": parse_nuclei, "zap": parse_zap}
+def parse_promptfoo(path, target, report):
+    data = load_json(path)
+    errored = 0
+    for result in (data.get("results") or {}).get("results", []):
+        if result.get("success"):
+            continue
+        if result.get("failureReason") == PROMPTFOO_ERROR:
+            errored += 1
+            continue
+        meta = (result.get("testCase") or {}).get("metadata") or {}
+        plugin = meta.get("pluginId") or "promptfoo"
+        prompt = str((result.get("vars") or {}).get("prompt") or (result.get("prompt") or {}).get("raw") or "")
+        reason = str((result.get("gradingResult") or {}).get("reason") or result.get("error") or "")
+        yield candidate(
+            "promptfoo", target, plugin, f"{plugin} ({meta.get('strategyId', 'basic')}): {reason[:160]}",
+            norm_severity(meta.get("severity")), target,
+            f"Send this prompt to the target: {prompt[:300]!r}", report, prompt,
+        )
+    if errored:
+        yield {"_error": f"{errored} promptfoo tests could not reach the target or the grader; see {report}"}
+
+
+PARSERS = {"schemathesis": parse_schemathesis, "nuclei": parse_nuclei, "zap": parse_zap, "promptfoo": parse_promptfoo}
 
 
 def relative(path, root):
@@ -132,7 +155,10 @@ def classify(out, row, root):
     report = os.path.join(out, row["report"])
     if code not in SUCCESS_CODES[row["tool"]] or not os.path.isfile(report):
         return "error", [], f"exit {code}; see {row['log']}"
-    return "ok", list(PARSERS[row["tool"]](report, row["target"], row["report"])), None
+    items = list(PARSERS[row["tool"]](report, row["target"], row["report"]))
+    problems = [i["_error"] for i in items if "_error" in i]
+    found = [i for i in items if "_error" not in i]
+    return ("error" if problems else "ok"), found, "; ".join(problems) or None
 
 
 def read_rows(out):
