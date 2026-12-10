@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "name": "active-security",
+  "version": "0.1.0",
+  "description": "Opt-in active security tests in a sandbox: cargo-fuzz, Schemathesis, Nuclei and the ZAP baseline, limited to an owner-approved scope.",
+  "scope": "project",
+  "requires": [
+    "bash",
+    "jq",
+    "python3"
+  ],
+  "depends": [],
+  "commands": {
+    "install": [
+      "install.sh",
+      "install",
+      "--project",
+      "{project}"
+    ],
+    "status": [
+      "install.sh",
+      "status",
+      "--project",
+      "{project}"
+    ],
+    "uninstall": [
+      "install.sh",
+      "uninstall",
+      "--project",
+      "{project}"
+    ]
+  },
+  "provides": {
+    "mcp_servers": [],
+    "reviewer_tools": [],
+    "project_files": [
+      ".github/active-security/findings.py",
+      ".github/active-security/run.sh",
+      ".github/active-security/sandbox.sh",
+      ".github/active-security/scope.py",
+      ".github/workflows/security-active.yml",
+      "docs/active-security.md",
+      "docs/plan/scope.toml"
+    ]
+  },
+  "docs": "README.md"
+}

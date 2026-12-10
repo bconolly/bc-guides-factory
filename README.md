@@ -67,6 +67,8 @@ capabilities/cap.sh install rag --project path/to/project
 capabilities/cap.sh doctor --project path/to/project   # after a factory upgrade
 ```
 
+`capabilities/active-security/` adds sandboxed active tests (cargo-fuzz, Schemathesis, Nuclei, ZAP baseline) that run only against targets the owner approves in `docs/plan/scope.toml`, with Claude Code skills in the `plugins/` marketplace. Details: `capabilities/active-security/README.md`. Tests: `bash tests/active_security_test.sh`.
+
 A project records what it has installed in `.armature/`. The contract, the scopes and the manifest fields are in `capabilities/README.md`. Tests: `bash tests/capabilities_test.sh`.
 
 ### Snippet RAG
