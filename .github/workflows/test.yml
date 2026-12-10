@@ -18,26 +18,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: bash tests/install_test.sh
-      - run: bash tests/template_test.sh
-      - run: bash tests/hooks_test.sh
-      - run: bash tests/ci_test.sh
-      - run: bash tests/security_checks_test.sh
-      - run: bash tests/rag_install_test.sh
-      - run: bash tests/capabilities_test.sh
-      - run: bash tests/active_security_test.sh
-      - run: bash tests/active_security_pentest_test.sh
-      - run: bash tests/comment_ratchet_test.sh
-      - run: bash scripts/comment-ratchet.sh
-      - run: bash tests/autonomous_test.sh
-      - run: bash tests/autonomous_settings_test.sh
-      - run: bash tests/autonomous_check_test.sh
-      - run: bash tests/benchmark_evals_test.sh
-      - run: bash tests/benchmark_hidden_test.sh
-      - run: bash tests/benchmark_prepare_test.sh
-      - run: bash tests/benchmark_bookkeeping_test.sh
-      - run: bash tests/benchmark_pilot_test.sh
-      - run: bash tests/benchmark_guide_test.sh
+      - run: bash tests/run-all.sh
   active-security-e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

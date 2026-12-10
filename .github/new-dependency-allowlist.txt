@@ -1,0 +1,2 @@
+# Packages flagged by .github/scripts/check-new-deps.py that the owner has checked by hand.
+# One per line: cargo:<name> or npm:<name>. A change here is owner-reviewed, like any .github change.

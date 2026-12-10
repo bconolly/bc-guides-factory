@@ -1,1 +1,4 @@
 scripts/.comment-baseline.*
+/.claude/settings.local.json
+/.armature/capabilities.local.json
+docs/plan/.progress-seen*
