@@ -1,6 +1,6 @@
 # active-security capability
 
-Opt-in active security testing for a project: cargo-fuzz, Schemathesis, Nuclei, the ZAP baseline and, on demand, a promptfoo LLM red team. Every scan runs inside a sandbox, limited to targets the owner approved in `docs/plan/scope.toml`. Slices 3 and 4 of `docs/active-security-design.md`.
+Opt-in active security testing for a project: cargo-fuzz, Schemathesis, Nuclei, the ZAP baseline and, on demand, a promptfoo LLM red team and a gated AI pentest agent (Strix in a throwaway VM). Every scan runs inside a sandbox or VM, limited to targets the owner approved in `docs/plan/scope.toml`. Slices 3, 4 and 5 of `docs/active-security-design.md`.
 
 ```bash
 capabilities/cap.sh install active-security --project ../app
@@ -18,6 +18,7 @@ capabilities/cap.sh uninstall active-security --project ../app
 | `.github/active-security/setup-ci.sh` | Installs the sandbox and tools on Ubuntu CI. It holds every pinned version. The factory's own e2e job uses it too |
 | `.github/active-security/findings.py` | Writes `active-findings.json` and `summary.md`, and decides what blocks |
 | `.github/workflows/security-active.yml` | Fuzz smoke run, and DAST against a local build when the scope has `[ci]` |
+| `.github/active-security/pentest/` | The pentest agent: `pentest.sh` (approval and run), `lima.sh` (VM driver), `guest/` (network lockdown inside the VM), `egress_proxy.py` (allowlist proxy) and `backends/strix/` (the Strix adapter) |
 | `docs/plan/scope.toml` (from `seed/`) | An expired placeholder scope. Nothing runs until the owner fills it in |
 | `docs/active-security.md` | How to use it |
 
@@ -44,5 +45,7 @@ Tested on Linux in this repo's development container: the sandbox's network and 
 Slice 4: promptfoo 0.127.0 ran `redteam eval` inside the sandbox against the fixture app's chat endpoint, and its real results file is the parser's test fixture. `run.sh --tools promptfoo` was tested with a stub promptfoo, which checked the generated config, the limits and the environment flags.
 
 Not tested: promptfoo's attack generation and grading against the Anthropic API (no Claude API key in the development container), the ZAP Docker run (no Docker daemon was available), the full Nuclei template set (only a custom template; the template download comes from GitHub), macOS, and WSL. The factory's own CI runs the end-to-end test on GitHub's Ubuntu runners.
+
+Slice 5: tested with a fake VM driver (approval, key on standard input, lockdown before the agent, VM deleted on every exit) and, as root in network namespaces, the real nftables rules with the proxy (direct traffic dropped, unlisted hosts refused, private addresses rejected even when listed). Not tested: Lima, Strix, Docker in the VM and the Anthropic API, because none are available in the development container. Strix's flags, output files and exit codes come from reading its 1.8.0 source, not from a run.
 
 Seen in testing: when a response had two `Server` headers, the sandbox proxy passed on only the first.
