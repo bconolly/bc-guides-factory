@@ -22,6 +22,7 @@ jobs:
       - run: bash tests/template_test.sh
       - run: bash tests/hooks_test.sh
       - run: bash tests/ci_test.sh
+      - run: bash tests/security_checks_test.sh
       - run: bash tests/rag_install_test.sh
       - run: bash tests/comment_ratchet_test.sh
       - run: bash scripts/comment-ratchet.sh
