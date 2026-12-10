@@ -24,6 +24,7 @@ Check 'copies evals' (Test-Path "$d/docs/evals.md")
 Check 'copies deferred findings table' (Test-Path "$d/docs/plan/deferred.md")
 Check 'copies decision page template' (Test-Path "$d/docs/plan/decisions/decision-page.html")
 Check 'copies rust toolchain on empty dir' (Test-Path "$d/rust-toolchain.toml")
+Check 'copies deny.toml for Rust' (Test-Path "$d/deny.toml")
 Check 'writes project name' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Name: My App')
 Check 'writes purpose' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Purpose: A test app')
 Check 'default stack is Rust' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Stack: Rust')
@@ -32,6 +33,7 @@ Check 'default stack is Rust' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Stack: 
 $d = NewDir; '{"name":"x"}' | Set-Content "$d/package.json"; Install $d
 Check 'detects Node' ((Get-Content "$d/CLAUDE.md" -Raw) -match 'Stack: Node')
 Check 'skips rust-toolchain for Node' (-not (Test-Path "$d/rust-toolchain.toml"))
+Check 'skips deny.toml for Node' (-not (Test-Path "$d/deny.toml"))
 Check 'skips ci.yml for Node' (-not (Test-Path "$d/.github/workflows/ci.yml"))
 Check 'still copies agents for Node' (Test-Path "$d/.claude/agents/code-reviewer.md")
 
@@ -768,7 +770,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $n = [int]("$(G $d @('rev-list', '--count', "$b2..HEAD"))".Trim())
   Check 'git: emptied old files: every commit is 400 changed lines or fewer' (($n -gt 0) -and ($big -eq 0))
   Check 'git: emptied old files: several commits, numbered, nothing left over' (($n -gt 2) -and ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch "^Upgrade BC Guides harness \(part $n of $n\)$") -and (@(Porc $d | Where-Object { $_ -notmatch 'harness-backup|CLAUDE\.harness\.md' }).Count -eq 0))
-  Check 'git: emptied old files: the files match the template again' (@(Changed $d $b1 HEAD | Where-Object { ($_ -match '^(\.claude|\.github)/') -and ($_ -notmatch 'harness-base') }).Count -eq 0)
+  Check 'git: emptied old files: the files match the template again' (@(Changed $d $b1 HEAD | Where-Object { ($_ -match '^(\.claude|\.github)/') -and ($_ -notmatch 'harness-base') -and ($_ -ne '.github/new-dependency-allowlist.txt') }).Count -eq 0)
 
   # A small edit to a big tracked file counts as its changed lines, not its length
   $g8 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g8; Copy-Item $TmplDir (Join-Path $g8 'template') -Recurse

@@ -200,7 +200,7 @@ up_plan() {
   while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"; dest="$TARGET/$rel"
     if [ "$rust" = 0 ]; then
-      case "$rel" in rust-toolchain.toml|.github/workflows/ci.yml) echo "  skipped $rel (Rust only)"; continue;; esac
+      case "$rel" in rust-toolchain.toml|deny.toml|.github/workflows/ci.yml) echo "  skipped $rel (Rust only)"; continue;; esac
     fi
     if [ "$rel" = CLAUDE.md ]; then continue; fi
     if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
@@ -597,7 +597,7 @@ if [ "$upgrade" = 1 ]; then upgrade_run; else
 while IFS= read -r -d '' f; do
   rel="${f#"$SRC"/}"
   if [ "$stack" != "Rust" ]; then
-    case "$rel" in rust-toolchain.toml|.github/workflows/ci.yml) echo "  skipped $rel (Rust only)"; continue;; esac
+    case "$rel" in rust-toolchain.toml|deny.toml|.github/workflows/ci.yml) echo "  skipped $rel (Rust only)"; continue;; esac
   fi
   dest="$TARGET/$rel"
   if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; } && [ "$setup_done" = 1 ]; then

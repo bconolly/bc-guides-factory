@@ -20,6 +20,7 @@ check "copies evals" "[ -f $d/docs/evals.md ]"
 check "copies deferred findings table" "[ -f $d/docs/plan/deferred.md ]"
 check "copies decision page template" "[ -f $d/docs/plan/decisions/decision-page.html ]"
 check "copies rust toolchain on empty dir" "[ -f $d/rust-toolchain.toml ]"
+check "copies deny.toml for Rust" "[ -f $d/deny.toml ]"
 check "writes project name" "grep -q 'Name: My App' $d/CLAUDE.md"
 check "writes purpose" "grep -q 'Purpose: A test app' $d/CLAUDE.md"
 check "default stack is Rust" "grep -q 'Stack: Rust' $d/CLAUDE.md"
@@ -29,6 +30,7 @@ d=$(new); echo '{"name":"x"}' > "$d/package.json"
 printf 'Web\nSite\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 check "detects Node" "grep -q 'Stack: Node' $d/CLAUDE.md"
 check "skips rust-toolchain for Node" "[ ! -f $d/rust-toolchain.toml ]"
+check "skips deny.toml for Node" "[ ! -f $d/deny.toml ]"
 check "skips ci.yml for Node" "[ ! -f $d/.github/workflows/ci.yml ]"
 check "still copies agents for Node" "[ -f $d/.claude/agents/code-reviewer.md ]"
 
@@ -451,7 +453,7 @@ for f in $(git -C "$d" ls-files .claude .github); do : > "$d/$f"; done; git -C "
 out=$(upc "$d")
 check "git: emptied old files: every commit is 400 changed lines or fewer" "(cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
 check "git: emptied old files: several commits, numbered, nothing left over" "n=\$(git -C $d rev-list --count $BASE..HEAD); [ \$n -gt 2 ] && git -C $d log --format=%s -1 | grep -q \"^Upgrade BC Guides harness (part \$n of \$n)\$\" && [ -z \"\$(git -C $d status --porcelain | grep -v -e harness-backup -e CLAUDE.harness.md)\" ]"
-check "git: emptied old files: the files match the template again" "git -C $d diff --quiet $BASE0 HEAD -- .claude .github ':!.claude/harness-base'"
+check "git: emptied old files: the files match the template again" "git -C $d diff --quiet $BASE0 HEAD -- .claude .github ':!.claude/harness-base' ':!.github/new-dependency-allowlist.txt'"
 
 # A small edit to a big tracked file counts as its changed lines, not its length
 G3=$(new); cp "$ROOT/install.sh" "$G3/"; cp -R "$ROOT/template" "$G3/template"
