@@ -825,4 +825,16 @@ d=$(repo); echo ".claude/harness-base/" > "$d/.gitignore"; git -C "$d" add .giti
 git -C "$d" add -f .claude/agents; git -C "$d" commit -qm agents; echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; out=$(up "$d"); rc=$?
 check "git: an ignored base folder alone is trusted the same way" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q '^Upgrade: '"
 
+if [ "$(uname -s)" = Linux ] && ! grep -qi microsoft /proc/version 2>/dev/null; then
+  nb=$(new); for f in /usr/local/bin/* /usr/bin/* /bin/*; do b=$(basename "$f"); case "$b" in bwrap|socat) ;; *) [ -e "$nb/$b" ] || ln -s "$f" "$nb/$b" 2>/dev/null ;; esac; done
+  d=$(new)
+  out=$(printf 'My App\nA test app\n\n\n\n\n' | PATH="$nb" bash "$ROOT/install.sh" "$d" 2>&1)
+  check "warns when the Bash sandbox's bubblewrap and socat are missing" "printf '%s' \"\$out\" | grep -q 'needs bubblewrap and socat (missing: bwrap socat)'"
+  if command -v bwrap >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
+    d=$(new)
+    out=$(printf 'My App\nA test app\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" 2>&1)
+    check "no sandbox warning when bubblewrap and socat are present" "! printf '%s' \"\$out\" | grep -q 'needs bubblewrap'"
+  fi
+fi
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
