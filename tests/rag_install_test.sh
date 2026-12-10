@@ -41,6 +41,7 @@ check "template has no RAG files and names the snippets tools only in the two re
 P2="$W/p2"; mkdir -p "$P2"
 status() { bash "$RAG/install.sh" status --project "$P2" 2>&1; }
 check "status says not installed" bash -c "$(declare -f status); P2='$P2'; RAG='$RAG'; status | grep -q 'MCP server:  not registered'"
+check "status exits non-zero when not installed" bash -c "! bash '$RAG/install.sh' status --project '$P2' >/dev/null 2>&1"
 
 # 3. Install without starting Docker.
 bash "$RAG/install.sh" --no-start --project "$P2" --source-repo "$ROOT" >"$W/out" 2>&1
@@ -49,6 +50,7 @@ check "install writes .env with the source repo" grep -q "^RAG_SOURCE_REPO=$ROOT
 check "install registers in local scope for the project" grep -q "^$P2 mcp add snippets -s local" "$W/state/calls"
 check "install writes nothing into the project" bash -c "[ -z \"\$(ls -A '$P2')\" ]"
 check "status says registered" bash -c "$(declare -f status); P2='$P2'; RAG='$RAG'; PATH='$PATH'; W='$W'; status | grep -q 'MCP server:  registered'"
+check "status exits 0 when installed" bash "$RAG/install.sh" status --project "$P2"
 
 # 4. Install twice registers once.
 bash "$RAG/install.sh" --no-start --project "$P2" >/dev/null 2>&1
@@ -58,6 +60,7 @@ check "second install does not add again" test "$(grep -c 'mcp add' "$W/state/ca
 bash "$RAG/install.sh" uninstall --project "$P2" --wipe >/dev/null 2>&1
 check "uninstall removes the MCP server" grep -q "^$P2 mcp remove snippets -s local" "$W/state/calls"
 check "uninstall --wipe removes .env" test ! -f "$RAG/.env"
+check "status exits non-zero after uninstall" bash -c "! bash '$RAG/install.sh' status --project '$P2' >/dev/null 2>&1"
 check "uninstall twice is harmless" bash "$RAG/install.sh" uninstall --project "$P2"
 
 # 6. Refuses to run inside the capability folder, and rejects bad options.

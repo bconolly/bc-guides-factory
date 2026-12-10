@@ -15,13 +15,16 @@ capabilities/cap.sh list      [--project DIR]               # what exists, and w
 capabilities/cap.sh install   NAME [--project DIR] [-- ARGS] # runs the capability's own installer, then records it
 capabilities/cap.sh status    NAME [--project DIR]
 capabilities/cap.sh uninstall NAME [--project DIR] [-- ARGS]
+capabilities/cap.sh run       NAME [--project DIR] [-- ARGS] # runs the capability's run command, for example autonomous
 capabilities/cap.sh doctor    [--project DIR]                # checks every recorded capability, e.g. after an upgrade
 capabilities/cap.sh validate                                 # checks every manifest (run by the factory's tests)
 ```
 
-`--project` defaults to the current folder. Arguments after `--` go to the capability's own installer unchanged, for example `cap.sh install rag --project ../app -- --no-start`. Each capability's own scripts still work directly, so `cap.sh` is a wrapper, not a replacement. Needs `bash` and `jq`.
+`--project` defaults to the current folder. Arguments after `--` go to the capability's own installer, uninstaller or run command unchanged, for example `cap.sh install rag --project ../app -- --no-start` or `cap.sh run autonomous -- --project ../app --slice S1 --max-budget-usd 2`. Each capability's own scripts still work directly, so `cap.sh` is a wrapper, not a replacement. Needs `bash` and `jq`.
 
-Exit codes: 0 ok, 1 a check or the capability's command failed, 2 refused (bad arguments, unknown capability, missing requirement, symbolic link or malformed record).
+Exit codes: 0 ok, 1 a check or the capability's command failed, 2 refused (bad arguments, unknown capability, missing requirement, symbolic link or malformed record). `run` is the exception once it starts the run command: it exits with that command's own code, so read the capability's README for what each code means.
+
+`run` works for any capability whose manifest has a `run` command, whatever its scope. Before it starts, it checks the capability's `requires`, and the `requires` of every capability named in `depends`, and refuses (exit 2) if a command is missing.
 
 ## What a project records
 
@@ -40,38 +43,19 @@ Each record holds the capability's name, version and install date. `install` wri
 
 ## The manifest: `capabilities/<name>/capability.json`
 
-```json
-{
-  "schema": 1,
-  "name": "rag",
-  "version": "0.1.0",
-  "description": "One line.",
-  "scope": "local",
-  "requires": ["bash", "docker", "uv", "curl", "claude"],
-  "depends": [],
-  "commands": {
-    "install": ["install.sh", "install", "--project", "{project}"],
-    "status": ["install.sh", "status", "--project", "{project}"],
-    "uninstall": ["install.sh", "uninstall", "--project", "{project}"]
-  },
-  "provides": {
-    "mcp_servers": ["snippets"],
-    "reviewer_tools": ["mcp__snippets__search_snippets", "mcp__snippets__get_snippet"],
-    "project_files": []
-  },
-  "docs": "README.md"
-}
-```
+`capabilities/rag/capability.json` is a complete example. The fields:
 
+- `schema` is `1`. `description` is one line. `docs` names the capability's README.
 - `name` equals the folder name: lower case letters, digits and hyphens. `version` is `MAJOR.MINOR.PATCH`.
 - `scope`:
   - `project`: writes files into the repo, recorded in the committed file.
   - `local`: per-machine set-up, recorded in the local file.
   - `none`: run per use, nothing installed or recorded.
   - `project` and `local` must have `install` and `uninstall` commands; `none` must not.
-- `commands` are argument lists, never shell strings. The first entry is a script inside the capability folder, run with `bash`. A whole argument `{project}` becomes the project's absolute path. Nothing is passed through `eval` or a shell.
-- `requires` is a list of command names that must be on `PATH`. `depends` names other capabilities.
+- `commands` are argument lists, never shell strings. The keys `cap.sh` runs are `install`, `uninstall`, `status` and `run`. The first entry is a script inside the capability folder, run with `bash`. A whole argument `{project}` becomes the project's absolute path. Nothing is passed through `eval` or a shell.
+- `requires` is a list of command names that must be on `PATH`. `depends` names other capabilities, and `run` refuses when one of them is missing a required command.
 - `provides.reviewer_tools` lists the exact, **read-only** MCP tool names a read-only agent (`code-reviewer`, `security-reviewer`) may list in `tools:`. They must have the form `mcp__<server>__<tool>`, on a server in `mcp_servers`. Wildcards are refused, so a write tool added to the server later never reaches a reviewer silently. The factory's tests allow a reviewer only the base four tools plus the tools that some manifest declares.
+- A `status` command exits 0 when the capability is healthy and non-zero when it is not. `doctor` reports a non-zero exit as a failure.
 - `provides.project_files` lists paths, relative to the project, that the installer writes. `doctor` checks that they exist.
 
 A new capability needs a folder, a manifest, tests in `tests/`, a line in `.github/workflows/test.yml` and a README. `cap.sh validate` must pass.
