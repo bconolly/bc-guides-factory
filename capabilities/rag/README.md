@@ -46,14 +46,14 @@ flowchart LR
 From the factory root (needs Docker, uv, curl, `claude`; cargo and Node 20+ for verification):
 
 ```bash
-capabilities/rag/install.sh --project ~/path/to/project      # .env, start stack, ingest, register MCP
+capabilities/rag/install.sh --project ~/path/to/project      # .env, start stack, ingest, enable the plugin
 capabilities/rag/install.sh status --project ~/path/to/project
 capabilities/rag/install.sh uninstall --project ~/path/to/project [--wipe]
 ```
 
 The same through the shared command, which also records it in the project's `.armature/capabilities.local.json`: `capabilities/cap.sh install rag --project ~/path/to/project` (extra options after `--`, for example `-- --wipe` on uninstall). See `capabilities/README.md`.
 
-`uninstall` removes the MCP registration, the git hook and the schedule, and stops the containers. `--wipe` also deletes the database, the model volume and `.env`. To re-point only the MCP server, use `scripts/mcp-add.sh --remove` and then `scripts/mcp-add.sh` from the project folder: a full uninstall also removes the hook and the schedule.
+`uninstall` removes the plugin from the project, the git hook and the schedule, and stops the containers. `--wipe` also deletes the database, the model volume and `.env`. To redo only the MCP server, use `scripts/mcp-add.sh --remove` and then `scripts/mcp-add.sh` from the project folder: a full uninstall also removes the hook and the schedule.
 
 | Script | Does |
 |---|---|
@@ -65,7 +65,8 @@ The same through the shared command, which also records it in the project's `.ar
 | `scripts/auto-update.sh [--dry-run]` | Pulls `RAG_SOURCE_REPO`. If source changed, drafts up to 3 entries with `claude -p`, verifies them and ingests the ones that pass. Log: `.auto-update.log`. |
 | `scripts/install-hooks.sh [--remove]` | Installs the post-merge hook in this clone. Refuses to overwrite a hook it didn't write. |
 | `scripts/install-schedule.sh [HH\|--remove]` | macOS launchd job for `auto-update.sh`, daily at HH:00 (default 06). |
-| `scripts/mcp-add.sh [--remove]` | Registers the `snippets` server for the current folder, in local scope. |
+| `scripts/mcp-add.sh [--remove]` | Enables the `armature-rag` plugin (the `snippets` server) for the current folder, in local scope. It adds the factory's `plugins/` marketplace first, and removes an older direct `snippets` registration. |
+| `scripts/mcp-serve.sh` | Starts the server over stdio with the `.env` settings. The plugin runs it; you don't need to. |
 | `scripts/eval.sh` | Hit rate for text, vector and hybrid, plus Giskard checks. Output in `eval/results/`. |
 | `scripts/run-all.sh [--eval]` | Runs setup, verify, ingest, a smoke search and the eval (`SKIP_VERIFY=1` skips verify). Never runs the paid experiment. |
 | `scripts/experiment.sh plan\|pilot\|full <model>\|analyse` | The paid 3-arm experiment. |
@@ -82,7 +83,7 @@ The same through the shared command, which also records it in the project's `.ar
 1. Pull, then move the ignored local state (`.env`, `.auto-update-state`, `eval/own_queries.jsonl`) into `capabilities/rag/`.
 2. Recreate the venv: `rm -rf .venv && uv sync`. The old one has absolute paths.
 3. Run `scripts/install-hooks.sh` and `scripts/install-schedule.sh`. Both old paths are stale.
-4. Re-register the MCP server in each project (`mcp-add.sh --remove`, then `mcp-add.sh`).
+4. Run `mcp-add.sh` again in each project. It swaps the old registration for the plugin.
 5. Run `scripts/ingest.sh` twice. The first run re-embeds everything once because the hash formula changed; the second should report 0 updated.
 
 ## Configuration
@@ -104,7 +105,7 @@ All optional, in `.env` (git-ignored; template in `.env.example`):
 | `RAG_MCP_LOG` | none | JSONL log of tool calls (used by the experiment) |
 | `RAG_EMBEDDER` | `ollama` | `hash` is an offline smoke-test embedder; its results are not semantic |
 
-`mcp-add.sh` passes only the database URL, the Ollama URL and the model to the server. Add `RAG_MCP_LOG` yourself with `claude mcp add ... -e RAG_MCP_LOG=...`.
+The server reads `.env` each time it starts, so set `RAG_MCP_LOG` there and restart Claude Code.
 
 ## Library
 
@@ -130,7 +131,7 @@ To add an entry: copy an existing one, add tests, run `scripts/verify.sh`, then 
 
 ## Reviewers and the snippets tools
 
-The template's `code-reviewer` and `security-reviewer` name exactly `mcp__snippets__search_snippets` and `mcp__snippets__get_snippet` in their `tools:` list (no wildcard, so a later write tool is never granted), and treat results as reference data. It is not yet verified in a real session that a reviewer subagent can reach this server, in particular when it is registered at local scope (the Claude Code docs do not say), or what happens when only some listed tools resolve. The server is a local stdio process, so the security reviewer's "no network" rule still holds. To see whether it works, tell the owner to run one review with `RAG_MCP_LOG` set and look for log lines written during the review turn. No lines means the reviewers did not call it, or could not.
+The template's `code-reviewer` and `security-reviewer` name exactly `mcp__plugin_armature-rag_snippets__search_snippets` and `mcp__plugin_armature-rag_snippets__get_snippet` in their `tools:` list (no wildcard, so a later write tool is never granted), and treat results as reference data. The tools come from the `armature-rag` plugin (`plugins/armature-rag/`), so their names carry the `plugin_armature-rag_` prefix. The plugin spike (`docs/spikes/plugin-reach/`) showed that a project subagent reaches a plugin's MCP tools through `tools:`. It is not yet verified in a real session that the reviewers reach this server when the plugin is enabled at local scope, or what happens when only some listed tools resolve. The server is a local stdio process, so the security reviewer's "no network" rule still holds. To see whether it works, tell the owner to run one review with `RAG_MCP_LOG` set and look for log lines written during the review turn. No lines means the reviewers did not call it, or could not.
 
 ## Project learnings (one-way copy)
 

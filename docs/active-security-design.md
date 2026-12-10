@@ -1,6 +1,6 @@
 # Active security and plugin architecture: design
 
-Status: updated 10/12/2026. Built: the spike (`docs/spikes/plugin-reach/`), slice 1 (L0 checks), slice 2 (capability contract), slice 3 (`capabilities/active-security/` and `plugins/`) and slice 4 (promptfoo LLM red team, local only, on demand, owner-set limits in the scope's `[llm]` table) and slice 5 (the gated pentest agent: an adapter interface with Strix as the first backend, a throwaway Lima VM with an nftables and proxy egress allowlist, typed per-run approval, and a wall-clock limit and spend cap from the scope's `[pentest]` table) and slice 6 (the L0 Bash sandbox: Claude Code's sandbox on in the template, refusing to start where it cannot run, an allowlist for Rust, npm and GitHub, and a prompt for every unsandboxed retry; see `template/docs/bash-sandbox.md`). Slice 3 differs from this design in four places, listed in `capabilities/active-security/README.md`: the scope file is `scope.toml`, scanner output goes to `active-findings.json` for triage, the sandbox wrapper lives in the project, and bolero needs no runner.
+Status: updated 10/12/2026. Built: the spike (`docs/spikes/plugin-reach/`), slice 1 (L0 checks), slice 2 (capability contract), slice 3 (`capabilities/active-security/` and `plugins/`) and slice 4 (promptfoo LLM red team, local only, on demand, owner-set limits in the scope's `[llm]` table) and slice 5 (the gated pentest agent: an adapter interface with Strix as the first backend, a throwaway Lima VM with an nftables and proxy egress allowlist, typed per-run approval, and a wall-clock limit and spend cap from the scope's `[pentest]` table) and slice 6 (the L0 Bash sandbox: Claude Code's sandbox on in the template, refusing to start where it cannot run, an allowlist for Rust, npm and GitHub, and a prompt for every unsandboxed retry; see `template/docs/bash-sandbox.md`) and slice 7 (the shared sandbox in `capabilities/_lib/sandbox.sh`, used by active-security and by benchmark grading; the rag `snippets` server moved into the `armature-rag` plugin, and the reviewers list its exact plugin tool names). Slice 3 differs from this design in four places, listed in `capabilities/active-security/README.md`: the scope file is `scope.toml`, scanner output goes to `active-findings.json` for triage, the sandbox wrapper is copied into the project, and bolero needs no runner.
 
 ## Goal
 
@@ -127,7 +127,7 @@ These facts come from code.claude.com, read on 10/12/2026:
 - A headless `claude -p` run loads a project-scope plugin.
 - `claude plugin marketplace add <dir> --scope project` writes an absolute path into settings, so a committed setting needs a git or GitHub marketplace source (not yet tested).
 
-So security agents that must be locked down stay in the template's `.claude/agents/`, and they reach plugin tools through wildcards. This also removes the pinned snippets names from `template_test.sh`.
+So security agents that must be locked down stay in the template's `.claude/agents/`, and they reach plugin tools by exact name (`mcp__plugin_<plugin>_<server>__<tool>`, no wildcards), so a write tool added later is never granted. Slice 7 did this for the snippets tools.
 
 ### Shape
 

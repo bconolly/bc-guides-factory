@@ -55,7 +55,7 @@ Each record holds the capability's name, version and install date. `install` wri
   - `project` and `local` must have `install` and `uninstall` commands; `none` must not.
 - `commands` are argument lists, never shell strings. The keys `cap.sh` runs are `install`, `uninstall`, `status` and `run`. The first entry is a script inside the capability folder, run with `bash`. A whole argument `{project}` becomes the project's absolute path. Nothing is passed through `eval` or a shell.
 - `requires` is a list of command names that must be on `PATH`. `depends` names other capabilities, and `run` refuses when one of them is missing a required command.
-- `provides.reviewer_tools` lists the exact, **read-only** MCP tool names a read-only agent (`code-reviewer`, `security-reviewer`) may list in `tools:`. They must have the form `mcp__<server>__<tool>`, on a server in `mcp_servers`. Wildcards are refused, so a write tool added to the server later never reaches a reviewer silently. The factory's tests allow a reviewer only the base four tools plus the tools that some manifest declares.
+- `provides.reviewer_tools` lists the exact, **read-only** MCP tool names a read-only agent (`code-reviewer`, `security-reviewer`) may list in `tools:`. They must have the form `mcp__<server>__<tool>`, on a server in `mcp_servers`. A server from a Claude Code plugin is named as its tools show it: `plugin_<plugin>_<server>`, so `rag` declares `plugin_armature-rag_snippets`. Wildcards are refused, so a write tool added to the server later never reaches a reviewer silently. The factory's tests allow a reviewer only the base four tools plus the tools that some manifest declares.
 - A `status` command exits 0 when the capability is healthy and non-zero when it is not. `doctor` reports a non-zero exit as a failure.
 - `provides.project_files` lists paths, relative to the project, that the installer writes. `doctor` checks that they exist.
 
@@ -65,6 +65,6 @@ A new capability needs a folder, a manifest, tests in `tests/`, a line in `.gith
 
 `plugins/` is a Claude Code plugin marketplace named `armature`. A plugin holds the agent-facing parts of a capability (skills), and the capability holds what goes into the project and CI. The first is `armature-active-security`. Add the marketplace with `claude plugin marketplace add /path/to/bc-guides-factory/plugins`.
 
-## Not here yet
+## Shared sandbox
 
-The sandbox wrapper lives in the `active-security` project files, because CI runs it there. `autonomous` and `benchmark` still keep their own sandbox set-up, until they move to the contract (slice 7 of `docs/active-security-design.md`).
+`_lib/sandbox.sh` is the factory's one sandbox wrapper, on sandbox-runtime (`srt`). `net` mode allows only a scope's hosts, `offline` mode allows none; `--write`, `--protect` and `--hide` add writable, write-protected and unreadable paths. There is only one copy in the factory: `active-security`'s installer copies it into the project, because CI runs it there, and a test fails if the two differ. `benchmark` grades through it in offline mode. `autonomous` uses Claude Code's own sandbox settings (`settings.unattended.json`) instead, because the sandbox has to cover Claude Code's Bash tool, not one command.
