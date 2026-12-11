@@ -166,18 +166,21 @@ if ($Upgrade -and (Test-Path -LiteralPath $claude -PathType Leaf)) {
   $bom16 = ($cb.Length -ge 2) -and ((($cb[0] -eq 0xFF) -and ($cb[1] -eq 0xFE)) -or (($cb[0] -eq 0xFE) -and ($cb[1] -eq 0xFF)))
   if ($bom16 -or ([Array]::IndexOf($cb, [byte]0) -ge 0)) { throw 'CLAUDE.md is not UTF-8 (it looks like UTF-16). Save it as UTF-8 and run -Upgrade again. Nothing was changed.' }
 }
-# Set up means: the first "## Project" section outside a code fence holds the installer's marker line. Read the way the merge reads it.
-if (Test-Path -LiteralPath $claude -PathType Leaf) {
-  $f = $false; $seen = $false; $insec = $false; $m = $false
-  $cl = Read-Lines $claude
-  foreach ($l0 in $cl) {
+function Get-ProjectSection([string]$path) {
+  $sec = New-Object System.Collections.Generic.List[string]; $f = $false; $seen = $false; $insec = $false
+  foreach ($l0 in (Read-Lines $path)) {
     $l = $l0.TrimEnd("`r")
     if ($l.StartsWith('```', $ord)) { $f = -not $f; continue }
     if ($f) { continue }
-    if ($l.StartsWith('## ', $ord)) { $insec = (-not $seen) -and [string]::Equals($l, '## Project', $ord); if ($insec) { $seen = $true } }
-    elseif ($insec -and $l.StartsWith('- The commands above override the default', $ord)) { $m = $true }
+    if ($l.StartsWith('## ', $ord)) { $insec = (-not $seen) -and [string]::Equals($l, '## Project', $ord); if ($insec) { $seen = $true }; continue }
+    if ($insec) { $sec.Add($l) }
   }
-  $setupDone = $seen -and $m
+  if ($seen) { , $sec } else { $null }
+}
+# Set up means: the first "## Project" section outside a code fence holds the installer's marker line. Read the way the merge reads it.
+if (Test-Path -LiteralPath $claude -PathType Leaf) {
+  $sec = Get-ProjectSection $claude
+  $setupDone = ($null -ne $sec) -and (@($sec | Where-Object { $_.StartsWith('- The commands above override the default', $ord) }).Count -gt 0)
 }
 
 if ($setupDone -and $Reconfigure -and (IsLink $claude)) { throw 'CLAUDE.md is a symbolic link. Edit the real file by hand, or point -Reconfigure at the folder that holds it.' }
@@ -202,14 +205,9 @@ if (Has '.github/workflows') { $found += 'CI' }
 function Test-RustStack([string]$s) { [regex]::IsMatch($s, '(?<![A-Za-z0-9_])rust(?![A-Za-z0-9_])', [Text.RegularExpressions.RegexOptions]::IgnoreCase) }
 function Test-RustOnly([string]$rel) { ($rel -ceq 'rust-toolchain.toml') -or ($rel -ceq 'deny.toml') -or ($rel -ceq '.github/workflows/ci.yml') }
 function Get-RecordedStack {
-  $f = $false; $seen = $false; $insec = $false
-  foreach ($l0 in (Read-Lines $claude)) {
-    $l = $l0.TrimEnd("`r")
-    if ($l.StartsWith('```', $ord)) { $f = -not $f; continue }
-    if ($f) { continue }
-    if ($l.StartsWith('## ', $ord)) { $insec = (-not $seen) -and [string]::Equals($l, '## Project', $ord); if ($insec) { $seen = $true }; continue }
-    if ($insec -and $l.StartsWith('- Stack:', $ord)) { return $l.Substring(8).Trim(' ', "`t") }
-  }
+  $sec = Get-ProjectSection $claude
+  if ($null -eq $sec) { return '' }
+  foreach ($l in $sec) { if ($l.StartsWith('- Stack:', $ord)) { return $l.Substring(8).Trim(' ', "`t") } }
   ''
 }
 function Test-KeepingAnswers { $setupDone -and -not $Reconfigure }
