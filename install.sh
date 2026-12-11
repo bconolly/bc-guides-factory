@@ -81,19 +81,26 @@ found=""
 [ -d "$TARGET/.github/workflows" ] && found="$found CI"
 # Text that came from a file is printed without control characters (no escape sequences reach the terminal). Newlines stay.
 clean() { tr -d '\000-\011\013-\037\177'; }
-# An upgrade trusts the "- Stack:" line the owner confirmed in the Project section (outside code fences) over file detection.
-stack_src=""
-if [ "$upgrade" = 1 ]; then
-  rec="$(awk '
+recorded_stack() {
+  awk '
     { sub(/\r$/, "") }
     /^```/ { f = !f }
     !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1; next }
-    !f && insec && /^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' "$TARGET/CLAUDE.md")"
-  if [ -n "$rec" ]; then
-    stack="$(printf '%s' "$rec" | clean)"; [ "$(printf '%s' "$stack" | tr 'A-Z' 'a-z')" != rust ] || stack=Rust
-    stack_src=" (from the Project section of CLAUDE.md)"
-  fi
-fi
+    !f && insec && /^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' "$TARGET/CLAUDE.md" | clean
+}
+is_rust_stack() { printf '%s\n' "$1" | grep -iqw rust; }
+is_rust_only() { case "$1" in rust-toolchain.toml|deny.toml|.github/workflows/ci.yml) return 0;; esac; return 1; }
+# An upgrade, or a plain re-run of a set-up project, trusts the "- Stack:" line the owner confirmed over file detection.
+stack_src=""
+resolve_stack() {
+  local rec
+  { [ "$upgrade" = 1 ] || { [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; }; } || return 0
+  rec="$(recorded_stack)"
+  [ -n "$rec" ] || return 0
+  stack="$rec"; [ "$(printf '%s' "$stack" | tr 'A-Z' 'a-z')" != rust ] || stack=Rust
+  stack_src=" (from the Project section of CLAUDE.md)"
+}
+resolve_stack
 echo "Looking at $TARGET"
 echo "  Stack: $stack$stack_src"
 echo "  Also found:${found:- nothing else}"
@@ -199,9 +206,7 @@ up_plan() {
   ! stack_rust || rust=1
   while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"; dest="$TARGET/$rel"
-    if [ "$rust" = 0 ]; then
-      case "$rel" in rust-toolchain.toml|deny.toml|.github/workflows/ci.yml) echo "  skipped $rel (Rust only)"; continue;; esac
-    fi
+    if [ "$rust" = 0 ] && is_rust_only "$rel"; then echo "  skipped $rel (Rust only)"; continue; fi
     if [ "$rel" = CLAUDE.md ]; then continue; fi
     if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
     if [ -L "$dest" ]; then echo "  skipped $rel (is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
@@ -591,14 +596,23 @@ upgrade_run() {
   else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { if [ "$base_present" = 1 ]; then echo "  ${#left_out[@]} left out (you removed them):"; else echo "  ${#left_out[@]} not added (missing, and there is no recorded base to say whether you removed them):"; fi; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
 
+ask_questions() {
+  ask() { local a=""; read -r -p "$1 [$2]: " a || true; a="${a:-$2}"; printf '%s' "$a" | tr -d '[:cntrl:]'; }
+  echo; echo "A few questions to fill in CLAUDE.md (Enter accepts the default)."
+  name="$(ask 'Project name' "$(basename "$TARGET")")"
+  purpose="$(ask 'One line: what does it do and for whom' 'to be filled in')"
+  stack="$(ask 'Stack' "$stack")"
+  test_cmd="$(ask 'Test command' "$test_cmd")"
+  lint_cmd="$(ask 'Lint command' "$lint_cmd")"
+  deploy="$(ask 'Where does it deploy' 'not decided')"
+}
 # --- Copy without overwriting ---
 claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); left_out=(); rep_done=(); add_done=(); base_present=0
 if [ "$upgrade" = 1 ]; then upgrade_run; else
+if ! { [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; }; then ask_questions; fi
 while IFS= read -r -d '' f; do
   rel="${f#"$SRC"/}"
-  if [ "$stack" != "Rust" ]; then
-    case "$rel" in rust-toolchain.toml|deny.toml|.github/workflows/ci.yml) echo "  skipped $rel (Rust only)"; continue;; esac
-  fi
+  if ! is_rust_stack "$stack" && is_rust_only "$rel"; then echo "  skipped $rel (Rust only)"; continue; fi
   dest="$TARGET/$rel"
   if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; } && [ "$setup_done" = 1 ]; then
     echo "  kept existing CLAUDE.md"; kept=$((kept+1)); continue
@@ -622,16 +636,6 @@ echo "Copied $copied files, kept $kept existing."
 if [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; then
   echo; echo "Already set up (CLAUDE.md has a Project section). Keeping your answers. Run with --reconfigure to answer the questions again."
 else
-  # --- Questions ---
-  ask() { local a=""; read -r -p "$1 [$2]: " a || true; a="${a:-$2}"; printf '%s' "$a" | tr -d '[:cntrl:]'; }
-  echo; echo "A few questions to fill in CLAUDE.md (Enter accepts the default)."
-  name="$(ask 'Project name' "$(basename "$TARGET")")"
-  purpose="$(ask 'One line: what does it do and for whom' 'to be filled in')"
-  stack="$(ask 'Stack' "$stack")"
-  test_cmd="$(ask 'Test command' "$test_cmd")"
-  lint_cmd="$(ask 'Lint command' "$lint_cmd")"
-  deploy="$(ask 'Where does it deploy' 'not decided')"
-
   # --- Record answers ---
   block="$(printf '\n## Project\n- Name: %s\n- Purpose: %s\n- Stack: %s\n- Test command: %s\n- Lint command: %s\n- Deploy: %s\n- The commands above override the default Rust commands in "Always".\n' \
     "$name" "$purpose" "$stack" "$test_cmd" "$lint_cmd" "$deploy")"
