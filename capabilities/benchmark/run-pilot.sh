@@ -165,7 +165,7 @@ arm_b() {
   printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(gi hash-object --no-filters -- docs/plan/plan.md)" > "$plan/APPROVED" || die "cannot write the approval marker"
   printf 'target/\nCargo.lock\n' > "$project/.gitignore"
   gi add -A && gi commit -q -m "benchmark: install Armature, pre-approved fixed plan" || die "cannot commit in the copy"
-  mkdir -p "$ad" && cp -RP "$factory/template" "$fx/template" && cp "$factory/capabilities/autonomous/"{run.sh,check.sh,unattended.md} "$ad/" || die "cannot copy the runner"
+  mkdir -p "$ad" "$fx/capabilities/_lib" && cp -RP "$factory/template" "$fx/template" && cp "$factory/capabilities/autonomous/"{run.sh,check.sh,unattended.md} "$ad/" && cp "$factory/capabilities/_lib/claude-run.sh" "$fx/capabilities/_lib/" || die "cannot copy the runner"
   make_settings "$factory/capabilities/autonomous/settings.unattended.json" "$ad/settings.unattended.json" || die "cannot build the settings"
   bash "$ad/run.sh" --project "$project" --slice S1 --max-budget-usd "$budget" --max-turns "$turns" --timeout-secs "$timeout_secs" --report-dir "$work/$run/reports" >"$work/$run/runner.log" 2>&1
   runner_exit=$?

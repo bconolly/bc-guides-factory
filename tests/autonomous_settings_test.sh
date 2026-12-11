@@ -30,8 +30,9 @@ check "deny list protects the rust toolchain files from Edit" jqt '(["Edit(rust-
 check "no bypass or auto permission mode in the settings" bash -c "! grep -qiE 'bypassPermissions|\"defaultMode\"|dangerously' '$S'"
 
 # run.sh wiring
-check "run.sh passes an effective settings copy with --settings" grep -q -- '--settings "\$EFFECTIVE"' "$RUN"
-check "run.sh limits settings to the project and loads no MCP servers" bash -c "grep -q -- '--setting-sources project' '$RUN' && grep -q -- '--strict-mcp-config' '$RUN'"
+LIB="$ROOT/capabilities/_lib/claude-run.sh"
+check "run.sh passes an effective settings copy to claude_invoke, which uses --settings" bash -c "grep -q 'claude_invoke .* \"\\\$EFFECTIVE\"' '$RUN' && grep -q -- '--settings \"\\\$settings\"' '$LIB'"
+check "claude-run.sh limits settings to the project and loads no MCP servers" bash -c "grep -q -- '--setting-sources project' '$LIB' && grep -q -- '--strict-mcp-config' '$LIB'"
 check "run.sh refuses unless the settings file keeps the sandbox fail-closed" bash -c "grep -q 'failIfUnavailable' '$RUN' && grep -q 'allowUnsandboxedCommands' '$RUN'"
 check "run.sh still never uses a bypass flag" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
 check "README documents the allowlist, the project test commands and what is unproven" bash -c "grep -qi 'allowlist' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'denyWrite' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'unproven' '$ROOT/capabilities/autonomous/README.md'"
