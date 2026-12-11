@@ -190,13 +190,35 @@ base_ok() {
   # A base with no "## " line outside a code fence (blank, or just text) is no base either.
   awk '{ sub(/\r$/, "") } /^```/ { f = !f } !f && /^## / { found = 1 } END { exit !found }' "$c"
 }
-# True for a Rust project: the recorded Stack mentions Rust, the base recorded ci.yml, or the project's own ci.yml runs cargo.
+# True for a Rust project. A recorded Stack line decides alone; only without one do the base's ci.yml and a ci.yml that runs cargo count.
 stack_rust() {
   local ci="$TARGET/.github/workflows/ci.yml"
-  # Word match, so "Trustless" is not Rust. The small remaining risk: a stack like "Node (no Rust)" still counts as Rust.
-  printf '%s\n' "$stack" | grep -iqw rust && return 0
+  is_rust_stack "$stack" && return 0
+  [ -z "$stack_src" ] || return 1
   [ "$base_present" = 1 ] && [ -n "$(mf_hash .github/workflows/ci.yml)" ] && return 0
   [ -f "$ci" ] && [ ! -L "$ci" ] && grep -q cargo "$ci" 2>/dev/null
+}
+# Says what sits at a Rust-only path: link, missing, unchanged (its hash is the template's or the base's) or changed. Never reads through a link.
+rust_only_class() {
+  local f="$TARGET/$1" h bh=""
+  if [ -L "$f" ] || parent_is_link "$1"; then echo link; return; fi
+  [ -e "$f" ] || { echo missing; return; }
+  [ -f "$f" ] && [ -n "$hasher" ] || { echo changed; return; }
+  [ "$base_present" != 1 ] || bh="$(mf_hash "$1")"
+  h="$(hash_of "$f")"
+  if [ "$h" = "$(hash_of "$SRC/$1")" ] || { [ -n "$bh" ] && [ "$h" = "$bh" ]; }; then echo unchanged; else echo changed; fi
+}
+rust_has_uncommitted() { litarr "$1"; g status --porcelain -- "${LIT[@]}" 2>/dev/null | grep -qv '^?? '; }
+up_rust_only() {
+  local rel="$1" why=""
+  [ -n "$stack_src" ] || { echo "  skipped $rel (Rust only)"; return 0; }
+  case "$(rust_only_class "$rel")" in
+    missing) echo "  skipped $rel (Rust only)"; return 0 ;;
+    changed) why="but you changed it" ;;
+    link) why="but it is a symbolic link" ;;
+    *) if rust_has_uncommitted "$rel"; then why="uncommitted changes"; else rm_offer+=("$rel"); echo "  skipped $rel (Rust only)"; return 0; fi ;;
+  esac
+  rust_kept+=("$rel"); echo "  kept $rel (Rust only, $why)"
 }
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
@@ -207,7 +229,7 @@ up_plan() {
   ! stack_rust || rust=1
   while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"; dest="$TARGET/$rel"
-    if [ "$rust" = 0 ] && is_rust_only "$rel"; then echo "  skipped $rel (Rust only)"; continue; fi
+    if [ "$rust" = 0 ] && is_rust_only "$rel"; then up_rust_only "$rel"; continue; fi
     if [ "$rel" = CLAUDE.md ]; then continue; fi
     if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
     if [ -L "$dest" ]; then echo "  skipped $rel (is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
@@ -608,7 +630,7 @@ ask_questions() {
   deploy="$(ask 'Where does it deploy' 'not decided')"
 }
 # --- Copy without overwriting ---
-claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); left_out=(); rep_done=(); add_done=(); base_present=0
+claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); rm_offer=(); rust_kept=(); left_out=(); rep_done=(); add_done=(); base_present=0
 if [ "$upgrade" = 1 ]; then upgrade_run; else
 keeping_answers || ask_questions
 is_rust_stack "$stack" && rust_stack=1 || rust_stack=0

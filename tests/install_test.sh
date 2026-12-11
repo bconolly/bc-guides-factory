@@ -492,7 +492,7 @@ d=$(new); printf 'Py\nApp\nPython\n\n\n\n' | bash "$ROOT/install.sh" --no-commit
 sed -i 's/^## Project$/&\n```\n- Stack: Node\n```/' "$d/CLAUDE.md"
 mkdir -p "$d/.github/workflows"; echo "old ci" > "$d/.github/workflows/ci.yml"; echo stale > "$d/.claude/agents/developer.md"
 out=$(up "$d")
-check "stack: a recorded Python stack (no package.json at the root) keeps ci.yml, and a fenced Stack line is ignored" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && printf '%s' \"\$out\" | grep -q 'skipped .github/workflows/ci.yml (Rust only)'"
+check "stack: a recorded Python stack (no package.json at the root) keeps ci.yml, and a fenced Stack line is ignored" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && printf '%s' \"\$out\" | grep -q 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
 d=$(new); old_install "$d"; echo '{"name":"x"}' > "$d/package.json"; echo "old ci" > "$d/.github/workflows/ci.yml"
 up "$d" >/dev/null
 check "stack: a recorded Rust stack wins over a package.json at the root" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
@@ -679,11 +679,26 @@ age "$d" .github/workflows/ci.yml "old ci"; out=$(up "$d")
 check "stack: 'Rust + TypeScript (Workers)' upgrades ci.yml" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml && ! printf '%s' \"\$out\" | grep -q 'Rust only'"
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"
 out=$(up "$d")
-check "stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'skipped .github/workflows/ci.yml (Rust only)'"
-d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; age "$d" .github/workflows/ci.yml "old ci"; up "$d" >/dev/null
-check "stack: ci.yml in the manifest means it is upgraded whatever the Stack line says" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
-d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
-check "stack: a ci.yml that runs cargo is the Rust one, so it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+check "stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
+nostack() { sed -i '/^- Stack: /d' "$1/CLAUDE.md"; echo '{}' > "$1/package.json"; }
+d=$(new); base_install "$d"; nostack "$d"; age "$d" .github/workflows/ci.yml "old ci"; up "$d" >/dev/null
+check "stack: with no Stack line, ci.yml in the manifest means it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+d=$(new); old_install "$d"; nostack "$d"; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
+check "stack: with no Stack line, a ci.yml that runs cargo is the Rust one, so it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; age "$d" .github/workflows/ci.yml "old ci"; echo "my ci" > "$d/.github/workflows/ci.yml"; out=$(up "$d")
+check "upgrade-class: a Go stack whose base records ci.yml is not Rust, so the changed ci.yml is kept and named" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'my ci' ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
+d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; out=$(up "$d")
+check "upgrade-class: a Go stack beats a ci.yml that runs cargo" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'run: cargo test' ]"
+d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; echo "my deny" > "$d/deny.toml"; out=$(up "$d")
+check "upgrade-class: a changed deny.toml is kept, named and untouched" "[ \"\$(cat $d/deny.toml)\" = 'my deny' ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, but you changed it)'"
+d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; rm "$d/.github/workflows/ci.yml"; ln -s deny.toml "$d/.github/workflows/ci.yml"; out=$(up "$d")
+check "upgrade-class: a link at ci.yml is kept and reported" "[ -L $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, but it is a symbolic link)'"
+gc() { git -C "$1" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "${@:2}"; }
+d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; echo old > "$d/rust-toolchain.toml"; git -C "$d" init -q; git -C "$d" add -A >/dev/null; gc "$d" commit -qm base; cp "$ROOT/template/rust-toolchain.toml" "$d/rust-toolchain.toml"
+out=$(up "$d" --no-commit)
+check "upgrade-class: a tracked unchanged file with uncommitted changes is kept, named, and the upgrade finishes" "printf '%s' \"\$out\" | grep -qF 'kept rust-toolchain.toml (Rust only, uncommitted changes)' && printf '%s' \"\$out\" | grep -q 'Upgrade:\|Already up to date'"
+d=$(new); old_install "$d"; nostack "$d"; echo "old ci" > "$d/.github/workflows/ci.yml"; echo "my deny" > "$d/deny.toml"; out=$(up "$d")
+check "upgrade-class: with no Stack line there is no classification and no offer" "! printf '%s' \"\$out\" | grep -q 'kept deny.toml' && printf '%s' \"\$out\" | grep -qF 'skipped deny.toml (Rust only)' && ! printf '%s' \"\$out\" | grep -q 'kept .*Rust only' && [ \"\$(cat $d/deny.toml)\" = 'my deny' ]"
 # An owner edited file whose template side has not moved is not a change: no copy, no backup folder
 d=$(new); base_install "$d"; echo "my edit" > "$d/.claude/agents/developer.md"
 o1=$(up "$d"); o2=$(up "$d"); o3=$(up "$d")
@@ -798,7 +813,7 @@ d=$(new); old_install "$d"; out=$(up "$d")
 check "no base: the base-recorded note is printed once, saying unmerged lines count as removed" "[ \"\$(printf '%s' \"\$out\" | grep -c 'recorded from the new template')\" = 1 ] && [ \"\$(printf '%s' \"\$out\" | grep -c 'count as removed')\" = 1 ] && printf '%s' \"\$out\" | grep '^The base is now recorded' | grep -q 'count as removed by you'"
 # Stack Rust detection matches the word
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Trustless Go/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"; out=$(up "$d")
-check "stack: a word that merely contains rust (Trustless) is not Rust" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'skipped .github/workflows/ci.yml (Rust only)'"
+check "stack: a word that merely contains rust (Trustless) is not Rust" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: rust\/Workers/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
 check "stack: rust as a word (lower case, next to a slash) is Rust" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
 # the temp file is made by mktemp beside the target and must be a plain file
@@ -889,5 +904,26 @@ for ((n=0;n<12;n++)); do
 done
 check "rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks" "[ $bad -eq 0 ]"
 check "rust-only: the installer uses no newer-shell-only syntax" "! grep -qE ',,\}|\^\^\}' $ROOT/install.sh"
+
+eval "$(sed -n '/^rust_only_class() {/,/^}/p' "$ROOT/install.sh")"
+eval "$(grep -E '^(hash_of|mf_hash)\(\)' "$ROOT/install.sh")"
+eval "$(sed -n '/^parent_is_link() {/,/^}/p' "$ROOT/install.sh")"
+RANDOM=20260102; hasher=sha256sum; base_rel=.claude/harness-base; base_present=1
+TARGET=$(new); SRC=$(new); mkdir -p "$TARGET/$base_rel"; bad=0; nun=0; nch=0
+for ((n=0;n<60;n++)); do
+  head -c $((RANDOM % 40 + 1)) /dev/urandom | od -An -tx1 | tr -d ' \n' > "$SRC/f"; cp "$SRC/f" "$TARGET/f"
+  printf '%s  f\n' "$(hash_of "$SRC/f")" > "$TARGET/$base_rel/manifest.sha256"
+  [ "$(rust_only_class f)" = unchanged ] || bad=$((bad+1))
+  case $((RANDOM % 3)) in
+    0) printf 'x' >> "$TARGET/f";;
+    1) printf '%s  f\n' "$(hash_of "$SRC/f")" > "$TARGET/$base_rel/manifest.sha256"; echo "new template" > "$SRC/f"; [ "$(rust_only_class f)" = unchanged ] || bad=$((bad+1)); printf 'y' >> "$TARGET/f";;
+    2) sz=$(wc -c < "$TARGET/f"); sz=$((sz-1)); head -c "$sz" "$SRC/f" > "$TARGET/f";;
+  esac
+  [ "$(rust_only_class f)" = changed ] && nch=$((nch+1)) || bad=$((bad+1))
+  printf '%s  f\n' "$(hash_of "$TARGET/f")" > "$TARGET/$base_rel/manifest.sha256"
+  [ "$(rust_only_class f)" = unchanged ] && nun=$((nun+1)) || bad=$((bad+1))
+  rm -f "$TARGET/f"; ln -s "$SRC/f" "$TARGET/f"; [ "$(rust_only_class f)" = link ] || bad=$((bad+1)); rm -f "$TARGET/f"
+done
+check "upgrade-class: property: unchanged only on the template's or the base's hash, any one-byte change is changed, a link is never read (60 seeded cases)" "[ $bad -eq 0 ] && [ $nch -eq 60 ] && [ $nun -eq 60 ]"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
