@@ -12,3 +12,7 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | T2-code-1 | T2 | The property loops use a fixed seed (`RANDOM=20260101`), so CI never explores new cases; could take `PROP_SEED` and print the seed (tests/install_test.sh:859) | code-reviewer | open |
 | T2-sec-2 | T2 | `is_rust_stack` treats a hyphen as a word break, so "not-rust" counts as Rust; intended and matched by the oracle (install.sh:91) | security-reviewer | open |
 | T2-sec-3 | T2 | The bash-4-expansion check interpolates `$ROOT` unquoted in the check string, so it breaks on a checkout path with spaces (tests/install_test.sh:887) | security-reviewer | open |
+| T3-code-2 | T3 | install.sh still scans for the first `## Project` section outside fences twice (the set-up check and `recorded_stack`, install.sh:56 and :88); install.ps1 now shares one `Get-ProjectSection` helper, so bash should get the same under the DRY rule | orchestrator | open |
+| T3-sec-1 | T3 | `Ask` strips only `[\x00-\x1f\x7f]` instead of calling `StripCtl`, so C1 controls and bidi overrides survive in answers; owner-supplied, pre-existing (install.ps1 Ask) | security-reviewer | open |
+| T3-sec-3 | T3 | A recorded `- Stack:` line made only of control characters becomes an empty stack, so the Rust-only files are skipped; affects only the owner's own project (install.ps1 Resolve-Stack) | security-reviewer | open |
+| T3-sec-4 | T3 | STRIDE row 36 in docs/plan/security.md cites its test as `tests/install_test.sh:816`; cite the test by name, as line numbers move | security-reviewer | open |
