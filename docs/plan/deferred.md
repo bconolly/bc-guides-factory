@@ -25,3 +25,5 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | T1.4-sec-1 | T1.4 | run-pilot.sh arm A keeps its own claude_env allowlist (no RUSTUP_TOOLCHAIN pin, same function name); move it onto capabilities/_lib/claude-run.sh | security-reviewer | open |
 | T1.4-sec-2 | T1.4 | claude_invoke does not check claude_env ran first; refuse when CLAUDE_ENV is unset (capabilities/_lib/claude-run.sh) | security-reviewer | open |
 | T1.4-sec-3 | T1.4 | ARMATURE_PASS_ENV names resolve unexported shell variables via ${!v-}; restrict to exported names when replay reuses the lib | security-reviewer | open |
+| T1.5-sec-2 | T1.5 | ROOT_HARNESS (replay.sh:103) repeats the root entries of TASK_GUARD_PATHS (capabilities/_lib/git-safe.sh); define the root mirror list once and build both from it | security-reviewer | open |
+| T1.5-sec-3 | T1.5 | gitx does not clear GIT_COMMON_DIR, GIT_CONFIG_COUNT/KEY_n/PARAMETERS or GIT_CEILING_DIRECTORIES (capabilities/_lib/git-safe.sh); owner-set only | security-reviewer | open |
