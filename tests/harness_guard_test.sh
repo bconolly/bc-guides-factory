@@ -4,12 +4,22 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGES="$ROOT/docs/harness-changes.md"
 GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
-HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous)
+HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh)
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
 
 baseline_of() { sed -n 's/^Baseline: \([0-9a-f]\{40\}\)$/\1/p' "$1" | head -1; }
+
+first_baseline() {
+  local c; c=$(git -C "$1" log --diff-filter=A --format=%H -- "$2" | tail -1)
+  [ -n "$c" ] && git -C "$1" show "$c:$2" | baseline_of /dev/stdin
+}
+
+baseline_pinned() {
+  local first; first=$(first_baseline "$1" "$2")
+  [ -n "$first" ] && [ "$first" = "$(baseline_of "$1/$2")" ]
+}
 
 baseline_present() {
   git -C "$1" cat-file -e "$2^{commit}" 2>/dev/null && return 0
@@ -24,7 +34,7 @@ settings_ok() {
     def sub(p): (l($c[0]; p) - l($b[0]; p)) == [];
     def stays(k; v): ($b[0].sandbox[k] != v) or ($c[0].sandbox[k] == v);
     sup(["permissions","deny"]) and sup(["permissions","ask"]) and sup(["sandbox","filesystem","denyWrite"])
-    and sub(["sandbox","network","allowedDomains"])
+    and sub(["sandbox","network","allowedDomains"]) and sub(["permissions","allow"])
     and stays("enabled"; true) and stays("failIfUnavailable"; true) and stays("allowUnsandboxedCommands"; false)' >/dev/null
 }
 
@@ -46,15 +56,22 @@ gate_unmet() {
   done < "$1"
 }
 
-paths_unrecorded() {
-  local p gate_files
-  gate_files=$(awk -F'\t' '!/^#/ && NF { print "tests/" $1 }' "$GATES" | sort -u)
-  { git -C "$ROOT" diff --name-only --no-renames "$1" -- "${HARNESS_PATHS[@]}" $gate_files
-    git -C "$ROOT" ls-files --others --exclude-standard -- "${HARNESS_PATHS[@]}"; } | sort -u \
-    | while IFS= read -r p; do row_has "$2" "$p" || printf '%s\n' "$p"; done
+gates_unmet() {
+  local tests=$1 changes=$2 l; shift 2
+  for l in "$@"; do gate_unmet "$l" "$tests" "$changes"; done | sort -u
 }
 
-BASE=$(baseline_of "$CHANGES")
+paths_unrecorded() {
+  local root=$1 base=$2 changes=$3 p gate_files; shift 3
+  gate_files=$(awk -F'\t' '!/^#/ && NF { print "tests/" $1 }' "$@" | sort -u)
+  { git -C "$root" diff --name-only --no-renames "$base" -- "${HARNESS_PATHS[@]}" $gate_files
+    git -C "$root" ls-files --others --exclude-standard -- "${HARNESS_PATHS[@]}"; } | sort -u \
+    | while IFS= read -r p; do row_has "$changes" "$p" || printf '%s\n' "$p"; done
+}
+
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+BASE=$(first_baseline "$ROOT" docs/harness-changes.md)
+check "the Baseline line is the one first committed" baseline_pinned "$ROOT" docs/harness-changes.md
 check "the Baseline commit is present in this clone" baseline_present "$ROOT" "${BASE:-HEAD}"
 check "harness-changes.md has a Baseline line naming a commit" sh -c "[ -n '$BASE' ] && git -C '$ROOT' cat-file -e '$BASE^{commit}'"
 check "the Baseline is an ancestor of HEAD" git -C "$ROOT" merge-base --is-ancestor "${BASE:-HEAD}" HEAD
@@ -62,13 +79,13 @@ check "harness-changes.md has the table header" grep -qxF '| Date | Slice | Task
 check "gate-tests.txt lists checks" sh -c "grep -qv '^#' '$GATES'"
 
 [ -n "$BASE" ] || { echo "$pass passed, $fail failed"; exit 1; }
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 for s in "${SETTINGS[@]}"; do
   git -C "$ROOT" show "$BASE:$s" > "$TMP/base.json" 2>/dev/null
   check "$s is no looser than the Baseline" settings_ok "$TMP/base.json" "$ROOT/$s"
 done
-check "gate checks named in gate-tests.txt survive or have a reasoned row" test -z "$(gate_unmet "$GATES" "$ROOT/tests" "$CHANGES")"
-check "every changed harness path since the Baseline has a row" test -z "$(paths_unrecorded "$BASE" "$CHANGES")"
+git -C "$ROOT" show "$(git -C "$ROOT" log --diff-filter=A --format=%H -- tests/fixtures/gate-tests.txt | tail -1):tests/fixtures/gate-tests.txt" > "$TMP/gates0.txt" 2>/dev/null
+check "gate checks named in gate-tests.txt, now or first committed, survive or have a reasoned row" test -z "$(gates_unmet "$ROOT/tests" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
+check "every changed harness path since the Baseline has a row" test -z "$(paths_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 
 mkdir -p "$TMP/t"; printf 'check "kept one" true\n' > "$TMP/t/a_test.sh"
 printf 'a_test.sh\tkept one\na_test.sh\tgone one\n' > "$TMP/g.txt"
@@ -78,34 +95,69 @@ sed -i 's/| moved |/|  |/' "$TMP/c.md"
 check "gate_unmet reports a removed check with no reason" test "$(gate_unmet "$TMP/g.txt" "$TMP/t" "$TMP/c.md")" = "gone one"
 check "row_has needs a reason for added rows only when asked" sh -c "$(declare -f rows row_has); row_has '$TMP/c.md' docs/x.md"
 
-gen_json() { jq -n '{permissions:{deny:($ARGS.positional)},sandbox:{enabled:true,failIfUnavailable:true,network:{allowedDomains:["a.example"]}}}' --args "$@"; }
-gen_json a > "$TMP/sb.json"; jq '.sandbox.enabled=false' "$TMP/sb.json" > "$TMP/sc.json"
+printf 'a_test.sh\tkept one\n' > "$TMP/g2.txt"
+check "gates_unmet reports a line dropped from the current list with no row" test "$(gates_unmet "$TMP/t" "$TMP/c.md" "$TMP/g.txt" "$TMP/g2.txt")" = "gone one"
+sed -i '0,/|  |/s//| moved |/' "$TMP/c.md"
+check "gates_unmet accepts the dropped line once a reasoned row exists" test -z "$(gates_unmet "$TMP/t" "$TMP/c.md" "$TMP/g.txt" "$TMP/g2.txt")"
+
+R="$TMP/pr"; git init -q "$R"; mkdir -p "$R/docs" "$R/template/.claude"
+git -C "$R" config user.email t@example.invalid; git -C "$R" config user.name t
+printf 'Baseline: %s\n' "$(printf 'a%.0s' $(seq 40))" > "$R/docs/harness-changes.md"
+git -C "$R" add -A; git -C "$R" commit -qm base
+check "baseline_pinned accepts an unmoved Baseline" baseline_pinned "$R" docs/harness-changes.md
+printf 'Baseline: %s\n' "$(printf 'b%.0s' $(seq 40))" > "$R/docs/harness-changes.md"
+check "baseline_pinned fails when the Baseline line was moved" sh -c "$(declare -f baseline_pinned first_baseline baseline_of); ! baseline_pinned '$R' docs/harness-changes.md"
+
+R="$TMP/pu"; git init -q "$R"; mkdir -p "$R/template/.claude"
+git -C "$R" config user.email t@example.invalid; git -C "$R" config user.name t
+echo one > "$R/template/CLAUDE.md"; echo one > "$R/template/.claude/a.md"
+git -C "$R" add -A; git -C "$R" commit -qm base
+echo two > "$R/template/CLAUDE.md"; echo new > "$R/template/.claude/new.md"
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n' > "$TMP/pc.md"
+check "paths_unrecorded reports changed and untracked harness paths with no row" test "$(paths_unrecorded "$R" HEAD "$TMP/pc.md" "$TMP/g.txt" | tr '\n' ' ')" = "template/.claude/new.md template/CLAUDE.md "
+printf '| 1/1 | S | T | template/CLAUDE.md | changed | r | AC-3 |\n| 1/1 | S | T | template/.claude/new.md | added |  | AC-3 |\n' >> "$TMP/pc.md"
+check "paths_unrecorded reports nothing once rows exist" test -z "$(paths_unrecorded "$R" HEAD "$TMP/pc.md" "$TMP/g.txt")"
+
+gen_json() {
+  jq -n --argjson p "$1" '{sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false}} | setpath($p; $ARGS.positional)' --args "${@:2}"
+}
+DENY='["permissions","deny"]'; DOMAINS='["sandbox","network","allowedDomains"]'; ALLOW='["permissions","allow"]'
+gen_json "$DENY" a > "$TMP/sb.json"; jq '.sandbox.enabled=false' "$TMP/sb.json" > "$TMP/sc.json"
 check "settings_ok fails when the sandbox is turned off" sh -c "$(declare -f settings_ok); ! settings_ok '$TMP/sb.json' '$TMP/sc.json'"
-jq '.sandbox.network.allowedDomains+=["evil.example"]' "$TMP/sb.json" > "$TMP/sc.json"
+gen_json "$DOMAINS" a.example > "$TMP/sb.json"; gen_json "$DOMAINS" a.example evil.example > "$TMP/sc.json"
 check "settings_ok fails when allowedDomains grows" sh -c "$(declare -f settings_ok); ! settings_ok '$TMP/sb.json' '$TMP/sc.json'"
+gen_json "$ALLOW" 'Bash(git status:*)' > "$TMP/sb.json"; gen_json "$ALLOW" 'Bash(git status:*)' 'Bash(curl:*)' > "$TMP/sc.json"
+check "settings_ok fails when permissions.allow grows" sh -c "$(declare -f settings_ok); ! settings_ok '$TMP/sb.json' '$TMP/sc.json'"
+gen_json "$ALLOW" 'Bash(git status:*)' > "$TMP/sc.json"; gen_json "$ALLOW" > "$TMP/sb.json"
+check "settings_ok fails when permissions.allow appears against an empty Baseline" sh -c "$(declare -f settings_ok); ! settings_ok '$TMP/sb.json' '$TMP/sc.json'"
 
 EMPTY="$TMP/empty"; git init -q "$EMPTY"
 MISSING=0000000000000000000000000000000000000000
 absent_gives_hint() { local out; out=$(baseline_present "$EMPTY" "$MISSING" 2>&1) && return 1; case $out in *"fetch-depth: 0"*) return 0;; esac; return 1; }
 check "baseline_present fails with a fetch-depth hint when the commit is absent" absent_gives_hint
 
+KINDS=('["permissions","deny"] sup' '["permissions","ask"] sup' '["sandbox","filesystem","denyWrite"] sup' '["sandbox","network","allowedDomains"] sub' '["permissions","allow"] sub')
 prop_superset() {
-  local i n k j drop base extra
-  RANDOM=20260101
+  local i n j k kind path dir base extra grown shrunk safe bad
+  RANDOM=$SEED
   for i in $(seq 1 200); do
+    kind=${KINDS[$((i % ${#KINDS[@]}))]}; path=${kind% *}; dir=${kind##* }
     n=$((RANDOM % 8 + 1)); base=(); for ((j = 0; j < n; j++)); do base+=("Read(**/r$j-$RANDOM)"); done
-    gen_json "${base[@]}" > "$TMP/pb.json"
     extra=(); for ((j = 0; j < RANDOM % 4 + 1; j++)); do extra+=("Read(**/extra$j-$RANDOM)"); done
-    gen_json "${extra[@]}" "${base[@]}" > "$TMP/pc.json"
-    settings_ok "$TMP/pb.json" "$TMP/pc.json" || { echo "adding rules failed at case $i"; return 1; }
-    gen_json $(printf '%s\n' "${base[@]}" | shuf --random-source=<(yes "$i" 2>/dev/null)) > "$TMP/pc.json"
-    settings_ok "$TMP/pb.json" "$TMP/pc.json" || { echo "reordering failed at case $i"; return 1; }
-    k=$((RANDOM % n)); drop=(); for ((j = 0; j < n; j++)); do [ "$j" -eq "$k" ] || drop+=("${base[$j]}"); done
-    gen_json "${extra[@]}" "${drop[@]}" > "$TMP/pc.json"
-    settings_ok "$TMP/pb.json" "$TMP/pc.json" && { echo "dropping a rule passed at case $i"; return 1; }
+    k=$((RANDOM % n)); shrunk=(); for ((j = 0; j < n; j++)); do [ "$j" -eq "$k" ] || shrunk+=("${base[$j]}"); done
+    grown=("${extra[@]}" "${base[@]}")
+    gen_json "$path" "${base[@]}" > "$TMP/pb.json"
+    if [ "$dir" = sup ]; then safe=("${grown[@]}"); bad=("${shrunk[@]}"); else safe=("${shrunk[@]}"); bad=("${grown[@]}"); fi
+    gen_json "$path" "${safe[@]}" > "$TMP/pc.json"
+    settings_ok "$TMP/pb.json" "$TMP/pc.json" || { echo "tightening $path failed at case $i (GUARD_SEED=$SEED)"; return 1; }
+    gen_json "$path" $(printf '%s\n' "${base[@]}" | shuf --random-source=<(yes "$SEED$i" 2>/dev/null)) > "$TMP/pc.json"
+    settings_ok "$TMP/pb.json" "$TMP/pc.json" || { echo "reordering $path failed at case $i (GUARD_SEED=$SEED)"; return 1; }
+    gen_json "$path" "${bad[@]}" > "$TMP/pc.json"
+    settings_ok "$TMP/pb.json" "$TMP/pc.json" && { echo "loosening $path passed at case $i (GUARD_SEED=$SEED)"; return 1; }
   done
   return 0
 }
-check "property: superset check over 200 seeded settings" prop_superset
+SEED=${GUARD_SEED:-20260101}
+check "property: superset or subset check per list over 200 seeded settings" prop_superset
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
