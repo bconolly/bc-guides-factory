@@ -213,6 +213,7 @@ function Get-RecordedStack {
   ''
 }
 function Test-KeepingAnswers { $setupDone -and -not $Reconfigure }
+# An upgrade, or a plain re-run of a set-up project, trusts the "- Stack:" line the owner confirmed over file detection.
 $stackSrc = ''
 function Resolve-Stack {
   if (-not ($Upgrade -or (Test-KeepingAnswers))) { return }
