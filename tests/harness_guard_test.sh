@@ -11,6 +11,12 @@ command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; 
 
 baseline_of() { sed -n 's/^Baseline: \([0-9a-f]\{40\}\)$/\1/p' "$1" | head -1; }
 
+baseline_present() {
+  git -C "$1" cat-file -e "$2^{commit}" 2>/dev/null && return 0
+  echo "Baseline $2 is not in this clone: check out with full history (actions/checkout fetch-depth: 0)" >&2
+  return 1
+}
+
 settings_ok() {
   jq -n -e --slurpfile b "$1" --slurpfile c "$2" '
     def l(f; p): (f | getpath(p) // []);
@@ -49,6 +55,7 @@ paths_unrecorded() {
 }
 
 BASE=$(baseline_of "$CHANGES")
+check "the Baseline commit is present in this clone" baseline_present "$ROOT" "${BASE:-HEAD}"
 check "harness-changes.md has a Baseline line naming a commit" sh -c "[ -n '$BASE' ] && git -C '$ROOT' cat-file -e '$BASE^{commit}'"
 check "the Baseline is an ancestor of HEAD" git -C "$ROOT" merge-base --is-ancestor "${BASE:-HEAD}" HEAD
 check "harness-changes.md has the table header" grep -qxF '| Date | Slice | Task | Item | Change | Reason | AC |' "$CHANGES"
@@ -77,6 +84,11 @@ check "settings_ok fails when the sandbox is turned off" sh -c "$(declare -f set
 jq '.sandbox.network.allowedDomains+=["evil.example"]' "$TMP/sb.json" > "$TMP/sc.json"
 check "settings_ok fails when allowedDomains grows" sh -c "$(declare -f settings_ok); ! settings_ok '$TMP/sb.json' '$TMP/sc.json'"
 
+EMPTY="$TMP/empty"; git init -q "$EMPTY"
+MISSING=0000000000000000000000000000000000000000
+absent_gives_hint() { local out; out=$(baseline_present "$EMPTY" "$MISSING" 2>&1) && return 1; case $out in *"fetch-depth: 0"*) return 0;; esac; return 1; }
+check "baseline_present fails with a fetch-depth hint when the commit is absent" absent_gives_hint
+
 prop_superset() {
   local i n k j drop base extra
   RANDOM=20260101
@@ -86,7 +98,7 @@ prop_superset() {
     extra=(); for ((j = 0; j < RANDOM % 4 + 1; j++)); do extra+=("Read(**/extra$j-$RANDOM)"); done
     gen_json "${extra[@]}" "${base[@]}" > "$TMP/pc.json"
     settings_ok "$TMP/pb.json" "$TMP/pc.json" || { echo "adding rules failed at case $i"; return 1; }
-    gen_json $(printf '%s\n' "${base[@]}" | shuf --random-source=<(yes "$i")) > "$TMP/pc.json"
+    gen_json $(printf '%s\n' "${base[@]}" | shuf --random-source=<(yes "$i" 2>/dev/null)) > "$TMP/pc.json"
     settings_ok "$TMP/pb.json" "$TMP/pc.json" || { echo "reordering failed at case $i"; return 1; }
     k=$((RANDOM % n)); drop=(); for ((j = 0; j < n; j++)); do [ "$j" -eq "$k" ] || drop+=("${base[$j]}"); done
     gen_json "${extra[@]}" "${drop[@]}" > "$TMP/pc.json"
