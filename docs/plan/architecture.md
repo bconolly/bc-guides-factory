@@ -26,6 +26,7 @@ The owner's answers, given in chat on 11/12/2026:
 - Q5, duplicate check: a new duplicate block fails the task, with reasoned exceptions in `.github/duplicate-allowlist.txt`.
 - Q6, AC-5: yes. A task's record (commits, `checks: pass`, head) plus the slice review's verdicts counts as the review verdicts.
 - Q7, slice 8: park it. T3 stays `building`; slice 8 is re-approved when the owner returns to it.
+- Q8, run count within A$50: (a) measure first. S1 runs one baseline run per task (3 runs), records the real cost, then the owner chooses the run count and limit with that figure in hand.
 
 How the plan follows them:
 
@@ -329,4 +330,4 @@ Dependencies: T1.1 before T1.7. T1.6 before T1.7 and T1.8. T1.11 needs T1.5 to T
 
 ## OPEN QUESTIONS
 
-8. Q8, run count within A$50. By the one sourced figure (about A$3.19 a task, `docs/evals.md:93`), 18 runs cost about A$57 before the auditor and overshoot, so they do not plausibly fit in A$50. Choose: (a) Suggested: measure first. S1 runs one baseline run per task (3 runs, each capped at the 6-run allowance), records the real cost, then you choose the run count and limit with that figure in hand. (b) Keep A$50 and do 1 run per task per arm (6 runs). Fits on the sourced figure; one run per task cannot separate noise from change. (c) Keep 3 × 3 and raise the limit. On the sourced figure, with the 30% hold-back, about A$82; auditor cost and overshoot not included, so the real need is unknown. (d) Keep 3 × 3 inside A$50 with a cap near US$1.28 a run. Below the observed US$2.10 a task, so many runs would end on the budget stop and measure the cap, not the harness.
+None. Q1 to Q8 are answered in Decisions.
