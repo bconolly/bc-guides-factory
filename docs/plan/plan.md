@@ -121,4 +121,4 @@ None.
 - [ ] CI security checks in place before PR acceptance. No evidence: `.github/workflows/test.yml` runs the tests and the comment ratchet, but not the hidden-Unicode scan, gitleaks or Semgrep
 - [x] Costs considered. Evidence: the Cost table above, each figure sourced or "unknown" with a reason
 - [x] CI planned and deployment assessed. Evidence: "CI and deployment" above
-- [ ] Plan approved
+- [x] Plan approved. Evidence: the owner's "Approved" in chat on 11/12/2026
