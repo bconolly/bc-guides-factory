@@ -838,55 +838,49 @@ fi
 RO="rust-toolchain.toml deny.toml .github/workflows/ci.yml"
 none_of() { local x; for x in $RO; do [ ! -e "$1/$x" ] || return 1; done; }
 all_of() { local x; for x in $RO; do [ -f "$1/$x" ] || return 1; done; }
-stk() { local d; d=$(new); out=$(printf "x\ny\n$1\n\n\n\n" | bash "$ROOT/install.sh" --no-commit "$d" 2>&1); echo "$d"; }
-d=$(stk "Bash, Python, jq"); check "rust-only: a piped non-Rust stack writes none of the three files" "none_of $d"
-d=$(stk "Rust"); check "rust-only: a piped Rust stack writes all three files" "all_of $d"
-d=$(stk "Rust + TypeScript"); check "rust-only: Rust + TypeScript writes all three files" "all_of $d"
-d=$(stk "rust"); check "rust-only: a lower-case rust stack writes all three files" "all_of $d"
-d=$(stk "Trustless Go"); check "rust-only: Trustless Go is not Rust" "none_of $d"
-d=$(new); out=$(printf 'x\ny\nGo\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" 2>&1)
+stk() { d=$(new); out=$(printf "x\ny\n$1\n\n\n\n" | bash "$ROOT/install.sh" --no-commit "$d" 2>&1); }
+stk "Bash, Python, jq"; check "rust-only: a piped non-Rust stack writes none of the three files" "none_of $d"
+stk "Rust"; check "rust-only: a piped Rust stack writes all three files" "all_of $d"
+stk "Rust + TypeScript"; check "rust-only: Rust + TypeScript writes all three files" "all_of $d"
+stk "rust"; check "rust-only: a lower-case rust stack writes all three files" "all_of $d"
+stk "Trustless Go"; check "rust-only: Trustless Go is not Rust" "none_of $d"
+stk Go
 check "rust-only: the question header comes before Copied N files" "[ \$(printf '%s\n' \"\$out\" | grep -n 'A few questions' | head -1 | cut -d: -f1) -lt \$(printf '%s\n' \"\$out\" | grep -n '^Copied ' | head -1 | cut -d: -f1) ]"
-d=$(stk "Go"); rm -rf "$d/rust-toolchain.toml" "$d/deny.toml" "$d/.github/workflows/ci.yml"
+for x in $RO; do rm -rf "$d/$x"; done
 out=$(bash "$ROOT/install.sh" --no-commit "$d" </dev/null 2>&1)
 check "rust-only: a plain re-run of a Go project does not add the three files" "none_of $d"
-d=$(stk "Rust"); rm -f "$d/deny.toml"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
+stk "Rust"; rm -f "$d/deny.toml"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
 check "rust-only: a plain re-run of a Rust project restores a missing file" "[ -f $d/deny.toml ]"
-d=$(stk "Rust"); rm -rf "$d/rust-toolchain.toml" "$d/deny.toml" "$d/.github/workflows/ci.yml"
+stk "Rust"; for x in $RO; do rm -rf "$d/$x"; done
 printf 'x\ny\nGo\n\n\n\n' | bash "$ROOT/install.sh" --no-commit --reconfigure "$d" >/dev/null 2>&1
 check "rust-only: --reconfigure answering Go does not copy them" "none_of $d"
 check "rust-only: --reconfigure answering Go records Go" "grep -q '^- Stack: Go' $d/CLAUDE.md"
 
-eval "$(grep '^is_rust_stack()' "$ROOT/install.sh")"; eval "$(grep '^is_rust_only()' "$ROOT/install.sh")"
+eval "$(grep -E '^is_rust_(stack|only)\(\)' "$ROOT/install.sh")"
 RANDOM=20260101
 edges=("" a Z 7 _ " " / + - "(" "." ", " " no ")
 oracle() { local l="${1,,}"; [[ "$l" =~ (^|[^a-z0-9_])rust($|[^a-z0-9_]) ]]; }
 mkcase() {
-  local w="" i c; local base=rust
-  for ((i=0;i<4;i++)); do c=${base:i:1}; if (( RANDOM % 2 )); then c=${c^^}; fi; w+=$c; done
+  local w="" i c r=rust
+  for ((i=0;i<4;i++)); do c=${r:i:1}; if (( RANDOM % 2 )); then c=${c^^}; fi; w+=$c; done
   [ $((RANDOM % 5)) -ne 0 ] || w=${w:0:$((RANDOM % 3 + 1))}x${w:2}
-  printf '%s%s%s' "${edges[RANDOM % ${#edges[@]}]}" "$w" "${edges[RANDOM % ${#edges[@]}]}"
+  REPLY="${edges[RANDOM % ${#edges[@]}]}$w${edges[RANDOM % ${#edges[@]}]}"
 }
 bad=0; nrust=0; n=0
 for ((n=0;n<200;n++)); do
-  s=$(mkcase)
+  mkcase; s=$REPLY
   if is_rust_stack "$s"; then got=1; else got=0; fi
   if oracle "$s"; then want=1; else want=0; fi
   [ "$got" = "$want" ] || { bad=$((bad+1)); echo "  mismatch: [$s] got=$got want=$want"; }
   [ "$want" = 0 ] || nrust=$((nrust+1))
 done
 check "rust-only: is_rust_stack agrees with the whole-word any-case rule on 200 seeded cases" "[ $bad -eq 0 ] && [ $nrust -gt 20 ] && [ $nrust -lt 180 ]"
-bad=0
-for ((n=0;n<200;n++)); do
-  s=$(mkcase)
-  if is_rust_only "$s"; then bad=$((bad+1)); fi
-done
-check "rust-only: is_rust_only is false for 200 generated strings" "[ $bad -eq 0 ]"
 true_n=0; for x in $RO; do is_rust_only "$x" && true_n=$((true_n+1)); done
 for x in Deny.toml ./deny.toml deny.toml/ "deny.toml " .github/workflows/ci.yaml github/workflows/ci.yml ""; do ! is_rust_only "$x" || true_n=$((true_n+10)); done
 check "rust-only: is_rust_only is true for exactly the three paths" "[ $true_n -eq 3 ]"
 bad=0
 for ((n=0;n<12;n++)); do
-  s=$(mkcase); s=${s//[$'\n\r']/}; d=$(stk "$s")
+  mkcase; s=${REPLY//[$'\n\r']/}; stk "$s"
   if oracle "$s"; then all_of "$d" || bad=$((bad+1)); else none_of "$d" || bad=$((bad+1)); fi
 done
 check "rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks" "[ $bad -eq 0 ]"

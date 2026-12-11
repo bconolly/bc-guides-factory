@@ -92,12 +92,13 @@ is_rust_stack() { printf '%s\n' "$1" | grep -iqw rust; }
 is_rust_only() { case "$1" in rust-toolchain.toml|deny.toml|.github/workflows/ci.yml) return 0;; esac; return 1; }
 # An upgrade, or a plain re-run of a set-up project, trusts the "- Stack:" line the owner confirmed over file detection.
 stack_src=""
+keeping_answers() { [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; }
 resolve_stack() {
   local rec
-  { [ "$upgrade" = 1 ] || { [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; }; } || return 0
+  { [ "$upgrade" = 1 ] || keeping_answers; } || return 0
   rec="$(recorded_stack)"
   [ -n "$rec" ] || return 0
-  stack="$rec"; [ "$(printf '%s' "$stack" | tr 'A-Z' 'a-z')" != rust ] || stack=Rust
+  stack="$rec"; [ "${stack,,}" != rust ] || stack=Rust
   stack_src=" (from the Project section of CLAUDE.md)"
 }
 resolve_stack
@@ -596,8 +597,8 @@ upgrade_run() {
   else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { if [ "$base_present" = 1 ]; then echo "  ${#left_out[@]} left out (you removed them):"; else echo "  ${#left_out[@]} not added (missing, and there is no recorded base to say whether you removed them):"; fi; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
 
+ask() { local a=""; read -r -p "$1 [$2]: " a || true; a="${a:-$2}"; printf '%s' "$a" | tr -d '[:cntrl:]'; }
 ask_questions() {
-  ask() { local a=""; read -r -p "$1 [$2]: " a || true; a="${a:-$2}"; printf '%s' "$a" | tr -d '[:cntrl:]'; }
   echo; echo "A few questions to fill in CLAUDE.md (Enter accepts the default)."
   name="$(ask 'Project name' "$(basename "$TARGET")")"
   purpose="$(ask 'One line: what does it do and for whom' 'to be filled in')"
@@ -609,10 +610,11 @@ ask_questions() {
 # --- Copy without overwriting ---
 claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); left_out=(); rep_done=(); add_done=(); base_present=0
 if [ "$upgrade" = 1 ]; then upgrade_run; else
-if ! { [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; }; then ask_questions; fi
+keeping_answers || ask_questions
+is_rust_stack "$stack" && rust_stack=1 || rust_stack=0
 while IFS= read -r -d '' f; do
   rel="${f#"$SRC"/}"
-  if ! is_rust_stack "$stack" && is_rust_only "$rel"; then echo "  skipped $rel (Rust only)"; continue; fi
+  if [ "$rust_stack" = 0 ] && is_rust_only "$rel"; then echo "  skipped $rel (Rust only)"; continue; fi
   dest="$TARGET/$rel"
   if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; } && [ "$setup_done" = 1 ]; then
     echo "  kept existing CLAUDE.md"; kept=$((kept+1)); continue
@@ -633,7 +635,7 @@ while IFS= read -r -d '' f; do
 done < <(find "$SRC" -type f -print0)
 echo "Copied $copied files, kept $kept existing."
 
-if [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; then
+if keeping_answers; then
   echo; echo "Already set up (CLAUDE.md has a Project section). Keeping your answers. Run with --reconfigure to answer the questions again."
 else
   # --- Record answers ---
