@@ -18,6 +18,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 FACTORY_OWNERS="$HERE/../../template/.claude/skills/plan-approval/check-owners.sh"
 RULES="$HERE/unattended.md"
 SETTINGS="$HERE/settings.unattended.json"
+source "$HERE/../_lib/claude-run.sh"
 
 CEILING_USD=5      # US$. Under A$10 whenever one A$ buys more than US$0.50. The first run is capped here.
 MAX_TURNS_LIMIT=200
@@ -178,24 +179,7 @@ git_state() {
 mkdir -p "$project/.git/hooks" "$project/.git/info" "$project/.git/objects/info"   # every denied path exists, so a symlink cannot replace it
 git_before=$(git_state)
 
-# claude gets a short allowlist of the environment, so tokens like GH_TOKEN or NPM_TOKEN stay out of the run.
-CLAUDE_ENV=()
-CLAUDE_ENV+=("GIT_CONFIG_COUNT=2" "GIT_CONFIG_KEY_0=gc.auto" "GIT_CONFIG_VALUE_0=0" "GIT_CONFIG_KEY_1=maintenance.auto" "GIT_CONFIG_VALUE_1=false")   # no background gc rewriting .git during the run
-for v in PATH HOME USER LOGNAME SHELL LANG TERM TMPDIR CARGO_HOME RUSTUP_HOME XDG_CONFIG_HOME XDG_DATA_HOME; do
-  [ -z "${!v-}" ] || CLAUDE_ENV+=("$v=${!v}")
-done
-while IFS= read -r v; do CLAUDE_ENV+=("$v=${!v}"); done < <(compgen -e | grep -E '^(ANTHROPIC_|CLAUDE_CODE_|LC_)')
-# The owner can pass more names, for example a proxy: ARMATURE_PASS_ENV="HTTPS_PROXY NO_PROXY".
-for v in ${ARMATURE_PASS_ENV:-}; do
-  [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v-}" ] && CLAUDE_ENV+=("$v=${!v}")
-done
-# Pin the Rust toolchain by environment, so no toolchain file written during the run (in any folder) can make the
-# unsandboxed format hook run a binary the project chose. RUSTUP_TOOLCHAIN beats every toolchain file.
-if command -v rustup >/dev/null 2>&1; then
-  tcname=$(cd "$project" && rustup show active-toolchain 2>/dev/null | awk 'NR==1{print $1}')
-  [ -n "$tcname" ] || refuse "rustup is installed but reports no active toolchain, so the toolchain cannot be pinned"
-  CLAUDE_ENV+=("RUSTUP_TOOLCHAIN=$tcname")
-fi
+claude_env "$project" || refuse "rustup is installed but reports no active toolchain, so the toolchain cannot be pinned"
 # The settings sent to claude are a copy with the project's absolute paths in denyWrite, so no relative-path rule has to be guessed.
 EFFECTIVE="$rdir/settings.json"
 jq --arg p "$project" '.sandbox.filesystem.denyWrite |= map(if startswith("/") then . else ($p + "/" + .) end)' "$SETTINGS" > "$EFFECTIVE" 2>/dev/null || refuse "cannot build the effective settings"
@@ -209,7 +193,7 @@ err_file=$(mktemp) || refuse "cannot create a temp file"
 
 outcome="INTERRUPTED"; detail="claude was started and the runner did not finish"; code=6
 set -m
-( cd "$project" && exec env -i "${CLAUDE_ENV[@]}" claude -p "$prompt" --permission-mode dontAsk --settings "$EFFECTIVE" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' --max-turns "$turns" --max-budget-usd "$budget" --output-format json ) </dev/null >"$out_file" 2>"$err_file" &
+claude_invoke "$project" "$prompt" "$EFFECTIVE" --max-turns "$turns" --max-budget-usd "$budget" --output-format json </dev/null >"$out_file" 2>"$err_file" &
 cpid=$!
 ( sleep "$timeout_secs"; touch "$rdir/.timeout"; kill -TERM -- "-$cpid" 2>/dev/null; sleep 3; kill -KILL -- "-$cpid" 2>/dev/null ) >/dev/null 2>&1 &
 wd=$!

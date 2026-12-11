@@ -8,3 +8,4 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 |---|---|---|---|---|---|---|
 | 12/11 | S1 | T1.2 | tests/harness_guard_test.sh | added | The guard that enforces this record; it is itself a harness path, so changing it needs a row. | AC-3 |
 | 12/11 | S1 | T1.2 | tests/fixtures/gate-tests.txt | added | The list of gate checks the guard protects; a change to it must be visible here. | AC-3 |
+| 12/11 | S1 | T1.4 | capabilities/autonomous/run.sh | changed | The claude call and environment allowlist moved into capabilities/_lib/claude-run.sh so replay can share them; argv and environment are byte-equal (tests/autonomous_test.sh). | AC-1 |

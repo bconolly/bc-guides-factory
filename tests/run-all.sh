@@ -3,7 +3,7 @@ set -u
 cd "$(dirname "$0")/.."
 tests=(install template hooks ci security_checks rag_install capabilities active_security active_security_pentest
   comment_ratchet autonomous autonomous_settings autonomous_check benchmark_evals benchmark_hidden benchmark_prepare
-  benchmark_bookkeeping benchmark_pilot benchmark_guide harness_guard)
+  benchmark_bookkeeping benchmark_pilot benchmark_guide harness_guard dup_blocks replay)
 failed=()
 for t in "${tests[@]}"; do
   if out=$(bash "tests/${t}_test.sh" 2>&1); then echo "ok   $t: $(tail -1 <<<"$out")"

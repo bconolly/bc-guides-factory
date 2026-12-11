@@ -12,3 +12,16 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | T2-code-1 | T2 | The property loops use a fixed seed (`RANDOM=20260101`), so CI never explores new cases; could take `PROP_SEED` and print the seed (tests/install_test.sh:859) | code-reviewer | open |
 | T2-sec-2 | T2 | `is_rust_stack` treats a hyphen as a word break, so "not-rust" counts as Rust; intended and matched by the oracle (install.sh:91) | security-reviewer | open |
 | T2-sec-3 | T2 | The bash-4-expansion check interpolates `$ROOT` unquoted in the check string, so it breaks on a checkout path with spaces (tests/install_test.sh:887) | security-reviewer | open |
+| T1.2-sec-4 | T1.2 | settings_ok does not compare sandbox deniedDomains, filesystem allowWrite or excludedCommands with the Baseline (tests/harness_guard_test.sh) | security-reviewer | open |
+| T1.2-sec-5 | T1.2 | gates_unmet matches gate checks by name only, so a kept name with a weakened body passes (tests/harness_guard_test.sh) | security-reviewer | open |
+| T1.2-sec-6 | T1.2 | row_has matches the Item cell by substring, so a longer path can count as a row for a shorter one (tests/harness_guard_test.sh) | security-reviewer | open |
+| T1.2-sec-7 | T1.2 | tests/run-all.sh is not in HARNESS_PATHS, so removing harness_guard from the suite list needs no change-record row (tests/harness_guard_test.sh) | security-reviewer | open |
+| T1.2-code-4 | T1.2 | The first-committed gate list falls back to the staged copy when no adding commit is found, instead of failing (tests/harness_guard_test.sh:86) | code-reviewer | open |
+| T1.3-sec-3 | T1.3 | check-commit-size.sh and install.sh keep inline lock-file lists that can drift from template/.github/scripts/lock-files.txt; move both onto it | security-reviewer | open |
+| T1.3-sec-4 | T1.3 | check-duplicates.py load_lock_names exits 1 with a traceback when lock-files.txt is missing, not the documented exit 2 | security-reviewer | open |
+| T1.3-sec-5 | T1.3 | lock-files.txt is a skip list for the duplicate counter; cover it with the duplicate-allowlist boundary when T2.2/T2.4 make the check blocking | security-reviewer | open |
+| T1.4-code-1 | T1.4 | seeded env property only generates PZ<digit>_ names, so a broken prefix anchor in claude_env (X_LC_Y, ANTHROPICX, CLAUDE_CODEX) would pass; add near-miss prefixes (tests/autonomous_test.sh) | code-reviewer | open |
+| T1.4-code-2 | T1.4 | capabilities/benchmark/README.md arm B copy list omits capabilities/_lib/claude-run.sh | code-reviewer | open |
+| T1.4-sec-1 | T1.4 | run-pilot.sh arm A keeps its own claude_env allowlist (no RUSTUP_TOOLCHAIN pin, same function name); move it onto capabilities/_lib/claude-run.sh | security-reviewer | open |
+| T1.4-sec-2 | T1.4 | claude_invoke does not check claude_env ran first; refuse when CLAUDE_ENV is unset (capabilities/_lib/claude-run.sh) | security-reviewer | open |
+| T1.4-sec-3 | T1.4 | ARMATURE_PASS_ENV names resolve unexported shell variables via ${!v-}; restrict to exported names when replay reuses the lib | security-reviewer | open |

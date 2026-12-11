@@ -306,6 +306,73 @@ reset; ( cd "$W" && FAKE_MODE=weaken bash "$RUN" --project "$Pw" --report-dir "$
 check "DONE after deleting a test is CHECK-FAILED (tests-unchanged)" bash -c "[ $r = 5 ] && grep -q 'FAIL tests-unchanged' '$(report)report.md'"
 reset; FAKE_MODE=stop run --max-budget-usd 3
 check "a STOP is not run through the end-of-run checks (exit 3)" bash -c "[ $(rc) = 3 ] && ! grep -q 'End-of-run checks' '$(report)report.md'"
+Pg="$W/golden"; mkproj "$Pg"
+golden_run() {
+  reset
+  ( cd "$W" && env -i PATH="$W/bin:/usr/bin:/bin" HOME=/home/fixed USER=u SHELL=/bin/sh LANG=C LC_ALL=C TERM=dumb \
+      ANTHROPIC_API_KEY=k CLAUDE_CODE_X=1 GH_TOKEN=leak OTHER=leak FAKE_STATE="$W" FAKE_MODE=nostop \
+      ARMATURE_PASS_ENV="FAKE_STATE FAKE_MODE" \
+      bash "$RUN" --project "$Pg" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1
+  { awk 'NR==4{print "@RULES@"} NR>=4&&!d{if($0=="--permission-mode")d=1; else next} NR<4||d{print}' "$W/args"; echo ---; grep -vE "^(_|SHLVL)=" "$W/env" | LC_ALL=C sort; } | sed "s|$W|@W@|g; s|golden-[0-9TZ]*-[0-9]*/|@RD@/|"
+}
+GOLDEN_CALL=$(cat <<'GOLDEN'
+-p
+UNATTENDED RUN
+Run the build-slice skill for slice S1 of the approved plan, under these rules.
+@RULES@
+--permission-mode
+dontAsk
+--settings
+@W@/reports/@RD@/settings.json
+--setting-sources
+project
+--strict-mcp-config
+--mcp-config
+{"mcpServers":{}}
+--max-turns
+60
+--max-budget-usd
+3
+--output-format
+json
+---
+ANTHROPIC_API_KEY=k
+CLAUDE_CODE_X=1
+FAKE_MODE=nostop
+FAKE_STATE=@W@
+GIT_CONFIG_COUNT=2
+GIT_CONFIG_KEY_0=gc.auto
+GIT_CONFIG_KEY_1=maintenance.auto
+GIT_CONFIG_VALUE_0=0
+GIT_CONFIG_VALUE_1=false
+HOME=/home/fixed
+LANG=C
+LC_ALL=C
+PATH=@W@/bin:/usr/bin:/bin
+PWD=@W@/golden
+RUSTUP_TOOLCHAIN=stable-test
+SHELL=/bin/sh
+TERM=dumb
+USER=u
+GOLDEN
+)
+check "claude gets the same argv and environment as before the move" test "$(golden_run)" = "$GOLDEN_CALL"
+
+RANDOM=20260312
+allowed='^(PATH|HOME|USER|LOGNAME|SHELL|LANG|TERM|TMPDIR|CARGO_HOME|RUSTUP_HOME|XDG_CONFIG_HOME|XDG_DATA_HOME|FAKE_STATE|FAKE_MODE|PWD|GIT_CONFIG_[A-Z_0-9]+|RUSTUP_TOOLCHAIN|ANTHROPIC_[A-Z0-9_]*|CLAUDE_CODE_[A-Z0-9_]*|LC_[A-Z0-9_]*)$'
+leaked=""; envargs=()
+for i in $(seq 1 40); do
+  n="PZ$((RANDOM % 7))_$(printf '%s' "$RANDOM$RANDOM" | tr 0-9 A-J)"; envargs+=("$n=secret$i")
+done
+reset
+( cd "$W" && env -i PATH="$W/bin:/usr/bin:/bin" HOME=/home/fixed "${envargs[@]}" FAKE_STATE="$W" FAKE_MODE=nostop ARMATURE_PASS_ENV="FAKE_STATE FAKE_MODE" \
+    bash "$RUN" --project "$Pg" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1
+while IFS='=' read -r k _; do [[ "$k" =~ $allowed ]] || [ "$k" = "_" ] || [ "$k" = "SHLVL" ] || leaked="$leaked $k"; done < "$W/env"
+check "property (seeded): none of 40 seeded random variable names reaches claude" bash -c "[ -z '$leaked' ] && [ -s '$W/env' ] && ! grep -q 'secret' '$W/env'"
+
+LIB="$ROOT/capabilities/_lib/claude-run.sh"
+check "the claude call and env allowlist live in claude-run.sh, which run.sh sources" bash -c "grep -q 'claude_invoke()' '$LIB' && grep -q 'claude_env()' '$LIB' && grep -q 'claude-run.sh' '$RUN' && ! grep -q 'env -i' '$RUN'"
+check "claude-run.sh passes bash -n" bash -n "$LIB"
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
 check "README states the budget overshoot and unproven status" bash -c "grep -qi 'overshoot' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'unproven' '$ROOT/capabilities/autonomous/README.md'"
