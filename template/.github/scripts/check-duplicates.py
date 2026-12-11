@@ -9,20 +9,25 @@ space and drops blank lines, so re-indenting a copy never hides it. Only git blo
 Prints `DUP <new path>:<line> = <existing path>:<line> (<n> lines)` per block, then
 `DUP-BLOCKS: <n>`. Exit 0 in report mode; with --fail, exit 1 when n > 0. Exit 2: bad arguments
 or a git error. Skipped: binary files (a NUL byte), symlinks, lock files, the vendored
-security-audit skill, and paths listed in .github/duplicate-allowlist.txt, one `<path> <reason>`
-per line (a line without a reason is ignored). Non-UTF-8 bytes are decoded with replacement.
+security-audit skill (only at the repo root), and paths listed in .github/duplicate-allowlist.txt,
+one `<path> <reason>` per line (a line without a reason is ignored). Lock files are the exact
+names in lock-files.txt beside this script. File names round-trip through os.fsdecode, and
+printed paths escape control and non-UTF-8 characters. File contents decode with replacement.
+Each repeated pair is reported once, and a block never overlaps itself in one file.
 """
 
 import argparse
+import os
 import re
 import subprocess
 import sys
 from collections import defaultdict
+from pathlib import Path
 
 MIN_LINES = 6
 ALLOWLIST = ".github/duplicate-allowlist.txt"
 VENDORED_PREFIX = ".claude/skills/security-audit/"
-LOCK_NAMES = ("go.sum", "Cargo.lock", "package-lock.json", "yarn.lock", "pnpm-lock.yaml")
+LOCK_FILES = Path(__file__).with_name("lock-files.txt")
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 
 
@@ -37,9 +42,23 @@ def git(*args):
     return proc.stdout
 
 
-def is_skipped_name(path):
-    return path.startswith(VENDORED_PREFIX) or "/" + VENDORED_PREFIX in "/" + path \
-        or path.endswith(".lock") or path.rsplit("/", 1)[-1] in LOCK_NAMES
+def load_lock_names():
+    names = set()
+    for line in LOCK_FILES.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            names.add(line)
+    return names
+
+
+def is_skipped_name(path, lock_names):
+    return path.startswith(VENDORED_PREFIX) or path.rsplit("/", 1)[-1] in lock_names
+
+
+def show(path):
+    """Escape backslashes, control and non-ASCII bytes so a name cannot forge report lines."""
+    text = os.fsencode(path).replace(b"\\", b"\\\\").decode("ascii", "backslashreplace")
+    return re.sub(r"[\x00-\x1f\x7f]", lambda m: "\\x%02x" % ord(m.group()), text)
 
 
 def parse_allowlist(text):
@@ -89,7 +108,7 @@ def head_tree(head):
         meta, _, path = entry.partition(b"\t")
         mode, kind, sha = meta.decode().split()
         if kind == "blob" and mode.startswith("100"):
-            files[path.decode("utf-8", "replace")] = sha
+            files[os.fsdecode(path)] = sha
     return files
 
 
@@ -108,7 +127,7 @@ def added_lines(base, head, path):
 
 def changed_paths(base, head):
     raw = git("diff", "--name-only", "-z", "--diff-filter=AM", "--no-renames", base, head)
-    return [p.decode("utf-8", "replace") for p in raw.split(b"\0") if p]
+    return [os.fsdecode(p) for p in raw.split(b"\0") if p]
 
 
 def build_index(files, blobs, min_lines):
@@ -122,7 +141,19 @@ def build_index(files, blobs, min_lines):
     return index, lines
 
 
-def find_blocks(path, norm, added, index, lines, min_lines):
+def is_reportable(path, i, place, added_map, lines, min_lines):
+    """A place is usable unless it overlaps this window or an earlier added copy already reported it."""
+    other, j = place
+    if other == path and abs(j - i) < min_lines:
+        return False
+    added = added_map.get(other)
+    if added is None or place > (path, i):
+        return True
+    return not all(n in added for n, _ in lines[other][j:j + min_lines])
+
+
+def find_blocks(path, norm, added_map, index, lines, min_lines):
+    added = added_map[path]
     blocks = []
     i = 0
     while i <= len(norm) - min_lines:
@@ -130,7 +161,8 @@ def find_blocks(path, norm, added, index, lines, min_lines):
         place = None
         if all(n in added for n, _ in window):
             key = tuple(t for _, t in window)
-            place = next((p for p in sorted(index[key]) if p != (path, i)), None)
+            place = next((p for p in sorted(index[key])
+                          if is_reportable(path, i, p, added_map, lines, min_lines)), None)
         if place is None:
             i += 1
             continue
@@ -150,16 +182,18 @@ def count_duplicates(base, head, min_lines):
     allow_sha = files.get(ALLOWLIST)
     allowed = parse_allowlist(read_blobs([allow_sha])[allow_sha].decode("utf-8", "replace")) \
         if allow_sha else set()
-    files = {p: s for p, s in files.items() if p not in allowed and not is_skipped_name(p)}
+    lock_names = load_lock_names()
+    files = {p: s for p, s in files.items() if p not in allowed and not is_skipped_name(p, lock_names)}
     blobs = read_blobs(sorted(set(files.values())))
     index, lines = build_index(files, blobs, min_lines)
+    changed = [p for p in sorted(changed_paths(base, head)) if p in files and lines[p]]
+    added_map = {p: added_lines(base, head, p) for p in changed}
     report = []
-    for path in sorted(changed_paths(base, head)):
-        if path not in files or not lines[path]:
-            continue
+    for path in changed:
         for line, other, other_line, length in find_blocks(
-                path, lines[path], added_lines(base, head, path), index, lines, min_lines):
-            report.append("DUP %s:%d = %s:%d (%d lines)" % (path, line, other, other_line, length))
+                path, lines[path], added_map, index, lines, min_lines):
+            report.append("DUP %s:%d = %s:%d (%d lines)"
+                          % (show(path), line, show(other), other_line, length))
     return report
 
 

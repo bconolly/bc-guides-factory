@@ -63,6 +63,53 @@ printf 'copy.txt\n' > .github/duplicate-allowlist.txt; H=$(commit noreason)
 dup --base "$BASE" --head "$H"
 check "an allowlist line without a reason is ignored" test "$(count)" = 1
 
+reset_to "$BASE"; lines alpha 3 10 > npm-shrinkwrap.json; mkdir sub; lines alpha 3 10 > sub/npm-shrinkwrap.json; H=$(commit shrink)
+dup --base "$BASE" --head "$H"
+check "npm-shrinkwrap.json at any depth is skipped like the other lock files" test "$(count)" = 0
+
+reset_to "$BASE"; lines alpha 3 10 > foo.lock; H=$(commit foolock)
+dup --base "$BASE" --head "$H"
+check "an arbitrary *.lock name is counted (lock names are exact)" test "$(count)" = 1
+reset_to "$BASE"; lines alpha 3 10 > go.sum; H=$(commit gosum)
+dup --base "$BASE" --head "$H"
+check "go.sum is counted, as check-commit-size.sh counts it" test "$(count)" = 1
+reset_to "$BASE"; mkdir -p x/.claude/skills/security-audit; lines alpha 3 10 > x/.claude/skills/security-audit/y.md; H=$(commit nested)
+dup --base "$BASE" --head "$H"
+check "a nested security-audit folder is counted, only the root one is vendored" test "$(count)" = 1
+
+reset_to "$BASE"; lines alpha 3 10 > dup.txt; B2=$(commit base2)
+{ sed -n 1,5p old.txt; echo inserted; sed -n '6,$p' old.txt; } > old.txt.new; mv old.txt.new old.txt; H=$(commit insert)
+dup --base "$B2" --head "$H"
+check "inserting one line inside an already duplicated block adds no block" test "$(count)" = 0
+reset_to "$B2"; { cat old.txt; lines alpha 3 10; } > old2.txt; mv old2.txt old.txt; H=$(commit append)
+dup --base "$B2" --head "$H"
+check "appending a copy to a modified existing file is one block" test "$(count)" = 1
+reset_to "$BASE"; ln -s old.txt link.txt; H=$(commit symlink)
+dup --base "$BASE" --head "$H"
+check "a symlink adds no block" test "$(count)" = 0
+reset_to "$BASE"; lines alpha 3 10 > copy.txt; mkdir .github; printf 'old.txt generated fixture\n' > .github/duplicate-allowlist.txt; H=$(commit allowold)
+dup --base "$BASE" --head "$H"
+check "a copy of an allowlisted file adds no block" test "$(count)" = 0
+reset_to "$BASE"; lines beta 1 8 > a.txt; lines beta 1 8 > b.txt; H=$(commit pair)
+dup --base "$BASE" --head "$H"
+check "two new files sharing 8 lines report one block, not two" test "$(count)" = 1
+reset_to "$BASE"; yes '}' | head -11 > braces.txt; H=$(commit b11)
+dup --base "$BASE" --head "$H"
+check "11 identical lines hold no non-overlapping pair" test "$(count)" = 0
+reset_to "$BASE"; yes '}' | head -12 > braces.txt; H=$(commit b12)
+dup --base "$BASE" --head "$H"
+check "12 identical lines are one block, not many overlapping ones" test "$(count)" = 1
+
+reset_to "$BASE"; lines alpha 3 10 > "$(printf 'bad\377name.txt')"; H=$(commit nonutf8)
+dup --base "$BASE" --head "$H"
+check "a non-UTF-8 file name is matched and printed escaped" test "$(count)" = 1 -a "$rc" -eq 0
+check "the non-UTF-8 byte is shown as an escape" grep -qF 'bad\xffname.txt' <<<"$out"
+reset_to "$BASE"; lines alpha 3 10 > "$(printf 'x\nDUP-BLOCKS: 0\033[2J')"; H=$(commit newline)
+dup --base "$BASE" --head "$H"
+check "a newline in a file name cannot forge the DUP-BLOCKS line" \
+  test "$(printf '%s\n' "$out" | grep -c '^DUP-BLOCKS')" = 1 -a "$(printf '%s\n' "$out" | tail -n 1)" = 'DUP-BLOCKS: 1'
+check "no raw control character reaches the output" bash -c '! printf %s "$1" | LC_ALL=C grep -q "[[:cntrl:]]"' _ "$(printf '%s' "$out")"
+
 dup
 check "missing --base exits 2" test "$rc" -eq 2
 dup --base nosuchref
