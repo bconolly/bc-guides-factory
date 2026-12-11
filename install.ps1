@@ -199,25 +199,31 @@ if (Has '.git') { $found += 'git' }
 if (Has 'web') { $found += 'web/' }
 if (Has 'wrangler.toml') { $found += 'wrangler.toml' }
 if (Has '.github/workflows') { $found += 'CI' }
-# An upgrade trusts the "- Stack:" line the owner confirmed in the Project section (outside code fences) over file detection.
-$stackSrc = ''
-if ($Upgrade) {
-  $rec = ''; $f = $false; $seen = $false; $insec = $false
-  $cl = Read-Lines $claude
-  foreach ($l0 in $cl) {
+function Test-RustStack([string]$s) { [regex]::IsMatch($s, '(?<![A-Za-z0-9_])rust(?![A-Za-z0-9_])', [Text.RegularExpressions.RegexOptions]::IgnoreCase) }
+function Test-RustOnly([string]$rel) { ($rel -ceq 'rust-toolchain.toml') -or ($rel -ceq 'deny.toml') -or ($rel -ceq '.github/workflows/ci.yml') }
+function Get-RecordedStack {
+  $f = $false; $seen = $false; $insec = $false
+  foreach ($l0 in (Read-Lines $claude)) {
     $l = $l0.TrimEnd("`r")
     if ($l.StartsWith('```', $ord)) { $f = -not $f; continue }
     if ($f) { continue }
     if ($l.StartsWith('## ', $ord)) { $insec = (-not $seen) -and [string]::Equals($l, '## Project', $ord); if ($insec) { $seen = $true }; continue }
-    if ($insec -and $l.StartsWith('- Stack:', $ord)) { $rec = $l.Substring(8).Trim(' ', "`t"); break }
+    if ($insec -and $l.StartsWith('- Stack:', $ord)) { return $l.Substring(8).Trim(' ', "`t") }
   }
-  if ($rec) {
-    $stack = Show $rec; if ([string]::Equals($stack.ToLowerInvariant(), 'rust', $ord)) { $stack = 'Rust' }
-    $stackSrc = ' (from the Project section of CLAUDE.md)'
-  }
+  ''
 }
+function Test-KeepingAnswers { $setupDone -and -not $Reconfigure }
+$stackSrc = ''
+function Resolve-Stack {
+  if (-not ($Upgrade -or (Test-KeepingAnswers))) { return }
+  $rec = Get-RecordedStack
+  if (-not $rec) { return }
+  $script:stack = Show $rec; if ([string]::Equals($script:stack.ToLowerInvariant(), 'rust', $ord)) { $script:stack = 'Rust' }
+  $script:stackSrc = ' (from the Project section of CLAUDE.md)'
+}
+Resolve-Stack
 Write-Host "Looking at $Target"
-if ($Upgrade) { Write-Host "  Stack: $stack$stackSrc" } else { Write-Host "  Detected stack: $stack" }
+if ($Upgrade -or $stackSrc) { Write-Host "  Stack: $stack$stackSrc" } else { Write-Host "  Detected stack: $stack" }
 Write-Host ("  Also found: " + $(if ($found) { $found -join ' ' } else { 'nothing else' }))
 
 # --- Upgrade: three-way merge of CLAUDE.md, line by line (the same as the awk program in install.sh) ---
@@ -462,7 +468,7 @@ $unchanged = 0; $backup = ''; $backupIgnored = $false; $basePresent = $false; $u
 # True for a Rust project: the recorded Stack mentions Rust, the base recorded ci.yml, or the project's own ci.yml runs cargo.
 function Test-StackRust {
   # Word match, so "Trustless" is not Rust. The small remaining risk: a stack like "Node (no Rust)" still counts as Rust.
-  if ([regex]::IsMatch($stack, '(?<![A-Za-z0-9_])rust(?![A-Za-z0-9_])', [Text.RegularExpressions.RegexOptions]::IgnoreCase)) { return $true }
+  if (Test-RustStack $stack) { return $true }
   if ($basePresent -and (Get-MfHash '.github/workflows/ci.yml')) { return $true }
   $ci = Join-Path $Target '.github/workflows/ci.yml'
   [bool]((IsPlain $ci) -and (Select-String -LiteralPath $ci -Pattern 'cargo' -SimpleMatch -CaseSensitive -Quiet))
@@ -483,7 +489,7 @@ function Get-UpPlan {
   $rust = Test-StackRust
   foreach ($rel in $tmplRel) {
     $from = Join-Path $Src $rel; $dest = Join-Path $Target $rel
-    if ((-not $rust) -and (($rel -ceq 'rust-toolchain.toml') -or ($rel -ceq 'deny.toml') -or ($rel -ceq '.github/workflows/ci.yml'))) { Write-Host "  skipped $rel (Rust only)"; continue }
+    if ((-not $rust) -and (Test-RustOnly $rel)) { Write-Host "  skipped $rel (Rust only)"; continue }
     if ($rel -ceq 'CLAUDE.md') { continue }
     if (ParentIsLink $rel) { Write-Host "  skipped $rel (a parent folder is a symbolic link)"; $script:unchanged++; continue }
     if (IsLink $dest) { Write-Host "  skipped $rel (is a symbolic link)"; $script:unchanged++; continue }
@@ -754,12 +760,29 @@ function Invoke-Upgrade {
   }
 }
 
+# --- Questions (Enter accepts the default) ---
+function Ask($key, $label, $default) {
+  if ($bound.ContainsKey($key)) { $v = $bound[$key]; if ([string]::IsNullOrEmpty($v)) { $v = $default } }
+  else { $v = Read-Host "$label [$default]"; if ([string]::IsNullOrWhiteSpace($v)) { $v = $default } }
+  $v -replace '[\x00-\x1f\x7f]', ''
+}
+function Read-Answers {
+  Write-Host ''; Write-Host 'A few questions to fill in CLAUDE.md (Enter accepts the default).'
+  $script:name    = Ask 'Name' 'Project name' (Split-Path -Leaf $Target)
+  $script:purpose = Ask 'Purpose' 'One line: what does it do and for whom' 'to be filled in'
+  $script:stack   = Ask 'Stack' 'Stack' $script:stack
+  $script:testCmd = Ask 'TestCommand' 'Test command' $script:testCmd
+  $script:lintCmd = Ask 'LintCommand' 'Lint command' $script:lintCmd
+  $script:deploy  = Ask 'Deploy' 'Where does it deploy' 'not decided'
+}
 # --- Copy without overwriting ---
 $copied = 0; $kept = 0; $harness = $false; $written = @()
 if ($Upgrade) { Invoke-Upgrade } else {
+if (-not (Test-KeepingAnswers)) { Read-Answers }
+$rustStack = Test-RustStack $stack
 Get-ChildItem -LiteralPath $Src -Recurse -File -Force | ForEach-Object {
   $rel = $_.FullName.Substring($Src.Length).TrimStart('\', '/') -replace '\\', '/'
-  if ($stack -ne 'Rust' -and ($rel -eq 'rust-toolchain.toml' -or $rel -eq 'deny.toml' -or $rel -eq '.github/workflows/ci.yml')) {
+  if ((-not $rustStack) -and (Test-RustOnly $rel)) {
     Write-Host "  skipped $rel (Rust only)"; return
   }
   $dest = Join-Path $Target $rel
@@ -783,23 +806,9 @@ Get-ChildItem -LiteralPath $Src -Recurse -File -Force | ForEach-Object {
 }
 Write-Host "Copied $copied files, kept $kept existing."
 
-# --- Questions (Enter accepts the default) ---
-function Ask($key, $label, $default) {
-  if ($bound.ContainsKey($key)) { $v = $bound[$key]; if ([string]::IsNullOrEmpty($v)) { $v = $default } }
-  else { $v = Read-Host "$label [$default]"; if ([string]::IsNullOrWhiteSpace($v)) { $v = $default } }
-  $v -replace '[\x00-\x1f\x7f]', ''
-}
-if ($setupDone -and -not $Reconfigure) {
+if (Test-KeepingAnswers) {
   Write-Host ''; Write-Host 'Already set up (CLAUDE.md has a Project section). Keeping your answers. Run with -Reconfigure to answer the questions again.'
 } else {
-  Write-Host ''; Write-Host 'A few questions to fill in CLAUDE.md (Enter accepts the default).'
-  $name    = Ask 'Name' 'Project name' (Split-Path -Leaf $Target)
-  $purpose = Ask 'Purpose' 'One line: what does it do and for whom' 'to be filled in'
-  $stack   = Ask 'Stack' 'Stack' $stack
-  $testCmd = Ask 'TestCommand' 'Test command' $testCmd
-  $lintCmd = Ask 'LintCommand' 'Lint command' $lintCmd
-  $deploy  = Ask 'Deploy' 'Where does it deploy' 'not decided'
-
   # --- Record answers ---
   $block = @(
     '', '## Project', "- Name: $name", "- Purpose: $purpose", "- Stack: $stack",
