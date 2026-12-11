@@ -13,7 +13,7 @@ Measure first, then change, then measure again on the same tasks.
 
 Slice 8 is parked (Q7). Nothing in S1 to S4 waits for it.
 
-The A$50 limit does not plausibly cover 18 runs by the one sourced cost figure (see "Spend limit"). S1 therefore runs one baseline run per eval task first, then stops for the owner to choose (OPEN QUESTIONS Q8).
+The A$50 limit does not plausibly cover 18 runs by the one sourced cost figure (see "Spend limit"). S1 therefore runs one baseline run per eval task first, then stops for the owner to choose the run count (Q8, decided: measure first).
 
 ## Decisions
 
