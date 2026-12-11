@@ -817,5 +817,65 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'no base: CLAUDE.harness.md is not committed (and is ignored through info/exclude, once), the base files are' ((Test-Path "$d/CLAUDE.harness.md") -and (@(Porc $d | Where-Object { $_ -match 'CLAUDE\.harness\.md' }).Count -eq 0) -and ("$(G $d @('ls-files'))" -notmatch 'CLAUDE\.harness\.md') -and ("$(G $d @('ls-files'))" -match 'harness-base/manifest\.sha256') -and (@($exl | Where-Object { $_ -ceq '/CLAUDE.harness.md' }).Count -eq 1))
 } else { 'skip upgrade git checks (git not found)' }
 
+$RO = @('rust-toolchain.toml', 'deny.toml', '.github/workflows/ci.yml')
+function RoCount($d) { @($RO | Where-Object { Test-Path -PathType Leaf "$d/$_" }).Count }
+function RmRo($d) { foreach ($x in $RO) { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$d/$x" } }
+function Stk($s) { $d = NewDir; $null = InstallOut $d @{ Stack = $s }; $d }
+$d = Stk 'Bash, Python, jq'; Check 'rust-only: a non-Rust stack writes none of the three files' ((RoCount $d) -eq 0)
+$d = Stk 'Rust'; Check 'rust-only: a Rust stack writes all three files' ((RoCount $d) -eq 3)
+Remove-Item "$d/deny.toml"; $null = InstallOut $d
+Check 'rust-only: a plain re-run of a Rust project restores a missing file' (Test-Path "$d/deny.toml")
+RmRo $d; Install $d @{ Stack = 'Go'; Reconfigure = $true }
+Check 'rust-only: -Reconfigure answering Go does not copy them' ((RoCount $d) -eq 0)
+Check 'rust-only: -Reconfigure answering Go records Go' ((Txt "$d/CLAUDE.md") -cmatch '(?m)^- Stack: Go')
+$null = InstallOut $d
+Check 'rust-only: a plain re-run of a Go project does not add the three files' ((RoCount $d) -eq 0)
+Put "$d/Cargo.toml" "[package]`n"; $null = InstallOut $d
+Check 'rust-only: a recorded Go stack wins over a Cargo.toml on a plain re-run' ((RoCount $d) -eq 0)
+SetStack $d "Go$([char]27)[31m"; $o = InstallOut $d
+Check 'rust-only: a control character in the recorded stack is not printed on a plain re-run' (($o -cmatch 'Stack: Go') -and -not $o.Contains([string][char]27))
+$d = Stk 'Rust + TypeScript'; Check 'rust-only: Rust + TypeScript writes all three files' ((RoCount $d) -eq 3)
+$d = Stk 'rust'; Check 'rust-only: a lower-case rust stack writes all three files' ((RoCount $d) -eq 3)
+$d = Stk 'Trustless Go'; Check 'rust-only: Trustless Go is not Rust' ((RoCount $d) -eq 0)
+$d = NewDir; $o = InstallOut $d @{ Stack = 'Go' }
+Check 'rust-only: the question header comes before Copied N files' ($o.IndexOf('A few questions') -ge 0 -and $o.IndexOf('A few questions') -lt $o.IndexOf('Copied '))
+$tokens = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $Root 'install.ps1'), [ref]$tokens, [ref]$null)
+foreach ($fn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Test-RustStack', 'Test-RustOnly' }, $true)) { . ([scriptblock]::Create($fn.Extent.Text)) }
+$rng = New-Object System.Random 20260101
+$edges = @('', 'a', 'Z', '7', '_', ' ', '/', '+', '-', '(', '.', ', ', ' no ')
+function Oracle([string]$s) {
+  $l = $s.ToLowerInvariant(); $i = 0
+  while (($i = $l.IndexOf('rust', $i, [StringComparison]::Ordinal)) -ge 0) {
+    $b = ($i -eq 0) -or ($l[$i - 1] -notmatch '[a-z0-9_]'); $e = ($i + 4 -ge $l.Length) -or ($l[$i + 4] -notmatch '[a-z0-9_]')
+    if ($b -and $e) { return $true }
+    $i++
+  }
+  $false
+}
+function MkCase {
+  $w = ''
+  for ($i = 0; $i -lt 4; $i++) { $c = 'rust'[$i]; if ($rng.Next(2)) { $c = [char]::ToUpperInvariant($c) }; $w += $c }
+  if ($rng.Next(5) -eq 0) { $w = $w.Substring(0, $rng.Next(3) + 1) + 'x' + $w.Substring(2) }
+  $edges[$rng.Next($edges.Count)] + $w + $edges[$rng.Next($edges.Count)]
+}
+$bad = 0; $nrust = 0
+for ($n = 0; $n -lt 200; $n++) {
+  $s = MkCase; $want = Oracle $s
+  if ((Test-RustStack $s) -ne $want) { $bad++; "  mismatch: [$s] want=$want" }
+  if ($want) { $nrust++ }
+}
+Check 'rust-only: Test-RustStack agrees with the whole-word any-case rule on 200 seeded cases' (($bad -eq 0) -and ($nrust -gt 20) -and ($nrust -lt 180))
+Check 'rust-only: Test-RustOnly is true for all three paths' (@($RO | Where-Object { Test-RustOnly $_ }).Count -eq 3)
+Check 'rust-only: Test-RustOnly is false for near-miss paths' (@('Deny.toml', './deny.toml', 'deny.toml/', 'deny.toml ', '.github/workflows/ci.yaml', 'github/workflows/ci.yml', '' | Where-Object { Test-RustOnly $_ }).Count -eq 0)
+$bad = 0
+for ($n = 0; $n -lt 12; $n++) {
+  $s = MkCase; $d = Stk $s
+  if ((RoCount $d) -ne $(if (Oracle $s) { 3 } else { 0 })) { $bad++ }
+}
+Check 'rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks' ($bad -eq 0)
+$v7 = 'QuestionQuestion', 'QuestionQuestionEquals', 'QuestionMark', 'QuestionDot', 'QuestionLBracket', 'AndAnd', 'OrOr'
+Check 'rust-only: install.ps1 uses no PowerShell 7 only operators' (@($tokens | Where-Object { $v7 -contains $_.Kind.ToString() }).Count -eq 0)
+
 "$script:pass passed, $script:fail failed"
 if ($script:fail -gt 0) { exit 1 }
