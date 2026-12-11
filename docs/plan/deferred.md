@@ -12,3 +12,8 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | T2-code-1 | T2 | The property loops use a fixed seed (`RANDOM=20260101`), so CI never explores new cases; could take `PROP_SEED` and print the seed (tests/install_test.sh:859) | code-reviewer | open |
 | T2-sec-2 | T2 | `is_rust_stack` treats a hyphen as a word break, so "not-rust" counts as Rust; intended and matched by the oracle (install.sh:91) | security-reviewer | open |
 | T2-sec-3 | T2 | The bash-4-expansion check interpolates `$ROOT` unquoted in the check string, so it breaks on a checkout path with spaces (tests/install_test.sh:887) | security-reviewer | open |
+| T1.2-sec-4 | T1.2 | settings_ok does not compare sandbox deniedDomains, filesystem allowWrite or excludedCommands with the Baseline (tests/harness_guard_test.sh) | security-reviewer | open |
+| T1.2-sec-5 | T1.2 | gates_unmet matches gate checks by name only, so a kept name with a weakened body passes (tests/harness_guard_test.sh) | security-reviewer | open |
+| T1.2-sec-6 | T1.2 | row_has matches the Item cell by substring, so a longer path can count as a row for a shorter one (tests/harness_guard_test.sh) | security-reviewer | open |
+| T1.2-sec-7 | T1.2 | tests/run-all.sh is not in HARNESS_PATHS, so removing harness_guard from the suite list needs no change-record row (tests/harness_guard_test.sh) | security-reviewer | open |
+| T1.2-code-4 | T1.2 | The first-committed gate list falls back to the staged copy when no adding commit is found, instead of failing (tests/harness_guard_test.sh:86) | code-reviewer | open |
