@@ -16,3 +16,4 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | T3-sec-1 | T3 | `Ask` strips only `[\x00-\x1f\x7f]` instead of calling `StripCtl`, so C1 controls and bidi overrides survive in answers; owner-supplied, pre-existing (install.ps1 Ask) | security-reviewer | open |
 | T3-sec-3 | T3 | A recorded `- Stack:` line made only of control characters becomes an empty stack, so the Rust-only files are skipped; affects only the owner's own project (install.ps1 Resolve-Stack) | security-reviewer | open |
 | T3-sec-4 | T3 | STRIDE row 36 in docs/plan/security.md cites its test as `tests/install_test.sh:816`; cite the test by name, as line numbers move | security-reviewer | open |
+| T4-code-2 | T4 | The name extraction stops at the first `'` or `"`, so two names that differ only after an apostrophe compare equal; no current name has one (tests/install_parity_test.sh:10) | code-reviewer | open |
