@@ -1,0 +1,10 @@
+# Harness changes
+
+One row per rule, step, agent or test removed, changed or added under `template/.claude/`, `template/CLAUDE.md`, `capabilities/autonomous/` or the gate checks in `tests/`. `tests/harness_guard_test.sh` fails when a changed path has no row, or a gate check in `tests/fixtures/gate-tests.txt` is gone without a `removed` or `changed` row that gives a reason. The Item column names the path or the check.
+
+Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
+
+| Date | Slice | Task | Item | Change | Reason | AC |
+|---|---|---|---|---|---|---|
+| 12/11 | S1 | T1.2 | tests/harness_guard_test.sh | added | The guard that enforces this record; it is itself a harness path, so changing it needs a row. | AC-3 |
+| 12/11 | S1 | T1.2 | tests/fixtures/gate-tests.txt | added | The list of gate checks the guard protects; a change to it must be visible here. | AC-3 |

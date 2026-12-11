@@ -1,0 +1,45 @@
+# Checks that test the plan gate, the owner's-words rule, turn caps, acceptance and check.sh.
+# Each line: <test file under tests/> TAB <exact check name>. Proposed; the owner confirms.
+hooks_test.sh	allows docs path without marker
+hooks_test.sh	denies .claude agents without marker
+hooks_test.sh	denies .claude skills without marker
+hooks_test.sh	denies other docs files without marker
+hooks_test.sh	deny reason names the skill
+hooks_test.sh	denies rewriting the hook script
+hooks_test.sh	malformed JSON is denied
+hooks_test.sh	unset CLAUDE_PROJECT_DIR is denied
+hooks_test.sh	denies climb to hook script after approval
+hooks_test.sh	still denies the hook script after approval
+hooks_test.sh	empty input is denied, not allowed
+hooks_test.sh	review-check allows the turn 3 stop when the row is reviewed
+hooks_test.sh	review-check blocks while a task is built
+hooks_test.sh	progress-check blocks turn 4 without an owner quote
+hooks_test.sh	progress-check allows turn 4 with an owner quote
+hooks_test.sh	progress-check blocks turn 5
+hooks_test.sh	progress-check blocks a non-numeric turn
+hooks_test.sh	progress-check allows done by owner accepted with a quote
+hooks_test.sh	progress-check blocks owner accepted without a quote
+hooks_test.sh	progress-check allows judged-fail followed by a fix row
+hooks_test.sh	progress-check allows judged-fail followed by acceptance
+hooks_test.sh	progress-check blocks acceptance without a quote
+template_test.sh	settings.json denies edits to the gate, agents, skills and settings
+template_test.sh	settings.json asks, not denies, for the marker so the owner sees the prompt
+template_test.sh	settings.json turns the Bash sandbox on and refuses to run without it
+template_test.sh	settings.json blocks when the gate cannot run
+template_test.sh	settings.json wires the plan gate on Edit|Write|NotebookEdit|MultiEdit
+template_test.sh	settings.json runs review-check.sh on Stop
+template_test.sh	settings.json runs progress-check.sh on Stop beside review-check.sh
+template_test.sh	build-slice names the loop, the cap and the evals row
+template_test.sh	build-slice accepts only from the owner (SR-1)
+template_test.sh	build-slice owner accept continues with done rules (CR-4)
+template_test.sh	build-slice owner accept at step 3 needs the quote (F6)
+template_test.sh	build-slice dropped by owner needs the owner message, ids and quote (item 8)
+template_test.sh	build-slice keeps the turn 4 quote through done and makes turn 4 the hard cap
+template_test.sh	build-slice caps fix rounds at 3 and then asks the owner (A4)
+template_test.sh	build-slice round 4 needs the owner quote and is the hard cap (A4-code-2, 10)
+template_test.sh	plan-approval step 4 runs check-owners.sh
+template_test.sh	check-owners.sh is executable
+template_test.sh	build-slice gate has the condition, the row format and the owner's own message
+autonomous_check_test.sh	a clean, reviewed run passes every check (exit 0)
+autonomous_check_test.sh	a deleted test file fails tests-unchanged
+autonomous_check_test.sh	a test file with lines removed fails tests-unchanged
