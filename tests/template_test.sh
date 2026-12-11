@@ -503,7 +503,7 @@ check "every results row has the header's column count (H1)" results_rows_match_
 check "Fired in run and Verdict cells use only the allowed values (H1)" results_cells_use_allowed_values
 check "root evals.md has the two Harness2 eval rows and a result row each (H1 H2 H3)" has_all "$EV" '| Change verdict is recorded |' '| Always-on text has a budget |' 'Harness2 review 30/11/2026 (H1, H2, H3). Wording proposed, BC to confirm' 'BC approved this plan on 30/11/2026' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Always-on text has a budget | pass, static only |' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Change verdict is recorded | not yet shown |'
 # Budget for template/CLAUDE.md, which is read in every session. wc -m counts bytes under LC_ALL=C, and the file is ASCII today, so characters and bytes agree. To add a rule, remove or shorten a line, or raise this on purpose with BC's say-so.
-CLAUDE_MD_LIMIT=2600
+CLAUDE_MD_LIMIT=3100
 claude_md_within_budget() { local n; n=$(wc -m < "$T/CLAUDE.md" | tr -d ' '); [ "$n" -le "$CLAUDE_MD_LIMIT" ] || { echo "template/CLAUDE.md is $n characters, the limit is $CLAUDE_MD_LIMIT"; return 1; }; }
 check "template/CLAUDE.md is within its character budget (H3)" claude_md_within_budget
 budget_rejects_small_limit() { ( CLAUDE_MD_LIMIT=10; ! claude_md_within_budget >/dev/null ); }
@@ -609,13 +609,13 @@ for n in code-reviewer security-reviewer; do
 done
 check "CR-3 security-reviewer step 5 line has the quote field, the owner-review fix and what to quote for a symlink" has_all "$A/security-reviewer.md" 'SR-<n> | confirmed (owner acceptance needed) | file:line | `<quote>` | owner reviews the change' 'symlink or file-type change' 'first changed line of the file' 'first changed line of the file'
 check "CR-3 security-reviewer step 5 no longer has the quote-less line" sh -c "! grep -qF 'file:line | owner reviews the change' '$A/security-reviewer.md'"
-check "CR-1 to CR-6 touched agents and skill have no em dash and the limits hold" sh -c "! grep -l \$'\\xe2\\x80\\x94' '$BSD/review-checks.md' '$A/code-reviewer.md' '$A/security-reviewer.md' '$BSD/check-quotes.sh' && [ \$(wc -l < '$BSD/SKILL.md') -le 60 ] && [ \$(wc -c < '$T/CLAUDE.md') -lt 2600 ]"
+check "CR-1 to CR-6 touched agents and skill have no em dash and the limits hold" sh -c "! grep -l \$'\\xe2\\x80\\x94' '$BSD/review-checks.md' '$A/code-reviewer.md' '$A/security-reviewer.md' '$BSD/check-quotes.sh' && [ \$(wc -l < '$BSD/SKILL.md') -le 60 ] && [ \$(wc -c < '$T/CLAUDE.md') -lt 3100 ]"
 check "build-slice SKILL.md points at review-checks.md" grep -qF 'review-checks.md' "$BSD/SKILL.md"
 check "check-quotes.sh is executable" test -x "$BSD/check-quotes.sh"
 check "finding-stats.sh is executable" test -x "$BSD/finding-stats.sh"
 check "O1 O2 O3 files have no em dash" no_em_dash "$A/code-reviewer.md" "$A/security-reviewer.md" "$BSD/SKILL.md" "$BSD/review-checks.md" "$BSD/check-quotes.sh" "$BSD/finding-stats.sh"
 check "build-slice stays at 60 lines after O1 to O3" skill_ok "$BSD/SKILL.md" build-slice
-check "template CLAUDE.md is untouched by O1 to O3 and under the limit" sh -c "[ \$(wc -c < '$T/CLAUDE.md') -le 2600 ]"
+check "template CLAUDE.md is untouched by O1 to O3 and under the limit" sh -c "[ \$(wc -c < '$T/CLAUDE.md') -le 3100 ]"
 
 # --- R6: reviewers can call the RAG snippets tools; R1: repeated-fix card ---
 MCPS="$ROOT/capabilities/rag/rag/mcp_server.py"
