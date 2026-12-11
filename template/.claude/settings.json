@@ -20,7 +20,7 @@
       "Read(**/.dev.vars)",
       "Read(**/.dev.vars.*)",
       "Read(**/.envrc)",
-      "Read(**/.git/**)",
+      "Edit(**/.git/hooks/**)",
       "Read(**/*.pem)",
       "Read(**/*.key)",
       "Read(**/*.p12)",
