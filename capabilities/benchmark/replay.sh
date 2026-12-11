@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
-set -u
-HERE="$(cd "$(dirname "$0")" && pwd)"
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FIXTURES="$HERE/replay"
 EVAL_ROOT="${ARMATURE_EVAL_ROOT:-$HOME/.armature-eval}"
 
 refuse() { echo "refusing: $1" >&2; exit 2; }
-usage() { echo "usage: replay.sh prepare --task ET-n --arm before|after --run N --harness-ref SHA" >&2; exit 2; }
-gitx() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1 git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+usage() { echo "usage: replay.sh (no mode is available yet)" >&2; exit 2; }
+source "$HERE/../_lib/git-safe.sh"
 
 task=""; arm=""; run=""; harness_ref=""
 parse_args() {
-  [ "${1-}" = prepare ] || usage
-  shift
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || usage
     case "$1" in
@@ -68,18 +66,52 @@ check_commits() {
   for c in "$base" "$head" "$harness_ref"; do
     gitx -C "$factory" cat-file -e "$c^{commit}" 2>/dev/null || refuse "commit $c is not in this repository"
   done
+  [ -z "$(gitx -C "$factory" diff --name-only "$base" "$head" -- template install.sh)" ] \
+    || refuse "the task's BASE..HEAD diff touches template/ or install.sh, so the harness installed into scratch would carry the task's solution"
+}
+
+git_ancestor_repo() {
+  local p="$1"
+  while [ ! -d "$p" ]; do p=$(dirname -- "$p"); done
+  gitx -C "$p" rev-parse --git-dir >/dev/null 2>&1
+}
+
+check_root_dir() {
+  local d="$1" what="$2"
+  nested "$d" "$factory" "$what" "the factory repository"
+  ! git_ancestor_repo "$d" || refuse "$what is inside a git repository"
 }
 
 check_eval_root() {
   case "$EVAL_ROOT" in /*) ;; *) refuse "the eval root must be an absolute path" ;; esac
+  EVAL_ROOT=$(resolve "$EVAL_ROOT")
+  check_root_dir "$EVAL_ROOT" "the eval root"
+  local sc; sc=$(resolve "$EVAL_ROOT/scratch")
+  [ "$sc" = "$EVAL_ROOT/scratch" ] || refuse "the scratch folder is a link or resolves elsewhere: $sc"
   mkdir -p "$EVAL_ROOT/scratch" || refuse "cannot create $EVAL_ROOT/scratch"
-  EVAL_ROOT=$(cd "$EVAL_ROOT" && pwd -P)
-  case "$EVAL_ROOT/" in "$factory"/*) refuse "the eval root is inside the factory repository" ;; esac
-  gitx -C "$EVAL_ROOT" rev-parse --git-dir >/dev/null 2>&1 && refuse "the eval root is inside a git repository"
-  return 0
+  [ "$(resolve "$EVAL_ROOT/scratch")" = "$EVAL_ROOT/scratch" ] && [ ! -L "$EVAL_ROOT/scratch" ] || refuse "the scratch folder is a link or resolves elsewhere"
+  check_root_dir "$EVAL_ROOT/scratch" "the scratch folder"
 }
 
 ROOT_HARNESS=(.claude .github .mcp.json CLAUDE.md CLAUDE.local.md docs/plan)
+WRITTEN=(docs/plan/plan.md docs/plan/architecture.md docs/plan/APPROVED)
+
+no_link_parents() {
+  local is_link="$1" rel part acc dir
+  local -a parts
+  shift
+  for rel in "$@"; do
+    dir=$(dirname -- "$rel"); acc=""
+    [ "$dir" != . ] || continue
+    IFS=/ read -r -a parts <<< "$dir"
+    for part in "${parts[@]}"; do
+      acc="${acc:+$acc/}$part"
+      ! "$is_link" "$acc" || refuse "a folder the replay removes or writes is a symbolic link: $acc"
+    done
+  done
+}
+base_link() { [ "$(gitx -C "$factory" ls-tree "$base" -- "$1" | cut -c1-6)" = 120000 ]; }
+stage_link() { [ -L "$stage/$1" ]; }
 
 build_scratch() {
   local scratch="$EVAL_ROOT/scratch/$task-$arm-$run" tmp stage p
@@ -87,12 +119,17 @@ build_scratch() {
   tmp=$(mktemp -d "$EVAL_ROOT/scratch/.build.XXXXXX") || refuse "cannot make a temp folder"
   trap 'rm -rf "$tmp"' EXIT
   stage="$tmp/project"; mkdir "$stage" "$tmp/harness"
+  no_link_parents base_link "${ROOT_HARNESS[@]}" "${WRITTEN[@]}"
   gitx -C "$factory" archive "$base" | tar -x -C "$stage" || refuse "git archive of the task base failed"
   for p in "${ROOT_HARNESS[@]}"; do rm -rf -- "${stage:?}/$p"; done
   gitx -C "$factory" archive "$harness_ref" install.sh template | tar -x -C "$tmp/harness" || refuse "git archive of the harness ref failed"
   gitx init -q "$stage" || refuse "git init failed"
-  printf '%s\n' "$task" | cat - <(printf '\n\n\n\n\n') | bash "$tmp/harness/install.sh" --no-commit "$stage" >/dev/null 2>&1 \
-    || refuse "the harness install failed"
+  printf '%s\n\n\n\n\n\n' "$task" > "$tmp/answers"
+  if ! bash "$tmp/harness/install.sh" --no-commit "$stage" < "$tmp/answers" > "$tmp/install.log" 2>&1; then
+    tail -n 20 "$tmp/install.log" >&2
+    refuse "the harness install failed"
+  fi
+  no_link_parents stage_link "${WRITTEN[@]}"
   mkdir -p "$stage/docs/plan"
   cp "$FIXTURES/$task/plan.md" "$stage/docs/plan/plan.md"
   cp "$FIXTURES/$task/architecture.md" "$stage/docs/plan/architecture.md"
@@ -105,12 +142,17 @@ build_scratch() {
   echo "$scratch"
 }
 
-parse_args "$@"
-factory=$(gitx rev-parse --show-toplevel 2>/dev/null) || refuse "run replay.sh inside the factory repository"
-factory=$(cd "$factory" && pwd -P)
-check_fixture "$FIXTURES/$task"
-read_task_env "$FIXTURES/$task"
-check_commits
-check_arm
-check_eval_root
-build_scratch
+replay_prepare() {
+  parse_args "$@"
+  factory=$(gitx rev-parse --show-toplevel 2>/dev/null) || refuse "run replay.sh inside the factory repository"
+  factory=$(cd "$factory" && pwd -P)
+  git_config_unsafe "$factory" && refuse "the factory repository config has a filter, include, core.hooksPath, core.sshCommand, partialclone or promisor entry"
+  check_fixture "$FIXTURES/$task"
+  read_task_env "$FIXTURES/$task"
+  check_commits
+  check_arm
+  check_eval_root
+  build_scratch
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then usage; fi
