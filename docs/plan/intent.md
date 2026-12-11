@@ -1,36 +1,32 @@
-# Intent: slice 8
+# Intent: unhobbling the harness
 
-Confirmed by the owner on 10/12/2026.
+Confirmed by the owner on 11/12/2026. Slice 8's intent is in `docs/plan/archive/intent-slice-8.md`.
+
+What I intend to do is make the harness get out of Claude's way, without losing the boundaries.
 
 ## Users and who is affected
-
-- People who install Armature into a non-Rust or unrecognised codebase.
-- Anyone who upgrades an installed project later, the factory itself included.
+- The owner, running builds with the factory.
+- People who install Armature into their projects. They get the change on upgrade.
+- This factory repo, which runs the same harness.
 
 ## Problem
-
-With no `Cargo.toml`, `package.json`, `pyproject.toml` or `go.mod` at the root, the installer assumes Rust (`install.sh:71-72`). It copies the Rust-only files `ci.yml`, `deny.toml` and `rust-toolchain.toml` (`install.sh:201-203`) before it asks the stack question (`install.sh:630`). `README.md:47` describes the skip incompletely: it leaves out `deny.toml`.
+First-pass code quality, security included, is lower than the owner wants, and the rework costs time and money. The goal is high quality on the first pass. For example, `/simplify` regularly finds duplicate code, which the harness should prevent as it goes.
 
 ## Must-haves
-
-1. Both installers, `install.sh` and `install.ps1`, ask the stack before copying any files, and copy the Rust-only files only for a Rust stack.
-2. An upgrade offers to remove an unchanged Rust-only file from a non-Rust project, and removes it only after the owner says yes. It keeps and reports any file the owner changed.
-3. The README describes the behaviour correctly.
+- Keep the outcomes: owner approvals, evals and continuous improvement, security, and traceability of what was done.
+- How each outcome is achieved is open to change. Outcomes over outputs.
 
 ## Out of scope
-
-Moved to the backlog (`docs/plan/backlog.md`):
-
-- Better automatic stack detection.
-- Splitting up the 812-line `install.sh`.
-- Changing which files count as Rust-only.
+Nothing, unless it fundamentally changes what the factory does.
 
 ## Platform
-
-- `install.sh` on Linux, macOS and WSL2.
-- `install.ps1` on Windows.
+Claude Code only. The harness is Markdown, Bash, Python and jq, installed by `install.sh` and `install.ps1`.
 
 ## Success measure
+Each better than a baseline measured before the change:
+- `/simplify` and reviewer findings per task, duplicate code in particular.
+- Review turns per task.
+- Cost and time per slice.
+- Scores on `docs/eval-tasks.md`.
 
-- Tests in `tests/install_test.sh` and `tests/install.tests.ps1` show that a non-Rust answer never gets the Rust-only files, and that the cleanup offer works.
-- A fresh install into a copy of this factory, answering "Bash, Python, jq", adds none of `ci.yml`, `deny.toml` or `rust-toolchain.toml`.
+Starting input: the unhobbling lines dated 11/12/2026 in `docs/plan/backlog.md`.

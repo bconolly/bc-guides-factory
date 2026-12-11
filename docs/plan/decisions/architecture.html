@@ -29,33 +29,55 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
 </div>
 <script type="application/json" id="data">
 {
-  "title": "Slice 8: stack first, and Rust-only files",
+  "title": "Unhobbling the harness: architecture decisions",
   "stage": "Architecture",
-  "subtitle": "Both installers ask the stack before copying, copy rust-toolchain.toml, deny.toml and ci.yml only for a Rust stack, and on an upgrade offer, with one question, to remove the unchanged copies from a project whose recorded stack is not Rust. The owner answered every open decision on 10/12/2026, so nothing is left to pick.",
-  "source": "Sources: install.sh (stack default at lines 71-75, upgrade plan at 186-224, copy loop at 594-620, questions at 622-633), install.ps1 (lines 191-220, 463-505, 757-801), .claude/harness-base/manifest.sha256 line 52, docs/plan/intent.md, docs/plan/ux.md.",
+  "subtitle": "Measure first (S1), move checks to finished work (S2), shorten the rules (S3), ship and measure again (S4). Pick an option for each decision, then copy the answer into the chat.",
+  "source": "Source: docs/plan/architecture.md (11/12/2026), docs/plan/intent.md, docs/plan/ux.md AC-1 to AC-8, capabilities/autonomous/run.sh, template/.claude/skills/build-slice/SKILL.md.",
   "diagram": {"layers": [
-    {"name": "Input", "nodes": [{"text": "Flags"}, {"text": "Stdin answers (bash)"}, {"text": "Answer parameters incl. new -RemoveAnswer (PowerShell)"}]},
-    {"name": "Discovery (read-only)", "nodes": [{"text": "Set-up check"}, {"text": "File detection"}, {"text": "Recorded Stack line"}]},
-    {"name": "Decision logic (pure)", "nodes": [{"text": "resolve_stack, before any copy", "key": true}, {"text": "is_rust_stack (whole word, any case)", "key": true}, {"text": "is_rust_only (3 fixed paths)", "key": true}, {"text": "rust_only_class: unchanged / changed / link / missing"}]},
-    {"name": "Plan, check, ask, backup, apply", "nodes": [{"text": "Copy loop (fresh install)"}, {"text": "Upgrade plan"}, {"text": "Removal offer: list, then one question, yes only"}, {"text": "Backup to .harness-backup"}, {"text": "Remove after re-check"}]},
-    {"name": "Adapters", "nodes": [{"text": "Filesystem (temp file + move, never through a link)"}, {"text": "git wrapper (g / Invoke-Git), commit step incl. removals"}, {"text": "CI: Windows PowerShell tests on installer pull requests"}]}
+    {"name": "Owner entry points", "nodes": [{"text": "replay.sh (paid, owner-started)"}, {"text": "install.sh --upgrade / install.ps1 -Upgrade"}, {"text": "Claude Code session with skills"}]},
+    {"name": "Runners", "nodes": [{"text": "run.sh (unattended, caps)"}, {"text": "audit.sh (fixed auditor, read-only)"}, {"text": "build-slice"}]},
+    {"name": "Deterministic checks (no model)", "nodes": [{"text": "task-checks.sh"}, {"text": "check-duplicates.py"}, {"text": "check-tests-kept.sh"}, {"text": "boundary.sh", "key": true}, {"text": "progress-rules.awk", "key": true}]},
+    {"name": "Final skeptical check (once per slice, per task only at a boundary)", "nodes": [{"text": "code-reviewer"}, {"text": "security-reviewer"}, {"text": "judge"}]},
+    {"name": "Records", "nodes": [{"text": "docs/evals.md (baseline and after)"}, {"text": "docs/eval-tasks.md"}, {"text": "docs/harness-changes.md"}, {"text": "docs/plan/progress.md"}]}
   ]},
-  "decisions": [],
+  "decisions": [
+    {"id": "Q1", "question": "Where does review sit?", "options": [
+      {"key": "a", "label": "Deterministic task checks on every task; both reviewers per task only at a boundary (.claude, .github, CLAUDE.md, .mcp.json, APPROVED, dependency manifests, or plan row Review: task); both reviewers once per slice before the judge", "for": "Matches the post: one final check on finished work, specific failures sent back, retries capped. Every change is still security-reviewed before merge (AC-4). Boundary changes keep per-task review.", "against": "A security weakness in an early non-boundary task is found only at slice end, so its rework can span tasks. Saving is unknown until S4 measures it.", "suggested": true},
+      {"key": "b", "label": "Security reviewer on every task; code reviewer once per slice", "for": "Security findings are caught task by task.", "against": "Keeps most of the per-task review cost the post warns about."},
+      {"key": "c", "label": "Both reviewers per task, as today", "for": "No change to a known process.", "against": "Leaves the main suspected cost in place; S2 shrinks to the duplicate check only."}
+    ]},
+    {"id": "Q2", "question": "Which agents stay?", "options": [
+      {"key": "a", "label": "All stay; developer offered, not mandatory, with when delegation pays; reviewers and judge stay separate final checkers", "for": "The post found mandatory delegation cost more; reviewers stay independent of the writer.", "against": "When the main session writes code it may share a model with the reviewers, so the different-model rule holds only when developer is used.", "suggested": true},
+      {"key": "b", "label": "As (a), and the judge folds into the slice code review", "for": "One fewer final pass.", "against": "Mixes AC scoring with code review; judge tests and eval rows change."},
+      {"key": "c", "label": "Developer stays mandatory", "for": "Keeps the writer and reviewer models apart always.", "against": "Keeps the mandatory delegation the post measured as +55% cost."}
+    ]},
+    {"id": "Q3", "question": "How is this repo's root copy updated?", "options": [
+      {"key": "a", "label": "You run bash install.sh --upgrade . in your own terminal after each harness slice is merged", "for": "The factory builds later slices with the new harness, so problems show early. The deny rules on root .claude and CLAUDE.md stay untouched.", "against": "A bad change slows the remaining slices.", "suggested": true},
+      {"key": "b", "label": "Once, after S3", "for": "The factory builds S2 and S3 with a known harness.", "against": "No dogfooding until the end."}
+    ]},
+    {"id": "Q4", "question": "Measurement size and spend", "options": [
+      {"key": "a", "label": "3 eval tasks, 3 runs each per arm, US$5 cap per run, a total ceiling you name", "for": "Some repeat runs to see noise; bounded by the run.sh ceiling.", "against": "Build-run cap of 45 US$ per arm plus overshoot; real cost unknown until T1.10. Still a pilot, not proof.", "suggested": true},
+      {"key": "b", "label": "3 eval tasks, 1 run each per arm", "for": "Cheapest.", "against": "One run per task is confounded by noise."},
+      {"key": "c", "label": "Add tasks from your own projects as well", "for": "Closer to your real Rust or TypeScript work.", "against": "They are not in this repo; you would supply the fixtures."}
+    ]},
+    {"id": "Q5", "question": "Duplicate-block check from S2", "options": [
+      {"key": "a", "label": "Block a task on a new duplicate block; reasoned exceptions in .github/duplicate-allowlist.txt (a boundary path)", "for": "Prevents duplication as it happens, the example in the intent.", "against": "False positives cost a round; MIN_LINES still to set from baseline data.", "suggested": true},
+      {"key": "b", "label": "Report only", "for": "No wrong blocks.", "against": "Relies on the writer acting on a report."}
+    ]},
+    {"id": "Q6", "question": "AC-5: is a plain task's record (commits, checks: pass, head) plus the slice review verdicts over the slice range enough?", "options": [
+      {"key": "a", "label": "Yes", "for": "Every commit is covered by a recorded verdict before merge.", "against": "A plain task has no verdict of its own.", "suggested": true},
+      {"key": "b", "label": "No, every task needs its own verdict", "for": "Literal reading of AC-5.", "against": "Brings back per-task review (Q1 option c)."}
+    ]},
+    {"id": "Q7", "question": "Slice 8 is still open (T3 building)", "options": [
+      {"key": "a", "label": "Finish slice 8 first", "for": "It changes no harness text, and its records add to the baseline.", "against": "Delays S1.", "suggested": true},
+      {"key": "b", "label": "Park slice 8", "for": "Starts measurement sooner.", "against": "plan.md and APPROVED hold one plan at a time; slice 8 would need re-approval later."}
+    ]}
+  ],
   "decided": [
-    {"title": "Q1: the recorded Stack line decides alone", "text": "Owner, 10/12/2026. When a '- Stack:' line is recorded, it alone decides whether the project is Rust. The manifest and cargo fallbacks apply only with no Stack line. Four existing checks are rewritten (T5, T6)."},
-    {"title": "Q2: no Stack line, no offer", "text": "Owner, 10/12/2026. An upgrade with no Stack line detects the stack as today and makes no removal offer."},
-    {"title": "Q3: one question for the whole list", "text": "Owner, 10/12/2026. The unchanged Rust-only files are listed, then one question is asked. AC-4 in ux.md was revised to match. A yes removes all the listed files, anything else keeps them all."},
-    {"title": "Q4: removals are committed", "text": "Owner, 10/12/2026. Tracked removals are committed together with the upgrade's other changes (T9, T10)."},
-    {"title": "Q5: uncommitted candidates are left out", "text": "Owner, 10/12/2026. A removal candidate with uncommitted git changes is left out of the offer and reported as kept. It does not block the upgrade."},
-    {"title": "Q6: AC-8 checked both ways", "text": "Owner, 10/12/2026. A copy with the harness removed gets a fresh install answering 'Bash, Python, jq', and the set-up copy gets a plain re-run. Neither may gain a Rust-only file (T11)."},
-    {"title": "Q7: Windows tests on installer pull requests", "text": "Owner, 10/12/2026. A new workflow runs the PowerShell suite on pull requests that touch install.ps1 or tests/install.tests.ps1 (T1). The extra minutes cost an unknown amount."},
-    {"title": "No answer keeps the files", "text": "EOF, an empty line, any answer other than y or yes, and a non-interactive PowerShell host all keep every file. AC-4 says so."},
-    {"title": "One Rust rule for install and upgrade", "text": "A whole-word, case-blind match on 'rust' everywhere. Today a fresh install uses exact equality (case-sensitive in bash, case-blind in PowerShell)."},
-    {"title": "Stack before copy", "text": "All six questions move before the copy. Recording the answers in CLAUDE.md stays after it. A set-up project without --reconfigure uses its recorded Stack line for the copy."},
-    {"title": "Unchanged means a template or manifest hash match", "text": "A Rust-only file is unchanged when its sha256 equals the current template's or the manifest's. Only ci.yml is in the manifest. Anything else is changed, kept and named."},
-    {"title": "Removed files are backed up", "text": "Each removed file is copied to .harness-backup first, re-checked as a plain file with the same hash, then removed. The manifest keeps the ci.yml line, which records it as removed by the owner."},
-    {"title": "Default stack unchanged", "text": "Confirmed by the owner, 10/12/2026. With no root manifest the default answer stays Rust. Better detection is in docs/plan/backlog.md."},
-    {"title": "Bash and PowerShell in step", "text": "Twin function names, paired tasks, the same check names with a 'rust-only:' prefix, and a parity test that compares the names in both suites."}
+    {"title": "Baseline before any harness change", "text": "S1 changes no text Claude reads; a test shows the unattended prompt is byte-equal after the run.sh refactor (AC-1)."},
+    {"title": "Fixed auditor", "text": "Both arms are audited by the reviewer and simplify texts read from the Baseline commit, so fewer review passes cannot make the numbers look better."},
+    {"title": "Guards", "text": "tests/harness_guard_test.sh keeps deny and sandbox unchanged or stricter, keeps the gate tests, and requires a docs/harness-changes.md row for every changed harness path (AC-3, AC-4, AC-7)."},
+    {"title": "No real model in tests", "text": "Every test uses a fake claude; paid runs are owner-started only."}
   ]
 }
 </script>
