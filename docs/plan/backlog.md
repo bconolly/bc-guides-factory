@@ -5,3 +5,7 @@ Work the owner wants done later, not in the current slice. Each line has the dat
 - 10/12/2026, slice 8 interview: better automatic stack detection in the installers, for repos with no root manifest.
 - 10/12/2026, slice 8 interview: split up the 812-line `install.sh` (`docs/plan/existing-code.md`, Obvious risks).
 - 10/12/2026, slice 8 interview: review which files count as Rust-only (`install.sh:203`).
+- 11/12/2026, unhobbling review (claude.dev "Unhobbling agent harnesses", 08/12/2026): review once per slice as a completion check, instead of both reviewers after every task; keep per-task review only where a boundary matters (`.claude/`, `.github/`, auth). Measure cost and score with `eval-set` before and after.
+- 11/12/2026, unhobbling review: offer the agents instead of making delegation mandatory ("`developer` writes all code"), and say when delegating is worth it.
+- 11/12/2026, unhobbling review: show the real time, turn and budget caps in the unattended prompt (`capabilities/autonomous/run.sh:203-206` sets them but does not tell Claude).
+- 11/12/2026, unhobbling review, lower priority: shorten the step-by-step process in `build-slice` and `bugfix` to the boundary rules; give a reason for each kept "never" rule; move mutation and coverage to slice end; set effort in agent frontmatter; add a general problem-report path for unattended runs; add real tasks to `docs/eval-tasks.md` (it holds only the example row) so the changes can be measured.
