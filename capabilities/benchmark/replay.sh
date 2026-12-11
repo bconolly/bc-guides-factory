@@ -66,13 +66,19 @@ check_commits() {
   for c in "$base" "$head" "$harness_ref"; do
     gitx -C "$factory" cat-file -e "$c^{commit}" 2>/dev/null || refuse "commit $c is not in this repository"
   done
-  [ -z "$(gitx -C "$factory" diff --name-only "$base" "$head" -- template install.sh)" ] \
-    || refuse "the task's BASE..HEAD diff touches template/ or install.sh, so the harness installed into scratch would carry the task's solution"
+  [ -z "$(gitx -C "$factory" diff --name-only "$base" "$head" -- "${TASK_GUARD_PATHS[@]}")" ] \
+    || refuse "the task's BASE..HEAD diff touches template/ or install.sh or a root harness path that mirrors it, so the harness installed into scratch would carry the task's solution"
 }
 
 git_ancestor_repo() {
   local p="$1"
   while [ ! -d "$p" ]; do p=$(dirname -- "$p"); done
+  local q="$p"
+  while :; do
+    [ ! -e "$q/.git" ] && [ ! -L "$q/.git" ] || return 0
+    [ "$q" != / ] || break
+    q=$(dirname -- "$q")
+  done
   gitx -C "$p" rev-parse --git-dir >/dev/null 2>&1
 }
 

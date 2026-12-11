@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT/capabilities/_lib/git-safe.sh"
 REPLAY="$ROOT/capabilities/benchmark/replay.sh"
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
@@ -112,6 +113,11 @@ mkfactory; echo 'echo mod' >> "$F/install.sh"; g add -A; g commit -q -m "task to
 settle_task "$BASE" "$(sha)"
 MSG="touches template/ or install.sh"; check "a task whose diff touches install.sh is refused" refused rp --task ET-1 --arm after --run 1 --harness-ref "$HREF"
 
+mkfactory; pre=$(sha); echo '{"task":1}' > "$F/.claude/settings.json"; g add -A; g commit -q -m "task touches only the root mirror"
+settle_task "$pre" "$(sha)"; cp "$F/.claude/settings.json" "$F/template/.claude/settings.json"; g add -A; g commit -q -m "mirror copied to template"; mhref=$(sha)
+MSG="touches template/ or install.sh"; check "a task that touches only a root harness mirror, copied to template/ later, is refused" refused rp --task ET-1 --arm after --run 1 --harness-ref "$mhref"
+check "the README names every refused path" bash -c 'grep -qF -- "$1" "$2"' _ "${TASK_GUARD_PATHS[*]}" "$ROOT/capabilities/benchmark/replay/README.md"
+
 mkfactory; printf '#!/usr/bin/env bash\necho boom-marker\nexit 3\n' > "$F/install.sh"; g add -A; g commit -q -m "bad installer"
 check "a failing install is refused and shows the installer output" rc_is 2 rp --task ET-1 --arm after --run 1 --harness-ref "$(sha)"
 check "...with the output" said "boom-marker"
@@ -123,9 +129,14 @@ settle_task "$(sha)" "$(sha)"; MSG="symbolic link"
 check "a docs folder that is a link in the task base is refused" refused rp --task ET-1 --arm after --run 1 --harness-ref "$HREF"
 check "...and the link target is untouched" test "$(cat "$W/victim/plan/plan.md")" = keep -a ! -e "$W/victim/plan/APPROVED"
 
-SEED0="${REPLAY_TEST_SEED:-11}"
+check "git_config_unsafe treats a git error as unsafe" git_config_unsafe "$W/not-a-repo-$$"
+check "git_config_unsafe passes a clean repo" bash -c 'source "$1"; ! git_config_unsafe "$2"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$F"
+check "gitx ignores GIT_DIR from the environment" bash -c 'source "$1"; GIT_DIR=/nonexistent gitx -C "$2" rev-parse HEAD >/dev/null' _ "$ROOT/capabilities/_lib/git-safe.sh" "$F"
+mkdir -p "$W/dub/sub"; echo "gitdir: /nonexistent" > "$W/dub/.git"
+check "a parent with a .git entry counts as a repository even if git refuses it" bash -c 'source "$1"; source <(sed -n "/^git_ancestor_repo()/,/^}/p" "$2"); git_ancestor_repo "$3/sub/new"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$REPLAY" "$W/dub"
+SEED0="${REPLAY_TEST_SEED:-$RANDOM}"; echo "REPLAY_TEST_SEED=$SEED0"
 prop_no_later_objects() {
-  local seed="$1" n i f only_later o href newhead allowed later_objs base_objs sc="$ARMATURE_EVAL_ROOT/scratch/ET-1-after-1"
+  local seed="$1" mirror n i f only_later o href newhead allowed later_objs base_objs sc="$ARMATURE_EVAL_ROOT/scratch/ET-1-after-1"
   RANDOM=$seed; mkfactory; g checkout -q -b prop "$HEAD40"
   n=$((RANDOM % 5 + 1))
   for i in $(seq 1 $n); do
@@ -133,8 +144,15 @@ prop_no_later_objects() {
     [ $((RANDOM % 2)) = 0 ] || echo "edit $i $RANDOM$RANDOM" >> "$F/src/lib.rs"
     g add src; g commit -q -m "later $i"
   done
+  mirror=$((RANDOM % 4 == 0))
+  [ "$mirror" = 0 ] || { echo "mirror $seed" >> "$F/.claude/own.md"; g add .claude; g commit -q -m "task touches a root mirror"; }
   newhead=$(sha); settle_task "$BASE" "$newhead"
   echo "harness $seed $RANDOM$RANDOM" >> "$F/template/CLAUDE.md"; g add template; g commit -q -m "harness later"; href=$(sha)
+  if [ "$mirror" = 1 ]; then
+    rp --task ET-1 --arm after --run 1 --harness-ref "$href" >"$W/prop.out" 2>&1 && { echo "seed $seed: a task touching a root mirror was not refused"; return 1; }
+    [ -z "$(ls -A "$ARMATURE_EVAL_ROOT/scratch" 2>/dev/null)" ] || { echo "seed $seed: refused task left scratch"; return 1; }
+    return 0
+  fi
   allowed=$(g ls-tree -r -t "$href" -- template install.sh | awk '{print $3}' | sort -u)
   later_objs=$(g rev-list --objects "$BASE..$href" | cut -d' ' -f1 | sort -u)
   base_objs=$(g rev-list --objects "$BASE" | cut -d' ' -f1 | sort -u)
