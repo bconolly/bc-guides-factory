@@ -884,5 +884,6 @@ for ((n=0;n<12;n++)); do
   if oracle "$s"; then all_of "$d" || bad=$((bad+1)); else none_of "$d" || bad=$((bad+1)); fi
 done
 check "rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks" "[ $bad -eq 0 ]"
+check "rust-only: install.sh uses no bash 4 case expansions" "! grep -qE ',,\}|\^\^\}' $ROOT/install.sh"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

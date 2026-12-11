@@ -98,7 +98,7 @@ resolve_stack() {
   { [ "$upgrade" = 1 ] || keeping_answers; } || return 0
   rec="$(recorded_stack)"
   [ -n "$rec" ] || return 0
-  stack="$rec"; [ "${stack,,}" != rust ] || stack=Rust
+  stack="$rec"; case "$stack" in [Rr][Uu][Ss][Tt]) stack=Rust;; esac
   stack_src=" (from the Project section of CLAUDE.md)"
 }
 resolve_stack
