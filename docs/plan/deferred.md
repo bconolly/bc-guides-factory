@@ -20,3 +20,8 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | T1.3-sec-3 | T1.3 | check-commit-size.sh and install.sh keep inline lock-file lists that can drift from template/.github/scripts/lock-files.txt; move both onto it | security-reviewer | open |
 | T1.3-sec-4 | T1.3 | check-duplicates.py load_lock_names exits 1 with a traceback when lock-files.txt is missing, not the documented exit 2 | security-reviewer | open |
 | T1.3-sec-5 | T1.3 | lock-files.txt is a skip list for the duplicate counter; cover it with the duplicate-allowlist boundary when T2.2/T2.4 make the check blocking | security-reviewer | open |
+| T1.4-code-1 | T1.4 | seeded env property only generates PZ<digit>_ names, so a broken prefix anchor in claude_env (X_LC_Y, ANTHROPICX, CLAUDE_CODEX) would pass; add near-miss prefixes (tests/autonomous_test.sh) | code-reviewer | open |
+| T1.4-code-2 | T1.4 | capabilities/benchmark/README.md arm B copy list omits capabilities/_lib/claude-run.sh | code-reviewer | open |
+| T1.4-sec-1 | T1.4 | run-pilot.sh arm A keeps its own claude_env allowlist (no RUSTUP_TOOLCHAIN pin, same function name); move it onto capabilities/_lib/claude-run.sh | security-reviewer | open |
+| T1.4-sec-2 | T1.4 | claude_invoke does not check claude_env ran first; refuse when CLAUDE_ENV is unset (capabilities/_lib/claude-run.sh) | security-reviewer | open |
+| T1.4-sec-3 | T1.4 | ARMATURE_PASS_ENV names resolve unexported shell variables via ${!v-}; restrict to exported names when replay reuses the lib | security-reviewer | open |
