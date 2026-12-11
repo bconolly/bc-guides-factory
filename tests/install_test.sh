@@ -839,8 +839,8 @@ RO="rust-toolchain.toml deny.toml .github/workflows/ci.yml"
 none_of() { local x; for x in $RO; do [ ! -e "$1/$x" ] || return 1; done; }
 all_of() { local x; for x in $RO; do [ -f "$1/$x" ] || return 1; done; }
 stk() { d=$(new); out=$(printf "x\ny\n$1\n\n\n\n" | bash "$ROOT/install.sh" --no-commit "$d" 2>&1); }
-stk "Bash, Python, jq"; check "rust-only: a piped non-Rust stack writes none of the three files" "none_of $d"
-stk "Rust"; check "rust-only: a piped Rust stack writes all three files" "all_of $d"
+stk "Bash, Python, jq"; check "rust-only: a non-Rust stack writes none of the three files" "none_of $d"
+stk "Rust"; check "rust-only: a Rust stack writes all three files" "all_of $d"
 stk "Rust + TypeScript"; check "rust-only: Rust + TypeScript writes all three files" "all_of $d"
 stk "rust"; check "rust-only: a lower-case rust stack writes all three files" "all_of $d"
 stk "Trustless Go"; check "rust-only: Trustless Go is not Rust" "none_of $d"
@@ -849,12 +849,16 @@ check "rust-only: the question header comes before Copied N files" "[ \$(printf 
 for x in $RO; do rm -rf "$d/$x"; done
 out=$(bash "$ROOT/install.sh" --no-commit "$d" </dev/null 2>&1)
 check "rust-only: a plain re-run of a Go project does not add the three files" "none_of $d"
+echo "[package]" > "$d/Cargo.toml"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
+check "rust-only: a recorded Go stack wins over a Cargo.toml on a plain re-run" "none_of $d"
+sed -i "s/^- Stack: Go/- Stack: Go$(printf '\033')[31m/" "$d/CLAUDE.md"; out=$(bash "$ROOT/install.sh" --no-commit "$d" </dev/null 2>&1)
+check "rust-only: a control character in the recorded stack is not printed on a plain re-run" "printf '%s' \"\$out\" | grep -q 'Stack: Go' && ! printf '%s' \"\$out\" | grep -q \"\$(printf '\\033')\""
 stk "Rust"; rm -f "$d/deny.toml"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
 check "rust-only: a plain re-run of a Rust project restores a missing file" "[ -f $d/deny.toml ]"
 stk "Rust"; for x in $RO; do rm -rf "$d/$x"; done
 printf 'x\ny\nGo\n\n\n\n' | bash "$ROOT/install.sh" --no-commit --reconfigure "$d" >/dev/null 2>&1
-check "rust-only: --reconfigure answering Go does not copy them" "none_of $d"
-check "rust-only: --reconfigure answering Go records Go" "grep -q '^- Stack: Go' $d/CLAUDE.md"
+check "rust-only: reconfigure answering Go does not copy them" "none_of $d"
+check "rust-only: reconfigure answering Go records Go" "grep -q '^- Stack: Go' $d/CLAUDE.md"
 
 eval "$(grep -E '^is_rust_(stack|only)\(\)' "$ROOT/install.sh")"
 RANDOM=20260101
@@ -874,16 +878,16 @@ for ((n=0;n<200;n++)); do
   [ "$got" = "$want" ] || { bad=$((bad+1)); echo "  mismatch: [$s] got=$got want=$want"; }
   [ "$want" = 0 ] || nrust=$((nrust+1))
 done
-check "rust-only: is_rust_stack agrees with the whole-word any-case rule on 200 seeded cases" "[ $bad -eq 0 ] && [ $nrust -gt 20 ] && [ $nrust -lt 180 ]"
+check "rust-only: the Rust stack check agrees with the whole-word any-case rule on 200 seeded cases" "[ $bad -eq 0 ] && [ $nrust -gt 20 ] && [ $nrust -lt 180 ]"
 true_n=0; for x in $RO; do is_rust_only "$x" && true_n=$((true_n+1)); done
 for x in Deny.toml ./deny.toml deny.toml/ "deny.toml " .github/workflows/ci.yaml github/workflows/ci.yml ""; do ! is_rust_only "$x" || true_n=$((true_n+10)); done
-check "rust-only: is_rust_only is true for exactly the three paths" "[ $true_n -eq 3 ]"
+check "rust-only: the Rust-only path check is true for exactly the three paths" "[ $true_n -eq 3 ]"
 bad=0
 for ((n=0;n<12;n++)); do
   mkcase; s=${REPLY//[$'\n\r']/}; stk "$s"
   if oracle "$s"; then all_of "$d" || bad=$((bad+1)); else none_of "$d" || bad=$((bad+1)); fi
 done
 check "rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks" "[ $bad -eq 0 ]"
-check "rust-only: install.sh uses no bash 4 case expansions" "! grep -qE ',,\}|\^\^\}' $ROOT/install.sh"
+check "rust-only: the installer uses no newer-shell-only syntax" "! grep -qE ',,\}|\^\^\}' $ROOT/install.sh"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

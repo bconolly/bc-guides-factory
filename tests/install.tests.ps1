@@ -826,8 +826,8 @@ $d = Stk 'Rust'; Check 'rust-only: a Rust stack writes all three files' ((RoCoun
 Remove-Item "$d/deny.toml"; $null = InstallOut $d
 Check 'rust-only: a plain re-run of a Rust project restores a missing file' (Test-Path "$d/deny.toml")
 RmRo $d; Install $d @{ Stack = 'Go'; Reconfigure = $true }
-Check 'rust-only: -Reconfigure answering Go does not copy them' ((RoCount $d) -eq 0)
-Check 'rust-only: -Reconfigure answering Go records Go' ((Txt "$d/CLAUDE.md") -cmatch '(?m)^- Stack: Go')
+Check 'rust-only: reconfigure answering Go does not copy them' ((RoCount $d) -eq 0)
+Check 'rust-only: reconfigure answering Go records Go' ((Txt "$d/CLAUDE.md") -cmatch '(?m)^- Stack: Go')
 $null = InstallOut $d
 Check 'rust-only: a plain re-run of a Go project does not add the three files' ((RoCount $d) -eq 0)
 Put "$d/Cargo.toml" "[package]`n"; $null = InstallOut $d
@@ -865,9 +865,8 @@ for ($n = 0; $n -lt 200; $n++) {
   if ((Test-RustStack $s) -ne $want) { $bad++; "  mismatch: [$s] want=$want" }
   if ($want) { $nrust++ }
 }
-Check 'rust-only: Test-RustStack agrees with the whole-word any-case rule on 200 seeded cases' (($bad -eq 0) -and ($nrust -gt 20) -and ($nrust -lt 180))
-Check 'rust-only: Test-RustOnly is true for all three paths' (@($RO | Where-Object { Test-RustOnly $_ }).Count -eq 3)
-Check 'rust-only: Test-RustOnly is false for near-miss paths' (@('Deny.toml', './deny.toml', 'deny.toml/', 'deny.toml ', '.github/workflows/ci.yaml', 'github/workflows/ci.yml', '' | Where-Object { Test-RustOnly $_ }).Count -eq 0)
+Check 'rust-only: the Rust stack check agrees with the whole-word any-case rule on 200 seeded cases' (($bad -eq 0) -and ($nrust -gt 20) -and ($nrust -lt 180))
+Check 'rust-only: the Rust-only path check is true for exactly the three paths' ((@($RO | Where-Object { Test-RustOnly $_ }).Count -eq 3) -and (@('Deny.toml', './deny.toml', 'deny.toml/', 'deny.toml ', '.github/workflows/ci.yaml', 'github/workflows/ci.yml', '' | Where-Object { Test-RustOnly $_ }).Count -eq 0))
 $bad = 0
 for ($n = 0; $n -lt 12; $n++) {
   $s = MkCase; $d = Stk $s
@@ -875,7 +874,7 @@ for ($n = 0; $n -lt 12; $n++) {
 }
 Check 'rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks' ($bad -eq 0)
 $v7 = 'QuestionQuestion', 'QuestionQuestionEquals', 'QuestionMark', 'QuestionDot', 'QuestionLBracket', 'AndAnd', 'OrOr'
-Check 'rust-only: install.ps1 uses no PowerShell 7 only operators' (@($tokens | Where-Object { $v7 -contains $_.Kind.ToString() }).Count -eq 0)
+Check 'rust-only: the installer uses no newer-shell-only syntax' (@($tokens | Where-Object { $v7 -contains $_.Kind.ToString() }).Count -eq 0)
 
 "$script:pass passed, $script:fail failed"
 if ($script:fail -gt 0) { exit 1 }
