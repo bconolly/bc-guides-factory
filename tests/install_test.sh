@@ -680,25 +680,30 @@ check "stack: 'Rust + TypeScript (Workers)' upgrades ci.yml" "cmp -s $ROOT/templ
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"
 out=$(up "$d")
 check "stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
+setstack() { sed -i "s/^- Stack: .*/- Stack: $2/" "$1/CLAUDE.md"; }
 nostack() { sed -i '/^- Stack: /d' "$1/CLAUDE.md"; echo '{}' > "$1/package.json"; }
 d=$(new); base_install "$d"; nostack "$d"; age "$d" .github/workflows/ci.yml "old ci"; up "$d" >/dev/null
 check "stack: with no Stack line, ci.yml in the manifest means it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
 d=$(new); old_install "$d"; nostack "$d"; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
 check "stack: with no Stack line, a ci.yml that runs cargo is the Rust one, so it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
-d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; age "$d" .github/workflows/ci.yml "old ci"; echo "my ci" > "$d/.github/workflows/ci.yml"; out=$(up "$d")
+d=$(new); base_install "$d"; setstack "$d" Go; age "$d" .github/workflows/ci.yml "old ci"; echo "my ci" > "$d/.github/workflows/ci.yml"; out=$(up "$d")
 check "upgrade-class: a Go stack whose base records ci.yml is not Rust, so the changed ci.yml is kept and named" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'my ci' ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
-d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; out=$(up "$d")
+d=$(new); old_install "$d"; setstack "$d" Go; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; out=$(up "$d")
 check "upgrade-class: a Go stack beats a ci.yml that runs cargo" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'run: cargo test' ]"
-d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; echo "my deny" > "$d/deny.toml"; out=$(up "$d")
+d=$(new); base_install "$d"; setstack "$d" Go; echo "my deny" > "$d/deny.toml"; out=$(up "$d")
 check "upgrade-class: a changed deny.toml is kept, named and untouched" "[ \"\$(cat $d/deny.toml)\" = 'my deny' ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, but you changed it)'"
-d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; rm "$d/.github/workflows/ci.yml"; ln -s deny.toml "$d/.github/workflows/ci.yml"; out=$(up "$d")
+d=$(new); base_install "$d"; setstack "$d" Go; rm "$d/.github/workflows/ci.yml"; ln -s deny.toml "$d/.github/workflows/ci.yml"; out=$(up "$d")
 check "upgrade-class: a link at ci.yml is kept and reported" "[ -L $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, but it is a symbolic link)'"
-gc() { git -C "$1" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "${@:2}"; }
-d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; echo old > "$d/rust-toolchain.toml"; git -C "$d" init -q; git -C "$d" add -A >/dev/null; gc "$d" commit -qm base; cp "$ROOT/template/rust-toolchain.toml" "$d/rust-toolchain.toml"
+d=$(new); base_install "$d"; setstack "$d" Go; echo old > "$d/rust-toolchain.toml"; git init -q "$d"; git -C "$d" config commit.gpgsign false; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm base; cp "$ROOT/template/rust-toolchain.toml" "$d/rust-toolchain.toml"
 out=$(up "$d" --no-commit)
 check "upgrade-class: a tracked unchanged file with uncommitted changes is kept, named, and the upgrade finishes" "printf '%s' \"\$out\" | grep -qF 'kept rust-toolchain.toml (Rust only, uncommitted changes)' && printf '%s' \"\$out\" | grep -q 'Upgrade:\|Already up to date'"
+FB=$(new); printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != status ] || exit 1; done\nexec %s "$@"\n' "$(command -v git)" > "$FB/git"; chmod +x "$FB/git"
+out=$(PATH="$FB:$PATH" up "$d" --no-commit)
+check "upgrade-class: a git status failure keeps an unchanged file as uncommitted" "printf '%s' \"\$out\" | grep -qF 'kept rust-toolchain.toml (Rust only, uncommitted changes)'"
 d=$(new); old_install "$d"; nostack "$d"; echo "old ci" > "$d/.github/workflows/ci.yml"; echo "my deny" > "$d/deny.toml"; out=$(up "$d")
 check "upgrade-class: with no Stack line there is no classification and no offer" "! printf '%s' \"\$out\" | grep -q 'kept deny.toml' && printf '%s' \"\$out\" | grep -qF 'skipped deny.toml (Rust only)' && ! printf '%s' \"\$out\" | grep -q 'kept .*Rust only' && [ \"\$(cat $d/deny.toml)\" = 'my deny' ]"
+d=$(new); base_install "$d"; setstack "$d" Go; mv "$d/.github/workflows" "$d/wf-real"; ln -s wf-real "$d/.github/workflows"; out=$(up "$d")
+check "upgrade-class: a symlinked parent folder keeps ci.yml as a link, never read through" "[ -L $d/.github/workflows ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, but it is a symbolic link)'"
 # An owner edited file whose template side has not moved is not a change: no copy, no backup folder
 d=$(new); base_install "$d"; echo "my edit" > "$d/.claude/agents/developer.md"
 o1=$(up "$d"); o2=$(up "$d"); o3=$(up "$d")
@@ -916,7 +921,7 @@ for ((n=0;n<60;n++)); do
   [ "$(rust_only_class f)" = unchanged ] || bad=$((bad+1))
   case $((RANDOM % 3)) in
     0) printf 'x' >> "$TARGET/f";;
-    1) printf '%s  f\n' "$(hash_of "$SRC/f")" > "$TARGET/$base_rel/manifest.sha256"; echo "new template" > "$SRC/f"; [ "$(rust_only_class f)" = unchanged ] || bad=$((bad+1)); printf 'y' >> "$TARGET/f";;
+    1) echo "new template" > "$SRC/f"; [ "$(rust_only_class f)" = unchanged ] || bad=$((bad+1)); printf 'y' >> "$TARGET/f";;
     2) sz=$(wc -c < "$TARGET/f"); sz=$((sz-1)); head -c "$sz" "$SRC/f" > "$TARGET/f";;
   esac
   [ "$(rust_only_class f)" = changed ] && nch=$((nch+1)) || bad=$((bad+1))

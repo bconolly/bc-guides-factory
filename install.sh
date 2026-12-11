@@ -91,7 +91,7 @@ recorded_stack() {
 is_rust_stack() { printf '%s\n' "$1" | grep -iqw rust; }
 is_rust_only() { case "$1" in rust-toolchain.toml|deny.toml|.github/workflows/ci.yml) return 0;; esac; return 1; }
 # An upgrade, or a plain re-run of a set-up project, trusts the "- Stack:" line the owner confirmed over file detection.
-stack_src=""
+stack_src=""; stack_recorded=0
 keeping_answers() { [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; }
 resolve_stack() {
   local rec
@@ -99,7 +99,7 @@ resolve_stack() {
   rec="$(recorded_stack)"
   [ -n "$rec" ] || return 0
   stack="$rec"; case "$stack" in [Rr][Uu][Ss][Tt]) stack=Rust;; esac
-  stack_src=" (from the Project section of CLAUDE.md)"
+  stack_src=" (from the Project section of CLAUDE.md)"; stack_recorded=1
 }
 resolve_stack
 echo "Looking at $TARGET"
@@ -109,6 +109,14 @@ echo "  Also found:${found:- nothing else}"
 # git with fsmonitor off, and a list of ":(literal)" pathspecs (see the commit step below).
 g() { git -C "$TARGET" -c core.fsmonitor=false -c core.quotepath=off "$@"; }
 litarr() { LIT=(); local p; for p in "$@"; do LIT+=(":(literal)$p"); done; }
+in_work_tree() { [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; }
+# Sets TC_OUT to the git status lines for the paths, minus untracked ones. Returns 2, with git's own message in TC_OUT, when git cannot answer.
+tracked_changes() {
+  local all; litarr "$@"
+  all="$(g status --porcelain -- "${LIT[@]}" 2>&1)" || { TC_OUT="$all"; return 2; }
+  TC_OUT="$(printf '%s\n' "$all" | grep -v '^?? ' || true)"
+}
+skip_rust() { echo "  skipped $1 (Rust only)"; }
 
 # True when a folder between the target and the file $1 is a symbolic link (never write through one).
 parent_is_link() {
@@ -194,30 +202,37 @@ base_ok() {
 stack_rust() {
   local ci="$TARGET/.github/workflows/ci.yml"
   is_rust_stack "$stack" && return 0
-  [ -z "$stack_src" ] || return 1
+  [ "$stack_recorded" = 0 ] || return 1
   [ "$base_present" = 1 ] && [ -n "$(mf_hash .github/workflows/ci.yml)" ] && return 0
   [ -f "$ci" ] && [ ! -L "$ci" ] && grep -q cargo "$ci" 2>/dev/null
 }
 # Says what sits at a Rust-only path: link, missing, unchanged (its hash is the template's or the base's) or changed. Never reads through a link.
 rust_only_class() {
-  local f="$TARGET/$1" h bh=""
+  local f="$TARGET/$1" bh=""
   if [ -L "$f" ] || parent_is_link "$1"; then echo link; return; fi
   [ -e "$f" ] || { echo missing; return; }
-  [ -f "$f" ] && [ -n "$hasher" ] || { echo changed; return; }
-  [ "$base_present" != 1 ] || bh="$(mf_hash "$1")"
-  h="$(hash_of "$f")"
-  if [ "$h" = "$(hash_of "$SRC/$1")" ] || { [ -n "$bh" ] && [ "$h" = "$bh" ]; }; then echo unchanged; else echo changed; fi
+  [ -f "$f" ] || { echo changed; return; }
+  if cmp -s "$f" "$SRC/$1"; then echo unchanged; return; fi
+  [ -n "$hasher" ] && [ "$base_present" = 1 ] && bh="$(mf_hash "$1")"
+  if [ -n "$bh" ] && [ "$(hash_of "$f")" = "$bh" ]; then echo unchanged; else echo changed; fi
 }
-rust_has_uncommitted() { litarr "$1"; g status --porcelain -- "${LIT[@]}" 2>/dev/null | grep -qv '^?? '; }
+rust_has_uncommitted() {
+  local rc=0
+  in_work_tree || return 1
+  tracked_changes "$1" || rc=$?
+  [ "$rc" -ne 0 ] || [ -n "$TC_OUT" ]
+}
 up_rust_only() {
-  local rel="$1" why=""
-  [ -n "$stack_src" ] || { echo "  skipped $rel (Rust only)"; return 0; }
-  case "$(rust_only_class "$rel")" in
-    missing) echo "  skipped $rel (Rust only)"; return 0 ;;
+  local rel="$1" why="" cls
+  [ "$stack_recorded" = 1 ] || { skip_rust "$rel"; return 0; }
+  cls="$(rust_only_class "$rel")"
+  case "$cls" in
+    missing) skip_rust "$rel"; return 0 ;;
     changed) why="but you changed it" ;;
     link) why="but it is a symbolic link" ;;
-    *) if rust_has_uncommitted "$rel"; then why="uncommitted changes"; else rm_offer+=("$rel"); echo "  skipped $rel (Rust only)"; return 0; fi ;;
+    *) if rust_has_uncommitted "$rel"; then why="uncommitted changes"; else rm_offer+=("$rel"); fi ;;
   esac
+  [ -n "$why" ] || { skip_rust "$rel"; return 0; }
   rust_kept+=("$rel"); echo "  kept $rel (Rust only, $why)"
 }
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
@@ -277,9 +292,8 @@ up_dirty() {
   local -a paths=("${rep[@]+"${rep[@]}"}")
   [ "$claude_new" = 0 ] || paths+=(CLAUDE.md)
   [ "${#paths[@]}" -gt 0 ] || return 0  # no paths would mean the whole tree
-  litarr "${paths[@]}"
-  all="$(g status --porcelain -- "${LIT[@]}" 2>&1)" || { echo "Could not read the git status. Nothing was changed. Git said: $(printf '%s' "$all" | clean)" >&2; exit 1; }
-  out="$(printf '%s\n' "$all" | grep -v '^?? ' || true)"
+  tracked_changes "${paths[@]}" || { echo "Could not read the git status. Nothing was changed. Git said: $(printf '%s' "$TC_OUT" | clean)" >&2; exit 1; }
+  out="$TC_OUT"
   [ -z "$out" ] || { echo "These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run --upgrade again. Nothing was changed:" >&2; printf '%s\n' "$out" | clean >&2; exit 1; }
 }
 # Three-way merge of CLAUDE.md, line by line, never removing or editing an owner line, except one unchanged copy of a base line
@@ -636,7 +650,7 @@ keeping_answers || ask_questions
 is_rust_stack "$stack" && rust_stack=1 || rust_stack=0
 while IFS= read -r -d '' f; do
   rel="${f#"$SRC"/}"
-  if [ "$rust_stack" = 0 ] && is_rust_only "$rel"; then echo "  skipped $rel (Rust only)"; continue; fi
+  if [ "$rust_stack" = 0 ] && is_rust_only "$rel"; then skip_rust "$rel"; continue; fi
   dest="$TARGET/$rel"
   if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; } && [ "$setup_done" = 1 ]; then
     echo "  kept existing CLAUDE.md"; kept=$((kept+1)); continue
