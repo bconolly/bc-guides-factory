@@ -17,3 +17,6 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | T1.2-sec-6 | T1.2 | row_has matches the Item cell by substring, so a longer path can count as a row for a shorter one (tests/harness_guard_test.sh) | security-reviewer | open |
 | T1.2-sec-7 | T1.2 | tests/run-all.sh is not in HARNESS_PATHS, so removing harness_guard from the suite list needs no change-record row (tests/harness_guard_test.sh) | security-reviewer | open |
 | T1.2-code-4 | T1.2 | The first-committed gate list falls back to the staged copy when no adding commit is found, instead of failing (tests/harness_guard_test.sh:86) | code-reviewer | open |
+| T1.3-sec-3 | T1.3 | check-commit-size.sh and install.sh keep inline lock-file lists that can drift from template/.github/scripts/lock-files.txt; move both onto it | security-reviewer | open |
+| T1.3-sec-4 | T1.3 | check-duplicates.py load_lock_names exits 1 with a traceback when lock-files.txt is missing, not the documented exit 2 | security-reviewer | open |
+| T1.3-sec-5 | T1.3 | lock-files.txt is a skip list for the duplicate counter; cover it with the duplicate-allowlist boundary when T2.2/T2.4 make the check blocking | security-reviewer | open |
