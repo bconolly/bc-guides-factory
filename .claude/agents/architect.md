@@ -12,6 +12,7 @@ Produce `docs/plan/architecture.md` with:
 - domains and their language
 - tiers and the APIs between them
 - ports (traits) for platform, storage and scheduler
+- DRY: one home for each rule, contract or constant, named in the first task that needs it, so later tasks reuse it and no two tasks write the same code
 - data stores and transaction boundaries
 - events, only when more than one domain is involved
 - optional, not a default: for a feature with a lifecycle, model its state as an explicit enum with a tested transition function in the domain crate. Skip it when a feature has no lifecycle.

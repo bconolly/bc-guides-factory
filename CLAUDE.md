@@ -12,6 +12,7 @@ Built with the "Beyond vibe coding" workflow. The build plan for this project is
   `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace`.
 - Logic lives in the domain crate. The API layer only validates and maps.
 - Platform, storage and scheduler code sit behind traits (ports and adapters).
+- DRY: keep one source of truth for each piece of knowledge (a rule, a constant, a check, a parsing or guard step). Do not repeat code: search for an existing helper before writing one and call it, and when the same logic is needed a second time, extract it and call it from both places instead of copying it. Code that is only similar in shape, not in meaning, is not a copy. This covers tests, scripts, prompts and docs too.
 - Show proof at each step: test summaries, and screenshots for UI.
 - Comment why, not what. No build-process history (review turns, slice ids) in comments.
 
