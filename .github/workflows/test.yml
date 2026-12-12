@@ -19,6 +19,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Sandbox, with the project's own setup script
+        run: bash capabilities/active-security/project/.github/active-security/setup-ci.sh sandbox
       - run: bash tests/run-all.sh
   active-security-e2e:
     runs-on: ubuntu-24.04
