@@ -31,3 +31,4 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | T1.6-sec-2 | T1.6 | spend_start checks the rate with spend_positive, not spend_rate_ok; use spend_rate_ok when T1.7 wires the ledger (capabilities/_lib/spend.sh) | security-reviewer | open |
 | T1.6-sec-3 | T1.6 | if capabilities/_lib/spend.sh is missing, run.sh exits 1 via set -u before refuse and the report trap; check SPEND_RUN_CAP_USD after sourcing and exit 2 (capabilities/autonomous/run.sh) | security-reviewer | open |
 | T1.6-sec-4 | T1.6 | capabilities/benchmark/replay/limits.env has no upper bound and is not a protected path; add it to the T2.2 boundary list or show total_aud in the T1.7 owner approval | security-reviewer | open |
+| T1.8-sec-5 | T1.8 | export_head leaves its temp index and path-list files in $tmp when the find delete step fails (capabilities/benchmark/audit.sh); no secrets | security-reviewer | open |
