@@ -883,6 +883,7 @@ check "rust-only: reconfigure answering Go does not copy them" "none_of $d"
 check "rust-only: reconfigure answering Go records Go" "grep -q '^- Stack: Go' $d/CLAUDE.md"
 
 eval "$(grep -E '^is_rust_(stack|only)\(\)' "$ROOT/install.sh")"
+eval "$(grep -E '^CI_REL=' "$ROOT/install.sh")"
 RANDOM=20260101
 edges=("" a Z 7 _ " " / + - "(" "." ", " " no ")
 oracle() { local l="${1,,}"; [[ "$l" =~ (^|[^a-z0-9_])rust($|[^a-z0-9_]) ]]; }
@@ -968,6 +969,9 @@ check "upgrade-offer: the swapped file is reported as a symbolic link" "grep -qF
 CS=$(new); printf '#!/bin/bash\n/bin/cp "$@"\nlast="${@: -1}"; prev="${@: -2:1}"\ncase "$last" in */.harness-backup/*/deny.toml) printf x >> "$prev";; esac\n' > "$CS/cp"; chmod +x "$CS/cp"
 gostack; out=$(UPIN='y\n' PATH="$CS:$PATH" up "$d" --no-commit)
 check "upgrade-offer: a file that changes after its backup copy is kept and reported while the others are removed" "[ -f $d/deny.toml ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, but you changed it)'"
+CB=$(new); printf '#!/bin/bash\n/bin/cp "$@"\nlast="${@: -1}"\ncase "$last" in */.harness-backup/*/deny.toml) printf x >> "$last";; esac\n' > "$CB/cp"; chmod +x "$CB/cp"
+gostack; out=$(UPIN='y\n' PATH="$CB:$PATH" up "$d" --no-commit)
+check "upgrade-offer: a backup copy that differs from the file keeps it and says no matching backup copy" "[ -f $d/deny.toml ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, no matching backup copy)'"
 RO=$(new); printf '#!/bin/bash\nfor a in "$@"; do case "$a" in deny.toml) echo "rm: simulated failure" >&2; exit 1;; esac; done\nexec /bin/rm "$@"\n' > "$RO/rm"; chmod +x "$RO/rm"
 gostack; out=$(UPIN='y\n' PATH="$RO:$PATH" up "$d" --no-commit); B=$(bk "$d")
 check "upgrade-offer: a failing removal stops the upgrade, says where the backup is and lists nothing removed that still exists" "! printf '%s' \"\$out\" | grep -q 'removed deny.toml' && printf '%s' \"\$out\" | grep -qF 'Could not remove deny.toml.' && printf '%s' \"\$out\" | grep -qF \"Upgrade stopped part way. Your old files are in \${B%/}\""
@@ -977,7 +981,7 @@ check "upgrade-offer: exactly one stdin line is read for the offer, the next rea
 d=$(repo); base_install "$d"; setstack "$d" Go; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; mv "$d/.git" "$d/.git-away"; mkdir "$d/.git"; echo "gitdir: /nonexistent" > "$d/.git/HEAD"
 out=$(UPIN='y\n' up "$d" --no-commit)
 check "upgrade-offer: a .git that git cannot use keeps the file as uncommitted" "! printf '%s' \"\$out\" | grep -q 'removed' && [ -f $d/deny.toml ]"
-RS=$(new); printf '#!/bin/bash\nfor a in "$@"; do for r in rust-toolchain.toml deny.toml .github/workflows/ci.yml; do case "$a" in */"$r") b=$(echo "${a%%/$r}"/.harness-backup/*/"$r"); { [ -f "$b" ] && cmp -s "$a" "$b"; } || echo "$a" >> "$RMLOG";; esac; done; done\nexec /bin/rm "$@"\n' > "$RS/rm"; chmod +x "$RS/rm"
+RS=$(new); printf '#!/bin/bash\nfor a in "$@"; do p="$(pwd -P)/$a"; case "$a" in /*) p="$a";; esac; for r in rust-toolchain.toml deny.toml .github/workflows/ci.yml; do case "$p" in */"$r") b=$(echo "${p%%/$r}"/.harness-backup/*/"$r"); { [ -f "$b" ] && cmp -s "$p" "$b"; } || echo "$p" >> "$RMLOG";; esac; done; done\nexec /bin/rm "$@"\n' > "$RS/rm"; chmod +x "$RS/rm"
 RANDOM=20260112; answers=('y' 'yes' 'YES' ' Y ' 'n' 'no' '' 'maybe' 'y es' 'yess'); yesn=(1 1 1 1 0 0 0 0 0 0); files=(rust-toolchain.toml deny.toml .github/workflows/ci.yml)
 bad=0; viol=0; nyes=0; nno=0
 for ((n=0;n<30;n++)); do

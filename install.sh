@@ -89,7 +89,8 @@ recorded_stack() {
     !f && insec && /^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' "$TARGET/CLAUDE.md" | clean
 }
 is_rust_stack() { printf '%s\n' "$1" | grep -iqw rust; }
-is_rust_only() { case "$1" in rust-toolchain.toml|deny.toml|.github/workflows/ci.yml) return 0;; esac; return 1; }
+CI_REL=.github/workflows/ci.yml
+is_rust_only() { case "$1" in rust-toolchain.toml|deny.toml|"$CI_REL") return 0;; esac; return 1; }
 # An upgrade, or a plain re-run of a set-up project, trusts the "- Stack:" line the owner confirmed over file detection.
 stack_src=""; stack_recorded=0
 keeping_answers() { [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; }
@@ -200,10 +201,10 @@ base_ok() {
 }
 # True for a Rust project. A recorded Stack line decides alone; only without one do the base's ci.yml and a ci.yml that runs cargo count.
 stack_rust() {
-  local ci="$TARGET/.github/workflows/ci.yml"
+  local ci="$TARGET/$CI_REL"
   is_rust_stack "$stack" && return 0
   [ "$stack_recorded" = 0 ] || return 1
-  [ "$base_present" = 1 ] && [ -n "$(mf_hash .github/workflows/ci.yml)" ] && return 0
+  [ "$base_present" = 1 ] && [ -n "$(mf_hash "$CI_REL")" ] && return 0
   [ -f "$ci" ] && [ ! -L "$ci" ] && grep -q cargo "$ci" 2>/dev/null
 }
 # Says what sits at a Rust-only path: link, missing, unchanged (its hash is the template's or the base's) or changed. Never reads through a link.
@@ -225,21 +226,19 @@ rust_has_uncommitted() {
 rust_keep_reason() {
   local cls; cls="$(rust_only_class "$1")"
   case "$cls" in
-    missing) echo missing ;;
-    changed) echo "Rust only, but you changed it" ;;
-    link) echo "Rust only, but it is a symbolic link" ;;
-    *) ! rust_has_uncommitted "$1" || echo "Rust only, uncommitted changes" ;;
+    missing) return 1 ;;
+    changed) echo "but you changed it" ;;
+    link) echo "but it is a symbolic link" ;;
+    *) ! rust_has_uncommitted "$1" || echo "uncommitted changes" ;;
   esac
 }
-keep_rust() { rust_kept+=("$1"); echo "  kept $1 ($2)"; }
+keep_rust() { rust_kept+=("$1"); echo "  kept $1 (${3-Rust only, }$2)"; }
 up_rust_only() {
   local rel="$1" why
   [ "$stack_recorded" = 1 ] || { skip_rust "$rel"; return 0; }
-  why="$(rust_keep_reason "$rel")"
-  case "$why" in
-    ""|missing) [ -n "$why" ] || rm_offer+=("$rel"); skip_rust "$rel" ;;
-    *) keep_rust "$rel" "$why" ;;
-  esac
+  why="$(rust_keep_reason "$rel")" || { skip_rust "$rel"; return 0; }
+  if [ -n "$why" ]; then keep_rust "$rel" "$why"; return 0; fi
+  rm_offer+=("$rel"); skip_rust "$rel"
 }
 is_yes() {
   local a="$1"
@@ -252,15 +251,15 @@ up_offer() {
   rm_yes=0
   [ "${#rm_offer[@]}" -gt 0 ] || return 0
   for rel in "${rm_offer[@]}"; do echo "  $rel"; done
-  ! printf '%s\n' "${rm_offer[@]}" | grep -qxF .github/workflows/ci.yml || echo "ci.yml holds the CI checks."
+  ! printf '%s\n' "${rm_offer[@]}" | grep -qxF "$CI_REL" || echo "ci.yml holds the CI checks."
   printf 'Remove these %s Rust-only files? They are unchanged from the template and this is not a Rust project (Stack: %s). Copies go to the backup. [y/N]: ' "${#rm_offer[@]}" "$(printf '%s' "$stack" | clean)"
   read -r ans || true
   [ -t 0 ] || echo
   if is_yes "$ans"; then rm_yes=1; return 0; fi
-  for rel in "${rm_offer[@]}"; do keep_rust "$rel" "you answered no"; done
+  for rel in "${rm_offer[@]}"; do keep_rust "$rel" "you answered no" ""; done
 }
 rm_in_place() {
-  local rel="$1" top base; top="$(cd -P "$TARGET" && pwd -P)"; base="$(basename "$rel")"
+  local rel="$1" top="$TARGET" base; base="$(basename "$rel")"
   [ "$(dirname "$rel")" = . ] || top="$top/$(dirname "$rel")"
   (
     cd -P "$top" 2>/dev/null && [ "$(pwd -P)" = "$top" ] || exit 3
@@ -272,12 +271,12 @@ up_remove() {
   local rel why rc
   [ "$rm_yes" = 1 ] || return 0
   for rel in "${rm_offer[@]}"; do
-    why="$(rust_keep_reason "$rel")"
-    case "$why" in missing) continue ;; "") ;; *) keep_rust "$rel" "$why"; continue ;; esac
+    why="$(rust_keep_reason "$rel")" || continue
+    if [ -n "$why" ]; then keep_rust "$rel" "$why"; continue; fi
     rc=0; rm_in_place "$rel" || rc=$?
     case "$rc" in
       0) rm_done+=("$rel") ;;
-      3) keep_rust "$rel" "Rust only, no matching backup copy" ;;
+      3) keep_rust "$rel" "no matching backup copy" ;;
       *) echo "Could not remove $rel." >&2; exit 1 ;;
     esac
   done
@@ -285,7 +284,7 @@ up_remove() {
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
 is_prebase() { grep -qxF -- "$1" "$(dirname "$SRC")/prebase-files.txt" 2>/dev/null; }
-in_replace_set() { case "$1" in .claude/harness-base/*) return 1 ;; .claude/*|.github/scripts/*|.github/workflows/ci.yml) return 0 ;; esac; return 1; }
+in_replace_set() { case "$1" in .claude/harness-base/*) return 1 ;; .claude/*|.github/scripts/*|"$CI_REL") return 0 ;; esac; return 1; }
 up_plan() {
   local f rel dest bh bad rust=0
   ! stack_rust || rust=1
