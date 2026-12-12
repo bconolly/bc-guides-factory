@@ -26,7 +26,7 @@ mkfactory() {
   g add -A; g commit -q -m harness; HREF=$(sha)
   echo "# worktree-only" >> "$F/template/.claude/hooks/plan-gate.sh"; echo '{"worktree":1}' > "$F/template/.claude/settings.json"
   g add -A; g commit -q -m after-harness
-  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/git-safe.sh" "$F/capabilities/_lib/"
+  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh} "$F/capabilities/_lib/"
   echo "Baseline: $HREF" > "$F/docs/harness-changes.md"
   mkdir -p "$F/capabilities/benchmark/replay/ET-1"
   printf '# plan\n- [ ] one task\n' > "$F/capabilities/benchmark/replay/ET-1/plan.md"
@@ -340,12 +340,18 @@ full_run ET-1-before-1 1 100 2 1 1 1 0 0.5 3 4
 full_run ET-1-before-2 3 300 4 3 2 0 2 0.5 4 4
 full_run ET-1-after-1 1 50 1 0 0 0 0 0.25 4 4
 full_run ET-2-before-1 2 10 1 0 0 0 0 0 1 2
-check "summary: rows are per task and arm, medians and means exact" bash -c 'bash "$1" "$2" > "$3/o"; diff <(cat "$3/o") <(printf "%s\n" "| ET-1 | before | 2 | 2.5 | 200 | 3 | 2 | 1.5 | 0.5 | 1 | 7 | 8 |" "| ET-1 | after | 1 | 1.25 | 50 | 1 | 0 | 0 | 0 | 0 | 4 | 4 |" "| ET-2 | before | 1 | 2 | 10 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |")' _ "$SUM" "$SR" "$W"
-check "summary: --task keeps one task" bash -c '[ "$(bash "$1" "$2" --task ET-2 | wc -l)" = 1 ]' _ "$SUM" "$SR"
+check "summary: rows are per task and arm, medians and means exact" bash -c 'bash "$1" "$2" > "$3/o"; diff <(cat "$3/o") <(printf "%s\n" "| Task | Arm | Runs | Median cost USD | Median wall secs | Mean rounds | Inharness findings | Auditor findings | Simplify findings | Dup blocks | Checks passed | Checks run |" "|---|---|---|---|---|---|---|---|---|---|---|---|" "| ET-1 | before | 2 | 2.5 | 200 | 3 | 2 | 1.5 | 0.5 | 1 | 7 | 8 |" "| ET-1 | after | 1 | 1.25 | 50 | 1 | 0 | 0 | 0 | 0 | 4 | 4 |" "| ET-2 | before | 1 | 2 | 10 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |")' _ "$SUM" "$SR" "$W"
+check "summary: --task keeps one task" bash -c '[ "$(bash "$1" "$2" --task ET-2 | grep -c "^| ET-")" = 1 ] && [ "$(bash "$1" "$2" --task ET-2 | grep -c "^| ET-2 ")" = 1 ]' _ "$SUM" "$SR"
 check "summary: a bad task id is refused" rc_is 2 sm "$SR" --task 'ET-1;x'
 check "summary: a missing root is refused" rc_is 2 sm "$W/nope"
 mkrun ET-1-before-1 build_cost_usd 9 wall_secs 100 rounds 2 inharness_findings 1 auditor_cr 1 auditor_sr 1 auditor_simplify 0 dup_blocks 0 auditor_cost_usd 0.5 checks_passed 3 checks_run 4 auditor_status ok
 check "summary: a repeated row in one folder is replaced by its last row" bash -c 'bash "$1" "$2" | grep -qF "| ET-1 | before | 2 | 6.5 | 200 |"' _ "$SUM" "$SR"
+rm -rf "$SR"; mkdir -p "$SR"
+mkrun ET-1-before-1 build_cost_usd 1 auditor_cost_usd 1 auditor_cost_usd 0.5 wall_secs 1
+check "summary: a later row wins even when its value sorts lower as text" bash -c 'bash "$1" "$2" | grep -qF "| ET-1 | before | 1 | 1.5 | 1 |"' _ "$SUM" "$SR"
+mkdir -p "$W/dup"; printf 'auditor_cost_usd\t1\nauditor_cost_usd\t0.5\n' > "$W/dup/measures.tsv"
+check "audit: replay_audit_cost takes the last row too" test "$(bash -c 'source "$1"; replay_audit_cost "$2"' _ "$REPLAY" "$W/dup")" = 0.5
+check "the eval task pattern lives in one place" bash -c '[ "$(grep -n "ET-\[0-9\]" "$1/capabilities/benchmark/replay.sh" "$1/capabilities/benchmark/replay-summary.sh" | wc -l)" = 0 ]' _ "$ROOT"
 rm -rf "$SR"; mkdir -p "$SR"
 full_run ET-1-before-1 1 100 2 1 1 1 0 0.5 3 4
 mkrun ET-1-before-2 build_cost_usd unknown wall_secs 5 auditor_cr unknown dup_blocks 2 auditor_cost_usd 0.5
@@ -362,6 +368,7 @@ sum_prop() {
     row=""
     for k in build_cost_usd wall_secs rounds inharness_findings auditor_cr auditor_sr auditor_simplify dup_blocks auditor_cost_usd checks_passed checks_run; do
       case $((RANDOM % 8)) in 0) v=unknown ;; 1) continue ;; *) v="$((RANDOM % 50)).$((RANDOM % 100))" ;; esac
+      [ $((RANDOM % 4)) -ne 0 ] || row+="$k $((RANDOM % 50)).$((RANDOM % 100)) "
       row+="$k $v "
     done
     names+=("$row")
@@ -404,7 +411,7 @@ cells = [str(len(runs)), col(["build_cost_usd", "auditor_cost_usd"], st.median),
 print("| ET-1 | before | " + " | ".join(cells) + " |")
 PY
 )
-  [ "$ref" = "$(cat "$W/s1")" ] || { echo "seed $seed: want $ref"; echo "got $(cat "$W/s1")"; return 1; }
+  [ "$ref" = "$(tail -n +3 "$W/s1")" ] || { echo "seed $seed: want $ref"; echo "got $(cat "$W/s1")"; return 1; }
 }
 sum_prop_all() { local k; for k in $(seq 0 24); do sum_prop $((SSEED + k * 7)) || { echo "failing seed base: REPLAY_SUMMARY_SEED=$SSEED"; return 1; }; done; }
 SSEED="${REPLAY_SUMMARY_SEED:-$RANDOM}"; echo "REPLAY_SUMMARY_SEED=$SSEED (summary property)"
