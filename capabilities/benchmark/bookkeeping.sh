@@ -3,11 +3,11 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 manifest="$HERE/tasks.txt"; ceiling=10; rate=1.51; seed=""; dir=""; run=""; cost=""; turns=""; wall=""
 outcome=""; graded=""; rules=""; gate="n/a"; cjson=""; runner_exit="n/a"; model="unknown"; tasks=()
-CEILING_MAX=10; RATE_MIN=1.2; RATE_MAX=2.0
+CEILING_MAX=10
+
+source "$HERE/../_lib/spend.sh"
 
 die() { echo "refused: $1" >&2; exit 2; }
-num() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]; }
-int() { [[ "$1" =~ ^[0-9]+$ ]]; }
 word() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9\ ._/-]{0,39}$ ]]; }
 
 parse_opts() {
@@ -41,12 +41,12 @@ figures() {
   num "$ceiling" || die "--ceiling-aud must be a number"
   num "$rate" || die "--rate must be a number"
   awk -v c="$ceiling" -v m="$CEILING_MAX" 'BEGIN{exit !(c>0 && c<=m)}' || die "--ceiling-aud must be above 0 and at most A\$$CEILING_MAX"
-  awk -v r="$rate" -v lo="$RATE_MIN" -v hi="$RATE_MAX" 'BEGIN{exit !(r>=lo && r<=hi)}' || die "--rate must be from $RATE_MIN to $RATE_MAX A\$ per US\$"
+  spend_rate_ok "$rate" || die "--rate must be from $SPEND_RATE_MIN to $SPEND_RATE_MAX A\$ per US\$"
   load_tasks
-  read -r total_x target_x per_x < <(awk -v c="$ceiling" -v r="$rate" -v n="${#tasks[@]}" 'BEGIN{t=c/r; g=t*0.7; printf "%.10f %.10f %.10f\n", t, g, g/(n*2)}')
+  total_x=$(awk -v c="$ceiling" -v r="$rate" 'BEGIN{printf "%.10f", c/r}')
+  target_x=$(spend_target "$total_x")
+  per_x=$(spend_allowance "$ceiling" "$rate" $(( ${#tasks[@]} * 2 )))
 }
-
-show() { awk -v x="$1" 'BEGIN{s=sprintf("%.4f", int(x*10000+0.000001)/10000); sub(/0+$/,"",s); sub(/\.$/,"",s); print s}'; }
 
 cmd_plan() {
   figures
@@ -136,12 +136,7 @@ cmd_check_budget() {
     open=$(awk -v done="$done_ids" 'BEGIN {n = split(done, a, "\n"); for (i = 1; i <= n; i++) seen[a[i]] = 1} !($1 in seen)' "$dir/started.txt" | wc -l | tr -d ' ')
     spent=$(awk -v s="$spent" -v n="$open" -v p="$per_x" 'BEGIN{printf "%.10f", s + n * p}')
   fi
-  if awk -v s="$spent" -v r="$rate" -v c="$ceiling" 'BEGIN{exit !(s*r > c)}'; then
-    die "recorded spend US\$$(show "$spent") is past the A\$$ceiling ceiling"
-  fi
-  if awk -v s="$spent" -v p="$per_x" -v t="$target_x" 'BEGIN{exit !(s+p > t+0.0000001)}'; then
-    die "recorded spend US\$$(show "$spent") plus this run's budget US\$$(show "$per_x") would pass the spend target US\$$(show "$target_x")"
-  fi
+  spend_check "$(awk -v s="$spent" -v r="$rate" 'BEGIN{printf "%.10f", s*r}')" "$per_x" "$ceiling" "$rate" || exit 2
   echo "ok: recorded spend US\$$(show "$spent"), this run's budget US\$$(show "$per_x"), spend target US\$$(show "$target_x")"
 }
 

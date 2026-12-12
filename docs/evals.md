@@ -174,3 +174,14 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 
 | Date | Task | What slipped | Caught by | Gate that should have caught it | Times seen |
 |---|---|---|---|---|---|
+
+## Unhobbling measures
+
+Defined once here. The replay runner and `replay-summary.sh` report them; both arms (`before` = the Baseline in `docs/harness-changes.md`, `after` = the S3 head) are measured by the same instrument ref.
+
+| Measure | Definition | Unit |
+|---|---|---|
+| M1 | Findings per task: in-harness reviewer findings (from `closed:` tokens), fixed-auditor findings, `/simplify` findings, and duplicate blocks counted on their own. | findings per task |
+| M2 | Review turns per task: the highest `turn` value on the task's row in `progress.md`. | turns per task |
+| M3 | Cost and wall time per slice: build plus audit spend, and elapsed seconds from first task start to last task done. | US$ and seconds per slice |
+| M4 | Eval-task score: checks passed out of the checks run for the eval task. | passed of run |
