@@ -301,11 +301,12 @@ check "audit timeout: ...status timeout after the KILL" test "$(mt auditor_statu
 rm -f "$W/fake.sleep"
 
 mkaudit; fake_result ""; mkdir -p "$W/home/tmp"
-au_home() { ( cd "$W" && HOME="$W/home" TMPDIR="$W/home/tmp" PATH="$AB:$PATH" bash "$AF/capabilities/benchmark/audit.sh" --run-dir "$AR" --project "$AP" --baseline "$ABASE" --max-budget-usd 1.5 "$@" ); }
+REAL_RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"; REAL_CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+au_home() { ( cd "$W" && HOME="$W/home" RUSTUP_HOME="$REAL_RUSTUP_HOME" CARGO_HOME="$REAL_CARGO_HOME" TMPDIR="$W/home/tmp" PATH="$AB:$PATH" bash "$AF/capabilities/benchmark/audit.sh" --run-dir "$AR" --project "$AP" --baseline "$ABASE" --max-budget-usd 1.5 "$@" ); }
 rm -f "$W/aargs"
 check "audit tmp: a temp folder under HOME is refused with exit 5" rc_is 5 au_home --range "$PB..$PH"
 check "audit tmp: ...the status says so and claude never ran" test "$(mt auditor_status)" = tmp-under-home -a ! -e "$W/aargs"
-check "audit tmp: a temp folder outside HOME still audits" bash -c 'cd "$1" && HOME="$2" TMPDIR="$3" PATH="$4:$PATH" bash "$5" --run-dir "$6" --project "$7" --baseline "$8" --max-budget-usd 1.5 --range "$9" >/dev/null 2>&1' _ "$W" "$W/home" "$W" "$AB" "$AF/capabilities/benchmark/audit.sh" "$AR" "$AP" "$ABASE" "$PB..$PH"
+check "audit tmp: a temp folder outside HOME still audits" env RUSTUP_HOME="$REAL_RUSTUP_HOME" CARGO_HOME="$REAL_CARGO_HOME" bash -c 'cd "$1" && HOME="$2" TMPDIR="$3" PATH="$4:$PATH" bash "$5" --run-dir "$6" --project "$7" --baseline "$8" --max-budget-usd 1.5 --range "$9" >/dev/null 2>&1' _ "$W" "$W/home" "$W" "$AB" "$AF/capabilities/benchmark/audit.sh" "$AR" "$AP" "$ABASE" "$PB..$PH"
 
 audit_prop() {
   local seed="$1" n i k out="" line pool
