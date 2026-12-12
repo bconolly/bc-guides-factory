@@ -193,7 +193,7 @@ grade() {
   cp "$prepared/builder/$task/Cargo.toml" "$scratch/Cargo.toml" || return 0
   cp -R "$hidden_out/$task/tests" "$scratch/tests" || return 0
   grade_env "$gdir" || return 0
-  pre=(--hide "$results" --hide "$hidden_out" --hide "$source_dir" --hide "$factory")
+  pre=("${GRADE_SANDBOX_ARGS[@]}" --hide "$results" --hide "$hidden_out" --hide "$source_dir" --hide "$factory")
   for v in "$work"/* "$work/$run"/*; do
     [ "$v" = "$work/$run" ] || [ "$v" = "$gdir" ] || pre+=(--hide "$v")
   done

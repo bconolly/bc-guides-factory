@@ -570,6 +570,12 @@ check "sandbox none: a run is refused with no trace" bash -c "$(declare -f rr rc
 sed -i 's/^CHECK=.*/CHECK=test -z "${FAKE_TOKEN:-}" \&\& bash tests\/ref_test.sh/' "$(fx task.env)"
 check "grade: a token in the caller's environment does not reach the check" bash -c "$(declare -f rr); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; FAKE_TOKEN=secret; export FAKE_TOKEN; rr --qualify --task ET-1 | grep -qx qualifies"
 
+TAG=$(basename "$W"); : > "/tmp/rp_host_$TAG"
+sed -i "s|^CHECK=.*|CHECK=mkdir /tmp/rp_$TAG \&\& test ! -e /tmp/rp_host_$TAG \&\& bash tests/ref_test.sh|" "$(fx task.env)"
+check "grade: the check gets a private writable /tmp that hides the host's" bash -c "cd '$F' && HOME='$W/home' RUSTUP_HOME='$REAL_RUSTUP_HOME' CARGO_HOME='$REAL_CARGO_HOME' bash capabilities/benchmark/replay.sh --qualify --task ET-1 | grep -qx qualifies"
+check "grade: nothing the check wrote is left in the host /tmp" test ! -e "/tmp/rp_$TAG"
+rm -f "/tmp/rp_host_$TAG"
+
 mkrun; honest
 check "run: refused without the flag still prints the limits first" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; rc_is 2 rr ${RA[*]@Q} && said total_aud=50"
 

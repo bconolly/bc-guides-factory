@@ -274,7 +274,7 @@ grade_exit() {
   find "$g" -type l -delete
   grade_env "$gw" || return 1
   GRADE_RC=0
-  (cd "$g" && exec env ARMATURE_SANDBOX=srt bash "$SANDBOX" offline "$gw" -- env -i "${GRADE_ENV[@]}" timeout -k 5 "$GRADE_TIMEOUT_SECS" bash -c "$check") >/dev/null 2>&1 </dev/null &
+  (cd "$g" && exec env ARMATURE_SANDBOX=srt bash "$SANDBOX" "${GRADE_SANDBOX_ARGS[@]}" offline "$gw" -- env -i "${GRADE_ENV[@]}" timeout -k 5 "$GRADE_TIMEOUT_SECS" bash -c "$check") >/dev/null 2>&1 </dev/null &
   waitchild $! || GRADE_RC=$?
 }
 

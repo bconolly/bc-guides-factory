@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+GRADE_SANDBOX_ARGS=(--hide /tmp)
+
 grade_env() {
   local d="$1" v
   mkdir -p "$d/home" "$d/cargo_home" "$d/tmp" || return 1
