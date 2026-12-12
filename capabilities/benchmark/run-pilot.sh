@@ -7,6 +7,7 @@ manifest="$HERE/tasks.txt"; ceiling=10; rate=1.51; turns=40; timeout_secs=1800; 
 BK="$HERE/bookkeeping.sh"
 SB="$HERE/../_lib/sandbox.sh"
 source "$HERE/../_lib/spend.sh"
+source "$HERE/../_lib/grade-env.sh"
 gdir=""; sandbox=""
 
 die() { echo "refused: $1" >&2; exit 2; }
@@ -165,7 +166,7 @@ arm_b() {
   printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(gi hash-object --no-filters -- docs/plan/plan.md)" > "$plan/APPROVED" || die "cannot write the approval marker"
   printf 'target/\nCargo.lock\n' > "$project/.gitignore"
   gi add -A && gi commit -q -m "benchmark: install Armature, pre-approved fixed plan" || die "cannot commit in the copy"
-  mkdir -p "$ad" "$fx/capabilities/_lib" && cp -RP "$factory/template" "$fx/template" && cp "$factory/capabilities/autonomous/"{run.sh,check.sh,unattended.md} "$ad/" && cp "$factory/capabilities/_lib/"{claude-run.sh,spend.sh} "$fx/capabilities/_lib/" || die "cannot copy the runner"
+  mkdir -p "$ad" "$fx/capabilities/_lib" && cp -RP "$factory/template" "$fx/template" && cp "$factory/capabilities/autonomous/"{run.sh,check.sh,unattended.md} "$ad/" && cp "$factory/capabilities/_lib/"{claude-run.sh,spend.sh,git-safe.sh} "$fx/capabilities/_lib/" || die "cannot copy the runner"
   make_settings "$factory/capabilities/autonomous/settings.unattended.json" "$ad/settings.unattended.json" || die "cannot build the settings"
   bash "$ad/run.sh" --project "$project" --slice S1 --max-budget-usd "$budget" --max-turns "$turns" --timeout-secs "$timeout_secs" --report-dir "$work/$run/reports" >"$work/$run/runner.log" 2>&1
   runner_exit=$?
@@ -186,24 +187,19 @@ grade() {
   graded="not graded"
   command -v cargo >/dev/null || return 0
   gdir=$(mktemp -d "$work/$run/grade.XXXXXX") || return 0
-  local scratch="$gdir/project" pre=() genv v rc n
+  local scratch="$gdir/project" pre=() v rc n
   cp -RP "$project" "$scratch" || return 0
   rm -rf -- "$scratch/tests" "$scratch/target" "$scratch/build.rs" "$scratch/.cargo" "$scratch"/rust-toolchain*
   cp "$prepared/builder/$task/Cargo.toml" "$scratch/Cargo.toml" || return 0
   cp -R "$hidden_out/$task/tests" "$scratch/tests" || return 0
-  mkdir -p "$gdir/home" "$gdir/cargo_home" "$gdir/tmp"
-  genv=("PATH=$PATH" "HOME=$gdir/home" "CARGO_HOME=$gdir/cargo_home" "TMPDIR=$gdir/tmp")
-  [ ! -d "${RUSTUP_HOME:-$HOME/.rustup}" ] || genv+=("RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}")
-  for v in ${ARMATURE_PASS_ENV:-}; do
-    if [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v-}" ]; then genv+=("$v=${!v}"); fi
-  done
-  pre=(--hide "$results" --hide "$hidden_out" --hide "$source_dir" --hide "$factory")
+  grade_env "$gdir" || return 0
+  pre=("${GRADE_SANDBOX_ARGS[@]}" --hide "$results" --hide "$hidden_out" --hide "$source_dir" --hide "$factory")
   for v in "$work"/* "$work/$run"/*; do
     [ "$v" = "$work/$run" ] || [ "$v" = "$gdir" ] || pre+=(--hide "$v")
   done
   [ "$sandbox" = srt ] ||
     echo "warning: grading ran unsandboxed with network: builder code ran with this account's full access"
-  (cd "$scratch" && capped "$gdir/.timeout" "$grade_secs" env ARMATURE_SANDBOX="$sandbox" bash "$SB" "${pre[@]}" offline "$gdir" -- env -i "${genv[@]}" cargo test --offline -- --include-ignored) >"$gdir/grade.log" 2>&1
+  (cd "$scratch" && capped "$gdir/.timeout" "$grade_secs" env ARMATURE_SANDBOX="$sandbox" bash "$SB" "${pre[@]}" offline "$gdir" -- env -i "${GRADE_ENV[@]}" cargo test --offline -- --include-ignored) >"$gdir/grade.log" 2>&1
   rc=$?
   n=$(sed -n 's/^test result: ok\. \([0-9][0-9]*\) passed.*/\1/p' "$gdir/grade.log" | awk '{s += $1} END {print s + 0}')
   if [ "$rc" -eq 0 ] && [ "$n" -gt 0 ] && ! grep -q 'FAILED' "$gdir/grade.log"; then graded=pass; else graded=fail; fi

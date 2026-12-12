@@ -12,13 +12,15 @@ concurrency:
   cancel-in-progress: true
 jobs:
   bash:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Sandbox, with the project's own setup script
+        run: bash capabilities/active-security/project/.github/active-security/setup-ci.sh sandbox
       - run: bash tests/run-all.sh
   active-security-e2e:
     runs-on: ubuntu-24.04

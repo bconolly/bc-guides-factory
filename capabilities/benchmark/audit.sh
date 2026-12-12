@@ -125,7 +125,7 @@ audit_main() {
   factory=$(gitx -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || refuse "audit.sh must live inside the factory repository"
   git_config_unsafe "$project" && refuse "the project config has a filter, include, core.hooksPath, core.sshCommand, partialclone or promisor entry"
   resolve_range
-  local tmp diff_bytes diff_truncated audit_fail
+  local diff_bytes diff_truncated audit_fail
   tmp=$(mktemp -d) || refuse "cannot make a temp folder"
   trap 'rm -rf "$tmp"' EXIT
   gitx -C "$project" diff --no-ext-diff --no-textconv --binary "$diff_base" "$diff_head" > "$tmp/final.diff" || refuse "cannot write the diff"
