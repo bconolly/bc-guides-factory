@@ -319,7 +319,7 @@ sha() { sha256sum "$1" | cut -d' ' -f1; }
 age() { printf '%s\n' "$3" > "$1/$2"; sed -i "s|^[0-9a-f]\{64\}  $2\$|$(sha "$1/$2")  $2|" "$1/$BASEDIR/manifest.sha256"; }
 base_install() { printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$1" >/dev/null 2>&1; }
 old_install() { base_install "$1"; rm -rf "$1/.claude/harness-base"; }  # a project installed before the base record existed
-up() { local t="$1"; shift; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$@" "$t" </dev/null 2>&1; }
+up() { local t="$1"; shift; printf "${UPIN-}" | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$@" "$t" 2>&1; }
 backup_of() { ls -d "$1"/.harness-backup/*/ 2>/dev/null | head -1 | sed 's,/$,,'; }
 
 d=$(new); old_install "$d"
@@ -492,7 +492,7 @@ d=$(new); printf 'Py\nApp\nPython\n\n\n\n' | bash "$ROOT/install.sh" --no-commit
 sed -i 's/^## Project$/&\n```\n- Stack: Node\n```/' "$d/CLAUDE.md"
 mkdir -p "$d/.github/workflows"; echo "old ci" > "$d/.github/workflows/ci.yml"; echo stale > "$d/.claude/agents/developer.md"
 out=$(up "$d")
-check "stack: a recorded Python stack (no package.json at the root) keeps ci.yml, and a fenced Stack line is ignored" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && printf '%s' \"\$out\" | grep -q 'skipped .github/workflows/ci.yml (Rust only)'"
+check "stack: a recorded Python stack (no package.json at the root) keeps ci.yml, and a fenced Stack line is ignored" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && printf '%s' \"\$out\" | grep -q 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
 d=$(new); old_install "$d"; echo '{"name":"x"}' > "$d/package.json"; echo "old ci" > "$d/.github/workflows/ci.yml"
 up "$d" >/dev/null
 check "stack: a recorded Rust stack wins over a package.json at the root" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
@@ -679,11 +679,33 @@ age "$d" .github/workflows/ci.yml "old ci"; out=$(up "$d")
 check "stack: 'Rust + TypeScript (Workers)' upgrades ci.yml" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml && ! printf '%s' \"\$out\" | grep -q 'Rust only'"
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"
 out=$(up "$d")
-check "stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'skipped .github/workflows/ci.yml (Rust only)'"
-d=$(new); base_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; age "$d" .github/workflows/ci.yml "old ci"; up "$d" >/dev/null
-check "stack: ci.yml in the manifest means it is upgraded whatever the Stack line says" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
-d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
-check "stack: a ci.yml that runs cargo is the Rust one, so it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+check "stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
+setstack() { sed -i "s/^- Stack: .*/- Stack: $2/" "$1/CLAUDE.md"; }
+nostack() { sed -i '/^- Stack: /d' "$1/CLAUDE.md"; echo '{}' > "$1/package.json"; }
+d=$(new); base_install "$d"; nostack "$d"; age "$d" .github/workflows/ci.yml "old ci"; up "$d" >/dev/null
+check "stack: with no Stack line, ci.yml in the manifest means it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+d=$(new); old_install "$d"; nostack "$d"; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
+check "stack: with no Stack line, a ci.yml that runs cargo is the Rust one, so it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+d=$(new); base_install "$d"; setstack "$d" Go; age "$d" .github/workflows/ci.yml "old ci"; echo "my ci" > "$d/.github/workflows/ci.yml"; out=$(up "$d")
+check "rust-only: a Go stack whose base records ci.yml is not Rust, so the changed ci.yml is kept and named" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'my ci' ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
+d=$(new); old_install "$d"; setstack "$d" Go; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; out=$(up "$d")
+check "rust-only: a Go stack beats a ci.yml that runs cargo" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'run: cargo test' ]"
+d=$(new); base_install "$d"; setstack "$d" Go; echo "my deny" > "$d/deny.toml"; out=$(up "$d")
+check "rust-only: a changed deny.toml is kept, named and untouched" "[ \"\$(cat $d/deny.toml)\" = 'my deny' ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, but you changed it)'"
+d=$(new); base_install "$d"; setstack "$d" Go; rm "$d/.github/workflows/ci.yml"; ln -s deny.toml "$d/.github/workflows/ci.yml"; out=$(up "$d")
+check "rust-only: a link at ci.yml is kept and reported" "[ -L $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, but it is a symbolic link)'"
+d=$(new); base_install "$d"; setstack "$d" Go; echo old > "$d/rust-toolchain.toml"; git init -q "$d"; git -C "$d" config commit.gpgsign false; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm base; cp "$ROOT/template/rust-toolchain.toml" "$d/rust-toolchain.toml"
+out=$(up "$d" --no-commit)
+check "rust-only: a tracked unchanged file with uncommitted changes is kept, named, and the upgrade finishes" "printf '%s' \"\$out\" | grep -qF 'kept rust-toolchain.toml (Rust only, uncommitted changes)' && printf '%s' \"\$out\" | grep -q 'Upgrade:\|Already up to date'"
+FB=$(new); printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != status ] || exit 1; done\nexec %s "$@"\n' "$(command -v git)" > "$FB/git"; chmod +x "$FB/git"
+git -C "$d" commit -qm clean -- rust-toolchain.toml; out=$(up "$d" --no-commit)
+check "rust-only: with a clean tree and a working git the unchanged file is skipped, not kept" "printf '%s' \"\$out\" | grep -qF 'skipped rust-toolchain.toml (Rust only)'"
+out=$(PATH="$FB:$PATH" up "$d" --no-commit)
+check "rust-only: a git status failure keeps an unchanged file as uncommitted" "printf '%s' \"\$out\" | grep -qF 'kept rust-toolchain.toml (Rust only, uncommitted changes)'"
+d=$(new); old_install "$d"; nostack "$d"; echo "old ci" > "$d/.github/workflows/ci.yml"; echo "my deny" > "$d/deny.toml"; out=$(up "$d")
+check "rust-only: with no Stack line there is no classification and no offer" "! printf '%s' \"\$out\" | grep -q 'kept deny.toml' && printf '%s' \"\$out\" | grep -qF 'skipped deny.toml (Rust only)' && ! printf '%s' \"\$out\" | grep -q 'kept .*Rust only' && [ \"\$(cat $d/deny.toml)\" = 'my deny' ]"
+d=$(new); base_install "$d"; setstack "$d" Go; mv "$d/.github/workflows" "$d/wf-real"; ln -s wf-real "$d/.github/workflows"; out=$(up "$d")
+check "rust-only: a symlinked parent folder keeps ci.yml as a link, never read through" "[ -L $d/.github/workflows ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, but it is a symbolic link)'"
 # An owner edited file whose template side has not moved is not a change: no copy, no backup folder
 d=$(new); base_install "$d"; echo "my edit" > "$d/.claude/agents/developer.md"
 o1=$(up "$d"); o2=$(up "$d"); o3=$(up "$d")
@@ -798,7 +820,7 @@ d=$(new); old_install "$d"; out=$(up "$d")
 check "no base: the base-recorded note is printed once, saying unmerged lines count as removed" "[ \"\$(printf '%s' \"\$out\" | grep -c 'recorded from the new template')\" = 1 ] && [ \"\$(printf '%s' \"\$out\" | grep -c 'count as removed')\" = 1 ] && printf '%s' \"\$out\" | grep '^The base is now recorded' | grep -q 'count as removed by you'"
 # Stack Rust detection matches the word
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Trustless Go/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"; out=$(up "$d")
-check "stack: a word that merely contains rust (Trustless) is not Rust" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'skipped .github/workflows/ci.yml (Rust only)'"
+check "stack: a word that merely contains rust (Trustless) is not Rust" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: rust\/Workers/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
 check "stack: rust as a word (lower case, next to a slash) is Rust" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
 # the temp file is made by mktemp beside the target and must be a plain file
@@ -839,8 +861,8 @@ RO="rust-toolchain.toml deny.toml .github/workflows/ci.yml"
 none_of() { local x; for x in $RO; do [ ! -e "$1/$x" ] || return 1; done; }
 all_of() { local x; for x in $RO; do [ -f "$1/$x" ] || return 1; done; }
 stk() { d=$(new); out=$(printf "x\ny\n$1\n\n\n\n" | bash "$ROOT/install.sh" --no-commit "$d" 2>&1); }
-stk "Bash, Python, jq"; check "rust-only: a piped non-Rust stack writes none of the three files" "none_of $d"
-stk "Rust"; check "rust-only: a piped Rust stack writes all three files" "all_of $d"
+stk "Bash, Python, jq"; check "rust-only: a non-Rust stack writes none of the three files" "none_of $d"
+stk "Rust"; check "rust-only: a Rust stack writes all three files" "all_of $d"
 stk "Rust + TypeScript"; check "rust-only: Rust + TypeScript writes all three files" "all_of $d"
 stk "rust"; check "rust-only: a lower-case rust stack writes all three files" "all_of $d"
 stk "Trustless Go"; check "rust-only: Trustless Go is not Rust" "none_of $d"
@@ -849,14 +871,19 @@ check "rust-only: the question header comes before Copied N files" "[ \$(printf 
 for x in $RO; do rm -rf "$d/$x"; done
 out=$(bash "$ROOT/install.sh" --no-commit "$d" </dev/null 2>&1)
 check "rust-only: a plain re-run of a Go project does not add the three files" "none_of $d"
+echo "[package]" > "$d/Cargo.toml"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
+check "rust-only: a recorded Go stack wins over a Cargo.toml on a plain re-run" "none_of $d"
+sed -i "s/^- Stack: Go/- Stack: Go$(printf '\033')[31m/" "$d/CLAUDE.md"; out=$(bash "$ROOT/install.sh" --no-commit "$d" </dev/null 2>&1)
+check "rust-only: a control character in the recorded stack is not printed on a plain re-run" "printf '%s' \"\$out\" | grep -q 'Stack: Go' && ! printf '%s' \"\$out\" | grep -q \"\$(printf '\\033')\""
 stk "Rust"; rm -f "$d/deny.toml"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
 check "rust-only: a plain re-run of a Rust project restores a missing file" "[ -f $d/deny.toml ]"
 stk "Rust"; for x in $RO; do rm -rf "$d/$x"; done
 printf 'x\ny\nGo\n\n\n\n' | bash "$ROOT/install.sh" --no-commit --reconfigure "$d" >/dev/null 2>&1
-check "rust-only: --reconfigure answering Go does not copy them" "none_of $d"
-check "rust-only: --reconfigure answering Go records Go" "grep -q '^- Stack: Go' $d/CLAUDE.md"
+check "rust-only: reconfigure answering Go does not copy them" "none_of $d"
+check "rust-only: reconfigure answering Go records Go" "grep -q '^- Stack: Go' $d/CLAUDE.md"
 
 eval "$(grep -E '^is_rust_(stack|only)\(\)' "$ROOT/install.sh")"
+eval "$(grep -E '^CI_REL=' "$ROOT/install.sh")"
 RANDOM=20260101
 edges=("" a Z 7 _ " " / + - "(" "." ", " " no ")
 oracle() { local l="${1,,}"; [[ "$l" =~ (^|[^a-z0-9_])rust($|[^a-z0-9_]) ]]; }
@@ -874,16 +901,118 @@ for ((n=0;n<200;n++)); do
   [ "$got" = "$want" ] || { bad=$((bad+1)); echo "  mismatch: [$s] got=$got want=$want"; }
   [ "$want" = 0 ] || nrust=$((nrust+1))
 done
-check "rust-only: is_rust_stack agrees with the whole-word any-case rule on 200 seeded cases" "[ $bad -eq 0 ] && [ $nrust -gt 20 ] && [ $nrust -lt 180 ]"
+check "rust-only: the Rust stack check agrees with the whole-word any-case rule on 200 seeded cases" "[ $bad -eq 0 ] && [ $nrust -gt 20 ] && [ $nrust -lt 180 ]"
 true_n=0; for x in $RO; do is_rust_only "$x" && true_n=$((true_n+1)); done
 for x in Deny.toml ./deny.toml deny.toml/ "deny.toml " .github/workflows/ci.yaml github/workflows/ci.yml ""; do ! is_rust_only "$x" || true_n=$((true_n+10)); done
-check "rust-only: is_rust_only is true for exactly the three paths" "[ $true_n -eq 3 ]"
+check "rust-only: the Rust-only path check is true for exactly the three paths" "[ $true_n -eq 3 ]"
 bad=0
 for ((n=0;n<12;n++)); do
   mkcase; s=${REPLY//[$'\n\r']/}; stk "$s"
   if oracle "$s"; then all_of "$d" || bad=$((bad+1)); else none_of "$d" || bad=$((bad+1)); fi
 done
 check "rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks" "[ $bad -eq 0 ]"
-check "rust-only: install.sh uses no bash 4 case expansions" "! grep -qE ',,\}|\^\^\}' $ROOT/install.sh"
+check "rust-only: the installer uses no newer-shell-only syntax" "! grep -qE ',,\}|\^\^\}' $ROOT/install.sh"
+
+eval "$(sed -n '/^rust_only_class() {/,/^}/p' "$ROOT/install.sh")"
+eval "$(grep -E '^(hash_of|mf_hash)\(\)' "$ROOT/install.sh")"
+eval "$(sed -n '/^parent_is_link() {/,/^}/p' "$ROOT/install.sh")"
+RANDOM=20260102; hasher=sha256sum; base_rel=.claude/harness-base; base_present=1
+TARGET=$(new); SRC=$(new); mkdir -p "$TARGET/$base_rel"; bad=0; nun=0; nch=0
+for ((n=0;n<60;n++)); do
+  head -c $((RANDOM % 40 + 1)) /dev/urandom | od -An -tx1 | tr -d ' \n' > "$SRC/f"; cp "$SRC/f" "$TARGET/f"
+  printf '%s  f\n' "$(hash_of "$SRC/f")" > "$TARGET/$base_rel/manifest.sha256"
+  [ "$(rust_only_class f)" = unchanged ] || bad=$((bad+1))
+  printf '%s  f\n' "$(printf '%064d' "$n")" > "$TARGET/$base_rel/manifest.sha256"
+  [ "$(rust_only_class f)" = unchanged ] || bad=$((bad+1))
+  printf '%s  f\n' "$(hash_of "$SRC/f")" > "$TARGET/$base_rel/manifest.sha256"
+  case $((RANDOM % 3)) in
+    0) printf 'x' >> "$TARGET/f";;
+    1) echo "new template" > "$SRC/f"; [ "$(rust_only_class f)" = unchanged ] || bad=$((bad+1)); printf 'y' >> "$TARGET/f";;
+    2) sz=$(wc -c < "$TARGET/f"); sz=$((sz-1)); head -c "$sz" "$SRC/f" > "$TARGET/f";;
+  esac
+  [ "$(rust_only_class f)" = changed ] && nch=$((nch+1)) || bad=$((bad+1))
+  printf '%s  f\n' "$(hash_of "$TARGET/f")" > "$TARGET/$base_rel/manifest.sha256"
+  [ "$(rust_only_class f)" = unchanged ] && nun=$((nun+1)) || bad=$((bad+1))
+  rm -f "$TARGET/f"; ln -s "$SRC/f" "$TARGET/f"; [ "$(rust_only_class f)" = link ] || bad=$((bad+1)); rm -f "$TARGET/f"
+done
+check "rust-only: property: unchanged only on the template hash or the base hash, any one-byte change is changed, a link is never read (60 seeded cases)" "[ $bad -eq 0 ] && [ $nch -eq 60 ] && [ $nun -eq 60 ]"
+
+gostack() { d=$(new); base_install "$d"; setstack "$d" Go; }
+bk() { ls -d "$1"/.harness-backup/*/ 2>/dev/null | head -1; }
+three_gone() { [ ! -e "$1/rust-toolchain.toml" ] && [ ! -e "$1/deny.toml" ] && [ ! -e "$1/.github/workflows/ci.yml" ]; }
+three_here() { [ -f "$1/rust-toolchain.toml" ] && [ -f "$1/deny.toml" ] && [ -f "$1/.github/workflows/ci.yml" ]; }
+gostack; out=$(UPIN='y\n' up "$d" --no-commit)
+check "rust-only: the three unchanged files are listed by path before the single question" "[ \$(printf '%s\n' \"\$out\" | grep -c 'Remove these 3 Rust-only files? They are unchanged from the template and this is not a Rust project (Stack: Go). Copies go to the backup. \[y/N\]: ') -eq 1 ] && [ \$(printf '%s\n' \"\$out\" | grep -n '^  rust-toolchain.toml\$' | head -1 | cut -d: -f1) -lt \$(printf '%s\n' \"\$out\" | grep -n 'Remove these 3' | cut -d: -f1) ] && printf '%s\n' \"\$out\" | grep -q '^  deny.toml\$' && printf '%s\n' \"\$out\" | grep -q '^ci.yml holds the CI checks.\$'"
+B=$(bk "$d")
+check "rust-only: y removes all three and each has a byte-equal copy in the backup" "three_gone $d && cmp -s $ROOT/template/deny.toml $B/deny.toml && cmp -s $ROOT/template/rust-toolchain.toml $B/rust-toolchain.toml && cmp -s $ROOT/template/.github/workflows/ci.yml $B/.github/workflows/ci.yml && printf '%s' \"\$out\" | grep -qF \"removed deny.toml (copy in \$B\" && printf '%s' \"\$out\" | grep -qF '3 removed (Rust only, unchanged)'"
+for a in ' YES \n' 'y'; do
+  gostack; out=$(UPIN="$a" up "$d" --no-commit)
+  check "rust-only: the answer [$a] removes all three" "three_gone $d"
+done
+for a in 'n\n' ''; do
+  gostack; out=$(UPIN="$a" up "$d" --no-commit)
+  check "rust-only: the answer [$a] keeps all three and names each" "three_here $d && [ \$(printf '%s\n' \"\$out\" | grep -c '(you answered no)') -eq 3 ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (you answered no)'"
+done
+gostack; echo "my deny" > "$d/deny.toml"; out=$(UPIN='y\n' up "$d" --no-commit)
+check "rust-only: a changed file is not listed and is kept, the unchanged ones are removed" "[ \"\$(cat $d/deny.toml)\" = 'my deny' ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s\n' \"\$out\" | grep -q 'Remove these 2' && ! printf '%s\n' \"\$out\" | grep -q '^  deny.toml\$'"
+gostack; out=$(up "$d")
+check "rust-only: with no answer the files are kept and each is named" "three_here $d && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (you answered no)'"
+d=$(new); base_install "$d"; setstack "$d" Rust; out=$(UPIN='y\n' up "$d" --no-commit)
+check "rust-only: a Rust stack gets no offer" "three_here $d && ! printf '%s' \"\$out\" | grep -q 'Remove these'"
+swap_run() {
+  gostack; : > "$d/out.txt"
+  ( n=0; while ! grep -q 'Remove these' "$d/out.txt" && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; eval "$1"; echo y ) | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" > "$d/out.txt" 2>&1
+}
+swap_run 'cd "$d" && rm deny.toml && ln -s rust-toolchain.toml deny.toml'
+check "rust-only: a file swapped for a link after the question is kept while the others are removed" "[ -L $d/deny.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && [ ! -e $d/rust-toolchain.toml ]"
+check "rust-only: the swapped file is reported as a symbolic link" "grep -qF 'kept deny.toml (Rust only, but it is a symbolic link)' $d/out.txt && grep -qF 'removed .github/workflows/ci.yml' $d/out.txt"
+CS=$(new); printf '#!/bin/bash\n/bin/cp "$@"\nlast="${@: -1}"; prev="${@: -2:1}"\ncase "$last" in */.harness-backup/*/deny.toml) printf x >> "$prev";; esac\n' > "$CS/cp"; chmod +x "$CS/cp"
+gostack; out=$(UPIN='y\n' PATH="$CS:$PATH" up "$d" --no-commit)
+check "rust-only: a file that changes after its backup copy is kept and reported while the others are removed" "[ -f $d/deny.toml ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, but you changed it)'"
+CB=$(new); printf '#!/bin/bash\n/bin/cp "$@"\nlast="${@: -1}"\ncase "$last" in */.harness-backup/*/deny.toml) printf x >> "$last";; esac\n' > "$CB/cp"; chmod +x "$CB/cp"
+gostack; out=$(UPIN='y\n' PATH="$CB:$PATH" up "$d" --no-commit)
+check "rust-only: a backup copy that differs from the file keeps it and says no matching backup copy" "[ -f $d/deny.toml ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, no matching backup copy)'"
+RO=$(new); printf '#!/bin/bash\nfor a in "$@"; do case "$a" in deny.toml) echo "rm: simulated failure" >&2; exit 1;; esac; done\nexec /bin/rm "$@"\n' > "$RO/rm"; chmod +x "$RO/rm"
+gostack; out=$(UPIN='y\n' PATH="$RO:$PATH" up "$d" --no-commit); B=$(bk "$d")
+check "rust-only: a failing removal stops the upgrade, says where the backup is and lists nothing removed that still exists" "! printf '%s' \"\$out\" | grep -q 'removed deny.toml' && printf '%s' \"\$out\" | grep -qF 'Could not remove deny.toml.' && printf '%s' \"\$out\" | grep -qF \"Upgrade stopped part way. Your old files are in \${B%/}\""
+d=$(repo); base_install "$d"; setstack "$d" Go; age "$d" .claude/agents/developer.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed
+n0=$(git -C "$d" rev-list --count HEAD); out=$(UPIN='n\ny\n' up "$d")
+check "rust-only: exactly one answer is read for the offer, the next reaches the commit question" "three_here $d && [ \$(git -C $d rev-list --count HEAD) -gt $n0 ] && git -C $d log -1 --format=%s | grep -q Upgrade"
+d=$(repo); base_install "$d"; setstack "$d" Go; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; mv "$d/.git" "$d/.git-away"; mkdir "$d/.git"; echo "gitdir: /nonexistent" > "$d/.git/HEAD"
+out=$(UPIN='y\n' up "$d" --no-commit)
+check "rust-only: a .git that git cannot use keeps the file as uncommitted" "! printf '%s' \"\$out\" | grep -q 'removed' && [ -f $d/deny.toml ]"
+RS=$(new); printf '#!/bin/bash\nfor a in "$@"; do p="$(pwd -P)/$a"; case "$a" in /*) p="$a";; esac; for r in rust-toolchain.toml deny.toml .github/workflows/ci.yml; do case "$p" in */"$r") b=$(echo "${p%%/$r}"/.harness-backup/*/"$r"); { [ -f "$b" ] && cmp -s "$p" "$b"; } || echo "$p" >> "$RMLOG";; esac; done; done\nexec /bin/rm "$@"\n' > "$RS/rm"; chmod +x "$RS/rm"
+RANDOM=20260112; answers=('y' 'yes' 'YES' ' Y ' 'n' 'no' '' 'maybe' 'y es' 'yess'); yesn=(1 1 1 1 0 0 0 0 0 0); files=(rust-toolchain.toml deny.toml .github/workflows/ci.yml)
+bad=0; viol=0; nyes=0; nno=0
+for ((n=0;n<30;n++)); do
+  gostack; ai=$((RANDOM % ${#answers[@]})); st=(); orig=()
+  for f in "${files[@]}"; do
+    cp "$d/$f" "$d/$f.orig"; orig+=("$d/$f.orig")
+    case $((RANDOM % 4)) in
+      0) st+=(unchanged);;
+      1) st+=(changed); echo "mine $RANDOM" > "$d/$f"; cp "$d/$f" "$d/$f.orig";;
+      2) st+=(link); rm "$d/$f"; ln -s /etc/hostname "$d/$f";;
+      3) st+=(missing); rm "$d/$f";;
+    esac
+  done
+  : > "$d/rmlog"
+  out=$(printf '%s\n' "${answers[$ai]}" | RMLOG="$d/rmlog" PATH="$RS:$PATH" env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" 2>&1); B=$(bk "$d")
+  [ -s "$d/rmlog" ] && viol=$((viol+1))
+  [ "${yesn[$ai]}" = 1 ] && nyes=$((nyes+1)) || nno=$((nno+1))
+  for i in 0 1 2; do
+    f="${files[$i]}"
+    if [ "${yesn[$ai]}" = 1 ] && [ "${st[$i]}" = unchanged ]; then
+      { [ ! -e "$d/$f" ] && [ ! -L "$d/$f" ] && cmp -s "${orig[$i]}" "$B/$f"; } || bad=$((bad+1))
+    else
+      case "${st[$i]}" in
+        link) [ -L "$d/$f" ] || bad=$((bad+1));;
+        missing) [ ! -e "$d/$f" ] && [ ! -L "$d/$f" ] || bad=$((bad+1));;
+        *) cmp -s "${orig[$i]}" "$d/$f" || bad=$((bad+1));;
+      esac
+    fi
+  done
+done
+check "rust-only: property: no removal without a yes, a yes removes exactly the unchanged files, changed and link files stay, each removed file is byte-equal in the backup (30 seeded cases)" "[ $bad -eq 0 ] && [ $nyes -gt 5 ] && [ $nno -gt 5 ]"
+check "rust-only: property: a removal happens only after its backup copy exists and equals it (30 seeded cases)" "[ $viol -eq 0 ]"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
