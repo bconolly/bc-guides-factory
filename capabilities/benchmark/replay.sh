@@ -5,8 +5,9 @@ FIXTURES="$HERE/replay"
 EVAL_ROOT="${ARMATURE_EVAL_ROOT:-$HOME/.armature-eval}"
 
 refuse() { echo "refusing: $1" >&2; exit 2; }
-usage() { echo "usage: replay.sh (no mode is available yet)" >&2; exit 2; }
+usage() { echo "usage: replay.sh plan --aud-per-usd R --runs-planned N" >&2; exit 2; }
 source "$HERE/../_lib/git-safe.sh"
+source "$HERE/../_lib/spend.sh"
 
 task=""; arm=""; run=""; harness_ref=""
 parse_args() {
@@ -161,4 +162,24 @@ replay_prepare() {
   build_scratch
 }
 
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then usage; fi
+replay_plan() {
+  local rate="" runs="" share
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case "$1" in --aud-per-usd) rate="$2" ;; --runs-planned) runs="$2" ;; *) usage ;; esac
+    shift 2
+  done
+  [ -n "$rate" ] && [ -n "$runs" ] || usage
+  spend_positive "$rate" && awk -v r="$rate" 'BEGIN{exit !(r >= 1.2 && r <= 2.0)}' || refuse "--aud-per-usd must be from 1.2 to 2.0"
+  int "$runs" && [ "$runs" -gt 0 ] && [ "$runs" -le 1000 ] || refuse "--runs-planned must be a whole number from 1 to 1000"
+  spend_limits "$FIXTURES/limits.env" || exit 2
+  share=$(awk -v t="$SPEND_TOTAL_AUD" -v n="$SPEND_ARMS" 'BEGIN{print t/n}')
+  echo "total_aud=$SPEND_TOTAL_AUD"; echo "arm_share_aud=$share"
+  echo "arm_target_aud=$(show "$(spend_target "$share")")"
+  echo "allowance_usd=$(show "$(spend_allowance "$share" "$rate" "$runs")")"
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  [ "${1:-}" = plan ] || usage
+  shift; replay_plan "$@"
+fi
