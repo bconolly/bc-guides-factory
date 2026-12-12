@@ -909,8 +909,12 @@ if ($canLink) {
   $d = GoStack
   $inst = PatchInst '$rc = if ($isWin)' ('if ($rel -ceq ''.github/workflows/ci.yml'') { ' + $sw + '}; $rc = if ($isWin)')
   $rs = 'Remove-Item "$Target/.github/workflows" -Force; Move-Item "$Target/wf-real" "$Target/.github/workflows"'
-  [IO.File]::WriteAllText($inst, [IO.File]::ReadAllText($inst).Replace('[IO.Directory]::SetCurrentDirectory($parent)', '[IO.Directory]::SetCurrentDirectory($parent); ' + $rs))
-  $r = UpY $d 'y' $inst
+  $chk = 'if (-not (Test-PlainRel $rel)) { return 3 }'
+  [IO.File]::WriteAllText($inst, [IO.File]::ReadAllText($inst).Replace($chk, $rs + '; ' + $chk))
+  $cs = NewDir; Put "$cs/cmp" ("#!/bin/sh`nif [ -L `"$d/.github/workflows`" ]; then rm `"$d/.github/workflows`"; mv `"$d/wf-real`" `"$d/.github/workflows`"; fi`nexec " + (Get-Command cmp -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source + ' "$@"' + "`n")
+  if (-not ($IsWindows -or ($env:OS -eq 'Windows_NT'))) { & chmod +x "$cs/cmp" }
+  $oldPath = $env:PATH; $env:PATH = "$cs$([IO.Path]::PathSeparator)$oldPath"
+  try { $r = UpY $d 'y' $inst } finally { $env:PATH = $oldPath }
   Check 'rust-only: a parent folder swapped for a link before the pin and restored after it keeps the file and leaves the link target alone' ((Test-Path "$d/decoy/ci.yml") -and ((Sha "$d/decoy/ci.yml") -ceq (Sha "$TmplDir/.github/workflows/ci.yml")) -and ($r.Out -cmatch 'kept \.github/workflows/ci\.yml \(Rust only, no matching backup copy\)') -and -not (Test-Path "$d/deny.toml"))
 } else { 'skip rust-only swap checks (cannot create a symbolic link here)' }
 $d = GoStack; $inst = PatchInst 'if (Test-PlainRel $rel) { Copy-ToBackup $rel }' 'if (Test-PlainRel $rel) { Copy-ToBackup $rel; if ($rel -ceq ''deny.toml'') { [IO.File]::AppendAllText((Join-Path $Target $rel), ''x'') } }'

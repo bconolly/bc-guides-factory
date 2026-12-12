@@ -547,17 +547,28 @@ function Invoke-PinnedSh([string]$rel, [string]$bkf) {
   & /bin/sh -c $PinScript sh ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Target)) $dir (Split-Path -Leaf $rel) $bkf
   $LASTEXITCODE
 }
+$WinPinSrc = 'using System; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes;
+public static class HarnessWin32 {
+  [StructLayout(LayoutKind.Sequential)] struct Info { public uint Attr; public FILETIME C; public FILETIME A; public FILETIME W; public uint Vol; public uint SizeHigh; public uint SizeLow; public uint Links; public uint IdHigh; public uint IdLow; }
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetFileInformationByHandle(IntPtr h, out Info i);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetFileInformationByHandle(IntPtr h, int cls, ref byte info, int size);
+  public static string Id(IntPtr h) { Info i; if (!GetFileInformationByHandle(h, out i)) return ""; return i.Vol + ":" + i.IdHigh + ":" + i.IdLow; }
+  public static bool MarkDelete(IntPtr h) { byte on = 1; return SetFileInformationByHandle(h, 4, ref on, 1); }
+}'
 function Invoke-PinnedWin([string]$rel, [string]$f, [string]$bkf) {
-  $parent = Split-Path -Parent $f
-  $was = [IO.Directory]::GetCurrentDirectory()
+  if (-not ('HarnessWin32' -as [type])) { Add-Type -TypeDefinition $WinPinSrc }
+  $a = $null; $b = $null
   try {
-    [IO.Directory]::SetCurrentDirectory($parent)
-    if (-not ([IO.Directory]::GetCurrentDirectory() -ieq $parent)) { return 3 }
-    $leaf = Split-Path -Leaf $f
-    if (-not ((Test-PlainRel $rel) -and (IsPlain $bkf) -and ((Get-Sha $leaf) -ceq (Get-Sha $bkf)))) { return 3 }
-    [IO.File]::Delete($leaf)
+    try { $a = New-Object IO.FileStream $f, ([IO.FileMode]::Open), ([Security.AccessControl.FileSystemRights]'ReadData, Delete'), ([IO.FileShare]'Read, Delete'), 4096, ([IO.FileOptions]::None) } catch { return 3 }
+    if (-not (Test-PlainRel $rel)) { return 3 }
+    try { $b = New-Object IO.FileStream $f, ([IO.FileMode]::Open), ([IO.FileAccess]::Read), ([IO.FileShare]'Read, Delete') } catch { return 3 }
+    $id = [HarnessWin32]::Id($a.SafeFileHandle.DangerousGetHandle())
+    if ((-not $id) -or ($id -cne [HarnessWin32]::Id($b.SafeFileHandle.DangerousGetHandle()))) { return 3 }
+    $ms = New-Object IO.MemoryStream; $a.CopyTo($ms)
+    if (-not ((IsPlain $bkf) -and ((Get-BytesSha $ms.ToArray()) -ceq (Get-Sha $bkf)))) { return 3 }
+    if (-not [HarnessWin32]::MarkDelete($a.SafeFileHandle.DangerousGetHandle())) { return 1 }
     0
-  } finally { [IO.Directory]::SetCurrentDirectory($was) }
+  } finally { if ($b) { $b.Dispose() }; if ($a) { $a.Dispose() } }
 }
 function Remove-Pinned([string]$rel) {
   $f = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $Target $rel))
