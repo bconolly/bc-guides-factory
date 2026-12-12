@@ -18,6 +18,7 @@
 #                         branch other than main or master
 #   clean-tree            nothing left uncommitted (fails closed if the project defines git filter drivers)
 set -u
+source "$(dirname "$0")/../_lib/git-safe.sh"
 shopt -s nocasematch
 project=""; base=""; headref="HEAD"; slice=""; argerr=""
 while [ $# -gt 0 ]; do
@@ -47,7 +48,6 @@ overall=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $(clean "$2")"; overall=1; }
 
-TESTPATH='(^|/)(tests?|__tests__|specs?)/|(^|/)test_[^/]*$|_tests?\.[^/]*$|\.(test|spec)\.[^/]*$'
 SKIP='#!?\[[[:space:]]*ignore\b|cfg_attr[[:space:]]*\([^)]*ignore|#!?\[[[:space:]]*cfg[[:space:]]*\([[:space:]]*(any[[:space:]]*\([[:space:]]*\)|false\b|not[[:space:]]*\([[:space:]]*test\b)|\bxit\(|\bxdescribe\(|\bit\.todo\(|\bpytest\.skip\(|\bthis\.skip\(\)|@pytest\.mark\.skip|@unittest\.skip|\bt\.skip\('
 # Test-framework modifiers, matched case-sensitively so ordinary code like args.skip(1) or Items.skip(2) is not flagged.
 SKIPJS='\b(describe|it|test|context|suite)(\.(concurrent|sequential|parallel|serial|describe|each|only|skip))*\.(skip|only|skipIf|runIf|todo|fails)\b'
@@ -68,7 +68,7 @@ check_tests() {
   local e st path bad="" add rem body added removed jsadded
   for e in ${changed[@]+"${changed[@]}"}; do
     st=${e%%:*}; path=${e#*:}
-    [[ "$path" =~ $TESTPATH ]] || continue
+    [[ "$path" =~ $TEST_PATH_RE ]] || continue
     case "$st" in
       A) ;;
       D) bad="$bad deleted:$path" ;;

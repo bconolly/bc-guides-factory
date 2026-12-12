@@ -69,6 +69,7 @@ check "an arm with room is still refused once the other arm has taken the total 
 row r4 after recorded 20 20 20 20 1.5 > "$L"
 check "  ...and once the total is reached" rc_is 2 gate before 1 0.5 1.5 6
 check "start writes a started row with unknown costs" bash -c 'source "$1"; L="$2"; : > "$L"; spend_start "$L" r1 before 2 1 1.5 && [ "$(cat "$L")" = "$(printf "r1\tbefore\tstarted\t2\t1\tunknown\tunknown\t1.5")" ]' _ "$ROOT/capabilities/_lib/spend.sh" "$W/s1.tsv"
+check "start refuses a rate outside the allowed range, as the gate does" bash -c 'source "$1"; L="$2"; : > "$L"; ! spend_start "$L" r1 before 2 1 99 2>/dev/null && ! spend_start "$L" r1 before 2 1 0.5 2>/dev/null && [ ! -s "$L" ]' _ "$ROOT/capabilities/_lib/spend.sh" "$W/s4.tsv"
 check "starting the same run twice is refused" bash -c 'source "$1"; L="$2"; : > "$L"; spend_start "$L" r1 before 2 1 1.5 && ! spend_start "$L" r1 before 2 1 1.5 2>/dev/null' _ "$ROOT/capabilities/_lib/spend.sh" "$W/s2.tsv"
 check "record turns the started row into a recorded one, in place" bash -c 'source "$1"; L="$2"; : > "$L"; spend_start "$L" r1 before 2 1 1.5 && spend_start "$L" r2 after 2 1 1.5 && spend_record "$L" r1 before 1.25 unknown && [ "$(sed -n 1p "$L")" = "$(printf "r1\tbefore\trecorded\t2\t1\t1.25\tunknown\t1.5")" ] && [ "$(wc -l < "$L")" = 2 ]' _ "$ROOT/capabilities/_lib/spend.sh" "$W/s3.tsv"
 check "record without a started row is refused" bash -c 'source "$1"; L="$2"; : > "$L"; ! spend_record "$L" r1 before 1 1 2>/dev/null' _ "$ROOT/capabilities/_lib/spend.sh" "$W/s4.tsv"
