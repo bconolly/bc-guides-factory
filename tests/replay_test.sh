@@ -538,4 +538,68 @@ check "qualify: extra arguments are refused" rc_is 2 rr --qualify --task ET-1 --
 sed -i 's/^CHECK=.*/CHECK=true/' "$(fx task.env)"
 check "qualify: a check that passes at base does not qualify (exit 1)" rc_is 1 rr --qualify --task ET-1
 
+retask() {
+  local b h
+  g checkout -q -b "task-$RANDOM" "$HEAD40"; ( cd "$F" && eval "$1" ); g add -A; g commit -q -m b; b=$(sha); ( cd "$F" && eval "$2" ); g add -A; g commit -q -m h; h=$(sha); g checkout -q -
+  settle_task "$b" "$h"; g add -A; g commit -q -m retask; reinstrument
+}
+reinstrument() {
+  local i; g add -A; g commit -q -m instrument --allow-empty
+  for i in "${!RA[@]}"; do [ "${RA[$i]}" != --instrument-ref ] || RA[i+1]=$(sha); done
+}
+grade_of() { sed -n 's/^grade: //p' "$RW/ET-1-before-1/grade.txt"; }
+
+mkrun
+retask 'true' 'git mv tests/ref_test.sh tests/ref2_test.sh'
+sed -i 's/^CHECK=.*/CHECK=bash tests\/ref2_test.sh/' "$(fx task.env)"; reinstrument
+builder 'echo "echo 41" > src/solution.sh; echo "exit 0" > tests/ref2_test.sh'
+check "grade: a renamed reference test is laid over the builder's copy" rc_is 0 rr --approved-by-owner "${RA[@]}"
+check "grade: ...so the weakened copy is graded fail" test "$(grade_of)" = fail
+
+mkrun
+retask 'mkdir -p tests; echo "chk() { [ \"\$1\" = 42 ]; }" > tests/helper.sh; printf "source tests/helper.sh\nchk \"\$(bash src/solution.sh)\"\n" > tests/ref_test.sh' 'echo "# m" >> tests/ref_test.sh'
+sed -i 's/^CHECK=.*/CHECK=bash tests\/ref_test.sh/' "$(fx task.env)"; reinstrument
+builder 'echo "echo 41" > src/solution.sh; echo "chk() { true; }" > tests/helper.sh'
+check "grade: an unchanged test helper the check sources is laid over the builder's copy" rc_is 0 rr --approved-by-owner "${RA[@]}"
+check "grade: ...so the rewritten helper is graded fail" test "$(grade_of)" = fail
+
+mkrun
+check "sandbox none: qualify is refused" rc_is 2 bash -c "$(declare -f rr); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; ARMATURE_SANDBOX=none rr --qualify --task ET-1"
+check "sandbox none: ...saying srt is required" said "must be srt"
+check "sandbox none: a run is refused with no trace" bash -c "$(declare -f rr rc_is said no_trace nothing_left ledger_rows); F='$F'; W='$W'; RB='$RB'; RW='$RW'; LED='$LED'; FK='$FK'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; ARMATURE_EVAL_ROOT='$ARMATURE_EVAL_ROOT'; ARMATURE_SANDBOX=none; export ARMATURE_SANDBOX; rc_is 2 rr --approved-by-owner ${RA[*]@Q} && no_trace"
+sed -i 's/^CHECK=.*/CHECK=test -z "${FAKE_TOKEN:-}" \&\& bash tests\/ref_test.sh/' "$(fx task.env)"
+check "grade: a token in the caller's environment does not reach the check" bash -c "$(declare -f rr); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; FAKE_TOKEN=secret; export FAKE_TOKEN; rr --qualify --task ET-1 | grep -qx qualifies"
+
+mkrun; honest
+check "run: refused without the flag still prints the limits first" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; rc_is 2 rr ${RA[*]@Q} && said total_aud=50"
+
+mkrun; honest
+check "instrument ref: a ref that is not the factory HEAD is refused" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; rc_is 2 rr --approved-by-owner ${RA[*]@Q} --instrument-ref $HEAD40 && said 'instrument ref'"
+check "instrument ref: ...leaving no trace" no_trace
+echo "# edited" >> "$F/capabilities/benchmark/audit.sh"
+check "instrument ref: uncommitted change in the instrument is refused" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; rc_is 2 rr --approved-by-owner ${RA[*]@Q} && said uncommitted"
+check "instrument ref: ...leaving no trace again" no_trace
+
+mkrun; honest
+echo 'exit 3' > "$F/capabilities/benchmark/audit.sh"; reinstrument
+check "audit failure: the run still completes" rc_is 0 rr --approved-by-owner "${RA[@]}"
+check "audit failure: audit.txt says it failed with the exit status" grep -qx "audit: failed, exit 3" "$RW/ET-1-before-1/audit.txt"
+check "audit failure: the auditor measures are unknown" bash -c '[ "$(awk -F"\t" "\$1 == \"auditor_cr\" {print \$2}" "$1")" = unknown ] && [ "$(awk -F"\t" "\$1 == \"auditor_cost_usd\" {print \$2}" "$1")" = unknown ]' _ "$RW/ET-1-before-1/measures.tsv"
+
+mkrun; honest
+check "out under scratch: refused" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; rc_is 2 rr --approved-by-owner ${RA[*]@Q} --out '$ARMATURE_EVAL_ROOT/scratch/runs' && said inside"
+check "out under scratch: ...no ledger row" test "$(ledger_rows)" = 0
+
+mkrun; honest; echo 'touch "$FK/grading"; exec sleep 30' > /dev/null
+sed -i "s|^CHECK=.*|CHECK=touch $FK/grading; exec sleep 30|" "$(fx task.env)"; reinstrument
+( cd "$F" && exec env PATH="$RB:$PATH" HOME="$W/home" RUSTUP_HOME="$REAL_RUSTUP_HOME" CARGO_HOME="$REAL_CARGO_HOME" ARMATURE_SRT="$RB/srt" bash capabilities/benchmark/replay.sh --approved-by-owner "${RA[@]}" >"$W/out" 2>&1 ) &
+rpid=$!
+for _ in $(seq 1 100); do [ -f "$FK/grading" ] && break; sleep 0.2; done
+t0=$SECONDS; kill -TERM "$rpid"; wait "$rpid"; echo $? > "$W/intr.rc"
+check "interrupt during grading: the run exits 6 within a few seconds" test "$(cat "$W/intr.rc")" = 6 -a $((SECONDS - t0)) -lt 10
+check "interrupt during grading: no run folder or temp folder is left" complete_or_absent 1
+
+mkaudit; fake_result $'CR-1 | minor | a'; mkdir -p "$W/atmp"
+check "audit: a run leaves no temp folder behind" bash -c "$(declare -f au); W='$W'; AB='$AB'; AF='$AF'; AR='$AR'; AP='$AP'; ABASE='$ABASE'; TMPDIR='$W/atmp'; export TMPDIR; au --range '$PB..$PH' >/dev/null; [ -z \"\$(ls -A '$W/atmp')\" ]"
+
 echo "passed $pass, failed $fail"; [ "$fail" -eq 0 ]

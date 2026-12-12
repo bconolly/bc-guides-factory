@@ -185,3 +185,5 @@ Defined once here. The replay runner and `replay-summary.sh` report them; both a
 | M2 | Review turns per task: the highest `turn` value on the task's row in `progress.md`. | turns per task |
 | M3 | Cost and wall time per slice: build plus audit spend, and elapsed seconds from first task start to last task done. | US$ and seconds per slice |
 | M4 | Eval-task score: checks passed out of the checks run for the eval task. | passed of run |
+
+Only the grade (the reference check's exit status in a clean copy), the checks and the costs are protected from the builder. `rounds` and `inharness_findings` are read from `docs/plan/progress.md`, which the builder writes in the scratch project, so a builder can forge them. Read M1 and M2 as the builder's own report, not as a measured result.
