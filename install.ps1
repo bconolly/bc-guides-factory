@@ -537,16 +537,37 @@ function Invoke-UpOffer {
   if ($null -ne $ans -and (Test-Yes $ans)) { $script:rmYes = $true; return }
   foreach ($rel in $rmOffer) { Write-RustKept $rel 'you answered no' '' }
 }
+$PinScript = 't="$(cd -P -- "$1" 2>/dev/null && pwd -P)" || exit 3
+[ "$2" = . ] || t="$t/$2"
+cd -P -- "$t" 2>/dev/null && [ "$(pwd -P)" = "$t" ] || exit 3
+[ -f "$3" ] && [ ! -L "$3" ] && cmp -s "$3" "$4" || exit 3
+rm -f -- "$3"'
+function Invoke-PinnedSh([string]$rel, [string]$bkf) {
+  $dir = Split-Path -Parent $rel; if (-not $dir) { $dir = '.' }
+  & /bin/sh -c $PinScript sh ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Target)) $dir (Split-Path -Leaf $rel) $bkf
+  $LASTEXITCODE
+}
+function Invoke-PinnedWin([string]$rel, [string]$f, [string]$bkf) {
+  $parent = Split-Path -Parent $f
+  $was = [IO.Directory]::GetCurrentDirectory()
+  try {
+    [IO.Directory]::SetCurrentDirectory($parent)
+    if (-not ([IO.Directory]::GetCurrentDirectory() -ieq $parent)) { return 3 }
+    $leaf = Split-Path -Leaf $f
+    if (-not ((Test-PlainRel $rel) -and (IsPlain $bkf) -and ((Get-Sha $leaf) -ceq (Get-Sha $bkf)))) { return 3 }
+    [IO.File]::Delete($leaf)
+    0
+  } finally { [IO.Directory]::SetCurrentDirectory($was) }
+}
 function Remove-Pinned([string]$rel) {
   $f = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $Target $rel))
   $bkf = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $backup $rel))
-  $was = [IO.Directory]::GetCurrentDirectory()
-  try {
-    [IO.Directory]::SetCurrentDirectory((Split-Path -Parent $f))
-    if (-not ((Test-PlainRel $rel) -and (IsPlain $bkf) -and ((Get-Sha $f) -ceq (Get-Sha $bkf)))) { return $false }
-    try { [IO.File]::Delete((Split-Path -Leaf $f)) } catch { Write-Host "Could not remove $rel."; throw }
-    $true
-  } finally { [IO.Directory]::SetCurrentDirectory($was) }
+  $isWin = (-not (Test-Path variable:IsWindows)) -or $IsWindows
+  try { $rc = if ($isWin) { Invoke-PinnedWin $rel $f $bkf } else { Invoke-PinnedSh $rel $bkf } } catch { $rc = 1 }
+  if ($rc -eq 0) { return $true }
+  if ($rc -eq 3) { return $false }
+  Write-Host "Could not remove $rel."
+  throw "Could not remove $rel."
 }
 function Remove-UpRustOnly {
   if (-not $script:rmYes) { return }

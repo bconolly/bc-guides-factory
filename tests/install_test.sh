@@ -969,6 +969,9 @@ check "rust-only: the swapped file is reported as a symbolic link" "grep -qF 'ke
 BS=$(new); printf '#!/bin/bash\ncase "$1" in .github/workflows/ci.yml) if [ ! -L "$SWAPD/.github/workflows" ]; then mv "$SWAPD/.github/workflows" "$SWAPD/wf-real"; mkdir "$SWAPD/decoy"; cp "$SWAPD/wf-real/ci.yml" "$SWAPD/decoy/ci.yml"; ln -s "$SWAPD/decoy" "$SWAPD/.github/workflows"; fi;; esac\nexec /usr/bin/basename "$@"\n' > "$BS/basename"; chmod +x "$BS/basename"
 gostack; out=$(SWAPD="$d" UPIN='y\n' PATH="$BS:$PATH" up "$d" --no-commit)
 check "rust-only: a parent folder swapped for a link just before the removal keeps the file and leaves the link target alone" "[ -L $d/.github/workflows ] && cmp -s $ROOT/template/.github/workflows/ci.yml $d/decoy/ci.yml && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, no matching backup copy)' && [ ! -e $d/deny.toml ]"
+printf '#!/bin/bash\nif [ -L "$SWAPD/.github/workflows" ]; then rm "$SWAPD/.github/workflows"; mv "$SWAPD/wf-real" "$SWAPD/.github/workflows"; fi\nexec /usr/bin/cmp "$@"\n' > "$BS/cmp"; chmod +x "$BS/cmp"
+gostack; out=$(SWAPD="$d" UPIN='y\n' PATH="$BS:$PATH" up "$d" --no-commit)
+check "rust-only: a parent folder swapped for a link before the pin and restored after it keeps the file and leaves the link target alone" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/decoy/ci.yml && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, no matching backup copy)' && [ ! -e $d/deny.toml ]"
 CS=$(new); printf '#!/bin/bash\n/bin/cp "$@"\nlast="${@: -1}"; prev="${@: -2:1}"\ncase "$last" in */.harness-backup/*/deny.toml) printf x >> "$prev";; esac\n' > "$CS/cp"; chmod +x "$CS/cp"
 gostack; out=$(UPIN='y\n' PATH="$CS:$PATH" up "$d" --no-commit)
 check "rust-only: a file that changes after its backup copy is kept and reported while the others are removed" "[ -f $d/deny.toml ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, but you changed it)'"
@@ -984,7 +987,7 @@ check "rust-only: exactly one answer is read for the offer, the next reaches the
 d=$(repo); base_install "$d"; setstack "$d" Go; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; mv "$d/.git" "$d/.git-away"; mkdir "$d/.git"; echo "gitdir: /nonexistent" > "$d/.git/HEAD"
 out=$(UPIN='y\n' up "$d" --no-commit)
 check "rust-only: a .git that git cannot use keeps the file as uncommitted" "! printf '%s' \"\$out\" | grep -q 'removed' && [ -f $d/deny.toml ]"
-RS=$(new); printf '#!/bin/bash\nfor a in "$@"; do p="$(pwd -P)/$a"; case "$a" in /*) p="$a";; esac; for r in rust-toolchain.toml deny.toml .github/workflows/ci.yml; do case "$p" in */"$r") b=$(echo "${p%%/$r}"/.harness-backup/*/"$r"); { [ -f "$b" ] && cmp -s "$p" "$b"; } || echo "$p" >> "$RMLOG";; esac; done; done\nexec /bin/rm "$@"\n' > "$RS/rm"; chmod +x "$RS/rm"
+RS=$(new); printf '#!/bin/bash\nfor a in "$@"; do p="$(pwd -P)/$a"; case "$a" in /*) p="$a";; esac; for r in $RMRELS; do case "$p" in */"$r") b=$(echo "${p%%/$r}"/.harness-backup/*/"$r"); { [ -f "$b" ] && cmp -s "$p" "$b"; } || echo "$p" >> "$RMLOG";; esac; done; done\nexec /bin/rm "$@"\n' > "$RS/rm"; chmod +x "$RS/rm"
 RANDOM=20260112; answers=('y' 'yes' 'YES' ' Y ' 'n' 'no' '' 'maybe' 'y es' 'yess'); yesn=(1 1 1 1 0 0 0 0 0 0); files=("${RUST_ONLY_RELS[@]}")
 bad=0; viol=0; nyes=0; nno=0
 for ((n=0;n<30;n++)); do
@@ -999,7 +1002,7 @@ for ((n=0;n<30;n++)); do
     esac
   done
   : > "$d/rmlog"
-  out=$(printf '%s\n' "${answers[$ai]}" | RMLOG="$d/rmlog" PATH="$RS:$PATH" env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" 2>&1); B=$(bk "$d")
+  out=$(printf '%s\n' "${answers[$ai]}" | RMRELS="${RUST_ONLY_RELS[*]}" RMLOG="$d/rmlog" PATH="$RS:$PATH" env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" 2>&1); B=$(bk "$d")
   [ -s "$d/rmlog" ] && viol=$((viol+1))
   [ "${yesn[$ai]}" = 1 ] && nyes=$((nyes+1)) || nno=$((nno+1))
   for i in 0 1 2; do

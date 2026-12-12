@@ -903,9 +903,15 @@ if ($canLink) {
   Check 'rust-only: a file swapped for a link after the question is kept while the others are removed' ((IsLinkT "$d/deny.toml") -and -not (Test-Path "$d/.github/workflows/ci.yml") -and -not (Test-Path "$d/rust-toolchain.toml"))
   Check 'rust-only: the swapped file is reported as a symbolic link' (($r.Out -cmatch 'kept deny\.toml \(Rust only, but it is a symbolic link\)') -and ($r.Out -cmatch 'removed \.github/workflows/ci\.yml'))
   $d = GoStack; $sw = 'Move-Item "$Target/.github/workflows" "$Target/wf-real"; New-Item -ItemType Directory "$Target/decoy" | Out-Null; Copy-Item "$Target/wf-real/ci.yml" "$Target/decoy/ci.yml"; New-Item -ItemType SymbolicLink -Path "$Target/.github/workflows" -Target "$Target/decoy" | Out-Null; '
-  $inst = PatchInst '[IO.Directory]::SetCurrentDirectory((Split-Path -Parent $f))' ('if ($rel -ceq ''.github/workflows/ci.yml'') { ' + $sw + '}; [IO.Directory]::SetCurrentDirectory((Split-Path -Parent $f))')
+  $inst = PatchInst '$rc = if ($isWin)' ('if ($rel -ceq ''.github/workflows/ci.yml'') { ' + $sw + '}; $rc = if ($isWin)')
   $r = UpY $d 'y' $inst
   Check 'rust-only: a parent folder swapped for a link just before the removal keeps the file and leaves the link target alone' ((IsLinkT "$d/.github/workflows") -and ((Sha "$d/decoy/ci.yml") -ceq (Sha "$TmplDir/.github/workflows/ci.yml")) -and ($r.Out -cmatch 'kept \.github/workflows/ci\.yml \(Rust only, no matching backup copy\)') -and -not (Test-Path "$d/deny.toml"))
+  $d = GoStack
+  $inst = PatchInst '$rc = if ($isWin)' ('if ($rel -ceq ''.github/workflows/ci.yml'') { ' + $sw + '}; $rc = if ($isWin)')
+  $rs = 'Remove-Item "$Target/.github/workflows" -Force; Move-Item "$Target/wf-real" "$Target/.github/workflows"'
+  [IO.File]::WriteAllText($inst, [IO.File]::ReadAllText($inst).Replace('[IO.Directory]::SetCurrentDirectory($parent)', '[IO.Directory]::SetCurrentDirectory($parent); ' + $rs))
+  $r = UpY $d 'y' $inst
+  Check 'rust-only: a parent folder swapped for a link before the pin and restored after it keeps the file and leaves the link target alone' ((Test-Path "$d/decoy/ci.yml") -and ((Sha "$d/decoy/ci.yml") -ceq (Sha "$TmplDir/.github/workflows/ci.yml")) -and ($r.Out -cmatch 'kept \.github/workflows/ci\.yml \(Rust only, no matching backup copy\)') -and -not (Test-Path "$d/deny.toml"))
 } else { 'skip rust-only swap checks (cannot create a symbolic link here)' }
 $d = GoStack; $inst = PatchInst 'if (Test-PlainRel $rel) { Copy-ToBackup $rel }' 'if (Test-PlainRel $rel) { Copy-ToBackup $rel; if ($rel -ceq ''deny.toml'') { [IO.File]::AppendAllText((Join-Path $Target $rel), ''x'') } }'
 $r = UpY $d 'y' $inst
@@ -913,7 +919,7 @@ Check 'rust-only: a file that changes after its backup copy is kept and reported
 $d = GoStack; $inst = PatchInst 'if (Test-PlainRel $rel) { Copy-ToBackup $rel }' 'if (Test-PlainRel $rel) { Copy-ToBackup $rel; if ($rel -ceq ''deny.toml'') { [IO.File]::AppendAllText((Join-Path $bk $rel), ''x'') } }'
 $r = UpY $d 'y' $inst
 Check 'rust-only: a backup copy that differs from the file keeps it and says no matching backup copy' ((Test-Path "$d/deny.toml") -and -not (Test-Path "$d/rust-toolchain.toml") -and -not (Test-Path "$d/.github/workflows/ci.yml") -and ($r.Out -cmatch 'kept deny\.toml \(Rust only, no matching backup copy\)'))
-$d = GoStack; $inst = PatchInst 'try { [IO.File]::Delete((Split-Path -Leaf $f)) }' 'try { if ($rel -ceq ''deny.toml'') { throw ''simulated failure'' }; [IO.File]::Delete((Split-Path -Leaf $f)) }'
+$d = GoStack; $inst = PatchInst '$rc = if ($isWin)' '$rc = if ($rel -ceq ''deny.toml'') { 1 } elseif ($isWin)'
 $r = UpY $d 'y' $inst; $B = BackupOf $d
 Check 'rust-only: a failing removal stops the upgrade, says where the backup is and lists nothing removed that still exists' ($r.Threw -and ($r.Out -cnotmatch 'removed deny\.toml') -and ($r.Out -cmatch 'Could not remove deny\.toml\.') -and ($r.Out -cmatch ('Upgrade stopped part way\. Your old files are in ' + (Rx $B))) -and (Test-Path "$d/deny.toml"))
 if (Get-Command git -ErrorAction SilentlyContinue) {
@@ -925,7 +931,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $r = UpY $d 'y'
   Check 'rust-only: a .git that git cannot use keeps the file as uncommitted' (($r.Out -cnotmatch 'removed') -and (Test-Path "$d/deny.toml"))
 } else { 'skip rust-only offer git checks (git not found)' }
-$logInst = PatchInst 'try { [IO.File]::Delete((Split-Path -Leaf $f)) }' 'try { if (-not ((IsPlain $bkf) -and ((Get-Sha $bkf) -ceq (Get-Sha $f)))) { [IO.File]::AppendAllText($env:RMLOG, "$rel`n") }; [IO.File]::Delete((Split-Path -Leaf $f)) }'
+$logInst = PatchInst '$rc = if ($isWin)' 'if (-not ((IsPlain $bkf) -and ((Get-Sha $bkf) -ceq (Get-Sha $f)))) { [IO.File]::AppendAllText($env:RMLOG, "$rel`n") }; $rc = if ($isWin)'
 $rng = New-Object System.Random 20260112; $answers = @('y', 'yes', 'YES', ' Y ', 'n', 'no', '', 'maybe', 'y es', 'yess'); $yesn = @(1, 1, 1, 1, 0, 0, 0, 0, 0, 0)
 $bad = 0; $viol = 0; $nyes = 0; $nno = 0; $env:RMLOG = Join-Path (NewDir) 'rmlog'
 for ($n = 0; $n -lt 30; $n++) {
