@@ -6,7 +6,9 @@ A fixed list of tasks and what good looks like. Re-run after any change to an ag
 
 | Id | Input | Criteria | Check | Source | Status |
 |---|---|---|---|---|---|
-| ET-1 (example) | A one-line description of the task to run | What must be true of the result, in terms a script can check | script or owner | The slice, miss or failure it came from | active |
+| ET-1 | Plan fixture `capabilities/benchmark/replay/ET-1/plan.md`: move the environment allowlist and the `claude -p` call out of `run.sh` into `claude-run.sh`, behaviour unchanged. | Fixture CHECK passes: `claude-run.sh` holds `claude_invoke` and `claude_env`, `run.sh` sources it and has no `env -i`. | script: `CHECK` in `task.env` (structural lines of `tests/autonomous_test.sh`; its golden-call and seeded-environment tests need a writable `/tmp`, which the offline grader lacks) | Slice S1 T1.4, base `3fdc35fd0b07d89f998867f6e0fb4cc75e40f0b2`, head `68371d494934ad5d953cf9c6f8a9e3beee0b9cc2` | proposed |
+| ET-2 | Plan fixture `capabilities/benchmark/replay/ET-2/plan.md`: spend ledger in `spend.sh`, `limits.env`, ledger rows, lock and `replay.sh plan`. | `bash tests/spend_test.sh` passes (never allows a run past the arm's share times 0.7 or the total; row order never matters; unknown rows count at their caps). | script: `CHECK` in `task.env` | Slice S1 T1.6, base `8c1e99671dc8044b51b0995b3cb4e8a06790219f`, head `1f0ffac204953a8e395abb509b81bb779a1e3f38` | proposed |
+| ET-3 | Plan fixture `capabilities/benchmark/replay/ET-3/plan.md`: add `replay-summary.sh`, which prints per-task, per-arm median and mean from run folders. | The 8 `summary:` tests and the order-free property in `tests/replay_test.sh` pass (the rest of that file needs the factory's git history, which the grader tree lacks). | script: `CHECK` in `task.env` | Slice S1 T1.9, base `da162c434ee3ab0a3d95ed48b943a360d8072eba`, head `bad456357848df0236c74c1344ce4cb10a8b5ff9` | proposed |
 
 ## Runs
 
