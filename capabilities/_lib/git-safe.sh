@@ -1,5 +1,7 @@
 INSTRUCTION_PATHS=(.claude .mcp.json CLAUDE.md CLAUDE.local.md)
-TASK_GUARD_PATHS=(template install.sh .github "${INSTRUCTION_PATHS[@]}")
+ROOT_MIRROR_PATHS=(.github "${INSTRUCTION_PATHS[@]}")
+TASK_GUARD_PATHS=(template install.sh "${ROOT_MIRROR_PATHS[@]}")
+TEST_PATH_RE='(^|/)(tests?|__tests__|specs?)/|(^|/)test_[^/]*$|_tests?\.[^/]*$|\.(test|spec)\.[^/]*$'
 
 refuse() { echo "refusing: $1" >&2; exit 2; }
 

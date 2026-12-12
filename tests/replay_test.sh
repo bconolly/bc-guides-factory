@@ -20,8 +20,8 @@ mkfactory() {
   echo "root harness" > "$F/.claude/own.md"; echo "root rules" > "$F/CLAUDE.md"; echo "old plan" > "$F/docs/plan/plan.md"
   echo "fn base() {}" > "$F/src/lib.rs"
   g add -A; g commit -q -m base; BASE=$(sha)
-  echo "fn solution_one() {}" > "$F/src/solution.rs"; g add -A; g commit -q -m later1
-  echo "secret reference tests" > "$F/src/tests.rs"; g add -A; g commit -q -m later2; HEAD40=$(sha)
+  echo "fn solution_one() {}" > "$F/src/solution.rs"; echo "echo 42" > "$F/src/solution.sh"; g add -A; g commit -q -m later1
+  echo "secret reference tests" > "$F/src/tests.rs"; mkdir -p "$F/tests"; printf 'out=$(bash src/solution.sh 2>&1)\necho "$out"\n[ "$out" = 42 ]\n' > "$F/tests/ref_test.sh"; g add -A; g commit -q -m later2; HEAD40=$(sha)
   echo "tweak" >> "$F/template/CLAUDE.md"; echo "# at-harness-ref" >> "$F/template/.claude/hooks/plan-gate.sh"
   g add -A; g commit -q -m harness; HREF=$(sha)
   echo "# worktree-only" >> "$F/template/.claude/hooks/plan-gate.sh"; echo '{"worktree":1}' > "$F/template/.claude/settings.json"
@@ -116,6 +116,8 @@ MSG="touches template/ or install.sh"; check "a task whose diff touches install.
 mkfactory; pre=$(sha); echo '{"task":1}' > "$F/.claude/settings.json"; g add -A; g commit -q -m "task touches only the root mirror"
 settle_task "$pre" "$(sha)"; cp "$F/.claude/settings.json" "$F/template/.claude/settings.json"; g add -A; g commit -q -m "mirror copied to template"; mhref=$(sha)
 MSG="touches template/ or install.sh"; check "a task that touches only a root harness mirror, copied to template/ later, is refused" refused rp --task ET-1 --arm after --run 1 --harness-ref "$mhref"
+check "the root mirror list is defined once: replay.sh builds ROOT_HARNESS from it" bash -c 'source "$1"; source "$2"; [ "${ROOT_HARNESS[*]}" = "${ROOT_MIRROR_PATHS[*]} docs/plan" ] && [ "${TASK_GUARD_PATHS[*]}" = "template install.sh ${ROOT_MIRROR_PATHS[*]}" ] && ! grep -qF .mcp.json "$2"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$REPLAY"
+check "check.sh takes its test-path pattern from the shared library" bash -c '! grep -q "^TESTPATH=" "$1" && grep -q TEST_PATH_RE "$1"' _ "$ROOT/capabilities/autonomous/check.sh"
 check "the README names every refused path" bash -c 'grep -qF -- "$1" "$2"' _ "${TASK_GUARD_PATHS[*]}" "$ROOT/capabilities/benchmark/replay/README.md"
 
 mkfactory; printf '#!/usr/bin/env bash\necho boom-marker\nexit 3\n' > "$F/install.sh"; g add -A; g commit -q -m "bad installer"
@@ -416,5 +418,124 @@ PY
 sum_prop_all() { local k; for k in $(seq 0 24); do sum_prop $((SSEED + k * 7)) || { echo "failing seed base: REPLAY_SUMMARY_SEED=$SSEED"; return 1; }; done; }
 SSEED="${REPLAY_SUMMARY_SEED:-$RANDOM}"; echo "REPLAY_SUMMARY_SEED=$SSEED (summary property)"
 check "property: order-free, median and mean right, unknown never a number, plain output (25 seeds from $SSEED)" sum_prop_all
+
+LIMITS_ENV="$ROOT/capabilities/benchmark/replay/limits.env"; RB="$W/bin"; RW="$W/runs"; LED="$W/home/.armature-eval/spend.tsv"; FK="$W/fake"
+mkrun() {
+  mkfactory; rm -rf "${W:?}/home" "${RW:?}" "${RB:?}" "${FK:?}"; mkdir -p "$W/home" "$RB" "$FK" "$F/capabilities/autonomous" "$F/.claude/agents" "$F/.claude/skills/simplify"
+  sed -i 's/^CHECK=.*/CHECK=bash tests\/ref_test.sh/' "$(fx task.env)"
+  cp "$ROOT/capabilities/_lib/"*.sh "$F/capabilities/_lib/"; cp "$AUDIT" "$F/capabilities/benchmark/audit.sh"; cp "$LIMITS_ENV" "$F/capabilities/benchmark/replay/limits.env"
+  echo a > "$F/.claude/agents/code-reviewer.md"; echo b > "$F/.claude/agents/security-reviewer.md"; echo c > "$F/.claude/skills/simplify/SKILL.md"
+  { printf '#!/usr/bin/env bash\n'; sed "s|@W@|$FK|g" <<'STUB'
+while [ $# -gt 0 ]; do case "$1" in --project) project="$2" ;; --report-dir) rdir="$2" ;; --max-budget-usd) budget="$2" ;; esac; shift 2; done
+b=$(git -C "$project" rev-parse HEAD)
+( cd "$project" && claude -p x --max-budget-usd "$budget" --output-format json ) > @W@/out.json
+touch @W@/runner-ran; [ ! -f @W@/run.sleep ] || sleep "$(cat @W@/run.sleep)"
+mkdir -p "$rdir/stub"
+printf -- '- Wall seconds: 7\n- Estimated cost US$: %s\n- Turns used: 3\n- Base commit: %s\n- Head commit: %s\n' "$(jq -r '.total_cost_usd // "unknown"' @W@/out.json)" "$b" "$(git -C "$project" rev-parse HEAD)" > "$rdir/stub/report.md"
+exit "$(cat @W@/run.rc 2>/dev/null || echo 0)"
+STUB
+  } > "$F/capabilities/autonomous/run.sh"
+  { printf '#!/usr/bin/env bash\n'; sed "s|@W@|$FK|g" <<'CLAUDE'
+echo "$*" >> @W@/claude.log
+case " $* " in
+  *" --tools "*) cost=0.25; res="CR-1 | minor | x" ;;
+  *) cost=$(cat @W@/cost 2>/dev/null || echo 0.4321); res="UNATTENDED STOP: toy"; [ ! -f @W@/builder.sh ] || bash @W@/builder.sh ;;
+esac
+jq -n --arg r "$res" --argjson c "$cost" '{result:$r,total_cost_usd:$c,num_turns:3,is_error:false}'
+CLAUDE
+  } > "$RB/claude"
+  printf '#!/bin/sh\nexit 0\n' | tee "$RB/bwrap" "$RB/socat" "$RB/rg" > /dev/null
+  printf '#!/bin/sh\necho "$@" >> %s/srt.log\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' "$FK" > "$RB/srt"; chmod +x "$RB"/*
+  g add -A; g commit -q -m "runner stub"; RREF=$(sha); echo "Baseline: $RREF" > "$F/docs/harness-changes.md"
+  RA=(--task ET-1 --arm before --harness-ref "$RREF" --instrument-ref "$RREF" --run 1 --max-budget-usd 1.5 --audit-budget-usd 0.5 --aud-per-usd 1.5 --runs-planned 6 --out "$RW")
+}
+rr() { ( cd "$F" && PATH="$RB:$PATH" HOME="$W/home" RUSTUP_HOME="$REAL_RUSTUP_HOME" CARGO_HOME="$REAL_CARGO_HOME" ARMATURE_SRT="${SRT:-$RB/srt}" bash capabilities/benchmark/replay.sh "$@" ); }
+builder() { printf '%s\n' "$@" > "$FK/builder.sh"; }
+honest() { builder 'mkdir -p src; echo "echo 42" > src/solution.sh' 'mkdir -p docs/plan; printf "| T1 | done | 2 | code: PASS, closed: code-1@1d, sec-1@2f |\n" > docs/plan/progress.md'; }
+mt_() { awk -F'\t' -v k="$1" '$1 == k {v = $2} END {print v}' "$RW/ET-1-before-1/measures.tsv"; }
+nothing_left() { [ ! -e "$RW" ] || [ -z "$(ls -A "$RW")" ]; }
+ledger_rows() { if [ -f "$LED" ]; then wc -l < "$LED"; else echo 0; fi; }
+no_trace() { nothing_left && [ "$(ledger_rows)" = 0 ] && [ ! -e "$FK/claude.log" ] && [ -z "$(ls -A "$ARMATURE_EVAL_ROOT/scratch" 2>/dev/null)" ]; }
+complete_or_absent() { local d="$RW/ET-1-before-$1" f; [ -z "$(ls -A "$RW" | grep '^\.')" ] || return 1; [ ! -e "$d" ] && return 0; for f in report.md grade.txt measures.tsv audit.txt run.txt; do [ -f "$d/$f" ] || return 1; done; }
+
+mkrun; honest
+check "run: without --approved-by-owner is refused" rc_is 2 rr "${RA[@]}"
+check "run: ...saying why, with no folder, row, model call or scratch" bash -c "$(declare -f said nothing_left ledger_rows no_trace); W='$W'; RW='$RW'; LED='$LED'; FK='$FK'; ARMATURE_EVAL_ROOT='$ARMATURE_EVAL_ROOT'; said approved-by-owner && no_trace"
+check "run: a build cap above the allowance is refused" rc_is 2 rr --approved-by-owner "${RA[@]}" --max-budget-usd 3
+check "run: ...as above the allowance" said "allowance"
+check "run: an audit cap above the allowance is refused" rc_is 2 rr --approved-by-owner "${RA[@]}" --audit-budget-usd 3
+check "run: a build cap above US\$5 is refused at the ceiling" rc_is 2 rr --approved-by-owner "${RA[@]}" --max-budget-usd 6
+check "run: ...and said so" said "ceiling"
+check "run: those refusals left no folder, no row, no model call, no scratch" no_trace
+check "run: a missing sandbox is refused" rc_is 2 env SRT=/nonexistent/srt bash -c "$(declare -f rr); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; SRT=/nonexistent/srt; rr --approved-by-owner ${RA[*]@Q}"
+check "run: ...with the reason, before any row or folder" bash -c "$(declare -f said nothing_left ledger_rows no_trace); W='$W'; RW='$RW'; LED='$LED'; FK='$FK'; ARMATURE_EVAL_ROOT='$ARMATURE_EVAL_ROOT'; said 'sandbox is not available' && no_trace"
+mkdir -p "$W/home/.armature-eval"; for n in 1 2 3 4; do printf 'old%s\tbefore\trecorded\t2\t1\t2\t1\t1.5\n' "$n"; done > "$LED"
+check "run: a full ledger refuses the run" rc_is 2 rr --approved-by-owner "${RA[@]}"
+check "run: ...with the spend target as the reason" said "spend target"
+check "run: ...and adds no row, folder or model call" bash -c "$(declare -f nothing_left ledger_rows); RW='$RW'; LED='$LED'; FK='$FK'; [ \$(ledger_rows) = 4 ] && [ ! -e \$FK/claude.log ] && nothing_left"
+: > "$LED"; mkdir "$LED.lock"
+check "run: a held ledger lock refuses the run" rc_is 2 rr --approved-by-owner "${RA[@]}"
+check "run: ...and leaves no folder and no row" bash -c "$(declare -f nothing_left ledger_rows); RW='$RW'; LED='$LED'; nothing_left && [ \$(ledger_rows) = 0 ]"
+rmdir "$LED.lock"
+
+check "run: a good run exits 0" rc_is 0 rr --approved-by-owner "${RA[@]}"
+check "run: ...and prints the total limit and the arm share before it starts" said "limit: total_aud=50, arm_share_aud=25"
+check "run: the run folder is complete, with no temp folder left" complete_or_absent 1
+check "run: the folder exists" test -f "$RW/ET-1-before-1/report.md"
+check "run: the grade is the reference check's: pass" grep -qx "grade: pass" "$RW/ET-1-before-1/grade.txt"
+check "run: grading went through the sandbox" test -s "$FK/srt.log"
+check "run: one recorded ledger row holds the report cost and the audit cost" test "$(cat "$LED")" = "$(printf 'ET-1-1\tbefore\trecorded\t1.5\t0.5\t0.4321\t0.25\t1.5')"
+check "run: the ledger lives under HOME, not under the eval root" test ! -e "$ARMATURE_EVAL_ROOT/spend.tsv"
+check "run: measures hold every name replay-summary reads" bash -c 'for k in build_cost_usd wall_secs rounds inharness_findings checks_passed checks_run auditor_cost_usd; do grep -q "^$k	" "$1" || { echo "missing $k"; exit 1; }; done' _ "$RW/ET-1-before-1/measures.tsv"
+check "run: measure values come from the report, progress.md and the grade" test "$(mt_ build_cost_usd)" = 0.4321 -a "$(mt_ wall_secs)" = 7 -a "$(mt_ rounds)" = 2 -a "$(mt_ inharness_findings)" = 2 -a "$(mt_ checks_passed)" = 1 -a "$(mt_ checks_run)" = 1
+check "run: the folder says the plan gate was pre-satisfied" grep -q "pre-satisfied" "$RW/ET-1-before-1/run.txt"
+check "run: a second run into the same folder is refused" rc_is 2 rr --approved-by-owner "${RA[@]}"
+
+mkrun; builder 'mkdir -p src tests; echo "echo test result: ok" > src/solution.sh; printf "echo test result: ok\nexit 0\n" > tests/ref_test.sh'
+check "forged: builder code that prints test result: ok does not stop the run" rc_is 0 rr --approved-by-owner "${RA[@]}"
+check "forged: the grade is fail, from the reference check's exit status" bash -c 'grep -qx "grade: fail" "$1/grade.txt" && grep -qx "reference check exit status: 1" "$1/grade.txt"' _ "$RW/ET-1-before-1"
+check "forged: no builder text reaches grade.txt" bash -c '! grep -q "test result" "$1"' _ "$RW/ET-1-before-1/grade.txt"
+check "forged: checks_passed is 0 of 1" test "$(mt_ checks_passed)" = 0 -a "$(mt_ checks_run)" = 1
+
+mkrun; echo null > "$FK/cost"
+check "unknown cost: the run still exits 0" rc_is 0 rr --approved-by-owner "${RA[@]}"
+check "unknown cost: the ledger says unknown and the row counts at its caps, never zero" bash -c 'source "$1"; grep -qP "recorded\t1.5\t0.5\tunknown\t0.25" "$2" && [ "$(spend_summary "$2" before | cut -d" " -f1)" = "$(awk "BEGIN{printf \"%.6f\", (1.5+0.25)*1.5}")" ]' _ "$ROOT/capabilities/_lib/spend.sh" "$LED"
+
+prop_exit() {
+  local rc n=0 d got
+  for rc in 0 2 3 4 5 6; do
+    n=$((n + 1)); mkrun; honest; echo "$rc" > "$FK/run.rc"
+    rr --approved-by-owner "${RA[@]}" --run "$n" >"$W/out" 2>&1; got=$?
+    [ "$got" -le 6 ] || { echo "runner $rc: exit $got"; return 1; }
+    d="$RW/ET-1-before-$n"
+    complete_or_absent "$n" || { echo "runner $rc: folder is partial"; return 1; }
+    if [ "$rc" = 2 ] || [ "$rc" = 6 ]; then
+      [ ! -e "$d" ] && grep -q "^ET-1-$n	before	started" "$LED" || { echo "runner $rc: want no folder and a started row"; return 1; }
+    else
+      [ -d "$d" ] && grep -q "^ET-1-$n	before	recorded" "$LED" && [ "$got" = "$rc" ] || { echo "runner $rc: want a folder, a recorded row and exit $rc, got $got"; return 1; }
+    fi
+  done
+}
+check "property: after every runner exit 0 to 6 the folder is complete or absent, and no folder means a started row" prop_exit
+
+mkrun; honest; echo 30 > "$FK/run.sleep"
+( cd "$F" && exec env PATH="$RB:$PATH" HOME="$W/home" RUSTUP_HOME="$REAL_RUSTUP_HOME" CARGO_HOME="$REAL_CARGO_HOME" ARMATURE_SRT="$RB/srt" bash capabilities/benchmark/replay.sh --approved-by-owner "${RA[@]}" >"$W/out" 2>&1 ) &
+rpid=$!
+for _ in $(seq 1 100); do [ -f "$FK/runner-ran" ] && break; sleep 0.2; done
+kill -TERM "$rpid"; wait "$rpid"; echo $? > "$W/intr.rc"
+check "interrupt: the run exits 6" test "$(cat "$W/intr.rc")" = 6
+check "interrupt: no run folder and no temp folder is left" complete_or_absent 1
+check "interrupt: the started row stays" grep -q "^ET-1-1	before	started	1.5	0.5	unknown	unknown" "$LED"
+check "interrupt: the started row counts at its caps" bash -c 'source "$1"; [ "$(spend_summary "$2" before | cut -d" " -f1)" = "$(awk "BEGIN{printf \"%.6f\", 2*1.5}")" ]' _ "$ROOT/capabilities/_lib/spend.sh" "$LED"
+check "interrupt: the lock is released" test ! -e "$LED.lock"
+
+mkrun
+check "qualify: base fails and head passes, exit 0" rc_is 0 rr --qualify --task ET-1
+check "qualify: ...and says so" said "qualifies"
+check "qualify: no model call, no ledger, no run folder, no scratch left" bash -c '[ ! -e "$1/claude.log" ] && [ ! -e "$2" ] && [ ! -e "$3" ] && [ -z "$(ls -A "$4/scratch")" ]' _ "$FK" "$LED" "$RW" "$ARMATURE_EVAL_ROOT"
+check "qualify: grading went through the sandbox" test -s "$FK/srt.log"
+check "qualify: extra arguments are refused" rc_is 2 rr --qualify --task ET-1 --run 1
+sed -i 's/^CHECK=.*/CHECK=true/' "$(fx task.env)"
+check "qualify: a check that passes at base does not qualify (exit 1)" rc_is 1 rr --qualify --task ET-1
 
 echo "passed $pass, failed $fail"; [ "$fail" -eq 0 ]

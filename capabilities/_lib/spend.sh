@@ -135,8 +135,8 @@ spend_set_costs() {
 spend_start() {
   local ledger="$1" run="$2" arm="$3" bcap="$4" acap="$5" rate="$6"
   spend_ledger_ok "$ledger" || return 2
-  [[ "$run" =~ $SPEND_RUN_ID_RE ]] && spend_arm_ok "$arm" && spend_positive "$bcap" && spend_positive "$acap" && spend_positive "$rate" \
-    || { spend_deny "start needs a plain run id, an arm, caps and a rate"; return 2; }
+  [[ "$run" =~ $SPEND_RUN_ID_RE ]] && spend_arm_ok "$arm" && spend_positive "$bcap" && spend_positive "$acap" && spend_rate_ok "$rate" \
+    || { spend_deny "start needs a plain run id, an arm, caps and a rate in range"; return 2; }
   if spend_row_in "$ledger" "$run" "$arm"; then spend_deny "run $run is already in the ledger for arm $arm"; return 2; fi
   spend_edit "$ledger" spend_add_row "$run" "$arm" "$bcap" "$acap" "$rate"
 }
