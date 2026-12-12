@@ -222,18 +222,49 @@ rust_has_uncommitted() {
   tracked_changes "$1" || rc=$?
   [ "$rc" -ne 0 ] || [ -n "$TC_OUT" ]
 }
+rust_why() { case "$1" in changed) echo "but you changed it";; link) echo "but it is a symbolic link";; esac; }
 up_rust_only() {
   local rel="$1" why="" cls
   [ "$stack_recorded" = 1 ] || { skip_rust "$rel"; return 0; }
   cls="$(rust_only_class "$rel")"
   case "$cls" in
     missing) skip_rust "$rel"; return 0 ;;
-    changed) why="but you changed it" ;;
-    link) why="but it is a symbolic link" ;;
+    changed|link) why="$(rust_why "$cls")" ;;
     *) if rust_has_uncommitted "$rel"; then why="uncommitted changes"; else rm_offer+=("$rel"); fi ;;
   esac
   [ -n "$why" ] || { skip_rust "$rel"; return 0; }
   rust_kept+=("$rel"); echo "  kept $rel (Rust only, $why)"
+}
+yes_answer() { local a; a="$(printf '%s' "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')"; [ "$a" = y ] || [ "$a" = yes ]; }
+still_unchanged() {
+  local cls; cls="$(rust_only_class "$1")"
+  case "$cls" in
+    unchanged) ;;
+    missing) return 1 ;;
+    *) echo "  kept $1 (Rust only, $(rust_why "$cls"))"; return 1 ;;
+  esac
+  if rust_has_uncommitted "$1"; then echo "  kept $1 (Rust only, uncommitted changes)"; return 1; fi
+}
+up_offer() {
+  local rel ans=""; rm_go=()
+  [ "${#rm_offer[@]}" -gt 0 ] || return 0
+  echo "These Rust-only files are unchanged from the template, and this project's stack is not Rust:"
+  for rel in "${rm_offer[@]}"; do echo "  $rel"; done
+  echo "Remove all ${#rm_offer[@]} of them? (ci.yml, if listed, holds the CI checks. Copies go to the backup folder. Only y or yes removes them.) [y/N]"
+  read -r ans || true
+  for rel in "${rm_offer[@]}"; do
+    if ! yes_answer "$ans"; then echo "  kept $rel (you answered no)"; rust_kept+=("$rel")
+    elif still_unchanged "$rel"; then rm_go+=("$rel")
+    else rust_kept+=("$rel"); fi
+  done
+}
+up_remove() {
+  local rel
+  for rel in ${rm_go[@]+"${rm_go[@]}"}; do
+    still_unchanged "$rel" || { rust_kept+=("$rel"); continue; }
+    if [ -z "$backup" ] || [ -L "$backup/$rel" ] || ! cmp -s "$TARGET/$rel" "$backup/$rel"; then echo "  kept $rel (Rust only, no matching backup copy)"; rust_kept+=("$rel"); continue; fi
+    rm -f -- "$TARGET/$rel"; rm_done+=("$rel"); echo "  removed $rel (copy in $backup/$rel)"
+  done
 }
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
@@ -504,7 +535,7 @@ backup_copy() {
 up_backup() {
   local ts n=0 rel nb=0; backup=""
   { [ "$base_present" = 1 ] || [ -z "$hasher" ]; } || nb=${#left_out[@]}
-  [ "${#upg[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || [ "$nb" -gt 0 ] || return 0
+  [ "${#upg[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || [ "$nb" -gt 0 ] || [ "${#rm_go[@]}" -gt 0 ] || return 0
   if [ -L "$TARGET/.harness-backup" ]; then echo ".harness-backup is a symbolic link. Remove it and run --upgrade again. Nothing was changed." >&2; exit 1; fi
   mkdir -p "$TARGET/.harness-backup"; ts="$(date +%Y%m%d-%H%M%S)"; backup="$TARGET/.harness-backup/$ts"
   until mkdir "$backup" 2>/dev/null; do
@@ -513,7 +544,7 @@ up_backup() {
   done
   # The folder may have been swapped for a link between the checks: look again now that the timestamped folder exists.
   if [ -L "$TARGET/.harness-backup" ] || [ -L "$backup" ]; then echo ".harness-backup became a symbolic link. Nothing was changed." >&2; exit 1; fi
-  for rel in "${upg[@]+"${upg[@]}"}"; do backup_copy "$rel"; done
+  for rel in "${upg[@]+"${upg[@]}"}" ${rm_go[@]+"${rm_go[@]}"}; do backup_copy "$rel"; done
   for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do mkdir -p "$backup/incoming/$(dirname "$rel")"; cp "$SRC/$rel" "$backup/incoming/$rel"; done
   if [ "$nb" -gt 0 ]; then for rel in "${left_out[@]}"; do mkdir -p "$backup/incoming/$(dirname "$rel")"; cp "$SRC/$rel" "$backup/incoming/$rel"; done; fi
   echo "Backup of the old versions: $backup"
@@ -626,10 +657,10 @@ upgrade_run() {
   if base_ok; then
     if [ -n "$hasher" ]; then base_present=1; else echo "No sha256sum or shasum found, so the recorded base is ignored."; fi
   fi
-  up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty; up_deny
+  up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty; up_deny; up_offer
   upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
-  up_backup; applying=1; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
-  if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ]; then up_changed=1; up_report
+  up_backup; up_remove; applying=1; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
+  if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || [ "${#rm_done[@]}" -gt 0 ]; then up_changed=1; up_report
   else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { if [ "$base_present" = 1 ]; then echo "  ${#left_out[@]} left out (you removed them):"; else echo "  ${#left_out[@]} not added (missing, and there is no recorded base to say whether you removed them):"; fi; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
 
@@ -644,7 +675,7 @@ ask_questions() {
   deploy="$(ask 'Where does it deploy' 'not decided')"
 }
 # --- Copy without overwriting ---
-claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); rm_offer=(); rust_kept=(); left_out=(); rep_done=(); add_done=(); base_present=0
+claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); rm_offer=(); rm_go=(); rm_done=(); rust_kept=(); left_out=(); rep_done=(); add_done=(); base_present=0
 if [ "$upgrade" = 1 ]; then upgrade_run; else
 keeping_answers || ask_questions
 is_rust_stack "$stack" && rust_stack=1 || rust_stack=0

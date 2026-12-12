@@ -936,4 +936,69 @@ for ((n=0;n<60;n++)); do
 done
 check "upgrade-class: property: unchanged only on the template's or the base's hash, any one-byte change is changed, a link is never read (60 seeded cases)" "[ $bad -eq 0 ] && [ $nch -eq 60 ] && [ $nun -eq 60 ]"
 
+upin() { local t="$1" in="$2"; shift 2; printf "$in" | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$@" "$t" 2>&1; }
+gostack() { d=$(new); base_install "$d"; setstack "$d" Go; }
+bk() { ls -d "$1"/.harness-backup/*/ 2>/dev/null | head -1; }
+three_gone() { [ ! -e "$1/rust-toolchain.toml" ] && [ ! -e "$1/deny.toml" ] && [ ! -e "$1/.github/workflows/ci.yml" ]; }
+three_here() { [ -f "$1/rust-toolchain.toml" ] && [ -f "$1/deny.toml" ] && [ -f "$1/.github/workflows/ci.yml" ]; }
+gostack; out=$(upin "$d" 'y\n')
+check "upgrade-offer: the three unchanged files are listed by path before the single question" "[ \$(printf '%s\n' \"\$out\" | grep -c 'Remove all 3') -eq 1 ] && [ \$(printf '%s\n' \"\$out\" | grep -n '^  rust-toolchain.toml\$' | head -1 | cut -d: -f1) -lt \$(printf '%s\n' \"\$out\" | grep -n 'Remove all 3' | cut -d: -f1) ] && printf '%s\n' \"\$out\" | grep -q '^  deny.toml\$' && printf '%s\n' \"\$out\" | grep -q '^  .github/workflows/ci.yml\$'"
+B=$(bk "$d")
+check "upgrade-offer: y removes all three and each has a byte-equal copy in the backup" "three_gone $d && cmp -s $ROOT/template/deny.toml $B/deny.toml && cmp -s $ROOT/template/rust-toolchain.toml $B/rust-toolchain.toml && cmp -s $ROOT/template/.github/workflows/ci.yml $B/.github/workflows/ci.yml && printf '%s' \"\$out\" | grep -qF \"removed deny.toml (copy in \$B\""
+for a in 'Y\n' 'yes\n' ' YES \n' 'y'; do
+  gostack; out=$(upin "$d" "$a")
+  check "upgrade-offer: the answer '$a' removes all three" "three_gone $d"
+done
+for a in 'n\n' 'maybe\n' '\n' ''; do
+  gostack; out=$(upin "$d" "$a")
+  check "upgrade-offer: the answer '$a' keeps all three and names each" "three_here $d && [ \$(printf '%s\n' \"\$out\" | grep -c '(you answered no)') -eq 3 ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (you answered no)'"
+done
+gostack; echo "my deny" > "$d/deny.toml"; out=$(upin "$d" 'y\n')
+check "upgrade-offer: a changed file is not listed and is kept, the unchanged ones are removed" "[ \"\$(cat $d/deny.toml)\" = 'my deny' ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s\n' \"\$out\" | grep -q 'Remove all 2' && ! printf '%s\n' \"\$out\" | grep -q '^  deny.toml\$'"
+gostack; out=$(up "$d")
+check "upgrade-offer: the up helper (no stdin) removes nothing" "three_here $d && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (you answered no)'"
+d=$(new); base_install "$d"; setstack "$d" Rust; out=$(upin "$d" 'y\n')
+check "upgrade-offer: a Rust stack gets no offer" "three_here $d && ! printf '%s' \"\$out\" | grep -q 'Remove all'"
+gostack; : > "$d/out.txt"
+( n=0; while ! grep -q 'Remove all' "$d/out.txt" && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; rm "$d/deny.toml"; ln -s rust-toolchain.toml "$d/deny.toml"; echo y ) | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" > "$d/out.txt" 2>&1
+check "upgrade-offer: a file swapped for a link after the question is kept while the others are removed" "[ -L $d/deny.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && [ ! -e $d/rust-toolchain.toml ]"
+check "upgrade-offer: the swapped file is reported as a symbolic link" "grep -qF 'kept deny.toml (Rust only, but it is a symbolic link)' $d/out.txt && grep -qF 'removed .github/workflows/ci.yml' $d/out.txt"
+d=$(new); base_install "$d"; setstack "$d" Go; age "$d" .claude/agents/developer.md "old dev"; git init -q "$d"; git -C "$d" config user.email t@t; git -C "$d" config user.name t; git -C "$d" config commit.gpgsign false; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm base
+n0=$(git -C "$d" rev-list --count HEAD); out=$(printf 'n\ny\n' | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$d" 2>&1)
+check "upgrade-offer: exactly one stdin line is read for the offer, the next reaches the commit question" "three_here $d && [ \$(git -C $d rev-list --count HEAD) -gt $n0 ] && git -C $d log -1 --format=%s | grep -q Upgrade"
+
+RS=$(new); printf '#!/bin/bash\nfor a in "$@"; do for r in rust-toolchain.toml deny.toml .github/workflows/ci.yml; do case "$a" in */"$r") b=$(echo "${a%%/$r}"/.harness-backup/*/"$r"); { [ -f "$b" ] && cmp -s "$a" "$b"; } || echo "$a" >> "$RMLOG";; esac; done; done\nexec /bin/rm "$@"\n' > "$RS/rm"; chmod +x "$RS/rm"
+RANDOM=20260112; answers=('y' 'yes' 'YES' ' Y ' 'n' 'no' '' 'maybe' 'y es' 'yess'); yesn=(1 1 1 1 0 0 0 0 0 0); files=(rust-toolchain.toml deny.toml .github/workflows/ci.yml)
+bad=0; viol=0; nyes=0; nno=0
+for ((n=0;n<30;n++)); do
+  gostack; ai=$((RANDOM % ${#answers[@]})); st=(); orig=()
+  for f in "${files[@]}"; do
+    cp "$d/$f" "$d/$f.orig"; orig+=("$d/$f.orig")
+    case $((RANDOM % 4)) in
+      0) st+=(unchanged);;
+      1) st+=(changed); echo "mine $RANDOM" > "$d/$f"; cp "$d/$f" "$d/$f.orig";;
+      2) st+=(link); rm "$d/$f"; ln -s /etc/hostname "$d/$f";;
+      3) st+=(missing); rm "$d/$f";;
+    esac
+  done
+  : > "$d/rmlog"
+  out=$(printf '%s\n' "${answers[$ai]}" | RMLOG="$d/rmlog" PATH="$RS:$PATH" env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" 2>&1); B=$(bk "$d")
+  [ -s "$d/rmlog" ] && viol=$((viol+1))
+  [ "${yesn[$ai]}" = 1 ] && nyes=$((nyes+1)) || nno=$((nno+1))
+  for i in 0 1 2; do
+    f="${files[$i]}"
+    if [ "${yesn[$ai]}" = 1 ] && [ "${st[$i]}" = unchanged ]; then
+      { [ ! -e "$d/$f" ] && [ ! -L "$d/$f" ] && cmp -s "${orig[$i]}" "$B/$f"; } || bad=$((bad+1))
+    else
+      case "${st[$i]}" in
+        link) [ -L "$d/$f" ] || bad=$((bad+1));;
+        missing) [ ! -e "$d/$f" ] && [ ! -L "$d/$f" ] || bad=$((bad+1));;
+        *) cmp -s "${orig[$i]}" "$d/$f" || bad=$((bad+1));;
+      esac
+    fi
+  done
+done
+check "upgrade-offer: property: no removal without a yes, a yes removes exactly the unchanged files, changed and link files stay, each removed file is byte-equal in the backup (30 seeded cases)" "[ $bad -eq 0 ] && [ $nyes -gt 5 ] && [ $nno -gt 5 ]"
+check "upgrade-offer: property: a removal happens only after its backup copy exists and equals it (30 seeded cases)" "[ $viol -eq 0 ]"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
