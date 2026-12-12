@@ -268,8 +268,8 @@ up_plan() {
 # In a git repo, refuses while a file the upgrade would replace or merge has uncommitted changes (CLAUDE.md only when it will
 # change), or the recorded base is not committed as it is. Untracked files do not block: they are backed up. If git itself cannot answer, it refuses.
 up_dirty() {
-  local out all
-  if [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+  local out
+  if ! in_work_tree; then
     [ ! -e "$TARGET/.git" ] || { echo "Could not read the git status of this project (it has a .git but git cannot use it). Fix that or move .git away, then run --upgrade again. Nothing was changed." >&2; exit 1; }
     return 0
   fi
@@ -523,7 +523,7 @@ up_backup() {
 # link. Returns 0 when git ignores the pattern after this, 1 when it could not be done (not a repo, a link, no write access).
 git_exclude() {
   local ex
-  [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || return 1
+  in_work_tree || return 1
   ex="$(g rev-parse --git-path info/exclude 2>/dev/null)" || return 1
   case "$ex" in /*) ;; *) ex="$TARGET/$ex" ;; esac
   if [ -L "$ex" ]; then echo "  $ex is a symbolic link, so $1 was not added to it."; return 1; fi
@@ -750,7 +750,7 @@ is_upgraded() { local q; [ "$upgrade" = 1 ] && case "$1" in .claude/harness-base
 msg_head="Add BC Guides harness"; noun=new
 [ "$upgrade" = 0 ] || { msg_head="Upgrade BC Guides harness"; noun=changed; }
 committed=0; commit_msg=""; any_commit=0
-if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
+if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && in_work_tree; then
   files=()
   for p in "${written[@]}"; do
     case "$p" in *$'\n'*) echo "  not committing a file whose name has a line break (commit it by hand)"; continue ;; esac

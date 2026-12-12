@@ -698,6 +698,8 @@ d=$(new); base_install "$d"; setstack "$d" Go; echo old > "$d/rust-toolchain.tom
 out=$(up "$d" --no-commit)
 check "upgrade-class: a tracked unchanged file with uncommitted changes is kept, named, and the upgrade finishes" "printf '%s' \"\$out\" | grep -qF 'kept rust-toolchain.toml (Rust only, uncommitted changes)' && printf '%s' \"\$out\" | grep -q 'Upgrade:\|Already up to date'"
 FB=$(new); printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != status ] || exit 1; done\nexec %s "$@"\n' "$(command -v git)" > "$FB/git"; chmod +x "$FB/git"
+git -C "$d" commit -qm clean -- rust-toolchain.toml; out=$(up "$d" --no-commit)
+check "upgrade-class: with a clean tree and a working git the unchanged file is skipped, not kept" "printf '%s' \"\$out\" | grep -qF 'skipped rust-toolchain.toml (Rust only)'"
 out=$(PATH="$FB:$PATH" up "$d" --no-commit)
 check "upgrade-class: a git status failure keeps an unchanged file as uncommitted" "printf '%s' \"\$out\" | grep -qF 'kept rust-toolchain.toml (Rust only, uncommitted changes)'"
 d=$(new); old_install "$d"; nostack "$d"; echo "old ci" > "$d/.github/workflows/ci.yml"; echo "my deny" > "$d/deny.toml"; out=$(up "$d")
