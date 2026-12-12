@@ -243,13 +243,16 @@ hostile_head() {
   mkaudit; fake_result ""
   printf '#!/usr/bin/env bash\n[ ! -f rust-toolchain.toml ] || { echo "bad toolchain file" >&2; exit 1; }\necho "stable-x86_64 (default)"\n' > "$AB/rustup"; chmod +x "$AB/rustup"
   mkdir -p "$AP/.claude" "$AP/sub/.claude"
-  local f; for f in .claude/a.md .mcp.json CLAUDE.md CLAUDE.local.md sub/.claude/b.md sub/CLAUDE.md sub/CLAUDE.local.md sub/.mcp.json keep.txt hid.txt; do echo x > "$AP/$f"; done
+  mkdir -p "$AP/.CLAUDE" "$AP/sub/.Claude"
+  local f; for f in .claude/a.md .mcp.json CLAUDE.md CLAUDE.local.md sub/.claude/b.md sub/CLAUDE.md sub/CLAUDE.local.md sub/.mcp.json keep.txt hid.txt Claude.md .CLAUDE/c.md sub/Claude.MD sub/.Claude/d.md .gitignore .ignore .rgignore sub/.gitignore sub/.ignore sub/.rgignore; do echo x > "$AP/$f"; done
   echo "hid.txt export-ignore" > "$AP/.gitattributes"; ln -s /etc/passwd "$AP/lnk"; echo '[toolchain] channel = bad' > "$AP/rust-toolchain.toml"
   pg add -A; pg commit -q -m hostile; PH2=$(pg rev-parse HEAD)
 }
 hostile_head
 check "audit export: a head full of instruction files audits fine" rc_is 0 au --range "$PB..$PH2"
 check "audit export: no .claude, .mcp.json, CLAUDE.md or CLAUDE.local.md at any depth" bash -c '! grep -qE "^(\.claude|\.mcp\.json|CLAUDE\.md|CLAUDE\.local\.md)$" "$1"' _ "$W/alist"
+check "audit export: instruction names in any letter case are removed too" bash -c '! grep -qiE "^(\.claude|claude\.md|claude\.local\.md|\.mcp\.json)$" "$1"' _ "$W/alist"
+check "audit export: .gitignore, .ignore and .rgignore are removed at every depth" bash -c '! grep -qE "^\.(git|rg)?ignore$" "$1"' _ "$W/alist"
 check "audit export: ordinary files stay, and export-ignore in the head is not honoured" bash -c 'grep -qx keep.txt "$1" && grep -qx hid.txt "$1"' _ "$W/alist"
 check "audit export: symbolic links are not exported" bash -c '! grep -qx lnk "$1"' _ "$W/alist"
 check "audit: the allow rules are scoped to Read, Grep and Glob in the export and ~ is denied" jq -e '(.permissions.allow | length == 3 and all(test("^(Read|Grep|Glob)\\(//.*/head/\\*\\*\\)$"))) and (.permissions.deny | index("Read(~/**)"))' "$W/asettings"
@@ -258,6 +261,7 @@ check "audit: a broken rust-toolchain.toml in the head cannot stop the audit" te
 check "audit: the prompt ends the diff with a random marker it names" bash -c 'grep -qE "^=== END DIFF [0-9a-f]{32} ===$" "$1" && grep -qE "[0-9a-f]{32}" "$1"' _ "$W/aargs"
 check "audit: a small diff is not cut" test "$(mt diff_truncated)" = no -a "$(mt diff_bytes)" -gt 0
 check "audit: the prompt lists the changed files" prompt_has "$(printf 'A\tkeep.txt')"
+check "audit: the changed-file list sits inside the marked data region" bash -c 'awk "/^=== DIFF [0-9a-f]{32} /{i=1} /^=== END DIFF/{i=0} i && /^A\tkeep.txt/{f=1} END{exit !f}" "$1"' _ "$W/aargs"
 
 dup_env_stub() {
   printf 'import os\nopen(%s,"w").write("\\n".join(k+"="+v for k,v in os.environ.items() if k.startswith("GIT_")))\nprint("DUP-BLOCKS: 0")\n' "'$W/dupenv'" > "$AF/template/.github/scripts/check-duplicates.py"
@@ -279,11 +283,29 @@ check "audit status: a failing claude environment exits 5" rc_is 5 au --range "$
 check "audit status: ...and the status row says why" test "$(mt auditor_status)" = env-error
 rm -f "$AB/rustup"
 
+mkaudit; fake_result ""; printf '#!/usr/bin/env bash\nexit 1\n' > "$AB/find"; chmod +x "$AB/find"
+check "audit export: a failing delete step fails the export, exit 5" rc_is 5 au --range "$PB..$PH"
+check "audit export: ...status export-error" test "$(mt auditor_status)" = export-error
+rm -f "$AB/find"
+
 mkaudit; echo 30 > "$W/fake.sleep"
 au_to() { AUDIT_TIMEOUT_SECS=1 au "$@"; }
 check "audit timeout: a slow claude is stopped and exits 5" rc_is 5 au_to --range "$PB..$PH"
 check "audit timeout: ...the status says timeout" test "$(mt auditor_status)" = timeout
 rm -f "$W/fake.sleep"
+
+mkaudit; echo 30 > "$W/fake.sleep"
+au_kill() { printf '#!/usr/bin/env bash\ntrap "" TERM\nexec sleep 30\n' > "$AB/claude"; AUDIT_TIMEOUT_SECS=1 au "$@"; }
+check "audit timeout: a claude that ignores TERM and is killed (137) is still a timeout" rc_is 5 au_kill --range "$PB..$PH"
+check "audit timeout: ...status timeout after the KILL" test "$(mt auditor_status)" = timeout
+rm -f "$W/fake.sleep"
+
+mkaudit; fake_result ""; mkdir -p "$W/home/tmp"
+au_home() { ( cd "$W" && HOME="$W/home" TMPDIR="$W/home/tmp" PATH="$AB:$PATH" bash "$AF/capabilities/benchmark/audit.sh" --run-dir "$AR" --project "$AP" --baseline "$ABASE" --max-budget-usd 1.5 "$@" ); }
+rm -f "$W/aargs"
+check "audit tmp: a temp folder under HOME is refused with exit 5" rc_is 5 au_home --range "$PB..$PH"
+check "audit tmp: ...the status says so and claude never ran" test "$(mt auditor_status)" = tmp-under-home -a ! -e "$W/aargs"
+check "audit tmp: a temp folder outside HOME still audits" bash -c 'cd "$1" && HOME="$2" TMPDIR="$3" PATH="$4:$PATH" bash "$5" --run-dir "$6" --project "$7" --baseline "$8" --max-budget-usd 1.5 --range "$9" >/dev/null 2>&1' _ "$W" "$W/home" "$W" "$AB" "$AF/capabilities/benchmark/audit.sh" "$AR" "$AP" "$ABASE" "$PB..$PH"
 
 audit_prop() {
   local seed="$1" n i k out="" line pool

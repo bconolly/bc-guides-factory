@@ -192,7 +192,7 @@ err_file=$(mktemp) || refuse "cannot create a temp file"
 
 outcome="INTERRUPTED"; detail="claude was started and the runner did not finish"; code=6
 set -m
-claude_invoke "$project" "$prompt" "$EFFECTIVE" --max-turns "$turns" --max-budget-usd "$budget" --output-format json </dev/null >"$out_file" 2>"$err_file" &
+claude_invoke "$project" "$prompt" "$EFFECTIVE" "" --max-turns "$turns" --max-budget-usd "$budget" --output-format json </dev/null >"$out_file" 2>"$err_file" &
 cpid=$!
 ( sleep "$timeout_secs"; touch "$rdir/.timeout"; kill -TERM -- "-$cpid" 2>/dev/null; sleep 3; kill -KILL -- "-$cpid" 2>/dev/null ) >/dev/null 2>&1 &
 wd=$!
