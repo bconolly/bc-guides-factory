@@ -420,7 +420,7 @@ $d = NewDir; Install $d @{ Stack = 'Python'; NoCommit = $true }; Remove-Item "$d
 Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^## Project\r?$', "## Project`n``````n- Stack: Node`n``````")
 New-Item -ItemType Directory "$d/.github/workflows" -Force | Out-Null; Put "$d/.github/workflows/ci.yml" "old ci`n"; Put "$d/.claude/agents/developer.md" "stale`n"
 $r = Up $d
-Check 'stack: a recorded Python stack keeps ci.yml, and a fenced Stack line is ignored' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ($r.Out -cmatch 'skipped \.github/workflows/ci\.yml \(Rust only\)'))
+Check 'stack: a recorded Python stack keeps ci.yml, and a fenced Stack line is ignored' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ($r.Out -cmatch 'kept \.github/workflows/ci\.yml \(Rust only, but you changed it\)'))
 $d = NewDir; OldInstall $d; Put "$d/package.json" '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; Up $d | Out-Null
 Check 'stack: a recorded Rust stack wins over a package.json at the root' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
 $d = NewDir; OldInstall $d; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*\r?\n', ''); Put "$d/package.json" '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
@@ -430,13 +430,44 @@ Check 'stack: a Rust + TypeScript install records ci.yml in the manifest' ((Txt 
 Age $d .github/workflows/ci.yml 'old ci'; $r = Up $d
 Check "stack: 'Rust + TypeScript (Workers)' upgrades ci.yml" (((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml")) -and ($r.Out -cnotmatch 'Rust only'))
 $d = NewDir; OldInstall $d; SetStack $d 'Go'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
-Check 'stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ($r.Out -cmatch 'skipped \.github/workflows/ci\.yml \(Rust only\)'))
-$d = NewDir; BaseInstall $d; SetStack $d 'Go'; Age $d .github/workflows/ci.yml 'old ci'; Up $d | Out-Null
-Check 'stack: ci.yml in the manifest means it is upgraded whatever the Stack line says' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+Check 'stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ($r.Out -cmatch 'kept \.github/workflows/ci\.yml \(Rust only, but you changed it\)'))
+function NoStack($d) { Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*\r?\n', ''); Put "$d/package.json" '{}' }
+$d = NewDir; BaseInstall $d; NoStack $d; Age $d .github/workflows/ci.yml 'old ci'; Up $d | Out-Null
+Check 'stack: with no Stack line, ci.yml in the manifest means it is upgraded' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$d = NewDir; OldInstall $d; NoStack $d; Put "$d/.github/workflows/ci.yml" "run: cargo test`n"; Up $d | Out-Null
+Check 'stack: with no Stack line, a ci.yml that runs cargo is the Rust one, so it is upgraded' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$CiKept = 'kept \.github/workflows/ci\.yml \(Rust only, but you changed it\)'
+$CiLink = 'kept \.github/workflows/ci\.yml \(Rust only, but it is a symbolic link\)'
+$d = NewDir; BaseInstall $d; SetStack $d 'Go'; Age $d .github/workflows/ci.yml 'old ci'; Put "$d/.github/workflows/ci.yml" "my ci`n"; $r = Up $d
+Check 'upgrade-class: a Go stack whose base records ci.yml is not Rust, so the changed ci.yml is kept and named' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'my ci') -and ($r.Out -cmatch $CiKept))
 $d = NewDir; OldInstall $d; SetStack $d 'Go'; Put "$d/.github/workflows/ci.yml" "run: cargo test`n"; Up $d | Out-Null
-Check 'stack: a ci.yml that runs cargo is the Rust one, so it is upgraded' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+Check 'upgrade-class: a Go stack beats a ci.yml that runs cargo' ((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'run: cargo test')
+$d = NewDir; BaseInstall $d; SetStack $d 'Go'; Put "$d/deny.toml" "my deny`n"; $r = Up $d
+Check 'upgrade-class: a changed deny.toml is kept, named and untouched' (((Txt "$d/deny.toml").Trim() -ceq 'my deny') -and ($r.Out -cmatch 'kept deny\.toml \(Rust only, but you changed it\)'))
+if ($canLink) {
+  $d = NewDir; BaseInstall $d; SetStack $d 'Go'; Remove-Item "$d/.github/workflows/ci.yml"; New-Item -ItemType SymbolicLink -Path "$d/.github/workflows/ci.yml" -Target "$d/deny.toml" | Out-Null; $r = Up $d
+  Check 'upgrade-class: a link at ci.yml is kept and reported' ((IsLinkT "$d/.github/workflows/ci.yml") -and ($r.Out -cmatch $CiLink))
+  $d = NewDir; BaseInstall $d; SetStack $d 'Go'; Move-Item "$d/.github/workflows" "$d/wf-real"; New-Item -ItemType SymbolicLink -Path "$d/.github/workflows" -Target "$d/wf-real" | Out-Null; $r = Up $d
+  Check 'upgrade-class: a symlinked parent folder keeps ci.yml as a link, never read through' ((IsLinkT "$d/.github/workflows") -and ($r.Out -cmatch $CiLink))
+} else { 'skip upgrade-class link checks (cannot create a symbolic link here)' }
+$d = NewDir; OldInstall $d; NoStack $d; Put "$d/.github/workflows/ci.yml" "old ci`n"; Put "$d/deny.toml" "my deny`n"; $r = Up $d
+Check 'upgrade-class: with no Stack line there is no classification and no offer' (($r.Out -cmatch 'skipped deny\.toml \(Rust only\)') -and ($r.Out -cnotmatch 'kept [^\n]*Rust only') -and ((Txt "$d/deny.toml").Trim() -ceq 'my deny'))
+if (Get-Command git -ErrorAction SilentlyContinue) {
+  $d = NewDir; BaseInstall $d; SetStack $d 'Go'; Put "$d/rust-toolchain.toml" "old`n"
+  G $d @('init', '-q') | Out-Null; G $d @('config', 'commit.gpgsign', 'false') | Out-Null; G $d @('add', '-A') | Out-Null; G $d @('commit', '-qm', 'base') | Out-Null
+  Copy-Item "$TmplDir/rust-toolchain.toml" "$d/rust-toolchain.toml" -Force; $r = Up $d @{ NoCommit = $true }
+  Check 'upgrade-class: a tracked unchanged file with uncommitted changes is kept, named, and the upgrade finishes' (($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, uncommitted changes\)') -and ($r.Out -cmatch 'Upgrade:|Already up to date'))
+  $fb = NewDir; $realGit = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+  if ($IsWindows -or ($env:OS -eq 'Windows_NT')) { Put "$fb/git.cmd" "@echo off`r`nfor %%a in (%*) do if /i %%a==status exit /b 1`r`n`"$realGit`" %*`r`n" }
+  else { Put "$fb/git" "#!/bin/sh`nfor a in `"`$@`"; do [ `"`$a`" != status ] || exit 1; done`nexec '$realGit' `"`$@`"`n"; chmod +x "$fb/git" }
+  G $d @('commit', '-qm', 'clean', '--', 'rust-toolchain.toml') | Out-Null; $r = Up $d @{ NoCommit = $true }
+  Check 'upgrade-class: with a clean tree and a working git the unchanged file is skipped, not kept' ($r.Out -cmatch 'skipped rust-toolchain\.toml \(Rust only\)')
+  $oldPath = $env:PATH; $env:PATH = "$fb$([IO.Path]::PathSeparator)$oldPath"
+  try { $r = Up $d @{ NoCommit = $true } } finally { $env:PATH = $oldPath }
+  Check 'upgrade-class: a git status failure keeps an unchanged file as uncommitted' ($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, uncommitted changes\)')
+} else { 'skip upgrade-class git checks (git not found)' }
 $d = NewDir; OldInstall $d; SetStack $d 'Trustless Go'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
-Check 'stack: a word that merely contains rust (Trustless) is not Rust' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ($r.Out -cmatch 'skipped \.github/workflows/ci\.yml \(Rust only\)'))
+Check 'stack: a word that merely contains rust (Trustless) is not Rust' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ($r.Out -cmatch 'kept \.github/workflows/ci\.yml \(Rust only, but you changed it\)'))
 $d = NewDir; OldInstall $d; SetStack $d 'rust/Workers'; Put "$d/.github/workflows/ci.yml" "old ci`n"; Up $d | Out-Null
 Check 'stack: rust as a word (lower case, next to a slash) is Rust' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
 $d = NewDir; BaseInstall $d; SetStack $d ('Go' + [char]27 + '[31mred'); $r = Up $d
@@ -873,6 +904,29 @@ for ($n = 0; $n -lt 12; $n++) {
   if ((RoCount $d) -ne $(if (Oracle $s) { 3 } else { 0 })) { $bad++ }
 }
 Check 'rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks' ($bad -eq 0)
+foreach ($fn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Get-RustOnlyClass', 'Exists', 'IsLink', 'ParentIsLink', 'Get-MfHash', 'IsPlain', 'Get-Sha', 'Get-BytesSha' }, $true)) { . ([scriptblock]::Create($fn.Extent.Text)) }
+$ord = [StringComparison]::Ordinal; $latin1 = [Text.Encoding]::GetEncoding(28591); $baseRel = '.claude/harness-base'; $basePresent = $true
+$Target = NewDir; $Src = NewDir; New-Item -ItemType Directory "$Target/$baseRel" | Out-Null
+$rng = New-Object System.Random 20260102
+function RoCls { $script:mf = $null; Get-RustOnlyClass 'f' }
+function Rnd { $b = New-Object byte[] ($rng.Next(1, 41)); $rng.NextBytes($b); $b }
+$bad = 0; $nun = 0; $nch = 0
+for ($n = 0; $n -lt 60; $n++) {
+  $t = Rnd; [IO.File]::WriteAllBytes("$Src/f", $t); [IO.File]::WriteAllBytes("$Target/f", $t)
+  Put "$Target/$baseRel/manifest.sha256" ((Sha "$Src/f") + "  f`n")
+  if ((RoCls) -ne 'unchanged') { $bad++ }
+  switch ($rng.Next(3)) {
+    0 { [IO.File]::WriteAllBytes("$Target/f", [byte[]]($t + [byte]120)) }
+    1 { [IO.File]::WriteAllBytes("$Src/f", [Text.Encoding]::ASCII.GetBytes('new template')); if ((RoCls) -ne 'unchanged') { $bad++ }; [IO.File]::WriteAllBytes("$Target/f", [byte[]]($t + [byte]121)) }
+    2 { $u = [byte[]]$t.Clone(); $i = $rng.Next($u.Length); $u[$i] = [byte](($u[$i] + 1) % 256); [IO.File]::WriteAllBytes("$Target/f", $u) }
+  }
+  if ((RoCls) -ceq 'changed') { $nch++ } else { $bad++ }
+  Put "$Target/$baseRel/manifest.sha256" ((Sha "$Target/f") + "  f`n")
+  if ((RoCls) -ceq 'unchanged') { $nun++ } else { $bad++ }
+  if ($canLink) { Remove-Item "$Target/f"; New-Item -ItemType SymbolicLink -Path "$Target/f" -Target "$Src/f" | Out-Null; if ((RoCls) -ne 'link') { $bad++ } }
+  Remove-Item "$Target/f" -Force
+}
+Check "upgrade-class: property: unchanged only on the template's or the base's hash, any one-byte change is changed, a link is never read (60 seeded cases)" (($bad -eq 0) -and ($nch -eq 60) -and ($nun -eq 60))
 $v7 = 'QuestionQuestion', 'QuestionQuestionEquals', 'QuestionMark', 'QuestionDot', 'QuestionLBracket', 'AndAnd', 'OrOr'
 Check 'rust-only: the installer uses no newer-shell-only syntax' (@($tokens | Where-Object { $v7 -contains $_.Kind.ToString() }).Count -eq 0)
 

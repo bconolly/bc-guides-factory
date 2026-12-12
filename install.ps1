@@ -47,6 +47,18 @@ function Invoke-Git([string[]]$GitArgs) {
   $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   try { $o = & $gitExe -C $Target -c core.fsmonitor=false -c core.quotepath=off @GitArgs 2>&1; $script:gitExit = $LASTEXITCODE; $o } finally { $ErrorActionPreference = $old }
 }
+function Test-InWorkTree {
+  if (-not $gitExe) { return $false }
+  $rp = Invoke-Git @('rev-parse', '--is-inside-work-tree')
+  ($script:gitExit -eq 0) -and ("$rp".Trim() -eq 'true')
+}
+# Sets $script:tcOut to the git status lines for the paths, minus untracked ones. False, with git's own message in tcOut, when git cannot answer.
+function Get-TrackedChanges([string[]]$paths) {
+  $st = @(Invoke-Git (@('status', '--porcelain', '--') + (Lit $paths)) | ForEach-Object { "$_" })
+  if ($script:gitExit -ne 0) { $script:tcOut = $st; return $false }
+  $script:tcOut = @($st | Where-Object { $_ -and -not $_.StartsWith('?? ', $ord) })
+  $true
+}
 # --- Base record: .claude/harness-base/ holds a copy of the template CLAUDE.md and a manifest (sha256, two spaces, path) of the
 # replace-set files as the installer last wrote them. -Upgrade uses it to tell the owner's edits from old template text.
 $baseRel = '.claude/harness-base'
@@ -204,6 +216,7 @@ if (Has 'wrangler.toml') { $found += 'wrangler.toml' }
 if (Has '.github/workflows') { $found += 'CI' }
 function Test-RustStack([string]$s) { [regex]::IsMatch($s, '(?<![A-Za-z0-9_])rust(?![A-Za-z0-9_])', [Text.RegularExpressions.RegexOptions]::IgnoreCase) }
 function Test-RustOnly([string]$rel) { ($rel -ceq 'rust-toolchain.toml') -or ($rel -ceq 'deny.toml') -or ($rel -ceq '.github/workflows/ci.yml') }
+function Write-RustSkip([string]$rel) { Write-Host "  skipped $rel (Rust only)" }
 function Get-RecordedStack {
   $sec = Get-ProjectSection $claude
   if ($null -eq $sec) { return '' }
@@ -212,13 +225,13 @@ function Get-RecordedStack {
 }
 function Test-KeepingAnswers { $setupDone -and -not $Reconfigure }
 # An upgrade, or a plain re-run of a set-up project, trusts the "- Stack:" line the owner confirmed over file detection.
-$stackSrc = ''
+$stackSrc = ''; $stackRecorded = $false
 function Resolve-Stack {
   if (-not ($Upgrade -or (Test-KeepingAnswers))) { return }
   $rec = Get-RecordedStack
   if (-not $rec) { return }
   $script:stack = Show $rec; if ([string]::Equals($script:stack.ToLowerInvariant(), 'rust', $ord)) { $script:stack = 'Rust' }
-  $script:stackSrc = ' (from the Project section of CLAUDE.md)'
+  $script:stackSrc = ' (from the Project section of CLAUDE.md)'; $script:stackRecorded = $true
 }
 Resolve-Stack
 Write-Host "Looking at $Target"
@@ -461,16 +474,44 @@ function Write-UpClaude {
 }
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
 $rep = New-Object System.Collections.Generic.List[string]; $add = New-Object System.Collections.Generic.List[string]
+$rmOffer = New-Object System.Collections.Generic.List[string]; $rustKept = New-Object System.Collections.Generic.List[string]
 $keepEd = New-Object System.Collections.Generic.List[string]; $leftOut = New-Object System.Collections.Generic.List[string]
 $upg = New-Object System.Collections.Generic.List[string]; $repDone = New-Object System.Collections.Generic.List[string]; $addDone = New-Object System.Collections.Generic.List[string]
 $unchanged = 0; $backup = ''; $backupIgnored = $false; $basePresent = $false; $upChanged = $false; $denyExtra = @()
-# True for a Rust project: the recorded Stack mentions Rust, the base recorded ci.yml, or the project's own ci.yml runs cargo.
+# True for a Rust project. A recorded Stack line decides alone; only without one do the base's ci.yml and a ci.yml that runs cargo count.
 function Test-StackRust {
-  # Word match, so "Trustless" is not Rust. The small remaining risk: a stack like "Node (no Rust)" still counts as Rust.
   if (Test-RustStack $stack) { return $true }
+  if ($script:stackRecorded) { return $false }
   if ($basePresent -and (Get-MfHash '.github/workflows/ci.yml')) { return $true }
   $ci = Join-Path $Target '.github/workflows/ci.yml'
   [bool]((IsPlain $ci) -and (Select-String -LiteralPath $ci -Pattern 'cargo' -SimpleMatch -CaseSensitive -Quiet))
+}
+function Get-RustOnlyClass([string]$rel) {
+  $f = Join-Path $Target $rel
+  if ((IsLink $f) -or (ParentIsLink $rel)) { return 'link' }
+  if (-not (Exists $f)) { return 'missing' }
+  if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return 'changed' }
+  $mine = $latin1.GetString([IO.File]::ReadAllBytes($f))
+  if ([string]::Equals($mine, $latin1.GetString([IO.File]::ReadAllBytes((Join-Path $Src $rel))), $ord)) { return 'unchanged' }
+  $bh = if ($basePresent) { Get-MfHash $rel } else { '' }
+  if ($bh -and ((Get-Sha $f) -ceq $bh)) { 'unchanged' } else { 'changed' }
+}
+function Test-RustUncommitted([string]$rel) {
+  if (-not (Test-InWorkTree)) { return $false }
+  if (-not (Get-TrackedChanges @($rel))) { return $true }
+  $script:tcOut.Count -gt 0
+}
+function Invoke-UpRustOnly([string]$rel) {
+  if (-not $script:stackRecorded) { Write-RustSkip $rel; return }
+  $why = ''
+  switch (Get-RustOnlyClass $rel) {
+    'missing' { Write-RustSkip $rel; return }
+    'changed' { $why = 'but you changed it' }
+    'link' { $why = 'but it is a symbolic link' }
+    default { if (Test-RustUncommitted $rel) { $why = 'uncommitted changes' } else { $script:rmOffer.Add($rel) } }
+  }
+  if (-not $why) { Write-RustSkip $rel; return }
+  $script:rustKept.Add($rel); Write-Host "  kept $rel (Rust only, $why)"
 }
 # The first folder on the way to $rel that is really a regular file (a write there could never work), or ''.
 function Get-ParentFile([string]$rel) {
@@ -488,7 +529,7 @@ function Get-UpPlan {
   $rust = Test-StackRust
   foreach ($rel in $tmplRel) {
     $from = Join-Path $Src $rel; $dest = Join-Path $Target $rel
-    if ((-not $rust) -and (Test-RustOnly $rel)) { Write-Host "  skipped $rel (Rust only)"; continue }
+    if ((-not $rust) -and (Test-RustOnly $rel)) { Invoke-UpRustOnly $rel; continue }
     if ($rel -ceq 'CLAUDE.md') { continue }
     if (ParentIsLink $rel) { Write-Host "  skipped $rel (a parent folder is a symbolic link)"; $script:unchanged++; continue }
     if (IsLink $dest) { Write-Host "  skipped $rel (is a symbolic link)"; $script:unchanged++; continue }
@@ -511,9 +552,7 @@ function Get-UpPlan {
 # In a git repo, adds the pattern to .git/info/exclude (not the owner's .gitignore) unless it is there. Never writes through a
 # link. True when git ignores the pattern after this, false when it could not be done (not a repo, a link, no write access).
 function Add-GitExclude([string]$pat) {
-  if (-not $gitExe) { return $false }
-  $r = Invoke-Git @('rev-parse', '--is-inside-work-tree')
-  if (($script:gitExit -ne 0) -or ("$r".Trim() -ne 'true')) { return $false }
+  if (-not (Test-InWorkTree)) { return $false }
   $ex = ("$(Invoke-Git @('rev-parse', '--git-path', 'info/exclude'))").Trim()
   if (($script:gitExit -ne 0) -or (-not $ex)) { return $false }
   if (-not [IO.Path]::IsPathRooted($ex)) { $ex = Join-Path $Target $ex }
@@ -608,9 +647,7 @@ function Get-DiffCount([string]$pa, [string]$pb) {
 # In a git repo, refuses while a file the upgrade would replace or merge has uncommitted changes (CLAUDE.md only when it will change),
 # or the recorded base is not committed as it is. Untracked files do not block: they are backed up. If git itself cannot answer, it refuses.
 function Test-UpDirty {
-  $inRepo = $false
-  if ($gitExe) { $rp = Invoke-Git @('rev-parse', '--is-inside-work-tree'); $inRepo = ($script:gitExit -eq 0) -and ("$rp".Trim() -eq 'true') }
-  if (-not $inRepo) {
+  if (-not (Test-InWorkTree)) {
     if (Exists (Join-Path $Target '.git')) { throw 'Could not read the git status of this project (it has a .git but git cannot use it). Fix that or move .git away, then run -Upgrade again. Nothing was changed.' }
     return
   }
@@ -635,9 +672,8 @@ function Test-UpDirty {
   }
   $paths = @($rep); if ($claudeNew) { $paths += 'CLAUDE.md' }
   if ($paths.Count -eq 0) { return }   # no paths would mean the whole tree
-  $st = @(Invoke-Git (@('status', '--porcelain', '--') + (Lit $paths)) | ForEach-Object { "$_" })
-  if ($script:gitExit -ne 0) { throw "Could not read the git status. Nothing was changed. Git said: $(StripCtl ($st -join ' '))" }
-  $dirty = @($st | Where-Object { $_ -and -not $_.StartsWith('?? ', $ord) })
+  if (-not (Get-TrackedChanges $paths)) { throw "Could not read the git status. Nothing was changed. Git said: $(StripCtl ($script:tcOut -join ' '))" }
+  $dirty = $script:tcOut
   if ($dirty.Count -gt 0) { throw ("These files have uncommitted changes and the upgrade would change them. Commit or stash them first, then run -Upgrade again. Nothing was changed:`n" + ((@($dirty | ForEach-Object { StripCtl $_ })) -join "`n")) }
 }
 # Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
@@ -782,7 +818,7 @@ $rustStack = Test-RustStack $stack
 Get-ChildItem -LiteralPath $Src -Recurse -File -Force | ForEach-Object {
   $rel = $_.FullName.Substring($Src.Length).TrimStart('\', '/') -replace '\\', '/'
   if ((-not $rustStack) -and (Test-RustOnly $rel)) {
-    Write-Host "  skipped $rel (Rust only)"; return
+    Write-RustSkip $rel; return
   }
   $dest = Join-Path $Target $rel
   if ($rel -eq 'CLAUDE.md' -and (Exists $dest) -and $setupDone) {
@@ -898,10 +934,7 @@ function Get-Group([string]$p) {
   else { 5 }
 }
 $committed = $false; $commitMsg = ''; $inGit = $false; $anyCommit = 0
-if ((-not $NoCommit) -and $written.Count -gt 0 -and $gitExe) {
-  $r = Invoke-Git @('rev-parse', '--is-inside-work-tree')
-  $inGit = ($script:gitExit -eq 0) -and ("$r".Trim() -eq 'true')
-}
+if ((-not $NoCommit) -and $written.Count -gt 0) { $inGit = Test-InWorkTree }
 if ($inGit) {
   $files = @()
   foreach ($p in $written) {
