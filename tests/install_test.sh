@@ -921,6 +921,9 @@ for ((n=0;n<60;n++)); do
   head -c $((RANDOM % 40 + 1)) /dev/urandom | od -An -tx1 | tr -d ' \n' > "$SRC/f"; cp "$SRC/f" "$TARGET/f"
   printf '%s  f\n' "$(hash_of "$SRC/f")" > "$TARGET/$base_rel/manifest.sha256"
   [ "$(rust_only_class f)" = unchanged ] || bad=$((bad+1))
+  printf '%s  f\n' "$(printf '%064d' "$n")" > "$TARGET/$base_rel/manifest.sha256"
+  [ "$(rust_only_class f)" = unchanged ] || bad=$((bad+1))
+  printf '%s  f\n' "$(hash_of "$SRC/f")" > "$TARGET/$base_rel/manifest.sha256"
   case $((RANDOM % 3)) in
     0) printf 'x' >> "$TARGET/f";;
     1) echo "new template" > "$SRC/f"; [ "$(rust_only_class f)" = unchanged ] || bad=$((bad+1)); printf 'y' >> "$TARGET/f";;

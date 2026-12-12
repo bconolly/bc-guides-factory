@@ -491,10 +491,10 @@ function Get-RustOnlyClass([string]$rel) {
   if ((IsLink $f) -or (ParentIsLink $rel)) { return 'link' }
   if (-not (Exists $f)) { return 'missing' }
   if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return 'changed' }
-  $mine = $latin1.GetString([IO.File]::ReadAllBytes($f))
-  if ([string]::Equals($mine, $latin1.GetString([IO.File]::ReadAllBytes((Join-Path $Src $rel))), $ord)) { return 'unchanged' }
+  $h = Get-Sha $f
+  if ($h -ceq (Get-Sha (Join-Path $Src $rel))) { return 'unchanged' }
   $bh = if ($basePresent) { Get-MfHash $rel } else { '' }
-  if ($bh -and ((Get-Sha $f) -ceq $bh)) { 'unchanged' } else { 'changed' }
+  if ($bh -and ($h -ceq $bh)) { 'unchanged' } else { 'changed' }
 }
 function Test-RustUncommitted([string]$rel) {
   if (-not (Test-InWorkTree)) { return $false }
