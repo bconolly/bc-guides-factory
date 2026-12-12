@@ -36,7 +36,7 @@ class GitError(Exception):
 
 
 def git(*args):
-    proc = subprocess.run(["git", "-c", "core.quotepath=off", *args], capture_output=True)
+    proc = subprocess.run(["git", "--literal-pathspecs", "-c", "core.quotepath=off", *args], capture_output=True)
     if proc.returncode != 0:
         raise GitError(proc.stderr.decode("utf-8", "replace").strip() or "git failed")
     return proc.stdout
@@ -115,7 +115,7 @@ def head_tree(head):
 def added_lines(base, head, path):
     """Return the set of line numbers at head that the diff adds to path."""
     patch = git("diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
-                base, head, "--", ":(literal)" + path).decode("utf-8", "replace")
+                base, head, "--", path).decode("utf-8", "replace")
     added = set()
     for line in patch.splitlines():
         m = HUNK.match(line)

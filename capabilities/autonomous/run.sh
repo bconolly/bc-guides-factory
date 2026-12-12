@@ -19,8 +19,9 @@ FACTORY_OWNERS="$HERE/../../template/.claude/skills/plan-approval/check-owners.s
 RULES="$HERE/unattended.md"
 SETTINGS="$HERE/settings.unattended.json"
 source "$HERE/../_lib/claude-run.sh"
+source "$HERE/../_lib/spend.sh"
 
-CEILING_USD=5      # US$. Under A$10 whenever one A$ buys more than US$0.50. The first run is capped here.
+CEILING_USD="$SPEND_RUN_CAP_USD"      # US$. Under A$10 whenever one A$ buys more than US$0.50. The first run is capped here.
 MAX_TURNS_LIMIT=200
 TIMEOUT_LIMIT=14400
 project=""; slice=""; budget=""; turns=60; timeout_secs=3600
@@ -106,8 +107,6 @@ mkdir -p "$rdir" 2>/dev/null || { rdir=""; echo "refused: cannot create the repo
 [ -d "$project" ] || refuse "--project must be a directory"
 project=$(cd "$project" && pwd -P)
 
-num() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]; }
-int() { [[ "$1" =~ ^[0-9]+$ ]]; }
 command -v claude >/dev/null 2>&1 || refuse "claude is not installed"
 command -v jq >/dev/null 2>&1 || refuse "jq is not installed (the plan gate needs it too)"
 [[ "$slice" =~ ^[A-Za-z0-9._-]+$ ]] || refuse "--slice must match [A-Za-z0-9._-]+"
@@ -214,10 +213,7 @@ if [ -f "$rdir/.timeout" ]; then
   rm -f -- "$rdir/.timeout"; outcome="TIMEOUT"; detail="time cap of ${timeout_secs}s reached"; code=4; exit 4
 fi
 after=$(g hash-object --no-filters -- docs/plan/plan.md 2>/dev/null || echo none)
-cost=$(jq -r '.total_cost_usd // "unknown"' "$out_file" 2>/dev/null || echo unknown)
-nturns=$(jq -r '.num_turns // "unknown"' "$out_file" 2>/dev/null || echo unknown)
-subtype=$(jq -r '.subtype // "n/a"' "$out_file" 2>/dev/null || echo n/a)
-iserr=$(jq -r '.is_error // false' "$out_file" 2>/dev/null || echo true)
+claude_result_fields "$out_file"; cost="$CR_COST"; nturns="$CR_TURNS"; subtype="$CR_SUBTYPE"; iserr="$CR_ISERR"
 if [ "$claude_rc" -ne 0 ]; then outcome="CLAUDE-ERROR"; detail="claude exited with status $claude_rc"; code=5; exit 5; fi
 if [ "$iserr" != "false" ]; then outcome="CLAUDE-ERROR"; detail="claude reported an error or a cap: $subtype"; code=5; exit 5; fi
 stopline=$(jq -r '.result // ""' "$out_file" 2>/dev/null | awk 'NF{l=$0} END{print l}')
