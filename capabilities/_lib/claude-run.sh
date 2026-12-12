@@ -26,8 +26,8 @@ claude_result_fields() {
 }
 
 claude_invoke() {
-  local dir="$1" prompt="$2" settings="$3"; shift 3
+  local dir="$1" prompt="$2" settings="$3" secs="$4"; shift 4
   local limit=()
-  [ -z "${CLAUDE_TIMEOUT_SECS:-}" ] || limit=(timeout -k 5 "$CLAUDE_TIMEOUT_SECS")
+  [ -z "$secs" ] || limit=(timeout -k 5 "$secs")
   ( cd "$dir" && exec ${limit[@]+"${limit[@]}"} env -i "${CLAUDE_ENV[@]}" claude -p "$prompt" --permission-mode dontAsk --settings "$settings" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' "$@" )
 }

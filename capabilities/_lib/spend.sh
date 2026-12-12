@@ -12,7 +12,8 @@ SPEND_ARMS=""
 
 num() { [[ "$1" =~ $SPEND_NUM_RE ]]; }
 int() { [[ "$1" =~ $SPEND_INT_RE ]]; }
-show() { awk -v x="$1" 'BEGIN{s=sprintf("%.4f", int(x*10000+0.000001)/10000); sub(/0+$/,"",s); sub(/\.$/,"",s); print s}'; }
+SPEND_AWK_SHOW='function show(x,   s) { if (x == "unknown") return x; s = sprintf("%.4f", int(x * 10000 + 0.000001) / 10000); sub(/0+$/, "", s); sub(/\.$/, "", s); return s }'
+show() { awk -v x="$1" "$SPEND_AWK_SHOW"' BEGIN{print show(x)}'; }
 spend_deny() { echo "refused: $1" >&2; return 2; }
 spend_positive() { num "$1" && awk -v x="$1" 'BEGIN{exit !(x>0)}'; }
 spend_arm_ok() { [[ "$1" =~ ^(before|after)$ ]]; }

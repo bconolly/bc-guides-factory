@@ -20,6 +20,7 @@ good_work() { echo "fn w$$() {}" > "w$$.rs"; git -c core.fsmonitor=false add -A;
   printf '| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n| T1 | done | 1 | base: %s, head: %s, code: PASS, sec: PASS |\n' "$r" "$r" > docs/plan/progress.md; git -c core.fsmonitor=false add -A; git -c core.fsmonitor=false commit -q -m record; }
 case "${FAKE_MODE:-done}" in
   done) good_work; printf '{"result":"All done.\\nUNATTENDED DONE","total_cost_usd":1.25,"num_turns":12,"is_error":false}\n' ;;
+  slow) sleep 3; good_work; printf '{"result":"UNATTENDED DONE","total_cost_usd":1,"num_turns":2,"is_error":false}\n' ;;
   stop) printf '{"result":"Stopped.\\nUNATTENDED STOP: TURN-CAP: turn 3 ended in CHANGES","total_cost_usd":2.5,"num_turns":30,"is_error":false}\n' ;;
   nostop) printf '{"result":"I wandered off.","total_cost_usd":0.5,"num_turns":3,"is_error":false}\n' ;;
   hang) echo $$ > "$FAKE_STATE/pid"; sleep 30 & echo $! > "$FAKE_STATE/cpid"; wait ;;
@@ -131,6 +132,8 @@ reset; FAKE_MODE=nostop run --max-budget-usd 3
 check "no DONE or STOP line gives exit 5 (never counted as done)" bash -c "[ $(rc) = 5 ] && grep -q 'NO-STOP-LINE' '$(report)report.md'"
 reset; FAKE_MODE=fail run --max-budget-usd 3
 check "claude failing gives exit 5 with its exit code in the report" bash -c "[ $(rc) = 5 ] && grep -q 'Outcome: CLAUDE-ERROR' '$(report)report.md' && grep -q 'claude exit status: 7' '$(report)report.md'"
+reset; CLAUDE_TIMEOUT_SECS=1 FAKE_MODE=slow run --max-budget-usd 3 --timeout-secs 60
+check "run.sh ignores a CLAUDE_TIMEOUT_SECS left in the owner's shell" bash -c "[ $(rc) = 0 ]"
 reset; FAKE_MODE=hang run --max-budget-usd 3 --timeout-secs 2
 check "hung claude is killed at the time cap: exit 4 and a TIMEOUT report" bash -c "[ $(rc) = 4 ] && grep -q 'TIMEOUT' '$(report)report.md'"
 check "no claude process is left behind after a timeout" bash -c "$(declare -f gone); gone '$W/pid' && gone '$W/cpid'"

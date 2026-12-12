@@ -7,6 +7,7 @@ EVAL_ROOT="${ARMATURE_EVAL_ROOT:-$HOME/.armature-eval}"
 usage() { echo "usage: replay.sh plan --aud-per-usd R --runs-planned N" >&2; exit 2; }
 source "$HERE/../_lib/git-safe.sh"
 source "$HERE/../_lib/spend.sh"
+source "$HERE/../_lib/measures.sh"
 
 task=""; arm=""; run=""; harness_ref=""
 parse_args() {
@@ -19,7 +20,7 @@ parse_args() {
     shift 2
   done
   [ -n "$task" ] && [ -n "$arm" ] && [ -n "$run" ] && [ -n "$harness_ref" ] || usage
-  [[ "$task" =~ ^ET-[0-9]+$ ]] || refuse "task must look like ET-1"
+  [[ "$task" =~ $EVAL_TASK_RE ]] || refuse "task must look like ET-1"
   [[ "$arm" =~ ^(before|after)$ ]] || refuse "arm must be before or after"
   [[ "$run" =~ ^[1-9][0-9]{0,2}$ ]] || refuse "run must be a number from 1 to 999"
   [[ "$harness_ref" =~ ^[0-9a-f]{40}$ ]] || refuse "harness ref must be 40 lower-case hex characters"
@@ -180,7 +181,7 @@ replay_plan() {
 
 replay_audit_cost() {
   local c
-  c=$(awk -F'\t' '$1 == "auditor_cost_usd" {v = $2} END {print v}' "$1/measures.tsv" 2>/dev/null)
+  c=$(measures_last "$1/measures.tsv" | awk -F'\t' '$1 == "auditor_cost_usd" {print $2}')
   if num "$c"; then echo "$c"; else echo unknown; fi
 }
 
