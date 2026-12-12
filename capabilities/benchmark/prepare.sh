@@ -5,7 +5,6 @@ manifest="$HERE/tasks.txt"; source_dir=""; out=""; hidden_out=""
 commit=""; practice_dir=""; tasks=()
 
 usage() { echo "usage: prepare.sh --source <local clone> --out <new folder> --hidden-out <new folder> [--manifest <file>]" >&2; exit 2; }
-refuse() { echo "refusing: $1" >&2; exit 2; }
 source "$HERE/../_lib/git-safe.sh"
 
 parse_args() {

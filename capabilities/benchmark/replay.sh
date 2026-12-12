@@ -4,7 +4,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FIXTURES="$HERE/replay"
 EVAL_ROOT="${ARMATURE_EVAL_ROOT:-$HOME/.armature-eval}"
 
-refuse() { echo "refusing: $1" >&2; exit 2; }
 usage() { echo "usage: replay.sh plan --aud-per-usd R --runs-planned N" >&2; exit 2; }
 source "$HERE/../_lib/git-safe.sh"
 source "$HERE/../_lib/spend.sh"

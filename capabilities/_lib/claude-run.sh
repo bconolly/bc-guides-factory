@@ -18,7 +18,16 @@ claude_env() {
   fi
 }
 
+claude_result_fields() {
+  local out
+  out=$(jq -r '[.total_cost_usd // "unknown", .num_turns // "unknown", .subtype // "n/a", .is_error // false] | map(tostring | gsub("\n"; " ")) | .[]' "$1" 2>/dev/null) || out=$'unknown\nunknown\nn/a\ntrue'
+  { IFS= read -r CR_COST; IFS= read -r CR_TURNS; IFS= read -r CR_SUBTYPE; IFS= read -r CR_ISERR; } <<<"$out"
+  : "${CR_ISERR:=true}"
+}
+
 claude_invoke() {
   local dir="$1" prompt="$2" settings="$3"; shift 3
-  ( cd "$dir" && exec env -i "${CLAUDE_ENV[@]}" claude -p "$prompt" --permission-mode dontAsk --settings "$settings" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' "$@" )
+  local limit=()
+  [ -z "${CLAUDE_TIMEOUT_SECS:-}" ] || limit=(timeout -k 5 "$CLAUDE_TIMEOUT_SECS")
+  ( cd "$dir" && exec ${limit[@]+"${limit[@]}"} env -i "${CLAUDE_ENV[@]}" claude -p "$prompt" --permission-mode dontAsk --settings "$settings" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' "$@" )
 }

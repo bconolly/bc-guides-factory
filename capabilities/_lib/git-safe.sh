@@ -1,6 +1,17 @@
-TASK_GUARD_PATHS=(template install.sh .claude .github .mcp.json CLAUDE.md CLAUDE.local.md)
+INSTRUCTION_PATHS=(.claude .mcp.json CLAUDE.md CLAUDE.local.md)
+TASK_GUARD_PATHS=(template install.sh .github "${INSTRUCTION_PATHS[@]}")
 
-gitx() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1 git -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.attributesFile=/dev/null "$@"; }
+refuse() { echo "refusing: $1" >&2; exit 2; }
+
+git_safe_env() {
+  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1 \
+    GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false \
+    GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null \
+    GIT_CONFIG_KEY_2=core.attributesFile GIT_CONFIG_VALUE_2=/dev/null "$@"
+}
+
+gitx() { git_safe_env git "$@"; }
 
 git_config_unsafe() {
   local v rc=0

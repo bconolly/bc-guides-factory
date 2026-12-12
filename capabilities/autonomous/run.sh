@@ -213,10 +213,7 @@ if [ -f "$rdir/.timeout" ]; then
   rm -f -- "$rdir/.timeout"; outcome="TIMEOUT"; detail="time cap of ${timeout_secs}s reached"; code=4; exit 4
 fi
 after=$(g hash-object --no-filters -- docs/plan/plan.md 2>/dev/null || echo none)
-cost=$(jq -r '.total_cost_usd // "unknown"' "$out_file" 2>/dev/null || echo unknown)
-nturns=$(jq -r '.num_turns // "unknown"' "$out_file" 2>/dev/null || echo unknown)
-subtype=$(jq -r '.subtype // "n/a"' "$out_file" 2>/dev/null || echo n/a)
-iserr=$(jq -r '.is_error // false' "$out_file" 2>/dev/null || echo true)
+claude_result_fields "$out_file"; cost="$CR_COST"; nturns="$CR_TURNS"; subtype="$CR_SUBTYPE"; iserr="$CR_ISERR"
 if [ "$claude_rc" -ne 0 ]; then outcome="CLAUDE-ERROR"; detail="claude exited with status $claude_rc"; code=5; exit 5; fi
 if [ "$iserr" != "false" ]; then outcome="CLAUDE-ERROR"; detail="claude reported an error or a cap: $subtype"; code=5; exit 5; fi
 stopline=$(jq -r '.result // ""' "$out_file" 2>/dev/null | awk 'NF{l=$0} END{print l}')
