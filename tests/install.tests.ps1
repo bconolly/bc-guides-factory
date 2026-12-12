@@ -357,7 +357,7 @@ function Age($d, $rel, $text) {
 }
 function DropMf($d, $rel) { $mp = "$d/$BaseDir/manifest.sha256"; Put $mp ((@([IO.File]::ReadAllLines($mp) | Where-Object { -not $_.EndsWith("  $rel", [StringComparison]::Ordinal) }) -join "`n") + "`n") }
 function SetStack($d, $v) { Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*', "- Stack: $v") }
-function NoStack($d) { Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*\r?\n', ''); Put "$d/package.json" '{}' }
+function NoStack($d, $pkg = '{}') { Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*\r?\n', ''); Put "$d/package.json" $pkg }
 $CiKept = 'kept \.github/workflows/ci\.yml \(Rust only, but you changed it\)'
 $CiLink = 'kept \.github/workflows/ci\.yml \(Rust only, but it is a symbolic link\)'
 function IsLinkT($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and ($i.LinkType -eq 'SymbolicLink') }
@@ -426,7 +426,7 @@ $r = Up $d
 Check 'stack: a recorded Python stack keeps ci.yml, and a fenced Stack line is ignored' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ($r.Out -cmatch $CiKept))
 $d = NewDir; OldInstall $d; Put "$d/package.json" '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; Up $d | Out-Null
 Check 'stack: a recorded Rust stack wins over a package.json at the root' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
-$d = NewDir; OldInstall $d; NoStack $d; Put "$d/package.json" '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
+$d = NewDir; OldInstall $d; NoStack $d '{"name":"x"}'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
 Check 'stack: with no Stack line it falls back to detection (Node, so ci.yml is kept)' ((-not $r.Threw) -and ((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci'))
 $d = NewDir; Install $d @{ Stack = 'Rust + TypeScript (Workers)'; NoCommit = $true }
 Check 'stack: a Rust + TypeScript install records ci.yml in the manifest' ((Txt "$d/$BaseDir/manifest.sha256") -match '  \.github/workflows/ci\.yml')
@@ -457,7 +457,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Copy-Item "$TmplDir/rust-toolchain.toml" "$d/rust-toolchain.toml" -Force; $r = Up $d @{ NoCommit = $true }
   Check 'rust-only: a tracked unchanged file with uncommitted changes is kept, named, and the upgrade finishes' (($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, uncommitted changes\)') -and ($r.Out -cmatch 'Upgrade:|Already up to date'))
   $fb = NewDir; $realGit = (Get-Command git -CommandType Application | Select-Object -First 1).Source
-  if ($IsWindows -or ($env:OS -eq 'Windows_NT')) { Put "$fb/git.cmd" "@echo off`r`n:next`r`nif `"%~1`"==`"`" goto run`r`nif /i `"%~1`"==`"status`" exit /b 1`r`nshift`r`ngoto next`r`n:run`r`n`"$realGit`" %*`r`n" }
+  if ($IsWindows -or ($env:OS -eq 'Windows_NT')) { Put "$fb/git.cmd" "@echo off`r`n:next`r`nif `"%~1`"==`"`" goto run`r`nif /i `"%~1`"==`"status`" exit /b 1`r`nshift`r`ngoto next`r`n:run`r`n`"%REAL_GIT%`" %*`r`n" }
   else { Put "$fb/git" "#!/bin/sh`nfor a in `"`$@`"; do [ `"`$a`" != status ] || exit 1; done`nexec `"`$REAL_GIT`" `"`$@`"`n"; chmod +x "$fb/git" }
   G $d @('commit', '-qm', 'clean', '--', 'rust-toolchain.toml') | Out-Null; $r = Up $d @{ NoCommit = $true }
   Check 'rust-only: with a clean tree and a working git the unchanged file is skipped, not kept' ($r.Out -cmatch 'skipped rust-toolchain\.toml \(Rust only\)')
@@ -742,7 +742,7 @@ Check 'read-only: a read-only CLAUDE.md is merged, and is read-only afterwards' 
 # Source swapped for a link around the backup copy (skipped when links cannot be made)
 if ($canLink) {
   $swap = 'if ($rel -ceq ''.claude/agents/developer.md'') { Remove-Item -LiteralPath $from -Force; New-Item -ItemType SymbolicLink -Path $from -Target (Join-Path $Target ''victim.txt'') | Out-Null }; '
-  $inst = PatchInst 'if ((-not (IsPlain $from)) -or (ParentIsLink $rel)) { throw $gone }' ($swap + 'if ((-not (IsPlain $from)) -or (ParentIsLink $rel)) { throw $gone }')
+  $inst = PatchInst 'if (-not (Test-PlainRel $rel)) { throw $gone }' ($swap + 'if (-not (Test-PlainRel $rel)) { throw $gone }')
   $d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Put "$d/victim.txt" "secret`n"; $r = Up $d @{} $null $inst
   Check 'backup: a source that became a link before its copy stops the upgrade, nothing is written through it' ($r.Threw -and ($r.Err -cmatch 'changed while the upgrade ran') -and (IsLinkT "$d/.claude/agents/developer.md") -and ((Txt "$d/victim.txt").Trim() -ceq 'secret'))
   $inst = PatchInst 'if ((IsLink $from) -or (IsLink $to) -or -not (Test-Path -LiteralPath $to -PathType Leaf)) {' ($swap + 'if ((IsLink $from) -or (IsLink $to) -or -not (Test-Path -LiteralPath $to -PathType Leaf)) {')
@@ -869,9 +869,87 @@ $d = Stk 'rust'; Check 'rust-only: a lower-case rust stack writes all three file
 $d = Stk 'Trustless Go'; Check 'rust-only: Trustless Go is not Rust' ((RoCount $d) -eq 0)
 $d = NewDir; $o = InstallOut $d @{ Stack = 'Go' }
 Check 'rust-only: the question header comes before Copied N files' ($o.IndexOf('A few questions') -ge 0 -and $o.IndexOf('A few questions') -lt $o.IndexOf('Copied '))
+function GoStack { $d = NewDir; BaseInstall $d; SetStack $d 'Go'; $d }
+function UpY($d, $ans, $inst = $null, $extra = @{}) { $a = @{ NoCommit = $true; RemoveAnswer = $ans }; foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }; Up $d $a $null $inst }
+function Gone($d) { @($RO | Where-Object { Test-Path -LiteralPath "$d/$_" }).Count -eq 0 }
+$Q3 = 'Remove these 3 Rust-only files? They are unchanged from the template and this is not a Rust project (Stack: Go). Copies go to the backup. [y/N]: '
+$d = GoStack; $r = UpY $d 'y'; $ol = @($r.Out -split "`n"); $qi = [array]::IndexOf($ol, $Q3)
+Check 'rust-only: the three unchanged files are listed by path before the single question' ((@($ol | Where-Object { $_ -ceq $Q3 }).Count -eq 1) -and ([array]::IndexOf($ol, '  rust-toolchain.toml') -ge 0) -and ([array]::IndexOf($ol, '  rust-toolchain.toml') -lt $qi) -and ($ol -ccontains '  deny.toml') -and ($ol -ccontains '  .github/workflows/ci.yml') -and ($ol -ccontains 'ci.yml holds the CI checks.'))
+$B = BackupOf $d
+Check 'rust-only: y removes all three and each has a byte-equal copy in the backup' ((Gone $d) -and (@($RO | Where-Object { (Sha "$TmplDir/$_") -ceq (Sha "$B/$_") }).Count -eq 3) -and ($r.Out -cmatch ('removed deny\.toml \(copy in ' + (Rx $B))) -and ($r.Out -cmatch '3 removed \(Rust only, unchanged\)'))
+foreach ($a in @(' YES ', 'y')) {
+  $d = GoStack; $r = UpY $d $a
+  Check "rust-only: the answer [$a] removes all three" (Gone $d)
+}
+foreach ($a in @('n', '')) {
+  $d = GoStack; $r = UpY $d $a
+  Check "rust-only: the answer [$a] keeps all three and names each" ((RoCount $d) -eq 3 -and (Cnt $r.Out '\(you answered no\)') -eq 3 -and ($r.Out -cmatch 'kept \.github/workflows/ci\.yml \(you answered no\)'))
+}
+$d = GoStack; Put "$d/deny.toml" "my deny`n"; $r = UpY $d 'y'
+Check 'rust-only: a changed file is not listed and is kept, the unchanged ones are removed' (((Txt "$d/deny.toml").Trim() -ceq 'my deny') -and -not (Test-Path "$d/rust-toolchain.toml") -and -not (Test-Path "$d/.github/workflows/ci.yml") -and ($r.Out -cmatch 'Remove these 2') -and (@($r.Out -split "`n") -cnotcontains '  deny.toml'))
+$d = GoStack; $env:CLAUDECODE = $null
+$o = ($null | & (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $Root 'install.ps1') -Target $d -Upgrade -NoCommit 2>&1 | Out-String)
+Check 'rust-only: with no answer the files are kept and each is named' ((RoCount $d) -eq 3 -and ($o -cmatch 'kept deny\.toml \(you answered no\)'))
+$d = NewDir; BaseInstall $d; SetStack $d 'Rust'; $r = UpY $d 'y'
+Check 'rust-only: a Rust stack gets no offer' ((RoCount $d) -eq 3 -and ($r.Out -cnotmatch 'Remove these'))
+if ($canLink) {
+  $d = GoStack; $inst = PatchInst 'function Remove-UpRustOnly {' 'function Remove-UpRustOnly { Remove-Item -LiteralPath "$Target/deny.toml" -Force; New-Item -ItemType SymbolicLink -Path "$Target/deny.toml" -Target "$Target/rust-toolchain.toml" | Out-Null;'
+  $r = UpY $d 'y' $inst
+  Check 'rust-only: a file swapped for a link after the question is kept while the others are removed' ((IsLinkT "$d/deny.toml") -and -not (Test-Path "$d/.github/workflows/ci.yml") -and -not (Test-Path "$d/rust-toolchain.toml"))
+  Check 'rust-only: the swapped file is reported as a symbolic link' (($r.Out -cmatch 'kept deny\.toml \(Rust only, but it is a symbolic link\)') -and ($r.Out -cmatch 'removed \.github/workflows/ci\.yml'))
+} else { 'skip rust-only swap checks (cannot create a symbolic link here)' }
+$d = GoStack; $inst = PatchInst 'if (Test-PlainRel $rel) { Copy-ToBackup $rel }' 'if (Test-PlainRel $rel) { Copy-ToBackup $rel; if ($rel -ceq ''deny.toml'') { [IO.File]::AppendAllText((Join-Path $Target $rel), ''x'') } }'
+$r = UpY $d 'y' $inst
+Check 'rust-only: a file that changes after its backup copy is kept and reported while the others are removed' ((Test-Path "$d/deny.toml") -and -not (Test-Path "$d/rust-toolchain.toml") -and -not (Test-Path "$d/.github/workflows/ci.yml") -and ($r.Out -cmatch 'kept deny\.toml \(Rust only, but you changed it\)'))
+$d = GoStack; $inst = PatchInst 'if (Test-PlainRel $rel) { Copy-ToBackup $rel }' 'if (Test-PlainRel $rel) { Copy-ToBackup $rel; if ($rel -ceq ''deny.toml'') { [IO.File]::AppendAllText((Join-Path $bk $rel), ''x'') } }'
+$r = UpY $d 'y' $inst
+Check 'rust-only: a backup copy that differs from the file keeps it and says no matching backup copy' ((Test-Path "$d/deny.toml") -and -not (Test-Path "$d/rust-toolchain.toml") -and -not (Test-Path "$d/.github/workflows/ci.yml") -and ($r.Out -cmatch 'kept deny\.toml \(Rust only, no matching backup copy\)'))
+$d = GoStack; $inst = PatchInst 'try { Remove-Item -LiteralPath $f -Force -ErrorAction Stop }' 'try { if ($rel -ceq ''deny.toml'') { throw ''simulated failure'' }; Remove-Item -LiteralPath $f -Force -ErrorAction Stop }'
+$r = UpY $d 'y' $inst; $B = BackupOf $d
+Check 'rust-only: a failing removal stops the upgrade, says where the backup is and lists nothing removed that still exists' ($r.Threw -and ($r.Out -cnotmatch 'removed deny\.toml') -and ($r.Out -cmatch 'Could not remove deny\.toml\.') -and ($r.Out -cmatch ('Upgrade stopped part way\. Your old files are in ' + (Rx $B))) -and (Test-Path "$d/deny.toml"))
+if (Get-Command git -ErrorAction SilentlyContinue) {
+  $d = NewRepo; BaseInstall $d; SetStack $d 'Go'; Age $d .claude/agents/developer.md 'old dev'; G $d @('add', '-A') | Out-Null; G $d @('commit', '-qm', 'installed') | Out-Null
+  $n0 = Count $d; $r = Up $d @{ RemoveAnswer = 'n'; CommitAnswer = 'y' }
+  Check 'rust-only: exactly one answer is read for the offer, the next reaches the commit question' ((RoCount $d) -eq 3 -and ((Count $d) -gt $n0) -and ("$(G $d @('log', '-1', '--format=%s'))" -match 'Upgrade'))
+  $d = NewRepo; BaseInstall $d; SetStack $d 'Go'; G $d @('add', '-A') | Out-Null; G $d @('commit', '-qm', 'installed') | Out-Null
+  Move-Item "$d/.git" "$d/.git-away"; New-Item -ItemType Directory "$d/.git" | Out-Null; Put "$d/.git/HEAD" "gitdir: /nonexistent`n"
+  $r = UpY $d 'y'
+  Check 'rust-only: a .git that git cannot use keeps the file as uncommitted' (($r.Out -cnotmatch 'removed') -and (Test-Path "$d/deny.toml"))
+} else { 'skip rust-only offer git checks (git not found)' }
+$logInst = PatchInst 'try { Remove-Item -LiteralPath $f -Force -ErrorAction Stop }' 'try { if (-not ((IsPlain $bkf) -and ((Get-Sha $bkf) -ceq (Get-Sha $f)))) { [IO.File]::AppendAllText($env:RMLOG, "$rel`n") }; Remove-Item -LiteralPath $f -Force -ErrorAction Stop }'
+$rng = New-Object System.Random 20260112; $answers = @('y', 'yes', 'YES', ' Y ', 'n', 'no', '', 'maybe', 'y es', 'yess'); $yesn = @(1, 1, 1, 1, 0, 0, 0, 0, 0, 0)
+$bad = 0; $viol = 0; $nyes = 0; $nno = 0; $env:RMLOG = Join-Path (NewDir) 'rmlog'
+for ($n = 0; $n -lt 30; $n++) {
+  $d = GoStack; $ai = $rng.Next($answers.Count); $st = @(); $sha = @(); Put "$d/other.txt" "other`n"
+  foreach ($f in $RO) {
+    $k = $rng.Next(4); if ((-not $canLink) -and ($k -eq 2)) { $k = 0 }
+    switch ($k) {
+      0 { $st += 'unchanged' }
+      1 { $st += 'changed'; Put "$d/$f" "mine $($rng.Next())`n" }
+      2 { $st += 'link'; Remove-Item "$d/$f"; Link "$d/$f" "$d/other.txt" }
+      3 { $st += 'missing'; Remove-Item "$d/$f" }
+    }
+    $sha += $(if ($st[-1] -in 'unchanged', 'changed') { Sha "$d/$f" } else { '' })
+  }
+  [IO.File]::WriteAllText($env:RMLOG, ''); $r = UpY $d $answers[$ai] $logInst; $B = BackupOf $d
+  if ((Get-Item -LiteralPath $env:RMLOG).Length -gt 0) { $viol++ }
+  if ($yesn[$ai] -eq 1) { $nyes++ } else { $nno++ }
+  for ($i = 0; $i -lt 3; $i++) {
+    $f = $RO[$i]; $here = Test-Path -LiteralPath "$d/$f"
+    if (($yesn[$ai] -eq 1) -and ($st[$i] -ceq 'unchanged')) { if ($here -or ((Sha "$B/$f") -cne $sha[$i])) { $bad++ } }
+    elseif ($st[$i] -ceq 'link') { if (-not (IsLinkT "$d/$f")) { $bad++ } }
+    elseif ($st[$i] -ceq 'missing') { if ($here) { $bad++ } }
+    elseif ((-not $here) -or ((Sha "$d/$f") -cne $sha[$i])) { $bad++ }
+  }
+}
+$env:RMLOG = $null
+Check 'rust-only: property: no removal without a yes, a yes removes exactly the unchanged files, changed and link files stay, each removed file is byte-equal in the backup (30 seeded cases)' (($bad -eq 0) -and ($nyes -gt 5) -and ($nno -gt 5))
+Check 'rust-only: property: a removal happens only after its backup copy exists and equals it (30 seeded cases)' ($viol -eq 0)
 $tokens = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $Root 'install.ps1'), [ref]$tokens, [ref]$null)
 function ImportFn([string[]]$names) { [scriptblock]::Create((@($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in $names }, $true) | ForEach-Object { $_.Extent.Text }) -join "`n")) }
+function ImportVar([string]$name) { [scriptblock]::Create($ast.Find({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq $name }, $true).Extent.Text) }
+. (ImportVar '$CiRel')
 . (ImportFn 'Test-RustStack', 'Test-RustOnly')
 $rng = New-Object System.Random 20260101
 $edges = @('', 'a', 'Z', '7', '_', ' ', '/', '+', '-', '(', '.', ', ', ' no ')
@@ -905,7 +983,7 @@ for ($n = 0; $n -lt 12; $n++) {
 }
 Check 'rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks' ($bad -eq 0)
 . (ImportFn 'Get-RustOnlyClass', 'Exists', 'IsLink', 'ParentIsLink', 'Get-MfHash', 'IsPlain', 'Get-Sha', 'Get-BytesSha')
-$ord = [StringComparison]::Ordinal; $latin1 = [Text.Encoding]::GetEncoding(28591); $baseRel = '.claude/harness-base'; $basePresent = $true
+$baseRel = '.claude/harness-base'; $basePresent = $true
 $Target = NewDir; $Src = NewDir; New-Item -ItemType Directory "$Target/$baseRel" | Out-Null
 $rng = New-Object System.Random 20260102
 function RoCls { $script:mf = $null; Get-RustOnlyClass 'f' }

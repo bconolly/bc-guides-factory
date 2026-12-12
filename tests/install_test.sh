@@ -942,45 +942,45 @@ bk() { ls -d "$1"/.harness-backup/*/ 2>/dev/null | head -1; }
 three_gone() { [ ! -e "$1/rust-toolchain.toml" ] && [ ! -e "$1/deny.toml" ] && [ ! -e "$1/.github/workflows/ci.yml" ]; }
 three_here() { [ -f "$1/rust-toolchain.toml" ] && [ -f "$1/deny.toml" ] && [ -f "$1/.github/workflows/ci.yml" ]; }
 gostack; out=$(UPIN='y\n' up "$d" --no-commit)
-check "upgrade-offer: the three unchanged files are listed by path before the single question" "[ \$(printf '%s\n' \"\$out\" | grep -c 'Remove these 3 Rust-only files? They are unchanged from the template and this is not a Rust project (Stack: Go). Copies go to the backup. \[y/N\]: ') -eq 1 ] && [ \$(printf '%s\n' \"\$out\" | grep -n '^  rust-toolchain.toml\$' | head -1 | cut -d: -f1) -lt \$(printf '%s\n' \"\$out\" | grep -n 'Remove these 3' | cut -d: -f1) ] && printf '%s\n' \"\$out\" | grep -q '^  deny.toml\$' && printf '%s\n' \"\$out\" | grep -q '^ci.yml holds the CI checks.\$'"
+check "rust-only: the three unchanged files are listed by path before the single question" "[ \$(printf '%s\n' \"\$out\" | grep -c 'Remove these 3 Rust-only files? They are unchanged from the template and this is not a Rust project (Stack: Go). Copies go to the backup. \[y/N\]: ') -eq 1 ] && [ \$(printf '%s\n' \"\$out\" | grep -n '^  rust-toolchain.toml\$' | head -1 | cut -d: -f1) -lt \$(printf '%s\n' \"\$out\" | grep -n 'Remove these 3' | cut -d: -f1) ] && printf '%s\n' \"\$out\" | grep -q '^  deny.toml\$' && printf '%s\n' \"\$out\" | grep -q '^ci.yml holds the CI checks.\$'"
 B=$(bk "$d")
-check "upgrade-offer: y removes all three and each has a byte-equal copy in the backup" "three_gone $d && cmp -s $ROOT/template/deny.toml $B/deny.toml && cmp -s $ROOT/template/rust-toolchain.toml $B/rust-toolchain.toml && cmp -s $ROOT/template/.github/workflows/ci.yml $B/.github/workflows/ci.yml && printf '%s' \"\$out\" | grep -qF \"removed deny.toml (copy in \$B\" && printf '%s' \"\$out\" | grep -qF '3 removed (Rust only, unchanged)'"
+check "rust-only: y removes all three and each has a byte-equal copy in the backup" "three_gone $d && cmp -s $ROOT/template/deny.toml $B/deny.toml && cmp -s $ROOT/template/rust-toolchain.toml $B/rust-toolchain.toml && cmp -s $ROOT/template/.github/workflows/ci.yml $B/.github/workflows/ci.yml && printf '%s' \"\$out\" | grep -qF \"removed deny.toml (copy in \$B\" && printf '%s' \"\$out\" | grep -qF '3 removed (Rust only, unchanged)'"
 for a in ' YES \n' 'y'; do
   gostack; out=$(UPIN="$a" up "$d" --no-commit)
-  check "upgrade-offer: the answer '$a' removes all three" "three_gone $d"
+  check "rust-only: the answer [$a] removes all three" "three_gone $d"
 done
 for a in 'n\n' ''; do
   gostack; out=$(UPIN="$a" up "$d" --no-commit)
-  check "upgrade-offer: the answer '$a' keeps all three and names each" "three_here $d && [ \$(printf '%s\n' \"\$out\" | grep -c '(you answered no)') -eq 3 ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (you answered no)'"
+  check "rust-only: the answer [$a] keeps all three and names each" "three_here $d && [ \$(printf '%s\n' \"\$out\" | grep -c '(you answered no)') -eq 3 ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (you answered no)'"
 done
 gostack; echo "my deny" > "$d/deny.toml"; out=$(UPIN='y\n' up "$d" --no-commit)
-check "upgrade-offer: a changed file is not listed and is kept, the unchanged ones are removed" "[ \"\$(cat $d/deny.toml)\" = 'my deny' ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s\n' \"\$out\" | grep -q 'Remove these 2' && ! printf '%s\n' \"\$out\" | grep -q '^  deny.toml\$'"
+check "rust-only: a changed file is not listed and is kept, the unchanged ones are removed" "[ \"\$(cat $d/deny.toml)\" = 'my deny' ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s\n' \"\$out\" | grep -q 'Remove these 2' && ! printf '%s\n' \"\$out\" | grep -q '^  deny.toml\$'"
 gostack; out=$(up "$d")
-check "upgrade-offer: the up helper (no stdin) removes nothing" "three_here $d && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (you answered no)'"
+check "rust-only: with no answer the files are kept and each is named" "three_here $d && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (you answered no)'"
 d=$(new); base_install "$d"; setstack "$d" Rust; out=$(UPIN='y\n' up "$d" --no-commit)
-check "upgrade-offer: a Rust stack gets no offer" "three_here $d && ! printf '%s' \"\$out\" | grep -q 'Remove these'"
+check "rust-only: a Rust stack gets no offer" "three_here $d && ! printf '%s' \"\$out\" | grep -q 'Remove these'"
 swap_run() {
   gostack; : > "$d/out.txt"
   ( n=0; while ! grep -q 'Remove these' "$d/out.txt" && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; eval "$1"; echo y ) | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" > "$d/out.txt" 2>&1
 }
 swap_run 'cd "$d" && rm deny.toml && ln -s rust-toolchain.toml deny.toml'
-check "upgrade-offer: a file swapped for a link after the question is kept while the others are removed" "[ -L $d/deny.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && [ ! -e $d/rust-toolchain.toml ]"
-check "upgrade-offer: the swapped file is reported as a symbolic link" "grep -qF 'kept deny.toml (Rust only, but it is a symbolic link)' $d/out.txt && grep -qF 'removed .github/workflows/ci.yml' $d/out.txt"
+check "rust-only: a file swapped for a link after the question is kept while the others are removed" "[ -L $d/deny.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && [ ! -e $d/rust-toolchain.toml ]"
+check "rust-only: the swapped file is reported as a symbolic link" "grep -qF 'kept deny.toml (Rust only, but it is a symbolic link)' $d/out.txt && grep -qF 'removed .github/workflows/ci.yml' $d/out.txt"
 CS=$(new); printf '#!/bin/bash\n/bin/cp "$@"\nlast="${@: -1}"; prev="${@: -2:1}"\ncase "$last" in */.harness-backup/*/deny.toml) printf x >> "$prev";; esac\n' > "$CS/cp"; chmod +x "$CS/cp"
 gostack; out=$(UPIN='y\n' PATH="$CS:$PATH" up "$d" --no-commit)
-check "upgrade-offer: a file that changes after its backup copy is kept and reported while the others are removed" "[ -f $d/deny.toml ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, but you changed it)'"
+check "rust-only: a file that changes after its backup copy is kept and reported while the others are removed" "[ -f $d/deny.toml ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, but you changed it)'"
 CB=$(new); printf '#!/bin/bash\n/bin/cp "$@"\nlast="${@: -1}"\ncase "$last" in */.harness-backup/*/deny.toml) printf x >> "$last";; esac\n' > "$CB/cp"; chmod +x "$CB/cp"
 gostack; out=$(UPIN='y\n' PATH="$CB:$PATH" up "$d" --no-commit)
-check "upgrade-offer: a backup copy that differs from the file keeps it and says no matching backup copy" "[ -f $d/deny.toml ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, no matching backup copy)'"
+check "rust-only: a backup copy that differs from the file keeps it and says no matching backup copy" "[ -f $d/deny.toml ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, no matching backup copy)'"
 RO=$(new); printf '#!/bin/bash\nfor a in "$@"; do case "$a" in deny.toml) echo "rm: simulated failure" >&2; exit 1;; esac; done\nexec /bin/rm "$@"\n' > "$RO/rm"; chmod +x "$RO/rm"
 gostack; out=$(UPIN='y\n' PATH="$RO:$PATH" up "$d" --no-commit); B=$(bk "$d")
-check "upgrade-offer: a failing removal stops the upgrade, says where the backup is and lists nothing removed that still exists" "! printf '%s' \"\$out\" | grep -q 'removed deny.toml' && printf '%s' \"\$out\" | grep -qF 'Could not remove deny.toml.' && printf '%s' \"\$out\" | grep -qF \"Upgrade stopped part way. Your old files are in \${B%/}\""
+check "rust-only: a failing removal stops the upgrade, says where the backup is and lists nothing removed that still exists" "! printf '%s' \"\$out\" | grep -q 'removed deny.toml' && printf '%s' \"\$out\" | grep -qF 'Could not remove deny.toml.' && printf '%s' \"\$out\" | grep -qF \"Upgrade stopped part way. Your old files are in \${B%/}\""
 d=$(repo); base_install "$d"; setstack "$d" Go; age "$d" .claude/agents/developer.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed
 n0=$(git -C "$d" rev-list --count HEAD); out=$(UPIN='n\ny\n' up "$d")
-check "upgrade-offer: exactly one stdin line is read for the offer, the next reaches the commit question" "three_here $d && [ \$(git -C $d rev-list --count HEAD) -gt $n0 ] && git -C $d log -1 --format=%s | grep -q Upgrade"
+check "rust-only: exactly one answer is read for the offer, the next reaches the commit question" "three_here $d && [ \$(git -C $d rev-list --count HEAD) -gt $n0 ] && git -C $d log -1 --format=%s | grep -q Upgrade"
 d=$(repo); base_install "$d"; setstack "$d" Go; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; mv "$d/.git" "$d/.git-away"; mkdir "$d/.git"; echo "gitdir: /nonexistent" > "$d/.git/HEAD"
 out=$(UPIN='y\n' up "$d" --no-commit)
-check "upgrade-offer: a .git that git cannot use keeps the file as uncommitted" "! printf '%s' \"\$out\" | grep -q 'removed' && [ -f $d/deny.toml ]"
+check "rust-only: a .git that git cannot use keeps the file as uncommitted" "! printf '%s' \"\$out\" | grep -q 'removed' && [ -f $d/deny.toml ]"
 RS=$(new); printf '#!/bin/bash\nfor a in "$@"; do p="$(pwd -P)/$a"; case "$a" in /*) p="$a";; esac; for r in rust-toolchain.toml deny.toml .github/workflows/ci.yml; do case "$p" in */"$r") b=$(echo "${p%%/$r}"/.harness-backup/*/"$r"); { [ -f "$b" ] && cmp -s "$p" "$b"; } || echo "$p" >> "$RMLOG";; esac; done; done\nexec /bin/rm "$@"\n' > "$RS/rm"; chmod +x "$RS/rm"
 RANDOM=20260112; answers=('y' 'yes' 'YES' ' Y ' 'n' 'no' '' 'maybe' 'y es' 'yess'); yesn=(1 1 1 1 0 0 0 0 0 0); files=(rust-toolchain.toml deny.toml .github/workflows/ci.yml)
 bad=0; viol=0; nyes=0; nno=0
@@ -1012,7 +1012,7 @@ for ((n=0;n<30;n++)); do
     fi
   done
 done
-check "upgrade-offer: property: no removal without a yes, a yes removes exactly the unchanged files, changed and link files stay, each removed file is byte-equal in the backup (30 seeded cases)" "[ $bad -eq 0 ] && [ $nyes -gt 5 ] && [ $nno -gt 5 ]"
-check "upgrade-offer: property: a removal happens only after its backup copy exists and equals it (30 seeded cases)" "[ $viol -eq 0 ]"
+check "rust-only: property: no removal without a yes, a yes removes exactly the unchanged files, changed and link files stay, each removed file is byte-equal in the backup (30 seeded cases)" "[ $bad -eq 0 ] && [ $nyes -gt 5 ] && [ $nno -gt 5 ]"
+check "rust-only: property: a removal happens only after its backup copy exists and equals it (30 seeded cases)" "[ $viol -eq 0 ]"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

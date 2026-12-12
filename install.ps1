@@ -24,7 +24,7 @@ The answer parameters skip their prompts (used by the tests).
 param(
   [string]$Target = '.',
   [switch]$Reconfigure, [switch]$Upgrade, [switch]$Commit, [switch]$NoCommit,
-  [string]$CommitAnswer,
+  [string]$CommitAnswer, [string]$RemoveAnswer,
   [string]$Name, [string]$Purpose, [string]$Stack,
   [string]$TestCommand, [string]$LintCommand, [string]$Deploy
 )
@@ -39,6 +39,7 @@ $claude = Join-Path $Target 'CLAUDE.md'
 function Exists($p) { try { [void][IO.File]::GetAttributes($p); $true } catch { $false } }
 function IsLink($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and (($i.LinkType -eq 'SymbolicLink') -or ($i.LinkType -eq 'Junction')) }
 $ord = [StringComparison]::Ordinal
+$CiRel = '.github/workflows/ci.yml'
 # The helper must not be called Git: PowerShell would call the function, not git.exe.
 $gitExe = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 function Lit($paths) { @($paths | ForEach-Object { ":(literal)$_" }) }
@@ -89,11 +90,13 @@ function Read-Lines([string]$p) { Split-Text ($latin1.GetString([IO.File]::ReadA
 # A line taken from CLAUDE.md as it is shown on screen: back to UTF-8, without control characters.
 function Show([string]$t) { StripCtl ($utf8.GetString($latin1.GetBytes($t))) }
 function IsPlain([string]$p) { (Test-Path -LiteralPath $p -PathType Leaf) -and -not (IsLink $p) }
+function Test-Yes([string]$a) { $a.Trim() -match '^(y|yes)$' }
 function ParentIsLink([string]$rel) {
   $par = $Target
   foreach ($sg in ((Split-Path -Parent $rel) -split '[\\/]')) { if (-not $sg) { continue }; $par = Join-Path $par $sg; if (IsLink $par) { return $true } }
   $false
 }
+function Test-PlainRel([string]$rel) { (IsPlain (Join-Path $Target $rel)) -and -not (ParentIsLink $rel) }
 # Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
 function Test-Prebase([string]$rel) {
   $pf = Join-Path $PSScriptRoot 'prebase-files.txt'
@@ -103,7 +106,7 @@ function Test-Prebase([string]$rel) {
 }
 function InReplaceSet([string]$rel) {
   if ($rel.StartsWith("$baseRel/", $ord)) { return $false }
-  $rel.StartsWith('.claude/', $ord) -or $rel.StartsWith('.github/scripts/', $ord) -or ($rel -ceq '.github/workflows/ci.yml')
+  $rel.StartsWith('.claude/', $ord) -or $rel.StartsWith('.github/scripts/', $ord) -or ($rel -ceq $CiRel)
 }
 # The hash the manifest recorded for a path (empty when there is none).
 function Get-MfHash([string]$rel) {
@@ -215,7 +218,7 @@ if (Has 'web') { $found += 'web/' }
 if (Has 'wrangler.toml') { $found += 'wrangler.toml' }
 if (Has '.github/workflows') { $found += 'CI' }
 function Test-RustStack([string]$s) { [regex]::IsMatch($s, '(?<![A-Za-z0-9_])rust(?![A-Za-z0-9_])', [Text.RegularExpressions.RegexOptions]::IgnoreCase) }
-function Test-RustOnly([string]$rel) { ($rel -ceq 'rust-toolchain.toml') -or ($rel -ceq 'deny.toml') -or ($rel -ceq '.github/workflows/ci.yml') }
+function Test-RustOnly([string]$rel) { ($rel -ceq 'rust-toolchain.toml') -or ($rel -ceq 'deny.toml') -or ($rel -ceq $CiRel) }
 function Write-RustSkip([string]$rel) { Write-Host "  skipped $rel (Rust only)" }
 function Get-RecordedStack {
   $sec = Get-ProjectSection $claude
@@ -474,7 +477,7 @@ function Write-UpClaude {
 }
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
 $rep = New-Object System.Collections.Generic.List[string]; $add = New-Object System.Collections.Generic.List[string]
-$rmOffer = New-Object System.Collections.Generic.List[string]; $rustKept = New-Object System.Collections.Generic.List[string]
+$rmYes = $false; $rmDone = New-Object System.Collections.Generic.List[string]; $rmOffer = New-Object System.Collections.Generic.List[string]; $rustKept = New-Object System.Collections.Generic.List[string]
 $keepEd = New-Object System.Collections.Generic.List[string]; $leftOut = New-Object System.Collections.Generic.List[string]
 $upg = New-Object System.Collections.Generic.List[string]; $repDone = New-Object System.Collections.Generic.List[string]; $addDone = New-Object System.Collections.Generic.List[string]
 $unchanged = 0; $backup = ''; $backupIgnored = $false; $basePresent = $false; $upChanged = $false; $denyExtra = @()
@@ -482,8 +485,8 @@ $unchanged = 0; $backup = ''; $backupIgnored = $false; $basePresent = $false; $u
 function Test-StackRust {
   if (Test-RustStack $stack) { return $true }
   if ($script:stackRecorded) { return $false }
-  if ($basePresent -and (Get-MfHash '.github/workflows/ci.yml')) { return $true }
-  $ci = Join-Path $Target '.github/workflows/ci.yml'
+  if ($basePresent -and (Get-MfHash $CiRel)) { return $true }
+  $ci = Join-Path $Target $CiRel
   [bool]((IsPlain $ci) -and (Select-String -LiteralPath $ci -Pattern 'cargo' -SimpleMatch -CaseSensitive -Quiet))
 }
 function Get-RustOnlyClass([string]$rel) {
@@ -497,21 +500,50 @@ function Get-RustOnlyClass([string]$rel) {
   if ($bh -and ($h -ceq $bh)) { 'unchanged' } else { 'changed' }
 }
 function Test-RustUncommitted([string]$rel) {
-  if (-not (Test-InWorkTree)) { return $false }
+  if (-not (Test-InWorkTree)) { return (Test-Path -LiteralPath (Join-Path $Target '.git')) }
   if (-not (Get-TrackedChanges @($rel))) { return $true }
   $script:tcOut.Count -gt 0
 }
+function Get-RustKeepReason([string]$rel) {
+  switch (Get-RustOnlyClass $rel) {
+    'missing' { return $null }
+    'changed' { return 'but you changed it' }
+    'link' { return 'but it is a symbolic link' }
+  }
+  if (Test-RustUncommitted $rel) { 'uncommitted changes' } else { '' }
+}
+function Write-RustKept([string]$rel, [string]$why, [string]$lead = 'Rust only, ') { $script:rustKept.Add($rel); Write-Host "  kept $rel ($lead$why)" }
 function Invoke-UpRustOnly([string]$rel) {
   if (-not $script:stackRecorded) { Write-RustSkip $rel; return }
-  $why = ''
-  switch (Get-RustOnlyClass $rel) {
-    'missing' { Write-RustSkip $rel; return }
-    'changed' { $why = 'but you changed it' }
-    'link' { $why = 'but it is a symbolic link' }
-    default { if (Test-RustUncommitted $rel) { $why = 'uncommitted changes' } else { $script:rmOffer.Add($rel) } }
+  $why = Get-RustKeepReason $rel
+  if ($null -eq $why) { Write-RustSkip $rel; return }
+  if ($why) { Write-RustKept $rel $why; return }
+  $script:rmOffer.Add($rel); Write-RustSkip $rel
+}
+function Invoke-UpOffer {
+  $script:rmYes = $false
+  if ($rmOffer.Count -eq 0) { return }
+  foreach ($rel in $rmOffer) { Write-Host "  $rel" }
+  if ($rmOffer.Contains($CiRel)) { Write-Host 'ci.yml holds the CI checks.' }
+  $q = "Remove these $($rmOffer.Count) Rust-only files? They are unchanged from the template and this is not a Rust project (Stack: $(StripCtl $stack)). Copies go to the backup. [y/N]"
+  $ans = $null
+  if ($bound.ContainsKey('RemoveAnswer')) { $ans = $RemoveAnswer; Write-Host "${q}: " }
+  elseif (-not [Console]::IsInputRedirected) { try { $ans = Read-Host $q } catch { $ans = $null } }
+  else { Write-Host "${q}: " }
+  if ($null -ne $ans -and (Test-Yes $ans)) { $script:rmYes = $true; return }
+  foreach ($rel in $rmOffer) { Write-RustKept $rel 'you answered no' '' }
+}
+function Remove-UpRustOnly {
+  if (-not $script:rmYes) { return }
+  foreach ($rel in $rmOffer) {
+    $why = Get-RustKeepReason $rel
+    if ($null -eq $why) { continue }
+    if ($why) { Write-RustKept $rel $why; continue }
+    $f = Join-Path $Target $rel; $bkf = Join-Path $backup $rel
+    if (-not ((Test-PlainRel $rel) -and (IsPlain $bkf) -and ((Get-Sha $f) -ceq (Get-Sha $bkf)))) { Write-RustKept $rel 'no matching backup copy'; continue }
+    try { Remove-Item -LiteralPath $f -Force -ErrorAction Stop } catch { Write-Host "Could not remove $rel."; throw }
+    $rmDone.Add($rel)
   }
-  if (-not $why) { Write-RustSkip $rel; return }
-  $script:rustKept.Add($rel); Write-Host "  kept $rel (Rust only, $why)"
 }
 # The first folder on the way to $rel that is really a regular file (a write there could never work), or ''.
 function Get-ParentFile([string]$rel) {
@@ -580,7 +612,7 @@ function Set-BackupIgnore {
 function Copy-ToBackup([string]$rel) {
   $from = Join-Path $Target $rel
   $gone = "$rel changed while the upgrade ran (it is no longer a plain file). Nothing was changed."
-  if ((-not (IsPlain $from)) -or (ParentIsLink $rel)) { throw $gone }
+  if (-not (Test-PlainRel $rel)) { throw $gone }
   $to = Join-Path $script:backup $rel
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
   [IO.File]::Copy($from, $to, $false)
@@ -591,7 +623,7 @@ function Copy-ToBackup([string]$rel) {
 function New-UpBackup {
   $script:backup = ''
   $nb = if ($basePresent) { 0 } else { $leftOut.Count }
-  if (($upg.Count -eq 0) -and ($keepEd.Count -eq 0) -and ($nb -eq 0)) { return }
+  if (($upg.Count -eq 0) -and ($keepEd.Count -eq 0) -and ($nb -eq 0) -and -not $script:rmYes) { return }
   $hb = Join-Path $Target '.harness-backup'
   if (IsLink $hb) { throw '.harness-backup is a symbolic link. Remove it and run -Upgrade again. Nothing was changed.' }
   New-Item -ItemType Directory -Force -Path $hb | Out-Null
@@ -604,6 +636,7 @@ function New-UpBackup {
   # The folder may have been swapped for a link between the checks: look again now that the timestamped folder exists.
   if ((IsLink $hb) -or (IsLink $bk)) { throw '.harness-backup became a symbolic link. Nothing was changed.' }
   foreach ($rel in $upg) { Copy-ToBackup $rel }
+  if ($script:rmYes) { foreach ($rel in $rmOffer) { if (Test-PlainRel $rel) { Copy-ToBackup $rel } } }
   foreach ($rel in $keepEd) {
     $to = Join-Path $bk "incoming/$rel"
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
@@ -743,7 +776,12 @@ function Write-UpReport {
   $sum = "Upgrade: $($repDone.Count) replaced, $($addDone.Count) added"
   if ($keepEd.Count -gt 0) { $sum += ", $($keepEd.Count) kept (differ from the recorded base)" }
   if ($leftOut.Count -gt 0) { if ($basePresent) { $sum += ", $($leftOut.Count) left out (you removed them)" } else { $sum += ", $($leftOut.Count) not added (missing)" } }
+  if ($rmDone.Count -gt 0) { $sum += ", $($rmDone.Count) removed (Rust only, unchanged)" }
   Write-Host "$sum, $unchanged unchanged."
+  if ($rmDone.Count -gt 0) {
+    Write-Host 'Rust-only files removed, because they were unchanged from the template and you answered yes:'
+    foreach ($rel in $rmDone) { Write-Host "  removed $rel (copy in $backup/$rel)" }
+  }
   if ($repDone.Count -gt 0) {
     if ($basePresent) { Write-Host "Files replaced because you had not changed them since the last install or upgrade. The old copies are in ${backup}:" }
     else { Write-Host "Files replaced because they differed from the new template (no base was recorded, so your edits cannot be told apart). If you edited any of these on purpose, your copy is in ${backup}:" }
@@ -776,10 +814,11 @@ function Invoke-Upgrade {
   if ($basePresent) { Invoke-UpMerge }
   Test-UpDirty
   Get-UpDeny
+  Invoke-UpOffer
   foreach ($rel in $rep) { $upg.Add($rel) }   # paths the upgrade changed in files git may track
   if ($claudeNew) { $upg.Add('CLAUDE.md') }
   New-UpBackup
-  try { Invoke-UpApply; if (-not $basePresent) { Write-UpNoBase }; Write-Base }
+  try { Remove-UpRustOnly; Invoke-UpApply; if (-not $basePresent) { Write-UpNoBase }; Write-Base }
   catch {
     # On any failure while files are being written: remove the temp file in flight and say where the old files are.
     if ($script:curTmp) { Remove-Item -LiteralPath $script:curTmp -Force -ErrorAction SilentlyContinue }
@@ -787,7 +826,7 @@ function Invoke-Upgrade {
     Write-Host "Upgrade stopped part way. Your old files are in $where. Restore from there."
     throw
   }
-  if (($written.Count -gt 0) -or ($keepEd.Count -gt 0)) { $script:upChanged = $true; Write-UpReport }
+  if (($written.Count -gt 0) -or ($keepEd.Count -gt 0) -or ($rmDone.Count -gt 0)) { $script:upChanged = $true; Write-UpReport }
   else {
     Write-Host "Upgrade: 0 replaced, 0 added, $unchanged unchanged."
     if ($leftOut.Count -gt 0) { if ($basePresent) { Write-Host "  $($leftOut.Count) left out (you removed them):" } else { Write-Host "  $($leftOut.Count) not added (missing, and there is no recorded base to say whether you removed them):" }; foreach ($rel in $leftOut) { Write-Host "    $rel" } }
@@ -962,7 +1001,7 @@ if ($inGit) {
           try { $ans = Read-Host "Commit these $($files.Count) $noun files now, to the repo at $top (only these, nothing else)? [Y/n]" } catch { $ans = $null }
         }
         # No answer at all (input closed or redirected) means no.
-        if ($null -ne $ans -and $ans -match '^(|y|yes)$') { $go = $true }
+        if ($null -ne $ans -and (($ans -eq '') -or (Test-Yes $ans))) { $go = $true }
       }
       # A file may have been edited while the prompt waited: scan again before anything is added.
       if ($go) { $hit = Find-Secret $files; if ($hit) { $go = $false; $commitMsg = "Did not commit: $hit looks like it holds a secret. Check it, then commit by hand." } }
