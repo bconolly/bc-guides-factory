@@ -66,15 +66,15 @@ export_head() {
   gitx -C "$project" read-tree --index-output="$idx" "$diff_head" || return 1
   gitx -C "$project" ls-tree -r -z --full-tree "$diff_head" | awk 'BEGIN{RS="\0"; ORS="\0"} /^100(644|755) blob /{i=index($0,"\t"); print substr($0,i+1)}' > "$paths" || return 1
   git_safe_env env GIT_INDEX_FILE="$idx" git -C "$project" checkout-index --stdin -z --prefix="$dest/" < "$paths" || return 1
-  find "$dest" \( "${INSTRUCTION_FIND[@]}" \) -prune -exec rm -rf -- {} +
+  find "$dest" \( "${INSTRUCTION_FIND[@]}" \) -prune -exec rm -rf -- {} + || return 1
   rm -f -- "$idx" "$paths"
 }
 
 instruction_find_args() {
   local n
   INSTRUCTION_FIND=()
-  for n in "${INSTRUCTION_PATHS[@]}"; do INSTRUCTION_FIND+=(-name "$n" -o); done
-  unset 'INSTRUCTION_FIND[${#INSTRUCTION_FIND[@]}-1]'
+  for n in "${INSTRUCTION_PATHS[@]}"; do INSTRUCTION_FIND+=(-iname "$n" -o); done
+  INSTRUCTION_FIND+=(-iname .gitignore -o -iname .ignore -o -iname .rgignore)
 }
 
 prepare_diff() {
@@ -94,20 +94,29 @@ auditor_prompt() {
   for f in "${AUDITED[@]}"; do
     printf '\n=== TEXT: %s ===\n' "$f"; gitx -C "$factory" show "$baseline:$f"
   done
-  printf '\n=== CHANGED FILES (git diff --name-status) ===\n'; gitx -C "$project" diff --name-status "$diff_base" "$diff_head"
-  printf '\n=== DIFF %s (%s; binary hunks left out) ===\n' "$marker" "$cut"; head -c "$DIFF_PROMPT_MAX" "$tmp/prompt.diff"; printf '\n=== END DIFF %s ===\n' "$marker"
+  printf '\n=== DIFF %s (%s; binary hunks left out) ===\n' "$marker" "$cut"
+  printf 'CHANGED FILES (git diff --name-status):\n'; gitx -C "$project" diff --name-status "$diff_base" "$diff_head"
+  printf 'DIFF:\n'; head -c "$DIFF_PROMPT_MAX" "$tmp/prompt.diff"; printf '\n=== END DIFF %s ===\n' "$marker"
+}
+
+tmp_outside_home() {
+  local t h
+  t=$(cd "$tmp" && pwd -P) || return 1
+  h=$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P) || return 0
+  case "$t/" in "${h%/}/"*) return 1 ;; esac
 }
 
 run_auditor() {
   local exp="$tmp/head" neutral="$tmp/neutral" prompt rc=0 scope
+  tmp_outside_home || { audit_fail=tmp-under-home; return 1; }
   mkdir "$exp" "$neutral"; instruction_find_args
   export_head "$exp" || { audit_fail=export-error; return 1; }
   scope="//${exp#/}/**"
   jq -n --arg s "$scope" '{permissions:{allow:["Read(\($s))","Grep(\($s))","Glob(\($s))"],deny:["Read(~/**)","Grep(~/**)","Glob(~/**)","Bash","Edit","Write","NotebookEdit","WebFetch","WebSearch"]}}' > "$tmp/settings.json"
   prompt=$(auditor_prompt) || { audit_fail=prompt-error; return 1; }
   claude_env "$neutral" || { audit_fail=env-error; return 1; }
-  CLAUDE_TIMEOUT_SECS="$AUDIT_TIMEOUT_SECS" claude_invoke "$exp" "$prompt" "$tmp/settings.json" --tools "Read,Grep,Glob" --max-turns "$AUDIT_TURNS" --max-budget-usd "$budget" --output-format json </dev/null >"$tmp/out.json" 2>/dev/null || rc=$?
-  [ "$rc" -ne 124 ] || audit_fail=timeout
+  claude_invoke "$exp" "$prompt" "$tmp/settings.json" "$AUDIT_TIMEOUT_SECS" --tools "Read,Grep,Glob" --max-turns "$AUDIT_TURNS" --max-budget-usd "$budget" --output-format json </dev/null >"$tmp/out.json" 2>/dev/null || rc=$?
+  case "$rc" in 124|137) audit_fail=timeout ;; esac
   return "$rc"
 }
 

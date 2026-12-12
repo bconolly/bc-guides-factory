@@ -26,7 +26,7 @@ mkfactory() {
   g add -A; g commit -q -m harness; HREF=$(sha)
   echo "# worktree-only" >> "$F/template/.claude/hooks/plan-gate.sh"; echo '{"worktree":1}' > "$F/template/.claude/settings.json"
   g add -A; g commit -q -m after-harness
-  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/git-safe.sh" "$F/capabilities/_lib/"
+  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh} "$F/capabilities/_lib/"
   echo "Baseline: $HREF" > "$F/docs/harness-changes.md"
   mkdir -p "$F/capabilities/benchmark/replay/ET-1"
   printf '# plan\n- [ ] one task\n' > "$F/capabilities/benchmark/replay/ET-1/plan.md"
@@ -243,13 +243,16 @@ hostile_head() {
   mkaudit; fake_result ""
   printf '#!/usr/bin/env bash\n[ ! -f rust-toolchain.toml ] || { echo "bad toolchain file" >&2; exit 1; }\necho "stable-x86_64 (default)"\n' > "$AB/rustup"; chmod +x "$AB/rustup"
   mkdir -p "$AP/.claude" "$AP/sub/.claude"
-  local f; for f in .claude/a.md .mcp.json CLAUDE.md CLAUDE.local.md sub/.claude/b.md sub/CLAUDE.md sub/CLAUDE.local.md sub/.mcp.json keep.txt hid.txt; do echo x > "$AP/$f"; done
+  mkdir -p "$AP/.CLAUDE" "$AP/sub/.Claude"
+  local f; for f in .claude/a.md .mcp.json CLAUDE.md CLAUDE.local.md sub/.claude/b.md sub/CLAUDE.md sub/CLAUDE.local.md sub/.mcp.json keep.txt hid.txt Claude.md .CLAUDE/c.md sub/Claude.MD sub/.Claude/d.md .gitignore .ignore .rgignore sub/.gitignore sub/.ignore sub/.rgignore; do echo x > "$AP/$f"; done
   echo "hid.txt export-ignore" > "$AP/.gitattributes"; ln -s /etc/passwd "$AP/lnk"; echo '[toolchain] channel = bad' > "$AP/rust-toolchain.toml"
   pg add -A; pg commit -q -m hostile; PH2=$(pg rev-parse HEAD)
 }
 hostile_head
 check "audit export: a head full of instruction files audits fine" rc_is 0 au --range "$PB..$PH2"
 check "audit export: no .claude, .mcp.json, CLAUDE.md or CLAUDE.local.md at any depth" bash -c '! grep -qE "^(\.claude|\.mcp\.json|CLAUDE\.md|CLAUDE\.local\.md)$" "$1"' _ "$W/alist"
+check "audit export: instruction names in any letter case are removed too" bash -c '! grep -qiE "^(\.claude|claude\.md|claude\.local\.md|\.mcp\.json)$" "$1"' _ "$W/alist"
+check "audit export: .gitignore, .ignore and .rgignore are removed at every depth" bash -c '! grep -qE "^\.(git|rg)?ignore$" "$1"' _ "$W/alist"
 check "audit export: ordinary files stay, and export-ignore in the head is not honoured" bash -c 'grep -qx keep.txt "$1" && grep -qx hid.txt "$1"' _ "$W/alist"
 check "audit export: symbolic links are not exported" bash -c '! grep -qx lnk "$1"' _ "$W/alist"
 check "audit: the allow rules are scoped to Read, Grep and Glob in the export and ~ is denied" jq -e '(.permissions.allow | length == 3 and all(test("^(Read|Grep|Glob)\\(//.*/head/\\*\\*\\)$"))) and (.permissions.deny | index("Read(~/**)"))' "$W/asettings"
@@ -258,6 +261,7 @@ check "audit: a broken rust-toolchain.toml in the head cannot stop the audit" te
 check "audit: the prompt ends the diff with a random marker it names" bash -c 'grep -qE "^=== END DIFF [0-9a-f]{32} ===$" "$1" && grep -qE "[0-9a-f]{32}" "$1"' _ "$W/aargs"
 check "audit: a small diff is not cut" test "$(mt diff_truncated)" = no -a "$(mt diff_bytes)" -gt 0
 check "audit: the prompt lists the changed files" prompt_has "$(printf 'A\tkeep.txt')"
+check "audit: the changed-file list sits inside the marked data region" bash -c 'awk "/^=== DIFF [0-9a-f]{32} /{i=1} /^=== END DIFF/{i=0} i && /^A\tkeep.txt/{f=1} END{exit !f}" "$1"' _ "$W/aargs"
 
 dup_env_stub() {
   printf 'import os\nopen(%s,"w").write("\\n".join(k+"="+v for k,v in os.environ.items() if k.startswith("GIT_")))\nprint("DUP-BLOCKS: 0")\n' "'$W/dupenv'" > "$AF/template/.github/scripts/check-duplicates.py"
@@ -279,11 +283,30 @@ check "audit status: a failing claude environment exits 5" rc_is 5 au --range "$
 check "audit status: ...and the status row says why" test "$(mt auditor_status)" = env-error
 rm -f "$AB/rustup"
 
+mkaudit; fake_result ""; printf '#!/usr/bin/env bash\nexit 1\n' > "$AB/find"; chmod +x "$AB/find"
+check "audit export: a failing delete step fails the export, exit 5" rc_is 5 au --range "$PB..$PH"
+check "audit export: ...status export-error" test "$(mt auditor_status)" = export-error
+rm -f "$AB/find"
+
 mkaudit; echo 30 > "$W/fake.sleep"
 au_to() { AUDIT_TIMEOUT_SECS=1 au "$@"; }
 check "audit timeout: a slow claude is stopped and exits 5" rc_is 5 au_to --range "$PB..$PH"
 check "audit timeout: ...the status says timeout" test "$(mt auditor_status)" = timeout
 rm -f "$W/fake.sleep"
+
+mkaudit; echo 30 > "$W/fake.sleep"
+au_kill() { printf '#!/usr/bin/env bash\ntrap "" TERM\nexec sleep 30\n' > "$AB/claude"; AUDIT_TIMEOUT_SECS=1 au "$@"; }
+check "audit timeout: a claude that ignores TERM and is killed (137) is still a timeout" rc_is 5 au_kill --range "$PB..$PH"
+check "audit timeout: ...status timeout after the KILL" test "$(mt auditor_status)" = timeout
+rm -f "$W/fake.sleep"
+
+mkaudit; fake_result ""; mkdir -p "$W/home/tmp"
+REAL_RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"; REAL_CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+au_home() { ( cd "$W" && HOME="$W/home" RUSTUP_HOME="$REAL_RUSTUP_HOME" CARGO_HOME="$REAL_CARGO_HOME" TMPDIR="$W/home/tmp" PATH="$AB:$PATH" bash "$AF/capabilities/benchmark/audit.sh" --run-dir "$AR" --project "$AP" --baseline "$ABASE" --max-budget-usd 1.5 "$@" ); }
+rm -f "$W/aargs"
+check "audit tmp: a temp folder under HOME is refused with exit 5" rc_is 5 au_home --range "$PB..$PH"
+check "audit tmp: ...the status says so and claude never ran" test "$(mt auditor_status)" = tmp-under-home -a ! -e "$W/aargs"
+check "audit tmp: a temp folder outside HOME still audits" env RUSTUP_HOME="$REAL_RUSTUP_HOME" CARGO_HOME="$REAL_CARGO_HOME" bash -c 'cd "$1" && HOME="$2" TMPDIR="$3" PATH="$4:$PATH" bash "$5" --run-dir "$6" --project "$7" --baseline "$8" --max-budget-usd 1.5 --range "$9" >/dev/null 2>&1' _ "$W" "$W/home" "$W" "$AB" "$AF/capabilities/benchmark/audit.sh" "$AR" "$AP" "$ABASE" "$PB..$PH"
 
 audit_prop() {
   local seed="$1" n i k out="" line pool
@@ -307,5 +330,91 @@ audit_prop() {
 audit_prop_all() { local k; for k in $(seq 0 24); do audit_prop $((ASEED + k * 7)) || { echo "failing seed base: REPLAY_TEST_SEED=$ASEED"; return 1; }; done; }
 ASEED="${REPLAY_TEST_SEED:-$RANDOM}"; echo "REPLAY_TEST_SEED=$ASEED (audit property)"
 check "property: counts equal prefixed lines and measures.tsv stays plain (25 seeds from $ASEED)" audit_prop_all
+
+SUM="$ROOT/capabilities/benchmark/replay-summary.sh"
+sm() { bash "$SUM" "$@"; }
+mkrun() { local d="$SR/$1"; shift; mkdir -p "$d"; printf '%s\t%s\n' "$@" >> "$d/measures.tsv"; }
+full_run() { mkrun "$1" build_cost_usd "$2" wall_secs "$3" rounds "$4" inharness_findings "$5" auditor_cr "$6" auditor_sr 0 auditor_simplify "$7" dup_blocks "$8" auditor_cost_usd "$9" checks_passed "${10}" checks_run "${11}" auditor_status ok; }
+SR="$W/sumroot"; rm -rf "$SR"; mkdir -p "$SR"
+full_run ET-1-before-1 1 100 2 1 1 1 0 0.5 3 4
+full_run ET-1-before-2 3 300 4 3 2 0 2 0.5 4 4
+full_run ET-1-after-1 1 50 1 0 0 0 0 0.25 4 4
+full_run ET-2-before-1 2 10 1 0 0 0 0 0 1 2
+check "summary: rows are per task and arm, medians and means exact" bash -c 'bash "$1" "$2" > "$3/o"; diff <(cat "$3/o") <(printf "%s\n" "| Task | Arm | Runs | Median cost USD | Median wall secs | Mean rounds | Inharness findings | Auditor findings | Simplify findings | Dup blocks | Checks passed | Checks run |" "|---|---|---|---|---|---|---|---|---|---|---|---|" "| ET-1 | before | 2 | 2.5 | 200 | 3 | 2 | 1.5 | 0.5 | 1 | 7 | 8 |" "| ET-1 | after | 1 | 1.25 | 50 | 1 | 0 | 0 | 0 | 0 | 4 | 4 |" "| ET-2 | before | 1 | 2 | 10 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |")' _ "$SUM" "$SR" "$W"
+check "summary: --task keeps one task" bash -c '[ "$(bash "$1" "$2" --task ET-2 | grep -c "^| ET-")" = 1 ] && [ "$(bash "$1" "$2" --task ET-2 | grep -c "^| ET-2 ")" = 1 ]' _ "$SUM" "$SR"
+check "summary: a bad task id is refused" rc_is 2 sm "$SR" --task 'ET-1;x'
+check "summary: a missing root is refused" rc_is 2 sm "$W/nope"
+mkrun ET-1-before-1 build_cost_usd 9 wall_secs 100 rounds 2 inharness_findings 1 auditor_cr 1 auditor_sr 1 auditor_simplify 0 dup_blocks 0 auditor_cost_usd 0.5 checks_passed 3 checks_run 4 auditor_status ok
+check "summary: a repeated row in one folder is replaced by its last row" bash -c 'bash "$1" "$2" | grep -qF "| ET-1 | before | 2 | 6.5 | 200 |"' _ "$SUM" "$SR"
+rm -rf "$SR"; mkdir -p "$SR"
+mkrun ET-1-before-1 build_cost_usd 1 auditor_cost_usd 1 auditor_cost_usd 0.5 wall_secs 1
+check "summary: a later row wins even when its value sorts lower as text" bash -c 'bash "$1" "$2" | grep -qF "| ET-1 | before | 1 | 1.5 | 1 |"' _ "$SUM" "$SR"
+mkdir -p "$W/dup"; printf 'auditor_cost_usd\t1\nauditor_cost_usd\t0.5\n' > "$W/dup/measures.tsv"
+check "audit: replay_audit_cost takes the last row too" test "$(bash -c 'source "$1"; replay_audit_cost "$2"' _ "$REPLAY" "$W/dup")" = 0.5
+check "the eval task pattern lives in one place" bash -c '[ "$(grep -n "ET-\[0-9\]" "$1/capabilities/benchmark/replay.sh" "$1/capabilities/benchmark/replay-summary.sh" | wc -l)" = 0 ]' _ "$ROOT"
+rm -rf "$SR"; mkdir -p "$SR"
+full_run ET-1-before-1 1 100 2 1 1 1 0 0.5 3 4
+mkrun ET-1-before-2 build_cost_usd unknown wall_secs 5 auditor_cr unknown dup_blocks 2 auditor_cost_usd 0.5
+mkdir "$SR/ET-1-before-3" "$SR/notarun" "$SR/ET-9-sideways-1"; mkrun ET-9-sideways-1 dup_blocks 5
+check "summary: unknown, missing and absent-file runs make their columns unknown" bash -c 'bash "$1" "$2" | grep -qxF "| ET-1 | before | 3 | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown |"' _ "$SUM" "$SR"
+rm -rf "$SR"; mkdir -p "$SR"; full_run ET-1-before-1 1 100 2 1 1 1 0 0.5 3 4; mkrun ET-1-before-2 wall_secs 'x$(id)' build_cost_usd 1e3 dup_blocks -1
+check "summary: a value that is not a plain number is unknown" bash -c 'bash "$1" "$2" | grep -qF "| ET-1 | before | 2 | unknown | unknown |"' _ "$SUM" "$SR"
+
+sum_prop() {
+  local seed="$1" ets n i j k v vals row="" ref perm names
+  RANDOM=$seed; rm -rf "$SR" "$SR.b"; mkdir -p "$SR" "$SR.b"
+  n=$((RANDOM % 5 + 1)); names=()
+  for i in $(seq 1 "$n"); do
+    row=""
+    for k in build_cost_usd wall_secs rounds inharness_findings auditor_cr auditor_sr auditor_simplify dup_blocks auditor_cost_usd checks_passed checks_run; do
+      case $((RANDOM % 8)) in 0) v=unknown ;; 1) continue ;; *) v="$((RANDOM % 50)).$((RANDOM % 100))" ;; esac
+      [ $((RANDOM % 4)) -ne 0 ] || row+="$k $((RANDOM % 50)).$((RANDOM % 100)) "
+      row+="$k $v "
+    done
+    names+=("$row")
+  done
+  perm=$(shuf -i 0-$((n - 1)) --random-source=<(yes "$seed"))
+  for i in $(seq 0 $((n - 1))); do
+    j=$(sed -n "$((i + 1))p" <<<"$perm")
+    mkdir -p "$SR/ET-1-before-$((i + 1))" "$SR.b/ET-1-before-$((j + 1))"
+    # shellcheck disable=SC2086
+    printf '%s\t%s\n' ${names[$i]} > "$SR/ET-1-before-$((i + 1))/measures.tsv"
+    printf '%s\t%s\n' ${names[$i]} > "$SR.b/ET-1-before-$((j + 1))/measures.tsv"
+  done
+  bash "$SUM" "$SR" > "$W/s1"; bash "$SUM" "$SR.b" > "$W/s2"
+  cmp -s "$W/s1" "$W/s2" || { echo "seed $seed: order changed the output"; return 1; }
+  ! LC_ALL=C grep -qE '[^-A-Za-z0-9 .|]' "$W/s1" || { echo "seed $seed: stray character"; return 1; }
+  ref=$(python3 -I - "$SR" <<'PY'
+import sys, os, statistics as st
+root = sys.argv[1]
+runs = []
+for d in sorted(os.listdir(root)):
+    m = {}
+    for l in open(os.path.join(root, d, "measures.tsv")):
+        a, b = l.rstrip("\n").split("\t"); m[a] = b
+    runs.append(m)
+def get(m, *ks):
+    t = 0.0
+    for k in ks:
+        try: t += float(m[k])
+        except (KeyError, ValueError): return None
+    return t
+def col(ks, f):
+    vs = [get(m, *ks) for m in runs]
+    if any(v is None for v in vs): return "unknown"
+    x = f(vs); s = ("%.4f" % (int(x * 10000 + 1e-6) / 10000)).rstrip("0").rstrip(".")
+    return s
+mean = lambda v: sum(v) / len(v)
+cells = [str(len(runs)), col(["build_cost_usd", "auditor_cost_usd"], st.median), col(["wall_secs"], st.median), col(["rounds"], mean),
+  col(["inharness_findings"], mean), col(["auditor_cr", "auditor_sr"], mean), col(["auditor_simplify"], mean), col(["dup_blocks"], mean),
+  col(["checks_passed"], lambda v: sum(v)), col(["checks_run"], lambda v: sum(v))]
+print("| ET-1 | before | " + " | ".join(cells) + " |")
+PY
+)
+  [ "$ref" = "$(tail -n +3 "$W/s1")" ] || { echo "seed $seed: want $ref"; echo "got $(cat "$W/s1")"; return 1; }
+}
+sum_prop_all() { local k; for k in $(seq 0 24); do sum_prop $((SSEED + k * 7)) || { echo "failing seed base: REPLAY_SUMMARY_SEED=$SSEED"; return 1; }; done; }
+SSEED="${REPLAY_SUMMARY_SEED:-$RANDOM}"; echo "REPLAY_SUMMARY_SEED=$SSEED (summary property)"
+check "property: order-free, median and mean right, unknown never a number, plain output (25 seeds from $SSEED)" sum_prop_all
 
 echo "passed $pass, failed $fail"; [ "$fail" -eq 0 ]
