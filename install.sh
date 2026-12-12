@@ -90,7 +90,8 @@ recorded_stack() {
 }
 is_rust_stack() { printf '%s\n' "$1" | grep -iqw rust; }
 CI_REL=.github/workflows/ci.yml
-is_rust_only() { case "$1" in rust-toolchain.toml|deny.toml|"$CI_REL") return 0;; esac; return 1; }
+RUST_ONLY_RELS=(rust-toolchain.toml deny.toml "$CI_REL")
+is_rust_only() { local r; for r in "${RUST_ONLY_RELS[@]}"; do [[ "$1" != "$r" ]] || return 0; done; return 1; }
 # An upgrade, or a plain re-run of a set-up project, trusts the "- Stack:" line the owner confirmed over file detection.
 stack_src=""; stack_recorded=0
 keeping_answers() { [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; }
@@ -232,7 +233,7 @@ rust_keep_reason() {
     *) ! rust_has_uncommitted "$1" || echo "uncommitted changes" ;;
   esac
 }
-keep_rust() { rust_kept+=("$1"); echo "  kept $1 (${3-Rust only, }$2)"; }
+keep_rust() { echo "  kept $1 (${3-Rust only, }$2)"; }
 up_rust_only() {
   local rel="$1" why
   [ "$stack_recorded" = 1 ] || { skip_rust "$rel"; return 0; }
@@ -697,7 +698,7 @@ ask_questions() {
   deploy="$(ask 'Where does it deploy' 'not decided')"
 }
 # --- Copy without overwriting ---
-claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); rm_offer=(); rm_yes=0; rm_done=(); rust_kept=(); left_out=(); rep_done=(); add_done=(); base_present=0
+claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); rm_offer=(); rm_yes=0; rm_done=(); left_out=(); rep_done=(); add_done=(); base_present=0
 if [ "$upgrade" = 1 ]; then upgrade_run; else
 keeping_answers || ask_questions
 is_rust_stack "$stack" && rust_stack=1 || rust_stack=0

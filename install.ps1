@@ -40,6 +40,7 @@ function Exists($p) { try { [void][IO.File]::GetAttributes($p); $true } catch { 
 function IsLink($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and (($i.LinkType -eq 'SymbolicLink') -or ($i.LinkType -eq 'Junction')) }
 $ord = [StringComparison]::Ordinal
 $CiRel = '.github/workflows/ci.yml'
+$RustOnlyRels = @('rust-toolchain.toml', 'deny.toml', $CiRel)
 # The helper must not be called Git: PowerShell would call the function, not git.exe.
 $gitExe = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 function Lit($paths) { @($paths | ForEach-Object { ":(literal)$_" }) }
@@ -218,7 +219,7 @@ if (Has 'web') { $found += 'web/' }
 if (Has 'wrangler.toml') { $found += 'wrangler.toml' }
 if (Has '.github/workflows') { $found += 'CI' }
 function Test-RustStack([string]$s) { [regex]::IsMatch($s, '(?<![A-Za-z0-9_])rust(?![A-Za-z0-9_])', [Text.RegularExpressions.RegexOptions]::IgnoreCase) }
-function Test-RustOnly([string]$rel) { ($rel -ceq 'rust-toolchain.toml') -or ($rel -ceq 'deny.toml') -or ($rel -ceq $CiRel) }
+function Test-RustOnly([string]$rel) { $RustOnlyRels -ccontains $rel }
 function Write-RustSkip([string]$rel) { Write-Host "  skipped $rel (Rust only)" }
 function Get-RecordedStack {
   $sec = Get-ProjectSection $claude
@@ -477,7 +478,7 @@ function Write-UpClaude {
 }
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
 $rep = New-Object System.Collections.Generic.List[string]; $add = New-Object System.Collections.Generic.List[string]
-$rmYes = $false; $rmDone = New-Object System.Collections.Generic.List[string]; $rmOffer = New-Object System.Collections.Generic.List[string]; $rustKept = New-Object System.Collections.Generic.List[string]
+$rmYes = $false; $rmDone = New-Object System.Collections.Generic.List[string]; $rmOffer = New-Object System.Collections.Generic.List[string]
 $keepEd = New-Object System.Collections.Generic.List[string]; $leftOut = New-Object System.Collections.Generic.List[string]
 $upg = New-Object System.Collections.Generic.List[string]; $repDone = New-Object System.Collections.Generic.List[string]; $addDone = New-Object System.Collections.Generic.List[string]
 $unchanged = 0; $backup = ''; $backupIgnored = $false; $basePresent = $false; $upChanged = $false; $denyExtra = @()
@@ -512,7 +513,13 @@ function Get-RustKeepReason([string]$rel) {
   }
   if (Test-RustUncommitted $rel) { 'uncommitted changes' } else { '' }
 }
-function Write-RustKept([string]$rel, [string]$why, [string]$lead = 'Rust only, ') { $script:rustKept.Add($rel); Write-Host "  kept $rel ($lead$why)" }
+function Read-Answer([string]$param, [string]$q, [switch]$Echo) {
+  $given = $bound.ContainsKey($param)
+  if ((-not $given) -and (-not [Console]::IsInputRedirected)) { try { return (Read-Host $q) } catch { return $null } }
+  if ($Echo) { Write-Host "${q}: " }
+  if ($given) { $bound[$param] } else { $null }
+}
+function Write-RustKept([string]$rel, [string]$why, [string]$lead = 'Rust only, ') { Write-Host "  kept $rel ($lead$why)" }
 function Invoke-UpRustOnly([string]$rel) {
   if (-not $script:stackRecorded) { Write-RustSkip $rel; return }
   $why = Get-RustKeepReason $rel
@@ -526,12 +533,20 @@ function Invoke-UpOffer {
   foreach ($rel in $rmOffer) { Write-Host "  $rel" }
   if ($rmOffer.Contains($CiRel)) { Write-Host 'ci.yml holds the CI checks.' }
   $q = "Remove these $($rmOffer.Count) Rust-only files? They are unchanged from the template and this is not a Rust project (Stack: $(StripCtl $stack)). Copies go to the backup. [y/N]"
-  $ans = $null
-  if ($bound.ContainsKey('RemoveAnswer')) { $ans = $RemoveAnswer; Write-Host "${q}: " }
-  elseif (-not [Console]::IsInputRedirected) { try { $ans = Read-Host $q } catch { $ans = $null } }
-  else { Write-Host "${q}: " }
+  $ans = Read-Answer 'RemoveAnswer' $q -Echo
   if ($null -ne $ans -and (Test-Yes $ans)) { $script:rmYes = $true; return }
   foreach ($rel in $rmOffer) { Write-RustKept $rel 'you answered no' '' }
+}
+function Remove-Pinned([string]$rel) {
+  $f = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $Target $rel))
+  $bkf = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $backup $rel))
+  $was = [IO.Directory]::GetCurrentDirectory()
+  try {
+    [IO.Directory]::SetCurrentDirectory((Split-Path -Parent $f))
+    if (-not ((Test-PlainRel $rel) -and (IsPlain $bkf) -and ((Get-Sha $f) -ceq (Get-Sha $bkf)))) { return $false }
+    try { [IO.File]::Delete((Split-Path -Leaf $f)) } catch { Write-Host "Could not remove $rel."; throw }
+    $true
+  } finally { [IO.Directory]::SetCurrentDirectory($was) }
 }
 function Remove-UpRustOnly {
   if (-not $script:rmYes) { return }
@@ -539,10 +554,7 @@ function Remove-UpRustOnly {
     $why = Get-RustKeepReason $rel
     if ($null -eq $why) { continue }
     if ($why) { Write-RustKept $rel $why; continue }
-    $f = Join-Path $Target $rel; $bkf = Join-Path $backup $rel
-    if (-not ((Test-PlainRel $rel) -and (IsPlain $bkf) -and ((Get-Sha $f) -ceq (Get-Sha $bkf)))) { Write-RustKept $rel 'no matching backup copy'; continue }
-    try { Remove-Item -LiteralPath $f -Force -ErrorAction Stop } catch { Write-Host "Could not remove $rel."; throw }
-    $rmDone.Add($rel)
+    if (Remove-Pinned $rel) { $rmDone.Add($rel) } else { Write-RustKept $rel 'no matching backup copy' }
   }
 }
 # The first folder on the way to $rel that is really a regular file (a write there could never work), or ''.
@@ -994,12 +1006,8 @@ if ($inGit) {
       $go = $false
       if ($Commit) { $go = $true }
       else {
-        $ans = $null
-        if ($PSBoundParameters.ContainsKey('CommitAnswer')) { $ans = $CommitAnswer }
-        elseif (-not [Console]::IsInputRedirected) {
-          $top = ("$(Invoke-Git @('rev-parse', '--show-toplevel'))").Trim()
-          try { $ans = Read-Host "Commit these $($files.Count) $noun files now, to the repo at $top (only these, nothing else)? [Y/n]" } catch { $ans = $null }
-        }
+        $top = ("$(Invoke-Git @('rev-parse', '--show-toplevel'))").Trim()
+        $ans = Read-Answer 'CommitAnswer' "Commit these $($files.Count) $noun files now, to the repo at $top (only these, nothing else)? [Y/n]"
         # No answer at all (input closed or redirected) means no.
         if ($null -ne $ans -and (($ans -eq '') -or (Test-Yes $ans))) { $go = $true }
       }
