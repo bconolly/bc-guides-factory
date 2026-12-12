@@ -3,7 +3,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 manifest="$HERE/tasks.txt"; ceiling=10; rate=1.51; seed=""; dir=""; run=""; cost=""; turns=""; wall=""
 outcome=""; graded=""; rules=""; gate="n/a"; cjson=""; runner_exit="n/a"; model="unknown"; tasks=()
-CEILING_MAX=10; RATE_MIN=1.2; RATE_MAX=2.0
+CEILING_MAX=10
 
 source "$HERE/../_lib/spend.sh"
 
@@ -41,7 +41,7 @@ figures() {
   num "$ceiling" || die "--ceiling-aud must be a number"
   num "$rate" || die "--rate must be a number"
   awk -v c="$ceiling" -v m="$CEILING_MAX" 'BEGIN{exit !(c>0 && c<=m)}' || die "--ceiling-aud must be above 0 and at most A\$$CEILING_MAX"
-  awk -v r="$rate" -v lo="$RATE_MIN" -v hi="$RATE_MAX" 'BEGIN{exit !(r>=lo && r<=hi)}' || die "--rate must be from $RATE_MIN to $RATE_MAX A\$ per US\$"
+  spend_rate_ok "$rate" || die "--rate must be from $SPEND_RATE_MIN to $SPEND_RATE_MAX A\$ per US\$"
   load_tasks
   total_x=$(awk -v c="$ceiling" -v r="$rate" 'BEGIN{printf "%.10f", c/r}')
   target_x=$(spend_target "$total_x")

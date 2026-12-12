@@ -1,17 +1,34 @@
 #!/usr/bin/env bash
 SPEND_TARGET_FRACTION=0.7
 SPEND_RUN_CAP_USD=5
+SPEND_RATE_MIN=1.2
+SPEND_RATE_MAX=2.0
+SPEND_RUN_ID_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+SPEND_NUM_RE='^[0-9]+([.][0-9]+)?$'
+SPEND_INT_RE='^[0-9]+$'
 SPEND_EPS=0.0000001
 SPEND_TOTAL_AUD=""
 SPEND_ARMS=""
 
-num() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]; }
-int() { [[ "$1" =~ ^[0-9]+$ ]]; }
+num() { [[ "$1" =~ $SPEND_NUM_RE ]]; }
+int() { [[ "$1" =~ $SPEND_INT_RE ]]; }
 show() { awk -v x="$1" 'BEGIN{s=sprintf("%.4f", int(x*10000+0.000001)/10000); sub(/0+$/,"",s); sub(/\.$/,"",s); print s}'; }
 spend_deny() { echo "refused: $1" >&2; return 2; }
 spend_positive() { num "$1" && awk -v x="$1" 'BEGIN{exit !(x>0)}'; }
 spend_arm_ok() { [[ "$1" =~ ^(before|after)$ ]]; }
-spend_row_in() { [ -f "$1" ] && awk -F'\t' -v r="$2" -v a="$3" -v s="${4:-}" '$1 == r && $2 == a && (s == "" || $3 == s) {f = 1} END {exit !f}' "$1"; }
+spend_rate_ok() { spend_positive "$1" && awk -v r="$1" -v lo="$SPEND_RATE_MIN" -v hi="$SPEND_RATE_MAX" 'BEGIN{exit !(r >= lo && r <= hi)}'; }
+spend_share() { awk -v t="$1" -v n="$2" 'BEGIN{print t/n}'; }
+spend_mktemp() { (umask 077; mktemp "$1.XXXXXX"); }
+
+spend_ledger_ok() { [ -f "$1" ] && [ ! -L "$1" ] || { spend_deny "no spend ledger at $1 (create it once with spend_init)"; return 2; }; }
+spend_init() {
+  if [ -e "$1" ] || [ -L "$1" ]; then
+    [ -f "$1" ] && [ ! -L "$1" ] || { spend_deny "$1 exists and is not a regular file"; return 2; }
+    return 0
+  fi
+  (umask 077; set -C; : > "$1") 2>/dev/null || { spend_deny "cannot create the ledger $1"; return 2; }
+}
+spend_row_in() { spend_ledger_ok "$1" || return 2; awk -F'\t' -v r="$2" -v a="$3" -v s="${4:-}" '$1 == r && $2 == a && (s == "" || $3 == s) {f = 1} END {exit !f}' "$1"; }
 
 spend_allowance() {
   spend_positive "$1" && spend_positive "$2" && int "$3" && [ "$3" -gt 0 ] || { spend_deny "allowance needs a limit, a rate and a run count above zero"; return 2; }
@@ -44,12 +61,13 @@ spend_limits() {
 
 spend_summary() {
   spend_arm_ok "$2" || { spend_deny "arm must be before or after"; return 2; }
+  spend_ledger_ok "$1" || return 2
   local out
-  out=$(LC_ALL=C awk -F'\t' -v arm="$2" '
-    function isnum(x) { return x ~ /^[0-9]+(\.[0-9]+)?$/ }
+  out=$(LC_ALL=C awk -F'\t' -v arm="$2" -v idre="$SPEND_RUN_ID_RE" -v numre="$SPEND_NUM_RE" '
+    function isnum(x) { return x ~ numre }
     function bad(m) { print "refused: ledger line " NR ": " m > "/dev/stderr"; failed = 1; exit 2 }
     { if (NF != 8) bad("not 8 fields")
-      if ($1 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) bad("odd run id")
+      if ($1 !~ idre) bad("odd run id")
       if ($2 != "before" && $2 != "after") bad("arm is not before or after")
       if ($3 != "started" && $3 != "recorded") bad("state is not started or recorded")
       if (!isnum($4) || !isnum($5) || !isnum($8) || $8 + 0 <= 0) bad("caps and rate must be numbers, rate above zero")
@@ -79,9 +97,10 @@ spend_summary() {
 spend_gate() {
   local ledger="$1" limits="$2" arm="$3" bcap="$4" acap="$5" rate="$6" runs="$7" share allowance spent total ov reserve
   spend_arm_ok "$arm" || { spend_deny "arm must be before or after"; return 2; }
-  spend_positive "$bcap" && spend_positive "$acap" && spend_positive "$rate" || { spend_deny "caps and rate must be numbers above zero"; return 2; }
+  spend_positive "$bcap" && spend_positive "$acap" || { spend_deny "caps must be numbers above zero"; return 2; }
+  spend_rate_ok "$rate" || { spend_deny "rate must be from $SPEND_RATE_MIN to $SPEND_RATE_MAX A\$ per US\$"; return 2; }
   spend_limits "$limits" || return 2
-  share=$(awk -v t="$SPEND_TOTAL_AUD" -v n="$SPEND_ARMS" 'BEGIN{print t/n}')
+  share=$(spend_share "$SPEND_TOTAL_AUD" "$SPEND_ARMS")
   allowance=$(spend_allowance "$share" "$rate" "$runs") || return 2
   if awk -v c="$bcap" -v u="$SPEND_RUN_CAP_USD" 'BEGIN{exit !(c > u)}'; then
     spend_deny "build cap US\$$bcap is above the US\$$SPEND_RUN_CAP_USD per-run ceiling"; return 2
@@ -100,17 +119,22 @@ spend_unlock() { rmdir "$1.lock" 2>/dev/null; }
 
 spend_edit() {
   local ledger="$1" tmp; shift
-  tmp=$(umask 077; mktemp "$ledger.XXXXXX") || { spend_deny "cannot write the ledger"; return 2; }
+  tmp=$(spend_mktemp "$ledger") || { spend_deny "cannot write the ledger"; return 2; }
   if { [ ! -f "$ledger" ] || cat "$ledger"; } > "$tmp" && "$@" "$tmp" && mv "$tmp" "$ledger"; then return 0; fi
   rm -f -- "$tmp"; return 2
 }
 
 spend_add_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" started "$3" "$4" unknown unknown "$5" >> "$6"; }
-spend_set_costs() { awk -F'\t' -v OFS='\t' -v r="$1" -v a="$2" -v b="$3" -v c="$4" '$1 == r && $2 == a && $3 == "started" {$3 = "recorded"; $6 = b; $7 = c} {print}' "$5" > "$5.new" && mv "$5.new" "$5"; }
+spend_set_costs() {
+  local out; out=$(spend_mktemp "$5") || return 2
+  if awk -F'\t' -v OFS='\t' -v r="$1" -v a="$2" -v b="$3" -v c="$4" '$1 == r && $2 == a && $3 == "started" {$3 = "recorded"; $6 = b; $7 = c} {print}' "$5" > "$out" && mv "$out" "$5"; then return 0; fi
+  rm -f -- "$out"; return 2
+}
 
 spend_start() {
   local ledger="$1" run="$2" arm="$3" bcap="$4" acap="$5" rate="$6"
-  [[ "$run" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && spend_arm_ok "$arm" && spend_positive "$bcap" && spend_positive "$acap" && spend_positive "$rate" \
+  spend_ledger_ok "$ledger" || return 2
+  [[ "$run" =~ $SPEND_RUN_ID_RE ]] && spend_arm_ok "$arm" && spend_positive "$bcap" && spend_positive "$acap" && spend_positive "$rate" \
     || { spend_deny "start needs a plain run id, an arm, caps and a rate"; return 2; }
   if spend_row_in "$ledger" "$run" "$arm"; then spend_deny "run $run is already in the ledger for arm $arm"; return 2; fi
   spend_edit "$ledger" spend_add_row "$run" "$arm" "$bcap" "$acap" "$rate"

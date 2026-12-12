@@ -170,10 +170,10 @@ replay_plan() {
     shift 2
   done
   [ -n "$rate" ] && [ -n "$runs" ] || usage
-  spend_positive "$rate" && awk -v r="$rate" 'BEGIN{exit !(r >= 1.2 && r <= 2.0)}' || refuse "--aud-per-usd must be from 1.2 to 2.0"
+  spend_rate_ok "$rate" || refuse "--aud-per-usd must be from $SPEND_RATE_MIN to $SPEND_RATE_MAX"
   int "$runs" && [ "$runs" -gt 0 ] && [ "$runs" -le 1000 ] || refuse "--runs-planned must be a whole number from 1 to 1000"
   spend_limits "$FIXTURES/limits.env" || exit 2
-  share=$(awk -v t="$SPEND_TOTAL_AUD" -v n="$SPEND_ARMS" 'BEGIN{print t/n}')
+  share=$(spend_share "$SPEND_TOTAL_AUD" "$SPEND_ARMS")
   echo "total_aud=$SPEND_TOTAL_AUD"; echo "arm_share_aud=$share"
   echo "arm_target_aud=$(show "$(spend_target "$share")")"
   echo "allowance_usd=$(show "$(spend_allowance "$share" "$rate" "$runs")")"

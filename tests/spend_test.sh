@@ -74,6 +74,27 @@ check "record turns the started row into a recorded one, in place" bash -c 'sour
 check "record without a started row is refused" bash -c 'source "$1"; L="$2"; : > "$L"; ! spend_record "$L" r1 before 1 1 2>/dev/null' _ "$ROOT/capabilities/_lib/spend.sh" "$W/s4.tsv"
 check "record refuses a bad cost" bash -c 'source "$1"; L="$2"; : > "$L"; spend_start "$L" r1 before 2 1 1.5 && ! spend_record "$L" r1 before 1x 1 2>/dev/null' _ "$ROOT/capabilities/_lib/spend.sh" "$W/s5.tsv"
 check "start refuses a run id with odd characters" bash -c 'source "$1"; L="$2"; : > "$L"; ! spend_start "$L" "r 1;x" before 2 1 1.5 2>/dev/null' _ "$ROOT/capabilities/_lib/spend.sh" "$W/s6.tsv"
+MISS="$W/none.tsv"; SPENDLIB="$ROOT/capabilities/_lib/spend.sh"
+check "the gate refuses a missing ledger" rc_is 2 spend_gate "$MISS" "$LIM" before 1 1 1.5 6
+check "  ...naming spend_init" said "spend_init"
+check "start refuses a missing ledger" rc_is 2 spend_start "$MISS" r1 before 2 1 1.5
+check "  ...naming spend_init" said "spend_init"
+check "the row lookup refuses a missing ledger" rc_is 2 spend_row_in "$MISS" r1 before
+check "  ...naming spend_init" said "spend_init"
+check "after spend_init the gate passes with nothing spent" bash -c 'source "$1"; spend_init "$2" && [ ! -s "$2" ] && spend_gate "$2" "$3" before 1 1 1.5 6' _ "$SPENDLIB" "$W/i1.tsv" "$LIM"
+check "spend_init makes the ledger mode 0600" bash -c 'source "$1"; spend_init "$2" && [ "$(stat -c %a "$2")" = 600 ]' _ "$SPENDLIB" "$W/i2.tsv"
+check "spend_init leaves an existing ledger's rows alone" bash -c 'source "$1"; printf "x\n" > "$2"; spend_init "$2" && [ "$(cat "$2")" = x ]' _ "$SPENDLIB" "$W/i3.tsv"
+ln -s "$W/i1.tsv" "$W/link.tsv"
+check "spend_init refuses a symlink" rc_is 2 spend_init "$W/link.tsv"
+mkdir "$W/adir"
+check "spend_init refuses a non-regular file" rc_is 2 spend_init "$W/adir"
+check "a symlinked ledger is refused by the gate" rc_is 2 spend_gate "$W/link.tsv" "$LIM" before 1 1 1.5 6
+check "spend_rate_ok accepts 1.2 and 2.0 and refuses 1.19 and 2.01" bash -c 'source "$1"; spend_rate_ok 1.2 && spend_rate_ok 2.0 && ! spend_rate_ok 1.19 && ! spend_rate_ok 2.01 && ! spend_rate_ok x' _ "$SPENDLIB"
+: > "$L"
+check "the gate refuses a rate outside the range" rc_is 2 gate before 0.5 0.5 3 6
+check "spend_share divides the total by the arms" bash -c 'source "$1"; [ "$(spend_share 50 2)" = 25 ]' _ "$SPENDLIB"
+check "the run id and number patterns are single constants" bash -c 'source "$1"; [[ a1.b =~ $SPEND_RUN_ID_RE ]] && ! [[ "a b" =~ $SPEND_RUN_ID_RE ]] && [[ 1.5 =~ $SPEND_NUM_RE ]] && ! [[ 1x =~ $SPEND_NUM_RE ]]' _ "$SPENDLIB"
+check "set_costs leaves a private file" bash -c 'source "$1"; L="$2"; spend_init "$L"; spend_start "$L" r1 before 2 1 1.5 && spend_record "$L" r1 before 1 1 && [ "$(stat -c %a "$L")" = 600 ] && [ -z "$(ls "$2".* 2>/dev/null)" ]' _ "$SPENDLIB" "$W/i4.tsv"
 check "the lock is taken once and released" bash -c 'source "$1"; spend_lock "$2" && ! spend_lock "$2" 2>/dev/null && spend_unlock "$2" && spend_lock "$2"' _ "$ROOT/capabilities/_lib/spend.sh" "$W/led.tsv"
 
 check "replay.sh plan prints the allowance" rc_is 0 bash "$REPLAY" plan --aud-per-usd 1.5 --runs-planned 6
@@ -147,16 +168,26 @@ prop_order() {
   [ "$before" = "$after" ] || { echo "seed $seed: row order changed the result: $before | $after"; return 1; }
 }
 prop_monotone() {
-  local seed="$1" arm st b0 b1 t0 t1 bcap
+  local seed="$1" arm st b0 b1 t0 t1 bcap acap bc ac rate refused_before=0 refused_after=0
   RANDOM=$seed; gen
-  b0=$(sum before | cut -d' ' -f1); t0=$(sum after | cut -d' ' -f2)
+  arm=$([ $((RANDOM % 2)) = 0 ] && echo before || echo after)
   st=started; [ $((RANDOM % 2)) = 0 ] || st=recorded
-  bcap=$((RANDOM % 4 + 1))
-  if [ $st = recorded ]; then row rX before recorded "$bcap" 1 "$((RANDOM % 9)).50" unknown 1.5 >> "$L"; else row rX before started "$bcap" 1 unknown unknown 1.5 >> "$L"; fi
-  b1=$(sum before | cut -d' ' -f1); t1=$(sum after | cut -d' ' -f2)
+  bcap=$((RANDOM % 4 + 1)); acap=$((RANDOM % 3 + 1))
+  rate=$(awk -v c=$((RANDOM % 81 + 120)) 'BEGIN{printf "%.2f", c/100}')
+  bc=unknown; ac=unknown
+  if [ $st = recorded ]; then
+    [ $((RANDOM % 3)) = 0 ] || bc="$((RANDOM % 9)).50"
+    [ $((RANDOM % 3)) = 0 ] || ac="$((RANDOM % 9)).25"
+  fi
+  b0=$(sum "$arm" | cut -d' ' -f1); t0=$(sum after | cut -d' ' -f2)
+  gate "$arm" 1 1 1.5 6 >/dev/null 2>&1 || refused_before=1
+  row rX "$arm" "$st" "$bcap" "$acap" "$bc" "$ac" "$rate" >> "$L"
+  b1=$(sum "$arm" | cut -d' ' -f1); t1=$(sum after | cut -d' ' -f2)
+  gate "$arm" 1 1 1.5 6 >/dev/null 2>&1 || refused_after=1
   awk -v a="$b0" -v b="$b1" -v c="$t0" -v d="$t1" 'BEGIN{exit !(b >= a && d >= c)}' || { echo "seed $seed: a new row lowered the spend: $b0 -> $b1, $t0 -> $t1"; return 1; }
+  [ "$refused_before" = 0 ] || [ "$refused_after" = 1 ] || { echo "seed $seed: a gate that refused now passes after a row was added"; cat "$L"; return 1; }
   if [ $st = started ]; then
-    awk -v a="$b0" -v b="$b1" -v cap="$bcap" 'BEGIN{exit !(b - a >= (cap + 1) * 1.5 - 0.000001)}' || { echo "seed $seed: a started row counted below its caps: $b0 -> $b1 (caps $bcap + 1)"; return 1; }
+    awk -v a="$b0" -v b="$b1" -v cap="$bcap" -v cap2="$acap" -v r="$rate" 'BEGIN{exit !(b - a >= (cap + cap2) * r - 0.000001)}' || { echo "seed $seed: a started row counted below its caps: $b0 -> $b1"; return 1; }
   fi
 }
 prop_all() {

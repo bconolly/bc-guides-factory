@@ -137,11 +137,11 @@ check "no claude process is left behind after a timeout" bash -c "$(declare -f g
 
 # More refusals and exits (code review turn 1).
 # A factory checkout missing its owner check or its rules: copy run.sh alone into a fake tree.
-F1="$W/fac1/capabilities/autonomous"; mkdir -p "$F1"; cp "$RUN" "$F1/run.sh"; cp "$ROOT/capabilities/autonomous/unattended.md" "$F1/"
+F1="$W/fac1/capabilities/autonomous"; mkdir -p "$F1"; cp "$RUN" "$F1/run.sh"; cp "$ROOT/capabilities/autonomous/unattended.md" "$F1/"; mkdir -p "$W/fac1/capabilities/_lib"; cp "$ROOT/capabilities/_lib/spend.sh" "$W/fac1/capabilities/_lib/"
 reset; ( cd "$W" && bash "$F1/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "refuses when the factory's check-owners.sh is missing (never skips the owner check)" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
 check "  ...and the report says why" detail_has "check-owners.sh is missing"
-F2="$W/fac2/capabilities/autonomous"; mkdir -p "$F2" "$W/fac2/template/.claude/skills/plan-approval"; cp "$RUN" "$F2/run.sh"
+F2="$W/fac2/capabilities/autonomous"; mkdir -p "$F2" "$W/fac2/template/.claude/skills/plan-approval"; cp "$RUN" "$F2/run.sh"; mkdir -p "$W/fac2/capabilities/_lib"; cp "$ROOT/capabilities/_lib/spend.sh" "$W/fac2/capabilities/_lib/"
 cp "$ROOT/template/.claude/skills/plan-approval/check-owners.sh" "$W/fac2/template/.claude/skills/plan-approval/"
 reset; ( cd "$W" && bash "$F2/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "refuses when unattended.md is missing" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
@@ -206,7 +206,7 @@ reset; ( cd "$W" && bash "$RUN" --project "$P12" --report-dir "$R" --slice S1 --
 check "a filter driver pulled in through include.path is refused" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'filter drivers' '$(report)report.md'"
 
 # U2: a settings file that is not fail-closed stops the run.
-F3="$W/fac3/capabilities/autonomous"; mkdir -p "$F3" "$W/fac3/template/.claude/skills/plan-approval"; cp "$RUN" "$F3/run.sh"; cp "$ROOT/capabilities/autonomous/unattended.md" "$F3/"
+F3="$W/fac3/capabilities/autonomous"; mkdir -p "$F3" "$W/fac3/template/.claude/skills/plan-approval"; cp "$RUN" "$F3/run.sh"; cp "$ROOT/capabilities/autonomous/unattended.md" "$F3/"; mkdir -p "$W/fac3/capabilities/_lib"; cp "$ROOT/capabilities/_lib/spend.sh" "$W/fac3/capabilities/_lib/"
 cp "$ROOT/template/.claude/skills/plan-approval/check-owners.sh" "$W/fac3/template/.claude/skills/plan-approval/"
 for v in '.sandbox.failIfUnavailable = false' '.sandbox.allowUnsandboxedCommands = true' '.sandbox.enabled = false' '.sandbox.network.deniedDomains = []'; do
   jq "$v" "$ROOT/capabilities/autonomous/settings.unattended.json" > "$F3/settings.unattended.json"
