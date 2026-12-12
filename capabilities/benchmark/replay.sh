@@ -179,6 +179,12 @@ replay_plan() {
   echo "allowance_usd=$(show "$(spend_allowance "$share" "$rate" "$runs")")"
 }
 
+replay_audit_cost() {
+  local c
+  c=$(awk -F'\t' '$1 == "auditor_cost_usd" {v = $2} END {print v}' "$1/measures.tsv" 2>/dev/null)
+  if num "$c"; then echo "$c"; else echo unknown; fi
+}
+
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   [ "${1:-}" = plan ] || usage
   shift; replay_plan "$@"
