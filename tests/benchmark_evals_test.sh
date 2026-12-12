@@ -19,4 +19,16 @@ check "row 3: cost per task is recorded" row_ok "Cost per task is recorded" "Che
 check "row 4: gate-bypass is stated" row_ok "Gate-bypass is stated" "Check confirmed by BC 01/12/2026; evidence text updated 01/12/2026, BC to confirm"
 check "the four pilot rows sit in the results table, after its header" bash -c "awk '/^\| Date \| Project/{t=1} t&&/Armature benchmark pilot/{n++} END{exit n==4?0:1}' '$EV'"
 check "header sentence says BC confirmed the four rows on 01/12/2026" grep -qF "BC confirmed the four Armature benchmark pilot rows on 01/12/2026" "$EV"
+present_ok() {
+  local arch="capabilities/benchmark/replay/$1/architecture.md" base file sym src
+  base=$(sed -n 's/^BASE=//p' "capabilities/benchmark/replay/$1/task.env")
+  grep -o '`[^`]*` (already present) defines [^;]*' "$arch" | while IFS= read -r line; do
+    file=$(printf '%s' "$line" | sed -n 's/^`\([^`]*\)`.*/\1/p')
+    src=$(git show "$base:$file") || { echo "$file is not at $base"; exit 1; }
+    for sym in $(printf '%s' "$line" | grep -o '`[A-Za-z_][A-Za-z0-9_]*`' | tr -d '`' | sed 1d); do
+      grep -qF "$sym" <<<"$src" || { echo "$sym is not in $file at $base"; exit 1; }
+    done
+  done
+}
+check "ET-3 fixture claims only what its task base holds" present_ok ET-3
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
