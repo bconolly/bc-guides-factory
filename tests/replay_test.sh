@@ -330,4 +330,83 @@ audit_prop_all() { local k; for k in $(seq 0 24); do audit_prop $((ASEED + k * 7
 ASEED="${REPLAY_TEST_SEED:-$RANDOM}"; echo "REPLAY_TEST_SEED=$ASEED (audit property)"
 check "property: counts equal prefixed lines and measures.tsv stays plain (25 seeds from $ASEED)" audit_prop_all
 
+SUM="$ROOT/capabilities/benchmark/replay-summary.sh"
+sm() { bash "$SUM" "$@"; }
+mkrun() { local d="$SR/$1"; shift; mkdir -p "$d"; printf '%s\t%s\n' "$@" >> "$d/measures.tsv"; }
+full_run() { mkrun "$1" build_cost_usd "$2" wall_secs "$3" rounds "$4" inharness_findings "$5" auditor_cr "$6" auditor_sr 0 auditor_simplify "$7" dup_blocks "$8" auditor_cost_usd "$9" checks_passed "${10}" checks_run "${11}" auditor_status ok; }
+SR="$W/sumroot"; rm -rf "$SR"; mkdir -p "$SR"
+full_run ET-1-before-1 1 100 2 1 1 1 0 0.5 3 4
+full_run ET-1-before-2 3 300 4 3 2 0 2 0.5 4 4
+full_run ET-1-after-1 1 50 1 0 0 0 0 0.25 4 4
+full_run ET-2-before-1 2 10 1 0 0 0 0 0 1 2
+check "summary: rows are per task and arm, medians and means exact" bash -c 'bash "$1" "$2" > "$3/o"; diff <(cat "$3/o") <(printf "%s\n" "| ET-1 | before | 2 | 2.5 | 200 | 3 | 2 | 1.5 | 0.5 | 1 | 7 | 8 |" "| ET-1 | after | 1 | 1.25 | 50 | 1 | 0 | 0 | 0 | 0 | 4 | 4 |" "| ET-2 | before | 1 | 2 | 10 | 1 | 0 | 0 | 0 | 0 | 1 | 2 |")' _ "$SUM" "$SR" "$W"
+check "summary: --task keeps one task" bash -c '[ "$(bash "$1" "$2" --task ET-2 | wc -l)" = 1 ]' _ "$SUM" "$SR"
+check "summary: a bad task id is refused" rc_is 2 sm "$SR" --task 'ET-1;x'
+check "summary: a missing root is refused" rc_is 2 sm "$W/nope"
+mkrun ET-1-before-1 build_cost_usd 9 wall_secs 100 rounds 2 inharness_findings 1 auditor_cr 1 auditor_sr 1 auditor_simplify 0 dup_blocks 0 auditor_cost_usd 0.5 checks_passed 3 checks_run 4 auditor_status ok
+check "summary: a repeated row in one folder is replaced by its last row" bash -c 'bash "$1" "$2" | grep -qF "| ET-1 | before | 2 | 6.5 | 200 |"' _ "$SUM" "$SR"
+rm -rf "$SR"; mkdir -p "$SR"
+full_run ET-1-before-1 1 100 2 1 1 1 0 0.5 3 4
+mkrun ET-1-before-2 build_cost_usd unknown wall_secs 5 auditor_cr unknown dup_blocks 2 auditor_cost_usd 0.5
+mkdir "$SR/ET-1-before-3" "$SR/notarun" "$SR/ET-9-sideways-1"; mkrun ET-9-sideways-1 dup_blocks 5
+check "summary: unknown, missing and absent-file runs make their columns unknown" bash -c 'bash "$1" "$2" | grep -qxF "| ET-1 | before | 3 | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown |"' _ "$SUM" "$SR"
+rm -rf "$SR"; mkdir -p "$SR"; full_run ET-1-before-1 1 100 2 1 1 1 0 0.5 3 4; mkrun ET-1-before-2 wall_secs 'x$(id)' build_cost_usd 1e3 dup_blocks -1
+check "summary: a value that is not a plain number is unknown" bash -c 'bash "$1" "$2" | grep -qF "| ET-1 | before | 2 | unknown | unknown |"' _ "$SUM" "$SR"
+
+sum_prop() {
+  local seed="$1" ets n i j k v vals row="" ref perm names
+  RANDOM=$seed; rm -rf "$SR" "$SR.b"; mkdir -p "$SR" "$SR.b"
+  n=$((RANDOM % 5 + 1)); names=()
+  for i in $(seq 1 "$n"); do
+    row=""
+    for k in build_cost_usd wall_secs rounds inharness_findings auditor_cr auditor_sr auditor_simplify dup_blocks auditor_cost_usd checks_passed checks_run; do
+      case $((RANDOM % 8)) in 0) v=unknown ;; 1) continue ;; *) v="$((RANDOM % 50)).$((RANDOM % 100))" ;; esac
+      row+="$k $v "
+    done
+    names+=("$row")
+  done
+  perm=$(shuf -i 0-$((n - 1)) --random-source=<(yes "$seed"))
+  for i in $(seq 0 $((n - 1))); do
+    j=$(sed -n "$((i + 1))p" <<<"$perm")
+    mkdir -p "$SR/ET-1-before-$((i + 1))" "$SR.b/ET-1-before-$((j + 1))"
+    # shellcheck disable=SC2086
+    printf '%s\t%s\n' ${names[$i]} > "$SR/ET-1-before-$((i + 1))/measures.tsv"
+    printf '%s\t%s\n' ${names[$i]} > "$SR.b/ET-1-before-$((j + 1))/measures.tsv"
+  done
+  bash "$SUM" "$SR" > "$W/s1"; bash "$SUM" "$SR.b" > "$W/s2"
+  cmp -s "$W/s1" "$W/s2" || { echo "seed $seed: order changed the output"; return 1; }
+  ! LC_ALL=C grep -qE '[^-A-Za-z0-9 .|]' "$W/s1" || { echo "seed $seed: stray character"; return 1; }
+  ref=$(python3 -I - "$SR" <<'PY'
+import sys, os, statistics as st
+root = sys.argv[1]
+runs = []
+for d in sorted(os.listdir(root)):
+    m = {}
+    for l in open(os.path.join(root, d, "measures.tsv")):
+        a, b = l.rstrip("\n").split("\t"); m[a] = b
+    runs.append(m)
+def get(m, *ks):
+    t = 0.0
+    for k in ks:
+        try: t += float(m[k])
+        except (KeyError, ValueError): return None
+    return t
+def col(ks, f):
+    vs = [get(m, *ks) for m in runs]
+    if any(v is None for v in vs): return "unknown"
+    x = f(vs); s = ("%.4f" % (int(x * 10000 + 1e-6) / 10000)).rstrip("0").rstrip(".")
+    return s
+mean = lambda v: sum(v) / len(v)
+cells = [str(len(runs)), col(["build_cost_usd", "auditor_cost_usd"], st.median), col(["wall_secs"], st.median), col(["rounds"], mean),
+  col(["inharness_findings"], mean), col(["auditor_cr", "auditor_sr"], mean), col(["auditor_simplify"], mean), col(["dup_blocks"], mean),
+  col(["checks_passed"], lambda v: sum(v)), col(["checks_run"], lambda v: sum(v))]
+print("| ET-1 | before | " + " | ".join(cells) + " |")
+PY
+)
+  [ "$ref" = "$(cat "$W/s1")" ] || { echo "seed $seed: want $ref"; echo "got $(cat "$W/s1")"; return 1; }
+}
+sum_prop_all() { local k; for k in $(seq 0 24); do sum_prop $((SSEED + k * 7)) || { echo "failing seed base: REPLAY_SUMMARY_SEED=$SSEED"; return 1; }; done; }
+SSEED="${REPLAY_SUMMARY_SEED:-$RANDOM}"; echo "REPLAY_SUMMARY_SEED=$SSEED (summary property)"
+check "property: order-free, median and mean right, unknown never a number, plain output (25 seeds from $SSEED)" sum_prop_all
+
 echo "passed $pass, failed $fail"; [ "$fail" -eq 0 ]
