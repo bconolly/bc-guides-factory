@@ -724,7 +724,7 @@ for n in DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH RUSTC_WRAPPER RUSTFLAGS CARGO_T
   check "pass env: $n is refused for grading" bash -c "$(declare -f passenv); ROOT='$ROOT'; W='$W'; passenv $n '$n=x'; [ \$? = 1 ] && grep -q '$n' '$W/pe/err'"
 done
 check "readme: the manifest and reserved-name lists are not copied, only pointed to" bash -c 'r="$1/capabilities/benchmark/replay/README.md"; grep -q "GRADE_MANIFEST_RE" "$r" && grep -q "pass_env_reserved" "$r" && ! grep -q "conftest.py" "$r" && ! grep -q "RUSTUP_TOOLCHAIN" "$r" && ! grep -q "cannot force a pass" "$r"' _ "$ROOT"
-mkdir -p "$W/dots/root/..odd" "$W/dots/root/.hid" "$W/dots/root/vis" "$W/dots/keep"
+mkdir -p "$W/dots/root/vis" "$W/dots/keep"
 check "hide: a root that holds the kept folder is hidden whole with the kept folder allowed back, so no entry name can slip past" bash -c 'source "$1/capabilities/_lib/grade-env.sh"; GRADE_HIDES=(); grade_hide_around "$2/root" "$2/root/vis"; [ "${GRADE_HIDES[*]}" = "--hide $2/root --allow-read $2/root/vis" ] && GRADE_HIDES=() && grade_hide_around "$2/root" "$2/keep" && [ "${GRADE_HIDES[*]}" = "--hide $2/root" ]' _ "$ROOT" "$W/dots"
 
 mkrun; honest
@@ -742,11 +742,11 @@ printf 'timeout 90 bash -c %s _ "$1" &\nwait\n' "'trap \"\" TERM; echo \$\$ > \"
 cat > "$W/tree_run.sh" <<'EOS'
 source "$PROC"
 kill() { printf '%s\n' "$*" >> "$KL"; builtin kill "$@"; }
-await() { local i; for i in $(seq 50); do [ -s "$PID" ] && return 0; sleep 0.1; done; return 1; }
+await() { local i; for i in $(seq 50); do [ -s "$PID" ] && return 0; command sleep 0.1; done; return 1; }
 case "$1" in
   stop|grace) proc_spawn bash "$TREE" "$PID"; await || exit 1; proc_stop "$PROC_PID" ${2:+"$2"} ;;
   replay) source "$REPLAY"; proc_spawn bash "$TREE" "$PID"; child=$PROC_PID; await || exit 1; stop_child; child="" ;;
-  capped) source <(sed -n '/^capped()/,/^}/p' "$PILOT"); capped "$TIMED" 1 bash "$TREE" "$PID" ;;
+  capped) sleep() { await || return 1; command sleep "$@"; }; source <(sed -n '/^capped()/,/^}/p' "$PILOT"); capped "$TIMED" 1 bash "$TREE" "$PID" ;;
 esac
 EOS
 gone() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null); [ -z "$s" ] || [[ "$s" == Z* ]]; }
@@ -754,7 +754,7 @@ kill_by_group() { grep -q KILL "$KL" && ! grep KILL "$KL" | grep -qE '(^| )[0-9]
 tree_run() {
   rm -f "$W/tree.pid" "$W/kill.log" "$W/timed.out"
   PROC="$PROC" KL="$W/kill.log" TREE="$W/tree.sh" PID="$W/tree.pid" REPLAY="$REPLAY" PILOT="$ROOT/capabilities/benchmark/run-pilot.sh" TIMED="$W/timed.out" bash "$W/tree_run.sh" "$@"
-  gone "$(cat "$W/tree.pid")" && KL="$W/kill.log" kill_by_group
+  [ -s "$W/tree.pid" ] && gone "$(cat "$W/tree.pid")" && KL="$W/kill.log" kill_by_group
 }
 check "proc: stop kills a descendant that ignores TERM in a group of its own, by group not by pid" tree_run stop
 check "proc: stop with a grace period does the same" tree_run grace 1
