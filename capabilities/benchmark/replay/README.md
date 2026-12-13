@@ -22,3 +22,14 @@ The prepare half of `replay.sh` is an internal function (`replay_prepare --task 
 - Hooks, fsmonitor and the global attributes file are off for every git call (`gitx` in `capabilities/_lib/git-safe.sh`, shared with `prepare.sh`). That guard also refuses a factory whose local config has a filter, include, `core.hooksPath`, `core.sshCommand`, partial-clone or promisor entry, before any `git archive`. The factory's `.gitattributes` is still read by `git archive`, so it is the owner's repository to trust.
 - The eval root and its `scratch` folder are resolved and checked against the factory and any git repository before anything is created, then `scratch` is checked again after it is made, so a root or a `scratch` link that points into the factory leaves nothing behind.
 - A task base in which `.claude`, `.github`, `docs` or `docs/plan` (or a parent of anything the replay removes or writes) is a symbolic link is refused. A failing `git archive` or install is refused, with the end of the install output shown.
+
+## Run and qualify
+
+`replay.sh --approved-by-owner --task ET-1 --arm before|after --harness-ref <sha> --instrument-ref <sha> --run N --max-budget-usd N --audit-budget-usd N --aud-per-usd R --runs-planned N [--max-turns N] [--timeout-secs N] --out <dir>` is one ledger unit. It refuses without `--approved-by-owner`, prints `total_aud` and the arm share, then takes the ledger lock and runs `spend_gate`. If that passes it writes the `started` row, runs the harness ref's `run.sh` (from `git archive`), grades, runs `audit.sh`, writes the run folder through a temp folder, replaces the row with the `recorded` one and moves the folder into place. The ledger is `$HOME/.armature-eval/spend.tsv`; nothing redirects it.
+
+- Grade: the result tree is copied outside the scratch tree (without `.git`, symbolic links removed), the test files added or changed between BASE and HEAD (`TEST_PATH_RE`) are copied over it from HEAD, and `CHECK` runs through `capabilities/_lib/sandbox.sh offline`. `grade.txt` holds the check's exit status and pass or fail, never its output.
+- Cost: read from `report.md` (`Estimated cost US$`), never from the claude JSON. A missing or unreadable cost is `unknown` and counts at the caps.
+- Exit: the runner's code (0, 3, 4, 5). Exit 6 (interrupted, or the runner interrupted) and 2 from the runner leave no run folder and the `started` row, which keeps counting at its caps.
+- `measures.tsv` gets `build_cost_usd`, `wall_secs`, `rounds`, `inharness_findings`, `checks_passed` and `checks_run` from replay, and the auditor keys from `audit.sh`. `checks_run` is 1: the reference check.
+
+`replay.sh --qualify --task ET-1` builds the scratch project at BASE with the Baseline harness and grades it, and the head tree, with the same grading. It qualifies (exit 0) only if the check fails at base and passes at head. It makes no model call and writes no ledger row or run folder.

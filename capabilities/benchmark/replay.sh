@@ -3,22 +3,48 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FIXTURES="$HERE/replay"
 EVAL_ROOT="${ARMATURE_EVAL_ROOT:-$HOME/.armature-eval}"
+SANDBOX="$HERE/../_lib/sandbox.sh"
+GRADE_TIMEOUT_SECS=1800
 
-usage() { echo "usage: replay.sh plan --aud-per-usd R --runs-planned N" >&2; exit 2; }
+usage() {
+  echo "usage: replay.sh plan --aud-per-usd R --runs-planned N" >&2
+  echo "       replay.sh --qualify --task ET-n" >&2
+  echo "       replay.sh --approved-by-owner --task ET-n --arm before|after --harness-ref SHA --instrument-ref SHA --run N --max-budget-usd N --audit-budget-usd N --aud-per-usd R --runs-planned N [--max-turns N] [--timeout-secs N] --out DIR" >&2
+  exit 2
+}
 source "$HERE/../_lib/git-safe.sh"
 source "$HERE/../_lib/spend.sh"
 source "$HERE/../_lib/measures.sh"
+source "$HERE/../_lib/grade-env.sh"
 
-task=""; arm=""; run=""; harness_ref=""
+task=""; arm=""; run=""; harness_ref=""; instrument_ref=""; bcap=""; acap=""; rate=""; planned=""; turns=60; timeout_secs=3600; out=""; approved=""; qualify=""
+CLEANUP=(); drop_scratch=""; child=""; locked=""; ledger=""
+on_exit() {
+  [ -z "$child" ] || { kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; }
+  [ -z "$locked" ] || spend_unlock "$ledger"
+  [ -z "$drop_scratch" ] || rm -rf -- "$drop_scratch"
+  [ "${#CLEANUP[@]}" -eq 0 ] || rm -rf -- "${CLEANUP[@]}"
+}
+trap on_exit EXIT
+trap 'exit 6' INT TERM HUP
+
+waitchild() { child="$1"; wait "$child"; local rc=$?; child=""; return "$rc"; }
+
 parse_args() {
   while [ $# -gt 0 ]; do
+    case "$1" in --approved-by-owner) approved=1; shift; continue ;; --qualify) qualify=1; shift; continue ;; esac
     [ $# -ge 2 ] || usage
     case "$1" in
-      --task) task="$2" ;; --arm) arm="$2" ;; --run) run="$2" ;; --harness-ref) harness_ref="$2" ;;
+      --task) task="$2" ;; --arm) arm="$2" ;; --run) run="$2" ;; --harness-ref) harness_ref="$2" ;; --instrument-ref) instrument_ref="$2" ;;
+      --max-budget-usd) bcap="$2" ;; --audit-budget-usd) acap="$2" ;; --aud-per-usd) rate="$2" ;; --runs-planned) planned="$2" ;;
+      --max-turns) turns="$2" ;; --timeout-secs) timeout_secs="$2" ;; --out) out="$2" ;;
       *) usage ;;
     esac
     shift 2
   done
+}
+
+check_ids() {
   [ -n "$task" ] && [ -n "$arm" ] && [ -n "$run" ] && [ -n "$harness_ref" ] || usage
   [[ "$task" =~ $EVAL_TASK_RE ]] || refuse "task must look like ET-1"
   [[ "$arm" =~ ^(before|after)$ ]] || refuse "arm must be before or after"
@@ -54,17 +80,22 @@ check_fixture() {
   [ -f "$d/plan.md" ] && [ -f "$d/architecture.md" ] || refuse "fixture lacks plan.md or architecture.md"
 }
 
+baseline_ref() { sed -n 's/^Baseline: \([0-9a-f]\{40\}\)$/\1/p' "$factory/docs/harness-changes.md" 2>/dev/null | head -1; }
+
+need_baseline() {
+  baseline=$(baseline_ref)
+  [ -n "$baseline" ] || refuse "no Baseline line in docs/harness-changes.md"
+}
+
 check_arm() {
   [ "$arm" = before ] || return 0
-  local baseline
-  baseline=$(sed -n 's/^Baseline: \([0-9a-f]\{40\}\)$/\1/p' "$factory/docs/harness-changes.md" 2>/dev/null | head -1)
-  [ -n "$baseline" ] || refuse "no Baseline line in docs/harness-changes.md"
+  need_baseline
   [ "$harness_ref" = "$baseline" ] || refuse "arm before needs the harness ref to be the Baseline commit"
 }
 
 check_commits() {
   local c
-  for c in "$base" "$head" "$harness_ref"; do
+  for c in "$base" "$head" "$harness_ref" $instrument_ref; do
     gitx -C "$factory" cat-file -e "$c^{commit}" 2>/dev/null || refuse "commit $c is not in this repository"
   done
   [ -z "$(gitx -C "$factory" diff --name-only "$base" "$head" -- "${TASK_GUARD_PATHS[@]}")" ] \
@@ -100,7 +131,7 @@ check_eval_root() {
   check_root_dir "$EVAL_ROOT/scratch" "the scratch folder"
 }
 
-ROOT_HARNESS=(.claude .github .mcp.json CLAUDE.md CLAUDE.local.md docs/plan)
+ROOT_HARNESS=("${ROOT_MIRROR_PATHS[@]}" docs/plan)
 WRITTEN=(docs/plan/plan.md docs/plan/architecture.md docs/plan/APPROVED)
 
 no_link_parents() {
@@ -121,10 +152,11 @@ base_link() { [ "$(gitx -C "$factory" ls-tree "$base" -- "$1" | cut -c1-6)" = 12
 stage_link() { [ -L "$stage/$1" ]; }
 
 build_scratch() {
-  local scratch="$EVAL_ROOT/scratch/$task-$arm-$run" tmp stage p
+  local tmp stage p
+  scratch="$EVAL_ROOT/scratch/$task-$arm-$run"
   [ ! -e "$scratch" ] || refuse "scratch project already exists: $scratch"
   tmp=$(mktemp -d "$EVAL_ROOT/scratch/.build.XXXXXX") || refuse "cannot make a temp folder"
-  trap 'rm -rf "$tmp"' EXIT
+  CLEANUP+=("$tmp")
   stage="$tmp/project"; mkdir "$stage" "$tmp/harness"
   no_link_parents base_link "${ROOT_HARNESS[@]}" "${WRITTEN[@]}"
   gitx -C "$factory" archive "$base" | tar -x -C "$stage" || refuse "git archive of the task base failed"
@@ -149,17 +181,31 @@ build_scratch() {
   echo "$scratch"
 }
 
-replay_prepare() {
-  parse_args "$@"
+find_factory() {
   factory=$(gitx rev-parse --show-toplevel 2>/dev/null) || refuse "run replay.sh inside the factory repository"
   factory=$(cd "$factory" && pwd -P)
   git_config_unsafe "$factory" && refuse "the factory repository config has a filter, include, core.hooksPath, core.sshCommand, partialclone or promisor entry"
+}
+
+replay_checks() {
   check_fixture "$FIXTURES/$task"
   read_task_env "$FIXTURES/$task"
   check_commits
   check_arm
   check_eval_root
+}
+
+replay_prepare() {
+  parse_args "$@"
+  check_ids
+  find_factory
+  replay_checks
   build_scratch
+}
+
+check_rate_runs() {
+  spend_rate_ok "$1" || refuse "--aud-per-usd must be from $SPEND_RATE_MIN to $SPEND_RATE_MAX"
+  int "$2" && [ "$2" -gt 0 ] && [ "$2" -le 1000 ] || refuse "--runs-planned must be a whole number from 1 to 1000"
 }
 
 replay_plan() {
@@ -170,8 +216,7 @@ replay_plan() {
     shift 2
   done
   [ -n "$rate" ] && [ -n "$runs" ] || usage
-  spend_rate_ok "$rate" || refuse "--aud-per-usd must be from $SPEND_RATE_MIN to $SPEND_RATE_MAX"
-  int "$runs" && [ "$runs" -gt 0 ] && [ "$runs" -le 1000 ] || refuse "--runs-planned must be a whole number from 1 to 1000"
+  check_rate_runs "$rate" "$runs"
   spend_limits "$FIXTURES/limits.env" || exit 2
   share=$(spend_share "$SPEND_TOTAL_AUD" "$SPEND_ARMS")
   echo "total_aud=$SPEND_TOTAL_AUD"; echo "arm_share_aud=$share"
@@ -185,7 +230,213 @@ replay_audit_cost() {
   if num "$c"; then echo "$c"; else echo unknown; fi
 }
 
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-  [ "${1:-}" = plan ] || usage
-  shift; replay_plan "$@"
-fi
+LIMITS="$FIXTURES/limits.env"
+GRADE_RC=unknown
+
+make_work() {
+  work=$(mktemp -d "$EVAL_ROOT/scratch/.work.XXXXXX") || refuse "cannot make a temp folder"
+  CLEANUP+=("$work")
+}
+
+check_sandbox() {
+  local msg
+  [ "${ARMATURE_SANDBOX:-srt}" = srt ] || refuse "ARMATURE_SANDBOX must be srt for a replay: grading runs the builder's code"
+  msg=$(ARMATURE_SANDBOX=srt bash "$SANDBOX" offline "$EVAL_ROOT/scratch" -- true 2>&1) || refuse "the sandbox is not available: ${msg##*$'\n'}"
+}
+
+archive_tests() {
+  [ $# -gt 1 ] || return 0
+  local g="$1"; shift
+  gitx -C "$factory" archive "$head" -- "$@" | tar -C "$g" --no-same-owner -xf -
+}
+
+overlay_tests() {
+  local g="$1" f
+  local -a batch=()
+  while IFS= read -r -d '' f; do
+    f="${f#./}"
+    if [[ "$f" =~ $TEST_PATH_RE ]]; then rm -f -- "${g:?}/$f"; fi
+  done < <(cd "$g" && find . -type f -print0)
+  while IFS= read -r -d '' f; do
+    [[ "$f" =~ $TEST_PATH_RE ]] || continue
+    batch+=("$f")
+    if [ "${#batch[@]}" -ge 200 ]; then archive_tests "$g" "${batch[@]}" || return 1; batch=(); fi
+  done < <(gitx -C "$factory" ls-tree -r -z --name-only "$head")
+  archive_tests "$g" "${batch[@]}"
+}
+
+grade_exit() {
+  local gw="$work/grade-$2" g="$work/grade-$2/project"
+  GRADE_RC=unknown
+  mkdir -p "$g" && tar -C "$1" --exclude=./.git -cf - . | tar -C "$g" --no-same-owner -xf - || return 1
+  find "$g" -type l -delete
+  overlay_tests "$g" || return 1
+  find "$g" -type l -delete
+  grade_env "$gw" || return 1
+  GRADE_RC=0
+  (cd "$g" && exec env ARMATURE_SANDBOX=srt bash "$SANDBOX" "${GRADE_SANDBOX_ARGS[@]}" offline "$gw" -- env -i "${GRADE_ENV[@]}" timeout -k 5 "$GRADE_TIMEOUT_SECS" bash -c "$check") >/dev/null 2>&1 </dev/null &
+  waitchild $! || GRADE_RC=$?
+}
+
+grade_word() {
+  if [ "$GRADE_RC" = 0 ]; then echo pass; elif int "$GRADE_RC"; then echo fail; else echo unknown; fi
+}
+
+replay_qualify() {
+  [[ "$task" =~ $EVAL_TASK_RE ]] && [ -z "$arm$run$harness_ref$approved$out" ] || usage
+  arm=before; run=qualify
+  find_factory
+  need_baseline
+  harness_ref="$baseline"
+  replay_checks
+  make_work
+  check_sandbox
+  build_scratch >/dev/null
+  drop_scratch="$scratch"
+  local brc hrc
+  grade_exit "$scratch" base || refuse "cannot copy the base tree to grade it"
+  brc="$GRADE_RC"
+  mkdir "$work/head" && gitx -C "$factory" archive "$head" | tar -C "$work/head" -xf - || refuse "git archive of the task head failed"
+  grade_exit "$work/head" head || refuse "cannot copy the head tree to grade it"
+  hrc="$GRADE_RC"
+  echo "qualify $task: reference check exit status at base $brc, at head $hrc"
+  if int "$brc" && [ "$brc" != 0 ] && [ "$hrc" = 0 ]; then echo "qualifies"; else echo "does not qualify: it must fail at base and pass at head"; exit 1; fi
+}
+
+check_run_args() {
+  [ -n "$out" ] && [ -n "$instrument_ref" ] && [ -n "$bcap" ] && [ -n "$acap" ] && [ -n "$rate" ] && [ -n "$planned" ] || usage
+  [[ "$instrument_ref" =~ ^[0-9a-f]{40}$ ]] || refuse "instrument ref must be 40 lower-case hex characters"
+  spend_positive "$bcap" && spend_positive "$acap" || refuse "--max-budget-usd and --audit-budget-usd must be numbers above zero"
+  check_rate_runs "$rate" "$planned"
+  int "$turns" && [ "$turns" -ge 1 ] && int "$timeout_secs" && [ "$timeout_secs" -ge 1 ] || refuse "--max-turns and --timeout-secs must be whole numbers from 1"
+  case "$out" in /*) ;; *) refuse "--out must be an absolute path" ;; esac
+}
+
+check_run_paths() {
+  out=$(resolve "$out")
+  nested "$out" "$EVAL_ROOT/scratch" "the runs folder" "the scratch folder"
+  check_root_dir "$out" "the runs folder"
+  [ ! -e "$out/$task-$arm-$run" ] && [ ! -L "$out/$task-$arm-$run" ] || refuse "run folder already exists: $out/$task-$arm-$run"
+  case "${HOME:-}" in /*) ;; *) refuse "HOME must be an absolute path: the spend ledger lives in it" ;; esac
+  local ledger_dir; ledger_dir=$(resolve "$HOME/.armature-eval")
+  check_root_dir "$ledger_dir" "the ledger folder"
+  (umask 077; mkdir -p "$ledger_dir") || refuse "cannot create $ledger_dir"
+  ledger="$ledger_dir/spend.tsv"
+}
+
+with_ledger_lock() {
+  local tries="$1" i rc; shift
+  for ((i = 1; i <= tries; i++)); do
+    if [ "$i" -lt "$tries" ]; then spend_lock "$ledger" 2>/dev/null && break; sleep 0.2; else spend_lock "$ledger" || return 2; fi
+  done
+  locked=1; "$@"; rc=$?
+  spend_unlock "$ledger"; locked=""
+  return "$rc"
+}
+
+start_run() {
+  spend_gate "$ledger" "$LIMITS" "$arm" "$bcap" "$acap" "$rate" "$planned" && spend_start "$ledger" "$task-$run" "$arm" "$bcap" "$acap" "$rate"
+}
+
+record_run() { spend_record "$ledger" "$task-$run" "$arm" "$1" "$2"; }
+
+report_field() { sed -n "s/^- $1: \\(.*\\)\$/\\1/p" "$tmp/report.md" | head -1; }
+report_number() { local v; v=$(report_field "$1"); if [ "$2" = int ]; then int "$v" || v=unknown; else num "$v" || v=unknown; fi; echo "$v"; }
+
+progress_file() { local f="$scratch/docs/plan/progress.md"; [ -f "$f" ] && [ ! -L "$f" ] && echo "$f"; }
+
+progress_rounds() {
+  local f; f=$(progress_file) || { echo unknown; return; }
+  LC_ALL=C awk -F'|' '$4 ~ /^ *[0-9]{1,3} *$/ {t = $4 + 0; if (t > m) m = t; f = 1} END {print f ? m : "unknown"}' "$f"
+}
+
+progress_findings() {
+  local f n; f=$(progress_file) || { echo unknown; return; }
+  n=$(bash "$HERE/../../template/.claude/skills/build-slice/finding-stats.sh" "$f" 2>/dev/null | sed -n 's/^FINDINGS: \([0-9][0-9]*\),.*/\1/p')
+  echo "${n:-unknown}"
+}
+
+write_run_files() {
+  local word; word=$(grade_word)
+  printf '%s\n' "reference check exit status: $GRADE_RC" "grade: $word" > "$tmp/grade.txt"
+  printf '%s\n' "task: $task" "arm: $arm" "run: $run" "harness ref: $harness_ref" "instrument ref: $instrument_ref" "baseline: $baseline" \
+    "runner exit status: $1" "plan gate: pre-satisfied by replay.sh, which wrote docs/plan/APPROVED in the scratch project" > "$tmp/run.txt"
+  append_measures build_cost_usd "$bc" wall_secs "$(report_number 'Wall seconds' int)" rounds "$(progress_rounds)" inharness_findings "$(progress_findings)" \
+    checks_passed "$([ "$word" = pass ] && echo 1 || echo 0)" checks_run 1
+}
+
+append_measures() {
+  { [ ! -f "$tmp/measures.tsv" ] || cat "$tmp/measures.tsv"; printf '%s\t%s\n' "$@"; } > "$tmp/measures.new" && mv -f -- "$tmp/measures.new" "$tmp/measures.tsv"
+}
+
+run_audit() {
+  local rc=0
+  bash "$HERE/audit.sh" --run-dir "$tmp" --project "$scratch" --baseline "$baseline" --max-budget-usd "$acap" >/dev/null </dev/null &
+  waitchild $! || rc=$?
+  [ "$rc" -eq 0 ] || [ -f "$tmp/audit.txt" ] && return 0
+  echo "audit: failed, exit $rc" > "$tmp/audit.txt"
+  append_measures auditor_cr unknown auditor_sr unknown auditor_simplify unknown auditor_cost_usd unknown auditor_status failed
+}
+
+run_runner() {
+  local rt="$work/runner" rc=0
+  mkdir "$rt" "$work/report"
+  gitx -C "$factory" archive "$harness_ref" capabilities/autonomous capabilities/_lib template | tar -C "$rt" -xf - || refuse "git archive of the harness ref's runner failed"
+  bash "$rt/capabilities/autonomous/run.sh" --project "$scratch" --slice "$task" --max-budget-usd "$bcap" --max-turns "$turns" --timeout-secs "$timeout_secs" \
+    --report-dir "$work/report" >"$work/runner.log" 2>&1 </dev/null &
+  waitchild $! || rc=$?
+  RUNNER_RC="$rc"
+}
+
+check_instrument() {
+  [ "$(gitx -C "$factory" rev-parse HEAD)" = "$instrument_ref" ] || refuse "the instrument ref must be the factory's checked-out HEAD"
+  [ -z "$(gitx -C "$factory" status --porcelain --untracked-files=all -- capabilities/benchmark capabilities/_lib)" ] \
+    || refuse "capabilities/benchmark or capabilities/_lib has uncommitted changes, so the instrument is not the instrument ref"
+}
+
+replay_run() {
+  check_ids
+  check_run_args
+  spend_limits "$LIMITS" || exit 2
+  echo "limit: total_aud=$SPEND_TOTAL_AUD, arm_share_aud=$(spend_share "$SPEND_TOTAL_AUD" "$SPEND_ARMS"), this run: build cap US\$$bcap, audit cap US\$$acap, A\$$rate per US\$"
+  [ -n "$approved" ] || refuse "this run spends money: pass --approved-by-owner once the caps and limits above are accepted"
+  find_factory
+  need_baseline
+  check_instrument
+  replay_checks
+  check_run_paths
+  make_work
+  check_sandbox
+  build_scratch >/dev/null
+  drop_scratch="$scratch"
+  spend_init "$ledger" || exit 2
+  with_ledger_lock 1 start_run || exit 2
+  drop_scratch=""
+  mkdir -p "$out" && tmp=$(mktemp -d "$out/.run.XXXXXX") || refuse "cannot make a temp folder in $out"
+  CLEANUP+=("$tmp")
+  run_runner
+  case "$RUNNER_RC" in
+    0|3|4|5) ;;
+    6) exit 6 ;;
+    *) tail -n 5 "$work/runner.log" >&2; echo "the runner refused (exit $RUNNER_RC): the started ledger row stays and counts at its caps" >&2; exit 5 ;;
+  esac
+  set -- "$work"/report/*/report.md
+  [ $# -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ] && mv -- "$1" "$tmp/report.md" || { echo "the runner left no report: the started ledger row stays and counts at its caps" >&2; exit 5; }
+  bc=$(report_number 'Estimated cost US[$]' num)
+  grade_exit "$scratch" result || echo "cannot copy the result tree to grade it" >&2
+  run_audit
+  ac=$(replay_audit_cost "$tmp")
+  write_run_files "$RUNNER_RC"
+  with_ledger_lock 50 record_run "$bc" "$ac" || { echo "cannot record the run: the started ledger row stays and counts at its caps" >&2; exit 5; }
+  mv -- "$tmp" "$out/$task-$arm-$run" || { echo "cannot move the run folder into place" >&2; exit 5; }
+  echo "replay $task $arm run $run: runner exit $RUNNER_RC, grade $(grade_word), build cost US\$$bc, audit cost US\$$ac, folder $out/$task-$arm-$run"
+  exit "$RUNNER_RC"
+}
+
+replay_main() {
+  if [ "${1:-}" = plan ]; then shift; replay_plan "$@"; return; fi
+  parse_args "$@"
+  if [ -n "$qualify" ]; then replay_qualify; else replay_run; fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then replay_main "$@"; fi
