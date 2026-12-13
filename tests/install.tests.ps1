@@ -1,6 +1,7 @@
 # Tests for install.ps1. Run: pwsh -File tests/install.tests.ps1
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
+$OnWin = $env:OS -eq 'Windows_NT'
 $script:pass = 0; $script:fail = 0
 function Check($name, [bool]$ok) { if ($ok) { $script:pass++; "ok   $name" } else { $script:fail++; "FAIL $name" } }
 function NewDir { $d = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid()); New-Item -ItemType Directory $d | Out-Null; $d }
@@ -457,10 +458,14 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Copy-Item "$TmplDir/rust-toolchain.toml" "$d/rust-toolchain.toml" -Force; $r = Up $d @{ NoCommit = $true }
   Check 'rust-only: a tracked unchanged file with uncommitted changes is kept, named, and the upgrade finishes' (($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, uncommitted changes\)') -and ($r.Out -cmatch 'Upgrade:|Already up to date'))
   $fb = NewDir; $realGit = (Get-Command git -CommandType Application | Select-Object -First 1).Source
-  if ($IsWindows -or ($env:OS -eq 'Windows_NT')) { Put "$fb/git.cmd" "@echo off`r`n:next`r`nif `"%~1`"==`"`" goto run`r`nif /i `"%~1`"==`"status`" exit /b 1`r`nshift`r`ngoto next`r`n:run`r`n`"%REAL_GIT%`" %*`r`n" }
+  if ($OnWin) { Put "$fb/git.cmd" "@echo off`r`n:next`r`nif `"%~1`"==`"`" goto run`r`nif /i `"%~1`"==`"status`" exit /b 1`r`nshift`r`ngoto next`r`n:run`r`n`"%REAL_GIT%`" %*`r`n" }
   else { Put "$fb/git" "#!/bin/sh`nfor a in `"`$@`"; do [ `"`$a`" != status ] || exit 1; done`nexec `"`$REAL_GIT`" `"`$@`"`n"; chmod +x "$fb/git" }
   G $d @('commit', '-qm', 'clean', '--', 'rust-toolchain.toml') | Out-Null; $r = Up $d @{ NoCommit = $true }
-  Check 'rust-only: with a clean tree and a working git the unchanged file is skipped, not kept' ($r.Out -cmatch $(if ($env:OS -eq 'Windows_NT') { 'kept rust-toolchain\.toml \(Rust only, not removed on Windows\)' } else { 'skipped rust-toolchain\.toml \(Rust only\)' }))
+  $nm = 'rust-only: with a clean tree and a working git the unchanged file is skipped, not kept'
+  if ($OnWin) {
+    Check 'windows: with a clean tree and a working git the unchanged file is kept with the Windows reason' ($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, not removed on Windows\)')
+    "skip $nm (Windows keeps it instead)"
+  } else { Check $nm ($r.Out -cmatch 'skipped rust-toolchain\.toml \(Rust only\)') }
   $oldPath = $env:PATH; $env:PATH = "$fb$([IO.Path]::PathSeparator)$oldPath"; $env:REAL_GIT = $realGit
   try { $r = Up $d @{ NoCommit = $true } } finally { $env:PATH = $oldPath; $env:REAL_GIT = $null }
   Check 'rust-only: a git status failure keeps an unchanged file as uncommitted' ($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, uncommitted changes\)')
@@ -878,7 +883,6 @@ function GoStack { $d = NewDir; BaseInstall $d; SetStack $d 'Go'; $d }
 function UpY($d, $ans, $inst = $null, $extra = @{}) { $a = @{ NoCommit = $true; RemoveAnswer = $ans }; foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }; Up $d $a $null $inst }
 function Gone($d) { @($RustOnlyRels | Where-Object { Test-Path -LiteralPath "$d/$_" }).Count -eq 0 }
 $Q3 = 'Remove these 3 Rust-only files? They are unchanged from the template and this is not a Rust project (Stack: Go). Copies go to the backup. [y/N]: '
-$OnWin = $env:OS -eq 'Windows_NT'
 $rmChecks = {
 $d = GoStack; $r = UpY $d 'y'; $ol = @($r.Out -split "`n"); $qi = [array]::IndexOf($ol, $Q3)
 Check 'rust-only: the three unchanged files are listed by path before the single question' ((@($ol | Where-Object { $_ -ceq $Q3 }).Count -eq 1) -and ([array]::IndexOf($ol, '  rust-toolchain.toml') -ge 0) -and ([array]::IndexOf($ol, '  rust-toolchain.toml') -lt $qi) -and ($ol -ccontains '  deny.toml') -and ($ol -ccontains '  .github/workflows/ci.yml') -and ($ol -ccontains 'ci.yml holds the CI checks.'))
@@ -926,6 +930,24 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Move-Item "$d/.git" "$d/.git-away"; New-Item -ItemType Directory "$d/.git" | Out-Null; Put "$d/.git/HEAD" "gitdir: /nonexistent`n"
   $r = UpY $d 'y'
   Check 'rust-only: a .git that git cannot use keeps the file as uncommitted' (($r.Out -cnotmatch 'removed') -and (Test-Path "$d/deny.toml"))
+  function GitGo { $g = NewRepo; BaseInstall $g; SetStack $g 'Go'; Age $g .claude/agents/developer.md 'old dev'; G $g @('add', '-A') | Out-Null; G $g @('commit', '-qm', 'installed') | Out-Null; $g }
+  function Head($g) { "$(G $g @('rev-parse', 'HEAD'))".Trim() }
+  function Diffed($g, $f, $n0) { $l = @(G $g @('diff', '--name-only', "--diff-filter=$f", $n0, 'HEAD') | ForEach-Object { "$_" }); [Array]::Sort($l, [StringComparer]::Ordinal); $l -join '|' }
+  function InHead($g, $rel) { G $g @('cat-file', '-e', "HEAD:$rel") | Out-Null; $LASTEXITCODE -eq 0 }
+  function Clean($g) { (@(G $g @('diff', '--cached', '--name-only')).Count -eq 0) -and (@(G $g @('status', '--porcelain', '--untracked-files=no')).Count -eq 0) }
+  $d = GitGo; $n0 = Head $d; $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
+  Check 'rust-only: y then y commits the removal, so HEAD lacks the three files' ((Gone $d) -and (@($RustOnlyRels | Where-Object { InHead $d $_ }).Count -eq 0) -and ($r.Out -cmatch '(?m)^Committed '))
+  Check 'rust-only: the commits delete exactly the three removed paths and change only the two other upgraded paths' ((Diffed $d 'D' $n0) -ceq '.github/workflows/ci.yml|deny.toml|rust-toolchain.toml' -and (Diffed $d 'M' $n0) -ceq '.claude/agents/developer.md|.claude/harness-base/manifest.sha256')
+  Check 'rust-only: nothing is left staged and only untracked files remain after the commit' (Clean $d)
+  $d = GitGo; G $d @('rm', '-q', '--cached', 'deny.toml') | Out-Null; G $d @('commit', '-qm', 'untrack') | Out-Null; $n0 = Head $d; $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
+  Check 'rust-only: removing an untracked file does not break the commit and the file stays out of it' ((-not (Test-Path "$d/deny.toml")) -and ($r.Out -cmatch '(?m)^Committed ') -and ((Diffed $d 'D' $n0) -ceq '.github/workflows/ci.yml|rust-toolchain.toml') -and ((Diffed $d 'M' $n0) -cnotmatch 'deny\.toml'))
+  $d = GitGo; $n0 = Head $d; $r = UpY $d 'y'
+  Check 'rust-only: with no-commit the removal happens and nothing is staged or committed' ((Gone $d) -and ((Head $d) -ceq $n0) -and (@(G $d @('diff', '--cached', '--name-only')).Count -eq 0))
+  $d = GitGo; New-Item -ItemType Directory -Force "$d/.git/hooks" | Out-Null
+  Put "$d/.git/hooks/post-commit" "#!/bin/sh`n[ `"`$(git rev-list --count HEAD)`" -gt 3 ] && [ ! -e `"`$(git rev-parse --git-path ran)`" ] || exit 0`n: > `"`$(git rev-parse --git-path ran)`"`ngit checkout -q HEAD~1 -- deny.toml && git commit -q --amend --no-edit`nexit 0`n"
+  if (-not $OnWin) { & chmod +x "$d/.git/hooks/post-commit" }
+  $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
+  Check 'rust-only: a hook that brings a removed file back into HEAD is reported, not claimed as done' (($r.Out -cmatch 'no longer there') -and ($r.Out -cnotmatch '(?m)^Committed '))
 } else { 'skip rust-only offer git checks (git not found)' }
 $logInst = PatchInst 'try { $rc = Invoke-PinnedSh $rel $bkf }' 'if (-not ((IsPlain $bkf) -and ((Get-Sha $bkf) -ceq (Get-Sha (Join-Path $Target $rel))))) { [IO.File]::AppendAllText($env:RMLOG, "$rel`n") }; try { $rc = Invoke-PinnedSh $rel $bkf }'
 $rng = New-Object System.Random 20260112; $answers = @('y', 'yes', 'YES', ' Y ', 'n', 'no', '', 'maybe', 'y es', 'yess'); $yesn = @(1, 1, 1, 1, 0, 0, 0, 0, 0, 0)
@@ -960,7 +982,12 @@ Check 'rust-only: property: a removal happens only after its backup copy exists 
 if ($OnWin) {
   $d = GoStack; $r = UpY $d 'y'
   Check 'windows: a yes answer keeps all three Rust-only files with the Windows reason and asks no question' ((RoCount $d) -eq 3 -and (Cnt $r.Out 'kept [^\n]* \(Rust only, not removed on Windows\)') -eq 3 -and ($r.Out -cnotmatch 'Remove these') -and -not (Test-Path "$d/.harness-backup"))
-  foreach ($c in $rmChecks.Ast.FindAll({ param($n) ($n -is [Management.Automation.Language.CommandAst]) -and ($n.GetCommandName() -ceq 'Check') }, $true)) { "skip $($c.CommandElements[1].Value) (Rust-only files are not removed on Windows)" }
+  foreach ($c in $rmChecks.Ast.FindAll({ param($n) ($n -is [Management.Automation.Language.CommandAst]) -and ($n.GetCommandName() -ceq 'Check') }, $true)) {
+    $nm = $c.CommandElements[1].Value; $lp = $c.Parent
+    while ($lp -and ($lp -isnot [Management.Automation.Language.ForEachStatementAst])) { $lp = $lp.Parent }
+    $names = if ($lp -and $nm.Contains('$')) { foreach ($v in @($lp.Condition.GetPureExpression().SafeGetValue())) { Set-Variable -Name $lp.Variable.VariablePath.UserPath -Value $v; $ExecutionContext.InvokeCommand.ExpandString($nm) } } else { $nm }
+    foreach ($x in $names) { "skip $x (Rust-only files are not removed on Windows)" }
+  }
 } else { . $rmChecks }
 . (ImportFn 'Test-RustStack', 'Test-RustOnly')
 $rng = New-Object System.Random 20260101
@@ -1021,12 +1048,6 @@ for ($n = 0; $n -lt 60; $n++) {
 }
 Check "rust-only: property: unchanged only on the template hash or the base hash, any one-byte change is changed, a link is never read (60 seeded cases)" (($bad -eq 0) -and ($nch -eq 60) -and ($nun -eq 60))
 $v7 = 'QuestionQuestion', 'QuestionQuestionEquals', 'QuestionMark', 'QuestionDot', 'QuestionLBracket', 'AndAnd', 'OrOr'
-'pending rust-only: y then y commits the removal, so HEAD lacks the three files'
-'pending rust-only: the commits delete exactly the three removed paths and change only the two other upgraded paths'
-'pending rust-only: nothing is left staged and only untracked files remain after the commit'
-'pending rust-only: removing an untracked file does not break the commit and the file stays out of it'
-'pending rust-only: with no-commit the removal happens and nothing is staged or committed'
-'pending rust-only: a hook that brings a removed file back into HEAD is reported, not claimed as done'
 Check 'rust-only: the installer uses no newer-shell-only syntax' (@($tokens | Where-Object { $v7 -contains $_.Kind.ToString() }).Count -eq 0)
 
 "$script:pass passed, $script:fail failed"

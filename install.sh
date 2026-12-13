@@ -801,7 +801,7 @@ group() {
     *) echo 5 ;;
   esac
 }
-is_upgraded() { local q; [ "$upgrade" = 1 ] && case "$1" in .claude/harness-base/*) return 0 ;; esac; in_list "$1" "${upg[@]+"${upg[@]}"}"; }
+is_upgraded() { [ "$upgrade" = 1 ] && case "$1" in .claude/harness-base/*) return 0 ;; esac; in_list "$1" "${upg[@]+"${upg[@]}"}"; }
 msg_head="Add BC Guides harness"; noun=new
 [ "$upgrade" = 0 ] || { msg_head="Upgrade BC Guides harness"; noun=changed; }
 committed=0; commit_msg=""; any_commit=0
