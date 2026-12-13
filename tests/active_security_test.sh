@@ -265,6 +265,24 @@ check "the workflow reads only and keeps no git credentials" bash -c "f='$CAPDIR
 check "the workflow scans only with a [ci] table, read as TOML" grep -q '"ci" in tomllib.load' "$CAPDIR/project/.github/workflows/security-active.yml"
 check "the ZAP image is pinned by digest" grep -qE 'zap_image="ghcr.io/zaproxy/zaproxy:[0-9.]+@sha256:[0-9a-f]{64}"' "$AS/run.sh"
 
+SETUP="$AS/setup-ci.sh"; mkdir -p "$W/sx"
+SH='#''!/bin/sh'
+printf '%s\nexec "$@"\n' "$SH" > "$W/sx/sudo"; printf '%s\nexit 0\n' "$SH" > "$W/sx/apt-get"; cp "$W/sx/apt-get" "$W/sx/sysctl"
+{ echo "$SH"; cat <<'EOS'
+case "$1" in
+  pack) shift; d=.; while [ $# -gt 0 ]; do [ "$1" != --pack-destination ] || { d=$2; shift; }; shift; done
+        printf '%s' "$FAKE_TGZ" > "$d/anthropic-ai-sandbox-runtime-0.0.83.tgz"; echo anthropic-ai-sandbox-runtime-0.0.83.tgz ;;
+  install) echo "$@" >> "$FAKE_INSTALLS" ;;
+esac
+EOS
+} > "$W/sx/npm"
+chmod +x "$W/sx/"*
+sandbox_step() { rm -f "$W/installs"; PATH="$W/sx:$PATH" FAKE_TGZ="$1" FAKE_INSTALLS="$W/installs" bash "${2:-$SETUP}" sandbox >/dev/null 2>&1; }
+sed "s/^srt_sha256=.*/srt_sha256=$(printf genuine | sha256sum | cut -d' ' -f1)/" "$SETUP" > "$W/setup-ci-test.sh"
+check "setup-ci pins the srt tarball by a sha256 beside srt_version" grep -qE '^srt_sha256=[0-9a-f]{64}$' "$SETUP"
+check "setup-ci refuses an srt tarball whose sha256 differs, and installs nothing" bash -c "$(declare -f sandbox_step); W='$W'; SETUP='$SETUP'; ! sandbox_step tampered '$W/setup-ci-test.sh' && [ ! -s '$W/installs' ]"
+check "setup-ci installs the srt tarball it checked, with install scripts off" bash -c "$(declare -f sandbox_step); W='$W'; SETUP='$SETUP'; sandbox_step genuine '$W/setup-ci-test.sh' && grep -q -- '--ignore-scripts .*sandbox-runtime-0.0.83.tgz\$' '$W/installs'"
+
 M="$ROOT/plugins/.claude-plugin/marketplace.json"
 check "the marketplace lists each plugin folder with a matching plugin.json name" bash -c "for p in \$(jq -r '.plugins[].name' '$M'); do s=\$(jq -r --arg p \"\$p\" '.plugins[] | select(.name == \$p) | .source' '$M'); [ \"\$(jq -r .name '$ROOT/plugins/'\"\$s\"'/.claude-plugin/plugin.json')\" = \"\$p\" ] || exit 1; done"
 check "every plugin skill names its own folder" bash -c "for f in '$ROOT'/plugins/*/skills/*/SKILL.md; do d=\$(basename \"\$(dirname \"\$f\")\"); grep -qx \"name: \$d\" \"\$f\" || exit 1; done"
