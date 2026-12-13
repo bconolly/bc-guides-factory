@@ -12,12 +12,17 @@ git rev-parse --verify -q "$base^{commit}" >/dev/null && git rev-parse --verify 
   || { echo "Cannot resolve $base or $head. Is the clone shallow?" >&2; exit 2; }
 commits=$(git rev-list --no-merges "$base..$head")
 
-# A lock file renamed to a non-lock name counts in full, because its source path is excluded.
+locks="$(dirname "$0")/lock-files.txt"
+[ -f "$locks" ] || { echo "Missing $locks" >&2; exit 2; }
+# The names come from lock-files.txt beside this script (a missing list fails closed). A lock file renamed to a non-lock name counts in full, because its source path is excluded.
+excludes=(':(top,exclude).claude/skills/security-audit')
+while IFS= read -r name; do
+  case "$name" in ''|'#'*) continue ;; esac
+  excludes+=(":(exclude)$name" ":(exclude)*/$name")
+done < "$locks"
+
 for c in $commits; do
-  n=$(git show --numstat --format= "$c" -- ':(top)' \
-        ':(top,exclude).claude/skills/security-audit' ':(exclude)Cargo.lock' ':(exclude)package-lock.json' ':(exclude)yarn.lock' \
-        ':(exclude)pnpm-lock.yaml' ':(exclude)npm-shrinkwrap.json' ':(exclude)bun.lock' ':(exclude)bun.lockb' ':(exclude)*/npm-shrinkwrap.json' ':(exclude)*/bun.lock' ':(exclude)*/bun.lockb' ':(exclude)*/Cargo.lock' ':(exclude)*/package-lock.json' \
-        ':(exclude)*/yarn.lock' ':(exclude)*/pnpm-lock.yaml' \
+  n=$(git show --numstat --format= "$c" -- ':(top)' "${excludes[@]}" \
       | awk '$1 ~ /^[0-9]+$/ { total += $1 + $2 } END { print total + 0 }')
   if [ "$n" -gt "$limit" ]; then
     echo "Commit $(git rev-parse --short "$c") changes $n lines, over the limit of $limit (lock files and the vendored security-audit skill excluded)." >&2

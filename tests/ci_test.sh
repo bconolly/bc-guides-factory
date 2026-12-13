@@ -46,6 +46,17 @@ git merge -q --no-ff side -m "merge side" 2>/dev/null
 check "skips merge commits (600 lines in the merge, 300 per commit)" bash "$S" "$BASE2" HEAD
 check "fails without arguments" bash -c "! bash '$S'"
 
+SD=$(mktemp -d); cp "$S" "$SD/"; printf '%s\n' '# only this one' 'custom.lock' > "$SD/lock-files.txt"
+lines 5000 > custom.lock; lines 5000 > Cargo.lock; git add -A; git commit -qm "custom lock and Cargo.lock"
+check "a name added to lock-files.txt is excluded, and one removed from it counts" bash -c "! bash '$SD/check-commit-size.sh' '$BASE' HEAD"
+printf '%s\n' 'custom.lock' 'Cargo.lock' > "$SD/lock-files.txt"
+check "every name in lock-files.txt is excluded" bash "$SD/check-commit-size.sh" "$BASE" HEAD
+rm "$SD/lock-files.txt"
+bash "$SD/check-commit-size.sh" "$BASE" HEAD >/dev/null 2>&1; rc=$?
+check "a missing lock-files.txt exits 2" test "$rc" -eq 2
+rm -rf "$SD"; git reset -q --hard "$BASE"
+check "install.sh keeps no inline lock file list" bash -c "! grep -q 'npm-shrinkwrap' '$ROOT/install.sh'"
+
 # Vendored security-audit skill is excluded; the same size elsewhere still fails.
 git reset -q --hard "$BASE"
 mkdir -p .claude/skills/security-audit && lines 900 > .claude/skills/security-audit/validate.cjs; git add -A; git commit -qm "vendored 900 lines"
@@ -109,5 +120,12 @@ check "installer-windows-pr.yml triggers on pull_request for install.ps1 and its
 read_only() { [ "$(grep -c 'permissions:' "$1")" -eq 1 ] && grep -qx '  contents: read' "$1" && ! grep -qE ':[[:space:]]*write' "$1"; }
 check "installer-windows-pr.yml pins checkout, drops credentials and is read-only" bash -c "grep -qF 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' '$P' && grep -qF 'persist-credentials: false' '$P' && $(declare -f read_only) && read_only '$P'"
 check "installer-windows-pr.yml runs the tests under pwsh and powershell" bash -c "grep -qF 'pwsh -File tests/install.tests.ps1' '$P' && grep -qF 'powershell -File tests/install.tests.ps1' '$P'"
+
+T="$ROOT/.github/workflows/test.yml"
+checkouts_pinned() { [ "$(grep -c 'actions/checkout@' "$1")" -ge 1 ] && [ "$(grep -c 'actions/checkout@' "$1")" -eq "$(grep -c 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' "$1")" ] && [ "$(grep -c 'actions/checkout@' "$1")" -eq "$(grep -c 'persist-credentials: false' "$1")" ]; }
+check "test.yml triggers on pull_request, never pull_request_target" bash -c "grep -qE '^  pull_request:' '$T' && ! grep -q 'pull_request_target' '$T'"
+check "test.yml pins every checkout, drops credentials on each and is read-only" bash -c "$(declare -f read_only checkouts_pinned) && checkouts_pinned '$T' && read_only '$T'"
+srt_labels() { awk '/^  [a-z0-9-]+:/ { if (sub(/^  /, "")) job = $1 } /^    runs-on:/ { label[job] = $2 } /setup-ci\.sh sandbox/ { srt[job] = 1 } END { for (j in srt) print label[j] }' "$1" | sort -u; }
+check "every test.yml job that runs srt uses the same pinned runner label" bash -c "$(declare -f srt_labels) && l=\$(srt_labels '$T') && [ \$(printf '%s\n' \"\$l\" | grep -c .) -eq 1 ] && [ \"\$l\" != ubuntu-latest ]"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
