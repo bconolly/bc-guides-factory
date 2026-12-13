@@ -682,7 +682,7 @@ upgrade_run() {
   fi
   up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty; up_deny; up_offer
   upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
-  up_backup; applying=1; up_remove; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
+  up_backup; applying=1; up_remove; upg+=("${rm_done[@]+"${rm_done[@]}"}"); up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
   if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || [ "${#rm_done[@]}" -gt 0 ]; then up_changed=1; up_report
   else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { if [ "$base_present" = 1 ]; then echo "  ${#left_out[@]} left out (you removed them):"; else echo "  ${#left_out[@]} not added (missing, and there is no recorded base to say whether you removed them):"; fi; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
@@ -804,9 +804,11 @@ is_upgraded() { local q; [ "$upgrade" = 1 ] && case "$1" in .claude/harness-base
 msg_head="Add BC Guides harness"; noun=new
 [ "$upgrade" = 0 ] || { msg_head="Upgrade BC Guides harness"; noun=changed; }
 committed=0; commit_msg=""; any_commit=0
-if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && in_work_tree; then
+is_removed() { local q; for q in "${rm_done[@]+"${rm_done[@]}"}"; do [ "$q" = "$1" ] && return 0; done; return 1; }
+if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 ] && in_work_tree; then
   files=()
-  for p in "${written[@]}"; do
+  for p in "${written[@]+"${written[@]}"}" "${rm_done[@]+"${rm_done[@]}"}"; do
+    if is_removed "$p"; then g ls-files --error-unmatch -- ":(literal)$p" >/dev/null 2>&1 && files+=("$p"); continue; fi
     case "$p" in *$'\n'*) echo "  not committing a file whose name has a line break (commit it by hand)"; continue ;; esac
     if g check-ignore -q -- "$p" 2>/dev/null; then echo "  not committing $p (your .gitignore ignores it)"
     elif ! is_upgraded "$p" && g ls-files --error-unmatch -- ":(literal)$p" >/dev/null 2>&1; then echo "  not committing $p (git already tracks that path)"
@@ -876,7 +878,9 @@ if [ "$commit_mode" != no ] && [ "${#written[@]}" -gt 0 ] && in_work_tree; then
       else
         # A hook or another tool can undo a commit after it was made. Check before saying it worked.
         gone=0
-        for p in "${files[@]}"; do g cat-file -e "HEAD:./$p" 2>/dev/null || gone=1; done
+        for p in "${files[@]}"; do
+          if is_removed "$p"; then ! g cat-file -e "HEAD:./$p" 2>/dev/null || gone=1; else g cat-file -e "HEAD:./$p" 2>/dev/null || gone=1; fi
+        done
         if [ "$gone" = 1 ]; then
           litarr "${files[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true
           commit_msg="The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
