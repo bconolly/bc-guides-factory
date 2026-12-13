@@ -786,7 +786,7 @@ weight() {
     Cargo.lock|package-lock.json|yarn.lock|pnpm-lock.yaml|npm-shrinkwrap.json|bun.lock|bun.lockb|*/Cargo.lock|*/package-lock.json|*/yarn.lock|*/pnpm-lock.yaml|*/npm-shrinkwrap.json|*/bun.lock|*/bun.lockb) echo 0; return ;;
   esac
   # A file already in HEAD (an upgrade changed it) counts its added and deleted lines, as CI does. Binary files print "-" and count 0.
-  if g cat-file -e "HEAD:./$1" 2>/dev/null; then
+  if in_head "$1"; then
     g diff --numstat HEAD -- ":(literal)$1" | awk '$1 ~ /^[0-9]+$/ { s += $1 } $2 ~ /^[0-9]+$/ { s += $2 } END { print s + 0 }'; return
   fi
   # Like git: binary means a NUL byte in the first 8000 bytes.
@@ -806,6 +806,7 @@ msg_head="Add BC Guides harness"; noun=new
 [ "$upgrade" = 0 ] || { msg_head="Upgrade BC Guides harness"; noun=changed; }
 committed=0; commit_msg=""; any_commit=0
 is_removed() { in_list "$1" "${rm_done[@]+"${rm_done[@]}"}"; }
+in_head() { g cat-file -e "HEAD:./$1" 2>/dev/null; }
 is_tracked() { g ls-files --error-unmatch -- ":(literal)$1" >/dev/null 2>&1; }
 if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 ] && in_work_tree; then
   files=()
@@ -817,7 +818,7 @@ if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 
     else files+=("$p"); fi
   done
   secret_re='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
-  secret_hit() { local q; for q in "${files[@]+"${files[@]}"}"; do if grep -Eq -- "$secret_re" "$TARGET/$q" 2>/dev/null; then echo "$q"; return 0; fi; done; return 1; }
+  secret_hit() { local q; for q in "${files[@]+"${files[@]}"}"; do is_removed "$q" && continue; if grep -Eq -- "$secret_re" "$TARGET/$q" 2>/dev/null; then echo "$q"; return 0; fi; done; return 1; }
   hit="$(secret_hit || true)"
   if [ "${#files[@]}" -eq 0 ]; then :
   elif [ -n "$hit" ]; then
@@ -880,11 +881,13 @@ if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 
         # A hook or another tool can undo a commit after it was made. Check before saying it worked.
         gone=0
         for p in "${files[@]}"; do
-          if is_removed "$p"; then ! g cat-file -e "HEAD:./$p" 2>/dev/null || gone=1; else g cat-file -e "HEAD:./$p" 2>/dev/null || gone=1; fi
+          h=0; in_head "$p" || h=1; r=0; is_removed "$p" || r=1
+          [ "$h" != "$r" ] || gone=1
         done
         if [ "$gone" = 1 ]; then
           litarr "${files[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true
           commit_msg="The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
+          for p in "${files[@]}"; do is_removed "$p" || continue; commit_msg="${commit_msg/The files are still in your folder and are not staged./The written files are still in your folder and are not staged. The removed files are only in the backup, $backup.}"; break; done
         elif [ -n "$extra" ]; then
           commit_msg="A hook changed which files the commits hold (commits$extra, of $made made). Review HEAD before you push."
         else
