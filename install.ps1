@@ -40,6 +40,7 @@ function Exists($p) { try { [void][IO.File]::GetAttributes($p); $true } catch { 
 function IsLink($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and (($i.LinkType -eq 'SymbolicLink') -or ($i.LinkType -eq 'Junction')) }
 $ord = [StringComparison]::Ordinal
 $CiRel = '.github/workflows/ci.yml'
+$onWindows = (-not (Test-Path variable:IsWindows)) -or $IsWindows
 $RustOnlyRels = @('rust-toolchain.toml', 'deny.toml', $CiRel)
 # The helper must not be called Git: PowerShell would call the function, not git.exe.
 $gitExe = (Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
@@ -525,6 +526,7 @@ function Invoke-UpRustOnly([string]$rel) {
   $why = Get-RustKeepReason $rel
   if ($null -eq $why) { Write-RustSkip $rel; return }
   if ($why) { Write-RustKept $rel $why; return }
+  if ($onWindows) { Write-RustKept $rel 'not removed on Windows'; return }
   $script:rmOffer.Add($rel); Write-RustSkip $rel
 }
 function Invoke-UpOffer {
@@ -547,34 +549,9 @@ function Invoke-PinnedSh([string]$rel, [string]$bkf) {
   & /bin/sh -c $PinScript sh ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Target)) $dir (Split-Path -Leaf $rel) $bkf
   $LASTEXITCODE
 }
-$WinPinSrc = 'using System; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes;
-public static class HarnessWin32 {
-  [StructLayout(LayoutKind.Sequential)] struct Info { public uint Attr; public FILETIME C; public FILETIME A; public FILETIME W; public uint Vol; public uint SizeHigh; public uint SizeLow; public uint Links; public uint IdHigh; public uint IdLow; }
-  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetFileInformationByHandle(IntPtr h, out Info i);
-  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetFileInformationByHandle(IntPtr h, int cls, ref byte info, int size);
-  public static string Id(IntPtr h) { Info i; if (!GetFileInformationByHandle(h, out i)) return ""; return i.Vol + ":" + i.IdHigh + ":" + i.IdLow; }
-  public static bool MarkDelete(IntPtr h) { byte on = 1; return SetFileInformationByHandle(h, 4, ref on, 1); }
-}'
-function Invoke-PinnedWin([string]$rel, [string]$f, [string]$bkf) {
-  if (-not ('HarnessWin32' -as [type])) { Add-Type -TypeDefinition $WinPinSrc }
-  $a = $null; $b = $null
-  try {
-    try { $a = New-Object IO.FileStream $f, ([IO.FileMode]::Open), ([Security.AccessControl.FileSystemRights]'ReadData, Delete'), ([IO.FileShare]'Read, Delete'), 4096, ([IO.FileOptions]::None) } catch { return 3 }
-    if (-not (Test-PlainRel $rel)) { return 3 }
-    try { $b = New-Object IO.FileStream $f, ([IO.FileMode]::Open), ([IO.FileAccess]::Read), ([IO.FileShare]'Read, Delete') } catch { return 3 }
-    $id = [HarnessWin32]::Id($a.SafeFileHandle.DangerousGetHandle())
-    if ((-not $id) -or ($id -cne [HarnessWin32]::Id($b.SafeFileHandle.DangerousGetHandle()))) { return 3 }
-    $ms = New-Object IO.MemoryStream; $a.CopyTo($ms)
-    if (-not ((IsPlain $bkf) -and ((Get-BytesSha $ms.ToArray()) -ceq (Get-Sha $bkf)))) { return 3 }
-    if (-not [HarnessWin32]::MarkDelete($a.SafeFileHandle.DangerousGetHandle())) { return 1 }
-    0
-  } finally { if ($b) { $b.Dispose() }; if ($a) { $a.Dispose() } }
-}
 function Remove-Pinned([string]$rel) {
-  $f = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $Target $rel))
   $bkf = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $backup $rel))
-  $isWin = (-not (Test-Path variable:IsWindows)) -or $IsWindows
-  try { $rc = if ($isWin) { Invoke-PinnedWin $rel $f $bkf } else { Invoke-PinnedSh $rel $bkf } } catch { $rc = 1 }
+  try { $rc = Invoke-PinnedSh $rel $bkf } catch { $rc = 1 }
   if ($rc -eq 0) { return $true }
   if ($rc -eq 3) { return $false }
   Write-Host "Could not remove $rel."
