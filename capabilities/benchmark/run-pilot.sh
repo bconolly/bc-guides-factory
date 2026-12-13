@@ -9,6 +9,7 @@ SB="$HERE/../_lib/sandbox.sh"
 source "$HERE/../_lib/spend.sh"
 source "$HERE/../_lib/grade-env.sh"
 source "$HERE/../_lib/claude-run.sh"
+source "$HERE/../_lib/proc.sh"
 gdir=""; sandbox=""
 
 die() { echo "refused: $1" >&2; exit 2; }
@@ -123,12 +124,12 @@ prepare_copy() {
 
 capped() {
   local marker="$1" secs="$2" p w rc; shift 2
-  if command -v setsid >/dev/null 2>&1; then setsid "$@" & else "$@" & fi
-  p=$!
-  ( sleep "$secs"; touch "$marker"; kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null; sleep 2
-    kill -KILL -- "-$p" 2>/dev/null || kill -KILL "$p" 2>/dev/null ) >/dev/null 2>&1 & w=$!
+  proc_spawn "$@"
+  p=$PROC_PID
+  ( sleep "$secs"; touch "$marker"; proc_stop "$p" 2 ) >/dev/null 2>&1 & w=$!
   wait "$p"; rc=$?
-  kill "$w" 2>/dev/null; wait "$w" 2>/dev/null
+  [ -e "$marker" ] || kill "$w" 2>/dev/null
+  wait "$w" 2>/dev/null
   return $rc
 }
 
