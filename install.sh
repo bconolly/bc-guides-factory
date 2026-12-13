@@ -91,7 +91,8 @@ recorded_stack() {
 is_rust_stack() { printf '%s\n' "$1" | grep -iqw rust; }
 CI_REL=.github/workflows/ci.yml
 RUST_ONLY_RELS=(rust-toolchain.toml deny.toml "$CI_REL")
-is_rust_only() { local r; for r in "${RUST_ONLY_RELS[@]}"; do [[ "$1" != "$r" ]] || return 0; done; return 1; }
+in_list() { local n="$1" q; shift; for q in "$@"; do [ "$q" = "$n" ] && return 0; done; return 1; }
+is_rust_only() { in_list "$1" "${RUST_ONLY_RELS[@]}"; }
 # An upgrade, or a plain re-run of a set-up project, trusts the "- Stack:" line the owner confirmed over file detection.
 stack_src=""; stack_recorded=0
 keeping_answers() { [ "$setup_done" = 1 ] && [ "$reconf" = 0 ]; }
@@ -682,7 +683,7 @@ upgrade_run() {
   fi
   up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty; up_deny; up_offer
   upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
-  up_backup; applying=1; up_remove; upg+=("${rm_done[@]+"${rm_done[@]}"}"); up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
+  up_backup; applying=1; up_remove; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
   if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || [ "${#rm_done[@]}" -gt 0 ]; then up_changed=1; up_report
   else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { if [ "$base_present" = 1 ]; then echo "  ${#left_out[@]} left out (you removed them):"; else echo "  ${#left_out[@]} not added (missing, and there is no recorded base to say whether you removed them):"; fi; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
@@ -800,18 +801,19 @@ group() {
     *) echo 5 ;;
   esac
 }
-is_upgraded() { local q; [ "$upgrade" = 1 ] && case "$1" in .claude/harness-base/*) return 0 ;; esac; for q in "${upg[@]+"${upg[@]}"}"; do [ "$q" = "$1" ] && return 0; done; return 1; }
+is_upgraded() { [ "$upgrade" = 1 ] && case "$1" in .claude/harness-base/*) return 0 ;; esac; in_list "$1" "${upg[@]+"${upg[@]}"}"; }
 msg_head="Add BC Guides harness"; noun=new
 [ "$upgrade" = 0 ] || { msg_head="Upgrade BC Guides harness"; noun=changed; }
 committed=0; commit_msg=""; any_commit=0
-is_removed() { local q; for q in "${rm_done[@]+"${rm_done[@]}"}"; do [ "$q" = "$1" ] && return 0; done; return 1; }
+is_removed() { in_list "$1" "${rm_done[@]+"${rm_done[@]}"}"; }
+is_tracked() { g ls-files --error-unmatch -- ":(literal)$1" >/dev/null 2>&1; }
 if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 ] && in_work_tree; then
   files=()
   for p in "${written[@]+"${written[@]}"}" "${rm_done[@]+"${rm_done[@]}"}"; do
-    if is_removed "$p"; then g ls-files --error-unmatch -- ":(literal)$p" >/dev/null 2>&1 && files+=("$p"); continue; fi
+    if is_removed "$p"; then ! is_tracked "$p" || files+=("$p"); continue; fi
     case "$p" in *$'\n'*) echo "  not committing a file whose name has a line break (commit it by hand)"; continue ;; esac
     if g check-ignore -q -- "$p" 2>/dev/null; then echo "  not committing $p (your .gitignore ignores it)"
-    elif ! is_upgraded "$p" && g ls-files --error-unmatch -- ":(literal)$p" >/dev/null 2>&1; then echo "  not committing $p (git already tracks that path)"
+    elif ! is_upgraded "$p" && is_tracked "$p"; then echo "  not committing $p (git already tracks that path)"
     else files+=("$p"); fi
   done
   secret_re='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
@@ -866,8 +868,7 @@ if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 
       any_commit="$made"
       todo=()
       for p in "${files[@]}"; do
-        c=0; for q in "${done_files[@]+"${done_files[@]}"}"; do [ "$q" = "$p" ] && c=1; done
-        [ "$c" = 1 ] || todo+=("$p")
+        in_list "$p" "${done_files[@]+"${done_files[@]}"}" || todo+=("$p")
       done
       if [ "$ok" = 0 ]; then
         if [ "${#todo[@]}" -gt 0 ]; then litarr "${todo[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true; fi

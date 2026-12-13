@@ -957,7 +957,7 @@ $limit = 400
 $secretRe = '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
 # The first of the files that looks like it holds a secret, or ''.
 function Find-Secret($list) {
-  foreach ($p in $list) { if (Select-String -LiteralPath (Join-Path $Target $p) -Pattern $secretRe -CaseSensitive -Quiet) { return $p } }
+  foreach ($p in $list) { if (-not (Test-Path -LiteralPath (Join-Path $Target $p))) { continue }; if (Select-String -LiteralPath (Join-Path $Target $p) -Pattern $secretRe -CaseSensitive -Quiet) { return $p } }
   ''
 }
 # An upgrade's own paths may already be tracked: the base record and each file it replaced or merged.
@@ -994,15 +994,17 @@ function Get-Group([string]$p) {
   else { 5 }
 }
 $committed = $false; $commitMsg = ''; $inGit = $false; $anyCommit = 0
-if ((-not $NoCommit) -and $written.Count -gt 0) { $inGit = Test-InWorkTree }
+function Test-Removed([string]$p) { $rmDone.Contains($p) }
+function Test-Tracked([string]$p) { Invoke-Git @('ls-files', '--error-unmatch', '--', ":(literal)$p") | Out-Null; $script:gitExit -eq 0 }
+if ((-not $NoCommit) -and (($written.Count + $rmDone.Count) -gt 0)) { $inGit = Test-InWorkTree }
 if ($inGit) {
   $files = @()
-  foreach ($p in $written) {
+  foreach ($p in (@($written) + @($rmDone))) {
+    if (Test-Removed $p) { if (Test-Tracked $p) { $files += $p }; continue }
     # check-ignore does not accept pathspec magic. The paths are the installer's own plain names.
     Invoke-Git @('check-ignore', '-q', '--', $p) | Out-Null; $ignored = ($script:gitExit -eq 0)
     if ($ignored) { Write-Host "  not committing $p (your .gitignore ignores it)"; continue }
-    Invoke-Git @('ls-files', '--error-unmatch', '--', ":(literal)$p") | Out-Null
-    if (($script:gitExit -eq 0) -and -not (Test-Upgraded $p)) { Write-Host "  not committing $p (git already tracks that path)"; continue }
+    if ((Test-Tracked $p) -and -not (Test-Upgraded $p)) { Write-Host "  not committing $p (git already tracks that path)"; continue }
     $files += $p
   }
   $hit = Find-Secret $files
@@ -1061,7 +1063,7 @@ if ($inGit) {
         } else {
           # A hook or another tool can undo a commit after it was made. Check before saying it worked.
           $gone = $false
-          foreach ($p in $files) { Invoke-Git @('cat-file', '-e', "HEAD:./$p") | Out-Null; if ($script:gitExit -ne 0) { $gone = $true } }
+          foreach ($p in $files) { Invoke-Git @('cat-file', '-e', "HEAD:./$p") | Out-Null; if (($script:gitExit -eq 0) -eq (Test-Removed $p)) { $gone = $true } }
           if ($gone) {
             Invoke-Git (@('reset', '-q', '--') + (Lit $files)) | Out-Null
             $commitMsg = "The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
