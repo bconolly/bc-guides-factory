@@ -883,7 +883,7 @@ printf 'x\ny\nGo\n\n\n\n' | bash "$ROOT/install.sh" --no-commit --reconfigure "$
 check "rust-only: reconfigure answering Go does not copy them" "none_of $d"
 check "rust-only: reconfigure answering Go records Go" "grep -q '^- Stack: Go' $d/CLAUDE.md"
 
-eval "$(grep -E '^is_rust_(stack|only)\(\)' "$ROOT/install.sh")"
+eval "$(grep -E '^(in_list|is_rust_(stack|only))\(\)' "$ROOT/install.sh")"
 seed_rng() { RANDOM=${PROP_SEED:-$1}; echo "property seed: ${PROP_SEED:-$1} (PROP_SEED=<n> replays it)"; }
 seed_rng 20260101
 edges=("" a Z 7 _ " " / + - "(" "." ", " " no ")
@@ -995,8 +995,8 @@ gitgo; git -C "$d" rm -q --cached deny.toml; git -C "$d" commit -qm untrack; n0=
 check "rust-only: removing an untracked file does not break the commit and the file stays out of it" "[ ! -e $d/deny.toml ] && printf '%s' \"\$out\" | grep -q '^Committed ' && [ \"\$(git -C $d diff --name-only --diff-filter=D $n0 HEAD | sort)\" = \"\$(printf '%s\n%s' .github/workflows/ci.yml rust-toolchain.toml)\" ] && ! git -C $d diff --name-only $n0 HEAD | grep -qx deny.toml"
 gitgo; out=$(UPIN='y\n' up "$d" --no-commit)
 check "rust-only: with no-commit the removal happens and nothing is staged or committed" "three_gone $d && [ \"\$(git -C $d rev-parse HEAD)\" = $n0 ] && git -C $d diff --cached --quiet"
-gitgo; mkdir -p "$d/.git/hooks"; printf '#!/bin/sh\n[ "$(git rev-list --count HEAD)" -gt 3 ] && git reset -q --soft HEAD~1\nexit 0\n' > "$d/.git/hooks/post-commit"; chmod +x "$d/.git/hooks/post-commit"; out=$(UPIN='y\ny\n' up "$d")
-check "rust-only: a commit that is undone afterwards is reported, not claimed as done" "printf '%s' \"\$out\" | grep -q 'no longer there' && ! printf '%s' \"\$out\" | grep -q '^Committed '"
+gitgo; mkdir -p "$d/.git/hooks"; printf '#!/bin/sh\n[ "$(git rev-list --count HEAD)" -gt 3 ] && [ ! -e "$(git rev-parse --git-path ran)" ] || exit 0\n: > "$(git rev-parse --git-path ran)"\ngit checkout -q HEAD~1 -- deny.toml && git commit -q --amend --no-edit\nexit 0\n' > "$d/.git/hooks/post-commit"; chmod +x "$d/.git/hooks/post-commit"; out=$(UPIN='y\ny\n' up "$d")
+check "rust-only: a hook that brings a removed file back into HEAD is reported, not claimed as done" "printf '%s' \"\$out\" | grep -q 'no longer there' && ! printf '%s' \"\$out\" | grep -q '^Committed '"
 RS=$(new); printf '#!/bin/bash\nfor a in "$@"; do p="$(pwd -P)/$a"; case "$a" in /*) p="$a";; esac; for r in $RMRELS; do case "$p" in */"$r") b=$(echo "${p%%/$r}"/.harness-backup/*/"$r"); { [ -f "$b" ] && cmp -s "$p" "$b"; } || echo "$p" >> "$RMLOG";; esac; done; done\nexec /bin/rm "$@"\n' > "$RS/rm"; chmod +x "$RS/rm"
 seed_rng 20260112; answers=('y' 'yes' 'YES' ' Y ' 'n' 'no' '' 'maybe' 'y es' 'yess'); yesn=(1 1 1 1 0 0 0 0 0 0); files=("${RUST_ONLY_RELS[@]}")
 bad=0; viol=0; nyes=0; nno=0

@@ -15,6 +15,10 @@ same_names() {
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" = "$b" ]
 }
 
+no_pending() { ! grep -q 'pending rust-only:' "$@"; }
+check "no suite leaves a pending rust-only placeholder" no_pending "$ROOT/tests/install_test.sh" "$ROOT/tests/install.tests.ps1"
+printf "'pending rust-only: x'\n" > "$T/pend"
+check "a pending placeholder is caught" not no_pending "$T/pend"
 check "the real suites name the same rust-only checks" same_names "$ROOT/tests/install_test.sh" "$ROOT/tests/install.tests.ps1"
 
 printf 'check "rust-only: a"\ncheck "rust-only: b"\n' > "$T/a"
