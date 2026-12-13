@@ -293,15 +293,22 @@ overlay_tests() {
 }
 
 grade_hides() {
+  local common
   GRADE_HIDES=(--hide "$factory")
+  common=$(gitx -C "$factory" rev-parse --git-common-dir 2>/dev/null) && [ -n "$common" ] || common=""
+  case "$common" in ""|/*) ;; *) common="$factory/$common" ;; esac
+  case "$common/" in ""|"$factory"/*) ;; *) GRADE_HIDES+=(--hide "$(resolve "$common")") ;; esac
   [ -z "$out" ] || grade_hide_around "$out" "$1"
   case "${HOME:-}" in /*) grade_hide_around "$(resolve "$HOME/.armature-eval")" "$1" ;; esac
   grade_hide_around "$EVAL_ROOT" "$1"
+  grade_hide_around "$(dirname -- "$1")" "$1"
 }
 
 grade_exit() {
-  local gw="$work/grade-$2" g="$work/grade-$2/project"
+  local gw g
   GRADE_RC=unknown
+  grade_workdir "$EVAL_ROOT" || return 1
+  gw="$GRADE_WORKDIR"; g="$gw/project"; CLEANUP+=("$gw")
   mkdir -p "$g" && tar -C "$1" --exclude=./.git -cf - . | tar -C "$g" --no-same-owner -xf - || return 1
   find "$g" -type l -delete
   overlay_tests "$g" || return 1
@@ -329,10 +336,10 @@ replay_qualify() {
   build_scratch >/dev/null
   drop_scratch="$scratch"
   local brc hrc
-  grade_exit "$scratch" base || refuse "cannot copy the base tree to grade it"
+  grade_exit "$scratch" || refuse "cannot copy the base tree to grade it"
   brc="$GRADE_RC"
   mkdir "$work/head" && gitx -C "$factory" archive "$head" | tar -C "$work/head" -xf - || refuse "git archive of the task head failed"
-  grade_exit "$work/head" head || refuse "cannot copy the head tree to grade it"
+  grade_exit "$work/head" || refuse "cannot copy the head tree to grade it"
   hrc="$GRADE_RC"
   echo "qualify $task: reference check exit status at base $brc, at head $hrc"
   if int "$brc" && [ "$brc" != 0 ] && [ "$hrc" = 0 ]; then echo "qualifies"; else echo "does not qualify: it must fail at base and pass at head"; exit 1; fi
@@ -458,7 +465,7 @@ replay_run() {
   set -- "$work"/report/*/report.md
   [ $# -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ] && mv -- "$1" "$tmp/report.md" || { echo "the runner left no report: the started ledger row stays and counts at its caps" >&2; exit 5; }
   bc=$(report_number 'Estimated cost US[$]' num)
-  grade_exit "$scratch" result || echo "cannot copy the result tree to grade it" >&2
+  grade_exit "$scratch" || echo "cannot copy the result tree to grade it" >&2
   run_audit
   ac=$(replay_audit_cost "$tmp")
   write_run_files "$RUNNER_RC"

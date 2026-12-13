@@ -645,7 +645,26 @@ check "hide (real srt): ...the grade is pass" grep -qx "grade: pass" "$RW/ET-1-b
 mkrun; export ARMATURE_EVAL_ROOT="$W/home/.armature-eval"
 check "hide (real srt): with the eval root and the ledger in one folder (the default) the grade copy stays readable" rc_is 0 rreal --qualify --task ET-1
 check "hide (real srt): ...and it qualifies" said qualifies
+world "$RH"; mkrun; honest; RB2="$W/bin2"; mkdir -p "$RB2"; cp "$RB/claude" "$RB2/claude"
+LATE="$ARMATURE_EVAL_ROOT/scratch/late/secret"; GO="$RH/go"
+sed -i '/^CHECK=/d' "$(fx task.env)"; printf 'CHECK=%s\n' "touch grading_started; for i in \$(seq 150); do [ -e $GO ] && break; sleep 0.2; done; test ! -e $LATE && bash tests/ref_test.sh" >> "$(fx task.env)"; reinstrument
+late_folder() {
+  local m i
+  rm -rf "$GO" "$ARMATURE_EVAL_ROOT/scratch/late"
+  rreal --approved-by-owner "${RA[@]}" >"$W/out" 2>&1 &
+  local p=$!
+  for i in $(seq 150); do m=$(find "$RH" -maxdepth 8 -name grading_started -print -quit 2>/dev/null); [ -z "$m" ] || break; sleep 0.2; done
+  [ -n "$m" ] || { kill "$p" 2>/dev/null; return 1; }
+  mkdir -p "$(dirname "$LATE")" && echo secret > "$LATE" && touch "$GO"
+  wait "$p"
+}
+check "hide (real srt): a folder made under the eval root after grading started is not readable from the check" late_folder
+check "hide (real srt): ...so the check passed and the grade is pass" grep -qx "grade: pass" "$RW/ET-1-before-1/grade.txt"
 world "$W0"
+
+mkdir -p "$W/wt" && git init -q "$W/wt/main" && git -C "$W/wt/main" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m m && git -C "$W/wt/main" worktree add -q "$W/wt/linked"
+check "hide: a linked worktree factory also hides the repository that holds its objects" bash -c 'cd "$2" && source "$1" && factory="$2" out="" EVAL_ROOT="$3" && grade_hides "$4" && printf "%s\n" "${GRADE_HIDES[@]}" | grep -qxF "$5"' _ "$REPLAY" "$W/wt/linked" "$W/wt/eval" "$W/wt/g" "$W/wt/main/.git"
+check "hide: a plain factory adds no second hide for its own .git" bash -c 'cd "$2" && source "$1" && factory="$2" out="" EVAL_ROOT="$3" && grade_hides "$4" && ! printf "%s\n" "${GRADE_HIDES[@]}" | grep -qF "$2/.git"' _ "$REPLAY" "$W/wt/main" "$W/wt/eval" "$W/wt/g"
 
 mkrun
 retask 'printf "CMD=\"echo 0\"\n" > Cargo.toml; printf ". ./Cargo.toml\nout=\$(eval \"\$CMD\")\n[ \"\$out\" = 42 ]\n" > tests/ref_test.sh' 'printf "CMD=\"bash src/solution.sh\"\n" > Cargo.toml'
