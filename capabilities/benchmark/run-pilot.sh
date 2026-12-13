@@ -79,6 +79,7 @@ pre_checks() {
     die "run $run has a started marker and no result. Look at its work folder, then clear the marker by hand before a rerun"
   fi
   [ ! -e "$work/$run" ] || die "the work folder for $run already exists: $work/$run"
+  pass_env_collect refuse || die "ARMATURE_PASS_ENV holds a reserved name, so no run starts"
   pick_sandbox
   local up="$work/$run"
   while [ "$up" != / ]; do
@@ -186,16 +187,14 @@ grade() {
   graded="not graded"
   command -v cargo >/dev/null || return 0
   gdir=$(mktemp -d "$work/$run/grade.XXXXXX") || return 0
-  local scratch="$gdir/project" pre=() v rc n
+  local scratch="$gdir/project" pre=() rc n
   cp -RP "$project" "$scratch" || return 0
   rm -rf -- "$scratch/tests" "$scratch/target" "$scratch/build.rs" "$scratch/.cargo" "$scratch"/rust-toolchain*
   cp "$prepared/builder/$task/Cargo.toml" "$scratch/Cargo.toml" || return 0
   cp -R "$hidden_out/$task/tests" "$scratch/tests" || return 0
   grade_env "$gdir" || return 0
   pre=("${GRADE_SANDBOX_ARGS[@]}" --hide "$results" --hide "$hidden_out" --hide "$source_dir" --hide "$factory")
-  for v in "$work"/* "$work/$run"/*; do
-    [ "$v" = "$work/$run" ] || [ "$v" = "$gdir" ] || pre+=(--hide "$v")
-  done
+  GRADE_HIDES=(); grade_hide_around "$work" "$gdir"; pre+=("${GRADE_HIDES[@]}")
   [ "$sandbox" = srt ] ||
     echo "warning: grading ran unsandboxed with network: builder code ran with this account's full access"
   (cd "$scratch" && capped "$gdir/.timeout" "$grade_secs" env ARMATURE_SANDBOX="$sandbox" bash "$SB" "${pre[@]}" offline "$gdir" -- env -i "${GRADE_ENV[@]}" cargo test --offline -- --include-ignored) >"$gdir/grade.log" 2>&1

@@ -128,6 +128,9 @@ check "a --work-dir reached through a symlink is resolved, so it cannot hide ins
 mkdir -p "$WK/$RA"
 check "refuses a run whose work folder already exists" rc_is 2 pilot --run "$RA"
 rmdir "$WK/$RA"
+ARMATURE_PASS_ENV=NODE_OPTIONS NODE_OPTIONS=x check "refuses a reserved ARMATURE_PASS_ENV name before any paid run" rc_is 2 pilot --run "$RA"
+check "  ...naming the variable, and never calling claude" bash -c 'grep -q "NODE_OPTIONS" "$1" && [ ! -f "$2" ]' _ "$W/out" "$W/args"
+mkdir -p "$WK/.dotsib"
 
 FAKE_MODE=done pilot --run "$RA" >"$W/outA" 2>&1; echo $? > "$W/rcA"
 check "an arm A run exits 0 and records the run" bash -c '[ "$(cat "$1")" = 0 ]' _ "$W/rcA"
@@ -148,6 +151,7 @@ check "grading ran with a throwaway HOME and an empty CARGO_HOME" bash -c '[ "$(
 check "grading went through srt, with cargo test after --" bash -c 'grep -q -- "--settings .* -- .*cargo test" "$1"' _ "$W/srt_calls"
 check "the grading sandbox allows no network and writes only to the grade folder" bash -c 'jq -e --arg w "$2/$3/" ".network.allowedDomains == [] and ([.filesystem.allowWrite[] | select(startswith(\$w + \"grade.\") | not)] | length == 0)" "$1" >/dev/null' _ "$W/srt_settings.json" "$WK" "$RA"
 check "the grading sandbox hides the results, hidden, factory and source folders and the run's other files" bash -c 'jq -e --arg d "$2" --arg h "$3" --arg f "$4" --arg s "$5" --arg p "$6" ".filesystem.denyRead as \$r | all(\$d, \$h, \$f, \$s, \$p; . as \$x | \$r | index(\$x) != null)" "$1" >/dev/null' _ "$W/srt_settings.json" "$D" "$HO" "$ROOT" "$S" "$WK/$RA/project"
+check "the grading sandbox hides a dot-named sibling in the work folder too" bash -c 'jq -e --arg p "$2" ".filesystem.denyRead | index(\$p) != null" "$1" >/dev/null' _ "$W/srt_settings.json" "$WK/.dotsib"
 check "the grading sandbox gives the grade a private /tmp by hiding the host's" bash -c 'jq -e ".filesystem.denyRead | index(\"/tmp\") != null" "$1" >/dev/null' _ "$W/srt_settings.json"
 check "the fake cargo's write under the real HOME was refused by the sandbox, so no marker exists" test ! -e "$W/realhome/marker_written_by_cargo"
 check "no hidden test file is left anywhere under the work folder" bash -c '! grep -rlq "hidden assertions" "$1"' _ "$WK"

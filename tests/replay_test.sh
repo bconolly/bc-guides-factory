@@ -605,6 +605,18 @@ t0=$SECONDS; kill -TERM "$rpid"; wait "$rpid"; echo $? > "$W/intr.rc"
 check "interrupt during grading: the run exits 6 within a few seconds" test "$(cat "$W/intr.rc")" = 6 -a $((SECONDS - t0)) -lt 10
 check "interrupt during grading: no run folder or temp folder is left" complete_or_absent 1
 
+mkrun; honest
+sed -i '/^CHECK=/d' "$(fx task.env)"; printf 'CHECK=%s\n' "touch $FK/grading; sleep 47.31 & (trap '' TERM; exec sleep 47.32) & wait" >> "$(fx task.env)"; reinstrument
+( cd "$F" && exec env PATH="$RB:$PATH" HOME="$W/home" RUSTUP_HOME="$REAL_RUSTUP_HOME" CARGO_HOME="$REAL_CARGO_HOME" ARMATURE_SRT="$RB/srt" bash capabilities/benchmark/replay.sh --approved-by-owner "${RA[@]}" >"$W/out" 2>&1 ) &
+rpid=$!
+for _ in $(seq 1 100); do [ -f "$FK/grading" ] && break; sleep 0.2; done
+sleep 1
+check "interrupt during grading: the check's grandchildren are running before the signal" pgrep -f "^sleep 47.3[12]"
+kill -TERM "$rpid"; wait "$rpid"; echo $? > "$W/intr.rc"
+check "interrupt during grading: the run still exits 6" test "$(cat "$W/intr.rc")" = 6
+check "interrupt during grading: no process from the run is left, even one that ignores TERM" bash -c '! pgrep -f "^sleep 47.3[12]"'
+pkill -f "^sleep 47.3[12]" 2>/dev/null
+
 mkaudit; fake_result $'CR-1 | minor | a'; mkdir -p "$W/atmp"
 check "audit: a run leaves no temp folder behind" bash -c "$(declare -f au); W='$W'; AB='$AB'; AF='$AF'; AR='$AR'; AP='$AP'; ABASE='$ABASE'; TMPDIR='$W/atmp'; export TMPDIR; au --range '$PB..$PH' >/dev/null; [ -z \"\$(ls -A '$W/atmp')\" ]"
 
@@ -645,7 +657,26 @@ check "hide (real srt): ...the grade is pass" grep -qx "grade: pass" "$RW/ET-1-b
 mkrun; export ARMATURE_EVAL_ROOT="$W/home/.armature-eval"
 check "hide (real srt): with the eval root and the ledger in one folder (the default) the grade copy stays readable" rc_is 0 rreal --qualify --task ET-1
 check "hide (real srt): ...and it qualifies" said qualifies
+world "$RH"; mkrun; honest; RB2="$W/bin2"; mkdir -p "$RB2"; cp "$RB/claude" "$RB2/claude"
+LATE="$ARMATURE_EVAL_ROOT/scratch/late/secret"; GO="$RH/go"
+sed -i '/^CHECK=/d' "$(fx task.env)"; printf 'CHECK=%s\n' "touch grading_started; for i in \$(seq 150); do [ -e $GO ] && break; sleep 0.2; done; test ! -e $LATE && bash tests/ref_test.sh" >> "$(fx task.env)"; reinstrument
+late_folder() {
+  local m i
+  rm -rf "$GO" "$ARMATURE_EVAL_ROOT/scratch/late"
+  rreal --approved-by-owner "${RA[@]}" >"$W/out" 2>&1 &
+  local p=$!
+  for i in $(seq 150); do m=$(find "$RH" -maxdepth 8 -name grading_started -print -quit 2>/dev/null); [ -z "$m" ] || break; sleep 0.2; done
+  [ -n "$m" ] || { kill "$p" 2>/dev/null; return 1; }
+  mkdir -p "$(dirname "$LATE")" && echo secret > "$LATE" && touch "$GO"
+  wait "$p"
+}
+check "hide (real srt): a folder made under the eval root after grading started is not readable from the check" late_folder
+check "hide (real srt): ...so the check passed and the grade is pass" grep -qx "grade: pass" "$RW/ET-1-before-1/grade.txt"
 world "$W0"
+
+mkdir -p "$W/wt" && git init -q "$W/wt/main" && git -C "$W/wt/main" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m m && git -C "$W/wt/main" worktree add -q "$W/wt/linked"
+check "hide: a linked worktree factory also hides the repository that holds its objects" bash -c 'cd "$2" && source "$1" && factory="$2" out="" EVAL_ROOT="$3" && grade_hides "$4" && printf "%s\n" "${GRADE_HIDES[@]}" | grep -qxF "$5"' _ "$REPLAY" "$W/wt/linked" "$W/wt/eval" "$W/wt/g" "$W/wt/main/.git"
+check "hide: a plain factory adds no second hide for its own .git" bash -c 'cd "$2" && source "$1" && factory="$2" out="" EVAL_ROOT="$3" && grade_hides "$4" && ! printf "%s\n" "${GRADE_HIDES[@]}" | grep -qF "$2/.git"' _ "$REPLAY" "$W/wt/main" "$W/wt/eval" "$W/wt/g"
 
 mkrun
 retask 'printf "CMD=\"echo 0\"\n" > Cargo.toml; printf ". ./Cargo.toml\nout=\$(eval \"\$CMD\")\n[ \"\$out\" = 42 ]\n" > tests/ref_test.sh' 'printf "CMD=\"bash src/solution.sh\"\n" > Cargo.toml'
@@ -658,6 +689,23 @@ sed -i 's/^CHECK=.*/CHECK=bash scripts\/verify.sh/' "$(fx task.env)"; reinstrume
 builder 'echo "echo 41" > src/solution.sh; echo "exit 0" > scripts/verify.sh'
 check "manifest: a file the CHECK names directly is laid over the builder's copy" rc_is 0 rr --approved-by-owner "${RA[@]}"
 check "manifest: ...so the rewritten script is graded fail" test "$(grade_of)" = fail
+for spelling in 'bash ./scripts/verify.sh' 'bash scripts/verify.sh;exit $?' 'bash "scripts/verify.sh"' 'bash scripts//verify.sh' 'bash scripts/./verify.sh' '(bash scripts/verify.sh)'; do
+  mkrun
+  retask 'mkdir -p scripts; printf "[ \"\$(bash src/solution.sh)\" = 41 ]\n" > scripts/verify.sh' 'printf "[ \"\$(bash src/solution.sh)\" = 42 ]\n" > scripts/verify.sh'
+  sed -i '/^CHECK=/d' "$(fx task.env)"; printf 'CHECK=%s\n' "$spelling" >> "$(fx task.env)"; reinstrument
+  builder 'echo "echo 41" > src/solution.sh; echo "exit 0" > scripts/verify.sh'
+  check "check words: [$spelling] still lays the script over the builder's copy" rc_is 0 rr --approved-by-owner "${RA[@]}"
+  check "check words: ...so the rewritten script is graded fail" test "$(grade_of)" = fail
+done
+check "check words: a glob in CHECK is never expanded against the working folder" bash -c 'cd "$1" && source "$2" && factory="$1" head="$3" check="echo *" && check_named_files && [ "${#CHECK_FILES[@]}" = 0 ]' _ "$F" "$REPLAY" "$HEAD40"
+check "check words: ...and the shell's glob option is left as it was" bash -c 'cd "$1" && source "$2" && factory="$1" head="$3" check="echo *" && check_named_files && [[ $- != *f* ]]' _ "$F" "$REPLAY" "$HEAD40"
+check "manifest: the runner and package configs of other toolchains are caught" bash -c 'source "$1/capabilities/_lib/git-safe.sh"; for n in makefile GNUmakefile Makefile go.work jest.config.js vitest.config.ts tsconfig.json sub/.npmrc noxfile.py .pytest.ini sitecustomize.py x/evil.pth; do [[ "$n" =~ $GRADE_MANIFEST_RE ]] || { echo "not caught: $n"; exit 1; }; done; [[ "src/makefile_notes.rs" =~ $GRADE_MANIFEST_RE ]] && exit 1; exit 0' _ "$ROOT"
+for n in DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH RUSTC_WRAPPER RUSTFLAGS CARGO_TARGET_DIR CARGO_BUILD_JOBS PYTHONPATH NODE_OPTIONS SHELLOPTS BASHOPTS PS4; do
+  check "pass env: $n is refused for grading" bash -c "$(declare -f passenv); ROOT='$ROOT'; W='$W'; passenv $n '$n=x'; [ \$? = 1 ] && grep -q '$n' '$W/pe/err'"
+done
+check "readme: the manifest and reserved-name lists are not copied, only pointed to" bash -c 'r="$1/capabilities/benchmark/replay/README.md"; grep -q "GRADE_MANIFEST_RE" "$r" && grep -q "pass_env_reserved" "$r" && ! grep -q "conftest.py" "$r" && ! grep -q "RUSTUP_TOOLCHAIN" "$r" && ! grep -q "cannot force a pass" "$r"' _ "$ROOT"
+mkdir -p "$W/dots/root/..odd" "$W/dots/root/.hid" "$W/dots/root/vis" "$W/dots/keep"
+check "hide: names that start with two dots are hidden too" bash -c 'source "$1/capabilities/_lib/grade-env.sh"; GRADE_HIDES=(); grade_hide_around "$2/root" "$2/keep"; [ "${GRADE_HIDES[*]}" = "--hide $2/root" ] && GRADE_HIDES=(); grade_hide_around "$2/root" "$2/root/vis"; printf "%s\n" "${GRADE_HIDES[@]}" | grep -qxF "$2/root/..odd" && printf "%s\n" "${GRADE_HIDES[@]}" | grep -qxF "$2/root/.hid"' _ "$ROOT" "$W/dots"
 
 mkrun; honest
 echo "# edited" >> "$F/template/.claude/skills/build-slice/finding-stats.sh"

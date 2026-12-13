@@ -20,8 +20,17 @@ source "$HERE/../_lib/grade-env.sh"
 
 task=""; arm=""; run=""; harness_ref=""; instrument_ref=""; bcap=""; acap=""; rate=""; planned=""; turns=60; timeout_secs=3600; out=""; approved=""; qualify=""
 CLEANUP=(); drop_scratch=""; child=""; locked=""; ledger=""
+descendants() { local p; for p in $(pgrep -P "$1" 2>/dev/null); do echo "$p"; descendants "$p"; done; }
+
+stop_child() {
+  local pids; pids=$(descendants "$child")
+  kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null
+  wait "$child" 2>/dev/null
+  kill -KILL -- "-$child" $pids 2>/dev/null
+}
+
 on_exit() {
-  [ -z "$child" ] || { kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; }
+  [ -z "$child" ] || stop_child
   [ -z "$locked" ] || spend_unlock "$ledger"
   [ -z "$drop_scratch" ] || rm -rf -- "$drop_scratch"
   [ "${#CLEANUP[@]}" -eq 0 ] || rm -rf -- "${CLEANUP[@]}"
@@ -29,7 +38,10 @@ on_exit() {
 trap on_exit EXIT
 trap 'exit 6' INT TERM HUP
 
-waitchild() { child="$1"; wait "$child"; local rc=$?; child=""; return "$rc"; }
+launch() {
+  if command -v setsid >/dev/null 2>&1; then setsid "$@" & else "$@" & fi
+  child=$!; wait "$child"; local rc=$?; child=""; return "$rc"
+}
 
 parse_args() {
   while [ $# -gt 0 ]; do
@@ -255,8 +267,13 @@ archive_tests() {
 
 check_named_files() {
   local w mode
+  local -a words
   CHECK_FILES=()
-  for w in $check; do
+  read -ra words <<< "${check//[;&|()<>\'\"\`\\\$=]/ }"
+  for w in ${words[@]+"${words[@]}"}; do
+    while [[ "$w" == ./* ]]; do w="${w#./}"; done
+    while [[ "$w" == *//* ]]; do w="${w//\/\//\/}"; done
+    while [[ "$w" == */./* ]]; do w="${w//\/.\//\/}"; done
     [[ "$w" =~ ^[A-Za-z0-9_.][A-Za-z0-9_./-]*$ ]] && [[ "$w" != *..* ]] || continue
     mode=$(gitx -C "$factory" ls-tree "$head" -- "$w" | cut -c1-6)
     [ "$mode" = 100644 ] || [ "$mode" = 100755 ] || continue
@@ -288,15 +305,22 @@ overlay_tests() {
 }
 
 grade_hides() {
+  local common
   GRADE_HIDES=(--hide "$factory")
+  common=$(gitx -C "$factory" rev-parse --git-common-dir 2>/dev/null) && [ -n "$common" ] || common=""
+  case "$common" in ""|/*) ;; *) common="$factory/$common" ;; esac
+  case "$common/" in ""|"$factory"/*) ;; *) GRADE_HIDES+=(--hide "$(resolve "$common")") ;; esac
   [ -z "$out" ] || grade_hide_around "$out" "$1"
   case "${HOME:-}" in /*) grade_hide_around "$(resolve "$HOME/.armature-eval")" "$1" ;; esac
   grade_hide_around "$EVAL_ROOT" "$1"
+  grade_hide_around "$(dirname -- "$1")" "$1"
 }
 
 grade_exit() {
-  local gw="$work/grade-$2" g="$work/grade-$2/project"
+  local gw g
   GRADE_RC=unknown
+  grade_workdir "$EVAL_ROOT" || return 1
+  gw="$GRADE_WORKDIR"; g="$gw/project"; CLEANUP+=("$gw")
   mkdir -p "$g" && tar -C "$1" --exclude=./.git -cf - . | tar -C "$g" --no-same-owner -xf - || return 1
   find "$g" -type l -delete
   overlay_tests "$g" || return 1
@@ -304,8 +328,7 @@ grade_exit() {
   grade_env "$gw" || return 1
   grade_hides "$gw"
   GRADE_RC=0
-  (cd "$g" && exec env ARMATURE_SANDBOX=srt bash "$SANDBOX" "${GRADE_SANDBOX_ARGS[@]}" "${GRADE_HIDES[@]}" offline "$gw" -- env -i "${GRADE_ENV[@]}" timeout -k 5 "$GRADE_TIMEOUT_SECS" bash -c "$check") >/dev/null 2>&1 </dev/null &
-  waitchild $! || GRADE_RC=$?
+  launch bash -c 'cd "$1" && shift && exec "$@"' _ "$g" env ARMATURE_SANDBOX=srt bash "$SANDBOX" "${GRADE_SANDBOX_ARGS[@]}" "${GRADE_HIDES[@]}" offline "$gw" -- env -i "${GRADE_ENV[@]}" timeout -k 5 "$GRADE_TIMEOUT_SECS" bash -c "$check" >/dev/null 2>&1 </dev/null || GRADE_RC=$?
 }
 
 grade_word() {
@@ -324,10 +347,10 @@ replay_qualify() {
   build_scratch >/dev/null
   drop_scratch="$scratch"
   local brc hrc
-  grade_exit "$scratch" base || refuse "cannot copy the base tree to grade it"
+  grade_exit "$scratch" || refuse "cannot copy the base tree to grade it"
   brc="$GRADE_RC"
   mkdir "$work/head" && gitx -C "$factory" archive "$head" | tar -C "$work/head" -xf - || refuse "git archive of the task head failed"
-  grade_exit "$work/head" head || refuse "cannot copy the head tree to grade it"
+  grade_exit "$work/head" || refuse "cannot copy the head tree to grade it"
   hrc="$GRADE_RC"
   echo "qualify $task: reference check exit status at base $brc, at head $hrc"
   if int "$brc" && [ "$brc" != 0 ] && [ "$hrc" = 0 ]; then echo "qualifies"; else echo "does not qualify: it must fail at base and pass at head"; exit 1; fi
@@ -401,8 +424,7 @@ append_measures() {
 
 run_audit() {
   local rc=0
-  bash "$HERE/audit.sh" --run-dir "$tmp" --project "$scratch" --baseline "$baseline" --max-budget-usd "$acap" >/dev/null </dev/null &
-  waitchild $! || rc=$?
+  launch bash "$HERE/audit.sh" --run-dir "$tmp" --project "$scratch" --baseline "$baseline" --max-budget-usd "$acap" >/dev/null </dev/null || rc=$?
   [ "$rc" -eq 0 ] || [ -f "$tmp/audit.txt" ] && return 0
   echo "audit: failed, exit $rc" > "$tmp/audit.txt"
   append_measures auditor_cr unknown auditor_sr unknown auditor_simplify unknown auditor_cost_usd unknown auditor_status failed
@@ -412,9 +434,8 @@ run_runner() {
   local rt="$work/runner" rc=0
   mkdir "$rt" "$work/report"
   gitx -C "$factory" archive "$harness_ref" capabilities/autonomous capabilities/_lib template | tar -C "$rt" -xf - || refuse "git archive of the harness ref's runner failed"
-  bash "$rt/capabilities/autonomous/run.sh" --project "$scratch" --slice "$task" --max-budget-usd "$bcap" --max-turns "$turns" --timeout-secs "$timeout_secs" \
-    --report-dir "$work/report" >"$work/runner.log" 2>&1 </dev/null &
-  waitchild $! || rc=$?
+  launch bash "$rt/capabilities/autonomous/run.sh" --project "$scratch" --slice "$task" --max-budget-usd "$bcap" --max-turns "$turns" --timeout-secs "$timeout_secs" \
+    --report-dir "$work/report" >"$work/runner.log" 2>&1 </dev/null || rc=$?
   RUNNER_RC="$rc"
 }
 
@@ -453,7 +474,7 @@ replay_run() {
   set -- "$work"/report/*/report.md
   [ $# -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ] && mv -- "$1" "$tmp/report.md" || { echo "the runner left no report: the started ledger row stays and counts at its caps" >&2; exit 5; }
   bc=$(report_number 'Estimated cost US[$]' num)
-  grade_exit "$scratch" result || echo "cannot copy the result tree to grade it" >&2
+  grade_exit "$scratch" || echo "cannot copy the result tree to grade it" >&2
   run_audit
   ac=$(replay_audit_cost "$tmp")
   write_run_files "$RUNNER_RC"

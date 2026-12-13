@@ -12,11 +12,16 @@ grade_env() {
   GRADE_ENV+=(${PASS_ENV_PAIRS[@]+"${PASS_ENV_PAIRS[@]}"})
 }
 
+grade_workdir() {
+  local root; root="$(dirname -- "$1")/.armature-grade"
+  (umask 077; mkdir -p "$root") && GRADE_WORKDIR=$(mktemp -d "$root/grade.XXXXXX")
+}
+
 grade_hide_around() {
   local root="$1" keep="$2" e
   [ -d "$root" ] || return 0
   case "$keep/" in "$root"/*) ;; *) GRADE_HIDES+=(--hide "$root"); return 0 ;; esac
-  for e in "$root"/* "$root"/.[!.]*; do
+  for e in "$root"/* "$root"/.[!.]* "$root"/..?*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
     [ "$e" != "$keep" ] || continue
     case "$keep/" in "$e"/*) grade_hide_around "$e" "$keep" ;; *) GRADE_HIDES+=(--hide "$e") ;; esac
