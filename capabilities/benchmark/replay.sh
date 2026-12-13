@@ -5,6 +5,7 @@ FIXTURES="$HERE/replay"
 EVAL_ROOT="${ARMATURE_EVAL_ROOT:-$HOME/.armature-eval}"
 SANDBOX="$HERE/../_lib/sandbox.sh"
 GRADE_TIMEOUT_SECS=1800
+FINDING_STATS=template/.claude/skills/build-slice/finding-stats.sh
 
 usage() {
   echo "usage: replay.sh plan --aud-per-usd R --runs-planned N" >&2
@@ -184,6 +185,7 @@ build_scratch() {
 find_factory() {
   factory=$(gitx rev-parse --show-toplevel 2>/dev/null) || refuse "run replay.sh inside the factory repository"
   factory=$(cd "$factory" && pwd -P)
+  [ "$(cd "$HERE/../.." && pwd -P)" = "$factory" ] || refuse "this replay.sh is not in the factory repository found from the current directory"
   git_config_unsafe "$factory" && refuse "the factory repository config has a filter, include, core.hooksPath, core.sshCommand, partialclone or promisor entry"
 }
 
@@ -193,6 +195,7 @@ replay_checks() {
   check_commits
   check_arm
   check_eval_root
+  pass_env_collect refuse || exit 2
 }
 
 replay_prepare() {
@@ -241,7 +244,7 @@ make_work() {
 check_sandbox() {
   local msg
   [ "${ARMATURE_SANDBOX:-srt}" = srt ] || refuse "ARMATURE_SANDBOX must be srt for a replay: grading runs the builder's code"
-  msg=$(ARMATURE_SANDBOX=srt bash "$SANDBOX" offline "$EVAL_ROOT/scratch" -- true 2>&1) || refuse "the sandbox is not available: ${msg##*$'\n'}"
+  msg=$(ARMATURE_SANDBOX=srt bash "$SANDBOX" offline "$EVAL_ROOT/scratch" -- true 2>&1) || refuse "the sandbox is not available: ${msg##*$'\n'} (do not bypass it; see capabilities/benchmark/RUN-GUIDE.md, section 1)"
 }
 
 archive_tests() {
@@ -250,19 +253,45 @@ archive_tests() {
   gitx -C "$factory" archive "$head" -- "$@" | tar -C "$g" --no-same-owner -xf -
 }
 
+check_named_files() {
+  local w mode
+  CHECK_FILES=()
+  for w in $check; do
+    [[ "$w" =~ ^[A-Za-z0-9_.][A-Za-z0-9_./-]*$ ]] && [[ "$w" != *..* ]] || continue
+    mode=$(gitx -C "$factory" ls-tree "$head" -- "$w" | cut -c1-6)
+    [ "$mode" = 100644 ] || [ "$mode" = 100755 ] || continue
+    CHECK_FILES+=("$w")
+  done
+}
+
+overlay_wanted() {
+  local f="$1" c
+  [[ "$f" =~ $TEST_PATH_RE ]] || [[ "$f" =~ $GRADE_MANIFEST_RE ]] && return 0
+  for c in ${CHECK_FILES[@]+"${CHECK_FILES[@]}"}; do [ "$f" != "$c" ] || return 0; done
+  return 1
+}
+
 overlay_tests() {
   local g="$1" f
   local -a batch=()
+  check_named_files
   while IFS= read -r -d '' f; do
     f="${f#./}"
-    if [[ "$f" =~ $TEST_PATH_RE ]]; then rm -f -- "${g:?}/$f"; fi
+    if overlay_wanted "$f"; then rm -f -- "${g:?}/$f"; fi
   done < <(cd "$g" && find . -type f -print0)
   while IFS= read -r -d '' f; do
-    [[ "$f" =~ $TEST_PATH_RE ]] || continue
+    overlay_wanted "$f" || continue
     batch+=("$f")
     if [ "${#batch[@]}" -ge 200 ]; then archive_tests "$g" "${batch[@]}" || return 1; batch=(); fi
   done < <(gitx -C "$factory" ls-tree -r -z --name-only "$head")
   archive_tests "$g" "${batch[@]}"
+}
+
+grade_hides() {
+  GRADE_HIDES=(--hide "$factory")
+  [ -z "$out" ] || grade_hide_around "$out" "$1"
+  case "${HOME:-}" in /*) grade_hide_around "$(resolve "$HOME/.armature-eval")" "$1" ;; esac
+  grade_hide_around "$EVAL_ROOT" "$1"
 }
 
 grade_exit() {
@@ -273,8 +302,9 @@ grade_exit() {
   overlay_tests "$g" || return 1
   find "$g" -type l -delete
   grade_env "$gw" || return 1
+  grade_hides "$gw"
   GRADE_RC=0
-  (cd "$g" && exec env ARMATURE_SANDBOX=srt bash "$SANDBOX" "${GRADE_SANDBOX_ARGS[@]}" offline "$gw" -- env -i "${GRADE_ENV[@]}" timeout -k 5 "$GRADE_TIMEOUT_SECS" bash -c "$check") >/dev/null 2>&1 </dev/null &
+  (cd "$g" && exec env ARMATURE_SANDBOX=srt bash "$SANDBOX" "${GRADE_SANDBOX_ARGS[@]}" "${GRADE_HIDES[@]}" offline "$gw" -- env -i "${GRADE_ENV[@]}" timeout -k 5 "$GRADE_TIMEOUT_SECS" bash -c "$check") >/dev/null 2>&1 </dev/null &
   waitchild $! || GRADE_RC=$?
 }
 
@@ -352,7 +382,7 @@ progress_rounds() {
 
 progress_findings() {
   local f n; f=$(progress_file) || { echo unknown; return; }
-  n=$(bash "$HERE/../../template/.claude/skills/build-slice/finding-stats.sh" "$f" 2>/dev/null | sed -n 's/^FINDINGS: \([0-9][0-9]*\),.*/\1/p')
+  n=$(bash "$HERE/../../$FINDING_STATS" "$f" 2>/dev/null | sed -n 's/^FINDINGS: \([0-9][0-9]*\),.*/\1/p')
   echo "${n:-unknown}"
 }
 
@@ -390,7 +420,7 @@ run_runner() {
 
 check_instrument() {
   [ "$(gitx -C "$factory" rev-parse HEAD)" = "$instrument_ref" ] || refuse "the instrument ref must be the factory's checked-out HEAD"
-  [ -z "$(gitx -C "$factory" status --porcelain --untracked-files=all -- capabilities/benchmark capabilities/_lib)" ] \
+  [ -z "$(gitx -C "$factory" status --porcelain --untracked-files=all -- capabilities/benchmark capabilities/_lib "$FINDING_STATS")" ] \
     || refuse "capabilities/benchmark or capabilities/_lib has uncommitted changes, so the instrument is not the instrument ref"
 }
 

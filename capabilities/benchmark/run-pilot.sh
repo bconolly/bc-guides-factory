@@ -69,7 +69,7 @@ pick_sandbox() {
   if [ "$rc" = 0 ]; then sandbox=srt
   elif [ "$grade_unsandboxed" = 1 ]; then sandbox=none
   else
-    die "no sandbox for grading (bash $SB offline fails: install sandbox-runtime and its tools). Grading runs the builder's code. Pass --grade-unsandboxed only on a throwaway machine"
+    die "no sandbox for grading (bash $SB offline fails: install sandbox-runtime and its tools). Grading runs the builder's code. Pass --grade-unsandboxed only on a throwaway machine. If srt is installed but will not start, do not bypass it: see capabilities/benchmark/RUN-GUIDE.md, section 1"
   fi
 }
 
@@ -136,9 +136,8 @@ claude_env() {
     [ -z "${!v-}" ] || CENV+=("$v=${!v}")
   done
   while IFS= read -r v; do CENV+=("$v=${!v}"); done < <(compgen -e | grep -E '^(ANTHROPIC_|CLAUDE_CODE_|LC_)')
-  for v in ${ARMATURE_PASS_ENV:-}; do
-    if [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v-}" ]; then CENV+=("$v=${!v}"); fi
-  done
+  pass_env_collect
+  CENV+=(${PASS_ENV_PAIRS[@]+"${PASS_ENV_PAIRS[@]}"})
 }
 
 arm_a() {
@@ -166,7 +165,7 @@ arm_b() {
   printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(gi hash-object --no-filters -- docs/plan/plan.md)" > "$plan/APPROVED" || die "cannot write the approval marker"
   printf 'target/\nCargo.lock\n' > "$project/.gitignore"
   gi add -A && gi commit -q -m "benchmark: install Armature, pre-approved fixed plan" || die "cannot commit in the copy"
-  mkdir -p "$ad" "$fx/capabilities/_lib" && cp -RP "$factory/template" "$fx/template" && cp "$factory/capabilities/autonomous/"{run.sh,check.sh,unattended.md} "$ad/" && cp "$factory/capabilities/_lib/"{claude-run.sh,spend.sh,git-safe.sh} "$fx/capabilities/_lib/" || die "cannot copy the runner"
+  mkdir -p "$ad" "$fx/capabilities/_lib" && cp -RP "$factory/template" "$fx/template" && cp "$factory/capabilities/autonomous/"{run.sh,check.sh,unattended.md} "$ad/" && cp "$factory/capabilities/_lib/"{claude-run.sh,pass-env.sh,spend.sh,git-safe.sh} "$fx/capabilities/_lib/" || die "cannot copy the runner"
   make_settings "$factory/capabilities/autonomous/settings.unattended.json" "$ad/settings.unattended.json" || die "cannot build the settings"
   bash "$ad/run.sh" --project "$project" --slice S1 --max-budget-usd "$budget" --max-turns "$turns" --timeout-secs "$timeout_secs" --report-dir "$work/$run/reports" >"$work/$run/runner.log" 2>&1
   runner_exit=$?

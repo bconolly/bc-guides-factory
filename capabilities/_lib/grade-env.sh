@@ -1,13 +1,24 @@
 #!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/pass-env.sh"
 
 GRADE_SANDBOX_ARGS=(--hide /tmp)
 
 grade_env() {
-  local d="$1" v
+  local d="$1"
+  pass_env_collect refuse || return 1
   mkdir -p "$d/home" "$d/cargo_home" "$d/tmp" || return 1
   GRADE_ENV=("PATH=$PATH" "HOME=$d/home" "CARGO_HOME=$d/cargo_home" "TMPDIR=$d/tmp")
   [ ! -d "${RUSTUP_HOME:-$HOME/.rustup}" ] || GRADE_ENV+=("RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}")
-  for v in ${ARMATURE_PASS_ENV:-}; do
-    if [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v-}" ]; then GRADE_ENV+=("$v=${!v}"); fi
+  GRADE_ENV+=(${PASS_ENV_PAIRS[@]+"${PASS_ENV_PAIRS[@]}"})
+}
+
+grade_hide_around() {
+  local root="$1" keep="$2" e
+  [ -d "$root" ] || return 0
+  case "$keep/" in "$root"/*) ;; *) GRADE_HIDES+=(--hide "$root"); return 0 ;; esac
+  for e in "$root"/* "$root"/.[!.]*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    [ "$e" != "$keep" ] || continue
+    case "$keep/" in "$e"/*) grade_hide_around "$e" "$keep" ;; *) GRADE_HIDES+=(--hide "$e") ;; esac
   done
 }

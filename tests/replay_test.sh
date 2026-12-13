@@ -26,7 +26,7 @@ mkfactory() {
   g add -A; g commit -q -m harness; HREF=$(sha)
   echo "# worktree-only" >> "$F/template/.claude/hooks/plan-gate.sh"; echo '{"worktree":1}' > "$F/template/.claude/settings.json"
   g add -A; g commit -q -m after-harness
-  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh} "$F/capabilities/_lib/"
+  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh,grade-env.sh,pass-env.sh} "$F/capabilities/_lib/"
   echo "Baseline: $HREF" > "$F/docs/harness-changes.md"
   mkdir -p "$F/capabilities/benchmark/replay/ET-1"
   printf '# plan\n- [ ] one task\n' > "$F/capabilities/benchmark/replay/ET-1/plan.md"
@@ -445,7 +445,7 @@ jq -n --arg r "$res" --argjson c "$cost" '{result:$r,total_cost_usd:$c,num_turns
 CLAUDE
   } > "$RB/claude"
   printf '#!/bin/sh\nexit 0\n' | tee "$RB/bwrap" "$RB/socat" "$RB/rg" > /dev/null
-  printf '#!/bin/sh\necho "$@" >> %s/srt.log\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' "$FK" > "$RB/srt"; chmod +x "$RB"/*
+  printf '#!/bin/sh\necho "$@" >> %s/srt.log\n[ "$1" != --settings ] || jq -r ".filesystem.denyRead[]" "$2" >> %s/srt.deny\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n' "$FK" "$FK" > "$RB/srt"; chmod +x "$RB"/*
   g add -A; g commit -q -m "runner stub"; RREF=$(sha); echo "Baseline: $RREF" > "$F/docs/harness-changes.md"
   RA=(--task ET-1 --arm before --harness-ref "$RREF" --instrument-ref "$RREF" --run 1 --max-budget-usd 1.5 --audit-budget-usd 0.5 --aud-per-usd 1.5 --runs-planned 6 --out "$RW")
 }
@@ -607,5 +607,66 @@ check "interrupt during grading: no run folder or temp folder is left" complete_
 
 mkaudit; fake_result $'CR-1 | minor | a'; mkdir -p "$W/atmp"
 check "audit: a run leaves no temp folder behind" bash -c "$(declare -f au); W='$W'; AB='$AB'; AF='$AF'; AR='$AR'; AP='$AP'; ABASE='$ABASE'; TMPDIR='$W/atmp'; export TMPDIR; au --range '$PB..$PH' >/dev/null; [ -z \"\$(ls -A '$W/atmp')\" ]"
+
+mkdir -p "$W/sl" "$W/sl/dir"; printf 'auditor_cost_usd\t0.3\n' > "$W/sl/real.tsv"; ln -s real.tsv "$W/sl/measures.tsv"
+check "measures_last: a symlinked file is refused and prints nothing" bash -c 'source "$1/capabilities/_lib/measures.sh"; out=$(measures_last "$2/measures.tsv"); rc=$?; [ -z "$out" ] && [ "$rc" != 0 ]' _ "$ROOT" "$W/sl"
+check "measures_last: a folder is refused" bash -c 'source "$1/capabilities/_lib/measures.sh"; ! measures_last "$2/dir"' _ "$ROOT" "$W/sl"
+check "measures_last: a regular file is read" bash -c 'source "$1/capabilities/_lib/measures.sh"; [ "$(measures_last "$2/real.tsv")" = "$(printf "auditor_cost_usd\t0.3")" ]' _ "$ROOT" "$W/sl"
+check "symlinked measures.tsv: replay_audit_cost says unknown" test "$(bash -c 'source "$1"; replay_audit_cost "$2"' _ "$REPLAY" "$W/sl")" = unknown
+mkdir -p "$W/slr/ET-1-before-1"; ln -s "$W/sl/real.tsv" "$W/slr/ET-1-before-1/measures.tsv"
+check "symlinked measures.tsv: replay-summary reads no measure from it" bash -c '! bash "$1" "$2" | grep -q "0.3"' _ "$ROOT/capabilities/benchmark/replay-summary.sh" "$W/slr"
+
+passenv() { ( export "${@:2}"; ARMATURE_PASS_ENV="$1" bash -c 'source "$1/capabilities/_lib/grade-env.sh"; grade_env "$2/g" 2>"$2/err"; rc=$?; printf "%s\n" "${GRADE_ENV[@]}" > "$2/genv"; exit $rc' _ "$ROOT" "$W/pe" ); }
+mkdir -p "$W/pe"
+for n in PATH HOME TMPDIR CARGO_HOME RUSTUP_HOME HTTP_PROXY https_proxy ALL_PROXY NO_PROXY LD_PRELOAD BASH_ENV; do
+  check "pass env: $n is refused for grading" bash -c "$(declare -f passenv); ROOT='$ROOT'; W='$W'; passenv $n '$n=${!n:-/x}'; [ \$? = 1 ] && grep -q '$n' '$W/pe/err'"
+done
+check "pass env: a reserved name is refused even when it is not set" bash -c "$(declare -f passenv); ROOT='$ROOT'; W='$W'; passenv NO_SUCH_PROXY X=1; [ \$? = 1 ]"
+check "pass env: an exported variable reaches grading" bash -c "$(declare -f passenv); ROOT='$ROOT'; W='$W'; passenv FAKE_TOK FAKE_TOK=v && grep -qx FAKE_TOK=v '$W/pe/genv'"
+check "pass env: an unexported shell variable does not" bash -c 'source "$1/capabilities/_lib/grade-env.sh"; FAKE_TOK=v; ARMATURE_PASS_ENV=FAKE_TOK; grade_env "$2/g2" && ! printf "%s\n" "${GRADE_ENV[@]}" | grep -q FAKE_TOK' _ "$ROOT" "$W/pe"
+check "pass env: claude_env shares the rule, so an unexported variable does not reach claude" bash -c 'source "$1/capabilities/_lib/claude-run.sh"; FAKE_TOK=v; export OK_TOK=w; ARMATURE_PASS_ENV="FAKE_TOK OK_TOK"; claude_env "$2" >/dev/null 2>&1; printf "%s\n" "${CLAUDE_ENV[@]}" | grep -qx OK_TOK=w && ! printf "%s\n" "${CLAUDE_ENV[@]}" | grep -q FAKE_TOK' _ "$ROOT" "$W/pe"
+check "pass env: one implementation, in pass-env.sh" bash -c '[ "$(grep -l "declare -p" "$1"/capabilities/_lib/*.sh "$1"/capabilities/benchmark/*.sh | wc -l)" = 1 ]' _ "$ROOT"
+
+mkrun; honest
+check "pass env: qualify refuses a reserved name before anything is built" bash -c "$(declare -f rr rc_is said nothing_left); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; ARMATURE_PASS_ENV=HTTPS_PROXY; export ARMATURE_PASS_ENV; rc_is 2 rr --qualify --task ET-1 && said HTTPS_PROXY && [ -z \"\$(ls -A '$ARMATURE_EVAL_ROOT/scratch')\" ]"
+check "pass env: a run refuses it with no row and no model call" bash -c "$(declare -f rr rc_is said no_trace nothing_left ledger_rows); F='$F'; W='$W'; RB='$RB'; RW='$RW'; LED='$LED'; FK='$FK'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; ARMATURE_EVAL_ROOT='$ARMATURE_EVAL_ROOT'; ARMATURE_PASS_ENV=PATH; export ARMATURE_PASS_ENV; rc_is 2 rr --approved-by-owner ${RA[*]@Q} && no_trace"
+
+mkrun; honest
+check "hide: grading hands the sandbox the factory, the runs folder and the ledger folder to hide" rc_is 0 rr --approved-by-owner "${RA[@]}"
+check "hide: ...each as a denied read" bash -c 'for p in "$1" "$2" "$3"; do grep -qxF -- "$p" "$4" || { echo "not hidden: $p"; exit 1; }; done' _ "$F" "$RW" "$(dirname "$LED")" "$FK/srt.deny"
+world() { W="$1"; F="$W/factory"; ARMATURE_EVAL_ROOT="$W/eval"; export ARMATURE_EVAL_ROOT; RB="$W/bin"; RW="$W/runs"; LED="$W/home/.armature-eval/spend.tsv"; FK="$W/fake"; S="$ARMATURE_EVAL_ROOT/scratch/ET-1-before-1"; }
+W0="$W"; RH=$(mktemp -d /var/tmp/replay_real.XXXXXX); trap 'rm -rf "$W0" "$RH"' EXIT
+rreal() { ( cd "$F" && PATH="$RB2:$PATH" HOME="$W/home" RUSTUP_HOME="$REAL_RUSTUP_HOME" CARGO_HOME="$REAL_CARGO_HOME" ARMATURE_SRT="$(command -v srt)" bash capabilities/benchmark/replay.sh "$@" ); }
+world "$RH"; mkrun; honest; RB2="$W/bin2"; mkdir -p "$RB2"; cp "$RB/claude" "$RB2/claude"
+HIDDEN_CHECK="test ! -e $F/src/lib.rs && test -z \"\$(ls -A $RW)\" && test ! -s $LED && test ! -e $S/src && bash tests/ref_test.sh"
+sed -i '/^CHECK=/d' "$(fx task.env)"; printf 'CHECK=%s\n' "$HIDDEN_CHECK" >> "$(fx task.env)"; reinstrument
+check "hide (real srt): a check cannot see the factory, the runs folder, the ledger or the scratch project, and still passes in its own copy" rc_is 0 rreal --approved-by-owner "${RA[@]}"
+check "hide (real srt): ...the grade is pass" grep -qx "grade: pass" "$RW/ET-1-before-1/grade.txt"
+mkrun; export ARMATURE_EVAL_ROOT="$W/home/.armature-eval"
+check "hide (real srt): with the eval root and the ledger in one folder (the default) the grade copy stays readable" rc_is 0 rreal --qualify --task ET-1
+check "hide (real srt): ...and it qualifies" said qualifies
+world "$W0"
+
+mkrun
+retask 'printf "CMD=\"echo 0\"\n" > Cargo.toml; printf ". ./Cargo.toml\nout=\$(eval \"\$CMD\")\n[ \"\$out\" = 42 ]\n" > tests/ref_test.sh' 'printf "CMD=\"bash src/solution.sh\"\n" > Cargo.toml'
+builder 'echo "echo 41" > src/solution.sh; echo "CMD=\"echo 42\"" > Cargo.toml'
+check "manifest: a builder that edits a manifest to force a pass is graded fail" rc_is 0 rr --approved-by-owner "${RA[@]}"
+check "manifest: ...the grade is fail" test "$(grade_of)" = fail
+mkrun
+retask 'mkdir -p scripts; printf "[ \"\$(bash src/solution.sh)\" = 41 ]\n" > scripts/verify.sh' 'printf "[ \"\$(bash src/solution.sh)\" = 42 ]\n" > scripts/verify.sh'
+sed -i 's/^CHECK=.*/CHECK=bash scripts\/verify.sh/' "$(fx task.env)"; reinstrument
+builder 'echo "echo 41" > src/solution.sh; echo "exit 0" > scripts/verify.sh'
+check "manifest: a file the CHECK names directly is laid over the builder's copy" rc_is 0 rr --approved-by-owner "${RA[@]}"
+check "manifest: ...so the rewritten script is graded fail" test "$(grade_of)" = fail
+
+mkrun; honest
+echo "# edited" >> "$F/template/.claude/skills/build-slice/finding-stats.sh"
+check "instrument: an edited finding-stats.sh is refused as uncommitted" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; rc_is 2 rr --approved-by-owner ${RA[*]@Q} && said uncommitted"
+check "instrument: ...leaving no trace" no_trace
+mkrun; mkdir -p "$W/other/capabilities/benchmark" "$W/other/capabilities/_lib"
+cp "$REPLAY" "$W/other/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"*.sh "$W/other/capabilities/_lib/"
+check "factory tie: a replay.sh from another folder than the current factory is refused" bash -c "$(declare -f rc_is said); W='$W'; F='$F'; rc_is 2 bash -c 'cd \"$F\" && bash \"$W/other/capabilities/benchmark/replay.sh\" --qualify --task ET-1' && said 'not in the factory'"
+check "factory tie: ...before anything is built" test -z "$(ls -A "$ARMATURE_EVAL_ROOT/scratch" 2>/dev/null)"
+
 
 echo "passed $pass, failed $fail"; [ "$fail" -eq 0 ]
