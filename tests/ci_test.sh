@@ -128,4 +128,6 @@ check "test.yml pins every checkout, drops credentials on each and is read-only"
 srt_labels() { awk '/^  [a-z0-9-]+:/ { if (sub(/^  /, "")) job = $1 } /^    runs-on:/ { label[job] = $2 } /setup-ci\.sh sandbox/ { srt[job] = 1 } END { for (j in srt) print label[j] }' "$1" | sort -u; }
 check "every test.yml job that runs srt uses the same pinned runner label" bash -c "$(declare -f srt_labels) && l=\$(srt_labels '$T') && [ \$(printf '%s\n' \"\$l\" | grep -c .) -eq 1 ] && [ \"\$l\" != ubuntu-latest ]"
 
+check "test.yml runs the harness guard directly" bash -c "grep -qE '^ +- run: bash tests/harness_guard_test\\.sh\$' '$T'"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -177,7 +177,8 @@ echo x > "$U/tests/fixtures/gate-tests.txt"; git -C "$U" add tests/fixtures/gate
 check "first_blob fails for a file that is only staged, never committed" sh -c "$(declare -f first_blob added_in); ! first_blob '$U' tests/fixtures/gate-tests.txt >/dev/null"
 git -C "$U" commit -qm add; echo y > "$U/tests/fixtures/gate-tests.txt"
 check "first_blob returns the first committed copy" sh -c "$(declare -f first_blob added_in); [ \"\$(first_blob '$U' tests/fixtures/gate-tests.txt)\" = x ]"
-check "run-all.sh runs the guard" grep -qw harness_guard "$ROOT/tests/run-all.sh"
+suite_list() { sed -n '/^tests=(/,/)$/p' "$1" | sed 's/#.*//'; }
+check "run-all.sh runs the guard" bash -c "$(declare -f suite_list); suite_list '$ROOT/tests/run-all.sh' | grep -qw harness_guard"
 
 KINDS=('["permissions","deny"] sup' '["permissions","ask"] sup' '["sandbox","filesystem","denyWrite"] sup' '["sandbox","network","allowedDomains"] sub' '["permissions","allow"] sub'
   '["sandbox","network","deniedDomains"] sup' '["sandbox","filesystem","allowWrite"] sub' '["sandbox","excludedCommands"] sub')
