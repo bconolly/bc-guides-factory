@@ -3,6 +3,8 @@ ROOT_MIRROR_PATHS=(.github "${INSTRUCTION_PATHS[@]}")
 TASK_GUARD_PATHS=(template install.sh "${ROOT_MIRROR_PATHS[@]}")
 TEST_PATH_RE='(^|/)(tests?|__tests__|specs?)/|(^|/)test_[^/]*$|_tests?\.[^/]*$|\.(test|spec)\.[^/]*$'
 
+GRADE_MANIFEST_RE='(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?|package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|pyproject\.toml|setup\.(py|cfg)|tox\.ini|pytest\.ini|conftest\.py|go\.(mod|sum)|Makefile)$'
+
 refuse() { echo "refusing: $1" >&2; exit 2; }
 
 git_safe_env() {

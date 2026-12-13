@@ -13,11 +13,8 @@ emit_rows() {
     [ ! -L "$d" ] && [[ "$name" =~ $EVAL_RUN_DIR_RE ]] || continue
     [ -z "$task" ] || [ "${BASH_REMATCH[1]}" = "$task" ] || continue
     f="$d/measures.tsv"
-    if [ -f "$f" ] && [ ! -L "$f" ]; then
-      { printf '%s\t-\t-\n' "$name"; measures_last "$f" | LC_ALL=C awk -F'\t' -v id="$name" -v re="$SPEND_NUM_RE" '{print id "\t" $1 "\t" ($2 ~ re ? $2 : "unknown")}'; }
-    else
-      printf '%s\t-\t-\n' "$name"
-    fi
+    printf '%s\t-\t-\n' "$name"
+    measures_last "$f" | LC_ALL=C awk -F'\t' -v id="$name" -v re="$SPEND_NUM_RE" '{print id "\t" $1 "\t" ($2 ~ re ? $2 : "unknown")}'
   done
 }
 

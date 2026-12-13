@@ -8,6 +8,7 @@ Arm B depends on `capabilities/autonomous/`, which is itself unproven until BC's
 
 - A throwaway machine or virtual machine, because grading runs code an agent wrote and a mistake here would run it with your account's access.
 - `claude` (logged in, with the billing you intend to use), `jq`, `cargo` (a Rust toolchain that works offline for crates with no dependencies), `git` and sandbox-runtime (`srt`; on Linux also `bwrap`, `socat` and `rg`). Without a working sandbox the runner refuses to grade unless you pass `--grade-unsandboxed`, which runs the builder's code with your full account.
+- If `srt` is installed but will not start, do not bypass the sandbox. On Ubuntu 26.04, `srt` 0.0.83 failed to start (`apply-seccomp`, write to `/proc/self/setgroups`; nested user namespaces were capability-restricted), seen on the GitHub `ubuntu-26.04` runner image, so CI's bash job is pinned to `ubuntu-24.04`. The root cause on 26.04 is not proven. `--grade-unsandboxed` and `ARMATURE_SANDBOX=none` run the builder's code with your full account and are not a fix for this: use Ubuntu 24.04, or an `srt` release that is fixed for 26.04 once one exists (none is known yet).
 - This repo checked out on a feature branch with the P1 to P3 changes. Grading on a Mac uses `srt`'s macOS sandbox, which has not been tested with this runner.
 
 ## 2. Get the exercises and pin the commit
