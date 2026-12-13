@@ -20,8 +20,17 @@ source "$HERE/../_lib/grade-env.sh"
 
 task=""; arm=""; run=""; harness_ref=""; instrument_ref=""; bcap=""; acap=""; rate=""; planned=""; turns=60; timeout_secs=3600; out=""; approved=""; qualify=""
 CLEANUP=(); drop_scratch=""; child=""; locked=""; ledger=""
+descendants() { local p; for p in $(pgrep -P "$1" 2>/dev/null); do echo "$p"; descendants "$p"; done; }
+
+stop_child() {
+  local pids; pids=$(descendants "$child")
+  kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null
+  wait "$child" 2>/dev/null
+  kill -KILL -- "-$child" $pids 2>/dev/null
+}
+
 on_exit() {
-  [ -z "$child" ] || { kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; }
+  [ -z "$child" ] || stop_child
   [ -z "$locked" ] || spend_unlock "$ledger"
   [ -z "$drop_scratch" ] || rm -rf -- "$drop_scratch"
   [ "${#CLEANUP[@]}" -eq 0 ] || rm -rf -- "${CLEANUP[@]}"
@@ -29,7 +38,10 @@ on_exit() {
 trap on_exit EXIT
 trap 'exit 6' INT TERM HUP
 
-waitchild() { child="$1"; wait "$child"; local rc=$?; child=""; return "$rc"; }
+launch() {
+  if command -v setsid >/dev/null 2>&1; then setsid "$@" & else "$@" & fi
+  child=$!; wait "$child"; local rc=$?; child=""; return "$rc"
+}
 
 parse_args() {
   while [ $# -gt 0 ]; do
@@ -316,8 +328,7 @@ grade_exit() {
   grade_env "$gw" || return 1
   grade_hides "$gw"
   GRADE_RC=0
-  (cd "$g" && exec env ARMATURE_SANDBOX=srt bash "$SANDBOX" "${GRADE_SANDBOX_ARGS[@]}" "${GRADE_HIDES[@]}" offline "$gw" -- env -i "${GRADE_ENV[@]}" timeout -k 5 "$GRADE_TIMEOUT_SECS" bash -c "$check") >/dev/null 2>&1 </dev/null &
-  waitchild $! || GRADE_RC=$?
+  launch bash -c 'cd "$1" && shift && exec "$@"' _ "$g" env ARMATURE_SANDBOX=srt bash "$SANDBOX" "${GRADE_SANDBOX_ARGS[@]}" "${GRADE_HIDES[@]}" offline "$gw" -- env -i "${GRADE_ENV[@]}" timeout -k 5 "$GRADE_TIMEOUT_SECS" bash -c "$check" >/dev/null 2>&1 </dev/null || GRADE_RC=$?
 }
 
 grade_word() {
@@ -413,8 +424,7 @@ append_measures() {
 
 run_audit() {
   local rc=0
-  bash "$HERE/audit.sh" --run-dir "$tmp" --project "$scratch" --baseline "$baseline" --max-budget-usd "$acap" >/dev/null </dev/null &
-  waitchild $! || rc=$?
+  launch bash "$HERE/audit.sh" --run-dir "$tmp" --project "$scratch" --baseline "$baseline" --max-budget-usd "$acap" >/dev/null </dev/null || rc=$?
   [ "$rc" -eq 0 ] || [ -f "$tmp/audit.txt" ] && return 0
   echo "audit: failed, exit $rc" > "$tmp/audit.txt"
   append_measures auditor_cr unknown auditor_sr unknown auditor_simplify unknown auditor_cost_usd unknown auditor_status failed
@@ -424,9 +434,8 @@ run_runner() {
   local rt="$work/runner" rc=0
   mkdir "$rt" "$work/report"
   gitx -C "$factory" archive "$harness_ref" capabilities/autonomous capabilities/_lib template | tar -C "$rt" -xf - || refuse "git archive of the harness ref's runner failed"
-  bash "$rt/capabilities/autonomous/run.sh" --project "$scratch" --slice "$task" --max-budget-usd "$bcap" --max-turns "$turns" --timeout-secs "$timeout_secs" \
-    --report-dir "$work/report" >"$work/runner.log" 2>&1 </dev/null &
-  waitchild $! || rc=$?
+  launch bash "$rt/capabilities/autonomous/run.sh" --project "$scratch" --slice "$task" --max-budget-usd "$bcap" --max-turns "$turns" --timeout-secs "$timeout_secs" \
+    --report-dir "$work/report" >"$work/runner.log" 2>&1 </dev/null || rc=$?
   RUNNER_RC="$rc"
 }
 

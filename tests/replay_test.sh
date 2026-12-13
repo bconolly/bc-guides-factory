@@ -605,6 +605,18 @@ t0=$SECONDS; kill -TERM "$rpid"; wait "$rpid"; echo $? > "$W/intr.rc"
 check "interrupt during grading: the run exits 6 within a few seconds" test "$(cat "$W/intr.rc")" = 6 -a $((SECONDS - t0)) -lt 10
 check "interrupt during grading: no run folder or temp folder is left" complete_or_absent 1
 
+mkrun; honest
+sed -i '/^CHECK=/d' "$(fx task.env)"; printf 'CHECK=%s\n' "touch $FK/grading; sleep 47.31 & (trap '' TERM; exec sleep 47.32) & wait" >> "$(fx task.env)"; reinstrument
+( cd "$F" && exec env PATH="$RB:$PATH" HOME="$W/home" RUSTUP_HOME="$REAL_RUSTUP_HOME" CARGO_HOME="$REAL_CARGO_HOME" ARMATURE_SRT="$RB/srt" bash capabilities/benchmark/replay.sh --approved-by-owner "${RA[@]}" >"$W/out" 2>&1 ) &
+rpid=$!
+for _ in $(seq 1 100); do [ -f "$FK/grading" ] && break; sleep 0.2; done
+sleep 1
+check "interrupt during grading: the check's grandchildren are running before the signal" pgrep -f "^sleep 47.3[12]"
+kill -TERM "$rpid"; wait "$rpid"; echo $? > "$W/intr.rc"
+check "interrupt during grading: the run still exits 6" test "$(cat "$W/intr.rc")" = 6
+check "interrupt during grading: no process from the run is left, even one that ignores TERM" bash -c '! pgrep -f "^sleep 47.3[12]"'
+pkill -f "^sleep 47.3[12]" 2>/dev/null
+
 mkaudit; fake_result $'CR-1 | minor | a'; mkdir -p "$W/atmp"
 check "audit: a run leaves no temp folder behind" bash -c "$(declare -f au); W='$W'; AB='$AB'; AF='$AF'; AR='$AR'; AP='$AP'; ABASE='$ABASE'; TMPDIR='$W/atmp'; export TMPDIR; au --range '$PB..$PH' >/dev/null; [ -z \"\$(ls -A '$W/atmp')\" ]"
 
