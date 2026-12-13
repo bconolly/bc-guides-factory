@@ -763,6 +763,13 @@ check "proc: run-pilot's capped stops its tree by group when the time is up" tre
 check "proc: ...and marks the timeout" test -e "$W/timed.out"
 check "proc: setsid and the group stop live once, in proc.sh" bash -c '[ "$(grep -l setsid "$1"/capabilities/benchmark/replay.sh "$1"/capabilities/benchmark/run-pilot.sh "$1"/capabilities/_lib/*.sh | wc -l)" = 1 ] && grep -q setsid "$1/capabilities/_lib/proc.sh"' _ "$ROOT"
 
+source "$ROOT/tests/fixtures/no-setsid.sh"; no_setsid_bin "$W/nosetsid"
+nosetsid_spawn() { rm -f "$W/ran"; PATH="$W/nosetsid" "$BASH" -c 'source "$1"; proc_spawn touch "$2"; echo "rc=$? pid=${PROC_PID:-}"; wait' _ "$PROC" "$W/ran" 2>&1; }
+check "proc: without setsid proc_spawn refuses and starts nothing, so no child shares the caller's group" bash -c "$(declare -f nosetsid_spawn); W='$W'; PROC='$PROC'; o=\$(nosetsid_spawn); [ \"\$o\" != '' ] && grep -q 'setsid' <<<\"\$o\" && grep -qx 'rc=1 pid=' <<<\"\$o\" && [ ! -e '$W/ran' ]"
+check "proc: with setsid it still starts the child" bash -c 'source "$1"; proc_spawn touch "$2"; wait "$PROC_PID"; [ -e "$2" ]' _ "$PROC" "$W/ran2"
+mkfactory
+check "replay: without setsid a qualify run is refused before anything is built" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; PATH='$W/nosetsid'; rc_is 2 rr --qualify --task ET-1 && said setsid"
+
 mkfactory; mkdir -p "$W/gblk"; : > "$W/gblk/.armature-grade"
 grade_blocked() { ARMATURE_EVAL_ROOT="$W/gblk/eval" rc_is 2 rp --task ET-1 --arm before --run 1 --harness-ref "$HREF" && said "grading folder" && [ ! -e "$W/gblk/eval/scratch/ET-1-before-1" ]; }
 check "grade root: a folder beside the eval root that cannot hold grading copies is refused before anything is built" grade_blocked

@@ -96,6 +96,10 @@ check "refuses a path with odd characters" rc_is 2 pilot --run "$RA" --work-dir 
 check "  ...naming the characters rule" said "plain path"
 printf 'task=Bad_Name\n' > "$W/mbad.txt"
 check "refuses a task name that is not a slug" rc_is 2 pilot --run "$RA" --manifest "$W/mbad.txt"
+source "$ROOT/tests/fixtures/no-setsid.sh"; no_setsid_bin "$W/nosetsid"
+without_setsid() { local PATH="$W/nosetsid"; rc_is 2 pilot --run "$RA" && said setsid; }
+check "refuses without setsid, before any claude call" without_setsid
+check "  ...and never calls claude" no_claude
 
 bash "$BM/bookkeeping.sh" shuffle --manifest "$W/m.txt" --seed 4 --dir "$W/res2" >/dev/null
 bash "$BM/bookkeeping.sh" record --dir "$W/res2" --run r01 --cost 2.4 --turns 1 --wall 1 --outcome DONE --graded pass >/dev/null
