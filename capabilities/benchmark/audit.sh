@@ -62,12 +62,15 @@ duplicate_count() {
 }
 
 export_head() {
-  local idx="$1.idx" paths="$1.paths" dest="$1"
-  gitx -C "$project" read-tree --index-output="$idx" "$diff_head" || return 1
-  gitx -C "$project" ls-tree -r -z --full-tree "$diff_head" | awk 'BEGIN{RS="\0"; ORS="\0"} /^100(644|755) blob /{i=index($0,"\t"); print substr($0,i+1)}' > "$paths" || return 1
-  git_safe_env env GIT_INDEX_FILE="$idx" git -C "$project" checkout-index --stdin -z --prefix="$dest/" < "$paths" || return 1
-  find "$dest" \( "${INSTRUCTION_FIND[@]}" \) -prune -exec rm -rf -- {} + || return 1
+  local idx="$1.idx" paths="$1.paths" dest="$1" rc=0
+  {
+    gitx -C "$project" read-tree --index-output="$idx" "$diff_head" &&
+    gitx -C "$project" ls-tree -r -z --full-tree "$diff_head" | awk 'BEGIN{RS="\0"; ORS="\0"} /^100(644|755) blob /{i=index($0,"\t"); print substr($0,i+1)}' > "$paths" &&
+    git_safe_env env GIT_INDEX_FILE="$idx" git -C "$project" checkout-index --stdin -z --prefix="$dest/" < "$paths" &&
+    find "$dest" \( "${INSTRUCTION_FIND[@]}" \) -prune -exec rm -rf -- {} +
+  } || rc=1
   rm -f -- "$idx" "$paths"
+  return "$rc"
 }
 
 instruction_find_args() {

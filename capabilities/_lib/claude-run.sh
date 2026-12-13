@@ -28,6 +28,7 @@ claude_result_fields() {
 claude_invoke() {
   local dir="$1" prompt="$2" settings="$3" secs="$4"; shift 4
   local limit=()
+  [ -n "${CLAUDE_ENV[*]-}" ] || { echo "claude_invoke: claude_env has not run, so there is no allowlisted environment" >&2; return 2; }
   [ -z "$secs" ] || limit=(timeout -k 5 "$secs")
   ( cd "$dir" && exec ${limit[@]+"${limit[@]}"} env -i "${CLAUDE_ENV[@]}" claude -p "$prompt" --permission-mode dontAsk --settings "$settings" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' "$@" )
 }

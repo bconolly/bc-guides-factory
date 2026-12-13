@@ -134,6 +134,10 @@ check "...and the link target is untouched" test "$(cat "$W/victim/plan/plan.md"
 check "git_config_unsafe treats a git error as unsafe" git_config_unsafe "$W/not-a-repo-$$"
 check "git_config_unsafe passes a clean repo" bash -c 'source "$1"; ! git_config_unsafe "$2"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$F"
 check "gitx ignores GIT_DIR from the environment" bash -c 'source "$1"; GIT_DIR=/nonexistent gitx -C "$2" rev-parse HEAD >/dev/null' _ "$ROOT/capabilities/_lib/git-safe.sh" "$F"
+for v in GIT_COMMON_DIR GIT_CONFIG_PARAMETERS GIT_CEILING_DIRECTORIES GIT_CONFIG_KEY_3 GIT_CONFIG_VALUE_3; do
+  check "git_safe_env drops an owner-set $v" bash -c 'source "$1"; export "$2=/owner"; ! git_safe_env env | grep -q "^$2="' _ "$ROOT/capabilities/_lib/git-safe.sh" "$v"
+done
+check "git_safe_env keeps GIT_CONFIG_COUNT at 3 whatever the owner set" bash -c 'source "$1"; GIT_CONFIG_COUNT=9 git_safe_env env | grep -qx GIT_CONFIG_COUNT=3' _ "$ROOT/capabilities/_lib/git-safe.sh"
 mkdir -p "$W/dub/sub"; echo "gitdir: /nonexistent" > "$W/dub/.git"
 check "a parent with a .git entry counts as a repository even if git refuses it" bash -c 'source "$1"; source <(sed -n "/^git_ancestor_repo()/,/^}/p" "$2"); git_ancestor_repo "$3/sub/new"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$REPLAY" "$W/dub"
 SEED0="${REPLAY_TEST_SEED:-$RANDOM}"; echo "REPLAY_TEST_SEED=$SEED0"
@@ -619,6 +623,7 @@ pkill -f "^sleep 47.3[12]" 2>/dev/null
 
 mkaudit; fake_result $'CR-1 | minor | a'; mkdir -p "$W/atmp"
 check "audit: a run leaves no temp folder behind" bash -c "$(declare -f au); W='$W'; AB='$AB'; AF='$AF'; AR='$AR'; AP='$AP'; ABASE='$ABASE'; TMPDIR='$W/atmp'; export TMPDIR; au --range '$PB..$PH' >/dev/null; [ -z \"\$(ls -A '$W/atmp')\" ]"
+check "audit: export_head removes its index and path-list files when the delete step fails" bash -c 'source "$1"; project="$2"; diff_head="$3"; instruction_find_args; d=$(mktemp -d); mkdir "$d/fb"; printf "#!/bin/sh\nexit 1\n" > "$d/fb/find"; chmod +x "$d/fb/find"; mkdir "$d/head"; PATH="$d/fb:$PATH" export_head "$d/head" && exit 1; left=$(ls -A "$d" | grep -c "head\.\(idx\|paths\)"); rm -rf "$d"; [ "$left" = 0 ]' _ "$AF/capabilities/benchmark/audit.sh" "$AP" "$PH"
 
 mkdir -p "$W/sl" "$W/sl/dir"; printf 'auditor_cost_usd\t0.3\n' > "$W/sl/real.tsv"; ln -s real.tsv "$W/sl/measures.tsv"
 check "measures_last: a symlinked file is refused and prints nothing" bash -c 'source "$1/capabilities/_lib/measures.sh"; out=$(measures_last "$2/measures.tsv"); rc=$?; [ -z "$out" ] && [ "$rc" != 0 ]' _ "$ROOT" "$W/sl"
