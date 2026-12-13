@@ -367,6 +367,7 @@ leaked=""; envargs=()
 for i in $(seq 1 40); do
   n="PZ$((RANDOM % 7))_$(printf '%s' "$RANDOM$RANDOM" | tr 0-9 A-J)"; envargs+=("$n=secret$i")
 done
+for p in X_LC_ XLC_ LC XANTHROPIC_ ANTHROPICX ANTHROPIC XCLAUDE_CODE_ CLAUDE_CODEX CLAUDE_CODE; do envargs+=("${p}Q$((RANDOM % 100))=secret$p"); done
 reset
 ( cd "$W" && env -i PATH="$W/bin:/usr/bin:/bin" HOME=/home/fixed "${envargs[@]}" FAKE_STATE="$W" FAKE_MODE=nostop ARMATURE_PASS_ENV="FAKE_STATE FAKE_MODE" \
     bash "$RUN" --project "$Pg" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1
@@ -376,6 +377,10 @@ check "property (seeded): none of 40 seeded random variable names reaches claude
 LIB="$ROOT/capabilities/_lib/claude-run.sh"
 check "the claude call and env allowlist live in claude-run.sh, which run.sh sources" bash -c "grep -q 'claude_invoke()' '$LIB' && grep -q 'claude_env()' '$LIB' && grep -q 'claude-run.sh' '$RUN' && ! grep -q 'env -i' '$RUN'"
 check "claude-run.sh passes bash -n" bash -n "$LIB"
+check "claude_invoke refuses when claude_env has not run, and never starts claude" bash -c 'source "$1"; rm -f "$2/args"; PATH="$2/bin:$PATH" claude_invoke "$2" p "$2/s.json" "" >"$2/inv" 2>&1; rc=$?; [ "$rc" -eq 2 ] && grep -q claude_env "$2/inv" && [ ! -f "$2/args" ]' _ "$LIB" "$W"
+F4="$W/fac4/capabilities/autonomous"; mkdir -p "$F4" "$W/fac4/capabilities/_lib"; cp "$RUN" "$F4/run.sh"; cp "$LIB" "$ROOT/capabilities/_lib/pass-env.sh" "$W/fac4/capabilities/_lib/"
+reset; ( cd "$W" && bash "$F4/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "a missing spend.sh is a refusal (exit 2) naming the file, not a set -u exit 1" bash -c "[ $r = 2 ] && grep -q 'spend.sh' '$W/out' && [ ! -f '$W/args' ]"
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
 check "README states the budget overshoot and unproven status" bash -c "grep -qi 'overshoot' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'unproven' '$ROOT/capabilities/autonomous/README.md'"

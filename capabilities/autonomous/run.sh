@@ -21,7 +21,7 @@ SETTINGS="$HERE/settings.unattended.json"
 source "$HERE/../_lib/claude-run.sh"
 source "$HERE/../_lib/spend.sh"
 
-CEILING_USD="$SPEND_RUN_CAP_USD"      # US$. Under A$10 whenever one A$ buys more than US$0.50. The first run is capped here.
+CEILING_USD="${SPEND_RUN_CAP_USD:-}"      # US$. Under A$10 whenever one A$ buys more than US$0.50. The first run is capped here.
 MAX_TURNS_LIMIT=200
 TIMEOUT_LIMIT=14400
 project=""; slice=""; budget=""; turns=60; timeout_secs=3600
@@ -91,6 +91,7 @@ on_signal() {
   outcome="INTERRUPTED"; detail="the runner received a signal"; code=6; exit 6
 }
 trap on_signal INT TERM HUP
+[ -n "$CEILING_USD" ] || refuse "capabilities/_lib/spend.sh is missing, so the spend ceiling is unknown"
 
 # The report folder comes first, so even a bad argument or project leaves a report.
 pname=unknown
