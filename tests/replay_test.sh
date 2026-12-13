@@ -777,6 +777,21 @@ mkrun; honest
 check "grade root: a paid run refuses it with no row, no model call and no run folder" bash -c "$(declare -f rr rc_is said ledger_rows nothing_left); F='$F'; W='$W'; RB='$RB'; RW='$RW'; LED='$LED'; FK='$FK'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; ARMATURE_EVAL_ROOT='$W/gblk/eval'; export ARMATURE_EVAL_ROOT; rc_is 2 rr --approved-by-owner ${RA[*]@Q} && said 'grading folder' && [ \$(ledger_rows) = 0 ] && [ ! -e '$FK/claude.log' ] && nothing_left"
 check "grade root: a qualify run refuses it too" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; ARMATURE_EVAL_ROOT='$W/gblk/eval'; export ARMATURE_EVAL_ROOT; rc_is 2 rr --qualify --task ET-1 && said 'grading folder'"
 
+GRADE_LIB="$ROOT/capabilities/_lib/grade-env.sh"
+grade_root_case() {
+  local d="$W/gr-$1"; rm -rf "$d"; mkdir -p "$d/real"; shift
+  case "$1" in
+    link) ln -s "$d/real" "$d/.armature-grade" ;;
+    open) mkdir "$d/.armature-grade"; chmod 750 "$d/.armature-grade" ;;
+    other) mkdir "$d/.armature-grade"; chmod 700 "$d/.armature-grade" ;;
+    mine) (umask 077; mkdir "$d/.armature-grade") ;;
+  esac
+  bash -c 'source "$1"; if [ "$3" = other ]; then id() { echo 4242; }; fi; grade_root_make "$2/eval"' _ "$GRADE_LIB" "$d" "$1"
+}
+check "grade root: a link named .armature-grade is refused" bash -c "$(declare -f grade_root_case); W='$W'; GRADE_LIB='$GRADE_LIB'; ! grade_root_case link link"
+check "grade root: a folder with group or other permission bits is refused" bash -c "$(declare -f grade_root_case); W='$W'; GRADE_LIB='$GRADE_LIB'; ! grade_root_case open open"
+check "grade root: a folder owned by someone else is refused" bash -c "$(declare -f grade_root_case); W='$W'; GRADE_LIB='$GRADE_LIB'; ! grade_root_case other other"
+check "grade root: an existing folder of ours with mode 700 is accepted, and so is a missing one" bash -c "$(declare -f grade_root_case); W='$W'; GRADE_LIB='$GRADE_LIB'; grade_root_case mine mine && grade_root_case none none"
 mkdir -p "$W/sb/bin" "$W/sb/w"; for t in bwrap socat rg; do printf '#!/bin/sh\nexit 0\n' > "$W/sb/bin/$t"; done
 printf '#!/bin/sh\ncp "$2" %s/settings.json\n' "$W/sb" > "$W/sb/srt"; chmod +x "$W/sb/bin/"* "$W/sb/srt"
 sandbox_settings() { PATH="$W/sb/bin:$PATH" ARMATURE_SRT="$W/sb/srt" bash "$ROOT/capabilities/_lib/sandbox.sh" "$@" offline "$W/sb/w" -- true && jq -e "$JQ" "$W/sb/settings.json" >/dev/null; }
