@@ -381,6 +381,10 @@ check "claude_invoke refuses when claude_env has not run, and never starts claud
 F4="$W/fac4/capabilities/autonomous"; mkdir -p "$F4" "$W/fac4/capabilities/_lib"; cp "$RUN" "$F4/run.sh"; cp "$LIB" "$ROOT/capabilities/_lib/pass-env.sh" "$W/fac4/capabilities/_lib/"
 reset; ( cd "$W" && bash "$F4/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "a missing spend.sh is a refusal (exit 2) naming the file, not a set -u exit 1" bash -c "[ $r = 2 ] && grep -q 'spend.sh' '$W/out' && [ ! -f '$W/args' ]"
+check "run.sh has no timer of its own: it sources proc.sh and starts and stops claude with proc_spawn and proc_stop" bash -c "grep -q '_lib/proc.sh' '$RUN' && grep -q 'proc_spawn' '$RUN' && grep -q 'proc_stop' '$RUN' && ! grep -qE 'kill -(TERM|KILL)' '$RUN'"
+source "$ROOT/tests/fixtures/no-setsid.sh"; no_setsid_bin "$W/nosetsid"
+reset; ( cd "$W" && PATH="$W/nosetsid" bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "without setsid the run is refused (exit 2) before claude starts, and the report says why" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'setsid' '$(report)report.md'"
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
 check "README states the budget overshoot and unproven status" bash -c "grep -qi 'overshoot' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'unproven' '$ROOT/capabilities/autonomous/README.md'"
