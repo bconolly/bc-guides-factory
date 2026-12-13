@@ -52,8 +52,8 @@ rows() {
 }
 
 row_has() {
-  rows "$1" | awk -F'\t' -v it="$2" -v kinds="${3:-}" '
-    ($4 == it || $4 == "check: " it) && (kinds == "" || (tolower($5) ~ "^(" kinds ")" && $6 != "")) { found = 1 }
+  rows "$1" | awk -F'\t' -v it="$2" -v kinds="${3:-}" -v task="${4:-}" '
+    ($4 == it || $4 == "check: " it) && (task == "" || $3 == task) && (kinds == "" || (tolower($5) ~ "^(" kinds ")" && $6 != "")) { found = 1 }
     END { exit !found }'
 }
 
@@ -101,6 +101,38 @@ paths_unrecorded() {
       done
 }
 
+progress_bases() { sed -n 's/^| *\([^ |]*\) *|.*base: \([0-9a-f]\{40\}\).*/\1\t\2/p' "$1" 2>/dev/null; }
+
+task_of() {
+  local id b n best="" bestn=-1
+  while IFS=$'\t' read -r id b; do
+    { [ "$2" = HEAD ] || [ "$b" != "$(git -C "$1" rev-parse "$2")" ]; } && git -C "$1" merge-base --is-ancestor "$b" "$2" 2>/dev/null || continue
+    n=$(git -C "$1" rev-list --count "$b")
+    [ "$n" -le "$bestn" ] || { best=$id; bestn=$n; }
+  done < <(progress_bases "$1/docs/plan/progress.md")
+  printf '%s\n' "$best"
+}
+
+gate_named() {
+  { git -C "$1" show "$2:tests/fixtures/gate-tests.txt"; git -C "$1" show "$2^:tests/fixtures/gate-tests.txt"; } 2>/dev/null \
+    | awk -F'\t' '!/^#/ && NF && $1 == f { found = 1 } END { exit !found }' f="$3"
+}
+
+change_unrecorded() {
+  local t
+  gate_named "$1" "$3" "$4" || return 0
+  t=$(task_of "$1" "$3")
+  [ -n "$t" ] && row_has "$2" "tests/$4" 'changed|added' "$t" || printf '%s\t%s\n' "${t:-no task}" "$4"
+}
+
+tasks_unrecorded() {
+  local root=$1 base=$2 changes=$3 c f
+  { git -C "$root" log --no-merges --format='C %H' --name-only "$base..HEAD" -- tests \
+      | awk '$1 == "C" { c = $2; next } /^tests\/[^\/]*_test\.sh$/ { sub(/^tests\//, ""); print c "\t" $0 }'
+    git -C "$root" diff --name-only HEAD -- tests | sed -n 's|^tests/\([^/]*_test\.sh\)$|HEAD\t\1|p'; } \
+    | while IFS=$'\t' read -r c f; do change_unrecorded "$root" "$changes" "$c" "$f"; done | sort -u
+}
+
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 BASE=$(first_baseline "$ROOT" docs/harness-changes.md)
 check "the Baseline line is the one first committed" baseline_pinned "$ROOT" docs/harness-changes.md
@@ -119,6 +151,7 @@ first_blob "$ROOT" tests/fixtures/gate-tests.txt > "$TMP/gates0.txt"
 check "gate-tests.txt has an adding commit, so its first copy is read from history" test -s "$TMP/gates0.txt"
 check "gate checks named in gate-tests.txt, now or first committed, survive or have a reasoned row" test -z "$(GATE_ROOT=$ROOT GATE_BASE=$BASE gates_unmet "$ROOT/tests" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 check "every changed harness path since the Baseline has a row" test -z "$(paths_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
+check "every task that changed a gate test file since the Baseline has its own reasoned row for it" test -z "$(tasks_unrecorded "$ROOT" "$BASE" "$CHANGES")"
 
 mkdir -p "$TMP/t"; printf 'check "kept one" true\n' > "$TMP/t/a_test.sh"
 printf 'a_test.sh\tkept one\na_test.sh\tgone one\n' > "$TMP/g.txt"
@@ -220,6 +253,26 @@ printf '| 1/1 | S | T | tests/a_test.sh | changed | helper rewritten | AC-3 |\n'
 check "paths_unrecorded accepts it once a changed row with a reason exists" test -z "$(paths_unrecorded "$P2" HEAD "$TMP/pgc.md" "$TMP/gx.txt")"
 sed -i '/| changed |/d' "$TMP/pgc.md"; printf 'x=1\n' > "$P2/tests/other.sh"
 check "paths_unrecorded still takes a row of any kind for a harness path that is not a gate test file" test -z "$(paths_unrecorded "$P2" HEAD "$TMP/pgc.md" "$TMP/gx.txt" | grep -v '^tests/a_test.sh$')"
+
+T="$TMP/pt"; newrepo "$T"; mkdir -p "$T/tests/fixtures" "$T/docs/plan"; printf 'check "x" true\n' > "$T/tests/a_test.sh"; printf 'a_test.sh\tx\n' > "$T/tests/fixtures/gate-tests.txt"
+git -C "$T" add -A; git -C "$T" commit -qm base; T0=$(git -C "$T" rev-parse HEAD)
+printf 'check "x" true\n# one\n' > "$T/tests/a_test.sh"; git -C "$T" commit -qam "first task edits the gate file"; T1=$(git -C "$T" rev-parse HEAD)
+printf 'check "x" true\n# two\n' > "$T/tests/a_test.sh"; git -C "$T" commit -qam "second task edits it again"
+printf '| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n| TA | done | 1 | base: %s, head: %s |\n| TB | building | 0 | base: %s |\n' "$T0" "$T1" "$T1" > "$T/docs/plan/progress.md"
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TA | tests/a_test.sh | changed | first reason | AC-3 |\n' > "$TMP/tc.md"
+check "tasks_unrecorded reports a task that changed a gate file when only an earlier task has a row for it" test "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md")" = "$(printf 'TB\ta_test.sh')"
+printf '| 1/1 | S | TB | tests/a_test.sh | changed |  | AC-3 |\n' >> "$TMP/tc.md"
+check "tasks_unrecorded still reports it when the row for that task has no reason" test "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md")" = "$(printf 'TB\ta_test.sh')"
+printf '| 1/1 | S | TB | tests/a_test.sh | changed | second reason | AC-3 |\n' >> "$TMP/tc.md"
+check "tasks_unrecorded accepts each task once it has its own reasoned row" test -z "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md")"
+rm "$T/docs/plan/progress.md"
+check "tasks_unrecorded fails closed when no progress row owns the change" test "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md" | cut -f1 | sort -u | tr '\n' ' ')" = "no task "
+printf '| TA | done | 1 | base: %s, head: %s |\n' "$T0" "$T1" > "$T/docs/plan/progress.md"
+printf 'x=1\n' > "$T/tests/b_test.sh"; git -C "$T" add tests/b_test.sh; git -C "$T" commit -qm "a file the gate list does not name"
+printf '| TB | building | 0 | base: %s |\n' "$T1" >> "$T/docs/plan/progress.md"
+check "tasks_unrecorded ignores a test file the gate list does not name" test -z "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md")"
+printf '| TC | building | 0 | base: %s |\n' "$(git -C "$T" rev-parse HEAD)" >> "$T/docs/plan/progress.md"; printf 'check "x" true\n# three\n' > "$T/tests/a_test.sh"
+check "tasks_unrecorded counts an uncommitted edit to a gate file for the newest task" test "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md")" = "$(printf 'TC\ta_test.sh')"
 
 U="$TMP/un"; git init -q "$U"; mkdir -p "$U/tests/fixtures"; git -C "$U" config user.email t@example.invalid; git -C "$U" config user.name t
 echo x > "$U/tests/fixtures/gate-tests.txt"; git -C "$U" add tests/fixtures/gate-tests.txt
