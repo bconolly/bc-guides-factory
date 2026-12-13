@@ -139,9 +139,9 @@ arm_a() {
   make_settings "$factory/capabilities/autonomous/settings.unattended.json" "$work/$run/settings.json" || die "cannot build the settings"
   claude_env "$project" || die "rustup is installed but reports no active toolchain, so the toolchain cannot be pinned"
   outcome=""; runner_exit="n/a"; rules=""; gate="n/a"
-  capped "$work/$run/.timeout" "$timeout_secs" bash -c 'cd "$1" && shift && exec "$@"' _ "$project" env -i "${CLAUDE_ENV[@]}" claude -p "$prompt" --permission-mode dontAsk \
-    --settings "$work/$run/settings.json" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
-    --max-turns "$turns" --max-budget-usd "$budget" --output-format json </dev/null >"$work/$run/claude.json" 2>"$work/$run/claude.err"
+  claude_argv "$prompt" "$work/$run/settings.json" --max-turns "$turns" --max-budget-usd "$budget" --output-format json || die "claude_env has not run"
+  capped "$work/$run/.timeout" "$timeout_secs" bash -c 'cd "$1" && shift && exec "$@"' _ "$project" "${CLAUDE_CMD[@]}" \
+    </dev/null >"$work/$run/claude.json" 2>"$work/$run/claude.err"
   local rc=$?
   if [ -f "$work/$run/.timeout" ]; then outcome=TIMEOUT
   elif [ "$rc" -ne 0 ] || [ "$(jq -r '.is_error // false' "$work/$run/claude.json" 2>/dev/null)" != false ]; then outcome=CLAUDE-ERROR
