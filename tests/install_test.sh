@@ -984,6 +984,18 @@ check "rust-only: exactly one answer is read for the offer, the next reaches the
 d=$(repo); base_install "$d"; setstack "$d" Go; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; mv "$d/.git" "$d/.git-away"; mkdir "$d/.git"; echo "gitdir: /nonexistent" > "$d/.git/HEAD"
 out=$(UPIN='y\n' up "$d" --no-commit)
 check "rust-only: a .git that git cannot use keeps the file as uncommitted" "! printf '%s' \"\$out\" | grep -q 'removed' && [ -f $d/deny.toml ]"
+gitgo() { d=$(repo); base_install "$d"; setstack "$d" Go; age "$d" .claude/agents/developer.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; n0=$(git -C "$d" rev-parse HEAD); }
+RMSET=$'.github/workflows/ci.yml\ndeny.toml\nrust-toolchain.toml'
+gitgo; out=$(UPIN='y\ny\n' up "$d")
+check "rust-only: y then y commits the removal, so HEAD lacks the three files" "three_gone $d && ! git -C $d cat-file -e HEAD:deny.toml 2>/dev/null && ! git -C $d cat-file -e HEAD:rust-toolchain.toml 2>/dev/null && ! git -C $d cat-file -e HEAD:.github/workflows/ci.yml 2>/dev/null && printf '%s' \"\$out\" | grep -q '^Committed '"
+check "rust-only: the commits delete exactly the three removed paths and change only the two other upgraded paths" "[ \"\$(git -C $d diff --name-only --diff-filter=D $n0 HEAD | sort)\" = \"\$RMSET\" ] && [ \"\$(git -C $d diff --name-only --diff-filter=M $n0 HEAD)\" = \"\$(printf '%s\\n%s' .claude/agents/developer.md .claude/harness-base/manifest.sha256)\" ]"
+check "rust-only: nothing is left staged and only untracked files remain after the commit" "git -C $d diff --cached --quiet && [ -z \"\$(git -C $d status --porcelain --untracked-files=no)\" ]"
+gitgo; git -C "$d" rm -q --cached deny.toml; git -C "$d" commit -qm untrack; n0=$(git -C "$d" rev-parse HEAD); out=$(UPIN='y\ny\n' up "$d")
+check "rust-only: removing an untracked file does not break the commit and the file stays out of it" "[ ! -e $d/deny.toml ] && printf '%s' \"\$out\" | grep -q '^Committed ' && [ \"\$(git -C $d diff --name-only --diff-filter=D $n0 HEAD | sort)\" = \"\$(printf '%s\n%s' .github/workflows/ci.yml rust-toolchain.toml)\" ] && ! git -C $d diff --name-only $n0 HEAD | grep -qx deny.toml"
+gitgo; out=$(UPIN='y\n' up "$d" --no-commit)
+check "rust-only: with no-commit the removal happens and nothing is staged or committed" "three_gone $d && [ \"\$(git -C $d rev-parse HEAD)\" = $n0 ] && git -C $d diff --cached --quiet"
+gitgo; mkdir -p "$d/.git/hooks"; printf '#!/bin/sh\n[ "$(git rev-list --count HEAD)" -gt 3 ] && git reset -q --soft HEAD~1\nexit 0\n' > "$d/.git/hooks/post-commit"; chmod +x "$d/.git/hooks/post-commit"; out=$(UPIN='y\ny\n' up "$d")
+check "rust-only: a commit that is undone afterwards is reported, not claimed as done" "printf '%s' \"\$out\" | grep -q 'no longer there' && ! printf '%s' \"\$out\" | grep -q '^Committed '"
 RS=$(new); printf '#!/bin/bash\nfor a in "$@"; do p="$(pwd -P)/$a"; case "$a" in /*) p="$a";; esac; for r in $RMRELS; do case "$p" in */"$r") b=$(echo "${p%%/$r}"/.harness-backup/*/"$r"); { [ -f "$b" ] && cmp -s "$p" "$b"; } || echo "$p" >> "$RMLOG";; esac; done; done\nexec /bin/rm "$@"\n' > "$RS/rm"; chmod +x "$RS/rm"
 RANDOM=20260112; answers=('y' 'yes' 'YES' ' Y ' 'n' 'no' '' 'maybe' 'y es' 'yess'); yesn=(1 1 1 1 0 0 0 0 0 0); files=("${RUST_ONLY_RELS[@]}")
 bad=0; viol=0; nyes=0; nno=0

@@ -1021,6 +1021,12 @@ for ($n = 0; $n -lt 60; $n++) {
 }
 Check "rust-only: property: unchanged only on the template hash or the base hash, any one-byte change is changed, a link is never read (60 seeded cases)" (($bad -eq 0) -and ($nch -eq 60) -and ($nun -eq 60))
 $v7 = 'QuestionQuestion', 'QuestionQuestionEquals', 'QuestionMark', 'QuestionDot', 'QuestionLBracket', 'AndAnd', 'OrOr'
+'pending rust-only: y then y commits the removal, so HEAD lacks the three files'
+'pending rust-only: the commits delete exactly the three removed paths and change only the two other upgraded paths'
+'pending rust-only: nothing is left staged and only untracked files remain after the commit'
+'pending rust-only: removing an untracked file does not break the commit and the file stays out of it'
+'pending rust-only: with no-commit the removal happens and nothing is staged or committed'
+'pending rust-only: a commit that is undone afterwards is reported, not claimed as done'
 Check 'rust-only: the installer uses no newer-shell-only syntax' (@($tokens | Where-Object { $v7 -contains $_.Kind.ToString() }).Count -eq 0)
 
 "$script:pass passed, $script:fail failed"
