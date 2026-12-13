@@ -16,7 +16,7 @@ grade_hide_around() {
   local root="$1" keep="$2" e
   [ -d "$root" ] || return 0
   case "$keep/" in "$root"/*) ;; *) GRADE_HIDES+=(--hide "$root"); return 0 ;; esac
-  for e in "$root"/* "$root"/.[!.]*; do
+  for e in "$root"/* "$root"/.[!.]* "$root"/..?*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
     [ "$e" != "$keep" ] || continue
     case "$keep/" in "$e"/*) grade_hide_around "$e" "$keep" ;; *) GRADE_HIDES+=(--hide "$e") ;; esac

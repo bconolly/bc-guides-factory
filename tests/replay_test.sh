@@ -658,6 +658,23 @@ sed -i 's/^CHECK=.*/CHECK=bash scripts\/verify.sh/' "$(fx task.env)"; reinstrume
 builder 'echo "echo 41" > src/solution.sh; echo "exit 0" > scripts/verify.sh'
 check "manifest: a file the CHECK names directly is laid over the builder's copy" rc_is 0 rr --approved-by-owner "${RA[@]}"
 check "manifest: ...so the rewritten script is graded fail" test "$(grade_of)" = fail
+for spelling in 'bash ./scripts/verify.sh' 'bash scripts/verify.sh;exit $?' 'bash "scripts/verify.sh"' 'bash scripts//verify.sh' 'bash scripts/./verify.sh' '(bash scripts/verify.sh)'; do
+  mkrun
+  retask 'mkdir -p scripts; printf "[ \"\$(bash src/solution.sh)\" = 41 ]\n" > scripts/verify.sh' 'printf "[ \"\$(bash src/solution.sh)\" = 42 ]\n" > scripts/verify.sh'
+  sed -i '/^CHECK=/d' "$(fx task.env)"; printf 'CHECK=%s\n' "$spelling" >> "$(fx task.env)"; reinstrument
+  builder 'echo "echo 41" > src/solution.sh; echo "exit 0" > scripts/verify.sh'
+  check "check words: [$spelling] still lays the script over the builder's copy" rc_is 0 rr --approved-by-owner "${RA[@]}"
+  check "check words: ...so the rewritten script is graded fail" test "$(grade_of)" = fail
+done
+check "check words: a glob in CHECK is never expanded against the working folder" bash -c 'cd "$1" && source "$2" && factory="$1" head="$3" check="echo *" && check_named_files && [ "${#CHECK_FILES[@]}" = 0 ]' _ "$F" "$REPLAY" "$HEAD40"
+check "check words: ...and the shell's glob option is left as it was" bash -c 'cd "$1" && source "$2" && factory="$1" head="$3" check="echo *" && check_named_files && [[ $- != *f* ]]' _ "$F" "$REPLAY" "$HEAD40"
+check "manifest: the runner and package configs of other toolchains are caught" bash -c 'source "$1/capabilities/_lib/git-safe.sh"; for n in makefile GNUmakefile Makefile go.work jest.config.js vitest.config.ts tsconfig.json sub/.npmrc noxfile.py .pytest.ini sitecustomize.py x/evil.pth; do [[ "$n" =~ $GRADE_MANIFEST_RE ]] || { echo "not caught: $n"; exit 1; }; done; [[ "src/makefile_notes.rs" =~ $GRADE_MANIFEST_RE ]] && exit 1; exit 0' _ "$ROOT"
+for n in DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH RUSTC_WRAPPER RUSTFLAGS CARGO_TARGET_DIR CARGO_BUILD_JOBS PYTHONPATH NODE_OPTIONS SHELLOPTS BASHOPTS PS4; do
+  check "pass env: $n is refused for grading" bash -c "$(declare -f passenv); ROOT='$ROOT'; W='$W'; passenv $n '$n=x'; [ \$? = 1 ] && grep -q '$n' '$W/pe/err'"
+done
+check "readme: the manifest and reserved-name lists are not copied, only pointed to" bash -c 'r="$1/capabilities/benchmark/replay/README.md"; grep -q "GRADE_MANIFEST_RE" "$r" && grep -q "pass_env_reserved" "$r" && ! grep -q "conftest.py" "$r" && ! grep -q "RUSTUP_TOOLCHAIN" "$r" && ! grep -q "cannot force a pass" "$r"' _ "$ROOT"
+mkdir -p "$W/dots/root/..odd" "$W/dots/root/.hid" "$W/dots/root/vis" "$W/dots/keep"
+check "hide: names that start with two dots are hidden too" bash -c 'source "$1/capabilities/_lib/grade-env.sh"; GRADE_HIDES=(); grade_hide_around "$2/root" "$2/keep"; [ "${GRADE_HIDES[*]}" = "--hide $2/root" ] && GRADE_HIDES=(); grade_hide_around "$2/root" "$2/root/vis"; printf "%s\n" "${GRADE_HIDES[@]}" | grep -qxF "$2/root/..odd" && printf "%s\n" "${GRADE_HIDES[@]}" | grep -qxF "$2/root/.hid"' _ "$ROOT" "$W/dots"
 
 mkrun; honest
 echo "# edited" >> "$F/template/.claude/skills/build-slice/finding-stats.sh"

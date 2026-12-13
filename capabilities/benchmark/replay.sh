@@ -255,8 +255,13 @@ archive_tests() {
 
 check_named_files() {
   local w mode
+  local -a words
   CHECK_FILES=()
-  for w in $check; do
+  read -ra words <<< "${check//[;&|()<>\'\"\`\\\$=]/ }"
+  for w in ${words[@]+"${words[@]}"}; do
+    while [[ "$w" == ./* ]]; do w="${w#./}"; done
+    while [[ "$w" == *//* ]]; do w="${w//\/\//\/}"; done
+    while [[ "$w" == */./* ]]; do w="${w//\/.\//\/}"; done
     [[ "$w" =~ ^[A-Za-z0-9_.][A-Za-z0-9_./-]*$ ]] && [[ "$w" != *..* ]] || continue
     mode=$(gitx -C "$factory" ls-tree "$head" -- "$w" | cut -c1-6)
     [ "$mode" = 100644 ] || [ "$mode" = 100755 ] || continue
