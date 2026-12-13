@@ -17,17 +17,12 @@ source "$HERE/../_lib/git-safe.sh"
 source "$HERE/../_lib/spend.sh"
 source "$HERE/../_lib/measures.sh"
 source "$HERE/../_lib/grade-env.sh"
+source "$HERE/../_lib/proc.sh"
 
 task=""; arm=""; run=""; harness_ref=""; instrument_ref=""; bcap=""; acap=""; rate=""; planned=""; turns=60; timeout_secs=3600; out=""; approved=""; qualify=""
 CLEANUP=(); drop_scratch=""; child=""; locked=""; ledger=""
-descendants() { local p; for p in $(pgrep -P "$1" 2>/dev/null); do echo "$p"; descendants "$p"; done; }
 
-stop_child() {
-  local pids; pids=$(descendants "$child")
-  kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null
-  wait "$child" 2>/dev/null
-  kill -KILL -- "-$child" $pids 2>/dev/null
-}
+stop_child() { proc_stop "$child"; }
 
 on_exit() {
   [ -z "$child" ] || stop_child
@@ -39,8 +34,8 @@ trap on_exit EXIT
 trap 'exit 6' INT TERM HUP
 
 launch() {
-  if command -v setsid >/dev/null 2>&1; then setsid "$@" & else "$@" & fi
-  child=$!; wait "$child"; local rc=$?; child=""; return "$rc"
+  proc_spawn "$@"
+  child=$PROC_PID; wait "$child"; local rc=$?; child=""; return "$rc"
 }
 
 parse_args() {
@@ -139,6 +134,7 @@ check_eval_root() {
   check_root_dir "$EVAL_ROOT" "the eval root"
   local sc; sc=$(resolve "$EVAL_ROOT/scratch")
   [ "$sc" = "$EVAL_ROOT/scratch" ] || refuse "the scratch folder is a link or resolves elsewhere: $sc"
+  grade_root_make "$EVAL_ROOT" || refuse "cannot make the grading folder beside the eval root: $(dirname -- "$EVAL_ROOT")/.armature-grade"
   mkdir -p "$EVAL_ROOT/scratch" || refuse "cannot create $EVAL_ROOT/scratch"
   [ "$(resolve "$EVAL_ROOT/scratch")" = "$EVAL_ROOT/scratch" ] && [ ! -L "$EVAL_ROOT/scratch" ] || refuse "the scratch folder is a link or resolves elsewhere"
   check_root_dir "$EVAL_ROOT/scratch" "the scratch folder"

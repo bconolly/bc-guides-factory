@@ -16,7 +16,8 @@ locks="$(dirname "$0")/lock-files.txt"
 [ -f "$locks" ] || { echo "Missing $locks" >&2; exit 2; }
 # The names come from lock-files.txt beside this script (a missing list fails closed). A lock file renamed to a non-lock name counts in full, because its source path is excluded.
 excludes=(':(top,exclude).claude/skills/security-audit')
-while IFS= read -r name; do
+while IFS= read -r name || [ -n "$name" ]; do
+  name=${name#"${name%%[![:space:]]*}"}; name=${name%"${name##*[![:space:]]}"}
   case "$name" in ''|'#'*) continue ;; esac
   excludes+=(":(exclude)$name" ":(exclude)*/$name")
 done < "$locks"

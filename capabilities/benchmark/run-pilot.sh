@@ -9,6 +9,7 @@ SB="$HERE/../_lib/sandbox.sh"
 source "$HERE/../_lib/spend.sh"
 source "$HERE/../_lib/grade-env.sh"
 source "$HERE/../_lib/claude-run.sh"
+source "$HERE/../_lib/proc.sh"
 gdir=""; sandbox=""
 
 die() { echo "refused: $1" >&2; exit 2; }
@@ -123,12 +124,12 @@ prepare_copy() {
 
 capped() {
   local marker="$1" secs="$2" p w rc; shift 2
-  if command -v setsid >/dev/null 2>&1; then setsid "$@" & else "$@" & fi
-  p=$!
-  ( sleep "$secs"; touch "$marker"; kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null; sleep 2
-    kill -KILL -- "-$p" 2>/dev/null || kill -KILL "$p" 2>/dev/null ) >/dev/null 2>&1 & w=$!
+  proc_spawn "$@"
+  p=$PROC_PID
+  ( sleep "$secs"; touch "$marker"; proc_stop "$p" 2 ) >/dev/null 2>&1 & w=$!
   wait "$p"; rc=$?
-  kill "$w" 2>/dev/null; wait "$w" 2>/dev/null
+  [ -e "$marker" ] || kill "$w" 2>/dev/null
+  wait "$w" 2>/dev/null
   return $rc
 }
 
@@ -138,9 +139,9 @@ arm_a() {
   make_settings "$factory/capabilities/autonomous/settings.unattended.json" "$work/$run/settings.json" || die "cannot build the settings"
   claude_env "$project" || die "rustup is installed but reports no active toolchain, so the toolchain cannot be pinned"
   outcome=""; runner_exit="n/a"; rules=""; gate="n/a"
-  capped "$work/$run/.timeout" "$timeout_secs" bash -c 'cd "$1" && shift && exec "$@"' _ "$project" env -i "${CLAUDE_ENV[@]}" claude -p "$prompt" --permission-mode dontAsk \
-    --settings "$work/$run/settings.json" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
-    --max-turns "$turns" --max-budget-usd "$budget" --output-format json </dev/null >"$work/$run/claude.json" 2>"$work/$run/claude.err"
+  claude_argv "$prompt" "$work/$run/settings.json" --max-turns "$turns" --max-budget-usd "$budget" --output-format json || die "claude_env has not run"
+  capped "$work/$run/.timeout" "$timeout_secs" bash -c 'cd "$1" && shift && exec "$@"' _ "$project" "${CLAUDE_CMD[@]}" \
+    </dev/null >"$work/$run/claude.json" 2>"$work/$run/claude.err"
   local rc=$?
   if [ -f "$work/$run/.timeout" ]; then outcome=TIMEOUT
   elif [ "$rc" -ne 0 ] || [ "$(jq -r '.is_error // false' "$work/$run/claude.json" 2>/dev/null)" != false ]; then outcome=CLAUDE-ERROR

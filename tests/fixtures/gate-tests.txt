@@ -44,3 +44,4 @@ autonomous_check_test.sh	a clean, reviewed run passes every check (exit 0)
 autonomous_check_test.sh	a deleted test file fails tests-unchanged
 autonomous_check_test.sh	a test file with lines removed fails tests-unchanged
 harness_guard_test.sh	run-all.sh runs the guard
+ci_test.sh	test.yml runs the harness guard directly
