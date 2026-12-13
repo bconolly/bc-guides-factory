@@ -1026,7 +1026,7 @@ $v7 = 'QuestionQuestion', 'QuestionQuestionEquals', 'QuestionMark', 'QuestionDot
 'pending rust-only: nothing is left staged and only untracked files remain after the commit'
 'pending rust-only: removing an untracked file does not break the commit and the file stays out of it'
 'pending rust-only: with no-commit the removal happens and nothing is staged or committed'
-'pending rust-only: a commit that is undone afterwards is reported, not claimed as done'
+'pending rust-only: a hook that brings a removed file back into HEAD is reported, not claimed as done'
 Check 'rust-only: the installer uses no newer-shell-only syntax' (@($tokens | Where-Object { $v7 -contains $_.Kind.ToString() }).Count -eq 0)
 
 "$script:pass passed, $script:fail failed"
