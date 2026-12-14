@@ -23,7 +23,7 @@
 # same stretch of the section; otherwise your line stays, the new one is added and a note says the template no longer has the old one.
 # Nothing else of yours is edited or removed (checked before CLAUDE.md is written). With no base (installed before it existed) CLAUDE.md is not changed: the template is saved as CLAUDE.harness.md to
 # compare by hand, files that differ are replaced with a backup as before, and the base is created for next time.
-# The stack comes from the "- Stack:" line in the Project section (file detection only without it). With a non-Rust stack, unchanged Rust-only files are removed only on one typed yes, after a backup.
+# The stack comes from the "- Stack:" line in the Project section (file detection only without it). With a non-Rust stack, the three Rust-only files (rust-toolchain.toml, deny.toml, ci.yml) are removed only if unchanged, on one typed yes, after a backup; changed or uncommitted ones are kept and named.
 # In a git repo it refuses while a file it would change has uncommitted edits (or git cannot say), keeps .harness-backup/
 # out of git through .git/info/exclude, and commits only what it changed (the secret scan runs again after the question).
 set -eu

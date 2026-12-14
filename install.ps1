@@ -17,7 +17,7 @@ inside Claude Code. Files under .claude/, .github/scripts/ and ci.yml: equal to 
 so never edited, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest) and the template
 has moved since the base, kept, with the new version in <backup>/incoming/; removed by you, left out. Files new to the template
 are added, other template files (docs/ and so on) only when missing, and files that are not in the template are never touched.
-The stack comes from the "- Stack:" line in the Project section. Writes go through a temp file and a move.
+The stack comes from the "- Stack:" line in the Project section. On Windows the Rust-only files are never removed (kept, and named); elsewhere -RemoveAnswer answers the one removal question. Writes go through a temp file and a move.
 The answer parameters skip their prompts (used by the tests).
 #>
 [CmdletBinding()]

@@ -1045,4 +1045,5 @@ out=$(ans "Bash, Python, jq" | fxrun "$FX")
 check "factory copy: a fresh install with the stack Bash, Python, jq writes none of the three Rust-only files" "grep -q '^- Stack: Bash, Python, jq' $FX/CLAUDE.md && none_of $FX"
 out=$(fxrun "$FX2" </dev/null)
 check "factory copy: a plain re-run of the copy as committed writes none of the three Rust-only files and uses its recorded stack" "none_of $FX2 && printf '%s' \"\$out\" | grep -q 'Stack: Bash, Python, jq'"
+check "readme: the non-Rust line names all three Rust-only files" "l=\$(grep -m1 'skips .rust-toolchain.toml' \"\$ROOT/README.md\"); printf '%s' \"\$l\" | grep -qF rust-toolchain.toml && printf '%s' \"\$l\" | grep -qF deny.toml && printf '%s' \"\$l\" | grep -qF ci.yml"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
