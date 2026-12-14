@@ -202,7 +202,7 @@ popd >/dev/null
 proc_spawn bash -c 'source "$1"; sleep "$2"; touch "$3"; proc_stop "$4" 3' _ "$HERE/../_lib/proc.sh" "$timeout_secs" "$rdir/.timeout" "$cpid" >/dev/null 2>&1
 wd=$PROC_PID
 wait "$cpid"; claude_rc=$?
-proc_stop "$wd"; wd=""
+if [ -e "$rdir/.timeout" ]; then wait "$wd"; else proc_stop "$wd"; fi; wd=""
 proc_signal KILL "$cpid"   # leftovers of claude, if any
 head=$(g rev-parse HEAD 2>/dev/null || true)
 

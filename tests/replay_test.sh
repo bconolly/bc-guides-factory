@@ -792,6 +792,9 @@ check "grade root: a link named .armature-grade is refused" bash -c "$(declare -
 check "grade root: a folder with group or other permission bits is refused" bash -c "$(declare -f grade_root_case); W='$W'; GRADE_LIB='$GRADE_LIB'; ! grade_root_case open open"
 check "grade root: a folder owned by someone else is refused" bash -c "$(declare -f grade_root_case); W='$W'; GRADE_LIB='$GRADE_LIB'; ! grade_root_case other other"
 check "grade root: an existing folder of ours with mode 700 is accepted, and so is a missing one" bash -c "$(declare -f grade_root_case); W='$W'; GRADE_LIB='$GRADE_LIB'; grade_root_case mine mine && grade_root_case none none"
+mode_stub() { bash -c 'source "$1"; M=$3; ls() { printf "%s 2 %s 0 4096 x d\n" "$M" "$(id -u)"; }; private_dir_ok "$2"' _ "$GRADE_LIB" x "$1"; }
+check "grade root: a mode ending in + (an ACL can grant others access) is refused" bash -c "$(declare -f mode_stub); GRADE_LIB='$GRADE_LIB'; ! mode_stub 'drwx------+'"
+check "grade root: a plain drwx------ and one with an SELinux dot are accepted" bash -c "$(declare -f mode_stub); GRADE_LIB='$GRADE_LIB'; mode_stub 'drwx------' && mode_stub 'drwx------.'"
 mkdir -p "$W/sb/bin" "$W/sb/w"; for t in bwrap socat rg; do printf '#!/bin/sh\nexit 0\n' > "$W/sb/bin/$t"; done
 printf '#!/bin/sh\ncp "$2" %s/settings.json\n' "$W/sb" > "$W/sb/srt"; chmod +x "$W/sb/bin/"* "$W/sb/srt"
 sandbox_settings() { PATH="$W/sb/bin:$PATH" ARMATURE_SRT="$W/sb/srt" bash "$ROOT/capabilities/_lib/sandbox.sh" "$@" offline "$W/sb/w" -- true && jq -e "$JQ" "$W/sb/settings.json" >/dev/null; }

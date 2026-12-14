@@ -6,6 +6,8 @@ A small harness for the pilot in `/factory/armature-benchmarks.md` ("Recommended
 
 The step-by-step guide for the owner's later, separately approved run is `RUN-GUIDE.md`.
 
+The pilot and replay need `setsid` (from util-linux, present on most Linux; macOS does not ship it, so install a `setsid` from util-linux first). Each stops what it started by process group, so without `setsid` they refuse before any model call.
+
 ## Parts
 
 | Part | State |

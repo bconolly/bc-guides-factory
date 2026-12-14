@@ -15,7 +15,7 @@ grade_env() {
 private_dir_ok() {
   local mode uid
   read -r mode _ uid _ < <(ls -ldn -- "$1" 2>/dev/null) || return 1
-  case "$mode" in drwx------*) [ "$uid" = "$(id -u)" ] ;; *) return 1 ;; esac
+  case "$mode" in drwx------|drwx------.) [ "$uid" = "$(id -u)" ] ;; *) return 1 ;; esac
 }
 
 grade_root_make() {
