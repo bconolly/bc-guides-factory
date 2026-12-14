@@ -5,7 +5,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
-new() { mktemp -d; }
+new() { local d; d=$(mktemp -d) && [ -d "$d" ] || { echo "mktemp failed" >&2; return 1; }; printf '%s\n' "$d"; }
 
 # 1. Empty dir: copies template, defaults to Rust, writes answers into CLAUDE.md
 d=$(new)
@@ -861,7 +861,8 @@ eval "$(grep -E '^(CI_REL|RUST_ONLY_RELS)=' "$ROOT/install.sh")"
 RO="${RUST_ONLY_RELS[*]}"
 none_of() { local x; for x in $RO; do [ ! -e "$1/$x" ] || return 1; done; }
 all_of() { local x; for x in $RO; do [ -f "$1/$x" ] || return 1; done; }
-stk() { d=$(new); out=$(printf "x\ny\n$1\n\n\n\n" | bash "$ROOT/install.sh" --no-commit "$d" 2>&1); }
+ans() { printf 'x\ny\n%s\n\n\n\n' "$1"; }
+stk() { d=$(new) || exit 1; out=$(ans "$1" | bash "$ROOT/install.sh" --no-commit "$d" 2>&1); }
 stk "Bash, Python, jq"; check "rust-only: a non-Rust stack writes none of the three files" "none_of $d"
 stk "Rust"; check "rust-only: a Rust stack writes all three files" "all_of $d"
 stk "Rust + TypeScript"; check "rust-only: Rust + TypeScript writes all three files" "all_of $d"
@@ -879,7 +880,7 @@ check "rust-only: a control character in the recorded stack is not printed on a 
 stk "Rust"; rm -f "$d/deny.toml"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
 check "rust-only: a plain re-run of a Rust project restores a missing file" "[ -f $d/deny.toml ]"
 stk "Rust"; for x in $RO; do rm -rf "$d/$x"; done
-printf 'x\ny\nGo\n\n\n\n' | bash "$ROOT/install.sh" --no-commit --reconfigure "$d" >/dev/null 2>&1
+ans Go | bash "$ROOT/install.sh" --no-commit --reconfigure "$d" >/dev/null 2>&1
 check "rust-only: reconfigure answering Go does not copy them" "none_of $d"
 check "rust-only: reconfigure answering Go records Go" "grep -q '^- Stack: Go' $d/CLAUDE.md"
 
@@ -976,8 +977,8 @@ check "rust-only: a file that changes after its backup copy is kept and reported
 CB=$(new); printf '#!/bin/bash\n/bin/cp "$@"\nlast="${@: -1}"\ncase "$last" in */.harness-backup/*/deny.toml) printf x >> "$last";; esac\n' > "$CB/cp"; chmod +x "$CB/cp"
 gostack; out=$(UPIN='y\n' PATH="$CB:$PATH" up "$d" --no-commit)
 check "rust-only: a backup copy that differs from the file keeps it and says no matching backup copy" "[ -f $d/deny.toml ] && [ ! -e $d/rust-toolchain.toml ] && [ ! -e $d/.github/workflows/ci.yml ] && printf '%s' \"\$out\" | grep -qF 'kept deny.toml (Rust only, no matching backup copy)'"
-RO=$(new); printf '#!/bin/bash\nfor a in "$@"; do case "$a" in deny.toml) echo "rm: simulated failure" >&2; exit 1;; esac; done\nexec /bin/rm "$@"\n' > "$RO/rm"; chmod +x "$RO/rm"
-gostack; out=$(UPIN='y\n' PATH="$RO:$PATH" up "$d" --no-commit); B=$(bk "$d")
+RMSHIM=$(new) || exit 1; printf '#!/bin/bash\nfor a in "$@"; do case "$a" in deny.toml) echo "rm: simulated failure" >&2; exit 1;; esac; done\nexec /bin/rm "$@"\n' > "$RMSHIM/rm"; chmod +x "$RMSHIM/rm"
+gostack; out=$(UPIN='y\n' PATH="$RMSHIM:$PATH" up "$d" --no-commit); B=$(bk "$d")
 check "rust-only: a failing removal stops the upgrade, says where the backup is and lists nothing removed that still exists" "! printf '%s' \"\$out\" | grep -q 'removed deny.toml' && printf '%s' \"\$out\" | grep -qF 'Could not remove deny.toml.' && printf '%s' \"\$out\" | grep -qF \"Upgrade stopped part way. Your old files are in \${B%/}\""
 d=$(repo); base_install "$d"; setstack "$d" Go; age "$d" .claude/agents/developer.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed
 n0=$(git -C "$d" rev-list --count HEAD); out=$(UPIN='n\ny\n' up "$d")
@@ -996,7 +997,12 @@ check "rust-only: removing an untracked file does not break the commit and the f
 gitgo; out=$(UPIN='y\n' up "$d" --no-commit)
 check "rust-only: with no-commit the removal happens and nothing is staged or committed" "three_gone $d && [ \"\$(git -C $d rev-parse HEAD)\" = $n0 ] && git -C $d diff --cached --quiet"
 gitgo; mkdir -p "$d/.git/hooks"; printf '#!/bin/sh\n[ "$(git rev-list --count HEAD)" -gt 3 ] && [ ! -e "$(git rev-parse --git-path ran)" ] || exit 0\n: > "$(git rev-parse --git-path ran)"\ngit checkout -q HEAD~1 -- deny.toml && git commit -q --amend --no-edit\nexit 0\n' > "$d/.git/hooks/post-commit"; chmod +x "$d/.git/hooks/post-commit"; out=$(UPIN='y\ny\n' up "$d")
-check "rust-only: a hook that brings a removed file back into HEAD is reported, not claimed as done" "printf '%s' \"\$out\" | grep -q 'no longer there' && ! printf '%s' \"\$out\" | grep -q '^Committed '"
+check "rust-only: a hook that brings a removed file back into HEAD is reported, not claimed as done" "printf '%s' \"\$out\" | grep -q 'no longer there' && printf '%s' \"\$out\" | grep -q 'The removed files are only in the backup, ' && ! printf '%s' \"\$out\" | grep -q '^Committed '"
+SH=$(new); printf '#!/bin/sh\ncase " $* " in *" ls-files "*) [ -e "$2/deny.toml" ] || printf "k = ghp_abcdefghijklmnopqrstuvwxyz0123456789AB\\n" > "$2/deny.toml" ;; esac\nexec "$REAL_GIT" "$@"\n' > "$SH/git"; chmod +x "$SH/git"
+gitgo; out=$(REAL_GIT=$(command -v git) PATH="$SH:$PATH" UPIN='y\ny\n' up "$d")
+check "rust-only: a removed path that reappears with a secret before the commit is caught by the secret check" "printf '%s' \"\$out\" | grep -q 'deny.toml looks like it holds a secret' && ! printf '%s' \"\$out\" | grep -q '^Committed ' && [ \"\$(git -C $d rev-parse HEAD)\" = $n0 ]"
+gitgo; mv "$d" "$d&x"; d="$d&x"; mkdir -p "$d/.git/hooks"; printf '#!/bin/sh\n[ "$(git rev-list --count HEAD)" -gt 3 ] && [ ! -e "$(git rev-parse --git-path ran)" ] || exit 0\n: > "$(git rev-parse --git-path ran)"\ngit checkout -q HEAD~1 -- deny.toml && git commit -q --amend --no-edit\nexit 0\n' > "$d/.git/hooks/post-commit"; chmod +x "$d/.git/hooks/post-commit"; out=$(UPIN='y\ny\n' up "$d")
+check "rust-only: an ampersand in the target path is printed as written in the hook message" "printf '%s' \"\$out\" | grep -qF 'only in the backup, $d/.harness-backup/'"
 RS=$(new); printf '#!/bin/bash\nfor a in "$@"; do p="$(pwd -P)/$a"; case "$a" in /*) p="$a";; esac; for r in $RMRELS; do case "$p" in */"$r") b=$(echo "${p%%/$r}"/.harness-backup/*/"$r"); { [ -f "$b" ] && cmp -s "$p" "$b"; } || echo "$p" >> "$RMLOG";; esac; done; done\nexec /bin/rm "$@"\n' > "$RS/rm"; chmod +x "$RS/rm"
 seed_rng 20260112; answers=('y' 'yes' 'YES' ' Y ' 'n' 'no' '' 'maybe' 'y es' 'yess'); yesn=(1 1 1 1 0 0 0 0 0 0); files=("${RUST_ONLY_RELS[@]}")
 bad=0; viol=0; nyes=0; nno=0
@@ -1031,4 +1037,13 @@ done
 check "rust-only: property: no removal without a yes, a yes removes exactly the unchanged files, changed and link files stay, each removed file is byte-equal in the backup (30 seeded cases)" "[ $bad -eq 0 ] && [ $nyes -gt 5 ] && [ $nno -gt 5 ]"
 check "rust-only: property: a removal happens only after its backup copy exists and equals it (30 seeded cases)" "[ $viol -eq 0 ]"
 
+FX=$(new) || exit 1; git -C "$ROOT" archive HEAD | tar -x -C "$FX"
+FX2=$(new) || exit 1; git -C "$ROOT" archive HEAD | tar -x -C "$FX2"
+fxrun() { (cd "$1" && shift && env -u CLAUDECODE bash install.sh --no-commit "$@" 2>&1); }
+rm -rf "$FX/CLAUDE.md" "$FX/.claude" "$FX/.github/scripts"
+out=$(ans "Bash, Python, jq" | fxrun "$FX")
+check "factory copy: a fresh install with the stack Bash, Python, jq writes none of the three Rust-only files" "grep -q '^- Stack: Bash, Python, jq' $FX/CLAUDE.md && none_of $FX"
+out=$(fxrun "$FX2" </dev/null)
+check "factory copy: a plain re-run of the copy as committed writes none of the three Rust-only files and uses its recorded stack" "none_of $FX2 && printf '%s' \"\$out\" | grep -q 'Stack: Bash, Python, jq'"
+check "readme: the non-Rust line names all three Rust-only files" "l=\$(grep -m1 'skips .rust-toolchain.toml' \"\$ROOT/README.md\"); printf '%s' \"\$l\" | grep -qF rust-toolchain.toml && printf '%s' \"\$l\" | grep -qF deny.toml && printf '%s' \"\$l\" | grep -qF ci.yml"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
