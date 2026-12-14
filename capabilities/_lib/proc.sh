@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 
+PROC_NEEDS_SETSID="setsid is not installed, and a child could not be stopped by process group without it"
+proc_ok() { command -v setsid >/dev/null 2>&1; }
+
 proc_spawn() {
-  if command -v setsid >/dev/null 2>&1; then setsid "$@" & else "$@" & fi
+  PROC_PID=""
+  proc_ok || { echo "$PROC_NEEDS_SETSID" >&2; return 1; }
+  setsid "$@" &
   PROC_PID=$!
 }
 
 proc_descendants() { local p; for p in $(pgrep -P "$1" 2>/dev/null); do echo "$p"; proc_descendants "$p"; done; }
 
-proc_signal() { kill "-$1" -- "-$2" 2>/dev/null || kill "-$1" "$2" 2>/dev/null; }
+proc_signal() { kill "-$1" -- "-$2" 2>/dev/null; }
 
 proc_groups() {
   local own p; own=$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')

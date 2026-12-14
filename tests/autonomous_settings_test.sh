@@ -31,7 +31,7 @@ check "no bypass or auto permission mode in the settings" bash -c "! grep -qiE '
 
 # run.sh wiring
 LIB="$ROOT/capabilities/_lib/claude-run.sh"
-check "run.sh passes an effective settings copy to claude_invoke, which uses --settings" bash -c "grep -q 'claude_invoke .* \"\\\$EFFECTIVE\"' '$RUN' && grep -q -- '--settings \"\\\$settings\"' '$LIB'"
+check "run.sh passes an effective settings copy to claude_argv, which uses --settings" bash -c "grep -q 'claude_argv .* \"\\\$EFFECTIVE\"' '$RUN' && grep -q -- '--settings \"\\\$settings\"' '$LIB'"
 check "claude-run.sh limits settings to the project and loads no MCP servers" bash -c "grep -q -- '--setting-sources project' '$LIB' && grep -q -- '--strict-mcp-config' '$LIB'"
 check "run.sh refuses unless the settings file keeps the sandbox fail-closed" bash -c "grep -q 'failIfUnavailable' '$RUN' && grep -q 'allowUnsandboxedCommands' '$RUN'"
 check "run.sh still never uses a bypass flag" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"

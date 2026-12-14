@@ -763,6 +763,13 @@ check "proc: run-pilot's capped stops its tree by group when the time is up" tre
 check "proc: ...and marks the timeout" test -e "$W/timed.out"
 check "proc: setsid and the group stop live once, in proc.sh" bash -c '[ "$(grep -l setsid "$1"/capabilities/benchmark/replay.sh "$1"/capabilities/benchmark/run-pilot.sh "$1"/capabilities/_lib/*.sh | wc -l)" = 1 ] && grep -q setsid "$1/capabilities/_lib/proc.sh"' _ "$ROOT"
 
+source "$ROOT/tests/fixtures/no-setsid.sh"; no_setsid_bin "$W/nosetsid"
+nosetsid_spawn() { rm -f "$W/ran"; PATH="$W/nosetsid" "$BASH" -c 'source "$1"; proc_spawn touch "$2"; echo "rc=$? pid=${PROC_PID:-}"; wait' _ "$PROC" "$W/ran" 2>&1; }
+check "proc: without setsid proc_spawn refuses and starts nothing, so no child shares the caller's group" bash -c "$(declare -f nosetsid_spawn); W='$W'; PROC='$PROC'; o=\$(nosetsid_spawn); [ \"\$o\" != '' ] && grep -q 'setsid' <<<\"\$o\" && grep -qx 'rc=1 pid=' <<<\"\$o\" && [ ! -e '$W/ran' ]"
+check "proc: with setsid it still starts the child" bash -c 'source "$1"; proc_spawn touch "$2"; wait "$PROC_PID"; [ -e "$2" ]' _ "$PROC" "$W/ran2"
+mkfactory
+check "replay: without setsid a qualify run is refused before anything is built" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; PATH='$W/nosetsid'; rc_is 2 rr --qualify --task ET-1 && said setsid"
+
 mkfactory; mkdir -p "$W/gblk"; : > "$W/gblk/.armature-grade"
 grade_blocked() { ARMATURE_EVAL_ROOT="$W/gblk/eval" rc_is 2 rp --task ET-1 --arm before --run 1 --harness-ref "$HREF" && said "grading folder" && [ ! -e "$W/gblk/eval/scratch/ET-1-before-1" ]; }
 check "grade root: a folder beside the eval root that cannot hold grading copies is refused before anything is built" grade_blocked
@@ -770,6 +777,24 @@ mkrun; honest
 check "grade root: a paid run refuses it with no row, no model call and no run folder" bash -c "$(declare -f rr rc_is said ledger_rows nothing_left); F='$F'; W='$W'; RB='$RB'; RW='$RW'; LED='$LED'; FK='$FK'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; ARMATURE_EVAL_ROOT='$W/gblk/eval'; export ARMATURE_EVAL_ROOT; rc_is 2 rr --approved-by-owner ${RA[*]@Q} && said 'grading folder' && [ \$(ledger_rows) = 0 ] && [ ! -e '$FK/claude.log' ] && nothing_left"
 check "grade root: a qualify run refuses it too" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; ARMATURE_EVAL_ROOT='$W/gblk/eval'; export ARMATURE_EVAL_ROOT; rc_is 2 rr --qualify --task ET-1 && said 'grading folder'"
 
+GRADE_LIB="$ROOT/capabilities/_lib/grade-env.sh"
+grade_root_case() {
+  local d="$W/gr-$1"; rm -rf "$d"; mkdir -p "$d/real"; shift
+  case "$1" in
+    link) ln -s "$d/real" "$d/.armature-grade" ;;
+    open) mkdir "$d/.armature-grade"; chmod 750 "$d/.armature-grade" ;;
+    other) mkdir "$d/.armature-grade"; chmod 700 "$d/.armature-grade" ;;
+    mine) (umask 077; mkdir "$d/.armature-grade") ;;
+  esac
+  bash -c 'source "$1"; if [ "$3" = other ]; then id() { echo 4242; }; fi; grade_root_make "$2/eval"' _ "$GRADE_LIB" "$d" "$1"
+}
+check "grade root: a link named .armature-grade is refused" bash -c "$(declare -f grade_root_case); W='$W'; GRADE_LIB='$GRADE_LIB'; ! grade_root_case link link"
+check "grade root: a folder with group or other permission bits is refused" bash -c "$(declare -f grade_root_case); W='$W'; GRADE_LIB='$GRADE_LIB'; ! grade_root_case open open"
+check "grade root: a folder owned by someone else is refused" bash -c "$(declare -f grade_root_case); W='$W'; GRADE_LIB='$GRADE_LIB'; ! grade_root_case other other"
+check "grade root: an existing folder of ours with mode 700 is accepted, and so is a missing one" bash -c "$(declare -f grade_root_case); W='$W'; GRADE_LIB='$GRADE_LIB'; grade_root_case mine mine && grade_root_case none none"
+mode_stub() { bash -c 'source "$1"; M=$3; ls() { printf "%s 2 %s 0 4096 x d\n" "$M" "$(id -u)"; }; private_dir_ok "$2"' _ "$GRADE_LIB" x "$1"; }
+check "grade root: a mode ending in + (an ACL can grant others access) is refused" bash -c "$(declare -f mode_stub); GRADE_LIB='$GRADE_LIB'; ! mode_stub 'drwx------+'"
+check "grade root: a plain drwx------ and one with an SELinux dot are accepted" bash -c "$(declare -f mode_stub); GRADE_LIB='$GRADE_LIB'; mode_stub 'drwx------' && mode_stub 'drwx------.'"
 mkdir -p "$W/sb/bin" "$W/sb/w"; for t in bwrap socat rg; do printf '#!/bin/sh\nexit 0\n' > "$W/sb/bin/$t"; done
 printf '#!/bin/sh\ncp "$2" %s/settings.json\n' "$W/sb" > "$W/sb/srt"; chmod +x "$W/sb/bin/"* "$W/sb/srt"
 sandbox_settings() { PATH="$W/sb/bin:$PATH" ARMATURE_SRT="$W/sb/srt" bash "$ROOT/capabilities/_lib/sandbox.sh" "$@" offline "$W/sb/w" -- true && jq -e "$JQ" "$W/sb/settings.json" >/dev/null; }

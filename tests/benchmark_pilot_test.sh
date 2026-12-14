@@ -96,6 +96,10 @@ check "refuses a path with odd characters" rc_is 2 pilot --run "$RA" --work-dir 
 check "  ...naming the characters rule" said "plain path"
 printf 'task=Bad_Name\n' > "$W/mbad.txt"
 check "refuses a task name that is not a slug" rc_is 2 pilot --run "$RA" --manifest "$W/mbad.txt"
+source "$ROOT/tests/fixtures/no-setsid.sh"; no_setsid_bin "$W/nosetsid"
+without_setsid() { local PATH="$W/nosetsid"; rc_is 2 pilot --run "$RA" && said setsid; }
+check "refuses without setsid, before any claude call" without_setsid
+check "  ...and never calls claude" no_claude
 
 bash "$BM/bookkeeping.sh" shuffle --manifest "$W/m.txt" --seed 4 --dir "$W/res2" >/dev/null
 bash "$BM/bookkeeping.sh" record --dir "$W/res2" --run r01 --cost 2.4 --turns 1 --wall 1 --outcome DONE --graded pass >/dev/null
@@ -142,6 +146,7 @@ check "arm A: claude_argv refuses without claude_env, as claude_invoke does" bas
 check "run-pilot.sh keeps no claude flag set of its own" bash -c '! grep -qE -- "--strict-mcp-config|--permission-mode|--setting-sources" "$1"' _ "$PILOT"
 check "arm A: the model comes through ANTHROPIC_MODEL" has "$W/env" "ANTHROPIC_MODEL=test-model"
 check "arm A: the env comes from claude-run.sh, so RUSTUP_TOOLCHAIN is pinned" has "$W/env" "RUSTUP_TOOLCHAIN=stable-test"
+check "arm B: run-pilot.sh copies every _lib file run.sh sources" bash -c 'l=$(sed -n "s|.*factory/capabilities/_lib/\"{\([^}]*\)}.*|\1|p" "$1"); n=0; for f in $(sed -n "s|^source \"\$HERE/../_lib/\(.*\)\"\$|\1|p" "$2"); do n=$((n+1)); case ",$l," in *",$f,"*) ;; *) echo "not copied: $f"; exit 1 ;; esac; done; [ "$n" -gt 0 ]' _ "$PILOT" "$ROOT/capabilities/autonomous/run.sh"
 check "the README arm B copy list names every _lib file run-pilot.sh copies" bash -c 'for f in $(sed -n "s|.*factory/capabilities/_lib/\"{\([^}]*\)}.*|\1|p" "$1" | tr , " "); do grep -qF "\`$f\`" "$2" || { echo "README lacks $f"; exit 1; }; done; [ -n "$f" ]' _ "$PILOT" "$BM/README.md"
 check "run-pilot.sh keeps no env allowlist of its own" bash -c 'grep -q "claude-run.sh" "$1" && ! grep -q "^claude_env()" "$1"' _ "$PILOT"
 check "arm A: claude ran in a copy outside the prepared builder folder" bash -c '[ "$(cat "$1")" != "$2/builder/$3" ] && case "$(cat "$1")" in "$4"/*) exit 0;; *) exit 1;; esac' _ "$W/cwd" "$O" "$(task_of "$RA")" "$WK"

@@ -19,6 +19,7 @@ check "the guide says arm B depends on the unproven autonomous add-on and to rea
 check "the guide has an unproven list" has_all "$G" "What is unproven" "denyRead" "model flag"
 check "the guide's figures match what bookkeeping.sh plan prints with the defaults" bash -c 'out=$(bash "$1" plan 2>&1); for kv in total_usd=6.6225 spend_target_usd=4.6357 per_run_budget_usd=0.5794 runs=8; do case "$out" in *"$kv"*) ;; *) echo "plan lacks $kv"; exit 1;; esac; done' _ "$ROOT/capabilities/benchmark/bookkeeping.sh"
 check "the benchmark README links the guide" has "$ROOT/capabilities/benchmark/README.md" "RUN-GUIDE.md"
+check "the benchmark and autonomous READMEs say setsid is required and where it comes from" bash -c 'for f in benchmark autonomous; do grep -q "needs\? \`setsid\`" "$1/capabilities/$f/README.md" && grep -q "util-linux" "$1/capabilities/$f/README.md" || exit 1; done' _ "$ROOT"
 check "the benchmark folder holds the guide" test -f "$ROOT/capabilities/benchmark/RUN-GUIDE.md"
 check "the guide says srt 0.0.83 fails on Ubuntu 26.04, the cause is unproven, and not to bypass the sandbox" has_all "$G" "Ubuntu 26.04" "0.0.83" "setgroups" "not proven" "ubuntu-24.04" "do not bypass the sandbox" "--grade-unsandboxed" "ARMATURE_SANDBOX=none"
 check "the sandbox errors point at that guide section" bash -c 'for f in _lib/sandbox.sh benchmark/run-pilot.sh benchmark/replay.sh; do grep -q "RUN-GUIDE.md, section 1" "$1/capabilities/$f" || exit 1; done' _ "$ROOT"
