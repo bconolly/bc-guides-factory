@@ -101,7 +101,7 @@ paths_unrecorded() {
       done
 }
 
-progress_bases() { sed -n 's/^| *\([^ |]*\) *|.*base: \([0-9a-f]\{40\}\)\(, head: \([0-9a-f]\{4,40\}\)\)\{0,1\}.*/\1\t\2\t\4/p' "$1" 2>/dev/null; }
+progress_bases() { sed -n 's/^| *\([^ |]*\) *|.*base: \([0-9a-f]\{40\}\)\(, head: \([0-9a-f]\{7,40\}\)\)\{0,1\}.*/\1\t\2\t\4/p' "$1" 2>/dev/null; }
 
 task_of() {
   local id b h n best="" besth="" bestn=-1
@@ -304,7 +304,17 @@ git -C "$M" checkout -qb side; echo s > "$M/side.txt"; git -C "$M" add side.txt;
 git -C "$M" checkout -q "$MAIN"; echo m > "$M/main.txt"; git -C "$M" add main.txt; git -C "$M" commit -qm main
 git -C "$M" merge -q --no-ff --no-commit side; printf 'check "x" true\n# in the merge\n' > "$M/tests/a_test.sh"; git -C "$M" add tests/a_test.sh; git -C "$M" commit -qm merge
 printf '| TM | building | 1 | base: %s |\n' "$M0" > "$M/docs/plan/progress.md"
-check "tasks_unrecorded counts what a merge changes against its first parent" test "$(tasks_unrecorded "$M" "$M0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TM\ta_test.sh')"
+check "tasks_unrecorded counts what a merge changes against all its parents (a conflict resolution)" test "$(tasks_unrecorded "$M" "$M0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TM\ta_test.sh')"
+
+N="$TMP/dn"; newrepo "$N"; mkdir -p "$N/docs/plan"; printf 'check "x" true\n' > "$N/tests/a_test.sh"
+git -C "$N" add -A; git -C "$N" commit -qm base; N0=$(git -C "$N" rev-parse HEAD); NMAIN=$(git -C "$N" branch --show-current)
+git -C "$N" checkout -qb side; printf 'check "x" true\n# side\n' > "$N/tests/a_test.sh"; git -C "$N" commit -qam "side change"; N1=$(git -C "$N" rev-parse HEAD)
+git -C "$N" checkout -q "$NMAIN"; echo m > "$N/main.txt"; git -C "$N" add main.txt; git -C "$N" commit -qm main
+git -C "$N" merge -q --no-ff side -m merge
+printf '| TN | done | 1 | base: %s, head: %s |\n' "$N0" "$N1" > "$N/docs/plan/progress.md"
+check "tasks_unrecorded does not count a merge that keeps one parent's version unchanged, and counts the side commit on its own" test "$(tasks_unrecorded "$N" "$N0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TN\ta_test.sh')"
+printf '| TA | done | 1 | base: %s, head: %s |\n' "$D0" "$(printf %s "$D1" | cut -c1-4)" > "$D/docs/plan/progress.md"
+check "tasks_unrecorded ignores a head shorter than 7 hex chars, so the task still owns the later commit and its row covers it" test -z "$(tasks_unrecorded "$D" "$D0" "$TMP/dc.md" "$TMP/gx.txt")"
 
 U="$TMP/un"; git init -q "$U"; mkdir -p "$U/tests/fixtures"; git -C "$U" config user.email t@example.invalid; git -C "$U" config user.name t
 echo x > "$U/tests/fixtures/gate-tests.txt"; git -C "$U" add tests/fixtures/gate-tests.txt
