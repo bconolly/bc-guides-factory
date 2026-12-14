@@ -17,7 +17,7 @@ inside Claude Code. Files under .claude/, .github/scripts/ and ci.yml: equal to 
 so never edited, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest) and the template
 has moved since the base, kept, with the new version in <backup>/incoming/; removed by you, left out. Files new to the template
 are added, other template files (docs/ and so on) only when missing, and files that are not in the template are never touched.
-The stack comes from the "- Stack:" line in the Project section. Writes go through a temp file and a move.
+The stack comes from the "- Stack:" line in the Project section. On Windows the Rust-only files are never removed (kept, and named); elsewhere -RemoveAnswer answers the one removal question. Writes go through a temp file and a move.
 The answer parameters skip their prompts (used by the tests).
 #>
 [CmdletBinding()]
@@ -965,13 +965,13 @@ function Test-Upgraded([string]$p) { ($Upgrade -and $p.StartsWith("$baseRel/", $
 $msgHead = 'Add BC Guides harness'; $noun = 'new'
 if ($Upgrade) { $msgHead = 'Upgrade BC Guides harness'; $noun = 'changed' }
 $lockRe = '(^|/)(Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json|bun\.lock|bun\.lockb)$'
+function Test-InHead([string]$p) { Invoke-Git @('cat-file', '-e', "HEAD:./$p") | Out-Null; $script:gitExit -eq 0 }
 function Get-Weight([string]$p) {
   # CI excludes the skill by its path from the repo top, so only when the target is the repo root.
   if ((-not $prefix) -and $p -like '.claude/skills/security-audit/*') { return 0 }
   if ($p -cmatch $lockRe) { return 0 }
   # A file already in HEAD (an upgrade changed it) counts its added and deleted lines, as CI does. Binary files print "-" and count 0.
-  Invoke-Git @('cat-file', '-e', "HEAD:./$p") | Out-Null
-  if ($script:gitExit -eq 0) {
+  if (Test-InHead $p) {
     $tot = 0
     foreach ($ln in @(Invoke-Git (@('diff', '--numstat', 'HEAD', '--') + (Lit @($p))))) {
       $nm = [regex]::Match("$ln", '^(\d+|-)\t(\d+|-)\t')
@@ -995,7 +995,7 @@ function Get-Group([string]$p) {
 }
 $committed = $false; $commitMsg = ''; $inGit = $false; $anyCommit = 0
 function Test-Removed([string]$p) { $rmDone.Contains($p) }
-function Test-Tracked([string]$p) { Invoke-Git @('ls-files', '--error-unmatch', '--', ":(literal)$p") | Out-Null; $script:gitExit -eq 0 }
+function Test-Tracked([string]$p) { Invoke-Git (@('ls-files', '--error-unmatch', '--') + (Lit @($p))) | Out-Null; $script:gitExit -eq 0 }
 if ((-not $NoCommit) -and (($written.Count + $rmDone.Count) -gt 0)) { $inGit = Test-InWorkTree }
 if ($inGit) {
   $files = @()
@@ -1063,10 +1063,12 @@ if ($inGit) {
         } else {
           # A hook or another tool can undo a commit after it was made. Check before saying it worked.
           $gone = $false
-          foreach ($p in $files) { Invoke-Git @('cat-file', '-e', "HEAD:./$p") | Out-Null; if (($script:gitExit -eq 0) -eq (Test-Removed $p)) { $gone = $true } }
+          foreach ($p in $files) { if ((Test-InHead $p) -eq (Test-Removed $p)) { $gone = $true } }
           if ($gone) {
             Invoke-Git (@('reset', '-q', '--') + (Lit $files)) | Out-Null
-            $commitMsg = "The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
+            $where = 'The files are still in your folder and are not staged.'
+            if (@($files | Where-Object { Test-Removed $_ }).Count -gt 0) { $where = "The written files are still in your folder and are not staged. The removed files are only in the backup, $backup." }
+            $commitMsg = "The commit was made but is no longer there: something undid it (a hook or another tool). $where Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
           } elseif ($extra) { $commitMsg = "A hook changed which files the commits hold (commits$extra, of $made made). Review HEAD before you push." }
           else { $committed = $true; Write-Host "Committed $($files.Count) $noun files in $made commit(s). Git hooks ran as normal. Your other changes were not touched." }
         }

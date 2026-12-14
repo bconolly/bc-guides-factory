@@ -43,8 +43,8 @@ Any failed check goes back to the developer.
 2. Run the installer. It works on the current folder, or pass the project folder.
    - macOS, Linux or WSL: `path/to/bc-guides-factory/install.sh` (or `install.sh path/to/project`)
    - Windows (PowerShell): `path\to\bc-guides-factory\install.ps1` (or `install.ps1 -Target path\to\project`). If PowerShell blocks the script, run `powershell -ExecutionPolicy Bypass -File path\to\bc-guides-factory\install.ps1` for that one run.
-3. The installer copies `template/` in without overwriting anything and asks for the project name, purpose, stack, test and lint commands and deploy target. It records the answers in a `## Project` section of `CLAUDE.md`. An existing `CLAUDE.md` is kept and the template is saved as `CLAUDE.harness.md`. To answer the questions again, use `--reconfigure` (`-Reconfigure` on Windows).
-4. For a non-Rust stack it skips `rust-toolchain.toml` and `ci.yml`. Edit the "domain crate" rule in `CLAUDE.md`, and edit `ci.yml` (remove the `web` job if there is no front end).
+3. The installer asks for the project name, purpose, stack, test and lint commands and deploy target, then copies `template/` in without overwriting anything. The stack is asked before the copy, so it knows which files to write. It records the answers in a `## Project` section of `CLAUDE.md`. An existing `CLAUDE.md` is kept and the template is saved as `CLAUDE.harness.md`. To answer the questions again, use `--reconfigure` (`-Reconfigure` on Windows).
+4. For a non-Rust stack it skips `rust-toolchain.toml`, `deny.toml` and `ci.yml` (the three Rust-only files). Edit the "domain crate" rule in `CLAUDE.md`, and edit `ci.yml` (remove the `web` job if there is no front end).
 5. Start with the `intent-interview` skill. For an existing codebase you may first run `existing-code` (optional). Do not ask for code yet.
 
 In a git repo the installer offers to commit only the new files it wrote, in commits that fit the 400 line limit. `--commit` (`-Commit`) skips the question and `--no-commit` (`-NoCommit`) skips the step. It never uses `--no-verify`. The full rules for existing files, hooks and failures are in [docs/installer.md](docs/installer.md), which also has the manual copy steps.
@@ -53,9 +53,11 @@ In a git repo the installer offers to commit only the new files it wrote, in com
 
 To bring an installed project up to this repo's latest template, run the installer with `--upgrade` (`-Upgrade` on Windows) in your own terminal, not inside Claude Code. Commit or stash your changes first. Open a new Claude Code session afterwards so it reads the new files.
 
+If the project's `CLAUDE.md` records a non-Rust stack, the upgrade lists any of the three Rust-only files that are unchanged from the template and asks one question for the whole list. Only `y` or `yes` removes them. It copies them to the backup first and commits the removals with the rest of the upgrade. A changed or uncommitted file is kept and named. With no `- Stack:` line there is no offer. On Windows the files are always kept: PowerShell never removes them and prints `kept ... (Rust only, not removed on Windows)`.
+
 Details are in [docs/installer.md](docs/installer.md).
 
-Tests: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`. CI runs them on Ubuntu for every pull request and on Windows for pushes to main only.
+Tests: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`. CI runs the bash tests on Ubuntu for every pull request. The PowerShell tests run on Windows for pushes to main, and for pull requests that touch `install.ps1` or `tests/install.tests.ps1`.
 
 ## Optional capabilities
 

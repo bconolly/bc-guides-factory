@@ -23,7 +23,7 @@
 # same stretch of the section; otherwise your line stays, the new one is added and a note says the template no longer has the old one.
 # Nothing else of yours is edited or removed (checked before CLAUDE.md is written). With no base (installed before it existed) CLAUDE.md is not changed: the template is saved as CLAUDE.harness.md to
 # compare by hand, files that differ are replaced with a backup as before, and the base is created for next time.
-# The stack comes from the "- Stack:" line in the Project section (file detection only without it). With a non-Rust stack, unchanged Rust-only files are removed only on one typed yes, after a backup.
+# The stack comes from the "- Stack:" line in the Project section (file detection only without it). With a non-Rust stack, the three Rust-only files (rust-toolchain.toml, deny.toml, ci.yml) are removed only if unchanged, on one typed yes, after a backup; changed or uncommitted ones are kept and named.
 # In a git repo it refuses while a file it would change has uncommitted edits (or git cannot say), keeps .harness-backup/
 # out of git through .git/info/exclude, and commits only what it changed (the secret scan runs again after the question).
 set -eu
@@ -784,7 +784,7 @@ weight() {
   [ -n "$prefix" ] || case "$1" in .claude/skills/security-audit/*) echo 0; return ;; esac
   sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' "$SRC/.github/scripts/lock-files.txt" | grep -qxF -- "${1##*/}" && { echo 0; return; }
   # A file already in HEAD (an upgrade changed it) counts its added and deleted lines, as CI does. Binary files print "-" and count 0.
-  if g cat-file -e "HEAD:./$1" 2>/dev/null; then
+  if in_head "$1"; then
     g diff --numstat HEAD -- ":(literal)$1" | awk '$1 ~ /^[0-9]+$/ { s += $1 } $2 ~ /^[0-9]+$/ { s += $2 } END { print s + 0 }'; return
   fi
   # Like git: binary means a NUL byte in the first 8000 bytes.
@@ -804,6 +804,7 @@ msg_head="Add BC Guides harness"; noun=new
 [ "$upgrade" = 0 ] || { msg_head="Upgrade BC Guides harness"; noun=changed; }
 committed=0; commit_msg=""; any_commit=0
 is_removed() { in_list "$1" "${rm_done[@]+"${rm_done[@]}"}"; }
+in_head() { g cat-file -e "HEAD:./$1" 2>/dev/null; }
 is_tracked() { g ls-files --error-unmatch -- ":(literal)$1" >/dev/null 2>&1; }
 if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 ] && in_work_tree; then
   files=()
@@ -878,11 +879,14 @@ if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 
         # A hook or another tool can undo a commit after it was made. Check before saying it worked.
         gone=0
         for p in "${files[@]}"; do
-          if is_removed "$p"; then ! g cat-file -e "HEAD:./$p" 2>/dev/null || gone=1; else g cat-file -e "HEAD:./$p" 2>/dev/null || gone=1; fi
+          h=0; in_head "$p" || h=1; r=0; is_removed "$p" || r=1
+          [ "$h" != "$r" ] || gone=1
         done
         if [ "$gone" = 1 ]; then
           litarr "${files[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true
-          commit_msg="The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
+          where="The files are still in your folder and are not staged."
+          for p in "${files[@]}"; do is_removed "$p" || continue; where="The written files are still in your folder and are not staged. The removed files are only in the backup, $backup."; break; done
+          commit_msg="The commit was made but is no longer there: something undid it (a hook or another tool). $where Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
         elif [ -n "$extra" ]; then
           commit_msg="A hook changed which files the commits hold (commits$extra, of $made made). Review HEAD before you push."
         else

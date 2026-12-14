@@ -152,6 +152,9 @@ if ($linked) {
 $env:GIT_AUTHOR_NAME = 't'; $env:GIT_AUTHOR_EMAIL = 't@example.com'; $env:GIT_COMMITTER_NAME = 't'; $env:GIT_COMMITTER_EMAIL = 't@example.com'
 function G($r, [string[]]$a) { $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { & git -C $r @a 2>&1 } finally { $ErrorActionPreference = $old } }
 function NewRepo { $r = NewDir; G $r @('init', '-q') | Out-Null; G $r @('config', 'commit.gpgsign', 'false') | Out-Null; 'base' | Set-Content "$r/base.txt"; G $r @('add', '-A') | Out-Null; G $r @('commit', '-qm', 'base') | Out-Null; $r }
+function Head($r) { "$(G $r @('rev-parse', 'HEAD'))".Trim() }
+function Staged($r) { @(G $r @('diff', '--cached', '--name-only') | ForEach-Object { "$_" }) }
+function Clean($r) { ((Staged $r).Count -eq 0) -and (@(G $r @('status', '--porcelain', '--untracked-files=no')).Count -eq 0) }
 function Count($r) { [int]("$(G $r @('rev-list', '--count', 'HEAD'))".Trim()) }
 if (Get-Command git -ErrorAction SilentlyContinue) {
   $d = NewRepo; 'mine' | Set-Content "$d/notes.txt"; $base0 = "$(G $d @('rev-list', '--max-parents=0', 'HEAD'))".Trim()
@@ -180,7 +183,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   1..900 | ForEach-Object { "line $_" } | Set-Content "$g2/template/.claude/skills/security-audit/big-c.md"
   1..450 | ForEach-Object { "line $_" } | Set-Content "$g2/template/Cargo.lock"
   [IO.File]::WriteAllBytes("$g2/template/docs/blob.bin", (New-Object byte[] 3000))
-  $d = NewRepo; $base = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  $d = NewRepo; $base = (Head $d)
   $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = ''; CommitAnswer = '' }
   $out = (& (Join-Path $g2 'install.ps1') @a 6>&1 | Out-String)
   $n = [int]("$(G $d @('rev-list', '--count', "$base..HEAD"))".Trim())
@@ -196,7 +199,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   # Skill folders at the group boundary: p, a capitalised folder (Pz), q and a capitalised file directly under .claude/skills (same groups as install.sh)
   $g3 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g3; Copy-Item (Join-Path $Root 'template') (Join-Path $g3 'template') -Recurse
   foreach ($f in 'Pz/SKILL.md', 'q/SKILL.md', 'p/SKILL.md', 'Zloose.md') { $fp = "$g3/template/.claude/skills/$f"; New-Item -ItemType Directory -Force (Split-Path $fp) | Out-Null; 'x' | Set-Content $fp }
-  $d3 = NewRepo; $b3 = "$(G $d3 @('rev-parse', 'HEAD'))".Trim()
+  $d3 = NewRepo; $b3 = (Head $d3)
   $a3 = @{ Target = $d3; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = ''; CommitAnswer = '' }
   $null = (& (Join-Path $g3 'install.ps1') @a3 6>&1 | Out-String)
   $i3 = Idx $d3 $b3; $sa3 = Rng $i3 $SKA; $sb3 = Rng $i3 $SKB
@@ -219,14 +222,14 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check '-Commit commits without asking' ("$(G $d @('ls-files'))" -match '\.claude/settings\.json')
   $d = NewRepo; 'x' | Set-Content "$d/staged.txt"; G $d @('add', 'staged.txt') | Out-Null
   $out = InstallOut $d @{ CommitAnswer = '' }
-  Check 'staged changes: no commit, staged file untouched' (((Count $d) -eq 1) -and ("$(G $d @('diff', '--cached', '--name-only'))" -match 'staged\.txt') -and ($out -match 'staged'))
+  Check 'staged changes: no commit, staged file untouched' (((Count $d) -eq 1) -and (((Staged $d) -join "`n") -match 'staged\.txt') -and ($out -match 'staged'))
   $d = NewRepo; Install $d @{ Purpose = 'uses ghp_abcdefghijklmnopqrstuvwxyz0123456789AB'; CommitAnswer = '' }
   Check 'an answer that looks like a token stops the commit' ((Count $d) -eq 1)
   $d = NewRepo
   Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`necho refused >&2`nexit 1" -NoNewline
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
-  $cnt = Count $d; $stg = "$(G $d @('diff', '--cached', '--name-only'))".Trim()
+  $cnt = Count $d; $stg = ((Staged $d) -join "`n").Trim()
   Check 'a refusing pre-commit hook: no commit, nothing staged, says so' (($cnt -eq 1) -and ($stg -eq '') -and ($out -match 'Could not commit') -and ($out -cnotmatch 'Committed \d'))
   if (($cnt -ne 1) -or ($stg -ne '') -or ($out -notmatch 'Could not commit') -or ($out -cmatch 'Committed \d')) { Write-Host "DIAG count=$cnt staged=[$stg] output=[$out]" }
   Check 'the installed files stay after a refused commit' ((Test-Path "$d/.claude/settings.json") -and (Test-Path "$d/CLAUDE.md"))
@@ -235,14 +238,14 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/post-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
   Check 'a commit undone by a hook is detected and not called a success' (($out -match 'no longer there') -and ($out -cnotmatch 'Committed \d'))
-  Check 'the undone commit leaves nothing staged' ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq '')
+  Check 'the undone commit leaves nothing staged' ((Staged $d).Count -eq 0)
 
   # A hook that refuses the hooks commit: the commits before it stay committed and the message says so
   $d = NewRepo
   Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`nif git diff --cached --name-only | grep -q '^.claude/hooks/'; then echo 'no hooks please' >&2; exit 1; fi" -NoNewline
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
   $out = InstallOut $d @{ CommitAnswer = '' }
-  Check 'a refusal on the hooks commit says the earlier commits are committed and shows the reason' (($out -match '\d+ of \d+ commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -notmatch '\.claude/hooks/') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('ls-files'))" -match '\.claude/skills/steward/') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
+  Check 'a refusal on the hooks commit says the earlier commits are committed and shows the reason' (($out -match '\d+ of \d+ commits') -and ($out -match 'no hooks please') -and ("$(G $d @('ls-files'))" -notmatch '\.claude/hooks/') -and ("$(G $d @('ls-files'))" -match '\.claude/agents/') -and ("$(G $d @('ls-files'))" -match '\.claude/skills/steward/') -and ((Staged $d).Count -eq 0))
 
   # A fresh repo with no commits: Committed, and no false hook warning
   $d = NewDir; G $d @('init', '-q') | Out-Null; G $d @('config', 'commit.gpgsign', 'false') | Out-Null
@@ -780,12 +783,12 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'git: an uncommitted edit to CLAUDE.md does not block when the upgrade leaves CLAUDE.md alone' ((-not $r.Threw) -and ($r.Out -cmatch 'Already up to date') -and ((Count $d) -eq $c0) -and ((Txt "$d/CLAUDE.md").TrimEnd() -cmatch 'mine$'))
 
   $d = BaseRepo; Age $d .claude/agents/developer.md stale; Both $d "^$PROP"; Cm $d 'stale'
-  Put "$d/notes.txt" "unrelated`n"; Put "$d/docs/wip.md" "wip`n"; $b0 = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  Put "$d/notes.txt" "unrelated`n"; Put "$d/docs/wip.md" "wip`n"; $b0 = (Head $d)
   $r = UpC $d; $ch = Changed $d $b0 HEAD
   Check 'git: commits the replaced files and CLAUDE.md in numbered upgrade commits' ((-not $r.Threw) -and (@(Subjects $d "$b0..HEAD" | Where-Object { $_ -cmatch '^Upgrade BC Guides harness \(part [12] of 2\)$' }).Count -eq 2) -and ($ch -ccontains '.claude/agents/developer.md') -and ($ch -ccontains 'CLAUDE.md') -and ($r.Out -cmatch '(?m)^Committed \d+ changed files') -and -not (Subjects $d "$b0..HEAD" | Where-Object { $_ -match 'Add BC Guides' }))
   $pc = Porc $d
   Check 'git: an unrelated dirty file stays dirty and is not committed' (($pc -ccontains '?? notes.txt') -and ($pc -ccontains '?? docs/wip.md') -and -not ($ch -ccontains 'notes.txt'))
-  Check 'git: the backup folder is not committed and not staged' ((Test-Path "$d/.harness-backup") -and ("$(G $d @('ls-files'))" -notmatch 'harness-backup') -and ("$(G $d @('diff', '--cached', '--name-only'))".Trim() -eq ''))
+  Check 'git: the backup folder is not committed and not staged' ((Test-Path "$d/.harness-backup") -and ("$(G $d @('ls-files'))" -notmatch 'harness-backup') -and ((Staged $d).Count -eq 0))
   Check 'git: the working tree matches the template after the commit' (((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and (@(G $d @('status', '--porcelain', '.claude', 'CLAUDE.md')).Count -eq 0))
   $c1 = Count $d; $r = UpC $d
   Check 'git: a second upgrade makes no commit' (($r.Out -cmatch 'Already up to date') -and ((Count $d) -eq $c1))
@@ -793,9 +796,9 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'git: asks before committing, and Enter means yes' ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch '^Upgrade BC Guides harness')
   $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; $c1 = Count $d; $r = Up $d @{ NoCommit = $true }
   Check 'git: -NoCommit leaves the changes uncommitted and does not print the install trailer' (((Count $d) -eq $c1) -and ($r.Out -cnotmatch 'Commit the new harness files') -and (@(Porc $d | Where-Object { $_ -match 'developer\.md' }).Count -gt 0))
-  $d = OldRepo; $b1 = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  $d = OldRepo; $b1 = (Head $d)
   foreach ($f in @(G $d @('ls-files', '.claude', '.github') | Where-Object { $_ -is [string] })) { [IO.File]::WriteAllText("$d/$f", '') }
-  Cm $d 'empty the old files'; $b2 = "$(G $d @('rev-parse', 'HEAD'))".Trim(); $r = UpC $d
+  Cm $d 'empty the old files'; $b2 = (Head $d); $r = UpC $d
   $big = 0
   foreach ($c in @(G $d @('rev-list', '--no-merges', "$b2..HEAD"))) {
     $tot = 0
@@ -812,7 +815,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $bigText = ((1..300 | ForEach-Object { "line $_" }) -join "`n") + "`n"
   Put "$g8/template/.claude/skills/steward/big-a.md" $bigText; Put "$g8/template/.claude/skills/steward/big-b.md" $bigText
   $d = OldRepo; Put "$d/.claude/skills/steward/big-a.md" ($bigText -replace 'line 5\n', "old five`n"); Put "$d/.claude/skills/steward/big-b.md" ($bigText -replace 'line 7\n', "old seven`n")
-  G $d @('add', '-A') | Out-Null; G $d @('commit', '-qm', 'bigs') | Out-Null; $b3 = "$(G $d @('rev-parse', 'HEAD'))".Trim()
+  G $d @('add', '-A') | Out-Null; G $d @('commit', '-qm', 'bigs') | Out-Null; $b3 = (Head $d)
   $r = Up $d @{ Commit = $true } $null (Join-Path $g8 'install.ps1')
   Check 'git: two big files with a one line change each fit in one commit, the base record in a second (weight is the diff)' (([int]("$(G $d @('rev-list', '--count', "$b3..HEAD"))".Trim()) -eq 2) -and ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch 'part 2 of 2') -and ("$(G $d @('show', '--name-only', '--format=', 'HEAD~1'))" -match 'big-a\.md'))
 
@@ -832,7 +835,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'git: a CRLF info/exclude that already has .harness-backup/ is not given a second entry' (@([IO.File]::ReadAllLines((ExcludeOf $d)) | Where-Object { $_.TrimEnd("`r") -ceq '.harness-backup/' }).Count -eq 1)
   $r = NewRepo; New-Item -ItemType Directory "$r/pkg/app" -Force | Out-Null; Install "$r/pkg/app" @{ Commit = $true }
   G $r @('rm', '-rqf', 'pkg/app/.claude/harness-base') | Out-Null; G $r @('commit', '-qm', 'strip') | Out-Null
-  Put "$r/pkg/app/.claude/agents/developer.md" "stale`n"; Cm $r 'stale'; Put "$r/mine.txt" "mine`n"; $b4 = "$(G $r @('rev-parse', 'HEAD'))".Trim()
+  Put "$r/pkg/app/.claude/agents/developer.md" "stale`n"; Cm $r 'stale'; Put "$r/mine.txt" "mine`n"; $b4 = (Head $r)
   $o = UpC "$r/pkg/app"; $ch = Changed $r $b4 HEAD
   Check 'git: a target below the top of the repo upgrades and commits under its own prefix' ((-not $o.Threw) -and ($ch -ccontains 'pkg/app/.claude/agents/developer.md') -and ($ch -ccontains 'pkg/app/.claude/harness-base/manifest.sha256') -and -not ($ch -ccontains 'mine.txt') -and ($o.Out -cmatch '(?m)^Committed'))
   $d = BaseRepo; Add-Content "$d/$BaseDir/CLAUDE.md" '- edited'; $r = UpC $d
@@ -845,7 +848,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'git: an ignored base folder alone is trusted the same way' ((-not $r.Threw) -and ($r.Out -cmatch '(?m)^Upgrade: '))
   $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put "$d/staged.txt" "staged`n"; G $d @('add', 'staged.txt') | Out-Null; $c0 = Count $d
   $r = UpC $d
-  Check "git: staged changes stop the upgrade before anything is written, in the installer's words" ($r.Threw -and ($r.Err -match 'you have staged changes, and the installer leaves them alone\. Commit or unstage them first') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup") -and ((Count $d) -eq $c0) -and ("$(G $d @('diff', '--cached', '--name-only'))" -match 'staged\.txt'))
+  Check "git: staged changes stop the upgrade before anything is written, in the installer's words" ($r.Threw -and ($r.Err -match 'you have staged changes, and the installer leaves them alone\. Commit or unstage them first') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup") -and ((Count $d) -eq $c0) -and (((Staged $d) -join "`n") -match 'staged\.txt'))
   $r = Up $d @{ NoCommit = $true }
   Check 'git: with -NoCommit staged changes do not matter' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")))
   $d = OldRepo; $r = UpC $d; $exl = @([IO.File]::ReadAllLines((ExcludeOf $d)))
@@ -883,16 +886,17 @@ function GoStack { $d = NewDir; BaseInstall $d; SetStack $d 'Go'; $d }
 function UpY($d, $ans, $inst = $null, $extra = @{}) { $a = @{ NoCommit = $true; RemoveAnswer = $ans }; foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }; Up $d $a $null $inst }
 function Gone($d) { @($RustOnlyRels | Where-Object { Test-Path -LiteralPath "$d/$_" }).Count -eq 0 }
 $Q3 = 'Remove these 3 Rust-only files? They are unchanged from the template and this is not a Rust project (Stack: Go). Copies go to the backup. [y/N]: '
+$yesAns = @(' YES ', 'y'); $noAns = @('n', '')
 $rmChecks = {
 $d = GoStack; $r = UpY $d 'y'; $ol = @($r.Out -split "`n"); $qi = [array]::IndexOf($ol, $Q3)
 Check 'rust-only: the three unchanged files are listed by path before the single question' ((@($ol | Where-Object { $_ -ceq $Q3 }).Count -eq 1) -and ([array]::IndexOf($ol, '  rust-toolchain.toml') -ge 0) -and ([array]::IndexOf($ol, '  rust-toolchain.toml') -lt $qi) -and ($ol -ccontains '  deny.toml') -and ($ol -ccontains '  .github/workflows/ci.yml') -and ($ol -ccontains 'ci.yml holds the CI checks.'))
 $B = BackupOf $d
 Check 'rust-only: y removes all three and each has a byte-equal copy in the backup' ((Gone $d) -and (@($RustOnlyRels | Where-Object { (Sha "$TmplDir/$_") -ceq (Sha "$B/$_") }).Count -eq 3) -and ($r.Out -cmatch ('removed deny\.toml \(copy in ' + (Rx $B))) -and ($r.Out -cmatch '3 removed \(Rust only, unchanged\)'))
-foreach ($a in @(' YES ', 'y')) {
+foreach ($a in $yesAns) {
   $d = GoStack; $r = UpY $d $a
   Check "rust-only: the answer [$a] removes all three" (Gone $d)
 }
-foreach ($a in @('n', '')) {
+foreach ($a in $noAns) {
   $d = GoStack; $r = UpY $d $a
   Check "rust-only: the answer [$a] keeps all three and names each" ((RoCount $d) -eq 3 -and (Cnt $r.Out '\(you answered no\)') -eq 3 -and ($r.Out -cmatch 'kept \.github/workflows/ci\.yml \(you answered no\)'))
 }
@@ -931,10 +935,8 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $r = UpY $d 'y'
   Check 'rust-only: a .git that git cannot use keeps the file as uncommitted' (($r.Out -cnotmatch 'removed') -and (Test-Path "$d/deny.toml"))
   function GitGo { $g = NewRepo; BaseInstall $g; SetStack $g 'Go'; Age $g .claude/agents/developer.md 'old dev'; G $g @('add', '-A') | Out-Null; G $g @('commit', '-qm', 'installed') | Out-Null; $g }
-  function Head($g) { "$(G $g @('rev-parse', 'HEAD'))".Trim() }
   function Diffed($g, $f, $n0) { $l = @(G $g @('diff', '--name-only', "--diff-filter=$f", $n0, 'HEAD') | ForEach-Object { "$_" }); [Array]::Sort($l, [StringComparer]::Ordinal); $l -join '|' }
   function InHead($g, $rel) { G $g @('cat-file', '-e', "HEAD:$rel") | Out-Null; $LASTEXITCODE -eq 0 }
-  function Clean($g) { (@(G $g @('diff', '--cached', '--name-only')).Count -eq 0) -and (@(G $g @('status', '--porcelain', '--untracked-files=no')).Count -eq 0) }
   $d = GitGo; $n0 = Head $d; $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
   Check 'rust-only: y then y commits the removal, so HEAD lacks the three files' ((Gone $d) -and (@($RustOnlyRels | Where-Object { InHead $d $_ }).Count -eq 0) -and ($r.Out -cmatch '(?m)^Committed '))
   Check 'rust-only: the commits delete exactly the three removed paths and change only the two other upgraded paths' ((Diffed $d 'D' $n0) -ceq '.github/workflows/ci.yml|deny.toml|rust-toolchain.toml' -and (Diffed $d 'M' $n0) -ceq '.claude/agents/developer.md|.claude/harness-base/manifest.sha256')
@@ -942,12 +944,21 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $d = GitGo; G $d @('rm', '-q', '--cached', 'deny.toml') | Out-Null; G $d @('commit', '-qm', 'untrack') | Out-Null; $n0 = Head $d; $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
   Check 'rust-only: removing an untracked file does not break the commit and the file stays out of it' ((-not (Test-Path "$d/deny.toml")) -and ($r.Out -cmatch '(?m)^Committed ') -and ((Diffed $d 'D' $n0) -ceq '.github/workflows/ci.yml|rust-toolchain.toml') -and ((Diffed $d 'M' $n0) -cnotmatch 'deny\.toml'))
   $d = GitGo; $n0 = Head $d; $r = UpY $d 'y'
-  Check 'rust-only: with no-commit the removal happens and nothing is staged or committed' ((Gone $d) -and ((Head $d) -ceq $n0) -and (@(G $d @('diff', '--cached', '--name-only')).Count -eq 0))
+  Check 'rust-only: with no-commit the removal happens and nothing is staged or committed' ((Gone $d) -and ((Head $d) -ceq $n0) -and ((Staged $d).Count -eq 0))
+  $undoHook = "#!/bin/sh`n[ `"`$(git rev-list --count HEAD)`" -gt 3 ] && [ ! -e `"`$(git rev-parse --git-path ran)`" ] || exit 0`n: > `"`$(git rev-parse --git-path ran)`"`ngit checkout -q HEAD~1 -- deny.toml && git commit -q --amend --no-edit`nexit 0`n"
   $d = GitGo; New-Item -ItemType Directory -Force "$d/.git/hooks" | Out-Null
-  Put "$d/.git/hooks/post-commit" "#!/bin/sh`n[ `"`$(git rev-list --count HEAD)`" -gt 3 ] && [ ! -e `"`$(git rev-parse --git-path ran)`" ] || exit 0`n: > `"`$(git rev-parse --git-path ran)`"`ngit checkout -q HEAD~1 -- deny.toml && git commit -q --amend --no-edit`nexit 0`n"
-  if (-not $OnWin) { & chmod +x "$d/.git/hooks/post-commit" }
+  Put "$d/.git/hooks/post-commit" $undoHook
+  & chmod +x "$d/.git/hooks/post-commit"
   $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
-  Check 'rust-only: a hook that brings a removed file back into HEAD is reported, not claimed as done' (($r.Out -cmatch 'no longer there') -and ($r.Out -cnotmatch '(?m)^Committed '))
+  Check 'rust-only: a hook that brings a removed file back into HEAD is reported, not claimed as done' (($r.Out -cmatch 'no longer there') -and ($r.Out -cmatch 'The removed files are only in the backup, ') -and ($r.Out -cnotmatch '(?m)^Committed '))
+  $sh = NewDir; Put "$sh/git" "#!/bin/sh`ncase `" `$* `" in *`" ls-files `"*) [ -e `"`$2/deny.toml`" ] || printf 'k = ghp_abcdefghijklmnopqrstuvwxyz0123456789AB\n' > `"`$2/deny.toml`" ;; esac`nexec `"`$REAL_GIT`" `"`$@`"`n"; & chmod +x "$sh/git"
+  $d = GitGo; $n0 = Head $d; $oldPath = $env:PATH; $env:PATH = "$sh$([IO.Path]::PathSeparator)$oldPath"; $env:REAL_GIT = $realGit
+  try { $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' } } finally { $env:PATH = $oldPath; $env:REAL_GIT = $null }
+  Check 'rust-only: a removed path that reappears with a secret before the commit is caught by the secret check' (($r.Out -cmatch 'deny\.toml looks like it holds a secret') -and ($r.Out -cnotmatch '(?m)^Committed ') -and ((Head $d) -ceq $n0))
+  $d = GitGo; $amp = "$d&x"; Move-Item $d $amp; $d = $amp; New-Item -ItemType Directory -Force "$d/.git/hooks" | Out-Null
+  Put "$d/.git/hooks/post-commit" $undoHook; & chmod +x "$d/.git/hooks/post-commit"
+  $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
+  Check 'rust-only: an ampersand in the target path is printed as written in the hook message' ($r.Out.Contains("only in the backup, $d/.harness-backup/"))
 } else { 'skip rust-only offer git checks (git not found)' }
 $logInst = PatchInst 'try { $rc = Invoke-PinnedSh $rel $bkf }' 'if (-not ((IsPlain $bkf) -and ((Get-Sha $bkf) -ceq (Get-Sha (Join-Path $Target $rel))))) { [IO.File]::AppendAllText($env:RMLOG, "$rel`n") }; try { $rc = Invoke-PinnedSh $rel $bkf }'
 $rng = New-Object System.Random 20260112; $answers = @('y', 'yes', 'YES', ' Y ', 'n', 'no', '', 'maybe', 'y es', 'yess'); $yesn = @(1, 1, 1, 1, 0, 0, 0, 0, 0, 0)
@@ -982,10 +993,9 @@ Check 'rust-only: property: a removal happens only after its backup copy exists 
 if ($OnWin) {
   $d = GoStack; $r = UpY $d 'y'
   Check 'windows: a yes answer keeps all three Rust-only files with the Windows reason and asks no question' ((RoCount $d) -eq 3 -and (Cnt $r.Out 'kept [^\n]* \(Rust only, not removed on Windows\)') -eq 3 -and ($r.Out -cnotmatch 'Remove these') -and -not (Test-Path "$d/.harness-backup"))
-  foreach ($c in $rmChecks.Ast.FindAll({ param($n) ($n -is [Management.Automation.Language.CommandAst]) -and ($n.GetCommandName() -ceq 'Check') }, $true)) {
-    $nm = $c.CommandElements[1].Value; $lp = $c.Parent
-    while ($lp -and ($lp -isnot [Management.Automation.Language.ForEachStatementAst])) { $lp = $lp.Parent }
-    $names = if ($lp -and $nm.Contains('$')) { foreach ($v in @($lp.Condition.GetPureExpression().SafeGetValue())) { Set-Variable -Name $lp.Variable.VariablePath.UserPath -Value $v; $ExecutionContext.InvokeCommand.ExpandString($nm) } } else { $nm }
+  foreach ($m in [regex]::Matches($rmChecks.ToString(), 'Check [''"]([^''"]+)[''"]')) {
+    $nm = $m.Groups[1].Value; $names = @($nm)
+    if ($nm.Contains('[$a]')) { $vals = if ($nm.Contains('removes all')) { $yesAns } else { $noAns }; $names = @($vals | ForEach-Object { $nm.Replace('$a', $_) }) }
     foreach ($x in $names) { "skip $x (Rust-only files are not removed on Windows)" }
   }
 } else { . $rmChecks }
