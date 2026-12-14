@@ -818,7 +818,7 @@ if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 
     else files+=("$p"); fi
   done
   secret_re='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
-  secret_hit() { local q; for q in "${files[@]+"${files[@]}"}"; do is_removed "$q" && continue; if grep -Eq -- "$secret_re" "$TARGET/$q" 2>/dev/null; then echo "$q"; return 0; fi; done; return 1; }
+  secret_hit() { local q; for q in "${files[@]+"${files[@]}"}"; do if grep -Eq -- "$secret_re" "$TARGET/$q" 2>/dev/null; then echo "$q"; return 0; fi; done; return 1; }
   hit="$(secret_hit || true)"
   if [ "${#files[@]}" -eq 0 ]; then :
   elif [ -n "$hit" ]; then
@@ -886,8 +886,9 @@ if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 
         done
         if [ "$gone" = 1 ]; then
           litarr "${files[@]}"; g reset -q -- "${LIT[@]}" >/dev/null 2>&1 || true
-          commit_msg="The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
-          for p in "${files[@]}"; do is_removed "$p" || continue; commit_msg="${commit_msg/The files are still in your folder and are not staged./The written files are still in your folder and are not staged. The removed files are only in the backup, $backup.}"; break; done
+          where="The files are still in your folder and are not staged."
+          for p in "${files[@]}"; do is_removed "$p" || continue; where="The written files are still in your folder and are not staged. The removed files are only in the backup, $backup."; break; done
+          commit_msg="The commit was made but is no longer there: something undid it (a hook or another tool). $where Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
         elif [ -n "$extra" ]; then
           commit_msg="A hook changed which files the commits hold (commits$extra, of $made made). Review HEAD before you push."
         else

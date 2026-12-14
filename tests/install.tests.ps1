@@ -945,11 +945,20 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'rust-only: removing an untracked file does not break the commit and the file stays out of it' ((-not (Test-Path "$d/deny.toml")) -and ($r.Out -cmatch '(?m)^Committed ') -and ((Diffed $d 'D' $n0) -ceq '.github/workflows/ci.yml|rust-toolchain.toml') -and ((Diffed $d 'M' $n0) -cnotmatch 'deny\.toml'))
   $d = GitGo; $n0 = Head $d; $r = UpY $d 'y'
   Check 'rust-only: with no-commit the removal happens and nothing is staged or committed' ((Gone $d) -and ((Head $d) -ceq $n0) -and ((Staged $d).Count -eq 0))
+  $undoHook = "#!/bin/sh`n[ `"`$(git rev-list --count HEAD)`" -gt 3 ] && [ ! -e `"`$(git rev-parse --git-path ran)`" ] || exit 0`n: > `"`$(git rev-parse --git-path ran)`"`ngit checkout -q HEAD~1 -- deny.toml && git commit -q --amend --no-edit`nexit 0`n"
   $d = GitGo; New-Item -ItemType Directory -Force "$d/.git/hooks" | Out-Null
-  Put "$d/.git/hooks/post-commit" "#!/bin/sh`n[ `"`$(git rev-list --count HEAD)`" -gt 3 ] && [ ! -e `"`$(git rev-parse --git-path ran)`" ] || exit 0`n: > `"`$(git rev-parse --git-path ran)`"`ngit checkout -q HEAD~1 -- deny.toml && git commit -q --amend --no-edit`nexit 0`n"
+  Put "$d/.git/hooks/post-commit" $undoHook
   & chmod +x "$d/.git/hooks/post-commit"
   $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
   Check 'rust-only: a hook that brings a removed file back into HEAD is reported, not claimed as done' (($r.Out -cmatch 'no longer there') -and ($r.Out -cmatch 'The removed files are only in the backup, ') -and ($r.Out -cnotmatch '(?m)^Committed '))
+  $sh = NewDir; Put "$sh/git" "#!/bin/sh`ncase `" `$* `" in *`" ls-files `"*) [ -e `"`$2/deny.toml`" ] || printf 'k = ghp_abcdefghijklmnopqrstuvwxyz0123456789AB\n' > `"`$2/deny.toml`" ;; esac`nexec `"`$REAL_GIT`" `"`$@`"`n"; & chmod +x "$sh/git"
+  $d = GitGo; $n0 = Head $d; $oldPath = $env:PATH; $env:PATH = "$sh$([IO.Path]::PathSeparator)$oldPath"; $env:REAL_GIT = $realGit
+  try { $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' } } finally { $env:PATH = $oldPath; $env:REAL_GIT = $null }
+  Check 'rust-only: a removed path that reappears with a secret before the commit is caught by the secret check' (($r.Out -cmatch 'deny\.toml looks like it holds a secret') -and ($r.Out -cnotmatch '(?m)^Committed ') -and ((Head $d) -ceq $n0))
+  $d = GitGo; $amp = "$d&x"; Move-Item $d $amp; $d = $amp; New-Item -ItemType Directory -Force "$d/.git/hooks" | Out-Null
+  Put "$d/.git/hooks/post-commit" $undoHook; & chmod +x "$d/.git/hooks/post-commit"
+  $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
+  Check 'rust-only: an ampersand in the target path is printed as written in the hook message' ($r.Out.Contains("only in the backup, $d/.harness-backup/"))
 } else { 'skip rust-only offer git checks (git not found)' }
 $logInst = PatchInst 'try { $rc = Invoke-PinnedSh $rel $bkf }' 'if (-not ((IsPlain $bkf) -and ((Get-Sha $bkf) -ceq (Get-Sha (Join-Path $Target $rel))))) { [IO.File]::AppendAllText($env:RMLOG, "$rel`n") }; try { $rc = Invoke-PinnedSh $rel $bkf }'
 $rng = New-Object System.Random 20260112; $answers = @('y', 'yes', 'YES', ' Y ', 'n', 'no', '', 'maybe', 'y es', 'yess'); $yesn = @(1, 1, 1, 1, 0, 0, 0, 0, 0, 0)

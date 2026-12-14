@@ -957,7 +957,7 @@ $limit = 400
 $secretRe = '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
 # The first of the files that looks like it holds a secret, or ''.
 function Find-Secret($list) {
-  foreach ($p in $list) { if (Select-String -LiteralPath (Join-Path $Target $p) -Pattern $secretRe -CaseSensitive -Quiet) { return $p } }
+  foreach ($p in $list) { if (-not (Test-Path -LiteralPath (Join-Path $Target $p))) { continue }; if (Select-String -LiteralPath (Join-Path $Target $p) -Pattern $secretRe -CaseSensitive -Quiet) { return $p } }
   ''
 }
 # An upgrade's own paths may already be tracked: the base record and each file it replaced or merged.
@@ -1007,7 +1007,7 @@ if ($inGit) {
     if ((Test-Tracked $p) -and -not (Test-Upgraded $p)) { Write-Host "  not committing $p (git already tracks that path)"; continue }
     $files += $p
   }
-  $hit = Find-Secret @($files | Where-Object { -not (Test-Removed $_) })
+  $hit = Find-Secret $files
   if ($files.Count -eq 0) { }
   elseif ($hit) { $commitMsg = "Did not commit: $hit looks like it holds a secret. Check it, then commit by hand." }
   else {
@@ -1023,7 +1023,7 @@ if ($inGit) {
         if ($null -ne $ans -and (($ans -eq '') -or (Test-Yes $ans))) { $go = $true }
       }
       # A file may have been edited while the prompt waited: scan again before anything is added.
-      if ($go) { $hit = Find-Secret @($files | Where-Object { -not (Test-Removed $_) }); if ($hit) { $go = $false; $commitMsg = "Did not commit: $hit looks like it holds a secret. Check it, then commit by hand." } }
+      if ($go) { $hit = Find-Secret $files; if ($hit) { $go = $false; $commitMsg = "Did not commit: $hit looks like it holds a secret. Check it, then commit by hand." } }
       if ($go) {
         $ok = $true; $made = 0; $doneFiles = @(); $extra = ''; $err = ''; $prefix = ("$(Invoke-Git @('rev-parse', '--show-prefix'))").Trim()
         # Ordinal sort inside each group, so the split is the same on every system (the bash installer uses LC_ALL=C sort).
@@ -1066,8 +1066,9 @@ if ($inGit) {
           foreach ($p in $files) { if ((Test-InHead $p) -eq (Test-Removed $p)) { $gone = $true } }
           if ($gone) {
             Invoke-Git (@('reset', '-q', '--') + (Lit $files)) | Out-Null
-            $commitMsg = "The commit was made but is no longer there: something undid it (a hook or another tool). The files are still in your folder and are not staged. Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
-            if (@($files | Where-Object { Test-Removed $_ }).Count -gt 0) { $commitMsg = $commitMsg.Replace('The files are still in your folder and are not staged.', "The written files are still in your folder and are not staged. The removed files are only in the backup, $backup.") }
+            $where = 'The files are still in your folder and are not staged.'
+            if (@($files | Where-Object { Test-Removed $_ }).Count -gt 0) { $where = "The written files are still in your folder and are not staged. The removed files are only in the backup, $backup." }
+            $commitMsg = "The commit was made but is no longer there: something undid it (a hook or another tool). $where Nothing was bypassed. Commit them by hand, or follow your project's review rules for these paths."
           } elseif ($extra) { $commitMsg = "A hook changed which files the commits hold (commits$extra, of $made made). Review HEAD before you push." }
           else { $committed = $true; Write-Host "Committed $($files.Count) $noun files in $made commit(s). Git hooks ran as normal. Your other changes were not touched." }
         }
