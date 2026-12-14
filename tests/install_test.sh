@@ -1035,4 +1035,11 @@ done
 check "rust-only: property: no removal without a yes, a yes removes exactly the unchanged files, changed and link files stay, each removed file is byte-equal in the backup (30 seeded cases)" "[ $bad -eq 0 ] && [ $nyes -gt 5 ] && [ $nno -gt 5 ]"
 check "rust-only: property: a removal happens only after its backup copy exists and equals it (30 seeded cases)" "[ $viol -eq 0 ]"
 
+FX=$(new); git -C "$ROOT" archive HEAD | tar -x -C "$FX"
+fxrun() { (cd "$FX" && env -u CLAUDECODE bash install.sh --no-commit "$@" 2>&1); }
+rm -rf "$FX/CLAUDE.md" "$FX/.claude" "$FX/.github/scripts"
+out=$(printf 'x\ny\nBash, Python, jq\n\n\n\n' | fxrun "$FX")
+check "factory copy: a fresh install with the stack Bash, Python, jq writes none of the three Rust-only files" "grep -q '^- Stack: Bash, Python, jq' $FX/CLAUDE.md && none_of $FX"
+out=$(fxrun "$FX" </dev/null)
+check "factory copy: a plain re-run of the set-up copy writes none of the three Rust-only files" "none_of $FX"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
