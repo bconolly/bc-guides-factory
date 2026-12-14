@@ -4,16 +4,24 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGES="$ROOT/docs/harness-changes.md"
 GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
-HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh)
+HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh)
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
 
 baseline_of() { sed -n 's/^Baseline: \([0-9a-f]\{40\}\)$/\1/p' "$1" | head -1; }
 
+added_in() {
+  local c; c=$(git -C "$1" log --diff-filter=A --format=%H -- "$2" 2>/dev/null | tail -1)
+  [ -n "$c" ] && printf '%s\n' "$c"
+}
+
+first_blob() {
+  local c; c=$(added_in "$1" "$2") && git -C "$1" show "$c:$2"
+}
+
 first_baseline() {
-  local c; c=$(git -C "$1" log --diff-filter=A --format=%H -- "$2" | tail -1)
-  [ -n "$c" ] && git -C "$1" show "$c:$2" | baseline_of /dev/stdin
+  first_blob "$1" "$2" 2>/dev/null | baseline_of /dev/stdin
 }
 
 baseline_pinned() {
@@ -34,6 +42,7 @@ settings_ok() {
     def sub(p): (l($c[0]; p) - l($b[0]; p)) == [];
     def stays(k; v): ($b[0].sandbox[k] != v) or ($c[0].sandbox[k] == v);
     sup(["permissions","deny"]) and sup(["permissions","ask"]) and sup(["sandbox","filesystem","denyWrite"])
+    and sup(["sandbox","network","deniedDomains"]) and sub(["sandbox","filesystem","allowWrite"]) and sub(["sandbox","excludedCommands"])
     and sub(["sandbox","network","allowedDomains"]) and sub(["permissions","allow"])
     and stays("enabled"; true) and stays("failIfUnavailable"; true) and stays("allowUnsandboxedCommands"; false)' >/dev/null
 }
@@ -44,15 +53,35 @@ rows() {
 
 row_has() {
   rows "$1" | awk -F'\t' -v it="$2" -v kinds="${3:-}" '
-    index($4, it) && (kinds == "" || (tolower($5) ~ "^(" kinds ")" && $6 != "")) { found = 1 }
+    ($4 == it || $4 == "check: " it) && (kinds == "" || (tolower($5) ~ "^(" kinds ")" && $6 != "")) { found = 1 }
     END { exit !found }'
 }
 
+check_lines() { P="check \"$1\"" awk '{ s = $0; sub(/^[ \t]+/, "", s); if (index(s, ENVIRON["P"]) == 1) print $0 }'; }
+
+sole_line() { local l; l=$(cat); [ -n "$l" ] && [ "$(printf '%s\n' "$l" | wc -l)" -eq 1 ] && printf '%s\n' "$l"; }
+
+first_version_line() {
+  local c l
+  for c in $(git -C "$GATE_ROOT" log --reverse --format=%H -S"check \"$2\"" -- "tests/$1" 2>/dev/null); do
+    l=$(git -C "$GATE_ROOT" show "$c:tests/$1" 2>/dev/null | check_lines "$2" | sole_line) && { printf '%s\n' "$l"; return 0; }
+  done
+  return 1
+}
+
+baseline_line() {
+  git -C "$GATE_ROOT" show "$GATE_BASE:tests/$1" 2>/dev/null | check_lines "$2" | sole_line || first_version_line "$1" "$2"
+}
+
 gate_unmet() {
-  local f n
+  local f n cur old
   while IFS=$'\t' read -r f n; do
     case "$f" in ''|'#'*) continue ;; esac
-    grep -qF -- "check \"$n\"" "$2/$f" 2>/dev/null || row_has "$3" "$n" 'removed|changed' || printf '%s\n' "$n"
+    cur=$(check_lines "$n" < "$2/$f" 2>/dev/null | sole_line)
+    if [ -z "$cur" ]; then row_has "$3" "$n" 'removed|changed' || printf '%s\n' "$n"; continue; fi
+    [ -n "${GATE_BASE:-}" ] || continue
+    old=$(baseline_line "$f" "$n")
+    [ -z "$old" ] || [ "$old" = "$cur" ] || row_has "$3" "$n" 'removed|changed' || printf '%s\n' "$n"
   done < "$1"
 }
 
@@ -62,11 +91,14 @@ gates_unmet() {
 }
 
 paths_unrecorded() {
-  local root=$1 base=$2 changes=$3 p gate_files; shift 3
+  local root=$1 base=$2 changes=$3 p kinds gate_files; shift 3
   gate_files=$(awk -F'\t' '!/^#/ && NF { print "tests/" $1 }' "$@" | sort -u)
   { git -C "$root" diff --name-only --no-renames "$base" -- "${HARNESS_PATHS[@]}" $gate_files
     git -C "$root" ls-files --others --exclude-standard -- "${HARNESS_PATHS[@]}"; } | sort -u \
-    | while IFS= read -r p; do row_has "$changes" "$p" || printf '%s\n' "$p"; done
+    | while IFS= read -r p; do
+        kinds=''; ! printf '%s\n' "$gate_files" | grep -qxF -- "$p" || kinds='changed|added'
+        row_has "$changes" "$p" "$kinds" || printf '%s\n' "$p"
+      done
 }
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
@@ -83,8 +115,9 @@ for s in "${SETTINGS[@]}"; do
   git -C "$ROOT" show "$BASE:$s" > "$TMP/base.json" 2>/dev/null
   check "$s is no looser than the Baseline" settings_ok "$TMP/base.json" "$ROOT/$s"
 done
-git -C "$ROOT" show "$(git -C "$ROOT" log --diff-filter=A --format=%H -- tests/fixtures/gate-tests.txt | tail -1):tests/fixtures/gate-tests.txt" > "$TMP/gates0.txt" 2>/dev/null
-check "gate checks named in gate-tests.txt, now or first committed, survive or have a reasoned row" test -z "$(gates_unmet "$ROOT/tests" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
+first_blob "$ROOT" tests/fixtures/gate-tests.txt > "$TMP/gates0.txt"
+check "gate-tests.txt has an adding commit, so its first copy is read from history" test -s "$TMP/gates0.txt"
+check "gate checks named in gate-tests.txt, now or first committed, survive or have a reasoned row" test -z "$(GATE_ROOT=$ROOT GATE_BASE=$BASE gates_unmet "$ROOT/tests" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 check "every changed harness path since the Baseline has a row" test -z "$(paths_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 
 mkdir -p "$TMP/t"; printf 'check "kept one" true\n' > "$TMP/t/a_test.sh"
@@ -136,7 +169,78 @@ MISSING=0000000000000000000000000000000000000000
 absent_gives_hint() { local out; out=$(baseline_present "$EMPTY" "$MISSING" 2>&1) && return 1; case $out in *"fetch-depth: 0"*) return 0;; esac; return 1; }
 check "baseline_present fails with a fetch-depth hint when the commit is absent" absent_gives_hint
 
-KINDS=('["permissions","deny"] sup' '["permissions","ask"] sup' '["sandbox","filesystem","denyWrite"] sup' '["sandbox","network","allowedDomains"] sub' '["permissions","allow"] sub')
+for kind in '["sandbox","network","deniedDomains"] sup' '["sandbox","filesystem","allowWrite"] sub' '["sandbox","excludedCommands"] sub'; do
+  path=${kind% *}; dir=${kind##* }
+  gen_json "$path" '*' > "$TMP/sb.json"
+  if [ "$dir" = sup ]; then gen_json "$path" > "$TMP/sc.json"; else gen_json "$path" '*' 'extra' > "$TMP/sc.json"; fi
+  check "settings_ok fails when $path is loosened" sh -c "$(declare -f settings_ok); ! settings_ok '$TMP/sb.json' '$TMP/sc.json'"
+done
+
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | T | docs/x.md.bak | added |  | AC-3 |\n| 1/1 | S | T | check: gone one more | removed | r | AC-3 |\n| 1/1 | S | T | check: gone one | removed | r | AC-3 |\n' > "$TMP/c2.md"
+check "row_has does not take a longer path for a shorter one" sh -c "$(declare -f rows row_has); ! row_has '$TMP/c2.md' docs/x.md && row_has '$TMP/c2.md' docs/x.md.bak"
+check "row_has takes the exact check name, not one it is a prefix of" sh -c "$(declare -f rows row_has); row_has '$TMP/c2.md' 'gone one' 'removed' && ! row_has '$TMP/c2.md' 'gone' 'removed'"
+
+G="$TMP/gb"; git init -q "$G"; mkdir -p "$G/tests"; git -C "$G" config user.email t@example.invalid; git -C "$G" config user.name t
+printf 'check "kept one" bash -c "grep -q real file"\n' > "$G/tests/a_test.sh"; printf 'a_test.sh\tkept one\n' > "$TMP/gk.txt"
+git -C "$G" add -A; git -C "$G" commit -qm base; GB=$(git -C "$G" rev-parse HEAD)
+check "gates_unmet accepts a kept check whose line is unchanged since the Baseline" test -z "$(GATE_ROOT=$G GATE_BASE=$GB gates_unmet "$G/tests" "$TMP/c.md" "$TMP/gk.txt")"
+printf 'check "kept one" bash -c "true"\n' > "$G/tests/a_test.sh"
+check "gates_unmet reports a kept name whose body was weakened since the Baseline" test "$(GATE_ROOT=$G GATE_BASE=$GB gates_unmet "$G/tests" "$TMP/c.md" "$TMP/gk.txt")" = "kept one"
+printf '| 1/1 | S | T | check: kept one | changed | tightened | AC-3 |\n' >> "$TMP/c.md"
+check "gates_unmet accepts a changed body once a reasoned changed row exists" test -z "$(GATE_ROOT=$G GATE_BASE=$GB gates_unmet "$G/tests" "$TMP/c.md" "$TMP/gk.txt")"
+
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n' > "$TMP/nr.md"
+newrepo() { git init -q "$1"; mkdir -p "$1/tests"; git -C "$1" config user.email t@example.invalid; git -C "$1" config user.name t; }
+unmet() { GATE_ROOT=$1 GATE_BASE=$2 gates_unmet "$1/tests" "$TMP/nr.md" "$TMP/gk.txt"; }
+V="$TMP/dv"; newrepo "$V"; printf 'check "kept one" bash -c "grep -q real file"\n' > "$V/tests/a_test.sh"
+git -C "$V" add -A; git -C "$V" commit -qm base; VB=$(git -C "$V" rev-parse HEAD)
+printf ': <<'"'X'"'\ncheck "kept one" bash -c "grep -q real file"\nX\ncheck "kept one" true\n' > "$V/tests/a_test.sh"
+check "gates_unmet reports a name on two lines, so a dead copy of the Baseline line cannot stand in for the real one" test "$(unmet "$V" "$VB")" = "kept one"
+printf '\043 check "kept one" bash -c "true"\ncheck "kept one" bash -c "grep -q real file"\n' > "$V/tests/a_test.sh"
+check "gates_unmet skips a comment line that names the check" test -z "$(unmet "$V" "$VB")"
+printf 'check "kept one" bash -c "true"\n\043 check "kept one" bash -c "grep -q real file"\n' > "$V/tests/a_test.sh"
+check "gates_unmet is not satisfied by a commented copy of the Baseline line beside a weakened one" test "$(unmet "$V" "$VB")" = "kept one"
+printf 'x=1\n' > "$V/tests/a_test.sh"
+check "gates_unmet still reports a check that is gone" test "$(unmet "$V" "$VB")" = "kept one"
+
+L="$TMP/late"; newrepo "$L"; printf 'check "other" true\n' > "$L/tests/a_test.sh"; git -C "$L" add -A; git -C "$L" commit -qm base; LB=$(git -C "$L" rev-parse HEAD)
+printf 'check "other" true\ncheck "kept one" bash -c "grep -q real file"\n' > "$L/tests/a_test.sh"; git -C "$L" commit -qam "add late"
+check "gates_unmet accepts a check added after the Baseline while it matches its first committed version" test -z "$(unmet "$L" "$LB")"
+printf 'check "other" true\ncheck "kept one" bash -c "true"\n' > "$L/tests/a_test.sh"
+check "gates_unmet reports a check added after the Baseline whose body was weakened since it was first committed" test "$(unmet "$L" "$LB")" = "kept one"
+printf '| 1/1 | S | T | check: kept one | changed | tightened | AC-3 |\n' >> "$TMP/nr.md"
+check "gates_unmet accepts that once a reasoned changed row exists" test -z "$(unmet "$L" "$LB")"
+
+P2="$TMP/pg"; newrepo "$P2"; printf 'check "x" true\nhelper() { grep -q real f; }\n' > "$P2/tests/a_test.sh"; git -C "$P2" add -A; git -C "$P2" commit -qm base
+printf 'check "x" true\nhelper() { true; }\n' > "$P2/tests/a_test.sh"
+printf 'a_test.sh\tx\n' > "$TMP/gx.txt"
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | T | tests/a_test.sh | added |  | AC-3 |\n' > "$TMP/pgc.md"
+check "paths_unrecorded reports a changed gate test file (a helper body edit) with no reasoned changed row" test "$(paths_unrecorded "$P2" HEAD "$TMP/pgc.md" "$TMP/gx.txt")" = tests/a_test.sh
+printf '| 1/1 | S | T | tests/a_test.sh | changed | helper rewritten | AC-3 |\n' >> "$TMP/pgc.md"
+check "paths_unrecorded accepts it once a changed row with a reason exists" test -z "$(paths_unrecorded "$P2" HEAD "$TMP/pgc.md" "$TMP/gx.txt")"
+sed -i '/| changed |/d' "$TMP/pgc.md"; printf 'x=1\n' > "$P2/tests/other.sh"
+check "paths_unrecorded still takes a row of any kind for a harness path that is not a gate test file" test -z "$(paths_unrecorded "$P2" HEAD "$TMP/pgc.md" "$TMP/gx.txt" | grep -v '^tests/a_test.sh$')"
+
+U="$TMP/un"; git init -q "$U"; mkdir -p "$U/tests/fixtures"; git -C "$U" config user.email t@example.invalid; git -C "$U" config user.name t
+echo x > "$U/tests/fixtures/gate-tests.txt"; git -C "$U" add tests/fixtures/gate-tests.txt
+check "first_blob fails for a file that is only staged, never committed" sh -c "$(declare -f first_blob added_in); ! first_blob '$U' tests/fixtures/gate-tests.txt >/dev/null"
+git -C "$U" commit -qm add; echo y > "$U/tests/fixtures/gate-tests.txt"
+check "first_blob returns the first committed copy" sh -c "$(declare -f first_blob added_in); [ \"\$(first_blob '$U' tests/fixtures/gate-tests.txt)\" = x ]"
+suite_list() { awk '/^tests=\(/ { on = 1 } on { sub(/#.*/, ""); i = index($0, ")"); if (i) { print substr($0, 1, i - 1); exit } print }' "$1"; }
+check "run-all.sh runs the guard" bash -c "$(declare -f suite_list); suite_list '$ROOT/tests/run-all.sh' | grep -qw harness_guard"
+printf 'tests=(install ci)
+echo harness_guard
+' > "$TMP/one.sh"; printf 'tests=(install \043 harness_guard
+  ci)
+' > "$TMP/cm.sh"; printf 'tests=(install
+  harness_guard) ci
+' > "$TMP/two.sh"
+check "suite_list stops at the first ), so a later word does not satisfy the check" bash -c "$(declare -f suite_list); ! suite_list '$TMP/one.sh' | grep -qw harness_guard && suite_list '$TMP/one.sh' | grep -qw install"
+check "suite_list ignores a comment" bash -c "$(declare -f suite_list); ! suite_list '$TMP/cm.sh' | grep -qw harness_guard && suite_list '$TMP/cm.sh' | grep -qw ci"
+check "suite_list keeps the words before the first ) on a multi-line list" bash -c "$(declare -f suite_list); suite_list '$TMP/two.sh' | grep -qw harness_guard && ! suite_list '$TMP/two.sh' | grep -qw ci"
+
+KINDS=('["permissions","deny"] sup' '["permissions","ask"] sup' '["sandbox","filesystem","denyWrite"] sup' '["sandbox","network","allowedDomains"] sub' '["permissions","allow"] sub'
+  '["sandbox","network","deniedDomains"] sup' '["sandbox","filesystem","allowWrite"] sub' '["sandbox","excludedCommands"] sub')
 prop_superset() {
   local i n j k kind path dir base extra grown shrunk safe bad
   RANDOM=$SEED

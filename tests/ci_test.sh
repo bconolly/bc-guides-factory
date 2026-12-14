@@ -6,7 +6,7 @@ S="$ROOT/template/.github/scripts/check-commit-size.sh"
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 
-R=$(mktemp -d); trap 'rm -rf "$R"' EXIT
+R=$(mktemp -d); Y="$R.y"; mkdir -p "$Y"; trap 'rm -rf "$R" "$Y"' EXIT
 cd "$R" && git init -q && git config user.email t@example.com && git config user.name t && git config commit.gpgsign false
 echo base > base.txt && git add -A && git commit -qm base
 BASE=$(git rev-parse HEAD)
@@ -45,6 +45,28 @@ BASE2=$(git rev-parse HEAD)
 git merge -q --no-ff side -m "merge side" 2>/dev/null
 check "skips merge commits (600 lines in the merge, 300 per commit)" bash "$S" "$BASE2" HEAD
 check "fails without arguments" bash -c "! bash '$S'"
+
+SD=$(mktemp -d); cp "$S" "$SD/"; printf '%s\n' '# only this one' 'custom.lock' > "$SD/lock-files.txt"
+lines 5000 > custom.lock; lines 5000 > Cargo.lock; git add -A; git commit -qm "custom lock and Cargo.lock"
+check "a name added to lock-files.txt is excluded, and one removed from it counts" bash -c "! bash '$SD/check-commit-size.sh' '$BASE' HEAD"
+printf '%s\n' 'custom.lock' 'Cargo.lock' > "$SD/lock-files.txt"
+check "every name in lock-files.txt is excluded" bash "$SD/check-commit-size.sh" "$BASE" HEAD
+rm "$SD/lock-files.txt"
+bash "$SD/check-commit-size.sh" "$BASE" HEAD >/dev/null 2>&1; rc=$?
+check "a missing lock-files.txt exits 2" test "$rc" -eq 2
+rm -rf "$SD"; git reset -q --hard "$BASE"
+check "install.sh keeps no inline lock file list" bash -c "! grep -q 'npm-shrinkwrap' '$ROOT/install.sh'"
+mkdir -p "$Y/pd/src/.github/scripts"; PL="$Y/pd/src/.github/scripts"; cp "$S" "$ROOT/template/.github/scripts/check-duplicates.py" "$PL/"
+printf '\043 head\n\n  padded.lock  \n   \043 indented comment\nplain.lock\n\t\nlast.lock' > "$PL/lock-files.txt"
+WANT=$'last.lock\npadded.lock\nplain.lock'
+size_names() { local n; for n in last.lock padded.lock plain.lock other.lock; do lines 401 > "$n"; git add -A; git commit -qm "401 in $n"; bash "$PL/check-commit-size.sh" "$BASE" HEAD >/dev/null 2>&1 && echo "$n"; git reset -q --hard "$BASE"; done; }
+inst_names() { local n; for n in last.lock padded.lock plain.lock other.lock; do ( SRC="$Y/pd/src"; prefix=x; eval "$(sed -n '/^weight() {/,/^}/p' "$ROOT/install.sh")"; [ "$(weight "$n" 2>/dev/null)" = 0 ] ) && echo "$n"; done; return 0; }
+dup_names() { python3 -I -c 'import importlib.util, sys; s = importlib.util.spec_from_file_location("cd", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); print("\n".join(sorted(m.load_lock_names())))' "$PL/check-duplicates.py"; }
+check "lock readers: check-commit-size.sh skips blank, padded-blank and comment lines, trims names and reads a last line with no newline" test "$(size_names)" = "$WANT"
+check "lock readers: install.sh reads the same names" test "$(inst_names)" = "$WANT"
+check "lock readers: check-duplicates.py reads the same names" test "$(dup_names)" = "$WANT"
+ps1_names() { sed -n "s/^\\\$lockRe = '(^|\\/)(\\(.*\\))\\\$'\$/\\1/p" "$ROOT/install.ps1" | tr '|' '\n' | sed 's/\\\././g' | sort; }
+check "lock readers: install.ps1's lockRe names the same files as lock-files.txt" test "$(ps1_names)" = "$(grep -vE '^[[:space:]]*(#|$)' "$ROOT/template/.github/scripts/lock-files.txt" | sort)"
 
 # Vendored security-audit skill is excluded; the same size elsewhere still fails.
 git reset -q --hard "$BASE"
@@ -104,10 +126,43 @@ check "ci.yml timeouts: rust 55, web 35, and every report step has its own 15, 1
 check "ci.yml report steps come after the SBOM uploads" bash -c "ln() { grep -nF \"\$1\" '$W' | head -1 | cut -d: -f1; }; [ \$(ln 'name: sbom-rust') -lt \$(ln 'Install mutation and coverage tools') ] && [ \$(ln 'Install mutation and coverage tools') -lt \$(ln 'Mutation testing on changed code') ] && [ \$(ln 'Mutation testing on changed code') -lt \$(ln 'Coverage summary, Rust') ] && [ \$(ln 'name: sbom-web') -lt \$(ln 'Coverage summary, web') ] && [ \$(ln 'Coverage summary, web') -lt \$(ln 'Mutation testing on changed files') ]"
 check "ci.yml Stryker is never downloaded by npx" bash -c "grep -qF 'npx --no -- stryker run' '$W' && ! grep -qE 'npx +stryker' '$W'"
 
+PIN=11d5960a326750d5838078e36cf38b85af677262; export PIN
 P="$ROOT/.github/workflows/installer-windows-pr.yml"
 check "installer-windows-pr.yml triggers on pull_request for install.ps1 and its tests, never pull_request_target" bash -c "[ -f '$P' ] && grep -qE '^  pull_request:' '$P' && ! grep -q 'pull_request_target' '$P' && grep -qE '^\\s+paths: \\[install\\.ps1, tests/install\\.tests\\.ps1\\]' '$P'"
 read_only() { [ "$(grep -c 'permissions:' "$1")" -eq 1 ] && grep -qx '  contents: read' "$1" && ! grep -qE ':[[:space:]]*write' "$1"; }
-check "installer-windows-pr.yml pins checkout, drops credentials and is read-only" bash -c "grep -qF 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' '$P' && grep -qF 'persist-credentials: false' '$P' && $(declare -f read_only) && read_only '$P'"
+check "installer-windows-pr.yml pins checkout, drops credentials and is read-only" bash -c "grep -qF 'actions/checkout@$PIN' '$P' && grep -qF 'persist-credentials: false' '$P' && $(declare -f read_only) && read_only '$P'"
 check "installer-windows-pr.yml runs the tests under pwsh and powershell" bash -c "grep -qF 'pwsh -File tests/install.tests.ps1' '$P' && grep -qF 'powershell -File tests/install.tests.ps1' '$P'"
+
+T="$ROOT/.github/workflows/test.yml"
+checkouts_pinned() { [ "$(grep -c 'actions/checkout@' "$1")" -ge 1 ] && [ "$(grep -c 'actions/checkout@' "$1")" -eq "$(grep -c "actions/checkout@$PIN" "$1")" ] && [ "$(grep -c 'actions/checkout@' "$1")" -eq "$(grep -c 'persist-credentials: false' "$1")" ]; }
+check "test.yml triggers on pull_request, never pull_request_target" bash -c "grep -qE '^  pull_request:' '$T' && ! grep -q 'pull_request_target' '$T'"
+check "test.yml pins every checkout, drops credentials on each and is read-only" bash -c "$(declare -f read_only checkouts_pinned) && checkouts_pinned '$T' && read_only '$T'"
+srt_labels() { awk '/^  [a-z0-9-]+:/ { if (sub(/^  /, "")) job = $1 } /^    runs-on:/ { label[job] = $2 } /setup-ci\.sh sandbox/ { srt[job] = 1 } END { for (j in srt) print label[j] }' "$1" | sort -u; }
+check "every test.yml job that runs srt uses the same pinned runner label" bash -c "$(declare -f srt_labels) && l=\$(srt_labels '$T') && [ \$(printf '%s\n' \"\$l\" | grep -c .) -eq 1 ] && [ \"\$l\" != ubuntu-latest ]"
+
+guard_step_ok() {
+  awk '
+    function fin() { if (inbash && stepguard) { n++; if (stepbad) bad = 1 } stepguard = stepbad = 0 }
+    /^[^ #]/ { fin(); inbash = 0 }
+    /^  [A-Za-z0-9_-]+:/ { fin(); inbash = ($1 == "bash:"); next }
+    !inbash { next }
+    /^    (if|continue-on-error):/ { bad = 1 }
+    /^      - / { fin() }
+    /^ +(- )?run: bash tests\/harness_guard_test\.sh[ ]*$/ { stepguard = 1 }
+    /^ +(- )?(if|continue-on-error):/ { stepbad = 1 }
+    END { fin(); exit !(n >= 1 && !bad) }' "$1"
+}
+yml() { printf 'jobs:\n  %s:\n%s\n' "$1" "$2"; }
+GS='    steps:\n      - run: bash tests/harness_guard_test.sh'
+check "test.yml runs the harness guard directly" guard_step_ok "$T"
+check "guard step: accepted as a plain step of the bash job" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '$GS')\" > '$Y/y1.yml'; guard_step_ok '$Y/y1.yml'"
+check "guard step: refused when only another job runs it" bash -c "$(declare -f guard_step_ok yml); yml other \"\$(printf '$GS')\" > '$Y/y2.yml'; ! guard_step_ok '$Y/y2.yml'"
+check "guard step: refused when the bash job only mentions it in a comment" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '    steps:\n      \043 - run: bash tests/harness_guard_test.sh\n      - run: true')\" > '$Y/y3.yml'; ! guard_step_ok '$Y/y3.yml'"
+for extra in '        if: false' '        continue-on-error: true'; do
+  check "guard step: refused with [${extra#        }] on the step" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '$GS\n$extra')\" > '$Y/y4.yml'; ! guard_step_ok '$Y/y4.yml'"
+  check "guard step: refused with [${extra#        }] on the step before the run line" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '    steps:\n      - ${extra#        }\n        run: bash tests/harness_guard_test.sh')\" > '$Y/y5.yml'; ! guard_step_ok '$Y/y5.yml'"
+  check "guard step: refused with [${extra#        }] on the job" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '    ${extra#        }\n$GS')\" > '$Y/y6.yml'; ! guard_step_ok '$Y/y6.yml'"
+done
+check "guard step: an if: on a different step does not matter" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '$GS\n      - if: always()\n        run: true')\" > '$Y/y7.yml'; guard_step_ok '$Y/y7.yml'"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

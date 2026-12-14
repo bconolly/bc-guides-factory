@@ -2,19 +2,20 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: sandbox.sh [--write DIR]... [--protect PATH]... [--hide PATH]... net SCOPE_JSON WORKDIR -- COMMAND..." >&2
-  echo "       sandbox.sh [--write DIR]... [--protect PATH]... [--hide PATH]... offline WORKDIR -- COMMAND..." >&2
+  echo "usage: sandbox.sh [--write DIR]... [--protect PATH]... [--hide PATH]... [--allow-read PATH]... net SCOPE_JSON WORKDIR -- COMMAND..." >&2
+  echo "       sandbox.sh [--write DIR]... [--protect PATH]... [--hide PATH]... [--allow-read PATH]... offline WORKDIR -- COMMAND..." >&2
   exit 2
 }
 
 die() { echo "sandbox: $*" >&2; exit 2; }
 
-writes=(); protects=(); hides=()
+writes=(); protects=(); hides=(); reads=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --write) [ $# -ge 2 ] || usage; writes+=("$2"); shift 2 ;;
     --protect) [ $# -ge 2 ] || usage; protects+=("$2"); shift 2 ;;
     --hide) [ $# -ge 2 ] || usage; hides+=("$2"); shift 2 ;;
+    --allow-read) [ $# -ge 2 ] || usage; reads+=("$2"); shift 2 ;;
     *) break ;;
   esac
 done
@@ -72,11 +73,12 @@ jq -n \
                  "~/.docker", "~/.netrc", "~/.git-credentials", "~/.npmrc", "~/.cargo/credentials.toml",
                  "~/.cargo/credentials", "~/.claude", "~/.claude.json"]
                 + [$ARGS.positional[] | select(startswith("h:")) | .[2:]]),
+      allowRead: [$ARGS.positional[] | select(startswith("r:")) | .[2:]],
       allowWrite: ([$workdir, $state] + [$ARGS.positional[] | select(startswith("w:")) | .[2:]]),
       denyWrite: ([($workdir + "/.git"), ($workdir + "/.github"), ($workdir + "/docs/plan/scope.toml")]
                   + [$ARGS.positional[] | select(startswith("p:")) | .[2:]])
     }
-  }' ${writes[@]+"${writes[@]/#/w:}"} ${protects[@]+"${protects[@]/#/p:}"} ${hides[@]+"${hides[@]/#/h:}"} > "$state/settings.json"
+  }' ${writes[@]+"${writes[@]/#/w:}"} ${protects[@]+"${protects[@]/#/p:}"} ${hides[@]+"${hides[@]/#/h:}"} ${reads[@]+"${reads[@]/#/r:}"} > "$state/settings.json"
 
 "$srt" --settings "$state/settings.json" -- env -u no_proxy -u NO_PROXY \
   TMPDIR="$state/tmp" HOME="$state/home" XDG_CONFIG_HOME="$state/home/.config" XDG_CACHE_HOME="$state/home/.cache" \

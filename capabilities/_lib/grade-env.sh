@@ -12,18 +12,19 @@ grade_env() {
   GRADE_ENV+=(${PASS_ENV_PAIRS[@]+"${PASS_ENV_PAIRS[@]}"})
 }
 
-grade_workdir() {
+grade_root_make() {
   local root; root="$(dirname -- "$1")/.armature-grade"
-  (umask 077; mkdir -p "$root") && GRADE_WORKDIR=$(mktemp -d "$root/grade.XXXXXX")
+  (umask 077; mkdir -p "$root") && [ -d "$root" ] && [ -w "$root" ] && [ -x "$root" ] || return 1
+  GRADE_ROOT="$root"
+}
+
+grade_workdir() {
+  grade_root_make "$1" && GRADE_WORKDIR=$(mktemp -d "$GRADE_ROOT/grade.XXXXXX")
 }
 
 grade_hide_around() {
-  local root="$1" keep="$2" e
+  local root="$1" keep="$2"
   [ -d "$root" ] || return 0
-  case "$keep/" in "$root"/*) ;; *) GRADE_HIDES+=(--hide "$root"); return 0 ;; esac
-  for e in "$root"/* "$root"/.[!.]* "$root"/..?*; do
-    [ -e "$e" ] || [ -L "$e" ] || continue
-    [ "$e" != "$keep" ] || continue
-    case "$keep/" in "$e"/*) grade_hide_around "$e" "$keep" ;; *) GRADE_HIDES+=(--hide "$e") ;; esac
-  done
+  GRADE_HIDES+=(--hide "$root")
+  case "$keep/" in "$root"/*) GRADE_HIDES+=(--allow-read "$keep") ;; esac
 }

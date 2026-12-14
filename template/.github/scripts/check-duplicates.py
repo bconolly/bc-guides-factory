@@ -221,7 +221,7 @@ def main(argv):
         base = git("rev-parse", "--verify", args.base + "^{commit}").decode().strip()
         head = git("rev-parse", "--verify", args.head + "^{commit}").decode().strip()
         report = count_duplicates(base, head, args.min_lines)
-    except GitError as err:
+    except (GitError, OSError) as err:
         print("check-duplicates.py: " + str(err), file=sys.stderr)
         return 2
     for line in report:

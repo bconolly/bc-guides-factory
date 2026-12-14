@@ -146,5 +146,11 @@ props_ok() { local s; for s in $(seq 1 40); do prop "$s" || return 1; done; }
 check "properties over 40 seeded generated repos (no add 0, copy >= 1, white space stable, binary safe)" props_ok
 [ -z "$prop_fail" ] || echo "     $prop_fail"
 
+NL=$(mktemp -d); cp "$SCRIPT" "$NL/"
+nolock() { out=$(python3 "$NL/check-duplicates.py" --base "$BASE" --head "$HEAD1" 2>&1); rc=$?; }
+nolock
+check "a missing lock-files.txt exits 2 with no traceback" test "$rc" -eq 2 -a "$(grep -c Traceback <<<"$out")" -eq 0
+rm -rf "$NL"
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

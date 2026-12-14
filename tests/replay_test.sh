@@ -26,7 +26,7 @@ mkfactory() {
   g add -A; g commit -q -m harness; HREF=$(sha)
   echo "# worktree-only" >> "$F/template/.claude/hooks/plan-gate.sh"; echo '{"worktree":1}' > "$F/template/.claude/settings.json"
   g add -A; g commit -q -m after-harness
-  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh,grade-env.sh,pass-env.sh} "$F/capabilities/_lib/"
+  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh,grade-env.sh,pass-env.sh,proc.sh} "$F/capabilities/_lib/"
   echo "Baseline: $HREF" > "$F/docs/harness-changes.md"
   mkdir -p "$F/capabilities/benchmark/replay/ET-1"
   printf '# plan\n- [ ] one task\n' > "$F/capabilities/benchmark/replay/ET-1/plan.md"
@@ -134,6 +134,10 @@ check "...and the link target is untouched" test "$(cat "$W/victim/plan/plan.md"
 check "git_config_unsafe treats a git error as unsafe" git_config_unsafe "$W/not-a-repo-$$"
 check "git_config_unsafe passes a clean repo" bash -c 'source "$1"; ! git_config_unsafe "$2"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$F"
 check "gitx ignores GIT_DIR from the environment" bash -c 'source "$1"; GIT_DIR=/nonexistent gitx -C "$2" rev-parse HEAD >/dev/null' _ "$ROOT/capabilities/_lib/git-safe.sh" "$F"
+for v in GIT_COMMON_DIR GIT_CONFIG_PARAMETERS GIT_CEILING_DIRECTORIES GIT_CONFIG_KEY_3 GIT_CONFIG_VALUE_3; do
+  check "git_safe_env drops an owner-set $v" bash -c 'source "$1"; export "$2=/owner"; ! git_safe_env env | grep -q "^$2="' _ "$ROOT/capabilities/_lib/git-safe.sh" "$v"
+done
+check "git_safe_env keeps GIT_CONFIG_COUNT at 3 whatever the owner set" bash -c 'source "$1"; GIT_CONFIG_COUNT=9 git_safe_env env | grep -qx GIT_CONFIG_COUNT=3' _ "$ROOT/capabilities/_lib/git-safe.sh"
 mkdir -p "$W/dub/sub"; echo "gitdir: /nonexistent" > "$W/dub/.git"
 check "a parent with a .git entry counts as a repository even if git refuses it" bash -c 'source "$1"; source <(sed -n "/^git_ancestor_repo()/,/^}/p" "$2"); git_ancestor_repo "$3/sub/new"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$REPLAY" "$W/dub"
 SEED0="${REPLAY_TEST_SEED:-$RANDOM}"; echo "REPLAY_TEST_SEED=$SEED0"
@@ -619,6 +623,7 @@ pkill -f "^sleep 47.3[12]" 2>/dev/null
 
 mkaudit; fake_result $'CR-1 | minor | a'; mkdir -p "$W/atmp"
 check "audit: a run leaves no temp folder behind" bash -c "$(declare -f au); W='$W'; AB='$AB'; AF='$AF'; AR='$AR'; AP='$AP'; ABASE='$ABASE'; TMPDIR='$W/atmp'; export TMPDIR; au --range '$PB..$PH' >/dev/null; [ -z \"\$(ls -A '$W/atmp')\" ]"
+check "audit: export_head removes its index and path-list files when the delete step fails" bash -c 'source "$1"; project="$2"; diff_head="$3"; instruction_find_args; d=$(mktemp -d); mkdir "$d/fb"; printf "#!/bin/sh\nexit 1\n" > "$d/fb/find"; chmod +x "$d/fb/find"; mkdir "$d/head"; PATH="$d/fb:$PATH" export_head "$d/head" && exit 1; left=$(ls -A "$d" | grep -c "head\.\(idx\|paths\)"); rm -rf "$d"; [ "$left" = 0 ]' _ "$AF/capabilities/benchmark/audit.sh" "$AP" "$PH"
 
 mkdir -p "$W/sl" "$W/sl/dir"; printf 'auditor_cost_usd\t0.3\n' > "$W/sl/real.tsv"; ln -s real.tsv "$W/sl/measures.tsv"
 check "measures_last: a symlinked file is refused and prints nothing" bash -c 'source "$1/capabilities/_lib/measures.sh"; out=$(measures_last "$2/measures.tsv"); rc=$?; [ -z "$out" ] && [ "$rc" != 0 ]' _ "$ROOT" "$W/sl"
@@ -658,20 +663,35 @@ mkrun; export ARMATURE_EVAL_ROOT="$W/home/.armature-eval"
 check "hide (real srt): with the eval root and the ledger in one folder (the default) the grade copy stays readable" rc_is 0 rreal --qualify --task ET-1
 check "hide (real srt): ...and it qualifies" said qualifies
 world "$RH"; mkrun; honest; RB2="$W/bin2"; mkdir -p "$RB2"; cp "$RB/claude" "$RB2/claude"
-LATE="$ARMATURE_EVAL_ROOT/scratch/late/secret"; GO="$RH/go"
-sed -i '/^CHECK=/d' "$(fx task.env)"; printf 'CHECK=%s\n' "touch grading_started; for i in \$(seq 150); do [ -e $GO ] && break; sleep 0.2; done; test ! -e $LATE && bash tests/ref_test.sh" >> "$(fx task.env)"; reinstrument
+GO="$RH/go"
+late_task() { sed -i '/^CHECK=/d' "$(fx task.env)"; printf 'CHECK=%s\n' "touch grading_started; for i in \$(seq 150); do [ -e $GO ] && break; sleep 0.2; done; test ! -e $1 && bash tests/ref_test.sh" >> "$(fx task.env)"; reinstrument; }
 late_folder() {
   local m i
-  rm -rf "$GO" "$ARMATURE_EVAL_ROOT/scratch/late"
+  rm -rf "$GO" "$ARMATURE_EVAL_ROOT/scratch/late" "$RH/.armature-grade/late"
   rreal --approved-by-owner "${RA[@]}" >"$W/out" 2>&1 &
   local p=$!
   for i in $(seq 150); do m=$(find "$RH" -maxdepth 8 -name grading_started -print -quit 2>/dev/null); [ -z "$m" ] || break; sleep 0.2; done
   [ -n "$m" ] || { kill "$p" 2>/dev/null; return 1; }
-  mkdir -p "$(dirname "$LATE")" && echo secret > "$LATE" && touch "$GO"
+  mkdir -p "$(dirname "$1")" && echo secret > "$1" && touch "$GO"
   wait "$p"
 }
-check "hide (real srt): a folder made under the eval root after grading started is not readable from the check" late_folder
+LATE="$ARMATURE_EVAL_ROOT/scratch/late/secret"; late_task "$LATE"
+check "hide (real srt): a folder made under the eval root after grading started is not readable from the check" late_folder "$LATE"
 check "hide (real srt): ...so the check passed and the grade is pass" grep -qx "grade: pass" "$RW/ET-1-before-1/grade.txt"
+mkrun; honest; RB2="$W/bin2"; mkdir -p "$RB2"; cp "$RB/claude" "$RB2/claude"
+LATE="$RH/.armature-grade/late/secret"; late_task "$LATE"
+check "hide (real srt): another replay's grading copy made after grading started is not readable from the check" late_folder "$LATE"
+check "hide (real srt): ...so that check passed too and the grade is pass" grep -qx "grade: pass" "$RW/ET-1-before-1/grade.txt"
+pilot_shape() {
+  local r="$RH/pw" late="$RH/pw/late" k="$RH/pw/keep" i
+  rm -rf "$r"; mkdir -p "$k" "$r/old"; echo ok > "$k/mine"; echo old > "$r/old/s"
+  ( cd "$k" && ARMATURE_SANDBOX=srt ARMATURE_SRT="$(command -v srt)" bash "$ROOT/capabilities/_lib/sandbox.sh" --hide "$r" --allow-read "$k" offline "$k" -- \
+    bash -c 'for i in $(seq 100); do [ -e "$1/go" ] && break; sleep 0.1; done; [ "$(cat "$1/mine")" = ok ] && ! cat "$2/s" 2>/dev/null && ! cat "$3/s" 2>/dev/null' _ "$k" "$r/old" "$late" ) &
+  local p=$!
+  sleep 1; mkdir -p "$late"; echo secret > "$late/s"; touch "$k/go"
+  wait "$p"
+}
+check "hide (real srt): the grade folder inside a hidden work folder stays readable, and its siblings, old or made later, do not" pilot_shape
 world "$W0"
 
 mkdir -p "$W/wt" && git init -q "$W/wt/main" && git -C "$W/wt/main" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m m && git -C "$W/wt/main" worktree add -q "$W/wt/linked"
@@ -704,8 +724,8 @@ for n in DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH RUSTC_WRAPPER RUSTFLAGS CARGO_T
   check "pass env: $n is refused for grading" bash -c "$(declare -f passenv); ROOT='$ROOT'; W='$W'; passenv $n '$n=x'; [ \$? = 1 ] && grep -q '$n' '$W/pe/err'"
 done
 check "readme: the manifest and reserved-name lists are not copied, only pointed to" bash -c 'r="$1/capabilities/benchmark/replay/README.md"; grep -q "GRADE_MANIFEST_RE" "$r" && grep -q "pass_env_reserved" "$r" && ! grep -q "conftest.py" "$r" && ! grep -q "RUSTUP_TOOLCHAIN" "$r" && ! grep -q "cannot force a pass" "$r"' _ "$ROOT"
-mkdir -p "$W/dots/root/..odd" "$W/dots/root/.hid" "$W/dots/root/vis" "$W/dots/keep"
-check "hide: names that start with two dots are hidden too" bash -c 'source "$1/capabilities/_lib/grade-env.sh"; GRADE_HIDES=(); grade_hide_around "$2/root" "$2/keep"; [ "${GRADE_HIDES[*]}" = "--hide $2/root" ] && GRADE_HIDES=(); grade_hide_around "$2/root" "$2/root/vis"; printf "%s\n" "${GRADE_HIDES[@]}" | grep -qxF "$2/root/..odd" && printf "%s\n" "${GRADE_HIDES[@]}" | grep -qxF "$2/root/.hid"' _ "$ROOT" "$W/dots"
+mkdir -p "$W/dots/root/vis" "$W/dots/keep"
+check "hide: a root that holds the kept folder is hidden whole with the kept folder allowed back, so no entry name can slip past" bash -c 'source "$1/capabilities/_lib/grade-env.sh"; GRADE_HIDES=(); grade_hide_around "$2/root" "$2/root/vis"; [ "${GRADE_HIDES[*]}" = "--hide $2/root --allow-read $2/root/vis" ] && GRADE_HIDES=() && grade_hide_around "$2/root" "$2/keep" && [ "${GRADE_HIDES[*]}" = "--hide $2/root" ]' _ "$ROOT" "$W/dots"
 
 mkrun; honest
 echo "# edited" >> "$F/template/.claude/skills/build-slice/finding-stats.sh"
@@ -716,5 +736,44 @@ cp "$REPLAY" "$W/other/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities
 check "factory tie: a replay.sh from another folder than the current factory is refused" bash -c "$(declare -f rc_is said); W='$W'; F='$F'; rc_is 2 bash -c 'cd \"$F\" && bash \"$W/other/capabilities/benchmark/replay.sh\" --qualify --task ET-1' && said 'not in the factory'"
 check "factory tie: ...before anything is built" test -z "$(ls -A "$ARMATURE_EVAL_ROOT/scratch" 2>/dev/null)"
 
+
+PROC="$ROOT/capabilities/_lib/proc.sh"
+printf 'timeout 90 bash -c %s _ "$1" &\nwait\n' "'trap \"\" TERM; echo \$\$ > \"\$1\"; sleep 91'" > "$W/tree.sh"
+cat > "$W/tree_run.sh" <<'EOS'
+source "$PROC"
+kill() { printf '%s\n' "$*" >> "$KL"; builtin kill "$@"; }
+await() { local i; for i in $(seq 50); do [ -s "$PID" ] && return 0; command sleep 0.1; done; return 1; }
+case "$1" in
+  stop|grace) proc_spawn bash "$TREE" "$PID"; await || exit 1; proc_stop "$PROC_PID" ${2:+"$2"} ;;
+  replay) source "$REPLAY"; proc_spawn bash "$TREE" "$PID"; child=$PROC_PID; await || exit 1; stop_child; child="" ;;
+  capped) sleep() { await || return 1; command sleep "$@"; }; source <(sed -n '/^capped()/,/^}/p' "$PILOT"); capped "$TIMED" 1 bash "$TREE" "$PID" ;;
+esac
+EOS
+gone() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null); [ -z "$s" ] || [[ "$s" == Z* ]]; }
+kill_by_group() { grep -q KILL "$KL" && ! grep KILL "$KL" | grep -qE '(^| )[0-9]+( |$)'; }
+tree_run() {
+  rm -f "$W/tree.pid" "$W/kill.log" "$W/timed.out"
+  PROC="$PROC" KL="$W/kill.log" TREE="$W/tree.sh" PID="$W/tree.pid" REPLAY="$REPLAY" PILOT="$ROOT/capabilities/benchmark/run-pilot.sh" TIMED="$W/timed.out" bash "$W/tree_run.sh" "$@"
+  [ -s "$W/tree.pid" ] && gone "$(cat "$W/tree.pid")" && KL="$W/kill.log" kill_by_group
+}
+check "proc: stop kills a descendant that ignores TERM in a group of its own, by group not by pid" tree_run stop
+check "proc: stop with a grace period does the same" tree_run grace 1
+check "proc: replay's stop_child is that helper, so it kills by group too" tree_run replay
+check "proc: run-pilot's capped stops its tree by group when the time is up" tree_run capped
+check "proc: ...and marks the timeout" test -e "$W/timed.out"
+check "proc: setsid and the group stop live once, in proc.sh" bash -c '[ "$(grep -l setsid "$1"/capabilities/benchmark/replay.sh "$1"/capabilities/benchmark/run-pilot.sh "$1"/capabilities/_lib/*.sh | wc -l)" = 1 ] && grep -q setsid "$1/capabilities/_lib/proc.sh"' _ "$ROOT"
+
+mkfactory; mkdir -p "$W/gblk"; : > "$W/gblk/.armature-grade"
+grade_blocked() { ARMATURE_EVAL_ROOT="$W/gblk/eval" rc_is 2 rp --task ET-1 --arm before --run 1 --harness-ref "$HREF" && said "grading folder" && [ ! -e "$W/gblk/eval/scratch/ET-1-before-1" ]; }
+check "grade root: a folder beside the eval root that cannot hold grading copies is refused before anything is built" grade_blocked
+mkrun; honest
+check "grade root: a paid run refuses it with no row, no model call and no run folder" bash -c "$(declare -f rr rc_is said ledger_rows nothing_left); F='$F'; W='$W'; RB='$RB'; RW='$RW'; LED='$LED'; FK='$FK'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; ARMATURE_EVAL_ROOT='$W/gblk/eval'; export ARMATURE_EVAL_ROOT; rc_is 2 rr --approved-by-owner ${RA[*]@Q} && said 'grading folder' && [ \$(ledger_rows) = 0 ] && [ ! -e '$FK/claude.log' ] && nothing_left"
+check "grade root: a qualify run refuses it too" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; ARMATURE_EVAL_ROOT='$W/gblk/eval'; export ARMATURE_EVAL_ROOT; rc_is 2 rr --qualify --task ET-1 && said 'grading folder'"
+
+mkdir -p "$W/sb/bin" "$W/sb/w"; for t in bwrap socat rg; do printf '#!/bin/sh\nexit 0\n' > "$W/sb/bin/$t"; done
+printf '#!/bin/sh\ncp "$2" %s/settings.json\n' "$W/sb" > "$W/sb/srt"; chmod +x "$W/sb/bin/"* "$W/sb/srt"
+sandbox_settings() { PATH="$W/sb/bin:$PATH" ARMATURE_SRT="$W/sb/srt" bash "$ROOT/capabilities/_lib/sandbox.sh" "$@" offline "$W/sb/w" -- true && jq -e "$JQ" "$W/sb/settings.json" >/dev/null; }
+JQ='.filesystem.allowRead == ["/r/keep"] and (.filesystem.denyRead | index("/r") != null)' check "sandbox: --allow-read goes to allowRead and --hide to denyRead" sandbox_settings --hide /r --allow-read /r/keep
+JQ='.filesystem.allowRead == []' check "sandbox: allowRead is empty when no --allow-read is given" sandbox_settings
 
 echo "passed $pass, failed $fail"; [ "$fail" -eq 0 ]

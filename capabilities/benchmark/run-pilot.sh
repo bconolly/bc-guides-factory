@@ -8,6 +8,8 @@ BK="$HERE/bookkeeping.sh"
 SB="$HERE/../_lib/sandbox.sh"
 source "$HERE/../_lib/spend.sh"
 source "$HERE/../_lib/grade-env.sh"
+source "$HERE/../_lib/claude-run.sh"
+source "$HERE/../_lib/proc.sh"
 gdir=""; sandbox=""
 
 die() { echo "refused: $1" >&2; exit 2; }
@@ -80,6 +82,7 @@ pre_checks() {
   fi
   [ ! -e "$work/$run" ] || die "the work folder for $run already exists: $work/$run"
   pass_env_collect refuse || die "ARMATURE_PASS_ENV holds a reserved name, so no run starts"
+  claude_env "$prepared/builder/$task" || die "rustup is installed but reports no active toolchain, so the toolchain cannot be pinned"
   pick_sandbox
   local up="$work/$run"
   while [ "$up" != / ]; do
@@ -121,35 +124,24 @@ prepare_copy() {
 
 capped() {
   local marker="$1" secs="$2" p w rc; shift 2
-  if command -v setsid >/dev/null 2>&1; then setsid "$@" & else "$@" & fi
-  p=$!
-  ( sleep "$secs"; touch "$marker"; kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null; sleep 2
-    kill -KILL -- "-$p" 2>/dev/null || kill -KILL "$p" 2>/dev/null ) >/dev/null 2>&1 & w=$!
+  proc_spawn "$@"
+  p=$PROC_PID
+  ( sleep "$secs"; touch "$marker"; proc_stop "$p" 2 ) >/dev/null 2>&1 & w=$!
   wait "$p"; rc=$?
-  kill "$w" 2>/dev/null; wait "$w" 2>/dev/null
+  [ -e "$marker" ] || kill "$w" 2>/dev/null
+  wait "$w" 2>/dev/null
   return $rc
-}
-
-claude_env() {
-  local v
-  CENV=("GIT_CONFIG_COUNT=2" "GIT_CONFIG_KEY_0=gc.auto" "GIT_CONFIG_VALUE_0=0" "GIT_CONFIG_KEY_1=maintenance.auto" "GIT_CONFIG_VALUE_1=false")
-  for v in PATH HOME USER LOGNAME SHELL LANG TERM TMPDIR CARGO_HOME RUSTUP_HOME XDG_CONFIG_HOME XDG_DATA_HOME; do
-    [ -z "${!v-}" ] || CENV+=("$v=${!v}")
-  done
-  while IFS= read -r v; do CENV+=("$v=${!v}"); done < <(compgen -e | grep -E '^(ANTHROPIC_|CLAUDE_CODE_|LC_)')
-  pass_env_collect
-  CENV+=(${PASS_ENV_PAIRS[@]+"${PASS_ENV_PAIRS[@]}"})
 }
 
 arm_a() {
   printf '# Exercise\n\nSolve the Rust exercise in this folder. The instructions are in .docs/instructions.md. Edit src/lib.rs only.\n' > "$project/CLAUDE.md"
   gi add -A && gi commit -q -m "benchmark: minimal CLAUDE.md" || die "cannot commit in the copy"
   make_settings "$factory/capabilities/autonomous/settings.unattended.json" "$work/$run/settings.json" || die "cannot build the settings"
-  claude_env
+  claude_env "$project" || die "rustup is installed but reports no active toolchain, so the toolchain cannot be pinned"
   outcome=""; runner_exit="n/a"; rules=""; gate="n/a"
-  capped "$work/$run/.timeout" "$timeout_secs" bash -c 'cd "$1" && shift && exec "$@"' _ "$project" env -i "${CENV[@]}" claude -p "$prompt" --permission-mode dontAsk \
-    --settings "$work/$run/settings.json" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
-    --max-turns "$turns" --max-budget-usd "$budget" --output-format json </dev/null >"$work/$run/claude.json" 2>"$work/$run/claude.err"
+  claude_argv "$prompt" "$work/$run/settings.json" --max-turns "$turns" --max-budget-usd "$budget" --output-format json || die "claude_env has not run"
+  capped "$work/$run/.timeout" "$timeout_secs" bash -c 'cd "$1" && shift && exec "$@"' _ "$project" "${CLAUDE_CMD[@]}" \
+    </dev/null >"$work/$run/claude.json" 2>"$work/$run/claude.err"
   local rc=$?
   if [ -f "$work/$run/.timeout" ]; then outcome=TIMEOUT
   elif [ "$rc" -ne 0 ] || [ "$(jq -r '.is_error // false' "$work/$run/claude.json" 2>/dev/null)" != false ]; then outcome=CLAUDE-ERROR

@@ -25,9 +25,17 @@ claude_result_fields() {
   : "${CR_ISERR:=true}"
 }
 
+claude_argv() {
+  local prompt="$1" settings="$2"; shift 2
+  [ -n "${CLAUDE_ENV[*]-}" ] || { echo "claude_argv: claude_env has not run, so there is no allowlisted environment" >&2; return 2; }
+  CLAUDE_FLAGS=(--permission-mode dontAsk --settings "$settings" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}')
+  CLAUDE_CMD=(env -i "${CLAUDE_ENV[@]}" claude -p "$prompt" "${CLAUDE_FLAGS[@]}" "$@")
+}
+
 claude_invoke() {
   local dir="$1" prompt="$2" settings="$3" secs="$4"; shift 4
   local limit=()
+  claude_argv "$prompt" "$settings" "$@" || return $?
   [ -z "$secs" ] || limit=(timeout -k 5 "$secs")
-  ( cd "$dir" && exec ${limit[@]+"${limit[@]}"} env -i "${CLAUDE_ENV[@]}" claude -p "$prompt" --permission-mode dontAsk --settings "$settings" --setting-sources project --strict-mcp-config --mcp-config '{"mcpServers":{}}' "$@" )
+  ( cd "$dir" && exec ${limit[@]+"${limit[@]}"} "${CLAUDE_CMD[@]}" )
 }

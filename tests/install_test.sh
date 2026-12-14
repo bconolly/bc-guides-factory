@@ -885,7 +885,8 @@ check "rust-only: reconfigure answering Go does not copy them" "none_of $d"
 check "rust-only: reconfigure answering Go records Go" "grep -q '^- Stack: Go' $d/CLAUDE.md"
 
 eval "$(grep -E '^(in_list|is_rust_(stack|only))\(\)' "$ROOT/install.sh")"
-RANDOM=20260101
+seed_rng() { RANDOM=${PROP_SEED:-$1}; echo "property seed: ${PROP_SEED:-$1} (PROP_SEED=<n> replays it)"; }
+seed_rng 20260101
 edges=("" a Z 7 _ " " / + - "(" "." ", " " no ")
 oracle() { local l="${1,,}"; [[ "$l" =~ (^|[^a-z0-9_])rust($|[^a-z0-9_]) ]]; }
 mkcase() {
@@ -912,12 +913,12 @@ for ((n=0;n<12;n++)); do
   if oracle "$s"; then all_of "$d" || bad=$((bad+1)); else none_of "$d" || bad=$((bad+1)); fi
 done
 check "rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks" "[ $bad -eq 0 ]"
-check "rust-only: the installer uses no newer-shell-only syntax" "! grep -qE ',,\}|\^\^\}' $ROOT/install.sh"
+check "rust-only: the installer uses no newer-shell-only syntax" "! grep -qE ',,\}|\^\^\}' \"\$ROOT/install.sh\""
 
 eval "$(sed -n '/^rust_only_class() {/,/^}/p' "$ROOT/install.sh")"
 eval "$(grep -E '^(hash_of|mf_hash)\(\)' "$ROOT/install.sh")"
 eval "$(sed -n '/^parent_is_link() {/,/^}/p' "$ROOT/install.sh")"
-RANDOM=20260102; hasher=sha256sum; base_rel=.claude/harness-base; base_present=1
+seed_rng 20260102; hasher=sha256sum; base_rel=.claude/harness-base; base_present=1
 TARGET=$(new); SRC=$(new); mkdir -p "$TARGET/$base_rel"; bad=0; nun=0; nch=0
 for ((n=0;n<60;n++)); do
   head -c $((RANDOM % 40 + 1)) /dev/urandom | od -An -tx1 | tr -d ' \n' > "$SRC/f"; cp "$SRC/f" "$TARGET/f"
@@ -1003,7 +1004,7 @@ check "rust-only: a removed path that reappears with a secret before the commit 
 gitgo; mv "$d" "$d&x"; d="$d&x"; mkdir -p "$d/.git/hooks"; printf '#!/bin/sh\n[ "$(git rev-list --count HEAD)" -gt 3 ] && [ ! -e "$(git rev-parse --git-path ran)" ] || exit 0\n: > "$(git rev-parse --git-path ran)"\ngit checkout -q HEAD~1 -- deny.toml && git commit -q --amend --no-edit\nexit 0\n' > "$d/.git/hooks/post-commit"; chmod +x "$d/.git/hooks/post-commit"; out=$(UPIN='y\ny\n' up "$d")
 check "rust-only: an ampersand in the target path is printed as written in the hook message" "printf '%s' \"\$out\" | grep -qF 'only in the backup, $d/.harness-backup/'"
 RS=$(new); printf '#!/bin/bash\nfor a in "$@"; do p="$(pwd -P)/$a"; case "$a" in /*) p="$a";; esac; for r in $RMRELS; do case "$p" in */"$r") b=$(echo "${p%%/$r}"/.harness-backup/*/"$r"); { [ -f "$b" ] && cmp -s "$p" "$b"; } || echo "$p" >> "$RMLOG";; esac; done; done\nexec /bin/rm "$@"\n' > "$RS/rm"; chmod +x "$RS/rm"
-RANDOM=20260112; answers=('y' 'yes' 'YES' ' Y ' 'n' 'no' '' 'maybe' 'y es' 'yess'); yesn=(1 1 1 1 0 0 0 0 0 0); files=("${RUST_ONLY_RELS[@]}")
+seed_rng 20260112; answers=('y' 'yes' 'YES' ' Y ' 'n' 'no' '' 'maybe' 'y es' 'yess'); yesn=(1 1 1 1 0 0 0 0 0 0); files=("${RUST_ONLY_RELS[@]}")
 bad=0; viol=0; nyes=0; nno=0
 for ((n=0;n<30;n++)); do
   gostack; ai=$((RANDOM % ${#answers[@]})); st=(); orig=()
