@@ -18,6 +18,8 @@ No screens. The owner skipped the UX step on 11/12/2026, and the criteria come f
 - AC-6: Evals and improvement still hold. Reviewer misses still lead to the eval set. When the model changes, there is also a step that reviews the harness rules for removal and re-runs the eval set.
 - AC-7: Every rule, step or agent that is removed or changed is listed in the slice record with its reason.
 - AC-8: The changes reach installers on `install.sh --upgrade` and `install.ps1 -Upgrade`, this repo runs the same harness after its own upgrade, and `bash tests/run-all.sh` passes.
+- AC-9: Change route, no behaviour change, no test deleted, skipped or weakened, full suite passes, msg: "Yes go ahead". The 25 byte-identical `check()` copies in `tests/*.sh` are replaced by one sourced `tests/_lib.sh`; the `ok`/`FAIL` lines of `bash tests/run-all.sh` are the same before and after. The one differing copy stays as it is.
+- AC-10: Change route, no behaviour change, no test deleted, skipped or weakened, full suite passes, msg: "Yes go ahead". `capabilities/_lib/spend.sh` gains a header, its generic helpers `num`, `int` and `show` are renamed with a `spend_` prefix in every caller, and one-line `&&`/`||` chains are split. Covered by `tests/spend_test.sh`, `tests/replay_test.sh` and `tests/autonomous_test.sh`.
 
 ## Architecture
 
@@ -96,6 +98,8 @@ Dependencies: T1.1 before T1.7. T1.6 before T1.7 and T1.8. T1.10 needs T1.5 to T
 | T4.3 | S4 | AC-7 | `README.md`, `docs/installer.md`, `tests/template_test.sh` | 100 | n/a |
 | T4.4 | S4 | AC-8 | none (owner upgrade, `ROOT-COPY: same`) | 5 | n/a: owner step |
 | T4.5 | S4 | AC-2, AC-3, AC-4 | `docs/evals.md`, `docs/eval-tasks.md` (after-measures beside the baseline) | 80 | n/a: records |
+| FIX-1 | BUG-1 | AC-9 | `tests/_lib.sh`, the 25 `tests/*_test.sh` scripts with an identical `check()` | 150 | n/a: change route, same `ok`/`FAIL` lines before and after |
+| FIX-2 | BUG-2 | AC-10 | `capabilities/_lib/spend.sh`, callers `capabilities/benchmark/audit.sh`, `bookkeeping.sh`, `replay.sh`, `run-pilot.sh`, `tests/spend_test.sh` | 200 | n/a: change route, `tests/spend_test.sh` unchanged in assertions |
 
 ## Deferred acceptance criteria
 
@@ -121,4 +125,4 @@ None.
 - [ ] CI security checks in place before PR acceptance. No evidence: `.github/workflows/test.yml` runs the tests and the comment ratchet, but not the hidden-Unicode scan, gitleaks or Semgrep
 - [x] Costs considered. Evidence: the Cost table above, each figure sourced or "unknown" with a reason
 - [x] CI planned and deployment assessed. Evidence: "CI and deployment" above
-- [x] Plan approved. Evidence: the owner's "Approved" in chat on 11/12/2026
+- [ ] Plan approved. Evidence: the owner's "Approved" in chat on 11/12/2026
