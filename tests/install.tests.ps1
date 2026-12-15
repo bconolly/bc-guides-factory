@@ -4,6 +4,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 $OnWin = $env:OS -eq 'Windows_NT'
 $script:pass = 0; $script:fail = 0
 function Check($name, [bool]$ok) { if ($ok) { $script:pass++; "ok   $name" } else { $script:fail++; "FAIL $name" } }
+function SeedRng([int]$default) { $s = if ($env:PROP_SEED) { [int]$env:PROP_SEED } else { $default }; Write-Host "property seed: $s (PROP_SEED=$s replays it)"; New-Object System.Random $s }
 function NewDir { $d = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid()); New-Item -ItemType Directory $d | Out-Null; $d }
 function Install($d, $extra = @{}) {
   $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' }
@@ -959,7 +960,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Put "$d/.git/hooks/post-commit" $undoHook; & chmod +x "$d/.git/hooks/post-commit"
   $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
   Check 'rust-only: an ampersand in the target path is printed as written in the hook message' ($r.Out.Contains("only in the backup, $d/.harness-backup/"))
-  $rng2 = New-Object System.Random 20260113; $bad = 0; $ntr = 0
+  $rng2 = SeedRng 20260113; $bad = 0; $ntr = 0
   for ($n = 0; $n -lt 12; $n++) {
     $d = GitGo; $want = @('.claude/agents/developer.md', '.claude/harness-base/manifest.sha256'); $anyTr = $false
     foreach ($f in $RustOnlyRels) {
@@ -977,7 +978,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'rust-only: property: the commits hold exactly the written paths plus the tracked removed paths and nothing is left staged (12 seeded cases)' (($bad -eq 0) -and ($ntr -gt 3))
 } else { 'skip rust-only offer git checks (git not found)' }
 $logInst = PatchInst 'try { $rc = Invoke-PinnedSh $rel $bkf }' 'if (-not ((IsPlain $bkf) -and ((Get-Sha $bkf) -ceq (Get-Sha (Join-Path $Target $rel))))) { [IO.File]::AppendAllText($env:RMLOG, "$rel`n") }; try { $rc = Invoke-PinnedSh $rel $bkf }'
-$rng = New-Object System.Random 20260112; $answers = @('y', 'yes', 'YES', ' Y ', 'n', 'no', '', 'maybe', 'y es', 'yess'); $yesn = @(1, 1, 1, 1, 0, 0, 0, 0, 0, 0)
+$rng = SeedRng 20260112; $answers = @('y', 'yes', 'YES', ' Y ', 'n', 'no', '', 'maybe', 'y es', 'yess'); $yesn = @(1, 1, 1, 1, 0, 0, 0, 0, 0, 0)
 $bad = 0; $viol = 0; $nyes = 0; $nno = 0; $env:RMLOG = Join-Path (NewDir) 'rmlog'
 for ($n = 0; $n -lt 30; $n++) {
   $d = GoStack; $ai = $rng.Next($answers.Count); $st = @(); $sha = @(); Put "$d/other.txt" "other`n"
@@ -1016,7 +1017,7 @@ if ($OnWin) {
   }
 } else { . $rmChecks }
 . (ImportFn 'Test-RustStack', 'Test-RustOnly')
-$rng = New-Object System.Random 20260101
+$rng = SeedRng 20260101
 $edges = @('', 'a', 'Z', '7', '_', ' ', '/', '+', '-', '(', '.', ', ', ' no ')
 function Oracle([string]$s) {
   $l = $s.ToLowerInvariant(); $i = 0
@@ -1050,7 +1051,7 @@ Check 'rust-only: the copy writes a Rust-only path only when the stack is Rust, 
 . (ImportFn 'Get-RustOnlyClass', 'Exists', 'IsLink', 'ParentIsLink', 'Get-MfHash', 'IsPlain', 'Get-Sha', 'Get-BytesSha')
 $baseRel = '.claude/harness-base'; $basePresent = $true
 $Target = NewDir; $Src = NewDir; New-Item -ItemType Directory "$Target/$baseRel" | Out-Null
-$rng = New-Object System.Random 20260102
+$rng = SeedRng 20260102
 function RoCls { $script:mf = $null; Get-RustOnlyClass 'f' }
 function Rnd { $b = New-Object byte[] ($rng.Next(1, 41)); $rng.NextBytes($b); , $b }
 $bad = 0; $nun = 0; $nch = 0

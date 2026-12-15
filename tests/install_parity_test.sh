@@ -7,7 +7,10 @@ pass=0; fail=0
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
 
-names() { grep -oE "rust-only: [^'\"]*" "$1" | sort -u; }
+names() {
+  { grep -oP '(?<=")rust-only: (?:[^"\\]|\\.)*' "$1" | sed 's/\\"/"/g'
+    grep -oP "(?<=')rust-only: (?:[^']|'')*" "$1" | sed "s/''/'/g"; } | sort -u
+}
 not() { ! "$@"; }
 same_names() {
   local a b
@@ -29,6 +32,18 @@ check "a name in one suite only is caught" not same_names "$T/a" "$T/c"
 check "a name missing from the other suite is caught" not same_names "$T/c" "$T/a"
 : > "$T/empty"
 check "two empty sets never compare equal" not same_names "$T/empty" "$T/empty"
+
+printf 'check "rust-only: it'"'"'s a"\n' > "$T/q1"; printf 'check "rust-only: it'"'"'s b"\n' > "$T/q2"
+check "names differing only after an apostrophe are told apart" not same_names "$T/q1" "$T/q2"
+printf "Check 'rust-only: say \"x\" a'\n" > "$T/d1"; printf "Check 'rust-only: say \"x\" b'\n" > "$T/d2"
+check "names differing only after a double quote are told apart" not same_names "$T/d1" "$T/d2"
+printf "Check 'rust-only: it''s a'\n" > "$T/e1"; printf 'check "rust-only: it'"'"'s a"\n' > "$T/e2"
+check "a doubled single quote is read as one apostrophe" same_names "$T/e1" "$T/e2"
+printf 'check "rust-only: say \\"x\\" a"\n' > "$T/f1"; printf "Check 'rust-only: say \"x\" a'\n" > "$T/f2"
+check "an escaped double quote matches a plain one" same_names "$T/f1" "$T/f2"
+
+no_literal_seed() { ! grep -qE 'System\.Random[ (]+[0-9]' "$1"; }
+check "no PowerShell seeded loop uses a literal System.Random seed" no_literal_seed "$ROOT/tests/install.tests.ps1"
 
 prop() {
   local i n j
