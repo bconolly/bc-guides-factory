@@ -3,7 +3,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$ROOT/template/.github/scripts/check-duplicates.py"
 pass=0; fail=0
-check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+. "$ROOT/tests/_lib.sh"
 command -v python3 >/dev/null || { echo "python3 is required to run these tests"; exit 1; }
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1

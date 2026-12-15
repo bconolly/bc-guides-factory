@@ -3,7 +3,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PT="$ROOT/capabilities/active-security/project/.github/active-security/pentest"
 pass=0; fail=0
-check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+. "$ROOT/tests/_lib.sh"
 if [ "$(id -u)" != 0 ] || ! command -v nft >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1; then
   echo "skip: needs root, nft and ip"; [ "${ARMATURE_E2E_REQUIRED:-}" != 1 ]; exit $?
 fi

@@ -5,7 +5,7 @@ HU="$ROOT/template/.github/scripts/check-hidden-unicode.sh"
 ND="$ROOT/template/.github/scripts/check-new-deps.py"
 W="$ROOT/template/.github/workflows/ci.yml"
 pass=0; fail=0
-check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+. "$ROOT/tests/_lib.sh"
 R=$(mktemp -d); trap 'rm -rf "$R"' EXIT
 newrepo() { rm -rf "$R/$1"; mkdir -p "$R/$1"; cd "$R/$1" && git init -q && git config user.email t@example.com && git config user.name t && git config commit.gpgsign false; }
 rc() { "$@" >/dev/null 2>&1; echo $?; }
