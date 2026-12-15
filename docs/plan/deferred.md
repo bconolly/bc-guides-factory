@@ -114,3 +114,6 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S8.1-T1-sec-2 | S8.1-T1 | set POWERSHELL_TELEMETRY_OPTOUT=1 in the pwsh and Windows jobs so CI sends no telemetry (docs/spikes/s8.1-runners.md:26) | security-reviewer | planned in S8.1-T6 |
 | S8.1-T1-sec-3 | S8.1-T1 | CI should use the runner image pwsh, not a downloaded copy (docs/spikes/s8.1-runners.md:22) | security-reviewer | planned in S8.1-T6 |
 | S8.1-T1-sec-4 | S8.1-T1 | windows-2025 is a label GitHub updates, not a fixed digest; the pin gives stability, not a supply-chain guarantee (docs/spikes/s8.1-runners.md) | security-reviewer | planned in S8.1-T6 |
+| S8.1-T2-code-4 | S8.1-T2 | no_literal_seed misses the short type name, so [Random]::new(5) or New-Object Random 5 would pass (tests/install_parity_test.sh:46) | code-reviewer | open |
+| S8.1-T2-sec-1 | S8.1-T2 | add tests/_seed.sh to HARNESS_PATHS if a gate suite ever sources it (tests/harness_guard_test.sh:7) | security-reviewer | open |
+| S8.1-T2-sec-2 | S8.1-T2 | the fake-mktemp folder in the new() check is never removed (tests/install_test.sh:9) | security-reviewer | open |

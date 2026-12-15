@@ -38,4 +38,4 @@
 | FIX-2 | done | 1 | base: d4a62d5ee0066820895072d2bea4f82c50666dc7, head: f7de67855c9d5db95bead63893a16d4f196c07a4, code: PASS, sec: PASS, deferred: 0, closed: none |
 | FIX-1-s8session | building | 0 | base: 096f0521acdb7940715be6982a0d7ca785f3c5d9, FIX-1-s8session removed by owner: "Remove it, start S8.1 (Recommended)" |
 | S8.1-T1 | done | 1 | base: f312279f81ed1c7e00ec3e57e1dc6be245bc50aa, head: 5b0306c305f082d7bb4b4aea0601a8c74e955625, code: PASS, sec: PASS, deferred: 5, closed: code-1@1d, sec-1@1d, sec-2@1d, sec-3@1d, sec-4@1d |
-| S8.1-T2 | building | 0 | base: 031892382070dd0bd6a88c6d4afe850182ca7218 |
+| S8.1-T2 | done | 2 | base: 031892382070dd0bd6a88c6d4afe850182ca7218, head: d2674f98b151b2afa068b35825bd9cb01fdf2824, code: PASS, sec: PASS, deferred: 3, closed: code-1@1f, code-2@1f, code-3@1f |
