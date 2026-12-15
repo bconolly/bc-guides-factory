@@ -959,6 +959,22 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Put "$d/.git/hooks/post-commit" $undoHook; & chmod +x "$d/.git/hooks/post-commit"
   $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
   Check 'rust-only: an ampersand in the target path is printed as written in the hook message' ($r.Out.Contains("only in the backup, $d/.harness-backup/"))
+  $rng2 = New-Object System.Random 20260113; $bad = 0; $ntr = 0
+  for ($n = 0; $n -lt 12; $n++) {
+    $d = GitGo; $want = @('.claude/agents/developer.md', '.claude/harness-base/manifest.sha256'); $anyTr = $false
+    foreach ($f in $RustOnlyRels) {
+      $tr = $rng2.Next(2); $pr = $rng2.Next(2)
+      if ($tr -eq 0) { G $d @('rm', '-q', '--cached', $f) | Out-Null }
+      if ($pr -eq 0) { Remove-Item -LiteralPath "$d/$f" }
+      if ($tr -eq 0) { G $d @('commit', '-qm', "untrack $f") | Out-Null }
+      if (($tr -eq 1) -and ($pr -eq 1)) { $want += $f; $anyTr = $true }
+    }
+    $n0 = Head $d; $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
+    $got = @(G $d @('diff', '--name-only', $n0, 'HEAD') | ForEach-Object { "$_" }); [Array]::Sort($got, [StringComparer]::Ordinal); [Array]::Sort($want, [StringComparer]::Ordinal)
+    if ((($got -join '|') -cne ($want -join '|')) -or ((Staged $d).Count -ne 0)) { $bad++ }
+    if ($anyTr) { $ntr++ }
+  }
+  Check 'rust-only: property: the commits hold exactly the written paths plus the tracked removed paths and nothing is left staged (12 seeded cases)' (($bad -eq 0) -and ($ntr -gt 3))
 } else { 'skip rust-only offer git checks (git not found)' }
 $logInst = PatchInst 'try { $rc = Invoke-PinnedSh $rel $bkf }' 'if (-not ((IsPlain $bkf) -and ((Get-Sha $bkf) -ceq (Get-Sha (Join-Path $Target $rel))))) { [IO.File]::AppendAllText($env:RMLOG, "$rel`n") }; try { $rc = Invoke-PinnedSh $rel $bkf }'
 $rng = New-Object System.Random 20260112; $answers = @('y', 'yes', 'YES', ' Y ', 'n', 'no', '', 'maybe', 'y es', 'yess'); $yesn = @(1, 1, 1, 1, 0, 0, 0, 0, 0, 0)
