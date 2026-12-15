@@ -4,6 +4,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
+. "$ROOT/tests/_seed.sh" || exit 1
 check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 new() { local d; d=$(mktemp -d) && [ -d "$d" ] || { echo "mktemp failed" >&2; kill -TERM $$; return 1; }; printf '%s\n' "$d"; }
 fw=$(new); printf '#!/bin/sh\nexit 1\n' > "$fw/mktemp"; chmod +x "$fw/mktemp"
@@ -888,7 +889,6 @@ check "rust-only: reconfigure answering Go does not copy them" "none_of $d"
 check "rust-only: reconfigure answering Go records Go" "grep -q '^- Stack: Go' $d/CLAUDE.md"
 
 eval "$(grep -E '^(in_list|is_rust_(stack|only))\(\)' "$ROOT/install.sh")"
-seed_rng() { RANDOM=${PROP_SEED:-$1}; echo "property seed: ${PROP_SEED:-$1} (PROP_SEED=<n> replays it)"; }
 seed_rng 20260101
 edges=("" a Z 7 _ " " / + - "(" "." ", " " no ")
 oracle() { local l="${1,,}"; [[ "$l" =~ (^|[^a-z0-9_])rust($|[^a-z0-9_]) ]]; }

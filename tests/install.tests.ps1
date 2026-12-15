@@ -960,6 +960,13 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Put "$d/.git/hooks/post-commit" $undoHook; & chmod +x "$d/.git/hooks/post-commit"
   $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
   Check 'rust-only: an ampersand in the target path is printed as written in the hook message' ($r.Out.Contains("only in the backup, $d/.harness-backup/"))
+  $oldSeed = $env:PROP_SEED; $sd = 7
+  try {
+    $env:PROP_SEED = "$sd"; $s1 = (SeedRng 1).Next(); $s2 = (SeedRng 2).Next(); $ref = (New-Object System.Random $sd).Next()
+    $env:PROP_SEED = $null; $u1 = (SeedRng 5).Next(); $u2 = (SeedRng 5).Next()
+  } finally { $env:PROP_SEED = $oldSeed }
+  Check 'seed: PROP_SEED overrides the default and replays the same sequence' (($s1 -eq $s2) -and ($s1 -eq $ref))
+  Check 'seed: without PROP_SEED the default seed gives the same sequence each time' ($u1 -eq $u2)
   $rng2 = SeedRng 20260113; $bad = 0; $ntr = 0
   for ($n = 0; $n -lt 12; $n++) {
     $d = GitGo; $want = @('.claude/agents/developer.md', '.claude/harness-base/manifest.sha256'); $anyTr = $false
