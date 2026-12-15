@@ -16,7 +16,7 @@ sum() { spend_summary "$L" "$1"; }
 
 check "limits.env holds the one limit and the arm count" bash -c 'grep -qx "TOTAL_AUD=50" "$1" && grep -qx "ARMS=2" "$1"' _ "$LIMITS"
 check "the target fraction is 0.7" test "$SPEND_TARGET_FRACTION" = 0.7
-check "allowance: A\$25 share, rate 1.5, 6 runs" bash -c 'source "$1"; [ "$(show "$(spend_allowance 25 1.5 6)")" = 1.9444 ]' _ "$ROOT/capabilities/_lib/spend.sh"
+check "allowance: A\$25 share, rate 1.5, 6 runs" bash -c 'source "$1"; [ "$(spend_show "$(spend_allowance 25 1.5 6)")" = 1.9444 ]' _ "$ROOT/capabilities/_lib/spend.sh"
 check "spend_check passes under the target" rc_is 0 spend_check 10 2 25 1.5
 check "spend_check passes exactly at the target" rc_is 0 spend_check 14.5 2 25 1.5
 check "spend_check refuses past the target" rc_is 2 spend_check 14.6 2 25 1.5
