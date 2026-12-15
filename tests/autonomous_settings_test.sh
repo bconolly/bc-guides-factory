@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 S="$ROOT/capabilities/autonomous/settings.unattended.json"
 RUN="$ROOT/capabilities/autonomous/run.sh"
 pass=0; fail=0
-. "$ROOT/tests/_lib.sh"
+. "$ROOT/tests/_lib.sh" || exit 1
 jqt() { jq -e "$1" "$S" >/dev/null 2>&1; }
 
 check "settings file exists and is valid JSON" jqt '.'

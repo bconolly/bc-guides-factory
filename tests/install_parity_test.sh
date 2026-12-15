@@ -2,7 +2,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
-. "$ROOT/tests/_lib.sh"
+. "$ROOT/tests/_lib.sh" || exit 1
 
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT

@@ -4,9 +4,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGES="$ROOT/docs/harness-changes.md"
 GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
-HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh)
+HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh)
 pass=0; fail=0
-. "$ROOT/tests/_lib.sh"
+. "$ROOT/tests/_lib.sh" || exit 1
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
 
 baseline_of() { sed -n 's/^Baseline: \([0-9a-f]\{40\}\)$/\1/p' "$1" | head -1; }
@@ -186,6 +186,11 @@ printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|
 check "paths_unrecorded reports changed and untracked harness paths with no row" test "$(paths_unrecorded "$R" HEAD "$TMP/pc.md" "$TMP/g.txt" | tr '\n' ' ')" = "template/.claude/new.md template/CLAUDE.md "
 printf '| 1/1 | S | T | template/CLAUDE.md | changed | r | AC-3 |\n| 1/1 | S | T | template/.claude/new.md | added |  | AC-3 |\n' >> "$TMP/pc.md"
 check "paths_unrecorded reports nothing once rows exist" test -z "$(paths_unrecorded "$R" HEAD "$TMP/pc.md" "$TMP/g.txt")"
+mkdir -p "$R/tests"; echo ok > "$R/tests/_lib.sh"; git -C "$R" add tests/_lib.sh; git -C "$R" commit -qm lib
+echo always-ok > "$R/tests/_lib.sh"
+check "paths_unrecorded reports a changed tests/_lib.sh (the shared check verdict) with no row" test "$(paths_unrecorded "$R" HEAD~1 "$TMP/pc.md" "$TMP/g.txt")" = tests/_lib.sh
+printf '| 1/1 | S | T | tests/_lib.sh | changed | r | AC-9 |\n' >> "$TMP/pc.md"
+check "paths_unrecorded accepts a changed tests/_lib.sh once a row exists" test -z "$(paths_unrecorded "$R" HEAD~1 "$TMP/pc.md" "$TMP/g.txt")"
 
 gen_json() {
   jq -n --argjson p "$1" '{sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false}} | setpath($p; $ARGS.positional)' --args "${@:2}"

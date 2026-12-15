@@ -3,7 +3,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 EV="$ROOT/docs/evals.md"
 pass=0; fail=0
-. "$ROOT/tests/_lib.sh"
+. "$ROOT/tests/_lib.sh" || exit 1
 row() { grep -F "| Armature benchmark pilot | $1 |" "$EV"; }
 row_ok() {
   local r; r=$(row "$1") || { echo "no row titled: $1"; return 1; }

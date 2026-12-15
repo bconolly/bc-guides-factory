@@ -4,7 +4,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 H="$ROOT/template/.claude/hooks"
 pass=0; fail=0
-. "$ROOT/tests/_lib.sh"
+. "$ROOT/tests/_lib.sh" || exit 1
 
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
 command -v rustfmt >/dev/null || { echo "rustfmt is required to run these tests"; exit 1; }

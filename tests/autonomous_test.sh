@@ -5,7 +5,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUN="$ROOT/capabilities/autonomous/run.sh"
 pass=0; fail=0
-. "$ROOT/tests/_lib.sh"
+. "$ROOT/tests/_lib.sh" || exit 1
 has() { grep -qF -- "$2" "$1"; }
 
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
