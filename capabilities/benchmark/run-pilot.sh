@@ -168,7 +168,7 @@ arm_b() {
   [[ "$outcome" =~ ^[A-Z-]+$ ]] || outcome=UNKNOWN
   local c t code
   c=$(sed -n 's/^- Estimated cost US\$: //p' "$rep" 2>/dev/null | head -1); t=$(sed -n 's/^- Turns used: //p' "$rep" 2>/dev/null | head -1)
-  [[ "$c" =~ ^[0-9]+(\.[0-9]+)?$ ]] || c=unknown
+  spend_num "$c" || c=unknown
   spend_int "${t:-x}" || t=unknown
   [ "$outcome" != REFUSED ] || c=0
   code=$(sed -n 's/^- Agent stop line: UNATTENDED STOP: \([A-Z-]*\).*/\1/p' "$rep" 2>/dev/null | head -1)

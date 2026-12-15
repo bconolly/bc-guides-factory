@@ -34,6 +34,8 @@ S8.1 criteria. Each holds with no check deleted, skipped or weakened, every exis
 - AC-19: Change route, no behaviour change, no test deleted, skipped or weakened, full suite passes (the 10 replay sandbox failures of this container are the known gap), msg: "Approve, change route for FIX-3". `num` and `int` in `capabilities/_lib/spend.sh` are renamed `spend_num` and `spend_int` in every caller, including `capabilities/autonomous/run.sh`; the awk function inside `SPEND_AWK_SHOW` keeps its name. Covered by `tests/spend_test.sh`, `tests/replay_test.sh` and `tests/autonomous_test.sh`. The header comment waits for the owner's comment baseline update and is not in this row.
 - AC-20: Finding FIX-1-code-2 is closed: `lib_check_ok` in `tests/harness_guard_test.sh` fails a helper that only runs `exit 0` (a marker is printed after the checks and a fixture covers it), the new fixture fails before the fix, and the full suite passes with the same ok/FAIL lines apart from the added checks.
 - AC-21: `docs/plan/security.md` STRIDE row 46 states the residual that the guard's own `check()` is inline, the shared helper is verified by a subshell probe, and a helper that passes the probe but misbehaves on other input is not detected. Text only; `bash tests/run-all.sh` still passes.
+- AC-22: Change route, no behaviour change, no test deleted, skipped or weakened, full suite passes (the 10 replay sandbox failures and the 6 rag_install failures of this container are the known gap), msg: "Approve FIX-6, FIX-7 and drop FIX-4-sec-2". `capabilities/benchmark/run-pilot.sh` uses `spend_num "$c" || c=unknown` in place of its inline copy of the `SPEND_NUM_RE` pattern, so the number rule has one definition. Covered by `tests/benchmark_pilot_test.sh` and `tests/spend_test.sh`. Closes deferred FIX-3-sec-1.
+- AC-23: `docs/plan/security.md` STRIDE row 46 residual also says that a helper can forge the probe's marker and exit 0 (a combined trap, a saved-fd write, a redefined `[` or `declare`), matching the FIX-4 row in `docs/harness-changes.md`. Text only; `bash tests/run-all.sh` still passes. Closes deferred FIX-4-sec-3.
 
 ## Architecture
 
@@ -125,6 +127,8 @@ S8.1 dependencies: S8.1 starts after FIX-1 and FIX-2 are merged, because FIX-1 r
 | FIX-3 | BUG-3 | AC-19 | `capabilities/_lib/spend.sh`, `capabilities/autonomous/run.sh`, `capabilities/benchmark/audit.sh`, `bookkeeping.sh`, `replay.sh`, `run-pilot.sh`, `tests/spend_test.sh` | 150 | n/a: change route, same ok/FAIL lines before and after |
 | FIX-4 | BUG-4 | AC-20 | `tests/harness_guard_test.sh`, `docs/harness-changes.md` | 60 | A helper made only of `exit 0`, an empty one and an always-pass one each fail the probe |
 | FIX-5 | BUG-5 | AC-21 | `docs/plan/security.md` | 10 | n/a: text |
+| FIX-6 | BUG-6 | AC-22 | `capabilities/benchmark/run-pilot.sh` | 5 | n/a: change route, same ok/FAIL lines before and after |
+| FIX-7 | BUG-7 | AC-23 | `docs/plan/security.md` | 5 | n/a: text |
 
 ## Deferred acceptance criteria
 
@@ -150,4 +154,4 @@ None.
 - [ ] CI security checks in place before PR acceptance. No evidence: `.github/workflows/test.yml` runs the tests and the comment ratchet, but not the hidden-Unicode scan, gitleaks or Semgrep
 - [x] Costs considered. Evidence: the Cost table above, each figure sourced or "unknown" with a reason
 - [x] CI planned and deployment assessed. Evidence: "CI and deployment" above
-- [x] Plan approved. Evidence: the owner's "Approved" in chat on 11/12/2026; S8.1, FIX-1 and FIX-2 approved with "Yes, approve" on 15/12/2026; FIX-3, FIX-4 and FIX-5 approved with "Approve, change route for FIX-3" on 15/12/2026
+- [x] Plan approved. Evidence: the owner's "Approved" in chat on 11/12/2026; S8.1, FIX-1 and FIX-2 approved with "Yes, approve" on 15/12/2026; FIX-3, FIX-4 and FIX-5 approved with "Approve, change route for FIX-3" on 15/12/2026; FIX-6 and FIX-7 approved with "Approve FIX-6, FIX-7 and drop FIX-4-sec-2" on 15/12/2026
