@@ -39,11 +39,15 @@ Today `eval-set` tests the builder (ET-1 to ET-3, script-graded replays). Nothin
 ## 4. Scoring (new, replaces step 8)
 
 - **Caught:** a defect counts as caught when more than half of its runs report a finding at the expected file:line with severity `major` or `blocker`. **Decision:** the page uses "important"; our nearest are `major` and `blocker`.
+- **Also report all-runs:** the number of defects reported in every one of the 3 runs (called pass^k in the archetypes article: all k attempts succeed). A gate people rely on needs this, and it is never higher than the majority count. **Decision for BC:** which of the two counts as `caught` for keep or drop; the draft reports both until you choose.
 - **Recall:** defects caught of defects run.
 - **Noise:** average findings per run on healthy tasks, with `major` and `blocker` counted on their own line. Findings the owner labels as real defects do not count.
 - When noise drops after a change, list the findings that disappeared for the owner to check, because some may have been real.
 - **Change counts only if** the difference from baseline is larger than the spread between `baseline-1` and `baseline-2`. Otherwise report "no detectable change". **Decision:** I have not defined a statistical test; the page does not give one either.
 - Report counts only (unchanged): tasks run, runs, caught, missed, and noise per run. No single score.
+- **Contingency table:** for each agent, a table of the agent's severity (none, minor, major, blocker) against the reference severity, with row and column totals, so the label mix is visible. Accuracy alone is not reported, because healthy tasks dominate it.
+- **Chance-corrected agreement:** once there are at least 20 defect tasks, also report agreement with the owner's reference labels using a chance-corrected statistic (Cohen's kappa, or the Gerrity score for ordered severities). Below 20, report the table only, because the scores are unstable on a handful of cases. **Decision:** the 20 threshold is borrowed from the holdout rule, not from the articles.
+- **Reference labels:** the owner's quotes on defect and healthy tasks are the reference. Where the owner is unsure, the row is marked `unclear` and left out of agreement scores.
 
 ## 5. Holdout (new)
 
@@ -60,7 +64,7 @@ A second miss of the same kind is already a proposed rule for the owner. After t
 
 ## 8. Runs table columns
 
-`Date | Change | Task | Run | Result | Evidence` (adds `Run`: `baseline-1`, `baseline-2`, or `1`..`3`).
+`Date | Change | Agent version | Task | Run | Result | Evidence` (adds `Run`: `baseline-1`, `baseline-2`, or `1`..`3`, and `Agent version`: the commit of the agent file under test and the model it ran on, so no run is compared with another unless both are recorded).
 
 ## Decisions by BC (15/12/2026)
 
@@ -68,6 +72,10 @@ A second miss of the same kind is already a proposed rule for the owner. After t
 2. `code-reviewer` and `judge` first. `security-reviewer` tasks wait for real security misses.
 3. A healthy task needs the owner's quote only, recorded as "healthy as far as known".
 4. No seeded slices. Wait for real misses before adding any `*-defect` task.
+
+## Sources of the additions
+
+Added 15/12/2026 from three posts at faggian.dev/blog (the archetypes of agent evaluation, scoring agent labels like forecasts, and one number to trust). The pass^k idea, the contingency table, the chance-corrected agreement and the versioning advice come from them. The thresholds and the mapping to our agents are mine.
 
 ## Limits
 
