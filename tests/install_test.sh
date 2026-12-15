@@ -1036,6 +1036,22 @@ for ((n=0;n<30;n++)); do
 done
 check "rust-only: property: no removal without a yes, a yes removes exactly the unchanged files, changed and link files stay, each removed file is byte-equal in the backup (30 seeded cases)" "[ $bad -eq 0 ] && [ $nyes -gt 5 ] && [ $nno -gt 5 ]"
 check "rust-only: property: a removal happens only after its backup copy exists and equals it (30 seeded cases)" "[ $viol -eq 0 ]"
+seed_rng 20260113; bad=0; ncommit=0; ntracked=0
+for ((n=0;n<12;n++)); do
+  gitgo; want=$'.claude/agents/developer.md\n.claude/harness-base/manifest.sha256'; any_tr=0
+  for f in "${RUST_ONLY_RELS[@]}"; do
+    tr=$((RANDOM % 2)); pr=$((RANDOM % 2))
+    [ $tr = 0 ] && git -C "$d" rm -q --cached "$f"
+    [ $pr = 0 ] && rm "$d/$f"
+    [ $tr = 0 ] && git -C "$d" commit -qm "untrack $f"
+    [ $tr = 1 ] && [ $pr = 1 ] && { want+=$'\n'"$f"; any_tr=1; }
+  done
+  n0=$(git -C "$d" rev-parse HEAD); UPIN='y\ny\n' up "$d" >/dev/null
+  got=$(git -C "$d" diff --name-only "$n0" HEAD | sort); exp=$(printf '%s\n' "$want" | sort)
+  [ "$got" = "$exp" ] && git -C "$d" diff --cached --quiet || bad=$((bad+1))
+  ncommit=$((ncommit+1)); ntracked=$((ntracked+any_tr))
+done
+check "rust-only: property: the commits hold exactly the written paths plus the tracked removed paths and nothing is left staged (12 seeded cases)" "[ $bad -eq 0 ] && [ $ncommit -eq 12 ] && [ $ntracked -gt 3 ]"
 
 FX=$(new) || exit 1; git -C "$ROOT" archive HEAD | tar -x -C "$FX"
 FX2=$(new) || exit 1; git -C "$ROOT" archive HEAD | tar -x -C "$FX2"
