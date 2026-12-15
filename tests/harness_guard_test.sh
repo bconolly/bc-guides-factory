@@ -6,7 +6,7 @@ GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
 HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh)
 pass=0; fail=0
-. "$ROOT/tests/_lib.sh" || exit 1
+check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
 
 baseline_of() { sed -n 's/^Baseline: \([0-9a-f]\{40\}\)$/\1/p' "$1" | head -1; }
@@ -136,6 +136,13 @@ tasks_unrecorded() {
     | while IFS=$'\t' read -r c f; do change_unrecorded "$root" "$changes" "$c" "$f" "$@"; done | sort -u
 }
 
+lib_check_ok() {
+  ( unset -f check; pass=0; fail=0; . "$1" >/dev/null 2>&1 || exit 1
+    declare -F check >/dev/null || exit 1
+    check x false >/dev/null 2>&1; [ "$fail" -eq 1 ] && [ "$pass" -eq 0 ] || exit 1
+    check x true >/dev/null 2>&1; [ "$pass" -eq 1 ] && [ "$fail" -eq 1 ] )
+}
+
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 BASE=$(first_baseline "$ROOT" docs/harness-changes.md)
 check "the Baseline line is the one first committed" baseline_pinned "$ROOT" docs/harness-changes.md
@@ -143,6 +150,7 @@ check "the Baseline commit is present in this clone" baseline_present "$ROOT" "$
 check "harness-changes.md has a Baseline line naming a commit" sh -c "[ -n '$BASE' ] && git -C '$ROOT' cat-file -e '$BASE^{commit}'"
 check "the Baseline is an ancestor of HEAD" git -C "$ROOT" merge-base --is-ancestor "${BASE:-HEAD}" HEAD
 check "harness-changes.md has the table header" grep -qxF '| Date | Slice | Task | Item | Change | Reason | AC |' "$CHANGES"
+check "tests/_lib.sh defines a check() that counts a failure and a pass" lib_check_ok "$ROOT/tests/_lib.sh"
 check "gate-tests.txt lists checks" sh -c "grep -qv '^#' '$GATES'"
 
 [ -n "$BASE" ] || { echo "$pass passed, $fail failed"; exit 1; }
@@ -326,6 +334,10 @@ echo x > "$U/tests/fixtures/gate-tests.txt"; git -C "$U" add tests/fixtures/gate
 check "first_blob fails for a file that is only staged, never committed" sh -c "$(declare -f first_blob added_in); ! first_blob '$U' tests/fixtures/gate-tests.txt >/dev/null"
 git -C "$U" commit -qm add; echo y > "$U/tests/fixtures/gate-tests.txt"
 check "first_blob returns the first committed copy" sh -c "$(declare -f first_blob added_in); [ \"\$(first_blob '$U' tests/fixtures/gate-tests.txt)\" = x ]"
+: > "$TMP/empty_lib.sh"; printf 'check() { pass=$((pass+1)); }\n' > "$TMP/pass_lib.sh"; printf 'check() { fail=$((fail+1)); }\n' > "$TMP/fail_lib.sh"
+check "lib_check_ok fails for an empty helper" bash -c "$(declare -f lib_check_ok); ! lib_check_ok '$TMP/empty_lib.sh'"
+check "lib_check_ok fails for a check() that always passes" bash -c "$(declare -f lib_check_ok); ! lib_check_ok '$TMP/pass_lib.sh'"
+check "lib_check_ok fails for a check() that never passes" bash -c "$(declare -f lib_check_ok); ! lib_check_ok '$TMP/fail_lib.sh'"
 suite_list() { awk '/^tests=\(/ { on = 1 } on { sub(/#.*/, ""); i = index($0, ")"); if (i) { print substr($0, 1, i - 1); exit } print }' "$1"; }
 check "run-all.sh runs the guard" bash -c "$(declare -f suite_list); suite_list '$ROOT/tests/run-all.sh' | grep -qw harness_guard"
 printf 'tests=(install ci)
