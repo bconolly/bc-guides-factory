@@ -42,4 +42,4 @@
 | FIX-3 | done | 1 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: 6d38a6e1c6eb2ab1c4a5ee423b660041cae541e8, code: PASS, sec: PASS, deferred: 1, closed: sec-1@1d |
 | FIX-5 | done | 2 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: e86fc08ff5b998544076db6166aa07474268b404, code: PASS, sec: PASS, deferred: 0, closed: sec-1@2f |
 | FIX-6 | building | 0 | base: 582bf7dadf06018be0ac14d7dac7da4d104ab6ab |
-| FIX-7 | building | 0 | base: 582bf7dadf06018be0ac14d7dac7da4d104ab6ab |
+| FIX-7 | reviewing | 1 | base: 582bf7dadf06018be0ac14d7dac7da4d104ab6ab |
