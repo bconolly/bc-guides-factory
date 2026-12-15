@@ -1,6 +1,6 @@
 # Proposed eval-set changes (draft, 15/12/2026)
 
-Status: proposal only. Nothing under `.claude/` or `docs/` (other than this file) has been edited. `eval-set` says the owner edits `.claude/` files by hand, so this is for BC to approve and apply.
+Status: proposal only, with BC's answers to the open questions recorded (15/12/2026). Nothing under `.claude/` or `docs/` (other than this file) has been edited. `eval-set` says the owner edits `.claude/` files by hand, so this is for BC to approve and apply.
 
 Source for the method: https://code.claude.com/docs/en/eval-builder (recall and noise measured separately, repeated runs, variance check before accepting a change, holdout). Anything marked **Decision** is mine, not from the page.
 
@@ -13,18 +13,19 @@ Today `eval-set` tests the builder (ET-1 to ET-3, script-graded replays). Nothin
 | Kind | Agent under test | Input | Expected | Check |
 |---|---|---|---|---|
 | `builder` (exists) | developer/factory prompt | plan fixture | script exits 0 | `script` |
-| `reviewer-defect` (new) | `code-reviewer` or `security-reviewer` | task id, `base`, `head` of a task that later had a defect | the defect, as file and a quoted line | `script` compares findings to the expected file:line |
-| `reviewer-healthy` (new) | same | `base`, `head` of a task the owner confirms had no later defect | no blocker or major finding | `script` counts findings |
+| `reviewer-defect` (new) | `code-reviewer` | task id, `base`, `head` of a task that later had a defect | the defect, as file and a quoted line | `script` compares findings to the expected file:line |
+| `reviewer-healthy` (new) | `code-reviewer` | `base`, `head` of a task the owner confirms had no later defect | no blocker or major finding | `script` counts findings |
 | `judge-defect` (new) | `judge` | a slice with one AC known to be unmet | `VERDICT: FAIL` naming that AC id | `script` |
 | `judge-healthy` (new) | `judge` | a slice with every AC met | `VERDICT: PASS` | `script` |
 
-Tasks table gains columns: `Kind`, `Agent`, `Expected`. Step 3's sentence "The `judge` agent is not used" is replaced by: "`judge` is tested only through `judge-*` tasks; it is never used to grade a task."
+`security-reviewer` tasks are deferred until real security misses are recorded. Tasks table gains columns: `Kind`, `Agent`, `Expected`. Step 3's sentence "The `judge` agent is not used" is replaced by: "`judge` is tested only through `judge-*` tasks; it is never used to grade a task."
 
 ## 2. Sources (step 2 addition)
 
 - A `reviewer-defect` row comes only from a row in `docs/evals.md` Reviewer misses, using the `base` and `head` recorded in `docs/plan/progress.md` for that task. The "Gate that should have caught it" column says which agent to test.
 - A `reviewer-healthy` row needs the owner's quote that the task had no later defect. It is "healthy as far as known", and the row says so.
-- A `judge-defect` row comes from a real judge miss, or a slice where the owner names an unmet AC.
+- A `judge-defect` row comes from a real judge miss, or a slice where the owner names an unmet AC. A `judge-healthy` row needs the owner's quote that every AC of the slice was met and no defect was found later.
+- No seeded or constructed tasks. Tasks come only from real events, as `eval-set` already requires, so nothing in the reviewer or judge list can run until a real miss is recorded.
 - Still never from imagined failures, and still added only after the owner approves with `msg: "<owner's words>"`.
 
 ## 3. Running (replaces step 4)
@@ -61,12 +62,12 @@ A second miss of the same kind is already a proposed rule for the owner. After t
 
 `Date | Change | Task | Run | Result | Evidence` (adds `Run`: `baseline-1`, `baseline-2`, or `1`..`3`).
 
-## Open questions for BC
+## Decisions by BC (15/12/2026)
 
-1. Runs per task: 3 (as the page) or fewer, given usage cost?
-2. Should security-reviewer get its own defect tasks now, or start with `code-reviewer` and `judge` only?
-3. Is "healthy as far as known" acceptable for `reviewer-healthy`, or do you want a minimum age since `done`?
-4. With the Reviewer misses table empty, the first defect tasks cannot exist yet. Start with `judge-defect` seeded slices, or wait for real misses?
+1. Runs per task after a change: 3.
+2. `code-reviewer` and `judge` first. `security-reviewer` tasks wait for real security misses.
+3. A healthy task needs the owner's quote only, recorded as "healthy as far as known".
+4. No seeded slices. Wait for real misses before adding any `*-defect` task.
 
 ## Limits
 
