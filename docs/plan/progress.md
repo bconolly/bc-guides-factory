@@ -34,3 +34,4 @@
 | S1-fix8 | done | 3 | base: 15924d54fb628ea0515c5b56a33409f0b0730db7, head: 1c2e154b59d5dc5748132ef7974602af9bdb6a74, code: PASS, sec: PASS, owner accepted S1-fix8-sec-1, 13/12/2026, msg: "Accept with residual (Recommended)"; owner chose refuse without setsid and document it, msg: "Refuse, document (Recommended)", owner planned the 6 rows, msg: "Yes please", deferred: 2, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@3f, code-6@3d, sec-1@3a, sec-2@2f, sec-3@2f, sec-4@3f |
 | slice S8 | judged-fail | 15/12/2026 |
 | S8-fix1 | done | 1 | base: d02e26e6c42b065c3778871f27b30afc3c73d542, head: d121ef05b1327886e6694ef101782bbcda973a44, code: PASS, sec: PASS, deferred: 3, closed: code-1@1d, code-2@1d, sec-1@1d |
+| FIX-1 | building | 0 | base: 096f0521acdb7940715be6982a0d7ca785f3c5d9 |
