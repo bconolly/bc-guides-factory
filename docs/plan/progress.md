@@ -37,6 +37,6 @@
 | FIX-1 | done | 3 | base: 6ded998276419615c1a2f7a16144c53de07c307a, head: ceadb001026ed76fba2da7144e0d19303e0400bf, code: PASS, sec: PASS, deferred: 1, closed: code-1@2f, code-2@3d, sec-1@3f |
 | FIX-2 | done | 1 | base: d4a62d5ee0066820895072d2bea4f82c50666dc7, head: f7de67855c9d5db95bead63893a16d4f196c07a4, code: PASS, sec: PASS, deferred: 0, closed: none |
 | FIX-1-s8session | building | 0 | base: 096f0521acdb7940715be6982a0d7ca785f3c5d9 |
-| FIX-3 | reviewing | 1 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07 |
-| FIX-4 | reviewing | 1 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07 |
+| FIX-4 | building | 1 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07 |
+| FIX-3 | done | 1 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: 6d38a6e1c6eb2ab1c4a5ee423b660041cae541e8, code: PASS, sec: PASS, deferred: 0, closed: none |
 | FIX-5 | done | 2 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: e86fc08ff5b998544076db6166aa07474268b404, code: PASS, sec: PASS, deferred: 0, closed: sec-1@2f |
