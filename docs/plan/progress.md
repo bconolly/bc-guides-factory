@@ -39,4 +39,4 @@
 | FIX-1-s8session | building | 0 | base: 096f0521acdb7940715be6982a0d7ca785f3c5d9 |
 | FIX-3 | building | 0 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07 |
 | FIX-4 | building | 0 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07 |
-| FIX-5 | reviewing | 2 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07 |
+| FIX-5 | done | 2 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: e86fc08ff5b998544076db6166aa07474268b404, code: PASS, sec: PASS, deferred: 0, closed: sec-1@2f |
