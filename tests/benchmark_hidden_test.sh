@@ -3,7 +3,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CH="$ROOT/capabilities/benchmark/check-hidden.sh"
 pass=0; fail=0
-check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+. "$ROOT/tests/_lib.sh" || exit 1
 rc_is() { local want="$1"; shift; "$@" >"$W/out" 2>&1; local got=$?; [ "$got" = "$want" ] || { echo "want rc $want, got $got"; cat "$W/out"; return 1; }; }
 said() { grep -qF -- "$1" "$W/out" || { echo "output lacks: $1"; cat "$W/out"; return 1; }; }
 

@@ -2,7 +2,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
-check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+. "$ROOT/tests/_lib.sh" || exit 1
 
 missing=""
 for t in srt jq python3 curl schemathesis nuclei; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done

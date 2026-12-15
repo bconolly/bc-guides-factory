@@ -232,8 +232,8 @@ replay_plan() {
   spend_limits "$FIXTURES/limits.env" || exit 2
   share=$(spend_share "$SPEND_TOTAL_AUD" "$SPEND_ARMS")
   echo "total_aud=$SPEND_TOTAL_AUD"; echo "arm_share_aud=$share"
-  echo "arm_target_aud=$(show "$(spend_target "$share")")"
-  echo "allowance_usd=$(show "$(spend_allowance "$share" "$rate" "$runs")")"
+  echo "arm_target_aud=$(spend_show "$(spend_target "$share")")"
+  echo "allowance_usd=$(spend_show "$(spend_allowance "$share" "$rate" "$runs")")"
 }
 
 replay_audit_cost() {

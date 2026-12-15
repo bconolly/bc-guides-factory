@@ -5,7 +5,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUN="$ROOT/capabilities/autonomous/run.sh"
 pass=0; fail=0
-check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+. "$ROOT/tests/_lib.sh" || exit 1
 has() { grep -qF -- "$2" "$1"; }
 
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
