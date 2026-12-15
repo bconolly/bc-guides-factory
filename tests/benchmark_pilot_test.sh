@@ -5,7 +5,7 @@ BM="$ROOT/capabilities/benchmark"
 PILOT="$BM/run-pilot.sh"
 REALHOME="$HOME"
 pass=0; fail=0
-check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+. "$(dirname "$0")/_lib.sh"
 rc_is() { local want="$1"; shift; "$@" >"$W/out" 2>&1; local got=$?; [ "$got" = "$want" ] || { echo "want rc $want, got $got"; cat "$W/out"; return 1; }; }
 said() { grep -qF -- "$1" "$W/out" || { echo "output lacks: $1"; cat "$W/out"; return 1; }; }
 has() { grep -qF -- "$2" "$1" || { echo "$1 lacks: $2"; return 1; }; }

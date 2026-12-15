@@ -4,7 +4,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$ROOT/template"
 pass=0; fail=0
-check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+. "$(dirname "$0")/_lib.sh"
 
 . "$ROOT/scripts/lib/frontmatter.sh"
 has_fm() { [ -n "$(fm "$1" "$2")" ]; }

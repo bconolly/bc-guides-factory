@@ -3,7 +3,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 G="$ROOT/capabilities/benchmark/RUN-GUIDE.md"
 pass=0; fail=0
-check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+. "$(dirname "$0")/_lib.sh"
 has() { grep -qF -- "$2" "$1" || { echo "$1 lacks: $2"; return 1; }; }
 has_all() { local f="$1" t; shift; for t in "$@"; do has "$f" "$t" || return 1; done; }
 
