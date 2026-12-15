@@ -144,4 +144,4 @@ None.
 - [ ] CI security checks in place before PR acceptance. No evidence: `.github/workflows/test.yml` runs the tests and the comment ratchet, but not the hidden-Unicode scan, gitleaks or Semgrep
 - [x] Costs considered. Evidence: the Cost table above, each figure sourced or "unknown" with a reason
 - [x] CI planned and deployment assessed. Evidence: "CI and deployment" above
-- [ ] Plan approved. Evidence: the owner's "Approved" in chat on 11/12/2026
+- [x] Plan approved. Evidence: the owner's "Approved" in chat on 11/12/2026; S8.1, FIX-1 and FIX-2 approved with "Yes, approve" on 15/12/2026
