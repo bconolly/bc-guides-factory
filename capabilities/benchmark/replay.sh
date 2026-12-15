@@ -217,7 +217,7 @@ replay_prepare() {
 
 check_rate_runs() {
   spend_rate_ok "$1" || refuse "--aud-per-usd must be from $SPEND_RATE_MIN to $SPEND_RATE_MAX"
-  int "$2" && [ "$2" -gt 0 ] && [ "$2" -le 1000 ] || refuse "--runs-planned must be a whole number from 1 to 1000"
+  spend_int "$2" && [ "$2" -gt 0 ] && [ "$2" -le 1000 ] || refuse "--runs-planned must be a whole number from 1 to 1000"
 }
 
 replay_plan() {
@@ -239,7 +239,7 @@ replay_plan() {
 replay_audit_cost() {
   local c
   c=$(measures_last "$1/measures.tsv" | awk -F'\t' '$1 == "auditor_cost_usd" {print $2}')
-  if num "$c"; then echo "$c"; else echo unknown; fi
+  if spend_num "$c"; then echo "$c"; else echo unknown; fi
 }
 
 LIMITS="$FIXTURES/limits.env"
@@ -329,7 +329,7 @@ grade_exit() {
 }
 
 grade_word() {
-  if [ "$GRADE_RC" = 0 ]; then echo pass; elif int "$GRADE_RC"; then echo fail; else echo unknown; fi
+  if [ "$GRADE_RC" = 0 ]; then echo pass; elif spend_int "$GRADE_RC"; then echo fail; else echo unknown; fi
 }
 
 replay_qualify() {
@@ -350,7 +350,7 @@ replay_qualify() {
   grade_exit "$work/head" || refuse "cannot copy the head tree to grade it"
   hrc="$GRADE_RC"
   echo "qualify $task: reference check exit status at base $brc, at head $hrc"
-  if int "$brc" && [ "$brc" != 0 ] && [ "$hrc" = 0 ]; then echo "qualifies"; else echo "does not qualify: it must fail at base and pass at head"; exit 1; fi
+  if spend_int "$brc" && [ "$brc" != 0 ] && [ "$hrc" = 0 ]; then echo "qualifies"; else echo "does not qualify: it must fail at base and pass at head"; exit 1; fi
 }
 
 check_run_args() {
@@ -358,7 +358,7 @@ check_run_args() {
   [[ "$instrument_ref" =~ ^[0-9a-f]{40}$ ]] || refuse "instrument ref must be 40 lower-case hex characters"
   spend_positive "$bcap" && spend_positive "$acap" || refuse "--max-budget-usd and --audit-budget-usd must be numbers above zero"
   check_rate_runs "$rate" "$planned"
-  int "$turns" && [ "$turns" -ge 1 ] && int "$timeout_secs" && [ "$timeout_secs" -ge 1 ] || refuse "--max-turns and --timeout-secs must be whole numbers from 1"
+  spend_int "$turns" && [ "$turns" -ge 1 ] && spend_int "$timeout_secs" && [ "$timeout_secs" -ge 1 ] || refuse "--max-turns and --timeout-secs must be whole numbers from 1"
   case "$out" in /*) ;; *) refuse "--out must be an absolute path" ;; esac
 }
 
@@ -391,7 +391,7 @@ start_run() {
 record_run() { spend_record "$ledger" "$task-$run" "$arm" "$1" "$2"; }
 
 report_field() { sed -n "s/^- $1: \\(.*\\)\$/\\1/p" "$tmp/report.md" | head -1; }
-report_number() { local v; v=$(report_field "$1"); if [ "$2" = int ]; then int "$v" || v=unknown; else num "$v" || v=unknown; fi; echo "$v"; }
+report_number() { local v; v=$(report_field "$1"); if [ "$2" = int ]; then spend_int "$v" || v=unknown; else spend_num "$v" || v=unknown; fi; echo "$v"; }
 
 progress_file() { local f="$scratch/docs/plan/progress.md"; [ -f "$f" ] && [ ! -L "$f" ] && echo "$f"; }
 

@@ -38,3 +38,6 @@
 | FIX-2 | done | 1 | base: d4a62d5ee0066820895072d2bea4f82c50666dc7, head: f7de67855c9d5db95bead63893a16d4f196c07a4, code: PASS, sec: PASS, deferred: 0, closed: none |
 | FIX-1-s8session | building | 0 | base: 096f0521acdb7940715be6982a0d7ca785f3c5d9, FIX-1-s8session removed by owner: "Remove it, start S8.1 (Recommended)" |
 | S8.1-T1 | building | 0 | base: f312279f81ed1c7e00ec3e57e1dc6be245bc50aa |
+| FIX-4 | done | 2 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: 267d977d4681b9c4ab928884e5d2c913f22df26e, code: PASS, sec: PASS, deferred: 2, closed: sec-1@2f, sec-2@2d, sec-3@2d |
+| FIX-3 | done | 1 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: 6d38a6e1c6eb2ab1c4a5ee423b660041cae541e8, code: PASS, sec: PASS, deferred: 1, closed: sec-1@1d |
+| FIX-5 | done | 2 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: e86fc08ff5b998544076db6166aa07474268b404, code: PASS, sec: PASS, deferred: 0, closed: sec-1@2f |

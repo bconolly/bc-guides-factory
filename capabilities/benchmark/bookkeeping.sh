@@ -38,8 +38,8 @@ load_tasks() {
 }
 
 figures() {
-  num "$ceiling" || die "--ceiling-aud must be a number"
-  num "$rate" || die "--rate must be a number"
+  spend_num "$ceiling" || die "--ceiling-aud must be a number"
+  spend_num "$rate" || die "--rate must be a number"
   awk -v c="$ceiling" -v m="$CEILING_MAX" 'BEGIN{exit !(c>0 && c<=m)}' || die "--ceiling-aud must be above 0 and at most A\$$CEILING_MAX"
   spend_rate_ok "$rate" || die "--rate must be from $SPEND_RATE_MIN to $SPEND_RATE_MAX A\$ per US\$"
   load_tasks
@@ -56,7 +56,7 @@ cmd_plan() {
 }
 
 cmd_shuffle() {
-  int "$seed" || die "--seed must be a whole number"
+  spend_int "$seed" || die "--seed must be a whole number"
   [ -n "$dir" ] || die "--dir is required"
   load_tasks
   [ ! -e "$dir/order.txt" ] && [ ! -e "$dir/key.txt" ] || die "$dir already holds an order or a key"
@@ -78,7 +78,7 @@ cmd_shuffle() {
 claude_field() {
   local v
   v=$(jq -r "$2 // \"unknown\"" "$1" 2>/dev/null || echo unknown)
-  if num "$v"; then echo "$v"; else echo unknown; fi
+  if spend_num "$v"; then echo "$v"; else echo unknown; fi
 }
 
 cmd_record() {
@@ -90,11 +90,11 @@ cmd_record() {
   if [ -n "$cjson" ]; then
     [ -z "$cost$turns" ] || die "use --claude-json or --cost and --turns, not both"
     cost=$(claude_field "$cjson" .total_cost_usd); turns=$(claude_field "$cjson" .num_turns)
-    int "$turns" || turns=unknown
+    spend_int "$turns" || turns=unknown
   fi
-  { num "$cost" || [ "$cost" = unknown ]; } || die "--cost must be a number or unknown"
-  { int "$turns" || [ "$turns" = unknown ]; } || die "--turns must be a whole number or unknown"
-  int "$wall" || die "--wall must be whole seconds"
+  { spend_num "$cost" || [ "$cost" = unknown ]; } || die "--cost must be a number or unknown"
+  { spend_int "$turns" || [ "$turns" = unknown ]; } || die "--turns must be a whole number or unknown"
+  spend_int "$wall" || die "--wall must be whole seconds"
   word "$outcome" || die "--outcome is missing or has odd characters"
   word "$graded" || die "--graded is missing or has odd characters"
   word "$gate" || die "--gate has odd characters"

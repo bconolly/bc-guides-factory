@@ -147,7 +147,7 @@ audit_main() {
     if [ "$CR_ISERR" != false ]; then status="claude-error"; else text=$(jq -r '.result // ""' "$tmp/out.json" 2>/dev/null) || status="claude-error"; fi
   fi
   if [ -f "$tmp/out.json" ]; then claude_result_fields "$tmp/out.json"; cost="$CR_COST"; turns="$CR_TURNS"; fi
-  num "$cost" || cost=unknown; int "$turns" || turns=unknown
+  spend_num "$cost" || cost=unknown; spend_int "$turns" || turns=unknown
   lines=$(prefixed_lines <<<"$text")
   if [ "$status" = ok ]; then
     cr=$(count_prefix 'CR-' "$lines"); sr=$(count_prefix 'SR-' "$lines"); sim=$(count_prefix 'SIMPLIFY \|' "$lines")

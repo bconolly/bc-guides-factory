@@ -10,12 +10,12 @@ SPEND_EPS=0.0000001
 SPEND_TOTAL_AUD=""
 SPEND_ARMS=""
 
-num() { [[ "$1" =~ $SPEND_NUM_RE ]]; }
-int() { [[ "$1" =~ $SPEND_INT_RE ]]; }
+spend_num() { [[ "$1" =~ $SPEND_NUM_RE ]]; }
+spend_int() { [[ "$1" =~ $SPEND_INT_RE ]]; }
 SPEND_AWK_SHOW='function show(x,   s) { if (x == "unknown") return x; s = sprintf("%.4f", int(x * 10000 + 0.000001) / 10000); sub(/0+$/, "", s); sub(/\.$/, "", s); return s }'
 spend_show() { awk -v x="$1" "$SPEND_AWK_SHOW"' BEGIN{print show(x)}'; }
 spend_deny() { echo "refused: $1" >&2; return 2; }
-spend_positive() { num "$1" && awk -v x="$1" 'BEGIN{exit !(x>0)}'; }
+spend_positive() { spend_num "$1" && awk -v x="$1" 'BEGIN{exit !(x>0)}'; }
 spend_arm_ok() { [[ "$1" =~ ^(before|after)$ ]]; }
 spend_rate_ok() { spend_positive "$1" && awk -v r="$1" -v lo="$SPEND_RATE_MIN" -v hi="$SPEND_RATE_MAX" 'BEGIN{exit !(r >= lo && r <= hi)}'; }
 spend_share() { awk -v t="$1" -v n="$2" 'BEGIN{print t/n}'; }
@@ -48,7 +48,7 @@ spend_row_in() {
 }
 
 spend_allowance() {
-  if ! { spend_positive "$1" && spend_positive "$2" && int "$3" && [ "$3" -gt 0 ]; }; then
+  if ! { spend_positive "$1" && spend_positive "$2" && spend_int "$3" && [ "$3" -gt 0 ]; }; then
     spend_deny "allowance needs a limit, a rate and a run count above zero"
     return 2
   fi
@@ -58,7 +58,7 @@ spend_allowance() {
 spend_target() { awk -v l="$1" -v f="$SPEND_TARGET_FRACTION" 'BEGIN{printf "%.10f\n", l*f}'; }
 
 spend_check() {
-  if ! { num "$1" && num "$2" && spend_positive "$3" && spend_positive "$4"; }; then
+  if ! { spend_num "$1" && spend_num "$2" && spend_positive "$3" && spend_positive "$4"; }; then
     spend_deny "spend_check needs numbers"
     return 2
   fi
@@ -216,7 +216,7 @@ spend_start() {
 spend_record() {
   local ledger="$1" run="$2" arm="$3" bc="$4" ac="$5" v
   for v in "$bc" "$ac"; do
-    if ! { num "$v" || [ "$v" = unknown ]; }; then
+    if ! { spend_num "$v" || [ "$v" = unknown ]; }; then
       spend_deny "costs must be a number or unknown"
       return 2
     fi
