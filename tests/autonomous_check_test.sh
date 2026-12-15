@@ -4,7 +4,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHK="$ROOT/capabilities/autonomous/check.sh"
 pass=0; fail=0
-. "$(dirname "$0")/_lib.sh"
+. "$ROOT/tests/_lib.sh" || exit 1
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 

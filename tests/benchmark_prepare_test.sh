@@ -5,7 +5,7 @@ PREP="$ROOT/capabilities/benchmark/prepare.sh"
 CH="$ROOT/capabilities/benchmark/check-hidden.sh"
 REAL="$ROOT/capabilities/benchmark/tasks.txt"
 pass=0; fail=0
-. "$(dirname "$0")/_lib.sh"
+. "$ROOT/tests/_lib.sh" || exit 1
 rc_is() { local want="$1"; shift; "$@" >"$W/out" 2>&1; local got=$?; [ "$got" = "$want" ] || { echo "want rc $want, got $got"; cat "$W/out"; return 1; }; }
 said() { grep -qF -- "$1" "$W/out" || { echo "output lacks: $1"; cat "$W/out"; return 1; }; }
 g() { git -C "$S" -c user.name=t -c user.email=t@t "$@"; }

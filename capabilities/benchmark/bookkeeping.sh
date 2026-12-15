@@ -51,8 +51,8 @@ figures() {
 cmd_plan() {
   figures
   echo "ceiling_aud=$ceiling"; echo "rate_aud_per_usd=$rate"
-  echo "total_usd=$(show "$total_x")"; echo "spend_target_usd=$(show "$target_x")"
-  echo "per_run_budget_usd=$(show "$per_x")"; echo "runs=$(( ${#tasks[@]} * 2 ))"
+  echo "total_usd=$(spend_show "$total_x")"; echo "spend_target_usd=$(spend_show "$target_x")"
+  echo "per_run_budget_usd=$(spend_show "$per_x")"; echo "runs=$(( ${#tasks[@]} * 2 ))"
 }
 
 cmd_shuffle() {
@@ -137,7 +137,7 @@ cmd_check_budget() {
     spent=$(awk -v s="$spent" -v n="$open" -v p="$per_x" 'BEGIN{printf "%.10f", s + n * p}')
   fi
   spend_check "$(awk -v s="$spent" -v r="$rate" 'BEGIN{printf "%.10f", s*r}')" "$per_x" "$ceiling" "$rate" || exit 2
-  echo "ok: recorded spend US\$$(show "$spent"), this run's budget US\$$(show "$per_x"), spend target US\$$(show "$target_x")"
+  echo "ok: recorded spend US\$$(spend_show "$spent"), this run's budget US\$$(spend_show "$per_x"), spend target US\$$(spend_show "$target_x")"
 }
 
 task_count() { awk '{print $2}' "$dir/order.txt" | sort -u | wc -l | tr -d ' '; }
