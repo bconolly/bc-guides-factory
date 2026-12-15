@@ -12,9 +12,15 @@ grade_env() {
   GRADE_ENV+=(${PASS_ENV_PAIRS[@]+"${PASS_ENV_PAIRS[@]}"})
 }
 
+private_dir_ok() {
+  local mode uid
+  read -r mode _ uid _ < <(ls -ldn -- "$1" 2>/dev/null) || return 1
+  case "$mode" in drwx------|drwx------.) [ "$uid" = "$(id -u)" ] ;; *) return 1 ;; esac
+}
+
 grade_root_make() {
   local root; root="$(dirname -- "$1")/.armature-grade"
-  (umask 077; mkdir -p "$root") && [ -d "$root" ] && [ -w "$root" ] && [ -x "$root" ] || return 1
+  (umask 077; mkdir -p "$root") && private_dir_ok "$root" && [ -w "$root" ] && [ -x "$root" ] || return 1
   GRADE_ROOT="$root"
 }
 

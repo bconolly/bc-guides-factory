@@ -2,6 +2,8 @@
 set -euo pipefail
 
 srt_version=0.0.83
+srt_sha256=1be860bd2617d21bf67585dd10f92f781b2af5f5f27299f49badf63fe9848c85
+srt_published=2026-11-13
 schemathesis_version=4.35.3
 nuclei_version=3.11.1
 nuclei_linux_amd64_sha256=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
@@ -13,7 +15,12 @@ sandbox() {
   if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
     sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
   fi
-  npm install -g "@anthropic-ai/sandbox-runtime@$srt_version"
+  local dir tgz
+  dir="$(mktemp -d)"
+  tgz="$dir/$(npm pack "@anthropic-ai/sandbox-runtime@$srt_version" --pack-destination "$dir" --silent)"
+  echo "$srt_sha256  $tgz" | sha256sum -c -
+  npm install -g --ignore-scripts --before "$srt_published" "$tgz"
+  rm -rf "$dir"
 }
 
 scanners() {

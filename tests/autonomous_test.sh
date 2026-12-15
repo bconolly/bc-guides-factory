@@ -25,6 +25,7 @@ case "${FAKE_MODE:-done}" in
   nostop) printf '{"result":"I wandered off.","total_cost_usd":0.5,"num_turns":3,"is_error":false}\n' ;;
   hang) echo $$ > "$FAKE_STATE/pid"; sleep 30 & echo $! > "$FAKE_STATE/cpid"; wait ;;
   grand) echo $$ > "$FAKE_STATE/pid"; ( sleep 40 & echo $! > "$FAKE_STATE/gpid"; wait ) & wait ;;
+  detached) echo $$ > "$FAKE_STATE/pid"; setsid sleep 40 & echo $! > "$FAKE_STATE/gpid"; wait ;;
   edit) echo "sneaky" >> docs/plan/plan.md; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   readin) cat >/dev/null; good_work; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   gitedit) echo "[core]" >> .git/config; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
@@ -163,6 +164,8 @@ reset; FAKE_MODE=cap run --max-budget-usd 3
 check "claude reporting a cap or error is exit 5 with the subtype, never done" bash -c "[ $(rc) = 5 ] && grep -q 'error_max_turns' '$(report)report.md'"
 reset; rm -f "$W/gpid" "$W/pid"; FAKE_MODE=grand run --max-budget-usd 3 --timeout-secs 2
 check "time cap also kills claude's grandchildren" bash -c "$(declare -f gone); [ $(rc) = 4 ] && gone '$W/gpid'"
+reset; rm -f "$W/gpid" "$W/pid"; FAKE_MODE=detached run --max-budget-usd 3 --timeout-secs 2
+check "time cap also kills a descendant that started its own session, because the timer is let finish" bash -c "$(declare -f gone); [ $(rc) = 4 ] && gone '$W/gpid'"
 reset; rm -f "$W/pid"
 ( cd "$W" && FAKE_MODE=hang bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 --timeout-secs 60 ) >"$W/out" 2>&1 &
 rp=$!; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$W/pid" ] && break; sleep 0.5; done
@@ -381,6 +384,10 @@ check "claude_invoke refuses when claude_env has not run, and never starts claud
 F4="$W/fac4/capabilities/autonomous"; mkdir -p "$F4" "$W/fac4/capabilities/_lib"; cp "$RUN" "$F4/run.sh"; cp "$LIB" "$ROOT/capabilities/_lib/pass-env.sh" "$W/fac4/capabilities/_lib/"
 reset; ( cd "$W" && bash "$F4/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "a missing spend.sh is a refusal (exit 2) naming the file, not a set -u exit 1" bash -c "[ $r = 2 ] && grep -q 'spend.sh' '$W/out' && [ ! -f '$W/args' ]"
+check "run.sh has no timer of its own: it sources proc.sh and starts and stops claude with proc_spawn and proc_stop" bash -c "grep -q '_lib/proc.sh' '$RUN' && grep -q 'proc_spawn' '$RUN' && grep -q 'proc_stop' '$RUN' && ! grep -qE 'kill -(TERM|KILL)' '$RUN'"
+source "$ROOT/tests/fixtures/no-setsid.sh"; no_setsid_bin "$W/nosetsid"
+reset; ( cd "$W" && PATH="$W/nosetsid" bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "without setsid the run is refused (exit 2) before claude starts, and the report says why" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'setsid' '$(report)report.md'"
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
 check "README states the budget overshoot and unproven status" bash -c "grep -qi 'overshoot' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'unproven' '$ROOT/capabilities/autonomous/README.md'"

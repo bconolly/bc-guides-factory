@@ -22,6 +22,7 @@ What I intend to do is add an opt-in sre capability to Armature that runs a cont
 - Proposed changes go out as pull requests through the developer and both reviewers. It starts in shadow (report only).
 - Runs start on demand, on a schedule (GitHub Actions cron), after a deploy, and on an alert once alerts exist.
 - It watches both the deployed apps and the harness itself (evals, `rag` use, reviewer misses).
+- A read-only diagnose stage between a finding and `bugfix`: it takes a production symptom and its evidence, and hands over a diagnosis and a proposed failing test. It covers infrastructure as code as well as app code. Agreed by the owner on 14/12/2026.
 
 ## Out of scope
 - Changing production directly: live systems, alerts, dashboards or config. Pull requests only.
@@ -31,7 +32,7 @@ What I intend to do is add an opt-in sre capability to Armature that runs a cont
 - Bash, Python and jq in this repo, installed through `cap.sh` as an opt-in capability.
 - The agent and skill ship only in the capability's Claude Code plugin, not in the template.
 - Scheduled runs use GitHub Actions.
-- Telemetry is vendor-neutral first: files and OpenTelemetry exports. GitHub (deploy events, workflow runs, issues) is the first live source. No project has telemetry today, so a platform adapter is chosen when a project deploys.
+- Telemetry is vendor-neutral first: files and OpenTelemetry exports. GitHub (deploy events, workflow runs, issues) is the first live source. No project has telemetry today. Cloudflare is the first platform adapter (owner, 14/12/2026); others are chosen when a project deploys elsewhere. On Cloudflare the first version treats the Wrangler config as the only infrastructure as code source of truth; Terraform is not in the first version.
 
 ## Success measures
 - Findings acted on: findings the owner accepts and merges against findings reported, per run.

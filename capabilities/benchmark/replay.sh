@@ -34,7 +34,7 @@ trap on_exit EXIT
 trap 'exit 6' INT TERM HUP
 
 launch() {
-  proc_spawn "$@"
+  proc_spawn "$@" || return 125
   child=$PROC_PID; wait "$child"; local rc=$?; child=""; return "$rc"
 }
 
@@ -198,6 +198,7 @@ find_factory() {
 }
 
 replay_checks() {
+  proc_ok || refuse "$PROC_NEEDS_SETSID"
   check_fixture "$FIXTURES/$task"
   read_task_env "$FIXTURES/$task"
   check_commits

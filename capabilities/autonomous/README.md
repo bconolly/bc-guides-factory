@@ -2,7 +2,7 @@
 
 An optional add-on for one run shape: the owner approves the plan (gate 1), the factory builds, reviews and fixes with hard stops, and the owner reads the result and merges (gate 2). Nothing between the gates asks the owner for a decision. If it needs one, it stops and says so. It is not hands-off: both gates stay.
 
-**Status: unproven.** No real unattended run has happened yet. The first one is on a throwaway project, with the owner reading the whole diff. Mac and Linux only (WSL2 on Windows). Bash only.
+**Status: unproven.** No real unattended run has happened yet. The first one is on a throwaway project, with the owner reading the whole diff. Mac and Linux only (WSL2 on Windows). Bash only. The runner needs `setsid` (from util-linux, present on most Linux; macOS does not ship it, so install a `setsid` from util-linux first). It stops the claude it started by process group, so without `setsid` it refuses to start (exit 2) and calls no model.
 
 ## Parts
 

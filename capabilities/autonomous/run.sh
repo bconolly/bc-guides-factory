@@ -20,6 +20,7 @@ RULES="$HERE/unattended.md"
 SETTINGS="$HERE/settings.unattended.json"
 source "$HERE/../_lib/claude-run.sh"
 source "$HERE/../_lib/spend.sh"
+source "$HERE/../_lib/proc.sh"
 
 CEILING_USD="${SPEND_RUN_CAP_USD:-}"      # US$. Under A$10 whenever one A$ buys more than US$0.50. The first run is capped here.
 MAX_TURNS_LIMIT=200
@@ -78,7 +79,7 @@ write_report() {
 }
 finish() {
   trap '' INT TERM HUP
-  [ -z "$wd" ] || { kill -TERM -- "-$wd" 2>/dev/null; kill "$wd" 2>/dev/null; }
+  [ -z "$wd" ] || proc_stop "$wd"
   [ -z "$out_file" ] || rm -f -- "$out_file"
   [ -z "$err_file" ] || rm -f -- "$err_file"
   write_report
@@ -87,7 +88,7 @@ trap finish EXIT
 refuse() { outcome="REFUSED"; detail="$1"; code=2; echo "refused: $1" >&2; exit 2; }
 # SIGINT, SIGTERM and SIGHUP stop the whole claude process group, then report INTERRUPTED (exit 6).
 on_signal() {
-  [ -z "$cpid" ] || { kill -TERM -- "-$cpid" 2>/dev/null; sleep 1; kill -KILL -- "-$cpid" 2>/dev/null; }
+  [ -z "$cpid" ] || proc_stop "$cpid" 1
   outcome="INTERRUPTED"; detail="the runner received a signal"; code=6; exit 6
 }
 trap on_signal INT TERM HUP
@@ -192,15 +193,17 @@ out_file=$(mktemp) || refuse "cannot create a temp file"
 err_file=$(mktemp) || refuse "cannot create a temp file"
 
 outcome="INTERRUPTED"; detail="claude was started and the runner did not finish"; code=6
-set -m
-claude_invoke "$project" "$prompt" "$EFFECTIVE" "" --max-turns "$turns" --max-budget-usd "$budget" --output-format json </dev/null >"$out_file" 2>"$err_file" &
-cpid=$!
-( sleep "$timeout_secs"; touch "$rdir/.timeout"; kill -TERM -- "-$cpid" 2>/dev/null; sleep 3; kill -KILL -- "-$cpid" 2>/dev/null ) >/dev/null 2>&1 &
-wd=$!
-set +m
+proc_ok || refuse "$PROC_NEEDS_SETSID"
+claude_argv "$prompt" "$EFFECTIVE" --max-turns "$turns" --max-budget-usd "$budget" --output-format json || refuse "claude_env has not run"
+pushd "$project" >/dev/null || refuse "cannot enter the project"
+proc_spawn "${CLAUDE_CMD[@]}" </dev/null >"$out_file" 2>"$err_file" || refuse "cannot start claude"
+cpid=$PROC_PID
+popd >/dev/null
+proc_spawn bash -c 'source "$1"; sleep "$2"; touch "$3"; proc_stop "$4" 3' _ "$HERE/../_lib/proc.sh" "$timeout_secs" "$rdir/.timeout" "$cpid" >/dev/null 2>&1
+wd=$PROC_PID
 wait "$cpid"; claude_rc=$?
-kill -TERM -- "-$wd" 2>/dev/null; kill "$wd" 2>/dev/null; wd=""
-kill -KILL -- "-$cpid" 2>/dev/null   # leftovers of claude, if any
+if [ -e "$rdir/.timeout" ]; then wait "$wd"; else proc_stop "$wd"; fi; wd=""
+proc_signal KILL "$cpid"   # leftovers of claude, if any
 head=$(g rev-parse HEAD 2>/dev/null || true)
 
 git_after=$(git_state)
