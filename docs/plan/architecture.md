@@ -313,3 +313,74 @@ Dependencies: T1.1 before T1.7. T1.6 before T1.7 and T1.8. T1.10 needs T1.5 to T
 ## OPEN QUESTIONS
 
 None. Q1 to Q8 are answered in Decisions.
+
+## S8.1: slice 8 review follow-up
+
+Added 15/12/2026. Slice 8 (installer: stack first, Rust-only files) passed the judge 8/8 (plan in `docs/plan/archive/plan-slice-8.md`). The owner chose to fix its deferred findings marked "planned in S8.1" in `docs/plan/deferred.md` before slice 9. Three open rows from S8-fix1 are proposed, not planned. Everything above this section is unchanged. Line numbers below are as read on 15/12/2026.
+
+Same domain as slice 8 (installing and upgrading the harness), no new tier, store or event. "How to run it": n/a, a library of installer scripts with no app. Proof lands in the test output of `bash tests/run-all.sh` and `pwsh -File tests/install.tests.ps1`, and for S8.1-T6 in the CI run of the pull request.
+
+Rules that hold for every S8.1 task: red test first; Windows keeps Rust-only files (owner decision, `progress.md` row T8.1), so a removal check stays skipped on Windows; every `rust-only:` check name is in both suites (`tests/install_parity_test.sh`); no new comment line; existing check names unchanged; a changed harness path gets its `docs/harness-changes.md` row in the same commit.
+
+### Findings to tasks
+
+| Finding | What the code does today | Task |
+|---|---|---|
+| T11-sec-1 | `new()` (`tests/install_test.sh:8`) returns 1 on a `mktemp` failure, but `d=$(new)` call sites (about 180) carry on with an empty `d`, so `rm -rf "$d/..."` can run on `/...` | S8.1-T2 |
+| T8-code-1 | bash already uses `seed_rng` with `PROP_SEED` (`tests/install_test.sh:888`); PowerShell keeps literal seeds in `New-Object System.Random 20260101`, `20260102`, `20260112`, `20260113` (`tests/install.tests.ps1:962`, `:980`, `:1019`, `:1053`) | S8.1-T2 |
+| T4-code-2 | `names()` uses `grep -oE "rust-only: [^'\"]*"` (`tests/install_parity_test.sh:10`), so a name is cut at its first quote of either kind | S8.1-T2 |
+| T3-code-2 | the first `## Project` scan is written twice in awk (`install.sh:53-58` set-up check, `:84-90` `recorded_stack`); PowerShell has one `Get-ProjectSection` (`install.ps1:186`) | S8.1-T3 |
+| T5-sec-6 | `in_work_tree` (`install.sh:115`) and `Test-InWorkTree` (`install.ps1:53`) give false both for "not a repo" and for "git refused"; the fallback checks only `$TARGET/.git` (`install.sh:224`, `:321`; `install.ps1:505`, `:705`), so a subfolder of a refused repo counts as "not a repo" | S8.1-T3, S8.1-T4 |
+| T3-sec-3 | `Resolve-Stack` tests the raw value (`install.ps1:237`) and then cleans it with `Show` (`:238`), so a Stack line of only control characters gives an empty recorded stack. bash cleans first (`install.sh:89`, `:103`), so it already treats it as no Stack line; its twin check is added in S8.1-T3 | S8.1-T3 (check), S8.1-T4 (fix) |
+| T3-sec-1 | `Ask` removes only `[\x00-\x1f\x7f]` (`install.ps1:862`), not the C1 and bidi characters `StripCtl` removes (`install.ps1:80`) | S8.1-T4 |
+| T12-sec-2 | `Read-Answer` returns `$null` when `Read-Host` throws or input is redirected (`install.ps1:519`); no check runs a `-NonInteractive` host | S8.1-T4 |
+| T12-code-1 | the README check greps the line holding `skips .rust-toolchain.toml` for `ci.yml` anywhere (`tests/install_test.sh:1064`); the same line says "edit `ci.yml`" | S8.1-T5 |
+| T12-code-2 | `README.md:56` and `docs/installer.md:19` say "Only `y` or `yes` removes" (case and spaces are ignored, `is_yes` `install.sh:245`, `Test-Yes` `install.ps1:95`) and that Windows prints the kept line "for each" (it prints it only for an unchanged file with a recorded Stack line, `install.ps1:525-529`) | S8.1-T5 |
+| T12-code-3 | `README.md:47` and `docs/installer.md:7` tell a non-Rust project, for which `ci.yml` is skipped, to edit `ci.yml` | S8.1-T5 |
+| T3-sec-4 | `docs/plan/security.md` row 36 cites `tests/install_test.sh:816` | S8.1-T5 |
+| T1.3-sec-5 | `template/.github/scripts/lock-files.txt` is the skip list of `check-duplicates.py` and `check-commit-size.sh`; `boundary.sh` (T2.2) does not exist yet, and the file is not in `HARNESS_PATHS` (`tests/harness_guard_test.sh:7`) | S8.1-T5 |
+| T12-sec-1 | the PowerShell suite runs only on `windows-latest` (`test.yml:52-67`, `installer-windows-pr.yml`), where the removal and commit checks are skipped (`tests/install.tests.ps1:1009-1017`) | S8.1-T6 |
+| T1-sec-2 | both Windows jobs use `runs-on: windows-latest` (`installer-windows-pr.yml:12`, `test.yml:56`) | S8.1-T6 |
+
+### Tasks
+
+| Task | What | Est. lines | AC | Properties |
+|---|---|---|---|---|
+| S8.1-T1 | Spike, before S8.1-T4 and S8.1-T6. Record with sources: whether `pwsh` is installed on GitHub's `ubuntu-24.04` image (the runner-images software list) and in this environment; the output of `pwsh -File tests/install.tests.ps1` on Linux today (pass or the failing names); the Windows image labels GitHub offers to pin. If `pwsh` is not on the image, stop: installing it would be a new dependency and needs the owner. | 30 | AC-15, AC-17 | n/a: findings only |
+| S8.1-T2 | `new()` stops the whole run on failure (it signals the main shell, so `$(new)` cannot hand back an empty path), with one check that runs `new()` with a failing `mktemp` on `PATH` and asserts a non-zero exit and that the next command never ran. One PowerShell seed helper (`SeedRng`, beside `Check`) reads `PROP_SEED`, prints `property seed: <n> (PROP_SEED=<n> replays it)` as bash does, and replaces the four literal seeds. `names()` reads a double-quoted name up to its closing `"` and a single-quoted name up to its closing `'` with `''` read as one `'`. | 90 | AC-11 | see plan row |
+| S8.1-T3 | `project_section <file>` prints the lines of the first `## Project` section outside fences (CR stripped); the set-up check greps it for the marker line and `recorded_stack` reads `- Stack:` from it. `git_refused` is true when git is not answering in a work tree while a `.git` exists at the target or any parent folder; `up_dirty` and `rust_has_uncommitted` call it instead of `[ -e "$TARGET/.git" ]`, so both places use one test. New checks: `git:` an upgrade in a subfolder of a repo whose `.git` git cannot use is refused and nothing changes; `rust-only:` the Rust-only file there is kept; `rust-only:` a Stack line made only of control characters counts as no Stack line (passes in bash already; it pins the behaviour for parity). | 130 | AC-12, AC-13, AC-14 | see plan row |
+| S8.1-T4 | PowerShell twin. `Test-GitRefused` with the same rule, used by the dirty check and `Test-RustUncommitted`. `Ask` returns `StripCtl` of the answer with newlines also removed, so there is one character class. `Resolve-Stack` cleans with `Show` first and treats an empty result as no Stack line. A check runs `install.ps1 -Upgrade` in a child `pwsh -NonInteractive` with no `-RemoveAnswer` and asserts all three files kept and no `removed` line; it sits outside the Windows-skipped block, because on Windows the files are kept too. Check names equal S8.1-T3's. | 140 | AC-13, AC-14, AC-15 | see plan row |
+| S8.1-T5 | Docs: the answer rule says case and surrounding spaces are ignored; the Windows line is described as printed for each unchanged file when a Stack line is recorded; "edit `ci.yml`" is scoped to a Rust stack. The README keeps a short summary and points to `docs/installer.md` for the answer and Windows details, so each rule is described once. The README check matches the whole phrase "skips `rust-toolchain.toml`, `deny.toml` and `ci.yml`". Row 36 of `security.md` cites "stack: a control character in the recorded Stack line is not printed" and the other checks by name. `template/.github/scripts/lock-files.txt` joins `HARNESS_PATHS`, with a row for each of its changes since the Baseline and a `changed` row for `tests/harness_guard_test.sh`. | 80 | AC-16, AC-18 | see plan row |
+| S8.1-T6 | Owner approval first (`.github/workflows`). A `pwsh` job in `test.yml` on `ubuntu-24.04` (the label the srt jobs already pin), every pull request, pinned checkout, `persist-credentials: false`, running `pwsh -File tests/install.tests.ps1`. Both Windows jobs pin the label chosen from S8.1-T1. `tests/ci_test.sh`: the pwsh job checks, and "both Windows jobs use the same pinned label, not windows-latest". `security.md` rows 31, 33, 34 name the Linux pwsh job as where their PowerShell removal and commit checks run. README "Tests" line updated. | 60 | AC-17 | see plan row |
+
+Checked at the end of S8.1: AC-11 (S8.1-T2), AC-12 (S8.1-T3), AC-13 (S8.1-T3, S8.1-T4), AC-14 (S8.1-T3, S8.1-T4), AC-15 (S8.1-T1, S8.1-T4), AC-16 (S8.1-T5), AC-17 (S8.1-T1, S8.1-T6), AC-18 (S8.1-T5). The slice proof is the full `bash tests/run-all.sh` summary plus the `pwsh` suite summary, from S8.1-T6's CI job when approved, else from a local `pwsh` run per S8.1-T1.
+
+### One home for each piece
+
+| Knowledge | Home | Named in |
+|---|---|---|
+| First `## Project` section outside fences | bash `project_section` in `install.sh`; PowerShell `Get-ProjectSection` (exists) | S8.1-T3 |
+| "git refused" versus "not a repo" | bash `git_refused`; PowerShell `Test-GitRefused`; twins, same rule | S8.1-T3, S8.1-T4 |
+| Characters removed from text shown or written by `install.ps1` | `StripCtl` (exists); `Ask` and `Show` call it | S8.1-T4 |
+| Property seed and its replay line | bash `seed_rng` (exists); PowerShell `SeedRng` | S8.1-T2 |
+| Pinned Windows runner label | written in each workflow (YAML cannot share it across files); `tests/ci_test.sh` requires them equal, as it does for the srt jobs' Ubuntu label | S8.1-T6 |
+| Answer and Windows-keep rules in prose | `docs/installer.md`; the README points to it | S8.1-T5 |
+
+T2.2 addendum (unhobbling S2, not built yet): its boundary test gets an explicit case that `.github/scripts/lock-files.txt` is reported, because the duplicate counter skips what it names (T1.3-sec-5). The `.github/` entry already covers the path.
+
+### Security, CI and cost
+
+- No new trust boundary. The pwsh job sits in `test.yml`, behind the same `pull_request` trigger, read-only token and dropped credentials as STRIDE row 35 and its `test.yml` checks. S8.1 changes the wording or evidence of rows 31, 33, 34 and 36 only, so no STRIDE row is added.
+- CI: as above; nothing new calls a model or a real account. Deploy: none.
+- Cost: GitHub Actions minutes for the new Linux job: unknown, not checked. Windows minutes after pinning: unknown, unchanged in count. Tokens to build S8.1: unknown, not measured. No paid model run.
+
+### S8.1 decisions
+
+Answered by the owner on 15/12/2026:
+
+| Question | Answer |
+|---|---|
+| Approve S8.1-T6's change to `.github/workflows/test.yml` and `installer-windows-pr.yml` (a pwsh job on Ubuntu for every pull request; a pinned Windows label)? | "Approve (Recommended)" |
+| Plan the three open S8-fix1 rows in S8.1-T7 (AC-19)? | "Drop". T7 and AC-19 are removed, and the three rows are dropped by the owner |
+| T1.3-sec-5: a harness path now plus a named case in T2.2, or move the row to T2.2? | "Guard now + T2.2 (Recommended)" |
+| Should bash `clean` and `ask` strip the same set as `StripCtl`? | "Later task (Recommended)". Recorded in `docs/plan/backlog.md`, not in S8.1 |
