@@ -4,8 +4,12 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
+. "$ROOT/tests/_seed.sh" || exit 1
 check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
-new() { local d; d=$(mktemp -d) && [ -d "$d" ] || { echo "mktemp failed" >&2; return 1; }; printf '%s\n' "$d"; }
+new() { local d; d=$(mktemp -d) && [ -d "$d" ] || { echo "mktemp failed" >&2; kill -TERM $$; return 1; }; printf '%s\n' "$d"; }
+fw=$(new); printf '#!/bin/sh\nexit 1\n' > "$fw/mktemp"; chmod +x "$fw/mktemp"
+out=$(PATH="$fw:$PATH" bash -c "$(grep '^new()' "$0"); d=\$(new); echo next-ran" 2>/dev/null); rc=$?
+check "new: a failing mktemp stops the whole run before the next command" "[ $rc -ne 0 ] && ! printf '%s' \"\$out\" | grep -q next-ran"
 
 # 1. Empty dir: copies template, defaults to Rust, writes answers into CLAUDE.md
 d=$(new)
@@ -320,6 +324,7 @@ age() { printf '%s\n' "$3" > "$1/$2"; sed -i "s|^[0-9a-f]\{64\}  $2\$|$(sha "$1/
 base_install() { printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$1" >/dev/null 2>&1; }
 old_install() { base_install "$1"; rm -rf "$1/.claude/harness-base"; }  # a project installed before the base record existed
 up() { local t="$1"; shift; printf "${UPIN-}" | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$@" "$t" 2>&1; }
+setstack() { sed -i "s/^- Stack: .*/- Stack: $2/" "$1/CLAUDE.md"; }
 backup_of() { ls -d "$1"/.harness-backup/*/ 2>/dev/null | head -1 | sed 's,/$,,'; }
 
 d=$(new); old_install "$d"
@@ -594,6 +599,41 @@ check "no base: CLAUDE.harness.md is not committed (and is ignored through info/
 d=$(base_repo); age "$d" .claude/agents/developer.md stale; git -C "$d" commit -qam stale; echo garbage > "$d/.git/HEAD"
 out=$(upc "$d"); rc=$?
 check "git: when git status itself fails the upgrade refuses and changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
+r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; age "$r/pkg" .claude/agents/developer.md stale; echo garbage > "$r/.git/HEAD"
+out=$(upc "$r/pkg"); rc=$?
+check "git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF \"it has a .git at $r/.git but\" && [ \"\$(cat $r/pkg/.claude/agents/developer.md)\" = stale ] && [ ! -e $r/pkg/.harness-backup ]"
+r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; setstack "$r/pkg" Go; echo garbage > "$r/.git/HEAD"
+out=$(upc "$r/pkg")
+check "rust-only: the Rust-only file there is kept" "printf '%s' \"\$out\" | grep -qF 'kept rust-toolchain.toml (Rust only, uncommitted changes)' && cmp -s $ROOT/template/rust-toolchain.toml $r/pkg/rust-toolchain.toml"
+d=$(new); base_install "$d"; sed -i "s/^- Stack: .*/- Stack: $(printf '\001\002\033')/" "$d/CLAUDE.md"; echo "my deny" > "$d/deny.toml"; out=$(up "$d")
+check "rust-only: a Stack line made only of control characters counts as no Stack line" "! printf '%s' \"\$out\" | grep -q 'from the Project section' && ! printf '%s' \"\$out\" | grep -q 'kept .*Rust only' && [ \"\$(cat $d/deny.toml)\" = 'my deny' ]"
+
+seed_rng 20260215; pool=('```' '## Project' '## Other' '- Stack: Go' '- Stack: Bash, Python  ' '- Stack: ' '- Stack: Rust' '- The commands above override the default Rust commands.' 'text' ''); bad=0; nset=0; nrec=0
+old_set() { awk '{ sub(/\r$/, "") } /^```/ { f = !f } !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1 } !f && insec && /^- The commands above override the default/ { m = 1 } END { exit !(seen && m) }' "$1"; }
+old_stack() { awk '{ sub(/\r$/, "") } /^```/ { f = !f } !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1; next } !f && insec && /^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' "$1" | tr -d '\000-\011\013-\037\177'; }
+for ((n=0;n<25;n++)); do
+  d=$(new); cr=''; [ $((RANDOM % 2)) = 0 ] || cr=$'\r'; : > "$d/CLAUDE.md"
+  for ((i=0, len=RANDOM%12; i<len; i++)); do printf '%s%s\n' "${pool[RANDOM % ${#pool[@]}]}" "$cr" >> "$d/CLAUDE.md"; done
+  out=$(env -u CLAUDECODE bash "$ROOT/install.sh" --no-commit "$d" </dev/null 2>&1); want="Stack: Rust"
+  if old_set "$d/CLAUDE.md"; then
+    nset=$((nset+1)); printf '%s' "$out" | grep -q 'Already set up' || bad=$((bad+1)); rec=$(old_stack "$d/CLAUDE.md")
+    [ -z "$rec" ] || { nrec=$((nrec+1)); want="Stack: $rec (from the Project section of CLAUDE.md)"; }
+  else ! printf '%s' "$out" | grep -q 'Already set up' || bad=$((bad+1)); fi
+  printf '%s\n' "$out" | grep -qxF "  $want" || bad=$((bad+1))
+done
+check "git: property: set-up result and recorded stack equal the old awk's output over seeded CLAUDE.md files (25 cases, $nset set up, $nrec with a stack)" "[ $bad -eq 0 ] && [ $nset -gt 0 ] && [ $nrec -gt 0 ]"
+
+seed_rng 20260216; bad=0; nref=0
+for ((n=0;n<15;n++)); do
+  depth=$((RANDOM % 5)); lvl=$((RANDOM % (depth + 2))); root=$(new); t=$root; dirs=("$root")
+  for ((i=0;i<depth;i++)); do t="$t/l$i"; dirs+=("$t"); done
+  mkdir -p "$t"; base_install "$t"; age "$t" .claude/agents/developer.md stale
+  if [ $lvl -le $depth ]; then if [ $((RANDOM % 2)) = 0 ]; then echo garbage > "${dirs[lvl]}/.git"; else mkdir "${dirs[lvl]}/.git"; fi; fi
+  out=$(upc "$t"); rc=$?
+  if [ $lvl -le $depth ]; then nref=$((nref+1)); { [ $rc -eq 1 ] && printf '%s' "$out" | grep -qi 'could not read the git status' && [ "$(cat "$t/.claude/agents/developer.md")" = stale ]; } || bad=$((bad+1))
+  else { [ $rc -eq 0 ] && ! printf '%s' "$out" | grep -qi 'could not read the git status'; } || bad=$((bad+1)); fi
+done
+check "git: property: an upgrade is refused exactly when a .git sits at or above the target and git cannot use it (15 seeded cases, depth 0 to 4, $nref refused)" "[ $bad -eq 0 ] && [ $nref -gt 0 ] && [ $nref -lt 15 ]"
 d=$(old_repo); git -C "$d" rm -q --cached .claude/agents/developer.md; git -C "$d" commit -qm untrack; echo stale > "$d/.claude/agents/developer.md"
 out=$(upc "$d"); rc=$?; b=$(backup_of "$d")
 check "git: an untracked harness file does not block, it is backed up and replaced" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ \"\$(cat $b/.claude/agents/developer.md)\" = stale ]"
@@ -680,7 +720,6 @@ check "stack: 'Rust + TypeScript (Workers)' upgrades ci.yml" "cmp -s $ROOT/templ
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"
 out=$(up "$d")
 check "stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
-setstack() { sed -i "s/^- Stack: .*/- Stack: $2/" "$1/CLAUDE.md"; }
 nostack() { sed -i '/^- Stack: /d' "$1/CLAUDE.md"; echo '{}' > "$1/package.json"; }
 d=$(new); base_install "$d"; nostack "$d"; age "$d" .github/workflows/ci.yml "old ci"; up "$d" >/dev/null
 check "stack: with no Stack line, ci.yml in the manifest means it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
@@ -885,7 +924,6 @@ check "rust-only: reconfigure answering Go does not copy them" "none_of $d"
 check "rust-only: reconfigure answering Go records Go" "grep -q '^- Stack: Go' $d/CLAUDE.md"
 
 eval "$(grep -E '^(in_list|is_rust_(stack|only))\(\)' "$ROOT/install.sh")"
-seed_rng() { RANDOM=${PROP_SEED:-$1}; echo "property seed: ${PROP_SEED:-$1} (PROP_SEED=<n> replays it)"; }
 seed_rng 20260101
 edges=("" a Z 7 _ " " / + - "(" "." ", " " no ")
 oracle() { local l="${1,,}"; [[ "$l" =~ (^|[^a-z0-9_])rust($|[^a-z0-9_]) ]]; }

@@ -4,6 +4,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 $OnWin = $env:OS -eq 'Windows_NT'
 $script:pass = 0; $script:fail = 0
 function Check($name, [bool]$ok) { if ($ok) { $script:pass++; "ok   $name" } else { $script:fail++; "FAIL $name" } }
+function SeedRng([int]$default) { $s = if ($env:PROP_SEED) { [int]$env:PROP_SEED } else { $default }; Write-Host "property seed: $s (PROP_SEED=$s replays it)"; New-Object System.Random $s }
 function NewDir { $d = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid()); New-Item -ItemType Directory $d | Out-Null; $d }
 function Install($d, $extra = @{}) {
   $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' }
@@ -480,6 +481,20 @@ Check 'stack: rust as a word (lower case, next to a slash) is Rust' ((Sha "$Tmpl
 $d = NewDir; BaseInstall $d; SetStack $d ('Go' + [char]27 + '[31mred'); $r = Up $d
 Check 'stack: a control character in the recorded Stack line is not printed' (($r.Out -cmatch 'Stack: Go') -and -not $r.Out.Contains([string][char]27))
 
+$d = NewDir; BaseInstall $d; SetStack $d ([string][char]1 + [char]2 + [char]27); Put "$d/deny.toml" "my deny`n"; $r = Up $d
+Check 'rust-only: a Stack line made only of control characters counts as no Stack line' (($r.Out -cnotmatch 'from the Project section') -and ($r.Out -cnotmatch 'kept [^\n]*Rust only') -and ((Txt "$d/deny.toml").Trim() -ceq 'my deny'))
+$rngS = SeedRng 20260217; $rmChars = @(0..9) + @(11, 12) + @(14..31) + @(127..159) + @(0x202A..0x202E) + @(0x2066..0x2069); $bad = 0
+for ($n = 0; $n -lt 8; $n++) {
+  $v = -join (1..($rngS.Next(1, 7)) | ForEach-Object { [char]$rmChars[$rngS.Next($rmChars.Count)] })
+  $d = NewDir; BaseInstall $d; SetStack $d $v; Put "$d/deny.toml" "my deny`n"; $r = Up $d
+  if (($r.Out -cmatch 'from the Project section') -or ($r.Out -cmatch 'kept [^\n]*Rust only') -or ((Txt "$d/deny.toml").Trim() -cne 'my deny')) { $bad++ }
+}
+Check 'stack: property: a Stack value made only of removed characters never sets a recorded stack (8 seeded cases)' ($bad -eq 0)
+$d = NewDir; BaseInstall $d; SetStack $d 'Go'
+$oldCc = $env:CLAUDECODE; $env:CLAUDECODE = $null
+try { $ni = (& (Get-Process -Id $PID).Path -NonInteractive -NoProfile -File (Join-Path $Root 'install.ps1') -Target $d -Upgrade -NoCommit 2>&1 | Out-String) } finally { $env:CLAUDECODE = $oldCc }
+Check 'noninteractive: an upgrade in a -NonInteractive host with no -RemoveAnswer keeps all three Rust-only files and removes nothing' (((@('rust-toolchain.toml', 'deny.toml', '.github/workflows/ci.yml') | Where-Object { Test-Path -LiteralPath "$d/$_" }).Count -eq 3) -and ($ni -cnotmatch '(?m)^\s*removed ') -and -not (Test-Path "$d/.harness-backup"))
+
 # --- Upgrade with a base: the owner's edits are kept, old template text is replaced ---
 $d = NewDir; BaseInstall $d
 Age $d .claude/agents/developer.md 'old developer'
@@ -822,6 +837,22 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   # Hardening
   $d = BaseRepo; Age $d .claude/agents/developer.md stale; Cm $d 'stale'; Put "$d/.git/HEAD" "garbage`n"; $r = UpC $d
   Check 'git: when git status itself fails the upgrade refuses and changes nothing' ($r.Threw -and ($r.Err -match 'could not read the git status') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup"))
+  function SubRepo { $g = NewRepo; New-Item -ItemType Directory "$g/pkg" | Out-Null; BaseInstall "$g/pkg"; $g }
+  $g = SubRepo; Age "$g/pkg" .claude/agents/developer.md 'stale'; Put "$g/.git/HEAD" "garbage`n"; $r = UpC "$g/pkg"
+  Check 'git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes' ($r.Threw -and ($r.Err -match 'could not read the git status') -and $r.Err.Contains("it has a .git at $(Join-Path $g '.git') but") -and ((Txt "$g/pkg/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$g/pkg/.harness-backup"))
+  $g = SubRepo; SetStack "$g/pkg" 'Go'; Put "$g/.git/HEAD" "garbage`n"; $r = UpC "$g/pkg"
+  Check 'rust-only: the Rust-only file there is kept' (($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, uncommitted changes\)') -and ((Sha "$TmplDir/rust-toolchain.toml") -ceq (Sha "$g/pkg/rust-toolchain.toml")))
+  $rngG = SeedRng 20260216; $bad = 0; $nref = 0
+  for ($n = 0; $n -lt 15; $n++) {
+    $depth = $rngG.Next(5); $lvl = $rngG.Next($depth + 2); $dirs = @(NewDir); $t = $dirs[0]
+    for ($i = 0; $i -lt $depth; $i++) { $t = Join-Path $t "l$i"; $dirs += $t }
+    New-Item -ItemType Directory -Force $t | Out-Null; BaseInstall $t; Age $t .claude/agents/developer.md 'stale'
+    if ($lvl -le $depth) { if ($rngG.Next(2) -eq 0) { Put "$($dirs[$lvl])/.git" "garbage`n" } else { New-Item -ItemType Directory "$($dirs[$lvl])/.git" | Out-Null } }
+    $r = UpC $t
+    if ($lvl -le $depth) { $nref++; if (-not ($r.Threw -and ($r.Err -match 'could not read the git status') -and ((Txt "$t/.claude/agents/developer.md").Trim() -ceq 'stale'))) { $bad++ } }
+    elseif ($r.Threw -or ($r.All -match 'could not read the git status')) { $bad++ }
+  }
+  Check "git: property: an upgrade is refused exactly when a .git sits at or above the target and git cannot use it (15 seeded cases, depth 0 to 4, $nref refused)" (($bad -eq 0) -and ($nref -gt 0) -and ($nref -lt 15))
   $d = OldRepo; G $d @('rm', '-q', '--cached', '.claude/agents/developer.md') | Out-Null; Cm $d 'untrack'; Put "$d/.claude/agents/developer.md" "stale`n"; $r = UpC $d; $b = BackupOf $d
   Check 'git: an untracked harness file does not block, it is backed up and replaced' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'stale'))
   $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put (ExcludeOf $d) "git ignore me`n"
@@ -959,7 +990,14 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Put "$d/.git/hooks/post-commit" $undoHook; & chmod +x "$d/.git/hooks/post-commit"
   $r = Up $d @{ RemoveAnswer = 'y'; CommitAnswer = 'y' }
   Check 'rust-only: an ampersand in the target path is printed as written in the hook message' ($r.Out.Contains("only in the backup, $d/.harness-backup/"))
-  $rng2 = New-Object System.Random 20260113; $bad = 0; $ntr = 0
+  $oldSeed = $env:PROP_SEED; $sd = 7
+  try {
+    $env:PROP_SEED = "$sd"; $s1 = (SeedRng 1).Next(); $s2 = (SeedRng 2).Next(); $ref = (New-Object System.Random $sd).Next()
+    $env:PROP_SEED = $null; $u1 = (SeedRng 5).Next(); $u2 = (SeedRng 5).Next()
+  } finally { $env:PROP_SEED = $oldSeed }
+  Check 'seed: PROP_SEED overrides the default and replays the same sequence' (($s1 -eq $s2) -and ($s1 -eq $ref))
+  Check 'seed: without PROP_SEED the default seed gives the same sequence each time' ($u1 -eq $u2)
+  $rng2 = SeedRng 20260113; $bad = 0; $ntr = 0
   for ($n = 0; $n -lt 12; $n++) {
     $d = GitGo; $want = @('.claude/agents/developer.md', '.claude/harness-base/manifest.sha256'); $anyTr = $false
     foreach ($f in $RustOnlyRels) {
@@ -977,7 +1015,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'rust-only: property: the commits hold exactly the written paths plus the tracked removed paths and nothing is left staged (12 seeded cases)' (($bad -eq 0) -and ($ntr -gt 3))
 } else { 'skip rust-only offer git checks (git not found)' }
 $logInst = PatchInst 'try { $rc = Invoke-PinnedSh $rel $bkf }' 'if (-not ((IsPlain $bkf) -and ((Get-Sha $bkf) -ceq (Get-Sha (Join-Path $Target $rel))))) { [IO.File]::AppendAllText($env:RMLOG, "$rel`n") }; try { $rc = Invoke-PinnedSh $rel $bkf }'
-$rng = New-Object System.Random 20260112; $answers = @('y', 'yes', 'YES', ' Y ', 'n', 'no', '', 'maybe', 'y es', 'yess'); $yesn = @(1, 1, 1, 1, 0, 0, 0, 0, 0, 0)
+$rng = SeedRng 20260112; $answers = @('y', 'yes', 'YES', ' Y ', 'n', 'no', '', 'maybe', 'y es', 'yess'); $yesn = @(1, 1, 1, 1, 0, 0, 0, 0, 0, 0)
 $bad = 0; $viol = 0; $nyes = 0; $nno = 0; $env:RMLOG = Join-Path (NewDir) 'rmlog'
 for ($n = 0; $n -lt 30; $n++) {
   $d = GoStack; $ai = $rng.Next($answers.Count); $st = @(); $sha = @(); Put "$d/other.txt" "other`n"
@@ -1016,7 +1054,7 @@ if ($OnWin) {
   }
 } else { . $rmChecks }
 . (ImportFn 'Test-RustStack', 'Test-RustOnly')
-$rng = New-Object System.Random 20260101
+$rng = SeedRng 20260101
 $edges = @('', 'a', 'Z', '7', '_', ' ', '/', '+', '-', '(', '.', ', ', ' no ')
 function Oracle([string]$s) {
   $l = $s.ToLowerInvariant(); $i = 0
@@ -1047,10 +1085,23 @@ for ($n = 0; $n -lt 12; $n++) {
   if ((RoCount $d) -ne $(if (Oracle $s) { 3 } else { 0 })) { $bad++ }
 }
 Check 'rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks' ($bad -eq 0)
+function Removed([int]$n) { ($n -le 0x1F) -or (($n -ge 0x7F) -and ($n -le 0x9F)) -or (($n -ge 0x202A) -and ($n -le 0x202E)) -or (($n -ge 0x2066) -and ($n -le 0x2069)) }
+. (ImportFn 'StripCtl', 'StripCtlNl', 'Ask')
+$bound = @{}; $rngA = SeedRng 20260218; $pool = @(0, 1, 9, 10, 13, 27, 31, 127, 128, 133, 159, 0x202A, 0x202E, 0x2066, 0x2069, 32, 65, 122, 126, 160, 233, 0x2065, 0x202F, 0x206A, 0x65E5)
+$bad = 0; $nstrip = 0; $nkeep = 0
+for ($n = 0; $n -lt 60; $n++) {
+  $cs = @(1..($rngA.Next(1, 13)) | ForEach-Object { [char]$pool[$rngA.Next($pool.Count)] }); $in = -join $cs
+  $want = -join @($cs | Where-Object { -not (Removed ([int]$_)) })
+  $bound['K'] = $in; $got = Ask 'K' 'L' 'D'
+  if ($got -cne $want) { $bad++ }
+  if ($want.Length -lt $in.Length) { $nstrip++ } else { $nkeep++ }
+}
+Check 'ask: property: the answer holds no control, C1 or bidi character and keeps every other character in order (60 seeded cases)' (($bad -eq 0) -and ($nstrip -gt 5) -and ($nkeep -gt 0))
+$bound['K'] = "a`nb`r`n" + [char]0x202E + 'c'; Check 'ask: a newline is removed from an answer' ((Ask 'K' 'L' 'D') -ceq 'abc')
 . (ImportFn 'Get-RustOnlyClass', 'Exists', 'IsLink', 'ParentIsLink', 'Get-MfHash', 'IsPlain', 'Get-Sha', 'Get-BytesSha')
 $baseRel = '.claude/harness-base'; $basePresent = $true
 $Target = NewDir; $Src = NewDir; New-Item -ItemType Directory "$Target/$baseRel" | Out-Null
-$rng = New-Object System.Random 20260102
+$rng = SeedRng 20260102
 function RoCls { $script:mf = $null; Get-RustOnlyClass 'f' }
 function Rnd { $b = New-Object byte[] ($rng.Next(1, 41)); $rng.NextBytes($b); , $b }
 $bad = 0; $nun = 0; $nch = 0
