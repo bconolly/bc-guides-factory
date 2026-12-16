@@ -363,6 +363,7 @@ function Age($d, $rel, $text) {
 function DropMf($d, $rel) { $mp = "$d/$BaseDir/manifest.sha256"; Put $mp ((@([IO.File]::ReadAllLines($mp) | Where-Object { -not $_.EndsWith("  $rel", [StringComparison]::Ordinal) }) -join "`n") + "`n") }
 function SetStack($d, $v) { Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*', "- Stack: $v") }
 function NoStack($d, $pkg = '{}') { Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Stack: [^\r\n]*\r?\n', ''); Put "$d/package.json" $pkg }
+function Removed([int]$n) { ($n -le 0x1F) -or (($n -ge 0x7F) -and ($n -le 0x9F)) -or (($n -ge 0x202A) -and ($n -le 0x202E)) -or (($n -ge 0x2066) -and ($n -le 0x2069)) }
 $CiKept = 'kept \.github/workflows/ci\.yml \(Rust only, but you changed it\)'
 $CiLink = 'kept \.github/workflows/ci\.yml \(Rust only, but it is a symbolic link\)'
 function IsLinkT($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and ($i.LinkType -eq 'SymbolicLink') }
@@ -483,7 +484,7 @@ Check 'stack: a control character in the recorded Stack line is not printed' (($
 
 $d = NewDir; BaseInstall $d; SetStack $d ([string][char]1 + [char]2 + [char]27); Put "$d/deny.toml" "my deny`n"; $r = Up $d
 Check 'rust-only: a Stack line made only of control characters counts as no Stack line' (($r.Out -cnotmatch 'from the Project section') -and ($r.Out -cnotmatch 'kept [^\n]*Rust only') -and ((Txt "$d/deny.toml").Trim() -ceq 'my deny'))
-$rngS = SeedRng 20260217; $rmChars = @(0..9) + @(11, 12) + @(14..31) + @(127..159) + @(0x202A..0x202E) + @(0x2066..0x2069); $bad = 0
+$rngS = SeedRng 20260217; $rmChars = @(0..0x2069 | Where-Object { (Removed $_) -and ($_ -ne 10) -and ($_ -ne 13) }); $bad = 0
 for ($n = 0; $n -lt 8; $n++) {
   $v = -join (1..($rngS.Next(1, 7)) | ForEach-Object { [char]$rmChars[$rngS.Next($rmChars.Count)] })
   $d = NewDir; BaseInstall $d; SetStack $d $v; Put "$d/deny.toml" "my deny`n"; $r = Up $d
@@ -492,8 +493,10 @@ for ($n = 0; $n -lt 8; $n++) {
 Check 'stack: property: a Stack value made only of removed characters never sets a recorded stack (8 seeded cases)' ($bad -eq 0)
 $d = NewDir; BaseInstall $d; SetStack $d 'Go'
 $oldCc = $env:CLAUDECODE; $env:CLAUDECODE = $null
-try { $ni = (& (Get-Process -Id $PID).Path -NonInteractive -NoProfile -File (Join-Path $Root 'install.ps1') -Target $d -Upgrade -NoCommit 2>&1 | Out-String) } finally { $env:CLAUDECODE = $oldCc }
-Check 'noninteractive: an upgrade in a -NonInteractive host with no -RemoveAnswer keeps all three Rust-only files and removes nothing' (((@('rust-toolchain.toml', 'deny.toml', '.github/workflows/ci.yml') | Where-Object { Test-Path -LiteralPath "$d/$_" }).Count -eq 3) -and ($ni -cnotmatch '(?m)^\s*removed ') -and -not (Test-Path "$d/.harness-backup"))
+try { $ni = (& (Get-Process -Id $PID).Path -NonInteractive -NoProfile -File (Join-Path $Root 'install.ps1') -Target $d -Upgrade -NoCommit 2>&1 | Out-String); $niRc = $LASTEXITCODE } finally { $env:CLAUDECODE = $oldCc }
+$niWhy = if ($OnWin) { 'Rust only, not removed on Windows' } else { 'you answered no' }
+$niFiles = @('rust-toolchain.toml', 'deny.toml', '.github/workflows/ci.yml'); $niKept = $niFiles | Where-Object { $ni.Contains("kept $_ ($niWhy)") }
+Check 'noninteractive: an upgrade in a -NonInteractive host with no -RemoveAnswer exits 0, names and keeps all three Rust-only files and removes nothing' (($niRc -eq 0) -and (@($niKept).Count -eq 3) -and (@($niFiles | Where-Object { Test-Path -LiteralPath "$d/$_" }).Count -eq 3) -and ($ni -cnotmatch '(?m)^\s*removed ') -and -not (Test-Path "$d/.harness-backup"))
 
 # --- Upgrade with a base: the owner's edits are kept, old template text is replaced ---
 $d = NewDir; BaseInstall $d
@@ -840,6 +843,8 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   function SubRepo { $g = NewRepo; New-Item -ItemType Directory "$g/pkg" | Out-Null; BaseInstall "$g/pkg"; $g }
   $g = SubRepo; Age "$g/pkg" .claude/agents/developer.md 'stale'; Put "$g/.git/HEAD" "garbage`n"; $r = UpC "$g/pkg"
   Check 'git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes' ($r.Threw -and ($r.Err -match 'could not read the git status') -and $r.Err.Contains("it has a .git at $(Join-Path $g '.git') but") -and ((Txt "$g/pkg/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$g/pkg/.harness-backup"))
+  $q = Join-Path (NewDir) ('a' + [char]27 + 'b' + [char]0x85 + 'c' + [char]0x202E + 'd'); $g = SubRepo; Move-Item $g $q; Put "$q/.git/HEAD" "garbage`n"; $r = UpC "$q/pkg"
+  Check 'git: a parent folder name with ESC, a C1 character and U+202E is not printed in the refusal message' ($r.Threw -and ($r.Err -match 'could not read the git status') -and -not $r.Err.Contains([string][char]27) -and -not $r.Err.Contains([string][char]0x85) -and -not $r.Err.Contains([string][char]0x202E))
   $g = SubRepo; SetStack "$g/pkg" 'Go'; Put "$g/.git/HEAD" "garbage`n"; $r = UpC "$g/pkg"
   Check 'rust-only: the Rust-only file there is kept' (($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, uncommitted changes\)') -and ((Sha "$TmplDir/rust-toolchain.toml") -ceq (Sha "$g/pkg/rust-toolchain.toml")))
   $rngG = SeedRng 20260216; $bad = 0; $nref = 0
@@ -1085,7 +1090,6 @@ for ($n = 0; $n -lt 12; $n++) {
   if ((RoCount $d) -ne $(if (Oracle $s) { 3 } else { 0 })) { $bad++ }
 }
 Check 'rust-only: the copy writes a Rust-only path only when the stack is Rust, on 12 generated stacks' ($bad -eq 0)
-function Removed([int]$n) { ($n -le 0x1F) -or (($n -ge 0x7F) -and ($n -le 0x9F)) -or (($n -ge 0x202A) -and ($n -le 0x202E)) -or (($n -ge 0x2066) -and ($n -le 0x2069)) }
 . (ImportFn 'StripCtl', 'StripCtlNl', 'Ask')
 $bound = @{}; $rngA = SeedRng 20260218; $pool = @(0, 1, 9, 10, 13, 27, 31, 127, 128, 133, 159, 0x202A, 0x202E, 0x2066, 0x2069, 32, 65, 122, 126, 160, 233, 0x2065, 0x202F, 0x206A, 0x65E5)
 $bad = 0; $nstrip = 0; $nkeep = 0
