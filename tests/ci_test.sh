@@ -141,28 +141,61 @@ srt_labels() { awk '/^  [a-z0-9-]+:/ { if (sub(/^  /, "")) job = $1 } /^    runs
 check "every test.yml job that runs srt uses the same pinned runner label" bash -c "$(declare -f srt_labels) && l=\$(srt_labels '$T') && [ \$(printf '%s\n' \"\$l\" | grep -c .) -eq 1 ] && [ \"\$l\" != ubuntu-latest ]"
 
 guard_step_ok() {
-  awk '
-    function fin() { if (inbash && stepguard) { n++; if (stepbad) bad = 1 } stepguard = stepbad = 0 }
-    /^[^ #]/ { fin(); inbash = 0 }
-    /^  [A-Za-z0-9_-]+:/ { fin(); inbash = ($1 == "bash:"); next }
-    !inbash { next }
+  RE="$3" awk -v job="$2" -v strict="${4:-}" '
+    function fin() { if (injob && stepguard) { n++; if (stepbad) bad = 1 } stepguard = stepbad = 0 }
+    /^[^ #]/ { fin(); injob = 0 }
+    /^  [A-Za-z0-9_-]+:/ { fin(); injob = ($1 == job ":"); next }
+    !injob { next }
     /^    (if|continue-on-error):/ { bad = 1 }
     /^      - / { fin() }
-    /^ +(- )?run: bash tests\/harness_guard_test\.sh[ ]*$/ { stepguard = 1 }
-    /^ +(- )?(if|continue-on-error):/ { stepbad = 1 }
+    $0 ~ "^ +(- )?run: " ENVIRON["RE"] "[ ]*$" { stepguard = 1 }
+    /^ +(- )?(if|continue-on-error):/ { stepbad = 1; if (strict) bad = 1 }
     END { fin(); exit !(n >= 1 && !bad) }' "$1"
 }
+harness_guard_ok() { guard_step_ok "$1" bash 'bash tests\/harness_guard_test\.sh'; }
 yml() { printf 'jobs:\n  %s:\n%s\n' "$1" "$2"; }
 GS='    steps:\n      - run: bash tests/harness_guard_test.sh'
-check "test.yml runs the harness guard directly" guard_step_ok "$T"
-check "guard step: accepted as a plain step of the bash job" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '$GS')\" > '$Y/y1.yml'; guard_step_ok '$Y/y1.yml'"
-check "guard step: refused when only another job runs it" bash -c "$(declare -f guard_step_ok yml); yml other \"\$(printf '$GS')\" > '$Y/y2.yml'; ! guard_step_ok '$Y/y2.yml'"
-check "guard step: refused when the bash job only mentions it in a comment" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '    steps:\n      \043 - run: bash tests/harness_guard_test.sh\n      - run: true')\" > '$Y/y3.yml'; ! guard_step_ok '$Y/y3.yml'"
+check "test.yml runs the harness guard directly" harness_guard_ok "$T"
+check "guard step: accepted as a plain step of the bash job" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS')\" > '$Y/y1.yml'; harness_guard_ok '$Y/y1.yml'"
+check "guard step: refused when only another job runs it" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml other \"\$(printf '$GS')\" > '$Y/y2.yml'; ! harness_guard_ok '$Y/y2.yml'"
+check "guard step: refused when the bash job only mentions it in a comment" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      \043 - run: bash tests/harness_guard_test.sh\n      - run: true')\" > '$Y/y3.yml'; ! harness_guard_ok '$Y/y3.yml'"
 for extra in '        if: false' '        continue-on-error: true'; do
-  check "guard step: refused with [${extra#        }] on the step" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '$GS\n$extra')\" > '$Y/y4.yml'; ! guard_step_ok '$Y/y4.yml'"
-  check "guard step: refused with [${extra#        }] on the step before the run line" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '    steps:\n      - ${extra#        }\n        run: bash tests/harness_guard_test.sh')\" > '$Y/y5.yml'; ! guard_step_ok '$Y/y5.yml'"
-  check "guard step: refused with [${extra#        }] on the job" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '    ${extra#        }\n$GS')\" > '$Y/y6.yml'; ! guard_step_ok '$Y/y6.yml'"
+  check "guard step: refused with [${extra#        }] on the step" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n$extra')\" > '$Y/y4.yml'; ! harness_guard_ok '$Y/y4.yml'"
+  check "guard step: refused with [${extra#        }] on the step before the run line" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      - ${extra#        }\n        run: bash tests/harness_guard_test.sh')\" > '$Y/y5.yml'; ! harness_guard_ok '$Y/y5.yml'"
+  check "guard step: refused with [${extra#        }] on the job" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    ${extra#        }\n$GS')\" > '$Y/y6.yml'; ! harness_guard_ok '$Y/y6.yml'"
 done
-check "guard step: an if: on a different step does not matter" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '$GS\n      - if: always()\n        run: true')\" > '$Y/y7.yml'; guard_step_ok '$Y/y7.yml'"
+check "guard step: an if: on a different step does not matter" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n      - if: always()\n        run: true')\" > '$Y/y7.yml'; harness_guard_ok '$Y/y7.yml'"
+
+job_block() { awk -v j="$2" '/^[^ #]/ { on = 0 } /^  [A-Za-z0-9_-]+:/ { on = ($1 == j ":") } on' "$1"; }
+job_has() { job_block "$1" "$2" | grep -qE -- "$3"; }
+job_label() { job_block "$1" "$2" | awk '/^    runs-on:/ { print $2 }'; }
+PW="pwsh"
+pr_plain() { awk '/^  pull_request:[ ]*$/ { f = seen = 1; next } f { bad = /^ {4,}/; f = 0 } END { exit !(seen && !bad) }' "$1"; }
+pwsh_allowed() { local b; b=$(job_block "$1" pwsh); [ "$(grep -c 'uses:' <<<"$b")" -eq 1 ] && grep -qF "uses: actions/checkout@$PIN" <<<"$b" && [ "$(grep -cE '^ +(- )?run:' <<<"$b")" -eq 1 ] && ! grep -qiE 'curl|wget|apt-get|invoke-webrequest|iwr|pip |npm |Install-Module|dotnet tool|brew |choco' <<<"$b"; }
+pwsh_ok() { pr_plain "$1" && guard_step_ok "$1" pwsh 'pwsh -NoProfile -File tests\/install\.tests\.ps1' strict && pwsh_allowed "$1"; }
+pw_yml() { printf 'on:\n  pull_request:\n%sjobs:\n  pwsh:\n    runs-on: ubuntu-24.04\n%s    steps:\n      - uses: actions/checkout@%s\n      - %srun: pwsh -NoProfile -File tests/install.tests.ps1\n' "$1" "$2" "$PIN" "$3" > "$4"; }
+pw_refused() { pw_yml "$2" "$3" "$4" "$Y/pw.yml"; check "pwsh job: refused with $1" bash -c "$(declare -f job_block job_has guard_step_ok pr_plain pwsh_allowed pwsh_ok); ! pwsh_ok '$Y/pw.yml'"; }
+pw_yml '' '' '' "$Y/pw0.yml"
+check "pwsh job: accepted when it is a plain job under a plain pull_request" bash -c "$(declare -f job_block job_has guard_step_ok pr_plain pwsh_allowed pwsh_ok); pwsh_ok '$Y/pw0.yml'"
+pw_refused "a paths filter under pull_request" '    paths: [install.ps1]
+' '' ''
+pw_refused "a branches filter under pull_request" '    branches: [main]
+' '' ''
+pw_refused "a paths-ignore filter under pull_request" '    paths-ignore: [docs/**]
+' '' ''
+pw_refused "if: false on the run step" '' '' 'if: false
+        '
+pw_refused "continue-on-error on the job" '' '    continue-on-error: true
+' ''
+check "pwsh job: pull_request has no filters, and the job has no if: or continue-on-error, on the job or any step" bash -c "$(declare -f job_block job_has guard_step_ok pr_plain pwsh_allowed pwsh_ok); job_has '$T' $PW '^  $PW:' && pwsh_ok '$T'"
+check "pwsh job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' $PW)\" ] && [ \"\$(job_label '$T' $PW)\" = \"\$(srt_labels '$T')\" ]"
+check "pwsh job: pins checkout and drops credentials" bash -c "$(declare -f job_block job_has) && job_has '$T' $PW 'actions/checkout@$PIN' && job_has '$T' $PW 'persist-credentials: false'"
+check "pwsh job: sets no permissions of its own, so the read-only token applies" bash -c "$(declare -f job_block job_has read_only) && read_only '$T' && job_has '$T' $PW '^    runs-on:' && ! job_has '$T' $PW 'permissions:'"
+check "pwsh job: only the pinned checkout and the suite step, nothing downloaded or installed" bash -c "$(declare -f job_block pwsh_allowed); pwsh_allowed '$T'"
+for j in pwsh windows; do
+  check "$j job (test.yml): sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' $j 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$T' $j '^    timeout-minutes: [0-9]+\$'"
+done
+check "installer-windows-pr.yml: sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$P' windows 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$P' windows '^    timeout-minutes: [0-9]+\$'"
+check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

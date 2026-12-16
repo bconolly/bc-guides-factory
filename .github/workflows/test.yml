@@ -49,12 +49,24 @@ jobs:
       - run: pip install uv
       - run: uv run --locked python -m unittest discover -s tests
         working-directory: capabilities/rag
+  pwsh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      POWERSHELL_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: pwsh -NoProfile -File tests/install.tests.ps1
   windows:
     # Windows minutes cost more than Linux and this job runs the longest, so it
     # runs after merge to main (or by hand), not on every pull request push.
     if: github.event_name != 'pull_request'
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 30
+    env:
+      POWERSHELL_TELEMETRY_OPTOUT: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
