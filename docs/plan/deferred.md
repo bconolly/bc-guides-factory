@@ -117,3 +117,7 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S8.1-T2-code-4 | S8.1-T2 | no_literal_seed misses the short type name, so [Random]::new(5) or New-Object Random 5 would pass (tests/install_parity_test.sh:46) | code-reviewer | open |
 | S8.1-T2-sec-1 | S8.1-T2 | add tests/_seed.sh to HARNESS_PATHS if a gate suite ever sources it (tests/harness_guard_test.sh:7) | security-reviewer | open |
 | S8.1-T2-sec-2 | S8.1-T2 | the fake-mktemp folder in the new() check is never removed (tests/install_test.sh:9) | security-reviewer | open |
+| S8.1-T3-code-1 | S8.1-T3 | the check "rust-only: the Rust-only file there is kept" cannot fail, because up_dirty stops the run before rust_has_uncommitted matters; make the bash check a real test (non-Rust stack, broken parent .git/HEAD, assert the kept line) and copy it to the PowerShell twin (tests/install_test.sh:604; also security hardening note 3) | code-reviewer | planned in S8.1-T4 |
+| S8.1-T3-code-2 | S8.1-T3 | the refusal message says it has a .git, but the .git may be in a parent folder; print the path git_refused found, cleaned (install.sh:324) | code-reviewer | open |
+| S8.1-T3-sec-1 | S8.1-T3 | git_refused treats a dangling .git symlink as absent; test -e or -L would refuse it too (install.sh:117) | security-reviewer | open |
+| S8.1-T3-sec-2 | S8.1-T3 | a parent folder whose name ends in a newline and holds a broken .git is skipped by the dirname walk (install.sh:51) | security-reviewer | open |
