@@ -151,6 +151,12 @@ check "the Baseline commit is present in this clone" baseline_present "$ROOT" "$
 check "harness-changes.md has a Baseline line naming a commit" sh -c "[ -n '$BASE' ] && git -C '$ROOT' cat-file -e '$BASE^{commit}'"
 check "the Baseline is an ancestor of HEAD" git -C "$ROOT" merge-base --is-ancestor "${BASE:-HEAD}" HEAD
 check "harness-changes.md has the table header" grep -qxF '| Date | Slice | Task | Item | Change | Reason | AC |' "$CHANGES"
+seed_unguarded() {
+  local tests=$1 gates=$2 f p; shift 2
+  for p in "$@"; do [ "$p" = tests/_seed.sh ] && return 0; done
+  for f in $(grep -v '^#' "$gates" | cut -f1 | sort -u); do grep -qE '^[[:space:]]*(\.|source)[[:space:]].*_seed\.sh' "$tests/$f" && printf '%s\n' "$f"; done
+  return 0
+}
 check "tests/_lib.sh defines a check() that counts a failure and a pass" lib_check_ok "$ROOT/tests/_lib.sh"
 check "gate-tests.txt lists checks" sh -c "grep -qv '^#' '$GATES'"
 
@@ -164,6 +170,13 @@ check "gate-tests.txt has an adding commit, so its first copy is read from histo
 check "gate checks named in gate-tests.txt, now or first committed, survive or have a reasoned row" test -z "$(GATE_ROOT=$ROOT GATE_BASE=$BASE gates_unmet "$ROOT/tests" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 check "every changed harness path since the Baseline has a row" test -z "$(paths_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 check "every task that changed a gate test file since the Baseline has its own reasoned row for it" test -z "$(tasks_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
+check "no gate suite sources tests/_seed.sh while it is outside HARNESS_PATHS" test -z "$(seed_unguarded "$ROOT/tests" "$GATES" "${HARNESS_PATHS[@]}")"
+mkdir -p "$TMP/sd"; printf '. "$ROOT/tests/_seed.sh"\n' > "$TMP/sd/s_test.sh"; printf 'x\n' > "$TMP/sd/o_test.sh"
+printf 's_test.sh\tc1\no_test.sh\tc2\n' > "$TMP/sd/gates.txt"
+check "seed_unguarded names a gate suite that sources _seed.sh when it is not in the paths" test "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates.txt" tests/_lib.sh)" = s_test.sh
+check "seed_unguarded is silent once tests/_seed.sh is in the paths" test -z "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates.txt" tests/_lib.sh tests/_seed.sh)"
+printf 'o_test.sh\tc2\n' > "$TMP/sd/gates2.txt"
+check "seed_unguarded ignores a suite that is not a gate suite" test -z "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates2.txt" tests/_lib.sh)"
 
 mkdir -p "$TMP/t"; printf 'check "kept one" true\n' > "$TMP/t/a_test.sh"
 printf 'a_test.sh\tkept one\na_test.sh\tgone one\n' > "$TMP/g.txt"
