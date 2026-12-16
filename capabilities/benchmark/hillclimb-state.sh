@@ -12,10 +12,11 @@ usage() {
   echo "  IDS is a comma list of ET-<n> ids; the three sets must not overlap. Round 0 is baseline/, round N is vN/." >&2
   echo "  Layout: _state.json, and per round change.md, results.jsonl (one row per task run), summary.json." >&2
   echo "  score recomputes from results.jsonl alone, so the order of rows does not matter: runs, passes," >&2
-  echo "  pass_rate (mean over tasks of the mean over reps; with --set, a task of the set with no rows counts 0)," >&2
+  echo "  pass_rate (passes over runs, over the rows of the set with --set; 0 when there are no runs), tasks_without_runs" >&2
+  echo "  (with --set, how many tasks of the set have no rows; 0 otherwise)," >&2
   echo "  cost_usd (a missing, unknown or unreadable cost counts at the per-run cap of $SPEND_RUN_CAP_USD) and cost_unknown_runs." >&2
-  echo "  --write also stores that result as the round's summary.json. best picks the round with the highest test pass_rate," >&2
-  echo "  then the lower cost, then the earlier round, and stores it as best in _state.json." >&2
+  echo "  --write also stores that result as the round's summary.json. best picks, among rounds with test runs, the highest" >&2
+  echo "  test pass_rate, then the lower cost per run, then the earlier round, and stores it as best in _state.json." >&2
   echo "  Writes only under --dir, through a temp file and mv, and refuses symbolic links. No network or model call." >&2
   exit 2
 }
@@ -28,8 +29,8 @@ plain_dir() { [ -d "$1" ] && [ ! -L "$1" ] || die "$1 is missing, not a director
 atomic_write() {
   local tmp
   [ ! -L "$1" ] || die "$1 is a symbolic link"
-  tmp=$(mktemp "$1.XXXXXX") || die "cannot write $1"
-  if cat > "$tmp" && mv -f -- "$tmp" "$1"; then return 0; fi
+  tmp=$(spend_mktemp "$1") || die "cannot write $1"
+  if cat > "$tmp" && spend_swap "$tmp" "$1"; then return 0; fi
   rm -f -- "$tmp"
   die "cannot write $1"
 }
@@ -66,6 +67,7 @@ parse_opts() {
     [[ "$2" != *[[:cntrl:]]* ]] || die "$1 has a control character"
     O[$k]="$2"; shift 2
   done
+  while [[ "${O[dir]:-}" == ?*/ ]]; do O[dir]="${O[dir]%/}"; done
   [ -n "${O[dir]:-}" ] || usage
 }
 
@@ -91,7 +93,7 @@ cmd_init() {
 }
 
 cmd_record() {
-  local t rd row
+  local t rd row reps rnd
   for t in dir round task rep pass cost secs harness-ref; do [ -n "${O[$t]+x}" ] || usage; done
   plain_dir "${O[dir]}"; plain_file "${O[dir]}/_state.json"
   need_task "${O[task]}"; need_int rep "${O[rep]}"; need_ref harness-ref "${O[harness-ref]}"
@@ -100,12 +102,21 @@ cmd_record() {
   spend_num "${O[secs]}" || die "secs must be a non-negative number"
   jq -e --arg t "${O[task]}" '[.train_ids[], .validation_ids[], .test_ids[]] | index($t) != null' "${O[dir]}/_state.json" >/dev/null || die "task ${O[task]} is in none of the sets"
   rd=$(round_dir "${O[dir]}" "${O[round]}") || exit 2
-  mkdir -p -- "$rd" && plain_dir "$rd"
-  [ -e "$rd/results.jsonl" ] && plain_file "$rd/results.jsonl"
+  { mkdir -p -- "$rd" && plain_dir "$rd"; } || die "cannot create $rd"
+  spend_lock "${O[dir]}/_state.json" || exit 2
+  trap 'spend_unlock "${O[dir]}/_state.json"' EXIT
+  reps=$(jq -r '.reps | if type == "number" then floor else 0 end' "${O[dir]}/_state.json") || die "unreadable _state.json"
+  [ "$((10#${O[rep]}))" -ge 1 ] && [ "$((10#${O[rep]}))" -le "$reps" ] || die "rep must be from 1 to $reps"
+  if [ -e "$rd/results.jsonl" ]; then
+    plain_file "$rd/results.jsonl"
+    [ "$(jq -s --arg t "${O[task]}" --argjson k "$((10#${O[rep]}))" 'any(.[]; .prompt_id == $t and .rep == $k)' "$rd/results.jsonl")" = false ] || die "round ${O[round]} already has task ${O[task]} rep ${O[rep]}"
+  fi
   row=$(jq -nc --arg t "${O[task]}" --arg rep "${O[rep]}" --arg p "${O[pass]}" --arg c "${O[cost]}" --arg s "${O[secs]}" --arg h "${O[harness-ref]}" '
     {prompt_id: $t, rep: ($rep | tonumber), grade: {pass: ($p | tonumber)}, latency_s: ($s | tonumber),
      cost_usd: (if $c == "unknown" then "unknown" else ($c | tonumber) end), harness_ref: $h}') || exit 2
   { [ ! -f "$rd/results.jsonl" ] || cat "$rd/results.jsonl"; echo "$row"; } | atomic_write "$rd/results.jsonl"
+  rnd=$((10#${O[round]}))
+  jq --argjson r "$rnd" 'if (.current_round // 0) < $r then .current_round = $r else . end' "${O[dir]}/_state.json" | atomic_write "${O[dir]}/_state.json"
   [ -e "$rd/change.md" ] || printf 'Round %s: what changed and why.\n' "$((10#${O[round]}))" | atomic_write "$rd/change.md"
 }
 
@@ -121,11 +132,11 @@ score_json() {
     if all(.[]; type == "object" and (.prompt_id | type == "string") and (.grade | type == "object") and (.grade.pass == 0 or .grade.pass == 1)) | not
     then error("unreadable row") else . end
     | map(select($ids == null or (.prompt_id | IN($ids[])))) as $rows
-    | ($rows | group_by(.prompt_id) | map(((map(.grade.pass) | add) / length))) as $means
-    | (if $ids == null then $means else $means + [range(0; ($ids | length) - ($rows | map(.prompt_id) | unique | length)) | 0] end) as $all
+    | ($rows | map(.grade.pass) | add // 0) as $passes
     | ($rows | map(if (.cost_usd | type) == "number" and .cost_usd >= 0 then .cost_usd else null end)) as $costs
-    | {runs: ($rows | length), passes: ($rows | map(.grade.pass) | add // 0),
-       pass_rate: ((($all | sort | add // 0) / ([$all | length, 1] | max)) * 1000000 | round / 1000000),
+    | {runs: ($rows | length), passes: $passes,
+       pass_rate: (($passes / ([$rows | length, 1] | max)) * 1000000 | round / 1000000),
+       tasks_without_runs: (if $ids == null then 0 else ($ids | length) - ($rows | map(.prompt_id) | unique | length) end),
        cost_usd: (($costs | map(. // $cap) | sort | add // 0) * 1000000 | round / 1000000),
        cost_unknown_runs: ($costs | map(select(. == null)) | length)}' "$rd/results.jsonl" || die "unreadable results in $rd/results.jsonl"
 }
@@ -146,14 +157,16 @@ cmd_best() {
   for rd in "$d"/baseline "$d"/v[0-9]*; do
     [ -e "$rd" ] || continue
     n=${rd##*/}; if [ "$n" = baseline ]; then n=0; else n=${n#v}; fi
-    [[ "$n" =~ ^[0-9]+$ ]] || continue
+    [[ "$n" =~ ^(0|[1-9][0-9]*)$ ]] || continue
+    [ "${rd##*/}" = baseline ] || [[ "${rd##*/}" =~ ^v[1-9][0-9]*$ ]] || continue
     plain_dir "$rd"; plain_file "$rd/results.jsonl"
     [ -s "$rd/results.jsonl" ] || continue
     s=$(score_json "$d" "$n" test) || exit 2
-    rows+=("$(jq -c --argjson r "$((10#$n))" '{round: $r, test_score: .pass_rate, cost: .cost_usd}' <<<"$s")")
+    s=$(jq -c --argjson r "$((10#$n))" 'select(.runs > 0) | {round: $r, test_score: .pass_rate, cost_per_run: (.cost_usd / .runs)}' <<<"$s") || exit 2
+    [ -z "$s" ] || rows+=("$s")
   done
-  [ "${#rows[@]}" -gt 0 ] || die "no round has results"
-  pick=$(printf '%s\n' "${rows[@]}" | jq -s -c 'sort_by([-.test_score, .cost, .round])[0] | {round, test_score}')
+  [ "${#rows[@]}" -gt 0 ] || die "no round has test runs"
+  pick=$(printf '%s\n' "${rows[@]}" | jq -s -c 'sort_by([-.test_score, .cost_per_run, .round])[0] | {round, test_score}')
   jq --argjson b "$pick" '.best = $b' "$d/_state.json" | atomic_write "$d/_state.json"
   echo "$pick"
 }

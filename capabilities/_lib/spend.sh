@@ -20,6 +20,7 @@ spend_arm_ok() { [[ "$1" =~ ^(before|after)$ ]]; }
 spend_rate_ok() { spend_positive "$1" && awk -v r="$1" -v lo="$SPEND_RATE_MIN" -v hi="$SPEND_RATE_MAX" 'BEGIN{exit !(r >= lo && r <= hi)}'; }
 spend_share() { awk -v t="$1" -v n="$2" 'BEGIN{print t/n}'; }
 spend_mktemp() { (umask 077; mktemp "$1.XXXXXX"); }
+spend_swap() { mv -fT -- "$1" "$2" && return 0; rm -f -- "$1"; return 2; }
 
 spend_ledger_ok() {
   if [ ! -f "$1" ] || [ -L "$1" ]; then
@@ -180,7 +181,7 @@ spend_edit() {
     spend_deny "cannot write the ledger"
     return 2
   fi
-  if { [ ! -f "$ledger" ] || cat "$ledger"; } > "$tmp" && "$@" "$tmp" && mv "$tmp" "$ledger"; then
+  if { [ ! -f "$ledger" ] || cat "$ledger"; } > "$tmp" && "$@" "$tmp" && spend_swap "$tmp" "$ledger"; then
     return 0
   fi
   rm -f -- "$tmp"
@@ -192,7 +193,7 @@ spend_add_row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" started "$
 spend_set_costs() {
   local out
   out=$(spend_mktemp "$5") || return 2
-  if awk -F'\t' -v OFS='\t' -v r="$1" -v a="$2" -v b="$3" -v c="$4" '$1 == r && $2 == a && $3 == "started" {$3 = "recorded"; $6 = b; $7 = c} {print}' "$5" > "$out" && mv "$out" "$5"; then
+  if awk -F'\t' -v OFS='\t' -v r="$1" -v a="$2" -v b="$3" -v c="$4" '$1 == r && $2 == a && $3 == "started" {$3 = "recorded"; $6 = b; $7 = c} {print}' "$5" > "$out" && spend_swap "$out" "$5"; then
     return 0
   fi
   rm -f -- "$out"
