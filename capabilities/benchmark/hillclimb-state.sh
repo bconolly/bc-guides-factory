@@ -35,6 +35,11 @@ atomic_write() {
   die "cannot write $1"
 }
 
+flow_lock() {
+  spend_lock "$1/_state.json" || exit 2
+  trap "spend_unlock '$1/_state.json'" EXIT
+}
+
 need_int() { spend_int "$2" && [ "${#2}" -le 9 ] || die "$1 must be a whole number"; }
 need_ref() { [[ "$2" =~ ^[0-9a-fA-F]{7,64}$ ]] || die "$1 must be a hex commit id"; }
 need_task() { [[ "$1" =~ $EVAL_TASK_RE ]] || die "bad task id: $1"; }
@@ -83,6 +88,7 @@ cmd_init() {
   [ ! -e "${O[dir]}/_state.json" ] && [ ! -L "${O[dir]}" ] || die "${O[dir]} already holds a flow or is a symbolic link"
   mkdir -p -- "${O[dir]}/baseline" || die "cannot create ${O[dir]}"
   plain_dir "${O[dir]}/baseline"
+  flow_lock "${O[dir]}"
   jq -n --argjson s "$sets" --argjson reps "$reps" --arg h "${O[harness-ref]}" --arg i "${O[instrument-ref]}" '
     {current_round: 0, reps: $reps, goal: {target: "pass", direction: "higher", hold: ["cost_usd"]},
      train_ids: $s.train, validation_ids: $s.validation, test_ids: $s.test,
@@ -103,8 +109,7 @@ cmd_record() {
   jq -e --arg t "${O[task]}" '[.train_ids[], .validation_ids[], .test_ids[]] | index($t) != null' "${O[dir]}/_state.json" >/dev/null || die "task ${O[task]} is in none of the sets"
   rd=$(round_dir "${O[dir]}" "${O[round]}") || exit 2
   { mkdir -p -- "$rd" && plain_dir "$rd"; } || die "cannot create $rd"
-  spend_lock "${O[dir]}/_state.json" || exit 2
-  trap 'spend_unlock "${O[dir]}/_state.json"' EXIT
+  flow_lock "${O[dir]}"
   reps=$(jq -r '.reps | if type == "number" then floor else 0 end' "${O[dir]}/_state.json") || die "unreadable _state.json"
   [ "$((10#${O[rep]}))" -ge 1 ] && [ "$((10#${O[rep]}))" -le "$reps" ] || die "rep must be from 1 to $reps"
   if [ -e "$rd/results.jsonl" ]; then
@@ -146,6 +151,7 @@ cmd_score() {
   [ -n "${O[round]+x}" ] || usage
   [[ -z "$set" || "$set" =~ ^(train|validation|test)$ ]] || die "set must be train, validation or test"
   plain_dir "${O[dir]}"
+  [ -z "${O[write]:-}" ] || flow_lock "${O[dir]}"
   out=$(score_json "${O[dir]}" "${O[round]}" "$set") || exit 2
   jq -r 'to_entries[] | "\(.key): \(.value)"' <<<"$out"
   [ -z "${O[write]:-}" ] || echo "$out" | jq . | atomic_write "$(round_dir "${O[dir]}" "${O[round]}")/summary.json"
@@ -154,6 +160,7 @@ cmd_score() {
 cmd_best() {
   local d="${O[dir]}" rd n rows=() s pick
   plain_dir "$d"; plain_file "$d/_state.json"
+  flow_lock "$d"
   for rd in "$d"/baseline "$d"/v[0-9]*; do
     [ -e "$rd" ] || continue
     n=${rd##*/}; if [ "$n" = baseline ]; then n=0; else n=${n#v}; fi

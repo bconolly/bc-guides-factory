@@ -60,6 +60,16 @@ check "a lower round never lowers current_round" jqe '.current_round==3' "$D/_st
 mkdir -p "$D/v4/summary.json"
 check "score --write refuses a directory in place of summary.json" bash -c 'mkdir -p "$1/v4"; : > "$1/v4/results.jsonl"; ! bash "$2" score --dir "$1" --round 4 --write >/dev/null 2>&1 && [ -z "$(ls -A "$1/v4/summary.json")" ]' _ "$D" "$HC"
 rm -rf "$D/v4"
+check "best leaves no lock behind" bash -c '[ ! -e "$1/_state.json.lock" ]' _ "$D"
+rec "$D" 0 ET-4 1 1 0.5
+hc best --dir "$D" >/dev/null
+check "best leaves no lock behind after a run" bash -c '[ ! -e "$1/_state.json.lock" ]' _ "$D"
+mkdir "$D/_state.json.lock"
+check "best refuses while the flow is locked" bash -c '! bash "$2" best --dir "$1" 2>&1 | grep -q "^{" && bash "$2" best --dir "$1" 2>&1 | grep -q locked' _ "$D" "$HC"
+check "score --write refuses while the flow is locked" rc_is 2 hc score --dir "$D" --round 0 --write
+rmdir "$D/_state.json.lock"
+check "score --write leaves no lock behind" bash -c 'bash "$2" score --dir "$1" --round 0 --write >/dev/null && [ ! -e "$1/_state.json.lock" ]' _ "$D" "$HC"
+check "init leaves no lock behind" bash -c '[ ! -e "$1/_state.json.lock" ]' _ "$D"
 
 F="$W/fix"; init "$F" ET-1,ET-2 ET-3 ET-4,ET-5 >/dev/null
 rec "$F" 0 ET-1 1 1 1; rec "$F" 0 ET-1 2 0 2; rec "$F" 0 ET-2 1 1 unknown; rec "$F" 0 ET-2 2 1 1

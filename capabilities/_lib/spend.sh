@@ -20,7 +20,7 @@ spend_arm_ok() { [[ "$1" =~ ^(before|after)$ ]]; }
 spend_rate_ok() { spend_positive "$1" && awk -v r="$1" -v lo="$SPEND_RATE_MIN" -v hi="$SPEND_RATE_MAX" 'BEGIN{exit !(r >= lo && r <= hi)}'; }
 spend_share() { awk -v t="$1" -v n="$2" 'BEGIN{print t/n}'; }
 spend_mktemp() { (umask 077; mktemp "$1.XXXXXX"); }
-spend_swap() { mv -fT -- "$1" "$2" && return 0; rm -f -- "$1"; return 2; }
+spend_swap() { if [ ! -d "$2" ] && mv -f -- "$1" "$2"; then return 0; fi; rm -f -- "$1"; return 2; }
 
 spend_ledger_ok() {
   if [ ! -f "$1" ] || [ -L "$1" ]; then
@@ -169,7 +169,7 @@ spend_gate() {
 
 spend_lock() {
   if ! mkdir "$1.lock" 2>/dev/null; then
-    spend_deny "the spend ledger is locked ($1.lock): another run is in progress, or remove it if none is"
+    spend_deny "locked: $1.lock (another run is in progress, or remove it if none is)"
     return 2
   fi
 }
