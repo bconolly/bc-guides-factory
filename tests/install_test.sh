@@ -600,8 +600,8 @@ d=$(base_repo); age "$d" .claude/agents/developer.md stale; git -C "$d" commit -
 out=$(upc "$d"); rc=$?
 check "git: when git status itself fails the upgrade refuses and changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
 p="$(new)/$(printf 'a\033b\302\205c\342\200\256d')"; mkdir -p "$p"; git init -q "$p"; mkdir "$p/pkg"; base_install "$p/pkg"; echo garbage > "$p/.git/HEAD"
-out=$(upc "$p/pkg"); rc=$?
-check "git: a parent folder name with ESC in the refusal message is not printed (bash removes C0 and DEL only, not C1 or bidi)" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && ! printf '%s' \"\$out\" | grep -i 'could not read the git status' | grep -q \"\$(printf '\\033')\""
+out=$(upc "$p/pkg"); rc=$?; pc=$(printf '%s' "$p/.git" | tr -d '\033')
+check "git: a parent folder name with ESC in the refusal message is not printed (bash removes C0 and DEL only, not C1 or bidi)" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && ! printf '%s' \"\$out\" | grep -i 'could not read the git status' | grep -q \"\$(printf '\\033')\" && printf '%s' \"\$out\" | grep -qF \"it has a .git at $pc but\""
 r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; age "$r/pkg" .claude/agents/developer.md stale; echo garbage > "$r/.git/HEAD"
 out=$(upc "$r/pkg"); rc=$?
 check "git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && printf '%s' \"\$out\" | grep -qF \"it has a .git at $r/.git but\" && [ \"\$(cat $r/pkg/.claude/agents/developer.md)\" = stale ] && [ ! -e $r/pkg/.harness-backup ]"
@@ -918,7 +918,7 @@ check "rust-only: a plain re-run of a Go project does not add the three files" "
 echo "[package]" > "$d/Cargo.toml"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
 check "rust-only: a recorded Go stack wins over a Cargo.toml on a plain re-run" "none_of $d"
 sed -i "s/^- Stack: Go/- Stack: Go$(printf '\033')[31m/" "$d/CLAUDE.md"; out=$(bash "$ROOT/install.sh" --no-commit "$d" </dev/null 2>&1)
-check "rust-only: a control character in the recorded stack is not printed on a plain re-run" "printf '%s' \"\$out\" | grep -q 'Stack: Go' && ! printf '%s' \"\$out\" | grep -i 'could not read the git status' | grep -q \"\$(printf '\\033')\""
+check "rust-only: a control character in the recorded stack is not printed on a plain re-run" "printf '%s' \"\$out\" | grep -q 'Stack: Go' && ! printf '%s' \"\$out\" | grep -q \"\$(printf '\\033')\""
 stk "Rust"; rm -f "$d/deny.toml"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
 check "rust-only: a plain re-run of a Rust project restores a missing file" "[ -f $d/deny.toml ]"
 stk "Rust"; for x in $RO; do rm -rf "$d/$x"; done

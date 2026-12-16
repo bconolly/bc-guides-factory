@@ -843,8 +843,8 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   function SubRepo { $g = NewRepo; New-Item -ItemType Directory "$g/pkg" | Out-Null; BaseInstall "$g/pkg"; $g }
   $g = SubRepo; Age "$g/pkg" .claude/agents/developer.md 'stale'; Put "$g/.git/HEAD" "garbage`n"; $r = UpC "$g/pkg"
   Check 'git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes' ($r.Threw -and ($r.Err -match 'could not read the git status') -and $r.Err.Contains("it has a .git at $(Join-Path $g '.git') but") -and ((Txt "$g/pkg/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$g/pkg/.harness-backup"))
-  $q = Join-Path (NewDir) ('a' + [char]27 + 'b' + [char]0x85 + 'c' + [char]0x202E + 'd'); $g = SubRepo; Move-Item $g $q; Put "$q/.git/HEAD" "garbage`n"; $r = UpC "$q/pkg"
-  Check 'git: a parent folder name with ESC, a C1 character and U+202E is not printed in the refusal message' ($r.Threw -and ($r.Err -match 'could not read the git status') -and -not $r.Err.Contains([string][char]27) -and -not $r.Err.Contains([string][char]0x85) -and -not $r.Err.Contains([string][char]0x202E))
+  $p0 = NewDir; $esc = if ($OnWin) { '' } else { [string][char]27 }; $q = Join-Path $p0 ('a' + $esc + 'b' + [char]0x85 + 'c' + [char]0x202E + 'd'); $g = SubRepo; Move-Item $g $q; Put "$q/.git/HEAD" "garbage`n"; $r = UpC "$q/pkg"
+  Check 'git: a parent folder name with ESC, a C1 character and U+202E is not printed in the refusal message' ($r.Threw -and ($r.Err -match 'could not read the git status') -and -not $r.Err.Contains([string][char]27) -and -not $r.Err.Contains([string][char]0x85) -and -not $r.Err.Contains([string][char]0x202E) -and $r.Err.Contains("it has a .git at $(Join-Path (Join-Path $p0 'abcd') '.git') but"))
   $g = SubRepo; SetStack "$g/pkg" 'Go'; Put "$g/.git/HEAD" "garbage`n"; $r = UpC "$g/pkg"
   Check 'rust-only: the Rust-only file there is kept' (($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, uncommitted changes\)') -and ((Sha "$TmplDir/rust-toolchain.toml") -ceq (Sha "$g/pkg/rust-toolchain.toml")))
   $rngG = SeedRng 20260216; $bad = 0; $nref = 0
