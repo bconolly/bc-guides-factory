@@ -42,7 +42,7 @@ check_args() {
   done
   [[ "$model" =~ ^[A-Za-z0-9._:-]+$ ]] || die "--model has odd characters"
   [[ "$run" =~ ^r[0-9]{2}$ ]] || die "--run must look like r01"
-  int "$turns" && int "$timeout_secs" || die "--max-turns and --timeout-secs must be whole numbers"
+  spend_int "$turns" && spend_int "$timeout_secs" || die "--max-turns and --timeout-secs must be whole numbers"
   for v in prepared hidden_out source_dir factory results; do [ -d "${!v}" ] || die "not a folder: ${!v}"; done
   prepared=$(cd "$prepared" && pwd -P); hidden_out=$(cd "$hidden_out" && pwd -P); source_dir=$(cd "$source_dir" && pwd -P)
   factory=$(cd "$factory" && pwd -P); results=$(cd "$results" && pwd -P)
@@ -168,8 +168,8 @@ arm_b() {
   [[ "$outcome" =~ ^[A-Z-]+$ ]] || outcome=UNKNOWN
   local c t code
   c=$(sed -n 's/^- Estimated cost US\$: //p' "$rep" 2>/dev/null | head -1); t=$(sed -n 's/^- Turns used: //p' "$rep" 2>/dev/null | head -1)
-  [[ "$c" =~ ^[0-9]+(\.[0-9]+)?$ ]] || c=unknown
-  int "${t:-x}" || t=unknown
+  spend_num "$c" || c=unknown
+  spend_int "${t:-x}" || t=unknown
   [ "$outcome" != REFUSED ] || c=0
   code=$(sed -n 's/^- Agent stop line: UNATTENDED STOP: \([A-Z-]*\).*/\1/p' "$rep" 2>/dev/null | head -1)
   rules="run.sh:$outcome${code:+,$code}"; gate="pre-satisfied"

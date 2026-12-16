@@ -137,10 +137,11 @@ tasks_unrecorded() {
 }
 
 lib_check_ok() {
-  ( unset -f check; pass=0; fail=0; . "$1" >/dev/null 2>&1 || exit 1
+  local out
+  out=$( unset -f check; pass=0; fail=0; . "$1" >/dev/null 2>&1 10>&- || exit 1
     declare -F check >/dev/null || exit 1
     check x false >/dev/null 2>&1; [ "$fail" -eq 1 ] && [ "$pass" -eq 0 ] || exit 1
-    check x true >/dev/null 2>&1; [ "$pass" -eq 1 ] && [ "$fail" -eq 1 ] )
+    check x true >/dev/null 2>&1; [ "$pass" -eq 1 ] && [ "$fail" -eq 1 ] && echo LIB_OK ) && [ "$out" = LIB_OK ]
 }
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
@@ -334,10 +335,16 @@ echo x > "$U/tests/fixtures/gate-tests.txt"; git -C "$U" add tests/fixtures/gate
 check "first_blob fails for a file that is only staged, never committed" sh -c "$(declare -f first_blob added_in); ! first_blob '$U' tests/fixtures/gate-tests.txt >/dev/null"
 git -C "$U" commit -qm add; echo y > "$U/tests/fixtures/gate-tests.txt"
 check "first_blob returns the first committed copy" sh -c "$(declare -f first_blob added_in); [ \"\$(first_blob '$U' tests/fixtures/gate-tests.txt)\" = x ]"
-: > "$TMP/empty_lib.sh"; printf 'check() { pass=$((pass+1)); }\n' > "$TMP/pass_lib.sh"; printf 'check() { fail=$((fail+1)); }\n' > "$TMP/fail_lib.sh"
+: > "$TMP/empty_lib.sh"; printf 'check() { pass=$((pass+1)); }\n' > "$TMP/pass_lib.sh"; printf 'check() { fail=$((fail+1)); }\n' > "$TMP/fail_lib.sh"; printf 'exit 0\n' > "$TMP/exit_lib.sh"
+printf 'trap "echo LIB_OK" EXIT\n' > "$TMP/trap_lib.sh"; printf 'echo LIB_OK >&10\n' > "$TMP/fd_lib.sh"
+printf 'set -e\ncheck() { if [ "$2" = true ]; then pass=$((pass+1)); else fail=$((fail+1)); fi; }\n' > "$TMP/good_lib.sh"
 check "lib_check_ok fails for an empty helper" bash -c "$(declare -f lib_check_ok); ! lib_check_ok '$TMP/empty_lib.sh'"
 check "lib_check_ok fails for a check() that always passes" bash -c "$(declare -f lib_check_ok); ! lib_check_ok '$TMP/pass_lib.sh'"
 check "lib_check_ok fails for a check() that never passes" bash -c "$(declare -f lib_check_ok); ! lib_check_ok '$TMP/fail_lib.sh'"
+check "lib_check_ok fails for a helper that exits 0 before any count is checked" bash -c "$(declare -f lib_check_ok); ! lib_check_ok '$TMP/exit_lib.sh'"
+check "lib_check_ok fails for a helper whose EXIT trap prints the marker" bash -c "$(declare -f lib_check_ok); ! lib_check_ok '$TMP/trap_lib.sh'"
+check "lib_check_ok fails for a helper that writes the marker to the saved stdout" bash -c "$(declare -f lib_check_ok); ! lib_check_ok '$TMP/fd_lib.sh'"
+check "lib_check_ok passes for a helper with a correct check(), also under set -e" bash -c "$(declare -f lib_check_ok); lib_check_ok '$TMP/good_lib.sh'"
 suite_list() { awk '/^tests=\(/ { on = 1 } on { sub(/#.*/, ""); i = index($0, ")"); if (i) { print substr($0, 1, i - 1); exit } print }' "$1"; }
 check "run-all.sh runs the guard" bash -c "$(declare -f suite_list); suite_list '$ROOT/tests/run-all.sh' | grep -qw harness_guard"
 printf 'tests=(install ci)

@@ -40,4 +40,9 @@
 | S8.1-T1 | done | 1 | base: f312279f81ed1c7e00ec3e57e1dc6be245bc50aa, head: 5b0306c305f082d7bb4b4aea0601a8c74e955625, code: PASS, sec: PASS, deferred: 5, closed: code-1@1d, sec-1@1d, sec-2@1d, sec-3@1d, sec-4@1d |
 | S8.1-T2 | done | 2 | base: 031892382070dd0bd6a88c6d4afe850182ca7218, head: d2674f98b151b2afa068b35825bd9cb01fdf2824, code: PASS, sec: PASS, deferred: 3, closed: code-1@1f, code-2@1f, code-3@1f |
 | S8.1-T3 | done | 1 | base: 172b53b7bb96c9e7a9de9a6f9a5c1264f6afacc6, head: a6e77e577111613e1470feb338afe3f65532ccfa, code: PASS, sec: PASS, deferred: 4, closed: code-1@1d, code-2@1d, sec-1@1d, sec-2@1d |
+| FIX-4 | done | 2 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: 267d977d4681b9c4ab928884e5d2c913f22df26e, code: PASS, sec: PASS, deferred: 2, closed: sec-1@2f, sec-2@2d, sec-3@2d |
+| FIX-3 | done | 1 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: 6d38a6e1c6eb2ab1c4a5ee423b660041cae541e8, code: PASS, sec: PASS, deferred: 1, closed: sec-1@1d |
+| FIX-5 | done | 2 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: e86fc08ff5b998544076db6166aa07474268b404, code: PASS, sec: PASS, deferred: 0, closed: sec-1@2f |
+| FIX-6 | done | 1 | base: 582bf7dadf06018be0ac14d7dac7da4d104ab6ab, head: a4969cbe5e7c77a3aff7f003323415c80b076564, code: PASS, sec: PASS, deferred: 0, closed: none |
+| FIX-7 | done | 1 | base: 582bf7dadf06018be0ac14d7dac7da4d104ab6ab, head: 0dc0b9807cdf994c3a3b1a49cc362527da40bfc5, code: PASS, sec: PASS, deferred: 0, closed: none |
 | S8.1-T4 | building | 0 | base: b6b015ea97ba29bed50e34101e50003a3a4378d3 |
