@@ -4,7 +4,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGES="$ROOT/docs/harness-changes.md"
 GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
-HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh)
+HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh template/.github/scripts/lock-files.txt)
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
@@ -200,6 +200,11 @@ echo always-ok > "$R/tests/_lib.sh"
 check "paths_unrecorded reports a changed tests/_lib.sh (the shared check verdict) with no row" test "$(paths_unrecorded "$R" HEAD~1 "$TMP/pc.md" "$TMP/g.txt")" = tests/_lib.sh
 printf '| 1/1 | S | T | tests/_lib.sh | changed | r | AC-9 |\n' >> "$TMP/pc.md"
 check "paths_unrecorded accepts a changed tests/_lib.sh once a row exists" test -z "$(paths_unrecorded "$R" HEAD~1 "$TMP/pc.md" "$TMP/g.txt")"
+mkdir -p "$R/template/.github/scripts"; echo Cargo.lock > "$R/template/.github/scripts/lock-files.txt"; git -C "$R" add template/.github/scripts/lock-files.txt; git -C "$R" commit -qm lock
+echo yarn.lock >> "$R/template/.github/scripts/lock-files.txt"
+check "paths_unrecorded reports a changed lock-files.txt (the duplicate counter's skip list) with no row" test "$(paths_unrecorded "$R" HEAD~1 "$TMP/pc.md" "$TMP/g.txt" | grep lock-files)" = template/.github/scripts/lock-files.txt
+printf '| 1/1 | S | T | template/.github/scripts/lock-files.txt | changed | r | AC-18 |\n' >> "$TMP/pc.md"
+check "paths_unrecorded accepts a changed lock-files.txt once a row exists" test -z "$(paths_unrecorded "$R" HEAD~1 "$TMP/pc.md" "$TMP/g.txt" | grep lock-files)"
 
 gen_json() {
   jq -n --argjson p "$1" '{sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false}} | setpath($p; $ARGS.positional)' --args "${@:2}"

@@ -1102,5 +1102,15 @@ out=$(ans "Bash, Python, jq" | fxrun "$FX")
 check "factory copy: a fresh install with the stack Bash, Python, jq writes none of the three Rust-only files" "grep -q '^- Stack: Bash, Python, jq' $FX/CLAUDE.md && none_of $FX"
 out=$(fxrun "$FX2" </dev/null)
 check "factory copy: a plain re-run of the copy as committed writes none of the three Rust-only files and uses its recorded stack" "none_of $FX2 && printf '%s' \"\$out\" | grep -q 'Stack: Bash, Python, jq'"
-check "readme: the non-Rust line names all three Rust-only files" "l=\$(grep -m1 'skips .rust-toolchain.toml' \"\$ROOT/README.md\"); printf '%s' \"\$l\" | grep -qF rust-toolchain.toml && printf '%s' \"\$l\" | grep -qF deny.toml && printf '%s' \"\$l\" | grep -qF ci.yml"
+SKIP_PHRASE='skips `rust-toolchain.toml`, `deny.toml` and `ci.yml`'
+has_phrase() { grep -qF -- "$2" "$1"; }
+RM_COPY=$(new)/README.md; sed 's/ and `ci.yml`//' "$ROOT/README.md" > "$RM_COPY"
+check "readme: the non-Rust line names all three Rust-only files" 'has_phrase "$ROOT/README.md" "$SKIP_PHRASE"'
+check "installer.md: the non-Rust line names all three Rust-only files" 'has_phrase "$ROOT/docs/installer.md" "$SKIP_PHRASE"'
+check "readme: the skip phrase check fails on a copy with ci.yml dropped from it" '! has_phrase "$RM_COPY" "$SKIP_PHRASE"'
+check "readme: edit ci.yml is scoped to a Rust stack" 'has_phrase "$ROOT/README.md" "only for a Rust stack"'
+check "installer.md: edit ci.yml is scoped to a Rust stack" 'has_phrase "$ROOT/docs/installer.md" "only for a Rust stack"'
+check "installer.md: the answer ignores case and surrounding spaces" 'has_phrase "$ROOT/docs/installer.md" "case and surrounding spaces are ignored"'
+check "installer.md: the Windows kept line is for each unchanged Rust-only file when a Stack line is recorded" 'has_phrase "$ROOT/docs/installer.md" "for each unchanged Rust-only file when a Stack line is recorded"'
+check "readme: the answer rule is described once, in installer.md" '! has_phrase "$ROOT/README.md" "case and surrounding spaces"'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
