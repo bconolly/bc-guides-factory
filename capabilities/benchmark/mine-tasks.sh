@@ -34,7 +34,7 @@ done
 {
   gitx -C "$repo" rev-list --no-merges --parents -n "$max" "${revs[@]}" -- | while read -r head base _; do
     [ -n "${base:-}" ] || continue
-    if [ -n "$(gitx -C "$repo" diff-tree -r --no-renames --name-only "$base" "$head" -- "${TASK_GUARD_PATHS[@]}")" ]; then continue; fi
+    if touches_task_guard "$repo" "$base" "$head"; then continue; fi
     tests=$(gitx -C "$repo" diff-tree -r --no-renames --diff-filter=AM --name-only "$base" "$head" | grep -E "$TEST_PATH_RE" | LC_ALL=C sort | paste -sd, -)
     [ -z "$tests" ] || printf '%s\t%s\t%s\n' "$base" "$head" "$tests"
   done

@@ -5,10 +5,10 @@ source "$ROOT/capabilities/_lib/git-safe.sh"
 MINE="$ROOT/capabilities/benchmark/mine-tasks.sh"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
+. "$ROOT/tests/_seed.sh"
 W=$(mktemp -d); W=$(cd "$W" && pwd -P); trap 'rm -rf "$W"' EXIT
 R="$W/repo"
 g() { git -C "$R" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
-check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 rc_is() { local want="$1"; shift; "$@" >"$W/out" 2>"$W/err"; local got=$?; [ "$got" = "$want" ] || { echo "want rc $want, got $got"; cat "$W/err"; return 1; }; }
 mine() { bash "$MINE" --repo "$R" "$@"; }
 commit() { local m="$1" p; shift; for p in "$@"; do mkdir -p "$R/$(dirname "$p")"; echo "$m" >> "$R/$p"; done; g add -- "$@"; g commit -q -m "$m"; }
@@ -42,7 +42,9 @@ g merge -q --no-ff -m merged side
 check "a merge commit is skipped but its side commits are listed" bash -c '
   ! cut -f2 <<<"$3" | grep -qxF "$1" && cut -f2 <<<"$3" | grep -qxF "$2"' _ "$(g rev-parse HEAD)" "$(head_of s_test)" "$(mine)"
 
-check "--max limits how many commits are examined" bash -c '[ -z "$1" ]' "$(mine --max 1)"
+commit z_newest tests/z_test.sh
+check "without --max several eligible commits are listed" bash -c '[ "$(wc -l <<<"$1")" -gt 1 ]' _ "$(mine)"
+check "--max 1 examines only the newest commit, so lists exactly it" bash -c '[ "$1" = "$2" ]' _ "$(mine --max 1 | cut -f2)" "$(head_of z_newest)"
 check "a revision argument narrows the walk" bash -c '[ "$(wc -l <<<"$1")" = 1 ]' _ "$(mine "$(head_of c_test)")"
 check "a non-numeric --max exits 2" rc_is 2 mine --max x
 check "a zero --max exits 2" rc_is 2 mine --max 0
@@ -58,9 +60,9 @@ mine >/dev/null
 after=$(cd "$R" && find . -path ./.git -prune -o -print | sort; git -C "$R" for-each-ref; cat "$R/.git/HEAD"; find "$R/.git" -type f | sort | sha1sum)
 check "mining writes nothing in the repository" [ "$before" = "$after" ]
 check "the script makes no network or model call" bash -c '! grep -Eq "curl|wget|claude|ssh|git (fetch|pull|push|clone)" "$1"' _ "$MINE"
-check "the script reuses the shared guard and test-path definitions" bash -c 'grep -q TASK_GUARD_PATHS "$1" && grep -q TEST_PATH_RE "$1" && ! grep -q "tests?|__tests__" "$1"' _ "$MINE"
+check "the script reuses the shared guard check and test-path definition" bash -c 'grep -q touches_task_guard "$1" && grep -q TEST_PATH_RE "$1" && ! grep -q "tests?|__tests__" "$1"' _ "$MINE"
 
-RANDOM=20261216
+seed_rng 20261216
 paths=(src/a.sh src/b.sh docs/x.md tests/t_test.sh lib/u.spec.ts template/t.md install.sh .github/w.yml .claude/a.md .mcp.json CLAUDE.md CLAUDE.local.md template/.claude/h.sh x/test_y.py)
 guard_hits=0; order_bad=0; cases=40
 for ((i=0; i<cases; i++)); do
@@ -78,8 +80,8 @@ for ((i=0; i<cases; i++)); do
   mapfile -t shuf < <(git -C "$R" rev-list HEAD | awk 'BEGIN{srand('"$RANDOM"')}{print rand() "\t" $0}' | sort | cut -f2)
   [ "$(mine "${shuf[@]}")" = "$out" ] || order_bad=$((order_bad+1))
 done
-check "property (seeded, $cases histories): no listed commit touches a guard path" [ "$guard_hits" = 0 ]
-check "property (seeded, $cases histories): shuffling the revision list does not change the output" [ "$order_bad" = 0 ]
+check "property ($cases histories): no listed commit touches a guard path" [ "$guard_hits" = 0 ]
+check "property ($cases histories): shuffling the revision list does not change the output" [ "$order_bad" = 0 ]
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
