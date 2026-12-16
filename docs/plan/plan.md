@@ -41,7 +41,7 @@ S8.1 criteria. Each holds with no check deleted, skipped or weakened, every exis
 - AC-26: `capabilities/benchmark/hillclimb-state.sh` records each round as `vN/` (change, harness ref, per-run rows) with `_state.json`, in the layout the claude-api `build-report-lite.mjs` reads. The headline (share of runs whose `CHECK` passes on test tasks) is recomputed from per-run rows, and a missing cost counts at the cap.
 - AC-27: `capabilities/benchmark/HILLCLIMB.md` describes the round loop: failures read from train runs only, one change per round to `template/.claude/agents/developer.md` or `template/.claude/skills/tdd/SKILL.md`, committed on a `hillclimb/<date>` branch with its `docs/harness-changes.md` row, never merged without the owner. Reviewers, judge, `build-slice`, fixtures and grading stay fixed.
 - AC-28: A baseline is run only after the owner approves the run count: the Baseline harness ref, every qualified task, 2 passes, with cost per run and spread recorded, then the loop stops for the owner's budget decision.
-- AC-29: Four mined commits (`009968f6`, `1c2e154b`, `267d977d`, `8f43490f`) become eval tasks ET-4 to ET-7: each has a `docs/eval-tasks.md` row (input, criteria, check, source, status) and a fixture `capabilities/benchmark/replay/ET-n/` (`task.env`, `plan.md`, `architecture.md`) that passes `replay.sh --qualify`, and each is approved by the owner with a quote of its commit subject. After the rows land, `split.sh` puts at least one task in each of train, validation and test, or the owner is told the set is too small.
+- AC-29: Two mined commits (`009968f6`, `8f43490f`) become eval tasks ET-4 and ET-7: each has a `docs/eval-tasks.md` row (input, criteria, check, source, status) and a fixture `capabilities/benchmark/replay/ET-n/` (`task.env`, `plan.md`, `architecture.md`) whose check fails at BASE and passes at HEAD, and each is approved by the owner with a quote of its commit subject. The other two chosen commits (`1c2e154b`, `267d977d`) are dropped: they fix a helper inside `tests/harness_guard_test.sh`, so the grader's HEAD test overlay already passes at BASE. After the rows land, `split.sh` puts at least one task in each of train, validation and test. Owner chose two tasks on 16/12/2026 (card answer "Accept two, review (Recommended)").
 
 ## Architecture
 
@@ -139,7 +139,7 @@ S8.1 dependencies: S8.1 starts after FIX-1 and FIX-2 are merged, because FIX-1 r
 | S9-T2 | S9 | AC-25 | `capabilities/benchmark/split.sh`, `tests/split_test.sh`, `tests/run-all.sh` | 150 | Sets disjoint and covering; adding a task never moves an existing one |
 | S9-T3 | S9 | AC-26 | `capabilities/benchmark/hillclimb-state.sh`, `tests/hillclimb_state_test.sh`, `tests/run-all.sh` | 300 | Headline independent of row order; missing cost counts at the cap |
 | S9-T4 | S9 | AC-27 | `capabilities/benchmark/HILLCLIMB.md`, `capabilities/benchmark/README.md` | 120 | n/a: prose |
-| S9-T6 | S9 | AC-29 | `docs/eval-tasks.md`, `capabilities/benchmark/replay/ET-4/` to `ET-7/` | 200 | n/a: fixtures and rows |
+| S9-T6 | S9 | AC-29 | `docs/eval-tasks.md`, `capabilities/benchmark/replay/ET-4/`, `ET-7/` | 100 | n/a: fixtures and rows |
 | S9-T5 | S9 | AC-28 | `docs/eval-tasks.md` (owner-approved baseline run records) | 40 | n/a: a run, not code |
 
 ## Deferred acceptance criteria
