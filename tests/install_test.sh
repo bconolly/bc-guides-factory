@@ -599,9 +599,12 @@ check "no base: CLAUDE.harness.md is not committed (and is ignored through info/
 d=$(base_repo); age "$d" .claude/agents/developer.md stale; git -C "$d" commit -qam stale; echo garbage > "$d/.git/HEAD"
 out=$(upc "$d"); rc=$?
 check "git: when git status itself fails the upgrade refuses and changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
+p="$(new)/$(printf 'a\033b\302\205c\342\200\256d')"; mkdir -p "$p"; git init -q "$p"; mkdir "$p/pkg"; base_install "$p/pkg"; echo garbage > "$p/.git/HEAD"
+out=$(upc "$p/pkg"); rc=$?; pc=$(printf '%s' "$p/.git" | tr -d '\033')
+check "git: a parent folder name with ESC in the refusal message is not printed (bash removes C0 and DEL only, not C1 or bidi)" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && ! printf '%s' \"\$out\" | grep -i 'could not read the git status' | grep -q \"\$(printf '\\033')\" && printf '%s' \"\$out\" | grep -qF \"it has a .git at $pc but\""
 r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; age "$r/pkg" .claude/agents/developer.md stale; echo garbage > "$r/.git/HEAD"
 out=$(upc "$r/pkg"); rc=$?
-check "git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF \"it has a .git at $r/.git but\" && [ \"\$(cat $r/pkg/.claude/agents/developer.md)\" = stale ] && [ ! -e $r/pkg/.harness-backup ]"
+check "git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && printf '%s' \"\$out\" | grep -qF \"it has a .git at $r/.git but\" && [ \"\$(cat $r/pkg/.claude/agents/developer.md)\" = stale ] && [ ! -e $r/pkg/.harness-backup ]"
 r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; setstack "$r/pkg" Go; echo garbage > "$r/.git/HEAD"
 out=$(upc "$r/pkg")
 check "rust-only: the Rust-only file there is kept" "printf '%s' \"\$out\" | grep -qF 'kept rust-toolchain.toml (Rust only, uncommitted changes)' && cmp -s $ROOT/template/rust-toolchain.toml $r/pkg/rust-toolchain.toml"
@@ -1099,5 +1102,15 @@ out=$(ans "Bash, Python, jq" | fxrun "$FX")
 check "factory copy: a fresh install with the stack Bash, Python, jq writes none of the three Rust-only files" "grep -q '^- Stack: Bash, Python, jq' $FX/CLAUDE.md && none_of $FX"
 out=$(fxrun "$FX2" </dev/null)
 check "factory copy: a plain re-run of the copy as committed writes none of the three Rust-only files and uses its recorded stack" "none_of $FX2 && printf '%s' \"\$out\" | grep -q 'Stack: Bash, Python, jq'"
-check "readme: the non-Rust line names all three Rust-only files" "l=\$(grep -m1 'skips .rust-toolchain.toml' \"\$ROOT/README.md\"); printf '%s' \"\$l\" | grep -qF rust-toolchain.toml && printf '%s' \"\$l\" | grep -qF deny.toml && printf '%s' \"\$l\" | grep -qF ci.yml"
+SKIP_PHRASE='skips `rust-toolchain.toml`, `deny.toml` and `ci.yml`'
+has_phrase() { grep -qF -- "$2" "$1"; }
+RM_COPY=$(new)/README.md; sed 's/ and `ci.yml`//' "$ROOT/README.md" > "$RM_COPY"
+check "readme: the non-Rust line names all three Rust-only files" 'has_phrase "$ROOT/README.md" "$SKIP_PHRASE"'
+check "installer.md: the non-Rust line names all three Rust-only files" 'has_phrase "$ROOT/docs/installer.md" "$SKIP_PHRASE"'
+check "readme: the skip phrase check fails on a copy with ci.yml dropped from it" '! has_phrase "$RM_COPY" "$SKIP_PHRASE"'
+check "readme: edit ci.yml is scoped to a Rust stack" 'has_phrase "$ROOT/README.md" "only for a Rust stack"'
+check "installer.md: edit ci.yml is scoped to a Rust stack" 'has_phrase "$ROOT/docs/installer.md" "only for a Rust stack"'
+check "installer.md: the answer ignores case and surrounding spaces" 'has_phrase "$ROOT/docs/installer.md" "case and surrounding spaces are ignored"'
+check "installer.md: the Windows kept line is for each unchanged Rust-only file when a Stack line is recorded" 'has_phrase "$ROOT/docs/installer.md" "for each unchanged Rust-only file when a Stack line is recorded"'
+check "readme: the answer rule is described once, in installer.md" '! has_phrase "$ROOT/README.md" "case and surrounding spaces"'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
