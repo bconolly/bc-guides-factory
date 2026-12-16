@@ -48,3 +48,4 @@
 | S8.1-T4 | building | 0 | base: b6b015ea97ba29bed50e34101e50003a3a4378d3 |
 | S9-T1 | done | 2 | base: 568734a4d06ddf7ef9985ebba44ce960cb61db14, head: 0c9c1182ed6b08ade29f46970eddfdcdbac2124e, code: PASS, sec: PASS, deferred: 2, closed: code-1@2f, code-2@2f, code-3@2f, sec-1@2f, sec-2@1d, sec-3@2d |
 | S9-T2 | done | 1 | base: fe31963d5142521bbf63c40fabb6ee6c76a417e1, head: 95b8362d170a58f9253b8a724af3abdec0d145b6, code: PASS, sec: PASS, deferred: 5, closed: code-1@1d, code-2@1d, code-3@1d, sec-1@1d, sec-2@1d |
+| S9-T3 | done | 4 | base: ad955002062377c774e9906365bbc0bad1559f0f, head: 8f43490f173b771edd9606777dfaa6442017c389, code: PASS, sec: PASS, turn 4 authorised msg: "Authorise turn 4 (Recommended)", deferred: 5, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@3f, code-6@2f, code-7@2f, code-8@3f, code-9@4f, sec-1@1d, sec-2@1d, sec-3@1d, sec-4@3d, sec-5@4d |
