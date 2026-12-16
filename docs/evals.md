@@ -169,6 +169,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 02/12/2026 | bc-armature-agents (armature-monitor build) | n/a | A waiting session is not re-prompted by the Stop hook | not yet shown | In the armature-monitor build a `built` row with reviewers in flight made `review-check.sh` block every turn end (`Built but not reviewed`), about 25 times in the parent session. The `reviewing` state is added and checked statically only. Needs a real task where both reviewers run in the background. Unproven until a real run. Token and time cost not measured. Wording proposed, BC to confirm | not exercised | not yet |
 | 15/12/2026 | bc-guides-factory | S8 | Acceptance criteria | fail | SCORE: 6 of 8 met. AC-4 and AC-6 not met: T9 and T10 have no property test for the commit set | yes | not yet |
 | 15/12/2026 | bc-guides-factory | S8 | Acceptance criteria | pass | SCORE: 8 of 8 met, after S8-fix1 added the commit-set property to both suites | yes | not yet |
+| 16/12/2026 | bc-guides-factory | S8.1 | Acceptance criteria | pass | SCORE: 8 of 8 met (AC-11 to AC-18). Caveats: the AC-18 clause that T2.2's boundary test names lock-files.txt is not yet in the T2.2 plan row; CI evidence for PR #150 not opened by the judge, local runs stood in | yes | not yet |
 
 ## Reviewer misses
 
