@@ -598,6 +598,39 @@ check "no base: CLAUDE.harness.md is not committed (and is ignored through info/
 d=$(base_repo); age "$d" .claude/agents/developer.md stale; git -C "$d" commit -qam stale; echo garbage > "$d/.git/HEAD"
 out=$(upc "$d"); rc=$?
 check "git: when git status itself fails the upgrade refuses and changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
+r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; age "$r/pkg" .claude/agents/developer.md stale; echo garbage > "$r/.git/HEAD"
+out=$(upc "$r/pkg"); rc=$?
+check "git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && [ \"\$(cat $r/pkg/.claude/agents/developer.md)\" = stale ] && [ ! -e $r/pkg/.harness-backup ]"
+check "rust-only: the Rust-only file there is kept" "cmp -s $ROOT/template/rust-toolchain.toml $r/pkg/rust-toolchain.toml"
+d=$(new); base_install "$d"; sed -i "s/^- Stack: .*/- Stack: $(printf '\001\002\033')/" "$d/CLAUDE.md"; echo "my deny" > "$d/deny.toml"; out=$(up "$d")
+check "rust-only: a Stack line made only of control characters counts as no Stack line" "! printf '%s' \"\$out\" | grep -q 'from the Project section' && ! printf '%s' \"\$out\" | grep -q 'kept .*Rust only' && [ \"\$(cat $d/deny.toml)\" = 'my deny' ]"
+
+seed_rng 20260215; pool=('```' '## Project' '## Other' '- Stack: Go' '- Stack: Bash, Python  ' '- Stack: ' '- Stack: Rust' '- The commands above override the default Rust commands.' 'text' ''); bad=0; nset=0; nrec=0
+old_set() { awk '{ sub(/\r$/, "") } /^```/ { f = !f } !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1 } !f && insec && /^- The commands above override the default/ { m = 1 } END { exit !(seen && m) }' "$1"; }
+old_stack() { awk '{ sub(/\r$/, "") } /^```/ { f = !f } !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1; next } !f && insec && /^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' "$1" | tr -d '\000-\011\013-\037\177'; }
+for ((n=0;n<25;n++)); do
+  d=$(new); cr=''; [ $((RANDOM % 2)) = 0 ] || cr=$'\r'; : > "$d/CLAUDE.md"
+  for ((i=0, len=RANDOM%12; i<len; i++)); do printf '%s%s\n' "${pool[RANDOM % ${#pool[@]}]}" "$cr" >> "$d/CLAUDE.md"; done
+  out=$(env -u CLAUDECODE bash "$ROOT/install.sh" --no-commit "$d" </dev/null 2>&1); want="Stack: Rust"
+  if old_set "$d/CLAUDE.md"; then
+    nset=$((nset+1)); printf '%s' "$out" | grep -q 'Already set up' || bad=$((bad+1)); rec=$(old_stack "$d/CLAUDE.md")
+    [ -z "$rec" ] || { nrec=$((nrec+1)); want="Stack: $rec (from the Project section of CLAUDE.md)"; }
+  else ! printf '%s' "$out" | grep -q 'Already set up' || bad=$((bad+1)); fi
+  printf '%s\n' "$out" | grep -qxF "  $want" || bad=$((bad+1))
+done
+check "git: property: set-up result and recorded stack equal the old awk's output over seeded CLAUDE.md files (25 cases, $nset set up, $nrec with a stack)" "[ $bad -eq 0 ] && [ $nset -gt 0 ] && [ $nrec -gt 0 ]"
+
+seed_rng 20260216; bad=0; nref=0
+for ((n=0;n<15;n++)); do
+  depth=$((RANDOM % 5)); lvl=$((RANDOM % (depth + 2))); root=$(new); t=$root; dirs=("$root")
+  for ((i=0;i<depth;i++)); do t="$t/l$i"; dirs+=("$t"); done
+  mkdir -p "$t"; base_install "$t"; age "$t" .claude/agents/developer.md stale
+  if [ $lvl -le $depth ]; then if [ $((RANDOM % 2)) = 0 ]; then echo garbage > "${dirs[lvl]}/.git"; else mkdir "${dirs[lvl]}/.git"; fi; fi
+  out=$(upc "$t"); rc=$?
+  if [ $lvl -le $depth ]; then nref=$((nref+1)); { [ $rc -eq 1 ] && printf '%s' "$out" | grep -qi 'could not read the git status' && [ "$(cat "$t/.claude/agents/developer.md")" = stale ]; } || bad=$((bad+1))
+  else { [ $rc -eq 0 ] && ! printf '%s' "$out" | grep -qi 'could not read the git status'; } || bad=$((bad+1)); fi
+done
+check "git: property: an upgrade is refused exactly when a .git sits at or above the target and git cannot use it (15 seeded cases, depth 0 to 4, $nref refused)" "[ $bad -eq 0 ] && [ $nref -gt 0 ] && [ $nref -lt 15 ]"
 d=$(old_repo); git -C "$d" rm -q --cached .claude/agents/developer.md; git -C "$d" commit -qm untrack; echo stale > "$d/.claude/agents/developer.md"
 out=$(upc "$d"); rc=$?; b=$(backup_of "$d")
 check "git: an untracked harness file does not block, it is backed up and replaced" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ \"\$(cat $b/.claude/agents/developer.md)\" = stale ]"

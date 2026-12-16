@@ -50,12 +50,14 @@ TARGET="${TARGET:-.}"
 case "$TARGET" in /*) ;; *) TARGET="./$TARGET" ;; esac
 TARGET="$(CDPATH= cd -P -- "$TARGET" && pwd)"
 setup_done=0; harness=0
-if [ -f "$TARGET/CLAUDE.md" ] && awk '
+project_section() {
+  awk '
     { sub(/\r$/, "") }
-    /^```/ { f = !f }
-    !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1 }
-    !f && insec && /^- The commands above override the default/ { m = 1 }
-    END { exit !(seen && m) }' "$TARGET/CLAUDE.md"; then setup_done=1; fi
+    /^```/ { f = !f; next }
+    !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1; next }
+    !f && insec { print }' "$1"
+}
+if [ -f "$TARGET/CLAUDE.md" ] && project_section "$TARGET/CLAUDE.md" | grep -q '^- The commands above override the default'; then setup_done=1; fi
 
 if [ "$setup_done" = 1 ] && [ "$reconf" = 1 ] && [ -L "$TARGET/CLAUDE.md" ]; then
   echo "CLAUDE.md is a symbolic link. Edit the real file by hand, or point --reconfigure at the folder that holds it." >&2; exit 1
@@ -82,11 +84,7 @@ found=""
 # Text that came from a file is printed without control characters (no escape sequences reach the terminal). Newlines stay.
 clean() { tr -d '\000-\011\013-\037\177'; }
 recorded_stack() {
-  awk '
-    { sub(/\r$/, "") }
-    /^```/ { f = !f }
-    !f && /^## / { insec = (!seen && $0 == "## Project"); if (insec) seen = 1; next }
-    !f && insec && /^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' "$TARGET/CLAUDE.md" | clean
+  project_section "$TARGET/CLAUDE.md" | awk '/^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' | clean
 }
 is_rust_stack() { printf '%s\n' "$1" | grep -iqw rust; }
 CI_REL=.github/workflows/ci.yml
@@ -113,6 +111,11 @@ echo "  Also found:${found:- nothing else}"
 g() { git -C "$TARGET" -c core.fsmonitor=false -c core.quotepath=off "$@"; }
 litarr() { LIT=(); local p; for p in "$@"; do LIT+=(":(literal)$p"); done; }
 in_work_tree() { [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; }
+git_refused() {
+  local p="$TARGET"
+  ! in_work_tree || return 1
+  while :; do [ ! -e "$p/.git" ] || return 0; [ "$p" != / ] || return 1; p="$(dirname "$p")"; done
+}
 # Sets TC_OUT to the git status lines for the paths, minus untracked ones. Returns 2, with git's own message in TC_OUT, when git cannot answer.
 tracked_changes() {
   local all; litarr "$@"
@@ -221,7 +224,7 @@ rust_only_class() {
 }
 rust_has_uncommitted() {
   local rc=0
-  in_work_tree || { [ -e "$TARGET/.git" ]; return; }
+  in_work_tree || { git_refused; return; }
   tracked_changes "$1" || rc=$?
   [ "$rc" -ne 0 ] || [ -n "$TC_OUT" ]
 }
@@ -318,7 +321,7 @@ up_plan() {
 up_dirty() {
   local out
   if ! in_work_tree; then
-    [ ! -e "$TARGET/.git" ] || { echo "Could not read the git status of this project (it has a .git but git cannot use it). Fix that or move .git away, then run --upgrade again. Nothing was changed." >&2; exit 1; }
+    ! git_refused || { echo "Could not read the git status of this project (it has a .git but git cannot use it). Fix that or move .git away, then run --upgrade again. Nothing was changed." >&2; exit 1; }
     return 0
   fi
   # The commit step leaves staged changes alone and does not commit then, so refuse now, before any file is written.
