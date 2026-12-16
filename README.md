@@ -57,7 +57,7 @@ If the project's `CLAUDE.md` records a non-Rust stack, the upgrade lists any of 
 
 The answer rule and the Windows output are in [docs/installer.md](docs/installer.md).
 
-Tests: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`. CI runs the bash tests on Ubuntu for every pull request. The PowerShell tests run on Windows for pushes to main, and for pull requests that touch `install.ps1` or `tests/install.tests.ps1`.
+Tests: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`. CI runs the bash tests on Ubuntu for every pull request, and the PowerShell tests with the Ubuntu runner's own `pwsh` (the `pwsh` job, which also runs the removal and commit checks). The PowerShell tests run on Windows for pushes to main, and for pull requests that touch `install.ps1` or `tests/install.tests.ps1`.
 
 ## Optional capabilities
 

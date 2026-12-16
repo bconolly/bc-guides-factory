@@ -165,4 +165,19 @@ for extra in '        if: false' '        continue-on-error: true'; do
 done
 check "guard step: an if: on a different step does not matter" bash -c "$(declare -f guard_step_ok yml); yml bash \"\$(printf '$GS\n      - if: always()\n        run: true')\" > '$Y/y7.yml'; guard_step_ok '$Y/y7.yml'"
 
+job_block() { awk -v j="$2" '/^[^ #]/ { on = 0 } /^  [A-Za-z0-9_-]+:/ { on = ($1 == j ":") } on' "$1"; }
+job_has() { job_block "$1" "$2" | grep -qE -- "$3"; }
+job_label() { job_block "$1" "$2" | awk '/^    runs-on:/ { print $2 }'; }
+PW="pwsh"
+check "pwsh job: runs on every pull request, with no if: and no paths filter" bash -c "$(declare -f job_block job_has) && job_has '$T' $PW '^  $PW:' && ! job_has '$T' $PW '^    if:' && grep -qE '^  pull_request:\$' '$T'"
+check "pwsh job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' $PW)\" ] && [ \"\$(job_label '$T' $PW)\" = \"\$(srt_labels '$T')\" ]"
+check "pwsh job: pins checkout and drops credentials" bash -c "$(declare -f job_block job_has) && job_has '$T' $PW 'actions/checkout@$PIN' && job_has '$T' $PW 'persist-credentials: false'"
+check "pwsh job: sets no permissions of its own, so the read-only token applies" bash -c "$(declare -f job_block job_has read_only) && read_only '$T' && job_has '$T' $PW '^    runs-on:' && ! job_has '$T' $PW 'permissions:'"
+check "pwsh job: runs the suite with the runner's own pwsh and downloads nothing" bash -c "$(declare -f job_block job_has) && job_has '$T' $PW 'run: pwsh -NoProfile -File tests/install\\.tests\\.ps1\$' && ! job_block '$T' $PW | grep -qiE 'curl|wget|apt-get|dotnet tool|setup-powershell|Install-Module|choco|brew '"
+for j in pwsh windows; do
+  check "$j job (test.yml): sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' $j 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$T' $j '^    timeout-minutes: [0-9]+\$'"
+done
+check "installer-windows-pr.yml: sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$P' windows 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$P' windows '^    timeout-minutes: [0-9]+\$'"
+check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
