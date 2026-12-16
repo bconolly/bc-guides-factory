@@ -24,7 +24,7 @@ Both scripts are bash and use `git`. They make no network call.
 
 ## Hill-climbing the developer
 
-`HILLCLIMB.md` is the owner-run procedure for trying changes to `template/.claude/agents/developer.md` and the `tdd` skill against the replay eval tasks, using `mine-tasks.sh`, `split.sh`, `hillclimb-state.sh` and `replay.sh`. Nothing in it has run, every paid run needs BC's approval, and it never merges.
+`HILLCLIMB.md` is the owner-run procedure for trying changes to `template/.claude/agents/developer.md` and the `tdd` skill against the replay eval tasks, using `mine-tasks.sh`, `split.sh`, `hillclimb-state.sh` and `replay.sh`. Nothing in it has run, every paid run needs BC's approval, and it never merges. Keep/revert each round is decided on the validation score; the test score is recorded but reported only at hand-back.
 
 ## The exercises
 
