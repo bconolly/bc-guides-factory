@@ -55,6 +55,16 @@ function Test-InWorkTree {
   $rp = Invoke-Git @('rev-parse', '--is-inside-work-tree')
   ($script:gitExit -eq 0) -and ("$rp".Trim() -eq 'true')
 }
+function Test-GitRefused {
+  if (Test-InWorkTree) { return $false }
+  $p = $Target
+  while ($true) {
+    if (Exists (Join-Path $p '.git')) { $script:gitRefusedAt = Join-Path $p '.git'; return $true }
+    $up = Split-Path -Parent $p
+    if ((-not $up) -or ($up -ceq $p)) { return $false }
+    $p = $up
+  }
+}
 # Sets $script:tcOut to the git status lines for the paths, minus untracked ones. False, with git's own message in tcOut, when git cannot answer.
 function Get-TrackedChanges([string[]]$paths) {
   $st = @(Invoke-Git (@('status', '--porcelain', '--') + (Lit $paths)) | ForEach-Object { "$_" })
@@ -78,6 +88,7 @@ function RelTo([string]$p) { $p.Substring($Target.Length).TrimStart('\', '/') -r
 # Text that came from a file is printed without control characters (C0 and C1, so no escape sequences reach the terminal) and
 # without bidi overrides (which can make text read backwards). Newlines stay.
 function StripCtl([string]$s) { [regex]::Replace($s, '[\x00-\x09\x0B-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]', '') }
+function StripCtlNl([string]$s) { (StripCtl $s).Replace("`n", '') }
 # CLAUDE.md and the base are read byte for byte (Latin-1 maps every byte to one character), so the merge cannot change a character it does not touch.
 $latin1 = [Text.Encoding]::GetEncoding(28591)
 # Lines split on LF only (a CR stays on its line), as awk reads them. The result is wrapped in an array so an empty or one line
@@ -233,9 +244,9 @@ function Test-KeepingAnswers { $setupDone -and -not $Reconfigure }
 $stackSrc = ''; $stackRecorded = $false
 function Resolve-Stack {
   if (-not ($Upgrade -or (Test-KeepingAnswers))) { return }
-  $rec = Get-RecordedStack
+  $rec = Show (Get-RecordedStack)
   if (-not $rec) { return }
-  $script:stack = Show $rec; if ([string]::Equals($script:stack.ToLowerInvariant(), 'rust', $ord)) { $script:stack = 'Rust' }
+  $script:stack = $rec; if ([string]::Equals($script:stack.ToLowerInvariant(), 'rust', $ord)) { $script:stack = 'Rust' }
   $script:stackSrc = ' (from the Project section of CLAUDE.md)'; $script:stackRecorded = $true
 }
 Resolve-Stack
@@ -502,7 +513,7 @@ function Get-RustOnlyClass([string]$rel) {
   if ($bh -and ($h -ceq $bh)) { 'unchanged' } else { 'changed' }
 }
 function Test-RustUncommitted([string]$rel) {
-  if (-not (Test-InWorkTree)) { return (Test-Path -LiteralPath (Join-Path $Target '.git')) }
+  if (-not (Test-InWorkTree)) { return (Test-GitRefused) }
   if (-not (Get-TrackedChanges @($rel))) { return $true }
   $script:tcOut.Count -gt 0
 }
@@ -702,7 +713,7 @@ function Get-DiffCount([string]$pa, [string]$pb) {
 # or the recorded base is not committed as it is. Untracked files do not block: they are backed up. If git itself cannot answer, it refuses.
 function Test-UpDirty {
   if (-not (Test-InWorkTree)) {
-    if (Exists (Join-Path $Target '.git')) { throw 'Could not read the git status of this project (it has a .git but git cannot use it). Fix that or move .git away, then run -Upgrade again. Nothing was changed.' }
+    if (Test-GitRefused) { throw "Could not read the git status of this project (it has a .git at $(StripCtlNl $script:gitRefusedAt) but git cannot use it). Fix that or move .git away, then run -Upgrade again. Nothing was changed." }
     return
   }
   # The commit step leaves staged changes alone and does not commit then, so refuse now, before any file is written.
@@ -859,7 +870,7 @@ function Invoke-Upgrade {
 function Ask($key, $label, $default) {
   if ($bound.ContainsKey($key)) { $v = $bound[$key]; if ([string]::IsNullOrEmpty($v)) { $v = $default } }
   else { $v = Read-Host "$label [$default]"; if ([string]::IsNullOrWhiteSpace($v)) { $v = $default } }
-  $v -replace '[\x00-\x1f\x7f]', ''
+  StripCtlNl $v
 }
 function Read-Answers {
   Write-Host ''; Write-Host 'A few questions to fill in CLAUDE.md (Enter accepts the default).'
