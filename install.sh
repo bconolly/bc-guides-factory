@@ -114,7 +114,7 @@ in_work_tree() { [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; 
 git_refused() {
   local p="$TARGET"
   ! in_work_tree || return 1
-  while :; do [ ! -e "$p/.git" ] || return 0; [ "$p" != / ] || return 1; p="$(dirname "$p")"; done
+  while :; do [ ! -e "$p/.git" ] || { REFUSED_GIT="$p/.git"; return 0; }; [ "$p" != / ] || return 1; p="$(dirname "$p")"; done
 }
 # Sets TC_OUT to the git status lines for the paths, minus untracked ones. Returns 2, with git's own message in TC_OUT, when git cannot answer.
 tracked_changes() {
@@ -321,7 +321,7 @@ up_plan() {
 up_dirty() {
   local out
   if ! in_work_tree; then
-    ! git_refused || { echo "Could not read the git status of this project (it has a .git but git cannot use it). Fix that or move .git away, then run --upgrade again. Nothing was changed." >&2; exit 1; }
+    ! git_refused || { echo "Could not read the git status of this project (it has a .git at $(printf '%s' "$REFUSED_GIT" | clean | tr -d '\n') but git cannot use it). Fix that or move .git away, then run --upgrade again. Nothing was changed." >&2; exit 1; }
     return 0
   fi
   # The commit step leaves staged changes alone and does not commit then, so refuse now, before any file is written.

@@ -324,6 +324,7 @@ age() { printf '%s\n' "$3" > "$1/$2"; sed -i "s|^[0-9a-f]\{64\}  $2\$|$(sha "$1/
 base_install() { printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$1" >/dev/null 2>&1; }
 old_install() { base_install "$1"; rm -rf "$1/.claude/harness-base"; }  # a project installed before the base record existed
 up() { local t="$1"; shift; printf "${UPIN-}" | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$@" "$t" 2>&1; }
+setstack() { sed -i "s/^- Stack: .*/- Stack: $2/" "$1/CLAUDE.md"; }
 backup_of() { ls -d "$1"/.harness-backup/*/ 2>/dev/null | head -1 | sed 's,/$,,'; }
 
 d=$(new); old_install "$d"
@@ -600,8 +601,10 @@ out=$(upc "$d"); rc=$?
 check "git: when git status itself fails the upgrade refuses and changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
 r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; age "$r/pkg" .claude/agents/developer.md stale; echo garbage > "$r/.git/HEAD"
 out=$(upc "$r/pkg"); rc=$?
-check "git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && [ \"\$(cat $r/pkg/.claude/agents/developer.md)\" = stale ] && [ ! -e $r/pkg/.harness-backup ]"
-check "rust-only: the Rust-only file there is kept" "cmp -s $ROOT/template/rust-toolchain.toml $r/pkg/rust-toolchain.toml"
+check "git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF \"it has a .git at $r/.git but\" && [ \"\$(cat $r/pkg/.claude/agents/developer.md)\" = stale ] && [ ! -e $r/pkg/.harness-backup ]"
+r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; setstack "$r/pkg" Go; echo garbage > "$r/.git/HEAD"
+out=$(upc "$r/pkg")
+check "rust-only: the Rust-only file there is kept" "printf '%s' \"\$out\" | grep -qF 'kept rust-toolchain.toml (Rust only, uncommitted changes)' && cmp -s $ROOT/template/rust-toolchain.toml $r/pkg/rust-toolchain.toml"
 d=$(new); base_install "$d"; sed -i "s/^- Stack: .*/- Stack: $(printf '\001\002\033')/" "$d/CLAUDE.md"; echo "my deny" > "$d/deny.toml"; out=$(up "$d")
 check "rust-only: a Stack line made only of control characters counts as no Stack line" "! printf '%s' \"\$out\" | grep -q 'from the Project section' && ! printf '%s' \"\$out\" | grep -q 'kept .*Rust only' && [ \"\$(cat $d/deny.toml)\" = 'my deny' ]"
 
@@ -717,7 +720,6 @@ check "stack: 'Rust + TypeScript (Workers)' upgrades ci.yml" "cmp -s $ROOT/templ
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: Go/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"
 out=$(up "$d")
 check "stack: a Go stack with no base and a ci.yml that is not Rust leaves ci.yml alone" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && printf '%s' \"\$out\" | grep -q 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
-setstack() { sed -i "s/^- Stack: .*/- Stack: $2/" "$1/CLAUDE.md"; }
 nostack() { sed -i '/^- Stack: /d' "$1/CLAUDE.md"; echo '{}' > "$1/package.json"; }
 d=$(new); base_install "$d"; nostack "$d"; age "$d" .github/workflows/ci.yml "old ci"; up "$d" >/dev/null
 check "stack: with no Stack line, ci.yml in the manifest means it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
