@@ -36,8 +36,9 @@ atomic_write() {
 }
 
 flow_lock() {
-  spend_lock "$1/_state.json" || exit 2
-  trap "spend_unlock '$1/_state.json'" EXIT
+  FLOW_STATE="$1/_state.json"
+  spend_lock "$FLOW_STATE" || exit 2
+  trap 'spend_unlock "$FLOW_STATE"' EXIT
 }
 
 need_int() { spend_int "$2" && [ "${#2}" -le 9 ] || die "$1 must be a whole number"; }
@@ -89,6 +90,7 @@ cmd_init() {
   mkdir -p -- "${O[dir]}/baseline" || die "cannot create ${O[dir]}"
   plain_dir "${O[dir]}/baseline"
   flow_lock "${O[dir]}"
+  [ ! -e "${O[dir]}/_state.json" ] || die "${O[dir]} already holds a flow"
   jq -n --argjson s "$sets" --argjson reps "$reps" --arg h "${O[harness-ref]}" --arg i "${O[instrument-ref]}" '
     {current_round: 0, reps: $reps, goal: {target: "pass", direction: "higher", hold: ["cost_usd"]},
      train_ids: $s.train, validation_ids: $s.validation, test_ids: $s.test,

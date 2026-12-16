@@ -29,6 +29,16 @@ check "init refuses reps of zero" rc_is 2 hc init --dir "$W/o6" --train ET-1 --v
 check "init refuses a bad ref" rc_is 2 hc init --dir "$W/o7" --train ET-1 --validation ET-2 --test ET-3 --goal-target pass --reps 1 --harness-ref 'zz' --instrument-ref $H2
 check "a refused init leaves no dir behind" bash -c '[ ! -e "$1/o1" ] && [ ! -e "$1/o3" ]' _ "$W"
 
+for tag in apos subst; do
+  if [ "$tag" = apos ]; then Q="$W/John's runs"; else Q="$W/x'\$(touch $W/PWNED)'"; fi
+  rm -f "$W/PWNED"
+  check "[$tag] init exits 0 and prints no shell error" bash -c '. "$1"; init "$2" >/dev/null && [ ! -s "$3/err" ]' _ <(declare -f hc init; echo "HC=$HC W=$W H1=$H1 H2=$H2") "$Q" "$W"
+  check "[$tag] record, best and score --write succeed" bash -c '. "$1"; rec "$2" 0 ET-1 1 1 0.5 && hc best --dir "$2" --round 0 >/dev/null; hc score --dir "$2" --round 0 --write >/dev/null' _ <(declare -f hc init rec; echo "HC=$HC W=$W H1=$H1 H2=$H2") "$Q"
+  check "[$tag] the embedded command did not run" [ ! -e "$W/PWNED" ]
+  check "[$tag] no lock is left behind" bash -c '[ -f "$1/_state.json" ] && [ ! -e "$1/_state.json.lock" ]' _ "$Q"
+done
+
+
 rec "$D" 0 ET-1 1 1 0.5; rec "$D" 0 ET-1 2 0 unknown
 check "the row has the expected fields" jqe -s 'length==2 and .[0]=={prompt_id:"ET-1",rep:1,grade:{pass:1},latency_s:1.5,cost_usd:0.5,harness_ref:"aaaaaaa"} and .[1].cost_usd=="unknown"' "$D/baseline/results.jsonl"
 rec "$D" 1 ET-2 1 1 0.25
