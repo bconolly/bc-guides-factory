@@ -45,4 +45,4 @@
 | FIX-5 | done | 2 | base: 92fd9a4e1696b98cfe52fba7dae4af39b1b30e07, head: e86fc08ff5b998544076db6166aa07474268b404, code: PASS, sec: PASS, deferred: 0, closed: sec-1@2f |
 | FIX-6 | done | 1 | base: 582bf7dadf06018be0ac14d7dac7da4d104ab6ab, head: a4969cbe5e7c77a3aff7f003323415c80b076564, code: PASS, sec: PASS, deferred: 0, closed: none |
 | FIX-7 | done | 1 | base: 582bf7dadf06018be0ac14d7dac7da4d104ab6ab, head: 0dc0b9807cdf994c3a3b1a49cc362527da40bfc5, code: PASS, sec: PASS, deferred: 0, closed: none |
-| S8.1-T4 | building | 0 | base: b6b015ea97ba29bed50e34101e50003a3a4378d3 |
+| S8.1-T4 | done | 3 | base: b6b015ea97ba29bed50e34101e50003a3a4378d3, head: 1bf2881002de146a92f3cf60de909ab9a1bd7d21, code: PASS, sec: PASS, deferred: 3, closed: code-1@1f, code-2@1f, code-3@1f, sec-1@1f, code-4@2f, code-5@2f, sec-2@2f |
