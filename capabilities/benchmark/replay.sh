@@ -106,7 +106,7 @@ check_commits() {
   for c in "$base" "$head" "$harness_ref" $instrument_ref; do
     gitx -C "$factory" cat-file -e "$c^{commit}" 2>/dev/null || refuse "commit $c is not in this repository"
   done
-  [ -z "$(gitx -C "$factory" diff --name-only "$base" "$head" -- "${TASK_GUARD_PATHS[@]}")" ] \
+  ! touches_task_guard "$factory" "$base" "$head" \
     || refuse "the task's BASE..HEAD diff touches template/ or install.sh or a root harness path that mirrors it, so the harness installed into scratch would carry the task's solution"
 }
 

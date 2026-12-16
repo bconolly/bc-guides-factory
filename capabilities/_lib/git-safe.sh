@@ -18,6 +18,10 @@ git_safe_env() {
 
 gitx() { git_safe_env git "$@"; }
 
+touches_task_guard() {
+  [ -n "$(gitx -C "$1" diff-tree -r --no-renames --name-only "$2" "$3" -- "${TASK_GUARD_PATHS[@]}")" ]
+}
+
 git_config_unsafe() {
   local v rc=0
   v=$(gitx -C "$1" config --local --includes --name-only --get-regexp '^(filter\.|core\.hookspath$|core\.sshcommand$|include\.|includeif\.|extensions\.partialclone$|remote\..*\.promisor$)') || rc=$?

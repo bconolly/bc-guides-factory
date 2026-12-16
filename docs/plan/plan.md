@@ -36,6 +36,11 @@ S8.1 criteria. Each holds with no check deleted, skipped or weakened, every exis
 - AC-21: `docs/plan/security.md` STRIDE row 46 states the residual that the guard's own `check()` is inline, the shared helper is verified by a subshell probe, and a helper that passes the probe but misbehaves on other input is not detected. Text only; `bash tests/run-all.sh` still passes.
 - AC-22: Change route, no behaviour change, no test deleted, skipped or weakened, full suite passes (the 10 replay sandbox failures and the 6 rag_install failures of this container are the known gap), msg: "Approve FIX-6, FIX-7 and drop FIX-4-sec-2". `capabilities/benchmark/run-pilot.sh` uses `spend_num "$c" || c=unknown` in place of its inline copy of the `SPEND_NUM_RE` pattern, so the number rule has one definition. Covered by `tests/benchmark_pilot_test.sh` and `tests/spend_test.sh`. Closes deferred FIX-3-sec-1.
 - AC-23: `docs/plan/security.md` STRIDE row 46 residual also says that a helper can forge the probe's marker and exit 0 (a combined trap, a saved-fd write, a redefined `[` or `declare`), matching the FIX-4 row in `docs/harness-changes.md`. Text only; `bash tests/run-all.sh` still passes. Closes deferred FIX-4-sec-3.
+- AC-24: `capabilities/benchmark/mine-tasks.sh` lists candidate factory commits for new developer eval tasks: each adds or changes a test, touches no `TASK_GUARD_PATHS`, and is printed with its base, head and changed test paths. It writes nothing and makes no model call. Each candidate becomes an ET fixture only after the owner approves it with a quote and `replay.sh --qualify` passes (`docs/plan/hillclimb-proposal.md`, approved by the owner with "Yes" on 16/12/2026).
+- AC-25: `capabilities/benchmark/split.sh` assigns each task id to train, validation or test by a hash of the id. The sets are disjoint and cover every task, and adding a task never moves an existing one. Below 20 tasks it prints that the set is too small for a holdout.
+- AC-26: `capabilities/benchmark/hillclimb-state.sh` records each round as `vN/` (change, harness ref, per-run rows) with `_state.json`, in the layout the claude-api `build-report-lite.mjs` reads. The headline (share of runs whose `CHECK` passes on test tasks) is recomputed from per-run rows, and a missing cost counts at the cap.
+- AC-27: `capabilities/benchmark/HILLCLIMB.md` describes the round loop: failures read from train runs only, one change per round to `template/.claude/agents/developer.md` or `template/.claude/skills/tdd/SKILL.md`, committed on a `hillclimb/<date>` branch with its `docs/harness-changes.md` row, never merged without the owner. Reviewers, judge, `build-slice`, fixtures and grading stay fixed.
+- AC-28: A baseline is run only after the owner approves the run count: the Baseline harness ref, every qualified task, 2 passes, with cost per run and spread recorded, then the loop stops for the owner's budget decision.
 
 ## Architecture
 
@@ -129,6 +134,11 @@ S8.1 dependencies: S8.1 starts after FIX-1 and FIX-2 are merged, because FIX-1 r
 | FIX-5 | BUG-5 | AC-21 | `docs/plan/security.md` | 10 | n/a: text |
 | FIX-6 | BUG-6 | AC-22 | `capabilities/benchmark/run-pilot.sh` | 5 | n/a: change route, same ok/FAIL lines before and after |
 | FIX-7 | BUG-7 | AC-23 | `docs/plan/security.md` | 5 | n/a: text |
+| S9-T1 | S9 | AC-24 | `capabilities/benchmark/mine-tasks.sh`, `tests/mine_tasks_test.sh`, `tests/run-all.sh` | 250 | Never returns a commit that touches a guard path; output set independent of input order |
+| S9-T2 | S9 | AC-25 | `capabilities/benchmark/split.sh`, `tests/split_test.sh`, `tests/run-all.sh` | 150 | Sets disjoint and covering; adding a task never moves an existing one |
+| S9-T3 | S9 | AC-26 | `capabilities/benchmark/hillclimb-state.sh`, `tests/hillclimb_state_test.sh`, `tests/run-all.sh` | 300 | Headline independent of row order; missing cost counts at the cap |
+| S9-T4 | S9 | AC-27 | `capabilities/benchmark/HILLCLIMB.md`, `capabilities/benchmark/README.md` | 120 | n/a: prose |
+| S9-T5 | S9 | AC-28 | `docs/eval-tasks.md` (owner-approved baseline run records) | 40 | n/a: a run, not code |
 
 ## Deferred acceptance criteria
 
@@ -154,4 +164,4 @@ None.
 - [ ] CI security checks in place before PR acceptance. No evidence: `.github/workflows/test.yml` runs the tests and the comment ratchet, but not the hidden-Unicode scan, gitleaks or Semgrep
 - [x] Costs considered. Evidence: the Cost table above, each figure sourced or "unknown" with a reason
 - [x] CI planned and deployment assessed. Evidence: "CI and deployment" above
-- [x] Plan approved. Evidence: the owner's "Approved" in chat on 11/12/2026; S8.1, FIX-1 and FIX-2 approved with "Yes, approve" on 15/12/2026; FIX-3, FIX-4 and FIX-5 approved with "Approve, change route for FIX-3" on 15/12/2026; FIX-6 and FIX-7 approved with "Approve FIX-6, FIX-7 and drop FIX-4-sec-2" on 15/12/2026
+- [x] Plan approved. Evidence: S9 (developer hill-climb, `docs/plan/hillclimb-proposal.md`) approved with "Yes" on 16/12/2026; the owner's "Approved" in chat on 11/12/2026; S8.1, FIX-1 and FIX-2 approved with "Yes, approve" on 15/12/2026; FIX-3, FIX-4 and FIX-5 approved with "Approve, change route for FIX-3" on 15/12/2026; FIX-6 and FIX-7 approved with "Approve FIX-6, FIX-7 and drop FIX-4-sec-2" on 15/12/2026
