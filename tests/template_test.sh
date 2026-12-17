@@ -752,5 +752,16 @@ tokens_check_catches_missing() { local d; d=$(mktemp -d) || return 1; { cat "$T/
 check "the token check fails when designer.md names a token armature.css lacks" tokens_check_catches_missing
 check "designer.md says to copy armature.css into a <style> block and keeps the no-external rule" has_all "$T/$DES" 'docs/plan/mockups/armature.css' 'copy the file'"'"'s contents into a `<style>` block' 'do not link it' 'no external scripts, styles or fonts'
 check "ux step 3 points the designer at armature.css" sh -c "grep -E '^3\\. ' '$T/$UXS' | grep -qF 'docs/plan/mockups/armature.css'"
+check "designer.md tells the designer to use the owner's own tokens when armature.css is replaced" has_all "$T/$DES" 'replaced `armature.css`' "use its tokens" 'keep every other rule, including the stop rule'
+check "designer.md tells the designer to stop on @import, url( or </ in armature.css" has_all "$T/$DES" 'Stop and report' 'in any letter case' '`@import`' '`url(`' '`image-set(`' '`image(`' 'a backslash' '`</`'
+self_contained_css() { [ -s "$1" ] && ! grep -qiE '@import|url\(|image(-set)?\(|\\|</' "$1"; }
+check "armature.css has no @import, url( or </ in root or template" sh -c "$(declare -f self_contained_css); self_contained_css '$T/$ARM' && self_contained_css '$ROOT/$ARM'"
+self_contained_catches() { local d; d=$(mktemp -d) || return 1; printf '%s\n' "$1" > "$d/a.css"; ! self_contained_css "$d/a.css"; local rc=$?; rm -rf "$d"; return $rc; }
+check "the self-contained check fails on @import" self_contained_catches '@import "a.css";'
+check "the self-contained check fails on url(" self_contained_catches 'a{background:url(x)}'
+check "the self-contained check fails on an upper-case @IMPORT" self_contained_catches '@IMPORT "https://x.test/a.css";'
+check "the self-contained check fails on an escaped url" self_contained_catches 'a{background:\75rl(x)}'
+check "the self-contained check fails on image-set" self_contained_catches 'a{background:image-set("https://x.test/a.png" 1x)}'
+check "the self-contained check fails on a closing style tag" self_contained_catches 'a{}</style><script>x</script>'
 check "armature.css passes the hidden-unicode lint" bash "$T/.github/scripts/check-hidden-unicode.sh" "$T/$ARM" "$ROOT/$ARM"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
