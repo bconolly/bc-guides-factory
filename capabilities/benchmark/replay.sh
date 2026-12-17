@@ -166,7 +166,7 @@ fixture_task_ids() { sed -n 's/^| \(T[0-9][0-9]*\) |.*/\1/p' "$FIXTURES/$1/plan.
 stage_plan_gates() {
   local id
   printf '\n## UX and acceptance criteria\n\n- AC-1: The task in this plan is done and its check passes.\n'
-  printf '\n## Slices and tasks\n\n| Task id | Slice | AC ids | Files | Size estimate (lines) | Properties |\n|---|---|---|---|---|---|\n'
+  printf '\n## Slices and tasks\n\n| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |\n|---|---|---|---|---|---|---|\n'
   for id in $(fixture_task_ids "$1"); do
     printf '| %s | %s | AC-1 | the files the task rows above name | 1 | none |\n' "$id" "$1"
   done
