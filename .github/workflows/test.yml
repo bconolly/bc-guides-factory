@@ -51,7 +51,7 @@ jobs:
         working-directory: capabilities/rag
   pwsh:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 15
     env:
       POWERSHELL_TELEMETRY_OPTOUT: "1"
     steps:

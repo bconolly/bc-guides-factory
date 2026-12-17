@@ -215,6 +215,8 @@ for j in pwsh windows; do
   check "$j job (test.yml): sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' $j 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$T' $j '^    timeout-minutes: [0-9]+\$'"
 done
 check "installer-windows-pr.yml: sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$P' windows 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$P' windows '^    timeout-minutes: [0-9]+\$'"
+check "pwsh job (test.yml): timeout is 15 minutes, fitted to its 2m21s measured run" bash -c "$(declare -f job_block job_has) && job_has '$T' $PW '^    timeout-minutes: 15\$'"
+check "installer-windows-pr.yml: Windows job timeout is 25 minutes, fitted to its ~17 minute measured run" bash -c "$(declare -f job_block job_has) && job_has '$P' windows '^    timeout-minutes: 25\$'"
 check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
 RS="$Y/root"; mkdir -p "$RS/.github/scripts" "$RS/template/.github/scripts"; cp "$ROOT/.github/scripts/check-commit-size.sh" "$RS/.github/scripts/"; cp "$S" "$RS/template/.github/scripts/"
 printf '%s\n' custom.lock > "$RS/template/.github/scripts/lock-files.txt"
