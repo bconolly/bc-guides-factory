@@ -57,7 +57,12 @@ installed_is_ref_blob() { local f; for f in .claude/hooks/plan-gate.sh .claude/s
 check "installed files are the harness ref's blobs, not the working tree's" installed_is_ref_blob
 check "the harness ref's marker is installed and the worktree-only one is not" bash -c 'grep -q at-harness-ref "$1/.claude/hooks/plan-gate.sh" && ! grep -q worktree-only "$1/.claude/hooks/plan-gate.sh"' _ "$S"
 check "the harness ref template carries the tweak the base lacks" grep -q tweak "$S/CLAUDE.md"
-check "plan and architecture come from the fixture" bash -c 'cmp -s "$1" "$2/docs/plan/plan.md" && cmp -s "$3" "$2/docs/plan/architecture.md"' _ "$(fx plan.md)" "$S" "$(fx architecture.md)"
+check "plan comes from the fixture, then the ticked approval line" bash -c 'cmp -s -n "$(wc -c < "$1")" "$1" "$2/docs/plan/plan.md" && test "$(tail -n 1 "$2/docs/plan/plan.md")" = "- [x] Plan approved"' _ "$(fx plan.md)" "$S"
+check "architecture comes from the fixture" cmp -s "$(fx architecture.md)" "$S/docs/plan/architecture.md"
+RUN_PLAN_RE=$(sed -n "s/^grep -qiE '\(.*\)' \"\$plan\" || refuse \"plan.md does not tick Plan approved\"\$/\1/p" "$ROOT/capabilities/autonomous/run.sh")
+check "the staged plan matches the regex autonomous run.sh checks" bash -c '[ -n "$1" ] && grep -qiE "$1" "$2/docs/plan/plan.md"' _ "$RUN_PLAN_RE" "$S"
+check "the fixture plan does not carry the approval line" bash -c '! grep -qiE "$1" "$2"' _ "$RUN_PLAN_RE" "$(fx plan.md)"
+check "the fixture folder holds exactly task.env, plan.md and architecture.md" test "$(ls "$(dirname "$(fx plan.md)")" | tr '\n' ' ')" = "architecture.md plan.md task.env "
 check "APPROVED line 2 is the plan blob hash" test "$(sed -n 2p "$S/docs/plan/APPROVED")" = "$(sg hash-object docs/plan/plan.md)"
 check "the scratch is outside the factory repository" bash -c '! git -C "$(dirname "$1")" rev-parse --git-dir >/dev/null 2>&1' _ "$S"
 check "a second run to the same scratch is refused" rc_is 2 good

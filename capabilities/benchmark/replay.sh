@@ -180,6 +180,7 @@ build_scratch() {
   no_link_parents stage_link "${WRITTEN[@]}"
   mkdir -p "$stage/docs/plan"
   cp "$FIXTURES/$task/plan.md" "$stage/docs/plan/plan.md"
+  printf '\n- [x] Plan approved\n' >> "$stage/docs/plan/plan.md"
   cp "$FIXTURES/$task/architecture.md" "$stage/docs/plan/architecture.md"
   printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(gitx -C "$stage" hash-object docs/plan/plan.md)" > "$stage/docs/plan/APPROVED"
   gitx -C "$stage" checkout -q -b "replay/$task-$arm-$run" || refuse "cannot make the branch"
