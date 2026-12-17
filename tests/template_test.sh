@@ -764,4 +764,7 @@ check "the self-contained check fails on an escaped url" self_contained_catches 
 check "the self-contained check fails on image-set" self_contained_catches 'a{background:image-set("https://x.test/a.png" 1x)}'
 check "the self-contained check fails on a closing style tag" self_contained_catches 'a{}</style><script>x</script>'
 check "armature.css passes the hidden-unicode lint" bash "$T/.github/scripts/check-hidden-unicode.sh" "$T/$ARM" "$ROOT/$ARM"
+check "code-reviewer and developer say a real external tool must run, else NOT VERIFIED, and emulation is never proof" has_all_in "$T/.claude/agents/code-reviewer.md" "$T/.claude/agents/developer.md" 'NOT VERIFIED' 'emulation alone is never proof' 'srt, claude, a sandbox'
+check "code-reviewer keeps NOT VERIFIED to major only when it matters to the acceptance criteria, else minor" has_all "$T/.claude/agents/code-reviewer.md" 'ask the caller to run it' '`major` only when the behaviour matters to the task'"'"'s acceptance criteria'
+check "developer says on the VERIFY line which tools were real and which emulated" has_all "$T/.claude/agents/developer.md" 'say on the VERIFY line which tools were real and which were emulated'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
