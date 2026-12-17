@@ -806,4 +806,25 @@ sandbox_settings() { PATH="$W/sb/bin:$PATH" ARMATURE_SRT="$W/sb/srt" bash "$ROOT
 JQ='.filesystem.allowRead == ["/r/keep"] and (.filesystem.denyRead | index("/r") != null)' check "sandbox: --allow-read goes to allowRead and --hide to denyRead" sandbox_settings --hide /r --allow-read /r/keep
 JQ='.filesystem.allowRead == []' check "sandbox: allowRead is empty when no --allow-read is given" sandbox_settings
 
+BASELINE=$(sed -n 's/^Baseline: //p' "$ROOT/docs/harness-changes.md")
+REAL_RT="$W/real-runner"; mkdir -p "$REAL_RT" "$W/real-bin"
+git -C "$ROOT" archive "$BASELINE" capabilities/autonomous capabilities/_lib template | tar -x -C "$REAL_RT"
+printf '#!/bin/sh\necho called > "%s/real-called"\nexit 0\n' "$W" > "$W/real-bin/claude"; chmod +x "$W/real-bin/claude"
+real_fixtures() { ls "$ROOT/capabilities/benchmark/replay" | grep -E '^ET-[0-9]+$'; }
+real_dry_run() {
+  local t="$1" sc
+  rm -f "$W/real-called"; rm -rf "$W/real-eval"
+  sc=$(cd "$ROOT" && ARMATURE_EVAL_ROOT="$W/real-eval" bash -c 'source capabilities/benchmark/replay.sh; replay_prepare --task "$1" --arm before --run 1 --harness-ref "$2"' _ "$t" "$BASELINE" 2>"$W/real-prep.err" | tail -n 1) || { cat "$W/real-prep.err"; return 1; }
+  PATH="$W/real-bin:$PATH" bash "$REAL_RT/capabilities/autonomous/run.sh" --project "$sc" --slice "$t" --max-budget-usd 1 --max-turns 5 --timeout-secs 60 --report-dir "$W/real-report" >"$W/real-run.out" 2>&1
+  grep -h 'refused:' "$W/real-run.out"
+  [ -f "$W/real-called" ]
+}
+check "there is at least one real fixture" test -n "$(real_fixtures)"
+for t in $(real_fixtures); do
+  check "$t: the staged project passes every runner gate and reaches the model call" real_dry_run "$t"
+  check "$t: the marker hash matches the staged plan" test "$(sed -n 2p "$W/real-eval/scratch/$t-before-1/docs/plan/APPROVED")" = "$(git -C "$W/real-eval/scratch/$t-before-1" hash-object docs/plan/plan.md)"
+  check "$t: the fixture folder still holds exactly its three files" test "$(ls "$ROOT/capabilities/benchmark/replay/$t" | tr '\n' ' ')" = "architecture.md plan.md task.env "
+  check "$t: the fixture is unchanged from the committed one" git -C "$ROOT" diff --quiet HEAD -- "capabilities/benchmark/replay/$t"
+done
+
 echo "passed $pass, failed $fail"; [ "$fail" -eq 0 ]

@@ -160,6 +160,13 @@ no_link_parents() {
 base_link() { [ "$(gitx -C "$factory" ls-tree "$base" -- "$1" | cut -c1-6)" = 120000 ]; }
 stage_link() { [ -L "$stage/$1" ]; }
 
+stage_plan_gates() {
+  printf '\n## UX and acceptance criteria\n\n- AC-1: The task in this plan is done and its check passes.\n'
+  printf '\n## Slices and tasks\n\n| Task id | Slice | AC ids | Files | Size estimate (lines) | Properties |\n|---|---|---|---|---|---|\n'
+  printf '| ALL | S1 | AC-1 | the files the task rows above name | 1 | none |\n'
+  printf '\n- [x] Plan approved\n'
+}
+
 build_scratch() {
   local tmp stage p
   scratch="$EVAL_ROOT/scratch/$task-$arm-$run"
@@ -180,7 +187,7 @@ build_scratch() {
   no_link_parents stage_link "${WRITTEN[@]}"
   mkdir -p "$stage/docs/plan"
   cp "$FIXTURES/$task/plan.md" "$stage/docs/plan/plan.md"
-  printf '\n- [x] Plan approved\n' >> "$stage/docs/plan/plan.md"
+  stage_plan_gates >> "$stage/docs/plan/plan.md"
   cp "$FIXTURES/$task/architecture.md" "$stage/docs/plan/architecture.md"
   printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(gitx -C "$stage" hash-object docs/plan/plan.md)" > "$stage/docs/plan/APPROVED"
   gitx -C "$stage" checkout -q -b "replay/$task-$arm-$run" || refuse "cannot make the branch"
