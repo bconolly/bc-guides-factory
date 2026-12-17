@@ -55,3 +55,4 @@
 | S9-T4-fu | done | 4 | base: c8773206487a2ac63cfb4c2b7c62ba4563324439, head: 4b64f487dfe1ba741907681715472c06f031fcf0, code: PASS, sec: PASS, keep/revert on validation and test score only at hand-back; turn 4 authorised msg: "Authorise turn 4 (Recommended)", deferred: 3, closed: sec-1@3f, sec-2@3f, sec-3@4f, code-1@2f, code-2@2f, code-3@2f, code-4@4f |
 | S9-T6 | done | 2 | base: d756d8d4fb636a5c091c390a48df64600f579d42, head: 477d483fe7560fb51a79d0618d285e3fa2982ad7, code: PASS, sec: PASS, deferred: 1, closed: code-1@2f, sec-1@1d |
 | S9-T7 | done | 1 | base: f21acf3e28c5ab9a788b74fbba2536bb0f6fc968, head: 3fa839eeff3b9d76610cb4a02c00727cbb0c1f87, code: PASS, sec: PASS, deferred: 1, closed: code-1@1d |
+| S9-T8 | done | 1 | base: 5c9ad7781bd98c8a8c3aca815956674161e9af4d, head: d38a6b49a198dc0935a036c73df1263b9d6a7299, code: PASS, sec: PASS, deferred: 4, closed: code-1@1d, code-2@1d, sec-1@1d, sec-2@1d |
