@@ -753,7 +753,6 @@ check "the token check fails when designer.md names a token armature.css lacks" 
 check "designer.md says to copy armature.css into a <style> block and keeps the no-external rule" has_all "$T/$DES" 'docs/plan/mockups/armature.css' 'copy the file'"'"'s contents into a `<style>` block' 'do not link it' 'no external scripts, styles or fonts'
 check "ux step 3 points the designer at armature.css" sh -c "grep -E '^3\\. ' '$T/$UXS' | grep -qF 'docs/plan/mockups/armature.css'"
 check "armature.css passes the hidden-unicode lint" bash "$T/.github/scripts/check-hidden-unicode.sh" "$T/$ARM" "$ROOT/$ARM"
-# Slices and tasks carry a short name beside the id.
 check "plan.md task table has a Name column after Task id" has_all "$T/docs/plan/plan.md" '| Task id | Name | Slice |'
 check "plan.md says each slice has a short name beside its id" has_all "$T/docs/plan/plan.md" 'S1 Walking skeleton'
 check "architect names every slice and task" has_all "$AG/architect.md" 'short plain-English name' 'every slice and every task'
