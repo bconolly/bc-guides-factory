@@ -62,7 +62,7 @@ function Get-PhysicalPath([string]$path) {
     $c = $todo[0]; $todo.RemoveAt(0)
     if (($c -eq '') -or ($c -eq '.')) { continue }
     if ($c -eq '..') { if ($cur) { $cur = $cur.Substring(0, $cur.LastIndexOf('/')) }; continue }
-    $next = "$cur/$c"; $lt = ([IO.DirectoryInfo]::new($next)).LinkTarget
+    $next = "$cur/$c"; try { $lt = ([IO.DirectoryInfo]::new($next)).LinkTarget } catch { return $null }
     if (-not $lt) { $cur = $next; continue }
     if (++$hops -gt 40) { return $path }
     if ($lt.StartsWith('/', $ord)) { $cur = '' }
@@ -73,6 +73,7 @@ function Get-PhysicalPath([string]$path) {
 function Test-GitRefused {
   if (Test-InWorkTree) { return $false }
   $p = Get-PhysicalPath $Target
+  if (-not $p) { $script:gitRefusedAt = $Target; return $true }
   while ($true) {
     $g = Join-Path $p '.git'
     if ((Exists $g) -or (IsLink $g)) { $script:gitRefusedAt = $g; return $true }

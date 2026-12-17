@@ -48,7 +48,7 @@ done
 TARGET="${TARGET:-.}"
 [ -d "$TARGET" ] || { echo "Target folder not found: $TARGET" >&2; exit 1; }
 case "$TARGET" in /*) ;; *) TARGET="./$TARGET" ;; esac
-TARGET="$(CDPATH= cd -P -- "$TARGET" && pwd)"
+TARGET="$(CDPATH= cd -P -- "$TARGET" && pwd && echo x)"; TARGET="${TARGET%?x}"
 setup_done=0; harness=0
 project_section() {
   awk '
@@ -267,7 +267,7 @@ rm_in_place() {
   local rel="$1" top="$TARGET" base; base="$(basename "$rel")"
   [ "$(dirname "$rel")" = . ] || top="$top/$(dirname "$rel")"
   (
-    cd -P "$top" 2>/dev/null && [ "$(pwd -P)" = "$top" ] || exit 3
+    cd -P "$top" 2>/dev/null && [ "$(pwd -P; echo x)" = "$top"$'\nx' ] || exit 3
     [ -f "$base" ] && [ ! -L "$base" ] && cmp -s "$base" "$backup/$rel" || exit 3
     rm -f -- "$base"
   )

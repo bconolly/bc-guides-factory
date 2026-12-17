@@ -644,12 +644,16 @@ check "git: a dangling .git symlink at the target is refused and the message nam
 r="$(new)"; p="$r/par"$'\n'; mkdir -p "$p/pkg" "$p/.git"; base_install "$p/pkg"
 out=$(upc "$p/pkg"); rc=$?
 check "git: a parent folder whose name ends in a newline and holds a broken .git is refused" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF \"it has a .git at $r/par/.git but\""
+r="$(new)"; t="$r/l0"$'\n'; mkdir -p "$t"; base_install "$t"; mkdir "$t/.git"
+out=$(upc "$t"); rc=$?
+check "git: a target whose own name ends in a newline and holds a broken .git is refused" "[ $rc -eq 1 ] && [ -d \"\$t/.claude\" ] && [ ! -e $r/l0/.claude ] && printf '%s' \"\$out\" | grep -qF \"it has a .git at $r/l0/.git but\""
 r="$(new)"; mkdir -p "$r/real/pkg" "$r/real/.git"; base_install "$r/real/pkg"; ln -s real "$r/link"
 out=$(upc "$r/link/pkg"); rc=$?
 check "git: a broken .git above the physical target but not above its symlinked path is refused" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF \"it has a .git at $(cd -P "$r/real" && pwd)/.git but\""
 seed_rng 20260219; bad=0; nref=0
 for ((n=0;n<20;n++)); do
   depth=$((RANDOM % 5)); lvl=$((RANDOM % (depth + 2))); nl=$((RANDOM % (depth + 1))); kind=$((RANDOM % 3)); t=$(new); dirs=("$t")
+  if [ $((n % 4)) = 0 ]; then depth=$((2 + RANDOM % 3)); nl=$((RANDOM % (depth - 1))); lvl=$((nl + 1)); fi
   for ((i=0;i<depth;i++)); do if [ $i = $nl ]; then t="$t/l$i"$'\n'; else t="$t/l$i"; fi; dirs+=("$t"); done
   mkdir -p "$t"; base_install "$t"
   if [ $lvl -le $depth ]; then case $kind in 0) ln -s /nonexistent-dangling-target "${dirs[lvl]}/.git" ;; 1) echo garbage > "${dirs[lvl]}/.git" ;; *) mkdir "${dirs[lvl]}/.git" ;; esac; fi
