@@ -56,3 +56,4 @@
 | S9-T6 | done | 2 | base: d756d8d4fb636a5c091c390a48df64600f579d42, head: 477d483fe7560fb51a79d0618d285e3fa2982ad7, code: PASS, sec: PASS, deferred: 1, closed: code-1@2f, sec-1@1d |
 | S9-T7 | done | 1 | base: f21acf3e28c5ab9a788b74fbba2536bb0f6fc968, head: 3fa839eeff3b9d76610cb4a02c00727cbb0c1f87, code: PASS, sec: PASS, deferred: 1, closed: code-1@1d |
 | S9-T8 | done | 1 | base: 5c9ad7781bd98c8a8c3aca815956674161e9af4d, head: d38a6b49a198dc0935a036c73df1263b9d6a7299, code: PASS, sec: PASS, deferred: 4, closed: code-1@1d, code-2@1d, sec-1@1d, sec-2@1d |
+| DT-1 | done | 1 | base: 3366df357bdfeb9344bf9387be860e1dd5c3b4cb, head: cb11508e1d2a4b7215db6463a987cd7ef4c157fb, code: PASS, sec: PASS, deferred: 0, closed: none |

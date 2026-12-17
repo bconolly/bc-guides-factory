@@ -13,7 +13,7 @@ Design the experience before the architecture. The mockups become the acceptance
    - Do you want it to be an accessible app?
    - Do you want native controls for the platform?
    - Do you need to support different layouts?
-3. Call the `designer` agent with `docs/plan/intent.md` and the answers.
+3. Call the `designer` agent with `docs/plan/intent.md` and the answers. Tell it to use `docs/plan/mockups/armature.css`. If the owner has their own design system, replace that file with theirs first.
 4. Show the owner the mockups and the screenshots the designer reports. If the designer says it had no browser for screenshots, say so and do not claim any.
 5. Take the owner's feedback and call `designer` again. Repeat until the owner is happy.
 6. Write numbered acceptance criteria, AC-1 and up. Each one must be checkable by a test or a screenshot.
