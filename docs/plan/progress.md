@@ -52,4 +52,4 @@
 | S8.2-T1 | done | 3 | base: 7d241c15e7c7dabb272fae40bd2e36ac81571e1b, head: ec6e73a577bb699995f5e7069cf35934e317b6c2, code: PASS, sec: PASS, deferred: 3, closed: code-1@3w, code-2@2f, code-3@2f, code-4@2f, sec-1@1d, sec-2@1d, sec-3@2d |
 | S8.2-T2 | done | 2 | base: bced4ab8f009cfeeb19bd6ac9e633871ddecb9f0, head: 0cb82356f79c7f4c5c0135419d8040f07a279c28, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2d, sec-1@2d, sec-2@2d |
 | S8.2-T3 | done | 1 | base: fefa71d87967ada7a936bc1d7a65d8ef6d547686, head: cb1465a512e1905d730c58460020fbb903b6086e, code: PASS, sec: CHANGES, owner accepted sec-1, 17/12/2026, deferred: 4, closed: sec-1@1a, sec-2@1d, sec-3@1d, sec-4@1d, code-1@1d, msg: "Accept (Recommended)" |
-| S8.2-T4 | building | 0 | base: d5bc83aa862d0b98ad8ac9b4f21cc853259772e8 |
+| S8.2-T4 | done | 2 | base: d5bc83aa862d0b98ad8ac9b4f21cc853259772e8, head: 5c8dd579c72deb0871787af9b214a10439ed9170, code: PASS, sec: CHANGES, owner accepted sec-1 and sec-2 and sec-3, 17/12/2026, deferred: 0, closed: code-1@1f, sec-1@2a, sec-2@2a, sec-3@2a, msg: "Accept (Recommended)" |
