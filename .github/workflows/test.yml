@@ -64,7 +64,7 @@ jobs:
     # runs after merge to main (or by hand), not on every pull request push.
     if: github.event_name != 'pull_request'
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 25
     env:
       POWERSHELL_TELEMETRY_OPTOUT: "1"
     steps:
