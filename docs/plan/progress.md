@@ -54,4 +54,9 @@
 | S8.1-T6 | done | 2 | base: dd9a3ddcf277cdd44f1b3914d7fdcedb6fec3721, head: 806dbc0c43c582f804876fa3472dc13137f3660e, code: PASS, sec: PASS, owner approved the .github/workflows change, 15/12/2026, deferred: 6, closed: code-1@1f, code-2@1f, code-3@2d, sec-1@2a, sec-2@2d, sec-3@2d, msg: "Approve (Recommended)" |
 | S9-T4-fu | done | 4 | base: c8773206487a2ac63cfb4c2b7c62ba4563324439, head: 4b64f487dfe1ba741907681715472c06f031fcf0, code: PASS, sec: PASS, keep/revert on validation and test score only at hand-back; turn 4 authorised msg: "Authorise turn 4 (Recommended)", deferred: 3, closed: sec-1@3f, sec-2@3f, sec-3@4f, code-1@2f, code-2@2f, code-3@2f, code-4@4f |
 | S9-T6 | done | 2 | base: d756d8d4fb636a5c091c390a48df64600f579d42, head: 477d483fe7560fb51a79d0618d285e3fa2982ad7, code: PASS, sec: PASS, deferred: 1, closed: code-1@2f, sec-1@1d |
+| S9-T7 | done | 1 | base: f21acf3e28c5ab9a788b74fbba2536bb0f6fc968, head: 3fa839eeff3b9d76610cb4a02c00727cbb0c1f87, code: PASS, sec: PASS, deferred: 1, closed: code-1@1d |
+| S9-T8 | done | 1 | base: 5c9ad7781bd98c8a8c3aca815956674161e9af4d, head: d38a6b49a198dc0935a036c73df1263b9d6a7299, code: PASS, sec: PASS, deferred: 4, closed: code-1@1d, code-2@1d, sec-1@1d, sec-2@1d |
 | DT-1 | done | 1 | base: 3366df357bdfeb9344bf9387be860e1dd5c3b4cb, head: cb11508e1d2a4b7215db6463a987cd7ef4c157fb, code: PASS, sec: PASS, deferred: 0, closed: none |
+| S9-T9 | done | 2 | base: 83d2b024366ceaf84077f889f40d23772040a3f4, head: 4d409b6767845eb7d4f6992b7995937d5ef10fd5, code: PASS, sec: PASS, deferred: 5, closed: code-1@2f |
+| S9-T10 | done | 1 | base: eaeb5b996b6ba4f5f27dcbc8e3aeb3642fdf01ba, head: 6e54beddd4108f34b84a31c37214e83809509e40, code: PASS, sec: PASS, deferred: 3, closed: none |
+| S9-T11 | done | 1 | base: 7dab130130b1fbcb78a14ab48a85fc362b251854, head: 51c45bcf3ede942787bd78271cc78482a8b84373, code: PASS, sec: PASS, deferred: 1, closed: none |
