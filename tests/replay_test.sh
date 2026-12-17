@@ -827,10 +827,12 @@ fake_claude() {
     for n in "$@"; do case "$n" in f:*) printf ': > ".git/%s"\n' "${n#f:}" ;; *) printf 'mkdir -p ".git/%s"\n' "$n" ;; esac; done
     printf 'exit 0\n'; } > "$d/claude"; chmod +x "$d/claude"
 }
-fake_claude sbx-bin NOTES_MERGE_WORKTREE f:config.worktree glab-cli lfs/tmp remotes worktrees
+fake_claude sbx-bin NOTES_MERGE_WORKTREE f:config.worktree f:objects/info/alternates glab-cli lfs/tmp remotes worktrees \
+  info/.claude-sandbox-noreplace objects/info/.claude-sandbox-noreplace objects/info/commit-graphs/.claude-sandbox-noreplace \
+  lfs/.claude-sandbox-noreplace lfs/tmp/.claude-sandbox-noreplace
 fake_claude odd-bin surprise
-sandbox_placeholders() { real_dry_run "$1" "$W/sbx-bin"; [ "$(real_outcome)" != GIT-TAMPERED ]; }
-odd_git_name() { real_dry_run "$1" "$W/odd-bin"; [ "$(real_outcome)" = GIT-TAMPERED ]; }
+sandbox_placeholders() { real_dry_run "$1" "$W/sbx-bin" && [ "$(real_outcome)" = CLAUDE-ERROR ]; }
+odd_git_name() { real_dry_run "$1" "$W/odd-bin" && [ "$(real_outcome)" = GIT-TAMPERED ]; }
 real_plan_tasks() {
   local t="$1" sc="$W/real-eval/scratch/$1-before-1"
   bash -c 'eval "$(git -C "$1" show "$2:capabilities/autonomous/check.sh" | sed -n "/^plan_tasks() {/,/^}/p")"; proj="$3"; g() { git -C "$proj" "$@"; }; base=HEAD; slice="$4"; plan_tasks' _ "$ROOT" "$BASELINE" "$sc" "$t" | tr '\n' ' '

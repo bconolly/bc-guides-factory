@@ -143,7 +143,7 @@ check_eval_root() {
 ROOT_HARNESS=("${ROOT_MIRROR_PATHS[@]}" docs/plan)
 WRITTEN=(docs/plan/plan.md docs/plan/architecture.md docs/plan/APPROVED)
 SANDBOX_GIT_DIRS=(NOTES_MERGE_WORKTREE glab-cli lfs remotes worktrees)
-SANDBOX_GIT_FILES=(config.worktree)
+SANDBOX_GIT_FILES=(config.worktree objects/info/alternates)
 
 no_link_parents() {
   local is_link="$1" rel part acc dir
