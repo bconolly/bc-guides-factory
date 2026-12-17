@@ -5,6 +5,7 @@ $OnWin = $env:OS -eq 'Windows_NT'
 $script:pass = 0; $script:fail = 0
 function Check($name, [bool]$ok) { if ($ok) { $script:pass++; "ok   $name" } else { $script:fail++; "FAIL $name" } }
 function SeedRng([int]$default) { $s = if ($env:PROP_SEED) { [int]$env:PROP_SEED } else { $default }; Write-Host "property seed: $s (PROP_SEED=$s replays it)"; New-Object System.Random $s }
+function Skip($what) { "skip $what"; if (-not $OnWin) { $script:fail++; "FAIL skipped off Windows, where nothing may be skipped: $what" } }
 function NewDir { $d = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid()); New-Item -ItemType Directory $d | Out-Null; $d }
 function Install($d, $extra = @{}) {
   $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' }
@@ -147,7 +148,7 @@ if ($linked) {
   Check 'a symlinked CLAUDE.md that is set up is not asked again' ((InstallOut $d) -match 'Already set up')
   $threw = $false; try { Install $d @{ Name = 'Z'; Reconfigure = $true } } catch { $threw = $true }
   Check '-Reconfigure refuses a symlinked CLAUDE.md' ($threw -and ((Get-Content "$d/real.md" -Raw) -match 'Name: First'))
-} else { 'skip symlink checks (cannot create a symbolic link here)' }
+} else { Skip 'symlink checks (cannot create a symbolic link here)' }
 
 # --- Commit at install (BC, 24/11/2026): on yes, only the files the installer wrote ---
 $env:GIT_AUTHOR_NAME = 't'; $env:GIT_AUTHOR_EMAIL = 't@example.com'; $env:GIT_COMMITTER_NAME = 't'; $env:GIT_COMMITTER_EMAIL = 't@example.com'
@@ -293,7 +294,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $d = NewDir; $outDir = NewDir; $mk = $true
   try { New-Item -ItemType SymbolicLink -Path "$d/docs" -Target $outDir -ErrorAction Stop | Out-Null } catch { $mk = $false }
   if ($mk) { Install $d @{ NoCommit = $true }; Check 'a symlinked parent folder is skipped, nothing lands outside' (-not (Get-ChildItem $outDir -Force) -and (Test-Path "$d/.claude/settings.json")) }
-} else { 'skip commit checks (git not found)' }
+} else { Skip 'commit checks (git not found)' }
 
 # 7. Missing target dir is rejected
 $threw = $false; try { Install (Join-Path ([IO.Path]::GetTempPath()) 'nonexistent-xyz') } catch { $threw = $true }
@@ -414,7 +415,7 @@ if ($canLink) {
   $d = NewDir; OldInstall $d; Move-Item "$d/CLAUDE.md" "$d/real.md"; New-Item -ItemType SymbolicLink -Path "$d/CLAUDE.md" -Target "$d/real.md" | Out-Null
   Put "$d/.claude/agents/developer.md" "stale`n"; $r = Up $d
   Check 'a symlinked CLAUDE.md stops the upgrade, nothing changed' ($r.Threw -and ($r.Err -match 'symbolic link') -and ((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$d/.harness-backup"))
-} else { 'skip upgrade symlink checks (cannot create a symbolic link here)' }
+} else { Skip 'upgrade symlink checks (cannot create a symbolic link here)' }
 
 $d = NewDir; '{"name":"x"}' | Set-Content "$d/package.json"; BaseInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"; Remove-Item "$d/$BaseDir" -Recurse -Force
 $r = Up $d
@@ -454,7 +455,7 @@ if ($canLink) {
   Check 'rust-only: a link at ci.yml is kept and reported' ((IsLinkT "$d/.github/workflows/ci.yml") -and ($r.Out -cmatch $CiLink))
   $d = NewDir; BaseInstall $d; SetStack $d 'Go'; Move-Item "$d/.github/workflows" "$d/wf-real"; New-Item -ItemType SymbolicLink -Path "$d/.github/workflows" -Target "$d/wf-real" | Out-Null; $r = Up $d
   Check 'rust-only: a symlinked parent folder keeps ci.yml as a link, never read through' ((IsLinkT "$d/.github/workflows") -and ($r.Out -cmatch $CiLink))
-} else { 'skip rust-only link checks (cannot create a symbolic link here)' }
+} else { Skip 'rust-only link checks (cannot create a symbolic link here)' }
 $d = NewDir; OldInstall $d; NoStack $d; Put "$d/.github/workflows/ci.yml" "old ci`n"; Put "$d/deny.toml" "my deny`n"; $r = Up $d
 Check 'rust-only: with no Stack line there is no classification and no offer' (($r.Out -cmatch 'skipped deny\.toml \(Rust only\)') -and ($r.Out -cnotmatch 'kept [^\n]*Rust only') -and ((Txt "$d/deny.toml").Trim() -ceq 'my deny'))
 if (Get-Command git -ErrorAction SilentlyContinue) {
@@ -469,12 +470,12 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $nm = 'rust-only: with a clean tree and a working git the unchanged file is skipped, not kept'
   if ($OnWin) {
     Check 'windows: with a clean tree and a working git the unchanged file is kept with the Windows reason' ($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, not removed on Windows\)')
-    "skip $nm (Windows keeps it instead)"
+    Skip "$nm (Windows keeps it instead)"
   } else { Check $nm ($r.Out -cmatch 'skipped rust-toolchain\.toml \(Rust only\)') }
   $oldPath = $env:PATH; $env:PATH = "$fb$([IO.Path]::PathSeparator)$oldPath"; $env:REAL_GIT = $realGit
   try { $r = Up $d @{ NoCommit = $true } } finally { $env:PATH = $oldPath; $env:REAL_GIT = $null }
   Check 'rust-only: a git status failure keeps an unchanged file as uncommitted' ($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, uncommitted changes\)')
-} else { 'skip rust-only git checks (git not found)' }
+} else { Skip 'rust-only git checks (git not found)' }
 $d = NewDir; OldInstall $d; SetStack $d 'Trustless Go'; Put "$d/.github/workflows/ci.yml" "old ci`n"; $r = Up $d
 Check 'stack: a word that merely contains rust (Trustless) is not Rust' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ($r.Out -cmatch $CiKept))
 $d = NewDir; OldInstall $d; SetStack $d 'rust/Workers'; Put "$d/.github/workflows/ci.yml" "old ci`n"; Up $d | Out-Null
@@ -493,10 +494,10 @@ for ($n = 0; $n -lt 8; $n++) {
 Check 'stack: property: a Stack value made only of removed characters never sets a recorded stack (8 seeded cases)' ($bad -eq 0)
 $d = NewDir; BaseInstall $d; SetStack $d 'Go'
 $oldCc = $env:CLAUDECODE; $env:CLAUDECODE = $null
-try { $ni = (& (Get-Process -Id $PID).Path -NonInteractive -NoProfile -File (Join-Path $Root 'install.ps1') -Target $d -Upgrade -NoCommit 2>&1 | Out-String); $niRc = $LASTEXITCODE } finally { $env:CLAUDECODE = $oldCc }
+try { $ni = ($null | & (Get-Process -Id $PID).Path -NonInteractive -NoProfile -File (Join-Path $Root 'install.ps1') -Target $d -Upgrade -NoCommit 2>&1 | Out-String); $niRc = $LASTEXITCODE } finally { $env:CLAUDECODE = $oldCc }
 $niWhy = if ($OnWin) { 'Rust only, not removed on Windows' } else { 'you answered no' }
 $niFiles = @('rust-toolchain.toml', 'deny.toml', '.github/workflows/ci.yml'); $niKept = $niFiles | Where-Object { $ni.Contains("kept $_ ($niWhy)") }
-Check 'noninteractive: an upgrade in a -NonInteractive host with no -RemoveAnswer exits 0, names and keeps all three Rust-only files and removes nothing' (($niRc -eq 0) -and (@($niKept).Count -eq 3) -and (@($niFiles | Where-Object { Test-Path -LiteralPath "$d/$_" }).Count -eq 3) -and ($ni -cnotmatch '(?m)^\s*removed ') -and -not (Test-Path "$d/.harness-backup"))
+Check 'noninteractive: with stdin piped, so Read-Answer takes its redirected-input branch and not the Read-Host throw, an upgrade in a -NonInteractive host with no -RemoveAnswer exits 0, names and keeps all three Rust-only files and removes nothing' (($niRc -eq 0) -and (@($niKept).Count -eq 3) -and (@($niFiles | Where-Object { Test-Path -LiteralPath "$d/$_" }).Count -eq 3) -and ($ni -cnotmatch '(?m)^\s*removed ') -and -not (Test-Path "$d/.harness-backup"))
 
 # --- Upgrade with a base: the owner's edits are kept, old template text is replaced ---
 $d = NewDir; BaseInstall $d
@@ -776,7 +777,7 @@ if ($canLink) {
   Check 'backup: a source that became a link during its copy stops the upgrade and the copy is deleted' ($r.Threw -and ($r.Err -cmatch 'changed while the upgrade ran') -and ($b -ne '') -and -not (Test-Path -LiteralPath "$b/.claude/agents/developer.md") -and ((Txt "$d/victim.txt").Trim() -ceq 'secret'))
   $d = NewDir; OldInstall $d; Put "$d/victim.txt" "secret`n"; Put "$d/never-made.txt" "x"; Link "$d/CLAUDE.harness.md" "$d/never-made.txt"; Remove-Item -LiteralPath "$d/never-made.txt"; $r = Up $d
   Check 'no base: a link where CLAUDE.harness.md goes is not written through, and the existing-file message is printed' ((-not $r.Threw) -and -not (Test-Path -LiteralPath "$d/never-made.txt") -and ($r.Out -cmatch 'CLAUDE\.harness\.md already exists'))
-} else { 'skip link swap checks (symbolic links cannot be created here)' }
+} else { Skip 'link swap checks (symbolic links cannot be created here)' }
 
 # Text from a file is printed without C1 controls or bidi overrides
 $d = NewDir; BaseInstall $d; Age $d .claude/settings.json ('{"permissions":{"deny":["Bash(\u202eevil\u0085x)"]}}'); $r = Up $d
@@ -844,7 +845,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $g = SubRepo; Age "$g/pkg" .claude/agents/developer.md 'stale'; Put "$g/.git/HEAD" "garbage`n"; $r = UpC "$g/pkg"
   Check 'git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes' ($r.Threw -and ($r.Err -match 'could not read the git status') -and $r.Err.Contains("it has a .git at $(Join-Path $g '.git') but") -and ((Txt "$g/pkg/.claude/agents/developer.md").Trim() -ceq 'stale') -and -not (Test-Path "$g/pkg/.harness-backup"))
   $p0 = NewDir; $esc = if ($OnWin) { '' } else { [string][char]27 }; $q = Join-Path $p0 ('a' + $esc + 'b' + [char]0x85 + 'c' + [char]0x202E + 'd'); $g = SubRepo; Move-Item $g $q; Put "$q/.git/HEAD" "garbage`n"; $r = UpC "$q/pkg"
-  Check 'git: a parent folder name with ESC, a C1 character and U+202E is not printed in the refusal message' ($r.Threw -and ($r.Err -match 'could not read the git status') -and -not $r.Err.Contains([string][char]27) -and -not $r.Err.Contains([string][char]0x85) -and -not $r.Err.Contains([string][char]0x202E) -and $r.Err.Contains("it has a .git at $(Join-Path (Join-Path $p0 'abcd') '.git') but"))
+  Check 'git: a parent folder name with ESC (off Windows only: a Windows folder name cannot hold it), a C1 character and U+202E is not printed in the refusal message' ($r.Threw -and ($r.Err -match 'could not read the git status') -and -not $r.Err.Contains([string][char]27) -and -not $r.Err.Contains([string][char]0x85) -and -not $r.Err.Contains([string][char]0x202E) -and $r.Err.Contains("it has a .git at $(Join-Path (Join-Path $p0 'abcd') '.git') but"))
   $g = SubRepo; SetStack "$g/pkg" 'Go'; Put "$g/.git/HEAD" "garbage`n"; $r = UpC "$g/pkg"
   Check 'rust-only: the Rust-only file there is kept' (($r.Out -cmatch 'kept rust-toolchain\.toml \(Rust only, uncommitted changes\)') -and ((Sha "$TmplDir/rust-toolchain.toml") -ceq (Sha "$g/pkg/rust-toolchain.toml")))
   $rngG = SeedRng 20260216; $bad = 0; $nref = 0
@@ -917,7 +918,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'git: with -NoCommit staged changes do not matter' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")))
   $d = OldRepo; $r = UpC $d; $exl = @([IO.File]::ReadAllLines((ExcludeOf $d)))
   Check 'no base: CLAUDE.harness.md is not committed (and is ignored through info/exclude, once), the base files are' ((Test-Path "$d/CLAUDE.harness.md") -and (@(Porc $d | Where-Object { $_ -match 'CLAUDE\.harness\.md' }).Count -eq 0) -and ("$(G $d @('ls-files'))" -notmatch 'CLAUDE\.harness\.md') -and ("$(G $d @('ls-files'))" -match 'harness-base/manifest\.sha256') -and (@($exl | Where-Object { $_ -ceq '/CLAUDE.harness.md' }).Count -eq 1))
-} else { 'skip upgrade git checks (git not found)' }
+} else { Skip 'upgrade git checks (git not found)' }
 
 $tokens = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $Root 'install.ps1'), [ref]$tokens, [ref]$null)
@@ -980,7 +981,7 @@ if ($canLink) {
   $inst = PatchInst 'try { $rc = Invoke-PinnedSh $rel $bkf }' ('if ($rel -ceq ''.github/workflows/ci.yml'') { ' + $sw + '}; try { $rc = Invoke-PinnedSh $rel $bkf }')
   $r = UpY $d 'y' $inst
   Check 'rust-only: a parent folder swapped for a link just before the removal keeps the file and leaves the link target alone' ((IsLinkT "$d/.github/workflows") -and ((Sha "$d/decoy/ci.yml") -ceq (Sha "$TmplDir/.github/workflows/ci.yml")) -and ($r.Out -cmatch 'kept \.github/workflows/ci\.yml \(Rust only, no matching backup copy\)') -and -not (Test-Path "$d/deny.toml"))
-} else { 'skip rust-only swap checks (cannot create a symbolic link here)' }
+} else { Skip 'rust-only swap checks (cannot create a symbolic link here)' }
 $d = GoStack; $inst = PatchInst 'if (Test-PlainRel $rel) { Copy-ToBackup $rel }' 'if (Test-PlainRel $rel) { Copy-ToBackup $rel; if ($rel -ceq ''deny.toml'') { [IO.File]::AppendAllText((Join-Path $Target $rel), ''x'') } }'
 $r = UpY $d 'y' $inst
 Check 'rust-only: a file that changes after its backup copy is kept and reported while the others are removed' ((Test-Path "$d/deny.toml") -and -not (Test-Path "$d/rust-toolchain.toml") -and -not (Test-Path "$d/.github/workflows/ci.yml") -and ($r.Out -cmatch 'kept deny\.toml \(Rust only, but you changed it\)'))
@@ -1046,7 +1047,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     if ($anyTr) { $ntr++ }
   }
   Check 'rust-only: property: the commits hold exactly the written paths plus the tracked removed paths and nothing is left staged (12 seeded cases)' (($bad -eq 0) -and ($ntr -gt 3))
-} else { 'skip rust-only offer git checks (git not found)' }
+} else { Skip 'rust-only offer git checks (git not found)' }
 $logInst = PatchInst 'try { $rc = Invoke-PinnedSh $rel $bkf }' 'if (-not ((IsPlain $bkf) -and ((Get-Sha $bkf) -ceq (Get-Sha (Join-Path $Target $rel))))) { [IO.File]::AppendAllText($env:RMLOG, "$rel`n") }; try { $rc = Invoke-PinnedSh $rel $bkf }'
 $rng = SeedRng 20260112; $answers = @('y', 'yes', 'YES', ' Y ', 'n', 'no', '', 'maybe', 'y es', 'yess'); $yesn = @(1, 1, 1, 1, 0, 0, 0, 0, 0, 0)
 $bad = 0; $viol = 0; $nyes = 0; $nno = 0; $env:RMLOG = Join-Path (NewDir) 'rmlog'
@@ -1083,7 +1084,7 @@ if ($OnWin) {
   foreach ($m in [regex]::Matches($rmChecks.ToString(), 'Check [''"]([^''"]+)[''"]')) {
     $nm = $m.Groups[1].Value; $names = @($nm)
     if ($nm.Contains('[$a]')) { $vals = if ($nm.Contains('removes all')) { $yesAns } else { $noAns }; $names = @($vals | ForEach-Object { $nm.Replace('$a', $_) }) }
-    foreach ($x in $names) { "skip $x (Rust-only files are not removed on Windows)" }
+    foreach ($x in $names) { Skip "$x (Rust-only files are not removed on Windows)" }
   }
 } else { . $rmChecks }
 . (ImportFn 'Test-RustStack', 'Test-RustOnly')

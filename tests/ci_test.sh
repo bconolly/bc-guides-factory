@@ -216,5 +216,13 @@ for j in pwsh windows; do
 done
 check "installer-windows-pr.yml: sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$P' windows 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$P' windows '^    timeout-minutes: [0-9]+\$'"
 check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
+RS="$Y/root"; mkdir -p "$RS/.github/scripts" "$RS/template/.github/scripts"; cp "$ROOT/.github/scripts/check-commit-size.sh" "$RS/.github/scripts/"; cp "$S" "$RS/template/.github/scripts/"
+printf '%s\n' custom.lock > "$RS/template/.github/scripts/lock-files.txt"
+check "root check-commit-size.sh keeps no inline lock file list" bash -c "! grep -q 'npm-shrinkwrap' '$ROOT/.github/scripts/check-commit-size.sh'"
+git reset -q --hard "$BASE"; lines 5000 > custom.lock; git add -A; git commit -qm "custom lock"
+check "root check-commit-size.sh excludes a name from template/.github/scripts/lock-files.txt" bash "$RS/.github/scripts/check-commit-size.sh" "$BASE" HEAD
+git reset -q --hard "$BASE"; lines 401 > Cargo.lock; git add -A; git commit -qm "Cargo.lock outside the template list"
+check "root check-commit-size.sh counts a name the template list does not carry" bash -c "! bash '$RS/.github/scripts/check-commit-size.sh' '$BASE' HEAD"
+git reset -q --hard "$BASE"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
