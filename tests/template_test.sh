@@ -767,4 +767,14 @@ check "armature.css passes the hidden-unicode lint" bash "$T/.github/scripts/che
 check "code-reviewer and developer say a real external tool must run, else NOT VERIFIED, and emulation is never proof" has_all_in "$T/.claude/agents/code-reviewer.md" "$T/.claude/agents/developer.md" 'NOT VERIFIED' 'emulation alone is never proof' 'srt, claude, a sandbox'
 check "code-reviewer keeps NOT VERIFIED to major only when it matters to the acceptance criteria, else minor" has_all "$T/.claude/agents/code-reviewer.md" 'ask the caller to run it' '`major` only when the behaviour matters to the task'"'"'s acceptance criteria'
 check "developer says on the VERIFY line which tools were real and which emulated" has_all "$T/.claude/agents/developer.md" 'say on the VERIFY line which tools were real and which were emulated'
+CRA=.claude/agents/code-reviewer.md; DEVA=.claude/agents/developer.md
+RT_RULE=('NOT VERIFIED' 'emulation alone is never proof' 'srt, claude, a sandbox' 'only after the owner approves' 'never put tokens, API keys or presigned URLs on the VERIFY line')
+RT_CR_DUTY='VERIFY line must show that real tool run on the change'; RT_DEV_DUTY='run that real tool on the change before you report done'
+check "template code-reviewer and developer run a paid or networked tool only after the owner approves, and keep secrets off the VERIFY line" has_all_in "$T/$CRA" "$T/$DEVA" 'only after the owner approves' 'never put tokens, API keys or presigned URLs on the VERIFY line'
+check "template code-reviewer requires the VERIFY line to show the real tool run" has_all "$T/$CRA" "$RT_CR_DUTY"
+check "template developer runs the real tool before reporting done" has_all "$T/$DEVA" "$RT_DEV_DUTY"
+check "root code-reviewer carries the real-tool rule and the approval rule (checked by phrase, its tools line differs on purpose)" has_all "$ROOT/$CRA" "${RT_RULE[@]}"
+check "root developer carries the real-tool rule and the approval rule" has_all "$ROOT/$DEVA" "${RT_RULE[@]}"
+check "root code-reviewer requires the VERIFY line to show the real tool run" has_all "$ROOT/$CRA" "$RT_CR_DUTY"
+check "root developer runs the real tool before reporting done" has_all "$ROOT/$DEVA" "$RT_DEV_DUTY"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
