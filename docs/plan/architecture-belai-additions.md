@@ -290,24 +290,40 @@ Dependencies: S1 needs nothing from S2. T2.1 before T2.2 to T2.6. T2.2 before T2
 | Building S1 and S2 | unknown | not measured. For scale only: a three-task slice cost A$9.58 (US$6.30) on 27/11/2026, `docs/evals.md:93` |
 | GitHub Actions minutes (no new Windows job, Q6) | unknown | not checked |
 
+## Security answers
+
+Confirmed by the owner on 17/12/2026. They apply to this set; the live `docs/plan/security.md` is unchanged.
+
+### Authentication
+No sign-in. The hooks and the runner are local tools in the owner's own Claude Code session and handle no accounts or tokens. The owner's own terminal is the only credential for clearing a quarantine.
+
+### Authorisation
+While an untrusted fetch is unscanned or suspect, Bash, edits, network and MCP tools are refused until the owner clears it. The model may never clear its own quarantine, change the test command, or write a test record with Edit or Write.
+
+### Roles
+Two. The owner runs `quarantine.sh clear`, the T2.1 spike and the upgrades. The agents (developer, reviewers, reader) cannot clear a quarantine or alter the test command. CI only runs tests: it never fetches a web page or calls a model.
+
+### Standards and software bill of materials
+The standards that apply are those listed under "Standards that apply" in the live `docs/plan/security.md`. Here they cover broken access control (the gate, the plan-gate protection of the record) and prompt injection (the defence). The software bill of materials gains nothing: no new dependency, only Bash, the Python standard library and `jq`.
+
 ## STRIDE for the new trust boundaries
 
 These rows belong to this set. They are not in `docs/plan/security.md` until the owner approves the plan.
 
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
-| Untrusted content (web, MCP, external file) to the model | Elevation of privilege: content steers the agent into Bash, edits or more fetches | Pending state at fetch, scan, quarantine refuses high-impact tools until the owner clears | `tests/injection_test.sh` sequences (T2.5), owner session (T2.10) | planned, mitigation not guarantee |
-| Untrusted content to the model | Information disclosure: content asks the agent to send secrets or files out | Network and MCP tools are high-impact, refused while not clear; existing `Read` deny rules and the Bash sandbox allowlist | T2.5 tests; `settings.json:3-77,134-148` | planned |
-| Untrusted content to the hooks | Tampering or denial of service: crafted input breaks the scanner or the JSON | Scanner prints only rule ids; reasons reduced to a safe character set in `hook-out.sh`; size limit reads as SUSPECT | T2.2 and T1.4 properties | planned |
-| Hook failure | Denial of protection: a hook that does not run lets content through | `onFailure: block` on the gate; pending written before the tool runs; unreadable state reads as quarantined | T2.4, T2.5 tests; `onFailure` version limit stated | planned, older Claude Code fails open |
-| Model (Bash) to the quarantine state | Tampering: the agent clears its own quarantine | Bash is high-impact, refused while not clear; `quarantine.sh clear` refuses inside Claude Code; state placed where sandboxed Bash cannot write (Q5) | T2.7 test; T2.1 answer | planned, depends on Q5 |
-| Model to the test command | Tampering: the agent picks or changes the command | Runner takes no arguments and no environment; command only from committed `CLAUDE.md`; Edit and Write on `CLAUDE.md` refused (`settings.json:79`, `plan-gate.sh:4`); dirty `CLAUDE.md` refused; unattended `check.sh` fails a `CLAUDE.md` change | T1.3 tests, existing gate tests | planned |
-| Test process to the runner | Spoofing: output claims a pass | Verdict from exit code only; output never parsed | T1.3 property over all exit codes | planned |
-| Model to the test record | Tampering and repudiation: a forged pass line, or a claim with no run | Edit and Write refused by the plan gate; Stop hook rejects a claim with no passing record for that head; reviewers read the record; CI re-runs the tests. A Bash write remains possible | T1.2, T1.4 tests | planned, Bash gap stated |
-| Test record to readers | Information disclosure: secrets in recorded output | The record holds a hash, never the command or output | T1.3 test | planned |
-| Template to installed project (upgrade) | Denial of protection: a kept `settings.json` misses the new hooks | Both installers name each missing hook command on upgrade | T1.6, T1.7, T2.8 | planned |
-| Scanner to `check-hidden-unicode.sh` | Tampering: the developer weakens the shared check after approval | `.github/` is a boundary path for review; a missing script makes the scan error, which keeps the state pending | T2.2 test for a missing script | planned |
-| Owner terminal to `quarantine.sh` | Spoofing: something other than the owner clears | Refuses when `CLAUDECODE` is set; prints only state and ids | T2.7 test | planned |
+| Untrusted content (web, MCP, external file) to the model | Elevation of privilege: content steers the agent into Bash, edits or more fetches | Pending state at fetch, scan, quarantine refuses high-impact tools until the owner clears | `tests/injection_test.sh` sequences (T2.5), owner session (T2.10) | planned; owner accepts the residual risk that content reaches the model before the scan (17/12/2026) |
+| Untrusted content to the model | Information disclosure: content asks the agent to send secrets or files out | Network and MCP tools are high-impact, refused while not clear; existing `Read` deny rules and the Bash sandbox allowlist | T2.5 tests; `settings.json:3-77,134-148` | planned; owner agreed (17/12/2026) |
+| Untrusted content to the hooks | Tampering or denial of service: crafted input breaks the scanner or the JSON | Scanner prints only rule ids; reasons reduced to a safe character set in `hook-out.sh`; size limit reads as SUSPECT | T2.2 and T1.4 properties | planned; owner agreed (17/12/2026) |
+| Hook failure | Denial of protection: a hook that does not run lets content through | `onFailure: block` on the gate; pending written before the tool runs; unreadable state reads as quarantined | T2.4, T2.5 tests; `onFailure` version limit stated | planned; owner accepts that Claude Code older than v2.1.295 fails open (17/12/2026) |
+| Model (Bash) to the quarantine state | Tampering: the agent clears its own quarantine | Bash is high-impact, refused while not clear; `quarantine.sh clear` refuses inside Claude Code; state placed where sandboxed Bash cannot write (Q5) | T2.7 test; T2.1 answer | planned; owner agreed (17/12/2026) |
+| Model to the test command | Tampering: the agent picks or changes the command | Runner takes no arguments and no environment; command only from committed `CLAUDE.md`; Edit and Write on `CLAUDE.md` refused (`settings.json:79`, `plan-gate.sh:4`); dirty `CLAUDE.md` refused; unattended `check.sh` fails a `CLAUDE.md` change | T1.3 tests, existing gate tests | planned; owner agreed (17/12/2026) |
+| Test process to the runner | Spoofing: output claims a pass | Verdict from exit code only; output never parsed | T1.3 property over all exit codes | planned; owner agreed (17/12/2026) |
+| Model to the test record | Tampering and repudiation: a forged pass line, or a claim with no run | Edit and Write refused by the plan gate; Stop hook rejects a claim with no passing record for that head; reviewers read the record; CI re-runs the tests. A Bash write remains possible | T1.2, T1.4 tests | planned; owner accepts that a Bash write to the record remains possible (17/12/2026) |
+| Test record to readers | Information disclosure: secrets in recorded output | The record holds a hash, never the command or output | T1.3 test | planned; owner agreed (17/12/2026) |
+| Template to installed project (upgrade) | Denial of protection: a kept `settings.json` misses the new hooks | Both installers name each missing hook command on upgrade | T1.6, T1.7, T2.8 | planned; the protection is off for a project until the owner adds the hooks to a kept `settings.json` (owner, 17/12/2026) |
+| Scanner to `check-hidden-unicode.sh` | Tampering: the developer weakens the shared check after approval | `.github/` is a boundary path for review; a missing script makes the scan error, which keeps the state pending | T2.2 test for a missing script | planned; owner agreed (17/12/2026) |
+| Owner terminal to `quarantine.sh` | Spoofing: something other than the owner clears | Refuses when `CLAUDECODE` is set; prints only state and ids | T2.7 test | planned; owner accepts that the `CLAUDECODE` check is a guard, not a hard barrier (17/12/2026) |
 
 ## OPEN QUESTIONS:
 
