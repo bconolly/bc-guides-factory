@@ -50,4 +50,4 @@
 | S8.1-T5 | done | 2 | base: 2bf04d0b182b181cbe06813315dede3bc56a894e, head: 4e1c1163f09c5cccfb1ddbc6089743bb90f177fb, code: PASS, sec: PASS, deferred: 2, closed: code-1@1f, code-2@1f, code-3@1f, sec-1@1f |
 | S8.1-T6 | done | 2 | base: dd9a3ddcf277cdd44f1b3914d7fdcedb6fec3721, head: 806dbc0c43c582f804876fa3472dc13137f3660e, code: PASS, sec: PASS, owner approved the .github/workflows change, 15/12/2026, deferred: 6, closed: code-1@1f, code-2@1f, code-3@2d, sec-1@2a, sec-2@2d, sec-3@2d, msg: "Approve (Recommended)" |
 | S8.2-T1 | done | 3 | base: 7d241c15e7c7dabb272fae40bd2e36ac81571e1b, head: ec6e73a577bb699995f5e7069cf35934e317b6c2, code: PASS, sec: PASS, deferred: 3, closed: code-1@3w, code-2@2f, code-3@2f, code-4@2f, sec-1@1d, sec-2@1d, sec-3@2d |
-| S8.2-T2 | building | 0 | base: bced4ab8f009cfeeb19bd6ac9e633871ddecb9f0 |
+| S8.2-T2 | done | 2 | base: bced4ab8f009cfeeb19bd6ac9e633871ddecb9f0, head: 0cb82356f79c7f4c5c0135419d8040f07a279c28, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2d, sec-1@2d, sec-2@2d |
