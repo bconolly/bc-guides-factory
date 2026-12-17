@@ -142,6 +142,8 @@ check_eval_root() {
 
 ROOT_HARNESS=("${ROOT_MIRROR_PATHS[@]}" docs/plan)
 WRITTEN=(docs/plan/plan.md docs/plan/architecture.md docs/plan/APPROVED)
+SANDBOX_GIT_DIRS=(NOTES_MERGE_WORKTREE glab-cli lfs remotes worktrees)
+SANDBOX_GIT_FILES=(config.worktree)
 
 no_link_parents() {
   local is_link="$1" rel part acc dir
@@ -198,6 +200,7 @@ build_scratch() {
   gitx -C "$stage" add -A
   gitx -C "$stage" -c user.name=replay -c user.email=replay@invalid -c commit.gpgsign=false commit -q -m "Scratch project for $task" \
     || refuse "cannot commit the scratch project"
+  (cd "$stage/.git" && mkdir -p -- "${SANDBOX_GIT_DIRS[@]}" && touch -- "${SANDBOX_GIT_FILES[@]}") || refuse "cannot make the sandbox's .git placeholders"
   mv "$stage" "$scratch" || refuse "cannot move the scratch project into place"
   echo "$scratch"
 }

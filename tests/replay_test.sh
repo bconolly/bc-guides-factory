@@ -813,12 +813,24 @@ printf '#!/bin/sh\necho called > "%s/real-called"\nexit 0\n' "$W" > "$W/real-bin
 real_fixtures() { ls "$ROOT/capabilities/benchmark/replay" | grep -E '^ET-[0-9]+$'; }
 real_dry_run() {
   local t="$1" sc
-  rm -f "$W/real-called"; rm -rf "$W/real-eval"
+  rm -f "$W/real-called"; rm -rf "$W/real-eval" "$W/real-report"
   sc=$(cd "$ROOT" && ARMATURE_EVAL_ROOT="$W/real-eval" bash -c 'source capabilities/benchmark/replay.sh; replay_prepare --task "$1" --arm before --run 1 --harness-ref "$2"' _ "$t" "$BASELINE" 2>"$W/real-prep.err" | tail -n 1) || { cat "$W/real-prep.err"; return 1; }
-  PATH="$W/real-bin:$PATH" bash "$REAL_RT/capabilities/autonomous/run.sh" --project "$sc" --slice "$t" --max-budget-usd 1 --max-turns 5 --timeout-secs 60 --report-dir "$W/real-report" >"$W/real-run.out" 2>&1
+  PATH="${2:-$W/real-bin}:$PATH" bash "$REAL_RT/capabilities/autonomous/run.sh" --project "$sc" --slice "$t" --max-budget-usd 1 --max-turns 5 --timeout-secs 60 --report-dir "$W/real-report" >"$W/real-run.out" 2>&1
   grep -h 'refused:' "$W/real-run.out"
   [ -f "$W/real-called" ]
 }
+real_outcome() { sed -n "s/^- Outcome: //p" "$W"/real-report/*/report.md; }
+fake_claude() {
+  local d="$W/$1" n; shift
+  mkdir -p "$d"
+  { printf '#!/bin/sh\necho called > "%s/real-called"\n' "$W"
+    for n in "$@"; do case "$n" in f:*) printf ': > ".git/%s"\n' "${n#f:}" ;; *) printf 'mkdir -p ".git/%s"\n' "$n" ;; esac; done
+    printf 'exit 0\n'; } > "$d/claude"; chmod +x "$d/claude"
+}
+fake_claude sbx-bin NOTES_MERGE_WORKTREE f:config.worktree glab-cli lfs/tmp remotes worktrees
+fake_claude odd-bin surprise
+sandbox_placeholders() { real_dry_run "$1" "$W/sbx-bin"; [ "$(real_outcome)" != GIT-TAMPERED ]; }
+odd_git_name() { real_dry_run "$1" "$W/odd-bin"; [ "$(real_outcome)" = GIT-TAMPERED ]; }
 real_plan_tasks() {
   local t="$1" sc="$W/real-eval/scratch/$1-before-1"
   bash -c 'eval "$(git -C "$1" show "$2:capabilities/autonomous/check.sh" | sed -n "/^plan_tasks() {/,/^}/p")"; proj="$3"; g() { git -C "$proj" "$@"; }; base=HEAD; slice="$4"; plan_tasks' _ "$ROOT" "$BASELINE" "$sc" "$t" | tr '\n' ' '
@@ -827,6 +839,8 @@ fixture_task_ids() { sed -n 's/^| \(T[0-9][0-9]*\) |.*/\1/p' "$ROOT/capabilities
 check "there is at least one real fixture" test -n "$(real_fixtures)"
 for t in $(real_fixtures); do
   check "$t: the staged project passes every runner gate and reaches the model call" real_dry_run "$t"
+  check "$t: the sandbox's placeholder entries in .git do not make the runner end GIT-TAMPERED" sandbox_placeholders "$t"
+  check "$t: any other new name in .git still ends GIT-TAMPERED" odd_git_name "$t"
   check "$t: the runner's check.sh finds exactly the fixture's task ids for --slice $t" test -n "$(fixture_task_ids "$t")" -a "$(real_plan_tasks "$t")" = "$(fixture_task_ids "$t")"
   check "$t: the marker hash matches the staged plan" test "$(sed -n 2p "$W/real-eval/scratch/$t-before-1/docs/plan/APPROVED")" = "$(git -C "$W/real-eval/scratch/$t-before-1" hash-object docs/plan/plan.md)"
   check "$t: the fixture folder still holds exactly its three files" test "$(ls "$ROOT/capabilities/benchmark/replay/$t" | tr '\n' ' ')" = "architecture.md plan.md task.env "
