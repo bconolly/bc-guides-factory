@@ -740,4 +740,17 @@ check "new-factory records each trait as yes, no or unknown and leaves the decis
 check "eval-set adds tasks only from real failures with owner approval and never edits a task to pass" has_all "$ES" 'Add a task only from something that really happened' 'Never from imagined failures' 'only after the owner approves it' 'Do not edit the task or its criteria to make it pass' 'A task with no evidence is `not run`'
 check "eval-tasks.md has a Tasks table and a Runs table" has_all "$T/docs/eval-tasks.md" '## Tasks' '## Runs'
 check "new-factory and eval-set are listed in CLAUDE.md and build-slice offers eval-set for a confirmed miss" sh -c "grep -qF '\`new-factory\`' '$T/CLAUDE.md' && grep -qF '\`eval-set\`' '$T/CLAUDE.md' && grep -qF 'offer to add it as a task with the \`eval-set\` skill' '$T/.claude/skills/build-slice/SKILL.md'"
+ARM=docs/plan/mockups/armature.css; DES=.claude/agents/designer.md; UXS=.claude/skills/ux/SKILL.md
+same_in_root_and_template() { local f; for f in "$@"; do cmp -s "$ROOT/$f" "$T/$f" || { echo "differs: $f"; return 1; }; done; }
+check "designer.md, ux/SKILL.md and armature.css are byte-identical in root and template" same_in_root_and_template "$DES" "$UXS" "$ARM"
+# Tokens named in a rules file (--name) must each be defined (--name:) in the stylesheet.
+named_tokens() { grep -oE -- '`--[a-z][a-z0-9-]*`' "$1" | tr -d '`' | sort -u; }
+undefined_tokens() { comm -23 <(named_tokens "$1") <(grep -oE -- '--[a-z][a-z0-9-]*:' "$2" | tr -d ':' | sort -u); }
+tokens_defined() { [ -s "$1" ] && [ -s "$2" ] && [ -n "$(named_tokens "$1")" ] && [ -z "$(undefined_tokens "$1" "$2")" ]; }
+check "every token designer.md names is defined in armature.css" tokens_defined "$T/$DES" "$T/$ARM"
+tokens_check_catches_missing() { local d; d=$(mktemp -d) || return 1; { cat "$T/$DES"; echo 'Use `--no-such-token`.'; } > "$d/d.md"; ! tokens_defined "$d/d.md" "$T/$ARM"; local rc=$?; rm -rf "$d"; return $rc; }
+check "the token check fails when designer.md names a token armature.css lacks" tokens_check_catches_missing
+check "designer.md says to copy armature.css into a <style> block and keeps the no-external rule" has_all "$T/$DES" 'docs/plan/mockups/armature.css' 'copy the file'"'"'s contents into a `<style>` block' 'do not link it' 'no external scripts, styles or fonts'
+check "ux step 3 points the designer at armature.css" sh -c "grep -E '^3\\. ' '$T/$UXS' | grep -qF 'docs/plan/mockups/armature.css'"
+check "armature.css passes the hidden-unicode lint" bash "$T/.github/scripts/check-hidden-unicode.sh" "$T/$ARM" "$ROOT/$ARM"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
