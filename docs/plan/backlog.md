@@ -14,3 +14,4 @@ Work the owner wants done later, not in the current slice. Each line has the dat
 - 11/12/2026, unhobbling review: trim the developer's fixed 15-field report (`template/.claude/agents/developer.md`) to the fields the main session acts on (task, changed files, red and green, needs owner approval, not done).
 - 11/12/2026, unhobbling architecture: measuring tasks from the owner's own projects (intake, fixture check, secret scan), dropped from S1 by the owner.
 - 15/12/2026, S8.1 architecture: make bash `clean` and `ask` (`install.sh:83`, `:691`) strip C1 controls and bidi overrides as PowerShell `StripCtl` does. Owner chose a later task.
+- 17/12/2026, belai-additions architecture (Q9): a template CI job that runs `run-tests.sh` for non-Rust stacks. Owner chose none for now.
