@@ -156,6 +156,7 @@ S8.1 dependencies: S8.1 starts after FIX-1 and FIX-2 are merged, because FIX-1 r
 | S9-T8 | S9 | AC-35 | `capabilities/benchmark/replay.sh`, `tests/replay_test.sh`, `docs/harness-changes.md` (if the guard asks) | 60 | The staged plan always ticks Plan approved and the marker hash matches it |
 | S9-T9 | S9 | AC-36 | `capabilities/benchmark/replay.sh`, `tests/replay_test.sh`, `docs/harness-changes.md` (if the guard asks) | 150 | Every fixture's staged plan passes the run.sh gates up to the model call |
 | S9-T10 | S9 | AC-37 | `capabilities/benchmark/replay.sh`, `tests/replay_test.sh`, `docs/harness-changes.md` (if the guard asks) | 150 | A fake claude that adds the sandbox's `.git` entries does not make the Baseline run end GIT-TAMPERED |
+| S9-T11 | S9 | AC-37 | `capabilities/benchmark/replay.sh`, `tests/replay_test.sh`, `docs/harness-changes.md` (if the guard asks) | 100 | The Baseline run does not end GIT-TAMPERED on the empty `.git/objects/info/alternates` the sandbox also adds (second real run, 17/12/2026) |
 | S9-T5 | S9 | AC-28 | `docs/eval-tasks.md` (owner-approved baseline run records) | 40 | n/a: a run, not code |
 
 ## Deferred acceptance criteria
