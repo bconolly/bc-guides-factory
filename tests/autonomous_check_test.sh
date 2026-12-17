@@ -225,5 +225,10 @@ check "a missing project is a usage error (exit 2)" bash -c "[ $r = 2 ]"
 check "an unknown argument is a usage error (exit 2)" bash -c "[ $r = 2 ]"
 check "the checker names no network tool" bash -c "! grep -qE '\\b(curl|wget|ssh|gh)\\b' '$CHK'"
 
+mk 90; printf '# Plan\n\n| Task id | Name | Slice | AC ids | Files |\n|---|---|---|---|---|\n| T1 | Alpha | S1 | AC-1 | a |\n| T9 | Gamma | S2 | AC-1 | c |\n' > "$P/docs/plan/plan.md"; git -C "$P" add -A; git -C "$P" commit -q -m plan3; BASE=$(git -C "$P" rev-parse HEAD); good; run --slice S1
+check "a Name column does not shift the slice column (S1 passes)" passed reviewed-head
+run --slice S2
+check "a Name column does not shift the slice column (S2's T9 has no row)" failed reviewed-head
+
 echo; echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

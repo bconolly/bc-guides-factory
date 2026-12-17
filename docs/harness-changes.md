@@ -49,3 +49,7 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 17/12 | NM-1 | NM-1 | template/.claude/skills/architecture/SKILL.md | changed | The owner summary of slices and tasks shows each as id and name. | n/a |
 | 17/12 | NM-1 | NM-1 | template/.claude/skills/build-slice/SKILL.md | changed | Messages to the owner name a task as id plus the name looked up in plan.md. progress.md stays keyed by id, so the progress hook is unaffected. | n/a |
 | 17/12 | NM-1 | NM-1 | template/.claude/skills/build-slice/decision-cards.md | changed | The decision card example shows the task name beside its id. | n/a |
+| 17/12 | NM-1 | NM-1 | capabilities/autonomous/check.sh | changed | plan_tasks finds the Task id and Slice columns from the plan table header instead of fixed positions, so the new Name column does not shift the slice column. Same result for tables without a Name column. | n/a |
+| 17/12 | NM-1 | NM-1 | tests/autonomous_check_test.sh | added | Two checks that a plan table with a Name column still picks the right slice's tasks. | n/a |
+| 17/12 | NM-1 | NM-1 | template/.claude/skills/plan-approval/check-owners.sh | changed | The AC ids column is found from the plan table header instead of fixed position 4, so the new Name column does not hide every task's AC ids and make every criterion look unowned. Same result for tables without a Name column. | n/a |
+| 17/12 | NM-1 | NM-1 | tests/hooks_test.sh | added | One check that check-owners reads the AC ids column by header, so a Name that mentions an AC id does not own it. | n/a |

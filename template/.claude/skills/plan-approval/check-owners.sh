@@ -25,9 +25,10 @@ result=$(awk '
     if (ok(id) && !(id in def)) { def[id] = 1; order[++n] = id }
   }
   sec == "tasks" && /^[ \t]*\|/ {
-    split($0, c, "|")
-    if (c[2] ~ /\(example\)/ || c[2] ~ /^[ \t]*:?-+:?[ \t]*$/ || tolower(c[2]) ~ /task id/) next
-    cell = c[4]
+    nc = split($0, c, "|")
+    if (tolower(c[2]) ~ /task id/) { acol = 4; for (i = 2; i < nc; i++) if (tolower(c[i]) ~ /^[ \t]*ac ids[ \t]*$/) acol = i; next }
+    if (c[2] ~ /\(example\)/ || c[2] ~ /^[ \t]*:?-+:?[ \t]*$/) next
+    cell = c[acol ? acol : 4]
     while (match(cell, /AC-[0-9]+/)) {
       id = substr(cell, RSTART, RLENGTH); cell = substr(cell, RSTART + RLENGTH)
       if (ok(id)) owned[id] = 1
