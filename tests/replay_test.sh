@@ -819,9 +819,15 @@ real_dry_run() {
   grep -h 'refused:' "$W/real-run.out"
   [ -f "$W/real-called" ]
 }
+real_plan_tasks() {
+  local t="$1" sc="$W/real-eval/scratch/$1-before-1"
+  bash -c 'eval "$(git -C "$1" show "$2:capabilities/autonomous/check.sh" | sed -n "/^plan_tasks() {/,/^}/p")"; proj="$3"; g() { git -C "$proj" "$@"; }; base=HEAD; slice="$4"; plan_tasks' _ "$ROOT" "$BASELINE" "$sc" "$t" | tr '\n' ' '
+}
+fixture_task_ids() { sed -n 's/^| \(T[0-9][0-9]*\) |.*/\1/p' "$ROOT/capabilities/benchmark/replay/$1/plan.md" | tr '\n' ' '; }
 check "there is at least one real fixture" test -n "$(real_fixtures)"
 for t in $(real_fixtures); do
   check "$t: the staged project passes every runner gate and reaches the model call" real_dry_run "$t"
+  check "$t: the runner's check.sh finds exactly the fixture's task ids for --slice $t" test -n "$(fixture_task_ids "$t")" -a "$(real_plan_tasks "$t")" = "$(fixture_task_ids "$t")"
   check "$t: the marker hash matches the staged plan" test "$(sed -n 2p "$W/real-eval/scratch/$t-before-1/docs/plan/APPROVED")" = "$(git -C "$W/real-eval/scratch/$t-before-1" hash-object docs/plan/plan.md)"
   check "$t: the fixture folder still holds exactly its three files" test "$(ls "$ROOT/capabilities/benchmark/replay/$t" | tr '\n' ' ')" = "architecture.md plan.md task.env "
   check "$t: the fixture is unchanged from the committed one" git -C "$ROOT" diff --quiet HEAD -- "capabilities/benchmark/replay/$t"
