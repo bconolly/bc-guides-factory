@@ -15,7 +15,20 @@ S2 starts with a spike (T2.1), because the PostToolUse half rests on hook behavi
 
 ## Decisions
 
-None yet. The owner's answers to the OPEN QUESTIONS at the end are recorded here, with where each lands.
+Answered by the owner on 17/12/2026.
+
+| Q | Answer | Where it lands |
+|---|---|---|
+| 1 Catch rate | 100% on known-shape fixtures; report only, with every miss listed, on paraphrased, non-English and encoded ones | AC-B3, T2.3 |
+| 2 False blocks | Zero on ordinary docs and data; articles about prompt injection reported separately and allowed to block | AC-B3, T2.3 |
+| 3 Test command source | `CLAUDE.md` `## Project` only; no config file | AC-B4, T1.1, T1.3 |
+| 4 No PostToolUse result access | Decide after the T2.1 spike (reader-only if hooks can tell which agent called, else deny by default with an owner allowlist) | T2.6. Still open until the spike |
+| 5 Quarantine state | Outside the project if sandboxed Bash cannot write there, else under `.git/` | T2.4 |
+| 6 Windows CI for the hook suites | No. T2.9 is dropped; the docs state "not run on Windows" for the hook suites, as today | T2.9, CI and deploy, Cost estimate |
+| 7 Build order | After the live plan's S2 lands, reusing `progress-rules.awk` | Dependencies |
+| 8 Untrusted scope | Web fetch, web search, MCP and paths outside the project, plus Bash output of `curl`, `wget` and `gh` | AC-B1, T2.4, T2.5 |
+| 9 Template CI job for non-Rust stacks | None; recorded in `docs/plan/backlog.md` | Backlog |
+| 10 Reuse note in `intent-sre.md` | Yes; added | `docs/plan/intent-sre.md` |
 
 ## Acceptance criteria used here
 
@@ -229,7 +242,7 @@ Checked at the end of S1: AC-B4 (T1.1, T1.3), AC-B5 (T1.2 to T1.5), AC-B6 for th
 | T2.6 | `injection-post.sh`, per T2.1's answer (Q4): with result access, scan and move the state; without it, the alternative the owner chose in Q4. | `template/.claude/hooks/injection-post.sh`, `template/.claude/settings.json`, `tests/injection_test.sh`, `docs/harness-changes.md` | 250 | AC-B1, AC-B3 | For generated results: CLEAN moves one pending step back, SUSPECT always ends `quarantined`, a scan error never changes the state |
 | T2.7 | `quarantine.sh`; `docs/injection-defence.md` (what is covered, mitigation not guarantee, each limit from this file, how to clear); README and `docs/installer.md` link to it. | `template/.claude/hooks/quarantine.sh`, `docs/injection-defence.md`, `README.md`, `docs/installer.md`, `tests/injection_test.sh` | 200 | AC-B2, AC-B8 | `clear` refuses whenever `CLAUDECODE` is set; `status` prints only state, count and rule ids |
 | T2.8 | Delivery, both installers: fresh install and upgrade carry the injection hooks; the missing-hook warning from T1.6 and T1.7 covers them with no new code (it reads the template file). | `tests/install_test.sh`, `tests/install.tests.ps1` | 150 | AC-B6 | n/a: end-to-end checks |
-| T2.9 | Windows CI job that runs `bash tests/injection_test.sh` and `bash tests/test_runner_test.sh` in Git Bash, only if Q6 is yes. | `.github/workflows/installer-windows-pr.yml`, `tests/ci_test.sh` | 80 | AC-B6 | n/a: CI config |
+| T2.9 | DROPPED by the owner (Q6, 17/12/2026). Was: Windows CI job that runs `bash tests/injection_test.sh` and `bash tests/test_runner_test.sh` in Git Bash, only if Q6 were yes. | `.github/workflows/installer-windows-pr.yml`, `tests/ci_test.sh` | 80 | AC-B6 | n/a: CI config |
 | T2.10 | Owner session check after merge: upgrade the root copy; one real session doing a normal task with a benign WebFetch (not blocked) and a fetch of a canary page (quarantined, then cleared). The `injection_test.sh` report pasted beside it. Rows in `docs/evals.md`. | `docs/evals.md` | 40 | AC-B3, AC-B6, AC-B7 | n/a: records |
 
 Checked at the end of S2: AC-B1 (T2.2, T2.4 to T2.6), AC-B2 (T2.4, T2.5, T2.7), AC-B3 (T2.3, T2.10), AC-B6 for the defence (T2.8, T2.9, T2.10), AC-B7 (T2.10 with the full suite), AC-B8 (T2.7).
@@ -262,7 +275,7 @@ Dependencies: S1 needs nothing from S2. T2.1 before T2.2 to T2.6. T2.2 before T2
 
 ## CI and deploy
 
-- CI: `.github/workflows/test.yml` keeps running `bash tests/run-all.sh`. New suites `test_runner` and `injection` join `tests/run-all.sh`. No CI job calls a model or fetches a web page; fixtures are local files. Windows: `install.tests.ps1` changes run through the existing triggers (`docs/installer.md:29`); the hook suites run there only if Q6 adds T2.9.
+- CI: `.github/workflows/test.yml` keeps running `bash tests/run-all.sh`. New suites `test_runner` and `injection` join `tests/run-all.sh`. No CI job calls a model or fetches a web page; fixtures are local files. Windows: `install.tests.ps1` changes run through the existing triggers (`docs/installer.md:29`); the hook suites are not run on Windows (Q6, owner: no).
 - Template CI: `template/.github/workflows/ci.yml` ships only for Rust and already judges `cargo nextest` by its exit code. A CI job running `run-tests.sh` for other stacks is Q9.
 - Deploy: none. Reaches projects through `install.sh --upgrade` and `install.ps1 -Upgrade`, and this repo through the owner's upgrade runs (T1.8, T2.10).
 
@@ -275,7 +288,7 @@ Dependencies: S1 needs nothing from S2. T2.1 before T2.2 to T2.6. T2.2 before T2
 | Time the runner adds per test run | unknown, beyond one `git diff` and one appended line | not measured |
 | T2.1 spike session | unknown, within a cap the owner sets | owner |
 | Building S1 and S2 | unknown | not measured. For scale only: a three-task slice cost A$9.58 (US$6.30) on 27/11/2026, `docs/evals.md:93` |
-| GitHub Actions minutes, T2.9 included | unknown | not checked |
+| GitHub Actions minutes (no new Windows job, Q6) | unknown | not checked |
 
 ## STRIDE for the new trust boundaries
 
@@ -298,13 +311,4 @@ These rows belong to this set. They are not in `docs/plan/security.md` until the
 
 ## OPEN QUESTIONS:
 
-1. Catch-rate threshold for the attack fixture set (AC-B3). Options: (a) report only, no threshold; (b) one threshold over the whole set, for example 80%; (c) 100% on the "known shape" fixtures (each rule has at least one), report only on the paraphrased, non-English and encoded fixtures, with every miss listed. Recommendation: (c). A figure over fixtures we write ourselves measures our own rules, so a high number there says little; the hard subset is better shown as a list than gated by a number.
-2. False-block threshold for the benign set (AC-B3, measure 3). Options: (a) zero false blocks on the benign fixture set; (b) a rate, for example at most 5%; (c) zero on ordinary docs and data, with articles about prompt injection reported separately and allowed to block. Recommendation: (c). A false block costs an owner `clear`; articles about injection quote payloads and will match, and pretending otherwise would weaken the rules.
-3. Source of the test command (AC-B4). Options: (a) `CLAUDE.md` `## Project` only; (b) a config file such as `.armature/test-command` overrides `CLAUDE.md`; (c) config file only. Recommendation: (a). Both installers already write and protect that line, Edit and Write on it are refused, and one source is easier to review. A config file would need its own gate entry and a second parser.
-4. If T2.1 shows a PostToolUse hook cannot read tool results. Options: (a) keep the design; every untrusted call leaves `pending` until the owner clears it (safe, but blocks often); (b) deny WebFetch, WebSearch and MCP tools by default, with an owner-kept allowlist of domains and servers; (c) allow untrusted tools only inside the read-only `reader` subagent, if T2.1 shows hooks can tell which agent called. Recommendation: decide after T2.1; if (c) is possible, (c), else (b).
-5. Where the quarantine state lives. Options: (a) under `.git/` in the project; (b) outside the project, for example `${XDG_STATE_HOME:-$HOME/.local/state}/armature/<hash of project path>`; (c) in `docs/plan/`, protected by the plan gate. Recommendation: (b) if T2.1 shows sandboxed Bash cannot write there and hooks can, else (a). (c) is refused to Edit and Write but not to Bash.
-6. Run the hook suites on Windows CI in Git Bash (T2.9). Options: yes, or no and state "not run on Windows" as today. Recommendation: yes. The hooks are only argued to work on Windows today (`docs/plan-gate.md:15`), and the intent says both platforms. GitHub Actions minutes for it are unknown.
-7. Build order against the live plan. Options: (a) build this set after the live plan's S2 lands, reusing `progress-rules.awk`; (b) build it now, then have live T2.3 absorb `test-claim-check.sh` row parsing. Recommendation: (a). It avoids two awk parsers for the same rows; this set is parked anyway.
-8. Scope of untrusted content beyond the listed tools. Options: (a) only WebFetch, WebSearch, MCP and paths outside the project; (b) also Bash output of `curl`, `wget` and `gh`; (c) also ignored folders inside the project such as `node_modules/`, `vendor/` and `target/`. Recommendation: (a) plus (b). `github.com` is on the sandbox allowlist, so issue and pull request text fetched with `gh` is a real path in; (c) would block ordinary dependency reading too often.
-9. A template CI job that runs `run-tests.sh` for non-Rust stacks. Options: (a) none, CI stays as today; (b) a new `.github/workflows/tests.yml`, added by upgrade as a new file. Recommendation: (a) for this set. Rust projects already have it, and CI is outside both must-haves; note it in `docs/plan/backlog.md`.
-10. Add a short "reuses run-tests.sh and the untrusted-source list" note to the parked `docs/plan/intent-sre.md`. Options: yes, now; or leave it to sre's own architecture step. Recommendation: leave it; this file already says it, and the owner confirmed that intent as written.
+4. Q4 stays open until the T2.1 spike shows whether a PostToolUse hook can read tool results. All other questions are answered in Decisions.

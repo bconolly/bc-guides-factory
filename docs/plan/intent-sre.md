@@ -39,3 +39,6 @@ What I intend to do is add an opt-in sre capability to Armature that runs a cont
 - Monitoring coverage: the share of user flows in the acceptance criteria with a signal, an SLO and an alert, rising over runs.
 - Change verdicts: each merged change gets a verdict on the next run (helped, hurt, no observed effect or confounded).
 - Failures become evals: each production failure or reviewer miss the loop finds ends as an approved eval task or a recorded decision not to add one.
+
+## Reuse from the parked belai-additions set
+If `docs/plan/architecture-belai-additions.md` is built first, `sre` reuses its `run-tests.sh` for "fails before, passes after" verdicts and adds its log, trace and GitHub issue reads to the untrusted-source list. Added 17/12/2026 at the owner's request.
