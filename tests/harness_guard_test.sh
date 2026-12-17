@@ -154,7 +154,7 @@ check "harness-changes.md has the table header" grep -qxF '| Date | Slice | Task
 seed_unguarded() {
   local tests=$1 gates=$2 f p; shift 2
   for p in "$@"; do [ "$p" = tests/_seed.sh ] && return 0; done
-  for f in $(grep -v '^#' "$gates" | cut -f1 | sort -u); do grep -qE '^[[:space:]]*(\.|source)[[:space:]].*_seed\.sh' "$tests/$f" && printf '%s\n' "$f"; done
+  for f in $(grep -v '^#' "$gates" | cut -f1 | sort -u); do [ "$f" != "${0##*/}" ] && grep -q '_seed\.sh' "$tests/$f" && printf '%s\n' "$f"; done
   return 0
 }
 check "tests/_lib.sh defines a check() that counts a failure and a pass" lib_check_ok "$ROOT/tests/_lib.sh"
@@ -176,6 +176,8 @@ printf 's_test.sh\tc1\no_test.sh\tc2\n' > "$TMP/sd/gates.txt"
 check "seed_unguarded names a gate suite that sources _seed.sh when it is not in the paths" test "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates.txt" tests/_lib.sh)" = s_test.sh
 check "seed_unguarded is silent once tests/_seed.sh is in the paths" test -z "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates.txt" tests/_lib.sh tests/_seed.sh)"
 printf 'o_test.sh\tc2\n' > "$TMP/sd/gates2.txt"
+printf 'S=tests/_seed.sh; [ -f "$S" ] && . "$S"\n' > "$TMP/sd/v_test.sh"; printf 'v_test.sh\tc3\n' > "$TMP/sd/gates3.txt"
+check "seed_unguarded names a gate suite that sources _seed.sh through a variable or after &&" test "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates3.txt" tests/_lib.sh)" = v_test.sh
 check "seed_unguarded ignores a suite that is not a gate suite" test -z "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates2.txt" tests/_lib.sh)"
 
 mkdir -p "$TMP/t"; printf 'check "kept one" true\n' > "$TMP/t/a_test.sh"

@@ -192,8 +192,9 @@ pw_refused "continue-on-error on the job" '' '    continue-on-error: true
 pw_refused "a blank line before a paths filter" '
     paths: [install.ps1]
 ' '' ''
-pw_refused "a comment line before a paths filter" "$(printf '    \043 why\n    paths: [install.ps1]\n')" '' ''
-pw_accepted "a four-space comment and no filter" "$(printf '    \043 note\n')" '' ''
+pw_refused "a comment line before a paths filter" $'    \043 why\n    paths: [install.ps1]\n' '' ''
+pw_refused "a shallow comment line before a paths filter" $'  \043 why\n    paths: [install.ps1]\n' '' ''
+pw_accepted "a four-space comment and no filter" $'    \043 note\n' '' ''
 pw_refused "a job-level needs: on another job" '' '    needs: windows
 ' ''
 pw_refused "a second run step" '' '' '' '' '      - run: echo hi

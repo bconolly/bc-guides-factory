@@ -43,9 +43,9 @@ check "a doubled single quote is read as one apostrophe" same_names "$T/e1" "$T/
 printf 'check "rust-only: say \\"x\\" a"\n' > "$T/f1"; printf "Check 'rust-only: say \"x\" a'\n" > "$T/f2"
 check "an escaped double quote matches a plain one" same_names "$T/f1" "$T/f2"
 
-no_literal_seed() { ! grep -qE '(System\.)?Random\]?(::new)?[ (]+[0-9]|Random.*-ArgumentList[ ]+[0-9]' "$1"; }
+no_literal_seed() { ! grep -qiE '(System\.)?Random\]?(::new)?[ (]+[0-9]|Random.*-ArgumentList[ ]+[0-9]' "$1"; }
 check "no PowerShell seeded loop uses a literal System.Random seed" no_literal_seed "$ROOT/tests/install.tests.ps1"
-for lit in 'New-Object System.Random 5' '$r = [System.Random]::new(5)' '$r = [Random]::new(5)' 'New-Object Random 5' 'New-Object -TypeName Random -ArgumentList 5' 'New-Object -TypeName System.Random -ArgumentList 5'; do
+for lit in 'New-Object System.Random 5' '$r = [System.Random]::new(5)' '$r = [Random]::new(5)' 'New-Object Random 5' '$r = [random]::New(5)' 'New-Object random 5' 'new-object system.random 5' 'New-Object -TypeName Random -ArgumentList 5' 'New-Object -TypeName System.Random -ArgumentList 5'; do
   printf '%s\n' "$lit" > "$T/lit"
   check "a literal seed is caught: $lit" not no_literal_seed "$T/lit"
 done
