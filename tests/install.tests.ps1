@@ -858,6 +858,29 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     elseif ($r.Threw -or ($r.All -match 'could not read the git status')) { $bad++ }
   }
   Check "git: property: an upgrade is refused exactly when a .git sits at or above the target and git cannot use it (15 seeded cases, depth 0 to 4, $nref refused)" (($bad -eq 0) -and ($nref -gt 0) -and ($nref -lt 15))
+  $nl = "`n"; $dang = '/nonexistent-dangling-target'
+  if ($canLink) {
+    $t = Join-Path (NewDir) 'pkg'; New-Item -ItemType Directory $t | Out-Null; BaseInstall $t; New-Item -ItemType SymbolicLink -Path "$t/.git" -Target $dang | Out-Null; $r = UpC $t
+    Check 'git: a dangling .git symlink at the target is refused and the message names it' ($r.Threw -and ($r.Err -match 'could not read the git status') -and $r.Err.Contains("it has a .git at $t/.git but"))
+  }
+  $r0 = NewDir; $p = Join-Path $r0 "par$nl"; New-Item -ItemType Directory "$p/pkg", "$p/.git" | Out-Null; BaseInstall "$p/pkg"; $r = UpC "$p/pkg"
+  Check 'git: a parent folder whose name ends in a newline and holds a broken .git is refused' ($r.Threw -and $r.Err.Contains("it has a .git at $(Join-Path $r0 'par')/.git but"))
+  if ($canLink) {
+    $r0 = (Get-Item -LiteralPath (NewDir)).FullName; New-Item -ItemType Directory "$r0/real/pkg", "$r0/real/.git" | Out-Null; BaseInstall "$r0/real/pkg"; New-Item -ItemType SymbolicLink -Path "$r0/link" -Target "$r0/real" | Out-Null
+    $r = UpC "$r0/link/pkg"; $phys = (Get-Item -LiteralPath "$r0/real").ResolveLinkTarget($true); if (-not $phys) { $phys = Get-Item -LiteralPath "$r0/real" }
+    Check 'git: a broken .git above the physical target but not above its symlinked path is refused' ($r.Threw -and $r.Err.Contains("it has a .git at $($phys.FullName)/.git but"))
+  }
+  $rngN = SeedRng 20260219; $bad = 0; $nref = 0; $kinds = if ($canLink) { 3 } else { 2 }
+  for ($n = 0; $n -lt 20; $n++) {
+    $depth = $rngN.Next(5); $lvl = $rngN.Next($depth + 2); $nlv = $rngN.Next($depth + 1); $kind = $rngN.Next($kinds); $t = NewDir; $dirs = @($t)
+    for ($i = 0; $i -lt $depth; $i++) { $t = Join-Path $t $(if ($i -eq $nlv) { "l$i$nl" } else { "l$i" }); $dirs += $t }
+    New-Item -ItemType Directory -Force $t | Out-Null; BaseInstall $t
+    if ($lvl -le $depth) { switch ($kind) { 0 { Put "$($dirs[$lvl])/.git" "garbage`n" } 1 { New-Item -ItemType Directory "$($dirs[$lvl])/.git" | Out-Null } default { New-Item -ItemType SymbolicLink -Path "$($dirs[$lvl])/.git" -Target $dang | Out-Null } } }
+    $r = UpC $t
+    if ($lvl -le $depth) { $nref++; if (-not ($r.Threw -and ($r.Err -match 'could not read the git status'))) { $bad++ } }
+    elseif ($r.Threw -or ($r.All -match 'could not read the git status')) { $bad++ }
+  }
+  Check "git: property: a dangling .git symlink or a newline-ending parent name at any level is refused exactly when a .git sits at or above the target (20 seeded cases, depth 0 to 4, $nref refused)" (($bad -eq 0) -and ($nref -gt 0) -and ($nref -lt 20))
   $d = OldRepo; G $d @('rm', '-q', '--cached', '.claude/agents/developer.md') | Out-Null; Cm $d 'untrack'; Put "$d/.claude/agents/developer.md" "stale`n"; $r = UpC $d; $b = BackupOf $d
   Check 'git: an untracked harness file does not block, it is backed up and replaced' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'stale'))
   $d = OldRepo; Put "$d/.claude/agents/developer.md" "stale`n"; Cm $d 'stale'; Put (ExcludeOf $d) "git ignore me`n"

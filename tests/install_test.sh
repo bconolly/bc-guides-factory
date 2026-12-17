@@ -638,6 +638,26 @@ for ((n=0;n<15;n++)); do
   else { [ $rc -eq 0 ] && ! printf '%s' "$out" | grep -qi 'could not read the git status'; } || bad=$((bad+1)); fi
 done
 check "git: property: an upgrade is refused exactly when a .git sits at or above the target and git cannot use it (15 seeded cases, depth 0 to 4, $nref refused)" "[ $bad -eq 0 ] && [ $nref -gt 0 ] && [ $nref -lt 15 ]"
+t="$(new)/pkg"; mkdir -p "$t"; base_install "$t"; ln -s /nonexistent-dangling-target "$t/.git"
+out=$(upc "$t"); rc=$?
+check "git: a dangling .git symlink at the target is refused and the message names it" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && printf '%s' \"\$out\" | grep -qF \"it has a .git at $t/.git but\""
+r="$(new)"; p="$r/par"$'\n'; mkdir -p "$p/pkg" "$p/.git"; base_install "$p/pkg"
+out=$(upc "$p/pkg"); rc=$?
+check "git: a parent folder whose name ends in a newline and holds a broken .git is refused" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF \"it has a .git at $r/par/.git but\""
+r="$(new)"; mkdir -p "$r/real/pkg" "$r/real/.git"; base_install "$r/real/pkg"; ln -s real "$r/link"
+out=$(upc "$r/link/pkg"); rc=$?
+check "git: a broken .git above the physical target but not above its symlinked path is refused" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF \"it has a .git at $(cd -P "$r/real" && pwd)/.git but\""
+seed_rng 20260219; bad=0; nref=0
+for ((n=0;n<20;n++)); do
+  depth=$((RANDOM % 5)); lvl=$((RANDOM % (depth + 2))); nl=$((RANDOM % (depth + 1))); kind=$((RANDOM % 3)); t=$(new); dirs=("$t")
+  for ((i=0;i<depth;i++)); do if [ $i = $nl ]; then t="$t/l$i"$'\n'; else t="$t/l$i"; fi; dirs+=("$t"); done
+  mkdir -p "$t"; base_install "$t"
+  if [ $lvl -le $depth ]; then case $kind in 0) ln -s /nonexistent-dangling-target "${dirs[lvl]}/.git" ;; 1) echo garbage > "${dirs[lvl]}/.git" ;; *) mkdir "${dirs[lvl]}/.git" ;; esac; fi
+  out=$(upc "$t"); rc=$?
+  if [ $lvl -le $depth ]; then nref=$((nref+1)); { [ $rc -eq 1 ] && printf '%s' "$out" | grep -qi 'could not read the git status'; } || bad=$((bad+1))
+  else { [ $rc -eq 0 ] && ! printf '%s' "$out" | grep -qi 'could not read the git status'; } || bad=$((bad+1)); fi
+done
+check "git: property: a dangling .git symlink or a newline-ending parent name at any level is refused exactly when a .git sits at or above the target (20 seeded cases, depth 0 to 4, $nref refused)" "[ $bad -eq 0 ] && [ $nref -gt 0 ] && [ $nref -lt 20 ]"
 d=$(old_repo); git -C "$d" rm -q --cached .claude/agents/developer.md; git -C "$d" commit -qm untrack; echo stale > "$d/.claude/agents/developer.md"
 out=$(upc "$d"); rc=$?; b=$(backup_of "$d")
 check "git: an untracked harness file does not block, it is backed up and replaced" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ \"\$(cat $b/.claude/agents/developer.md)\" = stale ]"

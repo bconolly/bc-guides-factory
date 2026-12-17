@@ -55,11 +55,27 @@ function Test-InWorkTree {
   $rp = Invoke-Git @('rev-parse', '--is-inside-work-tree')
   ($script:gitExit -eq 0) -and ("$rp".Trim() -eq 'true')
 }
+function Get-PhysicalPath([string]$path) {
+  if ($onWindows) { return $path }
+  $todo = [System.Collections.Generic.List[string]]::new(); $todo.AddRange($path.Split('/')); $cur = ''; $hops = 0
+  while ($todo.Count -gt 0) {
+    $c = $todo[0]; $todo.RemoveAt(0)
+    if (($c -eq '') -or ($c -eq '.')) { continue }
+    if ($c -eq '..') { if ($cur) { $cur = $cur.Substring(0, $cur.LastIndexOf('/')) }; continue }
+    $next = "$cur/$c"; $lt = ([IO.DirectoryInfo]::new($next)).LinkTarget
+    if (-not $lt) { $cur = $next; continue }
+    if (++$hops -gt 40) { return $path }
+    if ($lt.StartsWith('/', $ord)) { $cur = '' }
+    $todo.InsertRange(0, [string[]]$lt.Split('/'))
+  }
+  if ($cur) { $cur } else { '/' }
+}
 function Test-GitRefused {
   if (Test-InWorkTree) { return $false }
-  $p = $Target
+  $p = Get-PhysicalPath $Target
   while ($true) {
-    if (Exists (Join-Path $p '.git')) { $script:gitRefusedAt = Join-Path $p '.git'; return $true }
+    $g = Join-Path $p '.git'
+    if ((Exists $g) -or (IsLink $g)) { $script:gitRefusedAt = $g; return $true }
     $up = Split-Path -Parent $p
     if ((-not $up) -or ($up -ceq $p)) { return $false }
     $p = $up

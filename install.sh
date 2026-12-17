@@ -114,7 +114,7 @@ in_work_tree() { [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; 
 git_refused() {
   local p="$TARGET"
   ! in_work_tree || return 1
-  while :; do [ ! -e "$p/.git" ] || { REFUSED_GIT="$p/.git"; return 0; }; [ "$p" != / ] || return 1; p="$(dirname "$p")"; done
+  while :; do { [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ]; } || { REFUSED_GIT="$p/.git"; return 0; }; [ "$p" != / ] || return 1; p="${p%/*}"; p="${p:-/}"; done
 }
 # Sets TC_OUT to the git status lines for the paths, minus untracked ones. Returns 2, with git's own message in TC_OUT, when git cannot answer.
 tracked_changes() {
