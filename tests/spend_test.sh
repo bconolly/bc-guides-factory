@@ -96,6 +96,8 @@ check "the gate refuses a rate outside the range" rc_is 2 gate before 0.5 0.5 3 
 check "spend_share divides the total by the arms" bash -c 'source "$1"; [ "$(spend_share 50 2)" = 25 ]' _ "$SPENDLIB"
 check "the run id and number patterns are single constants" bash -c 'source "$1"; [[ a1.b =~ $SPEND_RUN_ID_RE ]] && ! [[ "a b" =~ $SPEND_RUN_ID_RE ]] && [[ 1.5 =~ $SPEND_NUM_RE ]] && ! [[ 1x =~ $SPEND_NUM_RE ]]' _ "$SPENDLIB"
 check "set_costs leaves a private file" bash -c 'source "$1"; L="$2"; spend_init "$L"; spend_start "$L" r1 before 2 1 1.5 && spend_record "$L" r1 before 1 1 && [ "$(stat -c %a "$L")" = 600 ] && [ -z "$(ls "$2".* 2>/dev/null)" ]' _ "$SPENDLIB" "$W/i4.tsv"
+check "spend_swap refuses a directory at the target and removes the temp file" bash -c 'source "$1"; mkdir "$2/tgt"; : > "$2/tmpf"; spend_swap "$2/tmpf" "$2/tgt"; rc=$?; [ "$rc" = 2 ] && [ ! -e "$2/tmpf" ] && [ -z "$(ls -A "$2/tgt")" ]' _ "$SPENDLIB" "$W"
+check "spend_swap replaces a regular file" bash -c 'source "$1"; echo a > "$2/s1"; echo b > "$2/s2"; spend_swap "$2/s1" "$2/s2" && [ "$(cat "$2/s2")" = a ] && [ ! -e "$2/s1" ]' _ "$SPENDLIB" "$W"
 check "the lock is taken once and released" bash -c 'source "$1"; spend_lock "$2" && ! spend_lock "$2" 2>/dev/null && spend_unlock "$2" && spend_lock "$2"' _ "$ROOT/capabilities/_lib/spend.sh" "$W/led.tsv"
 
 check "replay.sh plan prints the allowance" rc_is 0 bash "$REPLAY" plan --aud-per-usd 1.5 --runs-planned 6

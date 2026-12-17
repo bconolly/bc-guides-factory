@@ -45,6 +45,7 @@ S8.1 criteria. Each holds with no check deleted, skipped or weakened, every exis
 - AC-30: `git_refused` and `Test-GitRefused` refuse a dangling `.git` symlink and a parent folder whose name ends in a newline, and PowerShell walks the same physical parent chain as bash. The refusal message names the `.git` path found, cleaned. Each case has a check in both suites with the same name.
 - AC-31: The `-NonInteractive` check reaches the `Read-Host` throw or states which branch it reaches; the PowerShell suite fails when not on Windows and a removal or commit check prints a skip line; the ESC part of the path-cleaning check is named in STRIDE row 36 as off-Windows only; the root `.github/scripts/check-commit-size.sh` reads `template/.github/scripts/lock-files.txt` instead of its own list; `paths_unrecorded` asks for a reasoned row per task for `lock-files.txt`, or the owner accepts the current rule.
 - AC-32: The `pwsh` job timeout is cut to fit its measured run (2m21s on the first run) and the Windows job timeout to fit its measured run (about 17 minutes against 30); `tests/ci_test.sh` checks the new limits. The owner makes `pwsh` a required status check in GitHub branch protection (not in the repository); the task states this and records the owner's answer.
+- AC-33: Two mined commits (`009968f6`, `8f43490f`) become eval tasks ET-4 and ET-7: each has a `docs/eval-tasks.md` row (input, criteria, check, source, status) and a fixture `capabilities/benchmark/replay/ET-n/` (`task.env`, `plan.md`, `architecture.md`) whose check fails at BASE and passes at HEAD, and each is approved by the owner with a quote of its commit subject. The other two chosen commits (`1c2e154b`, `267d977d`) are dropped: they fix a helper inside `tests/harness_guard_test.sh`, so the grader's HEAD test overlay already passes at BASE. After the rows land, `split.sh` puts at least one task in each of train, validation and test. Owner chose two tasks on 16/12/2026 (card answer "Accept two, review (Recommended)").
 
 ## Architecture
 
@@ -146,6 +147,7 @@ S8.1 dependencies: S8.1 starts after FIX-1 and FIX-2 are merged, because FIX-1 r
 | S9-T2 | S9 | AC-25 | `capabilities/benchmark/split.sh`, `tests/split_test.sh`, `tests/run-all.sh` | 150 | Sets disjoint and covering; adding a task never moves an existing one |
 | S9-T3 | S9 | AC-26 | `capabilities/benchmark/hillclimb-state.sh`, `tests/hillclimb_state_test.sh`, `tests/run-all.sh` | 300 | Headline independent of row order; missing cost counts at the cap |
 | S9-T4 | S9 | AC-27 | `capabilities/benchmark/HILLCLIMB.md`, `capabilities/benchmark/README.md` | 120 | n/a: prose |
+| S9-T6 | S9 | AC-33 | `docs/eval-tasks.md`, `capabilities/benchmark/replay/ET-4/`, `ET-7/` | 100 | n/a: fixtures and rows |
 | S9-T5 | S9 | AC-28 | `docs/eval-tasks.md` (owner-approved baseline run records) | 40 | n/a: a run, not code |
 
 ## Deferred acceptance criteria
