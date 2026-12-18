@@ -785,7 +785,7 @@ limit=400
 weight() {
   # CI excludes the skill by its path from the repo top, so only when the target is the repo root.
   [ -n "$prefix" ] || case "$1" in .claude/skills/security-audit/*) echo 0; return ;; esac
-  sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' "$SRC/.github/scripts/lock-files.txt" | grep -qxF -- "${1##*/}" && { echo 0; return; }
+  sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' -e '/[]*?:\/[]/d' "$SRC/.github/scripts/lock-files.txt" | grep -qxF -- "${1##*/}" && { echo 0; return; }
   # A file already in HEAD (an upgrade changed it) counts its added and deleted lines, as CI does. Binary files print "-" and count 0.
   if in_head "$1"; then
     g diff --numstat HEAD -- ":(literal)$1" | awk '$1 ~ /^[0-9]+$/ { s += $1 } $2 ~ /^[0-9]+$/ { s += $2 } END { print s + 0 }'; return

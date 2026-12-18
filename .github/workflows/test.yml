@@ -23,6 +23,20 @@ jobs:
         run: bash capabilities/active-security/project/.github/active-security/setup-ci.sh sandbox
       - run: bash tests/harness_guard_test.sh
       - run: bash tests/run-all.sh
+  commit-size:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: No commit over 400 changed lines, lock files excluded
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/check-commit-size.sh "$BASE_SHA" "$HEAD_SHA"
   active-security-e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

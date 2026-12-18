@@ -19,6 +19,7 @@ excludes=(':(top,exclude).claude/skills/security-audit')
 while IFS= read -r name || [ -n "$name" ]; do
   name=${name#"${name%%[![:space:]]*}"}; name=${name%"${name##*[![:space:]]}"}
   case "$name" in ''|'#'*) continue ;; esac
+  case "$name" in *[*?\[\]:/]*) echo "Refusing $locks entry '$name': a lock file entry is a plain file name, with none of * ? [ ] : /" >&2; exit 2 ;; esac
   excludes+=(":(exclude)$name" ":(exclude)*/$name")
 done < "$locks"
 

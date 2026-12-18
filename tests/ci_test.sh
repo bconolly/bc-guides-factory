@@ -282,6 +282,42 @@ for f in "$T" "$P"; do
   check "$(basename "$f"): Windows job timeout is 25 minutes, fitted to its ~17 minute measured run" bash -c "$(declare -f job_block job_has) && job_has '$f' windows '^    timeout-minutes: 25\$'"
 done
 check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
+commit_size_ok() {
+  local b; b=$(job_block "$1" commit-size)
+  [ "$(grep -c '^    if:' <<<"$b")" -eq 1 ] && grep -qxF "    if: github.event_name == 'pull_request'" <<<"$b" \
+    && [ "$(grep -c 'uses["'"'"']\?[ ]*:' <<<"$b")" -eq 1 ] && grep -qF "uses: actions/checkout@$PIN" <<<"$b" \
+    && grep -qx '          fetch-depth: 0' <<<"$b" && grep -qx '          persist-credentials: false' <<<"$b" \
+    && grep -qx '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$b" && grep -qx '          HEAD_SHA: ${{ github.event.pull_request.head.sha }}' <<<"$b" \
+    && [ "$(grep -cE "$(yk run)" <<<"$b")" -eq 1 ] && grep -qx '        run: bash .github/scripts/check-commit-size.sh "$BASE_SHA" "$HEAD_SHA"' <<<"$b" \
+    && ! grep -qE 'continue-on-error|permissions:|needs[ ]*:|\$\{\{[^}]*(github\.head_ref|title|body)' <<<"$b"
+}
+CS_FNS="$(declare -f yk job_block commit_size_ok)"
+check "test.yml has a commit-size job that runs the root check on pull requests, read-only, pinned and not skippable" bash -c "$CS_FNS; commit_size_ok '$T'"
+check "commit-size job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' commit-size)\" ] && [ \"\$(job_label '$T' commit-size)\" = \"\$(srt_labels '$T')\" ]"
+check "commit-size job: has a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' commit-size '^    timeout-minutes: [0-9]+\$'"
+cs_refused() {
+  sed "$2" "$T" > "$Y/cs.yml"
+  check "commit-size job: refused with $1" bash -c "$CS_FNS; ! commit_size_ok '$Y/cs.yml'"
+}
+cs_refused "the run line gone" '/check-commit-size\.sh "\$BASE_SHA"/d'
+cs_refused "a shallow checkout" '/^  commit-size:/,/^  [a-z]/{/fetch-depth: 0/d}'
+cs_refused "the pull_request condition gone" "/if: github.event_name == 'pull_request'/d"
+cs_refused "credentials kept" '/^  commit-size:/,/^  [a-z]/{/persist-credentials: false/d}'
+cs_refused "an unpinned checkout" '/^  commit-size:/,/^  [a-z]/s/checkout@[0-9a-f]*/checkout@v4/'
+cs_refused "continue-on-error" '/^  commit-size:/,/^  [a-z]/s/^    timeout-minutes: 5$/    timeout-minutes: 5\n    continue-on-error: true/'
+cs_refused "the job renamed away" 's/^  commit-size:/  commit-sizes:/'
+for ch in '*' '?' '[' ']' ':' '/'; do
+  SD=$(mktemp -d); cp "$S" "$SD/"; printf 'good.lock\na%sb.lock\n' "$ch" > "$SD/lock-files.txt"
+  out=$(bash "$SD/check-commit-size.sh" "$BASE" HEAD 2>&1 >/dev/null); rc=$?
+  check "check-commit-size.sh refuses a lock-files.txt entry with [$ch] (exit 2, names the entry)" test "$rc" -eq 2 -a -n "$out"
+  rm -rf "$SD"
+done
+SD=$(mktemp -d); cp "$S" "$SD/"; printf 'Good-1.lock\n_x.y\n' > "$SD/lock-files.txt"
+check "check-commit-size.sh accepts plain file names, dashes and underscores included" bash "$SD/check-commit-size.sh" "$BASE" HEAD
+rm -rf "$SD"
+mkdir -p "$Y/bad/src/.github/scripts"; printf 'plain.lock\na*b.lock\n' > "$Y/bad/src/.github/scripts/lock-files.txt"
+bad_inst() { local n; for n in plain.lock 'a*b.lock'; do ( SRC="$Y/bad/src"; prefix=x; eval "$(sed -n '/^weight() {/,/^}/p' "$ROOT/install.sh")"; [ "$(weight "$n" 2>/dev/null)" = 0 ] ) && echo "$n"; done; return 0; }
+check "install.sh counts a file named by a lock-files.txt entry that is not a plain file name, and skips a plain one" test "$(bad_inst)" = plain.lock
 RS="$Y/root"; mkdir -p "$RS/.github/scripts" "$RS/template/.github/scripts"; cp "$ROOT/.github/scripts/check-commit-size.sh" "$RS/.github/scripts/"; cp "$S" "$RS/template/.github/scripts/"
 printf '%s\n' custom.lock > "$RS/template/.github/scripts/lock-files.txt"
 check "root check-commit-size.sh keeps no inline lock file list" bash -c "! grep -q 'npm-shrinkwrap' '$ROOT/.github/scripts/check-commit-size.sh'"
