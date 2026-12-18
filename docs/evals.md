@@ -170,7 +170,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 15/12/2026 | bc-guides-factory | S8 | Acceptance criteria | fail | SCORE: 6 of 8 met. AC-4 and AC-6 not met: T9 and T10 have no property test for the commit set | yes | not yet |
 | 15/12/2026 | bc-guides-factory | S8 | Acceptance criteria | pass | SCORE: 8 of 8 met, after S8-fix1 added the commit-set property to both suites | yes | not yet |
 | 16/12/2026 | bc-guides-factory | S8.1 | Acceptance criteria | pass | SCORE: 8 of 8 met (AC-11 to AC-18). Caveats: the AC-18 clause that T2.2's boundary test names lock-files.txt is not yet in the T2.2 plan row; CI evidence for PR #150 not opened by the judge, local runs stood in | yes | not yet |
-| 17/12/2026 | bc-guides-factory | S8.2 | Acceptance criteria | pass | SCORE: 4 of 4 met (AC-29 to AC-32). First judge run scored 2 of 4 only because the disk was full; re-run with install_test 348/0 and the full PowerShell suite 317/0 at cf0b05d. AC-32 owner branch-protection answer still open (S8.1-T6-sec-6). |
+| 17/12/2026 | bc-guides-factory | S8.2 | Acceptance criteria | pass | SCORE: 4 of 4 met (AC-29 to AC-32). First judge run scored 2 of 4 only because the disk was full; re-run with install_test 348/0 and the full PowerShell suite 317/0 at cf0b05d. AC-32 owner branch-protection answer still open (S8.1-T6-sec-6). | not exercised | not yet |
 
 ## Reviewer misses
 
