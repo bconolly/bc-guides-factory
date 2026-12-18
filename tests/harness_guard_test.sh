@@ -4,7 +4,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGES="$ROOT/docs/harness-changes.md"
 GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
-HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh template/.github/scripts/lock-files.txt)
+LOCK_LIST=template/.github/scripts/lock-files.txt
+HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh "$LOCK_LIST")
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
@@ -122,17 +123,17 @@ gate_named() {
 }
 
 change_unrecorded() {
-  local root=$1 changes=$2 c=$3 f=$4 t; shift 4
-  gate_named "$f" "$@" || return 0
+  local root=$1 changes=$2 c=$3 f=$4 item=$4 t; shift 4
+  [ "$f" = "$LOCK_LIST" ] || { gate_named "$f" "$@" || return 0; item=tests/$f; }
   t=$(task_of "$root" "$c")
-  [ -n "$t" ] && row_has "$changes" "tests/$f" 'changed|added' "$t" || printf '%s\t%s\n' "${t:-no task}" "$f"
+  [ -n "$t" ] && row_has "$changes" "$item" 'changed|added' "$t" || printf '%s\t%s\n' "${t:-no task}" "$f"
 }
 
 tasks_unrecorded() {
   local root=$1 base=$2 changes=$3 c f; shift 3
-  { git -C "$root" log --cc --format='C %H' --name-only "$base..HEAD" -- tests \
-      | awk '$1 == "C" { c = $2; next } /^tests\/[^\/]*_test\.sh$/ { sub(/^tests\//, ""); print c "\t" $0 }'
-    git -C "$root" diff --name-only HEAD -- tests | sed -n 's|^tests/\([^/]*_test\.sh\)$|HEAD\t\1|p'; } \
+  { git -C "$root" log --cc --format='C %H' --name-only "$base..HEAD" -- tests "$LOCK_LIST" \
+      | awk -v lock="$LOCK_LIST" '$1 == "C" { c = $2; next } $0 == lock { print c "\t" $0 } /^tests\/[^\/]*_test\.sh$/ { sub(/^tests\//, ""); print c "\t" $0 }'
+    git -C "$root" diff --name-only HEAD -- tests "$LOCK_LIST" | sed -n -e 's|^tests/\([^/]*_test\.sh\)$|HEAD\t\1|p' -e "s|^$LOCK_LIST\$|HEAD\t&|p"; } \
     | while IFS=$'\t' read -r c f; do change_unrecorded "$root" "$changes" "$c" "$f" "$@"; done | sort -u
 }
 
@@ -151,6 +152,12 @@ check "the Baseline commit is present in this clone" baseline_present "$ROOT" "$
 check "harness-changes.md has a Baseline line naming a commit" sh -c "[ -n '$BASE' ] && git -C '$ROOT' cat-file -e '$BASE^{commit}'"
 check "the Baseline is an ancestor of HEAD" git -C "$ROOT" merge-base --is-ancestor "${BASE:-HEAD}" HEAD
 check "harness-changes.md has the table header" grep -qxF '| Date | Slice | Task | Item | Change | Reason | AC |' "$CHANGES"
+seed_unguarded() {
+  local tests=$1 gates=$2 f p; shift 2
+  for p in "$@"; do [ "$p" = tests/_seed.sh ] && return 0; done
+  for f in $(grep -v '^#' "$gates" | cut -f1 | sort -u); do [ "$f" != "${0##*/}" ] && grep -q '_seed\.sh' "$tests/$f" && printf '%s\n' "$f"; done
+  return 0
+}
 check "tests/_lib.sh defines a check() that counts a failure and a pass" lib_check_ok "$ROOT/tests/_lib.sh"
 check "gate-tests.txt lists checks" sh -c "grep -qv '^#' '$GATES'"
 
@@ -164,6 +171,15 @@ check "gate-tests.txt has an adding commit, so its first copy is read from histo
 check "gate checks named in gate-tests.txt, now or first committed, survive or have a reasoned row" test -z "$(GATE_ROOT=$ROOT GATE_BASE=$BASE gates_unmet "$ROOT/tests" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 check "every changed harness path since the Baseline has a row" test -z "$(paths_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 check "every task that changed a gate test file since the Baseline has its own reasoned row for it" test -z "$(tasks_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
+check "no gate suite sources tests/_seed.sh while it is outside HARNESS_PATHS" test -z "$(seed_unguarded "$ROOT/tests" "$GATES" "${HARNESS_PATHS[@]}")"
+mkdir -p "$TMP/sd"; printf '. "$ROOT/tests/_seed.sh"\n' > "$TMP/sd/s_test.sh"; printf 'x\n' > "$TMP/sd/o_test.sh"
+printf 's_test.sh\tc1\no_test.sh\tc2\n' > "$TMP/sd/gates.txt"
+check "seed_unguarded names a gate suite that sources _seed.sh when it is not in the paths" test "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates.txt" tests/_lib.sh)" = s_test.sh
+check "seed_unguarded is silent once tests/_seed.sh is in the paths" test -z "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates.txt" tests/_lib.sh tests/_seed.sh)"
+printf 'o_test.sh\tc2\n' > "$TMP/sd/gates2.txt"
+printf 'S=tests/_seed.sh; [ -f "$S" ] && . "$S"\n' > "$TMP/sd/v_test.sh"; printf 'v_test.sh\tc3\n' > "$TMP/sd/gates3.txt"
+check "seed_unguarded names a gate suite that sources _seed.sh through a variable or after &&" test "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates3.txt" tests/_lib.sh)" = v_test.sh
+check "seed_unguarded ignores a suite that is not a gate suite" test -z "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates2.txt" tests/_lib.sh)"
 
 mkdir -p "$TMP/t"; printf 'check "kept one" true\n' > "$TMP/t/a_test.sh"
 printf 'a_test.sh\tkept one\na_test.sh\tgone one\n' > "$TMP/g.txt"
@@ -334,6 +350,18 @@ printf '| TN | done | 1 | base: %s, head: %s |\n' "$N0" "$N1" > "$N/docs/plan/pr
 check "tasks_unrecorded does not count a merge that keeps one parent's version unchanged, and counts the side commit on its own" test "$(tasks_unrecorded "$N" "$N0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TN\ta_test.sh')"
 printf '| TA | done | 1 | base: %s, head: %s |\n' "$D0" "$(printf %s "$D1" | cut -c1-4)" > "$D/docs/plan/progress.md"
 check "tasks_unrecorded ignores a head shorter than 7 hex chars, so the task still owns the later commit and its row covers it" test -z "$(tasks_unrecorded "$D" "$D0" "$TMP/dc.md" "$TMP/gx.txt")"
+
+L="$TMP/lk"; newrepo "$L"; mkdir -p "$L/tests/fixtures" "$L/docs/plan" "$L/template/.github/scripts"; printf 'x\n' > "$L/tests/fixtures/gate-tests.txt"; echo Cargo.lock > "$L/$LOCK_LIST"
+git -C "$L" add -A; git -C "$L" commit -qm base; L0=$(git -C "$L" rev-parse HEAD)
+echo yarn.lock >> "$L/$LOCK_LIST"; git -C "$L" commit -qam "first task adds a name"; L1=$(git -C "$L" rev-parse HEAD)
+echo bun.lock >> "$L/$LOCK_LIST"; git -C "$L" commit -qam "second task adds a name"
+printf '| TA | done | 1 | base: %s, head: %s |\n| TB | building | 0 | base: %s |\n' "$L0" "$L1" "$L1" > "$L/docs/plan/progress.md"
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TA | %s | changed | adds yarn.lock | AC-18 |\n' "$LOCK_LIST" > "$TMP/lc.md"
+check "tasks_unrecorded reports a task that changed lock-files.txt when only an earlier task has a row for it" test "$(tasks_unrecorded "$L" "$L0" "$TMP/lc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$LOCK_LIST")"
+printf '| 1/1 | S | TB | %s | changed |  | AC-18 |\n' "$LOCK_LIST" >> "$TMP/lc.md"
+check "tasks_unrecorded reports a lock-files.txt row that has no reason" test "$(tasks_unrecorded "$L" "$L0" "$TMP/lc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$LOCK_LIST")"
+printf '| 1/1 | S | TB | %s | changed | adds bun.lock | AC-18 |\n' "$LOCK_LIST" >> "$TMP/lc.md"
+check "tasks_unrecorded accepts lock-files.txt once each task has its own reasoned row" test -z "$(tasks_unrecorded "$L" "$L0" "$TMP/lc.md" "$TMP/gx.txt")"
 
 U="$TMP/un"; git init -q "$U"; mkdir -p "$U/tests/fixtures"; git -C "$U" config user.email t@example.invalid; git -C "$U" config user.name t
 echo x > "$U/tests/fixtures/gate-tests.txt"; git -C "$U" add tests/fixtures/gate-tests.txt

@@ -170,13 +170,15 @@ job_block() { awk -v j="$2" '/^[^ #]/ { on = 0 } /^  [A-Za-z0-9_-]+:/ { on = ($1
 job_has() { job_block "$1" "$2" | grep -qE -- "$3"; }
 job_label() { job_block "$1" "$2" | awk '/^    runs-on:/ { print $2 }'; }
 PW="pwsh"
-pr_plain() { awk '/^  pull_request:[ ]*$/ { f = seen = 1; next } f { bad = /^ {4,}/; f = 0 } END { exit !(seen && !bad) }' "$1"; }
-pwsh_allowed() { local b; b=$(job_block "$1" pwsh); [ "$(grep -c 'uses:' <<<"$b")" -eq 1 ] && grep -qF "uses: actions/checkout@$PIN" <<<"$b" && [ "$(grep -cE '^ +(- )?run:' <<<"$b")" -eq 1 ] && ! grep -qiE 'curl|wget|apt-get|invoke-webrequest|iwr|pip |npm |Install-Module|dotnet tool|brew |choco' <<<"$b"; }
+pr_plain() { awk '/^  pull_request:[ ]*$/ { f = seen = 1; next } f && /^[ ]*(#.*)?$/ { next } f { bad = /^ {4,}/; f = 0 } END { exit !(seen && !bad) }' "$1"; }
+pwsh_allowed() { local b; b=$(job_block "$1" pwsh); [ "$(grep -c 'uses:' <<<"$b")" -eq 1 ] && grep -qF "uses: actions/checkout@$PIN" <<<"$b" && [ "$(grep -cE '^ +(- )?run:' <<<"$b")" -eq 1 ] && ! grep -qE '^ +needs:' <<<"$b" && ! grep -qiE 'curl|wget|apt-get|invoke-webrequest|iwr|pip |npm |Install-Module|dotnet tool|brew |choco' <<<"$b"; }
 pwsh_ok() { pr_plain "$1" && guard_step_ok "$1" pwsh 'pwsh -NoProfile -File tests\/install\.tests\.ps1' strict && pwsh_allowed "$1"; }
-pw_yml() { printf 'on:\n  pull_request:\n%sjobs:\n  pwsh:\n    runs-on: ubuntu-24.04\n%s    steps:\n      - uses: actions/checkout@%s\n      - %srun: pwsh -NoProfile -File tests/install.tests.ps1\n' "$1" "$2" "$PIN" "$3" > "$4"; }
-pw_refused() { pw_yml "$2" "$3" "$4" "$Y/pw.yml"; check "pwsh job: refused with $1" bash -c "$(declare -f job_block job_has guard_step_ok pr_plain pwsh_allowed pwsh_ok); ! pwsh_ok '$Y/pw.yml'"; }
+pw_yml() { printf 'on:\n  pull_request:\n%sjobs:\n  pwsh:\n    runs-on: ubuntu-24.04\n%s    steps:\n      - uses: actions/checkout@%s\n%s      - %srun: pwsh -NoProfile -File tests/install.tests.ps1\n%s' "$1" "$2" "$PIN" "${5:-}" "$3" "${6:-}" > "$4"; }
+PW_FNS="$(declare -f job_block job_has guard_step_ok pr_plain pwsh_allowed pwsh_ok)"
+pw_refused() { pw_yml "$2" "$3" "$4" "$Y/pw.yml" "${5:-}" "${6:-}"; check "pwsh job: refused with $1" bash -c "$PW_FNS; ! pwsh_ok '$Y/pw.yml'"; }
+pw_accepted() { pw_yml "$2" "$3" "$4" "$Y/pw.yml" "${5:-}" "${6:-}"; check "pwsh job: accepted with $1" bash -c "$PW_FNS; pwsh_ok '$Y/pw.yml'"; }
 pw_yml '' '' '' "$Y/pw0.yml"
-check "pwsh job: accepted when it is a plain job under a plain pull_request" bash -c "$(declare -f job_block job_has guard_step_ok pr_plain pwsh_allowed pwsh_ok); pwsh_ok '$Y/pw0.yml'"
+check "pwsh job: accepted when it is a plain job under a plain pull_request" bash -c "$PW_FNS; pwsh_ok '$Y/pw0.yml'"
 pw_refused "a paths filter under pull_request" '    paths: [install.ps1]
 ' '' ''
 pw_refused "a branches filter under pull_request" '    branches: [main]
@@ -187,7 +189,24 @@ pw_refused "if: false on the run step" '' '' 'if: false
         '
 pw_refused "continue-on-error on the job" '' '    continue-on-error: true
 ' ''
-check "pwsh job: pull_request has no filters, and the job has no if: or continue-on-error, on the job or any step" bash -c "$(declare -f job_block job_has guard_step_ok pr_plain pwsh_allowed pwsh_ok); job_has '$T' $PW '^  $PW:' && pwsh_ok '$T'"
+pw_refused "a blank line before a paths filter" '
+    paths: [install.ps1]
+' '' ''
+pw_refused "a comment line before a paths filter" $'    \043 why\n    paths: [install.ps1]\n' '' ''
+pw_refused "a shallow comment line before a paths filter" $'  \043 why\n    paths: [install.ps1]\n' '' ''
+pw_accepted "a four-space comment and no filter" $'    \043 note\n' '' ''
+pw_refused "a job-level needs: on another job" '' '    needs: windows
+' ''
+pw_refused "a second run step" '' '' '' '' '      - run: echo hi
+'
+pw_refused "a second uses: step" '' '' '' '' '      - uses: actions/setup-dotnet@v4
+'
+pw_refused "a curl download on the job" '' '    env:
+      FETCH: curl -sSL https://example.com
+' ''
+pw_refused "an if: on the checkout step (strict)" '' '' '' '        if: always()
+' ''
+check "pwsh job: pull_request has no filters, and the job has no if: or continue-on-error, on the job or any step" bash -c "$PW_FNS; job_has '$T' $PW '^  $PW:' && pwsh_ok '$T'"
 check "pwsh job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' $PW)\" ] && [ \"\$(job_label '$T' $PW)\" = \"\$(srt_labels '$T')\" ]"
 check "pwsh job: pins checkout and drops credentials" bash -c "$(declare -f job_block job_has) && job_has '$T' $PW 'actions/checkout@$PIN' && job_has '$T' $PW 'persist-credentials: false'"
 check "pwsh job: sets no permissions of its own, so the read-only token applies" bash -c "$(declare -f job_block job_has read_only) && read_only '$T' && job_has '$T' $PW '^    runs-on:' && ! job_has '$T' $PW 'permissions:'"
@@ -196,6 +215,18 @@ for j in pwsh windows; do
   check "$j job (test.yml): sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' $j 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$T' $j '^    timeout-minutes: [0-9]+\$'"
 done
 check "installer-windows-pr.yml: sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$P' windows 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$P' windows '^    timeout-minutes: [0-9]+\$'"
+check "pwsh job (test.yml): timeout is 15 minutes, fitted to its 2m21s measured run" bash -c "$(declare -f job_block job_has) && job_has '$T' $PW '^    timeout-minutes: 15\$'"
+for f in "$T" "$P"; do
+  check "$(basename "$f"): Windows job timeout is 25 minutes, fitted to its ~17 minute measured run" bash -c "$(declare -f job_block job_has) && job_has '$f' windows '^    timeout-minutes: 25\$'"
+done
 check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
+RS="$Y/root"; mkdir -p "$RS/.github/scripts" "$RS/template/.github/scripts"; cp "$ROOT/.github/scripts/check-commit-size.sh" "$RS/.github/scripts/"; cp "$S" "$RS/template/.github/scripts/"
+printf '%s\n' custom.lock > "$RS/template/.github/scripts/lock-files.txt"
+check "root check-commit-size.sh keeps no inline lock file list" bash -c "! grep -q 'npm-shrinkwrap' '$ROOT/.github/scripts/check-commit-size.sh'"
+git reset -q --hard "$BASE"; lines 5000 > custom.lock; git add -A; git commit -qm "custom lock"
+check "root check-commit-size.sh excludes a name from template/.github/scripts/lock-files.txt" bash "$RS/.github/scripts/check-commit-size.sh" "$BASE" HEAD
+git reset -q --hard "$BASE"; lines 401 > Cargo.lock; git add -A; git commit -qm "Cargo.lock outside the template list"
+check "root check-commit-size.sh counts a name the template list does not carry" bash -c "! bash '$RS/.github/scripts/check-commit-size.sh' '$BASE' HEAD"
+git reset -q --hard "$BASE"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

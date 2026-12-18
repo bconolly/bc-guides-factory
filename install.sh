@@ -48,7 +48,7 @@ done
 TARGET="${TARGET:-.}"
 [ -d "$TARGET" ] || { echo "Target folder not found: $TARGET" >&2; exit 1; }
 case "$TARGET" in /*) ;; *) TARGET="./$TARGET" ;; esac
-TARGET="$(CDPATH= cd -P -- "$TARGET" && pwd)"
+TARGET="$(CDPATH= cd -P -- "$TARGET" && pwd && echo x)"; TARGET="${TARGET%?x}"
 setup_done=0; harness=0
 project_section() {
   awk '
@@ -114,7 +114,7 @@ in_work_tree() { [ "$(g rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; 
 git_refused() {
   local p="$TARGET"
   ! in_work_tree || return 1
-  while :; do [ ! -e "$p/.git" ] || { REFUSED_GIT="$p/.git"; return 0; }; [ "$p" != / ] || return 1; p="$(dirname "$p")"; done
+  while :; do { [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ]; } || { REFUSED_GIT="$p/.git"; return 0; }; [ "$p" != / ] || return 1; p="${p%/*}"; p="${p:-/}"; done
 }
 # Sets TC_OUT to the git status lines for the paths, minus untracked ones. Returns 2, with git's own message in TC_OUT, when git cannot answer.
 tracked_changes() {
@@ -267,7 +267,7 @@ rm_in_place() {
   local rel="$1" top="$TARGET" base; base="$(basename "$rel")"
   [ "$(dirname "$rel")" = . ] || top="$top/$(dirname "$rel")"
   (
-    cd -P "$top" 2>/dev/null && [ "$(pwd -P)" = "$top" ] || exit 3
+    cd -P "$top" 2>/dev/null && [ "$(pwd -P; echo x)" = "$top"$'\nx' ] || exit 3
     [ -f "$base" ] && [ ! -L "$base" ] && cmp -s "$base" "$backup/$rel" || exit 3
     rm -f -- "$base"
   )
