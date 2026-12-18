@@ -140,39 +140,39 @@ check "test.yml pins every checkout, drops credentials on each and is read-only"
 srt_labels() { awk '/^  [a-z0-9-]+:/ { if (sub(/^  /, "")) job = $1 } /^    runs-on:/ { label[job] = $2 } /setup-ci\.sh sandbox/ { srt[job] = 1 } END { for (j in srt) print label[j] }' "$1" | sort -u; }
 check "every test.yml job that runs srt uses the same pinned runner label" bash -c "$(declare -f srt_labels) && l=\$(srt_labels '$T') && [ \$(printf '%s\n' \"\$l\" | grep -c .) -eq 1 ] && [ \"\$l\" != ubuntu-latest ]"
 
+yk() { printf '%s["'"'"']?(%s)["'"'"']?[ ]*:' "${2:-^ +(-[ ]+)?}" "$1"; }
 guard_step_ok() {
-  RE="$3" awk -v job="$2" -v strict="${4:-}" '
+  local ik='if|continue-on-error'
+  RE="$3" JK="$(yk "$ik" '^    ')" SK="$(yk "$ik")" RK="$(yk run)" awk -v job="$2" -v strict="${4:-}" '
     function fin() { if (injob && stepguard) { n++; if (stepbad) bad = 1 } stepguard = stepbad = 0 }
-    BEGIN { q = "[\"\047]?"; sp = "[ ]*:" }
     /^[^ #]/ { fin(); injob = 0 }
     /^  [A-Za-z0-9_-]+:/ { fin(); injob = ($1 == job ":"); next }
     !injob { next }
-    $0 ~ "^    " q "(if|continue-on-error)" q sp { bad = 1 }
-    /^      - / { fin() }
-    $0 ~ "^ +(- )?" q "run" q "[ ]*: " ENVIRON["RE"] "[ ]*$" { stepguard = 1 }
-    $0 ~ "^ +(- )?" q "(if|continue-on-error)" q sp { stepbad = 1; if (strict) bad = 1 }
+    $0 ~ ENVIRON["JK"] { bad = 1 }
+    /^      -[ ]/ { fin() }
+    $0 ~ ENVIRON["RK"] " " ENVIRON["RE"] "[ ]*$" { stepguard = 1 }
+    $0 ~ ENVIRON["SK"] { stepbad = 1; if (strict) bad = 1 }
     END { fin(); exit !(n >= 1 && !bad) }' "$1"
 }
 harness_guard_ok() { guard_step_ok "$1" bash 'bash tests\/harness_guard_test\.sh'; }
 yml() { printf 'jobs:\n  %s:\n%s\n' "$1" "$2"; }
 GS='    steps:\n      - run: bash tests/harness_guard_test.sh'
 check "test.yml runs the harness guard directly" harness_guard_ok "$T"
-check "guard step: accepted as a plain step of the bash job" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS')\" > '$Y/y1.yml'; harness_guard_ok '$Y/y1.yml'"
-check "guard step: refused when only another job runs it" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml other \"\$(printf '$GS')\" > '$Y/y2.yml'; ! harness_guard_ok '$Y/y2.yml'"
-check "guard step: refused when the bash job only mentions it in a comment" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      \043 - run: bash tests/harness_guard_test.sh\n      - run: true')\" > '$Y/y3.yml'; ! harness_guard_ok '$Y/y3.yml'"
+check "guard step: accepted as a plain step of the bash job" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS')\" > '$Y/y1.yml'; harness_guard_ok '$Y/y1.yml'"
+check "guard step: refused when only another job runs it" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml other \"\$(printf '$GS')\" > '$Y/y2.yml'; ! harness_guard_ok '$Y/y2.yml'"
+check "guard step: refused when the bash job only mentions it in a comment" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      \043 - run: bash tests/harness_guard_test.sh\n      - run: true')\" > '$Y/y3.yml'; ! harness_guard_ok '$Y/y3.yml'"
 for extra in '        if: false' '        continue-on-error: true'; do
-  check "guard step: refused with [${extra#        }] on the step" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n$extra')\" > '$Y/y4.yml'; ! harness_guard_ok '$Y/y4.yml'"
-  check "guard step: refused with [${extra#        }] on the step before the run line" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      - ${extra#        }\n        run: bash tests/harness_guard_test.sh')\" > '$Y/y5.yml'; ! harness_guard_ok '$Y/y5.yml'"
-  check "guard step: refused with [${extra#        }] on the job" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    ${extra#        }\n$GS')\" > '$Y/y6.yml'; ! harness_guard_ok '$Y/y6.yml'"
+  check "guard step: refused with [${extra#        }] on the step" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n$extra')\" > '$Y/y4.yml'; ! harness_guard_ok '$Y/y4.yml'"
+  check "guard step: refused with [${extra#        }] on the step before the run line" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      - ${extra#        }\n        run: bash tests/harness_guard_test.sh')\" > '$Y/y5.yml'; ! harness_guard_ok '$Y/y5.yml'"
+  check "guard step: refused with [${extra#        }] on the job" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    ${extra#        }\n$GS')\" > '$Y/y6.yml'; ! harness_guard_ok '$Y/y6.yml'"
 done
-check "guard step: an if: on a different step does not matter" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n      - if: always()\n        run: true')\" > '$Y/y7.yml'; harness_guard_ok '$Y/y7.yml'"
+check "guard step: an if: on a different step does not matter" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n      - if: always()\n        run: true')\" > '$Y/y7.yml'; harness_guard_ok '$Y/y7.yml'"
 
 job_block() { awk -v j="$2" '/^[^ #]/ { on = 0 } /^  [A-Za-z0-9_-]+:/ { on = ($1 == j ":") } on' "$1"; }
 job_has() { job_block "$1" "$2" | grep -qE -- "$3"; }
 job_label() { job_block "$1" "$2" | awk '/^    runs-on:/ { print $2 }'; }
 PW="pwsh"
-yk() { printf '^ +(- )?["'"'"']?(%s)["'"'"']?[ ]*:' "$1"; }
-pr_plain() { awk '/^  pull_request:[ ]*$/ { f = seen = 1; next } f && /^[ ]*(#.*)?$/ { next } f { bad = /^ {3,}/ || /^ *["\047]?(paths|paths-ignore|branches|branches-ignore|tags|types)["\047]?[ ]*:/; f = 0 } END { exit !(seen && !bad) }' "$1"; }
+pr_plain() { FK="$(yk 'paths|paths-ignore|branches|branches-ignore|tags|types' '^ *')" awk '/^  pull_request:[ ]*$/ { f = seen = 1; next } f && /^[ ]*(#.*)?$/ { next } f { bad = /^ {3,}/ || $0 ~ ENVIRON["FK"]; f = 0 } END { exit !(seen && !bad) }' "$1"; }
 pwsh_allowed() { local b; b=$(job_block "$1" pwsh); [ "$(grep -c 'uses["'"'"']\?[ ]*:' <<<"$b")" -eq 1 ] && grep -qF "uses: actions/checkout@$PIN" <<<"$b" && [ "$(grep -cE "$(yk run)" <<<"$b")" -eq 1 ] && ! grep -qE "$(yk 'needs|shell|defaults|container|services')" <<<"$b" && ! grep -qiE 'curl|wget|apt-get|invoke-webrequest|iwr|\birm\b|invoke-restmethod|pip |npm |Install-Module|dotnet tool|brew |choco' <<<"$b"; }
 pwsh_ok() { pr_plain "$1" && guard_step_ok "$1" pwsh 'pwsh -NoProfile -File tests\/install\.tests\.ps1' strict && pwsh_allowed "$1"; }
 pw_yml() { printf 'on:\n  pull_request:\n%sjobs:\n  pwsh:\n    runs-on: ubuntu-24.04\n%s    steps:\n      - uses: actions/checkout@%s\n%s      - %srun: pwsh -NoProfile -File tests/install.tests.ps1\n%s' "$1" "$2" "$PIN" "${5:-}" "$3" "${6:-}" > "$4"; }
@@ -213,6 +213,28 @@ for n in 1 2 3 4 5 6 7 8; do
   for k in paths '"paths"' "'branches'" 'paths-ignore' 'types'; do
     pw_refused "a $k filter indented $n under pull_request" "$ind$k: [x]
 " '' ''
+  done
+done
+pw_refused "if: false after a two-space step dash" '' '' ' if: false
+        '
+pw_refused "a second run step after a two-space dash" '' '' '' '' '      -  run: echo hi
+'
+pw_refused "a second uses step after a three-space dash" '' '' '' '' '      -   uses: actions/setup-dotnet@v4
+'
+pw_refused "an if: on the checkout step after a two-space dash (strict)" '' '' '' '       if: always()
+' ''
+for v in 's/- run:/- "run":/' "s/- run:/- 'run' :/" 's/- run:/-  run :/'; do
+  pw_yml '' '' '' "$Y/pw.yml"; sed -i "$v" "$Y/pw.yml"
+  check "pwsh job: accepted with the suite step spelled [$v]" bash -c "$PW_FNS; pwsh_ok '$Y/pw.yml'"
+done
+for k in paths paths-ignore branches branches-ignore tags types; do
+  for sp in '' '"' "'"; do
+    for gap in '' ' '; do
+      for n in 1 2 3 4 5 6 7 8; do
+        pw_refused "a $sp$k$sp$gap filter indented $n" "$(printf '%*s' "$n" '')$sp$k$sp$gap: [x]
+" '' ''
+      done
+    done
   done
 done
 for k in '"run"' "'run'" 'run ' '"run" '; do
