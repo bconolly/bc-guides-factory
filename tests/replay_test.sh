@@ -57,7 +57,12 @@ installed_is_ref_blob() { local f; for f in .claude/hooks/plan-gate.sh .claude/s
 check "installed files are the harness ref's blobs, not the working tree's" installed_is_ref_blob
 check "the harness ref's marker is installed and the worktree-only one is not" bash -c 'grep -q at-harness-ref "$1/.claude/hooks/plan-gate.sh" && ! grep -q worktree-only "$1/.claude/hooks/plan-gate.sh"' _ "$S"
 check "the harness ref template carries the tweak the base lacks" grep -q tweak "$S/CLAUDE.md"
-check "plan and architecture come from the fixture" bash -c 'cmp -s "$1" "$2/docs/plan/plan.md" && cmp -s "$3" "$2/docs/plan/architecture.md"' _ "$(fx plan.md)" "$S" "$(fx architecture.md)"
+check "plan comes from the fixture, then the ticked approval line" bash -c 'cmp -s -n "$(wc -c < "$1")" "$1" "$2/docs/plan/plan.md" && test "$(tail -n 1 "$2/docs/plan/plan.md")" = "- [x] Plan approved"' _ "$(fx plan.md)" "$S"
+check "architecture comes from the fixture" cmp -s "$(fx architecture.md)" "$S/docs/plan/architecture.md"
+RUN_PLAN_RE=$(sed -n "s/^grep -qiE '\(.*\)' \"\$plan\" || refuse \"plan.md does not tick Plan approved\"\$/\1/p" "$ROOT/capabilities/autonomous/run.sh")
+check "the staged plan matches the regex autonomous run.sh checks" bash -c '[ -n "$1" ] && grep -qiE "$1" "$2/docs/plan/plan.md"' _ "$RUN_PLAN_RE" "$S"
+check "the fixture plan does not carry the approval line" bash -c '! grep -qiE "$1" "$2"' _ "$RUN_PLAN_RE" "$(fx plan.md)"
+check "the fixture folder holds exactly task.env, plan.md and architecture.md" test "$(ls "$(dirname "$(fx plan.md)")" | tr '\n' ' ')" = "architecture.md plan.md task.env "
 check "APPROVED line 2 is the plan blob hash" test "$(sed -n 2p "$S/docs/plan/APPROVED")" = "$(sg hash-object docs/plan/plan.md)"
 check "the scratch is outside the factory repository" bash -c '! git -C "$(dirname "$1")" rev-parse --git-dir >/dev/null 2>&1' _ "$S"
 check "a second run to the same scratch is refused" rc_is 2 good
@@ -800,5 +805,48 @@ printf '#!/bin/sh\ncp "$2" %s/settings.json\n' "$W/sb" > "$W/sb/srt"; chmod +x "
 sandbox_settings() { PATH="$W/sb/bin:$PATH" ARMATURE_SRT="$W/sb/srt" bash "$ROOT/capabilities/_lib/sandbox.sh" "$@" offline "$W/sb/w" -- true && jq -e "$JQ" "$W/sb/settings.json" >/dev/null; }
 JQ='.filesystem.allowRead == ["/r/keep"] and (.filesystem.denyRead | index("/r") != null)' check "sandbox: --allow-read goes to allowRead and --hide to denyRead" sandbox_settings --hide /r --allow-read /r/keep
 JQ='.filesystem.allowRead == []' check "sandbox: allowRead is empty when no --allow-read is given" sandbox_settings
+
+BASELINE=$(sed -n 's/^Baseline: //p' "$ROOT/docs/harness-changes.md")
+REAL_RT="$W/real-runner"; mkdir -p "$REAL_RT" "$W/real-bin"
+git -C "$ROOT" archive "$BASELINE" capabilities/autonomous capabilities/_lib template | tar -x -C "$REAL_RT"
+printf '#!/bin/sh\necho called > "%s/real-called"\nexit 0\n' "$W" > "$W/real-bin/claude"; chmod +x "$W/real-bin/claude"
+real_fixtures() { ls "$ROOT/capabilities/benchmark/replay" | grep -E '^ET-[0-9]+$'; }
+real_dry_run() {
+  local t="$1" sc
+  rm -f "$W/real-called"; rm -rf "$W/real-eval" "$W/real-report"
+  sc=$(cd "$ROOT" && ARMATURE_EVAL_ROOT="$W/real-eval" bash -c 'source capabilities/benchmark/replay.sh; replay_prepare --task "$1" --arm before --run 1 --harness-ref "$2"' _ "$t" "$BASELINE" 2>"$W/real-prep.err" | tail -n 1) || { cat "$W/real-prep.err"; return 1; }
+  PATH="${2:-$W/real-bin}:$PATH" bash "$REAL_RT/capabilities/autonomous/run.sh" --project "$sc" --slice "$t" --max-budget-usd 1 --max-turns 5 --timeout-secs 60 --report-dir "$W/real-report" >"$W/real-run.out" 2>&1
+  grep -h 'refused:' "$W/real-run.out"
+  [ -f "$W/real-called" ]
+}
+real_outcome() { sed -n "s/^- Outcome: //p" "$W"/real-report/*/report.md; }
+fake_claude() {
+  local d="$W/$1" n; shift
+  mkdir -p "$d"
+  { printf '#!/bin/sh\necho called > "%s/real-called"\n' "$W"
+    for n in "$@"; do case "$n" in f:*) printf ': > ".git/%s"\n' "${n#f:}" ;; *) printf 'mkdir -p ".git/%s"\n' "$n" ;; esac; done
+    printf 'exit 0\n'; } > "$d/claude"; chmod +x "$d/claude"
+}
+fake_claude sbx-bin NOTES_MERGE_WORKTREE f:config.worktree f:objects/info/alternates glab-cli lfs/tmp remotes worktrees \
+  info/.claude-sandbox-noreplace objects/info/.claude-sandbox-noreplace objects/info/commit-graphs/.claude-sandbox-noreplace \
+  lfs/.claude-sandbox-noreplace lfs/tmp/.claude-sandbox-noreplace
+fake_claude odd-bin surprise
+sandbox_placeholders() { real_dry_run "$1" "$W/sbx-bin" && [ "$(real_outcome)" = CLAUDE-ERROR ]; }
+odd_git_name() { real_dry_run "$1" "$W/odd-bin" && [ "$(real_outcome)" = GIT-TAMPERED ]; }
+real_plan_tasks() {
+  local t="$1" sc="$W/real-eval/scratch/$1-before-1"
+  bash -c 'eval "$(git -C "$1" show "$2:capabilities/autonomous/check.sh" | sed -n "/^plan_tasks() {/,/^}/p")"; proj="$3"; g() { git -C "$proj" "$@"; }; base=HEAD; slice="$4"; plan_tasks' _ "$ROOT" "$BASELINE" "$sc" "$t" | tr '\n' ' '
+}
+fixture_task_ids() { sed -n 's/^| \(T[0-9][0-9]*\) |.*/\1/p' "$ROOT/capabilities/benchmark/replay/$1/plan.md" | tr '\n' ' '; }
+check "there is at least one real fixture" test -n "$(real_fixtures)"
+for t in $(real_fixtures); do
+  check "$t: the staged project passes every runner gate and reaches the model call" real_dry_run "$t"
+  check "$t: the sandbox's placeholder entries in .git do not make the runner end GIT-TAMPERED" sandbox_placeholders "$t"
+  check "$t: any other new name in .git still ends GIT-TAMPERED" odd_git_name "$t"
+  check "$t: the runner's check.sh finds exactly the fixture's task ids for --slice $t" test -n "$(fixture_task_ids "$t")" -a "$(real_plan_tasks "$t")" = "$(fixture_task_ids "$t")"
+  check "$t: the marker hash matches the staged plan" test "$(sed -n 2p "$W/real-eval/scratch/$t-before-1/docs/plan/APPROVED")" = "$(git -C "$W/real-eval/scratch/$t-before-1" hash-object docs/plan/plan.md)"
+  check "$t: the fixture folder still holds exactly its three files" test "$(ls "$ROOT/capabilities/benchmark/replay/$t" | tr '\n' ' ')" = "architecture.md plan.md task.env "
+  check "$t: the fixture is unchanged from the committed one" git -C "$ROOT" diff --quiet HEAD -- "capabilities/benchmark/replay/$t"
+done
 
 echo "passed $pass, failed $fail"; [ "$fail" -eq 0 ]

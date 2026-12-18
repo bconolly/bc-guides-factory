@@ -18,8 +18,13 @@ The pilot and replay need `setsid` (from util-linux, present on most Linux; macO
 | `run-pilot.sh` | Runs one (task, arm) run, grades it from a scratch copy and records it |
 | `plan-template.md`, `architecture-template.md` | The fixed plan for arm B, with a `TASKNAME` placeholder |
 | `check-hidden.sh` | Fails if a copy or link of a hidden test file is found under the builder tree |
+| `HILLCLIMB.md` | Owner-run guide for hill-climbing the developer agent against the replay eval tasks (unproven) |
 
 Both scripts are bash and use `git`. They make no network call.
+
+## Hill-climbing the developer
+
+`HILLCLIMB.md` is the owner-run procedure for trying changes to `template/.claude/agents/developer.md` and the `tdd` skill against the replay eval tasks, using `mine-tasks.sh`, `split.sh`, `hillclimb-state.sh` and `replay.sh`. Nothing in it has run, every paid run needs BC's approval, and it never merges. Keep/revert each round is decided on the validation score; test runs are recorded, but the test score is computed only at hand-back.
 
 ## The exercises
 

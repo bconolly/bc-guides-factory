@@ -30,11 +30,13 @@ How CI runs and where the project deploys.
 
 The judge scores only the AC ids listed against a task of the slice. A per-slice check (for example a real-app screenshot) needs a task that owns it.
 
+Each slice has a short name beside its id (for example `S1 Walking skeleton`), and each task has a Name in the table. Ids stay the key.
+
 For a project with an app, S1 is the walking skeleton: the boot and one end-to-end flow, with VERIFY evidence. S1 is approved by the owner before S2 starts. A library with no app is exempt.
 
-| Task id | Slice | AC ids | Files | Size estimate (lines) | Properties |
-|---|---|---|---|---|---|
-| (example) T1 | S1 | AC-1 | src/lib.rs | 120 | parse(print(x)) == x |
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| (example) T1 | Parser | S1 | AC-1 | src/lib.rs | 120 | parse(print(x)) == x |
 
 ## Deferred acceptance criteria
 

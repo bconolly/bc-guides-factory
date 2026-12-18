@@ -142,6 +142,8 @@ check_eval_root() {
 
 ROOT_HARNESS=("${ROOT_MIRROR_PATHS[@]}" docs/plan)
 WRITTEN=(docs/plan/plan.md docs/plan/architecture.md docs/plan/APPROVED)
+SANDBOX_GIT_DIRS=(NOTES_MERGE_WORKTREE glab-cli lfs remotes worktrees)
+SANDBOX_GIT_FILES=(config.worktree objects/info/alternates)
 
 no_link_parents() {
   local is_link="$1" rel part acc dir
@@ -159,6 +161,17 @@ no_link_parents() {
 }
 base_link() { [ "$(gitx -C "$factory" ls-tree "$base" -- "$1" | cut -c1-6)" = 120000 ]; }
 stage_link() { [ -L "$stage/$1" ]; }
+
+fixture_task_ids() { sed -n 's/^| \(T[0-9][0-9]*\) |.*/\1/p' "$FIXTURES/$1/plan.md"; }
+stage_plan_gates() {
+  local id
+  printf '\n## UX and acceptance criteria\n\n- AC-1: The task in this plan is done and its check passes.\n'
+  printf '\n## Slices and tasks\n\n| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |\n|---|---|---|---|---|---|---|\n'
+  for id in $(fixture_task_ids "$1"); do
+    printf '| %s | %s | AC-1 | the files the task rows above name | 1 | none |\n' "$id" "$1"
+  done
+  printf '\n- [x] Plan approved\n'
+}
 
 build_scratch() {
   local tmp stage p
@@ -180,12 +193,14 @@ build_scratch() {
   no_link_parents stage_link "${WRITTEN[@]}"
   mkdir -p "$stage/docs/plan"
   cp "$FIXTURES/$task/plan.md" "$stage/docs/plan/plan.md"
+  stage_plan_gates "$task" >> "$stage/docs/plan/plan.md"
   cp "$FIXTURES/$task/architecture.md" "$stage/docs/plan/architecture.md"
   printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(gitx -C "$stage" hash-object docs/plan/plan.md)" > "$stage/docs/plan/APPROVED"
   gitx -C "$stage" checkout -q -b "replay/$task-$arm-$run" || refuse "cannot make the branch"
   gitx -C "$stage" add -A
   gitx -C "$stage" -c user.name=replay -c user.email=replay@invalid -c commit.gpgsign=false commit -q -m "Scratch project for $task" \
     || refuse "cannot commit the scratch project"
+  (cd "$stage/.git" && mkdir -p -- "${SANDBOX_GIT_DIRS[@]}" && touch -- "${SANDBOX_GIT_FILES[@]}") || refuse "cannot make the sandbox's .git placeholders"
   mv "$stage" "$scratch" || refuse "cannot move the scratch project into place"
   echo "$scratch"
 }

@@ -509,6 +509,8 @@ mkplan "$O/j" '## UX and acceptance criteria' '' '- AC-1: a' '- AC-2: b' '- AC-3
 check "check-owners rejects TBD, todo, n/a and reasons with no letter" test "$(co "$O/j")" = 'UNOWNED: AC-1, AC-2, AC-3, AC-4|1'
 mkplan "$O/k" '## UX and acceptance criteria' '' '- AC-1: a' '```' '- AC-2: inside a fence' '```' '' "${TASKS[@]}"
 check "check-owners skips fenced code blocks" test "$(co "$O/k")" = 'UNOWNED: none|0'
+mkplan "$O/nm" '## UX and acceptance criteria' '' '- AC-1: a' '- AC-2: b' '' '## Slices and tasks' '' '| Task id | Name | Slice | AC ids | Files |' '|---|---|---|---|---|' '| T1 | Covers AC-2 | S1 | AC-1 | a |'
+check "check-owners reads the AC ids column by header, not a Name that mentions an AC" test "$(co "$O/nm")" = 'UNOWNED: AC-2|1'
 mkplan "$O/l" '## UX and acceptance criteria' '' '- AC-1: a' '' '## Deferred' '' '- AC-1: a real reason'
 check "check-owners does not accept the old Deferred heading" test "$(co "$O/l")" = 'UNOWNED: AC-1|1'
 mkdir -p "$O/m=x/docs/plan"; cp "$O/b/docs/plan/plan.md" "$O/m=x/docs/plan/plan.md"
