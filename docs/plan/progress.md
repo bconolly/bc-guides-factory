@@ -67,3 +67,4 @@
 | NM-1 | building | 0 | base: 6b82d04a74a0b9afacafd0ba0dc17366b56c50ce |
 | DT-2 | done | 1 | base: 6b82d04a74a0b9afacafd0ba0dc17366b56c50ce, head: 940aa9eb91aa6e7354bb9af87de11ae44ab500ac, code: PASS, sec: PASS, deferred: 0, closed: none |
 | S8.3-T1 | done | 2 | base: 7a4a2d60f142c1cb42cf6823ad73e8385d00aee4, head: d17670c7c433d5ba40fd46e157a02727e257531f, code: PASS, sec: PASS, deferred: 5, closed: code-1@2f, code-2@2f, sec-1@2d, sec-2@2d, sec-3@2d, sec-4@2d, sec-5@2d |
+| S8.3-T2 | building | 0 | base: e4884fdcbb30e453f38cceef2fcb98c8ef82e2d8 |
