@@ -111,9 +111,11 @@ check_symlinks() {
 # plan_tasks: the task ids of the slice (or every task) from plan.md at the base, which the run may not change.
 plan_tasks() {
   g show "$base:docs/plan/plan.md" 2>/dev/null | awk -F'|' -v s="$slice" '
-    tolower($2) ~ /task[ ]*id/ { intab = 1; next }
+    tolower($2) ~ /task[ ]*id/ { intab = 1; ic = 2; sc = 3
+      for (i = 2; i < NF; i++) { h = tolower($i); gsub(/[ \t`*]/, "", h); if (h == "slice") sc = i }
+      next }
     intab && $0 !~ /^[ \t]*\|/ { intab = 0 }
-    intab { id = $2; sl = $3; gsub(/[ \t`*]/, "", id); gsub(/[ \t`*]/, "", sl)
+    intab { id = $ic; sl = $sc; gsub(/[ \t`*]/, "", id); gsub(/[ \t`*]/, "", sl)
       if (id != "" && id !~ /^-+$/ && (s == "" || sl == s)) { gsub(/[^A-Za-z0-9._-]/, "", id); print id } }'
 }
 

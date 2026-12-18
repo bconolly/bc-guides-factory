@@ -28,9 +28,9 @@ No CI. Not deployed.
 
 ## Slices and tasks
 
-| Task id | Slice | AC ids | Files | Size estimate (lines) | Properties |
-|---|---|---|---|---|---|
-| T1 | S1 | AC-1 | src/lib.rs, tests/TASKNAME.rs | 80 | none |
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| T1 | Library core | S1 | AC-1 | src/lib.rs, tests/TASKNAME.rs | 80 | none |
 
 ## Deferred acceptance criteria
 
