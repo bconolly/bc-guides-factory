@@ -5,7 +5,8 @@ CHANGES="$ROOT/docs/harness-changes.md"
 GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
 LOCK_LIST=template/.github/scripts/lock-files.txt
-HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh "$LOCK_LIST" .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh)
+PER_TASK=("$LOCK_LIST" .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh)
+HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh "${PER_TASK[@]}")
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
@@ -122,18 +123,21 @@ gate_named() {
   awk -F'\t' '!/^#/ && NF && $1 == f { found = 1 } END { exit !found }' f="$f" "$@"
 }
 
+per_task_path() { local p; for p in "${PER_TASK[@]}"; do [ "$p" = "$1" ] && return 0; done; return 1; }
+
 change_unrecorded() {
   local root=$1 changes=$2 c=$3 f=$4 item=$4 t; shift 4
-  [ "$f" = "$LOCK_LIST" ] || { gate_named "$f" "$@" || return 0; item=tests/$f; }
+  per_task_path "$f" || { gate_named "$f" "$@" || return 0; item=tests/$f; }
   t=$(task_of "$root" "$c")
   [ -n "$t" ] && row_has "$changes" "$item" 'changed|added' "$t" || printf '%s\t%s\n' "${t:-no task}" "$f"
 }
 
 tasks_unrecorded() {
   local root=$1 base=$2 changes=$3 c f; shift 3
-  { git -C "$root" log --cc --format='C %H' --name-only "$base..HEAD" -- tests "$LOCK_LIST" \
-      | awk -v lock="$LOCK_LIST" '$1 == "C" { c = $2; next } $0 == lock { print c "\t" $0 } /^tests\/[^\/]*_test\.sh$/ { sub(/^tests\//, ""); print c "\t" $0 }'
-    git -C "$root" diff --name-only HEAD -- tests "$LOCK_LIST" | sed -n -e 's|^tests/\([^/]*_test\.sh\)$|HEAD\t\1|p' -e "s|^$LOCK_LIST\$|HEAD\t&|p"; } \
+  { git -C "$root" log --cc --format='C %H' --name-only "$base..HEAD" -- tests "${PER_TASK[@]}"
+    echo 'C HEAD'; git -C "$root" diff --name-only HEAD -- tests "${PER_TASK[@]}"; } \
+    | awk -v paths="$(printf '%s\n' "${PER_TASK[@]}")" 'BEGIN { n = split(paths, a, "\n"); for (i = 1; i <= n; i++) per[a[i]] = 1 }
+        $1 == "C" { c = $2; next } $0 in per { print c "\t" $0 } /^tests\/[^\/]*_test\.sh$/ { sub(/^tests\//, ""); print c "\t" $0 }' \
     | while IFS=$'\t' read -r c f; do change_unrecorded "$root" "$changes" "$c" "$f" "$@"; done | sort -u
 }
 
@@ -371,6 +375,21 @@ printf '| 1/1 | S | TB | %s | changed |  | AC-18 |\n' "$LOCK_LIST" >> "$TMP/lc.m
 check "tasks_unrecorded reports a lock-files.txt row that has no reason" test "$(tasks_unrecorded "$L" "$L0" "$TMP/lc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$LOCK_LIST")"
 printf '| 1/1 | S | TB | %s | changed | adds bun.lock | AC-18 |\n' "$LOCK_LIST" >> "$TMP/lc.md"
 check "tasks_unrecorded accepts lock-files.txt once each task has its own reasoned row" test -z "$(tasks_unrecorded "$L" "$L0" "$TMP/lc.md" "$TMP/gx.txt")"
+for CS in .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh; do
+  K="$TMP/cs"; rm -rf "$K"; newrepo "$K"; mkdir -p "$K/tests/fixtures" "$K/docs/plan" "$K/${CS%/*}"; printf 'x\n' > "$K/tests/fixtures/gate-tests.txt"; echo ': 0' > "$K/$CS"
+  git -C "$K" add -A; git -C "$K" commit -qm base; K0=$(git -C "$K" rev-parse HEAD)
+  echo ': 1' > "$K/$CS"; git -C "$K" commit -qam "first task edits the script"; K1=$(git -C "$K" rev-parse HEAD)
+  echo ': 2' > "$K/$CS"; git -C "$K" commit -qam "second task edits it"
+  printf '| TA | done | 1 | base: %s, head: %s |\n| TB | building | 0 | base: %s |\n' "$K0" "$K1" "$K1" > "$K/docs/plan/progress.md"
+  printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TA | %s | changed | first edit | AC-41 |\n' "$CS" > "$TMP/kc.md"
+  check "tasks_unrecorded reports a task that changed $CS when only an earlier task has a row for it" test "$(tasks_unrecorded "$K" "$K0" "$TMP/kc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$CS")"
+  printf '| 1/1 | S | TB | %s | changed |  | AC-41 |\n' "$CS" >> "$TMP/kc.md"
+  check "tasks_unrecorded reports a $CS row that has no reason" test "$(tasks_unrecorded "$K" "$K0" "$TMP/kc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$CS")"
+  printf '| 1/1 | S | TB | %s | changed | second edit | AC-41 |\n' "$CS" >> "$TMP/kc.md"
+  check "tasks_unrecorded accepts $CS once each task has its own reasoned row" test -z "$(tasks_unrecorded "$K" "$K0" "$TMP/kc.md" "$TMP/gx.txt")"
+  echo ': 3' > "$K/$CS"; printf '| TC | building | 0 | base: %s |\n' "$(git -C "$K" rev-parse HEAD)" >> "$K/docs/plan/progress.md"
+  check "tasks_unrecorded counts an uncommitted edit to $CS for the newest task" test "$(tasks_unrecorded "$K" "$K0" "$TMP/kc.md" "$TMP/gx.txt")" = "$(printf 'TC\t%s' "$CS")"
+done
 
 U="$TMP/un"; git init -q "$U"; mkdir -p "$U/tests/fixtures"; git -C "$U" config user.email t@example.invalid; git -C "$U" config user.name t
 echo x > "$U/tests/fixtures/gate-tests.txt"; git -C "$U" add tests/fixtures/gate-tests.txt
