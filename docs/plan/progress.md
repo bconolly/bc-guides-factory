@@ -69,4 +69,4 @@
 | S8.3-T1 | done | 2 | base: 7a4a2d60f142c1cb42cf6823ad73e8385d00aee4, head: d17670c7c433d5ba40fd46e157a02727e257531f, code: PASS, sec: PASS, deferred: 5, closed: code-1@2f, code-2@2f, sec-1@2d, sec-2@2d, sec-3@2d, sec-4@2d, sec-5@2d |
 | S8.3-T2 | done | 1 | base: e4884fdcbb30e453f38cceef2fcb98c8ef82e2d8, head: e8b1c83f991234893d07b121f9cacd923a63e290, code: PASS, sec: PASS, deferred: 4, closed: code-1@1d, code-2@1d, sec-1@1d, sec-2@1d |
 | S8.3-T3 | done | 1 | base: 58be9a5275b61c612bf2f3eded8e97cbe4a194fc, head: 606029806315891523904711987557c2c8b81be5, code: PASS, sec: CHANGES, owner accepted sec-1 and sec-2, 18/12/2026, deferred: 5, closed: sec-1@1a, sec-2@1a, code-1@1d, code-2@1d, sec-3@1d, sec-4@1d, sec-5@1d, msg: "Accept (Recommended)" |
-| S8.4-T1 | building | 0 | base: 1796db104bf9f0c28c81d3408028b252ebf1368a |
+| S8.4-T1 | done | 2 | base: 1796db104bf9f0c28c81d3408028b252ebf1368a, head: 07479b9382a335ed4effdc2e448a428738d631c5, code: PASS, sec: PASS, deferred: 4, closed: code-1@2f, code-2@2f, code-3@2f, sec-1@2d, sec-2@2d, sec-3@2d, sec-4@2d |
