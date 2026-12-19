@@ -1160,5 +1160,49 @@ Check "rust-only: property: unchanged only on the template hash or the base hash
 $v7 = 'QuestionQuestion', 'QuestionQuestionEquals', 'QuestionMark', 'QuestionDot', 'QuestionLBracket', 'AndAnd', 'OrOr'
 Check 'rust-only: the installer uses no newer-shell-only syntax' (@($tokens | Where-Object { $v7 -contains $_.Kind.ToString() }).Count -eq 0)
 
+$onWindows = $OnWin; $ord = [StringComparison]::Ordinal
+. (ImportFn @('Get-PhysicalPath', 'Test-GitRefused', 'Set-GitRefusal', 'StripCtl', 'StripCtlNl'))
+function PhysOf($p) { $x = Get-PhysicalPath $p; if ($x) { $x } else { 'REFUSED' } }
+function BashPhysOf($p) { $o = & bash -c 'o=$(cd -P -- "$1" 2>/dev/null && pwd && echo x) || { echo REFUSED; exit; }; printf "%s" "${o%?x}"' _ $p 2>$null; (@($o) -join "`n") }
+function RefusalFor($t) { & { $Target = $t; function Test-InWorkTree { $false }; $script:gitRefusal = ''; [pscustomobject]@{ Refused = (Test-GitRefused); Text = $script:gitRefusal } } }
+function LinkChains($base) {
+  foreach ($pre in 'c', 'h') {
+    $len = if ($pre -eq 'c') { 30 } else { 45 }
+    for ($i = 0; $i -lt $len; $i++) { New-Item -ItemType SymbolicLink -Path "$base/$pre$i" -Target "$pre$($i + 1)" | Out-Null }
+    New-Item -ItemType SymbolicLink -Path "$base/$pre$len" -Target "x" | Out-Null
+  }
+}
+if ($canLink -and -not $OnWin) {
+  $r0 = (Get-Item -LiteralPath (NewDir)).FullName; New-Item -ItemType Directory "$r0/x" | Out-Null
+  New-Item -ItemType SymbolicLink -Path "$r0/lp1" -Target 'lp2' | Out-Null; New-Item -ItemType SymbolicLink -Path "$r0/lp2" -Target 'lp1' | Out-Null
+  LinkChains $r0
+  Check 'physical path: a link loop is refused, not returned as the logical path' ($null -eq (Get-PhysicalPath "$r0/lp1"))
+  Check 'physical path: a chain of 46 links is refused, a chain of 31 resolves' (($null -eq (Get-PhysicalPath "$r0/h0")) -and ((Get-PhysicalPath "$r0/c0") -ceq "$r0/x"))
+}
+if (-not $OnWin) {
+  $isRoot = "$(& id -u)".Trim() -eq '0'
+  if ($isRoot -and -not $env:CI) { "skip unreadable-parent checks (root reads every folder; run as a normal user, CI does)" }
+  else {
+    $r0 = (Get-Item -LiteralPath (NewDir)).FullName; $par = "$r0/par$([char]27)[31m$([char]10)"; $t = "$par/pkg"; New-Item -ItemType Directory $t | Out-Null
+    & chmod 000 -- $par
+    try { $rf = RefusalFor $t; $pp = PhysOf $t } finally { & chmod 755 -- $par }
+    Check 'physical path: a folder below an unreadable parent is refused (needs a non-root user, so CI must not run as root)' ((-not $isRoot) -and ($pp -ceq 'REFUSED'))
+    Check 'git: an unreadable parent is refused with its own message, not as a .git, and without control characters' ($rf.Refused -and ($rf.Text -match 'could not resolve the physical path of ') -and ($rf.Text -notmatch 'has a \.git') -and -not $rf.Text.Contains([string][char]27) -and -not $rf.Text.Contains("`n"))
+  }
+  $rngP = SeedRng 20260402; $r0 = (Get-Item -LiteralPath (NewDir)).FullName; $bad = 0; $nref = 0; $nok = 0
+  New-Item -ItemType Directory "$r0/x", "$r0/y" | Out-Null
+  foreach ($d in $r0, "$r0/x", "$r0/y") { foreach ($l in @(@('top', $r0), @('up', '..'), @('self', '.'))) { New-Item -ItemType SymbolicLink -Path "$d/$($l[0])" -Target $l[1] | Out-Null } }
+  foreach ($l in @(@("$r0/sib", 'x'), @("$r0/x/sib", '../y'), @("$r0/y/sib", '../x'), @("$r0/lp1", 'lp2'), @("$r0/lp2", 'lp1'))) { New-Item -ItemType SymbolicLink -Path $l[0] -Target $l[1] | Out-Null }
+  LinkChains $r0
+  $pool = 'x', 'y', 'top', 'up', 'self', 'sib', 'lp1', 'c0', 'h0', '..', '.', 'nope'
+  for ($n = 0; $n -lt 60; $n++) {
+    $p = $r0; foreach ($k in 1..($rngP.Next(6) + 1)) { $p += '/' + $pool[$rngP.Next($pool.Count)] }
+    $a = PhysOf $p; $b = BashPhysOf $p
+    if ($a -cne $b) { $bad++; "mismatch for $p : powershell [$a] bash [$b]" }
+    if ($a -ceq 'REFUSED') { $nref++ } else { $nok++ }
+  }
+  Check "physical path: property: the same seeded paths give the same answer in bash and PowerShell, refused or the same folder (60 seeded cases, $nref refused, $nok accepted)" (($bad -eq 0) -and ($nref -gt 5) -and ($nok -gt 5))
+}
+
 "$script:pass passed, $script:fail failed"
 if ($script:fail -gt 0) { exit 1 }

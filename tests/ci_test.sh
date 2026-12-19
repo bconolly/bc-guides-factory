@@ -140,41 +140,43 @@ check "test.yml pins every checkout, drops credentials on each and is read-only"
 srt_labels() { awk '/^  [a-z0-9-]+:/ { if (sub(/^  /, "")) job = $1 } /^    runs-on:/ { label[job] = $2 } /setup-ci\.sh sandbox/ { srt[job] = 1 } END { for (j in srt) print label[j] }' "$1" | sort -u; }
 check "every test.yml job that runs srt uses the same pinned runner label" bash -c "$(declare -f srt_labels) && l=\$(srt_labels '$T') && [ \$(printf '%s\n' \"\$l\" | grep -c .) -eq 1 ] && [ \"\$l\" != ubuntu-latest ]"
 
+yk() { printf '%s["'"'"']?(%s)["'"'"']?[ ]*:' "${2:-^ +(-[ ]+)?}" "$1"; }
 guard_step_ok() {
-  RE="$3" awk -v job="$2" -v strict="${4:-}" '
+  local ik='if|continue-on-error'
+  RE="$3" JK="$(yk "$ik" '^    ')" SK="$(yk "$ik")" RK="$(yk run)" awk -v job="$2" -v strict="${4:-}" '
     function fin() { if (injob && stepguard) { n++; if (stepbad) bad = 1 } stepguard = stepbad = 0 }
     /^[^ #]/ { fin(); injob = 0 }
     /^  [A-Za-z0-9_-]+:/ { fin(); injob = ($1 == job ":"); next }
     !injob { next }
-    /^    (if|continue-on-error):/ { bad = 1 }
-    /^      - / { fin() }
-    $0 ~ "^ +(- )?run: " ENVIRON["RE"] "[ ]*$" { stepguard = 1 }
-    /^ +(- )?(if|continue-on-error):/ { stepbad = 1; if (strict) bad = 1 }
+    $0 ~ ENVIRON["JK"] { bad = 1 }
+    /^      -[ ]/ { fin() }
+    $0 ~ ENVIRON["RK"] " " ENVIRON["RE"] "[ ]*$" { stepguard = 1 }
+    $0 ~ ENVIRON["SK"] { stepbad = 1; if (strict) bad = 1 }
     END { fin(); exit !(n >= 1 && !bad) }' "$1"
 }
 harness_guard_ok() { guard_step_ok "$1" bash 'bash tests\/harness_guard_test\.sh'; }
 yml() { printf 'jobs:\n  %s:\n%s\n' "$1" "$2"; }
 GS='    steps:\n      - run: bash tests/harness_guard_test.sh'
 check "test.yml runs the harness guard directly" harness_guard_ok "$T"
-check "guard step: accepted as a plain step of the bash job" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS')\" > '$Y/y1.yml'; harness_guard_ok '$Y/y1.yml'"
-check "guard step: refused when only another job runs it" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml other \"\$(printf '$GS')\" > '$Y/y2.yml'; ! harness_guard_ok '$Y/y2.yml'"
-check "guard step: refused when the bash job only mentions it in a comment" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      \043 - run: bash tests/harness_guard_test.sh\n      - run: true')\" > '$Y/y3.yml'; ! harness_guard_ok '$Y/y3.yml'"
+check "guard step: accepted as a plain step of the bash job" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS')\" > '$Y/y1.yml'; harness_guard_ok '$Y/y1.yml'"
+check "guard step: refused when only another job runs it" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml other \"\$(printf '$GS')\" > '$Y/y2.yml'; ! harness_guard_ok '$Y/y2.yml'"
+check "guard step: refused when the bash job only mentions it in a comment" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      \043 - run: bash tests/harness_guard_test.sh\n      - run: true')\" > '$Y/y3.yml'; ! harness_guard_ok '$Y/y3.yml'"
 for extra in '        if: false' '        continue-on-error: true'; do
-  check "guard step: refused with [${extra#        }] on the step" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n$extra')\" > '$Y/y4.yml'; ! harness_guard_ok '$Y/y4.yml'"
-  check "guard step: refused with [${extra#        }] on the step before the run line" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      - ${extra#        }\n        run: bash tests/harness_guard_test.sh')\" > '$Y/y5.yml'; ! harness_guard_ok '$Y/y5.yml'"
-  check "guard step: refused with [${extra#        }] on the job" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    ${extra#        }\n$GS')\" > '$Y/y6.yml'; ! harness_guard_ok '$Y/y6.yml'"
+  check "guard step: refused with [${extra#        }] on the step" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n$extra')\" > '$Y/y4.yml'; ! harness_guard_ok '$Y/y4.yml'"
+  check "guard step: refused with [${extra#        }] on the step before the run line" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      - ${extra#        }\n        run: bash tests/harness_guard_test.sh')\" > '$Y/y5.yml'; ! harness_guard_ok '$Y/y5.yml'"
+  check "guard step: refused with [${extra#        }] on the job" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    ${extra#        }\n$GS')\" > '$Y/y6.yml'; ! harness_guard_ok '$Y/y6.yml'"
 done
-check "guard step: an if: on a different step does not matter" bash -c "$(declare -f guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n      - if: always()\n        run: true')\" > '$Y/y7.yml'; harness_guard_ok '$Y/y7.yml'"
+check "guard step: an if: on a different step does not matter" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n      - if: always()\n        run: true')\" > '$Y/y7.yml'; harness_guard_ok '$Y/y7.yml'"
 
 job_block() { awk -v j="$2" '/^[^ #]/ { on = 0 } /^  [A-Za-z0-9_-]+:/ { on = ($1 == j ":") } on' "$1"; }
 job_has() { job_block "$1" "$2" | grep -qE -- "$3"; }
 job_label() { job_block "$1" "$2" | awk '/^    runs-on:/ { print $2 }'; }
 PW="pwsh"
-pr_plain() { awk '/^  pull_request:[ ]*$/ { f = seen = 1; next } f && /^[ ]*(#.*)?$/ { next } f { bad = /^ {4,}/; f = 0 } END { exit !(seen && !bad) }' "$1"; }
-pwsh_allowed() { local b; b=$(job_block "$1" pwsh); [ "$(grep -c 'uses:' <<<"$b")" -eq 1 ] && grep -qF "uses: actions/checkout@$PIN" <<<"$b" && [ "$(grep -cE '^ +(- )?run:' <<<"$b")" -eq 1 ] && ! grep -qE '^ +needs:' <<<"$b" && ! grep -qiE 'curl|wget|apt-get|invoke-webrequest|iwr|pip |npm |Install-Module|dotnet tool|brew |choco' <<<"$b"; }
+pr_plain() { FK="$(yk 'paths|paths-ignore|branches|branches-ignore|tags|types' '^ *')" awk '/^  pull_request:[ ]*$/ { f = seen = 1; next } f && /^[ ]*(#.*)?$/ { next } f { bad = /^ {3,}/ || $0 ~ ENVIRON["FK"]; f = 0 } END { exit !(seen && !bad) }' "$1"; }
+pwsh_allowed() { local b; b=$(job_block "$1" pwsh); [ "$(grep -c 'uses["'"'"']\?[ ]*:' <<<"$b")" -eq 1 ] && grep -qF "uses: actions/checkout@$PIN" <<<"$b" && [ "$(grep -cE "$(yk run)" <<<"$b")" -eq 1 ] && ! grep -qE "$(yk 'needs|shell|defaults|container|services')" <<<"$b" && ! grep -qiE 'curl|wget|apt-get|invoke-webrequest|iwr|\birm\b|invoke-restmethod|pip |npm |Install-Module|dotnet tool|brew |choco' <<<"$b"; }
 pwsh_ok() { pr_plain "$1" && guard_step_ok "$1" pwsh 'pwsh -NoProfile -File tests\/install\.tests\.ps1' strict && pwsh_allowed "$1"; }
 pw_yml() { printf 'on:\n  pull_request:\n%sjobs:\n  pwsh:\n    runs-on: ubuntu-24.04\n%s    steps:\n      - uses: actions/checkout@%s\n%s      - %srun: pwsh -NoProfile -File tests/install.tests.ps1\n%s' "$1" "$2" "$PIN" "${5:-}" "$3" "${6:-}" > "$4"; }
-PW_FNS="$(declare -f job_block job_has guard_step_ok pr_plain pwsh_allowed pwsh_ok)"
+PW_FNS="$(declare -f yk job_block job_has guard_step_ok pr_plain pwsh_allowed pwsh_ok)"
 pw_refused() { pw_yml "$2" "$3" "$4" "$Y/pw.yml" "${5:-}" "${6:-}"; check "pwsh job: refused with $1" bash -c "$PW_FNS; ! pwsh_ok '$Y/pw.yml'"; }
 pw_accepted() { pw_yml "$2" "$3" "$4" "$Y/pw.yml" "${5:-}" "${6:-}"; check "pwsh job: accepted with $1" bash -c "$PW_FNS; pwsh_ok '$Y/pw.yml'"; }
 pw_yml '' '' '' "$Y/pw0.yml"
@@ -206,11 +208,71 @@ pw_refused "a curl download on the job" '' '    env:
 ' ''
 pw_refused "an if: on the checkout step (strict)" '' '' '' '        if: always()
 ' ''
+for n in 1 2 3 4 5 6 7 8; do
+  ind=$(printf '%*s' "$n" '')
+  for k in paths '"paths"' "'branches'" 'paths-ignore' 'types'; do
+    pw_refused "a $k filter indented $n under pull_request" "$ind$k: [x]
+" '' ''
+  done
+done
+pw_refused "if: false after a two-space step dash" '' '' ' if: false
+        '
+pw_refused "a second run step after a two-space dash" '' '' '' '' '      -  run: echo hi
+'
+pw_refused "a second uses step after a three-space dash" '' '' '' '' '      -   uses: actions/setup-dotnet@v4
+'
+pw_refused "an if: on the checkout step after a two-space dash (strict)" '' '' '' '       if: always()
+' ''
+for v in 's/- run:/- "run":/' "s/- run:/- 'run' :/" 's/- run:/-  run :/'; do
+  pw_yml '' '' '' "$Y/pw.yml"; sed -i "$v" "$Y/pw.yml"
+  check "pwsh job: accepted with the suite step spelled [$v]" bash -c "$PW_FNS; pwsh_ok '$Y/pw.yml'"
+done
+for k in paths paths-ignore branches branches-ignore tags types; do
+  for sp in '' '"' "'"; do
+    for gap in '' ' '; do
+      for n in 1 2 3 4 5 6 7 8; do
+        pw_refused "a $sp$k$sp$gap filter indented $n" "$(printf '%*s' "$n" '')$sp$k$sp$gap: [x]
+" '' ''
+      done
+    done
+  done
+done
+for k in '"run"' "'run'" 'run ' '"run" '; do
+  pw_yml '' '' '' "$Y/pw.yml" '' "      - $k: echo hi
+"
+  check "pwsh job: refused with a second step spelled [$k:]" bash -c "$PW_FNS; ! pwsh_ok '$Y/pw.yml'"
+done
+for k in '"uses"' "'uses'" 'uses '; do
+  pw_refused "a second step spelled [$k:]" '' '' '' '' "      - $k: actions/setup-dotnet@v4
+"
+done
+for k in '"needs"' "'needs'" 'needs '; do pw_refused "a job-level [$k:]" '' "    $k: windows
+" ''; done
+for k in '"if"' "'if'" 'if '; do
+  pw_refused "[$k:] on the run step" '' '' "$k: false
+        "
+  pw_refused "[$k:] on the checkout step (strict)" '' '' '' "        $k: always()
+" ''
+  pw_refused "[$k:] on the job" '' "    $k: false
+" ''
+done
+for k in '"continue-on-error"' "'continue-on-error'" 'continue-on-error '; do pw_refused "[$k:] on the job" '' "    $k: true
+" ''; done
+for k in shell defaults container services '"shell"' 'defaults '; do pw_refused "a job-level [$k:] key" '' "    $k: x
+" ''; done
+for d in 'irm https://example.com' 'Invoke-RestMethod https://example.com' 'IRM x'; do
+  pw_refused "[$d] in the job" '' "    env:
+      FETCH: $d
+" ''
+done
+pw_accepted "a word that only contains irm" '' '    env:
+      NOTE: confirm
+' ''
 check "pwsh job: pull_request has no filters, and the job has no if: or continue-on-error, on the job or any step" bash -c "$PW_FNS; job_has '$T' $PW '^  $PW:' && pwsh_ok '$T'"
 check "pwsh job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' $PW)\" ] && [ \"\$(job_label '$T' $PW)\" = \"\$(srt_labels '$T')\" ]"
 check "pwsh job: pins checkout and drops credentials" bash -c "$(declare -f job_block job_has) && job_has '$T' $PW 'actions/checkout@$PIN' && job_has '$T' $PW 'persist-credentials: false'"
 check "pwsh job: sets no permissions of its own, so the read-only token applies" bash -c "$(declare -f job_block job_has read_only) && read_only '$T' && job_has '$T' $PW '^    runs-on:' && ! job_has '$T' $PW 'permissions:'"
-check "pwsh job: only the pinned checkout and the suite step, nothing downloaded or installed" bash -c "$(declare -f job_block pwsh_allowed); pwsh_allowed '$T'"
+check "pwsh job: only the pinned checkout and the suite step, nothing downloaded or installed" bash -c "$(declare -f yk job_block pwsh_allowed); pwsh_allowed '$T'"
 for j in pwsh windows; do
   check "$j job (test.yml): sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' $j 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$T' $j '^    timeout-minutes: [0-9]+\$'"
 done
@@ -220,6 +282,42 @@ for f in "$T" "$P"; do
   check "$(basename "$f"): Windows job timeout is 25 minutes, fitted to its ~17 minute measured run" bash -c "$(declare -f job_block job_has) && job_has '$f' windows '^    timeout-minutes: 25\$'"
 done
 check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
+commit_size_ok() {
+  local b; b=$(job_block "$1" commit-size)
+  [ "$(grep -c '^    if:' <<<"$b")" -eq 1 ] && grep -qxF "    if: github.event_name == 'pull_request'" <<<"$b" \
+    && [ "$(grep -c 'uses["'"'"']\?[ ]*:' <<<"$b")" -eq 1 ] && grep -qF "uses: actions/checkout@$PIN" <<<"$b" \
+    && grep -qx '          fetch-depth: 0' <<<"$b" && grep -qx '          persist-credentials: false' <<<"$b" \
+    && grep -qx '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$b" && grep -qx '          HEAD_SHA: ${{ github.event.pull_request.head.sha }}' <<<"$b" \
+    && [ "$(grep -cE "$(yk run)" <<<"$b")" -eq 1 ] && grep -qx '        run: bash .github/scripts/check-commit-size.sh "$BASE_SHA" "$HEAD_SHA"' <<<"$b" \
+    && ! grep -qE 'continue-on-error|permissions:|needs[ ]*:|\$\{\{[^}]*(github\.head_ref|title|body)' <<<"$b"
+}
+CS_FNS="$(declare -f yk job_block commit_size_ok)"
+check "test.yml has a commit-size job that runs the root check on pull requests, read-only, pinned and not skippable" bash -c "$CS_FNS; commit_size_ok '$T'"
+check "commit-size job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' commit-size)\" ] && [ \"\$(job_label '$T' commit-size)\" = \"\$(srt_labels '$T')\" ]"
+check "commit-size job: has a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' commit-size '^    timeout-minutes: [0-9]+\$'"
+cs_refused() {
+  sed "$2" "$T" > "$Y/cs.yml"
+  check "commit-size job: refused with $1" bash -c "$CS_FNS; ! commit_size_ok '$Y/cs.yml'"
+}
+cs_refused "the run line gone" '/check-commit-size\.sh "\$BASE_SHA"/d'
+cs_refused "a shallow checkout" '/^  commit-size:/,/^  [a-z]/{/fetch-depth: 0/d}'
+cs_refused "the pull_request condition gone" "/if: github.event_name == 'pull_request'/d"
+cs_refused "credentials kept" '/^  commit-size:/,/^  [a-z]/{/persist-credentials: false/d}'
+cs_refused "an unpinned checkout" '/^  commit-size:/,/^  [a-z]/s/checkout@[0-9a-f]*/checkout@v4/'
+cs_refused "continue-on-error" '/^  commit-size:/,/^  [a-z]/s/^    timeout-minutes: 5$/    timeout-minutes: 5\n    continue-on-error: true/'
+cs_refused "the job renamed away" 's/^  commit-size:/  commit-sizes:/'
+for ch in '*' '?' '[' ']' ':' '/'; do
+  SD=$(mktemp -d); cp "$S" "$SD/"; printf 'good.lock\na%sb.lock\n' "$ch" > "$SD/lock-files.txt"
+  out=$(bash "$SD/check-commit-size.sh" "$BASE" HEAD 2>&1 >/dev/null); rc=$?
+  check "check-commit-size.sh refuses a lock-files.txt entry with [$ch] (exit 2, names the entry)" test "$rc" -eq 2 -a -n "$out"
+  rm -rf "$SD"
+done
+SD=$(mktemp -d); cp "$S" "$SD/"; printf 'Good-1.lock\n_x.y\n' > "$SD/lock-files.txt"
+check "check-commit-size.sh accepts plain file names, dashes and underscores included" bash "$SD/check-commit-size.sh" "$BASE" HEAD
+rm -rf "$SD"
+mkdir -p "$Y/bad/src/.github/scripts"; printf 'plain.lock\na*b.lock\n' > "$Y/bad/src/.github/scripts/lock-files.txt"
+bad_inst() { local n; for n in plain.lock 'a*b.lock'; do ( SRC="$Y/bad/src"; prefix=x; eval "$(sed -n '/^weight() {/,/^}/p' "$ROOT/install.sh")"; [ "$(weight "$n" 2>/dev/null)" = 0 ] ) && echo "$n"; done; return 0; }
+check "install.sh counts a file named by a lock-files.txt entry that is not a plain file name, and skips a plain one" test "$(bad_inst)" = plain.lock
 RS="$Y/root"; mkdir -p "$RS/.github/scripts" "$RS/template/.github/scripts"; cp "$ROOT/.github/scripts/check-commit-size.sh" "$RS/.github/scripts/"; cp "$S" "$RS/template/.github/scripts/"
 printf '%s\n' custom.lock > "$RS/template/.github/scripts/lock-files.txt"
 check "root check-commit-size.sh keeps no inline lock file list" bash -c "! grep -q 'npm-shrinkwrap' '$ROOT/.github/scripts/check-commit-size.sh'"

@@ -62,21 +62,22 @@ function Get-PhysicalPath([string]$path) {
     $c = $todo[0]; $todo.RemoveAt(0)
     if (($c -eq '') -or ($c -eq '.')) { continue }
     if ($c -eq '..') { if ($cur) { $cur = $cur.Substring(0, $cur.LastIndexOf('/')) }; continue }
-    $next = "$cur/$c"; try { $lt = ([IO.DirectoryInfo]::new($next)).LinkTarget } catch { return $null }
-    if (-not $lt) { $cur = $next; continue }
-    if (++$hops -gt 40) { return $path }
+    $next = "$cur/$c"; $di = [IO.DirectoryInfo]::new($next); try { $lt = $di.LinkTarget } catch { return $null }
+    if (-not $lt) { if (-not $di.Exists) { return $null }; $cur = $next; continue }
+    if (++$hops -gt 40) { return $null }
     if ($lt.StartsWith('/', $ord)) { $cur = '' }
     $todo.InsertRange(0, [string[]]$lt.Split('/'))
   }
   if ($cur) { $cur } else { '/' }
 }
+function Set-GitRefusal([string]$why, [string]$fix) { $script:gitRefusal = "Could not read the git status of this project ($(StripCtlNl $why)). $fix, then run -Upgrade again. Nothing was changed."; $true }
 function Test-GitRefused {
   if (Test-InWorkTree) { return $false }
   $p = Get-PhysicalPath $Target
-  if (-not $p) { $script:gitRefusedAt = $Target; return $true }
+  if (-not $p) { return (Set-GitRefusal "could not resolve the physical path of $Target" 'Fix the links or folder permissions on the way to it') }
   while ($true) {
     $g = Join-Path $p '.git'
-    if ((Exists $g) -or (IsLink $g)) { $script:gitRefusedAt = $g; return $true }
+    if ((Exists $g) -or (IsLink $g)) { return (Set-GitRefusal "it has a .git at $g but git cannot use it" 'Fix that or move .git away') }
     $up = Split-Path -Parent $p
     if ((-not $up) -or ($up -ceq $p)) { return $false }
     $p = $up
@@ -730,7 +731,7 @@ function Get-DiffCount([string]$pa, [string]$pb) {
 # or the recorded base is not committed as it is. Untracked files do not block: they are backed up. If git itself cannot answer, it refuses.
 function Test-UpDirty {
   if (-not (Test-InWorkTree)) {
-    if (Test-GitRefused) { throw "Could not read the git status of this project (it has a .git at $(StripCtlNl $script:gitRefusedAt) but git cannot use it). Fix that or move .git away, then run -Upgrade again. Nothing was changed." }
+    if (Test-GitRefused) { throw $script:gitRefusal }
     return
   }
   # The commit step leaves staged changes alone and does not commit then, so refuse now, before any file is written.

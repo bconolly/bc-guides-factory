@@ -1139,4 +1139,16 @@ check "installer.md: edit ci.yml is scoped to a Rust stack" 'has_phrase "$ROOT/d
 check "installer.md: the answer ignores case and surrounding spaces" 'has_phrase "$ROOT/docs/installer.md" "case and surrounding spaces are ignored"'
 check "installer.md: the Windows kept line is for each unchanged Rust-only file when a Stack line is recorded" 'has_phrase "$ROOT/docs/installer.md" "for each unchanged Rust-only file when a Stack line is recorded"'
 check "readme: the answer rule is described once, in installer.md" '! has_phrase "$ROOT/README.md" "case and surrounding spaces"'
+LP=$(mktemp -d); mkdir -p "$LP/.github/scripts"
+seed_rng 20260301; pool=(a b Z 9 . - _ '*' '?' '[' ']' ':' '/'); bad=0; nplain=0; nglob=0
+for ((n=0;n<40;n++)); do
+  name=x; for ((k=RANDOM%5;k>=0;k--)); do name+=${pool[RANDOM % ${#pool[@]}]}; done; name+=z
+  printf '%s\n' "$name" > "$LP/.github/scripts/lock-files.txt"
+  case "$name" in *[*?\[\]:/]*) want=0; nglob=$((nglob+1));; *) want=1; nplain=$((nplain+1));; esac
+  got=$( SRC="$LP"; prefix=x; eval "$(sed -n '/^weight() {/,/^}/p' "$ROOT/install.sh")"; weight "${name##*/}" 2>/dev/null )
+  [ "$got" = 0 ] && skipped=1 || skipped=0
+  [ "$skipped" = "$want" ] || bad=$((bad+1))
+done
+rm -rf "$LP"
+check "git: property: install.sh skips a file named by a lock-files.txt entry exactly when the entry is a plain file name (40 seeded cases, $nplain plain, $nglob with * ? [ ] : or /)" "[ $bad -eq 0 ] && [ $nplain -gt 0 ] && [ $nglob -gt 0 ]"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -5,7 +5,7 @@ CHANGES="$ROOT/docs/harness-changes.md"
 GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
 LOCK_LIST=template/.github/scripts/lock-files.txt
-HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh "$LOCK_LIST")
+HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh "$LOCK_LIST" .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh)
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
@@ -155,7 +155,7 @@ check "harness-changes.md has the table header" grep -qxF '| Date | Slice | Task
 seed_unguarded() {
   local tests=$1 gates=$2 f p; shift 2
   for p in "$@"; do [ "$p" = tests/_seed.sh ] && return 0; done
-  for f in $(grep -v '^#' "$gates" | cut -f1 | sort -u); do [ "$f" != "${0##*/}" ] && grep -q '_seed\.sh' "$tests/$f" && printf '%s\n' "$f"; done
+  for f in $(grep -v '^#' "$gates" | cut -f1 | sort -u); do [ "$f" != harness_guard_test.sh ] && grep -q '_seed\.sh' "$tests/$f" && printf '%s\n' "$f"; done
   return 0
 }
 check "tests/_lib.sh defines a check() that counts a failure and a pass" lib_check_ok "$ROOT/tests/_lib.sh"
@@ -170,7 +170,7 @@ first_blob "$ROOT" tests/fixtures/gate-tests.txt > "$TMP/gates0.txt"
 check "gate-tests.txt has an adding commit, so its first copy is read from history" test -s "$TMP/gates0.txt"
 check "gate checks named in gate-tests.txt, now or first committed, survive or have a reasoned row" test -z "$(GATE_ROOT=$ROOT GATE_BASE=$BASE gates_unmet "$ROOT/tests" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 check "every changed harness path since the Baseline has a row" test -z "$(paths_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
-check "every task that changed a gate test file since the Baseline has its own reasoned row for it" test -z "$(tasks_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
+check "every task that changed a gate test file or the lock-files list since the Baseline has its own reasoned row for it" test -z "$(tasks_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 check "no gate suite sources tests/_seed.sh while it is outside HARNESS_PATHS" test -z "$(seed_unguarded "$ROOT/tests" "$GATES" "${HARNESS_PATHS[@]}")"
 mkdir -p "$TMP/sd"; printf '. "$ROOT/tests/_seed.sh"\n' > "$TMP/sd/s_test.sh"; printf 'x\n' > "$TMP/sd/o_test.sh"
 printf 's_test.sh\tc1\no_test.sh\tc2\n' > "$TMP/sd/gates.txt"
@@ -180,6 +180,8 @@ printf 'o_test.sh\tc2\n' > "$TMP/sd/gates2.txt"
 printf 'S=tests/_seed.sh; [ -f "$S" ] && . "$S"\n' > "$TMP/sd/v_test.sh"; printf 'v_test.sh\tc3\n' > "$TMP/sd/gates3.txt"
 check "seed_unguarded names a gate suite that sources _seed.sh through a variable or after &&" test "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates3.txt" tests/_lib.sh)" = v_test.sh
 check "seed_unguarded ignores a suite that is not a gate suite" test -z "$(seed_unguarded "$TMP/sd" "$TMP/sd/gates2.txt" tests/_lib.sh)"
+printf 'grep -q _seed.sh x\n' > "$TMP/sd/harness_guard_test.sh"; printf 'harness_guard_test.sh\tc4\n' > "$TMP/sd/gates4.txt"
+check "seed_unguarded skips the guard file by its literal name, however the script was started" bash -c "$(declare -f seed_unguarded); [ -z \"\$(seed_unguarded '$TMP/sd' '$TMP/sd/gates4.txt' tests/_lib.sh)\" ]"
 
 mkdir -p "$TMP/t"; printf 'check "kept one" true\n' > "$TMP/t/a_test.sh"
 printf 'a_test.sh\tkept one\na_test.sh\tgone one\n' > "$TMP/g.txt"
@@ -221,6 +223,13 @@ echo yarn.lock >> "$R/template/.github/scripts/lock-files.txt"
 check "paths_unrecorded reports a changed lock-files.txt (the duplicate counter's skip list) with no row" test "$(paths_unrecorded "$R" HEAD~1 "$TMP/pc.md" "$TMP/g.txt" | grep lock-files)" = template/.github/scripts/lock-files.txt
 printf '| 1/1 | S | T | template/.github/scripts/lock-files.txt | changed | r | AC-18 |\n' >> "$TMP/pc.md"
 check "paths_unrecorded accepts a changed lock-files.txt once a row exists" test -z "$(paths_unrecorded "$R" HEAD~1 "$TMP/pc.md" "$TMP/g.txt" | grep lock-files)"
+mkdir -p "$R/.github/scripts"; printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n' > "$TMP/pcs.md"
+for cs in .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh; do
+  echo one > "$R/$cs"; git -C "$R" add "$cs"; git -C "$R" commit -qm "cs $cs"; echo two > "$R/$cs"
+  check "paths_unrecorded reports a changed $cs (a commit-size gate) with no row" test "$(paths_unrecorded "$R" HEAD~1 "$TMP/pcs.md" "$TMP/g.txt" | grep check-commit-size)" = "$cs"
+  printf '| 1/1 | S | T | %s | changed | r | AC-40 |\n' "$cs" >> "$TMP/pcs.md"
+  check "paths_unrecorded accepts a changed $cs once a row exists" test -z "$(paths_unrecorded "$R" HEAD~1 "$TMP/pcs.md" "$TMP/g.txt" | grep check-commit-size)"
+done
 
 gen_json() {
   jq -n --argjson p "$1" '{sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false}} | setpath($p; $ARGS.positional)' --args "${@:2}"
