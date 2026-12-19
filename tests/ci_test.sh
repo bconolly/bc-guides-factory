@@ -141,6 +141,7 @@ srt_labels() { awk '/^  [a-z0-9-]+:/ { if (sub(/^  /, "")) job = $1 } /^    runs
 check "every test.yml job that runs srt uses the same pinned runner label" bash -c "$(declare -f srt_labels) && l=\$(srt_labels '$T') && [ \$(printf '%s\n' \"\$l\" | grep -c .) -eq 1 ] && [ \"\$l\" != ubuntu-latest ]"
 
 yk() { printf '%s["'"'"']?(%s)["'"'"']?[ ]*:' "${2:-^ +(-[ ]+)?}" "$1"; }
+no_top_defaults() { ! grep -qE "$(yk defaults '^')" "$1"; }
 guard_step_ok() {
   local ik='if|continue-on-error'
   RE="$3" JK="$(yk "$ik" '^    ')" SK="$(yk "$ik")" RK="$(yk run)" awk -v job="$2" -v strict="${4:-}" '
@@ -186,9 +187,9 @@ pwsh_listed() {
     END { for (k in key) if (key[k] > 1) bad = 1; exit !(!bad && key["runs-on:"] == 1 && key["steps:"] == 1 && uses == 1 && run == 1 && with <= 1 && cred <= 1) }'
 }
 pwsh_allowed() { pwsh_listed "$1" && ! job_block "$1" pwsh | grep -qiE 'curl|wget|apt-get|invoke-webrequest|iwr|\birm\b|invoke-restmethod|pip |npm |Install-Module|dotnet tool|brew |choco'; }
-pwsh_ok() { pr_plain "$1" && guard_step_ok "$1" pwsh 'pwsh -NoProfile -File tests\/install\.tests\.ps1' strict && pwsh_allowed "$1"; }
+pwsh_ok() { no_top_defaults "$1" && pr_plain "$1" && guard_step_ok "$1" pwsh 'pwsh -NoProfile -File tests\/install\.tests\.ps1' strict && pwsh_allowed "$1"; }
 pw_yml() { printf 'on:\n  pull_request:\n%sjobs:\n  pwsh:\n    runs-on: ubuntu-24.04\n%s    steps:\n      - uses: actions/checkout@%s\n%s      - %srun: pwsh -NoProfile -File tests/install.tests.ps1\n%s' "$1" "$2" "$PIN" "${5:-}" "$3" "${6:-}" > "$4"; }
-PW_FNS="$(declare -f yk job_block job_has guard_step_ok pr_plain pwsh_listed pwsh_allowed pwsh_ok)"
+PW_FNS="$(declare -f yk no_top_defaults job_block job_has guard_step_ok pr_plain pwsh_listed pwsh_allowed pwsh_ok)"
 pw_refused() { pw_yml "$2" "$3" "$4" "$Y/pw.yml" "${5:-}" "${6:-}"; check "pwsh job: refused with $1" bash -c "$PW_FNS; ! pwsh_ok '$Y/pw.yml'"; }
 pw_accepted() { pw_yml "$2" "$3" "$4" "$Y/pw.yml" "${5:-}" "${6:-}"; check "pwsh job: accepted with $1" bash -c "$PW_FNS; pwsh_ok '$Y/pw.yml'"; }
 pw_yml '' '' '' "$Y/pw0.yml"
@@ -282,6 +283,12 @@ pw_refused "a real filter above a later 2-space decoy pull_request: line" '    p
   pull_request:
   text
 '
+pw_refused "a top-level defaults: run shell block" '' '' '' '' 'defaults:
+  run:
+    shell: "true {0}"
+'
+pw_refused "a top-level quoted defaults: key" '' '' '' '' '"defaults": {run: {working-directory: sub}}
+'
 pw_refused "a second pull_request: key in the on block" '  pull_request:
 ' '' ''
 pw_accepted "a 2-space pull_request: line inside a block scalar after the on block" '' '' '' '' 'x: |
@@ -295,7 +302,12 @@ pw_accepted "a word that only contains irm" '' '    env:
 ' ''
 PW_DECOY_NEUTRAL=($'\043 decoy' $'    \043 decoy' $'      \043 decoy' $'        \043 decoy' '')
 PW_DECOY_CHANGING=('    ? if' '    : false' '      - *x' '      - &x run: echo hi' '    if: false' '        if: false' '    "continue-on-error": true' '    "r\u0075n": echo hi' '      - "r\u0075n": echo hi' '    strategy:' '    permissions:' '    outputs:' '    "shell": bash' '    <<: *y' '      - uses: ./local' '      - name: x' '      - !!str run: echo hi' '      - ? run' '        : echo hi' '        shell: bash' '        working-directory: sub' '    - x')
-pw_yml '' '' '' "$Y/pw_base.yml"; PW_LINES=$(wc -l < "$Y/pw_base.yml"); PW_FIRST=$(grep -n "^  pwsh:" "$Y/pw_base.yml" | cut -d: -f1)
+pw_yml '' '    timeout-minutes: 15
+    env:
+      POWERSHELL_TELEMETRY_OPTOUT: "1"
+' '' "$Y/pw_base.yml" '        with:
+          persist-credentials: false
+'; PW_LINES=$(wc -l < "$Y/pw_base.yml"); PW_FIRST=$(grep -n "^  pwsh:" "$Y/pw_base.yml" | cut -d: -f1)
 pw_decoy_ok() { local i=$1 d=$2; { head -n "$i" "$Y/pw_base.yml"; printf '%s\n' "$d"; tail -n +"$((i+1))" "$Y/pw_base.yml"; } > "$Y/pw_d.yml"; bash -c "$PW_FNS; pwsh_ok '$Y/pw_d.yml'"; }
 decoy_bad=''
 for i in $(seq "$PW_FIRST" "$PW_LINES"); do
@@ -319,14 +331,14 @@ done
 check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
 commit_size_ok() {
   local b; b=$(job_block "$1" commit-size)
-  [ "$(grep -cE "$(yk if)" <<<"$b")" -eq 1 ] && grep -qxF "    if: github.event_name == 'pull_request'" <<<"$b" \
+  no_top_defaults "$1" && [ "$(grep -cE "$(yk if)" <<<"$b")" -eq 1 ] && grep -qxF "    if: github.event_name == 'pull_request'" <<<"$b" \
     && [ "$(grep -c 'uses["'"'"']\?[ ]*:' <<<"$b")" -eq 1 ] && grep -qF "uses: actions/checkout@$PIN" <<<"$b" \
     && grep -qx '          fetch-depth: 0' <<<"$b" && grep -qx '          persist-credentials: false' <<<"$b" \
     && grep -qx '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' <<<"$b" && grep -qx '          HEAD_SHA: ${{ github.event.pull_request.head.sha }}' <<<"$b" \
     && [ "$(grep -cE "$(yk run)" <<<"$b")" -eq 1 ] && grep -qx '        run: bash .github/scripts/check-commit-size.sh "$BASE_SHA" "$HEAD_SHA"' <<<"$b" \
-    && ! grep -qE "$(yk 'shell|working-directory')" <<<"$b" && ! grep -qE 'continue-on-error|permissions:|needs[ ]*:|\$\{\{[^}]*(github\.head_ref|title|body)' <<<"$b"
+    && ! grep -qE "$(yk 'shell|working-directory|defaults')" <<<"$b" && ! grep -qE 'continue-on-error|permissions:|needs[ ]*:|\$\{\{[^}]*(github\.head_ref|title|body)' <<<"$b"
 }
-CS_FNS="$(declare -f yk job_block commit_size_ok)"
+CS_FNS="$(declare -f yk no_top_defaults job_block commit_size_ok)"
 check "test.yml has a commit-size job that runs the root check on pull requests, read-only, pinned and not skippable" bash -c "$CS_FNS; commit_size_ok '$T'"
 check "commit-size job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' commit-size)\" ] && [ \"\$(job_label '$T' commit-size)\" = \"\$(srt_labels '$T')\" ]"
 check "commit-size job: has a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' commit-size '^    timeout-minutes: [0-9]+\$'"
@@ -346,6 +358,10 @@ cs_refused "a quoted step-level if: after the run line" '/^  commit-size:/,/^  [
 cs_refused "an if: before the run line, in a dash step" '/^  commit-size:/,/^  [a-z]/s/^\(        run: bash .github.*\)$/\1\n      - if: false\n        run: true/'
 cs_refused "a shell: override on the check step" '/^  commit-size:/,/^  [a-z]/s/^\(        run: bash .github.*\)$/\1\n        shell: true/'
 cs_refused "a working-directory: on the check step" '/^  commit-size:/,/^  [a-z]/s/^\(        run: bash .github.*\)$/\1\n        working-directory: sub/'
+cs_refused "a job-level flow-form defaults:" '/^  commit-size:/,/^  [a-z]/s/^    timeout-minutes: 5$/    timeout-minutes: 5\n    defaults: {run: {shell: "true {0}"}}/'
+cs_refused "a quoted job-level defaults:" '/^  commit-size:/,/^  [a-z]/s/^    timeout-minutes: 5$/    timeout-minutes: 5\n    "defaults":\n      run:\n        shell: "true {0}"/'
+cs_refused "a top-level defaults: run working-directory block" 's/^jobs:/defaults:\n  run:\n    working-directory: sub\njobs:/'
+check "test.yml has no top-level defaults: key, which would reach every job" no_top_defaults "$T"
 for ch in '*' '?' '[' ']' ':' '/'; do
   SD=$(mktemp -d); cp "$S" "$SD/"; printf 'good.lock\na%sb.lock\n' "$ch" > "$SD/lock-files.txt"
   out=$(bash "$SD/check-commit-size.sh" "$BASE" HEAD 2>&1 >/dev/null); rc=$?
