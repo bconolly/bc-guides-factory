@@ -231,6 +231,9 @@ check "recorded attrs that are not JSON give a clean refusal and no traceback" b
 sql "update state set attrs = ? where item = ?" "[1]" Q1
 check "recorded attrs that are not an object give a clean refusal and no traceback" bash -c '"$@" >"$0/o" 2>&1; [ $? = 1 ] && grep -q "^refused: recorded attrs for" "$0/o" && ! grep -q Traceback "$0/o"' "$W" "$FSM" transition task Q1 developer_returned --role developer --attr base=$H
 check "the table is read by one shared read_table in the linter" bash -c 'grep -q "^def read_table" "$1/scripts/fsm/lint.py" && grep -q "LINT.read_table" "$1/scripts/fsm/fsm.py" && ! grep -q "object_pairs_hook" "$1/scripts/fsm/fsm.py" && [ "$(grep -c "object_pairs_hook" "$1/scripts/fsm/lint.py")" = 1 ]' _ "$ROOT"
+fresh; sql "CREATE TRIGGER h_fail BEFORE INSERT ON history BEGIN SELECT RAISE(ABORT,'x'); END"
+check "a failing history insert rolls the moved state row back on transition" refuses_with "database error" transition task T1 developer_returned --role developer --attr base=$H
+check "a failing history insert rolls the new state row back on add" refuses_with "database error" add task NEW1
 
 fresh; RANDOM=$SEED
 mapfile -t EVENTS < <(jq -r '[.events[].event] | unique | .[]' "$TABLE"); EVENTS+=(bogus)
@@ -291,27 +294,33 @@ vok() { "$FSM" verify --in "$EXP" >"$W/out" 2>&1 && grep -q '^ok: ' "$W/out"; }
 vfail() { "$FSM" verify --in "$EXP" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "$1" "$W/out" && ! grep -q Traceback "$W/out"; }
 db_tamper_fails() { local s; seed_db && vok && tamper "$1" && s=$(cksum <"$FSM_DB") && vfail "$2" && [ "$(cksum <"$FSM_DB")" = "$s" ]; }
 exp_tamper_fails() { seed_db && vok && bash -c "$1" _ "$EXP" && vfail "$2"; }
-reexport_raw() { python3 -I -c '
-import json, sqlite3, sys
-cols = "seq,ts,machine,item,event,from_state,to_state,role,note,attrs,prev_hash,hash"
-rows = [dict(zip(cols.split(","), r)) for r in sqlite3.connect(sys.argv[1]).execute("select %s from history order by seq" % cols)]
-open(sys.argv[2], "w").write("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))' "$FSM_DB" "$EXP"; }
-FORGE_PY='
+PYLIB='
 import hashlib, json, sqlite3, sys
+COLS = "seq,ts,machine,item,event,from_state,to_state,role,note,attrs,prev_hash,hash".split(",")
+def digest(r): return hashlib.sha256(json.dumps([r[k] for k in COLS[:10]] + [r["prev_hash"]], separators=(",", ":")).encode()).hexdigest()
+def read_rows(path): return [json.loads(l) for l in open(path)]
+def write_rows(path, rows): open(path, "w").write("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))
+def db_rows(db): return [dict(zip(COLS, r)) for r in sqlite3.connect(db).execute("select %s from history order by seq" % ",".join(COLS))]
+def rehash(rows):
+    for k, r in enumerate(rows, 1):
+        r["seq"], r["prev_hash"] = k, rows[k - 2]["hash"] if k > 1 else "0" * 64
+        r["hash"] = digest(r)
+'
+pyrun() { python3 -I -c "$PYLIB$1" "${@:2}"; }
+reexport_raw() { pyrun 'write_rows(sys.argv[2], db_rows(sys.argv[1]))' "$FSM_DB" "$EXP"; }
+FORGE_PY='
 db, seq, field, value, relink = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5] == "relink"
-cols = "seq,ts,machine,item,event,from_state,to_state,role,note,attrs,prev_hash,hash".split(",")
-def digest(r): return hashlib.sha256(json.dumps([r[k] for k in cols[:10]] + [r["prev_hash"]], separators=(",", ":")).encode()).hexdigest()
-c = sqlite3.connect(db)
-rows = [dict(zip(cols, r)) for r in c.execute("select %s from history order by seq" % ",".join(cols))]
+rows = db_rows(db)
 assert all(r["hash"] == digest(r) for r in rows), "documented hash formula does not match the stored hashes"
+c = sqlite3.connect(db)
 c.execute("drop trigger history_no_update")
 rows[seq - 1][field] = value
 for k in range(seq - 1, len(rows) if relink else seq):
     if k and relink: rows[k]["prev_hash"] = rows[k - 1]["hash"]
     rows[k]["hash"] = digest(rows[k])
-    c.execute("update history set %s where seq=?" % ", ".join(f + "=?" for f in cols[1:]), [rows[k][f] for f in cols[1:]] + [rows[k]["seq"]])
+    c.execute("update history set %s where seq=?" % ", ".join(f + "=?" for f in COLS[1:]), [rows[k][f] for f in COLS[1:]] + [rows[k]["seq"]])
 c.commit()'
-forge() { python3 -I -c "$FORGE_PY" "$FSM_DB" "$@"; }
+forge() { pyrun "$FORGE_PY" "$FSM_DB" "$@"; }
 forge_case() { seed_db && vok && forge "$1" "$2" "$3" "$4" && reexport_raw && vfail "$5"; }
 check "a hash recomputed by hand with the wrong prev_hash fails verify at that seq" forge_case 4 prev_hash "$(printf 'f%.0s' {1..64})" norelink "seq 4: prev_hash"
 check "a validly hashed and chained row by a role the table does not allow fails verify at that seq" forge_case 7 role judge relink "seq 7: event"
@@ -331,13 +340,13 @@ for line in open(sys.argv[1]):
 assert prev != "0" * 64' "$EXP"
 check "the export is mode 0644 and a second export gives identical bytes" bash -c 'cp "$2" "$3/first" && "$4" export --out "$2" >/dev/null && cmp -s "$3/first" "$2" && [ "$(stat -c %a "$2")" = 644 ]' _ x "$EXP" "$W" "$FSM"
 check "an edited note fails verify at its seq and writes nothing" db_tamper_fails "update history set note='x' where seq=3" "seq 3"
-check "an edited event fails verify even where the turn count would change (S1-T2-sec-10)" db_tamper_fails "update history set event='changes' where event='reviewers_done'" "seq 7"
+check "an edited event fails verify even where the turn count would change" db_tamper_fails "update history set event='changes' where event='reviewers_done'" "seq 7"
 check "a deleted row fails verify at the gap" db_tamper_fails "delete from history where seq=4" "seq 4"
 check "a reordered pair of rows fails verify at the first moved row" db_tamper_fails "update history set seq=-1 where seq=3; update history set seq=3 where seq=4; update history set seq=4 where seq=-1" "seq 3"
 check "an inserted row after the last fails verify" db_tamper_fails "insert into history values (8,'2026-01-01T00:00:00Z','task','A','add','-','building','owner','','{}','$(printf 'a%.0s' {1..64})','$(printf 'b%.0s' {1..64})')" "seq 8"
 check "a state row changed directly with sqlite fails verify naming the item" db_tamper_fails "update state set state='done' where item='B'" "task B"
 check "stored attrs that disagree with the history fail verify" db_tamper_fails "update state set attrs='{}' where item='A'" "task A"
-check "a truncated export fails verify naming the missing seq" exp_tamper_fails 'head -n -1 "$1" >"$1.t" && mv "$1.t" "$1"' "seq 7"
+check "a truncated export fails verify naming the missing seq" exp_tamper_fails 'head -n -1 "$1" >"$1.t" && mv "$1.t" "$1"' "seq 7: export is missing"
 check "an export with an extra row fails verify" exp_tamper_fails 'tail -n1 "$1" >>"$1"' "seq 8"
 check "an export row with an edited note fails verify at that seq" exp_tamper_fails 'sed -i "3s/\"note\":\"[^\"]*\"/\"note\":\"zz\"/" "$1"' "seq 3"
 check "an export without its final newline fails verify" exp_tamper_fails 'printf %s "$(cat "$1")" >"$1.t" && mv "$1.t" "$1"' "newline"
@@ -363,12 +372,9 @@ check "rebuild is refused on an export with a deleted row and creates nothing" r
 check "rebuild is refused on an export that is not JSON and creates nothing" rebuild_tampered 'echo "{nope" >>"$1"' "seq 8"
 illegal_but_hashed() {
   seed_db && rm -rf "$W/db" || return 1
-  python3 -I -c '
-import hashlib, json, sys
-rows = [json.loads(l) for l in open(sys.argv[1])]
-r = rows[-1]; r["to_state"] = "done"; r["event"] = "owner_accepted"
-r["hash"] = hashlib.sha256(json.dumps([r[k] for k in ("seq","ts","machine","item","event","from_state","to_state","role","note","attrs")] + [r["prev_hash"]], separators=(",", ":")).encode()).hexdigest()
-open(sys.argv[1], "w").write("".join(json.dumps(x, separators=(",", ":")) + "\n" for x in rows))' "$EXP" || return 1
+  pyrun '
+rows = read_rows(sys.argv[1]); r = rows[-1]; r["to_state"] = "done"; r["event"] = "owner_accepted"; r["hash"] = digest(r)
+write_rows(sys.argv[1], rows)' "$EXP" || return 1
   "$FSM" rebuild --in "$EXP" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "seq 7" "$W/out" && [ ! -e "$W/db" ]
 }
 check "rebuild is refused on an export row with an illegal transition even when its hash is valid" illegal_but_hashed
@@ -378,6 +384,47 @@ check "a path with a control character is refused" bash -c '"$1" verify --in "$(
 mkdir -p "$W/tree/scripts" "$W/tree/docs/plan"; cp -r "$ROOT/scripts/fsm" "$W/tree/scripts/fsm"; cp -r "$ROOT/docs/machines" "$W/tree/docs/machines"
 default_path_case() { seed_db && "$W/tree/scripts/fsm/fsm.sh" export >/dev/null && [ -f "$W/tree/docs/plan/fsm-history.jsonl" ] && "$W/tree/scripts/fsm/fsm.sh" verify | grep -q "^ok: "; }
 check "the default export path is docs/plan/fsm-history.jsonl under the repo root and verify reads it" default_path_case
+check "rebuild is refused on an export line with a duplicate JSON key and creates nothing" rebuild_tampered 'sed -i "1s/^{/{\"seq\":1,/" "$1"' "seq 1"
+check "rebuild is refused on an export with CRLF line ends and creates nothing" rebuild_tampered 'sed -i "s/\$/\r/" "$1"' "seq 1"
+rebuild_keeps_empty() { seed_db && rm -rf "$W/db" && mkdir -p "$W/db" && : >"$FSM_DB" && "$FSM" rebuild --in "$EXP" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "already exists" "$W/out" && [ ! -s "$FSM_DB" ]; }
+check "rebuild never replaces an existing file, even a zero-byte one" rebuild_keeps_empty
+tampered_refuses() { seed_db && tamper "$1" && refuses_with "verify failed" "${@:2}"; }
+check "transition is refused on a database with an edited history row and nothing changes" tampered_refuses "update history set note='x' where seq=2" transition task B developer_returned --role developer --attr base=$H
+check "add is refused on a database with an edited history row and nothing changes" tampered_refuses "update history set note='x' where seq=2" add task C
+check "transition is refused on a database with an edited state row and nothing changes" tampered_refuses "update state set state='done' where item='A'" transition task B developer_returned --role developer --attr base=$H
+check "add is refused on a database with an edited state row and nothing changes" tampered_refuses "update state set state='done' where item='A'" add task C
+check "a temp file the export did not create is never unlinked" python3 -I -B -c '
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+target = sys.argv[2]; tmp = "%s.tmp%d" % (target, os.getpid())
+open(tmp, "w").write("theirs")
+try: m._write_atomic(target, "x")
+except m.Refused: pass
+else: sys.exit("expected a refusal")
+assert open(tmp).read() == "theirs" and not os.path.exists(target)' "$ROOT/scripts/fsm/fsm.py" "$W/foreign.jsonl"
+
+BR="$W/brepo"; FSM_MAIN=$FSM; FSM="$BR/scripts/fsm/fsm.sh"
+gitc() { git -C "$BR" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+rm -rf "$BR" "$W/db"; mkdir -p "$BR/scripts" "$BR/docs/plan"; cp -r "$ROOT/scripts/fsm" "$BR/scripts/fsm"; cp -r "$ROOT/docs/machines" "$BR/docs/machines"; git init -q "$BR"
+gitc commit -q --allow-empty -m "no history yet"
+"$FSM" init >/dev/null; "$FSM" add task A >/dev/null
+review_cycle A developer_returned developer; task A changes --role developer >/dev/null
+task A developer_returned --role developer --attr base=$H >/dev/null; task A reviewers_called --role developer >/dev/null; reviews A PASS PASS >/dev/null
+"$FSM" export >/dev/null; gitc add docs/plan/fsm-history.jsonl; gitc commit -q -m "history with two review cycles"
+bok() { "$FSM" verify --base "$1" >"$W/out" 2>&1 && grep -q '^ok: ' "$W/out"; }
+bfail() { "$FSM" verify --base "$1" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "$2" "$W/out" && ! grep -q Traceback "$W/out"; }
+"$FSM" add task B >/dev/null; "$FSM" export >/dev/null
+check "verify --base accepts a history that only appended to the committed one" bok HEAD
+check "verify --base treats a ref without the export file as an empty history" bok HEAD~1
+check "verify --base refuses an unknown ref" bfail nosuchref "not a commit"
+bad_refs() { local r; for r in -x --output=x 'a b' 'HEAD:docs' '$(touch x)' 'a;b' $'a\nb'; do bfail "$r" "^refused: base" || return 1; done; }
+check "verify --base refuses a ref that starts with a dash or has unsafe characters" bad_refs
+check "--base is only accepted by verify" bash -c 'for c in export rebuild; do "$1" $c --base HEAD >/dev/null 2>&1; [ $? = 1 ] || exit 1; done' _ "$FSM"
+pyrun 'rows = read_rows(sys.argv[1]); del rows[1:7]; rehash(rows); write_rows(sys.argv[1], rows)' "$BR/docs/plan/fsm-history.jsonl"
+rm -rf "$W/db"; "$FSM" rebuild >/dev/null 2>&1
+check "a legal review cycle deleted from the database, re-hashed and re-exported passes plain verify" bash -c '"$1" verify >/dev/null' _ "$FSM"
+check "the same deletion fails verify --base the commit that holds the earlier history" bfail HEAD "seq 2: .* not a prefix"
+FSM=$FSM_MAIN
 
 fifo_refused() { rm -rf "$W/db"; mkdir -p "$W/db"; mkfifo "$FSM_DB"; timeout 10 "$FSM" verify --in "$EXP" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "^refused: database" "$W/out"; }
 check "a FIFO at the database path is refused without hanging" fifo_refused
@@ -389,10 +436,10 @@ rm -rf "$W/db"; mkdir -p "$W/db"; python3 -I -c 'import sqlite3,sys; c=sqlite3.c
 check "a database from before the hash chain is refused by add, verify and init" bash -c 'for a in "add task Z7" "verify --in $2" "init"; do "$1" $a >"$3/out" 2>&1; [ $? = 1 ] && grep -q "schema version" "$3/out" || exit 1; done' _ "$FSM" "$EXP" "$W"
 
 
-mutate_export() { python3 -I -c '
-import json, random, sys
+mutate_export() { pyrun '
+import random
 rng = random.Random(int(sys.argv[2]))
-rows = [json.loads(l) for l in open(sys.argv[1])]
+rows = read_rows(sys.argv[1])
 i = rng.randrange(len(rows)); kind = rng.choice(["field", "field", "field", "delete", "swap", "dup"])
 if kind == "field":
     k = rng.choice(list(rows[i])); v = rows[i][k]
@@ -401,19 +448,27 @@ elif kind == "delete": del rows[i]
 elif kind == "swap" and len(rows) > 1:
     j = i - 1 if i else 1; rows[i], rows[j] = rows[j], rows[i]
 else: rows.insert(i, dict(rows[i]))
-open(sys.argv[1], "w").write("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))' "$1" "$2"; }
+write_rows(sys.argv[1], rows)' "$1" "$2"; }
 fresh; RANDOM=$SEED; accepted=0; walk_bad=0; walk 120
-prop_cases=12; prop_bad=0; prop_det=0
+prop_bad=0; prop_det=0
 "$FSM" export --out "$W/p0.jsonl" >/dev/null && "$FSM" export --out "$W/p1.jsonl" >/dev/null && cmp -s "$W/p0.jsonl" "$W/p1.jsonl" && prop_det=1
 check "property (seed $SEED): export is deterministic, the same bytes twice" [ "$prop_det" = 1 ]
 before=$(dump); rm -rf "$W/db"; "$FSM" rebuild --in "$W/p0.jsonl" >/dev/null 2>&1; after=$(dump)
 check "property (seed $SEED, $accepted walked moves): rebuild(export(history)) gives the same state and history dump and verify ok" bash -c '[ -n "$1" ] && [ "$1" = "$2" ] && "$3" verify --in "$4" >/dev/null && [ "$5" -gt 5 ]' _ "$before" "$after" "$FSM" "$W/p0.jsonl" "$accepted"
+rebuild_fate() {
+  local rc ok=1; mv "$W/db" "$W/dbkeep"
+  "$FSM" rebuild --in "$W/pm.jsonl" >/dev/null 2>&1; rc=$?
+  if cmp -s -n "$(stat -c %s "$W/pm.jsonl")" "$W/p0.jsonl" "$W/pm.jsonl"; then [ $rc = 0 ] || ok=0
+  else { [ $rc = 1 ] && [ ! -e "$FSM_DB" ]; } || ok=0; fi
+  rm -rf "$W/db"; mv "$W/dbkeep" "$W/db"; [ $ok = 1 ]
+}
 for _ in $(seq 40); do
   cp "$W/p0.jsonl" "$W/pm.jsonl"; mutate_export "$W/pm.jsonl" $RANDOM$RANDOM
   cmp -s "$W/p0.jsonl" "$W/pm.jsonl" && { prop_bad=$((prop_bad+1)); continue; }
   "$FSM" verify --in "$W/pm.jsonl" >/dev/null 2>&1 && prop_bad=$((prop_bad+1))
+  rebuild_fate || prop_bad=$((prop_bad+1))
 done
-check "property (40 cases, seed $SEED): any single field edit, deletion, swap or duplicate of an exported row fails verify" [ "$prop_bad" = 0 ]
+check "property (40 cases, seed $SEED): any single field edit, deletion, swap or duplicate of an exported row fails verify, and fails rebuild with no database unless it only drops the last row" [ "$prop_bad" = 0 ]
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

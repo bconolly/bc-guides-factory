@@ -3,7 +3,7 @@
   fsm.py add <machine> <id> [--role <role>]    register an item in the table's initial state
   fsm.py transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value ...]
   fsm.py export [--out <file>]                 write the history as JSONL (default docs/plan/fsm-history.jsonl)
-  fsm.py verify [--in <file>]                  check the chain, the export, every move and every stored state
+  fsm.py verify [--in <file>] [--base <git-ref>]  check the chain, the export, every move and every stored state
   fsm.py rebuild [--in <file>]                 recreate a missing database from a verified export
 
 Why this exists: the table in docs/machines/<machine>.json is the only source of truth, so every
@@ -19,9 +19,13 @@ Tamper evidence: each history row stores prev_hash and hash, where hash is SHA-2
 array [seq, ts, machine, item, event, from_state, to_state, role, note, attrs, prev_hash] and the first
 prev_hash is 64 zeros. A direct edit to the database file is still possible, but verify finds it by
 recomputing every hash, replaying every row against the table (state continuity, event, target and role),
-comparing the stored state with the replayed one, and comparing the database with the committed export
-byte for byte. Verify is read-only and exits non-zero naming the first bad seq. Rebuild refuses to
-overwrite a database and builds the new one under a temporary name, verifies it, then links it into place.
+comparing the stored state with the replayed one, and comparing the database with the export file in the
+working tree byte for byte. A history rewritten and re-hashed consistently, with the export regenerated, passes
+that, so `verify --base <git-ref>` also requires the export committed at that ref to be a byte prefix of the
+current one (a ref without the file is an empty history); run it in CI against the base of the change.
+Verify is read-only and exits non-zero naming the first bad seq. Every write (add, transition) first replays the
+whole history and refuses a database that fails. Rebuild refuses to overwrite any existing file, builds the new
+database under a temporary name, verifies it and compares it with the export bytes, then links it into place.
 The schema version is PRAGMA user_version; any other version is refused.
 Exit codes: 0 done, 1 refused (the reason is printed as `refused: ...`).
 """
@@ -41,7 +45,8 @@ from datetime import datetime, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 MACHINES = os.path.join(ROOT, "docs", "machines")
-EXPORT_DEFAULT = os.path.join(ROOT, "docs", "plan", "fsm-history.jsonl")
+EXPORT_REL = "docs/plan/fsm-history.jsonl"
+EXPORT_DEFAULT = os.path.join(ROOT, *EXPORT_REL.split("/"))
 
 
 def _load_lint():
@@ -55,6 +60,7 @@ LINT = _load_lint()
 NAME, IDENT = LINT.NAME, LINT.IDENT
 ITEM = re.compile(r"[A-Za-z0-9._-]{1,64}")
 HEX40 = re.compile(r"[0-9a-f]{40}")
+GIT_REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/~^-]{0,199}")
 NOTE = re.compile(r"[\x20-\x7e]{0,200}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
@@ -112,8 +118,8 @@ def check_note(text, label="note"):
 
 ARITY = {"init": 0, "add": 2, "transition": 3, "export": 0, "verify": 0, "rebuild": 0}
 FLAGS_FOR = {"init": (), "add": ("--role",), "transition": ("--role", "--note", "--attr"),
-             "export": ("--out",), "verify": ("--in",), "rebuild": ("--in",)}
-USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] | rebuild [--in <file>]"
+             "export": ("--out",), "verify": ("--in", "--base"), "rebuild": ("--in",)}
+USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] [--base <git-ref>] | rebuild [--in <file>]"
 
 
 def parse_args(argv):
@@ -121,7 +127,7 @@ def parse_args(argv):
     pos, flags, attrs, i = [], {}, {}, 0
     while i < len(argv):
         arg = argv[i]
-        if arg in ("--role", "--note", "--attr", "--out", "--in"):
+        if arg in ("--role", "--note", "--attr", "--out", "--in", "--base"):
             if i + 1 >= len(argv):
                 raise Refused("%s needs a value" % arg)
             value, i = argv[i + 1], i + 2
@@ -149,6 +155,8 @@ def parse_args(argv):
     for flag in ("--out", "--in"):
         if flag in flags:
             req["path"] = check_text(flags[flag], PATH_ARG, "path")
+    if "--base" in flags:
+        req["base"] = check_text(flags["--base"], GIT_REF, "base")
     if cmd in ("add", "transition"):
         req["machine"] = check_text(pos[1], NAME, "machine")
         req["item"] = check_text(pos[2], ITEM, "id")
@@ -211,20 +219,31 @@ def db_path():
     return os.path.join(out.stdout.strip(), "fsm.db")
 
 
-def _inspect_file(path, label, readonly=True):
+def _open_regular(path, label):
     """Open without following a link or blocking on a FIFO, then check the descriptor itself, so a swap
-    after the check cannot change what was checked. Returns (size, first 16 bytes); (0, b"") when absent."""
+    after the check cannot change what was checked. Returns (fd, fstat); the caller closes the fd.
+    A missing file raises FileNotFoundError."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
-        return 0, b""
+        raise
     except OSError as exc:
         what = "is a symlink" if exc.errno == errno.ELOOP else "cannot be opened (%s)" % exc.strerror
         raise Refused("%s path %s" % (label, what))
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        os.close(fd)
+        raise Refused("%s path is not a regular file" % label)
+    return fd, info
+
+
+def _inspect_file(path, label, readonly=True):
+    """Returns (size, first 16 bytes); (0, b"") when absent."""
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise Refused("%s path is not a regular file" % label)
+        fd, info = _open_regular(path, label)
+    except FileNotFoundError:
+        return 0, b""
+    try:
         if not readonly and info.st_size:
             os.fchmod(fd, 0o600)
         return info.st_size, os.read(fd, 16)
@@ -246,6 +265,8 @@ def open_db(path, create=False, readonly=False):
             os.close(os.open(path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
         target = "file:%s?mode=ro" % quote(os.path.abspath(path)) if readonly else path
         conn = sqlite3.connect(target, timeout=5, isolation_level=None, uri=readonly)
+        if readonly:
+            conn.execute("PRAGMA trusted_schema=OFF")
         if not size:
             conn.executescript(SCHEMA)
         version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -274,7 +295,9 @@ def _insert_row(conn, row):
 
 
 def _record(conn, doc, item, event, old, new, role, note, attrs):
-    """Write the state row and one chained history row; the caller owns the transaction."""
+    """Write the state row and one chained history row; the caller owns the transaction. The whole database is
+    replayed first, so a new row never chains onto a tampered history or state."""
+    check_database(conn)
     blob = json.dumps(attrs, sort_keys=True)
     conn.execute("INSERT INTO state (machine, item, state, attrs) VALUES (?, ?, ?, ?) "
                  "ON CONFLICT (machine, item) DO UPDATE SET state = excluded.state, attrs = excluded.attrs",
@@ -445,17 +468,17 @@ def export_text(rows):
 
 def read_export(path):
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd, _ = _open_regular(path, "export")
     except FileNotFoundError:
         raise Refused("export file is missing: %s" % path)
-    except OSError as exc:
-        raise Refused("export path %s" % ("is a symlink" if exc.errno == errno.ELOOP else "cannot be opened (%s)" % exc.strerror))
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise Refused("export path is not a regular file")
         data = os.read(fd, MAX_EXPORT_BYTES + 1)
     finally:
         os.close(fd)
+    return _decode_export(data)
+
+
+def _decode_export(data):
     if len(data) > MAX_EXPORT_BYTES:
         raise Refused("export file is too large")
     try:
@@ -474,31 +497,76 @@ def parse_export(text):
     return rows
 
 
+def _lines(text):
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return lines
+
+
 def compare_export(rows, text):
-    """Name the first seq where the committed export and the database part ways."""
+    """Name the first seq where the export and the database part ways."""
     want = export_text(rows)
     if text == want:
         return
     if text + "\n" == want:
         raise Refused("verify failed: export does not end with a newline")
-    got, exp = text.split("\n"), want.split("\n")
+    got, exp = _lines(text), _lines(want)
     for pos, (g, w) in enumerate(zip(got, exp), 1):
         if g != w:
             raise Refused("verify failed at seq %d: export differs from the database" % pos)
-    if len(got) - 1 < len(rows):
-        raise Refused("verify failed at seq %d: export is missing this row" % (len(got)))
+    if len(got) < len(exp):
+        raise Refused("verify failed at seq %d: export is missing this row" % (len(got) + 1))
     if len(got) > len(exp):
-        raise Refused("verify failed at seq %d: export has an extra row" % (len(rows) + 1))
+        raise Refused("verify failed at seq %d: export has an extra row" % (len(exp) + 1))
     raise Refused("verify failed: export differs from the database")
 
 
-def cmd_verify(path):
+def _git(*args):
+    try:
+        return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        raise Refused("git could not be run")
+
+
+def committed_export(ref):
+    """The export as committed at `ref`, read with an argv list and no shell; a ref where the file does not
+    exist is an empty history. The ref was already matched against GIT_REF, so it cannot start with a dash."""
+    found = _git("rev-parse", "--verify", "--quiet", ref + "^{commit}")
+    commit = found.stdout.decode("ascii", "replace").strip()
+    if found.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+        raise Refused("base %s is not a commit" % ref)
+    listed = _git("ls-tree", "--name-only", commit, "--", EXPORT_REL)
+    if listed.returncode != 0:
+        raise Refused("base %s could not be read" % ref)
+    if not listed.stdout.strip():
+        return ""
+    shown = _git("show", "%s:%s" % (commit, EXPORT_REL))
+    if shown.returncode != 0:
+        raise Refused("the export at base %s could not be read" % ref)
+    return _decode_export(shown.stdout)
+
+
+def require_prefix(base_text, text, ref):
+    """Rows already committed at `ref` must still be the first rows of the history, unchanged."""
+    if text.startswith(base_text) and (not base_text or base_text.endswith("\n")):
+        return
+    have, now = base_text.split("\n"), text.split("\n")
+    pos = next((n for n, (a, b) in enumerate(zip(have, now), 1) if a != b), min(len(have), len(now)))
+    raise Refused("verify failed at seq %d: the history committed at %s is not a prefix of this one (rows were "
+                  "removed or rewritten since)" % (pos, ref))
+
+
+def cmd_verify(req):
     conn = open_db(db_path(), readonly=True)
     try:
         rows, states = check_database(conn)
     finally:
         conn.close()
-    compare_export(rows, read_export(path or EXPORT_DEFAULT))
+    text = read_export(req.get("path") or EXPORT_DEFAULT)
+    compare_export(rows, text)
+    if "base" in req:
+        require_prefix(committed_export(req["base"]), text, req["base"])
     return "ok: %d history rows, %d items; chain, export, moves and stored states agree" % (len(rows), len(states))
 
 
@@ -512,6 +580,9 @@ def _write_atomic(path, text):
     tmp = "%s.tmp%d" % (path, os.getpid())
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except OSError as exc:
+        raise Refused("export could not be written: %s" % exc.strerror)
+    try:
         try:
             os.fchmod(fd, 0o644)
             os.write(fd, text.encode("utf-8"))
@@ -526,7 +597,8 @@ def _write_atomic(path, text):
             os.unlink(tmp)
 
 
-def cmd_export(path):
+def cmd_export(req):
+    path = req.get("path")
     conn = open_db(db_path(), readonly=True)
     try:
         rows, _ = check_database(conn)
@@ -536,15 +608,16 @@ def cmd_export(path):
     return "exported %d history rows to %s" % (len(rows), path or EXPORT_DEFAULT)
 
 
-def cmd_rebuild(path):
+def cmd_rebuild(req):
     """Build in a temp file beside the target, verify it against the export, then link it into place."""
-    target = db_path()
-    size, _ = _inspect_file(target, "database")
-    if size:
+    path, target = req.get("path"), db_path()
+    _inspect_file(target, "database")
+    if os.path.lexists(target):
         raise Refused("a database already exists at %s; remove it deliberately before rebuilding" % target)
     text = read_export(path or EXPORT_DEFAULT)
     rows = parse_export(text)
     states = replay(rows)
+    compare_export(rows, text)
     os.makedirs(os.path.dirname(os.path.abspath(target)), mode=0o700, exist_ok=True)
     tmp = "%s.rebuild%d" % (target, os.getpid())
     conn = None
@@ -557,10 +630,8 @@ def cmd_rebuild(path):
             for (m, i), v in states.items()]))
         conn.close()
         conn = open_db(tmp, readonly=True)
-        check_database(conn)
+        compare_export(check_database(conn)[0], text)
         conn.close()
-        if size == 0 and os.path.lexists(target):
-            os.unlink(target)
         os.link(tmp, target)
     except FileExistsError:
         raise Refused("a database already exists at %s; remove it deliberately before rebuilding" % target)
@@ -588,7 +659,7 @@ def main(argv):
             print("initialized %s" % path)
             return 0
         if req["cmd"] in HISTORY_CMDS:
-            print(HISTORY_CMDS[req["cmd"]](req.get("path")))
+            print(HISTORY_CMDS[req["cmd"]](req))
             return 0
         doc = load_table(req["machine"])
         conn = open_db(db_path())
