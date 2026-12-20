@@ -307,7 +307,7 @@ function Sha($p) { $s = [Security.Cryptography.SHA256]::Create(); $fs = [IO.File
 function Txt($p) { [IO.File]::ReadAllText($p) }
 function Put($p, $t) { [IO.File]::WriteAllText($p, $t) }
 function RelFiles($dir) { @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($dir.Length).TrimStart('\', '/') -replace '\\', '/' }) }
-$nrep = @(RelFiles $TmplDir | Where-Object { $_ -cmatch '^(\.claude/|\.github/scripts/|\.github/workflows/ci\.yml$)' }).Count
+$nrep = @(RelFiles $TmplDir | Where-Object { $_ -cmatch '^(\.claude/|\.github/scripts/|\.github/workflows/(ci|check)\.yml$)' }).Count
 $d = NewDir; Install $d @{ NoCommit = $true }
 $mfl = if (Test-Path "$d/$BaseDir/manifest.sha256") { @([IO.File]::ReadAllLines("$d/$BaseDir/manifest.sha256")) } else { @() }
 Check 'base: a fresh install writes the template CLAUDE.md and a manifest' ((Test-Path "$d/$BaseDir/CLAUDE.md") -and ((Sha "$d/$BaseDir/CLAUDE.md") -ceq (Sha "$TmplDir/CLAUDE.md")) -and ($mfl.Count -gt 0))
@@ -445,6 +445,12 @@ $d = NewDir; BaseInstall $d; NoStack $d; Age $d .github/workflows/ci.yml 'old ci
 Check 'stack: with no Stack line, ci.yml in the manifest means it is upgraded' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
 $d = NewDir; OldInstall $d; NoStack $d; Put "$d/.github/workflows/ci.yml" "run: cargo test`n"; Up $d | Out-Null
 Check 'stack: with no Stack line, a ci.yml that runs cargo is the Rust one, so it is upgraded' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$d = NewDir; BaseInstall $d; Age $d .github/workflows/check.yml 'old check'; Up $d | Out-Null
+Check 'check.yml: an upgrade replaces an unedited copy' (((Sha "$TmplDir/.github/workflows/check.yml") -ceq (Sha "$d/.github/workflows/check.yml")) -and ((Txt "$d/$BaseDir/manifest.sha256") -match '  \.github/workflows/check\.yml'))
+$d = NewDir; BaseInstall $d; Age $d .github/workflows/check.yml 'old check'; Put "$d/.github/workflows/check.yml" "my check`n"; $r = Up $d; $b = BackupOf $d
+Check 'check.yml: an upgrade keeps an edited copy and saves the new one in incoming' (((Txt "$d/.github/workflows/check.yml").Trim() -ceq 'my check') -and ((Sha "$TmplDir/.github/workflows/check.yml") -ceq (Sha "$b/incoming/.github/workflows/check.yml")) -and ($r.Out -cmatch 'kept \.github/workflows/check\.yml'))
+$d = NewDir; BaseInstall $d; SetStack $d 'Go'; Age $d .github/workflows/check.yml 'old check'; Up $d | Out-Null
+Check 'check.yml: a Go stack still gets the new copy, it is not Rust only' ((Sha "$TmplDir/.github/workflows/check.yml") -ceq (Sha "$d/.github/workflows/check.yml"))
 $d = NewDir; BaseInstall $d; SetStack $d 'Go'; Age $d .github/workflows/ci.yml 'old ci'; Put "$d/.github/workflows/ci.yml" "my ci`n"; Put "$d/deny.toml" "my deny`n"; $r = Up $d
 Check 'rust-only: a Go stack whose base records ci.yml is not Rust, so the changed ci.yml is kept and named' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'my ci') -and ($r.Out -cmatch $CiKept))
 Check 'rust-only: a changed deny.toml is kept, named and untouched' (((Txt "$d/deny.toml").Trim() -ceq 'my deny') -and ($r.Out -cmatch 'kept deny\.toml \(Rust only, but you changed it\)'))

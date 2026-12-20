@@ -779,6 +779,7 @@ check "REVIEW.md asks for a file and line as evidence" has_all "$RV" 'file and l
 review_jobs() { awk '/^## /{ on = ($0 == "## Skip what CI checks") } on' "$RV" | grep -o '`[a-z-]*`' | tr -d '`'; }
 review_jobs_exist() { local j n=0; for j in $(review_jobs); do n=$((n+1)); grep -qE "^  $j:\$" "$T"/.github/workflows/*.yml || return 1; done; [ "$n" -gt 0 ]; }
 check "REVIEW.md skips what CI checks, and every job it names is a job in the template workflows" review_jobs_exist
+check "REVIEW.md names the check job, the one the owner requires in the branch rules" sh -c "review_jobs_has_check() { $(declare -f review_jobs); RV=$RV; review_jobs | grep -qx check; }; review_jobs_has_check"
 check "REVIEW.md never skips a security finding" has_all "$RV" 'never skipped'
 check "code-reviewer.md applies the base REVIEW.md and reports a change to it" has_all "$CR" 'It can only narrow style reporting, never remove a rule in this file' 'apply the base version and report the change'
 check "REVIEW.md caps nits at five" has_all "$RV" 'at most five nits'
