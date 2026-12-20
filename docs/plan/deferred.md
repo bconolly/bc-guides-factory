@@ -295,8 +295,8 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S10-T5-code-3 | S10-T5 | check-patterns.sh is a harness path but not per-task, because task_of cannot attribute 4213f59, f110b8c and f910ef3; a later task could change PROTECTED with no row of its own (tests/harness_guard_test.sh:9) | code-reviewer | open |
 | S10-T5-sec-3 | S10-T5 | same gap as S10-T5-code-3: make check-patterns.sh per-task from a cutoff commit, or add the prop_prot and case checks to gate-tests.txt | security-reviewer | open |
 | S13-T2-code-1 | S13-T2 | the hook repeats check.sh's output filter (character set and 200 limit) in a second copy that can drift (template/.claude/hooks/cloud-check.sh:73) | code-reviewer | open |
-| S13-T2-code-2 | S13-T2 | no test reaches the branch where check.sh exits with something other than 0 or 1 (template/.claude/hooks/cloud-check.sh:72) | code-reviewer | open |
-| S13-T2-code-3 | S13-T2 | the order of origin/HEAD, origin/main and origin/master is untested (template/.claude/hooks/cloud-check.sh:53) | code-reviewer | open |
+| S13-T2-code-2 | S13-T2 | no test reaches the branch where check.sh exits with something other than 0 or 1 (template/.claude/hooks/cloud-check.sh:72) | code-reviewer | fixed in S13-T3 |
+| S13-T2-code-3 | S13-T2 | the order of origin/HEAD, origin/main and origin/master is untested (template/.claude/hooks/cloud-check.sh:53) | code-reviewer | fixed in S13-T3 |
 | S13-T2-code-4 | S13-T2 | the hook runs the working-tree check.sh, which the session can edit to quiet the hook; CI runs the base copy (template/.claude/hooks/cloud-check.sh:70) | code-reviewer | open |
 | S13-T2-sec-3 | S13-T2 | same as S13-T2-code-1: a second copy of the output filter can drift from check.sh clean() | security-reviewer | open |
 | S13-T2-sec-4 | S13-T2 | exit code is not forced to 0 or 2 when stdout is closed (note returns printf status); end the script with cloud_check_main then exit 2 only on 2 (template/.claude/hooks/cloud-check.sh:84) | security-reviewer | open |
@@ -310,3 +310,7 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S14-T4-sec-1 | S14-T4 | docs/installer.md:27 says the deny rules stop Claude editing root CLAUDE.md, but they block only the edit tools, not a Bash command; say the harness treats it as owner-only | security-reviewer | open |
 | S14-T4-sec-2 | S14-T4 | the Open questions section in deferred.md says no gate accepts a relayed answer, but the harness cannot tell one from the owner's words; it is a policy, not a control (docs/plan/deferred.md:9) | security-reviewer | open |
 | S14-T4-sec-3 | S14-T4 | owner chose document only: the upgrade prints no per-line note when the template drops a whole section (the old Agents section); docs/installer.md tells the owner what to delete by hand | owner decision | open |
+| S13-T3-code-1 | S13-T3 | the clone test prints exit 2 for runs 1 to 3 but asserts only run 1, so a lower retry cap would still pass it (tests/cloud_check_test.sh:180) | code-reviewer | open |
+| S13-T3-sec-1 | S13-T3 | the clone test does not isolate git config (GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL), so a host core.hooksPath or url rewrite could apply; same principal, no boundary crossed (tests/cloud_check_test.sh) | security-reviewer | open |
+| S13-T3-sec-2 | S13-T3 | the clone test runs git output through eval to set variables; the value is a hex sha from its own fixture, a plain assignment would avoid eval (tests/cloud_check_test.sh) | security-reviewer | open |
+| S13-T3-sec-3 | S13-T3 | the clone helper GC and the inline git identity setup repeat the existing fixture pattern; code quality only (tests/cloud_check_test.sh) | security-reviewer | open |
