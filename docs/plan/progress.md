@@ -72,8 +72,9 @@
 | S8.4-T1 | done | 2 | base: 1796db104bf9f0c28c81d3408028b252ebf1368a, head: 07479b9382a335ed4effdc2e448a428738d631c5, code: PASS, sec: PASS, deferred: 4, closed: code-1@2f, code-2@2f, code-3@2f, sec-1@2d, sec-2@2d, sec-3@2d, sec-4@2d |
 | S8.5-T1 | done | 2 | base: c8399dde85b86f30ad588b6a14247ea006190a70, head: 53ad157c1bfda72cabb94439aacae2739255c723, code: PASS, sec: PASS, deferred: 2, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, sec-1@2f, code-5@2d, sec-2@2d |
 | S10-T1 | done | 2 | base: e4a6816e58855a9d0d797a87e078f4871f80db60, head: 39539e3120e4dec08bc64b36b8ca6f16995419fa, code: PASS, sec: PASS, deferred: 5, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, sec-2@2f, sec-3@2f, code-5@2d, sec-1@1d, sec-4@1d, sec-5@2d, sec-6@2d, msg: "Pro or Max" |
-| S10-T2 | reviewing | 1 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e |
+| S10-T2 | building | 1 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e |
 | S11-T1 | done | 1 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e, head: a3dd59579ee17001bc56b7113c0617c91049ef92, code: PASS, sec: CHANGES, owner accepted sec-1, sec-2, 20/12/2026, deferred: 8, closed: code-1@1d, code-2@1d, code-3@1d, sec-1@1a, sec-2@1a, sec-3@1d, sec-4@1d, sec-5@1d, sec-6@1d, sec-7@1d, msg: "Accept all five" |
-| S12-T1 | building | 1 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e |
+| S12-T1 | reviewing | 2 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e |
 | S14-T1 | done | 1 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e, head: 3d20508772d5a89218f3dc71a8cb9ca9d9b5750c, code: PASS, sec: PASS, deferred: 2, closed: sec-1@1d, sec-2@1d |
 | S14-T2 | done | 2 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e, head: 42b0ff50fa9a11704559cb2700ecf612bb0547c4, code: PASS, sec: PASS, deferred: 2, closed: code-1@2d, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@2f, sec-2@2f, sec-3@2f |
+| S10-fix1 | building | 0 | base: 07fb93648cffac33622343d26fde3809a7523eeb, cause: S11-T1 |
