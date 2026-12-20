@@ -125,7 +125,9 @@ gate_named() {
   awk -F'\t' '!/^#/ && NF && $1 == f { found = 1 } END { exit !found }' f="$f" "$@"
 }
 
-per_task_path() { local p; for p in "${PER_TASK[@]}"; do [ "$p" = "$1" ] && return 0; done; return 1; }
+machine_table() { [[ $1 == docs/machines/*.json && $1 != docs/machines/*/* ]]; }
+
+per_task_path() { local p; machine_table "$1" && return 0; for p in "${PER_TASK[@]}"; do [ "$p" = "$1" ] && return 0; done; return 1; }
 
 change_unrecorded() {
   local root=$1 changes=$2 c=$3 f=$4 item=$4 t; shift 4
@@ -136,11 +138,41 @@ change_unrecorded() {
 
 tasks_unrecorded() {
   local root=$1 base=$2 changes=$3 c f; shift 3
-  { git -C "$root" log --cc --format='C %H' --name-only "$base..HEAD" -- tests "${PER_TASK[@]}"
-    echo 'C HEAD'; git -C "$root" diff --name-only HEAD -- tests "${PER_TASK[@]}"; } \
+  { git -C "$root" log --cc --format='C %H' --name-only "$base..HEAD" -- tests "${PER_TASK[@]}" docs/machines
+    echo 'C HEAD'; git -C "$root" diff --name-only HEAD -- tests "${PER_TASK[@]}" docs/machines; } \
     | awk -v paths="$(printf '%s\n' "${PER_TASK[@]}")" 'BEGIN { n = split(paths, a, "\n"); for (i = 1; i <= n; i++) per[a[i]] = 1 }
-        $1 == "C" { c = $2; next } $0 in per { print c "\t" $0 } /^tests\/[^\/]*_test\.sh$/ { sub(/^tests\//, ""); print c "\t" $0 }' \
+        $1 == "C" { c = $2; next } $0 in per || $0 ~ /^docs\/machines\/[^\/]*\.json$/ { print c "\t" $0 } /^tests\/[^\/]*_test\.sh$/ { sub(/^tests\//, ""); print c "\t" $0 }' \
     | while IFS=$'\t' read -r c f; do change_unrecorded "$root" "$changes" "$c" "$f" "$@"; done | sort -u
+}
+
+owner_only_loosened() {
+  python3 -I - "$ROOT/scripts/fsm" "$1" "$2" <<'PY'
+import os, sys
+sys.path.insert(0, sys.argv[1])
+from lint import read_table
+def roles_by_event(path):
+    return {(e["from"], e["event"]): (e["roles"], e["owner_only"]) for e in read_table(path)["events"]}
+try:
+    first = roles_by_event(sys.argv[2])
+    cur = roles_by_event(sys.argv[3]) if os.path.exists(sys.argv[3]) else {}
+except (ValueError, KeyError, TypeError) as exc:
+    print("unreadable table: %s" % exc, file=sys.stderr)
+    sys.exit(1)
+for key in sorted(first):
+    if first[key][1] and cur.get(key, (None,))[0] != ["owner"]:
+        print("%s %s" % key)
+PY
+}
+
+machines_loosened() {
+  local root=$1 changes=$2 f first loose
+  { git -C "$root" ls-files -- docs/machines; git -C "$root" ls-files --others --exclude-standard -- docs/machines; } | sort -u \
+    | while IFS= read -r f; do
+        machine_table "$f" && first=$(first_blob "$root" "$f") || continue
+        printf '%s\n' "$first" > "$TMP/first-table.json"
+        loose=$(owner_only_loosened "$TMP/first-table.json" "$root/$f" 2>/dev/null) || { printf '%s\tunreadable\n' "$f"; continue; }
+        [ -z "$loose" ] || row_has "$changes" "$f" 'changed|removed' || printf '%s\t%s\n' "$f" "$(printf '%s' "$loose" | tr '\n' ',')"
+      done
 }
 
 lib_check_ok() {
@@ -431,6 +463,87 @@ check "suite_list stops at the first ), so a later word does not satisfy the che
 check "suite_list ignores a comment" bash -c "$(declare -f suite_list); ! suite_list '$TMP/cm.sh' | grep -qw harness_guard && suite_list '$TMP/cm.sh' | grep -qw ci"
 check "suite_list keeps the words before the first ) on a multi-line list" bash -c "$(declare -f suite_list); suite_list '$TMP/two.sh' | grep -qw harness_guard && ! suite_list '$TMP/two.sh' | grep -qw ci"
 
+mkmachine_repo() {
+  newrepo "$1"; mkdir -p "$1/docs/machines" "$1/docs/plan"; cp "$2" "$1/docs/machines/m.json"
+  git -C "$1" add -A; git -C "$1" commit -qm base
+}
+EVO='{"from":"a","event":"%s","to":"b","roles":["owner"],"owner_only":true,"guards":[]}'
+EVR='{"from":"a","event":"%s","to":"b","roles":["owner","developer"],"owner_only":false,"guards":[]}'
+mj() { jq -n --argjson ev "[$*]" '{machine:"m",initial:"a",states:["a","b"],terminal:["b"],roles:["owner","developer"],events:$ev}'; }
+O1=$(printf "$EVO" e1); O2=$(printf "$EVO" e2); R3=$(printf "$EVR" e3)
+mj "$O1,$O2,$R3" > "$TMP/m0.json"
+mj "$O1,$R3" > "$TMP/m-drop.json"
+mj "$O1,$O2,$R3" | jq '.events[1].roles += ["developer"] | .events[1].owner_only = false' > "$TMP/m-open.json"
+mj "$O1,$O2,$R3,$(printf "$EVO" e4)" > "$TMP/m-add.json"
+mj "$O1,$O2,$(printf "$EVO" e3)" > "$TMP/m-tight.json"
+check "owner_only_loosened names an owner-only event that was dropped" test "$(owner_only_loosened "$TMP/m0.json" "$TMP/m-drop.json")" = "a e2"
+check "owner_only_loosened names an owner-only event opened to another role" test "$(owner_only_loosened "$TMP/m0.json" "$TMP/m-open.json")" = "a e2"
+check "owner_only_loosened is silent when an owner-only event is added" test -z "$(owner_only_loosened "$TMP/m0.json" "$TMP/m-add.json")"
+check "owner_only_loosened is silent when roles are tightened to owner only" test -z "$(owner_only_loosened "$TMP/m0.json" "$TMP/m-tight.json")"
+check "owner_only_loosened names every owner-only event of a table that is gone" test "$(owner_only_loosened "$TMP/m0.json" "$TMP/none.json" | tr '\n' ,)" = "a e1,a e2,"
+
+MR="$TMP/mr"; mkmachine_repo "$MR" "$TMP/m0.json"
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n' > "$TMP/mc.md"
+check "machines_loosened is silent for a table that matches its first version" test -z "$(machines_loosened "$MR" "$TMP/mc.md")"
+cp "$TMP/m-drop.json" "$MR/docs/machines/m.json"
+check "machines_loosened reports a dropped owner-only event with no row" test "$(machines_loosened "$MR" "$TMP/mc.md")" = "$(printf 'docs/machines/m.json\ta e2')"
+printf '| 1/1 | S | T | docs/machines/m.json | changed |  | AC-10.5 |\n' >> "$TMP/mc.md"
+check "machines_loosened still reports it when the row has no reason" test -n "$(machines_loosened "$MR" "$TMP/mc.md")"
+printf '| 1/1 | S | T | docs/machines/m.json | changed | e2 moved to the slice table | AC-10.5 |\n' >> "$TMP/mc.md"
+check "machines_loosened accepts it once a reasoned row exists" test -z "$(machines_loosened "$MR" "$TMP/mc.md")"
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n' > "$TMP/mc.md"
+cp "$TMP/m-open.json" "$MR/docs/machines/m.json"
+check "machines_loosened reports an owner-only event opened to another role" test "$(machines_loosened "$MR" "$TMP/mc.md")" = "$(printf 'docs/machines/m.json\ta e2')"
+cp "$TMP/m-add.json" "$MR/docs/machines/m.json"
+check "machines_loosened passes when an owner-only event is added" test -z "$(machines_loosened "$MR" "$TMP/mc.md")"
+cp "$TMP/m-tight.json" "$MR/docs/machines/m.json"
+check "machines_loosened passes when roles are tightened" test -z "$(machines_loosened "$MR" "$TMP/mc.md")"
+git -C "$MR" commit -qam "later change"; cp "$TMP/m-drop.json" "$MR/docs/machines/m.json"
+check "machines_loosened compares with the first committed version, not the latest" test -n "$(machines_loosened "$MR" "$TMP/mc.md")"
+rm "$MR/docs/machines/m.json"
+check "machines_loosened reports a table that was deleted" test -n "$(machines_loosened "$MR" "$TMP/mc.md")"
+printf 'not json' > "$MR/docs/machines/m.json"
+check "machines_loosened reports a table that cannot be read" test "$(machines_loosened "$MR" "$TMP/mc.md")" = "$(printf 'docs/machines/m.json\tunreadable')"
+
+MT="$TMP/mt"; mkmachine_repo "$MT" "$TMP/m0.json"; MT0=$(git -C "$MT" rev-parse HEAD)
+cp "$TMP/m-tight.json" "$MT/docs/machines/m.json"; git -C "$MT" commit -qam "first task edits the table"; MT1=$(git -C "$MT" rev-parse HEAD)
+cp "$TMP/m-add.json" "$MT/docs/machines/m.json"; git -C "$MT" commit -qam "second task edits it"
+printf '| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n| TA | done | 1 | base: %s, head: %s |\n| TB | building | 0 | base: %s |\n' "$MT0" "$MT1" "$MT1" > "$MT/docs/plan/progress.md"
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TA | docs/machines/m.json | changed | tightened | AC-10.5 |\n' > "$TMP/mt.md"
+check "tasks_unrecorded reports a task that changed a table when only an earlier task has a row for it" test "$(tasks_unrecorded "$MT" "$MT0" "$TMP/mt.md" "$TMP/gx.txt")" = "$(printf 'TB\tdocs/machines/m.json')"
+printf '| 1/1 | S | TB | docs/machines/m.json | changed | adds an owner-only event | AC-10.5 |\n' >> "$TMP/mt.md"
+check "tasks_unrecorded accepts each table change once its task has a reasoned row" test -z "$(tasks_unrecorded "$MT" "$MT0" "$TMP/mt.md" "$TMP/gx.txt")"
+printf '{}\n' > "$MT/docs/machines/sub.txt"; mkdir -p "$MT/docs/machines/x"; printf '{}\n' > "$MT/docs/machines/x/n.json"; git -C "$MT" add -A; git -C "$MT" commit -qm "not a table"
+check "tasks_unrecorded ignores a file under docs/machines that is not a table" test -z "$(tasks_unrecorded "$MT" "$MT0" "$TMP/mt.md" "$TMP/gx.txt")"
+check "the real tables keep every owner-only event of their first version, or have a reasoned row" test -z "$(machines_loosened "$ROOT" "$CHANGES")"
+
+gen_table() {
+  local n=$1 owners=() i
+  for ((i = 0; i < n; i++)); do
+    if [ $((RANDOM % 2)) -eq 0 ]; then owners+=("$(printf "$EVO" "e$i")"); else owners+=("$(printf "$EVR" "e$i")"); fi
+  done
+  mj "$(IFS=,; echo "${owners[*]}")"
+}
+prop_tables() {
+  local i n k t0 kind
+  RANDOM=$SEED
+  for i in $(seq 1 100); do
+    n=$((RANDOM % 6 + 2))
+    t0=$(gen_table "$n"); t0=$(jq '.events[0] = {from:"a",event:"e0",to:"b",roles:["owner"],owner_only:true,guards:[]}' <<<"$t0")
+    printf '%s\n' "$t0" > "$TMP/pt0.json"
+    k=$(jq -r '[.events | to_entries[] | select(.value.owner_only) | .key] | .[length - 1 - (('"$RANDOM"') % length)]' <<<"$t0")
+    jq "del(.events[$k])" <<<"$t0" > "$TMP/pt1.json"
+    [ -n "$(owner_only_loosened "$TMP/pt0.json" "$TMP/pt1.json")" ] || { echo "drop passed at case $i (GUARD_SEED=$SEED)"; return 1; }
+    jq ".events[$k].roles += [\"developer\"] | .events[$k].owner_only = false" <<<"$t0" > "$TMP/pt1.json"
+    [ -n "$(owner_only_loosened "$TMP/pt0.json" "$TMP/pt1.json")" ] || { echo "open passed at case $i (GUARD_SEED=$SEED)"; return 1; }
+    jq '.events += [{from:"a",event:"extra",to:"b",roles:["owner"],owner_only:true,guards:[]}]' <<<"$t0" > "$TMP/pt1.json"
+    [ -z "$(owner_only_loosened "$TMP/pt0.json" "$TMP/pt1.json")" ] || { echo "add failed at case $i (GUARD_SEED=$SEED)"; return 1; }
+    jq '.events |= map(.roles = ["owner"] | .owner_only = true)' <<<"$t0" > "$TMP/pt1.json"
+    [ -z "$(owner_only_loosened "$TMP/pt0.json" "$TMP/pt1.json")" ] || { echo "tighten failed at case $i (GUARD_SEED=$SEED)"; return 1; }
+  done
+  return 0
+}
+
 KINDS=('["permissions","deny"] sup' '["permissions","ask"] sup' '["sandbox","filesystem","denyWrite"] sup' '["sandbox","network","allowedDomains"] sub' '["permissions","allow"] sub'
   '["sandbox","network","deniedDomains"] sup' '["sandbox","filesystem","allowWrite"] sub' '["sandbox","excludedCommands"] sub')
 prop_superset() {
@@ -454,6 +567,8 @@ prop_superset() {
   return 0
 }
 SEED=${GUARD_SEED:-20260101}
+echo "property seed: $SEED (GUARD_SEED=<n> replays it)"
 check "property: superset or subset check per list over 200 seeded settings" prop_superset
+check "property: dropping or opening an owner-only event fails, adding one or tightening passes, over 100 seeded tables" prop_tables
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
