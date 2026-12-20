@@ -81,4 +81,5 @@
 | S14-T2 | done | 2 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e, head: 42b0ff50fa9a11704559cb2700ecf612bb0547c4, code: PASS, sec: PASS, deferred: 2, closed: code-1@2d, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@2f, sec-2@2f, sec-3@2f |
 | S10-fix1 | done | 1 | base: 07fb93648cffac33622343d26fde3809a7523eeb, head: d6d150b5747647c209a2087db3e0662f3b2cb8d8, cause: S11-T1, code: PASS, sec: PASS, deferred: 4, closed: code-1@1d, sec-1@1d, sec-2@1d, sec-3@1d |
 | P1-T1 | done | 2 | base: 8cd4e6efd372c12a8537e6791cd8499647160d95, head: ddd8e3d4b1087c9bf825b5b7363b4a3263fbd78c, code: PASS, sec: PASS, deferred: 4, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@2f, sec-2@2f, sec-3@2f, sec-4@2d, sec-5@2d, sec-6@2d |
-| P1-T4 | reviewing | 2 | base: 8cd4e6efd372c12a8537e6791cd8499647160d95 |
+| P1-T4 | done | 2 | base: 8cd4e6efd372c12a8537e6791cd8499647160d95, head: 8576afd83a9eb18a34631d8cd8c92f485cc25c4a, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2d, sec-1@2f, sec-2@2d, sec-3@2d |
+| P1-T2 | building | 0 | base: cd8e146e4d9bbd9c2aa9b6c123109fae02743a6a |
