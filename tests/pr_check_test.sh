@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CHK="$ROOT/template/.github/scripts/check.sh"
+CASES="${PR_CHECK_CASES:-300}"
+pass=0; fail=0
+. "$ROOT/tests/_lib.sh" || exit 1
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+
+mk() {
+  P="$W/p$1"; mkdir -p "$P/src" "$P/tests" "$P/docs"; git -C "$P" init -q -b main
+  git -C "$P" config user.email t@example.com; git -C "$P" config user.name t
+  printf 'fn a() {}\n#[test]\nfn t1() {}\n' > "$P/src/a.rs"; printf 'it works\nsecond line\n' > "$P/tests/a_test.rs"
+  echo rules > "$P/CLAUDE.md"; echo hi > "$P/docs/a.md"
+  git -C "$P" add -A; git -C "$P" commit -q -m base
+  BASE=$(git -C "$P" rev-parse HEAD)
+}
+commit() { git -C "$P" add -A; git -C "$P" commit -q -m "$1"; }
+run() { ( cd "$W" && bash "$CHK" --project "$P" --base "$BASE" "$@" ) > "$W/out" 2>&1; echo $? > "$W/rc"; }
+rc() { cat "$W/rc"; }
+failed() { grep -q "^FAIL $1" "$W/out" && [ "$(rc)" = 1 ] && grep -q '^CHECKS FAIL' "$W/out"; }
+usage_error() { [ "$(rc)" = 2 ]; }
+
+mk 1; echo 'fn b() {}' > "$P/src/b.rs"; commit work; run
+check "a clean change passes all three checks" bash -c "[ $(rc) = 0 ] && grep -q '^CHECKS PASS' '$W/out' && [ \$(grep -c '^PASS ' '$W/out') = 3 ]"
+check "no run-only check is reported" bash -c "! grep -qE 'reviewed-head|nothing-merged|clean-tree' '$W/out'"
+mk 2; echo 'new words' >> "$P/docs/a.md"; echo 'more' >> "$P/README.md"; commit docs; run
+check "a docs-only change passes" bash -c "[ $(rc) = 0 ]"
+mk 3; git -C "$P" rm -q tests/a_test.rs; commit del; run
+check "a deleted test fails tests-unchanged" failed tests-unchanged
+mk 4; echo 'it works' > "$P/tests/a_test.rs"; commit short; run
+check "a shortened test fails tests-unchanged" failed tests-unchanged
+mk 5; printf '#[ignore]\nfn t2() {}\n' >> "$P/src/a.rs"; commit skip; run
+check "an added skip marker fails tests-unchanged" failed tests-unchanged
+mk 6; echo 'x' >> "$P/CLAUDE.md"; commit prot; run
+check "a changed protected file fails protected-untouched" failed protected-untouched
+mk 7; mkdir -p "$P/.github/scripts"; echo x > "$P/.github/scripts/check.sh"; commit chk; run
+check "a changed check.sh fails protected-untouched" failed protected-untouched
+mk 8; mkdir -p "$P/.GitHub"; mkdir -p "$P/.Claude"; echo x > "$P/.Claude/a"; echo x > "$P/review.md"; commit case; run
+check "protected paths match without regard to case (same setting as the unattended check)" failed protected-untouched
+mk 9; ln -s /etc/passwd "$P/link"; commit link; run
+check "a new absolute symlink fails no-outside-symlinks" failed no-outside-symlinks
+mk 10; run --head HEAD
+check "head defaults to HEAD and an empty diff passes" bash -c "[ $(rc) = 0 ]"
+mk 11; git -C "$P" checkout -q -b feature; echo 'fn c() {}' > "$P/src/c.rs"; commit c; git -C "$P" checkout -q main
+run --head feature
+check "--head selects another ref" bash -c "[ $(rc) = 0 ] && grep -q '^CHECKS PASS' '$W/out'"
+( cd "$P" && bash "$CHK" --base "$BASE" ) > "$W/out" 2>&1; echo $? > "$W/rc"
+check "--project defaults to the current folder" bash -c "[ $(rc) = 0 ]"
+run --base; check "a flag without a value exits 2" usage_error
+run --bogus; check "an unknown argument exits 2" usage_error
+( cd "$W" && bash "$CHK" --project "$P" ) > "$W/out" 2>&1; echo $? > "$W/rc"; check "a missing --base exits 2" usage_error
+( cd "$W" && bash "$CHK" --base "$BASE" --project "$W/nope" ) > "$W/out" 2>&1; echo $? > "$W/rc"; check "a missing project folder exits 2" usage_error
+run --head nope; check "an unknown head exits 2" usage_error
+( cd "$W" && bash "$CHK" --project "$P" --base deadbeef ) > "$W/out" 2>&1; echo $? > "$W/rc"; check "an unknown base exits 2" usage_error
+run --slice S1; check "run-only options are rejected (exit 2)" usage_error
+check "sourcing defines the checks and runs nothing" bash -c "out=\$(bash -c 'source \"$CHK\"; type check_tests check_protected check_symlinks >/dev/null && echo defined'); [ \"\$out\" = defined ]"
+
+mk 20
+WORDS=(alpha beta gamma delta)
+PROT=(CLAUDE.md .claude/x .github/workflows/ci.yml .github/CODEOWNERS REVIEW.md docs/plan/plan.md docs/plan/APPROVED .mcp.json .gitattributes a/b/REVIEW.md rust-toolchain.toml)
+prop_args() {
+  local i n j args rcv
+  for ((i=0; i<CASES; i++)); do
+    n=$((RANDOM % 6)); args=()
+    for ((j=0; j<n; j++)); do
+      case $((RANDOM % 6)) in
+        0) args+=(--base) ;; 1) args+=(--head) ;; 2) args+=(--project) ;; 3) args+=("$BASE") ;; 4) args+=("$P") ;; 5) args+=("--${WORDS[RANDOM%4]}") ;;
+      esac
+    done
+    ( cd "$W" && bash "$CHK" "${args[@]}" ) > "$W/pout" 2>&1; rcv=$?
+    [ "$rcv" -le 2 ] || { echo "rc $rcv for: ${args[*]}"; return 1; }
+    ! grep -q 'syntax error\|unbound variable\|command not found' "$W/pout" || { echo "shell error for: ${args[*]}"; return 1; }
+    [ -z "$(tr -d 'A-Za-z0-9 ._:,/=\n<>[]|-' < "$W/pout" | tr -d "'()")" ] || { echo "odd characters for: ${args[*]}"; return 1; }
+  done
+}
+prop_docs() {
+  local i f
+  for ((i=0; i<CASES; i++)); do
+    git -C "$P" reset -q --hard "$BASE"
+    f="docs/${WORDS[RANDOM%4]}$((RANDOM%5)).md"; mkdir -p "$P/docs"
+    printf '%s\n' "line $RANDOM" >> "$P/$f"; printf 'x %s\n' "$RANDOM" > "$P/NOTES$((RANDOM%3)).md"
+    commit g; run
+    [ "$(rc)" = 0 ] || { echo "docs-only change failed: $f"; cat "$W/out"; return 1; }
+  done
+}
+prop_prot() {
+  local i f
+  for ((i=0; i<CASES; i++)); do
+    git -C "$P" reset -q --hard "$BASE"
+    f="${PROT[RANDOM%${#PROT[@]}]}"; mkdir -p "$P/$(dirname "$f")"
+    printf '%s\n' "line $RANDOM" >> "$P/$f"; echo "extra" > "$P/docs/x$RANDOM.md"
+    commit g; run
+    failed protected-untouched || { echo "protected change passed: $f"; cat "$W/out"; return 1; }
+  done
+}
+check "property ($CASES cases): any argument list exits 0, 1 or 2 with plain output" prop_args
+check "property ($CASES cases): generated docs-only diffs always pass" prop_docs
+check "property ($CASES cases): a diff touching a protected path always fails" prop_prot
+
+echo; echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

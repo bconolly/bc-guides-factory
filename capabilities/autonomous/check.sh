@@ -19,7 +19,7 @@
 #   clean-tree            nothing left uncommitted (fails closed if the project defines git filter drivers)
 set -u
 source "$(dirname "$0")/../_lib/git-safe.sh"
-shopt -s nocasematch
+source "$(dirname "$0")/../../template/.github/scripts/check.sh"
 project=""; base=""; headref="HEAD"; slice=""; argerr=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -30,76 +30,11 @@ while [ $# -gt 0 ]; do
     *) argerr="unknown argument"; break ;;
   esac
 done
-usage() { echo "check.sh: $1" >&2; exit 2; }
 [ -z "$argerr" ] || usage "$argerr"
 [ -d "$project" ] || usage "--project must be a directory"
 [ -n "$base" ] || usage "--base is required"
 [ -z "$slice" ] || [[ "$slice" =~ ^[A-Za-z0-9._-]+$ ]] || usage "--slice must match [A-Za-z0-9._-]+"
-project=$(cd "$project" && pwd -P)
-# Every git call ignores the project's own fsmonitor, hooks, external diff, textconv, attributes, replace refs and grafts.
-export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null GIT_ATTR_NOSYSTEM=1
-g() { git --no-replace-objects -c core.fsmonitor=false -c core.hooksPath=/dev/null -c diff.external= -c core.attributesFile=/dev/null -c color.ui=never -c advice.graftFileDeprecated=false -C "$project" "$@"; }
-gd() { g diff --no-color --text --no-ext-diff --no-textconv --no-renames --full-index "$@"; }
-clean() { printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._:,/=-' | cut -c1-200; }
-base=$(g rev-parse --verify --quiet "$base^{commit}") || usage "--base is not a commit in the project"
-head=$(g rev-parse --verify --quiet "$headref^{commit}") || usage "--head is not a commit in the project"
-
-overall=0
-pass() { echo "PASS $1"; }
-fail() { echo "FAIL $1: $(clean "$2")"; overall=1; }
-
-
-# name-status with NUL separators: "S\0path\0" per file.
-changed=()
-while IFS= read -r -d '' st && IFS= read -r -d '' path; do changed+=("$st:$path"); done < <(gd --name-status -z "$base" "$head")
-
-# count PATTERN: how many lines on stdin match it (0 if none).
-count() { grep -cE -- "$1" || true; }
-
-check_tests() {
-  local e st path bad="" add rem body added removed jsadded
-  for e in ${changed[@]+"${changed[@]}"}; do
-    st=${e%%:*}; path=${e#*:}
-    [[ "$path" =~ $TEST_PATH_RE ]] || continue
-    case "$st" in
-      A) ;;
-      D) bad="$bad deleted:$path" ;;
-      *) read -r add rem _ < <(gd --numstat "$base" "$head" -- "$path")
-         { [[ "$add" =~ ^[0-9]+$ ]] && [[ "$rem" =~ ^[0-9]+$ ]] && [ "$rem" -le "$add" ]; } || bad="$bad shortened:$path" ;;
-    esac
-  done
-  body=$(gd -U0 "$base" "$head" -- . ':(exclude)docs' ':(exclude)*.md')
-  added=$(grep -E '^\+[^+]' <<<"$body" | sed 's/^+//'); removed=$(grep -E '^-[^-]' <<<"$body" | sed 's/^-//')
-  # Framework modifiers are looked for only in JavaScript and TypeScript files, so Rust like it.skip(1) is not flagged.
-  jsadded=$(gd -U0 "$base" "$head" -- '*.js' '*.jsx' '*.ts' '*.tsx' '*.mjs' '*.cjs' '*.mts' '*.cts' '*.vue' '*.svelte' ':(exclude)docs' | grep -E '^\+[^+]' | sed 's/^+//')
-  # SKIPJS stays case-sensitive so ordinary code like args.skip(1) or Items.skip(2) is not flagged.
-  { grep -qiE -- "$SKIP" <<<"$added" || grep -qE -- "$SKIPJS" <<<"$jsadded"; } && bad="$bad skip-marker-added"
-  [ "$(count "$MARK" <<<"$removed")" -le "$(count "$MARK" <<<"$added")" ] || bad="$bad test-markers-lost"
-  [ "$(count "$ASSERT" <<<"$removed")" -le "$(count "$ASSERT" <<<"$added")" ] || bad="$bad assertions-lost"
-  # should_panic may only come with a new test: its net additions may not exceed the net #[test] attributes added (a count, not a pairing).
-  [ $(( $(count "$SHOULD_PANIC" <<<"$added") - $(count "$SHOULD_PANIC" <<<"$removed") )) -le $(( $(count "$TESTMARK" <<<"$added") - $(count "$TESTMARK" <<<"$removed") )) ] || bad="$bad should-panic-added"
-  if [ -z "$bad" ]; then pass tests-unchanged; else fail tests-unchanged "$bad"; fi
-}
-
-check_protected() {
-  local e bad=""
-  for e in ${changed[@]+"${changed[@]}"}; do [[ "${e#*:}" =~ $PROTECTED ]] && bad="$bad ${e#*:}"; done
-  if [ -z "$bad" ]; then pass protected-untouched; else fail protected-untouched "changed:$bad"; fi
-}
-
-# New links may not point up or out: an absolute target or any ".." part fails, which also stops chains of links.
-check_symlinks() {
-  local bad="" meta path target
-  while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
-    set -- $meta   # :oldmode newmode oldsha newsha status
-    case "$2" in
-      160000) bad="$bad submodule:$path" ;;
-      120000) target=$(g cat-file blob "$4" 2>/dev/null)
-              { [[ "$target" == /* ]] || [[ "$target" =~ (^|/)\.\.(/|$) ]]; } && bad="$bad $path" ;;
-    esac
-  done < <(gd --raw -z "$base" "$head")
-  if [ -z "$bad" ]; then pass no-outside-symlinks; else fail no-outside-symlinks "not allowed:$bad"; fi
-}
+init_checks
 
 # plan_tasks: the task ids of the slice (or every task) from plan.md at the base, which the run may not change.
 plan_tasks() {
@@ -177,6 +112,6 @@ check_clean() {
   if [ -z "$(g status --porcelain --untracked-files=normal --ignore-submodules=all 2>/dev/null)" ]; then pass clean-tree; else fail clean-tree "uncommitted or untracked changes remain"; fi
 }
 
-check_tests; check_protected; check_symlinks; check_reviewed; check_merged; check_clean
+run_pr_checks; check_reviewed; check_merged; check_clean
 if [ "$overall" = 0 ]; then echo "CHECKS PASS"; else echo "CHECKS FAIL"; fi
 exit "$overall"
