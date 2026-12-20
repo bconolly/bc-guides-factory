@@ -14,7 +14,7 @@ Armature's enforcement lives in hooks and deny rules that do not load in every s
 
 ## Must-haves
 
-1. `scripts/check.sh` runs in CI on every pull request, with a `CODEOWNERS` file for the files that decide what passes.
+1. `.github/scripts/check.sh` (location chosen by the owner, 20/12/2026) runs in CI on every pull request, with a `CODEOWNERS` file for the files that decide what passes.
 2. Deny rules in the template for commands that cannot be undone.
 3. A short `REVIEW.md`.
 4. A cloud-only Stop hook that calls the same check.
