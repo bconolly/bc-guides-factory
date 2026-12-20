@@ -250,3 +250,4 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S12-T2-sec-4 | S12-T2 | an installed project keeps the placeholder handle in CODEOWNERS and nobody is notified until the owner edits it; have the installers print a reminder (template/.github/CODEOWNERS) | security-reviewer | open |
 | S12-T2-sec-5 | S12-T2 | both CODEOWNERS headers point to a Merge gate section of docs/security-checks.md that S10-T5 must add, with the step telling the owner to replace the handle | security-reviewer | open |
 | S12-T2-sec-6 | S12-T2 | the drift test only covers listed paths; a new PROTECTED class with no file passes unless the hand-written list in tests/check_patterns_test.sh is extended | security-reviewer | open |
+| S12-fix1-sec-1 | S12-fix1 | no installer test proves an owner's edited CODEOWNERS is kept on upgrade; add a positive check in the emptied-files fixture (tests/install_test.sh, tests/install.tests.ps1) | security-reviewer | open |
