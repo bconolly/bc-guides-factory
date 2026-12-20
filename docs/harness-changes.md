@@ -122,3 +122,5 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 20/12 | S10 | S10-T5 | tests/ci_test.sh | added | One check that the Merge gate section of template/docs/security-checks.md names the required job by the job id in check.yml. None removed. | AC-22 |
 | 20/12 | S13 | S13-T1 | template/.claude/hooks/cloud-check.sh | added | The retry counter for the cloud Stop hook (`next_tries` and a private per-user counter store); it only defines functions so far and is not wired into settings yet. It never reports success. | AC-26 |
 | 20/12 | S13 | S13-T1 | tests/run-all.sh | changed | Adds the `cloud_check` suite at the end of the list; nothing removed. | AC-26 |
+| 20/12 | S14 | S14-T4 | tests/install_test.sh | changed | Adds three checks that an upgrade from the full old-template base keeps every owner line (the old Agents section and an owner line in it), adds the Review loop once and prints the kept-lines note. Nothing removed or weakened. | AC-27, AC-30 |
+| 20/12 | S14 | S14-T4 | tests/install.tests.ps1 | changed | The same three checks for PowerShell, reading the same fixture tests/fixtures/claude-md-old-base.md. Nothing removed or weakened. | AC-27, AC-30 |

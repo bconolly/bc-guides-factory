@@ -602,6 +602,13 @@ Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?ms)^## Review loop[^\n]*\n.
 Put "$d/$BaseDir/CLAUDE.md" (((Txt "$d/$BaseDir/CLAUDE.md") -replace '(?ms)^## Review loop.*\z', '') + $oldAgents)
 $orig = Txt "$d/CLAUDE.md"; Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
 Check 'merge: dropping the Agents section and adding the Review loop keeps every owner Never rule' ((Subseq $orig $new) -and ($new -cmatch '(?m)^- Never commit secrets') -and ($new -cmatch '(?m)^- Never log tokens') -and ($new -cmatch '(?m)^- Never post to a real external account') -and ($new -cmatch '(?m)^- Never add a dependency'))
+$OldBase = Txt (Join-Path $Root 'tests/fixtures/claude-md-old-base.md'); $FailedChk = '- Any failed check goes back to the developer.'
+$d = NewDir; BaseInstall $d; $proj = [regex]::Match((Txt "$d/CLAUDE.md"), '(?ms)^## Project.*\z').Value
+Put "$d/CLAUDE.md" ($OldBase + "- my own agents rule`n`n" + $proj); Put "$d/$BaseDir/CLAUDE.md" $OldBase; $orig = Txt "$d/CLAUDE.md"
+$r = Up $d; $new = Txt "$d/CLAUDE.md"; $r2 = Up $d
+Check 'old base: every owner line is kept, in order, including the whole old Agents section and the owner line in it' ((-not $r.Threw) -and (Subseq $orig $new) -and ($new -cmatch '(?m)^## Agents \(see \.claude/agents\)') -and ($new -cmatch '(?m)^- my own agents rule'))
+Check 'old base: the new Review loop section is added once, and the old failed-check line stays in Agents until the owner deletes it' (((Cnt $new '^## Review loop\r?$') -eq 1) -and ((Cnt $new ('^' + (Rx $FailedChk))) -eq 2) -and ($r.Out -cmatch '(?m)^  added to CLAUDE\.md: ## Review loop\r?$'))
+Check 'old base: the note says your own lines are kept, and the base moves on so a second upgrade is quiet' (($r.Out -cmatch '(?m)^CLAUDE\.md: your own lines are kept\.') -and ((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md")) -and ($r2.Out -cmatch 'Already up to date'))
 $d = NewDir; BaseInstall $d; Both $d "^$PROP"; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace "`r?`n", "`r`n"); $orig = Txt "$d/CLAUDE.md"
 Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
 Check 'merge: CRLF: every owner line is still there, in order, and the line is restored' ((Subseq $orig $new) -and ($new -cmatch ('(?m)^' + (Rx $PROP))))
