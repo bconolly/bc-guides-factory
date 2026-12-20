@@ -427,7 +427,7 @@ Check 'Rust stack: ci.yml and the CI scripts are replaced' (((Sha "$TmplDir/.git
 
 # --- Upgrade reads the stack from the Project section, and falls back to file detection only without it ---
 $d = NewDir; Install $d @{ Stack = 'Python'; NoCommit = $true }; Remove-Item "$d/$BaseDir" -Recurse -Force
-Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^## Project\r?$', "## Project`n``````n- Stack: Node`n``````")
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^## Project\r?$', "## Project`n```````n- Stack: Node`n``````")
 New-Item -ItemType Directory "$d/.github/workflows" -Force | Out-Null; Put "$d/.github/workflows/ci.yml" "old ci`n"; Put "$d/.claude/agents/developer.md" "stale`n"
 $r = Up $d
 Check 'stack: a recorded Python stack keeps ci.yml, and a fenced Stack line is ignored' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ($r.Out -cmatch $CiKept))
@@ -582,7 +582,7 @@ Both $d "^$PROP"
 Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?ms)^## Review loop[^\n]*\n.*?(?=^## Project)', '')
 Put "$d/$BaseDir/CLAUDE.md" ((Txt "$d/$BaseDir/CLAUDE.md") -replace '(?ms)^## Review loop.*\z', '')
 Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^(- Never log tokens[^\r\n]*)', '$1   ' -replace '(?m)^(- Commits of 400 lines[^\r\n]*)', "`$1`n- my own rule about naming")
-Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "`n## My notes`nkeep me`n`n``````n## Review loop`n``````n")
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "`n## My notes`nkeep me`n`n```````n## Review loop`n```````n")
 $orig = Txt "$d/CLAUDE.md"; Put "$d/claude.orig" $orig
 $r = Up $d; $b = BackupOf $d; $new = Txt "$d/CLAUDE.md"
 Check "merge: the owner's Project section and own lines are kept" ((-not $r.Threw) -and ($new -match 'Name: My App') -and ($new -cmatch '(?m)^- my own rule about naming\r?$') -and ($new -cmatch '(?m)^keep me\r?$') -and ((Cnt $new '^## Project\r?$') -eq 1))
@@ -683,7 +683,7 @@ $r = Up $d; $new = Txt "$d/CLAUDE.md"
 Check 'truncated base: every owner line is still there, in order, and the upgrade works' ((-not $r.Threw) -and (Subseq $orig $new) -and ($new -cmatch '(?m)^my own rule') -and ($new -cmatch ('(?m)^' + (Rx $PROP))))
 $d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; Put "$d/$BaseDir/CLAUDE.md" "  `n`t`n"; $r = Up $d
 Check 'base: a whitespace-only base CLAUDE.md counts as no base: CLAUDE.md untouched, template saved beside it' ((-not $r.Threw) -and ((Txt "$d/CLAUDE.md") -ceq $orig) -and ($r.Out -cmatch 'has no recorded base') -and (Test-Path "$d/CLAUDE.harness.md"))
-$d = NewDir; BaseInstall $d; Put "$d/$BaseDir/CLAUDE.md" ("no headings here`n``````n## only in a fence`n``````n"); $r = Up $d
+$d = NewDir; BaseInstall $d; Put "$d/$BaseDir/CLAUDE.md" ("no headings here`n```````n## only in a fence`n```````n"); $r = Up $d
 Check 'base: a base with no ## line outside a fence counts as no base' (($r.Out -cmatch 'has no recorded base') -and (Test-Path "$d/CLAUDE.harness.md"))
 
 # No base (a project installed before the base existed): CLAUDE.md is not edited, the template is saved beside it
