@@ -42,6 +42,11 @@ def _show(value):
     return "a %s" % type(value).__name__
 
 
+def _show_keys(keys):
+    """Key names come from the file, so each goes through _show to keep a message short."""
+    return [_show(k) for k in sorted(keys)]
+
+
 def _pairs(pairs):
     seen = {}
     for key, value in pairs:
@@ -80,7 +85,7 @@ def _check_event(i, ev, states, roles, problems):
     keys = set(ev)
     if keys != EVENT_KEYS:
         problems.append("%s: missing keys %s, unexpected keys %s"
-                        % (where, sorted(EVENT_KEYS - keys), sorted(keys - EVENT_KEYS)))
+                        % (where, _show_keys(EVENT_KEYS - keys), _show_keys(keys - EVENT_KEYS)))
         return False
     ok = True
     for key in ("from", "to"):
@@ -128,7 +133,7 @@ def lint(doc):
     keys = set(doc)
     if keys != TOP_KEYS:
         return ["top level: missing keys %s, unexpected keys %s"
-                % (sorted(TOP_KEYS - keys), sorted(keys - TOP_KEYS))]
+                % (_show_keys(TOP_KEYS - keys), _show_keys(keys - TOP_KEYS))]
     if not (isinstance(doc["machine"], str) and NAME.fullmatch(doc["machine"])):
         problems.append("machine must be a valid name")
     states = _name_list(doc["states"], "states", NAME, problems)

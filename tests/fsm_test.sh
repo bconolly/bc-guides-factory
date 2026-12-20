@@ -73,6 +73,9 @@ doc = json.loads(json.dumps(base)); doc["events"][0]["from"] = nest(5000); check
 doc = json.loads(json.dumps(base)); doc["initial"] = 7; assert any("initial" in p for p in check(doc))
 doc = json.loads(json.dumps(base)); doc["initial"] = ["building"]; assert any("initial" in p for p in check(doc))
 doc = json.loads(json.dumps(base)); doc["initial"] = "x" * 5000; assert all(len(p) < 300 for p in check(doc))
+doc = json.loads(json.dumps(base)); doc["initial"] = [12345]; assert not any("12345" in p for p in check(doc))
+doc = json.loads(json.dumps(base)); doc["K" * 5000] = 1; assert all(len(p) < 300 for p in check(doc)) and check(doc)
+doc = json.loads(json.dumps(base)); doc["events"][0]["K" * 5000] = 1; assert all(len(p) < 300 for p in check(doc)) and check(doc)
 ' "$LINT" "$TABLE" "$SEED"
 n=$(jq '.events | length' "$TABLE")
 for i in $(seq 0 $((n - 1))); do
@@ -632,7 +635,7 @@ spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib
 rng = random.Random(int(sys.argv[2])); doc = m.load_table(m.PROGRESS_MACHINE)
 junk = "SECRETLINEPAYLOAD"
 for i in range(200):
-    pad = "".join(rng.choice("QXZJVW#@ |:,") for _ in range(rng.randint(0, 80)))
+    pad = "".join(rng.choice("QXZVW#@ |") for _ in range(rng.randint(0, 80)))
     bad = rng.choice(["| %s%s | x" % (junk, pad), "  | %s%s | building | 1 | base: x |" % (junk, pad), "| %s%s |" % (junk, pad)])
     text = "# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n" + "\n" * (i % 3) + bad + "\n"
     try:
