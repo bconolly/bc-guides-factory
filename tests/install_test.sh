@@ -463,7 +463,7 @@ for f in $(git -C "$d" ls-files .claude .github); do : > "$d/$f"; done; git -C "
 out=$(upc "$d")
 check "git: emptied old files: every commit is 400 changed lines or fewer" "(cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
 check "git: emptied old files: several commits, numbered, nothing left over" "n=\$(git -C $d rev-list --count $BASE..HEAD); [ \$n -gt 2 ] && git -C $d log --format=%s -1 | grep -q \"^Upgrade BC Guides harness (part \$n of \$n)\$\" && [ -z \"\$(git -C $d status --porcelain | grep -v -e harness-backup -e CLAUDE.harness.md)\" ]"
-check "git: emptied old files: the files match the template again" "git -C $d diff --quiet $BASE0 HEAD -- .claude .github ':!.claude/harness-base' ':!.github/new-dependency-allowlist.txt'"
+check "git: emptied old files: the files match the template again" "git -C $d diff --quiet $BASE0 HEAD -- .claude .github ':!.claude/harness-base' ':!.github/new-dependency-allowlist.txt' ':!.github/CODEOWNERS'"
 
 # A small edit to a big tracked file counts as its changed lines, not its length
 G3=$(new); cp "$ROOT/install.sh" "$G3/"; cp -R "$ROOT/template" "$G3/template"

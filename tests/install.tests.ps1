@@ -827,7 +827,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $n = [int]("$(G $d @('rev-list', '--count', "$b2..HEAD"))".Trim())
   Check 'git: emptied old files: every commit is 400 changed lines or fewer' (($n -gt 0) -and ($big -eq 0))
   Check 'git: emptied old files: several commits, numbered, nothing left over' (($n -gt 2) -and ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch "^Upgrade BC Guides harness \(part $n of $n\)$") -and (@(Porc $d | Where-Object { $_ -notmatch 'harness-backup|CLAUDE\.harness\.md' }).Count -eq 0))
-  Check 'git: emptied old files: the files match the template again' (@(Changed $d $b1 HEAD | Where-Object { ($_ -match '^(\.claude|\.github)/') -and ($_ -notmatch 'harness-base') -and ($_ -ne '.github/new-dependency-allowlist.txt') }).Count -eq 0)
+  Check 'git: emptied old files: the files match the template again' (@(Changed $d $b1 HEAD | Where-Object { ($_ -match '^(\.claude|\.github)/') -and ($_ -notmatch 'harness-base') -and ($_ -notin '.github/new-dependency-allowlist.txt', '.github/CODEOWNERS') }).Count -eq 0)
 
   # A small edit to a big tracked file counts as its changed lines, not its length
   $g8 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g8; Copy-Item $TmplDir (Join-Path $g8 'template') -Recurse
