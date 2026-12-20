@@ -74,5 +74,5 @@
 | S10-T2 | building | 0 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e |
 | S11-T1 | building | 0 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e |
 | S12-T1 | building | 0 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e |
-| S14-T1 | building | 0 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e |
+| S14-T1 | done | 1 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e, head: 3d20508772d5a89218f3dc71a8cb9ca9d9b5750c, code: PASS, sec: PASS, deferred: 2, closed: sec-1@1d, sec-2@1d |
 | S14-T2 | building | 0 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e |
