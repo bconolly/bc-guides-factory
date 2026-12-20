@@ -82,3 +82,6 @@
 | S10-fix1 | done | 1 | base: 07fb93648cffac33622343d26fde3809a7523eeb, head: d6d150b5747647c209a2087db3e0662f3b2cb8d8, cause: S11-T1, code: PASS, sec: PASS, deferred: 4, closed: code-1@1d, sec-1@1d, sec-2@1d, sec-3@1d |
 | S10-T3 | done | 2 | base: 41c654d4bb12b9925282beaffc0a6b9fc0c1f453, head: 9470a1fed032c802aa82cedffa52b1dc5a0a11ba, code: PASS, sec: CHANGES, owner accepted sec-1, 20/12/2026, deferred: 6, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2d, sec-1@2a, sec-2@2f, sec-3@2d, sec-4@2d, sec-5@2d, sec-6@2d, sec-7@2d, msg: "Accept SR-1" |
 | S14-T3 | building | 0 | base: 41c654d4bb12b9925282beaffc0a6b9fc0c1f453 |
+| S10-T4 | building | 0 | base: 1d257d5f4a4f00f0acddca857984818f8ad3f760 |
+| S12-T2 | reviewing | 1 | base: 1d257d5f4a4f00f0acddca857984818f8ad3f760 |
+| S10-fix2 | done | 1 | base: 1d257d5f4a4f00f0acddca857984818f8ad3f760, head: 4eebe56e045c8a8c330c2304f43fc65db8c75229, cause: S10-T3, code: PASS, sec: PASS, deferred: 1, closed: code-1@1d |

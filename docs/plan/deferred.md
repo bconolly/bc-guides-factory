@@ -246,3 +246,4 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S10-T3-sec-5 | S10-T3 | the per-check why-comments dropped from capabilities/autonomous/check.sh were not restored beside the shared functions in template/.github/scripts/check.sh | security-reviewer | open |
 | S10-T3-sec-6 | S10-T3 | the CI caller must pass the merge-base as --base; track it in S10-T4 | security-reviewer | open |
 | S10-T3-sec-7 | S10-T3 | body, added and removed hold the whole diff in memory; the CI runner bounds it (template/.github/scripts/check.sh) | security-reviewer | open |
+| S10-fix2-code-1 | S10-fix2 | the negated grep in the test-path-pattern check passes when a file is missing; check both files exist first (tests/replay_test.sh:126) | code-reviewer | open |
