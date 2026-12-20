@@ -127,3 +127,5 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 20/12 | S13 | S13-T2 | tests/cloud_check_test.sh | changed | Adds the hook behaviour checks, the squatted-folder and directory-named-counter checks and a sequence property. Nothing removed. | AC-26 |
 | 20/12 | S13 | S13-T2 | tests/template_test.sh | changed | One new check that all three Stop hooks are wired. Nothing removed. | AC-26, AC-29 |
 | 20/12 | S13 | S13-T2 | tests/fixtures/gate-tests.txt | changed | Adds five gate lines: the three-Stop-hook check and four cloud_check_test checks. Nothing removed. | AC-26, AC-29 |
+| 20/12 | S14 | S14-T4 | tests/install_test.sh | changed | Adds three checks that an upgrade from the full old-template base keeps every owner line (the old Agents section and an owner line in it), adds the Review loop once and prints the kept-lines note. Nothing removed or weakened. | AC-27, AC-30 |
+| 20/12 | S14 | S14-T4 | tests/install.tests.ps1 | changed | The same three checks for PowerShell, reading the same fixture tests/fixtures/claude-md-old-base.md. Nothing removed or weakened. | AC-27, AC-30 |

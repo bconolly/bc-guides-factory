@@ -4,6 +4,10 @@ Minor review findings that are not fixed in their task go here, one row each. Fi
 
 Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped by owner, msg: "<owner's words>"`. Only the owner drops a finding. `fixed in <task id>` records that a later task fixed it. The task must be `done` in `progress.md` and not the row's own task. A `-flaky-` row is never `fixed in`.
 
+## Open questions (not findings)
+
+- Relayed owner answers through a Projects coordinator are not built. A coordinator session can relay a question to the owner and pass back an answer, but the harness cannot tell a relayed answer from the owner's own words, so no gate, hook or turn cap accepts one. Only the owner's own message in the session counts as the owner's word (plan approval, the turn-4 stop, protected-file acceptance). Whether to build a verified relay is left open for the owner to decide.
+
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
 | T1-sec-2 | T1 | `runs-on: windows-latest` is a moving image label; pinning e.g. `windows-2022` would make runs reproducible (.github/workflows/installer-windows-pr.yml) | security-reviewer | planned in S8.1 |
