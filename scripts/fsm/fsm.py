@@ -1,5 +1,7 @@
-"""State machine engine. Usage: python3 -I fsm.py transition <machine> <id> <event> --role <role>
-[--note <text>] [--attr key=value ...]
+"""State machine engine. Usage:
+  fsm.py init                                  create the database (the only way it is created)
+  fsm.py add <machine> <id> [--role <role>]    register an item in the table's initial state
+  fsm.py transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value ...]
 
 Why this exists: the table in docs/machines/<machine>.json is the only source of truth, so every
 move goes through here, is checked against it, and is recorded in one SQLite transaction (the
@@ -7,7 +9,9 @@ state row and an append-only history row), or not at all.
 
 Safety rules: every argument is checked with a strict full-match pattern before use, SQL uses bound
 parameters only, nothing is run through a shell or evaluated, and a refused call changes nothing.
-Exit codes: 0 moved, 1 refused (the reason is printed as `refused: ...`).
+Each event accepts only the attrs its guards read or record, a verdict or quote only from the roles that
+own it, and the review turn is counted from history, never taken from the caller.
+Exit codes: 0 done, 1 refused (the reason is printed as `refused: ...`).
 """
 import importlib.util
 import json
@@ -41,6 +45,9 @@ ATTRS = {
     "base": HEX40, "head": HEX40, "code": re.compile(r"PASS|CHANGES"),
     "sec": re.compile(r"PASS|CHANGES"), "turn": re.compile(r"[0-4]"), "quote": NOTE,
 }
+ATTR_WRITERS = {"code": {"code-reviewer", "owner"}, "sec": {"security-reviewer", "owner"}, "quote": {"owner"}}
+CLEARS_VERDICTS = {"reviewers_called", "changes", "changes_turn4"}
+MISSING_DB = "database is missing; run fsm.sh init (new project) or fsm.sh rebuild"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS state (machine TEXT NOT NULL, item TEXT NOT NULL, state TEXT NOT NULL,
   attrs TEXT NOT NULL, PRIMARY KEY (machine, item));
@@ -72,8 +79,13 @@ def check_note(text, label="note"):
     return text
 
 
+ARITY = {"init": 0, "add": 2, "transition": 3}
+FLAGS_FOR = {"init": (), "add": ("--role",), "transition": ("--role", "--note", "--attr")}
+USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value]"
+
+
 def parse_args(argv):
-    """Return (machine, item, event, role, note, attrs); unknown or repeated flags are refused."""
+    """Return a request dict; unknown or repeated flags are refused."""
     pos, flags, attrs, i = [], {}, {}, 0
     while i < len(argv):
         arg = argv[i]
@@ -94,24 +106,26 @@ def parse_args(argv):
             raise Refused("unknown flag")
         else:
             pos, i = pos + [arg], i + 1
-    if len(pos) != 4 or pos[0] != "transition" or "--role" not in flags:
-        raise Refused("usage: transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value]")
-    machine = check_text(pos[1], NAME, "machine")
-    item = check_text(pos[2], ITEM, "id")
-    event = check_text(pos[3], IDENT, "event")
-    role = check_text(flags["--role"], NAME, "role")
-    return machine, item, event, role, check_note(flags.get("--note", "")), attrs
+    cmd = pos[0] if pos else None
+    if cmd not in ARITY or len(pos) != ARITY[cmd] + 1 or set(flags) - set(FLAGS_FOR[cmd]) or (attrs and cmd != "transition"):
+        raise Refused(USAGE)
+    if cmd == "transition" and "--role" not in flags:
+        raise Refused(USAGE)
+    req = {"cmd": cmd, "attrs": attrs, "note": check_note(flags.get("--note", "")), "role": "none"}
+    if "--role" in flags:
+        req["role"] = check_text(flags["--role"], NAME, "role")
+    if cmd != "init":
+        req["machine"] = check_text(pos[1], NAME, "machine")
+        req["item"] = check_text(pos[2], ITEM, "id")
+    if cmd == "transition":
+        req["event"] = check_text(pos[3], IDENT, "event")
+    return req
 
 
 def load_table(machine):
-    path = os.path.join(MACHINES, machine + ".json")
     try:
-        with open(path, "rb") as fh:
-            raw = fh.read(LINT.MAX_BYTES + 1)
-        if len(raw) > LINT.MAX_BYTES:
-            raise ValueError("file too large")
-        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=LINT._pairs)
-    except (OSError, ValueError, RecursionError):
+        doc = LINT.read_table(os.path.join(MACHINES, machine + ".json"))
+    except ValueError:
         raise Refused("unknown machine %r" % machine)
     problems = LINT.lint(doc)
     if problems or doc["machine"] != machine:
@@ -122,26 +136,28 @@ def load_table(machine):
     return doc
 
 
-def _turn(c):
-    return int(c["attrs"]["turn"]) if "turn" in c["attrs"] else None
-
-
 def _owner_quote(c):
-    return c["role"] == "owner" and bool(c["attrs"].get("quote"))
+    return c["role"] == "owner" and bool(c["given"].get("quote"))
 
 
 GUARDS = {
     "base_is_40_hex": lambda c: "base" in c["attrs"],
     "head_is_40_hex": lambda c: "head" in c["attrs"],
-    "turn_is_4": lambda c: _turn(c) == 4,
-    "turn_at_most_3": lambda c: _turn(c) is not None and _turn(c) <= 3,
-    "turn_at_most_3_or_owner_quote": lambda c: GUARDS["turn_at_most_3"](c) or _owner_quote(c),
+    "turn_is_4": lambda c: c["turn"] == 4,
+    "turn_at_most_3": lambda c: c["turn"] <= 3,
+    "turn_at_most_3_or_owner_quote": lambda c: c["turn"] <= 3 or _owner_quote(c),
     "owner_quote": _owner_quote,
     "both_verdicts_recorded": lambda c: "code" in c["attrs"] and "sec" in c["attrs"],
     "code_pass": lambda c: c["attrs"].get("code") == "PASS",
     "sec_pass": lambda c: c["attrs"].get("sec") == "PASS",
     "head_unchanged": lambda c: c["given"].get("head") is not None and c["given"]["head"] == c["stored"].get("head"),
 }
+GUARD_INPUTS = {
+    "base_is_40_hex": {"base"}, "head_is_40_hex": {"head"}, "head_unchanged": {"head"},
+    "turn_is_4": {"turn"}, "turn_at_most_3": {"turn"}, "turn_at_most_3_or_owner_quote": {"turn", "quote"},
+    "owner_quote": {"quote"}, "both_verdicts_recorded": {"code", "sec"}, "code_pass": set(), "sec_pass": set(),
+}
+assert set(GUARDS) == set(GUARD_INPUTS)
 
 
 def db_path():
@@ -157,19 +173,21 @@ def db_path():
     return os.path.join(out.stdout.strip(), "fsm.db")
 
 
-def open_db(path):
-    """Open or create the database, refusing anything that is not a SQLite file of ours."""
+def open_db(path, create=False):
+    """Open the database; only `init` (create=True) may create it, so a lost file is never silently restarted."""
     try:
         if os.path.islink(path):
             raise Refused("database path is a symlink")
-        parent = os.path.dirname(os.path.abspath(path))
-        os.makedirs(parent, mode=0o700, exist_ok=True)
-        if os.path.exists(path):
+        size = os.path.getsize(path) if os.path.exists(path) else 0
+        if size == 0 and not create:
+            raise Refused(MISSING_DB)
+        if size:
             with open(path, "rb") as fh:
-                if fh.read(16) not in (b"SQLite format 3\x00", b""):
+                if fh.read(16) != b"SQLite format 3\x00":
                     raise Refused("database file is corrupt (not a SQLite file)")
         else:
-            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            os.makedirs(os.path.dirname(os.path.abspath(path)), mode=0o700, exist_ok=True)
+            os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
         conn = sqlite3.connect(path, timeout=5, isolation_level=None)
         conn.executescript(SCHEMA)
         return conn
@@ -177,12 +195,72 @@ def open_db(path):
         raise Refused("database is missing, unreadable, corrupt or not writable: %s" % exc)
 
 
-def transition(conn, doc, item, event, role, note, given):
-    """Check and apply one move inside one transaction; any refusal rolls back."""
+def _now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _record(conn, doc, item, event, old, new, role, note, attrs):
+    """Write the state row and one history row; the caller owns the transaction."""
+    blob = json.dumps(attrs, sort_keys=True)
+    conn.execute("INSERT INTO state (machine, item, state, attrs) VALUES (?, ?, ?, ?) "
+                 "ON CONFLICT (machine, item) DO UPDATE SET state = excluded.state, attrs = excluded.attrs",
+                 (doc["machine"], item, new, blob))
+    return conn.execute("INSERT INTO history (ts, machine, item, event, from_state, to_state, role, note, attrs) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (_now(), doc["machine"], item, event, old, new, role, note, blob)).lastrowid
+
+
+def _atomic(conn, work):
     conn.execute("BEGIN IMMEDIATE")
     try:
+        result = work()
+        conn.execute("COMMIT")
+        return result
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def register(conn, doc, item, role):
+    def work():
+        if conn.execute("SELECT 1 FROM state WHERE machine = ? AND item = ?", (doc["machine"], item)).fetchone():
+            raise Refused("%s %s is already registered" % (doc["machine"], item))
+        _record(conn, doc, item, "add", "-", doc["initial"], role, "", {})
+        return "%s %s: registered at %s" % (doc["machine"], item, doc["initial"])
+    return _atomic(conn, work)
+
+
+def _stored_attrs(blob, item):
+    try:
+        stored = json.loads(blob)
+    except ValueError:
+        stored = None
+    if not isinstance(stored, dict):
+        raise Refused("recorded attrs for %s are corrupt" % item)
+    return stored
+
+
+def _check_given(ev, role, given, turn):
+    """Allowed attrs come from GUARD_INPUTS: guards that only read a verdict allow none, so a stored verdict
+    is written only by the event that records both. Refuse attrs the event does not take, verdicts and quotes from the wrong role, and a made-up turn."""
+    allowed = set().union(*(GUARD_INPUTS[g] for g in ev["guards"]))
+    for key, val in given.items():
+        if key not in allowed:
+            raise Refused("attr %s is not accepted by event %r" % (key, ev["event"]))
+        if key in ATTR_WRITERS and role not in ATTR_WRITERS[key]:
+            raise Refused("role %r may not write attr %s" % (role, key))
+    if "turn" in given and int(given["turn"]) != turn:
+        raise Refused("the turn is counted by the engine (%d), not supplied" % turn)
+
+
+def transition(conn, doc, item, event, role, note, given):
+    """Check and apply one move inside one transaction; any refusal rolls back."""
+    def work():
         row = conn.execute("SELECT state, attrs FROM state WHERE machine = ? AND item = ?", (doc["machine"], item)).fetchone()
-        current, stored = (row[0], json.loads(row[1])) if row else (doc["initial"], {})
+        if row is None:
+            raise Refused("%s %r is not registered; run fsm.sh add %s %s" % (doc["machine"], item, doc["machine"], item))
+        current, stored = row[0], _stored_attrs(row[1], item)
         if current not in doc["states"]:
             raise Refused("recorded state %r is not in the table" % current)
         ev = next((e for e in doc["events"] if e["from"] == current and e["event"] == event), None)
@@ -190,34 +268,37 @@ def transition(conn, doc, item, event, role, note, given):
             raise Refused("event %r is not allowed from state %r" % (event, current))
         if role not in ev["roles"]:
             raise Refused("role %r may not fire %r" % (role, event))
-        merged = dict(stored, **given)
-        ctx = {"attrs": merged, "given": given, "stored": stored, "role": role}
+        reviews = conn.execute("SELECT COUNT(*) FROM history WHERE machine = ? AND item = ? AND event = 'reviewers_returned'",
+                               (doc["machine"], item)).fetchone()[0]
+        turn = reviews + (1 if current == doc["initial"] else 0)
+        _check_given(ev, role, given, turn)
+        if event in CLEARS_VERDICTS:
+            stored = {k: v for k, v in stored.items() if k not in ("code", "sec")}
+        merged = dict(stored, **{k: v for k, v in given.items() if k != "turn"})
+        ctx = {"attrs": merged, "given": given, "stored": stored, "role": role, "turn": turn}
         unmet = [g for g in ev["guards"] if not GUARDS[g](ctx)]
         if unmet:
             raise Refused("guard not met: %s" % ", ".join(unmet))
-        attrs = json.dumps(merged, sort_keys=True)
-        ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        conn.execute("INSERT INTO state (machine, item, state, attrs) VALUES (?, ?, ?, ?) "
-                     "ON CONFLICT (machine, item) DO UPDATE SET state = excluded.state, attrs = excluded.attrs",
-                     (doc["machine"], item, ev["to"], attrs))
-        cur = conn.execute("INSERT INTO history (ts, machine, item, event, from_state, to_state, role, note, attrs) "
-                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                           (ts, doc["machine"], item, event, current, ev["to"], role, note, attrs))
-        conn.execute("COMMIT")
-        return "%s %s: %s -> %s (history #%d)" % (doc["machine"], item, current, ev["to"], cur.lastrowid)
-    except BaseException:
-        if conn.in_transaction:
-            conn.execute("ROLLBACK")
-        raise
+        seq = _record(conn, doc, item, event, current, ev["to"], role, note, merged)
+        return "%s %s: %s -> %s (history #%d)" % (doc["machine"], item, current, ev["to"], seq)
+    return _atomic(conn, work)
 
 
 def main(argv):
     conn = None
     try:
-        machine, item, event, role, note, attrs = parse_args(argv)
-        doc = load_table(machine)
+        req = parse_args(argv)
+        if req["cmd"] == "init":
+            path = db_path()
+            conn = open_db(path, create=True)
+            print("initialized %s" % path)
+            return 0
+        doc = load_table(req["machine"])
         conn = open_db(db_path())
-        print(transition(conn, doc, item, event, role, note, attrs))
+        if req["cmd"] == "add":
+            print(register(conn, doc, req["item"], req["role"]))
+        else:
+            print(transition(conn, doc, req["item"], req["event"], req["role"], req["note"], req["attrs"]))
         return 0
     except Refused as exc:
         print("refused: %s" % exc, file=sys.stderr)

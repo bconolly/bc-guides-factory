@@ -64,7 +64,8 @@ FSM="${FSM_SH:-$ROOT/scripts/fsm/fsm.sh}"
 export FSM_DB="$W/db/fsm.db"
 H=$(printf 'a%.0s' {1..40}); H2=$(printf 'b%.0s' {1..40})
 task() { "$FSM" transition task "$@"; }
-fresh() { rm -rf "$W/db"; }
+REG=(T1 T2 T3 T4 T5 T6 T7 T8 N1 N2 N3 N4 N5 C1 G1 P1 P2 W0 W1 W2 TL TM TN V1 V2 V3 V4 V5 Q1)
+fresh() { rm -rf "$W/db"; "$FSM" init >/dev/null; local i; for i in "${REG[@]}"; do "$FSM" add task "$i" >/dev/null; done; }
 dump() { [ -e "$FSM_DB" ] && python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); [print(r) for t in ("state","history") for r in c.execute("select * from "+t+" order by 1,2")]' "$FSM_DB" 2>/dev/null; return 0; }
 refuses() { local b a rc; b=$(dump); "$FSM" "$@" >"$W/out" 2>&1; rc=$?; a=$(dump); [ $rc = 1 ] && grep -q '^refused:' "$W/out" && [ "$a" = "$b" ]; }
 refuses_with() { local want="$1"; shift; refuses "$@" && grep -q "$want" "$W/out"; }
@@ -72,21 +73,24 @@ accepts() { "$FSM" "$@" >"$W/out" 2>&1; }
 to_reviewed() {
   task "$1" developer_returned --role developer --attr base=$H --attr turn=1 &&
   task "$1" reviewers_called --role developer &&
-  task "$1" reviewers_returned --role code-reviewer --attr code="$2" --attr sec="$3" --attr head=$H
+  task "$1" reviewers_returned --role owner --attr code="$2" --attr sec="$3" --attr head=$H
 } >/dev/null
+review_cycle() { task "$1" "$2" --role "$3" --attr base=$H "${@:4}" && task "$1" reviewers_called --role developer && task "$1" reviewers_returned --role owner --attr code=CHANGES --attr sec=PASS --attr head=$H; } >/dev/null
+three_loops() { local k; for k in 1 2 3; do review_cycle "$1" developer_returned developer && task "$1" changes --role developer || return 1; done; } >/dev/null
 legal_path() {
   task T1 developer_returned --role developer --attr base=$H --attr turn=1 &&
   task T1 reviewers_called --role developer &&
-  task T1 reviewers_returned --role security-reviewer --attr code=PASS --attr sec=PASS --attr head=$H &&
+  task T1 reviewers_returned --role owner --attr code=PASS --attr sec=PASS --attr head=$H &&
   task T1 both_pass --role developer --attr head=$H --note "all green"
 }
 
 fresh
 legal=$(legal_path)
-check "a legal path runs building to done with a numbered history" [ "$legal" = "task T1: building -> built (history #1)
-task T1: built -> reviewing (history #2)
-task T1: reviewing -> reviewed (history #3)
-task T1: reviewed -> done (history #4)" ]
+o=${#REG[@]}
+check "a legal path runs building to done with a numbered history after the registrations" [ "$legal" = "task T1: building -> built (history #$((o+1)))
+task T1: built -> reviewing (history #$((o+2)))
+task T1: reviewing -> reviewed (history #$((o+3)))
+task T1: reviewed -> done (history #$((o+4)))" ]
 check "a finished item accepts no further event" refuses_with "not allowed from state 'done'" transition task T1 changes --role owner --attr turn=1
 fresh
 check "an event that is not allowed from the current state is refused" refuses_with "not allowed from state 'building'" transition task T1 reviewers_called --role developer
@@ -99,21 +103,21 @@ check "an unknown machine is refused" refuses_with "unknown machine" transition 
 check "an unknown event is refused" refuses_with "not allowed" transition task T1 nonexistent --role owner
 check "an unknown role is refused" refuses_with "may not fire" transition task T1 developer_returned --role intruder --attr base=$H --attr turn=1
 check "guard base_is_40_hex refuses a missing base" refuses_with "guard not met" transition task T3 developer_returned --role developer --attr turn=1
-check "guard turn_at_most_3_or_owner_quote refuses turn 4 for the developer" refuses_with "guard not met" transition task T3 developer_returned --role developer --attr base=$H --attr turn=4
-check "guard turn_at_most_3_or_owner_quote lets the owner pass with a quote" accepts transition task T3 developer_returned --role owner --attr base=$H --attr turn=4 --attr quote=go
-check "guard turn_is_4 refuses turn 3 on the turn-4 event" refuses_with "turn_is_4" transition task T4 developer_returned_turn4 --role owner --attr base=$H --attr turn=3 --attr quote=go
-check "guard owner_quote refuses a missing quote" refuses_with "owner_quote" transition task T4 developer_returned_turn4 --role owner --attr base=$H --attr turn=4
-check "the turn-4 event with turn 4 and a quote is accepted" accepts transition task T4 developer_returned_turn4 --role owner --attr base=$H --attr turn=4 --attr quote=go
+three_loops TL; three_loops TM
+check "guard turn_at_most_3_or_owner_quote refuses the fourth developer return for the developer" refuses_with "guard not met" transition task TL developer_returned --role developer --attr base=$H
+check "guard turn_at_most_3_or_owner_quote lets the owner pass with a quote" accepts transition task TL developer_returned --role owner --attr base=$H --attr quote=go
+check "guard turn_is_4 refuses the turn-4 event before turn 4" refuses_with "turn_is_4" transition task T4 developer_returned_turn4 --role owner --attr base=$H --attr quote=go
+check "guard owner_quote refuses a missing quote" refuses_with "owner_quote" transition task T4 developer_returned_turn4 --role owner --attr base=$H
+check "the turn-4 event at the counted turn 4 with a quote is accepted" accepts transition task TM developer_returned_turn4 --role owner --attr base=$H --attr quote=go
 task T5 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null; task T5 reviewers_called --role developer >/dev/null
 check "guard both_verdicts_recorded refuses a missing sec verdict" refuses_with "both_verdicts_recorded" transition task T5 reviewers_returned --role code-reviewer --attr code=PASS --attr head=$H
-check "guard head_is_40_hex refuses a missing head" refuses_with "head_is_40_hex" transition task T5 reviewers_returned --role code-reviewer --attr code=PASS --attr sec=PASS
+check "guard head_is_40_hex refuses a missing head" refuses_with "head_is_40_hex" transition task T5 reviewers_returned --role owner --attr code=PASS --attr sec=PASS
 to_reviewed T6 CHANGES PASS; to_reviewed T7 PASS CHANGES; to_reviewed T8 PASS PASS
 check "guard code_pass refuses a CHANGES code verdict" refuses_with "code_pass" transition task T6 both_pass --role developer --attr head=$H
 check "guard sec_pass refuses a CHANGES sec verdict" refuses_with "sec_pass" transition task T7 both_pass --role developer --attr head=$H
 check "guard head_unchanged refuses a different head" refuses_with "head_unchanged" transition task T8 both_pass --role developer --attr head=$H2
 check "guard head_unchanged refuses a missing head" refuses_with "head_unchanged" transition task T8 both_pass --role developer
-check "guard turn_at_most_3 refuses turn 4 on changes" refuses_with "turn_at_most_3" transition task T6 changes --role developer --attr turn=4
-check "changes with turn 2 returns the item to building" bash -c '"$@" | grep -q "^task T6: reviewed -> building (history #"' _ "$FSM" transition task T6 changes --role developer --attr turn=2
+check "changes with the counted turn 1 returns the item to building" bash -c '"$@" | grep -q "^task T6: reviewed -> building (history #"' _ "$FSM" transition task T6 changes --role developer --attr turn=1
 
 BAD=("'; DROP TABLE history;--" '$(touch '"$W"'/PWNED)' '`touch '"$W"'/PWNED`' '../x' $'a\nb' $'a\x1bb' 'a b' 'a|b' 'a&b' 'a"b' 'a\b')
 inj_ok=1
@@ -148,17 +152,66 @@ check "a missing --role is refused" refuses_with "usage" transition task N5 deve
 check "a flag with no value is refused" refuses_with "needs a value" transition task N5 developer_returned --role
 
 check "a new database is 0600 in a 0700 directory" bash -c '[ "$(stat -c %a "$1")" = 600 ] && [ "$(stat -c %a "$(dirname "$1")")" = 700 ]' _ "$FSM_DB"
-fresh; mkdir -p "$W/db"; head -c 4096 /dev/urandom >"$FSM_DB"; sum_before=$(cksum <"$FSM_DB")
+rm -rf "$W/db"; mkdir -p "$W/db"; head -c 4096 /dev/urandom >"$FSM_DB"; sum_before=$(cksum <"$FSM_DB")
 check "a corrupt database file is refused and left untouched" bash -c 'sum=$1; shift; "$@" >"$0/out" 2>&1; [ $? = 1 ] && grep -q "^refused: database" "$0/out" && [ "$(cksum <"$FSM_DB")" = "$sum" ]' "$W" "$sum_before" "$FSM" transition task C1 developer_returned --role developer --attr base=$H --attr turn=1
 check "an unwritable database path is refused" bash -c 'FSM_DB=/dev/null/x/fsm.db "$@" 2>&1 | grep -q "^refused: database"' _ "$FSM" transition task C1 developer_returned --role developer --attr base=$H --attr turn=1
-fresh; mkdir -p "$W/db"; ln -s /dev/null "$FSM_DB"
+rm -rf "$W/db"; mkdir -p "$W/db"; ln -s /dev/null "$FSM_DB"
 check "a symlinked database path is refused" refuses_with "symlink" transition task C1 developer_returned --role developer --attr base=$H --attr turn=1
 fresh; git init -q "$W/repo"
-check "the default database lives in the git directory with mode 0600" bash -c 'cd "$1" && env -u FSM_DB "$2" transition task G1 developer_returned --role developer --attr base=$3 --attr turn=1 >/dev/null && [ "$(stat -c %a .git/fsm.db)" = 600 ]' _ "$W/repo" "$FSM" "$H"
+check "the default database lives in the git directory with mode 0600" bash -c 'cd "$1" && env -u FSM_DB "$2" init >/dev/null && env -u FSM_DB "$2" add task G1 >/dev/null && env -u FSM_DB "$2" transition task G1 developer_returned --role developer --attr base=$3 --attr turn=1 >/dev/null && [ "$(stat -c %a .git/fsm.db)" = 600 ]' _ "$W/repo" "$FSM" "$H"
 mkdir -p "$W/nogit"
 check "outside a git repository without FSM_DB the call is refused" bash -c 'cd "$1" && env -u FSM_DB GIT_CEILING_DIRECTORIES="$1/.." "$2" transition task G1 developer_returned --role developer 2>&1 | grep -q "^refused: not in a git repository"' _ "$W/nogit" "$FSM"
 check "a missing python3 is a clear non-zero refusal" bash -c 'out=$(PATH="$1" "$2" "$3" transition task P1 x --role owner 2>&1); [ $? = 127 ] && grep -q "^refused: python3 is not installed" <<<"$out"' _ "$W/nopath" "$(command -v bash)" "$FSM"
 check "the engine reuses NAME and IDENT from the linter instead of redeclaring them" bash -c '! grep -nE "^(NAME|IDENT)[[:space:]]*=[[:space:]]*re\.compile" "$1"; grep -q "^NAME, IDENT = LINT.NAME, LINT.IDENT" "$1"' _ "$ROOT/scripts/fsm/fsm.py"
+
+fresh
+sql() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2], tuple(sys.argv[3:])); c.commit()' "$FSM_DB" "$@"; }
+attrs_of() { python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select attrs from state where item=?",(sys.argv[2],)).fetchone()[0])' "$FSM_DB" "$1"; }
+
+to_reviewed V1 CHANGES PASS
+check "a developer re-sending code=PASS on both_pass is refused and cannot reach done" refuses_with "not accepted" transition task V1 both_pass --role developer --attr head=$H --attr code=PASS
+check "a developer sending both verdicts on both_pass is refused" refuses_with "not accepted" transition task V1 both_pass --role developer --attr head=$H --attr code=PASS --attr sec=PASS
+task V2 developer_returned --role developer --attr base=$H >/dev/null; task V2 reviewers_called --role developer >/dev/null
+check "a code-reviewer sending sec= is refused" refuses_with "may not write" transition task V2 reviewers_returned --role code-reviewer --attr code=PASS --attr sec=PASS --attr head=$H
+check "a security-reviewer sending code= is refused" refuses_with "may not write" transition task V2 reviewers_returned --role security-reviewer --attr code=PASS --attr sec=PASS --attr head=$H
+check "a developer pre-filling verdicts on developer_returned is refused" refuses_with "not accepted" transition task V3 developer_returned --role developer --attr base=$H --attr code=PASS --attr sec=PASS
+check "a developer sending a quote is refused" refuses_with "may not write" transition task V3 developer_returned --role developer --attr base=$H --attr quote=go
+to_reviewed V4 PASS PASS
+check "owner_accepted needs a quote on this call" refuses_with "owner_quote" transition task V4 owner_accepted --role owner
+task V5 developer_returned --role developer --attr base=$H >/dev/null; task V5 reviewers_called --role developer >/dev/null
+task V5 reviewers_returned --role owner --attr code=PASS --attr sec=PASS --attr head=$H >/dev/null; task V5 changes --role developer >/dev/null
+task V5 developer_returned --role developer --attr base=$H2 >/dev/null; task V5 reviewers_called --role developer >/dev/null
+check "verdicts from an earlier head are cleared when the item goes back to building" bash -c '! grep -qE "PASS|CHANGES" <<<"$1"' _ "$(attrs_of V5)"
+check "a stale sec=PASS does not satisfy the verdict guard for a new head" refuses_with "both_verdicts_recorded" transition task V5 reviewers_returned --role owner --attr code=PASS --attr head=$H2
+task V5 reviewers_returned --role owner --attr code=PASS --attr sec=CHANGES --attr head=$H2 >/dev/null
+check "a stale PASS cannot satisfy both_pass after a new head" refuses_with "sec_pass" transition task V5 both_pass --role developer --attr head=$H2
+
+check "after three change loops a developer return at turn 4 is refused, so a fourth changes needs the owner turn-4 event" bash -c '"$@" >/dev/null 2>&1; [ $? = 1 ]' _ "$FSM" transition task TN developer_returned --role developer --attr base=$H --attr turn=4
+three_loops TN; task TN developer_returned_turn4 --role owner --attr base=$H --attr quote=go >/dev/null; task TN reviewers_called --role developer >/dev/null
+task TN reviewers_returned --role owner --attr code=CHANGES --attr sec=PASS --attr head=$H >/dev/null
+check "a fourth changes with a supplied turn=1 is refused" refuses_with "turn" transition task TN changes --role developer --attr turn=1
+check "a fourth changes without a turn is refused by the counted turn" refuses_with "turn_at_most_3" transition task TN changes --role developer
+check "a supplied turn that differs from the counted turn is refused" refuses_with "counted by the engine" transition task TN changes_turn4 --role owner --attr turn=2 --attr quote=go
+check "the owner turn-4 changes event is accepted at the counted turn 4" accepts transition task TN changes_turn4 --role owner --attr quote=go
+
+NOPATH="$W/missing/db/fsm.db"
+check "a missing database is refused with the init hint and nothing is created" bash -c 'FSM_DB=$1 "$2" transition task T1 developer_returned --role developer --attr base=$3 >"$4/o" 2>&1; [ $? = 1 ] && grep -qx "refused: database is missing; run fsm.sh init (new project) or fsm.sh rebuild" "$4/o" && [ ! -e "$1" ] && [ ! -e "$(dirname "$1")" ]' _ "$NOPATH" "$FSM" "$H" "$W"
+check "add on a missing database is refused and creates nothing" bash -c 'FSM_DB=$1 "$2" add task T1 >/dev/null 2>&1; [ $? = 1 ] && [ ! -e "$1" ]' _ "$NOPATH" "$FSM"
+mkdir -p "$W/zero"; : >"$W/zero/fsm.db"
+check "a zero-byte database is refused and stays zero bytes" bash -c 'FSM_DB=$1 "$2" transition task T1 developer_returned --role developer --attr base=$3 >"$4/o" 2>&1; [ $? = 1 ] && grep -q "^refused: database is missing" "$4/o" && [ ! -s "$1" ]' _ "$W/zero/fsm.db" "$FSM" "$H" "$W"
+check "init creates the database and a second init is harmless" bash -c 'FSM_DB=$1 "$2" init >/dev/null && FSM_DB=$1 "$2" init >/dev/null && [ "$(stat -c %a "$1")" = 600 ]' _ "$W/fresh/fsm.db" "$FSM"
+
+check "a typo id is refused by transition because it was never registered" refuses_with "not registered" transition task S1-T22 developer_returned --role developer --attr base=$H
+check "add registers an item in the initial state with a history row" bash -c '"$1" add task A1 | grep -q "^task A1: registered at building" && python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute(\"select state from state where item=?\",(\"A1\",)).fetchone()[0]==\"building\"; assert c.execute(\"select event,to_state from history where item=?\",(\"A1\",)).fetchall()==[(\"add\",\"building\")]" "$FSM_DB"' _ "$FSM"
+check "add of an existing id is refused" refuses_with "already registered" add task A1
+check "add of an unknown machine is refused" refuses_with "unknown machine" add nope A1
+check "add refuses a hostile id" refuses add task 'a;b'
+check "a registered item can then be moved" accepts transition task A1 developer_returned --role developer --attr base=$H
+sql "update state set attrs = ? where item = ?" "not json" Q1
+check "recorded attrs that are not JSON give a clean refusal and no traceback" bash -c '"$@" >"$0/o" 2>&1; [ $? = 1 ] && grep -q "^refused: recorded attrs for" "$0/o" && ! grep -q Traceback "$0/o"' "$W" "$FSM" transition task Q1 developer_returned --role developer --attr base=$H
+sql "update state set attrs = ? where item = ?" "[1]" Q1
+check "recorded attrs that are not an object give a clean refusal and no traceback" bash -c '"$@" >"$0/o" 2>&1; [ $? = 1 ] && grep -q "^refused: recorded attrs for" "$0/o" && ! grep -q Traceback "$0/o"' "$W" "$FSM" transition task Q1 developer_returned --role developer --attr base=$H
+check "the table is read by one shared read_table in the linter" bash -c 'grep -q "^def read_table" "$1/scripts/fsm/lint.py" && grep -q "LINT.read_table" "$1/scripts/fsm/fsm.py" && ! grep -q "object_pairs_hook" "$1/scripts/fsm/fsm.py" && [ "$(grep -c "object_pairs_hook" "$1/scripts/fsm/lint.py")" = 1 ]' _ "$ROOT"
 
 fresh; RANDOM=$SEED
 mapfile -t EVENTS < <(jq -r '[.events[].event] | unique | .[]' "$TABLE"); EVENTS+=(bogus)
@@ -175,17 +228,17 @@ for _ in $(seq $steps); do
     mapfile -t ropts < <(jq -r --arg e "$ev" '.events[] | select(.event == $e) | .roles[]' "$TABLE")
     [ ${#ropts[@]} -gt 0 ] && [ $((RANDOM % 5)) != 0 ] && role=$(pick ropts)
   fi
-  args=()
-  [ $((RANDOM % 4)) != 0 ] && args+=(--attr "base=$H")
-  [ $((RANDOM % 4)) != 0 ] && args+=(--attr "head=$(pick HV)")
-  [ $((RANDOM % 4)) != 0 ] && args+=(--attr "turn=$((RANDOM % 5))")
-  [ $((RANDOM % 4)) != 0 ] && args+=(--attr "quote=go")
-  [ $((RANDOM % 4)) != 0 ] && args+=(--attr "code=$(pick PV)" --attr "sec=$(pick PV)")
+  args=(); keys=" $(jq -r --arg e "$ev" '[.events[] | select(.event == $e)] | .[0].guards | join(" ")' "$TABLE" 2>/dev/null) "
+  [[ $keys == *base_is_40_hex* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "base=$H")
+  [[ $keys == *head_* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "head=$(pick HV)")
+  [[ $keys == *turn_* ]] && [ $((RANDOM % 2)) = 0 ] && args+=(--attr "turn=$((RANDOM % 5))")
+  [[ $keys == *quote* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "quote=go")
+  [[ $keys == *both_verdicts* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "code=$(pick PV)" --attr "sec=$(pick PV)")
   b=$(dump)
   if "$FSM" transition task "$item" "$ev" --role "$role" "${args[@]}" >/dev/null 2>&1; then accepted=$((accepted+1))
   elif [ "$(dump)" != "$b" ]; then walk_bad=$((walk_bad+1)); fi
 done
-hist=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select count(*) from history").fetchone()[0])' "$FSM_DB")
+hist=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select count(*) from history where event != ?", ("add",)).fetchone()[0])' "$FSM_DB")
 outside=$(python3 -I -c 'import sqlite3,sys,json; st=set(json.load(open(sys.argv[2]))["states"]); print(sum(1 for (s,) in sqlite3.connect(sys.argv[1]).execute("select state from state") if s not in st))' "$FSM_DB" "$TABLE")
 check "property ($steps random calls, seed $SEED): states stay in the table, history length equals accepted calls ($accepted), every refused call changed nothing" [ "$outside" = 0 ] && [ "$hist" = "$accepted" ] && [ "$walk_bad" = 0 ] && [ "$accepted" -gt 5 ]
 

@@ -43,6 +43,18 @@ def _pairs(pairs):
     return seen
 
 
+def read_table(path):
+    """Load a table as data: size cap, UTF-8, duplicate keys refused. Raises ValueError on any failure."""
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            raise ValueError("file larger than %d bytes" % MAX_BYTES)
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
+    except (OSError, RecursionError) as exc:
+        raise ValueError(str(exc))
+
+
 def _name_list(value, label, pattern, problems):
     if not isinstance(value, list) or not all(isinstance(v, str) and pattern.fullmatch(v) for v in value):
         problems.append("%s must be a list of valid names" % label)
@@ -148,12 +160,8 @@ def main(argv):
         print("usage: lint.py <table.json>", file=sys.stderr)
         return 2
     try:
-        with open(argv[1], "rb") as fh:
-            raw = fh.read(MAX_BYTES + 1)
-        if len(raw) > MAX_BYTES:
-            raise ValueError("file larger than %d bytes" % MAX_BYTES)
-        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
-    except (OSError, ValueError, RecursionError) as exc:
+        doc = read_table(argv[1])
+    except ValueError as exc:
         print("error: cannot read table: %s" % exc)
         return 1
     problems = lint(doc)
