@@ -266,3 +266,7 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | P1-T4-sec-3 | P1-T4 | the installed guide's "task P1-T2" wording means nothing to an installed project (same place as P1-T4-code-3) | security-reviewer | open |
 | P1-T2-sec-6 | P1-T2 | `regular` still allows docs/plan itself to be a symlink; only the owner sets it up and the path-symlink refusal already covers edits through it (template/.claude/hooks/plan-gate.sh:93) | security-reviewer | open |
 | P1-T2-sec-7 | P1-T2 | the test helper item_id_ok copies the gate's id regex, so it can drift from the gate; test-only (tests/hooks_test.sh) | security-reviewer | open |
+| S2-T5-sec-1 | S2-T5 | `plan_hash` is checked for shape only and never compared with the real `git hash-object docs/plan/plan.md` through the Repo port; add that guard for `approve` and `plan_changed` before plan-gate reads the engine (scripts/fsm/fsm.py) | security-reviewer | open |
+| S2-T5-sec-2 | S2-T5 | `approve` from `stale` accepts any 40-hex hash and is not tied to the hash `plan_changed` recorded; the plan-gate change must check state, hash and marker agree | security-reviewer | open |
+| S2-T5-sec-3 | S2-T5 | `withdraw` requires a `plan_hash` that nothing compares with anything (kept because the plan row says both owner events carry one) | security-reviewer | open |
+| S2-T5-code-1 | S2-T5 | `DROPS_QUOTE` and `CLEARS_VERDICTS` are two parallel constants and `if` blocks; one event-to-keys map would be tidier when a third rule is needed (scripts/fsm/fsm.py) | code-reviewer | open |
