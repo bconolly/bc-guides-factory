@@ -2,7 +2,7 @@
 <html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-KYkcn1lvnhLODgItBl5EDg7kPYP5Aks0dQl8mKVlExc='; style-src 'unsafe-inline'">
 <title>Decisions</title>
-<!-- Fixed template. Copy it, then change ONLY the JSON block with id="data". Never edit the script. Keep every key, even as []. Escape every "<" in the JSON as <, or a </script> in the text breaks the page. -->
+<!-- Fixed template. Copy it, then change ONLY the JSON block with id="data". Never edit the script. Keep every key, even as []. Escape every "<" in the JSON as \u003c, or a </script> in the text breaks the page. -->
 <style>
 :root{--ink:#14202b;--accent:#2f7d6d;--amber:#d9962b;--paper:#f1efe9;--card:#fff;--mute:#5b6671;--line:#dfe3e2}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 .wrap{max-width:1040px;margin:0 auto;padding:20px 16px 48px}h1{font-family:Georgia,serif;font-size:2rem;line-height:1.15;margin:8px 0 4px}.sub{color:var(--mute);margin:0 0 16px}
@@ -29,38 +29,32 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
 </div>
 <script type="application/json" id="data">
 {
-  "title": "Unhobbling the harness: architecture decisions",
+  "title": "Trustworthy unattended runs: architecture decisions",
   "stage": "Architecture",
-  "subtitle": "Revised after your answers to Q1 to Q7. One new decision: how many measuring runs fit in your A$50 limit. Pick an option, then copy the answer into the chat.",
-  "source": "Source: docs/plan/architecture.md (revised 11/12/2026), Spend limit section; docs/evals.md:93 (A$9.58, US$6.30, three-task slice, 27/11/2026); capabilities/autonomous/run.sh:22 (US$5 ceiling); capabilities/benchmark/RUN-GUIDE.md:42 (70% spend target).",
+  "subtitle": "No app, so the walking skeleton is exempt. Five slices, S10 to S14. The owner answered D-1 to D-7 on 20/12/2026; nothing is open.",
+  "source": "Sources: docs/plan/architecture.md; capabilities/autonomous/check.sh; install.sh lines 91 and 292; run.sh line 149; template/.claude/settings.json; scripts/comment-ratchet.sh.",
   "diagram": {"layers": [
-    {"name": "Owner entry points", "nodes": [{"text": "replay.sh (paid, owner-started, --qualify is free)"}, {"text": "install.sh --upgrade / install.ps1 -Upgrade (owner, after each harness slice)"}, {"text": "Claude Code session with skills"}]},
-    {"name": "Spend guard (no model)", "nodes": [{"text": "spend.sh + ledger (A$50 limit, half per arm)", "key": true}]},
-    {"name": "Runners", "nodes": [{"text": "run.sh (unattended, caps)"}, {"text": "audit.sh (fixed auditor, read-only)"}, {"text": "build-slice"}]},
-    {"name": "Deterministic checks (no model)", "nodes": [{"text": "task-checks.sh"}, {"text": "check-duplicates.py"}, {"text": "check-tests-kept.sh"}, {"text": "boundary.sh", "key": true}, {"text": "progress-rules.awk", "key": true}]},
-    {"name": "Final skeptical check (once per slice, per task only at a boundary)", "nodes": [{"text": "code-reviewer"}, {"text": "security-reviewer"}, {"text": "judge"}]},
-    {"name": "Records", "nodes": [{"text": "docs/evals.md (baseline and after)"}, {"text": "docs/eval-tasks.md"}, {"text": "docs/harness-changes.md"}, {"text": "docs/plan/progress.md"}, {"text": "~/.armature-eval (run folders, ledger; outside every repo)"}]}
+    {"name": "Sessions", "nodes": [{"text": "Local terminal"}, {"text": "Cloud session (CLAUDE_CODE_REMOTE)"}, {"text": "Unattended runner"}, {"text": "Projects thread (hooks: unknown)"}]},
+    {"name": "Claude Code native layer", "nodes": [{"text": "Deny rules incl. irreversible commands (S11)"}, {"text": "Stop hooks: review-check, progress-check, cloud-check (S13)"}, {"text": "Sandbox (unchanged)"}]},
+    {"name": "Check layer (one home each)", "nodes": [{"text": ".github/scripts/check-patterns.sh (S10)"}, {"text": ".github/scripts/check.sh: three PR checks (S10)", "key": true}, {"text": "autonomous/check.sh: adds run-only checks"}]},
+    {"name": "GitHub native layer", "nodes": [{"text": "check.yml, job check (S10)"}, {"text": "Required check + owner bypass"}, {"text": "CODEOWNERS (S12)"}]},
+    {"name": "Instructions", "nodes": [{"text": "REVIEW.md (S12)"}, {"text": "Slimmed CLAUDE.md + rule ledger (S14)"}]}
   ]},
-  "decisions": [
-    {"id": "Q8", "question": "How many measuring runs, within A$50? By the one sourced figure (about A$3.19 a task, docs/evals.md:93), 18 runs cost about A$57 before auditor cost and overshoot, so 3 tasks x 3 runs per arm does not plausibly fit.", "options": [
-      {"key": "a", "label": "Measure first: S1 runs one baseline run per task (3 runs, each capped at the 6-run allowance, about US$3.84 at the 27/11 ratio), records the real cost beside your own usage figure, then you choose the run count and limit", "for": "Decides on a measured cost, not a guess. The 3 runs are needed under every other option too, so nothing is wasted. Baseline runs can be added later on the same harness ref.", "against": "One more stop for you after T1.11. The measured cost is still only 3 samples.", "suggested": true},
-      {"key": "b", "label": "Keep A$50 and do 1 run per task per arm (6 runs)", "for": "Fits on the sourced figure (about A$19), with room for the auditor and overshoot.", "against": "One run per task cannot separate run-to-run noise from the harness change. Pilot, not proof."},
-      {"key": "c", "label": "Keep 3 tasks x 3 runs per arm and raise the limit", "for": "Repeat runs show noise; the design you chose in Q4.", "against": "On the sourced figure with the 30% overshoot hold-back, about A$82; auditor cost and overshoot size are unknown, so the real need is unknown."},
-      {"key": "d", "label": "Keep 3 tasks x 3 runs per arm inside A$50, cap near US$1.28 a run", "for": "Stays inside the limit you set.", "against": "Below the observed US$2.10 a task, so many runs would end on the budget stop and measure the cap, not the harness."}
-    ]}
-  ],
+  "decisions": [],
   "decided": [
-    {"title": "Q1 Review placement", "text": "Scripted checks on every task; both reviewers per task only when it touches a protected path (boundary.sh); both reviewers once per slice before the judge. S2 T2.2 to T2.4."},
-    {"title": "Q2 Agents", "text": "All stay; the developer agent is offered, not mandatory; the two reviewers and the judge stay separate final checks. S3 T3.1, T3.2."},
-    {"title": "Q3 Root copy", "text": "You run bash install.sh --upgrade . after each harness slice is merged; scripts/check-root-copy.sh shows the result (T2.7, T3.6, T4.4)."},
-    {"title": "Q4 Measurement", "text": "3 tasks from the factory only (your change on 11/12/2026, before plan approval; tasks from your own projects dropped, in the backlog); A$50 total for S1 and S4, enforced by a spend ledger outside every repo, half per arm, 70% spend target, refusal before the limit is passed (T1.6). Eval tasks proposed and approved in T1.10. Run count: Q8."},
-    {"title": "Q5 Duplicate check", "text": "A new duplicate block fails the task from S2; reasoned exceptions in .github/duplicate-allowlist.txt, a boundary path; MIN_LINES chosen by you from baseline data."},
-    {"title": "Q6 AC-5", "text": "A plain task's commits, checks: pass and head, plus the slice review verdicts, count as its review verdicts."},
-    {"title": "Q7 Slice 8", "text": "Parked; T3 stays building. No unhobbling task depends on it. Its done T2 can still be a replay fixture."},
-    {"title": "Baseline before any harness change", "text": "S1 changes no text Claude reads; a test shows the unattended prompt is byte-equal after the run.sh refactor (AC-1)."},
-    {"title": "Fixed auditor", "text": "Both arms are audited by the reviewer and simplify texts read from the Baseline commit, so fewer review passes cannot make the numbers look better."},
-    {"title": "Guards", "text": "tests/harness_guard_test.sh keeps deny and sandbox unchanged or stricter, keeps the gate tests, and requires a docs/harness-changes.md row for every changed harness path (AC-3, AC-4, AC-7)."},
-    {"title": "No real model in tests", "text": "Every test uses a fake claude; paid runs are owner-started only."}
+    {"title": "D-1 Check script location", "text": "Owner, 20/12/2026: .github/scripts/check.sh, already in the upgrade replace set. AC-1 in ux.md updated to match."},
+    {"title": "D-2 CI trigger", "text": "Owner: pull_request_target (Recommended). Only the base commit is checked out. The PR head is fetched as git objects and read by the base check.sh. No pull request code is checked out or run."},
+    {"title": "D-3 Protected changes", "text": "Owner: You merge with admin bypass (Recommended)."},
+    {"title": "D-4 Broken test", "text": "Owner: A weakened test (Recommended). The Stop hook runs the same check as CI."},
+    {"title": "D-5 Removed CLAUDE.md lines", "text": "Owner: You delete them by hand (Recommended). Still depends on spike S14-T1."},
+    {"title": "D-6 git push", "text": "Owner: Deny force, mirror and delete pushes only (Recommended)."},
+    {"title": "D-7 CODEOWNERS handle", "text": "Owner: @bconolly in this repo. The template ships a placeholder. The repo is public and the owner is on Pro or Max."},
+    {"title": "One check, two profiles", "text": "The three PR checks move from capabilities/autonomous/check.sh into the template check.sh. The runner sources them and keeps reviewed-head, nothing-merged and clean-tree for itself, so no logic is copied."},
+    {"title": "Stack-independent CI job", "text": "The check goes in its own check.yml, not in ci.yml, because ci.yml is Rust-only and is offered for removal on other stacks."},
+    {"title": "One deny list", "text": "The template settings.json Bash denies are the one list. settings.unattended.json must hold every entry, and a test fails on drift."},
+    {"title": "Retry cap of 3 in the Stop hook", "text": "After 3 failed stops the hook lets Claude stop with 'still failing' and never reports success. This counter is the one Armature exception to native hooks."},
+    {"title": "Projects threads are not relied on", "text": "Whether repo hooks and deny rules load in Projects threads is unknown. CI is the backstop for every session type. Relayed answers stay an open question in deferred.md."},
+    {"title": "New files carry no comments", "text": "The comment ratchet starts new files at 0. Usage goes in usage() text and docs."}
   ]
 }
 </script>

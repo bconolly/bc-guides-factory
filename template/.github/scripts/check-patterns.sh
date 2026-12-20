@@ -1,0 +1,8 @@
+TEST_PATH_RE='(^|/)(tests?|__tests__|specs?)/|(^|/)test_[^/]*$|_tests?\.[^/]*$|\.(test|spec)\.[^/]*$'
+SKIP='#!?\[[[:space:]]*ignore\b|cfg_attr[[:space:]]*\([^)]*ignore|#!?\[[[:space:]]*cfg[[:space:]]*\([[:space:]]*(any[[:space:]]*\([[:space:]]*\)|false\b|not[[:space:]]*\([[:space:]]*test\b)|\bxit\(|\bxdescribe\(|\bit\.todo\(|\bpytest\.skip\(|\bthis\.skip\(\)|@pytest\.mark\.skip|@unittest\.skip|\bt\.skip\('
+SKIPJS='\b(describe|it|test|context|suite)(\.(concurrent|sequential|parallel|serial|describe|each|only|skip))*\.(skip|only|skipIf|runIf|todo|fails)\b'
+SHOULD_PANIC='^[[:space:]]*#\[[^]]*should_panic'
+TESTMARK='^[[:space:]]*#\[(([A-Za-z_]+::)*([a-z_]*_)?test(_case)?\b|rstest\b)'
+MARK='^[[:space:]]*(#\[([A-Za-z_]+::)*test\b|#\[cfg\(test\)\]|(it|test)\()'
+ASSERT='\b(assert[A-Za-z_]*!?|expect|assertEquals|assertThat)\('
+PROTECTED='(^|/)\.claude/|(^|/)CLAUDE(\.local)?\.md$|(^|/)\.mcp\.json$|(^|/)\.gitmodules$|^docs/plan/(APPROVED|plan\.md)$|(^|/)\.github/|(^|/)REVIEW\.md$|(^|/)rust-toolchain(\.toml)?$|(^|/)\.gitattributes$'
