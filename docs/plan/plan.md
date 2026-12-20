@@ -101,4 +101,4 @@ None. Every criterion has a task. Relayed owner answers through a Projects coord
 - [ ] CI security checks in place before PR acceptance. No evidence yet: `.github/workflows/test.yml` runs the tests and the comment ratchet, and `template/.github/workflows/ci.yml` runs the hidden-Unicode scan and gitleaks for Rust projects only. The new `check` job (S10-T4) is planned and does not exist yet
 - [x] Costs considered. Evidence: the Cost table above, each figure sourced or "unknown" with a reason
 - [x] CI planned and deployment assessed. Evidence: "CI and deployment" above
-- [ ] Plan approved
+- [x] Plan approved. Evidence: the owner's card click "Yes, approve the plan" on 20/12/2026, with the unticked items above left as recorded
