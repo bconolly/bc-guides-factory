@@ -408,7 +408,10 @@ check "merge: never writes CLAUDE.harness.md" "[ ! -e $d/CLAUDE.harness.md ]"
 out2=$(up "$d"); n1=$(ls "$d/.harness-backup" | wc -l)
 check "merge: a second upgrade adds nothing and makes no new backup" "printf '%s' \"\$out2\" | grep -q 'Already up to date' && [ $n1 -eq 1 ]"
 d=$(new); base_install "$d"
-for f in "$d/CLAUDE.md" "$d/$BASEDIR/CLAUDE.md"; do sed -i '/^## Review loop/,/^## Project/{/^## Project/!d;}' "$f"; sed -i 's/^## Project/## Agents (see .claude\/agents)\n- `developer` writes all code, test first.\n\n&/' "$f"; done
+OLDAGENTS='## Agents (see .claude/agents)
+- `developer` writes all code, test first.'
+sed -i '/^## Review loop/,/^## Project/{/^## Project/!d;}' "$d/CLAUDE.md"; sed -i 's/^## Project/## Agents (see .claude\/agents)\n- `developer` writes all code, test first.\n\n&/' "$d/CLAUDE.md"
+sed -i '/^## Review loop/,$d' "$d/$BASEDIR/CLAUDE.md"; printf '%s\n' "$OLDAGENTS" >> "$d/$BASEDIR/CLAUDE.md"
 cp "$d/CLAUDE.md" "$d/claude.orig"; up "$d" >/dev/null
 check "merge: dropping the Agents section and adding the Review loop keeps every owner Never rule" "subseq $d/claude.orig $d/CLAUDE.md && grep -q '^- Never commit secrets' $d/CLAUDE.md && grep -q '^- Never log tokens' $d/CLAUDE.md && grep -q '^- Never post to a real external account' $d/CLAUDE.md && grep -q '^- Never add a dependency' $d/CLAUDE.md"
 

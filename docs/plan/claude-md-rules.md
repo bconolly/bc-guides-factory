@@ -1,6 +1,6 @@
 # Rule ledger for template/CLAUDE.md (S14-T2)
 
-Every line of the current `template/CLAUDE.md` (33 lines, at base 36b5b36) has one verdict. The owner reviews this before S14-T3 rewrites the file. Read-only record: no `CLAUDE.md` is changed by this task.
+Every line of the current `template/CLAUDE.md` (33 lines, at base 36b5b36) has one verdict. The owner reviews this before S14-T3 rewrites the file. The owner decided this ledger is enough for the rule that each kept rule says why (card answer: "Ledger is enough"), so `template/CLAUDE.md` carries no reasons. Read-only record: no `CLAUDE.md` is changed by this task.
 
 - kept: Claude cannot see it from the code, and nothing enforces it today. The reason is the thing it cannot see.
 - moved: a deny rule, hook or CI job enforces it today. The enforcer, its file and its test are named. "planned" marks an enforcer this plan has not built yet.

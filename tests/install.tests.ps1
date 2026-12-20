@@ -591,7 +591,9 @@ Check 'merge: never writes CLAUDE.harness.md' (-not (Test-Path "$d/CLAUDE.harnes
 $r2 = Up $d
 Check 'merge: a second upgrade adds nothing and makes no new backup' (($r2.Out -cmatch 'Already up to date') -and (@(Get-ChildItem "$d/.harness-backup" -Directory).Count -eq 1))
 $d = NewDir; BaseInstall $d
-foreach ($f in @("$d/CLAUDE.md", "$d/$BaseDir/CLAUDE.md")) { Put $f ((Txt $f) -replace '(?ms)^## Review loop[^\n]*\n.*?(?=^## Project)', ("## Agents (see .claude/agents)`n- ``developer`` writes all code, test first.`n`n").Replace('$', '$$')) }
+$oldAgents = "## Agents (see .claude/agents)`n- ``developer`` writes all code, test first.`n"
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?ms)^## Review loop[^\n]*\n.*?(?=^## Project)', ($oldAgents + "`n"))
+Put "$d/$BaseDir/CLAUDE.md" (((Txt "$d/$BaseDir/CLAUDE.md") -replace '(?ms)^## Review loop.*\z', '') + $oldAgents)
 $orig = Txt "$d/CLAUDE.md"; Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
 Check 'merge: dropping the Agents section and adding the Review loop keeps every owner Never rule' ((Subseq $orig $new) -and ($new -cmatch '(?m)^- Never commit secrets') -and ($new -cmatch '(?m)^- Never log tokens') -and ($new -cmatch '(?m)^- Never post to a real external account') -and ($new -cmatch '(?m)^- Never add a dependency'))
 $d = NewDir; BaseInstall $d; Both $d "^$PROP"; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace "`r?`n", "`r`n"); $orig = Txt "$d/CLAUDE.md"

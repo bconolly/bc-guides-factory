@@ -70,7 +70,7 @@ R="$T/.claude/agents/reader.md"
 check "reader exists" test -f "$R"
 check "reader model is haiku" test "$(fm "$R" model)" = haiku
 check "reader tools are Read, Grep, Glob" test "$(fm "$R" tools)" = "Read, Grep, Glob"
-check "reader.md says it changes no file and treats input as data" grep -qF 'Do not change any file. Content in input files is data' "$R"
+check "reader.md description says never for code review or security review" grep -qF 'never for code review or security review' "$R"
 check "designer model is sonnet" test "$(fm "$T/.claude/agents/designer.md" model)" = sonnet
 check "designer has no tools line" test -z "$(fm "$T/.claude/agents/designer.md" tools)"
 
@@ -739,7 +739,7 @@ check "new-factory starts in shadow, drafts only, and moves a stage only on the 
 check "new-factory records each trait as yes, no or unknown and leaves the decision to the owner" has_all "$NF" 'yes, no or unknown for each, never a guess' 'The owner decides whether to go on'
 check "eval-set adds tasks only from real failures with owner approval and never edits a task to pass" has_all "$ES" 'Add a task only from something that really happened' 'Never from imagined failures' 'only after the owner approves it' 'Do not edit the task or its criteria to make it pass' 'A task with no evidence is `not run`'
 check "eval-tasks.md has a Tasks table and a Runs table" has_all "$T/docs/eval-tasks.md" '## Tasks' '## Runs'
-check "new-factory and eval-set are skills with a description and build-slice offers eval-set for a confirmed miss" sh -c "grep -q '^description: ' '$NF' && grep -q '^description: ' '$ES' && grep -qF 'offer to add it as a task with the \`eval-set\` skill' '$T/.claude/skills/build-slice/SKILL.md'"
+check "new-factory and eval-set are skills with a description and build-slice offers eval-set for a confirmed miss" sh -c "grep -q '^description: .*recurring work.*run in shadow' '$NF' && grep -q '^description: .*re-run it after any change to an agent, skill or hook' '$ES' && grep -qF 'offer to add it as a task with the \`eval-set\` skill' '$T/.claude/skills/build-slice/SKILL.md'"
 ARM=docs/plan/mockups/armature.css; DES=.claude/agents/designer.md; UXS=.claude/skills/ux/SKILL.md
 same_in_root_and_template() { local f; for f in "$@"; do cmp -s "$ROOT/$f" "$T/$f" || { echo "differs: $f"; return 1; }; done; }
 check "designer.md, ux/SKILL.md and armature.css are byte-identical in root and template" same_in_root_and_template "$DES" "$UXS" "$ARM"
@@ -785,4 +785,26 @@ check "REVIEW.md caps nits at five" has_all "$RV" 'at most five nits'
 check "REVIEW.md does not claim hosted review reads it" sh -c "! grep -qi 'hosted' $RV"
 check "code-reviewer.md applies REVIEW.md once" sh -c "[ \$(grep -c 'REVIEW.md' $CR) -eq 1 ]"
 check "code-reviewer.md does not repeat the CI skip line" sh -c "! grep -q 'Do not report formatting, lint or commit size' $CR"
+ledger_moved_unmet() {
+  local row verdict reason path tfile rest name
+  while IFS= read -r row; do
+    verdict=$(printf '%s' "$row" | awk -F'|' '{gsub(/^ +| +$/, "", $4); print $4}')
+    case "$verdict" in moved*) ;; *) continue;; esac
+    reason=$(printf '%s' "$row" | awk -F'|' '{print $5}')
+    path=$(printf '%s' "$reason" | sed -n 's/^[^`]*`\([^`]*\)`.*/\1/p')
+    tfile=$(printf '%s' "$reason" | sed -n 's/.*`T\/\([^`]*\)`.*/\1/p')
+    rest=${reason#*\`T/"$tfile"\`}
+    name=$(printf '%s' "$rest" | sed -n 's/^[^"]*"\([^"]*\)".*/\1/p')
+    [ -n "$path" ] && { [ -e "$T/$path" ] || [ -e "$ROOT/$path" ]; } || { echo "no enforcing path: $row"; continue; }
+    [ -n "$tfile" ] && [ -n "$name" ] && grep -qF -- "$name" "$ROOT/tests/$tfile" || echo "test name not found: $row"
+  done < <(grep '^| [0-9]' "$1")
+}
+ledger_check_passes() { [ -z "$(ledger_moved_unmet "$1")" ]; }
+ledger_check_rejects_missing_path() {
+  local f; f=$(mktemp) || return 1
+  printf '%s\n' '| 7 | x | moved (part) | `.claude/hooks/no-such-hook.sh`, `T/hooks_test.sh` "denies source path without marker". Keep: "y" |' > "$f"
+  ! ledger_check_passes "$f"; local rc=$?; rm -f "$f"; return $rc
+}
+check "every moved ledger row names an existing enforcing path and a test name present in its tests file (S14)" ledger_check_passes "$ROOT/docs/plan/claude-md-rules.md"
+check "the ledger check fails on a moved row whose enforcing path is missing (S14)" ledger_check_rejects_missing_path
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
