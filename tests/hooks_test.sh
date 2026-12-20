@@ -744,6 +744,42 @@ check "ITEM shared files: no root marker denies code edits" denied "$IR" "$SRC"
 printf '20/12/2026\n%s\n' "$(git hash-object -- "$IR/docs/plan/items/feat-a/plan.md")" > "$IR/docs/plan/APPROVED"
 check "ITEM shared files: a root marker that holds a plan hash instead is denied" denied "$IR" "$SRC"
 
+in_repo() { (cd "$IR" && "$@"); }
+nofilter_markers() {
+  local d="$IR/docs/plan"
+  item_marker "$(git hash-object --no-filters -- "$d/items/feat-a/plan.md")" feat-a > "$d/items/feat-a/APPROVED"
+  printf '20/12/2026\n%s\n' "$(cd "$d" && git hash-object --no-filters intent.md architecture.md security.md | git hash-object --stdin)" > "$d/APPROVED"
+}
+with_clean_filter() {
+  printf '*.md filter=fix\n' > "$IR/.gitattributes"; git -C "$IR" config filter.fix.clean 'echo FIXED'
+  in_repo fresh_items_repo; in_repo approve_item feat-a; on_branch item/feat-a
+}
+end_clean_filter() { rm -f "$IR/.gitattributes"; git -C "$IR" config --unset filter.fix.clean; }
+with_clean_filter; printf 'more\n' >> "$IR/docs/plan/items/feat-a/plan.md"
+check "ITEM filters: a clean filter does not make a changed item plan look approved" in_repo denied "$IR" "$SRC"
+with_clean_filter; printf 'more\n' >> "$IR/docs/plan/intent.md"
+check "ITEM filters: a clean filter does not make a changed shared file look approved" in_repo denied "$IR" "$SRC"
+with_clean_filter; nofilter_markers
+check "ITEM filters: control, markers made without filters allow while a clean filter is configured" in_repo allowed "$IR" "$SRC"
+end_clean_filter
+
+fresh_items_repo; approve_item feat-a; on_branch item/feat-a
+for e in APPROVED approved Approved; do
+  check "ITEM marker: an edit to the item marker spelled $e is protected" prot "$IR" "$IR/docs/plan/items/feat-a/$e"
+done
+mkdir -p "$IR/src" "$IR/docs/plan/items/other"; printf 'x\n' > "$IR/docs/plan/items/other/approved"; ln "$IR/docs/plan/items/other/approved" "$IR/src/hl.md"
+check "ITEM marker: a hard link to an item marker stored in lower case is protected" prot "$IR" "$IR/src/hl.md"
+rm -rf "$IR/docs/plan/items/other" "$IR/src/hl.md"
+ln "$IR/docs/plan/items/feat-a/APPROVED" "$IR/src/hl.md"
+check "ITEM marker: a hard link to an item marker is protected" prot "$IR" "$IR/src/hl.md"
+rm -f "$IR/src/hl.md"
+check "ITEM links: control, the item is open before the links are made" allowed "$IR" "$SRC"
+relink() { mv "$1" "$1.real" && ln -s "$1.real" "$1"; }
+for t in items items/feat-a items/feat-a/plan.md items/feat-a/APPROVED; do
+  fresh_items_repo; approve_item feat-a; on_branch item/feat-a; relink "$IR/docs/plan/$t"
+  check "ITEM links: a symlink at docs/plan/$t fails closed" denied "$IR" "$SRC"
+done
+
 fresh_items_repo; rmdir "$IR/docs/plan/items"; rm -f "$IR/docs/plan/APPROVED"; cp "$P/docs/plan/plan.md" "$IR/docs/plan/plan.md"
 printf '20/12/2026\n%s\n' "$PLANHASH" > "$IR/docs/plan/APPROVED"; on_branch main
 check "ITEM legacy: with no items folder an approved plan allows code on any branch" allowed "$IR" "$SRC"
