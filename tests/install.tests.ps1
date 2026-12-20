@@ -573,23 +573,27 @@ function TmplCopy($edit) { $g = NewDir; Copy-Item (Join-Path $Root 'install.ps1'
 function UpG($g, $d) { Up $d @{} $null (Join-Path $g 'install.ps1') }
 $d = NewDir; BaseInstall $d
 Both $d "^$PROP"
-Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?ms)^## Agents[^\n]*\n.*?(?=^## Project)', '')
-Put "$d/$BaseDir/CLAUDE.md" ((Txt "$d/$BaseDir/CLAUDE.md") -replace '(?ms)^## Agents.*\z', '')
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?ms)^## Review loop[^\n]*\n.*?(?=^## Project)', '')
+Put "$d/$BaseDir/CLAUDE.md" ((Txt "$d/$BaseDir/CLAUDE.md") -replace '(?ms)^## Review loop.*\z', '')
 Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^(- Never log tokens[^\r\n]*)', '$1   ' -replace '(?m)^(- Commits of 400 lines[^\r\n]*)', "`$1`n- my own rule about naming")
-Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "`n## My notes`nkeep me`n`n``````n## Agents`n``````n")
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "`n## My notes`nkeep me`n`n``````n## Review loop`n``````n")
 $orig = Txt "$d/CLAUDE.md"; Put "$d/claude.orig" $orig
 $r = Up $d; $b = BackupOf $d; $new = Txt "$d/CLAUDE.md"
 Check "merge: the owner's Project section and own lines are kept" ((-not $r.Threw) -and ($new -match 'Name: My App') -and ($new -cmatch '(?m)^- my own rule about naming\r?$') -and ($new -cmatch '(?m)^keep me\r?$') -and ((Cnt $new '^## Project\r?$') -eq 1))
 Check 'merge: a missing rule line comes back at the end of its section' (($new -cmatch ('(?m)^' + (Rx $PROP))) -and ((LineIdx $new ('^' + (Rx $PROP))) -eq ((LineIdx $new '^## Never') - 2)))
 $lastLine = @($new -split "`n" | Where-Object { $_.Trim() })[-1]
-Check 'merge: a missing section is appended whole, even when a fenced heading looks like it' (($new -cmatch '(?m)^- `developer` writes all code, test first\.\r?$') -and ((Cnt $new '^## Agents \(see \.claude/agents\)\r?$') -eq 1) -and ($lastLine -match 'After three review turns'))
+Check 'merge: a missing section is appended whole, even when a fenced heading looks like it' (($new -cmatch '(?m)^- Any failed check goes back to the developer\.') -and ((Cnt $new '^## Review loop\r?$') -eq 2) -and ($lastLine -match 'After three review turns'))
 Check 'merge: a line that differs only in trailing space is not added again' ((Cnt $new '^- Never log tokens') -eq 1)
 Check 'merge: every owner line is still there, in order' (Subseq $orig $new)
-Check 'merge: tells the user which lines it added' (($r.Out -cmatch ('(?m)^  added to CLAUDE\.md: ' + (Rx $PROP))) -and ($r.Out -cmatch '(?m)^  added to CLAUDE\.md: ## Agents \(see \.claude/agents\)'))
+Check 'merge: tells the user which lines it added' (($r.Out -cmatch ('(?m)^  added to CLAUDE\.md: ' + (Rx $PROP))) -and ($r.Out -cmatch '(?m)^  added to CLAUDE\.md: ## Review loop'))
 Check 'merge: the original CLAUDE.md is in the backup' ((Sha "$d/claude.orig") -ceq (Sha "$b/CLAUDE.md"))
 Check 'merge: never writes CLAUDE.harness.md' (-not (Test-Path "$d/CLAUDE.harness.md"))
 $r2 = Up $d
 Check 'merge: a second upgrade adds nothing and makes no new backup' (($r2.Out -cmatch 'Already up to date') -and (@(Get-ChildItem "$d/.harness-backup" -Directory).Count -eq 1))
+$d = NewDir; BaseInstall $d
+foreach ($f in @("$d/CLAUDE.md", "$d/$BaseDir/CLAUDE.md")) { Put $f ((Txt $f) -replace '(?ms)^## Review loop[^\n]*\n.*?(?=^## Project)', ("## Agents (see .claude/agents)`n- ``developer`` writes all code, test first.`n`n").Replace('$', '$$')) }
+$orig = Txt "$d/CLAUDE.md"; Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'merge: dropping the Agents section and adding the Review loop keeps every owner Never rule' ((Subseq $orig $new) -and ($new -cmatch '(?m)^- Never commit secrets') -and ($new -cmatch '(?m)^- Never log tokens') -and ($new -cmatch '(?m)^- Never post to a real external account') -and ($new -cmatch '(?m)^- Never add a dependency'))
 $d = NewDir; BaseInstall $d; Both $d "^$PROP"; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace "`r?`n", "`r`n"); $orig = Txt "$d/CLAUDE.md"
 Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
 Check 'merge: CRLF: every owner line is still there, in order, and the line is restored' ((Subseq $orig $new) -and ($new -cmatch ('(?m)^' + (Rx $PROP))))
@@ -605,7 +609,7 @@ $d = NewDir; BaseInstall $d
 Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Logic lives in the domain crate[^\r\n]*', $GRAM.Replace('$', '$$'))
 DelLines "$d/CLAUDE.md" '^- Never post to a real external account'
 Both $d "^$PROP"
-foreach ($f in @("$d/CLAUDE.md", "$d/$BaseDir/CLAUDE.md")) { Put $f ((Txt $f) -replace '(?m)^(- `reader`[^\r\n]*)', "`$1`n- an old rule only the old template had") }
+foreach ($f in @("$d/CLAUDE.md", "$d/$BaseDir/CLAUDE.md")) { Put $f ((Txt $f) -replace '(?m)^(- Show proof at each step[^\r\n]*)', "`$1`n- an old rule only the old template had") }
 $orig = Txt "$d/CLAUDE.md"; $r = Up $d; $new = Txt "$d/CLAUDE.md"
 Check 'three-way: every owner line is still there, in order' (Subseq $orig $new)
 Check 'three-way: a line the owner reworded is not added again, and the new template line is' (((Cnt $new 'Logic lives') -eq 1) -and $new.Contains($GRAM) -and ($new -cmatch ('(?m)^' + (Rx $PROP))) -and ((Cnt $r.Out '^  added to CLAUDE\.md:') -eq 1))
