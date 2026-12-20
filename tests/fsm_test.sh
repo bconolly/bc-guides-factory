@@ -527,44 +527,143 @@ for _ in range(400):
     assert html.unescape(e) == s, (s, e)' "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
 REAL_PROGRESS="$ROOT/docs/plan/progress.md"
-B=$(printf 'c%.0s' {1..40})
+B=$(printf 'c%.0s' {1..40}); B2=$(printf 'd%.0s' {1..40})
 rows_of() { grep '^| ' "$1" | grep -v '^| slice ' | sed '1,2d' | cut -d'|' -f2-4 | sed 's/ *| */|/g; s/^ *//'; }
 imp() { "$FSM" import-progress "$@"; }
 fresh_empty() { rm -rf "$W/db"; "$FSM" init >/dev/null; }
 mk_progress() { printf '# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n%s\n' "$1" >"$W/p.md"; }
-export -f rows_of fresh_empty mk_progress; export FSM W
-fresh_empty
-imp >"$W/imp.out" 2>&1; irc=$?
+imp_rows() { fresh_empty; mk_progress "$1"; imp --in "$W/p.md" >"$W/out" 2>&1; }
+to_hooks() { "$FSM" progress --out "$PROJ/docs/plan/progress.md" >/dev/null; rm -f "$PROJ/docs/plan/.progress-seen"; }
+export -f rows_of fresh_empty mk_progress to_hooks imp; export FSM W H
+real_roundtrip() {
+  fresh_empty; imp >"$W/real.out" 2>&1 || return 1
+  "$FSM" progress >"$W/real.md"; [ -n "$(rows_of "$REAL_PROGRESS")" ] && [ "$(rows_of "$REAL_PROGRESS")" = "$(rows_of "$W/real.md")" ]
+}
+FIXTURE="| D1 | done | 2 | base: $B, head: $B2, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f |
+| D2 | done | 3 | base: $B, code: PASS, sec: CHANGES, owner accepted sec-1, deferred: 1, msg: \"Accept, rows open\" |
+| D3 | done | 4 | base: $B, code: CHANGES, sec: CHANGES, owner accepted, turn 4 authorised msg: \"Authorise turn 4\", closed: code-1@4f |
+| D4 | building | 0 | base: $B |
+| D5 | reviewed | 3 | base: $B, head: $B2, code: PASS, sec: CHANGES |
+| slice S1 | judged-fail | 20/12/2026 |
+| S1-fix1 | built | 1 | base: $B |"
+check "smoke: the real progress file imports and progress keeps every row's id, state and turn in order" real_roundtrip
+check "the real progress file's generated rows pass progress-check.sh unchanged" bash -c 'to_hooks; [ -z "$(hook progress-check)" ]'
+imp_rows "$FIXTURE"; to_hooks
+check "imported rows (done with both PASS, owner accepted with a quote, turn 4) pass progress-check.sh unchanged" test -z "$(hook progress-check)"
+check "review-check.sh names exactly the imported built task" bash -c '[[ "$(hook review-check)" == *"Built but not reviewed: S1-fix1."* ]]' _
 "$FSM" progress >"$W/imp.md"
-check "import of the real progress file succeeds" [ "$irc" = 0 ]
-check "progress after import reproduces every row's id, state and turn in order" bash -c '[ -n "$(rows_of "$1")" ] && [ "$(rows_of "$1")" = "$(rows_of "$2")" ]' _ "$REAL_PROGRESS" "$W/imp.md"
+check "imported cells are parsed into fields and printed like any other row" bash -c 'grep -q "^| D1 | done | 2 | base: $1, head: $2, code: PASS, sec: PASS, note: deferred&#58; 3, closed&#58; code-1@2f |$" "$3" && grep -q "^| D2 | done | 3 | base: $1, code: PASS, sec: CHANGES, owner accepted, msg: \"Accept, rows open\", note: owner accepted sec-1, deferred&#58; 1 |$" "$3" && grep -q "^| D3 | done | 4 | base: $1, code: CHANGES, sec: CHANGES, owner accepted, msg: \"Authorise turn 4\", note: turn 4 authorised, closed&#58; code-1@4f |$" "$3"' _ "$B" "$B2" "$W/imp.md"
+check "rows come back in the order of the file with ids, states and turns unchanged" bash -c '[ "$(rows_of "$1")" = "$(rows_of "$2")" ]' _ "$W/p.md" "$W/imp.md"
+check "the slice row is reported as left out and is not in the generated file" bash -c 'grep -q "slice rows left out: 1" "$1" && ! grep -q "^| slice " "$2"' _ "$W/out" "$W/imp.md"
 check "the import is one verified history: export then verify agree" bash -c '"$1" export --out "$2/imp.jsonl" >/dev/null && "$1" verify --in "$2/imp.jsonl" | grep -q "^ok:"' _ "$FSM" "$W"
-check "rebuild from the exported import reproduces the same progress" bash -c 'cp "$FSM_DB" "$2/keep.db"; rm "$FSM_DB"; "$1" rebuild --in "$2/imp.jsonl" >/dev/null && [ "$("$1" progress)" = "$(cat "$2/imp.md")" ]' _ "$FSM" "$W"
-check "a second import is refused because the history is not empty" refuses_with "history is not empty" import-progress
+check "rebuild from the exported import reproduces the same progress" bash -c 'rm "$FSM_DB"; "$1" rebuild --in "$2/imp.jsonl" >/dev/null && [ "$("$1" progress)" = "$(cat "$2/imp.md")" ]' _ "$FSM" "$W"
+check "a second import is refused because the history is not empty" refuses_with "history is not empty" import-progress --in "$W/p.md"
 fresh_empty; "$FSM" add task Z1 >/dev/null
-check "import into a database that already has history is refused" refuses_with "history is not empty" import-progress
-check "an imported in-flight row carries on through the checked write path" bash -c 'fresh_empty; "$1" import-progress >/dev/null && "$1" transition task S1-T5 developer_returned --role developer --attr base='"$H"' --attr turn=1 | grep -q "building -> built"' _ "$FSM"
-check "slice rows are left out of the import and the generated file" bash -c 'grep -q "^| slice " "$1" && ! grep -q "^| slice " "$2"' _ "$REAL_PROGRESS" "$W/imp.md"
-check "an imported row cannot be moved by an event the table does not allow" bash -c '"$1" transition task T1 changes --role owner --attr turn=1 2>&1 | grep -q "not allowed from state"' _ "$FSM"
+check "import into a database that already has history is refused" refuses_with "history is not empty" import-progress --in "$W/p.md"
+imp_rows "| R1 | building | 1 | base: $B |"
+check "an imported in-flight row carries on through the checked write path" bash -c '"$1" transition task R1 developer_returned --role developer --attr base='"$H"' --attr turn=2 | grep -q "building -> built"' _ "$FSM"
+check "an imported row cannot be moved by an event the table does not allow" refuses_with "not allowed from state" transition task R1 changes --role owner --attr turn=1
 check "import-progress takes no positional argument and no flag but --in" bash -c '! "$1" import-progress x >/dev/null 2>&1 && ! "$1" import-progress --out y >/dev/null 2>&1' _ "$FSM"
 check "a missing progress file is refused" refuses_with "missing" import-progress --in "$W/none.md"
-check "a state outside the table is imported but not listed as an open item" bash -c 'fresh_empty; mk_progress "| O1 | judged-fail | 1 | base: $1 |
-| O2 | building | 0 | base: $1 |"; "$2" import-progress --in "$3/p.md" >/dev/null && "$2" state task | grep -qx "O2 building turn 0" && ! "$2" state task | grep -q O1' _ "$B" "$FSM" "$W"
 
 bad_import() { local want="$1" row="$2"; fresh_empty; mk_progress "$row"; refuses_with "$want" import-progress --in "$W/p.md"; }
-check "a cell part over 200 characters is refused, not truncated" bad_import "longer than" "| A1 | done | 1 | base: $B, note: $(printf 'x%.0s' {1..250}) |"
-check "a non-printable character in a cell is refused" bad_import "not allowed" "$(printf '| A2 | done | 1 | base: %s, note: a\tb |' "$B")"
-check "a non-ASCII character in a cell is refused" bad_import "not allowed" "| A3 | done | 1 | base: $B, note: caf$(printf '\303\251') |"
-check "a token-shaped string in a cell is refused" bad_import "token" "| A4 | done | 1 | base: $B, note: ghp_abcdefghijklmnopqrstuvwxyz0123456789 |"
-check "a 40-hex commit id in a cell is not mistaken for a token" bash -c 'fresh_empty; mk_progress "| A5 | done | 1 | base: $1, head: $1 |"; "$2" import-progress --in "$3/p.md" >/dev/null && "$2" progress | grep -q "^| A5 | done | 1 | base: $1, note: base&#58; $1, head&#58; $1 |$"' _ "$B" "$FSM" "$W"
+check "a state outside the table is refused" bad_import "not a state of the table" "| O1 | judged-fail | 1 | base: $B |"
+check "a cell part over 200 characters is refused, not truncated" bad_import "longer than" "| A1 | done | 1 | base: $B, code: PASS, sec: PASS, note: $(printf 'x%.0s' {1..250}) |"
+check "a non-printable character in a cell is refused" bad_import "not allowed" "$(printf '| A2 | done | 1 | base: %s, code: PASS, sec: PASS, note: a\tb |' "$B")"
+check "a non-ASCII character in a cell is refused" bad_import "not allowed" "| A3 | done | 1 | base: $B, code: PASS, sec: PASS, note: caf$(printf '\303\251') |"
+check "a token-shaped string in a cell is refused" bad_import "token" "| A4 | done | 1 | base: $B, code: PASS, sec: PASS, note: ghp_abcdefghijklmnopqrstuvwxyz0123456789 |"
+check "a 40-hex commit id is taken only straight after base: or head:" bash -c 'fresh_empty; mk_progress "| A5 | done | 1 | base: $1, head: $1, code: PASS, sec: PASS |"; "$2" import-progress --in "$3/p.md" >/dev/null && "$2" progress | grep -q "^| A5 | done | 1 | base: $1, head: $1, code: PASS, sec: PASS |$"' _ "$B" "$FSM" "$W"
+check "a commit id in a free note is refused" bad_import "token" "| A5 | done | 1 | base: $B, code: PASS, sec: PASS, note: see $B2 |"
+check "a commit id after a key that is not base: or head: is refused" bad_import "token" "| A5 | done | 1 | base: $B, code: PASS, sec: PASS, code_head: $B2 |"
 check "a row without a base is refused" bad_import "base" "| A6 | done | 1 | code: PASS |"
-check "a duplicate id is refused" bad_import "duplicate" "| A7 | done | 1 | base: $B |
-| A7 | done | 1 | base: $B |"
+check "a duplicate id is refused" bad_import "duplicate" "| A7 | building | 1 | base: $B |
+| A7 | building | 1 | base: $B |"
 check "a table row that does not parse is refused" bad_import "cannot read" "| A8 | done | 1 |"
 check "a state that is not a valid name is refused" bad_import "state" "| A9 | Done! | 1 | base: $B |"
-check "a turn above the engine's limit is refused" bad_import "turn" "| B1 | done | 9 | base: $B |"
-check "a refused import leaves the database empty" bash -c 'fresh_empty; mk_progress "| B2 | done | 1 | base: $1 |
+check "a turn above the engine's limit is refused" bad_import "turn" "| B1 | building | 9 | base: $B |"
+check "an indented table row is refused, since the hooks still read it" bad_import "indented" "  | B4 | building | 1 | base: $B |"
+check "a done row with neither both PASS nor an owner acceptance with a quote is refused" bad_import "progress hook" "| B5 | done | 1 | base: $B, code: PASS, sec: CHANGES |"
+check "owner accepted without a quote does not make a done row" bad_import "progress hook" "| B6 | done | 1 | base: $B, code: PASS, sec: CHANGES, owner accepted |"
+check "turn 4 without an owner quote is refused" bad_import "progress hook" "| B7 | building | 4 | base: $B |"
+check "a refused import leaves the database empty" bash -c 'fresh_empty; mk_progress "| B2 | building | 1 | base: $1 |
 | B3 | done | 1 | code: PASS |"; ! "$2" import-progress --in "$3/p.md" >/dev/null 2>&1 && [ "$("$2" progress)" = "$(printf "# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|")" ]' _ "$B" "$FSM" "$W"
+check "a refusal never echoes the text of the file" bash -c 'fresh_empty; mk_progress "$(printf "| B8 | building |\033[31m 1 |")"; ! "$1" import-progress --in "$2/p.md" >"$2/out" 2>&1 && grep -q "^refused:" "$2/out" && ! grep -q "$(printf "\033")" "$2/out"' _ "$FSM" "$W"
+
+forge() { python3 -I -B "$W/forge.py" "$ROOT/scripts/fsm/fsm.py" "$FSM_DB" "$@"; }
+cat >"$W/forge.py" <<'PY'
+import importlib.util, json, sqlite3, sys
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+db, mode, out, extras = sys.argv[2], sys.argv[3], sys.argv[4], json.loads(sys.argv[5])
+conn = sqlite3.connect(db)
+rows = m.read_history(conn)
+for extra in extras:
+    row = {"seq": rows[-1]["seq"] + 1, "ts": rows[-1]["ts"], "role": "owner", "note": "", "prev_hash": rows[-1]["hash"]}
+    row.update(extra)
+    row["attrs"] = json.dumps(extra.get("attrs", {}), sort_keys=True)
+    row["hash"] = m.row_hash(row)
+    rows.append(row)
+    if mode == "db":
+        m._insert_row(conn, row)
+        conn.execute("INSERT INTO state VALUES (?, ?, ?, ?) ON CONFLICT (machine, item) DO UPDATE SET state = excluded.state, attrs = excluded.attrs",
+                     (row["machine"], row["item"], row["to_state"], row["attrs"]))
+conn.commit()
+if mode == "export":
+    open(out, "w").write(m.export_text(rows))
+PY
+IMP_NEW='{"machine":"task","item":"X9","event":"imported","from_state":"-","to_state":"building","attrs":{"base":"'$B'","turn":"0"}}'
+IMP_MORE='{"machine":"task","item":"X1","event":"imported_more","from_state":"building","to_state":"building","attrs":{}}'
+IMP_OTHER='{"machine":"other","item":"X9","event":"imported","from_state":"-","to_state":"building","attrs":{"base":"'$B'","turn":"0"}}'
+forged_refused() {
+  forge export "$W/f.jsonl" "$1" && forge db - "$1" || return 1
+  local cmd; for cmd in "verify --in $W/f.jsonl" progress "state task" "export --out $W/f2.jsonl"; do
+    $FSM $cmd >"$W/out" 2>&1; [ $? = 1 ] && grep -q "^refused: verify failed.*$2" "$W/out" && ! grep -q Traceback "$W/out" || return 1
+  done
+  rm -rf "$W/db"; $FSM rebuild --in "$W/f.jsonl" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "$2" "$W/out" && [ ! -e "$FSM_DB" ]
+}
+fresh_empty; "$FSM" add task X1 >/dev/null
+check "an imported row appended after a live row fails verify, progress, state, export and rebuild" forged_refused "[$IMP_NEW]" "imported row"
+fresh_empty; "$FSM" add task X1 >/dev/null
+check "imported_more on a live item fails them all, with no crash" forged_refused "[$IMP_MORE]" "imported row"
+fresh_empty; "$FSM" add task X1 >/dev/null
+check "an imported row for another machine fails them all" forged_refused "[$IMP_OTHER]" "imported row"
+imp_rows "| X2 | building | 1 | base: $B, note: a |
+| X3 | building | 1 | base: $B |"
+IMP_FAR='{"machine":"task","item":"X2","event":"imported_more","from_state":"building","to_state":"building","attrs":{"base":"'$B'","turn":"1"}}'
+check "imported_more is allowed only straight after a row of the same item" forged_refused "[$IMP_FAR]" "imported row"
+
+imp_rows "| R3 | reviewed | 3 | base: $B, head: $B2, code: PASS, sec: CHANGES |
+| R2 | built | 2 | base: $B |"
+check "an item imported at reviewed turn 3 cannot reach turn 4 without the owner quote" bash -c '"$1" transition task R3 changes --role developer >/dev/null && "$1" transition task R3 developer_returned --role developer --attr base='"$H"' --attr turn=4 2>&1 | grep -q "guard not met"' _ "$FSM"
+check "the owner can take the imported item to turn 4 and the shown turn agrees" bash -c '"$1" transition task R3 developer_returned_turn4 --role owner --attr base='"$H"' --attr quote=go >/dev/null && "$1" progress | grep -q "^| R3 | built | 4 |"' _ "$FSM"
+check "the turn the engine counts for an imported built item equals the turn shown" bash -c 'T() { "$1" transition task R2 "${@:2}"; }; T "$1" reviewers_called --role developer >/dev/null && T "$1" code_returned --role code-reviewer --attr code=PASS --attr head='"$H"' >/dev/null && T "$1" security_returned --role security-reviewer --attr sec=PASS --attr head='"$H"' >/dev/null && T "$1" reviewers_done --role developer --attr head='"$H"' >/dev/null && T "$1" changes --role developer --attr turn=0 2>&1 | grep -q "counted by the engine (2)"' _ "$FSM"
+
+gen_rows() { python3 -I -B -c '
+import random, sys
+rng = random.Random(int(sys.argv[1])); h = lambda: "".join(rng.choice("0123456789abcdef") for _ in range(40))
+quotes = ["Accept (Recommended)", "Yes, go on", "Approved", "turn 4 ok, thanks"]
+extras = ["deferred: 3", "closed: code-1@2f", "cause: T1.10", "owner approved ET-1, 12/12/2026", "see msg: x", "note, with, commas"]
+for k in range(rng.randint(1, 12)):
+    state = rng.choice(["building", "built", "reviewing", "reviewed", "done"]); turn = rng.randint(0, 4)
+    parts = ["base: " + h()] + (["head: " + h()] if rng.random() < .6 else [])
+    ok = state == "done" and rng.random() < .5
+    parts += ["code: PASS", "sec: PASS"] if ok else ["code: " + rng.choice(["PASS", "CHANGES"]), "sec: " + rng.choice(["PASS", "CHANGES"])]
+    quote = rng.choice(quotes) if turn == 4 or (state == "done" and not ok) else None
+    if state == "done" and not ok:
+        parts.append("owner accepted")
+    parts += rng.sample(extras, rng.randint(0, 3))
+    if quote:
+        parts.insert(rng.randint(1, len(parts)), "msg: \"%s\"" % quote)
+    print("| P%d | %s | %d | %s |" % (k, state, turn, ", ".join(parts)))
+    if rng.random() < .2:
+        print("| slice P%d | judged-fail | 20/12/2026 |" % k)
+' "$1"; }
+prop_bad=0
+for i in $(seq 25); do
+  imp_rows "$(gen_rows $SEED$i)" || { prop_bad=$((prop_bad+1)); echo "import failed, seed $SEED$i"; continue; }
+  to_hooks
+  [ "$(rows_of "$W/p.md")" = "$(rows_of "$PROJ/docs/plan/progress.md")" ] && [ -z "$(hook progress-check)" ] || { prop_bad=$((prop_bad+1)); echo "round trip failed, seed $SEED$i"; }
+done
+check "property (25 cases, seed $SEED): random valid rows import, and progress keeps id, state and turn and passes progress-check.sh" [ "$prop_bad" = 0 ]
 
 check "cell splitting is lossless, within the note limit and never cuts a part (400 cases)" python3 -I -B -c '
 import importlib.util, random, sys
