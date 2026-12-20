@@ -632,7 +632,6 @@ check "check-deferred does not pass everything on an empty progress.md" sh -c "b
 check "check-deferred exits 2 when a file is missing" sh -c "bash '$CD' '$D/nope.md' '$D/progress.md' >/dev/null 2>&1; [ \$? -eq 2 ]"
 check "check-deferred is plain bash, read-only, no eval or network" sh -c "[ -x '$CD' ] && head -1 '$CD' | grep -q bash && ! grep -qE 'eval|curl|wget|>>' '$CD'"
 
-. "$ROOT/tests/_seed.sh" || exit 1
 IR="$P/ir"; mkdir -p "$IR"; git -C "$IR" init -q; git -C "$IR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 BASE0=$(git -C "$IR" rev-parse HEAD)
 item_id_ok() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$1" != . ] && [ "$1" != .. ]; }
@@ -738,7 +737,7 @@ check "ITEM legacy: with no items folder a detached HEAD is still allowed" allow
 printf 'drift\n' >> "$IR/docs/plan/plan.md"
 check "ITEM legacy: with no items folder a stale plan is still denied" denied "$IR" "$SRC"
 
-seed_rng 20261220
+RANDOM=${PROP_SEED:-20261220}; echo "property seed: ${PROP_SEED:-20261220} (PROP_SEED=<n> replays it)"
 item_alpha='abcXYZ019._-/ é;$'
 prop_cases=200; prop_bad=0; prop_first=""
 for i in $(seq "$prop_cases"); do
