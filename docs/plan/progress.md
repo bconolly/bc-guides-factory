@@ -87,7 +87,7 @@
 | S2-T2 | done | 1 | base: 332ed3fe1adbc8a9af7a8b092b1285055895c786, head: 694021225d3c8ee3afcace475a65aeca1f207775, code: PASS, sec: PASS, deferred: 4 |
 | S2-T3 | done | 2 | base: 7e0e1899efc2d4b98620b0224b44fee977389965, head: 4fa6830124b1c8f6cbb794fc292fa5ec73a592c4, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, code-5@2f, sec-1@2f, sec-2@2f |
 | S2-T4 | done | 2 | base: aa858dc36cfe2dc9ef88f26712a8418006ba0422, head: f0dc0496be653eff6e962ad587797872be2e1913, code: PASS, sec: CHANGES, owner accepted the open STRIDE rows 52 and 58 (planned slices unchanged), 20/12/2026, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, msg: "Accept, rows open (Recommended)" |
-| S2-T5 | reviewing | 1 | base: 9070bb292d672a6ff02ef517cfa75f63808d5ecd, head: 43666b0d40d7883d27a05048fe22ea10764028d4 |
+| S2-T5 | building | 2 | base: 9070bb292d672a6ff02ef517cfa75f63808d5ecd |
 | P1-T1 | done | 2 | base: 8cd4e6efd372c12a8537e6791cd8499647160d95, head: ddd8e3d4b1087c9bf825b5b7363b4a3263fbd78c, code: PASS, sec: PASS, deferred: 4, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@2f, sec-2@2f, sec-3@2f, sec-4@2d, sec-5@2d, sec-6@2d |
 | P1-T4 | done | 2 | base: 8cd4e6efd372c12a8537e6791cd8499647160d95, head: 8576afd83a9eb18a34631d8cd8c92f485cc25c4a, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2d, sec-1@2f, sec-2@2d, sec-3@2d |
 | P1-T2 | done | 3 | base: cd8e146e4d9bbd9c2aa9b6c123109fae02743a6a, head: 04b1dc8b390bbb1ab992cc21d843cd9f2fcbb7af, code: PASS, sec: PASS, owner accepted sec-1, 20/12/2026, msg: "Accept sec-1", deferred: 2, closed: code-1@2f, code-2@2f, code-3@3f, sec-1@3a, sec-2@2f, sec-3@2f, sec-4@2f, sec-5@3f, sec-6@3d, sec-7@3d |
