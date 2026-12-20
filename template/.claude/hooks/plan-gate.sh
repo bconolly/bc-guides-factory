@@ -6,6 +6,7 @@
 # and any folder name that is not plain ASCII. It also requires plain ASCII folder and file names under docs/plan.
 # Fails closed: bad input or a missing jq is a deny.
 # After approval, if plan.md no longer matches line 2 of the marker (the git blob hash the owner approved), or that line is missing, only docs/plan/ may be edited until the owner approves again.
+# With a docs/plan/items folder, the branch item/<id> picks the item and code edits need the root marker (shared files) plus that item's marker (see Parallel items below).
 # Needs jq. Limits: a Bash command can still write files past this gate.
 # ASCII only for text comparisons: names are compared byte by byte, never with Unicode case rules.
 export LC_ALL=C
@@ -66,7 +67,7 @@ case "$file" in "$root"/*) inside=1; rel=${file#"$root"/} ;; esac
 protected=0; haslink=0
 if [ "$inside" = 1 ]; then
   lrel=$(printf '%s' "$rel" | tr 'A-Z' 'a-z')
-  case "$lrel" in .claude|.claude/*|docs/plan/approved|docs/plan/learnings.md|docs/plan/.progress-seen*|claude.md|claude.local.md|.mcp.json) protected=1 ;; esac
+  case "$lrel" in .claude|.claude/*|docs/plan/approved|docs/plan/items/*/approved|docs/plan/learnings.md|docs/plan/.progress-seen*|claude.md|claude.local.md|.mcp.json) protected=1 ;; esac
   same() { [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]; }
   p="$root"
   IFS=/ read -r -a parts <<< "$rel"
@@ -77,6 +78,8 @@ if [ "$inside" = 1 ]; then
   done
   same "$file" "$root/docs/plan/APPROVED" && protected=1
   same "$file" "$root/docs/plan/learnings.md" && protected=1
+  # A hard link to any item marker is the same file.
+  if [ -e "$file" ] && [ -d "$root/docs/plan/items" ] && [ -n "$(find "$root/docs/plan/items" -type f -name APPROVED -samefile "$file" -print -quit 2>/dev/null)" ]; then protected=1; fi
   # The root CLAUDE.md, CLAUDE.local.md and .mcp.json (not copies in subfolders), including hard links to them.
   same "$file" "$root/CLAUDE.md" && protected=1
   same "$file" "$root/CLAUDE.local.md" && protected=1
@@ -95,22 +98,63 @@ fi
 # must have a plain ASCII name. A file system may fold a name such as .mcp.jſon onto .mcp.json.
 re_root='^[A-Za-z0-9._ @+-]+$'
 re_plan='^[A-Za-z0-9._ /@+-]+$'
-if [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && [ ! -L "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ]; then
-  # Stale approval: line 2 of the marker is the git blob hash of plan.md as approved. If plan.md has changed
-  # since (or the hash is missing or unreadable), only docs/plan/ may be edited until the owner approves again.
-  # Fails closed. Uses git when present, else computes the same blob hash with shasum.
-  marker="$CLAUDE_PROJECT_DIR/docs/plan/APPROVED"; plan="$CLAUDE_PROJECT_DIR/docs/plan/plan.md"
-  approved_hash=$(sed -n '2p' "$marker" 2>/dev/null | tr -d '\r \t')
-  current_hash=""
-  if [ -f "$plan" ] && [ ! -L "$plan" ]; then
-    if command -v git >/dev/null 2>&1; then
-      current_hash=$(git hash-object -- "$plan" 2>/dev/null)
-    elif command -v shasum >/dev/null 2>&1; then
-      current_hash=$( { printf 'blob %s\0' "$(wc -c < "$plan" | tr -d ' ')"; cat "$plan"; } | shasum -a 1 | cut -d' ' -f1)
+# Git blob hash of one regular file (not a link). Uses git when present, else computes the same hash with shasum.
+blob_hash() {
+  [ -f "$1" ] && [ ! -L "$1" ] || return 0
+  if command -v git >/dev/null 2>&1; then
+    git hash-object -- "$1" 2>/dev/null
+  elif command -v shasum >/dev/null 2>&1; then
+    { printf 'blob %s\0' "$(wc -c < "$1" | tr -d ' ')"; cat "$1"; } | shasum -a 1 | cut -d' ' -f1
+  fi
+}
+# Line N of a marker, without CR, spaces or tabs.
+marker_line() { sed -n "$1p" "$2" 2>/dev/null | tr -d '\r \t'; }
+
+# Parallel items. When docs/plan/items exists, each feature or bug has its own plan and marker in
+# docs/plan/items/<id>/, and the git branch item/<id> picks the item. Code edits need both the root marker
+# (line 2 = hash of the shared files intent.md, architecture.md and security.md, so a change there blocks every
+# item) and that item's marker (line 2 = hash of the item's plan.md, line 3 = the item id, which must equal the
+# branch id, so a copied marker is refused). Anything unparsable (detached HEAD, no git, another branch,
+# a link, a missing file) leaves the gate closed: only docs/plan/ may be edited. It never falls back to the root plan.
+# The branch name is only matched against a fixed pattern, never evaluated.
+items_dir="$CLAUDE_PROJECT_DIR/docs/plan/items"
+items_mode=0; items_open=0
+if [ -e "$items_dir" ] || [ -L "$items_dir" ]; then
+  items_mode=1
+  if [ ! -L "$items_dir" ] && [ -d "$items_dir" ] && command -v git >/dev/null 2>&1; then
+    branch=$(git -C "$CLAUDE_PROJECT_DIR" symbolic-ref --short -q HEAD 2>/dev/null)
+    re_id='^item/[A-Za-z0-9._-]+$'
+    if [[ "$branch" =~ $re_id ]]; then
+      id=${branch#item/}
+      item_dir="$items_dir/$id"
+      if [ "$id" != . ] && [ "$id" != .. ] && [ ! -L "$item_dir" ] && [ -d "$item_dir" ]; then
+        root_marker="$CLAUDE_PROJECT_DIR/docs/plan/APPROVED"; item_marker="$item_dir/APPROVED"
+        shared=$(git hash-object -- "$CLAUDE_PROJECT_DIR/docs/plan/intent.md" "$CLAUDE_PROJECT_DIR/docs/plan/architecture.md" "$CLAUDE_PROJECT_DIR/docs/plan/security.md" 2>/dev/null) || shared=""
+        shared_hash=""; [ -z "$shared" ] || shared_hash=$(printf '%s\n' "$shared" | git hash-object --stdin 2>/dev/null)
+        plan_hash=$(blob_hash "$item_dir/plan.md")
+        if [ -f "$root_marker" ] && [ ! -L "$root_marker" ] && [ -f "$item_marker" ] && [ ! -L "$item_marker" ] \
+           && [ -n "$shared_hash" ] && [ "$(marker_line 2 "$root_marker")" = "$shared_hash" ] \
+           && [ -n "$plan_hash" ] && [ "$(marker_line 2 "$item_marker")" = "$plan_hash" ] \
+           && [ "$(marker_line 3 "$item_marker")" = "$id" ]; then
+          items_open=1
+        fi
+      fi
     fi
   fi
-  if [ -z "$approved_hash" ] || [ -z "$current_hash" ] || [ "$approved_hash" != "$current_hash" ]; then
-    [[ "$lrel" == docs/plan/?* ]] || deny "Plan changed since approval (or the marker has no hash). Edit only docs/plan/ until the owner approves again with the plan-approval skill."
+fi
+
+legacy_open=0
+[ "$items_mode" = 1 ] || { [ -f "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && [ ! -L "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED" ] && legacy_open=1; }
+if [ "$items_open" = 1 ] || [ "$legacy_open" = 1 ]; then
+  if [ "$legacy_open" = 1 ]; then
+    # Stale approval: line 2 of the marker is the git blob hash of plan.md as approved. If plan.md has changed
+    # since (or the hash is missing or unreadable), only docs/plan/ may be edited until the owner approves again.
+    # Fails closed.
+    approved_hash=$(marker_line 2 "$CLAUDE_PROJECT_DIR/docs/plan/APPROVED")
+    current_hash=$(blob_hash "$CLAUDE_PROJECT_DIR/docs/plan/plan.md")
+    if [ -z "$approved_hash" ] || [ -z "$current_hash" ] || [ "$approved_hash" != "$current_hash" ]; then
+      [[ "$lrel" == docs/plan/?* ]] || deny "Plan changed since approval (or the marker has no hash). Edit only docs/plan/ until the owner approves again with the plan-approval skill."
+    fi
   fi
   [[ "$rel" == */* ]] || [[ "$rel" =~ $re_root ]] || deny "Plan gate refuses a root file name that is not plain ASCII."
   [[ "$rel" != */* ]] || [[ "${rel%/*}" =~ $re_plan ]] || deny "Plan gate refuses a folder name that is not plain ASCII."
