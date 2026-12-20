@@ -48,14 +48,6 @@ overall=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $(clean "$2")"; overall=1; }
 
-SKIP='#!?\[[[:space:]]*ignore\b|cfg_attr[[:space:]]*\([^)]*ignore|#!?\[[[:space:]]*cfg[[:space:]]*\([[:space:]]*(any[[:space:]]*\([[:space:]]*\)|false\b|not[[:space:]]*\([[:space:]]*test\b)|\bxit\(|\bxdescribe\(|\bit\.todo\(|\bpytest\.skip\(|\bthis\.skip\(\)|@pytest\.mark\.skip|@unittest\.skip|\bt\.skip\('
-# Test-framework modifiers, matched case-sensitively so ordinary code like args.skip(1) or Items.skip(2) is not flagged.
-SKIPJS='\b(describe|it|test|context|suite)(\.(concurrent|sequential|parallel|serial|describe|each|only|skip))*\.(skip|only|skipIf|runIf|todo|fails)\b'
-SHOULD_PANIC='^[[:space:]]*#\[[^]]*should_panic'
-TESTMARK='^[[:space:]]*#\[(([A-Za-z_]+::)*([a-z_]*_)?test(_case)?\b|rstest\b)'
-MARK='^[[:space:]]*(#\[([A-Za-z_]+::)*test\b|#\[cfg\(test\)\]|(it|test)\()'
-ASSERT='\b(assert[A-Za-z_]*!?|expect|assertEquals|assertThat)\('
-PROTECTED='(^|/)\.claude/|(^|/)CLAUDE(\.local)?\.md$|(^|/)\.mcp\.json$|(^|/)\.gitmodules$|^docs/plan/(APPROVED|plan\.md)$|^\.github/workflows/|(^|/)rust-toolchain(\.toml)?$|(^|/)\.gitattributes$'
 
 # name-status with NUL separators: "S\0path\0" per file.
 changed=()

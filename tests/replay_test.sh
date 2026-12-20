@@ -26,7 +26,7 @@ mkfactory() {
   g add -A; g commit -q -m harness; HREF=$(sha)
   echo "# worktree-only" >> "$F/template/.claude/hooks/plan-gate.sh"; echo '{"worktree":1}' > "$F/template/.claude/settings.json"
   g add -A; g commit -q -m after-harness
-  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh,grade-env.sh,pass-env.sh,proc.sh} "$F/capabilities/_lib/"
+  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh,grade-env.sh,pass-env.sh,proc.sh} "$F/capabilities/_lib/"; mkdir -p "$F/template/.github/scripts"; cp "$ROOT/template/.github/scripts/check-patterns.sh" "$F/template/.github/scripts/"
   echo "Baseline: $HREF" > "$F/docs/harness-changes.md"
   mkdir -p "$F/capabilities/benchmark/replay/ET-1"
   printf '# plan\n- [ ] one task\n' > "$F/capabilities/benchmark/replay/ET-1/plan.md"

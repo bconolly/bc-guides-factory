@@ -1,7 +1,7 @@
 INSTRUCTION_PATHS=(.claude .mcp.json CLAUDE.md CLAUDE.local.md)
 ROOT_MIRROR_PATHS=(.github "${INSTRUCTION_PATHS[@]}")
 TASK_GUARD_PATHS=(template install.sh "${ROOT_MIRROR_PATHS[@]}")
-TEST_PATH_RE='(^|/)(tests?|__tests__|specs?)/|(^|/)test_[^/]*$|_tests?\.[^/]*$|\.(test|spec)\.[^/]*$'
+source "${BASH_SOURCE[0]%/*}/../../template/.github/scripts/check-patterns.sh"
 
 GRADE_MANIFEST_RE='(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?|package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|pyproject\.toml|setup\.(py|cfg)|tox\.ini|pytest\.ini|conftest\.py|go\.(mod|sum|work)|[Mm]akefile|GNUmakefile|jest\.config\.[^/]+|vitest\.config\.[^/]+|tsconfig\.json|\.npmrc|noxfile\.py|\.pytest\.ini|sitecustomize\.py|[^/]+\.pth)$'
 
