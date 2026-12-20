@@ -6,6 +6,7 @@ REPLAY="$ROOT/capabilities/benchmark/replay.sh"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
 rc_is() { local want="$1"; shift; "$@" >"$W/out" 2>&1; local got=$?; [ "$got" = "$want" ] || { echo "want rc $want, got $got"; cat "$W/out"; return 1; }; }
+add_patterns() { mkdir -p "$1/template/.github/scripts" && cp "$ROOT/template/.github/scripts/check-patterns.sh" "$1/template/.github/scripts/"; }
 said() { grep -qF -- "$1" "$W/out" || { echo "output lacks: $1"; cat "$W/out"; return 1; }; }
 
 W=$(mktemp -d); W=$(cd "$W" && pwd -P); trap 'rm -rf "$W"' EXIT
@@ -26,7 +27,7 @@ mkfactory() {
   g add -A; g commit -q -m harness; HREF=$(sha)
   echo "# worktree-only" >> "$F/template/.claude/hooks/plan-gate.sh"; echo '{"worktree":1}' > "$F/template/.claude/settings.json"
   g add -A; g commit -q -m after-harness
-  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh,grade-env.sh,pass-env.sh,proc.sh} "$F/capabilities/_lib/"; mkdir -p "$F/template/.github/scripts"; cp "$ROOT/template/.github/scripts/check-patterns.sh" "$F/template/.github/scripts/"
+  cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh,grade-env.sh,pass-env.sh,proc.sh} "$F/capabilities/_lib/"; add_patterns "$F"
   echo "Baseline: $HREF" > "$F/docs/harness-changes.md"
   mkdir -p "$F/capabilities/benchmark/replay/ET-1"
   printf '# plan\n- [ ] one task\n' > "$F/capabilities/benchmark/replay/ET-1/plan.md"
@@ -185,7 +186,7 @@ pg() { git -C "$AP" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@
 mkaudit() {
   rm -rf "$AF" "$AP" "$AR" "$AB"; mkdir -p "$AF/capabilities/benchmark" "$AF/capabilities/_lib" "$AF/.claude/agents" "$AF/.claude/skills/simplify" "$AF/template/.github/scripts" "$AR" "$AB" "$AP"
   git init -q "$AF"; git init -q "$AP"
-  cp "$AUDIT" "$AF/capabilities/benchmark/"; cp "$ROOT/capabilities/_lib/"*.sh "$AF/capabilities/_lib/"; cp "$ROOT/template/.github/scripts/check-duplicates.py" "$ROOT/template/.github/scripts/lock-files.txt" "$AF/template/.github/scripts/"
+  cp "$AUDIT" "$AF/capabilities/benchmark/"; cp "$ROOT/capabilities/_lib/"*.sh "$AF/capabilities/_lib/"; cp "$ROOT/template/.github/scripts/check-duplicates.py" "$ROOT/template/.github/scripts/lock-files.txt" "$AF/template/.github/scripts/"; add_patterns "$AF"
   echo "CODE-REVIEWER-AT-BASELINE" > "$AF/.claude/agents/code-reviewer.md"; echo "SECURITY-AT-BASELINE" > "$AF/.claude/agents/security-reviewer.md"; echo "SIMPLIFY-AT-BASELINE" > "$AF/.claude/skills/simplify/SKILL.md"
   ag add -A; ag commit -q -m baseline; ABASE=$(ag rev-parse HEAD)
   echo "CODE-REVIEWER-LATER-CHANGE" > "$AF/.claude/agents/code-reviewer.md"; ag add -A; ag commit -q -m later
@@ -737,7 +738,7 @@ echo "# edited" >> "$F/template/.claude/skills/build-slice/finding-stats.sh"
 check "instrument: an edited finding-stats.sh is refused as uncommitted" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; rc_is 2 rr --approved-by-owner ${RA[*]@Q} && said uncommitted"
 check "instrument: ...leaving no trace" no_trace
 mkrun; mkdir -p "$W/other/capabilities/benchmark" "$W/other/capabilities/_lib"
-cp "$REPLAY" "$W/other/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"*.sh "$W/other/capabilities/_lib/"
+cp "$REPLAY" "$W/other/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"*.sh "$W/other/capabilities/_lib/"; add_patterns "$W/other"
 check "factory tie: a replay.sh from another folder than the current factory is refused" bash -c "$(declare -f rc_is said); W='$W'; F='$F'; rc_is 2 bash -c 'cd \"$F\" && bash \"$W/other/capabilities/benchmark/replay.sh\" --qualify --task ET-1' && said 'not in the factory'"
 check "factory tie: ...before anything is built" test -z "$(ls -A "$ARMATURE_EVAL_ROOT/scratch" 2>/dev/null)"
 
