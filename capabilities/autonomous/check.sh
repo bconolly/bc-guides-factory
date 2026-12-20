@@ -19,20 +19,9 @@
 #   clean-tree            nothing left uncommitted (fails closed if the project defines git filter drivers)
 set -u
 source "$(dirname "$0")/../_lib/git-safe.sh"
-source "$(dirname "$0")/../../template/.github/scripts/check.sh"
-project=""; base=""; headref="HEAD"; slice=""; argerr=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --project|--base|--head|--slice)
-      if [ $# -lt 2 ]; then argerr="$1 needs a value"; break; fi
-      case "$1" in --project) project="$2" ;; --base) base="$2" ;; --head) headref="$2" ;; --slice) slice="$2" ;; esac
-      shift 2 ;;
-    *) argerr="unknown argument"; break ;;
-  esac
-done
-[ -z "$argerr" ] || usage "$argerr"
-[ -d "$project" ] || usage "--project must be a directory"
-[ -n "$base" ] || usage "--base is required"
+source "$(dirname "$0")/../../template/.github/scripts/check.sh" || { echo "refusing: check.sh missing" >&2; exit 2; }
+project=""; base=""; headref="HEAD"; slice=""
+parse_check_args "--project --base --head --slice" "$@"
 [ -z "$slice" ] || [[ "$slice" =~ ^[A-Za-z0-9._-]+$ ]] || usage "--slice must match [A-Za-z0-9._-]+"
 init_checks
 

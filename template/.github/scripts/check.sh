@@ -1,11 +1,27 @@
 #!/usr/bin/env bash
-source "${BASH_SOURCE[0]%/*}/check-patterns.sh" || { echo "check.sh: check-patterns.sh missing" >&2; exit 2; }
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-patterns.sh" || { echo "check.sh: check-patterns.sh missing" >&2; exit 2; }
 shopt -s nocasematch
 
 usage() {
   echo "check.sh: $1" >&2
   [ -n "${PR_CHECK_MAIN:-}" ] && echo "usage: check.sh --base SHA [--head REF] [--project DIR]" >&2
   exit 2
+}
+
+parse_check_args() {
+  local allowed=" $1 " flag
+  shift
+  while [ $# -gt 0 ]; do
+    flag="$1"
+    [[ "$allowed" == *" $flag "* ]] || usage "unknown argument"
+    [ $# -ge 2 ] || usage "$flag needs a value"
+    case "$flag" in --project) project="$2" ;; --base) base="$2" ;; --head) headref="$2" ;; --slice) slice="$2" ;; esac
+    shift 2
+  done
+  [ -d "$project" ] || usage "--project must be a directory"
+  [ -n "$base" ] || usage "--base is required"
+  [ -n "$headref" ] || usage "--head is required"
+  [[ "$base" != -* && "$headref" != -* ]] || usage "--base and --head may not start with a dash"
 }
 
 init_checks() {
@@ -34,7 +50,7 @@ check_tests() {
     case "$st" in
       A) ;;
       D) bad="$bad deleted:$path" ;;
-      *) read -r add rem _ < <(gd --numstat "$base" "$head" -- "$path")
+      *) read -r add rem _ < <(gd --numstat "$base" "$head" -- ":(literal)$path")
          { [[ "$add" =~ ^[0-9]+$ ]] && [[ "$rem" =~ ^[0-9]+$ ]] && [ "$rem" -le "$add" ]; } || bad="$bad shortened:$path" ;;
     esac
   done
@@ -72,20 +88,9 @@ run_pr_checks() {
 }
 
 pr_check_main() {
-  local project="." base="" headref="HEAD" argerr="" head overall changed
+  local project="." base="" headref="" head overall changed
   PR_CHECK_MAIN=1
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --project|--base|--head)
-        if [ $# -lt 2 ]; then argerr="$1 needs a value"; break; fi
-        case "$1" in --project) project="$2" ;; --base) base="$2" ;; --head) headref="$2" ;; esac
-        shift 2 ;;
-      *) argerr="unknown argument"; break ;;
-    esac
-  done
-  [ -z "$argerr" ] || usage "$argerr"
-  [ -d "$project" ] || usage "--project must be a directory"
-  [ -n "$base" ] || usage "--base is required"
+  parse_check_args "--project --base --head" "$@"
   init_checks
   run_pr_checks
   if [ "$overall" = 0 ]; then echo "CHECKS PASS"; else echo "CHECKS FAIL"; fi

@@ -17,7 +17,7 @@ mk() {
   BASE=$(git -C "$P" rev-parse HEAD)
 }
 commit() { git -C "$P" add -A; git -C "$P" commit -q -m "$1"; }
-run() { ( cd "$W" && bash "$CHK" --project "$P" --base "$BASE" "$@" ) > "$W/out" 2>&1; echo $? > "$W/rc"; }
+run() { ( cd "$W" && bash "$CHK" --project "$P" --base "$BASE" --head HEAD "$@" ) > "$W/out" 2>&1; echo $? > "$W/rc"; }
 rc() { cat "$W/rc"; }
 failed() { grep -q "^FAIL $1" "$W/out" && [ "$(rc)" = 1 ] && grep -q '^CHECKS FAIL' "$W/out"; }
 usage_error() { [ "$(rc)" = 2 ]; }
@@ -42,12 +42,15 @@ check "protected paths match without regard to case (same setting as the unatten
 mk 9; ln -s /etc/passwd "$P/link"; commit link; run
 check "a new absolute symlink fails no-outside-symlinks" failed no-outside-symlinks
 mk 10; run --head HEAD
-check "head defaults to HEAD and an empty diff passes" bash -c "[ $(rc) = 0 ]"
+check "an empty diff passes" bash -c "[ $(rc) = 0 ]"
 mk 11; git -C "$P" checkout -q -b feature; echo 'fn c() {}' > "$P/src/c.rs"; commit c; git -C "$P" checkout -q main
 run --head feature
 check "--head selects another ref" bash -c "[ $(rc) = 0 ] && grep -q '^CHECKS PASS' '$W/out'"
-( cd "$P" && bash "$CHK" --base "$BASE" ) > "$W/out" 2>&1; echo $? > "$W/rc"
+( cd "$P" && bash "$CHK" --base "$BASE" --head HEAD ) > "$W/out" 2>&1; echo $? > "$W/rc"
 check "--project defaults to the current folder" bash -c "[ $(rc) = 0 ]"
+( cd "$W" && bash "$CHK" --project "$P" --base "$BASE" ) > "$W/out" 2>&1; echo $? > "$W/rc"; check "a missing --head exits 2, not an empty diff that passes" usage_error
+run --base "-x"; check "a base starting with a dash exits 2" usage_error
+run --head "-x"; check "a head starting with a dash exits 2" usage_error
 run --base; check "a flag without a value exits 2" usage_error
 run --bogus; check "an unknown argument exits 2" usage_error
 ( cd "$W" && bash "$CHK" --project "$P" ) > "$W/out" 2>&1; echo $? > "$W/rc"; check "a missing --base exits 2" usage_error
@@ -56,6 +59,15 @@ run --head nope; check "an unknown head exits 2" usage_error
 ( cd "$W" && bash "$CHK" --project "$P" --base deadbeef ) > "$W/out" 2>&1; echo $? > "$W/rc"; check "an unknown base exits 2" usage_error
 run --slice S1; check "run-only options are rejected (exit 2)" usage_error
 check "sourcing defines the checks and runs nothing" bash -c "out=\$(bash -c 'source \"$CHK\"; type check_tests check_protected check_symlinks >/dev/null && echo defined'); [ \"\$out\" = defined ]"
+
+mk 12; mkdir -p "$P/tests"; printf 'a\nb\nc\n' > "$P/tests/[0-9]_test.rs"; printf 'a\n' > "$P/tests/1_test.rs"; commit glob; BASE=$(git -C "$P" rev-parse HEAD)
+printf 'a\n' > "$P/tests/[0-9]_test.rs"; printf 'a\nb\nc\nd\ne\n' > "$P/tests/1_test.rs"; commit globshort; run
+check "shortening a test whose name has glob characters fails even when a sibling grows" failed tests-unchanged
+check "check.sh is executable" test -x "$CHK"
+( cd "$ROOT/template/.github/scripts" && bash check.sh --base x --head y --project "$P" ) > "$W/out" 2>&1; echo $? > "$W/rc"
+check "bash check.sh from its own folder finds check-patterns.sh (exit 2 from the bad base, not a source error)" bash -c "[ $(rc) = 2 ] && grep -q 'not a commit' '$W/out'"
+
+check "the unattended checker refuses with exit 2 when the shared check.sh is missing" bash -c 'd=$(mktemp -d); mkdir -p "$d/capabilities/autonomous" "$d/capabilities/_lib" "$d/template/.github/scripts"; cp "$1/capabilities/autonomous/check.sh" "$d/capabilities/autonomous/"; cp "$1/capabilities/_lib/git-safe.sh" "$d/capabilities/_lib/"; cp "$1/template/.github/scripts/check-patterns.sh" "$d/template/.github/scripts/"; out=$(bash "$d/capabilities/autonomous/check.sh" 2>&1); rc=$?; rm -rf "$d"; [ "$rc" = 2 ] && grep -q "check.sh missing" <<<"$out"' _ "$ROOT"
 
 mk 20
 WORDS=(alpha beta gamma delta)
