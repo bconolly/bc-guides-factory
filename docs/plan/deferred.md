@@ -238,7 +238,7 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S10-fix1-sec-2 | S10-fix1 | uncommitted edits (HEAD) go to any tied row whose recorded head equals HEAD, which can be a done task; local only (tests/harness_guard_test.sh task_of) | security-reviewer | open |
 | S10-fix1-sec-3 | S10-fix1 | no test covers a tie where both rows hold the commit and the first row should win (tests/harness_guard_test.sh) | security-reviewer | open |
 | S10-T2-sec-4 | S10-T2 | check.sh sets nocasematch so PROTECTED also matches review.md and codeowners; the S10-T3 CI script must use the same setting so both checks agree | security-reviewer | fixed in S10-T3 |
-| S10-T2-sec-5 | S10-T2 | GitHub also reads CODEOWNERS from the repo root and docs/, which PROTECTED does not match; add a pattern for a bare CODEOWNERS file to match the wording of security.md row 55 (template/.github/scripts/check-patterns.sh) | security-reviewer | open |
+| S10-T2-sec-5 | S10-T2 | GitHub also reads CODEOWNERS from the repo root and docs/, which PROTECTED does not match; add a pattern for a bare CODEOWNERS file to match the wording of security.md row 55 (template/.github/scripts/check-patterns.sh) | security-reviewer | fixed in S12-T2 |
 | S10-T2-sec-6 | S10-T2 | the harness-changes.md row for the PROTECTED change names capabilities/autonomous/check.sh but the edited line is in template/.github/scripts/check-patterns.sh; the record is off, not the security | security-reviewer | open |
 | S10-T3-code-1 | S10-T3 | the usage line in check.sh still shows --head as optional although it is now required (template/.github/scripts/check.sh:7) | code-reviewer | open |
 | S10-T3-sec-3 | S10-T3 | the own-folder lookup on line 2 has no double dash and does not clear CDPATH; a caller with CDPATH set fails closed, cosmetic (template/.github/scripts/check.sh:2) | security-reviewer | open |
@@ -247,3 +247,6 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S10-T3-sec-6 | S10-T3 | the CI caller must pass the merge-base as --base; track it in S10-T4 | security-reviewer | open |
 | S10-T3-sec-7 | S10-T3 | body, added and removed hold the whole diff in memory; the CI runner bounds it (template/.github/scripts/check.sh) | security-reviewer | open |
 | S10-fix2-code-1 | S10-fix2 | the negated grep in the test-path-pattern check passes when a file is missing; check both files exist first (tests/replay_test.sh:126) | code-reviewer | open |
+| S12-T2-sec-4 | S12-T2 | an installed project keeps the placeholder handle in CODEOWNERS and nobody is notified until the owner edits it; have the installers print a reminder (template/.github/CODEOWNERS) | security-reviewer | open |
+| S12-T2-sec-5 | S12-T2 | both CODEOWNERS headers point to a Merge gate section of docs/security-checks.md that S10-T5 must add, with the step telling the owner to replace the handle | security-reviewer | open |
+| S12-T2-sec-6 | S12-T2 | the drift test only covers listed paths; a new PROTECTED class with no file passes unless the hand-written list in tests/check_patterns_test.sh is extended | security-reviewer | open |
