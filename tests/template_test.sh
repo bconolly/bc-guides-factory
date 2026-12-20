@@ -90,6 +90,7 @@ check "settings.json wires the plan gate on Edit|Write|NotebookEdit|MultiEdit" j
 check "settings.json runs format.sh after Edit, Write and MultiEdit" jq -e '.hooks.PostToolUse[] | select(.matcher=="Edit|Write|MultiEdit") | .hooks[].command | contains("format.sh")' "$T/.claude/settings.json"
 check "settings.json runs review-check.sh on Stop" jq -e '[.hooks.Stop[].hooks[].command] | any(contains("review-check.sh"))' "$T/.claude/settings.json"
 check "settings.json runs progress-check.sh on Stop beside review-check.sh" jq -e '[.hooks.Stop[].hooks[].command] | any(contains("progress-check.sh")) and any(contains("review-check.sh"))' "$T/.claude/settings.json"
+check "settings.json wires all three Stop hooks, cloud-check.sh included" jq -e '[.hooks.Stop[].hooks[].command] | length == 3 and any(contains("cloud-check.sh")) and any(contains("progress-check.sh")) and any(contains("review-check.sh"))' "$T/.claude/settings.json"
 developer_preloads_tdd() { awk 'NR>1&&$0=="---"{exit} /^skills:/{f=1;next} f&&/^  - /{print $2} f&&!/^  - /{f=0}' "$T/.claude/agents/developer.md" | grep -qx tdd; }
 check "developer preloads the tdd skill" developer_preloads_tdd
 for n in tdd build-slice; do check "skill $n exists" test -f "$T/.claude/skills/$n/SKILL.md"; done

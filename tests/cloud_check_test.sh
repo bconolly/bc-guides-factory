@@ -75,5 +75,77 @@ check "a linked counter file reads as 0 and is not followed" bash -c 'TMPDIR="$2
 check "a write over a linked counter file does not touch the link target" bash -c 'TMPDIR="$2"; . "$1"; tries_write s-link 1; [ "$(cat "$3")" = 3 ]' _ "$HOOK" "$F" "$W/secret"
 check "a counter file with garbage reads as 0" bash -c '. "$1"; echo "junk;rm" > "$(tries_dir)/g"; [ "$(tries_read g)" = 0 ]' _ "$HOOK"
 
+dirsid="$W/dsid"; mkdir -p "$dirsid"
+check "a write is refused when the counter name is a directory, and nothing moves into it" bash -c 'TMPDIR="$2"; . "$1"; d=$(tries_dir); mkdir "$d/s-dir"; ! tries_write s-dir 1 2>/dev/null && [ -z "$(ls -A "$d/s-dir")" ]' _ "$HOOK" "$dirsid"
+
+P="$W/proj"; mkdir -p "$P/.github/scripts"
+git -C "$P" init -q . && git -C "$P" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
+git -C "$P" update-ref refs/remotes/origin/main HEAD
+cat > "$P/.github/scripts/check.sh" <<'STUB'
+[ "$1 $3 $5" = "--project --base --head" ] || exit 2
+[ "$(cat "$2/verdict")" = pass ] && { echo "PASS tests-kept"; echo "CHECKS PASS"; exit 0; }
+cat "$2/fail-lines"; echo "CHECKS FAIL"; exit 1
+STUB
+echo "pass" > "$P/verdict"; echo "FAIL tests-kept: a test was weakened" > "$P/fail-lines"
+export TMPDIR="$W/hooktmp"; mkdir -p "$TMPDIR"
+ev() { eval "$1"; }
+run() { OUT=$(printf '{"session_id":"%s"}' "${SID:-sess-1}" | CLAUDE_CODE_REMOTE="${REMOTE-true}" CLAUDE_PROJECT_DIR="${PROJ:-$P}" bash "$HOOK" 2>"$W/err"); RC=$?; ERR=$(cat "$W/err"); }
+reset_count() { rm -rf "$TMPDIR"/armature-cloud-check-*; }
+
+REMOTE=false run
+check "outside a cloud session the hook exits 0 and prints nothing" ev '[ "$RC$OUT$ERR" = 0 ]'
+REMOTE= run
+check "an empty CLAUDE_CODE_REMOTE counts as not cloud" ev '[ "$RC$OUT$ERR" = 0 ]'
+run
+check "passing checks exit 0 and print nothing, never a success message" ev '[ "$RC$OUT$ERR" = 0 ]'
+echo fail > "$P/verdict"; reset_count
+run
+check "a failing check exits 2 with the FAIL line on stderr and nothing on stdout" ev '[ "$RC" = 2 ] && [ "$ERR" = "FAIL tests-kept: a test was weakened" ] && [ -z "$OUT" ]'
+run; run; rc3=$RC; run
+check "three failures block, the fourth gives up with exit 0" ev '[ "$rc3" = 2 ] && [ "$RC" = 0 ]'
+check "giving up says systemMessage with the failing check name" ev '[ "$(jq -r .systemMessage <<<"$OUT")" = "check.sh is still failing after 3 tries: tests-kept" ]'
+run
+check "after giving up it stays given up" ev '[ "$RC" = 0 ] && jq -e .systemMessage >/dev/null <<<"$OUT"'
+echo pass > "$P/verdict"; run; echo fail > "$P/verdict"; run
+check "a pass resets the count so the next fail blocks again" ev '[ "$RC" = 2 ]'
+reset_count
+printf 'FAIL a: %0300d\nFAIL b-é: x\n' 0 > "$P/fail-lines"; run
+check "stderr lines are plain characters, at most 200 each" bash -c '! LC_ALL=C grep -qP "[^\x20-\x7e]" <<<"$1" && ! grep -qE ".{201}" <<<"$1"' _ "$ERR"
+echo "FAIL tests-kept: a test was weakened" > "$P/fail-lines"
+
+reset_count; mkdir -p "$TMPDIR"; : > "$TMPDIR/armature-cloud-check-$(id -u)"
+run
+check "a squatted counter folder ends in give-up, not endless retry" ev '[ "$RC" = 0 ] && jq -e .systemMessage >/dev/null <<<"$OUT"'
+rm -f "$TMPDIR/armature-cloud-check-$(id -u)"; reset_count; mkdir -p "$TMPDIR/armature-cloud-check-$(id -u)"; chmod 755 "$TMPDIR/armature-cloud-check-$(id -u)"
+run
+check "a loose-permission counter folder ends in give-up, not endless retry" ev '[ "$RC" = 0 ] && jq -e .systemMessage >/dev/null <<<"$OUT"'
+reset_count; mkdir -p "$TMPDIR"; d=$(. "$HOOK"; tries_dir); mkdir "$d/sess-1"
+run
+check "a counter name squatted by a directory ends in give-up" ev '[ "$RC" = 0 ] && jq -e .systemMessage >/dev/null <<<"$OUT"'
+reset_count
+SID="///" run
+check "a missing session id gives up instead of looping" ev '[ "$RC" = 0 ] && jq -e .systemMessage >/dev/null <<<"$OUT"'
+
+PROJ="$W/nochk" run; mkdir -p "$W/nochk"; PROJ="$W/nochk" run
+check "no check.sh exits 0 with a note that the check did not run" ev '[ "$RC" = 0 ] && [[ "$(jq -r .systemMessage <<<"$OUT")" == *"not run"* ]]'
+N="$W/nobase"; mkdir -p "$N/.github/scripts"; cp "$P/.github/scripts/check.sh" "$N/.github/scripts/"; echo fail > "$N/verdict"
+git -C "$N" init -q . && git -C "$N" -c user.email=t@t -c user.name=t commit -q --allow-empty -m b
+PROJ="$N" run
+check "no base ref exits 0 with a note that the check did not run" ev '[ "$RC" = 0 ] && [[ "$(jq -r .systemMessage <<<"$OUT")" == *"not run"* ]]'
+git -C "$N" update-ref refs/remotes/origin/master HEAD; reset_count; PROJ="$N" run
+check "origin/master is the last fallback base" ev '[ "$RC" = 2 ]'
+
+bad=0; runs=0; reset_count
+for _ in $(seq 25); do
+  reset_count; model=0; runs=$((runs+1))
+  for _ in $(seq $((1 + RANDOM % 7))); do
+    if [ $((RANDOM % 3)) = 0 ]; then v=pass; model=0; want=0; else v=fail; model=$((model + 1)); [ "$model" -le 3 ] && want=2 || want=0; fi
+    echo "$v" > "$P/verdict"; run
+    [ "$RC" = "$want" ] || { bad=$((bad+1)); echo "sequence: $v at count $model gave $RC want $want"; break; }
+    { [ "$v" != pass ] || [ -z "$OUT$ERR" ]; } || { bad=$((bad+1)); echo "a pass printed output"; break; }
+  done
+done
+check "property ($runs sequences, seed $SEED): the exit code follows the counter model and a pass prints nothing" ev '[ "$bad" = 0 ]'
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
