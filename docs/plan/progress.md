@@ -84,4 +84,4 @@
 | S14-T2 | done | 2 | base: 36b5b3658ad395f07fea992b00ed0a8d3592154e, head: 42b0ff50fa9a11704559cb2700ecf612bb0547c4, code: PASS, sec: PASS, deferred: 2, closed: code-1@2d, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@2f, sec-2@2f, sec-3@2f |
 | S10-fix1 | done | 1 | base: 07fb93648cffac33622343d26fde3809a7523eeb, head: d6d150b5747647c209a2087db3e0662f3b2cb8d8, cause: S11-T1, code: PASS, sec: PASS, deferred: 4, closed: code-1@1d, sec-1@1d, sec-2@1d, sec-3@1d |
 | S2-T1 | done | 2 | base: 017c0169c3cafd9643ee669bc50e0ef96df0b9a9, head: ed8327dafd6855d8c02e68de009024646ee77ac6, code: PASS, sec: CHANGES, owner accepted the open STRIDE rows 52, 58 and 59 (planned slices unchanged), 20/12/2026, deferred: 0, closed: code-1@2f, code-2@2f, msg: "Accept, rows open (Recommended)" |
-| S2-T2 | building | 0 | base: b4f9f462870a8471a3a0592a801c76f888f2daa3 |
+| S2-T2 | reviewing | 1 | base: 332ed3fe1adbc8a9af7a8b092b1285055895c786, head: 694021225d3c8ee3afcace475a65aeca1f207775 |
