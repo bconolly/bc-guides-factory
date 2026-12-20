@@ -1166,4 +1166,9 @@ rm -rf "$LP"
 check "git: property: install.sh skips a file named by a lock-files.txt entry exactly when the entry is a plain file name (40 seeded cases, $nplain plain, $nglob with * ? [ ] : or /)" "[ $bad -eq 0 ] && [ $nplain -gt 0 ] && [ $nglob -gt 0 ]"
 d=$(new); base_install "$d"; e=$(new); base_install "$e"; echo "my review rules" > "$e/REVIEW.md"; up "$e" >/dev/null
 check "REVIEW.md is copied to a new project and an upgrade keeps an edited one" "cmp -s $ROOT/template/REVIEW.md $d/REVIEW.md && [ \"\$(cat $e/REVIEW.md)\" = 'my review rules' ]"
+d=$(new); base_install "$d"
+check "parallel items: a new install gets the guide and no docs/plan/items folder, so the gate stays in single-plan mode" "cmp -s $ROOT/template/docs/parallel-items.md $d/docs/parallel-items.md && [ ! -e $d/docs/plan/items ]"
+d=$(new); old_install "$d"; echo "my plan" >> "$d/docs/plan/plan.md"; printf '2026-01-01\nabc\n' > "$d/docs/plan/APPROVED"; cp "$d/docs/plan/plan.md" "$d/plan.keep"; cp "$d/docs/plan/APPROVED" "$d/marker.keep"
+up "$d" >/dev/null
+check "parallel items: an upgrade adds the guide, creates no items folder and leaves the plan and marker untouched (AC-18)" "[ -f $d/docs/parallel-items.md ] && [ ! -e $d/docs/plan/items ] && cmp -s $d/docs/plan/plan.md $d/plan.keep && cmp -s $d/docs/plan/APPROVED $d/marker.keep"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

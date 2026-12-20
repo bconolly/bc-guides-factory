@@ -18,6 +18,7 @@ Model the workflow's lifecycles as explicit state machines, so illegal transitio
 - Tables live under `docs/machines/` (agents can edit them after plan approval).
 - Store: hybrid. SQLite is the working store (atomic transitions); a JSONL export is committed for reviewable history.
 - First slice: S1 task lifecycle.
+- Parallel items (owner, 20/12/2026): features and bugs progress in parallel on separate branches or worktrees, each with its own plan, marker, `progress.md` and `deferred.md` under `docs/plan/items/<id>/`. The gate picks the item from the branch name `item/<id>`. Projects with no `docs/plan/items/` folder behave as today. Slice P1 comes before S1. Detail: `parallel-items-proposal.md`.
 
 # Long runs (S10 to S14), added 20/12/2026
 
