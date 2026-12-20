@@ -56,6 +56,8 @@ run --bogus; check "an unknown argument exits 2" usage_error
 ( cd "$W" && bash "$CHK" --project "$P" ) > "$W/out" 2>&1; echo $? > "$W/rc"; check "a missing --base exits 2" usage_error
 ( cd "$W" && bash "$CHK" --base "$BASE" --project "$W/nope" ) > "$W/out" 2>&1; echo $? > "$W/rc"; check "a missing project folder exits 2" usage_error
 run --head nope; check "an unknown head exits 2" usage_error
+( cd "$W" && bash "$CHK" --bogus ) > "$W/out" 2>&1
+check "the usage line shows --head as required and --project as optional" grep -qxF 'usage: check.sh --base SHA --head REF [--project DIR]' "$W/out"
 ( cd "$W" && bash "$CHK" --project "$P" --base deadbeef ) > "$W/out" 2>&1; echo $? > "$W/rc"; check "an unknown base exits 2" usage_error
 run --slice S1; check "run-only options are rejected (exit 2)" usage_error
 check "sourcing defines the checks and runs nothing" bash -c "out=\$(bash -c 'source \"$CHK\"; type check_tests check_protected check_symlinks >/dev/null && echo defined'); [ \"\$out\" = defined ]"

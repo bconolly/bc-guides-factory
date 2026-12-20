@@ -4,7 +4,7 @@ shopt -s nocasematch
 
 usage() {
   echo "check.sh: $1" >&2
-  [ -n "${PR_CHECK_MAIN:-}" ] && echo "usage: check.sh --base SHA [--head REF] [--project DIR]" >&2
+  [ -n "${PR_CHECK_MAIN:-}" ] && echo "usage: check.sh --base SHA --head REF [--project DIR]" >&2
   exit 2
 }
 
