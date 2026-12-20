@@ -79,6 +79,7 @@ CLEARS_VERDICTS = {"reviewers_called", "changes", "changes_turn4"}
 VERDICT_KEYS = ("code", "sec", "code_head", "sec_head")
 REVIEWER_HEAD = {"code_returned": "code_head", "security_returned": "sec_head"}
 MISSING_DB = "database is missing; run fsm.sh init (new project) or fsm.sh rebuild"
+EMPTY_DB = "database file is empty; new project: fsm.sh init; otherwise remove it and run fsm.sh rebuild"
 SCHEMA_VERSION = 1
 GENESIS = "0" * 64
 HISTORY_FIELDS = ("seq", "ts", "machine", "item", "event", "from_state", "to_state", "role", "note", "attrs",
@@ -257,7 +258,7 @@ def open_db(path, create=False, readonly=False):
     try:
         size, magic = _inspect_file(path, "database", readonly)
         if size == 0 and not create:
-            raise Refused(MISSING_DB)
+            raise Refused(EMPTY_DB if os.path.lexists(path) else MISSING_DB)
         if size and magic != SQLITE_MAGIC:
             raise Refused("database file is corrupt (not a SQLite file)")
         if not size:
@@ -489,7 +490,7 @@ def _decode_export(data):
 
 def parse_export(text):
     rows = []
-    for n, line in enumerate(text.split("\n")[:-1] if text.endswith("\n") else text.split("\n"), 1):
+    for n, line in enumerate(_lines(text), 1):
         try:
             rows.append(json.loads(line))
         except (ValueError, RecursionError):
@@ -531,7 +532,9 @@ def _git(*args):
 
 def committed_export(ref):
     """The export as committed at `ref`, read with an argv list and no shell; a ref where the file does not
-    exist is an empty history. The ref was already matched against GIT_REF, so it cannot start with a dash."""
+    exist is an empty history. That is safe only when the caller passes a trusted base from outside the change
+    (for example the pull request's base commit in CI), never a ref the change can choose. The ref was already
+    matched against GIT_REF, so it cannot start with a dash."""
     found = _git("rev-parse", "--verify", "--quiet", ref + "^{commit}")
     commit = found.stdout.decode("ascii", "replace").strip()
     if found.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40,64}", commit):

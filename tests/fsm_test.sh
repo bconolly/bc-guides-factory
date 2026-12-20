@@ -217,7 +217,7 @@ NOPATH="$W/missing/db/fsm.db"
 check "a missing database is refused with the init hint and nothing is created" bash -c 'FSM_DB=$1 "$2" transition task T1 developer_returned --role developer --attr base=$3 >"$4/o" 2>&1; [ $? = 1 ] && grep -qx "refused: database is missing; run fsm.sh init (new project) or fsm.sh rebuild" "$4/o" && [ ! -e "$1" ] && [ ! -e "$(dirname "$1")" ]' _ "$NOPATH" "$FSM" "$H" "$W"
 check "add on a missing database is refused and creates nothing" bash -c 'FSM_DB=$1 "$2" add task T1 >/dev/null 2>&1; [ $? = 1 ] && [ ! -e "$1" ]' _ "$NOPATH" "$FSM"
 mkdir -p "$W/zero"; : >"$W/zero/fsm.db"
-check "a zero-byte database is refused and stays zero bytes" bash -c 'FSM_DB=$1 "$2" transition task T1 developer_returned --role developer --attr base=$3 >"$4/o" 2>&1; [ $? = 1 ] && grep -q "^refused: database is missing" "$4/o" && [ ! -s "$1" ]' _ "$W/zero/fsm.db" "$FSM" "$H" "$W"
+check "a zero-byte database is refused and stays zero bytes" bash -c 'FSM_DB=$1 "$2" transition task T1 developer_returned --role developer --attr base=$3 >"$4/o" 2>&1; [ $? = 1 ] && grep -qx "refused: database file is empty; new project: fsm.sh init; otherwise remove it and run fsm.sh rebuild" "$4/o" && [ ! -s "$1" ]' _ "$W/zero/fsm.db" "$FSM" "$H" "$W"
 check "init creates the database and a second init is harmless" bash -c 'FSM_DB=$1 "$2" init >/dev/null && FSM_DB=$1 "$2" init >/dev/null && [ "$(stat -c %a "$1")" = 600 ]' _ "$W/fresh/fsm.db" "$FSM"
 
 check "a typo id is refused by transition because it was never registered" refuses_with "not registered" transition task S1-T22 developer_returned --role developer --attr base=$H
