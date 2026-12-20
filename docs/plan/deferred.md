@@ -247,3 +247,5 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | P1-T4-code-3 | P1-T4 | the installed guide names build-process id "task P1-T2" (template/docs/parallel-items.md:5); reword when the gate change lands | code-reviewer | open |
 | P1-T4-sec-2 | P1-T4 | the guide's later sections stay in the present tense under the "planned" notice (lines 21, 25, 29, 33); delete the notice and keep them when the gate change lands | security-reviewer | open |
 | P1-T4-sec-3 | P1-T4 | the installed guide's "task P1-T2" wording means nothing to an installed project (same place as P1-T4-code-3) | security-reviewer | open |
+| P1-T2-sec-6 | P1-T2 | `regular` still allows docs/plan itself to be a symlink; only the owner sets it up and the path-symlink refusal already covers edits through it (template/.claude/hooks/plan-gate.sh:93) | security-reviewer | open |
+| P1-T2-sec-7 | P1-T2 | the test helper item_id_ok copies the gate's id regex, so it can drift from the gate; test-only (tests/hooks_test.sh) | security-reviewer | open |
