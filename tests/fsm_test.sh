@@ -905,5 +905,68 @@ for _ in range(200):
     assert G["head_is_current"](ctx(Fake(head=head), H)) == (head == H)
 ' "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
+fresh_pa() { rm -rf "$W/db"; "$FSM" init >/dev/null; "$FSM" add plan-approval P1 >/dev/null; "$FSM" add plan-approval P2 >/dev/null; }
+pa() { "$FSM" transition plan-approval "$@"; }
+PH1=$(printf '1%.0s' {1..40}); PH2=$(printf '2%.0s' {1..40})
+check "the plan-approval table lints clean" bash -c 'python3 -I "$1" "$2" | grep -qx "ok: 3 states, 5 events, no unreachable state, no dead end, no ambiguity"' _ "$LINT" "$ROOT/docs/machines/plan-approval.json"
+fresh_pa
+check "a developer cannot approve" refuses_with "may not fire" transition plan-approval P1 approve --role developer --attr quote=yes --attr plan_hash=$PH1
+check "approve without a quote is refused" refuses_with "guard not met" transition plan-approval P1 approve --role owner --attr plan_hash=$PH1
+check "approve without a plan hash is refused" refuses_with "guard not met" transition plan-approval P1 approve --role owner --attr quote=yes
+check "approve with a hash that is not 40 hex is refused" refuses transition plan-approval P1 approve --role owner --attr quote=yes --attr plan_hash=abc
+check "plan_changed is not allowed from draft" refuses_with "not allowed from state" transition plan-approval P1 plan_changed --role developer --attr plan_hash=$PH1
+check "the owner approves with a quote and a hash" accepts transition plan-approval P1 approve --role owner --attr quote="yes, approved" --attr plan_hash=$PH1
+check "plan_changed with the approved hash changes nothing" refuses_with "guard not met" transition plan-approval P1 plan_changed --role developer --attr plan_hash=$PH1
+check "plan_changed without a hash is refused" refuses transition plan-approval P1 plan_changed --role developer
+check "a developer cannot withdraw" refuses_with "may not fire" transition plan-approval P1 withdraw --role developer --attr quote=no --attr plan_hash=$PH1
+check "plan_changed with a new hash makes the plan stale" accepts transition plan-approval P1 plan_changed --role developer --attr plan_hash=$PH2
+check "a stale plan cannot be withdrawn without the owner" refuses transition plan-approval P1 withdraw --role developer --attr quote=no --attr plan_hash=$PH2
+check "the owner approves a stale plan again" accepts transition plan-approval P1 approve --role owner --attr quote="yes again" --attr plan_hash=$PH2
+check "the owner withdraws an approved plan" accepts transition plan-approval P1 withdraw --role owner --attr quote="no, withdrawn" --attr plan_hash=$PH2
+check "state lists the open plan-approval items without a turn" bash -c '"$1" state plan-approval | grep -qx "P1 draft" && "$1" state plan-approval | grep -qx "P2 draft"' _ "$FSM"
+pa P1 approve --role owner --attr quote="yes" --attr plan_hash=$PH1 >/dev/null
+before=$(dump)
+check "show prints the state and the recorded attrs" bash -c 'out=$("$1" show plan-approval P1) && grep -qx "plan-approval P1: approved" <<<"$out" && grep -qx "plan_hash=$2" <<<"$out" && grep -qx "quote=yes" <<<"$out"' _ "$FSM" "$PH1"
+check "show changes nothing in the database" bash -c '[ "$1" = "$2" ]' _ "$before" "$(dump)"
+check "show works on a draft item with no attrs" bash -c '[ "$("$1" show plan-approval P2)" = "plan-approval P2: draft" ]' _ "$FSM"
+check "show of an unregistered item is refused" refuses_with "not registered" show plan-approval NOPE
+check "show of an unknown machine is refused" refuses_with "unknown machine" show nope P1
+check "show needs a machine and an id and takes no flags" bash -c '! "$1" show plan-approval >/dev/null 2>&1 && ! "$1" show plan-approval P1 --role owner >/dev/null 2>&1' _ "$FSM"
+check "the task machine still drives progress" bash -c '"$1" progress >/dev/null' _ "$FSM"
+check "property (seed $SEED, 300 walked steps): random events never leave the table, approved needs the owner, a quote and a hash, an equal hash changes nothing, and the history replays" python3 -I -B -c '
+import importlib.util, os, random, sys, tempfile
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+rng = random.Random(int(sys.argv[2])); doc = m.load_table("plan-approval")
+conn = m.open_db(os.path.join(tempfile.mkdtemp(), "w.db"), create=True)
+m.register(conn, doc, "W", "owner")
+hashes = ["a" * 40, "b" * 40, "c" * 40, "a" * 40, "b" * 40, "abc", "", "A" * 40]
+events = sorted({e["event"] for e in doc["events"]}) + ["bogus"]
+moved = approvals = 0
+def current():
+    return conn.execute("SELECT state, attrs FROM state WHERE item = ?", ("W",)).fetchone()
+for _ in range(300):
+    before = current(); ev = rng.choice(events); role = rng.choice(["owner", "owner", "developer", "judge"]); argv = []
+    if rng.random() < .8: ev = rng.choice([e["event"] for e in doc["events"] if e["from"] == before[0]])
+    if rng.random() < .7: argv += ["--attr", "plan_hash=" + rng.choice(hashes)]
+    if rng.random() < .7: argv += ["--attr", "quote=" + rng.choice(["yes", "ok"])]
+    try:
+        req = m.parse_args(["transition", "plan-approval", "W", ev, "--role", role] + argv); given = req["attrs"]
+        m.transition(conn, doc, "W", ev, role, "", given, None); ok = True
+    except m.Refused:
+        ok = False
+    after = current()
+    assert after[0] in doc["states"], after
+    if not ok:
+        assert after == before, (ev, role, given); continue
+    moved += 1
+    if after[0] == "approved" and before[0] != "approved":
+        approvals += 1
+        assert ev == "approve" and role == "owner" and given.get("quote") and m.HEX40.fullmatch(given["plan_hash"]), (ev, role, given)
+    if ev == "plan_changed":
+        assert given["plan_hash"] != m.json.loads(before[1])["plan_hash"], given
+m.check_database(conn)
+assert moved > 20 and approvals > 8, (moved, approvals)
+' "$ROOT/scripts/fsm/fsm.py" "$SEED"
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

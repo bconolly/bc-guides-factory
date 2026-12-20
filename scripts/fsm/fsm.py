@@ -80,7 +80,7 @@ ENGINE_SHAPES = [re.compile(p) for p in (
     r"Bearer\s", r"-----BEGIN", r"https?://\S*\?")]
 ATTRS = {
     "base": HEX40, "head": HEX40, "code": re.compile(r"PASS|CHANGES"),
-    "sec": re.compile(r"PASS|CHANGES"), "turn": re.compile(r"[0-4]"), "quote": NOTE,
+    "sec": re.compile(r"PASS|CHANGES"), "turn": re.compile(r"[0-4]"), "quote": NOTE, "plan_hash": HEX40,
 }
 STORED_ATTRS = dict(ATTRS, code_head=HEX40, sec_head=HEX40, accepted=re.compile(r"yes"))
 IMPORT_ATTRS = {"base", "turn", "head", "code", "sec", "quote", "accepted"}
@@ -143,12 +143,12 @@ def check_note(text, label="note"):
     return text
 
 
-ARITY = {"init": 0, "add": 2, "transition": 3, "export": 0, "verify": 0, "rebuild": 0, "progress": 0, "state": 1,
+ARITY = {"init": 0, "add": 2, "transition": 3, "show": 2, "export": 0, "verify": 0, "rebuild": 0, "progress": 0, "state": 1,
          "import-progress": 0}
-FLAGS_FOR = {"init": (), "add": ("--role",), "transition": ("--role", "--note", "--attr"),
+FLAGS_FOR = {"init": (), "add": ("--role",), "transition": ("--role", "--note", "--attr"), "show": (),
              "export": ("--out",), "verify": ("--in", "--base"), "rebuild": ("--in",), "progress": ("--out",), "state": (),
              "import-progress": ("--in",)}
-USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] [--base <git-ref>] | rebuild [--in <file>] | progress [--out <file>] | state <machine> | import-progress [--in <file>]"
+USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] [--base <git-ref>] | rebuild [--in <file>] | progress [--out <file>] | state <machine> | show <machine> <id> | import-progress [--in <file>]"
 
 
 def parse_args(argv):
@@ -186,9 +186,9 @@ def parse_args(argv):
             req["path"] = check_text(flags[flag], PATH_ARG, "path")
     if "--base" in flags:
         req["base"] = check_text(flags["--base"], GIT_REF, "base")
-    if cmd in ("add", "transition", "state"):
+    if cmd in ("add", "transition", "state", "show"):
         req["machine"] = check_text(pos[1], NAME, "machine")
-    if cmd in ("add", "transition"):
+    if cmd in ("add", "transition", "show"):
         req["item"] = check_text(pos[2], ITEM, "id")
     if cmd == "transition":
         req["event"] = check_text(pos[3], IDENT, "event")
@@ -296,7 +296,15 @@ def _owner_quote(c):
     return c["role"] == "owner" and bool(c["given"].get("quote"))
 
 
+def _plan_hash_differs(c):
+    """A plan_changed with the hash already recorded is not a change, so it must not move the plan to stale."""
+    given = c["given"].get("plan_hash")
+    return given is not None and given != c["stored"].get("plan_hash")
+
+
 GUARDS = {
+    "plan_hash_is_40_hex": lambda c: "plan_hash" in c["given"],
+    "plan_hash_differs": _plan_hash_differs,
     "base_is_40_hex": lambda c: "base" in c["attrs"],
     "head_is_40_hex": lambda c: "head" in c["given"],
     "head_is_current": lambda c: c["given"].get("head") is not None and c["given"]["head"] == c["repo"].head(),
@@ -318,7 +326,7 @@ GUARD_INPUTS = {
     "base_is_40_hex": {"base"}, "head_is_40_hex": {"head"}, "head_unchanged": {"head"},
     "head_is_current": {"head"}, "head_changes_allowed": {"head"},
     "turn_is_4": {"turn"}, "turn_at_most_3": {"turn"}, "turn_at_most_4_or_owner_quote": {"turn", "quote"},
-    "owner_quote": {"quote"}, "both_verdicts_recorded": set(), "code_verdict_given": {"code"}, "sec_verdict_given": {"sec"}, "code_pass": set(), "sec_pass": set(),
+    "owner_quote": {"quote"}, "plan_hash_is_40_hex": {"plan_hash"}, "plan_hash_differs": {"plan_hash"}, "both_verdicts_recorded": set(), "code_verdict_given": {"code"}, "sec_verdict_given": {"sec"}, "code_pass": set(), "sec_pass": set(),
 }
 assert set(GUARDS) == set(GUARD_INPUTS)
 
@@ -884,6 +892,21 @@ def cmd_state(req):
     return "\n".join(lines) or "no open %s items" % doc["machine"]
 
 
+def cmd_show(req):
+    """Read-only view of one item: its state and each recorded attr whose key the engine knows and whose value
+    still matches that key's pattern, so nothing else reaches the terminal. The history is replayed first."""
+    doc = load_table(req["machine"])
+    _, states = _checked_history()
+    entry = states.get((doc["machine"], req["item"]))
+    if entry is None:
+        raise Refused("%s %r is not registered" % (doc["machine"], req["item"]))
+    attrs = json.loads(entry[1])
+    lines = ["%s %s: %s" % (doc["machine"], req["item"], entry[0])]
+    lines += ["%s=%s" % (k, attrs[k]) for k in sorted(STORED_ATTRS)
+              if isinstance(attrs.get(k), str) and STORED_ATTRS[k].fullmatch(attrs[k])]
+    return "\n".join(lines)
+
+
 PROGRESS_ROW = re.compile(r"\| (\S+) \| (\S+) \| (\d+) \| (.*) \|")
 OWNER_QUOTE = re.compile(r'msg: "([^"]*)"')
 FIELD_PART = re.compile(r"(base|head|code|sec): (\S+)")
@@ -1000,7 +1023,7 @@ def cmd_import_progress(req):
 
 
 HISTORY_CMDS = {"import-progress": cmd_import_progress, "export": cmd_export, "verify": cmd_verify, "rebuild": cmd_rebuild, "progress": cmd_progress,
-                "state": cmd_state}
+                "state": cmd_state, "show": cmd_show}
 
 
 def main(argv):
