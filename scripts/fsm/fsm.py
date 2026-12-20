@@ -2,6 +2,9 @@
   fsm.py init                                  create the database (the only way it is created)
   fsm.py add <machine> <id> [--role <role>]    register an item in the table's initial state
   fsm.py transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value ...]
+  fsm.py export [--out <file>]                 write the history as JSONL (default docs/plan/fsm-history.jsonl)
+  fsm.py verify [--in <file>]                  check the chain, the export, every move and every stored state
+  fsm.py rebuild [--in <file>]                 recreate a missing database from a verified export
 
 Why this exists: the table in docs/machines/<machine>.json is the only source of truth, so every
 move goes through here, is checked against it, and is recorded in one SQLite transaction (the
@@ -12,19 +15,33 @@ parameters only, nothing is run through a shell or evaluated, and a refused call
 Each event accepts only the attrs its guards read or record, a verdict or quote only from the roles that
 own it, and the review turn is counted from history, never taken from the caller.
 Each reviewer's head is kept under its own key, so reviewers_done can check the two agree.
+Tamper evidence: each history row stores prev_hash and hash, where hash is SHA-256 over the compact JSON
+array [seq, ts, machine, item, event, from_state, to_state, role, note, attrs, prev_hash] and the first
+prev_hash is 64 zeros. A direct edit to the database file is still possible, but verify finds it by
+recomputing every hash, replaying every row against the table (state continuity, event, target and role),
+comparing the stored state with the replayed one, and comparing the database with the committed export
+byte for byte. Verify is read-only and exits non-zero naming the first bad seq. Rebuild refuses to
+overwrite a database and builds the new one under a temporary name, verifies it, then links it into place.
+The schema version is PRAGMA user_version; any other version is refused.
 Exit codes: 0 done, 1 refused (the reason is printed as `refused: ...`).
 """
+import errno
+import hashlib
 import importlib.util
 import json
 import os
 import re
 import sqlite3
+import stat
 import subprocess
 import sys
+from urllib.parse import quote
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MACHINES = os.path.join(os.path.dirname(os.path.dirname(HERE)), "docs", "machines")
+ROOT = os.path.dirname(os.path.dirname(HERE))
+MACHINES = os.path.join(ROOT, "docs", "machines")
+EXPORT_DEFAULT = os.path.join(ROOT, "docs", "plan", "fsm-history.jsonl")
 
 
 def _load_lint():
@@ -39,6 +56,11 @@ NAME, IDENT = LINT.NAME, LINT.IDENT
 ITEM = re.compile(r"[A-Za-z0-9._-]{1,64}")
 HEX40 = re.compile(r"[0-9a-f]{40}")
 NOTE = re.compile(r"[\x20-\x7e]{0,200}")
+HEX64 = re.compile(r"[0-9a-f]{64}")
+STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+PATH_ARG = re.compile(r"[^\x00-\x1f\x7f]{1,4096}")
+SQLITE_MAGIC = b"SQLite format 3\x00"
+MAX_EXPORT_BYTES = 64 * 1024 * 1024
 TOKEN_SHAPES = [re.compile(p) for p in (
     r"[A-Za-z0-9+/_=-]{32,}", r"gh[pousr]_", r"github_pat_", r"\bsk-", r"AKIA", r"xox[abprs]-",
     r"Bearer\s", r"-----BEGIN", r"https?://\S*\?")]
@@ -51,17 +73,23 @@ CLEARS_VERDICTS = {"reviewers_called", "changes", "changes_turn4"}
 VERDICT_KEYS = ("code", "sec", "code_head", "sec_head")
 REVIEWER_HEAD = {"code_returned": "code_head", "security_returned": "sec_head"}
 MISSING_DB = "database is missing; run fsm.sh init (new project) or fsm.sh rebuild"
+SCHEMA_VERSION = 1
+GENESIS = "0" * 64
+HISTORY_FIELDS = ("seq", "ts", "machine", "item", "event", "from_state", "to_state", "role", "note", "attrs",
+                  "prev_hash", "hash")
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS state (machine TEXT NOT NULL, item TEXT NOT NULL, state TEXT NOT NULL,
+CREATE TABLE state (machine TEXT NOT NULL, item TEXT NOT NULL, state TEXT NOT NULL,
   attrs TEXT NOT NULL, PRIMARY KEY (machine, item));
-CREATE TABLE IF NOT EXISTS history (seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
+CREATE TABLE history (seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
   machine TEXT NOT NULL, item TEXT NOT NULL, event TEXT NOT NULL, from_state TEXT NOT NULL,
-  to_state TEXT NOT NULL, role TEXT NOT NULL, note TEXT NOT NULL, attrs TEXT NOT NULL);
-CREATE TRIGGER IF NOT EXISTS history_no_update BEFORE UPDATE ON history
+  to_state TEXT NOT NULL, role TEXT NOT NULL, note TEXT NOT NULL, attrs TEXT NOT NULL,
+  prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE TRIGGER history_no_update BEFORE UPDATE ON history
   BEGIN SELECT RAISE(ABORT, 'history is append-only'); END;
-CREATE TRIGGER IF NOT EXISTS history_no_delete BEFORE DELETE ON history
+CREATE TRIGGER history_no_delete BEFORE DELETE ON history
   BEGIN SELECT RAISE(ABORT, 'history is append-only'); END;
-"""
+PRAGMA user_version = %d;
+""" % SCHEMA_VERSION
 
 
 class Refused(Exception):
@@ -82,9 +110,10 @@ def check_note(text, label="note"):
     return text
 
 
-ARITY = {"init": 0, "add": 2, "transition": 3}
-FLAGS_FOR = {"init": (), "add": ("--role",), "transition": ("--role", "--note", "--attr")}
-USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value]"
+ARITY = {"init": 0, "add": 2, "transition": 3, "export": 0, "verify": 0, "rebuild": 0}
+FLAGS_FOR = {"init": (), "add": ("--role",), "transition": ("--role", "--note", "--attr"),
+             "export": ("--out",), "verify": ("--in",), "rebuild": ("--in",)}
+USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] | rebuild [--in <file>]"
 
 
 def parse_args(argv):
@@ -92,7 +121,7 @@ def parse_args(argv):
     pos, flags, attrs, i = [], {}, {}, 0
     while i < len(argv):
         arg = argv[i]
-        if arg in ("--role", "--note", "--attr"):
+        if arg in ("--role", "--note", "--attr", "--out", "--in"):
             if i + 1 >= len(argv):
                 raise Refused("%s needs a value" % arg)
             value, i = argv[i + 1], i + 2
@@ -117,7 +146,10 @@ def parse_args(argv):
     req = {"cmd": cmd, "attrs": attrs, "note": check_note(flags.get("--note", "")), "role": "none"}
     if "--role" in flags:
         req["role"] = check_text(flags["--role"], NAME, "role")
-    if cmd != "init":
+    for flag in ("--out", "--in"):
+        if flag in flags:
+            req["path"] = check_text(flags[flag], PATH_ARG, "path")
+    if cmd in ("add", "transition"):
         req["machine"] = check_text(pos[1], NAME, "machine")
         req["item"] = check_text(pos[2], ITEM, "id")
     if cmd == "transition":
@@ -179,23 +211,48 @@ def db_path():
     return os.path.join(out.stdout.strip(), "fsm.db")
 
 
-def open_db(path, create=False):
-    """Open the database; only `init` (create=True) may create it, so a lost file is never silently restarted."""
+def _inspect_file(path, label, readonly=True):
+    """Open without following a link or blocking on a FIFO, then check the descriptor itself, so a swap
+    after the check cannot change what was checked. Returns (size, first 16 bytes); (0, b"") when absent."""
     try:
-        if os.path.islink(path):
-            raise Refused("database path is a symlink")
-        size = os.path.getsize(path) if os.path.exists(path) else 0
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return 0, b""
+    except OSError as exc:
+        what = "is a symlink" if exc.errno == errno.ELOOP else "cannot be opened (%s)" % exc.strerror
+        raise Refused("%s path %s" % (label, what))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise Refused("%s path is not a regular file" % label)
+        if not readonly and info.st_size:
+            os.fchmod(fd, 0o600)
+        return info.st_size, os.read(fd, 16)
+    finally:
+        os.close(fd)
+
+
+def open_db(path, create=False, readonly=False):
+    """Open the database; only `init` (create=True) may create it, so a lost file is never silently restarted.
+    A read-only open never writes, and any schema version but the current one is refused."""
+    try:
+        size, magic = _inspect_file(path, "database", readonly)
         if size == 0 and not create:
             raise Refused(MISSING_DB)
-        if size:
-            with open(path, "rb") as fh:
-                if fh.read(16) != b"SQLite format 3\x00":
-                    raise Refused("database file is corrupt (not a SQLite file)")
-        else:
+        if size and magic != SQLITE_MAGIC:
+            raise Refused("database file is corrupt (not a SQLite file)")
+        if not size:
             os.makedirs(os.path.dirname(os.path.abspath(path)), mode=0o700, exist_ok=True)
-            os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
-        conn = sqlite3.connect(path, timeout=5, isolation_level=None)
-        conn.executescript(SCHEMA)
+            os.close(os.open(path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
+        target = "file:%s?mode=ro" % quote(os.path.abspath(path)) if readonly else path
+        conn = sqlite3.connect(target, timeout=5, isolation_level=None, uri=readonly)
+        if not size:
+            conn.executescript(SCHEMA)
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version != SCHEMA_VERSION:
+            conn.close()
+            raise Refused("database schema version %d is not supported (expected %d); keep a copy, remove it and run fsm.sh rebuild"
+                          % (version, SCHEMA_VERSION))
         return conn
     except (OSError, sqlite3.Error) as exc:
         raise Refused("database is missing, unreadable, corrupt or not writable: %s" % exc)
@@ -205,15 +262,30 @@ def _now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def row_hash(row):
+    """SHA-256 over a JSON array, so no field value can shift into its neighbour."""
+    body = [row[k] for k in HISTORY_FIELDS[:10]] + [row["prev_hash"]]
+    return hashlib.sha256(json.dumps(body, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _insert_row(conn, row):
+    conn.execute("INSERT INTO history (%s) VALUES (%s)" % (", ".join(HISTORY_FIELDS), ", ".join("?" * len(HISTORY_FIELDS))),
+                 [row[k] for k in HISTORY_FIELDS])
+
+
 def _record(conn, doc, item, event, old, new, role, note, attrs):
-    """Write the state row and one history row; the caller owns the transaction."""
+    """Write the state row and one chained history row; the caller owns the transaction."""
     blob = json.dumps(attrs, sort_keys=True)
     conn.execute("INSERT INTO state (machine, item, state, attrs) VALUES (?, ?, ?, ?) "
                  "ON CONFLICT (machine, item) DO UPDATE SET state = excluded.state, attrs = excluded.attrs",
                  (doc["machine"], item, new, blob))
-    return conn.execute("INSERT INTO history (ts, machine, item, event, from_state, to_state, role, note, attrs) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (_now(), doc["machine"], item, event, old, new, role, note, blob)).lastrowid
+    last = conn.execute("SELECT seq, hash FROM history ORDER BY seq DESC LIMIT 1").fetchone()
+    row = {"seq": last[0] + 1 if last else 1, "ts": _now(), "machine": doc["machine"], "item": item, "event": event,
+           "from_state": old, "to_state": new, "role": role, "note": note, "attrs": blob,
+           "prev_hash": last[1] if last else GENESIS}
+    row["hash"] = row_hash(row)
+    _insert_row(conn, row)
+    return row["seq"]
 
 
 def _atomic(conn, work):
@@ -295,6 +367,217 @@ def transition(conn, doc, item, event, role, note, given):
     return _atomic(conn, work)
 
 
+def _check_row_shape(row):
+    if not isinstance(row, dict) or set(row) != set(HISTORY_FIELDS):
+        raise Refused("row does not have exactly the history fields")
+    if type(row["seq"]) is not int or any(not isinstance(row[k], str) for k in HISTORY_FIELDS[1:]):
+        raise Refused("row has a field of the wrong type")
+    for key, pattern in (("ts", STAMP), ("machine", NAME), ("item", ITEM), ("event", IDENT), ("role", NAME),
+                         ("prev_hash", HEX64), ("hash", HEX64)):
+        check_text(row[key], pattern, key)
+    check_note(row["note"])
+
+
+def _check_row_move(row, states, tables):
+    """The row must be a move the table allows from the state the earlier rows left this item in."""
+    doc = tables.get(row["machine"]) or tables.setdefault(row["machine"], load_table(row["machine"]))
+    key, cur = (row["machine"], row["item"]), states.get((row["machine"], row["item"]))
+    try:
+        attrs = json.loads(row["attrs"])
+    except ValueError:
+        attrs = None
+    if not isinstance(attrs, dict):
+        raise Refused("attrs are not a JSON object")
+    if row["event"] == "add":
+        if cur is not None or (row["from_state"], row["to_state"]) != ("-", doc["initial"]) or attrs:
+            raise Refused("add is not a first registration at the initial state")
+        return
+    ev = next((e for e in doc["events"] if e["from"] == row["from_state"] and e["event"] == row["event"]), None)
+    if cur is None or cur[0] != row["from_state"]:
+        raise Refused("item is not in state %r here" % row["from_state"])
+    if ev is None or ev["to"] != row["to_state"] or row["role"] not in ev["roles"]:
+        raise Refused("event %r by %r to %r is not in the table" % (row["event"], row["role"], row["to_state"]))
+    if key not in states:
+        raise Refused("item was never registered")
+
+
+def replay(rows):
+    """Check the chain, every row's fields and legality; return {(machine, item): (state, attrs, last seq)}."""
+    prev, states, tables = GENESIS, {}, {}
+    for pos, row in enumerate(rows, 1):
+        try:
+            _check_row_shape(row)
+            if row["seq"] != pos:
+                raise Refused("seq is %d, expected %d (row removed, inserted or reordered)" % (row["seq"], pos))
+            if row["prev_hash"] != prev:
+                raise Refused("prev_hash does not match the row before")
+            if row["hash"] != row_hash(row):
+                raise Refused("hash does not match the row's content")
+            _check_row_move(row, states, tables)
+        except Refused as exc:
+            raise Refused("verify failed at seq %d: %s" % (pos, exc))
+        states[(row["machine"], row["item"])] = (row["to_state"], row["attrs"], pos)
+        prev = row["hash"]
+    return states
+
+
+def read_history(conn):
+    cols = ", ".join(HISTORY_FIELDS)
+    return [dict(zip(HISTORY_FIELDS, r)) for r in conn.execute("SELECT %s FROM history ORDER BY seq" % cols)]
+
+
+def check_database(conn):
+    """Replay the history and require the stored state rows to equal the replayed ones."""
+    rows = read_history(conn)
+    states = replay(rows)
+    stored = {(m, i): (st, a) for m, i, st, a in conn.execute("SELECT machine, item, state, attrs FROM state")}
+    for key in sorted(set(stored) | set(states), key=lambda k: states.get(k, (0, 0, 10 ** 9))[2]):
+        want = states.get(key)
+        if want is None or stored.get(key) != want[:2]:
+            raise Refused("verify failed at seq %s: stored state of %s %s disagrees with its history"
+                          % (want[2] if want else "-", key[0], key[1]))
+    return rows, states
+
+
+def export_text(rows):
+    return "".join(json.dumps(r, ensure_ascii=True, separators=(",", ":")) + "\n" for r in rows)
+
+
+def read_export(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        raise Refused("export file is missing: %s" % path)
+    except OSError as exc:
+        raise Refused("export path %s" % ("is a symlink" if exc.errno == errno.ELOOP else "cannot be opened (%s)" % exc.strerror))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Refused("export path is not a regular file")
+        data = os.read(fd, MAX_EXPORT_BYTES + 1)
+    finally:
+        os.close(fd)
+    if len(data) > MAX_EXPORT_BYTES:
+        raise Refused("export file is too large")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refused("export file is not UTF-8")
+
+
+def parse_export(text):
+    rows = []
+    for n, line in enumerate(text.split("\n")[:-1] if text.endswith("\n") else text.split("\n"), 1):
+        try:
+            rows.append(json.loads(line))
+        except (ValueError, RecursionError):
+            raise Refused("verify failed at seq %d: export line is not valid JSON" % n)
+    return rows
+
+
+def compare_export(rows, text):
+    """Name the first seq where the committed export and the database part ways."""
+    want = export_text(rows)
+    if text == want:
+        return
+    if text + "\n" == want:
+        raise Refused("verify failed: export does not end with a newline")
+    got, exp = text.split("\n"), want.split("\n")
+    for pos, (g, w) in enumerate(zip(got, exp), 1):
+        if g != w:
+            raise Refused("verify failed at seq %d: export differs from the database" % pos)
+    if len(got) - 1 < len(rows):
+        raise Refused("verify failed at seq %d: export is missing this row" % (len(got)))
+    if len(got) > len(exp):
+        raise Refused("verify failed at seq %d: export has an extra row" % (len(rows) + 1))
+    raise Refused("verify failed: export differs from the database")
+
+
+def cmd_verify(path):
+    conn = open_db(db_path(), readonly=True)
+    try:
+        rows, states = check_database(conn)
+    finally:
+        conn.close()
+    compare_export(rows, read_export(path or EXPORT_DEFAULT))
+    return "ok: %d history rows, %d items; chain, export, moves and stored states agree" % (len(rows), len(states))
+
+
+def _write_atomic(path, text):
+    """Temp file in the same directory, then rename; a symlink or directory at the target is refused."""
+    path = os.path.abspath(path)
+    if os.path.islink(path):
+        raise Refused("export path is a symlink")
+    if not os.path.isdir(os.path.dirname(path)):
+        raise Refused("export directory does not exist")
+    tmp = "%s.tmp%d" % (path, os.getpid())
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            os.fchmod(fd, 0o644)
+            os.write(fd, text.encode("utf-8"))
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+    except OSError as exc:
+        raise Refused("export could not be written: %s" % exc.strerror)
+    finally:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+
+
+def cmd_export(path):
+    conn = open_db(db_path(), readonly=True)
+    try:
+        rows, _ = check_database(conn)
+    finally:
+        conn.close()
+    _write_atomic(path or EXPORT_DEFAULT, export_text(rows))
+    return "exported %d history rows to %s" % (len(rows), path or EXPORT_DEFAULT)
+
+
+def cmd_rebuild(path):
+    """Build in a temp file beside the target, verify it against the export, then link it into place."""
+    target = db_path()
+    size, _ = _inspect_file(target, "database")
+    if size:
+        raise Refused("a database already exists at %s; remove it deliberately before rebuilding" % target)
+    text = read_export(path or EXPORT_DEFAULT)
+    rows = parse_export(text)
+    states = replay(rows)
+    os.makedirs(os.path.dirname(os.path.abspath(target)), mode=0o700, exist_ok=True)
+    tmp = "%s.rebuild%d" % (target, os.getpid())
+    conn = None
+    try:
+        os.close(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
+        conn = sqlite3.connect(tmp, isolation_level=None)
+        conn.executescript(SCHEMA)
+        _atomic(conn, lambda: ([_insert_row(conn, r) for r in rows], [conn.execute(
+            "INSERT INTO state (machine, item, state, attrs) VALUES (?, ?, ?, ?)", (m, i, v[0], v[1]))
+            for (m, i), v in states.items()]))
+        conn.close()
+        conn = open_db(tmp, readonly=True)
+        check_database(conn)
+        conn.close()
+        if size == 0 and os.path.lexists(target):
+            os.unlink(target)
+        os.link(tmp, target)
+    except FileExistsError:
+        raise Refused("a database already exists at %s; remove it deliberately before rebuilding" % target)
+    except OSError as exc:
+        raise Refused("database could not be rebuilt: %s" % exc.strerror)
+    finally:
+        if conn is not None:
+            conn.close()
+        for leftover in (tmp, tmp + "-journal"):
+            if os.path.lexists(leftover):
+                os.unlink(leftover)
+    return "rebuilt %d history rows and %d items into %s" % (len(rows), len(states), target)
+
+
+HISTORY_CMDS = {"export": cmd_export, "verify": cmd_verify, "rebuild": cmd_rebuild}
+
+
 def main(argv):
     conn = None
     try:
@@ -303,6 +586,9 @@ def main(argv):
             path = db_path()
             conn = open_db(path, create=True)
             print("initialized %s" % path)
+            return 0
+        if req["cmd"] in HISTORY_CMDS:
+            print(HISTORY_CMDS[req["cmd"]](req.get("path")))
             return 0
         doc = load_table(req["machine"])
         conn = open_db(db_path())
