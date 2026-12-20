@@ -83,6 +83,8 @@ git -C "$P" init -q . && git -C "$P" -c user.email=t@t -c user.name=t commit -q 
 git -C "$P" update-ref refs/remotes/origin/main HEAD
 cat > "$P/.github/scripts/check.sh" <<'STUB'
 [ "$1 $3 $5" = "--project --base --head" ] || exit 2
+echo "$4" > "$2/base-seen"
+[ "$(cat "$2/verdict")" = crash ] && exit 7
 [ "$(cat "$2/verdict")" = pass ] && { echo "PASS tests-kept"; echo "CHECKS PASS"; exit 0; }
 cat "$2/fail-lines"; echo "CHECKS FAIL"; exit 1
 STUB
@@ -146,6 +148,40 @@ for _ in $(seq 25); do
   done
 done
 check "property ($runs sequences, seed $SEED): the exit code follows the counter model and a pass prints nothing" ev '[ "$bad" = 0 ]'
+
+echo crash > "$P/verdict"; reset_count; run
+check "a check.sh exit other than 0 or 1 exits 0 with a note that the check could not run" ev '[ "$RC" = 0 ] && [ -z "$ERR" ] && [[ "$(jq -r .systemMessage <<<"$OUT")" == *"could not run"* ]]'
+echo pass > "$P/verdict"
+
+O="$W/order"; mkdir -p "$O/.github/scripts"; cp "$P/.github/scripts/check.sh" "$O/.github/scripts/"; echo pass > "$O/verdict"
+git -C "$O" init -q .
+for c in c0 c1 c2; do git -C "$O" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "$c"; eval "$c=$(git -C "$O" rev-parse HEAD)"; done
+git -C "$O" update-ref refs/remotes/origin/master "$c0"; git -C "$O" update-ref refs/remotes/origin/main "$c1"
+PROJ="$O" run
+check "origin/main is preferred over origin/master" ev '[ "$(cat "$O/base-seen")" = "$c1" ]'
+git -C "$O" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master
+PROJ="$O" run
+check "origin/HEAD is preferred over origin/main" ev '[ "$(cat "$O/base-seen")" = "$c0" ]'
+
+SRC="$W/src"; mkdir -p "$SRC/.github/scripts" "$SRC/tests"
+cp "$ROOT"/template/.github/scripts/check.sh "$ROOT"/template/.github/scripts/check-patterns.sh "$SRC/.github/scripts/"
+printf 'test("a", () => { assert(1) })\ntest("b", () => { assert(2) })\n' > "$SRC/tests/a.test.js"
+git -C "$SRC" init -q -b main .; git -C "$SRC" add -A; git -C "$SRC" -c user.email=t@t -c user.name=t commit -q -m base
+CL="$W/clone"; git clone -q "$SRC" "$CL" 2>/dev/null
+GC() { git -C "$CL" -c user.email=t@t -c user.name=t "$@"; }
+echo "== fresh clone transcript =="
+reset_count
+REMOTE= PROJ="$CL" run; echo "no variable: exit $RC, stdout '$OUT', stderr '$ERR'"
+check "clone: without the variable exit 0 and no output" ev '[ "$RC$OUT$ERR" = 0 ]'
+PROJ="$CL" run; echo "clean clone: exit $RC, stdout '$OUT', stderr '$ERR'"
+check "clone: with the variable a clean clone exits 0 and prints nothing" ev '[ "$RC$OUT$ERR" = 0 ]'
+printf 'test("a", () => { assert(1) })\n' > "$CL/tests/a.test.js"; GC commit -q -am "weaken a test"
+for i in 1 2 3; do PROJ="$CL" run; echo "weakened test, run $i: exit $RC, stderr '$ERR'"; [ "$i" = 1 ] && { rc1=$RC; err1=$ERR; }; done
+check "clone: a commit that weakens a test exits 2 with the FAIL line shown" ev '[ "$rc1" = 2 ] && [[ "$err1" == "FAIL tests-unchanged: "*"tests/a.test.js"* ]]'
+PROJ="$CL" run; echo "after the cap: exit $RC, stdout '$OUT'"
+check "clone: after the cap the hook exits 0 and says still failing" ev '[ "$RC" = 0 ] && [[ "$(jq -r .systemMessage <<<"$OUT")" == *"still failing"*"tests-unchanged"* ]]'
+reset_count; GC revert --no-edit HEAD >/dev/null; PROJ="$CL" run
+check "clone: reverting the weakened test exits 0 again" ev '[ "$RC$OUT$ERR" = 0 ]'
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
