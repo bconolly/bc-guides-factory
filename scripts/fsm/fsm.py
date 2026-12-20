@@ -74,7 +74,8 @@ STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 PATH_ARG = re.compile(r"[^\x00-\x1f\x7f]{1,4096}")
 SQLITE_MAGIC = b"SQLite format 3\x00"
 MAX_EXPORT_BYTES = 64 * 1024 * 1024
-TOKEN_SHAPES = [re.compile(p) for p in (
+SECRET_PATTERNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "secret-patterns.txt")
+ENGINE_SHAPES = [re.compile(p) for p in (
     r"[A-Za-z0-9+/_=-]{32,}", r"gh[pousr]_", r"github_pat_", r"\bsk-", r"AKIA", r"xox[abprs]-",
     r"Bearer\s", r"-----BEGIN", r"https?://\S*\?")]
 ATTRS = {
@@ -119,11 +120,25 @@ def check_text(text, pattern, label):
     return text
 
 
+def shared_secret_shapes():
+    """The patterns the installers also read. A file that is missing, unreadable or empty refuses every note, so a
+    broken install never lets a secret through."""
+    try:
+        with open(SECRET_PATTERNS, encoding="ascii") as f:
+            lines = [ln for ln in f.read().splitlines() if ln and not ln.startswith("#")]
+        shapes = [re.compile(ln) for ln in lines]
+    except (OSError, ValueError, re.error):
+        raise Refused("the secret-pattern file cannot be read, so no note can be checked") from None
+    if not shapes:
+        raise Refused("the secret-pattern file holds no pattern, so no note can be checked")
+    return shapes
+
+
 def check_note(text, label="note"):
     """A note never holds a 40-character run, so no secret can hide in one; a commit id is only ever kept as the
     base or head attr, whose pattern admits nothing else."""
     check_text(text, NOTE, label)
-    if any(p.search(text) for p in TOKEN_SHAPES):
+    if any(p.search(text) for p in ENGINE_SHAPES + shared_secret_shapes()):
         raise Refused("%s looks like a token, key or presigned URL" % label)
     return text
 

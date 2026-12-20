@@ -25,10 +25,11 @@
 # compare by hand, files that differ are replaced with a backup as before, and the base is created for next time.
 # The stack comes from the "- Stack:" line in the Project section (file detection only without it). With a non-Rust stack, the three Rust-only files (rust-toolchain.toml, deny.toml, ci.yml) are removed only if unchanged, on one typed yes, after a backup; changed or uncommitted ones are kept and named.
 # In a git repo it refuses while a file it would change has uncommitted edits (or git cannot say), keeps .harness-backup/
-# out of git through .git/info/exclude, and commits only what it changed (the secret scan runs again after the question).
+# out of git through .git/info/exclude, and commits only what it changed (the secret scan runs again after the question). The patterns are scripts/secret-patterns.txt, shared with the engine and install.ps1; if it cannot be read or is not a valid expression nothing is committed.
 set -eu
 
 SRC="$(cd "$(dirname "$0")" && pwd)/template"
+SECRET_FILE="$(cd "$(dirname "$0")" && pwd)/scripts/secret-patterns.txt"
 TARGET=""; reconf=0; upgrade=0; flags=1; commit_mode=ask; written=(); rep=(); add=(); upg=(); unchanged=0
 for a in "$@"; do
   if [ "$flags" = 1 ]; then
@@ -818,10 +819,13 @@ if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 
     elif ! is_upgraded "$p" && is_tracked "$p"; then echo "  not committing $p (git already tracks that path)"
     else files+=("$p"); fi
   done
-  secret_re='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
+  secret_re="$(grep -v -e '^#' -e '^$' -- "$SECRET_FILE" 2>/dev/null | paste -sd'|' - 2>/dev/null)"
+  if [ -n "$secret_re" ]; then re_rc=0; printf '' | grep -Eq -- "$secret_re" 2>/dev/null || re_rc=$?; [ "$re_rc" -le 1 ] || secret_re=""; fi
   secret_hit() { local q; for q in "${files[@]+"${files[@]}"}"; do if grep -Eq -- "$secret_re" "$TARGET/$q" 2>/dev/null; then echo "$q"; return 0; fi; done; return 1; }
   hit="$(secret_hit || true)"
   if [ "${#files[@]}" -eq 0 ]; then :
+  elif [ -z "$secret_re" ]; then
+    commit_msg="Did not commit: the secret patterns (scripts/secret-patterns.txt) cannot be read, so the files could not be checked. Check them, then commit by hand."
   elif [ -n "$hit" ]; then
     commit_msg="Did not commit: $hit looks like it holds a secret. Check it, then commit by hand."
   elif ! g diff --cached --quiet 2>/dev/null; then

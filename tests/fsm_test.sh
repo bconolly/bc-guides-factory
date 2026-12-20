@@ -200,6 +200,52 @@ for s in ghp_abcdefghijklmnop sk-abcdef123456 AKIAABCDEFGH "Bearer abc" "https:/
   refuses transition task N3 developer_returned --role owner --attr base=$H --attr turn=4 --attr quote="$s" || tok_ok=0
 done
 check "token-shaped, key-shaped and over-long notes and quotes are refused" [ "$tok_ok" = 1 ]
+SP="$ROOT/scripts/secret-patterns.txt"; VERD="$ROOT/tests/fixtures/secret-verdicts.txt"
+seeded_ok=1
+while IFS=$'\t' read -r v s; do
+  [ "$v" = 1 ] || continue
+  refuses transition task N3 developer_returned --role developer --attr base=$H --attr turn=1 --note "$s" || seeded_ok=0
+done < <(grep -E '^[01]	' "$VERD")
+check "every seeded string the shared patterns match is refused as a note" [ "$seeded_ok" = 1 ]
+cat > "$W/verdicts.py" <<'PY'
+import random, re, subprocess, sys
+sp, verd, seed = sys.argv[1], sys.argv[2], int(sys.argv[3])
+lines = [l for l in open(sp).read().splitlines() if l and not l.startswith("#")]
+pats = [re.compile(l) for l in lines]
+env = {"LC_ALL": "C", "PATH": "/usr/bin:/bin"}
+def grep_hits(pattern, strings):
+    open(sys.argv[4], "w").write("".join(s + "\n" for s in strings))
+    r = subprocess.run(["grep", "-nE", "-e", pattern, sys.argv[4]], capture_output=True, text=True, env=env)
+    return {int(l.split(":", 1)[0]) - 1 for l in r.stdout.splitlines()}
+rows = [l.split("\t", 1) for l in open(verd).read().splitlines() if l[:2] in ("0\t", "1\t")]
+strings = [r[1] for r in rows]
+want = {i for i, r in enumerate(rows) if r[0] == "1"}
+assert {i for i, s in enumerate(strings) if any(p.search(s) for p in pats)} == want, "python disagrees with the recorded verdicts"
+assert grep_hits("|".join(lines), strings) == want, "grep -E disagrees with the recorded verdicts"
+rng = random.Random(seed)
+frags = ["ghp_", "gh", "o_", "sk-", "AKIA", "xoxb-", "github_pat_", "-----BEGIN ", " PRIVATE KEY-----", "RSA ", "a", "Z", "9", "_", "-", " ", "=", "q"]
+gen = ["".join(rng.choice(frags) for _ in range(rng.randrange(1, 14))) for _ in range(150)]
+gen += [rng.choice(["ghp_", "sk-", "AKIA", "xoxp-", "github_pat_"]) + "".join(rng.choice("aZ09_-") for _ in range(rng.randrange(0, 40))) for _ in range(150)]
+for line, p in zip(lines, pats):
+    py = {i for i, s in enumerate(gen) if p.search(s)}
+    assert grep_hits(line, gen) == py, "python and grep -E disagree on: " + line
+print(len(gen) * len(pats), "string and pattern pairs agree")
+PY
+check "property (300 strings per pattern, seed $SEED): Python and grep -E give the same verdict as each other and as the recorded verdicts for every pattern" python3 -I -B "$W/verdicts.py" "$SP" "$VERD" "$SEED" "$W/gen.txt"
+NP="$W/nopat"; rm -rf "$NP"; mkdir -p "$NP/scripts" "$NP/docs"; cp -r "$ROOT/scripts/fsm" "$NP/scripts/fsm"; cp -r "$ROOT/docs/machines" "$NP/docs/machines"; cp "$SP" "$NP/scripts/secret-patterns.txt"
+NPDB="$W/npdb/fsm.db"; npfsm() { FSM_DB="$NPDB" "$NP/scripts/fsm/fsm.sh" "$@"; }
+npnote() { npfsm transition task "$1" developer_returned --role developer --attr base=$H --attr turn=1 --note "all green" >"$W/out" 2>&1; }
+np_refused() { ! npnote Z && grep -q "^refused: the secret-pattern file" "$W/out"; }
+rm -rf "$W/npdb"; npfsm init >/dev/null; npfsm add task Y >/dev/null; npfsm add task Z >/dev/null
+check "a note is accepted while the pattern file is in place" npnote Y
+rm "$NP/scripts/secret-patterns.txt"
+check "a missing pattern file refuses every note" np_refused
+mkdir "$NP/scripts/secret-patterns.txt"
+check "an unreadable pattern file (a directory) refuses every note" np_refused
+rmdir "$NP/scripts/secret-patterns.txt"; printf '# only a comment\n\n' > "$NP/scripts/secret-patterns.txt"
+check "a pattern file with no pattern refuses every note" np_refused
+printf 'ok(\n' > "$NP/scripts/secret-patterns.txt"
+check "a pattern file with an invalid pattern refuses every note" np_refused
 check "a note of exactly 200 plain characters is accepted" accepts transition task N4 developer_returned --role developer --attr base=$H --attr turn=1 --note "$(printf 'a %.0s' {1..100})"
 check "an unknown flag is refused" refuses_with "unknown flag" transition task N5 developer_returned --role developer --bogus x
 check "a repeated --role is refused" refuses_with "twice" transition task N5 developer_returned --role developer --role owner
@@ -424,7 +470,7 @@ check "rebuild is refused on an export row with an illegal transition even when 
 check "rebuild refuses a missing export and creates nothing" bash -c 'rm -rf "$2/db"; "$1" rebuild --in "$2/none.jsonl" >/dev/null 2>&1; [ $? = 1 ] && [ ! -e "$2/db" ]' _ "$FSM" "$W"
 check "an unknown flag on export, verify or rebuild is refused" bash -c 'for c in export verify rebuild; do "$1" $c --bogus x >/dev/null 2>&1; [ $? = 1 ] || exit 1; "$1" $c --in a --in b >/dev/null 2>&1; [ $? = 1 ] || exit 1; done' _ "$FSM"
 check "a path with a control character is refused" bash -c '"$1" verify --in "$(printf "a\nb")" >/dev/null 2>&1; [ $? = 1 ]' _ "$FSM"
-mkdir -p "$W/tree/scripts" "$W/tree/docs/plan"; cp -r "$ROOT/scripts/fsm" "$W/tree/scripts/fsm"; cp -r "$ROOT/docs/machines" "$W/tree/docs/machines"
+mkdir -p "$W/tree/scripts" "$W/tree/docs/plan"; cp -r "$ROOT/scripts/fsm" "$W/tree/scripts/fsm"; cp "$ROOT/scripts/secret-patterns.txt" "$W/tree/scripts/"; cp -r "$ROOT/docs/machines" "$W/tree/docs/machines"
 default_path_case() { seed_db && "$W/tree/scripts/fsm/fsm.sh" export >/dev/null && [ -f "$W/tree/docs/plan/fsm-history.jsonl" ] && "$W/tree/scripts/fsm/fsm.sh" verify | grep -q "^ok: "; }
 check "the default export path is docs/plan/fsm-history.jsonl under the repo root and verify reads it" default_path_case
 check "rebuild is refused on an export line with a duplicate JSON key and creates nothing" rebuild_tampered 'sed -i "1s/^{/{\"seq\":1,/" "$1"' "seq 1"
@@ -448,7 +494,7 @@ assert open(tmp).read() == "theirs" and not os.path.exists(target)' "$ROOT/scrip
 
 BR="$W/brepo"; FSM_MAIN=$FSM; FSM="$BR/scripts/fsm/fsm.sh"
 gitc() { git -C "$BR" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
-rm -rf "$BR" "$W/db"; mkdir -p "$BR/scripts" "$BR/docs/plan"; cp -r "$ROOT/scripts/fsm" "$BR/scripts/fsm"; cp -r "$ROOT/docs/machines" "$BR/docs/machines"; git init -q "$BR"
+rm -rf "$BR" "$W/db"; mkdir -p "$BR/scripts" "$BR/docs/plan"; cp -r "$ROOT/scripts/fsm" "$BR/scripts/fsm"; cp "$ROOT/scripts/secret-patterns.txt" "$BR/scripts/"; cp -r "$ROOT/docs/machines" "$BR/docs/machines"; git init -q "$BR"
 gitc commit -q --allow-empty -m "no history yet"
 "$FSM" init >/dev/null; "$FSM" add task A >/dev/null
 review_cycle A developer_returned developer; task A changes --role developer >/dev/null
