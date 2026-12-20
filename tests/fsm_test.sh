@@ -37,6 +37,43 @@ printf '{"machine":"x","initial":"__import__(\\"os\\").system(\\"touch %s/PWNED\
 check "input is never evaluated as code" bash -c 'python3 -I "$1" "$2" >/dev/null; [ ! -e "$3/PWNED" ]' _ "$LINT" "$W/code.json" "$W"
 
 SEED=${FSM_SEED:-$RANDOM$RANDOM}; RANDOM=$SEED; cases=0; bad=0
+check "property (300 cases, seed $SEED): lint returns problems and never raises for any JSON value in any key, and never echoes a non-string value" python3 -I -B -c '
+import importlib.util, json, random, sys
+spec = importlib.util.spec_from_file_location("lint", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+base = json.load(open(sys.argv[2])); rng = random.Random(int(sys.argv[3]))
+def value(depth=0):
+    kind = rng.randrange(9 if depth < 6 else 6)
+    if kind == 0: return None
+    if kind == 1: return rng.choice([True, False])
+    if kind == 2: return rng.choice([0, -1, 10**400, rng.randrange(10**6)])
+    if kind == 3: return rng.random()
+    if kind == 4: return rng.choice(["", "building", "x" * 5000, "a\nb", "\u00e9"])
+    if kind == 5: return rng.choice(base["states"])
+    if kind == 6: return [value(depth + 1) for _ in range(rng.randrange(4))]
+    if kind == 7: return {rng.choice(["a", "from", "to"]): value(depth + 1) for _ in range(rng.randrange(3))}
+    return rng.choice(base["states"])
+def nest(n):
+    v = []
+    for _ in range(n): v = [v]
+    return v
+def check(doc):
+    problems = m.lint(doc)
+    assert isinstance(problems, list) and all(isinstance(p, str) for p in problems), doc
+    return problems
+for _ in range(300):
+    doc = json.loads(json.dumps(base)); key = rng.choice(sorted(base))
+    doc[key] = value()
+    if rng.random() < 0.5:
+        doc = json.loads(json.dumps(base))
+        doc["events"][rng.randrange(len(doc["events"]))][rng.choice(["from", "to", "event", "roles", "owner_only", "guards"])] = value()
+    check(doc)
+for key in ("initial", "machine", "states", "terminal", "roles", "events"):
+    doc = json.loads(json.dumps(base)); doc[key] = nest(5000); check(doc)
+doc = json.loads(json.dumps(base)); doc["events"][0]["from"] = nest(5000); check(doc)
+doc = json.loads(json.dumps(base)); doc["initial"] = 7; assert any("initial" in p for p in check(doc))
+doc = json.loads(json.dumps(base)); doc["initial"] = ["building"]; assert any("initial" in p for p in check(doc))
+doc = json.loads(json.dumps(base)); doc["initial"] = "x" * 5000; assert all(len(p) < 300 for p in check(doc))
+' "$LINT" "$TABLE" "$SEED"
 n=$(jq '.events | length' "$TABLE")
 for i in $(seq 0 $((n - 1))); do
   role="r$RANDOM"; orphan="orphan$RANDOM"
@@ -589,6 +626,66 @@ check "a refused import leaves the database empty" bash -c 'fresh_empty; mk_prog
 | B3 | done | 1 | code: PASS |"; ! "$2" import-progress --in "$3/p.md" >/dev/null 2>&1 && [ "$("$2" progress)" = "$(printf "# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|")" ]' _ "$B" "$FSM" "$W"
 check "a refusal never echoes the text of the file" bash -c 'fresh_empty; mk_progress "$(printf "| B8 | building |\033[31m 1 |")"; ! "$1" import-progress --in "$2/p.md" >"$2/out" 2>&1 && grep -q "^refused:" "$2/out" && ! grep -q "$(printf "\033")" "$2/out"' _ "$FSM" "$W"
 
+check "no refusal contains any byte of the offending line, only its line number (200 cases)" python3 -I -B -c '
+import importlib.util, random, sys
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+rng = random.Random(int(sys.argv[2])); doc = m.load_table(m.PROGRESS_MACHINE)
+junk = "SECRETLINEPAYLOAD"
+for i in range(200):
+    pad = "".join(rng.choice("QXZJVW#@ |:,") for _ in range(rng.randint(0, 80)))
+    bad = rng.choice(["| %s%s | x" % (junk, pad), "  | %s%s | building | 1 | base: x |" % (junk, pad), "| %s%s |" % (junk, pad)])
+    text = "# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n" + "\n" * (i % 3) + bad + "\n"
+    try:
+        m.parse_progress(text, doc["states"])
+    except m.Refused as exc:
+        msg = str(exc)
+        assert junk not in msg and (not pad.strip() or pad.strip() not in msg), msg
+        assert "line %d" % (text.split("\n").index(bad) + 1) in msg, msg
+    else:
+        raise AssertionError("not refused: %r" % bad)
+' "$ROOT/scripts/fsm/fsm.py" "$SEED"
+check "a built row at turn 0 is refused, since no build has happened" bad_import "turn 0" "| T0 | built | 0 | base: $B |"
+check "a reviewing row at turn 0 is refused, since no build has happened" bad_import "turn 0" "| T0 | reviewing | 0 | base: $B |"
+check "for every importable state and turn 0 to 4 the engine's guard turn equals the turn shown (25 cases)" python3 -I -B -c '
+import importlib.util, os, sys, tempfile
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+doc = m.load_table(m.PROGRESS_MACHINE); H = "a" * 40; Q = "owner says go"
+def drive(conn, state, t):
+    """Walk the imported row to the next build and give the turn the table would show after it."""
+    def go(event, role, **given):
+        m.transition(conn, doc, "X", event, role, "", {k: str(v) for k, v in given.items()})
+    if state == "built":
+        go("reviewers_called", "developer"); state = "reviewing"
+    if state == "reviewing":
+        go("code_returned", "code-reviewer", head=H, code="PASS"); go("security_returned", "security-reviewer", head=H, sec="PASS")
+        go("reviewers_done", "developer", head=H); state = "reviewed"
+    if state == "reviewed":
+        go(*(("changes_turn4", "owner") if t == 4 else ("changes", "developer")), turn=t, **({"quote": Q} if t == 4 else {}))
+    if t == 4:
+        return None
+    go("developer_returned", "owner", turn=t + 1, quote=Q, base=H)
+    return t + 1
+cases = 0
+for state in ("building", "built", "reviewing", "reviewed", "done"):
+    for t in range(5):
+        cell = "base: %s" % H + (", code: PASS, sec: PASS" if state == "done" else "") + (", msg: \"%s\"" % Q if t == 4 else "")
+        text = "| X | %s | %d | %s |" % (state, t, cell)
+        try:
+            rows, _ = m.parse_progress(text, doc["states"])
+        except m.Refused:
+            assert state in m.IN_REVIEW_STATES and t == 0, (state, t); cases += 1; continue
+        with tempfile.TemporaryDirectory() as d:
+            conn = m.open_db(os.path.join(d, "f.db"), create=True)
+            m.import_progress(conn, doc, rows)
+            if state == "done": cases += 1; continue
+            try: shown = drive(conn, state, t)
+            except m.Refused as exc: raise AssertionError("%s turn %d: %s" % (state, t, exc))
+            if shown is not None:
+                assert m.summarize(m.read_history(conn), m.PROGRESS_MACHINE)["X"]["turn"] == shown, (state, t)
+            cases += 1
+assert cases == 25, cases
+' "$ROOT/scripts/fsm/fsm.py"
+
 forge() { python3 -I -B "$W/forge.py" "$ROOT/scripts/fsm/fsm.py" "$FSM_DB" "$@"; }
 cat >"$W/forge.py" <<'PY'
 import importlib.util, json, sqlite3, sys
@@ -643,7 +740,7 @@ rng = random.Random(int(sys.argv[1])); h = lambda: "".join(rng.choice("012345678
 quotes = ["Accept (Recommended)", "Yes, go on", "Approved", "turn 4 ok, thanks"]
 extras = ["deferred: 3", "closed: code-1@2f", "cause: T1.10", "owner approved ET-1, 12/12/2026", "see msg: x", "note, with, commas"]
 for k in range(rng.randint(1, 12)):
-    state = rng.choice(["building", "built", "reviewing", "reviewed", "done"]); turn = rng.randint(0, 4)
+    state = rng.choice(["building", "built", "reviewing", "reviewed", "done"]); turn = rng.randint(state in ("built", "reviewing"), 4)
     parts = ["base: " + h()] + (["head: " + h()] if rng.random() < .6 else [])
     ok = state == "done" and rng.random() < .5
     parts += ["code: PASS", "sec: PASS"] if ok else ["code: " + rng.choice(["PASS", "CHANGES"]), "sec: " + rng.choice(["PASS", "CHANGES"])]

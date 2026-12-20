@@ -850,9 +850,9 @@ def parse_progress(text, states):
     is refused, never skipped. Slice rows have a three-cell form with no id, turn or base, which the engine has no
     state for, so they stay in the file the owner keeps."""
     rows, seen, slices = [], set(), 0
-    for line in text.split("\n"):
+    for number, line in enumerate(text.split("\n"), 1):
         if line.lstrip().startswith("|") and not line.startswith("|"):
-            raise Refused("indented table row, which the hooks read but the import would not: %s" % ascii(line[:60]))
+            raise Refused("line %d is an indented table row, which the hooks read but the import would not" % number)
         if not line.startswith("|") or line in PROGRESS_HEAD.split("\n"):
             continue
         if line.startswith(SLICE_ROW):
@@ -860,7 +860,7 @@ def parse_progress(text, states):
             continue
         m = PROGRESS_ROW.fullmatch(line)
         if m is None or "|" in m.group(4):
-            raise Refused("cannot read the progress row: %s" % ascii(line[:60]))
+            raise Refused("cannot read the progress row on line %d" % number)
         item, state, turn, cell = m.groups()
         check_text(item, ITEM, "id")
         check_text(state, NAME, "state of %s" % item)
@@ -869,6 +869,8 @@ def parse_progress(text, states):
             raise Refused("state of %s is not a state of the table" % item)
         if item in seen:
             raise Refused("duplicate id %s" % item)
+        if state in IN_REVIEW_STATES and int(turn) == 0:
+            raise Refused("row %s is %s at turn 0, but a built row has had at least one build" % (item, state))
         attrs, note = parse_cell(cell)
         if "base" not in attrs:
             raise Refused("row %s has no base, which the hooks require" % item)
