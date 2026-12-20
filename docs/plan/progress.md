@@ -94,4 +94,4 @@
 | P1-T1 | done | 2 | base: 8cd4e6efd372c12a8537e6791cd8499647160d95, head: ddd8e3d4b1087c9bf825b5b7363b4a3263fbd78c, code: PASS, sec: PASS, deferred: 4, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@2f, sec-2@2f, sec-3@2f, sec-4@2d, sec-5@2d, sec-6@2d |
 | P1-T4 | done | 2 | base: 8cd4e6efd372c12a8537e6791cd8499647160d95, head: 8576afd83a9eb18a34631d8cd8c92f485cc25c4a, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2d, sec-1@2f, sec-2@2d, sec-3@2d |
 | P1-T2 | done | 3 | base: cd8e146e4d9bbd9c2aa9b6c123109fae02743a6a, head: 04b1dc8b390bbb1ab992cc21d843cd9f2fcbb7af, code: PASS, sec: PASS, owner accepted sec-1, 20/12/2026, msg: "Accept sec-1", deferred: 2, closed: code-1@2f, code-2@2f, code-3@3f, sec-1@3a, sec-2@2f, sec-3@2f, sec-4@2f, sec-5@3f, sec-6@3d, sec-7@3d |
-| S10-merge1 | reviewing | 1 | base: 5a5304d943ad9f70e88c500eb86c718a391c4140 |
+| S10-merge1 | done | 1 | base: 5a5304d943ad9f70e88c500eb86c718a391c4140, head: e469b26060d99799f735c4f23fb0d6d42862e469, code: PASS, sec: CHANGES, owner accepted sec-1, sec-2, 20/12/2026, deferred: 0, closed: sec-1@1a, sec-2@1a, msg: "Accept SR-1 and SR-2" |

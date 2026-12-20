@@ -133,4 +133,4 @@ Slices: S10 Shared PR check in CI, S11 Irreversible-command denies, S12 Review g
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [ ] Plan approved: pending the owner's re-approval of the combined plan (state machines, parallel items P1 and long runs S10 to S14) after merging main, 20/12/2026
+- [x] Plan approved: owner approved the combined plan (state machines, parallel items P1 and long runs S10 to S14) by card "Yes, re-approve the combined plan", 20/12/2026
