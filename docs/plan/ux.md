@@ -45,6 +45,7 @@ The table linter:
 - AC-18: With no `docs/plan/items/` folder the gate, skills and markers behave exactly as today, and the existing tests pass unchanged.
 - AC-19: Branch names or ids with `..`, `/` beyond the `item/` prefix, control characters or non-ASCII are refused, and the gate fails closed.
 - AC-20: With a `docs/plan/items/` folder, a change to the shared files (`intent.md`, `architecture.md`, `security.md`) blocks code edits on every item branch until the owner re-approves, and an item's marker must carry that item's id on its own line.
+- AC-21: The Stop hooks `progress-check.sh` and `review-check.sh` read the current item's `progress.md` and `.progress-seen` (resolved by one shared helper from branch `item/<id>`) when `docs/plan/items/` exists, and exit 0 on any other branch; the `settings.json` ask rule also covers `docs/plan/items/*/APPROVED`; with no `items/` folder they behave as today.
 - AC-10: Later slice S2: the plan-approval and slice machines, and `.claude/` hooks calling the engine and failing closed. Planned after the owner accepts S1.
 - AC-11: Later slice S3: Mermaid diagrams generated from the tables, and a CI check that fails when a committed diagram drifts from its table.
 - AC-12: Later slice S4: a `state-machines` skill and a `tdd` addition for installed projects, with the exhaustive transition test pattern for Rust `proptest` and TypeScript `fast-check`.
