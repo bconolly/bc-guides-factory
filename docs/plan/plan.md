@@ -1,104 +1,85 @@
 # Plan
 
-The single plan for this project. The approval gate checks it. Do not write code until it is approved. The previous plan (unhobbling the harness, with slices S8.1 and S8.2 unbuilt and parked) is in `docs/plan/archive/plan-unhobbling.md`.
+The single plan for this project. The approval gate checks it. Do not write code until it is approved.
 
 ## Intent
 
-From `docs/plan/intent.md`, confirmed by the owner on 20/12/2026. Make long unattended Armature runs trustworthy, as a thin layer on Claude Code's own best practices, so Armature is as useful and autonomous as possible while staying safe. Affects the owner (the only user, owner and reviewer), projects that install Armature (including on upgrade) and this repo. Must-haves: the shared check in CI with `CODEOWNERS`, deny rules for irreversible commands, a short `REVIEW.md`, a cloud-only Stop hook calling the same check, and a slimmed `CLAUDE.md`. Out of scope: Claude Ship and Approvals, deploy-key environments, the owner's personal settings, redesigning the local runner, the parked S8.1 and S8.2 tasks. Relayed owner answers through a Projects coordinator are deferred as an open question (AC-10).
+From `docs/plan/intent.md`, confirmed by the owner on 20/12/2026. Model the workflow's lifecycles (task, plan approval, slice judging, later the unattended run) as explicit state machines so illegal transitions are impossible, quality is provable, and agents read a compact state instead of prose. Later, give installed projects the same pattern. Owner decisions: tables under `docs/machines/`; SQLite working store with a committed JSONL export; S1 (task lifecycle) first.
 
 ## UX and acceptance criteria
 
-No screens. The owner chose on 20/12/2026 to skip the mockups, so the criteria come from the must-haves and success measures (`docs/plan/ux.md`), agreed by the owner on 20/12/2026.
+No screens. Terminal mockups and the criteria are in `docs/plan/ux.md`. No designer agent was run; the mockups are text written by the main session.
 
-- AC-1: One check script, `.github/scripts/check.sh` (location chosen by the owner, D-1, 20/12/2026), runs in CI on every pull request. A pull request that deletes, shortens or skips a test, or changes a protected file, fails it. A pull request that changes only unprotected docs passes. The docs name the one CI job the owner requires in the branch rules.
-- AC-2: A `CODEOWNERS` file lists every file that decides what passes (hooks, settings, agents, skills, workflows, the check script, the approval marker and the tests). Because the owner works alone, no review is required by it. The steps for the branch rules the owner sets in GitHub are written down.
-- AC-3: The template's settings hold deny rules for commands that cannot be undone: throwing away uncommitted work, merging, publishing, deploying and deleting data. The unattended settings and the template settings draw on one list, and a test fails if the two drift apart.
-- AC-4: A short `REVIEW.md` is installed. It says what failure means here, asks for a file and line as evidence, skips what CI already checks, and caps nits at five. It is listed in `CODEOWNERS`.
-- AC-5: A Stop hook runs only in a cloud session and calls the same check script as CI. In a fresh clone it exits 0 when the checks pass and 2 with a test broken on purpose, and the output is shown. After repeated failures it stops sending Claude back and says the check is still failing; it never reports success. The two existing Stop hooks keep working.
-- AC-6: `CLAUDE.md` is slimmed. It keeps what Claude cannot see from the code, and each kept rule says why. No rule is lost unless a deny rule, a hook or a CI check already enforces it. The slice record lists each rule that was removed or moved and where it is now enforced.
-- AC-7: Armature stays a thin layer. Each addition names the Claude Code feature it uses and none rebuilds a native feature. Any exception is recorded with its reason.
-- AC-8: Approvals and security still hold. Code cannot be written before the owner approves the plan, and only the owner's own message or card click accepts a finding, a drop or a slice. The existing gate tests pass, no test is deleted, skipped or weakened, and the deny rules and the sandbox are unchanged or stricter.
-- AC-9: The changes reach installers on `install.sh --upgrade` and `install.ps1 -Upgrade`, this repo runs the same harness after its own upgrade, and `bash tests/run-all.sh` passes.
-- AC-10: Relayed owner answers through a Projects coordinator are not built. The open question is recorded in `docs/plan/deferred.md`, and the rule that only the owner's own message in the session counts stays unchanged.
+- AC-1: `fsm.sh transition <machine> <id> <event> --role <role>` moves an item along the table in `docs/machines/<machine>.json` and prints the old and new state. An event that is not allowed from the current state, an unknown machine, id or event, or a role the table does not allow for that event exits non-zero and leaves the state and history unchanged.
+- AC-2: `docs/machines/task.json` defines the task states `building`, `built`, `reviewing`, `reviewed` and `done`, with the events, roles and owner-only moves from `docs/plan/security.md`. `fsm.sh lint` exits non-zero on an unreachable state, a dead end that is not terminal, two transitions for one state and event, or an unknown role or state name.
+- AC-3: A transition writes the new state and its history row in one transaction, and each history row holds the hash of the row before it. `fsm.sh verify` exits non-zero when a row is edited, removed or reordered.
+- AC-4: `fsm.sh export` writes the history as JSONL. `fsm.sh rebuild` recreates a database from that export with the same state for every item, and `verify` replays the export and compares it with the database.
+- AC-5: `fsm.sh progress` generates `docs/plan/progress.md` rows in the existing format (id, state, turn, cell). The hooks `progress-check.sh` and `review-check.sh` and the tests that read the file accept a generated file unchanged.
+- AC-6: `fsm.sh state <machine>` prints one short line per item that is not terminal, so an agent reads state without reading `progress.md` or the plan.
+- AC-7: Hostile input is refused with no change to state or history: shell or SQL metacharacters in the machine, id, event or role; control characters or a token-shaped string in a note; a note that is too long.
+- AC-8: A one-off `fsm.sh import-progress` reads the existing `docs/plan/progress.md` and records each row as an imported transition, keeping the row's original cell text as its note. The generated file then reproduces every row's id, state and turn.
+- AC-9: If Python or the database is missing, unreadable or fails `verify`, `fsm.sh` exits non-zero with a clear message and writes nothing.
+- AC-10: Later slice S2: the plan-approval and slice machines, and `.claude/` hooks calling the engine and failing closed. Planned after the owner accepts S1.
+- AC-11: Later slice S3: Mermaid diagrams generated from the tables, and a CI check that fails when a committed diagram drifts from its table.
+- AC-12: Later slice S4: a `state-machines` skill and a `tdd` addition for installed projects, with the exhaustive transition test pattern for Rust `proptest` and TypeScript `fast-check`.
+- AC-13: Later slice S5: `docs/eval-tasks.md` is re-run after the agent and skill edits, and the result is recorded in `docs/evals.md`.
 
 ## Architecture
 
-From `docs/plan/architecture.md`, with the owner's answers D-1 to D-7 of 20/12/2026 in its Decisions section. No app, so the walking skeleton is exempt. Five slices, each standing alone and ending with `bash tests/run-all.sh` passing:
-
-- S10 Shared PR check in CI: one stack-independent check script at `.github/scripts/check.sh` (D-1), run by `check.yml` under `pull_request_target` (D-2), moved from the existing autonomous checker and not rewritten.
-- S11 Irreversible-command denies: `Bash(...)` deny entries in the template, with a drift test against the unattended settings (D-6: plain push stays allowed).
-- S12 Review guide and code owners: `REVIEW.md` and `CODEOWNERS` (D-7), no review required.
-- S13 Cloud Stop hook: `cloud-check.sh` calls the same check, with a retry counter, and never reports success.
-- S14 Slim CLAUDE.md and upgrade reach: a rule ledger, the slimmed file, upgrade guidance (D-5) and a root upgrade proof.
-
-Thin-layer exceptions (AC-7): the check script, and the Stop hook's retry counter.
+Summary of `docs/plan/architecture.md`. One transition table per machine in `docs/machines/`. A Python engine over the standard-library `sqlite3`, behind `scripts/fsm/fsm.sh`, commits state and a hash-chained history row in one transaction. A committed JSONL export rebuilds the database. `progress.md` and a compact state are generated views, so the existing hooks keep working in S1. A linter checks the tables. S1 changes no `.claude/` hook; hooks move onto the engine in S2. Existing precedent: `capabilities/benchmark/hillclimb-state.sh` and `tests/hillclimb_state_test.sh`. Note: `progress-check.sh` says it deliberately checks no legal transitions, because Stop fires only at turn end; the engine checks each transition at the moment it is made.
 
 ## Security
 
-From `docs/plan/security.md`, reviewed with the owner on 20/12/2026. Identity is GitHub plus Claude with two-factor authentication on. An agent session may not merge, approve, force-push, push to `main` or change protected files. Four roles: owner, agent session, CI check, branch rules. Ten new STRIDE rows. Four residuals are accepted by the owner (the first pull request that adds `check.yml` is unchecked, deny rules can be dodged, the Stop hook is advisory, prefix matching on irreversible commands). The rows stay open (planned) until their tasks pass review.
+Summary of `docs/plan/security.md`. No sign-in. Roles: owner, developer agent, code and security reviewers, judge; the role is declared per call and the owner's typed yes stays the real guard. Six rows for the engine: five open (planned) and one accepted by you (engine availability, with a `rebuild` recovery). The rows turn mitigated when T2, T3, T4 and T5 tests pass. No new dependency.
 
 ## Cost
 
-| Item | Figure | Source |
-|---|---|---|
-| Model spend added by `check.sh`, `cloud-check.sh` or CI | none: they make no model calls | the design above |
-| Extra Claude turns from the Stop hook | at most 3 extra turns each time a cloud session tries to stop while the check is failing. Cost per turn is unknown | cap set in S13-T1. Turn cost: unknown |
-| GitHub Actions minutes for `check` | This repo is public (owner, 20/12/2026). GitHub billing docs say standard hosted runners are free for public repositories; S10-T1 quotes the page. Run time is unknown until the first run. Minutes for installed private projects depend on their plan: unknown | GitHub docs, "About billing for GitHub Actions" (to be quoted in S10-T1) |
-| Branch protection or rulesets | available for this public repo. Private installed projects need a paid plan (the owner is on Pro or Max per owner, 20/12/2026). Price unknown | GitHub docs, "About protected branches" (availability by plan), to be quoted in S10-T1 |
-| Claude Code cloud sessions | unchanged by this plan. Unknown | n/a |
+- Services and licences: none. SQLite and Python are already on the machine (SQLite 3.53.1 checked in this session).
+- Agent tokens and time to build S1: unknown. No source yet. The slice record will log it.
 
 ## CI and deployment
 
-- Not deployed.
-- This repo's CI: `.github/workflows/test.yml` is unchanged. It runs `harness_guard_test.sh` and `run-all.sh`, which pick up every new test. The `check` job reaches this repo only through the owner's root upgrade (`.github/workflows/check.yml` is copied from the template). The pull request that first adds it does not run it, because `pull_request_target` uses the base branch's workflow.
-- Installed projects: `check.yml` is stack-independent and sits beside the Rust-only `ci.yml`. The owner makes `check` a required status check (Merge gate steps).
-- This repo touches protected paths in most pull requests (`template/.claude/` matches `PROTECTED`), so its `check` job will often be red, and the owner merges with bypass after reading the FAIL line (D-3).
+CI: `.github/workflows/test.yml` runs `bash tests/run-all.sh`, so adding `fsm` to the list in `tests/run-all.sh` puts the new test in CI. The new test and edits to `tests/run-all.sh` may need a reasoned row in `docs/harness-changes.md`, and an entry in `tests/fixtures/gate-tests.txt` if it counts as a gate test; to confirm in T5. Deployment: not deployed.
 
 ## Slices and tasks
 
-The judge scores only the AC ids listed against a task of the slice. Each slice has a short name beside its id, and each task has a Name in the table. Ids stay the key.
+The judge scores only the AC ids listed against a task of the slice. A per-slice check (for example a real-app screenshot) needs a task that owns it.
 
-No app, so the walking skeleton is exempt. Slices: S10 Shared PR check in CI, S11 Irreversible-command denies, S12 Review guide and code owners, S13 Cloud Stop hook, S14 Slim CLAUDE.md and upgrade reach. Task ids start at S10 so none repeats an id in `progress.md`.
+Each slice has a short name beside its id (for example `S1 Walking skeleton`), and each task has a Name in the table. Ids stay the key.
+
+For a project with an app, S1 is the walking skeleton: the boot and one end-to-end flow, with VERIFY evidence. S1 is approved by the owner before S2 starts. A library with no app is exempt.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
-| S10-T1 | Native-feature spike | S10 Shared PR check in CI | AC-7 | `docs/spikes/s10-native-features.md`: each fact gets a doc URL and a quote, or "unknown". Covers `CLAUDE_CODE_REMOTE`; Stop hook exit 2, stderr, `systemMessage` and `stop_hook_active`; how deny rules merge between `--settings` and project settings; Bash deny prefix matching and compound commands; whether Claude Code's GitHub review reads `REVIEW.md`; whether agent and skill descriptions load natively; GitHub `pull_request_target` behaviour; branch-protection availability by plan; admin bypass. An unknown that blocks a later task goes to the owner before that task | 80 | n/a: research note, no logic |
-| S10-T2 | Check patterns home | S10 Shared PR check in CI | AC-1, AC-8 | Add `template/.github/scripts/check-patterns.sh` with `TEST_PATH_RE`, `PROTECTED` and the skip, marker and assert patterns, moved without change. Add `.github/scripts/`, `.github/CODEOWNERS` and `REVIEW.md` to `PROTECTED`, which is stricter (AC-8). `git-safe.sh` and the autonomous `check.sh` source the file. Update the arm B `_lib` copy list in `capabilities/benchmark` if it copies git-safe.sh | 120 | `PROTECTED` matches every listed path at the root and nested. It never matches `docs/**/*.md` other than `docs/plan/APPROVED` and `plan.md`. `TEST_PATH_RE` gives the same result as before for 500 generated paths |
-| S10-T3 | PR check script | S10 Shared PR check in CI | AC-1, AC-8 | `template/.github/scripts/check.sh`: the three check functions move out of `capabilities/autonomous/check.sh`, which sources them and keeps its own three. The CLI follows the contract above. New `tests/pr_check_test.sh` with fixture repos covers: deleted test, shortened test, added skip marker, changed protected file and changed `check.sh` all fail; a docs-only change passes; usage errors exit 2. `tests/autonomous_check_test.sh` is unchanged and still passes | 300 | Never panics: any argument list exits 0, 1 or 2. Generated docs-only diffs always pass. Any generated diff that touches a protected path always fails. Output lines are plain characters only |
-| S10-T4 | CI job and upgrade reach | S10 Shared PR check in CI | AC-1, AC-9 | `template/.github/workflows/check.yml` with job `check`, trigger `pull_request_target` (D-2), `permissions: contents: read`, pinned checkout SHA, `persist-credentials: false` and `fetch-depth: 0`. The checkout step takes the base commit only, with no `ref:` naming the PR. The PR head commit arrives as git objects through `git fetch --no-tags origin <head sha>` (an anonymous fetch is enough in a public repo; a private repo needs a read token in the fetch step only). It is never checked out into a working tree. The base copy of `check.sh` reads it with `--head <head sha>`. Nothing from the PR is checked out, sourced, installed or run. Add `.github/workflows/check.yml` to the replace set in `install.sh` and `install.ps1`. `ci_test.sh` checks the trigger, permissions, pin, credentials and job id. It also checks that no checkout step has a `ref:`, that no `run:` line names a path outside the base checkout, and that `secrets.` appears nowhere. A paired install check (bash and pwsh) covers "upgrade replaces an unedited check.yml and keeps an edited one" | 250 | The replace-set decision for any path is the same in both installers (parity property over the template file list) |
-| S10-T5 | Guard, gate list and merge-gate docs | S10 Shared PR check in CI | AC-1, AC-8 | Add `check-patterns.sh`, `check.sh` and `check.yml` to `HARNESS_PATHS`/`PER_TASK`. Add the `pr_check_test.sh` AC-1 checks to `gate-tests.txt`. Add rows to `docs/harness-changes.md`. Add a "Merge gate" section to `template/docs/security-checks.md`: name the required job `check`, give the GitHub UI steps for the branch rule, explain owner bypass for protected changes (D-3), and note that the first pull request that adds `check.yml` does not run it. A `ci_test` check keeps the docs job name equal to the job id | 150 | n/a: config and docs. The equality check is an example test |
-| S11-T1 | Deny list and drift test | S11 Irreversible-command denies | AC-3, AC-8 | Add `Bash(...)` denies to `template/.claude/settings.json`. Throwing away work: `git reset --hard`, `git checkout --`, `git restore`, `git clean -f`, `git stash drop`, `git stash clear`, `git branch -D`. Merging: `git merge`, `gh pr merge`. History rewrite: `git push --force`, `-f`, `--force-with-lease`, `--mirror`, `--delete` (plain push stays allowed per D-6). Publishing: `npm publish`, `cargo publish`, `gh release create`. Deploying: `wrangler deploy`, `wrangler publish`. Deleting data: `wrangler d1 delete`, `wrangler kv namespace delete`, `wrangler r2 bucket delete`, `gh repo delete`. The exact spellings are checked against the S10-T1 notes. Add each missing entry to `settings.unattended.json`. New check: every template `Bash(` deny is in the unattended deny list, and harness_guard still sees no shrink. `template/docs/bash-sandbox.md` says the rules are prefix matches and the sandbox is the real fence. Add rows and a gate line | 150 | Unattended deny is a superset of template `Bash(` deny, checked on the real files and on generated lists. The deny lists only grow from the Baseline |
-| S12-T1 | Review guide | S12 Review guide and code owners | AC-4, AC-7 | `template/REVIEW.md`, 25 lines or fewer. It says what failure means here, asks for a file and line as evidence, skips what CI already checks (names the jobs), and caps nits at five. `code-reviewer.md` gets one line telling it to apply `REVIEW.md` and drops any line that repeats it. `template_test` checks the four elements and the length. Add rows | 80 | n/a: prose. Example checks only |
-| S12-T2 | Code owners | S12 Review guide and code owners | AC-2, AC-4 | `template/.github/CODEOWNERS`, copy-if-missing, with a placeholder handle (`@your-github-handle`). The Merge gate steps tell the owner to replace it. This repo's own `.github/CODEOWNERS` is written in this task with `@bconolly` (D-7). The upgrade never overwrites it, because the file is copy-if-missing. It lists hooks, settings, agents, skills, workflows, `.github/scripts/`, `docs/plan/APPROVED`, the test folders, `REVIEW.md` and `CLAUDE.md`. Its header links to the Merge gate section and says no review is required. Drift test: every protected-path class and every test-path class has a CODEOWNERS line. Add rows | 120 | Every path that `PROTECTED` matches in the template file list is covered by some CODEOWNERS pattern (checked over the real file list) |
-| S13-T1 | Retry counter | S13 Cloud Stop hook | AC-5 | `next_tries` in `template/.claude/hooks/cloud-check.sh` (main guard so tests can source it). Counter store with a private folder, refusal of links, and atomic writes. `tests/cloud_check_test.sh` part 1 | 150 | A pass always resets to 0 with `pass`. A fail raises the count by 1. The verdict is `retry` while count is 3 or less, then `gave-up`. A fail never yields `pass`. Any input, including garbage, ends in a legal state. A linked counter folder is refused |
-| S13-T2 | Hook and wiring | S13 Cloud Stop hook | AC-5, AC-8 | The rest of `cloud-check.sh`: `CLAUDE_CODE_REMOTE` gate, base from `git merge-base HEAD origin/HEAD` (falling back to `origin/main` then `origin/master`), a call to `.github/scripts/check.sh`, and the exit codes and messages from the contract. Add a third `Stop` entry to `template/.claude/settings.json`. `template_test` checks that all three Stop hooks are wired. Add the hook to gate-tests and harness rows | 180 | Never prints a success message. Exit code is always 0 or 2. Stderr has plain characters only, at most 200 per line |
-| S13-T3 | Fresh-clone proof | S13 Cloud Stop hook | AC-5 | `tests/cloud_check_test.sh` part 2: `git clone` a fixture repo into a temp folder. Without the variable: exit 0 and no output. With it: exit 0 on a clean clone; exit 2 after a commit that weakens a test (per D-4), with the FAIL line shown; after the cap, exit 0 with "still failing". The existing `review-check.sh` and `progress-check.sh` hook tests still pass. The test prints the transcript, which is the proof | 200 | Same as S13-T1, run end to end through the clone |
-| S14-T1 | Upgrade spike | S14 Slim CLAUDE.md and upgrade reach | AC-6, AC-9 | `docs/spikes/s14-claude-md-upgrade.md`: run `install.sh --upgrade` and `install.ps1 -Upgrade` on a temp project whose base has a line the new template drops, and record exactly what each prints. If neither prints a note, stop and ask the owner before S14-T4 (D-5) | 40 | n/a: research note |
-| S14-T2 | Rule ledger | S14 Slim CLAUDE.md and upgrade reach | AC-6 | `docs/plan/claude-md-rules.md` lists every line of the current `template/CLAUDE.md` as kept (with why), moved (with the deny rule, hook or CI job that enforces it and its test name) or removed because Claude Code already shows it (agent and skill descriptions). The owner reviews the ledger before S14-T3 | 90 | n/a: record |
-| S14-T3 | Slimmed CLAUDE.md | S14 Slim CLAUDE.md and upgrade reach | AC-6, AC-8 | Rewrite `template/CLAUDE.md` from the ledger. Each kept rule carries its why. The Project section is unchanged. Retarget `template_test.sh:73,306,742` to where the knowledge now lives (agent and skill files) with the same number of checks, and lower `CLAUDE_MD_LIMIT` to the new size, which is stricter. Add a `template_test` check that every moved rule named in the ledger has its enforcing file present. Add rows | 150 | Every ledger "moved" row names an existing enforcing file and test (checked over the ledger) |
-| S14-T4 | Upgrade guidance and deferred note | S14 Slim CLAUDE.md and upgrade reach | AC-6, AC-9, AC-10 | `docs/installer.md` says which old lines the owner deletes by hand after upgrading, including in root `CLAUDE.md`, which Claude may not edit. A paired install check (bash and pwsh) covers "upgrade from the old base keeps owner lines and prints the note". Add an "Open questions (not findings)" section to `docs/plan/deferred.md` recording relayed owner answers through a Projects coordinator as not built and stating that only the owner's own message counts | 150 | The upgrade never removes an owner line (existing merge property, re-run on the slimmed template) |
-| S14-T5 | Root upgrade proof | S14 Slim CLAUDE.md and upgrade reach | AC-9 | `tests/root_upgrade_test.sh`: clone this repo's HEAD into a temp folder and run `install.sh --upgrade --no-commit` on it. Assert that `check.yml`, `.github/scripts/check.sh`, `check-patterns.sh`, `CODEOWNERS`, `REVIEW.md`, `cloud-check.sh` and the new deny entries are present, then run `tests/run-all.sh` in the clone. Add to `run-all.sh` and harness rows | 120 | n/a: one end-to-end example |
+| S1-T1 | Task table and linter | S1 | AC-2 | docs/machines/task.json, scripts/fsm/lint.py, tests/fsm_test.sh | 220 | lint passes a valid table; any single mutation (dropped target, duplicate event, unknown role, orphan state) fails lint |
+| S1-T2 | Engine core: transition, roles, argument checks | S1 | AC-1, AC-7, AC-9 | scripts/fsm/fsm.py, scripts/fsm/fsm.sh, tests/fsm_test.sh | 300 | seeded random event walks never leave the table's states; an illegal event leaves state and history unchanged; hostile strings are refused |
+| S1-T3 | Hash chain, export, verify, rebuild | S1 | AC-3, AC-4 | scripts/fsm/fsm.py, tests/fsm_test.sh | 250 | rebuild(export(history)) gives the same state; any single-row edit, removal or reorder fails verify |
+| S1-T4 | Generated views: progress rows and compact state | S1 | AC-5, AC-6 | scripts/fsm/fsm.py, tests/fsm_test.sh | 250 | the generated file is accepted by both Stop hooks; generating twice gives identical bytes |
+| S1-T5 | Import of existing rows, run-all wiring, docs | S1 | AC-8 | scripts/fsm/fsm.py, tests/run-all.sh, tests/fsm_test.sh, docs/harness-changes.md | 250 | import then generate reproduces every row's id, state and turn |
 
 ## Deferred acceptance criteria
 
-None. Every criterion has a task. Relayed owner answers through a Projects coordinator are recorded as an open question by S14-T4 (AC-10).
+- AC-10: slice S2, planned after the owner accepts S1.
+- AC-11: slice S3, planned after S2.
+- AC-12: slice S4, planned after S3.
+- AC-13: slice S5, planned after S4.
 
 ## Planning gate checklist
 
-- [x] Intent framed through the interview. Evidence: `docs/plan/intent.md`, confirmed by the owner on 20/12/2026
-- [ ] UX mocked up. Not done: there are no screens, and the owner chose to skip the mockups (`docs/plan/ux.md`)
-- [ ] Goals and acceptance criteria written from the mockups. Not from mockups: AC-1 to AC-10 come from the must-haves and success measures (`docs/plan/ux.md`), agreed by the owner on 20/12/2026
-- [x] Architecture uses DDD and vertical slices. Evidence: `docs/plan/architecture.md` "Domains and their language" and "Slices in build order"
-- [ ] SOLID principles applied. No evidence: `architecture.md` does not address SOLID by name. Its tiers and ports sections keep one script per scope, but that is not stated as a SOLID check
-- [x] ACID transactions wherever there is a data store. Evidence: no database; the one file store (the retry counter) is atomic in `architecture.md`, "Data stores and transaction boundaries"
-- [x] APIs separate the tiers, with logic in the right tier. Evidence: `architecture.md`, "Tiers and the APIs between them", with the `check.sh` and `cloud-check.sh` contracts
-- [x] Event driven where more than one domain is involved. Evidence: `architecture.md`, "Events": n/a, each flow stays in one domain
-- [x] Authentication answered, including social logins and MFA. Evidence: `security.md` Authentication, 20/12/2026 (GitHub and Claude identity only, two-factor authentication on)
-- [x] Authorisation and roles answered. Evidence: `security.md` Authorisation and Roles, confirmed by the owner on 20/12/2026
-- [x] NIST and OWASP guidance applied. Evidence: `security.md`, "Standards that apply"
-- [x] STRIDE table filled in for each trust boundary. Evidence: ten trustworthy-runs rows in `security.md`, reviewed with the owner on 20/12/2026; four residuals accepted, six open (planned)
-- [x] SBOM kept, and trusted libraries only. Evidence: `security.md`, "Software bill of materials and libraries"; no new dependency in this plan
-- [ ] CI security checks in place before PR acceptance. No evidence yet: `.github/workflows/test.yml` runs the tests and the comment ratchet, and `template/.github/workflows/ci.yml` runs the hidden-Unicode scan and gitleaks for Rust projects only. The new `check` job (S10-T4) is planned and does not exist yet
-- [x] Costs considered. Evidence: the Cost table above, each figure sourced or "unknown" with a reason
-- [x] CI planned and deployment assessed. Evidence: "CI and deployment" above
-- [x] Plan approved. Evidence: the owner's card click "Yes, approve the plan" on 20/12/2026, with the unticked items above left as recorded
+- [x] Intent framed through the interview: owner answered the scope, proof, speed, tables, store and first-slice questions on 20/12/2026; `intent.md`
+- [ ] UX mocked up
+- [x] Goals and acceptance criteria written from the mockups: AC-1 to AC-13 in `ux.md`, written after the terminal mockups
+- [ ] Architecture uses DDD and vertical slices
+- [ ] SOLID principles applied
+- [x] ACID transactions wherever there is a data store: AC-3: state and history row in one SQLite transaction; tested in S1-T3
+- [ ] APIs separate the tiers, with logic in the right tier
+- [ ] Event driven where more than one domain is involved
+- [x] Authentication answered, including social logins and MFA: `security.md`: none, local tool, owner confirmed 20/12/2026
+- [x] Authorisation and roles answered: `security.md`: authorisation and four roles, owner confirmed 20/12/2026
+- [x] NIST and OWASP guidance applied: `security.md`: A01, A03, A08, A09 and NIST SSDF PS.3 noted
+- [x] STRIDE table filled in for each trust boundary: `security.md`: six state machine rows, five open (planned), one accepted
+- [x] SBOM kept, and trusted libraries only: no new dependency; standard-library Python only (`security.md`)
+- [ ] CI security checks in place before PR acceptance
+- [ ] Costs considered
+- [ ] CI planned and deployment assessed
+- [x] Plan approved: owner said "Approved" in the session, 20/12/2026
