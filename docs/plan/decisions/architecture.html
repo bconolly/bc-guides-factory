@@ -31,7 +31,7 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
 {
   "title": "Trustworthy unattended runs: architecture decisions",
   "stage": "Architecture",
-  "subtitle": "No app, so the walking skeleton is exempt. Five slices, S10 to S14. Pick an option for each decision (the suggested one is marked), add a note if you like, then copy the answer into the chat.",
+  "subtitle": "No app, so the walking skeleton is exempt. Five slices, S10 to S14. The owner answered D-1 to D-7 on 20/12/2026; nothing is open.",
   "source": "Sources: docs/plan/architecture.md; capabilities/autonomous/check.sh; install.sh lines 91 and 292; run.sh line 149; template/.claude/settings.json; scripts/comment-ratchet.sh.",
   "diagram": {"layers": [
     {"name": "Sessions", "nodes": [{"text": "Local terminal"}, {"text": "Cloud session (CLAUDE_CODE_REMOTE)"}, {"text": "Unattended runner"}, {"text": "Projects thread (hooks: unknown)"}]},
@@ -40,37 +40,15 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
     {"name": "GitHub native layer", "nodes": [{"text": "check.yml, job check (S10)"}, {"text": "Required check + owner bypass"}, {"text": "CODEOWNERS (S12)"}]},
     {"name": "Instructions", "nodes": [{"text": "REVIEW.md (S12)"}, {"text": "Slimmed CLAUDE.md + rule ledger (S14)"}]}
   ]},
-  "decisions": [
-    {"id": "D-1", "question": "Where does the one check script live?", "options": [
-      {"key": "a", "label": ".github/scripts/check.sh", "for": "Already in the upgrade replace set (install.sh:292), next to the other CI scripts, so upgrades refresh it with no installer change.", "against": "AC-1 says scripts/check.sh, so its wording changes.", "suggested": true},
-      {"key": "b", "label": "scripts/check.sh", "for": "Matches the AC-1 wording.", "against": "Needs a new replace-set entry in both installers, and clashes with this repo's own scripts/ folder."}
-    ]},
-    {"id": "D-2", "question": "Which trigger runs the CI check?", "options": [
-      {"key": "a", "label": "pull_request_target (base copy judges)", "for": "The base branch's workflow and script judge the pull request, so a pull request cannot make itself green by editing the check. Read-only token, no secrets.", "against": "GitHub warns about this trigger. Reviewers must keep the rule that nothing from the pull request is run.", "suggested": true},
-      {"key": "b", "label": "pull_request", "for": "Simpler, and matches the existing ci_test rule for test.yml.", "against": "A pull request can edit check.sh or check.yml and pass."}
-    ]},
-    {"id": "D-3", "question": "How does a legitimate change to a protected file merge?", "options": [
-      {"key": "a", "label": "Owner merges with admin bypass", "for": "Native to GitHub, recorded by GitHub, and an agent cannot do it.", "against": "This repo touches template/.claude in most pull requests, so its check will often be red.", "suggested": true},
-      {"key": "b", "label": "Owner-applied label that the check honours", "for": "The check turns green.", "against": "More code, and an agent with gh access could set the label."}
-    ]},
-    {"id": "D-4", "question": "What does 'a broken test' mean for the cloud Stop hook (AC-5)?", "options": [
-      {"key": "a", "label": "Weakened test (deleted, shortened, skipped)", "for": "check.sh catches it without running code, so it is the same check as CI.", "against": "A test that fails without being weakened is left to the existing test jobs.", "suggested": true},
-      {"key": "b", "label": "Failing test (hook also runs the test command)", "for": "Catches failing tests inside the session.", "against": "No longer the same check as CI: the test command cannot run safely under pull_request_target."}
-    ]},
-    {"id": "D-5", "question": "Lines removed from CLAUDE.md: how do installed projects lose them on upgrade?", "options": [
-      {"key": "a", "label": "Owner deletes them by hand from a printed list", "for": "No installer change. The merge already never removes owner lines.", "against": "One manual step per project, including this repo's root CLAUDE.md. Depends on spike S14-T1.", "suggested": true},
-      {"key": "b", "label": "Installers drop unedited base lines the template removed", "for": "Automatic.", "against": "New merge logic in both install.sh and install.ps1, with parity tests."}
-    ]},
-    {"id": "D-6", "question": "git push in the template deny list", "options": [
-      {"key": "a", "label": "Deny only force, mirror and delete pushes", "for": "Cloud sessions need a plain push to deliver work.", "against": "A plain push to main is still possible if branch rules are not set.", "suggested": true},
-      {"key": "b", "label": "Deny every push", "for": "Same as the unattended run.", "against": "Breaks the cloud session route."}
-    ]},
-    {"id": "D-7", "question": "CODEOWNERS owner handle (please also note in the text box whether this repo is public or private, and your GitHub plan)", "options": [
-      {"key": "a", "label": "Placeholder that the owner replaces", "for": "No installer change. The steps sit in the Merge gate docs.", "against": "One manual edit per project.", "suggested": true},
-      {"key": "b", "label": "Installer fills it from the git remote", "for": "Automatic.", "against": "New code in both installers, and a remote may not be a GitHub handle."}
-    ]}
-  ],
+  "decisions": [],
   "decided": [
+    {"title": "D-1 Check script location", "text": "Owner, 20/12/2026: .github/scripts/check.sh, already in the upgrade replace set. AC-1 in ux.md updated to match."},
+    {"title": "D-2 CI trigger", "text": "Owner: pull_request_target (Recommended). Only the base commit is checked out. The PR head is fetched as git objects and read by the base check.sh. No pull request code is checked out or run."},
+    {"title": "D-3 Protected changes", "text": "Owner: You merge with admin bypass (Recommended)."},
+    {"title": "D-4 Broken test", "text": "Owner: A weakened test (Recommended). The Stop hook runs the same check as CI."},
+    {"title": "D-5 Removed CLAUDE.md lines", "text": "Owner: You delete them by hand (Recommended). Still depends on spike S14-T1."},
+    {"title": "D-6 git push", "text": "Owner: Deny force, mirror and delete pushes only (Recommended)."},
+    {"title": "D-7 CODEOWNERS handle", "text": "Owner: @bconolly in this repo. The template ships a placeholder. The repo is public and the owner is on Pro or Max."},
     {"title": "One check, two profiles", "text": "The three PR checks move from capabilities/autonomous/check.sh into the template check.sh. The runner sources them and keeps reviewed-head, nothing-merged and clean-tree for itself, so no logic is copied."},
     {"title": "Stack-independent CI job", "text": "The check goes in its own check.yml, not in ci.yml, because ci.yml is Rust-only and is offered for removal on other stacks."},
     {"title": "One deny list", "text": "The template settings.json Bash denies are the one list. settings.unattended.json must hold every entry, and a test fails on drift."},
