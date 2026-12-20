@@ -1,6 +1,6 @@
 # Code owners. This file asks for no review: no review is required to merge, and nothing here blocks a merge.
 # It marks the paths that decide what the agents may do, so the owner is told when one changes.
-# How the merge gate works: see the Merge gate section of the project docs.
+# How the merge gate works: see the Merge gate section of docs/security-checks.md.
 # Replace @your-github-handle with your own GitHub handle (or a team such as @org/team) on every line below.
 # The paths below are the ones the autonomous check treats as protected, and the test folders.
 .claude/                   @your-github-handle

@@ -96,7 +96,7 @@ owner_covers() {
 uncovered() {
   local co=$1 f=$2 line pat
   while IFS= read -r line; do
-    line=${line%%#*}; set -- $line; pat=${1:-}; [ -n "$pat" ] || continue
+    line=${line%%#*}; read -r pat _ <<<"$line"; [ -n "$pat" ] || continue
     owner_covers "$pat" "$f" && return 1
   done < "$co"
   return 0
@@ -125,6 +125,8 @@ check "the template CODEOWNERS handle is a placeholder the owner replaces" bash 
 check "this repo's CODEOWNERS names the owner and not the placeholder" bash -c 'grep -q "@bconolly" "$1" && ! grep -q "your-github-handle" "$1"' _ "$ROOT/.github/CODEOWNERS"
 check "both CODEOWNERS say no review is required" bash -c 'for f in "$@"; do grep -qi "no review is required" "$f" || exit 1; done' _ "$ROOT/template/.github/CODEOWNERS" "$ROOT/.github/CODEOWNERS"
 cut_owners() { grep -v "REVIEW.md" "$ROOT/template/.github/CODEOWNERS" > "$W/co-cut"; ! prop_codeowners_covers "$W/co-cut" "$W/template-files" >/dev/null; }
+from_tests_dir() { (cd "$ROOT/tests" && prop_codeowners_covers "$ROOT/template/.github/CODEOWNERS" "$W/template-files" >/dev/null); }
+check "the CODEOWNERS drift check passes from a directory holding files its globs would match" from_tests_dir
 check "the CODEOWNERS drift check fails when a protected class has no line" cut_owners
 
 echo "$pass passed, $fail failed"
