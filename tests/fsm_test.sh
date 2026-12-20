@@ -100,13 +100,13 @@ echo "property seed: $SEED (replay with FSM_SEED=$SEED)"
 check "property ($cases cases, seed $SEED): the shipped table lints clean and every single mutation fails" [ "$bad" = 0 ]
 
 
-FSM="${FSM_SH:-$ROOT/scripts/fsm/fsm.sh}"
+engine_copy() { mkdir -p "$1/scripts" "$1/docs"; cp -r "$ROOT/scripts/fsm" "$1/scripts/fsm"; cp "$ROOT/scripts/secret-patterns.txt" "$1/scripts/"; cp -r "$ROOT/docs/machines" "$1/docs/machines"; }
 export FSM_DB="$W/db/fsm.db"
 mkdir -p "$W/nogit"
 HR="$W/hrepo"
 hgit() { git -C "$HR" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
-rm -rf "$HR"; git init -q "$HR"; hgit commit -q --allow-empty -m one; hgit commit -q --allow-empty -m two
-H=$(hgit rev-parse HEAD); H2=$(hgit rev-parse HEAD~1)
+rm -rf "$HR"; git init -q "$HR"; engine_copy "$HR"; FSM="${FSM_SH:-$HR/scripts/fsm/fsm.sh}"; hgit commit -q --allow-empty -m one; hgit commit -q --allow-empty -m two
+BR0=$(hgit symbolic-ref --short HEAD); H=$(hgit rev-parse HEAD); H2=$(hgit rev-parse HEAD~1)
 advance() { hgit commit -q --allow-empty -m next; hgit rev-parse HEAD; }
 back() { hgit reset -q --hard "$H"; }
 cd "$HR" || exit 1
@@ -191,14 +191,31 @@ check "code_returned with a 40-hex value that names no commit is refused" refuse
 reviews Q1 PASS PASS >/dev/null
 check "the review events at the real HEAD are accepted and the item is reviewed" [ "$(state_of Q1)" = reviewed ]
 printf x > "$HR/code.txt"; hgit add code.txt; hgit commit -q -m "code change after review"
+C=$(hgit rev-parse HEAD)
 check "both_pass is refused when a later commit changed a file other than progress.md and deferred.md" refuses_with "head_changes_allowed" transition task Q1 both_pass --role developer --attr head=$H
 check "a refused both_pass leaves the item in reviewed" [ "$(state_of Q1)" = reviewed ]
 back
-mkdir -p "$HR/docs/plan"; printf p > "$HR/docs/plan/progress.md"; printf d > "$HR/docs/plan/deferred.md"; hgit add docs; hgit commit -q -m "progress only"
+mkdir -p "$HR/docs/plan"; printf p > "$HR/docs/plan/progress.md"; printf d > "$HR/docs/plan/deferred.md"; hgit add docs/plan; hgit commit -q -m "progress only"
+P=$(hgit rev-parse HEAD)
+hgit reset -q --hard "$C"; hgit replace "$C" "$P"
+check "a replace ref that swaps the code commit for a progress-only one does not make the head check pass" refuses_with "head_changes_allowed" transition task Q1 both_pass --role developer --attr head=$H
+hgit replace -d "$C"; hgit reset -q --hard "$H"
+hgit checkout -q --orphan alt; mkdir -p "$HR/docs/plan"; printf p > "$HR/docs/plan/progress.md"; hgit add docs/plan/progress.md; hgit commit -q -m "orphan with only progress.md"
+check "both_pass is refused when HEAD was rewritten so the reviewed head is not an ancestor, even if only progress.md differs" refuses_with "not an ancestor" transition task Q1 both_pass --role developer --attr head=$H
+hgit checkout -q -f "$BR0"; hgit branch -q -D alt; back
+mkdir -p "$HR/docs/plan"; ln -s deferred.md "$HR/docs/plan/progress.md"; printf d > "$HR/docs/plan/deferred.md"; hgit add docs/plan; hgit commit -q -m "progress.md as a symlink"
+check "both_pass is refused when a commit turns progress.md into a symlink" refuses_with "head_changes_allowed" transition task Q1 both_pass --role developer --attr head=$H
+hgit reset -q --hard "$P"
 check "both_pass is accepted when only progress.md and deferred.md changed after the head" accepts transition task Q1 both_pass --role developer --attr head=$H
 back
 task HX developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null; task HX reviewers_called --role developer >/dev/null
-check "a git failure refuses the move: outside a repository the head cannot be checked" bash -c 'cd "$1" && export GIT_CEILING_DIRECTORIES="$1/.." && ! "$2" transition task HX code_returned --role code-reviewer --attr code=PASS --attr head="$3" 2>"$1/err" && grep -q "^refused: git" "$1/err"' _ "$W/nogit" "$FSM" "$H"
+engine_copy "$W/nogit"
+check "a git failure refuses the move and writes nothing: the engine's own directory is not a repository" env W="$W" FSM="$W/nogit/scripts/fsm/fsm.sh" GIT_CEILING_DIRECTORIES="$W" bash -c "$(declare -f refuses refuses_with dump); refuses_with '^refused: git ' transition task HX code_returned --role code-reviewer --attr code=PASS --attr head=$H"
+DEC="$W/decoy"; git init -q "$DEC"; git -C "$DEC" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m decoy; DH=$(git -C "$DEC" rev-parse HEAD)
+check "the real repository's HEAD is checked when the engine runs from another repository with GIT_DIR and its kin set to it" bash -c 'cd "$1" && GIT_DIR="$1/.git" GIT_WORK_TREE="$1" GIT_INDEX_FILE="$1/.git/index" GIT_OBJECT_DIRECTORY="$1/.git/objects" GIT_CONFIG_COUNT=0 "$2" transition task HX code_returned --role code-reviewer --attr code=PASS --attr head="$3"' _ "$DEC" "$FSM" "$H"
+check "the decoy repository's HEAD is not accepted as the head" bash -c 'cd "$1" && GIT_DIR="$1/.git" GIT_WORK_TREE="$1" "$2" transition task HX security_returned --role security-reviewer --attr sec=PASS --attr head="$3" 2>&1 | grep -q head_is_current' _ "$DEC" "$FSM" "$DH"
+check "the build-slice skill's head check names the same paths as the engine" bash -c 'skill=$(grep -m1 "Head check, before any" "$1/.claude/skills/build-slice/SKILL.md" | sed "s/.*It must name only//; s/\. Otherwise.*//" | grep -o "\`[^\`]*\`" | tr -d "\`" | sort); eng=$(python3 -I -B -c "import importlib.util,sys; s=importlib.util.spec_from_file_location(\"f\",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(\"\n\".join(sorted(m.HEAD_CHECK_ALLOWED)))" "$1/scripts/fsm/fsm.py"); [ -n "$skill" ] && [ "$skill" = "$eng" ]' _ "$ROOT"
+check "git is run by one runner and one commit resolver, not copies" bash -c '[ "$(grep -c "^def _git" "$1")" = 1 ] && [ "$(grep -c "\"rev-parse\", \"--verify\"" "$1")" = 1 ]' _ "$ROOT/scripts/fsm/fsm.py"
 check "changes with the counted turn 1 returns the item to building" bash -c '"$@" | grep -q "^task T6: reviewed -> building (history #"' _ "$FSM" transition task T6 changes --role developer --attr turn=1
 
 BAD=("'; DROP TABLE history;--" '$(touch '"$W"'/PWNED)' '`touch '"$W"'/PWNED`' '../x' $'a\nb' $'a\x1bb' 'a b' 'a|b' 'a&b' 'a"b' 'a\b')
@@ -646,7 +663,7 @@ imp_rows() { fresh_empty; mk_progress "$1"; imp --in "$W/p.md" >"$W/out" 2>&1; }
 to_hooks() { "$FSM" progress --out "$PROJ/docs/plan/progress.md" >/dev/null; rm -f "$PROJ/docs/plan/.progress-seen"; }
 export -f rows_of fresh_empty mk_progress to_hooks imp; export FSM W H
 real_roundtrip() {
-  fresh_empty; imp >"$W/real.out" 2>&1 || return 1
+  fresh_empty; imp --in "$REAL_PROGRESS" >"$W/real.out" 2>&1 || return 1
   "$FSM" progress >"$W/real.md"; [ -n "$(rows_of "$REAL_PROGRESS")" ] && [ "$(rows_of "$REAL_PROGRESS")" = "$(rows_of "$W/real.md")" ]
 }
 FIXTURE="| D1 | done | 2 | base: $B, head: $B2, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f |
@@ -726,7 +743,7 @@ doc = m.load_table(m.PROGRESS_MACHINE); H = "a" * 40; Q = "owner says go"
 class FakeRepo(m.Repo):
     def __init__(self, head): self._head = head
     def head(self): return self._head
-    def paths_since(self, base): return []
+    def changes_since(self, base): return []
 def drive(conn, state, t):
     """Walk the imported row to the next build and give the turn the table would show after it."""
     def go(event, role, **given):
@@ -866,9 +883,9 @@ class Fake(m.Repo):
     def head(self):
         if self.fail: raise m.Refused("git could not answer")
         return self.h
-    def paths_since(self, base):
+    def changes_since(self, base):
         if self.fail: raise m.Refused("git could not answer")
-        return self.p
+        return [(p, "100644", "100644") for p in self.p]
 def ctx(repo, head): return {"repo": repo, "given": {} if head is None else {"head": head}}
 def refused(g, c):
     try: g(c)
@@ -882,7 +899,7 @@ pool = sorted(m.HEAD_CHECK_ALLOWED) + ["a.txt", "docs/plan/plan.md", "docs/plan/
 for _ in range(200):
     paths = [rng.choice(pool) for _ in range(rng.randint(0, 5))]
     want = all(p in ("docs/plan/progress.md", "docs/plan/deferred.md") for p in paths)
-    assert m.only_allowed_paths(paths) == want, paths
+    assert m.only_allowed_changes([(p, "100644", "100644") for p in paths]) == want, paths
     assert G["head_changes_allowed"](ctx(Fake(paths=paths), H)) == want, paths
     head = "".join(rng.choice("0123456789abcdef") for _ in range(40))
     assert G["head_is_current"](ctx(Fake(head=head), H)) == (head == H)

@@ -210,57 +210,86 @@ def load_table(machine):
 
 
 HEAD_CHECK_ALLOWED = frozenset({"docs/plan/progress.md", "docs/plan/deferred.md"})
-GIT_TIMEOUT = 20
+HEAD_CHECK_MODES = frozenset({"000000", "100644"})
+GIT_TIMEOUT = 30
+GIT_BASE = ["git", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "--no-optional-locks"]
+COMMIT_ID = re.compile(r"[0-9a-f]{40,64}")
+
+
+def _git(*args):
+    """The one place the engine runs git: an argument list and no shell, in the repository the tables belong to
+    (ROOT), never the process's directory. A repository can configure a program to run on diff or status
+    (external diff, fsmonitor), so those are switched off, and replace refs and grafts are ignored so a local
+    `git replace` cannot change what a commit holds. Every GIT_* variable is dropped, because GIT_DIR and its
+    kin would point git at another repository; only GIT_CEILING_DIRECTORIES is kept, since it can only narrow
+    the search."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k == "GIT_CEILING_DIRECTORIES"}
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    try:
+        return subprocess.run(GIT_BASE + ["-C", ROOT, *args], capture_output=True, timeout=GIT_TIMEOUT, env=env)
+    except (OSError, subprocess.SubprocessError):
+        raise Refused("git could not be run, so the head cannot be checked") from None
+
+
+def resolve_commit(ref):
+    """The full commit id `ref` names, or None when git does not know it as a commit."""
+    found = _git("rev-parse", "--verify", "--quiet", ref + "^{commit}")
+    commit = found.stdout.decode("ascii", "replace").strip()
+    return commit if found.returncode == 0 and COMMIT_ID.fullmatch(commit) else None
 
 
 class Repo:
     """The port to the repository: the only place the engine learns what HEAD is. Both methods raise Refused
-    when the answer cannot be had, so a guard never reads a failure as a pass."""
+    when the answer cannot be had, so a guard never reads a failure as a pass. Each answer is a snapshot taken
+    at the time of the move: HEAD can move afterwards, and the head check does not stop that."""
 
     def head(self):
         raise NotImplementedError
 
-    def paths_since(self, base):
-        """The paths that differ between base and HEAD; refuses unless base is a commit that HEAD descends from."""
+    def changes_since(self, base):
+        """The (path, old mode, new mode) of each path that differs between base and HEAD; refuses unless base
+        is a commit that HEAD descends from."""
         raise NotImplementedError
 
 
-def only_allowed_paths(paths):
+def only_allowed_changes(changes):
     """The build-slice skill's head check (SKILL.md, "Head check, before any done"): after the reviewed head only
-    HEAD_CHECK_ALLOWED may change."""
-    return all(p in HEAD_CHECK_ALLOWED for p in paths)
+    HEAD_CHECK_ALLOWED may change, and only as plain files, so a commit that turns one into a symlink or a
+    submodule does not pass."""
+    return all(p in HEAD_CHECK_ALLOWED and old in HEAD_CHECK_MODES and new in HEAD_CHECK_MODES
+               for p, old, new in changes)
 
 
 class GitRepo(Repo):
-    """Runs git with an argument list and no shell. A repository can configure a program to run on diff or status
-    (external diff, fsmonitor), so those are switched off for each call."""
-    BASE = ["git", "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "--no-optional-locks"]
-
-    def __init__(self, cwd=None):
-        self.cwd = cwd
-
-    def _git(self, *args, ok=(0,)):
-        try:
-            out = subprocess.run(self.BASE + list(args), cwd=self.cwd, capture_output=True, timeout=GIT_TIMEOUT)
-        except (OSError, subprocess.SubprocessError):
-            raise Refused("git could not be run, so the head cannot be checked") from None
-        if out.returncode not in ok:
-            raise Refused("git could not answer (exit %d), so the head cannot be checked" % out.returncode)
-        return out
+    """Reads HEAD and the changes since a base through _git."""
 
     def head(self):
-        text = self._git("rev-parse", "--verify", "--quiet", "HEAD^{commit}").stdout.decode("ascii", "replace").strip()
-        if not HEX40.fullmatch(text):
+        commit = resolve_commit("HEAD")
+        if commit is None:
             raise Refused("git gave no commit id for HEAD")
-        return text
+        return commit
 
-    def paths_since(self, base):
+    def changes_since(self, base):
         if not HEX40.fullmatch(base):
             raise Refused("head is not a commit id")
-        if self._git("merge-base", "--is-ancestor", base, "HEAD", ok=(0, 1)).returncode != 0:
+        ancestor = _git("merge-base", "--is-ancestor", base, "HEAD")
+        if ancestor.returncode == 1:
             raise Refused("head %s is not an ancestor of HEAD" % base[:12])
-        out = self._git("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", base, "HEAD", "--")
-        return [p.decode("utf-8", "replace") for p in out.stdout.split(b"\0") if p]
+        if ancestor.returncode != 0:
+            raise Refused("git could not answer (exit %d), so the head cannot be checked" % ancestor.returncode)
+        out = _git("diff", "--raw", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", base, "HEAD", "--")
+        if out.returncode != 0:
+            raise Refused("git could not answer (exit %d), so the head cannot be checked" % out.returncode)
+        parts = out.stdout.split(b"\0")
+        changes = []
+        for meta, path in zip(parts[0::2], parts[1::2]):
+            fields = meta.decode("ascii", "replace").lstrip(":").split()
+            if len(fields) != 5:
+                raise Refused("git gave a change line that cannot be read")
+            changes.append((path.decode("utf-8", "replace"), fields[0], fields[1]))
+        if len(parts) % 2 != 1 or parts[-1]:
+            raise Refused("git gave a change line that cannot be read")
+        return changes
 
 
 def _owner_quote(c):
@@ -272,7 +301,7 @@ GUARDS = {
     "head_is_40_hex": lambda c: "head" in c["given"],
     "head_is_current": lambda c: c["given"].get("head") is not None and c["given"]["head"] == c["repo"].head(),
     "head_changes_allowed": lambda c: c["given"].get("head") is not None
-        and only_allowed_paths(c["repo"].paths_since(c["given"]["head"])),
+        and only_allowed_changes(c["repo"].changes_since(c["given"]["head"])),
     "turn_is_4": lambda c: c["turn"] == 4,
     "turn_at_most_3": lambda c: c["turn"] <= 3,
     "turn_at_most_4_or_owner_quote": lambda c: c["turn"] <= 3 or (c["turn"] == 4 and _owner_quote(c)),
@@ -662,21 +691,13 @@ def compare_export(rows, text):
     raise Refused("verify failed: export differs from the database")
 
 
-def _git(*args):
-    try:
-        return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        raise Refused("git could not be run")
-
-
 def committed_export(ref):
     """The export as committed at `ref`, read with an argv list and no shell; a ref where the file does not
     exist is an empty history. That is safe only when the caller passes a trusted base from outside the change
     (for example the pull request's base commit in CI), never a ref the change can choose. The ref was already
     matched against GIT_REF, so it cannot start with a dash."""
-    found = _git("rev-parse", "--verify", "--quiet", ref + "^{commit}")
-    commit = found.stdout.decode("ascii", "replace").strip()
-    if found.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+    commit = resolve_commit(ref)
+    if commit is None:
         raise Refused("base %s is not a commit" % ref)
     listed = _git("ls-tree", "--name-only", commit, "--", EXPORT_REL)
     if listed.returncode != 0:
