@@ -11,9 +11,9 @@ In a git repo, after asking (Enter means yes), it commits only the new files it 
 commits as it takes to fit the 400 line limit (grouped by folder, packed by size), and checks the commits are still there afterwards.
 -Commit skips the question, -NoCommit skips the whole step. It never uses --no-verify.
 The installer also records a base in .claude/harness-base/ (a copy of the template CLAUDE.md and manifest.sha256, the sha256 of
-each template file it wrote under .claude/, .github/scripts/ and ci.yml). It is committed with the other files.
+each template file it wrote under .claude/, .github/scripts/, ci.yml and check.yml). It is committed with the other files.
 -Upgrade brings a set-up project up to the current template (the same as install.sh --upgrade). Run it in your own terminal, not
-inside Claude Code. Files under .claude/, .github/scripts/ and ci.yml: equal to the new template, unchanged; equal to the base,
+inside Claude Code. Files under .claude/, .github/scripts/, ci.yml and check.yml: equal to the new template, unchanged; equal to the base,
 so never edited, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest) and the template
 has moved since the base, kept, with the new version in <backup>/incoming/; removed by you, left out. Files new to the template
 are added, other template files (docs/ and so on) only when missing, and files that are not in the template are never touched.

@@ -98,7 +98,7 @@ ps_rule() {
 }
 ps_decides() {
   local rel="$2" kind val
-  case "$rel" in .claude/harness-base/*) return 1 ;; esac
+  [[ "$rel" == "$PS_BASE"/* ]] && return 1
   while read -r kind val; do
     case "$kind" in P) [[ "$rel" == "$val"* ]] && return 0 ;; E) [ "$rel" = "$val" ] && return 0 ;; esac
   done <<<"$1"
@@ -107,6 +107,7 @@ ps_decides() {
 sh_decides() { ( eval "$(grep -E '^(CI_REL|CHECK_REL)=' "$ROOT/install.sh" | sed 's/  #.*//')"; eval "$(grep -E '^in_replace_set\(\)' "$ROOT/install.sh")"; in_replace_set "$1" ); }
 replace_parity() {
   local rule rel n=0 bad=0
+  PS_BASE=$(grep -oP "^\\\$baseRel = '\K[^']+" "$ROOT/install.ps1"); [ -n "$PS_BASE" ] || return 1
   rule=$(ps_rule "$ROOT/install.ps1"); [ "$(grep -c '^E ' <<<"$rule")" -ge 2 ] && [ "$(grep -c '^P ' <<<"$rule")" -ge 2 ] || return 1
   while IFS= read -r rel; do
     n=$((n+1)); a=0; b=0

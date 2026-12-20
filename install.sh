@@ -11,7 +11,7 @@
 # commits as it takes to fit the 400 line limit (grouped by folder, packed by size), and checks the commits are still there afterwards.
 # --commit skips the question, --no-commit skips the whole step. It never uses --no-verify. A folder name starting with - needs --.
 # The installer also records a base in .claude/harness-base/ (a copy of the template CLAUDE.md and manifest.sha256, the
-# sha256 of each template file it wrote under .claude/, .github/scripts/ and ci.yml). It is committed with the other files.
+# sha256 of each template file it wrote under .claude/, .github/scripts/, ci.yml and check.yml). It is committed with the other files.
 # --upgrade brings a set-up project up to the current template. Run it in your own terminal, not inside Claude Code
 # (the plan gate refuses edits to .claude/). It uses the base to tell your edits from old template text. Files under
 # .claude/, .github/scripts/, .github/workflows/ci.yml and .github/workflows/check.yml: equal to the new template, unchanged; equal to the base, so you
