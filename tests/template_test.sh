@@ -785,4 +785,11 @@ check "REVIEW.md caps nits at five" has_all "$RV" 'at most five nits'
 check "REVIEW.md does not claim hosted review reads it" sh -c "! grep -qi 'hosted' $RV"
 check "code-reviewer.md applies REVIEW.md once" sh -c "[ \$(grep -c 'REVIEW.md' $CR) -eq 1 ]"
 check "code-reviewer.md does not repeat the CI skip line" sh -c "! grep -q 'Do not report formatting, lint or commit size' $CR"
+PI="$T/docs/parallel-items.md"
+check "parallel-items guide gives the layout, branch rule, id pattern and the item marker lines" has_all "$PI" 'docs/plan/items/<id>/' 'item/<id>' '^[A-Za-z0-9._-]+$' 'line 1' 'line 2' 'line 3' 'progress.md' 'deferred.md'
+check "parallel-items guide gives the root marker hash of the shared files and what stays shared" has_all "$PI" 'git hash-object docs/plan/intent.md docs/plan/architecture.md docs/plan/security.md' 'git hash-object --stdin' 'learnings.md'
+check "parallel-items guide says the gate fails closed and a project without items/ is unchanged" has_all "$PI" 'fails closed' 'detached HEAD' 'no `docs/plan/items/` folder' 'works as before'
+check "the template ships no docs/plan/items folder, because its presence switches the gate to per-item mode" test ! -e "$T/docs/plan/items"
+check "README and docs/plan-gate.md link to the one parallel-items guide instead of repeating it" sh -c "grep -qF 'template/docs/parallel-items.md' '$ROOT/README.md' && grep -qF 'template/docs/parallel-items.md' '$ROOT/docs/plan-gate.md' && ! grep -qF 'item/<id>' '$ROOT/README.md' && [ \$(grep -c 'item/<id>' '$ROOT/docs/plan-gate.md') -le 1 ]"
+check "docs/plan-gate.md states the per-item gate rules" has_all "$ROOT/docs/plan-gate.md" 'docs/plan/items/' 'fail closed' 'shared files' 'root marker'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

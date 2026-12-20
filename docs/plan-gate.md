@@ -6,6 +6,14 @@ Moved from the README.
 
 Before approval, the gate refuses edits to everything outside `docs/plan/`, including `docs/` files such as `docs/evals.md` and files the installer put elsewhere, such as `.github/scripts/check-commit-size.sh` or `rust-toolchain.toml`. That is intended. If one of them needs a change before the plan exists, make the change by hand outside Claude, or add it to the plan as a task and let the `developer` make it after approval. Do not work around the gate.
 
+## Parallel items
+
+With a `docs/plan/items/` folder the gate checks per item instead of the one plan. The layout, the branch rule `item/<id>` and the id pattern are in [template/docs/parallel-items.md](../template/docs/parallel-items.md), the one source. The gate rules:
+- A code edit is allowed only when the item's marker carries the branch's id on its own line and its `plan.md` hash matches, and the root marker still matches the shared files (intent, architecture and security), so a change to a shared file blocks every item until re-approval.
+- The gate must fail closed: a detached HEAD, git missing, any other branch name, or an id with `..`, an extra `/`, control characters or non-ASCII allows only `docs/plan/`, never the legacy marker.
+- The marker is copyable text, so the owner's typed yes remains the real guard against reusing another item's marker.
+- A project with no `docs/plan/items/` folder behaves exactly as described above.
+
 Limits, stated plainly:
 - A `Bash` command can still write files past the gate, including the marker. That is why the marker is written through a Bash command you approve. The gate runs on `Edit`, `Write`, `NotebookEdit` and `MultiEdit`. `NotebookEdit` was a real gap before (found in BC's dry run). `MultiEdit` is a legacy name in the docs, listed so an older version cannot bypass the gate. Any MCP server or new write tool must be added to the matcher by name, or it passes the gate. Tested with sample payloads only, not in a real session.
 - The hook sets `onFailure` to `block`, so if the script is missing or `bash` cannot start it, the edit is blocked instead of allowed. The hooks docs say this field needs Claude Code v2.1.295 or later. On an older version the gate fails open.
