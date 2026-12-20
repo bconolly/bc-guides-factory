@@ -15,6 +15,7 @@
 - `run` (later): resume point for unattended runs.
 
 ## Slices
+- P1 Parallel items (before S1): per-item plan folders and markers under `docs/plan/items/<id>/`, gate resolves the item from branch `item/<id>`, skills use the item's paths. S1 then writes `progress.md` for the current item. Detail: `parallel-items-proposal.md`.
 - S1 Task lifecycle: engine, task table, linter, property tests, progress.md view, one-off migration of existing rows.
 - S2 Approval and slice machines, hooks moved onto the engine.
 - S3 Diagram generation and CI drift check.
