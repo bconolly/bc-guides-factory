@@ -125,7 +125,8 @@ gate_named() {
   awk -F'\t' '!/^#/ && NF && $1 == f { found = 1 } END { exit !found }' f="$f" "$@"
 }
 
-machine_table() { [[ $1 == docs/machines/*.json && $1 != docs/machines/*/* ]]; }
+MACHINE_RE='^docs/machines/[^/]+\.json$'
+machine_table() { [[ $1 =~ $MACHINE_RE ]]; }
 
 per_task_path() { local p; machine_table "$1" && return 0; for p in "${PER_TASK[@]}"; do [ "$p" = "$1" ] && return 0; done; return 1; }
 
@@ -140,22 +141,21 @@ tasks_unrecorded() {
   local root=$1 base=$2 changes=$3 c f; shift 3
   { git -C "$root" log --cc --format='C %H' --name-only "$base..HEAD" -- tests "${PER_TASK[@]}" docs/machines
     echo 'C HEAD'; git -C "$root" diff --name-only HEAD -- tests "${PER_TASK[@]}" docs/machines; } \
-    | awk -v paths="$(printf '%s\n' "${PER_TASK[@]}")" 'BEGIN { n = split(paths, a, "\n"); for (i = 1; i <= n; i++) per[a[i]] = 1 }
-        $1 == "C" { c = $2; next } $0 in per || $0 ~ /^docs\/machines\/[^\/]*\.json$/ { print c "\t" $0 } /^tests\/[^\/]*_test\.sh$/ { sub(/^tests\//, ""); print c "\t" $0 }' \
+    | awk -v re="$MACHINE_RE" -v paths="$(printf '%s\n' "${PER_TASK[@]}")" 'BEGIN { n = split(paths, a, "\n"); for (i = 1; i <= n; i++) per[a[i]] = 1 }
+        $1 == "C" { c = $2; next } $0 in per || $0 ~ re { print c "\t" $0 } /^tests\/[^\/]*_test\.sh$/ { sub(/^tests\//, ""); print c "\t" $0 }' \
     | while IFS=$'\t' read -r c f; do change_unrecorded "$root" "$changes" "$c" "$f" "$@"; done | sort -u
 }
 
 owner_only_loosened() {
-  python3 -I - "$ROOT/scripts/fsm" "$1" "$2" <<'PY'
-import os, sys
-sys.path.insert(0, sys.argv[1])
-from lint import read_table
+  python3 -I - "$1" "$2" <<'PY'
+import json, os, sys
 def roles_by_event(path):
-    return {(e["from"], e["event"]): (e["roles"], e["owner_only"]) for e in read_table(path)["events"]}
+    with open(path) as fh:
+        return {(e["from"], e["event"]): (e["roles"], e["owner_only"]) for e in json.load(fh)["events"]}
 try:
-    first = roles_by_event(sys.argv[2])
-    cur = roles_by_event(sys.argv[3]) if os.path.exists(sys.argv[3]) else {}
-except (ValueError, KeyError, TypeError) as exc:
+    first = roles_by_event(sys.argv[1])
+    cur = roles_by_event(sys.argv[2]) if os.path.exists(sys.argv[2]) else {}
+except (OSError, ValueError, KeyError, TypeError) as exc:
     print("unreadable table: %s" % exc, file=sys.stderr)
     sys.exit(1)
 for key in sorted(first):
@@ -165,13 +165,18 @@ PY
 }
 
 machines_loosened() {
-  local root=$1 changes=$2 f first loose
-  { git -C "$root" ls-files -- docs/machines; git -C "$root" ls-files --others --exclude-standard -- docs/machines; } | sort -u \
+  local root=$1 changes=$2 f first loose ev uncovered
+  { git -C "$root" ls-files -- docs/machines; git -C "$root" ls-files --others --exclude-standard -- docs/machines
+    git -C "$root" log --no-renames --diff-filter=A --format= --name-only -- docs/machines; } | sort -u \
     | while IFS= read -r f; do
         machine_table "$f" && first=$(first_blob "$root" "$f") || continue
         printf '%s\n' "$first" > "$TMP/first-table.json"
         loose=$(owner_only_loosened "$TMP/first-table.json" "$root/$f" 2>/dev/null) || { printf '%s\tunreadable\n' "$f"; continue; }
-        [ -z "$loose" ] || row_has "$changes" "$f" 'changed|removed' || printf '%s\t%s\n' "$f" "$(printf '%s' "$loose" | tr '\n' ',')"
+        uncovered=''
+        while IFS= read -r ev; do
+          [ -z "$ev" ] || row_has "$changes" "$f: $ev" 'changed|removed' || uncovered="$uncovered${uncovered:+,}$ev"
+        done <<<"$loose"
+        [ -z "$uncovered" ] || printf '%s\t%s\n' "$f" "$uncovered"
       done
 }
 
@@ -489,8 +494,15 @@ cp "$TMP/m-drop.json" "$MR/docs/machines/m.json"
 check "machines_loosened reports a dropped owner-only event with no row" test "$(machines_loosened "$MR" "$TMP/mc.md")" = "$(printf 'docs/machines/m.json\ta e2')"
 printf '| 1/1 | S | T | docs/machines/m.json | changed |  | AC-10.5 |\n' >> "$TMP/mc.md"
 check "machines_loosened still reports it when the row has no reason" test -n "$(machines_loosened "$MR" "$TMP/mc.md")"
-printf '| 1/1 | S | T | docs/machines/m.json | changed | e2 moved to the slice table | AC-10.5 |\n' >> "$TMP/mc.md"
-check "machines_loosened accepts it once a reasoned row exists" test -z "$(machines_loosened "$MR" "$TMP/mc.md")"
+printf '| 1/1 | S | T | docs/machines/m.json | changed | whole-table row | AC-10.5 |\n' >> "$TMP/mc.md"
+check "machines_loosened is not satisfied by a row that names the table but not the event" test -n "$(machines_loosened "$MR" "$TMP/mc.md")"
+mj "$R3" > "$TMP/m-drop-all.json"; cp "$TMP/m-drop-all.json" "$MR/docs/machines/m.json"
+check "machines_loosened lists every uncovered loosened event of one table in one line" test "$(machines_loosened "$MR" "$TMP/mc.md")" = "$(printf 'docs/machines/m.json\ta e1,a e2')"
+cp "$TMP/m-drop.json" "$MR/docs/machines/m.json"
+printf '| 1/1 | S | T | docs/machines/m.json: a e1 | changed | e1 reworded | AC-10.5 |\n' >> "$TMP/mc.md"
+check "machines_loosened is not satisfied by a reasoned row for another event of the table" test "$(machines_loosened "$MR" "$TMP/mc.md")" = "$(printf 'docs/machines/m.json\ta e2')"
+printf '| 1/1 | S | T | docs/machines/m.json: a e2 | changed | e2 moved to the slice table | AC-10.5 |\n' >> "$TMP/mc.md"
+check "machines_loosened accepts it once a reasoned row names the event" test -z "$(machines_loosened "$MR" "$TMP/mc.md")"
 printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n' > "$TMP/mc.md"
 cp "$TMP/m-open.json" "$MR/docs/machines/m.json"
 check "machines_loosened reports an owner-only event opened to another role" test "$(machines_loosened "$MR" "$TMP/mc.md")" = "$(printf 'docs/machines/m.json\ta e2')"
@@ -502,6 +514,10 @@ git -C "$MR" commit -qam "later change"; cp "$TMP/m-drop.json" "$MR/docs/machine
 check "machines_loosened compares with the first committed version, not the latest" test -n "$(machines_loosened "$MR" "$TMP/mc.md")"
 rm "$MR/docs/machines/m.json"
 check "machines_loosened reports a table that was deleted" test -n "$(machines_loosened "$MR" "$TMP/mc.md")"
+git -C "$MR" commit -qam "delete the table"
+check "machines_loosened still reports a table whose deletion is committed" test -n "$(machines_loosened "$MR" "$TMP/mc.md")"
+MV="$TMP/mv"; mkmachine_repo "$MV" "$TMP/m0.json"; git -C "$MV" mv docs/machines/m.json docs/machines/n.json; git -C "$MV" commit -qm "rename the table"
+check "machines_loosened reports a table whose rename is committed (the old path is gone)" test -n "$(machines_loosened "$MV" "$TMP/mc.md")"
 printf 'not json' > "$MR/docs/machines/m.json"
 check "machines_loosened reports a table that cannot be read" test "$(machines_loosened "$MR" "$TMP/mc.md")" = "$(printf 'docs/machines/m.json\tunreadable')"
 
@@ -518,9 +534,10 @@ check "tasks_unrecorded ignores a file under docs/machines that is not a table" 
 check "the real tables keep every owner-only event of their first version, or have a reasoned row" test -z "$(machines_loosened "$ROOT" "$CHANGES")"
 
 gen_table() {
-  local n=$1 owners=() i
+  local n=$1 owners=() i fr ev off=$((RANDOM % 3)) from=(a b c)
   for ((i = 0; i < n; i++)); do
-    if [ $((RANDOM % 2)) -eq 0 ]; then owners+=("$(printf "$EVO" "e$i")"); else owners+=("$(printf "$EVR" "e$i")"); fi
+    fr=${from[$(((i + off) % 3))]}; ev="e$((i / 3))"
+    if [ $((RANDOM % 2)) -eq 0 ]; then owners+=("$(printf "$EVO" "$ev" | jq -c --arg f "$fr" '.from = $f')"); else owners+=("$(printf "$EVR" "$ev" | jq -c --arg f "$fr" '.from = $f')"); fi
   done
   mj "$(IFS=,; echo "${owners[*]}")"
 }
@@ -529,7 +546,7 @@ prop_tables() {
   RANDOM=$SEED
   for i in $(seq 1 100); do
     n=$((RANDOM % 6 + 2))
-    t0=$(gen_table "$n"); t0=$(jq '.events[0] = {from:"a",event:"e0",to:"b",roles:["owner"],owner_only:true,guards:[]}' <<<"$t0")
+    t0=$(gen_table "$n"); t0=$(jq '.events[0] = {from:"a",event:"first",to:"b",roles:["owner"],owner_only:true,guards:[]}' <<<"$t0")
     printf '%s\n' "$t0" > "$TMP/pt0.json"
     k=$(jq -r '[.events | to_entries[] | select(.value.owner_only) | .key] | .[length - 1 - (('"$RANDOM"') % length)]' <<<"$t0")
     jq "del(.events[$k])" <<<"$t0" > "$TMP/pt1.json"
