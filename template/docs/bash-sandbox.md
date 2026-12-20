@@ -28,3 +28,9 @@ Ask Claude to run `bash .github/scripts/check-sandbox.sh`. It checks that writes
 - Tools that ignore the proxy variables cannot reach the network from the sandbox, and only TCP leaves it.
 - Add hosts your project needs (for example `api.cloudflare.com` for wrangler) to `sandbox.network.allowedDomains`. The agent cannot edit `.claude/settings.json`; you do.
 - Tested on Linux with sandbox-runtime, the engine Claude Code's sandbox is built on: cargo fetch, npm install, the Rust dist server, a GitHub release download and a GitHub clone all work through the allowlist, and an unlisted host is refused. Not yet tested on macOS or WSL2.
+
+## Irreversible-command denies
+
+`permissions.deny` holds `Bash(...)` rules for commands that cannot be taken back: discarding work (`git reset --hard`, `git checkout --`, `git restore`, `git clean -f`, `git stash drop` and `clear`, `git branch -D`), merging (`git merge`, `gh pr merge`), rewriting history (`git push` with `--force`, `-f`, `--force-with-lease`, `--mirror`, `--delete` or `-d`, or a `+` refspec), publishing (`npm publish`, `cargo publish`, `gh release create`), deploying (`wrangler deploy` and `publish`) and deleting data (`wrangler d1 delete`, `wrangler kv namespace delete`, `wrangler r2 bucket delete`, `gh repo delete`). A plain `git push` stays allowed.
+
+These rules are prefix matches on the command text, so they can be dodged. They miss `/bin/rm`-style full paths, `bash -c '...'`, `git -C . push`, `git -c key=value push`, runners such as `npx`, flags split across a command (`git clean -d -f`), a colon refspec that deletes a branch (`git push origin :main`) and any tool not listed. They stop the usual spelling, not a determined or injected agent. The sandbox above is the real fence: it limits where a command can write and which hosts it can reach, whatever the command is called. Keep your credentials for publishing and deploying out of the sandbox.
