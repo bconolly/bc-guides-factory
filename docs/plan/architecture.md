@@ -21,6 +21,14 @@
 - S4 Template skill and `tdd` update.
 - S5 `eval-set` re-run.
 
+## How to run it
+
+n/a
+
+## Where the proof lands
+
+The engine is a command-line library with no app, so there is no boot command and no screenshot. Proof for each task lands in the test output named in the Proof column of `docs/plan/plan.md` (mainly `bash tests/fsm_test.sh`, `bash tests/hooks_test.sh` and `bash tests/harness_guard_test.sh`), and for a slice in `bash tests/run-all.sh`. S2 tasks and reasoning: `docs/plan/plan.md` and `docs/plan/s2-draft.md`.
+
 ## Open items
 - Read `progress-check.sh`, `review-check.sh` and `tests/hillclimb_state_test.sh` before fixing S1 tasks.
 - Check whether `hypothesis` is acceptable for Python property tests (dependency rule). Not checked.
