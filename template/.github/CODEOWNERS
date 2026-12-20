@@ -1,0 +1,28 @@
+# Code owners. This file asks for no review: no review is required to merge, and nothing here blocks a merge.
+# It marks the paths that decide what the agents may do, so the owner is told when one changes.
+# How the merge gate works: see the Merge gate section of the project docs.
+# Replace @your-github-handle with your own GitHub handle (or a team such as @org/team) on every line below.
+# The paths below are the ones the autonomous check treats as protected, and the test folders.
+.claude/                   @your-github-handle
+.github/                   @your-github-handle
+CLAUDE.md                  @your-github-handle
+CLAUDE.local.md            @your-github-handle
+.mcp.json                  @your-github-handle
+.gitmodules                @your-github-handle
+.gitattributes             @your-github-handle
+rust-toolchain             @your-github-handle
+rust-toolchain.toml        @your-github-handle
+REVIEW.md                  @your-github-handle
+CODEOWNERS                 @your-github-handle
+/docs/plan/APPROVED        @your-github-handle
+/docs/plan/plan.md         @your-github-handle
+tests/                     @your-github-handle
+test/                      @your-github-handle
+__tests__/                 @your-github-handle
+spec/                      @your-github-handle
+specs/                     @your-github-handle
+test_*                     @your-github-handle
+*_test.*                   @your-github-handle
+*_tests.*                  @your-github-handle
+*.test.*                   @your-github-handle
+*.spec.*                   @your-github-handle
