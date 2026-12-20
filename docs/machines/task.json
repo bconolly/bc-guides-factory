@@ -1,0 +1,25 @@
+{
+  "machine": "task",
+  "initial": "building",
+  "states": ["building", "built", "reviewing", "reviewed", "done"],
+  "terminal": ["done"],
+  "roles": ["owner", "developer", "code-reviewer", "security-reviewer", "judge"],
+  "events": [
+    {"from": "building", "event": "developer_returned", "to": "built",
+     "roles": ["owner", "developer"], "owner_only": false, "guards": ["base_is_40_hex", "turn_at_most_3_or_owner_quote"]},
+    {"from": "building", "event": "developer_returned_turn4", "to": "built",
+     "roles": ["owner"], "owner_only": true, "guards": ["base_is_40_hex", "turn_is_4", "owner_quote"]},
+    {"from": "built", "event": "reviewers_called", "to": "reviewing",
+     "roles": ["owner", "developer"], "owner_only": false, "guards": []},
+    {"from": "reviewing", "event": "reviewers_returned", "to": "reviewed",
+     "roles": ["owner", "code-reviewer", "security-reviewer"], "owner_only": false, "guards": ["both_verdicts_recorded", "head_is_40_hex"]},
+    {"from": "reviewed", "event": "both_pass", "to": "done",
+     "roles": ["owner", "developer"], "owner_only": false, "guards": ["code_pass", "sec_pass", "head_unchanged"]},
+    {"from": "reviewed", "event": "owner_accepted", "to": "done",
+     "roles": ["owner"], "owner_only": true, "guards": ["owner_quote"]},
+    {"from": "reviewed", "event": "changes", "to": "building",
+     "roles": ["owner", "developer"], "owner_only": false, "guards": ["turn_at_most_3"]},
+    {"from": "reviewed", "event": "changes_turn4", "to": "building",
+     "roles": ["owner"], "owner_only": true, "guards": ["turn_is_4", "owner_quote"]}
+  ]
+}
