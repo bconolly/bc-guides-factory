@@ -82,4 +82,4 @@ For a project with an app, S1 is the walking skeleton: the boot and one end-to-e
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [ ] Plan approved
+- [x] Plan approved: owner said "Approved" in the session, 20/12/2026
