@@ -15,7 +15,7 @@ Schema (strict: unknown keys, wrong types and duplicate JSON keys are all proble
     event       name, unique per `from` state (two transitions for one state and event are ambiguous)
     roles       non-empty list of role names that may fire it; "owner" must always be present,
                 because the owner may fire every transition
-    owner_only  boolean; true means roles is exactly ["owner"], so a guard test can compare
+    owner_only  boolean; true exactly when roles is ["owner"], so a guard test can compare
                 the owner-only set with a baseline commit
     guards      list of plain guard names; the engine implements them, the table never runs code
 
@@ -27,8 +27,8 @@ import json
 import re
 import sys
 
-NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
-IDENT = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
+NAME = re.compile(r"[a-z][a-z0-9-]{0,39}")
+IDENT = re.compile(r"[a-z][a-z0-9_]{0,59}")
 MAX_BYTES = 1_000_000
 TOP_KEYS = {"machine", "initial", "states", "terminal", "roles", "events"}
 EVENT_KEYS = {"from", "event", "to", "roles", "owner_only", "guards"}
@@ -44,7 +44,7 @@ def _pairs(pairs):
 
 
 def _name_list(value, label, pattern, problems):
-    if not isinstance(value, list) or not all(isinstance(v, str) and pattern.match(v) for v in value):
+    if not isinstance(value, list) or not all(isinstance(v, str) and pattern.fullmatch(v) for v in value):
         problems.append("%s must be a list of valid names" % label)
         return []
     if len(set(value)) != len(value):
@@ -67,7 +67,7 @@ def _check_event(i, ev, states, roles, problems):
         if ev[key] not in states:
             problems.append("%s: unknown state %r in %s" % (where, ev[key], key))
             ok = False
-    if not (isinstance(ev["event"], str) and IDENT.match(ev["event"])):
+    if not (isinstance(ev["event"], str) and IDENT.fullmatch(ev["event"])):
         problems.append("%s: event must be a valid name" % where)
         ok = False
     ev_roles = ev["roles"]
@@ -82,10 +82,10 @@ def _check_event(i, ev, states, roles, problems):
         problems.append("%s: roles must include owner" % where)
     if not isinstance(ev["owner_only"], bool):
         problems.append("%s: owner_only must be true or false" % where)
-    elif ev["owner_only"] and ev_roles != ["owner"]:
-        problems.append("%s: owner_only needs roles to be exactly [\"owner\"]" % where)
+    elif ev["owner_only"] != (ev_roles == ["owner"]):
+        problems.append("%s: owner_only must be true exactly when roles is [\"owner\"]" % where)
     guards = ev["guards"]
-    if not isinstance(guards, list) or not all(isinstance(g, str) and IDENT.match(g) for g in guards):
+    if not isinstance(guards, list) or not all(isinstance(g, str) and IDENT.fullmatch(g) for g in guards):
         problems.append("%s: guards must be a list of plain names" % where)
     return ok
 
@@ -109,7 +109,7 @@ def lint(doc):
     if keys != TOP_KEYS:
         return ["top level: missing keys %s, unexpected keys %s"
                 % (sorted(TOP_KEYS - keys), sorted(keys - TOP_KEYS))]
-    if not (isinstance(doc["machine"], str) and NAME.match(doc["machine"])):
+    if not (isinstance(doc["machine"], str) and NAME.fullmatch(doc["machine"])):
         problems.append("machine must be a valid name")
     states = _name_list(doc["states"], "states", NAME, problems)
     roles = _name_list(doc["roles"], "roles", NAME, problems)
@@ -153,7 +153,7 @@ def main(argv):
         if len(raw) > MAX_BYTES:
             raise ValueError("file larger than %d bytes" % MAX_BYTES)
         doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print("error: cannot read table: %s" % exc)
         return 1
     problems = lint(doc)
