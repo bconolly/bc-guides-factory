@@ -87,6 +87,7 @@ IMPORT_ATTRS = {"base", "turn", "head", "code", "sec", "quote", "accepted"}
 ATTR_WRITERS = {"code": {"code-reviewer", "owner"}, "sec": {"security-reviewer", "owner"}, "quote": {"owner"}}
 CLEARS_VERDICTS = {"reviewers_called", "changes", "changes_turn4"}
 VERDICT_KEYS = ("code", "sec", "code_head", "sec_head")
+DROPS_QUOTE = {"plan_changed"}
 REVIEWER_HEAD = {"code_returned": "code_head", "security_returned": "sec_head"}
 MISSING_DB = "database is missing; run fsm.sh init (new project) or fsm.sh rebuild"
 EMPTY_DB = "database file is empty; new project: fsm.sh init; otherwise remove it and run fsm.sh rebuild"
@@ -516,6 +517,8 @@ def transition(conn, doc, item, event, role, note, given, repo):
         _check_given(ev, role, given, turn)
         if event in CLEARS_VERDICTS:
             stored = {k: v for k, v in stored.items() if k not in VERDICT_KEYS}
+        if event in DROPS_QUOTE:
+            stored.pop("quote", None)
         merged = dict(stored, **{k: v for k, v in given.items() if k != "turn"})
         if event in REVIEWER_HEAD:
             if "head" in given:

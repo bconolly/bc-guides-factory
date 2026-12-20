@@ -920,7 +920,7 @@ check "plan_changed with the approved hash changes nothing" refuses_with "guard 
 check "plan_changed without a hash is refused" refuses transition plan-approval P1 plan_changed --role developer
 check "a developer cannot withdraw" refuses_with "may not fire" transition plan-approval P1 withdraw --role developer --attr quote=no --attr plan_hash=$PH1
 check "plan_changed with a new hash makes the plan stale" accepts transition plan-approval P1 plan_changed --role developer --attr plan_hash=$PH2
-check "a stale plan cannot be withdrawn without the owner" refuses transition plan-approval P1 withdraw --role developer --attr quote=no --attr plan_hash=$PH2
+check "a stale plan cannot be withdrawn without the owner" refuses_with "may not fire" transition plan-approval P1 withdraw --role developer --attr quote=no --attr plan_hash=$PH2
 check "the owner approves a stale plan again" accepts transition plan-approval P1 approve --role owner --attr quote="yes again" --attr plan_hash=$PH2
 check "the owner withdraws an approved plan" accepts transition plan-approval P1 withdraw --role owner --attr quote="no, withdrawn" --attr plan_hash=$PH2
 check "state lists the open plan-approval items without a turn" bash -c '"$1" state plan-approval | grep -qx "P1 draft" && "$1" state plan-approval | grep -qx "P2 draft"' _ "$FSM"
@@ -932,6 +932,22 @@ check "show works on a draft item with no attrs" bash -c '[ "$("$1" show plan-ap
 check "show of an unregistered item is refused" refuses_with "not registered" show plan-approval NOPE
 check "show of an unknown machine is refused" refuses_with "unknown machine" show nope P1
 check "show needs a machine and an id and takes no flags" bash -c '! "$1" show plan-approval >/dev/null 2>&1 && ! "$1" show plan-approval P1 --role owner >/dev/null 2>&1' _ "$FSM"
+check "show refuses a database whose stored attrs carry an extra key and prints nothing of it" bash -c 'mkdir -m 700 "$1/tcopy" && cp -p "$2" "$1/tcopy/fsm.db" && python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"update state set attrs = json_set(attrs, \\\"\$.token\\\", \\\"SECRET\\\") where item = \\\"P1\\\"\"); c.commit()" "$1/tcopy/fsm.db" && ! FSM_DB="$1/tcopy/fsm.db" "$3" show plan-approval P1 >"$1/o" 2>&1 && grep -q "verify failed" "$1/o" && ! grep -q "SECRET\|token" "$1/o"' _ "$W" "$FSM_DB" "$FSM"
+check "show prints neither an unknown attr key nor a known key with a bad value" python3 -I -B -c '
+import importlib.util, io, json, sys, contextlib
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+bad = json.dumps({"token": "SECRET", "plan_hash": "abc", "quote": "yes"})
+m._checked_history = lambda: ([], {("plan-approval", "P1"): ("approved", bad, 1)})
+out = m.cmd_show({"machine": "plan-approval", "item": "P1"})
+assert "SECRET" not in out and "token" not in out and "abc" not in out and "plan_hash" not in out, out
+assert "quote=yes" in out, out
+' "$ROOT/scripts/fsm/fsm.py"
+"$FSM" add plan-approval P3 >/dev/null
+pa P3 approve --role owner --attr quote="yes" --attr plan_hash=$PH1 >/dev/null
+pa P3 plan_changed --role developer --attr plan_hash=$PH2 >/dev/null
+check "plan_changed drops the owner quote from the stale state" bash -c 'out=$("$1" show plan-approval P3) && grep -qx "plan-approval P3: stale" <<<"$out" && grep -qx "plan_hash=$2" <<<"$out" && ! grep -q "^quote=" <<<"$out"' _ "$FSM" "$PH2"
+check "the plan_changed history row records the developer as actor" bash -c '[ "$(python3 -I -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(\"select role from history where item=\\\"P3\\\" and event=\\\"plan_changed\\\"\").fetchone()[0])" "$1")" = developer ]' _ "$FSM_DB"
+check "the owner withdraws a stale plan" accepts transition plan-approval P3 withdraw --role owner --attr quote="no" --attr plan_hash=$PH2
 check "the task machine still drives progress" bash -c '"$1" progress >/dev/null' _ "$FSM"
 check "property (seed $SEED, 300 walked steps): random events never leave the table, approved needs the owner, a quote and a hash, an equal hash changes nothing, and the history replays" python3 -I -B -c '
 import importlib.util, os, random, sys, tempfile
@@ -941,7 +957,7 @@ conn = m.open_db(os.path.join(tempfile.mkdtemp(), "w.db"), create=True)
 m.register(conn, doc, "W", "owner")
 hashes = ["a" * 40, "b" * 40, "c" * 40, "a" * 40, "b" * 40, "abc", "", "A" * 40]
 events = sorted({e["event"] for e in doc["events"]}) + ["bogus"]
-moved = approvals = 0
+moved = approvals = changed = 0
 def current():
     return conn.execute("SELECT state, attrs FROM state WHERE item = ?", ("W",)).fetchone()
 for _ in range(300):
@@ -963,9 +979,11 @@ for _ in range(300):
         approvals += 1
         assert ev == "approve" and role == "owner" and given.get("quote") and m.HEX40.fullmatch(given["plan_hash"]), (ev, role, given)
     if ev == "plan_changed":
+        changed += 1
         assert given["plan_hash"] != m.json.loads(before[1])["plan_hash"], given
+        assert "quote" not in m.json.loads(after[1]), after
 m.check_database(conn)
-assert moved > 20 and approvals > 8, (moved, approvals)
+assert moved > 20 and approvals > 8 and changed > 0, (moved, approvals, changed)
 ' "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
 echo "$pass passed, $fail failed"
