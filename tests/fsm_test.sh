@@ -102,9 +102,16 @@ check "property ($cases cases, seed $SEED): the shipped table lints clean and ev
 
 FSM="${FSM_SH:-$ROOT/scripts/fsm/fsm.sh}"
 export FSM_DB="$W/db/fsm.db"
-H=$(printf 'a%.0s' {1..40}); H2=$(printf 'b%.0s' {1..40})
+mkdir -p "$W/nogit"
+HR="$W/hrepo"
+hgit() { git -C "$HR" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+rm -rf "$HR"; git init -q "$HR"; hgit commit -q --allow-empty -m one; hgit commit -q --allow-empty -m two
+H=$(hgit rev-parse HEAD); H2=$(hgit rev-parse HEAD~1)
+advance() { hgit commit -q --allow-empty -m next; hgit rev-parse HEAD; }
+back() { hgit reset -q --hard "$H"; }
+cd "$HR" || exit 1
 task() { "$FSM" transition task "$@"; }
-REG=(T1 T2 T3 T4 T5 T6 T7 T8 T9 N1 N2 N3 N4 N5 C1 G1 P1 P2 W0 W1 W2 TL TM TN V1 V2 V3 V4 V5 Q1)
+REG=(T1 T2 T3 T4 T5 T6 T7 T8 T9 N1 N2 N3 N4 N5 C1 G1 P1 P2 W0 W1 W2 TL TM TN V1 V2 V3 V4 V5 Q1 HX)
 fresh() { rm -rf "$W/db"; "$FSM" init >/dev/null; local i; for i in "${REG[@]}"; do "$FSM" add task "$i" >/dev/null; done; }
 dump() { [ -e "$FSM_DB" ] && python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); [print(r) for t in ("state","history") for r in c.execute("select * from "+t+" order by 1,2")]' "$FSM_DB" 2>/dev/null; return 0; }
 refuses() { local b a rc; b=$(dump); "$FSM" "$@" >"$W/out" 2>&1; rc=$?; a=$(dump); [ $rc = 1 ] && grep -q '^refused:' "$W/out" && [ "$a" = "$b" ]; }
@@ -167,14 +174,31 @@ check "a code-reviewer cannot send sec" refuses_with "not accepted" transition t
 check "an owner without a code verdict on code_returned is refused" refuses_with "code_verdict_given" transition task T9 code_returned --role owner --attr head=$H
 check "a code verdict without a head is refused" refuses_with "head_is_40_hex" transition task T9 code_returned --role code-reviewer --attr code=PASS
 check "a security-reviewer cannot fire code_returned" refuses_with "may not fire" transition task T9 code_returned --role security-reviewer --attr code=PASS --attr head=$H
-task T9 code_returned --role code-reviewer --attr code=PASS --attr head=$H >/dev/null; task T9 security_returned --role security-reviewer --attr sec=PASS --attr head=$H2 >/dev/null
-check "reviewers_done is refused when the two recorded heads differ" refuses_with "both_verdicts_recorded" transition task T9 reviewers_done --role developer --attr head=$H
-check "a reviewer may re-record its own verdict and head, then reviewers_done passes" bash -c '"$@" >/dev/null && "$1" transition task T9 reviewers_done --role developer --attr head='"$H2"' >/dev/null' _ "$FSM" transition task T9 code_returned --role code-reviewer --attr code=CHANGES --attr head=$H2
+task T9 code_returned --role code-reviewer --attr code=PASS --attr head=$H >/dev/null; H3=$(advance); task T9 security_returned --role security-reviewer --attr sec=PASS --attr head=$H3 >/dev/null
+check "reviewers_done is refused when the two recorded heads differ" refuses_with "both_verdicts_recorded" transition task T9 reviewers_done --role developer --attr head=$H3
+check "a reviewer may re-record its own verdict and head, then reviewers_done passes" bash -c '"$@" >/dev/null && "$1" transition task T9 reviewers_done --role developer --attr head='"$H3"' >/dev/null' _ "$FSM" transition task T9 code_returned --role code-reviewer --attr code=CHANGES --attr head=$H3
+back
 to_reviewed T6 CHANGES PASS; to_reviewed T7 PASS CHANGES; to_reviewed T8 PASS PASS
 check "guard code_pass refuses a CHANGES code verdict" refuses_with "code_pass" transition task T6 both_pass --role developer --attr head=$H
 check "guard sec_pass refuses a CHANGES sec verdict" refuses_with "sec_pass" transition task T7 both_pass --role developer --attr head=$H
 check "guard head_unchanged refuses a different head" refuses_with "head_unchanged" transition task T8 both_pass --role developer --attr head=$H2
 check "guard head_unchanged refuses a missing head" refuses_with "head_unchanged" transition task T8 both_pass --role developer
+state_of() { python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select state from state where item=?", (sys.argv[2],)).fetchone()[0])' "$FSM_DB" "$1"; }
+task Q1 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null; task Q1 reviewers_called --role developer >/dev/null
+check "code_returned with a real commit that is not HEAD is refused and writes nothing" refuses_with "head_is_current" transition task Q1 code_returned --role code-reviewer --attr code=PASS --attr head=$H2
+check "security_returned with a head that is not HEAD is refused and writes nothing" refuses_with "head_is_current" transition task Q1 security_returned --role security-reviewer --attr sec=PASS --attr head=$H2
+check "code_returned with a 40-hex value that names no commit is refused" refuses_with "head_is_current" transition task Q1 code_returned --role code-reviewer --attr code=PASS --attr head=$(printf 'c%.0s' {1..40})
+reviews Q1 PASS PASS >/dev/null
+check "the review events at the real HEAD are accepted and the item is reviewed" [ "$(state_of Q1)" = reviewed ]
+printf x > "$HR/code.txt"; hgit add code.txt; hgit commit -q -m "code change after review"
+check "both_pass is refused when a later commit changed a file other than progress.md and deferred.md" refuses_with "head_changes_allowed" transition task Q1 both_pass --role developer --attr head=$H
+check "a refused both_pass leaves the item in reviewed" [ "$(state_of Q1)" = reviewed ]
+back
+mkdir -p "$HR/docs/plan"; printf p > "$HR/docs/plan/progress.md"; printf d > "$HR/docs/plan/deferred.md"; hgit add docs; hgit commit -q -m "progress only"
+check "both_pass is accepted when only progress.md and deferred.md changed after the head" accepts transition task Q1 both_pass --role developer --attr head=$H
+back
+task HX developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null; task HX reviewers_called --role developer >/dev/null
+check "a git failure refuses the move: outside a repository the head cannot be checked" bash -c 'cd "$1" && export GIT_CEILING_DIRECTORIES="$1/.." && ! "$2" transition task HX code_returned --role code-reviewer --attr code=PASS --attr head="$3" 2>"$1/err" && grep -q "^refused: git" "$1/err"' _ "$W/nogit" "$FSM" "$H"
 check "changes with the counted turn 1 returns the item to building" bash -c '"$@" | grep -q "^task T6: reviewed -> building (history #"' _ "$FSM" transition task T6 changes --role developer --attr turn=1
 
 BAD=("'; DROP TABLE history;--" '$(touch '"$W"'/PWNED)' '`touch '"$W"'/PWNED`' '../x' $'a\nb' $'a\x1bb' 'a b' 'a|b' 'a&b' 'a"b' 'a\b')
@@ -263,7 +287,6 @@ rm -rf "$W/db"; mkdir -p "$W/db"; ln -s /dev/null "$FSM_DB"
 check "a symlinked database path is refused" refuses_with "symlink" transition task C1 developer_returned --role developer --attr base=$H --attr turn=1
 fresh; git init -q "$W/repo"
 check "the default database lives in the git directory with mode 0600" bash -c 'cd "$1" && env -u FSM_DB "$2" init >/dev/null && env -u FSM_DB "$2" add task G1 >/dev/null && env -u FSM_DB "$2" transition task G1 developer_returned --role developer --attr base=$3 --attr turn=1 >/dev/null && [ "$(stat -c %a .git/fsm.db)" = 600 ]' _ "$W/repo" "$FSM" "$H"
-mkdir -p "$W/nogit"
 check "outside a git repository without FSM_DB the call is refused" bash -c 'cd "$1" && env -u FSM_DB GIT_CEILING_DIRECTORIES="$1/.." "$2" transition task G1 developer_returned --role developer 2>&1 | grep -q "^refused: not in a git repository"' _ "$W/nogit" "$FSM"
 check "a missing python3 is a clear non-zero refusal" bash -c 'out=$(PATH="$1" "$2" "$3" transition task P1 x --role owner 2>&1); [ $? = 127 ] && grep -q "^refused: python3 is not installed" <<<"$out"' _ "$W/nopath" "$(command -v bash)" "$FSM"
 check "the engine reuses NAME and IDENT from the linter instead of redeclaring them" bash -c '! grep -nE "^(NAME|IDENT)[[:space:]]*=[[:space:]]*re\.compile" "$1"; grep -q "^NAME, IDENT = LINT.NAME, LINT.IDENT" "$1"' _ "$ROOT/scripts/fsm/fsm.py"
@@ -287,10 +310,11 @@ task V5 developer_returned --role developer --attr base=$H >/dev/null; task V5 r
 reviews V5 PASS PASS >/dev/null; task V5 changes --role developer >/dev/null
 task V5 developer_returned --role developer --attr base=$H2 >/dev/null; task V5 reviewers_called --role developer >/dev/null
 check "verdicts from an earlier head are cleared when the item goes back to building" bash -c '! grep -qE "PASS|CHANGES" <<<"$1"' _ "$(attrs_of V5)"
-task V5 code_returned --role code-reviewer --attr code=PASS --attr head=$H2 >/dev/null
-check "a stale sec=PASS does not satisfy the verdict guard for a new head" refuses_with "both_verdicts_recorded" transition task V5 reviewers_done --role developer --attr head=$H2
-task V5 security_returned --role security-reviewer --attr sec=CHANGES --attr head=$H2 >/dev/null; task V5 reviewers_done --role developer --attr head=$H2 >/dev/null
-check "a stale PASS cannot satisfy both_pass after a new head" refuses_with "sec_pass" transition task V5 both_pass --role developer --attr head=$H2
+H3=$(advance); task V5 code_returned --role code-reviewer --attr code=PASS --attr head=$H3 >/dev/null
+check "a stale sec=PASS does not satisfy the verdict guard for a new head" refuses_with "both_verdicts_recorded" transition task V5 reviewers_done --role developer --attr head=$H3
+task V5 security_returned --role security-reviewer --attr sec=CHANGES --attr head=$H3 >/dev/null; task V5 reviewers_done --role developer --attr head=$H3 >/dev/null
+check "a stale PASS cannot satisfy both_pass after a new head" refuses_with "sec_pass" transition task V5 both_pass --role developer --attr head=$H3
+back
 
 three_loops TN; task TN developer_returned_turn4 --role owner --attr base=$H --attr quote=go >/dev/null; task TN reviewers_called --role developer >/dev/null
 reviews TN CHANGES PASS >/dev/null
@@ -699,10 +723,14 @@ check "for every importable state and turn 0 to 4 the engine's guard turn equals
 import importlib.util, os, sys, tempfile
 spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 doc = m.load_table(m.PROGRESS_MACHINE); H = "a" * 40; Q = "owner says go"
+class FakeRepo(m.Repo):
+    def __init__(self, head): self._head = head
+    def head(self): return self._head
+    def paths_since(self, base): return []
 def drive(conn, state, t):
     """Walk the imported row to the next build and give the turn the table would show after it."""
     def go(event, role, **given):
-        m.transition(conn, doc, "X", event, role, "", {k: str(v) for k, v in given.items()})
+        m.transition(conn, doc, "X", event, role, "", {k: str(v) for k, v in given.items()}, FakeRepo(H))
     if state == "built":
         go("reviewers_called", "developer"); state = "reviewing"
     if state == "reviewing":
@@ -828,6 +856,37 @@ except m.Refused:
     pass
 else:
     raise SystemExit("an over-long part was accepted")' "$ROOT/scripts/fsm/fsm.py" "$SEED"
+
+check "head guards over a fake repo: a failing port refuses, a moved HEAD refuses, allowed paths pass, 200 seeded cases" python3 -I -B -c '
+import importlib.util, random, sys
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+H = "a" * 40; G = m.GUARDS
+class Fake(m.Repo):
+    def __init__(self, head=H, paths=(), fail=False): self.h, self.p, self.fail = head, list(paths), fail
+    def head(self):
+        if self.fail: raise m.Refused("git could not answer")
+        return self.h
+    def paths_since(self, base):
+        if self.fail: raise m.Refused("git could not answer")
+        return self.p
+def ctx(repo, head): return {"repo": repo, "given": {} if head is None else {"head": head}}
+def refused(g, c):
+    try: g(c)
+    except m.Refused: return True
+    return False
+assert G["head_is_current"](ctx(Fake(), H)) and not G["head_is_current"](ctx(Fake(), "b" * 40)) and not G["head_is_current"](ctx(Fake(), None))
+assert refused(G["head_is_current"], ctx(Fake(fail=True), H)) and refused(G["head_changes_allowed"], ctx(Fake(fail=True), H))
+assert not G["head_changes_allowed"](ctx(Fake(), None))
+rng = random.Random(int(sys.argv[2]))
+pool = sorted(m.HEAD_CHECK_ALLOWED) + ["a.txt", "docs/plan/plan.md", "docs/plan/progress.md.bak", "src/x", "Docs/plan/progress.md", ""]
+for _ in range(200):
+    paths = [rng.choice(pool) for _ in range(rng.randint(0, 5))]
+    want = all(p in ("docs/plan/progress.md", "docs/plan/deferred.md") for p in paths)
+    assert m.only_allowed_paths(paths) == want, paths
+    assert G["head_changes_allowed"](ctx(Fake(paths=paths), H)) == want, paths
+    head = "".join(rng.choice("0123456789abcdef") for _ in range(40))
+    assert G["head_is_current"](ctx(Fake(head=head), H)) == (head == H)
+' "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

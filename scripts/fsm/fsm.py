@@ -209,6 +209,60 @@ def load_table(machine):
     return doc
 
 
+HEAD_CHECK_ALLOWED = frozenset({"docs/plan/progress.md", "docs/plan/deferred.md"})
+GIT_TIMEOUT = 20
+
+
+class Repo:
+    """The port to the repository: the only place the engine learns what HEAD is. Both methods raise Refused
+    when the answer cannot be had, so a guard never reads a failure as a pass."""
+
+    def head(self):
+        raise NotImplementedError
+
+    def paths_since(self, base):
+        """The paths that differ between base and HEAD; refuses unless base is a commit that HEAD descends from."""
+        raise NotImplementedError
+
+
+def only_allowed_paths(paths):
+    """The build-slice skill's head check (SKILL.md, "Head check, before any done"): after the reviewed head only
+    HEAD_CHECK_ALLOWED may change."""
+    return all(p in HEAD_CHECK_ALLOWED for p in paths)
+
+
+class GitRepo(Repo):
+    """Runs git with an argument list and no shell. A repository can configure a program to run on diff or status
+    (external diff, fsmonitor), so those are switched off for each call."""
+    BASE = ["git", "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "--no-optional-locks"]
+
+    def __init__(self, cwd=None):
+        self.cwd = cwd
+
+    def _git(self, *args, ok=(0,)):
+        try:
+            out = subprocess.run(self.BASE + list(args), cwd=self.cwd, capture_output=True, timeout=GIT_TIMEOUT)
+        except (OSError, subprocess.SubprocessError):
+            raise Refused("git could not be run, so the head cannot be checked") from None
+        if out.returncode not in ok:
+            raise Refused("git could not answer (exit %d), so the head cannot be checked" % out.returncode)
+        return out
+
+    def head(self):
+        text = self._git("rev-parse", "--verify", "--quiet", "HEAD^{commit}").stdout.decode("ascii", "replace").strip()
+        if not HEX40.fullmatch(text):
+            raise Refused("git gave no commit id for HEAD")
+        return text
+
+    def paths_since(self, base):
+        if not HEX40.fullmatch(base):
+            raise Refused("head is not a commit id")
+        if self._git("merge-base", "--is-ancestor", base, "HEAD", ok=(0, 1)).returncode != 0:
+            raise Refused("head %s is not an ancestor of HEAD" % base[:12])
+        out = self._git("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", base, "HEAD", "--")
+        return [p.decode("utf-8", "replace") for p in out.stdout.split(b"\0") if p]
+
+
 def _owner_quote(c):
     return c["role"] == "owner" and bool(c["given"].get("quote"))
 
@@ -216,6 +270,9 @@ def _owner_quote(c):
 GUARDS = {
     "base_is_40_hex": lambda c: "base" in c["attrs"],
     "head_is_40_hex": lambda c: "head" in c["given"],
+    "head_is_current": lambda c: c["given"].get("head") is not None and c["given"]["head"] == c["repo"].head(),
+    "head_changes_allowed": lambda c: c["given"].get("head") is not None
+        and only_allowed_paths(c["repo"].paths_since(c["given"]["head"])),
     "turn_is_4": lambda c: c["turn"] == 4,
     "turn_at_most_3": lambda c: c["turn"] <= 3,
     "turn_at_most_4_or_owner_quote": lambda c: c["turn"] <= 3 or (c["turn"] == 4 and _owner_quote(c)),
@@ -230,6 +287,7 @@ GUARDS = {
 }
 GUARD_INPUTS = {
     "base_is_40_hex": {"base"}, "head_is_40_hex": {"head"}, "head_unchanged": {"head"},
+    "head_is_current": {"head"}, "head_changes_allowed": {"head"},
     "turn_is_4": {"turn"}, "turn_at_most_3": {"turn"}, "turn_at_most_4_or_owner_quote": {"turn", "quote"},
     "owner_quote": {"quote"}, "both_verdicts_recorded": set(), "code_verdict_given": {"code"}, "sec_verdict_given": {"sec"}, "code_pass": set(), "sec_pass": set(),
 }
@@ -400,7 +458,7 @@ def _reviews_before_import(conn, machine, item):
     return max(0, turn - (row[0] in IN_REVIEW_STATES))
 
 
-def transition(conn, doc, item, event, role, note, given):
+def transition(conn, doc, item, event, role, note, given, repo):
     """Check and apply one move inside one transaction; any refusal rolls back."""
     def work():
         row = conn.execute("SELECT state, attrs FROM state WHERE machine = ? AND item = ?", (doc["machine"], item)).fetchone()
@@ -427,7 +485,7 @@ def transition(conn, doc, item, event, role, note, given):
                 merged[REVIEWER_HEAD[event]] = merged.pop("head")
             if "head" in stored:
                 merged["head"] = stored["head"]
-        ctx = {"attrs": merged, "given": given, "stored": stored, "role": role, "turn": turn}
+        ctx = {"attrs": merged, "given": given, "stored": stored, "role": role, "turn": turn, "repo": repo}
         unmet = [g for g in ev["guards"] if not GUARDS[g](ctx)]
         if unmet:
             raise Refused("guard not met: %s" % ", ".join(unmet))
@@ -941,7 +999,7 @@ def main(argv):
         if req["cmd"] == "add":
             print(register(conn, doc, req["item"], req["role"]))
         else:
-            print(transition(conn, doc, req["item"], req["event"], req["role"], req["note"], req["attrs"]))
+            print(transition(conn, doc, req["item"], req["event"], req["role"], req["note"], req["attrs"], GitRepo()))
         return 0
     except Refused as exc:
         print("refused: %s" % exc, file=sys.stderr)
