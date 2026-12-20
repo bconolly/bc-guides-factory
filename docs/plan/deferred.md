@@ -232,3 +232,4 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S11-T1-sec-5 | S11-T1 | other discard or delete spellings are not listed: git checkout -f, git checkout ., git switch --discard-changes, gh api merge or delete calls | security-reviewer | open |
 | S11-T1-sec-6 | S11-T1 | the plain push check does not prove a mid-pattern glob such as git push * -f leaves a plain push allowed (tests/autonomous_settings_test.sh) | security-reviewer | open |
 | S11-T1-sec-7 | S11-T1 | Bash(gh pr merge *) in the unattended list is already covered by Bash(gh:*); harmless redundancy (capabilities/autonomous/settings.unattended.json) | security-reviewer | open |
+| S12-T1-sec-4 | S12-T1 | the local /code-review command also reads REVIEW.md but does not carry the apply-the-base-version rule, so an edit to REVIEW.md can shape its own review on that path (template/.claude/agents/code-reviewer.md:16) | security-reviewer | open |
