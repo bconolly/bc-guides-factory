@@ -1151,4 +1151,6 @@ for ((n=0;n<40;n++)); do
 done
 rm -rf "$LP"
 check "git: property: install.sh skips a file named by a lock-files.txt entry exactly when the entry is a plain file name (40 seeded cases, $nplain plain, $nglob with * ? [ ] : or /)" "[ $bad -eq 0 ] && [ $nplain -gt 0 ] && [ $nglob -gt 0 ]"
+d=$(new); base_install "$d"; e=$(new); base_install "$e"; echo "my review rules" > "$e/REVIEW.md"; up "$e" >/dev/null
+check "REVIEW.md is copied to a new project and an upgrade keeps an edited one" "cmp -s $ROOT/template/REVIEW.md $d/REVIEW.md && [ \"\$(cat $e/REVIEW.md)\" = 'my review rules' ]"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
