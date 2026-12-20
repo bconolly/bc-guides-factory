@@ -283,3 +283,8 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | P1-T4-sec-3 | P1-T4 | the installed guide's "task P1-T2" wording means nothing to an installed project (same place as P1-T4-code-3) | security-reviewer | open |
 | P1-T2-sec-6 | P1-T2 | `regular` still allows docs/plan itself to be a symlink; only the owner sets it up and the path-symlink refusal already covers edits through it (template/.claude/hooks/plan-gate.sh:93) | security-reviewer | open |
 | P1-T2-sec-7 | P1-T2 | the test helper item_id_ok copies the gate's id regex, so it can drift from the gate; test-only (tests/hooks_test.sh) | security-reviewer | open |
+| S13-T1-code-1 | S13-T1 | tries_write uses mv -f, which moves the temp file into a directory named like the session id and still succeeds; use mv -fT or refuse a directory (template/.claude/hooks/cloud-check.sh:45) | code-reviewer | open |
+| S13-T1-sec-2 | S13-T1 | when S13-T2 wires the hook in, a failed tries_write or an unusable counter store must end in gave-up, not endless retry; add a squatted-folder test (template/.claude/hooks/cloud-check.sh) | security-reviewer | open |
+| S13-T1-sec-3 | S13-T1 | same as S13-T1-code-1: mv -f into a directory or a link to one; mv -fT makes the write a plain replace (template/.claude/hooks/cloud-check.sh:45) | security-reviewer | open |
+| S13-T1-sec-4 | S13-T1 | clean_sid maps different raw ids to one counter file and cuts at 64 characters; negligible for UUID ids (template/.claude/hooks/cloud-check.sh) | security-reviewer | open |
+| S13-T1-sec-5 | S13-T1 | running the file directly exits 0; S13-T2 must replace that with a real check result before the hook goes into settings (template/.claude/hooks/cloud-check.sh:49) | security-reviewer | open |
