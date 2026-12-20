@@ -87,3 +87,4 @@
 | S2-T2 | done | 1 | base: 332ed3fe1adbc8a9af7a8b092b1285055895c786, head: 694021225d3c8ee3afcace475a65aeca1f207775, code: PASS, sec: PASS, deferred: 4 |
 | S2-T3 | done | 2 | base: 7e0e1899efc2d4b98620b0224b44fee977389965, head: 4fa6830124b1c8f6cbb794fc292fa5ec73a592c4, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, code-5@2f, sec-1@2f, sec-2@2f |
 | S2-T4 | done | 2 | base: aa858dc36cfe2dc9ef88f26712a8418006ba0422, head: f0dc0496be653eff6e962ad587797872be2e1913, code: PASS, sec: CHANGES, owner accepted the open STRIDE rows 52 and 58 (planned slices unchanged), 20/12/2026, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, msg: "Accept, rows open (Recommended)" |
+| S2-T5 | building | 0 | base: 9070bb292d672a6ff02ef517cfa75f63808d5ecd |
