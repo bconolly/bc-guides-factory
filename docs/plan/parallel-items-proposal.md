@@ -1,10 +1,12 @@
 # Proposal: parallel features and bugs
 
-Status: draft for owner approval. No code until approved.
+Status: approved by owner 20/12/2026 (proposal only; the build plan still needs plan-approval). No code until then.
 
 ## Owner decisions (20/12/2026)
 - Parallel means separate sessions or worktrees, each on its own git branch.
 - Approval is per item: one plan file and one marker per feature or bug.
+- Item is chosen by branch name `item/<id>`.
+- Projects with no `docs/plan/items/` folder keep working unchanged.
 
 ## What serialises work today (read from the repo)
 1. One `docs/plan/plan.md` and one `docs/plan/APPROVED` marker (line 2 = blob hash of the plan). Any edit to `plan.md` makes `plan-gate.sh` allow only `docs/plan/` until re-approval.
@@ -19,10 +21,6 @@ Status: draft for owner approval. No code until approved.
 - `bugfix` deletes and rewrites only its own item's marker.
 - Item ids come from a per-item prefix (for example `FEAT-<slug>`, `BUG-<n>`) so branches do not collide on numbering. Task ids are scoped by item.
 - Merge: item folders are disjoint, so branches merge without touching each other's plan files.
-
-## Open questions
-- How is the item chosen: branch name convention (`item/<id>`), or an explicit file in the worktree? Recommend branch name.
-- Do existing single-plan projects migrate to `items/legacy/`, or keep working unchanged? Recommend keep working unchanged when no `items/` folder exists.
 
 ## Constraint
 The gate refuses edits to `.claude/` (hooks, skills, agents, settings), and `template/.claude/` mirrors it. Those changes must be made by you by hand, or listed so you can apply them. Everything else (tests, `docs/`, `template/docs/`, installer) can go through the developer.
