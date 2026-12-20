@@ -610,7 +610,7 @@ check "observations: executable plain bash with no eval, network or file writes"
 rm -rf "$Q"
 
 CD="$ROOT/template/.claude/skills/build-slice/check-deferred.sh"
-D=$(mktemp -d); trap 'rm -rf "$P" "$O" "$D"' EXIT
+D=$(mktemp -d); trap 'rm -rf "$P" "$O" "$D" "${NOGIT:-}" "${WITHGIT:-}"' EXIT
 mkdef() { mkdir -p "$1"; printf '%s\n' '| id | task | finding | reviewer | status |' '|----|------|---------|----------|--------|' "${@:2}" > "$1/deferred.md"; }
 mkprg() { printf '%s\n' '| task | state | turn | verdicts |' '|---|---|---|---|' "${@:2}" > "$1/progress.md"; }
 cdr() { local out rc; out=$(bash "$CD" "$1/deferred.md" "$D/progress.md" 2>/dev/null); rc=$?; echo "$out|$rc"; }
@@ -639,6 +639,7 @@ shared_hash() { (cd "$1/docs/plan" && git hash-object intent.md architecture.md 
 item_marker() { printf '20/12/2026\n%s\n%s\n' "$1" "$2"; }
 root_marker() { printf '20/12/2026\n%s\n' "$(shared_hash "$1")" > "$1/docs/plan/APPROVED"; }
 fresh_items_repo() {
+  local f
   rm -rf "$IR/docs"; mkdir -p "$IR/docs/plan/items"
   for f in intent architecture security; do printf '%s v1\n' "$f" > "$IR/docs/plan/$f.md"; done
   root_marker "$IR"
@@ -653,11 +654,13 @@ on_branch() {
   printf 'ref: refs/heads/%s\n' "$1" > "$IR/.git/HEAD"
 }
 detach_head() { printf '%s\n' "$BASE0" > "$IR/.git/HEAD"; }
-NOGIT=$(mktemp -d)
-for t in jq sed tr find cat wc cut shasum sha1sum head tail dirname basename grep awk readlink realpath ls; do p=$(command -v "$t") && ln -s "$p" "$NOGIT/$t"; done
-allowed_no_git() {
-  local out; out=$(jq -n --arg p "$IR/src/main.rs" '{tool_name:"Write",tool_input:{file_path:$p}}' | PATH="$NOGIT" CLAUDE_PROJECT_DIR="$IR" "$(command -v bash)" "$H/plan-gate.sh")
-  [ -z "$out" ]
+NOGIT=$(mktemp -d); WITHGIT=$(mktemp -d)
+for t in bash jq sed tr find cat wc cut shasum sha1sum head tail dirname basename grep awk readlink realpath ls; do p=$(command -v "$t") && ln -s "$p" "$NOGIT/$t" && ln -s "$p" "$WITHGIT/$t"; done
+ln -s "$(command -v git)" "$WITHGIT/git"
+with_path() { local PATH=$1; shift; "$@"; }
+legacy_valid_fixture() {
+  fresh_items_repo; cp "$P/docs/plan/plan.md" "$IR/docs/plan/plan.md"
+  printf '20/12/2026\n%s\n' "$PLANHASH" > "$IR/docs/plan/APPROVED"
 }
 SRC="$IR/src/main.rs"; PLANF="$IR/docs/plan/items/x/plan.md"
 
@@ -700,17 +703,29 @@ check "ITEM fail closed: detached HEAD is denied code edits" denied "$IR" "$SRC"
 check "ITEM fail closed: detached HEAD still allows docs/plan" allowed "$IR" "$IR/docs/plan/items/feat-a/plan.md"
 on_branch item/feat-a
 check "ITEM fail closed: control case, the item branch is allowed with git on PATH" allowed "$IR" "$SRC"
-check "ITEM fail closed: missing git is denied code edits" sh -c "$(declare -f allowed_no_git); IR='$IR' H='$H' NOGIT='$NOGIT'; ! allowed_no_git"
+check "ITEM fail closed: control, git linked into the restricted PATH allows the item branch" with_path "$WITHGIT" allowed "$IR" "$SRC"
+check "ITEM fail closed: missing git is denied code edits" with_path "$NOGIT" denied "$IR" "$SRC"
+legacy_valid_fixture; on_branch main
+check "ITEM fail closed: a legacy-valid plan does not allow code on main while items/ exists" denied "$IR" "$SRC"
+detach_head
+check "ITEM fail closed: a legacy-valid plan does not allow code on a detached HEAD while items/ exists" denied "$IR" "$SRC"
+on_branch item/feat-a
+check "ITEM fail closed: a legacy-valid plan does not allow code with git missing while items/ exists" with_path "$NOGIT" denied "$IR" "$SRC"
 
 hostile_ids=('..' '.' 'a/b' '../x' 'a/../b' '' 'x/' '/x' 'é' 'a b' "$(printf 'a\tb')" "$(printf 'a\001b')" 'a;b' '$(x)' '`x`' 'a*' 'x\y' "$(printf 'a\303\251')")
 for id in "${hostile_ids[@]}"; do
-  fresh_items_repo; approve_item feat-a; approve_item "$id"
-  mkdir -p "$IR/docs/plan/items/$id" 2>/dev/null; item_marker "$(git hash-object -- "$IR/docs/plan/items/feat-a/plan.md")" "$id" > "$IR/docs/plan/items/$id/APPROVED" 2>/dev/null
+  fresh_items_repo; approve_item feat-a; approve_item "$id"; root_marker "$IR"
   on_branch "item/$id"; label=$(printf '%s' "$id" | od -An -c | tr -s ' ' | head -1)
   check "ITEM hostile id [$label]: denied code edits" denied "$IR" "$SRC"
 done
 fresh_items_repo; approve_item feat-a; on_branch item/feat-a
 check "ITEM hostile id: control, the valid id is allowed after the loop" allowed "$IR" "$SRC"
+fresh_items_repo; approve_item feat-a; printf '20/12/2026\n%s\n%s\n' "$(shared_hash "$IR")" '..' > "$IR/docs/plan/APPROVED"; on_branch 'item/..'
+check "ITEM hostile id [..]: a root marker carrying the id on line 3 is denied" denied "$IR" "$SRC"
+fresh_items_repo; approve_item feat-a 'a/../feat-a'; on_branch 'item/a/../feat-a'
+check "ITEM hostile id [a/../feat-a]: a fresh marker that carries that id is denied" denied "$IR" "$SRC"
+fresh_items_repo; approve_item feat-a '.'; on_branch 'item/.'
+check "ITEM hostile id [.]: a fresh marker that carries that id is denied" denied "$IR" "$SRC"
 
 fresh_items_repo; approve_item feat-a; approve_item bug-7; on_branch item/feat-a
 printf 'intent v2\n' > "$IR/docs/plan/intent.md"
@@ -738,7 +753,7 @@ printf 'drift\n' >> "$IR/docs/plan/plan.md"
 check "ITEM legacy: with no items folder a stale plan is still denied" denied "$IR" "$SRC"
 
 RANDOM=${PROP_SEED:-20261220}; echo "property seed: ${PROP_SEED:-20261220} (PROP_SEED=<n> replays it)"
-item_alpha='abcXYZ019._-/ é;$'
+item_alpha=$(printf 'abcXYZ019._-/ é;$`*\\\001\t')
 prop_cases=200; prop_bad=0; prop_first=""
 for i in $(seq "$prop_cases"); do
   len=$((RANDOM % 6 + 1)); id=""
@@ -762,6 +777,6 @@ for i in $(seq "$prop_cases"); do
 done
 echo "ITEM property: $prop_cases cases, $prop_bad wrong ${prop_first}"
 check "ITEM property: a code edit is allowed exactly when the id is valid, the marker is fresh and carries the id, and the shared files are unchanged ($prop_cases cases)" test "$prop_bad" -eq 0
-rm -rf "$IR" "$NOGIT"
+rm -rf "$IR" "$NOGIT" "$WITHGIT"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
