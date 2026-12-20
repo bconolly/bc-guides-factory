@@ -109,6 +109,7 @@ Nothing is built until you approve the plan, and a hook holds the line.
 - **After approval.** It allows everything except the approval marker and `.claude/`, which are always refused. You edit agents, skills, hooks and settings by hand.
 - **The marker.** The `plan-approval` skill writes `docs/plan/APPROVED` with a Bash command, only after you say yes.
 - **Secrets.** The settings deny reading secret files by name.
+- **Parallel work.** Planned, not yet active: features and bugs run in parallel, each with its own plan and marker (see `template/docs/parallel-items.md`).
 - **Needs.** `jq` and, on Windows, Git for Windows.
 - **Limits.** It is not a sandbox. A Bash command can write past it, so do not work around the gate. Bash itself runs in Claude Code's sandbox, which limits writes to the project folder and network access to an allowlist (see `template/docs/bash-sandbox.md`). The full list is in [docs/plan-gate.md](docs/plan-gate.md).
 
