@@ -451,13 +451,21 @@ check_yml_ok() {
   [ "$(grep -c 'actions/checkout@' "$f")" -eq 1 ] && grep -qF "actions/checkout@$PIN" "$f" && grep -qF 'persist-credentials: false' "$f" && grep -qF 'fetch-depth: 0' "$f" &&
   ! grep -qE '^[ -]*(ref|repository|path|token|submodules|allow-unsafe-pr-checkout)[ ]*:' "$f" &&
   ! grep -qE 'secrets\.|GITHUB_TOKEN' "$f" &&
-  ! grep -E '\$\{\{' "$f" | grep -vqE '^ +[A-Z_]+: \$\{\{ github\.event\.pull_request\.(base|head)\.sha \}\}$' &&
+  ! grep -E '\$\{\{' "$f" | grep -vqE '^ +[A-Z_]+: \$\{\{ github\.event\.pull_request\.(base|head)\.sha \}\}$|^          GH_TOKEN: \$\{\{ github\.token \}\}$|^  group: check-\$\{\{ github\.event\.pull_request\.number \}\}$' &&
+  grep -qE '^  pull_request_target:$' "$f" && grep -qxF '    types: [opened, synchronize, reopened, edited]' "$f" &&
+  grep -qxF '  cancel-in-progress: true' "$f" && grep -qxE '  group: check-\$\{\{ github\.event\.pull_request\.number \}\}' "$f" &&
+  [ "$(grep -c 'github\.token' "$f")" -eq 1 ] && [ "$(grep -c 'GH_TOKEN' "$f")" -eq 2 ] &&
+  [ "$(awk '/^      -[ ]/ { st = $0 } /github\.token/ { print st }' "$f" | grep -c 'Fetch the pull request head')" -eq 1 ] &&
+  [ "$(grep -c 'GH_TOKEN' <<<"$run")" -eq 1 ] && grep -qxF 'AUTH=$(printf '"'"'x-access-token:%s'"'"' "$GH_TOKEN" | base64 -w0)' <<<"$run" &&
+  grep -qxF 'echo "::add-mask::$AUTH"' <<<"$run" && ! grep -qE 'set -[a-z]*x|https?://|echo.*GH_TOKEN|@' <<<"$run" &&
+  grep -qF 'git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --no-write-fetch-head origin "$HEAD_SHA"' <<<"$run" &&
+  [ "$(grep -cF '[[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]' <<<"$run")" -eq 2 ] && grep -qF '[[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]' <<<"$run" &&
   job_has "$f" check '^    timeout-minutes: [0-9]+$' &&
-  grep -qF 'git fetch --no-tags' <<<"$run" && grep -qE 'git fetch --no-tags .*origin "\$HEAD_SHA"' <<<"$run" &&
+  grep -qE 'fetch --no-tags .*origin "\$HEAD_SHA"' <<<"$run" &&
   ! grep -qiE 'git (checkout|switch|worktree|merge |pull|cherry-pick|rebase|reset|clone|submodule)|npm|cargo|pip|curl|wget|eval|source |\. ' <<<"$run" &&
   grep -qF 'git merge-base "$BASE_SHA" "$HEAD_SHA"' <<<"$run" &&
   grep -qE '^bash \.github/scripts/check\.sh --base "\$MERGE_BASE" --head "\$HEAD_SHA"$' <<<"$run" &&
-  ! { grep -oE '[^ "]*/[^ "]*' <<<"$run" | grep -vxF '.github/scripts/check.sh'; }
+  ! { grep -oE '[^ "]*/[^ "]*' <<<"$run" | grep -vxF -e '.github/scripts/check.sh' -e 'http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION:'; }
 }
 check "check.yml: job check, pull_request_target only, read-only, one pinned checkout without credentials or ref, no secrets, the base copy of check.sh" check_yml_ok "$CY"
 CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has read_only run_text check_yml_ok); PIN=$PIN"
@@ -473,6 +481,17 @@ cy_refused "a secret" 's/^(      - name: .*)$/\1\n        env:\n          X: ${{
 cy_refused "a checkout of the head" 's/^(        run: \|)$/\1\n          git checkout "$HEAD_SHA"/'
 cy_refused "the script run from a path outside the checkout" 's#^( *)bash \.github/scripts/check\.sh#\1bash ../x/check.sh#'
 cy_refused "the base passed straight from the event" 's/--base "\$MERGE_BASE"/--base "$BASE_SHA"/'
+cy_refused "the token echoed in a run line" 's/^(          MERGE_BASE=.*)$/\1\n          echo "$GH_TOKEN"/'
+cy_refused "the token expression in a run line" 's/^(          MERGE_BASE=.*)$/\1\n          echo ${{ github.token }}/'
+cy_refused "the token passed to the check step" 's/^(          BASE_SHA: .*)$/\1\n          GH_TOKEN: ${{ github.token }}/'
+cy_refused "the token given to the checkout" 's/^(          fetch-depth: 0)$/\1\n          token: ${{ github.token }}/'
+cy_refused "the token written into a URL" 's#origin "\$HEAD_SHA"#https://x:$GH_TOKEN@github.com/o/r "$HEAD_SHA"#'
+cy_refused "tracing on" 's/^(          AUTH=.*)$/          set -x\n\1/'
+cy_refused "the auth header not masked" '/add-mask/d'
+cy_refused "the retarget trigger type edited missing" 's/, edited\]/]/'
+cy_refused "no types filter" '/^    types:/d'
+cy_refused "no concurrency cancel" 's/cancel-in-progress: true/cancel-in-progress: false/'
+cy_refused "the head check missing in the fetch step" '0,/\^\[0-9a-f\]\{40\}\$ \]\]/{/HEAD_SHA" =~/d}'
 cy_refused "an expression inside a run line" 's/--head "\$HEAD_SHA"/--head "${{ github.event.pull_request.head.ref }}"/'
 
 cy_fixture() {
@@ -487,11 +506,12 @@ cy_fixture() {
   git -C "$O" branch -D -q pr 2>/dev/null; git -C "$O" update-ref -d refs/heads/pr 2>/dev/null
   git -c protocol.file.allow=always clone -q --no-tags --single-branch -b main "file://$O" "$C"
   git -C "$C" config protocol.file.allow always
-  export BASE_SHA HEAD_SHA GIT_CONFIG_GLOBAL=/dev/null; export -n GIT_CONFIG_SYSTEM
+  export BASE_SHA HEAD_SHA GH_TOKEN=dummy-secret-token GITHUB_SERVER_URL=https://github.com GIT_CONFIG_GLOBAL=/dev/null; export -n GIT_CONFIG_SYSTEM
 }
 cy_run() { cy_fixture "$1"; run_text "$CY" > "$Y/cy.sh"; ( cd "$Y/clone" && bash -e "$Y/cy.sh" ) > "$Y/cy.out" 2>&1; }
 cy_run docs; rc=$?
 check "check.yml run lines: a docs-only pull request passes although the base has moved on (the merge-base is the base)" bash -c "[ $rc = 0 ] && grep -q '^CHECKS PASS' '$Y/cy.out'"
+check "check.yml run lines: the token never reaches the output" bash -c "! grep -q dummy-secret-token '$Y/cy.out'"
 check "check.yml run lines: the head is fetched as objects only, the working tree and branch stay on the base" bash -c "cd '$Y/clone' && [ \"\$(git rev-parse HEAD)\" = '$BASE_SHA' ] && [ -z \"\$(git status --porcelain)\" ] && git cat-file -e '$HEAD_SHA^{commit}'"
 cy_run test; rc=$?
 check "check.yml run lines: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
