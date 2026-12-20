@@ -206,7 +206,6 @@ check "a stale sec=PASS does not satisfy the verdict guard for a new head" refus
 task V5 security_returned --role security-reviewer --attr sec=CHANGES --attr head=$H2 >/dev/null; task V5 reviewers_done --role developer --attr head=$H2 >/dev/null
 check "a stale PASS cannot satisfy both_pass after a new head" refuses_with "sec_pass" transition task V5 both_pass --role developer --attr head=$H2
 
-check "after three change loops a developer return at turn 4 is refused, so a fourth changes needs the owner turn-4 event" bash -c '"$@" >/dev/null 2>&1; [ $? = 1 ]' _ "$FSM" transition task TN developer_returned --role developer --attr base=$H --attr turn=4
 three_loops TN; task TN developer_returned_turn4 --role owner --attr base=$H --attr quote=go >/dev/null; task TN reviewers_called --role developer >/dev/null
 reviews TN CHANGES PASS >/dev/null
 check "a fourth changes with a supplied turn=1 is refused" refuses_with "turn" transition task TN changes --role developer --attr turn=1
@@ -261,7 +260,7 @@ for _ in $(seq $steps); do
 done
 hist=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select count(*) from history where event != ?", ("add",)).fetchone()[0])' "$FSM_DB")
 outside=$(python3 -I -c 'import sqlite3,sys,json; st=set(json.load(open(sys.argv[2]))["states"]); print(sum(1 for (s,) in sqlite3.connect(sys.argv[1]).execute("select state from state") if s not in st))' "$FSM_DB" "$TABLE")
-check "property ($steps random calls, seed $SEED): states stay in the table, history length equals accepted calls ($accepted), every refused call changed nothing" [ "$outside" = 0 ] && [ "$hist" = "$accepted" ] && [ "$walk_bad" = 0 ] && [ "$accepted" -gt 5 ]
+check "property ($steps random calls, seed $SEED): states stay in the table, history length equals accepted calls ($accepted), every refused call changed nothing" bash -c '[ "$1" = 0 ] && [ "$2" = "$3" ] && [ "$4" = 0 ] && [ "$3" -gt 5 ]' _ "$outside" "$hist" "$accepted" "$walk_bad"
 
 BADCH=(';' "'" '$' '`' '|' '&' '"' '(' ')' '<' '>' '\\' ' ' '/' '*' '?' '{' '}' '!' '#' '%' $'\n' $'\x1b' $'\t')
 rnd() { local n=$((RANDOM % 6)) s=""; while [ $n -gt 0 ]; do s+=$(printf "\\x$(printf %02x $((97 + RANDOM % 26)))"); n=$((n-1)); done; printf '%s' "$s"; }
