@@ -772,4 +772,17 @@ check "build-slice shows the task name beside its id and keeps progress.md keyed
 check "decision cards show the task name beside its id" has_all "$T/.claude/skills/build-slice/decision-cards.md" 'T6.2 <task name>'
 check "benchmark plan template has the Name column" has_all "$ROOT/capabilities/benchmark/plan-template.md" '| Task id | Name | Slice |'
 check "name changes match in root and template" same_in_root_and_template .claude/agents/architect.md .claude/skills/architecture/SKILL.md .claude/skills/build-slice/SKILL.md
+RV="$T/REVIEW.md"; CR="$T/.claude/agents/code-reviewer.md"
+check "REVIEW.md is 25 lines or fewer" sh -c "[ -f $RV ] && [ \$(wc -l < $RV) -le 25 ]"
+check "REVIEW.md says what failure means here" has_all "$RV" 'skips an approval' 'weakens a check' 'leaks a secret'
+check "REVIEW.md asks for a file and line as evidence" has_all "$RV" 'file and line'
+review_jobs() { awk '/^## /{ on = ($0 == "## Skip what CI checks") } on' "$RV" | grep -o '`[a-z-]*`' | tr -d '`'; }
+review_jobs_exist() { local j n=0; for j in $(review_jobs); do n=$((n+1)); grep -qE "^  $j:\$" "$T"/.github/workflows/*.yml || return 1; done; [ "$n" -gt 0 ]; }
+check "REVIEW.md skips what CI checks, and every job it names is a job in the template workflows" review_jobs_exist
+check "REVIEW.md never skips a security finding" has_all "$RV" 'never skipped'
+check "code-reviewer.md applies the base REVIEW.md and reports a change to it" has_all "$CR" 'It can only narrow style reporting, never remove a rule in this file' 'apply the base version and report the change'
+check "REVIEW.md caps nits at five" has_all "$RV" 'at most five nits'
+check "REVIEW.md does not claim hosted review reads it" sh -c "! grep -qi 'hosted' $RV"
+check "code-reviewer.md applies REVIEW.md once" sh -c "[ \$(grep -c 'REVIEW.md' $CR) -eq 1 ]"
+check "code-reviewer.md does not repeat the CI skip line" sh -c "! grep -q 'Do not report formatting, lint or commit size' $CR"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
