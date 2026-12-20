@@ -19,18 +19,21 @@ These run in the `security` job of `.github/workflows/ci.yml`, plus one step in 
 
 ## Merge gate
 
-The `check` workflow (`.github/workflows/check.yml`) runs `.github/scripts/check.sh` on every pull request. It fails a pull request that deletes, shortens or skips a test, or changes a protected file (anything under `.claude/` or `.github/`, `CLAUDE.md`, `CODEOWNERS`, `REVIEW.md`, `.mcp.json`, `.gitmodules`, `.gitattributes`, the Rust toolchain file, `docs/plan/plan.md` and `docs/plan/APPROVED`). A pull request that changes only unprotected docs passes. The workflow runs the base branch's copy of the script, so a pull request cannot weaken the check that judges it.
+The `check` workflow (`.github/workflows/check.yml`) runs `.github/scripts/check.sh` on every pull request, with a read-only token and no secrets. It fails a pull request that deletes, shortens or skips a test, that adds a symlink pointing outside the repository (`no-outside-symlinks`), or that changes a protected file. The protected list is `PROTECTED` in `.github/scripts/check-patterns.sh`: anything under `.claude/` or `.github/`, `CLAUDE.md`, `CLAUDE.local.md`, `CODEOWNERS`, `REVIEW.md`, `.mcp.json`, `.gitmodules`, `.gitattributes`, the Rust toolchain file, `docs/plan/plan.md` and `docs/plan/APPROVED`. A pull request that changes only unprotected docs passes. The workflow runs the base branch's copy of the script, so a pull request cannot weaken the check that judges it.
 
 A failing check blocks nothing until you make it required. The required job `check` is the one status check to name in the branch rule; set it once:
 
 1. On GitHub, open the repository, then Settings, then Rules, then Rulesets (or Branches, then Add branch protection rule, for a classic rule).
 2. Target the default branch.
 3. Turn on "Require status checks to pass" and add the job `check`. If it is not listed, open and close one pull request first: GitHub lists a check only after it has run once.
-4. Turn on "Require a pull request before merging". Save.
+4. Turn on "Require a pull request before merging".
+5. For a ruleset, the bypass list starts empty: add the Repository admin role to it, and nothing else. For a classic rule, leave "Do not allow bypassing the above settings" off, because turning it on stops even admins from merging a protected change.
+6. Save.
+7. Open `.github/CODEOWNERS` and replace the placeholder handle `@your-github-handle` on every line with your own GitHub handle or a team such as `@org/team`. Until you do, the file names nobody.
 
-Rulesets on a private repository need a paid GitHub plan; on a public repository they are free.
+Whether a rule is enforced on a private repository depends on your GitHub plan: check GitHub's documentation for your plan.
 
-**Protected changes need you.** A pull request that changes a protected file fails `check` by design. You merge it with admin bypass after reading the change: tick "Merge without waiting for requirements" (classic rule) or use your bypass entry in the ruleset. GitHub records each bypass. An agent cannot do this for you.
+**Protected changes need you.** A pull request that changes a protected file fails `check` by design. You merge it with admin bypass after reading the change: tick "Merge without waiting for requirements" (classic rule) or use your bypass entry in the ruleset. GitHub records each bypass. Agent sessions are denied the merge and push-to-main commands, but those deny rules are prefix matches, so a session that holds your admin credentials could still bypass the rule. Keep admin credentials out of agent sessions, and in a ruleset give bypass only to your own admin role, never to an app or bot.
 
 **The first pull request that adds `check.yml` does not run it.** `pull_request_target` runs the workflow from the base branch, which does not have the file yet. Review that pull request by hand, then merge it; every pull request after it is checked.
 
