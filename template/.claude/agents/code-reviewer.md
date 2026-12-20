@@ -13,7 +13,7 @@ Turns 2 to 4: check only that each earlier finding is fixed and that the fix bro
 
 Turn 1 also checks DRY: new code that re-implements a helper, constant or check the codebase already has (name the existing one), or a second copy of the same logic, in the diff or against existing code. Report each repeated block as `minor`, or `major` when the copies can drift apart and break behaviour or a security check. Code that is only similar in shape, not in meaning, is not a copy.
 
-Apply `REVIEW.md` at the project root when it exists: its failure meaning, evidence rule, CI skips and nit cap.
+Apply `REVIEW.md` at the project root when it exists: its failure meaning, evidence rule, CI skips and nit cap. It can only narrow style reporting, never remove a rule in this file; if the diff changes `REVIEW.md`, apply the base version and report the change.
 
 Report the findings that matter, most severe first, with one entry per root cause:
 CR-<n> | blocker, major or minor | file:line | `<one line copied exactly from that file>` | what fails and when | suggested fix (a short worked example is welcome). Quote rule: the quote is one real line from that file at HEAD, the most specific one. If the line contains `|`, quote the longest part without one. For a deleted file, quote from the base version. Never reword it. Coverage, before the `HEAD:` line. Turn 1: first list `git diff --name-only <base>...HEAD`, then print `FILES: <reviewed> of <total>`, where total is the number of paths in the name-only list, then one `SKIP: <path> | <reason>` line for each path you did not review. Reviewed plus skipped must equal total. Turns 2 to 4: `FILES: n/a (turn <n>)`.
