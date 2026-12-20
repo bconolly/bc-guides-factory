@@ -751,13 +751,13 @@ nofilter_markers() {
   printf '20/12/2026\n%s\n' "$(cd "$d" && git hash-object --no-filters intent.md architecture.md security.md | git hash-object --stdin)" > "$d/APPROVED"
 }
 with_clean_filter() {
-  printf '*.md filter=fix\n' > "$IR/.gitattributes"; git -C "$IR" config filter.fix.clean 'echo FIXED'
+  printf '*.md filter=fix\n' > "$IR/.gitattributes"; git -C "$IR" config filter.fix.clean "sed '/^more\$/d'"
   in_repo fresh_items_repo; in_repo approve_item feat-a; on_branch item/feat-a
 }
 end_clean_filter() { rm -f "$IR/.gitattributes"; git -C "$IR" config --unset filter.fix.clean; }
-with_clean_filter; printf 'more\n' >> "$IR/docs/plan/items/feat-a/plan.md"
+with_clean_filter; nofilter_markers; printf 'more\n' >> "$IR/docs/plan/items/feat-a/plan.md"
 check "ITEM filters: a clean filter does not make a changed item plan look approved" in_repo denied "$IR" "$SRC"
-with_clean_filter; printf 'more\n' >> "$IR/docs/plan/intent.md"
+with_clean_filter; nofilter_markers; printf 'more\n' >> "$IR/docs/plan/intent.md"
 check "ITEM filters: a clean filter does not make a changed shared file look approved" in_repo denied "$IR" "$SRC"
 with_clean_filter; nofilter_markers
 check "ITEM filters: control, markers made without filters allow while a clean filter is configured" in_repo allowed "$IR" "$SRC"
@@ -780,6 +780,11 @@ for t in items items/feat-a items/feat-a/plan.md items/feat-a/APPROVED; do
   check "ITEM links: a symlink at docs/plan/$t fails closed" denied "$IR" "$SRC"
 done
 
+for sf in intent architecture security; do
+  fresh_items_repo; approve_item feat-a; on_branch item/feat-a
+  mv "$IR/docs/plan/$sf.md" "$IR/docs/plan/$sf.real"; ln -s "$sf.real" "$IR/docs/plan/$sf.md"; root_marker "$IR"
+  check "ITEM links: a symlinked $sf.md fails closed even when the root marker hashes it" denied "$IR" "$SRC"
+done
 fresh_items_repo; rmdir "$IR/docs/plan/items"; rm -f "$IR/docs/plan/APPROVED"; cp "$P/docs/plan/plan.md" "$IR/docs/plan/plan.md"
 printf '20/12/2026\n%s\n' "$PLANHASH" > "$IR/docs/plan/APPROVED"; on_branch main
 check "ITEM legacy: with no items folder an approved plan allows code on any branch" allowed "$IR" "$SRC"
