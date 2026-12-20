@@ -470,5 +470,51 @@ for _ in $(seq 40); do
 done
 check "property (40 cases, seed $SEED): any single field edit, deletion, swap or duplicate of an exported row fails verify, and fails rebuild with no database unless it only drops the last row" [ "$prop_bad" = 0 ]
 
+FSM=$FSM_MAIN
+PROJ="$W/proj"; mkdir -p "$PROJ/docs/plan"
+hook() { CLAUDE_PROJECT_DIR="$PROJ" bash "$ROOT/.claude/hooks/$1.sh"; }
+export -f hook; export PROJ ROOT
+progress_to() { "$FSM" progress --out "$PROJ/docs/plan/progress.md"; }
+fresh
+legal_path >/dev/null
+to_reviewed T2 PASS CHANGES >/dev/null; task T2 owner_accepted --role owner --attr quote='ok, accepted' >/dev/null
+three_loops T3; task T3 developer_returned_turn4 --role owner --attr base=$H --attr quote='go on' >/dev/null
+task T4 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null; task T4 reviewers_called --role developer >/dev/null
+progress_to >/dev/null
+check "the hook runs and sees the generated file" bash -c '[ -s "$PROJ/docs/plan/progress.md" ] && [ -f "$ROOT/.claude/hooks/progress-check.sh" ]' _
+check "progress rows are accepted by progress-check.sh unchanged" bash -c '[ -z "$(hook progress-check)" ]' _
+rm -f "$PROJ/docs/plan/.progress-seen"
+check "review-check.sh names exactly the built task in the generated rows" bash -c '[[ "$(hook review-check)" == *"Built but not reviewed: T3."* ]]' _
+"$FSM" progress >"$W/p1.md"; "$FSM" progress >"$W/p2.md"
+check "generating twice gives identical bytes" cmp -s "$W/p1.md" "$W/p2.md"
+check "progress to a file and to stdout give the same bytes" cmp -s "$W/p1.md" "$PROJ/docs/plan/progress.md"
+check "a registered task with no base yet is left out of the rows" bash -c '! grep -q "^| T9 |" "$1"' _ "$W/p1.md"
+check "the done rows carry both verdicts or the owner acceptance with the quote" bash -c 'grep -q "^| T1 | done | 1 | base: [0-9a-f]\{40\}, head: [0-9a-f]\{40\}, code: PASS, sec: PASS" "$1" && grep -q "^| T2 | done | 1 | .*owner accepted, msg: \"ok, accepted\"" "$1"' _ "$W/p1.md"
+check "the turn is the number of developer returns and turn 4 carries the owner quote" bash -c 'grep -q "^| T3 | built | 4 | .*msg: \"go on\"" "$1"' _ "$W/p1.md"
+check "progress takes no positional argument and refuses unknown flags" bash -c '! "$1" progress T1 >/dev/null 2>&1 && ! "$1" progress --in x >/dev/null 2>&1' _ "$FSM"
+check "progress refuses a missing database and writes nothing" bash -c 'FSM_DB="$2/none/x.db" "$1" progress --out "$2/never.md" >/dev/null 2>&1; [ $? = 1 ] && [ ! -e "$2/never.md" ]' _ "$FSM" "$W"
+"$FSM" state task >"$W/state.txt"
+check "state prints one short line per open item and none for done items" bash -c '[ "$(grep -c . "$1")" = "$(grep -c " turn [0-9]$" "$1")" ] && ! grep -q "^T1 \|^T2 " "$1" && grep -qx "T3 built turn 4" "$1" && grep -qx "T4 reviewing turn 1" "$1" && grep -q "^T5 building turn 0$" "$1"' _ "$W/state.txt"
+check "state of an unknown machine is refused" refuses_with "unknown machine" state nope
+check "state needs exactly one machine argument" bash -c '! "$1" state >/dev/null 2>&1 && ! "$1" state task x >/dev/null 2>&1' _ "$FSM"
+
+fresh
+hostile_row() { task "$1" developer_returned --role developer --attr base=$H --attr turn=1 --note "$2" >/dev/null && task "$1" reviewers_called --role developer --note "$2" >/dev/null; }
+hostile_row T1 'a|b `c` "d" &amp; e'
+hostile_row T2 '| | `'
+"$FSM" progress >"$W/h.md"
+check "pipe, backtick and quote in a note are escaped so each row keeps four cells" bash -c 'for r in T1 T2; do l=$(grep "^| $r |" "$1"); [ "$(tr -cd "|" <<<"$l" | wc -c)" = 5 ] || exit 1; [[ $l != *\`* ]] || exit 1; done' _ "$W/h.md"
+rm -f "$PROJ/docs/plan/.progress-seen"; cp "$W/h.md" "$PROJ/docs/plan/progress.md"
+check "rows built from hostile notes are accepted by progress-check.sh" bash -c '[ -z "$(hook progress-check)" ]' _
+check "row escaping round-trips for every printable note, with no pipe, backtick or quote left (400 cases)" python3 -I -B -c '
+import html, importlib.util, random, sys
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+rng = random.Random(int(sys.argv[2])); alpha = [chr(c) for c in range(0x20, 0x7f)] + ["&amp;", "&#124;", "&quot;"]
+for _ in range(400):
+    s = "".join(rng.choice(alpha) for _ in range(rng.randint(0, 40)))
+    e = m.cell_text(s)
+    assert not set(e) & set("|`\""), (s, e)
+    assert html.unescape(e) == s, (s, e)' "$ROOT/scripts/fsm/fsm.py" "$SEED"
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

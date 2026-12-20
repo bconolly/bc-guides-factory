@@ -5,6 +5,8 @@
   fsm.py export [--out <file>]                 write the history as JSONL (default docs/plan/fsm-history.jsonl)
   fsm.py verify [--in <file>] [--base <git-ref>]  check the chain, the export, every move and every stored state
   fsm.py rebuild [--in <file>]                 recreate a missing database from a verified export
+  fsm.py progress [--out <file>]               print (or write) the task rows for docs/plan/progress.md
+  fsm.py state <machine>                       one short line per item that is not in a terminal state
 
 Why this exists: the table in docs/machines/<machine>.json is the only source of truth, so every
 move goes through here, is checked against it, and is recorded in one SQLite transaction (the
@@ -117,10 +119,10 @@ def check_note(text, label="note"):
     return text
 
 
-ARITY = {"init": 0, "add": 2, "transition": 3, "export": 0, "verify": 0, "rebuild": 0}
+ARITY = {"init": 0, "add": 2, "transition": 3, "export": 0, "verify": 0, "rebuild": 0, "progress": 0, "state": 1}
 FLAGS_FOR = {"init": (), "add": ("--role",), "transition": ("--role", "--note", "--attr"),
-             "export": ("--out",), "verify": ("--in", "--base"), "rebuild": ("--in",)}
-USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] [--base <git-ref>] | rebuild [--in <file>]"
+             "export": ("--out",), "verify": ("--in", "--base"), "rebuild": ("--in",), "progress": ("--out",), "state": ()}
+USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] [--base <git-ref>] | rebuild [--in <file>] | progress [--out <file>] | state <machine>"
 
 
 def parse_args(argv):
@@ -158,8 +160,9 @@ def parse_args(argv):
             req["path"] = check_text(flags[flag], PATH_ARG, "path")
     if "--base" in flags:
         req["base"] = check_text(flags["--base"], GIT_REF, "base")
-    if cmd in ("add", "transition"):
+    if cmd in ("add", "transition", "state"):
         req["machine"] = check_text(pos[1], NAME, "machine")
+    if cmd in ("add", "transition"):
         req["item"] = check_text(pos[2], ITEM, "id")
     if cmd == "transition":
         req["event"] = check_text(pos[3], IDENT, "event")
@@ -649,7 +652,79 @@ def cmd_rebuild(req):
     return "rebuilt %d history rows and %d items into %s" % (len(rows), len(states), target)
 
 
-HISTORY_CMDS = {"export": cmd_export, "verify": cmd_verify, "rebuild": cmd_rebuild}
+PROGRESS_MACHINE = "task"
+TURN_EVENTS = {"developer_returned", "developer_returned_turn4"}
+CELL_ESCAPES = (("&", "&amp;"), ("|", "&#124;"), ("`", "&#96;"), ('"', "&quot;"))
+PROGRESS_HEAD = "# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n"
+
+
+def cell_text(text):
+    """Escape what would break a markdown row or the hooks' msg: "..." match; html.unescape reverses it."""
+    for raw, entity in CELL_ESCAPES:
+        text = text.replace(raw, entity)
+    return text
+
+
+def summarize(rows, machine):
+    """Per item, in order of registration: its turn (developer returns), whether the owner accepted, its last note."""
+    items = {}
+    for row in rows:
+        if row["machine"] != machine:
+            continue
+        info = items.setdefault(row["item"], {"turn": 0, "accepted": False, "note": ""})
+        info["turn"] += row["event"] in TURN_EVENTS
+        info["accepted"] = info["accepted"] or row["event"] == "owner_accepted"
+        info["note"] = row["note"] or info["note"]
+    return items
+
+
+def progress_cell(attrs, info):
+    parts = ["%s: %s" % (k, attrs[k]) for k in ("base", "head", "code", "sec") if k in attrs]
+    if info["accepted"]:
+        parts.append("owner accepted")
+    if info["note"]:
+        parts.append("note: " + cell_text(info["note"]))
+    if "quote" in attrs:
+        parts.append('msg: "%s"' % cell_text(attrs["quote"]))
+    return ", ".join(parts)
+
+
+def _read_summary(machine):
+    conn = open_db(db_path(), readonly=True)
+    try:
+        rows, states = check_database(conn)
+    finally:
+        conn.close()
+    return states, summarize(rows, machine)
+
+
+def cmd_progress(req):
+    """Rows the Stop hooks parse; a task with no base yet has no row, because the hooks refuse a row without one."""
+    states, items = _read_summary(PROGRESS_MACHINE)
+    lines = []
+    for item, info in items.items():
+        state, blob, _ = states[(PROGRESS_MACHINE, item)]
+        attrs = json.loads(blob)
+        if "base" in attrs:
+            lines.append("| %s | %s | %d | %s |\n" % (item, state, info["turn"], progress_cell(attrs, info)))
+    text = PROGRESS_HEAD + "".join(lines)
+    if req.get("path"):
+        _write_atomic(req["path"], text)
+        return "wrote %d rows to %s" % (len(lines), req["path"])
+    return text.rstrip("\n")
+
+
+def cmd_state(req):
+    doc = load_table(req["machine"])
+    states, items = _read_summary(doc["machine"])
+    shows_turn = bool(TURN_EVENTS & {e["event"] for e in doc["events"]})
+    lines = ["%s %s%s" % (item, states[(doc["machine"], item)][0], " turn %d" % info["turn"] if shows_turn else "")
+             for item, info in items.items() if states[(doc["machine"], item)][0] not in doc["terminal"]]
+    return "\n".join(lines) or "no open %s items" % doc["machine"]
+
+
+HISTORY_CMDS = {"export": cmd_export, "verify": cmd_verify, "rebuild": cmd_rebuild, "progress": cmd_progress,
+                "state": cmd_state}
 
 
 def main(argv):
