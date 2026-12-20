@@ -103,7 +103,11 @@ The retry counter has a small lifecycle (clear, failing n, gave up). It is model
 
 ## How to run it
 
-n/a. Armature is an installer and harness, not an app. Proof for each slice is test output (`bash tests/run-all.sh`, plus the slice's own test file).
+n/a
+
+## Proof per slice
+
+Armature is an installer and harness, not an app. Proof for each slice is test output (`bash tests/run-all.sh`, plus the slice's own test file). The block above was set to exactly `n/a` on 20/12/2026 with the owner's card click "Yes, edit it and run in parallel", so that `build-slice` step 1 lets later slices start.
 
 ## Slices in build order
 
