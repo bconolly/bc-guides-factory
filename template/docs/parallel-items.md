@@ -1,6 +1,8 @@
 # Parallel features and bugs
 
-Several features or bugs can be planned and built at the same time, each in its own session or worktree on its own git branch. This guide is the one source for the layout and branch rule. The gate's own rules are in `docs/plan-gate.md` of the Armature repository.
+Several features or bugs can be planned and built at the same time, each in its own session or worktree on its own git branch. This guide is the one source for the layout, the branch rule and the gate rules.
+
+Planned, not yet active: the plan gate does not read `docs/plan/items/` until the gate change (task P1-T2) is applied by the owner. Until then the gate works as before, with one plan and one marker.
 
 ## Layout
 
@@ -10,9 +12,9 @@ An item is one feature or one bug. Create its folder with its own files:
 - `docs/plan/items/<id>/APPROVED`: the item's marker. line 1 is the date, line 2 is the git blob hash of that `plan.md`, line 3 is the item id on its own line.
 - `docs/plan/items/<id>/progress.md` and `deferred.md`: the item's own task record and findings, so two branches never edit the same row.
 
-`<id>` matches `^[A-Za-z0-9._-]+$`, is not `.` or `..`, and is made unique by a prefix such as `FEAT-<slug>` or `BUG-<n>`.
+`<id>` must match `^[A-Za-z0-9._-]+$`, and `.` and `..` are refused. Make it unique by a prefix such as `FEAT-<slug>` or `BUG-<n>`.
 
-Shared files stay in `docs/plan/`: `intent.md`, `architecture.md`, `security.md` and `learnings.md`. Changing any of them is a separate approval that applies to every item.
+Shared files stay in `docs/plan/`: `intent.md`, `architecture.md`, `security.md` and `learnings.md`. `learnings.md` is shared but is not hashed. Changing `intent.md`, `architecture.md` or `security.md` needs the separate approval that applies to every item.
 
 ## Branch rule
 
@@ -24,7 +26,7 @@ Once `docs/plan/items/` exists, line 2 of `docs/plan/APPROVED` is the hash of th
 
 ## What the gate allows
 
-With a `docs/plan/items/` folder, a code edit is allowed only when all of these hold: the branch is `item/<id>` with a valid id, the item's marker carries that same id on line 3 and the hash of the item's `plan.md` on line 2, and the root marker matches the shared files. Anything else allows only `docs/plan/`. The gate fails closed: a detached HEAD, git missing, a worktree with no branch, another branch name or a hostile id (`..`, an extra `/`, control characters, non-ASCII) never falls back to the single-plan marker.
+With a `docs/plan/items/` folder, a code edit is allowed only when all of these hold: the branch is `item/<id>` with a valid id, the item's marker carries that same id on line 3 (on its own line) and the hash of the item's `plan.md` on line 2, and the root marker matches the shared files. Anything else allows only `docs/plan/`. The gate fails closed: a detached HEAD, git missing, a worktree with no branch, another branch name or a hostile id (`..`, an extra `/`, control characters, non-ASCII) never falls back to the single-plan marker.
 
 ## No `docs/plan/items/` folder
 
