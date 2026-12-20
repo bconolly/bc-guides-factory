@@ -61,7 +61,7 @@ For a project with an app, S1 is the walking skeleton: the boot and one end-to-e
 |---|---|---|---|---|---|---|
 | P1-T1 | Gate tests per item | P1 | AC-14, AC-15, AC-18, AC-19, AC-20 | tests/hooks_test.sh | 200 | for generated item ids and marker states, a code edit is allowed only when that item's marker matches its plan hash; any hostile id is denied |
 | P1-T2 | Gate resolves item from branch (owner edits by hand) | P1 | AC-14, AC-15, AC-18, AC-19, AC-20 | .claude/hooks/plan-gate.sh, template/.claude/hooks/plan-gate.sh | 120 | same properties as P1-T1 pass |
-| P1-T3 | Skills use item paths (owner edits by hand) | P1 | AC-16, AC-17 | .claude/skills/plan-approval/SKILL.md, .claude/skills/bugfix/SKILL.md, .claude/skills/build-slice/SKILL.md, .claude/skills/eval-set/SKILL.md, template copies | 250 | n/a, prose and shell checks; reviewers check each item path |
+| P1-T3 | Skills use item paths (owner edits by hand) | P1 | AC-16, AC-17 | .claude/skills/plan-approval/SKILL.md, .claude/skills/bugfix/SKILL.md, .claude/skills/build-slice/SKILL.md, .claude/skills/eval-set/SKILL.md, .claude/skills/intent-interview/SKILL.md, .claude/skills/existing-code/SKILL.md, .claude/agents/developer.md, .claude/agents/judge.md, .claude/agents/code-reviewer.md, template copies | 300 | n/a, prose and shell checks; reviewers check each item path |
 | P1-T4 | Docs, installer and template tests | P1 | AC-17, AC-18 | docs/plan-gate.md, README.md, template/docs/, install.sh, tests/template_test.sh, tests/install_test.sh | 200 | n/a, example tests only; existing install tests pass unchanged |
 | P1-T5 | Hooks, settings and reviewer use item paths (owner edits by hand) | P1 | AC-21 | .claude/hooks/progress-check.sh, .claude/hooks/review-check.sh, .claude/hooks/item-dir.sh, .claude/settings.json, .claude/agents/security-reviewer.md, template copies, tests/hooks_test.sh, tests/template_test.sh, docs/harness-changes.md | 300 | n/a, shell and config; reviewers check each item path and that no items/ folder leaves behaviour unchanged |
 | S1-T1 | Task table and linter | S1 | AC-2 | docs/machines/task.json, scripts/fsm/lint.py, tests/fsm_test.sh | 220 | lint passes a valid table; any single mutation (dropped target, duplicate event, unknown role, orphan state) fails lint |
@@ -95,4 +95,4 @@ For a project with an app, S1 is the walking skeleton: the boot and one end-to-e
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: owner said "Approve" on a card in the session, 20/12/2026 (AC-21 reworded)
+- [x] Plan approved: owner said "Approve" on a card in the session, 20/12/2026 (P1-T3 row widened)
