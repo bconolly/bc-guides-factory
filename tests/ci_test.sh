@@ -141,6 +141,7 @@ srt_labels() { awk '/^  [a-z0-9-]+:/ { if (sub(/^  /, "")) job = $1 } /^    runs
 check "every test.yml job that runs srt uses the same pinned runner label" bash -c "$(declare -f srt_labels) && l=\$(srt_labels '$T') && [ \$(printf '%s\n' \"\$l\" | grep -c .) -eq 1 ] && [ \"\$l\" != ubuntu-latest ]"
 
 yk() { printf '%s["'"'"']?(%s)["'"'"']?[ ]*:' "${2:-^ +(-[ ]+)?}" "$1"; }
+no_yaml_breaks() { ! LC_ALL=C grep -qP '\r|\xc2\x85|\xe2\x80[\xa8\xa9]' "$1"; }
 no_top_defaults() { ! grep -qE "$(yk defaults '^')" "$1"; }
 guard_step_ok() {
   local ik='if|continue-on-error'
@@ -187,9 +188,9 @@ pwsh_listed() {
     END { for (k in key) if (key[k] > 1) bad = 1; exit !(!bad && key["runs-on:"] == 1 && key["steps:"] == 1 && uses == 1 && run == 1 && with <= 1 && cred <= 1) }'
 }
 pwsh_allowed() { pwsh_listed "$1" && ! job_block "$1" pwsh | grep -qiE 'curl|wget|apt-get|invoke-webrequest|iwr|\birm\b|invoke-restmethod|pip |npm |Install-Module|dotnet tool|brew |choco'; }
-pwsh_ok() { no_top_defaults "$1" && pr_plain "$1" && guard_step_ok "$1" pwsh 'pwsh -NoProfile -File tests\/install\.tests\.ps1' strict && pwsh_allowed "$1"; }
+pwsh_ok() { no_yaml_breaks "$1" && no_top_defaults "$1" && pr_plain "$1" && guard_step_ok "$1" pwsh 'pwsh -NoProfile -File tests\/install\.tests\.ps1' strict && pwsh_allowed "$1"; }
 pw_yml() { printf 'on:\n  pull_request:\n%sjobs:\n  pwsh:\n    runs-on: ubuntu-24.04\n%s    steps:\n      - uses: actions/checkout@%s\n%s      - %srun: pwsh -NoProfile -File tests/install.tests.ps1\n%s' "$1" "$2" "$PIN" "${5:-}" "$3" "${6:-}" > "$4"; }
-PW_FNS="$(declare -f yk no_top_defaults job_block job_has guard_step_ok pr_plain pwsh_listed pwsh_allowed pwsh_ok)"
+PW_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has guard_step_ok pr_plain pwsh_listed pwsh_allowed pwsh_ok)"
 pw_refused() { pw_yml "$2" "$3" "$4" "$Y/pw.yml" "${5:-}" "${6:-}"; check "pwsh job: refused with $1" bash -c "$PW_FNS; ! pwsh_ok '$Y/pw.yml'"; }
 pw_accepted() { pw_yml "$2" "$3" "$4" "$Y/pw.yml" "${5:-}" "${6:-}"; check "pwsh job: accepted with $1" bash -c "$PW_FNS; pwsh_ok '$Y/pw.yml'"; }
 pw_yml '' '' '' "$Y/pw0.yml"
@@ -309,7 +310,7 @@ pw_accepted "a word that only contains irm" '' '    env:
       NOTE: confirm
 ' ''
 PW_DECOY_NEUTRAL=($'\043 decoy' $'    \043 decoy' $'      \043 decoy' $'        \043 decoy' '')
-PW_DECOY_CHANGING=('    ? if' '    : false' '      - *x' '      - &x run: echo hi' '    if: false' '        if: false' '    "continue-on-error": true' '    "r\u0075n": echo hi' '      - "r\u0075n": echo hi' '    strategy:' '    permissions:' '    outputs:' '    "shell": bash' '    <<: *y' '      - uses: ./local' '      - name: x' '      - !!str run: echo hi' '      - ? run' '        : echo hi' '        shell: bash' '        working-directory: sub' '    - x')
+PW_DECOY_CHANGING=('    ? if' '    : false' '      - *x' '      - &x run: echo hi' '    if: false' '        if: false' '    "continue-on-error": true' '    "r\u0075n": echo hi' '      - "r\u0075n": echo hi' '    strategy:' '    permissions:' '    outputs:' '    "shell": bash' '  ? x' '  !!str bash:' '    <<: *y' '      - uses: ./local' '      - name: x' '      - !!str run: echo hi' '      - ? run' '        : echo hi' '        shell: bash' '        working-directory: sub' '    - x')
 pw_yml '' '    timeout-minutes: 15
     env:
       POWERSHELL_TELEMETRY_OPTOUT: "1"
@@ -344,13 +345,13 @@ check "both Windows jobs use the same pinned label, not windows-latest" bash -c 
 code_lines() { awk '!/^[ ]*(\043.*)?$/'; }
 top_expected() { printf '%s\n' 'name: Installer tests' 'on:' '  pull_request:' '  push:' '    branches: [main]' '  workflow_dispatch:' 'permissions:' '  contents: read' 'concurrency:' '  group: ${{ github.workflow }}-${{ github.ref }}' '  cancel-in-progress: true'; }
 top_ok() {
-  TE="$(top_expected)" awk '
+  no_yaml_breaks "$1" && code_lines < "$1" | TE="$(top_expected)" awk '
     BEGIN { n = split(ENVIRON["TE"], e, "\n") }
-    /^[ ]*(\043.*)?$/ { next }
-    !inj { if ($0 == "jobs:") { inj = 1; if (i != n) bad = 1; next } i++; if ($0 != e[i]) bad = 1; next }
+    !inj { if ($0 == "jobs:") { inj = 1; want = 1; if (i != n) bad = 1; next } i++; if ($0 != e[i]) bad = 1; next }
+    want { want = 0; if ($0 !~ /^  [a-z0-9-]+:$/) bad = 1 }
     /^[^ ]/ || /^ [^ ]/ { bad = 1; next }
     /^  [^ ]/ { if ($0 !~ /^  [a-z0-9-]+:$/ || seen[$0]++) bad = 1 }
-    END { exit !(inj && !bad) }' "$1"
+    END { exit !(inj && !bad) }'
 }
 cs_expected() {
   printf '%s\n' '  commit-size:' "    if: github.event_name == 'pull_request'" '    runs-on: ubuntu-24.04' '    timeout-minutes: 5' '    steps:' \
@@ -359,7 +360,7 @@ cs_expected() {
     '          HEAD_SHA: ${{ github.event.pull_request.head.sha }}' '        run: bash .github/scripts/check-commit-size.sh "$BASE_SHA" "$HEAD_SHA"'
 }
 commit_size_ok() { no_top_defaults "$1" && top_ok "$1" && [ "$(job_block "$1" commit-size | code_lines)" = "$(cs_expected)" ]; }
-CS_FNS="$(declare -f yk no_top_defaults job_block code_lines top_expected top_ok cs_expected commit_size_ok)"
+CS_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines top_expected top_ok cs_expected commit_size_ok)"
 check "test.yml has a commit-size job that runs the root check on pull requests, read-only, pinned and not skippable" bash -c "$CS_FNS; commit_size_ok '$T'"
 check "commit-size job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' commit-size)\" ] && [ \"\$(job_label '$T' commit-size)\" = \"\$(srt_labels '$T')\" ]"
 check "commit-size job: has a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' commit-size '^    timeout-minutes: [0-9]+\$'"
@@ -403,8 +404,20 @@ cs_refused "an extra top-level env: key" 's/^on:/env: {A: b}\non:/'
 cs_refused "pull_request_target" 's/^  pull_request:$/  pull_request_target:/'
 cs_refused "write permission" 's/^  contents: read$/  contents: write/'
 cs_refused "a different concurrency group" 's/^  cancel-in-progress: true$/  cancel-in-progress: false/'
-CS_FIRST=$(grep -n '^  commit-size:' "$T" | cut -d: -f1); CS_LAST=$(( $(grep -n '^  active-security-e2e:' "$T" | cut -d: -f1) - 1 ))
+cs_refused "the concurrency block gone" '/^concurrency:/,/^  cancel-in-progress/d'
+cs_refused "a top-level env: key after jobs:" '$a env: {A: b}'
+cs_refused "a job indented four spaces straight after jobs:" 's/^jobs:$/jobs:\n    x: y/'
+for brk in '\r' '\xc2\x85' '\xe2\x80\xa8' '\xe2\x80\xa9'; do
+  { printf '%s' "$(cat "$T")"; printf "${brk}defaults:${brk}  run:${brk}    shell: \"true {0}\"\n"; } > "$Y/brk.yml"
+  check "commit-size job: refused with a hidden top-level defaults: after a YAML line break [$brk]" bash -c "$CS_FNS; ! commit_size_ok '$Y/brk.yml'"
+  check "pwsh job: refused with a hidden top-level defaults: after a YAML line break [$brk]" bash -c "$PW_FNS; ! pwsh_ok '$Y/brk.yml'"
+done
+CS_FIRST=$(grep -n '^  commit-size:' "$T" | cut -d: -f1); CS_LAST=$(( CS_FIRST + $(job_block "$T" commit-size | wc -l) - 1 ))
+check "commit-size sweep range covers the whole job" test "$CS_LAST" -gt "$CS_FIRST"
 check "commit-size job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs (exhaustive pool)" test -z "$(decoy_sweep "$CS_FNS" commit_size_ok "$T" "$CS_FIRST" "$CS_LAST")"
+JOBS_LINE=$(grep -n '^jobs:$' "$T" | cut -d: -f1)
+top_bad=$(decoy_sweep "$CS_FNS" commit_size_ok "$T" 0 "$JOBS_LINE")
+check "top level of test.yml: every seeded decoy or spelling at every line before the jobs is refused exactly when it changes what runs" test -z "$top_bad"
 check "test.yml has no top-level defaults: key, which would reach every job" no_top_defaults "$T"
 for ch in '*' '?' '[' ']' ':' '/'; do
   SD=$(mktemp -d); cp "$S" "$SD/"; printf 'good.lock\na%sb.lock\n' "$ch" > "$SD/lock-files.txt"
