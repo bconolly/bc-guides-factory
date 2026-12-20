@@ -72,6 +72,7 @@ check_tests() {
   added=$(grep -E '^\+[^+]' <<<"$body" | sed 's/^+//'); removed=$(grep -E '^-[^-]' <<<"$body" | sed 's/^-//')
   # Framework modifiers are looked for only in JavaScript and TypeScript files, so Rust like it.skip(1) is not flagged.
   jsadded=$(gd -U0 "$base" "$head" -- '*.js' '*.jsx' '*.ts' '*.tsx' '*.mjs' '*.cjs' '*.mts' '*.cts' '*.vue' '*.svelte' ':(exclude)docs' | grep -E '^\+[^+]' | sed 's/^+//')
+  # SKIPJS stays case-sensitive so ordinary code like args.skip(1) or Items.skip(2) is not flagged.
   { grep -qiE -- "$SKIP" <<<"$added" || grep -qE -- "$SKIPJS" <<<"$jsadded"; } && bad="$bad skip-marker-added"
   [ "$(count "$MARK" <<<"$removed")" -le "$(count "$MARK" <<<"$added")" ] || bad="$bad test-markers-lost"
   [ "$(count "$ASSERT" <<<"$removed")" -le "$(count "$ASSERT" <<<"$added")" ] || bad="$bad assertions-lost"

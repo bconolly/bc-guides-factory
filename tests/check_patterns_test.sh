@@ -13,7 +13,7 @@ NAMES=(PROTECTED SKIP SKIPJS SHOULD_PANIC TESTMARK MARK ASSERT TEST_PATH_RE)
 
 load() { [ -f "$PAT" ] && source "$PAT"; }
 check "the patterns file exists" test -f "$PAT"
-check "the patterns file holds assignments only" bash -c '[ -f "$1" ] && ! grep -qvE "^([A-Z_]+=.*)?$" "$1"' _ "$PAT"
+check "the patterns file holds assignments only" bash -c '[ -f "$1" ] && ! grep -qvE "^([A-Z_]+='"'"'[^'"'"']*'"'"')?$" "$1"' _ "$PAT"
 check "the patterns file defines every pattern" bash -c 'source "$1" 2>/dev/null; shift; for n in "$@"; do [ -n "${!n:-}" ] || exit 1; done' _ "$PAT" "${NAMES[@]}"
 check "the patterns file defines nothing else" bash -c '[ -f "$1" ] && ! grep -E "^[A-Za-z_]+=" "$1" | cut -d= -f1 | grep -vxE "$2"' _ "$PAT" "$(IFS='|'; echo "${NAMES[*]}")"
 check "git-safe.sh sources the patterns file and defines none of them" bash -c 'grep -q "check-patterns.sh" "$1" && ! grep -qE "^(TEST_PATH_RE|PROTECTED)=" "$1"' _ "$GS"
@@ -35,16 +35,21 @@ check "PROTECTED matches every listed path at the root and nested" prop_protecte
 
 prop_docs_free() {
   load || return 1
-  local i n p seg segs=(docs plan guides notes a b adr spec deep) name
+  local i n p seg segs=(docs plan guides notes a b adr spec deep) name names=(plan.md APPROVED REVIEW.md CLAUDE.md CLAUDE.local.md) want got
   for ((i = 0; i < 500; i++)); do
     p=docs; n=$((RANDOM % 4))
     while [ "$n" -gt 0 ]; do seg=${segs[RANDOM % ${#segs[@]}]}; p="$p/$seg"; n=$((n - 1)); done
-    name=$(printf 'n%s' "$RANDOM"); p="$p/$name.md"
-    [[ "$p" =~ $PROTECTED ]] && { echo "docs path protected: $p"; return 1; }
+    if [ $((RANDOM % 3)) = 0 ]; then name=${names[RANDOM % ${#names[@]}]}; else name="n$RANDOM.md"; fi
+    p="$p/$name"; want=0; got=0
+    case "$p" in docs/plan/plan.md|docs/plan/APPROVED|*/REVIEW.md|*/CLAUDE.md|*/CLAUDE.local.md) want=1 ;; esac
+    [[ "$p" =~ $PROTECTED ]] && got=1
+    [ "$got" = "$want" ] || { echo "docs path wrong: $p"; return 1; }
   done
   return 0
 }
-check "PROTECTED never matches a generated docs markdown path" prop_docs_free
+check "PROTECTED matches a generated docs path only for the plan, its approval, REVIEW.md and CLAUDE files (matching those anywhere is stricter and intended)" prop_docs_free
+check "PROTECTED matches everything under .github at any depth and not docs/plan/progress.md" bash -c 'source "$1"; for p in .github/dependabot.yml .github/actions/x/action.yml .github/duplicate-allowlist.txt .github/workflows/ci.yml template/.github/workflows/ci.yml .github/scripts/x.sh; do [[ "$p" =~ $PROTECTED ]] || exit 1; done; [[ docs/plan/progress.md =~ $PROTECTED ]] && exit 1; exit 0' _ "$PAT"
+check "git-safe.sh refuses explicitly when the patterns file is missing" bash -c 'd=$(mktemp -d); mkdir -p "$d/capabilities/_lib"; cp "$1" "$d/capabilities/_lib/"; out=$(bash -c "source $d/capabilities/_lib/git-safe.sh" 2>&1); rc=$?; rm -rf "$d"; [ "$rc" = 2 ] && grep -q "check-patterns.sh missing" <<<"$out"' _ "$GS"
 check "PROTECTED matches only the plan and its approval under docs/plan" bash -c 'source "$1"; for p in docs/plan/APPROVED docs/plan/plan.md; do [[ "$p" =~ $PROTECTED ]] || exit 1; done; for p in docs/plan/progress.md docs/plan/deferred.md docs/plan/sub/plan.md docs/plan/APPROVED.md docs/intent.md; do [[ "$p" =~ $PROTECTED ]] && exit 1; done; exit 0' _ "$PAT"
 
 prop_test_path() {
@@ -72,7 +77,7 @@ fails_protected() {
   git -C "$P" add -A; git -C "$P" commit -q -m c
   bash "$CHK" --project "$P" --base "$BASE" 2>&1 | grep -q '^FAIL protected-untouched'
 }
-for f in REVIEW.md .github/CODEOWNERS .github/scripts/x.sh sub/REVIEW.md; do
+for f in REVIEW.md .github/CODEOWNERS .github/scripts/x.sh sub/REVIEW.md .github/dependabot.yml .github/actions/x/action.yml .github/duplicate-allowlist.txt .github/workflows/ci.yml template/.github/workflows/ci.yml; do
   check "check.sh fails protected-untouched for a change to $f" fails_protected "$f"
 done
 passes_protected() { ! fails_protected "$1"; }
