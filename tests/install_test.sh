@@ -415,6 +415,13 @@ sed -i '/^## Review loop/,$d' "$d/$BASEDIR/CLAUDE.md"; printf '%s\n' "$OLDAGENTS
 cp "$d/CLAUDE.md" "$d/claude.orig"; up "$d" >/dev/null
 check "merge: dropping the Agents section and adding the Review loop keeps every owner Never rule" "subseq $d/claude.orig $d/CLAUDE.md && grep -q '^- Never commit secrets' $d/CLAUDE.md && grep -q '^- Never log tokens' $d/CLAUDE.md && grep -q '^- Never post to a real external account' $d/CLAUDE.md && grep -q '^- Never add a dependency' $d/CLAUDE.md"
 
+OLDBASE="$ROOT/tests/fixtures/claude-md-old-base.md"; FAILEDCHK='- Any failed check goes back to the developer.'
+d=$(new); base_install "$d"; { cat "$OLDBASE"; echo '- my own agents rule'; echo; sed -n '/^## Project/,$p' "$d/CLAUDE.md"; } > "$d/c.old"; mv "$d/c.old" "$d/CLAUDE.md"; cp "$OLDBASE" "$d/$BASEDIR/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
+out=$(up "$d"); rc=$?; out2=$(up "$d")
+check "old base: every owner line is kept, in order, including the whole old Agents section and the owner's line in it" "[ $rc -eq 0 ] && subseq $d/claude.orig $d/CLAUDE.md && grep -qxF -- '## Agents (see .claude/agents)' $d/CLAUDE.md && grep -qxF -- '- my own agents rule' $d/CLAUDE.md"
+check "old base: the new Review loop section is added once, and the old failed-check line stays in Agents until the owner deletes it" "[ \"\$(grep -cx '## Review loop' $d/CLAUDE.md)\" = 1 ] && [ \"\$(grep -cF -- '$FAILEDCHK' $d/CLAUDE.md)\" = 2 ] && printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: ## Review loop\$'"
+check "old base: the note says your own lines are kept, and the base moves on so a second upgrade is quiet" "printf '%s' \"\$out\" | grep -q '^CLAUDE.md: your own lines are kept\.' && cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && printf '%s' \"\$out2\" | grep -q 'Already up to date'"
+
 d=$(new); base_install "$d"; both "$d" "/^$PROPLINE/d"; sed -i 's/$/\r/' "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
 up "$d" >/dev/null
 check "merge: CRLF: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
