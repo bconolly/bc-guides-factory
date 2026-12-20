@@ -40,6 +40,7 @@ function Exists($p) { try { [void][IO.File]::GetAttributes($p); $true } catch { 
 function IsLink($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and (($i.LinkType -eq 'SymbolicLink') -or ($i.LinkType -eq 'Junction')) }
 $ord = [StringComparison]::Ordinal
 $CiRel = '.github/workflows/ci.yml'
+$CheckRel = '.github/workflows/check.yml'
 $onWindows = (-not (Test-Path variable:IsWindows)) -or $IsWindows
 $RustOnlyRels = @('rust-toolchain.toml', 'deny.toml', $CiRel)
 # The helper must not be called Git: PowerShell would call the function, not git.exe.
@@ -128,7 +129,7 @@ function ParentIsLink([string]$rel) {
   $false
 }
 function Test-PlainRel([string]$rel) { (IsPlain (Join-Path $Target $rel)) -and -not (ParentIsLink $rel) }
-# Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
+# Replace set: the template files under .claude/ and .github/scripts/, ci.yml and check.yml. Everything else is copied only if missing.
 function Test-Prebase([string]$rel) {
   $pf = Join-Path $PSScriptRoot 'prebase-files.txt'
   if (-not (Test-Path -LiteralPath $pf -PathType Leaf)) { return $false }
@@ -137,7 +138,7 @@ function Test-Prebase([string]$rel) {
 }
 function InReplaceSet([string]$rel) {
   if ($rel.StartsWith("$baseRel/", $ord)) { return $false }
-  $rel.StartsWith('.claude/', $ord) -or $rel.StartsWith('.github/scripts/', $ord) -or ($rel -ceq $CiRel)
+  $rel.StartsWith('.claude/', $ord) -or $rel.StartsWith('.github/scripts/', $ord) -or ($rel -ceq $CiRel) -or ($rel -ceq $CheckRel)
 }
 # The hash the manifest recorded for a path (empty when there is none).
 function Get-MfHash([string]$rel) {

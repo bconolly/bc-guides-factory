@@ -477,7 +477,7 @@ check "git: two big files with a one line change each fit in one commit, the bas
 
 # --- Base record: the installer notes what it wrote, so --upgrade can tell the owner's edits from old template text ---
 d=$(repo); BASE=$(git -C "$d" rev-parse HEAD); printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
-nrep=$(cd "$ROOT/template" && find .claude .github/scripts .github/workflows/ci.yml -type f | wc -l)
+nrep=$(cd "$ROOT/template" && find .claude .github/scripts .github/workflows/ci.yml .github/workflows/check.yml -type f | wc -l)
 check "base: a fresh install writes the template CLAUDE.md and a manifest" "cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && [ -s $d/$BASEDIR/manifest.sha256 ]"
 check "base: the manifest has one line per replace-set file, with the template hash, and not itself" "[ \"\$(wc -l < $d/$BASEDIR/manifest.sha256)\" = $nrep ] && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && grep -q '  .github/workflows/ci.yml\$' $d/$BASEDIR/manifest.sha256 && ! grep -q 'harness-base\\|  docs/' $d/$BASEDIR/manifest.sha256"
 check "base: the base files are committed with the rest, nothing left over" "git -C $d ls-files | grep -q '^$BASEDIR/CLAUDE.md\$' && git -C $d ls-files | grep -q '^$BASEDIR/manifest.sha256\$' && [ -z \"\$(git -C $d status --porcelain)\" ]"
@@ -754,6 +754,12 @@ d=$(new); base_install "$d"; nostack "$d"; age "$d" .github/workflows/ci.yml "ol
 check "stack: with no Stack line, ci.yml in the manifest means it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
 d=$(new); old_install "$d"; nostack "$d"; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
 check "stack: with no Stack line, a ci.yml that runs cargo is the Rust one, so it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+d=$(new); base_install "$d"; age "$d" .github/workflows/check.yml "old check"; up "$d" >/dev/null
+check "check.yml: an upgrade replaces an unedited copy" "cmp -s $ROOT/template/.github/workflows/check.yml $d/.github/workflows/check.yml && grep -q '  .github/workflows/check.yml\$' $d/$BASEDIR/manifest.sha256"
+d=$(new); base_install "$d"; age "$d" .github/workflows/check.yml "old check"; echo "my check" > "$d/.github/workflows/check.yml"; out=$(up "$d"); b=$(backup_of "$d")
+check "check.yml: an upgrade keeps an edited copy and saves the new one in incoming" "[ \"\$(cat $d/.github/workflows/check.yml)\" = 'my check' ] && cmp -s $ROOT/template/.github/workflows/check.yml $b/incoming/.github/workflows/check.yml && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/check.yml'"
+d=$(new); base_install "$d"; setstack "$d" Go; age "$d" .github/workflows/check.yml "old check"; up "$d" >/dev/null
+check "check.yml: a Go stack still gets the new copy, it is not Rust only" "cmp -s $ROOT/template/.github/workflows/check.yml $d/.github/workflows/check.yml"
 d=$(new); base_install "$d"; setstack "$d" Go; age "$d" .github/workflows/ci.yml "old ci"; echo "my ci" > "$d/.github/workflows/ci.yml"; out=$(up "$d")
 check "rust-only: a Go stack whose base records ci.yml is not Rust, so the changed ci.yml is kept and named" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'my ci' ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
 d=$(new); old_install "$d"; setstack "$d" Go; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; out=$(up "$d")
