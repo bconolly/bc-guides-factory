@@ -62,9 +62,7 @@ esac
 #    device and inode), which catches symlinks, hard links and a file system that folds
 #    case or Unicode in its own way;
 # 3. before approval only, the allow-list below, which accepts nothing but plain ASCII names.
-# hard_linked <folder> [find test...]: the edited file is a hard link to a regular file under the folder.
 hard_linked() { [ -e "$file" ] && [ -d "$1" ] && [ -n "$(find "$1" -type f "${@:2}" -samefile "$file" -print -quit 2>/dev/null)" ]; }
-# regular <path>: a real file, not a link or folder.
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 inside=0; rel=""
 case "$file" in "$root"/*) inside=1; rel=${file#"$root"/} ;; esac
