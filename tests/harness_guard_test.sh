@@ -134,13 +134,25 @@ change_unrecorded() {
   [ -n "$t" ] && row_has "$changes" "$item" 'changed|added' "$t" || printf '%s\t%s\n' "${t:-no task}" "$f"
 }
 
+mechanical_merge() {
+  local root=$1 c=$2 f=$3 p1 p2 tree
+  [ "$c" != HEAD ] || return 1
+  read -r _ p1 p2 extra < <(git -C "$root" rev-list --parents -n1 "$c") || return 1
+  [ -n "$p2" ] && [ -z "$extra" ] || return 1
+  tree=$(git -C "$root" merge-tree --write-tree --no-messages "$p1" "$p2" 2>/dev/null | head -n1)
+  [ -n "$tree" ] || return 1
+  [ "$(git -C "$root" rev-parse "$tree:$f" 2>/dev/null)" = "$(git -C "$root" rev-parse "$c:$f" 2>/dev/null)" ]
+}
+
 tasks_unrecorded() {
   local root=$1 base=$2 changes=$3 c f; shift 3
   { git -C "$root" log --cc --format='C %H' --name-only "$base..HEAD" -- tests "${PER_TASK[@]}"
     echo 'C HEAD'; git -C "$root" diff --name-only HEAD -- tests "${PER_TASK[@]}"; } \
     | awk -v paths="$(printf '%s\n' "${PER_TASK[@]}")" 'BEGIN { n = split(paths, a, "\n"); for (i = 1; i <= n; i++) per[a[i]] = 1 }
         $1 == "C" { c = $2; next } $0 in per { print c "\t" $0 } /^tests\/[^\/]*_test\.sh$/ { sub(/^tests\//, ""); print c "\t" $0 }' \
-    | while IFS=$'\t' read -r c f; do change_unrecorded "$root" "$changes" "$c" "$f" "$@"; done | sort -u
+    | while IFS=$'\t' read -r c f; do
+        case $f in */*) mechanical_merge "$root" "$c" "$f" ;; *) mechanical_merge "$root" "$c" "tests/$f" ;; esac && continue
+        change_unrecorded "$root" "$changes" "$c" "$f" "$@"; done | sort -u
 }
 
 lib_check_ok() {
@@ -373,6 +385,18 @@ git -C "$N" checkout -q "$NMAIN"; echo m > "$N/main.txt"; git -C "$N" add main.t
 git -C "$N" merge -q --no-ff side -m merge
 printf '| TN | done | 1 | base: %s, head: %s |\n' "$N0" "$N1" > "$N/docs/plan/progress.md"
 check "tasks_unrecorded does not count a merge that keeps one parent's version unchanged, and counts the side commit on its own" test "$(tasks_unrecorded "$N" "$N0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TN\ta_test.sh')"
+W="$TMP/dw"; newrepo "$W"; mkdir -p "$W/docs/plan"; printf 'check "x" true\nk\nk\nk\nk\nk\nk\ncheck "y" true\n' > "$W/tests/a_test.sh"
+git -C "$W" add -A; git -C "$W" commit -qm base; W0=$(git -C "$W" rev-parse HEAD); WMAIN=$(git -C "$W" branch --show-current)
+git -C "$W" checkout -qb side; sed -i '1s/.*/check "x" true || a/' "$W/tests/a_test.sh"; git -C "$W" commit -qam "task A edits the top"; WA=$(git -C "$W" rev-parse HEAD)
+git -C "$W" checkout -q "$WMAIN"; sed -i '$s/.*/check "y" true || b/' "$W/tests/a_test.sh"; git -C "$W" commit -qam "task B edits the bottom"; WB=$(git -C "$W" rev-parse HEAD)
+git -C "$W" merge -q --no-ff side -m "clean merge"; WM=$(git -C "$W" rev-parse HEAD)
+printf '| TA | done | 1 | base: %s, head: %s |\n| TB | done | 1 | base: %s, head: %s |\n' "$W0" "$WA" "$W0" "$WB" > "$W/docs/plan/progress.md"
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TA | tests/a_test.sh | changed | top | AC-3 |\n| 1/1 | S | TB | tests/a_test.sh | changed | bottom | AC-3 |\n' > "$TMP/wc.md"
+check "tasks_unrecorded accepts a clean merge of two tasks that each changed a gate file when both have a reasoned row" test -z "$(tasks_unrecorded "$W" "$W0" "$TMP/wc.md" "$TMP/gx.txt")"
+grep -v '| TB |.*bottom' "$TMP/wc.md" > "$TMP/wc1.md"
+check "tasks_unrecorded still reports the merged task that has no row, so a clean merge hides nothing" test "$(tasks_unrecorded "$W" "$W0" "$TMP/wc1.md" "$TMP/gx.txt")" = "$(printf 'TB\ta_test.sh')"
+git -C "$W" reset -q --hard "$WB"; git -C "$W" merge -q --no-ff --no-commit "$WA"; printf 'evil=1\n' >> "$W/tests/a_test.sh"; git -C "$W" commit -qam "evil merge"
+check "tasks_unrecorded counts a merge that adds content no parent changed (an evil merge) even when both tasks have rows" test -n "$(tasks_unrecorded "$W" "$W0" "$TMP/wc.md" "$TMP/gx.txt")"
 printf '| TA | done | 1 | base: %s, head: %s |\n' "$D0" "$(printf %s "$D1" | cut -c1-4)" > "$D/docs/plan/progress.md"
 check "tasks_unrecorded ignores a head shorter than 7 hex chars, so the task still owns the later commit and its row covers it" test -z "$(tasks_unrecorded "$D" "$D0" "$TMP/dc.md" "$TMP/gx.txt")"
 
