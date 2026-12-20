@@ -610,7 +610,7 @@ check "observations: executable plain bash with no eval, network or file writes"
 rm -rf "$Q"
 
 CD="$ROOT/template/.claude/skills/build-slice/check-deferred.sh"
-D=$(mktemp -d); trap 'rm -rf "$P" "$O" "$D"' EXIT
+D=$(mktemp -d); trap 'rm -rf "$P" "$O" "$D" "${NOGIT:-}" "${WITHGIT:-}"' EXIT
 mkdef() { mkdir -p "$1"; printf '%s\n' '| id | task | finding | reviewer | status |' '|----|------|---------|----------|--------|' "${@:2}" > "$1/deferred.md"; }
 mkprg() { printf '%s\n' '| task | state | turn | verdicts |' '|---|---|---|---|' "${@:2}" > "$1/progress.md"; }
 cdr() { local out rc; out=$(bash "$CD" "$1/deferred.md" "$D/progress.md" 2>/dev/null); rc=$?; echo "$out|$rc"; }
@@ -631,5 +631,193 @@ check "check-deferred refuses bare drop, bad id, own task, flaky fixed and extra
 check "check-deferred does not pass everything on an empty progress.md" sh -c "bash '$CD' '$D/a/deferred.md' '$D/empty.md' | grep -q 'DEFERRED BAD'"
 check "check-deferred exits 2 when a file is missing" sh -c "bash '$CD' '$D/nope.md' '$D/progress.md' >/dev/null 2>&1; [ \$? -eq 2 ]"
 check "check-deferred is plain bash, read-only, no eval or network" sh -c "[ -x '$CD' ] && head -1 '$CD' | grep -q bash && ! grep -qE 'eval|curl|wget|>>' '$CD'"
+
+IR="$P/ir"; mkdir -p "$IR"; git -C "$IR" init -q; git -C "$IR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
+BASE0=$(git -C "$IR" rev-parse HEAD)
+item_id_ok() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$1" != . ] && [ "$1" != .. ]; }
+shared_hash() { (cd "$1/docs/plan" && git hash-object intent.md architecture.md security.md | git hash-object --stdin); }
+item_marker() { printf '20/12/2026\n%s\n%s\n' "$1" "$2"; }
+root_marker() { printf '20/12/2026\n%s\n' "$(shared_hash "$1")" > "$1/docs/plan/APPROVED"; }
+fresh_items_repo() {
+  local f
+  rm -rf "$IR/docs"; mkdir -p "$IR/docs/plan/items"
+  for f in intent architecture security; do printf '%s v1\n' "$f" > "$IR/docs/plan/$f.md"; done
+  root_marker "$IR"
+}
+approve_item() {
+  local d="$IR/docs/plan/items/$1"; mkdir -p "$d" 2>/dev/null || return 0
+  printf 'plan %s\n' "$1" > "$d/plan.md" 2>/dev/null || return 0
+  item_marker "$(git hash-object -- "$d/plan.md")" "${2:-$1}" > "$d/APPROVED"
+}
+on_branch() {
+  if git check-ref-format "refs/heads/$1" 2>/dev/null; then git -C "$IR" update-ref "refs/heads/$1" "$BASE0" 2>/dev/null; fi
+  printf 'ref: refs/heads/%s\n' "$1" > "$IR/.git/HEAD"
+}
+detach_head() { printf '%s\n' "$BASE0" > "$IR/.git/HEAD"; }
+NOGIT=$(mktemp -d); WITHGIT=$(mktemp -d)
+for t in bash jq sed tr find cat wc cut shasum sha1sum head tail dirname basename grep awk readlink realpath ls; do p=$(command -v "$t") && ln -s "$p" "$NOGIT/$t" && ln -s "$p" "$WITHGIT/$t"; done
+ln -s "$(command -v git)" "$WITHGIT/git"
+with_path() { local PATH=$1; shift; "$@"; }
+legacy_valid_fixture() {
+  fresh_items_repo; cp "$P/docs/plan/plan.md" "$IR/docs/plan/plan.md"
+  printf '20/12/2026\n%s\n' "$PLANHASH" > "$IR/docs/plan/APPROVED"
+}
+SRC="$IR/src/main.rs"; PLANF="$IR/docs/plan/items/x/plan.md"
+
+fresh_items_repo; approve_item feat-a; approve_item bug-7; on_branch item/feat-a
+check "ITEM gate: approved item branch allows a code edit" allowed "$IR" "$SRC"
+check "ITEM gate: the item branch still allows its own plan files" allowed "$IR" "$IR/docs/plan/items/feat-a/plan.md"
+on_branch item/bug-7
+check "ITEM gate: a second approved item branch allows a code edit" allowed "$IR" "$SRC"
+approve_item feat-a; rm -f "$IR/docs/plan/items/bug-7/APPROVED"; on_branch item/feat-a
+check "ITEM isolation: removing another item's marker leaves this item allowed" allowed "$IR" "$SRC"
+printf 'changed\n' >> "$IR/docs/plan/items/bug-7/plan.md"; approve_item bug-7; printf 'edited\n' >> "$IR/docs/plan/items/bug-7/plan.md"
+check "ITEM isolation: editing another item's plan leaves this item allowed" allowed "$IR" "$SRC"
+on_branch item/bug-7
+check "ITEM gate: an item whose plan changed after approval is denied code edits" denied "$IR" "$SRC"
+check "ITEM gate: a stale item still allows edits under docs/plan" allowed "$IR" "$IR/docs/plan/items/bug-7/plan.md"
+rm -f "$IR/docs/plan/items/bug-7/APPROVED"
+check "ITEM gate: an item with no marker is denied code edits" denied "$IR" "$SRC"
+approve_item bug-7; on_branch item/new-one
+check "ITEM gate: an item branch with no item folder is denied" denied "$IR" "$SRC"
+approve_item feat-a; approve_item bug-7
+printf '20/12/2026\n%s\n' "$(git hash-object -- "$IR/docs/plan/items/feat-a/plan.md")" > "$IR/docs/plan/items/feat-a/APPROVED"; on_branch item/feat-a
+check "ITEM marker: no id line is denied" denied "$IR" "$SRC"
+approve_item feat-a bug-7
+check "ITEM marker: another item's id on line 3 is denied" denied "$IR" "$SRC"
+approve_item feat-a
+cp "$IR/docs/plan/items/bug-7/APPROVED" "$IR/docs/plan/items/feat-a/APPROVED"
+check "ITEM marker: a marker copied from another item is denied" denied "$IR" "$SRC"
+approve_item feat-a; item_marker "" feat-a > "$IR/docs/plan/items/feat-a/APPROVED"
+check "ITEM marker: an empty hash is denied" denied "$IR" "$SRC"
+approve_item feat-a
+check "ITEM marker: restored marker allows again" allowed "$IR" "$SRC"
+
+on_branch main
+check "ITEM fail closed: a non item branch is denied code edits" denied "$IR" "$SRC"
+check "ITEM fail closed: a non item branch still allows docs/plan" allowed "$IR" "$IR/docs/plan/items/feat-a/plan.md"
+on_branch feature/item/feat-a
+check "ITEM fail closed: a branch that only contains item/<id> is denied" denied "$IR" "$SRC"
+detach_head
+check "ITEM fail closed: detached HEAD is denied code edits" denied "$IR" "$SRC"
+check "ITEM fail closed: detached HEAD still allows docs/plan" allowed "$IR" "$IR/docs/plan/items/feat-a/plan.md"
+on_branch item/feat-a
+check "ITEM fail closed: control case, the item branch is allowed with git on PATH" allowed "$IR" "$SRC"
+check "ITEM fail closed: control, git linked into the restricted PATH allows the item branch" with_path "$WITHGIT" allowed "$IR" "$SRC"
+check "ITEM fail closed: missing git is denied code edits" with_path "$NOGIT" denied "$IR" "$SRC"
+legacy_valid_fixture; on_branch main
+check "ITEM fail closed: a legacy-valid plan does not allow code on main while items/ exists" denied "$IR" "$SRC"
+detach_head
+check "ITEM fail closed: a legacy-valid plan does not allow code on a detached HEAD while items/ exists" denied "$IR" "$SRC"
+on_branch item/feat-a
+check "ITEM fail closed: a legacy-valid plan does not allow code with git missing while items/ exists" with_path "$NOGIT" denied "$IR" "$SRC"
+
+hostile_ids=('..' '.' 'a/b' '../x' 'a/../b' '' 'x/' '/x' 'é' 'a b' "$(printf 'a\tb')" "$(printf 'a\001b')" 'a;b' '$(x)' '`x`' 'a*' 'x\y' "$(printf 'a\303\251')")
+for id in "${hostile_ids[@]}"; do
+  fresh_items_repo; approve_item feat-a; approve_item "$id"; root_marker "$IR"
+  on_branch "item/$id"; label=$(printf '%s' "$id" | od -An -c | tr -s ' ' | head -1)
+  check "ITEM hostile id [$label]: denied code edits" denied "$IR" "$SRC"
+done
+fresh_items_repo; approve_item feat-a; on_branch item/feat-a
+check "ITEM hostile id: control, the valid id is allowed after the loop" allowed "$IR" "$SRC"
+fresh_items_repo; approve_item feat-a; printf '20/12/2026\n%s\n%s\n' "$(shared_hash "$IR")" '..' > "$IR/docs/plan/APPROVED"; on_branch 'item/..'
+check "ITEM hostile id [..]: a root marker carrying the id on line 3 is denied" denied "$IR" "$SRC"
+fresh_items_repo; approve_item feat-a 'a/../feat-a'; on_branch 'item/a/../feat-a'
+check "ITEM hostile id [a/../feat-a]: a fresh marker that carries that id is denied" denied "$IR" "$SRC"
+fresh_items_repo; approve_item feat-a '.'; on_branch 'item/.'
+check "ITEM hostile id [.]: a fresh marker that carries that id is denied" denied "$IR" "$SRC"
+
+fresh_items_repo; approve_item feat-a; approve_item bug-7; on_branch item/feat-a
+printf 'intent v2\n' > "$IR/docs/plan/intent.md"
+check "ITEM shared files: an intent edit denies code on item feat-a" denied "$IR" "$SRC"
+on_branch item/bug-7
+check "ITEM shared files: an intent edit denies code on item bug-7" denied "$IR" "$SRC"
+check "ITEM shared files: docs/plan stays editable while shared files are stale" allowed "$IR" "$IR/docs/plan/intent.md"
+for f in architecture security; do
+  fresh_items_repo; approve_item feat-a; on_branch item/feat-a; printf 'x\n' >> "$IR/docs/plan/$f.md"
+  check "ITEM shared files: a $f edit denies code edits" denied "$IR" "$SRC"
+done
+fresh_items_repo; approve_item feat-a; on_branch item/feat-a; root_marker "$IR"
+check "ITEM shared files: control, root marker matching the shared files allows" allowed "$IR" "$SRC"
+rm -f "$IR/docs/plan/APPROVED"
+check "ITEM shared files: no root marker denies code edits" denied "$IR" "$SRC"
+printf '20/12/2026\n%s\n' "$(git hash-object -- "$IR/docs/plan/items/feat-a/plan.md")" > "$IR/docs/plan/APPROVED"
+check "ITEM shared files: a root marker that holds a plan hash instead is denied" denied "$IR" "$SRC"
+
+in_repo() { (cd "$IR" && "$@"); }
+nofilter_markers() {
+  local d="$IR/docs/plan"
+  item_marker "$(git hash-object --no-filters -- "$d/items/feat-a/plan.md")" feat-a > "$d/items/feat-a/APPROVED"
+  printf '20/12/2026\n%s\n' "$(cd "$d" && git hash-object --no-filters intent.md architecture.md security.md | git hash-object --stdin)" > "$d/APPROVED"
+}
+with_clean_filter() {
+  printf '*.md filter=fix\n' > "$IR/.gitattributes"; git -C "$IR" config filter.fix.clean "sed '/^more\$/d'"
+  in_repo fresh_items_repo; in_repo approve_item feat-a; on_branch item/feat-a
+}
+end_clean_filter() { rm -f "$IR/.gitattributes"; git -C "$IR" config --unset filter.fix.clean; }
+with_clean_filter; nofilter_markers; printf 'more\n' >> "$IR/docs/plan/items/feat-a/plan.md"
+check "ITEM filters: a clean filter does not make a changed item plan look approved" in_repo denied "$IR" "$SRC"
+with_clean_filter; nofilter_markers; printf 'more\n' >> "$IR/docs/plan/intent.md"
+check "ITEM filters: a clean filter does not make a changed shared file look approved" in_repo denied "$IR" "$SRC"
+with_clean_filter; nofilter_markers
+check "ITEM filters: control, markers made without filters allow while a clean filter is configured" in_repo allowed "$IR" "$SRC"
+end_clean_filter
+
+fresh_items_repo; approve_item feat-a; on_branch item/feat-a
+for e in APPROVED approved Approved; do
+  check "ITEM marker: an edit to the item marker spelled $e is protected" prot "$IR" "$IR/docs/plan/items/feat-a/$e"
+done
+mkdir -p "$IR/src" "$IR/docs/plan/items/other"; printf 'x\n' > "$IR/docs/plan/items/other/approved"; ln "$IR/docs/plan/items/other/approved" "$IR/src/hl.md"
+check "ITEM marker: a hard link to an item marker stored in lower case is protected" prot "$IR" "$IR/src/hl.md"
+rm -rf "$IR/docs/plan/items/other" "$IR/src/hl.md"
+ln "$IR/docs/plan/items/feat-a/APPROVED" "$IR/src/hl.md"
+check "ITEM marker: a hard link to an item marker is protected" prot "$IR" "$IR/src/hl.md"
+rm -f "$IR/src/hl.md"
+check "ITEM links: control, the item is open before the links are made" allowed "$IR" "$SRC"
+relink() { mv "$1" "$1.real" && ln -s "$1.real" "$1"; }
+for t in items items/feat-a items/feat-a/plan.md items/feat-a/APPROVED; do
+  fresh_items_repo; approve_item feat-a; on_branch item/feat-a; relink "$IR/docs/plan/$t"
+  check "ITEM links: a symlink at docs/plan/$t fails closed" denied "$IR" "$SRC"
+done
+
+for sf in intent architecture security; do
+  fresh_items_repo; approve_item feat-a; on_branch item/feat-a
+  mv "$IR/docs/plan/$sf.md" "$IR/docs/plan/$sf.real"; ln -s "$sf.real" "$IR/docs/plan/$sf.md"; root_marker "$IR"
+  check "ITEM links: a symlinked $sf.md fails closed even when the root marker hashes it" denied "$IR" "$SRC"
+done
+fresh_items_repo; rmdir "$IR/docs/plan/items"; rm -f "$IR/docs/plan/APPROVED"; cp "$P/docs/plan/plan.md" "$IR/docs/plan/plan.md"
+printf '20/12/2026\n%s\n' "$PLANHASH" > "$IR/docs/plan/APPROVED"; on_branch main
+check "ITEM legacy: with no items folder an approved plan allows code on any branch" allowed "$IR" "$SRC"
+detach_head
+check "ITEM legacy: with no items folder a detached HEAD is still allowed" allowed "$IR" "$SRC"
+printf 'drift\n' >> "$IR/docs/plan/plan.md"
+check "ITEM legacy: with no items folder a stale plan is still denied" denied "$IR" "$SRC"
+
+RANDOM=${PROP_SEED:-20261220}; echo "property seed: ${PROP_SEED:-20261220} (PROP_SEED=<n> replays it)"
+item_alpha=$(printf 'abcXYZ019._-/ é;$`*\\\001\t')
+prop_cases=200; prop_bad=0; prop_first=""
+for i in $(seq "$prop_cases"); do
+  len=$((RANDOM % 6 + 1)); id=""
+  for _ in $(seq "$len"); do id+="${item_alpha:$((RANDOM % ${#item_alpha})):1}"; done
+  [ $((RANDOM % 4)) -eq 0 ] && id="feat$((RANDOM % 5))"
+  marker=$((RANDOM % 6)); shared=$((RANDOM % 3)); other=$((RANDOM % 2))
+  fresh_items_repo; approve_item feat-a; approve_item "$id"
+  d="$IR/docs/plan/items/$id"
+  case $marker in
+    1) printf 'edit\n' >> "$d/plan.md" 2>/dev/null ;;
+    2) item_marker "$(git hash-object -- "$IR/docs/plan/items/feat-a/plan.md")" "$id" > "$d/APPROVED" 2>/dev/null ;;
+    3) approve_item "$id" feat-a ;;
+    4) rm -f "$d/APPROVED" 2>/dev/null ;;
+  esac
+  [ "$shared" -eq 0 ] && printf 'more\n' >> "$IR/docs/plan/security.md"
+  [ "$other" -eq 1 ] && printf 'noise\n' >> "$IR/docs/plan/items/feat-a/plan.md"
+  on_branch "item/$id"
+  if item_id_ok "$id" && { [ "$marker" -eq 0 ] || [ "$marker" -eq 5 ]; } && [ "$shared" -ne 0 ]; then want=allow; else want=deny; fi
+  if gate "$IR" "$SRC" | grep -q '"deny"'; then got=deny; else got=allow; fi
+  [ "$got" = "$want" ] || { prop_bad=$((prop_bad+1)); prop_first=${prop_first:-"id=[$id] marker=$marker shared=$shared want=$want"}; }
+done
+echo "ITEM property: $prop_cases cases, $prop_bad wrong ${prop_first}"
+check "ITEM property: a code edit is allowed exactly when the id is valid, the marker is fresh and carries the id, and the shared files are unchanged ($prop_cases cases)" test "$prop_bad" -eq 0
+rm -rf "$IR" "$NOGIT" "$WITHGIT"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
