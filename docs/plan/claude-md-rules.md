@@ -1,6 +1,6 @@
 # Rule ledger for template/CLAUDE.md (S14-T2)
 
-Every line of the current `template/CLAUDE.md` (33 lines, at base 36b5b36) has one verdict. The owner reviews this before S14-T3 rewrites the file. Read-only record: no `CLAUDE.md` is changed by this task.
+Every line of the current `template/CLAUDE.md` (33 lines, at base 36b5b36) has one verdict. The owner reviews this before S14-T3 rewrites the file. The owner decided this ledger is enough for the rule that each kept rule says why (card answer: "Ledger is enough"), so `template/CLAUDE.md` carries no reasons. Read-only record: no `CLAUDE.md` is changed by this task.
 
 - kept: Claude cannot see it from the code, and nothing enforces it today. The reason is the thing it cannot see.
 - moved: a deny rule, hook or CI job enforces it today. The enforcer, its file and its test are named. "planned" marks an enforcer this plan has not built yet.
@@ -32,7 +32,7 @@ No enforcer is named that does not exist today. No row is planned: the S11-T1 de
 | 20 | Never commit secrets, tokens or `.dev.vars` | kept | Backstops only: Read denies in `.claude/settings.json`, gitleaks in `ci.yml` (after the push). Nothing stops a commit. |
 | 21 | Never log tokens, API keys or presigned URLs | kept | No hook or scan sees log statements. Installer tests anchor on this line (`install_test.sh:395`). |
 | 22 | Never post to a real external account from tests | kept | Fakes versus live calls is not visible in the code. The sandbox host list limits hosts only. |
-| 23 | Never add a dependency without checking it | moved (part) | `.github/scripts/check-new-deps.py`, CI, existence and age only. Keep: "exists, is maintained and is the intended package." |
+| 23 | Never add a dependency without checking it | moved (part) | `.github/scripts/check-new-deps.py`, CI, `T/security_checks_test.sh` "new deps: flags a package that is too new or missing, exit 1"; existence and age only. Keep: "exists, is maintained and is the intended package." |
 | 25 | `## Agents (see .claude/agents)` | removed | Claude Code finds agents by scanning `.claude/agents/` (spike fact 6). |
 | 26 | Models are set in each agent's frontmatter | removed | The frontmatter `model:` field is shown. `T/template_test.sh:31` (every agent has a model key), `:68`, `:71`, `:74` (specific models). |
 | 27 | `developer` writes all code, test first | removed | Shown by `developer.md` description: "Builds exactly one task ... test first ... Use for all code changes." |
@@ -41,7 +41,7 @@ No enforcer is named that does not exist today. No row is planned: the S11-T1 de
 | 30 | `reader`, cheaper, read-only; never for code or security review | removed | `reader.md` description says the same. `T/template_test.sh:73` asserts CLAUDE.md lists it and must be retargeted. |
 | 31 | `judge` (optional) scores a finished slice | removed | `judge.md` description: "Optional. Scores a finished slice against its acceptance criteria". |
 | 32 | Skills outside the build loop: new-factory, eval-set, simplify | removed | Skill descriptions load natively (spike fact 6). `T/template_test.sh:742` asserts it and must be retargeted. |
-| 33 | Failed check; three-turn cap | moved (part) | `progress-check.sh`, `T/hooks_test.sh` "progress-check blocks turn 4 without an owner quote". Keep: "goes back to the developer" |
+| 33 | Failed check; three-turn cap | moved (part) | `.claude/hooks/progress-check.sh`, `T/hooks_test.sh` "progress-check blocks turn 4 without an owner quote". Keep: "goes back to the developer" |
 
 ## Tests that read CLAUDE.md, and the rows they depend on
 
@@ -52,7 +52,7 @@ No enforcer is named that does not exist today. No row is planned: the S11-T1 de
 | `template_test.sh:742` new-factory and eval-set listed | 32 | Row 32 is removed, so retarget to the two SKILL.md files. The build-slice half stays. |
 | `template_test.sh:507, 508, 618` size budget | all | `CLAUDE_MD_LIMIT=3100` and a second hard-coded 3100 at line 618. Lower both together. |
 | `install_test.sh`, `install.tests.ps1` | 9, 10, 16, 21, 23 | Merge tests sed or regex on `Write property tests for pure logic`, `Commits of 400 lines`, `Show proof at each step`, `Never log tokens`, `Never add a dependency`. |
-| `install_test.sh:394, :402, :561`; `install.tests.ps1:576-577, :585, :608` | 25, 27, 30 | Fixtures on the Agents heading, the `developer` line and the `reader` line. All three rows are removed. |
+| `install_test.sh:394, :402, :561`; `install.tests.ps1:576-577, :585, :608` | 25, 27, 30 | Fixtures on the Agents heading, the `developer` line and the `reader` line. All three rows are removed. The `install_test.sh:402` and `install.tests.ps1:585` check also reads the last line, "After three review turns" (row 33), which stays. The PowerShell copies of the row 5, 11, 12, 13, 19 and 22 fixtures (the three-way section) point at kept rows and need no change. |
 | `install_test.sh:114, :560, :565, :568-581` | 5, 11, 12, 13, 19, 22 | Fixtures on `## Always`, the lint line, the Rust stack line, the domain-crate line, `## Never` and the real-account line. |
 | Rule for S14-T3 | all | Move every fixture above to a section and line that stay in the slim file, with the same number of checks. |
 | `harness_guard_test.sh:9` | file | Any change needs a reasoned `docs/harness-changes.md` row. |
