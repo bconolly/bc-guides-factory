@@ -7,6 +7,7 @@
   fsm.py rebuild [--in <file>]                 recreate a missing database from a verified export
   fsm.py progress [--out <file>]               print (or write) the task rows for docs/plan/progress.md
   fsm.py state <machine>                       one short line per item that is not in a terminal state
+  fsm.py import-progress [--in <file>]         once, into a new database: record the rows of an old progress file
 
 Why this exists: the table in docs/machines/<machine>.json is the only source of truth, so every
 move goes through here, is checked against it, and is recorded in one SQLite transaction (the
@@ -63,7 +64,11 @@ NAME, IDENT = LINT.NAME, LINT.IDENT
 ITEM = re.compile(r"[A-Za-z0-9._-]{1,64}")
 HEX40 = re.compile(r"[0-9a-f]{40}")
 GIT_REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/~^-]{0,199}")
-NOTE = re.compile(r"[\x20-\x7e]{0,200}")
+NOTE_MAX = 200
+NOTE = re.compile(r"[\x20-\x7e]{0,%d}" % NOTE_MAX)
+COMMIT_ID = re.compile(r"(?<![0-9A-Za-z+/_=-])[0-9a-f]{40}(?![0-9A-Za-z+/_=-])")
+IMPORT_EVENTS = {"imported", "imported_more"}
+IMPORT_ROLE = "owner"
 HEX64 = re.compile(r"[0-9a-f]{64}")
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 PATH_ARG = re.compile(r"[^\x00-\x1f\x7f]{1,4096}")
@@ -113,17 +118,22 @@ def check_text(text, pattern, label):
     return text
 
 
-def check_note(text, label="note"):
+def check_note(text, label="note", allow_commit_ids=False):
+    """A commit id is public and every progress row carries two, so only imported notes may hold one; a live note
+    still cannot smuggle a 40-character secret through."""
     check_text(text, NOTE, label)
-    if any(p.search(text) for p in TOKEN_SHAPES):
+    probe = COMMIT_ID.sub("0", text) if allow_commit_ids else text
+    if any(p.search(probe) for p in TOKEN_SHAPES):
         raise Refused("%s looks like a token, key or presigned URL" % label)
     return text
 
 
-ARITY = {"init": 0, "add": 2, "transition": 3, "export": 0, "verify": 0, "rebuild": 0, "progress": 0, "state": 1}
+ARITY = {"init": 0, "add": 2, "transition": 3, "export": 0, "verify": 0, "rebuild": 0, "progress": 0, "state": 1,
+         "import-progress": 0}
 FLAGS_FOR = {"init": (), "add": ("--role",), "transition": ("--role", "--note", "--attr"),
-             "export": ("--out",), "verify": ("--in", "--base"), "rebuild": ("--in",), "progress": ("--out",), "state": ()}
-USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] [--base <git-ref>] | rebuild [--in <file>] | progress [--out <file>] | state <machine>"
+             "export": ("--out",), "verify": ("--in", "--base"), "rebuild": ("--in",), "progress": ("--out",), "state": (),
+             "import-progress": ("--in",)}
+USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] [--base <git-ref>] | rebuild [--in <file>] | progress [--out <file>] | state <machine> | import-progress [--in <file>]"
 
 
 def parse_args(argv):
@@ -367,6 +377,7 @@ def transition(conn, doc, item, event, role, note, given):
         if row is None:
             raise Refused("%s %r is not registered; run fsm.sh add %s %s" % (doc["machine"], item, doc["machine"], item))
         current, stored = row[0], _stored_attrs(row[1], item)
+        stored.pop("turn", None)
         if current not in doc["states"]:
             raise Refused("recorded state %r is not in the table" % current)
         ev = next((e for e in doc["events"] if e["from"] == current and e["event"] == event), None)
@@ -403,7 +414,21 @@ def _check_row_shape(row):
     for key, pattern in (("ts", STAMP), ("machine", NAME), ("item", ITEM), ("event", IDENT), ("role", NAME),
                          ("prev_hash", HEX64), ("hash", HEX64)):
         check_text(row[key], pattern, key)
-    check_note(row["note"])
+    check_note(row["note"], allow_commit_ids=row["event"] in IMPORT_EVENTS)
+
+
+def _check_import_row(row, cur, attrs):
+    """Imported rows come from outside the table: a first row names any valid state and carries the base and turn
+    of the old progress row; a continuation only extends the note of an item already there."""
+    if row["role"] != IMPORT_ROLE:
+        raise Refused("an imported row must carry the role %s" % IMPORT_ROLE)
+    if row["event"] == "imported":
+        ok = (cur is None and row["from_state"] == "-" and NAME.fullmatch(row["to_state"]) is not None
+              and set(attrs) == {"base", "turn"})
+    else:
+        ok = cur is not None and row["from_state"] == row["to_state"] == cur[0] and row["attrs"] == cur[1]
+    if not ok:
+        raise Refused("%s is not a valid imported row here" % row["event"])
 
 
 def _check_row_move(row, states, tables):
@@ -422,6 +447,9 @@ def _check_row_move(row, states, tables):
         check_text(val, STORED_ATTRS[name], "attr %s" % name)
         if name == "quote":
             check_note(val, "attr quote")
+    if row["event"] in IMPORT_EVENTS:
+        _check_import_row(row, cur, attrs)
+        return
     if row["event"] == "add":
         if cur is not None or (row["from_state"], row["to_state"]) != ("-", doc["initial"]) or attrs:
             raise Refused("add is not a first registration at the initial state")
@@ -477,25 +505,29 @@ def export_text(rows):
     return "".join(json.dumps(r, ensure_ascii=True, separators=(",", ":")) + "\n" for r in rows)
 
 
-def read_export(path):
+def read_text_file(path, label="export"):
     try:
-        fd, _ = _open_regular(path, "export")
+        fd, _ = _open_regular(path, label)
     except FileNotFoundError:
-        raise Refused("export file is missing: %s" % path)
+        raise Refused("%s file is missing: %s" % (label, path))
     try:
         data = os.read(fd, MAX_EXPORT_BYTES + 1)
     finally:
         os.close(fd)
-    return _decode_export(data)
+    return _decode_export(data, label)
 
 
-def _decode_export(data):
+def read_export(path):
+    return read_text_file(path)
+
+
+def _decode_export(data, label="export"):
     if len(data) > MAX_EXPORT_BYTES:
-        raise Refused("export file is too large")
+        raise Refused("%s file is too large" % label)
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
-        raise Refused("export file is not UTF-8")
+        raise Refused("%s file is not UTF-8" % label)
 
 
 def parse_export(text):
@@ -681,6 +713,10 @@ def summarize(rows, machine):
         if row["machine"] != machine:
             continue
         info = items.setdefault(row["item"], {"turn": 0, "accepted": False, "note": ""})
+        if row["event"] in IMPORT_EVENTS:
+            info["turn"] = int(json.loads(row["attrs"])["turn"])
+            info["note"] = (info["note"] if row["event"] == "imported_more" else "") + row["note"]
+            continue
         info["turn"] += row["event"] in TURN_EVENTS
         info["accepted"] = info["accepted"] or row["event"] == "owner_accepted"
         info["note"] = row["note"] or info["note"]
@@ -724,11 +760,87 @@ def cmd_state(req):
     states, items = _read_summary(doc["machine"])
     shows_turn = bool(TURN_EVENTS & {e["event"] for e in doc["events"]})
     lines = ["%s %s%s" % (item, states[(doc["machine"], item)][0], " turn %d" % info["turn"] if shows_turn else "")
-             for item, info in items.items() if states[(doc["machine"], item)][0] not in doc["terminal"]]
+             for item, info in items.items()
+             if states[(doc["machine"], item)][0] in doc["states"] and states[(doc["machine"], item)][0] not in doc["terminal"]]
     return "\n".join(lines) or "no open %s items" % doc["machine"]
 
 
-HISTORY_CMDS = {"export": cmd_export, "verify": cmd_verify, "rebuild": cmd_rebuild, "progress": cmd_progress,
+PROGRESS_ROW = re.compile(r"\| (\S+) \| (\S+) \| (\d+) \| (.*) \|")
+PROGRESS_BASE = re.compile(r"(?:^|, )base: ([0-9a-f]{40})(?:,|$)")
+SLICE_ROW = "| slice "
+PROGRESS_DEFAULT = os.path.join(ROOT, "docs", "plan", "progress.md")
+
+
+def split_cell(cell):
+    """Cut a cell into notes of at most NOTE_MAX characters, only between its comma-separated parts, so no part
+    (and no commit id inside one) is ever cut and the pieces joined give the cell back byte for byte."""
+    parts = cell.split(", ")
+    chunks, cur = [], parts[0]
+    for part in parts[1:]:
+        piece = ", " + part
+        if len(cur) + len(piece) <= NOTE_MAX:
+            cur += piece
+        else:
+            chunks.append(cur)
+            cur = piece
+    chunks.append(cur)
+    for chunk in chunks:
+        if len(chunk) > NOTE_MAX:
+            raise Refused("a part of a cell is longer than %d characters; shorten it in the file first" % NOTE_MAX)
+        check_note(chunk, "cell", allow_commit_ids=True)
+    return chunks
+
+
+def parse_progress(text):
+    """Rows of the old progress file as dicts; anything that does not parse is refused, never skipped. Slice rows
+    have a three-cell form with no id, turn or base and are read by the hooks on their own, so they are left alone."""
+    rows, seen = [], set()
+    for line in text.split("\n"):
+        if not line.startswith("|") or line in PROGRESS_HEAD.split("\n") or line.startswith(SLICE_ROW):
+            continue
+        m = PROGRESS_ROW.fullmatch(line)
+        if m is None or "|" in m.group(4):
+            raise Refused("cannot read the progress row: %.60s" % line)
+        item, state, turn, cell = m.groups()
+        check_text(item, ITEM, "id")
+        check_text(state, NAME, "state of %s" % item)
+        check_text(turn, ATTRS["turn"], "turn of %s" % item)
+        base = PROGRESS_BASE.search(cell)
+        if item in seen:
+            raise Refused("duplicate id %s" % item)
+        if base is None:
+            raise Refused("row %s has no base, which the hooks require" % item)
+        seen.add(item)
+        rows.append({"item": item, "state": state, "attrs": {"base": base.group(1), "turn": turn},
+                     "chunks": split_cell(cell)})
+    return rows
+
+
+def import_progress(conn, doc, rows):
+    """Write each old row through the engine's own record step; one transaction, so a refusal leaves nothing."""
+    def work():
+        if conn.execute("SELECT 1 FROM history LIMIT 1").fetchone():
+            raise Refused("history is not empty; import runs once, on a database that has just been created")
+        for row in rows:
+            first, rest = row["chunks"][0], row["chunks"][1:]
+            _record(conn, doc, row["item"], "imported", "-", row["state"], IMPORT_ROLE, first, row["attrs"])
+            for chunk in rest:
+                _record(conn, doc, row["item"], "imported_more", row["state"], row["state"], IMPORT_ROLE, chunk, row["attrs"])
+        check_database(conn)
+        return "imported %d progress rows" % len(rows)
+    return _atomic(conn, work)
+
+
+def cmd_import_progress(req):
+    rows = parse_progress(read_text_file(req.get("path") or PROGRESS_DEFAULT, "progress"))
+    conn = open_db(db_path())
+    try:
+        return import_progress(conn, load_table(PROGRESS_MACHINE), rows)
+    finally:
+        conn.close()
+
+
+HISTORY_CMDS = {"import-progress": cmd_import_progress, "export": cmd_export, "verify": cmd_verify, "rebuild": cmd_rebuild, "progress": cmd_progress,
                 "state": cmd_state}
 
 

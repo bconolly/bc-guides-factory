@@ -526,5 +526,63 @@ for _ in range(400):
     assert not set(e) & set("|`\":"), (s, e)
     assert html.unescape(e) == s, (s, e)' "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
+REAL_PROGRESS="$ROOT/docs/plan/progress.md"
+B=$(printf 'c%.0s' {1..40})
+rows_of() { grep '^| ' "$1" | grep -v '^| slice ' | sed '1,2d' | cut -d'|' -f2-4 | sed 's/ *| */|/g; s/^ *//'; }
+imp() { "$FSM" import-progress "$@"; }
+fresh_empty() { rm -rf "$W/db"; "$FSM" init >/dev/null; }
+mk_progress() { printf '# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n%s\n' "$1" >"$W/p.md"; }
+export -f rows_of fresh_empty mk_progress; export FSM W
+fresh_empty
+imp >"$W/imp.out" 2>&1; irc=$?
+"$FSM" progress >"$W/imp.md"
+check "import of the real progress file succeeds" [ "$irc" = 0 ]
+check "progress after import reproduces every row's id, state and turn in order" bash -c '[ -n "$(rows_of "$1")" ] && [ "$(rows_of "$1")" = "$(rows_of "$2")" ]' _ "$REAL_PROGRESS" "$W/imp.md"
+check "the import is one verified history: export then verify agree" bash -c '"$1" export --out "$2/imp.jsonl" >/dev/null && "$1" verify --in "$2/imp.jsonl" | grep -q "^ok:"' _ "$FSM" "$W"
+check "rebuild from the exported import reproduces the same progress" bash -c 'cp "$FSM_DB" "$2/keep.db"; rm "$FSM_DB"; "$1" rebuild --in "$2/imp.jsonl" >/dev/null && [ "$("$1" progress)" = "$(cat "$2/imp.md")" ]' _ "$FSM" "$W"
+check "a second import is refused because the history is not empty" refuses_with "history is not empty" import-progress
+fresh_empty; "$FSM" add task Z1 >/dev/null
+check "import into a database that already has history is refused" refuses_with "history is not empty" import-progress
+check "an imported in-flight row carries on through the checked write path" bash -c 'fresh_empty; "$1" import-progress >/dev/null && "$1" transition task S1-T5 developer_returned --role developer --attr base='"$H"' --attr turn=1 | grep -q "building -> built"' _ "$FSM"
+check "slice rows are left out of the import and the generated file" bash -c 'grep -q "^| slice " "$1" && ! grep -q "^| slice " "$2"' _ "$REAL_PROGRESS" "$W/imp.md"
+check "an imported row cannot be moved by an event the table does not allow" bash -c '"$1" transition task T1 changes --role owner --attr turn=1 2>&1 | grep -q "not allowed from state"' _ "$FSM"
+check "import-progress takes no positional argument and no flag but --in" bash -c '! "$1" import-progress x >/dev/null 2>&1 && ! "$1" import-progress --out y >/dev/null 2>&1' _ "$FSM"
+check "a missing progress file is refused" refuses_with "missing" import-progress --in "$W/none.md"
+check "a state outside the table is imported but not listed as an open item" bash -c 'fresh_empty; mk_progress "| O1 | judged-fail | 1 | base: $1 |
+| O2 | building | 0 | base: $1 |"; "$2" import-progress --in "$3/p.md" >/dev/null && "$2" state task | grep -qx "O2 building turn 0" && ! "$2" state task | grep -q O1' _ "$B" "$FSM" "$W"
+
+bad_import() { local want="$1" row="$2"; fresh_empty; mk_progress "$row"; refuses_with "$want" import-progress --in "$W/p.md"; }
+check "a cell part over 200 characters is refused, not truncated" bad_import "longer than" "| A1 | done | 1 | base: $B, note: $(printf 'x%.0s' {1..250}) |"
+check "a non-printable character in a cell is refused" bad_import "not allowed" "$(printf '| A2 | done | 1 | base: %s, note: a\tb |' "$B")"
+check "a non-ASCII character in a cell is refused" bad_import "not allowed" "| A3 | done | 1 | base: $B, note: caf$(printf '\303\251') |"
+check "a token-shaped string in a cell is refused" bad_import "token" "| A4 | done | 1 | base: $B, note: ghp_abcdefghijklmnopqrstuvwxyz0123456789 |"
+check "a 40-hex commit id in a cell is not mistaken for a token" bash -c 'fresh_empty; mk_progress "| A5 | done | 1 | base: $1, head: $1 |"; "$2" import-progress --in "$3/p.md" >/dev/null && "$2" progress | grep -q "^| A5 | done | 1 | base: $1, note: base&#58; $1, head&#58; $1 |$"' _ "$B" "$FSM" "$W"
+check "a row without a base is refused" bad_import "base" "| A6 | done | 1 | code: PASS |"
+check "a duplicate id is refused" bad_import "duplicate" "| A7 | done | 1 | base: $B |
+| A7 | done | 1 | base: $B |"
+check "a table row that does not parse is refused" bad_import "cannot read" "| A8 | done | 1 |"
+check "a state that is not a valid name is refused" bad_import "state" "| A9 | Done! | 1 | base: $B |"
+check "a turn above the engine's limit is refused" bad_import "turn" "| B1 | done | 9 | base: $B |"
+check "a refused import leaves the database empty" bash -c 'fresh_empty; mk_progress "| B2 | done | 1 | base: $1 |
+| B3 | done | 1 | code: PASS |"; ! "$2" import-progress --in "$3/p.md" >/dev/null 2>&1 && [ "$("$2" progress)" = "$(printf "# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|")" ]' _ "$B" "$FSM" "$W"
+
+check "cell splitting is lossless, within the note limit and never cuts a part (400 cases)" python3 -I -B -c '
+import importlib.util, random, sys
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+rng = random.Random(int(sys.argv[2])); alpha = list("abcdefghijklmnopqrstuvwxyz0123456789,:.()@#") + [" "] * 20
+for _ in range(400):
+    parts = ["".join(rng.choice(alpha) for _ in range(rng.randint(0, 120))) for _ in range(rng.randint(1, 12))]
+    cell = ", ".join(parts)
+    chunks = m.split_cell(cell)
+    assert "".join(chunks) == cell, cell
+    assert all(len(c) <= 200 for c in chunks), cell
+    assert all(c.startswith(", ") for c in chunks[1:]), cell
+try:
+    m.split_cell("a, " + "x" * 201)
+except m.Refused:
+    pass
+else:
+    raise SystemExit("an over-long part was accepted")' "$ROOT/scripts/fsm/fsm.py" "$SEED"
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
