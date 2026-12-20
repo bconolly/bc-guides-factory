@@ -106,11 +106,13 @@ paths_unrecorded() {
 progress_bases() { sed -n 's/^| *\([^ |]*\) *|.*base: \([0-9a-f]\{40\}\)\(, head: \([0-9a-f]\{7,40\}\)\)\{0,1\}.*/\1\t\2\t\4/p' "$1" 2>/dev/null; }
 
 task_of() {
-  local id b h n best="" besth="" bestn=-1
+  local id b h n own best="" besth="" bestn=-1 bestown=0
   while IFS=$'\t' read -r id b h; do
     { [ "$2" = HEAD ] || [ "$b" != "$(git -C "$1" rev-parse "$2")" ]; } && git -C "$1" merge-base --is-ancestor "$b" "$2" 2>/dev/null || continue
     n=$(git -C "$1" rev-list --count "$b")
-    [ "$n" -le "$bestn" ] || { best=$id; besth=$h; bestn=$n; }
+    own=0; [ -z "$h" ] || ! git -C "$1" merge-base --is-ancestor "$2" "$h" 2>/dev/null || own=1
+    [ "$n" -gt "$bestn" ] || { [ "$n" -eq "$bestn" ] && [ "$own" -gt "$bestown" ]; } || continue
+    best=$id; besth=$h; bestn=$n; bestown=$own
   done < <(progress_bases "$1/docs/plan/progress.md")
   if [ -n "$besth" ] && git -C "$1" merge-base --is-ancestor "$besth" HEAD 2>/dev/null; then
     git -C "$1" merge-base --is-ancestor "$2" "$besth" 2>/dev/null || best=""
@@ -324,6 +326,16 @@ printf '| TB | building | 0 | base: %s |\n' "$T1" >> "$T/docs/plan/progress.md"
 check "tasks_unrecorded ignores a test file the gate list does not name" test -z "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md" "$TMP/gx.txt")"
 printf '| TC | building | 0 | base: %s |\n' "$(git -C "$T" rev-parse HEAD)" >> "$T/docs/plan/progress.md"; printf 'check "x" true\n# three\n' > "$T/tests/a_test.sh"
 check "tasks_unrecorded counts an uncommitted edit to a gate file for the newest task" test "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md" "$TMP/gx.txt")" = "$(printf 'TC\ta_test.sh')"
+
+Q="$TMP/pq"; newrepo "$Q"; mkdir -p "$Q/docs/plan"; printf 'check "x" true\n' > "$Q/tests/a_test.sh"
+git -C "$Q" add -A; git -C "$Q" commit -qm base; Q0=$(git -C "$Q" rev-parse HEAD)
+printf 'check "x" true\n# one\n' > "$Q/tests/a_test.sh"; git -C "$Q" commit -qam "second parallel task edits it"; Q1=$(git -C "$Q" rev-parse HEAD)
+printf '| PA | building | 0 | base: %s |\n| PB | done | 1 | base: %s, head: %s |\n' "$Q0" "$Q0" "$Q1" > "$Q/docs/plan/progress.md"
+check "task_of gives a commit to the row whose head holds it when parallel tasks share one base" test "$(task_of "$Q" "$Q1")" = PB
+printf '| PB | done | 1 | base: %s, head: %s |\n| PA | building | 0 | base: %s |\n' "$Q0" "$Q1" "$Q0" > "$Q/docs/plan/progress.md"
+check "task_of gives it to that row whatever the row order" test "$(task_of "$Q" "$Q1")" = PB
+printf '| PA | building | 0 | base: %s |\n| PB | building | 0 | base: %s |\n' "$Q0" "$Q0" > "$Q/docs/plan/progress.md"
+check "task_of keeps the first row when no row on the shared base has a head" test "$(task_of "$Q" "$Q1")" = PA
 
 D="$TMP/dh"; newrepo "$D"; mkdir -p "$D/docs/plan"; printf 'check "x" true\n' > "$D/tests/a_test.sh"
 git -C "$D" add -A; git -C "$D" commit -qm base; D0=$(git -C "$D" rev-parse HEAD)
