@@ -107,8 +107,8 @@ check "an unknown event is refused" refuses_with "not allowed" transition task T
 check "an unknown role is refused" refuses_with "may not fire" transition task T1 developer_returned --role intruder --attr base=$H --attr turn=1
 check "guard base_is_40_hex refuses a missing base" refuses_with "guard not met" transition task T3 developer_returned --role developer --attr turn=1
 three_loops TL; three_loops TM
-check "guard turn_at_most_3_or_owner_quote refuses the fourth developer return for the developer" refuses_with "guard not met" transition task TL developer_returned --role developer --attr base=$H
-check "guard turn_at_most_3_or_owner_quote lets the owner pass with a quote" accepts transition task TL developer_returned --role owner --attr base=$H --attr quote=go
+check "guard turn_at_most_4_or_owner_quote refuses the fourth developer return for the developer" refuses_with "guard not met" transition task TL developer_returned --role developer --attr base=$H
+check "guard turn_at_most_4_or_owner_quote lets the owner pass with a quote" accepts transition task TL developer_returned --role owner --attr base=$H --attr quote=go
 check "guard turn_is_4 refuses the turn-4 event before turn 4" refuses_with "turn_is_4" transition task T4 developer_returned_turn4 --role owner --attr base=$H --attr quote=go
 check "guard owner_quote refuses a missing quote" refuses_with "owner_quote" transition task T4 developer_returned_turn4 --role owner --attr base=$H
 check "the turn-4 event at the counted turn 4 with a quote is accepted" accepts transition task TM developer_returned_turn4 --role owner --attr base=$H --attr quote=go
@@ -212,12 +212,13 @@ check "a fourth changes with a supplied turn=1 is refused" refuses_with "turn" t
 check "a fourth changes without a turn is refused by the counted turn" refuses_with "turn_at_most_3" transition task TN changes --role developer
 check "a supplied turn that differs from the counted turn is refused" refuses_with "counted by the engine" transition task TN changes_turn4 --role owner --attr turn=2 --attr quote=go
 check "the owner turn-4 changes event is accepted at the counted turn 4" accepts transition task TN changes_turn4 --role owner --attr quote=go
+check "after the turn-4 changes a fifth developer return is refused even with an owner quote" refuses_with "turn_at_most_4_or_owner_quote" transition task TN developer_returned --role owner --attr base=$H --attr quote=go
 
 NOPATH="$W/missing/db/fsm.db"
 check "a missing database is refused with the init hint and nothing is created" bash -c 'FSM_DB=$1 "$2" transition task T1 developer_returned --role developer --attr base=$3 >"$4/o" 2>&1; [ $? = 1 ] && grep -qx "refused: database is missing; run fsm.sh init (new project) or fsm.sh rebuild" "$4/o" && [ ! -e "$1" ] && [ ! -e "$(dirname "$1")" ]' _ "$NOPATH" "$FSM" "$H" "$W"
 check "add on a missing database is refused and creates nothing" bash -c 'FSM_DB=$1 "$2" add task T1 >/dev/null 2>&1; [ $? = 1 ] && [ ! -e "$1" ]' _ "$NOPATH" "$FSM"
 mkdir -p "$W/zero"; : >"$W/zero/fsm.db"
-check "a zero-byte database is refused and stays zero bytes" bash -c 'FSM_DB=$1 "$2" transition task T1 developer_returned --role developer --attr base=$3 >"$4/o" 2>&1; [ $? = 1 ] && grep -q "^refused: database is missing" "$4/o" && [ ! -s "$1" ]' _ "$W/zero/fsm.db" "$FSM" "$H" "$W"
+check "a zero-byte database is refused and stays zero bytes" bash -c 'FSM_DB=$1 "$2" transition task T1 developer_returned --role developer --attr base=$3 >"$4/o" 2>&1; [ $? = 1 ] && grep -qx "refused: database file is empty; new project: fsm.sh init; otherwise remove it and run fsm.sh rebuild" "$4/o" && [ ! -s "$1" ]' _ "$W/zero/fsm.db" "$FSM" "$H" "$W"
 check "init creates the database and a second init is harmless" bash -c 'FSM_DB=$1 "$2" init >/dev/null && FSM_DB=$1 "$2" init >/dev/null && [ "$(stat -c %a "$1")" = 600 ]' _ "$W/fresh/fsm.db" "$FSM"
 
 check "a typo id is refused by transition because it was never registered" refuses_with "not registered" transition task S1-T22 developer_returned --role developer --attr base=$H
@@ -231,6 +232,9 @@ check "recorded attrs that are not JSON give a clean refusal and no traceback" b
 sql "update state set attrs = ? where item = ?" "[1]" Q1
 check "recorded attrs that are not an object give a clean refusal and no traceback" bash -c '"$@" >"$0/o" 2>&1; [ $? = 1 ] && grep -q "^refused: recorded attrs for" "$0/o" && ! grep -q Traceback "$0/o"' "$W" "$FSM" transition task Q1 developer_returned --role developer --attr base=$H
 check "the table is read by one shared read_table in the linter" bash -c 'grep -q "^def read_table" "$1/scripts/fsm/lint.py" && grep -q "LINT.read_table" "$1/scripts/fsm/fsm.py" && ! grep -q "object_pairs_hook" "$1/scripts/fsm/fsm.py" && [ "$(grep -c "object_pairs_hook" "$1/scripts/fsm/lint.py")" = 1 ]' _ "$ROOT"
+fresh; sql "CREATE TRIGGER h_fail BEFORE INSERT ON history BEGIN SELECT RAISE(ABORT,'x'); END"
+check "a failing history insert rolls the moved state row back on transition" refuses_with "database error" transition task T1 developer_returned --role developer --attr base=$H
+check "a failing history insert rolls the new state row back on add" refuses_with "database error" add task NEW1
 
 fresh; RANDOM=$SEED
 mapfile -t EVENTS < <(jq -r '[.events[].event] | unique | .[]' "$TABLE"); EVENTS+=(bogus)
@@ -239,25 +243,29 @@ pick() { local -n a=$1; printf '%s' "${a[RANDOM % ${#a[@]}]}"; }
 cur() { python3 -I -c 'import sqlite3,sys; r=sqlite3.connect(sys.argv[1]).execute("select state from state where item=?",(sys.argv[2],)).fetchone(); print(r[0] if r else "building")' "$FSM_DB" "$1" 2>/dev/null; }
 PV=(PASS PASS CHANGES); HV=("$H" "$H" "$H2")
 accepted=0; walk_bad=0; steps=150
-for _ in $(seq $steps); do
-  item="W$((RANDOM % 3))"; ev=$(pick EVENTS); role=$(pick ROLES)
-  if [ $((RANDOM % 3)) != 0 ]; then
-    mapfile -t opts < <(jq -r --arg s "$(cur "$item")" '.events[] | select(.from == $s) | .event' "$TABLE")
-    [ ${#opts[@]} -gt 0 ] && ev=$(pick opts)
-    mapfile -t ropts < <(jq -r --arg e "$ev" '.events[] | select(.event == $e) | .roles[]' "$TABLE")
-    [ ${#ropts[@]} -gt 0 ] && [ $((RANDOM % 5)) != 0 ] && role=$(pick ropts)
-  fi
-  args=(); keys=" $(jq -r --arg e "$ev" '[.events[] | select(.event == $e)] | .[0].guards | join(" ")' "$TABLE" 2>/dev/null) "
-  [[ $keys == *base_is_40_hex* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "base=$H")
-  [[ $keys == *head_* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "head=$(pick HV)")
-  [[ $keys == *turn_* ]] && [ $((RANDOM % 2)) = 0 ] && args+=(--attr "turn=$((RANDOM % 5))")
-  [[ $keys == *quote* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "quote=go")
-  [[ $keys == *code_verdict_given* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "code=$(pick PV)")
-  [[ $keys == *sec_verdict_given* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "sec=$(pick PV)")
-  b=$(dump)
-  if "$FSM" transition task "$item" "$ev" --role "$role" "${args[@]}" >/dev/null 2>&1; then accepted=$((accepted+1))
-  elif [ "$(dump)" != "$b" ]; then walk_bad=$((walk_bad+1)); fi
-done
+walk() {
+  local _ item ev role args keys b opts ropts
+  for _ in $(seq "$1"); do
+    item="W$((RANDOM % 3))"; ev=$(pick EVENTS); role=$(pick ROLES)
+    if [ $((RANDOM % 3)) != 0 ]; then
+      mapfile -t opts < <(jq -r --arg s "$(cur "$item")" '.events[] | select(.from == $s) | .event' "$TABLE")
+      [ ${#opts[@]} -gt 0 ] && ev=$(pick opts)
+      mapfile -t ropts < <(jq -r --arg e "$ev" '.events[] | select(.event == $e) | .roles[]' "$TABLE")
+      [ ${#ropts[@]} -gt 0 ] && [ $((RANDOM % 5)) != 0 ] && role=$(pick ropts)
+    fi
+    args=(); keys=" $(jq -r --arg e "$ev" '[.events[] | select(.event == $e)] | .[0].guards | join(" ")' "$TABLE" 2>/dev/null) "
+    [[ $keys == *base_is_40_hex* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "base=$H")
+    [[ $keys == *head_* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "head=$(pick HV)")
+    [[ $keys == *turn_* ]] && [ $((RANDOM % 2)) = 0 ] && args+=(--attr "turn=$((RANDOM % 5))")
+    [[ $keys == *quote* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "quote=go")
+    [[ $keys == *code_verdict_given* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "code=$(pick PV)")
+    [[ $keys == *sec_verdict_given* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "sec=$(pick PV)")
+    b=$(dump)
+    if "$FSM" transition task "$item" "$ev" --role "$role" "${args[@]}" >/dev/null 2>&1; then accepted=$((accepted+1))
+    elif [ "$(dump)" != "$b" ]; then walk_bad=$((walk_bad+1)); fi
+  done
+}
+walk $steps
 hist=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select count(*) from history where event != ?", ("add",)).fetchone()[0])' "$FSM_DB")
 outside=$(python3 -I -c 'import sqlite3,sys,json; st=set(json.load(open(sys.argv[2]))["states"]); print(sum(1 for (s,) in sqlite3.connect(sys.argv[1]).execute("select state from state") if s not in st))' "$FSM_DB" "$TABLE")
 check "property ($steps random calls, seed $SEED): states stay in the table, history length equals accepted calls ($accepted), every refused call changed nothing" bash -c '[ "$1" = 0 ] && [ "$2" = "$3" ] && [ "$4" = 0 ] && [ "$3" -gt 5 ]' _ "$outside" "$hist" "$accepted" "$walk_bad"
@@ -278,6 +286,402 @@ for _ in $(seq 60); do
   refuses transition task P2 reviewers_called --role developer --note "$(rnd)$c$(rnd)" || hbad=$((hbad+1))
 done
 check "property ($hcases cases, seed $SEED): hostile strings in every argument are refused with no change" [ "$hbad" = 0 ]
+
+
+EXP="$W/h.jsonl"
+tamper() { python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("drop trigger history_no_update"); c.execute("drop trigger history_no_delete"); c.executescript(sys.argv[2]); c.commit()' "$FSM_DB" "$1"; }
+seed_db() { rm -rf "$W/db"; "$FSM" init >/dev/null && "$FSM" add task A >/dev/null && "$FSM" add task B >/dev/null && to_reviewed A PASS PASS && "$FSM" export --out "$EXP" >/dev/null; }
+vok() { "$FSM" verify --in "$EXP" >"$W/out" 2>&1 && grep -q '^ok: ' "$W/out"; }
+vfail() { "$FSM" verify --in "$EXP" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "$1" "$W/out" && ! grep -q Traceback "$W/out"; }
+db_tamper_fails() { local s; seed_db && vok && tamper "$1" && s=$(cksum <"$FSM_DB") && vfail "$2" && [ "$(cksum <"$FSM_DB")" = "$s" ]; }
+exp_tamper_fails() { seed_db && vok && bash -c "$1" _ "$EXP" && vfail "$2"; }
+PYLIB='
+import hashlib, json, sqlite3, sys
+COLS = "seq,ts,machine,item,event,from_state,to_state,role,note,attrs,prev_hash,hash".split(",")
+def digest(r): return hashlib.sha256(json.dumps([r[k] for k in COLS[:10]] + [r["prev_hash"]], separators=(",", ":")).encode()).hexdigest()
+def read_rows(path): return [json.loads(l) for l in open(path)]
+def write_rows(path, rows): open(path, "w").write("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))
+def db_rows(db): return [dict(zip(COLS, r)) for r in sqlite3.connect(db).execute("select %s from history order by seq" % ",".join(COLS))]
+def rehash(rows):
+    for k, r in enumerate(rows, 1):
+        r["seq"], r["prev_hash"] = k, rows[k - 2]["hash"] if k > 1 else "0" * 64
+        r["hash"] = digest(r)
+'
+pyrun() { python3 -I -c "$PYLIB$1" "${@:2}"; }
+reexport_raw() { pyrun 'write_rows(sys.argv[2], db_rows(sys.argv[1]))' "$FSM_DB" "$EXP"; }
+FORGE_PY='
+db, seq, field, value, relink = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5] == "relink"
+rows = db_rows(db)
+assert all(r["hash"] == digest(r) for r in rows), "documented hash formula does not match the stored hashes"
+c = sqlite3.connect(db)
+c.execute("drop trigger history_no_update")
+rows[seq - 1][field] = value
+for k in range(seq - 1, len(rows) if relink else seq):
+    if k and relink: rows[k]["prev_hash"] = rows[k - 1]["hash"]
+    rows[k]["hash"] = digest(rows[k])
+    c.execute("update history set %s where seq=?" % ", ".join(f + "=?" for f in COLS[1:]), [rows[k][f] for f in COLS[1:]] + [rows[k]["seq"]])
+c.commit()'
+forge() { pyrun "$FORGE_PY" "$FSM_DB" "$@"; }
+forge_case() { seed_db && vok && forge "$1" "$2" "$3" "$4" && reexport_raw && vfail "$5"; }
+check "a hash recomputed by hand with the wrong prev_hash fails verify at that seq" forge_case 4 prev_hash "$(printf 'f%.0s' {1..64})" norelink "seq 4: prev_hash"
+check "a validly hashed and chained row by a role the table does not allow fails verify at that seq" forge_case 7 role judge relink "seq 7: event"
+check "a validly hashed and chained row that does not follow the item's state fails verify at that seq" forge_case 4 item B relink "seq 4: item is not in state"
+check "a validly hashed and chained row with an unknown target state fails verify at that seq" forge_case 7 to_state done relink "seq 7: event"
+check "a validly hashed row whose stored attr value is outside its pattern fails verify at that seq" forge_case 3 attrs '{"base":"x\"; evil"}' relink "seq 3: attr base"
+check "a validly hashed row with an attr name the table does not know fails verify at that seq" forge_case 3 attrs "{\"base\":\"$H\",\"evil\":\"x\"}" relink "seq 3: attr evil"
+
+check "export then verify is ok and prints one summary line" bash -c 'FSM_DB=$2; export FSM_DB; rm -rf "$(dirname "$2")"; "$1" init >/dev/null && "$1" add task A >/dev/null && "$1" export --out "$3" >/dev/null && [ "$(wc -l <"$3")" = 1 ] && [ "$("$1" verify --in "$3" | wc -l)" = 1 ] && "$1" verify --in "$3" | grep -q "^ok: 1 history rows"' _ "$FSM" "$FSM_DB" "$EXP"
+check "export is JSONL with canonical keys and a 64-hex hash chained from the fixed constant" bash -c 'head -n1 "$2" | jq -e "keys_unsorted == [\"seq\",\"ts\",\"machine\",\"item\",\"event\",\"from_state\",\"to_state\",\"role\",\"note\",\"attrs\",\"prev_hash\",\"hash\"] and (.prev_hash == (\"0\" * 64)) and (.hash | test(\"^[0-9a-f]{64}\$\"))" >/dev/null' _ x "$EXP"
+check "each row hash equals SHA-256 over the documented JSON array and links to the row before" python3 -I -c '
+import hashlib, json, sys
+prev = "0" * 64
+for line in open(sys.argv[1]):
+    r = json.loads(line)
+    body = [r[k] for k in ("seq","ts","machine","item","event","from_state","to_state","role","note","attrs")] + [prev]
+    assert r["prev_hash"] == prev and r["hash"] == hashlib.sha256(json.dumps(body, separators=(",", ":")).encode()).hexdigest(), r["seq"]
+    prev = r["hash"]
+assert prev != "0" * 64' "$EXP"
+check "the export is mode 0644 and a second export gives identical bytes" bash -c 'cp "$2" "$3/first" && "$4" export --out "$2" >/dev/null && cmp -s "$3/first" "$2" && [ "$(stat -c %a "$2")" = 644 ]' _ x "$EXP" "$W" "$FSM"
+check "an edited note fails verify at its seq and writes nothing" db_tamper_fails "update history set note='x' where seq=3" "seq 3"
+check "an edited event fails verify even where the turn count would change" db_tamper_fails "update history set event='changes' where event='reviewers_done'" "seq 7"
+check "a deleted row fails verify at the gap" db_tamper_fails "delete from history where seq=4" "seq 4"
+check "a reordered pair of rows fails verify at the first moved row" db_tamper_fails "update history set seq=-1 where seq=3; update history set seq=3 where seq=4; update history set seq=4 where seq=-1" "seq 3"
+check "an inserted row after the last fails verify" db_tamper_fails "insert into history values (8,'2026-01-01T00:00:00Z','task','A','add','-','building','owner','','{}','$(printf 'a%.0s' {1..64})','$(printf 'b%.0s' {1..64})')" "seq 8"
+check "a state row changed directly with sqlite fails verify naming the item" db_tamper_fails "update state set state='done' where item='B'" "task B"
+check "stored attrs that disagree with the history fail verify" db_tamper_fails "update state set attrs='{}' where item='A'" "task A"
+check "a truncated export fails verify naming the missing seq" exp_tamper_fails 'head -n -1 "$1" >"$1.t" && mv "$1.t" "$1"' "seq 7: export is missing"
+check "an export with an extra row fails verify" exp_tamper_fails 'tail -n1 "$1" >>"$1"' "seq 8"
+check "an export row with an edited note fails verify at that seq" exp_tamper_fails 'sed -i "3s/\"note\":\"[^\"]*\"/\"note\":\"zz\"/" "$1"' "seq 3"
+check "an export without its final newline fails verify" exp_tamper_fails 'printf %s "$(cat "$1")" >"$1.t" && mv "$1.t" "$1"' "newline"
+check "a missing export fails verify" bash -c '"$1" verify --in "$2/nope.jsonl" >"$2/out" 2>&1; [ $? = 1 ] && grep -q "^refused: export" "$2/out"' _ "$FSM" "$W"
+check "a symlinked export path is refused by verify" bash -c 'ln -sf "$2" "$3/link.jsonl"; "$4" verify --in "$3/link.jsonl" >"$3/out" 2>&1; [ $? = 1 ] && grep -q symlink "$3/out"' _ x "$EXP" "$W" "$FSM"
+check "a symlinked export path is refused by export and the target is untouched" bash -c 's=$(cksum <"$1"); "$2" export --out "$3/link.jsonl" >"$3/out" 2>&1; [ $? = 1 ] && grep -q symlink "$3/out" && [ "$(cksum <"$1")" = "$s" ]' _ "$EXP" "$FSM" "$W"
+check "an export path in a missing directory is refused and nothing is created" bash -c '"$1" export --out "$2/no/dir/x.jsonl" >/dev/null 2>&1; [ $? = 1 ] && [ ! -e "$2/no" ]' _ "$FSM" "$W"
+export_refused_on_bad_chain() { seed_db && tamper "update history set note='x' where seq=3" && rm -f "$EXP" || return 1; "$FSM" export --out "$EXP" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "seq 3" "$W/out" && [ ! -e "$EXP" ]; }
+check "export refuses a database that fails its own chain and writes no file" export_refused_on_bad_chain
+seed_db; head -c 4096 /dev/urandom >"$W/notdb"; cp "$W/notdb" "$W/notdb.orig"
+check "a non-SQLite database fails verify and is left untouched" bash -c 'FSM_DB=$1 "$2" verify --in "$3" >"$4/out" 2>&1; [ $? = 1 ] && grep -q "^refused: database" "$4/out" && cmp -s "$1" "$5"' _ "$W/notdb" "$FSM" "$EXP" "$W" "$W/notdb.orig"
+check "a missing database fails verify and creates nothing" bash -c 'FSM_DB=$1 "$2" verify --in "$3" >"$4/out" 2>&1; [ $? = 1 ] && grep -q "^refused: database is missing" "$4/out" && [ ! -e "$1" ] && [ ! -e "$(dirname "$1")" ]' _ "$W/gone/fsm.db" "$FSM" "$EXP" "$W"
+check "a missing database fails export and creates nothing" bash -c 'FSM_DB=$1 "$2" export --out "$4/y.jsonl" >/dev/null 2>&1; [ $? = 1 ] && [ ! -e "$4/y.jsonl" ] && [ ! -e "$1" ]' _ "$W/gone/fsm.db" "$FSM" x "$W"
+
+rebuilt_equals() { local before after; seed_db && before=$(dump) && rm -rf "$W/db" && "$FSM" rebuild --in "$EXP" >"$W/out" 2>&1 && after=$(dump) && [ -n "$before" ] && [ "$before" = "$after" ] && vok && [ "$(stat -c %a "$FSM_DB")" = 600 ] && [ "$(stat -c %a "$W/db")" = 700 ]; }
+check "a rebuilt database equals the original (state and history), passes verify and is 0600 in a 0700 directory" rebuilt_equals
+check "a rebuilt database accepts the next transition and chains from the last hash" bash -c '"$1" transition task A both_pass --role developer --attr head='"$H"' >/dev/null && "$1" export --out "$2" >/dev/null && "$1" verify --in "$2" | grep -q "^ok: 8 history rows"' _ "$FSM" "$EXP"
+rebuild_refuses() { local s; seed_db && s=$(cksum <"$FSM_DB") || return 1; "$FSM" rebuild --in "$EXP" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "$1" "$W/out" && [ "$(cksum <"$FSM_DB")" = "$s" ]; }
+check "rebuild is refused when a database already exists and changes nothing" rebuild_refuses "already exists"
+rebuild_tampered() { seed_db && rm -rf "$W/db" && bash -c "$1" _ "$EXP" || return 1; "$FSM" rebuild --in "$EXP" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "$2" "$W/out" && [ ! -e "$W/db" ]; }
+check "rebuild is refused on an export with an edited note and creates nothing" rebuild_tampered 'sed -i "3s/\"note\":\"[^\"]*\"/\"note\":\"zz\"/" "$1"' "seq 3"
+check "rebuild is refused on an export with a deleted row and creates nothing" rebuild_tampered 'sed -i 3d "$1"' "seq 3"
+check "rebuild is refused on an export that is not JSON and creates nothing" rebuild_tampered 'echo "{nope" >>"$1"' "seq 8"
+illegal_but_hashed() {
+  seed_db && rm -rf "$W/db" || return 1
+  pyrun '
+rows = read_rows(sys.argv[1]); r = rows[-1]; r["to_state"] = "done"; r["event"] = "owner_accepted"; r["hash"] = digest(r)
+write_rows(sys.argv[1], rows)' "$EXP" || return 1
+  "$FSM" rebuild --in "$EXP" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "seq 7" "$W/out" && [ ! -e "$W/db" ]
+}
+check "rebuild is refused on an export row with an illegal transition even when its hash is valid" illegal_but_hashed
+check "rebuild refuses a missing export and creates nothing" bash -c 'rm -rf "$2/db"; "$1" rebuild --in "$2/none.jsonl" >/dev/null 2>&1; [ $? = 1 ] && [ ! -e "$2/db" ]' _ "$FSM" "$W"
+check "an unknown flag on export, verify or rebuild is refused" bash -c 'for c in export verify rebuild; do "$1" $c --bogus x >/dev/null 2>&1; [ $? = 1 ] || exit 1; "$1" $c --in a --in b >/dev/null 2>&1; [ $? = 1 ] || exit 1; done' _ "$FSM"
+check "a path with a control character is refused" bash -c '"$1" verify --in "$(printf "a\nb")" >/dev/null 2>&1; [ $? = 1 ]' _ "$FSM"
+mkdir -p "$W/tree/scripts" "$W/tree/docs/plan"; cp -r "$ROOT/scripts/fsm" "$W/tree/scripts/fsm"; cp -r "$ROOT/docs/machines" "$W/tree/docs/machines"
+default_path_case() { seed_db && "$W/tree/scripts/fsm/fsm.sh" export >/dev/null && [ -f "$W/tree/docs/plan/fsm-history.jsonl" ] && "$W/tree/scripts/fsm/fsm.sh" verify | grep -q "^ok: "; }
+check "the default export path is docs/plan/fsm-history.jsonl under the repo root and verify reads it" default_path_case
+check "rebuild is refused on an export line with a duplicate JSON key and creates nothing" rebuild_tampered 'sed -i "1s/^{/{\"seq\":1,/" "$1"' "seq 1"
+check "rebuild is refused on an export with CRLF line ends and creates nothing" rebuild_tampered 'sed -i "s/\$/\r/" "$1"' "seq 1"
+rebuild_keeps_empty() { seed_db && rm -rf "$W/db" && mkdir -p "$W/db" && : >"$FSM_DB" && "$FSM" rebuild --in "$EXP" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "already exists" "$W/out" && [ ! -s "$FSM_DB" ]; }
+check "rebuild never replaces an existing file, even a zero-byte one" rebuild_keeps_empty
+tampered_refuses() { seed_db && tamper "$1" && refuses_with "verify failed" "${@:2}"; }
+check "transition is refused on a database with an edited history row and nothing changes" tampered_refuses "update history set note='x' where seq=2" transition task B developer_returned --role developer --attr base=$H
+check "add is refused on a database with an edited history row and nothing changes" tampered_refuses "update history set note='x' where seq=2" add task C
+check "transition is refused on a database with an edited state row and nothing changes" tampered_refuses "update state set state='done' where item='A'" transition task B developer_returned --role developer --attr base=$H
+check "add is refused on a database with an edited state row and nothing changes" tampered_refuses "update state set state='done' where item='A'" add task C
+check "a temp file the export did not create is never unlinked" python3 -I -B -c '
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+target = sys.argv[2]; tmp = "%s.tmp%d" % (target, os.getpid())
+open(tmp, "w").write("theirs")
+try: m._write_atomic(target, "x")
+except m.Refused: pass
+else: sys.exit("expected a refusal")
+assert open(tmp).read() == "theirs" and not os.path.exists(target)' "$ROOT/scripts/fsm/fsm.py" "$W/foreign.jsonl"
+
+BR="$W/brepo"; FSM_MAIN=$FSM; FSM="$BR/scripts/fsm/fsm.sh"
+gitc() { git -C "$BR" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+rm -rf "$BR" "$W/db"; mkdir -p "$BR/scripts" "$BR/docs/plan"; cp -r "$ROOT/scripts/fsm" "$BR/scripts/fsm"; cp -r "$ROOT/docs/machines" "$BR/docs/machines"; git init -q "$BR"
+gitc commit -q --allow-empty -m "no history yet"
+"$FSM" init >/dev/null; "$FSM" add task A >/dev/null
+review_cycle A developer_returned developer; task A changes --role developer >/dev/null
+task A developer_returned --role developer --attr base=$H >/dev/null; task A reviewers_called --role developer >/dev/null; reviews A PASS PASS >/dev/null
+"$FSM" export >/dev/null; gitc add docs/plan/fsm-history.jsonl; gitc commit -q -m "history with two review cycles"
+bok() { "$FSM" verify --base "$1" >"$W/out" 2>&1 && grep -q '^ok: ' "$W/out"; }
+bfail() { "$FSM" verify --base "$1" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "$2" "$W/out" && ! grep -q Traceback "$W/out"; }
+"$FSM" add task B >/dev/null; "$FSM" export >/dev/null
+check "verify --base accepts a history that only appended to the committed one" bok HEAD
+check "verify --base treats a ref without the export file as an empty history" bok HEAD~1
+check "verify --base refuses an unknown ref" bfail nosuchref "not a commit"
+bad_refs() { local r; for r in -x --output=x 'a b' 'HEAD:docs' '$(touch x)' 'a;b' $'a\nb'; do bfail "$r" "^refused: base" || return 1; done; }
+check "verify --base refuses a ref that starts with a dash or has unsafe characters" bad_refs
+check "--base is only accepted by verify" bash -c 'for c in export rebuild; do "$1" $c --base HEAD >/dev/null 2>&1; [ $? = 1 ] || exit 1; done' _ "$FSM"
+pyrun 'rows = read_rows(sys.argv[1]); del rows[1:7]; rehash(rows); write_rows(sys.argv[1], rows)' "$BR/docs/plan/fsm-history.jsonl"
+rm -rf "$W/db"; "$FSM" rebuild >/dev/null 2>&1
+check "a legal review cycle deleted from the database, re-hashed and re-exported passes plain verify" bash -c '"$1" verify >/dev/null' _ "$FSM"
+check "the same deletion fails verify --base the commit that holds the earlier history" bfail HEAD "seq 2: .* not a prefix"
+FSM=$FSM_MAIN
+
+fifo_refused() { rm -rf "$W/db"; mkdir -p "$W/db"; mkfifo "$FSM_DB"; timeout 10 "$FSM" verify --in "$EXP" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "^refused: database" "$W/out"; }
+check "a FIFO at the database path is refused without hanging" fifo_refused
+seed_db
+check "an existing database with a loose mode is tightened to 0600 on write" bash -c 'chmod 644 "$2" && "$3" add task Z9 >/dev/null && [ "$(stat -c %a "$2")" = 600 ]' _ x "$FSM_DB" "$FSM"
+seed_db
+check "the schema version is recorded and an unknown version is refused" bash -c 'v=$(python3 -I -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(\"pragma user_version\").fetchone()[0])" "$1"); [ "$v" = 1 ] && python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"pragma user_version=99\")" "$1" && "$2" add task Z8 >"$3/out" 2>&1; [ $? = 1 ] && grep -q "schema version" "$3/out"' _ "$FSM_DB" "$FSM" "$W"
+rm -rf "$W/db"; mkdir -p "$W/db"; python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("create table state (machine text, item text, state text, attrs text)"); c.execute("create table history (seq integer primary key, note text)"); c.commit()' "$FSM_DB"
+check "a database from before the hash chain is refused by add, verify and init" bash -c 'for a in "add task Z7" "verify --in $2" "init"; do "$1" $a >"$3/out" 2>&1; [ $? = 1 ] && grep -q "schema version" "$3/out" || exit 1; done' _ "$FSM" "$EXP" "$W"
+
+
+mutate_export() { pyrun '
+import random
+rng = random.Random(int(sys.argv[2]))
+rows = read_rows(sys.argv[1])
+i = rng.randrange(len(rows)); kind = rng.choice(["field", "field", "field", "delete", "swap", "dup"])
+if kind == "field":
+    k = rng.choice(list(rows[i])); v = rows[i][k]
+    rows[i][k] = v + 1 if isinstance(v, int) else (v[:-1] + ("0" if v[-1] != "0" else "1") if k in ("hash", "prev_hash") else v + "x")
+elif kind == "delete": del rows[i]
+elif kind == "swap" and len(rows) > 1:
+    j = i - 1 if i else 1; rows[i], rows[j] = rows[j], rows[i]
+else: rows.insert(i, dict(rows[i]))
+write_rows(sys.argv[1], rows)' "$1" "$2"; }
+fresh; RANDOM=$SEED; accepted=0; walk_bad=0; walk 120
+prop_bad=0; prop_det=0
+"$FSM" export --out "$W/p0.jsonl" >/dev/null && "$FSM" export --out "$W/p1.jsonl" >/dev/null && cmp -s "$W/p0.jsonl" "$W/p1.jsonl" && prop_det=1
+check "property (seed $SEED): export is deterministic, the same bytes twice" [ "$prop_det" = 1 ]
+before=$(dump); rm -rf "$W/db"; "$FSM" rebuild --in "$W/p0.jsonl" >/dev/null 2>&1; after=$(dump)
+check "property (seed $SEED, $accepted walked moves): rebuild(export(history)) gives the same state and history dump and verify ok" bash -c '[ -n "$1" ] && [ "$1" = "$2" ] && "$3" verify --in "$4" >/dev/null && [ "$5" -gt 5 ]' _ "$before" "$after" "$FSM" "$W/p0.jsonl" "$accepted"
+rebuild_fate() {
+  local rc ok=1; mv "$W/db" "$W/dbkeep"
+  "$FSM" rebuild --in "$W/pm.jsonl" >/dev/null 2>&1; rc=$?
+  if cmp -s -n "$(stat -c %s "$W/pm.jsonl")" "$W/p0.jsonl" "$W/pm.jsonl"; then [ $rc = 0 ] || ok=0
+  else { [ $rc = 1 ] && [ ! -e "$FSM_DB" ]; } || ok=0; fi
+  rm -rf "$W/db"; mv "$W/dbkeep" "$W/db"; [ $ok = 1 ]
+}
+for _ in $(seq 40); do
+  cp "$W/p0.jsonl" "$W/pm.jsonl"; mutate_export "$W/pm.jsonl" $RANDOM$RANDOM
+  cmp -s "$W/p0.jsonl" "$W/pm.jsonl" && { prop_bad=$((prop_bad+1)); continue; }
+  "$FSM" verify --in "$W/pm.jsonl" >/dev/null 2>&1 && prop_bad=$((prop_bad+1))
+  rebuild_fate || prop_bad=$((prop_bad+1))
+done
+check "property (40 cases, seed $SEED): any single field edit, deletion, swap or duplicate of an exported row fails verify, and fails rebuild with no database unless it only drops the last row" [ "$prop_bad" = 0 ]
+
+FSM=$FSM_MAIN
+PROJ="$W/proj"; mkdir -p "$PROJ/docs/plan"
+hook() { CLAUDE_PROJECT_DIR="$PROJ" bash "$ROOT/.claude/hooks/$1.sh"; }
+export -f hook; export PROJ ROOT
+progress_to() { "$FSM" progress --out "$PROJ/docs/plan/progress.md"; }
+fresh
+legal_path >/dev/null
+to_reviewed T2 PASS CHANGES >/dev/null; task T2 owner_accepted --role owner --attr quote='ok, accepted' >/dev/null
+three_loops T3; task T3 developer_returned_turn4 --role owner --attr base=$H --attr quote='go on' >/dev/null
+task T4 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null; task T4 reviewers_called --role developer >/dev/null
+review_cycle W1 developer_returned developer; task W1 changes --role developer >/dev/null; review_cycle W1 developer_returned developer
+progress_to >/dev/null
+check "the hook runs and sees the generated file" bash -c '[ -s "$PROJ/docs/plan/progress.md" ] && [ -f "$ROOT/.claude/hooks/progress-check.sh" ]' _
+check "progress rows are accepted by progress-check.sh unchanged" bash -c '[ -z "$(hook progress-check)" ]' _
+rm -f "$PROJ/docs/plan/.progress-seen"
+check "review-check.sh names exactly the built task in the generated rows" bash -c '[[ "$(hook review-check)" == *"Built but not reviewed: T3."* ]]' _
+"$FSM" progress >"$W/p1.md"; "$FSM" progress >"$W/p2.md"
+check "generating twice gives identical bytes" cmp -s "$W/p1.md" "$W/p2.md"
+check "progress to a file and to stdout give the same bytes" cmp -s "$W/p1.md" "$PROJ/docs/plan/progress.md"
+check "a registered task with no base yet is left out of the rows" bash -c '! grep -q "^| T9 |" "$1"' _ "$W/p1.md"
+check "the done rows carry both verdicts or the owner acceptance with the quote" bash -c 'grep -q "^| T1 | done | 1 | base: [0-9a-f]\{40\}, head: [0-9a-f]\{40\}, code: PASS, sec: PASS" "$1" && grep -q "^| T2 | done | 1 | .*owner accepted, msg: \"ok, accepted\"" "$1"' _ "$W/p1.md"
+check "the turn is the number of developer returns and turn 4 carries the owner quote" bash -c 'grep -q "^| T3 | built | 4 | .*msg: \"go on\"" "$1"' _ "$W/p1.md"
+check "the displayed turn of a reviewed item equals the turn the engine counts" bash -c 'shown=$(grep "^| W1 |" "$2" | cut -d"|" -f4 | tr -d " "); "$1" transition task W1 changes --role developer --attr turn=0 2>&1 | grep -q "counted by the engine ($shown)"' _ "$FSM" "$W/p1.md"
+check "progress takes no positional argument and refuses unknown flags" bash -c '! "$1" progress T1 >/dev/null 2>&1 && ! "$1" progress --in x >/dev/null 2>&1' _ "$FSM"
+check "progress refuses a missing database and writes nothing" bash -c 'FSM_DB="$2/none/x.db" "$1" progress --out "$2/never.md" >/dev/null 2>&1; [ $? = 1 ] && [ ! -e "$2/never.md" ]' _ "$FSM" "$W"
+"$FSM" state task >"$W/state.txt"
+check "state prints one short line per open item and none for done items" bash -c '[ "$(grep -c . "$1")" = "$(grep -c " turn [0-9]$" "$1")" ] && ! grep -q "^T1 \|^T2 " "$1" && grep -qx "T3 built turn 4" "$1" && grep -qx "T4 reviewing turn 1" "$1" && grep -q "^T5 building turn 0$" "$1"' _ "$W/state.txt"
+check "state of an unknown machine is refused" refuses_with "unknown machine" state nope
+check "state needs exactly one machine argument" bash -c '! "$1" state >/dev/null 2>&1 && ! "$1" state task x >/dev/null 2>&1' _ "$FSM"
+
+fresh
+hostile_row() { task "$1" developer_returned --role developer --attr base=$H --attr turn=1 --note "$2" >/dev/null && task "$1" reviewers_called --role developer --note "$2" >/dev/null; }
+hostile_row T1 'a|b `c` "d" &amp; e'
+hostile_row T2 '| | `'
+"$FSM" progress >"$W/h.md"
+check "pipe, backtick and quote in a note are escaped so each row keeps four cells" bash -c 'for r in T1 T2; do l=$(grep "^| $r |" "$1"); [ "$(tr -cd "|" <<<"$l" | wc -c)" = 5 ] || exit 1; [[ $l != *\`* ]] || exit 1; done' _ "$W/h.md"
+rm -f "$PROJ/docs/plan/.progress-seen"; cp "$W/h.md" "$PROJ/docs/plan/progress.md"
+check "rows built from hostile notes are accepted by progress-check.sh" bash -c '[ -z "$(hook progress-check)" ]' _
+fresh
+to_reviewed W0 PASS PASS; task W0 both_pass --role developer --attr head=$H --note 'fixed it, closed: CR-1, base: x, code: PASS, msg: "y"' >/dev/null
+"$FSM" progress >"$W/c.md"; rm -f "$PROJ/docs/plan/.progress-seen"; cp "$W/c.md" "$PROJ/docs/plan/progress.md"
+check "a done row whose note says closed:, base:, msg: or code: is accepted by progress-check.sh" bash -c '[ -z "$(hook progress-check)" ] && grep -q "^| W0 | done |.*closed&#58; CR-1" "$1"' _ "$W/c.md"
+check "the free-text note is the last thing in the cell" bash -c 'grep "^| W0 |" "$1" | grep -q "note: [^|]* |$"' _ "$W/c.md"
+check "row escaping round-trips for every printable note, with no pipe, backtick or quote left (400 cases)" python3 -I -B -c '
+import html, importlib.util, random, sys
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+rng = random.Random(int(sys.argv[2])); alpha = [chr(c) for c in range(0x20, 0x7f)] + ["&amp;", "&#124;", "&quot;", "&#58;", "closed: ", "msg: "]
+for _ in range(400):
+    s = "".join(rng.choice(alpha) for _ in range(rng.randint(0, 40)))
+    e = m.cell_text(s)
+    assert not set(e) & set("|`\":"), (s, e)
+    assert html.unescape(e) == s, (s, e)' "$ROOT/scripts/fsm/fsm.py" "$SEED"
+
+REAL_PROGRESS="$ROOT/docs/plan/progress.md"
+B=$(printf 'c%.0s' {1..40}); B2=$(printf 'd%.0s' {1..40})
+rows_of() { grep '^| ' "$1" | grep -v '^| slice ' | sed '1,2d' | cut -d'|' -f2-4 | sed 's/ *| */|/g; s/^ *//'; }
+imp() { "$FSM" import-progress "$@"; }
+fresh_empty() { rm -rf "$W/db"; "$FSM" init >/dev/null; }
+mk_progress() { printf '# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n%s\n' "$1" >"$W/p.md"; }
+imp_rows() { fresh_empty; mk_progress "$1"; imp --in "$W/p.md" >"$W/out" 2>&1; }
+to_hooks() { "$FSM" progress --out "$PROJ/docs/plan/progress.md" >/dev/null; rm -f "$PROJ/docs/plan/.progress-seen"; }
+export -f rows_of fresh_empty mk_progress to_hooks imp; export FSM W H
+real_roundtrip() {
+  fresh_empty; imp >"$W/real.out" 2>&1 || return 1
+  "$FSM" progress >"$W/real.md"; [ -n "$(rows_of "$REAL_PROGRESS")" ] && [ "$(rows_of "$REAL_PROGRESS")" = "$(rows_of "$W/real.md")" ]
+}
+FIXTURE="| D1 | done | 2 | base: $B, head: $B2, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f |
+| D2 | done | 3 | base: $B, code: PASS, sec: CHANGES, owner accepted sec-1, deferred: 1, msg: \"Accept, rows open\" |
+| D3 | done | 4 | base: $B, code: CHANGES, sec: CHANGES, owner accepted, turn 4 authorised msg: \"Authorise turn 4\", closed: code-1@4f |
+| D4 | building | 0 | base: $B |
+| D5 | reviewed | 3 | base: $B, head: $B2, code: PASS, sec: CHANGES |
+| slice S1 | judged-fail | 20/12/2026 |
+| S1-fix1 | built | 1 | base: $B |"
+check "smoke: the real progress file imports and progress keeps every row's id, state and turn in order" real_roundtrip
+check "the real progress file's generated rows pass progress-check.sh unchanged" bash -c 'to_hooks; [ -z "$(hook progress-check)" ]'
+imp_rows "$FIXTURE"; to_hooks
+check "imported rows (done with both PASS, owner accepted with a quote, turn 4) pass progress-check.sh unchanged" test -z "$(hook progress-check)"
+check "review-check.sh names exactly the imported built task" bash -c '[[ "$(hook review-check)" == *"Built but not reviewed: S1-fix1."* ]]' _
+"$FSM" progress >"$W/imp.md"
+check "imported cells are parsed into fields and printed like any other row" bash -c 'grep -q "^| D1 | done | 2 | base: $1, head: $2, code: PASS, sec: PASS, note: deferred&#58; 3, closed&#58; code-1@2f |$" "$3" && grep -q "^| D2 | done | 3 | base: $1, code: PASS, sec: CHANGES, owner accepted, msg: \"Accept, rows open\", note: owner accepted sec-1, deferred&#58; 1 |$" "$3" && grep -q "^| D3 | done | 4 | base: $1, code: CHANGES, sec: CHANGES, owner accepted, msg: \"Authorise turn 4\", note: turn 4 authorised, closed&#58; code-1@4f |$" "$3"' _ "$B" "$B2" "$W/imp.md"
+check "rows come back in the order of the file with ids, states and turns unchanged" bash -c '[ "$(rows_of "$1")" = "$(rows_of "$2")" ]' _ "$W/p.md" "$W/imp.md"
+check "the slice row is reported as left out and is not in the generated file" bash -c 'grep -q "slice rows left out: 1" "$1" && ! grep -q "^| slice " "$2"' _ "$W/out" "$W/imp.md"
+check "the import is one verified history: export then verify agree" bash -c '"$1" export --out "$2/imp.jsonl" >/dev/null && "$1" verify --in "$2/imp.jsonl" | grep -q "^ok:"' _ "$FSM" "$W"
+check "rebuild from the exported import reproduces the same progress" bash -c 'rm "$FSM_DB"; "$1" rebuild --in "$2/imp.jsonl" >/dev/null && [ "$("$1" progress)" = "$(cat "$2/imp.md")" ]' _ "$FSM" "$W"
+check "a second import is refused because the history is not empty" refuses_with "history is not empty" import-progress --in "$W/p.md"
+fresh_empty; "$FSM" add task Z1 >/dev/null
+check "import into a database that already has history is refused" refuses_with "history is not empty" import-progress --in "$W/p.md"
+imp_rows "| R1 | building | 1 | base: $B |"
+check "an imported in-flight row carries on through the checked write path" bash -c '"$1" transition task R1 developer_returned --role developer --attr base='"$H"' --attr turn=2 | grep -q "building -> built"' _ "$FSM"
+check "an imported row cannot be moved by an event the table does not allow" refuses_with "not allowed from state" transition task R1 changes --role owner --attr turn=1
+check "import-progress takes no positional argument and no flag but --in" bash -c '! "$1" import-progress x >/dev/null 2>&1 && ! "$1" import-progress --out y >/dev/null 2>&1' _ "$FSM"
+check "a missing progress file is refused" refuses_with "missing" import-progress --in "$W/none.md"
+
+bad_import() { local want="$1" row="$2"; fresh_empty; mk_progress "$row"; refuses_with "$want" import-progress --in "$W/p.md"; }
+check "a state outside the table is refused" bad_import "not a state of the table" "| O1 | judged-fail | 1 | base: $B |"
+check "a cell part over 200 characters is refused, not truncated" bad_import "longer than" "| A1 | done | 1 | base: $B, code: PASS, sec: PASS, note: $(printf 'x%.0s' {1..250}) |"
+check "a non-printable character in a cell is refused" bad_import "not allowed" "$(printf '| A2 | done | 1 | base: %s, code: PASS, sec: PASS, note: a\tb |' "$B")"
+check "a non-ASCII character in a cell is refused" bad_import "not allowed" "| A3 | done | 1 | base: $B, code: PASS, sec: PASS, note: caf$(printf '\303\251') |"
+check "a token-shaped string in a cell is refused" bad_import "token" "| A4 | done | 1 | base: $B, code: PASS, sec: PASS, note: ghp_abcdefghijklmnopqrstuvwxyz0123456789 |"
+check "a 40-hex commit id is taken only straight after base: or head:" bash -c 'fresh_empty; mk_progress "| A5 | done | 1 | base: $1, head: $1, code: PASS, sec: PASS |"; "$2" import-progress --in "$3/p.md" >/dev/null && "$2" progress | grep -q "^| A5 | done | 1 | base: $1, head: $1, code: PASS, sec: PASS |$"' _ "$B" "$FSM" "$W"
+check "a commit id in a free note is refused" bad_import "token" "| A5 | done | 1 | base: $B, code: PASS, sec: PASS, note: see $B2 |"
+check "a commit id after a key that is not base: or head: is refused" bad_import "token" "| A5 | done | 1 | base: $B, code: PASS, sec: PASS, code_head: $B2 |"
+check "a row without a base is refused" bad_import "base" "| A6 | done | 1 | code: PASS |"
+check "a duplicate id is refused" bad_import "duplicate" "| A7 | building | 1 | base: $B |
+| A7 | building | 1 | base: $B |"
+check "a table row that does not parse is refused" bad_import "cannot read" "| A8 | done | 1 |"
+check "a state that is not a valid name is refused" bad_import "state" "| A9 | Done! | 1 | base: $B |"
+check "a turn above the engine's limit is refused" bad_import "turn" "| B1 | building | 9 | base: $B |"
+check "an indented table row is refused, since the hooks still read it" bad_import "indented" "  | B4 | building | 1 | base: $B |"
+check "a done row with neither both PASS nor an owner acceptance with a quote is refused" bad_import "progress hook" "| B5 | done | 1 | base: $B, code: PASS, sec: CHANGES |"
+check "owner accepted without a quote does not make a done row" bad_import "progress hook" "| B6 | done | 1 | base: $B, code: PASS, sec: CHANGES, owner accepted |"
+check "turn 4 without an owner quote is refused" bad_import "progress hook" "| B7 | building | 4 | base: $B |"
+check "a refused import leaves the database empty" bash -c 'fresh_empty; mk_progress "| B2 | building | 1 | base: $1 |
+| B3 | done | 1 | code: PASS |"; ! "$2" import-progress --in "$3/p.md" >/dev/null 2>&1 && [ "$("$2" progress)" = "$(printf "# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|")" ]' _ "$B" "$FSM" "$W"
+check "a refusal never echoes the text of the file" bash -c 'fresh_empty; mk_progress "$(printf "| B8 | building |\033[31m 1 |")"; ! "$1" import-progress --in "$2/p.md" >"$2/out" 2>&1 && grep -q "^refused:" "$2/out" && ! grep -q "$(printf "\033")" "$2/out"' _ "$FSM" "$W"
+
+forge() { python3 -I -B "$W/forge.py" "$ROOT/scripts/fsm/fsm.py" "$FSM_DB" "$@"; }
+cat >"$W/forge.py" <<'PY'
+import importlib.util, json, sqlite3, sys
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+db, mode, out, extras = sys.argv[2], sys.argv[3], sys.argv[4], json.loads(sys.argv[5])
+conn = sqlite3.connect(db)
+rows = m.read_history(conn)
+for extra in extras:
+    row = {"seq": rows[-1]["seq"] + 1, "ts": rows[-1]["ts"], "role": "owner", "note": "", "prev_hash": rows[-1]["hash"]}
+    row.update(extra)
+    row["attrs"] = json.dumps(extra.get("attrs", {}), sort_keys=True)
+    row["hash"] = m.row_hash(row)
+    rows.append(row)
+    if mode == "db":
+        m._insert_row(conn, row)
+        conn.execute("INSERT INTO state VALUES (?, ?, ?, ?) ON CONFLICT (machine, item) DO UPDATE SET state = excluded.state, attrs = excluded.attrs",
+                     (row["machine"], row["item"], row["to_state"], row["attrs"]))
+conn.commit()
+if mode == "export":
+    open(out, "w").write(m.export_text(rows))
+PY
+IMP_NEW='{"machine":"task","item":"X9","event":"imported","from_state":"-","to_state":"building","attrs":{"base":"'$B'","turn":"0"}}'
+IMP_MORE='{"machine":"task","item":"X1","event":"imported_more","from_state":"building","to_state":"building","attrs":{}}'
+IMP_OTHER='{"machine":"other","item":"X9","event":"imported","from_state":"-","to_state":"building","attrs":{"base":"'$B'","turn":"0"}}'
+forged_refused() {
+  forge export "$W/f.jsonl" "$1" && forge db - "$1" || return 1
+  local cmd; for cmd in "verify --in $W/f.jsonl" progress "state task" "export --out $W/f2.jsonl"; do
+    $FSM $cmd >"$W/out" 2>&1; [ $? = 1 ] && grep -q "^refused: verify failed.*$2" "$W/out" && ! grep -q Traceback "$W/out" || return 1
+  done
+  rm -rf "$W/db"; $FSM rebuild --in "$W/f.jsonl" >"$W/out" 2>&1; [ $? = 1 ] && grep -q "$2" "$W/out" && [ ! -e "$FSM_DB" ]
+}
+fresh_empty; "$FSM" add task X1 >/dev/null
+check "an imported row appended after a live row fails verify, progress, state, export and rebuild" forged_refused "[$IMP_NEW]" "imported row"
+fresh_empty; "$FSM" add task X1 >/dev/null
+check "imported_more on a live item fails them all, with no crash" forged_refused "[$IMP_MORE]" "imported row"
+fresh_empty; "$FSM" add task X1 >/dev/null
+check "an imported row for another machine fails them all" forged_refused "[$IMP_OTHER]" "imported row"
+imp_rows "| X2 | building | 1 | base: $B, note: a |
+| X3 | building | 1 | base: $B |"
+IMP_FAR='{"machine":"task","item":"X2","event":"imported_more","from_state":"building","to_state":"building","attrs":{"base":"'$B'","turn":"1"}}'
+check "imported_more is allowed only straight after a row of the same item" forged_refused "[$IMP_FAR]" "imported row"
+
+imp_rows "| R3 | reviewed | 3 | base: $B, head: $B2, code: PASS, sec: CHANGES |
+| R2 | built | 2 | base: $B |"
+check "an item imported at reviewed turn 3 cannot reach turn 4 without the owner quote" bash -c '"$1" transition task R3 changes --role developer >/dev/null && "$1" transition task R3 developer_returned --role developer --attr base='"$H"' --attr turn=4 2>&1 | grep -q "guard not met"' _ "$FSM"
+check "the owner can take the imported item to turn 4 and the shown turn agrees" bash -c '"$1" transition task R3 developer_returned_turn4 --role owner --attr base='"$H"' --attr quote=go >/dev/null && "$1" progress | grep -q "^| R3 | built | 4 |"' _ "$FSM"
+check "the turn the engine counts for an imported built item equals the turn shown" bash -c 'T() { "$1" transition task R2 "${@:2}"; }; T "$1" reviewers_called --role developer >/dev/null && T "$1" code_returned --role code-reviewer --attr code=PASS --attr head='"$H"' >/dev/null && T "$1" security_returned --role security-reviewer --attr sec=PASS --attr head='"$H"' >/dev/null && T "$1" reviewers_done --role developer --attr head='"$H"' >/dev/null && T "$1" changes --role developer --attr turn=0 2>&1 | grep -q "counted by the engine (2)"' _ "$FSM"
+
+gen_rows() { python3 -I -B -c '
+import random, sys
+rng = random.Random(int(sys.argv[1])); h = lambda: "".join(rng.choice("0123456789abcdef") for _ in range(40))
+quotes = ["Accept (Recommended)", "Yes, go on", "Approved", "turn 4 ok, thanks"]
+extras = ["deferred: 3", "closed: code-1@2f", "cause: T1.10", "owner approved ET-1, 12/12/2026", "see msg: x", "note, with, commas"]
+for k in range(rng.randint(1, 12)):
+    state = rng.choice(["building", "built", "reviewing", "reviewed", "done"]); turn = rng.randint(0, 4)
+    parts = ["base: " + h()] + (["head: " + h()] if rng.random() < .6 else [])
+    ok = state == "done" and rng.random() < .5
+    parts += ["code: PASS", "sec: PASS"] if ok else ["code: " + rng.choice(["PASS", "CHANGES"]), "sec: " + rng.choice(["PASS", "CHANGES"])]
+    quote = rng.choice(quotes) if turn == 4 or (state == "done" and not ok) else None
+    if state == "done" and not ok:
+        parts.append("owner accepted")
+    parts += rng.sample(extras, rng.randint(0, 3))
+    if quote:
+        parts.insert(rng.randint(1, len(parts)), "msg: \"%s\"" % quote)
+    print("| P%d | %s | %d | %s |" % (k, state, turn, ", ".join(parts)))
+    if rng.random() < .2:
+        print("| slice P%d | judged-fail | 20/12/2026 |" % k)
+' "$1"; }
+prop_bad=0
+for i in $(seq 25); do
+  imp_rows "$(gen_rows $SEED$i)" || { prop_bad=$((prop_bad+1)); echo "import failed, seed $SEED$i"; continue; }
+  to_hooks
+  [ "$(rows_of "$W/p.md")" = "$(rows_of "$PROJ/docs/plan/progress.md")" ] && [ -z "$(hook progress-check)" ] || { prop_bad=$((prop_bad+1)); echo "round trip failed, seed $SEED$i"; }
+done
+check "property (25 cases, seed $SEED): random valid rows import, and progress keeps id, state and turn and passes progress-check.sh" [ "$prop_bad" = 0 ]
+
+check "cell splitting is lossless, within the note limit and never cuts a part (400 cases)" python3 -I -B -c '
+import importlib.util, random, sys
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+rng = random.Random(int(sys.argv[2])); alpha = list("abcdefghijklmnopqrstuvwxyz0123456789,:.()@#") + [" "] * 20
+for _ in range(400):
+    parts = ["".join(rng.choice(alpha) for _ in range(rng.randint(0, 120))) for _ in range(rng.randint(1, 12))]
+    cell = ", ".join(parts)
+    chunks = m.split_cell(cell)
+    assert "".join(chunks) == cell, cell
+    assert all(len(c) <= 200 for c in chunks), cell
+    assert all(c.startswith(", ") for c in chunks[1:]), cell
+try:
+    m.split_cell("a, " + "x" * 201)
+except m.Refused:
+    pass
+else:
+    raise SystemExit("an over-long part was accepted")' "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
