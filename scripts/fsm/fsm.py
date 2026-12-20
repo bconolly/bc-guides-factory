@@ -11,6 +11,7 @@ Safety rules: every argument is checked with a strict full-match pattern before 
 parameters only, nothing is run through a shell or evaluated, and a refused call changes nothing.
 Each event accepts only the attrs its guards read or record, a verdict or quote only from the roles that
 own it, and the review turn is counted from history, never taken from the caller.
+Each reviewer's head is kept under its own key, so reviewers_done can check the two agree.
 Exit codes: 0 done, 1 refused (the reason is printed as `refused: ...`).
 """
 import importlib.util
@@ -47,6 +48,8 @@ ATTRS = {
 }
 ATTR_WRITERS = {"code": {"code-reviewer", "owner"}, "sec": {"security-reviewer", "owner"}, "quote": {"owner"}}
 CLEARS_VERDICTS = {"reviewers_called", "changes", "changes_turn4"}
+VERDICT_KEYS = ("code", "sec", "code_head", "sec_head")
+REVIEWER_HEAD = {"code_returned": "code_head", "security_returned": "sec_head"}
 MISSING_DB = "database is missing; run fsm.sh init (new project) or fsm.sh rebuild"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS state (machine TEXT NOT NULL, item TEXT NOT NULL, state TEXT NOT NULL,
@@ -142,12 +145,15 @@ def _owner_quote(c):
 
 GUARDS = {
     "base_is_40_hex": lambda c: "base" in c["attrs"],
-    "head_is_40_hex": lambda c: "head" in c["attrs"],
+    "head_is_40_hex": lambda c: "head" in c["given"],
     "turn_is_4": lambda c: c["turn"] == 4,
     "turn_at_most_3": lambda c: c["turn"] <= 3,
     "turn_at_most_3_or_owner_quote": lambda c: c["turn"] <= 3 or _owner_quote(c),
     "owner_quote": _owner_quote,
-    "both_verdicts_recorded": lambda c: "code" in c["attrs"] and "sec" in c["attrs"],
+    "code_verdict_given": lambda c: "code" in c["given"],
+    "sec_verdict_given": lambda c: "sec" in c["given"],
+    "both_verdicts_recorded": lambda c: "code" in c["attrs"] and "sec" in c["attrs"]
+        and c["attrs"].get("code_head") == c["attrs"].get("sec_head") == c["given"].get("head") is not None,
     "code_pass": lambda c: c["attrs"].get("code") == "PASS",
     "sec_pass": lambda c: c["attrs"].get("sec") == "PASS",
     "head_unchanged": lambda c: c["given"].get("head") is not None and c["given"]["head"] == c["stored"].get("head"),
@@ -155,7 +161,7 @@ GUARDS = {
 GUARD_INPUTS = {
     "base_is_40_hex": {"base"}, "head_is_40_hex": {"head"}, "head_unchanged": {"head"},
     "turn_is_4": {"turn"}, "turn_at_most_3": {"turn"}, "turn_at_most_3_or_owner_quote": {"turn", "quote"},
-    "owner_quote": {"quote"}, "both_verdicts_recorded": {"code", "sec"}, "code_pass": set(), "sec_pass": set(),
+    "owner_quote": {"quote"}, "both_verdicts_recorded": set(), "code_verdict_given": {"code"}, "sec_verdict_given": {"sec"}, "code_pass": set(), "sec_pass": set(),
 }
 assert set(GUARDS) == set(GUARD_INPUTS)
 
@@ -268,13 +274,18 @@ def transition(conn, doc, item, event, role, note, given):
             raise Refused("event %r is not allowed from state %r" % (event, current))
         if role not in ev["roles"]:
             raise Refused("role %r may not fire %r" % (role, event))
-        reviews = conn.execute("SELECT COUNT(*) FROM history WHERE machine = ? AND item = ? AND event = 'reviewers_returned'",
+        reviews = conn.execute("SELECT COUNT(*) FROM history WHERE machine = ? AND item = ? AND event = 'reviewers_done'",
                                (doc["machine"], item)).fetchone()[0]
         turn = reviews + (1 if current == doc["initial"] else 0)
         _check_given(ev, role, given, turn)
         if event in CLEARS_VERDICTS:
-            stored = {k: v for k, v in stored.items() if k not in ("code", "sec")}
+            stored = {k: v for k, v in stored.items() if k not in VERDICT_KEYS}
         merged = dict(stored, **{k: v for k, v in given.items() if k != "turn"})
+        if event in REVIEWER_HEAD:
+            if "head" in given:
+                merged[REVIEWER_HEAD[event]] = merged.pop("head")
+            if "head" in stored:
+                merged["head"] = stored["head"]
         ctx = {"attrs": merged, "given": given, "stored": stored, "role": role, "turn": turn}
         unmet = [g for g in ev["guards"] if not GUARDS[g](ctx)]
         if unmet:

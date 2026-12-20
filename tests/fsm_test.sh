@@ -11,7 +11,7 @@ fails_with() { local f="$1" want="$2"; lint "$f"; local rc=$?; [ "$rc" = 1 ] && 
 mutate() { jq -c "$1" "$TABLE" >"$W/m.json"; echo "$W/m.json"; }
 usage_rc() { python3 -I "$LINT" >/dev/null 2>&1; [ $? = 2 ]; }
 
-check "the shipped table lints clean with the summary line" bash -c 'python3 -I "$1" "$2" | grep -qx "ok: 5 states, 8 events, no unreachable state, no dead end, no ambiguity"' _ "$LINT" "$TABLE"
+check "the shipped table lints clean with the summary line" bash -c 'python3 -I "$1" "$2" | grep -qx "ok: 5 states, 10 events, no unreachable state, no dead end, no ambiguity"' _ "$LINT" "$TABLE"
 check "an unreachable state fails" fails_with "$(mutate '.states += ["lost"] | .terminal += ["lost"]')" "unreachable state 'lost'"
 check "a dead end that is not terminal fails" fails_with "$(mutate '.terminal = []')" "dead end: 'done'"
 check "two transitions for one state and event fail" fails_with "$(mutate '.events += [.events[0] | .to = "done"]')" "ambiguous"
@@ -64,23 +64,24 @@ FSM="${FSM_SH:-$ROOT/scripts/fsm/fsm.sh}"
 export FSM_DB="$W/db/fsm.db"
 H=$(printf 'a%.0s' {1..40}); H2=$(printf 'b%.0s' {1..40})
 task() { "$FSM" transition task "$@"; }
-REG=(T1 T2 T3 T4 T5 T6 T7 T8 N1 N2 N3 N4 N5 C1 G1 P1 P2 W0 W1 W2 TL TM TN V1 V2 V3 V4 V5 Q1)
+REG=(T1 T2 T3 T4 T5 T6 T7 T8 T9 N1 N2 N3 N4 N5 C1 G1 P1 P2 W0 W1 W2 TL TM TN V1 V2 V3 V4 V5 Q1)
 fresh() { rm -rf "$W/db"; "$FSM" init >/dev/null; local i; for i in "${REG[@]}"; do "$FSM" add task "$i" >/dev/null; done; }
 dump() { [ -e "$FSM_DB" ] && python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); [print(r) for t in ("state","history") for r in c.execute("select * from "+t+" order by 1,2")]' "$FSM_DB" 2>/dev/null; return 0; }
 refuses() { local b a rc; b=$(dump); "$FSM" "$@" >"$W/out" 2>&1; rc=$?; a=$(dump); [ $rc = 1 ] && grep -q '^refused:' "$W/out" && [ "$a" = "$b" ]; }
 refuses_with() { local want="$1"; shift; refuses "$@" && grep -q "$want" "$W/out"; }
 accepts() { "$FSM" "$@" >"$W/out" 2>&1; }
+reviews() { task "$1" code_returned --role code-reviewer --attr code="$2" --attr head=$H && task "$1" security_returned --role security-reviewer --attr sec="$3" --attr head=$H && task "$1" reviewers_done --role developer --attr head=$H; }
 to_reviewed() {
   task "$1" developer_returned --role developer --attr base=$H --attr turn=1 &&
   task "$1" reviewers_called --role developer &&
-  task "$1" reviewers_returned --role owner --attr code="$2" --attr sec="$3" --attr head=$H
+  reviews "$1" "$2" "$3"
 } >/dev/null
-review_cycle() { task "$1" "$2" --role "$3" --attr base=$H "${@:4}" && task "$1" reviewers_called --role developer && task "$1" reviewers_returned --role owner --attr code=CHANGES --attr sec=PASS --attr head=$H; } >/dev/null
+review_cycle() { task "$1" "$2" --role "$3" --attr base=$H "${@:4}" && task "$1" reviewers_called --role developer && reviews "$1" CHANGES PASS; } >/dev/null
 three_loops() { local k; for k in 1 2 3; do review_cycle "$1" developer_returned developer && task "$1" changes --role developer || return 1; done; } >/dev/null
 legal_path() {
   task T1 developer_returned --role developer --attr base=$H --attr turn=1 &&
   task T1 reviewers_called --role developer &&
-  task T1 reviewers_returned --role owner --attr code=PASS --attr sec=PASS --attr head=$H &&
+  reviews T1 PASS PASS &&
   task T1 both_pass --role developer --attr head=$H --note "all green"
 }
 
@@ -89,8 +90,10 @@ legal=$(legal_path)
 o=${#REG[@]}
 check "a legal path runs building to done with a numbered history after the registrations" [ "$legal" = "task T1: building -> built (history #$((o+1)))
 task T1: built -> reviewing (history #$((o+2)))
-task T1: reviewing -> reviewed (history #$((o+3)))
-task T1: reviewed -> done (history #$((o+4)))" ]
+task T1: reviewing -> reviewing (history #$((o+3)))
+task T1: reviewing -> reviewing (history #$((o+4)))
+task T1: reviewing -> reviewed (history #$((o+5)))
+task T1: reviewed -> done (history #$((o+6)))" ]
 check "a finished item accepts no further event" refuses_with "not allowed from state 'done'" transition task T1 changes --role owner --attr turn=1
 fresh
 check "an event that is not allowed from the current state is refused" refuses_with "not allowed from state 'building'" transition task T1 reviewers_called --role developer
@@ -110,8 +113,23 @@ check "guard turn_is_4 refuses the turn-4 event before turn 4" refuses_with "tur
 check "guard owner_quote refuses a missing quote" refuses_with "owner_quote" transition task T4 developer_returned_turn4 --role owner --attr base=$H
 check "the turn-4 event at the counted turn 4 with a quote is accepted" accepts transition task TM developer_returned_turn4 --role owner --attr base=$H --attr quote=go
 task T5 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null; task T5 reviewers_called --role developer >/dev/null
-check "guard both_verdicts_recorded refuses a missing sec verdict" refuses_with "both_verdicts_recorded" transition task T5 reviewers_returned --role code-reviewer --attr code=PASS --attr head=$H
-check "guard head_is_40_hex refuses a missing head" refuses_with "head_is_40_hex" transition task T5 reviewers_returned --role owner --attr code=PASS --attr sec=PASS
+check "a code-reviewer records only its own verdict and the item stays in reviewing" accepts transition task T5 code_returned --role code-reviewer --attr code=PASS --attr head=$H
+check "the first reviewer's call alone leaves the item in reviewing" bash -c 'grep -q "reviewing -> reviewing" "$1"' _ "$W/out"
+check "guard both_verdicts_recorded refuses reviewers_done with a missing sec verdict" refuses_with "both_verdicts_recorded" transition task T5 reviewers_done --role developer --attr head=$H
+check "guard head_is_40_hex refuses reviewers_done without a head" refuses_with "head_is_40_hex" transition task T5 reviewers_done --role developer
+check "a security-reviewer records only its own verdict" accepts transition task T5 security_returned --role security-reviewer --attr sec=PASS --attr head=$H
+check "reviewers_done is refused to a reviewer role" refuses_with "may not fire" transition task T5 reviewers_done --role code-reviewer --attr head=$H
+check "reviewers_done is refused when the given head differs from the recorded heads" refuses_with "both_verdicts_recorded" transition task T5 reviewers_done --role developer --attr head=$H2
+check "reviewers_done takes head only, so a verdict on it is refused" refuses_with "not accepted" transition task T5 reviewers_done --role owner --attr head=$H --attr code=PASS
+check "reviewers_done with both verdicts and equal heads moves to reviewed" accepts transition task T5 reviewers_done --role developer --attr head=$H
+task T9 developer_returned --role developer --attr base=$H >/dev/null; task T9 reviewers_called --role developer >/dev/null
+check "a code-reviewer cannot send sec" refuses_with "not accepted" transition task T9 code_returned --role code-reviewer --attr sec=PASS --attr head=$H
+check "an owner without a code verdict on code_returned is refused" refuses_with "code_verdict_given" transition task T9 code_returned --role owner --attr head=$H
+check "a code verdict without a head is refused" refuses_with "head_is_40_hex" transition task T9 code_returned --role code-reviewer --attr code=PASS
+check "a security-reviewer cannot fire code_returned" refuses_with "may not fire" transition task T9 code_returned --role security-reviewer --attr code=PASS --attr head=$H
+task T9 code_returned --role code-reviewer --attr code=PASS --attr head=$H >/dev/null; task T9 security_returned --role security-reviewer --attr sec=PASS --attr head=$H2 >/dev/null
+check "reviewers_done is refused when the two recorded heads differ" refuses_with "both_verdicts_recorded" transition task T9 reviewers_done --role developer --attr head=$H
+check "a reviewer may re-record its own verdict and head, then reviewers_done passes" bash -c '"$@" >/dev/null && "$1" transition task T9 reviewers_done --role developer --attr head='"$H2"' >/dev/null' _ "$FSM" transition task T9 code_returned --role code-reviewer --attr code=CHANGES --attr head=$H2
 to_reviewed T6 CHANGES PASS; to_reviewed T7 PASS CHANGES; to_reviewed T8 PASS PASS
 check "guard code_pass refuses a CHANGES code verdict" refuses_with "code_pass" transition task T6 both_pass --role developer --attr head=$H
 check "guard sec_pass refuses a CHANGES sec verdict" refuses_with "sec_pass" transition task T7 both_pass --role developer --attr head=$H
@@ -172,23 +190,25 @@ to_reviewed V1 CHANGES PASS
 check "a developer re-sending code=PASS on both_pass is refused and cannot reach done" refuses_with "not accepted" transition task V1 both_pass --role developer --attr head=$H --attr code=PASS
 check "a developer sending both verdicts on both_pass is refused" refuses_with "not accepted" transition task V1 both_pass --role developer --attr head=$H --attr code=PASS --attr sec=PASS
 task V2 developer_returned --role developer --attr base=$H >/dev/null; task V2 reviewers_called --role developer >/dev/null
-check "a code-reviewer sending sec= is refused" refuses_with "may not write" transition task V2 reviewers_returned --role code-reviewer --attr code=PASS --attr sec=PASS --attr head=$H
-check "a security-reviewer sending code= is refused" refuses_with "may not write" transition task V2 reviewers_returned --role security-reviewer --attr code=PASS --attr sec=PASS --attr head=$H
+check "a code-reviewer sending sec= is refused" refuses_with "not accepted" transition task V2 code_returned --role code-reviewer --attr code=PASS --attr sec=PASS --attr head=$H
+check "a security-reviewer sending code= is refused" refuses_with "not accepted" transition task V2 security_returned --role security-reviewer --attr code=PASS --attr sec=PASS --attr head=$H
+check "a security-reviewer cannot write the code verdict even on its own event" refuses_with "not accepted" transition task V2 security_returned --role security-reviewer --attr code=PASS --attr head=$H
 check "a developer pre-filling verdicts on developer_returned is refused" refuses_with "not accepted" transition task V3 developer_returned --role developer --attr base=$H --attr code=PASS --attr sec=PASS
 check "a developer sending a quote is refused" refuses_with "may not write" transition task V3 developer_returned --role developer --attr base=$H --attr quote=go
 to_reviewed V4 PASS PASS
 check "owner_accepted needs a quote on this call" refuses_with "owner_quote" transition task V4 owner_accepted --role owner
 task V5 developer_returned --role developer --attr base=$H >/dev/null; task V5 reviewers_called --role developer >/dev/null
-task V5 reviewers_returned --role owner --attr code=PASS --attr sec=PASS --attr head=$H >/dev/null; task V5 changes --role developer >/dev/null
+reviews V5 PASS PASS >/dev/null; task V5 changes --role developer >/dev/null
 task V5 developer_returned --role developer --attr base=$H2 >/dev/null; task V5 reviewers_called --role developer >/dev/null
 check "verdicts from an earlier head are cleared when the item goes back to building" bash -c '! grep -qE "PASS|CHANGES" <<<"$1"' _ "$(attrs_of V5)"
-check "a stale sec=PASS does not satisfy the verdict guard for a new head" refuses_with "both_verdicts_recorded" transition task V5 reviewers_returned --role owner --attr code=PASS --attr head=$H2
-task V5 reviewers_returned --role owner --attr code=PASS --attr sec=CHANGES --attr head=$H2 >/dev/null
+task V5 code_returned --role code-reviewer --attr code=PASS --attr head=$H2 >/dev/null
+check "a stale sec=PASS does not satisfy the verdict guard for a new head" refuses_with "both_verdicts_recorded" transition task V5 reviewers_done --role developer --attr head=$H2
+task V5 security_returned --role security-reviewer --attr sec=CHANGES --attr head=$H2 >/dev/null; task V5 reviewers_done --role developer --attr head=$H2 >/dev/null
 check "a stale PASS cannot satisfy both_pass after a new head" refuses_with "sec_pass" transition task V5 both_pass --role developer --attr head=$H2
 
 check "after three change loops a developer return at turn 4 is refused, so a fourth changes needs the owner turn-4 event" bash -c '"$@" >/dev/null 2>&1; [ $? = 1 ]' _ "$FSM" transition task TN developer_returned --role developer --attr base=$H --attr turn=4
 three_loops TN; task TN developer_returned_turn4 --role owner --attr base=$H --attr quote=go >/dev/null; task TN reviewers_called --role developer >/dev/null
-task TN reviewers_returned --role owner --attr code=CHANGES --attr sec=PASS --attr head=$H >/dev/null
+reviews TN CHANGES PASS >/dev/null
 check "a fourth changes with a supplied turn=1 is refused" refuses_with "turn" transition task TN changes --role developer --attr turn=1
 check "a fourth changes without a turn is refused by the counted turn" refuses_with "turn_at_most_3" transition task TN changes --role developer
 check "a supplied turn that differs from the counted turn is refused" refuses_with "counted by the engine" transition task TN changes_turn4 --role owner --attr turn=2 --attr quote=go
@@ -233,7 +253,8 @@ for _ in $(seq $steps); do
   [[ $keys == *head_* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "head=$(pick HV)")
   [[ $keys == *turn_* ]] && [ $((RANDOM % 2)) = 0 ] && args+=(--attr "turn=$((RANDOM % 5))")
   [[ $keys == *quote* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "quote=go")
-  [[ $keys == *both_verdicts* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "code=$(pick PV)" --attr "sec=$(pick PV)")
+  [[ $keys == *code_verdict_given* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "code=$(pick PV)")
+  [[ $keys == *sec_verdict_given* ]] && [ $((RANDOM % 6)) != 0 ] && args+=(--attr "sec=$(pick PV)")
   b=$(dump)
   if "$FSM" transition task "$item" "$ev" --role "$role" "${args[@]}" >/dev/null 2>&1; then accepted=$((accepted+1))
   elif [ "$(dump)" != "$b" ]; then walk_bad=$((walk_bad+1)); fi
