@@ -468,6 +468,12 @@ check_yml_ok() {
   ! { grep -oE '[^ "]*/[^ "]*' <<<"$run" | grep -vxF -e '.github/scripts/check.sh' -e 'http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION:'; }
 }
 check "check.yml: job check, pull_request_target only, read-only, one pinned checkout without credentials or ref, no secrets, the base copy of check.sh" check_yml_ok "$CY"
+SC="$ROOT/template/docs/security-checks.md"
+merge_gate_ok() {
+  local id; id=$(awk '/^jobs:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [A-Za-z0-9_-]+:[ ]*$/ { print $1 }' "$CY"); id=${id%:}
+  [ -n "$id" ] && sed -n '/^## Merge gate/,/^## [^M]/p' "$SC" | grep -qF "required job \`$id\`"
+}
+check "security-checks.md Merge gate section names the required job by the check.yml job id" merge_gate_ok
 CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has read_only run_text check_yml_ok); PIN=$PIN"
 cy_refused() { sed -E "$2" "$CY" > "$Y/cy.yml"; check "check.yml: refused with $1" bash -c "$CY_FNS; ! check_yml_ok '$Y/cy.yml'"; }
 cy_refused "pull_request instead of pull_request_target" 's/pull_request_target:/pull_request:/'

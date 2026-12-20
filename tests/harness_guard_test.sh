@@ -5,8 +5,8 @@ CHANGES="$ROOT/docs/harness-changes.md"
 GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
 LOCK_LIST=template/.github/scripts/lock-files.txt
-PER_TASK=("$LOCK_LIST" .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh)
-HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh "${PER_TASK[@]}")
+PER_TASK=("$LOCK_LIST" template/.github/scripts/check.sh template/.github/workflows/check.yml .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh)
+HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh template/.github/scripts/check-patterns.sh "${PER_TASK[@]}")
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
@@ -189,6 +189,10 @@ check "gate-tests.txt has an adding commit, so its first copy is read from histo
 check "gate checks named in gate-tests.txt, now or first committed, survive or have a reasoned row" test -z "$(GATE_ROOT=$ROOT GATE_BASE=$BASE gates_unmet "$ROOT/tests" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 check "every changed harness path since the Baseline has a row" test -z "$(paths_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 check "every task that changed a gate test file, the lock-files list or a commit-size script since the Baseline has its own reasoned row for it" test -z "$(tasks_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
+for p in template/.github/scripts/check.sh template/.github/workflows/check.yml; do
+  check "the shared PR check file $p is a per-task harness path" per_task_path "$p"
+done
+check "the shared check patterns file is a harness path" bash -c '[[ " $* " == *" template/.github/scripts/check-patterns.sh "* ]]' _ "${HARNESS_PATHS[@]}"
 check "no gate suite sources tests/_seed.sh while it is outside HARNESS_PATHS" test -z "$(seed_unguarded "$ROOT/tests" "$GATES" "${HARNESS_PATHS[@]}")"
 mkdir -p "$TMP/sd"; printf '. "$ROOT/tests/_seed.sh"\n' > "$TMP/sd/s_test.sh"; printf 'x\n' > "$TMP/sd/o_test.sh"
 printf 's_test.sh\tc1\no_test.sh\tc2\n' > "$TMP/sd/gates.txt"
