@@ -6,7 +6,7 @@
   "roles": ["owner", "developer", "code-reviewer", "security-reviewer", "judge"],
   "events": [
     {"from": "building", "event": "developer_returned", "to": "built",
-     "roles": ["owner", "developer"], "owner_only": false, "guards": ["base_is_40_hex", "turn_at_most_3_or_owner_quote"]},
+     "roles": ["owner", "developer"], "owner_only": false, "guards": ["base_is_40_hex", "turn_at_most_4_or_owner_quote"]},
     {"from": "building", "event": "developer_returned_turn4", "to": "built",
      "roles": ["owner"], "owner_only": true, "guards": ["base_is_40_hex", "turn_is_4", "owner_quote"]},
     {"from": "built", "event": "reviewers_called", "to": "reviewing",

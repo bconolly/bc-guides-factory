@@ -107,8 +107,8 @@ check "an unknown event is refused" refuses_with "not allowed" transition task T
 check "an unknown role is refused" refuses_with "may not fire" transition task T1 developer_returned --role intruder --attr base=$H --attr turn=1
 check "guard base_is_40_hex refuses a missing base" refuses_with "guard not met" transition task T3 developer_returned --role developer --attr turn=1
 three_loops TL; three_loops TM
-check "guard turn_at_most_3_or_owner_quote refuses the fourth developer return for the developer" refuses_with "guard not met" transition task TL developer_returned --role developer --attr base=$H
-check "guard turn_at_most_3_or_owner_quote lets the owner pass with a quote" accepts transition task TL developer_returned --role owner --attr base=$H --attr quote=go
+check "guard turn_at_most_4_or_owner_quote refuses the fourth developer return for the developer" refuses_with "guard not met" transition task TL developer_returned --role developer --attr base=$H
+check "guard turn_at_most_4_or_owner_quote lets the owner pass with a quote" accepts transition task TL developer_returned --role owner --attr base=$H --attr quote=go
 check "guard turn_is_4 refuses the turn-4 event before turn 4" refuses_with "turn_is_4" transition task T4 developer_returned_turn4 --role owner --attr base=$H --attr quote=go
 check "guard owner_quote refuses a missing quote" refuses_with "owner_quote" transition task T4 developer_returned_turn4 --role owner --attr base=$H
 check "the turn-4 event at the counted turn 4 with a quote is accepted" accepts transition task TM developer_returned_turn4 --role owner --attr base=$H --attr quote=go
@@ -212,6 +212,7 @@ check "a fourth changes with a supplied turn=1 is refused" refuses_with "turn" t
 check "a fourth changes without a turn is refused by the counted turn" refuses_with "turn_at_most_3" transition task TN changes --role developer
 check "a supplied turn that differs from the counted turn is refused" refuses_with "counted by the engine" transition task TN changes_turn4 --role owner --attr turn=2 --attr quote=go
 check "the owner turn-4 changes event is accepted at the counted turn 4" accepts transition task TN changes_turn4 --role owner --attr quote=go
+check "after the turn-4 changes a fifth developer return is refused even with an owner quote" refuses_with "turn_at_most_4_or_owner_quote" transition task TN developer_returned --role owner --attr base=$H --attr quote=go
 
 NOPATH="$W/missing/db/fsm.db"
 check "a missing database is refused with the init hint and nothing is created" bash -c 'FSM_DB=$1 "$2" transition task T1 developer_returned --role developer --attr base=$3 >"$4/o" 2>&1; [ $? = 1 ] && grep -qx "refused: database is missing; run fsm.sh init (new project) or fsm.sh rebuild" "$4/o" && [ ! -e "$1" ] && [ ! -e "$(dirname "$1")" ]' _ "$NOPATH" "$FSM" "$H" "$W"
@@ -326,6 +327,8 @@ check "a hash recomputed by hand with the wrong prev_hash fails verify at that s
 check "a validly hashed and chained row by a role the table does not allow fails verify at that seq" forge_case 7 role judge relink "seq 7: event"
 check "a validly hashed and chained row that does not follow the item's state fails verify at that seq" forge_case 4 item B relink "seq 4: item is not in state"
 check "a validly hashed and chained row with an unknown target state fails verify at that seq" forge_case 7 to_state done relink "seq 7: event"
+check "a validly hashed row whose stored attr value is outside its pattern fails verify at that seq" forge_case 3 attrs '{"base":"x\"; evil"}' relink "seq 3: attr base"
+check "a validly hashed row with an attr name the table does not know fails verify at that seq" forge_case 3 attrs "{\"base\":\"$H\",\"evil\":\"x\"}" relink "seq 3: attr evil"
 
 check "export then verify is ok and prints one summary line" bash -c 'FSM_DB=$2; export FSM_DB; rm -rf "$(dirname "$2")"; "$1" init >/dev/null && "$1" add task A >/dev/null && "$1" export --out "$3" >/dev/null && [ "$(wc -l <"$3")" = 1 ] && [ "$("$1" verify --in "$3" | wc -l)" = 1 ] && "$1" verify --in "$3" | grep -q "^ok: 1 history rows"' _ "$FSM" "$FSM_DB" "$EXP"
 check "export is JSONL with canonical keys and a 64-hex hash chained from the fixed constant" bash -c 'head -n1 "$2" | jq -e "keys_unsorted == [\"seq\",\"ts\",\"machine\",\"item\",\"event\",\"from_state\",\"to_state\",\"role\",\"note\",\"attrs\",\"prev_hash\",\"hash\"] and (.prev_hash == (\"0\" * 64)) and (.hash | test(\"^[0-9a-f]{64}\$\"))" >/dev/null' _ x "$EXP"
@@ -480,6 +483,7 @@ legal_path >/dev/null
 to_reviewed T2 PASS CHANGES >/dev/null; task T2 owner_accepted --role owner --attr quote='ok, accepted' >/dev/null
 three_loops T3; task T3 developer_returned_turn4 --role owner --attr base=$H --attr quote='go on' >/dev/null
 task T4 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null; task T4 reviewers_called --role developer >/dev/null
+review_cycle W1 developer_returned developer; task W1 changes --role developer >/dev/null; review_cycle W1 developer_returned developer
 progress_to >/dev/null
 check "the hook runs and sees the generated file" bash -c '[ -s "$PROJ/docs/plan/progress.md" ] && [ -f "$ROOT/.claude/hooks/progress-check.sh" ]' _
 check "progress rows are accepted by progress-check.sh unchanged" bash -c '[ -z "$(hook progress-check)" ]' _
@@ -491,6 +495,7 @@ check "progress to a file and to stdout give the same bytes" cmp -s "$W/p1.md" "
 check "a registered task with no base yet is left out of the rows" bash -c '! grep -q "^| T9 |" "$1"' _ "$W/p1.md"
 check "the done rows carry both verdicts or the owner acceptance with the quote" bash -c 'grep -q "^| T1 | done | 1 | base: [0-9a-f]\{40\}, head: [0-9a-f]\{40\}, code: PASS, sec: PASS" "$1" && grep -q "^| T2 | done | 1 | .*owner accepted, msg: \"ok, accepted\"" "$1"' _ "$W/p1.md"
 check "the turn is the number of developer returns and turn 4 carries the owner quote" bash -c 'grep -q "^| T3 | built | 4 | .*msg: \"go on\"" "$1"' _ "$W/p1.md"
+check "the displayed turn of a reviewed item equals the turn the engine counts" bash -c 'shown=$(grep "^| W1 |" "$2" | cut -d"|" -f4 | tr -d " "); "$1" transition task W1 changes --role developer --attr turn=0 2>&1 | grep -q "counted by the engine ($shown)"' _ "$FSM" "$W/p1.md"
 check "progress takes no positional argument and refuses unknown flags" bash -c '! "$1" progress T1 >/dev/null 2>&1 && ! "$1" progress --in x >/dev/null 2>&1' _ "$FSM"
 check "progress refuses a missing database and writes nothing" bash -c 'FSM_DB="$2/none/x.db" "$1" progress --out "$2/never.md" >/dev/null 2>&1; [ $? = 1 ] && [ ! -e "$2/never.md" ]' _ "$FSM" "$W"
 "$FSM" state task >"$W/state.txt"
@@ -506,14 +511,19 @@ hostile_row T2 '| | `'
 check "pipe, backtick and quote in a note are escaped so each row keeps four cells" bash -c 'for r in T1 T2; do l=$(grep "^| $r |" "$1"); [ "$(tr -cd "|" <<<"$l" | wc -c)" = 5 ] || exit 1; [[ $l != *\`* ]] || exit 1; done' _ "$W/h.md"
 rm -f "$PROJ/docs/plan/.progress-seen"; cp "$W/h.md" "$PROJ/docs/plan/progress.md"
 check "rows built from hostile notes are accepted by progress-check.sh" bash -c '[ -z "$(hook progress-check)" ]' _
+fresh
+to_reviewed W0 PASS PASS; task W0 both_pass --role developer --attr head=$H --note 'fixed it, closed: CR-1, base: x, code: PASS, msg: "y"' >/dev/null
+"$FSM" progress >"$W/c.md"; rm -f "$PROJ/docs/plan/.progress-seen"; cp "$W/c.md" "$PROJ/docs/plan/progress.md"
+check "a done row whose note says closed:, base:, msg: or code: is accepted by progress-check.sh" bash -c '[ -z "$(hook progress-check)" ] && grep -q "^| W0 | done |.*closed&#58; CR-1" "$1"' _ "$W/c.md"
+check "the free-text note is the last thing in the cell" bash -c 'grep "^| W0 |" "$1" | grep -q "note: [^|]* |$"' _ "$W/c.md"
 check "row escaping round-trips for every printable note, with no pipe, backtick or quote left (400 cases)" python3 -I -B -c '
 import html, importlib.util, random, sys
 spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-rng = random.Random(int(sys.argv[2])); alpha = [chr(c) for c in range(0x20, 0x7f)] + ["&amp;", "&#124;", "&quot;"]
+rng = random.Random(int(sys.argv[2])); alpha = [chr(c) for c in range(0x20, 0x7f)] + ["&amp;", "&#124;", "&quot;", "&#58;", "closed: ", "msg: "]
 for _ in range(400):
     s = "".join(rng.choice(alpha) for _ in range(rng.randint(0, 40)))
     e = m.cell_text(s)
-    assert not set(e) & set("|`\""), (s, e)
+    assert not set(e) & set("|`\":"), (s, e)
     assert html.unescape(e) == s, (s, e)' "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
 echo "$pass passed, $fail failed"

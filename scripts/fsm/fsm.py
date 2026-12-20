@@ -76,6 +76,7 @@ ATTRS = {
     "base": HEX40, "head": HEX40, "code": re.compile(r"PASS|CHANGES"),
     "sec": re.compile(r"PASS|CHANGES"), "turn": re.compile(r"[0-4]"), "quote": NOTE,
 }
+STORED_ATTRS = dict(ATTRS, code_head=HEX40, sec_head=HEX40)
 ATTR_WRITERS = {"code": {"code-reviewer", "owner"}, "sec": {"security-reviewer", "owner"}, "quote": {"owner"}}
 CLEARS_VERDICTS = {"reviewers_called", "changes", "changes_turn4"}
 VERDICT_KEYS = ("code", "sec", "code_head", "sec_head")
@@ -192,7 +193,7 @@ GUARDS = {
     "head_is_40_hex": lambda c: "head" in c["given"],
     "turn_is_4": lambda c: c["turn"] == 4,
     "turn_at_most_3": lambda c: c["turn"] <= 3,
-    "turn_at_most_3_or_owner_quote": lambda c: c["turn"] <= 3 or _owner_quote(c),
+    "turn_at_most_4_or_owner_quote": lambda c: c["turn"] <= 3 or (c["turn"] == 4 and _owner_quote(c)),
     "owner_quote": _owner_quote,
     "code_verdict_given": lambda c: "code" in c["given"],
     "sec_verdict_given": lambda c: "sec" in c["given"],
@@ -204,7 +205,7 @@ GUARDS = {
 }
 GUARD_INPUTS = {
     "base_is_40_hex": {"base"}, "head_is_40_hex": {"head"}, "head_unchanged": {"head"},
-    "turn_is_4": {"turn"}, "turn_at_most_3": {"turn"}, "turn_at_most_3_or_owner_quote": {"turn", "quote"},
+    "turn_is_4": {"turn"}, "turn_at_most_3": {"turn"}, "turn_at_most_4_or_owner_quote": {"turn", "quote"},
     "owner_quote": {"quote"}, "both_verdicts_recorded": set(), "code_verdict_given": {"code"}, "sec_verdict_given": {"sec"}, "code_pass": set(), "sec_pass": set(),
 }
 assert set(GUARDS) == set(GUARD_INPUTS)
@@ -415,6 +416,12 @@ def _check_row_move(row, states, tables):
         attrs = None
     if not isinstance(attrs, dict):
         raise Refused("attrs are not a JSON object")
+    for name, val in attrs.items():
+        if name not in STORED_ATTRS:
+            raise Refused("attr %s is not one the engine records" % name)
+        check_text(val, STORED_ATTRS[name], "attr %s" % name)
+        if name == "quote":
+            check_note(val, "attr quote")
     if row["event"] == "add":
         if cur is not None or (row["from_state"], row["to_state"]) != ("-", doc["initial"]) or attrs:
             raise Refused("add is not a first registration at the initial state")
@@ -563,12 +570,17 @@ def require_prefix(base_text, text, ref):
                   "removed or rewritten since)" % (pos, ref))
 
 
-def cmd_verify(req):
+def _checked_history():
+    """Open read-only, replay and cross-check the database, close it; returns (rows, states)."""
     conn = open_db(db_path(), readonly=True)
     try:
-        rows, states = check_database(conn)
+        return check_database(conn)
     finally:
         conn.close()
+
+
+def cmd_verify(req):
+    rows, states = _checked_history()
     text = read_export(req.get("path") or EXPORT_DEFAULT)
     compare_export(rows, text)
     if "base" in req:
@@ -580,14 +592,14 @@ def _write_atomic(path, text):
     """Temp file in the same directory, then rename; a symlink or directory at the target is refused."""
     path = os.path.abspath(path)
     if os.path.islink(path):
-        raise Refused("export path is a symlink")
+        raise Refused("path is a symlink")
     if not os.path.isdir(os.path.dirname(path)):
-        raise Refused("export directory does not exist")
+        raise Refused("directory does not exist")
     tmp = "%s.tmp%d" % (path, os.getpid())
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     except OSError as exc:
-        raise Refused("export could not be written: %s" % exc.strerror)
+        raise Refused("file could not be written: %s" % exc.strerror)
     try:
         try:
             os.fchmod(fd, 0o644)
@@ -597,7 +609,7 @@ def _write_atomic(path, text):
             os.close(fd)
         os.replace(tmp, path)
     except OSError as exc:
-        raise Refused("export could not be written: %s" % exc.strerror)
+        raise Refused("file could not be written: %s" % exc.strerror)
     finally:
         if os.path.lexists(tmp):
             os.unlink(tmp)
@@ -605,11 +617,7 @@ def _write_atomic(path, text):
 
 def cmd_export(req):
     path = req.get("path")
-    conn = open_db(db_path(), readonly=True)
-    try:
-        rows, _ = check_database(conn)
-    finally:
-        conn.close()
+    rows, _ = _checked_history()
     _write_atomic(path or EXPORT_DEFAULT, export_text(rows))
     return "exported %d history rows to %s" % (len(rows), path or EXPORT_DEFAULT)
 
@@ -654,12 +662,13 @@ def cmd_rebuild(req):
 
 PROGRESS_MACHINE = "task"
 TURN_EVENTS = {"developer_returned", "developer_returned_turn4"}
-CELL_ESCAPES = (("&", "&amp;"), ("|", "&#124;"), ("`", "&#96;"), ('"', "&quot;"))
+CELL_ESCAPES = (("&", "&amp;"), ("|", "&#124;"), ("`", "&#96;"), ('"', "&quot;"), (":", "&#58;"))
 PROGRESS_HEAD = "# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n"
 
 
 def cell_text(text):
-    """Escape what would break a markdown row or the hooks' msg: "..." match; html.unescape reverses it."""
+    """Escape what would break a markdown row or let free text pass for a hook key (`closed:`, `base:`, `msg:`);
+    html.unescape reverses it."""
     for raw, entity in CELL_ESCAPES:
         text = text.replace(raw, entity)
     return text
@@ -682,19 +691,15 @@ def progress_cell(attrs, info):
     parts = ["%s: %s" % (k, attrs[k]) for k in ("base", "head", "code", "sec") if k in attrs]
     if info["accepted"]:
         parts.append("owner accepted")
-    if info["note"]:
-        parts.append("note: " + cell_text(info["note"]))
     if "quote" in attrs:
         parts.append('msg: "%s"' % cell_text(attrs["quote"]))
+    if info["note"]:
+        parts.append("note: " + cell_text(info["note"]))
     return ", ".join(parts)
 
 
 def _read_summary(machine):
-    conn = open_db(db_path(), readonly=True)
-    try:
-        rows, states = check_database(conn)
-    finally:
-        conn.close()
+    rows, states = _checked_history()
     return states, summarize(rows, machine)
 
 
