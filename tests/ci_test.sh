@@ -440,4 +440,60 @@ git reset -q --hard "$BASE"; lines 401 > Cargo.lock; git add -A; git commit -qm 
 check "root check-commit-size.sh counts a name the template list does not carry" bash -c "! bash '$RS/.github/scripts/check-commit-size.sh' '$BASE' HEAD"
 git reset -q --hard "$BASE"
 
+CY="$ROOT/template/.github/workflows/check.yml"
+run_text() { awk '/^[^ #]/ { on = 0 } /^        run: \|$/ { on = 1; next } /^      -[ ]|^        [a-z-]+:/ { on = 0 } /^        run: / { sub(/^        run: /, ""); print; next } on { sub(/^          /, ""); print }' "$1"; }
+check_yml_ok() {
+  local f="$1" run; run=$(run_text "$f")
+  [ -f "$f" ] && no_yaml_breaks "$f" && no_top_defaults "$f" &&
+  awk '/^on:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [a-z_]+:/ { n++; t = $1 } END { exit !(n == 1 && t == "pull_request_target:") }' "$f" &&
+  [ "$(awk '/^jobs:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [A-Za-z0-9_-]+:[ ]*$/ { print $1 }' "$f")" = 'check:' ] &&
+  read_only "$f" &&
+  [ "$(grep -c 'actions/checkout@' "$f")" -eq 1 ] && grep -qF "actions/checkout@$PIN" "$f" && grep -qF 'persist-credentials: false' "$f" && grep -qF 'fetch-depth: 0' "$f" &&
+  ! grep -qE '^[ -]*(ref|repository|path|token|submodules|allow-unsafe-pr-checkout)[ ]*:' "$f" &&
+  ! grep -qE 'secrets\.|GITHUB_TOKEN' "$f" &&
+  ! grep -E '\$\{\{' "$f" | grep -vqE '^ +[A-Z_]+: \$\{\{ github\.event\.pull_request\.(base|head)\.sha \}\}$' &&
+  job_has "$f" check '^    timeout-minutes: [0-9]+$' &&
+  grep -qF 'git fetch --no-tags' <<<"$run" && grep -qE 'git fetch --no-tags .*origin "\$HEAD_SHA"' <<<"$run" &&
+  ! grep -qiE 'git (checkout|switch|worktree|merge |pull|cherry-pick|rebase|reset|clone|submodule)|npm|cargo|pip|curl|wget|eval|source |\. ' <<<"$run" &&
+  grep -qF 'git merge-base "$BASE_SHA" "$HEAD_SHA"' <<<"$run" &&
+  grep -qE '^bash \.github/scripts/check\.sh --base "\$MERGE_BASE" --head "\$HEAD_SHA"$' <<<"$run" &&
+  ! { grep -oE '[^ "]*/[^ "]*' <<<"$run" | grep -vxF '.github/scripts/check.sh'; }
+}
+check "check.yml: job check, pull_request_target only, read-only, one pinned checkout without credentials or ref, no secrets, the base copy of check.sh" check_yml_ok "$CY"
+CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has read_only run_text check_yml_ok); PIN=$PIN"
+cy_refused() { sed -E "$2" "$CY" > "$Y/cy.yml"; check "check.yml: refused with $1" bash -c "$CY_FNS; ! check_yml_ok '$Y/cy.yml'"; }
+cy_refused "pull_request instead of pull_request_target" 's/pull_request_target:/pull_request:/'
+cy_refused "a second trigger" 's/^  pull_request_target:/  push:\n  pull_request_target:/'
+cy_refused "a ref on the checkout" 's/^(          fetch-depth: 0)/\1\n          ref: ${{ github.event.pull_request.head.sha }}/'
+cy_refused "credentials persisted" 's/persist-credentials: false/persist-credentials: true/'
+cy_refused "a shallow checkout" 's/fetch-depth: 0/fetch-depth: 1/'
+cy_refused "write permission" 's/contents: read/contents: write/'
+cy_refused "an unpinned checkout" "s/actions\/checkout@$PIN/actions\/checkout@v4/"
+cy_refused "a secret" 's/^(      - name: .*)$/\1\n        env:\n          X: ${{ secrets.X }}/'
+cy_refused "a checkout of the head" 's/^(        run: \|)$/\1\n          git checkout "$HEAD_SHA"/'
+cy_refused "the script run from a path outside the checkout" 's#^( *)bash \.github/scripts/check\.sh#\1bash ../x/check.sh#'
+cy_refused "the base passed straight from the event" 's/--base "\$MERGE_BASE"/--base "$BASE_SHA"/'
+cy_refused "an expression inside a run line" 's/--head "\$HEAD_SHA"/--head "${{ github.event.pull_request.head.ref }}"/'
+
+cy_fixture() {
+  local O="$Y/origin" C="$Y/clone"; rm -rf "$O" "$C"; mkdir -p "$O/tests" "$O/docs"; git -C "$O" init -q -b main
+  git -C "$O" config user.email t@example.com; git -C "$O" config user.name t
+  cp -R "$ROOT/template/.github" "$O/.github"; rm -rf "$O/.github/workflows"
+  printf 'it works\nsecond line\n' > "$O/tests/a_test.rs"; echo rules > "$O/CLAUDE.md"; echo hi > "$O/docs/a.md"
+  git -C "$O" add -A; git -C "$O" commit -qm base
+  git -C "$O" checkout -qb pr; case "$1" in docs) echo more >> "$O/docs/a.md" ;; test) git -C "$O" rm -q tests/a_test.rs ;; esac
+  git -C "$O" add -A; git -C "$O" commit -qm pr; HEAD_SHA=$(git -C "$O" rev-parse HEAD)
+  git -C "$O" checkout -q main; echo moved >> "$O/CLAUDE.md"; git -C "$O" add -A; git -C "$O" commit -qm "base moves on"; BASE_SHA=$(git -C "$O" rev-parse HEAD)
+  git -C "$O" branch -D -q pr 2>/dev/null; git -C "$O" update-ref -d refs/heads/pr 2>/dev/null
+  git -c protocol.file.allow=always clone -q --no-tags --single-branch -b main "file://$O" "$C"
+  git -C "$C" config protocol.file.allow always
+  export BASE_SHA HEAD_SHA GIT_CONFIG_GLOBAL=/dev/null; export -n GIT_CONFIG_SYSTEM
+}
+cy_run() { cy_fixture "$1"; run_text "$CY" > "$Y/cy.sh"; ( cd "$Y/clone" && bash -e "$Y/cy.sh" ) > "$Y/cy.out" 2>&1; }
+cy_run docs; rc=$?
+check "check.yml run lines: a docs-only pull request passes although the base has moved on (the merge-base is the base)" bash -c "[ $rc = 0 ] && grep -q '^CHECKS PASS' '$Y/cy.out'"
+check "check.yml run lines: the head is fetched as objects only, the working tree and branch stay on the base" bash -c "cd '$Y/clone' && [ \"\$(git rev-parse HEAD)\" = '$BASE_SHA' ] && [ -z \"\$(git status --porcelain)\" ] && git cat-file -e '$HEAD_SHA^{commit}'"
+cy_run test; rc=$?
+check "check.yml run lines: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
