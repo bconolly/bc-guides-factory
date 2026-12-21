@@ -871,12 +871,15 @@ def summarize(rows, machine):
     return items
 
 
+def _msg_cell(attrs):
+    return ['msg: "%s"' % cell_text(attrs["quote"])] if "quote" in attrs else []
+
+
 def progress_cell(attrs, info):
     parts = ["%s: %s" % (k, attrs[k]) for k in ("base", "head", "code", "sec") if k in attrs]
     if info["accepted"]:
         parts.append("owner accepted")
-    if "quote" in attrs:
-        parts.append('msg: "%s"' % cell_text(attrs["quote"]))
+    parts += _msg_cell(attrs)
     if info["note"]:
         parts.append("note: " + cell_text(info["note"]))
     return ", ".join(parts)
@@ -896,7 +899,7 @@ def _slice_line(item, info, state, attrs):
     if state not in SLICE_ROW_STATES:
         return None
     day = "%s/%s/%s" % (info["ts"][8:10], info["ts"][5:7], info["ts"][:4])
-    cell = ", ".join([day] + (['msg: "%s"' % cell_text(attrs["quote"])] if "quote" in attrs else []))
+    cell = ", ".join([day] + (_msg_cell(attrs) if state == "accepted" else []))
     return "| slice %s | %s | %s |\n" % (item, state, cell)
 
 

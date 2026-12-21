@@ -1025,6 +1025,16 @@ check "progress-check.sh accepts the generated slice rows" bash -c '[ -z "$(hook
 check "generating slice rows twice gives identical bytes" cmp -s "$W/s1.md" "$W/s2.md"
 fresh_sl S5; sl S5 judge_pass --role judge >/dev/null
 check "a passed slice that is not yet accepted has no row" bash -c '! "$1" progress | grep -q "slice S5"' _ "$FSM"
+fresh_sl S6; "$FSM" add task A1 >/dev/null; task A1 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null
+sl S6 judge_fail --role judge >/dev/null
+"$FSM" add task S6-fix1 >/dev/null; task S6-fix1 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null
+sl S6 fix_round --role developer >/dev/null; sl S6 judge_fail --role judge >/dev/null
+"$FSM" add task S6-fix2 >/dev/null; task S6-fix2 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null
+check "a slice row sits at its first failed judgement, before its fix tasks and after earlier tasks" bash -c '[ "$("$1" progress | grep "^| " | sed 1d | cut -d"|" -f2 | tr -d " \n")" = "A1sliceS6S6-fix1S6-fix2" ]' _ "$FSM"
+fresh_sl S7; sl S7 judge_fail --role judge >/dev/null; sl S7 fix_round --role developer >/dev/null; sl S7 judge_fail --role judge >/dev/null
+sl S7 fix_round --role developer >/dev/null; sl S7 judge_fail --role judge >/dev/null
+sl S7 fix_round_4 --role owner --attr quote="go round 4" >/dev/null; sl S7 judge_fail --role judge >/dev/null
+check "a slice that fails after round 4 shows no stale owner quote" bash -c '"$1" progress | grep "slice S7" | grep -q "^| slice S7 | judged-fail | [0-9/]* |$"' _ "$FSM"
 check "property (seed $SEED, 300 walked steps per case): slice fix rounds stay 1 to 4, round 4 and acceptance need the owner and a quote, a refused call changes nothing, and the history replays" python3 -I -B -c '
 import importlib.util, os, random, sys, tempfile
 spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -1036,7 +1046,7 @@ for case in range(20):
     cur = lambda: conn.execute("SELECT state, attrs FROM state WHERE item = ?", ("W",)).fetchone()
     rounds = lambda: 1 + conn.execute("SELECT COUNT(*) FROM history WHERE event IN (?, ?)", ("fix_round", "fix_round_4")).fetchone()[0]
     for _ in range(300):
-        before = cur(); ev = rng.choice(events); role = rng.choice(["owner", "owner", "developer", "judge"]); argv = []
+        before = cur(); r0 = rounds(); ev = rng.choice(events); role = rng.choice(["owner", "owner", "developer", "judge"]); argv = []
         if rng.random() < .8: ev = rng.choice([e["event"] for e in doc["events"] if e["from"] == before[0] and (e["event"] not in ("judge_pass", "owner_accepted") or rng.random() < .1)] or events)
         if rng.random() < .6: argv += ["--attr", "quote=" + rng.choice(["yes", "ok"])]
         if rng.random() < .1: argv += ["--attr", "turn=%d" % rng.randint(0, 5)]
@@ -1052,12 +1062,14 @@ for case in range(20):
         moved += 1
         if ev in ("fix_round_4", "owner_accepted"):
             assert role == "owner" and given.get("quote"), (ev, role, given)
+        if rounds() == 4 and r0 == 3 or after[0] == "accepted":
+            assert role == "owner" and given.get("quote"), (ev, role, given, r0, after)
         round4 += ev == "fix_round_4"; accepted += ev == "owner_accepted"
         if after[0] == "accepted": break
     m.check_database(conn)
 assert moved > 50 and round4 > 0 and accepted > 0, (moved, round4, accepted)
 ' "$ROOT/scripts/fsm/fsm.py" "$SEED"
-check "property (seed $SEED, 20 cases): the generated file for seeded task and slice histories passes progress-check.sh, a slice row never precedes its own judgement, and generating twice gives identical bytes" python3 -I -B -c '
+check "property (seed $SEED, 20 cases): the generated file for seeded task and slice histories passes progress-check.sh and generating twice gives identical bytes" python3 -I -B -c '
 import importlib.util, os, random, subprocess, sys, tempfile
 spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 slice_doc, task_doc = m.load_table("slice"), m.load_table("task"); base = "ab" * 20; bad = 0
