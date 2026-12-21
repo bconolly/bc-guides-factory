@@ -149,6 +149,19 @@ if [ "$items_open" = 1 ] || [ "$legacy_open" = 1 ]; then
     if [ -z "$approved_hash" ] || [ -z "$current_hash" ] || [ "$approved_hash" != "$current_hash" ]; then
       [[ "$lrel" == docs/plan/?* ]] || deny "Plan changed since approval (or the marker has no hash). Edit only docs/plan/ until the owner approves again with the plan-approval skill."
     fi
+    # Engine mode: the engine must also hold this approval (verify passes, state approved, same hash); any failure leaves docs/plan/ only.
+    if [[ "$lrel" != docs/plan/?* ]]; then
+      if . "${BASH_SOURCE[0]%/*}/fsm-mode.sh" 2>/dev/null; then
+        if fsm_engine_mode; then
+          fsm_engine_call verify && fsm_engine_call show plan-approval plan \
+            && [ "$(printf '%s\n' "$FSM_OUT" | sed -n '1s/^[^:]*: //p')" = approved ] \
+            && [ "$(printf '%s\n' "$FSM_OUT" | sed -n 's/^plan_hash=//p')" = "$approved_hash" ] \
+            || deny "The state machine engine does not confirm this plan approval (engine failed, plan-approval item missing, not approved, or its hash differs). Edit only docs/plan/ and fix it through scripts/fsm/fsm.sh."
+        fi
+      else
+        deny "Plan gate could not read fsm-mode.sh, so it cannot tell whether the state machine engine is on. Edit only docs/plan/."
+      fi
+    fi
   fi
   [[ "$rel" == */* ]] || [[ "$rel" =~ $re_root ]] || deny "Plan gate refuses a root file name that is not plain ASCII."
   [[ "$rel" != */* ]] || [[ "${rel%/*}" =~ $re_plan ]] || deny "Plan gate refuses a folder name that is not plain ASCII."
