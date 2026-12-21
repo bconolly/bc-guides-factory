@@ -525,4 +525,16 @@ check "check.yml run lines: the head is fetched as objects only, the working tre
 cy_run test; rc=$?
 check "check.yml run lines: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
 
+RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"; : > "$RA/scripts/comment-ratchet.sh"
+for f in "$ROOT"/tests/*_test.sh; do echo 'echo stub ran' > "$RA/tests/${f##*/}"; done
+ra_run() { env -u ARMATURE_SKIP_FSM "$@" bash "$RA/tests/run-all.sh" > "$Y/ra.out" 2>&1; }
+ra_run ARMATURE_SKIP_FSM=1; rc=$?
+check "run-all.sh: ARMATURE_SKIP_FSM=1 skips the fsm suite and says why" bash -c "[ $rc = 0 ] && ! grep -q '^ok   fsm:' '$Y/ra.out' && grep -q '^skip fsm: ARMATURE_SKIP_FSM=1' '$Y/ra.out'"
+check "run-all.sh: ARMATURE_SKIP_FSM=1 still runs the other suites" grep -q '^ok   cloud_check: stub ran' "$Y/ra.out"
+ra_runs_fsm() { ra_run "$@" && grep -q '^ok   fsm: stub ran' "$Y/ra.out" && ! grep -q '^skip ' "$Y/ra.out"; }
+check "run-all.sh: runs fsm when ARMATURE_SKIP_FSM is unset" ra_runs_fsm
+for v in '' 0 true 11 ' 1' '1 '; do
+  check "run-all.sh: runs fsm when ARMATURE_SKIP_FSM is '$v'" ra_runs_fsm "ARMATURE_SKIP_FSM=$v"
+done
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

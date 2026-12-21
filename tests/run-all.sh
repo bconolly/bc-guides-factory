@@ -7,6 +7,7 @@ tests=(install install_parity template hooks ci security_checks rag_install capa
   fsm cloud_check root_upgrade)
 failed=()
 for t in "${tests[@]}"; do
+  if [ "$t" = fsm ] && [ "${ARMATURE_SKIP_FSM:-}" = 1 ]; then echo "skip fsm: ARMATURE_SKIP_FSM=1, so it must be run on its own (CI: the fsm job in .github/workflows/test.yml)"; continue; fi
   if out=$(bash "tests/${t}_test.sh" 2>&1); then echo "ok   $t: $(tail -1 <<<"$out")"
   else echo "FAIL $t"; tail -20 <<<"$out"; failed+=("$t"); fi
 done
