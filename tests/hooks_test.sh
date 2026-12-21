@@ -889,9 +889,10 @@ plan_project() {
   printf '21/12/2026 abc\n%s\n' "$3" > "$EP/docs/plan/APPROVED"
   [ "$2" = none ] || { efsm add plan-approval plan >/dev/null; efsm transition plan-approval plan approve --role owner --attr quote=yes --attr plan_hash="$2" >/dev/null; }
 }
+EGFNS="$(declare -f efsm egate eg_denied eg_allowed eg_closed); H='$H'; EP='$EP'; EDB='$EDB'"
 plan_project x "$HX" "$HX"; snapshot
 check "engine plan gate: marker, engine and plan hash agree, a code edit is allowed" eg_allowed src/a.rs
-check "engine plan gate: the agreeing state still protects the marker and .claude" sh -c "$(declare -f egate eg_denied); H='$H'; EP='$EP'; EDB='$EDB'; eg_denied docs/plan/APPROVED && eg_denied .claude/hooks/plan-gate.sh"
+check "engine plan gate: the agreeing state still protects the marker and .claude" sh -c "$EGFNS; eg_denied docs/plan/APPROVED && eg_denied .claude/hooks/plan-gate.sh"
 echo "engine plan gate timing (one code-edit call):"; ( time egate_code >/dev/null ) 2>&1 | grep real
 efsm transition plan-approval plan plan_changed --role developer --attr plan_hash="$HY" >/dev/null
 check "engine plan gate: a stale item closes code edits" eg_closed
@@ -899,31 +900,72 @@ restore
 plan_project x none "$HX"
 check "engine plan gate: a missing plan-approval item closes code edits" eg_closed
 plan_project x "$HX" "$HX"; snapshot
-check "engine plan gate: a missing database closes code edits" sh -c "$(declare -f egate eg_denied eg_allowed eg_closed); H='$H'; EP='$EP'; EDB='$EDB'; EDBOVR='$EM/none/fsm.db'; eg_closed"
-check "engine plan gate: a corrupt database closes code edits" sh -c "$(declare -f egate eg_denied eg_allowed eg_closed); H='$H'; EP='$EP'; EDB='$EDB'; EDBOVR='$EM/corrupt.db'; eg_closed"
-check "engine plan gate: no python3 closes code edits" sh -c "$(declare -f egate eg_denied eg_allowed eg_closed); H='$H'; EP='$EP'; EDB='$EDB'; EPATH='$NOPY'; ! PATH='$NOPY' command -v python3 >/dev/null && eg_closed"
-check "engine plan gate: a missing fsm.sh closes code edits" sh -c "$(declare -f egate eg_denied eg_allowed eg_closed); H='$H'; EP='$EP'; EDB='$EDB'; rm '$EP/scripts/fsm/fsm.sh'; eg_closed"
+check "engine plan gate: a missing database closes code edits" sh -c "$EGFNS; EDBOVR='$EM/none/fsm.db'; eg_closed"
+check "engine plan gate: a corrupt database closes code edits" sh -c "$EGFNS; EDBOVR='$EM/corrupt.db'; eg_closed"
+check "engine plan gate: no python3 closes code edits" sh -c "$EGFNS; EPATH='$NOPY'; ! PATH='$NOPY' command -v python3 >/dev/null && eg_closed"
+check "engine plan gate: a missing fsm.sh closes code edits" sh -c "$EGFNS; rm '$EP/scripts/fsm/fsm.sh'; eg_closed"
 restore
-check "engine plan gate: a symlinked fsm.sh closes code edits" sh -c "$(declare -f egate eg_denied eg_allowed eg_closed); H='$H'; EP='$EP'; EDB='$EDB'; mv '$EP/scripts/fsm/fsm.sh' '$EM/real.sh'; ln -s '$EM/real.sh' '$EP/scripts/fsm/fsm.sh'; eg_closed"
+check "engine plan gate: a symlinked fsm.sh closes code edits" sh -c "$EGFNS; mv '$EP/scripts/fsm/fsm.sh' '$EM/real.sh'; ln -s '$EM/real.sh' '$EP/scripts/fsm/fsm.sh'; eg_closed"
 restore
-check "engine plan gate: a failed verify (edited export) closes code edits" sh -c "$(declare -f egate eg_denied eg_allowed eg_closed); H='$H'; EP='$EP'; EDB='$EDB'; sed -i 's/E1/EX/' '$EP/docs/plan/fsm-history.jsonl'; eg_closed"
+check "engine plan gate: a failed verify (edited export) closes code edits" sh -c "$EGFNS; sed -i 's/E1/EX/' '$EP/docs/plan/fsm-history.jsonl'; eg_closed"
 restore
-check "engine plan gate: a missing fsm-mode.sh closes code edits" sh -c "$(declare -f egate eg_denied eg_allowed eg_closed); mkdir '$EM/gl'; cp '$H/plan-gate.sh' '$EM/gl/'; H='$EM/gl'; EP='$EP'; EDB='$EDB'; eg_closed"
-check "engine plan gate: the deny reason names the engine and leaks no engine text" sh -c "$(declare -f egate); H='$H'; EP='$EP'; EDB='$EDB'; EDBOVR='$EM/corrupt.db'; egate src/a.rs | jq -r '.hookSpecificOutput.permissionDecisionReason' | grep -q 'state machine engine' && ! egate src/a.rs | grep -q 'not a database'"
-check "engine plan gate: without a signal file the gate ignores the engine and allows code edits" sh -c "$(declare -f egate eg_allowed); H='$H'; EP='$EP'; EDB='$EDB'; rm -rf '$EP/docs/machines' '$EP/docs/plan/fsm-history.jsonl' '$EP/scripts'; EPATH='$NOPY'; eg_allowed src/a.rs"
+check "engine plan gate: a missing fsm-mode.sh closes code edits" sh -c "$EGFNS; mkdir '$EM/gl'; cp '$H/plan-gate.sh' '$EM/gl/'; H='$EM/gl'; eg_closed"
+check "engine plan gate: the deny reason names the engine and leaks no engine text" sh -c "$EGFNS; EDBOVR='$EM/corrupt.db'; egate src/a.rs | jq -r '.hookSpecificOutput.permissionDecisionReason' | grep -q 'state machine engine' && ! egate src/a.rs | grep -q 'not a database'"
+check "engine plan gate: without a signal file the gate ignores the engine and allows code edits" sh -c "$EGFNS; rm -rf '$EP/docs/machines' '$EP/docs/plan/fsm-history.jsonl' '$EP/scripts'; EPATH='$NOPY'; eg_allowed src/a.rs"
+restore
+check "engine plan gate: a withdrawn item whose hash is unchanged closes code edits" sh -c "$EGFNS; efsm transition plan-approval plan withdraw --role owner --attr quote=yes --attr plan_hash='$HX' >/dev/null && eg_closed"
+restore
+check "engine plan gate: a hollowed-out fsm-mode.sh (no fsm_engine_mode) closes code edits" sh -c "$EGFNS; mkdir '$EM/hl'; cp '$H/plan-gate.sh' '$EM/hl/'; : > '$EM/hl/fsm-mode.sh'; H='$EM/hl'; eg_closed"
+restore
+check "engine plan gate: task.json alone with a broken engine closes code edits" sh -c "$EGFNS; rm -rf '$EP/scripts' '$EP/docs/plan/fsm-history.jsonl'; eg_closed"
+restore
+check "engine plan gate: fsm-history.jsonl alone with a broken engine closes code edits" sh -c "$EGFNS; rm -rf '$EP/scripts' '$EP/docs/machines'; eg_closed"
+restore
+# Items layout: branch item/feat-a, engine item feat-a, hash = the item's plan.md blob (the hash its marker line 2 holds).
+items_engine_project() { # $1: engine hash (default: the item hash), or "none" for no engine item
+  local f
+  engine_project; mkdir -p "$EP/src" "$EP/docs/plan/items"; : > "$EP/src/a.rs"
+  for f in intent architecture security; do printf '%s v1\n' "$f" > "$EP/docs/plan/$f.md"; done
+  root_marker "$EP"; IR="$EP" approve_item feat-a
+  git -C "$EP" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base; git -C "$EP" checkout -q -b item/feat-a
+  IH=$(git hash-object "$EP/docs/plan/items/feat-a/plan.md")
+  [ "${1:-}" = none ] && return 0
+  efsm add plan-approval feat-a >/dev/null; efsm transition plan-approval feat-a approve --role owner --attr quote=yes --attr plan_hash="${1:-$IH}" >/dev/null
+}
+items_engine_project; snapshot
+check "engine items gate: marker, engine item and item plan hash agree, a code edit is allowed" eg_allowed src/a.rs
+check "engine items gate: the agreeing state still protects the item marker" sh -c "$EGFNS; eg_denied docs/plan/items/feat-a/APPROVED"
+restore
+check "engine items gate: no python3 closes code edits" sh -c "$EGFNS; EPATH='$NOPY'; ! PATH='$NOPY' command -v python3 >/dev/null && eg_closed"
+check "engine items gate: a corrupt database closes code edits" sh -c "$EGFNS; EDBOVR='$EM/corrupt.db'; eg_closed"
+restore
+check "engine items gate: a failed verify (edited export) closes code edits" sh -c "$EGFNS; sed -i 's/E1/EX/' '$EP/docs/plan/fsm-history.jsonl'; eg_closed"
+restore
+check "engine items gate: a missing fsm.sh closes code edits" sh -c "$EGFNS; rm '$EP/scripts/fsm/fsm.sh'; eg_closed"
+restore
+check "engine items gate: a withdrawn item with the same hash closes code edits" sh -c "$EGFNS; efsm transition plan-approval feat-a withdraw --role owner --attr quote=yes --attr plan_hash='$IH' >/dev/null && eg_closed"
+restore
+check "engine items gate: a hollowed-out fsm-mode.sh closes code edits" sh -c "$EGFNS; mkdir '$EM/hi'; cp '$H/plan-gate.sh' '$EM/hi/'; : > '$EM/hi/fsm-mode.sh'; H='$EM/hi'; eg_closed"
+restore
+items_engine_project "$HX"
+check "engine items gate: an engine hash that differs from the item's closes code edits" eg_closed
+items_engine_project none
+check "engine items gate: a missing engine item closes code edits" eg_closed
 egate_bad=0; egate_cases=0
-for eh in "$HX" "$HY" "$HZ"; do
-  plan_project x "$eh" "$HX"; snapshot
+for eh in "$HX" "$HY" "$HZ"; do for st in approved withdrawn; do
+  plan_project x "$eh" "$HX"
+  [ "$st" = approved ] || efsm transition plan-approval plan withdraw --role owner --attr quote=yes --attr plan_hash="$eh" >/dev/null
+  snapshot
   for mh in "$HX" "$HY" ""; do for pt in x y; do
     restore; printf '%s\n' "$pt" > "$EP/docs/plan/plan.md"; printf '21/12/2026 abc\n%s\n' "$mh" > "$EP/docs/plan/APPROVED"
     cur=$(git hash-object "$EP/docs/plan/plan.md"); egate_cases=$((egate_cases+1))
-    if [ -n "$mh" ] && [ "$mh" = "$eh" ] && [ "$eh" = "$cur" ]; then want=allow; else want=deny; fi
+    if [ "$st" = approved ] && [ -n "$mh" ] && [ "$mh" = "$eh" ] && [ "$eh" = "$cur" ]; then want=allow; else want=deny; fi
     if eg_allowed src/a.rs; then got=allow; else got=deny; fi
     eg_allowed docs/plan/intent.md || got=bad
     [ "$got" = "$want" ] || egate_bad=$((egate_bad+1))
   done; done
-done
-check "property: a code edit is allowed exactly when marker, engine and current plan hash are equal and present ($egate_cases cases, exhaustive)" test "$egate_bad" -eq 0 -a "$egate_cases" -eq 18
+done; done
+check "property: a code edit is allowed exactly when marker, engine state approved and current plan hash are equal and present ($egate_cases cases, exhaustive)" test "$egate_bad" -eq 0 -a "$egate_cases" -eq 36
 echo "engine timing (one check call):"; ( time FSM_DB="$EDB" bash "$EP/scripts/fsm/fsm.sh" check >/dev/null 2>&1 ) 2>&1 | grep real
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -138,6 +138,19 @@ if [ -e "$items_dir" ] || [ -L "$items_dir" ]; then
   fi
 fi
 
+# The engine must also hold the approval: verify passes and the plan-approval item is approved with this hash. Single layout uses
+# the item PLAN_ITEM; the items layout uses the item id. Any failure, or an engine that cannot say whether it is on, denies.
+PLAN_ITEM=plan
+engine_confirms() {
+  . "${BASH_SOURCE[0]%/*}/fsm-mode.sh" 2>/dev/null && declare -F fsm_engine_mode >/dev/null \
+    || deny "Plan gate could not read fsm-mode.sh, so it cannot tell whether the state machine engine is on. Edit only docs/plan/."
+  fsm_engine_mode || return 0
+  fsm_engine_call verify && fsm_engine_call show plan-approval "$1" \
+    && [ "$(printf '%s\n' "$FSM_OUT" | sed -n '1s/^[^:]*: //p')" = approved ] \
+    && [ "$(printf '%s\n' "$FSM_OUT" | sed -n 's/^plan_hash=//p')" = "$2" ] \
+    || deny "The state machine engine does not confirm this plan approval (engine failed, plan-approval item missing, not approved, or its hash differs). Edit only docs/plan/ and fix it through scripts/fsm/fsm.sh."
+}
+
 legacy_open=0
 [ "$items_mode" = 1 ] || { regular "$root_marker" && legacy_open=1; }
 if [ "$items_open" = 1 ] || [ "$legacy_open" = 1 ]; then
@@ -149,20 +162,10 @@ if [ "$items_open" = 1 ] || [ "$legacy_open" = 1 ]; then
     if [ -z "$approved_hash" ] || [ -z "$current_hash" ] || [ "$approved_hash" != "$current_hash" ]; then
       [[ "$lrel" == docs/plan/?* ]] || deny "Plan changed since approval (or the marker has no hash). Edit only docs/plan/ until the owner approves again with the plan-approval skill."
     fi
-    # Engine mode: the engine must also hold this approval (verify passes, state approved, same hash); any failure leaves docs/plan/ only.
-    if [[ "$lrel" != docs/plan/?* ]]; then
-      if . "${BASH_SOURCE[0]%/*}/fsm-mode.sh" 2>/dev/null; then
-        if fsm_engine_mode; then
-          fsm_engine_call verify && fsm_engine_call show plan-approval plan \
-            && [ "$(printf '%s\n' "$FSM_OUT" | sed -n '1s/^[^:]*: //p')" = approved ] \
-            && [ "$(printf '%s\n' "$FSM_OUT" | sed -n 's/^plan_hash=//p')" = "$approved_hash" ] \
-            || deny "The state machine engine does not confirm this plan approval (engine failed, plan-approval item missing, not approved, or its hash differs). Edit only docs/plan/ and fix it through scripts/fsm/fsm.sh."
-        fi
-      else
-        deny "Plan gate could not read fsm-mode.sh, so it cannot tell whether the state machine engine is on. Edit only docs/plan/."
-      fi
-    fi
+    [[ "$lrel" == docs/plan/?* ]] || engine_confirms "$PLAN_ITEM" "$approved_hash"
   fi
+  # Items layout: the engine item is named after the item and holds the same plan hash as the item's marker.
+  [ "$items_open" = 0 ] || [[ "$lrel" == docs/plan/?* ]] || engine_confirms "$id" "$plan_hash"
   [[ "$rel" == */* ]] || [[ "$rel" =~ $re_root ]] || deny "Plan gate refuses a root file name that is not plain ASCII."
   [[ "$rel" != */* ]] || [[ "${rel%/*}" =~ $re_plan ]] || deny "Plan gate refuses a folder name that is not plain ASCII."
   [[ "$lrel" != docs/plan/* ]] || [[ "$rel" =~ $re_plan ]] || deny "Plan gate refuses a docs/plan name that is not plain ASCII."
