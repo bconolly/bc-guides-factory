@@ -921,8 +921,7 @@ check "engine plan gate: task.json alone with a broken engine closes code edits"
 restore
 check "engine plan gate: fsm-history.jsonl alone with a broken engine closes code edits" sh -c "$EGFNS; rm -rf '$EP/scripts' '$EP/docs/machines'; eg_closed"
 restore
-# Items layout: branch item/feat-a, engine item feat-a, hash = the item's plan.md blob (the hash its marker line 2 holds).
-items_engine_project() { # $1: engine hash (default: the item hash), or "none" for no engine item
+items_engine_project() {
   local f
   engine_project; mkdir -p "$EP/src" "$EP/docs/plan/items"; : > "$EP/src/a.rs"
   for f in intent architecture security; do printf '%s v1\n' "$f" > "$EP/docs/plan/$f.md"; done

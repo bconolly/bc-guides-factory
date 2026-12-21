@@ -138,8 +138,7 @@ if [ -e "$items_dir" ] || [ -L "$items_dir" ]; then
   fi
 fi
 
-# The engine must also hold the approval: verify passes and the plan-approval item is approved with this hash. Single layout uses
-# the item PLAN_ITEM; the items layout uses the item id. Any failure, or an engine that cannot say whether it is on, denies.
+# The engine must also hold the approval (item $1, hash $2); any failure, or an engine that cannot say whether it is on, denies.
 PLAN_ITEM=plan
 engine_confirms() {
   . "${BASH_SOURCE[0]%/*}/fsm-mode.sh" 2>/dev/null && declare -F fsm_engine_mode >/dev/null \
@@ -164,7 +163,6 @@ if [ "$items_open" = 1 ] || [ "$legacy_open" = 1 ]; then
     fi
     [[ "$lrel" == docs/plan/?* ]] || engine_confirms "$PLAN_ITEM" "$approved_hash"
   fi
-  # Items layout: the engine item is named after the item and holds the same plan hash as the item's marker.
   [ "$items_open" = 0 ] || [[ "$lrel" == docs/plan/?* ]] || engine_confirms "$id" "$plan_hash"
   [[ "$rel" == */* ]] || [[ "$rel" =~ $re_root ]] || deny "Plan gate refuses a root file name that is not plain ASCII."
   [[ "$rel" != */* ]] || [[ "${rel%/*}" =~ $re_plan ]] || deny "Plan gate refuses a folder name that is not plain ASCII."
