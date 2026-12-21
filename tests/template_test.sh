@@ -804,5 +804,6 @@ check "plan-approval registers the plan item and fires approve with the single-q
 check "bugfix fires withdraw with the single-quoted owner quote and hash when it removes the marker in engine mode" has_all "$bf" "transition plan-approval plan withdraw --role owner --attr 'quote=" '--attr plan_hash=' "the owner's request for the fix"
 check "plan-approval and bugfix each point to the one quote rule and do not repeat it" sh -c "for f in '$pa' '$bf'; do grep -qF 'quote rule in' \"\$f\" || exit 1; ! grep -qF '200 printable' \"\$f\" || exit 1; done"
 check "engine mode is stated once: plan-approval and bugfix each point to engine-mode.md, and no skill repeats the rules" sh -c "for f in '$pa' '$bf'; do grep -qF 'engine-mode.md' \"\$f\" || exit 1; done; ! grep -q '^## Engine mode' '$bs' '$pa' '$bf' && ! grep -q 'fsm.sh add task' '$bs' '$pa' '$bf'"
+check "build-slice points the loop to engine-mode.md and fsm.sh" has_all "$bs" 'engine-mode.md' 'scripts/fsm/fsm.sh' 'docs/plan/fsm-history.jsonl'
 check "build-slice engine mode quote limit equals NOTE_MAX in fsm.py" sh -c "n=\$(sed -n 's/^NOTE_MAX = \\([0-9]*\\)\$/\\1/p' '$ROOT/scripts/fsm/fsm.py'); [ -n \"\$n\" ] && grep -qF \"at most \$n printable ASCII characters\" '$em'"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
