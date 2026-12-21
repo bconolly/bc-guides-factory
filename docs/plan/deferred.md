@@ -293,3 +293,7 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S2-T9-sec-2 | S2-T9 | the sed token redaction in fsm-mode.sh is a second, weaker secret check next to scripts/secret-patterns.txt; use the shared patterns or also drop `/` before matching | security-reviewer | open |
 | S2-T9-sec-3 | S2-T9 | without `timeout` on PATH the engine call has no time limit, and Claude Code's own hook timeout lets Stop through; add a bash-only watchdog | security-reviewer | open |
 | S2-T9-sec-4 | S2-T9 | a fsm-mode.sh that exists but does not define fsm_stop_gate fails with 127 and the hook carries on in progress.md mode; add `declare -F fsm_stop_gate` to the source guard so it blocks | security-reviewer | open |
+| S2-T10-sec-1 | S2-T10 | in the items layout an item id of `plan` asks the engine for the single-layout item `plan`; refuse an item id equal to PLAN_ITEM (template/.claude/hooks/plan-gate.sh) | security-reviewer | open |
+| S2-T10-sec-2 | S2-T10 | a flag-like (`-x`) or over-64-character item id is refused only by the engine; deny it in the gate with a clear message and test a branch like item/-x | security-reviewer | open |
+| S2-T10-sec-3 | S2-T10 | `fsm_engine_call` does not unset FSM_DB, so the hook uses the session's FSM_DB; unset it so the hook is tied to the repository database | security-reviewer | open |
+| S2-T10-sec-4 | S2-T10 | the database lives under .git/, which plan-gate does not protect as a whole; a forged file is caught only by `verify` against the export (row 58, CI in S3) | security-reviewer | planned in S3 |
