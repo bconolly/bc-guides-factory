@@ -23,6 +23,16 @@ jobs:
         run: bash capabilities/active-security/project/.github/active-security/setup-ci.sh sandbox
       - run: bash tests/harness_guard_test.sh
       - run: bash tests/run-all.sh
+        env:
+          ARMATURE_SKIP_FSM: "1"
+  fsm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash tests/fsm_test.sh
   commit-size:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
