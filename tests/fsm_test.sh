@@ -1208,8 +1208,46 @@ check "an imported slice row with a state the engine has no row for is refused" 
 check "an imported slice row with a date that is not dd/mm/yyyy is refused" bash -c 'fresh_vp; mk_progress "| slice S4 | judged-fail | yesterday |"; ! vfsm import-progress --in "$0/p.md" >"$0/o" 2>&1 && grep -q "^refused: " "$0/o"' "$W"
 check "a duplicate imported slice id is refused" bash -c 'fresh_vp; mk_progress "$(printf "| slice S5 | judged-fail | 01/02/2026 |\n| slice S5 | judged-fail | 02/02/2026 |\n| S5-fix1 | building | 0 | base: %s |" "$1")"; ! vfsm import-progress --in "$0/p.md" >"$0/o" 2>&1 && grep -q "duplicate id" "$0/o"' "$W" "$B"
 
+slice_fix_import() { local fixes="$1" n; fresh_vp; mk_progress "$(printf "| slice S3 | judged-fail | 01/02/2026 |"; for n in $fixes; do printf "\n| S3-fix%s | built | 1 | base: %s |" "$n" "$B"; done)"; vfsm import-progress --in "$W/p.md" >/dev/null; }
+export -f slice_fix_import; export B
+check "one imported fix row lets a developer fix_round once more, then round 4 needs the owner" bash -c 'slice_fix_import 1 && vfsm transition slice S3 fix_round --role developer >/dev/null && vfsm transition slice S3 judge_fail --role judge >/dev/null && vfsm transition slice S3 fix_round --role developer 2>&1 | grep -q "guard not met" && vfsm transition slice S3 fix_round_4 --role owner 2>&1 | grep -q "guard not met"'
+check "two imported fix rows refuse a developer fix_round at once and fix_round_4 needs the owner quote" bash -c 'slice_fix_import "1 2" && vfsm transition slice S3 fix_round --role developer 2>&1 | grep -q "guard not met" && vfsm transition slice S3 fix_round_4 --role developer --attr quote=go 2>&1 | grep -q "may not fire" && vfsm transition slice S3 fix_round_4 --role owner 2>&1 | grep -q "guard not met" && vfsm transition slice S3 fix_round_4 --role owner --attr quote="Go on" | grep -q "judged-fail -> building"'
+check "three imported fix rows leave no round for the engine to start" bash -c 'slice_fix_import "1 2 3" && vfsm transition slice S3 fix_round --role developer 2>&1 | grep -q "guard not met" && vfsm transition slice S3 fix_round_4 --role owner --attr quote=go 2>&1 | grep -q "guard not met"'
+check "a fix row beyond round 4 is refused at import" bash -c 'fresh_vp; mk_progress "$(printf "| slice S3 | judged-fail | 01/02/2026 |\n| S3-fix4 | built | 1 | base: %s |" "$B")"; ! vfsm import-progress --in "$W/p.md" >"$W/o" 2>&1 && grep -q "fix" "$W/o"'
+check "a slice row that is judged-fail with an owner quote is refused at import" bash -c 'fresh_vp; mk_progress "| slice S6 | judged-fail | 01/02/2026, msg: \"x\" |"; ! vfsm import-progress --in "$W/p.md" >"$W/o" 2>&1 && grep -q "^refused: " "$W/o"'
+check "an accepted slice row without an owner quote is refused at import" bash -c 'fresh_vp; mk_progress "| slice S6 | accepted | 01/02/2026 |"; ! vfsm import-progress --in "$W/p.md" >"$W/o" 2>&1 && grep -q "^refused: " "$W/o"'
+SL_IMP='{"machine":"slice","item":"Y1","event":"imported","from_state":"-","to_state":"judged-fail","note":"01/02/2026","attrs":{"turn":"1"}}'
+SL_MORE='{"machine":"slice","item":"Y1","event":"imported_more","from_state":"judged-fail","to_state":"judged-fail","note":", x","attrs":{"turn":"1"}}'
+SL_BUILD='{"machine":"slice","item":"Y2","event":"imported","from_state":"-","to_state":"building","note":"01/02/2026","attrs":{"turn":"1"}}'
+SL_NOQ='{"machine":"slice","item":"Y2","event":"imported","from_state":"-","to_state":"accepted","note":"01/02/2026","attrs":{"turn":"1"}}'
+SL_QFAIL='{"machine":"slice","item":"Y2","event":"imported","from_state":"-","to_state":"judged-fail","note":"01/02/2026","attrs":{"turn":"1","quote":"x"}}'
+SL_TURN='{"machine":"slice","item":"Y2","event":"imported","from_state":"-","to_state":"judged-fail","note":"01/02/2026","attrs":{"turn":"4"}}'
+imp_rows "| X1 | building | 1 | base: $B |"
+check "replay refuses imported_more on a slice item" forged_refused "[$SL_IMP,$SL_MORE]" "imported row"
+imp_rows "| X1 | building | 1 | base: $B |"
+check "replay refuses an imported slice row in a state the importer does not take" forged_refused "[$SL_BUILD]" "imported row"
+imp_rows "| X1 | building | 1 | base: $B |"
+check "replay refuses an imported accepted slice row without a quote" forged_refused "[$SL_NOQ]" "imported row"
+imp_rows "| X1 | building | 1 | base: $B |"
+check "replay refuses an imported judged-fail slice row with a quote" forged_refused "[$SL_QFAIL]" "imported row"
+imp_rows "| X1 | building | 1 | base: $B |"
+check "replay refuses an imported slice turn above 3" forged_refused "[$SL_TURN]" "imported row"
+check "a database error after the commit is reported as view pending with exit 0" python3 -I -B -c '
+import contextlib, importlib.util, io, os, sqlite3, sys, tempfile
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+tmp = tempfile.mkdtemp(); os.environ["FSM_DB"] = os.path.join(tmp, "db", "fsm.db")
+m.EXPORT_DEFAULT = os.path.join(tmp, "h.jsonl"); m.PROGRESS_DEFAULT = os.path.join(tmp, "p.md")
+assert m.main(["init"]) == 0
+def boom(*a, **k): raise sqlite3.OperationalError("unable to open database file")
+m._checked_history = boom
+out, err = io.StringIO(), io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    rc = m.main(["add", "task", "Q1"])
+assert rc == 0 and "view pending" in err.getvalue() and "nothing was written" not in err.getvalue(), (rc, err.getvalue())
+' "$ROOT/scripts/fsm/fsm.py"
+
 cat >"$W/viewprop.py" <<'PY'
-import contextlib, importlib.util, io, os, random, sys, tempfile
+import contextlib, importlib.util, io, json, os, random, sys, tempfile
 mode, path, seed = sys.argv[1], sys.argv[2], int(sys.argv[3])
 spec = importlib.util.spec_from_file_location("fsm", path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 tmp = tempfile.mkdtemp()
@@ -1247,15 +1285,21 @@ def imported(case):
         else:
             cell = '%s, msg: "Accept it %d"' % (day, k)
             entries.append(("| slice S%d | accepted | %s |" % (k, cell), ("slice S%d" % k, "accepted", cell)))
+    fixes = {}
     for entry in [e for e in entries if e[1][1] == "judged-fail"]:
         sid = entry[1][0].split()[1]
-        fix = ("| %s-fix1 | building | 0 | base: %s |" % (sid, HEX(rng)), (sid + "-fix1", "building", "0"))
-        entries.insert(rng.randint(entries.index(entry) + 1, len(entries)), fix)
+        fixes[sid] = rng.randint(1, 3)
+        for n in range(1, fixes[sid] + 1):
+            fix = ("| %s-fix%d | building | 0 | base: %s |" % (sid, n, HEX(rng)), ("%s-fix%d" % (sid, n), "building", "0"))
+            entries.insert(rng.randint(entries.index(entry) + 1, len(entries)), fix)
     src = os.path.join(tmp, "in%d.md" % case)
     open(src, "w").write(m.PROGRESS_HEAD + "".join(e[0] + "\n" for e in entries))
     fresh(case)
     m.cmd_import_progress({"path": src})
     assert cells(m.cmd_progress({"path": None})) == [e[1] for e in entries], (case, entries)
+    turns = {r["item"]: json.loads(r["attrs"])["turn"] for r in m.read_history(m.open_db(m.db_path())) if r["machine"] == "slice" and r["event"] == "imported"}
+    assert all(turns[sid] == str(n) for sid, n in fixes.items()), (case, turns, fixes)
+    assert all(t == "0" for sid, t in turns.items() if sid not in fixes), (case, turns, fixes)
     return len([e for e in entries if e[1][0].startswith("slice")])
 
 def walk(case, steps, each):

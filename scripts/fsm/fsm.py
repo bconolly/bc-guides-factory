@@ -580,9 +580,10 @@ def _check_import_row(row, cur, attrs, doc, seen):
         needed, allowed = IMPORT_SHAPE[row["machine"]]
         ok = (cur is None and row["from_state"] == "-" and row["to_state"] in doc["states"]
               and needed <= set(attrs) <= allowed
-              and (row["machine"] != SLICE_MACHINE or DAY.fullmatch(row["note"]) is not None))
+              and (row["machine"] != SLICE_MACHINE
+                   or (DAY.fullmatch(row["note"]) is not None and slice_row_ok(row["to_state"], attrs))))
     else:
-        ok = (cur is not None and row["from_state"] == row["to_state"] == cur[0] and row["attrs"] == cur[1]
+        ok = (cur is not None and row["machine"] != SLICE_MACHINE and row["from_state"] == row["to_state"] == cur[0] and row["attrs"] == cur[1]
               and last["event"] in IMPORT_EVENTS and last["item"] == row["item"])
     if not ok:
         raise Refused("%s is not a valid imported row here" % row["event"])
@@ -849,6 +850,14 @@ TURN_EVENTS = {"developer_returned", "developer_returned_turn4"}
 IN_REVIEW_STATES = {"built", "reviewing"}
 CELL_ESCAPES = (("&", "&amp;"), ("|", "&#124;"), ("`", "&#96;"), ('"', "&quot;"), (":", "&#58;"))
 SLICE_ROW_STATES = {"judged-fail", "accepted"}
+SLICE_FIX_ROUNDS = 3
+
+
+def slice_row_ok(state, attrs):
+    """One rule for an imported slice row, shared by the importer and the replay: a state the progress view
+    prints, an owner quote exactly when it is accepted, and a turn no higher than the fix rounds the table allows."""
+    return (state in SLICE_ROW_STATES and ("quote" in attrs) == (state == "accepted")
+            and attrs.get("turn", "").isdigit() and int(attrs["turn"]) <= SLICE_FIX_ROUNDS)
 PROGRESS_HEAD = "# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n"
 
 
@@ -1002,7 +1011,8 @@ PROGRESS_ROW = re.compile(r"\| (\S+) \| (\S+) \| (\d+) \| (.*) \|")
 OWNER_QUOTE = re.compile(r'msg: "([^"]*)"')
 FIELD_PART = re.compile(r"(base|head|code|sec): (\S+)")
 SLICE_ROW = "| slice "
-SLICE_ROW_FORM = re.compile(r'\| slice (%s) \| (\S+) \| ([0-9]{2}/[0-9]{2}/[0-9]{4})(?:, msg: "([^"|]*)")? \|' % ITEM.pattern)
+FIX_ROW = re.compile(r"(%s)-fix([0-9]{1,3})" % ITEM.pattern)
+SLICE_ROW_FORM = re.compile(r'\| slice (%s) \| (\S+) \| (%s)(?:, msg: "([^"|]*)")? \|' % (ITEM.pattern, DAY.pattern))
 PROGRESS_DEFAULT = os.path.join(ROOT, "docs", "plan", "progress.md")
 
 
@@ -1050,13 +1060,15 @@ def parse_slice_row(line, number):
     """A slice row has three cells: its id, a state the progress view prints, and the date of the last move with
     the owner quote of an acceptance. The date is kept as the note, so the row is printed back as it was."""
     m = SLICE_ROW_FORM.fullmatch(line)
-    if m is None or m.group(2) not in SLICE_ROW_STATES:
+    if m is None:
         raise Refused("cannot read the slice row on line %d" % number)
     item, state, day, quote = m.groups()
     check_text(item, ITEM, "slice id")
     attrs = {"turn": "0"}
     if quote is not None:
         attrs["quote"] = check_note(quote, "owner quote")
+    if not slice_row_ok(state, attrs):
+        raise Refused("the slice row on line %d must be judged-fail without a quote or accepted with one" % number)
     return {"machine": SLICE_MACHINE, "item": item, "state": state, "attrs": attrs, "chunks": [day]}
 
 
@@ -1095,7 +1107,23 @@ def parse_progress(text, states):
             raise Refused("row %s has no base, which the hooks require" % item)
         seen.add((PROGRESS_MACHINE, item))
         rows.append({"machine": PROGRESS_MACHINE, "item": item, "state": state, "attrs": dict(attrs, turn=turn), "chunks": split_cell(note)})
+    _count_fix_rounds(rows)
     return rows, slices
+
+
+def _count_fix_rounds(rows):
+    """A slice that already has n fix rows has had n fix rounds, so it is imported at turn n and the engine's
+    count (turn = 1 + fix rounds) carries on from there; a fix row beyond the last round is refused."""
+    fixes = {}
+    for row in rows:
+        m = FIX_ROW.fullmatch(row["item"]) if row["machine"] == PROGRESS_MACHINE else None
+        if m:
+            fixes[m.group(1)] = max(fixes.get(m.group(1), 0), int(m.group(2)))
+    for row in rows:
+        if row["machine"] == SLICE_MACHINE:
+            row["attrs"]["turn"] = str(fixes.get(row["item"], 0))
+            if not slice_row_ok(row["state"], row["attrs"]):
+                raise Refused("slice %s has fix rows beyond the %d fix rounds the table allows" % (row["item"], SLICE_FIX_ROUNDS))
 
 
 def import_progress(conn, doc, rows):
@@ -1137,7 +1165,7 @@ def refresh_views():
         rows, states = _checked_history()
         _write_atomic(EXPORT_DEFAULT, export_text(rows))
         _write_atomic(PROGRESS_DEFAULT, render_progress(rows, states)[0])
-    except Refused as exc:
+    except (Refused, sqlite3.Error) as exc:
         return str(exc)
     return None
 
