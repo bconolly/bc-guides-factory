@@ -681,7 +681,7 @@ check "review-check.sh names exactly the imported built task" bash -c '[[ "$(hoo
 "$FSM" progress >"$W/imp.md"
 check "imported cells are parsed into fields and printed like any other row" bash -c 'grep -q "^| D1 | done | 2 | base: $1, head: $2, code: PASS, sec: PASS, note: deferred&#58; 3, closed&#58; code-1@2f |$" "$3" && grep -q "^| D2 | done | 3 | base: $1, code: PASS, sec: CHANGES, owner accepted, msg: \"Accept, rows open\", note: owner accepted sec-1, deferred&#58; 1 |$" "$3" && grep -q "^| D3 | done | 4 | base: $1, code: CHANGES, sec: CHANGES, owner accepted, msg: \"Authorise turn 4\", note: turn 4 authorised, closed&#58; code-1@4f |$" "$3"' _ "$B" "$B2" "$W/imp.md"
 check "rows come back in the order of the file with ids, states and turns unchanged" bash -c '[ "$(rows_of "$1")" = "$(rows_of "$2")" ]' _ "$W/p.md" "$W/imp.md"
-check "the slice row is reported as left out and is not in the generated file" bash -c 'grep -q "slice rows left out: 1" "$1" && ! grep -q "^| slice " "$2"' _ "$W/out" "$W/imp.md"
+check "the slice row is imported in file order and generated back with its date" bash -c 'grep -q "1 of them slice rows" "$1" && grep -qx "| slice S1 | judged-fail | 20/12/2026 |" "$2" && [ "$(grep -n "^| slice S1 \|^| S1-fix1 " "$2" | cut -d: -f1 | sort -c && echo sorted)" = sorted ]' _ "$W/out" "$W/imp.md"
 check "the import is one verified history: export then verify agree" bash -c '"$1" export --out "$2/imp.jsonl" >/dev/null && "$1" verify --in "$2/imp.jsonl" | grep -q "^ok:"' _ "$FSM" "$W"
 check "rebuild from the exported import reproduces the same progress" bash -c 'rm "$FSM_DB"; "$1" rebuild --in "$2/imp.jsonl" >/dev/null && [ "$("$1" progress)" = "$(cat "$2/imp.md")" ]' _ "$FSM" "$W"
 check "a second import is refused because the history is not empty" refuses_with "history is not empty" import-progress --in "$W/p.md"
@@ -1171,6 +1171,170 @@ for case in range(60):
         assert not hook_blocks(m.cmd_progress({"path": None}) + "\n"), text
 assert blocked > 10 and allowed > 10, (blocked, allowed)
 ' "$ROOT/scripts/fsm/fsm.py" "$ROOT/.claude/hooks/progress-check.sh" "$SEED"
+
+VP="$W/vproj"; VDB="$W/vdb/fsm.db"; VPROG="$VP/docs/plan/progress.md"; VEXP="$VP/docs/plan/fsm-history.jsonl"
+vfsm() { FSM_DB="$VDB" "$VP/scripts/fsm/fsm.sh" "$@"; }
+fresh_vp() { rm -rf "$VP" "$W/vdb"; git init -q "$VP"; engine_copy "$VP"; mkdir -p "$VP/docs/plan"; vfsm init >/dev/null; }
+vtask() { vfsm transition task "$@"; }
+all_rows_of() { grep '^| ' "$1" | sed '1d' | cut -d'|' -f2-4 | sed 's/ *| */|/g; s/^ *//'; }
+export -f vfsm fresh_vp vtask all_rows_of engine_copy; export VP VDB VPROG VEXP
+fresh_vp
+check "check on a project that has never written a view is refused for the missing export" bash -c 'vfsm check >"$0/o" 2>&1; [ $? = 1 ] && grep -q "^refused: export file is missing" "$0/o"' "$W"
+check "check takes no argument and no flag" bash -c '! vfsm check x >/dev/null 2>&1 && ! vfsm check --in y >/dev/null 2>&1' _
+vfsm add task V1 >/dev/null; vtask V1 developer_returned --role developer --attr base=$B --attr turn=1 >/dev/null
+vfsm add slice V9 >/dev/null; vfsm transition slice V9 judge_pass --role judge >/dev/null; vfsm transition slice V9 owner_accepted --role owner --attr quote="Accept it" >/dev/null
+check "add and transition rewrite the export so verify and check pass" bash -c 'vfsm verify | grep -q "^ok: 5 history rows" && vfsm check | grep -q "^ok: 5 history rows"' _
+check "add and transition rewrite progress.md with the task row and the accepted slice row" bash -c '[ "$(cat "$VPROG")" = "$(vfsm progress)" ] && grep -q "^| V1 | built | 1 | base: " "$VPROG" && grep -q "^| slice V9 | accepted | [0-9/]*, msg: \"Accept it\" |$" "$VPROG"' _
+check "a hand edit to progress.md fails check and names the file" bash -c 'cp "$VPROG" "$VPROG.bak"; printf "| V1 | done | 1 | base: x |\n" >>"$VPROG"; vfsm check >"$0/o" 2>&1; rc=$?; mv "$VPROG.bak" "$VPROG"; [ $rc = 1 ] && grep -q "progress.md differs" "$0/o" && vfsm check >/dev/null' "$W"
+check "a hand edit to the export fails check" bash -c 'cp "$VEXP" "$VEXP.bak"; sed -i "s/V1/VX/" "$VEXP"; vfsm check >"$0/o" 2>&1; rc=$?; mv "$VEXP.bak" "$VEXP"; [ $rc = 1 ] && grep -q "verify failed" "$0/o" && vfsm check >/dev/null' "$W"
+check "a missing progress.md fails check" bash -c 'mv "$VPROG" "$VPROG.bak"; vfsm check >"$0/o" 2>&1; rc=$?; mv "$VPROG.bak" "$VPROG"; [ $rc = 1 ] && grep -q "progress file is missing" "$0/o"' "$W"
+vfsm add slice V8 >/dev/null; cp "$VPROG" "$W/before.md"
+check "judge_fail with no fix task yet commits, rewrites the export, leaves progress.md and says view pending" bash -c 'vfsm transition slice V8 judge_fail --role judge >"$0/o" 2>"$0/e"; rc=$?; [ $rc = 0 ] && grep -q "building -> judged-fail" "$0/o" && grep -q "^view pending: .*V8" "$0/e" && cmp -s "$VPROG" "$0/before.md" && vfsm verify | grep -q "^ok: 7 history rows"' "$W"
+check "check says the view is pending and fails while the fix task is missing" bash -c 'vfsm check >"$0/o" 2>&1; [ $? = 1 ] && grep -q "^refused: view pending: " "$0/o"' "$W"
+vfsm add task V8-fix1 >/dev/null
+check "registering the fix task is still pending because it has no row yet" bash -c 'vfsm check 2>&1 | grep -q "view pending"' _
+vtask V8-fix1 developer_returned --role developer --attr base=$B --attr turn=1 >/dev/null
+check "the first fix row rewrites progress.md with the slice row before it and check passes" bash -c 'vfsm check | grep -q "^ok: " && [ "$(grep -n "^| slice V8 \|^| V8-fix1 " "$VPROG" | cut -d: -f2 | cut -d"|" -f2 | tr -d " \n")" = "sliceV8V8-fix1" ]' _
+check "a refused call rewrites nothing" bash -c 'cp "$VPROG" "$0/b.md"; cp "$VEXP" "$0/b.jsonl"; ! vfsm transition task V1 changes --role owner >/dev/null 2>&1; cmp -s "$VPROG" "$0/b.md" && cmp -s "$VEXP" "$0/b.jsonl"' "$W"
+check "a project with no docs/plan directory commits and reports the views as pending" bash -c 'rm -rf "$VP/docs/plan"; vfsm add task V7 >"$0/o" 2>"$0/e"; rc=$?; mkdir -p "$VP/docs/plan"; [ $rc = 0 ] && grep -q "^view pending: " "$0/e"' "$W"
+
+fresh_vp; cp "$REAL_PROGRESS" "$W/real-copy.md"
+real_views() { vfsm import-progress --in "$W/real-copy.md" >"$W/rv.out" 2>&1 && vfsm export --out "$VEXP" >/dev/null && vfsm progress --out "$VPROG" >/dev/null; }
+check "the copy of the real progress file imports with its slice rows, and the views are written" real_views
+check "the real file's generated rows keep every id, state, turn and slice date in the same order" bash -c '[ -n "$(all_rows_of "$1")" ] && [ "$(all_rows_of "$1")" = "$(all_rows_of "$VPROG")" ] && [ "$(grep -c "^| slice " "$1")" = "$(grep -c "^| slice " "$VPROG")" ] && [ "$(grep -c "^| slice " "$1")" -ge 1 ]' _ "$W/real-copy.md"
+check "check passes on the imported real file and fails once its generated progress.md is edited by hand" bash -c 'vfsm check | grep -q "^ok: " && printf "x\n" >>"$VPROG" && ! vfsm check >/dev/null 2>&1' _
+check "an imported slice row carries on through the checked write path" bash -c 'fresh_vp; mk_progress "$(printf "| slice S3 | judged-fail | 01/02/2026 |\n| S3-fix1 | building | 0 | base: %s |" "$1")"; vfsm import-progress --in "$W/p.md" >/dev/null && vfsm transition slice S3 fix_round --role developer 2>&1 | grep -q "judged-fail -> building" && vfsm check | grep -q "^ok: "' _ "$B"
+check "an imported slice row with a state the engine has no row for is refused" bash -c 'fresh_vp; mk_progress "| slice S4 | accepted walking skeleton | 01/02/2026, msg: \"ok\" |"; ! vfsm import-progress --in "$0/p.md" >"$0/o" 2>&1 && grep -q "^refused: " "$0/o"' "$W"
+check "an imported slice row with a date that is not dd/mm/yyyy is refused" bash -c 'fresh_vp; mk_progress "| slice S4 | judged-fail | yesterday |"; ! vfsm import-progress --in "$0/p.md" >"$0/o" 2>&1 && grep -q "^refused: " "$0/o"' "$W"
+check "a duplicate imported slice id is refused" bash -c 'fresh_vp; mk_progress "$(printf "| slice S5 | judged-fail | 01/02/2026 |\n| slice S5 | judged-fail | 02/02/2026 |\n| S5-fix1 | building | 0 | base: %s |" "$1")"; ! vfsm import-progress --in "$0/p.md" >"$0/o" 2>&1 && grep -q "duplicate id" "$0/o"' "$W" "$B"
+
+cat >"$W/viewprop.py" <<'PY'
+import contextlib, importlib.util, io, os, random, sys, tempfile
+mode, path, seed = sys.argv[1], sys.argv[2], int(sys.argv[3])
+spec = importlib.util.spec_from_file_location("fsm", path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+tmp = tempfile.mkdtemp()
+m.EXPORT_DEFAULT = os.path.join(tmp, "history.jsonl"); m.PROGRESS_DEFAULT = os.path.join(tmp, "progress.md")
+HEX = lambda rng: "".join(rng.choice("0123456789abcdef") for _ in range(40))
+
+def run(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = m.main(list(argv))
+    return rc, out.getvalue(), err.getvalue()
+
+def fresh(case):
+    os.environ["FSM_DB"] = os.path.join(tmp, "db%d" % case, "fsm.db")
+    assert run("init")[0] == 0
+    for target in (m.EXPORT_DEFAULT, m.PROGRESS_DEFAULT):
+        if os.path.exists(target):
+            os.remove(target)
+
+def cells(text):
+    return [tuple(c.strip() for c in line.split("|")[1:4]) for line in text.splitlines()
+            if line.startswith("| ") and not line.startswith("| Task ")]
+
+def imported(case):
+    rng = random.Random(seed * 1000 + case)
+    entries = []
+    for k in range(rng.randint(2, 9)):
+        kind = rng.choice(["task", "fail", "ok"])
+        day = "%02d/%02d/20%02d" % (rng.randint(1, 28), rng.randint(1, 12), rng.randint(20, 29))
+        if kind == "task":
+            state = rng.choice(["building", "built", "reviewing"]); turn = rng.randint(state != "building", 3)
+            entries.append(("| T%d | %s | %d | base: %s |" % (k, state, turn, HEX(rng)), ("T%d" % k, state, str(turn))))
+        elif kind == "fail":
+            entries.append(("| slice S%d | judged-fail | %s |" % (k, day), ("slice S%d" % k, "judged-fail", day)))
+        else:
+            cell = '%s, msg: "Accept it %d"' % (day, k)
+            entries.append(("| slice S%d | accepted | %s |" % (k, cell), ("slice S%d" % k, "accepted", cell)))
+    for entry in [e for e in entries if e[1][1] == "judged-fail"]:
+        sid = entry[1][0].split()[1]
+        fix = ("| %s-fix1 | building | 0 | base: %s |" % (sid, HEX(rng)), (sid + "-fix1", "building", "0"))
+        entries.insert(rng.randint(entries.index(entry) + 1, len(entries)), fix)
+    src = os.path.join(tmp, "in%d.md" % case)
+    open(src, "w").write(m.PROGRESS_HEAD + "".join(e[0] + "\n" for e in entries))
+    fresh(case)
+    m.cmd_import_progress({"path": src})
+    assert cells(m.cmd_progress({"path": None})) == [e[1] for e in entries], (case, entries)
+    return len([e for e in entries if e[1][0].startswith("slice")])
+
+def walk(case, steps, each):
+    rng = random.Random(seed * 1000 + case)
+    fresh(case)
+    tasks, slices, fixing, pending, fixtasks, n = {}, {}, {}, set(), set(), 0
+    for _ in range(steps):
+        opts = ["add_task", "add_slice"]
+        opts += [("dev", t) for t, s in tasks.items() if s == "building" and t not in fixtasks]
+        opts += [("call", t) for t, s in tasks.items() if s == "built"]
+        opts += [("judge", s) for s, v in slices.items() if v == "building"]
+        opts += [("accept", s) for s, v in slices.items() if v == "judged-pass"]
+        opts += [("fix", s) for s in sorted(pending) if s not in fixing]
+        opts += [("fixdev", s) for s in sorted(fixing)]
+        pick = rng.choice(opts); n += 1
+        if pick == "add_task":
+            tasks["T%d" % n] = "building"; res = run("add", "task", "T%d" % n)
+        elif pick == "add_slice":
+            slices["S%d" % n] = "building"; res = run("add", "slice", "S%d" % n)
+        elif pick[0] == "dev":
+            tasks[pick[1]] = "built"
+            res = run("transition", "task", pick[1], "developer_returned", "--role", "developer", "--attr", "base=" + HEX(rng))
+        elif pick[0] == "call":
+            tasks[pick[1]] = "reviewing"; res = run("transition", "task", pick[1], "reviewers_called", "--role", "developer")
+        elif pick[0] == "judge":
+            ev = rng.choice(["judge_pass", "judge_fail"]); slices[pick[1]] = "judged-pass" if ev == "judge_pass" else "judged-fail"
+            pending |= {pick[1]} if ev == "judge_fail" else set()
+            res = run("transition", "slice", pick[1], ev, "--role", "judge")
+        elif pick[0] == "accept":
+            slices[pick[1]] = "accepted"; res = run("transition", "slice", pick[1], "owner_accepted", "--role", "owner", "--attr", "quote=Accept it")
+        elif pick[0] == "fix":
+            fixing[pick[1]] = pick[1] + "-fix1"; fixtasks.add(fixing[pick[1]]); tasks[fixing[pick[1]]] = "building"
+            res = run("add", "task", fixing[pick[1]])
+        else:
+            fix = fixing.pop(pick[1]); pending.discard(pick[1]); tasks[fix] = "built"
+            res = run("transition", "task", fix, "developer_returned", "--role", "developer", "--attr", "base=" + HEX(rng))
+        assert res[0] == 0, (pick, res)
+        if each:
+            rc, out, err = run("check")
+            assert (rc == 1 and "view pending" in err) if pending else (rc == 0 and out.startswith("ok: ")), (pick, pending, out, err)
+    return pending, fixing
+
+def settle(pending, fixing):
+    for s in sorted(pending):
+        fix = fixing.get(s) or s + "-fix1"
+        if s not in fixing:
+            assert run("add", "task", fix)[0] == 0
+        assert run("transition", "task", fix, "developer_returned", "--role", "developer", "--attr", "base=" + "a" * 40)[0] == 0
+
+if mode == "import":
+    total = sum(imported(case) for case in range(30))
+    assert total > 20, total
+elif mode == "walk":
+    for case in range(8):
+        walk(case, 18, True)
+else:
+    rng = random.Random(seed)
+    for case in range(12):
+        settle(*walk(case, 14, False))
+        assert run("check")[0] == 0
+        target = rng.choice([m.EXPORT_DEFAULT, m.PROGRESS_DEFAULT]); original = open(target).read(); lines = original.splitlines(True)
+        how = rng.choice(["drop", "dup", "char", "append"]); at = rng.randrange(len(lines))
+        if how == "drop":
+            edited = "".join(lines[:at] + lines[at + 1:])
+        elif how == "dup":
+            edited = "".join(lines[:at + 1] + lines[at:])
+        elif how == "char":
+            pos = rng.randrange(len(original)); edited = original[:pos] + ("X" if original[pos] != "X" else "Y") + original[pos + 1:]
+        else:
+            edited = original + "x\n"
+        open(target, "w").write(edited)
+        rc, out, err = run("check")
+        assert rc == 1 and "refused:" in err, (how, target, rc, err)
+        open(target, "w").write(original)
+        assert run("check")[0] == 0
+PY
+check "property (seed $SEED, 30 cases): import then generate keeps every row's id, state, turn and date, and the relative order of slice and fix rows" python3 -I -B "$W/viewprop.py" import "$ROOT/scripts/fsm/fsm.py" "$SEED"
+check "property (seed $SEED, 8 walks of 18 writes): after every write check passes, or says view pending exactly while a failed slice has no fix row" python3 -I -B "$W/viewprop.py" walk "$ROOT/scripts/fsm/fsm.py" "$SEED"
+check "property (seed $SEED, 12 cases): any dropped, duplicated, changed or appended line in progress.md or the export fails check, and restoring it passes" python3 -I -B "$W/viewprop.py" edit "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

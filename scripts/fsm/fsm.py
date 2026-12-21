@@ -8,6 +8,7 @@
   fsm.py progress [--out <file>]               print (or write) the task rows for docs/plan/progress.md
   fsm.py state <machine>                       one short line per item that is not in a terminal state
   fsm.py import-progress [--in <file>]         once, into a new database: record the rows of an old progress file
+  fsm.py check                                 verify, and require progress.md to equal the view generated from the database
 
 Why this exists: the table in docs/machines/<machine>.json is the only source of truth, so every
 move goes through here, is checked against it, and is recorded in one SQLite transaction (the
@@ -29,6 +30,10 @@ current one (a ref without the file is an empty history); run it in CI against t
 Verify is read-only and exits non-zero naming the first bad seq. Every write (add, transition) first replays the
 whole history and refuses a database that fails. Rebuild refuses to overwrite any existing file, builds the new
 database under a temporary name, verifies it and compares it with the export bytes, then links it into place.
+Views: after the commit, every add and transition rewrites the export and progress.md. The export is always
+rewritten. progress.md is rewritten only when the live progress hook accepts the generated rows; a failed slice
+whose fix task has no row yet is refused by the hook, so the call still succeeds and reports `view pending` on
+stderr, progress.md keeps its last accepted text, and `check` fails with `view pending` until the fix row exists.
 The schema version is PRAGMA user_version; any other version is refused.
 Exit codes: 0 done, 1 refused (the reason is printed as `refused: ...`).
 """
@@ -71,6 +76,8 @@ NOTE = re.compile(r"[\x20-\x7e]{0,%d}" % NOTE_MAX)
 IMPORT_EVENTS = {"imported", "imported_more"}
 IMPORT_ROLE = "owner"
 PROGRESS_MACHINE = "task"
+SLICE_MACHINE = "slice"
+DAY = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 PATH_ARG = re.compile(r"[^\x00-\x1f\x7f]{1,4096}")
@@ -86,6 +93,7 @@ ATTRS = {
 }
 STORED_ATTRS = dict(ATTRS, code_head=HEX40, sec_head=HEX40, accepted=re.compile(r"yes"))
 IMPORT_ATTRS = {"base", "turn", "head", "code", "sec", "quote", "accepted"}
+IMPORT_SHAPE = {PROGRESS_MACHINE: ({"base", "turn"}, IMPORT_ATTRS), SLICE_MACHINE: ({"turn"}, {"turn", "quote"})}
 ATTR_WRITERS = {"code": {"code-reviewer", "owner"}, "sec": {"security-reviewer", "owner"}, "quote": {"owner"}}
 COUNTED_EVENTS = {"task": ("reviewers_done",), "slice": ("fix_round", "fix_round_4")}
 COUNTS_FROM_ONE = {"slice"}
@@ -149,11 +157,11 @@ def check_note(text, label="note"):
 
 
 ARITY = {"init": 0, "add": 2, "transition": 3, "show": 2, "export": 0, "verify": 0, "rebuild": 0, "progress": 0, "state": 1,
-         "import-progress": 0}
+         "import-progress": 0, "check": 0}
 FLAGS_FOR = {"init": (), "add": ("--role",), "transition": ("--role", "--note", "--attr"), "show": (),
              "export": ("--out",), "verify": ("--in", "--base"), "rebuild": ("--in",), "progress": ("--out",), "state": (),
-             "import-progress": ("--in",)}
-USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] [--base <git-ref>] | rebuild [--in <file>] | progress [--out <file>] | state <machine> | show <machine> <id> | import-progress [--in <file>]"
+             "import-progress": ("--in",), "check": ()}
+USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] [--base <git-ref>] | rebuild [--in <file>] | progress [--out <file>] | state <machine> | show <machine> <id> | import-progress [--in <file>] | check"
 
 
 def parse_args(argv):
@@ -560,16 +568,19 @@ def _check_row_shape(row):
 
 def _check_import_row(row, cur, attrs, doc, seen):
     """Imported rows come from outside the table, so they are only believed at the very start of the history: a
-    first row names a state of the table and carries the base and turn of the old progress row; a continuation
-    only extends the note of the item whose row came just before."""
+    first row names a state of the table and carries the base and turn of the old progress row (a slice row, its
+    turn only, and its date as the note); a continuation only extends the note of the item whose row came just
+    before."""
     if row["role"] != IMPORT_ROLE:
         raise Refused("an imported row must carry the role %s" % IMPORT_ROLE)
     if seen["live"]:
         raise Refused("an imported row cannot follow a row the engine wrote")
     last = seen["last"]
     if row["event"] == "imported":
+        needed, allowed = IMPORT_SHAPE[row["machine"]]
         ok = (cur is None and row["from_state"] == "-" and row["to_state"] in doc["states"]
-              and {"base", "turn"} <= set(attrs) <= IMPORT_ATTRS)
+              and needed <= set(attrs) <= allowed
+              and (row["machine"] != SLICE_MACHINE or DAY.fullmatch(row["note"]) is not None))
     else:
         ok = (cur is not None and row["from_state"] == row["to_state"] == cur[0] and row["attrs"] == cur[1]
               and last["event"] in IMPORT_EVENTS and last["item"] == row["item"])
@@ -579,8 +590,8 @@ def _check_import_row(row, cur, attrs, doc, seen):
 
 def _check_row_move(row, states, tables, seen):
     """The row must be a move the table allows from the state the earlier rows left this item in."""
-    if row["event"] in IMPORT_EVENTS and row["machine"] != PROGRESS_MACHINE:
-        raise Refused("an imported row must be for the %s machine" % PROGRESS_MACHINE)
+    if row["event"] in IMPORT_EVENTS and row["machine"] not in IMPORT_SHAPE:
+        raise Refused("an imported row must be for the %s or %s machine" % (PROGRESS_MACHINE, SLICE_MACHINE))
     doc = tables.get(row["machine"]) or tables.setdefault(row["machine"], load_table(row["machine"]))
     key, cur = (row["machine"], row["item"]), states.get((row["machine"], row["item"]))
     try:
@@ -837,7 +848,6 @@ def cmd_rebuild(req):
 TURN_EVENTS = {"developer_returned", "developer_returned_turn4"}
 IN_REVIEW_STATES = {"built", "reviewing"}
 CELL_ESCAPES = (("&", "&amp;"), ("|", "&#124;"), ("`", "&#96;"), ('"', "&quot;"), (":", "&#58;"))
-SLICE_MACHINE = "slice"
 SLICE_ROW_STATES = {"judged-fail", "accepted"}
 PROGRESS_HEAD = "# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n"
 
@@ -859,7 +869,7 @@ def summarize(rows, machine):
         if row["machine"] != machine:
             continue
         info = items.setdefault(row["item"], {"turn": 0, "accepted": False, "note": "", "first": row["seq"], "shown": None})
-        info["ts"] = row["ts"]
+        info["ts"], info["last"] = row["ts"], row["event"]
         if row["to_state"] in SLICE_ROW_STATES and info["shown"] is None:
             info["shown"] = row["seq"]
         if row["event"] in IMPORT_EVENTS:
@@ -900,7 +910,7 @@ def _slice_line(item, info, state, attrs):
     """The three-cell row the hooks read: the date of the last move, and the owner quote of an acceptance."""
     if state not in SLICE_ROW_STATES:
         return None
-    day = "%s/%s/%s" % (info["ts"][8:10], info["ts"][5:7], info["ts"][:4])
+    day = info["note"] if info["last"] in IMPORT_EVENTS else "%s/%s/%s" % (info["ts"][8:10], info["ts"][5:7], info["ts"][:4])
     cell = ", ".join([day] + (_msg_cell(attrs) if state == "accepted" else []))
     return "| slice %s | %s | %s |\n" % (item, state, cell)
 
@@ -937,11 +947,10 @@ def check_with_hook(text, hook=None):
                   "it did not give a clean answer"))
 
 
-def cmd_progress(req):
+def render_progress(rows, states):
     """Rows the Stop hooks parse, task and slice rows merged in history order: a task at its registration, a slice
     at its first move into a judged-fail or accepted state. A task with no base yet has no row, because the hooks
-    refuse a row without one."""
-    rows, states = _checked_history()
+    refuse a row without one. Returns the file text and the number of rows, or refuses when the hook would block."""
     entries = []
     for machine, make, position in ((PROGRESS_MACHINE, _task_line, "first"), (SLICE_MACHINE, _slice_line, "shown")):
         for item, info in summarize(rows, machine).items():
@@ -952,9 +961,15 @@ def cmd_progress(req):
     lines = [line for _, line in sorted(entries)]
     text = PROGRESS_HEAD + "".join(lines)
     check_with_hook(text)
+    return text, len(lines)
+
+
+def cmd_progress(req):
+    rows, states = _checked_history()
+    text, count = render_progress(rows, states)
     if req.get("path"):
         _write_atomic(req["path"], text)
-        return "wrote %d rows to %s" % (len(lines), req["path"])
+        return "wrote %d rows to %s" % (count, req["path"])
     return text.rstrip("\n")
 
 
@@ -987,6 +1002,7 @@ PROGRESS_ROW = re.compile(r"\| (\S+) \| (\S+) \| (\d+) \| (.*) \|")
 OWNER_QUOTE = re.compile(r'msg: "([^"]*)"')
 FIELD_PART = re.compile(r"(base|head|code|sec): (\S+)")
 SLICE_ROW = "| slice "
+SLICE_ROW_FORM = re.compile(r'\| slice (%s) \| (\S+) \| ([0-9]{2}/[0-9]{2}/[0-9]{4})(?:, msg: "([^"|]*)")? \|' % ITEM.pattern)
 PROGRESS_DEFAULT = os.path.join(ROOT, "docs", "plan", "progress.md")
 
 
@@ -1030,10 +1046,23 @@ def parse_cell(cell):
     return attrs, ", ".join(notes)
 
 
+def parse_slice_row(line, number):
+    """A slice row has three cells: its id, a state the progress view prints, and the date of the last move with
+    the owner quote of an acceptance. The date is kept as the note, so the row is printed back as it was."""
+    m = SLICE_ROW_FORM.fullmatch(line)
+    if m is None or m.group(2) not in SLICE_ROW_STATES:
+        raise Refused("cannot read the slice row on line %d" % number)
+    item, state, day, quote = m.groups()
+    check_text(item, ITEM, "slice id")
+    attrs = {"turn": "0"}
+    if quote is not None:
+        attrs["quote"] = check_note(quote, "owner quote")
+    return {"machine": SLICE_MACHINE, "item": item, "state": state, "attrs": attrs, "chunks": [day]}
+
+
 def parse_progress(text, states):
-    """Rows of the old progress file as dicts, and how many slice rows were left out; anything that does not parse
-    is refused, never skipped. Slice rows have a three-cell form with no id, turn or base, which the engine has no
-    state for, so they stay in the file the owner keeps."""
+    """Rows of the old progress file as dicts, in file order, and how many of them are slice rows; anything that
+    does not parse is refused, never skipped."""
     rows, seen, slices = [], set(), 0
     for number, line in enumerate(text.split("\n"), 1):
         if line.lstrip().startswith("|") and not line.startswith("|"):
@@ -1041,6 +1070,11 @@ def parse_progress(text, states):
         if not line.startswith("|") or line in PROGRESS_HEAD.split("\n"):
             continue
         if line.startswith(SLICE_ROW):
+            row = parse_slice_row(line, number)
+            if (SLICE_MACHINE, row["item"]) in seen:
+                raise Refused("duplicate id %s" % row["item"])
+            seen.add((SLICE_MACHINE, row["item"]))
+            rows.append(row)
             slices += 1
             continue
         m = PROGRESS_ROW.fullmatch(line)
@@ -1052,28 +1086,32 @@ def parse_progress(text, states):
         check_text(turn, ATTRS["turn"], "turn of %s" % item)
         if state not in states:
             raise Refused("state of %s is not a state of the table" % item)
-        if item in seen:
+        if (PROGRESS_MACHINE, item) in seen:
             raise Refused("duplicate id %s" % item)
         if state in IN_REVIEW_STATES and int(turn) == 0:
             raise Refused("row %s is %s at turn 0, but a built row has had at least one build" % (item, state))
         attrs, note = parse_cell(cell)
         if "base" not in attrs:
             raise Refused("row %s has no base, which the hooks require" % item)
-        seen.add(item)
-        rows.append({"item": item, "state": state, "attrs": dict(attrs, turn=turn), "chunks": split_cell(note)})
+        seen.add((PROGRESS_MACHINE, item))
+        rows.append({"machine": PROGRESS_MACHINE, "item": item, "state": state, "attrs": dict(attrs, turn=turn), "chunks": split_cell(note)})
     return rows, slices
 
 
 def import_progress(conn, doc, rows):
     """Write each old row through the engine's own record step; one transaction, so a refusal leaves nothing."""
+    docs = {PROGRESS_MACHINE: doc}
+    if any(row["machine"] == SLICE_MACHINE for row in rows):
+        docs[SLICE_MACHINE] = load_table(SLICE_MACHINE)
+
     def work():
         if conn.execute("SELECT 1 FROM history LIMIT 1").fetchone():
             raise Refused("history is not empty; import runs once, on a database that has just been created")
         for row in rows:
-            first, rest = row["chunks"][0], row["chunks"][1:]
-            _record(conn, doc, row["item"], "imported", "-", row["state"], IMPORT_ROLE, first, row["attrs"])
+            first, rest, table = row["chunks"][0], row["chunks"][1:], docs[row["machine"]]
+            _record(conn, table, row["item"], "imported", "-", row["state"], IMPORT_ROLE, first, row["attrs"])
             for chunk in rest:
-                _record(conn, doc, row["item"], "imported_more", row["state"], row["state"], IMPORT_ROLE, chunk, row["attrs"])
+                _record(conn, table, row["item"], "imported_more", row["state"], row["state"], IMPORT_ROLE, chunk, row["attrs"])
         check_database(conn)
     return _atomic(conn, work)
 
@@ -1086,12 +1124,39 @@ def cmd_import_progress(req):
     conn = open_db(db_path())
     try:
         import_progress(conn, doc, rows)
-        return "imported %d progress rows; slice rows left out: %d" % (len(rows), slices)
+        return "imported %d progress rows, %d of them slice rows" % (len(rows), slices)
     finally:
         conn.close()
 
 
-HISTORY_CMDS = {"import-progress": cmd_import_progress, "export": cmd_export, "verify": cmd_verify, "rebuild": cmd_rebuild, "progress": cmd_progress,
+def refresh_views():
+    """Rewrite the export, then progress.md, from the committed history. The export is always written. progress.md
+    is written only when the hook accepts the rows; any refusal comes back as text, because the move itself is
+    already committed and cannot be taken back."""
+    try:
+        rows, states = _checked_history()
+        _write_atomic(EXPORT_DEFAULT, export_text(rows))
+        _write_atomic(PROGRESS_DEFAULT, render_progress(rows, states)[0])
+    except Refused as exc:
+        return str(exc)
+    return None
+
+
+def cmd_check(req):
+    """Verify, then require progress.md to equal the rows generated from the database."""
+    summary = cmd_verify({})
+    rows, states = _checked_history()
+    try:
+        text, _ = render_progress(rows, states)
+    except Refused as exc:
+        raise Refused("view pending: %s" % exc)
+    if read_text_file(PROGRESS_DEFAULT, "progress") != text:
+        raise Refused("progress.md differs from the view generated from the database; edit the database through "
+                      "fsm.sh, never the file")
+    return summary.replace("chain, export, moves and stored states agree", "chain, export, moves, stored states and progress.md agree")
+
+
+HISTORY_CMDS = {"check": cmd_check, "import-progress": cmd_import_progress, "export": cmd_export, "verify": cmd_verify, "rebuild": cmd_rebuild, "progress": cmd_progress,
                 "state": cmd_state, "show": cmd_show}
 
 
@@ -1113,6 +1178,9 @@ def main(argv):
             print(register(conn, doc, req["item"], req["role"]))
         else:
             print(transition(conn, doc, req["item"], req["event"], req["role"], req["note"], req["attrs"], GitRepo()))
+        pending = refresh_views()
+        if pending:
+            print("view pending: %s" % pending, file=sys.stderr)
         return 0
     except Refused as exc:
         print("refused: %s" % exc, file=sys.stderr)
