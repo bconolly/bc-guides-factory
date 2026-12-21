@@ -161,8 +161,7 @@ check "a marker that is a symlink does not unlock" denied "$P" "$P/src/a.rs"
 rm -f "$P/docs/plan/APPROVED"; printf '08/12/2026 abc\n%s\n' "$PLANHASH" > "$P/docs/plan/APPROVED"
 check "empty input is denied, not allowed" sh -c "printf '' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
 
-# Root CLAUDE.md, CLAUDE.local.md and .mcp.json: hand edits only, before and after approval, for every edit tool.
-# Only the root files are protected. A CLAUDE.md in a subfolder is a normal file.
+# Root CLAUDE.md, CLAUDE.local.md and .mcp.json: hand edits only, before and after approval, for every edit tool. Only the root files are protected. A CLAUDE.md in a subfolder is a normal file.
 # prot checks the deny reason too, so a case passes only when the protected-file rule fired and not another check.
 mkdir -p "$P/src/sub" "$P/docs/plan"; : > "$P/CLAUDE.md"; : > "$P/CLAUDE.local.md"; : > "$P/.mcp.json"; : > "$P/src/sub/CLAUDE.md"
 reason_has() { jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | grep -qF "$1"; }
@@ -646,7 +645,7 @@ fresh_items_repo() {
 }
 approve_item() {
   local d="$IR/docs/plan/items/$1"; mkdir -p "$d" 2>/dev/null || return 0
-  printf 'plan %s\n' "$1" > "$d/plan.md" 2>/dev/null || return 0
+  { printf 'plan %s\n' "$1"; [ -z "${3:-}" ] || printf '%s\n' "$3"; } > "$d/plan.md" 2>/dev/null || return 0
   item_marker "$(git hash-object -- "$d/plan.md")" "${2:-$1}" > "$d/APPROVED"
 }
 on_branch() {
@@ -925,7 +924,7 @@ items_engine_project() {
   local f
   engine_project; mkdir -p "$EP/src" "$EP/docs/plan/items"; : > "$EP/src/a.rs"
   for f in intent architecture security; do printf '%s v1\n' "$f" > "$EP/docs/plan/$f.md"; done
-  root_marker "$EP"; IR="$EP" approve_item feat-a
+  root_marker "$EP"; IR="$EP" approve_item feat-a "" "${2:-}"
   git -C "$EP" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base; git -C "$EP" checkout -q -b item/feat-a
   IH=$(git hash-object "$EP/docs/plan/items/feat-a/plan.md")
   [ "${1:-}" = none ] && return 0
@@ -965,6 +964,62 @@ for eh in "$HX" "$HY" "$HZ"; do for st in approved withdrawn; do
   done; done
 done; done
 check "property: a code edit is allowed exactly when marker, engine state approved and current plan hash are equal and present ($egate_cases cases, exhaustive)" test "$egate_bad" -eq 0 -a "$egate_cases" -eq 36
+OPT='Engine edits: allowed'
+opt_project() { local h; h=$(printf '%s\n' "$1" | git hash-object --stdin); plan_project "$1" "$h" "$h"; }
+egt() { jq -n --arg t "$1" --arg k "$2" --arg p "$EP/$3" '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:{($k):$p}}' | FSM_DB="$EDB" CLAUDE_PROJECT_DIR="$EP" bash "$H/plan-gate.sh"; }
+fsm_reason() { egate "$1" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | grep -qF "$OPT"; }
+fsm_all_tools() { local t k o; for t in Edit Write MultiEdit NotebookEdit; do k=file_path; [ "$t" != NotebookEdit ] || k=notebook_path; o=$(egt "$t" "$k" "$1"); if [ "$2" = deny ]; then printf '%s' "$o" | jq -e '.hookSpecificOutput.permissionDecision=="deny"' >/dev/null || return 1; else [ -z "$o" ] || return 1; fi; done; }
+opt_project x
+for f in scripts/fsm/fsm.py scripts/fsm/fsm.sh scripts/fsm/new.py scripts/fsm/__pycache__/x.pyc SCRIPTS/Fsm/FSM.PY scripts/./fsm//fsm.py; do
+  check "engine scripts: without the line $f is denied, and the reason names the line" fsm_reason "$f"
+done
+check "engine scripts: without the line every edit tool is denied" fsm_all_tools scripts/fsm/fsm.py deny
+check "engine scripts: without the line code outside scripts/fsm/ is still allowed" eval 'eg_allowed src/a.rs && eg_allowed scripts/fsmx/a.py && eg_allowed scripts/a.py'
+ln -s ../scripts/fsm/fsm.py "$EP/src/sym.py"; ln -s ../scripts/fsm "$EP/src/eng"; ln "$EP/scripts/fsm/fsm.py" "$EP/src/hard.py"; ln "$EP/scripts/fsm/fsm.py" "$EP/docs/plan/hard.md"
+check "engine scripts: a symlink to a script is denied" eg_denied src/sym.py
+check "engine scripts: a new file through a symlinked folder is denied" eg_denied src/eng/new.py
+check "engine scripts: a hard link to a script is denied as an engine script" fsm_reason src/hard.py
+check "engine scripts: a hard link under docs/plan/ is denied too" fsm_reason docs/plan/hard.md
+printf 'x\n%s\n' "$OPT" > "$EP/docs/plan/plan.md"
+check "engine scripts: the line added after approval (stale hash) is denied" eg_denied scripts/fsm/fsm.py
+check "engine scripts: the line added after approval does not open a docs/plan/ hard link" eg_denied docs/plan/hard.md
+# A sibling folder, so the engine still finds its project root and the gate reaches its own check.
+mv "$EP/scripts/fsm" "$EP/scripts/eng"; ln -s eng "$EP/scripts/fsm"; printf 'x\n' > "$EP/docs/plan/plan.md"
+ln "$EP/scripts/eng/lint.py" "$EP/src/hard2.py"
+check "engine scripts: the real folder behind a symlinked scripts/fsm is denied" fsm_reason scripts/eng/new.py
+check "engine scripts: a hard link into a symlinked scripts/fsm is denied" fsm_reason src/hard2.py
+opt_project "$(printf 'x\n%s' "$OPT")"; ln "$EP/scripts/fsm/fsm.py" "$EP/src/hard.py"
+check "engine scripts: with the line in the approved plan every edit tool is allowed" fsm_all_tools scripts/fsm/fsm.py allow
+check "engine scripts: with the line a hard link to a script is allowed" eg_allowed src/hard.py
+check "engine scripts: the line does not open .claude" eg_denied .claude/hooks/plan-gate.sh
+for l in "> $OPT" "- \`$OPT\`" "$OPT " "  $OPT" "$OPT for tests" "engine edits: allowed"; do
+  opt_project "$l"
+  check "engine scripts: the line only inside another line [$l] is denied" fsm_reason scripts/fsm/fsm.py
+done
+opt_project x; rm -rf "$EP/docs/machines" "$EP/docs/plan/fsm-history.jsonl"
+check "engine scripts: without engine mode an edit under scripts/fsm/ is allowed as before" eg_allowed scripts/fsm/fsm.py
+printf 'y\n' > "$EP/docs/plan/plan.md"; ln "$EP/scripts/fsm/fsm.py" "$EP/docs/plan/hard.md"
+check "engine scripts: without engine mode a docs/plan/ hard link stays editable as before" eg_allowed docs/plan/hard.md
+items_engine_project "" "$OPT"
+check "engine scripts, items: the line in the approved item plan allows the edit" eg_allowed scripts/fsm/fsm.py
+items_engine_project; printf '%s\n' "$OPT" > "$EP/docs/plan/plan.md"
+check "engine scripts, items: the line in the root plan.md does not count" fsm_reason scripts/fsm/fsm.py
+printf '%s\n' "$OPT" >> "$EP/docs/plan/items/feat-a/plan.md"
+check "engine scripts, items: the line added to the item plan after approval is denied" eg_denied scripts/fsm/fsm.py
+
+ESEED=${HOOKS_SEED:-$RANDOM$RANDOM}; RANDOM=$ESEED; fbad=0; fcases=0
+flip_case() { local i c; FLIP=""; for ((i=0; i<${#1}; i++)); do c=${1:i:1}; ((RANDOM%2)) && c=${c^^}; FLIP+=$c; done; }
+seps=(/ // /./); names=(fsm.py fsm.sh lint.py new.py .hidden 'a b.py' sub/deep.py __pycache__/m.pyc)
+for plan in "$OPT" "$(printf 'a\r\n%s\r\nb\r' "$OPT")" "x $OPT" "$OPT."; do
+  opt_project "$plan"; case "$plan" in "$OPT"|a*) want=allow ;; *) want=deny ;; esac
+  for ((i=0; i<12; i++)); do
+    flip_case scripts; a=$FLIP; flip_case fsm; b=$FLIP
+    f="$a${seps[RANDOM%3]}$b${seps[RANDOM%3]}${names[RANDOM%${#names[@]}]}"; fcases=$((fcases+1))
+    if eg_allowed "$f"; then got=allow; else got=deny; fi
+    [ "$got" = "$want" ] || { fbad=$((fbad+1)); echo "  case $f: $got, want $want"; }
+  done
+done
+check "property (seed $ESEED, $fcases cases): a path under scripts/fsm/ is allowed exactly when the approved plan has the whole line" test "$fbad" -eq 0
 echo "engine timing (one check call):"; ( time FSM_DB="$EDB" bash "$EP/scripts/fsm/fsm.sh" check >/dev/null 2>&1 ) 2>&1 | grep real
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
