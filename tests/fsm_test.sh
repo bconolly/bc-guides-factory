@@ -986,5 +986,105 @@ m.check_database(conn)
 assert moved > 20 and approvals > 8 and changed > 0, (moved, approvals, changed)
 ' "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
+fresh_sl() { rm -rf "$W/db"; "$FSM" init >/dev/null; local i; for i in "$@"; do "$FSM" add slice "$i" >/dev/null; done; }
+sl() { "$FSM" transition slice "$@"; }
+SLICE_TABLE="$ROOT/docs/machines/slice.json"
+check "the slice table lints clean" bash -c 'python3 -I "$1" "$2" | grep -qx "ok: 4 states, 6 events, no unreachable state, no dead end, no ambiguity"' _ "$LINT" "$SLICE_TABLE"
+check "every slice event that only the owner may fire is marked owner-only and no other is" bash -c '[ "$(jq -r "[.events[] | select(.owner_only) | .event] | unique | join(\",\")" "$1")" = "fix_round_4,owner_accepted" ] && [ "$(jq "[.events[] | (.roles == [\"owner\"]) == .owner_only] | all" "$1")" = true ]' _ "$SLICE_TABLE"
+fresh_sl S1 S2
+check "a developer cannot record a judgement" refuses_with "may not fire" transition slice S1 judge_pass --role developer
+check "acceptance is not allowed while building" refuses_with "not allowed from state" transition slice S1 owner_accepted --role owner --attr quote=ok
+check "the judge records a pass" accepts transition slice S2 judge_pass --role judge
+check "a judge cannot accept" refuses_with "may not fire" transition slice S2 owner_accepted --role judge --attr quote=ok
+check "the owner cannot accept without a quote" refuses_with "guard not met" transition slice S2 owner_accepted --role owner
+check "a developer cannot accept even with a quote" refuses_with "may not fire" transition slice S2 owner_accepted --role developer --attr quote=ok
+check "the owner accepts a passed slice with a quote" accepts transition slice S2 owner_accepted --role owner --attr quote="Accepted"
+check "an accepted slice takes no more events" refuses_with "not allowed from state" transition slice S2 judge_fail --role judge
+check "the judge records a failure" accepts transition slice S1 judge_fail --role judge
+check "the first fix round needs no quote" accepts transition slice S1 fix_round --role developer
+sl S1 judge_fail --role judge >/dev/null; sl S1 fix_round --role developer >/dev/null; sl S1 judge_fail --role judge >/dev/null
+check "round 4 is not reachable by the ordinary fix round" refuses_with "guard not met" transition slice S1 fix_round --role developer
+check "round 4 is refused without an owner quote" refuses_with "guard not met" transition slice S1 fix_round_4 --role owner
+check "round 4 is refused to a developer" refuses_with "may not fire" transition slice S1 fix_round_4 --role developer --attr quote=go
+check "round 4 starts with the owner's quote" accepts transition slice S1 fix_round_4 --role owner --attr quote="Go on, round 4"
+sl S1 judge_fail --role judge >/dev/null
+check "round 5 is not reachable by the ordinary fix round" refuses_with "guard not met" transition slice S1 fix_round --role owner
+check "round 5 is not reachable by the owner either" refuses_with "guard not met" transition slice S1 fix_round_4 --role owner --attr quote=again
+check "the owner can still accept after round 4 fails" accepts transition slice S1 owner_accepted --role owner --attr quote="Accept as is"
+check "state lists the open slices without a turn" bash -c '! "$1" state slice | grep -q "S[12]"' _ "$FSM"
+fresh_sl S3 S4
+sl S3 judge_fail --role judge >/dev/null
+"$FSM" add task S3-fix1 >/dev/null; task S3-fix1 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null
+"$FSM" add task L1 >/dev/null; task L1 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null
+sl S4 judge_pass --role judge >/dev/null; sl S4 owner_accepted --role owner --attr quote='Fine, "accepted": go' >/dev/null
+progress_to >/dev/null; rm -f "$PROJ/docs/plan/.progress-seen"
+check "slice rows appear in history order among the task rows, only for judged-fail and accepted" bash -c '[ "$(cut -d"|" -f2,3 "$1" | sed "1,4d; s/ *| */|/; s/^ *//; s/ *\$//")" = "$(printf "slice S3|judged-fail\nS3-fix1|built\nL1|built\nslice S4|accepted")" ]' _ "$PROJ/docs/plan/progress.md"
+check "an accepted slice row carries the owner quote escaped like a task cell" bash -c 'grep -q "^| slice S4 | accepted | [0-9][0-9]/[0-9][0-9]/20[0-9][0-9], msg: \"Fine, &quot;accepted&quot;&#58; go\" |$" "$1"' _ "$PROJ/docs/plan/progress.md"
+check "progress-check.sh accepts the generated slice rows" bash -c '[ -z "$(hook progress-check)" ]' _
+"$FSM" progress >"$W/s1.md"; "$FSM" progress >"$W/s2.md"
+check "generating slice rows twice gives identical bytes" cmp -s "$W/s1.md" "$W/s2.md"
+fresh_sl S5; sl S5 judge_pass --role judge >/dev/null
+check "a passed slice that is not yet accepted has no row" bash -c '! "$1" progress | grep -q "slice S5"' _ "$FSM"
+check "property (seed $SEED, 300 walked steps per case): slice fix rounds stay 1 to 4, round 4 and acceptance need the owner and a quote, a refused call changes nothing, and the history replays" python3 -I -B -c '
+import importlib.util, os, random, sys, tempfile
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+doc = m.load_table("slice"); events = sorted({e["event"] for e in doc["events"]}) + ["bogus"]
+moved = round4 = accepted = 0
+for case in range(20):
+    rng = random.Random(int(sys.argv[2]) * 100 + case)
+    conn = m.open_db(os.path.join(tempfile.mkdtemp(), "w.db"), create=True); m.register(conn, doc, "W", "owner")
+    cur = lambda: conn.execute("SELECT state, attrs FROM state WHERE item = ?", ("W",)).fetchone()
+    rounds = lambda: 1 + conn.execute("SELECT COUNT(*) FROM history WHERE event IN (?, ?)", ("fix_round", "fix_round_4")).fetchone()[0]
+    for _ in range(300):
+        before = cur(); ev = rng.choice(events); role = rng.choice(["owner", "owner", "developer", "judge"]); argv = []
+        if rng.random() < .8: ev = rng.choice([e["event"] for e in doc["events"] if e["from"] == before[0] and (e["event"] not in ("judge_pass", "owner_accepted") or rng.random() < .1)] or events)
+        if rng.random() < .6: argv += ["--attr", "quote=" + rng.choice(["yes", "ok"])]
+        if rng.random() < .1: argv += ["--attr", "turn=%d" % rng.randint(0, 5)]
+        try:
+            given = m.parse_args(["transition", "slice", "W", ev, "--role", role] + argv)["attrs"]
+            m.transition(conn, doc, "W", ev, role, "", given, None); ok = True
+        except m.Refused:
+            ok = False
+        after = cur()
+        assert after[0] in doc["states"] and rounds() <= 4, (after, rounds())
+        if not ok:
+            assert after == before, (ev, role, argv); continue
+        moved += 1
+        if ev in ("fix_round_4", "owner_accepted"):
+            assert role == "owner" and given.get("quote"), (ev, role, given)
+        round4 += ev == "fix_round_4"; accepted += ev == "owner_accepted"
+        if after[0] == "accepted": break
+    m.check_database(conn)
+assert moved > 50 and round4 > 0 and accepted > 0, (moved, round4, accepted)
+' "$ROOT/scripts/fsm/fsm.py" "$SEED"
+check "property (seed $SEED, 20 cases): the generated file for seeded task and slice histories passes progress-check.sh, a slice row never precedes its own judgement, and generating twice gives identical bytes" python3 -I -B -c '
+import importlib.util, os, random, subprocess, sys, tempfile
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+slice_doc, task_doc = m.load_table("slice"), m.load_table("task"); base = "ab" * 20; bad = 0
+for case in range(20):
+    rng = random.Random(int(sys.argv[3]) * 100 + case); tmp = tempfile.mkdtemp(); os.environ["FSM_DB"] = os.path.join(tmp, "w.db")
+    conn = m.open_db(os.environ["FSM_DB"], create=True); fixes = {}
+    def task(item, built=False):
+        m.register(conn, task_doc, item, "developer")
+        if built or rng.random() < .85: m.transition(conn, task_doc, item, "developer_returned", "developer", "", {"base": base, "turn": "1"}, None)
+    for k in range(rng.randint(1, 6)):
+        if rng.random() < .4: task("T%d" % k); continue
+        s = "S%d" % k; m.register(conn, slice_doc, s, "owner")
+        for _ in range(rng.randint(0, 9)):
+            state = conn.execute("SELECT state FROM state WHERE item = ?", (s,)).fetchone()[0]
+            ev = rng.choice([e for e in slice_doc["events"] if e["from"] == state] or [None])
+            if ev is None: break
+            role = "owner" if ev["owner_only"] else rng.choice(ev["roles"]); given = {"quote": "ok go"} if "owner_quote" in ev["guards"] else {}
+            try: m.transition(conn, slice_doc, s, ev["event"], role, "", given, None)
+            except m.Refused: continue
+            if ev["event"] == "judge_fail": fixes[s] = fixes.get(s, 0) + 1; task("%s-fix%d" % (s, fixes[s]), True)
+    first, second = m.cmd_progress({"path": None}), m.cmd_progress({"path": None})
+    os.makedirs(os.path.join(tmp, "docs", "plan")); open(os.path.join(tmp, "docs", "plan", "progress.md"), "w").write(first + "\n")
+    out = subprocess.run(["bash", sys.argv[2]], env=dict(os.environ, CLAUDE_PROJECT_DIR=tmp), capture_output=True, text=True).stdout
+    bad += bool(out.strip()) or first != second
+    if out.strip(): print(case, out[:300], first)
+assert bad == 0, bad
+' "$ROOT/scripts/fsm/fsm.py" "$ROOT/.claude/hooks/progress-check.sh" "$SEED"
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -85,6 +85,8 @@ ATTRS = {
 STORED_ATTRS = dict(ATTRS, code_head=HEX40, sec_head=HEX40, accepted=re.compile(r"yes"))
 IMPORT_ATTRS = {"base", "turn", "head", "code", "sec", "quote", "accepted"}
 ATTR_WRITERS = {"code": {"code-reviewer", "owner"}, "sec": {"security-reviewer", "owner"}, "quote": {"owner"}}
+COUNTED_EVENTS = {"task": ("reviewers_done",), "slice": ("fix_round", "fix_round_4")}
+COUNTS_FROM_ONE = {"slice"}
 CLEARS_VERDICTS = {"reviewers_called", "changes", "changes_turn4"}
 VERDICT_KEYS = ("code", "sec", "code_head", "sec_head")
 DROPS_QUOTE = {"plan_changed"}
@@ -311,7 +313,9 @@ GUARDS = {
     "head_is_current": lambda c: c["given"].get("head") is not None and c["given"]["head"] == c["repo"].head(),
     "head_changes_allowed": lambda c: c["given"].get("head") is not None
         and only_allowed_changes(c["repo"].changes_since(c["given"]["head"])),
+    "turn_is_3": lambda c: c["turn"] == 3,
     "turn_is_4": lambda c: c["turn"] == 4,
+    "turn_at_most_2": lambda c: c["turn"] <= 2,
     "turn_at_most_3": lambda c: c["turn"] <= 3,
     "turn_at_most_4_or_owner_quote": lambda c: c["turn"] <= 3 or (c["turn"] == 4 and _owner_quote(c)),
     "owner_quote": _owner_quote,
@@ -326,7 +330,7 @@ GUARDS = {
 GUARD_INPUTS = {
     "base_is_40_hex": {"base"}, "head_is_40_hex": {"head"}, "head_unchanged": {"head"},
     "head_is_current": {"head"}, "head_changes_allowed": {"head"},
-    "turn_is_4": {"turn"}, "turn_at_most_3": {"turn"}, "turn_at_most_4_or_owner_quote": {"turn", "quote"},
+    "turn_is_3": {"turn"}, "turn_is_4": {"turn"}, "turn_at_most_2": {"turn"}, "turn_at_most_3": {"turn"}, "turn_at_most_4_or_owner_quote": {"turn", "quote"},
     "owner_quote": {"quote"}, "plan_hash_is_40_hex": {"plan_hash"}, "plan_hash_differs": {"plan_hash"}, "both_verdicts_recorded": set(), "code_verdict_given": {"code"}, "sec_verdict_given": {"sec"}, "code_pass": set(), "sec_pass": set(),
 }
 assert set(GUARDS) == set(GUARD_INPUTS)
@@ -496,6 +500,13 @@ def _reviews_before_import(conn, machine, item):
     return max(0, turn - (row[0] in IN_REVIEW_STATES))
 
 
+def _event_count(conn, machine, item, events):
+    """How many times the item has fired any of these events: the review turns of a task, the fix rounds of a slice."""
+    marks = ", ".join("?" * len(events))
+    return conn.execute("SELECT COUNT(*) FROM history WHERE machine = ? AND item = ? AND event IN (%s)" % marks,
+                        (machine, item) + tuple(events)).fetchone()[0]
+
+
 def transition(conn, doc, item, event, role, note, given, repo):
     """Check and apply one move inside one transaction; any refusal rolls back."""
     def work():
@@ -511,9 +522,9 @@ def transition(conn, doc, item, event, role, note, given, repo):
             raise Refused("event %r is not allowed from state %r" % (event, current))
         if role not in ev["roles"]:
             raise Refused("role %r may not fire %r" % (role, event))
-        reviews = conn.execute("SELECT COUNT(*) FROM history WHERE machine = ? AND item = ? AND event = 'reviewers_done'",
-                               (doc["machine"], item)).fetchone()[0]
-        turn = _reviews_before_import(conn, doc["machine"], item) + reviews + (1 if current == doc["initial"] else 0)
+        counted = _event_count(conn, doc["machine"], item, COUNTED_EVENTS.get(doc["machine"], ()))
+        first = current == doc["initial"] or doc["machine"] in COUNTS_FROM_ONE
+        turn = _reviews_before_import(conn, doc["machine"], item) + counted + first
         _check_given(ev, role, given, turn)
         if event in CLEARS_VERDICTS:
             stored = {k: v for k, v in stored.items() if k not in VERDICT_KEYS}
@@ -824,6 +835,8 @@ def cmd_rebuild(req):
 TURN_EVENTS = {"developer_returned", "developer_returned_turn4"}
 IN_REVIEW_STATES = {"built", "reviewing"}
 CELL_ESCAPES = (("&", "&amp;"), ("|", "&#124;"), ("`", "&#96;"), ('"', "&quot;"), (":", "&#58;"))
+SLICE_MACHINE = "slice"
+SLICE_ROW_STATES = {"judged-fail", "accepted"}
 PROGRESS_HEAD = "# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n"
 
 
@@ -836,12 +849,17 @@ def cell_text(text):
 
 
 def summarize(rows, machine):
-    """Per item, in order of registration: its turn (developer returns), whether the owner accepted, its last note."""
+    """Per item, in order of registration: its turn (developer returns), whether the owner accepted, its last note,
+    the history position of its first row and of the first move into a state that has a slice row, and the time of
+    its last row."""
     items = {}
     for row in rows:
         if row["machine"] != machine:
             continue
-        info = items.setdefault(row["item"], {"turn": 0, "accepted": False, "note": ""})
+        info = items.setdefault(row["item"], {"turn": 0, "accepted": False, "note": "", "first": row["seq"], "shown": None})
+        info["ts"] = row["ts"]
+        if row["to_state"] in SLICE_ROW_STATES and info["shown"] is None:
+            info["shown"] = row["seq"]
         if row["event"] in IMPORT_EVENTS:
             attrs = json.loads(row["attrs"])
             info["turn"], info["accepted"] = int(attrs["turn"]), attrs.get("accepted") == "yes"
@@ -869,15 +887,32 @@ def _read_summary(machine):
     return states, summarize(rows, machine)
 
 
+def _task_line(item, info, state, attrs):
+    return "| %s | %s | %d | %s |\n" % (item, state, info["turn"], progress_cell(attrs, info)) if "base" in attrs else None
+
+
+def _slice_line(item, info, state, attrs):
+    """The three-cell row the hooks read: the date of the last move, and the owner quote of an acceptance."""
+    if state not in SLICE_ROW_STATES:
+        return None
+    day = "%s/%s/%s" % (info["ts"][8:10], info["ts"][5:7], info["ts"][:4])
+    cell = ", ".join([day] + (['msg: "%s"' % cell_text(attrs["quote"])] if "quote" in attrs else []))
+    return "| slice %s | %s | %s |\n" % (item, state, cell)
+
+
 def cmd_progress(req):
-    """Rows the Stop hooks parse; a task with no base yet has no row, because the hooks refuse a row without one."""
-    states, items = _read_summary(PROGRESS_MACHINE)
-    lines = []
-    for item, info in items.items():
-        state, blob, _ = states[(PROGRESS_MACHINE, item)]
-        attrs = json.loads(blob)
-        if "base" in attrs:
-            lines.append("| %s | %s | %d | %s |\n" % (item, state, info["turn"], progress_cell(attrs, info)))
+    """Rows the Stop hooks parse, task and slice rows merged in history order: a task at its registration, a slice
+    at its first move into a judged-fail or accepted state. A task with no base yet has no row, because the hooks
+    refuse a row without one."""
+    rows, states = _checked_history()
+    entries = []
+    for machine, make, position in ((PROGRESS_MACHINE, _task_line, "first"), (SLICE_MACHINE, _slice_line, "shown")):
+        for item, info in summarize(rows, machine).items():
+            state, blob, _ = states[(machine, item)]
+            line = make(item, info, state, json.loads(blob))
+            if line:
+                entries.append((info[position], line))
+    lines = [line for _, line in sorted(entries)]
     text = PROGRESS_HEAD + "".join(lines)
     if req.get("path"):
         _write_atomic(req["path"], text)
