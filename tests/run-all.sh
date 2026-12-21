@@ -7,6 +7,7 @@ tests=(install install_parity template hooks ci security_checks rag_install capa
   fsm)
 failed=()
 for t in "${tests[@]}"; do
+  if [ "$t" = fsm ] && [ "${ARMATURE_SKIP_FSM:-}" = 1 ]; then echo "skip $t: ARMATURE_SKIP_FSM=1"; continue; fi
   if out=$(bash "tests/${t}_test.sh" 2>&1); then echo "ok   $t: $(tail -1 <<<"$out")"
   else echo "FAIL $t"; tail -20 <<<"$out"; failed+=("$t"); fi
 done
