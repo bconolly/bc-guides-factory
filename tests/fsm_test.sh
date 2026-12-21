@@ -890,6 +890,27 @@ check "a rebuild from the export generates the same bytes again" bash -c '"$1" e
 imp_rows "| M1 | done | 1 | base: $B, code: PASS, sec: PASS, msg: \"a\", closed: none, msg: \"b\" |"
 check "a done row with a quote on each side of closed: imports, as the hook accepts it, and keeps the list" bash -c 'grep -q "^imported 1" "$1" && "$2" progress | grep -q "note: msg&#58; &quot;b&quot;, closed: none, msg: \"a\" |$"' _ "$W/out" "$FSM"
 check "the progress hook accepts the same two-quote row" bash -c 'cp "$1" "$2/docs/plan/progress.md"; rm -f "$2/docs/plan/.progress-seen"; [ -z "$(hook progress-check)" ]' _ "$W/p.md" "$PROJ"
+imp_rows "| M2 | done | 3 | base: $B, code: PASS, sec: PASS, closed: none, msg: \"a\", msg: \"z, closed: sec-1@3a, msg: y\" |"; "$FSM" progress >"$W/m2.md"
+check "a closed: list inside a later owner quote is never read as the row's list" bash -c 'grep -q "^| M2 | done | 3 | .*, closed: none, msg: \"a\" |$" "$1" && ! grep -q "closed: sec-1@3a" "$1"' _ "$W/m2.md"
+imp_rows "| M3 | done | 3 | base: $B, code: PASS, sec: PASS, closed: none, msg: \"b, closed: x\" |"
+check "a closed: list followed by a quote that holds closed: text is imported, as the hook accepts it" bash -c 'grep -q "^imported 1" "$1" && "$2" progress | grep -q "closed: none, msg: "' _ "$W/out" "$FSM"
+gen_quoted() { python3 -I -B -c '
+import random, sys
+rng = random.Random(int(sys.argv[1])); h = lambda: "".join(rng.choice("0123456789abcdef") for _ in range(40))
+decoy = lambda: "msg: \"%s closed: %s, %s\"" % (rng.choice(["x,", "", "y"]), rng.choice(["sec-1@3a", "none", "junk"]), rng.choice(["z", "msg: q", "closed: none"]))
+for k in range(rng.randint(1, 10)):
+    real = ", ".join("%s-%d@%d%s" % (rng.choice(["code", "sec"]), n + 1, rng.randint(1, 2), rng.choice("fdw")) for n in range(rng.randint(1, 4)))
+    parts = ["base: " + h(), "code: PASS", "sec: PASS"] + [decoy() for _ in range(rng.randint(0, 2))] + ["closed: " + real] + [decoy() for _ in range(rng.randint(0, 2))]
+    print("| Q%d | done | 3 | %s |" % (k, ", ".join(parts)))
+    print("Q%d %s" % (k, real), file=sys.stderr)
+' "$1"; }
+prop_bad=0
+for i in $(seq 25); do
+  rows=$(gen_quoted $SEED$i 2>"$W/want"); imp_rows "$rows" || { prop_bad=$((prop_bad+1)); echo "import failed, seed $SEED$i"; continue; }
+  "$FSM" progress | grep '^| Q' | sed 's/^| \(Q[0-9]*\) .*closed: \([^|]*\) |$/\1 \2/; s/, msg: "[^"]*"$//' >"$W/got"
+  cmp -s "$W/want" "$W/got" || { prop_bad=$((prop_bad+1)); echo "closed misread, seed $SEED$i"; }
+done
+check "property (25 cases, seed $SEED): with decoy closed: text in owner quotes on both sides, import stores exactly the list the hook reads" [ "$prop_bad" = 0 ]
 check "a missing hook, or a hook with no token line, makes the closed pattern accept nothing" python3 -I -B -c '
 import importlib.util, os, sys, tempfile
 spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)

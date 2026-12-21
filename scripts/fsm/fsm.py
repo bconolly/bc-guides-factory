@@ -1071,20 +1071,21 @@ def split_cell(cell):
 
 
 def take_closed(cell, item):
-    """Cut the last `closed:` list out of a done row's cell, read as the hook reads it (at the start or after a
-    comma, up to the end or the owner quote), and return the cell without it and the list. A list the form
-    refuses is refused here, because the hook would block the row; the turn is left to the hook."""
-    found = list(CLOSED_AT.finditer(cell))
+    """Cut the last `closed:` list out of a done row's cell, read as the hook reads it: every owner quote is
+    masked first (same length, so offsets carry over), then the last `closed:` at the start or after a comma runs
+    up to the next `, msg:` or the end. Text inside a quote is never read as the list. A list the form refuses is
+    refused here, because the hook would block the row; the turn is left to the hook."""
+    masked = OWNER_QUOTE.sub(lambda m: "msg:" + "_" * (m.end() - m.start() - 4), cell)
+    found = list(CLOSED_AT.finditer(masked))
     if not found:
         return cell, None
     last = found[-1]
-    tail = cell[last.end():]
-    cut = tail.find(", msg:")
-    value, rest = (tail, "") if cut < 0 else (tail[:cut], tail[cut:])
-    value = value.rstrip(", \t")
+    cut = masked.find(", msg:", last.end())
+    end = len(cell) if cut < 0 else cut
+    value = cell[last.end():end].rstrip(", \t")
     if not CLOSED.fullmatch(value):
         raise Refused("the closed: list of %s must be none or ids like code-1@2f" % item)
-    return cell[:last.start()] + rest, value
+    return cell[:last.start()] + cell[end:], value
 
 
 def parse_cell(cell, item, state):
@@ -1093,14 +1094,14 @@ def parse_cell(cell, item, state):
     note. The hooks look for these words anywhere in a cell, so any part that names an owner acceptance counts as
     one, as it does for them."""
     attrs, notes = {}, []
-    quote = OWNER_QUOTE.search(cell)
-    if quote:
-        attrs["quote"] = check_note(quote.group(1), "owner quote")
-        cell = cell[:quote.start()] + cell[quote.end():]
     if state == "done":
         cell, closed = take_closed(cell, item)
         if closed is not None:
             attrs["closed"] = closed
+    quote = OWNER_QUOTE.search(cell)
+    if quote:
+        attrs["quote"] = check_note(quote.group(1), "owner quote")
+        cell = cell[:quote.start()] + cell[quote.end():]
     for part in (p.strip() for p in cell.split(", ")):
         if "owner accepted" in part:
             attrs["accepted"] = "yes"
