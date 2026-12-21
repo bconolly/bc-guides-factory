@@ -14,11 +14,14 @@
 # The owner accepted check takes any msg: " quote in the cell. This cannot prove the owner said anything.
 # plan-gate.sh protects the sidecar from Write and Edit. Bash can still change it, and this hook does not see
 # edits made through Bash.
-# Needs no jq. Ids are reduced to [A-Za-z0-9._-] before they go into the JSON. Nothing else from the file is printed.
+# Needs no jq. Ids are reduced to [A-Za-z0-9._-] before they go into the JSON. Nothing else from the file is printed. In engine mode (fsm-mode.sh) it first blocks unless fsm.sh check passes.
 
 root="${CLAUDE_PROJECT_DIR:-}"
 progress="$root/docs/plan/progress.md"
-[ -n "$root" ] && [ -f "$progress" ] || exit 0
+[ -n "$root" ] || exit 0
+. "${BASH_SOURCE[0]%/*}/fsm-mode.sh" 2>/dev/null || { printf '{"decision":"block","reason":"fsm-mode.sh is missing next to progress-check.sh. Tell the owner and stop."}\n'; exit 0; }
+fsm_stop_gate
+[ -f "$progress" ] || exit 0
 
 seen="$root/docs/plan/.progress-seen"
 seenin=""; tmp=""

@@ -820,4 +820,64 @@ echo "ITEM property: $prop_cases cases, $prop_bad wrong ${prop_first}"
 check "ITEM property: a code edit is allowed exactly when the id is valid, the marker is fresh and carries the id, and the shared files are unchanged ($prop_cases cases)" test "$prop_bad" -eq 0
 rm -rf "$IR" "$NOGIT" "$WITHGIT"
 
+EM=$(mktemp -d); EDB="$EM/db/fsm.db"; EP="$EM/proj"; EBAD=$(printf 'c%.0s' {1..40})
+trap 'rm -rf "$P" "$F" "$R" "$G" "$EM"' EXIT
+efsm() { FSM_DB="$EDB" bash "$EP/scripts/fsm/fsm.sh" "$@"; }
+ehook() { printf '{"hook_event_name":"Stop"}' | FSM_DB="${EDBOVR:-$EDB}" PATH="${EPATH:-$PATH}" CLAUDE_PROJECT_DIR="$EP" bash "$H/$1"; }
+eblocked() { out=$(ehook "$1"); [ $? -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision')" = block ]; }
+esilent() { out=$(ehook "$1"); [ $? -eq 0 ] && [ -z "$out" ]; }
+both_block() { eblocked review-check.sh && eblocked progress-check.sh; }
+engine_project() {
+  rm -rf "$EP" "$EM/db"; git init -q "$EP"; mkdir -p "$EP/scripts" "$EP/docs/plan" "$EP/.claude/hooks"
+  cp -r "$ROOT/scripts/fsm" "$EP/scripts/fsm"; cp "$ROOT/scripts/secret-patterns.txt" "$EP/scripts/"; cp -r "$ROOT/docs/machines" "$EP/docs/machines"
+  cp "$H/progress-check.sh" "$H/fsm-mode.sh" "$EP/.claude/hooks/"; rm -rf "$EP/scripts/fsm/__pycache__"
+  efsm init >/dev/null; efsm add task E1 >/dev/null; efsm add task E2 >/dev/null; efsm add task E3 >/dev/null
+  efsm transition task E1 developer_returned --role developer --attr base=$EBAD --attr turn=1 >/dev/null
+  efsm transition task E3 developer_returned --role developer --attr base=$EBAD --attr turn=1 >/dev/null
+}
+snapshot() { rm -rf "$EM/snap"; cp -a "$EP" "$EM/snap"; }
+restore() { rm -rf "$EP"; cp -a "$EM/snap" "$EP"; }
+FNS="$(declare -f ehook eblocked esilent both_block efsm); H='$H'; EDB='$EDB'; EP='$EP'"
+engine_project; snapshot
+check "engine mode, healthy: progress-check passes the rows the engine generated" esilent progress-check.sh
+check "engine mode, healthy: review-check lists exactly the engine's built items" sh -c "$FNS; ehook review-check.sh | jq -r .reason | grep -q 'not reviewed: E1,E3\.'"
+check "engine mode: a hand-added built row is never listed, the drift blocks instead" sh -c "$FNS; printf '| E2 | built | 1 | base: $EBAD |\n' >> '$EP/docs/plan/progress.md'; ehook review-check.sh | jq -r .reason | grep -q 'differs' && ! ehook review-check.sh | jq -r .reason | grep -q 'E2'"
+restore
+check "engine mode: a hand edit that makes progress.md drift blocks both hooks" sh -c "$FNS; printf '| E2 | done | 1 | base: $EBAD |\n' >> '$EP/docs/plan/progress.md'; both_block"
+restore
+check "engine mode: a failed verify (edited export) blocks both hooks" sh -c "$FNS; sed -i 's/E1/EX/' '$EP/docs/plan/fsm-history.jsonl'; both_block"
+restore
+check "engine mode: a missing export blocks both hooks" sh -c "$FNS; rm '$EP/docs/plan/fsm-history.jsonl'; both_block"
+restore
+check "engine mode: a missing database blocks both hooks" sh -c "$FNS; EDBOVR='$EM/none/fsm.db'; both_block"
+printf 'not a database, just text\n' > "$EM/corrupt.db"
+check "engine mode: a corrupt database blocks both hooks" sh -c "$FNS; EDBOVR='$EM/corrupt.db'; both_block"
+check "engine mode: a missing fsm.sh blocks both hooks" sh -c "$FNS; rm '$EP/scripts/fsm/fsm.sh'; both_block"
+restore
+check "engine mode: a symlinked fsm.sh blocks both hooks" sh -c "$FNS; mv '$EP/scripts/fsm/fsm.sh' '$EM/real.sh'; ln -s '$EM/real.sh' '$EP/scripts/fsm/fsm.sh'; both_block"
+restore
+NOPY="$EM/nopy"; mkdir -p "$NOPY"; for t in bash cat head tr sed awk paste timeout git jq dirname printf; do p=$(command -v "$t") && ln -s "$p" "$NOPY/$t"; done
+check "engine mode: no python3 blocks both hooks" sh -c "$FNS; EPATH='$NOPY'; ! PATH='$NOPY' command -v python3 >/dev/null && both_block"
+efsm add slice S9 >/dev/null; efsm transition slice S9 judge_fail --role judge >/dev/null 2>&1
+check "engine mode: a view pending refusal from check blocks both hooks and names it (S2-T8-sec-5)" sh -c "$FNS; efsm check 2>&1 | grep -q 'view pending' && both_block && ehook review-check.sh | jq -r .reason | grep -q 'view pending'"
+restore
+check "signal: only docs/machines/task.json present, engine missing, blocks both hooks" sh -c "$FNS; rm -rf '$EP/scripts' '$EP/docs/plan/fsm-history.jsonl'; both_block"
+restore
+check "signal: only docs/plan/fsm-history.jsonl present, engine missing, blocks both hooks" sh -c "$FNS; rm -rf '$EP/scripts' '$EP/docs/machines'; both_block"
+restore
+check "signal: a dangling symlink at task.json still switches engine mode on" sh -c "$FNS; rm -rf '$EP/scripts' '$EP/docs/machines' '$EP/docs/plan/fsm-history.jsonl'; mkdir '$EP/docs/machines'; ln -s '$EM/gone' '$EP/docs/machines/task.json'; both_block"
+restore
+check "no signal files and no engine: both hooks stay silent as before" sh -c "$FNS; rm -rf '$EP/scripts' '$EP/docs/machines' '$EP/docs/plan'; mkdir -p '$EP/docs/plan'; esilent review-check.sh && esilent progress-check.sh"
+restore
+check "a missing fsm-mode.sh next to a hook blocks instead of passing" sh -c "mkdir '$EM/lone'; cp '$H/review-check.sh' '$H/progress-check.sh' '$EM/lone/'; for h in review-check.sh progress-check.sh; do printf '{}' | CLAUDE_PROJECT_DIR='$EP' bash '$EM/lone/'\$h | jq -e '.decision == \"block\"' >/dev/null || exit 1; done"
+ESEED=${HOOKS_SEED:-$RANDOM$RANDOM}; RANDOM=$ESEED; ebad=0; ecases=200; pool=('"' '\' "'" $'\n' $'\t' ' ' 'a' 'Z' '7' '{' '}' '$' '`' '%' 'é' '-' '_' ':')
+tok=$(head -c 60 /dev/zero | tr '\0' 'x')
+for ((i=0; i<ecases; i++)); do
+  s=""; n=$((RANDOM%60)); for ((j=0; j<n; j++)); do s+="${pool[RANDOM%${#pool[@]}]}"; done
+  out=$(root=/x; . "$H/fsm-mode.sh"; fsm_block "$s ghp_$tok") || ebad=$((ebad+1))
+  printf '%s' "$out" | jq -e '.decision == "block" and (.reason | test("xxxxxxxxxxxxxxxxxxxxxxxx") | not)' >/dev/null || ebad=$((ebad+1))
+done
+check "property (seed $ESEED, $ecases cases): the block output is valid JSON for any engine text, and a long token-like run never appears" test "$ebad" -eq 0
+echo "engine timing (one check call):"; ( time FSM_DB="$EDB" bash "$EP/scripts/fsm/fsm.sh" check >/dev/null 2>&1 ) 2>&1 | grep real
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
