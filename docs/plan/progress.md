@@ -100,4 +100,4 @@
 | S13-T2 | done | 1 | base: ea4f31038aef5269cca251760eec02ae30b781f2, head: c5f06b39b10c5535404ea31e7ea0afe1fed690e2, code: PASS, sec: CHANGES, owner accepted sec-1, sec-2, 20/12/2026, msg: "Accept SR-1 and SR-2", deferred: 11, closed: code-1@1d, code-2@1d, code-3@1d, code-4@1d, sec-1@1a, sec-2@1a, sec-3@1d, sec-4@1d, sec-5@1d, sec-6@1d, sec-7@1d, sec-8@1d, sec-9@1d |
 | S14-T4 | done | 1 | base: ea4f31038aef5269cca251760eec02ae30b781f2, head: 745161222398a0da9d6d58bc916a342f55dacbb8, code: PASS, sec: PASS, deferred: 5, closed: code-1@1d, code-2@1d, sec-1@1d, sec-2@1d, sec-3@1d |
 | S13-T3 | done | 1 | base: 228e03725fcf89cf0a1b017c6a843e5e21410b8b, head: 7f0b153b0dd6abb0e2af7b619c8e0fe8c0b95da3, code: PASS, sec: PASS, deferred: 4, closed: code-1@1d, sec-1@1d, sec-2@1d, sec-3@1d |
-| S14-T5 | reviewing | 2 | base: bb2362c8bac7f2cd3d324f8263d279f1c3826a5c |
+| S14-T5 | building | 2 | base: bb2362c8bac7f2cd3d324f8263d279f1c3826a5c, head: a47e71f0e1c2df77fe92359d7fc0a175b4f8afeb, code: CHANGES, sec: PASS |
