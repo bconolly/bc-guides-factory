@@ -998,7 +998,7 @@ function Find-Secret($list) {
 function Test-Upgraded([string]$p) { ($Upgrade -and $p.StartsWith("$baseRel/", $ord)) -or $upg.Contains($p) }
 $msgHead = 'Add BC Guides harness'; $noun = 'new'
 if ($Upgrade) { $msgHead = 'Upgrade BC Guides harness'; $noun = 'changed' }
-$lockRe = '(^|/)(Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json|bun\.lock|bun\.lockb)$'
+$lockRe = '(^|/)(Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json|bun\.lock|bun\.lockb|fsm-history\.jsonl)$'
 function Test-InHead([string]$p) { Invoke-Git @('cat-file', '-e', "HEAD:./$p") | Out-Null; $script:gitExit -eq 0 }
 function Get-Weight([string]$p) {
   # CI excludes the skill by its path from the repo top, so only when the target is the repo root.
