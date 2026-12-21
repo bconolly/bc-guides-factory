@@ -443,12 +443,13 @@ git reset -q --hard "$BASE"
 RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"; printf '#!/usr/bin/env bash\nexit 0\n' > "$RA/scripts/comment-ratchet.sh"
 suites=$(sed -n '/^tests=(/,/)/p' "$ROOT/tests/run-all.sh" | tr -d '()' | sed 's/^tests=//' | tr -s ' \n' '\n' | grep .)
 for t in $suites; do printf '#!/usr/bin/env bash\necho "%s" >> "$(dirname "$0")/ran.log"\necho stub\n' "$t" > "$RA/tests/${t}_test.sh"; done
-ra_ran() { rm -f "$RA/tests/ran.log"; env "$@" bash "$RA/tests/run-all.sh" > "$RA/out.txt" 2>&1; sort "$RA/tests/ran.log"; }
+ra_ran() { rm -f "$RA/tests/ran.log"; env -u ARMATURE_SKIP_FSM "$@" bash "$RA/tests/run-all.sh" > "$RA/out.txt" 2>&1; sort "$RA/tests/ran.log"; }
 check "run-all.sh lists the fsm suite" bash -c "printf '%s\n' $(printf '%q ' $suites) | grep -qx fsm"
 check "run-all.sh without ARMATURE_SKIP_FSM runs every suite" test "$(ra_ran X=1)" = "$(printf '%s\n' $suites | sort)"
 check "run-all.sh with ARMATURE_SKIP_FSM=1 runs every suite but fsm" test "$(ra_ran ARMATURE_SKIP_FSM=1)" = "$(printf '%s\n' $suites | grep -vx fsm | sort)"
 check "run-all.sh says it skipped fsm" grep -qE 'skip.*fsm' "$RA/out.txt"
 check "run-all.sh with ARMATURE_SKIP_FSM=0 skips nothing" test "$(ra_ran ARMATURE_SKIP_FSM=0)" = "$(printf '%s\n' $suites | sort)"
+check "run-all.sh exits 0 with ARMATURE_SKIP_FSM=1 when every other suite passes" env ARMATURE_SKIP_FSM=1 bash "$RA/tests/run-all.sh"
 check "run-all.sh still fails when another suite fails with fsm skipped" bash -c "printf '#!/usr/bin/env bash\nexit 1\n' > '$RA/tests/ci_test.sh'; ! ARMATURE_SKIP_FSM=1 bash '$RA/tests/run-all.sh' >/dev/null 2>&1"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
