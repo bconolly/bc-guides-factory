@@ -1078,10 +1078,13 @@ def take_closed(cell, item):
     if not found:
         return cell, None
     last = found[-1]
-    value = cell[last.end():].rstrip(", \t")
+    tail = cell[last.end():]
+    cut = tail.find(", msg:")
+    value, rest = (tail, "") if cut < 0 else (tail[:cut], tail[cut:])
+    value = value.rstrip(", \t")
     if not CLOSED.fullmatch(value):
         raise Refused("the closed: list of %s must be none or ids like code-1@2f" % item)
-    return cell[:last.start()], value
+    return cell[:last.start()] + rest, value
 
 
 def parse_cell(cell, item, state):

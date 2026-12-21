@@ -887,6 +887,18 @@ imp_rows "| K1 | done | 2 | base: $B, head: $B2, code: PASS, sec: PASS, cause: T
 | K3 | done | 3 | base: $B, code: PASS, sec: PASS, note, closed: sec-1@3a |"; "$FSM" progress >"$W/k.md"
 check "import then generate keeps closed: and cause: as written and puts them last, before any owner quote" bash -c 'grep -qx "| K1 | done | 2 | base: $1, head: $2, code: PASS, sec: PASS, cause: T1.10, closed: code-1@2f, sec-1@1d |" "$3" && grep -qx "| K2 | done | 2 | base: $1, code: PASS, sec: CHANGES, owner accepted, note: owner accepted sec-1, deferred&#58; 1, closed: none, msg: \"Accept, rows open\" |" "$3" && grep -qx "| K3 | done | 3 | base: $1, code: PASS, sec: PASS, note: note, closed: sec-1@3a |" "$3"' _ "$B" "$B2" "$W/k.md"
 check "a rebuild from the export generates the same bytes again" bash -c '"$1" export --out "$2/k.jsonl" >/dev/null && rm "$FSM_DB" && "$1" rebuild --in "$2/k.jsonl" >/dev/null && [ "$("$1" progress)" = "$(cat "$2/k.md")" ]' _ "$FSM" "$W"
+imp_rows "| M1 | done | 1 | base: $B, code: PASS, sec: PASS, msg: \"a\", closed: none, msg: \"b\" |"
+check "a done row with a quote on each side of closed: imports, as the hook accepts it, and keeps the list" bash -c 'grep -q "^imported 1" "$1" && "$2" progress | grep -q "note: msg&#58; &quot;b&quot;, closed: none, msg: \"a\" |$"' _ "$W/out" "$FSM"
+check "the progress hook accepts the same two-quote row" bash -c 'cp "$1" "$2/docs/plan/progress.md"; rm -f "$2/docs/plan/.progress-seen"; [ -z "$(hook progress-check)" ]' _ "$W/p.md" "$PROJ"
+check "a missing hook, or a hook with no token line, makes the closed pattern accept nothing" python3 -I -B -c '
+import importlib.util, os, sys, tempfile
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+tmp = tempfile.mkdtemp(); bare = os.path.join(tmp, "bare.sh"); open(bare, "w").write("exit 0\n")
+for hook in (os.path.join(tmp, "none.sh"), bare):
+    m.PROGRESS_HOOK = hook; p = m._closed_pattern()
+    assert not any(p.fullmatch(v) for v in ("none", "code-1@1f", "", "x")), hook
+m.PROGRESS_HOOK = os.path.join(sys.argv[2], ".claude", "hooks", "progress-check.sh")
+assert m._closed_pattern().fullmatch("code-1@1f, sec-2@3a") and not m._closed_pattern().fullmatch("junk")' "$ROOT/scripts/fsm/fsm.py" "$ROOT"
 imp_rows "| E3 | building | 1 | base: $B, note, closed: whatever |"
 check "closed: on a row that is not done stays an escaped note, as before" bash -c '"$1" progress | grep -q "^| E3 | building | 1 | base: $2, note: note, closed&#58; whatever |$"' _ "$FSM" "$B"
 gen_closed() { python3 -I -B -c '
