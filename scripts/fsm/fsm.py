@@ -40,8 +40,10 @@ import os
 import re
 import sqlite3
 import stat
+import shutil
 import subprocess
 import sys
+import tempfile
 from urllib.parse import quote
 from datetime import datetime, timezone
 
@@ -903,6 +905,38 @@ def _slice_line(item, info, state, attrs):
     return "| slice %s | %s | %s |\n" % (item, state, cell)
 
 
+PROGRESS_HOOK = os.path.join(ROOT, ".claude", "hooks", "progress-check.sh")
+HOOK_TIMEOUT = 30
+HOOK_PROBLEMS = re.compile(r"structure problems: ([\x20-\x7e]{1,300})\. Fix the rows")
+
+
+def check_with_hook(text, hook=None):
+    """Refuse `text` when the live progress hook would block it, so the hook is the only copy of its rules. The
+    hook runs as an argv list in a private temp project that is always removed, with only PATH and its project
+    directory in its environment. A missing or broken hook refuses; it never lets the text through."""
+    hook = hook or PROGRESS_HOOK
+    if not os.path.isfile(hook):
+        raise Refused("the progress hook is missing, so the progress rows cannot be checked")
+    project = tempfile.mkdtemp(prefix="fsm-hook-")
+    try:
+        os.makedirs(os.path.join(project, "docs", "plan"), mode=0o700)
+        with open(os.path.join(project, "docs", "plan", "progress.md"), "w", encoding="utf-8") as f:
+            f.write(text)
+        done = subprocess.run(["bash", hook], capture_output=True, text=True, timeout=HOOK_TIMEOUT, cwd=project,
+                              stdin=subprocess.DEVNULL,
+                              env={"PATH": os.environ.get("PATH", ""), "CLAUDE_PROJECT_DIR": project})
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        raise Refused("the progress hook could not be run, so the progress rows cannot be checked") from None
+    finally:
+        shutil.rmtree(project, ignore_errors=True)
+    out = done.stdout.strip()
+    if done.returncode == 0 and not out:
+        return
+    problems = HOOK_PROBLEMS.search(out) if done.returncode == 0 and '"decision":"block"' in out else None
+    raise Refused("the progress hook would block these rows: %s" % (problems.group(1) if problems else
+                  "it did not give a clean answer"))
+
+
 def cmd_progress(req):
     """Rows the Stop hooks parse, task and slice rows merged in history order: a task at its registration, a slice
     at its first move into a judged-fail or accepted state. A task with no base yet has no row, because the hooks
@@ -917,6 +951,7 @@ def cmd_progress(req):
                 entries.append((info[position], line))
     lines = [line for _, line in sorted(entries)]
     text = PROGRESS_HEAD + "".join(lines)
+    check_with_hook(text)
     if req.get("path"):
         _write_atomic(req["path"], text)
         return "wrote %d rows to %s" % (len(lines), req["path"])
@@ -995,14 +1030,6 @@ def parse_cell(cell):
     return attrs, ", ".join(notes)
 
 
-def _check_hook_rules(item, state, turn, attrs):
-    """Rows the Stop hooks would block are refused here, so the generated file never is."""
-    proof = (attrs.get("code") == attrs.get("sec") == "PASS") or ("accepted" in attrs and "quote" in attrs)
-    if (state == "done" and not proof) or (int(turn) == 4 and "quote" not in attrs):
-        raise Refused("row %s would be blocked by the progress hook: a done row needs both PASS or an owner "
-                      "acceptance with a quote, and turn 4 needs an owner quote" % item)
-
-
 def parse_progress(text, states):
     """Rows of the old progress file as dicts, and how many slice rows were left out; anything that does not parse
     is refused, never skipped. Slice rows have a three-cell form with no id, turn or base, which the engine has no
@@ -1032,7 +1059,6 @@ def parse_progress(text, states):
         attrs, note = parse_cell(cell)
         if "base" not in attrs:
             raise Refused("row %s has no base, which the hooks require" % item)
-        _check_hook_rules(item, state, turn, attrs)
         seen.add(item)
         rows.append({"item": item, "state": state, "attrs": dict(attrs, turn=turn), "chunks": split_cell(note)})
     return rows, slices
@@ -1054,7 +1080,9 @@ def import_progress(conn, doc, rows):
 
 def cmd_import_progress(req):
     doc = load_table(PROGRESS_MACHINE)
-    rows, slices = parse_progress(read_text_file(req.get("path") or PROGRESS_DEFAULT, "progress"), doc["states"])
+    text = read_text_file(req.get("path") or PROGRESS_DEFAULT, "progress")
+    rows, slices = parse_progress(text, doc["states"])
+    check_with_hook(text)
     conn = open_db(db_path())
     try:
         import_progress(conn, doc, rows)

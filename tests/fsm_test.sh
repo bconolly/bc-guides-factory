@@ -100,7 +100,7 @@ echo "property seed: $SEED (replay with FSM_SEED=$SEED)"
 check "property ($cases cases, seed $SEED): the shipped table lints clean and every single mutation fails" [ "$bad" = 0 ]
 
 
-engine_copy() { mkdir -p "$1/scripts" "$1/docs"; cp -r "$ROOT/scripts/fsm" "$1/scripts/fsm"; cp "$ROOT/scripts/secret-patterns.txt" "$1/scripts/"; cp -r "$ROOT/docs/machines" "$1/docs/machines"; }
+engine_copy() { mkdir -p "$1/scripts" "$1/docs"; cp -r "$ROOT/scripts/fsm" "$1/scripts/fsm"; cp "$ROOT/scripts/secret-patterns.txt" "$1/scripts/"; cp -r "$ROOT/docs/machines" "$1/docs/machines"; mkdir -p "$1/.claude/hooks"; cp "$ROOT/.claude/hooks/progress-check.sh" "$1/.claude/hooks/"; }
 export FSM_DB="$W/db/fsm.db"
 mkdir -p "$W/nogit"
 HR="$W/hrepo"
@@ -535,7 +535,7 @@ assert open(tmp).read() == "theirs" and not os.path.exists(target)' "$ROOT/scrip
 
 BR="$W/brepo"; FSM_MAIN=$FSM; FSM="$BR/scripts/fsm/fsm.sh"
 gitc() { git -C "$BR" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
-rm -rf "$BR" "$W/db"; mkdir -p "$BR/scripts" "$BR/docs/plan"; cp -r "$ROOT/scripts/fsm" "$BR/scripts/fsm"; cp "$ROOT/scripts/secret-patterns.txt" "$BR/scripts/"; cp -r "$ROOT/docs/machines" "$BR/docs/machines"; git init -q "$BR"
+rm -rf "$BR" "$W/db"; engine_copy "$BR"; mkdir -p "$BR/docs/plan"; git init -q "$BR"
 gitc commit -q --allow-empty -m "no history yet"
 "$FSM" init >/dev/null; "$FSM" add task A >/dev/null
 review_cycle A developer_returned developer; task A changes --role developer >/dev/null
@@ -832,7 +832,7 @@ gen_rows() { python3 -I -B -c '
 import random, sys
 rng = random.Random(int(sys.argv[1])); h = lambda: "".join(rng.choice("0123456789abcdef") for _ in range(40))
 quotes = ["Accept (Recommended)", "Yes, go on", "Approved", "turn 4 ok, thanks"]
-extras = ["deferred: 3", "closed: code-1@2f", "cause: T1.10", "owner approved ET-1, 12/12/2026", "see msg: x", "note, with, commas"]
+extras = ["deferred: 3", "cause: T1.10", "owner approved ET-1, 12/12/2026", "see msg: x", "note, with, commas"]
 for k in range(rng.randint(1, 12)):
     state = rng.choice(["building", "built", "reviewing", "reviewed", "done"]); turn = rng.randint(state in ("built", "reviewing"), 4)
     parts = ["base: " + h()] + (["head: " + h()] if rng.random() < .6 else [])
@@ -844,9 +844,11 @@ for k in range(rng.randint(1, 12)):
     parts += rng.sample(extras, rng.randint(0, 3))
     if quote:
         parts.insert(rng.randint(1, len(parts)), "msg: \"%s\"" % quote)
+    if state == "done" and turn >= 2 and rng.random() < .4: parts.append("closed: code-1@2f")
     print("| P%d | %s | %d | %s |" % (k, state, turn, ", ".join(parts)))
     if rng.random() < .2:
         print("| slice P%d | judged-fail | 20/12/2026 |" % k)
+        print("| P%d-fix1 | building | 1 | base: %s |" % (k, h()))
 ' "$1"; }
 prop_bad=0
 for i in $(seq 25); do
@@ -1034,6 +1036,7 @@ check "a slice row sits at its first failed judgement, before its fix tasks and 
 fresh_sl S7; sl S7 judge_fail --role judge >/dev/null; sl S7 fix_round --role developer >/dev/null; sl S7 judge_fail --role judge >/dev/null
 sl S7 fix_round --role developer >/dev/null; sl S7 judge_fail --role judge >/dev/null
 sl S7 fix_round_4 --role owner --attr quote="go round 4" >/dev/null; sl S7 judge_fail --role judge >/dev/null
+"$FSM" add task S7-fix1 >/dev/null; task S7-fix1 developer_returned --role developer --attr base=$H --attr turn=1 >/dev/null
 check "a slice that fails after round 4 shows no stale owner quote" bash -c '"$1" progress | grep "slice S7" | grep -q "^| slice S7 | judged-fail | [0-9/]* |$"' _ "$FSM"
 check "property (seed $SEED, 300 walked steps per case): slice fix rounds stay 1 to 4, round 4 and acceptance need the owner and a quote, a refused call changes nothing, and the history replays" python3 -I -B -c '
 import importlib.util, os, random, sys, tempfile
@@ -1096,6 +1099,77 @@ for case in range(20):
     bad += bool(out.strip()) or first != second
     if out.strip(): print(case, out[:300], first)
 assert bad == 0, bad
+' "$ROOT/scripts/fsm/fsm.py" "$ROOT/.claude/hooks/progress-check.sh" "$SEED"
+
+check "the engine keeps no copy of the hook's rules and builds no shell string" bash -c '! grep -q "_check_hook_rules" "$1" && ! grep -Eq "shell *= *True|os\.system|os\.popen" "$1" && grep -q "\"bash\", hook\]" "$1"' _ "$ROOT/scripts/fsm/fsm.py"
+check "check_with_hook: a missing hook refuses, a fake hook sees a 0700 project, and the temp dir is removed after a pass, a block, a crash and a missing hook" python3 -I -B -c '
+import importlib.util, os, stat, sys, tempfile
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+tmp = tempfile.mkdtemp(); os.environ["TMPDIR"] = tmp; tempfile.tempdir = None
+def fake(name, body):
+    path = os.path.join(tmp, name); open(path, "w").write(body); return path
+def refuses(hook, want):
+    try: m.check_with_hook("| T | building | 1 | x |\n", hook=hook)
+    except m.Refused as exc: assert want in str(exc), str(exc); return
+    raise AssertionError("not refused: " + hook)
+refuses(os.path.join(tmp, "none.sh"), "missing")
+probe = fake("probe.sh", "stat -c %a \"$CLAUDE_PROJECT_DIR\" > \"" + tmp + "/mode\"; cat \"$CLAUDE_PROJECT_DIR/docs/plan/progress.md\" > \"" + tmp + "/seen\"; env > \"" + tmp + "/env\"; exit 0\n")
+m.check_with_hook("| T | building | 1 | x |\n", hook=probe)
+assert open(tmp + "/mode").read().strip() == "700", open(tmp + "/mode").read()
+assert open(tmp + "/seen").read() == "| T | building | 1 | x |\n"
+assert not [l for l in open(tmp + "/env") if l.startswith(("HOME=", "FSM_", "SSH_", "GITHUB"))]
+refuses(fake("block.sh", "printf \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"docs/plan/progress.md structure problems: T needs x. Fix the rows. y\\\"}\\n\"\n"), "T needs x")
+refuses(fake("crash.sh", "exit 3\n"), "progress hook")
+refuses(fake("junk.sh", "echo not json\n"), "clean answer")
+left = [n for n in os.listdir(tmp) if n.startswith("fsm-hook-")]
+assert not left, left
+' "$ROOT/scripts/fsm/fsm.py"
+check "progress --out refuses and writes nothing when the hook blocks the rendered rows" python3 -I -B -c '
+import importlib.util, os, sys, tempfile
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+tmp = tempfile.mkdtemp(); os.environ["FSM_DB"] = os.path.join(tmp, "w.db"); m.open_db(os.environ["FSM_DB"], create=True).close()
+blocker = os.path.join(tmp, "b.sh"); open(blocker, "w").write("printf \"{\\\"decision\\\":\\\"block\\\",\\\"reason\\\":\\\"structure problems: Q. Fix the rows\\\"}\"\n")
+m.PROGRESS_HOOK = blocker; out = os.path.join(tmp, "p.md")
+try: m.cmd_progress({"path": out})
+except m.Refused as exc: assert "Q" in str(exc)
+else: raise AssertionError("not refused")
+assert not os.path.exists(out)
+m.PROGRESS_HOOK = os.path.join(tmp, "gone.sh")
+try: m.cmd_progress({"path": out})
+except m.Refused as exc: assert "missing" in str(exc)
+else: raise AssertionError("not refused")
+' "$ROOT/scripts/fsm/fsm.py"
+check "property (seed $SEED, 60 cases): the rows progress-check.sh blocks are exactly the rows import refuses, and what import accepts is generated back past the hook" python3 -I -B -c '
+import importlib.util, os, random, subprocess, sys, tempfile
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+rng = random.Random(int(sys.argv[3])); tmp = tempfile.mkdtemp(); os.environ["FSM_DB"] = os.path.join(tmp, "w.db")
+os.makedirs(os.path.join(tmp, "docs", "plan")); blocked = allowed = 0
+def hook_blocks(text):
+    open(os.path.join(tmp, "docs", "plan", "progress.md"), "w").write(text)
+    out = subprocess.run(["bash", sys.argv[2]], env=dict(os.environ, CLAUDE_PROJECT_DIR=tmp), capture_output=True, text=True).stdout
+    os.remove(os.path.join(tmp, "docs", "plan", ".progress-seen")) if os.path.exists(os.path.join(tmp, "docs", "plan", ".progress-seen")) else None
+    return bool(out.strip())
+def row(k):
+    state = rng.choice(["building", "built", "reviewing", "reviewed", "done", "done"]); turn = rng.randint(state in ("built", "reviewing"), 4)
+    parts = ["base: " + rng.choice(["a" * 40, "a" * 40, "b" * 39])]
+    parts += rng.choice([["code: PASS", "sec: PASS"], ["code: PASS", "sec: CHANGES"], []])
+    if rng.random() < .4: parts.append("owner accepted")
+    if rng.random() < .5: parts.append(rng.choice(["closed: code-1@1f", "closed: none", "closed: code-9@9f", "closed: junk"]))
+    if rng.random() < .5: parts.append("msg: \"ok go\"")
+    return "| R%d | %s | %d | %s |" % (k, state, turn, ", ".join(parts))
+for case in range(60):
+    text = m.PROGRESS_HEAD + "\n".join(row(k) for k in range(rng.randint(1, 3))) + "\n"
+    if os.path.exists(os.environ["FSM_DB"]): os.remove(os.environ["FSM_DB"])
+    m.open_db(os.environ["FSM_DB"], create=True).close()
+    src = os.path.join(tmp, "in.md"); open(src, "w").write(text)
+    try: m.cmd_import_progress({"path": src}); refused = False
+    except m.Refused as exc:
+        refused = True; assert "progress hook" in str(exc) or "no base" in str(exc), (str(exc), text)
+    assert refused == hook_blocks(text), (refused, text)
+    blocked += refused; allowed += not refused
+    if not refused:
+        assert not hook_blocks(m.cmd_progress({"path": None}) + "\n"), text
+assert blocked > 10 and allowed > 10, (blocked, allowed)
 ' "$ROOT/scripts/fsm/fsm.py" "$ROOT/.claude/hooks/progress-check.sh" "$SEED"
 
 echo "$pass passed, $fail failed"
