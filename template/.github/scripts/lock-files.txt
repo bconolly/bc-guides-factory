@@ -6,3 +6,4 @@ pnpm-lock.yaml
 npm-shrinkwrap.json
 bun.lock
 bun.lockb
+fsm-history.jsonl
