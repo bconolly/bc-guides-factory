@@ -87,12 +87,30 @@ SECRET_PATTERNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
 ENGINE_SHAPES = [re.compile(p) for p in (
     r"[A-Za-z0-9+/_=-]{32,}", r"gh[pousr]_", r"github_pat_", r"\bsk-", r"AKIA", r"xox[abprs]-",
     r"Bearer\s", r"-----BEGIN", r"https?://\S*\?")]
+PROGRESS_HOOK = os.path.join(ROOT, ".claude", "hooks", "progress-check.sh")
+
+
+def _closed_pattern():
+    """The `closed:` list form, read from the progress hook so the hook stays the one place that defines the id
+    token. A hook that is missing or has no token line gives a pattern that matches nothing, so no list is
+    accepted without it."""
+    try:
+        with open(PROGRESS_HOOK, encoding="utf-8") as f:
+            token = re.search(r'tok = "([^"]+)"', f.read()).group(1)
+        return re.compile("none|%s(?:, %s)*" % (token, token))
+    except (OSError, UnicodeError, AttributeError, re.error):
+        return re.compile(r"(?!)")
+
+
+CLOSED = _closed_pattern()
 ATTRS = {
     "base": HEX40, "head": HEX40, "code": re.compile(r"PASS|CHANGES"),
     "sec": re.compile(r"PASS|CHANGES"), "turn": re.compile(r"[0-4]"), "quote": NOTE, "plan_hash": HEX40,
+    "closed": CLOSED, "cause": ITEM,
 }
+DONE_ATTRS = {"closed", "cause"}
 STORED_ATTRS = dict(ATTRS, code_head=HEX40, sec_head=HEX40, accepted=re.compile(r"yes"))
-IMPORT_ATTRS = {"base", "turn", "head", "code", "sec", "quote", "accepted"}
+IMPORT_ATTRS = {"base", "turn", "head", "code", "sec", "quote", "accepted"} | DONE_ATTRS
 IMPORT_SHAPE = {PROGRESS_MACHINE: ({"base", "turn"}, IMPORT_ATTRS), SLICE_MACHINE: ({"turn"}, {"turn", "quote"})}
 ATTR_WRITERS = {"code": {"code-reviewer", "owner"}, "sec": {"security-reviewer", "owner"}, "quote": {"owner"}}
 COUNTED_EVENTS = {"task": ("reviewers_done",), "slice": ("fix_round", "fix_round_4")}
@@ -482,10 +500,23 @@ def _stored_attrs(blob, item):
     return stored
 
 
-def _check_given(ev, role, given, turn):
+def closed_problem(value, turn):
+    """Why a closed: list cannot sit on a done row of this turn, or None. The form is the hook's; a token names a
+    review turn no later than the row's, and an owner-accepted one names the row's own."""
+    if not CLOSED.fullmatch(value):
+        return "must be none or ids like code-1@2f"
+    for token in value.split(", "):
+        at = int(token.partition("@")[2][:-1]) if token != "none" else 0
+        if at > turn or (token.endswith("a") and at != turn):
+            return "turn is above the row turn %d, or an a is not at it" % turn
+    return None
+
+
+def _check_given(ev, role, given, turn, terminal):
     """Allowed attrs come from GUARD_INPUTS: guards that only read a verdict allow none, so a stored verdict
-    is written only by the event that records both. Refuse attrs the event does not take, verdicts and quotes from the wrong role, and a made-up turn."""
-    allowed = set().union(*(GUARD_INPUTS[g] for g in ev["guards"]))
+    is written only by the event that records both. Refuse attrs the event does not take, verdicts and quotes from the wrong role, and a made-up turn.
+    The events that end in a terminal state also take the closing fields of a done row."""
+    allowed = set().union(*(GUARD_INPUTS[g] for g in ev["guards"])) | (DONE_ATTRS if ev["to"] in terminal else set())
     for key, val in given.items():
         if key not in allowed:
             raise Refused("attr %s is not accepted by event %r" % (key, ev["event"]))
@@ -493,6 +524,9 @@ def _check_given(ev, role, given, turn):
             raise Refused("role %r may not write attr %s" % (role, key))
     if "turn" in given and int(given["turn"]) != turn:
         raise Refused("the turn is counted by the engine (%d), not supplied" % turn)
+    problem = closed_problem(given["closed"], turn) if "closed" in given else None
+    if problem:
+        raise Refused("closed turn: %s" % problem)
 
 
 def _reviews_before_import(conn, machine, item):
@@ -535,7 +569,7 @@ def transition(conn, doc, item, event, role, note, given, repo):
         counted = _event_count(conn, doc["machine"], item, COUNTED_EVENTS.get(doc["machine"], ()))
         first = current == doc["initial"] or doc["machine"] in COUNTS_FROM_ONE
         turn = _reviews_before_import(conn, doc["machine"], item) + counted + first
-        _check_given(ev, role, given, turn)
+        _check_given(ev, role, given, turn, doc["terminal"])
         if event in CLEARS_VERDICTS:
             stored = {k: v for k, v in stored.items() if k not in VERDICT_KEYS}
         if event in DROPS_QUOTE:
@@ -900,10 +934,10 @@ def progress_cell(attrs, info):
     parts = ["%s: %s" % (k, attrs[k]) for k in ("base", "head", "code", "sec") if k in attrs]
     if info["accepted"]:
         parts.append("owner accepted")
-    parts += _msg_cell(attrs)
-    if info["note"]:
-        parts.append("note: " + cell_text(info["note"]))
-    return ", ".join(parts)
+    quote = _msg_cell(attrs)
+    note = ["note: " + cell_text(info["note"])] if info["note"] else []
+    closing = ["%s: %s" % (k, attrs[k]) for k in ("cause", "closed") if k in attrs]
+    return ", ".join(parts + (note + closing + quote if closing else quote + note))
 
 
 def _read_summary(machine):
@@ -924,7 +958,6 @@ def _slice_line(item, info, state, attrs):
     return "| slice %s | %s | %s |\n" % (item, state, cell)
 
 
-PROGRESS_HOOK = os.path.join(ROOT, ".claude", "hooks", "progress-check.sh")
 HOOK_TIMEOUT = 30
 HOOK_PROBLEMS = re.compile(r"structure problems: ([\x20-\x7e]{1,300})\. Fix the rows")
 
@@ -1009,7 +1042,8 @@ def cmd_show(req):
 
 PROGRESS_ROW = re.compile(r"\| (\S+) \| (\S+) \| (\d+) \| (.*) \|")
 OWNER_QUOTE = re.compile(r'msg: "([^"]*)"')
-FIELD_PART = re.compile(r"(base|head|code|sec): (\S+)")
+FIELD_PART = re.compile(r"(base|head|code|sec|cause): (\S+)")
+CLOSED_AT = re.compile(r"(?:^|,[ ]*)closed: ")
 SLICE_ROW = "| slice "
 FIX_ROW = re.compile(r"(%s)-fix([0-9]{1,3})" % ITEM.pattern)
 SLICE_ROW_FORM = re.compile(r'\| slice (%s) \| (\S+) \| (%s)(?:, msg: "([^"|]*)")? \|' % (ITEM.pattern, DAY.pattern))
@@ -1036,15 +1070,34 @@ def split_cell(cell):
     return chunks
 
 
-def parse_cell(cell):
+def take_closed(cell, item):
+    """Cut the last `closed:` list out of a done row's cell, read as the hook reads it (at the start or after a
+    comma, up to the end or the owner quote), and return the cell without it and the list. A list the form
+    refuses is refused here, because the hook would block the row; the turn is left to the hook."""
+    found = list(CLOSED_AT.finditer(cell))
+    if not found:
+        return cell, None
+    last = found[-1]
+    value = cell[last.end():].rstrip(", \t")
+    if not CLOSED.fullmatch(value):
+        raise Refused("the closed: list of %s must be none or ids like code-1@2f" % item)
+    return cell[:last.start()], value
+
+
+def parse_cell(cell, item, state):
     """Split a verdicts cell into the fields the progress renderer prints (a commit id only straight after base: or
-    head:, the first owner quote, `owner accepted`) and the rest as one note. The hooks look for these words
-    anywhere in a cell, so any part that names an owner acceptance counts as one, as it does for them."""
+    head:, the first owner quote, `owner accepted`, `cause:` and, on a done row, `closed:`) and the rest as one
+    note. The hooks look for these words anywhere in a cell, so any part that names an owner acceptance counts as
+    one, as it does for them."""
     attrs, notes = {}, []
     quote = OWNER_QUOTE.search(cell)
     if quote:
         attrs["quote"] = check_note(quote.group(1), "owner quote")
         cell = cell[:quote.start()] + cell[quote.end():]
+    if state == "done":
+        cell, closed = take_closed(cell, item)
+        if closed is not None:
+            attrs["closed"] = closed
     for part in (p.strip() for p in cell.split(", ")):
         if "owner accepted" in part:
             attrs["accepted"] = "yes"
@@ -1102,7 +1155,7 @@ def parse_progress(text, states):
             raise Refused("duplicate id %s" % item)
         if state in IN_REVIEW_STATES and int(turn) == 0:
             raise Refused("row %s is %s at turn 0, but a built row has had at least one build" % (item, state))
-        attrs, note = parse_cell(cell)
+        attrs, note = parse_cell(cell, item, state)
         if "base" not in attrs:
             raise Refused("row %s has no base, which the hooks require" % item)
         seen.add((PROGRESS_MACHINE, item))

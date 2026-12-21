@@ -679,7 +679,7 @@ imp_rows "$FIXTURE"; to_hooks
 check "imported rows (done with both PASS, owner accepted with a quote, turn 4) pass progress-check.sh unchanged" test -z "$(hook progress-check)"
 check "review-check.sh names exactly the imported built task" bash -c '[[ "$(hook review-check)" == *"Built but not reviewed: S1-fix1."* ]]' _
 "$FSM" progress >"$W/imp.md"
-check "imported cells are parsed into fields and printed like any other row" bash -c 'grep -q "^| D1 | done | 2 | base: $1, head: $2, code: PASS, sec: PASS, note: deferred&#58; 3, closed&#58; code-1@2f |$" "$3" && grep -q "^| D2 | done | 3 | base: $1, code: PASS, sec: CHANGES, owner accepted, msg: \"Accept, rows open\", note: owner accepted sec-1, deferred&#58; 1 |$" "$3" && grep -q "^| D3 | done | 4 | base: $1, code: CHANGES, sec: CHANGES, owner accepted, msg: \"Authorise turn 4\", note: turn 4 authorised, closed&#58; code-1@4f |$" "$3"' _ "$B" "$B2" "$W/imp.md"
+check "imported cells are parsed into fields and printed like any other row" bash -c 'grep -q "^| D1 | done | 2 | base: $1, head: $2, code: PASS, sec: PASS, note: deferred&#58; 3, closed: code-1@2f |$" "$3" && grep -q "^| D2 | done | 3 | base: $1, code: PASS, sec: CHANGES, owner accepted, msg: \"Accept, rows open\", note: owner accepted sec-1, deferred&#58; 1 |$" "$3" && grep -q "^| D3 | done | 4 | base: $1, code: CHANGES, sec: CHANGES, owner accepted, note: turn 4 authorised, closed: code-1@4f, msg: \"Authorise turn 4\" |$" "$3"' _ "$B" "$B2" "$W/imp.md"
 check "rows come back in the order of the file with ids, states and turns unchanged" bash -c '[ "$(rows_of "$1")" = "$(rows_of "$2")" ]' _ "$W/p.md" "$W/imp.md"
 check "the slice row is imported in file order and generated back with its date" bash -c 'grep -q "1 of them slice rows" "$1" && grep -qx "| slice S1 | judged-fail | 20/12/2026 |" "$2" && [ "$(grep -n "^| slice S1 \|^| S1-fix1 " "$2" | cut -d: -f1 | sort -c && echo sorted)" = sorted ]' _ "$W/out" "$W/imp.md"
 check "the import is one verified history: export then verify agree" bash -c '"$1" export --out "$2/imp.jsonl" >/dev/null && "$1" verify --in "$2/imp.jsonl" | grep -q "^ok:"' _ "$FSM" "$W"
@@ -857,6 +857,74 @@ for i in $(seq 25); do
   [ "$(rows_of "$W/p.md")" = "$(rows_of "$PROJ/docs/plan/progress.md")" ] && [ -z "$(hook progress-check)" ] || { prop_bad=$((prop_bad+1)); echo "round trip failed, seed $SEED$i"; }
 done
 check "property (25 cases, seed $SEED): random valid rows import, and progress keeps id, state and turn and passes progress-check.sh" [ "$prop_bad" = 0 ]
+
+STATS="$ROOT/.claude/skills/build-slice/finding-stats.sh"
+CL='code-1@1f, sec-1@1d, sec-2@1w'
+fresh
+to_reviewed W1 PASS PASS; task W1 both_pass --role developer --attr head=$H --attr cause=T1.10 --attr closed="$CL" --note 'kept, closed: x' >/dev/null
+to_reviewed W2 PASS CHANGES; task W2 owner_accepted --role owner --attr quote='ok, go' --attr closed='code-1@1a, sec-1@1a' >/dev/null
+"$FSM" progress >"$W/cl.md"; rm -f "$PROJ/docs/plan/.progress-seen"; cp "$W/cl.md" "$PROJ/docs/plan/progress.md"
+check "a done row prints cause: and closed: unescaped after the note, with closed: last before the owner quote" bash -c 'grep -q "^| W1 | done | 1 | .*, note: kept, closed&#58; x, cause: T1.10, closed: $1 |$" "$2" && grep -q "^| W2 | done | 1 | .*owner accepted, closed: code-1@1a, sec-1@1a, msg: \"ok, go\" |$" "$2"' _ "$CL" "$W/cl.md"
+check "rows with closed: lists pass progress-check.sh and finding-stats.sh reads every token" bash -c '[ -z "$(hook progress-check)" ] && (cd "$1" && bash "$2" docs/plan/progress.md | head -1 | grep -qx "FINDINGS: 5, CLOSED w: 1, SHARE w: 20.0%")' _ "$PROJ" "$STATS"
+fresh; to_reviewed W1 PASS PASS
+bad_closed() { refuses_with "$1" transition task W1 both_pass --role developer --attr head=$H --attr "$2"; }
+check "a closed list that is not none or ids like code-1@2f is refused when written" bad_closed "attr closed" 'closed=junk'
+check "a closed token with turn 0 is refused when written" bad_closed "attr closed" 'closed=code-1@0f'
+check "a closed token with an unknown outcome is refused when written" bad_closed "attr closed" 'closed=code-1@1x'
+check "a closed list ending in a comma is refused when written" bad_closed "attr closed" 'closed=code-1@1f,'
+check "a closed list holding an owner quote is refused when written" bad_closed "attr closed" 'closed=code-1@1f, msg: "x"'
+check "a closed turn above the row turn is refused when written" bad_closed "closed turn" 'closed=code-1@2f'
+to_reviewed W2 PASS PASS; task W2 changes --role developer >/dev/null; task W2 developer_returned --role developer --attr base=$H --attr turn=2 >/dev/null; task W2 reviewers_called --role developer >/dev/null; reviews W2 PASS PASS >/dev/null
+check "an a-token that is not at the row turn is refused when written" refuses_with "closed turn" transition task W2 both_pass --role developer --attr head=$H --attr closed=code-1@1a
+check "a cause that is not a task id is refused when written" bad_closed "attr cause" 'cause=T1 10'
+check "closed: is refused on an event that does not end in done" refuses_with "not accepted by event" transition task W1 changes --role developer --attr closed=none
+imp_rows "| E1 | done | 1 | base: $B, code: PASS, sec: PASS, closed: junk |"
+check "an imported done row with a malformed closed: list is refused, not kept as a note" bash -c 'grep -q "^refused: the closed: list of" "$1"' _ "$W/out"
+imp_rows "| E2 | done | 1 | base: $B, code: PASS, sec: PASS, note, closed: free text |"
+check "an imported done row with free text after closed: is refused" bash -c 'grep -q "^refused: the closed: list of" "$1"' _ "$W/out"
+imp_rows "| K1 | done | 2 | base: $B, head: $B2, code: PASS, sec: PASS, cause: T1.10, closed: code-1@2f, sec-1@1d |
+| K2 | done | 2 | base: $B, code: PASS, sec: CHANGES, owner accepted sec-1, deferred: 1, closed: none, msg: \"Accept, rows open\" |
+| K3 | done | 3 | base: $B, code: PASS, sec: PASS, note, closed: sec-1@3a |"; "$FSM" progress >"$W/k.md"
+check "import then generate keeps closed: and cause: as written and puts them last, before any owner quote" bash -c 'grep -qx "| K1 | done | 2 | base: $1, head: $2, code: PASS, sec: PASS, cause: T1.10, closed: code-1@2f, sec-1@1d |" "$3" && grep -qx "| K2 | done | 2 | base: $1, code: PASS, sec: CHANGES, owner accepted, note: owner accepted sec-1, deferred&#58; 1, closed: none, msg: \"Accept, rows open\" |" "$3" && grep -qx "| K3 | done | 3 | base: $1, code: PASS, sec: PASS, note: note, closed: sec-1@3a |" "$3"' _ "$B" "$B2" "$W/k.md"
+check "a rebuild from the export generates the same bytes again" bash -c '"$1" export --out "$2/k.jsonl" >/dev/null && rm "$FSM_DB" && "$1" rebuild --in "$2/k.jsonl" >/dev/null && [ "$("$1" progress)" = "$(cat "$2/k.md")" ]' _ "$FSM" "$W"
+imp_rows "| E3 | building | 1 | base: $B, note, closed: whatever |"
+check "closed: on a row that is not done stays an escaped note, as before" bash -c '"$1" progress | grep -q "^| E3 | building | 1 | base: $2, note: note, closed&#58; whatever |$"' _ "$FSM" "$B"
+gen_closed() { python3 -I -B -c '
+import random, sys
+rng = random.Random(int(sys.argv[1])); h = lambda: "".join(rng.choice("0123456789abcdef") for _ in range(40)); total = 0
+for k in range(rng.randint(1, 15)):
+    turn = rng.randint(1, 3); toks = []
+    for n in range(rng.randint(0, 6)):
+        kind, at = rng.choice("fdaw"), rng.randint(1, turn)
+        toks.append("%s-%d@%d%s" % (rng.choice(["code", "sec"]), n + 1, turn if kind == "a" else at, kind))
+    total += len(toks)
+    parts = ["base: " + h(), "code: PASS", "sec: PASS"] + rng.sample(["deferred: 2", "cause: T1.10", "see closed: x"], rng.randint(0, 3))
+    parts.append("closed: " + (", ".join(toks) or "none"))
+    if rng.random() < .3: parts.append("msg: \"Yes, go\"")
+    print("| Q%d | done | %d | %s |" % (k, turn, ", ".join(parts)))
+print(total, file=sys.stderr)
+' "$1"; }
+closed_lists() { grep -o 'closed: [^|]*' "$1" | sed 's/.*closed: //; s/, msg:.*//; s/ *$//'; }
+prop_bad=0
+for i in $(seq 25); do
+  rows=$(gen_closed $SEED$i 2>"$W/tot"); imp_rows "$rows" || { prop_bad=$((prop_bad+1)); echo "import failed, seed $SEED$i"; continue; }
+  to_hooks
+  [ -z "$(hook progress-check)" ] && [ "$(cd "$PROJ" && bash "$STATS" docs/plan/progress.md | head -1 | cut -d, -f1)" = "FINDINGS: $(cat "$W/tot")" ] \
+    && [ "$(closed_lists "$W/p.md")" = "$(closed_lists "$PROJ/docs/plan/progress.md")" ] || { prop_bad=$((prop_bad+1)); echo "closed round trip failed, seed $SEED$i"; }
+done
+check "property (25 cases, seed $SEED): seeded done rows with closed: lists import, generate with the lists unchanged, and pass progress-check.sh and finding-stats.sh" [ "$prop_bad" = 0 ]
+check "the closed rule accepts exactly what progress-check.sh accepts (300 seeded lists, the hook is the oracle)" python3 -I -B -c '
+import importlib.util, random, sys
+spec = importlib.util.spec_from_file_location("fsm", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+rng = random.Random(int(sys.argv[2])); pieces = ["code-1@1f", "sec-12@3a", "code-2@4d", "sec-1@0w", "none", "code-1@2x", "junk", "", "code-1@1f,", "CODE-1@1f", "sec-1@2w"]
+for _ in range(300):
+    turn = rng.randint(1, 4); value = rng.choice([", ", ","]).join(rng.choice(pieces) for _ in range(rng.randint(1, 4)))
+    text = m.PROGRESS_HEAD + "| Z | done | %d | base: %s, code: PASS, sec: PASS, closed: %s%s |\n" % (turn, "a" * 40, value, ", msg: \"q\"" if turn == 4 else "")
+    try:
+        m.check_with_hook(text); hook_ok = True
+    except m.Refused:
+        hook_ok = False
+    assert hook_ok == (m.closed_problem(value, turn) is None), (turn, value, hook_ok)' "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
 check "cell splitting is lossless, within the note limit and never cuts a part (400 cases)" python3 -I -B -c '
 import importlib.util, random, sys
@@ -1164,7 +1232,7 @@ for case in range(60):
     src = os.path.join(tmp, "in.md"); open(src, "w").write(text)
     try: m.cmd_import_progress({"path": src}); refused = False
     except m.Refused as exc:
-        refused = True; assert "progress hook" in str(exc) or "no base" in str(exc), (str(exc), text)
+        refused = True; assert "progress hook" in str(exc) or "no base" in str(exc) or "closed: list" in str(exc), (str(exc), text)
     assert refused == hook_blocks(text), (refused, text)
     blocked += refused; allowed += not refused
     if not refused:
