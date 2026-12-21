@@ -1149,16 +1149,16 @@ def hook_blocks(text):
     out = subprocess.run(["bash", sys.argv[2]], env=dict(os.environ, CLAUDE_PROJECT_DIR=tmp), capture_output=True, text=True).stdout
     os.remove(os.path.join(tmp, "docs", "plan", ".progress-seen")) if os.path.exists(os.path.join(tmp, "docs", "plan", ".progress-seen")) else None
     return bool(out.strip())
-def row(k):
+def row(k, valid):
     state = rng.choice(["building", "built", "reviewing", "reviewed", "done", "done"]); turn = rng.randint(state in ("built", "reviewing"), 4)
-    parts = ["base: " + rng.choice(["a" * 40, "a" * 40, "b" * 39])]
-    parts += rng.choice([["code: PASS", "sec: PASS"], ["code: PASS", "sec: CHANGES"], []])
+    parts = ["base: " + ("a" * 40 if valid else rng.choice(["a" * 40, "a" * 40, "b" * 39]))]
+    parts += ["code: PASS", "sec: PASS"] if valid else rng.choice([["code: PASS", "sec: PASS"], ["code: PASS", "sec: CHANGES"], []])
     if rng.random() < .4: parts.append("owner accepted")
-    if rng.random() < .5: parts.append(rng.choice(["closed: code-1@1f", "closed: none", "closed: code-9@9f", "closed: junk"]))
+    if rng.random() < .5: parts.append(rng.choice(["closed: none"] if valid else ["closed: code-1@1f", "closed: none", "closed: code-9@9f", "closed: junk"]))
     if rng.random() < .5: parts.append("msg: \"ok go\"")
     return "| R%d | %s | %d | %s |" % (k, state, turn, ", ".join(parts))
 for case in range(60):
-    text = m.PROGRESS_HEAD + "\n".join(row(k) for k in range(rng.randint(1, 3))) + "\n"
+    text = m.PROGRESS_HEAD + "\n".join(row(k, case % 2 == 0) for k in range(rng.randint(1, 3))) + "\n"
     if os.path.exists(os.environ["FSM_DB"]): os.remove(os.environ["FSM_DB"])
     m.open_db(os.environ["FSM_DB"], create=True).close()
     src = os.path.join(tmp, "in.md"); open(src, "w").write(text)
