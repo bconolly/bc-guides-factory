@@ -140,4 +140,4 @@ Slice-end VERIFY for S2 (owned by S2-T12): `bash tests/run-all.sh` passes, and `
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: S1 approved by the owner ("Approved", 20/12/2026); S2 approved by the owner ("Approve the plan with S2", 20/12/2026); parallel items P1 approved by the owner ("Approve", 20/12/2026); the combined plan approved by the owner ("Approve the combined plan", 20/12/2026); S2-T13 added and the plan approved by the owner ("Approve the plan with S2-T13", 20/12/2026)
+- [x] Plan approved: S1 approved by the owner ("Approved", 20/12/2026); S2 approved by the owner ("Approve the plan with S2", 20/12/2026); parallel items P1 approved by the owner ("Approve", 20/12/2026); the combined plan approved by the owner ("Approve the combined plan", 20/12/2026); S2-T13 added and the plan approved by the owner ("Approve the plan with S2-T13", 20/12/2026); S2-T14 added and the plan approved by the owner ("Approve the plan with S2-T14", 21/12/2026)
