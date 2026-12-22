@@ -60,7 +60,7 @@ SETUP_RULES='
   def question_problems:
     if type != "object" then "each setup question must be an object" else
       . as $q | "setup question \(.id | tostring)" as $w |
-      only(["id", "type", "ask", "flag", "default", "when"]; $w),
+      only(["id", "type", "ask", "flag", "default", "when", "optional"]; $w),
       (if .id | fits("^[a-z][a-z0-9_]*$") | not then "\($w): id must be lower case letters, digits and _" else empty end),
       (if .type | IN("usd", "dir", "yesno", "secret") | not then "\($w): type must be usd, dir, yesno or secret" else empty end),
       (if .ask | text | not then "\($w): ask must be a line of text" else empty end),
@@ -69,7 +69,9 @@ SETUP_RULES='
        elif .flag | IN("--project", "--add", "--set", "--secret-stdin", "--yes", "--wipe") then "\($w): flag is a reserved name" else empty end),
       (if has("default") and (.default | default_ok($q.type) | not) then "\($w): default must suit the type, and a secret has none" else empty end),
       (if .type == "yesno" then (if .when | IN("yes", "no") | not then "\($w): when must be yes or no" else empty end)
-       elif has("when") then "\($w): when is only for yesno" else empty end)
+       elif has("when") then "\($w): when is only for yesno" else empty end),
+      (if has("optional") | not then empty elif .type != "dir" then "\($w): optional is only for dir"
+       elif .optional | type != "boolean" then "\($w): optional must be true or false" else empty end)
     end;
   def setup_problems:
     if type != "object" then "setup must be an object" else
