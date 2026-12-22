@@ -1,6 +1,6 @@
 # Architecture: capability setup menu and gateway (S15 to S19)
 
-Written 22/12/2026. Status: proposed, waiting for the owner. Inputs: `docs/plan/intent.md` ("Capability setup menu and gateway") and `docs/plan/ux.md` (AC-32 to AC-44, agreed 22/12/2026). Other designs in `docs/plan/architecture.md` are unchanged.
+Written 22/12/2026. Status: slices and open questions agreed by the owner on 22/12/2026; the plan is not yet approved. Inputs: `docs/plan/intent.md` ("Capability setup menu and gateway") and `docs/plan/ux.md` (AC-32 to AC-44, agreed 22/12/2026). Other designs in `docs/plan/architecture.md` are unchanged.
 
 In one paragraph: `cap.sh setup` is a numbered menu that reads each capability's questions from its manifest. The `gateway` capability runs one LiteLLM proxy and its Postgres in Docker on the owner's computer. The real Anthropic key sits in the system keychain and goes to the proxy, never to a run. The unattended runner gets a new short-lived key for each run, with that run's cap, and stops if the proxy is not healthy.
 
@@ -278,8 +278,13 @@ Made in this design:
 - G-7: The run cap is the `--max-budget-usd` value, up to the existing US$5 ceiling, and the setup amount is its default. This follows "Default cap per unattended run" in the agreed mockup.
 - G-8: Benchmark, replay and audit runs are unchanged.
 
+Answered by the owner on 22/12/2026, by card:
+
+- D-1: On a Linux computer with no working keychain, setup refuses and says what to install.
+- D-2: The remaining risk from code outside the sandbox is accepted, with a dedicated Anthropic key that has its own limit in the Claude Console.
+- D-3: `sonnet` leads an unattended gateway run when neither the caller nor the project names a model. Reviewers stay on `opus` and the developer on `sonnet`.
+- D-4: All five slices, in the order S15 to S19.
+
 ## OPEN QUESTIONS
 
-1. Linux without a working keychain: refuse, keep the keys in a file, or ask for a passphrase?
-2. Is the remaining risk from code outside the sandbox acceptable (see "What stays visible to a run")?
-3. Which model leads an unattended run when neither the caller nor the project names one? S18-T3 needs the answer.
+None.

@@ -84,7 +84,7 @@ Terminal only, no screens. The mockups are text written by the main session, and
 - Status: proxy health, and spend against each cap.
 - Proxy: one shared by all projects on the computer, so the monthly cap covers them all.
 - Removal: removing the last project deletes the API key and keeps the spend history until `--wipe`.
-- Key storage: the system keychain (macOS Keychain, or Secret Service on Linux). What a Linux machine without a keychain does is still open.
+- Key storage: the system keychain (macOS Keychain, or Secret Service on Linux). On a Linux machine without a working keychain, setup refuses and says what to install.
 
 ## Mockups
 
