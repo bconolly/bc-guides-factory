@@ -28,6 +28,7 @@ both() { sed -i "$2" "$1/CLAUDE.md" "$1/$BASEDIR/CLAUDE.md"; }  # the template m
 base_repo() { local r; r=$(repo); rm "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm nobase; printf "$UPANS" | bash "$ROOT/install.sh" --commit "$r" >/dev/null 2>&1; printf '%s' "$r"; }
 old_repo() { local r; r=$(base_repo); git -C "$r" rm -rqf .claude/harness-base; git -C "$r" commit -qm "strip base"; printf '%s' "$r"; }
 upc() { local t="$1"; shift; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --commit "$@" "$t" </dev/null 2>&1; }
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 if in_part 1; then
 fw=$(new); printf '#!/bin/sh\nexit 1\n' > "$fw/mktemp"; chmod +x "$fw/mktemp"
 out=$(PATH="$fw:$PATH" bash -c "$(grep '^new()' "$0"); d=\$(new); echo next-ran" 2>/dev/null); rc=$?
@@ -189,7 +190,6 @@ out=$(printf 'Z\nZ\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure "$d" 2>&1)
 check "--reconfigure refuses a symlinked CLAUDE.md, and says why" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -q 'symbolic link' && grep -q 'Name: First' $d/real.md && [ -L $d/CLAUDE.md ]"
 
 # --- Commit at install (BC, 24/11/2026): on yes, only the files the installer wrote ---
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 
 d=$(repo); echo "mine" > "$d/notes.txt"; echo "edit" >> "$d/base.txt"
 BASE=$(git -C "$d" rev-parse HEAD)

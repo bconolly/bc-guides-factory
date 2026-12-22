@@ -543,7 +543,8 @@ for v in '' 0 true 11 ' 1' '1 '; do
 done
 
 
-ra_list() { awk '/^tests=\(/ { on = 1 } on { i = index($0, ")"); sub(/^tests=\(/, ""); sub(/\).*/, ""); print; if (i) exit }' "$ROOT/tests/run-all.sh" | tr -s ' ' '\n' | sed '/^$/d'; }
+eval "$(grep '^suite_list() ' "$ROOT/tests/harness_guard_test.sh")"
+ra_list() { suite_list "$ROOT/tests/run-all.sh" | sed 's/^tests=(//' | tr -s ' ' '\n' | sed '/^$/d'; }
 ra_expect() { local t; for t; do if [ "$t" = install ]; then printf 'install:1\ninstall:2\n'; else echo "$t:all"; fi; done; echo ratchet; }
 REAL=($(ra_list))
 ra_whole() { ra_run "$@" && [ "$(sort "$RALOG")" = "$( { printf '%s:all\n' "${REAL[@]}"; echo ratchet; } | sort)" ]; }
@@ -605,13 +606,14 @@ parts_shape() {
     /^if in_part 2; then$/ { if (s != 1 || prev != "fi") bad = 1; s = 2; next }
     /^echo "\$pass passed, \$fail failed"/ { if (s != 2 || prev != "fi") bad = 1; s = 3 }
     /(^|[^_a-z])check "/ { n[s + 0]++ }
+    /^export[ \t]/ { if (s == 1 || s == 2) bad = 1 }
     { prev = $0 }
     END { exit !(s == 3 && !bad && n[1] > 0 && n[2] > 0 && !n[0] && !n[3]) }' "$1"
 }
 check "install_test.sh: every check is inside exactly one of the two parts" parts_shape "$IT"
 printf 'if in_part 1; then\ncheck "a" x\nfi\nif in_part 2; then\ncheck "b" x\nfi\necho "$pass passed, $fail failed"\n' > "$Y/shape.ok"
 check "parts_shape accepts a file cut in two" parts_shape "$Y/shape.ok"
-for v in '1i check "early" x' '/^if in_part 2/i check "between" x' '$i check "late" x' '/check "b"/d'; do
+for v in '1i check "early" x' '/^if in_part 2/i check "between" x' '$i check "late" x' '/check "b"/d' '/check "a"/i export X=1' '/check "b"/i export X=1'; do
   sed "$v" "$Y/shape.ok" > "$Y/shape.bad"
   check "parts_shape refuses the edit: $v" eval '! parts_shape "$Y/shape.bad"'
 done
