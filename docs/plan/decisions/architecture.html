@@ -31,17 +31,28 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
 {
   "title": "Trustworthy unattended runs: architecture decisions",
   "stage": "Architecture",
-  "subtitle": "No app, so the walking skeleton is exempt. Five slices, S10 to S14. The owner answered D-1 to D-7 on 20/12/2026; nothing is open.",
+  "subtitle": "No app, so the walking skeleton is exempt. Slices S10 to S14 are built. S15 fixes 38 deferred rows and has two open decisions, D-8 and D-9.",
   "source": "Sources: docs/plan/architecture.md; capabilities/autonomous/check.sh; install.sh lines 91 and 292; run.sh line 149; template/.claude/settings.json; scripts/comment-ratchet.sh.",
   "diagram": {"layers": [
     {"name": "Sessions", "nodes": [{"text": "Local terminal"}, {"text": "Cloud session (CLAUDE_CODE_REMOTE)"}, {"text": "Unattended runner"}, {"text": "Projects thread (hooks: unknown)"}]},
-    {"name": "Claude Code native layer", "nodes": [{"text": "Deny rules incl. irreversible commands (S11)"}, {"text": "Stop hooks: review-check, progress-check, cloud-check (S13)"}, {"text": "Sandbox (unchanged)"}]},
+    {"name": "Claude Code native layer", "nodes": [{"text": "Deny rules incl. irreversible commands (S11)"}, {"text": "Stop hooks: review-check, progress-check, cloud-check (S13; runs the base commit's check from S15)"}, {"text": "Sandbox (unchanged)"}]},
     {"name": "Check layer (one home each)", "nodes": [{"text": ".github/scripts/check-patterns.sh (S10)"}, {"text": ".github/scripts/check.sh: three PR checks (S10)", "key": true}, {"text": "autonomous/check.sh: adds run-only checks"}]},
     {"name": "GitHub native layer", "nodes": [{"text": "check.yml, job check (S10)"}, {"text": "Required check + owner bypass"}, {"text": "CODEOWNERS (S12)"}]},
     {"name": "Instructions", "nodes": [{"text": "REVIEW.md (S12)"}, {"text": "Slimmed CLAUDE.md + rule ledger (S14)"}]}
   ]},
-  "decisions": [],
+  "decisions": [
+    {"id": "D-8", "question": "Should gh api merge and delete calls be denied, or only listed as a known gap?", "options": [
+      {"key": "document", "label": "List as a known gap", "suggested": true, "for": "Thinnest. api.github.com is not on the sandbox allowlist, so a local session has to ask first, and the branch rule is the fence for merges.", "against": "The sandbox allowlist is not enforced in cloud sessions. The branch rule is your GitHub setting and cannot be checked from the repo."},
+      {"key": "deny", "label": "Add deny rules for gh api DELETE and merge", "for": "Stops the usual spelling in every session type.", "against": "Easy to avoid (lower case, GraphQL), and also blocks reading whether a pull request is merged."}
+    ]},
+    {"id": "D-9", "question": "Accept that a session can still mislead the Stop hook by moving its own local origin/main ref?", "options": [
+      {"key": "accept", "label": "Accept: the hook is advisory and CI is the gate", "suggested": true, "for": "Matches your 20/12/2026 acceptance for this hook. CI runs GitHub's copy, which a session cannot move.", "against": "Until CI runs, a session that did this would see no failure."},
+      {"key": "mitigate", "label": "Do not accept: plan a further control", "for": "Would close the last known way to quiet the hook.", "against": "Needs a trusted base from GitHub on each stop. The design and its cost are unknown."}
+    ]}
+  ],
   "decided": [
+    {"title": "S15 scope", "text": "Owner, 22/12/2026: fix the git deny gaps, the Stop hook, the installer and upgrade rows, two test items and the record corrections. Harness guard and CI gate rows stay open."},
+    {"title": "S15 Stop hook", "text": "The hook runs check.sh and check-patterns.sh from the base commit, not the working tree, with a 120 second limit. The limit is a chosen margin, not a measurement."},
     {"title": "D-1 Check script location", "text": "Owner, 20/12/2026: .github/scripts/check.sh, already in the upgrade replace set. AC-1 in ux.md updated to match."},
     {"title": "D-2 CI trigger", "text": "Owner: pull_request_target (Recommended). Only the base commit is checked out. The PR head is fetched as git objects and read by the base check.sh. No pull request code is checked out or run."},
     {"title": "D-3 Protected changes", "text": "Owner: You merge with admin bypass (Recommended)."},

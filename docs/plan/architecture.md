@@ -241,6 +241,56 @@ The owner answered in chat on 20/12/2026, relayed by the coordinator. Quoted opt
 
 None.
 
+# Deferred fixes (S15) architecture
+
+One slice that closes the 38 deferred rows the owner chose on 22/12/2026. Tasks, files, row ids and proof are in `docs/plan/plan.md`, "Deferred fixes (S15) tasks"; this section holds only the design. No new domain, tier, port, data store, event, dependency or lifecycle. CI workflows and deployment are unchanged. Added model cost: none, because nothing here calls a model.
+
+### S15 deny rules
+
+A rule that covers every short-flag cluster is not safe for `git push`: with `*` matching any text, `git push -*f*` would also block `git push -u origin feature`, which D-6 keeps allowed. So push clusters are listed one by one. `git clean` can take the broad rule, because the worst case is a blocked dry run. Whether the native syntax can express a set of letters is unknown; S15-T1 looks it up.
+
+| Command | Rules added to both lists |
+|---|---|
+| Push, forced | `Bash(git push -uf *)`, `Bash(git push -fu *)`, `Bash(git push * -uf*)`, `Bash(git push * -fu*)` |
+| Push, prune | `Bash(git push --prune*)`, `Bash(git push * --prune*)` |
+| Clean | `Bash(git clean -*f*)`, which covers `-dxf`, `-d -f` and `-n -f` |
+| Branch delete | `Bash(git branch * -D*)`, `Bash(git branch -df *)`, `Bash(git branch -fd *)`, `Bash(git branch -d -f *)`, `Bash(git branch --force *)`, `Bash(git branch * --force*)`. The `--force` rules also stop a forced branch move, which can lose commits too |
+| Checkout | `Bash(git checkout -f *)`, `Bash(git checkout --force *)`, `Bash(git checkout . *)` |
+| Switch | `Bash(git switch -f *)`, `Bash(git switch --force *)`, `Bash(git switch --discard-changes *)` |
+
+- Closed by documentation, not rules: other clusters such as `git push -vf`, a path or branch before the flag (`git clean src -f`, `git branch x -d -f`), `git checkout <ref> -- <file>`, `git checkout -B`, `git switch -C`, and `gh api` merge or delete calls (D-8). The set of spellings has no end, the rules are text matches, and the sandbox and the branch rule are the real fence. The one gap list is in `template/docs/bash-sandbox.md`.
+- The glob helper in the test is a model of Claude Code's matcher, built from the quoted docs. It does not run the real matcher, and the test name says so.
+- `Bash(gh pr merge *)` stays in the unattended list. Removing it would break the text comparison in the drift test, so a README line explains it.
+
+### S15 Stop hook
+
+- **Base copy.** The two scripts come from the merge-base commit that the hook already finds. `check.sh` loads `check-patterns.sh` from its own folder, so both files are copied out together.
+- **No fourth git wrapper.** The hook uses only `git merge-base` and `git cat-file blob`. These run no hooks, diff drivers or text conversion, so the two environment variables that switch off replace refs and grafts are enough. Merging the three existing wrappers stays open (S10-T3-sec-4).
+- **Filter.** The hook keeps its own line filter, because sourcing a script from an older base into the hook would run unknown code there. A drift check compares it with `clean()` byte by byte, the same approach as the deny-list drift test.
+- **Time limit.** The limit is in the hook, not the settings `timeout` field, so the user sees the existing "could not run" note and a test can prove it. 120 seconds is a chosen margin, not a measurement; the real run time on a large diff is unknown. A timeout never blocks, and CI still runs the check.
+- **Limits that stay.** A branch whose base has no `check.sh` gets the "was not run" note. A session can move its own local `origin/main` ref, so the hook stays advisory and CI is the gate (D-9).
+
+### S15 record edits
+
+All in S15-T6. "Row" means the table row with that boundary name in `docs/plan/security.md`.
+
+| Record | Edit | Closes |
+|---|---|---|
+| Row "pull request content to the CI `check` job", and the two places in this file that say "base branch's workflow" | GitHub runs the default branch's workflow | S10-T1-sec-4 |
+| Row "harness text changes to deny rules and sandbox" (it appears twice) | In the first copy, add: when tasks share a base, a commit goes to the row whose recorded head holds it; a clean merge is skipped when git's own merge gives the same file; residuals are a forged head and an edit moved by rename detection. The second copy's mitigation cell then points to the first, so the text has one home | S10-fix1-sec-1, S10-fix3-sec-5 |
+| Row "`check.sh` output to Claude" | Say the filter removes control characters and limits length. Plain words in a file name can still reach Claude | S13-T2-sec-7 |
+| Row "agent to the Stop hook retry counter" | Add: two session ids that clean to the same 64 characters share one counter; negligible for UUID ids. Documentation only, because refusing such ids would change a tested rule for no real gain | S13-T1-sec-4 |
+| Row "slimmed CLAUDE.md to agent behaviour" | Say the check proves that the enforcer and test name exist, not that the test exercises the rule. Add the trade-off the owner approved in ledger row 29: "security-reviewer reviews every change" now lives only in agent and skill text | S14-T3-sec-3, S14-T3-sec-5 |
+| No edit | The "old base:" checks from S14-T4 already use all of the old Agents section, in both test files (`tests/fixtures/claude-md-old-base.md`), so no new fixture is needed | S14-T3-sec-4 |
+| `docs/harness-changes.md`, the S10-T2 "Review fix" row | Add to its reason that the edited line is in `template/.github/scripts/check-patterns.sh`. The Item stays, because the guard reads it | S10-T2-sec-6 |
+| Status of the ten "Trustworthy runs" rows | Mark mitigated, naming the passing check and keeping any accepted residual. "Agent session to merge on GitHub" stays open until the owner confirms the branch rule (S14-fix2-sec-2) | scope item |
+
+### S15 decisions
+
+- D-8 (decided by card, 22/12/2026, "List as a gap (Recommended)"): `gh api` merge and delete calls are listed as a gap, not denied. `api.github.com` is not on the template's sandbox allowlist, so a local session has to ask first. That allowlist is not enforced in cloud sessions, where the branch rule is the fence for merges.
+- D-9 (accepted by card, 22/12/2026, "Accept (Recommended)"): a session can still mislead the Stop hook by moving its own local `origin/main` ref. The hook is advisory and CI is the gate.
+- Unknown until S15-T1: how native deny rules treat a `*` in the middle. Rules from S11-T1 already rely on it. If the docs do not confirm it, S15-T2 waits for the owner.
+
 
 ## How to run it
 
