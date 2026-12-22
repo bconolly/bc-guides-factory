@@ -466,6 +466,24 @@ su_refused "the guard not skipped" "$SU_R"'{/ARMATURE_SKIP_GUARD:/d}'
 su_refused "a skip taken from the matrix, so shards can differ" "$SU_R"'s/ARMATURE_SKIP_FSM: "1"/ARMATURE_SKIP_FSM: ${{ matrix.skip }}/'
 su_refused "a second job running run-all.sh" 's|^      - run: bash tests/fsm_test.sh$|&\n      - run: bash tests/run-all.sh|'
 su_refused "the job renamed away" 's/^  suites:$/  suite:/'
+prop_su_shards() {
+  local c n i k list
+  seed_rng 20261222
+  for c in $(seq 60); do
+    n=$((RANDOM % 8 + 1)); list=(); for ((i = 1; i <= n; i++)); do list+=("$i"); done
+    k=$((RANDOM % n))
+    case $((RANDOM % 5)) in
+      1) unset "list[$k]" ;;
+      2) list+=($((RANDOM % 10))) ;;
+      3) list[k]=$((RANDOM % 10)) ;;
+      4) i=${list[0]}; list[0]=${list[k]}; list[k]=$i ;;
+    esac
+    i="${list[*]}"
+    sed -e "s/^        shard: \[1, 2, 3, 4\]\$/        shard: [${i// /, }]/" -e "s|^\(          ARMATURE_SHARD: .*\)/4\$|\1/$n|" "$T" > "$Y/su.yml"
+    if [ "$i" = "$(seq -s ' ' 1 "$n")" ]; then suites_ok "$Y/su.yml"; else ! suites_ok "$Y/su.yml"; fi || { echo "case=$c n=$n list=$i"; return 1; }
+  done
+}
+check "property: over 60 generated shard lists the suites job is accepted only when they are exactly 1 to n" prop_su_shards
 SU_FIRST=$(grep -n '^  suites:' "$T" | cut -d: -f1); SU_LAST=$(( ${SU_FIRST:-1} + $(job_block "$T" suites | wc -l) - 1 ))
 check "suites job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs" eval '[ -n "$SU_FIRST" ] && [ "$SU_LAST" -gt "$SU_FIRST" ] && [ -z "$(decoy_sweep "$SU_FNS" suites_ok "$T" "$SU_FIRST" "$SU_LAST")" ]'
 
@@ -615,6 +633,22 @@ REAL=($(ra_list))
 ra_whole() { ra_run "$@" && [ "$(sort "$RALOG")" = "$( { printf '%s:all\n' "${REAL[@]}"; echo ratchet; } | sort)" ]; }
 check "run-all.sh: with no shard every suite and the ratchet run once, install whole" ra_whole
 check "run-all.sh: with no shard a stray ARMATURE_INSTALL_PART does not cut the install suite" ra_whole ARMATURE_INSTALL_PART=1
+prop_skips() {
+  local c var value suite want got args
+  seed_rng 20261223
+  for c in $(seq 60); do
+    args=(); want=''
+    for var in ARMATURE_SKIP_GUARD:harness_guard ARMATURE_SKIP_FSM:fsm; do
+      suite=${var#*:}; var=${var%:*}
+      gen_text; value=$TEXT; [ $((RANDOM % 3)) -ne 0 ] || value=1
+      args+=("$var=$value"); [ "$value" != 1 ] || want+="$suite "
+    done
+    ra_run "${args[@]}" || return 1
+    got=$(sed -n 's/^skip \([a-z_]*\):.*/\1/p' "$Y/ra.out" | tr '\n' ' ')
+    [ "$got" = "$want" ] && [ "$(grep -c ':' "$RALOG")" -eq $(($(ra_list | wc -l) - $(wc -w <<<"$want"))) ] || { echo "case=$c ${args[*]} got=$got want=$want"; return 1; }
+  done
+}
+check "property: over 60 generated pairs of skip values a suite is skipped only for exactly 1" prop_skips
 ra_bad_shard() { ! ra_run "ARMATURE_SHARD=$1" && [ ! -s "$RALOG" ] && grep -q '^ARMATURE_SHARD must be' "$Y/ra.out"; }
 for v in '' 0/4 5/4 1/0 0/0 1 4 /4 1/ a/b 01/4 1/04 ' 1/4' '1/4 ' '1 /4' 1/4/4 -1/4 1/-4 $'1/4\n' 1/99999999999999999999; do
   check "run-all.sh: ARMATURE_SHARD='$v' fails and runs nothing" ra_bad_shard "$v"
