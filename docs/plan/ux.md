@@ -38,7 +38,7 @@ The table linter:
 - AC-7: Hostile input is refused with no change to state or history: shell or SQL metacharacters in the machine, id, event or role; control characters or a token-shaped string in a note; a note that is too long.
 - AC-8: A one-off `fsm.sh import-progress` reads the existing `docs/plan/progress.md` and records each row as an imported transition, keeping the row's original cell text as its note. The generated file then reproduces every row's id, state and turn.
 - AC-9: If Python or the database is missing, unreadable or fails `verify`, `fsm.sh` exits non-zero with a clear message and writes nothing.
-- AC-14: With a `docs/plan/items/` folder, the plan gate maps branch `item/<id>` (id matches `^[A-Za-z0-9._-]+$`) to `docs/plan/items/<id>/` and lets code edits through only when that item's marker matches that item's `plan.md` hash. On any other branch only `docs/plan/` may be edited.
+- AC-14: With a `docs/plan/items/` folder, the plan gate maps branch `item/<id>` (id matches `^[A-Za-z0-9._-]+$`) to `docs/plan/items/<id>/` and lets code edits through only when that item's marker matches that item's `plan.md` hash. On a branch that is neither `item/<id>` nor named on line 4 of exactly one item's marker, only `docs/plan/` may be edited.
 - AC-15: Editing or un-approving one item's plan never blocks code edits on another item's branch.
 - AC-16: `plan-approval` and `bugfix` write, check and delete only the current item's marker.
 - AC-17: `build-slice` and `eval-set` read and write the item's own `progress.md` and `deferred.md`, and two item branches merge without touching each other's plan files.
@@ -170,3 +170,15 @@ Status:
 - AC-48: `cap.sh status gateway` shows proxy health, and spend against the monthly, project and last run caps. It exits non-zero when the proxy is unhealthy.
 - AC-49: Uninstalling removes the project's key and settings and leaves the project's files as they were. When the last project is removed, the shared containers and the stored API key go too, after a warning. The spend history stays until uninstall is run with `--wipe`.
 - AC-50: Automated tests make no paid call and use no real API key. A paid check runs only after the owner approves it.
+
+# Second feature (P1 rest and P2): acceptance criteria
+
+No screens. From `docs/plan/second-feature-proposal.md`, approved for planning by the owner on 22/12/2026.
+
+- AC-52: With an approved plan and no unfinished tasks, `intent-interview` offers a new feature, creates `docs/plan/items/<id>/` and archives the root plan. With unfinished tasks it lists them and changes nothing.
+- AC-53: `ux`, `architecture`, `security-plan` and `plan-approval`, and the agents they call, read and write the item's own files when an item is active. Planning a feature changes no shared file.
+- AC-54: A code edit is allowed on a branch named on line 4 of exactly one approved item's marker. No match, two matches, a hostile name or a copied marker is refused.
+- AC-55: `close-check.sh <id>` exits 0 only when every task row is `done`, no deferred row is `open` or `planned`, the item folder is archived whole, no live folder remains and the root marker matches the shared files. Otherwise it exits 1 and names each reason.
+- AC-56: `close-feature` writes the root marker only after the owner's own yes to the shared-file diff.
+- AC-57: A scripted test takes a throwaway project through feature one, close, feature two and close. The gate and hooks give the expected answer at each step, and feature two starts from the updated shared files.
+- AC-58: One real run of a second feature in a test project is recorded in `docs/evals.md`, with its cost.

@@ -1,6 +1,6 @@
 # Proposal: build a second feature, then close it
 
-Status: draft, 22/12/2026. Not approved. `plan.md` and its marker are unchanged. No code until the owner approves.
+Status: owner approved adding this to the plan with the recommended D-1 to D-3, 22/12/2026. The plan itself still needs `plan-approval`. No code until then. `plan.md` is the source of truth from here.
 
 ## Intent
 What I intend to do is let an installed project plan, build and close one feature after another, so its plan files always describe the app as it is now.

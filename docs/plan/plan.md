@@ -8,6 +8,8 @@ From `docs/plan/intent.md`, confirmed by the owner on 20/12/2026. Model the work
 
 Third intent, confirmed by the owner on 22/12/2026: a guided setup menu for capabilities, and a `gateway` capability that runs LiteLLM locally to cap spending on unattended runs billed to an API key (S16 to S20). Cloud sessions and subscription usage are out of scope.
 
+Fourth intent, approved by the owner on 22/12/2026: let an installed project plan, build and close one feature after another, so its plan files always describe the app as it is now (the rest of P1, then P2). Owner decisions: the item's marker also names its branch, so `claude/...` branches work; a feature closes before merge, in the same pull request; built before S17.
+
 ## UX and acceptance criteria
 
 No screens. Terminal mockups and the criteria are in `docs/plan/ux.md`. No designer agent was run; the mockups are text written by the main session.
@@ -21,7 +23,7 @@ No screens. Terminal mockups and the criteria are in `docs/plan/ux.md`. No desig
 - AC-7: Hostile input is refused with no change to state or history: shell or SQL metacharacters in the machine, id, event or role; control characters or a token-shaped string in a note; a note that is too long.
 - AC-8: A one-off `fsm.sh import-progress` reads the existing `docs/plan/progress.md` and records each row as an imported transition, keeping the row's original cell text as its note. The generated file then reproduces every row's id, state and turn.
 - AC-9: If Python or the database is missing, unreadable or fails `verify`, `fsm.sh` exits non-zero with a clear message and writes nothing.
-- AC-14: With a `docs/plan/items/` folder, the plan gate maps branch `item/<id>` (id matches `^[A-Za-z0-9._-]+$`) to `docs/plan/items/<id>/` and lets code edits through only when that item's marker matches that item's `plan.md` hash. On any other branch only `docs/plan/` may be edited.
+- AC-14: With a `docs/plan/items/` folder, the plan gate maps branch `item/<id>` (id matches `^[A-Za-z0-9._-]+$`) to `docs/plan/items/<id>/` and lets code edits through only when that item's marker matches that item's `plan.md` hash. On a branch that is neither `item/<id>` nor named on line 4 of exactly one item's marker, only `docs/plan/` may be edited.
 - AC-15: Editing or un-approving one item's plan never blocks code edits on another item's branch.
 - AC-16: `plan-approval` and `bugfix` write, check and delete only the current item's marker.
 - AC-17: `build-slice` and `eval-set` read and write the item's own `progress.md` and `deferred.md`, and two item branches merge without touching each other's plan files.
@@ -79,17 +81,33 @@ Mockups and the owner's answers: `docs/plan/ux.md`. Agreed by the owner on 22/12
 - AC-50: Automated tests make no paid call and use no real API key. A paid check runs only after the owner approves it.
 - AC-51: The regression test `rag publishes its ports on this computer only` passes, it fails for the reported bug before the fix, and the full suite passes (the 10 `replay` sandbox checks that already fail in the cloud container are judged by CI).
 
+### Second feature (P1 and P2) acceptance criteria
+
+From `docs/plan/second-feature-proposal.md`. AC-14's last sentence also changed, to allow a branch named in a marker.
+
+- AC-52: With an approved plan and no unfinished tasks, `intent-interview` offers a new feature, creates `docs/plan/items/<id>/` and archives the root plan. With unfinished tasks it lists them and changes nothing.
+- AC-53: `ux`, `architecture`, `security-plan` and `plan-approval`, and the agents they call, read and write the item's own files when an item is active. Planning a feature changes no shared file.
+- AC-54: A code edit is allowed on a branch named on line 4 of exactly one approved item's marker. No match, two matches, a hostile name or a copied marker is refused.
+- AC-55: `close-check.sh <id>` exits 0 only when every task row is `done`, no deferred row is `open` or `planned`, the item folder is archived whole, no live folder remains and the root marker matches the shared files. Otherwise it exits 1 and names each reason.
+- AC-56: `close-feature` writes the root marker only after the owner's own yes to the shared-file diff.
+- AC-57: A scripted test takes a throwaway project through feature one, close, feature two and close. The gate and hooks give the expected answer at each step, and feature two starts from the updated shared files.
+- AC-58: One real run of a second feature in a test project is recorded in `docs/evals.md`, with its cost.
+
 ## Architecture
 
 Summary of `docs/plan/architecture.md`. One transition table per machine in `docs/machines/`. A Python engine over the standard-library `sqlite3`, behind `scripts/fsm/fsm.sh`, commits state and a hash-chained history row in one transaction. A committed JSONL export rebuilds the database. `progress.md` and a compact state are generated views, so the existing hooks keep working in S1. A linter checks the tables. S1 changes no `.claude/` hook (P1 does, applied by the owner by hand because the gate protects `.claude/`); hooks move onto the engine in S2. Existing precedent: `capabilities/benchmark/hillclimb-state.sh` and `tests/hillclimb_state_test.sh`. Note: `progress-check.sh` says it deliberately checks no legal transitions, because Stop fires only at turn end; the engine checks each transition at the moment it is made.
 
 S16 to S20: `docs/plan/architecture-gateway.md`. `cap.sh setup` reads each capability's questions from its manifest. One LiteLLM proxy and its Postgres run in Docker on the owner's computer, with the real key in the system keychain. The unattended runner gets a new capped key for each run.
 
+P1 (rest) and P2: the last section of `docs/plan/architecture.md`. One resolver, `item-dir.sh`, finds the plan folder for the gate, hooks and skills. A feature's design stays in its own folder until `close-feature` folds it into the shared files.
+
 ## Security
 
 Summary of `docs/plan/security.md`. No sign-in. Roles: owner, developer agent, code and security reviewers, judge; the role is declared per call and the owner's typed yes stays the real guard. Six rows for the engine: five open (planned) and one accepted by you (engine availability, with a `rebuild` recovery). The rows turn mitigated when T2, T3, T4 and T5 tests pass. No new dependency. Four P1 rows (branch name path escape, marker reuse, unparsable branch, shared files) are open (planned) and settled with you on 20/12/2026; they turn mitigated when the P1-T1 and P1-T2 tests pass.
 
 S16 to S20: 14 rows in the last section of `docs/plan/security.md`. One accepted by the owner, and 13 open (planned), three of them with a residual risk the owner accepted. All on 22/12/2026.
+
+P1 (rest) and P2: four rows in the last section of `docs/plan/security.md`, all open (planned).
 
 ## Cost
 
@@ -98,11 +116,15 @@ S16 to S20: 14 rows in the last section of `docs/plan/security.md`. One accepted
 
 - S16 to S20: tests, spikes and the self-test use a fake provider and cost nothing in model use. Gateway runs are limited by the owner's caps, with possible slight overshoot. Unknown: Claude prices and the live check cost (until S17-T1), Docker's licence terms for the owner's Mac, and container disk and memory use. Agent tokens and time to build: unknown.
 
+- P1 (rest) and P2: unknown. About A$3.19 a task in one test project slice (`docs/evals.md`) would put eight agent-built tasks near A$26, as a rough guide only. No services or licences.
+
 ## CI and deployment
 
 CI: `.github/workflows/test.yml` runs `bash tests/run-all.sh`, so adding `fsm` to the list in `tests/run-all.sh` puts the new test in CI. The new test and edits to `tests/run-all.sh` may need a reasoned row in `docs/harness-changes.md`, and an entry in `tests/fixtures/gate-tests.txt` if it counts as a gate test; to confirm in T5. Deployment: not deployed.
 
 S16 to S20: the stub tests join `tests/run-all.sh`. S18-T5 adds a Linux Docker job and a macOS job to `.github/workflows/test.yml`, with no secrets, and needs the owner's approval. Not deployed.
+
+P1 (rest) and P2: the new tests join `tests/run-all.sh`. No `.github/` change. Not deployed.
 
 ## Slices and tasks
 
@@ -116,14 +138,30 @@ For a project with an app, S1 is the walking skeleton: the boot and one end-to-e
 |---|---|---|---|---|---|---|
 | P1-T1 | Gate tests per item | P1 | AC-14, AC-15, AC-18, AC-19, AC-20 | tests/hooks_test.sh | 200 | for generated item ids and marker states, a code edit is allowed only when that item's marker matches its plan hash; any hostile id is denied |
 | P1-T2 | Gate resolves item from branch (owner edits by hand) | P1 | AC-14, AC-15, AC-18, AC-19, AC-20 | .claude/hooks/plan-gate.sh, template/.claude/hooks/plan-gate.sh | 120 | same properties as P1-T1 pass |
-| P1-T3 | Skills use item paths (owner edits by hand) | P1 | AC-16, AC-17 | .claude/skills/plan-approval/SKILL.md, .claude/skills/bugfix/SKILL.md, .claude/skills/build-slice/SKILL.md, .claude/skills/eval-set/SKILL.md, .claude/skills/intent-interview/SKILL.md, .claude/skills/existing-code/SKILL.md, .claude/agents/developer.md, .claude/agents/judge.md, .claude/agents/code-reviewer.md, template copies | 300 | n/a, prose and shell checks; reviewers check each item path |
+| P1-T3a | Planning skills and agents use the item folder | P1 | AC-16, AC-52, AC-53 | `template/.claude/skills/{intent-interview,ux,architecture,security-plan,plan-approval,existing-code}/SKILL.md`, `template/.claude/agents/{architect,designer}.md`, `tests/template_test.sh`, `docs/harness-changes.md` | 300 | n/a, prose with static checks |
+| P1-T3b | Build skills and agents use the item folder | P1 | AC-16, AC-17 | `template/.claude/skills/{bugfix,eval-set}/SKILL.md`, `template/.claude/skills/build-slice/{SKILL,decision-cards,review-checks}.md`, `template/.claude/agents/{developer,judge,code-reviewer,security-reviewer}.md`, `tests/template_test.sh`, `docs/harness-changes.md` | 300 | n/a, prose with static checks |
 | P1-T4 | Docs, installer and template tests | P1 | AC-17, AC-18 | docs/plan-gate.md, README.md, template/docs/, install.sh, tests/template_test.sh, tests/install_test.sh | 200 | n/a, example tests only; existing install tests pass unchanged |
-| P1-T5 | Hooks, settings and reviewer use item paths (owner edits by hand) | P1 | AC-21 | .claude/hooks/progress-check.sh, .claude/hooks/review-check.sh, .claude/hooks/item-dir.sh, .claude/hooks/plan-gate.sh (sources item-dir.sh as the one resolver), .claude/settings.json, .claude/agents/security-reviewer.md, template copies, tests/hooks_test.sh, tests/template_test.sh, docs/harness-changes.md | 350 | n/a, shell and config; reviewers check each item path and that no items/ folder leaves behaviour unchanged |
+| P1-T5 | Shared resolver, hooks and settings | P1 | AC-18, AC-19, AC-21 | `template/.claude/hooks/{item-dir,plan-gate,progress-check,review-check}.sh`, `template/.claude/settings.json`, `tests/hooks_test.sh`, `docs/harness-changes.md` | 350 | gate and hooks resolve the same folder for any generated branch and id; no `items/` folder gives today's answers |
+| P1-T6 | Branch named in the marker | P1 | AC-14, AC-15, AC-54 | `template/.claude/hooks/item-dir.sh`, `tests/hooks_test.sh`, `docs/harness-changes.md` | 180 | for generated branch names and marker sets, allowed only when exactly one marker matches |
+| P1-T7 | Guide is live | P1 | AC-17, AC-18 | `template/docs/parallel-items.md` (removes "not yet active"; closes P1-T4-code-3, sec-2, sec-3), `docs/plan-gate.md`, `README.md` | 120 | n/a, docs |
 | S1-T1 | Task table and linter | S1 | AC-2 | docs/machines/task.json, scripts/fsm/lint.py, tests/fsm_test.sh | 220 | lint passes a valid table; any single mutation (dropped target, duplicate event, unknown role, orphan state) fails lint |
 | S1-T2 | Engine core: transition, roles, argument checks | S1 | AC-1, AC-7, AC-9 | scripts/fsm/fsm.py, scripts/fsm/fsm.sh, tests/fsm_test.sh | 300 | seeded random event walks never leave the table's states; an illegal event leaves state and history unchanged; hostile strings are refused |
 | S1-T3 | Hash chain, export, verify, rebuild | S1 | AC-3, AC-4 | scripts/fsm/fsm.py, tests/fsm_test.sh | 250 | rebuild(export(history)) gives the same state; any single-row edit, removal or reorder fails verify |
 | S1-T4 | Generated views: progress rows and compact state | S1 | AC-5, AC-6 | scripts/fsm/fsm.py, tests/fsm_test.sh | 250 | the generated file is accepted by both Stop hooks; generating twice gives identical bytes |
 | S1-T5 | Import of existing rows, run-all wiring, docs | S1 | AC-8 | scripts/fsm/fsm.py, tests/run-all.sh, tests/fsm_test.sh, docs/harness-changes.md | 250 | import then generate reproduces every row's id, state and turn |
+
+Build order for the rest of P1: P1-T5, P1-T6, P1-T3a, P1-T3b, P1-T7. P1-T3a and P1-T3b replace P1-T3. Tasks edit `template/.claude/`; the root copies arrive in P2-T4.
+
+### Close a feature (P2) tasks
+
+Built after P1 and before S17.
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| P2-T1 | Close check | P2 Close a feature | AC-55 | `template/.claude/skills/close-feature/close-check.sh`, `tests/close_feature_test.sh`, `tests/run-all.sh`, `docs/harness-changes.md` | 280 | for generated row states, exit 0 only when all conditions hold; row order never matters; running it changes no file |
+| P2-T2 | Close skill | P2 Close a feature | AC-56 | `template/.claude/skills/close-feature/SKILL.md`, `template/.claude/skills/build-slice/SKILL.md` (points to it after the last slice), `tests/template_test.sh`, `docs/harness-changes.md`, `README.md` | 180 | n/a, prose with static checks |
+| P2-T3 | Two features, start to finish | P2 Close a feature | AC-57 | `tests/two_features_test.sh`, `tests/run-all.sh` | 250 | n/a, one scripted scenario |
+| P2-T4 | Upgrade this repo and do a real run **[owner]** | P2 Close a feature | AC-58 | root `.claude/` through `install.sh --upgrade`, `docs/evals.md` | 40 | n/a |
 
 ### Long runs (S10 to S14) tasks
 
@@ -234,4 +272,4 @@ Full design: `docs/plan/architecture-gateway.md`. Build order S16 to S20; S17 ca
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [ ] Plan approved: waiting on the owner (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
