@@ -19,12 +19,26 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - run: bash tests/harness_guard_test.sh
+  suites:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - name: Sandbox, with the project's own setup script
         run: bash capabilities/active-security/project/.github/active-security/setup-ci.sh sandbox
-      - run: bash tests/harness_guard_test.sh
       - run: bash tests/run-all.sh
         env:
+          ARMATURE_SHARD: ${{ matrix.shard }}/4
           ARMATURE_SKIP_FSM: "1"
+          ARMATURE_SKIP_GUARD: "1"
   fsm:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

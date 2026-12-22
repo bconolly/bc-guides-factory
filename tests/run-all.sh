@@ -12,7 +12,15 @@ tests=(install install_parity template hooks ci security_checks rag_install capa
   comment_ratchet autonomous autonomous_settings autonomous_check benchmark_evals benchmark_hidden benchmark_prepare
   benchmark_bookkeeping benchmark_pilot benchmark_guide harness_guard dup_blocks replay spend ask cap_setup mine_tasks split hillclimb_state check_patterns pr_check
   fsm cloud_check root_upgrade)
-skipped() { [ "$1" = fsm ] && [ "${ARMATURE_SKIP_FSM:-}" = 1 ]; }
+skip_note() {
+  local var job
+  case $1 in
+    fsm) var=ARMATURE_SKIP_FSM; job=fsm ;;
+    harness_guard) var=ARMATURE_SKIP_GUARD; job=bash ;;
+    *) return 1 ;;
+  esac
+  [ "${!var:-}" = 1 ] && echo "skip $1: $var=1, so it must be run on its own (CI: the $job job in .github/workflows/test.yml)"
+}
 weight() {
   case $1 in
     install:1) echo 299 ;; install:2) echo 264 ;; root_upgrade) echo 215 ;; harness_guard) echo 157 ;; replay) echo 153 ;;
@@ -27,13 +35,13 @@ for t in "${tests[@]}"; do
 done
 mine=' '
 if [ -n "$shard" ]; then
-  mine+=$(for u in "${units[@]}"; do skipped "$u" || echo "$(weight "$u") $u"; done | sort -s -k1,1nr |
+  mine+=$(for u in "${units[@]}"; do skip_note "$u" >/dev/null || echo "$(weight "$u") $u"; done | sort -s -k1,1nr |
     awk -v n="$count" -v i="$shard" '{ m = 1; for (k = 2; k <= n; k++) if (load[k] + 0 < load[m] + 0) m = k; load[m] += $1; if (m == i) printf "%s ", $2 }')
   [ "$mine" != ' ' ] || { echo "shard $shard/$count has no suite to run: use fewer shards" >&2; exit 2; }
 fi
 failed=()
 for u in "${units[@]}"; do
-  if skipped "$u"; then echo "skip fsm: ARMATURE_SKIP_FSM=1, so it must be run on its own (CI: the fsm job in .github/workflows/test.yml)"; continue; fi
+  if note=$(skip_note "$u"); then echo "$note"; continue; fi
   [ -z "$shard" ] || [[ $mine == *" $u "* ]] || continue
   t=${u%:*}; part=${u#"$t"}; part=${part#:}
   if out=$(${part:+env ARMATURE_INSTALL_PART="$part"} bash "tests/${t}_test.sh" 2>&1); then echo "ok   $u: $(tail -1 <<<"$out")"
