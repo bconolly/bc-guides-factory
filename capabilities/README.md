@@ -62,7 +62,7 @@ Each record holds the capability's name, version and install date. `install` wri
   - `id`: lower case letters, digits and `_`, starting with a letter. Ids differ.
   - `type`: `usd`, `dir`, `yesno` or `secret`. At most one question is a `secret`.
   - `ask`: the prompt, one line.
-  - `flag`: the installer argument the answer becomes, in `--name` form. Flags differ. Required, except on a `secret`, which has none because it goes to the installer on standard input.
+  - `flag`: the installer argument the answer becomes, in `--name` form. Flags differ, and `--project`, `--add`, `--set`, `--secret-stdin`, `--yes` and `--wipe` are reserved. Required, except on a `secret`, which has none because it goes to the installer on standard input.
   - `default`: optional text that suits the type (an amount such as `12.50`, `yes` or `no`, or a folder). A `secret` has none.
   - `when`: `yes` or `no`, required on `yesno` and not allowed elsewhere. The flag is passed when the answer equals it.
 

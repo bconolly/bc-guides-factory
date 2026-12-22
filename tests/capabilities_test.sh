@@ -75,6 +75,10 @@ for bad_setup in null '"x"' '[]' '{"extra":1}' '{"notes":"x"}' '{"notes":[""]}' 
   with_setup "$bad_setup"; check "validate rejects the setup block $bad_setup" test "$(vrc)" = 1
 done
 
+for flag in --project --add --set --secret-stdin --yes --wipe; do
+  with_setup "$(jq -c --arg f "$flag" '.questions[1].flag = $f' <<<"$FULL")"; check "validate rejects the reserved flag $flag" test "$(vrc)" = 1
+done
+
 pick() { local a=("$@"); PICK="${a[RANDOM % ${#a[@]}]}"; }
 gen_setup() {
   local n=$((RANDOM % 4 + 1)) i t secret=0 q list=""
@@ -100,7 +104,7 @@ break_setup() {
     id) pick "${BADTEXT[@]}" '"A"' '"a b"' '"1a"' del ;;
     type) pick "${BADTEXT[@]}" '"int"' del ;;
     ask) pick "${BADTEXT[@]}" del ;;
-    flag) if [ "$t" = secret ]; then pick '"--key"'; else pick "${BADTEXT[@]}" '"x"' '"-x"' '"--"' '"--X"' '"--a b"' '"--a=b"' del; fi ;;
+    flag) if [ "$t" = secret ]; then pick '"--key"'; else pick "${BADTEXT[@]}" '"x"' '"-x"' '"--"' '"--X"' '"--a b"' '"--a=b"' '"--project"' '"--yes"' '"--wipe"' del; fi ;;
     default) case "$t" in
         usd) pick "${BADTEXT[@]}" '"abc"' '"-1"' '"1."' '"5\n"' 5 ;; yesno) pick "${BADTEXT[@]}" '"maybe"' true ;;
         dir) pick "${BADTEXT[@]}" true ;; secret) pick '"hunter2"' ;;

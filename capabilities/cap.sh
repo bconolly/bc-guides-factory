@@ -49,7 +49,8 @@ SETUP_RULES='
       (if .type | IN("usd", "dir", "yesno", "secret") | not then "\($w): type must be usd, dir, yesno or secret" else empty end),
       (if .ask | text | not then "\($w): ask must be a line of text" else empty end),
       (if .type == "secret" then (if has("flag") then "\($w): a secret takes no flag" else empty end)
-       elif .flag | fits("^--[a-z0-9]+(-[a-z0-9]+)*$") | not then "\($w): flag must have the form --name" else empty end),
+       elif .flag | fits("^--[a-z0-9]+(-[a-z0-9]+)*$") | not then "\($w): flag must have the form --name"
+       elif .flag | IN("--project", "--add", "--set", "--secret-stdin", "--yes", "--wipe") then "\($w): flag is a reserved name" else empty end),
       (if has("default") and (.default | default_ok($q.type) | not) then "\($w): default must suit the type, and a secret has none" else empty end),
       (if .type == "yesno" then (if .when | IN("yes", "no") | not then "\($w): when must be yes or no" else empty end)
        elif has("when") then "\($w): when is only for yesno" else empty end)
