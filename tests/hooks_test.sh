@@ -1151,6 +1151,35 @@ for up in ../.. ../../..; do
   check ".claude link $up: a docs/plan hard link to a .claude file is still denied" prot_reason docs/plan/hard.md
 done
 
+two_links() {
+  link_project; mkdir -p "$EP/docs/plan/sub" "$EP/.claude/skills"; : > "$EP/docs/plan/held.md"
+  [ -z "$1" ] || ln -s "$1" "$EP/.claude/skills/x"
+  if [ "$2" = file ]; then ln -s ../../docs/plan/held.md "$EP/.claude/skills/y"; else ln -s ../../docs/plan/sub "$EP/.claude/skills/y"; fi
+}
+two_links ../.. file
+check "root link plus a file link into docs/plan: the target is still protected" prot_reason docs/plan/held.md
+check "root link plus a file link into docs/plan: an unlinked plan file stays editable" eg_allowed docs/plan/new.md
+two_links ../.. folder
+check "root link plus a folder link into docs/plan: new files in it are still protected" prot_reason docs/plan/sub/new.md
+check "root link plus a folder link into docs/plan: an unlinked plan file stays editable" eg_allowed docs/plan/new.md
+PSEED=${HOOKS_SEED:-$RANDOM$RANDOM}; RANDOM=$PSEED; pbad=0; ups=("" .. ../.. ../../..); kinds=(file folder)
+for ((i=0; i<12; i++)); do
+  up=${ups[RANDOM%4]}; k=${kinds[RANDOM%2]}; two_links "$up" "$k"
+  t=docs/plan/held.md; [ "$k" = file ] || t=docs/plan/sub/n$i.md
+  eg_denied "$t" && eg_allowed docs/plan/free.md || { pbad=$((pbad+1)); echo "  case root link '$up', $k link: wrong"; }
+done
+check "property (seed $PSEED, 12 cases): a link into docs/plan protects its target and only that, with or without a root link" test "$pbad" -eq 0
+
+main_ep=$EP; main_edb=$EDB; outer="$EM/outer"; EP="$outer/.claude/worktrees/w"; EDB="$EP/.git/fsm.db"
+for up in ../../../.. ../../../../.. ../../../../../..; do
+  link_project; mkdir "$EP/.claude/skills"; ln -s "$up" "$EP/.claude/skills/x"
+  check "project inside .claude/worktrees, .claude link $up: code is denied as a link above the project" eval 'why newroot.txt "leads to the project root or above" && why src/a.rs "leads to the project root or above"'
+  check "project inside .claude/worktrees, .claude link $up: docs/plan stays editable" eg_allowed docs/plan/new.md
+done
+link_project
+check "project inside .claude/worktrees with no link: code and docs/plan are editable" eval 'eg_allowed src/a.rs && eg_allowed docs/plan/new.md'
+rm -rf "$outer"; EP=$main_ep; EDB=$main_edb
+
 items_engine_project; git init -q -b zzz "$EM/otherrepo"; git -C "$EM/otherrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x
 check "GIT_DIR in the session does not move the plan gate to another branch" eval 'GIT_DIR="$EM/otherrepo/.git" eg_allowed src/a.rs'
 engine_project

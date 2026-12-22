@@ -61,11 +61,16 @@ esac
 # 2. each folder on the way, and the file, compared with the real ones by identity (same device and inode), which catches
 #    symlinks, hard links (all that is checked under .claude/worktrees/, whose links are not followed) and a file system that folds case or Unicode in its own way;
 # 3. before approval only, the allow-list below, which accepts nothing but plain ASCII names.
-reaches() { found -L "$1" -name worktrees -path '*/.claude/worktrees' -prune -o \( "${@:2}" \); }
+reaches() { found -L "$1" -name worktrees -path '*/.claude/worktrees' -prune -o "${@:2}"; }
 reached_through() {
   local q="$file" tests=()
   while [[ "$q" == "$root"/* ]]; do [ ! -e "$q" ] || tests+=(-o -samefile "$q"); q=${q%/*}; done
-  [ "${#tests[@]}" -gt 0 ] && reaches "$1" "${tests[@]:1}"
+  [ "${#tests[@]}" -gt 0 ] && reaches "$1" "${@:2}" \( "${tests[@]:1}" \)
+}
+links_above() {
+  local q="$root" tests=(-samefile /)
+  while [[ $q == */* ]]; do [ ! -e "$q" ] || tests+=(-o -samefile "$q"); q=${q%/*}; done
+  reaches "$root/.claude" \( "${tests[@]}" \)
 }
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 inside=0; rel=""; engine_script=0
@@ -92,15 +97,13 @@ if [ "$inside" = 1 ]; then
   same "$file" "$root/CLAUDE.local.md" && protected=1
   same "$file" "$root/.mcp.json" && protected=1
   [ -e "$file" ] && found "$root/.claude" -type f -samefile "$file" && protected=1
-  if reaches "$root/.claude" -samefile "$root"; then
-    [[ "$lrel" == docs/plan/* ]] || badlink="A link in .claude/ leads to the project root or above. The owner must remove it: find .claude -type l"
-  else
-    reached_through "$root/.claude" && protected=1
-  fi
+  cut=(-samefile "$root" -prune -o)
+  reached_through "$root/.claude" "${cut[@]}" && protected=1
   reached_through "$root/scripts/fsm" && engine_script=1
   if [[ "$lrel" != docs/plan/* ]]; then
     # With -L only a broken link still has type l. The /. makes find go through a scripts/fsm that is itself a link.
-    ! reaches "$root/.claude" -type l || badlink="A link in .claude/ points to nothing. The owner must remove or repair it: find -L .claude -type l"
+    ! links_above || badlink="A link in .claude/ leads to the project root or above. The owner must remove it: find .claude -type l"
+    ! reaches "$root/.claude" "${cut[@]}" -type l || badlink="A link in .claude/ points to nothing. The owner must remove or repair it: find -L .claude -type l"
     ! found "$root/scripts/fsm/." -type l || engine_script=1
   fi
 fi
