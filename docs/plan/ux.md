@@ -74,7 +74,7 @@ No screens. The owner chose on 20/12/2026 to skip the mockups, so the acceptance
 
 # UX: capability setup menu and gateway, added 22/12/2026
 
-Terminal only, no screens. The mockups are text written by the main session, and no designer agent was run. Amounts are examples. Status: mockup choices made by the owner on 22/12/2026; criteria drafted, not yet agreed.
+Terminal only, no screens. The mockups are text written by the main session, and no designer agent was run. Amounts are examples. Status: mockup choices made by the owner on 22/12/2026; criteria AC-32 to AC-44 agreed by the owner on 22/12/2026.
 
 ## Owner's answers (22/12/2026)
 
@@ -82,6 +82,9 @@ Terminal only, no screens. The mockups are text written by the main session, and
 - Gateway setup: the full flow, asking for the key and all three caps.
 - Used by: unattended runs only. Normal `claude` sessions are unchanged.
 - Status: proxy health, and spend against each cap.
+- Proxy: one shared by all projects on the computer, so the monthly cap covers them all.
+- Removal: removing the last project deletes the API key and keeps the spend history until `--wipe`.
+- Key storage: the system keychain (macOS Keychain, or Secret Service on Linux). What a Linux machine without a keychain does is still open.
 
 ## Mockups
 
@@ -154,5 +157,5 @@ Status:
 - AC-40: `opus`, `sonnet` and `haiku` each reach their pinned Claude model. Any other model is refused. No failure or spent cap moves a request to a different model.
 - AC-41: In a project with the gateway added, the autonomous runner uses it and refuses to start if it is unhealthy. It never falls back to direct billing. In a project without it, the runner behaves as today. Normal `claude` sessions are unchanged.
 - AC-42: `cap.sh status gateway` shows proxy health, and spend against the monthly, project and last run caps. It exits non-zero when the proxy is unhealthy.
-- AC-43: Uninstalling removes the project's key and settings and leaves the project's files as they were. The shared containers, stored API key and spend data go when the last project is removed, after a warning.
+- AC-43: Uninstalling removes the project's key and settings and leaves the project's files as they were. When the last project is removed, the shared containers and the stored API key go too, after a warning. The spend history stays until uninstall is run with `--wipe`.
 - AC-44: Automated tests make no paid call and use no real API key. A paid check runs only after the owner approves it.
