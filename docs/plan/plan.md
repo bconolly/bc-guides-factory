@@ -6,6 +6,8 @@ The single plan for this project. The approval gate checks it. Do not write code
 
 From `docs/plan/intent.md`, confirmed by the owner on 20/12/2026. Model the workflow's lifecycles (task, plan approval, slice judging, later the unattended run) as explicit state machines so illegal transitions are impossible, quality is provable, and agents read a compact state instead of prose. Later, give installed projects the same pattern. Owner decisions (parallel items, 20/12/2026): features and bugs run in parallel on separate branches, one plan and marker per item under `docs/plan/items/<id>/`, item chosen by branch `item/<id>`, projects without `items/` unchanged; slice P1 goes first. Owner decisions: tables under `docs/machines/`; SQLite working store with a committed JSONL export; S1 (task lifecycle) first.
 
+Third intent, confirmed by the owner on 22/12/2026: a guided setup menu for capabilities, and a `gateway` capability that runs LiteLLM locally to cap spending on unattended runs billed to an API key (S16 to S20). Cloud sessions and subscription usage are out of scope.
+
 ## UX and acceptance criteria
 
 No screens. Terminal mockups and the criteria are in `docs/plan/ux.md`. No designer agent was run; the mockups are text written by the main session.
@@ -58,22 +60,49 @@ Same text in `docs/plan/ux.md`. Ids run AC-32 to AC-37. The deferred rows they c
 - AC-36: `docs/plan/security.md`, the S10 spike note and `docs/harness-changes.md` match what was built. A STRIDE row is marked mitigated only with its passing test named, and anything the owner has not confirmed stays open.
 - AC-37: `check.sh` gives a project in a subfolder of a repo the same verdicts as the same project at the repo root. A test file that only grew is not reported as shortened, a shortened one is, and a change to that project's `docs/plan/plan.md` or `docs/plan/APPROVED` fails `protected-untouched`. Results for a project at the repo root do not change. `template/docs/security-checks.md` says what CI does and does not do for a subfolder install.
 
+### Capability setup menu and gateway (S16 to S20) acceptance criteria
+
+Mockups and the owner's answers: `docs/plan/ux.md`. Agreed by the owner on 22/12/2026.
+
+- AC-38: `cap.sh setup` lists every capability that can be installed, with whether the project has it, and takes one or more numbers. An invalid choice asks again. `q`, end of input or answering no installs nothing.
+- AC-39: Before installing, setup checks what each chosen capability needs, names anything missing, and offers to continue with the rest. One capability failing does not stop the others or record the failed one, and the exit code is non-zero.
+- AC-40: Setup asks each capability's own questions with defaults, shows a summary, and changes nothing until the owner says yes. The questions come from the capability, so adding a capability needs no change to the menu. `rag`, `active-security` and `gateway` all have guided setup.
+- AC-41: Setup can run without prompts using flags. Without a terminal and without the needed flags it refuses, and does not wait for input.
+- AC-42: On a clean macOS or Linux machine with the required tools, setup leaves the gateway healthy with no file edited by hand.
+- AC-43: The gateway listens on the local computer only. Its images are pinned by digest, and installation stops if the LiteLLM image's signature check fails.
+- AC-44: The API key is typed hidden. It never appears in arguments, output, logs, the project or git, and unattended runs cannot see it. A run sees only its own key, which expires and is revoked when the run ends, including after a timeout or interruption.
+- AC-45: A request over the run, project or monthly cap is refused, shown separately for each cap against a fake provider. `--max-budget-usd` still applies.
+- AC-46: `opus`, `sonnet` and `haiku` each reach their pinned Claude model. Any other model is refused. No failure or spent cap moves a request to a different model.
+- AC-47: In a project with the gateway added, the autonomous runner uses it and refuses to start if it is unhealthy. It never falls back to direct billing. In a project without it, the runner behaves as today. Normal `claude` sessions are unchanged.
+- AC-48: `cap.sh status gateway` shows proxy health, and spend against the monthly, project and last run caps. It exits non-zero when the proxy is unhealthy.
+- AC-49: Uninstalling removes the project's key and settings and leaves the project's files as they were. When the last project is removed, the shared containers and the stored API key go too, after a warning. The spend history stays until uninstall is run with `--wipe`.
+- AC-50: Automated tests make no paid call and use no real API key. A paid check runs only after the owner approves it.
+- AC-51: The regression test `rag publishes its ports on this computer only` passes, it fails for the reported bug before the fix, and the full suite passes (the 10 `replay` sandbox checks that already fail in the cloud container are judged by CI).
+
 ## Architecture
 
 Summary of `docs/plan/architecture.md`. One transition table per machine in `docs/machines/`. A Python engine over the standard-library `sqlite3`, behind `scripts/fsm/fsm.sh`, commits state and a hash-chained history row in one transaction. A committed JSONL export rebuilds the database. `progress.md` and a compact state are generated views, so the existing hooks keep working in S1. A linter checks the tables. S1 changes no `.claude/` hook (P1 does, applied by the owner by hand because the gate protects `.claude/`); hooks move onto the engine in S2. Existing precedent: `capabilities/benchmark/hillclimb-state.sh` and `tests/hillclimb_state_test.sh`. Note: `progress-check.sh` says it deliberately checks no legal transitions, because Stop fires only at turn end; the engine checks each transition at the moment it is made.
 
+S16 to S20: `docs/plan/architecture-gateway.md`. `cap.sh setup` reads each capability's questions from its manifest. One LiteLLM proxy and its Postgres run in Docker on the owner's computer, with the real key in the system keychain. The unattended runner gets a new capped key for each run.
+
 ## Security
 
 Summary of `docs/plan/security.md`. No sign-in. Roles: owner, developer agent, code and security reviewers, judge; the role is declared per call and the owner's typed yes stays the real guard. Six rows for the engine: five open (planned) and one accepted by you (engine availability, with a `rebuild` recovery). The rows turn mitigated when T2, T3, T4 and T5 tests pass. No new dependency. Four P1 rows (branch name path escape, marker reuse, unparsable branch, shared files) are open (planned) and settled with you on 20/12/2026; they turn mitigated when the P1-T1 and P1-T2 tests pass.
+
+S16 to S20: 14 rows in the last section of `docs/plan/security.md`. One accepted by the owner, and 13 open (planned), three of them with a residual risk the owner accepted. All on 22/12/2026.
 
 ## Cost
 
 - Services and licences: none. SQLite and Python are already on the machine (SQLite 3.53.1 checked in this session).
 - Agent tokens and time to build S1: unknown. No source yet. The slice record will log it.
 
+- S16 to S20: tests, spikes and the self-test use a fake provider and cost nothing in model use. Gateway runs are limited by the owner's caps, with possible slight overshoot. Unknown: Claude prices and the live check cost (until S17-T1), Docker's licence terms for the owner's Mac, and container disk and memory use. Agent tokens and time to build: unknown.
+
 ## CI and deployment
 
 CI: `.github/workflows/test.yml` runs `bash tests/run-all.sh`, so adding `fsm` to the list in `tests/run-all.sh` puts the new test in CI. The new test and edits to `tests/run-all.sh` may need a reasoned row in `docs/harness-changes.md`, and an entry in `tests/fixtures/gate-tests.txt` if it counts as a gate test; to confirm in T5. Deployment: not deployed.
+
+S16 to S20: the stub tests join `tests/run-all.sh`. S18-T5 adds a Linux Docker job and a macOS job to `.github/workflows/test.yml`, with no secrets, and needs the owner's approval. Not deployed.
 
 ## Slices and tasks
 
@@ -147,6 +176,39 @@ Deferred rows each task closes (42 in all: the 38 first chosen and 4 found while
 
 Checked at the end of S15: AC-32 by S15-T2; AC-33 by S15-T3; AC-34 by S15-T4; AC-35 by S15-T5; AC-36 by S15-T1 and S15-T6; AC-37 by S15-T7; `bash tests/run-all.sh` by S15-T6. The fixes reach this repo's own `.claude/` only when the owner runs `bash install.sh --upgrade .` after the merge.
 
+### Capability setup menu and gateway (S16 to S20) tasks
+
+Full design: `docs/plan/architecture-gateway.md`. Build order S16 to S20; S17 can run beside S16. If an S17 result breaks an agreed criterion, work stops and the owner decides before S18. No app, so the walking skeleton is exempt. **[owner]** marks a task that needs the owner's approval or their Mac.
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| S16-T1 | Setup block in manifests | S16 Setup menu for existing capabilities | AC-40 | `cap.sh` (`validate_one`: `setup`, optional `check` and `current` commands), `capabilities/README.md`, `tests/capabilities_test.sh` | 200 | Every existing manifest stays valid. Any single broken field in a valid setup block fails `validate`. `validate` always ends in 0 or 1 on any JSON |
+| S16-T2 | Prompt helpers | S16 Setup menu for existing capabilities | AC-38, AC-40 | `capabilities/_lib/ask.sh`, `tests/ask_test.sh`, `tests/pty_run.py` (standard library), `tests/run-all.sh`, `docs/harness-changes.md`. Hidden input turns echo back on after Ctrl-C | 280 | A pick list is accepted only if every number is on the menu, and repeats collapse to one. A typed value is either refused or meets its type. A secret never appears in output. End of input always means "no" |
+| S16-T3 | Numbered menu | S16 Setup menu for existing capabilities | AC-38, AC-39, AC-40 | `capabilities/_lib/setup.sh`, `cap.sh`, `tests/cap_setup_test.sh`, `tests/run-all.sh`, `docs/harness-changes.md`. List, picks, requirement check, "continue with the rest", questions, summary, yes. One failure does not stop the others and the exit code is 1 | 350 | For any set of picks and failures, the recorded set equals the set that installed successfully. Without a yes, no installer is called and no file changes |
+| S16-T4 | Setup without prompts | S16 Setup menu for existing capabilities | AC-41 | `capabilities/_lib/setup.sh`, `cap.sh`, `tests/cap_setup_test.sh`. `--add`, `--set`, `--secret-stdin`, `--yes`. Refuses at once without a terminal when anything needed is missing, and names the missing flag | 200 | Same answers by prompt or by flag give the same installer arguments. A secret never reaches an argument list |
+| S16-T5 | rag and active-security questions | S16 Setup menu for existing capabilities | AC-40 | `rag/capability.json` (source repo, start now), `active-security/capability.json` (notes only: its scope file is the owner's authorisation, so the menu does not fill it in), `tests/cap_setup_test.sh`, `README.md`, `capabilities/README.md` | 150 | n/a: data and docs. Example tests with stub installers |
+| S17-T1 | Image and model pins | S17 Gateway spikes | AC-43, AC-46 | `docs/spikes/s17-pins.md`. Newest stable LiteLLM release that is at least 30 days old on the pin date, has no open advisory against it, and passes the signature check on its digest. (v1.114.2, dated 19/12/2026, is too new today.) A Postgres digest. Both must cover amd64 and arm64. Exact `opus`, `sonnet` and `haiku` ids and every price field from Anthropic's pages, with URL and date | 80 | n/a: research note |
+| S17-T2 | LiteLLM behaviour | S17 Gateway spikes | AC-43, AC-44, AC-45, AC-46 | `docs/spikes/s17-litellm.md` and throwaway scripts kept in the note. (a) Messages route: headers, system array, streaming and error bodies pass unchanged. (b) Each cap refuses separately and the fake server gets no request. (c) Team = project works without a paid licence. (d) Calendar month or rolling 30 days. (e) Stopping Postgres makes requests fail, not pass. (f) A deleted or expired key is refused at once, or how long it lingers. (g) A run key is refused on key, team, model, config and spend routes, and on any provider pass-through route that skips the model list or pricing. (h) Real key, admin key and a marked prompt are absent from logs, database and `docker inspect`. (i) How soon spend is final after a run, and whether it survives key deletion and a crash. (j) Changing a cap keeps spend. (k) JSON config, telemetry off, prices taken from our file and not fetched. (l) Entry script works in the image. (m) What cached, long-context and server-tool tokens cost in LiteLLM compared with Anthropic's price page | 250 | n/a: research note |
+| S17-T3 | Isolation **[owner: runs the Mac part]** | S17 Gateway spikes | AC-44, AC-47 | `docs/spikes/s17-isolation.md`. Real `claude`, unattended settings and a fake server that scripts an allowed command, so no paid call. From inside the sandbox, try the keychain command, the Docker socket, the gateway port, the container's address and other processes' environments. Also: storing a secret with no value in the arguments; keychain prompts on macOS, over SSH and when locked; which model claude asks for when no model is set; whether a saved subscription login is ignored | 200 | n/a: research note |
+| S18-T1 | Pins and config generator | S18 Local gateway | AC-43, AC-46 | `capabilities/gateway/{images.json,models.json,config.jq}`, `tests/gateway_test.sh`, `tests/run-all.sh`, `docs/harness-changes.md` | 250 | Any generated config has exactly the three pinned models, no fallback, prices above zero and the given caps. Any missing or zero price, floating tag, provider other than `anthropic`, or release under 30 days old at its pin date is refused |
+| S18-T2 | Keychain adapter | S18 Local gateway | AC-44 | `capabilities/gateway/secrets.sh`, `tests/gateway_test.sh`, with stub `security` and `secret-tool` | 220 | Set then get returns the same bytes for any printable secret. No stub ever sees a secret in its arguments. A missing or locked keychain is an error, never an empty value |
+| S18-T3 | Start, stop and health | S18 Local gateway | AC-42, AC-43 | `capabilities/gateway/{compose.yml,entry.sh,lib.sh,gateway.sh}`, `tests/gateway_test.sh`. Order: verify signature on the pinned digest, pull, start, pass secrets, wait for health. `cosign` is a listed requirement | 340 | A failed or missing signature check never reaches a `docker` pull or start. Every published port starts with `127.0.0.1`. Start twice equals start once |
+| S18-T4 | Fake provider and self-test | S18 Local gateway | AC-43, AC-44, AC-45, AC-46, AC-50 | `capabilities/gateway/{fake_upstream.py,selftest.sh}`, `tests/gateway_e2e_test.sh`. A separate throwaway Compose project with a fake key, using the LiteLLM image's own Python for the fake server. Checks run, project and monthly caps one at a time, three models, an unknown model, no switch on failure or spent cap, database loss, revocation and "key not visible" | 380 | For any order of the three caps, the lowest remaining one refuses. The self-test never reads the keychain and never contacts Anthropic |
+| S18-T5 | End-to-end CI jobs **[owner approves `.github/` edit]** | S18 Local gateway | AC-43, AC-45, AC-50 | `.github/workflows/test.yml`, `tests/ci_test.sh`. Linux job: real Docker, signature check and `gateway_e2e_test.sh`. macOS job: menu, prompt and keychain tests without Docker. No secrets, read-only, pinned actions | 90 | n/a: config. Example checks only |
+| S19-T1 | Enrol a project | S19 Unattended runs use the gateway | AC-42, AC-47 | `capabilities/_lib/{record.sh,gateway-enrolled.sh}`, `cap.sh` (uses `record.sh`), `capabilities/gateway/install.sh` (`install`), `tests/{gateway_test.sh,capabilities_test.sh}` | 380 | Enrolling twice gives the same state. Run, project and monthly caps out of order are refused. A project in either list counts as enrolled. A damaged record is refused, not read as "no" |
+| S19-T2 | Run keys | S19 Unattended runs use the gateway | AC-44, AC-45 | `capabilities/gateway/run-key.sh`, `tests/gateway_test.sh` | 250 | Lifetime is never longer than the time cap plus five minutes. Any failure before minting prints no key. `end` can be called twice |
+| S19-T3 | Runner uses the gateway | S19 Unattended runs use the gateway | AC-44, AC-45, AC-47 | `capabilities/autonomous/{run.sh,README.md}`, `capabilities/_lib/claude-run.sh`, `capabilities/benchmark/run-pilot.sh` (copy list), `tests/{autonomous_test.sh,benchmark_pilot_test.sh}`, `docs/harness-changes.md` (harness path, reasoned row) | 330 | Not enrolled: claude gets the same arguments and environment as before, for any caller environment. Enrolled: no `ANTHROPIC_*` or `CLAUDE_CODE_*` value from the caller gets through. Done, stop, error, timeout and signal all end with a revoke call. An unhealthy gateway never starts claude |
+| S20-T1 | Status | S20 Gateway in the menu | AC-48 | `capabilities/gateway/install.sh` (`status`), `tests/gateway_test.sh`. Unknown spend is shown as `unknown`, never as zero | 150 | Exit 0 only when healthy. Any API answer, however malformed, gives plain text and no secret |
+| S20-T2 | Removal | S20 Gateway in the menu | AC-49 | `capabilities/gateway/install.sh` (`uninstall`, `--wipe`, `--yes`), `cap.sh` (drops an empty local record and its folder), `tests/{gateway_test.sh,capabilities_test.sh}`. Asks before removing the last project. Refuses, with nothing changed, when Docker is not running or `--wipe` would delete other projects' history. The one existing check that reads the emptied record is changed to accept its absence, with the reason in the commit | 280 | For any sequence of add and remove, the containers and real key exist exactly while at least one project is enrolled. The volume goes only with `--wipe`. Project files are the same before and after |
+| S20-T3 | Menu entry and live check | S20 Gateway in the menu | AC-40, AC-42, AC-50 | `capabilities/gateway/{capability.json,README.md,gateway.sh}` (`check`, `current`, `check-live`), `capabilities/README.md`, `README.md`, `tests/gateway_test.sh`. Setup runs the self-test before it finishes. `check-live` sends one small request per model through a capped key, and only after a typed yes. It is refused without a terminal | 300 | `current` never prints a secret. `check-live` makes no request without a yes |
+| S20-T4 | Clean-machine proof **[owner runs the Mac part and approves any live check]** | S20 Gateway in the menu | AC-42, AC-44, AC-48, AC-49 | `tests/gateway_e2e_test.sh`, `docs/plan/evidence/gateway-setup.md`. Linux in CI: setup by flags, run, status, removal. macOS: the owner runs the menu once and keeps the transcript, because no CI coverage of Docker on macOS is assumed | 180 | n/a: end-to-end examples |
+
+### BUG-8 rag ports on this computer only
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| FIX-8 | rag ports on this computer only | BUG-8 | AC-51 | `capabilities/rag/docker-compose.yml` (bind both published ports to `127.0.0.1`), `tests/rag_install_test.sh`, `capabilities/rag/README.md` | 30 | n/a: a two-line config change. Example test only |
+
 ## Deferred acceptance criteria
 
 - AC-10: slice S2, planned after the owner accepts S1.
@@ -156,20 +218,20 @@ Checked at the end of S15: AC-32 by S15-T2; AC-33 by S15-T3; AC-34 by S15-T4; AC
 
 ## Planning gate checklist
 
-- [x] Intent framed through the interview: owner answered the scope, proof, speed, tables, store and first-slice questions on 20/12/2026; `intent.md`
+- [x] Intent framed through the interview: owner answered the scope, proof, speed, tables, store and first-slice questions on 20/12/2026; `intent.md`; S16 to S20 answered 22/12/2026
 - [ ] UX mocked up
-- [x] Goals and acceptance criteria written from the mockups: AC-1 to AC-13 in `ux.md`, written after the terminal mockups
+- [x] Goals and acceptance criteria written from the mockups: AC-1 to AC-13 in `ux.md`, written after the terminal mockups; AC-38 to AC-50 agreed 22/12/2026
 - [ ] Architecture uses DDD and vertical slices
 - [ ] SOLID principles applied
 - [x] ACID transactions wherever there is a data store: AC-3: state and history row in one SQLite transaction; tested in S1-T3
 - [ ] APIs separate the tiers, with logic in the right tier
 - [ ] Event driven where more than one domain is involved
-- [x] Authentication answered, including social logins and MFA: `security.md`: none, local tool, owner confirmed 20/12/2026
-- [x] Authorisation and roles answered: `security.md`: authorisation and four roles, owner confirmed 20/12/2026
-- [x] NIST and OWASP guidance applied: `security.md`: A01, A03, A08, A09 and NIST SSDF PS.3 noted
-- [x] STRIDE table filled in for each trust boundary: `security.md`: six state machine rows (five open, one accepted) and four parallel items rows (all open, planned), each settled with the owner on 20/12/2026
-- [x] SBOM kept, and trusted libraries only: no new dependency; standard-library Python only (`security.md`)
+- [x] Authentication answered, including social logins and MFA: `security.md`: none, local tool, owner confirmed 20/12/2026; gateway: none, local only, confirmed 22/12/2026
+- [x] Authorisation and roles answered: `security.md`: authorisation and four roles, owner confirmed 20/12/2026; gateway: three roles, confirmed 22/12/2026
+- [x] NIST and OWASP guidance applied: `security.md`: A01, A03, A08, A09 and NIST SSDF PS.3 noted; gateway: A01, A02, A05, A08, A09, PW.4 and PS.2
+- [x] STRIDE table filled in for each trust boundary: `security.md`: six state machine rows (five open, one accepted) and four parallel items rows (all open, planned), each settled with the owner on 20/12/2026; gateway: 14 rows, residual risks accepted by the owner on 22/12/2026
+- [x] SBOM kept, and trusted libraries only: no new dependency; standard-library Python only (`security.md`); S16 to S20 add the LiteLLM and Postgres images and `cosign`, chosen and checked in S17-T1
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026

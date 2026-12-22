@@ -15,5 +15,12 @@
     "reviewer_tools": ["mcp__plugin_armature-rag_snippets__search_snippets", "mcp__plugin_armature-rag_snippets__get_snippet"],
     "project_files": []
   },
+  "setup": {
+    "notes": ["Starting now runs Postgres and Ollama, downloads the embedding model if missing and ingests the library."],
+    "questions": [
+      {"id": "source_repo", "type": "dir", "ask": "Git repo the daily auto-update reads", "flag": "--source-repo", "optional": true},
+      {"id": "start", "type": "yesno", "ask": "Start the database and ingest now?", "flag": "--no-start", "default": "yes", "when": "no"}
+    ]
+  },
   "docs": "README.md"
 }

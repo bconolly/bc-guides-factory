@@ -82,3 +82,91 @@ No screens and no new flow, so no mockups. The criteria come from the deferred r
 - AC-35: CI tests fail if the `fsm` job is removed or made conditional while the `bash` job skips that suite. The upgrade proof counts a suite that fails in both the clone and the root as skipped, never as passed. The rule ledger check is shown to refuse a row whose test name does not exist.
 - AC-36: `docs/plan/security.md`, the S10 spike note and `docs/harness-changes.md` match what was built. A STRIDE row is marked mitigated only with its passing test named, and anything the owner has not confirmed stays open.
 - AC-37: `check.sh` gives a project in a subfolder of a repo the same verdicts as the same project at the repo root. A test file that only grew is not reported as shortened, a shortened one is, and a change to that project's `docs/plan/plan.md` or `docs/plan/APPROVED` fails `protected-untouched`. Results for a project at the repo root do not change. `template/docs/security-checks.md` says what CI does and does not do for a subfolder install.
+
+# UX: capability setup menu and gateway, added 22/12/2026
+
+Terminal only, no screens. The mockups are text written by the main session, and no designer agent was run. Amounts are examples. Status: mockup choices made by the owner on 22/12/2026; criteria AC-38 to AC-50 agreed by the owner on 22/12/2026.
+
+## Owner's answers (22/12/2026)
+
+- Menu: a numbered list, not arrow keys, so it works with screen readers, over SSH and in any terminal.
+- Gateway setup: the full flow, asking for the key and all three caps.
+- Used by: unattended runs only. Normal `claude` sessions are unchanged.
+- Status: proxy health, and spend against each cap.
+- Proxy: one shared by all projects on the computer, so the monthly cap covers them all.
+- Removal: removing the last project deletes the API key and keeps the spend history until `--wipe`.
+- Key storage: the system keychain (macOS Keychain, or Secret Service on Linux). On a Linux machine without a working keychain, setup refuses and says what to install.
+
+## Mockups
+
+The menu:
+
+    $ cap.sh setup --project ../app
+
+    Capabilities for ../app
+      1  gateway          not added   spending caps and model routing
+      2  rag              added       snippet library
+      3  active-security  not added   sandboxed security scans
+
+    Add which? (for example 1 3, or q to quit): 1 3
+
+    Checking what they need
+      gateway          ok
+      active-security  missing: python3
+                       Install it, then run this again.
+
+    Continue with gateway only? [y/N]
+
+Gateway setup:
+
+    Anthropic API key (hidden):  ********
+    Monthly cap, all projects, US$:  50
+    Cap for this project, US$ a month:  20
+    Default cap per unattended run, US$:  3
+
+    Summary
+      Proxy      this computer only
+      Image      pinned and signature checked
+      Models     opus, sonnet, haiku (pinned Claude models)
+      Caps       US$50 month, US$20 project, US$3 run
+      Billing    runs through the gateway are billed to
+                 your API key, not your subscription
+      Not covered: cloud sessions
+
+    Install? [y/N] y
+
+      ok  proxy healthy
+      ok  each model name reaches the right model
+      ok  over-cap request refused (fake provider)
+      ok  real API key not visible to runs
+
+An unattended run:
+
+    $ cap.sh run autonomous -- --project ../app --slice S1 --max-budget-usd 3
+    gateway: new key for this run, cap US$3
+
+Status:
+
+    $ cap.sh status gateway --project ../app
+
+    gateway 0.1.0 (scope: local)
+      proxy        healthy
+      all projects US$18.20 of US$50.00 this month
+      this project US$6.40 of US$20.00 this month
+      last run     S1  US$1.85 of US$3.00  finished
+
+## Acceptance criteria
+
+- AC-38: `cap.sh setup` lists every capability that can be installed, with whether the project has it, and takes one or more numbers. An invalid choice asks again. `q`, end of input or answering no installs nothing.
+- AC-39: Before installing, setup checks what each chosen capability needs, names anything missing, and offers to continue with the rest. One capability failing does not stop the others or record the failed one, and the exit code is non-zero.
+- AC-40: Setup asks each capability's own questions with defaults, shows a summary, and changes nothing until the owner says yes. The questions come from the capability, so adding a capability needs no change to the menu. `rag`, `active-security` and `gateway` all have guided setup.
+- AC-41: Setup can run without prompts using flags. Without a terminal and without the needed flags it refuses, and does not wait for input.
+- AC-42: On a clean macOS or Linux machine with the required tools, setup leaves the gateway healthy with no file edited by hand.
+- AC-43: The gateway listens on the local computer only. Its images are pinned by digest, and installation stops if the LiteLLM image's signature check fails.
+- AC-44: The API key is typed hidden. It never appears in arguments, output, logs, the project or git, and unattended runs cannot see it. A run sees only its own key, which expires and is revoked when the run ends, including after a timeout or interruption.
+- AC-45: A request over the run, project or monthly cap is refused, shown separately for each cap against a fake provider. `--max-budget-usd` still applies.
+- AC-46: `opus`, `sonnet` and `haiku` each reach their pinned Claude model. Any other model is refused. No failure or spent cap moves a request to a different model.
+- AC-47: In a project with the gateway added, the autonomous runner uses it and refuses to start if it is unhealthy. It never falls back to direct billing. In a project without it, the runner behaves as today. Normal `claude` sessions are unchanged.
+- AC-48: `cap.sh status gateway` shows proxy health, and spend against the monthly, project and last run caps. It exits non-zero when the proxy is unhealthy.
+- AC-49: Uninstalling removes the project's key and settings and leaves the project's files as they were. When the last project is removed, the shared containers and the stored API key go too, after a warning. The spend history stays until uninstall is run with `--wipe`.
+- AC-50: Automated tests make no paid call and use no real API key. A paid check runs only after the owner approves it.

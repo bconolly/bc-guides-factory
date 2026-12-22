@@ -348,3 +348,41 @@ Card answers. The chosen rows are planned in slice S15.
 | S15-T6-code-4 | S15-T6 | upgrade row cites root_upgrade with no check name and no check for the CODEOWNERS claim (docs/plan/security.md:153) | code-reviewer | open |
 | S15-T6-sec-1 | S15-T6 | CLAUDE.md row says the owner approved a trade-off; ledger row 29 holds no owner quote or date (docs/plan/security.md:154) | security-reviewer | open |
 | S15-T6-sec-2 | S15-T6 | the trustworthy-runs note contradicts itself on whether the owner reviewed the rows (docs/plan/security.md:159) | security-reviewer | open |
+| NM-1-code-1 | NM-1 | finding a plan table column by header exists three times and check-owners.sh does not normalise header cells (capabilities/autonomous/check.sh:32) | code-reviewer | open |
+| NM-1-sec-6 | NM-1 | the owner's root copy needs finding-stats.sh, observations.sh and plan-slices.sh together, or both scripts exit 2 (.claude/skills/build-slice) | security-reviewer | open |
+| NM-1-sec-7 | NM-1 | the three header readers already differ slightly and can drift further (template/.claude/skills/build-slice/plan-slices.sh:9) | security-reviewer | open |
+| NM-1-sec-8 | NM-1 | the check_instrument refusal message does not name the template build-slice folder it now covers (capabilities/benchmark/replay.sh:456) | security-reviewer | open |
+| NM-1-sec-9 | NM-1 | no harness-changes row for replay.sh, plan-template.md or the template plan.md changes of NM-1 (docs/harness-changes.md) | security-reviewer | open |
+| S16-T1-code-1 | S16-T1 | the property runs use one fixed seed and never break notes or top-level setup keys (tests/capabilities_test.sh:115) | code-reviewer | open |
+| S16-T1-code-2 | S16-T1 | the existing scope check matches substrings, so a scope such as "loc" passes validate (capabilities/cap.sh) | code-reviewer | open |
+| S16-T1-sec-1 | S16-T1 | a question flag may be a reserved name such as --project, --yes or --wipe (capabilities/cap.sh) | security-reviewer | fixed in S16-T3 |
+| S16-T1-sec-2 | S16-T1 | a dir default or typed value may start with a dash and be read as an option (capabilities/_lib/ask.sh) | security-reviewer | fixed in S16-T2 |
+| S16-T1-sec-3 | S16-T1 | rejected manifest ids and field names are printed raw, so control characters can reach the terminal (capabilities/cap.sh) | security-reviewer | open |
+| S16-T2-code-1 | S16-T2 | if a caller's signal trap returns, the hidden read may resume with echo on; not run (capabilities/_lib/ask.sh:55) | code-reviewer | fixed in S16-T3 |
+| S16-T2-code-2 | S16-T2 | the NM-1 replay.sh harness-changes row says a name column was added, but the Name header was removed (docs/harness-changes.md:151) | code-reviewer | open |
+| S16-T2-code-3 | S16-T2 | the property runs use one fixed seed, as S16-T1-code-1 (tests/ask_test.sh:58) | code-reviewer | open |
+| S16-T2-sec-1 | S16-T2 | needs_validation, same as code-1: missing facts are whether bash resumes the read and whether any caller traps and returns (capabilities/_lib/ask.sh:55) | security-reviewer | fixed in S16-T3 |
+| S16-T2-sec-2 | S16-T2 | a failed stty -echo is not checked, so a secret could be read with echo on (capabilities/_lib/ask.sh:56) | security-reviewer | open |
+| S16-T2-sec-3 | S16-T2 | ASK_ANSWER keeps the previous answer when stty -g fails (capabilities/_lib/ask.sh:53) | security-reviewer | open |
+| S16-T2-sec-4 | S16-T2 | QUIT and TSTP are not handled, so echo may stay off (capabilities/_lib/ask.sh:55) | security-reviewer | open |
+| S16-T2-sec-5 | S16-T2 | inside a subshell the re-sent signal would go to the parent, so call ask_secret directly (capabilities/_lib/ask.sh:55) | security-reviewer | open |
+| S16-T2-sec-6 | S16-T2 | the secret stays in ASK_ANSWER and is exported if that name was already exported (capabilities/_lib/ask.sh) | security-reviewer | open |
+| S16-T2-sec-7 | S16-T2 | usd, yesno and dir rules exist in both cap.sh default_ok and ask_type_ok and can drift (capabilities/cap.sh:43) | security-reviewer | open |
+| S16-T2-sec-8 | S16-T2 | usd accepts 0, so gateway caps must also use spend_positive (capabilities/_lib/ask.sh) | security-reviewer | open |
+| S16-T3-code-1 | S16-T3 | a current command that prints two JSON objects passes the check, so questions are skipped and the installer runs with no answers (capabilities/_lib/setup.sh:35) | code-reviewer | fixed in S16-T4 |
+| S16-T3-code-2 | S16-T3 | the property runs use one fixed seed, as S16-T1-code-1 (tests/cap_setup_test.sh:114) | code-reviewer | open |
+| S16-T3-sec-1 | S16-T3 | description and check output are printed raw, so control characters can disguise menu lines (capabilities/_lib/setup.sh:21) | security-reviewer | open |
+| S16-T3-sec-2 | S16-T3 | check and current run before the yes and nothing says they must only read (capabilities/README.md) | security-reviewer | open |
+| S16-T3-sec-3 | S16-T3 | after a trapped TERM or HUP, keys still being typed may show; a caller that carries on should discard pending input (capabilities/_lib/ask.sh) | security-reviewer | open |
+| S16-T4-code-3 | S16-T4 | the property runs use one fixed seed, as S16-T1-code-1 (tests/cap_setup_test.sh:221) | code-reviewer | open |
+| S16-T4-sec-1 | S16-T4 | ask_piped does not clear ASK_ANSWER first, so a read error could keep an earlier value as the secret; not run (capabilities/_lib/ask.sh:20) | security-reviewer | open |
+| S16-T4-sec-2 | S16-T4 | a current command answering JSON false falls back to the manifest default, and the README does not say how yes/no is written (capabilities/_lib/setup.sh) | security-reviewer | open |
+| S16-T5-sec-3 | S16-T5 | rag's Postgres and Ollama ports are published on all interfaces; owner chose to fix on this branch (capabilities/rag/docker-compose.yml) | security-reviewer | fixed in FIX-8 |
+| S16-T5-sec-4 | S16-T5 | with --add rag --yes and no terminal, start defaults to yes, and the README does not point to --set rag.start=no (capabilities/README.md) | security-reviewer | open |
+| S16-T5-sec-5 | S16-T5 | an .env already written unquoted by the old installer is sourced before it can be rewritten, so it needs a hand edit (capabilities/rag/README.md) | security-reviewer | open |
+| S16-T5-sec-6 | S16-T5 | a read error from grep is treated as no lines left, which could replace .env with one line (capabilities/rag/install.sh:42) | security-reviewer | open |
+| FIX-8-sec-1 | FIX-8 | security.md has no row for rag's published ports (docs/plan/security.md) | security-reviewer | open |
+| FIX-8-sec-2 | FIX-8 | unverified: Docker Engine before 28.0 on Linux may let hosts on the same segment reach 127.0.0.1 ports; missing fact: not checked against Docker's documentation (capabilities/rag/README.md) | security-reviewer | open |
+| FIX-8-sec-3 | FIX-8 | extract ports_local_only into a shared test helper when S18-T3 needs it (tests/rag_install_test.sh) | security-reviewer | open |
+| FIX-8-sec-4 | FIX-8 | ports_local_only reads text, so ports added by include, extends or an override file would be missed (tests/rag_install_test.sh) | security-reviewer | open |
+| FIX-8-sec-5 | FIX-8 | rag's database password is fixed and the ollama image is not pinned (capabilities/rag/docker-compose.yml) | security-reviewer | open |
