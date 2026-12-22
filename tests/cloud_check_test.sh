@@ -78,16 +78,23 @@ check "a counter file with garbage reads as 0" bash -c '. "$1"; echo "junk;rm" >
 dirsid="$W/dsid"; mkdir -p "$dirsid"
 check "a write is refused when the counter name is a directory, and nothing moves into it" bash -c 'TMPDIR="$2"; . "$1"; d=$(tries_dir); mkdir "$d/s-dir"; ! tries_write s-dir 1 2>/dev/null && [ -z "$(ls -A "$d/s-dir")" ]' _ "$HOOK" "$dirsid"
 
+commit() { git -C "$1" -c user.email=t@t -c user.name=t commit -q "${@:2}"; }
 P="$W/proj"; mkdir -p "$P/.github/scripts"
-git -C "$P" init -q . && git -C "$P" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
-git -C "$P" update-ref refs/remotes/origin/main HEAD
 cat > "$P/.github/scripts/check.sh" <<'STUB'
 [ "$1 $3 $5" = "--project --base --head" ] || exit 2
 echo "$4" > "$2/base-seen"
+stat -c %a "$(dirname "$0")" > "$2/copy-mode"
+[ "$(cat "$2/verdict")" = hang ] && sleep 10
 [ "$(cat "$2/verdict")" = crash ] && exit 7
 [ "$(cat "$2/verdict")" = pass ] && { echo "PASS tests-kept"; echo "CHECKS PASS"; exit 0; }
 cat "$2/fail-lines"; echo "CHECKS FAIL"; exit 1
 STUB
+: > "$P/.github/scripts/check-patterns.sh"
+stub_repo() {
+  mkdir -p "$1/.github/scripts"; [ "$1" = "$P" ] || cp "$P"/.github/scripts/check*.sh "$1/.github/scripts/"
+  git -C "$1" init -q . && git -C "$1" add .github && commit "$1" -m base
+}
+stub_repo "$P"; git -C "$P" update-ref refs/remotes/origin/main HEAD
 echo "pass" > "$P/verdict"; echo "FAIL tests-kept: a test was weakened" > "$P/fail-lines"
 export TMPDIR="$W/hooktmp"; mkdir -p "$TMPDIR"
 ev() { eval "$1"; }
@@ -130,8 +137,7 @@ check "a missing session id gives up instead of looping" ev '[ "$RC" = 0 ] && jq
 
 PROJ="$W/nochk" run; mkdir -p "$W/nochk"; PROJ="$W/nochk" run
 check "no check.sh exits 0 with a note that the check did not run" ev '[ "$RC" = 0 ] && [[ "$(jq -r .systemMessage <<<"$OUT")" == *"not run"* ]]'
-N="$W/nobase"; mkdir -p "$N/.github/scripts"; cp "$P/.github/scripts/check.sh" "$N/.github/scripts/"; echo fail > "$N/verdict"
-git -C "$N" init -q . && git -C "$N" -c user.email=t@t -c user.name=t commit -q --allow-empty -m b
+N="$W/nobase"; stub_repo "$N"; echo fail > "$N/verdict"; echo "FAIL x: y" > "$N/fail-lines"
 PROJ="$N" run
 check "no base ref exits 0 with a note that the check did not run" ev '[ "$RC" = 0 ] && [[ "$(jq -r .systemMessage <<<"$OUT")" == *"not run"* ]]'
 git -C "$N" update-ref refs/remotes/origin/master HEAD; reset_count; PROJ="$N" run
@@ -151,11 +157,49 @@ check "property ($runs sequences, seed $SEED): the exit code follows the counter
 
 echo crash > "$P/verdict"; reset_count; run
 check "a check.sh exit other than 0 or 1 exits 0 with a note that the check could not run" ev '[ "$RC" = 0 ] && [ -z "$ERR" ] && [[ "$(jq -r .systemMessage <<<"$OUT")" == *"could not run"* ]]'
-echo pass > "$P/verdict"
+echo hang > "$P/verdict"; reset_count; start=$SECONDS
+OUT=$(echo '{"session_id":"slow"}' | CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$P" bash -c '. "$1"; CHECK_SECS=1; cloud_check_main' _ "$HOOK" 2>"$W/err"); RC=$?; ERR=$(cat "$W/err")
+check "a check.sh that runs past the time limit exits 0 with the could-not-run note" ev '[ "$RC" = 0 ] && [ -z "$ERR" ] && [[ "$(jq -r .systemMessage <<<"$OUT")" == *"could not run"* ]] && [ $((SECONDS - start)) -lt 8 ]'
+check "the time limit is 120 seconds" bash -c '. "$1"; [ "$CHECK_SECS" = 120 ]' _ "$HOOK"
 
-O="$W/order"; mkdir -p "$O/.github/scripts"; cp "$P/.github/scripts/check.sh" "$O/.github/scripts/"; echo pass > "$O/verdict"
-git -C "$O" init -q .
-for c in c0 c1 c2; do git -C "$O" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "$c"; eval "$c=$(git -C "$O" rev-parse HEAD)"; done
+echo pass > "$P/verdict"; reset_count; run
+check "the base scripts run from a private folder that is removed on exit" ev '[ "$(cat "$P/copy-mode")" = 700 ] && [ -z "$(ls -A "$TMPDIR" | grep -v "^armature-cloud-check-")" ]'
+
+echo fail > "$P/verdict"; TMPDIR="$M" run
+check "an unsaved retry count is what the give-up note says, not a number of tries" ev '[ "$(jq -r .systemMessage <<<"$OUT")" = "check.sh is still failing and the retry count could not be saved: tests-kept" ]'
+reset_count
+
+closed() { echo '{"session_id":"c"}' | CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$1" bash "$HOOK" >&- 2>/dev/null; RC=$?; }
+closed "$W/nochk"
+check "a note that cannot be written still exits 0" ev '[ "$RC" = 0 ]'
+TMPDIR="$M" closed "$P"
+check "a give-up note that cannot be written still exits 0" ev '[ "$RC" = 0 ]'
+reset_count; closed "$P"
+check "a block with stdout closed still exits 2" ev '[ "$RC" = 2 ]'
+reset_count; echo pass > "$P/verdict"
+
+LATE="$W/late"; mkdir -p "$LATE"; git -C "$LATE" init -q . && commit "$LATE" --allow-empty -m base
+git -C "$LATE" update-ref refs/remotes/origin/main HEAD
+mkdir -p "$LATE/.github/scripts"; cp "$P"/.github/scripts/check*.sh "$LATE/.github/scripts/"; echo fail > "$LATE/verdict"
+PROJ="$LATE" run
+check "scripts that are not in the base commit are not run" ev '[ "$RC" = 0 ] && [[ "$(jq -r .systemMessage <<<"$OUT")" == *"not run"* ]] && [ ! -e "$LATE/base-seen" ]'
+
+kept_hook() { bash -c '. "$1"; filter_lines' _ "$HOOK" | tr -d '\n' | od -An -tx1; }
+kept_clean() { bash -c '. "$1"; clean "$(cat)"' _ "$ROOT/template/.github/scripts/check.sh" | tr -d '\n' | od -An -tx1; }
+bad=0
+for i in $(seq 1 255); do
+  [ "$i" = 10 ] && continue
+  oct=$(printf '%03o' "$i")
+  a=$(printf "a\\${oct}b" | kept_hook); b=$(printf "a\\${oct}b" | kept_clean)
+  [ -n "$a" ] && [ "$a" = "$b" ] || { bad=$((bad+1)); echo "byte $i: hook '$a' clean '$b'"; }
+done
+check "property (254 bytes): the hook's filter keeps the same characters as clean() in check.sh" ev '[ "$bad" = 0 ]'
+long=$(printf 'x%.0s' {1..300})
+check "the hook's filter and clean() cut at the same length" ev '[ "$(printf %s "$long" | kept_hook)" = "$(printf %s "$long" | kept_clean)" ]'
+check "the hook's filter drops NUL" ev '[ "$(printf "a\000b\n" | kept_hook)" = "$(printf ab | od -An -tx1)" ]'
+
+O="$W/order"; stub_repo "$O"; echo pass > "$O/verdict"
+for c in c0 c1 c2; do commit "$O" --allow-empty -m "$c"; eval "$c=$(git -C "$O" rev-parse HEAD)"; done
 git -C "$O" update-ref refs/remotes/origin/master "$c0"; git -C "$O" update-ref refs/remotes/origin/main "$c1"
 PROJ="$O" run
 check "origin/main is preferred over origin/master" ev '[ "$(cat "$O/base-seen")" = "$c1" ]'
@@ -180,8 +224,39 @@ for i in 1 2 3; do PROJ="$CL" run; echo "weakened test, run $i: exit $RC, stderr
 check "clone: a commit that weakens a test exits 2 with the FAIL line shown" ev '[ "$rc1" = 2 ] && [[ "$err1" == "FAIL tests-unchanged: "*"tests/a.test.js"* ]]'
 PROJ="$CL" run; echo "after the cap: exit $RC, stdout '$OUT'"
 check "clone: after the cap the hook exits 0 and says still failing" ev '[ "$RC" = 0 ] && [[ "$(jq -r .systemMessage <<<"$OUT")" == *"still failing"*"tests-unchanged"* ]]'
+SC="$CL/.github/scripts"
+reset_count; echo 'exit 0' > "$SC/check.sh"; PROJ="$CL" run; echo "session check.sh is 'exit 0': exit $RC, stderr '$ERR'"
+check "clone: replacing the session's check.sh with exit 0 still exits 2" ev '[ "$RC" = 2 ] && [[ "$ERR" == "FAIL tests-unchanged: "* ]]'
+GC checkout -q -- .github
+
+quiet=$(printf 'exit 0\n' | GC hash-object -w --stdin)
+reset_count; GC replace "$(GC rev-parse origin/main:.github/scripts/check.sh)" "$quiet"; PROJ="$CL" run
+check "clone: a git replace ref over the base check.sh is ignored" ev '[ "$RC" = 2 ]'
+GC replace -d "$(GC rev-parse origin/main:.github/scripts/check.sh)" >/dev/null
+reset_count; printf '%s\n%s %s\n' "$(GC rev-parse HEAD)" "$(GC rev-parse origin/main)" "$(GC rev-parse HEAD)" > "$CL/.git/info/grafts"; PROJ="$CL" run
+check "clone: a graft that would move the merge base is ignored" ev '[ "$RC" = 2 ]'
+rm "$CL/.git/info/grafts"
+
+edit_script() {
+  case $((RANDOM % 5)) in
+    0) rm -f "$1" ;; 1) echo 'exit 0' > "$1" ;; 2) head -c $((RANDOM % 200)) /dev/urandom > "$1" ;;
+    3) sed -i "s/=.*/=''/" "$1" ;; *) : ;;
+  esac
+}
+scripts_follow_base() {
+  local bad=0 i want=$1
+  for i in $(seq 12); do
+    reset_count; edit_script "$SC/check.sh"; edit_script "$SC/check-patterns.sh"; PROJ="$CL" run
+    [ "$RC" = "$want" ] || { bad=$((bad+1)); echo "edit $i: exit $RC want $want"; GC diff --stat -- .github; }
+    GC checkout -q -- .github
+  done
+  [ "$bad" = 0 ]
+}
+check "property (12 edits, seed $SEED): with a weakened test, any working-tree edit to the two scripts still exits 2" scripts_follow_base 2
+
 reset_count; GC revert --no-edit HEAD >/dev/null; PROJ="$CL" run
 check "clone: reverting the weakened test exits 0 again" ev '[ "$RC$OUT$ERR" = 0 ]'
+check "property (12 edits, seed $SEED): on a clean clone, any working-tree edit to the two scripts still exits 0" scripts_follow_base 0
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

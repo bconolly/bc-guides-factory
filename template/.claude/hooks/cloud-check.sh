@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 TRIES_CAP=3
+CHECK_SECS=120
 
 next_tries() {
   local prev="${1-}" result="${2-}" cap="${3-}" n
@@ -56,30 +57,45 @@ find_base() {
   return 1
 }
 
+filter_lines() { LC_ALL=C tr -cd 'A-Za-z0-9 ._:,/=\n-' | cut -c1-200; }
+
+copy_base_scripts() {
+  local f
+  for f in check.sh check-patterns.sh; do
+    git -C "$1" cat-file blob "$2:.github/scripts/$f" >"$3/$f" 2>/dev/null || return 1
+  done
+}
+
 fail_names() {
   sed -n 's/^FAIL \([^:]*\):.*/\1/p' <<<"$1" | LC_ALL=C tr -cd 'A-Za-z0-9._\n-' | paste -sd, - | sed 's/,/, /g'
 }
 
 cloud_check_main() {
   [ "${CLAUDE_CODE_REMOTE-}" = true ] || return 0
-  local proj="${CLAUDE_PROJECT_DIR:-$PWD}" checker sid base out rc prev verdict n lines
-  checker="$proj/.github/scripts/check.sh"
+  export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null
+  local proj="${CLAUDE_PROJECT_DIR:-$PWD}" sid base out rc verdict n lines why
+  local cannot="check.sh was not run: it could not run here"
   sid=$(jq -r '.session_id // empty' 2>/dev/null)
-  [ -f "$checker" ] || { note "check.sh was not run: .github/scripts/check.sh is missing"; return 0; }
   base=$(find_base "$proj") || { note "check.sh was not run: no base branch found"; return 0; }
-  out=$(bash "$checker" --project "$proj" --base "$base" --head HEAD 2>&1); rc=$?
+  COPY_DIR=$(mktemp -d) || { note "$cannot"; return 0; }
+  trap 'rm -rf "$COPY_DIR"' EXIT
+  copy_base_scripts "$proj" "$base" "$COPY_DIR" || { note "check.sh was not run: .github/scripts/check.sh is missing"; return 0; }
+  out=$(timeout "$CHECK_SECS" bash "$COPY_DIR/check.sh" --project "$proj" --base "$base" --head HEAD 2>&1); rc=$?
   if [ "$rc" = 0 ]; then tries_write "$sid" 0; return 0; fi
-  [ "$rc" = 1 ] || { note "check.sh was not run: it could not run here"; return 0; }
-  lines=$(grep '^FAIL ' <<<"$out" | LC_ALL=C tr -cd 'A-Za-z0-9 ._:,/=\n-' | cut -c1-200)
+  [ "$rc" = 1 ] || { note "$cannot"; return 0; }
+  lines=$(grep '^FAIL ' <<<"$out" | filter_lines)
   read -r n verdict < <(next_tries "$(tries_read "$sid")" fail "$TRIES_CAP")
-  if [ "$verdict" = retry ] && tries_write "$sid" "$n"; then
+  why="after $TRIES_CAP tries"
+  if ! tries_write "$sid" "$n" 2>/dev/null; then
+    why="and the retry count could not be saved"
+  elif [ "$verdict" = retry ]; then
     printf '%s\n' "$lines" >&2
     return 2
   fi
-  tries_write "$sid" "$n" 2>/dev/null
-  note "check.sh is still failing after $TRIES_CAP tries: $(fail_names "$lines")"
+  note "check.sh is still failing $why: $(fail_names "$lines")"
 }
 
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 cloud_check_main
-exit $?
+[ $? = 2 ] && exit 2
+exit 0
