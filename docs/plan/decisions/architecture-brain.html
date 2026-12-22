@@ -31,21 +31,29 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
 {
   "title": "Shared brain: architecture decisions",
   "stage": "Architecture: shared brain",
-  "subtitle": "All four questions are answered, so there is nothing to pick here. Nothing is built until you approve the plan. Still open for later (OI-1): a separate agent identity for each customer, to settle before a second customer's brain is created.",
+  "subtitle": "You chose a free design, which changes some risks you had accepted. Two questions need your answer. Pick an option, add a note if you like, then copy or download the answer. Nothing is built until you approve the plan.",
   "source": "Source: docs/plan/architecture-brain.md. How GitHub and cloud sessions behave is not verified yet. S30 tests it first.",
   "diagram": {"layers": [
     {"name": "People and agents", "nodes": [{"text": "Owner: browser or phone"}, {"text": "Agent: terminal or cloud session"}]},
     {"name": "Command in each project", "nodes": [{"text": "check"}, {"text": "find"}, {"text": "suggest"}, {"text": "review"}]},
     {"name": "Rules", "nodes": [{"text": "Fact format"}, {"text": "Problems"}, {"text": "Accepted only by a person's merge", "key": true}]},
-    {"name": "GitHub", "nodes": [{"text": "Agent account: suggestion branches"}, {"text": "Rule: only the owner updates main", "key": true}]},
+    {"name": "GitHub", "nodes": [{"text": "Suggestions as issues"}, {"text": "Review workflow: opens the pull request"}, {"text": "Owner merges", "key": true}]},
     {"name": "Storage", "nodes": [{"text": "One private brain repo per customer"}]}
   ]},
-  "decisions": [],
+  "decisions": [
+    {"id": "BQ-5", "question": "Do you accept the leftover risk of the free design?", "options": [
+      {"key": "a", "label": "Accept for Armature's own brain, if S30 passes", "for": "Sessions hold no key that can merge. A direct change to main by the workflow, or by you, is flagged as not accepted.", "against": "GitHub does not block that change. An agent that gets your full GitHub access or signed-in browser could still accept a suggestion, and nothing would flag it. Look again before any customer's data goes in.", "suggested": true},
+      {"key": "b", "label": "Do not accept", "for": "No unblocked change to main.", "against": "GitHub's docs say a rule on a private repo needs a paid plan. That would not stop an agent that has your full access."}
+    ]},
+    {"id": "BQ-6", "question": "Do you agree to the changed sign-in, permission and role answers, and the changed risks for the token, secrets and flooding?", "options": [
+      {"key": "a", "label": "Yes, for Armature's own brain only", "for": "The token reaches one repo and cannot change files. No second GitHub account is needed.", "against": "What a session writes looks like yours. A missed secret can stay in an issue, its edit history and emails. A session could flood suggestions or use up the month's free workflow minutes.", "suggested": true},
+      {"key": "b", "label": "No, go through them one at a time", "for": "You see each row in docs/plan/security.md before deciding.", "against": "Takes longer."}
+    ]}
+  ],
   "decided": [
-    {"title": "BQ-1 Protecting a person's merge", "text": "Owner, 22/12/2026: agents use a GitHub identity separate from yours, and a rule lets only you update main (option 4). Not proven until S30 passes."},
-    {"title": "BQ-2 GitHub plan", "text": "Owner, 22/12/2026: yes, a paid GitHub plan for the account that holds the brains. The price is not checked."},
-    {"title": "BQ-3 Your own access", "text": "Owner, 22/12/2026: yes, it stays out of every Claude session. You merge only in a browser or the GitHub phone app. The brain is also kept outside Claude's GitHub connection, so a cloud session cannot attach it by itself."},
-    {"title": "BQ-4 Leftover risk", "text": "Owner, 22/12/2026: accepted, on condition that S30 passes. An agent that gets hold of your GitHub access or signed-in browser could still accept a suggestion, and nothing would flag it."},
+    {"title": "BQ-1 Protecting a person's merge", "text": "Owner, 22/12/2026: option A. Sessions can read facts and write issues, but not change files or merge. A workflow opens the pull request and you merge it. Option B, a separate agent account with flagging only, is the fallback. Not proven until S30 passes."},
+    {"title": "BQ-2 GitHub plan", "text": "Owner, 22/12/2026: no paid plan to begin with. This replaces the earlier yes."},
+    {"title": "BQ-3 Your own access", "text": "Owner, 22/12/2026: your full access stays out of every Claude session, and you merge only in a browser or the GitHub phone app. Option A adds one limited token made on your account. The brain is kept outside Claude's GitHub connection, so a cloud session cannot attach it by itself."},
     {"title": "One brain per customer", "text": "Owner, 22/12/2026: a private Git repo per customer, not per project."},
     {"title": "Final yes", "text": "Owner, 22/12/2026: a person merges in GitHub, everywhere. No passphrase."},
     {"title": "Review", "text": "Owner, 22/12/2026: one at a time in the terminal, and by questions in the chat for cloud sessions, including Claude Desktop and mobile."},
