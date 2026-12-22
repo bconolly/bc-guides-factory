@@ -70,7 +70,7 @@ R="$T/.claude/agents/reader.md"
 check "reader exists" test -f "$R"
 check "reader model is haiku" test "$(fm "$R" model)" = haiku
 check "reader tools are Read, Grep, Glob" test "$(fm "$R" tools)" = "Read, Grep, Glob"
-check "CLAUDE.md lists the reader" grep -qF '`reader`' "$T/CLAUDE.md"
+check "reader.md description says never for code review or security review" grep -qF 'never for code review or security review' "$R"
 check "designer model is sonnet" test "$(fm "$T/.claude/agents/designer.md" model)" = sonnet
 check "designer has no tools line" test -z "$(fm "$T/.claude/agents/designer.md" tools)"
 
@@ -90,6 +90,7 @@ check "settings.json wires the plan gate on Edit|Write|NotebookEdit|MultiEdit" j
 check "settings.json runs format.sh after Edit, Write and MultiEdit" jq -e '.hooks.PostToolUse[] | select(.matcher=="Edit|Write|MultiEdit") | .hooks[].command | contains("format.sh")' "$T/.claude/settings.json"
 check "settings.json runs review-check.sh on Stop" jq -e '[.hooks.Stop[].hooks[].command] | any(contains("review-check.sh"))' "$T/.claude/settings.json"
 check "settings.json runs progress-check.sh on Stop beside review-check.sh" jq -e '[.hooks.Stop[].hooks[].command] | any(contains("progress-check.sh")) and any(contains("review-check.sh"))' "$T/.claude/settings.json"
+check "settings.json wires all three Stop hooks, cloud-check.sh included" jq -e '[.hooks.Stop[].hooks[].command] | length == 3 and any(contains("cloud-check.sh")) and any(contains("progress-check.sh")) and any(contains("review-check.sh"))' "$T/.claude/settings.json"
 developer_preloads_tdd() { awk 'NR>1&&$0=="---"{exit} /^skills:/{f=1;next} f&&/^  - /{print $2} f&&!/^  - /{f=0}' "$T/.claude/agents/developer.md" | grep -qx tdd; }
 check "developer preloads the tdd skill" developer_preloads_tdd
 for n in tdd build-slice; do check "skill $n exists" test -f "$T/.claude/skills/$n/SKILL.md"; done
@@ -503,7 +504,7 @@ check "every results row has the header's column count (H1)" results_rows_match_
 check "Fired in run and Verdict cells use only the allowed values (H1)" results_cells_use_allowed_values
 check "root evals.md has the two Harness2 eval rows and a result row each (H1 H2 H3)" has_all "$EV" '| Change verdict is recorded |' '| Always-on text has a budget |' 'Harness2 review 30/11/2026 (H1, H2, H3). Wording proposed, BC to confirm' 'BC approved this plan on 30/11/2026' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Always-on text has a budget | pass, static only |' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Change verdict is recorded | not yet shown |'
 # Budget for template/CLAUDE.md, which is read in every session. wc -m counts bytes under LC_ALL=C, and the file is ASCII today, so characters and bytes agree. To add a rule, remove or shorten a line, or raise this on purpose with BC's say-so.
-CLAUDE_MD_LIMIT=3100
+CLAUDE_MD_LIMIT=2150
 claude_md_within_budget() { local n; n=$(wc -m < "$T/CLAUDE.md" | tr -d ' '); [ "$n" -le "$CLAUDE_MD_LIMIT" ] || { echo "template/CLAUDE.md is $n characters, the limit is $CLAUDE_MD_LIMIT"; return 1; }; }
 check "template/CLAUDE.md is within its character budget (H3)" claude_md_within_budget
 budget_rejects_small_limit() { ( CLAUDE_MD_LIMIT=10; ! claude_md_within_budget >/dev/null ); }
@@ -609,13 +610,13 @@ for n in code-reviewer security-reviewer; do
 done
 check "CR-3 security-reviewer step 5 line has the quote field, the owner-review fix and what to quote for a symlink" has_all "$A/security-reviewer.md" 'SR-<n> | confirmed (owner acceptance needed) | file:line | `<quote>` | owner reviews the change' 'symlink or file-type change' 'first changed line of the file' 'first changed line of the file'
 check "CR-3 security-reviewer step 5 no longer has the quote-less line" sh -c "! grep -qF 'file:line | owner reviews the change' '$A/security-reviewer.md'"
-check "CR-1 to CR-6 touched agents and skill have no em dash and the limits hold" sh -c "! grep -l \$'\\xe2\\x80\\x94' '$BSD/review-checks.md' '$A/code-reviewer.md' '$A/security-reviewer.md' '$BSD/check-quotes.sh' && [ \$(wc -l < '$BSD/SKILL.md') -le 60 ] && [ \$(wc -c < '$T/CLAUDE.md') -lt 3100 ]"
+check "CR-1 to CR-6 touched agents and skill have no em dash and the limits hold" sh -c "! grep -l \$'\\xe2\\x80\\x94' '$BSD/review-checks.md' '$A/code-reviewer.md' '$A/security-reviewer.md' '$BSD/check-quotes.sh' && [ \$(wc -l < '$BSD/SKILL.md') -le 60 ] && [ \$(wc -c < '$T/CLAUDE.md') -lt $CLAUDE_MD_LIMIT ]"
 check "build-slice SKILL.md points at review-checks.md" grep -qF 'review-checks.md' "$BSD/SKILL.md"
 check "check-quotes.sh is executable" test -x "$BSD/check-quotes.sh"
 check "finding-stats.sh is executable" test -x "$BSD/finding-stats.sh"
 check "O1 O2 O3 files have no em dash" no_em_dash "$A/code-reviewer.md" "$A/security-reviewer.md" "$BSD/SKILL.md" "$BSD/review-checks.md" "$BSD/check-quotes.sh" "$BSD/finding-stats.sh"
 check "build-slice stays at 60 lines after O1 to O3" skill_ok "$BSD/SKILL.md" build-slice
-check "template CLAUDE.md is untouched by O1 to O3 and under the limit" sh -c "[ \$(wc -c < '$T/CLAUDE.md') -le 3100 ]"
+check "template CLAUDE.md is untouched by O1 to O3 and under the limit" sh -c "[ \$(wc -c < '$T/CLAUDE.md') -le $CLAUDE_MD_LIMIT ]"
 
 # --- R6: reviewers can call the RAG snippets tools; R1: repeated-fix card ---
 MCPS="$ROOT/capabilities/rag/rag/mcp_server.py"
@@ -739,7 +740,7 @@ check "new-factory starts in shadow, drafts only, and moves a stage only on the 
 check "new-factory records each trait as yes, no or unknown and leaves the decision to the owner" has_all "$NF" 'yes, no or unknown for each, never a guess' 'The owner decides whether to go on'
 check "eval-set adds tasks only from real failures with owner approval and never edits a task to pass" has_all "$ES" 'Add a task only from something that really happened' 'Never from imagined failures' 'only after the owner approves it' 'Do not edit the task or its criteria to make it pass' 'A task with no evidence is `not run`'
 check "eval-tasks.md has a Tasks table and a Runs table" has_all "$T/docs/eval-tasks.md" '## Tasks' '## Runs'
-check "new-factory and eval-set are listed in CLAUDE.md and build-slice offers eval-set for a confirmed miss" sh -c "grep -qF '\`new-factory\`' '$T/CLAUDE.md' && grep -qF '\`eval-set\`' '$T/CLAUDE.md' && grep -qF 'offer to add it as a task with the \`eval-set\` skill' '$T/.claude/skills/build-slice/SKILL.md'"
+check "new-factory and eval-set are skills with a description and build-slice offers eval-set for a confirmed miss" sh -c "grep -q '^description: .*recurring work.*run in shadow' '$NF' && grep -q '^description: .*re-run it after any change to an agent, skill or hook' '$ES' && grep -qF 'offer to add it as a task with the \`eval-set\` skill' '$T/.claude/skills/build-slice/SKILL.md'"
 ARM=docs/plan/mockups/armature.css; DES=.claude/agents/designer.md; UXS=.claude/skills/ux/SKILL.md
 same_in_root_and_template() { local f; for f in "$@"; do cmp -s "$ROOT/$f" "$T/$f" || { echo "differs: $f"; return 1; }; done; }
 check "designer.md, ux/SKILL.md and armature.css are byte-identical in root and template" same_in_root_and_template "$DES" "$UXS" "$ARM"
@@ -779,12 +780,35 @@ check "REVIEW.md asks for a file and line as evidence" has_all "$RV" 'file and l
 review_jobs() { awk '/^## /{ on = ($0 == "## Skip what CI checks") } on' "$RV" | grep -o '`[a-z-]*`' | tr -d '`'; }
 review_jobs_exist() { local j n=0; for j in $(review_jobs); do n=$((n+1)); grep -qE "^  $j:\$" "$T"/.github/workflows/*.yml || return 1; done; [ "$n" -gt 0 ]; }
 check "REVIEW.md skips what CI checks, and every job it names is a job in the template workflows" review_jobs_exist
+check "REVIEW.md names the check job, the one the owner requires in the branch rules" sh -c "review_jobs_has_check() { $(declare -f review_jobs); RV=$RV; review_jobs | grep -qx check; }; review_jobs_has_check"
 check "REVIEW.md never skips a security finding" has_all "$RV" 'never skipped'
 check "code-reviewer.md applies the base REVIEW.md and reports a change to it" has_all "$CR" 'It can only narrow style reporting, never remove a rule in this file' 'apply the base version and report the change'
 check "REVIEW.md caps nits at five" has_all "$RV" 'at most five nits'
 check "REVIEW.md does not claim hosted review reads it" sh -c "! grep -qi 'hosted' $RV"
 check "code-reviewer.md applies REVIEW.md once" sh -c "[ \$(grep -c 'REVIEW.md' $CR) -eq 1 ]"
 check "code-reviewer.md does not repeat the CI skip line" sh -c "! grep -q 'Do not report formatting, lint or commit size' $CR"
+ledger_moved_unmet() {
+  local row verdict reason path tfile rest name
+  while IFS= read -r row; do
+    verdict=$(printf '%s' "$row" | awk -F'|' '{gsub(/^ +| +$/, "", $4); print $4}')
+    case "$verdict" in moved*) ;; *) continue;; esac
+    reason=$(printf '%s' "$row" | awk -F'|' '{print $5}')
+    path=$(printf '%s' "$reason" | sed -n 's/^[^`]*`\([^`]*\)`.*/\1/p')
+    tfile=$(printf '%s' "$reason" | sed -n 's/.*`T\/\([^`]*\)`.*/\1/p')
+    rest=${reason#*\`T/"$tfile"\`}
+    name=$(printf '%s' "$rest" | sed -n 's/^[^"]*"\([^"]*\)".*/\1/p')
+    [ -n "$path" ] && { [ -e "$T/$path" ] || [ -e "$ROOT/$path" ]; } || { echo "no enforcing path: $row"; continue; }
+    [ -n "$tfile" ] && [ -n "$name" ] && grep -qF -- "$name" "$ROOT/tests/$tfile" || echo "test name not found: $row"
+  done < <(grep '^| [0-9]' "$1")
+}
+ledger_check_passes() { [ -z "$(ledger_moved_unmet "$1")" ]; }
+ledger_check_rejects_missing_path() {
+  local f; f=$(mktemp) || return 1
+  printf '%s\n' '| 7 | x | moved (part) | `.claude/hooks/no-such-hook.sh`, `T/hooks_test.sh` "denies source path without marker". Keep: "y" |' > "$f"
+  ! ledger_check_passes "$f"; local rc=$?; rm -f "$f"; return $rc
+}
+check "every moved ledger row names an existing enforcing path and a test name present in its tests file (S14)" ledger_check_passes "$ROOT/docs/plan/claude-md-rules.md"
+check "the ledger check fails on a moved row whose enforcing path is missing (S14)" ledger_check_rejects_missing_path
 PI="$T/docs/parallel-items.md"
 check "parallel-items guide gives the layout, branch rule, id pattern and the item marker lines" has_all "$PI" 'docs/plan/items/<id>/' 'item/<id>' '^[A-Za-z0-9._-]+$' 'line 1' 'line 2' 'line 3' 'progress.md' 'deferred.md'
 check "parallel-items guide gives the root marker hash of the shared files and what stays shared" has_all "$PI" 'git hash-object docs/plan/intent.md docs/plan/architecture.md docs/plan/security.md' 'git hash-object --stdin' 'learnings.md'

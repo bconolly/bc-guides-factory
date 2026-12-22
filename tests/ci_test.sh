@@ -337,10 +337,11 @@ for j in pwsh windows; do
   check "$j job (test.yml): sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' $j 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$T' $j '^    timeout-minutes: [0-9]+\$'"
 done
 check "installer-windows-pr.yml: sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$P' windows 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$P' windows '^    timeout-minutes: [0-9]+\$'"
-check "pwsh job (test.yml): timeout is 15 minutes, fitted to its 2m21s measured run" bash -c "$(declare -f job_block job_has) && job_has '$T' $PW '^    timeout-minutes: 15\$'"
-for f in "$T" "$P"; do
-  check "$(basename "$f"): Windows job timeout is 25 minutes, fitted to its ~17 minute measured run" bash -c "$(declare -f job_block job_has) && job_has '$f' windows '^    timeout-minutes: 25\$'"
-done
+timeout_is() { check "$(basename "$1"): $2 job timeout is $3 minutes" bash -c "$(declare -f job_block job_has) && job_has '$1' $2 '^    timeout-minutes: $3\$'"; }
+timeout_is "$T" $PW 15
+timeout_is "$T" bash 30
+timeout_is "$T" windows 40
+timeout_is "$P" windows 40
 check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
 code_lines() { awk '!/^[ ]*(\043.*)?$/'; }
 top_expected() { printf '%s\n' 'name: Installer tests' 'on:' '  pull_request:' '  push:' '    branches: [main]' '  workflow_dispatch:' 'permissions:' '  contents: read' 'concurrency:' '  group: ${{ github.workflow }}-${{ github.ref }}' '  cancel-in-progress: true'; }
@@ -440,16 +441,110 @@ git reset -q --hard "$BASE"; lines 401 > Cargo.lock; git add -A; git commit -qm 
 check "root check-commit-size.sh counts a name the template list does not carry" bash -c "! bash '$RS/.github/scripts/check-commit-size.sh' '$BASE' HEAD"
 git reset -q --hard "$BASE"
 
+CY="$ROOT/template/.github/workflows/check.yml"
+run_text() { awk '/^[^ #]/ { on = 0 } /^        run: \|$/ { on = 1; next } /^      -[ ]|^        [a-z-]+:/ { on = 0 } /^        run: / { sub(/^        run: /, ""); print; next } on { sub(/^          /, ""); print }' "$1"; }
+check_yml_ok() {
+  local f="$1" run; run=$(run_text "$f")
+  [ -f "$f" ] && no_yaml_breaks "$f" && no_top_defaults "$f" &&
+  awk '/^on:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [a-z_]+:/ { n++; t = $1 } END { exit !(n == 1 && t == "pull_request_target:") }' "$f" &&
+  [ "$(awk '/^jobs:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [A-Za-z0-9_-]+:[ ]*$/ { print $1 }' "$f")" = 'check:' ] &&
+  read_only "$f" &&
+  [ "$(grep -c 'actions/checkout@' "$f")" -eq 1 ] && grep -qF "actions/checkout@$PIN" "$f" && grep -qF 'persist-credentials: false' "$f" && grep -qF 'fetch-depth: 0' "$f" &&
+  ! grep -qE '^[ -]*(ref|repository|path|token|submodules|allow-unsafe-pr-checkout)[ ]*:' "$f" &&
+  ! grep -qE 'secrets\.|GITHUB_TOKEN' "$f" &&
+  ! grep -E '\$\{\{' "$f" | grep -vqE '^ +[A-Z_]+: \$\{\{ github\.event\.pull_request\.(base|head)\.sha \}\}$|^          GH_TOKEN: \$\{\{ github\.token \}\}$|^  group: check-\$\{\{ github\.event\.pull_request\.number \}\}$' &&
+  grep -qE '^  pull_request_target:$' "$f" && grep -qxF '    types: [opened, synchronize, reopened, edited]' "$f" &&
+  grep -qxF '  cancel-in-progress: true' "$f" && grep -qxE '  group: check-\$\{\{ github\.event\.pull_request\.number \}\}' "$f" &&
+  [ "$(grep -c 'github\.token' "$f")" -eq 1 ] && [ "$(grep -c 'GH_TOKEN' "$f")" -eq 2 ] &&
+  [ "$(awk '/^      -[ ]/ { st = $0 } /github\.token/ { print st }' "$f" | grep -c 'Fetch the pull request head')" -eq 1 ] &&
+  [ "$(grep -c 'GH_TOKEN' <<<"$run")" -eq 1 ] && grep -qxF 'AUTH=$(printf '"'"'x-access-token:%s'"'"' "$GH_TOKEN" | base64 -w0)' <<<"$run" &&
+  grep -qxF 'echo "::add-mask::$AUTH"' <<<"$run" && ! grep -qE 'set -[a-z]*x|https?://|echo.*GH_TOKEN|@' <<<"$run" &&
+  grep -qF 'git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --no-write-fetch-head origin "$HEAD_SHA"' <<<"$run" &&
+  [ "$(grep -cF '[[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]' <<<"$run")" -eq 2 ] && grep -qF '[[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]' <<<"$run" &&
+  job_has "$f" check '^    timeout-minutes: [0-9]+$' &&
+  grep -qE 'fetch --no-tags .*origin "\$HEAD_SHA"' <<<"$run" &&
+  ! grep -qiE 'git (checkout|switch|worktree|merge |pull|cherry-pick|rebase|reset|clone|submodule)|npm|cargo|pip|curl|wget|eval|source |\. ' <<<"$run" &&
+  grep -qF 'git merge-base "$BASE_SHA" "$HEAD_SHA"' <<<"$run" &&
+  grep -qE '^bash \.github/scripts/check\.sh --base "\$MERGE_BASE" --head "\$HEAD_SHA"$' <<<"$run" &&
+  ! { grep -oE '[^ "]*/[^ "]*' <<<"$run" | grep -vxF -e '.github/scripts/check.sh' -e 'http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION:'; }
+}
+check "check.yml: job check, pull_request_target only, read-only, one pinned checkout without credentials or ref, no secrets, the base copy of check.sh" check_yml_ok "$CY"
+SC="$ROOT/template/docs/security-checks.md"
+merge_gate_ok() {
+  local id; id=$(awk '/^jobs:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [A-Za-z0-9_-]+:[ ]*$/ { print $1 }' "$CY"); id=${id%:}
+  [ -n "$id" ] && sed -n '/^## Merge gate/,/^## [^M]/p' "$SC" | grep -qF "required job \`$id\`"
+}
+merge_gate_text() { sed -n '/^## Merge gate/,/^## [^M]/p' "$SC"; }
+check "security-checks.md Merge gate section tells the owner to replace @your-github-handle in .github/CODEOWNERS" bash -c "$(declare -f merge_gate_text); SC='$SC'; t=\$(merge_gate_text); grep -qF '.github/CODEOWNERS' <<<\"\$t\" && grep -qF '@your-github-handle' <<<\"\$t\""
+check "security-checks.md Merge gate section says a plain git push is allowed, so the branch rule stops a direct push" bash -c "$(declare -f merge_gate_text); SC='$SC'; merge_gate_text | grep -qF 'a plain \`git push\` is allowed, so the branch rule'"
+check "security-checks.md Merge gate section names the required job by the check.yml job id" merge_gate_ok
+CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has read_only run_text check_yml_ok); PIN=$PIN"
+cy_refused() { sed -E "$2" "$CY" > "$Y/cy.yml"; check "check.yml: refused with $1" bash -c "$CY_FNS; ! check_yml_ok '$Y/cy.yml'"; }
+cy_refused "pull_request instead of pull_request_target" 's/pull_request_target:/pull_request:/'
+cy_refused "a second trigger" 's/^  pull_request_target:/  push:\n  pull_request_target:/'
+cy_refused "a ref on the checkout" 's/^(          fetch-depth: 0)/\1\n          ref: ${{ github.event.pull_request.head.sha }}/'
+cy_refused "credentials persisted" 's/persist-credentials: false/persist-credentials: true/'
+cy_refused "a shallow checkout" 's/fetch-depth: 0/fetch-depth: 1/'
+cy_refused "write permission" 's/contents: read/contents: write/'
+cy_refused "an unpinned checkout" "s/actions\/checkout@$PIN/actions\/checkout@v4/"
+cy_refused "a secret" 's/^(      - name: .*)$/\1\n        env:\n          X: ${{ secrets.X }}/'
+cy_refused "a checkout of the head" 's/^(        run: \|)$/\1\n          git checkout "$HEAD_SHA"/'
+cy_refused "the script run from a path outside the checkout" 's#^( *)bash \.github/scripts/check\.sh#\1bash ../x/check.sh#'
+cy_refused "the base passed straight from the event" 's/--base "\$MERGE_BASE"/--base "$BASE_SHA"/'
+cy_refused "the token echoed in a run line" 's/^(          MERGE_BASE=.*)$/\1\n          echo "$GH_TOKEN"/'
+cy_refused "the token expression in a run line" 's/^(          MERGE_BASE=.*)$/\1\n          echo ${{ github.token }}/'
+cy_refused "the token passed to the check step" 's/^(          BASE_SHA: .*)$/\1\n          GH_TOKEN: ${{ github.token }}/'
+cy_refused "the token given to the checkout" 's/^(          fetch-depth: 0)$/\1\n          token: ${{ github.token }}/'
+cy_refused "the token written into a URL" 's#origin "\$HEAD_SHA"#https://x:$GH_TOKEN@github.com/o/r "$HEAD_SHA"#'
+cy_refused "tracing on" 's/^(          AUTH=.*)$/          set -x\n\1/'
+cy_refused "the auth header not masked" '/add-mask/d'
+cy_refused "the retarget trigger type edited missing" 's/, edited\]/]/'
+cy_refused "no types filter" '/^    types:/d'
+cy_refused "no concurrency cancel" 's/cancel-in-progress: true/cancel-in-progress: false/'
+cy_refused "the head check missing in the fetch step" '0,/\^\[0-9a-f\]\{40\}\$ \]\]/{/HEAD_SHA" =~/d}'
+cy_refused "an expression inside a run line" 's/--head "\$HEAD_SHA"/--head "${{ github.event.pull_request.head.ref }}"/'
+
+cy_fixture() {
+  local O="$Y/origin" C="$Y/clone"; rm -rf "$O" "$C"; mkdir -p "$O/tests" "$O/docs"; git -C "$O" init -q -b main
+  git -C "$O" config user.email t@example.com; git -C "$O" config user.name t
+  cp -R "$ROOT/template/.github" "$O/.github"; rm -rf "$O/.github/workflows"
+  printf 'it works\nsecond line\n' > "$O/tests/a_test.rs"; echo rules > "$O/CLAUDE.md"; echo hi > "$O/docs/a.md"
+  git -C "$O" add -A; git -C "$O" commit -qm base
+  git -C "$O" checkout -qb pr; case "$1" in docs) echo more >> "$O/docs/a.md" ;; test) git -C "$O" rm -q tests/a_test.rs ;; esac
+  git -C "$O" add -A; git -C "$O" commit -qm pr; HEAD_SHA=$(git -C "$O" rev-parse HEAD)
+  git -C "$O" checkout -q main; echo moved >> "$O/CLAUDE.md"; git -C "$O" add -A; git -C "$O" commit -qm "base moves on"; BASE_SHA=$(git -C "$O" rev-parse HEAD)
+  git -C "$O" branch -D -q pr 2>/dev/null; git -C "$O" update-ref -d refs/heads/pr 2>/dev/null
+  git -c protocol.file.allow=always clone -q --no-tags --single-branch -b main "file://$O" "$C"
+  git -C "$C" config protocol.file.allow always
+  export BASE_SHA HEAD_SHA GH_TOKEN=dummy-secret-token GITHUB_SERVER_URL=https://github.com GIT_CONFIG_GLOBAL=/dev/null; export -n GIT_CONFIG_SYSTEM
+}
+cy_run() { cy_fixture "$1"; run_text "$CY" > "$Y/cy.sh"; ( cd "$Y/clone" && bash -e "$Y/cy.sh" ) > "$Y/cy.out" 2>&1; }
+cy_run docs; rc=$?
+check "check.yml run lines: a docs-only pull request passes although the base has moved on (the merge-base is the base)" bash -c "[ $rc = 0 ] && grep -q '^CHECKS PASS' '$Y/cy.out'"
+check "check.yml run lines: the token never reaches the output" bash -c "! grep -q dummy-secret-token '$Y/cy.out'"
+check "check.yml run lines: the head is fetched as objects only, the working tree and branch stay on the base" bash -c "cd '$Y/clone' && [ \"\$(git rev-parse HEAD)\" = '$BASE_SHA' ] && [ -z \"\$(git status --porcelain)\" ] && git cat-file -e '$HEAD_SHA^{commit}'"
+cy_run test; rc=$?
+check "check.yml run lines: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
+
 RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"; printf '#!/usr/bin/env bash\nexit 0\n' > "$RA/scripts/comment-ratchet.sh"
 suites=$(sed -n '/^tests=(/,/)/p' "$ROOT/tests/run-all.sh" | tr -d '()' | sed 's/^tests=//' | tr -s ' \n' '\n' | grep .)
-for t in $suites; do printf '#!/usr/bin/env bash\necho "%s" >> "$(dirname "$0")/ran.log"\necho stub\n' "$t" > "$RA/tests/${t}_test.sh"; done
-ra_ran() { rm -f "$RA/tests/ran.log"; env -u ARMATURE_SKIP_FSM "$@" bash "$RA/tests/run-all.sh" > "$RA/out.txt" 2>&1; sort "$RA/tests/ran.log"; }
+for t in $suites; do printf '#!/usr/bin/env bash\necho "%s" >> "$(dirname "$0")/ran.log"\necho stub ran\n' "$t" > "$RA/tests/${t}_test.sh"; done
+ra_run() { rm -f "$RA/tests/ran.log"; env -u ARMATURE_SKIP_FSM "$@" bash "$RA/tests/run-all.sh" > "$Y/ra.out" 2>&1; }
+ra_ran() { ra_run "$@"; sort "$RA/tests/ran.log"; }
 check "run-all.sh lists the fsm suite" bash -c "printf '%s\n' $(printf '%q ' $suites) | grep -qx fsm"
 check "run-all.sh without ARMATURE_SKIP_FSM runs every suite" test "$(ra_ran X=1)" = "$(printf '%s\n' $suites | sort)"
 check "run-all.sh with ARMATURE_SKIP_FSM=1 runs every suite but fsm" test "$(ra_ran ARMATURE_SKIP_FSM=1)" = "$(printf '%s\n' $suites | grep -vx fsm | sort)"
-check "run-all.sh says it skipped fsm" grep -qE 'skip.*fsm' "$RA/out.txt"
+check "run-all.sh says it skipped fsm" grep -qE 'skip.*fsm' "$Y/ra.out"
 check "run-all.sh with ARMATURE_SKIP_FSM=0 skips nothing" test "$(ra_ran ARMATURE_SKIP_FSM=0)" = "$(printf '%s\n' $suites | sort)"
 check "run-all.sh exits 0 with ARMATURE_SKIP_FSM=1 when every other suite passes" env ARMATURE_SKIP_FSM=1 bash "$RA/tests/run-all.sh"
+ra_run ARMATURE_SKIP_FSM=1; rc=$?
+check "run-all.sh: ARMATURE_SKIP_FSM=1 skips the fsm suite and says why" bash -c "[ $rc = 0 ] && ! grep -q '^ok   fsm:' '$Y/ra.out' && grep -q '^skip fsm: ARMATURE_SKIP_FSM=1' '$Y/ra.out'"
+check "run-all.sh: ARMATURE_SKIP_FSM=1 still runs the other suites" grep -q '^ok   cloud_check: stub ran' "$Y/ra.out"
+ra_runs_fsm() { ra_run "$@" && grep -q '^ok   fsm: stub ran' "$Y/ra.out" && ! grep -q '^skip ' "$Y/ra.out"; }
+check "run-all.sh: runs fsm when ARMATURE_SKIP_FSM is unset" ra_runs_fsm
+for v in '' 0 true 11 ' 1' '1 '; do
+  check "run-all.sh: runs fsm when ARMATURE_SKIP_FSM is '$v'" ra_runs_fsm "ARMATURE_SKIP_FSM=$v"
+done
 check "run-all.sh still fails when another suite fails with fsm skipped" bash -c "printf '#!/usr/bin/env bash\nexit 1\n' > '$RA/tests/ci_test.sh'; ! ARMATURE_SKIP_FSM=1 bash '$RA/tests/run-all.sh' >/dev/null 2>&1"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -91,4 +91,32 @@ quote_prop() {
 }
 check "property (quotes in names): bash and PowerShell forms match, a change after a quote never does (100 cases)" quote_prop
 
+ps_rule() {
+  local body v val; body=$(sed -n '/^function InReplaceSet/,/^}/p' "$1")
+  grep -oP "StartsWith\('\K[^']+" <<<"$body" | sed 's/^/P /'
+  for v in $(grep -oP '\(\$rel -ceq \$\K\w+' <<<"$body"); do val=$(grep -oP "^\\\$$v = '\K[^']+" "$1"); printf 'E %s\n' "$val"; done
+}
+ps_decides() {
+  local rel="$2" kind val
+  [[ "$rel" == "$PS_BASE"/* ]] && return 1
+  while read -r kind val; do
+    case "$kind" in P) [[ "$rel" == "$val"* ]] && return 0 ;; E) [ "$rel" = "$val" ] && return 0 ;; esac
+  done <<<"$1"
+  return 1
+}
+sh_decides() { ( eval "$(grep -E '^(CI_REL|CHECK_REL)=' "$ROOT/install.sh" | sed 's/  #.*//')"; eval "$(grep -E '^in_replace_set\(\)' "$ROOT/install.sh")"; in_replace_set "$1" ); }
+replace_parity() {
+  local rule rel n=0 bad=0
+  PS_BASE=$(grep -oP "^\\\$baseRel = '\K[^']+" "$ROOT/install.ps1"); [ -n "$PS_BASE" ] || return 1
+  rule=$(ps_rule "$ROOT/install.ps1"); [ "$(grep -c '^E ' <<<"$rule")" -ge 2 ] && [ "$(grep -c '^P ' <<<"$rule")" -ge 2 ] || return 1
+  while IFS= read -r rel; do
+    n=$((n+1)); a=0; b=0
+    sh_decides "$rel" && a=1; ps_decides "$rule" "$rel" && b=1
+    [ "$a" = "$b" ] || { echo "differs: $rel (sh $a, ps $b)" >&2; bad=1; }
+  done < <({ cd "$ROOT/template" && find . -type f | sed 's,^\./,,'; printf '%s\n' .github/workflows/check.yml .github/workflows/ci.yml .github/workflows/other.yml .github/workflows/check.yml.bak .github/Workflows/check.yml .github/scripts/x/y.sh .claude/harness-base/manifest.sha256 .claude .claude/a docs/.claude/a CLAUDE.md; })
+  [ "$n" -gt 30 ] && [ "$bad" = 0 ]
+}
+check "replace set: install.sh and install.ps1 decide the same for every template file and lookalike path" replace_parity
+check "replace set: check.yml is in the replace set" sh_decides .github/workflows/check.yml
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

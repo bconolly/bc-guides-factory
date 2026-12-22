@@ -123,7 +123,7 @@ mkfactory; pre=$(sha); echo '{"task":1}' > "$F/.claude/settings.json"; g add -A;
 settle_task "$pre" "$(sha)"; cp "$F/.claude/settings.json" "$F/template/.claude/settings.json"; g add -A; g commit -q -m "mirror copied to template"; mhref=$(sha)
 MSG="touches template/ or install.sh"; check "a task that touches only a root harness mirror, copied to template/ later, is refused" refused rp --task ET-1 --arm after --run 1 --harness-ref "$mhref"
 check "the root mirror list is defined once: replay.sh builds ROOT_HARNESS from it" bash -c 'source "$1"; source "$2"; [ "${ROOT_HARNESS[*]}" = "${ROOT_MIRROR_PATHS[*]} docs/plan" ] && [ "${TASK_GUARD_PATHS[*]}" = "template install.sh ${ROOT_MIRROR_PATHS[*]}" ] && ! grep -qF .mcp.json "$2"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$REPLAY"
-check "check.sh takes its test-path pattern from the shared library" bash -c '! grep -q "^TESTPATH=" "$1" && grep -q TEST_PATH_RE "$1"' _ "$ROOT/capabilities/autonomous/check.sh"
+check "check.sh takes its test-path pattern from the shared library" bash -c '! grep -q "^TESTPATH=" "$1" "$2" && grep -q TEST_PATH_RE "$2"' _ "$ROOT/capabilities/autonomous/check.sh" "$ROOT/template/.github/scripts/check.sh"
 check "the README names every refused path" bash -c 'grep -qF -- "$1" "$2"' _ "${TASK_GUARD_PATHS[*]}" "$ROOT/capabilities/benchmark/replay/README.md"
 
 mkfactory; printf '#!/usr/bin/env bash\necho boom-marker\nexit 3\n' > "$F/install.sh"; g add -A; g commit -q -m "bad installer"

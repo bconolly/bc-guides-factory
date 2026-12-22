@@ -34,3 +34,290 @@ The engine is a command-line library with no app, so there is no boot command an
 - Read `progress-check.sh`, `review-check.sh` and `tests/hillclimb_state_test.sh` before fixing S1 tasks.
 - Check whether `hypothesis` is acceptable for Python property tests (dependency rule). Not checked.
 - Security: hooks are fail-closed; security-plan STRIDE rows still to settle (database file tampering, wrapper injection via event names, hook fails open if Python is missing).
+
+# Long runs (S10 to S14) architecture
+
+AC ids here run AC-22 to AC-31 (were AC-1 to AC-10). Decisions D-1 to D-7 below belong to this section.
+
+## Architecture: trustworthy long-running unattended runs
+
+Inputs: `docs/plan/intent.md` (confirmed 20/12/2026) and `docs/plan/ux.md` (AC-22 to AC-31). The previous architecture is in `docs/plan/archive/architecture-unhobbling.md`.
+
+Guiding rule (owner): Armature is the thinnest possible layer over Claude Code and GitHub. Where a native feature exists, it is used and named (table below). Armature code is added only where nothing native does the job, and each such case is listed as an exception with its reason (AC-28).
+
+No app. "How to run it" is n/a, so the walking skeleton is exempt.
+
+### Facts checked in this repo (20/12/2026)
+
+- `capabilities/autonomous/check.sh` runs six checks. Three fit any pull request: `tests-unchanged`, `protected-untouched` and `no-outside-symlinks`. The other three fit only an unattended run: `reviewed-head` needs a plan and progress record, which a bugfix pull request does not have; `nothing-merged` fails on CI's detached merge ref; `clean-tree` is always true in CI. It takes `TEST_PATH_RE` from `capabilities/_lib/git-safe.sh:4`.
+- The autonomous capability installs nothing into projects (`capabilities/autonomous/capability.json`, `"project_files": []`). A check that installed projects run therefore has to live in `template/`.
+- On upgrade the installer replaces files under `.claude/` and `.github/scripts/`, plus `.github/workflows/ci.yml` (`install.sh:292`, `install.ps1:138`). Every other template file is copied only when it is missing. `ci.yml` is Rust-only and is offered for removal on other stacks (`install.sh:91`), so a check that every project needs cannot live in `ci.yml`.
+- On upgrade `CLAUDE.md` is merged line by line and owner lines are never removed (`install.sh:21-24`, `:350-356`). A line that the slimmed template drops stays in an installed `CLAUDE.md`. Whether the upgrade prints a note for a line dropped outright is not confirmed; spike S14-T1 checks it.
+- `run.sh:149` loads the project's own `.claude/settings.json` together with `settings.unattended.json`. Claude Code merges deny rules from both, so a deny rule in the template applies to unattended runs as well.
+- `scripts/comment-ratchet.sh` counts comments in `template/` (only the root `.claude/` and `.github/scripts/` are skipped), and any new file starts at 0. New scripts therefore carry no comments. Usage text goes in `usage()` and the docs. Only the owner can raise the baseline.
+- `tests/harness_guard_test.sh:9` requires a reasoned row in `docs/harness-changes.md` for every change to `template/.claude`, `template/CLAUDE.md`, `capabilities/autonomous` and the gate tests. `template_test.sh:73,306,742` assert lines in `template/CLAUDE.md` (`reader`, property tests, `new-factory`, `eval-set`). Those checks are not in `gate-tests.txt`, so S14 can retarget them with reasoned rows. It does not delete them.
+- No CODEOWNERS, REVIEW.md or `CLAUDE_CODE_REMOTE` appears anywhere in the repo. `tests/ci_test.sh:131,138` forbid `pull_request_target` only for `installer-windows-pr.yml` and `test.yml`.
+- Task ids already in use: T1 to T12, T1.2 to T1.10, S1-fix*, S8*, S9*, FIX-*, DT-*, NM-1. This plan uses S10 to S14 so that no id repeats in `progress.md`.
+
+### Native features used (AC-28)
+
+| Addition | Native feature it uses | Armature code added, and why |
+|---|---|---|
+| Irreversible-command denies | Claude Code `permissions.deny` in `.claude/settings.json`, merged across settings sources | None beyond JSON entries and a drift test |
+| Cloud Stop hook | Claude Code `Stop` hook: exit 2 blocks and sends stderr to Claude; JSON `systemMessage` shows a note to the user; the `CLAUDE_CODE_REMOTE` environment variable marks a cloud session (to be confirmed in S10-T1) | Exception: a retry counter. The native `stop_hook_active` flag says only "already continuing", not how many times, and AC-26 asks to stop after repeated failures |
+| CI check | GitHub Actions job, required status check, `pull_request_target` (runs the base branch's workflow) | Exception: `check.sh`. Nothing native detects a weakened test or a changed harness file. The script is moved from the existing checker, not written fresh |
+| Code owners | GitHub `CODEOWNERS` | None |
+| Merge rule | GitHub branch protection or ruleset with a required check and admin bypass | None. The owner sets it in the GitHub UI by following the steps in the docs |
+| Review guide | `REVIEW.md` at the repo root, read by Claude Code's GitHub code review (to be confirmed in S10-T1) and by the `code-reviewer` agent | None |
+| Slimmer CLAUDE.md | Claude Code loads agent and skill descriptions by itself, and the CLAUDE.md guidance is to keep it short | None |
+| Sandbox | Claude Code sandbox, unchanged | None |
+
+### Domains and their language
+
+| Domain | Terms (used the same way in code, tests and docs) |
+|---|---|
+| Change check | **PR checks**: the three checks that apply to any change (`tests-unchanged`, `protected-untouched`, `no-outside-symlinks`). **Weakened test**: a test file that was deleted or shortened, a skip marker added, or fewer test markers or assertions. **Protected path**: a file that decides what passes. Any change to one fails. **Base** and **head**: the two commits that are compared. |
+| Run check | **Run-only checks**: `reviewed-head`, `nothing-merged` and `clean-tree`, used only by the unattended runner. |
+| Permissions | **Irreversible command**: a command that throws away uncommitted work, merges, publishes, deploys or deletes data. **Deny list**: the `Bash(...)` entries in `permissions.deny`. |
+| Session | **Cloud session**: Claude Code on the web, marked by `CLAUDE_CODE_REMOTE=true`. **Local session**: a terminal. **Unattended run**: `capabilities/autonomous/run.sh`. **Projects thread**: unknown whether repo hooks and deny rules load there, so nothing here relies on it. CI is the backstop for every session type. |
+| Merge gate | **Required check**: the job id `check`. **Owner bypass**: the owner, as admin, merges a pull request whose check is red. GitHub records this. |
+| Instructions | **Kept rule**: a CLAUDE.md line Claude cannot learn from the code, with its reason. **Moved rule**: a rule now enforced by a deny rule, hook or CI check, named in the rule ledger. |
+| Install | **Replace set**: the template paths an upgrade replaces when the owner has not edited them. **Copy-if-missing**: every other template path. |
+
+### Tiers and the APIs between them
+
+1. **Sessions** (local, cloud, unattended). They call nothing directly. Claude Code runs the hooks and enforces the deny rules.
+2. **Claude Code layer**: `settings.json` deny rules and three Stop hooks (`review-check.sh`, `progress-check.sh`, and the new `cloud-check.sh`).
+3. **Check layer**, one script for each scope:
+   - `.github/scripts/check.sh --base SHA [--head REF] [--project DIR]`. Prints one line per check, `PASS <name>` or `FAIL <name>: <plain detail>`, then `CHECKS PASS` or `CHECKS FAIL`. Exits 0 when all pass, 1 on any failure, 2 on a usage error. Reads git objects only and never runs project code. When sourced, it defines the three check functions and runs nothing.
+   - `capabilities/autonomous/check.sh` (existing CLI and output unchanged). Sources the shared checks and adds the three run-only checks.
+4. **GitHub layer**: `.github/workflows/check.yml`, job `check`, which calls the base branch's `check.sh` with `--base <PR base sha> --head <PR head sha>`. A required status check and CODEOWNERS sit around it.
+
+Contract for `cloud-check.sh` (Stop hook): it reads the hook JSON on stdin and uses only `session_id`, cleaned to `[A-Za-z0-9._-]`.
+- Not a cloud session: exit 0, no output.
+- Checks pass: exit 0, counter reset.
+- Checks fail and the count is at or under the cap: exit 2, stderr carries the `FAIL` lines.
+- Checks fail and the count is over the cap: exit 0 with `{"systemMessage":"check.sh is still failing after 3 tries: <names>"}`.
+- No base or no `check.sh`: exit 0 with a `systemMessage` saying the check was not run.
+- It never prints a success message.
+
+### Ports and adapters
+
+| Port | Adapter | Notes |
+|---|---|---|
+| Platform: git | The existing `g()` wrapper in the check scripts: no replace refs, no hooks, no fsmonitor, no attributes, no external diff or textconv | The only way the checks read a repository |
+| Platform: CI | `check.yml` on GitHub-hosted `ubuntu-24.04`, the same label as `test.yml` | No secrets, `contents: read` |
+| Platform: session detection | `CLAUDE_CODE_REMOTE` read in one place, `cloud-check.sh` | Unknown until S10-T1 confirms it |
+| Storage | The retry counter file `${TMPDIR:-/tmp}/armature-cloud-check-<uid>/<session_id>`, in a private folder (mode 700, owned by the user, not a link), written through a temp file and `mv` | The only state added. Losing it only resets the count |
+| Scheduler | n/a. GitHub triggers CI and Claude Code triggers Stop. Nothing is scheduled | |
+
+### DRY: one home for each rule, contract or constant
+
+| Knowledge | One home | Named first in | Reused by |
+|---|---|---|---|
+| Test-path pattern, protected-path pattern, skip, marker and assert patterns | `template/.github/scripts/check-patterns.sh` (assignments only) | S10-T2 | `check.sh`, `capabilities/_lib/git-safe.sh` (which drops its own `TEST_PATH_RE`), and the benchmark scripts through git-safe.sh |
+| The three PR checks | `template/.github/scripts/check.sh` | S10-T3 | `capabilities/autonomous/check.sh` (sources it), `check.yml`, `cloud-check.sh` |
+| Run-only checks | `capabilities/autonomous/check.sh` (existing) | n/a | runner |
+| Required job id `check` | `template/.github/workflows/check.yml` | S10-T4 | docs (S10-T5). A ci_test check keeps the docs name equal to the job id |
+| Branch-rule steps and bypass | a "Merge gate" section in `template/docs/security-checks.md` | S10-T5 | README and CODEOWNERS header link to it |
+| Irreversible-command list | `Bash(...)` entries in `template/.claude/settings.json` `permissions.deny` | S11-T1 | `settings.unattended.json` must hold every entry (drift test) |
+| Review criteria | `template/REVIEW.md` | S12-T1 | `code-reviewer.md` points to it and repeats none of it |
+| Who owns what | `template/.github/CODEOWNERS` (placeholder). This repo's `.github/CODEOWNERS` holds `@bconolly` | S12-T2 | drift test against the protected pattern, run on both files |
+| Retry cap (3) and counter rule | `next_tries` in `template/.claude/hooks/cloud-check.sh` | S13-T1 | hook only |
+| Rule ledger (kept, moved, removed) | `docs/plan/claude-md-rules.md` | S14-T2 | slice record, docs |
+| Open question on relayed answers | a prose section in `docs/plan/deferred.md`, outside the findings table so `check-deferred.sh` is unaffected | S14-T4 | n/a |
+| Root copy of the harness | `template/` only. The root gets it through `install.sh --upgrade .`, run by the owner | every slice | AC-30 |
+
+### Data stores and transaction boundaries
+
+- Git objects are read only, by `check.sh`.
+- The retry counter file is one file per session. Each write is atomic (temp file then `mv`). There are no multi-file transactions.
+- Settings, CODEOWNERS, REVIEW.md and CLAUDE.md are config files written only by the developer (template) or by the installer (projects). The installer keeps its existing backup, temp file, `mv` and commit behaviour.
+
+### Events
+
+n/a. Each flow stays in one domain. The Stop hooks run side by side and share no state.
+
+### Lifecycle
+
+The retry counter has a small lifecycle (clear, failing n, gave up). It is modelled as a pure bash function, `next_tries <prev> <result> <cap>`, which prints `<count> <verdict>` with verdict `pass`, `retry` or `gave-up`. The function is tested with properties (S13-T1). No other feature has a lifecycle.
+
+### Proof per slice
+
+Armature is an installer and harness, not an app. Proof for each slice is test output (`bash tests/run-all.sh`, plus the slice's own test file). The block above was set to exactly `n/a` on 20/12/2026 with the owner's card click "Yes, edit it and run in parallel", so that `build-slice` step 1 lets later slices start.
+
+### Slices in build order
+
+Each slice stands alone, ends with `bash tests/run-all.sh` passing, and is merged before the next one starts. After each merge the owner runs `bash install.sh --upgrade .` in their own terminal (existing practice, security.md row 48). Every commit is 400 lines or fewer. Every task adds the rows that `tests/harness_guard_test.sh` asks for.
+
+#### S10 Shared PR check in CI (AC-22, AC-28, AC-29, AC-30)
+
+| Task | Name | Scope | Lines (est.) | AC | Properties |
+|---|---|---|---|---|---|
+| S10-T1 | Native-feature spike | `docs/spikes/s10-native-features.md`: each fact gets a doc URL and a quote, or "unknown". Covers `CLAUDE_CODE_REMOTE`; Stop hook exit 2, stderr, `systemMessage` and `stop_hook_active`; how deny rules merge between `--settings` and project settings; Bash deny prefix matching and compound commands; whether Claude Code's GitHub review reads `REVIEW.md`; whether agent and skill descriptions load natively; GitHub `pull_request_target` behaviour; branch-protection availability by plan; admin bypass. An unknown that blocks a later task goes to the owner before that task | 80 | AC-28 | n/a: research note, no logic |
+| S10-T2 | Check patterns home | Add `template/.github/scripts/check-patterns.sh` with `TEST_PATH_RE`, `PROTECTED` and the skip, marker and assert patterns, moved without change. Add `.github/scripts/`, `.github/CODEOWNERS` and `REVIEW.md` to `PROTECTED`, which is stricter (AC-29). `git-safe.sh` and the autonomous `check.sh` source the file. Update the arm B `_lib` copy list in `capabilities/benchmark` if it copies git-safe.sh | 120 | AC-22, AC-29 | `PROTECTED` matches every listed path at the root and nested. It never matches `docs/**/*.md` other than `docs/plan/APPROVED` and `plan.md`. `TEST_PATH_RE` gives the same result as before for 500 generated paths |
+| S10-T3 | PR check script | `template/.github/scripts/check.sh`: the three check functions move out of `capabilities/autonomous/check.sh`, which sources them and keeps its own three. The CLI follows the contract above. New `tests/pr_check_test.sh` with fixture repos covers: deleted test, shortened test, added skip marker, changed protected file and changed `check.sh` all fail; a docs-only change passes; usage errors exit 2. `tests/autonomous_check_test.sh` is unchanged and still passes | 300 | AC-22, AC-29 | Never panics: any argument list exits 0, 1 or 2. Generated docs-only diffs always pass. Any generated diff that touches a protected path always fails. Output lines are plain characters only |
+| S10-T4 | CI job and upgrade reach | `template/.github/workflows/check.yml` with job `check`, trigger `pull_request_target` (D-2), `permissions: contents: read`, pinned checkout SHA, `persist-credentials: false` and `fetch-depth: 0`. The checkout step takes the base commit only, with no `ref:` naming the PR. The PR head commit arrives as git objects through `git fetch --no-tags origin <head sha>` (an anonymous fetch is enough in a public repo; a private repo needs a read token in the fetch step only). It is never checked out into a working tree. The base copy of `check.sh` reads it with `--head <head sha>`. Nothing from the PR is checked out, sourced, installed or run. Add `.github/workflows/check.yml` to the replace set in `install.sh` and `install.ps1`. `ci_test.sh` checks the trigger, permissions, pin, credentials and job id. It also checks that no checkout step has a `ref:`, that no `run:` line names a path outside the base checkout, and that `secrets.` appears nowhere. A paired install check (bash and pwsh) covers "upgrade replaces an unedited check.yml and keeps an edited one" | 250 | AC-22, AC-30 | The replace-set decision for any path is the same in both installers (parity property over the template file list) |
+| S10-T5 | Guard, gate list and merge-gate docs | Add `check-patterns.sh`, `check.sh` and `check.yml` to `HARNESS_PATHS`/`PER_TASK`. Add the `pr_check_test.sh` AC-22 checks to `gate-tests.txt`. Add rows to `docs/harness-changes.md`. Add a "Merge gate" section to `template/docs/security-checks.md`: name the required job `check`, give the GitHub UI steps for the branch rule, explain owner bypass for protected changes (D-3), and note that the first pull request that adds `check.yml` does not run it. A `ci_test` check keeps the docs job name equal to the job id | 150 | AC-22, AC-29 | n/a: config and docs. The equality check is an example test |
+
+Checked at the end of S10: AC-22 by `tests/pr_check_test.sh` output (S10-T3) and the `ci_test` workflow checks (S10-T4); AC-28 by the spike and the native-feature table (S10-T1); AC-29 by `harness_guard_test.sh` and the gate tests passing (S10-T5); AC-30 by the install parity check (S10-T4); `bash tests/run-all.sh` passing (S10-T5).
+
+#### S11 Irreversible-command denies (AC-24, AC-29)
+
+| Task | Name | Scope | Lines (est.) | AC | Properties |
+|---|---|---|---|---|---|
+| S11-T1 | Deny list and drift test | Add `Bash(...)` denies to `template/.claude/settings.json`. Throwing away work: `git reset --hard`, `git checkout --`, `git restore`, `git clean -f`, `git stash drop`, `git stash clear`, `git branch -D`. Merging: `git merge`, `gh pr merge`. History rewrite: `git push --force`, `-f`, `--force-with-lease`, `--mirror`, `--delete` (plain push stays allowed per D-6). Publishing: `npm publish`, `cargo publish`, `gh release create`. Deploying: `wrangler deploy`, `wrangler publish`. Deleting data: `wrangler d1 delete`, `wrangler kv namespace delete`, `wrangler r2 bucket delete`, `gh repo delete`. The exact spellings are checked against the S10-T1 notes. Add each missing entry to `settings.unattended.json`. New check: every template `Bash(` deny is in the unattended deny list, and harness_guard still sees no shrink. `template/docs/bash-sandbox.md` says the rules are prefix matches and the sandbox is the real fence. Add rows and a gate line | 150 | AC-24, AC-29 | Unattended deny is a superset of template `Bash(` deny, checked on the real files and on generated lists. The deny lists only grow from the Baseline |
+
+Checked at the end of S11: AC-24 by the drift test output (S11-T1); AC-29 by harness_guard and the gate tests (S11-T1); `bash tests/run-all.sh` (S11-T1).
+
+#### S12 Review guide and code owners (AC-23, AC-25, AC-28)
+
+| Task | Name | Scope | Lines (est.) | AC | Properties |
+|---|---|---|---|---|---|
+| S12-T1 | Review guide | `template/REVIEW.md`, 25 lines or fewer. It says what failure means here, asks for a file and line as evidence, skips what CI already checks (names the jobs), and caps nits at five. `code-reviewer.md` gets one line telling it to apply `REVIEW.md` and drops any line that repeats it. `template_test` checks the four elements and the length. Add rows | 80 | AC-25, AC-28 | n/a: prose. Example checks only |
+| S12-T2 | Code owners | `template/.github/CODEOWNERS`, copy-if-missing, with a placeholder handle (`@your-github-handle`). The Merge gate steps tell the owner to replace it. This repo's own `.github/CODEOWNERS` is written in this task with `@bconolly` (D-7). The upgrade never overwrites it, because the file is copy-if-missing. It lists hooks, settings, agents, skills, workflows, `.github/scripts/`, `docs/plan/APPROVED`, the test folders, `REVIEW.md` and `CLAUDE.md`. Its header links to the Merge gate section and says no review is required. Drift test: every protected-path class and every test-path class has a CODEOWNERS line. Add rows | 120 | AC-23, AC-25 | Every path that `PROTECTED` matches in the template file list is covered by some CODEOWNERS pattern (checked over the real file list) |
+
+Checked at the end of S12: AC-23 by the drift test (S12-T2) and the Merge gate steps from S10-T5, which S12-T2 links; AC-25 by the template_test checks (S12-T1) and the CODEOWNERS line (S12-T2); `bash tests/run-all.sh` (S12-T2).
+
+#### S13 Cloud Stop hook (AC-26, AC-29)
+
+| Task | Name | Scope | Lines (est.) | AC | Properties |
+|---|---|---|---|---|---|
+| S13-T1 | Retry counter | `next_tries` in `template/.claude/hooks/cloud-check.sh` (main guard so tests can source it). Counter store with a private folder, refusal of links, and atomic writes. `tests/cloud_check_test.sh` part 1 | 150 | AC-26 | A pass always resets to 0 with `pass`. A fail raises the count by 1. The verdict is `retry` while count is 3 or less, then `gave-up`. A fail never yields `pass`. Any input, including garbage, ends in a legal state. A linked counter folder is refused |
+| S13-T2 | Hook and wiring | The rest of `cloud-check.sh`: `CLAUDE_CODE_REMOTE` gate, base from `git merge-base HEAD origin/HEAD` (falling back to `origin/main` then `origin/master`), a call to `.github/scripts/check.sh`, and the exit codes and messages from the contract. Add a third `Stop` entry to `template/.claude/settings.json`. `template_test` checks that all three Stop hooks are wired. Add the hook to gate-tests and harness rows | 180 | AC-26, AC-29 | Never prints a success message. Exit code is always 0 or 2. Stderr has plain characters only, at most 200 per line |
+| S13-T3 | Fresh-clone proof | `tests/cloud_check_test.sh` part 2: `git clone` a fixture repo into a temp folder. Without the variable: exit 0 and no output. With it: exit 0 on a clean clone; exit 2 after a commit that weakens a test (per D-4), with the FAIL line shown; after the cap, exit 0 with "still failing". The existing `review-check.sh` and `progress-check.sh` hook tests still pass. The test prints the transcript, which is the proof | 200 | AC-26 | Same as S13-T1, run end to end through the clone |
+
+Checked at the end of S13: AC-26 by the `tests/cloud_check_test.sh` transcript (S13-T3); AC-29 by the gate tests and harness_guard (S13-T2); `bash tests/run-all.sh` (S13-T3). A real cloud session run is optional evidence for the owner and is not needed to pass.
+
+#### S14 Slim CLAUDE.md and upgrade reach (AC-27, AC-30, AC-31)
+
+| Task | Name | Scope | Lines (est.) | AC | Properties |
+|---|---|---|---|---|---|
+| S14-T1 | Upgrade spike | `docs/spikes/s14-claude-md-upgrade.md`: run `install.sh --upgrade` and `install.ps1 -Upgrade` on a temp project whose base has a line the new template drops, and record exactly what each prints. If neither prints a note, stop and ask the owner before S14-T4 (D-5) | 40 | AC-27, AC-30 | n/a: research note |
+| S14-T2 | Rule ledger | `docs/plan/claude-md-rules.md` lists every line of the current `template/CLAUDE.md` as kept (with why), moved (with the deny rule, hook or CI job that enforces it and its test name) or removed because Claude Code already shows it (agent and skill descriptions). The owner reviews the ledger before S14-T3 | 90 | AC-27 | n/a: record |
+| S14-T3 | Slimmed CLAUDE.md | Rewrite `template/CLAUDE.md` from the ledger. Each kept rule carries its why. The Project section is unchanged. Retarget `template_test.sh:73,306,742` to where the knowledge now lives (agent and skill files) with the same number of checks, and lower `CLAUDE_MD_LIMIT` to the new size, which is stricter. Add a `template_test` check that every moved rule named in the ledger has its enforcing file present. Add rows | 150 | AC-27, AC-29 | Every ledger "moved" row names an existing enforcing file and test (checked over the ledger) |
+| S14-T4 | Upgrade guidance and deferred note | `docs/installer.md` says which old lines the owner deletes by hand after upgrading, including in root `CLAUDE.md`, which Claude may not edit. A paired install check (bash and pwsh) covers "upgrade from the old base keeps owner lines and prints the note". Add an "Open questions (not findings)" section to `docs/plan/deferred.md` recording relayed owner answers through a Projects coordinator as not built and stating that only the owner's own message counts | 150 | AC-27, AC-30, AC-31 | The upgrade never removes an owner line (existing merge property, re-run on the slimmed template) |
+| S14-T5 | Root upgrade proof | `tests/root_upgrade_test.sh`: clone this repo's HEAD into a temp folder and run `install.sh --upgrade --no-commit` on it. Assert that `check.yml`, `.github/scripts/check.sh`, `check-patterns.sh`, `CODEOWNERS`, `REVIEW.md`, `cloud-check.sh` and the new deny entries are present, then run `tests/run-all.sh` in the clone. Add to `run-all.sh` and harness rows | 120 | AC-30 | n/a: one end-to-end example |
+
+Checked at the end of S14: AC-27 by the ledger (S14-T2) and template_test (S14-T3); AC-30 by the root upgrade transcript (S14-T5) and the paired install checks (S14-T4); AC-31 by the deferred.md section (S14-T4); AC-29 by harness_guard (S14-T3); `bash tests/run-all.sh` (S14-T5).
+
+#### AC coverage
+
+| AC | Tasks |
+|---|---|
+| AC-22 | S10-T2, T3, T4, T5 |
+| AC-23 | S12-T2, S10-T5 (steps) |
+| AC-24 | S11-T1 |
+| AC-25 | S12-T1, S12-T2 |
+| AC-26 | S13-T1, T2, T3 |
+| AC-27 | S14-T1, T2, T3, T4 |
+| AC-28 | S10-T1, S12-T1, native-feature table |
+| AC-29 | S10-T2, T3, T5, S11-T1, S13-T2, S14-T3 |
+| AC-30 | S10-T4, S14-T1, T4, T5 |
+| AC-31 | S14-T4 |
+
+### CI and deploy
+
+- Not deployed.
+- This repo's CI: `.github/workflows/test.yml` is unchanged. It runs `harness_guard_test.sh` and `run-all.sh`, which pick up every new test. The `check` job reaches this repo only through the owner's root upgrade (`.github/workflows/check.yml` is copied from the template). The pull request that first adds it does not run it, because `pull_request_target` uses the base branch's workflow.
+- Installed projects: `check.yml` is stack-independent and sits beside the Rust-only `ci.yml`. The owner makes `check` a required status check (Merge gate steps).
+- This repo touches protected paths in most pull requests (`template/.claude/` matches `PROTECTED`), so its `check` job will often be red, and the owner merges with bypass after reading the FAIL line (D-3).
+
+### Cost estimate
+
+| Item | Figure | Source |
+|---|---|---|
+| Model spend added by `check.sh`, `cloud-check.sh` or CI | none: they make no model calls | the design above |
+| Extra Claude turns from the Stop hook | at most 3 extra turns each time a cloud session tries to stop while the check is failing. Cost per turn is unknown | cap set in S13-T1. Turn cost: unknown |
+| GitHub Actions minutes for `check` | This repo is public (owner, 20/12/2026). GitHub billing docs say standard hosted runners are free for public repositories; S10-T1 quotes the page. Run time is unknown until the first run. Minutes for installed private projects depend on their plan: unknown | GitHub docs, "About billing for GitHub Actions" (to be quoted in S10-T1) |
+| Branch protection or rulesets | available for this public repo. Private installed projects need a paid plan (the owner is on Pro or Max per owner, 20/12/2026). Price unknown | GitHub docs, "About protected branches" (availability by plan), to be quoted in S10-T1 |
+| Claude Code cloud sessions | unchanged by this plan. Unknown | n/a |
+
+### Decisions
+
+The owner answered in chat on 20/12/2026, relayed by the coordinator. Quoted option labels are the owner's.
+
+- D-1: the check script lives at `.github/scripts/check.sh` (the recommended option). AC-22 in `docs/plan/ux.md` is updated to match.
+- D-2: "pull_request_target (Recommended)". The design never checks out or runs pull request code. Only the base commit is checked out, and the PR head comes in as git objects that the base `check.sh` reads (S10-T4).
+- D-3: "You merge with admin bypass (Recommended)". The Merge gate docs (S10-T5) describe the bypass. This repo will use it on most pull requests.
+- D-4: "A weakened test (Recommended)". The Stop hook runs the same `check.sh` as CI and runs no test command.
+- D-5: "You delete them by hand (Recommended)". This still depends on spike S14-T1 confirming the upgrade prints a note. If it does not, the owner is asked again before S14-T4.
+- D-6: "Deny force, mirror and delete pushes only (Recommended)". A plain `git push` stays allowed in the template (S11-T1).
+- D-7: "@bconolly in this repo". The template ships a placeholder handle, and this repo's own `.github/CODEOWNERS` uses `@bconolly` (S12-T2). The repo is public and the owner is on Pro or Max, so branch rules are available. The `check` job only advises until the owner turns them on.
+
+### OPEN QUESTIONS
+
+None.
+
+# Deferred fixes (S15) architecture
+
+One slice that closes the 38 deferred rows the owner chose on 22/12/2026, and 4 rows found while building it. Tasks, files, row ids and proof are in `docs/plan/plan.md`, "Deferred fixes (S15) tasks"; this section holds only the design. No new domain, tier, port, data store, event, dependency or lifecycle. CI workflows and deployment are unchanged. Added model cost: none, because nothing here calls a model.
+
+### S15 deny rules
+
+A rule that covers every short-flag cluster is not safe for `git push`: with `*` matching any text, `git push -*f*` would also block `git push -u origin feature`, which D-6 keeps allowed. So push clusters are listed one by one. `git clean` can take the broad rule, because the worst case is a blocked dry run. Whether the native syntax can express a set of letters is unknown; S15-T1 looks it up.
+
+| Command | Rules added to both lists |
+|---|---|
+| Push, forced | `Bash(git push -uf *)`, `Bash(git push -fu *)`, `Bash(git push * -uf*)`, `Bash(git push * -fu*)` |
+| Push, prune | `Bash(git push --prune*)`, `Bash(git push * --prune*)` |
+| Clean | `Bash(git clean -*f*)`, which covers `-dxf`, `-d -f` and `-n -f` |
+| Branch delete | `Bash(git branch * -D*)`, `Bash(git branch -df *)`, `Bash(git branch -fd *)`, `Bash(git branch -d -f *)`, `Bash(git branch --force *)`, `Bash(git branch * --force*)`. The `--force` rules also stop a forced branch move, which can lose commits too |
+| Checkout | `Bash(git checkout -f *)`, `Bash(git checkout --force *)`, `Bash(git checkout . *)` |
+| Switch | `Bash(git switch -f *)`, `Bash(git switch --force *)`, `Bash(git switch --discard-changes *)` |
+
+- Closed by documentation, not rules: other clusters such as `git push -vf`, a path or branch before the flag (`git clean src -f`, `git branch x -d -f`), `git checkout <ref> -- <file>`, `git checkout -B`, `git switch -C`, and `gh api` merge or delete calls (D-8). The set of spellings has no end, the rules are text matches, and the sandbox and the branch rule are the real fence. The one gap list is in `template/docs/bash-sandbox.md`.
+- The glob helper in the test is a model of Claude Code's matcher, built from the quoted docs. It does not run the real matcher, and the test name says so.
+- `Bash(gh pr merge *)` stays in the unattended list. Removing it would break the text comparison in the drift test, so a README line explains it.
+
+### S15 Stop hook
+
+- **Base copy.** The two scripts come from the merge-base commit that the hook already finds. `check.sh` loads `check-patterns.sh` from its own folder, so both files are copied out together.
+- **No fourth git wrapper.** The hook uses only `git merge-base` and `git cat-file blob`. These run no hooks, diff drivers or text conversion, so the two environment variables that switch off replace refs and grafts are enough. Merging the three existing wrappers stays open (S10-T3-sec-4).
+- **Filter.** The hook keeps its own line filter, because sourcing a script from an older base into the hook would run unknown code there. A drift check compares it with `clean()` byte by byte, the same approach as the deny-list drift test.
+- **Time limit.** The limit is in the hook, not the settings `timeout` field, so the user sees the existing "could not run" note and a test can prove it. 120 seconds is a chosen margin, not a measurement; the real run time on a large diff is unknown. A timeout never blocks, and CI still runs the check.
+- **Limits that stay.** A branch whose base has no `check.sh` gets the "was not run" note. A session can move its own local `origin/main` ref, so the hook stays advisory and CI is the gate (D-9).
+
+### S15 subfolder projects
+
+- **Cause.** `git diff` prints paths from the repo root, but `check.sh` runs git inside the project folder. The line-count lookup then finds nothing, which counts as "shortened", and the anchored `^docs/plan/` part of `PROTECTED` never matches `pkg/app/docs/plan/plan.md`.
+- **Fix.** `init_checks` sets `prefix` once from `git rev-parse --show-prefix` (empty at the repo root). `check_tests` uses the pathspec `:(top,literal)<path>`. `check_protected` tests the path as printed and again with `prefix` removed. `PROTECTED` is not loosened or unanchored, because a test in `check_patterns_test.sh` fixes its reach under `docs/plan`. `pr_check_main` declares `prefix` local.
+- **Not `git diff --relative`.** It is a smaller edit, but it drops every change outside the project from the check, including the repo root's `.claude/`, `.github/` and `CLAUDE.md`. That choice is D-10.
+- **Scope today, and kept.** Deleted and shortened tests, protected files and symlinks are judged across the whole repo. The scan for skip markers and lost assertions already covers only the project folder. So a sibling project's weakened test can block this project's Stop hook, up to the retry cap.
+- **Unattended runner.** Not affected: `run.sh` refuses a project that is not the top of its repo, so `prefix` is empty there.
+- **When it takes effect.** The Stop hook runs the base commit's `check.sh`, so a subfolder project gets the fix only once the upgraded script is on its base branch.
+- **CI for a subfolder install.** GitHub loads workflows only from the repo root's `.github/workflows/`, so the installed `pkg/app/.github/workflows/check.yml` does not run and there is no `check` job from it. Copying that file to the root is not enough: it calls `.github/scripts/check.sh` from the root and passes no `--project`, so that project's plan and approval files would not be matched. Whether GitHub applies a `CODEOWNERS` file in a subfolder is unknown here. `security-checks.md` says the first two points and that running the check from a root workflow has not been tested. Building such a workflow is not in this task (D-11).
+
+### S15 record edits
+
+All in S15-T6. "Row" means the table row with that boundary name in `docs/plan/security.md`.
+
+| Record | Edit | Closes |
+|---|---|---|
+| Row "pull request content to the CI `check` job", and the two places in this file that say "base branch's workflow" | GitHub runs the default branch's workflow | S10-T1-sec-4 |
+| Row "harness text changes to deny rules and sandbox" (it appears twice) | In the first copy, add: when tasks share a base, a commit goes to the row whose recorded head holds it; a clean merge is skipped when git's own merge gives the same file; residuals are a forged head and an edit moved by rename detection. The second copy's mitigation cell then points to the first, so the text has one home | S10-fix1-sec-1, S10-fix3-sec-5 |
+| Row "`check.sh` output to Claude" | Say the filter removes control characters and limits length. Plain words in a file name can still reach Claude | S13-T2-sec-7 |
+| Row "agent to the Stop hook retry counter" | Add: two session ids that clean to the same 64 characters share one counter; negligible for UUID ids. Documentation only, because refusing such ids would change a tested rule for no real gain | S13-T1-sec-4 |
+| Row "slimmed CLAUDE.md to agent behaviour" | Say the check proves that the enforcer and test name exist, not that the test exercises the rule. Add the trade-off the owner approved in ledger row 29: "security-reviewer reviews every change" now lives only in agent and skill text | S14-T3-sec-3, S14-T3-sec-5 |
+| No edit | The "old base:" checks from S14-T4 already use all of the old Agents section, in both test files (`tests/fixtures/claude-md-old-base.md`), so no new fixture is needed | S14-T3-sec-4 |
+| `docs/harness-changes.md`, the S10-T2 "Review fix" row | Add to its reason that the edited line is in `template/.github/scripts/check-patterns.sh`. The Item stays, because the guard reads it | S10-T2-sec-6 |
+| Status of the ten "Trustworthy runs" rows | Mark mitigated, naming the passing check and keeping any accepted residual. "Agent session to merge on GitHub" stays open until the owner confirms the branch rule (S14-fix2-sec-2) | S15-T2-sec-3 (the irreversible-commands row); the rest are a scope item |
+| Row "agent session to the check scripts the Stop hook runs" | Mark mitigated, naming the passing `tests/cloud_check_test.sh` check, and replace "residual not yet accepted" with the D-9 acceptance (card, 22/12/2026) | S15-T3-sec-2 |
+| D-9 in this file, "Limits that stay" above, and the residual in the same row | Say that moving `origin/HEAD` or `origin/master`, or changing other local history the merge base is worked out from, has the same effect as moving `origin/main`. Keep the card quote unchanged and say the card named only `origin/main` | S15-T3-sec-3 |
+| Row "subfolder project to `check.sh` verdicts" | Mark mitigated only after S15-T7 passes, naming its check. The missing CI gate follows the owner's answer to D-11 | scope item |
+
+### S15 decisions
+
+- D-8 (decided by card, 22/12/2026, "List as a gap (Recommended)"): `gh api` merge and delete calls are listed as a gap, not denied. `api.github.com` is not on the template's sandbox allowlist, so a local session has to ask first. That allowlist is not enforced in cloud sessions, where the branch rule is the fence for merges.
+- D-9 (accepted by card, 22/12/2026, "Accept (Recommended)"): a session can still mislead the Stop hook by moving its own local `origin/main` ref. The hook is advisory and CI is the gate.
+- Unknown until S15-T1: how native deny rules treat a `*` in the middle. Rules from S11-T1 already rely on it. If the docs do not confirm it, S15-T2 waits for the owner.
+
+### S15 OPEN QUESTIONS
+
+- D-10 (decided by card, 22/12/2026, "Keep (Recommended)"): `check.sh` keeps judging changes elsewhere in the repo for a subfolder project. A sibling project's change can block this project's Stop hook.
+- D-11 (decided by card, 22/12/2026, "Accept and document (Recommended)"): a subfolder install has no CI `check` job; S15-T7 documents it.
+
+
+## How to run it
+
+n/a

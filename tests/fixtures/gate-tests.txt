@@ -53,3 +53,16 @@ hooks_test.sh	engine plan gate: a failed verify (edited export) closes code edit
 hooks_test.sh	engine plan gate: no python3 closes code edits
 hooks_test.sh	engine plan gate: a missing plan-approval item closes code edits
 hooks_test.sh	property: a code edit is allowed exactly when marker, engine state approved and current plan hash are equal and present ($egate_cases cases, exhaustive)
+pr_check_test.sh	a clean change passes all three checks
+pr_check_test.sh	a docs-only change passes
+pr_check_test.sh	a deleted test fails tests-unchanged
+pr_check_test.sh	a shortened test fails tests-unchanged
+pr_check_test.sh	an added skip marker fails tests-unchanged
+pr_check_test.sh	a changed protected file fails protected-untouched
+pr_check_test.sh	a changed check.sh fails protected-untouched
+pr_check_test.sh	a new absolute symlink fails no-outside-symlinks
+template_test.sh	settings.json wires all three Stop hooks, cloud-check.sh included
+cloud_check_test.sh	a failing check exits 2 with the FAIL line on stderr and nothing on stdout
+cloud_check_test.sh	three failures block, the fourth gives up with exit 0
+cloud_check_test.sh	a squatted counter folder ends in give-up, not endless retry
+cloud_check_test.sh	passing checks exit 0 and print nothing, never a success message

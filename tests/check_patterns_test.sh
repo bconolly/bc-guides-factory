@@ -23,7 +23,7 @@ check "sourcing git-safe.sh alone gives TEST_PATH_RE" bash -c 'source "$1"; [ -n
 prop_protected() {
   load || return 1
   local p d
-  local rooted=(.claude/settings.json CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md .github/workflows/ci.yml .github/scripts/check.sh .github/CODEOWNERS REVIEW.md rust-toolchain rust-toolchain.toml .gitattributes)
+  local rooted=(.claude/settings.json CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md .github/workflows/ci.yml .github/scripts/check.sh .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS REVIEW.md rust-toolchain rust-toolchain.toml .gitattributes)
   for p in "${rooted[@]}"; do [[ "$p" =~ $PROTECTED ]] || { echo "root not matched: $p"; return 1; }; done
   for p in "${rooted[@]}"; do
     case "$p" in docs/plan/*|.github/workflows/*) continue ;; esac
@@ -77,11 +77,57 @@ fails_protected() {
   git -C "$P" add -A; git -C "$P" commit -q -m c
   bash "$CHK" --project "$P" --base "$BASE" 2>&1 | grep -q '^FAIL protected-untouched'
 }
-for f in REVIEW.md .github/CODEOWNERS .github/scripts/x.sh sub/REVIEW.md .github/dependabot.yml .github/actions/x/action.yml .github/duplicate-allowlist.txt .github/workflows/ci.yml template/.github/workflows/ci.yml; do
+for f in REVIEW.md .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS .github/scripts/x.sh sub/REVIEW.md .github/dependabot.yml .github/actions/x/action.yml .github/duplicate-allowlist.txt .github/workflows/ci.yml template/.github/workflows/ci.yml; do
   check "check.sh fails protected-untouched for a change to $f" fails_protected "$f"
 done
 passes_protected() { ! fails_protected "$1"; }
 check "check.sh still passes protected-untouched for a docs change" passes_protected docs/notes.md
+
+owner_covers() {
+  local pat=$1 f=$2 re anchored=0 dir=0
+  [[ "$pat" == /* ]] && { anchored=1; pat=${pat#/}; }
+  [[ "$pat" == */ ]] && { dir=1; pat=${pat%/}; }
+  [[ "$pat" == */* ]] && anchored=1
+  re=$(printf '%s' "$pat" | sed -e 's/[.+^$(){}|]/\\&/g' -e 's/\*/[^\/]*/g')
+  [ "$anchored" = 1 ] && re="^$re" || re="(^|/)$re"
+  [ "$dir" = 1 ] && re="$re/" || re="$re(/|$)"
+  [[ "$f" =~ $re ]]
+}
+uncovered() {
+  local co=$1 f=$2 line pat
+  while IFS= read -r line; do
+    line=${line%%#*}; read -r pat _ <<<"$line"; [ -n "$pat" ] || continue
+    owner_covers "$pat" "$f" && return 1
+  done < "$co"
+  return 0
+}
+prop_codeowners_covers() {
+  load || return 1
+  local co=$1 list=$2 f bad=0
+  [ -f "$co" ] || { echo "missing $co"; return 1; }
+  while IFS= read -r f; do
+    [[ "$f" =~ $PROTECTED ]] || continue
+    ! uncovered "$co" "$f" || { echo "not owned: $f"; bad=1; }
+  done < "$list"
+  for f in tests/x.sh test/x.sh __tests__/x.js spec/x.rb specs/x.rb src/a_test.rs src/a_tests.go src/a.test.ts src/a.spec.js test_a.py sub/test_a.py; do
+    [[ "$f" =~ $TEST_PATH_RE ]] || { echo "not a test path: $f"; bad=1; continue; }
+    ! uncovered "$co" "$f" || { echo "test path not owned: $f"; bad=1; }
+  done
+  return $bad
+}
+git -C "$ROOT" ls-files template | sed 's|^template/||' > "$W/template-files"
+git -C "$ROOT" ls-files | grep -v '^template/' > "$W/root-files"
+printf '%s\n' .claude/settings.json .claude/agents/a.md .claude/hooks/h.sh .claude/skills/s/SKILL.md CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md .github/workflows/ci.yml .github/scripts/check.sh REVIEW.md rust-toolchain.toml .gitattributes >> "$W/template-files"
+cat "$W/template-files" >> "$W/root-files"
+check "template CODEOWNERS covers every protected and test path in the template file list" prop_codeowners_covers "$ROOT/template/.github/CODEOWNERS" "$W/template-files"
+check "this repo's CODEOWNERS covers every protected and test path in the repo file list" prop_codeowners_covers "$ROOT/.github/CODEOWNERS" "$W/root-files"
+check "the template CODEOWNERS handle is a placeholder the owner replaces" bash -c 'grep -q "@your-github-handle" "$1" && grep -qi "replace" "$1"' _ "$ROOT/template/.github/CODEOWNERS"
+check "this repo's CODEOWNERS names the owner and not the placeholder" bash -c 'grep -q "@bconolly" "$1" && ! grep -q "your-github-handle" "$1"' _ "$ROOT/.github/CODEOWNERS"
+check "both CODEOWNERS say no review is required" bash -c 'for f in "$@"; do grep -qi "no review is required" "$f" || exit 1; done' _ "$ROOT/template/.github/CODEOWNERS" "$ROOT/.github/CODEOWNERS"
+cut_owners() { grep -v "REVIEW.md" "$ROOT/template/.github/CODEOWNERS" > "$W/co-cut"; ! prop_codeowners_covers "$W/co-cut" "$W/template-files" >/dev/null; }
+from_tests_dir() { (cd "$ROOT/tests" && prop_codeowners_covers "$ROOT/template/.github/CODEOWNERS" "$W/template-files" >/dev/null); }
+check "the CODEOWNERS drift check passes from a directory holding files its globs would match" from_tests_dir
+check "the CODEOWNERS drift check fails when a protected class has no line" cut_owners
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

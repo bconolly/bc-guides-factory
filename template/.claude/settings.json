@@ -94,9 +94,22 @@
       "Bash(git clean -xf*)",
       "Bash(git clean -xdf*)",
       "Bash(git clean --force*)",
+      "Bash(git clean -*f*)",
       "Bash(git stash drop *)",
       "Bash(git stash clear *)",
       "Bash(git branch -D *)",
+      "Bash(git branch * -D*)",
+      "Bash(git branch -df *)",
+      "Bash(git branch -fd *)",
+      "Bash(git branch -d -f *)",
+      "Bash(git branch --force *)",
+      "Bash(git branch * --force*)",
+      "Bash(git checkout -f *)",
+      "Bash(git checkout --force *)",
+      "Bash(git checkout . *)",
+      "Bash(git switch -f *)",
+      "Bash(git switch --force *)",
+      "Bash(git switch --discard-changes *)",
       "Bash(git merge *)",
       "Bash(gh pr merge *)",
       "Bash(git push --force *)",
@@ -113,6 +126,12 @@
       "Bash(git push * -d)",
       "Bash(git push * -d *)",
       "Bash(git push * +*)",
+      "Bash(git push -uf *)",
+      "Bash(git push -fu *)",
+      "Bash(git push * -uf*)",
+      "Bash(git push * -fu*)",
+      "Bash(git push --prune*)",
+      "Bash(git push * --prune*)",
       "Bash(npm publish *)",
       "Bash(cargo publish *)",
       "Bash(gh release create *)",
@@ -162,6 +181,10 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/progress-check.sh\""
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/cloud-check.sh\""
           }
         ]
       }
