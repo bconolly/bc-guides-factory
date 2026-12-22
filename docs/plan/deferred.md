@@ -302,17 +302,17 @@ Card answers. The chosen rows are planned in slice S15.
 | S13-T1-sec-5 | S13-T1 | running the file directly exits 0; S13-T2 must replace that with a real check result before the hook goes into settings (template/.claude/hooks/cloud-check.sh:49) | security-reviewer | fixed in S13-T2 |
 | S10-T5-code-3 | S10-T5 | check-patterns.sh is a harness path but not per-task, because task_of cannot attribute 4213f59, f110b8c and f910ef3; a later task could change PROTECTED with no row of its own (tests/harness_guard_test.sh:9) | code-reviewer | open |
 | S10-T5-sec-3 | S10-T5 | same gap as S10-T5-code-3: make check-patterns.sh per-task from a cutoff commit, or add the prop_prot and case checks to gate-tests.txt | security-reviewer | open |
-| S13-T2-code-1 | S13-T2 | the hook repeats check.sh's output filter (character set and 200 limit) in a second copy that can drift (template/.claude/hooks/cloud-check.sh:73) | code-reviewer | planned in S15-T3 |
+| S13-T2-code-1 | S13-T2 | the hook repeats check.sh's output filter (character set and 200 limit) in a second copy that can drift (template/.claude/hooks/cloud-check.sh:73) | code-reviewer | fixed in S15-T3 |
 | S13-T2-code-2 | S13-T2 | no test reaches the branch where check.sh exits with something other than 0 or 1 (template/.claude/hooks/cloud-check.sh:72) | code-reviewer | fixed in S13-T3 |
 | S13-T2-code-3 | S13-T2 | the order of origin/HEAD, origin/main and origin/master is untested (template/.claude/hooks/cloud-check.sh:53) | code-reviewer | fixed in S13-T3 |
-| S13-T2-code-4 | S13-T2 | the hook runs the working-tree check.sh, which the session can edit to quiet the hook; CI runs the base copy (template/.claude/hooks/cloud-check.sh:70) | code-reviewer | planned in S15-T3 |
-| S13-T2-sec-3 | S13-T2 | same as S13-T2-code-1: a second copy of the output filter can drift from check.sh clean() | security-reviewer | planned in S15-T3 |
-| S13-T2-sec-4 | S13-T2 | exit code is not forced to 0 or 2 when stdout is closed (note returns printf status); end the script with cloud_check_main then exit 2 only on 2 (template/.claude/hooks/cloud-check.sh:84) | security-reviewer | planned in S15-T3 |
-| S13-T2-sec-5 | S13-T2 | find_base uses plain git -C without the hardening flags of check.sh g(); low value (template/.claude/hooks/cloud-check.sh) | security-reviewer | planned in S15-T3 |
-| S13-T2-sec-6 | S13-T2 | same as S13-T2-code-4: run the base commit's check.sh so session edits cannot quiet the hook | security-reviewer | planned in S15-T3 |
+| S13-T2-code-4 | S13-T2 | the hook runs the working-tree check.sh, which the session can edit to quiet the hook; CI runs the base copy (template/.claude/hooks/cloud-check.sh:70) | code-reviewer | fixed in S15-T3 |
+| S13-T2-sec-3 | S13-T2 | same as S13-T2-code-1: a second copy of the output filter can drift from check.sh clean() | security-reviewer | fixed in S15-T3 |
+| S13-T2-sec-4 | S13-T2 | exit code is not forced to 0 or 2 when stdout is closed (note returns printf status); end the script with cloud_check_main then exit 2 only on 2 (template/.claude/hooks/cloud-check.sh:84) | security-reviewer | fixed in S15-T3 |
+| S13-T2-sec-5 | S13-T2 | find_base uses plain git -C without the hardening flags of check.sh g(); low value (template/.claude/hooks/cloud-check.sh) | security-reviewer | fixed in S15-T3 |
+| S13-T2-sec-6 | S13-T2 | same as S13-T2-code-4: run the base commit's check.sh so session edits cannot quiet the hook | security-reviewer | fixed in S15-T3 |
 | S13-T2-sec-7 | S13-T2 | docs/plan/security.md row wording should say no control characters, not cannot carry instructions; plain words in a 200 character FAIL detail still reach Claude | security-reviewer | planned in S15-T6 |
-| S13-T2-sec-8 | S13-T2 | check.sh has no timeout, so a hanging check.sh holds the Stop hook until the hook timeout; availability only | security-reviewer | planned in S15-T3 |
-| S13-T2-sec-9 | S13-T2 | after a failed counter write the give-up message says after 3 tries although one try was made; cosmetic (template/.claude/hooks/cloud-check.sh) | security-reviewer | planned in S15-T3 |
+| S13-T2-sec-8 | S13-T2 | check.sh has no timeout, so a hanging check.sh holds the Stop hook until the hook timeout; availability only | security-reviewer | fixed in S15-T3 |
+| S13-T2-sec-9 | S13-T2 | after a failed counter write the give-up message says after 3 tries although one try was made; cosmetic (template/.claude/hooks/cloud-check.sh) | security-reviewer | fixed in S15-T3 |
 | S14-T4-code-1 | S14-T4 | docs/installer.md says the upgrade prints only the Review loop heading note and the kept-lines summary for a dropped section; it also prints an added line for the failed-check line (docs/installer.md:26) | code-reviewer | planned in S15-T4 |
 | S14-T4-code-2 | S14-T4 | no check asserts that no 'the template no longer has' note is printed for a dropped section, so doc and installer can drift (tests/install_test.sh:420 and the pwsh twin) | code-reviewer | planned in S15-T4 |
 | S14-T4-sec-1 | S14-T4 | docs/installer.md:27 says the deny rules stop Claude editing root CLAUDE.md, but they block only the edit tools, not a Bash command; say the harness treats it as owner-only | security-reviewer | planned in S15-T4 |
@@ -331,3 +331,7 @@ Card answers. The chosen rows are planned in slice S15.
 | S14-fix2-sec-1 | S14-fix2 | same gap as S14-fix2-code-1; add a check reusing job_block and job_has | security-reviewer | planned in S15-T5 |
 | S14-fix2-sec-2 | S14-fix2 | the branch rule on main should also require the fsm check, or a red fsm will not block a merge (owner setting, not visible from the repo) | security-reviewer | open |
 | S15-T2-sec-3 | S15-T2 | the status cell of the irreversible-commands row still says open (planned) though the mitigation is built (docs/plan/security.md:152) | security-reviewer | planned in S15-T6 |
+| S15-T3-sec-2 | S15-T3 | the status cell for the session-to-check-scripts row is stale: D-9 is accepted (docs/plan/security.md:156) | security-reviewer | planned in S15-T6 |
+| S15-T3-sec-3 | S15-T3 | D-9 names only origin/main; origin/HEAD or other local ancestry state has the same effect, so widen the wording (docs/plan/architecture.md) | security-reviewer | planned in S15-T6 |
+| S15-T3-sec-5 | S15-T3 | the note says check.sh is missing when only check-patterns.sh is missing or the copy fails; cosmetic (template/.claude/hooks/cloud-check.sh:82) | security-reviewer | open |
+| S15-T3-sec-6 | S15-T3 | check.sh gives false results for a project in a subfolder: edited tests reported shortened, its plan.md and APPROVED changes missed (template/.github/scripts/check.sh:34,53) | security-reviewer | open |
