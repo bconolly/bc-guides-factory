@@ -182,3 +182,89 @@ No screens. From `docs/plan/second-feature-proposal.md`, approved for planning b
 - AC-56: `close-feature` writes the root marker only after the owner's own yes to the shared-file diff.
 - AC-57: A scripted test takes a throwaway project through feature one, close, feature two and close. The gate and hooks give the expected answer at each step, and feature two starts from the updated shared files.
 - AC-58: One real run of a second feature in a test project is recorded in `docs/evals.md`, with its cost.
+
+# UX: shared brain, added 22/12/2026
+
+Terminal and chat only, no screens. The mockups are text written by the main session, and no designer agent was run. Contents and command names are examples. Status: mockup choices made and criteria AC-71 to AC-81 agreed by the owner on 22/12/2026. They were agreed in chat as AC-51 to AC-61 and moved up by 20, because lower numbers are used elsewhere.
+
+## Owner's answers (22/12/2026)
+
+- Review: accept suggestions in the terminal, one at a time.
+- Places: it must also work in cloud sessions, including those opened from Claude Desktop and mobile, so review there is by questions in the chat.
+- Final yes: a person merges in GitHub, everywhere. No passphrase.
+
+## Mockups
+
+A fact file, one fact per file:
+
+    ---
+    id: test-command
+    project: armature          # or: all
+    trust: confirmed           # assumption | one-source | confirmed | disputed
+    owner: maintainer          # a role, not a person's name
+    sources:
+      - CLAUDE.md, "Test command"
+      - tests/run-all.sh
+    checked: 22/12/2026
+    check-again: 22/03/2027
+    ---
+    Run all of Armature's tests with `bash tests/run-all.sh`.
+
+Checking the brain:
+
+    $ brain check
+      OUT OF DATE   release-steps    check was due 01/12/2026
+      DISPUTED      windows-support  two sources disagree
+      NO SOURCE     review-limit     add a source or mark it an assumption
+      NOT ACCEPTED  ci-windows       changed outside review
+
+    41 facts: 37 ok, 4 need attention
+
+Finding a fact:
+
+    $ brain find "how do I run the tests"
+      test-command  confirmed, checked 22/12/2026
+      Run all of Armature's tests with `bash tests/run-all.sh`.
+      Source: CLAUDE.md, "Test command"
+
+    $ brain find "who hosts the website"
+      No fact found. Do not guess: ask, or suggest one.
+
+Reviewing in the terminal:
+
+    $ brain review
+      1 of 2  NEW  ci-windows  (suggested by an agent)
+      "The Windows check is skipped on most pull requests."
+      Trust: one-source   Source: pull request #177
+
+      [a]ccept  [e]dit  [r]eject  [s]kip: a
+      ...
+      Accepted 1, rejected 1. Merge this to confirm: <link>
+
+Reviewing in a cloud session, Claude Desktop or mobile:
+
+    Claude: 2 suggestions waiting. 1 of 2, NEW: ci-windows
+      "The Windows check is skipped on most pull requests."
+      Trust: one-source   Source: pull request #177
+
+      [Accept]  [Edit]  [Reject]  [Skip]
+
+    Claude: Accepted 1, rejected 1. Merge this to confirm: <link>
+
+## Acceptance criteria
+
+- AC-71: Each fact is one plain text file with an id, project (or all), trust level, owner role, sources, last-checked date and check-again date.
+- AC-72: `brain check` flags every fact that is out of date, disputed, malformed, or missing a source or owner. It exits non-zero if it finds any. An assumption needs no source.
+- AC-73: `brain find` returns only the matching facts, each with its trust level, checked date and source. Problem facts carry a warning.
+- AC-74: When nothing matches, `brain find` says so and tells the agent not to guess.
+- AC-75: Agents can add suggestions, which stay separate from accepted facts and are never returned as facts.
+- AC-76: A suggestion becomes a fact only when a person merges it. An agent's attempt to accept or merge is blocked, or is flagged as not accepted. No passphrase is ever typed into a chat.
+- AC-77: A fact added or changed without a person's merge is flagged as not accepted, and is not returned as trusted.
+- AC-78: Each customer has a separate brain. A project points to exactly one, and commands never read another.
+- AC-79: `brain check` refuses facts that appear to contain a secret, without printing it.
+- AC-80: On Armature's own brain, a fresh agent session answers at least 8 of the owner's 10 questions with sources, and admits all 3 unknowns.
+- AC-81: Finding, checking, suggesting and reviewing facts all work in the local terminal and in cloud sessions, including those opened from Claude Desktop or mobile. A cloud session needs access to the customer's brain repo. If it does not have it, it says so and does not guess.
+
+The four-week upkeep measure stays in `docs/plan/intent.md`, because a test cannot check it.
+
+Open risk for the architecture: an agent may be working with the owner's GitHub access, so GitHub may not be able to tell its merge from the owner's. The architecture must show this can be blocked or detected. If it cannot, the owner decides before anything is built.

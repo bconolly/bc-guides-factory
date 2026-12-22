@@ -337,3 +337,7 @@ Background: `docs/plan/second-feature-proposal.md`. Decisions (owner, 22/12/2026
   6. Run `close-check.sh`.
 - **First feature on an existing project.** `intent-interview` offers "new feature" when a plan is approved. If the root plan has unfinished tasks it stops and lists them. Otherwise it archives the root plan, creates the first item and asks for the root marker to be approved in its new form.
 - **Two features closing together.** The second one merges main, folds its changes in again and asks for the root approval again. It never picks one side of a marker conflict.
+
+# Shared brain (S30 to S35) architecture
+
+Added 22/12/2026, proposed. AC-71 to AC-81. The full design, slices and open questions are in `docs/plan/architecture-brain.md`. S30 tests whether only a person's merge can accept a fact, and nothing else is built if it fails. The sections above are unchanged and still live.

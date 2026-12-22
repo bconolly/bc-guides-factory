@@ -122,3 +122,60 @@ What I intend to do is let an installed project plan, build and close one featur
 - Affected: anyone adding a feature to a project that already has an approved plan.
 - Out of scope: A2A, per-slice review, erosion checks, the `sre` capability, and running `capabilities/autonomous` on an item.
 - Success: AC-52 to AC-58 in `docs/plan/ux.md`.
+
+# Shared brain, added 22/12/2026
+
+The owner confirmed this intent on 22/12/2026. It is kept beside the intents above; all are live.
+
+## Intent: a shared brain that people and agents can trust
+
+What I intend to do is give any customer a shared brain that people and agents can trust. A customer is whoever owns a group of projects. The owner's own projects count as one customer.
+
+### User and who else is affected
+
+The owner first, then small teams as the target. Affected are the people and agents who work on a customer's projects, and projects that install Armature.
+
+### Problem
+
+In the owner's order of importance:
+
+1. Knowledge is scattered across docs, chats, tools and people's heads.
+2. People and their agents work from different versions of the truth.
+3. Agents act on facts that are wrong or out of date.
+4. Each new session starts cold, so the same things are explained again.
+
+### Must-haves
+
+1. Facts are kept in plain files that people and agents can both read.
+2. Every fact has a source, an owner, a last-checked date and a trust level (assumption, one source, confirmed or disputed), and says which project it applies to, or that it applies to all of them.
+3. Checks flag facts that are out of date, disputed, or missing a source or owner.
+4. An agent can find the relevant facts without reading everything.
+5. Agents suggest facts. Only a person can accept them.
+6. There is one brain per customer, kept fully separate from every other customer's.
+
+### Out of scope
+
+- Personal data and customer engagement material in Armature.
+- Copying or syncing data in from other tools. A fact points to its source.
+- A database or search server.
+- An app for viewing and editing. It may come later, outside this repo, and would use the same format.
+- Sharing between customers.
+- Secrets in facts.
+
+### Platform
+
+A private Git repo per customer, which each of that customer's projects points to. Armature supplies the format and the checks.
+
+### Success measures
+
+Tried first on Armature itself, with its brain in a separate private repo.
+
+1. The owner writes 10 real questions. A fresh agent session answers at least 8 correctly from the brain alone and names the source each time.
+2. The owner adds 3 questions the brain cannot answer. The agent says it does not know all 3 times.
+3. The checks flag every fact that is out of date, disputed, or missing a source or owner.
+4. An agent's suggestion never becomes an accepted fact without a person's yes.
+5. After four weeks the owner still uses it, and upkeep takes under 15 minutes a week.
+
+### Decisions (owner, 22/12/2026)
+
+- This is an added intent. The others are unchanged.
