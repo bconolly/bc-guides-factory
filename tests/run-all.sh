@@ -1,15 +1,45 @@
 #!/usr/bin/env bash
 set -u
+shard=''; count=1
+if [ -n "${ARMATURE_SHARD+set}" ]; then
+  [[ $ARMATURE_SHARD =~ ^([1-9][0-9]{0,2})/([1-9][0-9]{0,2})$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] ||
+    { echo "ARMATURE_SHARD must be <i>/<n> with 1 <= i <= n, got '$ARMATURE_SHARD'" >&2; exit 2; }
+  shard=${BASH_REMATCH[1]}; count=${BASH_REMATCH[2]}
+fi
+unset ARMATURE_SHARD ARMATURE_INSTALL_PART
 cd "$(dirname "$0")/.."
 tests=(install install_parity template hooks ci security_checks rag_install capabilities active_security active_security_pentest
   comment_ratchet autonomous autonomous_settings autonomous_check benchmark_evals benchmark_hidden benchmark_prepare
   benchmark_bookkeeping benchmark_pilot benchmark_guide harness_guard dup_blocks replay spend ask cap_setup mine_tasks split hillclimb_state check_patterns pr_check
   fsm cloud_check root_upgrade)
-failed=()
+skipped() { [ "$1" = fsm ] && [ "${ARMATURE_SKIP_FSM:-}" = 1 ]; }
+weight() {
+  case $1 in
+    install:1) echo 299 ;; install:2) echo 264 ;; root_upgrade) echo 215 ;; harness_guard) echo 157 ;; replay) echo 153 ;;
+    fsm) echo 114 ;; cap_setup) echo 74 ;; autonomous) echo 44 ;; pr_check) echo 43 ;; spend) echo 39 ;; hillclimb_state) echo 34 ;;
+    ci) echo 26 ;; hooks) echo 19 ;; split) echo 17 ;; benchmark_pilot|cloud_check) echo 16 ;; capabilities) echo 15 ;;
+    autonomous_check) echo 14 ;; dup_blocks) echo 13 ;; mine_tasks) echo 12 ;; *) echo 5 ;;
+  esac
+}
+units=()
 for t in "${tests[@]}"; do
-  if [ "$t" = fsm ] && [ "${ARMATURE_SKIP_FSM:-}" = 1 ]; then echo "skip fsm: ARMATURE_SKIP_FSM=1, so it must be run on its own (CI: the fsm job in .github/workflows/test.yml)"; continue; fi
-  if out=$(bash "tests/${t}_test.sh" 2>&1); then echo "ok   $t: $(tail -1 <<<"$out")"
-  else echo "FAIL $t"; tail -20 <<<"$out"; failed+=("$t"); fi
+  if [ -n "$shard" ] && [ "$t" = install ]; then units+=(install:1 install:2); else units+=("$t"); fi
 done
-if bash scripts/comment-ratchet.sh >/dev/null 2>&1; then echo "ok   comment ratchet"; else echo "FAIL comment ratchet"; failed+=(comment-ratchet); fi
+mine=' '
+if [ -n "$shard" ]; then
+  mine+=$(for u in "${units[@]}"; do skipped "$u" || echo "$(weight "$u") $u"; done | sort -s -k1,1nr |
+    awk -v n="$count" -v i="$shard" '{ m = 1; for (k = 2; k <= n; k++) if (load[k] + 0 < load[m] + 0) m = k; load[m] += $1; if (m == i) printf "%s ", $2 }')
+  [ "$mine" != ' ' ] || { echo "shard $shard/$count has no suite to run: use fewer shards" >&2; exit 2; }
+fi
+failed=()
+for u in "${units[@]}"; do
+  if skipped "$u"; then echo "skip fsm: ARMATURE_SKIP_FSM=1, so it must be run on its own (CI: the fsm job in .github/workflows/test.yml)"; continue; fi
+  [ -z "$shard" ] || [[ $mine == *" $u "* ]] || continue
+  t=${u%:*}; part=${u#"$t"}; part=${part#:}
+  if out=$(${part:+env ARMATURE_INSTALL_PART="$part"} bash "tests/${t}_test.sh" 2>&1); then echo "ok   $u: $(tail -1 <<<"$out")"
+  else echo "FAIL $u"; tail -20 <<<"$out"; failed+=("$u"); fi
+done
+if [ -z "$shard" ] || [ "$shard" = 1 ]; then
+  if bash scripts/comment-ratchet.sh >/dev/null 2>&1; then echo "ok   comment ratchet"; else echo "FAIL comment ratchet"; failed+=(comment-ratchet); fi
+fi
 [ "${#failed[@]}" -eq 0 ] || { echo "failed: ${failed[*]}"; exit 1; }

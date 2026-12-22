@@ -2,11 +2,33 @@
 # Tests for install.sh. Run: bash tests/install_test.sh
 # Needs GNU tools: the tests use GNU sed -i (on macOS install gsed, or change each sed -i to sed -i ''), and sha256sum.
 set -u
+PART=${ARMATURE_INSTALL_PART-}
+if [ -n "${ARMATURE_INSTALL_PART+set}" ] && [ "$PART" != 1 ] && [ "$PART" != 2 ]; then echo "ARMATURE_INSTALL_PART must be 1 or 2, or unset, got '$PART'" >&2; exit 2; fi
+in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 . "$ROOT/tests/_seed.sh" || exit 1
 check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 new() { local d; d=$(mktemp -d) && [ -d "$d" ] || { echo "mktemp failed" >&2; kill -TERM $$; return 1; }; printf '%s\n' "$d"; }
+repo() { local r; r=$(new); git init -q "$r"; git -C "$r" config commit.gpgsign false; echo base > "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm base; printf '%s' "$r"; }
+ANS='A\nB\n\n\n\n\n'
+UPANS='Up\nApp\n\n\n\n\n'
+BASEDIR=.claude/harness-base
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+# age <dir> <rel> <text>: the file holds old template text, and the base remembers it (the template moved on since).
+age() { printf '%s\n' "$3" > "$1/$2"; sed -i "s|^[0-9a-f]\{64\}  $2\$|$(sha "$1/$2")  $2|" "$1/$BASEDIR/manifest.sha256"; }
+base_install() { printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$1" >/dev/null 2>&1; }
+old_install() { base_install "$1"; rm -rf "$1/.claude/harness-base"; }  # a project installed before the base record existed
+up() { local t="$1"; shift; printf "${UPIN-}" | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$@" "$t" 2>&1; }
+setstack() { sed -i "s/^- Stack: .*/- Stack: $2/" "$1/CLAUDE.md"; }
+backup_of() { ls -d "$1"/.harness-backup/*/ 2>/dev/null | head -1 | sed 's,/$,,'; }
+subseq() { awk 'NR==FNR{o[++n]=$0;next} i<n && $0==o[i+1]{i++} END{exit !(i==n)}' "$1" "$2"; }
+PROPLINE='- Write property tests for pure logic'
+both() { sed -i "$2" "$1/CLAUDE.md" "$1/$BASEDIR/CLAUDE.md"; }  # the template moved on: the owner (never edited) and the base both lack the line
+base_repo() { local r; r=$(repo); rm "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm nobase; printf "$UPANS" | bash "$ROOT/install.sh" --commit "$r" >/dev/null 2>&1; printf '%s' "$r"; }
+old_repo() { local r; r=$(base_repo); git -C "$r" rm -rqf .claude/harness-base; git -C "$r" commit -qm "strip base"; printf '%s' "$r"; }
+upc() { local t="$1"; shift; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --commit "$@" "$t" </dev/null 2>&1; }
+if in_part 1; then
 fw=$(new); printf '#!/bin/sh\nexit 1\n' > "$fw/mktemp"; chmod +x "$fw/mktemp"
 out=$(PATH="$fw:$PATH" bash -c "$(grep '^new()' "$0"); d=\$(new); echo next-ran" 2>/dev/null); rc=$?
 check "new: a failing mktemp stops the whole run before the next command" "[ $rc -ne 0 ] && ! printf '%s' \"\$out\" | grep -q next-ran"
@@ -168,8 +190,6 @@ check "--reconfigure refuses a symlinked CLAUDE.md, and says why" "[ $rc -ne 0 ]
 
 # --- Commit at install (BC, 24/11/2026): on yes, only the files the installer wrote ---
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
-repo() { local r; r=$(new); git init -q "$r"; git -C "$r" config commit.gpgsign false; echo base > "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm base; printf '%s' "$r"; }
-ANS='A\nB\n\n\n\n\n'
 
 d=$(repo); echo "mine" > "$d/notes.txt"; echo "edit" >> "$d/base.txt"
 BASE=$(git -C "$d" rev-parse HEAD)
@@ -318,16 +338,6 @@ check "outside git nothing is committed and nothing breaks" "[ -f $d/CLAUDE.md ]
 check "rejects missing dir" "! bash $ROOT/install.sh /nonexistent/xyz </dev/null >/dev/null 2>&1"
 
 # --- Upgrade (--upgrade): an old install is brought up to the current template ---
-UPANS='Up\nApp\n\n\n\n\n'
-BASEDIR=.claude/harness-base
-sha() { sha256sum "$1" | cut -d' ' -f1; }
-# age <dir> <rel> <text>: the file holds old template text, and the base remembers it (the template moved on since).
-age() { printf '%s\n' "$3" > "$1/$2"; sed -i "s|^[0-9a-f]\{64\}  $2\$|$(sha "$1/$2")  $2|" "$1/$BASEDIR/manifest.sha256"; }
-base_install() { printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$1" >/dev/null 2>&1; }
-old_install() { base_install "$1"; rm -rf "$1/.claude/harness-base"; }  # a project installed before the base record existed
-up() { local t="$1"; shift; printf "${UPIN-}" | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$@" "$t" 2>&1; }
-setstack() { sed -i "s/^- Stack: .*/- Stack: $2/" "$1/CLAUDE.md"; }
-backup_of() { ls -d "$1"/.harness-backup/*/ 2>/dev/null | head -1 | sed 's,/$,,'; }
 
 d=$(new); old_install "$d"
 echo "old developer" > "$d/.claude/agents/developer.md"; echo "mine" > "$d/.claude/agents/my-agent.md"
@@ -387,9 +397,6 @@ up "$d" >/dev/null
 check "Rust stack: ci.yml and the CI scripts are replaced" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml && cmp -s $ROOT/template/.github/scripts/check-commit-size.sh $d/.github/scripts/check-commit-size.sh"
 
 # --- Upgrade: CLAUDE.md is merged, never replaced ---
-subseq() { awk 'NR==FNR{o[++n]=$0;next} i<n && $0==o[i+1]{i++} END{exit !(i==n)}' "$1" "$2"; }
-PROPLINE='- Write property tests for pure logic'
-both() { sed -i "$2" "$1/CLAUDE.md" "$1/$BASEDIR/CLAUDE.md"; }  # the template moved on: the owner (never edited) and the base both lack the line
 d=$(new); base_install "$d"
 both "$d" "/^$PROPLINE/d"; sed -i '/^## Review loop/,/^## Project/{/^## Project/!d;}' "$d/CLAUDE.md"; sed -i '/^## Review loop/,$d' "$d/$BASEDIR/CLAUDE.md"
 sed -i 's/^- Never log tokens.*/&   /' "$d/CLAUDE.md"
@@ -438,9 +445,6 @@ out=$(up "$d"); rc=$?
 check "a symlinked CLAUDE.md stops the upgrade, nothing changed" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'symbolic link' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
 
 # --- Upgrade in a git repo: refuses over uncommitted edits, commits only what it changed ---
-base_repo() { local r; r=$(repo); rm "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm nobase; printf "$UPANS" | bash "$ROOT/install.sh" --commit "$r" >/dev/null 2>&1; printf '%s' "$r"; }
-old_repo() { local r; r=$(base_repo); git -C "$r" rm -rqf .claude/harness-base; git -C "$r" commit -qm "strip base"; printf '%s' "$r"; }
-upc() { local t="$1"; shift; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --commit "$@" "$t" </dev/null 2>&1; }
 
 d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo "my edit" >> "$d/.claude/agents/developer.md"
 echo "unrelated" > "$d/notes.txt"; c0=$(git -C "$d" rev-list --count HEAD)
@@ -691,6 +695,8 @@ d=$(old_repo); echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit
 { for i in $(seq 1 100); do grep -q '^Upgrade: ' "$of" && break; sleep 0.1; done; sleep 1; echo "token ghp_abcdefghijklmnopqrstuvwxyz0123456789AB" >> "$d/.claude/agents/developer.md"; echo; } | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$d" > "$of" 2>&1
 check "git: a file edited while the commit prompt waited is scanned again, and nothing is committed" "grep -q 'looks like it holds a secret' $of && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ] && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
 
+fi
+if in_part 2; then
 # --- Upgrade: a replaced or kept settings.json that has deny rules the template lacks ---
 DENYJSON='{"permissions":{"deny":[
   "Read(.env)",
@@ -1178,4 +1184,5 @@ check "parallel items: a new install gets the guide and no docs/plan/items folde
 d=$(new); old_install "$d"; echo "my plan" >> "$d/docs/plan/plan.md"; printf '2026-01-01\nabc\n' > "$d/docs/plan/APPROVED"; cp "$d/docs/plan/plan.md" "$d/plan.keep"; cp "$d/docs/plan/APPROVED" "$d/marker.keep"
 up "$d" >/dev/null
 check "parallel items: an upgrade adds the guide, creates no items folder and leaves the plan and marker untouched (AC-18)" "[ -f $d/docs/parallel-items.md ] && [ ! -e $d/docs/plan/items ] && cmp -s $d/docs/plan/plan.md $d/plan.keep && cmp -s $d/docs/plan/APPROVED $d/marker.keep"
+fi
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

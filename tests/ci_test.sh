@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 S="$ROOT/template/.github/scripts/check-commit-size.sh"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
+. "$ROOT/tests/_seed.sh" || exit 1
 
 R=$(mktemp -d); Y="$R.y"; mkdir -p "$Y"; trap 'rm -rf "$R" "$Y"' EXIT
 cd "$R" && git init -q && git config user.email t@example.com && git config user.name t && git config commit.gpgsign false
@@ -526,9 +527,12 @@ check "check.yml run lines: the head is fetched as objects only, the working tre
 cy_run test; rc=$?
 check "check.yml run lines: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
 
-RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"; : > "$RA/scripts/comment-ratchet.sh"
-for f in "$ROOT"/tests/*_test.sh; do echo 'echo stub ran' > "$RA/tests/${f##*/}"; done
-ra_run() { env -u ARMATURE_SKIP_FSM "$@" bash "$RA/tests/run-all.sh" > "$Y/ra.out" 2>&1; }
+RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"
+export RALOG="$Y/ra.log"
+RASTUB='n=${0##*/}; echo "${n%_test.sh}:${ARMATURE_INSTALL_PART-all}" >> "$RALOG"; echo stub ran'
+echo 'echo ratchet >> "$RALOG"' > "$RA/scripts/comment-ratchet.sh"
+for f in "$ROOT"/tests/*_test.sh; do echo "$RASTUB" > "$RA/tests/${f##*/}"; done
+ra_run() { : > "$RALOG"; env -u ARMATURE_SKIP_FSM -u ARMATURE_SHARD -u ARMATURE_INSTALL_PART "$@" bash "$RA/tests/run-all.sh" > "$Y/ra.out" 2>&1; }
 ra_run ARMATURE_SKIP_FSM=1; rc=$?
 check "run-all.sh: ARMATURE_SKIP_FSM=1 skips the fsm suite and says why" bash -c "[ $rc = 0 ] && ! grep -q '^ok   fsm:' '$Y/ra.out' && grep -q '^skip fsm: ARMATURE_SKIP_FSM=1' '$Y/ra.out'"
 check "run-all.sh: ARMATURE_SKIP_FSM=1 still runs the other suites" grep -q '^ok   cloud_check: stub ran' "$Y/ra.out"
@@ -536,6 +540,80 @@ ra_runs_fsm() { ra_run "$@" && grep -q '^ok   fsm: stub ran' "$Y/ra.out" && ! gr
 check "run-all.sh: runs fsm when ARMATURE_SKIP_FSM is unset" ra_runs_fsm
 for v in '' 0 true 11 ' 1' '1 '; do
   check "run-all.sh: runs fsm when ARMATURE_SKIP_FSM is '$v'" ra_runs_fsm "ARMATURE_SKIP_FSM=$v"
+done
+
+
+ra_list() { awk '/^tests=\(/ { on = 1 } on { i = index($0, ")"); sub(/^tests=\(/, ""); sub(/\).*/, ""); print; if (i) exit }' "$ROOT/tests/run-all.sh" | tr -s ' ' '\n' | sed '/^$/d'; }
+ra_expect() { local t; for t; do if [ "$t" = install ]; then printf 'install:1\ninstall:2\n'; else echo "$t:all"; fi; done; echo ratchet; }
+REAL=($(ra_list))
+ra_whole() { ra_run "$@" && [ "$(sort "$RALOG")" = "$( { printf '%s:all\n' "${REAL[@]}"; echo ratchet; } | sort)" ]; }
+check "run-all.sh: with no shard every suite and the ratchet run once, install whole" ra_whole
+check "run-all.sh: with no shard a stray ARMATURE_INSTALL_PART does not cut the install suite" ra_whole ARMATURE_INSTALL_PART=1
+ra_bad_shard() { ! ra_run "ARMATURE_SHARD=$1" && [ ! -s "$RALOG" ] && grep -q '^ARMATURE_SHARD must be' "$Y/ra.out"; }
+for v in '' 0/4 5/4 1/0 0/0 1 4 /4 1/ a/b 01/4 1/04 ' 1/4' '1/4 ' '1 /4' 1/4/4 -1/4 1/-4 $'1/4\n' 1/99999999999999999999; do
+  check "run-all.sh: ARMATURE_SHARD='$v' fails and runs nothing" ra_bad_shard "$v"
+done
+
+ra_shards() {
+  local n=$1 i; shift
+  : > "$Y/ra.all"; : > "$Y/ra.outs"; RCS=''
+  for ((i = 1; i <= n; i++)); do
+    if ra_run "ARMATURE_SHARD=$i/$n" "$@"; then RCS+=0; else RCS+=1; fi
+    cat "$RALOG" >> "$Y/ra.all"; cat "$Y/ra.out" >> "$Y/ra.outs"
+  done
+}
+ra_partition() { [ "$(sort "$Y/ra.all")" = "$(ra_expect "$@" | sort)" ]; }
+prop_shards() {
+  local n c k j t units want i names
+  seed_rng 20260721
+  for n in 1 2 3 4 5 6 7 8; do
+    for c in 1 2 3 4 5 6; do
+      names=(); units=0
+      for t in "${REAL[@]}" s1 s2 s3 s4; do [ $((RANDOM % 4)) -ne 0 ] || names+=("$t"); done
+      if [ "$c" = 1 ]; then k=$((RANDOM % 3 + 1)); names=("${names[@]:0:k}"); fi
+      for ((k = ${#names[@]} - 1; k > 0; k--)); do j=$((RANDOM % (k + 1))); t=${names[k]}; names[k]=${names[j]}; names[j]=$t; done
+      for t in "${names[@]}"; do units=$((units + 1)); [ "$t" != install ] || units=$((units + 1)); [ -f "$RA/tests/${t}_test.sh" ] || echo "$RASTUB" > "$RA/tests/${t}_test.sh"; done
+      awk -v list="tests=(${names[*]})" '/^tests=\(/ { print list; skip = 1 } skip { if (index($0, ")")) skip = 0; next } { print }' "$ROOT/tests/run-all.sh" > "$RA/tests/run-all.sh"
+      ra_shards "$n"
+      want=''; for ((i = 1; i <= n; i++)); do if [ "$i" -le "$units" ]; then want+=0; else want+=1; fi; done
+      ra_partition "${names[@]}" && [ "$RCS" = "$want" ] || { echo "n=$n case=$c list=${names[*]} rc=$RCS want=$want"; return 1; }
+    done
+  done
+}
+check "property: for 1 to 8 shards over 48 generated suite lists every suite runs in exactly one shard, and an empty shard fails" prop_shards
+cp "$ROOT/tests/run-all.sh" "$RA/tests/run-all.sh"
+
+ra_shards 4 ARMATURE_SKIP_FSM=1
+ra_no_fsm() { local t out=(); for t in "${REAL[@]}"; do [ "$t" = fsm ] || out+=("$t"); done; ra_partition "${out[@]}"; }
+check "run-all.sh: four shards with fsm skipped run every other suite once and all pass" eval '[ "$RCS" = 0000 ] && ra_no_fsm'
+check "run-all.sh: a sharded run still says that fsm was skipped" grep -q '^skip fsm: ARMATURE_SKIP_FSM=1' "$Y/ra.outs"
+ra_has() { ra_run "ARMATURE_SHARD=$1" ARMATURE_SKIP_FSM=1; grep -q "^$2\$" "$RALOG"; }
+check "run-all.sh: the two install parts land in different shards of four" eval 'ra_has 1/4 install:1 && ! ra_has 1/4 install:2 && ra_has 2/4 install:2'
+echo 'echo broken; exit 1' > "$RA/tests/hooks_test.sh"
+ra_shards 4
+check "run-all.sh: a failing suite fails its own shard only" eval '[ "$(tr -cd 1 <<<"$RCS")" = 1 ] && grep -q "^FAIL hooks" "$Y/ra.outs" && grep -q "^failed: hooks\$" "$Y/ra.outs"'
+
+IT="$ROOT/tests/install_test.sh"
+it_bad_part() { local out rc; out=$(ARMATURE_INSTALL_PART="$1" timeout 20 bash "$IT" 2>&1); rc=$?; [ "$rc" = 2 ] && [ "$(wc -l <<<"$out")" = 1 ] && [[ $out == 'ARMATURE_INSTALL_PART must be'* ]]; }
+for v in '' 0 3 12 ' 1' '2 ' all; do
+  check "install_test.sh: ARMATURE_INSTALL_PART='$v' fails before any check" it_bad_part "$v"
+done
+it_in_part() { local PART=$1; eval "$(grep '^in_part() ' "$IT")" && { in_part 1 && printf 1; in_part 2 && printf 2; true; }; }
+check "install_test.sh: no part runs both parts, part 1 and part 2 each run only their own" eval '[ "$(it_in_part "")/$(it_in_part 1)/$(it_in_part 2)" = 12/1/2 ]'
+parts_shape() {
+  awk '/^if in_part 1; then$/ { if (s != 0) bad = 1; s = 1; next }
+    /^if in_part 2; then$/ { if (s != 1 || prev != "fi") bad = 1; s = 2; next }
+    /^echo "\$pass passed, \$fail failed"/ { if (s != 2 || prev != "fi") bad = 1; s = 3 }
+    /(^|[^_a-z])check "/ { n[s + 0]++ }
+    { prev = $0 }
+    END { exit !(s == 3 && !bad && n[1] > 0 && n[2] > 0 && !n[0] && !n[3]) }' "$1"
+}
+check "install_test.sh: every check is inside exactly one of the two parts" parts_shape "$IT"
+printf 'if in_part 1; then\ncheck "a" x\nfi\nif in_part 2; then\ncheck "b" x\nfi\necho "$pass passed, $fail failed"\n' > "$Y/shape.ok"
+check "parts_shape accepts a file cut in two" parts_shape "$Y/shape.ok"
+for v in '1i check "early" x' '/^if in_part 2/i check "between" x' '$i check "late" x' '/check "b"/d'; do
+  sed "$v" "$Y/shape.ok" > "$Y/shape.bad"
+  check "parts_shape refuses the edit: $v" eval '! parts_shape "$Y/shape.bad"'
 done
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
