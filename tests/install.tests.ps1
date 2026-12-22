@@ -307,7 +307,7 @@ function Sha($p) { $s = [Security.Cryptography.SHA256]::Create(); $fs = [IO.File
 function Txt($p) { [IO.File]::ReadAllText($p) }
 function Put($p, $t) { [IO.File]::WriteAllText($p, $t) }
 function RelFiles($dir) { @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($dir.Length).TrimStart('\', '/') -replace '\\', '/' }) }
-$nrep = @(RelFiles $TmplDir | Where-Object { $_ -cmatch '^(\.claude/|\.github/scripts/|\.github/workflows/ci\.yml$)' }).Count
+$nrep = @(RelFiles $TmplDir | Where-Object { $_ -cmatch '^(\.claude/|\.github/scripts/|\.github/workflows/(ci|check)\.yml$)' }).Count
 $d = NewDir; Install $d @{ NoCommit = $true }
 $mfl = if (Test-Path "$d/$BaseDir/manifest.sha256") { @([IO.File]::ReadAllLines("$d/$BaseDir/manifest.sha256")) } else { @() }
 Check 'base: a fresh install writes the template CLAUDE.md and a manifest' ((Test-Path "$d/$BaseDir/CLAUDE.md") -and ((Sha "$d/$BaseDir/CLAUDE.md") -ceq (Sha "$TmplDir/CLAUDE.md")) -and ($mfl.Count -gt 0))
@@ -427,7 +427,7 @@ Check 'Rust stack: ci.yml and the CI scripts are replaced' (((Sha "$TmplDir/.git
 
 # --- Upgrade reads the stack from the Project section, and falls back to file detection only without it ---
 $d = NewDir; Install $d @{ Stack = 'Python'; NoCommit = $true }; Remove-Item "$d/$BaseDir" -Recurse -Force
-Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^## Project\r?$', "## Project`n``````n- Stack: Node`n``````")
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^## Project\r?$', "## Project`n```````n- Stack: Node`n``````")
 New-Item -ItemType Directory "$d/.github/workflows" -Force | Out-Null; Put "$d/.github/workflows/ci.yml" "old ci`n"; Put "$d/.claude/agents/developer.md" "stale`n"
 $r = Up $d
 Check 'stack: a recorded Python stack keeps ci.yml, and a fenced Stack line is ignored' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'old ci') -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ($r.Out -cmatch $CiKept))
@@ -445,6 +445,12 @@ $d = NewDir; BaseInstall $d; NoStack $d; Age $d .github/workflows/ci.yml 'old ci
 Check 'stack: with no Stack line, ci.yml in the manifest means it is upgraded' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
 $d = NewDir; OldInstall $d; NoStack $d; Put "$d/.github/workflows/ci.yml" "run: cargo test`n"; Up $d | Out-Null
 Check 'stack: with no Stack line, a ci.yml that runs cargo is the Rust one, so it is upgraded' ((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml"))
+$d = NewDir; BaseInstall $d; Age $d .github/workflows/check.yml 'old check'; Up $d | Out-Null
+Check 'check.yml: an upgrade replaces an unedited copy' (((Sha "$TmplDir/.github/workflows/check.yml") -ceq (Sha "$d/.github/workflows/check.yml")) -and ((Txt "$d/$BaseDir/manifest.sha256") -match '  \.github/workflows/check\.yml'))
+$d = NewDir; BaseInstall $d; Age $d .github/workflows/check.yml 'old check'; Put "$d/.github/workflows/check.yml" "my check`n"; $r = Up $d; $b = BackupOf $d
+Check 'check.yml: an upgrade keeps an edited copy and saves the new one in incoming' (((Txt "$d/.github/workflows/check.yml").Trim() -ceq 'my check') -and ((Sha "$TmplDir/.github/workflows/check.yml") -ceq (Sha "$b/incoming/.github/workflows/check.yml")) -and ($r.Out -cmatch 'kept \.github/workflows/check\.yml'))
+$d = NewDir; BaseInstall $d; SetStack $d 'Go'; Age $d .github/workflows/check.yml 'old check'; Up $d | Out-Null
+Check 'check.yml: a Go stack still gets the new copy, it is not Rust only' ((Sha "$TmplDir/.github/workflows/check.yml") -ceq (Sha "$d/.github/workflows/check.yml"))
 $d = NewDir; BaseInstall $d; SetStack $d 'Go'; Age $d .github/workflows/ci.yml 'old ci'; Put "$d/.github/workflows/ci.yml" "my ci`n"; Put "$d/deny.toml" "my deny`n"; $r = Up $d
 Check 'rust-only: a Go stack whose base records ci.yml is not Rust, so the changed ci.yml is kept and named' (((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'my ci') -and ($r.Out -cmatch $CiKept))
 Check 'rust-only: a changed deny.toml is kept, named and untouched' (((Txt "$d/deny.toml").Trim() -ceq 'my deny') -and ($r.Out -cmatch 'kept deny\.toml \(Rust only, but you changed it\)'))
@@ -573,23 +579,36 @@ function TmplCopy($edit) { $g = NewDir; Copy-Item (Join-Path $Root 'install.ps1'
 function UpG($g, $d) { Up $d @{} $null (Join-Path $g 'install.ps1') }
 $d = NewDir; BaseInstall $d
 Both $d "^$PROP"
-Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?ms)^## Agents[^\n]*\n.*?(?=^## Project)', '')
-Put "$d/$BaseDir/CLAUDE.md" ((Txt "$d/$BaseDir/CLAUDE.md") -replace '(?ms)^## Agents.*\z', '')
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?ms)^## Review loop[^\n]*\n.*?(?=^## Project)', '')
+Put "$d/$BaseDir/CLAUDE.md" ((Txt "$d/$BaseDir/CLAUDE.md") -replace '(?ms)^## Review loop.*\z', '')
 Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^(- Never log tokens[^\r\n]*)', '$1   ' -replace '(?m)^(- Commits of 400 lines[^\r\n]*)', "`$1`n- my own rule about naming")
-Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "`n## My notes`nkeep me`n`n``````n## Agents`n``````n")
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") + "`n## My notes`nkeep me`n`n```````n## Review loop`n```````n")
 $orig = Txt "$d/CLAUDE.md"; Put "$d/claude.orig" $orig
 $r = Up $d; $b = BackupOf $d; $new = Txt "$d/CLAUDE.md"
 Check "merge: the owner's Project section and own lines are kept" ((-not $r.Threw) -and ($new -match 'Name: My App') -and ($new -cmatch '(?m)^- my own rule about naming\r?$') -and ($new -cmatch '(?m)^keep me\r?$') -and ((Cnt $new '^## Project\r?$') -eq 1))
 Check 'merge: a missing rule line comes back at the end of its section' (($new -cmatch ('(?m)^' + (Rx $PROP))) -and ((LineIdx $new ('^' + (Rx $PROP))) -eq ((LineIdx $new '^## Never') - 2)))
 $lastLine = @($new -split "`n" | Where-Object { $_.Trim() })[-1]
-Check 'merge: a missing section is appended whole, even when a fenced heading looks like it' (($new -cmatch '(?m)^- `developer` writes all code, test first\.\r?$') -and ((Cnt $new '^## Agents \(see \.claude/agents\)\r?$') -eq 1) -and ($lastLine -match 'After three review turns'))
+Check 'merge: a missing section is appended whole, even when a fenced heading looks like it' (($new -cmatch '(?m)^- Any failed check goes back to the developer\.') -and ((Cnt $new '^## Review loop\r?$') -eq 2) -and ($lastLine -match 'After three review turns'))
 Check 'merge: a line that differs only in trailing space is not added again' ((Cnt $new '^- Never log tokens') -eq 1)
 Check 'merge: every owner line is still there, in order' (Subseq $orig $new)
-Check 'merge: tells the user which lines it added' (($r.Out -cmatch ('(?m)^  added to CLAUDE\.md: ' + (Rx $PROP))) -and ($r.Out -cmatch '(?m)^  added to CLAUDE\.md: ## Agents \(see \.claude/agents\)'))
+Check 'merge: tells the user which lines it added' (($r.Out -cmatch ('(?m)^  added to CLAUDE\.md: ' + (Rx $PROP))) -and ($r.Out -cmatch '(?m)^  added to CLAUDE\.md: ## Review loop'))
 Check 'merge: the original CLAUDE.md is in the backup' ((Sha "$d/claude.orig") -ceq (Sha "$b/CLAUDE.md"))
 Check 'merge: never writes CLAUDE.harness.md' (-not (Test-Path "$d/CLAUDE.harness.md"))
 $r2 = Up $d
 Check 'merge: a second upgrade adds nothing and makes no new backup' (($r2.Out -cmatch 'Already up to date') -and (@(Get-ChildItem "$d/.harness-backup" -Directory).Count -eq 1))
+$d = NewDir; BaseInstall $d
+$oldAgents = "## Agents (see .claude/agents)`n- ``developer`` writes all code, test first.`n"
+Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?ms)^## Review loop[^\n]*\n.*?(?=^## Project)', ($oldAgents + "`n"))
+Put "$d/$BaseDir/CLAUDE.md" (((Txt "$d/$BaseDir/CLAUDE.md") -replace '(?ms)^## Review loop.*\z', '') + $oldAgents)
+$orig = Txt "$d/CLAUDE.md"; Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
+Check 'merge: dropping the Agents section and adding the Review loop keeps every owner Never rule' ((Subseq $orig $new) -and ($new -cmatch '(?m)^- Never commit secrets') -and ($new -cmatch '(?m)^- Never log tokens') -and ($new -cmatch '(?m)^- Never post to a real external account') -and ($new -cmatch '(?m)^- Never add a dependency'))
+$OldBase = Txt (Join-Path $Root 'tests/fixtures/claude-md-old-base.md'); $FailedChk = '- Any failed check goes back to the developer.'
+$d = NewDir; BaseInstall $d; $proj = [regex]::Match((Txt "$d/CLAUDE.md"), '(?ms)^## Project.*\z').Value
+Put "$d/CLAUDE.md" ($OldBase + "- my own agents rule`n`n" + $proj); Put "$d/$BaseDir/CLAUDE.md" $OldBase; $orig = Txt "$d/CLAUDE.md"
+$r = Up $d; $new = Txt "$d/CLAUDE.md"; $r2 = Up $d
+Check 'old base: every owner line is kept, in order, including the whole old Agents section and the owner line in it' ((-not $r.Threw) -and (Subseq $orig $new) -and ($new -cmatch '(?m)^## Agents \(see \.claude/agents\)') -and ($new -cmatch '(?m)^- my own agents rule'))
+Check 'old base: the new Review loop section is added once, and the old failed-check line stays in Agents until the owner deletes it' (((Cnt $new '^## Review loop\r?$') -eq 1) -and ((Cnt $new ('^' + (Rx $FailedChk))) -eq 2) -and ($r.Out -cmatch '(?m)^  added to CLAUDE\.md: ## Review loop\r?$'))
+Check 'old base: the note says your own lines are kept, and the base moves on so a second upgrade is quiet' (($r.Out -cmatch '(?m)^CLAUDE\.md: your own lines are kept\.') -and ((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md")) -and ($r2.Out -cmatch 'Already up to date'))
 $d = NewDir; BaseInstall $d; Both $d "^$PROP"; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace "`r?`n", "`r`n"); $orig = Txt "$d/CLAUDE.md"
 Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
 Check 'merge: CRLF: every owner line is still there, in order, and the line is restored' ((Subseq $orig $new) -and ($new -cmatch ('(?m)^' + (Rx $PROP))))
@@ -605,7 +624,7 @@ $d = NewDir; BaseInstall $d
 Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace '(?m)^- Logic lives in the domain crate[^\r\n]*', $GRAM.Replace('$', '$$'))
 DelLines "$d/CLAUDE.md" '^- Never post to a real external account'
 Both $d "^$PROP"
-foreach ($f in @("$d/CLAUDE.md", "$d/$BaseDir/CLAUDE.md")) { Put $f ((Txt $f) -replace '(?m)^(- `reader`[^\r\n]*)', "`$1`n- an old rule only the old template had") }
+foreach ($f in @("$d/CLAUDE.md", "$d/$BaseDir/CLAUDE.md")) { Put $f ((Txt $f) -replace '(?m)^(- Show proof at each step[^\r\n]*)', "`$1`n- an old rule only the old template had") }
 $orig = Txt "$d/CLAUDE.md"; $r = Up $d; $new = Txt "$d/CLAUDE.md"
 Check 'three-way: every owner line is still there, in order' (Subseq $orig $new)
 Check 'three-way: a line the owner reworded is not added again, and the new template line is' (((Cnt $new 'Logic lives') -eq 1) -and $new.Contains($GRAM) -and ($new -cmatch ('(?m)^' + (Rx $PROP))) -and ((Cnt $r.Out '^  added to CLAUDE\.md:') -eq 1))
@@ -671,7 +690,7 @@ $r = Up $d; $new = Txt "$d/CLAUDE.md"
 Check 'truncated base: every owner line is still there, in order, and the upgrade works' ((-not $r.Threw) -and (Subseq $orig $new) -and ($new -cmatch '(?m)^my own rule') -and ($new -cmatch ('(?m)^' + (Rx $PROP))))
 $d = NewDir; BaseInstall $d; $orig = Txt "$d/CLAUDE.md"; Put "$d/$BaseDir/CLAUDE.md" "  `n`t`n"; $r = Up $d
 Check 'base: a whitespace-only base CLAUDE.md counts as no base: CLAUDE.md untouched, template saved beside it' ((-not $r.Threw) -and ((Txt "$d/CLAUDE.md") -ceq $orig) -and ($r.Out -cmatch 'has no recorded base') -and (Test-Path "$d/CLAUDE.harness.md"))
-$d = NewDir; BaseInstall $d; Put "$d/$BaseDir/CLAUDE.md" ("no headings here`n``````n## only in a fence`n``````n"); $r = Up $d
+$d = NewDir; BaseInstall $d; Put "$d/$BaseDir/CLAUDE.md" ("no headings here`n```````n## only in a fence`n```````n"); $r = Up $d
 Check 'base: a base with no ## line outside a fence counts as no base' (($r.Out -cmatch 'has no recorded base') -and (Test-Path "$d/CLAUDE.harness.md"))
 
 # No base (a project installed before the base existed): CLAUDE.md is not edited, the template is saved beside it
@@ -827,7 +846,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   $n = [int]("$(G $d @('rev-list', '--count', "$b2..HEAD"))".Trim())
   Check 'git: emptied old files: every commit is 400 changed lines or fewer' (($n -gt 0) -and ($big -eq 0))
   Check 'git: emptied old files: several commits, numbered, nothing left over' (($n -gt 2) -and ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch "^Upgrade BC Guides harness \(part $n of $n\)$") -and (@(Porc $d | Where-Object { $_ -notmatch 'harness-backup|CLAUDE\.harness\.md' }).Count -eq 0))
-  Check 'git: emptied old files: the files match the template again' (@(Changed $d $b1 HEAD | Where-Object { ($_ -match '^(\.claude|\.github)/') -and ($_ -notmatch 'harness-base') -and ($_ -ne '.github/new-dependency-allowlist.txt') }).Count -eq 0)
+  Check 'git: emptied old files: the files match the template again' (@(Changed $d $b1 HEAD | Where-Object { ($_ -match '^(\.claude|\.github)/') -and ($_ -notmatch 'harness-base') -and ($_ -notin '.github/new-dependency-allowlist.txt', '.github/CODEOWNERS') }).Count -eq 0)
 
   # A small edit to a big tracked file counts as its changed lines, not its length
   $g8 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g8; Copy-Item $TmplDir (Join-Path $g8 'template') -Recurse

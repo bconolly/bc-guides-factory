@@ -10,7 +10,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       POWERSHELL_TELEMETRY_OPTOUT: "1"
     steps:

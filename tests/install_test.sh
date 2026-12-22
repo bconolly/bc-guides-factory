@@ -391,22 +391,36 @@ subseq() { awk 'NR==FNR{o[++n]=$0;next} i<n && $0==o[i+1]{i++} END{exit !(i==n)}
 PROPLINE='- Write property tests for pure logic'
 both() { sed -i "$2" "$1/CLAUDE.md" "$1/$BASEDIR/CLAUDE.md"; }  # the template moved on: the owner (never edited) and the base both lack the line
 d=$(new); base_install "$d"
-both "$d" "/^$PROPLINE/d"; sed -i '/^## Agents/,/^## Project/{/^## Project/!d;}' "$d/CLAUDE.md"; sed -i '/^## Agents/,$d' "$d/$BASEDIR/CLAUDE.md"
+both "$d" "/^$PROPLINE/d"; sed -i '/^## Review loop/,/^## Project/{/^## Project/!d;}' "$d/CLAUDE.md"; sed -i '/^## Review loop/,$d' "$d/$BASEDIR/CLAUDE.md"
 sed -i 's/^- Never log tokens.*/&   /' "$d/CLAUDE.md"
 sed -i 's/^- Commits of 400 lines.*/&\n- my own rule about naming/' "$d/CLAUDE.md"
-printf '\n## My notes\nkeep me\n\n```\n## Agents\n```\n' >> "$d/CLAUDE.md"
+printf '\n## My notes\nkeep me\n\n```\n## Review loop\n```\n' >> "$d/CLAUDE.md"
 cp "$d/CLAUDE.md" "$d/claude.orig"
 out=$(up "$d"); rc=$?; b=$(backup_of "$d")
 check "merge: the owner's Project section and own lines are kept" "[ $rc -eq 0 ] && grep -q 'Name: Up' $d/CLAUDE.md && grep -q '^- my own rule about naming\$' $d/CLAUDE.md && grep -q '^keep me\$' $d/CLAUDE.md && [ \"\$(grep -c '^## Project\$' $d/CLAUDE.md)\" = 1 ]"
 check "merge: a missing rule line comes back at the end of its section" "grep -q '^$PROPLINE' $d/CLAUDE.md && [ \$(grep -n '^$PROPLINE' $d/CLAUDE.md | cut -d: -f1) -eq \$(( \$(grep -n '^## Never' $d/CLAUDE.md | cut -d: -f1) - 2 )) ]"
-check "merge: a missing section is appended whole, even when a fenced heading looks like it" "grep -q '^- \`developer\` writes all code, test first.\$' $d/CLAUDE.md && [ \"\$(grep -c '^## Agents (see .claude/agents)\$' $d/CLAUDE.md)\" = 1 ] && tail -1 $d/CLAUDE.md | grep -q 'After three review turns'"
+check "merge: a missing section is appended whole, even when a fenced heading looks like it" "grep -q '^- Any failed check goes back to the developer\.' $d/CLAUDE.md && [ \"\$(grep -c '^## Review loop\$' $d/CLAUDE.md)\" = 2 ] && tail -1 $d/CLAUDE.md | grep -q 'After three review turns'"
 check "merge: a line that differs only in trailing space is not added again" "[ \"\$(grep -c '^- Never log tokens' $d/CLAUDE.md)\" = 1 ]"
 check "merge: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
-check "merge: tells the user which lines it added" "printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: $PROPLINE' && printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: ## Agents (see .claude/agents)$'"
+check "merge: tells the user which lines it added" "printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: $PROPLINE' && printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: ## Review loop$'"
 check "merge: the original CLAUDE.md is in the backup" "cmp -s $d/claude.orig $b/CLAUDE.md"
 check "merge: never writes CLAUDE.harness.md" "[ ! -e $d/CLAUDE.harness.md ]"
 out2=$(up "$d"); n1=$(ls "$d/.harness-backup" | wc -l)
 check "merge: a second upgrade adds nothing and makes no new backup" "printf '%s' \"\$out2\" | grep -q 'Already up to date' && [ $n1 -eq 1 ]"
+d=$(new); base_install "$d"
+OLDAGENTS='## Agents (see .claude/agents)
+- `developer` writes all code, test first.'
+sed -i '/^## Review loop/,/^## Project/{/^## Project/!d;}' "$d/CLAUDE.md"; sed -i 's/^## Project/## Agents (see .claude\/agents)\n- `developer` writes all code, test first.\n\n&/' "$d/CLAUDE.md"
+sed -i '/^## Review loop/,$d' "$d/$BASEDIR/CLAUDE.md"; printf '%s\n' "$OLDAGENTS" >> "$d/$BASEDIR/CLAUDE.md"
+cp "$d/CLAUDE.md" "$d/claude.orig"; up "$d" >/dev/null
+check "merge: dropping the Agents section and adding the Review loop keeps every owner Never rule" "subseq $d/claude.orig $d/CLAUDE.md && grep -q '^- Never commit secrets' $d/CLAUDE.md && grep -q '^- Never log tokens' $d/CLAUDE.md && grep -q '^- Never post to a real external account' $d/CLAUDE.md && grep -q '^- Never add a dependency' $d/CLAUDE.md"
+
+OLDBASE="$ROOT/tests/fixtures/claude-md-old-base.md"; FAILEDCHK='- Any failed check goes back to the developer.'
+d=$(new); base_install "$d"; { cat "$OLDBASE"; echo '- my own agents rule'; echo; sed -n '/^## Project/,$p' "$d/CLAUDE.md"; } > "$d/c.old"; mv "$d/c.old" "$d/CLAUDE.md"; cp "$OLDBASE" "$d/$BASEDIR/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
+out=$(up "$d"); rc=$?; out2=$(up "$d")
+check "old base: every owner line is kept, in order, including the whole old Agents section and the owner's line in it" "[ $rc -eq 0 ] && subseq $d/claude.orig $d/CLAUDE.md && grep -qxF -- '## Agents (see .claude/agents)' $d/CLAUDE.md && grep -qxF -- '- my own agents rule' $d/CLAUDE.md"
+check "old base: the new Review loop section is added once, and the old failed-check line stays in Agents until the owner deletes it" "[ \"\$(grep -cx '## Review loop' $d/CLAUDE.md)\" = 1 ] && [ \"\$(grep -cF -- '$FAILEDCHK' $d/CLAUDE.md)\" = 2 ] && printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: ## Review loop\$'"
+check "old base: the note says your own lines are kept, and the base moves on so a second upgrade is quiet" "printf '%s' \"\$out\" | grep -q '^CLAUDE.md: your own lines are kept\.' && cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && printf '%s' \"\$out2\" | grep -q 'Already up to date'"
 
 d=$(new); base_install "$d"; both "$d" "/^$PROPLINE/d"; sed -i 's/$/\r/' "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
 up "$d" >/dev/null
@@ -463,7 +477,7 @@ for f in $(git -C "$d" ls-files .claude .github); do : > "$d/$f"; done; git -C "
 out=$(upc "$d")
 check "git: emptied old files: every commit is 400 changed lines or fewer" "(cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
 check "git: emptied old files: several commits, numbered, nothing left over" "n=\$(git -C $d rev-list --count $BASE..HEAD); [ \$n -gt 2 ] && git -C $d log --format=%s -1 | grep -q \"^Upgrade BC Guides harness (part \$n of \$n)\$\" && [ -z \"\$(git -C $d status --porcelain | grep -v -e harness-backup -e CLAUDE.harness.md)\" ]"
-check "git: emptied old files: the files match the template again" "git -C $d diff --quiet $BASE0 HEAD -- .claude .github ':!.claude/harness-base' ':!.github/new-dependency-allowlist.txt'"
+check "git: emptied old files: the files match the template again" "git -C $d diff --quiet $BASE0 HEAD -- .claude .github ':!.claude/harness-base' ':!.github/new-dependency-allowlist.txt' ':!.github/CODEOWNERS'"
 
 # A small edit to a big tracked file counts as its changed lines, not its length
 G3=$(new); cp "$ROOT/install.sh" "$G3/"; cp -R "$ROOT/template" "$G3/template"
@@ -477,7 +491,7 @@ check "git: two big files with a one line change each fit in one commit, the bas
 
 # --- Base record: the installer notes what it wrote, so --upgrade can tell the owner's edits from old template text ---
 d=$(repo); BASE=$(git -C "$d" rev-parse HEAD); printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
-nrep=$(cd "$ROOT/template" && find .claude .github/scripts .github/workflows/ci.yml -type f | wc -l)
+nrep=$(cd "$ROOT/template" && find .claude .github/scripts .github/workflows/ci.yml .github/workflows/check.yml -type f | wc -l)
 check "base: a fresh install writes the template CLAUDE.md and a manifest" "cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && [ -s $d/$BASEDIR/manifest.sha256 ]"
 check "base: the manifest has one line per replace-set file, with the template hash, and not itself" "[ \"\$(wc -l < $d/$BASEDIR/manifest.sha256)\" = $nrep ] && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && grep -q '  .github/workflows/ci.yml\$' $d/$BASEDIR/manifest.sha256 && ! grep -q 'harness-base\\|  docs/' $d/$BASEDIR/manifest.sha256"
 check "base: the base files are committed with the rest, nothing left over" "git -C $d ls-files | grep -q '^$BASEDIR/CLAUDE.md\$' && git -C $d ls-files | grep -q '^$BASEDIR/manifest.sha256\$' && [ -z \"\$(git -C $d status --porcelain)\" ]"
@@ -558,7 +572,7 @@ check "apply: a replaced file is a new file (mv over it), not written through a 
 GRAMLINE='- Logic lives in `crates/domain`. The Worker and API only validate and map.'
 d=$(new); base_install "$d"
 sed -i "s|^- Logic lives in the domain crate.*|$GRAMLINE|" "$d/CLAUDE.md"; sed -i '/^- Never post to a real external account/d' "$d/CLAUDE.md"
-both "$d" "/^$PROPLINE/d"; sed -i '/^- `reader`/a - an old rule only the old template had' "$d/$BASEDIR/CLAUDE.md" "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
+both "$d" "/^$PROPLINE/d"; sed -i '/^- Show proof at each step/a - an old rule only the old template had' "$d/$BASEDIR/CLAUDE.md" "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
 out=$(up "$d")
 check "three-way: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
 check "three-way: a line the owner reworded is not added again, and the new template line is" "[ \"\$(grep -c 'Logic lives' $d/CLAUDE.md)\" = 1 ] && grep -qxF -- \"\$GRAMLINE\" $d/CLAUDE.md && grep -q '^$PROPLINE' $d/CLAUDE.md && [ \"\$(printf '%s' \"\$out\" | grep -c '^  added to CLAUDE.md:')\" = 1 ]"
@@ -754,6 +768,12 @@ d=$(new); base_install "$d"; nostack "$d"; age "$d" .github/workflows/ci.yml "ol
 check "stack: with no Stack line, ci.yml in the manifest means it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
 d=$(new); old_install "$d"; nostack "$d"; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
 check "stack: with no Stack line, a ci.yml that runs cargo is the Rust one, so it is upgraded" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
+d=$(new); base_install "$d"; age "$d" .github/workflows/check.yml "old check"; up "$d" >/dev/null
+check "check.yml: an upgrade replaces an unedited copy" "cmp -s $ROOT/template/.github/workflows/check.yml $d/.github/workflows/check.yml && grep -q '  .github/workflows/check.yml\$' $d/$BASEDIR/manifest.sha256"
+d=$(new); base_install "$d"; age "$d" .github/workflows/check.yml "old check"; echo "my check" > "$d/.github/workflows/check.yml"; out=$(up "$d"); b=$(backup_of "$d")
+check "check.yml: an upgrade keeps an edited copy and saves the new one in incoming" "[ \"\$(cat $d/.github/workflows/check.yml)\" = 'my check' ] && cmp -s $ROOT/template/.github/workflows/check.yml $b/incoming/.github/workflows/check.yml && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/check.yml'"
+d=$(new); base_install "$d"; setstack "$d" Go; age "$d" .github/workflows/check.yml "old check"; up "$d" >/dev/null
+check "check.yml: a Go stack still gets the new copy, it is not Rust only" "cmp -s $ROOT/template/.github/workflows/check.yml $d/.github/workflows/check.yml"
 d=$(new); base_install "$d"; setstack "$d" Go; age "$d" .github/workflows/ci.yml "old ci"; echo "my ci" > "$d/.github/workflows/ci.yml"; out=$(up "$d")
 check "rust-only: a Go stack whose base records ci.yml is not Rust, so the changed ci.yml is kept and named" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'my ci' ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
 d=$(new); old_install "$d"; setstack "$d" Go; printf 'run: cargo test\n' > "$d/.github/workflows/ci.yml"; out=$(up "$d")

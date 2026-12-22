@@ -11,9 +11,9 @@ In a git repo, after asking (Enter means yes), it commits only the new files it 
 commits as it takes to fit the 400 line limit (grouped by folder, packed by size), and checks the commits are still there afterwards.
 -Commit skips the question, -NoCommit skips the whole step. It never uses --no-verify.
 The installer also records a base in .claude/harness-base/ (a copy of the template CLAUDE.md and manifest.sha256, the sha256 of
-each template file it wrote under .claude/, .github/scripts/ and ci.yml). It is committed with the other files.
+each template file it wrote under .claude/, .github/scripts/, ci.yml and check.yml). It is committed with the other files.
 -Upgrade brings a set-up project up to the current template (the same as install.sh --upgrade). Run it in your own terminal, not
-inside Claude Code. Files under .claude/, .github/scripts/ and ci.yml: equal to the new template, unchanged; equal to the base,
+inside Claude Code. Files under .claude/, .github/scripts/, ci.yml and check.yml: equal to the new template, unchanged; equal to the base,
 so never edited, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest) and the template
 has moved since the base, kept, with the new version in <backup>/incoming/; removed by you, left out. Files new to the template
 are added, other template files (docs/ and so on) only when missing, and files that are not in the template are never touched.
@@ -40,6 +40,7 @@ function Exists($p) { try { [void][IO.File]::GetAttributes($p); $true } catch { 
 function IsLink($p) { $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; ($null -ne $i) -and (($i.LinkType -eq 'SymbolicLink') -or ($i.LinkType -eq 'Junction')) }
 $ord = [StringComparison]::Ordinal
 $CiRel = '.github/workflows/ci.yml'
+$CheckRel = '.github/workflows/check.yml'
 $onWindows = (-not (Test-Path variable:IsWindows)) -or $IsWindows
 $RustOnlyRels = @('rust-toolchain.toml', 'deny.toml', $CiRel)
 # The helper must not be called Git: PowerShell would call the function, not git.exe.
@@ -128,7 +129,7 @@ function ParentIsLink([string]$rel) {
   $false
 }
 function Test-PlainRel([string]$rel) { (IsPlain (Join-Path $Target $rel)) -and -not (ParentIsLink $rel) }
-# Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
+# Replace set: the template files under .claude/ and .github/scripts/, ci.yml and check.yml. Everything else is copied only if missing.
 function Test-Prebase([string]$rel) {
   $pf = Join-Path $PSScriptRoot 'prebase-files.txt'
   if (-not (Test-Path -LiteralPath $pf -PathType Leaf)) { return $false }
@@ -137,7 +138,7 @@ function Test-Prebase([string]$rel) {
 }
 function InReplaceSet([string]$rel) {
   if ($rel.StartsWith("$baseRel/", $ord)) { return $false }
-  $rel.StartsWith('.claude/', $ord) -or $rel.StartsWith('.github/scripts/', $ord) -or ($rel -ceq $CiRel)
+  $rel.StartsWith('.claude/', $ord) -or $rel.StartsWith('.github/scripts/', $ord) -or ($rel -ceq $CiRel) -or ($rel -ceq $CheckRel)
 }
 # The hash the manifest recorded for a path (empty when there is none).
 function Get-MfHash([string]$rel) {

@@ -11,10 +11,10 @@
 # commits as it takes to fit the 400 line limit (grouped by folder, packed by size), and checks the commits are still there afterwards.
 # --commit skips the question, --no-commit skips the whole step. It never uses --no-verify. A folder name starting with - needs --.
 # The installer also records a base in .claude/harness-base/ (a copy of the template CLAUDE.md and manifest.sha256, the
-# sha256 of each template file it wrote under .claude/, .github/scripts/ and ci.yml). It is committed with the other files.
+# sha256 of each template file it wrote under .claude/, .github/scripts/, ci.yml and check.yml). It is committed with the other files.
 # --upgrade brings a set-up project up to the current template. Run it in your own terminal, not inside Claude Code
 # (the plan gate refuses edits to .claude/). It uses the base to tell your edits from old template text. Files under
-# .claude/, .github/scripts/ and .github/workflows/ci.yml: equal to the new template, unchanged; equal to the base, so you
+# .claude/, .github/scripts/, .github/workflows/ci.yml and .github/workflows/check.yml: equal to the new template, unchanged; equal to the base, so you
 # never edited them, replaced after a copy to .harness-backup/<timestamp>/; edited by you (or not in the manifest) and the template has moved since the base, kept, with the
 # new version in <backup>/incoming/ (if the template has not moved, there is nothing to bring: counted as unchanged); removed by you, left out. Files new to the template are added. Other template files (docs/
 # and so on) are copied only when missing. Files that are not in the template are never touched. Writes go through a temp file and mv.
@@ -88,6 +88,7 @@ recorded_stack() {
 }
 is_rust_stack() { printf '%s\n' "$1" | grep -iqw rust; }
 CI_REL=.github/workflows/ci.yml
+CHECK_REL=.github/workflows/check.yml
 RUST_ONLY_RELS=(rust-toolchain.toml deny.toml "$CI_REL")
 in_list() { local n="$1" q; shift; for q in "$@"; do [ "$q" = "$n" ] && return 0; done; return 1; }
 is_rust_only() { in_list "$1" "${RUST_ONLY_RELS[@]}"; }
@@ -287,9 +288,9 @@ up_remove() {
   done
 }
 # --- Upgrade: replace stale harness files, never touch the owner's own ---
-# Replace set: the template files under .claude/ and .github/scripts/, and ci.yml. Everything else is copied only if missing.
+# Replace set: the template files under .claude/ and .github/scripts/, ci.yml and check.yml. Everything else is copied only if missing.
 is_prebase() { grep -qxF -- "$1" "$(dirname "$SRC")/prebase-files.txt" 2>/dev/null; }
-in_replace_set() { case "$1" in .claude/harness-base/*) return 1 ;; .claude/*|.github/scripts/*|"$CI_REL") return 0 ;; esac; return 1; }
+in_replace_set() { case "$1" in .claude/harness-base/*) return 1 ;; .claude/*|.github/scripts/*|"$CI_REL"|"$CHECK_REL") return 0 ;; esac; return 1; }
 up_plan() {
   local f rel dest bh bad rust=0
   ! stack_rust || rust=1
