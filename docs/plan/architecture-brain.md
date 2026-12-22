@@ -352,6 +352,8 @@ Result: one agent account with a classic token is used for S30 and Armature's ow
 - The merge proof (P1 to P8) must be run again for whichever identity is chosen.
 - S34-T2 puts this limit in the guide.
 
+**OI-2: personal account or organisation for team brains.** Trigger: before a brain needs a second accepter with admin rights or a read-only person. It does not block S30 to S35. Older versions of GitHub's [permission docs](https://docs.github.com/en/enterprise-server@3.17/repositories/managing-your-repositorys-settings-and-features/repository-access-and-collaboration/permission-levels-for-a-personal-account-repository) say a personal account's repo has one owner, and that collaborators on a private one cannot be read-only. The current github.com page was not checked. An organisation would be the alternative, so check this before buying a plan.
+
 ## CI and deploy
 
 Not deployed. The new tests join `tests/run-all.sh`, so the existing CI job runs them with no workflow change, secret or real GitHub call. No CI runs in a brain repo: Actions stay off there, and `suggest` and `review` run the same checks before a push.
