@@ -243,7 +243,7 @@ None.
 
 # Deferred fixes (S15) architecture
 
-One slice that closes the 38 deferred rows the owner chose on 22/12/2026. Tasks, files, row ids and proof are in `docs/plan/plan.md`, "Deferred fixes (S15) tasks"; this section holds only the design. No new domain, tier, port, data store, event, dependency or lifecycle. CI workflows and deployment are unchanged. Added model cost: none, because nothing here calls a model.
+One slice that closes the 38 deferred rows the owner chose on 22/12/2026, and 4 rows found while building it. Tasks, files, row ids and proof are in `docs/plan/plan.md`, "Deferred fixes (S15) tasks"; this section holds only the design. No new domain, tier, port, data store, event, dependency or lifecycle. CI workflows and deployment are unchanged. Added model cost: none, because nothing here calls a model.
 
 ### S15 deny rules
 
@@ -270,6 +270,16 @@ A rule that covers every short-flag cluster is not safe for `git push`: with `*`
 - **Time limit.** The limit is in the hook, not the settings `timeout` field, so the user sees the existing "could not run" note and a test can prove it. 120 seconds is a chosen margin, not a measurement; the real run time on a large diff is unknown. A timeout never blocks, and CI still runs the check.
 - **Limits that stay.** A branch whose base has no `check.sh` gets the "was not run" note. A session can move its own local `origin/main` ref, so the hook stays advisory and CI is the gate (D-9).
 
+### S15 subfolder projects
+
+- **Cause.** `git diff` prints paths from the repo root, but `check.sh` runs git inside the project folder. The line-count lookup then finds nothing, which counts as "shortened", and the anchored `^docs/plan/` part of `PROTECTED` never matches `pkg/app/docs/plan/plan.md`.
+- **Fix.** `init_checks` sets `prefix` once from `git rev-parse --show-prefix` (empty at the repo root). `check_tests` uses the pathspec `:(top,literal)<path>`. `check_protected` tests the path as printed and again with `prefix` removed. `PROTECTED` is not loosened or unanchored, because a test in `check_patterns_test.sh` fixes its reach under `docs/plan`. `pr_check_main` declares `prefix` local.
+- **Not `git diff --relative`.** It is a smaller edit, but it drops every change outside the project from the check, including the repo root's `.claude/`, `.github/` and `CLAUDE.md`. That choice is D-10.
+- **Scope today, and kept.** Deleted and shortened tests, protected files and symlinks are judged across the whole repo. The scan for skip markers and lost assertions already covers only the project folder. So a sibling project's weakened test can block this project's Stop hook, up to the retry cap.
+- **Unattended runner.** Not affected: `run.sh` refuses a project that is not the top of its repo, so `prefix` is empty there.
+- **When it takes effect.** The Stop hook runs the base commit's `check.sh`, so a subfolder project gets the fix only once the upgraded script is on its base branch.
+- **CI for a subfolder install.** GitHub loads workflows only from the repo root's `.github/workflows/`, so the installed `pkg/app/.github/workflows/check.yml` does not run and there is no `check` job from it. Copying that file to the root is not enough: it calls `.github/scripts/check.sh` from the root and passes no `--project`, so that project's plan and approval files would not be matched. Whether GitHub applies a `CODEOWNERS` file in a subfolder is unknown here. `security-checks.md` says the first two points and that running the check from a root workflow has not been tested. Building such a workflow is not in this task (D-11).
+
 ### S15 record edits
 
 All in S15-T6. "Row" means the table row with that boundary name in `docs/plan/security.md`.
@@ -283,13 +293,21 @@ All in S15-T6. "Row" means the table row with that boundary name in `docs/plan/s
 | Row "slimmed CLAUDE.md to agent behaviour" | Say the check proves that the enforcer and test name exist, not that the test exercises the rule. Add the trade-off the owner approved in ledger row 29: "security-reviewer reviews every change" now lives only in agent and skill text | S14-T3-sec-3, S14-T3-sec-5 |
 | No edit | The "old base:" checks from S14-T4 already use all of the old Agents section, in both test files (`tests/fixtures/claude-md-old-base.md`), so no new fixture is needed | S14-T3-sec-4 |
 | `docs/harness-changes.md`, the S10-T2 "Review fix" row | Add to its reason that the edited line is in `template/.github/scripts/check-patterns.sh`. The Item stays, because the guard reads it | S10-T2-sec-6 |
-| Status of the ten "Trustworthy runs" rows | Mark mitigated, naming the passing check and keeping any accepted residual. "Agent session to merge on GitHub" stays open until the owner confirms the branch rule (S14-fix2-sec-2) | scope item |
+| Status of the ten "Trustworthy runs" rows | Mark mitigated, naming the passing check and keeping any accepted residual. "Agent session to merge on GitHub" stays open until the owner confirms the branch rule (S14-fix2-sec-2) | S15-T2-sec-3 (the irreversible-commands row); the rest are a scope item |
+| Row "agent session to the check scripts the Stop hook runs" | Mark mitigated, naming the passing `tests/cloud_check_test.sh` check, and replace "residual not yet accepted" with the D-9 acceptance (card, 22/12/2026) | S15-T3-sec-2 |
+| D-9 in this file, "Limits that stay" above, and the residual in the same row | Say that moving `origin/HEAD` or `origin/master`, or changing other local history the merge base is worked out from, has the same effect as moving `origin/main`. Keep the card quote unchanged and say the card named only `origin/main` | S15-T3-sec-3 |
+| Row "subfolder project to `check.sh` verdicts" | Mark mitigated only after S15-T7 passes, naming its check. The missing CI gate follows the owner's answer to D-11 | scope item |
 
 ### S15 decisions
 
 - D-8 (decided by card, 22/12/2026, "List as a gap (Recommended)"): `gh api` merge and delete calls are listed as a gap, not denied. `api.github.com` is not on the template's sandbox allowlist, so a local session has to ask first. That allowlist is not enforced in cloud sessions, where the branch rule is the fence for merges.
 - D-9 (accepted by card, 22/12/2026, "Accept (Recommended)"): a session can still mislead the Stop hook by moving its own local `origin/main` ref. The hook is advisory and CI is the gate.
 - Unknown until S15-T1: how native deny rules treat a `*` in the middle. Rules from S11-T1 already rely on it. If the docs do not confirm it, S15-T2 waits for the owner.
+
+### S15 OPEN QUESTIONS
+
+- D-10 (decided by card, 22/12/2026, "Keep (Recommended)"): `check.sh` keeps judging changes elsewhere in the repo for a subfolder project. A sibling project's change can block this project's Stop hook.
+- D-11 (decided by card, 22/12/2026, "Accept and document (Recommended)"): a subfolder install has no CI `check` job; S15-T7 documents it.
 
 
 ## How to run it

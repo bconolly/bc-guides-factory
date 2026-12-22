@@ -49,13 +49,14 @@ Full text and mockup note: `docs/plan/ux.md`. Ids run AC-22 to AC-31.
 
 ### Deferred fixes (S15) acceptance criteria
 
-Same text in `docs/plan/ux.md`. Ids run AC-32 to AC-36. The deferred rows they cover are in the S15 task table.
+Same text in `docs/plan/ux.md`. Ids run AC-32 to AC-37. The deferred rows they cover are in the S15 task table.
 
 - AC-32: The template and unattended deny lists also block the combined, reordered and long spellings of force push, prune push, forced clean, forced branch delete, forced checkout and discarding switch that are named in S15-T2. A test matches example commands against the deny list and shows that a plain `git push`, with or without a branch name, stays allowed. `template/docs/bash-sandbox.md` names the spellings that still get through.
 - AC-33: The cloud Stop hook runs the check scripts from the base commit, so editing or deleting them in the session cannot silence it. The check has a time limit, the hook always exits 0 or 2, and its give-up message says what really happened.
 - AC-34: After an install or upgrade, both installers print one reminder while `.github/CODEOWNERS` still holds the placeholder handle, and none once it is replaced. Tests prove that an owner's edited `CODEOWNERS` survives an upgrade. `docs/installer.md` says what the upgrade prints and what the deny rules do and do not stop.
 - AC-35: CI tests fail if the `fsm` job is removed or made conditional while the `bash` job skips that suite. The upgrade proof counts a suite that fails in both the clone and the root as skipped, never as passed. The rule ledger check is shown to refuse a row whose test name does not exist.
 - AC-36: `docs/plan/security.md`, the S10 spike note and `docs/harness-changes.md` match what was built. A STRIDE row is marked mitigated only with its passing test named, and anything the owner has not confirmed stays open.
+- AC-37: `check.sh` gives a project in a subfolder of a repo the same verdicts as the same project at the repo root. A test file that only grew is not reported as shortened, a shortened one is, and a change to that project's `docs/plan/plan.md` or `docs/plan/APPROVED` fails `protected-untouched`. Results for a project at the repo root do not change. `template/docs/security-checks.md` says what CI does and does not do for a subfolder install.
 
 ## Architecture
 
@@ -120,7 +121,7 @@ Slices: S10 Shared PR check in CI, S11 Irreversible-command denies, S12 Review g
 
 ### Deferred fixes (S15) tasks
 
-One slice, S15 Deferred fixes, for the rows the owner chose on 22/12/2026 ("Owner decisions on S10 to S14 rows" in `docs/plan/deferred.md`). Design reasons are in `docs/plan/architecture.md`, "Deferred fixes (S15)". No app, so the walking skeleton does not apply. Order: T1 before T2; T6 last; T3, T4 and T5 stand alone. Each task adds the reasoned `docs/harness-changes.md` rows that `tests/harness_guard_test.sh` asks for, and no existing check is removed, renamed or loosened.
+One slice, S15 Deferred fixes, for the rows the owner chose on 22/12/2026 ("Owner decisions on S10 to S14 rows" in `docs/plan/deferred.md`). Design reasons are in `docs/plan/architecture.md`, "Deferred fixes (S15)". No app, so the walking skeleton does not apply. S15-T7 was added the same day by card "Add a task to S15 (Recommended)", for a fault found during S15-T3. Order: T1 before T2; T7 before T6; T6 last; T3, T4, T5 and T7 otherwise stand alone. Each task adds the reasoned `docs/harness-changes.md` rows that `tests/harness_guard_test.sh` asks for, and no existing check is removed, renamed or loosened.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
@@ -130,8 +131,9 @@ One slice, S15 Deferred fixes, for the rows the owner chose on 22/12/2026 ("Owne
 | S15-T4 | Installer reminder and upgrade docs | S15 Deferred fixes | AC-34 | `install.sh`, `install.ps1`, `tests/install_test.sh`, `tests/install.tests.ps1`, `docs/installer.md`. Before the closing "Done" line, both installers print one fixed-text reminder when `.github/CODEOWNERS` is a plain file that still holds `@your-github-handle`. The emptied-files upgrade fixture gets an owner-edited `CODEOWNERS` that must come through byte-equal. The "old base" fixture gets a check that no "the template no longer has" note is printed for a line of the dropped Agents section. `docs/installer.md`: the upgrade also prints an added line for the failed-check rule; no note is printed for a dropped line the owner already deleted or reworded; the deny rules stop the edit tools, not a Bash command, so root `CLAUDE.md` is owner-only by rule | 120 | n/a: one fixed message on one condition. Paired example checks in bash and PowerShell |
 | S15-T5 | Honest CI and upgrade counts | S15 Deferred fixes | AC-35 | `tests/ci_test.sh`, `tests/root_upgrade_test.sh`, `tests/template_test.sh`, `docs/harness-changes.md`. `ci_test.sh`: while the `bash` job sets `ARMATURE_SKIP_FSM`, the `fsm` job must run `bash tests/fsm_test.sh`, using the existing `guard_step_ok` in strict mode and `job_has` for no `needs:`; refused variants for a missing job, `if:`, `continue-on-error` and `needs:`. `root_upgrade_test.sh`: a small `suite_verdict` function returns pass, fail or skip, and the last line reports skipped suites. `template_test.sh`: a fake ledger row with a real path and a missing test name is refused. `test.yml` is not edited | 90 | `suite_verdict`, over all four pairs of clone and root results: pass only when the clone passes, skip only when both fail, otherwise fail |
 | S15-T6 | Records match the build | S15 Deferred fixes | AC-36 | `docs/plan/security.md`, `docs/plan/architecture.md`, `docs/harness-changes.md`. The row-by-row edits are in the architecture section "S15 record edits" | 60 | n/a: records only |
+| S15-T7 | Subfolder project check | S15 Deferred fixes | AC-37 | `template/.github/scripts/check.sh`, `tests/pr_check_test.sh`, `template/docs/security-checks.md`, `docs/harness-changes.md`. Built before S15-T6. In `check.sh`, `init_checks` reads the project's folder prefix from git once; `check_tests` looks up the line counts by the repo-root path; `check_protected` matches each path as it is and with the prefix removed. `check-patterns.sh`, `check.yml` and the hook are not edited. The Merge gate section of the doc gets the subfolder note from the architecture section "S15 subfolder projects" | 90 | For generated changes (test grown, shortened or deleted; protected path; docs only), the same change made in a root project and in a subfolder project gives the same exit code and the same PASS or FAIL per check. A protected path in the subfolder always fails |
 
-Deferred rows each task closes (38 in all), its proof, and the files that need your acceptance:
+Deferred rows each task closes (42 in all: the 38 first chosen and 4 found while building S15-T2 and S15-T3), its proof, and the files that need your acceptance:
 
 | Task id | Closes | VERIFY | Needs owner acceptance |
 |---|---|---|---|
@@ -140,9 +142,10 @@ Deferred rows each task closes (38 in all), its proof, and the files that need y
 | S15-T3 | S13-T2-code-1, code-4, sec-3, sec-4, sec-5, sec-6, sec-8, sec-9 | `bash tests/cloud_check_test.sh` passes, with the clone transcript showing exit 2 after the session's `check.sh` is replaced by `exit 0` | `template/.claude/hooks/cloud-check.sh` (protected); `tests/cloud_check_test.sh` (gate test) |
 | S15-T4 | S12-T2-sec-4, S12-fix1-sec-1, S14-T1-sec-2, S14-T4-code-1, S14-T4-code-2, S14-T4-sec-1 | `bash tests/install_test.sh` and `bash tests/install_parity_test.sh` pass; `pwsh -File tests/install.tests.ps1` passes in the CI `pwsh` job if `pwsh` is not installed locally | none |
 | S15-T5 | S14-fix2-code-1, S14-fix2-sec-1, S14-T5-sec-6, S14-T3-sec-2 | `bash tests/ci_test.sh`, `bash tests/template_test.sh` and `bash tests/root_upgrade_test.sh` pass, the last with its skipped count shown | `tests/ci_test.sh` and `tests/template_test.sh` (gate tests) |
-| S15-T6 | S10-T1-sec-4, S10-T2-sec-6, S10-fix1-sec-1, S10-fix3-sec-5, S13-T1-sec-4, S13-T2-sec-7, S14-T3-sec-3, S14-T3-sec-4, S14-T3-sec-5 | `bash tests/harness_guard_test.sh`, then `bash tests/run-all.sh` for the slice; each row marked mitigated names a check found in its test file | none |
+| S15-T6 | S10-T1-sec-4, S10-T2-sec-6, S10-fix1-sec-1, S10-fix3-sec-5, S13-T1-sec-4, S13-T2-sec-7, S14-T3-sec-3, S14-T3-sec-4, S14-T3-sec-5, S15-T2-sec-3, S15-T3-sec-2, S15-T3-sec-3 | `bash tests/harness_guard_test.sh`, then `bash tests/run-all.sh` for the slice; each row marked mitigated names a check found in its test file | none |
+| S15-T7 | S15-T3-sec-6 | `bash tests/pr_check_test.sh`, `bash tests/autonomous_check_test.sh`, `bash tests/cloud_check_test.sh`, `bash tests/ci_test.sh` and `bash tests/harness_guard_test.sh` pass; the new subfolder checks are shown failing before the fix | `template/.github/scripts/check.sh` (protected); `tests/pr_check_test.sh` (gate test) |
 
-Checked at the end of S15: AC-32 by S15-T2; AC-33 by S15-T3; AC-34 by S15-T4; AC-35 by S15-T5; AC-36 by S15-T1 and S15-T6; `bash tests/run-all.sh` by S15-T6. The fixes reach this repo's own `.claude/` only when the owner runs `bash install.sh --upgrade .` after the merge.
+Checked at the end of S15: AC-32 by S15-T2; AC-33 by S15-T3; AC-34 by S15-T4; AC-35 by S15-T5; AC-36 by S15-T1 and S15-T6; AC-37 by S15-T7; `bash tests/run-all.sh` by S15-T6. The fixes reach this repo's own `.claude/` only when the owner runs `bash install.sh --upgrade .` after the merge.
 
 ## Deferred acceptance criteria
 
@@ -169,4 +172,4 @@ Checked at the end of S15: AC-32 by S15-T2; AC-33 by S15-T3; AC-34 by S15-T4; AC
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026

@@ -31,7 +31,7 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
 {
   "title": "Trustworthy unattended runs: architecture decisions",
   "stage": "Architecture",
-  "subtitle": "No app, so the walking skeleton is exempt. Slices S10 to S14 are built. S15 fixes 38 deferred rows and has two open decisions, D-8 and D-9.",
+  "subtitle": "No app, so the walking skeleton is exempt. Slices S10 to S14 are built. S15 fixes 42 deferred rows; T1 to T3 are done. S15-T7 (projects in a subfolder) is new and has two open decisions, D-10 and D-11.",
   "source": "Sources: docs/plan/architecture.md; capabilities/autonomous/check.sh; install.sh lines 91 and 292; run.sh line 149; template/.claude/settings.json; scripts/comment-ratchet.sh.",
   "diagram": {"layers": [
     {"name": "Sessions", "nodes": [{"text": "Local terminal"}, {"text": "Cloud session (CLAUDE_CODE_REMOTE)"}, {"text": "Unattended runner"}, {"text": "Projects thread (hooks: unknown)"}]},
@@ -41,16 +41,19 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
     {"name": "Instructions", "nodes": [{"text": "REVIEW.md (S12)"}, {"text": "Slimmed CLAUDE.md + rule ledger (S14)"}]}
   ]},
   "decisions": [
-    {"id": "D-8", "question": "Should gh api merge and delete calls be denied, or only listed as a known gap?", "options": [
-      {"key": "document", "label": "List as a known gap", "suggested": true, "for": "Thinnest. api.github.com is not on the sandbox allowlist, so a local session has to ask first, and the branch rule is the fence for merges.", "against": "The sandbox allowlist is not enforced in cloud sessions. The branch rule is your GitHub setting and cannot be checked from the repo."},
-      {"key": "deny", "label": "Add deny rules for gh api DELETE and merge", "for": "Stops the usual spelling in every session type.", "against": "Easy to avoid (lower case, GraphQL), and also blocks reading whether a pull request is merged."}
+    {"id": "D-10", "question": "For a project in a subfolder of a repo, should check.sh keep judging changes elsewhere in the repo?", "options": [
+      {"key": "keep", "label": "Keep the whole repo in the check", "suggested": true, "for": "Drops nothing. A change to the repo root's .claude, .github or CLAUDE.md still fails. S15-T7 is planned this way.", "against": "A sibling project's change can block this project's Stop hook, up to 3 times."},
+      {"key": "project", "label": "Check only the project's own folder", "for": "A sibling project's change never blocks this one.", "against": "Changes to the repo root's protected files, and to tests elsewhere, are no longer checked. The S15-T7 design changes."}
     ]},
-    {"id": "D-9", "question": "Accept that a session can still mislead the Stop hook by moving its own local origin/main ref?", "options": [
-      {"key": "accept", "label": "Accept: the hook is advisory and CI is the gate", "suggested": true, "for": "Matches your 20/12/2026 acceptance for this hook. CI runs GitHub's copy, which a session cannot move.", "against": "Until CI runs, a session that did this would see no failure."},
-      {"key": "mitigate", "label": "Do not accept: plan a further control", "for": "Would close the last known way to quiet the hook.", "against": "Needs a trusted base from GitHub on each stop. The design and its cost are unknown."}
+    {"id": "D-11", "question": "Accept that a project in a subfolder has no CI check job?", "options": [
+      {"key": "accept", "label": "Accept and document it", "suggested": true, "for": "Thinnest. S15-T7 adds the note to security-checks.md.", "against": "GitHub does not load the installed check.yml from a subfolder, so only the advisory Stop hook runs this check, and only in cloud sessions."},
+      {"key": "plan", "label": "Plan a root workflow for subfolder projects", "for": "Would give these projects a real merge gate.", "against": "A separate task. The design and size are unknown, and the installer would have to write outside the project folder or you would add the file by hand."}
     ]}
   ],
   "decided": [
+    {"title": "S15-T7 added", "text": "Owner, 22/12/2026: Add a task to S15 (Recommended). It fixes the false results check.sh gives for a project in a subfolder, and is built before S15-T6."},
+    {"title": "D-8 gh api calls", "text": "Owner, 22/12/2026: List as a gap (Recommended)."},
+    {"title": "D-9 Local origin/main ref", "text": "Owner, 22/12/2026: Accept (Recommended). The Stop hook is advisory and CI is the gate."},
     {"title": "S15 scope", "text": "Owner, 22/12/2026: fix the git deny gaps, the Stop hook, the installer and upgrade rows, two test items and the record corrections. Harness guard and CI gate rows stay open."},
     {"title": "S15 Stop hook", "text": "The hook runs check.sh and check-patterns.sh from the base commit, not the working tree, with a 120 second limit. The limit is a chosen margin, not a measurement."},
     {"title": "D-1 Check script location", "text": "Owner, 20/12/2026: .github/scripts/check.sh, already in the upgrade replace set. AC-1 in ux.md updated to match."},
