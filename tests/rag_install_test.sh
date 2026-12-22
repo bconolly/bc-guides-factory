@@ -97,4 +97,27 @@ check "plist is valid XML" python3 -c "import plistlib,sys; plistlib.load(open(s
 check "schedule --remove deletes the plist" bash -c "$(declare -f sched); W='$W'; RAG='$RAG'; PATH='$PATH'; sched --remove && [ ! -f '$PL' ]"
 rm -f "$RAG/.env"
 
+env_repo() { env -u RAG_SOURCE_REPO bash -c 'set -eu; . "$1"; printf %s "$RAG_SOURCE_REPO"' _ "$RAG/.env"; }
+from_w() { (cd "$W/caller/app" && bash "$RAG/install.sh" --no-start --project . --source-repo "$1" >"$W/out" 2>&1); }
+mkdir -p "$W/caller/app" "$W/caller/repo/.git"
+from_w ../repo
+check "a relative --source-repo is resolved from the caller's folder" test "$?" = 0 -a "$(env_repo)" = "$(cd "$W/caller/repo" && pwd)"
+check "  ...and so is a relative --project" grep -qF "Installed for $(cd "$W/caller/app" && pwd)." "$W/out"
+
+odd="$(cd "$W" && pwd)/odd dir &#\$(echo ran);x 'q' \"d\" \`y\` \${z}"
+mkdir -p "$odd/.git"
+rm -f "$RAG/.env"
+from_w "$odd"; first=$?
+from_w "$odd"
+check "a repo path with shell characters installs twice" test "$first$?" = 00
+check "  ...leaving one line in .env" test "$(grep -c '^RAG_SOURCE_REPO=' "$RAG/.env")" = 1
+check "  ...that sources back to the same path" test "$(env_repo)" = "$odd"
+check "  ...keeping the rest of .env" grep -qxF '#MAX_DRAFTS=3' "$RAG/.env"
+if docker compose version >/dev/null 2>&1; then
+  check "  ...and docker compose still reads .env" docker compose -f "$RAG/docker-compose.yml" config -q
+else echo "skip: no docker compose, so its reading of .env is not checked"; fi
+from_w ../repo
+check "a later install replaces the value" test "$(env_repo)" = "$(cd "$W/caller/repo" && pwd)"
+rm -f "$RAG/.env"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
