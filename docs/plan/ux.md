@@ -170,3 +170,13 @@ Status:
 - AC-48: `cap.sh status gateway` shows proxy health, and spend against the monthly, project and last run caps. It exits non-zero when the proxy is unhealthy.
 - AC-49: Uninstalling removes the project's key and settings and leaves the project's files as they were. When the last project is removed, the shared containers and the stored API key go too, after a warning. The spend history stays until uninstall is run with `--wipe`.
 - AC-50: Automated tests make no paid call and use no real API key. A paid check runs only after the owner approves it.
+
+## Faster CI (S21) acceptance criteria
+
+No screens. Approved by the owner on 22/12/2026.
+
+- AC-52: Across the CI shards every suite in `tests/run-all.sh` runs exactly once, for any shard count. With no shard set, every suite runs as before. An invalid shard fails and never passes by running nothing.
+- AC-53: The two parts of `tests/install_test.sh` together run the same checks as the whole suite, each once. With no part set, the whole suite runs.
+- AC-54: CI runs every shard, one failing shard does not cancel the others, and `tests/harness_guard_test.sh` still runs directly in the `bash` job and cannot be skipped there.
+- AC-55: The installer tests still run under both PowerShell 7 and Windows PowerShell 5.1 in both workflows. A run on main is never cancelled by a newer push; a pull request run still is.
+- AC-56: No existing check is removed or weakened. On the pull request's own CI run the slowest shard finishes in under 8 minutes.

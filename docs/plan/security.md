@@ -206,3 +206,7 @@ Answers, confirmed by the owner on 22/12/2026:
 Standards: OWASP A01 (run keys limited to three models and their caps), A02 (keys in the system keychain), A05 (local-only port, admin page off), A08 (digest pin and signature check), A09 (spend recorded, no secrets in logs). NIST SSDF PW.4 (checked third-party components) and PS.2 (verify release integrity).
 
 New third-party components: the LiteLLM and Postgres container images, and `cosign` on the owner's computer. macOS `security` is built in. Linux `secret-tool` is a system package. Exact versions are chosen in S17-T1, which also does the dependency check required by `CLAUDE.md`. `capabilities/gateway/images.json` is the record of both images.
+
+## Faster CI (S21)
+
+Added 22/12/2026. No new trust boundary, secret, permission, dependency or action. The workflows keep the `pull_request` trigger, the read-only token, pinned checkouts and dropped credentials, and `tests/ci_test.sh` keeps checking each. The main risk is a check silently not running: AC-52 to AC-54 test for it, and an invalid shard or part fails.
