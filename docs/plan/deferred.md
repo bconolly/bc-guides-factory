@@ -8,6 +8,14 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 
 - Relayed owner answers through a Projects coordinator are not built. A coordinator session can relay a question to the owner and pass back an answer, but the harness cannot tell a relayed answer from the owner's own words, so no gate, hook or turn cap accepts one. Only the owner's own message in the session counts as the owner's word (plan approval, the turn-4 stop, protected-file acceptance). Whether to build a verified relay is left open for the owner to decide.
 
+## Owner decisions on S10 to S14 rows (22/12/2026)
+
+Card answers. Rows stay open until a plan task exists for them.
+
+- Plan a fix: S11-T1 rows and S10-T1-sec-1 (git deny gaps); S13-T2 rows and S13-T1-sec-4 (Stop hook); installer and upgrade rows (S14-T1, S14-T3, S14-T4, S12-T2-sec-4, S12-fix1-sec-1); record and wording rows.
+- Plan a fix for two test items only: the fsm job check (S14-fix2-code-1, S14-fix2-sec-1) and honest pass counting (S14-T5-sec-6); the other test rows stay open.
+- Keep open: harness guard rows, CI gate rows, S14-fix2-sec-2, S14-T4-sec-2, S12-T1-sec-4.
+
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
 | T1-sec-2 | T1 | `runs-on: windows-latest` is a moving image label; pinning e.g. `windows-2022` would make runs reproducible (.github/workflows/installer-windows-pr.yml) | security-reviewer | planned in S8.1 |
@@ -309,7 +317,7 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S14-T4-code-2 | S14-T4 | no check asserts that no 'the template no longer has' note is printed for a dropped section, so doc and installer can drift (tests/install_test.sh:420 and the pwsh twin) | code-reviewer | open |
 | S14-T4-sec-1 | S14-T4 | docs/installer.md:27 says the deny rules stop Claude editing root CLAUDE.md, but they block only the edit tools, not a Bash command; say the harness treats it as owner-only | security-reviewer | open |
 | S14-T4-sec-2 | S14-T4 | the Open questions section in deferred.md says no gate accepts a relayed answer, but the harness cannot tell one from the owner's words; it is a policy, not a control (docs/plan/deferred.md:9) | security-reviewer | open |
-| S14-T4-sec-3 | S14-T4 | owner chose document only: the upgrade prints no per-line note when the template drops a whole section (the old Agents section); docs/installer.md tells the owner what to delete by hand | owner decision | open |
+| S14-T4-sec-3 | S14-T4 | owner chose document only: the upgrade prints no per-line note when the template drops a whole section (the old Agents section); docs/installer.md tells the owner what to delete by hand | owner decision | dropped by owner msg: "Plan a fix (Recommended)" |
 | S13-T3-code-1 | S13-T3 | the clone test prints exit 2 for runs 1 to 3 but asserts only run 1, so a lower retry cap would still pass it (tests/cloud_check_test.sh:180) | code-reviewer | open |
 | S13-T3-sec-1 | S13-T3 | the clone test does not isolate git config (GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL), so a host core.hooksPath or url rewrite could apply; same principal, no boundary crossed (tests/cloud_check_test.sh) | security-reviewer | open |
 | S13-T3-sec-2 | S13-T3 | the clone test runs git output through eval to set variables; the value is a hex sha from its own fixture, a plain assignment would avoid eval (tests/cloud_check_test.sh) | security-reviewer | open |
