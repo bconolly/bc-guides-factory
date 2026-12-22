@@ -831,6 +831,158 @@ for i in $(seq "$prop_cases"); do
 done
 echo "ITEM property: $prop_cases cases, $prop_bad wrong ${prop_first}"
 check "ITEM property: a code edit is allowed exactly when the id is valid, the marker is fresh and carries the id, and the shared files are unchanged ($prop_cases cases)" test "$prop_bad" -eq 0
+
+PL="$IR/docs/plan"
+BUILT="| T1 | built | 1 | base: $SHA |"; BAD="| T1 | bogus | 0 | base: $SHA |"; OKROW="| T1 | building | 0 | base: $SHA |"
+fresh_plan() { rm -rf "$IR/docs"; mkdir -p "$PL"; }
+prow() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; }
+hooks="review-check.sh progress-check.sh"
+badrow() { case $1 in review-check.sh) echo "$BUILT" ;; *) echo "$BAD" ;; esac; }
+stop() { printf '{}' | CLAUDE_PROJECT_DIR="$IR" bash "${HD:-$H}/$1"; }
+silent() { out=$(stop "$1"); [ $? -eq 0 ] && [ -z "$out" ]; }
+reason_has() { stop "$1" | jq -er '.reason' | grep -qF -- "$2"; }
+not_named() { ! reason_has "$1" "$2"; }
+via() { local HD=$1; shift; "$@"; }
+with_h() { local H=$1; shift; "$@"; }
+names_root_only() { reason_has "$1" 'docs/plan/progress.md' && ! reason_has "$1" 'items/'; }
+fresh_plan; on_branch main
+for h in $hooks; do
+  prow "$PL/progress.md" "$(badrow $h)"
+  check "ITEM hooks $h: with no items folder the root progress.md is checked and named" reason_has $h 'docs/plan/progress.md'
+done
+for h in $hooks; do
+  fresh_plan; on_branch item/x
+  prow "$PL/items/x/progress.md" "$(badrow $h)"; prow "$PL/items/y/progress.md" "$(badrow $h)"; prow "$PL/progress.md" "$(badrow $h)"
+  check "ITEM hooks $h: on item/x the item record blocks and its path is named" reason_has $h 'docs/plan/items/x/progress.md'
+  check "ITEM hooks $h: on item/x the other item's record is not named" not_named $h 'items/y/' 
+  prow "$PL/items/x/progress.md" "$OKROW"
+  check "ITEM hooks $h: bad rows in the root and in other items do not block item/x" silent $h
+done
+for br in main detach item/é item/y; do
+  for h in $hooks; do
+    fresh_plan; mkdir -p "$PL/items"; prow "$PL/items/x/progress.md" "$(badrow $h)"
+    case $br in detach) detach_head ;; *) on_branch "$br" ;; esac
+    check "ITEM hooks $h: branch $br with no matching item folder is silent when the root record is absent" silent $h
+    prow "$PL/progress.md" "$(badrow $h)"
+    check "ITEM hooks $h: branch $br checks the root record, not an item" names_root_only $h
+  done
+done
+for kind in file symlink dangling; do
+  for h in $hooks; do
+    fresh_plan; on_branch item/x
+    case $kind in
+      file) : > "$PL/items" ;;
+      symlink) mkdir "$IR/elsewhere"; ln -s "$IR/elsewhere" "$PL/items"; prow "$IR/elsewhere/x/progress.md" "$(badrow $h)" ;;
+      dangling) ln -s "$IR/nowhere" "$PL/items" ;;
+    esac
+    prow "$PL/progress.md" "$(badrow $h)"
+    check "ITEM hooks $h: items/ as a $kind is item mode with state none, so the root record is checked" names_root_only $h
+    rm -rf "$IR/elsewhere"
+  done
+done
+fresh_items_repo; rm -rf "$PL/items"; : > "$PL/items"; approve_item feat-a 2>/dev/null; on_branch item/feat-a
+check "ITEM gate: items/ as a regular file denies code edits" denied "$IR" "$SRC"
+check "ITEM gate: items/ as a regular file still allows docs/plan" allowed "$IR" "$PL/intent.md"
+rm -f "$PL/items"; ln -s "$IR/nowhere" "$PL/items"
+check "ITEM gate: items/ as a dangling symlink denies code edits" denied "$IR" "$SRC"
+check "ITEM gate: items/ as a dangling symlink still allows docs/plan" allowed "$IR" "$PL/intent.md"
+
+hostile_br=('item/../x' 'item/a/b' 'item/.' 'item/..' "item/a$(printf '\001')b" 'item/a b' 'item/a;b' 'itemx' 'item/')
+for br in "${hostile_br[@]}"; do
+  for h in $hooks; do
+    fresh_plan; mkdir -p "$PL/items/a/b" "$PL/items/x"; on_branch "$br"
+    prow "$PL/items/a/b/progress.md" "$(badrow $h)"; prow "$PL/items/x/progress.md" "$(badrow $h)"; prow "$PL/progress.md" "$(badrow $h)"
+    check "ITEM hooks $h: hostile branch [$(printf '%s' "$br" | od -An -c | tr -s ' ' | head -1)] never resolves to an item" names_root_only $h
+  done
+done
+for h in $hooks; do
+  fresh_plan; mkdir -p "$PL/items/real"; ln -s real "$PL/items/x"; on_branch item/x
+  prow "$PL/items/real/progress.md" "$(badrow $h)"; prow "$PL/progress.md" "$(badrow $h)"
+  check "ITEM hooks $h: a symlinked item folder resolves to none and the root record is checked" names_root_only $h
+  fresh_plan; mkdir -p "$IR/realplan/items/x"; rmdir "$PL"; ln -s "$IR/realplan" "$PL"; on_branch item/x
+  prow "$IR/realplan/items/x/progress.md" "$(badrow $h)"; prow "$IR/realplan/progress.md" "$(badrow $h)"
+  check "ITEM hooks $h: a symlinked docs/plan resolves to none and the root record is checked" names_root_only $h
+  rm -rf "$IR/realplan"
+done
+
+fresh_plan; on_branch item/a; prow "$PL/items/a/progress.md" "$OKROW"; stop progress-check.sh >/dev/null
+check "ITEM sidecar: a clean run on item/a writes docs/plan/.progress-seen-a" grep -qx 'T1 building 0' "$PL/.progress-seen-a"
+check "ITEM sidecar: an item run leaves the legacy sidecar absent" test ! -e "$PL/.progress-seen"
+check "ITEM sidecar: the item key is the branch name" test "$(head -1 "$PL/.progress-seen-a")" = '# item/a'
+printf '# item/a\nT1 done 3\n' > "$PL/.progress-seen-a"
+check "ITEM sidecar: a regression on item/a blocks and the hint names its own sidecar" reason_has progress-check.sh 'delete docs/plan/.progress-seen-a;'
+mkdir -p "$PL/items/b"; prow "$PL/items/b/progress.md" "$OKROW"; on_branch item/b
+check "ITEM sidecar: another item's sidecar does not affect item/b" silent progress-check.sh
+check "ITEM sidecar: item/b gets its own sidecar" test -f "$PL/.progress-seen-b"
+fresh_plan; on_branch main; prow "$PL/progress.md" "$OKROW"; stop progress-check.sh >/dev/null
+check "ITEM sidecar: a legacy run writes docs/plan/.progress-seen" test "$(head -1 "$PL/.progress-seen")" = '# main'
+fresh_plan; detach_head; prow "$PL/progress.md" "$OKROW"; stop progress-check.sh >/dev/null
+check "ITEM sidecar: a detached HEAD keys the sidecar as nogit" test "$(head -1 "$PL/.progress-seen")" = '# nogit'
+
+AWKF=$(mktemp -d); printf '#!/bin/sh\nexit 2\n' > "$AWKF/awk"; chmod +x "$AWKF/awk"
+fresh_plan; on_branch item/x; prow "$PL/items/x/progress.md" "$OKROW"
+awk_fail_reason() { printf '{}' | PATH="$AWKF:$PATH" CLAUDE_PROJECT_DIR="$IR" bash "$H/progress-check.sh" | jq -er '.reason' | grep -qF 'could not read docs/plan/items/x/progress.md.'; }
+check "ITEM hooks: a read failure names the item record path" awk_fail_reason
+prow "$PL/items/x/progress.md" "$BAD"
+check "ITEM hooks: structure problems name the item record path" reason_has progress-check.sh 'docs/plan/items/x/progress.md structure problems'
+rm -rf "$AWKF"
+
+HC=$(mktemp -d); NH() { rm -rf "$HC"; cp -r "$H" "$HC"; rm -f "$HC/item-dir.sh"; }
+for kind in dir file symlink dangling; do
+  for h in $hooks; do
+    NH; fresh_plan; on_branch item/x
+    case $kind in dir) mkdir "$PL/items" ;; file) : > "$PL/items" ;; symlink) ln -s "$IR" "$PL/items" ;; dangling) ln -s "$IR/nowhere" "$PL/items" ;; esac
+    prow "$PL/progress.md" "$OKROW"
+    check "ITEM helper missing, items/ as $kind: $h blocks and names item-dir.sh" via "$HC" reason_has $h item-dir.sh
+  done
+done
+for h in $hooks; do
+  NH; fresh_plan; on_branch main
+  check "ITEM helper missing, no items/: $h is silent when the root record is absent" via "$HC" silent $h
+  prow "$PL/progress.md" "$(badrow $h)"
+  check "ITEM helper missing, no items/: $h still checks the root record" via "$HC" reason_has $h 'docs/plan/progress.md'
+  NH; fresh_plan; on_branch item/x; mkdir "$PL/items"; : > "$HC/item-dir.sh"; prow "$PL/progress.md" "$OKROW"
+  check "ITEM helper that defines no item_resolve, items/ present: $h blocks" via "$HC" reason_has $h item-dir.sh
+done
+fresh_items_repo; approve_item feat-a; on_branch item/feat-a
+check "ITEM gate: control, the template hooks folder allows the approved item" allowed "$IR" "$SRC"
+NH
+check "ITEM gate: a missing helper with items/ present denies code edits" with_h "$HC" denied "$IR" "$SRC"
+check "ITEM gate: a missing helper with items/ present denies docs/plan too" with_h "$HC" denied "$IR" "$PL/intent.md"
+: > "$HC/item-dir.sh"
+check "ITEM gate: a helper that defines no item_resolve denies code edits" with_h "$HC" denied "$IR" "$SRC"
+NH; rmdir "$PL/items" 2>/dev/null || rm -rf "$PL/items"; printf 'plan\n' > "$PL/plan.md"; printf '20/12/2026\n%s\n' "$(git hash-object -- "$PL/plan.md")" > "$PL/APPROVED"
+check "ITEM gate: a missing helper without items/ leaves the legacy gate working" with_h "$HC" allowed "$IR" "$SRC"
+rm -rf "$HC"
+
+ID="$H/item-dir.sh"
+idrun() { out=$(CLAUDE_PROJECT_DIR="$IR" bash "$ID" 2>/dev/null); echo "$out|$?"; }
+fresh_plan; on_branch main
+check "ITEM item-dir.sh: with no items/ it prints legacy and exits 0" test "$(idrun)" = 'legacy|0'
+mkdir -p "$PL/items/x"; on_branch item/x
+check "ITEM item-dir.sh: on item/x with a folder it prints item x and exits 0" test "$(idrun)" = 'item x|0'
+on_branch main
+check "ITEM item-dir.sh: off an item branch it prints nothing on stdout and exits 1" test "$(idrun)" = '|1'
+check "ITEM item-dir.sh: off an item branch it says not an item branch on stderr" sh -c "CLAUDE_PROJECT_DIR='$IR' bash '$ID' 2>&1 >/dev/null | grep -qx 'not an item branch'"
+
+for f in item-dir.sh plan-gate.sh progress-check.sh review-check.sh; do
+  check "ITEM twins: .claude/hooks/$f is identical to the template copy" cmp -s "$ROOT/.claude/hooks/$f" "$H/$f"
+done
+check "ITEM twins: the template ships item-dir.sh with the other hooks" test -f "$H/item-dir.sh"
+
+RANDOM=${PROP_SEED:-20261221}; echo "property seed: ${PROP_SEED:-20261221} (PROP_SEED=<n> replays it)"
+id_ok_c() { (LC_ALL=C; item_id_ok "$1"); }
+prop2_cases=150; prop2_bad=0; prop2_first=""
+for i in $(seq "$prop2_cases"); do
+  len=$((RANDOM % 6 + 1)); id=""
+  for _ in $(seq "$len"); do id+="${item_alpha:$((RANDOM % ${#item_alpha})):1}"; done
+  fresh_plan; mkdir -p "$PL/items/$id" 2>/dev/null; on_branch "item/$id"
+  got=$(idrun)
+  if id_ok_c "$id" && git check-ref-format "refs/heads/item/$id" && [ -d "$PL/items/$id" ]; then want="item $id|0"; else want='|1'; fi
+  [ "$got" = "$want" ] || { prop2_bad=$((prop2_bad+1)); prop2_first=${prop2_first:-"id=[$id] want=[$want] got=[$got]"}; }
+done
+echo "ITEM resolver property: $prop2_cases cases, $prop2_bad wrong ${prop2_first}"
+check "ITEM resolver property: item-dir.sh resolves item/<id> exactly when the id matches the rule and its folder exists ($prop2_cases cases)" test "$prop2_bad" -eq 0
 rm -rf "$IR" "$NOGIT" "$WITHGIT"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

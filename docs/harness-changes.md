@@ -168,3 +168,6 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 22/12 | S16 | S16-T5 | tests/capabilities_test.sh | changed | Adds checks for the `optional` field on a setup question: accepted on a dir question, refused elsewhere or when not true or false. Stricter only. | AC-40 |
 | 22/12 | S16 | S16-T5 | tests/cap_setup_test.sh | changed | Adds checks for skipping an optional question, for the rag answers reaching its installer and for the active-security notes. No check removed or weakened. | AC-40 |
 | 22/12 | S16 | S16-T5 | tests/rag_install_test.sh | changed | Adds checks that relative paths are resolved from the caller's folder and that a source repo path with shell characters is written to .env as data. No check removed or weakened. | AC-40 |
+| 22/12 | P1 | P1-T5 | tests/hooks_test.sh | added | Item-mode Stop hook, resolver, helper-missing, sidecar, twin and resolver property tests, written before the hook patches; no existing check changed, removed or weakened. | AC-21 |
+| 22/12 | P1 | P1-T5 | tests/template_test.sh | changed | The settings ask-array pin now also lists Edit(/docs/plan/items/*/APPROVED); the pin still fails if any other rule is added or removed. | AC-21 |
+| 22/12 | P1 | P1-T5 | template/.claude/hooks/item-dir.sh | added | The one resolver the gate and both Stop hooks source, so the branch, id and symlink rules live in one place. | AC-21 |
