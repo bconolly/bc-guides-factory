@@ -373,6 +373,12 @@ Card answers. The chosen rows are planned in slice S15.
 | FIX-8-sec-3 | FIX-8 | extract ports_local_only into a shared test helper when S18-T3 needs it (tests/rag_install_test.sh) | security-reviewer | open |
 | FIX-8-sec-4 | FIX-8 | ports_local_only reads text, so ports added by include, extends or an override file would be missed (tests/rag_install_test.sh) | security-reviewer | open |
 | FIX-8-sec-5 | FIX-8 | rag's database password is fixed and the ollama image is not pinned (capabilities/rag/docker-compose.yml) | security-reviewer | open |
-| S21-T1-sec-1 | S21-T1 | ARMATURE_SKIP_FSM changes how suites are assigned, so it must be the same in every shard job or a suite could land in no shard (.github/workflows/test.yml) | security-reviewer | open |
-| S21-T1-sec-2 | S21-T1 | test that the workflow names exactly shards 1 to n with one n, because run-all.sh cannot see a shard that never started (tests/ci_test.sh) | security-reviewer | open |
+| S21-T1-sec-1 | S21-T1 | ARMATURE_SKIP_FSM changes how suites are assigned, so it must be the same in every shard job or a suite could land in no shard (.github/workflows/test.yml) | security-reviewer | fixed in S21-T2 |
+| S21-T1-sec-2 | S21-T1 | test that the workflow names exactly shards 1 to n with one n, because run-all.sh cannot see a shard that never started (tests/ci_test.sh) | security-reviewer | fixed in S21-T2 |
 | S21-T1-sec-3 | S21-T1 | parts_shape refuses only a top-level export inside an install part; a helper function defined in part 1 and used in part 2 would not be caught (tests/ci_test.sh) | security-reviewer | open |
+| S21-T2-code-1 | S21-T2 | the bash and fsm jobs, now the only direct CI runs of the guard and fsm suites, are checked with a blocklist that an escaped if: key, a job-level env: or an overwriting step gets past; pin both jobs line by line like suites_ok (tests/ci_test.sh:490) | code-reviewer | open |
+| S21-T2-code-2 | S21-T2 | the ci suite is slower than its weight of 26, which also slows root_upgrade; update both weights from the first pull request run (tests/run-all.sh:28) | code-reviewer | open |
+| S21-T2-code-3 | S21-T2 | ra_no_repeats copies ra_no_fsm with one more excluded name; use one helper that takes the names (tests/ci_test.sh:691) | code-reviewer | open |
+| S21-T2-code-4 | S21-T2 | the guide says the bash job is pinned to ubuntu-24.04 because of srt, but the suites job now runs srt (capabilities/benchmark/RUN-GUIDE.md:11) | code-reviewer | open |
+| S21-T2-sec-2 | S21-T2 | same gap as S21-T2-code-1: unskippable is a blocklist, so exact pinning of the bash and fsm jobs would close it (tests/ci_test.sh:490) | security-reviewer | open |
+| S21-T2-sec-3 | S21-T2 | no status check is required for merging; if the owner adds one, suites (1) to suites (4) must be listed as well as bash (repository settings) | security-reviewer | open |
