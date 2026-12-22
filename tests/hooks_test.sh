@@ -606,6 +606,19 @@ check "observations: ends with the candidates-only line and exits 0" bash -c "$(
 check "observations: an empty record prints NO DONE ROWS TO OBSERVE and exits 0" test "$(obr "$Q/s3/progress.md" "$Q/s3/progress.md")" = 'NO DONE ROWS TO OBSERVE|0'
 check "observations: a missing file and a bad slice id exit 2" sh -c "bash '$OB' '$Q/none.md' >/dev/null 2>&1; a=\$?; bash '$OB' --slice 'a b' '$Q/s1/progress.md' >/dev/null 2>&1; b=\$?; [ \$a -eq 2 ] && [ \$b -eq 2 ]"
 check "observations: executable plain bash with no eval, network or file writes" sh -c "[ -x '$OB' ] && head -1 '$OB' | grep -q bash && ! grep -qE '(^|[ ;(])eval[ ;(]|curl|wget|>>|tee ' '$OB'"
+mkprog "$Q/nm/progress.md" "$(cat "$Q/s1/progress.md")"
+printf '## Slices and tasks\n\n| Task id | Name | Slice | AC ids | Files |\n|---|---|---|---|---|\n| T1 | Parser | S1 | AC-1 | a |\n| T2 | Guard | S1 | AC-2 | a |\n| T3 | Loop | S2 | AC-3 | a |\n| T4 | Two words | S3 | AC-4 | a |\n' > "$Q/nm/plan.md"
+check "finding-stats reads the Slice column by header when the plan has a Name column" test "$(fsr "$Q/nm/progress.md")" = "$(fsr "$Q/s1/progress.md")"
+check "observations reads the Slice column by header when the plan has a Name column" test "$(obr "$Q/nm/progress.md" "$Q/nm/progress.md")" = "$(obr "$Q/s1/progress.md" "$Q/s1/progress.md")"
+slice_column_position_is_irrelevant() {
+  local k extra=""
+  for k in 0 1 2 3 4 5; do
+    { echo '## Slices and tasks'; echo; awk -v e="$extra" '/^\|/ { sub(/^\|[^|]*\|/, "&" e) } /^\|/' "$Q/s1/plan.md"; } > "$Q/nm/plan.md"
+    [ "$(fsr "$Q/nm/progress.md")" = "$(fsr "$Q/s1/progress.md")" ] && [ "$(obr "$Q/nm/progress.md" "$Q/nm/progress.md")" = "$(obr "$Q/s1/progress.md" "$Q/s1/progress.md")" ] || { echo "differs with $k extra columns"; return 1; }
+    extra="$extra Extra |"
+  done
+}
+check "finding-stats and observations give the same result wherever the Slice column sits" slice_column_position_is_irrelevant
 rm -rf "$Q"
 
 CD="$ROOT/template/.claude/skills/build-slice/check-deferred.sh"

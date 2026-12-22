@@ -22,10 +22,12 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+from_caller() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s' "$CALLER_PWD/$1" ;; esac; }
+project="$(from_caller "$project")"
 [ -d "$project" ] || die "Project folder not found: $project"
-case "$project" in /*) ;; *) project="$CALLER_PWD/$project" ;; esac
 project="$(cd "$project" && pwd)"
 [ "$project" != "$ROOT" ] || die "Run this for your project, not inside the capability folder. Use --project DIR."
+[ -z "$src" ] || src="$(from_caller "$src")"
 
 registered() { (cd "$project" && claude mcp get plugin:armature-rag:snippets >/dev/null 2>&1); }
 
@@ -36,9 +38,9 @@ do_install() {
   if [ -n "$src" ]; then
     [ -d "$src/.git" ] || die "--source-repo must be a git repo: $src"
     src="$(cd "$src" && pwd)"
-    if grep -q '^RAG_SOURCE_REPO=' "$ROOT/.env"; then
-      tmp="$(mktemp)"; sed "s#^RAG_SOURCE_REPO=.*#RAG_SOURCE_REPO=$src#" "$ROOT/.env" > "$tmp"; cat "$tmp" > "$ROOT/.env"; rm -f "$tmp"
-    else printf 'RAG_SOURCE_REPO=%s\n' "$src" >> "$ROOT/.env"; fi
+    tmp="$(mktemp)"
+    { grep -v '^RAG_SOURCE_REPO=' "$ROOT/.env" || true; printf 'RAG_SOURCE_REPO=%q\n' "$src"; } > "$tmp"
+    cat "$tmp" > "$ROOT/.env"; rm -f "$tmp"
     say "Set RAG_SOURCE_REPO=$src in .env"
   fi
   if [ "$nostart" = 0 ]; then

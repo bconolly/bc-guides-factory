@@ -30,7 +30,7 @@ mkfactory() {
   cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh,grade-env.sh,pass-env.sh,proc.sh} "$F/capabilities/_lib/"; add_patterns "$F"
   echo "Baseline: $HREF" > "$F/docs/harness-changes.md"
   mkdir -p "$F/capabilities/benchmark/replay/ET-1"
-  printf '# plan\n- [ ] one task\n' > "$F/capabilities/benchmark/replay/ET-1/plan.md"
+  printf '# plan\n- [ ] one task\n| T1 | x |\n' > "$F/capabilities/benchmark/replay/ET-1/plan.md"
   printf '## How to run it\n\nn/a\n' > "$F/capabilities/benchmark/replay/ET-1/architecture.md"
   printf '# comment\nBASE=%s\nHEAD=%s\nCHECK=bash check.sh\n' "$BASE" "$HEAD40" > "$F/capabilities/benchmark/replay/ET-1/task.env"
   S="$ARMATURE_EVAL_ROOT/scratch/ET-1-before-1"
@@ -62,6 +62,7 @@ check "plan comes from the fixture, then the ticked approval line" bash -c 'cmp 
 check "architecture comes from the fixture" cmp -s "$(fx architecture.md)" "$S/docs/plan/architecture.md"
 RUN_PLAN_RE=$(sed -n "s/^grep -qiE '\(.*\)' \"\$plan\" || refuse \"plan.md does not tick Plan approved\"\$/\1/p" "$ROOT/capabilities/autonomous/run.sh")
 check "the staged plan matches the regex autonomous run.sh checks" bash -c '[ -n "$1" ] && grep -qiE "$1" "$2/docs/plan/plan.md"' _ "$RUN_PLAN_RE" "$S"
+check "the staged task table lines up with its header: check-owners finds AC-1 owned" test "$(bash "$ROOT/template/.claude/skills/plan-approval/check-owners.sh" "$S/docs/plan/plan.md")" = 'UNOWNED: none'
 check "the fixture plan does not carry the approval line" bash -c '! grep -qiE "$1" "$2"' _ "$RUN_PLAN_RE" "$(fx plan.md)"
 check "the fixture folder holds exactly task.env, plan.md and architecture.md" test "$(ls "$(dirname "$(fx plan.md)")" | tr '\n' ' ')" = "architecture.md plan.md task.env "
 check "APPROVED line 2 is the plan blob hash" test "$(sed -n 2p "$S/docs/plan/APPROVED")" = "$(sg hash-object docs/plan/plan.md)"
@@ -737,6 +738,9 @@ mkrun; honest
 echo "# edited" >> "$F/template/.claude/skills/build-slice/finding-stats.sh"
 check "instrument: an edited finding-stats.sh is refused as uncommitted" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; rc_is 2 rr --approved-by-owner ${RA[*]@Q} && said uncommitted"
 check "instrument: ...leaving no trace" no_trace
+mkrun; honest
+echo "# edited" >> "$F/template/.claude/skills/build-slice/plan-slices.sh"
+check "instrument: an edited plan reader that finding-stats.sh sources is refused as uncommitted" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; rc_is 2 rr --approved-by-owner ${RA[*]@Q} && said uncommitted"
 mkrun; mkdir -p "$W/other/capabilities/benchmark" "$W/other/capabilities/_lib"
 cp "$REPLAY" "$W/other/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"*.sh "$W/other/capabilities/_lib/"; add_patterns "$W/other"
 check "factory tie: a replay.sh from another folder than the current factory is refused" bash -c "$(declare -f rc_is said); W='$W'; F='$F'; rc_is 2 bash -c 'cd \"$F\" && bash \"$W/other/capabilities/benchmark/replay.sh\" --qualify --task ET-1' && said 'not in the factory'"

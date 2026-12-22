@@ -64,10 +64,13 @@ Tests: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`. CI 
 `capabilities/` holds opt-in add-ons. Each one has a manifest (`capability.json`), and one command, `capabilities/cap.sh`, lists, installs, checks and removes them:
 
 ```bash
+capabilities/cap.sh setup --project path/to/project    # guided setup from a numbered menu
 capabilities/cap.sh list --project path/to/project
 capabilities/cap.sh install rag --project path/to/project
 capabilities/cap.sh doctor --project path/to/project   # after a factory upgrade
 ```
+
+`setup` lists what can be installed, takes one or more numbers, checks what each needs, asks its questions, shows a summary and installs only after you say yes. To run it without prompts, see the flags in `capabilities/README.md`.
 
 `capabilities/active-security/` adds sandboxed active tests (cargo-fuzz, Schemathesis, Nuclei, ZAP baseline) that run only against targets the owner approves in `docs/plan/scope.toml`, with Claude Code skills in the `plugins/` marketplace. Details: `capabilities/active-security/README.md`. Tests: `bash tests/active_security_test.sh`.
 

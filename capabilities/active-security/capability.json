@@ -52,5 +52,11 @@
       "docs/plan/scope.toml"
     ]
   },
+  "setup": {
+    "notes": [
+      "docs/plan/scope.toml is your authorisation, so setup does not fill it in.",
+      "Nothing is scanned until you complete it (see docs/active-security.md)."
+    ]
+  },
   "docs": "README.md"
 }

@@ -79,11 +79,6 @@
       "Edit(/CLAUDE.md)",
       "Edit(/CLAUDE.local.md)",
       "Edit(/.mcp.json)",
-      "Edit(/.claude/hooks/**)",
-      "Edit(/.claude/agents/**)",
-      "Edit(/.claude/skills/**)",
-      "Edit(/.claude/settings.json)",
-      "Edit(/.claude/settings.local.json)",
       "Edit(/.claude/harness-base/**)",
       "Write(/.claude/harness-base/**)"
     ],
