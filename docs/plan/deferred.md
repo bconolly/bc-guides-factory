@@ -382,3 +382,4 @@ Card answers. The chosen rows are planned in slice S15.
 | S21-T2-code-4 | S21-T2 | the guide says the bash job is pinned to ubuntu-24.04 because of srt, but the suites job now runs srt (capabilities/benchmark/RUN-GUIDE.md:11) | code-reviewer | open |
 | S21-T2-sec-2 | S21-T2 | same gap as S21-T2-code-1: unskippable is a blocklist, so exact pinning of the bash and fsm jobs would close it (tests/ci_test.sh:490) | security-reviewer | open |
 | S21-T2-sec-3 | S21-T2 | no status check is required for merging; if the owner adds one, suites (1) to suites (4) must be listed as well as bash (repository settings) | security-reviewer | open |
+| S21-T3-code-1 | S21-T3 | win_refused, cs_refused, su_refused and the repeats_ok loop copy one edit-and-refuse step, and cy_refused lacks the file-changed guard; use one helper (tests/ci_test.sh:524) | code-reviewer | open |
