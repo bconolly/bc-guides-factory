@@ -62,7 +62,7 @@ Fill this in at the architecture step, before the approval gate. Use one row per
 | State machines: engine availability | Denial of service | A busy timeout, and a `rebuild` command that recreates the database from the committed export. A hostile local process holding the lock on purpose is out of scope | Test that `rebuild` restores the same state from the export | accepted by you (20/12/2026), with the rebuild command as the recovery path |
 | Parallel items: branch name to the plan gate | Tampering | Only `item/<id>` with id matching `^[A-Za-z0-9._-]+$`; `.` and `..` refused; the resolved path must stay under `docs/plan/items/` | P1-T1 property test: every hostile id is denied | open (planned); owner chose to mitigate, 20/12/2026 |
 | Parallel items: marker to the plan gate | Spoofing | The marker holds the item id on its own line and the gate requires it to equal the branch's id, so a marker copied between item folders is refused. The owner's typed yes stays the real guard | P1-T1: a marker copied to another item folder is denied | open (planned); owner chose to mitigate, 20/12/2026 |
-| Parallel items: unparsable branch to the plan gate | Elevation of privilege | When `docs/plan/items/` exists, a detached HEAD, a missing git or a branch that is not `item/<id>` allows only `docs/plan/` (fail closed), never the legacy marker | P1-T1: detached HEAD and missing git are denied | open (planned); owner chose to mitigate, 20/12/2026 |
+| Parallel items: unparsable branch to the plan gate | Elevation of privilege | When `docs/plan/items/` exists, a detached HEAD, a missing git or a branch that is neither `item/<id>` nor named in exactly one item's marker allows only `docs/plan/` (fail closed), never the legacy marker | P1-T1: detached HEAD and missing git are denied | open (planned); owner chose to mitigate, 20/12/2026 |
 | Parallel items: shared plan files to every item | Tampering, Repudiation | The root marker keeps hashing the shared files (`intent.md`, `architecture.md`, `security.md`), so a change there blocks code edits on every item until the owner re-approves | P1-T1: a shared-file edit denies code edits on all item branches | open (planned); owner chose to mitigate, 20/12/2026 |
 
 The owner went through every slice 8 row on 10/12/2026. The unhobbling rows were added on 11/12/2026 and revised the same day after the owner's answers to Q1 to Q7 (the spend ledger added); they are not yet reviewed by the owner. Four rows were then removed the same day, because the owner dropped eval tasks from their own projects before plan approval (Q4): owner's private repository to the replay scratch project, owner-supplied fixture text to this repo, owner-supplied task content to the unattended builder, and the secret pattern shared by the installers and the fixture check. Each covered something that is no longer built (`--source-repo`, `fixture-check.sh`, the secret scan, `secret-re.txt`); eval tasks now come only from this repo's own history, which is already in the repo, and the installers keep their existing inline secret pattern unchanged. "open (planned)" means the mitigation and its test are agreed but not built yet. Each one becomes mitigated only when its named test passes.
@@ -206,3 +206,16 @@ Answers, confirmed by the owner on 22/12/2026:
 Standards: OWASP A01 (run keys limited to three models and their caps), A02 (keys in the system keychain), A05 (local-only port, admin page off), A08 (digest pin and signature check), A09 (spend recorded, no secrets in logs). NIST SSDF PW.4 (checked third-party components) and PS.2 (verify release integrity).
 
 New third-party components: the LiteLLM and Postgres container images, and `cosign` on the owner's computer. macOS `security` is built in. Linux `secret-tool` is a system package. Exact versions are chosen in S17-T1, which also does the dependency check required by `CLAUDE.md`. `capabilities/gateway/images.json` is the record of both images.
+
+# Second feature (P1 rest and P2) security
+
+No sign-in, roles or dependencies added. Same standards as the parallel items rows (A01, A03).
+
+| Boundary | Threat | Mitigation | Proof | Status |
+|---|---|---|---|---|
+| Branch name on marker line 4, to the gate | Spoofing | Exact string match, never evaluated. The marker must also pass the id and plan-hash checks. Exactly one match | P1-T6 property test | open (planned) |
+| Merged branch name used again | Elevation of privilege | Closing moves the marker to `archive/`, which the gate never reads | P2-T3 | open (planned) |
+| Feature design to the shared files | Tampering | The owner approves the shared-file diff, and the root marker holds its hash | P2-T1, P2-T2 | open (planned) |
+| Open findings at close | Repudiation | `close-check.sh` fails while any row is `open` or `planned` | P2-T1 | open (planned) |
+
+Limit: approval is still a prose rule. A Bash command can write a marker, as today.
