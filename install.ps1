@@ -984,9 +984,14 @@ elseif ((-not $Reconfigure) -and (Test-BaseOk)) { Write-Base $true }
 # Mirrors template/.github/scripts/check-commit-size.sh: lock files, the vendored security-audit skill and
 # binary files count as 0 lines. Anything else counts its lines (a new file is all additions).
 $limit = 400
-$secretRe = '-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}'
-# The first of the files that looks like it holds a secret, or ''.
+$secretRe = ''
+try {
+  $secretLines = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'scripts/secret-patterns.txt') -ErrorAction Stop | Where-Object { $_ -and -not $_.StartsWith('#') })
+  if ($secretLines.Count -gt 0) { $secretRe = $secretLines -join '|'; [void][regex]::new($secretRe) }
+} catch { $secretRe = '' }
+# The first of the files that looks like it holds a secret, or ''. The patterns are scripts/secret-patterns.txt, shared with the engine and install.sh; if it cannot be read nothing is committed.
 function Find-Secret($list) {
+  if (-not $secretRe) { return '' }
   foreach ($p in $list) { if (-not (Test-Path -LiteralPath (Join-Path $Target $p))) { continue }; if (Select-String -LiteralPath (Join-Path $Target $p) -Pattern $secretRe -CaseSensitive -Quiet) { return $p } }
   ''
 }
@@ -994,7 +999,7 @@ function Find-Secret($list) {
 function Test-Upgraded([string]$p) { ($Upgrade -and $p.StartsWith("$baseRel/", $ord)) -or $upg.Contains($p) }
 $msgHead = 'Add BC Guides harness'; $noun = 'new'
 if ($Upgrade) { $msgHead = 'Upgrade BC Guides harness'; $noun = 'changed' }
-$lockRe = '(^|/)(Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json|bun\.lock|bun\.lockb)$'
+$lockRe = '(^|/)(Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json|bun\.lock|bun\.lockb|fsm-history\.jsonl)$'
 function Test-InHead([string]$p) { Invoke-Git @('cat-file', '-e', "HEAD:./$p") | Out-Null; $script:gitExit -eq 0 }
 function Get-Weight([string]$p) {
   # CI excludes the skill by its path from the repo top, so only when the target is the repo root.
@@ -1039,6 +1044,7 @@ if ($inGit) {
   }
   $hit = Find-Secret $files
   if ($files.Count -eq 0) { }
+  elseif (-not $secretRe) { $commitMsg = 'Did not commit: the secret patterns (scripts/secret-patterns.txt) cannot be read, so the files could not be checked. Check them, then commit by hand.' }
   elseif ($hit) { $commitMsg = "Did not commit: $hit looks like it holds a secret. Check it, then commit by hand." }
   else {
     Invoke-Git @('diff', '--cached', '--quiet') | Out-Null

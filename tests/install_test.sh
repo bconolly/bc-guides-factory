@@ -7,6 +7,7 @@ pass=0; fail=0
 . "$ROOT/tests/_seed.sh" || exit 1
 check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 new() { local d; d=$(mktemp -d) && [ -d "$d" ] || { echo "mktemp failed" >&2; kill -TERM $$; return 1; }; printf '%s\n' "$d"; }
+copy_secrets() { mkdir -p "$1/scripts" && cp "$ROOT/scripts/secret-patterns.txt" "$1/scripts/"; }
 fw=$(new); printf '#!/bin/sh\nexit 1\n' > "$fw/mktemp"; chmod +x "$fw/mktemp"
 out=$(PATH="$fw:$PATH" bash -c "$(grep '^new()' "$0"); d=\$(new); echo next-ran" 2>/dev/null); rc=$?
 check "new: a failing mktemp stops the whole run before the next command" "[ $rc -ne 0 ] && ! printf '%s' \"\$out\" | grep -q next-ran"
@@ -190,7 +191,7 @@ check "the agents and .github come before skills a to p, which come before the o
 check "hooks and settings come after the skills and before the rest" "[ \$(cidx $d $BASE last '$SKB') -lt \$(cidx $d $BASE first '^(\\.claude/hooks/|\\.claude/settings\\.json)') ] && [ \$(cidx $d $BASE last '^(\\.claude/hooks/|\\.claude/settings\\.json)') -lt \$(cidx $d $BASE first '^(CLAUDE\\.md|docs/|rust-toolchain\\.toml)') ]"
 
 # Skill folders at the group boundary: p, a capitalised folder (Pz), q and a loose file under .claude/skills
-G3=$(new); cp "$ROOT/install.sh" "$G3/"; cp -R "$ROOT/template" "$G3/template"
+G3=$(new); cp "$ROOT/install.sh" "$G3/"; copy_secrets "$G3"; cp -R "$ROOT/template" "$G3/template"
 for f in Pz/SKILL.md q/SKILL.md p/SKILL.md Zloose.md; do mkdir -p "$(dirname "$G3/template/.claude/skills/$f")"; echo "x" > "$G3/template/.claude/skills/$f"; done
 echo x > "$G3/template/docs/two words.md"; echo x > "$G3/template/docs/star*.md"
 d=$(repo); B3=$(git -C "$d" rev-parse HEAD); printf "${ANS}\n" | bash "$G3/install.sh" "$d" >/dev/null 2>&1
@@ -201,13 +202,13 @@ check "skills q is in the other skills" "[ \$(cidx $d $B3 first '^\\.claude/skil
 check "a capitalised file directly under .claude/skills is in the other skills" "[ \$(cidx $d $B3 first '^\\.claude/skills/Zloose\\.md') -gt 0 ] && [ \$(cidx $d $B3 first '^\\.claude/skills/Zloose\\.md') -gt \$(cidx $d $B3 last '$SKA') ]"
 
 # A template file name with a line break is never committed (it cannot be listed safely), and never drags a user file in
-G4=$(new); cp "$ROOT/install.sh" "$G4/"; cp -R "$ROOT/template" "$G4/template"
+G4=$(new); cp "$ROOT/install.sh" "$G4/"; copy_secrets "$G4"; cp -R "$ROOT/template" "$G4/template"
 echo x > "$G4/template/docs/a"$'\n'"notes.txt"
 d=$(repo); echo mine > "$d/notes.txt"; out=$(printf "${ANS}\n" | bash "$G4/install.sh" "$d" 2>&1)
 check "a template file name with a line break is skipped, the user's notes.txt is not committed" "! git -C $d ls-files | grep -qx 'notes.txt' && git -C $d status --porcelain | grep -q '^?? notes.txt' && printf '%s' \"\$out\" | grep -q 'line break'"
 
 # The template grows (BC, 24/11/2026): the installer adds commits instead of breaking the CI size check
-G2=$(new); cp "$ROOT/install.sh" "$G2/"; cp -R "$ROOT/template" "$G2/template"
+G2=$(new); cp "$ROOT/install.sh" "$G2/"; copy_secrets "$G2"; cp -R "$ROOT/template" "$G2/template"
 for i in $(seq 1 300); do echo "line $i"; done > "$G2/template/.claude/skills/steward/big-a.md"
 for i in $(seq 1 350); do echo "line $i"; done > "$G2/template/docs/big-b.md"
 for i in $(seq 1 900); do echo "line $i"; done > "$G2/template/.claude/skills/security-audit/big-c.md"
@@ -239,6 +240,31 @@ check "staged changes: no commit, staged file untouched" "[ \"\$(git -C $d rev-l
 d=$(repo)
 printf 'A\nuses ghp_abcdefghijklmnopqrstuvwxyz0123456789AB\n\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 check "an answer that looks like a token stops the commit" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+
+for variant in missing empty comments-only invalid directory; do
+  G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; mkdir -p "$G/scripts"
+  case $variant in
+    empty) : > "$G/scripts/secret-patterns.txt" ;;
+    comments-only) printf '# nothing here\n\n' > "$G/scripts/secret-patterns.txt" ;;
+    invalid) printf 'ok(\n' > "$G/scripts/secret-patterns.txt" ;;
+    directory) mkdir "$G/scripts/secret-patterns.txt" ;;
+  esac
+  d=$(repo); out=$(printf "${ANS}\n" | bash "$G/install.sh" "$d" 2>&1)
+  check "a $variant secret-pattern file stops the commit and says why" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ] && [ -z \"\$(git -C $d diff --cached --name-only)\" ] && printf '%s' \"\$out\" | grep -q 'secret patterns (scripts/secret-patterns.txt) cannot be read'"
+done
+
+crlf_installer() { G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; mkdir -p "$G/scripts"; sed 's/$/\r/' "$ROOT/scripts/secret-patterns.txt" > "$G/scripts/secret-patterns.txt"; printf '\r\n' >> "$G/scripts/secret-patterns.txt"; }
+crlf_installer; d=$(repo); out=$(printf 'A\nuses ghp_abcdefghijklmnopqrstuvwxyz0123456789AB\n\n\n\n\n\n' | bash "$G/install.sh" --commit "$d" 2>&1)
+check "a CRLF secret-pattern file still stops a commit that holds a token" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ] && printf '%s' \"\$out\" | grep -q 'looks like it holds a secret'"
+d=$(repo); printf "${ANS}" | bash "$G/install.sh" --commit "$d" >/dev/null 2>&1
+check "a CRLF secret-pattern file, blank line included, does not flag ordinary files" "git -C $d ls-files | grep -q '^.claude/settings.json$'"
+join_patterns() { local SECRET_FILE="$1" secret_re="" re_rc; eval "$(grep -E '^  (secret_re=|if \[ -n "\$secret_re" \]; then re_rc=)' "$ROOT/install.sh")"; printf '%s' "$secret_re"; }
+CSEED=${INSTALL_SEED:-$RANDOM}; RANDOM=$CSEED; cbad=0; cf=$(new)/p; want=$(join_patterns "$ROOT/scripts/secret-patterns.txt")
+for ((i=0; i<100; i++)); do
+  : > "$cf"; while IFS= read -r l; do eol=$'\n'; ((RANDOM%2)) && eol=$'\r\n'; printf '%s%s' "$l" "$eol" >> "$cf"; ((RANDOM%5)) || printf '%s' "$eol" >> "$cf"; done < "$ROOT/scripts/secret-patterns.txt"
+  [ "$(join_patterns "$cf")" = "$want" ] || cbad=$((cbad+1))
+done
+check "property (seed $CSEED, 100 cases): any mix of LF and CRLF lines gives the same expression as the LF file" "[ -n \"\$want\" ] && [ $cbad -eq 0 ]"
 
 d=$(repo); echo ".claude/" > "$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" commit -qm ignore
 printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
@@ -429,7 +455,7 @@ check "merge: CRLF: every owner line is still there, in order" "subseq $d/claude
 check "merge: a CRLF CLAUDE.md stays CRLF, with the line restored" "grep -q '^$PROPLINE' $d/CLAUDE.md && [ \"\$(grep -vc \$'\\r\$' $d/CLAUDE.md)\" = 0 ]"
 d=$(new); base_install "$d"
 long=$(printf 'x%.0s' $(seq 1 150))
-d2=$(new); cp -R "$ROOT/template" "$d2/template"; cp "$ROOT/install.sh" "$d2/"; sed -i "s/^- Never add a dependency.*/&\n- $long/" "$d2/template/CLAUDE.md"
+d2=$(new); cp -R "$ROOT/template" "$d2/template"; cp "$ROOT/install.sh" "$d2/"; copy_secrets "$d2"; sed -i "s/^- Never add a dependency.*/&\n- $long/" "$d2/template/CLAUDE.md"
 cp "$d/CLAUDE.md" "$d/claude.orig"; out=$(env -u CLAUDECODE bash "$d2/install.sh" --upgrade "$d" </dev/null 2>&1)
 check "merge: a long added line is added and every owner line is still there, in order" "grep -q '^- x\{150\}\$' $d/CLAUDE.md && subseq $d/claude.orig $d/CLAUDE.md"
 check "merge: a long added line is cut at 100 characters in the output" "printf '%s' \"\$out\" | awk '/^  added to CLAUDE.md: - xxx/ { f = (length(\$0) < 140) } END { exit !f }'"
@@ -482,7 +508,7 @@ check "git: emptied old files: the files match the template again" "git -C $d di
 check "git: emptied old files: the owner's edited CODEOWNERS is kept byte for byte" "cmp -s $mine/CODEOWNERS $d/.github/CODEOWNERS"
 
 # A small edit to a big tracked file counts as its changed lines, not its length
-G3=$(new); cp "$ROOT/install.sh" "$G3/"; cp -R "$ROOT/template" "$G3/template"
+G3=$(new); cp "$ROOT/install.sh" "$G3/"; copy_secrets "$G3"; cp -R "$ROOT/template" "$G3/template"
 for i in $(seq 1 300); do echo "line $i"; done > "$G3/template/.claude/skills/steward/big-a.md"
 for i in $(seq 1 300); do echo "line $i"; done > "$G3/template/.claude/skills/ux/big-b.md"
 d=$(old_repo); cp "$G3/template/.claude/skills/steward/big-a.md" "$G3/template/.claude/skills/ux/big-b.md" "$d/.claude/skills/steward/" ; mv "$d/.claude/skills/steward/big-b.md" "$d/.claude/skills/ux/big-b.md"
@@ -615,7 +641,7 @@ out=$(up "$d"); rc=$?
 check "no base: CLAUDE.md is untouched, the template is saved as CLAUDE.harness.md and the user is told how to compare" "[ $rc -eq 0 ] && cmp -s $d/claude.keep $d/CLAUDE.md && cmp -s $ROOT/template/CLAUDE.md $d/CLAUDE.harness.md && printf '%s' \"\$out\" | grep -qF 'CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md).'"
 out=$(up "$d")
 check "no base: the second run does not put back a line the base already knew about" "! grep -q '^$PROPLINE' $d/CLAUDE.md && printf '%s' \"\$out\" | grep -q 'Already up to date' && ! printf '%s' \"\$out\" | grep -q 'no recorded base'"
-G4=$(new); cp "$ROOT/install.sh" "$G4/"; cp -R "$ROOT/template" "$G4/template"; sed -i 's/^- Never add a dependency.*/&\n- a rule from a newer template/' "$G4/template/CLAUDE.md"
+G4=$(new); cp "$ROOT/install.sh" "$G4/"; copy_secrets "$G4"; cp -R "$ROOT/template" "$G4/template"; sed -i 's/^- Never add a dependency.*/&\n- a rule from a newer template/' "$G4/template/CLAUDE.md"
 out=$(env -u CLAUDECODE bash "$G4/install.sh" --upgrade "$d" </dev/null 2>&1)
 check "no base: once the base exists, a later upgrade merges what is new in the template" "grep -q '^- a rule from a newer template\$' $d/CLAUDE.md && grep -q '^- a rule from a newer template\$' $d/$BASEDIR/CLAUDE.md"
 d=$(new); old_install "$d"; echo "my own" > "$d/CLAUDE.harness.md"; out=$(up "$d")
@@ -737,7 +763,7 @@ check "a merge that would lose an owner line is refused: exit 1, CLAUDE.md as it
 # --- a line the template reworded ---
 OLDC='- Commits of 400 lines or fewer. Methods under 100 lines.'; NEWC='- Commits of 300 lines or fewer. Methods under 80 lines.'
 # tmpl <sed expr>: a copy of the installer with a changed template, in $G
-tmpl() { G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; sed -i "$1" "$G/template/CLAUDE.md"; }
+tmpl() { G=$(new); cp "$ROOT/install.sh" "$G/"; copy_secrets "$G"; cp -R "$ROOT/template" "$G/template"; sed -i "$1" "$G/template/CLAUDE.md"; }
 upg() { env -u CLAUDECODE bash "$G/install.sh" --upgrade "$1" </dev/null 2>&1; }
 lineno() { grep -nxF -- "$2" "$1" | head -1 | cut -d: -f1; }
 tmpl "s|^$OLDC\$|$NEWC|"
@@ -813,7 +839,7 @@ check "unchanged template: three upgrades in a row make no backup folder and the
 age "$d" .claude/agents/reader.md "old reader"; echo "my reader" > "$d/.claude/agents/reader.md"; o4=$(up "$d")
 check "unchanged template: once the template does move, the edited file is kept and the incoming copy is saved" "printf '%s' \"\$o4\" | grep -q 'kept .claude/agents/reader.md' && [ -f $(backup_of "$d")/incoming/.claude/agents/reader.md ] && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'my edit' ]"
 # A plain re-run in a set-up project records the template files it adds, so a later --upgrade replaces them
-G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; echo "extra v1" > "$G/template/.claude/agents/extra.md"
+G=$(new); cp "$ROOT/install.sh" "$G/"; copy_secrets "$G"; cp -R "$ROOT/template" "$G/template"; echo "extra v1" > "$G/template/.claude/agents/extra.md"
 d=$(new); base_install "$d"; cp "$d/$BASEDIR/CLAUDE.md" "$d/base.keep"; echo "my agent" > "$d/.claude/agents/mine.md"; echo "my edit" > "$d/.claude/agents/developer.md"
 sed -i 's/^- Never add a dependency.*/&\n- a rule from a newer template/' "$G/template/CLAUDE.md"
 bash "$G/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
@@ -876,7 +902,7 @@ check "deny: a raw control character (invalid JSON, so the awk fallback) is not 
 nj=$(new); for f in /usr/bin/* /bin/*; do case "${f##*/}" in jq) ;; *) ln -sf "$f" "$nj/${f##*/}" ;; esac; done
 d=$(new); base_install "$d"; age "$d" .claude/settings.json "$DENYJSON"; out=$(env -u CLAUDECODE PATH="$nj" /usr/bin/bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1)
 check "deny: without jq the awk fallback still names the extra rule" "printf '%s' \"\$out\" | grep -qF 'Bash(rm -rf *)' && ! printf '%s' \"\$out\" | grep -qF 'Read(.env)\\\"'"
-G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; sed -i "s/^- Never add a dependency.*/&\n- bell and escape $ESC[31m here/" "$G/template/CLAUDE.md"
+G=$(new); cp "$ROOT/install.sh" "$G/"; copy_secrets "$G"; cp -R "$ROOT/template" "$G/template"; sed -i "s/^- Never add a dependency.*/&\n- bell and escape $ESC[31m here/" "$G/template/CLAUDE.md"
 d=$(new); base_install "$d"; out=$(upg "$d")
 check "CLAUDE.md lines in the added list are printed without control characters" "printf '%s' \"\$out\" | grep -q 'added to CLAUDE.md: - bell and escape' && ! printf '%s' \"\$out\" | grep -q \"$ESC\""
 # CLAUDE.harness.md is kept out of git next to .harness-backup/

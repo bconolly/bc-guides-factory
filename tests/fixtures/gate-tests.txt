@@ -47,6 +47,12 @@ harness_guard_test.sh	run-all.sh runs the guard
 ci_test.sh	test.yml runs the harness guard directly
 autonomous_settings_test.sh	every template Bash deny is in the unattended deny list
 autonomous_settings_test.sh	property: for 60 random subsets of the template Bash denies, a list holding them has none missing and a list short of one reports it
+harness_guard_test.sh	the real tables keep every owner-only event of their first version, or have a reasoned row
+harness_guard_test.sh	property: dropping or opening an owner-only event fails, adding one or tightening passes, over 100 seeded tables
+hooks_test.sh	engine plan gate: a failed verify (edited export) closes code edits
+hooks_test.sh	engine plan gate: no python3 closes code edits
+hooks_test.sh	engine plan gate: a missing plan-approval item closes code edits
+hooks_test.sh	property: a code edit is allowed exactly when marker, engine state approved and current plan hash are equal and present ($egate_cases cases, exhaustive)
 pr_check_test.sh	a clean change passes all three checks
 pr_check_test.sh	a docs-only change passes
 pr_check_test.sh	a deleted test fails tests-unchanged

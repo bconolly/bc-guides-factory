@@ -6,6 +6,7 @@ $script:pass = 0; $script:fail = 0
 function Check($name, [bool]$ok) { if ($ok) { $script:pass++; "ok   $name" } else { $script:fail++; "FAIL $name" } }
 function SeedRng([int]$default) { $s = if ($env:PROP_SEED) { [int]$env:PROP_SEED } else { $default }; Write-Host "property seed: $s (PROP_SEED=$s replays it)"; New-Object System.Random $s }
 function Skip($what) { "skip $what"; if (-not $OnWin) { $script:fail++; "FAIL skipped off Windows, where nothing may be skipped: $what" } }
+function CopySecrets($d) { New-Item -ItemType Directory (Join-Path $d 'scripts') -Force | Out-Null; Copy-Item (Join-Path $Root 'scripts/secret-patterns.txt') (Join-Path $d 'scripts') }
 function NewDir { $d = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid()); New-Item -ItemType Directory $d | Out-Null; $d }
 function Install($d, $extra = @{}) {
   $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' }
@@ -182,7 +183,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'says what it committed' ($out -cmatch 'Committed \d')
 
   # The template grows (BC, 24/11/2026): the installer adds commits instead of breaking the CI size check
-  $g2 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g2; Copy-Item (Join-Path $Root 'template') (Join-Path $g2 'template') -Recurse
+  $g2 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g2; CopySecrets $g2; Copy-Item (Join-Path $Root 'template') (Join-Path $g2 'template') -Recurse
   1..300 | ForEach-Object { "line $_" } | Set-Content "$g2/template/.claude/skills/steward/big-a.md"
   1..350 | ForEach-Object { "line $_" } | Set-Content "$g2/template/docs/big-b.md"
   1..900 | ForEach-Object { "line $_" } | Set-Content "$g2/template/.claude/skills/security-audit/big-c.md"
@@ -202,7 +203,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'a grown template: more than five commits, numbered part N of M' (($n -gt 5) -and ("$(G $d @('log', '--format=%s', '-1'))" -match "part $n of $n\)"))
   Check 'a grown template: every file is committed, nothing left over' (("$(G $d @('status', '--porcelain'))".Trim() -eq '') -and ($out -cmatch 'Committed \d'))
   # Skill folders at the group boundary: p, a capitalised folder (Pz), q and a capitalised file directly under .claude/skills (same groups as install.sh)
-  $g3 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g3; Copy-Item (Join-Path $Root 'template') (Join-Path $g3 'template') -Recurse
+  $g3 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g3; CopySecrets $g3; Copy-Item (Join-Path $Root 'template') (Join-Path $g3 'template') -Recurse
   foreach ($f in 'Pz/SKILL.md', 'q/SKILL.md', 'p/SKILL.md', 'Zloose.md') { $fp = "$g3/template/.claude/skills/$f"; New-Item -ItemType Directory -Force (Split-Path $fp) | Out-Null; 'x' | Set-Content $fp }
   $d3 = NewRepo; $b3 = (Head $d3)
   $a3 = @{ Target = $d3; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = ''; CommitAnswer = '' }
@@ -230,6 +231,19 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'staged changes: no commit, staged file untouched' (((Count $d) -eq 1) -and (((Staged $d) -join "`n") -match 'staged\.txt') -and ($out -match 'staged'))
   $d = NewRepo; Install $d @{ Purpose = 'uses ghp_abcdefghijklmnopqrstuvwxyz0123456789AB'; CommitAnswer = '' }
   Check 'an answer that looks like a token stops the commit' ((Count $d) -eq 1)
+  foreach ($variant in 'missing', 'empty', 'comments-only', 'invalid', 'directory') {
+    $g = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g; Copy-Item (Join-Path $Root 'template') (Join-Path $g 'template') -Recurse; New-Item -ItemType Directory "$g/scripts" | Out-Null
+    switch ($variant) {
+      'empty' { New-Item -ItemType File "$g/scripts/secret-patterns.txt" | Out-Null }
+      'comments-only' { Set-Content "$g/scripts/secret-patterns.txt" -Value "# nothing here`n" }
+      'invalid' { Set-Content "$g/scripts/secret-patterns.txt" -Value 'ok(' }
+      'directory' { New-Item -ItemType Directory "$g/scripts/secret-patterns.txt" | Out-Null }
+    }
+    $d = NewRepo
+    $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = ''; CommitAnswer = '' }
+    $out = (& (Join-Path $g 'install.ps1') @a 6>&1 | Out-String)
+    Check "a $variant secret-pattern file stops the commit and says why" (((Count $d) -eq 1) -and (-not ((Staged $d) -join '')) -and ($out -match [regex]::Escape('secret patterns (scripts/secret-patterns.txt) cannot be read')))
+  }
   $d = NewRepo
   Set-Content "$d/.git/hooks/pre-commit" -Value "#!/bin/sh`necho refused >&2`nexit 1" -NoNewline
   if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) { & chmod +x "$d/.git/hooks/pre-commit" }
@@ -329,7 +343,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 }
 
 # A plain re-run in a set-up project records the template files it adds, so a later -Upgrade can replace them
-$g3 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g3; Copy-Item $TmplDir (Join-Path $g3 'template') -Recurse
+$g3 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g3; CopySecrets $g3; Copy-Item $TmplDir (Join-Path $g3 'template') -Recurse
 Put "$g3/template/.claude/agents/extra.md" "extra v1`n"
 $d = NewDir; Install $d @{ NoCommit = $true }; $baseKept = Sha "$d/$BaseDir/CLAUDE.md"
 Put "$d/.claude/agents/mine.md" "my agent`n"; Put "$d/.claude/agents/developer.md" "my edit`n"
@@ -590,7 +604,7 @@ function Both($d, $re) { DelLines "$d/CLAUDE.md" $re; DelLines "$d/$BaseDir/CLAU
 function Subseq($orig, $new) { $o = @($orig -split "`n"); $i = 0; foreach ($x in @($new -split "`n")) { if (($i -lt $o.Count) -and ($x -ceq $o[$i])) { $i++ } }; $i -eq $o.Count }
 function LineIdx($text, $re) { $a = @($text -split "`n"); for ($i = 0; $i -lt $a.Count; $i++) { if ($a[$i] -cmatch $re) { return $i } }; -1 }
 function Cnt($text, $re) { ([regex]::Matches($text, $re, 'Multiline')).Count }
-function TmplCopy($edit) { $g = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g; Copy-Item $TmplDir (Join-Path $g 'template') -Recurse; Put "$g/template/CLAUDE.md" (& $edit (Txt "$g/template/CLAUDE.md")); $g }
+function TmplCopy($edit) { $g = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g; CopySecrets $g; Copy-Item $TmplDir (Join-Path $g 'template') -Recurse; Put "$g/template/CLAUDE.md" (& $edit (Txt "$g/template/CLAUDE.md")); $g }
 function UpG($g, $d) { Up $d @{} $null (Join-Path $g 'install.ps1') }
 $d = NewDir; BaseInstall $d
 Both $d "^$PROP"
@@ -867,7 +881,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check "git: emptied old files: the owner's edited CODEOWNERS is kept byte for byte" ((Sha $mine) -ceq (Sha "$d/.github/CODEOWNERS"))
 
   # A small edit to a big tracked file counts as its changed lines, not its length
-  $g8 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g8; Copy-Item $TmplDir (Join-Path $g8 'template') -Recurse
+  $g8 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g8; CopySecrets $g8; Copy-Item $TmplDir (Join-Path $g8 'template') -Recurse
   $bigText = ((1..300 | ForEach-Object { "line $_" }) -join "`n") + "`n"
   Put "$g8/template/.claude/skills/steward/big-a.md" $bigText; Put "$g8/template/.claude/skills/steward/big-b.md" $bigText
   $d = OldRepo; Put "$d/.claude/skills/steward/big-a.md" ($bigText -replace 'line 5\n', "old five`n"); Put "$d/.claude/skills/steward/big-b.md" ($bigText -replace 'line 7\n', "old seven`n")
@@ -1240,6 +1254,11 @@ if (-not $OnWin) {
   }
   Check "physical path: property: the same seeded paths give the same answer in bash and PowerShell, refused or the same folder (60 seeded cases, $nref refused, $nok accepted)" (($bad -eq 0) -and ($nref -gt 5) -and ($nok -gt 5))
 }
+
+$secretNet = (Get-Content -LiteralPath (Join-Path $Root 'scripts/secret-patterns.txt') | Where-Object { $_ -and -not $_.StartsWith('#') }) -join '|'
+$verdicts = @(Get-Content -LiteralPath (Join-Path $Root 'tests/fixtures/secret-verdicts.txt') | Where-Object { $_ -cmatch '^[01]\t' })
+$disagree = @($verdicts | Where-Object { ([regex]::IsMatch($_.Substring(2), $secretNet)) -ne ($_[0] -eq '1') })
+Check "the shared secret patterns give .NET the recorded verdict for every seeded string ($($verdicts.Count) strings)" (($verdicts.Count -gt 50) -and ($disagree.Count -eq 0))
 
 "$script:pass passed, $script:fail failed"
 if ($script:fail -gt 0) { exit 1 }

@@ -34,11 +34,24 @@ TOP_KEYS = {"machine", "initial", "states", "terminal", "roles", "events"}
 EVENT_KEYS = {"from", "event", "to", "roles", "owner_only", "guards"}
 
 
+def _show(value):
+    """Name a value in a problem message. Only a short string is quoted: repr of a deeply nested or huge
+    value can itself raise or flood the output, and lint must return problems for any JSON value."""
+    if isinstance(value, str) and len(value) <= 40:
+        return repr(value)
+    return "a %s" % type(value).__name__
+
+
+def _show_keys(keys):
+    """Key names come from the file, so each goes through _show to keep a message short."""
+    return [_show(k) for k in sorted(keys)]
+
+
 def _pairs(pairs):
     seen = {}
     for key, value in pairs:
         if key in seen:
-            raise ValueError("duplicate JSON key %r" % key)
+            raise ValueError("duplicate JSON key %s" % _show(key))
         seen[key] = value
     return seen
 
@@ -72,12 +85,12 @@ def _check_event(i, ev, states, roles, problems):
     keys = set(ev)
     if keys != EVENT_KEYS:
         problems.append("%s: missing keys %s, unexpected keys %s"
-                        % (where, sorted(EVENT_KEYS - keys), sorted(keys - EVENT_KEYS)))
+                        % (where, _show_keys(EVENT_KEYS - keys), _show_keys(keys - EVENT_KEYS)))
         return False
     ok = True
     for key in ("from", "to"):
         if ev[key] not in states:
-            problems.append("%s: unknown state %r in %s" % (where, ev[key], key))
+            problems.append("%s: unknown state %s in %s" % (where, _show(ev[key]), key))
             ok = False
     if not (isinstance(ev["event"], str) and IDENT.fullmatch(ev["event"])):
         problems.append("%s: event must be a valid name" % where)
@@ -88,7 +101,7 @@ def _check_event(i, ev, states, roles, problems):
         return False
     for role in ev_roles:
         if role not in roles:
-            problems.append("%s: unknown role %r" % (where, role))
+            problems.append("%s: unknown role %s" % (where, _show(role)))
             ok = False
     if "owner" not in ev_roles:
         problems.append("%s: roles must include owner" % where)
@@ -120,7 +133,7 @@ def lint(doc):
     keys = set(doc)
     if keys != TOP_KEYS:
         return ["top level: missing keys %s, unexpected keys %s"
-                % (sorted(TOP_KEYS - keys), sorted(keys - TOP_KEYS))]
+                % (_show_keys(TOP_KEYS - keys), _show_keys(keys - TOP_KEYS))]
     if not (isinstance(doc["machine"], str) and NAME.fullmatch(doc["machine"])):
         problems.append("machine must be a valid name")
     states = _name_list(doc["states"], "states", NAME, problems)
@@ -128,9 +141,9 @@ def lint(doc):
     terminal = _name_list(doc["terminal"], "terminal", NAME, problems)
     for t in terminal:
         if t not in states:
-            problems.append("unknown state %r in terminal" % t)
-    if doc["initial"] not in states:
-        problems.append("unknown state %r in initial" % (doc["initial"],))
+            problems.append("unknown state %s in terminal" % _show(t))
+    if not (isinstance(doc["initial"], str) and doc["initial"] in states):
+        problems.append("initial must be a state name in states, not %s" % _show(doc["initial"]))
     if not isinstance(doc["events"], list):
         return problems + ["events must be a list"]
     edges, seen_keys, sources = {}, set(), set()
@@ -143,7 +156,7 @@ def lint(doc):
         seen_keys.add(key)
         sources.add(ev["from"])
         edges.setdefault(ev["from"], set()).add(ev["to"])
-    if problems or doc["initial"] not in states:
+    if problems:
         return problems
     for s in sorted(set(states) - _reachable(doc["initial"], edges)):
         problems.append("unreachable state %r" % s)

@@ -1,0 +1,19 @@
+{
+  "machine": "plan-approval",
+  "initial": "draft",
+  "states": ["draft", "approved", "stale"],
+  "terminal": [],
+  "roles": ["owner", "developer"],
+  "events": [
+    {"from": "draft", "event": "approve", "to": "approved",
+     "roles": ["owner"], "owner_only": true, "guards": ["owner_quote", "plan_hash_is_40_hex"]},
+    {"from": "stale", "event": "approve", "to": "approved",
+     "roles": ["owner"], "owner_only": true, "guards": ["owner_quote", "plan_hash_is_40_hex"]},
+    {"from": "approved", "event": "withdraw", "to": "draft",
+     "roles": ["owner"], "owner_only": true, "guards": ["owner_quote", "plan_hash_is_40_hex"]},
+    {"from": "stale", "event": "withdraw", "to": "draft",
+     "roles": ["owner"], "owner_only": true, "guards": ["owner_quote", "plan_hash_is_40_hex"]},
+    {"from": "approved", "event": "plan_changed", "to": "stale",
+     "roles": ["owner", "developer"], "owner_only": false, "guards": ["plan_hash_is_40_hex", "plan_hash_differs"]}
+  ]
+}

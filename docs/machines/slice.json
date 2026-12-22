@@ -1,0 +1,21 @@
+{
+  "machine": "slice",
+  "initial": "building",
+  "states": ["building", "judged-pass", "judged-fail", "accepted"],
+  "terminal": ["accepted"],
+  "roles": ["owner", "developer", "judge"],
+  "events": [
+    {"from": "building", "event": "judge_pass", "to": "judged-pass",
+     "roles": ["owner", "judge"], "owner_only": false, "guards": []},
+    {"from": "building", "event": "judge_fail", "to": "judged-fail",
+     "roles": ["owner", "judge"], "owner_only": false, "guards": []},
+    {"from": "judged-pass", "event": "owner_accepted", "to": "accepted",
+     "roles": ["owner"], "owner_only": true, "guards": ["owner_quote"]},
+    {"from": "judged-fail", "event": "owner_accepted", "to": "accepted",
+     "roles": ["owner"], "owner_only": true, "guards": ["owner_quote"]},
+    {"from": "judged-fail", "event": "fix_round", "to": "building",
+     "roles": ["owner", "developer"], "owner_only": false, "guards": ["turn_at_most_2"]},
+    {"from": "judged-fail", "event": "fix_round_4", "to": "building",
+     "roles": ["owner"], "owner_only": true, "guards": ["turn_is_3", "owner_quote"]}
+  ]
+}

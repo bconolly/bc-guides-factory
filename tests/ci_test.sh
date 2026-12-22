@@ -540,9 +540,17 @@ check "check.yml run lines: the head is fetched as objects only, the working tre
 cy_run test; rc=$?
 check "check.yml run lines: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
 
-RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"; : > "$RA/scripts/comment-ratchet.sh"
-for f in "$ROOT"/tests/*_test.sh; do echo 'echo stub ran' > "$RA/tests/${f##*/}"; done
-ra_run() { env -u ARMATURE_SKIP_FSM "$@" bash "$RA/tests/run-all.sh" > "$Y/ra.out" 2>&1; }
+RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"; printf '#!/usr/bin/env bash\nexit 0\n' > "$RA/scripts/comment-ratchet.sh"
+suites=$(sed -n '/^tests=(/,/)/p' "$ROOT/tests/run-all.sh" | tr -d '()' | sed 's/^tests=//' | tr -s ' \n' '\n' | grep .)
+for t in $suites; do printf '#!/usr/bin/env bash\necho "%s" >> "$(dirname "$0")/ran.log"\necho stub ran\n' "$t" > "$RA/tests/${t}_test.sh"; done
+ra_run() { rm -f "$RA/tests/ran.log"; env -u ARMATURE_SKIP_FSM "$@" bash "$RA/tests/run-all.sh" > "$Y/ra.out" 2>&1; }
+ra_ran() { ra_run "$@"; sort "$RA/tests/ran.log"; }
+check "run-all.sh lists the fsm suite" bash -c "printf '%s\n' $(printf '%q ' $suites) | grep -qx fsm"
+check "run-all.sh without ARMATURE_SKIP_FSM runs every suite" test "$(ra_ran X=1)" = "$(printf '%s\n' $suites | sort)"
+check "run-all.sh with ARMATURE_SKIP_FSM=1 runs every suite but fsm" test "$(ra_ran ARMATURE_SKIP_FSM=1)" = "$(printf '%s\n' $suites | grep -vx fsm | sort)"
+check "run-all.sh says it skipped fsm" grep -qE 'skip.*fsm' "$Y/ra.out"
+check "run-all.sh with ARMATURE_SKIP_FSM=0 skips nothing" test "$(ra_ran ARMATURE_SKIP_FSM=0)" = "$(printf '%s\n' $suites | sort)"
+check "run-all.sh exits 0 with ARMATURE_SKIP_FSM=1 when every other suite passes" env ARMATURE_SKIP_FSM=1 bash "$RA/tests/run-all.sh"
 ra_run ARMATURE_SKIP_FSM=1; rc=$?
 check "run-all.sh: ARMATURE_SKIP_FSM=1 skips the fsm suite and says why" bash -c "[ $rc = 0 ] && ! grep -q '^ok   fsm:' '$Y/ra.out' && grep -q '^skip fsm: ARMATURE_SKIP_FSM=1' '$Y/ra.out'"
 check "run-all.sh: ARMATURE_SKIP_FSM=1 still runs the other suites" grep -q '^ok   cloud_check: stub ran' "$Y/ra.out"
@@ -551,5 +559,6 @@ check "run-all.sh: runs fsm when ARMATURE_SKIP_FSM is unset" ra_runs_fsm
 for v in '' 0 true 11 ' 1' '1 '; do
   check "run-all.sh: runs fsm when ARMATURE_SKIP_FSM is '$v'" ra_runs_fsm "ARMATURE_SKIP_FSM=$v"
 done
+check "run-all.sh still fails when another suite fails with fsm skipped" bash -c "printf '#!/usr/bin/env bash\nexit 1\n' > '$RA/tests/ci_test.sh'; ! ARMATURE_SKIP_FSM=1 bash '$RA/tests/run-all.sh' >/dev/null 2>&1"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
