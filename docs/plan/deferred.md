@@ -340,3 +340,8 @@ Card answers. The chosen rows are planned in slice S15.
 | S15-T3-sec-3 | S15-T3 | D-9 names only origin/main; origin/HEAD or other local ancestry state has the same effect, so widen the wording (docs/plan/architecture.md) | security-reviewer | planned in S15-T6 |
 | S15-T3-sec-5 | S15-T3 | the note says check.sh is missing when only check-patterns.sh is missing or the copy fails; cosmetic (template/.claude/hooks/cloud-check.sh:82) | security-reviewer | open |
 | S15-T3-sec-6 | S15-T3 | check.sh gives false results for a project in a subfolder: edited tests reported shortened, its plan.md and APPROVED changes missed (template/.github/scripts/check.sh:34,53) | security-reviewer | planned in S15-T7 |
+| S16-T1-code-1 | S16-T1 | the property runs use one fixed seed and never break notes or top-level setup keys (tests/capabilities_test.sh:115) | code-reviewer | open |
+| S16-T1-code-2 | S16-T1 | the existing scope check matches substrings, so a scope such as "loc" passes validate (capabilities/cap.sh) | code-reviewer | open |
+| S16-T1-sec-1 | S16-T1 | a question flag may be a reserved name such as --project, --yes or --wipe (capabilities/cap.sh) | security-reviewer | open |
+| S16-T1-sec-2 | S16-T1 | a dir default or typed value may start with a dash and be read as an option (capabilities/_lib/ask.sh) | security-reviewer | open |
+| S16-T1-sec-3 | S16-T1 | rejected manifest ids and field names are printed raw, so control characters can reach the terminal (capabilities/cap.sh) | security-reviewer | open |
