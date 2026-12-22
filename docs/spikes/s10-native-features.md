@@ -33,7 +33,13 @@ URL: https://code.claude.com/docs/en/permissions (raw)
 - Leading variables: "A deny or ask rule matches past any leading assignment, so `Bash(rm *)` in deny still matches `FOO=bar rm -rf tmp/`." Wrappers `timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin` are stripped.
 - Not matched: "a deny or ask rule covers the invocation Claude usually produces and isn't a security boundary around the program". Table: `Bash(rm *)` misses `/bin/rm -rf build/` and `bash -c 'rm -rf build/'`; `Bash(git push *)` misses `git -C . push origin main` and `git -c push.default=current push origin main`. Runners such as `npx`, `docker exec`, `devbox run` are not stripped.
 - `Bash(command:rm *)` style rules are ignored with a warning.
-Consequence for S11-T1: spell denies as `Bash(git push --force *)` style prefixes, and say in docs that the sandbox is the real fence.
+
+Where `*` may go, read 22/12/2026. URL: https://code.claude.com/docs/en/permissions, section "Wildcard patterns" (raw):
+- (a) Middle `*`, across spaces: yes. "A `*` can go anywhere in the rule: at the start, in the middle, or at the end." and "A `*` in a Bash rule matches any text, including spaces, so one rule covers a family of commands."
+- (b) A set of letters, such as any short-flag cluster holding `f`: unknown. The page documents `*` as the wildcard in a Bash rule and says nothing about a letter set or character class.
+- (c) Trailing ` *` matching the bare command when the rule has an earlier `*`: no. "A `*` at the end, with a space before it, also matches the bare command." then "That holds only when the trailing `*` is the rule's only wildcard: `Bash(* --help *)` matches `npm --help x` but not `npm --help`." So a rule such as `Bash(git push * -f *)` needs `Bash(git push * -f)` beside it.
+
+Consequence for S11-T1 and S15-T2: spell out each denied form, say in docs that the sandbox is the real fence, and keep the one list of spellings that still get through in `template/docs/bash-sandbox.md`.
 
 ## 5. REVIEW.md
 URL: https://code.claude.com/docs/en/code-review-customize (raw)
@@ -69,7 +75,7 @@ URL: https://docs.github.com/en/billing/managing-billing-for-your-products/manag
 > Larger runners are billed for public repositories.
 For private repositories (summary of the same page, not re-read raw):
 > **Compute:** The calculated cost of eligible runner usage draws from your monthly included compute usage.
-Private-repository figure per plan: unknown (the page gives no figure per plan in the raw text read for this spike; a later page summary suggested dollar allowances, so re-read the page before relying on any number).
+Private-repository figure per plan: unknown. Only page summaries were read for private repositories; a later one suggested dollar allowances, so re-read the page before relying on any number.
 
 ## Summary table
 | Fact | Answer | Confidence | Relied on by |
@@ -77,14 +83,15 @@ Private-repository figure per plan: unknown (the page gives no figure per plan i
 | 1 CLAUDE_CODE_REMOTE | `"true"` in cloud, unset locally | quoted, and seen here | S12-T1, S13-T2 |
 | 2 Stop hook | exit 2 blocks, stderr to Claude; `systemMessage` shown to user; `stop_hook_active` true when continuing; native cap 8 with no tool call between; `session_id` on stdin | quoted | S13-T2 |
 | 3 Deny merge | lists combine; deny wins; `--settings` deny applies only when passed | quoted (not run) | S11-T1, S14-T1 |
-| 4 Bash deny | prefix on text before first `*`; any subcommand matches; leading env vars skipped; `/bin/rm`, `bash -c`, `git -C . push` not matched | quoted | S11-T1 |
+| 4 Bash deny | `*` goes anywhere and spans spaces; a trailing ` *` matches the bare command only as the sole `*`; letter sets unknown; any subcommand matches; leading env vars skipped; `/bin/rm`, `bash -c`, `git -C . push` not matched | quoted; (b) unknown | S11-T1, S15-T2 |
 | 5 REVIEW.md | root, from base or default branch; hosted service not available on the owner's plan; local /code-review only | quoted | S12-T1 |
 | 6 Descriptions load | skill descriptions and agent descriptions load natively | quoted (summary) | S12-T1 |
 | 7 pull_request_target | runs default-branch workflow, base token and secrets, checkout guard | quoted | S10-T4 |
 | 8 Protection by plan | Free: public only; Pro and up: private too; admin bypass by default for classic rules | quoted; price unknown. "Pro" here means GitHub Pro, not the Claude plan | S10-T4, S10-T5, S14-T1 |
 | 9 Actions billing | free for public, standard runners | quoted (summary) | S10-T4 |
 
-## Unknowns that block a later task
-- None. Hosted Code Review is settled: the owner is on Pro or Max, so S12-T1 uses local `/code-review` only.
+## Settled and unknown points
+- Nothing here blocks a later task. Hosted Code Review is settled: the owner is on Pro or Max, so S12-T1 uses local `/code-review` only.
 - Pro price and private-repo Actions minutes: unknown, not blocking (docs only).
 - Deny merge behaviour was read, not run (S11-T1 tests it on real files).
+- Letter sets in a Bash rule: unknown, not blocking (S15-T2 lists push clusters one by one).

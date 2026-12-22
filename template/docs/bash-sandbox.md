@@ -31,6 +31,26 @@ Ask Claude to run `bash .github/scripts/check-sandbox.sh`. It checks that writes
 
 ## Irreversible-command denies
 
-`permissions.deny` holds `Bash(...)` rules for commands that cannot be taken back: discarding work (`git reset --hard`, `git checkout --`, `git restore`, `git clean -f`, `git stash drop` and `clear`, `git branch -D`), merging (`git merge`, `gh pr merge`), rewriting history (`git push` with `--force`, `-f`, `--force-with-lease`, `--mirror`, `--delete` or `-d`, or a `+` refspec), publishing (`npm publish`, `cargo publish`, `gh release create`), deploying (`wrangler deploy` and `publish`) and deleting data (`wrangler d1 delete`, `wrangler kv namespace delete`, `wrangler r2 bucket delete`, `gh repo delete`). A plain `git push` stays allowed.
+`permissions.deny` holds `Bash(...)` rules for commands that cannot be taken back:
 
-These rules are prefix matches on the command text, so they can be dodged. They miss `/bin/rm`-style full paths, `bash -c '...'`, `git -C . push`, `git -c key=value push`, runners such as `npx`, flags split across a command (`git clean -d -f`), a colon refspec that deletes a branch (`git push origin :main`) and any tool not listed. They stop the usual spelling, not a determined or injected agent. The sandbox above is the real fence: it limits where a command can write and which hosts it can reach, whatever the command is called. Keep your credentials for publishing and deploying out of the sandbox.
+- discarding work: `git reset --hard`, `git restore`, `git stash drop` and `clear`, `git checkout` with `--`, `-f`, `--force` or `.`, `git switch` with `-f`, `--force` or `--discard-changes`, and `git clean` with `--force` or any short-flag group holding `f` (`-f`, `-dxf`, `-d -f`)
+- deleting or moving branches by force: `git branch` with `-D`, `-df`, `-fd`, `-d -f` or `--force`
+- merging: `git merge`, `gh pr merge`
+- rewriting history or removing remote refs: `git push` with `--force`, `-f`, `-uf`, `-fu`, `--force-with-lease`, `--mirror`, `--delete`, `-d`, `--prune` or a `+` refspec
+- publishing and deploying: `npm publish`, `cargo publish`, `gh release create`, `wrangler deploy` and `publish`
+- deleting data: `wrangler d1 delete`, `wrangler kv namespace delete`, `wrangler r2 bucket delete`, `gh repo delete`
+
+A plain `git push` stays allowed. The `git clean` rule matches an `f` anywhere after the first dash, not only in a flag, so it also blocks dry runs such as `git clean -n -f` or `git clean -n src/foo`.
+
+These rules are text patterns on the command, where `*` stands for any text: some are plain prefix matches, others look for a flag later in the line. So they can be dodged. These spellings still get through:
+
+- other short-flag groups: `git push -vf`, `git checkout -qf`
+- something else before the flag or path: `git reset -q --hard`, `git clean src -f`, `git branch x -d -f`, `git checkout main -f`, `git checkout HEAD .`, `git switch main -f`
+- other ways to discard or move: `git checkout <file>` and `git checkout ./` (both discard uncommitted work and match no deny), `git checkout <ref> -- <file>`, `git checkout -B`, `git switch -C`, `git branch -f`, `git branch -M`
+- a shortened long option that git still accepts, such as `git push --forc`
+- a colon refspec that deletes a branch: `git push origin :main`
+- merging or deleting through `gh api`
+- another way to call the program: a full path such as `/bin/rm`, `bash -c '...'`, `git -C . push`, `git -c key=value push`, or a runner such as `npx`
+- any tool or command not listed above
+
+The list is not complete: there is no end to the ways a command can be spelled. The rules stop the usual spelling, not a determined or injected agent. The sandbox above is the real fence: it limits where a command can write and which hosts it can reach, whatever the command is called. Keep your credentials for publishing and deploying out of the sandbox.

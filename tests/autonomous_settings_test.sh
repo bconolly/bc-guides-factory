@@ -64,6 +64,62 @@ drift_property() {
 }
 check "property: for 60 random subsets of the template Bash denies, a list holding them has none missing and a list short of one reports it" drift_property
 
+rule_matches() {
+  local p=${1#Bash(} cmd=$2 head
+  p=${p%)}
+  case "$p" in *':*') p="${p%:\*} *" ;; esac
+  head=${p% \*}
+  if [ "$head" != "$p" ] && [ "${head//\*/}" = "$head" ] && [ "$cmd" = "$head" ]; then return 0; fi
+  p=${p//\\/\\\\}; p=${p//\?/\\?}; p=${p//\[/\\[}
+  [[ $cmd == $p ]]
+}
+DENIES=(); while IFS= read -r line; do DENIES+=("$line"); done < <(template_bash_denies)
+denied() { local r; for r in "${DENIES[@]}"; do rule_matches "$r" "$1" && return 0; done; return 1; }
+each_denied() { local c bad=0; for c in "$@"; do denied "$c" || { echo "allowed: $c" >&2; bad=1; }; done; return "$bad"; }
+each_allowed() { local c bad=0; for c in "$@"; do denied "$c" && { echo "denied: $c" >&2; bad=1; }; done; return "$bad"; }
+model_follows_docs() {
+  rule_matches 'Bash(ls *)' 'ls' && rule_matches 'Bash(ls *)' 'ls -la' && ! rule_matches 'Bash(ls *)' 'lsof' &&
+  rule_matches 'Bash(ls*)' 'lsof' && rule_matches 'Bash(ls:*)' 'ls' &&
+  rule_matches 'Bash(* --help *)' 'npm --help x' && ! rule_matches 'Bash(* --help *)' 'npm --help'
+}
+check "model of the native matcher (not the matcher itself) follows the quoted docs" model_follows_docs
+check "modelled matcher denies forced push clusters and prune pushes" each_denied \
+  'git push -uf' 'git push -uf origin main' 'git push -fu origin main' 'git push origin main -uf' 'git push origin -fu main' \
+  'git push --prune' 'git push --prune origin' 'git push origin --prune'
+check "modelled matcher denies forced clean in any short cluster or order" each_denied \
+  'git clean -dxf' 'git clean -d -f' 'git clean -n -f' 'git clean -fdx' 'git clean --force'
+check "modelled matcher denies forced branch delete and forced branch move" each_denied \
+  'git branch -D x' 'git branch -q -D x' 'git branch x -D' 'git branch -df x' 'git branch -fd x' 'git branch -d -f x' \
+  'git branch --force x main' 'git branch --delete --force x' 'git branch -d --force x'
+check "modelled matcher denies forced checkout and discarding switch" each_denied \
+  'git checkout -f' 'git checkout -f main' 'git checkout --force main' 'git checkout .' 'git checkout . -q' \
+  'git switch -f main' 'git switch --force main' 'git switch --discard-changes main'
+check "modelled matcher leaves everyday git commands allowed" each_allowed \
+  'git push' 'git push origin main' 'git push -u origin feature' 'git push origin fix-f' 'git push -u origin my--prune' \
+  'git clean -n' 'git branch' 'git branch x' 'git branch -d x' 'git checkout main' 'git checkout -b topic' \
+  'git checkout .github' 'git switch main' 'git switch -c topic'
+
+random_name() {
+  local first=(a f d u z 9) rest=(a f d u z 9 - - _ . / +) i len=$((RANDOM % 10))
+  NAME=${first[RANDOM % ${#first[@]}]}
+  for ((i = 0; i < len; i++)); do NAME+=${rest[RANDOM % ${#rest[@]}]}; done
+}
+PUSH_FLAGS=(--force -f --force-with-lease --force-with-lease=main --mirror --delete -d -uf -fu --prune)
+push_property() {
+  local i flag up
+  for i in $(seq 1 60); do
+    random_name
+    each_allowed "git push" "git push origin $NAME" "git push -u origin $NAME" || return 1
+    up=''; [ $((RANDOM % 2)) -eq 0 ] || up='-u '
+    for flag in "${PUSH_FLAGS[@]}"; do
+      each_denied "git push $flag ${up}origin $NAME" "git push ${up}$flag origin $NAME" \
+        "git push ${up}origin $flag $NAME" "git push ${up}origin $NAME $flag" || return 1
+    done
+  done
+}
+SEED=${PROP_SEED:-$RANDOM}; RANDOM=$SEED; echo "property seed: $SEED (PROP_SEED=<n> replays it)"
+check "property: 60 generated branch names, plain pushes stay allowed and each listed push flag is denied at any position" push_property
+
 # run.sh wiring
 LIB="$ROOT/capabilities/_lib/claude-run.sh"
 check "run.sh passes an effective settings copy to claude_argv, which uses --settings" bash -c "grep -q 'claude_argv .* \"\\\$EFFECTIVE\"' '$RUN' && grep -q -- '--settings \"\\\$settings\"' '$LIB'"
