@@ -113,9 +113,19 @@ macOS and Linux. Bash, with Docker for LiteLLM.
 
 - New slices go in the current plan, which the owner re-approves before any code is written.
 
+# Second feature, added 22/12/2026
+
+Approved for planning by the owner on 22/12/2026 (msg: "Approved"). It is kept beside the intents above.
+
+What I intend to do is let an installed project plan, build and close one feature after another, so its plan files always describe the app as it is now.
+
+- Affected: anyone adding a feature to a project that already has an approved plan.
+- Out of scope: A2A, per-slice review, erosion checks, the `sre` capability, and running `capabilities/autonomous` on an item.
+- Success: AC-52 to AC-58 in `docs/plan/ux.md`.
+
 # Shared brain, added 22/12/2026
 
-The owner confirmed this intent on 22/12/2026. It is kept beside the three intents above; all four are live.
+The owner confirmed this intent on 22/12/2026. It is kept beside the intents above; all are live.
 
 ## Intent: a shared brain that people and agents can trust
 
@@ -168,4 +178,4 @@ Tried first on Armature itself, with its brain in a separate private repo.
 
 ### Decisions (owner, 22/12/2026)
 
-- This is a fourth intent. The other three are unchanged.
+- This is an added intent. The others are unchanged.
