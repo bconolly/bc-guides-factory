@@ -211,11 +211,11 @@ New third-party components: the LiteLLM and Postgres container images, and `cosi
 
 Added 22/12/2026 at the architecture step. Design: `docs/plan/architecture-brain.md`. The owner answered BQ-1 to BQ-4 on 22/12/2026, which settles the separate agent account, the rule on `main` and the residual risk marked below. The owner has not gone through the other rows. "open (planned)" means the mitigation and test are proposed and not built.
 
-Answers, proposed:
+Answers, agreed by the owner on 22/12/2026:
 
-- Authentication: Armature adds no sign-in. GitHub identifies the owner and a separate agent account. The agent account's token is read from `BRAIN_TOKEN`.
-- Authorisation: the agent account may read the brain and push suggestion and review branches. Only an accepter may update `main`, by merging a pull request.
-- Roles: the owner (accepter and repo admin), the agent account (suggests), and later a web app outside this repo.
+- **Authentication**: Armature adds no sign-in, so everything rests on GitHub. The owner's account and the agent account both use two-factor sign-in, with a passkey on the owner's if possible. The agent account's recovery codes are kept where no Claude session can read them. The agent account's token is read from `BRAIN_TOKEN`, expires after 90 days (a starting point, not a GitHub rule) and is replaced straight away if exposed.
+- **Authorisation**: both accounts may read facts, suggest facts, open a pull request for review and delete suggestions that are not yet accepted. Only the owner may merge, or change settings, rules or members. Direct changes to accepted facts are refused for both, so every fact goes through a pull request. The owner, as admin, could switch that rule off.
+- **Roles**: accepter and admin (the owner), suggester (the agent account, used by every Claude session) and reader (nobody yet). `brain.json` lists whose merges count, and only an existing accepter can approve a change to it. The first version has one accepter. A team should have at least two.
 
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
