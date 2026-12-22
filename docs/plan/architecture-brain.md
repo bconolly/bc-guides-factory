@@ -426,7 +426,9 @@ Answered by the owner on 22/12/2026, in chat:
 - BQ-1: first option 4, now **option A, with option B as the fallback** ("Yes").
 - BQ-2: first yes, now **no paid plan**: "I don't want a paid plan option to begin with".
 - BQ-3: The owner's own access stays out of every Claude session, and they merge only in a browser or the GitHub phone app. Option A makes one exception: sessions hold a limited token made on the owner's account. The owner's full access still stays out.
-- BQ-4: The leftover risk was accepted for the earlier design, on condition that S30 passes. The risk has changed, so it goes back to the owner (BQ-5).
+- BQ-4: The leftover risk was accepted for the earlier design, on condition that S30 passes. Replaced by BQ-5.
+- BQ-5: The leftover risk of the free design is accepted for Armature's own brain, on condition that S30 passes. Look again before any customer's data goes in.
+- BQ-6: The changed sign-in, permission and role answers, and the changed risks for the token, secrets and flooding, are agreed on the same terms.
 
 Made in this design:
 
@@ -442,7 +444,4 @@ Made in this design:
 
 ## OPEN QUESTIONS
 
-Also on the decision page, `docs/plan/decisions/architecture-brain.html`.
-
-- BQ-5: Do you accept the leftover risk of the free design? Nothing in GitHub blocks a faulty workflow, or you, from changing `main` directly. `check` flags it afterwards. An agent that gets your full GitHub access could still accept a suggestion unnoticed. Recommended: accept for Armature's own brain, if S30 passes, and look again before any customer's data goes in.
-- BQ-6: Do you agree to the changed sign-in, permission and role answers, and the changed risks for the token, secrets and flooding, in `docs/plan/security.md`? Recommended: yes, for Armature's own brain only.
+None now. The open items above come to the owner when their triggers are met.
