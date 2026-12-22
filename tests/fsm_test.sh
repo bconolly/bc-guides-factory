@@ -1482,10 +1482,13 @@ check "property (seed $SEED, 8 walks of 18 writes): after every write check pass
 check "property (seed $SEED, 12 cases): any dropped, duplicated, changed or appended line in progress.md or the export fails check, and restoring it passes" python3 -I -B "$W/viewprop.py" edit "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
 EXPF="$HR/docs/plan/fsm-history.jsonl"; VIEW="$HR/docs/plan/progress.md"; mkdir -p "$HR/docs/plan"
-addm() { "$FSM" import-progress --add-missing "$1" >"$W/out" 2>&1; }
+commit_of() { : "a commit holding the file as docs/plan/progress.md, made without moving HEAD or the working tree"; local b t; rm -f "$W/idx"; b=$(hgit hash-object -w "$1") && GIT_INDEX_FILE="$W/idx" hgit update-index --add --cacheinfo "100644,$b,docs/plan/progress.md" && t=$(GIT_INDEX_FILE="$W/idx" hgit write-tree) && hgit commit-tree "$t" -m rows; }
+addc() { "$FSM" import-progress --add-missing "$1" --role owner --attr 'quote=take it in' >"$W/out" 2>&1; }
+addm() { local c; c=$(commit_of "$1") && addc "$c"; }
 record() { : "a verified record of the given rows plus one the engine wrote, so what is added follows a live row"; rm -f "$EXPF" "$VIEW"; imp_rows "$1" && "$FSM" add task LIVE >/dev/null && "$FSM" check >/dev/null; }
 files() { cksum "$EXPF" "$VIEW" 2>/dev/null; }
-add_refused() { local f; f=$(files); refuses_with "$1" import-progress --add-missing "$W/p.md" && [ "$(files)" = "$f" ]; }
+owner_add_refused() { local f; f=$(files); refuses_with "$1" import-progress --add-missing "${@:2}" && [ "$(files)" = "$f" ]; }
+add_refused() { owner_add_refused "$1" "$(commit_of "$W/p.md")" --role owner --attr quote=go; }
 add_case() { record "$1" && mk_progress "$2" && add_refused "$3"; }
 HELD="| H1 | done | 2 | base: $B, head: $B2, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f |
 | H2 | done | 3 | base: $B, code: PASS, sec: CHANGES, owner accepted sec-1, deferred: 1, msg: \"Accept, rows open\" |"
@@ -1529,17 +1532,42 @@ record "$HELD"; printf 'x\n' >>"$EXPF"; mk_progress "$NEW"
 check "add-missing is refused when the export does not match the record" add_refused "verify failed"
 record "$HELD"; tamper "update history set note='x' where seq=1"; mk_progress "$NEW"
 check "add-missing is refused when the history does not verify" add_refused "verify failed"
-record "$HELD"
-check "add-missing needs a file, and not --in as well" bash -c '! "$1" import-progress --add-missing >/dev/null 2>&1 && ! "$1" import-progress --in "$2" --add-missing "$2" >/dev/null 2>&1' _ "$FSM" "$W/p.md"
-check "the engine's own transitions cannot set the added mark" refuses_with "known key" transition task LIVE developer_returned --role developer --attr base=$H --attr added=yes
+record "$HELD"; mk_progress "$NEW"; C=$(commit_of "$W/p.md")
+check "add-missing needs a commit, and not --in as well" bash -c '! "$1" import-progress --add-missing >/dev/null 2>&1 && ! "$1" import-progress --in "$2" --add-missing "$3" --role owner --attr quote=go >/dev/null 2>&1' _ "$FSM" "$W/p.md" "$C"
+check "add-missing without a role is refused" owner_add_refused "only the owner" "$C" --attr quote=go
+check "add-missing by a role other than owner is refused" owner_add_refused "only the owner" "$C" --role developer --attr quote=go
+check "add-missing without a quote is refused" owner_add_refused "only the owner" "$C" --role owner
+check "add-missing with a blank quote is refused" owner_add_refused "only the owner" "$C" --role owner --attr 'quote= '
+check "add-missing takes no attr but the quote" owner_add_refused "usage" "$C" --role owner --attr quote=go --attr base=$H
+check "add-missing of an unknown commit is refused" owner_add_refused "not a commit" "$(printf '0%.0s' {1..40})" --role owner --attr quote=go
+check "add-missing takes no file path" owner_add_refused "commit" "$W/p.md" --role owner --attr quote=go
+cp "$W/p.md" "$VIEW.new"
+check "add-missing does not read an uncommitted file named like a ref" owner_add_refused "not a commit" docs/plan/progress.md.new --role owner --attr quote=go
+rm -f "$VIEW.new"
+check "a commit without docs/plan/progress.md is refused" owner_add_refused "has no docs/plan/progress.md" "$H" --role owner --attr quote=go
+check "the first import takes neither a role nor a quote" bash -c 'for a in "--role owner" "--attr quote=go"; do "$1" import-progress --in "$2" $a >"$3/out" 2>&1; [ $? = 1 ] && grep -q "^refused: usage" "$3/out" || exit 1; done' _ "$FSM" "$W/p.md" "$W"
+record "$HELD"; mk_progress "| N3 | done | 2 | base: $B, code: PASS, sec: CHANGES, owner accepted, msg: \"Accept it\" |"; C=$(commit_of "$W/p.md"); mk_progress "| N4 | building | 1 | base: $B |"
+"$FSM" import-progress --add-missing "${C:0:12}" --role owner --attr "quote=merge main" >"$W/out" 2>&1
+check "each added row records the full commit and the owner quote, apart from the row's own acceptance quote" python3 -I -c '
+import json, sys
+rows = [json.loads(x) for x in open(sys.argv[1])]
+got = [json.loads(r["attrs"]) for r in rows if r["item"] == "N3"]
+assert got and all((a["added_from"], a["added_quote"], a["quote"]) == (sys.argv[2], "merge main", "Accept it") for a in got), got
+assert not [r for r in rows if r["item"] == "N4" or (r["item"] != "N3" and "added_from" in r["attrs"])]' "$EXPF" "$C"
+check "the engine's own transitions cannot set the added commit or quote" bash -c 'for a in added_from=$2 added_quote=go added=yes; do "$1" transition task LIVE developer_returned --role developer --attr base=$2 --attr $a >"$3/out" 2>&1; [ $? = 1 ] && grep -q "known key" "$3/out" || exit 1; done' _ "$FSM" "$H" "$W"
+added_row() { printf '{"machine":"task","item":"%s","event":"imported","from_state":"-","to_state":"building","attrs":{"base":"%s","turn":"0"%s}}' "$1" "$B" "$2"; }
+for marks in ',"added_quote":"go"' ",\"added_from\":\"$B\"" ',"added":"yes"'; do
+  fresh_empty; "$FSM" add task X1 >/dev/null
+  check "an added row lacking the source commit or quote fails verify ($marks)" forged_refused "[$(added_row X9 "$marks")]" "seq 2"
+done
 fresh_empty; "$FSM" add task X1 >/dev/null
-check "a marked imported row for an item the record already has still fails verify" forged_refused '[{"machine":"task","item":"X1","event":"imported","from_state":"-","to_state":"done","attrs":{"added":"yes","base":"'$B'","turn":"1"}}]' "imported row"
-prop_bad=0
+check "a marked imported row for an item the record already has still fails verify" forged_refused "[$(added_row X1 ",\"added_from\":\"$B\",\"added_quote\":\"go\"")]" "imported row"
+prop_bad=0; RANDOM=$SEED
 for i in $(seq 20); do
   all=$(gen_rows $SEED$i)
   : 'the record prefix never ends on a judged-fail slice, whose fix row comes straight after'
   cut=$((RANDOM % $(wc -l <<<"$all") + 1)); [[ "$(sed -n "${cut}p" <<<"$all")" == "| slice "* ]] && cut=$((cut+1))
-  record "$(head -n "$cut" <<<"$all")" || { prop_bad=$((prop_bad+1)); echo "record failed, seed $SEED$i"; continue; }
+  record "$(head -n "$cut" <<<"$all")" || { prop_bad=$((prop_bad+1)); echo "record failed, seed $SEED$i, cut $cut"; continue; }
   cp "$EXPF" "$W/before.jsonl"; mk_progress "$all"
   addm "$W/p.md" && n=$(wc -c <"$W/before.jsonl") && cmp -s "$W/before.jsonl" <(head -c "$n" "$EXPF") &&
     "$FSM" check >/dev/null 2>&1 && [ "$(rows_of "$VIEW" | grep -v '^LIVE|' | sort)" = "$(rows_of "$W/p.md" | sort)" ] &&

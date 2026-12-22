@@ -8,7 +8,8 @@
   fsm.py progress [--out <file>]               print (or write) the task rows for docs/plan/progress.md
   fsm.py state <machine>                       one short line per item that is not in a terminal state
   fsm.py import-progress [--in <file>]         once, into a new database: record the rows of an old progress file
-  fsm.py import-progress --add-missing <file>  append only the rows of a progress file that the record lacks
+  fsm.py import-progress --add-missing <commit> --role owner --attr quote=<words>
+                                               append only the rows of docs/plan/progress.md at <commit> that the record lacks
   fsm.py check                                 verify, and require progress.md to equal the view generated from the database
 
 Why this exists: the table in docs/machines/<machine>.json is the only source of truth, so every
@@ -35,11 +36,12 @@ Views: after the commit, every add and transition rewrites the export and progre
 rewritten. progress.md is rewritten only when the live progress hook accepts the generated rows; a failed slice
 whose fix task has no row yet is refused by the hook, so the call still succeeds and reports `view pending` on
 stderr, progress.md keeps its last accepted text, and `check` fails with `view pending` until the fix row exists.
-Adding missing rows: for a progress file from another branch. An item held by both must render as the same line,
-and one that differs refuses the whole file, so the record is never overwritten from a file. The added rows go on
-the end of the chain (and so of progress.md) as imported rows carrying the `added` mark, which is what lets them
-follow rows the engine wrote; they are still accepted only for an item with no earlier row, and no event takes the
-mark from a caller.
+Adding missing rows: for the progress file of another branch, on the owner's say-so. It is read from a commit, never
+from a file path, so an uncommitted file cannot be taken in. An item held by both must render as the same line, and
+one that differs refuses the whole file, so the record is never overwritten from a file. The added rows go on the end
+of the chain (and so of progress.md) as imported rows that record the source commit and the owner's quote, which is
+what lets them follow rows the engine wrote; they are still accepted only for an item with no earlier row, and no
+event takes either from a caller.
 The schema version is PRAGMA user_version; any other version is refused.
 Exit codes: 0 done, 1 refused (the reason is printed as `refused: ...`).
 """
@@ -63,6 +65,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 MACHINES = os.path.join(ROOT, "docs", "machines")
 EXPORT_REL = "docs/plan/fsm-history.jsonl"
 EXPORT_DEFAULT = os.path.join(ROOT, *EXPORT_REL.split("/"))
+PROGRESS_REL = "docs/plan/progress.md"
 
 
 def _load_lint():
@@ -115,10 +118,10 @@ ATTRS = {
     "closed": CLOSED, "cause": ITEM,
 }
 DONE_ATTRS = {"closed", "cause"}
-ADDED = {"added": "yes"}
-STORED_ATTRS = dict(ATTRS, code_head=HEX40, sec_head=HEX40, accepted=re.compile(r"yes"), added=re.compile(r"yes"))
-IMPORT_ATTRS = {"base", "turn", "head", "code", "sec", "quote", "accepted"} | DONE_ATTRS | set(ADDED)
-IMPORT_SHAPE = {PROGRESS_MACHINE: ({"base", "turn"}, IMPORT_ATTRS), SLICE_MACHINE: ({"turn"}, {"turn", "quote"} | set(ADDED))}
+ADDED_ATTRS = {"added_from": HEX40, "added_quote": NOTE}
+STORED_ATTRS = dict(ATTRS, code_head=HEX40, sec_head=HEX40, accepted=re.compile(r"yes"), **ADDED_ATTRS)
+IMPORT_ATTRS = {"base", "turn", "head", "code", "sec", "quote", "accepted"} | DONE_ATTRS | set(ADDED_ATTRS)
+IMPORT_SHAPE = {PROGRESS_MACHINE: ({"base", "turn"}, IMPORT_ATTRS), SLICE_MACHINE: ({"turn"}, {"turn", "quote"} | set(ADDED_ATTRS))}
 ATTR_WRITERS = {"code": {"code-reviewer", "owner"}, "sec": {"security-reviewer", "owner"}, "quote": {"owner"}}
 COUNTED_EVENTS = {"task": ("reviewers_done",), "slice": ("fix_round", "fix_round_4")}
 COUNTS_FROM_ONE = {"slice"}
@@ -185,8 +188,8 @@ ARITY = {"init": 0, "add": 2, "transition": 3, "show": 2, "export": 0, "verify":
          "import-progress": 0, "check": 0}
 FLAGS_FOR = {"init": (), "add": ("--role",), "transition": ("--role", "--note", "--attr"), "show": (),
              "export": ("--out",), "verify": ("--in", "--base"), "rebuild": ("--in",), "progress": ("--out",), "state": (),
-             "import-progress": ("--in", "--add-missing"), "check": ()}
-USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] [--base <git-ref>] | rebuild [--in <file>] | progress [--out <file>] | state <machine> | show <machine> <id> | import-progress [--in <file> | --add-missing <file>] | check"
+             "import-progress": ("--in", "--add-missing", "--role", "--attr"), "check": ()}
+USAGE = "usage: init | add <machine> <id> [--role <role>] | transition <machine> <id> <event> --role <role> [--note <text>] [--attr key=value] | export [--out <file>] | verify [--in <file>] [--base <git-ref>] | rebuild [--in <file>] | progress [--out <file>] | state <machine> | show <machine> <id> | import-progress [--in <file> | --add-missing <commit> --role owner --attr quote=<words>] | check"
 
 
 def parse_args(argv):
@@ -212,18 +215,21 @@ def parse_args(argv):
         else:
             pos, i = pos + [arg], i + 1
     cmd = pos[0] if pos else None
-    if cmd not in ARITY or len(pos) != ARITY[cmd] + 1 or set(flags) - set(FLAGS_FOR[cmd]) or (attrs and cmd != "transition") \
-            or {"--in", "--add-missing"} <= set(flags):
+    adding = "--add-missing" in flags
+    taken = {"transition": set(ATTRS), "import-progress": {"quote"} if adding else set()}.get(cmd, set())
+    if cmd not in ARITY or len(pos) != ARITY[cmd] + 1 or set(flags) - set(FLAGS_FOR[cmd]) or set(attrs) - taken \
+            or (adding and "--in" in flags) or (cmd == "import-progress" and "--role" in flags and not adding):
         raise Refused(USAGE)
     if cmd == "transition" and "--role" not in flags:
         raise Refused(USAGE)
     req = {"cmd": cmd, "attrs": attrs, "note": check_note(flags.get("--note", "")), "role": "none"}
     if "--role" in flags:
         req["role"] = check_text(flags["--role"], NAME, "role")
-    for flag in ("--out", "--in", "--add-missing"):
+    for flag in ("--out", "--in"):
         if flag in flags:
             req["path"] = check_text(flags[flag], PATH_ARG, "path")
-    req["add_missing"] = "--add-missing" in flags
+    if adding:
+        req["commit"] = check_text(flags["--add-missing"], GIT_REF, "commit")
     if "--base" in flags:
         req["base"] = check_text(flags["--base"], GIT_REF, "base")
     if cmd in ("add", "transition", "state", "show"):
@@ -615,13 +621,13 @@ def _check_row_shape(row):
 
 def _check_import_row(row, cur, attrs, doc, seen):
     """Imported rows come from outside the table, so they are only believed at the very start of the history, or
-    later when they carry the `added` mark, and then too only for an item with no earlier row: a
+    later when they record their source commit and the owner's quote, and then too only for an item with no earlier row: a
     first row names a state of the table and carries the base and turn of the old progress row (a slice row, its
     turn only, and its date as the note); a continuation only extends the note of the item whose row came just
     before."""
     if row["role"] != IMPORT_ROLE:
         raise Refused("an imported row must carry the role %s" % IMPORT_ROLE)
-    if seen["live"] and attrs.get("added") != ADDED["added"]:
+    if seen["live"] and not set(ADDED_ATTRS) <= set(attrs):
         raise Refused("an imported row cannot follow a row the engine wrote")
     last = seen["last"]
     if row["event"] == "imported":
@@ -653,8 +659,8 @@ def _check_row_move(row, states, tables, seen):
         if name not in STORED_ATTRS:
             raise Refused("attr %s is not one the engine records" % name)
         check_text(val, STORED_ATTRS[name], "attr %s" % name)
-        if name == "quote":
-            check_note(val, "attr quote")
+        if name in ("quote", "added_quote"):
+            check_note(val, "attr %s" % name)
     if row["event"] in IMPORT_EVENTS:
         _check_import_row(row, cur, attrs, doc, seen)
         return
@@ -775,6 +781,19 @@ def compare_export(rows, text):
     raise Refused("verify failed: export differs from the database")
 
 
+def committed_file(commit, rel, label):
+    """The bytes of `rel` as committed at `commit`, or None when that commit has no such path."""
+    listed = _git("ls-tree", "--name-only", commit, "--", rel)
+    if listed.returncode != 0:
+        raise Refused("%s could not be read" % label)
+    if not listed.stdout.strip():
+        return None
+    shown = _git("show", "%s:%s" % (commit, rel))
+    if shown.returncode != 0:
+        raise Refused("%s could not be read" % label)
+    return shown.stdout
+
+
 def committed_export(ref):
     """The export as committed at `ref`, read with an argv list and no shell; a ref where the file does not
     exist is an empty history. That is safe only when the caller passes a trusted base from outside the change
@@ -783,15 +802,8 @@ def committed_export(ref):
     commit = resolve_commit(ref)
     if commit is None:
         raise Refused("base %s is not a commit" % ref)
-    listed = _git("ls-tree", "--name-only", commit, "--", EXPORT_REL)
-    if listed.returncode != 0:
-        raise Refused("base %s could not be read" % ref)
-    if not listed.stdout.strip():
-        return ""
-    shown = _git("show", "%s:%s" % (commit, EXPORT_REL))
-    if shown.returncode != 0:
-        raise Refused("the export at base %s could not be read" % ref)
-    return _decode_export(shown.stdout)
+    data = committed_file(commit, EXPORT_REL, "the export at base %s" % ref)
+    return "" if data is None else _decode_export(data)
 
 
 def require_prefix(base_text, text, ref):
@@ -1066,7 +1078,7 @@ CLOSED_AT = re.compile(r"(?:^|,[ ]*)closed: ")
 SLICE_ROW = "| slice "
 FIX_ROW = re.compile(r"(%s)-fix([0-9]{1,3})" % ITEM.pattern)
 SLICE_ROW_FORM = re.compile(r'\| slice (%s) \| (\S+) \| (%s)(?:, msg: "([^"|]*)")? \|' % (ITEM.pattern, DAY.pattern))
-PROGRESS_DEFAULT = os.path.join(ROOT, "docs", "plan", "progress.md")
+PROGRESS_DEFAULT = os.path.join(ROOT, *PROGRESS_REL.split("/"))
 
 
 def split_cell(cell):
@@ -1255,7 +1267,7 @@ def _check_new_fix_rows(conn, held_states, new_rows):
                           "%d" % (row["item"], m.group(1), rounds))
 
 
-def add_missing(conn, doc, text):
+def add_missing(conn, doc, text, source):
     """Append the rows of `text` whose items the record lacks and return them. Everything is read, checked and
     written in one transaction, and the resulting view must pass the progress hook, or nothing is written. A line
     the view already prints is not parsed again; it is blanked, so later line numbers stay true."""
@@ -1274,17 +1286,31 @@ def add_missing(conn, doc, text):
                 raise Refused("%s differs between the file and the record, so nothing was added" % row["item"])
         if new:
             _check_new_fix_rows(conn, states, new)
-            _record_imported(conn, _import_tables(doc, new), new, ADDED)
+            _record_imported(conn, _import_tables(doc, new), new, source)
             render_progress(*check_database(conn))
         return new
     return _atomic(conn, work)
 
 
-def cmd_add_missing(doc, text):
+def cmd_add_missing(doc, req):
+    """The owner's role and words are declared by the caller, as on every owner event; the rows come only from a
+    commit, and both are kept on each row."""
+    words = req["attrs"].get("quote", "")
+    if req["role"] != IMPORT_ROLE or not words.strip():
+        raise Refused("only the owner may add rows: give --role owner and --attr quote=<the owner's words>")
+    ref = req["commit"]
+    commit = resolve_commit(ref)
+    if commit is None or not HEX40.fullmatch(commit):
+        raise Refused("%s is not a commit" % ref)
+    data = committed_file(commit, PROGRESS_REL, "the progress file at %s" % ref)
+    if data is None:
+        raise Refused("commit %s has no %s" % (commit[:12], PROGRESS_REL))
+    text = _decode_export(data, "progress")
+    check_with_hook(text)
     cmd_verify({})
     conn = open_db(db_path())
     try:
-        new = add_missing(conn, doc, text)
+        new = add_missing(conn, doc, text, {"added_from": commit, "added_quote": words})
     finally:
         conn.close()
     if new:
@@ -1295,10 +1321,9 @@ def cmd_add_missing(doc, text):
 
 def cmd_import_progress(req):
     doc = load_table(PROGRESS_MACHINE)
+    if "commit" in req:
+        return cmd_add_missing(doc, req)
     text = read_text_file(req.get("path") or PROGRESS_DEFAULT, "progress")
-    if req.get("add_missing"):
-        check_with_hook(text)
-        return cmd_add_missing(doc, text)
     rows, slices = parse_progress(text, doc["states"])
     check_with_hook(text)
     conn = open_db(db_path())
