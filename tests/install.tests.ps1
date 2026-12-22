@@ -50,10 +50,13 @@ $d = NewDir; New-Item -ItemType Directory "$d/.claude/agents" -Force | Out-Null;
 Check 'keeps existing agent file' ((Get-Content "$d/.claude/agents/developer.md" -Raw).Trim() -eq 'custom')
 
 # 5. Git repo: tells the user to commit the new files first; no git, no note
+function RunInstaller($inst, $a, $lines) { & $inst @a 6>&1 | ForEach-Object { $lines.Add("$_") } }
 function InstallOut($d, $extra = @{}) {
   $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' }
   foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }
-  (& (Join-Path $Root 'install.ps1') @a 6>&1 | Out-String)
+  $lines = New-Object System.Collections.Generic.List[string]
+  RunInstaller (Join-Path $Root 'install.ps1') $a $lines
+  $lines -join "`n"
 }
 $d = NewDir; New-Item -ItemType Directory "$d/.git" | Out-Null
 Check 'tells a git user to commit first' ((InstallOut $d) -match 'Commit the new harness files')
@@ -349,7 +352,7 @@ function Up($d, $extra = @{}, $cc = $null, $inst = $null) {
   foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }
   $lines = New-Object System.Collections.Generic.List[string]; $err = ''
   $old = $env:CLAUDECODE; $env:CLAUDECODE = $cc
-  try { & $inst @a 6>&1 | ForEach-Object { $lines.Add("$_") } } catch { $err = $_.Exception.Message } finally { $env:CLAUDECODE = $old }
+  try { RunInstaller $inst $a $lines } catch { $err = $_.Exception.Message } finally { $env:CLAUDECODE = $old }
   $out = ($lines -join "`n")
   [pscustomobject]@{ Out = $out; Err = $err; Threw = ($err -ne ''); All = "$out`n$err" }
 }
