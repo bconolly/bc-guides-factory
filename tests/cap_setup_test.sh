@@ -259,12 +259,48 @@ for ((c = 0; c < CASES; c++)); do
 done
 check "property: a value by flag passes the same check as a typed one ($held of $CASES, $taken taken)" test "$held" = "$CASES" -a "$taken" -gt 10 -a "$taken" -lt "$CASES"
 
+stub eps '{"setup":{"questions":[{"id":"src","type":"dir","ask":"Source repo","flag":"--src","optional":true}]}}'
+fresh; setup $'\ny\n' --add eps
+check "an empty line skips an optional question, passing no flag" test "$code" = 0 -a "$(cat "$W/eps.calls")" = install
+check "  ...the prompt saying it can be skipped" shows "Source repo (Enter to skip)"
+check "  ...and the summary saying it was" shows "Source repo: (skipped)"
+fresh; setup $'/no/such\n.\ny\n' --add eps
+check "a typed answer to an optional question is still checked" shows "Enter an existing folder"
+check "  ...and passed once it is good" grep -qxF -- "install --src ." "$W/eps.calls"
+fresh; setup "" --add eps
+check "end of input at an optional question still installs nothing" untouched
+fresh; piped "" --add eps --yes
+check "without a terminal an optional question needs no flag" test "$code" = 0 -a "$(cat "$W/eps.calls")" = install
+rm -rf "$C/eps"
+
+mkdir -p "$C/rag/scripts" "$W/factory/plugins" "$W/bin" "$W/src/.git"
+cp "$ROOT"/capabilities/rag/{capability.json,install.sh,.env.example} "$C/rag/"
+cp "$ROOT"/capabilities/rag/scripts/{_common.sh,mcp-add.sh,install-hooks.sh,setup.sh,ingest.sh} "$C/rag/scripts/"
+printf '#!/usr/bin/env bash\necho "$@" >> "%s/claude.calls"\ncase "$*" in "mcp get"*) exit 1 ;; esac\n' "$W" > "$W/bin/claude"
+for n in uv docker curl; do printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/$n"; done
+chmod +x "$W"/bin/*
+rag_setup() { fresh; rm -f "$C/rag/.env"; PATH="$W/bin:$PATH" setup "$@" --add rag; }
+rag_env() { grep -E '^RAG_SOURCE_REPO=' "$C/rag/.env"; }
+rag_setup "$W/src"$'\nn\ny\n'
+check "rag's answers reach its real installer: source repo, not started" test "$code" = 0 -a "$(rag_env)" = "RAG_SOURCE_REPO=$W/src" -a "$(recorded)" = "rag "
+check "  ...which registers the MCP server" grep -q "^plugin install armature-rag@armature" "$W/claude.calls"
+rag_setup $'\nn\ny\n'
+check "rag's source repo can be skipped" test "$code" = 0 -a -z "$(rag_env)" -a "$(recorded)" = "rag "
+printf '#!/usr/bin/env bash\necho "$@" >> "%s/rag.calls"\n' "$W" > "$C/rag/install.sh"
+rag_setup $'\n\ny\n'
+check "by default rag starts now, with no source repo" test "$(cat "$W/rag.calls")" = "install --project $P"
+rag_setup $'\nn\ny\n'
+check "  ...and answering no passes --no-start" test "$(cat "$W/rag.calls")" = "install --project $P --no-start"
+rm -rf "$C/rag"
+
 R="$W/real"; mkdir -p "$R"; git -C "$R" init -q
 typed $'q\n' "$ROOT/capabilities/cap.sh" setup --project "$R"
 check "the real factory offers rag and active-security" bash -c "grep -qE ' rag +not added' '$W/out' && grep -qE ' active-security +not added' '$W/out'"
 n=$(sed -nE 's/^ +([0-9]+) +active-security .*/\1/p' "$W/out")
 typed "$n"$'\ny\n' "$ROOT/capabilities/cap.sh" setup --project "$R"
 check "setup installs the real active-security capability" test "$code" = 0 -a -f "$R/.github/active-security/run.sh"
+check "  ...saying the scope file is the owner's to fill in" shows "scope.toml is your authorisation"
+check "  ...and leaving it as installed" cmp -s "$ROOT/capabilities/active-security/seed/docs/plan/scope.toml" "$R/docs/plan/scope.toml"
 check "  ...and records it" grep -q "\"active-security\"" "$R/.armature/capabilities.json"
 
 echo "passed $pass, failed $fail"

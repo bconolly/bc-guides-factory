@@ -72,6 +72,8 @@ The same through the shared command, which also records it in the project's `.ar
 | `scripts/experiment.sh plan\|pilot\|full <model>\|analyse` | The paid 3-arm experiment. |
 | `scripts/down.sh [--wipe]` | Stops the containers; `--wipe` also deletes the volumes. |
 
+Docker publishes Postgres and Ollama on `127.0.0.1` only, so other computers on your network cannot reach them. If your containers were already running before this change, recreate them to apply it: run `docker compose up -d db` in `capabilities/rag/` (use `docker compose up -d db ollama` if you run Ollama in Docker). Restarting with `docker compose restart` is not enough, because it keeps the old port settings.
+
 ### macOS notes
 
 - **Run Ollama natively** (`brew install ollama && brew services start ollama`). Docker on macOS can't use the Apple GPU. `brew services` also keeps Ollama up for the 06:00 run.

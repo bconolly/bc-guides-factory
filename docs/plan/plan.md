@@ -77,6 +77,7 @@ Mockups and the owner's answers: `docs/plan/ux.md`. Agreed by the owner on 22/12
 - AC-48: `cap.sh status gateway` shows proxy health, and spend against the monthly, project and last run caps. It exits non-zero when the proxy is unhealthy.
 - AC-49: Uninstalling removes the project's key and settings and leaves the project's files as they were. When the last project is removed, the shared containers and the stored API key go too, after a warning. The spend history stays until uninstall is run with `--wipe`.
 - AC-50: Automated tests make no paid call and use no real API key. A paid check runs only after the owner approves it.
+- AC-51: The regression test `rag publishes its ports on this computer only` passes, it fails for the reported bug before the fix, and the full suite passes (the 10 `replay` sandbox checks that already fail in the cloud container are judged by CI).
 
 ## Architecture
 
@@ -202,6 +203,12 @@ Full design: `docs/plan/architecture-gateway.md`. Build order S16 to S20; S17 ca
 | S20-T3 | Menu entry and live check | S20 Gateway in the menu | AC-40, AC-42, AC-50 | `capabilities/gateway/{capability.json,README.md,gateway.sh}` (`check`, `current`, `check-live`), `capabilities/README.md`, `README.md`, `tests/gateway_test.sh`. Setup runs the self-test before it finishes. `check-live` sends one small request per model through a capped key, and only after a typed yes. It is refused without a terminal | 300 | `current` never prints a secret. `check-live` makes no request without a yes |
 | S20-T4 | Clean-machine proof **[owner runs the Mac part and approves any live check]** | S20 Gateway in the menu | AC-42, AC-44, AC-48, AC-49 | `tests/gateway_e2e_test.sh`, `docs/plan/evidence/gateway-setup.md`. Linux in CI: setup by flags, run, status, removal. macOS: the owner runs the menu once and keeps the transcript, because no CI coverage of Docker on macOS is assumed | 180 | n/a: end-to-end examples |
 
+### BUG-8 rag ports on this computer only
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| FIX-8 | rag ports on this computer only | BUG-8 | AC-51 | `capabilities/rag/docker-compose.yml` (bind both published ports to `127.0.0.1`), `tests/rag_install_test.sh`, `capabilities/rag/README.md` | 30 | n/a: a two-line config change. Example test only |
+
 ## Deferred acceptance criteria
 
 - AC-10: slice S2, planned after the owner accepts S1.
@@ -227,4 +234,4 @@ Full design: `docs/plan/architecture-gateway.md`. Build order S16 to S20; S17 ca
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026

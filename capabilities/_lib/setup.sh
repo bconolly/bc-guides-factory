@@ -96,27 +96,30 @@ setup_secret() {
 }
 
 setup_value() {
-  local key="$1" type="$2" prompt="$3" def="$4"
+  local key="$1" type="$2" prompt="$3" def="$4" optional="$5"
   if setup_given "$key"; then ask_normalise "$type"
-  elif [ -t 0 ]; then ask_value "$type" "$prompt" "$def"
+  elif [ -t 0 ]; then
+    [ "$optional" != true ] || [ -n "$def" ] || prompt="$prompt (Enter to skip)"
+    ask_value "$type" "$prompt" "$def" "$optional"
   else
-    ask_type_ok "$type" "$def" || setup_need "--set $key=VALUE"
+    { [ "$optional" = true ] && [ -z "$def" ]; } || ask_type_ok "$type" "$def" || setup_need "--set $key=VALUE"
     ASK_ANSWER="$def"
   fi
 }
 
 setup_answer() {
-  local i="$1" n="$2" type="$3" prompt="$4" flag="$5" def="$6" when="$7" have="$8" id="$9"
+  local i="$1" n="$2" type="$3" prompt="$4" flag="$5" def="$6" when="$7" have="$8" id="$9" optional="${10}"
   if [ "$type" = secret ]; then setup_secret "$i" "$n.$id" "$prompt" "$have"; return; fi
-  setup_value "$n.$id" "$type" "$prompt" "$def" || return 1
-  summary+=("$n: $prompt: $ASK_ANSWER")
-  if [ "$type" != yesno ]; then arg_owner+=("$i" "$i"); arg_val+=("$flag" "$ASK_ANSWER")
+  setup_value "$n.$id" "$type" "$prompt" "$def" "$optional" || return 1
+  summary+=("$n: $prompt: ${ASK_ANSWER:-(skipped)}")
+  if [ -z "$ASK_ANSWER" ]; then return 0
+  elif [ "$type" != yesno ]; then arg_owner+=("$i" "$i"); arg_val+=("$flag" "$ASK_ANSWER")
   elif [ "$ASK_ANSWER" = "$when" ]; then arg_owner+=("$i"); arg_val+=("$flag")
   fi
 }
 
 setup_ask() {
-  local i="$1" n="$2" m cur type prompt flag def when have id
+  local i="$1" n="$2" m cur type prompt flag def when have id optional
   m="$(manifest_of "$n")"
   cur="$(setup_current "$n")" || refuse "$n: its current command did not print one JSON object, so nothing was installed"
   printf '\n%s\n' "$n" >&2
@@ -124,11 +127,11 @@ setup_ask() {
   while IFS= read -r -d '' type <&3; do
     IFS= read -r -d '' prompt <&3; IFS= read -r -d '' flag <&3
     IFS= read -r -d '' def <&3; IFS= read -r -d '' when <&3; IFS= read -r -d '' have <&3
-    IFS= read -r -d '' id <&3
-    setup_answer "$i" "$n" "$type" "$prompt" "$flag" "$def" "$when" "$have" "$id" || return 1
+    IFS= read -r -d '' id <&3; IFS= read -r -d '' optional <&3
+    setup_answer "$i" "$n" "$type" "$prompt" "$flag" "$def" "$when" "$have" "$id" "$optional" || return 1
   done 3< <(jq -j --argjson cur "$cur" '
     def clean: tostring | if test("[[:cntrl:]]") then "" else . end;
-    .setup.questions[]? | (.type, .ask, .flag // "", ($cur[.id] // .default // "" | clean), .when // "", ($cur[.id] == true | tostring), .id) | ., "\u0000"' "$m")
+    .setup.questions[]? | (.type, .ask, .flag // "", ($cur[.id] // .default // "" | clean), .when // "", ($cur[.id] == true | tostring), .id, (.optional == true | tostring)) | ., "\u0000"' "$m")
 }
 
 setup_check() {

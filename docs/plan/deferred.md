@@ -364,3 +364,12 @@ Card answers. The chosen rows are planned in slice S15.
 | S16-T4-code-3 | S16-T4 | the property runs use one fixed seed, as S16-T1-code-1 (tests/cap_setup_test.sh:221) | code-reviewer | open |
 | S16-T4-sec-1 | S16-T4 | ask_piped does not clear ASK_ANSWER first, so a read error could keep an earlier value as the secret; not run (capabilities/_lib/ask.sh:20) | security-reviewer | open |
 | S16-T4-sec-2 | S16-T4 | a current command answering JSON false falls back to the manifest default, and the README does not say how yes/no is written (capabilities/_lib/setup.sh) | security-reviewer | open |
+| S16-T5-sec-3 | S16-T5 | rag's Postgres and Ollama ports are published on all interfaces; owner chose to fix on this branch (capabilities/rag/docker-compose.yml) | security-reviewer | fixed in FIX-8 |
+| S16-T5-sec-4 | S16-T5 | with --add rag --yes and no terminal, start defaults to yes, and the README does not point to --set rag.start=no (capabilities/README.md) | security-reviewer | open |
+| S16-T5-sec-5 | S16-T5 | an .env already written unquoted by the old installer is sourced before it can be rewritten, so it needs a hand edit (capabilities/rag/README.md) | security-reviewer | open |
+| S16-T5-sec-6 | S16-T5 | a read error from grep is treated as no lines left, which could replace .env with one line (capabilities/rag/install.sh:42) | security-reviewer | open |
+| FIX-8-sec-1 | FIX-8 | security.md has no row for rag's published ports (docs/plan/security.md) | security-reviewer | open |
+| FIX-8-sec-2 | FIX-8 | unverified: Docker Engine before 28.0 on Linux may let hosts on the same segment reach 127.0.0.1 ports; missing fact: not checked against Docker's documentation (capabilities/rag/README.md) | security-reviewer | open |
+| FIX-8-sec-3 | FIX-8 | extract ports_local_only into a shared test helper when S18-T3 needs it (tests/rag_install_test.sh) | security-reviewer | open |
+| FIX-8-sec-4 | FIX-8 | ports_local_only reads text, so ports added by include, extends or an override file would be missed (tests/rag_install_test.sh) | security-reviewer | open |
+| FIX-8-sec-5 | FIX-8 | rag's database password is fixed and the ollama image is not pinned (capabilities/rag/docker-compose.yml) | security-reviewer | open |

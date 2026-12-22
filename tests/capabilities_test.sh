@@ -65,6 +65,13 @@ for bad_setup in null '"x"' '[]' '{"extra":1}' '{"notes":"x"}' '{"notes":[""]}' 
   with_setup "$bad_setup"; check "validate rejects the setup block $bad_setup" test "$(vrc)" = 1
 done
 
+for v in true false; do
+  with_setup "$(jq -c --argjson v "$v" '.questions[2].optional = $v' <<<"$FULL")"; check "validate accepts optional $v on a dir question" test "$(vrc)" = 0
+done
+for bad in '.questions[2].optional = "yes"' '.questions[2].optional = null' '.questions[0].optional = true' '.questions[1].optional = true' '.questions[3].optional = true'; do
+  with_setup "$(jq -c "$bad" <<<"$FULL")"; check "validate rejects $bad" test "$(vrc)" = 1
+done
+
 for flag in --project --add --set --secret-stdin --yes --wipe; do
   with_setup "$(jq -c --arg f "$flag" '.questions[1].flag = $f' <<<"$FULL")"; check "validate rejects the reserved flag $flag" test "$(vrc)" = 1
 done

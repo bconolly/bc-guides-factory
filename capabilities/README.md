@@ -12,6 +12,7 @@ Optional add-ons to the factory. The factory's own `install.sh` never installs, 
 ## The shared command
 
 ```bash
+capabilities/cap.sh setup     [--project DIR]               # guided setup: pick from a numbered menu
 capabilities/cap.sh list      [--project DIR]               # what exists, and what the project has recorded
 capabilities/cap.sh install   NAME [--project DIR] [-- ARGS] # runs the capability's own installer, then records it
 capabilities/cap.sh status    NAME [--project DIR]
@@ -26,6 +27,18 @@ capabilities/cap.sh validate                                 # checks every mani
 Exit codes: 0 ok, 1 a check or the capability's command failed, 2 refused (bad arguments, unknown capability, missing requirement, symbolic link or malformed record). `run` is the exception once it starts the run command: it exits with that command's own code, so read the capability's README for what each code means.
 
 `run` works for any capability whose manifest has a `run` command, whatever its scope. Before it starts, it checks the capability's `requires`, and the `requires` of every capability named in `depends`, and refuses (exit 2) if a command is missing.
+
+## Guided setup
+
+`cap.sh setup --project ../app` lists each capability that can be installed, numbered, with whether the project already has it. Type one or more numbers (for example `1 2`), or `q` to quit. For your picks it then:
+
+1. Checks what each one needs, names anything missing and offers to continue with the rest.
+2. Asks that capability's own questions. Press Enter to take the default shown in brackets, or to skip a question marked `Enter to skip`.
+3. Shows a summary. Nothing is installed until you answer `y`.
+
+`rag` asks for the git repo its daily auto-update reads (optional) and whether to start the database and ingest now. `active-security` asks nothing: you fill in `docs/plan/scope.toml` yourself, because that file is your authorisation to scan.
+
+One capability failing does not stop the others. The exit code is 1 when anything you picked was not installed.
 
 ## What a project records
 
@@ -65,6 +78,7 @@ Each record holds the capability's name, version and install date. `install` wri
   - `flag`: the installer argument the answer becomes, in `--name` form. Flags differ, and `--project`, `--add`, `--set`, `--secret-stdin`, `--yes` and `--wipe` are reserved. Required, except on a `secret`, which has none because it goes to the installer on standard input.
   - `default`: optional text that suits the type (an amount such as `12.50`, `yes` or `no`, or a folder). A `secret` has none.
   - `when`: `yes` or `no`, required on `yesno` and not allowed elsewhere. The flag is passed when the answer equals it.
+  - `optional`: `true` or `false`, only on `dir`. An optional question with no default is skipped by an empty line, and needs no flag without a terminal. A skipped question passes no flag.
 
 `cap.sh setup` can also be answered by flags: `--add NAME` (repeatable) picks a capability, `--set NAME.ID=VALUE` (repeatable) answers a question, `--secret-stdin NAME.ID` reads the secret as one line from standard input, and `--yes` skips the confirmations. A secret is never a flag value. A value by flag passes the same check as a typed one. Without a terminal nothing is asked: a question with no flag takes its default, a secret already set is kept, and setup is refused, naming the flag, when anything else is missing.
 

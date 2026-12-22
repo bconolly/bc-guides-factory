@@ -99,7 +99,7 @@ ask_normalise() {
 }
 
 ask_value() {
-  local type="$1" prompt="$2" def="${3:-}" read_with=ask_line
+  local type="$1" prompt="$2" def="${3:-}" optional="${4:-}" read_with=ask_line
   [ -n "$(ask_hint "$type")" ] || { ASK_ANSWER=""; return 1; }
   if [ "$type" = secret ]; then read_with=ask_secret def=""; fi
   ask_type_ok "$type" "$def" || def=""
@@ -107,6 +107,7 @@ ask_value() {
   while "$read_with" "$prompt: "; do
     [ -n "$ASK_ANSWER" ] || ASK_ANSWER="$def"
     ask_normalise "$type"
+    [ -n "$ASK_ANSWER" ] || [ "$optional" != true ] || return 0
     ask_type_ok "$type" "$ASK_ANSWER" && return 0
     ask_hint "$type" >&2
   done
