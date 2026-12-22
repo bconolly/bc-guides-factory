@@ -38,15 +38,78 @@ setup_current() {
   printf '%s' "$out"
 }
 
-setup_answer() {
-  local i="$1" n="$2" type="$3" prompt="$4" flag="$5" def="$6" when="$7" have="$8"
-  if [ "$type" = secret ]; then
+setup_need() { refuse "there is no terminal to ask at, so add $1"; }
+
+setup_confirm() { [ "$yes" = 1 ] || ask_confirm "$1"; }
+
+setup_has() {
+  local want="$1" w
+  shift
+  for w in "$@"; do [ "$w" != "$want" ] || return 0; done
+  return 1
+}
+
+setup_type() {
+  local n="${1%%.*}" id="${1#*.}"
+  shift
+  setup_has "$n" "$@" || return 0
+  jq -r --arg id "$id" '.setup.questions[]? | select(.id == $id) | .type' "$(manifest_of "$n")"
+}
+
+setup_given() {
+  local s found=1
+  for s in ${sets[@]+"${sets[@]}"}; do
+    [ "${s%%=*}" != "$1" ] || { ASK_ANSWER="${s#*=}"; found=0; }
+  done
+  return "$found"
+}
+
+setup_flags() {
+  local s key type
+  for s in ${sets[@]+"${sets[@]}"}; do
+    key="${s%%=*}"
+    [[ "$s" == *=* && "$key" == *.* ]] || refuse "--set takes NAME.ID=VALUE"
+    type="$(setup_type "$key" "$@")"
+    [ -n "$type" ] || refuse "--set names no question of a chosen capability"
+    [ "$type" != secret ] || refuse "--set does not take a secret, use --secret-stdin $key"
+    ASK_ANSWER="${s#*=}"; ask_normalise "$type"
+    ask_type_ok "$type" "$ASK_ANSWER" || refuse "--set $key: $(ask_hint "$type")"
+  done
+  [ -z "$secret_for" ] && return 0
+  [[ "$secret_for" == *.* ]] && [ "$(setup_type "$secret_for" "$@")" = secret ] ||
+    refuse "--secret-stdin names no secret question of a chosen capability"
+}
+
+setup_secret() {
+  local i="$1" key="$2" prompt="$3" have="$4" shown=""
+  if [ "$key" = "$secret_for" ]; then
+    [ ! -t 0 ] || shown="$prompt (hidden): "
+    ask_secret "$shown" && ask_type_ok secret "$ASK_ANSWER" || refuse "--secret-stdin found no usable line on standard input"
+  else
+    if [ ! -t 0 ]; then
+      [ "$have" = true ] || setup_need "--secret-stdin $key"
+      return 0
+    fi
     if [ "$have" = true ] && ! ask_confirm "$prompt is already set. Replace it?"; then return 0; fi
     ask_value secret "$prompt (hidden)" || return 1
-    secrets[i]="$ASK_ANSWER"
-    return 0
   fi
-  ask_value "$type" "$prompt" "$def" || return 1
+  secrets[i]="$ASK_ANSWER"
+}
+
+setup_value() {
+  local key="$1" type="$2" prompt="$3" def="$4"
+  if setup_given "$key"; then ask_normalise "$type"
+  elif [ -t 0 ]; then ask_value "$type" "$prompt" "$def"
+  else
+    ask_type_ok "$type" "$def" || setup_need "--set $key=VALUE"
+    ASK_ANSWER="$def"
+  fi
+}
+
+setup_answer() {
+  local i="$1" n="$2" type="$3" prompt="$4" flag="$5" def="$6" when="$7" have="$8" id="$9"
+  if [ "$type" = secret ]; then setup_secret "$i" "$n.$id" "$prompt" "$have"; return; fi
+  setup_value "$n.$id" "$type" "$prompt" "$def" || return 1
   summary+=("$n: $prompt: $ASK_ANSWER")
   if [ "$type" != yesno ]; then arg_owner+=("$i" "$i"); arg_val+=("$flag" "$ASK_ANSWER")
   elif [ "$ASK_ANSWER" = "$when" ]; then arg_owner+=("$i"); arg_val+=("$flag")
@@ -54,7 +117,7 @@ setup_answer() {
 }
 
 setup_ask() {
-  local i="$1" n="$2" m cur type prompt flag def when have
+  local i="$1" n="$2" m cur type prompt flag def when have id
   m="$(manifest_of "$n")"
   cur="$(setup_current "$n")" || refuse "$n: its current command did not print one JSON object, so nothing was installed"
   printf '\n%s\n' "$n" >&2
@@ -62,10 +125,11 @@ setup_ask() {
   while IFS= read -r -d '' type <&3; do
     IFS= read -r -d '' prompt <&3; IFS= read -r -d '' flag <&3
     IFS= read -r -d '' def <&3; IFS= read -r -d '' when <&3; IFS= read -r -d '' have <&3
-    setup_answer "$i" "$n" "$type" "$prompt" "$flag" "$def" "$when" "$have" || return 1
+    IFS= read -r -d '' id <&3
+    setup_answer "$i" "$n" "$type" "$prompt" "$flag" "$def" "$when" "$have" "$id" || return 1
   done 3< <(jq -j --argjson cur "$cur" '
     def clean: tostring | if test("[[:cntrl:]]") then "" else . end;
-    .setup.questions[]? | (.type, .ask, .flag // "", ($cur[.id] // .default // "" | clean), .when // "", ($cur[.id] == true | tostring)) | ., "\u0000"' "$m")
+    .setup.questions[]? | (.type, .ask, .flag // "", ($cur[.id] // .default // "" | clean), .when // "", ($cur[.id] == true | tostring), .id) | ., "\u0000"' "$m")
 }
 
 setup_check() {
@@ -92,6 +156,20 @@ setup_install() {
   [ -z "$failed" ] || { echo "cap: not installed:$failed" >&2; return 1; }
 }
 
+setup_picks() {
+  local i a
+  if [ "${#add[@]}" -gt 0 ]; then
+    for a in "${add[@]}"; do
+      setup_has "$a" "$@" || refuse "--add names no capability that can be set up here"
+    done
+    for i in "$@"; do ! setup_has "$i" "${add[@]}" || picked+=("$i"); done
+    return 0
+  fi
+  [ -t 0 ] || setup_need "--add NAME"
+  ask_pick "$#" $'\nAdd which? (for example 1 3, or q to quit): ' || return 1
+  for i in $ASK_ANSWER; do picked+=("${!i}"); done
+}
+
 setup_stop() { echo "cap: nothing installed"; exit "$1"; }
 
 do_setup() {
@@ -101,13 +179,14 @@ do_setup() {
   for n in $(setup_names); do names+=("$n"); done
   [ "${#names[@]}" -gt 0 ] || refuse "there is no capability to set up"
   setup_list "${names[@]}"
-  ask_pick "${#names[@]}" $'\nAdd which? (for example 1 3, or q to quit): ' || setup_stop 0
-  for i in $ASK_ANSWER; do picked+=("${names[i-1]}"); done
+  setup_picks "${names[@]}" || setup_stop 0
+  setup_flags "${picked[@]}"
+  [ -t 0 ] || [ "$yes" = 1 ] || setup_need --yes
   setup_check "${picked[@]}"
   [ "${#ready[@]}" -gt 0 ] || setup_stop 1
   if [ "$missing" = 1 ]; then
     list="$(printf ', %s' "${ready[@]}")"
-    ask_confirm $'\n'"Continue with ${list#, } only?" || setup_stop 1
+    setup_confirm $'\n'"Continue with ${list#, } only?" || setup_stop 1
   fi
   for i in "${!ready[@]}"; do setup_ask "$i" "${ready[i]}" || setup_stop "$missing"; done
   printf '\nSummary for %s\n' "$project"
@@ -116,7 +195,7 @@ do_setup() {
     jq -r '.setup.notes[]? | "    \(.)"' "$(manifest_of "$n")"
   done
   [ "${#summary[@]}" -eq 0 ] || printf '  %s\n' "${summary[@]}"
-  ask_confirm "Install?" || setup_stop "$missing"
+  setup_confirm "Install?" || setup_stop "$missing"
   setup_install || exit 1
   exit "$missing"
 }

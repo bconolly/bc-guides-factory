@@ -90,6 +90,12 @@ ask_hint() {
   esac
 }
 
+ask_normalise() {
+  [ "$1" = yesno ] || return 0
+  if [[ "$ASK_ANSWER" =~ $ASK_YES_RE ]]; then ASK_ANSWER=yes; fi
+  if [[ "$ASK_ANSWER" =~ $ASK_NO_RE ]]; then ASK_ANSWER=no; fi
+}
+
 ask_value() {
   local type="$1" prompt="$2" def="${3:-}" read_with=ask_line
   [ -n "$(ask_hint "$type")" ] || { ASK_ANSWER=""; return 1; }
@@ -98,10 +104,7 @@ ask_value() {
   [ -z "$def" ] || prompt="$prompt [$def]"
   while "$read_with" "$prompt: "; do
     [ -n "$ASK_ANSWER" ] || ASK_ANSWER="$def"
-    if [ "$type" = yesno ]; then
-      if [[ "$ASK_ANSWER" =~ $ASK_YES_RE ]]; then ASK_ANSWER=yes; fi
-      if [[ "$ASK_ANSWER" =~ $ASK_NO_RE ]]; then ASK_ANSWER=no; fi
-    fi
+    ask_normalise "$type"
     ask_type_ok "$type" "$ASK_ANSWER" && return 0
     ask_hint "$type" >&2
   done

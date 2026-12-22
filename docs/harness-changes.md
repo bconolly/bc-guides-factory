@@ -162,3 +162,6 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 22/12 | S16 | S16-T3 | tests/capabilities_test.sh | changed | Uses the shared factory and pick helpers. No check removed or weakened. | AC-40 |
 | 22/12 | S16 | S16-T3 | tests/ask_test.sh | changed | Uses the shared pick helper. No check removed or weakened. | AC-38 |
 | 22/12 | S16 | S16-T4 | tests/cap_setup_test.sh | changed | Adds checks that a `current` command that fails or does not print exactly one JSON object stops setup with nothing installed. Stricter only. | AC-40 |
+| 22/12 | S16 | S16-T4 | tests/cap_setup_test.sh | changed | Adds checks and three properties for setup by flags. The existing menu checks now type at a pseudo-terminal, because a pipe with no terminal is now refused. The stub installer also records each argument. No check removed or weakened. | AC-41 |
+| 22/12 | S16 | S16-T4 | tests/_seed.sh | changed | Takes in the text generator from ask_test.sh so both suites use it. Same code. | n/a |
+| 22/12 | S16 | S16-T4 | tests/ask_test.sh | changed | Uses the shared text generator. No check removed or weakened. | AC-41 |

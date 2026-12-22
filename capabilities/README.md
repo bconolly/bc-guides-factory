@@ -66,6 +66,8 @@ Each record holds the capability's name, version and install date. `install` wri
   - `default`: optional text that suits the type (an amount such as `12.50`, `yes` or `no`, or a folder). A `secret` has none.
   - `when`: `yes` or `no`, required on `yesno` and not allowed elsewhere. The flag is passed when the answer equals it.
 
+`cap.sh setup` can also be answered by flags: `--add NAME` (repeatable) picks a capability, `--set NAME.ID=VALUE` (repeatable) answers a question, `--secret-stdin NAME.ID` reads the secret as one line from standard input, and `--yes` skips the confirmations. A secret is never a flag value. A value by flag passes the same check as a typed one. Without a terminal nothing is asked: a question with no flag takes its default, a secret already set is kept, and setup is refused, naming the flag, when anything else is missing.
+
 A new capability needs a folder, a manifest, tests in `tests/`, a line in `.github/workflows/test.yml` and a README. `cap.sh validate` must pass.
 
 ## Plugins

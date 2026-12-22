@@ -7,7 +7,8 @@ usage() {
   cat >&2 <<'EOF'
 usage: cap.sh list      [--project DIR]
        cap.sh validate
-       cap.sh setup     [--project DIR]
+       cap.sh setup     [--project DIR] [--add NAME]... [--set NAME.ID=VALUE]...
+                        [--secret-stdin NAME.ID] [--yes]
        cap.sh install   NAME [--project DIR] [-- ARGS...]
        cap.sh status    NAME [--project DIR]
        cap.sh uninstall NAME [--project DIR] [-- ARGS...]
@@ -22,12 +23,26 @@ command -v jq >/dev/null 2>&1 || refuse "jq is required"
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 name=""; project="$PWD"; extra=()
+add=(); sets=(); secret_for=""; yes=0
 case "$cmd" in install|status|uninstall|run) [ $# -ge 1 ] || usage; name="$1"; shift ;; list|validate|doctor|setup) ;; *) usage ;; esac
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) [ $# -ge 2 ] || refuse "--project needs a folder"; project="$2"; shift 2 ;;
     --) shift; extra=("$@"); break ;;
-    *) refuse "unknown argument: $1" ;;
+    --add|--set|--secret-stdin|--yes)
+      [ "$cmd" = setup ] || refuse "unknown argument: $1"
+      if [ "$1" = --yes ]; then yes=1; shift; continue; fi
+      [ $# -ge 2 ] || refuse "$1 needs a value"
+      case "$1" in
+        --add) add+=("$2") ;;
+        --set) sets+=("$2") ;;
+        *) [ -z "$secret_for" ] && [ -n "$2" ] || refuse "--secret-stdin takes one NAME.ID, once"; secret_for="$2" ;;
+      esac
+      shift 2 ;;
+    *)
+      shown="${1%%=*}"
+      [ "$cmd" != setup ] || [[ "$shown" == --* ]] || shown="(not shown)"
+      refuse "unknown argument: $shown" ;;
   esac
 done
 case "$cmd" in install|uninstall|run) ;; *) [ "${#extra[@]}" -eq 0 ] || refuse "extra arguments are only for install, uninstall and run" ;; esac

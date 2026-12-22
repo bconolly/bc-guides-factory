@@ -13,7 +13,7 @@ stub() {
   local n="$1" extra="${2:-}"; [ -n "$extra" ] || extra='{}'
   mkcap "$n" local "$(jq -cn --argjson e "$extra" '{commands:{install:["do.sh","install"],uninstall:["do.sh","uninstall"]}} * $e')"
   { echo '#!/usr/bin/env bash'
-    echo "echo \"\$@\" >> '$W/$n.calls'; cat >> '$W/$n.stdin'"
+    echo "echo \"\$@\" >> '$W/$n.calls'; printf '[%s]' \"\$@\" >> '$W/$n.argv'; cat >> '$W/$n.stdin'"
     echo "[ -z \"\${FAIL_${n}:-}\" ] || exit 7"
     echo "echo ok >> '$W/$n.done'"; } > "$C/$n/do.sh"
 }
@@ -26,8 +26,10 @@ stub alpha "$QUESTIONS"; stub beta; stub gamma
 mkcap runner none '{"commands":{"run":["do.sh"]}}'
 
 P="$W/project"
-fresh() { rm -rf "$P" "$W"/*.calls "$W"/*.stdin "$W"/*.done; mkdir -p "$P"; }
-setup() { local in="$1"; shift; printf '%s' "$in" | bash "$CAP" setup --project "$P" "$@" >"$W/out" 2>&1; code=$?; }
+fresh() { rm -rf "$P" "$W"/*.calls "$W"/*.argv "$W"/*.stdin "$W"/*.done; mkdir -p "$P"; }
+typed() { local in="$1"; shift; python3 "$PTY" READY "$in"$'\x04' -- bash -c 'stty -echo; echo READY; exec "$@"' _ bash "$@" >"$W/out" 2>&1; code=$?; }
+setup() { local in="$1"; shift; typed "$in" "$CAP" setup --project "$P" "$@"; }
+piped() { local in="$1"; shift; printf '%s' "$in" | timeout 20 bash "$CAP" setup --project "$P" "$@" >"$W/out" 2>&1; code=$?; }
 shows() { grep -qF -- "$1" "$W/out"; }
 lacks() { ! grep -qF -- "$1" "$W/out"; }
 row() { grep -qE -- "^ +$1 +$2 +$3 " "$W/out"; }
@@ -160,11 +162,108 @@ done
 unset FAIL_alpha FAIL_beta FAIL_gamma
 check "property: recorded is what installed, and without a yes nothing runs or changes ($held of $CASES; $installed yes, $declined not)" test "$held" = "$CASES" -a "$installed" -gt 20 -a "$declined" -gt 20
 
+FLAGS=(--add alpha --secret-stdin alpha.key --yes)
+refused() { test "$code" = 2 && shows "$1" && untouched; }
+
+fresh; piped "" --add gamma --add beta --add gamma --yes
+check "without a terminal, flags alone install the named capabilities" test "$code" = 0 -a "$(recorded)" = "beta gamma "
+check "  ...each once, asking nothing" lacks "Add which?"
+fresh; piped $'sk-flag-1\n' "${FLAGS[@]}" --set alpha.cap=7 --set alpha.start=n
+check "answers by flag reach the installer, with defaults for the rest" grep -qxF -- "install --month-usd 7 --source . --no-start" "$W/alpha.calls"
+check "  ...the secret on standard input only" grep -qxF sk-flag-1 "$W/alpha.stdin"
+check "  ...never printed" lacks sk-flag-1
+fresh; piped "" --add beta
+check "without a terminal and without --yes it refuses, naming it" refused "--yes"
+fresh; piped "" --yes
+check "  ...without --add too" refused "--add NAME"
+fresh; piped "" --add alpha --yes
+check "  ...and without the secret" refused "--secret-stdin alpha.key"
+stub eps '{"setup":{"questions":[{"id":"cap","type":"usd","ask":"Cap","flag":"--cap"}]}}'
+fresh; piped "" --add eps --yes
+check "  ...and without a value that has no default" refused "--set eps.cap=VALUE"
+rm -rf "$C/eps"
+mkfifo "$W/never"; exec 9<>"$W/never"
+fresh; timeout 20 bash "$CAP" setup --project "$P" <&9 >"$W/out" 2>&1; code=$?
+check "  ...and it does not wait for input" refused "--add NAME"
+fresh; timeout 20 bash "$CAP" setup --project "$P" --add alpha --yes <&9 >"$W/out" 2>&1; code=$?
+check "  ...even part way through" refused "--secret-stdin alpha.key"
+exec 9>&-
+fresh; piped "" --add alpha --yes --set alpha.key=sk-argv-2
+check "--set refuses a secret" refused "--secret-stdin"
+check "  ...without repeating it" lacks sk-argv-2
+for stray in sk-argv-3 --secret=sk-argv-3; do
+  fresh; piped "" --add beta --yes "$stray"
+  check "a stray argument ($stray) is refused" refused "unknown argument"
+  check "  ...without repeating its value" lacks sk-argv-3
+done
+for bad in "--set alpha.cap=abc" "--set alpha.nope=1" "--set beta.cap=1" "--set cap=1" "--set alpha.cap" "--secret-stdin alpha.cap" "--secret-stdin beta.key" "--secret-stdin alpha.key" "--add runner" "--add nope"; do
+  fresh; read -ra words <<<"$bad"; piped $'sk-x\n' "${FLAGS[@]}" "${words[@]}"
+  check "a bad flag is refused: $bad" refused "cap:"
+done
+fresh; piped "" "${FLAGS[@]}"
+check "an empty secret on standard input is refused" refused "--secret-stdin"
+fresh; setup $'sk-t\n\n\n' --add alpha --yes --set alpha.cap=9
+check "at a terminal only what is missing is asked" test "$code" = 0 -a "$(cat "$W/alpha.calls")" = "install --month-usd 9 --source ."
+check "  ...and --yes skips the confirmation" lacks "Install?"
+jq '.requires += ["no-such-tool"]' "$C/beta/capability.json" > "$W/m" && cp "$W/m" "$C/beta/capability.json"
+fresh; piped "" --add beta --add gamma --yes
+check "with --yes the rest still installs when one lacks a tool" test "$code" = 1 -a "$(recorded)" = "gamma "
+jq '.requires = ["bash"]' "$C/beta/capability.json" > "$W/m" && cp "$W/m" "$C/beta/capability.json"
+stub alpha "$(jq -c '.commands.current = ["current.sh"]' <<<"$QUESTIONS")"
+printf 'echo '\''{"key":true}'\''\n' > "$C/alpha/current.sh"
+fresh; piped "" --add alpha --yes
+check "a secret already set needs no flag" test "$code" = 0 -a ! -s "$W/alpha.stdin"
+stub alpha "$QUESTIONS"
+bash "$CAP" status beta --project "$P" --yes >"$W/out" 2>&1
+check "the setup flags are for setup only" test "$?" = 2
+
+mkdir -p "$W/a b"
+NAMES=(alpha beta gamma)
+seed_rng 20261223
+SECRET_CHARS=(a Z 9 . - _ '$' '*' "'" '"' '\' = ' ' % ';')
+installer_saw() { cat "$W"/*.argv "$W"/alpha.stdin 2>/dev/null; }
+hides() { ! grep -rqF -- "$1" "$W"/*.argv "$W"/*.calls "$W/out" "$P" 2>/dev/null; }
+CASES=30; same=0; hidden=0; secrets_given=0
+for ((c = 0; c < CASES; c++)); do
+  secret=sk-; for ((i = RANDOM % 8; i >= 0; i--)); do pick "${SECRET_CHARS[@]}"; secret+="$PICK"; done; secret+=z
+  input=""; args=(--yes); picks=""
+  for i in 0 1 2; do
+    pick 0 1; [ "$PICK" = 1 ] || [ "$i$picks" = 2 ] || continue
+    picks+="$((i + 1)) "; args+=(--add "${NAMES[i]}")
+  done
+  if [[ "$picks" == *1* ]]; then
+    input+="$secret"$'\n'; args+=(--secret-stdin alpha.key); secrets_given=$((secrets_given+1))
+    pick "" 0 7.50 100; input+="$PICK"$'\n'; [ -z "$PICK" ] || args+=(--set "alpha.cap=$PICK")
+    pick "" . "$W/a b"; input+="$PICK"$'\n'; [ -z "$PICK" ] || args+=(--set "alpha.src=$PICK")
+    pick "" y n yes No; input+="$PICK"$'\n'; [ -z "$PICK" ] || args+=(--set "alpha.start=$PICK")
+  fi
+  fresh; setup "$picks"$'\n'"$input"$'y\n'; by_prompt="$code $(installer_saw)"; ok=0; hides "$secret" && ok=1
+  fresh
+  if [[ "$picks" == *1* ]]; then piped "$secret"$'\n' "${args[@]}"; else piped "" "${args[@]}"; fi
+  [ "$code $(installer_saw)" = "$by_prompt" ] && [ "$code" = 0 ] && same=$((same+1)) || echo "  picks $picks args ${args[*]}: [$code $(installer_saw)] is not [$by_prompt]"
+  [ "$ok" = 1 ] && hides "$secret" && ok=2
+  fresh; piped "" --add alpha --yes --set "alpha.key=$secret"
+  [ "$ok" = 2 ] && [ "$code" = 2 ] && hides "$secret" && none_called && hidden=$((hidden+1)) || echo "  secret [$secret] args ${args[*]} was exposed"
+done
+check "property: answers by prompt and by flag give the installer the same ($same of $CASES, $secrets_given with a secret)" test "$same" = "$CASES" -a "$secrets_given" -gt 5
+check "property: a secret never reaches an argument list, the output or the project ($hidden of $CASES)" test "$hidden" = "$CASES"
+
+. "$C/_lib/ask.sh"
+CASES=60; held=0; taken=0
+for ((c = 0; c < CASES; c++)); do
+  pick cap:usd src:dir start:yesno; id="${PICK%:*}"; type="${PICK#*:}"
+  gen_text; pick "$TEXT" "$TEXT" 5 . yes; value="$PICK"
+  ASK_ANSWER="$value"; ask_normalise "$type"; want=2; ! ask_type_ok "$type" "$ASK_ANSWER" || { want=0; taken=$((taken+1)); }
+  fresh; piped $'k\n' "${FLAGS[@]}" --set "alpha.$id=$value"
+  [ "$code" = "$want" ] && { [ "$want" = 0 ] || untouched; } && held=$((held+1)) || echo "  $type [$value]: exit $code, want $want"
+done
+check "property: a value by flag passes the same check as a typed one ($held of $CASES, $taken taken)" test "$held" = "$CASES" -a "$taken" -gt 10 -a "$taken" -lt "$CASES"
+
 R="$W/real"; mkdir -p "$R"; git -C "$R" init -q
-printf 'q\n' | bash "$ROOT/capabilities/cap.sh" setup --project "$R" >"$W/out" 2>&1
+typed $'q\n' "$ROOT/capabilities/cap.sh" setup --project "$R"
 check "the real factory offers rag and active-security" bash -c "grep -qE ' rag +not added' '$W/out' && grep -qE ' active-security +not added' '$W/out'"
 n=$(sed -nE 's/^ +([0-9]+) +active-security .*/\1/p' "$W/out")
-printf '%s\ny\n' "$n" | bash "$ROOT/capabilities/cap.sh" setup --project "$R" >"$W/out" 2>&1; code=$?
+typed "$n"$'\ny\n' "$ROOT/capabilities/cap.sh" setup --project "$R"
 check "setup installs the real active-security capability" test "$code" = 0 -a -f "$R/.github/active-security/run.sh"
 check "  ...and records it" grep -q "\"active-security\"" "$R/.armature/capabilities.json"
 
