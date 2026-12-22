@@ -914,6 +914,9 @@ if [ "$(uname -s)" = Linux ]; then
     [ -z "$sandbox_missing" ] || echo "Warning: Claude Code's Bash sandbox is on in .claude/settings.json and needs bubblewrap and socat (missing:$sandbox_missing). Claude Code refuses to start without them. Install them with: sudo apt-get install bubblewrap socat (or sudo dnf install bubblewrap socat)"
   fi
 fi
+if plain_file .github/CODEOWNERS && grep -q '^[^#]*@your-github-handle' "$TARGET/.github/CODEOWNERS"; then
+  echo "Reminder: .github/CODEOWNERS still holds the placeholder @your-github-handle, so those lines name nobody. Replace it with your own GitHub handle or a team."
+fi
 if [ "$upgrade" = 0 ]; then echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."
 elif [ "$up_changed" = 1 ]; then echo "Done. Upgrade finished. Start Claude Code in a new session so it picks up the new agents and hooks."
 else echo "Done."; fi
