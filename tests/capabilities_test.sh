@@ -4,6 +4,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/lib/frontmatter.sh"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
+. "$ROOT/tests/_seed.sh" || exit 1
+. "$ROOT/tests/_factory.sh" || exit 1
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 rc() { "$@" >/dev/null 2>&1; echo $?; }
 rejects() { ! bash "$CAP" validate >/dev/null 2>&1; }
@@ -11,14 +13,8 @@ rejects() { ! bash "$CAP" validate >/dev/null 2>&1; }
 check "the factory's own manifests are valid" bash "$ROOT/capabilities/cap.sh" validate
 check "the rag manifest declares exactly the reviewers' two snippets tools" bash -c "[ \"\$(jq -c '.provides.reviewer_tools' '$ROOT/capabilities/rag/capability.json')\" = '[\"mcp__plugin_armature-rag_snippets__search_snippets\",\"mcp__plugin_armature-rag_snippets__get_snippet\"]' ]"
 
-F="$W/factory"; C="$F/capabilities"; mkdir -p "$C" "$F/scripts/lib"; cp "$ROOT/capabilities/cap.sh" "$C/"; cp "$ROOT/scripts/lib/frontmatter.sh" "$F/scripts/lib/"
+F="$W/factory"; C="$F/capabilities"; mkfactory "$F"
 CAP="$C/cap.sh"
-mkcap() {
-  local n="$1" scope="$2" body="$3"; mkdir -p "$C/$n"
-  printf '#!/usr/bin/env bash\necho "$@" >> "%s/%s.calls"\n[ -z "${FAIL_%s:-}" ] || exit 7\n' "$W" "$n" "$(echo "$n" | tr a-z- A-Z_)" > "$C/$n/do.sh"
-  printf '%s\n' "$body" | jq --arg n "$n" --arg s "$scope" '{schema:1,name:$n,version:"1.0.0",description:"test capability",scope:$s,requires:["bash"],commands:{},provides:{mcp_servers:[],reviewer_tools:[],project_files:[]},docs:"README.md"} * .' > "$C/$n/capability.json"
-}
-INST='{"commands":{"install":["do.sh","install","{project}"],"status":["do.sh","status","{project}"],"uninstall":["do.sh","uninstall","{project}"]}}'
 mkcap demo local "$(jq -c '. * {provides:{mcp_servers:["demo"],reviewer_tools:["mcp__demo__read_thing"]}}' <<<"$INST")"
 mkcap shared project "$(jq -c '. * {provides:{project_files:[".github/workflows/shared.yml"]}}' <<<"$INST")"
 mkcap runner none '{"commands":{"run":["do.sh"]}}'
@@ -49,6 +45,104 @@ check "validate rejects a per-use capability with install commands" rejects
 rm -rf "$C/zz"; mkdir -p "$C/zz" "$W/elsewhere"; echo '{}' > "$W/elsewhere/capability.json"; ln -s "$W/elsewhere/capability.json" "$C/zz/capability.json"
 check "validate rejects a symbolic link manifest" rejects
 rm -rf "$C/zz"
+
+bad "a check command path with .." '{commands:{check:["../x.sh"]}}'
+bad "a missing current command script" '{commands:{current:["nope.sh"]}}'
+bad "a check command that is not a list" '{commands:{check:"do.sh"}}'
+rm -rf "$C/zz"; mkcap zz local "$(jq -c '.commands += {check:["do.sh"],current:["do.sh"]}' <<<"$INST")"
+check "validate accepts optional check and current commands" bash "$CAP" validate
+rm -rf "$C/zz"
+
+mkfactory "$W/sf"; MAIN="$C"; C="$W/sf/capabilities"; mkcap zz local "$INST"; C="$MAIN"
+SM="$W/sf/capabilities/zz/capability.json"; cp "$SM" "$W/base.json"
+vrc() { rc bash "$W/sf/capabilities/cap.sh" validate; }
+with_setup() { jq --argjson s "$1" '.setup = $s' "$W/base.json" > "$SM"; }
+FULL='{"notes":["Billed to your API key."],"questions":[{"id":"api_key","type":"secret","ask":"API key"},{"id":"month_cap","type":"usd","ask":"Cap, US$","flag":"--month-usd","default":"12.50"},{"id":"src","type":"dir","ask":"Folder","flag":"--source-repo","default":"../app"},{"id":"start","type":"yesno","ask":"Start now?","flag":"--no-start","default":"yes","when":"no"}]}'
+for ok_setup in "$FULL" '{}' '{"notes":["Only notes."]}' '{"questions":[]}'; do
+  with_setup "$ok_setup"; check "validate accepts the setup block ${ok_setup:0:40}" test "$(vrc)" = 0
+done
+for bad_setup in null '"x"' '[]' '{"extra":1}' '{"notes":"x"}' '{"notes":[""]}' '{"questions":{}}' '{"questions":[5]}'; do
+  with_setup "$bad_setup"; check "validate rejects the setup block $bad_setup" test "$(vrc)" = 1
+done
+
+for flag in --project --add --set --secret-stdin --yes --wipe; do
+  with_setup "$(jq -c --arg f "$flag" '.questions[1].flag = $f' <<<"$FULL")"; check "validate rejects the reserved flag $flag" test "$(vrc)" = 1
+done
+
+gen_setup() {
+  local n=$((RANDOM % 4 + 1)) i t secret=0 q list=""
+  for ((i = 0; i < n; i++)); do
+    pick usd dir yesno secret; t="$PICK"
+    [ "$t" != secret ] || { [ "$secret" = 0 ] || t=usd; secret=1; }
+    q="\"id\":\"q$i\",\"type\":\"$t\",\"ask\":\"Question $i?\""
+    [ "$t" = secret ] || q="$q,\"flag\":\"--q$i-x\""
+    [ "$t" != yesno ] || { pick yes no; q="$q,\"when\":\"$PICK\""; }
+    if [ "$t" != secret ] && [ $((RANDOM % 2)) = 0 ]; then
+      case "$t" in usd) pick 0 5 12.50 ;; dir) pick . ../app "/a b" ;; yesno) pick yes no ;; esac
+      q="$q,\"default\":\"$PICK\""
+    fi
+    list="$list${list:+,}{$q}"
+  done
+  GEN="{\"notes\":[\"n\"],\"questions\":[$list]}"
+}
+BADTEXT=('""' 5 null '[]' '"a\nb"' '"a\u001bb"')
+break_setup() {
+  local i="$1" t="$2" field v
+  pick id type ask flag default when unknown; field="$PICK"
+  case "$field" in
+    id) pick "${BADTEXT[@]}" '"A"' '"a b"' '"1a"' del ;;
+    type) pick "${BADTEXT[@]}" '"int"' del ;;
+    ask) pick "${BADTEXT[@]}" del ;;
+    flag) if [ "$t" = secret ]; then pick '"--key"'; else pick "${BADTEXT[@]}" '"x"' '"-x"' '"--"' '"--X"' '"--a b"' '"--a=b"' '"--project"' '"--yes"' '"--wipe"' del; fi ;;
+    default) case "$t" in
+        usd) pick "${BADTEXT[@]}" '"abc"' '"-1"' '"1."' '"5\n"' 5 ;; yesno) pick "${BADTEXT[@]}" '"maybe"' true ;;
+        dir) pick "${BADTEXT[@]}" true ;; secret) pick '"hunter2"' ;;
+      esac ;;
+    when) if [ "$t" = yesno ]; then pick "${BADTEXT[@]}" '"maybe"' del; else pick '"yes"'; fi ;;
+    unknown) field=defualt; pick 1 ;;
+  esac
+  v="$PICK"
+  if [ "$v" = del ]; then BROKE=".questions[$i] |= del(.$field)"; else BROKE=".questions[$i].$field = $v"; fi
+}
+
+seed_rng 20261222
+held=0; accepted=0; CASES=100
+for ((c = 0; c < CASES; c++)); do
+  gen_setup; with_setup "$GEN"; [ "$(vrc)" = 0 ] && accepted=$((accepted+1)) || echo "  rejected: $GEN"
+  n=$(jq '.questions | length' <<<"$GEN"); i=$((RANDOM % n))
+  break_setup "$i" "$(jq -r ".questions[$i].type" <<<"$GEN")"
+  with_setup "$(jq -c "$BROKE" <<<"$GEN")"; [ "$(vrc)" = 1 ] && held=$((held+1)) || echo "  accepted: $BROKE on $GEN"
+done
+check "property: every generated setup block is valid ($accepted of $CASES)" test "$accepted" = "$CASES"
+check "property: one broken field in a valid setup block fails validate ($held of $CASES)" test "$held" = "$CASES"
+for dup in '.setup.questions[2].id = "month_cap"' '.setup.questions[2].flag = "--month-usd"' '.setup.questions += [{id:"k2",type:"secret",ask:"Second"}]'; do
+  with_setup "$FULL"; jq "$dup" "$SM" > "$W/m" && mv "$W/m" "$SM"; check "validate rejects $dup" test "$(vrc)" = 1
+done
+
+gen_json() {
+  local d="$1" i n key
+  if [ "$d" -ge 3 ] || [ $((RANDOM % 3)) != 0 ]; then
+    pick null true false 0 1 -1.5 1e400 '""' '"x"' '"zz"' '"../x"' '"--x"' '"a\nb"' '"a\u0000b"' '"[("' '"local"' '"secret"' '[]' '{}'
+    J="$J$PICK"; return 0
+  fi
+  n=$((RANDOM % 3)); key=$((RANDOM % 2))
+  [ "$key" = 0 ] && J="$J[" || J="$J{"
+  for ((i = 0; i < n; i++)); do
+    [ "$i" = 0 ] || J="$J,"
+    [ "$key" = 0 ] || { pick schema name commands install provides setup questions notes id type flag default when; J="$J\"$PICK\":"; }
+    gen_json $((d+1))
+  done
+  [ "$key" = 0 ] && J="$J]" || J="$J}"
+}
+with_setup "$FULL"; cp "$SM" "$W/full.json"
+ended=0
+for ((c = 0; c < CASES; c++)); do
+  J=""; gen_json 0; r=$RANDOM
+  if [ $((c % 10)) = 0 ]; then printf '%s\n' "$J" > "$SM"
+  else jq --argjson v "$J" --argjson r "$r" '[paths] as $p | setpath($p[$r % ($p | length)]; $v)' "$W/full.json" > "$SM"; fi
+  code=$(vrc); case "$code" in 0|1) ended=$((ended+1)) ;; *) echo "  exit $code on $(cat "$SM")" ;; esac
+done
+check "property: validate ends in 0 or 1 on any JSON ($ended of $CASES)" test "$ended" = "$CASES"
 
 P="$W/project"; mkdir -p "$P"; git -C "$P" init -q
 check "unknown command is a usage error" [ "$(rc bash "$CAP" frobnicate)" = 2 ]

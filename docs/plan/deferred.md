@@ -330,8 +330,37 @@ Card answers. The chosen rows are planned in slice S15.
 | S14-fix2-code-1 | S14-fix2 | no check ties the ARMATURE_SKIP_FSM setting in test.yml to an unconditional fsm job, so dropping that job would silently lose fsm in CI (tests/ci_test.sh:532) | code-reviewer | planned in S15-T5 |
 | S14-fix2-sec-1 | S14-fix2 | same gap as S14-fix2-code-1; add a check reusing job_block and job_has | security-reviewer | planned in S15-T5 |
 | S14-fix2-sec-2 | S14-fix2 | the branch rule on main should also require the fsm check, or a red fsm will not block a merge (owner setting, not visible from the repo) | security-reviewer | open |
+| NM-1-code-1 | NM-1 | finding a plan table column by header exists three times and check-owners.sh does not normalise header cells (capabilities/autonomous/check.sh:32) | code-reviewer | open |
+| NM-1-sec-6 | NM-1 | the owner's root copy needs finding-stats.sh, observations.sh and plan-slices.sh together, or both scripts exit 2 (.claude/skills/build-slice) | security-reviewer | open |
+| NM-1-sec-7 | NM-1 | the three header readers already differ slightly and can drift further (template/.claude/skills/build-slice/plan-slices.sh:9) | security-reviewer | open |
+| NM-1-sec-8 | NM-1 | the check_instrument refusal message does not name the template build-slice folder it now covers (capabilities/benchmark/replay.sh:456) | security-reviewer | open |
+| NM-1-sec-9 | NM-1 | no harness-changes row for replay.sh, plan-template.md or the template plan.md changes of NM-1 (docs/harness-changes.md) | security-reviewer | open |
 | S15-T2-sec-3 | S15-T2 | the status cell of the irreversible-commands row still says open (planned) though the mitigation is built (docs/plan/security.md:152) | security-reviewer | planned in S15-T6 |
 | S15-T3-sec-2 | S15-T3 | the status cell for the session-to-check-scripts row is stale: D-9 is accepted (docs/plan/security.md:156) | security-reviewer | planned in S15-T6 |
 | S15-T3-sec-3 | S15-T3 | D-9 names only origin/main; origin/HEAD or other local ancestry state has the same effect, so widen the wording (docs/plan/architecture.md) | security-reviewer | planned in S15-T6 |
 | S15-T3-sec-5 | S15-T3 | the note says check.sh is missing when only check-patterns.sh is missing or the copy fails; cosmetic (template/.claude/hooks/cloud-check.sh:82) | security-reviewer | open |
 | S15-T3-sec-6 | S15-T3 | check.sh gives false results for a project in a subfolder: edited tests reported shortened, its plan.md and APPROVED changes missed (template/.github/scripts/check.sh:34,53) | security-reviewer | planned in S15-T7 |
+| S16-T1-code-1 | S16-T1 | the property runs use one fixed seed and never break notes or top-level setup keys (tests/capabilities_test.sh:115) | code-reviewer | open |
+| S16-T1-code-2 | S16-T1 | the existing scope check matches substrings, so a scope such as "loc" passes validate (capabilities/cap.sh) | code-reviewer | open |
+| S16-T1-sec-1 | S16-T1 | a question flag may be a reserved name such as --project, --yes or --wipe (capabilities/cap.sh) | security-reviewer | fixed in S16-T3 |
+| S16-T1-sec-2 | S16-T1 | a dir default or typed value may start with a dash and be read as an option (capabilities/_lib/ask.sh) | security-reviewer | fixed in S16-T2 |
+| S16-T1-sec-3 | S16-T1 | rejected manifest ids and field names are printed raw, so control characters can reach the terminal (capabilities/cap.sh) | security-reviewer | open |
+| S16-T2-code-1 | S16-T2 | if a caller's signal trap returns, the hidden read may resume with echo on; not run (capabilities/_lib/ask.sh:55) | code-reviewer | fixed in S16-T3 |
+| S16-T2-code-2 | S16-T2 | the NM-1 replay.sh harness-changes row says a name column was added, but the Name header was removed (docs/harness-changes.md:151) | code-reviewer | open |
+| S16-T2-code-3 | S16-T2 | the property runs use one fixed seed, as S16-T1-code-1 (tests/ask_test.sh:58) | code-reviewer | open |
+| S16-T2-sec-1 | S16-T2 | needs_validation, same as code-1: missing facts are whether bash resumes the read and whether any caller traps and returns (capabilities/_lib/ask.sh:55) | security-reviewer | fixed in S16-T3 |
+| S16-T2-sec-2 | S16-T2 | a failed stty -echo is not checked, so a secret could be read with echo on (capabilities/_lib/ask.sh:56) | security-reviewer | open |
+| S16-T2-sec-3 | S16-T2 | ASK_ANSWER keeps the previous answer when stty -g fails (capabilities/_lib/ask.sh:53) | security-reviewer | open |
+| S16-T2-sec-4 | S16-T2 | QUIT and TSTP are not handled, so echo may stay off (capabilities/_lib/ask.sh:55) | security-reviewer | open |
+| S16-T2-sec-5 | S16-T2 | inside a subshell the re-sent signal would go to the parent, so call ask_secret directly (capabilities/_lib/ask.sh:55) | security-reviewer | open |
+| S16-T2-sec-6 | S16-T2 | the secret stays in ASK_ANSWER and is exported if that name was already exported (capabilities/_lib/ask.sh) | security-reviewer | open |
+| S16-T2-sec-7 | S16-T2 | usd, yesno and dir rules exist in both cap.sh default_ok and ask_type_ok and can drift (capabilities/cap.sh:43) | security-reviewer | open |
+| S16-T2-sec-8 | S16-T2 | usd accepts 0, so gateway caps must also use spend_positive (capabilities/_lib/ask.sh) | security-reviewer | open |
+| S16-T3-code-1 | S16-T3 | a current command that prints two JSON objects passes the check, so questions are skipped and the installer runs with no answers (capabilities/_lib/setup.sh:35) | code-reviewer | fixed in S16-T4 |
+| S16-T3-code-2 | S16-T3 | the property runs use one fixed seed, as S16-T1-code-1 (tests/cap_setup_test.sh:114) | code-reviewer | open |
+| S16-T3-sec-1 | S16-T3 | description and check output are printed raw, so control characters can disguise menu lines (capabilities/_lib/setup.sh:21) | security-reviewer | open |
+| S16-T3-sec-2 | S16-T3 | check and current run before the yes and nothing says they must only read (capabilities/README.md) | security-reviewer | open |
+| S16-T3-sec-3 | S16-T3 | after a trapped TERM or HUP, keys still being typed may show; a caller that carries on should discard pending input (capabilities/_lib/ask.sh) | security-reviewer | open |
+| S16-T4-code-3 | S16-T4 | the property runs use one fixed seed, as S16-T1-code-1 (tests/cap_setup_test.sh:221) | code-reviewer | open |
+| S16-T4-sec-1 | S16-T4 | ask_piped does not clear ASK_ANSWER first, so a read error could keep an earlier value as the secret; not run (capabilities/_lib/ask.sh:20) | security-reviewer | open |
+| S16-T4-sec-2 | S16-T4 | a current command answering JSON false falls back to the manifest default, and the README does not say how yes/no is written (capabilities/_lib/setup.sh) | security-reviewer | open |

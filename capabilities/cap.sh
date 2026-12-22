@@ -2,10 +2,13 @@
 set -euo pipefail
 CAPS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$CAPS/../scripts/lib/frontmatter.sh"
+. "$CAPS/_lib/spend.sh"
 usage() {
   cat >&2 <<'EOF'
 usage: cap.sh list      [--project DIR]
        cap.sh validate
+       cap.sh setup     [--project DIR] [--add NAME]... [--set NAME.ID=VALUE]...
+                        [--secret-stdin NAME.ID] [--yes]
        cap.sh install   NAME [--project DIR] [-- ARGS...]
        cap.sh status    NAME [--project DIR]
        cap.sh uninstall NAME [--project DIR] [-- ARGS...]
@@ -20,12 +23,26 @@ command -v jq >/dev/null 2>&1 || refuse "jq is required"
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 name=""; project="$PWD"; extra=()
-case "$cmd" in install|status|uninstall|run) [ $# -ge 1 ] || usage; name="$1"; shift ;; list|validate|doctor) ;; *) usage ;; esac
+add=(); sets=(); secret_for=""; yes=0
+case "$cmd" in install|status|uninstall|run) [ $# -ge 1 ] || usage; name="$1"; shift ;; list|validate|doctor|setup) ;; *) usage ;; esac
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) [ $# -ge 2 ] || refuse "--project needs a folder"; project="$2"; shift 2 ;;
     --) shift; extra=("$@"); break ;;
-    *) refuse "unknown argument: $1" ;;
+    --add|--set|--secret-stdin|--yes)
+      [ "$cmd" = setup ] || refuse "unknown argument: $1"
+      if [ "$1" = --yes ]; then yes=1; shift; continue; fi
+      [ $# -ge 2 ] || refuse "$1 needs a value"
+      case "$1" in
+        --add) add+=("$2") ;;
+        --set) sets+=("$2") ;;
+        *) [ -z "$secret_for" ] && [ -n "$2" ] || refuse "--secret-stdin takes one NAME.ID, once"; secret_for="$2" ;;
+      esac
+      shift 2 ;;
+    *)
+      shown="${1%%=*}"
+      [ "$cmd" != setup ] || [[ "$shown" == --* ]] || shown="(not shown)"
+      refuse "unknown argument: $shown" ;;
   esac
 done
 case "$cmd" in install|uninstall|run) ;; *) [ "${#extra[@]}" -eq 0 ] || refuse "extra arguments are only for install, uninstall and run" ;; esac
@@ -35,13 +52,46 @@ valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]]; }
 record_ok() { [ ! -L "$1" ] && jq -e '.schema == 1 and (.capabilities | type) == "object"' "$1" >/dev/null 2>&1; }
 all_names() { local d; for d in "$CAPS"/*/; do d="${d%/}"; [ -f "$d/capability.json" ] && [ ! -L "$d" ] && basename "$d"; done; }
 
+SETUP_RULES='
+  def text: type == "string" and length > 0 and (test("[[:cntrl:]]") | not);
+  def fits(re): text and test(re);
+  def only($allowed; $where): keys[] | select(IN($allowed[]) | not) | "\($where) has an unknown field: \(.)";
+  def default_ok($type): if $type == "usd" then fits($num) elif $type == "yesno" then IN("yes", "no") else $type == "dir" and text end;
+  def question_problems:
+    if type != "object" then "each setup question must be an object" else
+      . as $q | "setup question \(.id | tostring)" as $w |
+      only(["id", "type", "ask", "flag", "default", "when"]; $w),
+      (if .id | fits("^[a-z][a-z0-9_]*$") | not then "\($w): id must be lower case letters, digits and _" else empty end),
+      (if .type | IN("usd", "dir", "yesno", "secret") | not then "\($w): type must be usd, dir, yesno or secret" else empty end),
+      (if .ask | text | not then "\($w): ask must be a line of text" else empty end),
+      (if .type == "secret" then (if has("flag") then "\($w): a secret takes no flag" else empty end)
+       elif .flag | fits("^--[a-z0-9]+(-[a-z0-9]+)*$") | not then "\($w): flag must have the form --name"
+       elif .flag | IN("--project", "--add", "--set", "--secret-stdin", "--yes", "--wipe") then "\($w): flag is a reserved name" else empty end),
+      (if has("default") and (.default | default_ok($q.type) | not) then "\($w): default must suit the type, and a secret has none" else empty end),
+      (if .type == "yesno" then (if .when | IN("yes", "no") | not then "\($w): when must be yes or no" else empty end)
+       elif has("when") then "\($w): when is only for yesno" else empty end)
+    end;
+  def setup_problems:
+    if type != "object" then "setup must be an object" else
+      only(["notes", "questions"]; "setup"),
+      (if has("notes") and (.notes | type != "array" or any(.[]; text | not)) then "setup.notes must be a list of lines of text" else empty end),
+      (if has("questions") | not then empty elif .questions | type != "array" then "setup.questions must be a list" else
+        (.questions[] | question_problems),
+        ([.questions[] | objects] as $qs |
+          (if [$qs[].id] | length != (unique | length) then "setup question ids must differ" else empty end),
+          (if [$qs[] | .flag | strings] | length != (unique | length) then "setup question flags must differ" else empty end),
+          (if [$qs[] | select(.type == "secret")] | length > 1 then "setup may ask for one secret at most" else empty end))
+      end)
+    end;
+'
+
 validate_one() {
   local n="$1" m; m="$(manifest_of "$n")"
   valid_name "$n" || { echo "$n: folder name must match [a-z0-9][a-z0-9-]*"; return 1; }
   [ -f "$m" ] && [ ! -L "$m" ] || { echo "$n: capability.json missing or a symbolic link"; return 1; }
   jq -e . "$m" >/dev/null 2>&1 || { echo "$n: capability.json is not valid JSON"; return 1; }
   local problems
-  problems="$(jq -r --arg n "$n" --arg names "$(all_names | tr '\n' ' ')" '
+  problems="$(jq -r --arg n "$n" --arg names "$(all_names | tr '\n' ' ')" --arg num "$SPEND_NUM_RE" "$SETUP_RULES"'
     def strs: type == "array" and all(.[]; type == "string");
     def relpath: type == "string" and (startswith("/") | not) and (split("/") | index("..") | not) and length > 0;
     [ (if .schema != 1 then "schema must be 1" else empty end),
@@ -60,7 +110,8 @@ validate_one() {
         (.provides.mcp_servers as $s | .provides.reviewer_tools[] | select((test("^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$") | not) or ((capture("^mcp__(?<s>[A-Za-z0-9_-]+?)__").s) as $x | ($s | index($x)) == null)) | "reviewer tool \(.) must be an exact mcp__<server>__<tool> name on a server in mcp_servers") end),
       (if (.provides.project_files | strs | not) or any(.provides.project_files[]?; relpath | not) then "provides.project_files must be relative paths" else empty end),
       (if .depends == null then empty elif (.depends | strs | not) then "depends must be a list" else
-        (.depends[] | select(. as $d | ($names | split(" ") | index($d)) == null) | "depends names an unknown capability: \(.)") end)
+        (.depends[] | select(. as $d | ($names | split(" ") | index($d)) == null) | "depends names an unknown capability: \(.)") end),
+      (if has("setup") then .setup | setup_problems else empty end)
     ] | .[]' "$m" 2>&1)" || { echo "$n: cannot check capability.json"; return 1; }
   [ -z "$problems" ] || { printf '%s\n' "$problems" | sed "s/^/$n: /"; return 1; }
   local c script
@@ -83,6 +134,7 @@ check_record_path() {
   [ ! -e "$f" ] || record_ok "$f" || refuse "$f is not a capability record (schema 1)"
 }
 read_record() { local f="$1"; if [ -f "$f" ]; then cat "$f"; else echo '{"schema":1,"capabilities":{}}'; fi; }
+recorded_version() { read_record "$(record_file "$2")" | jq -r --arg n "$1" '.capabilities[$n].version // empty'; }
 write_record() {
   local f="$1" json="$2" tmp
   mkdir -p "$project/.armature"
@@ -119,7 +171,7 @@ do_list() {
     IFS=$'\t' read -r nm ver sc desc <<<"$line"
     local mark=""
     if [ "$with" = 1 ] && [ "$sc" != none ]; then
-      local rv; rv="$(read_record "$(record_file "$sc")" | jq -r --arg n "$n" '.capabilities[$n].version // empty')"
+      local rv; rv="$(recorded_version "$n" "$sc")"
       [ -z "$rv" ] || mark=" [recorded $rv]"
     fi
     printf '%-12s %-8s %-8s %s%s\n' "$nm" "$ver" "$sc" "$desc" "$mark"
@@ -215,4 +267,5 @@ do_doctor() {
 
 case "$cmd" in
   list) do_list ;; validate) do_validate ;; install) do_install ;; status) do_status ;; uninstall) do_uninstall ;; run) do_run ;; doctor) do_doctor ;;
+  setup) . "$CAPS/_lib/setup.sh"; do_setup ;;
 esac

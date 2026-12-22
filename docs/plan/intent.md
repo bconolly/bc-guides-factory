@@ -65,3 +65,50 @@ The factory repo and the template that installs into projects. Bash, Python and 
 2. The Stop hook exits 0 on a clean clone and 2 with a broken test, shown in a fresh clone.
 3. The slimmed `CLAUDE.md` loses no rule that a deny rule, hook or CI check does not already enforce, and the installer tests still pass.
 4. `bash tests/run-all.sh` passes.
+
+# Capability setup menu and gateway, added 22/12/2026
+
+The owner confirmed this intent on 22/12/2026. It is kept beside the two intents above; all three are live.
+
+## Intent: guided capability setup, and spending caps for local API key runs
+
+What I intend to do is add a guided menu for adding capabilities to a project, and a new `gateway` capability that runs LiteLLM locally for budgets, policies and model routing.
+
+### User and who else is affected
+
+The owner is the only user. Affected are projects that have a capability added.
+
+### Problem
+
+Each capability has its own setup steps, and local runs billed to an API key have no spending limit across runs.
+
+### Must-haves
+
+1. A menu, `cap.sh setup`, that picks capabilities and guides the setup of each one: `rag`, `active-security` and `gateway`.
+2. A `gateway` capability that runs LiteLLM locally, for runs billed to an API key.
+3. Three caps: total monthly, per project and per unattended run.
+4. `opus`, `sonnet` and `haiku` mapped to pinned Claude models through Anthropic, with room to add providers later. The reviewer never falls back to the developer's model.
+
+### Out of scope
+
+- Cloud sessions. The Claude Code docs say they are not part of a gateway deployment, so the caps do not cover them.
+- Subscription usage.
+- Non-Claude models.
+- Amazon Bedrock and Google Vertex AI, for now.
+- Windows.
+
+### Platform
+
+macOS and Linux. Bash, with Docker for LiteLLM.
+
+### Success measures
+
+1. On a clean machine, setup works first time without editing files by hand.
+2. Unattended runs never see the real API key.
+3. Uninstalling removes the containers, keys and settings, and leaves the project as it was.
+4. Each model name reaches the right model.
+5. A run over its run, project or monthly cap is refused. Automated tests use a fake provider. Any paid check needs the owner's approval first.
+
+### Decisions (owner, 22/12/2026)
+
+- New slices go in the current plan, which the owner re-approves before any code is written.

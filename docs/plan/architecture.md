@@ -313,3 +313,7 @@ All in S15-T6. "Row" means the table row with that boundary name in `docs/plan/s
 ## How to run it
 
 n/a
+
+# Capability setup menu and gateway (S16 to S20) architecture
+
+Added 22/12/2026, proposed. AC-38 to AC-50. The full design, slices and open questions are in `docs/plan/architecture-gateway.md`. The sections above are unchanged and still live.

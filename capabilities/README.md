@@ -53,11 +53,20 @@ Each record holds the capability's name, version and install date. `install` wri
   - `local`: per-machine set-up, recorded in the local file.
   - `none`: run per use, nothing installed or recorded.
   - `project` and `local` must have `install` and `uninstall` commands; `none` must not.
-- `commands` are argument lists, never shell strings. The keys `cap.sh` runs are `install`, `uninstall`, `status` and `run`. The first entry is a script inside the capability folder, run with `bash`. A whole argument `{project}` becomes the project's absolute path. Nothing is passed through `eval` or a shell.
+- `commands` are argument lists, never shell strings. The keys `cap.sh` runs are `install`, `uninstall`, `status` and `run`. Two more are optional, for guided setup: `check` prints one `missing: ...` line per problem a `PATH` lookup cannot find and exits 1, and `current` prints a JSON object of the current answers, used as defaults, with `true` in place of a secret. It must exit 0 and print exactly one object (`{}` when there is nothing yet), or setup stops with nothing installed. The first entry is a script inside the capability folder, run with `bash`. A whole argument `{project}` becomes the project's absolute path. Nothing is passed through `eval` or a shell.
 - `requires` is a list of command names that must be on `PATH`. `depends` names other capabilities, and `run` refuses when one of them is missing a required command.
 - `provides.reviewer_tools` lists the exact, **read-only** MCP tool names a read-only agent (`code-reviewer`, `security-reviewer`) may list in `tools:`. They must have the form `mcp__<server>__<tool>`, on a server in `mcp_servers`. A server from a Claude Code plugin is named as its tools show it: `plugin_<plugin>_<server>`, so `rag` declares `plugin_armature-rag_snippets`. Wildcards are refused, so a write tool added to the server later never reaches a reviewer silently. The factory's tests allow a reviewer only the base four tools plus the tools that some manifest declares.
 - A `status` command exits 0 when the capability is healthy and non-zero when it is not. `doctor` reports a non-zero exit as a failure.
 - `provides.project_files` lists paths, relative to the project, that the installer writes. `doctor` checks that they exist.
+- `setup` is optional and holds what guided setup shows: `notes`, a list of lines, and `questions`, a list. Both are optional. `validate` rejects any other field. Each question has:
+  - `id`: lower case letters, digits and `_`, starting with a letter. Ids differ.
+  - `type`: `usd`, `dir`, `yesno` or `secret`. At most one question is a `secret`.
+  - `ask`: the prompt, one line.
+  - `flag`: the installer argument the answer becomes, in `--name` form. Flags differ, and `--project`, `--add`, `--set`, `--secret-stdin`, `--yes` and `--wipe` are reserved. Required, except on a `secret`, which has none because it goes to the installer on standard input.
+  - `default`: optional text that suits the type (an amount such as `12.50`, `yes` or `no`, or a folder). A `secret` has none.
+  - `when`: `yes` or `no`, required on `yesno` and not allowed elsewhere. The flag is passed when the answer equals it.
+
+`cap.sh setup` can also be answered by flags: `--add NAME` (repeatable) picks a capability, `--set NAME.ID=VALUE` (repeatable) answers a question, `--secret-stdin NAME.ID` reads the secret as one line from standard input, and `--yes` skips the confirmations. A secret is never a flag value. A value by flag passes the same check as a typed one. Without a terminal nothing is asked: a question with no flag takes its default, a secret already set is kept, and setup is refused, naming the flag, when anything else is missing.
 
 A new capability needs a folder, a manifest, tests in `tests/`, a line in `.github/workflows/test.yml` and a README. `cap.sh validate` must pass.
 
