@@ -245,3 +245,7 @@ None.
 ## How to run it
 
 n/a
+
+# Capability setup menu and gateway (S15 to S19) architecture
+
+Added 22/12/2026, proposed. AC-32 to AC-44. The full design, slices and open questions are in `docs/plan/architecture-gateway.md`. The sections above are unchanged and still live.
