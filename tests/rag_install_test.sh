@@ -82,6 +82,22 @@ check "ARMATURE_RAG_DIR pointing nowhere stops it, with nothing on stdout" bash 
 check "refuses --project inside the capability folder" bash -c "! bash '$RAG/install.sh' status --project '$RAG' >/dev/null 2>&1"
 check "rejects unknown option" bash -c "! bash '$RAG/install.sh' --nope >/dev/null 2>&1"
 
+ports_local_only() {
+  awk '
+    /^[[:space:]]*(#|$)/ { next }
+    { match($0, /^[[:space:]]*/); indent = RLENGTH; line = substr($0, indent + 1) }
+    inside && line !~ /^-/ && indent <= depth { inside = 0 }
+    line ~ /^network_mode:.*host/ { bad = 1 }
+    line ~ /ports["\047]?[[:space:]]*:/ {
+      if (line !~ /^ports:[[:space:]]*(#.*)?$/) bad = 1
+      inside = 1; depth = indent; next
+    }
+    inside && line ~ /^-/ { if (line ~ /^-[[:space:]]+"127\.0\.0\.1:/) bound++; else bad = 1 }
+    END { exit (bad || !bound) }
+  ' "$1"
+}
+check "rag publishes its ports on this computer only" ports_local_only "$RAG/docker-compose.yml"
+
 # 7. Daily schedule (macOS launchd), with fake uname and launchctl.
 mkdir -p "$W/mac/bin" "$W/mac/home"
 printf '#!/bin/sh\necho Darwin\n' > "$W/mac/bin/uname"
