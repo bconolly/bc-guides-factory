@@ -1481,5 +1481,72 @@ check "property (seed $SEED, 30 cases): import then generate keeps every row's i
 check "property (seed $SEED, 8 walks of 18 writes): after every write check passes, or says view pending exactly while a failed slice has no fix row" python3 -I -B "$W/viewprop.py" walk "$ROOT/scripts/fsm/fsm.py" "$SEED"
 check "property (seed $SEED, 12 cases): any dropped, duplicated, changed or appended line in progress.md or the export fails check, and restoring it passes" python3 -I -B "$W/viewprop.py" edit "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
+EXPF="$HR/docs/plan/fsm-history.jsonl"; VIEW="$HR/docs/plan/progress.md"; mkdir -p "$HR/docs/plan"
+addm() { "$FSM" import-progress --add-missing "$1" >"$W/out" 2>&1; }
+record() { : "a verified record of the given rows plus one the engine wrote, so what is added follows a live row"; rm -f "$EXPF" "$VIEW"; imp_rows "$1" && "$FSM" add task LIVE >/dev/null && "$FSM" check >/dev/null; }
+files() { cksum "$EXPF" "$VIEW" 2>/dev/null; }
+add_refused() { local f; f=$(files); refuses_with "$1" import-progress --add-missing "$W/p.md" && [ "$(files)" = "$f" ]; }
+add_case() { record "$1" && mk_progress "$2" && add_refused "$3"; }
+HELD="| H1 | done | 2 | base: $B, head: $B2, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f |
+| H2 | done | 3 | base: $B, code: PASS, sec: CHANGES, owner accepted sec-1, deferred: 1, msg: \"Accept, rows open\" |"
+LONG="note: $(printf 'part one %.0s' {1..18}), $(printf 'part two %.0s' {1..18})"
+NEW="| N1 | done | 1 | base: $B, code: PASS, sec: PASS, $LONG |
+| slice S1 | judged-fail | 20/12/2026 |
+| S1-fix1 | built | 1 | base: $B |"
+record "$HELD"; cp "$EXPF" "$W/before.jsonl"; mk_progress "$HELD
+$NEW"; addm "$W/p.md"; rc=$?
+check "add-missing appends only the rows the record lacks and says how many" bash -c '[ "$1" = 0 ] && grep -q "^added 3 progress rows, 1 of them slice rows" "$2"' _ "$rc" "$W/out"
+check "add-missing keeps every earlier history row and appends imported and imported_more rows only" python3 -I -c '
+import json, sys
+old, new = (open(p).read() for p in sys.argv[1:3])
+assert new.startswith(old)
+rows = [json.loads(x) for x in new[len(old):].splitlines()]
+assert [(r["item"], r["event"]) for r in rows] == [("N1", "imported"), ("N1", "imported_more"), ("S1", "imported"), ("S1-fix1", "imported")], rows' "$W/before.jsonl" "$EXPF"
+check "after add-missing check passes, with the new rows at the end of progress.md in file order" bash -c '"$1" check | grep -q "^ok:" && [ "$(tail -3 "$2" | cut -d"|" -f2 | tr -d " " | tr "\n" ,)" = "N1,sliceS1,S1-fix1," ]' _ "$FSM" "$VIEW"
+cp "$VIEW" "$W/added.md"; F=$(files); D=$(dump)
+addm "$W/p.md"; rc=$?
+check "adding the same file again adds nothing and changes nothing" bash -c '[ "$1" = 0 ] && grep -q "^added 0 " "$2"' _ "$rc" "$W/out"
+check "the second add left the database, the export and progress.md as they were" [ "$(dump)$(files)" = "$D$F" ]
+addm "$VIEW"; rc=$?
+check "the record's own progress.md adds nothing" bash -c '[ "$1" = 0 ] && grep -q "^added 0 " "$2"' _ "$rc" "$W/out"
+check "a rebuild from the export after add-missing verifies and gives the same view" bash -c 'rm "$FSM_DB"; "$1" rebuild --in "$2" >/dev/null && "$1" verify >/dev/null && "$1" check >/dev/null && [ "$("$1" progress)" = "$(cat "$3")" ]' _ "$FSM" "$EXPF" "$W/added.md"
+check "an added item carries on through the checked write path" bash -c '"$1" transition task S1-fix1 reviewers_called --role developer >/dev/null && "$1" check >/dev/null' _ "$FSM"
+check "a held row that differs in its cell refuses the whole file" add_case "$HELD" "${HELD/deferred: 3/deferred: 4}
+$NEW" "H1 differs"
+check "a held row that differs in its state refuses the whole file" add_case "$HELD" "${HELD/H1 | done/H1 | building}
+$NEW" "H1 differs"
+check "a held row that differs in its turn refuses the whole file" add_case "$HELD" "${HELD/H2 | done | 3/H2 | done | 2}" "H2 differs"
+check "a held item with no row in the view refuses a file that has one" add_case "$HELD" "| LIVE | building | 0 | base: $B |" "LIVE differs"
+check "a file the progress hook blocks is refused" add_case "$HELD" "| N2 | done | 1 | base: $B, code: PASS, sec: CHANGES |" "progress hook"
+check "a judged-fail slice whose only fix row is already earlier in the record is refused" add_case "| S2-fix1 | building | 1 | base: $B |" "| slice S2 | judged-fail | 20/12/2026 |
+| S2-fix1 | building | 1 | base: $B |" "progress hook"
+check "a new fix row for an open slice the record holds is refused, its fix rounds not being counted" add_case "| slice S3 | judged-fail | 20/12/2026 |
+| S3-fix1 | building | 1 | base: $B |" "| S3-fix2 | building | 1 | base: $B |" "fix rounds of slice S3"
+record "| S4-fix1 | building | 1 | base: $B |
+| S4-fix2 | building | 1 | base: $B |"; mk_progress "| slice S4 | accepted | 20/12/2026, msg: \"yes\" |"; addm "$W/p.md"
+check "an added slice counts the fix rows the record already holds" python3 -I -c 'import json,sys; assert [json.loads(r["attrs"])["turn"] for r in map(json.loads, open(sys.argv[1])) if r["item"] == "S4"] == ["2"]' "$EXPF"
+record "$HELD"; printf 'x\n' >>"$EXPF"; mk_progress "$NEW"
+check "add-missing is refused when the export does not match the record" add_refused "verify failed"
+record "$HELD"; tamper "update history set note='x' where seq=1"; mk_progress "$NEW"
+check "add-missing is refused when the history does not verify" add_refused "verify failed"
+record "$HELD"
+check "add-missing needs a file, and not --in as well" bash -c '! "$1" import-progress --add-missing >/dev/null 2>&1 && ! "$1" import-progress --in "$2" --add-missing "$2" >/dev/null 2>&1' _ "$FSM" "$W/p.md"
+check "the engine's own transitions cannot set the added mark" refuses_with "known key" transition task LIVE developer_returned --role developer --attr base=$H --attr added=yes
+fresh_empty; "$FSM" add task X1 >/dev/null
+check "a marked imported row for an item the record already has still fails verify" forged_refused '[{"machine":"task","item":"X1","event":"imported","from_state":"-","to_state":"done","attrs":{"added":"yes","base":"'$B'","turn":"1"}}]' "imported row"
+prop_bad=0
+for i in $(seq 20); do
+  all=$(gen_rows $SEED$i)
+  : 'the record prefix never ends on a judged-fail slice, whose fix row comes straight after'
+  cut=$((RANDOM % $(wc -l <<<"$all") + 1)); [[ "$(sed -n "${cut}p" <<<"$all")" == "| slice "* ]] && cut=$((cut+1))
+  record "$(head -n "$cut" <<<"$all")" || { prop_bad=$((prop_bad+1)); echo "record failed, seed $SEED$i"; continue; }
+  cp "$EXPF" "$W/before.jsonl"; mk_progress "$all"
+  addm "$W/p.md" && n=$(wc -c <"$W/before.jsonl") && cmp -s "$W/before.jsonl" <(head -c "$n" "$EXPF") &&
+    "$FSM" check >/dev/null 2>&1 && [ "$(rows_of "$VIEW" | grep -v '^LIVE|' | sort)" = "$(rows_of "$W/p.md" | sort)" ] &&
+    D=$(dump)$(files) && addm "$W/p.md" && grep -q "^added 0 " "$W/out" && [ "$(dump)$(files)" = "$D" ] ||
+    { prop_bad=$((prop_bad+1)); echo "add-missing failed, seed $SEED$i, cut $cut"; cat "$W/out"; }
+done
+check "property (20 cases, seed $SEED): adding the rest of a file keeps earlier history rows, passes check, holds every row, and adding again changes nothing" [ "$prop_bad" = 0 ]
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
