@@ -71,3 +71,88 @@ No screens. The owner chose on 20/12/2026 to skip the mockups, so the acceptance
 - AC-29: Approvals and security still hold. Code cannot be written before the owner approves the plan, and only the owner's own message or card click accepts a finding, a drop or a slice. The existing gate tests pass, no test is deleted, skipped or weakened, and the deny rules and the sandbox are unchanged or stricter.
 - AC-30: The changes reach installers on `install.sh --upgrade` and `install.ps1 -Upgrade`, this repo runs the same harness after its own upgrade, and `bash tests/run-all.sh` passes.
 - AC-31: Relayed owner answers through a Projects coordinator are not built. The open question is recorded in `docs/plan/deferred.md`, and the rule that only the owner's own message in the session counts stays unchanged.
+
+# UX: capability setup menu and gateway, added 22/12/2026
+
+Terminal only, no screens. The mockups are text written by the main session, and no designer agent was run. Amounts are examples. Status: mockup choices made by the owner on 22/12/2026; criteria drafted, not yet agreed.
+
+## Owner's answers (22/12/2026)
+
+- Menu: a numbered list, not arrow keys, so it works with screen readers, over SSH and in any terminal.
+- Gateway setup: the full flow, asking for the key and all three caps.
+- Used by: unattended runs only. Normal `claude` sessions are unchanged.
+- Status: proxy health, and spend against each cap.
+
+## Mockups
+
+The menu:
+
+    $ cap.sh setup --project ../app
+
+    Capabilities for ../app
+      1  gateway          not added   spending caps and model routing
+      2  rag              added       snippet library
+      3  active-security  not added   sandboxed security scans
+
+    Add which? (for example 1 3, or q to quit): 1 3
+
+    Checking what they need
+      gateway          ok
+      active-security  missing: python3
+                       Install it, then run this again.
+
+    Continue with gateway only? [y/N]
+
+Gateway setup:
+
+    Anthropic API key (hidden):  ********
+    Monthly cap, all projects, US$:  50
+    Cap for this project, US$ a month:  20
+    Default cap per unattended run, US$:  3
+
+    Summary
+      Proxy      this computer only
+      Image      pinned and signature checked
+      Models     opus, sonnet, haiku (pinned Claude models)
+      Caps       US$50 month, US$20 project, US$3 run
+      Billing    runs through the gateway are billed to
+                 your API key, not your subscription
+      Not covered: cloud sessions
+
+    Install? [y/N] y
+
+      ok  proxy healthy
+      ok  each model name reaches the right model
+      ok  over-cap request refused (fake provider)
+      ok  real API key not visible to runs
+
+An unattended run:
+
+    $ cap.sh run autonomous -- --project ../app --slice S1 --max-budget-usd 3
+    gateway: new key for this run, cap US$3
+
+Status:
+
+    $ cap.sh status gateway --project ../app
+
+    gateway 0.1.0 (scope: local)
+      proxy        healthy
+      all projects US$18.20 of US$50.00 this month
+      this project US$6.40 of US$20.00 this month
+      last run     S1  US$1.85 of US$3.00  finished
+
+## Acceptance criteria
+
+- AC-32: `cap.sh setup` lists every capability that can be installed, with whether the project has it, and takes one or more numbers. An invalid choice asks again. `q`, end of input or answering no installs nothing.
+- AC-33: Before installing, setup checks what each chosen capability needs, names anything missing, and offers to continue with the rest. One capability failing does not stop the others or record the failed one, and the exit code is non-zero.
+- AC-34: Setup asks each capability's own questions with defaults, shows a summary, and changes nothing until the owner says yes. The questions come from the capability, so adding a capability needs no change to the menu. `rag`, `active-security` and `gateway` all have guided setup.
+- AC-35: Setup can run without prompts using flags. Without a terminal and without the needed flags it refuses, and does not wait for input.
+- AC-36: On a clean macOS or Linux machine with the required tools, setup leaves the gateway healthy with no file edited by hand.
+- AC-37: The gateway listens on the local computer only. Its images are pinned by digest, and installation stops if the LiteLLM image's signature check fails.
+- AC-38: The API key is typed hidden. It never appears in arguments, output, logs, the project or git, and unattended runs cannot see it. A run sees only its own key, which expires and is revoked when the run ends, including after a timeout or interruption.
+- AC-39: A request over the run, project or monthly cap is refused, shown separately for each cap against a fake provider. `--max-budget-usd` still applies.
+- AC-40: `opus`, `sonnet` and `haiku` each reach their pinned Claude model. Any other model is refused. No failure or spent cap moves a request to a different model.
+- AC-41: In a project with the gateway added, the autonomous runner uses it and refuses to start if it is unhealthy. It never falls back to direct billing. In a project without it, the runner behaves as today. Normal `claude` sessions are unchanged.
+- AC-42: `cap.sh status gateway` shows proxy health, and spend against the monthly, project and last run caps. It exits non-zero when the proxy is unhealthy.
+- AC-43: Uninstalling removes the project's key and settings and leaves the project's files as they were. The shared containers, stored API key and spend data go when the last project is removed, after a warning.
+- AC-44: Automated tests make no paid call and use no real API key. A paid check runs only after the owner approves it.
