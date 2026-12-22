@@ -1092,4 +1092,45 @@ for ((i=0; i<24; i++)); do
 done
 check "property (seed $LSEED, 24 cases): the target of any link inside scripts/fsm/, present or not, is denied" test "$lbad" -eq 0
 
+engine_project; printf '#!/usr/bin/env bash\nsleep 8\n' > "$EP/scripts/fsm/fsm.sh"
+check "an exported SHELLOPTS=monitor does not switch the limit off" quick eval 'out=$(printf "{}" | env SHELLOPTS=monitor PATH="$NOTO" CLAUDE_PROJECT_DIR="$EP" bash "$WD/review-check.sh") && printf "%s" "$out" | jq -e ".decision == \"block\"" >/dev/null'
+check "a stopped engine is reported as stopped at the limit" eval 'H="$WD" ehook review-check.sh | jq -r .reason | grep -q "stopped after the 1 second limit"'
+
+OLDFIND="$EM/oldfind"; cp -a "$NOFIND" "$OLDFIND"; realfind=$(command -v find)
+for o in -quit -iname -L; do
+  printf '#!/bin/sh\nfor a in "$@"; do [ "$a" != %s ] || exit 1; done\nexec %s "$@"\n' "$o" "$realfind" > "$OLDFIND/find"; chmod +x "$OLDFIND/find"
+  check "plan-gate: a find without $o is treated as missing" eval 'EPATH="$OLDFIND" eg_denied docs/plan/intent.md'
+done
+
+prot_reason() { egate "$1" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | grep -qF 'Protected file'; }
+claude_link() { link_project; ln -s "$2" "$EP/.claude/$1"; }
+claude_link hooks/x.sh ../../src/a.rs
+check "linked .claude file: an edit to its target is denied as protected" prot_reason src/a.rs
+check "linked .claude file: other files stay editable" eval 'eg_allowed src/pkg/m.py && eg_allowed docs/plan/intent.md'
+claude_link skills ../src/pkg
+check "linked .claude folder: a file in it is denied" prot_reason src/pkg/m.py
+check "linked .claude folder: a new file in it, at any depth, is denied" eval 'prot_reason src/pkg/new.py && prot_reason src/pkg/deep/new.py'
+claude_link later.sh ../src/later.sh
+check "dangling .claude link: creating its target is denied" prot_reason src/later.sh
+check "dangling .claude link: docs/plan stays editable" eg_allowed docs/plan/intent.md
+link_project; mkdir -p "$EP/.claude/worktrees/w"; ln -s gone "$EP/.claude/worktrees/w/l"
+check "a dangling link in a .claude worktree does not block code edits" eg_allowed src/a.rs
+link_project; : > "$EP/docs/plan/n"; mkdir "$EP/docs/plan/eng"; ln -s ../../docs/plan/eng "$EP/scripts/fsm/eng"
+check "linked engine folder under docs/plan: a new file in it is denied" fsm_reason docs/plan/eng/new.py
+CSEED=${HOOKS_SEED:-$RANDOM$RANDOM}; RANDOM=$CSEED; cbad=0
+link_project; mkdir -p "$EP/lib" "$EP/.claude/sub"
+for ((i=0; i<24; i++)); do
+  d="${dirs[RANDOM%4]}/t$i"; mkdir -p "$EP/$d"; t="$d/${lnames[RANDOM%4]}"; in=""; ((RANDOM%2)) && in=sub/
+  l="$EP/.claude/${in}l$i"; up=..; [ -z "$in" ] || up=../..
+  case $((RANDOM%3)) in 0) : > "$EP/$t"; ln -s "$up/$t" "$l" ;; 1) ln -s "$up/$d" "$l" ;; 2) ln -s "$up/$t" "$l" ;; esac
+  eg_denied "$t" || { cbad=$((cbad+1)); echo "  case $t via $l: allowed"; }
+  rm -rf "$l" "$EP/$d"
+done
+check "property (seed $CSEED, 24 cases): the target of any link inside .claude/ (file, folder or not there yet) is denied" test "$cbad" -eq 0
+
+items_engine_project; git init -q -b zzz "$EM/otherrepo"; git -C "$EM/otherrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x
+check "GIT_DIR in the session does not move the plan gate to another branch" eval 'GIT_DIR="$EM/otherrepo/.git" eg_allowed src/a.rs'
+engine_project
+check "GIT_DIR in the session does not change the progress sidecar key" eval 'printf "{}" | GIT_DIR="$EM/otherrepo/.git" CLAUDE_PROJECT_DIR="$EP" bash "$H/progress-check.sh" >/dev/null; head -1 "$EP/docs/plan/.progress-seen" | grep -qxF "# $(git -C "$EP" rev-parse --abbrev-ref HEAD 2>/dev/null | head -1)"'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

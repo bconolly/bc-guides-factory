@@ -5,9 +5,10 @@
 # and any folder name that is not plain ASCII. It also requires plain ASCII folder and file names under docs/plan.
 # In engine mode the Stop hooks and this gate trust scripts/fsm/, so anything there (also reached by a link; while it holds a link, any file outside docs/plan/, as a missing target cannot be matched) is edited
 # only when the approved plan has the whole line "Engine edits: allowed": the item's plan.md with parallel items, else docs/plan/plan.md.
-# Fails closed: bad input, a missing jq or a find without -samefile is a deny. Needs jq, and find because without it the link checks pass. Limits: a Bash command can still write files past this gate.
+# Fails closed: bad input, a missing jq or a find without the options used here is a deny. Needs jq, and find because without it the link checks pass. Limits: a Bash command can still write files past this gate.
 # ASCII only for text comparisons: names are compared byte by byte, never with Unicode case rules.
 export LC_ALL=C
+unset GIT_DIR
 
 deny() {
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"
@@ -16,7 +17,8 @@ deny() {
 
 command -v jq >/dev/null 2>&1 || deny "Plan gate needs jq. Install jq, then try again."
 
-[ -n "$(find / -prune -samefile / 2>/dev/null)" ] || deny "Plan gate needs find with -samefile. Install it, then try again."
+found() { [ -n "$(find "$@" -print -quit 2>/dev/null)" ]; }
+found -L / -prune -type d -iname '*' -path '*' ! -links 0 -samefile / || deny "Plan gate needs find with -L, -samefile, -iname and -quit (GNU or BSD find). Install it, then try again."
 
 input=$(cat)
 # Edit, Write and MultiEdit send file_path. NotebookEdit sends notebook_path. Two different paths are refused.
@@ -59,7 +61,11 @@ esac
 # 2. each folder on the way, and the file, compared with the real ones by identity (same device and inode), which catches
 #    symlinks, hard links and a file system that folds case or Unicode in its own way;
 # 3. before approval only, the allow-list below, which accepts nothing but plain ASCII names.
-hard_linked() { [ -e "$file" ] && [ -d "$2" ] && [ -n "$(find "$1" "$2" -type f "${@:3}" -samefile "$file" -print -quit 2>/dev/null)" ]; }
+reached_through() {
+  local q="$file" tests=()
+  while [[ "$q" == "$root"/* ]]; do [ ! -e "$q" ] || tests+=(-o -samefile "$q"); q=${q%/*}; done
+  [ "${#tests[@]}" -gt 0 ] && found -L "$1" \( "${tests[@]:1}" \)
+}
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 inside=0; rel=""; engine_script=0
 case "$file" in "$root"/*) inside=1; rel=${file#"$root"/} ;; esac
@@ -80,16 +86,19 @@ if [ "$inside" = 1 ]; then
   same "$file" "$root/docs/plan/learnings.md" && protected=1
   # The root marker and every item marker, including hard links to them. -iname because a case-folding file system may store the name in another case.
   same "$file" "$root/docs/plan/APPROVED" && protected=1
-  hard_linked -P "$root/docs/plan/items" -iname APPROVED && protected=1
+  [ -e "$file" ] && found "$root/docs/plan/items" -type f -iname APPROVED -samefile "$file" && protected=1
   same "$file" "$root/CLAUDE.md" && protected=1
   same "$file" "$root/CLAUDE.local.md" && protected=1
   same "$file" "$root/.mcp.json" && protected=1
-  hard_linked -P "$root/.claude" && protected=1
-  # The /. makes find go through a scripts/fsm that is itself a link, and -L through the links inside it.
-  hard_linked -L "$root/scripts/fsm/." && engine_script=1
-  [[ "$lrel" == docs/plan/* ]] || [ -z "$(find "$root/scripts/fsm/." -type l -print -quit 2>/dev/null)" ] || engine_script=1
+  reached_through "$root/.claude" && protected=1
+  reached_through "$root/scripts/fsm" && engine_script=1
+  if [[ "$lrel" != docs/plan/* ]]; then
+    # With -L only a broken link still has type l. The /. makes find go through a scripts/fsm that is itself a link.
+    ! found -L "$root/.claude" -path "$root/.claude/worktrees" -prune -o -type l || protected=1
+    ! found "$root/scripts/fsm/." -type l || engine_script=1
+  fi
 fi
-[ "$protected" = 0 ] || deny "Protected file (.claude/, root CLAUDE.md, CLAUDE.local.md, .mcp.json, docs/plan/learnings.md or the approval marker). The owner edits it by hand. learnings.md is written only by a Bash command after the owner's card answer."
+[ "$protected" = 0 ] || deny "Protected file (.claude/ and what its links lead to, root CLAUDE.md, CLAUDE.local.md, .mcp.json, docs/plan/learnings.md or the approval marker; a broken link in .claude/ protects every file outside docs/plan/). The owner edits it by hand. learnings.md is written only by a Bash command after the owner's card answer."
 
 # Before and after approval: only paths written under the project folder as given by Claude Code,
 # and none through a symbolic link, because a link can lead into .claude/ (also a new or dangling one).

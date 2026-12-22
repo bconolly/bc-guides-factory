@@ -16,6 +16,7 @@
 # edits made through Bash.
 # Needs no jq. Ids are reduced to [A-Za-z0-9._-] before they go into the JSON. Nothing else from the file is printed. In engine mode (fsm-mode.sh) it first blocks unless fsm.sh check passes.
 
+unset GIT_DIR
 root="${CLAUDE_PROJECT_DIR:-}"
 progress="$root/docs/plan/progress.md"
 [ -n "$root" ] || exit 0
