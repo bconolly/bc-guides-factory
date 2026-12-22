@@ -188,4 +188,4 @@ Full design: `docs/plan/architecture-gateway.md`. Build order S15 to S19; S16 ca
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [ ] Plan approved: awaiting re-approval with S15 to S19 added on 22/12/2026. Last approval: owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: owner approved the combined plan with S15 to S19 added by card "Yes, approve the plan", 22/12/2026. Earlier approval of the state machines, parallel items P1 and long runs S10 to S14: 21/12/2026
