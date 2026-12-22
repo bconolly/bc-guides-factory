@@ -105,4 +105,4 @@
 | S14-fix3 | done | 2 | base: 28e3c25b69659412a067d1a2ed91e5d1c1f29590, head: 1bc9d69d188555efb90fe5e04a8dea7c2d92c8f6, code: PASS, sec: CHANGES, cause: S14-T5, owner accepted S14-fix3-code-1, S14-fix3-sec-1, S14-fix3-sec-2, S14-fix3-sec-3, 22/12/2026, deferred: 0, closed: code-1@2a, code-2@2f, code-3@2f, sec-1@2a, sec-2@2a, sec-3@2a, msg: "Accept all three (Recommended)", msg: "Accept sec-3 (Recommended)" |
 | S15-T1 | done | 1 | base: bc392f76cb11a3fa747f974ec11583da16627d5d, head: 9aa032f30bd4eb1173ad14953a702dcba62a94c2, code: PASS, sec: PASS, deferred: 0, closed: none |
 | S15-T2 | done | 2 | base: 625468ef1a8c1aa6c84e03bbc8eb94f24acd1c09, head: f9d01703a12e65b7308fc947ce9c8a4431a4b3a4, code: PASS, sec: PASS, owner accepted S15-T2-sec-1, 22/12/2026, deferred: 1, closed: code-1@2f, sec-1@2a, sec-2@2f, sec-3@2d, msg: "Accept sec-1 (Recommended)" |
-| S15-T3 | reviewing | 0 | base: 1c2dab5a17d8953c82a01098a9de7fe01c84e431 |
+| S15-T3 | reviewing | 1 | base: 1c2dab5a17d8953c82a01098a9de7fe01c84e431 |
