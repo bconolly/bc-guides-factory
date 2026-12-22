@@ -12,13 +12,25 @@ fsm_block() {
   exit 0
 }
 
+FSM_LIMIT=20
+
+fsm_limited() {
+  local pid dog rc
+  set -m
+  "$@" & pid=$!
+  { sleep "$FSM_LIMIT"; kill -KILL -- "-$pid"; } >/dev/null 2>&1 & dog=$!
+  set +m
+  wait "$pid"; rc=$?
+  kill -KILL -- "-$pid" "-$dog" >/dev/null 2>&1
+  return "$rc"
+}
+
 fsm_engine_call() {
-  local sh="$root/scripts/fsm/fsm.sh" limit=""
+  local sh="$root/scripts/fsm/fsm.sh"
   FSM_OUT=""
   command -v python3 >/dev/null 2>&1 || { FSM_OUT="python3 is not installed"; return 1; }
   { [ -f "$sh" ] && [ ! -L "$sh" ]; } || { FSM_OUT="scripts/fsm/fsm.sh is missing"; return 1; }
-  command -v timeout >/dev/null 2>&1 && limit="timeout 20"
-  FSM_OUT=$(cd "$root" 2>/dev/null && $limit bash "$sh" "$@" 2>&1 </dev/null) || { [ -n "$FSM_OUT" ] || FSM_OUT="fsm.sh $1 failed"; return 1; }
+  FSM_OUT=$(unset FSM_DB GIT_DIR; cd "$root" 2>/dev/null && fsm_limited bash "$sh" "$@" 2>&1 </dev/null) || { [ -n "$FSM_OUT" ] || FSM_OUT="fsm.sh $1 failed"; return 1; }
 }
 
 fsm_stop_gate() {

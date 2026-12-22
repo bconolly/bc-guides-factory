@@ -3,9 +3,9 @@
 # plain ASCII paths under docs/plan/, with no symlinks on the way. After approval it allows everything except the marker, .claude/ (agents, skills, hooks, settings), the root CLAUDE.md, CLAUDE.local.md and .mcp.json,
 # docs/plan/learnings.md (written only by a Bash command after the owner's card answer), root-level files whose names are not plain ASCII,
 # and any folder name that is not plain ASCII. It also requires plain ASCII folder and file names under docs/plan.
-# In engine mode the Stop hooks and this gate trust scripts/fsm/, so anything there (also reached by a link) is edited
+# In engine mode the Stop hooks and this gate trust scripts/fsm/, so anything there (also reached by a link; while it holds a link, any file outside docs/plan/, as a missing target cannot be matched) is edited
 # only when the approved plan has the whole line "Engine edits: allowed": the item's plan.md with parallel items, else docs/plan/plan.md.
-# Fails closed: bad input or a missing jq is a deny. Needs jq. Limits: a Bash command can still write files past this gate.
+# Fails closed: bad input, a missing jq or a find without -samefile is a deny. Needs jq, and find because without it the link checks pass. Limits: a Bash command can still write files past this gate.
 # ASCII only for text comparisons: names are compared byte by byte, never with Unicode case rules.
 export LC_ALL=C
 
@@ -15,6 +15,8 @@ deny() {
 }
 
 command -v jq >/dev/null 2>&1 || deny "Plan gate needs jq. Install jq, then try again."
+
+[ -n "$(find / -prune -samefile / 2>/dev/null)" ] || deny "Plan gate needs find with -samefile. Install it, then try again."
 
 input=$(cat)
 # Edit, Write and MultiEdit send file_path. NotebookEdit sends notebook_path. Two different paths are refused.
@@ -57,7 +59,7 @@ esac
 # 2. each folder on the way, and the file, compared with the real ones by identity (same device and inode), which catches
 #    symlinks, hard links and a file system that folds case or Unicode in its own way;
 # 3. before approval only, the allow-list below, which accepts nothing but plain ASCII names.
-hard_linked() { [ -e "$file" ] && [ -d "$1" ] && [ -n "$(find "$1" -type f "${@:2}" -samefile "$file" -print -quit 2>/dev/null)" ]; }
+hard_linked() { [ -e "$file" ] && [ -d "$2" ] && [ -n "$(find "$1" "$2" -type f "${@:3}" -samefile "$file" -print -quit 2>/dev/null)" ]; }
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 inside=0; rel=""; engine_script=0
 case "$file" in "$root"/*) inside=1; rel=${file#"$root"/} ;; esac
@@ -78,13 +80,14 @@ if [ "$inside" = 1 ]; then
   same "$file" "$root/docs/plan/learnings.md" && protected=1
   # The root marker and every item marker, including hard links to them. -iname because a case-folding file system may store the name in another case.
   same "$file" "$root/docs/plan/APPROVED" && protected=1
-  hard_linked "$root/docs/plan/items" -iname APPROVED && protected=1
+  hard_linked -P "$root/docs/plan/items" -iname APPROVED && protected=1
   same "$file" "$root/CLAUDE.md" && protected=1
   same "$file" "$root/CLAUDE.local.md" && protected=1
   same "$file" "$root/.mcp.json" && protected=1
-  hard_linked "$root/.claude" && protected=1
-  # The /. makes find go through a scripts/fsm that is itself a link.
-  hard_linked "$root/scripts/fsm/." && engine_script=1
+  hard_linked -P "$root/.claude" && protected=1
+  # The /. makes find go through a scripts/fsm that is itself a link, and -L through the links inside it.
+  hard_linked -L "$root/scripts/fsm/." && engine_script=1
+  [[ "$lrel" == docs/plan/* ]] || [ -z "$(find "$root/scripts/fsm/." -type l -print -quit 2>/dev/null)" ] || engine_script=1
 fi
 [ "$protected" = 0 ] || deny "Protected file (.claude/, root CLAUDE.md, CLAUDE.local.md, .mcp.json, docs/plan/learnings.md or the approval marker). The owner edits it by hand. learnings.md is written only by a Bash command after the owner's card answer."
 
@@ -156,7 +159,7 @@ engine_confirms() {
     && [ "$(printf '%s\n' "$FSM_OUT" | sed -n 's/^plan_hash=//p')" = "$2" ] \
     || deny "The state machine engine does not confirm this plan approval (engine failed, plan-approval item missing, not approved, or its hash differs). Edit only docs/plan/ and fix it through scripts/fsm/fsm.sh."
   [ "$engine_script" = 0 ] || tr -d '\r' < "$3" | grep -qxF 'Engine edits: allowed' \
-    || deny "scripts/fsm/ is the state machine engine. It can be edited only when the approved plan.md has the whole line: Engine edits: allowed. Add it to the plan and get it approved again."
+    || deny "scripts/fsm/ is the state machine engine (while it holds a symbolic link, every file outside docs/plan/ may be part of it). It can be edited only when the approved plan.md has the whole line: Engine edits: allowed. Add it to the plan and get it approved again."
 }
 
 legacy_open=0

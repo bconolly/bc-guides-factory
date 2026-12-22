@@ -25,7 +25,7 @@
 # compare by hand, files that differ are replaced with a backup as before, and the base is created for next time.
 # The stack comes from the "- Stack:" line in the Project section (file detection only without it). With a non-Rust stack, the three Rust-only files (rust-toolchain.toml, deny.toml, ci.yml) are removed only if unchanged, on one typed yes, after a backup; changed or uncommitted ones are kept and named.
 # In a git repo it refuses while a file it would change has uncommitted edits (or git cannot say), keeps .harness-backup/
-# out of git through .git/info/exclude, and commits only what it changed (the secret scan runs again after the question). The patterns are scripts/secret-patterns.txt, shared with the engine and install.ps1; if it cannot be read or is not a valid expression nothing is committed.
+# out of git through .git/info/exclude, and commits only what it changed (the secret scan runs again after the question). The patterns are scripts/secret-patterns.txt, shared with the engine and install.ps1; if it cannot be read or is not a valid expression nothing is committed. Its carriage returns are dropped, or a CRLF checkout would leave no pattern able to match.
 set -eu
 
 SRC="$(cd "$(dirname "$0")" && pwd)/template"
@@ -819,7 +819,7 @@ if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 
     elif ! is_upgraded "$p" && is_tracked "$p"; then echo "  not committing $p (git already tracks that path)"
     else files+=("$p"); fi
   done
-  secret_re="$(grep -v -e '^#' -e '^$' -- "$SECRET_FILE" 2>/dev/null | paste -sd'|' - 2>/dev/null)"
+  secret_re="$(tr -d '\r' 2>/dev/null < "$SECRET_FILE" | grep -v -e '^#' -e '^$' | paste -sd'|' - 2>/dev/null)"
   if [ -n "$secret_re" ]; then re_rc=0; printf '' | grep -Eq -- "$secret_re" 2>/dev/null || re_rc=$?; [ "$re_rc" -le 1 ] || secret_re=""; fi
   secret_hit() { local q; for q in "${files[@]+"${files[@]}"}"; do if grep -Eq -- "$secret_re" "$TARGET/$q" 2>/dev/null; then echo "$q"; return 0; fi; done; return 1; }
   hit="$(secret_hit || true)"

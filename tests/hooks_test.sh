@@ -819,15 +819,15 @@ echo "ITEM property: $prop_cases cases, $prop_bad wrong ${prop_first}"
 check "ITEM property: a code edit is allowed exactly when the id is valid, the marker is fresh and carries the id, and the shared files are unchanged ($prop_cases cases)" test "$prop_bad" -eq 0
 rm -rf "$IR" "$NOGIT" "$WITHGIT"
 
-EM=$(mktemp -d); EDB="$EM/db/fsm.db"; EP="$EM/proj"; EBAD=$(printf 'c%.0s' {1..40})
+EM=$(mktemp -d); EP="$EM/proj"; EDB="$EP/.git/fsm.db"; EBAD=$(printf 'c%.0s' {1..40})
 trap 'rm -rf "$P" "$F" "$R" "$G" "$EM"' EXIT
 efsm() { FSM_DB="$EDB" bash "$EP/scripts/fsm/fsm.sh" "$@"; }
-ehook() { printf '{"hook_event_name":"Stop"}' | FSM_DB="${EDBOVR:-$EDB}" PATH="${EPATH:-$PATH}" CLAUDE_PROJECT_DIR="$EP" bash "$H/$1"; }
+ehook() { printf '{"hook_event_name":"Stop"}' | PATH="${EPATH:-$PATH}" CLAUDE_PROJECT_DIR="$EP" bash "$H/$1"; }
 eblocked() { out=$(ehook "$1"); [ $? -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.decision')" = block ]; }
 esilent() { out=$(ehook "$1"); [ $? -eq 0 ] && [ -z "$out" ]; }
 both_block() { eblocked review-check.sh && eblocked progress-check.sh; }
 engine_project() {
-  rm -rf "$EP" "$EM/db"; git init -q "$EP"; mkdir -p "$EP/scripts" "$EP/docs/plan" "$EP/.claude/hooks"
+  rm -rf "$EP"; git init -q "$EP"; mkdir -p "$EP/scripts" "$EP/docs/plan" "$EP/.claude/hooks"
   cp -r "$ROOT/scripts/fsm" "$EP/scripts/fsm"; cp "$ROOT/scripts/secret-patterns.txt" "$EP/scripts/"; cp -r "$ROOT/docs/machines" "$EP/docs/machines"
   cp "$H/progress-check.sh" "$H/fsm-mode.sh" "$EP/.claude/hooks/"; rm -rf "$EP/scripts/fsm/__pycache__"
   efsm init >/dev/null; efsm add task E1 >/dev/null; efsm add task E2 >/dev/null; efsm add task E3 >/dev/null
@@ -848,14 +848,15 @@ check "engine mode: a failed verify (edited export) blocks both hooks" sh -c "$F
 restore
 check "engine mode: a missing export blocks both hooks" sh -c "$FNS; rm '$EP/docs/plan/fsm-history.jsonl'; both_block"
 restore
-check "engine mode: a missing database blocks both hooks" sh -c "$FNS; EDBOVR='$EM/none/fsm.db'; both_block"
-printf 'not a database, just text\n' > "$EM/corrupt.db"
-check "engine mode: a corrupt database blocks both hooks" sh -c "$FNS; EDBOVR='$EM/corrupt.db'; both_block"
+check "engine mode: a missing database blocks both hooks" sh -c "$FNS; rm '$EDB'*; both_block"
+restore
+check "engine mode: a corrupt database blocks both hooks" sh -c "$FNS; printf 'not a database, just text\n' > '$EDB'; both_block"
+restore
 check "engine mode: a missing fsm.sh blocks both hooks" sh -c "$FNS; rm '$EP/scripts/fsm/fsm.sh'; both_block"
 restore
 check "engine mode: a symlinked fsm.sh blocks both hooks" sh -c "$FNS; mv '$EP/scripts/fsm/fsm.sh' '$EM/real.sh'; ln -s '$EM/real.sh' '$EP/scripts/fsm/fsm.sh'; both_block"
 restore
-NOPY="$EM/nopy"; mkdir -p "$NOPY"; for t in bash cat head tr sed awk paste timeout git jq dirname printf; do p=$(command -v "$t") && ln -s "$p" "$NOPY/$t"; done
+NOPY="$EM/nopy"; mkdir -p "$NOPY"; for t in bash cat head tr sed awk paste timeout git jq dirname printf find; do p=$(command -v "$t") && ln -s "$p" "$NOPY/$t"; done
 check "engine mode: no python3 blocks both hooks" sh -c "$FNS; EPATH='$NOPY'; ! PATH='$NOPY' command -v python3 >/dev/null && both_block"
 efsm add slice S9 >/dev/null; efsm transition slice S9 judge_fail --role judge >/dev/null 2>&1
 check "engine mode: a view pending refusal from check blocks both hooks and names it (S2-T8-sec-5)" sh -c "$FNS; efsm check 2>&1 | grep -q 'view pending' && both_block && ehook review-check.sh | jq -r .reason | grep -q 'view pending'"
@@ -878,7 +879,7 @@ for ((i=0; i<ecases; i++)); do
 done
 check "property (seed $ESEED, $ecases cases): the block output is valid JSON for any engine text, and a long token-like run never appears" test "$ebad" -eq 0
 HX=$(printf 'x\n' | git hash-object --stdin); HY=$(printf 'y\n' | git hash-object --stdin); HZ=$(printf 'c%.0s' {1..40})
-egate() { jq -n --arg p "$EP/$1" '{hook_event_name:"PreToolUse",tool_name:"Edit",tool_input:{file_path:$p}}' | FSM_DB="${EDBOVR:-$EDB}" PATH="${EPATH:-$PATH}" CLAUDE_PROJECT_DIR="$EP" bash "$H/plan-gate.sh"; }
+egate() { jq -n --arg p "$EP/$1" '{hook_event_name:"PreToolUse",tool_name:"Edit",tool_input:{file_path:$p}}' | PATH="${EPATH:-$PATH}" CLAUDE_PROJECT_DIR="$EP" bash "$H/plan-gate.sh"; }
 egate_code() { egate src/a.rs; }
 eg_allowed() { local o; o=$(egate "$1"); [ $? -eq 0 ] && [ -z "$o" ]; }
 eg_denied() { local o; o=$(egate "$1"); [ $? -eq 0 ] && [ "$(printf '%s' "$o" | jq -r '.hookSpecificOutput.permissionDecision')" = deny ]; }
@@ -899,8 +900,10 @@ restore
 plan_project x none "$HX"
 check "engine plan gate: a missing plan-approval item closes code edits" eg_closed
 plan_project x "$HX" "$HX"; snapshot
-check "engine plan gate: a missing database closes code edits" sh -c "$EGFNS; EDBOVR='$EM/none/fsm.db'; eg_closed"
-check "engine plan gate: a corrupt database closes code edits" sh -c "$EGFNS; EDBOVR='$EM/corrupt.db'; eg_closed"
+check "engine plan gate: a missing database closes code edits" sh -c "$EGFNS; rm '$EDB'*; eg_closed"
+restore
+check "engine plan gate: a corrupt database closes code edits" sh -c "$EGFNS; printf 'not a database\n' > '$EDB'; eg_closed"
+restore
 check "engine plan gate: no python3 closes code edits" sh -c "$EGFNS; EPATH='$NOPY'; ! PATH='$NOPY' command -v python3 >/dev/null && eg_closed"
 check "engine plan gate: a missing fsm.sh closes code edits" sh -c "$EGFNS; rm '$EP/scripts/fsm/fsm.sh'; eg_closed"
 restore
@@ -909,7 +912,8 @@ restore
 check "engine plan gate: a failed verify (edited export) closes code edits" sh -c "$EGFNS; sed -i 's/E1/EX/' '$EP/docs/plan/fsm-history.jsonl'; eg_closed"
 restore
 check "engine plan gate: a missing fsm-mode.sh closes code edits" sh -c "$EGFNS; mkdir '$EM/gl'; cp '$H/plan-gate.sh' '$EM/gl/'; H='$EM/gl'; eg_closed"
-check "engine plan gate: the deny reason names the engine and leaks no engine text" sh -c "$EGFNS; EDBOVR='$EM/corrupt.db'; egate src/a.rs | jq -r '.hookSpecificOutput.permissionDecisionReason' | grep -q 'state machine engine' && ! egate src/a.rs | grep -q 'not a database'"
+check "engine plan gate: the deny reason names the engine and leaks no engine text" sh -c "$EGFNS; printf 'not a database\n' > '$EDB'; egate src/a.rs | jq -r '.hookSpecificOutput.permissionDecisionReason' | grep -q 'state machine engine' && ! egate src/a.rs | grep -q 'not a database'"
+restore
 check "engine plan gate: without a signal file the gate ignores the engine and allows code edits" sh -c "$EGFNS; rm -rf '$EP/docs/machines' '$EP/docs/plan/fsm-history.jsonl' '$EP/scripts'; EPATH='$NOPY'; eg_allowed src/a.rs"
 restore
 check "engine plan gate: a withdrawn item whose hash is unchanged closes code edits" sh -c "$EGFNS; efsm transition plan-approval plan withdraw --role owner --attr quote=yes --attr plan_hash='$HX' >/dev/null && eg_closed"
@@ -935,7 +939,7 @@ check "engine items gate: marker, engine item and item plan hash agree, a code e
 check "engine items gate: the agreeing state still protects the item marker" sh -c "$EGFNS; eg_denied docs/plan/items/feat-a/APPROVED"
 restore
 check "engine items gate: no python3 closes code edits" sh -c "$EGFNS; EPATH='$NOPY'; ! PATH='$NOPY' command -v python3 >/dev/null && eg_closed"
-check "engine items gate: a corrupt database closes code edits" sh -c "$EGFNS; EDBOVR='$EM/corrupt.db'; eg_closed"
+check "engine items gate: a corrupt database closes code edits" sh -c "$EGFNS; printf 'not a database\n' > '$EDB'; eg_closed"
 restore
 check "engine items gate: a failed verify (edited export) closes code edits" sh -c "$EGFNS; sed -i 's/E1/EX/' '$EP/docs/plan/fsm-history.jsonl'; eg_closed"
 restore
@@ -966,7 +970,7 @@ done; done
 check "property: a code edit is allowed exactly when marker, engine state approved and current plan hash are equal and present ($egate_cases cases, exhaustive)" test "$egate_bad" -eq 0 -a "$egate_cases" -eq 36
 OPT='Engine edits: allowed'
 opt_project() { local h; h=$(printf '%s\n' "$1" | git hash-object --stdin); plan_project "$1" "$h" "$h"; }
-egt() { jq -n --arg t "$1" --arg k "$2" --arg p "$EP/$3" '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:{($k):$p}}' | FSM_DB="$EDB" CLAUDE_PROJECT_DIR="$EP" bash "$H/plan-gate.sh"; }
+egt() { jq -n --arg t "$1" --arg k "$2" --arg p "$EP/$3" '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:{($k):$p}}' | CLAUDE_PROJECT_DIR="$EP" bash "$H/plan-gate.sh"; }
 fsm_reason() { egate "$1" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | grep -qF "$OPT"; }
 fsm_all_tools() { local t k o; for t in Edit Write MultiEdit NotebookEdit; do k=file_path; [ "$t" != NotebookEdit ] || k=notebook_path; o=$(egt "$t" "$k" "$1"); if [ "$2" = deny ]; then printf '%s' "$o" | jq -e '.hookSpecificOutput.permissionDecision=="deny"' >/dev/null || return 1; else [ -z "$o" ] || return 1; fi; done; }
 opt_project x
@@ -1021,5 +1025,71 @@ for plan in "$OPT" "$(printf 'a\r\n%s\r\nb\r' "$OPT")" "x $OPT" "$OPT."; do
 done
 check "property (seed $ESEED, $fcases cases): a path under scripts/fsm/ is allowed exactly when the approved plan has the whole line" test "$fbad" -eq 0
 echo "engine timing (one check call):"; ( time FSM_DB="$EDB" bash "$EP/scripts/fsm/fsm.sh" check >/dev/null 2>&1 ) 2>&1 | grep real
+
+WD="$EM/wd"; NOTO="$EM/noto"; mkdir -p "$WD" "$NOTO"
+cp "$H"/review-check.sh "$H"/progress-check.sh "$H"/plan-gate.sh "$WD/"; sed 's/^FSM_LIMIT=20$/FSM_LIMIT=1/' "$H/fsm-mode.sh" > "$WD/fsm-mode.sh"
+for t in bash cat head tr sed awk paste git jq dirname printf sleep python3; do p=$(command -v "$t") && ln -s "$p" "$NOTO/$t"; done
+quick() { local t0=$SECONDS; "$@" && [ $((SECONDS - t0)) -lt 6 ]; }
+both_block_wd() { local H="$WD" EPATH="$NOTO"; both_block; }
+engine_project; printf '#!/usr/bin/env bash\nsleep 8\n' > "$EP/scripts/fsm/fsm.sh"
+check "no timeout: a hanging engine is stopped at the limit and both Stop hooks block" quick both_block_wd
+check "with timeout installed the same limit applies" quick eval 'H="$WD" eblocked review-check.sh'
+printf '#!/usr/bin/env bash\nsleep 8 &\nexit 1\n' > "$EP/scripts/fsm/fsm.sh"
+check "no timeout: an engine that leaves a process holding its output does not hang the hooks" quick both_block_wd
+engine_project; efsm add task W1 >/dev/null
+check "no timeout: a healthy engine still passes under the limit" eval 'H="$WD" EPATH="$NOTO" esilent progress-check.sh'
+
+engine_project; FDB="$EM/other.db"; FSM_DB="$FDB" bash "$EP/scripts/fsm/fsm.sh" init >/dev/null
+fsm_db_hook() { printf '{}' | env "$1=$2" CLAUDE_PROJECT_DIR="$EP" bash "$H/$3"; }
+check "FSM_DB set in the session is ignored by the Stop hooks" eval '[ -z "$(fsm_db_hook FSM_DB "$FDB" progress-check.sh)" ] && fsm_db_hook FSM_DB "$FDB" review-check.sh | jq -r .reason | grep -q "not reviewed: E1,E3\."'
+git init -q "$EM/elsewhere"
+check "GIT_DIR set in the session does not move the hooks to another database" eval '[ -z "$(fsm_db_hook GIT_DIR "$EM/elsewhere/.git" progress-check.sh)" ]'
+rm "$EDB"*
+check "FSM_DB cannot stand in for the repository database" eval 'FSM_DB="$FDB" both_block'
+
+engine_project
+hollow_blocks() {
+  local d="$EM/hollow" h; rm -rf "$d"; mkdir -p "$d"; cp "$H/review-check.sh" "$H/progress-check.sh" "$d/"; printf '%s\n' "$1" > "$d/fsm-mode.sh"
+  for h in review-check.sh progress-check.sh; do printf '{}' | CLAUDE_PROJECT_DIR="$EP" bash "$d/$h" | jq -e '.decision == "block" and (.reason | test("missing or incomplete"))' >/dev/null || return 1; done
+}
+check "an empty fsm-mode.sh blocks both Stop hooks" hollow_blocks ''
+for fn in fsm_engine_mode fsm_block fsm_engine_call fsm_stop_gate; do
+  check "fsm-mode.sh without $fn blocks both Stop hooks" hollow_blocks "$(cat "$H/fsm-mode.sh"; echo "unset -f $fn")"
+done
+
+NOFIND="$EM/nofind"; mkdir -p "$NOFIND"; for t in bash cat head tr sed cut git jq dirname printf wc python3; do p=$(command -v "$t") && ln -s "$p" "$NOFIND/$t"; done
+no_find() { local EPATH="$NOFIND"; eg_denied "$1" && egate "$1" | grep -q 'needs find'; }
+plan_project x "$HX" "$HX"
+check "plan-gate: control, with find the approved edit is allowed" eg_allowed src/a.rs
+check "plan-gate: no find on PATH denies a code edit after approval" no_find src/a.rs
+rm "$EP/docs/plan/APPROVED"
+check "plan-gate: no find on PATH denies a docs/plan edit before approval" no_find docs/plan/intent.md
+printf '#!/bin/sh\nexit 0\n' > "$NOFIND/find"; chmod +x "$NOFIND/find"
+check "plan-gate: a find that cannot compare files is treated as missing" no_find docs/plan/intent.md
+
+link_project() { opt_project x; mkdir -p "$EP/src/pkg" "$EP/docs/plan"; : > "$EP/src/pkg/m.py"; }
+link_project; ln -s ../../src/a.rs "$EP/scripts/fsm/helper.py"
+check "linked engine file: an edit to its target is denied, and the reason names the line" fsm_reason src/a.rs
+check "linked engine file: docs/plan stays editable" eg_allowed docs/plan/intent.md
+link_project; ln -s ../../src/later.py "$EP/scripts/fsm/later.py"
+check "linked engine file: creating a dangling link's target is denied" eg_denied src/later.py
+link_project; ln -s ../../src/pkg "$EP/scripts/fsm/pkg"
+check "linked engine folder: a file in it is denied" eg_denied src/pkg/m.py
+check "linked engine folder: a new file in it is denied" eg_denied src/pkg/new.py
+link_project; : > "$EP/docs/plan/tool.py"; ln -s ../../docs/plan/tool.py "$EP/scripts/fsm/tool.py"
+check "linked engine file: a target under docs/plan is denied" fsm_reason docs/plan/tool.py
+opt_project "$(printf 'x\n%s' "$OPT")"; ln -s ../../src/a.rs "$EP/scripts/fsm/helper.py"
+check "linked engine file: with the line in the approved plan the target is allowed" eg_allowed src/a.rs
+link_project; ln -s ../../src/a.rs "$EP/scripts/fsm/helper.py"; rm -rf "$EP/docs/machines" "$EP/docs/plan/fsm-history.jsonl"
+check "linked engine file: without engine mode nothing changes" eg_allowed src/a.rs
+LSEED=${HOOKS_SEED:-$RANDOM$RANDOM}; RANDOM=$LSEED; lbad=0; dirs=(src src/pkg lib docs); lnames=(m.py 'a b.py' .h x.rs)
+link_project; mkdir -p "$EP/lib" "$EP/scripts/fsm/sub"
+for ((i=0; i<24; i++)); do
+  t="${dirs[RANDOM%4]}/${lnames[RANDOM%4]}"; in=""; ((RANDOM%2)) && in=sub/; l="$EP/scripts/fsm/${in}l$i.py"; up=../..; [ -z "$in" ] || up=../../..
+  ((RANDOM%2)) && : > "$EP/$t"; ln -s "$up/$t" "$l"
+  eg_denied "$t" || { lbad=$((lbad+1)); echo "  case $t via $l: allowed"; }
+  rm -f "$l" "$EP/$t"
+done
+check "property (seed $LSEED, 24 cases): the target of any link inside scripts/fsm/, present or not, is denied" test "$lbad" -eq 0
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

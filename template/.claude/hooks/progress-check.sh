@@ -19,7 +19,8 @@
 root="${CLAUDE_PROJECT_DIR:-}"
 progress="$root/docs/plan/progress.md"
 [ -n "$root" ] || exit 0
-. "${BASH_SOURCE[0]%/*}/fsm-mode.sh" 2>/dev/null || { printf '{"decision":"block","reason":"fsm-mode.sh is missing next to progress-check.sh. Tell the owner and stop."}\n'; exit 0; }
+. "${BASH_SOURCE[0]%/*}/fsm-mode.sh" 2>/dev/null && declare -F fsm_engine_mode fsm_block fsm_engine_call fsm_stop_gate >/dev/null \
+  || { printf '{"decision":"block","reason":"fsm-mode.sh next to progress-check.sh is missing or incomplete. Tell the owner and stop."}\n'; exit 0; }
 fsm_stop_gate
 [ -f "$progress" ] || exit 0
 

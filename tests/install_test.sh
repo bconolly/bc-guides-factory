@@ -253,6 +253,19 @@ for variant in missing empty comments-only invalid directory; do
   check "a $variant secret-pattern file stops the commit and says why" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ] && [ -z \"\$(git -C $d diff --cached --name-only)\" ] && printf '%s' \"\$out\" | grep -q 'secret patterns (scripts/secret-patterns.txt) cannot be read'"
 done
 
+crlf_installer() { G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; mkdir -p "$G/scripts"; sed 's/$/\r/' "$ROOT/scripts/secret-patterns.txt" > "$G/scripts/secret-patterns.txt"; printf '\r\n' >> "$G/scripts/secret-patterns.txt"; }
+crlf_installer; d=$(repo); out=$(printf 'A\nuses ghp_abcdefghijklmnopqrstuvwxyz0123456789AB\n\n\n\n\n\n' | bash "$G/install.sh" --commit "$d" 2>&1)
+check "a CRLF secret-pattern file still stops a commit that holds a token" "[ \"\$(git -C $d rev-list --count HEAD)\" = 1 ] && printf '%s' \"\$out\" | grep -q 'looks like it holds a secret'"
+d=$(repo); printf "${ANS}" | bash "$G/install.sh" --commit "$d" >/dev/null 2>&1
+check "a CRLF secret-pattern file, blank line included, does not flag ordinary files" "git -C $d ls-files | grep -q '^.claude/settings.json$'"
+join_patterns() { local SECRET_FILE="$1" secret_re="" re_rc; eval "$(grep -E '^  (secret_re=|if \[ -n "\$secret_re" \]; then re_rc=)' "$ROOT/install.sh")"; printf '%s' "$secret_re"; }
+CSEED=${INSTALL_SEED:-$RANDOM}; RANDOM=$CSEED; cbad=0; cf=$(new)/p; want=$(join_patterns "$ROOT/scripts/secret-patterns.txt")
+for ((i=0; i<100; i++)); do
+  : > "$cf"; while IFS= read -r l; do eol=$'\n'; ((RANDOM%2)) && eol=$'\r\n'; printf '%s%s' "$l" "$eol" >> "$cf"; ((RANDOM%5)) || printf '%s' "$eol" >> "$cf"; done < "$ROOT/scripts/secret-patterns.txt"
+  [ "$(join_patterns "$cf")" = "$want" ] || cbad=$((cbad+1))
+done
+check "property (seed $CSEED, 100 cases): any mix of LF and CRLF lines gives the same expression as the LF file" "[ -n \"\$want\" ] && [ $cbad -eq 0 ]"
+
 d=$(repo); echo ".claude/" > "$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" commit -qm ignore
 printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 check "files the user ignores are skipped, the rest still committed" "! git -C $d ls-files | grep -q '^.claude/' && git -C $d ls-files | grep -q '^CLAUDE.md$'"
