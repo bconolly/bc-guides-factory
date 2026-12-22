@@ -153,3 +153,4 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 22/12 | NM-1 | NM-1 | template/docs/plan/plan.md | changed | The plan template gives each slice a short name and each task a Name column; ids stay the key. Recorded late. | n/a |
 | 22/12 | S16 | S16-T2 | tests/run-all.sh | changed | Adds the `ask` suite to the list. Nothing removed. | AC-38, AC-40 |
 | 22/12 | S16 | S16-T2 | tests/ask_test.sh | added | Tests for the prompt helpers, with properties for pick lists, typed values, secrets and end of input. It only adds a suite and loosens nothing. | AC-38, AC-40 |
+| 22/12 | S16 | S16-T3 | tests/ask_test.sh | changed | Adds pty checks that a signal a caller traps and returns from ends the hidden read, keeps nothing and leaves echo on. No check removed or weakened. | AC-38, AC-40 |

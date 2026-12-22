@@ -125,5 +125,17 @@ check "a caller's trap survives a hidden read" on_tty "Key: " $'k\n' -- bash -c 
 check "  ...as it was" shows "trap -- 'echo mine' SIGTERM"
 check "  ...and no other is left behind" lacks SIGINT
 
+CAUGHT='. "$1"; trap "echo caught" '
+TRAPPED='; ask_secret "Key: "; echo "rc=$? length=${#ASK_ANSWER}"; '
+for sig in INT TERM HUP; do
+  if [ "$sig" = INT ]; then hit=$'\x03'; else hit=""; fi
+  send="$CAUGHT$sig$TRAPPED$ECHO_STATE"
+  [ -n "$hit" ] || send="(sleep 0.3; kill -$sig \$\$) & $send"
+  check "a caller that catches $sig and carries on: the read is over" on_tty "Key: " "sk-half$hit" caught $'rest-of-key\n' -- bash -c "$send" _ "$ASK"
+  check "  ...refused, with nothing kept" shows "rc=1 length=0"
+  check "  ...the trap ran once" test "$(grep -c caught "$W/out")" = 1
+  check "  ...and echo is back on" grep -qx $'echo\r' "$W/out"
+done
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]

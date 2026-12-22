@@ -4,6 +4,7 @@
 ASK_ANSWER=""
 ASK_TTY=""
 ASK_TRAPS=""
+ASK_SIG=""
 ASK_YES_RE='^([yY]|[yY][eE][sS])$'
 ASK_NO_RE='^([nN]|[nN][oO])$'
 
@@ -49,16 +50,22 @@ ask_tty_restore() {
 ask_secret() {
   local s rc=0
   ASK_TTY=""
+  ASK_SIG=""
   if [ -t 0 ]; then
     ASK_TTY=$(stty -g) || return 1
     ASK_TRAPS=$(trap -p INT TERM HUP)
-    for s in INT TERM HUP; do trap "ask_tty_restore; kill -$s \$\$" "$s"; done
+    for s in INT TERM HUP; do trap "ASK_SIG=$s; [ \"\${FUNCNAME[0]}\" != ask_line ] || return 1" "$s"; done
     stty -echo
   fi
-  ask_line "$1" || rc=1
+  [ -n "$ASK_SIG" ] || ask_line "$1" || rc=1
   if [ -n "$ASK_TTY" ]; then
     ask_tty_restore
     echo >&2
+  fi
+  if [ -n "$ASK_SIG" ]; then
+    ASK_ANSWER=""
+    rc=1
+    kill -s "$ASK_SIG" $$
   fi
   return "$rc"
 }
