@@ -359,3 +359,4 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S15-T3-sec-3 | S15-T3 | D-9 names only origin/main; origin/HEAD or other local ancestry state has the same effect, so widen the wording (docs/plan/architecture.md) | security-reviewer | planned in S15-T6 |
 | S15-T3-sec-5 | S15-T3 | the note says check.sh is missing when only check-patterns.sh is missing or the copy fails; cosmetic (template/.claude/hooks/cloud-check.sh:82) | security-reviewer | open |
 | S15-T3-sec-6 | S15-T3 | check.sh gives false results for a project in a subfolder: edited tests reported shortened, its plan.md and APPROVED changes missed (template/.github/scripts/check.sh:34,53) | security-reviewer | planned in S15-T7 |
+| S2-merge1-code-1 | S2-merge1 | tests/ci_test.sh keeps both branches' overlapping run-all skip checks (unset, =1, =0 each tested twice); a change to the skip rule needs two edits | code-reviewer | open |
