@@ -106,4 +106,4 @@
 | S15-T1 | done | 1 | base: bc392f76cb11a3fa747f974ec11583da16627d5d, head: 9aa032f30bd4eb1173ad14953a702dcba62a94c2, code: PASS, sec: PASS, deferred: 0, closed: none |
 | S15-T2 | done | 2 | base: 625468ef1a8c1aa6c84e03bbc8eb94f24acd1c09, head: f9d01703a12e65b7308fc947ce9c8a4431a4b3a4, code: PASS, sec: PASS, owner accepted S15-T2-sec-1, 22/12/2026, deferred: 1, closed: code-1@2f, sec-1@2a, sec-2@2f, sec-3@2d, msg: "Accept sec-1 (Recommended)" |
 | S15-T3 | done | 2 | base: 1c2dab5a17d8953c82a01098a9de7fe01c84e431, head: 3279532025ae6cdb7ede883766c928d2e6dc85f7, code: CHANGES, sec: CHANGES, owner accepted S15-T3-code-1, S15-T3-sec-1, 22/12/2026, deferred: 4, closed: code-1@2a, code-2@2f, sec-1@2a, sec-2@1d, sec-3@2d, sec-4@2f, sec-5@1d, sec-6@2d, msg: "Accept code-1 and sec-1 (Recommended)" |
-| S15-T4 | reviewing | 0 | base: 044dac974d361890572632d638ee709498e48bfc |
+| S15-T4 | reviewed | 2 | base: 044dac974d361890572632d638ee709498e48bfc, head: acf8c9495d9e8ec371c302fac81da51fbcbefe7b, code: PASS, sec: PASS |
