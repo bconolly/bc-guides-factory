@@ -161,3 +161,4 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 22/12 | S16 | S16-T3 | tests/_seed.sh | changed | Takes in the `pick` helper that two suites each defined. Same code. | n/a |
 | 22/12 | S16 | S16-T3 | tests/capabilities_test.sh | changed | Uses the shared factory and pick helpers. No check removed or weakened. | AC-40 |
 | 22/12 | S16 | S16-T3 | tests/ask_test.sh | changed | Uses the shared pick helper. No check removed or weakened. | AC-38 |
+| 22/12 | S16 | S16-T4 | tests/cap_setup_test.sh | changed | Adds checks that a `current` command that fails or does not print exactly one JSON object stops setup with nothing installed. Stricter only. | AC-40 |

@@ -32,12 +32,10 @@ setup_problem() {
 
 setup_current() {
   local out
-  if jq -e '.commands.current' "$(manifest_of "$1")" >/dev/null &&
-     out="$(run_command "$1" current </dev/null)" && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$out"; then
-    printf '%s' "$out"
-  else
-    echo '{}'
-  fi
+  jq -e '.commands.current' "$(manifest_of "$1")" >/dev/null || { echo '{}'; return 0; }
+  out="$(run_command "$1" current </dev/null)" &&
+    jq -es 'length == 1 and (.[0] | type) == "object"' >/dev/null 2>&1 <<<"$out" || return 1
+  printf '%s' "$out"
 }
 
 setup_answer() {
@@ -57,7 +55,8 @@ setup_answer() {
 
 setup_ask() {
   local i="$1" n="$2" m cur type prompt flag def when have
-  m="$(manifest_of "$n")"; cur="$(setup_current "$n")"
+  m="$(manifest_of "$n")"
+  cur="$(setup_current "$n")" || refuse "$n: its current command did not print one JSON object, so nothing was installed"
   printf '\n%s\n' "$n" >&2
   jq -r '.setup.notes[]? | "  \(.)"' "$m" >&2
   while IFS= read -r -d '' type <&3; do

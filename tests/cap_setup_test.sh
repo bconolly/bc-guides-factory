@@ -100,6 +100,13 @@ check "current answers are the defaults" grep -qxF -- "install --month-usd 33 --
 check "  ...and a secret already set is kept unless replaced" test ! -s "$W/alpha.stdin"
 fresh; setup $'1\ny\nsk-new\n\n\n\ny\n'
 check "  ...or replaced when asked" grep -qxF sk-new "$W/alpha.stdin"
+stub alpha "$(jq -c '.commands.current = ["current.sh"]' <<<"$QUESTIONS")"
+for bad in "echo '{}'; echo '{}'" "echo '[]'" "echo text" ":" "echo '{}'; exit 3"; do
+  printf '%s\n' "$bad" > "$C/alpha/current.sh"
+  fresh; setup $'1 2\ny\nsk-9\n\n\n\ny\n'
+  check "current answering [$bad] stops setup with nothing installed" untouched
+  check "  ...saying so, with a non-zero exit" test "$code" = 2 -a "$(grep -c 'one JSON object' "$W/out")" = 1
+done
 stub alpha "$QUESTIONS"
 
 fresh; mkdir -p "$P/.armature"; echo '{"not":"a record"}' > "$P/.armature/capabilities.local.json"; setup $'2\ny\n'
