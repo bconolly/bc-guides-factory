@@ -22,6 +22,7 @@ QUESTIONS='{"setup":{"notes":["Billed to your API key."],"questions":[
   {"id":"cap","type":"usd","ask":"Monthly cap","flag":"--month-usd","default":"20"},
   {"id":"src","type":"dir","ask":"Source folder","flag":"--source","default":"."},
   {"id":"start","type":"yesno","ask":"Start it now?","flag":"--no-start","default":"yes","when":"no"}]}}'
+stub_current() { stub alpha "$(jq -c '.commands.current = ["current.sh"]' <<<"$QUESTIONS")"; printf '%s\n' "$1" > "$C/alpha/current.sh"; }
 stub alpha "$QUESTIONS"; stub beta; stub gamma
 mkcap runner none '{"commands":{"run":["do.sh"]}}'
 
@@ -95,16 +96,14 @@ check "a check command's problems are shown" shows "missing: Docker is not runni
 check "  ...without reading the answers" test "$(recorded)" = "beta "
 rm -rf "$C/delta"
 
-stub alpha "$(jq -c '.commands.current = ["current.sh"]' <<<"$QUESTIONS")"
-printf 'cat >/dev/null; echo '\''{"key":true,"cap":"33","start":"no"}'\''\n' > "$C/alpha/current.sh"
+stub_current 'cat >/dev/null; echo '\''{"key":true,"cap":"33","start":"no"}'\'
 fresh; setup $'1\nn\n\n\n\ny\n'
 check "current answers are the defaults" grep -qxF -- "install --month-usd 33 --source . --no-start" "$W/alpha.calls"
 check "  ...and a secret already set is kept unless replaced" test ! -s "$W/alpha.stdin"
 fresh; setup $'1\ny\nsk-new\n\n\n\ny\n'
 check "  ...or replaced when asked" grep -qxF sk-new "$W/alpha.stdin"
-stub alpha "$(jq -c '.commands.current = ["current.sh"]' <<<"$QUESTIONS")"
 for bad in "echo '{}'; echo '{}'" "echo '[]'" "echo text" ":" "echo '{}'; exit 3"; do
-  printf '%s\n' "$bad" > "$C/alpha/current.sh"
+  stub_current "$bad"
   fresh; setup $'1 2\ny\nsk-9\n\n\n\ny\n'
   check "current answering [$bad] stops setup with nothing installed" untouched
   check "  ...saying so, with a non-zero exit" test "$code" = 2 -a "$(grep -c 'one JSON object' "$W/out")" = 1
@@ -114,8 +113,8 @@ stub alpha "$QUESTIONS"
 fresh; mkdir -p "$P/.armature"; echo '{"not":"a record"}' > "$P/.armature/capabilities.local.json"; setup $'2\ny\n'
 check "a malformed record is refused before anything runs" test "$code" = 2
 check "  ...and nothing is called" none_called
-printf 'n\n' | bash "$CAP" setup --project "$W/factory" >/dev/null 2>&1
-check "the factory itself is refused" test "$?" = 2
+typed $'n\n' "$CAP" setup --project "$W/factory"
+check "the factory itself is refused" test "$code" = 2 -a "$(grep -c 'not the factory' "$W/out")" = 1
 
 fresh; python3 "$PTY" "Add which?" $'1\n' "(hidden): " $'sk-tty-77\n' "Monthly cap" $'\n' "Source folder" $'\n' "Start it now?" $'\n' "Install?" $'y\n' -- bash "$CAP" setup --project "$P" >"$W/out" 2>&1; code=$?
 check "at a terminal setup installs" test "$code" = 0 -a "$(recorded)" = "alpha "
@@ -200,6 +199,8 @@ for bad in "--set alpha.cap=abc" "--set alpha.nope=1" "--set beta.cap=1" "--set 
   fresh; read -ra words <<<"$bad"; piped $'sk-x\n' "${FLAGS[@]}" "${words[@]}"
   check "a bad flag is refused: $bad" refused "cap:"
 done
+fresh; piped sk-noeol "${FLAGS[@]}"
+check "a secret with no final newline is taken" test "$code" = 0 -a "$(cat "$W/alpha.stdin")" = sk-noeol
 fresh; piped "" "${FLAGS[@]}"
 check "an empty secret on standard input is refused" refused "--secret-stdin"
 fresh; setup $'sk-t\n\n\n' --add alpha --yes --set alpha.cap=9
@@ -209,8 +210,7 @@ jq '.requires += ["no-such-tool"]' "$C/beta/capability.json" > "$W/m" && cp "$W/
 fresh; piped "" --add beta --add gamma --yes
 check "with --yes the rest still installs when one lacks a tool" test "$code" = 1 -a "$(recorded)" = "gamma "
 jq '.requires = ["bash"]' "$C/beta/capability.json" > "$W/m" && cp "$W/m" "$C/beta/capability.json"
-stub alpha "$(jq -c '.commands.current = ["current.sh"]' <<<"$QUESTIONS")"
-printf 'echo '\''{"key":true}'\''\n' > "$C/alpha/current.sh"
+stub_current 'echo '\''{"key":true}'\'
 fresh; piped "" --add alpha --yes
 check "a secret already set needs no flag" test "$code" = 0 -a ! -s "$W/alpha.stdin"
 stub alpha "$QUESTIONS"

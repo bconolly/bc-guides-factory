@@ -81,10 +81,9 @@ setup_flags() {
 }
 
 setup_secret() {
-  local i="$1" key="$2" prompt="$3" have="$4" shown=""
+  local i="$1" key="$2" prompt="$3" have="$4"
   if [ "$key" = "$secret_for" ]; then
-    [ ! -t 0 ] || shown="$prompt (hidden): "
-    ask_secret "$shown" && ask_type_ok secret "$ASK_ANSWER" || refuse "--secret-stdin found no usable line on standard input"
+    if [ -t 0 ]; then ask_secret "$prompt (hidden): "; else ask_piped; fi && ask_type_ok secret "$ASK_ANSWER" || refuse "--secret-stdin found no usable line on standard input"
   else
     if [ ! -t 0 ]; then
       [ "$have" = true ] || setup_need "--secret-stdin $key"

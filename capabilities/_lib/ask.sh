@@ -17,6 +17,8 @@ ask_line() {
   fi
 }
 
+ask_piped() { read -r ASK_ANSWER || [ -n "$ASK_ANSWER" ]; }
+
 ask_confirm() { ask_line "$1 [y/N] " && [[ "$ASK_ANSWER" =~ $ASK_YES_RE ]]; }
 
 ask_pick_ok() {
