@@ -206,3 +206,31 @@ Answers, confirmed by the owner on 22/12/2026:
 Standards: OWASP A01 (run keys limited to three models and their caps), A02 (keys in the system keychain), A05 (local-only port, admin page off), A08 (digest pin and signature check), A09 (spend recorded, no secrets in logs). NIST SSDF PW.4 (checked third-party components) and PS.2 (verify release integrity).
 
 New third-party components: the LiteLLM and Postgres container images, and `cosign` on the owner's computer. macOS `security` is built in. Linux `secret-tool` is a system package. Exact versions are chosen in S17-T1, which also does the dependency check required by `CLAUDE.md`. `capabilities/gateway/images.json` is the record of both images.
+
+# Shared brain (S30 to S35) security
+
+Added 22/12/2026 at the architecture step. Design: `docs/plan/architecture-brain.md`. The owner has not reviewed these answers or rows. "open (planned)" means the mitigation and test are proposed and not built.
+
+Answers, proposed:
+
+- Authentication: Armature adds no sign-in. GitHub identifies the owner and a separate agent account. The agent account's token is read from `BRAIN_TOKEN`.
+- Authorisation: the agent account may read the brain and push suggestion and review branches. Only an accepter may update `main`, by merging a pull request.
+- Roles: the owner (accepter and repo admin), the agent account (suggests), and later a web app outside this repo.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Brain: agent account to `main` | Elevation of privilege | A GitHub ruleset lets only the owner update `main`, through a pull request. No force push. Actions are off, so a workflow cannot merge. Needs a paid GitHub plan on a private repo | S30-T3 (P1 to P4) | open (planned); work stops if it fails |
+| Brain: agent session to the owner's GitHub access | Spoofing, Elevation of privilege | The owner's command-line login and Claude's GitHub connection do not reach the brain. `check` warns when it finds other access. Residual: an agent that gets the owner's access or signed-in browser can accept a fact, and nothing flags it | S30-T3 (P5); S30-T1 | open (planned); residual needs the owner's decision (BQ-3, BQ-4) |
+| Brain: `main` history to "accepted" | Tampering, Repudiation | A fact is accepted only if its newest change was merged by someone who was already an accepter, as reported by GitHub. If GitHub cannot be asked, facts show `NOT CHECKED`. Facts are never read from a working folder or another branch | S30-T3 (P6, P7); S31-T3 and S31-T4 properties | open (planned) |
+| Brain: fact and suggestion text to agents | Tampering (prompt injection) | Text is printed as marked data with a prefix on every line. Hidden and control characters are refused. Text that is malformed, holds a secret or was not accepted is not shown by `find`. Nothing in a fact is run or opened. Residual: plain words can still sway an agent, and the owner's reading before merge is the main defence | S31-T5 and S32-T2 properties | open (planned) |
+| Brain: agent in chat to the owner's review | Spoofing | Each yes is tied to the version shown. A made-up yes only opens a pull request. Residual: chat text comes through an agent, so the owner reads the GitHub page before merging | S33-T2 properties; S34-T2 guide | open (planned) |
+| Brain: agent to the brain repo (secrets in facts) | Information disclosure | `suggest` checks before any push, and `check` flags what is already there. Only the id and line number are shown. Residual: only known key shapes are caught, and a pushed secret stays in Git history, so it must be replaced | S31-T2 and S33-T1 properties | open (planned) |
+| Brain: agent account token to sessions | Information disclosure | Read from the environment. Never an argument, printed or saved. Expires, and is limited to one brain if GitHub allows it. Residual: any code in the session can read it, then read that brain and push branches | S30-T1 property; S30-T3 | open (planned) |
+| Brain: project to its brain | Information disclosure (between customers) | One committed pointer with a strict form. No flag or variable can name another brain. A local copy with a different address is refused. If one token can reach several brains, each customer needs its own agent account | S31-T4 and S34-T1 properties; S30-T3 | open (planned) |
+| Brain: suggestion branch to the review branch | Tampering | A suggestion may change only its one fact file. Any other change is ignored and never reaches the review branch | S33-T2 properties | open (planned) |
+| Brain: agent to suggestion branches | Denial of service | The agent account can delete or flood suggestions. Accepted facts are not affected. File sizes are limited | S31-T1 | open (planned) |
+| Brain: proof script to a real repo | Tampering | Refuses any repo whose name does not end in `-brain-proof`. The owner starts it. Automated tests use a fake GitHub | S30-T2 property | open (planned) |
+
+Standards: OWASP A01 (only the owner updates `main`), A03 (strict parsing, no shell, text treated as data), A07 (separate agent account), A08 (accepted means a person's merge). NIST SSDF PS.1 (protect from unauthorised change).
+
+New third-party components: none.

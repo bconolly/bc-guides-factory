@@ -317,3 +317,7 @@ n/a
 # Capability setup menu and gateway (S16 to S20) architecture
 
 Added 22/12/2026, proposed. AC-38 to AC-50. The full design, slices and open questions are in `docs/plan/architecture-gateway.md`. The sections above are unchanged and still live.
+
+# Shared brain (S30 to S35) architecture
+
+Added 22/12/2026, proposed. AC-71 to AC-81. The full design, slices and open questions are in `docs/plan/architecture-brain.md`. S30 tests whether only a person's merge can accept a fact, and nothing else is built if it fails. The sections above are unchanged and still live.
