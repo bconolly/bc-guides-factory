@@ -40,13 +40,13 @@ Ask Claude to run `bash .github/scripts/check-sandbox.sh`. It checks that writes
 - publishing and deploying: `npm publish`, `cargo publish`, `gh release create`, `wrangler deploy` and `publish`
 - deleting data: `wrangler d1 delete`, `wrangler kv namespace delete`, `wrangler r2 bucket delete`, `gh repo delete`
 
-A plain `git push` stays allowed. A rule that looks for `f` in any `git clean` flag also blocks some dry runs, such as `git clean -n -f`.
+A plain `git push` stays allowed. The `git clean` rule matches an `f` anywhere after the first dash, not only in a flag, so it also blocks dry runs such as `git clean -n -f` or `git clean -n src/foo`.
 
 These rules are text patterns on the command, where `*` stands for any text: some are plain prefix matches, others look for a flag later in the line. So they can be dodged. These spellings still get through:
 
 - other short-flag groups: `git push -vf`, `git checkout -qf`
 - something else before the flag or path: `git reset -q --hard`, `git clean src -f`, `git branch x -d -f`, `git checkout main -f`, `git checkout HEAD .`, `git switch main -f`
-- other ways to discard or move: `git checkout <ref> -- <file>`, `git checkout -B`, `git switch -C`, `git branch -f`, `git branch -M`
+- other ways to discard or move: `git checkout <file>` and `git checkout ./` (both discard uncommitted work and match no deny), `git checkout <ref> -- <file>`, `git checkout -B`, `git switch -C`, `git branch -f`, `git branch -M`
 - a shortened long option that git still accepts, such as `git push --forc`
 - a colon refspec that deletes a branch: `git push origin :main`
 - merging or deleting through `gh api`
