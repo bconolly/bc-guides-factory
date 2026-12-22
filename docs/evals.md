@@ -184,6 +184,7 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 15/12/2026 | T9, T10 | the plan rows named a property (commits hold exactly the written paths plus the tracked removed paths) but only example tests were added | judge | code-reviewer property-test check | 1 |
 | 17/12/2026 | S9-T6 | eval task ET-4 was reported as qualifying from an emulation of the grader, but did not qualify under the real srt sandbox (exit 1 at base and head) | real `replay.sh --qualify` | code-reviewer and developer run the real grader, not an emulation, before PASS | 1 |
 | 17/12/2026 | S9-T8, S9-T9, S9-T10, S9-T11 | `replay.sh` passed review each time but the first real runs still failed at four Baseline gates in turn: the ticked Plan approved line, AC ids with an owner row, the task id under the run's slice, and the sandbox's own .git placeholders (including .git/objects/info/alternates) | real paid replay runs 1 to 3 (run 1 refused, 2 and 3 GIT-TAMPERED) | code-reviewer dry run with a fake `claude` could not see gates that only the real sandbox or runner raises | 4 |
+| 22/12/2026 | S15-T4 | a test of the install reminder captured output through Out-String and failed on Windows PowerShell 5.1 only | CI (installer windows job) | code-reviewer check of PowerShell tests for line wrapping | 1 |
 
 ## Unhobbling measures
 

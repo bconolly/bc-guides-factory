@@ -342,12 +342,12 @@ Card answers. The chosen rows are planned in slice S15.
 | S15-T7-sec-4 | S15-T7 | no direct check that a shortened or deleted test fails under tests/app; only the property covers it (tests/pr_check_test.sh) | security-reviewer | open |
 | S15-T7-sec-5 | S15-T7 | the subfolder row status is stale, D-11 is accepted (docs/plan/security.md:157) | security-reviewer | fixed in S15-T6 |
 | S15-T7-sec-6 | S15-T7 | prefix removal is case-sensitive, so a differently cased project folder would miss the plan rule; missed before too (template/.github/scripts/check.sh:72) | security-reviewer | open |
-| S15-T6-code-1 | S15-T6 | wording says the check job runs the base copy of check.sh; checkout with no ref takes the default branch (docs/plan/security.md:146) | code-reviewer | open |
-| S15-T6-code-2 | S15-T6 | note says only the fetch step uses github.token; checkout also uses it by default (docs/plan/security.md:147) | code-reviewer | open |
-| S15-T6-code-3 | S15-T6 | irreversible-commands row is imprecise on gh api, unattended gh deny, cloud allowlist and prefix matching (docs/plan/security.md:152) | code-reviewer | open |
-| S15-T6-code-4 | S15-T6 | upgrade row cites root_upgrade with no check name and no check for the CODEOWNERS claim (docs/plan/security.md:153) | code-reviewer | open |
-| S15-T6-sec-1 | S15-T6 | CLAUDE.md row says the owner approved a trade-off; ledger row 29 holds no owner quote or date (docs/plan/security.md:154) | security-reviewer | open |
-| S15-T6-sec-2 | S15-T6 | the trustworthy-runs note contradicts itself on whether the owner reviewed the rows (docs/plan/security.md:159) | security-reviewer | open |
+| S15-T6-code-1 | S15-T6 | wording says the check job runs the base copy of check.sh; checkout with no ref takes the default branch (docs/plan/security.md:146) | code-reviewer | planned in S15-fix1 |
+| S15-T6-code-2 | S15-T6 | note says only the fetch step uses github.token; checkout also uses it by default (docs/plan/security.md:147) | code-reviewer | planned in S15-fix1 |
+| S15-T6-code-3 | S15-T6 | irreversible-commands row is imprecise on gh api, unattended gh deny, cloud allowlist and prefix matching (docs/plan/security.md:152) | code-reviewer | planned in S15-fix1 |
+| S15-T6-code-4 | S15-T6 | upgrade row cites root_upgrade with no check name and no check for the CODEOWNERS claim (docs/plan/security.md:153) | code-reviewer | planned in S15-fix1 |
+| S15-T6-sec-1 | S15-T6 | CLAUDE.md row says the owner approved a trade-off; ledger row 29 holds no owner quote or date (docs/plan/security.md:154) | security-reviewer | planned in S15-fix1 |
+| S15-T6-sec-2 | S15-T6 | the trustworthy-runs note contradicts itself on whether the owner reviewed the rows (docs/plan/security.md:159) | security-reviewer | planned in S15-fix1 |
 | NM-1-code-1 | NM-1 | finding a plan table column by header exists three times and check-owners.sh does not normalise header cells (capabilities/autonomous/check.sh:32) | code-reviewer | open |
 | NM-1-sec-6 | NM-1 | the owner's root copy needs finding-stats.sh, observations.sh and plan-slices.sh together, or both scripts exit 2 (.claude/skills/build-slice) | security-reviewer | open |
 | NM-1-sec-7 | NM-1 | the three header readers already differ slightly and can drift further (template/.claude/skills/build-slice/plan-slices.sh:9) | security-reviewer | open |
