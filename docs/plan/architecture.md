@@ -317,3 +317,27 @@ n/a
 # Capability setup menu and gateway (S16 to S20) architecture
 
 Added 22/12/2026, proposed. AC-38 to AC-50. The full design, slices and open questions are in `docs/plan/architecture-gateway.md`. The sections above are unchanged and still live.
+
+# Second feature (P1 rest and P2) architecture
+
+Background: `docs/plan/second-feature-proposal.md`. Decisions (owner, 22/12/2026, msg: "Approved"):
+
+- D-1: line 4 of an item's marker holds the branch name. The gate uses it when the branch is not `item/<id>`, and exactly one item must match.
+- D-2: a feature closes before merge, in the same pull request.
+- D-3: built before S17. This repo keeps its single plan until S17 to S20 are finished or moved.
+
+- **One resolver.** `.claude/hooks/item-dir.sh` prints the plan folder for the current branch: `docs/plan` with no `items/` folder, else `docs/plan/items/<id>`. The gate, both Stop hooks and every skill call it. Nothing else parses a branch name.
+- **A feature's design stays in its folder.** `items/<id>/` holds the feature's own `intent.md`, `ux.md`, `architecture.md`, `security.md` and `plan.md`, each describing only what changes. The shared files change only at close, so planning one feature never blocks another. AC-20 stays as it is.
+- **Closing a feature.** A new `close-feature` skill runs on the feature's branch after its last slice, before the pull request merges:
+  1. Check that every task is `done` and every slice has a judge pass, an owner acceptance or an owner skip.
+  2. Ask the owner to drop each open deferred finding or carry it to the root `deferred.md`.
+  3. Fold the feature's changes into the shared `intent.md`, `ux.md`, `architecture.md` and `security.md`, written as the app is now, not as history. Prefix folded criteria with the item id.
+  4. Move the folder to `docs/plan/archive/<id>/`.
+  5. Show the owner the shared-file diff and ask for a yes. Only then write the root marker.
+  6. Run `close-check.sh`.
+- **First feature on an existing project.** `intent-interview` offers "new feature" when a plan is approved. If the root plan has unfinished tasks it stops and lists them. Otherwise it archives the root plan, creates the first item and asks for the root marker to be approved in its new form.
+- **Two features closing together.** The second one merges main, folds its changes in again and asks for the root approval again. It never picks one side of a marker conflict.
+
+# Shared brain (S30 to S35) architecture
+
+Added 22/12/2026, proposed. AC-71 to AC-81. The full design, slices and open questions are in `docs/plan/architecture-brain.md`. S30 tests whether only a person's merge can accept a fact, and nothing else is built if it fails. The sections above are unchanged and still live.

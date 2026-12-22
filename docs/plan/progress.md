@@ -119,3 +119,4 @@
 | FIX-8 | done | 1 | base: fc60bff8423f4601be374e2b2eb16ca21ab4dcfe, head: bb50cdba8b8473d031daff1fddda9ba54c8f79bf, code: PASS, sec: PASS, deferred: 5, closed: sec-1@1d, sec-2@1d, sec-3@1d, sec-4@1d, sec-5@1d |
 | slice S15 | judged-fail | 22/12/2026 |
 | S15-fix1 | done | 2 | base: 420592af1ab810df1a445fbaf4a2cba9947495e9, head: 92e60c8c00f4b359fffc6d66caac2151d2b2b4b2, code: PASS, sec: PASS, 22/12/2026, deferred: 1, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2d, sec-1@2f, sec-2@2f, sec-3@2f, sec-4@2f |
+| DOC-1 | done | 2 | base: 6d61b5cc87773fe8223cbd427d18d507d8823083, head: 4036874d11562c3ca935e175b7ced27ccdf51677, code: PASS, sec: CHANGES, owner accepted DOC-1-sec-1, 22/12/2026, deferred: 0, closed: code-1@2f, code-2@2f, sec-1@2a, msg: "Accept DOC-1-sec-1" |

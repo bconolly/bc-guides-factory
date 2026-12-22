@@ -173,3 +173,5 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 22/12 | S16 | S16-T5 | tests/capabilities_test.sh | changed | Adds checks for the `optional` field on a setup question: accepted on a dir question, refused elsewhere or when not true or false. Stricter only. | AC-40 |
 | 22/12 | S16 | S16-T5 | tests/cap_setup_test.sh | changed | Adds checks for skipping an optional question, for the rag answers reaching its installer and for the active-security notes. No check removed or weakened. | AC-40 |
 | 22/12 | S16 | S16-T5 | tests/rag_install_test.sh | changed | Adds checks that relative paths are resolved from the caller's folder and that a source repo path with shell characters is written to .env as data. No check removed or weakened. | AC-40 |
+| 22/12 | DOC-1 | DOC-1 | template/.claude/agents/doc-writer.md | added | New agent that writes release notes and updates READMEs when the owner asks, with no shell. | n/a |
+| 22/12 | DOC-1 | DOC-1 | tests/template_test.sh | changed | Adds checks for the doc-writer agent and its README row. No check removed or weakened. | n/a |

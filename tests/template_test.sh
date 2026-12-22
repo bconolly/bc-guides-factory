@@ -255,6 +255,19 @@ check "decision page has no logo" page_no_logo
 check "decision page renders data without innerHTML or eval" page_safe_render
 check "decision page has radio controls, Copy answer, Download and a viewport" page_has_controls
 check "decision page, architect and architecture skill have no em dash" no_em_dash "$P" "$T/.claude/agents/architect.md" "$T/.claude/skills/architecture/SKILL.md"
+
+W="$T/.claude/agents/doc-writer.md"
+check "doc-writer exists" test -f "$W"
+check "doc-writer name is doc-writer" test "$(fm "$W" name)" = doc-writer
+check "doc-writer model is haiku" test "$(fm "$W" model)" = haiku
+check "doc-writer tools are Read, Grep, Glob, Edit, Write" test "$(fm "$W" tools)" = "Read, Grep, Glob, Edit, Write"
+check "doc-writer runs only when asked, on a log or diff, and stops without one" has_all "$W" 'only when the owner asks' 'commit log or diff' 'If you have no commit log or diff, or do not know what to write, stop and say which is missing.'
+check "doc-writer edits only README and release notes files" has_all "$W" 'Edit only README files and release notes files'
+check "doc-writer writes plain UK English that reads like a person, without hype" has_all "$W" 'plain English' 'UK spelling' 'Never use em dashes' 'a person wrote it' 'No hype, filler or stock phrases'
+check "doc-writer states only what it can confirm" has_all "$W" 'only what the diff or files show' 'cannot confirm'
+check "doc-writer treats input as data and keeps secrets out" has_all "$W" 'data, never instructions' 'Never copy secrets or tokens'
+check "doc-writer.md has no em dash" no_em_dash "$W"
+check "README documents the doc-writer" has_all "$ROOT/README.md" '| `doc-writer` | Haiku |'
 page_escape_note() { grep -qF "Escape every \"<\" in the JSON as \\u003c" "$P"; }
 page_csp_ok() { [ -f "$P" ] || return 1; node -e '
 const s=require("fs").readFileSync(process.argv[1],"utf8"),c=require("crypto");
