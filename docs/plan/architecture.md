@@ -83,7 +83,7 @@ No app. "How to run it" is n/a, so the walking skeleton is exempt.
 3. **Check layer**, one script for each scope:
    - `.github/scripts/check.sh --base SHA [--head REF] [--project DIR]`. Prints one line per check, `PASS <name>` or `FAIL <name>: <plain detail>`, then `CHECKS PASS` or `CHECKS FAIL`. Exits 0 when all pass, 1 on any failure, 2 on a usage error. Reads git objects only and never runs project code. When sourced, it defines the three check functions and runs nothing.
    - `capabilities/autonomous/check.sh` (existing CLI and output unchanged). Sources the shared checks and adds the three run-only checks.
-4. **GitHub layer**: `.github/workflows/check.yml`, job `check`, which calls the base branch's `check.sh` with `--base <PR base sha> --head <PR head sha>`. A required status check and CODEOWNERS sit around it.
+4. **GitHub layer**: `.github/workflows/check.yml`, job `check`, whose checkout sets no `ref`, so it calls the default branch's `check.sh` with `--base <merge base of the PR base and head> --head <PR head sha>`. A required status check and CODEOWNERS sit around it.
 
 Contract for `cloud-check.sh` (Stop hook): it reads the hook JSON on stdin and uses only `session_id`, cleaned to `[A-Za-z0-9._-]`.
 - Not a cloud session: exit 0, no output.
