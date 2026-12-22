@@ -345,7 +345,7 @@ timeout_is "$T" windows 40
 timeout_is "$P" windows 40
 check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
 code_lines() { awk '!/^[ ]*(\043.*)?$/'; }
-top_expected() { printf '%s\n' 'name: Installer tests' 'on:' '  pull_request:' '  push:' '    branches: [main]' '  workflow_dispatch:' 'permissions:' '  contents: read' 'concurrency:' '  group: ${{ github.workflow }}-${{ github.ref }}' '  cancel-in-progress: true'; }
+top_expected() { printf '%s\n' 'name: Installer tests' 'on:' '  pull_request:' '  push:' '    branches: [main]' '  workflow_dispatch:' 'permissions:' '  contents: read' 'concurrency:' "  group: \${{ github.workflow }}-\${{ github.event_name == 'pull_request' && github.ref || github.run_id }}" "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}"; }
 top_ok() {
   no_yaml_breaks "$1" && code_lines < "$1" | TE="$(top_expected)" awk '
     BEGIN { n = split(ENVIRON["TE"], e, "\n") }
@@ -368,7 +368,7 @@ check "commit-size job: uses the same pinned runner label as the srt jobs" bash 
 check "commit-size job: has a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' commit-size '^    timeout-minutes: [0-9]+\$'"
 cs_refused() {
   sed "$2" "$T" > "$Y/cs.yml"
-  check "commit-size job: refused with $1" bash -c "$CS_FNS; ! commit_size_ok '$Y/cs.yml'"
+  check "commit-size job: refused with $1" bash -c "$CS_FNS; ! cmp -s '$T' '$Y/cs.yml' && ! commit_size_ok '$Y/cs.yml'"
 }
 cs_refused "the run line gone" '/check-commit-size\.sh "\$BASE_SHA"/d'
 cs_refused "a shallow checkout" '/^  commit-size:/,/^  [a-z]/{/fetch-depth: 0/d}'
@@ -405,7 +405,9 @@ cs_refused "a tab before the colon of a top-level key" 's/^permissions:/permissi
 cs_refused "an extra top-level env: key" 's/^on:/env: {A: b}\non:/'
 cs_refused "pull_request_target" 's/^  pull_request:$/  pull_request_target:/'
 cs_refused "write permission" 's/^  contents: read$/  contents: write/'
-cs_refused "a different concurrency group" 's/^  cancel-in-progress: true$/  cancel-in-progress: false/'
+cs_refused "a different concurrency group" 's/^  group: .*/  group: ${{ github.workflow }}-${{ github.ref }}/'
+cs_refused "every run cancelled by a newer one, main included" 's/^  cancel-in-progress: .*/  cancel-in-progress: true/'
+cs_refused "no run cancelled, a pull request's included" 's/^  cancel-in-progress: .*/  cancel-in-progress: false/'
 cs_refused "the concurrency block gone" '/^concurrency:/,/^  cancel-in-progress/d'
 cs_refused "a top-level env: key after jobs:" '$a env: {A: b}'
 cs_refused "a job indented four spaces straight after jobs:" 's/^jobs:$/jobs:\n    x: y/'
@@ -501,6 +503,45 @@ for j in 'bash harness_guard_test' 'fsm fsm_test'; do
     check "$job job: refused with ${edit%%=*}" bash -c "$RP_FNS; ! cmp -s '$T' '$Y/rp.yml' && ! repeats_ok '$Y/rp.yml'"
   done
 done
+win_job_expected() {
+  printf '%s\n' '  windows:' ${1:+"$1"} '    runs-on: windows-2025' '    timeout-minutes: 40' '    strategy:' '      fail-fast: false' '      matrix:' \
+    '        ps: [pwsh, powershell]' '    env:' '      POWERSHELL_TELEMETRY_OPTOUT: "1"' '    steps:' "      - uses: actions/checkout@$PIN"$' \043 v4' '        with:' \
+    '          persist-credentials: false' '      - name: PowerShell 7' "        if: matrix.ps == 'pwsh'" '        shell: pwsh' '        run: pwsh -File tests/install.tests.ps1' \
+    '      - name: Windows PowerShell 5.1' "        if: matrix.ps == 'powershell'" '        shell: powershell' '        run: powershell -File tests/install.tests.ps1'
+}
+win_main_ok() { no_yaml_breaks "$1" && no_top_defaults "$1" && top_ok "$1" && [ "$(job_block "$1" windows | code_lines)" = "$(win_job_expected "    if: github.event_name != 'pull_request'")" ]; }
+win_pr_expected() {
+  printf '%s\n' 'name: Installer Windows PR' 'on:' '  pull_request:' '    paths: [install.ps1, tests/install.tests.ps1]' 'permissions:' '  contents: read' \
+    'concurrency:' '  group: ${{ github.workflow }}-${{ github.ref }}' '  cancel-in-progress: true' 'jobs:'
+  win_job_expected ''
+}
+win_pr_ok() { no_yaml_breaks "$1" && [ "$(code_lines < "$1")" = "$(win_pr_expected)" ]; }
+WIN_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines top_expected top_ok win_job_expected win_main_ok win_pr_expected win_pr_ok); PIN=$PIN"
+check "test.yml windows job: PowerShell 7 and 5.1 each run under their own shell, side by side, neither skippable" bash -c "$WIN_FNS; win_main_ok '$T'"
+check "installer-windows-pr.yml: PowerShell 7 and 5.1 each run under their own shell, side by side, neither skippable" bash -c "$WIN_FNS; win_pr_ok '$P'"
+win_refused() {
+  sed "$4" "$1" > "$Y/win.yml"
+  check "${1##*/} windows job: refused with $3" bash -c "$WIN_FNS; ! cmp -s '$1' '$Y/win.yml' && ! $2 '$Y/win.yml'"
+}
+WIN_R='/^  windows:/,$'
+for pair in "$T win_main_ok" "$P win_pr_ok"; do
+  read -r f ok <<<"$pair"
+  for edit in 'the 7 entry missing=s/ps: .*/ps: [powershell]/' 'the 5.1 entry missing=s/ps: .*/ps: [pwsh]/' \
+    'an entry twice=s/ps: .*/ps: [pwsh, pwsh]/' 'a third entry=s/ps: .*/ps: [pwsh, powershell, pwsh]/' \
+    'a matrix exclude=s/^        ps: .*/&\n        exclude: [{ps: powershell}]/' \
+    'fail-fast left at its default=/fail-fast:/d' 'fail-fast true=s/fail-fast: false/fail-fast: true/' \
+    "the 5.1 step skipped=s/if: matrix.ps == 'powershell'/if: false/" "both steps on one entry=s/== 'powershell'/== 'pwsh'/" \
+    "the 7 step run for every entry=/if: matrix.ps == 'pwsh'/d" 'the 5.1 step gone=/name: Windows PowerShell 5.1/,$d' \
+    '5.1 under the pwsh shell=s/shell: powershell$/shell: pwsh/' '5.1 started from pwsh=s/run: powershell -File/run: pwsh -c powershell -File/' \
+    'continue-on-error on the job=s/^    strategy:$/    continue-on-error: true\n&/' 'needs:=s/^    strategy:$/    needs: bash\n&/'; do
+    win_refused "$f" "$ok" "${edit%%=*}" "$WIN_R{${edit#*=}
+}"
+  done
+done
+win_refused "$T" win_main_ok "the job condition changed to never" "$WIN_R"'s/^    if: .*/    if: false/'
+win_refused "$P" win_pr_ok "a job condition" 's/^  windows:$/&\n    if: false/'
+win_refused "$P" win_pr_ok "a top-level defaults:" 's/^jobs:$/defaults: {run: {shell: bash}}\n&/'
+
 for ch in '*' '?' '[' ']' ':' '/'; do
   SD=$(mktemp -d); cp "$S" "$SD/"; printf 'good.lock\na%sb.lock\n' "$ch" > "$SD/lock-files.txt"
   out=$(bash "$SD/check-commit-size.sh" "$BASE" HEAD 2>&1 >/dev/null); rc=$?
