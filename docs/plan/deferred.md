@@ -334,7 +334,11 @@ Card answers. The chosen rows are planned in slice S15.
 | S15-T3-sec-2 | S15-T3 | the status cell for the session-to-check-scripts row is stale: D-9 is accepted (docs/plan/security.md:156) | security-reviewer | planned in S15-T6 |
 | S15-T3-sec-3 | S15-T3 | D-9 names only origin/main; origin/HEAD or other local ancestry state has the same effect, so widen the wording (docs/plan/architecture.md) | security-reviewer | planned in S15-T6 |
 | S15-T3-sec-5 | S15-T3 | the note says check.sh is missing when only check-patterns.sh is missing or the copy fails; cosmetic (template/.claude/hooks/cloud-check.sh:82) | security-reviewer | open |
-| S15-T3-sec-6 | S15-T3 | check.sh gives false results for a project in a subfolder: edited tests reported shortened, its plan.md and APPROVED changes missed (template/.github/scripts/check.sh:34,53) | security-reviewer | planned in S15-T7 |
+| S15-T3-sec-6 | S15-T3 | check.sh gives false results for a project in a subfolder: edited tests reported shortened, its plan.md and APPROVED changes missed (template/.github/scripts/check.sh:34,53) | security-reviewer | fixed in S15-T7 |
 | S15-T4-sec-1 | S15-T4 | the reminder says the placeholder lines name nobody, though the handle has the form of a real username, and it looks only at .github/CODEOWNERS (install.sh, install.ps1) | security-reviewer | open |
 | S15-T5-sec-1 | S15-T5 | fsm_job_ok does not refuse a job-level defaults or a step-level shell that would stop the fsm suite running (tests/ci_test.sh) | security-reviewer | open |
 | S15-T5-sec-2 | S15-T5 | the upgrade proof still exits 0 when suites are skipped, so a break can hide behind a root failure (tests/root_upgrade_test.sh) | security-reviewer | open |
+| S15-T7-sec-3 | S15-T7 | the harness-changes row for check.sh does not say test paths are now matched without the project folder prefix (docs/harness-changes.md:148) | security-reviewer | planned in S15-T6 |
+| S15-T7-sec-4 | S15-T7 | no direct check that a shortened or deleted test fails under tests/app; only the property covers it (tests/pr_check_test.sh) | security-reviewer | open |
+| S15-T7-sec-5 | S15-T7 | the subfolder row status is stale, D-11 is accepted (docs/plan/security.md:157) | security-reviewer | planned in S15-T6 |
+| S15-T7-sec-6 | S15-T7 | prefix removal is case-sensitive, so a differently cased project folder would miss the plan rule; missed before too (template/.github/scripts/check.sh:72) | security-reviewer | open |
