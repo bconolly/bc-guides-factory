@@ -343,5 +343,16 @@ Card answers. The chosen rows are planned in slice S15.
 | S16-T1-code-1 | S16-T1 | the property runs use one fixed seed and never break notes or top-level setup keys (tests/capabilities_test.sh:115) | code-reviewer | open |
 | S16-T1-code-2 | S16-T1 | the existing scope check matches substrings, so a scope such as "loc" passes validate (capabilities/cap.sh) | code-reviewer | open |
 | S16-T1-sec-1 | S16-T1 | a question flag may be a reserved name such as --project, --yes or --wipe (capabilities/cap.sh) | security-reviewer | open |
-| S16-T1-sec-2 | S16-T1 | a dir default or typed value may start with a dash and be read as an option (capabilities/_lib/ask.sh) | security-reviewer | open |
+| S16-T1-sec-2 | S16-T1 | a dir default or typed value may start with a dash and be read as an option (capabilities/_lib/ask.sh) | security-reviewer | fixed in S16-T2 |
 | S16-T1-sec-3 | S16-T1 | rejected manifest ids and field names are printed raw, so control characters can reach the terminal (capabilities/cap.sh) | security-reviewer | open |
+| S16-T2-code-1 | S16-T2 | if a caller's signal trap returns, the hidden read may resume with echo on; not run (capabilities/_lib/ask.sh:55) | code-reviewer | open |
+| S16-T2-code-2 | S16-T2 | the NM-1 replay.sh harness-changes row says a name column was added, but the Name header was removed (docs/harness-changes.md:151) | code-reviewer | open |
+| S16-T2-code-3 | S16-T2 | the property runs use one fixed seed, as S16-T1-code-1 (tests/ask_test.sh:58) | code-reviewer | open |
+| S16-T2-sec-1 | S16-T2 | needs_validation, same as code-1: missing facts are whether bash resumes the read and whether any caller traps and returns (capabilities/_lib/ask.sh:55) | security-reviewer | open |
+| S16-T2-sec-2 | S16-T2 | a failed stty -echo is not checked, so a secret could be read with echo on (capabilities/_lib/ask.sh:56) | security-reviewer | open |
+| S16-T2-sec-3 | S16-T2 | ASK_ANSWER keeps the previous answer when stty -g fails (capabilities/_lib/ask.sh:53) | security-reviewer | open |
+| S16-T2-sec-4 | S16-T2 | QUIT and TSTP are not handled, so echo may stay off (capabilities/_lib/ask.sh:55) | security-reviewer | open |
+| S16-T2-sec-5 | S16-T2 | inside a subshell the re-sent signal would go to the parent, so call ask_secret directly (capabilities/_lib/ask.sh:55) | security-reviewer | open |
+| S16-T2-sec-6 | S16-T2 | the secret stays in ASK_ANSWER and is exported if that name was already exported (capabilities/_lib/ask.sh) | security-reviewer | open |
+| S16-T2-sec-7 | S16-T2 | usd, yesno and dir rules exist in both cap.sh default_ok and ask_type_ok and can drift (capabilities/cap.sh:43) | security-reviewer | open |
+| S16-T2-sec-8 | S16-T2 | usd accepts 0, so gateway caps must also use spend_positive (capabilities/_lib/ask.sh) | security-reviewer | open |
