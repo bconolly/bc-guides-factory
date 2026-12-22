@@ -43,7 +43,6 @@ check "  ...and not printed" lacks sk-abc
 check "a secret has no default" refuses $'\n' ask_value secret "Key" sk-old
 check "  ...nor is it shown" lacks sk-old
 
-pick() { local a=("$@"); PICK="${a[RANDOM % ${#a[@]}]}"; }
 ALPHABET=(0 1 2 9 . - y e s n o Y / d a ' ' $'\t' $'\e' '*' '$')
 gen_text() { local n=$((RANDOM % 6)) i; TEXT=""; for ((i = 0; i < n; i++)); do pick "${ALPHABET[@]}"; TEXT="$TEXT$PICK"; done; }
 meets() {

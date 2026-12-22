@@ -7,6 +7,7 @@ usage() {
   cat >&2 <<'EOF'
 usage: cap.sh list      [--project DIR]
        cap.sh validate
+       cap.sh setup     [--project DIR]
        cap.sh install   NAME [--project DIR] [-- ARGS...]
        cap.sh status    NAME [--project DIR]
        cap.sh uninstall NAME [--project DIR] [-- ARGS...]
@@ -21,7 +22,7 @@ command -v jq >/dev/null 2>&1 || refuse "jq is required"
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 name=""; project="$PWD"; extra=()
-case "$cmd" in install|status|uninstall|run) [ $# -ge 1 ] || usage; name="$1"; shift ;; list|validate|doctor) ;; *) usage ;; esac
+case "$cmd" in install|status|uninstall|run) [ $# -ge 1 ] || usage; name="$1"; shift ;; list|validate|doctor|setup) ;; *) usage ;; esac
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) [ $# -ge 2 ] || refuse "--project needs a folder"; project="$2"; shift 2 ;;
@@ -118,6 +119,7 @@ check_record_path() {
   [ ! -e "$f" ] || record_ok "$f" || refuse "$f is not a capability record (schema 1)"
 }
 read_record() { local f="$1"; if [ -f "$f" ]; then cat "$f"; else echo '{"schema":1,"capabilities":{}}'; fi; }
+recorded_version() { read_record "$(record_file "$2")" | jq -r --arg n "$1" '.capabilities[$n].version // empty'; }
 write_record() {
   local f="$1" json="$2" tmp
   mkdir -p "$project/.armature"
@@ -154,7 +156,7 @@ do_list() {
     IFS=$'\t' read -r nm ver sc desc <<<"$line"
     local mark=""
     if [ "$with" = 1 ] && [ "$sc" != none ]; then
-      local rv; rv="$(read_record "$(record_file "$sc")" | jq -r --arg n "$n" '.capabilities[$n].version // empty')"
+      local rv; rv="$(recorded_version "$n" "$sc")"
       [ -z "$rv" ] || mark=" [recorded $rv]"
     fi
     printf '%-12s %-8s %-8s %s%s\n' "$nm" "$ver" "$sc" "$desc" "$mark"
@@ -250,4 +252,5 @@ do_doctor() {
 
 case "$cmd" in
   list) do_list ;; validate) do_validate ;; install) do_install ;; status) do_status ;; uninstall) do_uninstall ;; run) do_run ;; doctor) do_doctor ;;
+  setup) . "$CAPS/_lib/setup.sh"; do_setup ;;
 esac

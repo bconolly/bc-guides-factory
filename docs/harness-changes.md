@@ -155,3 +155,9 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 22/12 | S16 | S16-T2 | tests/ask_test.sh | added | Tests for the prompt helpers, with properties for pick lists, typed values, secrets and end of input. It only adds a suite and loosens nothing. | AC-38, AC-40 |
 | 22/12 | S16 | S16-T3 | tests/ask_test.sh | changed | Adds pty checks that a signal a caller traps and returns from ends the hidden read, keeps nothing and leaves echo on. No check removed or weakened. | AC-38, AC-40 |
 | 22/12 | S16 | S16-T3 | tests/capabilities_test.sh | changed | Adds checks that a question flag may not be a reserved name, and adds reserved names to the broken-flag property. Stricter only. | AC-40 |
+| 22/12 | S16 | S16-T3 | tests/run-all.sh | changed | Adds the `cap_setup` suite to the list. Nothing removed. | AC-38, AC-39, AC-40 |
+| 22/12 | S16 | S16-T3 | tests/cap_setup_test.sh | added | Tests for the numbered setup menu, with a property that the record matches what installed and nothing runs without a yes. It only adds a suite and loosens nothing. | AC-38, AC-39, AC-40 |
+| 22/12 | S16 | S16-T3 | tests/_factory.sh | added | The test factory helpers moved out of capabilities_test.sh so both suites share them; it now copies every shell file in _lib. No check removed or weakened. | AC-40 |
+| 22/12 | S16 | S16-T3 | tests/_seed.sh | changed | Takes in the `pick` helper that two suites each defined. Same code. | n/a |
+| 22/12 | S16 | S16-T3 | tests/capabilities_test.sh | changed | Uses the shared factory and pick helpers. No check removed or weakened. | AC-40 |
+| 22/12 | S16 | S16-T3 | tests/ask_test.sh | changed | Uses the shared pick helper. No check removed or weakened. | AC-38 |

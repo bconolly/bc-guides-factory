@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
 . "$ROOT/tests/_seed.sh" || exit 1
+. "$ROOT/tests/_factory.sh" || exit 1
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 rc() { "$@" >/dev/null 2>&1; echo $?; }
 rejects() { ! bash "$CAP" validate >/dev/null 2>&1; }
@@ -12,19 +13,8 @@ rejects() { ! bash "$CAP" validate >/dev/null 2>&1; }
 check "the factory's own manifests are valid" bash "$ROOT/capabilities/cap.sh" validate
 check "the rag manifest declares exactly the reviewers' two snippets tools" bash -c "[ \"\$(jq -c '.provides.reviewer_tools' '$ROOT/capabilities/rag/capability.json')\" = '[\"mcp__plugin_armature-rag_snippets__search_snippets\",\"mcp__plugin_armature-rag_snippets__get_snippet\"]' ]"
 
-mkfactory() {
-  mkdir -p "$1/capabilities/_lib" "$1/scripts/lib"
-  cp "$ROOT/capabilities/cap.sh" "$1/capabilities/"; cp "$ROOT/capabilities/_lib/spend.sh" "$1/capabilities/_lib/"
-  cp "$ROOT/scripts/lib/frontmatter.sh" "$1/scripts/lib/"
-}
 F="$W/factory"; C="$F/capabilities"; mkfactory "$F"
 CAP="$C/cap.sh"
-mkcap() {
-  local n="$1" scope="$2" body="$3"; mkdir -p "$C/$n"
-  printf '#!/usr/bin/env bash\necho "$@" >> "%s/%s.calls"\n[ -z "${FAIL_%s:-}" ] || exit 7\n' "$W" "$n" "$(echo "$n" | tr a-z- A-Z_)" > "$C/$n/do.sh"
-  printf '%s\n' "$body" | jq --arg n "$n" --arg s "$scope" '{schema:1,name:$n,version:"1.0.0",description:"test capability",scope:$s,requires:["bash"],commands:{},provides:{mcp_servers:[],reviewer_tools:[],project_files:[]},docs:"README.md"} * .' > "$C/$n/capability.json"
-}
-INST='{"commands":{"install":["do.sh","install","{project}"],"status":["do.sh","status","{project}"],"uninstall":["do.sh","uninstall","{project}"]}}'
 mkcap demo local "$(jq -c '. * {provides:{mcp_servers:["demo"],reviewer_tools:["mcp__demo__read_thing"]}}' <<<"$INST")"
 mkcap shared project "$(jq -c '. * {provides:{project_files:[".github/workflows/shared.yml"]}}' <<<"$INST")"
 mkcap runner none '{"commands":{"run":["do.sh"]}}'
@@ -79,7 +69,6 @@ for flag in --project --add --set --secret-stdin --yes --wipe; do
   with_setup "$(jq -c --arg f "$flag" '.questions[1].flag = $f' <<<"$FULL")"; check "validate rejects the reserved flag $flag" test "$(vrc)" = 1
 done
 
-pick() { local a=("$@"); PICK="${a[RANDOM % ${#a[@]}]}"; }
 gen_setup() {
   local n=$((RANDOM % 4 + 1)) i t secret=0 q list=""
   for ((i = 0; i < n; i++)); do
