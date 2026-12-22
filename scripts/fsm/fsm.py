@@ -619,20 +619,43 @@ def _check_row_shape(row):
     check_note(row["note"])
 
 
+def can_finish(state, attrs, held_state, held_attrs, held_turn, terminal):
+    """Whether an imported row may finish an item the record holds unfinished, one rule for the importer and the
+    replay. The progress hook takes a done row with no verdicts once the owner is quoted, so what the engine's own
+    routes to done record is asked for here: the same base, a head, both verdicts, an owner acceptance unless both
+    passed, and a turn neither below the record's nor before any build."""
+    accepted = attrs.get("accepted") == "yes" and bool(attrs.get("quote", "").strip())
+    return (state in terminal and held_state not in terminal
+            and "base" in held_attrs and attrs.get("base") == held_attrs["base"]
+            and {"head", "code", "sec"} <= set(attrs)
+            and (attrs["code"] == attrs["sec"] == "PASS" or accepted)
+            and int(attrs.get("turn", "0")) >= max(1, held_turn))
+
+
+def _finishes(row, cur, attrs, doc, earlier):
+    """The one case where an item with earlier rows takes another imported row."""
+    if row["machine"] != PROGRESS_MACHINE or row["from_state"] != cur[0] or not set(ADDED_ATTRS) <= set(attrs) <= IMPORT_ATTRS:
+        return False
+    turn = summarize(earlier, PROGRESS_MACHINE)[row["item"]]["turn"]
+    return can_finish(row["to_state"], attrs, cur[0], json.loads(cur[1]), turn, doc["terminal"])
+
+
 def _check_import_row(row, cur, attrs, doc, seen):
     """Imported rows come from outside the table, so they are only believed at the very start of the history, or
-    later when they record their source commit and the owner's quote, and then too only for an item with no earlier row: a
-    first row names a state of the table and carries the base and turn of the old progress row (a slice row, its
-    turn only, and its date as the note); a continuation only extends the note of the item whose row came just
-    before."""
+    later when they record their source commit and the owner's quote, and then only for an item with no earlier
+    row or to finish an unfinished one. A first row names a state of the table and carries the base and turn of the
+    old progress row (a slice row, its turn only, and its date as the note); a continuation only extends the note
+    of the item whose row came just before."""
     if row["role"] != IMPORT_ROLE:
         raise Refused("an imported row must carry the role %s" % IMPORT_ROLE)
     if seen["live"] and not set(ADDED_ATTRS) <= set(attrs):
         raise Refused("an imported row cannot follow a row the engine wrote")
-    last = seen["last"]
-    if row["event"] == "imported":
+    last = seen["earlier"][-1] if seen["earlier"] else None
+    if row["event"] == "imported" and cur is not None:
+        ok = _finishes(row, cur, attrs, doc, seen["earlier"])
+    elif row["event"] == "imported":
         needed, allowed = IMPORT_SHAPE[row["machine"]]
-        ok = (cur is None and row["from_state"] == "-" and row["to_state"] in doc["states"]
+        ok = (row["from_state"] == "-" and row["to_state"] in doc["states"]
               and needed <= set(attrs) <= allowed
               and (row["machine"] != SLICE_MACHINE
                    or (DAY.fullmatch(row["note"]) is not None and slice_row_ok(row["to_state"], attrs))))
@@ -679,7 +702,7 @@ def _check_row_move(row, states, tables, seen):
 
 def replay(rows):
     """Check the chain, every row's fields and legality; return {(machine, item): (state, attrs, last seq)}."""
-    prev, states, tables, seen = GENESIS, {}, {}, {"live": False, "last": None}
+    prev, states, tables, seen = GENESIS, {}, {}, {"live": False, "earlier": []}
     for pos, row in enumerate(rows, 1):
         try:
             _check_row_shape(row)
@@ -693,7 +716,7 @@ def replay(rows):
         except Refused as exc:
             raise Refused("verify failed at seq %d: %s" % (pos, exc))
         seen["live"] = seen["live"] or row["event"] not in IMPORT_EVENTS
-        seen["last"] = row
+        seen["earlier"].append(row)
         states[(row["machine"], row["item"])] = (row["to_state"], row["attrs"], pos)
         prev = row["hash"]
     return states
@@ -1226,7 +1249,7 @@ def _record_imported(conn, docs, rows, mark):
     for row in rows:
         first, rest, table = row["chunks"][0], row["chunks"][1:], docs[row["machine"]]
         attrs = dict(row["attrs"], **mark)
-        _record(conn, table, row["item"], "imported", "-", row["state"], IMPORT_ROLE, first, attrs)
+        _record(conn, table, row["item"], "imported", row.get("held_state", "-"), row["state"], IMPORT_ROLE, first, attrs)
         for chunk in rest:
             _record(conn, table, row["item"], "imported_more", row["state"], row["state"], IMPORT_ROLE, chunk, attrs)
 
@@ -1267,28 +1290,41 @@ def _check_new_fix_rows(conn, held_states, new_rows):
                           "%d" % (row["item"], m.group(1), rounds))
 
 
+def _new_rows(added):
+    """The rows of an add whose items the record lacked, as against those that finished one it held."""
+    return [row for row in added if "held_state" not in row]
+
+
 def add_missing(conn, doc, text, source):
-    """Append the rows of `text` whose items the record lacks and return them. Everything is read, checked and
-    written in one transaction, and the resulting view must pass the progress hook, or nothing is written. A line
-    the view already prints is not parsed again; it is blanked, so later line numbers stay true."""
+    """Append the rows of `text` whose items the record lacks, and those that finish an item it holds unfinished,
+    and return them in file order (a finishing one carries held_state). Everything is read, checked and written in
+    one transaction, and the resulting view must pass the progress hook, or nothing is written. A line the view
+    already prints is not parsed again; it is blanked, so later line numbers stay true."""
     def work():
         history, states = check_database(conn)
         held = {key: line for _, key, line in _view_entries(history, states)}
         same = {line.rstrip("\n") for line in held.values()}
         unread = "\n".join("" if line in same else line for line in text.split("\n"))
         rows, _ = parse_progress(unread, doc["states"], [item for machine, item in states if machine == PROGRESS_MACHINE])
-        new = []
+        turns = summarize(history, PROGRESS_MACHINE)
+        added = []
         for row in rows:
             key = (row["machine"], row["item"])
             if key not in states:
-                new.append(row)
-            elif held.get(key) != _parsed_line(row):
+                added.append(row)
+                continue
+            if held.get(key) == _parsed_line(row):
+                continue
+            state, blob, _ = states[key]
+            if row["machine"] != PROGRESS_MACHINE or not can_finish(
+                    row["state"], row["attrs"], state, json.loads(blob), turns[row["item"]]["turn"], doc["terminal"]):
                 raise Refused("%s differs between the file and the record, so nothing was added" % row["item"])
-        if new:
-            _check_new_fix_rows(conn, states, new)
-            _record_imported(conn, _import_tables(doc, new), new, source)
+            added.append(dict(row, held_state=state))
+        if added:
+            _check_new_fix_rows(conn, states, _new_rows(added))
+            _record_imported(conn, _import_tables(doc, added), added, source)
             render_progress(*check_database(conn))
-        return new
+        return added
     return _atomic(conn, work)
 
 
@@ -1310,13 +1346,16 @@ def cmd_add_missing(doc, req):
     cmd_verify({})
     conn = open_db(db_path())
     try:
-        new = add_missing(conn, doc, text, {"added_from": commit, "added_quote": words})
+        added = add_missing(conn, doc, text, {"added_from": commit, "added_quote": words})
     finally:
         conn.close()
-    if new:
+    if added:
         report_pending()
+    new = _new_rows(added)
     slices = sum(row["machine"] == SLICE_MACHINE for row in new)
-    return "added %d progress rows, %d of them slice rows" % (len(new), slices)
+    finished = len(added) - len(new)
+    done = ", finished %d held unfinished" % finished if finished else ""
+    return "added %d progress rows, %d of them slice rows%s" % (len(new), slices, done)
 
 
 def cmd_import_progress(req):

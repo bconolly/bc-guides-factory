@@ -1576,5 +1576,103 @@ for i in $(seq 20); do
 done
 check "property (20 cases, seed $SEED): adding the rest of a file keeps earlier history rows, passes check, holds every row, and adding again changes nothing" [ "$prop_bad" = 0 ]
 
+: 'an item the record holds unfinished and the commit has done: finished by an appended imported row'
+NM="| NM-1 | building | 0 | base: $B |"
+NMDONE="| NM-1 | done | 1 | base: $B, head: $B2, code: PASS, sec: CHANGES, owner accepted NM-1-sec-1, NM-1-sec-2, 22/12/2026, deferred: 5, $LONG, closed: code-1@1d, sec-1@1a, msg: \"Accept all five\" |"
+record "$NM
+$HELD"; cp "$EXPF" "$W/before.jsonl"; mk_progress "$NMDONE
+$HELD
+| N5 | building | 1 | base: $B |"; C=$(commit_of "$W/p.md"); addc "$C"; rc=$?
+check "add-missing finishes an item the record holds unfinished, and says so" bash -c '[ "$1" = 0 ] && grep -qx "added 1 progress rows, 0 of them slice rows, finished 1 held unfinished" "$2"' _ "$rc" "$W/out"
+check "finishing appends an imported row with the commit and quote and changes no earlier row" python3 -I -c '
+import json, sys
+old, new = (open(p).read() for p in sys.argv[1:3])
+assert new.startswith(old)
+rows = [json.loads(x) for x in new[len(old):].splitlines()]
+got = [r for r in rows if r["item"] == "NM-1"]
+a = json.loads(got[0]["attrs"])
+assert (got[0]["event"], got[0]["from_state"], got[0]["to_state"], got[0]["role"]) == ("imported", "building", "done", "owner"), got
+assert (a["added_from"], a["added_quote"], a["turn"], a["accepted"]) == (sys.argv[3], "take it in", "1", "yes"), a' "$W/before.jsonl" "$EXPF" "$C"
+check "after finishing, check passes and the view holds the item done in its old place" bash -c '"$1" check | grep -q "^ok:" && [ "$(grep "^| " "$2" | sed -n 2p | cut -d"|" -f2-4)" = " NM-1 | done | 1 " ] && grep -q "^| NM-1 | done | 1 | .*msg: \"Accept all five\"" "$2" && ! "$1" state task | grep -q "^NM-1 "' _ "$FSM" "$VIEW"
+cp "$VIEW" "$W/done.md"; F=$(files); D=$(dump); addc "$C"; rc=$?
+check "finishing twice changes nothing" bash -c '[ "$1" = 0 ] && grep -qx "added 0 progress rows, 0 of them slice rows" "$2"' _ "$rc" "$W/out"
+check "the second finish left the database, the export and progress.md as they were" [ "$(dump)$(files)" = "$D$F" ]
+check "a rebuild after finishing verifies and gives the same view" bash -c 'rm "$FSM_DB"; "$1" rebuild --in "$2" >/dev/null && "$1" check >/dev/null && [ "$("$1" progress)" = "$(cat "$3")" ]' _ "$FSM" "$EXPF" "$W/done.md"
+record "$HELD"; "$FSM" transition task LIVE developer_returned --role developer --attr base=$H >/dev/null && "$FSM" transition task LIVE reviewers_called --role developer >/dev/null
+mk_progress "| LIVE | done | 1 | base: $H, head: $H, code: PASS, sec: PASS |"; addm "$W/p.md"
+check "an item the engine itself moved, still in review, is finished too" bash -c '"$1" check | grep -q "^ok:" && "$1" show task LIVE | grep -qx "task LIVE: done"' _ "$FSM"
+
+finish_case() { record "${3:-$NM}" && mk_progress "$2" && add_refused "$1"; }
+ok_tail="head: $B2, code: PASS, sec: PASS"
+check "finishing with another base is refused" finish_case "NM-1 differs" "| NM-1 | done | 1 | base: $B2, $ok_tail |"
+check "finishing at a turn below the record's is refused" finish_case "NM-1 differs" "| NM-1 | done | 1 | base: $B, $ok_tail |" "| NM-1 | reviewed | 2 | base: $B |"
+check "finishing at turn 0, with no build, is refused" finish_case "NM-1 differs" "| NM-1 | done | 0 | base: $B, $ok_tail |"
+check "finishing with no verdicts is refused, though the owner is quoted" finish_case "NM-1 differs" "| NM-1 | done | 1 | base: $B, head: $B2, owner accepted, msg: \"ok\" |"
+check "finishing with one verdict is refused" finish_case "NM-1 differs" "| NM-1 | done | 1 | base: $B, head: $B2, code: PASS, owner accepted, msg: \"ok\" |"
+check "finishing with no head is refused" finish_case "NM-1 differs" "| NM-1 | done | 1 | base: $B, code: PASS, sec: PASS |"
+check "finishing on a blank owner quote is refused" finish_case "NM-1 differs" "| NM-1 | done | 1 | base: $B, head: $B2, code: PASS, sec: CHANGES, owner accepted, msg: \" \" |"
+check "moving an unfinished item to a state other than done is refused" finish_case "NM-1 differs" "| NM-1 | built | 1 | base: $B |"
+check "a second difference refuses the whole file, the finishable item included" finish_case "H1 differs" "| NM-1 | done | 1 | base: $B, $ok_tail |
+${HELD/deferred: 3/deferred: 4}" "$NM
+$HELD"
+check "an item already done here is not changed" finish_case "H1 differs" "${HELD/head: $B2/head: $B}" "$HELD"
+check "a file holding both the record's row and a done row for one item is refused" finish_case "appears twice" "$NM
+| NM-1 | done | 1 | base: $B, $ok_tail |"
+check "a held slice is never finished this way" finish_case "S6 differs" "| slice S6 | accepted | 20/12/2026, msg: \"yes\" |
+| S6-fix1 | building | 1 | base: $B |" "| slice S6 | judged-fail | 20/12/2026 |
+| S6-fix1 | building | 1 | base: $B |"
+check "a plan approval row is refused" finish_case "progress hook" "| plan | approved | owner |"
+
+fin_row() { printf '{"machine":"%s","item":"%s","event":"imported","from_state":"%s","to_state":"%s","attrs":{"base":"%s","turn":"%s","head":"%s"%s}}' "${5:-task}" "$1" "$2" "$3" "$B" "$4" "$B2" "$6"; }
+MARKS=",\"added_from\":\"$B\",\"added_quote\":\"go\""; VERD="$MARKS,\"code\":\"PASS\",\"sec\":\"PASS\""
+forged_finish() { record "$NM
+$HELD" && forged_refused "[$1]" "imported row"; }
+check "a forged finishing row with no verdicts fails verify" forged_finish "$(fin_row NM-1 building done 1 task "$MARKS")"
+check "a forged finishing row without the source commit and quote fails verify" forged_finish "$(fin_row NM-1 building done 1 task ',"code":"PASS","sec":"PASS"')"
+check "a forged finishing row at turn 0 fails verify" forged_finish "$(fin_row NM-1 building done 0 task "$VERD")"
+check "a forged finishing row from a state the item is not in fails verify" forged_finish "$(fin_row NM-1 built done 1 task "$VERD")"
+check "a forged second imported row that does not finish fails verify" forged_finish "$(fin_row NM-1 building built 1 task "$VERD")"
+check "a forged finishing row on an item already done fails verify" forged_finish "$(fin_row H1 done done 2 task "$VERD")"
+check "a forged finishing row with another base fails verify" forged_finish "$(fin_row NM-1 building done 1 task "$VERD" | sed "s/$B\",\"turn/$B2\",\"turn/")"
+record "| slice S7 | judged-fail | 20/12/2026 |
+| S7-fix1 | building | 1 | base: $B |"
+check "a forged finishing row for a slice fails verify" forged_refused "[$(fin_row S7 judged-fail accepted 1 slice "$MARKS")]" "imported row"
+record "$NM"; "$FSM" transition task LIVE developer_returned --role developer --attr base=$B >/dev/null
+check "a forged finishing row below the turn the engine counted fails verify" forged_refused "[$(fin_row LIVE built done 0 task "$VERD")]" "imported row"
+
+: 'property: a file that finishes any of the unfinished rows of a record is taken in whole; one hostile change to a finishing row refuses it whole'
+cat >"$W/finish.py" <<'PY'
+import random, re, sys
+rng = random.Random(int(sys.argv[1])); h = "".join(rng.choice("0123456789abcdef") for _ in range(40))
+lines = open(sys.argv[2]).read().split("\n")
+open_rows = [n for n, x in enumerate(lines) if re.match(r"\| (?!slice )\S+ \| (building|built|reviewing|reviewed) ", x)]
+picked = rng.sample(open_rows, rng.randint(1, len(open_rows))) if open_rows else []
+bad = list(lines)
+for k, n in enumerate(picked):
+    item, _, turn, cell = lines[n].strip("| ").split(" | ", 3)
+    base = re.search(r"base: ([0-9a-f]{40})", cell).group(1); turn = max(1, int(turn))
+    done = lambda b, t, v: "| %s | done | %d | base: %s, %s%s |" % (item, t, b, v, ', msg: "ok"')
+    good = "head: %s, code: PASS, sec: %s, owner accepted" % (h, rng.choice(["PASS", "CHANGES"]))
+    lines[n] = bad[n] = done(base, turn, good)
+    if k == 0:
+        bad[n] = rng.choice([done(h, turn, good), done(base, 0, good), done(base, turn, "head: %s, owner accepted" % h),
+                             done(base, turn, "code: PASS, sec: PASS"), "| %s | built | %d | base: %s |" % (item, turn, h)])
+open(sys.argv[3], "w").write("\n".join(lines)); open(sys.argv[4], "w").write("\n".join(bad))
+print(len(picked))
+PY
+prop_bad=0; finished=0
+for i in $(seq 20); do
+  all=$(gen_rows $SEED$i)
+  record "$all" || { prop_bad=$((prop_bad+1)); echo "record failed, seed $SEED$i"; continue; }
+  n=$(python3 -I "$W/finish.py" "$SEED$i" "$W/p.md" "$W/good.md" "$W/bad.md"); [ "$n" -gt 0 ] || continue
+  finished=$((finished+n)); cp "$EXPF" "$W/before.jsonl"; D=$(dump)$(files)
+  ! addm "$W/bad.md" && grep -q "^refused:" "$W/out" && [ "$(dump)$(files)" = "$D" ] &&
+    addm "$W/good.md" && grep -q "finished $n held unfinished" "$W/out" && cmp -s "$W/before.jsonl" <(head -c "$(wc -c <"$W/before.jsonl")" "$EXPF") &&
+    "$FSM" check >/dev/null 2>&1 && [ "$(all_rows_of "$VIEW" | grep -v '^LIVE|' | sort)" = "$(all_rows_of "$W/good.md" | sort)" ] &&
+    D=$(dump)$(files) && addm "$W/good.md" && grep -q "^added 0 " "$W/out" && [ "$(dump)$(files)" = "$D" ] ||
+    { prop_bad=$((prop_bad+1)); echo "finish failed, seed $SEED$i"; cat "$W/out"; }
+done
+check "property (20 cases, seed $SEED): finishing keeps earlier rows, passes check, matches the file and is idempotent; a hostile finishing row refuses the whole file" bash -c '[ "$1" = 0 ] && [ "$2" -gt 10 ]' _ "$prop_bad" "$finished"
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
