@@ -322,3 +322,8 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S14-fix2-code-1 | S14-fix2 | no check ties the ARMATURE_SKIP_FSM setting in test.yml to an unconditional fsm job, so dropping that job would silently lose fsm in CI (tests/ci_test.sh:532) | code-reviewer | open |
 | S14-fix2-sec-1 | S14-fix2 | same gap as S14-fix2-code-1; add a check reusing job_block and job_has | security-reviewer | open |
 | S14-fix2-sec-2 | S14-fix2 | the branch rule on main should also require the fsm check, or a red fsm will not block a merge (owner setting, not visible from the repo) | security-reviewer | open |
+| NM-1-code-1 | NM-1 | finding a plan table column by header exists three times and check-owners.sh does not normalise header cells (capabilities/autonomous/check.sh:32) | code-reviewer | open |
+| NM-1-sec-6 | NM-1 | the owner's root copy needs finding-stats.sh, observations.sh and plan-slices.sh together, or both scripts exit 2 (.claude/skills/build-slice) | security-reviewer | open |
+| NM-1-sec-7 | NM-1 | the three header readers already differ slightly and can drift further (template/.claude/skills/build-slice/plan-slices.sh:9) | security-reviewer | open |
+| NM-1-sec-8 | NM-1 | the check_instrument refusal message does not name the template build-slice folder it now covers (capabilities/benchmark/replay.sh:456) | security-reviewer | open |
+| NM-1-sec-9 | NM-1 | no harness-changes row for replay.sh, plan-template.md or the template plan.md changes of NM-1 (docs/harness-changes.md) | security-reviewer | open |

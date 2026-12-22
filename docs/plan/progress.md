@@ -64,7 +64,7 @@
 | S9-T9 | done | 2 | base: 83d2b024366ceaf84077f889f40d23772040a3f4, head: 4d409b6767845eb7d4f6992b7995937d5ef10fd5, code: PASS, sec: PASS, deferred: 5, closed: code-1@2f |
 | S9-T10 | done | 1 | base: eaeb5b996b6ba4f5f27dcbc8e3aeb3642fdf01ba, head: 6e54beddd4108f34b84a31c37214e83809509e40, code: PASS, sec: PASS, deferred: 3, closed: none |
 | S9-T11 | done | 1 | base: 7dab130130b1fbcb78a14ab48a85fc362b251854, head: 51c45bcf3ede942787bd78271cc78482a8b84373, code: PASS, sec: PASS, deferred: 1, closed: none |
-| NM-1 | building | 0 | base: 6b82d04a74a0b9afacafd0ba0dc17366b56c50ce |
+| NM-1 | done | 1 | base: 6b82d04a74a0b9afacafd0ba0dc17366b56c50ce, head: 297b6c1b8e38d36823db3ef55532d021421cb310, code: PASS, sec: CHANGES, owner accepted NM-1-sec-1, NM-1-sec-2, NM-1-sec-3, NM-1-sec-4, NM-1-sec-5, 22/12/2026, deferred: 5, closed: code-1@1d, sec-1@1a, sec-2@1a, sec-3@1a, sec-4@1a, sec-5@1a, sec-6@1d, sec-7@1d, sec-8@1d, sec-9@1d, msg: "Accept all five" |
 | DT-2 | done | 1 | base: 6b82d04a74a0b9afacafd0ba0dc17366b56c50ce, head: 940aa9eb91aa6e7354bb9af87de11ae44ab500ac, code: PASS, sec: PASS, deferred: 0, closed: none |
 | S8.3-T1 | done | 2 | base: 7a4a2d60f142c1cb42cf6823ad73e8385d00aee4, head: d17670c7c433d5ba40fd46e157a02727e257531f, code: PASS, sec: PASS, deferred: 5, closed: code-1@2f, code-2@2f, sec-1@2d, sec-2@2d, sec-3@2d, sec-4@2d, sec-5@2d |
 | S8.3-T2 | done | 1 | base: e4884fdcbb30e453f38cceef2fcb98c8ef82e2d8, head: e8b1c83f991234893d07b121f9cacd923a63e290, code: PASS, sec: PASS, deferred: 4, closed: code-1@1d, code-2@1d, sec-1@1d, sec-2@1d |
