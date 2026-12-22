@@ -47,7 +47,7 @@ check_tests() {
   local e st path bad="" add rem body added removed jsadded
   for e in ${changed[@]+"${changed[@]}"}; do
     st=${e%%:*}; path=${e#*:}
-    [[ "$path" =~ $TEST_PATH_RE ]] || continue
+    [[ "${path#"$prefix"}" =~ $TEST_PATH_RE ]] || continue
     case "$st" in
       A) ;;
       D) bad="$bad deleted:$path" ;;

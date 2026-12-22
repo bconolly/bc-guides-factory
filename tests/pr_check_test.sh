@@ -127,10 +127,14 @@ done
 mk 34 "$SUB"; echo x > "$R/CLAUDE.md"; commit outside; run
 check "subfolder: a protected change elsewhere in the repo still fails" failed protected-untouched
 
+trim_source() { printf '#[test]\nfn t1() {}\n' > "$P/src/a.rs"; }
+mk 35 tests/app; trim_source; commit trim; run
+check "subfolder under a test-named folder: an ordinary source file may shrink" bash -c "[ $(rc) = 0 ]"
+
 mk 40; RP=$P; RB=$BASE
-SUBS=(app pkg/app "$SUB"); SP=(); SB=()
+SUBS=(app pkg/app tests/app "$SUB"); SP=(); SB=()
 for i in "${!SUBS[@]}"; do mk "4$((i+1))" "${SUBS[i]}"; SP+=("$P"); SB+=("$BASE"); done
-KINDS=(grow shorten delete protected docs)
+KINDS=(grow shorten delete protected docs trim)
 change() {
   local k
   case "$1" in
@@ -139,6 +143,7 @@ change() {
     delete) rm -f "$P/tests/a_test.rs" ;;
     protected) mkdir -p "$P/$(dirname "$2")"; echo "line $3" >> "$P/$2" ;;
     docs) mkdir -p "$P/docs"; echo "line $3" >> "$P/docs/a.md" ;;
+    trim) trim_source ;;
   esac
 }
 verdicts() {
