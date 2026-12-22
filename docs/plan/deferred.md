@@ -373,3 +373,6 @@ Card answers. The chosen rows are planned in slice S15.
 | FIX-8-sec-3 | FIX-8 | extract ports_local_only into a shared test helper when S18-T3 needs it (tests/rag_install_test.sh) | security-reviewer | open |
 | FIX-8-sec-4 | FIX-8 | ports_local_only reads text, so ports added by include, extends or an override file would be missed (tests/rag_install_test.sh) | security-reviewer | open |
 | FIX-8-sec-5 | FIX-8 | rag's database password is fixed and the ollama image is not pinned (capabilities/rag/docker-compose.yml) | security-reviewer | open |
+| S21-T1-sec-1 | S21-T1 | ARMATURE_SKIP_FSM changes how suites are assigned, so it must be the same in every shard job or a suite could land in no shard (.github/workflows/test.yml) | security-reviewer | open |
+| S21-T1-sec-2 | S21-T1 | test that the workflow names exactly shards 1 to n with one n, because run-all.sh cannot see a shard that never started (tests/ci_test.sh) | security-reviewer | open |
+| S21-T1-sec-3 | S21-T1 | parts_shape refuses only a top-level export inside an install part; a helper function defined in part 1 and used in part 2 would not be caught (tests/ci_test.sh) | security-reviewer | open |
