@@ -428,6 +428,7 @@ out=$(up "$d"); rc=$?; out2=$(up "$d")
 check "old base: every owner line is kept, in order, including the whole old Agents section and the owner's line in it" "[ $rc -eq 0 ] && subseq $d/claude.orig $d/CLAUDE.md && grep -qxF -- '## Agents (see .claude/agents)' $d/CLAUDE.md && grep -qxF -- '- my own agents rule' $d/CLAUDE.md"
 check "old base: the new Review loop section is added once, and the old failed-check line stays in Agents until the owner deletes it" "[ \"\$(grep -cx '## Review loop' $d/CLAUDE.md)\" = 1 ] && [ \"\$(grep -cF -- '$FAILEDCHK' $d/CLAUDE.md)\" = 2 ] && printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: ## Review loop\$'"
 check "old base: the note says your own lines are kept, and the base moves on so a second upgrade is quiet" "printf '%s' \"\$out\" | grep -q '^CLAUDE.md: your own lines are kept\.' && cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && printf '%s' \"\$out2\" | grep -q 'Already up to date'"
+check "old base: no 'the template no longer has' note is printed for a line of the dropped Agents section" "! printf '%s' \"\$out\" | grep -q 'the template no longer has'"
 
 d=$(new); base_install "$d"; both "$d" "/^$PROPLINE/d"; sed -i 's/$/\r/' "$d/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
 up "$d" >/dev/null
@@ -477,11 +478,12 @@ check "git: --no-commit leaves the changes uncommitted and does not print the in
 
 # Very different old files: still packed into commits of 400 changed lines or fewer
 d=$(old_repo); BASE0=$(git -C "$d" rev-parse HEAD)
-for f in $(git -C "$d" ls-files .claude .github); do : > "$d/$f"; done; git -C "$d" commit -qam "empty the old files"; BASE=$(git -C "$d" rev-parse HEAD)
+for f in $(git -C "$d" ls-files .claude .github); do : > "$d/$f"; done; mine=$(new); echo '* @owner-edit' > "$mine/CODEOWNERS"; cp "$mine/CODEOWNERS" "$d/.github/CODEOWNERS"; git -C "$d" commit -qam "empty the old files"; BASE=$(git -C "$d" rev-parse HEAD)
 out=$(upc "$d")
 check "git: emptied old files: every commit is 400 changed lines or fewer" "(cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
 check "git: emptied old files: several commits, numbered, nothing left over" "n=\$(git -C $d rev-list --count $BASE..HEAD); [ \$n -gt 2 ] && git -C $d log --format=%s -1 | grep -q \"^Upgrade BC Guides harness (part \$n of \$n)\$\" && [ -z \"\$(git -C $d status --porcelain | grep -v -e harness-backup -e CLAUDE.harness.md)\" ]"
 check "git: emptied old files: the files match the template again" "git -C $d diff --quiet $BASE0 HEAD -- .claude .github ':!.claude/harness-base' ':!.github/new-dependency-allowlist.txt' ':!.github/CODEOWNERS'"
+check "git: emptied old files: the owner's edited CODEOWNERS is kept byte for byte" "cmp -s $mine/CODEOWNERS $d/.github/CODEOWNERS"
 
 # A small edit to a big tracked file counts as its changed lines, not its length
 G3=$(new); cp "$ROOT/install.sh" "$G3/"; cp -R "$ROOT/template" "$G3/template"
@@ -492,6 +494,16 @@ sed -i '5s/.*/old five/' "$d/.claude/skills/steward/big-a.md"; sed -i '7s/.*/old
 out=$(env -u CLAUDECODE bash "$G3/install.sh" --upgrade --commit "$d" </dev/null 2>&1)
 check "git: two big files with a one line change each fit in one commit, the base record in a second (weight is the diff)" "[ \"\$(git -C $d rev-list --count $BASE..HEAD)\" = 2 ] && git -C $d log --format=%s -1 | grep -q 'part 2 of 2' && git -C $d show --name-only --format= HEAD~1 | grep -q 'big-a.md' && (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
 
+
+HANDLE='Reminder: .github/CODEOWNERS still holds the placeholder @your-github-handle, so those lines name nobody. Replace it with your own GitHub handle or a team.'
+reminders() { printf '%s\n' "$1" | grep -cxF -- "$HANDLE"; }
+d=$(new); out=$(printf "${ANS}" | bash "$ROOT/install.sh" --no-commit "$d" 2>&1)
+check "codeowners: a fresh install prints the reminder once, before the Done line" "[ \"\$(reminders \"\$out\")\" = 1 ] && [ \$(printf '%s\n' \"\$out\" | grep -nxF -- \"\$HANDLE\" | cut -d: -f1) -lt \$(printf '%s\n' \"\$out\" | grep -n '^Done' | cut -d: -f1) ]"
+check "codeowners: an upgrade prints it once too" "[ \"\$(reminders \"\$(up $d)\")\" = 1 ]"
+sed -i '/^#/!s/@your-github-handle/@me/' "$d/.github/CODEOWNERS"
+check "codeowners: no reminder once every rule line is replaced, though the header comment still names it" "grep -q '^#.*@your-github-handle' $d/.github/CODEOWNERS && [ \"\$(reminders \"\$(up $d)\")\" = 0 ] && [ \"\$(reminders \"\$(bash $ROOT/install.sh --no-commit $d </dev/null 2>&1)\")\" = 0 ]"
+mv "$d/.github/CODEOWNERS" "$d/owners"; echo 'x @your-github-handle' > "$d/placeholder"; ln -s ../placeholder "$d/.github/CODEOWNERS"
+check "codeowners: a symbolic link is not read, so no reminder" "[ \"\$(reminders \"\$(up $d)\")\" = 0 ]"
 
 # --- Base record: the installer notes what it wrote, so --upgrade can tell the owner's edits from old template text ---
 d=$(repo); BASE=$(git -C "$d" rev-parse HEAD); printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1

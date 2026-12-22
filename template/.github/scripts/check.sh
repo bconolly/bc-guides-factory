@@ -29,6 +29,7 @@ init_checks() {
   export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null GIT_ATTR_NOSYSTEM=1
   base=$(g rev-parse --verify --quiet "$base^{commit}") || usage "--base is not a commit in the project"
   head=$(g rev-parse --verify --quiet "$headref^{commit}") || usage "--head is not a commit in the project"
+  prefix=$(g rev-parse --show-prefix)
   overall=0
   changed=()
   while IFS= read -r -d '' st && IFS= read -r -d '' path; do changed+=("$st:$path"); done < <(gd --name-status -z "$base" "$head")
@@ -46,11 +47,11 @@ check_tests() {
   local e st path bad="" add rem body added removed jsadded
   for e in ${changed[@]+"${changed[@]}"}; do
     st=${e%%:*}; path=${e#*:}
-    [[ "$path" =~ $TEST_PATH_RE ]] || continue
+    [[ "${path#"$prefix"}" =~ $TEST_PATH_RE ]] || continue
     case "$st" in
       A) ;;
       D) bad="$bad deleted:$path" ;;
-      *) read -r add rem _ < <(gd --numstat "$base" "$head" -- ":(literal)$path")
+      *) read -r add rem _ < <(gd --numstat "$base" "$head" -- ":(top,literal)$path")
          { [[ "$add" =~ ^[0-9]+$ ]] && [[ "$rem" =~ ^[0-9]+$ ]] && [ "$rem" -le "$add" ]; } || bad="$bad shortened:$path" ;;
     esac
   done
@@ -65,8 +66,11 @@ check_tests() {
 }
 
 check_protected() {
-  local e bad=""
-  for e in ${changed[@]+"${changed[@]}"}; do [[ "${e#*:}" =~ $PROTECTED ]] && bad="$bad ${e#*:}"; done
+  local e path bad=""
+  for e in ${changed[@]+"${changed[@]}"}; do
+    path=${e#*:}
+    [[ "$path" =~ $PROTECTED || "${path#"$prefix"}" =~ $PROTECTED ]] && bad="$bad $path"
+  done
   if [ -z "$bad" ]; then pass protected-untouched; else fail protected-untouched "changed:$bad"; fi
 }
 check_symlinks() {
@@ -88,7 +92,7 @@ run_pr_checks() {
 }
 
 pr_check_main() {
-  local project="." base="" headref="" head overall changed
+  local project="." base="" headref="" head overall changed prefix
   PR_CHECK_MAIN=1
   parse_check_args "--project --base --head" "$@"
   init_checks

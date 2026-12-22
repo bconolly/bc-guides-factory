@@ -174,6 +174,20 @@ check "guard step: an if: on a different step does not matter" bash -c "$(declar
 job_block() { awk -v j="$2" '/^[^ #]/ { on = 0 } /^  [A-Za-z0-9_-]+:/ { on = ($1 == j ":") } on' "$1"; }
 job_has() { job_block "$1" "$2" | grep -qE -- "$3"; }
 job_label() { job_block "$1" "$2" | awk '/^    runs-on:/ { print $2 }'; }
+fsm_job_ok() {
+  ! grep -qE '^[^#]*ARMATURE_SKIP_FSM' "$1" || { guard_step_ok "$1" fsm 'bash tests\/fsm_test\.sh' strict && ! job_has "$1" fsm "$(yk needs '^    ')"; }
+}
+FSM_FNS="$(declare -f yk guard_step_ok job_block job_has fsm_job_ok)"
+check "test.yml: the bash job skips fsm only while the fsm job runs it unconditionally" bash -c "$FSM_FNS; fsm_job_ok '$T'"
+fsm_refused() { sed "$2" "$T" > "$Y/fsm.yml"; check "fsm job: refused with $1" bash -c "$FSM_FNS; ! cmp -s '$T' '$Y/fsm.yml' && ! fsm_job_ok '$Y/fsm.yml'"; }
+fsm_refused "the job gone" '/^  fsm:/,/^  commit-size:/{/^  commit-size:/!d}'
+fsm_refused "the suite step gone" '/run: bash tests\/fsm_test\.sh/d'
+fsm_refused "if: on the job" 's/^  fsm:$/&\n    if: false/'
+fsm_refused "if: on the step" 's/^      - run: bash tests\/fsm_test\.sh$/&\n        if: false/'
+fsm_refused "continue-on-error on the job" 's/^  fsm:$/&\n    continue-on-error: true/'
+fsm_refused "needs: on the job" 's/^  fsm:$/&\n    needs: bash/'
+sed '/ARMATURE_SKIP_FSM/d; /^  fsm:/,/^  commit-size:/{/^  commit-size:/!d}' "$T" > "$Y/fsm.yml"
+check "fsm job: not needed once the bash job runs every suite" bash -c "$FSM_FNS; fsm_job_ok '$Y/fsm.yml'"
 PW="pwsh"
 pr_plain() { FK="$(yk 'paths|paths-ignore|branches|branches-ignore|tags|types' '^ *')" awk '/^[^ \043]/ { inon = /^on:[ ]*(\043.*)?$/ } inon && /^  pull_request:[ ]*$/ { dup = seen; f = seen = 1; next } f && /^[ ]*(#.*)?$/ { next } f { bad = bad || /^ {3,}/ || $0 ~ ENVIRON["FK"]; f = 0 } END { exit !(seen && !bad && !dup) }' "$1"; }
 pwsh_listed() {
