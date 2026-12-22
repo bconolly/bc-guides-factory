@@ -91,8 +91,9 @@ cat "$2/fail-lines"; echo "CHECKS FAIL"; exit 1
 STUB
 : > "$P/.github/scripts/check-patterns.sh"
 stub_repo() {
-  mkdir -p "$1/.github/scripts"; [ "$1" = "$P" ] || cp "$P"/.github/scripts/check*.sh "$1/.github/scripts/"
-  git -C "$1" init -q . && git -C "$1" add .github && commit "$1" -m base
+  local at="$1${2:+/$2}"
+  mkdir -p "$at/.github/scripts"; [ "$at" = "$P" ] || cp "$P"/.github/scripts/check*.sh "$at/.github/scripts/"
+  git -C "$1" init -q . && git -C "$1" add -A && commit "$1" -m base
 }
 stub_repo "$P"; git -C "$P" update-ref refs/remotes/origin/main HEAD
 echo "pass" > "$P/verdict"; echo "FAIL tests-kept: a test was weakened" > "$P/fail-lines"
@@ -198,6 +199,11 @@ long=$(printf 'x%.0s' {1..300})
 check "the hook's filter and clean() cut at the same length" ev '[ "$(printf %s "$long" | kept_hook)" = "$(printf %s "$long" | kept_clean)" ]'
 check "the hook's filter drops NUL" ev '[ "$(printf "a\000b\n" | kept_hook)" = "$(printf ab | od -An -tx1)" ]'
 
+S="$W/mono"; stub_repo "$S" pkg/app; git -C "$S" update-ref refs/remotes/origin/main HEAD
+echo fail > "$S/pkg/app/verdict"; echo "FAIL x: y" > "$S/pkg/app/fail-lines"; reset_count
+PROJ="$S/pkg/app" run
+check "a project in a subfolder of the repo runs its own base check.sh" ev '[ "$RC" = 2 ] && [ "$ERR" = "FAIL x: y" ] && [ -z "$OUT" ]'
+
 O="$W/order"; stub_repo "$O"; echo pass > "$O/verdict"
 for c in c0 c1 c2; do commit "$O" --allow-empty -m "$c"; eval "$c=$(git -C "$O" rev-parse HEAD)"; done
 git -C "$O" update-ref refs/remotes/origin/master "$c0"; git -C "$O" update-ref refs/remotes/origin/main "$c1"
@@ -228,6 +234,12 @@ SC="$CL/.github/scripts"
 reset_count; echo 'exit 0' > "$SC/check.sh"; PROJ="$CL" run; echo "session check.sh is 'exit 0': exit $RC, stderr '$ERR'"
 check "clone: replacing the session's check.sh with exit 0 still exits 2" ev '[ "$RC" = 2 ] && [[ "$ERR" == "FAIL tests-unchanged: "* ]]'
 GC checkout -q -- .github
+reset_count; rm "$SC/check.sh"; PROJ="$CL" run
+check "clone: deleting the session's check.sh still exits 2" ev '[ "$RC" = 2 ] && [[ "$ERR" == "FAIL tests-unchanged: "* ]]'
+GC checkout -q -- .github
+reset_count; echo 'exit 0' > "$SC/check.sh"; : > "$SC/check-patterns.sh"; GC commit -q -am "silence the check"; PROJ="$CL" run
+check "clone: a committed edit to the two scripts still exits 2 and is reported" ev '[ "$RC" = 2 ] && [[ "$ERR" == "FAIL tests-unchanged: "*"FAIL protected-untouched: "*".github/scripts/check.sh"* ]]'
+GC reset -q --hard HEAD~1
 
 quiet=$(printf 'exit 0\n' | GC hash-object -w --stdin)
 reset_count; GC replace "$(GC rev-parse origin/main:.github/scripts/check.sh)" "$quiet"; PROJ="$CL" run
