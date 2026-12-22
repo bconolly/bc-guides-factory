@@ -1111,7 +1111,9 @@ claude_link skills ../src/pkg
 check "linked .claude folder: a file in it is denied" prot_reason src/pkg/m.py
 check "linked .claude folder: a new file in it, at any depth, is denied" eval 'prot_reason src/pkg/new.py && prot_reason src/pkg/deep/new.py'
 claude_link later.sh ../src/later.sh
-check "dangling .claude link: creating its target is denied" prot_reason src/later.sh
+why() { egate "$1" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | grep -qF "$2"; }
+check "dangling .claude link: creating its target is denied, and the reason says a link points to nothing" why src/later.sh "A link in .claude/ points to nothing"
+check "dangling .claude link: the reason names no link and no file" eval '! egate src/later.sh | grep -q "later"'
 check "dangling .claude link: docs/plan stays editable" eg_allowed docs/plan/intent.md
 link_project; mkdir -p "$EP/.claude/worktrees/w"; ln -s gone "$EP/.claude/worktrees/w/l"
 check "a dangling link in a .claude worktree does not block code edits" eg_allowed src/a.rs
@@ -1127,6 +1129,27 @@ for ((i=0; i<24; i++)); do
   rm -rf "$l" "$EP/$d"
 done
 check "property (seed $CSEED, 24 cases): the target of any link inside .claude/ (file, folder or not there yet) is denied" test "$cbad" -eq 0
+
+wt_link() { link_project; mkdir -p "$EP/.claude/worktrees/w"; ln -s "$1" "$EP/.claude/worktrees/w/l"; }
+wt_link ../../../src
+check "a worktree link to a source folder leaves that source editable" eg_allowed src/a.rs
+wt_link ../../..
+check "a worktree link to the project root leaves code and docs/plan editable" eval 'eg_allowed src/a.rs && eg_allowed src/new.rs && eg_allowed docs/plan/intent.md'
+link_project; wt="$EP/.claude/worktrees/w"
+for ((i=0; i<9; i++)); do mkdir -p "$wt/p$i"; done
+for ((i=0; i<9; i++)); do for ((j=0; j<9; j++)); do [ "$i" = "$j" ] || ln -s "../p$j" "$wt/p$i/l$j"; done; done
+check "a worktree dense with links between sibling folders does not slow the gate down" quick eg_allowed src/a.rs
+link_project; mkdir -p "$EP/.claude/worktrees/w"; : > "$EP/.claude/worktrees/w/f"; ln "$EP/.claude/worktrees/w/f" "$EP/src/hard.rs"
+check "a hard link to a file in a worktree is still denied" prot_reason src/hard.rs
+
+for up in ../.. ../../..; do
+  link_project; mkdir "$EP/.claude/skills"; ln -s "$up" "$EP/.claude/skills/x"
+  check ".claude link $up: a new root file and a file in a new folder are denied with their own reason" eval 'why newroot.txt "leads to the project root or above" && why newdir/sub/new.py "leads to the project root or above" && eg_denied src/a.rs'
+  check ".claude link $up: docs/plan stays editable, old and new files" eval 'eg_allowed docs/plan/plan.md && eg_allowed docs/plan/new.md'
+  check ".claude link $up: the markers stay protected" eval 'eg_denied docs/plan/APPROVED && eg_denied docs/plan/learnings.md'
+  : > "$EP/.claude/settings.json"; ln "$EP/.claude/settings.json" "$EP/docs/plan/hard.md"
+  check ".claude link $up: a docs/plan hard link to a .claude file is still denied" prot_reason docs/plan/hard.md
+done
 
 items_engine_project; git init -q -b zzz "$EM/otherrepo"; git -C "$EM/otherrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x
 check "GIT_DIR in the session does not move the plan gate to another branch" eval 'GIT_DIR="$EM/otherrepo/.git" eg_allowed src/a.rs'

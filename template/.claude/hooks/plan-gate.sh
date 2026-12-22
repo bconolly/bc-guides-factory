@@ -59,17 +59,18 @@ esac
 # Three checks, because a name can reach the same file in more than one way:
 # 1. the path as text, compared without regard to ASCII case;
 # 2. each folder on the way, and the file, compared with the real ones by identity (same device and inode), which catches
-#    symlinks, hard links and a file system that folds case or Unicode in its own way;
+#    symlinks, hard links (all that is checked under .claude/worktrees/, whose links are not followed) and a file system that folds case or Unicode in its own way;
 # 3. before approval only, the allow-list below, which accepts nothing but plain ASCII names.
+reaches() { found -L "$1" -name worktrees -path '*/.claude/worktrees' -prune -o \( "${@:2}" \); }
 reached_through() {
   local q="$file" tests=()
   while [[ "$q" == "$root"/* ]]; do [ ! -e "$q" ] || tests+=(-o -samefile "$q"); q=${q%/*}; done
-  [ "${#tests[@]}" -gt 0 ] && found -L "$1" \( "${tests[@]:1}" \)
+  [ "${#tests[@]}" -gt 0 ] && reaches "$1" "${tests[@]:1}"
 }
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 inside=0; rel=""; engine_script=0
 case "$file" in "$root"/*) inside=1; rel=${file#"$root"/} ;; esac
-protected=0; haslink=0
+protected=0; haslink=0; badlink=""
 if [ "$inside" = 1 ]; then
   lrel=$(printf '%s' "$rel" | tr 'A-Z' 'a-z')
   case "$lrel" in .claude|.claude/*|docs/plan/approved|docs/plan/items/*/approved|docs/plan/learnings.md|docs/plan/.progress-seen*|claude.md|claude.local.md|.mcp.json) protected=1 ;; esac
@@ -90,15 +91,21 @@ if [ "$inside" = 1 ]; then
   same "$file" "$root/CLAUDE.md" && protected=1
   same "$file" "$root/CLAUDE.local.md" && protected=1
   same "$file" "$root/.mcp.json" && protected=1
-  reached_through "$root/.claude" && protected=1
+  [ -e "$file" ] && found "$root/.claude" -type f -samefile "$file" && protected=1
+  if reaches "$root/.claude" -samefile "$root"; then
+    [[ "$lrel" == docs/plan/* ]] || badlink="A link in .claude/ leads to the project root or above. The owner must remove it: find .claude -type l"
+  else
+    reached_through "$root/.claude" && protected=1
+  fi
   reached_through "$root/scripts/fsm" && engine_script=1
   if [[ "$lrel" != docs/plan/* ]]; then
     # With -L only a broken link still has type l. The /. makes find go through a scripts/fsm that is itself a link.
-    ! found -L "$root/.claude" -path "$root/.claude/worktrees" -prune -o -type l || protected=1
+    ! reaches "$root/.claude" -type l || badlink="A link in .claude/ points to nothing. The owner must remove or repair it: find -L .claude -type l"
     ! found "$root/scripts/fsm/." -type l || engine_script=1
   fi
 fi
-[ "$protected" = 0 ] || deny "Protected file (.claude/ and what its links lead to, root CLAUDE.md, CLAUDE.local.md, .mcp.json, docs/plan/learnings.md or the approval marker; a broken link in .claude/ protects every file outside docs/plan/). The owner edits it by hand. learnings.md is written only by a Bash command after the owner's card answer."
+[ "$protected" = 0 ] || deny "Protected file (.claude/ and what its links lead to, root CLAUDE.md, CLAUDE.local.md, .mcp.json, docs/plan/learnings.md or the approval marker). The owner edits it by hand. learnings.md is written only by a Bash command after the owner's card answer."
+[ -z "$badlink" ] || deny "$badlink"
 
 # Before and after approval: only paths written under the project folder as given by Claude Code,
 # and none through a symbolic link, because a link can lead into .claude/ (also a new or dangling one).
