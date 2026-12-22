@@ -356,8 +356,11 @@ Card answers. The chosen rows are planned in slice S15.
 | S16-T2-sec-6 | S16-T2 | the secret stays in ASK_ANSWER and is exported if that name was already exported (capabilities/_lib/ask.sh) | security-reviewer | open |
 | S16-T2-sec-7 | S16-T2 | usd, yesno and dir rules exist in both cap.sh default_ok and ask_type_ok and can drift (capabilities/cap.sh:43) | security-reviewer | open |
 | S16-T2-sec-8 | S16-T2 | usd accepts 0, so gateway caps must also use spend_positive (capabilities/_lib/ask.sh) | security-reviewer | open |
-| S16-T3-code-1 | S16-T3 | a current command that prints two JSON objects passes the check, so questions are skipped and the installer runs with no answers (capabilities/_lib/setup.sh:35) | code-reviewer | planned in S16-T4 |
+| S16-T3-code-1 | S16-T3 | a current command that prints two JSON objects passes the check, so questions are skipped and the installer runs with no answers (capabilities/_lib/setup.sh:35) | code-reviewer | fixed in S16-T4 |
 | S16-T3-code-2 | S16-T3 | the property runs use one fixed seed, as S16-T1-code-1 (tests/cap_setup_test.sh:114) | code-reviewer | open |
 | S16-T3-sec-1 | S16-T3 | description and check output are printed raw, so control characters can disguise menu lines (capabilities/_lib/setup.sh:21) | security-reviewer | open |
 | S16-T3-sec-2 | S16-T3 | check and current run before the yes and nothing says they must only read (capabilities/README.md) | security-reviewer | open |
 | S16-T3-sec-3 | S16-T3 | after a trapped TERM or HUP, keys still being typed may show; a caller that carries on should discard pending input (capabilities/_lib/ask.sh) | security-reviewer | open |
+| S16-T4-code-3 | S16-T4 | the property runs use one fixed seed, as S16-T1-code-1 (tests/cap_setup_test.sh:221) | code-reviewer | open |
+| S16-T4-sec-1 | S16-T4 | ask_piped does not clear ASK_ANSWER first, so a read error could keep an earlier value as the secret; not run (capabilities/_lib/ask.sh:20) | security-reviewer | open |
+| S16-T4-sec-2 | S16-T4 | a current command answering JSON false falls back to the manifest default, and the README does not say how yes/no is written (capabilities/_lib/setup.sh) | security-reviewer | open |
