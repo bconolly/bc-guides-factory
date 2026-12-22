@@ -50,10 +50,13 @@ $d = NewDir; New-Item -ItemType Directory "$d/.claude/agents" -Force | Out-Null;
 Check 'keeps existing agent file' ((Get-Content "$d/.claude/agents/developer.md" -Raw).Trim() -eq 'custom')
 
 # 5. Git repo: tells the user to commit the new files first; no git, no note
+function RunInstaller($inst, $a, $lines) { & $inst @a 6>&1 | ForEach-Object { $lines.Add("$_") } }
 function InstallOut($d, $extra = @{}) {
   $a = @{ Target = $d; Name = 'My App'; Purpose = 'A test app'; Stack = ''; TestCommand = ''; LintCommand = ''; Deploy = '' }
   foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }
-  (& (Join-Path $Root 'install.ps1') @a 6>&1 | Out-String)
+  $lines = New-Object System.Collections.Generic.List[string]
+  RunInstaller (Join-Path $Root 'install.ps1') $a $lines
+  $lines -join "`n"
 }
 $d = NewDir; New-Item -ItemType Directory "$d/.git" | Out-Null
 Check 'tells a git user to commit first' ((InstallOut $d) -match 'Commit the new harness files')
@@ -349,7 +352,7 @@ function Up($d, $extra = @{}, $cc = $null, $inst = $null) {
   foreach ($k in $extra.Keys) { $a[$k] = $extra[$k] }
   $lines = New-Object System.Collections.Generic.List[string]; $err = ''
   $old = $env:CLAUDECODE; $env:CLAUDECODE = $cc
-  try { & $inst @a 6>&1 | ForEach-Object { $lines.Add("$_") } } catch { $err = $_.Exception.Message } finally { $env:CLAUDECODE = $old }
+  try { RunInstaller $inst $a $lines } catch { $err = $_.Exception.Message } finally { $env:CLAUDECODE = $old }
   $out = ($lines -join "`n")
   [pscustomobject]@{ Out = $out; Err = $err; Threw = ($err -ne ''); All = "$out`n$err" }
 }
@@ -424,6 +427,18 @@ New-Item -ItemType Directory "$d/.github/workflows" -Force | Out-Null; Put "$d/.
 Check 'Node stack: an existing ci.yml is not touched' ((-not $r.Threw) -and ((Txt "$d/.github/workflows/ci.yml").Trim() -ceq 'my ci'))
 $d = NewDir; OldInstall $d; Put "$d/.github/workflows/ci.yml" "old ci`n"; Put "$d/.github/scripts/check-commit-size.sh" "old script`n"; Up $d | Out-Null
 Check 'Rust stack: ci.yml and the CI scripts are replaced' (((Sha "$TmplDir/.github/workflows/ci.yml") -ceq (Sha "$d/.github/workflows/ci.yml")) -and ((Sha "$TmplDir/.github/scripts/check-commit-size.sh") -ceq (Sha "$d/.github/scripts/check-commit-size.sh")))
+
+$HANDLE = 'Reminder: .github/CODEOWNERS still holds the placeholder @your-github-handle, so those lines name nobody. Replace it with your own GitHub handle or a team.'
+function Reminders($out) { @($out -split "`r?`n" | Where-Object { $_ -ceq $HANDLE }).Count }
+$d = NewDir; $o = InstallOut $d @{ NoCommit = $true }; $ol = @($o -split "`r?`n")
+Check 'codeowners: a fresh install prints the reminder once, before the Done line' (((Reminders $o) -eq 1) -and ([Array]::IndexOf($ol, $HANDLE) -lt [Array]::FindIndex([string[]]$ol, [Predicate[string]] { param($l) $l.StartsWith('Done') })))
+Check 'codeowners: an upgrade prints it once too' ((Reminders (Up $d).Out) -eq 1)
+$co = "$d/.github/CODEOWNERS"; Put $co ((Txt $co) -replace '(?m)^([^#\r\n]*)@your-github-handle', '$1@me')
+Check 'codeowners: no reminder once every rule line is replaced, though the header comment still names it' (((Txt $co) -cmatch '(?m)^#.*@your-github-handle') -and ((Reminders (Up $d).Out) -eq 0) -and ((Reminders (InstallOut $d @{ NoCommit = $true })) -eq 0))
+if ($canLink) {
+  Remove-Item $co; Put "$d/placeholder" "x @your-github-handle`n"; New-Item -ItemType SymbolicLink -Path $co -Target "$d/placeholder" | Out-Null
+  Check 'codeowners: a symbolic link is not read, so no reminder' ((Reminders (Up $d).Out) -eq 0)
+} else { Skip 'codeowners symlink check (cannot create a symbolic link here)' }
 
 # --- Upgrade reads the stack from the Project section, and falls back to file detection only without it ---
 $d = NewDir; Install $d @{ Stack = 'Python'; NoCommit = $true }; Remove-Item "$d/$BaseDir" -Recurse -Force
@@ -609,6 +624,7 @@ $r = Up $d; $new = Txt "$d/CLAUDE.md"; $r2 = Up $d
 Check 'old base: every owner line is kept, in order, including the whole old Agents section and the owner line in it' ((-not $r.Threw) -and (Subseq $orig $new) -and ($new -cmatch '(?m)^## Agents \(see \.claude/agents\)') -and ($new -cmatch '(?m)^- my own agents rule'))
 Check 'old base: the new Review loop section is added once, and the old failed-check line stays in Agents until the owner deletes it' (((Cnt $new '^## Review loop\r?$') -eq 1) -and ((Cnt $new ('^' + (Rx $FailedChk))) -eq 2) -and ($r.Out -cmatch '(?m)^  added to CLAUDE\.md: ## Review loop\r?$'))
 Check 'old base: the note says your own lines are kept, and the base moves on so a second upgrade is quiet' (($r.Out -cmatch '(?m)^CLAUDE\.md: your own lines are kept\.') -and ((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md")) -and ($r2.Out -cmatch 'Already up to date'))
+Check "old base: no 'the template no longer has' note is printed for a line of the dropped Agents section" ($r.Out -cnotmatch 'the template no longer has')
 $d = NewDir; BaseInstall $d; Both $d "^$PROP"; Put "$d/CLAUDE.md" ((Txt "$d/CLAUDE.md") -replace "`r?`n", "`r`n"); $orig = Txt "$d/CLAUDE.md"
 Up $d | Out-Null; $new = Txt "$d/CLAUDE.md"
 Check 'merge: CRLF: every owner line is still there, in order, and the line is restored' ((Subseq $orig $new) -and ($new -cmatch ('(?m)^' + (Rx $PROP))))
@@ -836,6 +852,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'git: -NoCommit leaves the changes uncommitted and does not print the install trailer' (((Count $d) -eq $c1) -and ($r.Out -cnotmatch 'Commit the new harness files') -and (@(Porc $d | Where-Object { $_ -match 'developer\.md' }).Count -gt 0))
   $d = OldRepo; $b1 = (Head $d)
   foreach ($f in @(G $d @('ls-files', '.claude', '.github') | Where-Object { $_ -is [string] })) { [IO.File]::WriteAllText("$d/$f", '') }
+  $mine = "$(NewDir)/CODEOWNERS"; Put $mine "* @owner-edit`n"; Copy-Item $mine "$d/.github/CODEOWNERS" -Force
   Cm $d 'empty the old files'; $b2 = (Head $d); $r = UpC $d
   $big = 0
   foreach ($c in @(G $d @('rev-list', '--no-merges', "$b2..HEAD"))) {
@@ -847,6 +864,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   Check 'git: emptied old files: every commit is 400 changed lines or fewer' (($n -gt 0) -and ($big -eq 0))
   Check 'git: emptied old files: several commits, numbered, nothing left over' (($n -gt 2) -and ((Subjects $d 'HEAD' | Select-Object -First 1) -cmatch "^Upgrade BC Guides harness \(part $n of $n\)$") -and (@(Porc $d | Where-Object { $_ -notmatch 'harness-backup|CLAUDE\.harness\.md' }).Count -eq 0))
   Check 'git: emptied old files: the files match the template again' (@(Changed $d $b1 HEAD | Where-Object { ($_ -match '^(\.claude|\.github)/') -and ($_ -notmatch 'harness-base') -and ($_ -notin '.github/new-dependency-allowlist.txt', '.github/CODEOWNERS') }).Count -eq 0)
+  Check "git: emptied old files: the owner's edited CODEOWNERS is kept byte for byte" ((Sha $mine) -ceq (Sha "$d/.github/CODEOWNERS"))
 
   # A small edit to a big tracked file counts as its changed lines, not its length
   $g8 = NewDir; Copy-Item (Join-Path $Root 'install.ps1') $g8; Copy-Item $TmplDir (Join-Path $g8 'template') -Recurse

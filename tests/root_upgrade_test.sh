@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-pass=0; fail=0
+pass=0; fail=0; skipped=0
 . "$ROOT/tests/_lib.sh" || exit 1
+suite_verdict() {
+  if [ "$1" -eq 0 ]; then echo pass; elif [ "$2" -eq 0 ]; then echo fail; else echo skip; fi
+}
+verdicts=
+for c in 0 1; do for r in 0 1; do verdicts+="$c$r=$(suite_verdict "$c" "$r") "; done; done
+check "suite_verdict: pass only when the clone passes, skip only when both fail, otherwise fail (got: $verdicts)" test "$verdicts" = "00=pass 01=pass 10=fail 11=skip "
 AFFECTED=(template ci check_patterns cloud_check harness_guard)
 W=$(mktemp -d) || exit 1; trap 'rm -rf "$W"' EXIT
 C="$W/clone"
@@ -27,14 +33,15 @@ echo "running only the suites that read files the upgrade writes (.claude, .gith
 echo "skipped: install, install_parity and hooks read only install.sh, install.ps1, template/, tests/, README.md and docs/installer.md, which the upgrade never writes, so a clone run repeats the root run; the full run-all takes about 35 minutes"
 for t in "${AFFECTED[@]}"; do
   check "affected suite $t exists in the clone" test -f "$C/tests/${t}_test.sh"
-  if (cd "$C" && env -u CLAUDECODE bash "tests/${t}_test.sh" </dev/null >"$W/$t.out" 2>&1); then
-    check "suite $t passes in the upgraded clone" true
-  elif env -u CLAUDECODE bash "$ROOT/tests/${t}_test.sh" </dev/null >"$W/$t.root.out" 2>&1; then
-    tail -5 "$W/$t.out"; check "suite $t passes in the upgraded clone (it passes at the root, so the upgrade broke it)" false
-  else
-    echo "suite $t fails in the clone and also at the root in this run: an environment failure, not the upgrade"
-    check "suite $t fails at the root too in this environment, so the clone failure is not caused by the upgrade" true
-  fi
+  (cd "$C" && env -u CLAUDECODE bash "tests/${t}_test.sh" </dev/null >"$W/$t.out" 2>&1); crc=$?
+  rrc=0
+  [ "$crc" -eq 0 ] || { env -u CLAUDECODE bash "$ROOT/tests/${t}_test.sh" </dev/null >"$W/$t.root.out" 2>&1; rrc=$?; }
+  case $(suite_verdict "$crc" "$rrc") in
+    pass) check "suite $t passes in the upgraded clone" true ;;
+    fail) tail -5 "$W/$t.out"; check "suite $t passes in the upgraded clone (it passes at the root, so the upgrade broke it)" false ;;
+    skip) skipped=$((skipped+1))
+      echo "skip suite $t: fails in the clone and also at the root in this run: an environment failure, not the upgrade, so it is not counted as passed" ;;
+  esac
 done
-echo "$pass passed, $fail failed"
+echo "$pass passed, $fail failed, $skipped skipped"
 [ "$fail" -eq 0 ]

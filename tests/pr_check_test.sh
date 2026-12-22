@@ -9,7 +9,7 @@ W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
 mk() {
-  P="$W/p$1"; mkdir -p "$P/src" "$P/tests" "$P/docs"; git -C "$P" init -q -b main
+  R="$W/p$1"; P="$R${2:+/$2}"; mkdir -p "$P/src" "$P/tests" "$P/docs"; git -C "$R" init -q -b main
   git -C "$P" config user.email t@example.com; git -C "$P" config user.name t
   printf 'fn a() {}\n#[test]\nfn t1() {}\n' > "$P/src/a.rs"; printf 'it works\nsecond line\n' > "$P/tests/a_test.rs"
   echo rules > "$P/CLAUDE.md"; echo hi > "$P/docs/a.md"
@@ -112,5 +112,60 @@ prop_prot() {
 check "property ($CASES cases): any argument list exits 0, 1 or 2 with plain output" prop_args
 check "property ($CASES cases): generated docs-only diffs always pass" prop_docs
 check "property ($CASES cases): a diff touching a protected path always fails" prop_prot
+
+SUB='pkg/[a] *app'
+mk 30 "$SUB"; echo 'third line' >> "$P/tests/a_test.rs"; commit grow; run
+check "subfolder: a test that only grew passes" bash -c "[ $(rc) = 0 ]"
+mk 31 "$SUB"; echo 'it works' > "$P/tests/a_test.rs"; commit short; run
+check "subfolder: a shortened test fails tests-unchanged" failed tests-unchanged
+n=32
+for f in docs/plan/plan.md docs/plan/APPROVED; do
+  mk "$n" "$SUB"; mkdir -p "$P/docs/plan"; echo x > "$P/$f"; commit plan; run
+  check "subfolder: a change to the project's $f fails protected-untouched" failed protected-untouched
+  n=$((n+1))
+done
+mk 34 "$SUB"; echo x > "$R/CLAUDE.md"; commit outside; run
+check "subfolder: a protected change elsewhere in the repo still fails" failed protected-untouched
+
+trim_source() { printf '#[test]\nfn t1() {}\n' > "$P/src/a.rs"; }
+mk 35 tests/app; trim_source; commit trim; run
+check "subfolder under a test-named folder: an ordinary source file may shrink" bash -c "[ $(rc) = 0 ]"
+
+mk 40; RP=$P; RB=$BASE
+SUBS=(app pkg/app tests/app "$SUB"); SP=(); SB=()
+for i in "${!SUBS[@]}"; do mk "4$((i+1))" "${SUBS[i]}"; SP+=("$P"); SB+=("$BASE"); done
+KINDS=(grow shorten delete protected docs trim)
+change() {
+  local k
+  case "$1" in
+    grow) for ((k=0; k<=$3; k++)); do echo "more $k" >> "$P/tests/a_test.rs"; done ;;
+    shorten) echo 'it works' > "$P/tests/a_test.rs" ;;
+    delete) rm -f "$P/tests/a_test.rs" ;;
+    protected) mkdir -p "$P/$(dirname "$2")"; echo "line $3" >> "$P/$2" ;;
+    docs) mkdir -p "$P/docs"; echo "line $3" >> "$P/docs/a.md" ;;
+    trim) trim_source ;;
+  esac
+}
+verdicts() {
+  local c
+  git -C "$P" reset -q --hard "$BASE"
+  for c in "$@"; do change $c; done
+  commit g >/dev/null; run
+  echo "rc $(rc)"; grep -oE '^(PASS|FAIL) [a-z-]+' "$W/out"
+}
+prop_subfolder() {
+  local i j n s cs want got
+  for ((i=0; i<CASES; i++)); do
+    s=$((RANDOM % ${#SUBS[@]})); cs=()
+    for ((j=0, n=1+RANDOM%3; j<n; j++)); do
+      cs+=("${KINDS[RANDOM%${#KINDS[@]}]} ${PROT[RANDOM%${#PROT[@]}]} $((RANDOM%4))")
+    done
+    P=$RP; BASE=$RB; want=$(verdicts "${cs[@]}")
+    P=${SP[s]}; BASE=${SB[s]}; got=$(verdicts "${cs[@]}")
+    [ "$got" = "$want" ] || { echo "in ${SUBS[s]}: ${cs[*]}"; echo "root: $want"; echo "sub: $got"; return 1; }
+    [[ " ${cs[*]}" != *" protected "* ]] || grep -q '^FAIL protected-untouched' <<<"$got" || { echo "protected change passed in ${SUBS[s]}: ${cs[*]}"; return 1; }
+  done
+}
+check "property ($CASES cases): a subfolder project gets the verdicts of a root project" prop_subfolder
 
 echo; echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
