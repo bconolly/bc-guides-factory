@@ -57,7 +57,7 @@ No app. "How to run it" is n/a, so the walking skeleton is exempt.
 |---|---|---|
 | Irreversible-command denies | Claude Code `permissions.deny` in `.claude/settings.json`, merged across settings sources | None beyond JSON entries and a drift test |
 | Cloud Stop hook | Claude Code `Stop` hook: exit 2 blocks and sends stderr to Claude; JSON `systemMessage` shows a note to the user; the `CLAUDE_CODE_REMOTE` environment variable marks a cloud session (to be confirmed in S10-T1) | Exception: a retry counter. The native `stop_hook_active` flag says only "already continuing", not how many times, and AC-26 asks to stop after repeated failures |
-| CI check | GitHub Actions job, required status check, `pull_request_target` (runs the base branch's workflow) | Exception: `check.sh`. Nothing native detects a weakened test or a changed harness file. The script is moved from the existing checker, not written fresh |
+| CI check | GitHub Actions job, required status check, `pull_request_target` (runs the default branch's workflow) | Exception: `check.sh`. Nothing native detects a weakened test or a changed harness file. The script is moved from the existing checker, not written fresh |
 | Code owners | GitHub `CODEOWNERS` | None |
 | Merge rule | GitHub branch protection or ruleset with a required check and admin bypass | None. The owner sets it in the GitHub UI by following the steps in the docs |
 | Review guide | `REVIEW.md` at the repo root, read by Claude Code's GitHub code review (to be confirmed in S10-T1) and by the `code-reviewer` agent | None |
@@ -211,7 +211,7 @@ Checked at the end of S14: AC-27 by the ledger (S14-T2) and template_test (S14-T
 ### CI and deploy
 
 - Not deployed.
-- This repo's CI: `.github/workflows/test.yml` is unchanged. It runs `harness_guard_test.sh` and `run-all.sh`, which pick up every new test. The `check` job reaches this repo only through the owner's root upgrade (`.github/workflows/check.yml` is copied from the template). The pull request that first adds it does not run it, because `pull_request_target` uses the base branch's workflow.
+- This repo's CI: `.github/workflows/test.yml` is unchanged. It runs `harness_guard_test.sh` and `run-all.sh`, which pick up every new test. The `check` job reaches this repo only through the owner's root upgrade (`.github/workflows/check.yml` is copied from the template). The pull request that first adds it does not run it, because `pull_request_target` uses the default branch's workflow.
 - Installed projects: `check.yml` is stack-independent and sits beside the Rust-only `ci.yml`. The owner makes `check` a required status check (Merge gate steps).
 - This repo touches protected paths in most pull requests (`template/.claude/` matches `PROTECTED`), so its `check` job will often be red, and the owner merges with bypass after reading the FAIL line (D-3).
 
@@ -268,7 +268,7 @@ A rule that covers every short-flag cluster is not safe for `git push`: with `*`
 - **No fourth git wrapper.** The hook uses only `git merge-base` and `git cat-file blob`. These run no hooks, diff drivers or text conversion, so the two environment variables that switch off replace refs and grafts are enough. Merging the three existing wrappers stays open (S10-T3-sec-4).
 - **Filter.** The hook keeps its own line filter, because sourcing a script from an older base into the hook would run unknown code there. A drift check compares it with `clean()` byte by byte, the same approach as the deny-list drift test.
 - **Time limit.** The limit is in the hook, not the settings `timeout` field, so the user sees the existing "could not run" note and a test can prove it. 120 seconds is a chosen margin, not a measurement; the real run time on a large diff is unknown. A timeout never blocks, and CI still runs the check.
-- **Limits that stay.** A branch whose base has no `check.sh` gets the "was not run" note. A session can move its own local `origin/main` ref, so the hook stays advisory and CI is the gate (D-9).
+- **Limits that stay.** A branch whose base has no `check.sh` gets the "was not run" note. A session can move its own local `origin/main` ref, and moving `origin/HEAD` or `origin/master`, or changing other local history the merge base is worked out from, has the same effect, so the hook stays advisory and CI is the gate (D-9).
 
 ### S15 subfolder projects
 
@@ -301,7 +301,7 @@ All in S15-T6. "Row" means the table row with that boundary name in `docs/plan/s
 ### S15 decisions
 
 - D-8 (decided by card, 22/12/2026, "List as a gap (Recommended)"): `gh api` merge and delete calls are listed as a gap, not denied. `api.github.com` is not on the template's sandbox allowlist, so a local session has to ask first. That allowlist is not enforced in cloud sessions, where the branch rule is the fence for merges.
-- D-9 (accepted by card, 22/12/2026, "Accept (Recommended)"): a session can still mislead the Stop hook by moving its own local `origin/main` ref. The hook is advisory and CI is the gate.
+- D-9 (accepted by card, 22/12/2026, "Accept (Recommended)"): a session can still mislead the Stop hook by moving its own local `origin/main` ref. The hook is advisory and CI is the gate. Moving `origin/HEAD` or `origin/master`, or changing other local history the merge base is worked out from, has the same effect; the card named only `origin/main`.
 - Unknown until S15-T1: how native deny rules treat a `*` in the middle. Rules from S11-T1 already rely on it. If the docs do not confirm it, S15-T2 waits for the owner.
 
 ### S15 OPEN QUESTIONS
