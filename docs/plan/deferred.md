@@ -309,3 +309,9 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S2-T12-sec-5 | S2-T12 | install.ps1 `$lockRe` is a second hand-kept copy of lock-files.txt; the parity test at tests/ci_test.sh line 69 is the only guard (install.ps1) | security-reviewer | open |
 | S2-T13-sec-1 | S2-T13 | nothing in tests/ci_test.sh requires that a workflow which sets ARMATURE_SKIP_FSM also has a job running tests/fsm_test.sh, so removing the fsm job would silently drop the engine suite from CI; add the check once the owner applies the workflow edit | security-reviewer | open |
 | S2-T13-sec-2 | S2-T13 | tests/ci_test.sh parses the run-all suite list with its own sed pipeline while tests/harness_guard_test.sh has suite_list(); share one helper (it sits in a guarded file, so it needs its own rows and review) | security-reviewer | open |
+| S2-T15-code-1 | S2-T15 | the deny message and no skill explain the `Engine edits: allowed` opt-in well: name the plan file (items layout) in the message and tell the owner in plan-approval step 4 and engine-mode.md (template/.claude/hooks/plan-gate.sh) | code-reviewer | open |
+| S2-T15-code-2 | S2-T15 | docs/plan-gate.md does not mention the scripts/fsm/ rule or engine mode | code-reviewer | open |
+| S2-T15-code-3 | S2-T15 | a symlinked scripts/fsm/fsm.py or lint.py lets its target be edited; `hard_linked` uses `find -type f` (template/.claude/hooks/plan-gate.sh) | code-reviewer | open |
+| S2-T15-sec-2 | S2-T15 | without `find` on PATH the hard-link check fails open, as the existing .claude/ check does (template/.claude/hooks/plan-gate.sh) | security-reviewer | open |
+| S2-T15-sec-3 | S2-T15 | the opt-in line also counts inside an HTML comment or code fence, where the owner may miss it (template/.claude/hooks/plan-gate.sh) | security-reviewer | open |
+| S2-T15-sec-4 | S2-T15 | STRIDE row 66 still says the engine trusts editable scripts/fsm/*; update it (docs/plan/security.md) | security-reviewer | open |
