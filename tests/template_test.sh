@@ -261,7 +261,7 @@ check "doc-writer exists" test -f "$W"
 check "doc-writer name is doc-writer" test "$(fm "$W" name)" = doc-writer
 check "doc-writer model is haiku" test "$(fm "$W" model)" = haiku
 check "doc-writer tools are Read, Grep, Glob, Edit, Write" test "$(fm "$W" tools)" = "Read, Grep, Glob, Edit, Write"
-check "doc-writer runs only when asked, on a log or diff, and stops without one" has_all "$W" 'only when the owner asks' 'commit log or diff' 'If you have neither, stop and say so'
+check "doc-writer runs only when asked, on a log or diff, and stops without one" has_all "$W" 'only when the owner asks' 'commit log or diff' 'If you have no commit log or diff, or do not know what to write, stop and say which is missing.'
 check "doc-writer edits only README and release notes files" has_all "$W" 'Edit only README files and release notes files'
 check "doc-writer writes plain UK English that reads like a person, without hype" has_all "$W" 'plain English' 'UK spelling' 'Never use em dashes' 'a person wrote it' 'No hype, filler or stock phrases'
 check "doc-writer states only what it can confirm" has_all "$W" 'only what the diff or files show' 'cannot confirm'
