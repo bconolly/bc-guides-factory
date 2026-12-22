@@ -338,9 +338,10 @@ for j in pwsh windows; do
 done
 check "installer-windows-pr.yml: sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$P' windows 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$P' windows '^    timeout-minutes: [0-9]+\$'"
 check "pwsh job (test.yml): timeout is 15 minutes, fitted to its 2m21s measured run" bash -c "$(declare -f job_block job_has) && job_has '$T' $PW '^    timeout-minutes: 15\$'"
-for f in "$T" "$P"; do
-  check "$(basename "$f"): Windows job timeout is 25 minutes, fitted to its ~17 minute measured run" bash -c "$(declare -f job_block job_has) && job_has '$f' windows '^    timeout-minutes: 25\$'"
-done
+timeout_is() { check "$(basename "$1"): $2 job timeout is $3 minutes" bash -c "$(declare -f job_block job_has) && job_has '$1' $2 '^    timeout-minutes: $3\$'"; }
+timeout_is "$T" bash 30
+timeout_is "$T" windows 25
+timeout_is "$P" windows 40
 check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
 code_lines() { awk '!/^[ ]*(\043.*)?$/'; }
 top_expected() { printf '%s\n' 'name: Installer tests' 'on:' '  pull_request:' '  push:' '    branches: [main]' '  workflow_dispatch:' 'permissions:' '  contents: read' 'concurrency:' '  group: ${{ github.workflow }}-${{ github.ref }}' '  cancel-in-progress: true'; }
