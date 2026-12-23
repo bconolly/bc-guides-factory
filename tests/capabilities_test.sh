@@ -284,6 +284,34 @@ for ((c = 0; c < CASES; c++)); do
 done
 check "property: doctor warns exactly when the last install did not complete ($held of $CASES)" test "$held" = "$CASES"
 
+mkfactory "$W/cf"; MAIN="$C"; C="$W/cf/capabilities"; CCAP="$C/cap.sh"; ESC=$'\e'
+mkcap dirty local "$(jq -c --arg e "$ESC" '. * {version:"1.0.0",description:("d"+$e+"[2J"),provides:{project_files:[("f"+$e)]}}' <<<"$INST")"
+mkcap chk local "$(jq -c '.commands += {check:["check.sh"]}' <<<"$INST")"
+printf 'printf "missing: a\\033[31m\\nmissing: b\\033]0;x\\007\\n"; exit 1\n' > "$C/chk/check.sh"
+CQ="$W/dirtyproj"; mkdir -p "$CQ/.claude/agents" "$CQ/.armature"
+printf -- '---\nname: r\ntools: mcp__a__b%s[2J, mcp__ok__ok\n---\n' "$ESC" > "$CQ/.claude/agents/a${ESC}b.md"
+jq -n '{schema:1,capabilities:{dirty:{version:"1.0.0",installed:"1"}}}' > "$CQ/.armature/capabilities.local.json"
+: > "$CQ/.armature/x; rm -rf y.incomplete"; : > "$CQ/.armature/ghost.incomplete"; : > "$CQ/.armature/dirty.incomplete"
+mkdir -p "$C/bad${ESC}name"; echo '{}' > "$C/bad${ESC}name/capability.json"
+clean_out() { OUT="$(timeout 20 bash "$CCAP" "$@" 2>&1)"; CODE=$?; [ "$CODE" != 124 ] && no_ctrl <<<"$OUT"; }
+for c in list validate doctor; do
+  check "$c prints no control characters from a project or a capability" clean_out $c $([ $c = validate ] || echo --project "$CQ")
+done
+check "setup prints no control characters from a description or a check command" clean_out setup --project "$CQ" --add chk --add dirty --yes
+check "status prints none either" clean_out status dirty --project "$CQ"
+check "a refusal that names a project path prints none" eval 'mkdir -p "$W/e${ESC}x" && ln -s "$W" "$W/e${ESC}x/.armature" && clean_out install chk --project "$W/e${ESC}x" && [ $CODE = 2 ]'
+: > "$CQ/.armature/dirty.incomplete"; OUT="$(bash "$CCAP" doctor --project "$CQ" 2>&1)"
+check "doctor suggests install only for a marker that names a capability" eval '[ "$(grep -o "run cap.sh install [^ ]*" <<<"$OUT")" = "run cap.sh install dirty" ] && grep -qF "ghost: the last install did not complete" <<<"$OUT" && grep -qF "rm -rf y: the last install did not complete" <<<"$OUT"'
+REC="$CQ/.armature/capabilities.local.json"
+for odd in link folder fifo; do
+  rm -rf "$REC"
+  case "$odd" in link) mkfifo "$W/pipe.$odd"; ln -s "$W/pipe.$odd" "$REC" ;; folder) mkdir "$REC" ;; fifo) mkfifo "$REC" ;; esac
+  for c in 'status dirty' 'uninstall dirty' doctor list; do
+    check "$c finishes with a $odd in place of the record" eval '[ "$(rc timeout 20 bash "$CCAP" $c --project "$CQ")" != 124 ]'
+  done
+done
+C="$MAIN"
+
 declared=$(jq -r '.provides.reviewer_tools[]' "$ROOT"/capabilities/*/capability.json)
 agent_mcp_tools() { agent_tools "$1" | grep '^mcp__'; }
 all_agent_tools_declared() { local a t; for a in "$ROOT"/template/.claude/agents/*.md; do for t in $(agent_mcp_tools "$a"); do grep -qxF -- "$t" <<<"$declared" || return 1; done; done; }

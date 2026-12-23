@@ -4,7 +4,7 @@ setup_scope() { jq -r .scope "$(manifest_of "$1")"; }
 setup_names() {
   local n
   for n in $(all_names); do
-    if ! validate_one "$n" >/dev/null; then echo "cap: $n has an invalid manifest, so it is not listed (run cap.sh validate)" >&2
+    if ! validate_one "$n" >/dev/null; then echo "cap: $(clean "$n") has an invalid manifest, so it is not listed (run cap.sh validate)" >&2
     elif [ "$(setup_scope "$n")" != none ]; then echo "$n"
     fi
   done
@@ -12,11 +12,11 @@ setup_names() {
 
 setup_list() {
   local n i=0 state
-  printf 'Capabilities for %s\n' "$project"
+  printf 'Capabilities for %s\n' "$(clean "$project")"
   for n in "$@"; do
     i=$((i+1)); state="not added"
     [ -z "$(recorded_version "$n" "$(setup_scope "$n")")" ] || state=added
-    printf '  %-2s %-16s %-10s %s\n' "$i" "$n" "$state" "$(jq -r .description "$(manifest_of "$n")")"
+    printf '  %-2s %-16s %-10s %s\n' "$i" "$n" "$state" "$(jq -r "$JQ_CLEAN"'.description | clean' "$(manifest_of "$n")")"
   done
 }
 
@@ -25,7 +25,7 @@ setup_problem() {
   miss="$(missing_requires "$1")"
   if [ -n "$miss" ]; then echo "missing: $miss"; return 0; fi
   jq -e '.commands.check' "$(manifest_of "$1")" >/dev/null || return 0
-  out="$(run_command "$1" check </dev/null 2>&1)" || echo "${out:-the check command failed}"
+  out="$(run_command "$1" check </dev/null 2>&1)" || jq -rR "$JQ_CLEAN"'clean' <<<"${out:-the check command failed}"
 }
 
 setup_current() {
@@ -189,7 +189,7 @@ do_setup() {
     setup_confirm $'\n'"Continue with ${list#, } only?" || setup_stop 1
   fi
   for i in "${!ready[@]}"; do setup_ask "$i" "${ready[i]}" || setup_stop "$missing"; done
-  printf '\nSummary for %s\n' "$project"
+  printf '\nSummary for %s\n' "$(clean "$project")"
   for n in "${ready[@]}"; do
     printf '  install %s\n' "$n"
     jq -r '.setup.notes[]? | "    \(.)"' "$(manifest_of "$n")"

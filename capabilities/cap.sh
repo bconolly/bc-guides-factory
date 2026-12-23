@@ -19,8 +19,10 @@ The contract is in capabilities/README.md. Exit 0 ok, 1 a check or command faile
 EOF
   exit 2
 }
-refuse() { echo "cap: $*" >&2; exit 2; }
-command -v jq >/dev/null 2>&1 || refuse "jq is required"
+command -v jq >/dev/null 2>&1 || { echo "cap: jq is required" >&2; exit 2; }
+JQ_CLEAN='def clean: tostring | gsub("[[:cntrl:]]"; "?");'
+clean() { jq -rn --arg s "$1" "$JQ_CLEAN"'$s | clean'; }
+refuse() { echo "cap: $(clean "$*")" >&2; exit 2; }
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 name=""; project="$PWD"; extra=()
@@ -50,8 +52,6 @@ case "$cmd" in install|uninstall|run) ;; *) [ "${#extra[@]}" -eq 0 ] || refuse "
 
 manifest_of() { printf '%s/%s/capability.json' "$CAPS" "$1"; }
 valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]]; }
-JQ_CLEAN='def clean: tostring | gsub("[[:cntrl:]]"; "?");'
-clean() { jq -rn --arg s "$1" "$JQ_CLEAN"'$s | clean'; }
 record_ok() { [ ! -L "$1" ] && [ -f "$1" ] && jq -e '.schema == 1 and (.capabilities | type) == "object"' "$1" >/dev/null 2>&1; }
 all_names() { local d; for d in "$CAPS"/*/; do d="${d%/}"; [ -f "$d/capability.json" ] && [ ! -L "$d" ] && basename "$d"; done; }
 
@@ -92,7 +92,7 @@ SETUP_RULES='
 
 validate_one() {
   local n="$1" m; m="$(manifest_of "$n")"
-  valid_name "$n" || { echo "$n: folder name must match [a-z0-9][a-z0-9-]*"; return 1; }
+  valid_name "$n" || { echo "$(clean "$n"): folder name must match [a-z0-9][a-z0-9-]*"; return 1; }
   [ -f "$m" ] && [ ! -L "$m" ] || { echo "$n: capability.json missing or a symbolic link"; return 1; }
   jq -e . "$m" >/dev/null 2>&1 || { echo "$n: capability.json is not valid JSON"; return 1; }
   local problems
@@ -155,11 +155,11 @@ ignore_local() {
   git -C "$project" check-ignore -q "${p#/}" 2>/dev/null && return 0
   ex="$(git -C "$project" rev-parse --git-path info/exclude)"
   case "$ex" in /*) ;; *) ex="$project/$ex" ;; esac
-  if [ -L "$ex" ]; then echo "cap: $ex is a symbolic link, so $p was not added to it" >&2; return 0; fi
+  if [ -L "$ex" ]; then echo "cap: $(clean "$ex is a symbolic link, so $p was not added to it")" >&2; return 0; fi
   grep -qxF -- "$p" "$ex" 2>/dev/null && return 0
   mkdir -p "$(dirname "$ex")"
   { [ ! -s "$ex" ] || [ -z "$(tail -c1 "$ex")" ] || printf '\n'; printf '%s\n' "$p"; } >> "$ex"
-  echo "cap: added ${p#/} to $ex so it stays out of git"
+  echo "cap: $(clean "added ${p#/} to $ex so it stays out of git")"
 }
 need_known() { [ -f "$(manifest_of "$1")" ] || refuse "unknown capability: $1 (see cap.sh list)"; validate_one "$1" >&2 || refuse "capability $1 has an invalid manifest"; }
 missing_requires() { local r out=""; while IFS= read -r r; do command -v "$r" >/dev/null 2>&1 || out="$out $r"; done < <(jq -r '.requires[]' "$(manifest_of "$1")"); echo "${out# }"; }
@@ -176,7 +176,7 @@ do_list() {
   printf '%-12s %-8s %-8s %s\n' NAME VERSION SCOPE DESCRIPTION
   for n in $(all_names); do
     local m; m="$(manifest_of "$n")"
-    local line; line="$(jq -r '[.name, .version, .scope, .description] | @tsv' "$m" 2>/dev/null)" || { echo "$n  (invalid manifest)"; continue; }
+    local line; line="$(jq -r "$JQ_CLEAN"'[.name, .version, .scope, .description] | map(. // "" | clean) | @tsv' "$m" 2>/dev/null)" || { echo "$(clean "$n")  (invalid manifest)"; continue; }
     IFS=$'\t' read -r nm ver sc desc <<<"$line"
     local mark=""
     if [ "$with" = 1 ] && [ "$sc" != none ]; then
@@ -261,7 +261,7 @@ do_doctor() {
       rv="$(jq -r --arg n "$n" "$JQ_CLEAN"'.capabilities[$n].version | clean' "$f")"
       if [ "$rv" = "$mv" ]; then ok "$n $mv recorded and current"; else warn "$n recorded at $rv, factory has $mv: run cap.sh install $n to update"; fi
       miss="$(missing_requires "$n")"; [ -z "$miss" ] || fail "$n needs: $miss"
-      while IFS= read -r pf; do [ -e "$project/$pf" ] || fail "$n should have written $pf"; done < <(jq -r '.provides.project_files[]' "$m")
+      while IFS= read -r pf; do [ -e "$project/$pf" ] || fail "$n should have written $(clean "$pf")"; done < <(jq -r '.provides.project_files[]' "$m")
       if jq -e '.commands.status' "$m" >/dev/null; then
         if run_command "$n" status >/dev/null 2>&1; then ok "$n status command succeeded"; else fail "$n status command failed (run cap.sh status $n)"; fi
       fi
@@ -270,8 +270,9 @@ do_doctor() {
   local mark
   for mark in "$project"/.armature/*.incomplete; do
     [ -e "$mark" ] || [ -L "$mark" ] || continue
-    n="$(clean "$(basename "$mark" .incomplete)")"
-    warn "$n: the last install did not complete: run cap.sh install $n and deal with what it reports"
+    n="${mark##*/}"; n="${n%.incomplete}"
+    if valid_name "$n" && [ -f "$(manifest_of "$n")" ]; then warn "$n: the last install did not complete: run cap.sh install $n and deal with what it reports"
+    else warn "$(clean "$n"): the last install did not complete, and this factory has no such capability"; fi
   done
   local declared agent t
   declared="$(for n in $(all_names); do jq -r '.provides.reviewer_tools[]?' "$(manifest_of "$n")" 2>/dev/null; done | sort -u)"
@@ -279,8 +280,8 @@ do_doctor() {
     [ -f "$agent" ] || continue
     while IFS= read -r t; do
       [ -n "$t" ] || continue
-      if printf '%s\n' "$declared" | grep -qxF -- "$t"; then ok "$(basename "$agent") tool $t is declared by a capability"
-      else warn "$(basename "$agent") lists $t, which no capability manifest declares"; fi
+      if printf '%s\n' "$declared" | grep -qxF -- "$t"; then ok "$(clean "${agent##*/} tool $t is declared by a capability")"
+      else warn "$(clean "${agent##*/} lists $t, which no capability manifest declares")"; fi
     done < <(agent_tools "$agent" | grep '^mcp__' || true)
   done
   echo "doctor: $fails failed, $warns warnings"
