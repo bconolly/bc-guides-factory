@@ -47,7 +47,7 @@ One capability failing does not stop the others. The exit code is 1 when anythin
 
 Each record holds the capability's name, version and install date. `install` writes the record only after the capability's own installer succeeds, and `uninstall` removes the entry only after its uninstaller succeeds. An installer that keeps a file the owner changed exits 1, so the record is left as it was.
 
-While an install runs, `cap.sh` leaves an empty `.armature/<name>.incomplete`. A completed install removes it, and so does `uninstall`. It stays when the installer fails, refuses or is stopped, or when the record cannot be written, whatever version is recorded and even with no record, and `doctor` warns about it. A `local` capability's marker is kept out of git like its record.
+While an install runs, `cap.sh` leaves an empty `.armature/<name>.incomplete`. A completed install removes it, and so does `uninstall`. It stays when the installer fails, refuses or is stopped, or when the record cannot be written, whatever version is recorded and even with no record, and `doctor` warns about it. A `local` capability's marker is kept out of git like its record. Only `cap.sh install` leaves the marker: a capability's own script run directly is not tracked by `doctor`.
 
 `active-security` also writes `.armature/active-security.sha256`, the hashes that tell an edited file from an old one.
 

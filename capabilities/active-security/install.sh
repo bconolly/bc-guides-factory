@@ -6,8 +6,10 @@ factory="$(cd "$here/../.." && pwd -P)"
 . "$factory/capabilities/_lib/sha256.sh"
 . "$factory/capabilities/_lib/plain.sh"
 
-die() { echo "active-security: $*" >&2; exit 2; }
-say() { echo "active-security: $*"; }
+command -v jq >/dev/null 2>&1 || { echo "active-security: jq is required" >&2; exit 2; }
+die() { echo "active-security: $(clean "$*")" >&2; exit 2; }
+say() { echo "active-security: $(clean "$*")"; }
+row() { echo "  $(clean "$*")"; }
 
 usage() {
   echo "usage: install.sh install|status|uninstall --project DIR [--force]" >&2
@@ -75,32 +77,48 @@ record_rel=.armature/active-security.sha256
 
 record_safe() { armature_plain "$project" "$project/$record_rel"; }
 
-record_usable() {
-  local file="$project/$record_rel"
-  record_safe && [ -f "$file" ] && [ -r "$file" ] && ! LC_ALL=C grep -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' "$file"
-}
-
+record_readable() { record_safe && [ -f "$project/$record_rel" ] && [ -r "$project/$record_rel" ]; }
+record_text() { sed $'s/\r*$//' "$project/$record_rel"; }
+record_usable() { record_readable && ! LC_ALL=C grep -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' <(record_text); }
 record_absent() { record_safe && [ ! -e "$project/$record_rel" ]; }
+record_refused() { ! record_usable && ! record_absent; }
+record_trouble="$record_rel is not a readable plain file of sha256 lines"
 
 lines_for() { awk -v p="$2" 'substr($0, 67) == p' "$1"; }
-recorded_lines() { record_usable || return 0; lines_for "$project/$record_rel" "$1"; }
+recorded_lines() { record_usable || return 0; lines_for <(record_text) "$1"; }
 
 unedited() {
   local hash known
   hash="$(sha256_of "$project/$1" 2>/dev/null)" || return 1
-  record_usable || record_absent || return 1
+  ! record_refused || return 1
   known="$(recorded_lines "$1")"
   [ -n "$known" ] || known="$(lines_for "$here/released.sha256" "$1")"
   grep -qxF -- "$hash  $1" <<<"$known"
 }
 
 kept_mark="$(printf '%064d' 0)"
-marked() { record_safe && [ -f "$project/$record_rel" ] && grep -qxF -- "$kept_mark  $1" "$project/$record_rel"; }
+marked() { record_readable && grep -qxF -- "$kept_mark  $1" <(record_text); }
 keep_mark() { hashes+="$kept_mark  $1"$'\n'; }
 plain_file() { [ ! -L "$project/$1" ] && [ -f "$project/$1" ]; }
 present() { [ -e "$project/$1" ] || [ -L "$project/$1" ]; }
-held() {
-  present "$2" && { [ "$force" = 0 ] || [ "$1" = seed ]; } && { marked "$2" || { [ "$1" = seed ] && [ "$fresh" = 1 ]; }; }
+claimed() { present "$2" && { marked "$2" || { [ "$1" = seed ] && [ "$fresh" = 1 ]; }; }; }
+binding() { [ "$force" = 0 ] || [ "$1" = seed ]; }
+held() { claimed "$1" "$2" && binding "$1"; }
+
+listed() {
+  local entry
+  for entry in "${list[@]}"; do [ "${entry#*$'\t'}" != "$1" ] || return 0; done
+  return 1
+}
+
+orphan_marks() {
+  local line rel
+  record_readable || return 0
+  while IFS= read -r line; do
+    rel="${line:66}"
+    case "/$rel/" in *//*|*/../*|*/./*|*[[:cntrl:]]*) continue ;; esac
+    if ! listed "$rel" && present "$rel"; then keep_mark "$rel"; fi
+  done < <(record_text | LC_ALL=C grep "^$kept_mark  " | LC_ALL=C sort -u)
 }
 
 say_held() {
@@ -115,7 +133,7 @@ add_line() {
 
 keep_line() {
   local old
-  if record_usable || record_absent; then old="$(recorded_lines "$1")"; hashes+="${old:+$old$'\n'}"
+  if ! record_refused; then old="$(recorded_lines "$1")"; hashes+="${old:+$old$'\n'}"
   else add_line "$2" "$1" || true; fi
 }
 
@@ -132,14 +150,14 @@ save_record() {
 install_one() {
   local kind="$1" rel="$2" dest="$project/$2" source
   source="$(src "$kind" "$rel")"
-  if held "$kind" "$rel"; then
+  if [ -n "${claim[$rel]:-}" ] && binding "$kind"; then
     keep_mark "$rel"
     cmp -s "$source" "$dest" || say_held "$kind" "$rel"
     return 0
   fi
   if ! cmp -s "$source" "$dest"; then
     if [ -e "$dest" ]; then
-      if [ "$kind" = seed ]; then say "kept your $rel (it is yours, so it is never replaced)"; return 0; fi
+      if [ "$kind" = seed ]; then say_held "$kind" "$rel"; return 0; fi
       if [ "$force" = 0 ] && ! unedited "$rel"; then
         say "kept your $rel (it differs and is not known to be unedited)"
         keep_line "$rel" "$source"
@@ -148,6 +166,7 @@ install_one() {
     fi
     mkdir -p "$(dirname "$dest")"
     cp "$source" "$dest"
+    wrote="$rel"
     case "$rel" in *.sh) chmod +x "$dest" ;; esac
     say "wrote $rel"
   fi
@@ -158,7 +177,7 @@ record_progress() {
   local entry kind rel source
   for entry in "${list[@]:done_count}"; do
     IFS=$'\t' read -r kind rel <<<"$entry"
-    if held "$kind" "$rel"; then keep_mark "$rel"; continue; fi
+    if [ -n "${claim[$rel]:-}" ] && [ "$rel" != "$wrote" ]; then keep_mark "$rel"; continue; fi
     [ "$kind" != seed ] || continue
     source="$(src "$kind" "$rel")"
     { cmp -s "$source" "$project/$rel" && add_line "$source" "$rel"; } || keep_line "$rel" "$source"
@@ -168,13 +187,17 @@ record_progress() {
 
 do_install() {
   local entry kind rel
-  list=(); hashes=""; kept=0; done_count=0
+  list=(); hashes=""; kept=0; done_count=0; wrote=""
+  declare -gA claim=()
   record_usable || fresh=1
-  if ! record_usable && ! record_absent; then
-    say "ignoring $record_rel: it is not a readable plain file of sha256 lines, so differing files are kept"
-  fi
+  if record_refused; then say "ignoring $record_trouble, so differing files are kept"; fi
   mapfile -t list < <(files)
-  for entry in "${list[@]}"; do check_dest "${entry#*$'\t'}"; done
+  for entry in "${list[@]}"; do
+    IFS=$'\t' read -r kind rel <<<"$entry"
+    check_dest "$rel"
+    if claimed "$kind" "$rel"; then claim[$rel]=1; fi
+  done
+  orphan_marks
   trap record_progress EXIT
   for entry in "${list[@]}"; do
     IFS=$'\t' read -r kind rel <<<"$entry"
@@ -188,7 +211,7 @@ active-security: next steps
   1. Fill in docs/plan/scope.toml (who authorised it, dates as dd/mm/yyyy, targets). Nothing runs until it is valid.
   2. Install the local tools: see docs/active-security.md.
   3. Optional, the Claude Code skills:
-       claude plugin marketplace add $factory/plugins
+       claude plugin marketplace add $(clean "$factory/plugins")
        claude plugin install armature-active-security@armature
 EOF
   [ "$kept" = 0 ] || { say_kept; exit 1; }
@@ -204,10 +227,10 @@ do_status() {
   local kind rel dest bad=0
   while IFS=$'\t' read -r kind rel; do
     dest="$project/$rel"
-    if ! present "$rel"; then echo "  missing  $rel"; bad=1
-    elif ! plain_file "$rel"; then echo "  blocked  $rel (a link, folder or pipe is in its place)"; bad=1
-    elif cmp -s "$(src "$kind" "$rel")" "$dest"; then echo "  current  $rel"
-    else echo "  changed  $rel"; fi
+    if ! present "$rel"; then row "missing  $rel"; bad=1
+    elif ! plain_file "$rel"; then row "blocked  $rel (a link, folder or pipe is in its place)"; bad=1
+    elif cmp -s "$(src "$kind" "$rel")" "$dest"; then row "current  $rel"
+    else row "changed  $rel"; fi
   done < <(files)
   for t in srt bwrap socat schemathesis nuclei docker cargo-fuzz; do
     if command -v "$t" >/dev/null 2>&1; then echo "  tool     $t found"; else echo "  tool     $t not found"; fi
@@ -217,6 +240,7 @@ do_status() {
 
 removable() {
   ! held "$1" "$2" && plain_file "$2" && { [ "$1" != seed ] || record_usable; } &&
+    { [ "$force" = 1 ] || ! record_refused; } &&
     { cmp -s "$(src "$1" "$2")" "$project/$2" || { [ "$1" != seed ] && unedited "$2"; }; }
 }
 
@@ -234,6 +258,10 @@ forget_record() {
 do_uninstall() {
   local entry kind rel old marks lasting=0 gone=() stay=()
   mapfile -t list < <(files)
+  if record_refused && [ "$force" = 0 ]; then say "$record_trouble, so a file you kept cannot be told apart and none is removed"; fi
+  hashes=""
+  orphan_marks
+  [ -z "$hashes" ] || lasting=1
   for entry in "${list[@]}"; do
     IFS=$'\t' read -r kind rel <<<"$entry"
     present "$rel" || continue
@@ -242,7 +270,6 @@ do_uninstall() {
     stay+=("$rel")
     [ "$kind" = seed ] || lasting=1
   done
-  hashes=""
   for rel in ${stay[@]+"${stay[@]}"}; do keep_mark "$rel"; done
   marks="$hashes"
   [ "$lasting" = 0 ] || record_safe ||

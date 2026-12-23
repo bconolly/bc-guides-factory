@@ -3,7 +3,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+W=$(mktemp -d) && W=$(cd "$W" && pwd -P) || exit 1; trap 'rm -rf "$W"' EXIT
 rc() { "$@" >/dev/null 2>&1; echo $?; }
 CAPDIR="$ROOT/capabilities/active-security"
 AS="$CAPDIR/project/.github/active-security"
@@ -103,20 +103,24 @@ check "cap.sh doctor passes after install" bash -c "bash '$ROOT/capabilities/cap
 
 R="$P3"; RUN="$R/.github/active-security/run.sh"
 mkdir -p "$W/bin"
-{ printf '\043!/usr/bin/env bash\n'; cat <<'EOF'
-echo "$*" > "$(dirname "$0")/../st.args"
+stub_head() { printf '\043!/usr/bin/env bash\nARGS_DIR=%q\n' "$W"; }
+{ stub_head; cat <<'EOF'
+echo "$*" > "$ARGS_DIR/st.args"
 out=""; while [ $# -gt 0 ]; do [ "$1" = --report-json-path ] && out="$2"; shift; done
 printf '{"seed": 7, "failures": [{"type": "ServerError", "code": "ST101", "title": "Server error", "severity": "critical", "count": 1, "operations": ["GET /items/{id}"]}]}\n' > "$out"
 exit 1
 EOF
 } > "$W/bin/schemathesis"
-{ printf '\043!/usr/bin/env bash\n'; cat <<'EOF'
-echo "$*" > "$(dirname "$0")/../nu.args"
+{ stub_head; cat <<'EOF'
+echo "$*" > "$ARGS_DIR/nu.args"
 out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
 printf '{"template-id": "demo", "info": {"name": "Demo", "severity": "low"}, "matched-at": "http://127.0.0.1:18090/", "curl-command": "curl http://127.0.0.1:18090/"}\n' > "$out"
 EOF
 } > "$W/bin/nuclei"
 chmod +x "$W/bin/schemathesis" "$W/bin/nuclei"
+mkdir -p "$W/moved/bin"; cp "$W/bin/nuclei" "$W/moved/bin/"; (cd "$W/moved" && bin/nuclei -o "$W/moved/out" >/dev/null 2>&1)
+check "a copied scanner stub still writes only where the suite's work folder is" eval '[ -f "$W/nu.args" ] && [ ! -e "$W/moved/nu.args" ]'
+rm -f "$W/nu.args"
 export PATH="$W/bin:$PATH"
 base > "$R/docs/plan/scope.toml"
 check "run.sh refuses a network scan without a valid scope" bash -c "[ \$(ARMATURE_SANDBOX=none bash '$RUN' --tools nuclei --scope '$W/none.toml' --out '$W/r0' >/dev/null 2>&1; echo \$?) = 2 ] && [ ! -e '$W/r0/nuclei-local.jsonl' ]"
@@ -486,6 +490,14 @@ EOF
 }
 check "released.sha256 is exactly what every commit before 0.3.0 installed (needs full history)" eval 'want="$(history_pairs "$ROOT")" && diff <(printf "%s\n" "$want") <(LC_ALL=C sort "$CAPDIR/released.sha256")'
 
+version_moved() {
+  local base was cap=capabilities/active-security
+  base="$(git -C "$ROOT" merge-base HEAD origin/main)" || return 1
+  git -C "$ROOT" diff --quiet "$base" -- "$cap/project" "$cap/seed" capabilities/_lib/sandbox.sh && return 0
+  was="$(git -C "$ROOT" show "$base:$cap/capability.json" | jq -r .version)" && [ "$was" != "$ASV" ]
+}
+check "a change to an installed file since origin/main comes with a new version" version_moved
+
 H="$W/hist"; git init -q -b main "$H"; mkdir -p "$H/capabilities/active-security/project/.github/active-security"
 hgit() { git -C "$H" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@"; }
 hcommit() {
@@ -604,24 +616,81 @@ done
 
 UF3="$W/upfactory3"; cp -a "$UF" "$UF3"
 for f in "${OWNED[@]}"; do echo '# later' >> "$(capsrc "$UF3" "$f")"; done
+ZERO="$(printf '%064d' 0)"
+UFD="$W/upfactorydrop"; cp -a "$UF" "$UFD"; rm "$UFD/capabilities/active-security/project/$SPY"
+dropped() { bash "$UFD/capabilities/active-security/install.sh" "$1" --project "$U"; }
+now_current() { cp "$UC/project/$SPY" "$U/$SPY"; }
+for op in install uninstall stop-install stop-force; do
+  upproject "$U"; echo mine >> "$U/$SPY"; uun
+  printf '%s  %s\n' "$ZERO" ../escape "$ZERO" /etc/hostname >> "$U/$REC"
+  case "$op" in
+    stop-*) fail_at_run cp; force=(); [ "$op" = stop-install ] || force=(--force)
+      PATH="$W/failing:$PATH" dropped install ${force[@]+"${force[@]}"} >/dev/null 2>&1; rm "$W/failing/cp" ;;
+    *) dropped "$op" >/dev/null 2>&1 ;;
+  esac
+  check "a $op from a factory without the kept file carries its mark and no odd path" eval 'grep -qxF "$ZERO  $SPY" "$U/$REC" && ! grep -qE "escape|hostname" "$U/$REC"'
+  now_current; uun
+  check "after that $op, the kept file is still not removed" test -f "$U/$SPY"
+done
+later() { bash "$UF3/capabilities/active-security/install.sh" install --project "$U"; }
+upproject "$U"; echo mine >> "$U/$SPY"; uun; now_current; echo junk >> "$U/$REC"; fail_at_run cp
+PATH="$W/failing:$PATH" upinstall "$U" --force; partway=$CODE; rm "$W/failing/cp"; later >/dev/null 2>&1
+check "a stopped --force with an unusable record keeps the mark of a file it did not reach" eval '[ $partway != 0 ] && cmp -s "$UC/project/$SPY" "$U/$SPY"'
+for force in "" --force; do
+  upproject "$U"; echo mine >> "$U/$RUNREL"; uun; [ -n "$force" ] || rm "$U/$RUNREL"; fail_at_run chmod
+  PATH="$W/failing:$PATH" upinstall "$U" $force; partway=$CODE; rm "$W/failing/chmod"
+  OUT="$(later 2>&1)"; CODE=$?
+  check "a file written by a stopped install ${force:-over a deleted kept file} is not marked as the owner's" eval '[ $partway != 0 ] && [ $CODE = 0 ] && ! grep -q "kept your .github" <<<"$OUT"'
+done
+crlf() { awk '{ print $0 "\r" }' "$U/$REC" > "$W/crlf" && cp "$W/crlf" "$U/$REC"; }
+upproject "$U"; echo mine >> "$U/$RUNREL"; uun; cp "$(upsrc "$RUNREL")" "$U/$RUNREL"; crlf; crlf; upinstall "$U"; installed=$CODE; crlf; uun
+check "a record with CRLF line endings keeps its marks" eval '[ $installed = 0 ] && grep -qF "kept your $RUNREL" <<<"$OUT" && [ -f "$U/$RUNREL" ]'
+upproject "$U"; upinstall "$U"; crlf; uun
+check "a record with CRLF line endings is otherwise usable" eval '[ ! -e "$U/.github" ] && [ ! -e "$U/.armature" ]'
+upproject "$U"; upinstall "$U"; echo junk >> "$U/$REC"; uun
+check "uninstall with an unusable record removes no file for matching the factory, and says why" eval '[ $CODE = 0 ] && [ -f "$U/$RUNREL" ] && grep -qF "$REC is not a readable plain file" <<<"$OUT" && grep -qF "kept your $RUNREL" <<<"$OUT"'
+upproject "$U"; upinstall "$U"; echo junk >> "$U/$REC"; bash "$UI" uninstall --project "$U" --force >/dev/null 2>&1
+check "uninstall --force removes those unchanged files" test ! -e "$U/$RUNREL"
+ctl="$W/e"$'\e'"x"
+OUT="$(bash "$UI" status --project "$ctl" 2>&1)"
+check "a refusal that names a missing project prints no control characters" eval 'grep -qF "project folder not found" <<<"$OUT" && no_ctrl <<<"$OUT"'
+rm -rf "$ctl"; mkdir -p "$ctl"; ln -s "$W" "$ctl/.github"; OUT="$(bash "$UI" install --project "$ctl" 2>&1)"
+check "a refusal that names a path in the project prints none" eval 'grep -qF "symbolic link" <<<"$OUT" && no_ctrl <<<"$OUT"'
+upproject "$ctl"; upinstall "$ctl"; check "install prints none either" no_ctrl <<<"$OUT"
+CF="$W/f"$'\e'"y"; mkdir -p "$CF/scripts"; cp -a "$UF/capabilities" "$CF/capabilities"
+: > "$CF/capabilities/active-security/project/docs/n"$'\e'"m"
+rm -rf "$ctl"; mkdir -p "$ctl"
+for c in install status; do
+  OUT="$(bash "$CF/capabilities/active-security/install.sh" $c --project "$ctl" 2>&1)"
+  check "$c from a factory with control characters in its names prints none" eval '[ -n "$OUT" ] && no_ctrl <<<"$OUT"'
+done
+echo mine >> "$ctl/$RUNREL"; OUT="$(bash "$CF/capabilities/active-security/install.sh" install --project "$ctl" 2>&1)"
+check "the advice after a kept file prints none" eval 'grep -qF -- "-- --force" <<<"$OUT" && no_ctrl <<<"$OUT"'
+rm -rf "$ctl"
+
 stopped() {
   local tool="$1" at="$2"; shift 2
   fail_at_run "$tool" "$at"; PATH="$W/failing:$PATH" "$@"; rm "$W/failing/$tool"
 }
 seed_rng "$RANDOM"
+sorts_before() { local LC_ALL=C; [[ "$1" < "$2" ]]; }
 held=0; reported=0; CASES=30
 PATHS=("${OWNED[@]}" "$SCOPEREL")
 for ((c = 0; c < CASES; c++)); do
   upproject "$U"; ok=1; ops=""; declare -A kept=()
   for ((i = 0; i < 8; i++)); do
-    pick install stop-install uninstall stop-uninstall edit restore junk; op="$PICK"
+    pick install stop-install force stop-force uninstall stop-uninstall edit restore delete junk crlf; op="$PICK"
     [ "$i" != 0 ] || { echo mine >> "$U/$RUNREL"; echo mine >> "$U/$SPY"; op=uninstall; }
-    pick "$UF" "$UF3"; from="$PICK"; inst="$from/capabilities/active-security/install.sh"
+    pick "$UF" "$UF3" "$UFD"; from="$PICK"; inst="$from/capabilities/active-security/install.sh"
     pick "${PATHS[@]}"; at="$PICK"; [ $((RANDOM % 2)) = 0 ] || { pick "$RUNREL" "$SPY"; at="$PICK"; }
     ops="$ops $op"; OUT=""
     case "$op" in
       install) OUT="$(bash "$inst" install --project "$U" 2>&1)" ;;
       stop-install) pick cp chmod; OUT="$(stopped "$PICK" "$at" bash "$inst" install --project "$U" 2>&1)" ;;
+      force) OUT="$(bash "$inst" install --project "$U" --force 2>&1)" ;;
+      stop-force) pick cp chmod; OUT="$(stopped "$PICK" "$at" bash "$inst" install --project "$U" --force 2>&1)" ;;
+      delete) rm -f "$U/$at"; unset "kept[$at]" ;;
+      crlf) [ ! -f "$U/$REC" ] || crlf ;;
       uninstall) OUT="$(bash "$inst" uninstall --project "$U" 2>&1)" ;;
       stop-uninstall) OUT="$(stopped rm "$at" bash "$inst" uninstall --project "$U" 2>&1)" ;;
       junk) [ ! -d "$U/.armature" ] || echo junk >> "$U/$REC" ;;
@@ -631,11 +700,17 @@ for ((c = 0; c < CASES; c++)); do
         else
           pick old current older; case "$PICK" in
             old) [ ! -f "$OLD/$at" ] || cp "$OLD/$at" "$U/$at" ;;
-            current) if [ "$at" = "$SCOPEREL" ]; then cp "$from/capabilities/active-security/seed/$at" "$U/$at"; else cp "$(capsrc "$from" "$at")" "$U/$at"; fi ;;
+            current) if [ "$at" = "$SCOPEREL" ]; then cp "$from/capabilities/active-security/seed/$at" "$U/$at"; else src="$(capsrc "$from" "$at")"; [ ! -f "$src" ] || cp "$src" "$U/$at"; fi ;;
             older) echo "older release of $at" > "$U/$at" ;;
           esac
         fi
-        [ -z "${kept[$at]:-}" ] || kept[$at]="$(sha256sum < "$U/$at")" ;;
+        [ -z "${kept[$at]:-}" ] || [ ! -f "$U/$at" ] || kept[$at]="$(sha256sum < "$U/$at")" ;;
+    esac
+    case "$op" in *force)
+      for f in "${!kept[@]}"; do
+        [ "$f" != "$SCOPEREL" ] && [ -f "$(capsrc "$from" "$f")" ] || continue
+        if [[ "$OUT" == *"next steps"* ]] || sorts_before "$f" "$at" || [ "$(sha256sum < "$U/$f")" != "${kept[$f]}" ]; then unset "kept[$f]"; fi
+      done ;;
     esac
     for f in "${!kept[@]}"; do [ -f "$U/$f" ] && [ "$(sha256sum < "$U/$f")" = "${kept[$f]}" ] || ok=0; done
     case "$op" in *uninstall)

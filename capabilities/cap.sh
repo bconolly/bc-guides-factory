@@ -20,8 +20,6 @@ EOF
   exit 2
 }
 command -v jq >/dev/null 2>&1 || { echo "cap: jq is required" >&2; exit 2; }
-JQ_CLEAN='def clean: tostring | gsub("[[:cntrl:]]"; "?");'
-clean() { jq -rn --arg s "$1" "$JQ_CLEAN"'$s | clean'; }
 refuse() { echo "cap: $(clean "$*")" >&2; exit 2; }
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
@@ -216,9 +214,10 @@ do_uninstall() {
   local m sc v f; load_cap
   [ "$sc" != none ] || refuse "$name installs nothing, so there is nothing to uninstall"
   f="$(record_file "$sc")"; check_record_path "$f"
+  local mark; mark="$(marker_of "$name")"; check_marker_path "$mark"
   run_command "$name" uninstall "${extra[@]+"${extra[@]}"}" || { echo "cap: $name uninstall failed (exit $?); record kept" >&2; exit 1; }
   if [ -f "$f" ]; then write_record "$f" "$(read_record "$f" | jq --arg n "$name" 'del(.capabilities[$n])')"; fi
-  clear_marker "$(marker_of "$name")"
+  clear_marker "$mark"
   echo "cap: removed $name from ${f#"$project"/}"
 }
 

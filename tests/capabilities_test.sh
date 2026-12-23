@@ -67,7 +67,6 @@ for bad_setup in null '"x"' '[]' '{"extra":1}' '{"notes":"x"}' '{"notes":[""]}' 
 done
 
 with_setup "$(jq -c '.questions[2].default = "-x"' <<<"$FULL")"; check "validate rejects a dir default starting with a dash" test "$(vrc)" = 1
-no_ctrl() { ! LC_ALL=C grep -q $'[\x01-\x08\x0b-\x1f\x7f]'; }
 quiet() { bash "$W/sf/capabilities/cap.sh" validate 2>&1 | no_ctrl; }
 with_setup '{"a\u001bb":1,"questions":[{"id":"i\u001bd","type":"usd","ask":"x","flag":"--x","o\u007fk":1}]}'
 check "validate prints rejected ids and field names without control characters" quiet
@@ -238,6 +237,10 @@ failed_install "$Q"
 check "doctor warns after a failed re-install at the recorded version" warned "$Q"
 bash "$CAP" uninstall demo --project "$Q" >/dev/null 2>&1
 check "uninstall clears the warning" eval '! warned "$Q"'
+
+good_install "$Q"; failed_install "$Q"; rm "$Q/.armature/demo.incomplete"; mkdir "$Q/.armature/demo.incomplete"; calls="$(cat "$W/demo.calls")"
+check "uninstall refuses a folder in place of the marker before the uninstaller runs" eval '[ $(rc bash "$CAP" uninstall demo --project "$Q") = 2 ] && [ "$(cat "$W/demo.calls")" = "$calls" ]'
+rm -rf "$Q/.armature"
 
 cp "$C/demo/do.sh" "$W/do.sh.keep"
 for code in 2 3 7 126; do
