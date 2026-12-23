@@ -206,6 +206,7 @@ No screens. From `docs/plan/second-feature-proposal.md`, approved for planning b
 - AC-56: `close-feature` writes the root marker only after the owner's own yes to the shared-file diff.
 - AC-57: A scripted test takes a throwaway project through feature one, close, feature two and close. The gate and hooks give the expected answer at each step, and feature two starts from the updated shared files.
 - AC-58: One real run of a second feature in a test project is recorded in `docs/evals.md`, with its cost.
+- AC-100: While `docs/plan/items/` exists, the gate refuses code edits when `docs`, `docs/plan`, `items` or the item folder is a symbolic link, and both Stop hooks block with a clear reason when the current `progress.md` is a link or not a regular file. With no `items/` folder nothing changes.
 
 # UX: shared brain, added 22/12/2026
 
