@@ -447,4 +447,4 @@ Card answers. The chosen rows are planned in slice S15.
 | S30-T3-sec-3 | S30-T3 | if the trial brain becomes a Google Doc, treat it as access level 3 until an edit attempt proves otherwise (docs/spikes/s30-shared-brain.md:24) | security-reviewer | fixed in S30-T4 |
 | S30-T3-sec-4 | S30-T3 | read-only access was seen in the build session; the record does not say whether the trial session used the same connection (docs/spikes/s30-shared-brain.md:8) | security-reviewer | fixed in S30-T4 |
 | S30-T4-sec-2 | S30-T4 | the plan still says the five S30 security rows are all open (planned); update it at the next plan approval (docs/plan/plan.md:162) | security-reviewer | open |
-| S30-T4-sec-3 | S30-T4 | saying when only part of the brain could be read is in AGENT.md but not in the README rules; add it to rule 4 (patterns/shared-brain/README.md:58) | security-reviewer | open |
+| S30-T4-sec-3 | S30-T4 | saying when only part of the brain could be read is in AGENT.md but not in the README rules; add it to rule 4 (patterns/shared-brain/README.md:52) | security-reviewer | open |
