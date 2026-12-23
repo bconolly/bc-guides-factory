@@ -957,6 +957,7 @@ rm -rf "$HC"
 
 ID="$H/item-dir.sh"
 idrun() { out=$(CLAUDE_PROJECT_DIR="$IR" bash "$ID" 2>/dev/null); echo "$out|$?"; }
+resolves() { [ "$(idrun)" = "$1" ]; }
 fresh_plan; on_branch main
 check "ITEM item-dir.sh: with no items/ it prints legacy and exits 0" test "$(idrun)" = 'legacy|0'
 mkdir -p "$PL/items/x"; on_branch item/x
@@ -991,14 +992,12 @@ printf '#!/bin/sh\ncase "$*" in *symbolic-ref*) printf "%%s\\n" "$FAKE_REF" ;; *
 as_branch() { local -x FAKE_REF="refs/heads/$1" PATH="$FAKE:$PATH"; shift; "$@"; }
 fresh_items_repo; approve_item feat-a
 check "ITEM fake git: control, a name from the fake git reaches the gate" as_branch item/feat-a allowed "$IR" "$SRC"
-mkdir -p "$IR/docs/plan/items/a"; approve_item . .; approve_item .. ..; approve_item feat-a 'a/../feat-a'
+mkdir -p "$IR/docs/plan/items/a"
 for br in item/. item/.. item/a/../feat-a; do
-  check "ITEM fake git: the resolver itself refuses $br" as_branch "$br" denied "$IR" "$SRC"
+  check "ITEM fake git: the resolver itself refuses $br" as_branch "$br" resolves '|1'
 done
 
 name_item() { approve_item "$1"; printf '%s\n' "$2" >> "$IR/docs/plan/items/$1/APPROVED" 2>/dev/null; }
-idrun() { out=$(CLAUDE_PROJECT_DIR="$IR" bash "$H/item-dir.sh" 2>/dev/null); echo "$out|$?"; }
-resolves() { [ "$(idrun)" = "$1" ]; }
 named_is() { fresh_items_repo; name_item feat-a "$1"; name_item bug-7 other; on_branch "$2"; }
 named_is claude/work-1 claude/work-1
 check "ITEM named: a branch named on one marker's line 4 allows a code edit" allowed "$IR" "$SRC"
@@ -1058,7 +1057,19 @@ for h in review-check.sh progress-check.sh; do
   check "ITEM named: $h reads the named item's record" reason_has $h 'docs/plan/items/feat-a/progress.md'
 done
 prow "$IR/docs/plan/items/feat-a/progress.md" "$OKROW"; stop progress-check.sh >/dev/null
-check "ITEM named: the sidecar is the named item's, keyed by the branch" test "$(head -1 "$IR/docs/plan/.progress-seen-feat-a" 2>/dev/null)" = '# main'
+check "ITEM named: the sidecar is the named item's, keyed by the item" test "$(head -1 "$IR/docs/plan/.progress-seen-feat-a" 2>/dev/null)" = '# item/feat-a'
+
+DONEROW="| T1 | done | 1 | base: $SHA, code: PASS, sec: PASS |"
+seen_across() {
+  named_is claude/x "$1"; prow "$IR/docs/plan/items/feat-a/progress.md" "$4"; stop progress-check.sh >/dev/null
+  on_branch "$2"; prow "$IR/docs/plan/items/feat-a/progress.md" "$5"
+  check "ITEM sidecar: seen on $1, a row that $3 blocks on $2" reason_has progress-check.sh "T1 $3"
+}
+for pair in 'claude/x item/feat-a' 'item/feat-a claude/x'; do
+  read -r from to <<< "$pair"
+  seen_across "$from" "$to" 'left done' "$DONEROW" "$OKROW"
+  seen_across "$from" "$to" 'turn went down' "| T1 | building | 2 | base: $SHA |" "$OKROW"
+done
 
 id_drift=""
 for n in $(seq 33 126); do
@@ -1143,6 +1154,13 @@ check "ITEM link property: a link at a guarded place never opens the gate and ne
 fresh_items_repo; name_item feat-a main; on_branch main; prow "$IR/docs/plan/items/feat-a/progress.md" "$OKROW"; relink "$IR/docs/plan/items/feat-a/progress.md"
 for h in $hooks; do
   check "ITEM links: $h names the linked record" reason_has $h 'docs/plan/items/feat-a/progress.md is a link or not a regular file'
+done
+for t in docs docs/plan docs/plan/items docs/plan/items/feat-a; do
+  fresh_items_repo; name_item feat-a main; on_branch main; prow "$IR/docs/plan/progress.md" "$OKROW"
+  case $t in */feat-a) relink_out "$IR/$t" ;; *) relink "$IR/$t" ;; esac
+  stop progress-check.sh >/dev/null
+  check "ITEM links: with $t linked, progress-check writes no sidecar" test -z "$(find -L "$IR/docs" -name '.progress-seen*')"
+  rm -rf "$IR/docs.real"
 done
 fresh_plan; on_branch main; prow "$PL/progress.md" "$OKROW"; relink "$PL/progress.md"
 for h in $hooks; do
