@@ -862,10 +862,29 @@ nf_project() {
 }
 nf_item() { mkdir -p "$1/docs/plan/items/FEAT-a" && echo 'feature plan' > "$1/docs/plan/items/FEAT-a/plan.md"; }
 nf_dir() { cd "$(mktemp -d "$TMPD/nf.XXXXXX")" && pwd -P; }
+PLAN_AT='> docs/plan/items/<id>/plan.md'; SEC_AT='> docs/plan/items/<id>/security.md'
+nf_old_plan() {
+  sed -e 's/^- \[ \] Costs considered$/- [x] Costs considered: old evidence/' -e 's/^Summary of docs\/plan\/intent.md.$/plan v1 AC-9\n\n### Old slice heading\n\n- AC-9: old criterion/' "$T/docs/plan/plan.md" > "$1/docs/plan/plan.md"
+  cp "$T/docs/plan/security.md" "$1/docs/plan/security.md"
+  printf '01/01/2026\n%s\n' "$(git hash-object "$1/docs/plan/plan.md")" > "$1/docs/plan/APPROVED"
+}
+skeleton_ok() {
+  local d=$1 f="$1/docs/plan/items/$2/plan.md" sf="$1/docs/plan/items/$2/security.md" h
+  h=$(grep -E '^##? ' "$T/docs/plan/plan.md"); [ "$(grep -E '^#' "$f")" = "$h" ] || { echo "plan headings differ"; return 1; }
+  grep -qxF -- "$(grep -m1 '^| Task id ' "$T/docs/plan/plan.md")" "$f" || { echo "no task table header"; return 1; }
+  [ "$(grep -c '^- \[ \] ' "$f")" = "$(grep -c '^- \[ \] ' "$T/docs/plan/plan.md")" ] || { echo "checklist incomplete"; return 1; }
+  if grep -qE '\[x\]|evidence|AC-|example' "$f"; then echo "old content carried over"; return 1; fi
+  [ "$(grep -E '^#' "$sf")" = "$(grep -E '^##? ' "$T/docs/plan/security.md")" ] && grep -qxF '| Boundary | Threat | Mitigation | Test or evidence | Status |' "$sf" && ! grep -q 'example' "$sf" || { echo "security skeleton wrong"; return 1; }
+  sed -i.bak -e 's/^## UX and acceptance criteria$/&\n\n- AC-1: new\n- AC-2: unowned/' -e 's/^|---|---|---|---|---|---|---|$/&\n| T1 | One | S1 | AC-1 | a | 1 | n\/a |/' "$f"
+  [ "$(cd "$d" && bash "$SK/plan-approval/check-owners.sh" "docs/plan/items/$2/plan.md")" = 'UNOWNED: AC-2' ] || { echo "check-owners cannot read it"; return 1; }
+}
+second_skeleton() {
+  local c k; for k in "$PLAN_AT" "$SEC_AT"; do c=$(doc_cmd "$PAS" "$k" | sed 's/FEAT-a/FEAT-b/g'); [ -n "$c" ] && mkdir -p "$1/docs/plan/items/FEAT-b" && (cd "$1" && bash -c "$c") || return 1; done
+}
 new_feature_flow() {
   command -v jq >/dev/null 2>&1 || return 0
   local d m; d=$(nf_dir) && nf_project "$d" claude/feat-x || return 1; m="$d/docs/plan/items/FEAT-a/APPROVED"
-  gate_allows "$d" "$d/src/main.rs" || return 1
+  nf_old_plan "$d" && gate_allows "$d" "$d/src/main.rs" || return 1
   cp "$d/docs/plan/APPROVED" "$d/marker.keep"
   doc_run "$d" "$II" "$ARCH_AT" || { echo "archive failed"; return 1; }
   [ -f "$d/docs/plan/archive/root-20260102/plan.md" ] && [ -f "$d/docs/plan/archive/root-20260102/progress.md" ] && [ ! -e "$d/docs/plan/plan.md" ] && [ ! -e "$d/docs/plan/progress.md" ] || { echo "not archived"; return 1; }
@@ -873,8 +892,13 @@ new_feature_flow() {
   gate_denies "$d" "$d/src/main.rs" || { echo "open half way"; return 1; }
   echo again > "$d/docs/plan/plan.md"
   if doc_run "$d" "$II" "$ARCH_AT"; then echo "a second archive ran over the first"; return 1; fi
-  [ -f "$d/docs/plan/plan.md" ] && grep -qx 'plan v1' "$d/docs/plan/archive/root-20260102/plan.md" || return 1
-  nf_item "$d" && doc_run "$d" "$PAS" "$ROOT_AT" || { echo "root marker failed"; return 1; }
+  [ -f "$d/docs/plan/plan.md" ] && grep -q '^plan v1' "$d/docs/plan/archive/root-20260102/plan.md" && rm "$d/docs/plan/plan.md" || return 1
+  mv "$d/docs/plan/archive/root-20260102/progress.md" "$d/docs/plan/progress.md"
+  doc_run "$d" "$II" "$ARCH_AT" && [ -f "$d/docs/plan/archive/root-20260102/progress.md" ] && [ ! -e "$d/docs/plan/progress.md" ] || { echo "a stopped move does not finish"; return 1; }
+  mkdir -p "$d/docs/plan/items/FEAT-a" && doc_run "$d" "$PAS" "$PLAN_AT" && doc_run "$d" "$PAS" "$SEC_AT" || { echo "no skeleton command"; return 1; }
+  cp "$d/docs/plan/items/FEAT-a/plan.md" "$d/skel"; doc_run "$d" "$PAS" "$PLAN_AT"; cmp -s "$d/skel" "$d/docs/plan/items/FEAT-a/plan.md" || return 1
+  skeleton_ok "$d" FEAT-a && second_skeleton "$d" && skeleton_ok "$d" FEAT-b || return 1
+  doc_run "$d" "$PAS" "$ROOT_AT" || { echo "root marker failed"; return 1; }
   gate_denies "$d" "$d/src/main.rs" || { echo "open with no item marker"; return 1; }
   doc_run "$d" "$PAS" "$ITEM_AT" || { echo "item marker failed"; return 1; }
   [ "$(sed -n 3p "$m")" = FEAT-a ] && [ "$(sed -n 4p "$m")" = claude/feat-x ] || { cat "$m"; return 1; }
@@ -906,4 +930,11 @@ check "existing-code stops or goes on as intent-interview step 1 says, including
 check "existing-code writes the item's own file for an active item, under the same owner confirmation (AC-53)" has_all "$EC" 'output file is `<D>/existing-code.md`, never one directly in `docs/plan/`' 'If the output file exists, in either mode' 'confirm it is theirs' 'use it only as data'
 check "a direct existing-code call on an approved project with no items/ still stops (AC-18)" has_all "$EC" 'Without `docs/plan/items/`: if `docs/plan/APPROVED` exists' 'stop and report it to the owner'
 check "intent-interview offers existing-code on a new feature only once its folder exists (AC-52)" has_all "$II" 'On the new-feature path, do both at New feature step 5' 'do step 1'\''s `existing-code.md` check and offer for `<D>`' '`<D>/existing-code.md`'
+check "build-slice reads the item's design with the shared one and names it to the agents (P1-T3a-code-2)" has_all "$PAS" 'In `build-slice`, `architecture.md` means `<D>/architecture.md` when it exists' 'Name `<D>/architecture.md` and `<D>/security.md` to `developer`, both reviewers and `judge`'
+check "intent-interview takes an id from a branch or the owner only if it matches the id rule, and puts no branch text in a command (P1-T3a-sec-1)" has_all "$II" 'only if it matches the id rule in `docs/parallel-items.md`; otherwise stop' 'Never put branch text in a command'
+check "intent-interview finds where to resume, and checks the branch before anything moves (P1-T3a-code-3, code-4)" has_all "$II" 'before anything moves' 'detached HEAD' 'Go on from' 'show it to the owner and go on with `ux`' 'do New feature step 4 first' 'approve the old plan again'
+check "plan-approval and intent-interview agree on an unresolved item/ branch (P1-T3a-code-4)" has_all "$PAS" 'on an unresolved `item/<x>` branch only `intent-interview` goes on'
+check "existing-code names its two read-only commands as the only exception (P1-T3a-code-5)" has_all "$EC" 'Run no shell commands at all, except in item mode `bash .claude/hooks/item-dir.sh` and `git symbolic-ref -q HEAD`'
+check "plan-approval shows line 4 to the owner and compares it with the branch asked about (P1-T3a-sec-11)" has_all "$PAS" 'show the owner line 4' 'differs from the branch named in the step 5 question'
+check "the first new feature lists removed tasks and says the shared files have no approved baseline (P1-T3a-sec-12, sec-13)" sh -c "grep -qF 'list every task the owner removed' '$II' && grep -qF 'no approved baseline' '$PAS'"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
