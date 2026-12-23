@@ -386,6 +386,12 @@ Card answers. The chosen rows are planned in slice S15.
 | FIX-8-sec-3 | FIX-8 | extract ports_local_only into a shared test helper when S18-T3 needs it (tests/rag_install_test.sh) | security-reviewer | open |
 | FIX-8-sec-4 | FIX-8 | ports_local_only reads text, so ports added by include, extends or an override file would be missed (tests/rag_install_test.sh) | security-reviewer | open |
 | FIX-8-sec-5 | FIX-8 | rag's database password is fixed and the ollama image is not pinned (capabilities/rag/docker-compose.yml) | security-reviewer | open |
+| P1-T3-code-11 | P1-T3 | code-reviewer.md has two overlapping blocker sentences and still says "These three are the only diff-triggered rules"; fold the item paths into the root sentence (.claude/agents/code-reviewer.md:11) | code-reviewer | open |
+| P1-T3-code-12 | P1-T3 | the plan-approval skill treats ux.md as shared while the parallel-items guide does not list it; settle it in the guide (.claude/skills/plan-approval/SKILL.md) | code-reviewer | open |
+| P1-T3-code-13 | P1-T3 | check-owners.sh needs plain AC-<n> ids, so item-qualified ids stay outside the item folder (.claude/skills/bugfix/SKILL.md) | code-reviewer | open |
+| P1-T3-code-14 | P1-T3 | docs/eval-tasks.md and docs/evals.md stay shared, so parallel items can conflict on merge (.claude/skills/eval-set/SKILL.md) | code-reviewer | open |
+| P1-T5-code-7 | P1-T5 | both Stop hooks repeat the missing-helper guard and the legacy defaults; pin them with a test that compares them to the resolver's legacy result (.claude/hooks/progress-check.sh:22, .claude/hooks/review-check.sh:12) | code-reviewer | open |
+| P1-T5-sec-3 | P1-T5 | declare -F item_resolve only proves the function was defined; a helper that defines it and then fails still leaves the gate closed, so this does not fail open (.claude/hooks/plan-gate.sh:118) | security-reviewer | open |
 | S21-T1-sec-1 | S21-T1 | ARMATURE_SKIP_FSM changes how suites are assigned, so it must be the same in every shard job or a suite could land in no shard (.github/workflows/test.yml) | security-reviewer | fixed in S21-T2 |
 | S21-T1-sec-2 | S21-T1 | test that the workflow names exactly shards 1 to n with one n, because run-all.sh cannot see a shard that never started (tests/ci_test.sh) | security-reviewer | fixed in S21-T2 |
 | S21-T1-sec-3 | S21-T1 | parts_shape refuses only a top-level export inside an install part; a helper function defined in part 1 and used in part 2 would not be caught (tests/ci_test.sh) | security-reviewer | open |
