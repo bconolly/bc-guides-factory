@@ -67,7 +67,7 @@ The progress check remembers what it last saw for each item in `docs/plan/.progr
 
 There is no close step yet. Nothing moves a finished feature's design into the shared files or retires its marker. That marker still opens code edits on the branch it names, so do not reuse that branch name.
 
-Once `docs/plan/items/` exists, `bugfix` cannot take a new bug at all: it stops because the bug's folder does not exist, and making the folder by hand does not help.
+Once `docs/plan/items/` exists, `bugfix` cannot start a new bug item yet, so it cannot take a new bug at all: it stops because the bug's folder does not exist, and making the folder by hand does not help.
 
 ## No `docs/plan/items/` folder
 
