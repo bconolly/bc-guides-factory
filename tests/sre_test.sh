@@ -920,6 +920,8 @@ from recs import MARK, NOISE, noise, table, write
 
 WORDS = ["accepted", "declined", "no-eval", "merged"]
 NOW, BROKEN = datetime.datetime(2026, 12, 24, 14, 5, tzinfo=datetime.timezone.utc), []
+EMPTY = {"schema": report.SCHEMA, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None, "gone": [],
+         "outcomes": [], "unread": [], "not_measured": [], "decisions": None, "refused_earlier": False}
 IDS = [report.finding_id("miss-without-eval", n) for n in "abc"] + ["SRE-slo-missed-00000000"]
 PIECES = ["\t", "\n", "\r\n", " ", "24/12/2026", "31/02/2026", "2026-12-24", "\u0662", "SRE-", "-1f0c9a2e", *IDS, *WORDS, *NOISE]
 
@@ -999,7 +1001,7 @@ def no_words_reach_a_report():
             r = rng(case)
             project, out = Path(made) / str(case), Path(made) / ("out%d" % case)
             miss = [["15/12/2026", "T1", "a", "b", "c", "1"], ["16/12/2026", "T2", "a", "b", "d", "1"]]
-            ids = [report.finding_id("miss-without-eval", "%s %s" % (m[0], m[1])) for m in miss]
+            ids = ids_in(miss)
             ids += ["SRE-zzqx-0000000%d" % i for i in range(2)]
             said = [line(r.choice(ids), "24/12/2026", r.choice(WORDS), noise(r), noise(r)) for _ in range(r.randint(1, 6))]
             if case % 3 == 0:
@@ -1015,40 +1017,109 @@ def no_words_reach_a_report():
     assert {None, 0, 1} <= merged, merged
 
 
-def bad_decisions_runs():
-    closed, open_, late = (["%d/12/2026" % day, "T%d" % day, "a", "b", "gate %d" % day, "1"] for day in (14, 15, 16))
+def report_on(made, name, rows, ruled, previous=None):
+    """Reports on a project of these miss rows. `ruled` holds the ids given no-eval, or is BROKEN."""
+    project, out = Path(made) / "p", Path(made) / name
+    text = "c4n\n" if ruled is BROKEN else "".join(line(i, "20/12/2026", "no-eval", "", "yes") + "\n" for i in ruled)
+    write(project, {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, rows), decisions.NAME: text})
+    last = [] if previous is None else ["--previous", str(Path(made) / previous / "report.json")]
+    with contextlib.redirect_stdout(io.StringIO()):
+        sre.main(["report", "--project", str(project), "--out", str(out), *last], now=NOW)
+    return (out / "report.md").read_text()
+
+
+def found_in(rows, rule="miss-without-eval"):
     with tempfile.TemporaryDirectory() as made:
-        project = Path(made) / "p"
+        write(Path(made), {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, rows)})
+        return [f for f in records.reviewer_misses(Path(made)) if f["rule"] == rule]
 
-        def go(name, rows, ruled, previous=None):
-            write(project, {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, rows),
-                            decisions.NAME: "".join(line(i, "20/12/2026", "no-eval", "", "yes") + "\n" for i in ruled) or "\n"})
-            if ruled is BROKEN:
-                write(project, {decisions.NAME: "c4n\n"})
-            out = Path(made) / name
-            last = [] if previous is None else ["--previous", str(Path(made) / previous / "report.json")]
-            with contextlib.redirect_stdout(io.StringIO()):
-                sre.main(["report", "--project", str(project), "--out", str(out), *last], now=NOW)
-            return (out / "report.md").read_text()
 
-        def counts(text, want):
-            assert want in text, (want, text.split("## Findings")[0])
+def ids_in(rows, rule="miss-without-eval"):
+    return [f["id"] for f in found_in(rows, rule)]
 
-        write(project, {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, [closed, open_])})
-        ruled = [records.reviewer_misses(project)[0]["id"]]
-        counts(go("1", [closed, open_], ruled), "New 1, still open 0, not checked 0, gone 0.")
+
+def counts(text, want):
+    assert want in text, (want, text.split("## Findings")[0])
+
+
+def row(text, day=15, task="T1", gate=None, seen=1):
+    return ["%d/12/2026" % day, task, text, "b", "gate " + (gate or text), str(seen)]
+
+
+def bad_decisions_runs():
+    closed, open_, late = row("a", 14, "T14"), row("b", 15, "T15"), row("c", 16, "T16")
+    with tempfile.TemporaryDirectory() as made:
+        ruled = ids_in([closed])
+        counts(report_on(made, "1", [closed, open_], ruled), "New 1, still open 0, not checked 0, gone 0.")
         for name, previous in (("2", "1"), ("3", "2")):
-            text = go(name, [closed, open_, late], BROKEN, previous)
+            text = report_on(made, name, [closed, open_, late], BROKEN, previous)
             counts(text, "New 0, still open 0, not checked 3, gone 0.")
             assert all("| docs/evals.md:%d |" % n in text for n in (4, 5, 6)) and "not read in this run" not in text, text
-        counts(go("4", [closed, open_, late], ruled, "3"), "New 1, still open 1, not checked 0, gone 0.")
-        go("5", [closed, open_, late], BROKEN)
-        counts(go("6", [closed], ruled, "5"), "New 0, still open 0, not checked 0, gone 0.")
+        counts(report_on(made, "4", [closed, open_, late], ruled, "3"), "New 1, still open 1, not checked 0, gone 0.")
+        report_on(made, "5", [closed, open_, late], BROKEN)
+        counts(report_on(made, "6", [closed], ruled, "5"), "New 0, still open 0, not checked 0, gone 0.")
+
+
+def only_misses_are_closed():
+    for rule in report.RULES:
+        one = report.finding(rule, "a", "low", [], "A")
+        assert report.closes({one["id"]: "no-eval"}, one) is (rule in ("miss-without-eval", "repeated-miss")), rule
+        assert not report.closes({one["id"]: "accepted"}, one), rule
+
+
+def repeated_misses_are_ruled_on():
+    rows = [row("a", task="T1", gate="shared", seen=2), row("b", task="T2", gate="shared")]
+    more = [row("a", task="T1", gate="shared", seen=3), rows[1], row("c", task="T3", gate="shared")]
+    ruled = ids_in(rows, "repeated-miss")
+    both = ids_in(rows) + ruled
+    assert len(ruled) == 2
+    with tempfile.TemporaryDirectory() as made:
+        text = report_on(made, "1", rows, both)
+        counts(text, "0 findings. New 0")
+        counts(report_on(made, "2", rows, BROKEN, "1"), "New 0, still open 0, not checked 4, gone 0.")
+        counts(report_on(made, "3", rows, both, "2"), "New 0, still open 0, not checked 0, gone 0.")
+        text = report_on(made, "4", more, both + ids_in(more), "3")
+        counts(text, "New 2, still open 0, not checked 0, gone 0.")
+        assert "was seen 3 times" in text and "3 reviewer misses name" in text
+        assert text.count("| Add an eval task, then record a decision |") == 2, text
+        counts(report_on(made, "5", more, ids_in(more) + ids_in(more, "repeated-miss"), "4"), "0 findings. New 0")
+
+
+def a_decision_stays_on_its_row():
+    a, b, c = row("a"), row("b"), row("c", 16, "T2")
+    one, two, three = ids_in([a, b, c])
+    assert len({one, two, three}) == 3
+    assert ids_in([row("x", 17), a, b, c])[1:] == [one, two, three], "a row inserted above"
+    assert ids_in([b, c]) == [two, three], "the first row deleted"
+    assert ids_in([c, b, a]) == [three, two, one], "rows swapped"
+    assert ids_in([row("a, reworded"), b, c])[0] not in (one, two, three), "the text rewritten"
+    bare = [["", "", text, "b", "g" + text, "1"] for text in "ab"]
+    assert ids_in(bare) == ids_in(bare[::-1])[::-1] and len(set(ids_in(bare))) == 2
+    pair = ids_in([a, a])
+    assert len({one, *pair}) == 3, "a copy added reopens the row, and no ruling covers both"
+    assert ids_in([a, a, a])[:2] != pair and ids_in([a]) == [one]
+    for f in found_in([row("a", seen=2)], "repeated-miss"):
+        digest = f["subject"].split("#")[1].split()[0]
+        assert digest not in report.render(report.compare(None, {**EMPTY, "findings": [f]}))
+
+
+def a_shared_gate_is_bound_to_its_rows():
+    a, b, c = (row(text, gate="shared") for text in "abc")
+    group = ids_in([a, b], "repeated-miss")
+    assert ids_in([b, a], "repeated-miss") == group
+    for other in ([a, c], [a, row("b, reworded", gate="shared")], [row("a", gate="moved"), row("b", gate="moved")]):
+        assert ids_in(other, "repeated-miss") != group, other
 
 
 def decide(folder, *rows):
-    text = "".join(line(report.finding_id("miss-without-eval", key), date, word, "c4n-ref", "c4n words") + "\n"
-                   for key, date, word in rows)
+    """Each key is the start of a miss's subject, or else names no miss."""
+    misses = records.reviewer_misses(Path(folder))
+
+    def named(key):
+        found = [f["id"] for f in misses if f["rule"] == "miss-without-eval" and f["subject"].startswith(key + " #")]
+        return found[0] if found else report.finding_id("miss-without-eval", key)
+
+    text = "".join(line(named(key), date, word, "c4n-ref", "c4n words") + "\n" for key, date, word in rows)
     write(Path(folder), {decisions.NAME: text})
 PY
 decprop() { PYTHONPATH="$LIB:$W" python3 -B -c "from decs import *; $1" "${@:2}"; }
@@ -1057,6 +1128,10 @@ check "property: any text as the decisions file is read or refused" decprop "any
 check "a bad row is refused with a fixed reason" decprop "refused_rows()"
 check "property: no owner's words or reference reach a report" decprop "no_words_reach_a_report()"
 check "good, unreadable, unreadable and good decisions keep every mark right" decprop "bad_decisions_runs()"
+check "a no-eval decision closes a reviewer miss and no other rule" decprop "only_misses_are_closed()"
+check "a repeated miss is closed until its count rises" decprop "repeated_misses_are_ruled_on()"
+check "a decision stays on the row it was made for" decprop "a_decision_stays_on_its_row()"
+check "a shared gate is bound to the rows that share it" decprop "a_shared_gate_is_bound_to_its_rows()"
 
 copy dec; D="${W:?}/dec"; DEC="${D:?}/docs/sre/decisions.tsv"
 first="15/12/2026 T9 T10"; second="16/12/2026 T1"
@@ -1084,13 +1159,13 @@ printf 'c4n\n' > "$DEC"
 lost() {
   from "$1" "$D" 1 "$2"; reads "$1" "reviewer misses" read
   check "  ...saying why" grep -qx "Could not be read: decisions, $3." "$W/$1/report.md"
-  check "  ...marks every miss without eval not checked" grep -q 'New 1, still open 4, not checked 2, gone 0\. Merged not counted' "$W/$1/report.md"
+  check "  ...marks every reviewer miss not checked" grep -q 'New 1, still open 2, not checked 4, gone 0\. Merged not counted' "$W/$1/report.md"
   check "  ...and is INCOMPLETE" grep -q '^# SRE report .*, INCOMPLETE$' "$W/$1/report.md"
   check "  ...with nothing from the file" bash -c "! grep -q c4n '$W/$1/report.md' '$W/$1/report.json'"
 }
 lost d5 "a bad decisions file" "a row does not have five tab-separated columns"
 check "a miss closed last time is not new while decisions cannot be read" exits 1 on "$D" --out "$W/d6" --previous "$W/d1/report.json"
-check "  ...but not checked" grep -q 'New 0, still open 5, not checked 2, gone 0\.' "$W/d6/report.md"
+check "  ...but not checked" grep -q 'New 0, still open 3, not checked 4, gone 0\.' "$W/d6/report.md"
 ln -sf "$W/outside.md" "$DEC"; lost d7 "a linked decisions file" "a symbolic link"
 rm -f "${DEC:?}"; mkfifo "$DEC"; lost d8 "a pipe as the decisions file" "not a regular file"
 rm -f "${DEC:?}"; head -c 6000000 /dev/zero > "$DEC"; lost d9 "a decisions file that is too large" "too large"

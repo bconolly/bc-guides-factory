@@ -13,7 +13,7 @@ MAX_CITED = 500
 MAX_FINDINGS = 10000
 MAX_ID = 40
 ANY_ID = re.compile(r"SRE-[a-z]{1,20}(?:-[a-z]{1,20}){0,5}-[0-9a-f]{8}")
-CLOSABLE = "miss-without-eval"
+CLOSABLE = ("miss-without-eval", "repeated-miss")
 DECISIONS = "decisions"
 _REFUSED_EARLIER = " (one was found but refused: another report version, damaged or altered)"
 _SHORT_ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
@@ -27,7 +27,8 @@ SHARED_GATE = "%d reviewer misses name the same gate"
 _DECIDE = "Add an eval task or record a decision"
 RULES = {
     "miss-without-eval": ("reviewer misses", _DECIDE, "A reviewer miss has no eval task or recorded decision"),
-    "repeated-miss": ("reviewer misses", _DECIDE, "A reviewer miss has happened more than once"),
+    "repeated-miss": ("reviewer misses", "Add an eval task, then record a decision",
+                      "A reviewer miss has happened more than once"),
     "evals-not-run": ("evals", "Run eval-set", "Eval tasks are due to run"),
     "verdict-missing": ("change verdicts", "Record the verdicts in docs/evals.md", "A change has no recorded verdict"),
 }
@@ -36,7 +37,7 @@ MEASURES = (("Monitoring coverage", ("monitoring coverage",)),
             ("Change verdicts", ("change verdicts",)))
 SOURCE_NAMES = tuple(source for _, sources in MEASURES for source in sources)
 _SENTENCES = {rule: tuple(re.escape(text).replace("%d", "[0-9]+") for text in texts) for rule, texts in
-              {CLOSABLE: (RULES[CLOSABLE][2],), "repeated-miss": (SEEN, SHARED_GATE)}.items()}
+              {"miss-without-eval": (RULES["miss-without-eval"][2],), "repeated-miss": (SEEN, SHARED_GATE)}.items()}
 _HIDDEN = re.compile("[\u034f\u2800\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
 
 
@@ -174,7 +175,7 @@ def _unread(report, source):
 
 
 def closes(latest, f):
-    return f["rule"] == CLOSABLE and latest.get(f["id"]) == "no-eval"
+    return f["rule"] in CLOSABLE and latest.get(f["id"]) == "no-eval"
 
 
 def tally(report, latest):
@@ -191,7 +192,7 @@ def compare(old, new):
     """Returns `new` with each finding marked against `old`, which may be None.
 
     A finding whose source this run did not read is kept without its evidence, as those lines may have moved,
-    and without the earlier report's text. A miss the decisions file may have closed is not judged while that
+    and without the earlier report's text. A finding the decisions file may have closed is not judged while that
     file cannot be read. No more is taken from the earlier report than a report can hold.
     """
     now = {f["id"]: f for f in new["findings"]}
@@ -202,7 +203,7 @@ def compare(old, new):
     for i, f in {**before, **now}.items():
         read = _state(new, RULES[f["rule"]][0]) == "read"
         unreported = before[i]["unreported"] if i in before else read
-        if not read or f["rule"] == CLOSABLE and _unread(new, DECISIONS):
+        if not read or f["rule"] in CLOSABLE and _unread(new, DECISIONS):
             kept = dict(f, status="not checked") if read and i in now and _kept_in_full(f) else _carried(f)
             findings.append(dict(kept, unreported=unreported))
         elif i in now:

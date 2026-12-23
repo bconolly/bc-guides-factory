@@ -15,6 +15,7 @@ import stat
 import subprocess
 import tempfile
 import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -179,22 +180,30 @@ def _finding(rule, subject, severity, path, lines, detail=None):
     return report.finding(rule, subject, severity, _cite(path, lines), detail or report.RULES[rule][2])
 
 
+def _digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
 def _bounded(key):
     """Short enough for a report to hold, and still different for different rows."""
-    if len(key) <= MAX_SUBJECT:
-        return key
-    return "%s %s" % (key[:MAX_SUBJECT], hashlib.sha256(key.encode()).hexdigest()[:16])
+    return key if len(key) <= MAX_SUBJECT else "%s %s" % (key[:MAX_SUBJECT], _digest(key))
 
 
 def _miss_keys(rows):
-    """Yields (line, key, ids, cells). The key is made of the date and task ids, so it survives a moved row."""
-    seen = {}
+    """Yields (line, key, ids, cells). A decision names the key, so it is bound to what the row says slipped,
+    and survives a moved row. Identical rows also say how many they are, so a decision on one never passes to
+    another when a copy is added or removed.
+    """
+    keyed = []
     for n, cells in rows:
         ids = [t for t in _TOKEN.findall(cells[1]) if report.is_id(t)][:MAX_IDS]
         date = cells[0] if DATE.fullmatch(cells[0]) else "no date"
         key = _bounded("%s %s" % (date, " ".join(ids) or "no task id"))
-        seen[key] = seen.get(key, 0) + 1
-        yield n, key if seen[key] == 1 else "%s (%d)" % (key, seen[key]), ids, cells
+        keyed.append((n, "%s #%s" % (key, _digest(cells[2])), ids, cells))
+    copies, seen = Counter(key for _, key, _, _ in keyed), Counter()
+    for n, key, ids, cells in keyed:
+        seen[key] += 1
+        yield n, key if copies[key] == 1 else "%s (%d of %d)" % (key, seen[key], copies[key]), ids, cells
 
 
 def _repeated(misses):
@@ -202,14 +211,16 @@ def _repeated(misses):
     for n, key, _, cells in misses:
         if not re.fullmatch(r"[0-9]{1,4}", cells[-1]):
             raise Bad("times seen is not a number")
-        if int(cells[-1]) >= 2:
-            found.append(_finding("repeated-miss", key, "medium", EVALS, [n], report.SEEN % int(cells[-1])))
+        times = int(cells[-1])
+        if times >= 2:
+            found.append(_finding("repeated-miss", "%s seen %d" % (key, times), "medium", EVALS, [n], report.SEEN % times))
         gate = " ".join(cells[-2].casefold().split())
         if gate:
             gates.setdefault(gate, []).append((n, key))
-    for group in gates.values():
+    for gate, group in gates.items():
         if len(group) > 1:
-            found.append(_finding("repeated-miss", "gate of " + group[0][1], "medium", EVALS,
+            shared = _digest("\n".join([gate, *sorted(key for _, key in group)]))
+            found.append(_finding("repeated-miss", "gate of %d rows #%s" % (len(group), shared), "medium", EVALS,
                                   [n for n, _ in group], report.SHARED_GATE % len(group)))
     return found
 
