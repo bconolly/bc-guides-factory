@@ -109,7 +109,7 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 
 ## Safety
 
-A hook holds the plan gate, so approval is more than a request. If your project already had a `.claude/settings.json`, the installer keeps yours and you need to [add the gate by hand](docs/plan-gate.md).
+A hook holds the plan gate, so approval is more than a request. If your project already had a `.claude/settings.json`, the installer keeps yours, so the gate, secret rules and sandbox are not set up. Copy the `hooks`, `permissions` and `sandbox` blocks from `template/.claude/settings.json` by hand (see [docs/plan-gate.md](docs/plan-gate.md)).
 
 - **Before approval**, edits are allowed only under `docs/plan/`.
 - **After approval**, edits are allowed except to `.claude/`, the root `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `docs/plan/learnings.md` and the approval marker. You change `.claude/`, `CLAUDE.md` and `.mcp.json` by hand.
