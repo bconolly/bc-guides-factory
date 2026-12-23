@@ -3,17 +3,24 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+. "$ROOT/tests/_seed.sh" || exit 1
+SEED=20261224; seed_rng "$SEED"; export PROP_SEED="${PROP_SEED:-$SEED}"
+W=$(mktemp -d) && [ -n "$W" ] || exit 1
+trap 'rm -rf "${W:?}"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 CAPDIR="$ROOT/capabilities/sre"
 LIB="$CAPDIR/project/.github/sre"
 
 prop() { PYTHONPATH="$LIB:$W" python3 -B -c "from props import *; $1()"; }
 cat > "$W/props.py" <<'PY'
-import json, random, sys
+import json, os, random, sys
 import report
 
 SEVERITIES = ("high", "medium", "low")
+
+
+def rng(case):
+    return random.Random("%s:%d" % (os.environ["PROP_SEED"], case))
 
 
 def word(r):
@@ -27,29 +34,45 @@ def evidence(r):
 def findings(r):
     made = {}
     for _ in range(r.randint(0, 8)):
-        f = report.finding(r.choice(["miss", "repeated-miss", "x"]), word(r), r.choice(SEVERITIES), evidence(r), word(r))
+        f = report.finding(r.choice(sorted(report.RULES)), word(r), r.choice(SEVERITIES), evidence(r), word(r))
         made[f["id"]] = f
     return list(made.values())
 
 
-def made(r, found=None):
+def off(r, **extra):
+    return [dict(source=s, why=word(r), **{k: word(r) for k in extra}) for s in r.sample(report.SOURCE_NAMES, r.randint(0, 2))]
+
+
+def made(r, found=None, unread=None, not_measured=None):
     return {"schema": 1, "run": "20261224T140500%06dZ" % r.randrange(10**6), "head": r.choice(["unknown", "a" * 40]),
             "compared_with": None, "findings": findings(r) if found is None else found, "gone": [],
-            "unread": [{"source": word(r), "why": word(r)} for _ in range(r.randint(0, 2))],
-            "not_measured": [{"source": word(r), "why": word(r), "how": word(r)} for _ in range(r.randint(0, 2))]}
+            "unread": off(r) if unread is None else unread,
+            "not_measured": off(r, how=1) if not_measured is None else not_measured}
+
+
+def unchecked(one):
+    return {u["source"] for u in one["unread"] + one["not_measured"]}
+
+
+def source_of(f):
+    return report.RULES[f["rule"]][0]
 
 
 def loads_back_equal():
+    statuses = set()
     for seed in range(300):
-        r = random.Random(seed)
-        one = report.compare(made(r) if r.random() < 0.5 else None, made(r))
+        r = rng(seed)
+        now = made(r)
+        one = report.compare(made(r, now["findings"][::2] + findings(r)) if r.random() < 0.5 else None, now)
+        statuses |= {f["status"] for f in one["findings"]}
         assert report.load_report(json.dumps(one)) == one, seed
         assert report.render(one).startswith("# SRE report 24/12/2026 14:05 UTC, "), seed
+    assert statuses == {"new", "still open", "not checked"}
 
 
 def ids_ignore_order():
     for seed in range(300):
-        r = random.Random(seed)
+        r = rng(seed)
         old, new = made(r), made(r)
         shuffled = dict(new, findings=r.sample(new["findings"], len(new["findings"])))
         assert report.render(report.compare(old, new)) == report.render(report.compare(old, shuffled)), seed
@@ -58,12 +81,39 @@ def ids_ignore_order():
 
 
 def self_compare():
+    statuses = set()
     for seed in range(300):
-        r = random.Random(seed)
+        r = rng(seed)
         one = made(r)
-        two = report.compare(one, one)
-        assert two["gone"] == [] and all(f["status"] == "still open" for f in two["findings"]), seed
-        assert two["compared_with"] == one["run"], seed
+        for _ in range(2):
+            two = report.compare(one, one)
+            assert two["gone"] == [] and two["compared_with"] == one["run"], seed
+            for f in two["findings"]:
+                assert f["status"] == ("not checked" if source_of(f) in unchecked(one) else "still open"), seed
+                statuses.add(f["status"])
+            one = two
+    assert statuses == {"still open", "not checked"}
+
+
+def unchecked_is_never_gone():
+    carried = 0
+    for seed in range(300):
+        r = rng(seed)
+        last = report.compare(None, made(r, unread=[], not_measured=[]))
+        for _ in range(4):
+            now = report.compare(last, made(r))
+            listed = {f["id"]: f for f in now["findings"]}
+            gone = {g["id"] for g in now["gone"]}
+            for f in last["findings"]:
+                if source_of(f) in unchecked(now):
+                    assert f["id"] not in gone and listed[f["id"]]["status"] == "not checked", seed
+                    assert listed[f["id"]]["evidence"] == [], seed
+                    carried += 1
+                else:
+                    assert (f["id"] in gone) != (f["id"] in listed), seed
+            assert report.load_report(json.dumps(now)) == now, seed
+            last = now
+    assert carried
 
 
 def junk(r, depth=0):
@@ -75,7 +125,7 @@ def junk(r, depth=0):
     if pick == 2:
         return r.choice([0, 1, -1, 10**30, 1.5, float("nan")])
     if pick in (3, 4, 5):
-        return r.choice(["", "x", "\ud800", "a\nb", "medium", "new", "unknown", "20261224T140500000000Z", word(r)])
+        return r.choice(["", "x", "\ud800", "a\nb", "medium", "new", "not checked", "evals", "unknown", "20261224T140500000000Z", word(r)])
     if pick == 6:
         return [junk(r, depth + 1) for _ in range(r.randint(0, 3))]
     keys = ["schema", "run", "head", "compared_with", "findings", "gone", "unread", "not_measured", "id", "rule",
@@ -93,7 +143,7 @@ def nodes(value):
 def any_json():
     outcomes = set()
     for seed in range(3000):
-        r = random.Random(seed)
+        r = rng(seed)
         if seed % 3 == 0:
             text = json.dumps(junk(r))
         else:
@@ -119,24 +169,66 @@ def any_json():
         raise AssertionError("loaded")
 
 
+def run(found, unread=(), not_measured=()):
+    return made(random.Random(1), found, [{"source": n, "why": "w"} for n in unread],
+                [{"source": n, "why": "w", "how": "h"} for n in not_measured])
+
+
 def compare_statuses():
-    a = report.finding("miss", "a", "medium", [], "A")
-    b = report.finding("miss", "b", "low", [], "B")
-    c = report.finding("miss", "c", "high", [{"path": "docs/x|y.md", "line": 3}], "C")
-    r = random.Random(1)
-    two = report.compare(made(r, [a, b]), made(r, [b, c]))
+    a = report.finding("miss-without-eval", "a", "medium", [], "A")
+    b = report.finding("miss-without-eval", "b", "low", [], "B")
+    c = report.finding("miss-without-eval", "c", "high", [{"path": "docs/x|y.md", "line": 3}], "C")
+    two = report.compare(run([a, b]), run([b, c]))
     assert {f["id"]: f["status"] for f in two["findings"]} == {b["id"]: "still open", c["id"]: "new"}
     assert two["gone"] == [{"id": a["id"], "severity": "medium"}]
     text = report.render(two)
-    assert "New 1, still open 1, gone 1." in text and "docs/x\\|y.md:3" in text
+    assert "New 1, still open 1, not checked 0, gone 1." in text and "docs/x\\|y.md:3" in text
     assert "| %s | medium | gone |" % a["id"] in text and text.index(c["id"]) < text.index(b["id"])
-    assert a["id"].startswith("SRE-miss-") and len(a["id"]) == len("SRE-miss-") + 8
+    assert a["id"].startswith("SRE-miss-without-eval-") and len(a["id"]) == len("SRE-miss-without-eval-") + 8
+
+
+def carried_over_unread_runs():
+    one = report.finding("miss-without-eval", "a", "medium", [{"path": "docs/evals.md", "line": 9}], "A")
+    for how in ("unread", "not_measured"):
+        last = report.compare(None, run([one]))
+        for _ in range(3):
+            last = report.compare(last, run([], **{how: ["reviewer misses"]}))
+            assert [(f["id"], f["status"], f["evidence"]) for f in last["findings"]] == [(one["id"], "not checked", [])]
+            text = report.render(last)
+            assert last["gone"] == [] and "New 0, still open 0, not checked 1, gone 0." in text
+            assert "| medium | not checked | A | not read in this run |" in text and "docs/evals.md:9" not in text
+        still = report.compare(last, run([one]))
+        assert [(f["status"], f["evidence"]) for f in still["findings"]] == [("still open", one["evidence"])]
+        fixed = report.compare(last, run([]))
+        assert fixed["findings"] == [] and [g["id"] for g in fixed["gone"]] == [one["id"]]
+
+
+def known_names_only():
+    assert {source for source, _ in report.RULES.values()} <= set(report.SOURCE_NAMES)
+    good = report.compare(None, run([report.finding("evals-not-run", "a", "low", [], "A")]))
+    word_id = report.finding_id("made-up-words", "a")
+    for bad in (dict(good, findings=[dict(good["findings"][0], rule="made-up-words", id=word_id)]),
+                dict(good, gone=[{"id": word_id, "severity": "low"}])):
+        try:
+            report.load_report(json.dumps(bad))
+        except ValueError:
+            continue
+        raise AssertionError("loaded")
+    report.RULES["evals-not-run"] = ("no such source", "")
+    try:
+        report.compare(good, good)
+    except ValueError:
+        return
+    raise AssertionError("an unknown source counted as read")
 PY
 check "property: a report loads back equal" prop loads_back_equal
 check "property: finding ids do not depend on order" prop ids_ignore_order
 check "property: any JSON given as the last report loads or is refused" prop any_json
 check "property: a report compared with itself has nothing new or gone" prop self_compare
+check "property: a finding of an unread or not measured source is never gone" prop unchecked_is_never_gone
 check "compare marks new, still open and gone" prop compare_statuses
+check "a finding stays not checked until its source is read again" prop carried_over_unread_runs
+check "rules and sources are closed sets" prop known_names_only
 
 CAP="$ROOT/capabilities/cap.sh"
 P="$W/proj"; mkdir -p "$P"; git -C "$P" init -q
@@ -186,12 +278,12 @@ rm -rf "${SLUG:?}/29990101T000000000000Z" "${SLUG:?}/20000101T000000000000Z" "${
 cat > "$W/previous.py" <<'PY'
 import json, sys, report
 one = json.load(open(sys.argv[1]))
-one["findings"] = [report.finding("miss-without-eval", "x", "medium", [], "A miss")]
+one["findings"] = [report.finding("miss-without-eval", "x", "medium", [{"path": "docs/evals.md", "line": 9}], "A miss")]
 json.dump(one, open(sys.argv[2], "w"))
 PY
 PYTHONPATH="$LIB" python3 -B "$W/previous.py" "$W/o1/report.json" "$W/prev.json"
 check "--previous is compared with" exits 0 sre --previous "$W/prev.json" --out "$W/o4"
-check "  ...and its missing finding is gone" grep -q 'New 0, still open 0, gone 1\.' "$W/o4/report.md"
+check "  ...and a finding of a source that is not measured is not checked" grep -q 'New 0, still open 0, not checked 1, gone 0\.' "$W/o4/report.md"
 
 refused() {
   local label=$1 before; shift
@@ -229,7 +321,7 @@ done
 cat > "$W/inside.py" <<'PY'
 import datetime, sys
 import report, sre
-project, out, mode = sys.argv[1:]
+project, out, mode, *rest = sys.argv[1:]
 NOW = datetime.datetime(2026, 12, 24, 14, 5, tzinfo=datetime.timezone.utc)
 
 
@@ -237,11 +329,20 @@ def boom(*_):
     raise (KeyboardInterrupt if mode == "stopped" else OSError)("x")
 
 
+MISS = report.finding("miss-without-eval", "x", "medium", [{"path": "docs/evals.md", "line": 9}], "A miss")
+
+
+def reading(source, read):
+    sre.SOURCES = tuple((n, w, h, read if n == source else was) for n, w, h, was in sre.SOURCES)
+
+
 if mode == "broken-source":
-    sre.SOURCES = (("evals", "w", "h", boom),) + sre.SOURCES[1:]
+    reading("evals", boom)
+elif mode in ("found", "fixed", "unreadable"):
+    reading("reviewer misses", {"found": lambda _: [MISS], "fixed": lambda _: [], "unreadable": boom}[mode])
 else:
     report.render = boom
-sys.exit(sre.main(["report", "--project", project, "--out", out], now=NOW))
+sys.exit(sre.main(["report", "--project", project, "--out", out, *rest], now=NOW))
 PY
 inside() { PYTHONPATH="$LIB" python3 -B "$W/inside.py" "$P" "$@"; }
 check "a source that is present but cannot be read exits 1" exits 1 inside "$W/o6" broken-source
@@ -251,6 +352,29 @@ refused "a write that fails" inside "$W/o7" broken
 check "an interrupted run fails" bash -c "! PYTHONPATH='$LIB' python3 -B '$W/inside.py' '$P' '$W/o8' stopped >/dev/null 2>&1"
 check "  ...and writes no report folder" [ ! -e "$W/o8" ]
 check "  ...or temporary folder" no_tmp
+
+step() {
+  local n=$1 mode=$2 code=$3 counts=$4 previous=()
+  [ "$n" -gt 1 ] && previous=(--previous "${W:?}/s$((n-1))/report.json")
+  check "run $n, reviewer misses $mode: exit $code" exits "$code" inside "${W:?}/s$n" "$mode" "${previous[@]}"
+  check "  ...counts $counts" grep -qF "$counts" "$W/s$n/report.md"
+}
+step 1 found 0 'New 1, still open 0, not checked 0, gone 0.'
+step 2 unreadable 1 'New 0, still open 0, not checked 1, gone 0.'
+step 3 unreadable 1 'New 0, still open 0, not checked 1, gone 0.'
+step 4 found 0 'New 0, still open 1, not checked 0, gone 0.'
+step 5 fixed 0 'New 0, still open 0, not checked 0, gone 1.'
+
+full() { "$@" >/dev/full; }
+quiet() { ! grep -q 'Traceback\|refused' "$W/err"; }
+check "a written report exits 0 when its path cannot be printed" exits 0 full sre --out "${W:?}/f1"
+check "  ...without a traceback or a refusal" quiet
+check "  ...and the report is there" [ -f "$W/f1/report.md" ]
+check "  ...and exits 1 when a source could not be read" exits 1 full inside "${W:?}/f2" broken-source
+check "  ...without a traceback or a refusal" quiet
+check "a path the output cannot encode still exits 0" exits 0 env PYTHONIOENCODING=ascii python3 -B "$LIB/sre.py" report --project "$P" --out "${W:?}/é"
+check "  ...without a traceback or a refusal" quiet
+check "  ...and prints the path escaped" grep -qF 'report written to' "$W/out"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

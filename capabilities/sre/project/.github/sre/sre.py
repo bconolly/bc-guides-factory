@@ -25,8 +25,7 @@ def _absent(_project):
 
 
 SOURCES = tuple((name, "its records are not read in this version", "arrives in a later version", _absent)
-                for name in ("evals", "reviewer misses", "review outcomes", "change verdicts",
-                             "monitoring coverage", "rag"))
+                for name in report.SOURCE_NAMES)
 
 
 class Refused(Exception):
@@ -59,7 +58,7 @@ def head_of(project):
     return out if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", out) else "unknown"
 
 
-def load_file(path):
+def read_capped(path):
     """A link is not followed, and a pipe or device cannot make the run wait."""
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
@@ -67,7 +66,11 @@ def load_file(path):
         data = stream.read(MAX_REPORT_BYTES + 1)
     if len(data) > MAX_REPORT_BYTES:
         raise Refused("%s is too large" % path)
-    return report.load_report(data.decode("utf-8"))
+    return data
+
+
+def load_file(path):
+    return report.load_report(read_capped(path).decode("utf-8"))
 
 
 def runs_folder(project):
@@ -129,8 +132,19 @@ def run_report(args, now):
         "schema": report.SCHEMA, "run": run, "head": head_of(project), "compared_with": None,
         "findings": findings, "gone": [], "unread": unread, "not_measured": not_measured})
     write(out, result)
-    print("report written to %s" % (out / "report.md"))
-    return 1 if unread else 0
+    return out / "report.md", 1 if unread else 0
+
+
+def announce(written):
+    """The report is already written, so a failing output must not change the exit code."""
+    if sys.stdout is None:
+        return
+    encoding = sys.stdout.encoding or "utf-8"
+    line = "report written to %s" % written
+    try:
+        print(line.encode(encoding, "backslashreplace").decode(encoding), flush=True)
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
 def parse(argv):
@@ -145,10 +159,12 @@ def parse(argv):
 def main(argv, now=None):
     args = parse(argv)
     try:
-        return run_report(args, now or datetime.now(timezone.utc))
+        written, code = run_report(args, now or datetime.now(timezone.utc))
     except (Refused, OSError, ValueError, RuntimeError) as error:
         print("sre: refused: %s" % error, file=sys.stderr)
         return 2
+    announce(written)
+    return code
 
 
 if __name__ == "__main__":

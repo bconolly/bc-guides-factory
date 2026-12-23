@@ -8,15 +8,17 @@ SCHEMA = 1
 SEVERITIES = ("high", "medium", "low")
 RUN_FORMAT = "%Y%m%dT%H%M%S%fZ"
 RUN_PATTERN = re.compile(r"\d{8}T\d{12}Z")
-NEXT_STEPS = {
-    "miss-without-eval": "Add an eval task or record a decision",
-    "repeated-miss": "Add an eval task or record a decision",
-    "evals-not-run": "Run eval-set",
-    "verdict-missing": "Record the verdicts in docs/evals.md",
+_DECIDE = "Add an eval task or record a decision"
+RULES = {
+    "miss-without-eval": ("reviewer misses", _DECIDE),
+    "repeated-miss": ("reviewer misses", _DECIDE),
+    "evals-not-run": ("evals", "Run eval-set"),
+    "verdict-missing": ("change verdicts", "Record the verdicts in docs/evals.md"),
 }
 MEASURES = (("Monitoring coverage", ("monitoring coverage",)),
             ("Harness", ("evals", "reviewer misses", "review outcomes", "rag")),
             ("Change verdicts", ("change verdicts",)))
+SOURCE_NAMES = tuple(source for _, sources in MEASURES for source in sources)
 
 
 def finding_id(rule, subject):
@@ -75,9 +77,9 @@ def _record(**fields):
 
 
 _EVIDENCE = _record(path=_text, line=lambda v: _require(type(v) is int and v >= 1))
-_ID = _matches(r"SRE-[a-z0-9-]+-[0-9a-f]{8}")
-_FINDING = _record(id=_ID, rule=_matches(r"[a-z0-9-]+"), subject=_text, severity=_one_of(*SEVERITIES),
-                   evidence=_list_of(_EVIDENCE), detail=_text, status=_one_of(None, "new", "still open"))
+_ID = _matches(r"SRE-(?:%s)-[0-9a-f]{8}" % "|".join(RULES))
+_FINDING = _record(id=_ID, rule=_one_of(*RULES), subject=_text, severity=_one_of(*SEVERITIES),
+                   evidence=_list_of(_EVIDENCE), detail=_text, status=_one_of(None, "new", "still open", "not checked"))
 _REPORT = _record(
     schema=_one_of(SCHEMA), run=_run_id, head=_matches(r"unknown|[0-9a-f]{40}|[0-9a-f]{64}"),
     compared_with=_optional(_run_id), findings=_list_of(_FINDING), gone=_list_of(_record(id=_ID, severity=_one_of(*SEVERITIES))),
@@ -101,12 +103,29 @@ def _order(entry):
     return SEVERITIES.index(entry["severity"]), entry["id"]
 
 
+def _state(report, source):
+    if source not in SOURCE_NAMES:
+        raise ValueError("unknown source")
+    if any(u["source"] == source for u in report["unread"]):
+        return "could not be read"
+    return "not measured" if any(n["source"] == source for n in report["not_measured"]) else "read"
+
+
 def compare(old, new):
-    """Returns `new` with each finding marked against `old`, which may be None."""
+    """Returns `new` with each finding marked against `old`, which may be None.
+
+    A finding whose source this run did not read is kept without its evidence, as those lines may have moved.
+    """
     before = {f["id"]: f for f in old["findings"]} if old else {}
-    now = {f["id"] for f in new["findings"]}
-    findings = [dict(f, status="still open" if f["id"] in before else "new") for f in new["findings"]]
-    gone = [{"id": i, "severity": f["severity"]} for i, f in before.items() if i not in now]
+    now = {f["id"]: f for f in new["findings"]}
+    findings, gone = [], []
+    for i, f in {**before, **now}.items():
+        if _state(new, RULES[f["rule"]][0]) != "read":
+            findings.append(dict(f, status="not checked", evidence=[]))
+        elif i in now:
+            findings.append(dict(f, status="still open" if i in before else "new"))
+        else:
+            gone.append({"id": i, "severity": f["severity"]})
     return dict(new, compared_with=old["run"] if old else None,
                 findings=sorted(findings, key=_order), gone=sorted(gone, key=_order))
 
@@ -118,9 +137,9 @@ def _row(*cells):
 def _summary(report):
     found = report["findings"]
     counts = ["%d %s" % (n, s) for s in SEVERITIES if (n := sum(f["severity"] == s for f in found))]
-    new = sum(f["status"] == "new" for f in found)
-    return ["%d findings%s. New %d, still open %d, gone %d."
-            % (len(found), ": " + ", ".join(counts) if counts else "", new, len(found) - new, len(report["gone"]))]
+    marks = tuple(sum(f["status"] == s for f in found) for s in ("new", "still open", "not checked"))
+    return ["%d findings%s. New %d, still open %d, not checked %d, gone %d."
+            % (len(found), ": " + ", ".join(counts) if counts else "", *marks, len(report["gone"]))]
 
 
 def _findings(report):
@@ -129,15 +148,11 @@ def _findings(report):
     rows = [_row("Id", "Severity", "Status", "What", "Evidence", "Next step"), "|---|---|---|---|---|---|"]
     for f in report["findings"]:
         where = ", ".join("%s:%d" % (e["path"], e["line"]) for e in f["evidence"])
-        rows.append(_row(f["id"], f["severity"], f["status"], f["detail"], where, NEXT_STEPS.get(f["rule"], "")))
+        if f["status"] == "not checked":
+            where = "not read in this run"
+        rows.append(_row(f["id"], f["severity"], f["status"], f["detail"], where, RULES[f["rule"]][1]))
     rows += [_row(g["id"], g["severity"], "gone", "No longer found", "", "") for g in report["gone"]]
     return rows
-
-
-def _state(report, source):
-    if any(u["source"] == source for u in report["unread"]):
-        return "could not be read"
-    return "not measured" if any(n["source"] == source for n in report["not_measured"]) else "read"
 
 
 def _not_measured(report):
