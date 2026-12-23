@@ -280,9 +280,32 @@ def cited_lines_are_joined():
 
 
 def hidden_text_is_refused():
-    for hidden in ("\ufe0f", "\U000e0100", "\u034f", "\u180b", "\u3164"):
+    for hidden in ("\ufe0f", "\U000e0100", "\u034f", "\u180b", "\u3164", "\u2800"):
         bad = run([report.finding("miss-without-eval", "a", "low", [], "A" + hidden)])
         assert refused(json.dumps(bad)), ascii(hidden)
+
+
+def digits_are_ascii():
+    good = run([])
+    assert not refused(json.dumps(good))
+    for bad in ({"run": "\u0662" + good["run"][1:]}, {"compared_with": good["run"].replace("5", "\uff15")}):
+        assert refused(json.dumps(dict(good, **bad))), ascii(bad)
+
+
+def an_earlier_report_is_bounded():
+    limit = 10000
+    many = [report.finding("miss-without-eval", str(n), "low", [], "A") for n in range(limit + 1)]
+    gone = [{"id": f["id"], "severity": "low"} for f in many]
+    assert refused(json.dumps(report.compare(None, run(many))))
+    assert refused(json.dumps(dict(run([]), gone=gone)))
+    full = report.compare(None, run(many[:limit]))
+    assert not refused(json.dumps(full))
+    fresh = report.finding("evals-not-run", "a", "low", [], "A")
+    for new in (run([fresh], unread=["reviewer misses"]), run([fresh])):
+        two = report.compare(full, new)
+        assert not refused(json.dumps(two))
+        assert fresh["id"] in {f["id"] for f in two["findings"]}
+        assert len(json.dumps(two, indent=2, sort_keys=True)) < 5 * 1024 * 1024
 
 
 def known_names_only():
@@ -310,6 +333,8 @@ check "rules and sources are closed sets" prop known_names_only
 check "a not checked finding holds closed values only" prop not_checked_is_closed
 check "property: report.md names each path once and joins the lines it cites" prop cited_lines_are_joined
 check "text with hidden characters is refused" prop hidden_text_is_refused
+check "a run id holds ASCII digits only" prop digits_are_ascii
+check "an earlier report has a limit, and a full one never stops the next run" prop an_earlier_report_is_bounded
 check "review outcomes are checked, and never carried from an earlier report" prop outcomes_are_checked
 
 CAP="$ROOT/capabilities/cap.sh"

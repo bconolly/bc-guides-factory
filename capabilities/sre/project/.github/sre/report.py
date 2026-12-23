@@ -8,8 +8,9 @@ from datetime import datetime
 SCHEMA = 1
 SEVERITIES = ("high", "medium", "low")
 RUN_FORMAT = "%Y%m%dT%H%M%S%fZ"
-RUN_PATTERN = re.compile(r"\d{8}T\d{12}Z")
+RUN_PATTERN = re.compile(r"[0-9]{8}T[0-9]{12}Z")
 MAX_CITED = 500
+MAX_FINDINGS = 10000
 MAX_ID = 40
 _SHORT_ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
 OUTCOMES = "review outcomes"
@@ -28,7 +29,7 @@ MEASURES = (("Monitoring coverage", ("monitoring coverage",)),
             ("Harness", ("evals", "reviewer misses", OUTCOMES, "rag")),
             ("Change verdicts", ("change verdicts",)))
 SOURCE_NAMES = tuple(source for _, sources in MEASURES for source in sources)
-_HIDDEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
+_HIDDEN = re.compile("[\u034f\u2800\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
 
 
 def is_id(word):
@@ -80,9 +81,9 @@ def _optional(check):
     return lambda value: value is None or check(value)
 
 
-def _list_of(check):
+def _list_of(check, most=None):
     def checks(value):
-        _require(isinstance(value, list))
+        _require(isinstance(value, list) and (most is None or len(value) <= most))
         for item in value:
             check(item)
     return checks
@@ -112,7 +113,8 @@ _FINDING = _record(id=_ID, rule=_one_of(*RULES), subject=_text, severity=_one_of
 _OUTCOME = _record(slice=_slice, evidence=_list_of(_EVIDENCE), **{name: _count for name in COUNTS})
 _REPORT = _record(
     schema=_one_of(SCHEMA), run=_run_id, head=_matches(r"unknown|[0-9a-f]{40}|[0-9a-f]{64}"),
-    compared_with=_optional(_run_id), findings=_list_of(_FINDING), gone=_list_of(_record(id=_ID, severity=_one_of(*SEVERITIES))),
+    compared_with=_optional(_run_id), findings=_list_of(_FINDING, MAX_FINDINGS),
+    gone=_list_of(_record(id=_ID, severity=_one_of(*SEVERITIES)), MAX_FINDINGS),
     outcomes=_list_of(_OUTCOME), unread=_list_of(_record(source=_text, why=_text)), not_measured=_list_of(_record(source=_text, why=_text, how=_text)))
 
 
@@ -149,10 +151,12 @@ def compare(old, new):
     """Returns `new` with each finding marked against `old`, which may be None.
 
     A finding whose source this run did not read is kept without its evidence, as those lines may have moved,
-    and without the earlier report's text.
+    and without the earlier report's text. No more is taken from the earlier report than a report can hold.
     """
-    before = {f["id"]: f for f in old["findings"]} if old else {}
     now = {f["id"]: f for f in new["findings"]}
+    before = {f["id"]: f for f in old["findings"]} if old else {}
+    for i in [i for i in before if i not in now][max(MAX_FINDINGS - len(now), 0):]:
+        del before[i]
     findings, gone = [], []
     for i, f in {**before, **now}.items():
         if _state(new, RULES[f["rule"]][0]) != "read":
