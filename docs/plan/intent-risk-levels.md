@@ -1,6 +1,8 @@
 # Intent: risk levels
 
-Match the amount of review to the risk of a change. The owner confirmed this on 23/12/2026. It is not in the approved plan yet.
+Match the amount of review to the risk of a change. The owner confirmed this on 23/12/2026. It is not in the approved plan.
+
+Parked by the owner on 23/12/2026. The design found that too few Armature changes would qualify to repay the cost (`docs/plan/architecture-risk-levels.md`, "Does it pay?"). Look at it again when an ordinary product project uses Armature, and count that project's own changes first.
 
 It follows the article "The path to an AI-native SDLC: where and how to start" (Anthropic, 17/12/2026, https://claude.com/resources/articles/the-path-to-an-ai-native-sdlc-where-and-how-to-start), which suggests sorting changes by risk and lightening review only as a team's own results support it.
 

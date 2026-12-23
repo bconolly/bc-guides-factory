@@ -1,6 +1,6 @@
 # Architecture: risk levels (parked)
 
-Written on 23/12/2026 from `docs/plan/intent-risk-levels.md` (owner-confirmed 23/12/2026). Parked: nothing here changes the live plan. Building starts only after the owner approves a plan that includes it. `docs/plan/learnings.md` holds no lines. Line numbers refer to files as read on 23/12/2026.
+Written on 23/12/2026 from `docs/plan/intent-risk-levels.md` (owner-confirmed 23/12/2026). Parked by the owner on 23/12/2026, with the open questions unanswered: nothing here changes the live plan. Building starts only after the owner approves a plan that includes it. `docs/plan/learnings.md` holds no lines. Line numbers refer to files as read on 23/12/2026.
 
 UX: none needed. The owner sees one line per change, one report and one decision card, all described below.
 
