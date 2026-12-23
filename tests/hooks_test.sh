@@ -735,9 +735,9 @@ fresh_items_repo; approve_item feat-a; on_branch item/feat-a
 check "ITEM hostile id: control, the valid id is allowed after the loop" allowed "$IR" "$SRC"
 fresh_items_repo; approve_item feat-a; printf '20/12/2026\n%s\n%s\n' "$(shared_hash "$IR")" '..' > "$IR/docs/plan/APPROVED"; on_branch 'item/..'
 check "ITEM hostile id [..]: a root marker carrying the id on line 3 is denied" denied "$IR" "$SRC"
-fresh_items_repo; approve_item feat-a 'a/../feat-a'; on_branch 'item/a/../feat-a'
+fresh_items_repo; mkdir -p "$IR/docs/plan/items/a"; approve_item feat-a 'a/../feat-a'; on_branch 'item/a/../feat-a'
 check "ITEM hostile id [a/../feat-a]: a fresh marker that carries that id is denied" denied "$IR" "$SRC"
-fresh_items_repo; approve_item feat-a '.'; on_branch 'item/.'
+fresh_items_repo; approve_item feat-a '.'; approve_item . .; on_branch 'item/.'
 check "ITEM hostile id [.]: a fresh marker that carries that id is denied" denied "$IR" "$SRC"
 
 fresh_items_repo; approve_item feat-a; approve_item bug-7; on_branch item/feat-a
@@ -983,6 +983,181 @@ for i in $(seq "$prop2_cases"); do
 done
 echo "ITEM resolver property: $prop2_cases cases, $prop2_bad wrong ${prop2_first}"
 check "ITEM resolver property: item-dir.sh resolves item/<id> exactly when the id matches the rule and its folder exists ($prop2_cases cases)" test "$prop2_bad" -eq 0
+
+check "ITEM fail closed: control, the restricted PATH reaches the child process" with_path "$NOGIT" bash -c '! command -v git >/dev/null'
+
+FAKE=$(mktemp -d); REALGIT=$(command -v git)
+printf '#!/bin/sh\ncase "$*" in *symbolic-ref*) printf "%%s\\n" "$FAKE_REF" ;; *) exec %s "$@" ;; esac\n' "$REALGIT" > "$FAKE/git"; chmod +x "$FAKE/git"
+as_branch() { local -x FAKE_REF="refs/heads/$1" PATH="$FAKE:$PATH"; shift; "$@"; }
+fresh_items_repo; approve_item feat-a
+check "ITEM fake git: control, a name from the fake git reaches the gate" as_branch item/feat-a allowed "$IR" "$SRC"
+mkdir -p "$IR/docs/plan/items/a"; approve_item . .; approve_item .. ..; approve_item feat-a 'a/../feat-a'
+for br in item/. item/.. item/a/../feat-a; do
+  check "ITEM fake git: the resolver itself refuses $br" as_branch "$br" denied "$IR" "$SRC"
+done
+
+name_item() { approve_item "$1"; printf '%s\n' "$2" >> "$IR/docs/plan/items/$1/APPROVED" 2>/dev/null; }
+idrun() { out=$(CLAUDE_PROJECT_DIR="$IR" bash "$H/item-dir.sh" 2>/dev/null); echo "$out|$?"; }
+resolves() { [ "$(idrun)" = "$1" ]; }
+named_is() { fresh_items_repo; name_item feat-a "$1"; name_item bug-7 other; on_branch "$2"; }
+named_is claude/work-1 claude/work-1
+check "ITEM named: a branch named on one marker's line 4 allows a code edit" allowed "$IR" "$SRC"
+check "ITEM named: item-dir.sh prints the named item" resolves 'item feat-a|0'
+name_item bug-7 claude/work-1
+check "ITEM named: two markers naming the branch deny" denied "$IR" "$SRC"
+check "ITEM named: two markers naming the branch resolve nothing" resolves '|1'
+named_is claude/work-1 main
+check "ITEM named: no marker naming the branch denies" denied "$IR" "$SRC"
+named_is claude/work-1 claude/work
+check "ITEM named: a branch that is a prefix of line 4 denies" denied "$IR" "$SRC"
+named_is 'claude/*' claude/work-1
+check "ITEM named: line 4 is never a pattern" denied "$IR" "$SRC"
+named_is 'work' work; detach_head
+check "ITEM named: a detached HEAD denies" denied "$IR" "$SRC"
+named_is '' main; detach_head
+check "ITEM named: an empty line 4 does not match a detached HEAD" resolves '|1'
+named_is "main$(printf '\r')" main
+check "ITEM named: a CRLF line end on line 4 matches" allowed "$IR" "$SRC"
+for l4 in 'main ' ' main' "main$(printf '\t')" "main$(printf '\r\r')"; do
+  named_is "$l4" main
+  check "ITEM named: line 4 [$(printf '%s' "$l4" | od -An -c | tr -s ' ')] does not match main" denied "$IR" "$SRC"
+done
+for br in 'é' 'a..b' "a$(printf '\001')b" 'a b'; do
+  named_is "$br" main
+  check "ITEM named: hostile name [$(printf '%s' "$br" | od -An -c | tr -s ' ')] on the branch and line 4 is refused" as_branch "$br" denied "$IR" "$SRC"
+done
+for br in item/x item/a/b item/; do
+  named_is "$br" main
+  check "ITEM named: $br never picks another item that names it" as_branch "$br" denied "$IR" "$SRC"
+done
+named_is item/bug-7 item/bug-7
+check "ITEM named: item/<id> wins over another item that names it" resolves 'item bug-7|0'
+named_is main main; git -C "$IR" update-ref refs/tags/main "$BASE0"
+check "ITEM named: a tag with the branch's name does not hide the branch" allowed "$IR" "$SRC"
+git -C "$IR" update-ref -d refs/tags/main
+named_is main main; item_marker "$(git hash-object -- "$IR/docs/plan/items/feat-a/plan.md")" bug-7 > "$IR/docs/plan/items/feat-a/APPROVED"; echo main >> "$IR/docs/plan/items/feat-a/APPROVED"
+check "ITEM named: a marker with another item's id on line 3 is denied" denied "$IR" "$SRC"
+named_is main main; echo edit >> "$IR/docs/plan/items/feat-a/plan.md"
+check "ITEM named: a changed item plan is denied" denied "$IR" "$SRC"
+named_is main main; echo edit >> "$IR/docs/plan/security.md"
+check "ITEM named: a changed shared file is denied" denied "$IR" "$SRC"
+named_is main main; relink "$IR/docs/plan/items/feat-a/APPROVED"
+check "ITEM named: a linked marker is not a match" resolves '|1'
+relink_out() { mv "$1" "$IR/docs/out-${1##*/}" && ln -s "$IR/docs/out-${1##*/}" "$1"; }
+named_is main main; relink_out "$IR/docs/plan/items/feat-a"
+check "ITEM named: a linked item folder is not a match" resolves '|1'
+fresh_items_repo; name_item .hid main; on_branch main
+check "ITEM named: a dot folder is an item as it is for item/<id>" resolves 'item .hid|0'
+name_item feat-a main
+check "ITEM named: a dot folder counts towards two matches" resolves '|1'
+fresh_items_repo; name_item 'a b' main; on_branch main
+check "ITEM named: a folder outside the id rule is never picked" resolves '|1'
+named_is main main; prow "$IR/docs/plan/items/feat-a/progress.md" "$BUILT"; prow "$IR/docs/plan/progress.md" "| ROOT | built | 1 | base: $SHA |"
+for h in review-check.sh progress-check.sh; do
+  prow "$IR/docs/plan/items/feat-a/progress.md" "$(badrow $h)"
+  check "ITEM named: $h reads the named item's record" reason_has $h 'docs/plan/items/feat-a/progress.md'
+done
+prow "$IR/docs/plan/items/feat-a/progress.md" "$OKROW"; stop progress-check.sh >/dev/null
+check "ITEM named: the sidecar is the named item's, keyed by the branch" test "$(head -1 "$IR/docs/plan/.progress-seen-feat-a" 2>/dev/null)" = '# main'
+
+id_drift=""
+for n in $(seq 33 126); do
+  printf -v c "\\$(printf '%03o' "$n")"; fresh_plan; mkdir -p "$PL/items/x$c" 2>/dev/null; on_branch "item/x$c"
+  git check-ref-format "refs/heads/item/x$c" && [ -d "$PL/items/x$c" ] || continue
+  if id_ok_c "x$c"; then want="item x$c|0"; else want='|1'; fi
+  resolves "$want" || id_drift+="$c"
+done
+check "ITEM id rule: the test helper and the resolver agree on every printable character git allows [$id_drift]" test -z "$id_drift"
+
+RANDOM=${PROP_SEED:-20261223}; echo "property seed: ${PROP_SEED:-20261223} (PROP_SEED=<n> replays it)"
+pool=(main work claude/x-1 'a;b' '$(x)' 'é' item/p1 item/p2 item/none)
+prop3_cases=150; prop3_bad=0; prop3_first=""; prop3_open=0
+for i in $(seq "$prop3_cases"); do
+  fresh_items_repo; br=${pool[$((RANDOM % ${#pool[@]}))]}; set_desc="br=[$br]"
+  matches=0; hit=""; hit_ok=0; direct_ok=0
+  for id in p1 p2 p3; do
+    case $((RANDOM % 9)) in 0|1|2) l4=$br ;; 3) l4=${pool[$((RANDOM % ${#pool[@]}))]} ;; 4) l4="$br " ;; 5) l4="$br$(printf '\r')" ;; 6) l4=${br%?} ;; 7) l4="" ;; *) l4='*' ;; esac
+    kind=$((RANDOM % 8)); name_item "$id" "$l4"; d="$IR/docs/plan/items/$id"; set_desc+=" $id:$kind:[$l4]"
+    case $kind in
+      0) echo edit >> "$d/plan.md" ;;
+      1) relink "$d/APPROVED" ;;
+      2) relink_out "$d" ;;
+      3) rm "$d/APPROVED" ;;
+    esac
+    ok=0; [ $kind -ge 4 ] && ok=1
+    [ "$br" = "item/$id" ] && direct_ok=$ok
+    if [ $kind -eq 0 ] || [ $kind -ge 4 ]; then
+      if [ "${l4%$'\r'}" = "$br" ]; then matches=$((matches+1)); hit=$id; hit_ok=$ok; fi
+    fi
+  done
+  on_branch "$br"
+  case $br in
+    item/*) if [ "$direct_ok" = 1 ]; then want=allow; else want=deny; fi ;;
+    é) want=deny ;;
+    *) if [ "$matches" = 1 ] && [ "$hit_ok" = 1 ]; then want=allow; else want=deny; fi ;;
+  esac
+  if gate "$IR" "$SRC" | grep -q '"deny"'; then got=deny; else got=allow; fi
+  [ "$want" = allow ] && prop3_open=$((prop3_open+1))
+  [ "$got" = "$want" ] || { prop3_bad=$((prop3_bad+1)); prop3_first=${prop3_first:-"$set_desc want=$want"}; }
+  rm -rf "$IR/docs"
+done
+echo "ITEM named property: $prop3_cases cases, $prop3_open expected open, $prop3_bad wrong ${prop3_first}"
+check "ITEM named property: a code edit is allowed only when exactly one marker names the branch, or the item/<id> item is approved ($prop3_cases cases)" test "$prop3_bad" -eq 0
+
+says_block() { stop "$1" | jq -e '.decision == "block" and (.reason | length > 0)' >/dev/null; }
+prop4_cases=0; prop4_bad=0; prop4_first=""
+for place in none docs docs/plan items folder record dangling dir; do
+  for br in item/feat-a claude/x other; do
+    for rec in clean bad absent; do
+      for h in $hooks; do
+        rm -rf "$IR/docs.real"; fresh_items_repo; name_item feat-a claude/x; on_branch "$br"
+        if [ "$br" = other ]; then pd="$IR/docs/plan"; else pd="$IR/docs/plan/items/feat-a"; fi
+        case $rec in clean) prow "$pd/progress.md" "$OKROW" ;; bad) prow "$pd/progress.md" "$(badrow $h)" ;; esac
+        case $place in
+          docs|docs/plan) relink "$IR/$place" ;;
+          items) relink "$IR/docs/plan/items" ;;
+          folder) relink_out "$IR/docs/plan/items/feat-a" ;;
+          record) [ $rec != absent ] || : > "$pd/progress.md"; relink "$pd/progress.md" ;;
+          dangling) rm -f "$pd/progress.md"; ln -s "$IR/nowhere" "$pd/progress.md" ;;
+          dir) rm -f "$pd/progress.md"; mkdir "$pd/progress.md" ;;
+        esac
+        case $place in none|record|dangling|dir) open=1 ;; *) open=0 ;; esac
+        [ "$br" != other ] || open=0
+        case $place in
+          none) [ $rec = bad ] && quiet=0 || quiet=1 ;;
+          folder) [ "$br" != other ] || [ $rec = bad ] && quiet=0 || quiet=1 ;;
+          *) quiet=0 ;;
+        esac
+        if gate "$IR" "$SRC" | grep -q '"deny"'; then got_open=0; else got_open=1; fi
+        if [ $quiet = 1 ]; then silent $h; else says_block $h; fi; got_stop=$?
+        prop4_cases=$((prop4_cases+1))
+        [ "$got_open.$got_stop" = "$open.0" ] || { prop4_bad=$((prop4_bad+1)); prop4_first=${prop4_first:-"place=$place br=$br rec=$rec $h open=$got_open want=$open quiet=$quiet"}; }
+      done
+    done
+  done
+done
+rm -rf "$IR/docs.real"
+echo "ITEM link property: $prop4_cases cases, $prop4_bad wrong ${prop4_first}"
+check "ITEM link property: a link at a guarded place never opens the gate and never lets a Stop hook pass silently ($prop4_cases cases)" test "$prop4_bad" -eq 0
+
+fresh_items_repo; name_item feat-a main; on_branch main; prow "$IR/docs/plan/items/feat-a/progress.md" "$OKROW"; relink "$IR/docs/plan/items/feat-a/progress.md"
+for h in $hooks; do
+  check "ITEM links: $h names the linked record" reason_has $h 'docs/plan/items/feat-a/progress.md is a link or not a regular file'
+done
+fresh_plan; on_branch main; prow "$PL/progress.md" "$OKROW"; relink "$PL/progress.md"
+for h in $hooks; do
+  check "ITEM legacy: with no items folder $h still follows a linked record" silent $h
+done
+
+NH
+for h in $hooks; do
+  fresh_plan; on_branch main; prow "$PL/progress.md" "$(badrow $h)"
+  check "ITEM fallback: without the helper $h answers a bad legacy record as the resolver does" test "$(stop $h)" = "$(HD=$HC stop $h)"
+done
+fresh_plan; on_branch main; prow "$PL/progress.md" "$OKROW"; stop progress-check.sh >/dev/null; with_helper=$(cat "$PL/.progress-seen"); rm "$PL/.progress-seen"
+HD=$HC stop progress-check.sh >/dev/null
+check "ITEM fallback: without the helper the legacy sidecar is the same" test "$(cat "$PL/.progress-seen" 2>/dev/null)" = "$with_helper"
+rm -rf "$HC" "$FAKE"
 rm -rf "$IR" "$NOGIT" "$WITHGIT"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

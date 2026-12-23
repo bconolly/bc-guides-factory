@@ -105,10 +105,10 @@ blob_hash() {
 }
 marker_line() { sed -n "$1p" "$2" 2>/dev/null | tr -d '\r \t'; }
 
-# Parallel items: with docs/plan/items, branch item/<id> picks the item. Code edits need the root marker (line 2 = hash
+# Parallel items: with docs/plan/items, the branch picks the item (see item-dir.sh). Code edits need the root marker (line 2 = hash
 # of the shared files, so a change there blocks every item) and the item's marker (line 2 = plan hash, line 3 = the id,
 # so a copied marker is refused). Anything unparsable leaves only docs/plan/ editable, never the root plan.
-# The branch name is only matched against a fixed pattern, never evaluated.
+# The branch name is only matched or compared as a string, never evaluated.
 items_dir="$CLAUDE_PROJECT_DIR/docs/plan/items"; root_marker="$CLAUDE_PROJECT_DIR/docs/plan/APPROVED"
 items_mode=0; items_open=0
 if [ -e "$items_dir" ] || [ -L "$items_dir" ]; then

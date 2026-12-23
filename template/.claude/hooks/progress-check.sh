@@ -23,9 +23,10 @@ helper="$(dirname "$0")/item-dir.sh"
 if declare -F item_resolve >/dev/null; then item_resolve "$root"
 elif [ -e "$root/docs/plan/items" ] || [ -L "$root/docs/plan/items" ]; then
   printf '{"decision":"block","reason":"The hook helper item-dir.sh is missing or broken, so the item record cannot be found. Tell the owner and stop."}\n'; exit 0
-else item_branch=$(git -C "$root" symbolic-ref --short -q HEAD 2>/dev/null); plan_dir="$root/docs/plan"; plan_rel=docs/plan; seen_name=.progress-seen; fi
-progress="$plan_dir/progress.md"
-[ -f "$progress" ] || exit 0
+else item_branch=$(git -C "$root" symbolic-ref --short -q HEAD 2>/dev/null); plan_dir="$root/docs/plan"; plan_rel=docs/plan; seen_name=.progress-seen
+  item_pass() { exit 0; }; item_record() { progress="$plan_dir/progress.md"; [ -f "$progress" ] || exit 0; }
+  item_state=legacy; fi
+item_record
 
 seen="$root/docs/plan/$seen_name"
 seenin=""; tmp=""
@@ -124,7 +125,7 @@ fi
 
 if [ -z "$problems" ]; then
   [ -n "$tmp" ] && mv -f -- "$tmp" "$seen"
-  exit 0
+  item_pass
 fi
 [ -n "$tmp" ] && rm -f -- "$tmp"
 printf '{"decision":"block","reason":"%s/progress.md structure problems: %s. Fix the rows. If a quote is missing, stop and ask the owner. Never invent one."}\n' "$plan_rel" "$problems"
