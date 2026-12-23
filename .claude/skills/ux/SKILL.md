@@ -8,6 +8,8 @@ description: Design the user experience first. Mock up screens with the designer
 Design the experience before the architecture. The mockups become the acceptance criteria that the judge scores later.
 
 ## Steps
+With `docs/plan/items/`, follow `plan-approval` Item mode: the files named below are the item's, in `<D>`; read the shared ones too, for the app as it is now. Give `<D>` to the agent. The shared `armature.css` is not replaced for one feature.
+
 1. Read `docs/plan/intent.md`. Stop and say so if it is missing.
 2. Ask the owner the three questions, one at a time:
    - Do you want it to be an accessible app?
