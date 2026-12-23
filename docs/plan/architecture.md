@@ -415,11 +415,13 @@ Line counts are estimates. Every task that changes a gate test file also adds it
 | S22-T5 | Exact check.yml and token tests | AC-89, AC-91, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md` | 120 | The same decoy sweep over every line of `check.yml` | S10-T4-code-4, S10-T4-sec-5 |
 | S22-T6 | Every protected class has a sample | AC-92, AC-94 | `tests/check_patterns_test.sh` | 60 | Every top-level alternative in `PROTECTED` matches at least one sample; an added random class with no sample is refused | S12-T2-sec-6 |
 | S22-T7 | Hidden line breaks **[owner]** | AC-93, AC-94, AC-95 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh` | 80 | For generated text, a lone CR, U+0085, U+2028 or U+2029 is reported in a `.github/` file, and the same text with only LF or CRLF is not | S8.5-T1-sec-2 |
+| S22-T8 | Shard timings | AC-94, AC-95 | `tests/run-all.sh` (the numbers in `weight()` only), `docs/harness-changes.md` | 20 | The existing generated shard partitions still run every suite exactly once | S21-T2-code-2 |
 
 - S22-T7 is **[owner]** because it changes `template/.github/`, which is installed into other projects. A project with one of these characters in `.github/` or `.claude/` will start to fail its security job after an upgrade. No other task touches `.github/`, `template/.github/`, `.claude/` or `learnings.md`.
 - The root copy `.github/scripts/check-hidden-unicode.sh` is not changed. No root workflow runs it, and the lint command uses the template copy. It is refreshed at the next root upgrade.
 - S22-T2 also runs `tests/root_upgrade_test.sh`, which runs the guard in a clone with uncommitted files.
-- AC-95 is read from the pull request once every task is in. If S22-T7 is dropped, it moves to S22-T6. The slowest shard was 322 s for S21 (`docs/evals.md`, 23/12/2026); the effect of S22 is unknown until measured.
+- S22-T8 takes its numbers from the pull request's own CI logs. On 23/12/2026 (run on 0f5f80b) the shards took 248, 258, 376 and 423 s; `pr_check` took 83 s against a weight of 43, and `ci` 57 s against 26. Only the split changes, not which suites run.
+- AC-95 is read from the pull request once every task is in, S22-T8 included. The slowest shard was 322 s for S21 (`docs/evals.md`, 23/12/2026); the effect of S22 is unknown until measured.
 - CI and deploy: no workflow changes. Cost: no paid service is used; the change in CI minutes is unknown.
 
 ### S22 rows and outcomes
@@ -468,3 +470,4 @@ Line counts are estimates. Every task that changes a gate test file also adds it
 - D-S22-2: S22-T7 makes the installed hidden character check stricter, for `.github/` and `.claude/` only. Card: "Approve stricter check (Recommended)".
 - D-S22-3: `check-patterns.sh` becomes per-task from the cutoff commit. Older commits keep the one row they have. Card: "Approve S22".
 - D-S22-4: a merge after the cutoff commit that drops one side's change to a gate test file or per-task path is also reported, even when the result equals the other parent. Merges up to the cutoff keep the rules they had, so f312279 and fe31963, which kept main's version, are not re-judged. Measured on 23/12/2026: applied to all 124 merges since the Baseline, those two are the only ones this rule adds. Card: "Start from today's main (Recommended)".
+- D-S22-5: S22-T8 is added to update the shard timings, after S22-T7. Card: "Add it to S22 (Recommended)".
