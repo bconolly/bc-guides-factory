@@ -15,9 +15,19 @@
              by BC Guides
 ```
 
-Armature is the starter factory from BC Guides: a frame you build on based on Rust and React. It holds the agents, rules and CI I use to build software with AI, following my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and the factory is ready.
+Armature is the starter factory from BC Guides. It is a frame to build on, based on Rust and React, with the agents, rules and CI I use to build software with AI. It follows my guide, [Beyond Vibe Coding](https://payhip.com/b/DglMp). Copy `template/` into a new project and you are ready to start.
 
-I'm Brenden Conolly, and I run BC Guides. I have 30 years in technology and specialise in building high performing teams, and my guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. The guides are in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
+I'm Brenden Conolly and I run BC Guides. I have 30 years in technology and specialise in building high performing teams. My guides help solo developers and entrepreneurs build with AI and still end up with code they can trust in production. You can find them in the [BC Guides store on Payhip](https://payhip.com/BCGuides).
+
+## Contents
+
+- [The workflow](#the-workflow)
+- [Get started](#get-started)
+- [Agents](#agents)
+- [Skills by stage](#skills-by-stage)
+- [Safety](#safety)
+- [Optional capabilities](#optional-capabilities)
+- [After the pull request](#after-the-pull-request-steward-optional)
 
 ## The workflow
 
@@ -27,73 +37,46 @@ I'm Brenden Conolly, and I run BC Guides. I have 30 years in technology and spec
 
 Plan first, then build and check.
 
-1. **Interview.** The AI interviews you to frame the intent. No code.
-2. **UX, then architecture.** Mockups become goals and acceptance criteria. Architecture follows DDD, vertical slices and SOLID, with ACID transactions wherever there is a data store.
-3. **Security, cost and CI.** Authentication, authorisation and roles are answered up front. Fill in `docs/plan/security.md` for each trust boundary.
-4. **Plan approval.** Nothing is built until you approve the plan.
-5. **Build with red/green TDD.** Commits of 400 lines or fewer, methods under 100 lines. Write property tests for logic (`proptest`, `fast-check`). Report survivors from mutation testing on changed code, and coverage, as signals only, never gates (`mutation-and-coverage.md`). Linter on every edit, task tests on every task, all tests when a slice is done.
-6. **Review on a different model.** The reviewers run on a different model from the developer.
-7. **Three turn cap.** The reviewer and developer go back and forth for at most three turns. After that, stop and ask the owner. Running it as a fully autonomous loop that keeps retrying until it finishes isn't bad, but you learn and improve less from it.
+1. **Interview.** The AI asks what you want to build. No code yet.
+2. **UX, then architecture.** Mockups become goals and acceptance criteria. The architecture follows DDD, vertical slices and SOLID, with ACID transactions wherever there is a data store.
+3. **Security, cost and CI.** You answer the authentication, authorisation and roles questions up front, and fill in `docs/plan/security.md` for each trust boundary.
+4. **Approval.** Nothing is built until you approve the plan.
+5. **Build.** Red/green TDD, commits of 400 lines or fewer and methods under 100 lines. Logic gets property tests (`proptest`, `fast-check`). The developer is told to run the linter on every edit, task tests on every task and all tests when a slice is done. Results from mutation testing and coverage are signals, never gates (`mutation-and-coverage.md`).
+6. **Review.** The reviewers run on a different model from the developer.
+7. **Stop at three.** Developer and reviewers get at most three turns, then you are asked. A loop that retries until it finishes isn't bad, but you learn less from it.
 
 Any failed check goes back to the developer.
 
-## How to use it in a new project
+## Get started
 
-1. Create the project repo (or open an existing one) and put a copy of this repo (`bc-guides-factory`) beside it.
-2. Run the installer. It works on the current folder, or pass the project folder.
+1. Create your project repo (or open an existing one) and put a copy of this repo (`bc-guides-factory`) beside it.
+2. From your project folder, run the installer. You can also pass the project folder.
    - macOS, Linux or WSL: `path/to/bc-guides-factory/install.sh` (or `install.sh path/to/project`)
    - Windows (PowerShell): `path\to\bc-guides-factory\install.ps1` (or `install.ps1 -Target path\to\project`). If PowerShell blocks the script, run `powershell -ExecutionPolicy Bypass -File path\to\bc-guides-factory\install.ps1` for that one run.
-3. The installer asks for the project name, purpose, stack, test and lint commands and deploy target, then copies `template/` in without overwriting anything. The stack is asked before the copy, so it knows which files to write. It records the answers in a `## Project` section of `CLAUDE.md`. An existing `CLAUDE.md` is kept and the template is saved as `CLAUDE.harness.md`. To answer the questions again, use `--reconfigure` (`-Reconfigure` on Windows).
-4. For a non-Rust stack it skips `rust-toolchain.toml`, `deny.toml` and `ci.yml` (the three Rust-only files). Edit the "domain crate" rule in `CLAUDE.md`. Edit `ci.yml` only for a Rust stack (remove the `web` job if there is no front end).
-5. Start with the `intent-interview` skill. For an existing codebase you may first run `existing-code` (optional). Do not ask for code yet.
+3. Answer its questions: project name, purpose, stack, test and lint commands and deploy target. It copies `template/` in without overwriting anything, and records your answers in the `## Project` section of `CLAUDE.md`. An existing `CLAUDE.md` is kept, and the template is saved as `CLAUDE.harness.md`. To answer again, use `--reconfigure` (`-Reconfigure` on Windows).
+4. Not using Rust? The installer skips `rust-toolchain.toml`, `deny.toml` and `ci.yml`. Edit the "domain crate" rule in `CLAUDE.md`. Edit `ci.yml` only for a Rust stack (remove the `web` job if there is no front end).
+5. Start Claude Code and run the `intent-interview` skill. For an existing codebase you may first run `existing-code` (optional). Don't ask for code yet.
 
-In a git repo the installer offers to commit only the new files it wrote, in commits that fit the 400 line limit. `--commit` (`-Commit`) skips the question and `--no-commit` (`-NoCommit`) skips the step. It never uses `--no-verify`. The full rules for existing files, hooks and failures are in [docs/installer.md](docs/installer.md), which also has the manual copy steps.
+In a git repo, the installer offers to commit the new files it wrote. `--commit` (`-Commit`) skips the question and `--no-commit` (`-NoCommit`) skips the step. It never uses `--no-verify`. See [docs/installer.md](docs/installer.md) for how it treats existing files, and for manual copy steps.
 
-### Upgrading a project
+**You need:** `jq`. On Linux and WSL2, bubblewrap and socat for the [Bash sandbox](template/docs/bash-sandbox.md). On Windows, run Claude Code inside WSL2, as it refuses to start in the project on native Windows.
 
-To bring an installed project up to this repo's latest template, run the installer with `--upgrade` (`-Upgrade` on Windows) in your own terminal, not inside Claude Code. Commit or stash your changes first. Open a new Claude Code session afterwards so it reads the new files.
+### Upgrade a project
 
-If the project's `CLAUDE.md` records a non-Rust stack, the upgrade lists any of the three Rust-only files that are unchanged from the template and asks one question for the whole list. It copies them to the backup first and commits the removals with the rest of the upgrade. A changed or uncommitted file is kept and named. With no `- Stack:` line there is no offer. On Windows the files are always kept.
+Commit or stash your changes, then run the installer with `--upgrade` (`-Upgrade` on Windows) in your own terminal, not inside Claude Code. Files it replaces are backed up to `.harness-backup/` first. Open a new Claude Code session afterwards so it reads the new files.
 
-The answer rule and the Windows output are in [docs/installer.md](docs/installer.md).
+For a non-Rust stack, the upgrade lists any unchanged Rust-only files and asks once whether to remove them. Windows always keeps them. Details are in [docs/installer.md](docs/installer.md).
 
-Tests: `bash tests/install_test.sh` or `pwsh -File tests/install.tests.ps1`. CI runs the bash tests on Ubuntu for every pull request, and the PowerShell tests with the Ubuntu runner's own `pwsh` (the `pwsh` job, which also runs the removal and commit checks). The PowerShell tests run on Windows for pushes to main, and for pull requests that touch `install.ps1` or `tests/install.tests.ps1`.
+### Tests
 
-## Optional capabilities
-
-`capabilities/` holds opt-in add-ons. Each one has a manifest (`capability.json`), and one command, `capabilities/cap.sh`, lists, installs, checks and removes them:
-
-```bash
-capabilities/cap.sh setup --project path/to/project    # guided setup from a numbered menu
-capabilities/cap.sh list --project path/to/project
-capabilities/cap.sh install rag --project path/to/project
-capabilities/cap.sh doctor --project path/to/project   # after a factory upgrade
-```
-
-`setup` lists what can be installed, takes one or more numbers, checks what each needs, asks its questions, shows a summary and installs only after you say yes. To run it without prompts, see the flags in `capabilities/README.md`.
-
-`capabilities/active-security/` adds sandboxed active tests (cargo-fuzz, Schemathesis, Nuclei, ZAP baseline) that run only against targets the owner approves in `docs/plan/scope.toml`, with Claude Code skills in the `plugins/` marketplace. Details: `capabilities/active-security/README.md`. Tests: `bash tests/active_security_test.sh`.
-
-A project records what it has installed in `.armature/`. The contract, the scopes and the manifest fields are in `capabilities/README.md`. Tests: `bash tests/capabilities_test.sh`.
-
-### Snippet RAG
-
-`capabilities/rag/` is a local library of vetted Rust and React snippets that Claude Code can search through an MCP server (Postgres with pgvector, Ollama embeddings). It is opt-in, and a project that has not opted in has no MCP server, config or database. Why Rust and React? Because they're the most effective languages in the author's opinion for AI work. If you want to extend that support you can.
-
-```bash
-capabilities/rag/install.sh --project path/to/project        # needs Docker, uv, claude
-capabilities/rag/install.sh status --project path/to/project
-capabilities/rag/install.sh uninstall --project path/to/project [--wipe]
-```
-
-It writes `capabilities/rag/.env` (git-ignored, see `.env.example`), starts the containers, ingests the library and registers the `snippets` server in Claude Code's local scope. Uninstall removes the registration, the git hook and the schedule and stops the containers. `--wipe` also deletes the database, the model and `.env`. On macOS, run Ollama natively (`brew services start ollama`). Details are in `capabilities/rag/README.md`. Tests: `bash tests/rag_install_test.sh`.
+`bash tests/run-all.sh` runs the bash tests. The installer also has PowerShell tests: `pwsh -File tests/install.tests.ps1`.
 
 ## Agents
 
 | Agent | Model | Job |
 |---|---|---|
 | `developer` | Sonnet | Builds one task, test first. Writes all the code. |
-| `code-reviewer` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. At most 8 findings per turn. |
+| `code-reviewer` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. |
 | `security-reviewer` | Opus | Reviews every change with the security-audit skill in guidance mode, the STRIDE table and new dependencies. Read-only. Both reviewers also name `mcp__plugin_armature-rag_snippets__search_snippets` and `mcp__plugin_armature-rag_snippets__get_snippet`, used only if you installed the optional snippet library (`capabilities/rag/`). Not yet verified in a real session. |
 | `judge` | Opus | Optional. Scores a finished slice against the acceptance criteria and gives a row for `docs/evals.md`. Read-only. |
 | `reader` | Haiku | Reads one long document and answers numbered questions with verbatim quotes and locations, or `NOT FOUND`. Read-only. For specs, PDFs and long plan files, never for review. Haiku may miss detail, so the developer reads the original for anything it changes. |
@@ -101,23 +84,11 @@ It writes `capabilities/rag/.env` (git-ignored, see `.env.example`), starts the 
 | `designer` | Sonnet | Builds static mockups and screenshots and drafts acceptance criteria. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
 | `architect` | Opus | Writes the architecture, slices and tasks, cost estimate and STRIDE rows. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
 
-The models are set in each agent's frontmatter. Keep the reviewers on a different model from the developer.
+Each agent's model is set in its frontmatter. Keep the reviewers on a different model from the developer.
 
 Optional: run `/advisor fable` on your own machine so a stronger model is consulted at decision points.
 
-## Plan gate
-
-Nothing is built until you approve the plan, and a hook holds the line.
-
-- **Before approval.** `.claude/hooks/plan-gate.sh` runs before every `Edit`, `Write`, `NotebookEdit` and `MultiEdit`.
-- **After approval.** It allows everything except the approval marker and `.claude/`, which are always refused. You edit agents, skills, hooks and settings by hand.
-- **The marker.** The `plan-approval` skill writes `docs/plan/APPROVED` with a Bash command, only after you say yes.
-- **Secrets.** The settings deny reading secret files by name.
-- **Parallel work.** Planned, not yet active: features and bugs run in parallel, each with its own plan and marker (see `template/docs/parallel-items.md`).
-- **Needs.** `jq` and, on Windows, Git for Windows.
-- **Limits.** It is not a sandbox. A Bash command can write past it, so do not work around the gate. Bash itself runs in Claude Code's sandbox, which limits writes to the project folder and network access to an allowlist (see `template/docs/bash-sandbox.md`). The full list is in [docs/plan-gate.md](docs/plan-gate.md).
-
-## Where each stage of the guide lives
+## Skills by stage
 
 | Guide stage | Chapter | Component |
 |---|---|---|
@@ -135,6 +106,53 @@ Nothing is built until you approve the plan, and a hook holds the line.
 | Shared agent workflow for other recurring work (optional) | n/a | `new-factory` skill: notice, plan, shadow run, then improve, with a one-page brief in `docs/factories/` |
 | Clean up a change for reuse, simplification, efficiency and altitude (optional) | n/a | `/simplify` skill: four read-only review angles, fixes go to the `developer` agent. Unproven |
 | After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
+
+## Safety
+
+A hook holds the plan gate, so approval is more than a request. If your project already had a `.claude/settings.json`, the installer keeps yours, so the gate, secret rules and sandbox are not set up. Copy the `hooks`, `permissions` and `sandbox` blocks from `template/.claude/settings.json` by hand (see [docs/plan-gate.md](docs/plan-gate.md)).
+
+- **Before approval**, edits are allowed only under `docs/plan/`.
+- **After approval**, edits are allowed except to `.claude/`, the root `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `docs/plan/learnings.md` and the approval marker. You change `.claude/`, `CLAUDE.md` and `.mcp.json` by hand.
+- **If the plan changes**, only `docs/plan/` can be edited until you approve again.
+- **Secrets.** The settings deny reading secret files by name.
+- **Bash** runs in Claude Code's sandbox, which limits writes to the project folder and a temp folder, and network access to an allowlist. See its [limits](template/docs/bash-sandbox.md).
+- **CI** (the Rust `ci.yml`) checks for hidden Unicode, leaked secrets, new dependencies that don't exist or are very recent and more. See [docs/security-checks.md](docs/security-checks.md).
+
+The gate is not a sandbox. A Bash command can write past it, so don't work around it. The full limits are in [docs/plan-gate.md](docs/plan-gate.md).
+
+Running features and bugs in parallel, each with its own plan, is planned but not yet active. See [template/docs/parallel-items.md](template/docs/parallel-items.md).
+
+## Optional capabilities
+
+`capabilities/` holds add-ons. The installer never adds them. One command lists, installs, checks and removes them:
+
+```bash
+capabilities/cap.sh setup --project path/to/project    # guided setup from a numbered menu
+capabilities/cap.sh list --project path/to/project
+capabilities/cap.sh install rag --project path/to/project
+capabilities/cap.sh doctor --project path/to/project   # after an upgrade
+```
+
+| Capability | What it does |
+|---|---|
+| [`rag`](capabilities/rag/README.md) | A local library of vetted Rust and React snippets that Claude Code can search. |
+| [`active-security`](capabilities/active-security/README.md) | Sandboxed active tests (cargo-fuzz, Schemathesis, Nuclei, ZAP baseline) against targets you approve in `docs/plan/scope.toml`. |
+| [`autonomous`](capabilities/autonomous/README.md) | One unattended build of a slice, between your approval and your merge. Unproven. |
+| [`benchmark`](capabilities/benchmark/README.md) | A pilot comparing a plain build with the factory. Unproven, and needs `autonomous`. |
+
+A project records what it has installed in `.armature/`. See [capabilities/README.md](capabilities/README.md).
+
+### Snippet library (`rag`)
+
+It uses an MCP server, Postgres with pgvector and Ollama embeddings. Until you opt in, a project has no server, config or database. Why Rust and React? In my view they are the most effective languages for AI work. You can extend it if you like.
+
+```bash
+capabilities/rag/install.sh --project path/to/project        # needs Docker, uv, claude
+capabilities/rag/install.sh status --project path/to/project
+capabilities/rag/install.sh uninstall --project path/to/project [--wipe]
+```
+
+`--wipe` also deletes the database, the model and `capabilities/rag/.env`. On macOS, run Ollama natively (`brew services start ollama`).
 
 ## After the pull request: `/steward` (optional)
 

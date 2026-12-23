@@ -117,6 +117,10 @@ macOS and Linux. Bash, with Docker for LiteLLM.
 
 Added 22/12/2026 at the owner's request: CI takes too long, so speed it up without dropping checks. Pull request CI stays, because 26 of the 92 completed "Installer tests" pull request runs from 16/12/2026 to 22/12/2026 failed. Out of scope: a faster history check in `tests/harness_guard_test.sh`, and a required merge check.
 
+## Checks that cannot be fooled (S22)
+
+Added 23/12/2026. The owner chose to plan the 29 open review notes about guard and CI checks that can pass when they should fail (card "Plan group 1 (Recommended)"). Six open S21 notes on the same test files are added. Success: AC-87 to AC-95. Out of scope: groups 2 to 6 of the old notes, which get their own slices, and a required merge check, which the owner chose to leave (card "Leave merges unblocked").
+
 # Second feature, added 22/12/2026
 
 Approved for planning by the owner on 22/12/2026 (msg: "Approved"). It is kept beside the intents above.

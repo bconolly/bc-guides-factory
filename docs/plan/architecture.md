@@ -83,7 +83,7 @@ No app. "How to run it" is n/a, so the walking skeleton is exempt.
 3. **Check layer**, one script for each scope:
    - `.github/scripts/check.sh --base SHA [--head REF] [--project DIR]`. Prints one line per check, `PASS <name>` or `FAIL <name>: <plain detail>`, then `CHECKS PASS` or `CHECKS FAIL`. Exits 0 when all pass, 1 on any failure, 2 on a usage error. Reads git objects only and never runs project code. When sourced, it defines the three check functions and runs nothing.
    - `capabilities/autonomous/check.sh` (existing CLI and output unchanged). Sources the shared checks and adds the three run-only checks.
-4. **GitHub layer**: `.github/workflows/check.yml`, job `check`, which calls the base branch's `check.sh` with `--base <PR base sha> --head <PR head sha>`. A required status check and CODEOWNERS sit around it.
+4. **GitHub layer**: `.github/workflows/check.yml`, job `check`, whose checkout sets no `ref`, so it calls the default branch's `check.sh` with `--base <merge base of the PR base and head> --head <PR head sha>`. A required status check and CODEOWNERS sit around it.
 
 Contract for `cloud-check.sh` (Stop hook): it reads the hook JSON on stdin and uses only `session_id`, cleaned to `[A-Za-z0-9._-]`.
 - Not a cloud session: exit 0, no output.
@@ -149,7 +149,7 @@ Each slice stands alone, ends with `bash tests/run-all.sh` passing, and is merge
 | S10-T1 | Native-feature spike | `docs/spikes/s10-native-features.md`: each fact gets a doc URL and a quote, or "unknown". Covers `CLAUDE_CODE_REMOTE`; Stop hook exit 2, stderr, `systemMessage` and `stop_hook_active`; how deny rules merge between `--settings` and project settings; Bash deny prefix matching and compound commands; whether Claude Code's GitHub review reads `REVIEW.md`; whether agent and skill descriptions load natively; GitHub `pull_request_target` behaviour; branch-protection availability by plan; admin bypass. An unknown that blocks a later task goes to the owner before that task | 80 | AC-28 | n/a: research note, no logic |
 | S10-T2 | Check patterns home | Add `template/.github/scripts/check-patterns.sh` with `TEST_PATH_RE`, `PROTECTED` and the skip, marker and assert patterns, moved without change. Add `.github/scripts/`, `.github/CODEOWNERS` and `REVIEW.md` to `PROTECTED`, which is stricter (AC-29). `git-safe.sh` and the autonomous `check.sh` source the file. Update the arm B `_lib` copy list in `capabilities/benchmark` if it copies git-safe.sh | 120 | AC-22, AC-29 | `PROTECTED` matches every listed path at the root and nested. It never matches `docs/**/*.md` other than `docs/plan/APPROVED` and `plan.md`. `TEST_PATH_RE` gives the same result as before for 500 generated paths |
 | S10-T3 | PR check script | `template/.github/scripts/check.sh`: the three check functions move out of `capabilities/autonomous/check.sh`, which sources them and keeps its own three. The CLI follows the contract above. New `tests/pr_check_test.sh` with fixture repos covers: deleted test, shortened test, added skip marker, changed protected file and changed `check.sh` all fail; a docs-only change passes; usage errors exit 2. `tests/autonomous_check_test.sh` is unchanged and still passes | 300 | AC-22, AC-29 | Never panics: any argument list exits 0, 1 or 2. Generated docs-only diffs always pass. Any generated diff that touches a protected path always fails. Output lines are plain characters only |
-| S10-T4 | CI job and upgrade reach | `template/.github/workflows/check.yml` with job `check`, trigger `pull_request_target` (D-2), `permissions: contents: read`, pinned checkout SHA, `persist-credentials: false` and `fetch-depth: 0`. The checkout step takes the base commit only, with no `ref:` naming the PR. The PR head commit arrives as git objects through `git fetch --no-tags origin <head sha>` (an anonymous fetch is enough in a public repo; a private repo needs a read token in the fetch step only). It is never checked out into a working tree. The base copy of `check.sh` reads it with `--head <head sha>`. Nothing from the PR is checked out, sourced, installed or run. Add `.github/workflows/check.yml` to the replace set in `install.sh` and `install.ps1`. `ci_test.sh` checks the trigger, permissions, pin, credentials and job id. It also checks that no checkout step has a `ref:`, that no `run:` line names a path outside the base checkout, and that `secrets.` appears nowhere. A paired install check (bash and pwsh) covers "upgrade replaces an unedited check.yml and keeps an edited one" | 250 | AC-22, AC-30 | The replace-set decision for any path is the same in both installers (parity property over the template file list) |
+| S10-T4 | CI job and upgrade reach | `template/.github/workflows/check.yml` with job `check`, trigger `pull_request_target` (D-2), `permissions: contents: read`, pinned checkout SHA, `persist-credentials: false` and `fetch-depth: 0`. The checkout step takes the default branch only, with no `ref:` naming the PR. The PR head commit arrives as git objects through `git fetch --no-tags origin <head sha>` (an anonymous fetch is enough in a public repo; a private repo needs a read token in the fetch step only). It is never checked out into a working tree. The default branch's copy of `check.sh` reads it with `--head <head sha>`. Nothing from the PR is checked out, sourced, installed or run. Add `.github/workflows/check.yml` to the replace set in `install.sh` and `install.ps1`. `ci_test.sh` checks the trigger, permissions, pin, credentials and job id. It also checks that no checkout step has a `ref:`, that no `run:` line names a path outside the checkout of the default branch, and that `secrets.` appears nowhere. A paired install check (bash and pwsh) covers "upgrade replaces an unedited check.yml and keeps an edited one" | 250 | AC-22, AC-30 | The replace-set decision for any path is the same in both installers (parity property over the template file list) |
 | S10-T5 | Guard, gate list and merge-gate docs | Add `check-patterns.sh`, `check.sh` and `check.yml` to `HARNESS_PATHS`/`PER_TASK`. Add the `pr_check_test.sh` AC-22 checks to `gate-tests.txt`. Add rows to `docs/harness-changes.md`. Add a "Merge gate" section to `template/docs/security-checks.md`: name the required job `check`, give the GitHub UI steps for the branch rule, explain owner bypass for protected changes (D-3), and note that the first pull request that adds `check.yml` does not run it. A `ci_test` check keeps the docs job name equal to the job id | 150 | AC-22, AC-29 | n/a: config and docs. The equality check is an example test |
 
 Checked at the end of S10: AC-22 by `tests/pr_check_test.sh` output (S10-T3) and the `ci_test` workflow checks (S10-T4); AC-28 by the spike and the native-feature table (S10-T1); AC-29 by `harness_guard_test.sh` and the gate tests passing (S10-T5); AC-30 by the install parity check (S10-T4); `bash tests/run-all.sh` passing (S10-T5).
@@ -230,7 +230,7 @@ Checked at the end of S14: AC-27 by the ledger (S14-T2) and template_test (S14-T
 The owner answered in chat on 20/12/2026, relayed by the coordinator. Quoted option labels are the owner's.
 
 - D-1: the check script lives at `.github/scripts/check.sh` (the recommended option). AC-22 in `docs/plan/ux.md` is updated to match.
-- D-2: "pull_request_target (Recommended)". The design never checks out or runs pull request code. Only the base commit is checked out, and the PR head comes in as git objects that the base `check.sh` reads (S10-T4).
+- D-2: "pull_request_target (Recommended)". The design never checks out or runs pull request code. Only the default branch is checked out, and the PR head comes in as git objects that the default branch's `check.sh` reads (S10-T4).
 - D-3: "You merge with admin bypass (Recommended)". The Merge gate docs (S10-T5) describe the bypass. This repo will use it on most pull requests.
 - D-4: "A weakened test (Recommended)". The Stop hook runs the same `check.sh` as CI and runs no test command.
 - D-5: "You delete them by hand (Recommended)". This still depends on spike S14-T1 confirming the upgrade prints a note. If it does not, the owner is asked again before S14-T4.
@@ -290,7 +290,7 @@ All in S15-T6. "Row" means the table row with that boundary name in `docs/plan/s
 | Row "harness text changes to deny rules and sandbox" (it appears twice) | In the first copy, add: when tasks share a base, a commit goes to the row whose recorded head holds it; a clean merge is skipped when git's own merge gives the same file; residuals are a forged head and an edit moved by rename detection. The second copy's mitigation cell then points to the first, so the text has one home | S10-fix1-sec-1, S10-fix3-sec-5 |
 | Row "`check.sh` output to Claude" | Say the filter removes control characters and limits length. Plain words in a file name can still reach Claude | S13-T2-sec-7 |
 | Row "agent to the Stop hook retry counter" | Add: two session ids that clean to the same 64 characters share one counter; negligible for UUID ids. Documentation only, because refusing such ids would change a tested rule for no real gain | S13-T1-sec-4 |
-| Row "slimmed CLAUDE.md to agent behaviour" | Say the check proves that the enforcer and test name exist, not that the test exercises the rule. Add the trade-off the owner approved in ledger row 29: "security-reviewer reviews every change" now lives only in agent and skill text | S14-T3-sec-3, S14-T3-sec-5 |
+| Row "slimmed CLAUDE.md to agent behaviour" | Say the check proves that the enforcer and test name exist, not that the test exercises the rule. Add the trade-off in ledger row 29, accepted by the owner (card, 22/12/2026, "Yes, I accept it (Recommended)"): "security-reviewer reviews every change" now lives only in agent and skill text | S14-T3-sec-3, S14-T3-sec-5 |
 | No edit | The "old base:" checks from S14-T4 already use all of the old Agents section, in both test files (`tests/fixtures/claude-md-old-base.md`), so no new fixture is needed | S14-T3-sec-4 |
 | `docs/harness-changes.md`, the S10-T2 "Review fix" row | Add to its reason that the edited line is in `template/.github/scripts/check-patterns.sh`. The Item stays, because the guard reads it | S10-T2-sec-6 |
 | Status of the ten "Trustworthy runs" rows | Mark mitigated, naming the passing check and keeping any accepted residual. "Agent session to merge on GitHub" stays open until the owner confirms the branch rule (S14-fix2-sec-2) | S15-T2-sec-3 (the irreversible-commands row); the rest are a scope item |
@@ -338,7 +338,7 @@ Background: `docs/plan/second-feature-proposal.md`. Decisions (owner, 22/12/2026
 - D-3: built before S17. This repo keeps its single plan until S17 to S20 are finished or moved.
 - D-4 (owner, 23/12/2026, msg: "You copy them, after my yes (Recommended)"): one-off exception to the rule that the session never edits root `.claude/`. In P1-T6 the main session copies `item-dir.sh`, `plan-gate.sh`, `progress-check.sh` and `review-check.sh` from the template, only after both reviews and the owner's acceptance of those versions.
 
-- **One resolver.** `.claude/hooks/item-dir.sh` prints the plan folder for the current branch: `docs/plan` with no `items/` folder, else `docs/plan/items/<id>`. The gate, both Stop hooks and every skill call it. Nothing else parses a branch name. It also refuses links in the path (AC-87).
+- **One resolver.** `.claude/hooks/item-dir.sh` prints the plan folder for the current branch: `docs/plan` with no `items/` folder, else `docs/plan/items/<id>`. The gate, both Stop hooks and every skill call it. Nothing else parses a branch name. It also refuses links in the path (AC-100).
 - **A feature's design stays in its folder.** `items/<id>/` holds the feature's own `intent.md`, `ux.md`, `architecture.md`, `security.md` and `plan.md`, each describing only what changes. The shared files change only at close, so planning one feature never blocks another. AC-20 stays as it is.
 - **Closing a feature.** A new `close-feature` skill runs on the feature's branch after its last slice, before the pull request merges:
   1. Check that every task is `done` and every slice has a judge pass, an owner acceptance or an owner skip.
@@ -353,3 +353,118 @@ Background: `docs/plan/second-feature-proposal.md`. Decisions (owner, 22/12/2026
 # Shared brain (S30 to S35) architecture
 
 Added 22/12/2026, proposed. AC-71 to AC-81. The full design, slices and open questions are in `docs/plan/architecture-brain.md`. S30 tests whether only a person's merge can accept a fact, and nothing else is built if it fails. The sections above are unchanged and still live.
+
+# Checks that cannot be fooled (S22) architecture
+
+Added 23/12/2026, approved the same day (card "Approve S22"). AC-87 to AC-95.
+
+The slice closes review notes about guards that can pass when they should fail. It covers 35 rows of `docs/plan/deferred.md`: 31 need work, 3 are already covered and 1 needs an owner decision. It adds no app, data store, event, dependency or trust boundary. How to run it: n/a (test and script changes; proof is the suite output and the pull request's CI run).
+
+### S22 design
+
+- **Pin, do not blocklist.** The `bash` and `fsm` jobs in `test.yml`, and the whole of `check.yml`, are compared line by line with their expected text, as the `suites`, `commit-size` and `windows` jobs already are. A tab, quoted key, escape or extra step is then refused whatever GitHub makes of it, so nobody has to find out whether GitHub accepts tabs. The existing blocklist checks stay.
+- **Clean merges (`mechanical_merge`).** Merge only the file in question, by its path: take its blob from both parents and their merge base, run `git merge-file`, and skip the merge only when that exits 0 and gives the merged commit's bytes. The file's mode must also equal the clean merge of the three modes. A side with no such file, more than one merge base, or any failed read means "not clean". This replaces `git merge-tree`, which merges whole trees and follows renames.
+- **Unusual file names.** `tasks_unrecorded` reads names NUL-separated and with `--no-renames`.
+- **Commit ownership (`task_of`).** When rows share a base, rank them: recorded head holds the commit, then no usable head, then head excludes the commit. The first row still wins an equal rank. An uncommitted edit never belongs to a row whose recorded head is in this history.
+- **`check-patterns.sh` becomes per-task from a cutoff.** The cutoff is `f797c6528b28ac37e5678a1cf6ccfee4a5e9f33b` (`origin/main` on 23/12/2026). Only commits in `<cutoff>..HEAD` need a row from their own task, so 4213f59, f110b8c and f910ef3 are never attributed if they are ancestors of the cutoff. The guard fails if the cutoff is missing from the clone or is not an ancestor of HEAD. The path also stays in `HARNESS_PATHS`, so the existing row since the Baseline is still required.
+- **Hidden line breaks.** The new class (CR not followed by LF, U+0085, U+2028, U+2029) applies only under `.github/` and `.claude/`. It does not apply to every strict path, because strict files are scanned even when binary and an image under `docs/plan/` can contain a bare CR byte. Under those two folders a binary file is skipped for this class only, unless it is `.yml` or `.yaml`.
+
+One home for each shared piece:
+
+| Piece | Home | First task |
+|---|---|---|
+| `absent`: true only when grep exits 1 | `tests/ci_test.sh` | S22-T3 |
+| `edit_refused`: edit a file, require that it changed, require refusal | `tests/ci_test.sh` | S22-T3 |
+| `ra_without <names>`: every suite except the named ones ran once | `tests/ci_test.sh` | S22-T3 |
+| `job_is <file> <job> <expected>`: exact job text | `tests/ci_test.sh` | S22-T4 |
+
+### S22 checked on 23/12/2026
+
+Run by the main session with git 2.43.0 on this repo's history since the Baseline (18 merge and file pairs that the guard looks at):
+
+- `git -c merge.renames=false merge-tree` and `git merge-tree -X no-renames` still moved an edit into the renamed file. So the gap in S10-fix3-sec-1 is real, and neither option closes it.
+- 17 of the 18 pairs have a non-zero `merge-tree` exit, mostly because another file conflicted. So requiring exit 0 from it would flag clean merges.
+- The one-file merge gives the same skip or count answer as today's guard for all 18 pairs, and counts the rename fixture as a change.
+- 4213f59, f110b8c and f910ef3 are ancestors of the cutoff. No commit after the cutoff changes `check-patterns.sh`. No file under `tests/` was renamed since the Baseline.
+- All 18 pairs pass the mode comparison.
+- `git log -z --name-only --format='C %H'` puts a newline before the first name of an ordinary commit, but a NUL before the first name of a merge. So S22-T1 lists the commits first, then reads each commit's names with `-z`.
+- The new ranking gives the same owner as today's `task_of` for all 239 commits since the Baseline that touch the guarded paths, and for an uncommitted edit.
+- If a commit fails a new rule while a task is built, report the commit and its files. Add a reasoned late row only if the change is real; otherwise ask the owner.
+
+### S22 acceptance criteria
+
+- AC-87: The guard fails, naming the task and the file, when a gate test file changes in a merge in a way a clean merge of that file would not, by a mode change, through a rename, or under a name with special characters, and that task has no reasoned row.
+- AC-88: When tasks share a base, a commit goes to the task whose recorded head holds it, then to a task with no usable head. An uncommitted edit never goes to a finished task. A later change to `check-patterns.sh` needs a reasoned row from its own task.
+- AC-89: Any added, removed, reordered or respelled line in the `bash` or `fsm` job of `test.yml`, or in `check.yml`, fails the CI suite. Comments and blank lines are the only exception.
+- AC-90: A workflow check that looks for forbidden text fails when its search cannot run, for example on an unreadable file.
+- AC-91: After the `check.yml` steps run in the test, neither the token nor its base64 form is in the output, apart from the one mask line, and the clone's git config holds no auth header.
+- AC-92: The suite fails when `PROTECTED` gains a class that no sample path covers, and when part 2 of the installer suite uses a function defined only in part 1.
+- AC-93: The hidden character check reports a lone CR, U+0085, U+2028 and U+2029 in files under `.github/` and `.claude/`. Windows line endings and images there still pass.
+- AC-94: No existing check is removed or weakened. A check that is only renamed is listed with its old and new name in `docs/harness-changes.md`.
+- AC-95: On the pull request's own CI run the slowest shard finishes in under 8 minutes.
+
+### S22 tasks, in build order
+
+Line counts are estimates. Every task that changes a gate test file also adds its own row to `docs/harness-changes.md`.
+
+| Task | Name | AC ids | Files | Lines | Properties | Rows closed |
+|---|---|---|---|---|---|---|
+| S22-T1 | Merges and file names in the guard | AC-87, AC-94 | `tests/harness_guard_test.sh`, `docs/harness-changes.md` | 170 | For generated two-parent merges, the skip applies only when the file's mode and bytes equal a clean three-way merge of that one path | S10-fix3-code-1, S10-fix3-code-2, S10-fix3-sec-1, S10-fix3-sec-2, S10-fix3-sec-3, S10-fix3-sec-4, S10-fix3-sec-6, S10-fix3-sec-7 |
+| S22-T2 | Who owns a commit | AC-88, AC-94 | `tests/harness_guard_test.sh`, `docs/harness-changes.md` (also row 25), `docs/plan/security.md` (row at line 54) | 150 | For generated rows on one base, in any order, the winner has the best rank, and an uncommitted edit never goes to a row with a head in history | S1-fix8-code-6, S10-fix1-code-1, S10-fix1-sec-2, S10-fix1-sec-3, S10-T5-code-3, S10-T5-sec-3 |
+| S22-T3 | Shared helpers for the CI checks | AC-90, AC-92, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md` | 200 | `absent` is true only for grep exit 1, over generated text, patterns and missing files | S8.5-T1-code-5, S21-T1-sec-3, S21-T2-code-3, S21-T3-code-1 |
+| S22-T4 | Exact bash, fsm and pwsh jobs | AC-89, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md` | 180 | The existing decoy sweep, run over every line of the `bash` and `fsm` jobs, is refused exactly when it changes what runs | S8.3-T1-sec-3, S8.3-T1-sec-4, S8.3-T1-sec-5, S8.4-T1-sec-1, S8.4-T1-sec-4, S15-T5-sec-1, S21-T2-code-1, S21-T2-sec-2, S21-merge1-code-1 |
+| S22-T5 | Exact check.yml and token tests | AC-89, AC-91, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md` | 120 | The same decoy sweep over every line of `check.yml` | S10-T4-code-4, S10-T4-sec-5 |
+| S22-T6 | Every protected class has a sample | AC-92, AC-94 | `tests/check_patterns_test.sh` | 60 | Every top-level alternative in `PROTECTED` matches at least one sample; an added random class with no sample is refused | S12-T2-sec-6 |
+| S22-T7 | Hidden line breaks **[owner]** | AC-93, AC-94, AC-95 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh` | 80 | For generated text, a lone CR, U+0085, U+2028 or U+2029 is reported in a `.github/` file, and the same text with only LF or CRLF is not | S8.5-T1-sec-2 |
+
+- S22-T7 is **[owner]** because it changes `template/.github/`, which is installed into other projects. A project with one of these characters in `.github/` or `.claude/` will start to fail its security job after an upgrade. No other task touches `.github/`, `template/.github/`, `.claude/` or `learnings.md`.
+- The root copy `.github/scripts/check-hidden-unicode.sh` is not changed. No root workflow runs it, and the lint command uses the template copy. It is refreshed at the next root upgrade.
+- S22-T2 also runs `tests/root_upgrade_test.sh`, which runs the guard in a clone with uncommitted files.
+- AC-95 is read from the pull request once every task is in. If S22-T7 is dropped, it moves to S22-T6. The slowest shard was 322 s for S21 (`docs/evals.md`, 23/12/2026); the effect of S22 is unknown until measured.
+- CI and deploy: no workflow changes. Cost: no paid service is used; the change in CI minutes is unknown.
+
+### S22 rows and outcomes
+
+| Row | Outcome |
+|---|---|
+| S1-fix8-code-6 | Still true. T2 adds the 7 to 40 hex rule to both texts. The behaviour is already tested |
+| FIX-1-code-2 | Already covered by FIX-4: the `LIB_OK` marker in `lib_check_ok`, and the check "lib_check_ok fails for a helper that exits 0 before any count is checked" |
+| S8.1-T5-sec-1 | Already covered by S8.2-T3: `lock-files.txt` is in `PER_TASK`, with the check "tasks_unrecorded reports a task that changed lock-files.txt when only an earlier task has a row for it". Listed twice in `deferred.md`, once as fixed |
+| S10-fix1-code-1 | Still true. T2 ranks the rows |
+| S10-fix1-sec-2 | Still true, local only. T2 |
+| S10-fix1-sec-3 | Still true. T2 adds the test |
+| S10-fix3-code-1 | Still true. T1 adds an uncommitted edit at a clean merge and a three-parent merge |
+| S10-fix3-code-2 | Still true. T1 uses the one-file merge's own exit status |
+| S10-fix3-sec-1 | Confirmed on 23/12/2026 with a rename fixture. T1 |
+| S10-fix3-sec-2 | Duplicate of S10-fix3-code-2. T1 |
+| S10-fix3-sec-3 | Still true. T1 compares the mode too |
+| S10-fix3-sec-4 | Still true. T1 refuses a missing side |
+| S10-fix3-sec-6 | Still true. T1 |
+| S10-fix3-sec-7 | Still true. T1 |
+| S10-T5-code-3 | Still true. T2 uses the cutoff |
+| S10-T5-sec-3 | Duplicate of S10-T5-code-3. T2 |
+| S12-T2-sec-6 | Still true. T6 |
+| S8.1-T6-sec-4 | Already covered by S8.2-T3: `Skip` in `tests/install.tests.ps1` (line 8) counts a failure off Windows. Listed twice in `deferred.md`, once as fixed. One skip bypasses it: the unreadable-parent checks when run as root with no `CI` variable |
+| S8.3-T1-sec-3 | Still true for `bash`, `fsm` and `check.yml`; the other checked jobs refuse tabs already. T4 pins the jobs, T5 pins `check.yml` |
+| S8.3-T1-sec-4 | Still true. T4 counts a run line only on the step line or at step-key indent |
+| S8.3-T1-sec-5 | Still true. T4 renames the fixture and adds one that is what the old name says |
+| S8.4-T1-sec-1 | Still true of `pr_plain`, but the real `test.yml` is protected by the exact top-level check `top_ok`. T4 adds refused variants for the three spellings |
+| S8.4-T1-sec-4 | Still true. T4 refuses an expression opener or a backslash in those values |
+| S8.5-T1-code-5 | Still true. T3 |
+| S8.5-T1-sec-2 | Still true. T7 |
+| S10-T4-code-4 | Still true. T5 |
+| S10-T4-sec-5 | Still true. T5 |
+| S10-T4-sec-6 | Dropped by the owner, D-S22-1 below |
+| S15-T5-sec-1 | Covered on the real file by `repeats_ok` (S21-T2), still true of `fsm_job_ok`. T4 closes it with S21-merge1-code-1 |
+| S21-T1-sec-3 | Still true. T3 makes `parts_shape` refuse it. The four functions defined in part 1 today are used only there |
+| S21-T2-code-1 | Still true. T4 |
+| S21-T2-code-3 | Still true. T3 |
+| S21-T2-sec-2 | Duplicate of S21-T2-code-1. T4 |
+| S21-T3-code-1 | Still true, and `fsm_refused` is a further copy. T3 |
+| S21-merge1-code-1 | Still true. T4 corrects both check names and calls `unskippable` |
+
+### S22 decisions (owner, 23/12/2026)
+
+- D-S22-1: `check.yml` keeps passing the auth header as it does now. Card: "Drop S10-T4-sec-6 (Recommended)".
+- D-S22-2: S22-T7 makes the installed hidden character check stricter, for `.github/` and `.claude/` only. Card: "Approve stricter check (Recommended)".
+- D-S22-3: `check-patterns.sh` becomes per-task from the cutoff commit. Older commits keep the one row they have. Card: "Approve S22".

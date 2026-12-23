@@ -89,6 +89,18 @@ Mockups and the owner's answers: `docs/plan/ux.md`. Agreed by the owner on 22/12
 - AC-85: The installer tests still run under both PowerShell 7 and Windows PowerShell 5.1 in both workflows. A run on main is never cancelled by a newer push; a pull request run still is.
 - AC-86: No existing check is removed or weakened. On the pull request's own CI run the slowest shard finishes in under 8 minutes.
 
+### Checks that cannot be fooled (S22) acceptance criteria
+
+- AC-87: The guard fails, naming the task and the file, when a gate test file changes in a merge in a way a clean merge of that file would not, by a mode change, through a rename, or under a name with special characters, and that task has no reasoned row.
+- AC-88: When tasks share a base, a commit goes to the task whose recorded head holds it, then to a task with no usable head. An uncommitted edit never goes to a finished task. A later change to `check-patterns.sh` needs a reasoned row from its own task.
+- AC-89: Any added, removed, reordered or respelled line in the `bash` or `fsm` job of `test.yml`, or in `check.yml`, fails the CI suite. Comments and blank lines are the only exception.
+- AC-90: A workflow check that looks for forbidden text fails when its search cannot run, for example on an unreadable file.
+- AC-91: After the `check.yml` steps run in the test, neither the token nor its base64 form is in the output, apart from the one mask line, and the clone's git config holds no auth header.
+- AC-92: The suite fails when `PROTECTED` gains a class that no sample path covers, and when part 2 of the installer suite uses a function defined only in part 1.
+- AC-93: The hidden character check reports a lone CR, U+0085, U+2028 and U+2029 in files under `.github/` and `.claude/`. Windows line endings and images there still pass.
+- AC-94: No existing check is removed or weakened. A check that is only renamed is listed with its old and new name in `docs/harness-changes.md`.
+- AC-95: On the pull request's own CI run the slowest shard finishes in under 8 minutes.
+
 ### Second feature (P1 and P2) acceptance criteria
 
 From `docs/plan/second-feature-proposal.md`. AC-14's last sentence also changed, to allow a branch named in a marker.
@@ -100,7 +112,7 @@ From `docs/plan/second-feature-proposal.md`. AC-14's last sentence also changed,
 - AC-56: `close-feature` writes the root marker only after the owner's own yes to the shared-file diff.
 - AC-57: A scripted test takes a throwaway project through feature one, close, feature two and close. The gate and hooks give the expected answer at each step, and feature two starts from the updated shared files.
 - AC-58: One real run of a second feature in a test project is recorded in `docs/evals.md`, with its cost.
-- AC-87: While `docs/plan/items/` exists, the gate refuses code edits when `docs`, `docs/plan`, `items` or the item folder is a symbolic link, and both Stop hooks block with a clear reason when the current `progress.md` is a link or not a regular file. With no `items/` folder nothing changes.
+- AC-100: While `docs/plan/items/` exists, the gate refuses code edits when `docs`, `docs/plan`, `items` or the item folder is a symbolic link, and both Stop hooks block with a clear reason when the current `progress.md` is a link or not a regular file. With no `items/` folder nothing changes.
 
 ## Architecture
 
@@ -108,9 +120,11 @@ Summary of `docs/plan/architecture.md`. One transition table per machine in `doc
 
 S16 to S20: `docs/plan/architecture-gateway.md`. `cap.sh setup` reads each capability's questions from its manifest. One LiteLLM proxy and its Postgres run in Docker on the owner's computer, with the real key in the system keychain. The unattended runner gets a new capped key for each run.
 
-S21: last section of `docs/plan/architecture.md`. The suites run in 4 parallel jobs, `install` runs in two parts, and the two PowerShell versions run side by side.
+S21: section "Faster CI (S21) architecture" of `docs/plan/architecture.md`. The suites run in 4 parallel jobs, `install` runs in two parts, and the two PowerShell versions run side by side.
 
-P1 (rest) and P2: the last section of `docs/plan/architecture.md`. One resolver, `item-dir.sh`, finds the plan folder for the gate, hooks and skills. A feature's design stays in its own folder until `close-feature` folds it into the shared files.
+S22: section "Checks that cannot be fooled (S22) architecture" of `docs/plan/architecture.md`. The harness guard merges one file by its path instead of whole trees, ranks which task owns a commit, and the CI suite compares the `bash` and `fsm` jobs and `check.yml` line by line.
+
+P1 (rest) and P2: section "Second feature (P1 rest and P2) architecture" of `docs/plan/architecture.md`. One resolver, `item-dir.sh`, finds the plan folder for the gate, hooks and skills. A feature's design stays in its own folder until `close-feature` folds it into the shared files.
 
 ## Security
 
@@ -118,9 +132,11 @@ Summary of `docs/plan/security.md`. No sign-in. Roles: owner, developer agent, c
 
 S16 to S20: 14 rows in the last section of `docs/plan/security.md`. One accepted by the owner, and 13 open (planned), three of them with a residual risk the owner accepted. All on 22/12/2026.
 
-S21: no new trust boundary, secret, permission or dependency (last section of `docs/plan/security.md`).
+S21: no new trust boundary, secret, permission or dependency (section "Faster CI (S21)" of `docs/plan/security.md`).
 
-P1 (rest) and P2: four rows in the last section of `docs/plan/security.md`, all open (planned).
+S22: no new trust boundary, secret, permission or dependency (section "Checks that cannot be fooled (S22)" of `docs/plan/security.md`).
+
+P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security" of `docs/plan/security.md`, all open (planned).
 
 ## Cost
 
@@ -131,6 +147,8 @@ P1 (rest) and P2: four rows in the last section of `docs/plan/security.md`, all 
 
 - S21: standard GitHub-hosted runners are free for this public repository. Agent tokens: unknown.
 
+- S22: no paid service. CI minutes and agent tokens: unknown.
+
 - P1 (rest) and P2: unknown. About A$3.19 a task in one test project slice (`docs/evals.md`) would put eight agent-built tasks near A$26, as a rough guide only. No services or licences.
 
 ## CI and deployment
@@ -140,6 +158,8 @@ CI: `.github/workflows/test.yml` runs `bash tests/run-all.sh`, so adding `fsm` t
 S16 to S20: the stub tests join `tests/run-all.sh`. S18-T5 adds a Linux Docker job and a macOS job to `.github/workflows/test.yml`, with no secrets, and needs the owner's approval. Not deployed.
 
 S21: edits `.github/workflows/test.yml` and `.github/workflows/installer-windows-pr.yml`, approved by the owner on 22/12/2026. Not deployed.
+
+S22: no workflow file changes. S22-T7 changes the installed `template/.github/scripts/check-hidden-unicode.sh`. Not deployed.
 
 P1 (rest) and P2: the new tests join `tests/run-all.sh`. No `.github/` change. Not deployed.
 
@@ -158,7 +178,7 @@ For a project with an app, S1 is the walking skeleton: the boot and one end-to-e
 | P1-T3a | Planning skills and agents use the item folder | P1 | AC-16, AC-17, AC-52, AC-53 | `template/.claude/skills/{intent-interview,ux,architecture,security-plan,plan-approval}/SKILL.md` (`plan-approval` writes the branch on line 4), `template/.claude/agents/{architect,designer,code-reviewer}.md` (closes P1-T3-code-11), `tests/template_test.sh`, `docs/harness-changes.md` | 300 | n/a, prose with static checks |
 | P1-T4 | Docs, installer and template tests | P1 | AC-17, AC-18 | docs/plan-gate.md, README.md, template/docs/, install.sh, tests/template_test.sh, tests/install_test.sh | 200 | n/a, example tests only; existing install tests pass unchanged |
 | P1-T5 | Shared resolver, hooks and settings | P1 | AC-18, AC-19, AC-21 | `template/.claude/hooks/{item-dir,plan-gate,progress-check,review-check}.sh`, `template/.claude/settings.json`, `tests/hooks_test.sh`, `docs/harness-changes.md` | 350 | gate and hooks resolve the same folder for any generated branch and id; no `items/` folder gives today's answers |
-| P1-T6 | Branch named in the marker, and link protections | P1 | AC-14, AC-15, AC-54, AC-87 | `template/.claude/hooks/{item-dir,plan-gate,progress-check,review-check}.sh`, the same four files in root `.claude/hooks/` (copied after the owner accepts them, see below), `tests/hooks_test.sh`, `docs/harness-changes.md` | 260 | for generated branch names and marker sets, allowed only when exactly one marker matches; for a link at any of the guarded places, the gate never opens and the Stop hooks never pass silently |
+| P1-T6 | Branch named in the marker, and link protections | P1 | AC-14, AC-15, AC-54, AC-100 | `template/.claude/hooks/{item-dir,plan-gate,progress-check,review-check}.sh`, the same four files in root `.claude/hooks/` (copied after the owner accepts them, see below), `tests/hooks_test.sh`, `docs/harness-changes.md` | 260 | for generated branch names and marker sets, allowed only when exactly one marker matches; for a link at any of the guarded places, the gate never opens and the Stop hooks never pass silently |
 | P1-T7 | Guide is live | P1 | AC-17, AC-18 | `template/docs/parallel-items.md` (removes "not yet active"; closes P1-T4-code-3, sec-2, sec-3), `docs/plan-gate.md`, `README.md` | 120 | n/a, docs |
 | S1-T1 | Task table and linter | S1 | AC-2 | docs/machines/task.json, scripts/fsm/lint.py, tests/fsm_test.sh | 220 | lint passes a valid table; any single mutation (dropped target, duplicate event, unknown role, orphan state) fails lint |
 | S1-T2 | Engine core: transition, roles, argument checks | S1 | AC-1, AC-7, AC-9 | scripts/fsm/fsm.py, scripts/fsm/fsm.sh, tests/fsm_test.sh | 300 | seeded random event walks never leave the table's states; an illegal event leaves state and history unchanged; hostile strings are refused |
@@ -273,6 +293,20 @@ Order T1, T2, T3. Each task adds its reasoned rows to `docs/harness-changes.md`.
 | S21-T2 | Parallel suite jobs | S21 Faster CI | AC-84, AC-86 | `.github/workflows/test.yml`, `tests/run-all.sh` (`ARMATURE_SKIP_GUARD`), `tests/ci_test.sh`, `docs/harness-changes.md` | 150 | The guard is skipped only when the variable is exactly 1. The shards named in the workflow are exactly 1 to n |
 | S21-T3 | Windows side by side, main never cancelled | S21 Faster CI | AC-85, AC-86 | `.github/workflows/test.yml`, `.github/workflows/installer-windows-pr.yml`, `tests/ci_test.sh`, `docs/harness-changes.md` | 100 | n/a: workflow configuration. Example checks and refused variants |
 
+### Checks that cannot be fooled (S22) tasks
+
+Order T1 to T7. A task that changes a gate test file adds its reasoned rows to `docs/harness-changes.md`. S22-T7 is **[owner]**: it changes a script installed into other projects.
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| S22-T1 | Merges and file names in the guard | S22 Checks that cannot be fooled | AC-87, AC-94 | `tests/harness_guard_test.sh`, `docs/harness-changes.md`. Closes S10-fix3-code-1, S10-fix3-code-2, S10-fix3-sec-1, S10-fix3-sec-2, S10-fix3-sec-3, S10-fix3-sec-4, S10-fix3-sec-6, S10-fix3-sec-7 | 170 | For generated two-parent merges, the skip applies only when the file's mode and bytes equal a clean three-way merge of that one path |
+| S22-T2 | Who owns a commit | S22 Checks that cannot be fooled | AC-88, AC-94 | `tests/harness_guard_test.sh`, `docs/harness-changes.md` (also row 25), `docs/plan/security.md` (row at line 54). Closes S1-fix8-code-6, S10-fix1-code-1, S10-fix1-sec-2, S10-fix1-sec-3, S10-T5-code-3, S10-T5-sec-3 | 150 | For generated rows on one base, in any order, the winner has the best rank, and an uncommitted edit never goes to a row with a head in history |
+| S22-T3 | Shared helpers for the CI checks | S22 Checks that cannot be fooled | AC-90, AC-92, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md`. Closes S8.5-T1-code-5, S21-T1-sec-3, S21-T2-code-3, S21-T3-code-1 | 200 | `absent` is true only for grep exit 1, over generated text, patterns and missing files |
+| S22-T4 | Exact bash, fsm and pwsh jobs | S22 Checks that cannot be fooled | AC-89, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md`. Closes S8.3-T1-sec-3, S8.3-T1-sec-4, S8.3-T1-sec-5, S8.4-T1-sec-1, S8.4-T1-sec-4, S15-T5-sec-1, S21-T2-code-1, S21-T2-sec-2, S21-merge1-code-1 | 180 | The existing decoy sweep, run over every line of the `bash` and `fsm` jobs, is refused exactly when it changes what runs |
+| S22-T5 | Exact check.yml and token tests | S22 Checks that cannot be fooled | AC-89, AC-91, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md`. Closes S10-T4-code-4, S10-T4-sec-5 | 120 | The same decoy sweep over every line of `check.yml` |
+| S22-T6 | Every protected class has a sample | S22 Checks that cannot be fooled | AC-92, AC-94 | `tests/check_patterns_test.sh`. Closes S12-T2-sec-6 | 60 | Every top-level alternative in `PROTECTED` matches at least one sample; an added random class with no sample is refused |
+| S22-T7 | Hidden line breaks **[owner]** | S22 Checks that cannot be fooled | AC-93, AC-94, AC-95 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh`. Closes S8.5-T1-sec-2 | 80 | For generated text, a lone CR, U+0085, U+2028 or U+2029 is reported in a `.github/` file, and the same text with only LF or CRLF is not |
+
 ## Deferred acceptance criteria
 
 - AC-10: slice S2, planned after the owner accepts S1.
@@ -298,4 +332,4 @@ Order T1, T2, T3. Each task adds its reasoned rows to `docs/harness-changes.md`.
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by card "Approve the corrected plan", 23/12/2026 (P1 after PR #179, AC-87). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Approve the corrected plan", 23/12/2026 (P1 after PR #179, now AC-100). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
