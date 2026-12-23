@@ -211,6 +211,10 @@ New third-party components: the LiteLLM and Postgres container images, and `cosi
 
 Added 22/12/2026. No new trust boundary, secret, permission, dependency or action. The workflows keep the `pull_request` trigger, the read-only token, pinned checkouts and dropped credentials, and `tests/ci_test.sh` keeps checking each. The main risk is a check silently not running: AC-82 to AC-84 test for it, and an invalid shard or part fails.
 
+## Checks that cannot be fooled (S22)
+
+Added 23/12/2026. No new trust boundary, secret, permission, dependency or action. The slice tightens the row "harness text changes to deny rules and sandbox" above. S22-T2 updates that row: a recorded head must be 7 to 40 hex characters, a clean merge is skipped only when merging that one file by its path gives the same mode and bytes, and `check-patterns.sh` needs a reasoned row for each task that changes it after commit f797c65. It then removes the rename residual. The main risk is weakening a check while rewriting it: AC-94 forbids that, and both reviewers check it.
+
 # Second feature (P1 rest and P2) security
 
 No sign-in, roles or dependencies added. Same standards as the parallel items rows (A01, A03).
