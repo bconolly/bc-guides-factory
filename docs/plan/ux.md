@@ -202,6 +202,7 @@ Terminal and chat only, no screens. The mockups are text written by the main ses
 - Review: accept suggestions in the terminal, one at a time.
 - Places: it must also work in cloud sessions, including those opened from Claude Desktop and mobile, so review there is by questions in the chat.
 - Final yes: a person merges in GitHub, everywhere. No passphrase.
+- Free design (22/12/2026): the merge link can take up to two minutes to appear, "suggested by an agent" is not shown because GitHub cannot tell, and `brain check` warns if the review workflow has changed.
 
 ## Mockups
 
@@ -227,6 +228,7 @@ Checking the brain:
       DISPUTED      windows-support  two sources disagree
       NO SOURCE     review-limit     add a source or mark it an assumption
       NOT ACCEPTED  ci-windows       changed outside review
+      WORKFLOW DIFFERS               the brain's review workflow has changed
 
     41 facts: 37 ok, 4 need attention
 
@@ -243,7 +245,7 @@ Finding a fact:
 Reviewing in the terminal:
 
     $ brain review
-      1 of 2  NEW  ci-windows  (suggested by an agent)
+      1 of 2  NEW  ci-windows
       "The Windows check is skipped on most pull requests."
       Trust: one-source   Source: pull request #177
 
