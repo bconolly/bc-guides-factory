@@ -133,7 +133,7 @@ What I intend to do is let an installed project plan, build and close one featur
 
 # Shared brain, added 22/12/2026
 
-The owner confirmed this intent on 22/12/2026. It is kept beside the intents above; all are live.
+The owner confirmed this intent on 22/12/2026. On 23/12/2026 they changed how it is delivered: a pattern that uses the customer's own software, with starter context templates. It is kept beside the intents above; all are live.
 
 ## Intent: a shared brain that people and agents can trust
 
@@ -154,29 +154,30 @@ In the owner's order of importance:
 
 ### Must-haves
 
-1. Facts are kept in plain files that people and agents can both read.
+1. Facts are kept in a tool the customer already uses, in a form that people and agents can both read.
 2. Every fact has a source, an owner, a last-checked date and a trust level (assumption, one source, confirmed or disputed), and says which project it applies to, or that it applies to all of them.
-3. Checks flag facts that are out of date, disputed, or missing a source or owner.
+3. Checks flag facts that are out of date, disputed, or missing a source or owner. An agent or the tool's own filters can do this.
 4. An agent can find the relevant facts without reading everything.
-5. Agents suggest facts. Only a person can accept them.
+5. Agents suggest facts. Only a person accepts them. How firmly this is enforced depends on the customer's tool, and the setup checklist says so.
 6. There is one brain per customer, kept fully separate from every other customer's.
+7. Starter context templates, so a new brain does not start from a blank page.
 
 ### Out of scope
 
 - Personal data and customer engagement material in Armature.
 - Copying or syncing data in from other tools. A fact points to its source.
-- A database or search server.
+- A database, search server or hosted service from Armature.
 - An app for viewing and editing. It may come later, outside this repo, and would use the same format.
 - Sharing between customers.
 - Secrets in facts.
 
 ### Platform
 
-A private Git repo per customer, which each of that customer's projects points to. Armature supplies the format and the checks.
+Software the customer already has, with one space per customer that each of their projects points to. Armature supplies the pattern, agent instructions, setup checklist and templates.
 
 ### Success measures
 
-Tried first on Armature itself, with its brain in a separate private repo.
+Tried first on Armature itself, with its brain in a private tool outside this repo.
 
 1. The owner writes 10 real questions. A fresh agent session answers at least 8 correctly from the brain alone and names the source each time.
 2. The owner adds 3 questions the brain cannot answer. The agent says it does not know all 3 times.
