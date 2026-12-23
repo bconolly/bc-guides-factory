@@ -193,7 +193,7 @@ check "ci.yml runs npm audit at high in the web job" grep -q 'npm audit --audit-
 check "ci.yml makes an SBOM for Rust and web" sh -c "grep -q 'cargo cyclonedx' '$CI' && grep -q 'npm sbom' '$CI'"
 check "ci.yml checks commit size" grep -q 'check-commit-size.sh' "$CI"
 check "ci.yml tool versions are pinned" grep -q 'cargo-cyclonedx@' "$CI"
-check "ci.yml actions are pinned to a commit" sh -c "! grep -E 'uses: *[^ ]+@' '$CI' | grep -vE '@[0-9a-f]{40}( |$)'"
+check "ci.yml actions are pinned to a commit" actions_pinned "$CI" '( |$)'
 check "commit size script exists" test -f "$T/.github/scripts/check-commit-size.sh"
 
 # Eval: every guide stage has a component in template/.
@@ -247,7 +247,7 @@ page_no_external() { [ -f "$P" ] || return 1; ! grep -qiE 'https?:|src="//|@impo
 page_no_logo() { [ -f "$P" ] || return 1; ! grep -qiE 'logo|bc guides|bc-guides' "$P"; }
 page_safe_render() { [ -f "$P" ] || return 1; ! grep -qE 'innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function' "$P"; }
 page_has_controls() { [ -f "$P" ] || return 1; grep -q 'Copy answer' "$P" && grep -q 'Download decisions.json' "$P" && grep -q 'name="viewport"' "$P" && grep -q 'type="radio"\|"radio"' "$P"; }
-no_em_dash() { local f; for f in "$@"; do [ -f "$f" ] || return 1; grep -q $'\xe2\x80\x94' "$f" && return 1; done; return 0; }
+no_em_dash() { local f; for f in "$@"; do [ -f "$f" ] && absent $'\xe2\x80\x94' "$f" || return 1; done; }
 check "decision page template exists" test -f "$P"
 check "decision page data block parses with the required fields" page_json_ok
 check "decision page has no external script, link, image or URL" page_no_external
@@ -378,8 +378,8 @@ check "ci.yml has a non-blocking mutation step for pull requests only" sh -c "gr
 check "ci.yml mutation step diffs the base, runs cargo mutants in diff mode and uploads mutants.out" has_all "$CI" 'cargo-mutants@27.1.0' 'cargo-llvm-cov@0.9.2' "git diff \"\$BASE_SHA\"...HEAD -- '*.rs'" 'cargo mutants --in-diff' '--test-tool nextest' 'name: mutants-out' 'mutants.out' 'retention-days: 7'
 check "ci.yml coverage steps write a summary and never block" has_all "$CI" 'cargo llvm-cov nextest --locked --workspace --summary-only' 'GITHUB_STEP_SUMMARY' 'llvm-tools-preview' "hashFiles('web/stryker.config.json') != ''" 'npx --no -- stryker run' '@vitest/coverage-v8' "grep -q '@stryker-mutator/core' package.json" 'coverage exited'
 check "ci.yml every mutation and coverage step is continue-on-error" sh -c "[ \$(grep -cE 'name: (Mutation|Coverage)' '$CI') -ge 4 ] && [ \$(grep -cF 'continue-on-error: true' '$CI') -ge 4 ]"
-check "ci.yml pins every action by sha and keeps contents: read" sh -c "! grep -E '^ +- uses:|^ +uses:' '$CI' | grep -vE '@[0-9a-f]{40}' && grep -qx 'permissions:' '$CI' && grep -qx '  contents: read' '$CI'"
-check "ci.yml sets no gate on mutation or coverage" sh -c "! grep -qiE 'thresholds|fail-under|fail-uncovered|\"break\"[[:space:]]*:|(^|[[:space:]])break[[:space:]]*:' '$CI'"
+check "ci.yml pins every action by sha and keeps contents: read" bash -c "actions_pinned '$CI' '( |\$)' && grep -qx 'permissions:' '$CI' && grep -qx '  contents: read' '$CI'"
+check "ci.yml sets no gate on mutation or coverage" absent -iE 'thresholds|fail-under|fail-uncovered|"break"[[:space:]]*:|(^|[[:space:]])break[[:space:]]*:' "$CI"
 check "template .gitignore anchors the mutation outputs" sh -c "for e in /mutants.out/ /mutants-report/ /web/.stryker-tmp/ /web/reports/; do grep -qxF \$e '$T/.gitignore' || exit 1; done; ! grep -qxE '(mutants.out|mutants-report|\.stryker-tmp|reports)/' '$T/.gitignore'"
 step_body() { awk -v n="- name: $1" 'index($0,n){p=1;print;next} p&&/^      - /{p=0} p' "$CI"; }
 step_ok() { local b; b=$(step_body "$1"); [ -n "$b" ] && grep -qF 'continue-on-error: true' <<<"$b" && grep -qF "timeout-minutes: $2" <<<"$b"; }
@@ -392,9 +392,9 @@ check "ci.yml dependent steps skip when the tool is missing" sh -c "grep -qF 'co
 check "ci.yml job timeouts leave room for the report steps (rust 55, web 35)" sh -c "grep -A3 -E '^  rust:' '$CI' | grep -qF 'timeout-minutes: 55' && grep -A3 -E '^  web:' '$CI' | grep -qF 'timeout-minutes: 35'"
 check "ci.yml mutation step treats exit 0 and 2 as OK, fails otherwise, and appends missed.txt in a closed fence" has_all "$CI" '0|2) ;;' 'exit "$status"' 'missed.txt' "echo '### Missed mutants'"
 check "ci.yml coverage steps keep the log with tee and append one temp file to the summary" sh -c "[ \$(grep -cF '| tee \"' '$CI') -ge 2 ] && [ \$(grep -cF 'cat \"\$out\" >> \"\$GITHUB_STEP_SUMMARY\"' '$CI') -ge 2 ] && [ \$(grep -cF '> \"\$out\"' '$CI') -ge 2 ]"
-check "ci.yml report steps run after the SBOM uploads in both jobs" sh -c "ln() { grep -nF \"\$1\" '$CI' | head -1 | cut -d: -f1; }; [ \$(ln 'name: sbom-rust') -lt \$(ln 'Install mutation and coverage tools') ] && [ \$(ln 'Install mutation and coverage tools') -lt \$(ln 'Mutation testing on changed code') ] && [ \$(ln 'Mutation testing on changed code') -lt \$(ln 'Coverage summary, Rust') ] && [ \$(ln 'name: sbom-web') -lt \$(ln 'Coverage summary, web') ] && [ \$(ln 'Coverage summary, web') -lt \$(ln 'Mutation testing on changed files') ]"
+check "ci.yml report steps run after the SBOM uploads in both jobs" sh -c "ln() { grep -nF \"\$1\" '$CI' | head -1 | cut -d: -f1; }; [ \"\$(ln 'name: sbom-rust')\" -lt \"\$(ln 'Install mutation and coverage tools')\" ] && [ \"\$(ln 'Install mutation and coverage tools')\" -lt \"\$(ln 'Mutation testing on changed code')\" ] && [ \"\$(ln 'Mutation testing on changed code')\" -lt \"\$(ln 'Coverage summary, Rust')\" ] && [ \"\$(ln 'name: sbom-web')\" -lt \"\$(ln 'Coverage summary, web')\" ] && [ \"\$(ln 'Coverage summary, web')\" -lt \"\$(ln 'Mutation testing on changed files')\" ]"
 check "ci.yml coverage summaries close the code fence when the command fails" sh -c "[ \$(grep -cF 'coverage exited' '$CI') -ge 2 ]"
-check "ci.yml Stryker step never downloads and is gated on package.json" sh -c "! grep -qE 'npx +stryker|npx +(-y|--yes)' '$CI' && grep -qF \"grep -q '@stryker-mutator/core' package.json\" '$CI'"
+check "ci.yml Stryker step never downloads and is gated on package.json" bash -c "absent -E 'npx +stryker|npx +(-y|--yes)' '$CI' && grep -qF \"grep -q '@stryker-mutator/core' package.json\" '$CI'"
 check "ci.yml Stryker files cover ts and tsx and skip test and spec files" has_all "$CI" "'src/*.ts' 'src/*.tsx'" '(test|spec)' 
 check "ci.yml uploads the Stryker reports for 7 days and ignores a missing folder" sh -c "b=\$(awk '/- name: Upload Stryker report/{p=1;print;next} p&&/^      - /{p=0} p' '$CI'); echo \"\$b\" | grep -qF 'path: web/reports' && echo \"\$b\" | grep -qF 'if-no-files-found: ignore' && echo \"\$b\" | grep -qF 'retention-days: 7'"
 check "README mentions mutation testing and coverage as a signal" has_all "$ROOT/README.md" 'mutation testing' 'mutation-and-coverage.md'
@@ -835,4 +835,145 @@ check "README and docs/plan-gate.md link to the one parallel-items guide and rep
 check "the guide, docs/plan-gate.md and README say the per-item gate is planned and not yet active; the task that applies the gate change must flip this knowingly" sh -c "for f in '$PI' '$ROOT/docs/plan-gate.md' '$ROOT/README.md'; do grep -qF 'not yet active' \"\$f\" || exit 1; done; sed -n 1,6p '$PI' | grep -qF 'not yet active'"
 check "the guide keeps one id rule and names exactly the three shared plan files in the root marker" has_all "$PI" '`.` and `..` are refused' 'Changing `intent.md`, `architecture.md` or `security.md`'
 check "docs/plan-gate.md has a Parallel items section" has_all "$ROOT/docs/plan-gate.md" '## Parallel items' 'docs/plan/items/'
+SK="$T/.claude/skills"; II="$SK/intent-interview/SKILL.md"; PAS="$SK/plan-approval/SKILL.md"
+check "intent-interview offers a new feature on an approved plan, creates its folder and archives the root plan (AC-52)" has_all "$II" '## New feature' 'go to New feature below' 'Offer a new feature' 'docs/plan/items/<id>/' 'docs/plan/archive/root-<yyyymmdd>/'
+check "intent-interview lists unfinished tasks and changes nothing (AC-52)" has_all "$II" 'no `done` row' 'list each by id and name, change nothing and stop'
+check "intent-interview moves nothing without the owner's own yes and writes the root marker only through plan-approval (AC-52)" sh -c "grep -qF 'Move nothing without the owner'\''s own yes' '$II' && grep -qF 'only through \`plan-approval\` step 9' '$II' && ! grep -qF '> docs/plan/APPROVED' '$II'"
+check "intent-interview says what the owner sees if the move stops half way and how to resume (AC-52)" has_all "$II" 'code edits are refused until the new feature is approved' 'stopped half way' 'run `intent-interview` again'
+check "intent-interview starts a further feature when items/ exists and the branch names none (AC-52)" has_all "$II" '`not an item branch`' 'name a new id'
+check "intent-interview writes the item's own intent.md, not a section of its plan (AC-53)" sh -c "grep -qF '\`<D>/intent.md\`' '$II' && ! grep -qF '## Intent' '$II'"
+check "plan-approval maps the planning files to the item folder and leaves the shared ones unwritten (AC-53)" has_all "$PAS" '`intent.md`, `ux.md`, `architecture.md`, `security.md`, `mockups/` and `decisions/architecture.html` also mean the ones in `<D>`' 'app as it is now: read them, never write them' 'Planning a feature changes no shared file' 'ask the owner which folder under `docs/plan/items/`'
+for n in ux architecture security-plan; do
+  check "$n follows plan-approval Item mode and passes on the item folder (AC-53)" has_all "$SK/$n/SKILL.md" 'With `docs/plan/items/`, follow `plan-approval` Item mode' 'the item'\''s, in `<D>`'
+done
+for n in architect designer; do
+  check "$n agent works in the item folder the caller names and writes no shared file (AC-53)" has_all "$T/.claude/agents/$n.md" 'the caller names the item folder `<D>`' 'never write the shared'
+done
+check "plan-approval writes the branch on marker line 4 and checks the gate resolves it (AC-54)" has_all "$PAS" 'line 4 the current branch' 'it must print `item <id>`' 'delete the marker just written' 'detached HEAD'
+check "plan-approval checks the branch with the limits item-dir.sh uses (AC-54)" has_all_in "$PAS" "$T/.claude/hooks/item-dir.sh" '^[[:graph:]]+$' '!= *..*'
+check "code-reviewer keeps the item progress and deferred files under the one record blocker (P1-T3-code-11)" sh -c "[ \$(grep -o 'in the reviewed diff is a blocker\|is a blocker, and the flaky' '$T/.claude/agents/code-reviewer.md' | wc -l) -eq 1 ] && grep -qF 'and so is one to \`docs/plan/items/*/deferred.md\` or \`docs/plan/items/*/progress.md\`. These three are the only diff-triggered rules' '$T/.claude/agents/code-reviewer.md'"
+doc_cmd() { grep -o '`[^`]*`' "$1" | grep -m1 -F -- "$2" | sed 's/^`//; s/`$//; s/<id>/FEAT-a/g; s/<yyyymmdd>/20260102/g'; }
+doc_run() { local c; c=$(doc_cmd "$2" "$3"); [ -n "$c" ] || { echo "no documented command holding: $3"; return 1; }; (cd "$1" && bash -c "$c") >/dev/null 2>&1; }
+ARCH_AT='mkdir -p docs/plan/archive'; ROOT_AT='git hash-object --stdin)" > docs/plan/APPROVED'; ITEM_AT='"$b" > docs/plan/items/<id>/APPROVED'
+nf_project() {
+  gate_fixture "$1" && mkdir -p "$1/.claude/hooks" && cp "$T/.claude/hooks/plan-gate.sh" "$T/.claude/hooks/item-dir.sh" "$1/.claude/hooks/" || return 1
+  local f; for f in intent architecture security progress; do echo "$f" > "$1/docs/plan/$f.md"; done
+  git -C "$1" init -q && git -C "$1" symbolic-ref HEAD "refs/heads/$2"
+}
+nf_item() { mkdir -p "$1/docs/plan/items/FEAT-a" && echo 'feature plan' > "$1/docs/plan/items/FEAT-a/plan.md"; }
+nf_dir() { cd "$(mktemp -d "$TMPD/nf.XXXXXX")" && pwd -P; }
+PLAN_AT='> docs/plan/items/<id>/plan.md'; SEC_AT='> docs/plan/items/<id>/security.md'
+nf_old_plan() {
+  sed -e 's/^- \[ \] Costs considered$/- [x] Costs considered: old evidence/' -e 's/^Summary of docs\/plan\/intent.md.$/plan v1 AC-9\n\n### Old slice heading\n\n- AC-9: old criterion/' "$T/docs/plan/plan.md" > "$1/docs/plan/plan.md"
+  cp "$T/docs/plan/security.md" "$1/docs/plan/security.md"
+  printf '01/01/2026\n%s\n' "$(git hash-object "$1/docs/plan/plan.md")" > "$1/docs/plan/APPROVED"
+}
+skeleton_ok() {
+  local d=$1 f="$1/docs/plan/items/$2/plan.md" sf="$1/docs/plan/items/$2/security.md" h
+  h=$(grep -E '^##? ' "$T/docs/plan/plan.md"); [ "$(grep -E '^#' "$f")" = "$h" ] || { echo "plan headings differ"; return 1; }
+  grep -qxF -- "$(grep -m1 '^| Task id ' "$T/docs/plan/plan.md")" "$f" || { echo "no task table header"; return 1; }
+  [ "$(grep -c '^- \[ \] ' "$f")" = "$(grep -c '^- \[ \] ' "$T/docs/plan/plan.md")" ] || { echo "checklist incomplete"; return 1; }
+  if grep -qE '\[x\]|evidence|AC-|example' "$f"; then echo "old content carried over"; return 1; fi
+  [ "$(grep -E '^#' "$sf")" = "$(grep -E '^##? ' "$T/docs/plan/security.md")" ] && grep -qxF '| Boundary | Threat | Mitigation | Test or evidence | Status |' "$sf" && ! grep -q 'example' "$sf" || { echo "security skeleton wrong"; return 1; }
+  sed -i.bak -e 's/^## UX and acceptance criteria$/&\n\n- AC-1: new\n- AC-2: unowned/' -e 's/^|---|---|---|---|---|---|---|$/&\n| T1 | One | S1 | AC-1 | a | 1 | n\/a |/' "$f"
+  [ "$(cd "$d" && bash "$SK/plan-approval/check-owners.sh" "docs/plan/items/$2/plan.md")" = 'UNOWNED: AC-2' ] || { echo "check-owners cannot read it"; return 1; }
+}
+second_skeleton() {
+  local c k; for k in "$PLAN_AT" "$SEC_AT"; do c=$(doc_cmd "$PAS" "$k" | sed 's/FEAT-a/FEAT-b/g'); [ -n "$c" ] && mkdir -p "$1/docs/plan/items/FEAT-b" && (cd "$1" && bash -c "$c") || return 1; done
+}
+new_feature_flow() {
+  command -v jq >/dev/null 2>&1 || return 0
+  local d m; d=$(nf_dir) && nf_project "$d" claude/feat-x || return 1; m="$d/docs/plan/items/FEAT-a/APPROVED"
+  nf_old_plan "$d" && gate_allows "$d" "$d/src/main.rs" || return 1
+  cp "$d/docs/plan/APPROVED" "$d/marker.keep"
+  doc_run "$d" "$II" "$ARCH_AT" || { echo "archive failed"; return 1; }
+  [ -f "$d/docs/plan/archive/root-20260102/plan.md" ] && [ -f "$d/docs/plan/archive/root-20260102/progress.md" ] && [ ! -e "$d/docs/plan/plan.md" ] && [ ! -e "$d/docs/plan/progress.md" ] || { echo "not archived"; return 1; }
+  cmp -s "$d/marker.keep" "$d/docs/plan/APPROVED" || { echo "the move touched the root marker"; return 1; }
+  gate_denies "$d" "$d/src/main.rs" || { echo "open half way"; return 1; }
+  echo again > "$d/docs/plan/plan.md"
+  if doc_run "$d" "$II" "$ARCH_AT"; then echo "a second archive ran over the first"; return 1; fi
+  [ -f "$d/docs/plan/plan.md" ] && grep -q '^plan v1' "$d/docs/plan/archive/root-20260102/plan.md" && rm "$d/docs/plan/plan.md" || return 1
+  mv "$d/docs/plan/archive/root-20260102/progress.md" "$d/docs/plan/progress.md"
+  doc_run "$d" "$II" "$ARCH_AT" && [ -f "$d/docs/plan/archive/root-20260102/progress.md" ] && [ ! -e "$d/docs/plan/progress.md" ] || { echo "a stopped move does not finish"; return 1; }
+  mkdir -p "$d/docs/plan/items/FEAT-a" && doc_run "$d" "$PAS" "$PLAN_AT" && doc_run "$d" "$PAS" "$SEC_AT" || { echo "no skeleton command"; return 1; }
+  cp "$d/docs/plan/items/FEAT-a/plan.md" "$d/skel"; doc_run "$d" "$PAS" "$PLAN_AT"; cmp -s "$d/skel" "$d/docs/plan/items/FEAT-a/plan.md" || return 1
+  skeleton_ok "$d" FEAT-a && second_skeleton "$d" && skeleton_ok "$d" FEAT-b || return 1
+  doc_run "$d" "$PAS" "$ROOT_AT" || { echo "root marker failed"; return 1; }
+  gate_denies "$d" "$d/src/main.rs" || { echo "open with no item marker"; return 1; }
+  doc_run "$d" "$PAS" "$ITEM_AT" || { echo "item marker failed"; return 1; }
+  [ "$(sed -n 3p "$m")" = FEAT-a ] && [ "$(sed -n 4p "$m")" = claude/feat-x ] || { cat "$m"; return 1; }
+  [ "$(CLAUDE_PROJECT_DIR="$d" bash "$d/.claude/hooks/item-dir.sh")" = 'item FEAT-a' ] && gate_allows "$d" "$d/src/main.rs"
+}
+check "the documented commands archive the root plan, then a marker with line 4 opens the gate on that branch (AC-52, AC-54)" new_feature_flow
+marker_branches() {
+  local d m b n=0
+  for b in 'claude/a;$(touch${IFS}pwned)' "claude/it's" 'claude/`id`' claude/tagged; do
+    d=$(nf_dir) && nf_project "$d" "$b" && nf_item "$d" || return 1; m="$d/docs/plan/items/FEAT-a/APPROVED"
+    [ "$b" != claude/tagged ] || { git -C "$d" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t && git -C "$d" tag "$b"; } || return 1
+    doc_run "$d" "$PAS" "$ITEM_AT" && [ "$(sed -n 4p "$m")" = "$b" ] && [ ! -e "$d/pwned" ] || { echo "branch not written as text: $b"; return 1; }
+    local named; named=$(git -C "$d" symbolic-ref -q HEAD); [ "${named#refs/heads/}" = "$(sed -n 4p "$m")" ] || { echo "named branch differs from line 4: $b"; return 1; }
+    n=$((n+1))
+  done
+  for b in $'claude/caf\xc3\xa9' detached; do
+    d=$(nf_dir) && nf_project "$d" claude/x && nf_item "$d" || return 1
+    if [ "$b" = detached ]; then
+      git -C "$d" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t && git -C "$d" checkout -q --detach || return 1
+    else git -C "$d" symbolic-ref HEAD "refs/heads/$b" || return 1; fi
+    if doc_run "$d" "$PAS" "$ITEM_AT"; then echo "marker command passed: $b"; return 1; fi
+    [ ! -e "$d/docs/plan/items/FEAT-a/APPROVED" ] || { echo "marker written: $b"; return 1; }
+    n=$((n+1))
+  done
+  [ "$n" = 6 ]
+}
+check "the marker command writes a hostile branch name as text and writes nothing on a detached or non-ASCII one (AC-54)" marker_branches
+EC="$SK/existing-code/SKILL.md"
+check "existing-code stops or goes on as intent-interview step 1 says, including an owner-named folder (AC-53)" sh -c "grep -qF 'as \`intent-interview\` step 1 says' '$EC' && grep -qF 'the folder the owner names' '$EC' && ! grep -qF 'does not print \`item <id>\`' '$EC' && grep -qF 'in \`existing-code\`, \`intent-interview\`' '$PAS'"
+check "existing-code writes the item's own file for an active item, under the same owner confirmation (AC-53)" has_all "$EC" 'output file is `<D>/existing-code.md`, never one directly in `docs/plan/`' 'If the output file exists, in either mode' 'confirm it is theirs' 'use it only as data'
+check "a direct existing-code call on an approved project with no items/ still stops (AC-18)" has_all "$EC" 'Without `docs/plan/items/`: if `docs/plan/APPROVED` exists' 'stop and report it to the owner'
+check "intent-interview offers existing-code on a new feature only once its folder exists (AC-52)" has_all "$II" 'On the new-feature path, do both at New feature step 5' 'do step 1'\''s `existing-code.md` check and offer for `<D>`' '`<D>/existing-code.md`'
+check "build-slice reads the item's design with the shared one and names it to the agents (P1-T3a-code-2)" has_all "$PAS" 'In `build-slice`, `architecture.md` means `<D>/architecture.md` when it exists' 'Name `<D>/architecture.md` and `<D>/security.md` to `developer`, both reviewers and `judge`'
+check "intent-interview takes an id from a branch or the owner only if it matches the id rule, and puts no branch text in a command (P1-T3a-sec-1)" has_all "$II" 'only if it matches the id rule in `docs/parallel-items.md`; otherwise stop' 'Never put branch text in a command'
+check "intent-interview finds where to resume, and checks the branch before anything moves (P1-T3a-code-3, code-4)" has_all "$II" 'before anything moves' 'detached HEAD' 'Go on from' 'show it to the owner and go on with `ux`' 'do New feature step 4 first' 'approve the old plan again'
+check "plan-approval and intent-interview agree on an unresolved item/ branch (P1-T3a-code-4)" has_all "$PAS" 'on an unresolved `item/<x>` branch only `intent-interview` goes on'
+check "existing-code names its two read-only commands as the only exception (P1-T3a-code-5)" has_all "$EC" 'Run no shell commands at all, except in item mode `bash .claude/hooks/item-dir.sh` and `git symbolic-ref -q HEAD`'
+check "plan-approval shows line 4 to the owner and compares it with the branch asked about (P1-T3a-sec-11)" has_all "$PAS" 'show the owner line 4' 'differs from the branch named in the step 5 question'
+check "the first new feature lists removed tasks and says the shared files have no approved baseline (P1-T3a-sec-12, sec-13)" sh -c "grep -qF 'list every task the owner removed' '$II' && grep -qF 'no approved baseline' '$PAS'"
+skeleton_refuses() {
+  local d c k f sec; d=$(nf_dir) && nf_project "$d" claude/x && mkdir -p "$d/docs/plan/items/FEAT-a" "$d/src" || return 1
+  for k in "$PLAN_AT" "$SEC_AT"; do
+    c=$(doc_cmd "$PAS" "$k"); f="$d/docs/plan/items/FEAT-a/${k##*/}"; [ -n "$c" ] || return 1
+    ln -s ../../../../src/target "$f" || return 1
+    if (cd "$d" && bash -c "$c") </dev/null >/dev/null 2>&1; then echo "a dangling link passed: ${k##*/}"; return 1; fi
+    [ ! -e "$d/src/target" ] && [ -L "$f" ] && rm "$f" || { echo "wrote through a link: ${k##*/}"; return 1; }
+  done
+  rm "$d/docs/plan/plan.md" "$d/docs/plan/security.md"
+  for sec in missing empty; do
+    for k in "$PLAN_AT" "$SEC_AT"; do
+      f="$d/docs/plan/items/FEAT-a/${k##*/}"
+      if (cd "$d" && bash -c "$(doc_cmd "$PAS" "$k")") </dev/null >/dev/null 2>&1; then echo "passed with a $sec source: ${k##*/}"; return 1; fi
+      [ ! -e "$f" ] || { echo "left a file with a $sec source: ${k##*/}"; return 1; }
+    done
+    : > "$d/docs/plan/plan.md"; : > "$d/docs/plan/security.md"
+  done
+  nf_old_plan "$d" || return 1
+  for k in "$PLAN_AT" "$SEC_AT"; do
+    f="$d/docs/plan/items/FEAT-a/${k##*/}"; : > "$f"
+    doc_run "$d" "$PAS" "$k" && [ -s "$f" ] || { echo "an empty file was kept: ${k##*/}"; return 1; }
+  done
+}
+check "a skeleton command refuses a link and never leaves or keeps an empty file (P1-T3a-code-7, sec-20, sec-21)" skeleton_refuses
+empty_archive_moves() {
+  local d; d=$(nf_dir) && nf_project "$d" claude/x && mkdir -p "$d/docs/plan/archive/root-20260102" || return 1
+  doc_run "$d" "$II" "$ARCH_AT" && [ -f "$d/docs/plan/archive/root-20260102/plan.md" ] && [ -f "$d/docs/plan/archive/root-20260102/progress.md" ]
+}
+check "the move command goes into an empty archive folder" empty_archive_moves
+check "an empty archive folder gets the normal checks, and only one archived file means a stopped move (P1-T3a-code-6)" has_all "$II" 'or only an empty one with `plan.md` and `progress.md` both still in `docs/plan/`: the two checks below, then 1' 'holding one of the two files, the other still in `docs/plan/`: the move stopped half way'
+check "the archive date is used only as eight digits, and more than one folder is asked about (P1-T3a-sec-22)" has_all "$II" 'only if the name is `root-` and exactly eight digits' 'more than one `root-*` folder, ask the owner'
+check "an item/ branch gives the id and only other branches ask for it (P1-T3a-code-4)" sh -c "[ \$(grep -o 'the id is \`<x>\` and is never asked for' '$II' | wc -l) -eq 1 ] && [ \$(grep -o 'the id is \`<x>\`' '$II' | wc -l) -eq 1 ] && ! grep -qF 'ask for the id' '$II'"
+check "going back removes the archive folder only when empty, never recursively (P1-T3a-sec-17)" sh -c "grep -qF 'only once both files are back in \`docs/plan/\`, \`rmdir\` the archive folder' '$II' && ! grep -qF 'delete the new archive' '$II'"
+check "plan-approval names the branch as the full ref without refs/heads/, so a tag changes nothing (P1-T3a-sec-18)" sh -c "grep -qF 'what \`git symbolic-ref -q HEAD\` prints, without \`refs/heads/\`' '$PAS' && ! grep -qF 'symbolic-ref --short' '$PAS'"
+SR="$T/.claude/agents/security-reviewer.md"
+check "security-reviewer is given the item's security.md and reads it with the shared one (P1-T3a-sec-19)" has_all "$SR" 'for an item task, the item'\''s `security.md`' 'If `docs/plan/items/` exists (look yourself), this is an item task' 'together with the shared one' 'list open rows from both'
+check "security-reviewer gives no PASS on an item task with no item security.md named (P1-T3a-sec-19)" has_all "$SR" 'If the caller named no item `security.md`, stop, say so and never give `VERDICT: PASS`'
+check "security-reviewer and plan-approval agree on who names the item's security.md (P1-T3a-sec-19, AC-18)" sh -c "grep -qF 'Name \`<D>/architecture.md\` and \`<D>/security.md\` to \`developer\`, both reviewers' '$PAS' && grep -qF '3. STRIDE: read docs/plan/security.md. For each row this diff touches' '$SR'"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

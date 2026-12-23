@@ -223,7 +223,8 @@ A fact, as a row in whichever tool the customer uses:
 Asking, in any Claude session that can reach the tool:
 
     You: How do I run the tests?
-    Claude: Run `bash tests/run-all.sh`. (test-command, confirmed, checked 22/12/2026. Source: CLAUDE.md, "Test command")
+    Claude: Run `bash tests/run-all.sh`.
+      (test-command: CLAUDE.md, "Test command", checked 22/12/2026)
 
     You: Who hosts the website?
     Claude: The brain has no accepted fact on that, so I don't know. Do you want to suggest one?
@@ -245,8 +246,8 @@ Checking:
 ## Acceptance criteria
 
 - AC-71: The pattern defines each fact's fields in one place: id, fact, project (or all), status, trust, owner role, source, checked and check-again dates, and who accepted it.
-- AC-72: Asked to check the brain, an agent lists facts that are out of date, disputed, missing a field, or accepted without a name and date. An assumption needs no source.
-- AC-73: An agent answers from accepted facts only and gives the source and checked date. Problem facts carry a warning.
+- AC-72: Asked to check the brain, an agent lists facts that are out of date, disputed, missing a field, or accepted without a role and date. An assumption needs no source.
+- AC-73: An agent answers from accepted facts only. It gives a short answer, then one line with the fact's id, source and checked date. It adds a warning only when a fact has a problem.
 - AC-74: When nothing matches, the agent says it does not know and does not guess.
 - AC-75: Suggestions are marked as suggestions and are never used as answers.
 - AC-76: The agent instructions forbid accepting a fact, and the checklist helps the customer set access so the tool blocks it where it can.
@@ -258,3 +259,40 @@ Checking:
 - AC-96: Six starter templates cover a start page, glossary, systems and data, ways of working, decisions and open questions. Each says what goes in it and has made-up examples.
 
 The four-week upkeep measure stays in `docs/plan/intent.md`, because it cannot be checked at the end of the slice.
+
+## Honest safeguards and headers (S31 to S34) acceptance criteria
+
+No screens. The new end of an install whose settings file was kept:
+
+    PLAN GATE NOT ACTIVE
+    Your .claude/settings.json was kept and does not run the plan gate.
+    Missing: plan gate, deny rules, sandbox.
+    The template copy is saved beside it. Merge it by hand, then start Claude Code.
+
+- AC-101: `install.ps1` runs `install.sh` in WSL2 with the same target and options, passes back its exit code, and handles spaces, quotes, `$` and `;` in a path as plain text. With no usable WSL2 it changes nothing and says how to install it.
+- AC-102: When the project's `.claude/settings.json` does not run `plan-gate.sh`, install and upgrade end with "PLAN GATE NOT ACTIVE", say what is missing, and save the template copy beside it. The owner's file is not changed.
+- AC-103: The installer says the sandbox is on only when the project's settings turn it on. It warns when `jq` is missing. `--help` prints the usage and exits 0.
+- AC-104: Every stack gets `.github/workflows/security.yml` with the hidden Unicode, gitleaks, new-dependency and Semgrep steps and the commit-size job, unchanged. `ci.yml` keeps only the Rust and web jobs. An upgrade adds the file, and says so when a kept, edited `ci.yml` still has its own copies.
+- AC-105: The settings deny Claude's file tools reading the common credential locations in the home folder, such as `~/.ssh` and `~/.aws`. No existing deny is removed.
+- AC-106: Upgrading `active-security` replaces a file the owner never edited and keeps one they did. If any file is kept, the new version is not recorded and `doctor` warns.
+- AC-107: The fuzz run fails when `cargo fuzz list` fails.
+- AC-108: The React snippet check exits non-zero when any test file fails, and auto-update then rejects the draft.
+- AC-109: Every tracked file that is not exempt starts with a valid header. A CI check names each file that does not. An unreadable file or malformed header fails.
+- AC-110: The comment ratchet ignores only a valid header of up to 6 lines. Any other new comment line still counts.
+
+## Deferred list (S33 follow-up and S35) acceptance criteria
+
+No screens. Messages only.
+
+- AC-111: `doctor` warns after any capability install that did not finish, whatever exit code the installer or a tool it runs gives, and also when the version record could not be written.
+- AC-112: After an uninstall says it kept a file, no later install or uninstall replaces or removes that file without `--force`.
+- AC-113: `cap.sh` prints no control characters from a project's or a capability's files. It never suggests a command that holds an invalid name. `status` and `uninstall` finish when a link, folder or pipe stands where a file should be.
+- AC-114: A crash inside `cargo fuzz list` is reported as a tool error with exit 2, not as a crashed target.
+- AC-115: Auto-update rejects a React draft that has no test. The React check fails when no test ran. A rejected draft leaves no verified stamp, and the log says which test failed.
+- AC-117: Each rule that two shipped checks share has one copy, or a test fails when the copies differ.
+- AC-118: Setup stops before reading a secret when it cannot hide typing. A failed or interrupted read never reuses an earlier answer, and the secret is not passed on to other programs.
+- AC-119: A new rag install gets a random database password and pinned images, and its ports are reachable from the same computer only. A failed read never replaces an existing `.env`. CI installs `srt` from a lock file with hashes.
+- AC-120: Each gap listed for S35-T5 has a case that fails when the gap is put back.
+- AC-121: The tests listed for S35-T6 try new generated cases on each run and print the seed, and each fails on the break named in its row.
+- AC-122: An ET-8 run that aborts never counts as a pass. `split.sh` works without `sha256sum` or stops with a clear message. A failed state write stops `hillclimb-state.sh`.
+- AC-123: Each record or guide named for S35-T8 matches the code and the owner's decisions.
