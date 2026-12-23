@@ -16,7 +16,7 @@ Documents only: no commands, service, keys or new dependency. The brain itself l
 ## Language
 
 - **Brain**: one customer's space in their chosen tool.
-- **Fact**: one statement with the fields below.
+- **Fact**: one statement with the fields in the pattern's README.
 - **Suggestion**: a fact with the status `suggested`. It is never used as an answer.
 - **Accepter**: a person the customer names who may accept facts.
 
@@ -24,7 +24,7 @@ Documents only: no commands, service, keys or new dependency. The brain itself l
 
 The fields, states and rules are in [`patterns/shared-brain/README.md`](../../patterns/shared-brain/README.md), the single source. They are not copied here.
 
-**Checking** is a request to an agent: list every fact that is out of date, disputed, missing a field or accepted without a role and date. A person can use the tool's own filters for the same list. An agent can miss some, so this is weaker than a program.
+**Checking** is a request to an agent. What it lists is under [Checking in the pattern's README](../../patterns/shared-brain/README.md#checking). An agent can miss some, so this is weaker than a program.
 
 ## Choosing and setting up the tool
 

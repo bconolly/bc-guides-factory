@@ -223,7 +223,8 @@ A fact, as a row in whichever tool the customer uses:
 Asking, in any Claude session that can reach the tool:
 
     You: How do I run the tests?
-    Claude: Run `bash tests/run-all.sh`. (test-command, confirmed, checked 22/12/2026. Source: CLAUDE.md, "Test command")
+    Claude: Run `bash tests/run-all.sh`.
+      (test-command: CLAUDE.md, "Test command", checked 22/12/2026)
 
     You: Who hosts the website?
     Claude: The brain has no accepted fact on that, so I don't know. Do you want to suggest one?

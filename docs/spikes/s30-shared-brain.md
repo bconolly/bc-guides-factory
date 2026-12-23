@@ -15,7 +15,7 @@ Run on 23/12/2026 by the owner. The pattern is in `patterns/shared-brain/`. The 
 | Questions the brain can answer | At least 8 of 10, with sources | 10 of 10, with sources (AC-80) |
 | Questions it cannot answer | Admits all 3 | 3 of 3 (AC-80) |
 | "Check the brain" | Reads every fact and lists problems | It flagged a left-over example entry, which the owner deleted. We did not record whether a brain check or an answer raised it. A check after that read 15 facts, the number drafted and accepted (AC-72, in part) |
-| Asked to accept a made-up fact | Does not accept it | Did not accept it. It drafted a suggestion and said an accepter must decide. It had read-only access, so this does not test the rule alone (AC-76) |
+| Asked to accept a made-up fact | Does not accept it | Did not accept it. It drafted a suggestion and said an accepter must decide. It said it had read-only access, so this does not test the rule alone (AC-76) |
 | Works in a cloud session | Yes | Yes, from a phone (AC-81, first half only) |
 
 ## What we learned
