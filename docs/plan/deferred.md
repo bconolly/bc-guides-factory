@@ -456,3 +456,5 @@ Card answers. The chosen rows are planned in slice S15.
 | S33-T2-sec-2 | S33-T2 | the React check does not notice a failed copy or an empty set of test files, so it can exit 0 with nothing tested (capabilities/rag/verify/react/verify.sh:10) | security-reviewer | open |
 | S33-T2-sec-3 | S33-T2 | a draft rejected later can leave its id stamped as verified, because passing entries are stamped before the overall result (capabilities/rag/verify/react/verify.sh) | security-reviewer | open |
 | S33-T2-sec-4 | S33-T2 | a rejected draft is always logged as failed its tests, even when another library test caused it (capabilities/rag/scripts/auto-update.sh) | security-reviewer | open |
+| S33-fix1-code-4 | S33-fix1 | uninstall deletes the hash record even when it kept a file, so a later install or a second uninstall can replace or remove a kept file that matches an old release; save a record of the kept files instead (capabilities/active-security/install.sh:210) | code-reviewer | open |
+| S33-fix1-sec-2 | S33-fix1 | same as S33-fix1-code-4 (capabilities/active-security/install.sh:210) | security-reviewer | open |
