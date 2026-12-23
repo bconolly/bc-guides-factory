@@ -154,6 +154,10 @@ capabilities/rag/install.sh uninstall --project path/to/project [--wipe]
 
 `--wipe` also deletes the database, the model and `capabilities/rag/.env`. On macOS, run Ollama natively (`brew services start ollama`).
 
+### Shared brain pattern
+
+Not a capability, and `cap.sh` does not install it. [`patterns/shared-brain/`](patterns/shared-brain/README.md) is documents to copy, for keeping facts that people and agents can trust in a tool you already use.
+
 ## After the pull request: `/steward` (optional)
 
 `/steward` watches your own open pull request from a terminal session and works on failing checks, merge conflicts and review comments. The template does not run it. Its rules are in `.claude/skills/steward/SKILL.md`.
