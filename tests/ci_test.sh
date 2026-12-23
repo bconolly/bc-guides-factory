@@ -11,8 +11,6 @@ R=$(mktemp -d); Y="$R.y"; mkdir -p "$Y"; trap 'rm -rf "$R" "$Y"' EXIT
 cd "$R" && git init -q && git config user.email t@example.com && git config user.name t && git config commit.gpgsign false
 echo base > base.txt && git add -A && git commit -qm base
 BASE=$(git rev-parse HEAD)
-absent() { grep -q "$@"; [ $? -eq 1 ]; }
-export -f absent
 printf 'alpha\nbeta\n' > "$Y/abs.txt"; : > "$Y/abs.empty"
 check "absent: true when the search runs and finds nothing" absent -F gamma "$Y/abs.txt"
 check "absent: false when the text is there" eval '! absent -F beta "$Y/abs.txt"'
@@ -36,6 +34,41 @@ prop_absent() {
   [ "$hits" -gt 0 ] && [ "$misses" -gt 0 ]
 }
 check "property: over 90 generated files, patterns and missing or unreadable paths, absent is true only when the search runs and finds nothing" prop_absent
+H=$(printf 'a%.0s' {1..40})
+printf 'steps:\n  - uses: a/b@%s\n    uses: c/d@%s\n' "$H" "$H" > "$Y/pin.yml"
+check "actions_pinned: true when every uses: line ends in a 40-character commit" actions_pinned "$Y/pin.yml"
+for v in "a missing file=$Y/pin.none" "an unreadable file (a directory)=$Y" "a file with no uses: line=$Y/abs.txt" "an empty file=$Y/abs.empty"; do
+  f=${v#*=}
+  check "actions_pinned: false for ${v%%=*}" eval '! actions_pinned "$f" 2>/dev/null'
+done
+for v in "a tag=a/b@v4" "39 characters=a/b@${H:1}" "41 characters=a/b@a$H" "no @ at all=./local" "a comment, by default=a/b@$H "$'\043'" v4"; do
+  printf '  - uses: a/b@%s\n  - uses: %s\n' "$H" "${v#*=}" > "$Y/pin.bad"
+  check "actions_pinned: false for ${v%%=*}" eval '! actions_pinned "$Y/pin.bad"'
+done
+printf '  - { "uses": a/b@v4 }\n  - uses: a/b@%s\n' "$H" > "$Y/pin.bad"
+check "actions_pinned: false for an unpinned quoted key in flow form" eval '! actions_pinned "$Y/pin.bad"'
+printf '  - uses: a/b@%s \043 v4\n' "$H" > "$Y/pin.note"
+check "actions_pinned: a caller may allow text after the commit" actions_pinned "$Y/pin.note" '( |$)'
+prop_pinned() {
+  local c i n kind tail ref end note f want got yes=0 no=0
+  seed_rng 20261225
+  for c in $(seq 120); do
+    f="$Y/pin.gen"; printf 'jobs:\n' > "$f"; n=$((RANDOM % 4)); want=1; [ "$n" -gt 0 ] || want=0
+    pick '[[:space:]]*$' '( |$)'; tail=$PICK
+    for ((i = 0; i < n; i++)); do
+      pick "$H" "$H" "$H" "$H" v4 "${H:1}" "a$H"; ref=$PICK; [ "$ref" = "$H" ] || want=0
+      note=$' \043 v4'; pick '' '' '  ' "$note" x; end=$PICK
+      case $end in "$note") [ "$tail" = '( |$)' ] || want=0 ;; x) want=0 ;; esac
+      pick '  - uses: ' '        uses: ' '      -   uses : '; printf '%sa/b@%s%s\n    run: x\n' "$PICK" "$ref" "$end" >> "$f"
+    done
+    kind=$((RANDOM % 8)); case $kind in 0) f="$Y/pin.none"; want=0 ;; 1) f="$Y"; want=0 ;; esac
+    got=0; actions_pinned "$f" "$tail" 2>/dev/null && got=1
+    [ "$got" = "$want" ] || { echo "case=$c kind=$kind tail=$tail want=$want got=$got"; return 1; }
+    if [ "$got" = 1 ]; then yes=$((yes+1)); else no=$((no+1)); fi
+  done
+  [ "$yes" -gt 0 ] && [ "$no" -gt 0 ]
+}
+check "property: over 120 generated workflows and missing or unreadable paths, actions_pinned is true only when the file has a uses: line and every one is pinned" prop_pinned
 lines() { seq 1 "$1" | sed 's/^/line /'; }
 
 lines 400 > small.txt; git add -A; git commit -qm "400 lines"
@@ -145,11 +178,11 @@ done
 
 # The workflow itself: mutation and coverage never gate, and the hardening stays.
 W="$ROOT/template/.github/workflows/ci.yml"
-check "ci.yml keeps persist-credentials false on every checkout" bash -c "[ \$(grep -c 'actions/checkout@' '$W') -eq \$(grep -c 'persist-credentials: false' '$W') ]"
+check "ci.yml keeps persist-credentials false on every checkout" bash -c "n=\$(grep -c 'actions/checkout@' '$W') && [ \"\$n\" -eq \"\$(grep -c 'persist-credentials: false' '$W')\" ]"
 check "ci.yml has at least four continue-on-error steps" bash -c "[ \$(grep -cF 'continue-on-error: true' '$W') -ge 4 ]"
 check "ci.yml has no mutation or coverage threshold" absent -iE 'thresholds|fail-under|fail-uncovered|"break"[[:space:]]*:|(^|[[:space:]])break[[:space:]]*:' "$W"
 check "ci.yml timeouts: rust 55, web 35, and every report step has its own 15, 10 or 10" bash -c "grep -A3 -E '^  rust:' '$W' | grep -qF 'timeout-minutes: 55' && grep -A3 -E '^  web:' '$W' | grep -qF 'timeout-minutes: 35' && [ \$(grep -cE 'timeout-minutes: (15|10)\$' '$W') -ge 4 ]"
-check "ci.yml report steps come after the SBOM uploads" bash -c "ln() { grep -nF \"\$1\" '$W' | head -1 | cut -d: -f1; }; [ \$(ln 'name: sbom-rust') -lt \$(ln 'Install mutation and coverage tools') ] && [ \$(ln 'Install mutation and coverage tools') -lt \$(ln 'Mutation testing on changed code') ] && [ \$(ln 'Mutation testing on changed code') -lt \$(ln 'Coverage summary, Rust') ] && [ \$(ln 'name: sbom-web') -lt \$(ln 'Coverage summary, web') ] && [ \$(ln 'Coverage summary, web') -lt \$(ln 'Mutation testing on changed files') ]"
+check "ci.yml report steps come after the SBOM uploads" bash -c "ln() { grep -nF \"\$1\" '$W' | head -1 | cut -d: -f1; }; [ \"\$(ln 'name: sbom-rust')\" -lt \"\$(ln 'Install mutation and coverage tools')\" ] && [ \"\$(ln 'Install mutation and coverage tools')\" -lt \"\$(ln 'Mutation testing on changed code')\" ] && [ \"\$(ln 'Mutation testing on changed code')\" -lt \"\$(ln 'Coverage summary, Rust')\" ] && [ \"\$(ln 'name: sbom-web')\" -lt \"\$(ln 'Coverage summary, web')\" ] && [ \"\$(ln 'Coverage summary, web')\" -lt \"\$(ln 'Mutation testing on changed files')\" ]"
 check "ci.yml Stryker is never downloaded by npx" bash -c "grep -qF 'npx --no -- stryker run' '$W' && absent -E 'npx +stryker' '$W'"
 
 PIN=11d5960a326750d5838078e36cf38b85af677262; export PIN
@@ -407,8 +440,9 @@ pw_yml '' '    timeout-minutes: 15
 '; PW_LINES=$(wc -l < "$Y/pw_base.yml"); PW_FIRST=$(grep -n "^  pwsh:" "$Y/pw_base.yml" | cut -d: -f1)
 decoy_ok() { local fns=$1 fn=$2 base=$3 i=$4 d=$5 out="$Y/d.$BASHPID.yml"; { head -n "$i" "$base"; printf '%s\n' "$d"; tail -n +"$((i+1))" "$base"; } > "$out"; bash -c "$fns; $fn '$out'" 2>/dev/null; }
 decoy_sweep() {
-  local i d want bad=''
-  for i in $(seq "$4" "$5"); do
+  local i d want bad='' nums
+  [ -f "$3" ] && nums=$(seq "$4" "$5" 2>/dev/null) && [ -n "$nums" ] || { printf 'cannot sweep %s, lines [%s] to [%s]' "$3" "$4" "$5"; return 1; }
+  for i in $nums; do
     want=0; [[ " ${6:-} " != *" $i "* ]] || want=1
     for d in "${PW_DECOY_NEUTRAL[@]}"; do status_is "$want" decoy_ok "$1" "$2" "$3" "$i" "$d" || bad="$bad [status $want after line $i: $d]"; done
     for d in "${PW_DECOY_CHANGING[@]}"; do status_is 1 decoy_ok "$1" "$2" "$3" "$i" "$d" || bad="$bad [refuse after line $i: $d]"; done
@@ -418,6 +452,10 @@ decoy_sweep() {
 printf 'a\nb\n' > "$Y/sw.txt"
 sw_broken=$(decoy_sweep 'v() { no-such-command; }' v "$Y/sw.txt" 1 1 2>/dev/null)
 check "decoy_sweep: a check that cannot run is not a refusal" grep -qF '[refuse after line 1:' <<<"$sw_broken"
+for v in "a missing file=$Y/sw.none= 1 1" "no line range=$Y/sw.txt=  " "an empty line range=$Y/sw.txt= 2 1"; do
+  IFS='=' read -r what f range <<<"$v"; read -r first last <<<"$range"
+  check "decoy_sweep: $what is reported, never a clean sweep" eval '! o=$(decoy_sweep "v() { :; }" v "$f" "$first" "$last" 2>/dev/null) && [ -n "$o" ]'
+done
 decoy_bad=$(decoy_sweep "$PW_FNS" pwsh_ok "$Y/pw_base.yml" "$PW_FIRST" "$PW_LINES")
 check "pwsh job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs (exhaustive pool, $(seq "$PW_FIRST" "$PW_LINES" | wc -l) positions x $((${#PW_DECOY_NEUTRAL[@]} + ${#PW_DECOY_CHANGING[@]})) lines)" test -z "$decoy_bad"
 check "pwsh job: pull_request has no filters, and the job has no if: or continue-on-error, on the job or any step" bash -c "$PW_FNS; job_has '$T' $PW '^  $PW:' && pwsh_ok '$T'"
