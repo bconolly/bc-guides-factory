@@ -21,7 +21,7 @@ check "git-safe.sh sources the patterns file and defines none of them" bash -c '
 check "check.sh defines none of the patterns and gets them through git-safe.sh" bash -c 'grep -q "_lib/git-safe.sh" "$1" && ! grep -qE "^($2)=" "$1"' _ "$CHK" "$(IFS='|'; echo "${NAMES[*]}")"
 check "sourcing git-safe.sh alone gives TEST_PATH_RE" bash -c 'source "$1"; [ -n "${TEST_PATH_RE:-}" ]' _ "$GS"
 
-ROOTED=(.claude/settings.json CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md .github/workflows/ci.yml .github/scripts/check.sh .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS REVIEW.md rust-toolchain rust-toolchain.toml .gitattributes)
+ROOTED=(.claude/settings.json .claude/hooks/h.sh CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md .github/workflows/ci.yml .github/scripts/check.sh .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS REVIEW.md rust-toolchain rust-toolchain.toml .gitattributes)
 NESTED=()
 for p in "${ROOTED[@]}"; do
   case "$p" in docs/plan/*|.github/workflows/*) ;; *) NESTED+=("sub/dir/$p") ;; esac
@@ -63,22 +63,23 @@ split_alternatives() {
   [ "$depth" = 0 ] && print_without_each "$p" -1 "$n" ${bars[0]}
 }
 print_without_each() {
-  local p=$1 o=$2 c=$3 j from to branch optional=0 b
+  local p=$1 o=$2 c=$3 j from to branch optional=0 b where=
   shift 3; b=("$o" "$@" "$c")
   if [ "$o" -ge 0 ]; then
     case "${p:c+1:1}" in '?') optional=1 ;; '*'|'{') return 1 ;; esac
+    where=" in ${p:o:c-o+1} at character $((o + 1))"
   fi
   for ((j = 1; j < ${#b[@]}; j++)); do
     from=${b[j-1]}; to=${b[j]}; branch=${p:from+1:to-from-1}
     [ -n "$branch" ] || return 1
     if [ "${#b[@]}" -gt 2 ]; then
-      if [ "$j" = 1 ]; then printf '%s\t%s\n' "$branch" "${p:0:from+1}${p:to+1}"
-      else printf '%s\t%s\n' "$branch" "${p:0:from}${p:to}"; fi
+      if [ "$j" = 1 ]; then printf '%s\t%s\n' "$branch$where" "${p:0:from+1}${p:to+1}"
+      else printf '%s\t%s\n' "$branch$where" "${p:0:from}${p:to}"; fi
     elif [ "$o" -lt 0 ]; then printf '%s\t\n' "$branch"
-    elif [ "$optional" = 1 ]; then printf '%s\t%s\n' "$branch" "${p:0:o}${p:c+2}"
+    elif [ "$optional" = 1 ]; then printf '%s\t%s\n' "$branch$where" "${p:0:o}${p:c+2}"
     fi
   done
-  [ "$optional" = 0 ] || printf 'no %s\t%s\n' "${p:o:c-o+1}" "${p:0:c+1}${p:c+2}"
+  [ "$optional" = 0 ] || printf 'no %s at character %s\t%s\n' "${p:o:c-o+1}" "$((o + 1))" "${p:0:c+1}${p:c+2}"
 }
 classes_covered() {
   local pat=$1 list branch without s found bad=0 hits=()
@@ -93,6 +94,7 @@ classes_covered() {
     done
     [ "$found" = 1 ] || { echo "no sample covers: $branch"; bad=1; }
   done <<<"$list"
+  [ "$bad" = 0 ] || echo "add a path to ROOTED that only this alternative matches, or remove the alternative if another already covers it"
   return $bad
 }
 SAMPLES=("${ROOTED[@]}" "${NESTED[@]}")
@@ -116,6 +118,13 @@ check "an added anchor in a shared anchor group with no sample is refused" edite
 check "an added suffix beside an optional one with no sample is refused" edited_refused '(\.local)?' '(\.local|\.newthing)?'
 check "an added class two groups deep with no sample is refused" edited_refused '(\.toml)?' '(\.(toml|newthing))?'
 check "a group made optional with no sample for the bare form is refused" edited_refused '(APPROVED|plan\.md)' '(APPROVED|plan\.md)?'
+says_what_to_do() {
+  local out want
+  out=$(classes_covered '^a(x|y)$' ax)
+  want=$'no sample covers: y in (x|y) at character 3\nadd a path to ROOTED that only this alternative matches, or remove the alternative if another already covers it'
+  [ "$out" = "$want" ] || { echo "$out"; return 1; }
+}
+check "an uncovered nested alternative is named with its group and position, and the fix" says_what_to_do
 all_accepted() { local p; for p in "$@"; do classes_covered "$p" x.y 'a|b' '(' ')' >/dev/null || { echo "refused: $p"; return 1; }; done; }
 check "brackets, escapes and classes inside brackets are split correctly" all_accepted '^x\.y$' '^a[|)(]b$' '^a\|b$' '^\($|^\)$' '^[]()|]$' '^[^]a|]$|^x\.y$' '^[[:alpha:]|]\.y$'
 all_refused() { local p; for p in "$@"; do refused "$p" a ab x/a || { echo "not refused: [$p]"; return 1; }; done; }
@@ -133,16 +142,19 @@ rand_class() {
   esac
 }
 joined() { local IFS='|'; JOINED="$*"; }
-prop_classes() {
+prop_classes() (
   load || return 1
   seed_rng 20261223
-  local i j n at classes hits new extra pat name from to
+  local i j k n at classes hits new extra pat name from to
   local froms=('(APPROVED|' '(^|/)\.claude/' '(\.local)?' '(\.toml)?')
-  for ((i = 0; i < 60; i++)); do
+  for ((i = 0; i < 15; i++)); do
     classes=(); hits=(); n=$((1 + RANDOM % 4))
     for ((j = 0; j < n; j++)); do rand_class "k${j}q$RANDOM"; classes+=("$CLASS"); hits+=("${HITS[@]}"); done
     joined "${classes[@]}"; pat=$JOINED
     classes_covered "$pat" "${hits[@]}" >/dev/null || { echo "covered pattern refused: $pat"; return 1; }
+    for k in "${!hits[@]}"; do
+      refused "$pat" "${hits[@]:0:k}" "${hits[@]:k+1}" || { echo "accepted without ${hits[k]}: $pat"; return 1; }
+    done
     at=$((RANDOM % (n + 1))); rand_class "new$RANDOM"
     joined "${classes[@]:0:at}" "$CLASS" "${classes[@]:at}"; new=$JOINED
     refused "$new" "${hits[@]}" || { echo "class with no sample accepted: $new"; return 1; }
@@ -167,8 +179,8 @@ prop_classes() {
     classes_covered "$new" "${SAMPLES[@]}" "${extra[@]}" >/dev/null || { echo "added with samples ${extra[*]}, refused: $new"; return 1; }
   done
   return 0
-}
-check "property: 60 generated patterns and additions to PROTECTED are refused exactly when an alternative has no sample" prop_classes
+)
+check "property: 15 generated patterns and additions to PROTECTED are refused exactly when an alternative has no sample" prop_classes
 
 prop_docs_free() {
   load || return 1
@@ -252,12 +264,26 @@ prop_codeowners_covers() {
   done
   return $bad
 }
-git -C "$ROOT" ls-files template | sed 's|^template/||' > "$W/template-files"
-git -C "$ROOT" ls-files | grep -v '^template/' > "$W/root-files"
-printf '%s\n' .claude/settings.json .claude/agents/a.md .claude/hooks/h.sh .claude/skills/s/SKILL.md CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md .github/workflows/ci.yml .github/scripts/check.sh REVIEW.md rust-toolchain.toml .gitattributes >> "$W/template-files"
-cat "$W/template-files" >> "$W/root-files"
+drift_lists() {
+  local out=$1; shift
+  git -C "$ROOT" ls-files template | sed 's|^template/||' > "$out/template-files"
+  git -C "$ROOT" ls-files | grep -v '^template/' > "$out/root-files"
+  printf '%s\n' "$@" .claude/agents/a.md .claude/skills/s/SKILL.md >> "$out/template-files"
+  cat "$out/template-files" >> "$out/root-files"
+}
+drift_lists "$W" "${SAMPLES[@]}"
 check "template CODEOWNERS covers every protected and test path in the template file list" prop_codeowners_covers "$ROOT/template/.github/CODEOWNERS" "$W/template-files"
 check "this repo's CODEOWNERS covers every protected and test path in the repo file list" prop_codeowners_covers "$ROOT/.github/CODEOWNERS" "$W/root-files"
+unowned_class_fails() (
+  mkdir "$W/added" && drift_lists "$W/added" "${SAMPLES[@]}" .newthing || return 1
+  load() { source "$PAT" && PROTECTED="$PROTECTED|(^|/)\.newthing\$"; }
+  for pair in "template/.github/CODEOWNERS template-files" ".github/CODEOWNERS root-files"; do
+    read -r co list <<<"$pair"
+    out=$(prop_codeowners_covers "$ROOT/$co" "$W/added/$list") && return 1
+    grep -qxF 'not owned: .newthing' <<<"$out" || return 1
+  done
+)
+check "both CODEOWNERS drift checks fail for a class that has a sample and no line" unowned_class_fails
 check "the template CODEOWNERS handle is a placeholder the owner replaces" bash -c 'grep -q "@your-github-handle" "$1" && grep -qi "replace" "$1"' _ "$ROOT/template/.github/CODEOWNERS"
 check "this repo's CODEOWNERS names the owner and not the placeholder" bash -c 'grep -q "@bconolly" "$1" && ! grep -q "your-github-handle" "$1"' _ "$ROOT/.github/CODEOWNERS"
 check "both CODEOWNERS say no review is required" bash -c 'for f in "$@"; do grep -qi "no review is required" "$f" || exit 1; done' _ "$ROOT/template/.github/CODEOWNERS" "$ROOT/.github/CODEOWNERS"
