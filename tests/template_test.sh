@@ -193,7 +193,7 @@ check "ci.yml runs npm audit at high in the web job" grep -q 'npm audit --audit-
 check "ci.yml makes an SBOM for Rust and web" sh -c "grep -q 'cargo cyclonedx' '$CI' && grep -q 'npm sbom' '$CI'"
 check "ci.yml checks commit size" grep -q 'check-commit-size.sh' "$CI"
 check "ci.yml tool versions are pinned" grep -q 'cargo-cyclonedx@' "$CI"
-check "ci.yml actions are pinned to a commit" sh -c "! grep -E 'uses: *[^ ]+@' '$CI' | grep -vE '@[0-9a-f]{40}( |$)'"
+check "ci.yml actions are pinned to a commit" actions_pinned "$CI" '( |$)'
 check "commit size script exists" test -f "$T/.github/scripts/check-commit-size.sh"
 
 # Eval: every guide stage has a component in template/.
@@ -247,7 +247,7 @@ page_no_external() { [ -f "$P" ] || return 1; ! grep -qiE 'https?:|src="//|@impo
 page_no_logo() { [ -f "$P" ] || return 1; ! grep -qiE 'logo|bc guides|bc-guides' "$P"; }
 page_safe_render() { [ -f "$P" ] || return 1; ! grep -qE 'innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function' "$P"; }
 page_has_controls() { [ -f "$P" ] || return 1; grep -q 'Copy answer' "$P" && grep -q 'Download decisions.json' "$P" && grep -q 'name="viewport"' "$P" && grep -q 'type="radio"\|"radio"' "$P"; }
-no_em_dash() { local f; for f in "$@"; do [ -f "$f" ] || return 1; grep -q $'\xe2\x80\x94' "$f" && return 1; done; return 0; }
+no_em_dash() { local f; for f in "$@"; do [ -f "$f" ] && absent $'\xe2\x80\x94' "$f" || return 1; done; }
 check "decision page template exists" test -f "$P"
 check "decision page data block parses with the required fields" page_json_ok
 check "decision page has no external script, link, image or URL" page_no_external
@@ -378,8 +378,8 @@ check "ci.yml has a non-blocking mutation step for pull requests only" sh -c "gr
 check "ci.yml mutation step diffs the base, runs cargo mutants in diff mode and uploads mutants.out" has_all "$CI" 'cargo-mutants@27.1.0' 'cargo-llvm-cov@0.9.2' "git diff \"\$BASE_SHA\"...HEAD -- '*.rs'" 'cargo mutants --in-diff' '--test-tool nextest' 'name: mutants-out' 'mutants.out' 'retention-days: 7'
 check "ci.yml coverage steps write a summary and never block" has_all "$CI" 'cargo llvm-cov nextest --locked --workspace --summary-only' 'GITHUB_STEP_SUMMARY' 'llvm-tools-preview' "hashFiles('web/stryker.config.json') != ''" 'npx --no -- stryker run' '@vitest/coverage-v8' "grep -q '@stryker-mutator/core' package.json" 'coverage exited'
 check "ci.yml every mutation and coverage step is continue-on-error" sh -c "[ \$(grep -cE 'name: (Mutation|Coverage)' '$CI') -ge 4 ] && [ \$(grep -cF 'continue-on-error: true' '$CI') -ge 4 ]"
-check "ci.yml pins every action by sha and keeps contents: read" sh -c "! grep -E '^ +- uses:|^ +uses:' '$CI' | grep -vE '@[0-9a-f]{40}' && grep -qx 'permissions:' '$CI' && grep -qx '  contents: read' '$CI'"
-check "ci.yml sets no gate on mutation or coverage" sh -c "! grep -qiE 'thresholds|fail-under|fail-uncovered|\"break\"[[:space:]]*:|(^|[[:space:]])break[[:space:]]*:' '$CI'"
+check "ci.yml pins every action by sha and keeps contents: read" bash -c "actions_pinned '$CI' '( |\$)' && grep -qx 'permissions:' '$CI' && grep -qx '  contents: read' '$CI'"
+check "ci.yml sets no gate on mutation or coverage" absent -iE 'thresholds|fail-under|fail-uncovered|"break"[[:space:]]*:|(^|[[:space:]])break[[:space:]]*:' "$CI"
 check "template .gitignore anchors the mutation outputs" sh -c "for e in /mutants.out/ /mutants-report/ /web/.stryker-tmp/ /web/reports/; do grep -qxF \$e '$T/.gitignore' || exit 1; done; ! grep -qxE '(mutants.out|mutants-report|\.stryker-tmp|reports)/' '$T/.gitignore'"
 step_body() { awk -v n="- name: $1" 'index($0,n){p=1;print;next} p&&/^      - /{p=0} p' "$CI"; }
 step_ok() { local b; b=$(step_body "$1"); [ -n "$b" ] && grep -qF 'continue-on-error: true' <<<"$b" && grep -qF "timeout-minutes: $2" <<<"$b"; }
@@ -392,9 +392,9 @@ check "ci.yml dependent steps skip when the tool is missing" sh -c "grep -qF 'co
 check "ci.yml job timeouts leave room for the report steps (rust 55, web 35)" sh -c "grep -A3 -E '^  rust:' '$CI' | grep -qF 'timeout-minutes: 55' && grep -A3 -E '^  web:' '$CI' | grep -qF 'timeout-minutes: 35'"
 check "ci.yml mutation step treats exit 0 and 2 as OK, fails otherwise, and appends missed.txt in a closed fence" has_all "$CI" '0|2) ;;' 'exit "$status"' 'missed.txt' "echo '### Missed mutants'"
 check "ci.yml coverage steps keep the log with tee and append one temp file to the summary" sh -c "[ \$(grep -cF '| tee \"' '$CI') -ge 2 ] && [ \$(grep -cF 'cat \"\$out\" >> \"\$GITHUB_STEP_SUMMARY\"' '$CI') -ge 2 ] && [ \$(grep -cF '> \"\$out\"' '$CI') -ge 2 ]"
-check "ci.yml report steps run after the SBOM uploads in both jobs" sh -c "ln() { grep -nF \"\$1\" '$CI' | head -1 | cut -d: -f1; }; [ \$(ln 'name: sbom-rust') -lt \$(ln 'Install mutation and coverage tools') ] && [ \$(ln 'Install mutation and coverage tools') -lt \$(ln 'Mutation testing on changed code') ] && [ \$(ln 'Mutation testing on changed code') -lt \$(ln 'Coverage summary, Rust') ] && [ \$(ln 'name: sbom-web') -lt \$(ln 'Coverage summary, web') ] && [ \$(ln 'Coverage summary, web') -lt \$(ln 'Mutation testing on changed files') ]"
+check "ci.yml report steps run after the SBOM uploads in both jobs" sh -c "ln() { grep -nF \"\$1\" '$CI' | head -1 | cut -d: -f1; }; [ \"\$(ln 'name: sbom-rust')\" -lt \"\$(ln 'Install mutation and coverage tools')\" ] && [ \"\$(ln 'Install mutation and coverage tools')\" -lt \"\$(ln 'Mutation testing on changed code')\" ] && [ \"\$(ln 'Mutation testing on changed code')\" -lt \"\$(ln 'Coverage summary, Rust')\" ] && [ \"\$(ln 'name: sbom-web')\" -lt \"\$(ln 'Coverage summary, web')\" ] && [ \"\$(ln 'Coverage summary, web')\" -lt \"\$(ln 'Mutation testing on changed files')\" ]"
 check "ci.yml coverage summaries close the code fence when the command fails" sh -c "[ \$(grep -cF 'coverage exited' '$CI') -ge 2 ]"
-check "ci.yml Stryker step never downloads and is gated on package.json" sh -c "! grep -qE 'npx +stryker|npx +(-y|--yes)' '$CI' && grep -qF \"grep -q '@stryker-mutator/core' package.json\" '$CI'"
+check "ci.yml Stryker step never downloads and is gated on package.json" bash -c "absent -E 'npx +stryker|npx +(-y|--yes)' '$CI' && grep -qF \"grep -q '@stryker-mutator/core' package.json\" '$CI'"
 check "ci.yml Stryker files cover ts and tsx and skip test and spec files" has_all "$CI" "'src/*.ts' 'src/*.tsx'" '(test|spec)' 
 check "ci.yml uploads the Stryker reports for 7 days and ignores a missing folder" sh -c "b=\$(awk '/- name: Upload Stryker report/{p=1;print;next} p&&/^      - /{p=0} p' '$CI'); echo \"\$b\" | grep -qF 'path: web/reports' && echo \"\$b\" | grep -qF 'if-no-files-found: ignore' && echo \"\$b\" | grep -qF 'retention-days: 7'"
 check "README mentions mutation testing and coverage as a signal" has_all "$ROOT/README.md" 'mutation testing' 'mutation-and-coverage.md'

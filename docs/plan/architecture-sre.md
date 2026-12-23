@@ -415,7 +415,7 @@ These belong to this set and move to `docs/plan/security.md` when the plan is ap
 | 3 Telemetry in a public repo | Not collected on a schedule unless `sre.toml` opts in |
 | 4 and 5 | Not asked yet. They matter only for S45 and S46 |
 
-In the live plan S40's criteria are AC-111 to AC-116.
+In the live plan S40's criteria are AC-124 to AC-129.
 
 ## OPEN QUESTIONS
 

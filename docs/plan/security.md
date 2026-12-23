@@ -246,6 +246,31 @@ Changed on 23/12/2026 with the move to a pattern (`docs/plan/architecture-shared
 
 Standards: OWASP A01 (least access for agents) and A04 (limits stated in the design). No new third-party components.
 
+## Honest safeguards and headers (S31 to S34)
+
+Authentication: none. Authorisation: as for the installers above. Roles: the owner only.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| PowerShell to WSL2 | Tampering: a path run as a command | Arguments passed as a list, never joined into a command string | S31-T2 property test | open (planned) |
+| Owner's settings to the installer | Elevation of privilege: work starts with no gate | Loud final warning; the file is never changed silently | S32-T1 | open (planned) |
+| Capability upgrade | Tampering: old scanner scripts recorded as new | Hash per file; no version recorded when a file is kept | S33-T1: `tests/active_security_test.sh`, `tests/capabilities_test.sh` | mitigated |
+| Header block | Tampering: hiding comments from the ratchet | 6-line limit and the two required fields | S34-T1 property test | open (planned) |
+
+Residual: `Read` denies cover Claude's file tools and the Bash file commands it recognises, not every program.
+
+## Deferred list (S33 follow-up and S35)
+
+Authentication, authorisation and roles: unchanged.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Keyboard to setup | Information disclosure: a secret shown or reused | Stop when typing cannot be hidden; clear the answer before each read | S35-T3 | open (planned) |
+| Package registry to CI | Tampering: a changed dependency of `srt` | Lock file with hashes | S35-T4 | open (planned) |
+| Network to the rag services | Information disclosure: a known password on a published port | Random password, ports on this computer only, pinned images | S35-T4 | open (planned) |
+
+Not yet known: whether Docker Engine before 28.0 on Linux lets hosts on the same network reach ports published on 127.0.0.1. S35-T4 checks Docker's documentation first.
+
 # SRE capability (S40) security
 
 Added 24/12/2026. The rows for S41 to S46 stay in `docs/plan/architecture-sre.md` until those slices are planned.
@@ -256,9 +281,9 @@ Added 24/12/2026. The rows for S41 to S46 stay in `docs/plan/architecture-sre.md
 
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
-| SRE: records to the report | Information disclosure, Tampering | Fixed sentences with ids and numbers. No table text or owner quote is copied | S40-T2 (AC-115) | open (planned) |
-| SRE: report folder | Tampering through a symbolic link or an existing folder | Symbolic links and folders that are not empty are refused. Written to a temporary folder, then renamed | S40-T1 (AC-111) | mitigated (S40-T1) |
-| SRE: last report to the next run | Tampering | The schema is checked like any input. Only closed values (rule, id, severity, run id) carry into the next report, never its free text. Someone who can alter it can still add or remove findings made of those values | S40-T1 (AC-113) | mitigated (S40-T1) |
-| SRE: decisions file | Repudiation: a decision the owner did not give | Committed with the owner's words and reviewed. Residual: a script cannot prove who said it, as for `progress.md` | S40-T3 (AC-114) | open (planned); residual accepted by the owner, 24/12/2026 |
+| SRE: records to the report | Information disclosure, Tampering | Fixed sentences with ids, dates and numbers. No free table text or owner quote is copied | S40-T2 (AC-128) | mitigated (S40-T2) |
+| SRE: report folder | Tampering through a symbolic link or an existing folder | Symbolic links and folders that are not empty are refused. Written to a temporary folder, then renamed | S40-T1 (AC-124) | mitigated (S40-T1) |
+| SRE: last report to the next run | Tampering | The schema is checked like any input. Only closed values (rule, id, severity, run id) carry into the next report, never its free text. Someone who can alter it can still add or remove findings made of those values | S40-T1 (AC-126) | mitigated (S40-T1) |
+| SRE: decisions file | Repudiation: a decision the owner did not give | Committed with the owner's words and reviewed. Residual: a script cannot prove who said it, as for `progress.md` | S40-T3 (AC-127) | open (planned); residual accepted by the owner, 24/12/2026 |
 
 Standards: OWASP A01, A03 and A08. Python standard library only, no new dependency.

@@ -189,6 +189,20 @@ Tried first on Armature itself, with its brain in a private tool outside this re
 
 - This is an added intent. The others are unchanged.
 
+## Honest safeguards and headers (S31 to S34)
+
+Sixth intent: make every safeguard work or say plainly that it does not, keep one installer instead of two, and start every file with a short YAML header (S31 to S34). From the review of 23/12/2026; the owner accepted D-1 to D-3 the same day. Details: `docs/plan/safeguards-proposal.md`.
+
+- Affected: anyone who installs or upgrades the harness, and anyone reading its files.
+- Out of scope: the other findings of the 23/12/2026 review.
+
+## Deferred list (S33 follow-up and S35)
+
+Seventh intent: clear the deferred list. The owner chose on 23/12/2026 to plan all small findings from S33 (S33-T3 and S33-T4) and to sort the older open ones into ten groups: new work goes in S35, five rows join S31-T2 and S34-T5, GitHub settings are the owner's, and the rest stay open.
+
+- Affected: anyone using the capabilities or the shipped checks, and maintainers of this repo.
+- Out of scope: the rows the owner left open.
+
 # SRE capability, added 24/12/2026
 
-Full intent, confirmed by the owner on 13/12/2026 with additions on 14/12 and 17/12/2026: `docs/plan/intent-sre.md`. It is no longer parked. On 24/12/2026 the owner chose to plan the first slice only, S40: an on-demand report from the harness records, with no credentials. Success for S40: AC-111 to AC-116. S41 to S46 stay in the design and need their own approval.
+Full intent, confirmed by the owner on 13/12/2026 with additions on 14/12 and 17/12/2026: `docs/plan/intent-sre.md`. It is no longer parked. On 24/12/2026 the owner chose to plan the first slice only, S40: an on-demand report from the harness records, with no credentials. Success for S40: AC-124 to AC-129. S41 to S46 stay in the design and need their own approval.

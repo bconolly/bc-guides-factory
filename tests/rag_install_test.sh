@@ -136,4 +136,34 @@ from_w ../repo
 check "a later install replaces the value" test "$(env_repo)" = "$(cd "$W/caller/repo" && pwd)"
 rm -f "$RAG/.env"
 
+RC="$W/ragcopy"; mkdir -p "$RC/verify" "$W/react/bin"
+cp -R "$RAG/scripts" "$RAG/library" "$RC/"; cp "$RAG/verify/"*.py "$RC/verify/"
+mkdir -p "$RC/verify/react/node_modules"; cp "$RAG/verify/react/verify.sh" "$RC/verify/react/"
+printf '\043!/bin/sh\n[ "$1" = vitest ] || exit 0\necho "$3" >> "%s/vitest.calls"\n! grep -q FAILS "$3"\n' "$W/react" > "$W/react/bin/npx"
+printf '\043!/bin/sh\ncp "$DRAFTS"/* library/_drafts/react/\necho "{}"\n' > "$W/react/bin/claude"
+for c in node npm uv; do printf '#!/bin/sh\nexit 0\n' > "$W/react/bin/$c"; done
+chmod +x "$W/react/bin/"*
+entry() { printf '// ---\n// id: %s\n// ---\n%s\n' "$2" "${3:-}" > "$1"; }
+in_copy() { PATH="$W/react/bin:$PATH" RAG_EMBEDDER=hash bash "$RC/$1" "${@:2}" >"$W/react/out" 2>&1; }
+entry "$RC/library/react/aaa-broken.test.ts" aaa-broken-test FAILS
+in_copy verify/react/verify.sh; vrc=$?
+check "a failing React test file fails the snippet check" test "$vrc" -ne 0
+check "  ...naming the file" grep -q '^FAIL: src/library/aaa-broken.test.ts$' "$W/react/out"
+check "  ...after running every other test file" test "$(wc -l < "$W/react/vitest.calls")" -eq "$(find "$RC/library/react" -name '*.test.ts*' | wc -l)"
+rm -f "$RC/library/react/aaa-broken.test.ts"
+check "the snippet check passes when every test file passes" in_copy verify/react/verify.sh
+
+SR="$W/react/source"; git init -q "$SR"
+for f in one two; do echo x > "$SR/$f.ts"; git -C "$SR" add "$f.ts"; git -C "$SR" -c user.name=t -c user.email=t@example.invalid commit -qm "$f"; done
+auto() {
+  rm -rf "$W/react/drafts" "$RC/.auto-update-state"; mkdir -p "$W/react/drafts"
+  entry "$W/react/drafts/$1.ts" "$1"; entry "$W/react/drafts/$1.test.ts" "$1-test" "${2:-}"
+  RAG_SOURCE_REPO="$SR" CLAUDE_BIN="$W/react/bin/claude" DRAFTS="$W/react/drafts" in_copy scripts/auto-update.sh
+}
+auto draft-broken FAILS
+check "auto-update rejects a draft whose React test fails" grep -q 'REJECTED draft-broken.ts' "$W/react/out"
+check "  ...moving it and its test out of the library" bash -c "[ -f '$RC/library/_rejected/draft-broken.ts' ] && [ -f '$RC/library/_rejected/draft-broken.test.ts' ] && ! ls '$RC'/library/react/draft-broken* >/dev/null 2>&1"
+auto draft-good
+check "auto-update accepts a draft whose React test passes" bash -c "grep -q 'ACCEPTED draft-good.ts' '$W/react/out' && [ -f '$RC/library/react/draft-good.ts' ]"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
