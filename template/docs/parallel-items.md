@@ -1,6 +1,6 @@
 # Parallel features and bugs
 
-Several features can be planned and built at the same time, each in its own session or worktree on its own git branch. New bugs have a limit for now, see "Not built yet". This guide is the one source for the layout, the branch rule and the gate rules.
+Several features can be planned and built at the same time, each in its own session or worktree on its own git branch. This guide is the one source for the layout, the branch rule and the gate rules.
 
 ## Layout
 
@@ -40,14 +40,14 @@ With a `docs/plan/items/` folder, a code edit is allowed only when all of these 
 
 On a branch that is not `item/<id>`, until the first approval, and again after the marker is deleted to change the plan:
 
-- `intent-interview`, `ux`, `architecture`, `security-plan`, `plan-approval` and `existing-code` use the folder you name, on your own answer in that session.
-- `build-slice` and `bugfix` stop.
+- `intent-interview`, `ux`, `architecture`, `security-plan`, `plan-approval` and `existing-code` use the folder you name, on your own answer in that session. So does `bugfix`, for a bug's folder.
+- `build-slice` stops.
 
-A new feature needs a named branch, and a detached HEAD stops every skill. On an `item/<x>` branch with no folder, only `intent-interview` goes on, to create `items/<x>`.
+A new feature needs a named branch, and a detached HEAD stops every skill. On an `item/<x>` branch with no folder, only `intent-interview` goes on, to create `items/<x>`, except that `bugfix` starts `items/BUG-<n>` on `item/BUG-<n>`.
 
 ## Starting a new feature
 
-Run `intent-interview`. Fix known bugs before you start the first feature (see "Not built yet").
+Run `intent-interview`.
 
 For the first one on a finished project, the root plan must still match its approval and have no unfinished task. After your yes, the root `plan.md` and `progress.md` move to `docs/plan/archive/root-<yyyymmdd>/`, and the root `deferred.md` stays. You then approve the root marker again, for the shared files. Code edits are refused until the new feature is approved. If the start stops half way, run `intent-interview` again and it goes on.
 
@@ -59,6 +59,10 @@ A later feature moves nothing, and other items' unfinished tasks do not block it
 
 `build-slice` reads the item's `architecture.md` and `security.md` together with the shared ones. `security-reviewer` will not pass an item task unless the item's `security.md` is named to it.
 
+## Fixing a bug
+
+Run `bugfix`. Each bug is its own item `BUG-<n>`, on `item/BUG-<n>` or on another named branch that no marker names. It makes the bug's folder, refuses an id already used or a folder that is a link, and goes on with a start that stopped half way. A fix that changes behaviour is a feature instead. The `bugfix` skill holds the steps.
+
 ## Switching branches
 
 The progress check remembers what it last saw for each item in `docs/plan/.progress-seen-<id>`, whichever branch you are on. So after you switch to a branch with an older record of the same item, it can block Claude from stopping: a task was removed, its turn went down or it is no longer done. If the older record is what you expect, delete that file, or tell Claude to. Claude never deletes it without your answer. Never edit rows to get past it. The review check also blocks while the record on this branch has a task marked `built`.
@@ -66,8 +70,6 @@ The progress check remembers what it last saw for each item in `docs/plan/.progr
 ## Not built yet
 
 There is no close step yet. Nothing moves a finished feature's design into the shared files or retires its marker. That marker still opens code edits on the branch it names, so do not reuse that branch name.
-
-Once `docs/plan/items/` exists, `bugfix` cannot start a new bug item yet, so it cannot take a new bug at all: it stops because the bug's folder does not exist, and making the folder by hand does not help.
 
 ## No `docs/plan/items/` folder
 

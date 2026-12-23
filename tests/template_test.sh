@@ -834,10 +834,11 @@ check "the template ships no docs/plan/items folder, because its presence switch
 check "README and docs/plan-gate.md link to the one parallel-items guide and repeat none of its rules" sh -c "grep -qF 'template/docs/parallel-items.md' '$ROOT/README.md' && grep -qF 'template/docs/parallel-items.md' '$ROOT/docs/plan-gate.md' && ! grep -qF 'item/<id>' '$ROOT/README.md' && ! grep -qiE 'item/<id>|fail closed|fails closed|detached HEAD' '$ROOT/docs/plan-gate.md'"
 check "the guide, docs/plan-gate.md and README no longer say the per-item gate is not yet active, and the guide names no build task" sh -c "for f in '$PI' '$ROOT/docs/plan-gate.md' '$ROOT/README.md'; do [ -f \"\$f\" ] && ! grep -qiF 'not yet active' \"\$f\" || exit 1; done; ! grep -qE '(^|[^A-Za-z0-9])([PS][0-9]+(\.[0-9]+)?-(T|fix)[0-9]|P[12]([^A-Za-z0-9]|\$)|AC-[0-9])|—' '$PI'"
 check "the guide lists the item's own files and the shared ones, ux.md unhashed like learnings.md" has_all "$PI" '`intent.md`, `ux.md`, `architecture.md`, `security.md`' '`mockups/`, `decisions/` and, if made, `existing-code.md`' '`ux.md` and `learnings.md` are shared but not hashed' 'docs/plan/mockups/armature.css' 'the app as it is now' 'refuses a file that is a link'
-check "the guide says how marker line 4 resolves another branch and what skills do until it does" has_all "$PI" 'line 4' 'claude/' 'two markers name the same branch, neither' 'non-ASCII' '`intent-interview`, `ux`, `architecture`, `security-plan`, `plan-approval` and `existing-code` use the folder you name' '`build-slice` and `bugfix` stop' 'only `intent-interview` goes on'
+check "the guide says how marker line 4 resolves another branch and what skills do until it does" has_all "$PI" 'line 4' 'claude/' 'two markers name the same branch, neither' 'non-ASCII' '`intent-interview`, `ux`, `architecture`, `security-plan`, `plan-approval` and `existing-code` use the folder you name' '`build-slice` stops' 'So does `bugfix`' 'only `intent-interview` goes on'
 check "the guide describes the first new feature, resuming it, and building an item" has_all "$PI" 'docs/plan/archive/root-<yyyymmdd>/' 'root `deferred.md` stays' 'run `intent-interview` again' "the item's \`architecture.md\` and \`security.md\`" '`security-reviewer` will not pass an item task'
-check "the guide says what blocks after a switch to an older record and what is not built" has_all "$PI" 'docs/plan/.progress-seen-<id>' 'turn went down' 'marked `built`' 'no close step yet' '`bugfix` cannot start a new bug item yet'
-check "the guide says to merge the first feature's start before branching again, and that new bugs cannot be taken after it (P1-T7-code-1, P1-T7-code-2)" has_all "$PI" 'merge it before you branch for a second feature' 'cannot take a new bug at all' 'making the folder by hand does not help' 'Fix known bugs before you start the first feature'
+check "the guide says what blocks after a switch to an older record and what is not built" has_all "$PI" 'docs/plan/.progress-seen-<id>' 'turn went down' 'marked `built`' 'no close step yet'
+check "the guide says to merge the first feature's start before branching again (P1-T7-code-1)" has_all "$PI" 'merge it before you branch for a second feature'
+check "the guide says bugfix takes a new bug as its own item, and no longer says it cannot (AC-16)" sh -c "grep -qF '## Fixing a bug' '$PI' && grep -qF 'Each bug is its own item' '$PI' && ! grep -qiE 'cannot (start|take) a new bug|limit for now|Fix known bugs before' '$PI'"
 check "the guide leaves deleting the progress sidecar to the owner and warns that a finished marker stays open (P1-T7-sec-1, P1-T7-sec-2)" has_all "$PI" 'Claude never deletes it without your answer' 'still opens code edits on the branch it names' 'do not reuse that branch name'
 check "the guide keeps one id rule and names exactly the three shared plan files in the root marker" has_all "$PI" '`.` and `..` are refused' 'Changing `intent.md`, `architecture.md` or `security.md`'
 check "docs/plan-gate.md has a Parallel items section" has_all "$ROOT/docs/plan-gate.md" '## Parallel items' 'docs/plan/items/'
@@ -858,7 +859,7 @@ done
 check "plan-approval writes the branch on marker line 4 and checks the gate resolves it (AC-54)" has_all "$PAS" 'line 4 the current branch' 'it must print `item <id>`' 'delete the marker just written' 'detached HEAD'
 check "plan-approval checks the branch with the limits item-dir.sh uses (AC-54)" has_all_in "$PAS" "$T/.claude/hooks/item-dir.sh" '^[[:graph:]]+$' '!= *..*'
 check "code-reviewer keeps the item progress and deferred files under the one record blocker (P1-T3-code-11)" sh -c "[ \$(grep -o 'in the reviewed diff is a blocker\|is a blocker, and the flaky' '$T/.claude/agents/code-reviewer.md' | wc -l) -eq 1 ] && grep -qF 'and so is one to \`docs/plan/items/*/deferred.md\` or \`docs/plan/items/*/progress.md\`. These three are the only diff-triggered rules' '$T/.claude/agents/code-reviewer.md'"
-doc_cmd() { grep -o '`[^`]*`' "$1" | grep -m1 -F -- "$2" | sed 's/^`//; s/`$//; s/<id>/FEAT-a/g; s/<yyyymmdd>/20260102/g'; }
+doc_cmd() { grep -o '`[^`]*`' "$1" | grep -m1 -F -- "$2" | sed "s/^\`//; s/\`\$//; s/<id>/${DOC_ID:-FEAT-a}/g; s/<n>/${DOC_N:-1}/g; s/<yyyymmdd>/20260102/g"; }
 doc_run() { local c; c=$(doc_cmd "$2" "$3"); [ -n "$c" ] || { echo "no documented command holding: $3"; return 1; }; (cd "$1" && bash -c "$c") >/dev/null 2>&1; }
 ARCH_AT='mkdir -p docs/plan/archive'; ROOT_AT='git hash-object --stdin)" > docs/plan/APPROVED'; ITEM_AT='"$b" > docs/plan/items/<id>/APPROVED'
 nf_project() {
@@ -874,6 +875,9 @@ nf_old_plan() {
   cp "$T/docs/plan/security.md" "$1/docs/plan/security.md"
   printf '01/01/2026\n%s\n' "$(git hash-object "$1/docs/plan/plan.md")" > "$1/docs/plan/APPROVED"
 }
+plan_add() {
+  sed -i.bak -e "s/^## UX and acceptance criteria\$/&\n\n$2/" -e "s/^|---|---|---|---|---|---|---|\$/&\n$3/" "$1"
+}
 skeleton_ok() {
   local d=$1 f="$1/docs/plan/items/$2/plan.md" sf="$1/docs/plan/items/$2/security.md" h
   h=$(grep -E '^##? ' "$T/docs/plan/plan.md"); [ "$(grep -E '^#' "$f")" = "$h" ] || { echo "plan headings differ"; return 1; }
@@ -881,7 +885,7 @@ skeleton_ok() {
   [ "$(grep -c '^- \[ \] ' "$f")" = "$(grep -c '^- \[ \] ' "$T/docs/plan/plan.md")" ] || { echo "checklist incomplete"; return 1; }
   if grep -qE '\[x\]|evidence|AC-|example' "$f"; then echo "old content carried over"; return 1; fi
   [ "$(grep -E '^#' "$sf")" = "$(grep -E '^##? ' "$T/docs/plan/security.md")" ] && grep -qxF '| Boundary | Threat | Mitigation | Test or evidence | Status |' "$sf" && ! grep -q 'example' "$sf" || { echo "security skeleton wrong"; return 1; }
-  sed -i.bak -e 's/^## UX and acceptance criteria$/&\n\n- AC-1: new\n- AC-2: unowned/' -e 's/^|---|---|---|---|---|---|---|$/&\n| T1 | One | S1 | AC-1 | a | 1 | n\/a |/' "$f"
+  plan_add "$f" '- AC-1: new\n- AC-2: unowned' '| T1 | One | S1 | AC-1 | a | 1 | n\/a |'
   [ "$(cd "$d" && bash "$SK/plan-approval/check-owners.sh" "docs/plan/items/$2/plan.md")" = 'UNOWNED: AC-2' ] || { echo "check-owners cannot read it"; return 1; }
 }
 second_skeleton() {
@@ -982,4 +986,56 @@ SR="$T/.claude/agents/security-reviewer.md"
 check "security-reviewer is given the item's security.md and reads it with the shared one (P1-T3a-sec-19)" has_all "$SR" 'for an item task, the item'\''s `security.md`' 'If `docs/plan/items/` exists (look yourself), this is an item task' 'together with the shared one' 'list open rows from both'
 check "security-reviewer gives no PASS on an item task with no item security.md named (P1-T3a-sec-19)" has_all "$SR" 'If the caller named no item `security.md`, stop, say so and never give `VERDICT: PASS`'
 check "security-reviewer and plan-approval agree on who names the item's security.md (P1-T3a-sec-19, AC-18)" sh -c "grep -qF 'Name \`<D>/architecture.md\` and \`<D>/security.md\` to \`developer\`, both reviewers' '$PAS' && grep -qF '3. STRIDE: read docs/plan/security.md. For each row this diff touches' '$SR'"
+START_AT='mkdir docs/plan/items/BUG-<n>'; RESUME_AT='! -e docs/plan/items/BUG-<n>/APPROVED'
+BUGRM_AT='rm -f -- docs/plan/items/BUG-<n>/APPROVED'; BUGHASH_AT='git hash-object --no-filters -- docs/plan/items/BUG-<n>/plan.md'
+resolved() { CLAUDE_PROJECT_DIR="$1" bash "$1/.claude/hooks/item-dir.sh" 2>/dev/null; }
+bug_project() {
+  local DOC_ID=FEAT-a
+  nf_project "$1" claude/feat-x && nf_old_plan "$1" && doc_run "$1" "$II" "$ARCH_AT" && mkdir -p "$1/docs/plan/items/FEAT-a" \
+    && doc_run "$1" "$PAS" "$PLAN_AT" && doc_run "$1" "$PAS" "$ROOT_AT" && doc_run "$1" "$PAS" "$ITEM_AT" \
+    && cp -R "$1/docs/plan/items/FEAT-a" "$1/feat.keep" && cp "$1/docs/plan/APPROVED" "$1/root.keep" \
+    && git -C "$1" symbolic-ref HEAD "refs/heads/$2"
+}
+others_untouched() { diff -r "$1/feat.keep" "$1/docs/plan/items/FEAT-a" >/dev/null && cmp -s "$1/root.keep" "$1/docs/plan/APPROVED"; }
+bug_flow() {
+  local d f m DOC_ID=BUG-1; d=$(nf_dir) && bug_project "$d" "$1" || { echo "no project"; return 1; }
+  f="$d/docs/plan/items/BUG-1/plan.md"; m="$d/docs/plan/items/BUG-1/APPROVED"
+  [ -z "$(resolved "$d")" ] && gate_denies "$d" "$d/src/main.rs" || { echo "branch resolves before the start"; return 1; }
+  doc_run "$d" "$bf" 'git symbolic-ref -q HEAD' && doc_run "$d" "$bf" "$START_AT" && doc_run "$d" "$PAS" "$PLAN_AT" || { echo "start failed"; return 1; }
+  grep -qxF -- '- [ ] Plan approved' "$f" || { echo "no Plan approved line"; return 1; }
+  plan_add "$f" '- AC-1: the regression test passes' '| FIX-1 | Fix | BUG-1 | AC-1 | src\/main.rs | 5 | n\/a |'
+  [ "$(cd "$d" && bash "$SK/plan-approval/check-owners.sh" docs/plan/items/BUG-1/plan.md)" = 'UNOWNED: none' ] || { echo "check-owners refuses the bug plan"; return 1; }
+  sed -i.bak 's/^- \[ \] Plan approved$/- [x] Plan approved/' "$f"
+  doc_run "$d" "$PAS" "$ITEM_AT" && [ "$(sed -n 3p "$m")" = BUG-1 ] && [ "$(sed -n 4p "$m")" = "$1" ] || { echo "bug marker wrong"; return 1; }
+  [ "$(resolved "$d")" = 'item BUG-1' ] && gate_allows "$d" "$d/src/main.rs" && others_untouched "$d" || { echo "gate not open for the bug"; return 1; }
+  [ "$(cd "$d" && bash -c "$(doc_cmd "$bf" "$BUGHASH_AT")")" = "$(sed -n 2p "$m")" ] && doc_run "$d" "$bf" "$BUGRM_AT" || { echo "plan change failed"; return 1; }
+  [ ! -e "$m" ] && gate_denies "$d" "$d/src/main.rs" && others_untouched "$d" || { echo "delete wrong"; return 1; }
+  echo '- note' >> "$f"; doc_run "$d" "$PAS" "$ITEM_AT" && gate_allows "$d" "$d/src/main.rs" && others_untouched "$d" || { echo "no second approval"; return 1; }
+}
+check "bugfix starts, approves, changes and re-approves a new bug on an item/ branch (AC-16)" bug_flow item/BUG-1
+check "bugfix does the same on a branch only marker line 4 names (AC-16)" bug_flow claude/fix-login
+bug_refusals() {
+  local d DOC_ID=BUG-1 n; d=$(nf_dir) && bug_project "$d" claude/fix || { echo "no project"; return 1; }
+  mkdir -p "$d/docs/plan/archive/old/BUG-2" "$d/docs/plan/items/BUG-4" "$d/out" && ln -s ../../../out "$d/docs/plan/items/BUG-3" || return 1
+  for n in 2 3 4; do
+    if DOC_N=$n doc_run "$d" "$bf" "$START_AT"; then echo "BUG-$n started again"; return 1; fi
+  done
+  if DOC_N=3 doc_run "$d" "$bf" "$RESUME_AT"; then echo "a linked folder was resumed"; return 1; fi
+  [ -z "$(ls -A "$d/out")" ] || { echo "wrote through a link"; return 1; }
+  doc_run "$d" "$bf" "$START_AT" && doc_run "$d" "$PAS" "$PLAN_AT" && echo '- kept' >> "$d/docs/plan/items/BUG-1/plan.md" || return 1
+  if doc_run "$d" "$bf" "$START_AT"; then echo "a stopped start was started again"; return 1; fi
+  doc_run "$d" "$bf" "$RESUME_AT" && doc_run "$d" "$PAS" "$PLAN_AT" && grep -qx -- '- kept' "$d/docs/plan/items/BUG-1/plan.md" || { echo "no resume"; return 1; }
+  doc_run "$d" "$PAS" "$ITEM_AT" || return 1
+  if doc_run "$d" "$bf" "$RESUME_AT"; then echo "an approved bug passed as a stopped start"; return 1; fi
+  git -C "$d" symbolic-ref HEAD refs/heads/claude/feat-x
+  [ "$(resolved "$d")" = 'item FEAT-a' ] || { echo "another item's branch not seen"; return 1; }
+  git -C "$d" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t && git -C "$d" checkout -q --detach || return 1
+  if doc_run "$d" "$bf" 'git symbolic-ref -q HEAD'; then echo "a detached HEAD passed"; return 1; fi
+  rm -rf "$d/docs/plan/items"
+  if doc_run "$d" "$bf" "$START_AT"; then echo "bugfix created items/"; return 1; fi
+  [ ! -e "$d/docs/plan/items" ] || { echo "items/ exists"; return 1; }
+}
+check "bugfix refuses a used id, a linked folder and a detached HEAD, resumes a stopped start and never creates items/ (AC-16, AC-18)" bug_refusals
+check "bugfix item mode states the branch rules, its own marker only and the stops (AC-16)" has_all "$bf" 'as `intent-interview` New feature does' 'any other `item <id>` stops' 'else stop' 'on the owner'"'"'s own answer in this session' 'the plan command in `plan-approval` Item mode' 'never the root marker or another item'"'"'s' 'never create it here' 'skip step 3' 'it is a feature'
+check "plan-approval lets bugfix use an owner-named folder and start a bug on item/BUG-<n> (AC-16)" has_all "$PAS" '`plan-approval` and `bugfix` only' 'except that `bugfix` starts `items/BUG-<n>`'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
