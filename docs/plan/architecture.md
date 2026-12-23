@@ -336,8 +336,9 @@ Background: `docs/plan/second-feature-proposal.md`. Decisions (owner, 22/12/2026
 - D-1: line 4 of an item's marker holds the branch name. The gate uses it when the branch is not `item/<id>`, and exactly one item must match.
 - D-2: a feature closes before merge, in the same pull request.
 - D-3: built before S17. This repo keeps its single plan until S17 to S20 are finished or moved.
+- D-4 (owner, 23/12/2026, msg: "You copy them, after my yes (Recommended)"): one-off exception to the rule that the session never edits root `.claude/`. In P1-T6 the main session copies `item-dir.sh`, `plan-gate.sh`, `progress-check.sh` and `review-check.sh` from the template, only after both reviews and the owner's acceptance of those versions.
 
-- **One resolver.** `.claude/hooks/item-dir.sh` prints the plan folder for the current branch: `docs/plan` with no `items/` folder, else `docs/plan/items/<id>`. The gate, both Stop hooks and every skill call it. Nothing else parses a branch name.
+- **One resolver.** `.claude/hooks/item-dir.sh` prints the plan folder for the current branch: `docs/plan` with no `items/` folder, else `docs/plan/items/<id>`. The gate, both Stop hooks and every skill call it. Nothing else parses a branch name. It also refuses links in the path (AC-87).
 - **A feature's design stays in its folder.** `items/<id>/` holds the feature's own `intent.md`, `ux.md`, `architecture.md`, `security.md` and `plan.md`, each describing only what changes. The shared files change only at close, so planning one feature never blocks another. AC-20 stays as it is.
 - **Closing a feature.** A new `close-feature` skill runs on the feature's branch after its last slice, before the pull request merges:
   1. Check that every task is `done` and every slice has a judge pass, an owner acceptance or an owner skip.
