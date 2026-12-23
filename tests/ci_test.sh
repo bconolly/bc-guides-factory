@@ -1104,8 +1104,8 @@ check "run-all.sh: a sharded run still says that fsm was skipped" grep -q '^skip
 ra_shards 4 ARMATURE_SKIP_FSM=1 ARMATURE_SKIP_GUARD=1
 check "run-all.sh: four shards with both skips set, as in CI, run every other suite once and all pass" eval '[ "$RCS" = 0000 ] && ra_without fsm harness_guard'
 check "run-all.sh: a sharded run still says that harness_guard was skipped" grep -q '^skip harness_guard: ARMATURE_SKIP_GUARD=1' "$Y/ra.outs"
-ra_has() { ra_run "ARMATURE_SHARD=$1" ARMATURE_SKIP_FSM=1; grep -q "^$2\$" "$RALOG"; }
-check "run-all.sh: the two install parts land in different shards of four" eval 'ra_has 1/4 install:1 && ! ra_has 1/4 install:2 && ra_has 2/4 install:2'
+ra_shards_of() { local i; for i in 1 2 3 4; do ra_run "ARMATURE_SHARD=$i/4" ARMATURE_SKIP_FSM=1 || return 1; ! grep -q "^$1\$" "$RALOG" || echo "$i"; done; }
+check "run-all.sh: the two install parts land in different shards of four" eval 'a=$(ra_shards_of install:1) && b=$(ra_shards_of install:2) && [[ $a == [1-4] && $b == [1-4] && $a != "$b" ]]'
 echo 'echo broken; exit 1' > "$RA/tests/hooks_test.sh"
 ra_shards 4
 check "run-all.sh: a failing suite fails its own shard only" eval '[ "$(tr -cd 1 <<<"$RCS")" = 1 ] && grep -q "^FAIL hooks" "$Y/ra.outs" && grep -q "^failed: hooks\$" "$Y/ra.outs"'
