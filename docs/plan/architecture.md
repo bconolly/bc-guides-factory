@@ -318,6 +318,17 @@ n/a
 
 Added 22/12/2026, proposed. AC-38 to AC-50. The full design, slices and open questions are in `docs/plan/architecture-gateway.md`. The sections above are unchanged and still live.
 
+# Faster CI (S21) architecture
+
+Added 22/12/2026. AC-82 to AC-86.
+
+- Baseline: the `bash` job took a median of 1288 s over its last 10 passing runs. In run 51154417456 the slowest suites were `install` 563 s, `root_upgrade` 215 s, `harness_guard` 157 s and `replay` 153 s.
+- `tests/run-all.sh` stays the one list of suites. It takes `ARMATURE_SHARD=<i>/<n>` and assigns suites to shards from measured weights, with a default weight for a suite that has none, so a new suite always lands in one shard. Weights affect balance only, never whether a suite runs.
+- `tests/install_test.sh` takes `ARMATURE_INSTALL_PART=1` or `2`, cut at the "a replaced or kept settings.json" section (about 299 s and 264 s). Helpers and constants used by both parts move above the cut. The file is not moved or re-indented, so the diff stays small.
+- `test.yml`: a new `suites` job runs 4 shards with `fail-fast: false`. The `bash` job keeps the direct guard step, which `tests/ci_test.sh` requires. The shards skip the repeat of `harness_guard` with an exact `ARMATURE_SKIP_GUARD=1`, like `ARMATURE_SKIP_FSM`. `harness_guard` stays in the suite list, so a local full run is unchanged.
+- Separate runners rather than parallel suites on one runner, so timing-sensitive suites do not compete for the same cores.
+- `cancel-in-progress` becomes true for pull requests only. The Windows jobs run one PowerShell version per matrix entry.
+
 # Second feature (P1 rest and P2) architecture
 
 Background: `docs/plan/second-feature-proposal.md`. Decisions (owner, 22/12/2026, msg: "Approved"):

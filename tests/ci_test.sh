@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 S="$ROOT/template/.github/scripts/check-commit-size.sh"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
+. "$ROOT/tests/_seed.sh" || exit 1
 
 R=$(mktemp -d); Y="$R.y"; mkdir -p "$Y"; trap 'rm -rf "$R" "$Y"' EXIT
 cd "$R" && git init -q && git config user.email t@example.com && git config user.name t && git config commit.gpgsign false
@@ -358,7 +359,7 @@ timeout_is "$T" windows 40
 timeout_is "$P" windows 40
 check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
 code_lines() { awk '!/^[ ]*(\043.*)?$/'; }
-top_expected() { printf '%s\n' 'name: Installer tests' 'on:' '  pull_request:' '  push:' '    branches: [main]' '  workflow_dispatch:' 'permissions:' '  contents: read' 'concurrency:' '  group: ${{ github.workflow }}-${{ github.ref }}' '  cancel-in-progress: true'; }
+top_expected() { printf '%s\n' 'name: Installer tests' 'on:' '  pull_request:' '  push:' '    branches: [main]' '  workflow_dispatch:' 'permissions:' '  contents: read' 'concurrency:' "  group: \${{ github.workflow }}-\${{ github.event_name == 'pull_request' && github.ref || github.run_id }}" "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}"; }
 top_ok() {
   no_yaml_breaks "$1" && code_lines < "$1" | TE="$(top_expected)" awk '
     BEGIN { n = split(ENVIRON["TE"], e, "\n") }
@@ -381,7 +382,7 @@ check "commit-size job: uses the same pinned runner label as the srt jobs" bash 
 check "commit-size job: has a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' commit-size '^    timeout-minutes: [0-9]+\$'"
 cs_refused() {
   sed "$2" "$T" > "$Y/cs.yml"
-  check "commit-size job: refused with $1" bash -c "$CS_FNS; ! commit_size_ok '$Y/cs.yml'"
+  check "commit-size job: refused with $1" bash -c "$CS_FNS; ! cmp -s '$T' '$Y/cs.yml' && ! commit_size_ok '$Y/cs.yml'"
 }
 cs_refused "the run line gone" '/check-commit-size\.sh "\$BASE_SHA"/d'
 cs_refused "a shallow checkout" '/^  commit-size:/,/^  [a-z]/{/fetch-depth: 0/d}'
@@ -418,7 +419,9 @@ cs_refused "a tab before the colon of a top-level key" 's/^permissions:/permissi
 cs_refused "an extra top-level env: key" 's/^on:/env: {A: b}\non:/'
 cs_refused "pull_request_target" 's/^  pull_request:$/  pull_request_target:/'
 cs_refused "write permission" 's/^  contents: read$/  contents: write/'
-cs_refused "a different concurrency group" 's/^  cancel-in-progress: true$/  cancel-in-progress: false/'
+cs_refused "a different concurrency group" 's/^  group: .*/  group: ${{ github.workflow }}-${{ github.ref }}/'
+cs_refused "every run cancelled by a newer one, main included" 's/^  cancel-in-progress: .*/  cancel-in-progress: true/'
+cs_refused "no run cancelled, a pull request's included" 's/^  cancel-in-progress: .*/  cancel-in-progress: false/'
 cs_refused "the concurrency block gone" '/^concurrency:/,/^  cancel-in-progress/d'
 cs_refused "a top-level env: key after jobs:" '$a env: {A: b}'
 cs_refused "a job indented four spaces straight after jobs:" 's/^jobs:$/jobs:\n    x: y/'
@@ -434,6 +437,125 @@ JOBS_LINE=$(grep -n '^jobs:$' "$T" | cut -d: -f1)
 top_bad=$(decoy_sweep "$CS_FNS" commit_size_ok "$T" 0 "$JOBS_LINE")
 check "top level of test.yml: every seeded decoy or spelling at every line before the jobs is refused exactly when it changes what runs" test -z "$top_bad"
 check "test.yml has no top-level defaults: key, which would reach every job" no_top_defaults "$T"
+suites_expected() {
+  printf '%s\n' '  suites:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 20' '    strategy:' '      fail-fast: false' '      matrix:' \
+    "        shard: [$(seq -s ', ' 1 "$1")]" '    steps:' "      - uses: actions/checkout@$PIN"$' \043 v4' '        with:' \
+    '          persist-credentials: false' '          fetch-depth: 0' "      - name: Sandbox, with the project's own setup script" \
+    '        run: bash capabilities/active-security/project/.github/active-security/setup-ci.sh sandbox' '      - run: bash tests/run-all.sh' \
+    '        env:' "          ARMATURE_SHARD: \${{ matrix.shard }}/$1" '          ARMATURE_SKIP_FSM: "1"' '          ARMATURE_SKIP_GUARD: "1"'
+}
+suites_ok() {
+  local n; n=$(job_block "$1" suites | sed -n 's|^          ARMATURE_SHARD: ${{ matrix\.shard }}/\([1-9][0-9]\{0,1\}\)$|\1|p')
+  [[ $n =~ ^[1-9][0-9]?$ ]] && no_top_defaults "$1" && top_ok "$1" &&
+  [ "$(code_lines < "$1" | grep -c 'run-all\.sh')" -eq 1 ] &&
+  [ "$(job_block "$1" suites | code_lines)" = "$(suites_expected "$n")" ]
+}
+SU_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines top_expected top_ok suites_expected suites_ok); PIN=$PIN"
+check "test.yml suites job: shards 1 to n of one n, no fail-fast, the whole suite list unskippable, full history, both skips on every shard" bash -c "$SU_FNS; suites_ok '$T'"
+check "suites job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' suites)\" ] && [ \"\$(job_label '$T' suites)\" = \"\$(srt_labels '$T')\" ]"
+sed -e 's/^        shard: \[1, 2, 3, 4\]$/        shard: [1, 2]/' -e 's|^\(          ARMATURE_SHARD: .*\)/4$|\1/2|' "$T" > "$Y/su.yml"
+check "suites job: accepted with another n used in both places" bash -c "$SU_FNS; ! cmp -s '$T' '$Y/su.yml' && suites_ok '$Y/su.yml'"
+SU_R='/^  suites:/,/^  fsm:/'
+su_refused() {
+  sed "$2" "$T" > "$Y/su.yml"
+  check "suites job: refused with $1" bash -c "$SU_FNS; ! cmp -s '$T' '$Y/su.yml' && ! suites_ok '$Y/su.yml'"
+}
+su_shards() { su_refused "$1" "$SU_R"'s/^        shard: .*/        shard: '"$2"'/'; }
+su_shards "a shard missing from the middle" '[1, 2, 4]'
+su_shards "the last shard missing" '[1, 2, 3]'
+su_shards "a shard past n" '[1, 2, 3, 4, 5]'
+su_shards "a shard twice" '[1, 2, 2, 4]'
+su_shards "shards counted from 0" '[0, 1, 2, 3]'
+su_refused "a second n" "$SU_R"'s|/4$|/5|'
+su_refused "no shard set" "$SU_R"'{/ARMATURE_SHARD:/d}'
+su_refused "a matrix exclude" "$SU_R"'s/^        shard: .*/&\n        exclude: [{shard: 2}]/'
+su_refused "fail-fast left at its default" "$SU_R"'{/fail-fast:/d}'
+su_refused "fail-fast true" "$SU_R"'s/fail-fast: false/fail-fast: true/'
+su_refused "an if: on the job" "$SU_R"'s/^    strategy:$/    if: false\n&/'
+su_refused "an if: on the run step" "$SU_R"'s|^      - run: bash tests/run-all.sh$|&\n        if: false|'
+su_refused "continue-on-error on the job" "$SU_R"'s/^    strategy:$/    continue-on-error: true\n&/'
+su_refused "continue-on-error on the run step" "$SU_R"'s|^      - run: bash tests/run-all.sh$|&\n        continue-on-error: true|'
+su_refused "needs:" "$SU_R"'s/^    strategy:$/    needs: commit-size\n&/'
+su_refused "a shallow checkout" "$SU_R"'{/fetch-depth: 0/d}'
+su_refused "fsm not skipped" "$SU_R"'{/ARMATURE_SKIP_FSM:/d}'
+su_refused "the guard not skipped" "$SU_R"'{/ARMATURE_SKIP_GUARD:/d}'
+su_refused "a skip taken from the matrix, so shards can differ" "$SU_R"'s/ARMATURE_SKIP_FSM: "1"/ARMATURE_SKIP_FSM: ${{ matrix.skip }}/'
+su_refused "a second job running run-all.sh" 's|^      - run: bash tests/fsm_test.sh$|&\n      - run: bash tests/run-all.sh|'
+su_refused "the job renamed away" 's/^  suites:$/  suite:/'
+prop_su_shards() {
+  local c n i k list
+  seed_rng 20261222
+  for c in $(seq 60); do
+    n=$((RANDOM % 8 + 1)); list=(); for ((i = 1; i <= n; i++)); do list+=("$i"); done
+    k=$((RANDOM % n))
+    case $((RANDOM % 5)) in
+      1) unset "list[$k]" ;;
+      2) list+=($((RANDOM % 10))) ;;
+      3) list[k]=$((RANDOM % 10)) ;;
+      4) i=${list[0]}; list[0]=${list[k]}; list[k]=$i ;;
+    esac
+    i="${list[*]}"
+    sed -e "s/^        shard: \[1, 2, 3, 4\]\$/        shard: [${i// /, }]/" -e "s|^\(          ARMATURE_SHARD: .*\)/4\$|\1/$n|" "$T" > "$Y/su.yml"
+    if [ "$i" = "$(seq -s ' ' 1 "$n")" ]; then suites_ok "$Y/su.yml"; else ! suites_ok "$Y/su.yml"; fi || { echo "case=$c n=$n list=$i"; return 1; }
+  done
+}
+check "property: over 60 generated shard lists the suites job is accepted only when they are exactly 1 to n" prop_su_shards
+SU_FIRST=$(grep -n '^  suites:' "$T" | cut -d: -f1); SU_LAST=$(( ${SU_FIRST:-1} + $(job_block "$T" suites | wc -l) - 1 ))
+check "suites job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs" eval '[ -n "$SU_FIRST" ] && [ "$SU_LAST" -gt "$SU_FIRST" ] && [ -z "$(decoy_sweep "$SU_FNS" suites_ok "$T" "$SU_FIRST" "$SU_LAST")" ]'
+
+unskippable() { guard_step_ok "$1" "$2" "$3" strict && ! job_block "$1" "$2" | grep -qE "$(yk 'needs|shell|defaults|working-directory')"; }
+repeats_ok() { unskippable "$1" bash 'bash tests\/harness_guard_test\.sh' && unskippable "$1" fsm 'bash tests\/fsm_test\.sh'; }
+RP_FNS="$(declare -f yk job_block guard_step_ok unskippable repeats_ok)"
+check "test.yml: what the shards skip still runs, the guard in the bash job and fsm in the fsm job, neither skippable" bash -c "$RP_FNS; repeats_ok '$T'"
+for j in 'bash harness_guard_test' 'fsm fsm_test'; do
+  read -r job suite <<<"$j"; run="^      - run: bash tests\\/$suite\\.sh\$"
+  for edit in "if: on the job=s/^  $job:\$/&\\n    if: false/" "continue-on-error on the job=s/^  $job:\$/&\\n    continue-on-error: true/" \
+    "needs: on the job=s/^  $job:\$/&\\n    needs: commit-size/" "job defaults=s/^  $job:\$/&\\n    defaults: {run: {shell: 'true {0}'}}/" \
+    "if: on the run step=s/$run/&\\n        if: false/" "a shell: on the run step=s/$run/&\\n        shell: true/" \
+    "the run step gone=/$run/d" "the job renamed away=s/^  $job:\$/  ${job}x:/"; do
+    sed "${edit#*=}" "$T" > "$Y/rp.yml"
+    check "$job job: refused with ${edit%%=*}" bash -c "$RP_FNS; ! cmp -s '$T' '$Y/rp.yml' && ! repeats_ok '$Y/rp.yml'"
+  done
+done
+win_job_expected() {
+  printf '%s\n' '  windows:' ${1:+"$1"} '    runs-on: windows-2025' '    timeout-minutes: 40' '    strategy:' '      fail-fast: false' '      matrix:' \
+    '        ps: [pwsh, powershell]' '    env:' '      POWERSHELL_TELEMETRY_OPTOUT: "1"' '    steps:' "      - uses: actions/checkout@$PIN"$' \043 v4' '        with:' \
+    '          persist-credentials: false' '      - name: PowerShell 7' "        if: matrix.ps == 'pwsh'" '        shell: pwsh' '        run: pwsh -File tests/install.tests.ps1' \
+    '      - name: Windows PowerShell 5.1' "        if: matrix.ps == 'powershell'" '        shell: powershell' '        run: powershell -File tests/install.tests.ps1'
+}
+win_main_ok() { no_yaml_breaks "$1" && no_top_defaults "$1" && top_ok "$1" && [ "$(job_block "$1" windows | code_lines)" = "$(win_job_expected "    if: github.event_name != 'pull_request'")" ]; }
+win_pr_expected() {
+  printf '%s\n' 'name: Installer Windows PR' 'on:' '  pull_request:' '    paths: [install.ps1, tests/install.tests.ps1]' 'permissions:' '  contents: read' \
+    'concurrency:' '  group: ${{ github.workflow }}-${{ github.ref }}' '  cancel-in-progress: true' 'jobs:'
+  win_job_expected ''
+}
+win_pr_ok() { no_yaml_breaks "$1" && [ "$(code_lines < "$1")" = "$(win_pr_expected)" ]; }
+WIN_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines top_expected top_ok win_job_expected win_main_ok win_pr_expected win_pr_ok); PIN=$PIN"
+check "test.yml windows job: PowerShell 7 and 5.1 each run under their own shell, side by side, neither skippable" bash -c "$WIN_FNS; win_main_ok '$T'"
+check "installer-windows-pr.yml: PowerShell 7 and 5.1 each run under their own shell, side by side, neither skippable" bash -c "$WIN_FNS; win_pr_ok '$P'"
+win_refused() {
+  sed "$4" "$1" > "$Y/win.yml"
+  check "${1##*/} windows job: refused with $3" bash -c "$WIN_FNS; ! cmp -s '$1' '$Y/win.yml' && ! $2 '$Y/win.yml'"
+}
+WIN_R='/^  windows:/,$'
+for pair in "$T win_main_ok" "$P win_pr_ok"; do
+  read -r f ok <<<"$pair"
+  for edit in 'the 7 entry missing=s/ps: .*/ps: [powershell]/' 'the 5.1 entry missing=s/ps: .*/ps: [pwsh]/' \
+    'an entry twice=s/ps: .*/ps: [pwsh, pwsh]/' 'a third entry=s/ps: .*/ps: [pwsh, powershell, pwsh]/' \
+    'a matrix exclude=s/^        ps: .*/&\n        exclude: [{ps: powershell}]/' \
+    'fail-fast left at its default=/fail-fast:/d' 'fail-fast true=s/fail-fast: false/fail-fast: true/' \
+    "the 5.1 step skipped=s/if: matrix.ps == 'powershell'/if: false/" "both steps on one entry=s/== 'powershell'/== 'pwsh'/" \
+    "the 7 step run for every entry=/if: matrix.ps == 'pwsh'/d" 'the 5.1 step gone=/name: Windows PowerShell 5.1/,$d' \
+    '5.1 under the pwsh shell=s/shell: powershell$/shell: pwsh/' '5.1 started from pwsh=s/run: powershell -File/run: pwsh -c powershell -File/' \
+    'continue-on-error on the job=s/^    strategy:$/    continue-on-error: true\n&/' 'needs:=s/^    strategy:$/    needs: bash\n&/'; do
+    win_refused "$f" "$ok" "${edit%%=*}" "$WIN_R{${edit#*=}
+}"
+  done
+done
+win_refused "$T" win_main_ok "the job condition changed to never" "$WIN_R"'s/^    if: .*/    if: false/'
+win_refused "$P" win_pr_ok "a job condition" 's/^  windows:$/&\n    if: false/'
+win_refused "$P" win_pr_ok "a top-level defaults:" 's/^jobs:$/defaults: {run: {shell: bash}}\n&/'
+
 for ch in '*' '?' '[' ']' ':' '/'; do
   SD=$(mktemp -d); cp "$S" "$SD/"; printf 'good.lock\na%sb.lock\n' "$ch" > "$SD/lock-files.txt"
   out=$(bash "$SD/check-commit-size.sh" "$BASE" HEAD 2>&1 >/dev/null); rc=$?
@@ -540,16 +662,118 @@ check "check.yml run lines: the head is fetched as objects only, the working tre
 cy_run test; rc=$?
 check "check.yml run lines: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
 
-RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"; : > "$RA/scripts/comment-ratchet.sh"
-for f in "$ROOT"/tests/*_test.sh; do echo 'echo stub ran' > "$RA/tests/${f##*/}"; done
-ra_run() { env -u ARMATURE_SKIP_FSM "$@" bash "$RA/tests/run-all.sh" > "$Y/ra.out" 2>&1; }
-ra_run ARMATURE_SKIP_FSM=1; rc=$?
-check "run-all.sh: ARMATURE_SKIP_FSM=1 skips the fsm suite and says why" bash -c "[ $rc = 0 ] && ! grep -q '^ok   fsm:' '$Y/ra.out' && grep -q '^skip fsm: ARMATURE_SKIP_FSM=1' '$Y/ra.out'"
-check "run-all.sh: ARMATURE_SKIP_FSM=1 still runs the other suites" grep -q '^ok   cloud_check: stub ran' "$Y/ra.out"
-ra_runs_fsm() { ra_run "$@" && grep -q '^ok   fsm: stub ran' "$Y/ra.out" && ! grep -q '^skip ' "$Y/ra.out"; }
-check "run-all.sh: runs fsm when ARMATURE_SKIP_FSM is unset" ra_runs_fsm
-for v in '' 0 true 11 ' 1' '1 '; do
-  check "run-all.sh: runs fsm when ARMATURE_SKIP_FSM is '$v'" ra_runs_fsm "ARMATURE_SKIP_FSM=$v"
+RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"
+export RALOG="$Y/ra.log"
+RASTUB='n=${0##*/}; echo "${n%_test.sh}:${ARMATURE_INSTALL_PART-all}" >> "$RALOG"; echo stub ran'
+echo 'echo ratchet >> "$RALOG"' > "$RA/scripts/comment-ratchet.sh"
+for f in "$ROOT"/tests/*_test.sh; do echo "$RASTUB" > "$RA/tests/${f##*/}"; done
+ra_run() { : > "$RALOG"; env -u ARMATURE_SKIP_FSM -u ARMATURE_SKIP_GUARD -u ARMATURE_SHARD -u ARMATURE_INSTALL_PART "$@" bash "$RA/tests/run-all.sh" > "$Y/ra.out" 2>&1; }
+ra_runs() { local s=$1; shift; ra_run "$@" && grep -q "^ok   $s: stub ran" "$Y/ra.out" && ! grep -q '^skip ' "$Y/ra.out"; }
+for pair in 'ARMATURE_SKIP_FSM fsm fsm' 'ARMATURE_SKIP_GUARD harness_guard bash'; do
+  read -r var suite job <<<"$pair"
+  ra_run "$var=1"; rc=$?
+  check "run-all.sh: $var=1 skips the $suite suite and says why" bash -c "[ $rc = 0 ] && ! grep -q '^ok   $suite:' '$Y/ra.out' && grep -q '^skip $suite: $var=1, .*the $job job in ' '$Y/ra.out'"
+  check "run-all.sh: $var=1 still runs the other suites" grep -q '^ok   cloud_check: stub ran' "$Y/ra.out"
+  check "run-all.sh: runs $suite when $var is unset" ra_runs "$suite"
+  for v in '' 0 true 11 ' 1' '1 '; do
+    check "run-all.sh: runs $suite when $var is '$v'" ra_runs "$suite" "$var=$v"
+  done
+done
+check "root_upgrade and the guard suite it runs again read no skip variable" bash -c "! grep -q ARMATURE_SKIP '$ROOT/tests/root_upgrade_test.sh' '$ROOT/tests/harness_guard_test.sh'"
+
+eval "$(grep '^suite_list() ' "$ROOT/tests/harness_guard_test.sh")"
+ra_list() { suite_list "$ROOT/tests/run-all.sh" | sed 's/^tests=(//' | tr -s ' ' '\n' | sed '/^$/d'; }
+ra_expect() { local t; for t; do if [ "$t" = install ]; then printf 'install:1\ninstall:2\n'; else echo "$t:all"; fi; done; echo ratchet; }
+REAL=($(ra_list))
+ra_whole() { ra_run "$@" && [ "$(sort "$RALOG")" = "$( { printf '%s:all\n' "${REAL[@]}"; echo ratchet; } | sort)" ]; }
+check "run-all.sh: with no shard every suite and the ratchet run once, install whole" ra_whole
+check "run-all.sh: with no shard a stray ARMATURE_INSTALL_PART does not cut the install suite" ra_whole ARMATURE_INSTALL_PART=1
+prop_skips() {
+  local c var value suite want got args
+  seed_rng 20261223
+  for c in $(seq 60); do
+    args=(); want=''
+    for var in ARMATURE_SKIP_GUARD:harness_guard ARMATURE_SKIP_FSM:fsm; do
+      suite=${var#*:}; var=${var%:*}
+      gen_text; value=$TEXT; [ $((RANDOM % 3)) -ne 0 ] || value=1
+      args+=("$var=$value"); [ "$value" != 1 ] || want+="$suite "
+    done
+    ra_run "${args[@]}" || return 1
+    got=$(sed -n 's/^skip \([a-z_]*\):.*/\1/p' "$Y/ra.out" | tr '\n' ' ')
+    [ "$got" = "$want" ] && [ "$(grep -c ':' "$RALOG")" -eq $(($(ra_list | wc -l) - $(wc -w <<<"$want"))) ] || { echo "case=$c ${args[*]} got=$got want=$want"; return 1; }
+  done
+}
+check "property: over 60 generated pairs of skip values a suite is skipped only for exactly 1" prop_skips
+ra_bad_shard() { ! ra_run "ARMATURE_SHARD=$1" && [ ! -s "$RALOG" ] && grep -q '^ARMATURE_SHARD must be' "$Y/ra.out"; }
+for v in '' 0/4 5/4 1/0 0/0 1 4 /4 1/ a/b 01/4 1/04 ' 1/4' '1/4 ' '1 /4' 1/4/4 -1/4 1/-4 $'1/4\n' 1/99999999999999999999; do
+  check "run-all.sh: ARMATURE_SHARD='$v' fails and runs nothing" ra_bad_shard "$v"
+done
+
+ra_shards() {
+  local n=$1 i; shift
+  : > "$Y/ra.all"; : > "$Y/ra.outs"; RCS=''
+  for ((i = 1; i <= n; i++)); do
+    if ra_run "ARMATURE_SHARD=$i/$n" "$@"; then RCS+=0; else RCS+=1; fi
+    cat "$RALOG" >> "$Y/ra.all"; cat "$Y/ra.out" >> "$Y/ra.outs"
+  done
+}
+ra_partition() { [ "$(sort "$Y/ra.all")" = "$(ra_expect "$@" | sort)" ]; }
+prop_shards() {
+  local n c k j t units want i names
+  seed_rng 20260721
+  for n in 1 2 3 4 5 6 7 8; do
+    for c in 1 2 3 4 5 6; do
+      names=(); units=0
+      for t in "${REAL[@]}" s1 s2 s3 s4; do [ $((RANDOM % 4)) -ne 0 ] || names+=("$t"); done
+      if [ "$c" = 1 ]; then k=$((RANDOM % 3 + 1)); names=("${names[@]:0:k}"); fi
+      for ((k = ${#names[@]} - 1; k > 0; k--)); do j=$((RANDOM % (k + 1))); t=${names[k]}; names[k]=${names[j]}; names[j]=$t; done
+      for t in "${names[@]}"; do units=$((units + 1)); [ "$t" != install ] || units=$((units + 1)); [ -f "$RA/tests/${t}_test.sh" ] || echo "$RASTUB" > "$RA/tests/${t}_test.sh"; done
+      awk -v list="tests=(${names[*]})" '/^tests=\(/ { print list; skip = 1 } skip { if (index($0, ")")) skip = 0; next } { print }' "$ROOT/tests/run-all.sh" > "$RA/tests/run-all.sh"
+      ra_shards "$n"
+      want=''; for ((i = 1; i <= n; i++)); do if [ "$i" -le "$units" ]; then want+=0; else want+=1; fi; done
+      ra_partition "${names[@]}" && [ "$RCS" = "$want" ] || { echo "n=$n case=$c list=${names[*]} rc=$RCS want=$want"; return 1; }
+    done
+  done
+}
+check "property: for 1 to 8 shards over 48 generated suite lists every suite runs in exactly one shard, and an empty shard fails" prop_shards
+cp "$ROOT/tests/run-all.sh" "$RA/tests/run-all.sh"
+
+ra_shards 4 ARMATURE_SKIP_FSM=1
+ra_no_fsm() { local t out=(); for t in "${REAL[@]}"; do [ "$t" = fsm ] || out+=("$t"); done; ra_partition "${out[@]}"; }
+check "run-all.sh: four shards with fsm skipped run every other suite once and all pass" eval '[ "$RCS" = 0000 ] && ra_no_fsm'
+check "run-all.sh: a sharded run still says that fsm was skipped" grep -q '^skip fsm: ARMATURE_SKIP_FSM=1' "$Y/ra.outs"
+ra_shards 4 ARMATURE_SKIP_FSM=1 ARMATURE_SKIP_GUARD=1
+ra_no_repeats() { local t out=(); for t in "${REAL[@]}"; do [ "$t" = fsm ] || [ "$t" = harness_guard ] || out+=("$t"); done; ra_partition "${out[@]}"; }
+check "run-all.sh: four shards with both skips set, as in CI, run every other suite once and all pass" eval '[ "$RCS" = 0000 ] && ra_no_repeats'
+check "run-all.sh: a sharded run still says that harness_guard was skipped" grep -q '^skip harness_guard: ARMATURE_SKIP_GUARD=1' "$Y/ra.outs"
+ra_has() { ra_run "ARMATURE_SHARD=$1" ARMATURE_SKIP_FSM=1; grep -q "^$2\$" "$RALOG"; }
+check "run-all.sh: the two install parts land in different shards of four" eval 'ra_has 1/4 install:1 && ! ra_has 1/4 install:2 && ra_has 2/4 install:2'
+echo 'echo broken; exit 1' > "$RA/tests/hooks_test.sh"
+ra_shards 4
+check "run-all.sh: a failing suite fails its own shard only" eval '[ "$(tr -cd 1 <<<"$RCS")" = 1 ] && grep -q "^FAIL hooks" "$Y/ra.outs" && grep -q "^failed: hooks\$" "$Y/ra.outs"'
+
+IT="$ROOT/tests/install_test.sh"
+it_bad_part() { local out rc; out=$(ARMATURE_INSTALL_PART="$1" timeout 20 bash "$IT" 2>&1); rc=$?; [ "$rc" = 2 ] && [ "$(wc -l <<<"$out")" = 1 ] && [[ $out == 'ARMATURE_INSTALL_PART must be'* ]]; }
+for v in '' 0 3 12 ' 1' '2 ' all; do
+  check "install_test.sh: ARMATURE_INSTALL_PART='$v' fails before any check" it_bad_part "$v"
+done
+it_in_part() { local PART=$1; eval "$(grep '^in_part() ' "$IT")" && { in_part 1 && printf 1; in_part 2 && printf 2; true; }; }
+check "install_test.sh: no part runs both parts, part 1 and part 2 each run only their own" eval '[ "$(it_in_part "")/$(it_in_part 1)/$(it_in_part 2)" = 12/1/2 ]'
+parts_shape() {
+  awk '/^if in_part 1; then$/ { if (s != 0) bad = 1; s = 1; next }
+    /^if in_part 2; then$/ { if (s != 1 || prev != "fi") bad = 1; s = 2; next }
+    /^echo "\$pass passed, \$fail failed"/ { if (s != 2 || prev != "fi") bad = 1; s = 3 }
+    /(^|[^_a-z])check "/ { n[s + 0]++ }
+    /^export[ \t]/ { if (s == 1 || s == 2) bad = 1 }
+    { prev = $0 }
+    END { exit !(s == 3 && !bad && n[1] > 0 && n[2] > 0 && !n[0] && !n[3]) }' "$1"
+}
+check "install_test.sh: every check is inside exactly one of the two parts" parts_shape "$IT"
+printf 'if in_part 1; then\ncheck "a" x\nfi\nif in_part 2; then\ncheck "b" x\nfi\necho "$pass passed, $fail failed"\n' > "$Y/shape.ok"
+check "parts_shape accepts a file cut in two" parts_shape "$Y/shape.ok"
+for v in '1i check "early" x' '/^if in_part 2/i check "between" x' '$i check "late" x' '/check "b"/d' '/check "a"/i export X=1' '/check "b"/i export X=1'; do
+  sed "$v" "$Y/shape.ok" > "$Y/shape.bad"
+  check "parts_shape refuses the edit: $v" eval '! parts_shape "$Y/shape.bad"'
 done
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

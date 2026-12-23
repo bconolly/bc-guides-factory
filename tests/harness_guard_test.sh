@@ -6,7 +6,7 @@ GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
 LOCK_LIST=template/.github/scripts/lock-files.txt
 PER_TASK=("$LOCK_LIST" template/.github/scripts/check.sh template/.github/workflows/check.yml .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh)
-HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh template/.github/scripts/check-patterns.sh "${PER_TASK[@]}")
+HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh tests/_seed.sh template/.github/scripts/check-patterns.sh "${PER_TASK[@]}")
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }

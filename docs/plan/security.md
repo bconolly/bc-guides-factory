@@ -207,6 +207,10 @@ Standards: OWASP A01 (run keys limited to three models and their caps), A02 (key
 
 New third-party components: the LiteLLM and Postgres container images, and `cosign` on the owner's computer. macOS `security` is built in. Linux `secret-tool` is a system package. Exact versions are chosen in S17-T1, which also does the dependency check required by `CLAUDE.md`. `capabilities/gateway/images.json` is the record of both images.
 
+## Faster CI (S21)
+
+Added 22/12/2026. No new trust boundary, secret, permission, dependency or action. The workflows keep the `pull_request` trigger, the read-only token, pinned checkouts and dropped credentials, and `tests/ci_test.sh` keeps checking each. The main risk is a check silently not running: AC-82 to AC-84 test for it, and an invalid shard or part fails.
+
 # Second feature (P1 rest and P2) security
 
 No sign-in, roles or dependencies added. Same standards as the parallel items rows (A01, A03).
