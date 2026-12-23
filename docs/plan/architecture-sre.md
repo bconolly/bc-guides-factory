@@ -400,7 +400,7 @@ These belong to this set and move to `docs/plan/security.md` when the plan is ap
 | `collect` job to Cloudflare | Elevation of privilege: a token that can also write | Read-only token proved first, else the adapter stays off; fixed query; no redirects | S45-T1, S45-T2 |
 | Token to logs and artefacts | Information disclosure | Read from the environment in one step; never in arguments, errors or reports | S45-T2 |
 | Artefacts and reports in a public repo | Information disclosure: error rates and flow names visible | Allowlist; telemetry collection refuses on a public repo unless the owner opts in (question 3) | S43-T5 |
-| Previous artefact to the next run | Tampering | Same schema check as any input; used only for comparison | S40-T1 |
+| Previous artefact to the next run | Tampering | Same schema check as any input; only closed values carry forward, never free text | S40-T1 |
 | `propose` job to the repo | Elevation of privilege: a write token pushes elsewhere | Separate job, no model, no outside text; two fixed paths; owner merges. The token could still push to an unprotected `main` (question 5) | S46-T1, S46-T2 |
 | Decisions file | Repudiation: an acceptance the owner did not give | Committed with the owner's words and reviewed; a script cannot prove who said it. **Residual risk to accept**, as for `progress.md` | S40-T3 |
 | Installer to the project | Tampering through a symbolic link | The existing `check_path` guard, moved and reused | S43-T2 |

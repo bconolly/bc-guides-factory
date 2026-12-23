@@ -257,8 +257,8 @@ Added 24/12/2026. The rows for S41 to S46 stay in `docs/plan/architecture-sre.md
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
 | SRE: records to the report | Information disclosure, Tampering | Fixed sentences with ids and numbers. No table text or owner quote is copied | S40-T2 (AC-115) | open (planned) |
-| SRE: report folder | Tampering through a symbolic link or an existing folder | Symbolic links and folders that are not empty are refused. Written to a temporary folder, then renamed | S40-T1 (AC-111) | open (planned) |
-| SRE: last report to the next run | Tampering | The schema is checked like any input, and it is used only for comparison | S40-T1 (AC-113) | open (planned) |
+| SRE: report folder | Tampering through a symbolic link or an existing folder | Symbolic links and folders that are not empty are refused. Written to a temporary folder, then renamed | S40-T1 (AC-111) | mitigated (S40-T1) |
+| SRE: last report to the next run | Tampering | The schema is checked like any input. Only closed values (rule, id, severity, run id) carry into the next report, never its free text. Someone who can alter it can still add or remove findings made of those values | S40-T1 (AC-113) | mitigated (S40-T1) |
 | SRE: decisions file | Repudiation: a decision the owner did not give | Committed with the owner's words and reviewed. Residual: a script cannot prove who said it, as for `progress.md` | S40-T3 (AC-114) | open (planned); residual accepted by the owner, 24/12/2026 |
 
 Standards: OWASP A01, A03 and A08. Python standard library only, no new dependency.
