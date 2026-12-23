@@ -12,8 +12,11 @@ if [ "$#" -eq 0 ]; then
 fi
 exec perl -e '
 use strict; use warnings; use Encode qw(decode FB_DEFAULT);
+use Cwd qw(abs_path); use File::Basename qw(dirname); use File::Temp qw(tempfile);
+no warnings "newline";
 my @files;
-if (@ARGV && $ARGV[0] eq "--from") { open my $l, "<", $ARGV[1] or die "cannot read list\n"; local $/ = "\0"; while (my $f = <$l>) { chomp $f; push @files, $f } }
+my $all_tracked = @ARGV && $ARGV[0] eq "--from";
+if ($all_tracked) { open my $l, "<", $ARGV[1] or die "cannot read list\n"; local $/ = "\0"; while (my $f = <$l>) { chomp $f; push @files, $f } }
 else { @files = @ARGV }
 my $always = qr/[\x{202A}-\x{202E}\x{2066}-\x{2069}\x{E0000}-\x{E007F}\x{E0100}-\x{E01EF}]/;
 my $strict = qr/[\x{200B}-\x{200F}\x{2060}-\x{2064}\x{FEFF}\x{00AD}\x{180E}]/;
@@ -22,28 +25,66 @@ sub label { my $c = shift; return $name{$c} // ($c >= 0xE0000 && $c <= 0xE007F ?
 my $line_breaks = qr/\r(?!\n)|[\x{0085}\x{2028}\x{2029}]/;
 my $well_formed_utf8 = qr/[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]|\xF0[\x90-\xBF][\x80-\xBF]{2}|[\xF1-\xF3][\x80-\xBF]{3}|\xF4[\x80-\x8F][\x80-\xBF]{2}/;
 sub replace_stray_bytes { my $s = shift; $s =~ s{($well_formed_utf8)|[\x80-\xFF]}{$1 // "\xEF\xBF\xBD"}ge; return $s }
-sub is_pdf { my $f = shift; return 0 unless $f =~ /\.pdf\z/i; open my $h, "<:raw", $f or return 0; read $h, my $head, 5; return ($head // "") eq "%PDF-" }
+sub is_pdf { my ($f, $content) = @_; return 0 unless $f =~ /\.pdf\z/i; open my $h, "<:raw", $content or return 0; read $h, my $head, 5; return ($head // "") eq "%PDF-" }
 sub in_ci_or_agent_dir { my $f = shift; return $f =~ m{(^|/)\.(claude|github)/} }
 sub is_strict { my $f = shift; return $f =~ m{(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|\.mcp\.json|\.cursorrules)$}i || in_ci_or_agent_dir($f) || $f =~ m{(^|/)\.cursor/} || $f =~ m{(^|/)docs/plan/} || $f =~ m{\.(md|mdc|txt)$}i }
 my ($found, $bad) = (0, 0);
+sub shown { my $s = shift; $s =~ s{([\x00-\x1F\x7F]|\xC2[\x80-\x9F]|\xE2\x80[\xA8\xA9])}{join "", map { sprintf "\\x%02X", $_ } unpack "C*", $1}ge; return $s }
+sub complain { print STDERR "check-hidden-unicode: ", @_, "\n"; $bad = 1 }
+sub git_output { my ($script, @args) = @_; open my $p, "-|:raw", "bash", "-c", "set -o pipefail; exec 2>/dev/null; $script", "_", @args or return; local $/; my $out = <$p> // ""; close $p or return; return $out }
+my (%loaded, %encoded);
+sub load_encoded {
+  my $top = shift;
+  my $out = git_output(q{git -C "$1" ls-files -z | git -C "$1" check-attr -z --stdin working-tree-encoding}, $top);
+  return complain("cannot read the git index in ", shown($top)) unless defined $out;
+  my @fields = split /\0/, $out;
+  while (my ($path, $attr, $value) = splice @fields, 0, 3) {
+    next if ($value // "") =~ /\A(unspecified|unset)\z/;
+    my @s = lstat "$top/$path" or next;
+    $encoded{"$s[0]:$s[1]"} = [$top, $path];
+  }
+}
+sub text_to_check {
+  my $f = shift;
+  my $top = abs_path(dirname($f));
+  $top = dirname($top) while !-e "$top/.git" && $top ne "/";
+  return $f unless -e "$top/.git";
+  load_encoded($top) unless $loaded{$top}++;
+  my @s = stat $f;
+  my $entry = $encoded{"$s[0]:$s[1]"} or return $f;
+  my $blob = git_output(q{git -C "$1" cat-file blob ":0:./$2"}, @$entry) // return;
+  my ($h, $copy) = tempfile(UNLINK => 1);
+  binmode $h; print {$h} $blob; close $h or return;
+  return $copy;
+}
+sub name_submodules {
+  my $out = git_output(q{git ls-files -s -z}) // return complain("cannot read the git index");
+  my %seen;
+  for (split /\0/, $out) {
+    my ($path) = /\A160000 [^\t]*\t(.*)\z/s or next;
+    print STDERR "check-hidden-unicode: not checked, submodule ", shown($path), "\n" if in_ci_or_agent_dir("$path/") && !$seen{$path}++;
+  }
+}
+name_submodules() if $all_tracked;
 for my $f (@files) {
-  if (-l $f) { print STDERR "check-hidden-unicode: skipping $f (symbolic link)\n"; next }
-  if (! -f $f) { print STDERR "check-hidden-unicode: $f is not a regular file\n"; $bad = 1; next }
+  if (-l $f) { print STDERR "check-hidden-unicode: skipping ", shown($f), " (symbolic link)\n"; next }
+  if (! -f $f) { complain(shown($f), " is not a regular file"); next }
   my $strict_file = is_strict($f);
-  my $binary = -s $f && -B $f;
+  my $source = text_to_check($f) // do { complain("cannot read ", shown($f), " from the git index"); next };
+  my $binary = -s $source && -B $source;
   next if !$strict_file && $binary;
-  my $check_breaks = in_ci_or_agent_dir($f) && (!$binary || $f =~ /\.ya?ml$/i) && !is_pdf($f);
+  my $check_breaks = in_ci_or_agent_dir($f) && (!$binary || $f =~ /\.ya?ml$/i) && !is_pdf($f, $source);
   my $hidden = $check_breaks ? qr/$always|$strict|$line_breaks/ : qr/$always|$strict/;
-  open my $h, "<:raw", $f or do { print STDERR "check-hidden-unicode: cannot read $f\n"; $bad = 1; next };
+  open my $h, "<:raw", $source or do { complain("cannot read ", shown($f)); next };
   my $n = 0;
   while (my $raw = <$h>) {
     $n++;
-    my $line = decode("UTF-8", $check_breaks ? replace_stray_bytes($raw) : $raw, FB_DEFAULT);
+    my $line = decode("UTF-8", !$binary || $check_breaks ? replace_stray_bytes($raw) : $raw, FB_DEFAULT);
     $line =~ s/^\x{FEFF}// if $n == 1;
     while ($line =~ /($hidden)/g) {
       my $c = ord $1;
       next if !$strict_file && chr($c) !~ $always;
-      printf "%s:%d:%d: U+%04X %s\n", $f, $n, pos($line), $c, label($c);
+      printf "%s:%d:%d: U+%04X %s\n", shown($f), $n, pos($line), $c, label($c);
       $found++;
     }
   }
