@@ -1,33 +1,72 @@
 # Parallel features and bugs
 
-Several features or bugs can be planned and built at the same time, each in its own session or worktree on its own git branch. This guide is the one source for the layout, the branch rule and the gate rules.
-
-Planned, not yet active: the plan gate does not read `docs/plan/items/` until the gate change (task P1-T2) is applied by the owner. Until then the gate works as before, with one plan and one marker.
+Several features can be planned and built at the same time, each in its own session or worktree on its own git branch. Bug items have a limit for now, see "Not built yet". This guide is the one source for the layout, the branch rule and the gate rules.
 
 ## Layout
 
-An item is one feature or one bug. Create its folder with its own files:
+An item is one feature or one bug. Its folder, `docs/plan/items/<id>/`, holds its own files:
 
-- `docs/plan/items/<id>/plan.md`: the item's plan.
-- `docs/plan/items/<id>/APPROVED`: the item's marker. line 1 is the date, line 2 is the git blob hash of that `plan.md`, line 3 is the item id on its own line.
-- `docs/plan/items/<id>/progress.md` and `deferred.md`: the item's own task record and findings, so two branches never edit the same row.
+- `plan.md`: the item's plan.
+- `APPROVED`: the item's marker. line 1 is the date, line 2 is the git blob hash of that `plan.md`, line 3 is the item id, line 4 is the branch it was approved on.
+- `progress.md` and `deferred.md`: the item's own task record and findings, so two branches never edit the same row. `build-slice` and `eval-set` use these.
+- `intent.md`, `ux.md`, `architecture.md`, `security.md`: the item's design, describing only what it changes.
+- `mockups/`, `decisions/` and, if made, `existing-code.md`.
+
+A new feature's `plan.md` and `security.md` start as skeletons: headings and empty tables, with no old rows or ticks. The command that writes each one refuses a file that is a link, leaves a file with content alone, and stops rather than write an empty one.
 
 `<id>` must match `^[A-Za-z0-9._-]+$`, and `.` and `..` are refused. Make it unique by a prefix such as `FEAT-<slug>` or `BUG-<n>`.
 
-Shared files stay in `docs/plan/`: `intent.md`, `architecture.md`, `security.md` and `learnings.md`. `learnings.md` is shared but is not hashed. Changing `intent.md`, `architecture.md` or `security.md` needs the separate approval that applies to every item.
+## Shared files
+
+The files in `docs/plan/` describe the app as it is now. Planning a feature reads them and changes none of them. `intent.md`, `architecture.md` and `security.md` are shared and hashed. `ux.md` and `learnings.md` are shared but not hashed. The design tokens in `docs/plan/mockups/armature.css` are shared too.
+
+Changing `intent.md`, `architecture.md` or `security.md` needs the separate approval that applies to every item.
 
 ## Branch rule
 
-The gate picks the item from the git branch: `item/<id>` means `docs/plan/items/<id>/`. One item per branch or worktree. Item folders are disjoint, so two item branches merge without touching each other's plan files, and editing or un-approving one item's plan never blocks code edits on another item's branch.
+On a branch named `item/<id>`, the item is `docs/plan/items/<id>/`, and line 4 is not used. On any other branch, such as `claude/...`, the item is the one whose `APPROVED` names that branch on line 4. If two markers name the same branch, neither opens. A branch name with spaces, control characters, non-ASCII characters or `..` is refused.
+
+One item per branch or worktree. Item folders are disjoint, so two item branches merge without touching each other's plan files, and editing or un-approving one item's plan never blocks code edits on another item's branch.
 
 ## Root marker
 
-Once `docs/plan/items/` exists, line 2 of `docs/plan/APPROVED` is the hash of the shared files: the output of `git hash-object docs/plan/intent.md docs/plan/architecture.md docs/plan/security.md`, piped through `git hash-object --stdin`. A change to a shared file therefore blocks code edits on every item until you approve again.
+Once `docs/plan/items/` exists, line 2 of `docs/plan/APPROVED` is the hash of the shared files: the output of `git hash-object docs/plan/intent.md docs/plan/architecture.md docs/plan/security.md`, piped through `git hash-object --stdin` (the first command takes `--no-filters`, so line endings are not converted). A change to a shared file therefore blocks code edits on every item until you approve again.
 
 ## What the gate allows
 
-With a `docs/plan/items/` folder, a code edit is allowed only when all of these hold: the branch is `item/<id>` with a valid id, the item's marker carries that same id on line 3 (on its own line) and the hash of the item's `plan.md` on line 2, and the root marker matches the shared files. Anything else allows only `docs/plan/`. The gate fails closed: a detached HEAD, git missing, a worktree with no branch, another branch name or a hostile id (`..`, an extra `/`, control characters, non-ASCII) never falls back to the single-plan marker.
+With a `docs/plan/items/` folder, a code edit is allowed only when all of these hold: the branch picks one item, that item's marker carries its id on line 3 and the hash of its `plan.md` on line 2, and the root marker matches the shared files. Anything else allows only `docs/plan/`. The gate fails closed: a detached HEAD, git missing, a branch that picks no item, a linked plan folder or a hostile id (`..`, an extra `/`, control characters, non-ASCII) never falls back to the single-plan marker.
+
+## Before a marker names the branch
+
+This matters on a branch that is not `item/<id>`: before the first approval, and after the marker is deleted to change the plan.
+
+- `intent-interview`, `ux`, `architecture`, `security-plan`, `plan-approval` and `existing-code` use the folder you name, on your own answer in that session.
+- `build-slice` and `bugfix` stop.
+- A new feature needs a named branch. A detached HEAD stops every skill.
+- On an `item/<x>` branch with no folder, only `intent-interview` goes on, to create `items/<x>`.
+
+## Starting a new feature
+
+Run `intent-interview`.
+
+For the first one on a finished project, the root plan must still match its approval and have no unfinished task. After your yes, the root `plan.md` and `progress.md` move to `docs/plan/archive/root-<yyyymmdd>/`, and the root `deferred.md` stays. You then approve the root marker again, for the shared files. Code edits are refused until the new feature is approved. If the start stops half way, run `intent-interview` again and it goes on.
+
+A later feature moves nothing, and other items' unfinished tasks do not block it.
+
+## Building an item
+
+`build-slice` reads the item's `architecture.md` and `security.md` together with the shared ones. `security-reviewer` will not pass an item task unless the item's `security.md` is named to it.
+
+## Switching branches
+
+The progress check remembers what it last saw for each item in `docs/plan/.progress-seen-<id>`, whichever branch you are on. So after you switch to a branch with an older record of the same item, it can block Claude from stopping: a task was removed, its turn went down or it is no longer done. If the older record is what you expect, delete that file, or ask Claude to. Never edit rows to get past it. The review check also blocks while the record on this branch has a task marked `built`.
+
+## Not built yet
+
+There is no close step yet. Nothing moves a finished feature's design into the shared files or retires its marker, so start the next feature on another branch.
+
+`bugfix` cannot start a new bug item yet: it stops because the bug's folder does not exist.
 
 ## No `docs/plan/items/` folder
 
-With no `docs/plan/items/` folder a project works as before: one `docs/plan/plan.md`, one marker, no branch rule. The installer never creates the folder, because its presence switches the gate to per-item mode. Create it with the first item.
+With no `docs/plan/items/` folder a project works as before: one `docs/plan/plan.md`, one marker, no branch rule. The installer never creates the folder, because its presence switches the gate to per-item mode. `intent-interview` creates it with the first new feature.
