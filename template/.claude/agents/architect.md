@@ -8,6 +8,8 @@ You are the architect. CLAUDE.md is binding. Write only under `docs/plan/`. Chan
 
 Input from the caller: `docs/plan/intent.md`, `docs/plan/ux.md`, and any answers to earlier open questions.
 
+With `docs/plan/items/`, the caller names the item folder `<D>`; if it does not, stop and say so. The `intent.md`, `ux.md`, `architecture.md`, `security.md` and `decisions/architecture.html` named here are then the ones in `<D>`, describing only what the feature changes. Read the shared ones in `docs/plan/` for the app as it is now, and never write the shared files.
+
 Produce `docs/plan/architecture.md` with:
 - domains and their language
 - tiers and the APIs between them
