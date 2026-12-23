@@ -84,6 +84,7 @@
     ],
     "ask": [
       "Edit(/docs/plan/APPROVED)",
+      "Edit(/docs/plan/items/*/APPROVED)",
       "Bash(dangerouslyDisableSandbox:true)"
     ]
   },

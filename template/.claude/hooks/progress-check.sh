@@ -17,22 +17,29 @@
 # Needs no jq. Ids are reduced to [A-Za-z0-9._-] before they go into the JSON. Nothing else from the file is printed.
 
 root="${CLAUDE_PROJECT_DIR:-}"
-progress="$root/docs/plan/progress.md"
-[ -n "$root" ] && [ -f "$progress" ] || exit 0
+[ -n "$root" ] || exit 0
+helper="$(dirname "$0")/item-dir.sh"
+[ -r "$helper" ] && . "$helper"
+if declare -F item_resolve >/dev/null; then item_resolve "$root"
+elif [ -e "$root/docs/plan/items" ] || [ -L "$root/docs/plan/items" ]; then
+  printf '{"decision":"block","reason":"The hook helper item-dir.sh is missing or broken, so the item record cannot be found. Tell the owner and stop."}\n'; exit 0
+else item_branch=$(git -C "$root" symbolic-ref --short -q HEAD 2>/dev/null); plan_dir="$root/docs/plan"; plan_rel=docs/plan; seen_name=.progress-seen; fi
+progress="$plan_dir/progress.md"
+[ -f "$progress" ] || exit 0
 
-seen="$root/docs/plan/.progress-seen"
+seen="$root/docs/plan/$seen_name"
 seenin=""; tmp=""
-key=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null | head -1 | tr -cd 'A-Za-z0-9._/-')
+key=$(printf '%s' "$item_branch" | tr -cd 'A-Za-z0-9._/-')
 [ -n "$key" ] || key=nogit
 if [ ! -L "$seen" ]; then
   [ -f "$seen" ] && seenin="$seen"
-  tmp=$(mktemp "$root/docs/plan/.progress-seen.XXXXXX" 2>/dev/null) || tmp=""
+  tmp=$(mktemp "$root/docs/plan/$seen_name.XXXXXX" 2>/dev/null) || tmp=""
 fi
 
-problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
+problems=$(SIDE="docs/plan/$seen_name" SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
   function clean(s) { gsub(/[^A-Za-z0-9._-]/, "", s); return s == "" ? "unnamed" : s }
   function trim(s) { gsub(/[`*_ \t\r]/, "", s); return tolower(s) }
-  function hint() { if (hinted++) return ""; return " (if the owner changed the record on purpose, ask them and then delete docs/plan/.progress-seen; never recreate rows or verdicts)" }
+  function hint() { if (hinted++) return ""; return " (if the owner changed the record on purpose, ask them and then delete " side "; never recreate rows or verdicts)" }
   function add(m) { probs = probs (probs == "" ? "" : "; ") m }
   function after(line, n,   i) { for (i = 0; i < n; i++) sub(/^[^|]*\|/, "", line); return line }
   function has_base(cell,   run, hex, nxt) {
@@ -58,7 +65,7 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
     for (i = 1; i <= n; i++) if (p[i] != "none" && (substr(p[i], index(p[i], "@") + 1) + 0 > turn + 0 || (p[i] ~ /a$/ && substr(p[i], index(p[i], "@") + 1) + 0 != turn + 0))) { add(id " closed: turn is above the row turn, or an a is not at it"); return }
   }
   BEGIN {
-    seenin = ENVIRON["SEENIN"]; out = ENVIRON["OUT"]; key = ENVIRON["KEY"]
+    side = ENVIRON["SIDE"]; seenin = ENVIRON["SEENIN"]; out = ENVIRON["OUT"]; key = ENVIRON["KEY"]
     if (seenin != "" && (getline l < seenin) > 0 && l == "# " key) while ((getline l < seenin) > 0) {
       if (split(l, a, " ") == 3 && a[1] ~ /^[A-Za-z0-9._-]+$/ && a[2] ~ /^(building|built|reviewing|reviewed|done)$/ && a[3] ~ /^[0-9]+$/ && length(a[3]) <= 3) {
         sst[a[1]] = a[2]; stn[a[1]] = a[3] + 0; havesc = 1
@@ -111,7 +118,7 @@ problems=$(SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
 awk_rc=$?
 if [ "$awk_rc" -ne 0 ]; then
   [ -n "$tmp" ] && rm -f -- "$tmp"
-  printf '{"decision":"block","reason":"progress-check could not read docs/plan/progress.md. Tell the owner and stop. Do not edit the record to get past this."}\n'
+  printf '{"decision":"block","reason":"progress-check could not read %s/progress.md. Tell the owner and stop. Do not edit the record to get past this."}\n' "$plan_rel"
   exit 0
 fi
 
@@ -120,5 +127,5 @@ if [ -z "$problems" ]; then
   exit 0
 fi
 [ -n "$tmp" ] && rm -f -- "$tmp"
-printf '{"decision":"block","reason":"docs/plan/progress.md structure problems: %s. Fix the rows. If a quote is missing, stop and ask the owner. Never invent one."}\n' "$problems"
+printf '{"decision":"block","reason":"%s/progress.md structure problems: %s. Fix the rows. If a quote is missing, stop and ask the owner. Never invent one."}\n' "$plan_rel" "$problems"
 exit 0

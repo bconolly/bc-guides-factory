@@ -7,13 +7,20 @@
 # Needs no jq. Task ids are reduced to safe characters before they go into the JSON.
 
 root="${CLAUDE_PROJECT_DIR:-}"
-progress="$root/docs/plan/progress.md"
-[ -n "$root" ] && [ -f "$progress" ] || exit 0
+[ -n "$root" ] || exit 0
+helper="$(dirname "$0")/item-dir.sh"
+[ -r "$helper" ] && . "$helper"
+if declare -F item_resolve >/dev/null; then item_resolve "$root"
+elif [ -e "$root/docs/plan/items" ] || [ -L "$root/docs/plan/items" ]; then
+  printf '{"decision":"block","reason":"The hook helper item-dir.sh is missing or broken, so the item record cannot be found. Tell the owner and stop."}\n'; exit 0
+else item_branch=$(git -C "$root" symbolic-ref --short -q HEAD 2>/dev/null); plan_dir="$root/docs/plan"; plan_rel=docs/plan; seen_name=.progress-seen; fi
+progress="$plan_dir/progress.md"
+[ -f "$progress" ] || exit 0
 
 tasks=$(awk -F'|' '
   /^[ \t]*\|/ { id = $2; st = tolower($3); gsub(/[`*_ \t]/, "", st)
     if (st == "built") { gsub(/[^A-Za-z0-9._-]/, "", id); print (id == "" ? "unnamed" : id) } }' "$progress" | paste -sd, -)
 [ -n "$tasks" ] || exit 0
 
-printf '{"decision":"block","reason":"Built but not reviewed: %s. Run the code-reviewer and security-reviewer on each task and update docs/plan/progress.md. If the reviewers already ran turn 3, set the row to reviewed, tell the owner and stop."}\n' "$tasks"
+printf '{"decision":"block","reason":"Built but not reviewed: %s. Run the code-reviewer and security-reviewer on each task and update %s/progress.md. If the reviewers already ran turn 3, set the row to reviewed, tell the owner and stop."}\n' "$tasks" "$plan_rel"
 exit 0
