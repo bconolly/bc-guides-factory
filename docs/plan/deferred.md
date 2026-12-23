@@ -432,3 +432,4 @@ Card answers. The chosen rows are planned in slice S15.
 | P1-T7-sec-4 | P1-T7 | the sentence on security-reviewer is fully true only once P1-T3a-code-8 is fixed (template/docs/parallel-items.md:60) | security-reviewer | open |
 | P1-T7-sec-5 | P1-T7 | say that a branch without the items folder keeps the old rules until it takes the merge (template/docs/parallel-items.md:54) | security-reviewer | open |
 | P1-T7-sec-6 | P1-T7 | two identical first starts on one day could merge cleanly, so say can conflict (template/docs/parallel-items.md:54) | security-reviewer | open |
+| P1-T7-flaky-1 | P1-T7 | tests/ask_test.sh::a caller that catches INT and carries on; failed 1 of 22 runs on the same code, only under heavy parallel load; older than P1; not proven to be a timing race (tests/ask_test.sh) | developer | open |
