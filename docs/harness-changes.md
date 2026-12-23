@@ -225,3 +225,5 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 23/12 | - | - | tests/template_test.sh | changed | Checks name the renamed agents. No check removed or weakened. | - |
 | 23/12 | - | - | tests/install_test.sh | changed | Checks name the renamed agents. No check removed or weakened. The no-recorded-base upgrade checks use `reader.md`, because the new names are not in `prebase-files.txt`. | - |
 | 23/12 | - | - | tests/install.tests.ps1 | changed | Checks name the renamed agents. No check removed or weakened. The no-recorded-base upgrade checks use `reader.md`, because the new names are not in `prebase-files.txt`. | - |
+| 23/12 | - | - | build-slice round 4 needs the owner quote and is the hard cap (A4-code-2, 10) | changed | The check's expected text says `justicar` where it said `judge`, following the agent rename. It requires the same rule. | - |
+| 23/12 | S22 | S22-T8 | tests/template_test.sh | changed | The agent rename, which is outside the plan (owner approved). It is listed under S22-T8 only because that is the open task the guard attributes the commit to. Check names and expected text say `justicar` and `magos`; no check removed or weakened. | - |
