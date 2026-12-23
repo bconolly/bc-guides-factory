@@ -322,9 +322,9 @@ check "the message gives the command that replaces kept files" grep -qF "bash $U
 sed -i '/^mine$/d' "$U/$RUNREL"; upinstall "$U"
 check "a kept file keeps its old hash, so undoing the edit lets it upgrade" bash -c "[ $CODE = 0 ] && cmp -s '$(upsrc "$RUNREL")' '$U/$RUNREL'"
 
-for bad in missing malformed partly symlink fifo folder linked-armature; do
+spoil_record() {
   upproject "$U"; rm -rf "$W/outside"; mkdir -p "$W/outside"
-  case "$bad" in
+  case "$1" in
     missing) rm "$U/$REC" ;;
     malformed) echo '{"not":"hashes"}' > "$U/$REC" ;;
     partly) echo 'junk' >> "$U/$REC" ;;
@@ -333,6 +333,9 @@ for bad in missing malformed partly symlink fifo folder linked-armature; do
     folder) rm "$U/$REC"; mkdir "$U/$REC" ;;
     linked-armature) mv "$U/.armature" "$W/outside/arm"; ln -s "$W/outside/arm" "$U/.armature" ;;
   esac
+}
+for bad in missing malformed partly symlink fifo folder linked-armature; do
+  spoil_record "$bad"
   before="$(find "$W/outside" -type f -exec cat {} + ; ls -AR "$W/outside")"
   upinstall "$U"
   check "a $bad hash record keeps differing files and says so" bash -c "[ $CODE = 1 ] && ! cmp -s '$(upsrc "$RUNREL")' '$U/$RUNREL' && grep -qF 'kept your $RUNREL' <<<'$OUT'"
@@ -380,9 +383,12 @@ check "--force refuses a destination that is a folder, and leaves the file its l
 check "that refusal comes before any file is written" cmp -s "$OLD/.github/active-security/findings.py" "$U/.github/active-security/findings.py"
 
 UF2="$W/upfactory2"; cp -a "$UF" "$UF2"; mkdir -p "$W/failing"
+fail_at_run() {
+  printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in */.github/active-security/run.sh) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v $1)" > "$W/failing/$1"
+  chmod +x "$W/failing/$1"
+}
 for tool in cp chmod; do
-  printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in */.github/active-security/run.sh) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v $tool)" > "$W/failing/$tool"
-  chmod +x "$W/failing/$tool"
+  fail_at_run "$tool"
   upproject "$U"; PATH="$W/failing:$PATH" upinstall "$U"; partway=$CODE
   rm "$W/failing/$tool"
   find "$UF2/capabilities/active-security/project" -type f -exec sh -c 'echo "# newest $1" >> "$2"' _ "$tool" {} \;
@@ -412,9 +418,84 @@ for release in 0.1.0:ac47db4 0.2.0:2437d48; do
   released_install "${release#*:}" "$R"
   check "uninstall removes an untouched $ver install" eval 'bash "$ROOT/capabilities/active-security/install.sh" uninstall --project "$R" >/dev/null && [ ! -e "$R/.github" ] && [ ! -e "$R/docs/active-security.md" ]'
 done
+released_install 2437d48 "$R"; fail_at_run cp
+PATH="$W/failing:$PATH" bash "$HCAP" install active-security --project "$R" >/dev/null 2>&1; partway=$?
+rm "$W/failing/cp"
+check "a first 0.2.0 upgrade that stops part way leaves lines for some paths only" eval '[ $partway != 0 ] && grep -q findings.py "$R/$REC" && ! grep -qF "$RUNREL" "$R/$REC"'
+OUT="$(bash "$HCAP" install active-security --project "$R" 2>&1)"; CODE=$?
+check "the next run upgrades the rest of that project" eval '[ $CODE = 0 ] && all_current "$R"'
+restore_old() { released_install 2437d48 "$R"; bash "$HCAP" install active-security --project "$R" >/dev/null 2>&1; cp "$(capsrc "$W/release-2437d48" "$RUNREL")" "$R/$RUNREL"; }
+kept_old() { cmp -s "$(capsrc "$W/release-2437d48" "$RUNREL")" "$R/$RUNREL"; }
+restore_old
+check "the 0.2.0 run.sh differs from the current one" eval '! cmp -s "$AS/run.sh" "$R/$RUNREL"'
+OUT="$(bash "$HCAP" install active-security --project "$R" 2>&1)"; CODE=$?
+check "an old release's file put back over a recorded one is kept, with exit 1" eval '[ $CODE = 1 ] && kept_old && grep -qF "kept your $RUNREL" <<<"$OUT"'
+check "doctor warns about that kept file" grep -qF "WARN active-security: the last install did not complete" <<<"$(bash "$HCAP" doctor --project "$R" 2>&1)"
+restore_old
+check "uninstall keeps an old release's file put back over a recorded one" eval 'bash "$ROOT/capabilities/active-security/install.sh" uninstall --project "$R" >/dev/null && kept_old && [ ! -e "$R/.github/active-security/scope.py" ]'
 released_install 2437d48 "$R"; echo mine >> "$R/$RUNREL"
 bash "$HCAP" install active-security --project "$R" >/dev/null 2>&1; CODE=$?
 check "an edited 0.2.0 file is kept, the rest upgraded and the version not recorded" eval '[ $CODE = 1 ] && grep -qx mine "$R/$RUNREL" && cmp -s "$AS/scope.py" "$R/.github/active-security/scope.py" && recorded_is "$R" 0.2.0'
+
+history_pairs() {
+  python3 - "$1" .github/active-security/sandbox.sh "${OWNED[@]}" <<'EOF'
+import hashlib, json, subprocess, sys
+root, lib, *owned = sys.argv[1:]
+cap = "capabilities/active-security"
+
+def git(*args, feed=()):
+    text = "".join(line + "\n" for line in feed)
+    return subprocess.run(["git", "-C", root, *args], input=text.encode(), capture_output=True, check=True).stdout
+
+def oids(specs):
+    out = git("cat-file", "--batch-check=%(objectname)", feed=specs).decode().splitlines()
+    return {spec: oid for spec, oid in zip(specs, out) if not oid.endswith(" missing")}
+
+def blobs(ids):
+    data, at, found = git("cat-file", "--batch", feed=ids), 0, {}
+    for oid in ids:
+        end = data.index(b"\n", at)
+        size = int(data[at:end].split()[2])
+        found[oid] = data[end + 1:end + 1 + size]
+        at = end + size + 2
+    return found
+
+if git("rev-parse", "--is-shallow-repository").strip() != b"false":
+    sys.exit("this clone is shallow: released.sha256 is checked against the full git history, so fetch it")
+commits = git("rev-list", "HEAD").decode().split()
+manifests = oids([f"{c}:{cap}/capability.json" for c in commits])
+old = {oid for oid, body in blobs(sorted(set(manifests.values()))).items()
+       if tuple(map(int, json.loads(body)["version"].split("."))) < (0, 3, 0)}
+commits = [spec.split(":")[0] for spec, oid in manifests.items() if oid in old]
+sources = {rel: [f"{cap}/project/{rel}"] for rel in owned}
+sources[lib].append("capabilities/_lib/" + lib.rsplit("/", 1)[1])
+found = oids([f"{c}:{path}" for c in commits for paths in sources.values() for path in paths])
+pairs = set()
+for c in commits:
+    for rel, paths in sources.items():
+        oid = next((found[f"{c}:{path}"] for path in paths if f"{c}:{path}" in found), None)
+        if oid:
+            pairs.add((rel, oid))
+bodies = blobs(sorted({oid for _, oid in pairs}))
+print(*sorted(f"{hashlib.sha256(bodies[oid]).hexdigest()}  {rel}" for rel, oid in pairs), sep="\n")
+EOF
+}
+check "released.sha256 is exactly what every commit before 0.3.0 installed (needs full history)" eval 'want="$(history_pairs "$ROOT")" && diff <(printf "%s\n" "$want") <(LC_ALL=C sort "$CAPDIR/released.sha256")'
+
+H="$W/hist"; git init -q -b main "$H"; mkdir -p "$H/capabilities/active-security/project/.github/active-security"
+hgit() { git -C "$H" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@"; }
+hcommit() {
+  echo "{\"version\": \"$1\"}" > "$H/capabilities/active-security/capability.json"
+  [ -z "${2:-}" ] || echo "$2" > "$H/capabilities/active-security/project/$RUNREL"
+  hgit add -A && hgit commit -qm "$1 ${2:-}"
+}
+hpair() { echo "$(echo "$1" | sha256sum | cut -d' ' -f1)  $RUNREL"; }
+hcommit 0.2.0 first; hgit checkout -qb side; hcommit 0.2.0 on-a-branch; hgit checkout -q main
+hcommit 0.3.0; hgit merge -q --no-ff -X theirs -m merge side >/dev/null; hcommit 0.3.0 later
+check "history holds a pre-0.3.0 change from a merged branch and nothing from 0.3.0" test "$(history_pairs "$H")" = "$(printf '%s\n' "$(hpair first)" "$(hpair on-a-branch)" | LC_ALL=C sort)"
+git clone -q --depth 1 "file://$H" "$W/shallow"
+OUT="$(history_pairs "$W/shallow" 2>&1)"; CODE=$?
+check "a shallow clone fails the history check and says why" eval '[ $CODE != 0 ] && grep -q shallow <<<"$OUT"'
 
 LIST="$UC/released.sha256"; cp "$LIST" "$W/list.shipped" 2>/dev/null || : > "$W/list.shipped"
 old_line() { echo "$(sha256sum < "$OLD/$1" | cut -d' ' -f1)  ${2:-$1}"; }
@@ -422,6 +503,20 @@ upproject "$U"; rm "$U/$REC"; { cat "$W/list.shipped"; old_line "$RUNREL" docs/a
 check "a hash listed under another path does not match" bash -c "[ $CODE = 1 ] && cmp -s '$OLD/$RUNREL' '$U/$RUNREL'"
 upproject "$U"; rm "$U/$REC"; { cat "$W/list.shipped"; old_line "$RUNREL"; } > "$LIST"; upinstall "$U"
 check "the same hash listed under its own path does" is_new "$U" "$RUNREL"
+for bad in malformed partly symlink fifo folder linked-armature; do
+  upproject "$U"; spoil_record "$bad"; upinstall "$U"
+  check "a $bad hash record keeps a file the released list names" bash -c "[ $CODE = 1 ] && cmp -s '$OLD/$RUNREL' '$U/$RUNREL'"
+  upinstall "$U"
+  check "a second install after a $bad hash record still keeps it" cmp -s "$OLD/$RUNREL" "$U/$RUNREL"
+  upproject "$U"; spoil_record "$bad"; upinstall "$U"; bash "$UI" uninstall --project "$U" >/dev/null 2>&1
+  check "uninstall after that install keeps it too" cmp -s "$OLD/$RUNREL" "$U/$RUNREL"
+  upproject "$U"; spoil_record "$bad"; bash "$UI" uninstall --project "$U" >/dev/null 2>&1
+  check "uninstall with a $bad hash record keeps a file the released list names" cmp -s "$OLD/$RUNREL" "$U/$RUNREL"
+done
+SPY=.github/active-security/scope.py; old_line "$SPY" >> "$LIST"
+upproject "$U"; spoil_record malformed; rm "$U/$RUNREL"; fail_at_run cp
+PATH="$W/failing:$PATH" upinstall "$U"; partway=$CODE; rm "$W/failing/cp"; upinstall "$U"
+check "after a run that stopped with a refused record, files it did not reach stay kept" eval '[ $partway != 0 ] && cmp -s "$OLD/$SPY" "$U/$SPY"'
 { cat "$W/list.shipped"; for f in "${OWNED[@]}"; do old_line "$f"; done; old_line "$SCOPEREL"; } > "$LIST"
 upproject "$U"; rm "$U/$REC"; printf 'authorised_by = "Me"\n' > "$U/$SCOPEREL"
 echo "$(sha256sum < "$U/$SCOPEREL" | cut -d' ' -f1)  $SCOPEREL" >> "$LIST"
@@ -435,17 +530,20 @@ edit_file() {
     empty) : > "$1" ;;
     replace) echo "$RANDOM" > "$1" ;;
     newline) echo >> "$1" ;;
+    restore) echo "older release of $2" > "$1" ;;
   esac
 }
 . "$ROOT/tests/_seed.sh"
 seed_rng "$RANDOM"
+for f in "${OWNED[@]}"; do echo "$(echo "older release of $f" | sha256sum | cut -d' ' -f1)  $f"; done >> "$LIST"
 held=0; CASES=40
 for ((c = 0; c < CASES; c++)); do
   upproject "$U"; edited=" "; ok=1
   [ $((c % 2)) = 0 ] || rm "$U/$REC"
   for f in "${OWNED[@]}" "$SCOPEREL"; do
     [ $((RANDOM % 8)) = 0 ] || continue
-    pick append prepend empty replace newline; EDIT="$PICK"; edit_file "$U/$f"; edited="$edited$f "
+    pick append prepend empty replace newline restore; EDIT="$PICK"; edit_file "$U/$f" "$f"
+    [ "$EDIT" = restore ] && [ $((c % 2)) = 1 ] || edited="$edited$f "
   done
   rm -rf "$W/before"; cp -a "$U" "$W/before"; upinstall "$U"
   want=0
