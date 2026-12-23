@@ -253,3 +253,28 @@ Changed on 23/12/2026 with the move to a pattern (`docs/plan/architecture-shared
 | Brain: this public repo | Information disclosure | Templates use made-up or already public examples. The trial records scores only | S30-T2 and S30-T3 review | mitigated: S30-T2, S30-T3 and S30-fix1 security reviews, 23/12/2026. Templates use made-up examples, and the trial record holds no facts or questions from the owner's brain, account names or links |
 
 Standards: OWASP A01 (least access for agents) and A04 (limits stated in the design). No new third-party components.
+
+## Honest safeguards and headers (S31 to S34)
+
+Authentication: none. Authorisation: as for the installers above. Roles: the owner only.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| PowerShell to WSL2 | Tampering: a path run as a command | Arguments passed as a list, never joined into a command string | S31-T2 property test | open (planned) |
+| Owner's settings to the installer | Elevation of privilege: work starts with no gate | Loud final warning; the file is never changed silently | S32-T1 | open (planned) |
+| Capability upgrade | Tampering: old scanner scripts recorded as new | Hash per file; no version recorded when a file is kept | S33-T1: `tests/active_security_test.sh`, `tests/capabilities_test.sh` | mitigated |
+| Header block | Tampering: hiding comments from the ratchet | 6-line limit and the two required fields | S34-T1 property test | open (planned) |
+
+Residual: `Read` denies cover Claude's file tools and the Bash file commands it recognises, not every program.
+
+## Deferred list (S33 follow-up and S35)
+
+Authentication, authorisation and roles: unchanged.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Keyboard to setup | Information disclosure: a secret shown or reused | Stop when typing cannot be hidden; clear the answer before each read | S35-T3 | open (planned) |
+| Package registry to CI | Tampering: a changed dependency of `srt` | Lock file with hashes | S35-T4 | open (planned) |
+| Network to the rag services | Information disclosure: a known password on a published port | Random password, ports on this computer only, pinned images | S35-T4 | open (planned) |
+
+Not yet known: whether Docker Engine before 28.0 on Linux lets hosts on the same network reach ports published on 127.0.0.1. S35-T4 checks Docker's documentation first.

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-. "$CAPS/_lib/ask.sh"
-
 setup_scope() { jq -r .scope "$(manifest_of "$1")"; }
 
 setup_names() {
