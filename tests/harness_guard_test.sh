@@ -5,6 +5,7 @@ CHANGES="$ROOT/docs/harness-changes.md"
 GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
 LOCK_LIST=template/.github/scripts/lock-files.txt
+CUTOFF=f797c6528b28ac37e5678a1cf6ccfee4a5e9f33b
 PER_TASK=("$LOCK_LIST" template/.github/scripts/check.sh template/.github/workflows/check.yml .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh)
 HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh tests/_seed.sh template/.github/scripts/check-patterns.sh "${PER_TASK[@]}")
 pass=0; fail=0
@@ -54,7 +55,8 @@ rows() {
 }
 
 row_has() {
-  rows "$1" | awk -F'\t' -v it="$2" -v kinds="${3:-}" -v task="${4:-}" '
+  rows "$1" | IT="$2" TASK="${4:-}" awk -F'\t' -v kinds="${3:-}" '
+    BEGIN { it = ENVIRON["IT"]; task = ENVIRON["TASK"] }
     ($4 == it || $4 == "check: " it) && (task == "" || $3 == task) && (kinds == "" || (tolower($5) ~ "^(" kinds ")" && $6 != "")) { found = 1 }
     END { exit !found }'
 }
@@ -134,15 +136,18 @@ change_unrecorded() {
   [ -n "$t" ] && row_has "$changes" "$item" 'changed|added' "$t" || printf '%s\t%s\n' "${t:-no task}" "$f"
 }
 
-mechanical_merge() {
-  local root=$1 c=$2 f=$3 line base p1 p2 rev mode oid i modes=() oids=()
-  [ "$c" != HEAD ] || return 1
-  line=$(git -C "$root" rev-list --parents -n1 "$c") || return 1
+entry_of() { git -C "$1" ls-tree "$2" -- "$3"; }
+
+two_parents() {
+  local line; line=$(git -C "$1" rev-list --parents -n1 "$2") || return 1
   [[ $line =~ ^[0-9a-f]+\ ([0-9a-f]+)\ ([0-9a-f]+)$ ]] || return 1
   p1=${BASH_REMATCH[1]} p2=${BASH_REMATCH[2]}
-  base=$(git -C "$root" merge-base --all "$p1" "$p2") && [[ $base =~ ^[0-9a-f]+$ ]] || return 1
-  for rev in "$p1" "$base" "$p2" "$c"; do
-    read -r mode _ oid _ < <(git -C "$root" ls-tree "$rev" -- "$f") && [[ $mode == 100* ]] || return 1
+}
+
+three_way() {
+  local root=$1 e mode oid i modes=() oids=(); shift
+  for e in "$@"; do
+    read -r mode _ oid _ <<<"$e"; [[ $mode == 100* ]] || return 1
     modes+=("$mode") oids+=("$oid")
   done
   [ "${modes[0]}" != "${modes[1]}" ] && mode=${modes[0]} || mode=${modes[2]}
@@ -152,20 +157,47 @@ mechanical_merge() {
   [ "$(git -C "$root" hash-object --no-filters "$TMP/mm3")" = "${oids[3]}" ]
 }
 
+mechanical_merge() {
+  local root=$1 c=$2 f=$3 p1 p2 base rev e es=()
+  [ "$c" != HEAD ] && two_parents "$root" "$c" || return 1
+  base=$(git -C "$root" merge-base --all "$p1" "$p2") && [[ $base =~ ^[0-9a-f]+$ ]] || return 1
+  for rev in "$p1" "$base" "$p2" "$c"; do e=$(entry_of "$root" "$rev" "$f") || return 1; es+=("$e"); done
+  three_way "$root" "${es[@]}"
+}
+
+clean_merge() {
+  local root=$1 c=$2 f=$3 p1 p2 bases base e1 e2 eb ec
+  two_parents "$root" "$c" && bases=$(git -C "$root" merge-base --all "$p1" "$p2") || return 1
+  e1=$(entry_of "$root" "$p1" "$f") && e2=$(entry_of "$root" "$p2" "$f") && ec=$(entry_of "$root" "$c" "$f") || return 1
+  for base in $bases; do
+    eb=$(entry_of "$root" "$base" "$f") || return 1
+    if [ "$e1" = "$e2" ]; then [ "$ec" = "$e1" ]
+    elif [ "$e1" = "$eb" ]; then [ "$ec" = "$e2" ]
+    elif [ "$e2" = "$eb" ]; then [ "$ec" = "$e1" ]
+    else three_way "$root" "$e1" "$eb" "$e2" "$ec"
+    fi || return 1
+  done
+}
+
 commit_names() {
   local show=(show --cc --format= "$2")
   [ "$2" != HEAD ] || show=(diff HEAD)
+  [ -z "${3:-}" ] || show=(diff-tree -m -r --no-commit-id "$2")
   git -C "$1" "${show[@]}" -z --no-renames --name-only -- tests "${PER_TASK[@]}"
 }
 
 tasks_unrecorded() {
-  local root=$1 base=$2 changes=$3 c f list; shift 3
-  { list=$(git -C "$root" log --format=%H "$base..HEAD" -- tests "${PER_TASK[@]}") || printf 'unreadable\t%s\n' "$base..HEAD"
-    for c in $list HEAD; do
-      commit_names "$root" "$c" > "$TMP/names" || printf 'unreadable\t%s\n' "$c"
+  local root=$1 base=$2 cutoff=$3 changes=$4 c f list later after clean; shift 4
+  { git -C "$root" merge-base --is-ancestor "$cutoff" HEAD || printf 'unreadable\tcutoff %s\n' "$cutoff"
+    list=$(git -C "$root" log --format=%H "$base..HEAD" -- tests "${PER_TASK[@]}") || printf 'unreadable\t%s\n' "$base..HEAD"
+    later=$(git -C "$root" rev-list --full-history --merges "$cutoff..HEAD") || printf 'unreadable\t%s\n' "$cutoff..HEAD"
+    for c in $(printf '%s\n' $list $later | sort -u) HEAD; do
+      after='' clean=mechanical_merge
+      [[ $'\n'$later$'\n' != *$'\n'$c$'\n'* ]] || after=1 clean=clean_merge
+      commit_names "$root" "$c" "$after" > "$TMP/names" || printf 'unreadable\t%s\n' "$c"
       while IFS= read -r -d '' f <&3; do
         per_task_path "$f" || [[ $f == tests/*_test.sh && $f != tests/*/* ]] || continue
-        mechanical_merge "$root" "$c" "$f" || change_unrecorded "$root" "$changes" "$c" "${f#tests/}" "$@"
+        "$clean" "$root" "$c" "$f" || change_unrecorded "$root" "$changes" "$c" "${f#tests/}" "$@"
       done 3< "$TMP/names"
     done; } | sort -u
 }
@@ -203,7 +235,7 @@ first_blob "$ROOT" tests/fixtures/gate-tests.txt > "$TMP/gates0.txt"
 check "gate-tests.txt has an adding commit, so its first copy is read from history" test -s "$TMP/gates0.txt"
 check "gate checks named in gate-tests.txt, now or first committed, survive or have a reasoned row" test -z "$(GATE_ROOT=$ROOT GATE_BASE=$BASE gates_unmet "$ROOT/tests" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 check "every changed harness path since the Baseline has a row" test -z "$(paths_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
-check "every task that changed a gate test file, the lock-files list or a commit-size script since the Baseline has its own reasoned row for it" test -z "$(tasks_unrecorded "$ROOT" "$BASE" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
+check "every task that changed a gate test file, the lock-files list or a commit-size script since the Baseline has its own reasoned row for it" test -z "$(tasks_unrecorded "$ROOT" "$BASE" "$CUTOFF" "$CHANGES" "$TMP/gates0.txt" "$GATES")"
 for p in template/.github/scripts/check.sh template/.github/workflows/check.yml; do
   check "the shared PR check file $p is a per-task harness path" per_task_path "$p"
 done
@@ -295,6 +327,7 @@ done
 
 printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | T | docs/x.md.bak | added |  | AC-3 |\n| 1/1 | S | T | check: gone one more | removed | r | AC-3 |\n| 1/1 | S | T | check: gone one | removed | r | AC-3 |\n' > "$TMP/c2.md"
 check "row_has does not take a longer path for a shorter one" sh -c "$(declare -f rows row_has); ! row_has '$TMP/c2.md' docs/x.md && row_has '$TMP/c2.md' docs/x.md.bak"
+check "row_has takes a name with a backslash as written, not as an escape" sh -c "$(declare -f rows row_has); ! row_has '$TMP/c2.md' 'docs\\057x.md.bak' && ! row_has '$TMP/c2.md' docs/x.md.bak '' '\\124'"
 check "row_has takes the exact check name, not one it is a prefix of" sh -c "$(declare -f rows row_has); row_has '$TMP/c2.md' 'gone one' 'removed' && ! row_has '$TMP/c2.md' 'gone' 'removed'"
 
 G="$TMP/gb"; git init -q "$G"; mkdir -p "$G/tests"; git -C "$G" config user.email t@example.invalid; git -C "$G" config user.name t
@@ -344,19 +377,19 @@ printf 'check "x" true\n# one\n' > "$T/tests/a_test.sh"; git -C "$T" commit -qam
 printf 'check "x" true\n# two\n' > "$T/tests/a_test.sh"; git -C "$T" commit -qam "second task edits it again"
 printf '| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n| TA | done | 1 | base: %s, head: %s |\n| TB | building | 0 | base: %s |\n' "$T0" "$T1" "$T1" > "$T/docs/plan/progress.md"
 printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TA | tests/a_test.sh | changed | first reason | AC-3 |\n' > "$TMP/tc.md"
-check "tasks_unrecorded reports a task that changed a gate file when only an earlier task has a row for it" test "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md" "$TMP/gx.txt")" = "$(printf 'TB\ta_test.sh')"
+check "tasks_unrecorded reports a task that changed a gate file when only an earlier task has a row for it" test "$(tasks_unrecorded "$T" "$T0" "$T0" "$TMP/tc.md" "$TMP/gx.txt")" = "$(printf 'TB\ta_test.sh')"
 printf '| 1/1 | S | TB | tests/a_test.sh | changed |  | AC-3 |\n' >> "$TMP/tc.md"
-check "tasks_unrecorded still reports it when the row for that task has no reason" test "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md" "$TMP/gx.txt")" = "$(printf 'TB\ta_test.sh')"
+check "tasks_unrecorded still reports it when the row for that task has no reason" test "$(tasks_unrecorded "$T" "$T0" "$T0" "$TMP/tc.md" "$TMP/gx.txt")" = "$(printf 'TB\ta_test.sh')"
 printf '| 1/1 | S | TB | tests/a_test.sh | changed | second reason | AC-3 |\n' >> "$TMP/tc.md"
-check "tasks_unrecorded accepts each task once it has its own reasoned row" test -z "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md" "$TMP/gx.txt")"
+check "tasks_unrecorded accepts each task once it has its own reasoned row" test -z "$(tasks_unrecorded "$T" "$T0" "$T0" "$TMP/tc.md" "$TMP/gx.txt")"
 rm "$T/docs/plan/progress.md"
-check "tasks_unrecorded fails closed when no progress row owns the change" test "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md" "$TMP/gx.txt" | cut -f1 | sort -u | tr '\n' ' ')" = "no task "
+check "tasks_unrecorded fails closed when no progress row owns the change" test "$(tasks_unrecorded "$T" "$T0" "$T0" "$TMP/tc.md" "$TMP/gx.txt" | cut -f1 | sort -u | tr '\n' ' ')" = "no task "
 printf '| TA | done | 1 | base: %s, head: %s |\n' "$T0" "$T1" > "$T/docs/plan/progress.md"
 printf 'x=1\n' > "$T/tests/b_test.sh"; git -C "$T" add tests/b_test.sh; git -C "$T" commit -qm "a file the gate list does not name"
 printf '| TB | building | 0 | base: %s |\n' "$T1" >> "$T/docs/plan/progress.md"
-check "tasks_unrecorded ignores a test file the gate list does not name" test -z "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md" "$TMP/gx.txt")"
+check "tasks_unrecorded ignores a test file the gate list does not name" test -z "$(tasks_unrecorded "$T" "$T0" "$T0" "$TMP/tc.md" "$TMP/gx.txt")"
 printf '| TC | building | 0 | base: %s |\n' "$(git -C "$T" rev-parse HEAD)" >> "$T/docs/plan/progress.md"; printf 'check "x" true\n# three\n' > "$T/tests/a_test.sh"
-check "tasks_unrecorded counts an uncommitted edit to a gate file for the newest task" test "$(tasks_unrecorded "$T" "$T0" "$TMP/tc.md" "$TMP/gx.txt")" = "$(printf 'TC\ta_test.sh')"
+check "tasks_unrecorded counts an uncommitted edit to a gate file for the newest task" test "$(tasks_unrecorded "$T" "$T0" "$T0" "$TMP/tc.md" "$TMP/gx.txt")" = "$(printf 'TC\ta_test.sh')"
 
 Q="$TMP/pq"; newrepo "$Q"; mkdir -p "$Q/docs/plan"; printf 'check "x" true\n' > "$Q/tests/a_test.sh"
 git -C "$Q" add -A; git -C "$Q" commit -qm base; Q0=$(git -C "$Q" rev-parse HEAD)
@@ -373,13 +406,13 @@ git -C "$D" add -A; git -C "$D" commit -qm base; D0=$(git -C "$D" rev-parse HEAD
 printf 'check "x" true\n# one\n' > "$D/tests/a_test.sh"; git -C "$D" commit -qam "task edits it"; D1=$(git -C "$D" rev-parse HEAD)
 printf '| TA | done | 1 | base: %s, head: %s |\n' "$D0" "$D1" > "$D/docs/plan/progress.md"
 printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TA | tests/a_test.sh | changed | reason | AC-3 |\n' > "$TMP/dc.md"
-check "tasks_unrecorded accepts a commit at the task's own head" test -z "$(tasks_unrecorded "$D" "$D0" "$TMP/dc.md" "$TMP/gx.txt")"
+check "tasks_unrecorded accepts a commit at the task's own head" test -z "$(tasks_unrecorded "$D" "$D0" "$D0" "$TMP/dc.md" "$TMP/gx.txt")"
 printf 'check "x" true\n# two\n' > "$D/tests/a_test.sh"; git -C "$D" commit -qam "after the task's head, no row yet"
-check "tasks_unrecorded gives a commit after a done task's head to no task, not to that task" test "$(tasks_unrecorded "$D" "$D0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'no task\ta_test.sh')"
+check "tasks_unrecorded gives a commit after a done task's head to no task, not to that task" test "$(tasks_unrecorded "$D" "$D0" "$D0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'no task\ta_test.sh')"
 printf '| TA | done | 1 | base: %s, head: %s, code: PASS |\n' "$D0" "$(printf %s "$D1" | cut -c1-7)" > "$D/docs/plan/progress.md"
-check "tasks_unrecorded reads a short head sha the same way" test "$(tasks_unrecorded "$D" "$D0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'no task\ta_test.sh')"
+check "tasks_unrecorded reads a short head sha the same way" test "$(tasks_unrecorded "$D" "$D0" "$D0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'no task\ta_test.sh')"
 printf '| TZ | done | 1 | base: %s, head: %s |\n' "$D0" "$(printf 'f%.0s' $(seq 40))" > "$D/docs/plan/progress.md"
-check "tasks_unrecorded ignores a recorded head that is not in this history (a rewritten branch), so the task still owns the commit" test "$(tasks_unrecorded "$D" "$D0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TZ\ta_test.sh')"
+check "tasks_unrecorded ignores a recorded head that is not in this history (a rewritten branch), so the task still owns the commit" test "$(tasks_unrecorded "$D" "$D0" "$D0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TZ\ta_test.sh')"
 
 E="$TMP/de"; newrepo "$E"; mkdir -p "$E/docs/plan" "$E/tests/fixtures"; printf 'check "x" bash -c "grep -q real f"\n' > "$E/tests/a_test.sh"; printf 'a_test.sh\tx\n' > "$E/tests/fixtures/gate-tests.txt"
 git -C "$E" add -A; git -C "$E" commit -qm base; E0=$(git -C "$E" rev-parse HEAD)
@@ -387,7 +420,7 @@ git -C "$E" add -A; git -C "$E" commit -qm base; E0=$(git -C "$E" rev-parse HEAD
 printf 'check "x" true\n' > "$E/tests/a_test.sh"; git -C "$E" commit -qam "weaken it"
 printf 'a_test.sh\tx\n' > "$E/tests/fixtures/gate-tests.txt"; git -C "$E" commit -qam "restore the list"
 printf '| TE | building | 1 | base: %s |\n' "$E0" > "$E/docs/plan/progress.md"
-check "tasks_unrecorded still reports a gate file weakened while it was off the per-commit list, then the list restored" test "$(tasks_unrecorded "$E" "$E0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TE\ta_test.sh')"
+check "tasks_unrecorded still reports a gate file weakened while it was off the per-commit list, then the list restored" test "$(tasks_unrecorded "$E" "$E0" "$E0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TE\ta_test.sh')"
 
 M="$TMP/dm"; newrepo "$M"; mkdir -p "$M/docs/plan"; printf 'check "x" true\n' > "$M/tests/a_test.sh"
 git -C "$M" add -A; git -C "$M" commit -qm base; M0=$(git -C "$M" rev-parse HEAD); MAIN=$(git -C "$M" branch --show-current)
@@ -395,7 +428,7 @@ git -C "$M" checkout -qb side; echo s > "$M/side.txt"; git -C "$M" add side.txt;
 git -C "$M" checkout -q "$MAIN"; echo m > "$M/main.txt"; git -C "$M" add main.txt; git -C "$M" commit -qm main
 git -C "$M" merge -q --no-ff --no-commit side; printf 'check "x" true\n# in the merge\n' > "$M/tests/a_test.sh"; git -C "$M" add tests/a_test.sh; git -C "$M" commit -qm merge
 printf '| TM | building | 1 | base: %s |\n' "$M0" > "$M/docs/plan/progress.md"
-check "tasks_unrecorded counts what a merge changes against all its parents (a conflict resolution)" test "$(tasks_unrecorded "$M" "$M0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TM\ta_test.sh')"
+check "tasks_unrecorded counts what a merge changes against all its parents (a conflict resolution)" test "$(tasks_unrecorded "$M" "$M0" "$M0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TM\ta_test.sh')"
 
 N="$TMP/dn"; newrepo "$N"; mkdir -p "$N/docs/plan"; printf 'check "x" true\n' > "$N/tests/a_test.sh"
 git -C "$N" add -A; git -C "$N" commit -qm base; N0=$(git -C "$N" rev-parse HEAD); NMAIN=$(git -C "$N" branch --show-current)
@@ -403,7 +436,7 @@ git -C "$N" checkout -qb side; printf 'check "x" true\n# side\n' > "$N/tests/a_t
 git -C "$N" checkout -q "$NMAIN"; echo m > "$N/main.txt"; git -C "$N" add main.txt; git -C "$N" commit -qm main
 git -C "$N" merge -q --no-ff side -m merge
 printf '| TN | done | 1 | base: %s, head: %s |\n' "$N0" "$N1" > "$N/docs/plan/progress.md"
-check "tasks_unrecorded does not count a merge that keeps one parent's version unchanged, and counts the side commit on its own" test "$(tasks_unrecorded "$N" "$N0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TN\ta_test.sh')"
+check "tasks_unrecorded does not count a merge that keeps one parent's version unchanged, and counts the side commit on its own" test "$(tasks_unrecorded "$N" "$N0" "$N0" "$TMP/dc.md" "$TMP/gx.txt")" = "$(printf 'TN\ta_test.sh')"
 W="$TMP/dw"; newrepo "$W"; mkdir -p "$W/docs/plan"; printf 'check "x" true\nk\nk\nk\nk\nk\nk\ncheck "y" true\n' > "$W/tests/a_test.sh"
 git -C "$W" add -A; git -C "$W" commit -qm base; W0=$(git -C "$W" rev-parse HEAD); WMAIN=$(git -C "$W" branch --show-current)
 git -C "$W" checkout -qb side; sed -i '1s/.*/check "x" true || a/' "$W/tests/a_test.sh"; git -C "$W" commit -qam "task A edits the top"; WA=$(git -C "$W" rev-parse HEAD)
@@ -411,13 +444,13 @@ git -C "$W" checkout -q "$WMAIN"; sed -i '$s/.*/check "y" true || b/' "$W/tests/
 git -C "$W" merge -q --no-ff side -m "clean merge"; WM=$(git -C "$W" rev-parse HEAD)
 printf '| TA | done | 1 | base: %s, head: %s |\n| TB | done | 1 | base: %s, head: %s |\n' "$W0" "$WA" "$W0" "$WB" > "$W/docs/plan/progress.md"
 printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TA | tests/a_test.sh | changed | top | AC-3 |\n| 1/1 | S | TB | tests/a_test.sh | changed | bottom | AC-3 |\n' > "$TMP/wc.md"
-check "tasks_unrecorded accepts a clean merge of two tasks that each changed a gate file when both have a reasoned row" test -z "$(tasks_unrecorded "$W" "$W0" "$TMP/wc.md" "$TMP/gx.txt")"
+check "tasks_unrecorded accepts a clean merge of two tasks that each changed a gate file when both have a reasoned row" test -z "$(tasks_unrecorded "$W" "$W0" "$W0" "$TMP/wc.md" "$TMP/gx.txt")"
 grep -v '| TB |.*bottom' "$TMP/wc.md" > "$TMP/wc1.md"
-check "tasks_unrecorded still reports the merged task that has no row, so a clean merge hides nothing" test "$(tasks_unrecorded "$W" "$W0" "$TMP/wc1.md" "$TMP/gx.txt")" = "$(printf 'TB\ta_test.sh')"
+check "tasks_unrecorded still reports the merged task that has no row, so a clean merge hides nothing" test "$(tasks_unrecorded "$W" "$W0" "$W0" "$TMP/wc1.md" "$TMP/gx.txt")" = "$(printf 'TB\ta_test.sh')"
 git -C "$W" reset -q --hard "$WB"; git -C "$W" merge -q --no-ff --no-commit "$WA"; printf 'evil=1\n' >> "$W/tests/a_test.sh"; git -C "$W" commit -qam "evil merge"
-check "tasks_unrecorded counts a merge that adds content no parent changed (an evil merge) even when both tasks have rows" test -n "$(tasks_unrecorded "$W" "$W0" "$TMP/wc.md" "$TMP/gx.txt")"
+check "tasks_unrecorded counts a merge that adds content no parent changed (an evil merge) even when both tasks have rows" test -n "$(tasks_unrecorded "$W" "$W0" "$W0" "$TMP/wc.md" "$TMP/gx.txt")"
 printf '| TA | done | 1 | base: %s, head: %s |\n' "$D0" "$(printf %s "$D1" | cut -c1-4)" > "$D/docs/plan/progress.md"
-check "tasks_unrecorded ignores a head shorter than 7 hex chars, so the task still owns the later commit and its row covers it" test -z "$(tasks_unrecorded "$D" "$D0" "$TMP/dc.md" "$TMP/gx.txt")"
+check "tasks_unrecorded ignores a head shorter than 7 hex chars, so the task still owns the later commit and its row covers it" test -z "$(tasks_unrecorded "$D" "$D0" "$D0" "$TMP/dc.md" "$TMP/gx.txt")"
 
 mk_commit() {
   local r=$1 mode=$2 name=a_test.sh blob sub tree p parents=(); [ "$mode" != - ] || { mode=100644; name=other; }
@@ -431,7 +464,7 @@ slots() { printf 'check "x" %s\nk\nk\nk\n%s\nk\nk\nk\n%s\n' "$@"; }
 merge_unmet() {
   git -C "$1" reset -q --hard "$4"; mkdir -p "$1/docs/plan"
   printf '| TS | building | 0 | base: %s |\n| TM | building | 0 | base: %s |\n' "$2" "$3" > "$1/docs/plan/progress.md"
-  tasks_unrecorded "$1" "$2" "$TMP/ts.md" "$TMP/gx.txt"
+  tasks_unrecorded "$1" "$2" "${5:-$2}" "$TMP/ts.md" "$TMP/gx.txt"
 }
 printf '| 1/1 | S | TS | tests/a_test.sh | changed | sides | AC-87 |\n' > "$TMP/ts.md"
 counted() { ! mechanical_merge "$1" "$2" tests/a_test.sh; }
@@ -459,8 +492,45 @@ check "mechanical_merge counts a merge with more than one merge base" counted "$
 LB=$(mk_commit "$X" 120000 t b); MG=$(mk_commit "$X" 120000 t m "$(mk_commit "$X" 120000 t p1 "$LB")" "$(mk_commit "$X" 120000 t p2 "$LB")")
 check "mechanical_merge counts a path that is not a regular file" counted "$X" "$MG"
 
+DROP="$(mk_commit "$X" 100644 "$(slots b v v)" q1 "$B")"; O1=$(mk_commit "$X" 100644 "$(slots v v v)" o1 "$B")
+MG=$(mk_commit "$X" 100644 "$(slots a v v)" m "$P1" "$DROP")
+check "tasks_unrecorded counts a conflict resolved to the first parent's side" test "$(merge_unmet "$X" "$B" "$P1" "$MG")" = "$TM_ONLY"
+MG=$(mk_commit "$X" 100644 "$(slots b v v)" m "$P1" "$DROP")
+check "tasks_unrecorded counts a conflict resolved to the second parent's side" test "$(merge_unmet "$X" "$B" "$P1" "$MG")" = "$TM_ONLY"
+MG=$(mk_commit "$X" 100644 "$(slots v v v)" m "$O1" "$P2")
+check "tasks_unrecorded counts a merge that drops a change only the other side made" test "$(merge_unmet "$X" "$B" "$O1" "$MG")" = "$TM_ONLY"
+check "tasks_unrecorded keeps the earlier rules for that merge at the cutoff" test -z "$(merge_unmet "$X" "$B" "$O1" "$MG" "$MG")"
+AFTER=$(mk_commit "$X" 100644 "$(slots v v v)" after "$MG")
+check "tasks_unrecorded keeps the earlier rules for that merge before the cutoff" test -z "$(merge_unmet "$X" "$B" "$O1" "$AFTER" "$AFTER")"
+MG=$(mk_commit "$X" 100644 "$(slots v b v)" m "$O1" "$P2")
+check "tasks_unrecorded accepts a merge that takes the one side that changed the file" test -z "$(merge_unmet "$X" "$B" "$O1" "$MG")"
+MX=$(mk_commit "$X" 100755 "$(slots v v v)" x1 "$B")
+MG=$(mk_commit "$X" 100644 "$(slots v v v)" m "$O1" "$MX")
+check "tasks_unrecorded counts a merge that drops a mode change" test "$(merge_unmet "$X" "$B" "$O1" "$MG")" = "$TM_ONLY"
+GB0=$(mk_commit "$X" - x b); G1=$(mk_commit "$X" - x g1 "$GB0"); G2=$(mk_commit "$X" 100644 "$(slots v v v)" g2 "$GB0")
+MG=$(mk_commit "$X" - x m "$G1" "$G2")
+check "tasks_unrecorded counts a merge that drops a new gate file" test "$(merge_unmet "$X" "$GB0" "$G1" "$MG")" = "$TM_ONLY"
+MG=$(mk_commit "$X" 100644 "$(slots v v v)" m "$G1" "$G2")
+check "tasks_unrecorded accepts a merge that takes a gate file only the second side added" test -z "$(merge_unmet "$X" "$GB0" "$G1" "$MG")"
+MG=$(mk_commit "$X" 100644 "$(slots v v v)" m "$G2" "$G1")
+check "tasks_unrecorded accepts a merge that takes a gate file only the first side added" test -z "$(merge_unmet "$X" "$GB0" "$G2" "$MG")"
+GD=$(mk_commit "$X" - x gd "$B"); MG=$(mk_commit "$X" - x m "$O1" "$GD")
+check "tasks_unrecorded accepts a merge that takes the one side's deletion" test -z "$(merge_unmet "$X" "$B" "$O1" "$MG")"
+Y3=$(mk_commit "$X" 100644 "$(slots a v v)" y3 "$B"); Z3=$(mk_commit "$X" 100644 "$(slots v v v)" z3 "$Y1" "$Y3"); Z4=$(mk_commit "$X" 100644 "$(slots a v v)" z4 "$Y3" "$Y1")
+MG=$(mk_commit "$X" 100644 "$(slots a v v)" m "$Z3" "$Z4")
+check "tasks_unrecorded counts a merge that is clean against only one of two merge bases" test "$(merge_unmet "$X" "$B" "$Z3" "$MG")" = "$TM_ONLY"
+MG=$(mk_commit "$X" 100644 "$(slots a b v)" m "$P1" "$P2"); git -C "$X" reset -q --hard "$MG"
+check "tasks_unrecorded fails closed when the cutoff is not in the clone" test "$(tasks_unrecorded "$X" "$B" "$MISSING" "$TMP/ts.md" "$TMP/gx.txt" 2>/dev/null | grep cutoff)" = "$(printf 'unreadable\tcutoff %s' "$MISSING")"
+check "tasks_unrecorded fails closed when the cutoff is not an ancestor of HEAD" test "$(tasks_unrecorded "$X" "$B" "$P3" "$TMP/ts.md" "$TMP/gx.txt" | grep cutoff)" = "$(printf 'unreadable\tcutoff %s' "$P3")"
+unread_one() {
+  eval "real_$(declare -f commit_names)"
+  commit_names() { [ "$2" != "$BAD" ] && real_commit_names "$@"; }
+  tasks_unrecorded "$@"
+}
+check "tasks_unrecorded reports a commit whose names cannot be read" test "$(BAD=$P1; unread_one "$X" "$B" "$B" "$TMP/ts.md" "$TMP/gx.txt" | grep -c "^unreadable.$P1\$")" = 1
+
 git -C "$W" reset -q --hard "$WM"; printf '# uncommitted\n' >> "$W/tests/a_test.sh"
-check "tasks_unrecorded counts an uncommitted edit made on top of a clean merge" test "$(tasks_unrecorded "$W" "$W0" "$TMP/wc.md" "$TMP/gx.txt")" = "$(printf 'no task\ta_test.sh')"
+check "tasks_unrecorded counts an uncommitted edit made on top of a clean merge" test "$(tasks_unrecorded "$W" "$W0" "$W0" "$TMP/wc.md" "$TMP/gx.txt")" = "$(printf 'no task\ta_test.sh')"
 
 O="$TMP/po"; newrepo "$O"; slots v v v > "$O/tests/old.sh"; git -C "$O" add -A; git -C "$O" commit -qm base; O0=$(git -C "$O" rev-parse HEAD); OMAIN=$(git -C "$O" branch --show-current)
 git -C "$O" checkout -qb side; slots a v v > "$O/tests/old.sh"; git -C "$O" commit -qam "edit a file that is not a gate file"
@@ -472,12 +542,12 @@ S="$TMP/ps"; newrepo "$S"; mkdir -p "$S/docs/plan"; ODD='é "q" \n_test.sh'; pri
 printf 'check "x" true\n' > "$S/tests/$ODD"; printf 'check "x" true\n' > "$S/tests/a_test.sh"; git -C "$S" add -A; git -C "$S" commit -qm base; S0=$(git -C "$S" rev-parse HEAD)
 printf '| TA | building | 0 | base: %s |\n' "$S0" > "$S/docs/plan/progress.md"
 mkdir -p "$S/tests/"$'x\ntests'; echo x > "$S/tests/"$'x\ntests/a_test.sh'; echo x > "$S/tests/"$'n\ta_test.sh'; git -C "$S" add tests; git -C "$S" commit -qm "names holding a newline and a tab"
-check "tasks_unrecorded does not split a name holding a newline or tab into another record" test -z "$(tasks_unrecorded "$S" "$S0" "$TMP/nr.md" "$TMP/godd.txt")"
+check "tasks_unrecorded does not split a name holding a newline or tab into another record" test -z "$(tasks_unrecorded "$S" "$S0" "$S0" "$TMP/nr.md" "$TMP/godd.txt")"
 printf '# one\n' >> "$S/tests/$ODD"; git -C "$S" commit -qam "edit the oddly named gate file"
-check "tasks_unrecorded reports a gate file whose name has special characters" test "$(tasks_unrecorded "$S" "$S0" "$TMP/nr.md" "$TMP/godd.txt")" = "$(printf 'TA\t%s' "$ODD")"
+check "tasks_unrecorded reports a gate file whose name has special characters" test "$(tasks_unrecorded "$S" "$S0" "$S0" "$TMP/nr.md" "$TMP/godd.txt")" = "$(printf 'TA\t%s' "$ODD")"
 git -C "$S" mv tests/a_test.sh tests/moved.sh; git -C "$S" commit -qm "rename a gate file"
-check "tasks_unrecorded reports a renamed gate test file under its old name" test "$(tasks_unrecorded "$S" "$(git -C "$S" rev-parse HEAD~1)" "$TMP/nr.md" "$TMP/godd.txt")" = "$(printf 'TA\ta_test.sh')"
-check "tasks_unrecorded reports a history it cannot read, rather than passing" test -n "$(tasks_unrecorded "$S" "$MISSING" "$TMP/nr.md" "$TMP/godd.txt" 2>/dev/null)"
+check "tasks_unrecorded reports a renamed gate test file under its old name" test "$(tasks_unrecorded "$S" "$(git -C "$S" rev-parse HEAD~1)" "$(git -C "$S" rev-parse HEAD~1)" "$TMP/nr.md" "$TMP/godd.txt")" = "$(printf 'TA\ta_test.sh')"
+check "tasks_unrecorded reports a history it cannot read, rather than passing" test -n "$(tasks_unrecorded "$S" "$MISSING" "$MISSING" "$TMP/nr.md" "$TMP/godd.txt" 2>/dev/null)"
 
 L="$TMP/lk"; newrepo "$L"; mkdir -p "$L/tests/fixtures" "$L/docs/plan" "$L/template/.github/scripts"; printf 'x\n' > "$L/tests/fixtures/gate-tests.txt"; echo Cargo.lock > "$L/$LOCK_LIST"
 git -C "$L" add -A; git -C "$L" commit -qm base; L0=$(git -C "$L" rev-parse HEAD)
@@ -485,11 +555,11 @@ echo yarn.lock >> "$L/$LOCK_LIST"; git -C "$L" commit -qam "first task adds a na
 echo bun.lock >> "$L/$LOCK_LIST"; git -C "$L" commit -qam "second task adds a name"
 printf '| TA | done | 1 | base: %s, head: %s |\n| TB | building | 0 | base: %s |\n' "$L0" "$L1" "$L1" > "$L/docs/plan/progress.md"
 printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TA | %s | changed | adds yarn.lock | AC-18 |\n' "$LOCK_LIST" > "$TMP/lc.md"
-check "tasks_unrecorded reports a task that changed lock-files.txt when only an earlier task has a row for it" test "$(tasks_unrecorded "$L" "$L0" "$TMP/lc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$LOCK_LIST")"
+check "tasks_unrecorded reports a task that changed lock-files.txt when only an earlier task has a row for it" test "$(tasks_unrecorded "$L" "$L0" "$L0" "$TMP/lc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$LOCK_LIST")"
 printf '| 1/1 | S | TB | %s | changed |  | AC-18 |\n' "$LOCK_LIST" >> "$TMP/lc.md"
-check "tasks_unrecorded reports a lock-files.txt row that has no reason" test "$(tasks_unrecorded "$L" "$L0" "$TMP/lc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$LOCK_LIST")"
+check "tasks_unrecorded reports a lock-files.txt row that has no reason" test "$(tasks_unrecorded "$L" "$L0" "$L0" "$TMP/lc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$LOCK_LIST")"
 printf '| 1/1 | S | TB | %s | changed | adds bun.lock | AC-18 |\n' "$LOCK_LIST" >> "$TMP/lc.md"
-check "tasks_unrecorded accepts lock-files.txt once each task has its own reasoned row" test -z "$(tasks_unrecorded "$L" "$L0" "$TMP/lc.md" "$TMP/gx.txt")"
+check "tasks_unrecorded accepts lock-files.txt once each task has its own reasoned row" test -z "$(tasks_unrecorded "$L" "$L0" "$L0" "$TMP/lc.md" "$TMP/gx.txt")"
 for CS in .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh; do
   K="$TMP/cs"; rm -rf "$K"; newrepo "$K"; mkdir -p "$K/tests/fixtures" "$K/docs/plan" "$K/${CS%/*}"; printf 'x\n' > "$K/tests/fixtures/gate-tests.txt"; echo ': 0' > "$K/$CS"
   git -C "$K" add -A; git -C "$K" commit -qm base; K0=$(git -C "$K" rev-parse HEAD)
@@ -497,13 +567,13 @@ for CS in .github/scripts/check-commit-size.sh template/.github/scripts/check-co
   echo ': 2' > "$K/$CS"; git -C "$K" commit -qam "second task edits it"
   printf '| TA | done | 1 | base: %s, head: %s |\n| TB | building | 0 | base: %s |\n' "$K0" "$K1" "$K1" > "$K/docs/plan/progress.md"
   printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TA | %s | changed | first edit | AC-41 |\n' "$CS" > "$TMP/kc.md"
-  check "tasks_unrecorded reports a task that changed $CS when only an earlier task has a row for it" test "$(tasks_unrecorded "$K" "$K0" "$TMP/kc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$CS")"
+  check "tasks_unrecorded reports a task that changed $CS when only an earlier task has a row for it" test "$(tasks_unrecorded "$K" "$K0" "$K0" "$TMP/kc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$CS")"
   printf '| 1/1 | S | TB | %s | changed |  | AC-41 |\n' "$CS" >> "$TMP/kc.md"
-  check "tasks_unrecorded reports a $CS row that has no reason" test "$(tasks_unrecorded "$K" "$K0" "$TMP/kc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$CS")"
+  check "tasks_unrecorded reports a $CS row that has no reason" test "$(tasks_unrecorded "$K" "$K0" "$K0" "$TMP/kc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$CS")"
   printf '| 1/1 | S | TB | %s | changed | second edit | AC-41 |\n' "$CS" >> "$TMP/kc.md"
-  check "tasks_unrecorded accepts $CS once each task has its own reasoned row" test -z "$(tasks_unrecorded "$K" "$K0" "$TMP/kc.md" "$TMP/gx.txt")"
+  check "tasks_unrecorded accepts $CS once each task has its own reasoned row" test -z "$(tasks_unrecorded "$K" "$K0" "$K0" "$TMP/kc.md" "$TMP/gx.txt")"
   echo ': 3' > "$K/$CS"; printf '| TC | building | 0 | base: %s |\n' "$(git -C "$K" rev-parse HEAD)" >> "$K/docs/plan/progress.md"
-  check "tasks_unrecorded counts an uncommitted edit to $CS for the newest task" test "$(tasks_unrecorded "$K" "$K0" "$TMP/kc.md" "$TMP/gx.txt")" = "$(printf 'TC\t%s' "$CS")"
+  check "tasks_unrecorded counts an uncommitted edit to $CS for the newest task" test "$(tasks_unrecorded "$K" "$K0" "$K0" "$TMP/kc.md" "$TMP/gx.txt")" = "$(printf 'TC\t%s' "$CS")"
 done
 
 U="$TMP/un"; git init -q "$U"; mkdir -p "$U/tests/fixtures"; git -C "$U" config user.email t@example.invalid; git -C "$U" config user.name t
@@ -560,8 +630,8 @@ SEED=${GUARD_SEED:-20260101}
 check "property: superset or subset check per list over 200 seeded settings" prop_superset
 
 MODES=(100644 100755)
-prop_one_path_merge() {
-  local i j X="$TMP/pp" conflict vb=(v v v) v1 v2 vc mb m1 m2 mm mode lack content t1 t2 tc c0 c1 c2 mg want got skips=0 counts=0
+prop_merges() {
+  local judge=$1 X="$TMP/pp-$1" i j e1 e2 eb ec conflict vb=(v v v) v1 v2 vc mb m1 m2 mm mode lack content t1 t2 tc c0 c1 c2 mg want got out skips=0 counts=0
   newrepo "$X"; RANDOM=$SEED
   for i in $(seq 1 80); do
     conflict=0
@@ -586,13 +656,25 @@ prop_one_path_merge() {
     mode=$mm; [ $((RANDOM % 4)) -ne 0 ] || mode=$([ "$mm" = 100644 ] && echo 100755 || echo 100644)
     mg=$(mk_commit "$X" "$mode" "$content" m "$c1" "$c2")
     want=1; [ "$lack" -le 2 ] || [ "$conflict" -eq 1 ] || [ "$content" != "$tc" ] || [ "$mode" != "$mm" ] || want=0
-    mechanical_merge "$X" "$mg" tests/a_test.sh; got=$?
-    [ "$got" -eq "$want" ] || { echo "case $i gave $got, not $want (GUARD_SEED=$SEED)"; return 1; }
+    if [ "$judge" = direct ]; then mechanical_merge "$X" "$mg" tests/a_test.sh; got=$?
+    else
+      eb="$mb $(slots "${vb[@]}")" e1="$m1 $t1" e2="$m2 $t2" ec="$mode $content"
+      case $lack in 0) eb='' ;; 1) e1='' ;; 2) e2='' ;; esac
+      if [ "$ec" = "$e1" ] && [ "$ec" = "$e2" ]; then want=0
+      elif [ "$e1" = "$e2" ]; then want=1
+      elif [ "$e1" = "$eb" ]; then [ "$ec" = "$e2" ] && want=0 || want=1
+      elif [ "$e2" = "$eb" ]; then [ "$ec" = "$e1" ] && want=0 || want=1
+      fi
+      out=$(merge_unmet "$X" "$c0" "$c1" "$mg")
+      case $out in '') got=0 ;; "$TM_ONLY") got=1 ;; *) got=$out ;; esac
+    fi
+    [ "$got" = "$want" ] || { echo "$judge case $i gave $got, not $want (GUARD_SEED=$SEED)"; return 1; }
     if [ "$want" -eq 0 ]; then skips=$((skips+1)); else counts=$((counts+1)); fi
   done
-  [ "$skips" -ge 15 ] && [ "$counts" -ge 15 ] || { echo "too few of one kind: $skips skipped, $counts counted (GUARD_SEED=$SEED)"; return 1; }
+  [ "$skips" -ge 15 ] && [ "$counts" -ge 15 ] || { echo "$judge: too few of one kind: $skips skipped, $counts counted (GUARD_SEED=$SEED)"; return 1; }
 }
 echo "merge property seed: GUARD_SEED=$SEED"
-check "property: over 80 seeded two-parent merges a merge is skipped only when its mode and bytes equal the clean merge of that one path" prop_one_path_merge
+check "property: over 80 seeded two-parent merges a merge is skipped only when its mode and bytes equal the clean merge of that one path" prop_merges direct
+check "property: over the same merges tasks_unrecorded, past the cutoff, reports exactly those where a parent's change to the path is not the three-way result" prop_merges listed
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
