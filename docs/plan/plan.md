@@ -295,7 +295,7 @@ Order T1, T2, T3. Each task adds its reasoned rows to `docs/harness-changes.md`.
 
 ### Checks that cannot be fooled (S22) tasks
 
-Order T1 to T7. A task that changes a gate test file adds its reasoned rows to `docs/harness-changes.md`. S22-T7 is **[owner]**: it changes a script installed into other projects.
+Order T1 to T8. A task that changes a gate test file adds its reasoned rows to `docs/harness-changes.md`. S22-T7 is **[owner]**: it changes a script installed into other projects.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
@@ -306,6 +306,7 @@ Order T1 to T7. A task that changes a gate test file adds its reasoned rows to `
 | S22-T5 | Exact check.yml and token tests | S22 Checks that cannot be fooled | AC-89, AC-91, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md`. Closes S10-T4-code-4, S10-T4-sec-5 | 120 | The same decoy sweep over every line of `check.yml` |
 | S22-T6 | Every protected class has a sample | S22 Checks that cannot be fooled | AC-92, AC-94 | `tests/check_patterns_test.sh`. Closes S12-T2-sec-6 | 60 | Every top-level alternative in `PROTECTED` matches at least one sample; an added random class with no sample is refused |
 | S22-T7 | Hidden line breaks **[owner]** | S22 Checks that cannot be fooled | AC-93, AC-94, AC-95 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh`. Closes S8.5-T1-sec-2 | 80 | For generated text, a lone CR, U+0085, U+2028 or U+2029 is reported in a `.github/` file, and the same text with only LF or CRLF is not |
+| S22-T8 | Shard timings | S22 Checks that cannot be fooled | AC-94, AC-95 | `tests/run-all.sh` (the numbers in `weight()` only), `docs/harness-changes.md`. Closes S21-T2-code-2 | 20 | The existing generated shard partitions still run every suite exactly once |
 
 ## Deferred acceptance criteria
 
@@ -332,4 +333,4 @@ Order T1 to T7. A task that changes a gate test file adds its reasoned rows to `
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Approve the corrected plan", 23/12/2026 (P1 after PR #179, now AC-100). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
