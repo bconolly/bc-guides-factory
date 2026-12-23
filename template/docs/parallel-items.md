@@ -1,6 +1,6 @@
 # Parallel features and bugs
 
-Several features can be planned and built at the same time, each in its own session or worktree on its own git branch. Bug items have a limit for now, see "Not built yet". This guide is the one source for the layout, the branch rule and the gate rules.
+Several features can be planned and built at the same time, each in its own session or worktree on its own git branch. New bugs have a limit for now, see "Not built yet". This guide is the one source for the layout, the branch rule and the gate rules.
 
 ## Layout
 
@@ -12,7 +12,7 @@ An item is one feature or one bug. Its folder, `docs/plan/items/<id>/`, holds it
 - `intent.md`, `ux.md`, `architecture.md`, `security.md`: the item's design, describing only what it changes.
 - `mockups/`, `decisions/` and, if made, `existing-code.md`.
 
-A new feature's `plan.md` and `security.md` start as skeletons: headings and empty tables, with no old rows or ticks. The command that writes each one refuses a file that is a link, leaves a file with content alone, and stops rather than write an empty one.
+A new feature's `plan.md` and `security.md` start as skeletons: headings and empty tables, with no old rows or ticks. The command that writes each one refuses a file that is a link, leaves a file with content alone, and stops rather than write an empty one. It does not check whether the item's folder is itself a link.
 
 `<id>` must match `^[A-Za-z0-9._-]+$`, and `.` and `..` are refused. Make it unique by a prefix such as `FEAT-<slug>` or `BUG-<n>`.
 
@@ -30,7 +30,7 @@ One item per branch or worktree. Item folders are disjoint, so two item branches
 
 ## Root marker
 
-Once `docs/plan/items/` exists, line 2 of `docs/plan/APPROVED` is the hash of the shared files: the output of `git hash-object docs/plan/intent.md docs/plan/architecture.md docs/plan/security.md`, piped through `git hash-object --stdin` (the first command takes `--no-filters`, so line endings are not converted). A change to a shared file therefore blocks code edits on every item until you approve again.
+Once `docs/plan/items/` exists, line 2 of `docs/plan/APPROVED` is the hash of the shared files: the output of `git hash-object --no-filters -- docs/plan/intent.md docs/plan/architecture.md docs/plan/security.md`, piped through `git hash-object --stdin`. A change to a shared file therefore blocks code edits on every item until you approve again.
 
 ## What the gate allows
 
@@ -38,18 +38,20 @@ With a `docs/plan/items/` folder, a code edit is allowed only when all of these 
 
 ## Before a marker names the branch
 
-This matters on a branch that is not `item/<id>`: before the first approval, and after the marker is deleted to change the plan.
+On a branch that is not `item/<id>`, until the first approval, and again after the marker is deleted to change the plan:
 
 - `intent-interview`, `ux`, `architecture`, `security-plan`, `plan-approval` and `existing-code` use the folder you name, on your own answer in that session.
 - `build-slice` and `bugfix` stop.
-- A new feature needs a named branch. A detached HEAD stops every skill.
-- On an `item/<x>` branch with no folder, only `intent-interview` goes on, to create `items/<x>`.
+
+A new feature needs a named branch, and a detached HEAD stops every skill. On an `item/<x>` branch with no folder, only `intent-interview` goes on, to create `items/<x>`.
 
 ## Starting a new feature
 
-Run `intent-interview`.
+Run `intent-interview`. Fix known bugs before you start the first feature (see "Not built yet").
 
 For the first one on a finished project, the root plan must still match its approval and have no unfinished task. After your yes, the root `plan.md` and `progress.md` move to `docs/plan/archive/root-<yyyymmdd>/`, and the root `deferred.md` stays. You then approve the root marker again, for the shared files. Code edits are refused until the new feature is approved. If the start stops half way, run `intent-interview` again and it goes on.
+
+Two sessions that each start a first feature conflict when merged. So commit the first start (the archive move, `items/` and the root marker) and merge it before you branch for a second feature. It can be merged before that feature is approved or built; code edits are then refused on any branch that picks no approved item.
 
 A later feature moves nothing, and other items' unfinished tasks do not block it.
 
@@ -59,13 +61,13 @@ A later feature moves nothing, and other items' unfinished tasks do not block it
 
 ## Switching branches
 
-The progress check remembers what it last saw for each item in `docs/plan/.progress-seen-<id>`, whichever branch you are on. So after you switch to a branch with an older record of the same item, it can block Claude from stopping: a task was removed, its turn went down or it is no longer done. If the older record is what you expect, delete that file, or ask Claude to. Never edit rows to get past it. The review check also blocks while the record on this branch has a task marked `built`.
+The progress check remembers what it last saw for each item in `docs/plan/.progress-seen-<id>`, whichever branch you are on. So after you switch to a branch with an older record of the same item, it can block Claude from stopping: a task was removed, its turn went down or it is no longer done. If the older record is what you expect, delete that file, or tell Claude to. Claude never deletes it without your answer. Never edit rows to get past it. The review check also blocks while the record on this branch has a task marked `built`.
 
 ## Not built yet
 
-There is no close step yet. Nothing moves a finished feature's design into the shared files or retires its marker, so start the next feature on another branch.
+There is no close step yet. Nothing moves a finished feature's design into the shared files or retires its marker. That marker still opens code edits on the branch it names, so do not reuse that branch name.
 
-`bugfix` cannot start a new bug item yet: it stops because the bug's folder does not exist.
+Once `docs/plan/items/` exists, `bugfix` cannot take a new bug at all: it stops because the bug's folder does not exist, and making the folder by hand does not help.
 
 ## No `docs/plan/items/` folder
 

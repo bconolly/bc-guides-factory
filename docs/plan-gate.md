@@ -8,7 +8,7 @@ Before approval, the gate refuses edits to everything outside `docs/plan/`, incl
 
 ## Parallel items
 
-With a `docs/plan/items/` folder, which plans and markers open code edits changes. [template/docs/parallel-items.md](../template/docs/parallel-items.md) is the one source for that layout and those rules. The rest of this page still applies.
+With a `docs/plan/items/` folder, the approval and changed-plan rules at the top of this page do not apply: [template/docs/parallel-items.md](../template/docs/parallel-items.md) is the one source for the rules that do. The protected files and the limits below still apply.
 
 Limits, stated plainly:
 - A `Bash` command can still write files past the gate, including the marker. That is why the marker is written through a Bash command you approve. The gate runs on `Edit`, `Write`, `NotebookEdit` and `MultiEdit`. `NotebookEdit` was a real gap before (found in BC's dry run). `MultiEdit` is a legacy name in the docs, listed so an older version cannot bypass the gate. Any MCP server or new write tool must be added to the matcher by name, or it passes the gate. Tested with sample payloads only, not in a real session.
