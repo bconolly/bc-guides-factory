@@ -126,3 +126,4 @@
 | S21-T2 | done | 1 | base: c7a639df781fef1f1953ddf892e5cf5d182dc097, head: 9042741ece0a11aec16924000b4e28aa53f29988, code: PASS, sec: CHANGES, owner accepted S21-T2-sec-1, 22/12/2026, deferred: 6, closed: code-1@1d, code-2@1d, code-3@1d, code-4@1d, sec-1@1a, sec-2@1d, sec-3@1d, msg: "Accept S21-T2-sec-1" |
 | S21-T3 | done | 1 | base: d6065ed54069f2812613f23dc8a9072ccede8ad3, head: 091f55df0c5cacd0e4aa41a65e84d066d494e779, code: PASS, sec: CHANGES, owner accepted S21-T3-sec-1, S21-T3-sec-2, 22/12/2026, deferred: 1, closed: code-1@1d, sec-1@1a, sec-2@1a, msg: "Accept sec-1 and sec-2" |
 | S21-merge1 | done | 1 | base: 2b27f65c37e32d633eaa8d4673857f3c015cbb0b, head: 60f16e546b1ece93422cee5f1dc5b0a390038e37, code: PASS, sec: CHANGES, owner accepted S21-merge1-sec-1, S21-merge1-sec-2, 23/12/2026, deferred: 3, closed: code-1@1d, code-2@1d, sec-1@1a, sec-2@1a, sec-3@1d, msg: "Accept both" |
+| S30-T1 | building | 0 | base: 3a00236ef3c0eeea701011433892920f0b09da7e |
