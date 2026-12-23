@@ -290,9 +290,9 @@ Card answers. The chosen rows are planned in slice S15.
 | P1-T1-sec-4 | P1-T1 | the `item/a/../feat-a` case never creates items/a, so a gate that opens the raw path denies on ENOENT alone; add mkdir -p of items/a (tests/hooks_test.sh:725) | security-reviewer | fixed in P1-T6 |
 | P1-T1-sec-5 | P1-T1 | the `item/.` case writes its marker to items/feat-a, not to where `.` resolves, so it adds little beyond the loop's `.` case (tests/hooks_test.sh:727) | security-reviewer | fixed in P1-T6 |
 | P1-T1-sec-6 | P1-T1 | with_path relies on the local PATH reaching the gate process; line 713 alone would still pass if it did not, line 707 would catch it (tests/hooks_test.sh:660) | security-reviewer | fixed in P1-T6 |
-| P1-T4-code-3 | P1-T4 | the installed guide names build-process id "task P1-T2" (template/docs/parallel-items.md:5); reword when the gate change lands | code-reviewer | planned in P1-T7 |
-| P1-T4-sec-2 | P1-T4 | the guide's later sections stay in the present tense under the "planned" notice (lines 21, 25, 29, 33); delete the notice and keep them when the gate change lands | security-reviewer | planned in P1-T7 |
-| P1-T4-sec-3 | P1-T4 | the installed guide's "task P1-T2" wording means nothing to an installed project (same place as P1-T4-code-3) | security-reviewer | planned in P1-T7 |
+| P1-T4-code-3 | P1-T4 | the installed guide names build-process id "task P1-T2" (template/docs/parallel-items.md:5); reword when the gate change lands | code-reviewer | fixed in P1-T7 |
+| P1-T4-sec-2 | P1-T4 | the guide's later sections stay in the present tense under the "planned" notice (lines 21, 25, 29, 33); delete the notice and keep them when the gate change lands | security-reviewer | fixed in P1-T7 |
+| P1-T4-sec-3 | P1-T4 | the installed guide's "task P1-T2" wording means nothing to an installed project (same place as P1-T4-code-3) | security-reviewer | fixed in P1-T7 |
 | P1-T2-sec-6 | P1-T2 | `regular` still allows docs/plan itself to be a symlink; only the owner sets it up and the path-symlink refusal already covers edits through it (template/.claude/hooks/plan-gate.sh:93) | security-reviewer | fixed in P1-T6 |
 | P1-T2-sec-7 | P1-T2 | the test helper item_id_ok copies the gate's id regex, so it can drift from the gate; test-only (tests/hooks_test.sh) | security-reviewer | fixed in P1-T6 |
 | S13-T1-code-1 | S13-T1 | tries_write uses mv -f, which moves the temp file into a directory named like the session id and still succeeds; use mv -fT or refuse a directory (template/.claude/hooks/cloud-check.sh:45) | code-reviewer | fixed in S13-T2 |
@@ -388,7 +388,7 @@ Card answers. The chosen rows are planned in slice S15.
 | FIX-8-sec-5 | FIX-8 | rag's database password is fixed and the ollama image is not pinned (capabilities/rag/docker-compose.yml) | security-reviewer | open |
 | S15-fix1-code-4 | S15-fix1 | the S10-T4 row still says base commit, base copy and base checkout where the job takes the default branch; needs an owner-approved plan edit (docs/plan/plan.md:137) | code-reviewer | open |
 | P1-T3-code-11 | P1-T3 | code-reviewer.md has two overlapping blocker sentences and still says "These three are the only diff-triggered rules"; fold the item paths into the root sentence; the template is fixed by P1-T3a, the root copy is left (.claude/agents/code-reviewer.md:11) | code-reviewer | planned in P2-T4 |
-| P1-T3-code-12 | P1-T3 | the plan-approval skill treats ux.md as shared while the parallel-items guide does not list it; settle it in the guide (.claude/skills/plan-approval/SKILL.md) | code-reviewer | planned in P1-T7 |
+| P1-T3-code-12 | P1-T3 | the plan-approval skill treats ux.md as shared while the parallel-items guide does not list it; settle it in the guide (.claude/skills/plan-approval/SKILL.md) | code-reviewer | fixed in P1-T7 |
 | P1-T3-code-13 | P1-T3 | check-owners.sh needs plain AC-<n> ids, so item-qualified ids stay outside the item folder (.claude/skills/bugfix/SKILL.md) | code-reviewer | open |
 | P1-T3-code-14 | P1-T3 | docs/eval-tasks.md and docs/evals.md stay shared, so parallel items can conflict on merge (.claude/skills/eval-set/SKILL.md) | code-reviewer | open |
 | P1-T5-code-7 | P1-T5 | both Stop hooks repeat the missing-helper guard and the legacy defaults; pin them with a test that compares them to the resolver's legacy result (.claude/hooks/progress-check.sh:22, .claude/hooks/review-check.sh:12) | code-reviewer | fixed in P1-T6 |
@@ -428,3 +428,7 @@ Card answers. The chosen rows are planned in slice S15.
 | S30-T1-code-6 | S30-T1 | AC-72 says accepted without a name and date but the pattern records a role and date; change name to role at the next plan approval (docs/plan/plan.md:124, docs/plan/ux.md:248, docs/plan/architecture-shared-brain.md:49) | code-reviewer | open |
 | S30-T1-sec-5 | S30-T1 | the design's copy of the rules lacks the later additions; point it to the pattern's README instead (docs/plan/architecture-shared-brain.md:39) | security-reviewer | open |
 | S30-T2-sec-4 | S30-T2 | agents are not told to leave the copied rules page alone, so at access level 3 one could edit it; add a line under Suggesting (patterns/shared-brain/AGENT.md:30) | security-reviewer | open |
+| P1-T7-code-7 | P1-T7 | the guide does not say that main itself refuses code edits from the first merged start on, even after a feature is approved on its own branch (template/docs/parallel-items.md:54) | code-reviewer | open |
+| P1-T7-sec-4 | P1-T7 | the sentence on security-reviewer is fully true only once P1-T3a-code-8 is fixed (template/docs/parallel-items.md:60) | security-reviewer | open |
+| P1-T7-sec-5 | P1-T7 | say that a branch without the items folder keeps the old rules until it takes the merge (template/docs/parallel-items.md:54) | security-reviewer | open |
+| P1-T7-sec-6 | P1-T7 | two identical first starts on one day could merge cleanly, so say can conflict (template/docs/parallel-items.md:54) | security-reviewer | open |
