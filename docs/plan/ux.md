@@ -181,6 +181,20 @@ No screens. Approved by the owner on 22/12/2026.
 - AC-85: The installer tests still run under both PowerShell 7 and Windows PowerShell 5.1 in both workflows. A run on main is never cancelled by a newer push; a pull request run still is.
 - AC-86: No existing check is removed or weakened. On the pull request's own CI run the slowest shard finishes in under 8 minutes.
 
+## Checks that cannot be fooled (S22) acceptance criteria
+
+No screens. Approved by the owner on 23/12/2026.
+
+- AC-87: The guard fails, naming the task and the file, when a gate test file changes in a merge in a way a clean merge of that file would not, by a mode change, through a rename, or under a name with special characters, and that task has no reasoned row.
+- AC-88: When tasks share a base, a commit goes to the task whose recorded head holds it, then to a task with no usable head. An uncommitted edit never goes to a finished task. A later change to `check-patterns.sh` needs a reasoned row from its own task.
+- AC-89: Any added, removed, reordered or respelled line in the `bash` or `fsm` job of `test.yml`, or in `check.yml`, fails the CI suite. Comments and blank lines are the only exception.
+- AC-90: A workflow check that looks for forbidden text fails when its search cannot run, for example on an unreadable file.
+- AC-91: After the `check.yml` steps run in the test, neither the token nor its base64 form is in the output, apart from the one mask line, and the clone's git config holds no auth header.
+- AC-92: The suite fails when `PROTECTED` gains a class that no sample path covers, and when part 2 of the installer suite uses a function defined only in part 1.
+- AC-93: The hidden character check reports a lone CR, U+0085, U+2028 and U+2029 in files under `.github/` and `.claude/`. Windows line endings and images there still pass.
+- AC-94: No existing check is removed or weakened. A check that is only renamed is listed with its old and new name in `docs/harness-changes.md`.
+- AC-95: On the pull request's own CI run the slowest shard finishes in under 8 minutes.
+
 # Second feature (P1 rest and P2): acceptance criteria
 
 No screens. From `docs/plan/second-feature-proposal.md`, approved for planning by the owner on 22/12/2026.
