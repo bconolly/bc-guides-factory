@@ -195,6 +195,18 @@ No screens. Approved by the owner on 23/12/2026.
 - AC-94: No existing check is removed or weakened. A check that is only renamed is listed with its old and new name in `docs/harness-changes.md`.
 - AC-95: On the pull request's own CI run the slowest shard finishes in under 8 minutes.
 
+## Hidden character check and workflow pins (S23) acceptance criteria
+
+No screens.
+
+- AC-124: In any text file, the installed hidden character check reports a bidi control that follows a stray invalid byte. For a file that `.gitattributes` makes git check out in another encoding, it checks the text the commit holds.
+- AC-125: Each report of that check is one line, with control characters in a file name shown escaped. A run with no file list names each submodule under `.github/` or `.claude/` that it did not check, and still passes.
+- AC-126: A real PNG, JPEG, GIF, WebP or PDF passes that check in any folder. A file with only the name or only the first bytes of one is still checked, and so is an SVG.
+- AC-127: `template/docs/security-checks.md` gives one command that leaves out a file or a submodule. A test runs the command as written there.
+- AC-128: The CI suite fails when a file is added to or removed from `.github/workflows/`, and when any installed workflow gains a second `permissions` key or write access.
+- AC-129: The pinned-action checks pass only when the value of every `uses` key is itself a full commit. A commit in a comment, a `? uses` or escaped key, a lone CR or a NUL byte never hides an unpinned action.
+- AC-130: No existing check is removed or weakened, apart from the image and PDF rule in AC-126, and a renamed check is listed with both names. The S22-fix1 record rows match what was built.
+
 # Second feature (P1 rest and P2): acceptance criteria
 
 No screens. From `docs/plan/second-feature-proposal.md`, approved for planning by the owner on 22/12/2026.

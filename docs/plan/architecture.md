@@ -477,3 +477,46 @@ Line counts are estimates. Every task that changes a gate test file also adds it
 - D-S22-6: S22-T4 pins the whole of `test.yml`, not only the `bash`, `fsm` and `pwsh` jobs. A change to `test.yml` then needs a matching change in `tests/ci_test.sh` in the same commit. Card: "Check the whole file (Recommended)".
 - D-S22-7: S22-T8 may change the check that the two install parts land in different shards. It named shards 1 and 2; now each part must run in exactly one shard, and not the same one. Card: "Allow the test change (Recommended)".
 - D-S22-8: S22-T9 bases the shard timings on five CI runs instead of two. Card: "Add S22-T9, five-run numbers (Recommended)".
+
+# Hidden character check and workflow pins (S23) architecture
+
+Added 23/12/2026, approved the same day (card "Approve S23 (Recommended)"). AC-124 to AC-130. The slice closes 13 rows of `docs/plan/deferred.md` and one false alarm found while planning. It adds no app, data store, event, dependency or trust boundary. How to run it: n/a (script and test changes; proof is the suite output and the pull request's CI run).
+
+### S23 design
+
+- **Encoding.** A file with a `working-tree-encoding` attribute is read from git's index, not from the checkout. That is the text a reviewer and GitHub see. This applies with and without a file list.
+- **Stray bytes.** `replace_stray_bytes` runs on every file that Perl does not count as binary, not only in `.github/` and `.claude/`.
+- **File names.** Every message that prints a name escapes control characters in it.
+- **Submodules.** A run with no file list prints one line for each submodule under `.github/` or `.claude/`. It does not change the exit code.
+- **Images and PDFs.** One rule, `is_pdf` made wider: the name and the first bytes must agree on PNG, JPEG, GIF, WebP or PDF. Such a file is skipped for every class. A binary file with any other name is still checked, as now.
+- **Leaving a file out.** The guide gives a `git ls-files` command with an exclude for each path, and says to exclude submodules the same way. The test takes the command from the guide.
+- **Pins.** `actions_pinned` accepts a line only if the whole line is a plain `uses:` key with `owner/repo@<40 hex>` and an optional comment. Any other line holding `uses`, a `?` key or an escaped key is refused, and so is a file with a CR. The search treats every file as text.
+- **Workflow files.** The names in `.github/workflows/` must equal a fixed list. `read_only` runs on every installed workflow, found by folder, so a new one is covered without a test edit.
+- **Shared text.** The SBOM order check and the threshold pattern move to `tests/_lib.sh`, one copy each.
+- CI and deploy: no workflow changes. Cost: no paid service is used; the change in CI minutes is unknown.
+
+### S23 checked on 23/12/2026
+
+- The same commit was reported (exit 1) with a normal checkout and passed (exit 0) with `working-tree-encoding=UTF-16LE`.
+- `\xff` just before U+202E in a `.rs` file passed. With the stray byte rule on every text file it is reported, 300 generated Latin-1 and Windows-1252 files gave no report, and this repository's own result is unchanged.
+- A file name holding a newline and an escape code printed both as they are.
+- With a submodule, a file list that leaves out one file exits 123, because the submodule is "not a regular file". Leaving out the submodule too exits 0.
+- Of 40 real image files, 23 were reported under `.github/`, and the same 23 under `docs/plan/mockups/`, where the `designer` agent saves screenshots. Almost all reports were U+00AD, which is two bytes that occur by chance in compressed data.
+- `actions_pinned` passed `uses: a/b@v4 # @<commit>`, a `? uses` key, an escaped key, and an unpinned action after a late NUL byte. It already refused an unpinned action after a CR or a late invalid byte. The new line rule refused all six, and passed all five real workflow files.
+- Not known: whether GitHub's workflow parser ends a line at U+0085, U+2028 or U+2029. The check does not depend on it.
+
+### S23 tasks, in build order
+
+| Task id | Name | AC ids | Files | Size (lines) | Properties | Closes |
+|---|---|---|---|---|---|---|
+| S23-T1 | Hidden characters that slip through **[owner]** | AC-124, AC-125, AC-130 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh` | 160 | For generated text with stray bytes before or after it, a bidi control in a text file is always reported; for generated file names, every report is exactly one line | S22-T7-code-4, S22-T7-sec-2, S22-T7-sec-3, S22-T7-sec-4 |
+| S23-T2 | Images, and leaving a file out **[owner]** | AC-126, AC-127, AC-130 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh` (the check "a PDF is still scanned for the other characters" is replaced by its opposite) | 110 | For generated content, a file is skipped only when both its name and its first bytes say the same image type or PDF | S22-T7-code-3 |
+| S23-T3 | Workflow files, permissions and pins | AC-128, AC-129, AC-130 | `tests/_lib.sh`, `tests/ci_test.sh`, `tests/template_test.sh`, `docs/harness-changes.md` | 190 | For generated workflows, `actions_pinned` is true only when there is a `uses` key and the value of every one is a full commit, wherever comments, CRs, NULs and other key spellings are added | S22-T4-sec-4, S22-T4-sec-5, S22-fix1-code-1, S22-fix1-code-2, S22-fix1-code-3, S22-fix1-sec-1, S22-fix1-sec-2, S22-fix1-sec-3 |
+
+- Pull request #191 (S31 to S35) also changes `tests/ci_test.sh` and `tests/template_test.sh`, and adds an installed workflow in S32-T2. Whichever merges second takes in the other.
+
+### S23 decisions (owner, 23/12/2026)
+
+- D-S23-1: a small S23 holds the 13 notes; the rest of group 4 stays in S31 and S35. Card: "Draft a small S23 here (Recommended)".
+- D-S23-2: real images and PDFs are skipped by the hidden character check. Card: "Skip real images and PDFs (Recommended)".
+- D-S23-3: S23-T2 replaces the check that a PDF is still scanned for the other characters with its opposite. Card: "Approve S23 (Recommended)".

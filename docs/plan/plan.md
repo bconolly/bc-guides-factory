@@ -103,6 +103,16 @@ Mockups and the owner's answers: `docs/plan/ux.md`. Agreed by the owner on 22/12
 - AC-94: No existing check is removed or weakened. A check that is only renamed is listed with its old and new name in `docs/harness-changes.md`.
 - AC-95: On the pull request's own CI run the slowest shard finishes in under 8 minutes.
 
+### Hidden character check and workflow pins (S23) acceptance criteria
+
+- AC-124: In any text file, the installed hidden character check reports a bidi control that follows a stray invalid byte. For a file that `.gitattributes` makes git check out in another encoding, it checks the text the commit holds.
+- AC-125: Each report of that check is one line, with control characters in a file name shown escaped. A run with no file list names each submodule under `.github/` or `.claude/` that it did not check, and still passes.
+- AC-126: A real PNG, JPEG, GIF, WebP or PDF passes that check in any folder. A file with only the name or only the first bytes of one is still checked, and so is an SVG.
+- AC-127: `template/docs/security-checks.md` gives one command that leaves out a file or a submodule. A test runs the command as written there.
+- AC-128: The CI suite fails when a file is added to or removed from `.github/workflows/`, and when any installed workflow gains a second `permissions` key or write access.
+- AC-129: The pinned-action checks pass only when the value of every `uses` key is itself a full commit. A commit in a comment, a `? uses` or escaped key, a lone CR or a NUL byte never hides an unpinned action.
+- AC-130: No existing check is removed or weakened, apart from the image and PDF rule in AC-126, and a renamed check is listed with both names. The S22-fix1 record rows match what was built.
+
 ### Second feature (P1 and P2) acceptance criteria
 
 From `docs/plan/second-feature-proposal.md`. AC-14's last sentence also changed, to allow a branch named in a marker.
@@ -143,6 +153,8 @@ S21: section "Faster CI (S21) architecture" of `docs/plan/architecture.md`. The 
 
 S22: section "Checks that cannot be fooled (S22) architecture" of `docs/plan/architecture.md`. The harness guard merges one file by its path instead of whole trees, ranks which task owns a commit, and the CI suite compares `test.yml` and `check.yml` line by line.
 
+S23: section "Hidden character check and workflow pins (S23) architecture" of `docs/plan/architecture.md`. The installed check reads the committed text where the checkout differs and skips real images. The CI tests read the value of each `uses` key.
+
 P1 (rest) and P2: section "Second feature (P1 rest and P2) architecture" of `docs/plan/architecture.md`. One resolver, `item-dir.sh`, finds the plan folder for the gate, hooks and skills. A feature's design stays in its own folder until `close-feature` folds it into the shared files.
 
 S30: `docs/plan/architecture-shared-brain.md`. Documents only: the fields and rules, agent instructions, a checklist for setting up the customer's tool, and six starter templates. No code, service or keys.
@@ -156,6 +168,8 @@ S16 to S20: 14 rows in the last section of `docs/plan/security.md`. One accepted
 S21: no new trust boundary, secret, permission or dependency (section "Faster CI (S21)" of `docs/plan/security.md`).
 
 S22: no new trust boundary, secret, permission or dependency (section "Checks that cannot be fooled (S22)" of `docs/plan/security.md`).
+
+S23: no new trust boundary, secret, permission or dependency (section "Hidden character check and workflow pins (S23)" of `docs/plan/security.md`). One rule becomes looser: real images and PDFs are skipped.
 
 P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security" of `docs/plan/security.md`, all open (planned).
 
@@ -172,6 +186,8 @@ S30: five rows in the shared brain section of `docs/plan/security.md`, all open 
 
 - S22: no paid service. CI minutes and agent tokens: unknown.
 
+- S23: no paid service. CI minutes and agent tokens: unknown.
+
 - P1 (rest) and P2: unknown. About A$3.19 a task in one test project slice (`docs/evals.md`) would put eight agent-built tasks near A$26, as a rough guide only. No services or licences.
 
 - S30: no new paid service. Agent tokens: unknown. The customer's tool may have its own costs.
@@ -185,6 +201,8 @@ S16 to S20: the stub tests join `tests/run-all.sh`. S18-T5 adds a Linux Docker j
 S21: edits `.github/workflows/test.yml` and `.github/workflows/installer-windows-pr.yml`, approved by the owner on 22/12/2026. Not deployed.
 
 S22: no workflow file changes. S22-T7 changes the installed `template/.github/scripts/check-hidden-unicode.sh`. Not deployed.
+
+S23: no workflow file changes. T1 and T2 change the installed `template/.github/scripts/check-hidden-unicode.sh`. Not deployed.
 
 P1 (rest) and P2: the new tests join `tests/run-all.sh`. No `.github/` change. Not deployed.
 
@@ -336,6 +354,16 @@ Order T1 to T9. A task that changes a gate test file adds its reasoned rows to `
 | S22-T8 | Shard timings | S22 Checks that cannot be fooled | AC-94, AC-95 | `tests/run-all.sh` (the numbers in `weight()` only), `tests/ci_test.sh` (only the check that the two install parts land in different shards), `docs/harness-changes.md`. Closes S21-T2-code-2 | 20 | The existing generated shard partitions still run every suite exactly once |
 | S22-T9 | Five-run shard timings | S22 Checks that cannot be fooled | AC-94, AC-95 | `tests/run-all.sh` (the numbers in `weight()` only), `docs/harness-changes.md` | 20 | The existing generated shard partitions still run every suite exactly once |
 
+### Hidden character check and workflow pins (S23) tasks
+
+Order T1 to T3. T1 and T2 are **[owner]**: they change a script installed into other projects. A task that changes a gate test file adds its reasoned rows to `docs/harness-changes.md`.
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| S23-T1 | Hidden characters that slip through **[owner]** | S23 Hidden character check and workflow pins | AC-124, AC-125, AC-130 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh`. Closes S22-T7-code-4, S22-T7-sec-2, S22-T7-sec-3, S22-T7-sec-4 | 160 | For generated text with stray bytes before or after it, a bidi control in a text file is always reported; for generated file names, every report is exactly one line |
+| S23-T2 | Images, and leaving a file out **[owner]** | S23 Hidden character check and workflow pins | AC-126, AC-127, AC-130 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh` (the check "a PDF is still scanned for the other characters" is replaced by its opposite). Closes S22-T7-code-3 | 110 | For generated content, a file is skipped only when both its name and its first bytes say the same image type or PDF |
+| S23-T3 | Workflow files, permissions and pins | S23 Hidden character check and workflow pins | AC-128, AC-129, AC-130 | `tests/_lib.sh`, `tests/ci_test.sh`, `tests/template_test.sh`, `docs/harness-changes.md`. Closes S22-T4-sec-4, S22-T4-sec-5, S22-fix1-code-1, S22-fix1-code-2, S22-fix1-code-3, S22-fix1-sec-1, S22-fix1-sec-2, S22-fix1-sec-3 | 190 | For generated workflows, `actions_pinned` is true only when there is a `uses` key and the value of every one is a full commit, wherever comments, CRs, NULs and other key spellings are added |
+
 ### Shared brain (S30) tasks
 
 Order T1, T2, T3, T4. T3 needs the owner to choose the tool first.
@@ -372,4 +400,4 @@ Order T1, T2, T3, T4. T3 needs the owner to choose the tool first.
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by card "Approve latest S30 and S22 joined (Recommended)", 23/12/2026 (S30-T4 with S22-T9). Earlier: by card "Add S22-T9, five-run numbers (Recommended)", 23/12/2026 (adds S22-T9 only). Earlier: by card "Allow the test change (Recommended)", 23/12/2026 (S22-T8 may change one check in `tests/ci_test.sh`). Earlier: by message "Yes", 23/12/2026 (adds S30-T4, and clearer wording of AC-72 and AC-73). Earlier: by card "Approve S30 and S22 joined (Recommended)", 23/12/2026 (S30 with the wider S22-T4). Earlier: by card "Approve P1 and S22 joined (Recommended)", 23/12/2026 (P1 with the wider S22-T4). Earlier: by card "Check the whole file (Recommended)", 23/12/2026 (AC-89 and S22-T4 cover the whole of test.yml). Earlier: by message "Fix 188", 23/12/2026 (joins S30 with the plan on main). Earlier: by message "Approved", 23/12/2026 (adds S30, AC-71 to AC-81 and AC-96). Earlier: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by card "Approve S23 (Recommended)", 23/12/2026 (adds S23 only; S23-T2 may reverse the check that a PDF is still scanned for the other characters). Earlier: by card "Approve latest S30 and S22 joined (Recommended)", 23/12/2026 (S30-T4 with S22-T9). Earlier: by card "Add S22-T9, five-run numbers (Recommended)", 23/12/2026 (adds S22-T9 only). Earlier: by card "Allow the test change (Recommended)", 23/12/2026 (S22-T8 may change one check in `tests/ci_test.sh`). Earlier: by message "Yes", 23/12/2026 (adds S30-T4, and clearer wording of AC-72 and AC-73). Earlier: by card "Approve S30 and S22 joined (Recommended)", 23/12/2026 (S30 with the wider S22-T4). Earlier: by card "Approve P1 and S22 joined (Recommended)", 23/12/2026 (P1 with the wider S22-T4). Earlier: by card "Check the whole file (Recommended)", 23/12/2026 (AC-89 and S22-T4 cover the whole of test.yml). Earlier: by message "Fix 188", 23/12/2026 (joins S30 with the plan on main). Earlier: by message "Approved", 23/12/2026 (adds S30, AC-71 to AC-81 and AC-96). Earlier: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
