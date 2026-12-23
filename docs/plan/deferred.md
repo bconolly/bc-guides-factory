@@ -420,3 +420,6 @@ Card answers. The chosen rows are planned in slice S15.
 | S22-T3-sec-1 | S22-T3 | the shared helpers can be redefined later in the file after their fixtures ran; mark them readonly -f (tests/ci_test.sh:14) | security-reviewer | open |
 | S22-T3-sec-2 | S22-T3 | absent called with no file reads standard input and is true when that is empty; every call today passes a file or text (tests/ci_test.sh) | security-reviewer | open |
 | S22-T3-sec-3 | S22-T3 | the $R.y folder is made with mkdir -p beside the mktemp folder, so another local user could create it first; use a folder inside it (tests/ci_test.sh:10) | security-reviewer | open |
+| S30-T1-code-6 | S30-T1 | AC-72 says accepted without a name and date but the pattern records a role and date; change name to role at the next plan approval (docs/plan/plan.md:124, docs/plan/ux.md:248, docs/plan/architecture-shared-brain.md:49) | code-reviewer | open |
+| S30-T1-sec-5 | S30-T1 | the design's copy of the rules lacks the later additions; point it to the pattern's README instead (docs/plan/architecture-shared-brain.md:39) | security-reviewer | open |
+| S30-T2-sec-4 | S30-T2 | agents are not told to leave the copied rules page alone, so at access level 3 one could edit it; add a line under Suggesting (patterns/shared-brain/AGENT.md:30) | security-reviewer | open |

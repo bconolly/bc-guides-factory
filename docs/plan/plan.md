@@ -10,6 +10,8 @@ Third intent, confirmed by the owner on 22/12/2026: a guided setup menu for capa
 
 Fourth intent, approved by the owner on 22/12/2026: let an installed project plan, build and close one feature after another, so its plan files always describe the app as it is now (the rest of P1, then P2). Owner decisions: the item's marker also names its branch, so `claude/...` branches work; a feature closes before merge, in the same pull request; built before S17.
 
+Fifth intent: a shared brain for each customer that people and agents can trust, confirmed on 22/12/2026. On 23/12/2026 the owner changed it to a pattern that uses the customer's own software, with starter context templates. S30 is the only slice.
+
 ## UX and acceptance criteria
 
 No screens. Terminal mockups and the criteria are in `docs/plan/ux.md`. No designer agent was run; the mockups are text written by the main session.
@@ -114,6 +116,23 @@ From `docs/plan/second-feature-proposal.md`. AC-14's last sentence also changed,
 - AC-58: One real run of a second feature in a test project is recorded in `docs/evals.md`, with its cost.
 - AC-100: While `docs/plan/items/` exists, the gate refuses code edits when `docs`, `docs/plan`, `items` or the item folder is a symbolic link, and both Stop hooks block with a clear reason when the current `progress.md` is a link or not a regular file. With no `items/` folder nothing changes.
 
+### Shared brain (S30) acceptance criteria
+
+Mockups are in the shared brain section of `docs/plan/ux.md`.
+
+- AC-71: The pattern defines each fact's fields in one place: id, fact, project (or all), status, trust, owner role, source, checked and check-again dates, and who accepted it.
+- AC-72: Asked to check the brain, an agent lists facts that are out of date, disputed, missing a field, or accepted without a name and date. An assumption needs no source.
+- AC-73: An agent answers from accepted facts only and gives the source and checked date. Problem facts carry a warning.
+- AC-74: When nothing matches, the agent says it does not know and does not guess.
+- AC-75: Suggestions are marked as suggestions and are never used as answers.
+- AC-76: The agent instructions forbid accepting a fact, and the checklist helps the customer set access so the tool blocks it where it can.
+- AC-77: The pattern says plainly when acceptance is only a team rule, because the tool cannot stop or show an agent accepting.
+- AC-78: Each customer has a separate brain, and a project's instructions name exactly one.
+- AC-79: The rules ban secrets and personal data. An agent that finds a likely secret names the fact and does not repeat the secret.
+- AC-80: On Armature's own brain, a fresh agent session answers at least 8 of the owner's 10 questions with sources, and admits all 3 unknowns.
+- AC-81: It works in a cloud session that can reach the tool. A session that cannot reach it says so and does not guess.
+- AC-96: Six starter templates cover a start page, glossary, systems and data, ways of working, decisions and open questions. Each says what goes in it and has made-up examples.
+
 ## Architecture
 
 Summary of `docs/plan/architecture.md`. One transition table per machine in `docs/machines/`. A Python engine over the standard-library `sqlite3`, behind `scripts/fsm/fsm.sh`, commits state and a hash-chained history row in one transaction. A committed JSONL export rebuilds the database. `progress.md` and a compact state are generated views, so the existing hooks keep working in S1. A linter checks the tables. S1 changes no `.claude/` hook (P1 does, applied by the owner by hand because the gate protects `.claude/`); hooks move onto the engine in S2. Existing precedent: `capabilities/benchmark/hillclimb-state.sh` and `tests/hillclimb_state_test.sh`. Note: `progress-check.sh` says it deliberately checks no legal transitions, because Stop fires only at turn end; the engine checks each transition at the moment it is made.
@@ -126,6 +145,8 @@ S22: section "Checks that cannot be fooled (S22) architecture" of `docs/plan/arc
 
 P1 (rest) and P2: section "Second feature (P1 rest and P2) architecture" of `docs/plan/architecture.md`. One resolver, `item-dir.sh`, finds the plan folder for the gate, hooks and skills. A feature's design stays in its own folder until `close-feature` folds it into the shared files.
 
+S30: `docs/plan/architecture-shared-brain.md`. Documents only: the fields and rules, agent instructions, a checklist for setting up the customer's tool, and six starter templates. No code, service or keys.
+
 ## Security
 
 Summary of `docs/plan/security.md`. No sign-in. Roles: owner, developer agent, code and security reviewers, judge; the role is declared per call and the owner's typed yes stays the real guard. Six rows for the engine: five open (planned) and one accepted by you (engine availability, with a `rebuild` recovery). The rows turn mitigated when T2, T3, T4 and T5 tests pass. No new dependency. Four P1 rows (branch name path escape, marker reuse, unparsable branch, shared files) are open (planned) and settled with you on 20/12/2026; they turn mitigated when the P1-T1 and P1-T2 tests pass.
@@ -137,6 +158,8 @@ S21: no new trust boundary, secret, permission or dependency (section "Faster CI
 S22: no new trust boundary, secret, permission or dependency (section "Checks that cannot be fooled (S22)" of `docs/plan/security.md`).
 
 P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security" of `docs/plan/security.md`, all open (planned).
+
+S30: five rows in the shared brain section of `docs/plan/security.md`, all open (planned). The owner accepted the four residual risks on 23/12/2026, for Armature's own brain only.
 
 ## Cost
 
@@ -151,6 +174,8 @@ P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security
 
 - P1 (rest) and P2: unknown. About A$3.19 a task in one test project slice (`docs/evals.md`) would put eight agent-built tasks near A$26, as a rough guide only. No services or licences.
 
+- S30: no new paid service. Agent tokens: unknown. The customer's tool may have its own costs.
+
 ## CI and deployment
 
 CI: `.github/workflows/test.yml` runs `bash tests/run-all.sh`, so adding `fsm` to the list in `tests/run-all.sh` puts the new test in CI. The new test and edits to `tests/run-all.sh` may need a reasoned row in `docs/harness-changes.md`, and an entry in `tests/fixtures/gate-tests.txt` if it counts as a gate test; to confirm in T5. Deployment: not deployed.
@@ -162,6 +187,8 @@ S21: edits `.github/workflows/test.yml` and `.github/workflows/installer-windows
 S22: no workflow file changes. S22-T7 changes the installed `template/.github/scripts/check-hidden-unicode.sh`. Not deployed.
 
 P1 (rest) and P2: the new tests join `tests/run-all.sh`. No `.github/` change. Not deployed.
+
+S30: no new tests and no `.github/` change. The existing comment and hidden-character checks cover the new files. Not deployed.
 
 ## Slices and tasks
 
@@ -308,6 +335,16 @@ Order T1 to T8. A task that changes a gate test file adds its reasoned rows to `
 | S22-T7 | Hidden line breaks **[owner]** | S22 Checks that cannot be fooled | AC-93, AC-94, AC-95 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh`. Closes S8.5-T1-sec-2 | 80 | For generated text, a lone CR, U+0085, U+2028 or U+2029 is reported in a `.github/` file, and the same text with only LF or CRLF is not |
 | S22-T8 | Shard timings | S22 Checks that cannot be fooled | AC-94, AC-95 | `tests/run-all.sh` (the numbers in `weight()` only), `docs/harness-changes.md`. Closes S21-T2-code-2 | 20 | The existing generated shard partitions still run every suite exactly once |
 
+### Shared brain (S30) tasks
+
+Order T1, T2, T3. T3 needs the owner to choose the tool first.
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| S30-T1 | Pattern and agent instructions | S30 Shared brain pattern | AC-71, AC-72, AC-73, AC-74, AC-75, AC-76, AC-77, AC-78, AC-79, AC-81 | `patterns/shared-brain/{README.md,AGENT.md}`, a link in `README.md` | 220 | n/a: documents, no logic |
+| S30-T2 | Starter templates | S30 Shared brain pattern | AC-71, AC-96 | `patterns/shared-brain/templates/`, six pages | 260 | n/a: documents, no logic |
+| S30-T3 | Try it on Armature's own brain **[owner]** | S30 Shared brain pattern | AC-72, AC-76, AC-80, AC-81 | `docs/spikes/s30-shared-brain.md`. The owner picks the tool, fills in the templates and accepts the facts. A fresh cloud session answers 10 questions with answers in the brain and 3 without. Records scores and problems only, no facts, questions or account names | 60 | n/a: documents, no logic |
+
 ## Deferred acceptance criteria
 
 - AC-10: slice S2, planned after the owner accepts S1.
@@ -333,4 +370,4 @@ Order T1 to T8. A task that changes a gate test file adds its reasoned rows to `
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by message "Fix 188", 23/12/2026 (joins S30 with the plan on main). Earlier: by message "Approved", 23/12/2026 (adds S30, AC-71 to AC-81 and AC-96). Earlier: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
