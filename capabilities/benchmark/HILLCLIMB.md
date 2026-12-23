@@ -14,7 +14,7 @@ For BC, for a later run that BC approves separately. **Do not run any of this un
 
 ## 2. Make the task set
 
-1. List candidates: `bash capabilities/benchmark/mine-tasks.sh [--repo DIR] [--max N] [REV ...]`. It prints one line per candidate commit (base, head, changed test paths) and nothing else. It skips merge commits, the root commit, commits that touch a guard path, and commits with no added or modified test file. It examines at most `--max` commits (default 200). It does not judge whether a commit makes a good task: that is BC's call.
+1. List candidates: `bash capabilities/benchmark/mine-tasks.sh [--repo DIR] [--max N] [REV ...]`. It prints one line per candidate commit (base, head, changed test paths) and nothing else. It skips merge commits, the root commit, commits that touch a guard path, and commits with no added or modified test file. It examines at most `--max` commits (default 200). It does not justicar whether a commit makes a good task: that is BC's call.
 2. BC approves each task with a quote of their own words. Without a quote, the commit is not a task.
 3. Write the fixture as `capabilities/benchmark/replay/ET-<n>/` with the three files in `replay/README.md` (`task.env`, `plan.md`, `architecture.md`). Never put code, diffs or tests in it.
 4. Run `bash capabilities/benchmark/replay.sh --qualify --task ET-<n>`. It makes no model call. It must exit 0, meaning the check fails at BASE and passes at HEAD. A task that does not qualify is dropped, not edited to fit.
@@ -55,7 +55,7 @@ Stop when any one holds: 3 rounds in a row with no change larger than the spread
 
 A round must not change any of these. A round that touches one is void and its scores are discarded.
 
-- `code-reviewer`, `security-reviewer`, `judge` and `build-slice`.
+- `code-reviewer`, `security-reviewer`, `justicar` and `build-slice`.
 - Fixtures, `CHECK` lines and grading (`replay.sh`, `capabilities/_lib/`).
 - `capabilities/benchmark/replay/limits.env`.
 - Root `.claude/`.

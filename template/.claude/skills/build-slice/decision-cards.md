@@ -15,9 +15,9 @@ Answer:   plan / drop / discuss
 - Write Why, Benefit and If skipped from the recorded finding text. If the text does not support a benefit, write `unknown` there. Never invent a benefit.
 - A drop card names what covers the row (a commit, a check, an accepted row). A drop with no named cover is shown as `discuss`.
 - Flaky-test cards say plainly that the test will be deleted.
-- Fix-round cap card: Why = the failures by round, Rows = the fix task ids, Answer = one more round / accept (judge only) / stop. Offer accept only for a judge FAIL.
+- Fix-round cap card: Why = the failures by round, Rows = the fix task ids, Answer = one more round / accept (justicar only) / stop. Offer accept only for a justicar FAIL.
 
-Walking skeleton card, for the first slice of an app, after the judge passed or was accepted:
+Walking skeleton card, for the first slice of an app, after the justicar passed or was accepted:
 ```
 Walking skeleton: slice <first slice id>
 VERIFY evidence: <path or output of the "How to run it" flow>

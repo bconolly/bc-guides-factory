@@ -5,7 +5,7 @@ description: Design the user experience first. Mock up screens with the designer
 # UX first
 
 ## Purpose
-Design the experience before the architecture. The mockups become the acceptance criteria that the judge scores later.
+Design the experience before the architecture. The mockups become the acceptance criteria that the justicar scores later.
 
 ## Steps
 1. Read `docs/plan/intent.md`. Stop and say so if it is missing.
