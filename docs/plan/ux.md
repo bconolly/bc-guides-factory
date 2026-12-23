@@ -284,9 +284,9 @@ No screens. The new end of an install whose settings file was kept:
 
 No screens. Messages only.
 
-- AC-111: `doctor` warns after any capability install that did not finish, whatever exit code the installer or a tool it runs gives, and also when the version record could not be written.
-- AC-112: After an uninstall says it kept a file, no later install or uninstall replaces or removes that file without `--force`.
-- AC-113: `cap.sh` prints no control characters from a project's or a capability's files. It never suggests a command that holds an invalid name. `status` and `uninstall` finish when a link, folder or pipe stands where a file should be.
+- AC-111: `doctor` warns after any install run through `cap.sh` that did not finish, whatever exit code the installer or a tool it runs gives, and also when the version record could not be written.
+- AC-112: After an uninstall says it kept a file, no later install or uninstall replaces or removes that file without `--force`, while the project's record `.armature/active-security.sha256` is present. The README says to commit that file and what happens when it is lost.
+- AC-113: `cap.sh`'s own messages, and those of the `active-security` installer, hold no control characters from a project's or a capability's files. Output of other capability scripts is not covered. It never suggests a command that holds an invalid name. `status` and `uninstall` finish when a link, folder or pipe stands where a file should be.
 - AC-114: A crash inside `cargo fuzz list` is reported as a tool error with exit 2, not as a crashed target.
 - AC-115: Auto-update rejects a React draft that has no test. The React check fails when no test ran. A rejected draft leaves no verified stamp, and the log says which test failed.
 - AC-117: Each rule that two shipped checks share has one copy, or a test fails when the copies differ.
