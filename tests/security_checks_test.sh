@@ -6,6 +6,7 @@ ND="$ROOT/template/.github/scripts/check-new-deps.py"
 W="$ROOT/template/.github/workflows/ci.yml"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
+. "$ROOT/tests/_seed.sh" || exit 1
 R=$(mktemp -d); trap 'rm -rf "$R"' EXIT
 newrepo() { rm -rf "$R/$1"; mkdir -p "$R/$1"; cd "$R/$1" && git init -q && git config user.email t@example.com && git config user.name t && git config commit.gpgsign false; }
 rc() { "$@" >/dev/null 2>&1; echo $?; }
@@ -39,6 +40,82 @@ check "hidden unicode: a file named on the command line is scanned" [ "$(rc bash
 check "hidden unicode: an unknown option is a usage error" [ "$(rc bash "$HU" --bogus)" = 2 ]
 check "hidden unicode: a missing file is an error" [ "$(rc bash "$HU" nope.md)" = 2 ]
 check "hidden unicode: the factory repo itself is clean" bash -c "cd '$ROOT' && bash '$HU' >/dev/null"
+
+newrepo hb
+mkdir -p .github/workflows .github/scripts .claude/hooks sub/.github .cursor .GitHub x.github docs/plan src
+breaks=($'\r' $'\xc2\x85' $'\xe2\x80\xa8' $'\xe2\x80\xa9')
+break_names=('U+000D LONE CARRIAGE RETURN' 'U+0085 NEXT LINE' 'U+2028 LINE SEPARATOR' 'U+2029 PARAGRAPH SEPARATOR')
+reports() { local out code; out=$(bash "$HU" "${@:3}" 2>/dev/null); code=$?; [ "$code" = "$1" ] && [ "$out" = "$2" ]; }
+passes() { reports 0 '' "$@"; }
+for i in 0 1 2 3; do
+  for f in .github/workflows/a.yml .claude/hooks/a.sh; do
+    printf 'ok\nab %scd\n' "${breaks[i]}" > "$f"
+    check "hidden breaks: ${break_names[i]} in ${f%%/*} is reported with line and column" reports 1 "$f:2:4: ${break_names[i]}" "$f"
+  done
+done
+f=.github/scripts/b.sh
+printf 'a\nbc\r' > "$f"
+check "hidden breaks: a CR at the very end of a file is a lone CR" reports 1 "$f:2:3: ${break_names[0]}" "$f"
+printf 'a\r\r\nb\r\n' > "$f"
+check "hidden breaks: CR CR LF holds exactly one lone CR" reports 1 "$f:1:2: ${break_names[0]}" "$f"
+printf 'a\xc2\x85b\xe2\x80\xa8c\n' > "$f"
+check "hidden breaks: two on one line keep their own columns" reports 1 "$f:1:2: ${break_names[1]}"$'\n'"$f:1:4: ${break_names[2]}" "$f"
+printf '\xef\xbb\xbfa\r\nb\r\n' > "$f"
+check "hidden breaks: CRLF line endings pass, with a leading BOM" passes "$f"
+printf '\xef\xbb\xbfa\rb\n' > "$f"
+check "hidden breaks: the column is counted after a leading BOM" reports 1 "$f:1:2: ${break_names[0]}" "$f"
+printf 'caf\xe9 \x85 \xa8 \xe2\x80 end\n' > "$f"
+check "hidden breaks: raw bytes that are not UTF-8 invent no match" passes "$f"
+printf '\xc2\r \xff\xc2\x85 and some plain text\n' > "$f"
+check "hidden breaks: a broken byte before a CR or U+0085 does not hide it" reports 1 "$f:1:2: ${break_names[0]}"$'\n'"$f:1:5: ${break_names[1]}" "$f"
+
+pad='and then a long enough run of plain text that the file does not count as binary'
+for bad in $'\x80' $'\xc0' $'\xf5' $'\xff'; do
+  printf '%s\xe2\x80\xa8 %s\xe2\x80\xae %s\n' "$bad" "$bad" "$pad$pad" > "$f"
+  check "hidden breaks: the byte $(printf '%02X' "'$bad") does not swallow the character after it" reports 1 "$f:1:2: ${break_names[2]}"$'\n'"$f:1:5: U+202E RLO" "$f"
+done
+
+png() { printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR\r\xc2\x85\xe2\x80\xa8\0\0' > "$1"; }
+png .github/logo.png; png .claude/hooks/shot.png; cp .github/logo.png .github/blob
+check "hidden breaks: images and binary files under .github and .claude still pass" passes .github/logo.png .claude/hooks/shot.png .github/blob
+for f in .github/workflows/n.yml .claude/n.YAML; do
+  printf 'a\0\rb\n' > "$f"
+  check "hidden breaks: a NUL does not hide a lone CR in ${f##*/}" reports 1 "$f:1:3: ${break_names[0]}" "$f"
+done
+printf 'a\0\xff \xe2\x80\x8bb\r' > .github/blob
+check "hidden breaks: a binary file under .github is still scanned for the other characters" reports 1 '.github/blob:1:5: U+200B ZERO WIDTH SPACE' .github/blob
+
+others=(docs/plan/n.md CLAUDE.md AGENTS.md .mcp.json .cursor/r.mdc .GitHub/w.yml x.github/w.yml .github.yml src/w.yml '.github\w.rs')
+for f in "${others[@]}"; do printf 'a\rb\xc2\x85c\xe2\x80\xa8d\xe2\x80\xa9\n' > "$f"; done
+check "hidden breaks: nothing changes outside folders named .github or .claude" passes "${others[@]}"
+f=sub/.github/w.txt; printf 'a\r' > "$f"
+check "hidden breaks: a .github folder at any depth is covered" reports 1 "$f:1:2: ${break_names[0]}" "$f"
+rm -rf ./* .[!g]* .github sub
+mkdir -p .github && printf 'a\r' > '.github/a b.sh' && printf 'a\r' > $'.github/c\nd.sh' && git add -A
+check "hidden breaks: tracked names with spaces and newlines are scanned" reports 1 ".github/a b.sh:1:2: ${break_names[0]}"$'\n'".github/c"$'\n'"d.sh:1:2: ${break_names[0]}"
+
+seed_rng $((RANDOM + 1))
+mkdir -p .github/p .claude/p
+tokens=(a b ' ' : - $'\t' $'\xc3\xa9' $'\xf0\x9f\x98\x80' $'\xc2\x84' $'\xe2\x80\xa7' $'\n' $'\r\n' $'\n' $'\r\n')
+dirs=(.github/p .claude/p); exts=(yml yaml sh md json)
+bad_bytes=('' '' $'\x80' $'\xe2' $'\xff')
+tail_pad=$(printf '%s' "$pad$pad$pad$pad")
+clean=(); dirty=(); want=()
+for c in {1..200}; do
+  n=$((RANDOM % 30)); at=$((RANDOM % (n + 1))); b=$((RANDOM % 4))
+  text=(); for ((i = 0; i < n; i++)); do pick "${tokens[@]}"; text+=("$PICK"); done
+  head=("${text[@]:0:at}"); tail=("${text[@]:at}")
+  pick "${bad_bytes[@]}"; [ -z "$PICK" ] || head+=("$PICK")
+  line=1; col=1
+  for t in "${head[@]}"; do case $t in *$'\n') line=$((line + 1)); col=1 ;; *) col=$((col + 1)) ;; esac; done
+  pick "${dirs[@]}"; d=$PICK; pick "${exts[@]}"; e=$PICK
+  printf '%s' "${head[@]}" "${tail[@]}" "$tail_pad" > "$d/$c-ok.$e"; clean+=("$d/$c-ok.$e")
+  printf '%s' "${head[@]}" "${breaks[b]}" "${tail[@]}" "$tail_pad" > "$d/$c-bad.$e"; dirty+=("$d/$c-bad.$e")
+  [ "$b" = 0 ] && [ "${text[at]:-}" = $'\n' ] || want+=("$d/$c-bad.$e:$line:$col: ${break_names[b]}")
+done
+check "hidden breaks property: the generator made both reported and CRLF-forming cases" test "${#want[@]}" -gt 150
+check "hidden breaks property: the same text with only LF or CRLF passes" passes "${clean[@]}"
+check "hidden breaks property: one inserted break is reported at its line and column" bash -c '[ "$(bash "$1" "${@:3}" 2>/dev/null | LC_ALL=C sort)" = "$(LC_ALL=C sort <<<"$2")" ]' _ "$HU" "$(printf '%s\n' "${want[@]}")" "${dirty[@]}"
 
 newrepo nd
 printf '[package]\nname = "x"\nversion = "0.1.0"\n[dependencies]\nserde = "1"\n' > Cargo.toml
