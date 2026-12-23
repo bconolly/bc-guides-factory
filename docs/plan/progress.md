@@ -144,4 +144,4 @@
 | S30-fix1 | done | 2 | base: 732139ffc301d19df981fd0eba6021f37b5706f0, head: 4d9a4d2eb69fd1966e45a6684cd59e47216eb2da, code: PASS, sec: PASS, deferred: 2, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@2f, sec-2@2f, sec-3@2d |
 | slice S30 | accepted | 23/12/2026 | msg: "Yes" |
 | S40-T1 | done | 3 | base: c735bff8cb3932f861a18116e9044caae8e8398a, head: c463cd055ede1cc55ab2cd29da258fec31ff57fa, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2w, code-3@2f, code-4@2f, code-5@2f, sec-1@2f, sec-2@2f, sec-3@2f, sec-4@3f, sec-5@3f, sec-6@3f, sec-7@3d, sec-8@3d, sec-9@3d, msg: "Add 'not checked' (Recommended)" |
-| S40-T2 | reviewing | 1 | base: acbb7db4013964e80d835bdf2ecd4f1e90fc12b0 |
+| S40-T2 | building | 1 | base: acbb7db4013964e80d835bdf2ecd4f1e90fc12b0, head: 6a92ab7163a8fc040fa7d37271cb1cf43f8c9adb, code: CHANGES, sec: CHANGES |
