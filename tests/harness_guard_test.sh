@@ -67,22 +67,29 @@ check_lines() { P="check \"$1\"" awk '{ s = $0; sub(/^[ \t]+/, "", s); if (index
 
 sole_line() { local l; l=$(cat); [ -n "$l" ] && [ "$(printf '%s\n' "$l" | wc -l)" -eq 1 ] && printf '%s\n' "$l"; }
 
-first_yield() {
-  local root=$1 path=$2 pick=$3 c v; shift 3
-  for c in $(git -C "$root" log --reverse --format=%H "$pick" -- "$path" 2>/dev/null); do
-    v=$(git -C "$root" show "$c:$path" 2>/dev/null | "$@") && [ -n "$v" ] && { printf '%s\n' "$v"; return 0; }
+first_version_line() {
+  local c l
+  for c in $(git -C "$GATE_ROOT" log --reverse --format=%H -S"check \"$2\"" -- "tests/$1" 2>/dev/null); do
+    l=$(git -C "$GATE_ROOT" show "$c:tests/$1" 2>/dev/null | check_lines "$2" | sole_line) && { printf '%s\n' "$l"; return 0; }
   done
   return 1
 }
 
-sole_check_line() { check_lines "$1" | sole_line; }
+cutoff_of() { sed -n 's/^CUTOFF=\([0-9a-f]\{40\}\)$/\1/p'; }
 
-first_version_line() { first_yield "$GATE_ROOT" "tests/$1" -S"check \"$2\"" sole_check_line "$2"; }
-
-cutoff_of() { sed -n 's/^CUTOFF=\([0-9a-f]\{40\}\)$/\1/p' | head -1; }
+cutoff_values() {
+  local revs blobs b text all=''
+  revs=$(git -C "$1" rev-list HEAD) || return 1
+  blobs=$(printf '%s\n' "$revs" | sed "s|\$|:$2|" | git -C "$1" cat-file --batch-check='%(objecttype) %(objectname)') || return 1
+  for b in $(printf '%s\n' "$blobs" | awk '$1 == "blob" { print $2 }' | sort -u); do
+    text=$(git -C "$1" cat-file blob "$b") || return 1
+    all+=$(printf '%s\n' "$text" | cutoff_of)$'\n'
+  done
+  printf '%s' "$all" | sed '/^$/d' | sort -u
+}
 
 cutoff_pinned() {
-  local first; first=$(first_yield "$1" "$2" -G'^CUTOFF=' cutoff_of) && [ "$first" = "$3" ]
+  local v; v=$(cutoff_values "$1" "$2") && [ -n "$v" ] && [ "$v" = "$3" ]
 }
 
 baseline_line() {
@@ -120,9 +127,9 @@ paths_unrecorded() {
 progress_bases() { sed -n 's/^| *\([^ |]*\) *|.*base: \([0-9a-f]\{40\}\)\(, head: \([0-9a-f]\{7,40\}\)\)\{0,1\}.*/\1\t\2\t\4/p' "$1" 2>/dev/null; }
 
 head_rank() {
-  [ -n "$3" ] && git -C "$1" merge-base --is-ancestor "$3" HEAD 2>/dev/null || return 1
+  [ -n "$3" ] || return 1
   [ "$2" != HEAD ] && git -C "$1" merge-base --is-ancestor "$2" "$3" 2>/dev/null && return 2
-  return 0
+  git -C "$1" merge-base --is-ancestor "$3" HEAD 2>/dev/null || return 1
 }
 
 task_of() {
@@ -235,7 +242,7 @@ lib_check_ok() {
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 BASE=$(first_baseline "$ROOT" docs/harness-changes.md)
 check "the Baseline line is the one first committed" baseline_pinned "$ROOT" docs/harness-changes.md
-check "the cutoff is the one first committed" cutoff_pinned "$ROOT" tests/harness_guard_test.sh "$CUTOFF"
+check "the cutoff is the only one ever committed" cutoff_pinned "$ROOT" tests/harness_guard_test.sh "$CUTOFF"
 check "the Baseline commit is present in this clone" baseline_present "$ROOT" "${BASE:-HEAD}"
 check "harness-changes.md has a Baseline line naming a commit" sh -c "[ -n '$BASE' ] && git -C '$ROOT' cat-file -e '$BASE^{commit}'"
 check "the Baseline is an ancestor of HEAD" git -C "$ROOT" merge-base --is-ancestor "${BASE:-HEAD}" HEAD
@@ -718,6 +725,7 @@ rows_on() {
 owner_of() { rows_on "$2" "${@:4}" > "$1/docs/plan/progress.md"; task_of "$1" "$3"; }
 I="$TMP/ti"; newrepo "$I"; mkdir -p "$I/docs/plan"; git -C "$I" commit -qm base --allow-empty; I0=$(git -C "$I" rev-parse HEAD)
 git -C "$I" commit -qm one --allow-empty; I1=$(git -C "$I" rev-parse HEAD)
+git -C "$I" commit -qm two --allow-empty; I2=$(git -C "$I" rev-parse HEAD); git -C "$I" reset -q --hard "$I1"
 check "task_of prefers a head that holds the commit to no head, listed first" test "$(owner_of "$I" "$I0" "$I1" "$I1" '')" = R1
 check "task_of prefers a head that holds the commit to no head, listed second" test "$(owner_of "$I" "$I0" "$I1" '' "$I1")" = R2
 check "task_of prefers a head that holds the commit to one that excludes it, listed first" test "$(owner_of "$I" "$I0" "$I1" "$I1" "$I0")" = R1
@@ -728,6 +736,18 @@ check "task_of keeps the first row when both heads hold the commit" test "$(owne
 check "task_of gives no owner when every head on the newest base excludes the commit" test -z "$(owner_of "$I" "$I0" "$I1" "$I0" "$I0")"
 check "task_of gives an uncommitted edit to no task when every row on the newest base has finished" test -z "$(owner_of "$I" "$I0" HEAD "$I1" "$I0")"
 check "task_of gives an uncommitted edit to the row still building, not to one that finished at HEAD" test "$(owner_of "$I" "$I0" HEAD "$I1" '')" = R2
+
+check "task_of ignores a row on an older base, even one listed later whose head holds the commit" test "$({ rows_on "$I1" ''; printf '| OLD | done | 1 | base: %s, head: %s |\n' "$I0" "$I2"; } > "$I/docs/plan/progress.md"; task_of "$I" "$I2")" = R1
+
+H="$TMP/oh"; newrepo "$H"; mkdir -p "$H/docs/plan"; printf 'check "x" true\n' > "$H/tests/a_test.sh"; git -C "$H" add -A; git -C "$H" commit -qm base; H0=$(git -C "$H" rev-parse HEAD)
+printf 'check "x" true\n# one\n' > "$H/tests/a_test.sh"; git -C "$H" commit -qam "the finished task's commit"; HC=$(git -C "$H" rev-parse HEAD)
+HH=$(git -C "$H" commit-tree "$HC^{tree}" -p "$HC" -m "its head, on another branch"); git -C "$H" commit -qm later --allow-empty
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TB | tests/a_test.sh | changed | reason | AC-88 |\n' > "$TMP/hc.md"
+TA_ROW="| TA | done | 1 | base: $H0, head: $HH |" TB_ROW="| TB | building | 0 | base: $H0 |"
+printf '%s\n' "$TA_ROW" "$TB_ROW" > "$H/docs/plan/progress.md"
+check "tasks_unrecorded gives a commit to the task whose head holds it from outside this history, listed first" test "$(tasks_unrecorded "$H" "$H0" "$H0" "$TMP/hc.md" "$TMP/gx.txt")" = "$(printf 'TA\ta_test.sh')"
+printf '%s\n' "$TB_ROW" "$TA_ROW" > "$H/docs/plan/progress.md"
+check "tasks_unrecorded gives a commit to the task whose head holds it from outside this history, listed second" test "$(tasks_unrecorded "$H" "$H0" "$H0" "$TMP/hc.md" "$TMP/gx.txt")" = "$(printf 'TA\ta_test.sh')"
 
 K="$TMP/cp"; newrepo "$K"; mkdir -p "$K/docs/plan" "$K/${PATTERNS%/*}"; echo ': 0' > "$K/$PATTERNS"
 git -C "$K" add -A; git -C "$K" commit -qm base; K0=$(git -C "$K" rev-parse HEAD)
@@ -741,31 +761,68 @@ check "tasks_unrecorded accepts check-patterns.sh changes up to the cutoff with 
 echo ': 3' > "$K/$PATTERNS"; printf '| TC | building | 0 | base: %s |\n' "$K2" >> "$K/docs/plan/progress.md"
 check "tasks_unrecorded counts an uncommitted edit to check-patterns.sh for the newest task" test "$(tasks_unrecorded "$K" "$K0" "$K2" "$TMP/cpc.md" "$TMP/gx.txt")" = "$(printf 'TC\t%s' "$PATTERNS")"
 
+J="$TMP/cpm"; newrepo "$J"; mkdir -p "$J/docs/plan" "$J/${PATTERNS%/*}"; echo ': 0' > "$J/$PATTERNS"
+git -C "$J" add -A; git -C "$J" commit -qm base; J0=$(git -C "$J" rev-parse HEAD); JMAIN=$(git -C "$J" branch --show-current)
+git -C "$J" checkout -qb side; echo ': 1' > "$J/$PATTERNS"; git -C "$J" commit -qam "an old edit of the patterns"; JOLD=$(git -C "$J" rev-parse HEAD)
+echo ': 0' > "$J/$PATTERNS"; git -C "$J" commit -qam "put back, the cutoff"; J1=$(git -C "$J" rev-parse HEAD)
+git -C "$J" checkout -q "$JMAIN"; git -C "$J" commit -qm main --allow-empty; J2=$(git -C "$J" rev-parse HEAD)
+git -C "$J" merge -q --no-ff -s ours "$JOLD" -m "drop the old edit"; git -C "$J" merge -q --no-ff -s ours side -m "join the cutoff"
+printf '| TM | building | 0 | base: %s |\n' "$J2" > "$J/docs/plan/progress.md"
+check "tasks_unrecorded reports a merge after the cutoff that drops one side's check-patterns.sh change" test "$(tasks_unrecorded "$J" "$J0" "$J1" "$TMP/cpc.md" "$TMP/gx.txt")" = "$(printf 'TM\t%s' "$PATTERNS")"
+
 C="$TMP/cu"; newrepo "$C"; printf 'x=1\n' > "$C/g.sh"; git -C "$C" add -A; git -C "$C" commit -qm "no cutoff yet"
 A40=$(printf 'a%.0s' $(seq 40)); B40=$(printf 'b%.0s' $(seq 40))
-check "cutoff_pinned fails while no cutoff is committed" bash -c "$(declare -f cutoff_pinned cutoff_of first_yield); ! cutoff_pinned '$C' g.sh '$A40'"
-printf 'CUTOFF=%s\n' "$A40" > "$C/g.sh"; git -C "$C" commit -qam "add the cutoff"
-check "cutoff_pinned accepts the first committed cutoff" cutoff_pinned "$C" g.sh "$A40"
-printf 'CUTOFF=%s\n' "$B40" > "$C/g.sh"; git -C "$C" commit -qam "move it"
-check "cutoff_pinned fails for a moved cutoff, committed or not" bash -c "$(declare -f cutoff_pinned cutoff_of first_yield); ! cutoff_pinned '$C' g.sh '$B40'"
+refuses() { ! cutoff_pinned "$@"; }
+pin() { printf 'CUTOFF=%s\n' "$2" > "$1/g.sh"; git -C "$1" commit -qam "pin $2"; }
+check "cutoff_pinned fails while no cutoff is committed" refuses "$C" g.sh "$A40"
+check "cutoff_pinned fails on an empty result, even against an empty cutoff" refuses "$C" g.sh ''
+pin "$C" "$A40"
+check "cutoff_pinned accepts the only committed cutoff" cutoff_pinned "$C" g.sh "$A40"
+printf 'CUTOFF=%s\n  CUTOFF=%s\n# CUTOFF=%s\nCUTOFF=%s; x\n' "$A40" "$B40" "$B40" "$B40" > "$C/g.sh"; git -C "$C" commit -qam "text that only mentions a cutoff"
+check "cutoff_pinned reads only a whole line that assigns the cutoff" cutoff_pinned "$C" g.sh "$A40"
+pin "$C" "$B40"
+check "cutoff_pinned fails for a moved cutoff" refuses "$C" g.sh "$B40"
+pin "$C" "$A40"
+check "cutoff_pinned fails once a second value was ever committed, even after it is moved back" refuses "$C" g.sh "$A40"
+
+two_sides() {
+  local r=$1; newrepo "$r"; printf 'x=1\n' > "$r/g.sh"; git -C "$r" add -A; git -C "$r" commit -qm base
+  git -C "$r" branch side; pin "$r" "$A40"; git -C "$r" checkout -q side; GIT_COMMITTER_DATE="$2" pin "$r" "$B40"
+  git -C "$r" checkout -q -; git -C "$r" merge -q --no-ff --no-commit -s ours side >/dev/null 2>&1
+}
+MS="$TMP/cum"; two_sides "$MS" "2030-01-01T00:00:00Z"; git -C "$MS" checkout -q side -- g.sh; git -C "$MS" commit -qm "keep the side copy"
+check "cutoff_pinned fails when a merge keeps a side branch's copy and hides the first cutoff" refuses "$MS" g.sh "$B40"
+BD="$TMP/cub"; two_sides "$BD" "2001-01-01T00:00:00Z"; printf 'CUTOFF=%s\ny=1\n' "$B40" > "$BD/g.sh"; git -C "$BD" commit -qam "a third copy"
+check "cutoff_pinned fails for a side commit with an old committer date" refuses "$BD" g.sh "$B40"
+git_failing() {
+  local word=$1; shift
+  git() { local rc=0; command git "$@" || rc=$?; [[ " $* " != *" $word "* ]] && return "$rc"; return 1; }
+  "$@"
+}
+G1="$TMP/cug"; newrepo "$G1"; printf 'x=1\n' > "$G1/g.sh"; git -C "$G1" add -A; git -C "$G1" commit -qm base; pin "$G1" "$A40"
+for word in rev-list --batch-check=%\(objecttype\)\ %\(objectname\) blob; do
+  check "cutoff_pinned fails when git ${word%%=*} fails, even with output" test "$(git_failing "$word" cutoff_pinned "$G1" g.sh "$A40" && echo passed)" = ''
+done
 
 prop_owner() {
-  local P="$TMP/po-rank" i j n q kind best bestr r hs=() want got b c1 c2 side seen=()
+  local P="$TMP/po-rank" i j n q kind best bestr r hs=() want got b c1 c2 side away seen=()
   newrepo "$P"; mkdir -p "$P/docs/plan"
   git -C "$P" commit -qm base --allow-empty; b=$(git -C "$P" rev-parse HEAD)
   git -C "$P" commit -qm one --allow-empty; c1=$(git -C "$P" rev-parse HEAD)
   git -C "$P" commit -qm two --allow-empty; c2=$(git -C "$P" rev-parse HEAD)
   side=$(git -C "$P" commit-tree "$c2^{tree}" -p "$c2" -m side)
+  away=$(git -C "$P" commit-tree "$b^{tree}" -p "$b" -m away)
   RANDOM=$SEED
   for i in $(seq 1 60); do
     q=$c1; [ $((RANDOM % 2)) -eq 0 ] || q=HEAD
     n=$((RANDOM % 4 + 1)); hs=(); best=''; bestr=0
     for ((j = 1; j <= n; j++)); do
       r=1
-      case $((RANDOM % 7)) in
+      case $((RANDOM % 8)) in
         0) kind='' ;;
         1) kind=$(printf %s "$c1" | cut -c1-4) ;;
-        2) kind=$side ;;
+        2) kind=$side; [ "$q" = HEAD ] || r=2 ;;
+        7) kind=$away ;;
         3) kind=$b; r=0 ;;
         4) kind=$c1; r=2 ;;
         5) kind=$c2; r=2 ;;
