@@ -238,6 +238,46 @@ def not_checked_is_closed():
         assert refused(json.dumps(dict(good, findings=[dict(kept, **change)]))), change
 
 
+def not_checked_in_full():
+    where = [{"path": "docs/evals.md", "line": 4}]
+    miss = report.finding("miss-without-eval", "a", "medium", where, report.RULES["miss-without-eval"][2])
+    again = [report.finding("repeated-miss", n, "medium", where, t % 4) for n, t in (("b", report.SEEN), ("c", report.SHARED_GATE))]
+    for one in (miss, *again):
+        good = report.compare(None, run([one], unread=["decisions"]))
+        if one is miss:
+            kept = good["findings"][0]
+            assert (kept["status"], kept["subject"], kept["evidence"], kept["unreported"]) == ("not checked", "a", where, True)
+        assert not refused(json.dumps(good)), one
+    for change in ({"detail": "free text"}, {"detail": report.SEEN % 4}, {"subject": "z"}, {"evidence": []}, {"unreported": 1},
+                   {"status": "new"}, {"status": "still open"}, {"status": None}):
+        good = report.compare(None, run([miss], unread=["decisions"]))
+        assert refused(json.dumps(dict(good, findings=[dict(good["findings"][0], **change)]))), change
+
+
+def reporting_over_unread_decisions():
+    pool = [report.finding("miss-without-eval", str(n), "medium", [{"path": "docs/evals.md", "line": n + 1}],
+                           report.RULES["miss-without-eval"][2]) for n in range(6)]
+    seen = set()
+    for seed in range(300):
+        r = rng(seed)
+        last, listed, reported = None, set(), set()
+        for _ in range(8):
+            found, bad = r.sample(pool, r.randint(0, 4)), r.random() < 0.5
+            last = report.load_report(json.dumps(report.compare(last, run(found, unread=["decisions"] if bad else []))))
+            ids = {f["id"] for f in found}
+            marks = {f["id"]: f["status"] for f in last["findings"]}
+            gone = {g["id"] for g in last["gone"]}
+            if bad:
+                listed |= ids
+                assert gone == set() and marks == dict.fromkeys(listed, "not checked"), seed
+            else:
+                assert gone == reported - ids, seed
+                assert marks == {i: "still open" if i in reported else "new" for i in ids}, seed
+                listed, reported = set(ids), ids
+            seen |= set(marks.values())
+    assert seen == {"new", "still open", "not checked"}
+
+
 def outcomes_are_checked():
     good = run([])
     row = dict({k: 1 for k in report.COUNTS}, slice="S1", evidence=[{"path": "docs/plan/progress.md", "line": 5}])
@@ -361,6 +401,8 @@ check "rules and sources are closed sets" prop known_names_only
 check "property: merged is never above reported" prop merged_is_never_above_reported
 check "the report refuses counts that cannot be right" prop counts_are_checked
 check "a not checked finding holds closed values only" prop not_checked_is_closed
+check "a finding read while decisions cannot be keeps its own text, and no other" prop not_checked_in_full
+check "property: unread decisions never make a finding gone or hide that it is new" prop reporting_over_unread_decisions
 check "property: report.md names each path once and joins the lines it cites" prop cited_lines_are_joined
 check "text with hidden characters is refused" prop hidden_text_is_refused
 check "a run id holds ASCII digits only" prop digits_are_ascii
@@ -869,7 +911,7 @@ check "  ...which was recorded" grep -q '^GIT_NO_LAZY_FETCH=1$' "$W/gitenv"
 check "  ...without other variables" bash -c "! grep -q c4n-token '$W/gitenv'"
 
 cat > "$W/decs.py" <<'PY'
-import contextlib, io, json, sys, tempfile
+import contextlib, datetime, io, json, sys, tempfile
 from pathlib import Path
 
 import decisions, records, report, sre
@@ -877,6 +919,7 @@ from props import rng
 from recs import MARK, NOISE, noise, table, write
 
 WORDS = ["accepted", "declined", "no-eval", "merged"]
+NOW, BROKEN = datetime.datetime(2026, 12, 24, 14, 5, tzinfo=datetime.timezone.utc), []
 IDS = [report.finding_id("miss-without-eval", n) for n in "abc"] + ["SRE-slo-missed-00000000"]
 PIECES = ["\t", "\n", "\r\n", " ", "24/12/2026", "31/02/2026", "2026-12-24", "\u0662", "SRE-", "-1f0c9a2e", *IDS, *WORDS, *NOISE]
 
@@ -972,6 +1015,37 @@ def no_words_reach_a_report():
     assert {None, 0, 1} <= merged, merged
 
 
+def bad_decisions_runs():
+    closed, open_, late = (["%d/12/2026" % day, "T%d" % day, "a", "b", "gate %d" % day, "1"] for day in (14, 15, 16))
+    with tempfile.TemporaryDirectory() as made:
+        project = Path(made) / "p"
+
+        def go(name, rows, ruled, previous=None):
+            write(project, {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, rows),
+                            decisions.NAME: "".join(line(i, "20/12/2026", "no-eval", "", "yes") + "\n" for i in ruled) or "\n"})
+            if ruled is BROKEN:
+                write(project, {decisions.NAME: "c4n\n"})
+            out = Path(made) / name
+            last = [] if previous is None else ["--previous", str(Path(made) / previous / "report.json")]
+            with contextlib.redirect_stdout(io.StringIO()):
+                sre.main(["report", "--project", str(project), "--out", str(out), *last], now=NOW)
+            return (out / "report.md").read_text()
+
+        def counts(text, want):
+            assert want in text, (want, text.split("## Findings")[0])
+
+        write(project, {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, [closed, open_])})
+        ruled = [records.reviewer_misses(project)[0]["id"]]
+        counts(go("1", [closed, open_], ruled), "New 1, still open 0, not checked 0, gone 0.")
+        for name, previous in (("2", "1"), ("3", "2")):
+            text = go(name, [closed, open_, late], BROKEN, previous)
+            counts(text, "New 0, still open 0, not checked 3, gone 0.")
+            assert all("| docs/evals.md:%d |" % n in text for n in (4, 5, 6)) and "not read in this run" not in text, text
+        counts(go("4", [closed, open_, late], ruled, "3"), "New 1, still open 1, not checked 0, gone 0.")
+        go("5", [closed, open_, late], BROKEN)
+        counts(go("6", [closed], ruled, "5"), "New 0, still open 0, not checked 0, gone 0.")
+
+
 def decide(folder, *rows):
     text = "".join(line(report.finding_id("miss-without-eval", key), date, word, "c4n-ref", "c4n words") + "\n"
                    for key, date, word in rows)
@@ -982,6 +1056,7 @@ check "property: row order does not matter, except that the latest decision wins
 check "property: any text as the decisions file is read or refused" decprop "any_text()"
 check "a bad row is refused with a fixed reason" decprop "refused_rows()"
 check "property: no owner's words or reference reach a report" decprop "no_words_reach_a_report()"
+check "good, unreadable, unreadable and good decisions keep every mark right" decprop "bad_decisions_runs()"
 
 copy dec; D="${W:?}/dec"; DEC="${D:?}/docs/sre/decisions.tsv"
 first="15/12/2026 T9 T10"; second="16/12/2026 T1"

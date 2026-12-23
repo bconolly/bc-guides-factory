@@ -203,15 +203,14 @@ def _repeated(misses):
         if not re.fullmatch(r"[0-9]{1,4}", cells[-1]):
             raise Bad("times seen is not a number")
         if int(cells[-1]) >= 2:
-            found.append(_finding("repeated-miss", key, "medium", EVALS, [n],
-                                  "A reviewer miss was seen %d times" % int(cells[-1])))
+            found.append(_finding("repeated-miss", key, "medium", EVALS, [n], report.SEEN % int(cells[-1])))
         gate = " ".join(cells[-2].casefold().split())
         if gate:
             gates.setdefault(gate, []).append((n, key))
     for group in gates.values():
         if len(group) > 1:
             found.append(_finding("repeated-miss", "gate of " + group[0][1], "medium", EVALS,
-                                  [n for n, _ in group], "%d reviewer misses name the same gate" % len(group)))
+                                  [n for n, _ in group], report.SHARED_GATE % len(group)))
     return found
 
 

@@ -22,6 +22,8 @@ COUNTS = ("tasks", "fixed", "deferred", "accepted", "withdrawn", "late", "unclos
 _OUTCOME_LINE = ("  - Slice %(slice)s: fixed %(fixed)d, deferred %(deferred)d, accepted %(accepted)d, withdrawn "
                  "%(withdrawn)d; done tasks at review turn 3 or 4: %(late)d of %(tasks)d; without a closed cell: "
                  "%(unclosed)d (%(where)s)")
+SEEN = "A reviewer miss was seen %d times"
+SHARED_GATE = "%d reviewer misses name the same gate"
 _DECIDE = "Add an eval task or record a decision"
 RULES = {
     "miss-without-eval": ("reviewer misses", _DECIDE, "A reviewer miss has no eval task or recorded decision"),
@@ -33,6 +35,8 @@ MEASURES = (("Monitoring coverage", ("monitoring coverage",)),
             ("Harness", ("evals", "reviewer misses", OUTCOMES, "rag")),
             ("Change verdicts", ("change verdicts",)))
 SOURCE_NAMES = tuple(source for _, sources in MEASURES for source in sources)
+_SENTENCES = {rule: tuple(re.escape(text).replace("%d", "[0-9]+") for text in texts) for rule, texts in
+              {CLOSABLE: (RULES[CLOSABLE][2],), "repeated-miss": (SEEN, SHARED_GATE)}.items()}
 _HIDDEN = re.compile("[\u034f\u2800\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
 
 
@@ -47,13 +51,18 @@ def finding_id(rule, subject):
 def finding(rule, subject, severity, evidence, detail):
     """`detail` is the rule's fixed sentence with ids and numbers filled in, never text copied from a record."""
     return {"id": finding_id(rule, subject), "rule": rule, "subject": subject, "severity": severity,
-            "evidence": evidence, "detail": detail, "status": None}
+            "evidence": evidence, "detail": detail, "status": None, "unreported": False}
 
 
 def _carried(f):
     """A finding whose source was not read. It holds closed values only, as an earlier report may have been altered."""
     return {"id": f["id"], "rule": f["rule"], "subject": "", "severity": f["severity"], "evidence": [],
-            "detail": RULES[f["rule"]][2], "status": "not checked"}
+            "detail": RULES[f["rule"]][2], "status": "not checked", "unreported": f["unreported"]}
+
+
+def _kept_in_full(f):
+    """A finding this run read but could not judge: it cites its lines and says only this version's own sentences."""
+    return bool(f["evidence"]) and any(re.fullmatch(s, f["detail"]) for s in _SENTENCES.get(f["rule"], ()))
 
 
 def _require(ok):
@@ -118,7 +127,8 @@ def _counts(value):
 _EVIDENCE = _record(path=_text, line=lambda v: _require(type(v) is int and v >= 1))
 _ID = _matches(r"SRE-(?:%s)-[0-9a-f]{8}" % "|".join(RULES))
 _FINDING = _record(id=_ID, rule=_one_of(*RULES), subject=_text, severity=_one_of(*SEVERITIES),
-                   evidence=_list_of(_EVIDENCE), detail=_text, status=_one_of(None, "new", "still open", "not checked"))
+                   evidence=_list_of(_EVIDENCE), detail=_text, status=_one_of(None, "new", "still open", "not checked"),
+                   unreported=lambda v: _require(type(v) is bool))
 _OUTCOME = _record(slice=_slice, evidence=_list_of(_EVIDENCE), **{name: _count for name in COUNTS})
 _REPORT = _record(
     schema=_one_of(SCHEMA), run=_run_id, head=_matches(r"unknown|[0-9a-f]{40}|[0-9a-f]{64}"),
@@ -138,10 +148,12 @@ def load_report(text):
     for names in ([f["id"] for f in report["findings"]], [o["slice"] for o in report["outcomes"]]):
         _require(len(names) == len(set(names)))
     for f in report["findings"]:
-        if f["status"] == "not checked":
-            _require(f == _carried(f) and f["id"].rpartition("-")[0] == "SRE-" + f["rule"])
+        unchecked = f["status"] == "not checked"
+        _require(unchecked or not f["unreported"])
+        if unchecked and f == _carried(f):
+            _require(f["id"].rpartition("-")[0] == "SRE-" + f["rule"])
         else:
-            _require(f["id"] == finding_id(f["rule"], f["subject"]))
+            _require(f["id"] == finding_id(f["rule"], f["subject"]) and (not unchecked or _kept_in_full(f)))
     return report
 
 
@@ -159,13 +171,6 @@ def _state(report, source):
 
 def _unread(report, source):
     return any(u["source"] == source for u in report["unread"])
-
-
-def _checked(report, rule):
-    """A miss the decisions file may have closed is not checked while that file cannot be read."""
-    if rule == CLOSABLE and _unread(report, DECISIONS):
-        return False
-    return _state(report, RULES[rule][0]) == "read"
 
 
 def closes(latest, f):
@@ -186,7 +191,8 @@ def compare(old, new):
     """Returns `new` with each finding marked against `old`, which may be None.
 
     A finding whose source this run did not read is kept without its evidence, as those lines may have moved,
-    and without the earlier report's text. No more is taken from the earlier report than a report can hold.
+    and without the earlier report's text. A miss the decisions file may have closed is not judged while that
+    file cannot be read. No more is taken from the earlier report than a report can hold.
     """
     now = {f["id"]: f for f in new["findings"]}
     before = {f["id"]: f for f in old["findings"]} if old else {}
@@ -194,11 +200,14 @@ def compare(old, new):
         del before[i]
     findings, gone = [], []
     for i, f in {**before, **now}.items():
-        if not _checked(new, f["rule"]):
-            findings.append(_carried(f))
+        read = _state(new, RULES[f["rule"]][0]) == "read"
+        unreported = before[i]["unreported"] if i in before else read
+        if not read or f["rule"] == CLOSABLE and _unread(new, DECISIONS):
+            kept = dict(f, status="not checked") if read and i in now and _kept_in_full(f) else _carried(f)
+            findings.append(dict(kept, unreported=unreported))
         elif i in now:
-            findings.append(dict(f, status="still open" if i in before else "new"))
-        else:
+            findings.append(dict(f, status="new" if unreported else "still open"))
+        elif not unreported:
             gone.append({"id": i, "severity": f["severity"]})
     return dict(new, compared_with=old["run"] if old else None,
                 findings=sorted(findings, key=_order), gone=sorted(gone, key=_order))
@@ -243,7 +252,7 @@ def _findings(report):
         return ["No findings."]
     rows = [_row("Id", "Severity", "Status", "What", "Evidence", "Next step"), "|---|---|---|---|---|---|"]
     for f in report["findings"]:
-        where = "not read in this run" if f["status"] == "not checked" else _where(f["evidence"])
+        where = "not read in this run" if f["status"] == "not checked" and not f["evidence"] else _where(f["evidence"])
         rows.append(_row(f["id"], f["severity"], f["status"], f["detail"], where, RULES[f["rule"]][1]))
     rows += [_row(g["id"], g["severity"], "gone", "No longer found", "", "") for g in report["gone"]]
     return rows
