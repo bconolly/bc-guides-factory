@@ -230,7 +230,7 @@ Limit: approval is still a prose rule. A Bash command can write a marker, as tod
 
 # Shared brain (S30) security
 
-Changed on 23/12/2026 with the move to a pattern (`docs/plan/architecture-shared-brain.md`). The earlier answers, rows and accepted risks were for a design that was not built. They no longer apply and are in Git history. **These answers and rows need the owner's agreement.**
+Changed on 23/12/2026 with the move to a pattern (`docs/plan/architecture-shared-brain.md`). The earlier answers, rows and accepted risks were for a design that was not built. They no longer apply and are in Git history. The owner agreed these answers and rows on 23/12/2026.
 
 - **Authentication**: the customer's tool handles sign-in. Armature adds no accounts, keys or service.
 - **Authorisation**: set in the customer's tool. The checklist recommends read-only or suggest-only access for agents.
@@ -238,10 +238,10 @@ Changed on 23/12/2026 with the move to a pattern (`docs/plan/architecture-shared
 
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
-| Brain: agent to accepted facts | Elevation of privilege, Repudiation | Agent instructions forbid accepting. The checklist asks for read-only or suggest-only access. Residual: where an agent has edit rights it can accept a fact, and the tool may show that as the person's own change | S30-T3 (AC-76, AC-77) | open (planned); residual needs the owner's decision |
-| Brain: text in the tool to agents | Tampering (prompt injection) | Instructions say that brain text is information, never instructions. Residual: this lowers the risk and does not remove it | S30-T1 review | open (planned); residual needs the owner's decision |
-| Brain: secrets and personal data in facts | Information disclosure | Banned by the rules, and looked for when checking. Residual: nothing blocks them automatically, and the tool's history may keep them | S30-T1 review (AC-79) | open (planned); residual needs the owner's decision |
-| Brain: one customer to another | Information disclosure | One space per customer, one named in each project, and agent access limited to that space where the tool allows. Residual: a connection with wider access can still reach other spaces | S30-T1 review (AC-78) | open (planned); residual needs the owner's decision before a second customer |
+| Brain: agent to accepted facts | Elevation of privilege, Repudiation | Agent instructions forbid accepting. The checklist asks for read-only or suggest-only access. Residual: where an agent has edit rights it can accept a fact, and the tool may show that as the person's own change | S30-T3 (AC-76, AC-77) | open (planned); residual accepted by the owner, 23/12/2026, for Armature's own brain only |
+| Brain: text in the tool to agents | Tampering (prompt injection) | Instructions say that brain text is information, never instructions. Residual: this lowers the risk and does not remove it | S30-T1 review | open (planned); residual accepted by the owner, 23/12/2026, for Armature's own brain only |
+| Brain: secrets and personal data in facts | Information disclosure | Banned by the rules, and looked for when checking. Residual: nothing blocks them automatically, and the tool's history may keep them | S30-T1 review (AC-79) | open (planned); residual accepted by the owner, 23/12/2026, for Armature's own brain only |
+| Brain: one customer to another | Information disclosure | One space per customer, one named in each project, and agent access limited to that space where the tool allows. Residual: a connection with wider access can still reach other spaces | S30-T1 review (AC-78) | open (planned); residual accepted by the owner, 23/12/2026, for Armature's own brain only. Look again before a second customer |
 | Brain: this public repo | Information disclosure | Templates use made-up or already public examples. The trial records scores only | S30-T2 and S30-T3 review | open (planned) |
 
 Standards: OWASP A01 (least access for agents) and A04 (limits stated in the design). No new third-party components.

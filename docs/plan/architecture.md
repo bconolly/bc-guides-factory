@@ -351,7 +351,7 @@ Background: `docs/plan/second-feature-proposal.md`. Decisions (owner, 22/12/2026
 
 # Shared brain (S30) architecture
 
-Added 22/12/2026, changed to a pattern on 23/12/2026, proposed. AC-71 to AC-81 and AC-96. See `docs/plan/architecture-shared-brain.md`.
+Added 22/12/2026, changed to a pattern on 23/12/2026 and approved the same day. AC-71 to AC-81 and AC-96. See `docs/plan/architecture-shared-brain.md`.
 
 # Checks that cannot be fooled (S22) architecture
 
