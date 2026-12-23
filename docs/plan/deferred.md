@@ -425,3 +425,4 @@ Card answers. The chosen rows are planned in slice S15.
 | S22-T4-sec-4 | S22-T4 | nothing checks that .github/workflows/ holds only the two known files, so a new workflow with its own permissions passes the CI suite (tests/ci_test.sh) | security-reviewer | open |
 | S22-T4-sec-5 | S22-T4 | the installed ci.yml and security-active.yml have no check against an added job-level permissions key (tests/ci_test.sh) | security-reviewer | open |
 | S22-T4-sec-6 | S22-T4 | the rag-python job installs uv without a version; its token is read-only (.github/workflows/test.yml) | security-reviewer | open |
+| S22-T4-flaky-1 | S22-T4 | tests/ci_test.sh::bash job sweep, failed 1 of 2 runs after the merge of 5087d32: the background sweep is collected by process number at the end, and bash forgets it once the number is reused (32768 here); it can only fail wrongly, never pass wrongly | main session | planned in S22-T5 |
