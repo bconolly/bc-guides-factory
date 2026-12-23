@@ -143,4 +143,4 @@
 | slice S30 | judged-fail | 23/12/2026 |
 | S30-fix1 | done | 2 | base: 732139ffc301d19df981fd0eba6021f37b5706f0, head: 4d9a4d2eb69fd1966e45a6684cd59e47216eb2da, code: PASS, sec: PASS, deferred: 2, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@2f, sec-2@2f, sec-3@2d |
 | slice S30 | accepted | 23/12/2026 | msg: "Yes" |
-| S40-T1 | building | 0 | base: 45c65eb942ece143231cdf117f4884fc23298067 |
+| S40-T1 | building | 0 | base: c735bff8cb3932f861a18116e9044caae8e8398a |
