@@ -49,7 +49,7 @@ def outcomes(r):
 
 
 def made(r, found=None, unread=None, not_measured=None):
-    return {"schema": 1, "run": "20261224T140500%06dZ" % r.randrange(10**6), "head": r.choice(["unknown", "a" * 40]),
+    return {"schema": report.SCHEMA, "decisions": None, "refused_earlier": False, "run": "20261224T140500%06dZ" % r.randrange(10**6), "head": r.choice(["unknown", "a" * 40]),
             "compared_with": None, "findings": findings(r) if found is None else found, "gone": [],
             "unread": off(r) if unread is None else unread, "outcomes": outcomes(r),
             "not_measured": off(r, how=1) if not_measured is None else not_measured}
@@ -145,7 +145,7 @@ def junk(r, depth=0):
         return [junk(r, depth + 1) for _ in range(r.randint(0, 3))]
     keys = ["schema", "run", "head", "compared_with", "findings", "gone", "unread", "not_measured", "id", "rule",
             "subject", "severity", "evidence", "detail", "status", "path", "line", "source", "why", "how",
-            "outcomes", "slice", "tasks", "fixed"]
+            "outcomes", "slice", "tasks", "fixed", "decisions", "merged", "reported", "unraised", "refused_earlier"]
     return {r.choice(keys): junk(r, depth + 1) for _ in range(r.randint(0, 4))}
 
 
@@ -308,6 +308,34 @@ def an_earlier_report_is_bounded():
         assert len(json.dumps(two, indent=2, sort_keys=True)) < 5 * 1024 * 1024
 
 
+def merged_is_never_above_reported():
+    seen = set()
+    for seed in range(300):
+        r = rng(seed)
+        one = made(r, unread=[])
+        ids = [f["id"] for f in one["findings"]] + ["SRE-slo-missed-0000000%d" % i for i in range(3)]
+        ids += [report.finding_id("miss-without-eval", str(i)) for i in range(3)]
+        picked = r.sample(ids, r.randint(0, len(ids)))
+        latest = {i: r.choice([None, "accepted", "declined", "no-eval", "merged", "merged"]) for i in picked}
+        two = report.load_report(json.dumps(report.tally(one, latest)))
+        counts = two["decisions"]
+        assert counts["merged"] == sum(w == "merged" for w in latest.values()), seed
+        assert counts["reported"] == len({f["id"] for f in one["findings"]} | set(latest)) >= counts["merged"], seed
+        assert "Merged %d of %d reported." % (counts["merged"], counts["reported"]) in report.render(two), seed
+        seen.add(counts["merged"] > 0)
+    assert seen == {True, False}
+
+
+def counts_are_checked():
+    good = dict(run([]), decisions={"merged": 1, "reported": 2, "unraised": 0})
+    assert not refused(json.dumps(good))
+    for change in ({"merged": 3}, {"unraised": 3}, {"merged": -1}, {"merged": True}, {"reported": "2"}, {"note": 1}):
+        assert refused(json.dumps(dict(good, decisions=dict(good["decisions"], **change)))), change
+    assert refused(json.dumps({k: v for k, v in good.items() if k != "decisions"}))
+    assert refused(json.dumps(dict(good, refused_earlier=1)))
+    assert refused(json.dumps(dict(good, schema=1)))
+
+
 def known_names_only():
     assert {source for source, *_ in report.RULES.values()} <= set(report.SOURCE_NAMES)
     good = report.compare(None, run([report.finding("evals-not-run", "a", "low", [], "A")]))
@@ -330,6 +358,8 @@ check "property: a finding of an unread or not measured source is never gone" pr
 check "compare marks new, still open and gone" prop compare_statuses
 check "a finding stays not checked until its source is read again" prop carried_over_unread_runs
 check "rules and sources are closed sets" prop known_names_only
+check "property: merged is never above reported" prop merged_is_never_above_reported
+check "the report refuses counts that cannot be right" prop counts_are_checked
 check "a not checked finding holds closed values only" prop not_checked_is_closed
 check "property: report.md names each path once and joins the lines it cites" prop cited_lines_are_joined
 check "text with hidden characters is refused" prop hidden_text_is_refused
@@ -527,7 +557,7 @@ LONG_IDS = ", ".join("T%d%s" % (1000 + i, ".1111" * 7) for i in range(records.MA
 
 
 def loads(found, outcomes=()):
-    one = {"schema": 1, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None,
+    one = {"schema": report.SCHEMA, "decisions": None, "refused_earlier": False, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None,
            "findings": list({f["id"]: f for f in found}.values()), "gone": [], "unread": [], "not_measured": [],
            "outcomes": list(outcomes)}
     one = report.compare(None, one)
@@ -837,6 +867,169 @@ mkdir "$W/bin"; printf '#!/bin/sh\nenv >> "%s"\nexec "%s" "$@"\n' "$W/gitenv" "$
 check "git is run with a short environment" exits 0 env PATH="$W/bin:$PATH" CI_TOKEN=c4n-token python3 -B "$LIB/sre.py" report --project "$R" --out "$W/g3"
 check "  ...which was recorded" grep -q '^GIT_NO_LAZY_FETCH=1$' "$W/gitenv"
 check "  ...without other variables" bash -c "! grep -q c4n-token '$W/gitenv'"
+
+cat > "$W/decs.py" <<'PY'
+import contextlib, io, json, sys, tempfile
+from pathlib import Path
+
+import decisions, records, report, sre
+from props import rng
+from recs import MARK, NOISE, noise, table, write
+
+WORDS = ["accepted", "declined", "no-eval", "merged"]
+IDS = [report.finding_id("miss-without-eval", n) for n in "abc"] + ["SRE-slo-missed-00000000"]
+PIECES = ["\t", "\n", "\r\n", " ", "24/12/2026", "31/02/2026", "2026-12-24", "\u0662", "SRE-", "-1f0c9a2e", *IDS, *WORDS, *NOISE]
+
+
+def line(*cells):
+    return "\t".join(cells)
+
+
+def read(made, text):
+    write(Path(made), {decisions.NAME: text})
+    return decisions.latest(Path(made))
+
+
+def order_does_not_matter():
+    seen = set()
+    with tempfile.TemporaryDirectory() as made:
+        for case in range(300):
+            r = rng(case)
+            rows = [(r.choice(IDS), r.choice(["09/01/2027", "24/12/2026", "30/11/2026"]), r.choice(WORDS)) for _ in range(r.randint(0, 8))]
+            want = {}
+            for i in {i for i, _, _ in rows}:
+                last = max((d[6:], d[3:5], d[:2]) for j, d, _ in rows if j == i)
+                words = {w for j, d, w in rows if j == i and (d[6:], d[3:5], d[:2]) == last}
+                want[i] = words.pop() if len(words) == 1 else None
+            for shuffled in (rows, r.sample(rows, len(rows)), rows[::-1]):
+                assert read(made, "".join(line(*row, "ref", "said so") + "\n" for row in shuffled)) == want, case
+            seen |= set(want.values())
+    assert seen == {None, *WORDS}, seen
+
+
+def any_text():
+    seen = set()
+    with tempfile.TemporaryDirectory() as made:
+        for case in range(600):
+            r = rng(case)
+            text = "".join(r.choice(PIECES) for _ in range(r.randint(0, 12)))
+            if r.random() < 0.5:
+                text = line(r.choice(IDS), "24/12/2026", r.choice(WORDS), noise(r), noise(r)) + "\n" + text
+            data = text.encode("utf-8", "replace") + (bytes([r.randrange(256)]) if r.random() < 0.2 else b"")
+            try:
+                found = read(made, data)
+            except records.Unreadable:
+                seen.add("refused")
+                continue
+            seen.add("read" if found else "empty")
+            assert set(found.values()) <= {None, *WORDS}, case
+    assert seen == {"refused", "read", "empty"}, seen
+
+
+def refused_rows():
+    good = [IDS[0], "24/12/2026", "merged", "", "yes"]
+    with tempfile.TemporaryDirectory() as made:
+        assert read(made, line(*good) + "\r\n\n  \n") == {IDS[0]: "merged"}
+        assert read(made, line(IDS[3], *good[1:])) == {IDS[3]: "merged"}
+        for at, value, why in ((0, "SRE-miss-without-eval-xyz", "a finding id"), (0, "c4n", "a finding id"),
+                               (1, "31/02/2026", "a date"), (1, "1/2/2026", "a date"), (2, "Merged", "an unknown decision"),
+                               (4, "  ", "a row without the owner's words")):
+            try:
+                read(made, line(*good[:at], value, *good[at + 1:]))
+            except records.Unreadable as error:
+                assert str(error).startswith(why) and "c4n" not in str(error), (value, str(error))
+            else:
+                raise AssertionError(value)
+        many = (line(*good) + "\n") * (records.MAX_ROWS + 1)
+        for text in (line(*good[:4]), line(*good, "more"), many, "x" * (records.MAX_BYTES + 1)):
+            try:
+                read(made, text)
+            except records.Unreadable:
+                continue
+            raise AssertionError(text[:60])
+
+
+def no_words_reach_a_report():
+    merged = set()
+    with tempfile.TemporaryDirectory() as made:
+        for case in range(30):
+            r = rng(case)
+            project, out = Path(made) / str(case), Path(made) / ("out%d" % case)
+            miss = [["15/12/2026", "T1", "a", "b", "c", "1"], ["16/12/2026", "T2", "a", "b", "d", "1"]]
+            ids = [report.finding_id("miss-without-eval", "%s %s" % (m[0], m[1])) for m in miss]
+            ids += ["SRE-zzqx-0000000%d" % i for i in range(2)]
+            said = [line(r.choice(ids), "24/12/2026", r.choice(WORDS), noise(r), noise(r)) for _ in range(r.randint(1, 6))]
+            if case % 3 == 0:
+                said.append(line(noise(r), noise(r)))
+            write(project, {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, miss), decisions.NAME: "\n".join(said)})
+            before = (project / decisions.NAME).read_bytes()
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = sre.main(["report", "--project", str(project), "--out", str(out)])
+            written = (out / "report.json").read_text() + (out / "report.md").read_text()
+            assert code == (case % 3 == 0) and not any(word in written for word in (MARK, "img", "zzqx")), (case, code)
+            assert (project / decisions.NAME).read_bytes() == before, case
+            merged.add((json.loads((out / "report.json").read_text())["decisions"] or {}).get("merged"))
+    assert {None, 0, 1} <= merged, merged
+
+
+def decide(folder, *rows):
+    text = "".join(line(report.finding_id("miss-without-eval", key), date, word, "c4n-ref", "c4n words") + "\n"
+                   for key, date, word in rows)
+    write(Path(folder), {decisions.NAME: text})
+PY
+decprop() { PYTHONPATH="$LIB:$W" python3 -B -c "from decs import *; $1" "${@:2}"; }
+check "property: row order does not matter, except that the latest decision wins" decprop "order_does_not_matter()"
+check "property: any text as the decisions file is read or refused" decprop "any_text()"
+check "a bad row is refused with a fixed reason" decprop "refused_rows()"
+check "property: no owner's words or reference reach a report" decprop "no_words_reach_a_report()"
+
+copy dec; D="${W:?}/dec"; DEC="${D:?}/docs/sre/decisions.tsv"
+first="15/12/2026 T9 T10"; second="16/12/2026 T1"
+from d0 "$D" 0 "no decisions file"
+check "  ...merged is 0 of the findings reported" grep -q 'gone 0\. Merged 0 of 7 reported\.$' "$W/d0/report.md"
+decided() { decprop "decide(sys.argv[1], *[a.split('|') for a in sys.argv[2:]])" "$D" "$@"; }
+decided "$first|20/12/2026|no-eval" "$second|21/12/2026|merged" "gone 1|01/12/2026|merged"
+sum=$(sha256sum "$DEC")
+from d1 "$D" 0 "a no-eval decision"
+check "  ...closes that miss" grep -q '^6 findings.*gone 1\. Merged 2 of 8 reported\.$' "$W/d1/report.md"
+check "  ...and no other" [ "$(grep -c 'no eval task or recorded decision' "$W/d1/report.md")" = 1 ]
+check "  ...with no owner word or reference in either file" bash -c "! grep -qi c4n '$W/d1/report.md' '$W/d1/report.json'"
+check "  ...and the file is only read" [ "$sum" = "$(sha256sum "$DEC")" ]
+for word in accepted declined merged; do
+  decided "$first|20/12/2026|$word"; from "d-$word" "$D" 0 "an $word decision"
+  check "  ...leaves the miss listed" grep -q '^7 findings.*gone 0\. ' "$W/d-$word/report.md"
+done
+decided "$first|20/12/2026|no-eval" "$first|22/12/2026|declined"; from d2 "$D" 0 "a later decision than no-eval"
+check "  ...wins, and the miss is listed" grep -q '^7 findings' "$W/d2/report.md"
+decided "$first|20/12/2026|no-eval" "$first|20/12/2026|merged"; from d3 "$D" 0 "two decisions on one day"
+check "  ...close nothing and merge nothing" grep -q '^7 findings.*Merged 0 of 7 reported\.$' "$W/d3/report.md"
+printf 'SRE-slo-missed-00000000\t20/12/2026\taccepted\t\tc4n\n' > "$DEC"; from d4 "$D" 0 "a rule of a later version"
+check "  ...is counted and said" grep -qx 'Decisions for a rule this version does not raise: 1\.' "$W/d4/report.md"
+printf 'c4n\n' > "$DEC"
+lost() {
+  from "$1" "$D" 1 "$2"; reads "$1" "reviewer misses" read
+  check "  ...saying why" grep -qx "Could not be read: decisions, $3." "$W/$1/report.md"
+  check "  ...marks every miss without eval not checked" grep -q 'New 1, still open 4, not checked 2, gone 0\. Merged not counted' "$W/$1/report.md"
+  check "  ...and is INCOMPLETE" grep -q '^# SRE report .*, INCOMPLETE$' "$W/$1/report.md"
+  check "  ...with nothing from the file" bash -c "! grep -q c4n '$W/$1/report.md' '$W/$1/report.json'"
+}
+lost d5 "a bad decisions file" "a row does not have five tab-separated columns"
+check "a miss closed last time is not new while decisions cannot be read" exits 1 on "$D" --out "$W/d6" --previous "$W/d1/report.json"
+check "  ...but not checked" grep -q 'New 0, still open 5, not checked 2, gone 0\.' "$W/d6/report.md"
+ln -sf "$W/outside.md" "$DEC"; lost d7 "a linked decisions file" "a symbolic link"
+rm -f "${DEC:?}"; mkfifo "$DEC"; lost d8 "a pipe as the decisions file" "not a regular file"
+rm -f "${DEC:?}"; head -c 6000000 /dev/zero > "$DEC"; lost d9 "a decisions file that is too large" "too large"
+rm -rf "${D:?}/docs/sre"; mkdir "${W:?}/sredir"; ln -s "${W:?}/sredir" "${D:?}/docs/sre"; touch "${W:?}/sredir/decisions.tsv"
+lost d10 "a linked docs/sre folder" "a symbolic link"
+
+OLDH="${W:?}/oldhome"; old() { HOME="$OLDH" python3 -B "$LIB/sre.py" report --project "$P" "$@"; }
+check "a first run in a new home" exits 0 old
+oldrun=$(find "${OLDH:?}/.armature-sre/runs" -mindepth 2 -maxdepth 2)
+echo '{"schema": 1, "c4n": "c4n"}' > "${oldrun:?}/report.json"
+check "an earlier report of another version does not stop a run" exits 0 old --out "$W/old1"
+check "  ...and the header says why nothing was compared" grep -qx "Project head $SHA. Compared with: no earlier run (one was found but refused: another report version, damaged or altered)." "$W/old1/report.md"
+check "  ...with none of its text" bash -c "! grep -q c4n '$W/old1/report.md' '$W/old1/report.json'"
+check "  ...and a run with a good earlier report says nothing of it" bash -c "! grep -q 'found but refused' '$(newest)/report.md'"
 
 full() { "$@" >/dev/full; }
 quiet() { ! grep -q 'Traceback\|refused' "$W/err"; }

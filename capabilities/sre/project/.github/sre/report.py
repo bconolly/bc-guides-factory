@@ -5,13 +5,17 @@ import json
 import re
 from datetime import datetime
 
-SCHEMA = 1
+SCHEMA = 2
 SEVERITIES = ("high", "medium", "low")
 RUN_FORMAT = "%Y%m%dT%H%M%S%fZ"
 RUN_PATTERN = re.compile(r"[0-9]{8}T[0-9]{12}Z")
 MAX_CITED = 500
 MAX_FINDINGS = 10000
 MAX_ID = 40
+ANY_ID = re.compile(r"SRE-[a-z]{1,20}(?:-[a-z]{1,20}){0,5}-[0-9a-f]{8}")
+CLOSABLE = "miss-without-eval"
+DECISIONS = "decisions"
+_REFUSED_EARLIER = " (one was found but refused: another report version, damaged or altered)"
 _SHORT_ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
 OUTCOMES = "review outcomes"
 COUNTS = ("tasks", "fixed", "deferred", "accepted", "withdrawn", "late", "unclosed")
@@ -106,6 +110,11 @@ def _record(**fields):
     return check
 
 
+def _counts(value):
+    _record(merged=_count, reported=_count, unraised=_count)(value)
+    _require(value["merged"] <= value["reported"] and value["unraised"] <= value["reported"])
+
+
 _EVIDENCE = _record(path=_text, line=lambda v: _require(type(v) is int and v >= 1))
 _ID = _matches(r"SRE-(?:%s)-[0-9a-f]{8}" % "|".join(RULES))
 _FINDING = _record(id=_ID, rule=_one_of(*RULES), subject=_text, severity=_one_of(*SEVERITIES),
@@ -115,7 +124,8 @@ _REPORT = _record(
     schema=_one_of(SCHEMA), run=_run_id, head=_matches(r"unknown|[0-9a-f]{40}|[0-9a-f]{64}"),
     compared_with=_optional(_run_id), findings=_list_of(_FINDING, MAX_FINDINGS),
     gone=_list_of(_record(id=_ID, severity=_one_of(*SEVERITIES)), MAX_FINDINGS),
-    outcomes=_list_of(_OUTCOME), unread=_list_of(_record(source=_text, why=_text)), not_measured=_list_of(_record(source=_text, why=_text, how=_text)))
+    outcomes=_list_of(_OUTCOME), decisions=_optional(_counts), refused_earlier=lambda v: _require(type(v) is bool),
+    unread=_list_of(_record(source=_text, why=_text)), not_measured=_list_of(_record(source=_text, why=_text, how=_text)))
 
 
 def load_report(text):
@@ -142,9 +152,34 @@ def _order(entry):
 def _state(report, source):
     if source not in SOURCE_NAMES:
         raise ValueError("unknown source")
-    if any(u["source"] == source for u in report["unread"]):
+    if _unread(report, source):
         return "could not be read"
     return "not measured" if any(n["source"] == source for n in report["not_measured"]) else "read"
+
+
+def _unread(report, source):
+    return any(u["source"] == source for u in report["unread"])
+
+
+def _checked(report, rule):
+    """A miss the decisions file may have closed is not checked while that file cannot be read."""
+    if rule == CLOSABLE and _unread(report, DECISIONS):
+        return False
+    return _state(report, RULES[rule][0]) == "read"
+
+
+def closes(latest, f):
+    return f["rule"] == CLOSABLE and latest.get(f["id"]) == "no-eval"
+
+
+def tally(report, latest):
+    """Merged is counted over some of the ids that reported counts, so it cannot be the larger."""
+    if latest is None:
+        return dict(report, decisions=None)
+    reported = {f["id"] for f in report["findings"]} | latest.keys()
+    return dict(report, decisions={
+        "merged": sum(word == "merged" for word in latest.values()), "reported": len(reported),
+        "unraised": sum(i[len("SRE-"):].rpartition("-")[0] not in RULES for i in latest)})
 
 
 def compare(old, new):
@@ -159,7 +194,7 @@ def compare(old, new):
         del before[i]
     findings, gone = [], []
     for i, f in {**before, **now}.items():
-        if _state(new, RULES[f["rule"]][0]) != "read":
+        if not _checked(new, f["rule"]):
             findings.append(_carried(f))
         elif i in now:
             findings.append(dict(f, status="still open" if i in before else "new"))
@@ -193,8 +228,14 @@ def _summary(report):
     found = report["findings"]
     counts = ["%d %s" % (n, s) for s in SEVERITIES if (n := sum(f["severity"] == s for f in found))]
     marks = tuple(sum(f["status"] == s for f in found) for s in ("new", "still open", "not checked"))
-    return ["%d findings%s. New %d, still open %d, not checked %d, gone %d."
-            % (len(found), ": " + ", ".join(counts) if counts else "", *marks, len(report["gone"]))]
+    decided = report["decisions"]
+    merged = ("Merged %(merged)d of %(reported)d reported." % decided if decided
+              else "Merged not counted: the decisions file could not be read.")
+    lines = ["%d findings%s. New %d, still open %d, not checked %d, gone %d. %s"
+             % (len(found), ": " + ", ".join(counts) if counts else "", *marks, len(report["gone"]), merged)]
+    if decided and decided["unraised"]:
+        lines.append("Decisions for a rule this version does not raise: %d." % decided["unraised"])
+    return lines
 
 
 def _findings(report):
@@ -223,8 +264,9 @@ def _measure(report, sources):
 
 def render(report):
     when = datetime.strptime(report["run"], RUN_FORMAT).strftime("%d/%m/%Y %H:%M UTC")
+    compared = report["compared_with"] or "no earlier run" + (_REFUSED_EARLIER if report["refused_earlier"] else "")
     lines = ["# SRE report %s, %s" % (when, "INCOMPLETE" if report["unread"] else "COMPLETE"),
-             "Project head %s. Compared with: %s." % (report["head"][:7], report["compared_with"] or "no earlier run"),
+             "Project head %s. Compared with: %s." % (report["head"][:7], compared),
              "", "## Summary", *_summary(report), "", "## Findings", *_findings(report)]
     for title, sources in MEASURES:
         lines += ["", "## " + title, *_measure(report, sources)]

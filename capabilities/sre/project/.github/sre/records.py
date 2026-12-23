@@ -30,7 +30,7 @@ OBSERVATIONS = Path(__file__).resolve().parents[5] / "template/.claude/skills/bu
 EVALS, TASKS = "docs/evals.md", "docs/eval-tasks.md"
 PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
 _TOKEN = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
-_DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
+DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
 _CELL = re.compile(r":?-{3,}:?")
 _VERDICT = re.compile(r"[*_` ]*(helped|hurt|no observed effect|confounded)\b", re.IGNORECASE)
 _MISSES = ["date", "task", "what slipped", "caught by", "gate that should have caught it", "times seen"]
@@ -109,7 +109,7 @@ def _reason(error):
     return "a value in it could not be read"
 
 
-def _reader(read):
+def reader(read):
     @functools.wraps(read)
     def guarded(project):
         try:
@@ -119,7 +119,7 @@ def _reader(read):
     return guarded
 
 
-def _text_of(project, name):
+def text_of(project, name):
     """None when absent. A link anywhere on the way is refused, so nothing outside the project is read."""
     path = project / name
     try:
@@ -191,7 +191,7 @@ def _miss_keys(rows):
     seen = {}
     for n, cells in rows:
         ids = [t for t in _TOKEN.findall(cells[1]) if report.is_id(t)][:MAX_IDS]
-        date = cells[0] if _DATE.fullmatch(cells[0]) else "no date"
+        date = cells[0] if DATE.fullmatch(cells[0]) else "no date"
         key = _bounded("%s %s" % (date, " ".join(ids) or "no task id"))
         seen[key] = seen.get(key, 0) + 1
         yield n, key if seen[key] == 1 else "%s (%d)" % (key, seen[key]), ids, cells
@@ -215,13 +215,13 @@ def _repeated(misses):
     return found
 
 
-@_reader
+@reader
 def reviewer_misses(project):
-    evals = _text_of(project, EVALS)
+    evals = text_of(project, EVALS)
     rows = None if evals is None else _section(evals, "reviewer misses", _MISSES)
     if rows is None:
         return None
-    tasks = _text_of(project, TASKS)
+    tasks = text_of(project, TASKS)
     approved = (None if tasks is None else _section(tasks, "tasks", _TASKS)) or []
     named = {t for _, cells in approved for t in _TOKEN.findall(cells[-2])}
     misses = list(_miss_keys(rows))
@@ -230,9 +230,9 @@ def reviewer_misses(project):
     return open_misses + _repeated(misses)
 
 
-@_reader
+@reader
 def change_verdicts(project):
-    text = _text_of(project, EVALS)
+    text = text_of(project, EVALS)
     tables = [(top, rows) for _, top, rows in _tables(text or "") if top[-1] == "verdict"]
     if not tables:
         return None
@@ -245,18 +245,22 @@ def change_verdicts(project):
                      "%d changes have no recorded verdict" % len(missing))]
 
 
+def day_of(text):
+    return datetime.strptime(text, "%d/%m/%Y").date()
+
+
 def _changed_since(project, runs):
     """The line of the last run, when the harness has a commit dated after it."""
     if not runs:
         return None
-    last, line = max((datetime.strptime(cells[0], "%d/%m/%Y").date().isoformat(), n) for n, cells in runs)
+    last, line = max((day_of(cells[0]).isoformat(), n) for n, cells in runs)
     changed = git_output(project, "log", "-1", "--format=%cs", "--ignore-missing", "HEAD", "--", ".claude", "template/.claude")
     return line if changed > last else None
 
 
-@_reader
+@reader
 def evals(project):
-    text = _text_of(project, TASKS)
+    text = text_of(project, TASKS)
     if text is None:
         return None
     tasks, runs = _section(text, "tasks", _TASKS), _section(text, "runs", _RUNS)
@@ -336,14 +340,14 @@ def _outcomes(text, plan):
     return slices
 
 
-@_reader
+@reader
 def review_outcomes(project):
     """Counts per slice rather than findings. Without a plan every slice is unknown."""
-    text = _text_of(project, PROGRESS)
+    text = text_of(project, PROGRESS)
     if text is None:
         return None
     return [dict(zip(report.COUNTS, counts), slice=name, evidence=_cite(PROGRESS, lines))
-            for name, (counts, lines) in _outcomes(text, _text_of(project, PLAN) or "").items()]
+            for name, (counts, lines) in _outcomes(text, text_of(project, PLAN) or "").items()]
 
 
 def _missing(name):

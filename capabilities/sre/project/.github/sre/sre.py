@@ -14,6 +14,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import decisions
 import records
 import report
 from records import MAX_BYTES, Refused, read_capped
@@ -43,6 +44,14 @@ def collect(project):
     return list(findings.values()), outcomes, unread, not_measured
 
 
+def decided(project):
+    """(latest decisions, None), or (None, why) when the file is present and cannot be read."""
+    try:
+        return decisions.latest(project), None
+    except records.Unreadable as error:
+        return None, str(error)
+
+
 def head_of(project):
     try:
         out = records.git_output(project, "rev-parse", "--verify", "-q", "HEAD")
@@ -66,14 +75,18 @@ def runs_folder(project):
 
 
 def newest_earlier(folder, run):
+    """(the newest loadable earlier report or None, whether one was found and every one was refused)."""
+    refused = False
     names = sorted(os.listdir(folder), reverse=True) if folder.is_dir() else []
     for name in names:
         if report.RUN_PATTERN.fullmatch(name) and name < run and not (folder / name).is_symlink():
             try:
-                return load_file(folder / name / "report.json")
-            except (Refused, OSError, ValueError):
+                return load_file(folder / name / "report.json"), False
+            except FileNotFoundError:
                 continue
-    return None
+            except (Refused, OSError, ValueError):
+                refused = True
+    return None, refused
 
 
 def checked_out(path, project):
@@ -114,11 +127,17 @@ def run_report(args, now):
     run = now.strftime(report.RUN_FORMAT)
     runs = runs_folder(project)
     out = checked_out(Path(args.out) if args.out is not None else runs / run, project)
-    previous = load_file(args.previous) if args.previous is not None else newest_earlier(runs, run)
+    previous, refused = (load_file(args.previous), False) if args.previous is not None else newest_earlier(runs, run)
     findings, outcomes, unread, not_measured = collect(project)
-    result = report.compare(previous, {
+    latest, why = decided(project)
+    if why:
+        unread.append({"source": report.DECISIONS, "why": why})
+    else:
+        findings = [f for f in findings if not report.closes(latest, f)]
+    result = report.tally(report.compare(previous, {
         "schema": report.SCHEMA, "run": run, "head": head_of(project), "compared_with": None,
-        "findings": findings, "gone": [], "outcomes": outcomes, "unread": unread, "not_measured": not_measured})
+        "findings": findings, "gone": [], "outcomes": outcomes, "unread": unread, "not_measured": not_measured,
+        "decisions": None, "refused_earlier": refused}), latest)
     write(out, result)
     return out / "report.md", 1 if unread else 0
 
