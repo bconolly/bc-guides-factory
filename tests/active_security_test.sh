@@ -96,7 +96,9 @@ check "install refuses the factory itself" [ "$(rc bash "$INST" install --projec
 P2="$W/proj2"; mkdir -p "$P2" "$W/elsewhere"; ln -s "$W/elsewhere" "$P2/.github"
 check "install refuses to write through a symbolic link" bash -c "[ \$(bash '$INST' install --project '$P2' >/dev/null 2>&1; echo \$?) = 2 ] && [ -z \"\$(ls -A '$W/elsewhere')\" ]"
 P3="$W/proj3"; mkdir -p "$P3"
-check "cap.sh install records it in the committed project file" bash -c "bash '$ROOT/capabilities/cap.sh' install active-security --project '$P3' >/dev/null 2>&1 && jq -e '.capabilities[\"active-security\"].version == \"0.2.0\"' '$P3/.armature/capabilities.json' >/dev/null"
+ASV="$(jq -r .version "$CAPDIR/capability.json")"
+recorded_is() { jq -e --arg v "$2" '.capabilities["active-security"].version == $v' "$1/.armature/capabilities.json" >/dev/null; }
+check "cap.sh install records it in the committed project file" bash -c "$(declare -f recorded_is); bash '$ROOT/capabilities/cap.sh' install active-security --project '$P3' >/dev/null 2>&1 && recorded_is '$P3' '$ASV'"
 check "cap.sh doctor passes after install" bash -c "bash '$ROOT/capabilities/cap.sh' doctor --project '$P3' >/dev/null 2>&1"
 
 R="$P3"; RUN="$R/.github/active-security/run.sh"
@@ -337,12 +339,49 @@ upproject "$U"; echo mine >> "$U/$RUNREL"
 check "uninstall keeps an edited file" bash -c "bash '$UI' uninstall --project '$U' >/dev/null && grep -qx mine '$U/$RUNREL'"
 
 C3="$W/upcap"; mkdir -p "$C3"
-bash "$ROOT/capabilities/cap.sh" install active-security --project "$C3" >/dev/null 2>&1
-echo mine >> "$C3/$RUNREL"
-jq '.version = "0.3.0"' "$UC/capability.json" > "$W/uv" && cp "$W/uv" "$UC/capability.json"
-check "cap.sh does not record a new version when a file is kept" bash -c "! bash '$UCAP' install active-security --project '$C3' >/dev/null 2>&1 && jq -e '.capabilities[\"active-security\"].version == \"0.2.0\"' '$C3/.armature/capabilities.json' >/dev/null"
-check "doctor warns after a kept file" bash -c "bash '$UCAP' doctor --project '$C3' 2>&1 | grep -qF 'WARN active-security recorded at 0.2.0, factory has 0.3.0'"
-check "cap.sh passes --force through, then records the new version" bash -c "bash '$UCAP' install active-security --project '$C3' -- --force >/dev/null 2>&1 && jq -e '.capabilities[\"active-security\"].version == \"0.3.0\"' '$C3/.armature/capabilities.json' >/dev/null"
+ucap() { bash "$UCAP" "$1" active-security --project "${@:2}" >/dev/null 2>&1; }
+udoctor() { bash "$UCAP" doctor --project "$1" 2>&1; }
+INCOMPLETE='WARN active-security: the last install did not complete'
+mkdir -p "$C3/docs"; echo mine > "$C3/docs/active-security.md"
+check "a first install that keeps a file fails and records nothing" bash -c "$(declare -f ucap); UCAP='$UCAP'; ! ucap install '$C3' && [ ! -e '$C3/.armature/capabilities.json' ]"
+check "doctor warns after a first install kept a file" grep -qF "$INCOMPLETE" <<<"$(udoctor "$C3")"
+ucap install "$C3" -- --force
+check "a clean install clears the kept-file warning" eval '! grep -qF "$INCOMPLETE" <<<"$(udoctor "$C3")"'
+echo mine >> "$C3/$RUNREL"; ucap install "$C3"
+check "doctor warns after a same-version install kept a file" grep -qF "$INCOMPLETE" <<<"$(udoctor "$C3")"
+ucap uninstall "$C3"
+check "uninstall clears the kept-file warning" eval '! grep -qF "$INCOMPLETE" <<<"$(udoctor "$C3")"'
+
+rm -rf "$C3"; mkdir -p "$C3"; ucap install "$C3"
+jq '.capabilities["active-security"].version = "0.2.0"' "$C3/.armature/capabilities.json" > "$W/uv" && cp "$W/uv" "$C3/.armature/capabilities.json"
+check "doctor tells a project recorded at 0.2.0 to re-run" grep -qF "WARN active-security recorded at 0.2.0, factory has $ASV" <<<"$(udoctor "$C3")"
+
+rm -rf "$C3"; mkdir -p "$C3"; ucap install "$C3"; echo mine >> "$C3/$RUNREL"
+jq '.version |= (split(".") | .[0] = (.[0] | tonumber + 1 | tostring) | join("."))' "$UC/capability.json" > "$W/uv" && cp "$W/uv" "$UC/capability.json"
+NEXT="$(jq -r .version "$UC/capability.json")"
+check "cap.sh does not record a new version when a file is kept" bash -c "$(declare -f ucap recorded_is); UCAP='$UCAP'; ! ucap install '$C3' && recorded_is '$C3' '$ASV'"
+check "doctor warns after a kept file" grep -qF "WARN active-security recorded at $ASV, factory has $NEXT" <<<"$(udoctor "$C3")"
+check "cap.sh passes --force through, then records the new version" bash -c "$(declare -f ucap recorded_is); UCAP='$UCAP'; ucap install '$C3' -- --force && recorded_is '$C3' '$NEXT'"
+
+upproject "$U"; rm "$U/$RUNREL"; mkdir "$U/$RUNREL"; echo outside > "$W/victim"; ln -s "$W/victim" "$U/$RUNREL/run.sh"
+upinstall "$U" --force
+check "--force refuses a destination that is a folder, and leaves the file its link names" bash -c "[ $CODE = 2 ] && grep -qx outside '$W/victim'"
+check "that refusal comes before any file is written" cmp -s "$OLD/.github/active-security/findings.py" "$U/.github/active-security/findings.py"
+
+UF2="$W/upfactory2"; cp -a "$UF" "$UF2"; mkdir -p "$W/failing"
+for tool in cp chmod; do
+  printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in */.github/active-security/run.sh) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v $tool)" > "$W/failing/$tool"
+  chmod +x "$W/failing/$tool"
+  upproject "$U"; PATH="$W/failing:$PATH" upinstall "$U"; partway=$CODE
+  rm "$W/failing/$tool"
+  find "$UF2/capabilities/active-security/project" -type f -exec sh -c 'echo "# newest $1" >> "$2"' _ "$tool" {} \;
+  OUT="$(bash "$UF2/capabilities/active-security/install.sh" install --project "$U" 2>&1)"; CODE=$?
+  check "after an install that stopped at $tool, the next upgrade calls no file edited" bash -c "[ $partway != 0 ] && [ $CODE = 0 ] && ! grep -q 'kept your .github' <<<'$OUT'"
+done
+
+upproject "$U"; printf 'authorised_by = "Me"\n' > "$U/$SCOPEREL"
+printf '%s  %s\n' "$(sha256sum < "$U/$SCOPEREL" | cut -d' ' -f1)" "$SCOPEREL" >> "$U/$REC"
+check "uninstall never removes a seed file because the record lists it" bash -c "bash '$UI' uninstall --project '$U' >/dev/null && grep -qF Me '$U/$SCOPEREL'"
 
 edit_file() {
   case "$EDIT" in

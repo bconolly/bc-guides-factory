@@ -59,6 +59,17 @@ check_path() {
   done
 }
 
+check_dest() {
+  local rel="$1" dir
+  check_path "$rel"
+  [ ! -e "$project/$rel" ] || [ -f "$project/$rel" ] || die "refusing to replace what is not a regular file: $project/$rel"
+  dir="$(dirname "$rel")"
+  while [ "$dir" != . ]; do
+    [ ! -e "$project/$dir" ] || [ -d "$project/$dir" ] || die "not a folder: $project/$dir"
+    dir="$(dirname "$dir")"
+  done
+}
+
 record_rel=.armature/active-security.sha256
 
 record_safe() {
@@ -79,6 +90,16 @@ unedited() {
   grep -qxF -- "$hash  $1" <<<"$(recorded_lines "$1")"
 }
 
+keep_line() {
+  local old
+  old="$(recorded_lines "$1")"; hashes+="${old:+$old$'\n'}"
+}
+
+add_line() {
+  local hash
+  hash="$(sha256_of "$1")" && hashes+="$hash  $2"$'\n'
+}
+
 save_record() {
   local tmp
   if ! record_safe; then say "did not write $record_rel: it or .armature is not a plain file or folder"; return 0; fi
@@ -89,31 +110,52 @@ save_record() {
   mv -f "$tmp" "$project/$record_rel"
 }
 
+install_one() {
+  local kind="$1" rel="$2" dest="$project/$2" source
+  source="$(src "$kind" "$rel")"
+  if ! cmp -s "$source" "$dest"; then
+    if [ -e "$dest" ]; then
+      if [ "$kind" = seed ]; then say "kept your $rel (it is yours, so it is never replaced)"; return 0; fi
+      if [ "$force" = 0 ] && ! unedited "$rel"; then
+        say "kept your $rel (it differs and is not recorded as unedited)"
+        keep_line "$rel"
+        kept=1; return 0
+      fi
+    fi
+    mkdir -p "$(dirname "$dest")"
+    cp "$source" "$dest"
+    case "$rel" in *.sh) chmod +x "$dest" ;; esac
+    say "wrote $rel"
+  fi
+  if [ "$kind" != seed ]; then add_line "$source" "$rel" || true; fi
+}
+
+record_progress() {
+  local entry kind rel source
+  for entry in "${list[@]:done_count}"; do
+    IFS=$'\t' read -r kind rel <<<"$entry"
+    [ "$kind" != seed ] || continue
+    source="$(src "$kind" "$rel")"
+    { cmp -s "$source" "$project/$rel" && add_line "$source" "$rel"; } || keep_line "$rel"
+  done
+  save_record "$hashes"
+}
+
 do_install() {
-  local kind rel dest source kept=0 hashes="" hash old
+  local entry kind rel
+  list=(); hashes=""; kept=0; done_count=0
   if { [ -e "$project/$record_rel" ] || [ -L "$project/$record_rel" ]; } && ! record_usable; then
     say "ignoring $record_rel: it is not a readable plain file of sha256 lines, so differing files are kept"
   fi
-  while IFS=$'\t' read -r kind rel; do
-    dest="$project/$rel"
-    check_path "$rel"
-    source="$(src "$kind" "$rel")"
-    if ! cmp -s "$source" "$dest"; then
-      if [ -e "$dest" ]; then
-        if [ "$kind" = seed ]; then say "kept your $rel (it is yours, so it is never replaced)"; continue; fi
-        if [ "$force" = 0 ] && ! unedited "$rel"; then
-          say "kept your $rel (it differs and is not recorded as unedited)"
-          old="$(recorded_lines "$rel")"; hashes+="${old:+$old$'\n'}"
-          kept=1; continue
-        fi
-      fi
-      mkdir -p "$(dirname "$dest")"
-      cp "$source" "$dest"
-      case "$rel" in *.sh) chmod +x "$dest" ;; esac
-      say "wrote $rel"
-    fi
-    if [ "$kind" != seed ] && hash="$(sha256_of "$source")"; then hashes+="$hash  $rel"$'\n'; fi
-  done < <(files)
+  mapfile -t list < <(files)
+  for entry in "${list[@]}"; do check_dest "${entry#*$'\t'}"; done
+  trap record_progress EXIT
+  for entry in "${list[@]}"; do
+    IFS=$'\t' read -r kind rel <<<"$entry"
+    install_one "$kind" "$rel"
+    done_count=$((done_count+1))
+  done
+  trap - EXIT
   save_record "$hashes"
   cat <<EOF
 active-security: next steps
@@ -127,7 +169,7 @@ EOF
 }
 
 say_kept() {
-  say "some files were kept, so this version is not recorded. Compare them with $here/project."
+  say "some files were kept, so this install is not complete. Compare them with $here/project."
   say "To replace every kept file, losing your edits to them:"
   printf '  bash %q install active-security --project %q -- --force\n' "$factory/capabilities/cap.sh" "$project"
 }
@@ -152,7 +194,7 @@ do_uninstall() {
     dest="$project/$rel"
     [ -e "$dest" ] || continue
     check_path "$rel"
-    if cmp -s "$(src "$kind" "$rel")" "$dest" || unedited "$rel"; then
+    if cmp -s "$(src "$kind" "$rel")" "$dest" || { [ "$kind" != seed ] && unedited "$rel"; }; then
       rm -f "$dest"; say "removed $rel"
       dir="$(dirname "$rel")"
       while [ "$dir" != . ] && rmdir "$project/$dir" 2>/dev/null; do dir="$(dirname "$dir")"; done
