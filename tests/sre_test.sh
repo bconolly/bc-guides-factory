@@ -718,7 +718,7 @@ echo '| T1 | done | 1 | c4n-outside |' > "$W/outside.md"
 why() { check "  ...because: $3" grep -qxF "Could not be read: $2, $3." "$W/$1/report.md"; }
 why r4 "reviewer misses" "no tasks table"
 copy noplan; rm "$W/noplan/docs/plan/plan.md"
-from r5 "$W/noplan" 0 "no plan"; reads r5 "review outcomes" read
+from r5 "$W/noplan" 0 "no plan"; reads r5 "review outcomes" read; kept r5 0
 check "  ...with every slice unknown" grep -qF -- '  - Slice unknown: fixed 1, deferred 1, accepted 1, withdrawn 1; done tasks at review turn 3 or 4: 1 of 4; without a closed cell: 1 (docs/plan/progress.md:5-6, 8-9)' "$W/r5/report.md"
 check "  ...and no named slice" bash -c "! grep -q 'Slice S' '$W/r5/report.md'"
 copy badplan; ln -sf "$W/outside.md" "$W/badplan/docs/plan/plan.md"
