@@ -407,9 +407,10 @@ pw_yml '' '    timeout-minutes: 15
 '; PW_LINES=$(wc -l < "$Y/pw_base.yml"); PW_FIRST=$(grep -n "^  pwsh:" "$Y/pw_base.yml" | cut -d: -f1)
 decoy_ok() { local fns=$1 fn=$2 base=$3 i=$4 d=$5 out="$Y/d.$BASHPID.yml"; { head -n "$i" "$base"; printf '%s\n' "$d"; tail -n +"$((i+1))" "$base"; } > "$out"; bash -c "$fns; $fn '$out'" 2>/dev/null; }
 decoy_sweep() {
-  local i d bad=''
+  local i d want bad=''
   for i in $(seq "$4" "$5"); do
-    for d in "${PW_DECOY_NEUTRAL[@]}"; do decoy_ok "$1" "$2" "$3" "$i" "$d" || bad="$bad [accept after line $i: $d]"; done
+    want=0; [[ " ${6:-} " != *" $i "* ]] || want=1
+    for d in "${PW_DECOY_NEUTRAL[@]}"; do status_is "$want" decoy_ok "$1" "$2" "$3" "$i" "$d" || bad="$bad [status $want after line $i: $d]"; done
     for d in "${PW_DECOY_CHANGING[@]}"; do status_is 1 decoy_ok "$1" "$2" "$3" "$i" "$d" || bad="$bad [refuse after line $i: $d]"; done
   done
   printf '%s' "$bad"
@@ -830,7 +831,52 @@ git reset -q --hard "$BASE"
 
 CY="$ROOT/template/.github/workflows/check.yml"
 run_text() { awk '/^[^ #]/ { on = 0 } /^        run: \|$/ { on = 1; next } /^      -[ ]|^        [a-z-]+:/ { on = 0 } /^        run: / { sub(/^        run: /, ""); print; next } on { sub(/^          /, ""); print }' "$1"; }
-check_yml_ok() {
+check_top_expected() {
+  cat <<'EOF'
+name: PR check
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+EOF
+}
+check_job_expected() {
+  printf '%s\n' '  check:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 10' '    steps:'
+  co_lines '          fetch-depth: 0' '          persist-credentials: false'
+}
+check_fetch_expected() {
+  cat <<'EOF'
+      - name: Fetch the pull request head as git objects only
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --no-write-fetch-head origin "$HEAD_SHA"
+EOF
+}
+check_run_expected() {
+  cat <<'EOF'
+      - name: Run the base copy of the check
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          MERGE_BASE=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          bash .github/scripts/check.sh --base "$MERGE_BASE" --head "$HEAD_SHA"
+EOF
+}
+check_yml_ok() { parts_are "$1" check_top check_job check_fetch check_run && check_yml_rules_ok "$1"; }
+check_yml_rules_ok() {
   local f="$1" run exprs paths; run=$(run_text "$f")
   [ -f "$f" ] && no_yaml_breaks "$f" && no_top_defaults "$f" &&
   awk '/^on:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [a-z_]+:/ { n++; t = $1 } END { exit !(n == 1 && t == "pull_request_target:") }' "$f" &&
@@ -865,8 +911,8 @@ merge_gate_text() { sed -n '/^## Merge gate/,/^## [^M]/p' "$SC"; }
 check "security-checks.md Merge gate section tells the owner to replace @your-github-handle in .github/CODEOWNERS" bash -c "$(declare -f merge_gate_text); SC='$SC'; t=\$(merge_gate_text); grep -qF '.github/CODEOWNERS' <<<\"\$t\" && grep -qF '@your-github-handle' <<<\"\$t\""
 check "security-checks.md Merge gate section says a plain git push is allowed, so the branch rule stops a direct push" bash -c "$(declare -f merge_gate_text); SC='$SC'; merge_gate_text | grep -qF 'a plain \`git push\` is allowed, so the branch rule'"
 check "security-checks.md Merge gate section names the required job by the check.yml job id" merge_gate_ok
-CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has read_only run_text check_yml_ok); PIN=$PIN"
-cy_refused() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_ok "$CY" -E "$2"; }
+CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has read_only run_text code_lines lines_are co_lines parts_are hint_part check_top_expected check_job_expected check_fetch_expected check_run_expected check_yml_rules_ok check_yml_ok); PIN=$PIN"
+cy_refused() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_rules_ok "$CY" -E "$2"; }
 cy_refused "pull_request instead of pull_request_target" 's/pull_request_target:/pull_request:/'
 cy_refused "a second trigger" 's/^  pull_request_target:/  push:\n  pull_request_target:/'
 cy_refused "a ref on the checkout" 's/^(          fetch-depth: 0)/\1\n          ref: ${{ github.event.pull_request.head.sha }}/'
@@ -890,6 +936,28 @@ cy_refused "no types filter" '/^    types:/d'
 cy_refused "no concurrency cancel" 's/cancel-in-progress: true/cancel-in-progress: false/'
 cy_refused "the head check missing in the fetch step" '0,/\^\[0-9a-f\]\{40\}\$ \]\]/{/HEAD_SHA" =~/d}'
 cy_refused "an expression inside a run line" 's/--head "\$HEAD_SHA"/--head "${{ github.event.pull_request.head.ref }}"/'
+cy_pinned() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_ok "$CY" -E "${@:2}"; }
+cy_pinned "the header written with git config" 's/^(          git -c .*)$/          git config http.extraheader "AUTHORIZATION: basic $AUTH"\n\1/'
+cy_pinned "the mask line moved after the fetch" -e '/add-mask/{h;d}' -e '/ fetch --no-tags/G'
+cy_pinned "a printf of the header" 's/^(          echo "::add-mask::.*)$/\1\n          printf "%s\\n" "$AUTH"/'
+cy_pinned "an added line" 's/^    runs-on: .*$/&\n    environment: x/'
+cy_pinned "a removed line" '/^name: PR check$/d'
+cy_pinned "two lines in another order" '/^    runs-on:/{N;s/(.*)\n(.*)/\2\n\1/}'
+cy_pinned "a quoted value" 's/runs-on: (.*)$/runs-on: "\1"/'
+cy_pinned "a space before a colon" 's/^    runs-on:/    runs-on :/'
+cy_pinned "a trailing comment" 's/^    runs-on: .*/& \o043 x/'
+cy_pinned "a shallow comment inside a run block" 's/^          AUTH=.*$/      \o043 c\n&/'
+cy_pinned "the job hidden inside another job's quoted value" -e "s/^  check:\$/  \"lint\":\n    runs-on: x\n    env:\n      A: 'v\n&/" -e "\$a\\  '"
+check "check.yml: accepted with comment and blank lines outside the run blocks" edit_accepted "$CY_FNS" check_yml_ok "$CY" -e 's/^jobs:$/\o043 a\n\n&\n  \o043 b/' -e '$a\      \o043 c'
+
+for e in 's/fetch-depth: 0/fetch-depth: 1/=check_job' 's/^          GH_TOKEN: .*/&\n          X: y/=check_fetch' '$a\      - run: true=check_run' \
+  's/^      - name: Run the base copy.*/      - run: true\n&/=check_fetch'; do
+  sed "${e%=*}" "$CY" > "$Y/why.yml"; why=$(check_yml_ok "$Y/why.yml" 2>&1)
+  check "check.yml: a change for ${e##*=}_expected names that function [${e%=*}]" grep -qx "a wanted change goes in ${e##*=}_expected in tests/ci_test.sh" <<<"$why"
+done
+CY_IN_RUN=$(awk '/^        run: \|$/ { on = 1; last = NR; next } on && /^          / { for (i = last; i < NR; i++) print i; last = NR; next } { on = 0 }' "$CY" | tr '\n' ' ')
+cy_sweep() { decoy_sweep "$CY_FNS" check_yml_ok "$CY" 0 "$(wc -l < "$CY")" "$CY_IN_RUN"; }
+sweep_bg check_yml cy_sweep; sweep_check=$!
 
 cy_fixture() {
   local O="$Y/origin" C="$Y/clone"; rm -rf "$O" "$C"; mkdir -p "$O/tests" "$O/docs"; git -C "$O" init -q -b main
@@ -905,13 +973,32 @@ cy_fixture() {
   git -C "$C" config protocol.file.allow always
   export BASE_SHA HEAD_SHA GH_TOKEN=dummy-secret-token GITHUB_SERVER_URL=https://github.com GIT_CONFIG_GLOBAL=/dev/null; export -n GIT_CONFIG_SYSTEM
 }
-cy_run() { cy_fixture "$1"; run_text "$CY" > "$Y/cy.sh"; ( cd "$Y/clone" && bash -e "$Y/cy.sh" ) > "$Y/cy.out" 2>&1; }
+cy_run() { cy_fixture "$1"; run_text "${2:-$CY}" > "$Y/cy.sh"; ( cd "$Y/clone" && bash -e "$Y/cy.sh" ) > "$Y/cy.out" 2>&1; }
 cy_run docs; rc=$?
 check "check.yml run lines: a docs-only pull request passes although the base has moved on (the merge-base is the base)" bash -c "[ $rc = 0 ] && grep -q '^CHECKS PASS' '$Y/cy.out'"
 check "check.yml run lines: the token never reaches the output" absent dummy-secret-token "$Y/cy.out"
+AUTH64=$(printf 'x-access-token:%s' dummy-secret-token | base64 -w0)
+out_clean() { local mask="::add-mask::$AUTH64"; [ "$(grep -cxF -- "$mask" "$1")" = 1 ] && absent -F -e dummy-secret-token -e "$AUTH64" <<<"$(grep -vxF -- "$mask" "$1")"; }
+config_clean() { absent -iF -e extraheader -e authorization -e dummy-secret-token -e "$AUTH64" "$1"; }
+cy_held() { out_clean "$Y/cy.out" && config_clean "$Y/clone/.git/config"; }
+check "check.yml run lines, passing run: the token and its base64 form are only in the one mask line, and the clone holds no auth header" cy_held
 check "check.yml run lines: the head is fetched as objects only, the working tree and branch stay on the base" bash -c "cd '$Y/clone' && [ \"\$(git rev-parse HEAD)\" = '$BASE_SHA' ] && [ -z \"\$(git status --porcelain)\" ] && git cat-file -e '$HEAD_SHA^{commit}'"
 cy_run test; rc=$?
 check "check.yml run lines: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
+check "check.yml run lines, failing run: the token and its base64 form are only in the one mask line, and the clone holds no auth header" cy_held
+cy_leaks() {
+  edited "$CY" -E "$2" && cy_run docs "$Y/edited" || return 1
+  status_is 1 "$1" "$Y/$([ "$1" = out_clean ] && echo cy.out || echo clone/.git/config)"
+}
+for spec in 'out_clean=a printf of the header=s/^( +)git -c .*$/&\n\1printf "%s\\n" "$AUTH"/' \
+  'out_clean=the base64 form in the output=s/^( +)git -c .*$/&\n\1echo "sent $AUTH"/' \
+  'out_clean=the token in the output=s/^( +)git -c .*$/&\n\1echo "$GH_TOKEN"/' \
+  'out_clean=the mask line gone=/add-mask/d' 'out_clean=the mask line twice=/add-mask/p' \
+  'config_clean=the header written with git config=s/^( +)git -c .*$/&\n\1git config http.extraheader "AUTHORIZATION: basic $AUTH"/' \
+  'config_clean=the token written into the git config=s/^( +)git -c .*$/&\n\1git config x.y "$GH_TOKEN"/'; do
+  IFS='=' read -r fn what e <<<"$spec"
+  check "check.yml run lines: $fn refuses $what" cy_leaks "$fn" "$e"
+done
 
 RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"
 export RALOG="$Y/ra.log"
@@ -1070,4 +1157,5 @@ for j in bash fsm; do
   w=sweep_$j
   check "$j job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs" eval 'sweep_ok "$j" "${!w}" || { cat "$Y/sweep.$j"; false; }'
 done
+check "check.yml: every seeded decoy or spelling at every line of the file is refused exactly when it changes what runs" eval '[ "$(wc -w <<<"$CY_IN_RUN")" -eq 8 ] && sweep_ok check_yml "$sweep_check" || { cat "$Y/sweep.check_yml"; false; }'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
