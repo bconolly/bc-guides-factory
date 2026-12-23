@@ -377,7 +377,7 @@ One home for each shared piece:
 | `ra_without <names>`: every suite except the named ones ran once | `tests/ci_test.sh` | S22-T3 |
 | `job_is <file> <job> <expected>`: exact job text | `tests/ci_test.sh` | S22-T4 |
 
-### S22 checked on 23/12/2026, and what is left to test
+### S22 checked on 23/12/2026
 
 Run by the main session with git 2.43.0 on this repo's history since the Baseline (18 merge and file pairs that the guard looks at):
 
@@ -385,12 +385,10 @@ Run by the main session with git 2.43.0 on this repo's history since the Baselin
 - 17 of the 18 pairs have a non-zero `merge-tree` exit, mostly because another file conflicted. So requiring exit 0 from it would flag clean merges.
 - The one-file merge gives the same skip or count answer as today's guard for all 18 pairs, and counts the rename fixture as a change.
 - 4213f59, f110b8c and f910ef3 are ancestors of the cutoff. No commit after the cutoff changes `check-patterns.sh`. No file under `tests/` was renamed since the Baseline.
-
-| Still unknown | Tested in | If it fails |
-|---|---|---|
-| Whether every existing commit passes the mode comparison | S22-T1 | Report the commit and its files. Add a reasoned late row only if the change is real; otherwise ask the owner |
-| The exact output layout of `git log -z --name-only` with a custom format | S22-T1 | List commits first, then read each commit's names with `-z` |
-| Whether the new ranking leaves every existing commit with an owner that has a row | S22-T2 | Same as the first line |
+- All 18 pairs pass the mode comparison.
+- `git log -z --name-only --format='C %H'` puts a newline before the first name of an ordinary commit, but a NUL before the first name of a merge. So S22-T1 lists the commits first, then reads each commit's names with `-z`.
+- The new ranking gives the same owner as today's `task_of` for all 239 commits since the Baseline that touch the guarded paths, and for an uncommitted edit.
+- If a commit fails a new rule while a task is built, report the commit and its files. Add a reasoned late row only if the change is real; otherwise ask the owner.
 
 ### S22 acceptance criteria
 
