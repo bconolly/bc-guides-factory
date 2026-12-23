@@ -82,6 +82,7 @@ A customer starts with `start-here.md` and `glossary.md` and adds the rest when 
 | S30-T1 | Pattern and agent instructions | `patterns/shared-brain/{README.md,AGENT.md}`, a link in `README.md` | 220 | AC-71 to AC-79, AC-81 |
 | S30-T2 | Starter templates | `patterns/shared-brain/templates/`, six pages | 260 | AC-71, AC-96 |
 | S30-T3 | Try it on Armature's own brain **[owner]** | `docs/spikes/s30-shared-brain.md`. The owner picks the tool, fills in the templates and accepts the facts. A fresh cloud session answers 10 questions with answers in the brain and 3 without. Records scores and problems only, no facts, questions or account names | 60 | AC-72, AC-76, AC-80, AC-81 |
+| S30-T4 | Shorter answers and open review notes | `patterns/shared-brain/{README.md,AGENT.md}`, `docs/plan/{architecture-shared-brain,security}.md`, `docs/spikes/s30-shared-brain.md`. Short answer layout, a rule that agents leave the copied rules page alone, the six open S30 rows of `docs/plan/deferred.md`, and new status wording for the five shared brain security rows | 50 | AC-72, AC-73, AC-76 |
 
 No property tests: there is no logic to test.
 

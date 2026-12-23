@@ -245,8 +245,8 @@ Checking:
 ## Acceptance criteria
 
 - AC-71: The pattern defines each fact's fields in one place: id, fact, project (or all), status, trust, owner role, source, checked and check-again dates, and who accepted it.
-- AC-72: Asked to check the brain, an agent lists facts that are out of date, disputed, missing a field, or accepted without a name and date. An assumption needs no source.
-- AC-73: An agent answers from accepted facts only and gives the source and checked date. Problem facts carry a warning.
+- AC-72: Asked to check the brain, an agent lists facts that are out of date, disputed, missing a field, or accepted without a role and date. An assumption needs no source.
+- AC-73: An agent answers from accepted facts only. It gives a short answer, then one line with the fact's id, source and checked date. It adds a warning only when a fact has a problem.
 - AC-74: When nothing matches, the agent says it does not know and does not guess.
 - AC-75: Suggestions are marked as suggestions and are never used as answers.
 - AC-76: The agent instructions forbid accepting a fact, and the checklist helps the customer set access so the tool blocks it where it can.
