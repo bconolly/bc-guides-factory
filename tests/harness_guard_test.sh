@@ -5,9 +5,11 @@ CHANGES="$ROOT/docs/harness-changes.md"
 GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
 LOCK_LIST=template/.github/scripts/lock-files.txt
+PATTERNS=template/.github/scripts/check-patterns.sh
 CUTOFF=f797c6528b28ac37e5678a1cf6ccfee4a5e9f33b
-PER_TASK=("$LOCK_LIST" template/.github/scripts/check.sh template/.github/workflows/check.yml .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh)
-HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh tests/_seed.sh template/.github/scripts/check-patterns.sh "${PER_TASK[@]}")
+readonly CUTOFF
+PER_TASK=("$LOCK_LIST" template/.github/scripts/check.sh template/.github/workflows/check.yml .github/scripts/check-commit-size.sh template/.github/scripts/check-commit-size.sh "$PATTERNS")
+HARNESS_PATHS=(template/.claude template/CLAUDE.md capabilities/autonomous tests/fixtures/gate-tests.txt tests/harness_guard_test.sh tests/run-all.sh tests/_lib.sh tests/_seed.sh "${PER_TASK[@]}")
 pass=0; fail=0
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
@@ -65,12 +67,22 @@ check_lines() { P="check \"$1\"" awk '{ s = $0; sub(/^[ \t]+/, "", s); if (index
 
 sole_line() { local l; l=$(cat); [ -n "$l" ] && [ "$(printf '%s\n' "$l" | wc -l)" -eq 1 ] && printf '%s\n' "$l"; }
 
-first_version_line() {
-  local c l
-  for c in $(git -C "$GATE_ROOT" log --reverse --format=%H -S"check \"$2\"" -- "tests/$1" 2>/dev/null); do
-    l=$(git -C "$GATE_ROOT" show "$c:tests/$1" 2>/dev/null | check_lines "$2" | sole_line) && { printf '%s\n' "$l"; return 0; }
+first_yield() {
+  local root=$1 path=$2 pick=$3 c v; shift 3
+  for c in $(git -C "$root" log --reverse --format=%H "$pick" -- "$path" 2>/dev/null); do
+    v=$(git -C "$root" show "$c:$path" 2>/dev/null | "$@") && [ -n "$v" ] && { printf '%s\n' "$v"; return 0; }
   done
   return 1
+}
+
+sole_check_line() { check_lines "$1" | sole_line; }
+
+first_version_line() { first_yield "$GATE_ROOT" "tests/$1" -S"check \"$2\"" sole_check_line "$2"; }
+
+cutoff_of() { sed -n 's/^CUTOFF=\([0-9a-f]\{40\}\)$/\1/p' | head -1; }
+
+cutoff_pinned() {
+  local first; first=$(first_yield "$1" "$2" -G'^CUTOFF=' cutoff_of) && [ "$first" = "$3" ]
 }
 
 baseline_line() {
@@ -107,18 +119,25 @@ paths_unrecorded() {
 
 progress_bases() { sed -n 's/^| *\([^ |]*\) *|.*base: \([0-9a-f]\{40\}\)\(, head: \([0-9a-f]\{7,40\}\)\)\{0,1\}.*/\1\t\2\t\4/p' "$1" 2>/dev/null; }
 
+head_rank() {
+  [ -n "$3" ] && git -C "$1" merge-base --is-ancestor "$3" HEAD 2>/dev/null || return 1
+  [ "$2" != HEAD ] && git -C "$1" merge-base --is-ancestor "$2" "$3" 2>/dev/null && return 2
+  return 0
+}
+
 task_of() {
-  local id b h n own best="" besth="" bestn=-1 bestown=0
+  local id b h n row rank best="" bestrank=0 newest=-1 tied=()
   while IFS=$'\t' read -r id b h; do
     { [ "$2" = HEAD ] || [ "$b" != "$(git -C "$1" rev-parse "$2")" ]; } && git -C "$1" merge-base --is-ancestor "$b" "$2" 2>/dev/null || continue
     n=$(git -C "$1" rev-list --count "$b")
-    own=0; [ -z "$h" ] || ! git -C "$1" merge-base --is-ancestor "$2" "$h" 2>/dev/null || own=1
-    [ "$n" -gt "$bestn" ] || { [ "$n" -eq "$bestn" ] && [ "$own" -gt "$bestown" ]; } || continue
-    best=$id; besth=$h; bestn=$n; bestown=$own
+    [ "$n" -le "$newest" ] || { newest=$n; tied=(); }
+    [ "$n" -lt "$newest" ] || tied+=("$id"$'\t'"$h")
   done < <(progress_bases "$1/docs/plan/progress.md")
-  if [ -n "$besth" ] && git -C "$1" merge-base --is-ancestor "$besth" HEAD 2>/dev/null; then
-    git -C "$1" merge-base --is-ancestor "$2" "$besth" 2>/dev/null || best=""
-  fi
+  for row in "${tied[@]}"; do
+    IFS=$'\t' read -r id h <<<"$row"
+    head_rank "$1" "$2" "$h"; rank=$?
+    [ "$rank" -le "$bestrank" ] || { best=$id; bestrank=$rank; }
+  done
   printf '%s\n' "$best"
 }
 
@@ -187,17 +206,19 @@ commit_names() {
 }
 
 tasks_unrecorded() {
-  local root=$1 base=$2 cutoff=$3 changes=$4 c f list full later after clean; shift 4
+  local root=$1 base=$2 cutoff=$3 changes=$4 c f list full later after since clean; shift 4
   { git -C "$root" merge-base --is-ancestor "$cutoff" HEAD || printf 'unreadable\tcutoff %s\n' "$cutoff"
     list=$(git -C "$root" log --format=%H "$base..HEAD" -- tests "${PER_TASK[@]}") || printf 'unreadable\t%s\n' "$base..HEAD"
     full=$(git -C "$root" log --full-history --format=%H "$cutoff..HEAD" -- tests "${PER_TASK[@]}") || printf 'unreadable\t%s\n' "$cutoff..HEAD"
     later=$(git -C "$root" rev-list --full-history --merges "$cutoff..HEAD") || printf 'unreadable\t%s\n' "$cutoff..HEAD"
     for c in $(printf '%s\n' $list $full $later | sort -u) HEAD; do
-      after='' clean=mechanical_merge
+      after='' since='' clean=mechanical_merge
       [[ $'\n'$later$'\n' != *$'\n'$c$'\n'* ]] || after=1 clean=clean_merge
+      [[ $c != HEAD && -z $after && $'\n'$full$'\n' != *$'\n'$c$'\n'* ]] || since=1
       commit_names "$root" "$c" "$after" > "$TMP/names" || printf 'unreadable\t%s\n' "$c"
       while IFS= read -r -d '' f <&3; do
         per_task_path "$f" || [[ $f == tests/*_test.sh && $f != tests/*/* ]] || continue
+        [ "$f" != "$PATTERNS" ] || [ -n "$since" ] || continue
         "$clean" "$root" "$c" "$f" || change_unrecorded "$root" "$changes" "$c" "${f#tests/}" "$@"
       done 3< "$TMP/names"
     done; } | sort -u
@@ -214,6 +235,7 @@ lib_check_ok() {
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 BASE=$(first_baseline "$ROOT" docs/harness-changes.md)
 check "the Baseline line is the one first committed" baseline_pinned "$ROOT" docs/harness-changes.md
+check "the cutoff is the one first committed" cutoff_pinned "$ROOT" tests/harness_guard_test.sh "$CUTOFF"
 check "the Baseline commit is present in this clone" baseline_present "$ROOT" "${BASE:-HEAD}"
 check "harness-changes.md has a Baseline line naming a commit" sh -c "[ -n '$BASE' ] && git -C '$ROOT' cat-file -e '$BASE^{commit}'"
 check "the Baseline is an ancestor of HEAD" git -C "$ROOT" merge-base --is-ancestor "${BASE:-HEAD}" HEAD
@@ -688,5 +710,77 @@ prop_merges() {
 echo "merge property seed: GUARD_SEED=$SEED"
 check "property: over 80 seeded two-parent merges a merge is skipped only when its mode and bytes equal the clean merge of that one path" prop_merges direct
 check "property: over the same merges tasks_unrecorded, past the cutoff, reports exactly those where a parent's change to the path is not the three-way result" prop_merges listed
+
+rows_on() {
+  local base=$1 i=0 h; shift
+  for h in "$@"; do i=$((i+1)); printf '| R%s | building | 0 | base: %s%s |\n' "$i" "$base" "${h:+, head: $h}"; done
+}
+owner_of() { rows_on "$2" "${@:4}" > "$1/docs/plan/progress.md"; task_of "$1" "$3"; }
+I="$TMP/ti"; newrepo "$I"; mkdir -p "$I/docs/plan"; git -C "$I" commit -qm base --allow-empty; I0=$(git -C "$I" rev-parse HEAD)
+git -C "$I" commit -qm one --allow-empty; I1=$(git -C "$I" rev-parse HEAD)
+check "task_of prefers a head that holds the commit to no head, listed first" test "$(owner_of "$I" "$I0" "$I1" "$I1" '')" = R1
+check "task_of prefers a head that holds the commit to no head, listed second" test "$(owner_of "$I" "$I0" "$I1" '' "$I1")" = R2
+check "task_of prefers a head that holds the commit to one that excludes it, listed first" test "$(owner_of "$I" "$I0" "$I1" "$I1" "$I0")" = R1
+check "task_of prefers a head that holds the commit to one that excludes it, listed second" test "$(owner_of "$I" "$I0" "$I1" "$I0" "$I1")" = R2
+check "task_of prefers no head to one that excludes the commit, listed first" test "$(owner_of "$I" "$I0" "$I1" '' "$I0")" = R1
+check "task_of prefers no head to one that excludes the commit, listed second" test "$(owner_of "$I" "$I0" "$I1" "$I0" '')" = R2
+check "task_of keeps the first row when both heads hold the commit" test "$(owner_of "$I" "$I0" "$I1" "$I1" "$I1")" = R1
+check "task_of gives no owner when every head on the newest base excludes the commit" test -z "$(owner_of "$I" "$I0" "$I1" "$I0" "$I0")"
+check "task_of gives an uncommitted edit to no task when every row on the newest base has finished" test -z "$(owner_of "$I" "$I0" HEAD "$I1" "$I0")"
+check "task_of gives an uncommitted edit to the row still building, not to one that finished at HEAD" test "$(owner_of "$I" "$I0" HEAD "$I1" '')" = R2
+
+K="$TMP/cp"; newrepo "$K"; mkdir -p "$K/docs/plan" "$K/${PATTERNS%/*}"; echo ': 0' > "$K/$PATTERNS"
+git -C "$K" add -A; git -C "$K" commit -qm base; K0=$(git -C "$K" rev-parse HEAD)
+echo ': 1' > "$K/$PATTERNS"; git -C "$K" commit -qam "first task edits the patterns"; K1=$(git -C "$K" rev-parse HEAD)
+echo ': 2' > "$K/$PATTERNS"; git -C "$K" commit -qam "second task edits them"; K2=$(git -C "$K" rev-parse HEAD)
+printf '| TA | done | 1 | base: %s, head: %s |\n| TB | building | 0 | base: %s |\n' "$K0" "$K1" "$K1" > "$K/docs/plan/progress.md"
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n| 1/1 | S | TA | %s | changed | first edit | AC-88 |\n' "$PATTERNS" > "$TMP/cpc.md"
+check "tasks_unrecorded reports a task that changed check-patterns.sh after the cutoff with no row of its own" test "$(tasks_unrecorded "$K" "$K0" "$K0" "$TMP/cpc.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$PATTERNS")"
+check "tasks_unrecorded judges only the check-patterns.sh changes after the cutoff" test "$(tasks_unrecorded "$K" "$K0" "$K1" "$TMP/nr.md" "$TMP/gx.txt")" = "$(printf 'TB\t%s' "$PATTERNS")"
+check "tasks_unrecorded accepts check-patterns.sh changes up to the cutoff with no row" test -z "$(tasks_unrecorded "$K" "$K0" "$K2" "$TMP/nr.md" "$TMP/gx.txt")"
+echo ': 3' > "$K/$PATTERNS"; printf '| TC | building | 0 | base: %s |\n' "$K2" >> "$K/docs/plan/progress.md"
+check "tasks_unrecorded counts an uncommitted edit to check-patterns.sh for the newest task" test "$(tasks_unrecorded "$K" "$K0" "$K2" "$TMP/cpc.md" "$TMP/gx.txt")" = "$(printf 'TC\t%s' "$PATTERNS")"
+
+C="$TMP/cu"; newrepo "$C"; printf 'x=1\n' > "$C/g.sh"; git -C "$C" add -A; git -C "$C" commit -qm "no cutoff yet"
+A40=$(printf 'a%.0s' $(seq 40)); B40=$(printf 'b%.0s' $(seq 40))
+check "cutoff_pinned fails while no cutoff is committed" bash -c "$(declare -f cutoff_pinned cutoff_of first_yield); ! cutoff_pinned '$C' g.sh '$A40'"
+printf 'CUTOFF=%s\n' "$A40" > "$C/g.sh"; git -C "$C" commit -qam "add the cutoff"
+check "cutoff_pinned accepts the first committed cutoff" cutoff_pinned "$C" g.sh "$A40"
+printf 'CUTOFF=%s\n' "$B40" > "$C/g.sh"; git -C "$C" commit -qam "move it"
+check "cutoff_pinned fails for a moved cutoff, committed or not" bash -c "$(declare -f cutoff_pinned cutoff_of first_yield); ! cutoff_pinned '$C' g.sh '$B40'"
+
+prop_owner() {
+  local P="$TMP/po-rank" i j n q kind best bestr r hs=() want got b c1 c2 side seen=()
+  newrepo "$P"; mkdir -p "$P/docs/plan"
+  git -C "$P" commit -qm base --allow-empty; b=$(git -C "$P" rev-parse HEAD)
+  git -C "$P" commit -qm one --allow-empty; c1=$(git -C "$P" rev-parse HEAD)
+  git -C "$P" commit -qm two --allow-empty; c2=$(git -C "$P" rev-parse HEAD)
+  side=$(git -C "$P" commit-tree "$c2^{tree}" -p "$c2" -m side)
+  RANDOM=$SEED
+  for i in $(seq 1 60); do
+    q=$c1; [ $((RANDOM % 2)) -eq 0 ] || q=HEAD
+    n=$((RANDOM % 4 + 1)); hs=(); best=''; bestr=0
+    for ((j = 1; j <= n; j++)); do
+      r=1
+      case $((RANDOM % 7)) in
+        0) kind='' ;;
+        1) kind=$(printf %s "$c1" | cut -c1-4) ;;
+        2) kind=$side ;;
+        3) kind=$b; r=0 ;;
+        4) kind=$c1; r=2 ;;
+        5) kind=$c2; r=2 ;;
+        *) kind=$(printf %s "$c2" | cut -c1-7); r=2 ;;
+      esac
+      [ "$q" != HEAD ] || [ "$r" != 2 ] || r=0
+      hs+=("$kind"); [ "$r" -le "$bestr" ] || { best=R$j; bestr=$r; }
+    done
+    got=$(owner_of "$P" "$b" "$q" "${hs[@]}")
+    [ "$got" = "$best" ] || { echo "case $i: owner of $q was '$got', not '$best' (GUARD_SEED=$SEED)"; return 1; }
+    seen[bestr]=1
+  done
+  [ "${#seen[@]}" -eq 3 ] || { echo "not every rank won a case (GUARD_SEED=$SEED)"; return 1; }
+}
+echo "owner property seed: GUARD_SEED=$SEED"
+check "property: over 60 seeded sets of rows on one base the first best-ranked row wins, and an uncommitted edit never goes to a head in history" prop_owner
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
