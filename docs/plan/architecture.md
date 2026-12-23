@@ -467,3 +467,4 @@ Line counts are estimates. Every task that changes a gate test file also adds it
 - D-S22-1: `check.yml` keeps passing the auth header as it does now. Card: "Drop S10-T4-sec-6 (Recommended)".
 - D-S22-2: S22-T7 makes the installed hidden character check stricter, for `.github/` and `.claude/` only. Card: "Approve stricter check (Recommended)".
 - D-S22-3: `check-patterns.sh` becomes per-task from the cutoff commit. Older commits keep the one row they have. Card: "Approve S22".
+- D-S22-4: a merge after the cutoff commit that drops one side's change to a gate test file or per-task path is also reported, even when the result equals the other parent. Merges up to the cutoff keep the rules they had, so f312279 and fe31963, which kept main's version, are not re-judged. Measured on 23/12/2026: applied to all 124 merges since the Baseline, those two are the only ones this rule adds. Card: "Start from today's main (Recommended)".
