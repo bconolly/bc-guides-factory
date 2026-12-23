@@ -4,7 +4,9 @@ A record is untrusted. Only ids, dates, line numbers and counts leave this modul
 A reader returns None when its records are absent, raises Unreadable when they are present and cannot be
 read, and otherwise returns its findings.
 """
+import errno
 import functools
+import hashlib
 import os
 import re
 import stat
@@ -21,6 +23,7 @@ MAX_ROWS = 2000
 MAX_IDS = 20
 MAX_ID = 40
 MAX_CITED = 500
+MAX_SUBJECT = 200
 TIMEOUT = 60
 OBSERVATIONS = Path(__file__).resolve().parents[5] / "template/.claude/skills/build-slice/observations.sh"
 EVALS, TASKS = "docs/evals.md", "docs/eval-tasks.md"
@@ -28,7 +31,7 @@ PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
 _ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
 _TOKEN = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
 _DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
-_SEPARATOR = re.compile(r"\|(\s*:?-{3,}:?\s*\|?)+")
+_CELL = re.compile(r":?-{3,}:?")
 _VERDICT = re.compile(r"[*_` ]*(helped|hurt|no observed effect|confounded)\b", re.IGNORECASE)
 _MISSES = ["date", "task", "what slipped", "caught by", "gate that should have caught it", "times seen"]
 _TASKS = ["id", "input", "criteria", "check", "source", "status"]
@@ -36,21 +39,27 @@ _RUNS = ["date", "change", "task", "result", "evidence"]
 
 
 class Refused(Exception):
-    pass
+    def __init__(self, message, why="refused"):
+        super().__init__(message)
+        self.why = why
+
+
+class Bad(ValueError):
+    """A record that does not have the expected shape, told in fixed words."""
 
 
 class Unreadable(ValueError):
-    pass
+    """Carries the reason in fixed words, never text from a record."""
 
 
 def read_capped(path):
     """A link is not followed, and a pipe or device cannot make the run wait."""
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise Refused("%s is not a regular file" % path)
+            raise Refused("%s is not a regular file" % path, "not a regular file")
         data = stream.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
-        raise Refused("%s is too large" % path)
+        raise Refused("%s is too large" % path, "too large")
     return data
 
 
@@ -61,13 +70,29 @@ def git_output(project, *args):
     return done.stdout.strip()
 
 
+def _reason(error):
+    if isinstance(error, Bad):
+        return str(error)
+    if isinstance(error, Refused):
+        return error.why
+    if isinstance(error, UnicodeError):
+        return "not UTF-8 text"
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "timed out"
+    if isinstance(error, subprocess.CalledProcessError):
+        return "%s failed" % ("git" if error.cmd[0] == "git" else "observations.sh")
+    if isinstance(error, OSError):
+        return "a symbolic link" if error.errno == errno.ELOOP else "could not be opened"
+    return "a value in it could not be read"
+
+
 def _reader(read):
     @functools.wraps(read)
     def guarded(project):
         try:
             return read(Path(project).resolve())
         except (OSError, ValueError, RuntimeError, Refused, subprocess.SubprocessError) as error:
-            raise Unreadable(type(error).__name__) from None
+            raise Unreadable(_reason(error)) from None
     return guarded
 
 
@@ -79,8 +104,13 @@ def _text_of(project, name):
     except FileNotFoundError:
         return None
     if path.resolve() != path:
-        raise Refused("%s is reached through a symbolic link" % name)
+        raise Refused("%s is reached through a symbolic link" % name, "a symbolic link")
     return read_capped(path).decode("utf-8")
+
+
+def _is_separator(line):
+    """Read cell by cell: one pattern over the whole line can take exponential time."""
+    return line.startswith("|") and all(_CELL.fullmatch(c.strip()) for c in line[1:].removesuffix("|").split("|"))
 
 
 def _tables(text):
@@ -94,17 +124,17 @@ def _tables(text):
         if not line.startswith("|"):
             continue
         cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.removeprefix("|").removesuffix("|"))]
-        if n < len(lines) and _SEPARATOR.fullmatch(lines[n].strip()):
+        if n < len(lines) and _is_separator(lines[n].strip()):
             rows = []
             tables.append((heading, [c.casefold() for c in cells], rows))
-        elif rows is not None and not _SEPARATOR.fullmatch(line):
+        elif rows is not None and not _is_separator(line):
             rows.append((n, cells))
     return tables
 
 
 def _rows(rows, header):
     if len(rows) > MAX_ROWS or any(len(cells) < len(header) for _, cells in rows):
-        raise ValueError("table rows")
+        raise Bad("too many rows or a short row")
     return rows
 
 
@@ -114,7 +144,7 @@ def _section(text, heading, header):
         return None
     found = [rows for name, top, rows in _tables(text) if name == heading and top == header]
     if not found:
-        raise ValueError("no %s table" % heading)
+        raise Bad("no %s table" % heading)
     return _rows([row for rows in found for row in rows], header)
 
 
@@ -127,13 +157,20 @@ def _finding(rule, subject, severity, path, lines, detail=None):
     return report.finding(rule, subject, severity, cited, detail or report.RULES[rule][2])
 
 
+def _bounded(key):
+    """Short enough for a report to hold, and still different for different rows."""
+    if len(key) <= MAX_SUBJECT:
+        return key
+    return "%s %s" % (key[:MAX_SUBJECT], hashlib.sha256(key.encode()).hexdigest()[:16])
+
+
 def _miss_keys(rows):
     """Yields (line, key, ids, cells). The key is made of the date and task ids, so it survives a moved row."""
     seen = {}
     for n, cells in rows:
         ids = [t for t in _TOKEN.findall(cells[1]) if _is_id(t)][:MAX_IDS]
         date = cells[0] if _DATE.fullmatch(cells[0]) else "no date"
-        key = "%s %s" % (date, " ".join(ids) or "no task id")
+        key = _bounded("%s %s" % (date, " ".join(ids) or "no task id"))
         seen[key] = seen.get(key, 0) + 1
         yield n, key if seen[key] == 1 else "%s (%d)" % (key, seen[key]), ids, cells
 
@@ -142,7 +179,7 @@ def _repeated(misses):
     gates, found = {}, []
     for n, key, _, cells in misses:
         if not re.fullmatch(r"[0-9]{1,4}", cells[-1]):
-            raise ValueError("times seen")
+            raise Bad("times seen is not a number")
         if int(cells[-1]) >= 2:
             found.append(_finding("repeated-miss", key, "medium", EVALS, [n],
                                   "A reviewer miss was seen %d times" % int(cells[-1])))
@@ -230,7 +267,7 @@ def _parsed(output):
     if output == "NO DONE ROWS TO OBSERVE\n":
         return None
     if len(lines) < 3 or lines[-1] or not lines[-2].startswith("CANDIDATES ONLY:"):
-        raise ValueError("observations output")
+        raise Bad("unexpected output from observations.sh")
     routed, unclosed = None, 0
     for line in lines[:-2]:
         if match := _ROUTED.fullmatch(line):
@@ -238,9 +275,9 @@ def _parsed(output):
         elif match := _UNCLOSED.fullmatch(line):
             unclosed = int(match[1])
         elif not _OTHER.fullmatch(line):
-            raise ValueError("observations output")
+            raise Bad("unexpected output from observations.sh")
     if not routed:
-        raise ValueError("observations output")
+        raise Bad("unexpected output from observations.sh")
     name = routed[1] if _is_id(routed[1]) else "unknown"
     return name, [1, *(int(routed[i]) for i in range(2, 7)), unclosed]
 
@@ -260,7 +297,7 @@ def _outcomes(text, plan):
     rows = [(n, line) for n, line in enumerate(text.split("\n"), 1)
             if line.lstrip().startswith("|") and "done" in re.sub(r"[`*_ \t\r]", "", line).lower()]
     if len(rows) > MAX_ROWS:
-        raise ValueError("too many rows")
+        raise Bad("too many rows or a short row")
     slices, deadline = {}, time.monotonic() + TIMEOUT
     with tempfile.TemporaryDirectory() as made:
         folder = Path(made)

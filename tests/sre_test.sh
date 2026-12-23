@@ -449,9 +449,19 @@ def noise(r):
     return MARK + "".join(r.choice(NOISE) for _ in range(r.randint(0, 3))).replace("\x00", "")
 
 
+LONG_IDS = ", ".join("T%d%s" % (1000 + i, ".1111" * 7) for i in range(records.MAX_IDS))
+
+
+def loads(found):
+    one = {"schema": 1, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None,
+           "findings": list({f["id"]: f for f in found}.values()), "gone": [], "unread": [], "not_measured": []}
+    one = report.compare(None, one)
+    return report.load_report(json.dumps(one))
+
+
 def hostile(r):
     """Well formed tables whose free text is hostile."""
-    misses = [[r.choice(["15/12/2026", noise(r)]), r.choice(["T1", "T1.9, S9-T6", "T1" + ".1" * 400, noise(r)]), noise(r), noise(r), noise(r),
+    misses = [[r.choice(["15/12/2026", noise(r)]), r.choice(["T1", "T1.9, S9-T6", "T1" + ".1" * 400, LONG_IDS, noise(r)]), noise(r), noise(r), noise(r),
                str(r.randint(1, 4))] for _ in range(r.randint(1, 5))]
     results = [["24/12/2026", noise(r), noise(r), noise(r), noise(r), noise(r), noise(r), r.choice(["not yet", noise(r)])]
                for _ in range(r.randint(1, 5))]
@@ -495,6 +505,7 @@ def readers_on_any_text():
                     seen.add("unreadable")
                     continue
                 seen.add("absent" if found is None else "found" if found else "empty")
+                loads(found or [])
                 for f in found or ():
                     for e in f["evidence"]:
                         lines = (folder / e["path"]).read_bytes().decode("utf-8").split("\n")
@@ -528,12 +539,42 @@ def no_text_reaches_a_report():
                 except records.Unreadable:
                     counted.add("unreadable")
             counted |= {f["rule"] for f in found}
-            one = {"schema": 1, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None,
-                   "findings": list({f["id"]: f for f in found}.values()), "gone": [], "unread": [], "not_measured": []}
-            one = report.compare(None, one)
-            written = json.dumps(report.load_report(json.dumps(one))) + report.render(one)
+            one = loads(found)
+            written = json.dumps(one) + report.render(one)
             assert MARK not in written and "img" not in written, case
     assert {"miss-without-eval", "repeated-miss", "verdict-missing", "evals-not-run", "review-outcomes"} <= counted, counted
+
+
+def read_all(folder):
+    for _, _, read in records.READERS.values():
+        try:
+            read(folder)
+        except records.Unreadable:
+            pass
+
+
+def hostile_lines():
+    size = records.MAX_BYTES - 1000
+    shapes = [("-", "x"), (" ", "x"), (":", ""), ("|", "x"), ("---|", "x"), (" :--- ", "x"), ("--- ", "x"), ("*", "x"), ("a.", ""), ("a|", "")]
+    lines = ["|" + "-" * 56 + "x", "|---" + " " * size + "x"] + ["|" + unit * (size // len(unit)) + end for unit, end in shapes]
+    with tempfile.TemporaryDirectory() as made:
+        for line in lines:
+            as_line = "## Reviewer misses\n| a |\n" + line + "\n"
+            as_cell = "## Tasks\n" + table(records._TASKS, []) + line + " | b | c | d | e | f |\n"
+            verdict = "| Verdict |\n|---|\n" + line + " |\n"
+            for text in (as_line, as_cell, verdict):
+                write(Path(made), {records.EVALS: text, records.TASKS: text})
+                read_all(Path(made))
+
+
+def long_subjects_stay_loadable():
+    other = LONG_IDS.rsplit(", ", 1)[0] + ", T9999" + ".1111" * 7
+    rows = [["15/12/2026", ids, "a", "b", "gate", "2"] for ids in (LONG_IDS, other, LONG_IDS)]
+    with tempfile.TemporaryDirectory() as made:
+        write(Path(made), {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, rows)})
+        write(Path(made), {records.TASKS: "## Tasks\n" + table(records._TASKS, [])})
+        found = records.reviewer_misses(Path(made))
+        assert len(loads(found)["findings"]) == len(found) == 7, found
 
 
 def fixture(folder):
@@ -568,6 +609,8 @@ recprop() { PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; $1" "${@:2}"
 check "property: on any text the readers only say could not be read, and cite lines that exist" recprop "readers_on_any_text()"
 check "property: T1 never matches T1.9" recprop "ids_do_not_prefix_match()"
 check "property: no table text or msg quote reaches a report" recprop "no_text_reaches_a_report()"
+check "hostile lines up to the size cap are read in time" timeout 60 env PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; hostile_lines()"
+check "rows with many long ids give findings a report can hold" recprop "long_subjects_stay_loadable()"
 
 R="$W/rec"; mkdir -p "$R/.claude/skills/build-slice"; git -C "$R" init -q
 printf 'touch "%s"\n' "$W/ran-project-script" > "$R/.claude/skills/build-slice/observations.sh"
@@ -603,15 +646,26 @@ copy notasks; rm "$W/notasks/docs/eval-tasks.md"
 from r3 "$W/notasks" 0 "no eval task file"; reads r3 evals "not measured"; reads r3 "reviewer misses" "not measured"; kept r3 5
 copy badtasks; printf '## Tasks\n\nno table\n' > "$W/badtasks/docs/eval-tasks.md"
 from r4 "$W/badtasks" 1 "a broken eval task file"; reads r4 "reviewer misses" "could not be read"; kept r4 5
+why() { check "  ...because: $3" grep -qxF "Could not be read: $2, $3." "$W/$1/report.md"; }
+why r4 "reviewer misses" "no tasks table"
 copy noplan; rm "$W/noplan/docs/plan/plan.md"
 from r5 "$W/noplan" 0 "no plan"; reads r5 "review outcomes" "not measured"; kept r5 3
 echo '| T1 | done | 1 | c4n-outside |' > "$W/outside.md"
 copy linked; ln -sf "$W/outside.md" "$W/linked/docs/plan/progress.md"
 from r6 "$W/linked" 1 "a link in place of a record"; reads r6 "review outcomes" "could not be read"
+why r6 "review outcomes" "a symbolic link"
 copy linkdir; mv "$W/linkdir/docs" "$W/elsewhere"; ln -s "$W/elsewhere" "$W/linkdir/docs"
 from r7 "$W/linkdir" 1 "a linked records folder"; reads r7 "change verdicts" "could not be read"
 copy odd; mkfifo "$W/odd/fifo"; rm "$W/odd/docs/evals.md"; mv "$W/odd/fifo" "$W/odd/docs/evals.md"
 from r8 "$W/odd" 1 "a pipe in place of a record"; reads r8 "change verdicts" "could not be read"
+why r8 "change verdicts" "not a regular file"
+copy shortrow; printf '| Verdict | x |\n|---|---|\n| c4n-short |\n| x | verdict |\n|---|---|\n| c4n |\n' > "$W/shortrow/docs/evals.md"
+from r9 "$W/shortrow" 1 "a short row"; why r9 "change verdicts" "too many rows or a short row"
+copy latin; printf '\377c4n' > "$W/latin/docs/evals.md"
+from r10 "$W/latin" 1 "a record that is not text"; why r10 "change verdicts" "not UTF-8 text"
+copy baddate; sed -i 's|23/12/2026 . c4n . ET-2|31/02/2026 \| c4n \| ET-2|' "$W/baddate/docs/eval-tasks.md"
+from r11 "$W/baddate" 1 "a date that does not exist"; why r11 evals "a value in it could not be read"
+check "  ...and no reason quotes a record" bash -c "! grep -q c4n '$W'/r9/report.* '$W'/r1[01]/report.*"
 check "  ...and nothing from outside is copied" bash -c "! grep -q c4n '$W'/r6/report.* '$W'/r7/report.*"
 
 cat > "$W/script.py" <<'PY'

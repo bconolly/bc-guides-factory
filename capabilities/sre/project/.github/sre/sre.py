@@ -30,7 +30,8 @@ def collect(project):
         try:
             found = read(project)
         except (OSError, ValueError) as error:
-            unread.append({"source": name, "why": type(error).__name__})
+            why = str(error) if isinstance(error, records.Unreadable) else type(error).__name__
+            unread.append({"source": name, "why": why})
             continue
         if found is None:
             not_measured.append({"source": name, "why": why, "how": how})
