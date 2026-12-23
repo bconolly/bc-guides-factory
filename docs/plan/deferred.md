@@ -424,3 +424,5 @@ Card answers. The chosen rows are planned in slice S15.
 | S30-T1-sec-5 | S30-T1 | the design's copy of the rules lacks the later additions; point it to the pattern's README instead (docs/plan/architecture-shared-brain.md:39) | security-reviewer | open |
 | S30-T2-sec-4 | S30-T2 | agents are not told to leave the copied rules page alone, so at access level 3 one could edit it; add a line under Suggesting (patterns/shared-brain/AGENT.md:30) | security-reviewer | open |
 | S30-T3-code-4 | S30-T3 | "Nothing here has been tried against a particular product" is no longer true after the trial; say it has had one small trial, so test your own tool (patterns/shared-brain/README.md:77) | code-reviewer | open |
+| S30-T3-sec-3 | S30-T3 | if the trial brain becomes a Google Doc, treat it as access level 3 until an edit attempt proves otherwise (docs/spikes/s30-shared-brain.md:24) | security-reviewer | open |
+| S30-T3-sec-4 | S30-T3 | read-only access was seen in the build session; the record does not say whether the trial session used the same connection (docs/spikes/s30-shared-brain.md:8) | security-reviewer | open |
