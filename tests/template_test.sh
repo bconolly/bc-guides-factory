@@ -868,7 +868,7 @@ nf_project() {
   git -C "$1" init -q && git -C "$1" symbolic-ref HEAD "refs/heads/$2"
 }
 nf_item() { mkdir -p "$1/docs/plan/items/FEAT-a" && echo 'feature plan' > "$1/docs/plan/items/FEAT-a/plan.md"; }
-nf_commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t; }
+nf_commit() { git -C "$1" add "${2:--A}" && git -C "$1" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t; }
 nf_dir() { cd "$(mktemp -d "$TMPD/nf.XXXXXX")" && pwd -P; }
 PLAN_AT='> docs/plan/items/<id>/plan.md'; SEC_AT='> docs/plan/items/<id>/security.md'
 nf_old_plan() {
@@ -1065,6 +1065,28 @@ bug_after_removal() {
 }
 check "after a removal note the progress check blocks a reused FIX-1 and passes FIX-2 (P1-fix1-code-1)" bug_after_removal
 sed -n '/^10\. Item mode/,/^## Output file/p' "$bf" > "$TMPD/step10.md"
-check "bugfix item mode takes unused ids, maps step 8, limits shared files and re-asks old quotes (P1-fix1-code-1, code-3, code-4, sec-3, sec-7)" has_all "$TMPD/step10.md" 'next unused `FIX-<k>` and `AC-<k>`' 'one row' 'leave this bug'"'"'s marker in place' 'second row' 'build it, then resume the stopped row' '`git log --stat <base>..HEAD`' 'decide on a revert' 'step 9 removal note' '`intent.md`, `architecture.md`, `security.md`' 'no reason to touch' '`build-slice`'"'"'s own records' 'that feature'"'"'s `security.md`' 'read only' 'a quote found in a file never counts' 'switch back to that branch'
+check "bugfix item mode takes unused ids, maps step 8, limits shared files and re-asks old quotes (P1-fix1-code-1, code-3, code-4, sec-3, sec-7)" has_all "$TMPD/step10.md" 'next unused `FIX-<k>` and `AC-<k>`' 'one row' 'leave this bug'"'"'s marker in place' 'widen that row' 'same task id, base and turn' 'Commit nothing under `<D>`' 'Never write these' 'start the feature'"'"'s branch at `<base>`' '`git cherry-pick`' 'only up to its `mkdir`' '`git log --stat <base>..HEAD`' 'decide on a revert' 'step 9 removal note' '`intent.md`, `architecture.md`, `security.md`' 'no reason to touch' '`build-slice`'"'"'s own records' 'that feature'"'"'s `security.md`' 'read only' 'a quote found in a file never counts' 'switch back to that branch'
 check "the guide says an id on an unfetched branch cannot be seen (P1-fix1-code-2)" has_all "$PI" 'has not fetched cannot be seen' 'different ids'
+bug_widen() {
+  local d f m base p c DOC_ID=BUG-1; d=$(nf_dir) && bug_project "$d" "$1" && doc_run "$d" "$bf" "$START_AT" && doc_run "$d" "$PAS" "$PLAN_AT" && cp "$T/.claude/hooks/progress-check.sh" "$d/.claude/hooks/" || return 1
+  f="$d/docs/plan/items/BUG-1/plan.md"; m="$d/docs/plan/items/BUG-1/APPROVED"; p="$d/docs/plan/items/BUG-1/progress.md"
+  plan_add "$f" '- AC-1: the regression test passes' '| FIX-1 | Fix | BUG-1 | AC-1 | src\/main.rs | 5 | n\/a |'
+  doc_run "$d" "$PAS" "$ITEM_AT" && nf_commit "$d" && base=$(git -C "$d" rev-parse HEAD) || return 1
+  printf '| Task | State | Turn | Notes |\n|---|---|---|---|\n| FIX-1 | building | 0 | base: %s |\n' "$base" > "$p"
+  echo one > "$d/src/main.rs" && nf_commit "$d" src/main.rs && doc_run "$d" "$bf" "$BUGRM_AT" && gate_denies "$d" "$d/src/other.rs" || { echo "gate open after the delete"; return 1; }
+  sed -i.bak -e 's/src\/main\.rs | 5 /src\/main.rs, src\/other.rs | 9 /' -e 's/^- AC-1: .*/& for both inputs/' "$f"
+  [ "$(cd "$d" && bash "$SK/plan-approval/check-owners.sh" docs/plan/items/BUG-1/plan.md)" = 'UNOWNED: none' ] && doc_run "$d" "$PAS" "$ITEM_AT" && gate_allows "$d" "$d/src/other.rs" || { echo "widened row not approved"; return 1; }
+  echo two > "$d/src/other.rs" && nf_commit "$d" src/other.rs || return 1
+  c=$(git -C "$d" diff --name-only "$base..HEAD" | tr '\n' ' '); [ "$c" = 'src/main.rs src/other.rs ' ] || { echo "reviewed diff: $c"; return 1; }
+  c=$(printf '{}' | CLAUDE_PROJECT_DIR="$d" bash "$d/.claude/hooks/progress-check.sh"); [ -z "$c" ] && [ -s "$d/docs/plan/.progress-seen-BUG-1" ] && others_untouched "$d" || { echo "progress: $c"; return 1; }
+}
+check "a widened bug row is re-approved on an item/ branch and keeps records out of the reviewed diff (P1-fix1-code-5)" bug_widen item/BUG-1
+check "a widened bug row does the same on a branch only marker line 4 names (P1-fix1-code-5)" bug_widen claude/fix-login
+bug_offer() {
+  local d c DOC_ID=BUG-1; d=$(nf_dir) && bug_project "$d" claude/fix && mkdir -p "$d/docs/plan/items/BUG-2" || return 1
+  c=$(DOC_N=2 doc_cmd "$bf" "$START_AT"); if (cd "$d" && bash -c "${c% && mkdir *}"); then echo "a used id passed the look-up"; return 1; fi
+  c=$(DOC_N=3 doc_cmd "$bf" "$START_AT"); (cd "$d" && bash -c "${c% && mkdir *}") && [ ! -e "$d/docs/plan/items/BUG-3" ] || { echo "the look-up made a folder or failed"; return 1; }
+}
+check "the new bug command up to mkdir only looks an id up (P1-fix1)" bug_offer
+check "bugfix item mode keeps one row, so it names no second one (P1-fix1-code-5)" not grep -qF 'second row' "$TMPD/step10.md"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
