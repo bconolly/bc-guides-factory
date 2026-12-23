@@ -1,14 +1,47 @@
+item_block() { printf '{"decision":"block","reason":"%s Tell the owner and stop."}\n' "$1"; exit 0; }
+item_pass() { [ -z "$item_link" ] || item_block "$item_link is a symbolic link, so the item record cannot be trusted."; exit 0; }
+item_record() {
+  progress="$plan_dir/progress.md"
+  if [ "$item_state" != legacy ] && { [ -L "$progress" ] || { [ -e "$progress" ] && [ ! -f "$progress" ]; }; }; then
+    item_block "$plan_rel/progress.md is a link or not a regular file."
+  fi
+  [ -f "$progress" ] || item_pass
+}
+item_named() {
+  local d id line4 found="" linked="" count=0
+  item_named_id=""
+  [[ $item_branch =~ ^[[:graph:]]+$ && $item_branch != *..* ]] || return 0
+  for d in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    id=${d##*/}
+    { [[ $id =~ ^[A-Za-z0-9._-]+$ ]] && [ -f "$d/APPROVED" ] && [ ! -L "$d/APPROVED" ]; } || continue
+    line4=""
+    { IFS= read -r _; IFS= read -r _; IFS= read -r _; IFS= read -r line4; } 2>/dev/null < "$d/APPROVED"
+    [ "${line4%$'\r'}" = "$item_branch" ] || continue
+    if [ -L "$d" ]; then linked=$id; else found=$id; count=$((count+1)); fi
+  done
+  case $count in 0) item_named_id=$linked ;; 1) item_named_id=$found ;; esac
+}
 item_resolve() {
-  local LC_ALL=C root=$1 id
-  item_state=legacy; item_id=""; plan_dir="$root/docs/plan"; plan_rel=docs/plan; seen_name=.progress-seen
+  local LC_ALL=C root=$1 id p ref
+  item_state=legacy; item_id=""; item_link=""; plan_dir="$root/docs/plan"; plan_rel=docs/plan; seen_name=.progress-seen
   item_branch=$(git -C "$root" symbolic-ref --short -q HEAD 2>/dev/null) || item_branch=""
   [ -e "$root/docs/plan/items" ] || [ -L "$root/docs/plan/items" ] || return 0
   item_state=none
-  { [ ! -L "$root/docs/plan" ] && [ ! -L "$root/docs/plan/items" ] && [ -d "$root/docs/plan/items" ]; } || return 0
-  [[ $item_branch =~ ^item/([A-Za-z0-9._-]+)$ ]] || return 0
-  id=${BASH_REMATCH[1]}
-  [ "$id" != . ] && [ "$id" != .. ] || return 0
-  { [ ! -L "$root/docs/plan/items/$id" ] && [ -d "$root/docs/plan/items/$id" ]; } || return 0
+  ref=$(git -C "$root" symbolic-ref -q HEAD 2>/dev/null) || ref=""
+  item_branch=""; [[ $ref != refs/heads/* ]] || item_branch=${ref#refs/heads/}
+  for p in docs docs/plan docs/plan/items; do
+    [ ! -L "$root/$p" ] || { item_link=$p; return 0; }
+  done
+  [ -d "$root/docs/plan/items" ] || return 0
+  if [[ $item_branch == item/* ]]; then
+    [[ $item_branch =~ ^item/([A-Za-z0-9._-]+)$ ]] || return 0
+    id=${BASH_REMATCH[1]}
+  else
+    item_named "$root/docs/plan/items"; id=$item_named_id
+  fi
+  [ -n "$id" ] && [ "$id" != . ] && [ "$id" != .. ] || return 0
+  [ ! -L "$root/docs/plan/items/$id" ] || { item_link="docs/plan/items/$id"; return 0; }
+  [ -d "$root/docs/plan/items/$id" ] || return 0
   item_state=item; item_id=$id; plan_dir="$root/docs/plan/items/$id"; plan_rel="docs/plan/items/$id"; seen_name=".progress-seen-$id"
 }
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

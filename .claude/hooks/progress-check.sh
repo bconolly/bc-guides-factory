@@ -5,9 +5,9 @@
 #   The cell holds base: <40 hex>. A done row has code: PASS and sec: PASS, or owner accepted plus msg: ".
 # Slice rows (first cell starts with "slice "): judged-fail, or any accepted* (the accepted walking skeleton form is strict), with msg: ". A judged-fail row needs
 #   a LATER <slice>-fix<n> task row or a later accepted row for the same slice.
-# Monotonic checks use the sidecar docs/plan/.progress-seen (first line: # <git branch or nogit>, then lines
-#   <id> <state> <turn>), written only after a clean check. A different branch key skips these checks and
-#   rewrites the sidecar. Lines that are not exactly <safe id> <task state> <turn> are dropped. A check: a seen task must still exist, its turn must not drop, and a done row must stay done.
+# Monotonic checks use the sidecar docs/plan/.progress-seen (first line: # <key>, then <id> <state> <turn>),
+#   written after a clean check, never past a found link. The key is item/<id> for an item (two branches can
+#   reach one), else the branch or nogit. A different key skips these checks and rewrites the sidecar. Lines that are not exactly <safe id> <task state> <turn> are dropped. A check: a seen task must still exist, its turn must not drop, and a done row must stay done.
 #   There is deliberately NO check that each step is one legal transition. Stop only fires at the end of a
 #   turn, so a whole task can go building to done inside one turn and still be legal.
 # A done row with closed: (at the start of the cell or after a comma, the last one; free text like "CR-6 closed: ..." is ignored) needs none or ids like code-1@2f (f fixed, d deferred, a owner-accepted at the row's turn, w withdrawn), no turn above the row's.
@@ -23,17 +23,19 @@ helper="$(dirname "$0")/item-dir.sh"
 if declare -F item_resolve >/dev/null; then item_resolve "$root"
 elif [ -e "$root/docs/plan/items" ] || [ -L "$root/docs/plan/items" ]; then
   printf '{"decision":"block","reason":"The hook helper item-dir.sh is missing or broken, so the item record cannot be found. Tell the owner and stop."}\n'; exit 0
-else item_branch=$(git -C "$root" symbolic-ref --short -q HEAD 2>/dev/null); plan_dir="$root/docs/plan"; plan_rel=docs/plan; seen_name=.progress-seen; fi
-progress="$plan_dir/progress.md"
-[ -f "$progress" ] || exit 0
+else item_branch=$(git -C "$root" symbolic-ref --short -q HEAD 2>/dev/null); plan_dir="$root/docs/plan"; plan_rel=docs/plan; seen_name=.progress-seen
+  item_pass() { exit 0; }; item_record() { progress="$plan_dir/progress.md"; [ -f "$progress" ] || exit 0; }
+  item_state=legacy; fi
+item_record
 
 seen="$root/docs/plan/$seen_name"
 seenin=""; tmp=""
 key=$(printf '%s' "$item_branch" | tr -cd 'A-Za-z0-9._/-')
 [ -n "$key" ] || key=nogit
+[ "$item_state" != item ] || key="item/$item_id"
 if [ ! -L "$seen" ]; then
   [ -f "$seen" ] && seenin="$seen"
-  tmp=$(mktemp "$root/docs/plan/$seen_name.XXXXXX" 2>/dev/null) || tmp=""
+  [ -n "${item_link:-}" ] || tmp=$(mktemp "$root/docs/plan/$seen_name.XXXXXX" 2>/dev/null) || tmp=""
 fi
 
 problems=$(SIDE="docs/plan/$seen_name" SEENIN="$seenin" OUT="$tmp" KEY="$key" awk -F'|' -- '
@@ -124,7 +126,7 @@ fi
 
 if [ -z "$problems" ]; then
   [ -n "$tmp" ] && mv -f -- "$tmp" "$seen"
-  exit 0
+  item_pass
 fi
 [ -n "$tmp" ] && rm -f -- "$tmp"
 printf '{"decision":"block","reason":"%s/progress.md structure problems: %s. Fix the rows. If a quote is missing, stop and ask the owner. Never invent one."}\n' "$plan_rel" "$problems"
