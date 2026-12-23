@@ -138,5 +138,119 @@ check "property: any JSON given as the last report loads or is refused" prop any
 check "property: a report compared with itself has nothing new or gone" prop self_compare
 check "compare marks new, still open and gone" prop compare_statuses
 
+CAP="$ROOT/capabilities/cap.sh"
+P="$W/proj"; mkdir -p "$P"; git -C "$P" init -q
+git -C "$P" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m one
+SHA=$(git -C "$P" rev-parse --short=7 HEAD)
+run() { bash "$CAP" run sre --project "$P" "$@"; }
+sre() { python3 -B "$LIB/sre.py" report --project "$P" "$@"; }
+exits() { local want=$1; shift; "$@" >"$W/out" 2>"$W/err"; [ $? = "$want" ]; }
+RUNS="$HOME/.armature-sre/runs"
+runs() { find "$RUNS" -mindepth 2 -maxdepth 2 2>/dev/null | sort; }
+newest() { runs | tail -1; }
+tree() { find "$W" ! -path "$W/out" ! -path "$W/err" | sort; }
+no_tmp() { [ -z "$(find "$W" -name '.tmp-*')" ]; }
+
+check "cap.sh validate accepts the capability" bash -c "bash '$CAP' validate | grep -qx 'ok   sre'"
+check "cap.sh run needs only --project and exits 0" exits 0 run
+FIRST=$(newest)
+check "the report is written outside the repo, as report.md and report.json" bash -c "[ -f '$FIRST/report.md' ] && [ -f '$FIRST/report.json' ] && [ -z \"\$(git -C '$P' status --porcelain)\" ]"
+check "  ...under the project's name and a hash of its path" grep -qE '/runs/proj-[0-9a-f]{8}/[0-9]{8}T[0-9]{12}Z$' <<<"$FIRST"
+check "  ...and its path is printed" grep -qF "$FIRST/report.md" "$W/out"
+check "the report names the head and no earlier run" grep -qx "Project head $SHA. Compared with: no earlier run." "$FIRST/report.md"
+for s in evals 'reviewer misses' 'review outcomes' 'change verdicts' 'monitoring coverage' rag; do
+  check "$s reads not measured" grep -qx -- "- $s: not measured" "$FIRST/report.md"
+  check "  ...and says why" grep -q "^| $s |" "$FIRST/report.md"
+done
+check "no later-slice option is advertised" bash -c "! grep -rqE -- '--(telemetry|rag-log|rag-eval)' '$CAPDIR'"
+check "a second run compares with the first" exits 0 sre
+check "  ...by its run id" grep -qF "Compared with: ${FIRST##*/}." "$(newest)/report.md"
+check "arguments after -- reach the command" exits 0 bash "$CAP" run sre -- --project "$P" --out "$W/o1"
+check "  ...and --out holds the report" [ -f "$W/o1/report.json" ]
+mkdir "$W/o2"
+check "an empty --out folder is used" exits 0 run -- --out "$W/o2"
+check "  ...and holds the report" [ -f "$W/o2/report.md" ]
+check "  ...leaving no temporary folder" no_tmp
+
+LAST=$(newest); LASTID=${LAST##*/}; SLUG=${LAST%/*}
+BAD="$SLUG/$(date -u +%Y%m%dT%H%M%S999999Z)"
+mkdir -p "$SLUG/29990101T000000000000Z" "$SLUG/.tmp-left" "$SLUG/20000101T000000000000Z" "$BAD"
+echo '{' > "$BAD/report.json"
+cp "$LAST/report.json" "$SLUG/.tmp-left/report.json"
+cp "$LAST/report.json" "$SLUG/29990101T000000000000Z/report.json"
+sleep 1
+check "a broken, future or unfinished earlier run is passed over" exits 0 sre --out "$W/o3"
+check "  ...for the newest valid one" grep -qF "Compared with: $LASTID." "$W/o3/report.md"
+rm -rf "${SLUG:?}/29990101T000000000000Z" "${SLUG:?}/20000101T000000000000Z" "${SLUG:?}/.tmp-left" "${BAD:?}"
+
+cat > "$W/previous.py" <<'PY'
+import json, sys, report
+one = json.load(open(sys.argv[1]))
+one["findings"] = [report.finding("miss-without-eval", "x", "medium", [], "A miss")]
+json.dump(one, open(sys.argv[2], "w"))
+PY
+PYTHONPATH="$LIB" python3 -B "$W/previous.py" "$W/o1/report.json" "$W/prev.json"
+check "--previous is compared with" exits 0 sre --previous "$W/prev.json" --out "$W/o4"
+check "  ...and its missing finding is gone" grep -q 'New 0, still open 0, gone 1\.' "$W/o4/report.md"
+
+refused() {
+  local label=$1 before; shift
+  before=$(tree)
+  check "refused: $label" exits 2 "$@"
+  check "  ...writing nothing" [ "$before" = "$(tree)" ]
+}
+mkdir "$W/full" "$W/target"; touch "$W/full/x" "$W/file"; ln -s "$W/target" "$W/link"; ln -s "$P" "$W/toproj"
+ln -s "$W/prev.json" "$W/prevlink"; mkfifo "$W/fifo"; echo '{"schema": 2}' > "$W/badprev.json"
+head -c 6000000 /dev/zero | tr '\0' ' ' > "$W/big.json"; cat "$W/prev.json" >> "$W/big.json"
+refused "an --out folder that is not empty" sre --out "$W/full"
+refused "an --out that is a file" sre --out "$W/file"
+refused "an --out that is a symbolic link" sre --out "$W/link"
+refused "an --out that is a symbolic link with a trailing slash" sre --out "$W/link/"
+refused "an --out inside the project" sre --out "$P/reports"
+refused "an --out that is the project" run -- --out "$P"
+refused "an --out reaching the project through a link" sre --out "$W/toproj/reports"
+refused "an empty --previous" sre --previous "" --out "$W/o5"
+refused "a missing --previous" sre --previous "$W/none.json" --out "$W/o5"
+refused "a --previous that is not a report" sre --previous "$W/badprev.json" --out "$W/o5"
+refused "a --previous that is a symbolic link" sre --previous "$W/prevlink" --out "$W/o5"
+refused "a --previous that is not a regular file" timeout 20 python3 -B "$LIB/sre.py" report --project "$P" --previous "$W/fifo"
+refused "a --previous that is too large" sre --previous "$W/big.json" --out "$W/o5"
+refused "an unknown option" sre --telemetry "$W/prev.json"
+refused "a shortened option" sre --prev "$W/prev.json"
+refused "no command" python3 -B "$LIB/sre.py"
+refused "a project that is not a folder" python3 -B "$LIB/sre.py" report --project "$W/file"
+refused "a default folder that would be inside the project" env HOME="$P" python3 -B "$LIB/sre.py" report --project "$P"
+n=0
+for part in .armature-sre .armature-sre/runs ".armature-sre/runs/$(basename "$SLUG")"; do
+  n=$((n+1)); H="$W/home$n"; mkdir -p "$(dirname "$H/$part")"; ln -s "$W/target" "$H/$part"
+  refused "a symbolic link at $part" env HOME="$H" python3 -B "$LIB/sre.py" report --project "$P"
+done
+
+cat > "$W/inside.py" <<'PY'
+import datetime, sys
+import report, sre
+project, out, mode = sys.argv[1:]
+NOW = datetime.datetime(2026, 12, 24, 14, 5, tzinfo=datetime.timezone.utc)
+
+
+def boom(*_):
+    raise (KeyboardInterrupt if mode == "stopped" else OSError)("x")
+
+
+if mode == "broken-source":
+    sre.SOURCES = (("evals", "w", "h", boom),) + sre.SOURCES[1:]
+else:
+    report.render = boom
+sys.exit(sre.main(["report", "--project", project, "--out", out], now=NOW))
+PY
+inside() { PYTHONPATH="$LIB" python3 -B "$W/inside.py" "$P" "$@"; }
+check "a source that is present but cannot be read exits 1" exits 1 inside "$W/o6" broken-source
+check "  ...and the report is marked INCOMPLETE at the given time" grep -qx '# SRE report 24/12/2026 14:05 UTC, INCOMPLETE' "$W/o6/report.md"
+check "  ...naming the source" grep -qx -- '- evals: could not be read' "$W/o6/report.md"
+refused "a write that fails" inside "$W/o7" broken
+check "an interrupted run fails" bash -c "! PYTHONPATH='$LIB' python3 -B '$W/inside.py' '$P' '$W/o8' stopped >/dev/null 2>&1"
+check "  ...and writes no report folder" [ ! -e "$W/o8" ]
+check "  ...or temporary folder" no_tmp
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
