@@ -35,24 +35,30 @@ sub git_output { my ($script, @args) = @_; open my $p, "-|:raw", "bash", "-c", "
 my (%loaded, %encoded);
 sub load_encoded {
   my $top = shift;
-  my $out = git_output(q{git -C "$1" ls-files -z | git -C "$1" check-attr -z --stdin working-tree-encoding}, $top);
-  return complain("cannot read the git index in ", shown($top)) unless defined $out;
-  my @fields = split /\0/, $out;
-  while (my ($path, $attr, $value) = splice @fields, 0, 3) {
-    next if ($value // "") =~ /\A(unspecified|unset)\z/;
-    my @s = lstat "$top/$path" or next;
-    $encoded{"$s[0]:$s[1]"} = [$top, $path];
+  for my $from ([], ["--cached"]) {
+    my $out = git_output(q{git -C "$1" ls-files -z | git -C "$1" check-attr "${@:2}" -z --stdin working-tree-encoding}, $top, @$from);
+    return complain("cannot read the git index in ", shown($top)) unless defined $out;
+    my @fields = split /\0/, $out;
+    while (my ($path, $attr, $value) = splice @fields, 0, 3) {
+      next if ($value // "") =~ /\A(unspecified|unset)\z/;
+      my @s = lstat "$top/$path" or next;
+      my $entry = $encoded{"$s[0]:$s[1]"} //= { top => $top, path => $path, wide => 1 };
+      $entry->{wide} &&= ($value // "") =~ /\A(utf|ucs)-?(16|32|2|4)/i;
+    }
   }
 }
-sub text_to_check {
+sub encoded_entry {
   my $f = shift;
   my $top = abs_path(dirname($f));
   $top = dirname($top) while !-e "$top/.git" && $top ne "/";
-  return $f unless -e "$top/.git";
+  return unless -e "$top/.git";
   load_encoded($top) unless $loaded{$top}++;
   my @s = stat $f;
-  my $entry = $encoded{"$s[0]:$s[1]"} or return $f;
-  my $blob = git_output(q{git -C "$1" cat-file blob ":0:./$2"}, @$entry) // return;
+  return $encoded{"$s[0]:$s[1]"};
+}
+sub index_copy {
+  my $entry = shift;
+  my $blob = git_output(q{git -C "$1" cat-file blob ":0:./$2"}, @$entry{qw(top path)}) // return;
   my ($h, $copy) = tempfile(UNLINK => 1);
   binmode $h; print {$h} $blob; close $h or return;
   return $copy;
@@ -66,29 +72,40 @@ sub name_submodules {
   }
 }
 name_submodules() if $all_tracked;
-for my $f (@files) {
-  if (-l $f) { print STDERR "check-hidden-unicode: skipping ", shown($f), " (symbolic link)\n"; next }
-  if (! -f $f) { complain(shown($f), " is not a regular file"); next }
-  my $strict_file = is_strict($f);
-  my $source = text_to_check($f) // do { complain("cannot read ", shown($f), " from the git index"); next };
+sub scan {
+  my ($f, $source, $strict_file, $breaks_apply, $reported) = @_;
   my $binary = -s $source && -B $source;
-  next if !$strict_file && $binary;
-  my $check_breaks = in_ci_or_agent_dir($f) && (!$binary || $f =~ /\.ya?ml$/i) && !is_pdf($f, $source);
+  return if !$strict_file && $binary;
+  my $check_breaks = $breaks_apply && in_ci_or_agent_dir($f) && (!$binary || $f =~ /\.ya?ml$/i) && !is_pdf($f, $source);
   my $hidden = $check_breaks ? qr/$always|$strict|$line_breaks/ : qr/$always|$strict/;
-  open my $h, "<:raw", $source or do { complain("cannot read ", shown($f)); next };
+  open my $h, "<:raw", $source or return complain("cannot read ", shown($f));
   my $n = 0;
   while (my $raw = <$h>) {
     $n++;
-    my $line = decode("UTF-8", !$binary || $check_breaks ? replace_stray_bytes($raw) : $raw, FB_DEFAULT);
+    my $line = decode("UTF-8", replace_stray_bytes($raw), FB_DEFAULT);
     $line =~ s/^\x{FEFF}// if $n == 1;
     while ($line =~ /($hidden)/g) {
       my $c = ord $1;
       next if !$strict_file && chr($c) !~ $always;
+      next if $reported->{"$n:" . pos($line) . ":$c"}++;
       printf "%s:%d:%d: U+%04X %s\n", shown($f), $n, pos($line), $c, label($c);
       $found++;
     }
   }
   close $h;
+}
+for my $f (@files) {
+  if (-l $f) { print STDERR "check-hidden-unicode: skipping ", shown($f), " (symbolic link)\n"; next }
+  if (! -f $f) { complain(shown($f), " is not a regular file"); next }
+  my $strict_file = is_strict($f);
+  my %reported;
+  my $entry = encoded_entry($f);
+  if ($entry) {
+    my $copy = index_copy($entry);
+    if (defined $copy) { scan($f, $copy, $strict_file, 1, \%reported) }
+    else { complain("cannot read ", shown($f), " from the git index") }
+  }
+  scan($f, $f, $strict_file, !($entry && $entry->{wide}), \%reported);
 }
 if ($found) { print STDERR "check-hidden-unicode: $found hidden, bidi or line break character(s) found. Remove them, or see docs/security-checks.md if one is intended.\n"; exit 1 }
 exit($bad ? 2 : 0);

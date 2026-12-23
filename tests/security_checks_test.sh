@@ -141,6 +141,10 @@ printf '%s\nab \xff%s\n' "$long" "$zwsp" > a.md
 check "hidden stray: nor a zero-width space in an instruction file outside .github and .claude" reports 1 'a.md:2:5: U+200B ZERO WIDTH SPACE' a.md
 printf '%s\ncaf\xe9 na\xefve \xad \x85 \xa8 \x93q\x94 \xa9\r\n' "$long" > latin.md; cp latin.md latin.py
 check "hidden stray: Latin-1 and Windows-1252 text gives no report" passes latin.md latin.py
+printf 'ab \xff%s\n' "$rlo" > short.md
+check "hidden stray: a short instruction file that counts as binary" reports 1 'short.md:1:5: U+202E RLO' short.md
+printf '\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82 \xd0\xbc\xd0\xb8\xd1\x80 \xff%s\n' "$rlo" > CLAUDE.md
+check "hidden stray: a one line instruction file in another script" reports 1 'CLAUDE.md:1:13: U+202E RLO' CLAUDE.md
 
 seed_rng $((RANDOM + 1))
 tokens=(a b ' ' : - $'\t' $'\xc3\xa9' $'\xf0\x9f\x98\x80' $'\n' $'\r\n')
@@ -155,11 +159,12 @@ for c in {1..200}; do
   head=("${text[@]:0:at}"); tail=("${text[@]:at}")
   pick "${uncombinable[@]}"; [ "$side" = 1 ] || head+=("$PICK")
   pick "${uncombinable[@]}"; [ "$side" = 0 ] || tail=("$PICK" "${tail[@]}")
-  line=2; col=1
+  short=$((c % 2)); line=$((2 - short)); col=1
   for t in "${head[@]}"; do case $t in *$'\n') line=$((line + 1)); col=1 ;; ?' ') col=$((col + 2)) ;; *) col=$((col + 1)) ;; esac; done
   pick "${exts[@]}"; e=$PICK
-  printf '%s' "$long" $'\n' "${head[@]}" "${tail[@]}" > "p/$c-ok.$e"; clean+=("p/$c-ok.$e")
-  printf '%s' "$long" $'\n' "${head[@]}" "${bidis[b]}" "${tail[@]}" > "p/$c-bad.$e"; dirty+=("p/$c-bad.$e")
+  prefix=$long$'\n'; [ "$short" = 0 ] || { prefix=; e=md; }
+  printf '%s' "$prefix" "${head[@]}" "${tail[@]}" > "p/$c-ok.$e"; clean+=("p/$c-ok.$e")
+  printf '%s' "$prefix" "${head[@]}" "${bidis[b]}" "${tail[@]}" > "p/$c-bad.$e"; dirty+=("p/$c-bad.$e")
   want+=("p/$c-bad.$e:$line:$col: ${bidi_names[b]}")
 done
 check "hidden stray property: stray bytes alone are not reported" passes "${clean[@]}"
@@ -216,6 +221,40 @@ blob=$(git rev-parse :x.rs); rm -f ".git/objects/${blob:0:2}/${blob:2}"
 ERR=/dev/stdout check "hidden encoding: a file that cannot be read from the index is an error" reports 2 'check-hidden-unicode: cannot read x.rs from the git index' x.rs
 printf 'gitdir: /nonexistent\n' > sub/.git; printf 'ok\n' > sub/ok.txt
 ERR=/dev/stdout check "hidden encoding: a repository that git cannot read is an error" reports 2 "check-hidden-unicode: cannot read the git index in $R/enc/sub" sub/ok.txt
+
+raw() { git update-index --add --cacheinfo "100644,$(printf "$2" | git hash-object -w --no-filters --stdin),$1"; }
+cloned() { git commit -qm raw && git clone -q . "$R/$1" && cd "$R/$1"; }
+newrepo cp-src
+raw .gitattributes '*.rs text working-tree-encoding=WINDOWS-1252\n*.yml text working-tree-encoding=WINDOWS-1252\n'
+raw a.rs 'x \xc3\xa2\xe2\x82\xac\xc2\xae\n'
+raw .github/w.yml 'a: \xc3\xa2\xe2\x82\xac\xc2\xa8b\n'
+cloned cp
+check "hidden encoding: a bidi control only the checkout holds is reported" reports 1 'a.rs:1:3: U+202E RLO' a.rs
+check "hidden encoding: so is a line break only the checkout holds" reports 1 ".github/w.yml:1:4: ${break_names[2]}" .github/w.yml
+
+newrepo same-src
+raw .gitattributes '*.rs working-tree-encoding=UTF-8\n'
+raw a.rs 'a \xe2\x80\xae\n'
+cloned same
+check "hidden encoding: one character in both texts is reported once" reports 1 'a.rs:1:3: U+202E RLO'
+
+wide='working-tree-encoding=UTF-16LE'
+for layout in root sub macro; do
+  newrepo "$layout-src"; f=a.rs
+  case $layout in
+    root) raw .gitattributes "* $wide\n" ;;
+    sub) f=sub/a.rs; raw sub/.gitattributes "* $wide\n" ;;
+    macro) raw .gitattributes "[attr]enc $wide\n*.rs enc\n.gitattributes enc\n" ;;
+  esac
+  raw "$f" 'a \xe2\x80\xae\n'
+  cloned "$layout"
+  check "hidden encoding: attributes that are encoded on disk are read from the index ($layout)" reports 1 "$f:1:3: U+202E RLO"
+done
+
+newrepo late
+printf '*.rs %s\n' "$wide" > .gitattributes
+printf 'a %s\n' "$rlo" | utf16 a.rs; git add a.rs
+check "hidden encoding: attributes that are not yet added still count" reports 1 'a.rs:1:3: U+202E RLO' a.rs
 
 newrepo mods
 printf 'ok\n' > ok.txt; git add ok.txt; git commit -qm base
