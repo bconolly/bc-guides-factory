@@ -13,6 +13,7 @@ RULES = {
     "miss-without-eval": ("reviewer misses", _DECIDE, "A reviewer miss has no eval task or recorded decision"),
     "repeated-miss": ("reviewer misses", _DECIDE, "A reviewer miss has happened more than once"),
     "evals-not-run": ("evals", "Run eval-set", "Eval tasks are due to run"),
+    "review-outcomes": ("review outcomes", "Read the rows if a count is a surprise", "Review outcomes of a slice"),
     "verdict-missing": ("change verdicts", "Record the verdicts in docs/evals.md", "A change has no recorded verdict"),
 }
 MEASURES = (("Monitoring coverage", ("monitoring coverage",)),

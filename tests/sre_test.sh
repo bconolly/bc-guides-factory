@@ -487,6 +487,8 @@ def readers_on_any_text():
             folder = Path(made) / str(case)
             write(folder, {name: junk(r) if r.random() < 0.8 else hostile(r)[name] for name in FILES if r.random() < 0.9})
             for name, (_, _, read) in records.READERS.items():
+                if name == "review outcomes" and case % 10:
+                    continue
                 try:
                     found = read(folder)
                 except records.Unreadable:
@@ -531,7 +533,7 @@ def no_text_reaches_a_report():
             one = report.compare(None, one)
             written = json.dumps(report.load_report(json.dumps(one))) + report.render(one)
             assert MARK not in written and "img" not in written, case
-    assert {"miss-without-eval", "repeated-miss", "verdict-missing", "evals-not-run"} <= counted, counted
+    assert {"miss-without-eval", "repeated-miss", "verdict-missing", "evals-not-run", "review-outcomes"} <= counted, counted
 
 
 def fixture(folder):
@@ -568,7 +570,7 @@ check "property: T1 never matches T1.9" recprop "ids_do_not_prefix_match()"
 check "property: no table text or msg quote reaches a report" recprop "no_text_reaches_a_report()"
 
 R="$W/rec"; mkdir -p "$R/.claude/skills/build-slice"; git -C "$R" init -q
-printf 'x\n' > "$R/.claude/skills/build-slice/observations.sh"
+printf 'touch "%s"\n' "$W/ran-project-script" > "$R/.claude/skills/build-slice/observations.sh"
 recprop "fixture(sys.argv[1])" "$R"
 on() { local p=$1; shift; python3 -B "$LIB/sre.py" report --project "$p" "$@"; }
 check "harness records are read: exit 0" exits 0 on "$R" --out "$W/r1"
@@ -581,8 +583,12 @@ found "a miss seen 4 times is repeated" "repeated-miss 17 new | A reviewer miss 
 found "two rows naming one gate are repeated" "repeated-miss 16,17 new | 2 reviewer misses name the same gate"
 found "missing verdicts are one count with line numbers" "verdict-missing 5,7,9 new | 3 changes have no recorded verdict"
 found "approved tasks never run are counted" "evals-not-run 7 new | 1 approved eval tasks have never been run"
-check "  ...and nothing else is found" [ "$(grep -c . "$W/r1.txt")" = 6 ]
+found "outcomes are counted per slice" "review-outcomes 5,6 new | Slice S1: fixed 1, deferred 1, accepted 1, withdrawn 1; done tasks at review turn 3 or 4: 1 of 2; without a closed cell: 0"
+found "  ...and a task without a closed cell" "review-outcomes 8 new | Slice S2: fixed 0, deferred 0, accepted 0, withdrawn 0; done tasks at review turn 3 or 4: 0 of 1; without a closed cell: 1"
+found "  ...and slice unknown" "review-outcomes 9 new | Slice unknown: fixed 0, deferred 0, accepted 0, withdrawn 0; done tasks at review turn 3 or 4: 0 of 1; without a closed cell: 0"
+check "  ...and nothing else is found" [ "$(grep -c . "$W/r1.txt")" = 9 ]
 check "  ...with no table text or quote in either file" bash -c "! grep -qi c4n '$W/r1/report.md' '$W/r1/report.json'"
+check "the project's own observations.sh is never run" [ ! -e "$W/ran-project-script" ]
 
 g() { git -C "$R" -c user.name=t -c user.email=t@example.com "$@"; }
 g add .claude; GIT_COMMITTER_DATE=2027-01-02T00:00:00Z g commit -qm harness
@@ -597,12 +603,31 @@ copy notasks; rm "$W/notasks/docs/eval-tasks.md"
 from r3 "$W/notasks" 0 "no eval task file"; reads r3 evals "not measured"; reads r3 "reviewer misses" "not measured"; kept r3 5
 copy badtasks; printf '## Tasks\n\nno table\n' > "$W/badtasks/docs/eval-tasks.md"
 from r4 "$W/badtasks" 1 "a broken eval task file"; reads r4 "reviewer misses" "could not be read"; kept r4 5
+copy noplan; rm "$W/noplan/docs/plan/plan.md"
+from r5 "$W/noplan" 0 "no plan"; reads r5 "review outcomes" "not measured"; kept r5 3
+echo '| T1 | done | 1 | c4n-outside |' > "$W/outside.md"
+copy linked; ln -sf "$W/outside.md" "$W/linked/docs/plan/progress.md"
+from r6 "$W/linked" 1 "a link in place of a record"; reads r6 "review outcomes" "could not be read"
 copy linkdir; mv "$W/linkdir/docs" "$W/elsewhere"; ln -s "$W/elsewhere" "$W/linkdir/docs"
 from r7 "$W/linkdir" 1 "a linked records folder"; reads r7 "change verdicts" "could not be read"
 copy odd; mkfifo "$W/odd/fifo"; rm "$W/odd/docs/evals.md"; mv "$W/odd/fifo" "$W/odd/docs/evals.md"
 from r8 "$W/odd" 1 "a pipe in place of a record"; reads r8 "change verdicts" "could not be read"
-check "  ...and nothing from outside is copied" bash -c "! grep -q c4n '$W'/r7/report.*"
+check "  ...and nothing from outside is copied" bash -c "! grep -q c4n '$W'/r6/report.* '$W'/r7/report.*"
 
+cat > "$W/script.py" <<'PY'
+import sys
+from pathlib import Path
+import records, sre
+records.OBSERVATIONS, records.TIMEOUT = Path(sys.argv[1]), 2
+sys.exit(sre.main(sys.argv[2:]))
+PY
+n=0
+for body in missing 'exit 3' 'sleep 30' 'echo c4n-surprise' 'echo "OBSERVATION S1 | c4n"; echo "CANDIDATES ONLY:"' 'printf "\377"'; do
+  n=$((n+1)); rm -f "$W/fake.sh"; [ "$body" = missing ] || echo "$body" > "$W/fake.sh"
+  check "observations.sh, case $body: exit 1" exits 1 timeout 20 env PYTHONPATH="$LIB" python3 -B "$W/script.py" "$W/fake.sh" report --project "$R" --out "$W/f-$n"
+  check "  ...review outcomes could not be read" grep -qx -- '- review outcomes: could not be read' "$W/f-$n/report.md"
+  check "  ...and none of its output is copied" bash -c "! grep -q c4n '$W/f-$n/report.md' '$W/f-$n/report.json'"
+done
 
 full() { "$@" >/dev/full; }
 quiet() { ! grep -q 'Traceback\|refused' "$W/err"; }

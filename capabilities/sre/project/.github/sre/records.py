@@ -9,6 +9,8 @@ import os
 import re
 import stat
 import subprocess
+import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -19,6 +21,8 @@ MAX_ROWS = 2000
 MAX_IDS = 20
 MAX_ID = 40
 MAX_CITED = 500
+TIMEOUT = 60
+OBSERVATIONS = Path(__file__).resolve().parents[5] / "template/.claude/skills/build-slice/observations.sh"
 EVALS, TASKS = "docs/evals.md", "docs/eval-tasks.md"
 PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
 _ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
@@ -211,6 +215,79 @@ def evals(project):
     return found
 
 
+_ROUTED = re.compile(
+    r"OBSERVATION ([A-Za-z0-9._-]+) \| Findings are routed by severity \| sent back and fixed \(f\) ([0-9]{1,6}), "
+    r"deferred \(d\) ([0-9]{1,6}), owner-accepted \(a\) ([0-9]{1,6}), withdrawn \(w\) ([0-9]{1,6}); "
+    r"done tasks that closed at review turn 3 or 4: ([0-9]{1,6}) of [0-9]{1,6}\. Severity is not in the record, "
+    r"so deferred high-severity findings are not checked here")
+_UNCLOSED = re.compile(r"OBSERVATION [A-Za-z0-9._-]+ \| Closing turn is recorded \| ([0-9]{1,6}) done task.*")
+_OTHER = re.compile(r"OBSERVATION [A-Za-z0-9._-]+ \| (False alarm rate is known|Closing turn field is checked) \| .*")
+
+
+def _parsed(output):
+    """(slice, counts) of a one-row run, or None for a row that is not a done task."""
+    lines = output.split("\n")
+    if output == "NO DONE ROWS TO OBSERVE\n":
+        return None
+    if len(lines) < 3 or lines[-1] or not lines[-2].startswith("CANDIDATES ONLY:"):
+        raise ValueError("observations output")
+    routed, unclosed = None, 0
+    for line in lines[:-2]:
+        if match := _ROUTED.fullmatch(line):
+            routed = match
+        elif match := _UNCLOSED.fullmatch(line):
+            unclosed = int(match[1])
+        elif not _OTHER.fullmatch(line):
+            raise ValueError("observations output")
+    if not routed:
+        raise ValueError("observations output")
+    name = routed[1] if _is_id(routed[1]) else "unknown"
+    return name, [1, *(int(routed[i]) for i in range(2, 7)), unclosed]
+
+
+def _observe(folder, line, deadline):
+    """Runs Armature's own copy of the script, never the project's, on one row. It alone parses the row."""
+    (folder / "progress.md").write_text(line + "\n", encoding="utf-8")
+    with open(folder / "out", "wb") as out:
+        subprocess.run(["bash", str(OBSERVATIONS), str(folder / "progress.md")], stdin=subprocess.DEVNULL,
+                       stdout=out, stderr=subprocess.DEVNULL, cwd=folder, check=True,
+                       env={"PATH": os.defpath, "LC_ALL": "C"}, timeout=max(deadline - time.monotonic(), 0.1))
+    return _parsed(read_capped(folder / "out").decode("utf-8"))
+
+
+def _outcomes(text, plan):
+    """{slice: ([tasks, f, d, a, w, late, unclosed], lines)}, one script run per row to learn its line."""
+    rows = [(n, line) for n, line in enumerate(text.split("\n"), 1)
+            if line.lstrip().startswith("|") and "done" in re.sub(r"[`*_ \t\r]", "", line).lower()]
+    if len(rows) > MAX_ROWS:
+        raise ValueError("too many rows")
+    slices, deadline = {}, time.monotonic() + TIMEOUT
+    with tempfile.TemporaryDirectory() as made:
+        folder = Path(made)
+        (folder / "plan.md").write_text(plan, encoding="utf-8")
+        for n, line in rows:
+            if seen := _observe(folder, line, deadline):
+                counts, lines = slices.setdefault(seen[0], ([0] * 7, []))
+                counts[:] = [a + b for a, b in zip(counts, seen[1])]
+                lines.append(n)
+    return slices
+
+
+@_reader
+def review_outcomes(project):
+    text, plan = _text_of(project, PROGRESS), _text_of(project, PLAN)
+    if text is None or plan is None:
+        return None
+    found = []
+    for name, (counts, lines) in _outcomes(text, plan).items():
+        tasks, fixed, deferred, accepted, withdrawn, late, unclosed = counts
+        detail = ("Slice %s: fixed %d, deferred %d, accepted %d, withdrawn %d; done tasks at review turn 3 or 4: "
+                  "%d of %d; without a closed cell: %d" % (name, fixed, deferred, accepted, withdrawn, late, tasks,
+                                                           unclosed))
+        found.append(_finding("review-outcomes", name, "low", PROGRESS, lines, detail))
+    return found
+
+
 def _missing(*names):
     return "no record in " + " and ".join(names), "add the table the harness keeps there"
 
@@ -218,5 +295,6 @@ def _missing(*names):
 READERS = {
     "evals": (*_missing(TASKS), evals),
     "reviewer misses": (*_missing(EVALS, TASKS), reviewer_misses),
+    "review outcomes": (*_missing(PROGRESS, PLAN), review_outcomes),
     "change verdicts": (*_missing(EVALS), change_verdicts),
 }
