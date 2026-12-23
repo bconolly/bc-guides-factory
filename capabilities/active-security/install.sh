@@ -53,13 +53,19 @@ src() {
   esac
 }
 
-check_path() {
-  local rel="$1" part="$project"
-  local IFS=/
-  for seg in $rel; do
+first_link() {
+  local seg segs part="$project"
+  IFS=/ read -ra segs <<<"$1"
+  for seg in "${segs[@]}"; do
     part="$part/$seg"
-    [ ! -L "$part" ] || die "refusing to write through a symbolic link: $part"
+    [ ! -L "$part" ] || { printf '%s\n' "$part"; return 0; }
   done
+  return 1
+}
+
+check_path() {
+  local link
+  ! link="$(first_link "$1")" || die "refusing to write through a symbolic link: $link"
 }
 
 check_dest() {
@@ -79,7 +85,7 @@ record_safe() { armature_plain "$project" "$project/$record_rel"; }
 
 record_readable() { record_safe && [ -f "$project/$record_rel" ] && [ -r "$project/$record_rel" ]; }
 record_text() { sed $'s/\r*$//' "$project/$record_rel"; }
-record_usable() { record_readable && ! LC_ALL=C grep -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' <(record_text); }
+record_usable() { record_readable && ! LC_ALL=C grep -a -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' <(record_text); }
 record_absent() { record_safe && [ ! -e "$project/$record_rel" ]; }
 record_refused() { ! record_usable && ! record_absent; }
 record_trouble="$record_rel is not a readable plain file of sha256 lines"
@@ -97,7 +103,7 @@ unedited() {
 }
 
 kept_mark="$(printf '%064d' 0)"
-marked() { record_readable && grep -qxF -- "$kept_mark  $1" <(record_text); }
+marked() { record_readable && grep -a -qxF -- "$kept_mark  $1" <(record_text); }
 keep_mark() { hashes+="$kept_mark  $1"$'\n'; }
 plain_file() { [ ! -L "$project/$1" ] && [ -f "$project/$1" ]; }
 present() { [ -e "$project/$1" ] || [ -L "$project/$1" ]; }
@@ -117,8 +123,8 @@ orphan_marks() {
   while IFS= read -r line; do
     rel="${line:66}"
     case "/$rel/" in *//*|*/../*|*/./*|*[[:cntrl:]]*) continue ;; esac
-    if ! listed "$rel" && present "$rel"; then keep_mark "$rel"; fi
-  done < <(record_text | LC_ALL=C grep "^$kept_mark  " | LC_ALL=C sort -u)
+    if ! listed "$rel" && { first_link "${rel%/*}" >/dev/null || present "$rel"; }; then keep_mark "$rel"; fi
+  done < <(record_text | LC_ALL=C grep -a "^$kept_mark  " | LC_ALL=C sort -u)
 }
 
 say_held() {
@@ -134,7 +140,7 @@ add_line() {
 keep_line() {
   local old
   if ! record_refused; then old="$(recorded_lines "$1")"; hashes+="${old:+$old$'\n'}"
-  else add_line "$2" "$1" || true; fi
+  elif present "$1"; then keep_mark "$1"; fi
 }
 
 save_record() {
@@ -160,7 +166,7 @@ install_one() {
       if [ "$kind" = seed ]; then say_held "$kind" "$rel"; return 0; fi
       if [ "$force" = 0 ] && ! unedited "$rel"; then
         say "kept your $rel (it differs and is not known to be unedited)"
-        keep_line "$rel" "$source"
+        keep_line "$rel"
         kept=1; return 0
       fi
     fi
@@ -180,7 +186,7 @@ record_progress() {
     if [ -n "${claim[$rel]:-}" ] && [ "$rel" != "$wrote" ]; then keep_mark "$rel"; continue; fi
     [ "$kind" != seed ] || continue
     source="$(src "$kind" "$rel")"
-    { cmp -s "$source" "$project/$rel" && add_line "$source" "$rel"; } || keep_line "$rel" "$source"
+    { cmp -s "$source" "$project/$rel" && add_line "$source" "$rel"; } || keep_line "$rel"
   done
   save_record "$hashes"
 }
@@ -190,12 +196,12 @@ do_install() {
   list=(); hashes=""; kept=0; done_count=0; wrote=""
   declare -gA claim=()
   record_usable || fresh=1
-  if record_refused; then say "ignoring $record_trouble, so differing files are kept"; fi
+  if record_refused; then say "ignoring the hash record: $record_trouble, so differing files are kept"; fi
   mapfile -t list < <(files)
   for entry in "${list[@]}"; do
     IFS=$'\t' read -r kind rel <<<"$entry"
     check_dest "$rel"
-    if claimed "$kind" "$rel"; then claim[$rel]=1; fi
+    if claimed "$kind" "$rel" || { record_refused && cmp -s "$(src "$kind" "$rel")" "$project/$rel"; }; then claim[$rel]=1; fi
   done
   orphan_marks
   trap record_progress EXIT
@@ -258,7 +264,7 @@ forget_record() {
 do_uninstall() {
   local entry kind rel old marks lasting=0 gone=() stay=()
   mapfile -t list < <(files)
-  if record_refused && [ "$force" = 0 ]; then say "$record_trouble, so a file you kept cannot be told apart and none is removed"; fi
+  if record_refused && [ "$force" = 0 ]; then say "$record_trouble, so a file you kept cannot be told apart and none is removed; --force removes those that match the factory"; fi
   hashes=""
   orphan_marks
   [ -z "$hashes" ] || lasting=1

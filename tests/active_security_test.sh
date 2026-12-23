@@ -494,8 +494,10 @@ version_moved() {
   local base was cap=capabilities/active-security
   base="$(git -C "$ROOT" merge-base HEAD origin/main)" || return 1
   git -C "$ROOT" diff --quiet "$base" -- "$cap/project" "$cap/seed" capabilities/_lib/sandbox.sh && return 0
-  was="$(git -C "$ROOT" show "$base:$cap/capability.json" | jq -r .version)" && [ "$was" != "$ASV" ]
+  was="$(git -C "$ROOT" show "$base:$cap/capability.json" | jq -r .version)" && moved_past "$was" "$ASV"
 }
+moved_past() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$2" ]; }
+check "only a higher version counts as a new one" eval 'moved_past 0.2.0 0.10.0 && ! moved_past 0.3.0 0.2.0 && ! moved_past 0.3.0 0.3.0'
 check "a change to an installed file since origin/main comes with a new version" version_moved
 
 H="$W/hist"; git init -q -b main "$H"; mkdir -p "$H/capabilities/active-security/project/.github/active-security"
@@ -642,6 +644,15 @@ for force in "" --force; do
   OUT="$(later 2>&1)"; CODE=$?
   check "a file written by a stopped install ${force:-over a deleted kept file} is not marked as the owner's" eval '[ $partway != 0 ] && [ $CODE = 0 ] && ! grep -q "kept your .github" <<<"$OUT"'
 done
+damage() {
+  case "$1" in
+    bom) printf '\357\273\277' | cat - "$U/$REC" > "$W/dmg" ;;
+    utf16) iconv -f UTF-8 -t UTF-16 "$U/$REC" > "$W/dmg" 2>/dev/null || return 0 ;;
+    nul) sed 's/^0/\x000/' "$U/$REC" > "$W/dmg" ;;
+    locked) chmod 000 "$U/$REC"; return ;;
+  esac
+  cp "$W/dmg" "$U/$REC"
+}
 crlf() { awk '{ print $0 "\r" }' "$U/$REC" > "$W/crlf" && cp "$W/crlf" "$U/$REC"; }
 upproject "$U"; echo mine >> "$U/$RUNREL"; uun; cp "$(upsrc "$RUNREL")" "$U/$RUNREL"; crlf; crlf; upinstall "$U"; installed=$CODE; crlf; uun
 check "a record with CRLF line endings keeps its marks" eval '[ $installed = 0 ] && grep -qF "kept your $RUNREL" <<<"$OUT" && [ -f "$U/$RUNREL" ]'
@@ -649,8 +660,36 @@ upproject "$U"; upinstall "$U"; crlf; uun
 check "a record with CRLF line endings is otherwise usable" eval '[ ! -e "$U/.github" ] && [ ! -e "$U/.armature" ]'
 upproject "$U"; upinstall "$U"; echo junk >> "$U/$REC"; uun
 check "uninstall with an unusable record removes no file for matching the factory, and says why" eval '[ $CODE = 0 ] && [ -f "$U/$RUNREL" ] && grep -qF "$REC is not a readable plain file" <<<"$OUT" && grep -qF "kept your $RUNREL" <<<"$OUT"'
+check "that message names --force" grep -q -- "none is removed.*--force" <<<"$OUT"
 upproject "$U"; upinstall "$U"; echo junk >> "$U/$REC"; bash "$UI" uninstall --project "$U" --force >/dev/null 2>&1
 check "uninstall --force removes those unchanged files" test ! -e "$U/$RUNREL"
+DOC=docs/active-security.md
+kept_doc() { upproject "$U"; echo mine >> "$U/$DOC"; cp "$UC/seed/$SCOPEREL" "$U/$SCOPEREL"; uun; }
+doc_back() { cp "$(upsrc "$DOC")" "$U/$DOC"; }
+doc_stays() { cmp -s "$(upsrc "$DOC")" "$U/$DOC"; }
+: > "$W/locked"; chmod 000 "$W/locked"
+for how in bom utf16 nul locked; do
+  [ "$how" != locked ] || [ ! -r "$W/locked" ] || { echo "skip an unreadable hash record: root reads any file"; continue; }
+  kept_doc; doc_back; damage "$how"; upinstall "$U"; installed=$CODE; said="$OUT"; later >/dev/null 2>&1
+  check "install over a $how hash record marks a matching file as the owner's" eval '[ $installed = 0 ] && doc_stays'
+  check "but not a file it wrote over a $how record" cmp -s "$(capsrc "$UF3" "$RUNREL")" "$U/$RUNREL"
+done
+check "install says why it ignores the record" grep -qF "ignoring the hash record: $REC is not" <<<"$said"
+kept_doc; damage bom; upinstall "$U"; doc_back; later >/dev/null 2>&1
+check "install over a damaged record keeps the mark of a differing file" doc_stays
+for force in "" --force; do
+  kept_doc; doc_back; damage bom; fail_at_run cp
+  PATH="$W/failing:$PATH" upinstall "$U" $force; partway=$CODE; rm "$W/failing/cp"; later >/dev/null 2>&1
+  check "a stopped install $force over a damaged record keeps the mark of a matching file" eval '[ $partway != 0 ] && doc_stays'
+done
+for op in install uninstall; do
+  upproject "$U"; ln -s "$W" "$U/x"; echo outside > "$W/victim"
+  printf '%s  %s\n' "$ZERO" x/victim "$ZERO" x/missing >> "$U/$REC"; bash "$UI" "$op" --project "$U" >/dev/null 2>&1
+  check "$op keeps marks behind a link whether or not the outside file exists" eval 'grep -qxF "$ZERO  x/victim" "$U/$REC" && grep -qxF "$ZERO  x/missing" "$U/$REC"'
+  rm "$U/x"
+done
+kept_doc; echo note > "$U/n.md"; printf '%s  n.md\n\0\n' "$ZERO" >> "$U/$REC"; upinstall "$U"
+check "a NUL byte in the record does not lose the mark of an unlisted file" grep -qxF "$ZERO  n.md" "$U/$REC"
 ctl="$W/e"$'\e'"x"
 OUT="$(bash "$UI" status --project "$ctl" 2>&1)"
 check "a refusal that names a missing project prints no control characters" eval 'grep -qF "project folder not found" <<<"$OUT" && no_ctrl <<<"$OUT"'
@@ -679,7 +718,7 @@ PATHS=("${OWNED[@]}" "$SCOPEREL")
 for ((c = 0; c < CASES; c++)); do
   upproject "$U"; ok=1; ops=""; declare -A kept=()
   for ((i = 0; i < 8; i++)); do
-    pick install stop-install force stop-force uninstall stop-uninstall edit restore delete junk crlf; op="$PICK"
+    pick install stop-install force stop-force uninstall stop-uninstall edit restore delete junk crlf damage; op="$PICK"
     [ "$i" != 0 ] || { echo mine >> "$U/$RUNREL"; echo mine >> "$U/$SPY"; op=uninstall; }
     pick "$UF" "$UF3" "$UFD"; from="$PICK"; inst="$from/capabilities/active-security/install.sh"
     pick "${PATHS[@]}"; at="$PICK"; [ $((RANDOM % 2)) = 0 ] || { pick "$RUNREL" "$SPY"; at="$PICK"; }
@@ -691,6 +730,7 @@ for ((c = 0; c < CASES; c++)); do
       stop-force) pick cp chmod; OUT="$(stopped "$PICK" "$at" bash "$inst" install --project "$U" --force 2>&1)" ;;
       delete) rm -f "$U/$at"; unset "kept[$at]" ;;
       crlf) [ ! -f "$U/$REC" ] || crlf ;;
+      damage) pick bom utf16 nul; [ ! -f "$U/$REC" ] || damage "$PICK" ;;
       uninstall) OUT="$(bash "$inst" uninstall --project "$U" 2>&1)" ;;
       stop-uninstall) OUT="$(stopped rm "$at" bash "$inst" uninstall --project "$U" 2>&1)" ;;
       junk) [ ! -d "$U/.armature" ] || echo junk >> "$U/$REC" ;;
