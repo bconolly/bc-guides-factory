@@ -1,3 +1,5 @@
+> Parked, never built, replaced by `docs/plan/architecture-shared-brain.md`. Its S30 ids are not the current S30.
+
 # Architecture: shared brain (S30 to S35)
 
 Written 22/12/2026. Updated 23/12/2026, after a test showed that a cloud session probably cannot use its own GitHub token. Status: the plan is not yet approved and nothing is built. Inputs: the last sections of `docs/plan/intent.md` ("Shared brain") and `docs/plan/ux.md` (AC-71 to AC-81). Other designs are unchanged.
@@ -581,7 +583,7 @@ Made in this design:
 
 ## OPEN QUESTIONS
 
-Also on the decision page, `docs/plan/decisions/architecture-brain.html`.
+Also on the decision page, `docs/plan/archive/architecture-brain-relay.html`.
 
 - BQ-7: Do you agree to the relay's risks and the changed security answers in `docs/plan/security.md`? A wrong or changed relay could give sessions false facts, and a leaked session key would let anyone read the brain until you change it. Neither can merge. Recommended: accept for Armature's own brain, if S30 part 1 passes, and look again before any customer's data goes in.
 - BQ-8: May the relay's tests use Node's built-in runner with random cases, instead of `fast-check`, which `CLAUDE.md` asks for? Recommended: yes, for this one file. It keeps the repo free of npm packages. The cost is that a failing case is not automatically made smaller.
