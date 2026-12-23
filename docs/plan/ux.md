@@ -289,7 +289,6 @@ No screens. Messages only.
 - AC-113: `cap.sh` prints no control characters from a project's or a capability's files. It never suggests a command that holds an invalid name. `status` and `uninstall` finish when a link, folder or pipe stands where a file should be.
 - AC-114: A crash inside `cargo fuzz list` is reported as a tool error with exit 2, not as a crashed target.
 - AC-115: Auto-update rejects a React draft that has no test. The React check fails when no test ran. A rejected draft leaves no verified stamp, and the log says which test failed.
-- AC-116: The shipped hidden character check reports a hidden character after a stray byte and in a file with a working-tree encoding, prints file names with no raw control characters, and its guide covers leaving out files and submodules.
 - AC-117: Each rule that two shipped checks share has one copy, or a test fails when the copies differ.
 - AC-118: Setup stops before reading a secret when it cannot hide typing. A failed or interrupted read never reuses an earlier answer, and the secret is not passed on to other programs.
 - AC-119: A new rag install gets a random database password and pinned images, and its ports are reachable from the same computer only. A failed read never replaces an existing `.env`. CI installs `srt` from a lock file with hashes.

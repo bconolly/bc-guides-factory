@@ -266,7 +266,6 @@ Authentication, authorisation and roles: unchanged.
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
 | Keyboard to setup | Information disclosure: a secret shown or reused | Stop when typing cannot be hidden; clear the answer before each read | S35-T3 | open (planned) |
-| Pull request text to the hidden character check | Tampering: hidden text missed after a stray byte or in another encoding | Decode without dropping characters; read the committed bytes | S35-T1 property test | open (planned) |
 | Package registry to CI | Tampering: a changed dependency of `srt` | Lock file with hashes | S35-T4 | open (planned) |
 | Network to the rag services | Information disclosure: a known password on a published port | Random password, ports on this computer only, pinned images | S35-T4 | open (planned) |
 
