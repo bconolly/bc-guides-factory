@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../_lib/sha256.sh"
 usage() { echo "usage: check-hidden.sh --builder <dir> --hidden <dir>" >&2; exit 2; }
 refuse() { echo "refusing: $1" >&2; exit 2; }
 builder=""; hidden=""; scan_work=0
@@ -20,10 +21,6 @@ case "$builder/" in "$hidden"/*) refuse "the builder tree is inside the hidden t
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
-sha() {
-  if command -v sha256sum >/dev/null; then sha256sum -- "$1" | cut -d' ' -f1; else shasum -a 256 -- "$1" | cut -d' ' -f1; fi
-}
-
 probe_git() {
   GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 \
     git -c core.sshCommand=false -c protocol.allow=never -c core.fsmonitor=false --git-dir="$tmp/probe" "$@"
@@ -40,7 +37,7 @@ list_to "$tmp/hidden.list" "$hidden" -type f
 count=0
 while IFS= read -r -d '' f; do
   case "$f" in *$'\n'*) refuse "a hidden file name contains a newline" ;; esac
-  sha "$f" >> "$tmp/hashes"
+  sha256_of "$f" >> "$tmp/hashes"
   basename -- "$f" >> "$tmp/names"
   probe_git hash-object -- "$f" >> "$tmp/blobs"
   count=$((count + 1))
@@ -60,7 +57,7 @@ while IFS= read -r -d '' p; do
   fi
   if [ -f "$p" ] && [ "$(basename -- "$p")" = .git ]; then report "gitlink file, cannot be checked: $p"; continue; fi
   [ -f "$p" ] || continue
-  h=$(sha "$p") || { report "unreadable, cannot be checked: $p"; continue; }
+  h=$(sha256_of "$p") || { report "unreadable, cannot be checked: $p"; continue; }
   grep -qxF -- "$h" "$tmp/hashes" && report "content matches a hidden file: $p"
 done < "$tmp/builder.list"
 
