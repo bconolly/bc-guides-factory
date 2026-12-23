@@ -137,3 +137,4 @@
 | S22-T8 | building | 0 | base: fb8834290107808e216ee4cb8fb745df53d1b080 |
 | S30-T1 | done | 2 | base: 5087d3293ddbd1052befc5207ac6c4000c5181ef, head: 43ced0a877692ce4f5794cb6e1b8efb26a56f6df, code: CHANGES, sec: CHANGES, owner accepted S30-T1-code-1, S30-T1-sec-1, 23/12/2026, deferred: 2, closed: code-1@2a, code-2@2f, code-3@2f, code-4@2f, code-5@2f, code-6@1d, code-7@2f, sec-1@2a, sec-2@2f, sec-3@2f, sec-4@2f, sec-5@1d, msg: "Yes" |
 | S30-T2 | done | 2 | base: 956f36ead2a7094874f9ef06b24de7c8344418ea, head: 432ab9b3a231e5b2ae15a5ab3f318644477c849b, code: CHANGES, sec: PASS, owner accepted S30-T2-code-1, 23/12/2026, deferred: 1, closed: code-1@2a, code-2@2f, code-3@2f, code-4@2f, code-5@2f, sec-1@2f, sec-2@2f, sec-3@2f, sec-4@2d, msg: "Accepted" |
+| S40-T1 | building | 0 | base: 45c65eb942ece143231cdf117f4884fc23298067 |
