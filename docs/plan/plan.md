@@ -12,6 +12,8 @@ Fourth intent, approved by the owner on 22/12/2026: let an installed project pla
 
 Fifth intent: a shared brain for each customer that people and agents can trust, confirmed on 22/12/2026. On 23/12/2026 the owner changed it to a pattern that uses the customer's own software, with starter context templates. S30 is the only slice.
 
+SRE intent, confirmed on 13/12/2026: an opt-in `sre` capability that checks how the harness and deployed apps really perform. Only its first slice is planned, S40: an on-demand report from the harness records (owner, 24/12/2026). Details: `docs/plan/intent-sre.md`.
+
 ## UX and acceptance criteria
 
 No screens. Terminal mockups and the criteria are in `docs/plan/ux.md`. No designer agent was run; the mockups are text written by the main session.
@@ -133,6 +135,17 @@ Mockups are in the shared brain section of `docs/plan/ux.md`.
 - AC-81: It works in a cloud session that can reach the tool. A session that cannot reach it says so and does not guess.
 - AC-96: Six starter templates cover a start page, glossary, systems and data, ways of working, decisions and open questions. Each says what goes in it and has made-up examples.
 
+### SRE report (S40) acceptance criteria
+
+The report mockup is in the SRE section of `docs/plan/ux.md`.
+
+- AC-111: `cap.sh run sre --project DIR` needs no credentials, network or model. It reads the project's harness records and writes a dated `report.md` and `report.json` outside the repo. Exit 0 means written, 1 means written but a source could not be read (marked INCOMPLETE), and 2 means refused with nothing written.
+- AC-112: The report covers evals, reviewer misses, review outcomes and missing change verdicts. Every finding cites a file and line. A source that is absent reads "not measured", never zero, and outcomes whose slice cannot be worked out are shown as "slice unknown".
+- AC-113: Each run marks findings new, still open or gone against the last run, and shows findings merged against findings reported.
+- AC-114: A reviewer miss stays open until an eval task names it, or `docs/sre/decisions.tsv` records the owner's decision not to add one.
+- AC-115: No table text and no owner quote from the records is copied into a report. It points to the line instead.
+- AC-116: `cap.sh validate` accepts the capability, nothing under `template/` changes, and the full suite and lint pass. One run on this repo is recorded in `docs/evals.md`.
+
 ## Architecture
 
 Summary of `docs/plan/architecture.md`. One transition table per machine in `docs/machines/`. A Python engine over the standard-library `sqlite3`, behind `scripts/fsm/fsm.sh`, commits state and a hash-chained history row in one transaction. A committed JSONL export rebuilds the database. `progress.md` and a compact state are generated views, so the existing hooks keep working in S1. A linter checks the tables. S1 changes no `.claude/` hook (P1 does, applied by the owner by hand because the gate protects `.claude/`); hooks move onto the engine in S2. Existing precedent: `capabilities/benchmark/hillclimb-state.sh` and `tests/hillclimb_state_test.sh`. Note: `progress-check.sh` says it deliberately checks no legal transitions, because Stop fires only at turn end; the engine checks each transition at the moment it is made.
@@ -147,6 +160,8 @@ P1 (rest) and P2: section "Second feature (P1 rest and P2) architecture" of `doc
 
 S30: `docs/plan/architecture-shared-brain.md`. Documents only: the fields and rules, agent instructions, a checklist for setting up the customer's tool, and six starter templates. No code, service or keys.
 
+S40: `docs/plan/architecture-sre.md`. Python scripts read the harness records, work out findings and write a report outside the repo. No model, network, credentials or workflow.
+
 ## Security
 
 Summary of `docs/plan/security.md`. No sign-in. Roles: owner, developer agent, code and security reviewers, judge; the role is declared per call and the owner's typed yes stays the real guard. Six rows for the engine: five open (planned) and one accepted by you (engine availability, with a `rebuild` recovery). The rows turn mitigated when T2, T3, T4 and T5 tests pass. No new dependency. Four P1 rows (branch name path escape, marker reuse, unparsable branch, shared files) are open (planned) and settled with you on 20/12/2026; they turn mitigated when the P1-T1 and P1-T2 tests pass.
@@ -160,6 +175,8 @@ S22: no new trust boundary, secret, permission or dependency (section "Checks th
 P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security" of `docs/plan/security.md`, all open (planned).
 
 S30: five rows in the shared brain section of `docs/plan/security.md`, all open (planned). The owner accepted the four residual risks on 23/12/2026, for Armature's own brain only.
+
+S40: four rows in the SRE section of `docs/plan/security.md`, all open (planned). The owner accepted one residual risk on 24/12/2026: a script cannot prove that a recorded decision came from the owner.
 
 ## Cost
 
@@ -176,6 +193,8 @@ S30: five rows in the shared brain section of `docs/plan/security.md`, all open 
 
 - S30: no new paid service. Agent tokens: unknown. The customer's tool may have its own costs.
 
+- S40: no service or licence, and no model cost per run. Agent tokens to build it: unknown.
+
 ## CI and deployment
 
 CI: `.github/workflows/test.yml` runs `bash tests/run-all.sh`, so adding `fsm` to the list in `tests/run-all.sh` puts the new test in CI. The new test and edits to `tests/run-all.sh` may need a reasoned row in `docs/harness-changes.md`, and an entry in `tests/fixtures/gate-tests.txt` if it counts as a gate test; to confirm in T5. Deployment: not deployed.
@@ -189,6 +208,8 @@ S22: no workflow file changes. S22-T7 changes the installed `template/.github/sc
 P1 (rest) and P2: the new tests join `tests/run-all.sh`. No `.github/` change. Not deployed.
 
 S30: no new tests and no `.github/` change. The existing comment and hidden-character checks cover the new files. Not deployed.
+
+S40: `tests/sre_test.sh` joins `tests/run-all.sh`, with a reasoned row in `docs/harness-changes.md`. No `.github/` change. Not deployed.
 
 ## Slices and tasks
 
@@ -345,6 +366,17 @@ Order T1, T2, T3. T3 needs the owner to choose the tool first.
 | S30-T2 | Starter templates | S30 Shared brain pattern | AC-71, AC-96 | `patterns/shared-brain/templates/`, six pages | 260 | n/a: documents, no logic |
 | S30-T3 | Try it on Armature's own brain **[owner]** | S30 Shared brain pattern | AC-72, AC-76, AC-80, AC-81 | `docs/spikes/s30-shared-brain.md`. The owner picks the tool, fills in the templates and accepts the facts. A fresh cloud session answers 10 questions with answers in the brain and 3 without. Records scores and problems only, no facts, questions or account names | 60 | n/a: documents, no logic |
 
+### SRE report (S40) tasks
+
+Order T1 to T4. No app, so the walking skeleton is exempt. S41 to S46 are designed but not planned.
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| S40-T1 | Command, findings and compare | S40 Harness report | AC-111, AC-113 | `capabilities/sre/{capability.json,run.sh}`, `sre.py` and `report.py` in `capabilities/sre/project/.github/sre/`, `tests/sre_test.sh`, `tests/run-all.sh`, `docs/harness-changes.md`. With no records, everything reads "not measured" | 380 | A report loads back equal. Finding ids do not depend on order. Any JSON given as the last report loads or is refused, never a crash. A report compared with itself has nothing new or gone |
+| S40-T2 | Harness records and rules | S40 Harness report | AC-112, AC-114, AC-115 | `records.py` in the same folder, `tests/sre_test.sh`. Calls `observations.sh` for review outcomes | 360 | On any text it never raises, and every cited line exists. `T1` never matches `T1.9`. No table text or `msg:` quote reaches a report |
+| S40-T3 | Decisions | S40 Harness report | AC-113, AC-114 | `decisions.py` and `report.py` in the same folder, `tests/sre_test.sh` | 240 | Row order does not matter, except that the latest decision wins. Merged is never above reported |
+| S40-T4 | Docs and first run | S40 Harness report | AC-111, AC-112, AC-116 | `capabilities/sre/README.md`, `capabilities/README.md`, `README.md`, `docs/evals.md`, `tests/sre_test.sh` | 130 | n/a: documents and one recorded run |
+
 ## Deferred acceptance criteria
 
 - AC-10: slice S2, planned after the owner accepts S1.
@@ -370,4 +402,4 @@ Order T1, T2, T3. T3 needs the owner to choose the tool first.
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by card "Approve S30 and S22 joined (Recommended)", 23/12/2026 (S30 with the wider S22-T4). Earlier: by card "Approve P1 and S22 joined (Recommended)", 23/12/2026 (P1 with the wider S22-T4). Earlier: by card "Check the whole file (Recommended)", 23/12/2026 (AC-89 and S22-T4 cover the whole of test.yml). Earlier: by message "Fix 188", 23/12/2026 (joins S30 with the plan on main). Earlier: by message "Approved", 23/12/2026 (adds S30, AC-71 to AC-81 and AC-96). Earlier: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by card "Approve plan with S40", 24/12/2026 (adds S40, AC-111 to AC-116). Earlier: by card "Approve S30 and S22 joined (Recommended)", 23/12/2026 (S30 with the wider S22-T4). Earlier: by card "Approve P1 and S22 joined (Recommended)", 23/12/2026 (P1 with the wider S22-T4). Earlier: by card "Check the whole file (Recommended)", 23/12/2026 (AC-89 and S22-T4 cover the whole of test.yml). Earlier: by message "Fix 188", 23/12/2026 (joins S30 with the plan on main). Earlier: by message "Approved", 23/12/2026 (adds S30, AC-71 to AC-81 and AC-96). Earlier: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026

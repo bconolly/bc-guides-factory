@@ -258,3 +258,34 @@ Checking:
 - AC-96: Six starter templates cover a start page, glossary, systems and data, ways of working, decisions and open questions. Each says what goes in it and has made-up examples.
 
 The four-week upkeep measure stays in `docs/plan/intent.md`, because it cannot be checked at the end of the slice.
+
+# UX: SRE report (S40), added 24/12/2026
+
+A command and a text report. There are no screens. Design: `docs/plan/architecture-sre.md`.
+
+## Mockup
+
+The ids below are examples, and the findings table is shortened.
+
+    # SRE report 24/12/2026 14:05 UTC, COMPLETE
+    Project head 38f2c9d. Compared with: no earlier run.
+
+    ## Summary
+    6 findings: 6 medium. New 6, still open 0, gone 0. Merged 0 of 6 reported.
+
+    ## Findings
+    | Id | Severity | Status | What | Evidence | Next step |
+    | SRE-repeated-miss-1f0c9a2e | medium | new | A reviewer miss was seen 4 times | docs/evals.md:188 | Add an eval task or record a decision |
+    | SRE-evals-not-run-77b1d403 | medium | new | 5 approved eval tasks have never been run | docs/eval-tasks.md:17 | Run eval-set |
+
+    ## Not measured
+    rag | no call log given | arrives in S41
+
+## Acceptance criteria
+
+- AC-111: `cap.sh run sre --project DIR` needs no credentials, network or model. It reads the project's harness records and writes a dated `report.md` and `report.json` outside the repo. Exit 0 means written, 1 means written but a source could not be read (marked INCOMPLETE), and 2 means refused with nothing written.
+- AC-112: The report covers evals, reviewer misses, review outcomes and missing change verdicts. Every finding cites a file and line. A source that is absent reads "not measured", never zero, and outcomes whose slice cannot be worked out are shown as "slice unknown".
+- AC-113: Each run marks findings new, still open or gone against the last run, and shows findings merged against findings reported.
+- AC-114: A reviewer miss stays open until an eval task names it, or `docs/sre/decisions.tsv` records the owner's decision not to add one.
+- AC-115: No table text and no owner quote from the records is copied into a report. It points to the line instead.
+- AC-116: `cap.sh validate` accepts the capability, nothing under `template/` changes, and the full suite and lint pass. One run on this repo is recorded in `docs/evals.md`.

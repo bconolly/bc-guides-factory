@@ -1,4 +1,4 @@
-# Architecture: the `sre` capability (draft for the owner's approval)
+# Architecture: the `sre` capability
 
 Written on 24/12/2026 from `docs/plan/intent-sre.md` (owner-confirmed 13/12/2026, with additions on 14/12 and 17/12/2026). This file does not change the live plan files. No code is written until the owner approves a plan for this set.
 
@@ -77,7 +77,7 @@ From the committed records, with no credentials:
 - One of them was seen 4 times (`docs/evals.md:188`). Expected: 1 `repeated-miss` finding.
 - 5 approved eval tasks and an empty Runs table (`docs/eval-tasks.md:15-18`). Expected: 1 `evals-not-run` finding.
 - Every change verdict still `not yet` in the results table, as one count with line numbers.
-- Findings fixed, deferred, accepted and withdrawn, and tasks that needed review turn 3 or 4, per slice.
+- Findings fixed, deferred, accepted and withdrawn, and tasks that needed review turn 3 or 4, per slice. `observations.sh` takes slices from the current plan, so on 24/12/2026 most past findings came back as slice "unknown". The report shows them that way.
 - `rag`: "not measured", unless a call log is given.
 
 ## Domains and their language
@@ -405,7 +405,21 @@ These belong to this set and move to `docs/plan/security.md` when the plan is ap
 | Decisions file | Repudiation: an acceptance the owner did not give | Committed with the owner's words and reviewed; a script cannot prove who said it. **Residual risk to accept**, as for `progress.md` | S40-T3 |
 | Installer to the project | Tampering through a symbolic link | The existing `check_path` guard, moved and reused | S43-T2 |
 
+## Decisions (owner, 24/12/2026, by card)
+
+| Question | Answer |
+|---|---|
+| First plan | S40 only. S41 to S46 are planned later |
+| 1 What a pull request holds after shadow | A proposal |
+| 2 A model in scheduled runs | No, for now |
+| 3 Telemetry in a public repo | Not collected on a schedule unless `sre.toml` opts in |
+| 4 and 5 | Not asked yet. They matter only for S45 and S46 |
+
+In the live plan S40's criteria are AC-111 to AC-116.
+
 ## OPEN QUESTIONS
+
+Questions 1 to 3 are answered above.
 
 1. **After shadow, what does a scheduled pull request hold?** Recommended: a proposal. Merging it means "accepted", and the change is then built in your session with the developer and both reviewers, as its own pull request. Otherwise it holds finished code: that needs the unattended runner, which has not yet done a real run (`autonomous/README.md:5`), and a model key in GitHub.
 2. **Should scheduled runs call a model?** Recommended: no for v1. You run the diagnosis when you read the report. Otherwise a fourth job, a stored key and a spending cap are added, and an alert at night would have a diagnosis waiting in the morning.

@@ -245,3 +245,20 @@ Changed on 23/12/2026 with the move to a pattern (`docs/plan/architecture-shared
 | Brain: this public repo | Information disclosure | Templates use made-up or already public examples. The trial records scores only | S30-T2 and S30-T3 review | open (planned) |
 
 Standards: OWASP A01 (least access for agents) and A04 (limits stated in the design). No new third-party components.
+
+# SRE capability (S40) security
+
+Added 24/12/2026. The rows for S41 to S46 stay in `docs/plan/architecture-sre.md` until those slices are planned.
+
+- **Authentication**: none. A local command.
+- **Authorisation**: it reads the project's records and writes only to the report folder. It never edits the project.
+- **Roles**: the owner runs it and records decisions.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| SRE: records to the report | Information disclosure, Tampering | Fixed sentences with ids and numbers. No table text or owner quote is copied | S40-T2 (AC-115) | open (planned) |
+| SRE: report folder | Tampering through a symbolic link or an existing folder | Symbolic links and folders that are not empty are refused. Written to a temporary folder, then renamed | S40-T1 (AC-111) | open (planned) |
+| SRE: last report to the next run | Tampering | The schema is checked like any input, and it is used only for comparison | S40-T1 (AC-113) | open (planned) |
+| SRE: decisions file | Repudiation: a decision the owner did not give | Committed with the owner's words and reviewed. Residual: a script cannot prove who said it, as for `progress.md` | S40-T3 (AC-114) | open (planned); residual accepted by the owner, 24/12/2026 |
+
+Standards: OWASP A01, A03 and A08. Python standard library only, no new dependency.

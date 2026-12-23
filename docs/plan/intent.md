@@ -188,3 +188,7 @@ Tried first on Armature itself, with its brain in a private tool outside this re
 ### Decisions (owner, 22/12/2026)
 
 - This is an added intent. The others are unchanged.
+
+# SRE capability, added 24/12/2026
+
+Full intent, confirmed by the owner on 13/12/2026 with additions on 14/12 and 17/12/2026: `docs/plan/intent-sre.md`. It is no longer parked. On 24/12/2026 the owner chose to plan the first slice only, S40: an on-demand report from the harness records, with no credentials. Success for S40: AC-111 to AC-116. S41 to S46 stay in the design and need their own approval.

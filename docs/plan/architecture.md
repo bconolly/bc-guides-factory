@@ -473,3 +473,7 @@ Line counts are estimates. Every task that changes a gate test file also adds it
 - D-S22-4: a merge after the cutoff commit that drops one side's change to a gate test file or per-task path is also reported, even when the result equals the other parent. Merges up to the cutoff keep the rules they had, so f312279 and fe31963, which kept main's version, are not re-judged. Measured on 23/12/2026: applied to all 124 merges since the Baseline, those two are the only ones this rule adds. Card: "Start from today's main (Recommended)".
 - D-S22-5: S22-T8 is added to update the shard timings, after S22-T7. Card: "Add it to S22 (Recommended)".
 - D-S22-6: S22-T4 pins the whole of `test.yml`, not only the `bash`, `fsm` and `pwsh` jobs. A change to `test.yml` then needs a matching change in `tests/ci_test.sh` in the same commit. Card: "Check the whole file (Recommended)".
+
+# SRE capability (S40) architecture
+
+Full design for S40 to S46, with the owner's decisions of 24/12/2026: `docs/plan/architecture-sre.md`. Only S40 is planned: scripts read the harness records, work out findings and write a report outside the repo. S40 has no model, network, credentials, workflow or plugin.
