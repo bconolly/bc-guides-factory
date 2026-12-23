@@ -22,6 +22,7 @@ sub label { my $c = shift; return $name{$c} // ($c >= 0xE0000 && $c <= 0xE007F ?
 my $line_breaks = qr/\r(?!\n)|[\x{0085}\x{2028}\x{2029}]/;
 my $well_formed_utf8 = qr/[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]|\xF0[\x90-\xBF][\x80-\xBF]{2}|[\xF1-\xF3][\x80-\xBF]{3}|\xF4[\x80-\x8F][\x80-\xBF]{2}/;
 sub replace_stray_bytes { my $s = shift; $s =~ s{($well_formed_utf8)|[\x80-\xFF]}{$1 // "\xEF\xBF\xBD"}ge; return $s }
+sub is_pdf { my $f = shift; return 0 unless $f =~ /\.pdf\z/i; open my $h, "<:raw", $f or return 0; read $h, my $head, 5; return ($head // "") eq "%PDF-" }
 sub in_ci_or_agent_dir { my $f = shift; return $f =~ m{(^|/)\.(claude|github)/} }
 sub is_strict { my $f = shift; return $f =~ m{(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|\.mcp\.json|\.cursorrules)$}i || in_ci_or_agent_dir($f) || $f =~ m{(^|/)\.cursor/} || $f =~ m{(^|/)docs/plan/} || $f =~ m{\.(md|mdc|txt)$}i }
 my ($found, $bad) = (0, 0);
@@ -31,7 +32,7 @@ for my $f (@files) {
   my $strict_file = is_strict($f);
   my $binary = -s $f && -B $f;
   next if !$strict_file && $binary;
-  my $check_breaks = in_ci_or_agent_dir($f) && (!$binary || $f =~ /\.ya?ml$/i);
+  my $check_breaks = in_ci_or_agent_dir($f) && (!$binary || $f =~ /\.ya?ml$/i) && !is_pdf($f);
   my $hidden = $check_breaks ? qr/$always|$strict|$line_breaks/ : qr/$always|$strict/;
   open my $h, "<:raw", $f or do { print STDERR "check-hidden-unicode: cannot read $f\n"; $bad = 1; next };
   my $n = 0;

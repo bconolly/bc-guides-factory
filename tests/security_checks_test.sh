@@ -78,6 +78,20 @@ done
 png() { printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR\r\xc2\x85\xe2\x80\xa8\0\0' > "$1"; }
 png .github/logo.png; png .claude/hooks/shot.png; cp .github/logo.png .github/blob
 check "hidden breaks: images and binary files under .github and .claude still pass" passes .github/logo.png .claude/hooks/shot.png .github/blob
+pdf() { { printf '%s' "$2"; printf '%% %s\n' "$pad" "$pad" "$pad" "$pad" "$pad" "$pad" "$pad"; printf 'stream\nab\x8a\rcd\nendstream\n'; } > "$1"; }
+mkdir -p .claude/skills/x
+pdf .claude/skills/x/syn.pdf $'%PDF-1.4\n'; pdf .github/d.PDF $'%PDF-1.7\n'
+check "hidden breaks: the sample PDF is text to -B, so only the PDF rule can pass it" perl -e 'exit(-B $ARGV[0] ? 1 : 0)' .claude/skills/x/syn.pdf
+check "hidden breaks: a PDF with a long plain header and a CR in a stream passes" passes .claude/skills/x/syn.pdf .github/d.PDF
+for f in .claude/no-header.pdf .claude/header-only.sh .claude/late.pdf .claude/x.pdf.sh; do
+  case $f in *no-header*) pdf "$f" '' ;; *late*) pdf "$f" $'\n%PDF-1.4\n' ;; *) pdf "$f" $'%PDF-1.4\n' ;; esac
+  check "hidden breaks: ${f##*/} is not a PDF by both name and header, so its CR is reported" bash -c 'bash "$1" "$2" 2>/dev/null | grep -q "U+000D LONE CARRIAGE RETURN"' _ "$HU" "$f"
+done
+f=.claude/old.pdf; pdf "$f" $'%PDF-1.4\n\xe2\x80\x8b\n'
+check "hidden breaks: a PDF is still scanned for the other characters" reports 1 "$f:2:1: U+200B ZERO WIDTH SPACE" "$f"
+f=.cursor/x.json; printf '{"a":"\xe2\x80\x8b"}\n' > "$f"
+check "hidden unicode: a zero-width space in a .cursor file fails" reports 1 "$f:1:7: U+200B ZERO WIDTH SPACE" "$f"
+
 for f in .github/workflows/n.yml .claude/n.YAML; do
   printf 'a\0\rb\n' > "$f"
   check "hidden breaks: a NUL does not hide a lone CR in ${f##*/}" reports 1 "$f:1:3: ${break_names[0]}" "$f"
