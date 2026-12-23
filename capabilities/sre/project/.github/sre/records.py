@@ -23,15 +23,12 @@ import report
 MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 2000
 MAX_IDS = 20
-MAX_ID = 40
-MAX_CITED = 500
 MAX_SUBJECT = 200
 TIMEOUT = 60
 GIT_TIMEOUT = 30
 OBSERVATIONS = Path(__file__).resolve().parents[5] / "template/.claude/skills/build-slice/observations.sh"
 EVALS, TASKS = "docs/evals.md", "docs/eval-tasks.md"
 PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
-_ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
 _TOKEN = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
 _DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
 _CELL = re.compile(r":?-{3,}:?")
@@ -174,13 +171,12 @@ def _section(text, heading, header):
     return _rows([row for rows in found for row in rows], header)
 
 
-def _is_id(word):
-    return len(word) <= MAX_ID and _ID.fullmatch(word) is not None
+def _cite(path, lines):
+    return [{"path": path, "line": n} for n in lines]
 
 
 def _finding(rule, subject, severity, path, lines, detail=None):
-    cited = [{"path": path, "line": n} for n in lines[:MAX_CITED]]
-    return report.finding(rule, subject, severity, cited, detail or report.RULES[rule][2])
+    return report.finding(rule, subject, severity, _cite(path, lines), detail or report.RULES[rule][2])
 
 
 def _bounded(key):
@@ -194,7 +190,7 @@ def _miss_keys(rows):
     """Yields (line, key, ids, cells). The key is made of the date and task ids, so it survives a moved row."""
     seen = {}
     for n, cells in rows:
-        ids = [t for t in _TOKEN.findall(cells[1]) if _is_id(t)][:MAX_IDS]
+        ids = [t for t in _TOKEN.findall(cells[1]) if report.is_id(t)][:MAX_IDS]
         date = cells[0] if _DATE.fullmatch(cells[0]) else "no date"
         key = _bounded("%s %s" % (date, " ".join(ids) or "no task id"))
         seen[key] = seen.get(key, 0) + 1
@@ -221,11 +217,12 @@ def _repeated(misses):
 
 @_reader
 def reviewer_misses(project):
-    evals, tasks = _text_of(project, EVALS), _text_of(project, TASKS)
+    evals = _text_of(project, EVALS)
     rows = None if evals is None else _section(evals, "reviewer misses", _MISSES)
-    approved = None if tasks is None else _section(tasks, "tasks", _TASKS)
-    if rows is None or approved is None:
+    if rows is None:
         return None
+    tasks = _text_of(project, TASKS)
+    approved = (None if tasks is None else _section(tasks, "tasks", _TASKS)) or []
     named = {t for _, cells in approved for t in _TOKEN.findall(cells[-2])}
     misses = list(_miss_keys(rows))
     open_misses = [_finding("miss-without-eval", key, "medium", EVALS, [n]) for n, key, ids, _ in misses
@@ -239,6 +236,8 @@ def change_verdicts(project):
     tables = [(top, rows) for _, top, rows in _tables(text or "") if top[-1] == "verdict"]
     if not tables:
         return None
+    if sum(len(rows) for _, rows in tables) > MAX_ROWS:
+        raise Bad("too many rows or a short row")
     missing = [n for top, rows in tables for n, cells in _rows(rows, top) if not _VERDICT.match(cells[-1])]
     if not missing:
         return []
@@ -266,7 +265,7 @@ def evals(project):
     ran = [(n, cells) for n, cells in runs if cells[3].casefold().startswith(("pass", "fail"))]
     done = {cells[2] for _, cells in ran}
     never = [n for n, cells in tasks
-             if _is_id(cells[0]) and cells[0] not in done and "retired:" not in cells[-1].casefold()]
+             if report.is_id(cells[0]) and cells[0] not in done and "retired:" not in cells[-1].casefold()]
     found = []
     if never:
         found.append(_finding("evals-not-run", "never run", "medium", TASKS, never,
@@ -304,7 +303,7 @@ def _parsed(output):
             raise Bad("unexpected output from observations.sh")
     if not routed:
         raise Bad("unexpected output from observations.sh")
-    name = routed[1] if _is_id(routed[1]) else "unknown"
+    name = routed[1] if report.is_id(routed[1]) else "unknown"
     return name, [1, *(int(routed[i]) for i in range(2, 7)), unclosed]
 
 
@@ -339,26 +338,21 @@ def _outcomes(text, plan):
 
 @_reader
 def review_outcomes(project):
-    text, plan = _text_of(project, PROGRESS), _text_of(project, PLAN)
-    if text is None or plan is None:
+    """Counts per slice rather than findings. Without a plan every slice is unknown."""
+    text = _text_of(project, PROGRESS)
+    if text is None:
         return None
-    found = []
-    for name, (counts, lines) in _outcomes(text, plan).items():
-        tasks, fixed, deferred, accepted, withdrawn, late, unclosed = counts
-        detail = ("Slice %s: fixed %d, deferred %d, accepted %d, withdrawn %d; done tasks at review turn 3 or 4: "
-                  "%d of %d; without a closed cell: %d" % (name, fixed, deferred, accepted, withdrawn, late, tasks,
-                                                           unclosed))
-        found.append(_finding("review-outcomes", name, "low", PROGRESS, lines, detail))
-    return found
+    return [dict(zip(report.COUNTS, counts), slice=name, evidence=_cite(PROGRESS, lines))
+            for name, (counts, lines) in _outcomes(text, _text_of(project, PLAN) or "").items()]
 
 
-def _missing(*names):
-    return "no record in " + " and ".join(names), "add the table the harness keeps there"
+def _missing(name):
+    return "no record in " + name, "add the table the harness keeps there"
 
 
 READERS = {
     "evals": (*_missing(TASKS), evals),
-    "reviewer misses": (*_missing(EVALS, TASKS), reviewer_misses),
-    "review outcomes": (*_missing(PROGRESS, PLAN), review_outcomes),
+    "reviewer misses": (*_missing(EVALS), reviewer_misses),
+    report.OUTCOMES: (*_missing(PROGRESS), review_outcomes),
     "change verdicts": (*_missing(EVALS), change_verdicts),
 }

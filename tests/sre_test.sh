@@ -43,10 +43,15 @@ def off(r, **extra):
     return [dict(source=s, why=word(r), **{k: word(r) for k in extra}) for s in r.sample(report.SOURCE_NAMES, r.randint(0, 2))]
 
 
+def outcomes(r):
+    names = r.sample(["S1", "S40", "ET-1", "unknown"], r.randint(0, 3))
+    return [dict({k: r.randint(0, 99) for k in report.COUNTS}, slice=n, evidence=evidence(r)) for n in names]
+
+
 def made(r, found=None, unread=None, not_measured=None):
     return {"schema": 1, "run": "20261224T140500%06dZ" % r.randrange(10**6), "head": r.choice(["unknown", "a" * 40]),
             "compared_with": None, "findings": findings(r) if found is None else found, "gone": [],
-            "unread": off(r) if unread is None else unread,
+            "unread": off(r) if unread is None else unread, "outcomes": outcomes(r),
             "not_measured": off(r, how=1) if not_measured is None else not_measured}
 
 
@@ -139,7 +144,8 @@ def junk(r, depth=0):
     if pick == 6:
         return [junk(r, depth + 1) for _ in range(r.randint(0, 3))]
     keys = ["schema", "run", "head", "compared_with", "findings", "gone", "unread", "not_measured", "id", "rule",
-            "subject", "severity", "evidence", "detail", "status", "path", "line", "source", "why", "how"]
+            "subject", "severity", "evidence", "detail", "status", "path", "line", "source", "why", "how",
+            "outcomes", "slice", "tasks", "fixed"]
     return {r.choice(keys): junk(r, depth + 1) for _ in range(r.randint(0, 4))}
 
 
@@ -232,6 +238,47 @@ def not_checked_is_closed():
         assert refused(json.dumps(dict(good, findings=[dict(kept, **change)]))), change
 
 
+def outcomes_are_checked():
+    good = run([])
+    row = dict({k: 1 for k in report.COUNTS}, slice="S1", evidence=[{"path": "docs/plan/progress.md", "line": 5}])
+    assert not refused(json.dumps(dict(good, outcomes=[row])))
+    for change in ({"slice": "free text"}, {"slice": "T1" + ".1" * 40}, {"fixed": -1}, {"fixed": True}, {"late": 1.5},
+                   {"tasks": "1"}, {"evidence": [{"path": "p", "line": 0}]}, {"note": "x"}):
+        assert refused(json.dumps(dict(good, outcomes=[dict(row, **change)]))), change
+    assert refused(json.dumps(dict(good, outcomes=[row, row])))
+    assert refused(json.dumps({k: v for k, v in good.items() if k != "outcomes"}))
+    old = dict(good, outcomes=[dict(row, slice="S999")])
+    for new in (run([]), run([], unread=["review outcomes"])):
+        new["outcomes"] = []
+        two = report.compare(old, new)
+        assert two["outcomes"] == [] and "S999" not in json.dumps(two) + report.render(two)
+
+
+def expanded(text):
+    lines = []
+    for part in text.split(", "):
+        first, _, last = part.partition("-")
+        lines += range(int(first), int(last or first) + 1)
+    return lines
+
+
+def cited_lines_are_joined():
+    def cell(numbers):
+        f = report.finding("verdict-missing", "a", "low", [{"path": "docs/evals.md", "line": n} for n in numbers], "A")
+        one = report.compare(None, run([f]))
+        assert [e["line"] for e in report.load_report(json.dumps(one))["findings"][0]["evidence"]] == numbers
+        row = next(line for line in report.render(one).split("\n") if line.startswith("| SRE-"))
+        return row.split(" | ")[4]
+    assert cell([1, 2, 3, 5, 7, 8]) == "docs/evals.md:1-3, 5, 7-8"
+    for seed in range(300):
+        numbers = sorted(rng(seed).sample(range(1, 80), rng(seed).randint(1, 40)))
+        path, _, ranges = cell(numbers).partition(":")
+        assert path == "docs/evals.md" and expanded(ranges) == numbers, seed
+        assert all(b - a > 1 for a, b in zip(expanded(ranges), expanded(ranges)[1:]) if str(b) in ranges.split(", ")), seed
+    assert cell(list(range(1, 601))) == "docs/evals.md:1-500 and 100 more"
+    assert cell(list(range(1, 501))) == "docs/evals.md:1-500"
+
+
 def hidden_text_is_refused():
     for hidden in ("\ufe0f", "\U000e0100", "\u034f", "\u180b", "\u3164"):
         bad = run([report.finding("miss-without-eval", "a", "low", [], "A" + hidden)])
@@ -261,7 +308,9 @@ check "compare marks new, still open and gone" prop compare_statuses
 check "a finding stays not checked until its source is read again" prop carried_over_unread_runs
 check "rules and sources are closed sets" prop known_names_only
 check "a not checked finding holds closed values only" prop not_checked_is_closed
+check "property: report.md names each path once and joins the lines it cites" prop cited_lines_are_joined
 check "text with hidden characters is refused" prop hidden_text_is_refused
+check "review outcomes are checked, and never carried from an earlier report" prop outcomes_are_checked
 
 CAP="$ROOT/capabilities/cap.sh"
 P="$W/proj"; mkdir -p "$P"; git -C "$P" init -q
@@ -452,9 +501,10 @@ def noise(r):
 LONG_IDS = ", ".join("T%d%s" % (1000 + i, ".1111" * 7) for i in range(records.MAX_IDS))
 
 
-def loads(found):
+def loads(found, outcomes=()):
     one = {"schema": 1, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None,
-           "findings": list({f["id"]: f for f in found}.values()), "gone": [], "unread": [], "not_measured": []}
+           "findings": list({f["id"]: f for f in found}.values()), "gone": [], "unread": [], "not_measured": [],
+           "outcomes": list(outcomes)}
     one = report.compare(None, one)
     return report.load_report(json.dumps(one))
 
@@ -505,7 +555,7 @@ def readers_on_any_text():
                     seen.add("unreadable")
                     continue
                 seen.add("absent" if found is None else "found" if found else "empty")
-                loads(found or [])
+                loads(*(([], found) if name == report.OUTCOMES else (found, [])) if found else ([],))
                 for f in found or ():
                     for e in f["evidence"]:
                         lines = (folder / e["path"]).read_bytes().decode("utf-8").split("\n")
@@ -532,17 +582,17 @@ def no_text_reaches_a_report():
         for case in range(40):
             r = rng(case)
             write(Path(made), hostile(r))
-            found = []
-            for _, _, read in records.READERS.values():
+            found, outcomes = [], []
+            for name, (_, _, read) in records.READERS.items():
                 try:
-                    found += read(Path(made)) or []
+                    (outcomes if name == report.OUTCOMES else found).extend(read(Path(made)) or [])
                 except records.Unreadable:
                     counted.add("unreadable")
-            counted |= {f["rule"] for f in found}
-            one = loads(found)
+            counted |= {f["rule"] for f in found} | ({report.OUTCOMES} if outcomes else set())
+            one = loads(found, outcomes)
             written = json.dumps(one) + report.render(one)
             assert MARK not in written and "img" not in written, case
-    assert {"miss-without-eval", "repeated-miss", "verdict-missing", "evals-not-run", "review-outcomes"} <= counted, counted
+    assert {"miss-without-eval", "repeated-miss", "verdict-missing", "evals-not-run", report.OUTCOMES} <= counted, counted
 
 
 def read_all(folder):
@@ -575,6 +625,19 @@ def long_subjects_stay_loadable():
         write(Path(made), {records.TASKS: "## Tasks\n" + table(records._TASKS, [])})
         found = records.reviewer_misses(Path(made))
         assert len(loads(found)["findings"]) == len(found) == 7, found
+
+
+def every_line_is_kept_within_the_row_limit():
+    with tempfile.TemporaryDirectory() as made:
+        verdicts = table(RESULTS, [["a"] * 7 + ["not yet"]] * 600)
+        write(Path(made), {records.EVALS: verdicts})
+        assert len(records.change_verdicts(Path(made))[0]["evidence"]) == 600
+        write(Path(made), {records.EVALS: verdicts * 4})
+        try:
+            records.change_verdicts(Path(made))
+        except records.Unreadable:
+            return
+        raise AssertionError("more rows than a report can cite")
 
 
 def fixture(folder):
@@ -611,6 +674,7 @@ check "property: T1 never matches T1.9" recprop "ids_do_not_prefix_match()"
 check "property: no table text or msg quote reaches a report" recprop "no_text_reaches_a_report()"
 check "hostile lines up to the size cap are read in time" timeout 60 env PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; hostile_lines()"
 check "rows with many long ids give findings a report can hold" recprop "long_subjects_stay_loadable()"
+check "every cited line is kept, up to the row limit over all tables" recprop "every_line_is_kept_within_the_row_limit()"
 
 R="$W/rec"; mkdir -p "$R/.claude/skills/build-slice"; git -C "$R" init -q
 printf 'touch "%s"\n' "$W/ran-project-script" > "$R/.claude/skills/build-slice/observations.sh"
@@ -626,10 +690,13 @@ found "a miss seen 4 times is repeated" "repeated-miss 17 new | A reviewer miss 
 found "two rows naming one gate are repeated" "repeated-miss 16,17 new | 2 reviewer misses name the same gate"
 found "missing verdicts are one count with line numbers" "verdict-missing 5,7,9 new | 3 changes have no recorded verdict"
 found "approved tasks never run are counted" "evals-not-run 7 new | 1 approved eval tasks have never been run"
-found "outcomes are counted per slice" "review-outcomes 5,6 new | Slice S1: fixed 1, deferred 1, accepted 1, withdrawn 1; done tasks at review turn 3 or 4: 1 of 2; without a closed cell: 0"
-found "  ...and a task without a closed cell" "review-outcomes 8 new | Slice S2: fixed 0, deferred 0, accepted 0, withdrawn 0; done tasks at review turn 3 or 4: 0 of 1; without a closed cell: 1"
-found "  ...and slice unknown" "review-outcomes 9 new | Slice unknown: fixed 0, deferred 0, accepted 0, withdrawn 0; done tasks at review turn 3 or 4: 0 of 1; without a closed cell: 0"
-check "  ...and nothing else is found" [ "$(grep -c . "$W/r1.txt")" = 9 ]
+check "  ...and nothing else is found" [ "$(grep -c . "$W/r1.txt")" = 6 ]
+harness() { sed -n '/^## Harness$/,/^## Change verdicts$/p' "$W/$1/report.md"; }
+outcome() { check "$2" grep -qxF -- "  - Slice $3 (docs/plan/progress.md:$4)" <<<"$(harness "$1")"; }
+outcome r1 "outcomes are counted per slice, under Harness" "S1: fixed 1, deferred 1, accepted 1, withdrawn 1; done tasks at review turn 3 or 4: 1 of 2; without a closed cell: 0" 5-6
+outcome r1 "  ...and a task without a closed cell" "S2: fixed 0, deferred 0, accepted 0, withdrawn 0; done tasks at review turn 3 or 4: 0 of 1; without a closed cell: 1" 8
+outcome r1 "  ...and slice unknown" "unknown: fixed 0, deferred 0, accepted 0, withdrawn 0; done tasks at review turn 3 or 4: 0 of 1; without a closed cell: 0" 9
+check "  ...and they are not findings" bash -c "! grep -q 'review-outcomes' '$W/r1/report.json' '$W/r1/report.md'"
 check "  ...with no table text or quote in either file" bash -c "! grep -qi c4n '$W/r1/report.md' '$W/r1/report.json'"
 check "the project's own observations.sh is never run" [ ! -e "$W/ran-project-script" ]
 
@@ -643,14 +710,24 @@ copy() { rm -rf "${W:?}/$1"; cp -r "$R" "$W/$1"; }
 reads() { check "  ...$2 $3" grep -qx -- "- $2: $3" "$W/$1/report.md"; }
 kept() { check "  ...and none of its findings is gone" bash -c "grep -q 'not checked $2, gone 0\.' '$W/$1/report.md'"; }
 copy notasks; rm "$W/notasks/docs/eval-tasks.md"
-from r3 "$W/notasks" 0 "no eval task file"; reads r3 evals "not measured"; reads r3 "reviewer misses" "not measured"; kept r3 5
+from r3 "$W/notasks" 0 "no eval task file"; reads r3 evals "not measured"; reads r3 "reviewer misses" read; kept r3 1
+check "  ...and every miss is open without an eval task file" grep -q 'New 1, still open 5, ' "$W/r3/report.md"
 copy badtasks; printf '## Tasks\n\nno table\n' > "$W/badtasks/docs/eval-tasks.md"
 from r4 "$W/badtasks" 1 "a broken eval task file"; reads r4 "reviewer misses" "could not be read"; kept r4 5
+echo '| T1 | done | 1 | c4n-outside |' > "$W/outside.md"
 why() { check "  ...because: $3" grep -qxF "Could not be read: $2, $3." "$W/$1/report.md"; }
 why r4 "reviewer misses" "no tasks table"
 copy noplan; rm "$W/noplan/docs/plan/plan.md"
-from r5 "$W/noplan" 0 "no plan"; reads r5 "review outcomes" "not measured"; kept r5 3
-echo '| T1 | done | 1 | c4n-outside |' > "$W/outside.md"
+from r5 "$W/noplan" 0 "no plan"; reads r5 "review outcomes" read
+check "  ...with every slice unknown" grep -qF -- '  - Slice unknown: fixed 1, deferred 1, accepted 1, withdrawn 1; done tasks at review turn 3 or 4: 1 of 4; without a closed cell: 1 (docs/plan/progress.md:5-6, 8-9)' "$W/r5/report.md"
+check "  ...and no named slice" bash -c "! grep -q 'Slice S' '$W/r5/report.md'"
+copy badplan; ln -sf "$W/outside.md" "$W/badplan/docs/plan/plan.md"
+from r12 "$W/badplan" 1 "a broken plan"; reads r12 "review outcomes" "could not be read"; why r12 "review outcomes" "a symbolic link"
+for primary in evals.md:'reviewer misses':docs/evals.md eval-tasks.md:evals:docs/eval-tasks.md plan/progress.md:'review outcomes':docs/plan/progress.md; do
+  IFS=: read -r file source named <<<"$primary"; copy "no-$source"; rm "$W/no-$source/docs/$file"
+  from "no-$source-out" "$W/no-$source" 0 "no $file"
+  check "  ...names only $named" grep -qF "| $source | no record in $named |" "$W/no-$source-out/report.md"
+done
 copy linked; ln -sf "$W/outside.md" "$W/linked/docs/plan/progress.md"
 from r6 "$W/linked" 1 "a link in place of a record"; reads r6 "review outcomes" "could not be read"
 why r6 "review outcomes" "a symbolic link"

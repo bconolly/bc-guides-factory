@@ -1,5 +1,6 @@
 """The one home for the finding shape and id, the report schema, the comparison and the text report."""
 import hashlib
+import itertools
 import json
 import re
 from datetime import datetime
@@ -8,19 +9,30 @@ SCHEMA = 1
 SEVERITIES = ("high", "medium", "low")
 RUN_FORMAT = "%Y%m%dT%H%M%S%fZ"
 RUN_PATTERN = re.compile(r"\d{8}T\d{12}Z")
+MAX_CITED = 500
+MAX_ID = 40
+_SHORT_ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
+OUTCOMES = "review outcomes"
+COUNTS = ("tasks", "fixed", "deferred", "accepted", "withdrawn", "late", "unclosed")
+_OUTCOME_LINE = ("  - Slice %(slice)s: fixed %(fixed)d, deferred %(deferred)d, accepted %(accepted)d, withdrawn "
+                 "%(withdrawn)d; done tasks at review turn 3 or 4: %(late)d of %(tasks)d; without a closed cell: "
+                 "%(unclosed)d (%(where)s)")
 _DECIDE = "Add an eval task or record a decision"
 RULES = {
     "miss-without-eval": ("reviewer misses", _DECIDE, "A reviewer miss has no eval task or recorded decision"),
     "repeated-miss": ("reviewer misses", _DECIDE, "A reviewer miss has happened more than once"),
     "evals-not-run": ("evals", "Run eval-set", "Eval tasks are due to run"),
-    "review-outcomes": ("review outcomes", "Read the rows if a count is a surprise", "Review outcomes of a slice"),
     "verdict-missing": ("change verdicts", "Record the verdicts in docs/evals.md", "A change has no recorded verdict"),
 }
 MEASURES = (("Monitoring coverage", ("monitoring coverage",)),
-            ("Harness", ("evals", "reviewer misses", "review outcomes", "rag")),
+            ("Harness", ("evals", "reviewer misses", OUTCOMES, "rag")),
             ("Change verdicts", ("change verdicts",)))
 SOURCE_NAMES = tuple(source for _, sources in MEASURES for source in sources)
 _HIDDEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
+
+
+def is_id(word):
+    return len(word) <= MAX_ID and _SHORT_ID.fullmatch(word) is not None
 
 
 def finding_id(rule, subject):
@@ -76,6 +88,15 @@ def _list_of(check):
     return checks
 
 
+def _slice(value):
+    _text(value)
+    _require(value == "unknown" or is_id(value))
+
+
+def _count(value):
+    _require(type(value) is int and value >= 0)
+
+
 def _record(**fields):
     def check(value):
         _require(isinstance(value, dict) and value.keys() == fields.keys())
@@ -88,10 +109,11 @@ _EVIDENCE = _record(path=_text, line=lambda v: _require(type(v) is int and v >= 
 _ID = _matches(r"SRE-(?:%s)-[0-9a-f]{8}" % "|".join(RULES))
 _FINDING = _record(id=_ID, rule=_one_of(*RULES), subject=_text, severity=_one_of(*SEVERITIES),
                    evidence=_list_of(_EVIDENCE), detail=_text, status=_one_of(None, "new", "still open", "not checked"))
+_OUTCOME = _record(slice=_slice, evidence=_list_of(_EVIDENCE), **{name: _count for name in COUNTS})
 _REPORT = _record(
     schema=_one_of(SCHEMA), run=_run_id, head=_matches(r"unknown|[0-9a-f]{40}|[0-9a-f]{64}"),
     compared_with=_optional(_run_id), findings=_list_of(_FINDING), gone=_list_of(_record(id=_ID, severity=_one_of(*SEVERITIES))),
-    unread=_list_of(_record(source=_text, why=_text)), not_measured=_list_of(_record(source=_text, why=_text, how=_text)))
+    outcomes=_list_of(_OUTCOME), unread=_list_of(_record(source=_text, why=_text)), not_measured=_list_of(_record(source=_text, why=_text, how=_text)))
 
 
 def load_report(text):
@@ -101,8 +123,8 @@ def load_report(text):
     except RecursionError:
         raise ValueError("not an SRE report") from None
     _REPORT(report)
-    ids = [f["id"] for f in report["findings"]]
-    _require(len(ids) == len(set(ids)))
+    for names in ([f["id"] for f in report["findings"]], [o["slice"] for o in report["outcomes"]]):
+        _require(len(names) == len(set(names)))
     for f in report["findings"]:
         if f["status"] == "not checked":
             _require(f == _carried(f) and f["id"].rpartition("-")[0] == "SRE-" + f["rule"])
@@ -147,6 +169,22 @@ def _row(*cells):
     return "| %s |" % " | ".join(str(c).replace("\\", "\\\\").replace("|", "\\|") for c in cells)
 
 
+def _ranges(numbers):
+    for _, run in itertools.groupby(enumerate(numbers), lambda pair: pair[1] - pair[0]):
+        lines = [line for _, line in run]
+        yield str(lines[0]) if len(lines) == 1 else "%d-%d" % (lines[0], lines[-1])
+
+
+def _where(evidence):
+    """For the text report only: the JSON keeps every line."""
+    paths = {}
+    for e in evidence[:MAX_CITED]:
+        paths.setdefault(e["path"], set()).add(e["line"])
+    text = "; ".join("%s:%s" % (path, ", ".join(_ranges(sorted(lines)))) for path, lines in paths.items())
+    more = len(evidence) - MAX_CITED
+    return text + " and %d more" % more if more > 0 else text
+
+
 def _summary(report):
     found = report["findings"]
     counts = ["%d %s" % (n, s) for s in SEVERITIES if (n := sum(f["severity"] == s for f in found))]
@@ -160,9 +198,7 @@ def _findings(report):
         return ["No findings."]
     rows = [_row("Id", "Severity", "Status", "What", "Evidence", "Next step"), "|---|---|---|---|---|---|"]
     for f in report["findings"]:
-        where = ", ".join("%s:%d" % (e["path"], e["line"]) for e in f["evidence"])
-        if f["status"] == "not checked":
-            where = "not read in this run"
+        where = "not read in this run" if f["status"] == "not checked" else _where(f["evidence"])
         rows.append(_row(f["id"], f["severity"], f["status"], f["detail"], where, RULES[f["rule"]][1]))
     rows += [_row(g["id"], g["severity"], "gone", "No longer found", "", "") for g in report["gone"]]
     return rows
@@ -174,12 +210,19 @@ def _not_measured(report):
     return rows + ["Could not be read: %s, %s." % (u["source"], u["why"]) for u in report["unread"]]
 
 
+def _measure(report, sources):
+    for source in sources:
+        yield "- %s: %s" % (source, _state(report, source))
+        if source == OUTCOMES:
+            yield from (_OUTCOME_LINE % dict(o, where=_where(o["evidence"])) for o in report["outcomes"])
+
+
 def render(report):
     when = datetime.strptime(report["run"], RUN_FORMAT).strftime("%d/%m/%Y %H:%M UTC")
     lines = ["# SRE report %s, %s" % (when, "INCOMPLETE" if report["unread"] else "COMPLETE"),
              "Project head %s. Compared with: %s." % (report["head"][:7], report["compared_with"] or "no earlier run"),
              "", "## Summary", *_summary(report), "", "## Findings", *_findings(report)]
     for title, sources in MEASURES:
-        lines += ["", "## " + title, *("- %s: %s" % (s, _state(report, s)) for s in sources)]
+        lines += ["", "## " + title, *_measure(report, sources)]
     lines += ["", "## Not measured", *_not_measured(report)]
     return "\n".join(lines) + "\n"

@@ -24,8 +24,8 @@ SOURCES = tuple((name, *records.READERS.get(name, LATER)) for name in report.SOU
 
 
 def collect(project):
-    """A source's reader returns None when the source is absent, else its findings."""
-    findings, unread, not_measured = {}, [], []
+    """A source's reader returns None when the source is absent, else its findings or outcomes."""
+    findings, outcomes, unread, not_measured = {}, [], [], []
     for name, why, how, read in SOURCES:
         try:
             found = read(project)
@@ -36,8 +36,11 @@ def collect(project):
         if found is None:
             not_measured.append({"source": name, "why": why, "how": how})
         for one in found or ():
-            findings.setdefault(one["id"], one)
-    return list(findings.values()), unread, not_measured
+            if name == report.OUTCOMES:
+                outcomes.append(one)
+            else:
+                findings.setdefault(one["id"], one)
+    return list(findings.values()), outcomes, unread, not_measured
 
 
 def head_of(project):
@@ -112,10 +115,10 @@ def run_report(args, now):
     runs = runs_folder(project)
     out = checked_out(Path(args.out) if args.out is not None else runs / run, project)
     previous = load_file(args.previous) if args.previous is not None else newest_earlier(runs, run)
-    findings, unread, not_measured = collect(project)
+    findings, outcomes, unread, not_measured = collect(project)
     result = report.compare(previous, {
         "schema": report.SCHEMA, "run": run, "head": head_of(project), "compared_with": None,
-        "findings": findings, "gone": [], "unread": unread, "not_measured": not_measured})
+        "findings": findings, "gone": [], "outcomes": outcomes, "unread": unread, "not_measured": not_measured})
     write(out, result)
     return out / "report.md", 1 if unread else 0
 
