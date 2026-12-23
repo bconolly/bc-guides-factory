@@ -239,9 +239,16 @@ check "doctor warns after a failed re-install at the recorded version" warned "$
 bash "$CAP" uninstall demo --project "$Q" >/dev/null 2>&1
 check "uninstall clears the warning" eval '! warned "$Q"'
 
-cp "$C/demo/do.sh" "$W/do.sh.keep"; printf 'exit 2\n' > "$C/demo/do.sh"
-good_install "$Q"
-check "an installer that refuses leaves no warning" eval '! warned "$Q"'
+cp "$C/demo/do.sh" "$W/do.sh.keep"
+for code in 2 3 7 126; do
+  rm -rf "$Q/.armature"; printf 'exit %s\n' "$code" > "$C/demo/do.sh"
+  check "an installer that exits $code fails the install with exit 1 and leaves a warning" eval '[ $(rc bash "$CAP" install demo --project "$Q") = 1 ] && warned "$Q"'
+done
+printf 'mkdir "$2/.armature/capabilities.local.json"\n' > "$C/demo/do.sh"; rm -rf "$Q/.armature"
+check "an install whose record cannot be written fails and leaves a warning" eval '! good_install "$Q" && [ -z "$(ls -A "$Q/.armature/capabilities.local.json")" ] && warned "$Q"'
+printf 'echo junk > "$2/.armature/capabilities.local.json"\n' > "$C/demo/do.sh"; rm -rf "$Q/.armature"
+check "an install that finds a spoiled record afterwards leaves it and warns" eval '! good_install "$Q" && grep -qx junk "$Q/.armature/capabilities.local.json" && warned "$Q"'
+rm -rf "$Q/.armature"
 printf 'kill -TERM $PPID\n' > "$C/demo/do.sh"
 good_install "$Q"
 check "an install that is stopped part way leaves a warning" warned "$Q"

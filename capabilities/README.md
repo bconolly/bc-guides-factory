@@ -24,7 +24,7 @@ capabilities/cap.sh validate                                 # checks every mani
 
 `--project` defaults to the current folder. Arguments after `--` go to the capability's own installer, uninstaller or run command unchanged, for example `cap.sh install rag --project ../app -- --no-start` or `cap.sh run autonomous -- --project ../app --slice S1 --max-budget-usd 2`. Each capability's own scripts still work directly, so `cap.sh` is a wrapper, not a replacement. Needs `bash` and `jq`.
 
-Exit codes: 0 ok, 1 a check or the capability's command failed, 2 refused (bad arguments, unknown capability, missing requirement, symbolic link or malformed record). `run` is the exception once it starts the run command: it exits with that command's own code, so read the capability's README for what each code means.
+Exit codes: 0 ok, 1 a check or the capability's command failed, 2 refused (bad arguments, unknown capability, missing requirement, symbolic link or malformed record). So `install` exits 1 for any non-zero exit of the capability's installer, 2 included. `run` is the exception once it starts the run command: it exits with that command's own code, so read the capability's README for what each code means.
 
 `run` works for any capability whose manifest has a `run` command, whatever its scope. Before it starts, it checks the capability's `requires`, and the `requires` of every capability named in `depends`, and refuses (exit 2) if a command is missing.
 
@@ -47,7 +47,7 @@ One capability failing does not stop the others. The exit code is 1 when anythin
 
 Each record holds the capability's name, version and install date. `install` writes the record only after the capability's own installer succeeds, and `uninstall` removes the entry only after its uninstaller succeeds. An installer that keeps a file the owner changed exits 1, so the record is left as it was.
 
-While an install runs, `cap.sh` leaves an empty `.armature/<name>.incomplete`. A completed install removes it, and so does `uninstall`. It stays when the installer fails or is stopped, whatever version is recorded and even with no record, and `doctor` warns about it. An installer that exits 2 has refused and changed nothing, so it leaves no new marker. A `local` capability's marker is kept out of git like its record.
+While an install runs, `cap.sh` leaves an empty `.armature/<name>.incomplete`. A completed install removes it, and so does `uninstall`. It stays when the installer fails, refuses or is stopped, or when the record cannot be written, whatever version is recorded and even with no record, and `doctor` warns about it. A `local` capability's marker is kept out of git like its record.
 
 `active-security` also writes `.armature/active-security.sha256`, the hashes that tell an edited file from an old one.
 
