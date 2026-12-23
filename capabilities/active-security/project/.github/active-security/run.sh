@@ -210,7 +210,10 @@ run_fuzz() {
   if [ ! -f "$manifest" ]; then record fuzz - skip "" "" "no fuzz/Cargo.toml"; return; fi
   command -v cargo-fuzz >/dev/null 2>&1 || die "cargo-fuzz not found. Install it (pinned version in .github/active-security/setup-ci.sh)"
   cargo fetch --manifest-path "$manifest" >/dev/null
-  mapfile -t fuzz_targets < <(cd "$root" && cargo +nightly fuzz list)
+  local rc=0
+  (cd "$root" && cargo +nightly fuzz list) > "$out/fuzz-list.txt" 2> "$out/fuzz-list.log" || rc=$?
+  if [ "$rc" != 0 ]; then record fuzz - "$rc" "" fuzz-list.log ""; return; fi
+  mapfile -t fuzz_targets < "$out/fuzz-list.txt"
   [ ${#fuzz_targets[@]} -gt 0 ] || { record fuzz - skip "" "" "no fuzz targets"; return; }
   for ft in "${fuzz_targets[@]}"; do
     attempt fuzz "$ft" "" sandboxed offline $((fuzz_seconds + 600)) \

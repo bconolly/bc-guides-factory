@@ -133,6 +133,16 @@ check "the scope's rate limit and time limit reach Schemathesis" bash -c "grep -
 check "Nuclei runs without update checks or interactsh, with dangerous tags excluded" bash -c "grep -q -- '-duc -ni -silent -rl 5 -timeout 10 -etags dos,intrusive,fuzz,oast' '$W/nu.args'"
 check "fuzz with no fuzz/ folder is skipped, not failed" bash -c "ARMATURE_SANDBOX=none bash '$RUN' --tools fuzz --out '$W/r6' >/dev/null 2>&1 && grep -q \$'^fuzz\t-\tskip' '$W/r6/run.tsv'"
 
+mkdir -p "$W/fz" "$R/fuzz"; : > "$R/fuzz/Cargo.toml"
+printf '#!/usr/bin/env bash\ncase "$*" in *"fuzz list") printf "%%s" "${FAKE_LIST:-}"; exit "${FAKE_LIST_RC:-0}" ;; *"fuzz run"*) echo "$*" >> "%s/fz.runs" ;; esac\n' "$W" > "$W/fz/cargo"
+printf '#!/bin/sh\nexit 0\n' > "$W/fz/cargo-fuzz"; chmod +x "$W/fz/cargo" "$W/fz/cargo-fuzz"
+fuzz() { PATH="$W/fz:$PATH" ARMATURE_SANDBOX=none rc bash "$RUN" --tools fuzz --out "$W/$1"; }
+check "a failing cargo fuzz list fails the fuzz run" [ "$(FAKE_LIST_RC=101 fuzz fz1)" = 2 ]
+check "  ...and is reported as a tool error" bash -c "jq -e '.errors | length == 1 and (.[0] | test(\"fuzz-list.log\"))' '$W/fz1/active-findings.json' >/dev/null"
+check "an empty fuzz target list is skipped, not failed" bash -c "[ $(fuzz fz2) = 0 ] && grep -q 'no fuzz targets' '$W/fz2/run.tsv'"
+check "every listed fuzz target is run" bash -c "[ $(FAKE_LIST=$'one\ntwo\n' fuzz fz3) = 0 ] && [ \$(grep -cE 'fuzz run (one|two) ' '$W/fz.runs') = 2 ]"
+rm -rf "$R/fuzz"
+
 O="$W/out"; mkdir -p "$O"
 mkfix() {
   rm -rf "$O"; mkdir -p "$O"
