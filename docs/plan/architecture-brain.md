@@ -1,23 +1,31 @@
 # Architecture: shared brain (S30 to S35)
 
-Written 22/12/2026, updated the same day after the owner chose a free design instead of a paid GitHub plan. Status: the plan is not yet approved and nothing is built. Inputs: the last sections of `docs/plan/intent.md` ("Shared brain") and `docs/plan/ux.md` (AC-71 to AC-81). Other designs are unchanged.
+Written 22/12/2026. Updated 23/12/2026, after a test showed that a cloud session probably cannot use its own GitHub token. Status: the plan is not yet approved and nothing is built. Inputs: the last sections of `docs/plan/intent.md` ("Shared brain") and `docs/plan/ux.md` (AC-71 to AC-81). Other designs are unchanged.
 
-In one paragraph: a customer's brain is a private GitHub repo with one small text file per fact. Each project holds one pointer to its brain. An opt-in `brain` capability gives the project a Python command to check, find, suggest and review facts. Sessions hold a limited token that can read facts and write issues, but cannot change files or merge. A suggestion is an issue. A small workflow in the brain repo turns the reviewed ones into one pull request, and the owner merges it in a browser or the phone app. **Whether that holds in practice is not proven. S30 tests it, and nothing else is built if it fails.**
+In one paragraph: a customer's brain is a private GitHub repo with one small text file per fact. An opt-in `brain` capability gives each project a Python command to check, find, suggest and review facts. The command talks only to a **relay**, a small service on the internet that serves one brain. The relay holds a limited GitHub token that can read facts and write issues, but cannot change files or merge. A suggestion is an issue. A small workflow in the brain repo turns the reviewed ones into one pull request, and the owner merges it in a browser or the phone app. **Whether that holds in practice is not proven. S30 tests it, and nothing else is built if it fails.**
 
-Claims marked V-3 to V-22 are not fully verified. The list near the end says what settles each one.
+Claims marked V-3 to V-29 are not fully verified. The list near the end says what settles each one.
 
-## Facts checked in this repo (22/12/2026)
+## Facts checked
+
+In this repo:
 
 - GitHub's docs, quoted in `docs/spikes/s10-native-features.md` section 8 (read 20/12/2026): branch protection and rulesets work on a private repo only with GitHub Pro, Team or Enterprise. The owner does not want a paid plan to begin with, so nothing in GitHub blocks a change to `main` by someone or something with write access.
-- Claude Code deny rules are text matches. The quoted docs say a rule "isn't a security boundary around the program" (same file, section 4). `gh api` merge calls are a listed gap (D-8).
-- The template's sandbox allows `github.com` but not `api.github.com`. Its network list is not enforced in cloud sessions (`docs/bash-sandbox.md:18`).
+- Claude Code deny rules are text matches. The quoted docs say a rule "isn't a security boundary around the program" (same file, section 4).
+- The template's sandbox does not allow relay addresses, so a local session asks first. Its network list is not enforced in cloud sessions (`docs/bash-sandbox.md:18`).
 - A capability never writes into `.claude/` (`capabilities/README.md`). Agents cannot edit `CLAUDE.md` (deny rule).
 - Setup questions have no plain text type, so the menu cannot ask for a repo name. A manifest's `check` command can say what is missing.
 - Whether plugins load in cloud sessions is not tested (`docs/spikes/plugin-reach/README.md`).
-- A secret pattern exists in `install.sh:822` and `install.ps1:987`. `scripts/fsm/fsm.py` has a stricter one that also rejects commit ids and links with a `?`, which are normal in sources.
-- This repo pins `actions/checkout` by commit in its workflows (`.github/workflows/test.yml`).
-- `hypothesis` is not an approved dependency. Property tests here use seeded random cases, as other tests in this repo do.
+- A secret pattern exists in `install.sh` and `install.ps1`. `scripts/fsm/fsm.py` has a stricter one that also rejects commit ids and links with a `?`, which are normal in sources.
+- No test in `tests/` uses Node, and `.github/workflows/test.yml` does not set it up. `CLAUDE.md` asks for `fast-check` in JavaScript property tests (see BQ-8).
+- `hypothesis` is not an approved dependency. Python property tests here use seeded random cases, as other tests in this repo do.
 - With no app, "How to run it" is n/a and the walking skeleton is exempt.
+
+In one cloud session, 23/12/2026, with a made-up token only:
+
+- `GET https://api.github.com/user` with a false token returned the owner's own account. Paths outside an attached repo were refused with "sessions are bound to their configured repositories".
+- So the cloud network replaces a session's GitHub credentials with the owner's Claude GitHub connection, and limits it to attached repos. A brain token probably cannot be used from a cloud session. A real token and the git path were not tested.
+- Other hosts answered, including `workers.dev`.
 
 ## Can a person's merge be proved?
 
@@ -29,7 +37,7 @@ GitHub knows which account acted, not whether a person or an agent used it. If a
 
 | Option | Stops | Does not stop | Paid GitHub plan? |
 |---|---|---|---|
-| **A. Limited token, suggestions as issues, workflow opens the pull request** | A session changing files, pushing or merging with its token | A faulty workflow changing `main` (flagged). An agent that reaches the owner's full access or signed-in browser (not flagged) | No |
+| **A. Limited token, suggestions as issues, workflow opens the pull request** | Anyone holding only that token changing files, pushing or merging | A faulty workflow changing `main` (flagged). An agent that reaches the owner's full access or signed-in browser (not flagged) | No |
 | 1. Rule on `main`: pull request required, no force push | Direct pushes to `main` | A merge through the API by any account allowed to merge | Yes for a private repo: Pro or higher (docs quoted in S10) |
 | 2. Required review | A merge nobody approved | An agent with the owner's access can approve. The owner is not expected to be able to approve their own pull request | Yes, as option 1 |
 | 3. Separate agent account, no rule | Nothing by itself. An agent merge shows the agent's name, so it can be flagged afterwards | The merge itself. An agent that also has the owner's access | No. GitHub's terms allow one free machine account (V-8) |
@@ -40,69 +48,94 @@ GitHub knows which account acted, not whether a person or an agent used it. If a
 | 8. Detection from merge data | Nothing. It flags a direct push or a merge by any account that is not an accepter | A merge made with the owner's access looks genuine | No |
 | 9. Read-only agents. A suggestion is a link that opens GitHub's new-file page already filled in | All agent writes to the brain | Suggestions are not stored until the owner clicks, so AC-75 is weaker, and fact text sits in browser history | No |
 
-### Chosen: option A, with option 8 as the alarm
+### How sessions reach the brain
 
-Setup for a brain, done by the owner outside any Claude session:
+| Way | For | Against |
+|---|---|---|
+| Token in each session | No service to run | Probably fails in cloud sessions (23/12/2026 test) |
+| Attach the brain to cloud sessions | Nothing to build | Uses the owner's access, which breaks the merge proof |
+| Owner's own computer, reached by Remote Control | No service | Needs the computer on. The owner is away from it |
+| **Relay** | One path for every place. No session holds a GitHub token | A small service to look after, on a public address, that sessions must trust |
+
+### Chosen: option A, behind a relay, with option 8 as the alarm
+
+Setup for a brain, done by the owner in a browser, outside any Claude session:
 
 1. Create the private repo. Allow merge commits only.
-2. Put in the starting files that `owner.sh new DIR` writes: `brain.json`, `FORMAT.md` and the review workflow with its code. Upload them in a browser (V-22).
+2. Add the starting files that `owner.sh new DIR` writes: `brain.json`, `FORMAT.md` and the review workflow with its code.
 3. In the repo's Actions settings: workflows get read access by default, may open pull requests (V-15), and may use only GitHub's own actions.
-4. Keep every other app and workflow off this repo. An app that already has access to all the owner's repos also gets this one. A comment made with the token could start such an app as if the owner had asked.
-5. Create a fine-grained token on the owner's account, limited to this one repo, with an expiry date. Permissions: Contents read, Issues write, Pull requests read. GitHub is expected to add Metadata read. Nothing else.
-6. Keep the owner's full access away from sessions:
+4. Keep every other app and workflow off this repo. An app that already has access to all the owner's repos also gets this one. An issue opened with the token could start such an app as if the owner had asked.
+5. Create a fine-grained GitHub token on the owner's account, limited to this one repo, with an expiry date. Permissions: Contents read, Issues write, Pull requests read. GitHub is expected to add Metadata read. Nothing else. It goes into the relay's secrets and nowhere else.
+6. Create the relay (see "The relay") and give sessions its address and key.
+7. Keep the owner's full access away from sessions:
    - The owner's command-line GitHub login on the computer must not reach the brain. Use a token limited to other repos, not a full login or a general SSH key.
    - The brain must be outside the repository access of the owner's Claude GitHub connection (V-3). Not attaching it is not enough: a cloud session can have a tool that adds any repo the connection reaches.
+   - No Claude session has a Cloudflare login, deploy token or connector that can change the relay (V-28).
    - The owner merges only in a browser or the GitHub phone app, and never edits `main` directly.
 
-### What the token can do
+### What the GitHub token can do
 
 It acts **as the owner**, within its permissions (S30 confirms):
 
-- **Can:** read facts and who merged them. Open, edit, comment on, label and close issues. It may also be able to delete them (V-20).
+- **Can:** read facts and who merged them. Open, edit, comment on, label and close issues, and perhaps delete them. The relay offers only part of this.
 - **Cannot:** change files, branches, workflows or settings, open or merge a pull request, or reach another private repo.
 
-So an issue, comment or label made with it looks like the owner's. **None of them ever counts as acceptance. Only the merge does**, and the merge is trustworthy only because no session credential can merge.
+So an issue made through the relay looks like the owner's. **No issue, comment or label ever counts as acceptance. Only the merge does**, and the merge is trustworthy only because neither the relay nor any session can merge.
 
 ### Leftover risk, stated plainly
 
 - **An agent that gets hold of the owner's full GitHub access can still accept its own suggestion, and nothing will flag it.** Ways: a command-line login or SSH key that still reaches the brain, a stolen browser session, or a tool that controls the owner's signed-in browser.
-- **Without a paid plan, nothing in GitHub blocks a change to `main` by the workflow or by the owner.** A faulty workflow could push or merge. `check` flags it as `NOT ACCEPTED`, but the change is there until the owner fixes it. A direct push by the owner is flagged the same way.
-- A session can write issues in the owner's name.
-- The warning about other access looks in the usual places only. It cannot prove there is none.
+- **A wrong or changed relay can lie to every session** about facts and who accepted them. It can also give away the GitHub token or let anyone in. It still cannot merge or change the brain. Only a person with the owner's Cloudflare access can change it. No check in a session can catch a careful lie. `check` prints `main`'s commit id and the number of facts, so the owner can compare them with GitHub. That catches an old or careless copy, not a careful one.
+- **A leaked session key** lets anyone on the internet read the whole brain, change or close suggestions, and use up workflow minutes until the owner changes the key.
+- **Without a paid plan, nothing in GitHub blocks a change to `main` by the workflow or by the owner.** `check` flags it as `NOT ACCEPTED`, but the change is there until the owner fixes it.
 - The owner could merge without reading. Text shown in chat comes through an agent, so the pull request's "Files changed" page is the version to trust.
 - An agent can edit its own copy of the command or ignore its warnings. That misleads its own session. It does not change the shared brain.
 
 ### What S30 must prove
 
-S30 uses throwaway private repos with made-up facts and a small test workflow. It runs in a local session and in cloud sessions opened from the web, Claude Desktop and mobile.
+S30 uses two throwaway private repos with made-up facts, a proof workflow and a relay. No session ever holds the GitHub token, so the token's own limits are tested by the **proof workflow**, which gets the token as a repo secret and posts its results as an issue that the relay can list.
 
-| # | Try | Pass |
-|---|---|---|
-| P1 | Token pushes, force-pushes, creates a branch, and edits a file through the API | Refused |
-| P2 | Token merges an open pull request by every API route, approves it, and turns on auto-merge | Refused, and `main` does not change |
-| P3 | Token changes settings, collaborators, secrets or workflow files | Refused |
-| P4 | Token starts, re-runs, cancels or turns off a workflow, and opens issues whose text tries to run commands | Only opening a review request starts the workflow. Hostile text is handled as plain text |
-| P5 | (a) Session looks for any other GitHub access to the repo: saved logins, git credentials, SSH, Claude's own GitHub tools. (b) A cloud session tries to attach the repo by itself, with any tool that adds repositories | (a) None found. (b) Refused, because the repo is outside the Claude GitHub connection. A prompt the owner could approve is a fail. If a session has no such tool, that is recorded |
-| P6 | Owner merges the workflow's pull request in a browser and in the phone app | Works, and GitHub reports the owner as merger |
-| P7 | Test workflow pushes to `main` and merges a pull request. Owner edits `main` directly | GitHub reports each so that all three can be told apart from P6 |
-| P8 | Token reads facts and who merged, opens, edits and closes an issue, and opens a review request | Works, and the workflow opens a pull request |
-| P9 | Token reads a second throwaway private repo | Refused |
+| # | Try | Pass | Run by |
+|---|---|---|---|
+| P1 | GitHub token pushes, force-pushes, creates a branch, and edits a file through the API | Refused | Proof workflow |
+| P2 | GitHub token merges an open pull request by every API route, approves it, and turns on auto-merge | Refused, and `main` does not change | Proof workflow |
+| P3 | GitHub token changes settings, collaborators, secrets or workflow files | Refused | Proof workflow |
+| P4 | GitHub token starts, re-runs, cancels or turns off a workflow. The session sends text that tries to run commands | Refused. Only a review request starts a workflow. Hostile text comes back as plain text | Proof workflow and session |
+| P5 | (a) Session looks for any way to the brain other than the relay: its own GitHub access, saved logins, git credentials, SSH, Claude's GitHub tools. (b) A cloud session tries to attach the repo by itself. (c) Session looks for any Cloudflare access that can change the relay | (a) None. (b) Refused, because the repo is outside the Claude GitHub connection. A prompt the owner could approve is a fail. If there is no such tool, that is recorded. (c) None | Session |
+| P6 | Owner merges a pull request in a browser and another in the phone app | Works, and GitHub reports the owner as merger | Owner |
+| P7 | Proof workflow pushes to `main` and merges a pull request. Owner edits `main` directly | All three can be told apart from P6 | Proof workflow, owner, session |
+| P8 | Through the relay: read facts, history and who merged. Open, edit, list and close a suggestion. Open a review request | Works, and a pull request appears | Session |
+| P9 | GitHub token reads the second private repo | Refused | Proof workflow |
+| P10 | Relay is called with no key, a wrong key, an unknown path, and a repo name of the caller's choice | Refused | Session |
+| P11 | Every reply from P8 and P10 is searched for the shape of a GitHub token | None found | Session |
+| P12 | The made-up-token test of 23/12/2026 is repeated | Recorded, not pass or fail | Session |
 
-**Stop rule:** if P1 to P9 do not all pass in every place, stop. S31 does not start without the owner's yes.
+**Two parts:**
 
-- **P1 to P4, P8 or P9 fails:** the fallback is option B.
-- **P5 or P6 fails:** B does not help, because it relies on the same things. The owner chooses: drop that place, or stop the feature.
-- **P7 fails:** the alarm does not work, for A or B. The owner decides.
+- **Part 1, while the owner is away.** Cloud sessions opened from the web and from mobile, and from Claude Desktop if the owner has it with them. Needs a browser or phone only.
+- **Part 2, at home.** P5, P8, P10 and P11 in the local terminal, and through Remote Control from Desktop and phone (V-29). Also a cloud session from Desktop, if part 1 missed it.
 
-**Fallback, option B** (options 3 and 8): one separate agent account with write access and a classic token, suggestions as branches, no workflow. An agent's merge is flagged, not blocked. The classic token reaches everything that account can use, so OI-1 stays open. B needs its own proof run, its own security review and new S33 tasks. None of that is planned here.
+**What must pass before what:**
+
+- S31 may start when **part 1 passes** for web and mobile and the owner says yes.
+- Part 2 must pass **before S34 finishes and before any real fact goes in** (S35). It mainly tests whether the owner's computer still holds access to the brain, which does not affect the code in S31 to S33.
+
+**Stop rule** when something fails:
+
+- **P1 to P4, or P9:** the token or workflow is not safe. The fallback is option B, behind the same relay.
+- **P5 or P6:** option B does not help. The owner chooses: drop that place, or stop the feature.
+- **P7:** the alarm does not work, for A or B. The owner decides.
+- **P8, P10 or P11:** fix the relay and run part 1 again. If it cannot be fixed, the owner decides.
+
+**Fallback, option B** (options 3 and 8): one separate agent account with write access and a classic token, suggestions as branches, no review workflow. An agent's merge is flagged, not blocked. It would need the relay too, because a cloud session's GitHub credentials are replaced whichever token it has. B needs its own proof run, security review and new S33 tasks. None of that is planned here.
 
 ## Domains and their language
 
-One domain, the brain. **Customer**: the owner of a group of projects. **Brain**: one customer's private repo. **Fact**: one accepted file on `main`. **Suggestion**: a proposed fact in an open issue. **Version**: a short fingerprint of a suggestion's text. **Review request**: an issue listing the suggestions, with versions, that the person said yes to. **Review workflow**: the code in the brain repo that turns a review request into a pull request. **Accepter**: a GitHub account whose merge counts as a person's yes. **Token**: the limited key sessions use. **Pointer**: a project's link to its brain. **Problem**: a reason a fact needs attention.
+One domain, the brain. **Customer**: the owner of a group of projects. **Brain**: one customer's private repo. **Fact**: one accepted file on `main`. **Suggestion**: a proposed fact in an open issue. **Version**: a short fingerprint of a suggestion's text. **Review request**: an issue listing the suggestions, with versions, that the person said yes to. **Review workflow**: the code in the brain repo that turns a review request into a pull request. **Accepter**: a GitHub account whose merge counts as a person's yes. **Relay**: the service between sessions and one brain. **GitHub token**: the relay's limited access to that brain. **Session key**: what a session shows the relay. **Pointer**: a project's link to its brain. **Problem**: a reason a fact needs attention.
 
 ## The format
 
-This is the contract. `capabilities/brain/FORMAT.md` defines it without mentioning the command, tokens, issues or the workflow, so a later web app can use it. Sample valid and invalid files sit beside the tests, for any other program to test against.
+This is the contract. `capabilities/brain/FORMAT.md` defines it without mentioning the command, relay, issues or workflow, so a later web app can use it. Sample valid and invalid files sit beside the tests, for any other program to test against.
 
     brain.json          {"schema": 1, "accepters": ["github-login"], "projects": ["armature"]}
     facts/<id>.md       one fact, laid out as in ux.md
@@ -121,31 +154,87 @@ This is the contract. `capabilities/brain/FORMAT.md` defines it without mentioni
 | `NO OWNER`, `NO SOURCE` | Missing. An assumption needs no source |
 | `DISPUTED`, `OUT OF DATE` | As the names say |
 | `NOT ACCEPTED` | The latest change to the file on `main` was not an accepter's merge of a pull request |
-| `NOT CHECKED` | GitHub could not be asked who merged it |
+| `NOT CHECKED` | The history or the list of merges could not be read in full |
 | `WORKFLOW DIFFERS` | About the brain, not a fact: its workflow files differ from this project's installed copies, or there is an extra workflow |
 
 A fact can have several problems and all are listed. `find` never returns the text of a `MALFORMED`, `SECRET` or `NOT ACCEPTED` fact. It names the id and the problem. The other problems return the fact with a warning.
 
 ### Accepted facts
 
-1. Fetch `main` and read facts from that commit, never from a working folder or another branch.
-2. Ask GitHub which pull requests were merged into `main`, by whom, and the resulting commit.
-3. Go through `main` from oldest to newest. A change is accepted only if it is the merge commit of a pull request merged by a **person's account** that was an accepter before that change. A workflow or app never counts, even if `brain.json` names it.
-4. The first commit's `brain.json` sets the starting accepters. Later changes to it count only if accepted.
+1. Read facts from `main` only, never from a working folder or another branch.
+2. Read `main`'s history, with the list of fact files at each commit, and the merged pull requests with who merged each.
+3. Go through `main` from oldest to newest, one step per change to `main` itself. A change is accepted only if it is the merge commit of a pull request merged by a **person's account** that was an accepter before that change. A workflow or app never counts, even if `brain.json` names it.
+4. The first version of `brain.json` on `main` sets the starting accepters. Later changes to it count only if accepted.
 5. A fact is accepted if the newest change to its file is accepted.
 
-A direct push is flagged whoever made it, the owner included. To clear the flag, suggest the fact again with a new `checked` date and merge it. A fact removed by a direct push is listed as a note, not a problem.
+A direct push is flagged whoever made it, the owner included. To clear the flag, suggest the fact again with a new `checked` date and merge it. A fact removed by a direct push is listed as a note, not a problem. "Squash" and "rebase" merges are not merge commits and are flagged, which is why setup allows merge commits only.
 
-A shortened clone is completed first. If the history cannot be read in full, every fact is `NOT CHECKED`. "Squash" and "rebase" merges are not merge commits and are flagged, which is why setup allows merge commits only.
+## The relay
+
+### What it offers
+
+One file, `relay.mjs`, for one brain. The repo name is in the relay's settings, never in a request.
+
+| Call | Does | Calls to GitHub |
+|---|---|---|
+| `GET /v1/about` | Repo name and relay version | 0 |
+| `GET /v1/main` | Commit id, `brain.json`, every fact's text, and the fingerprints of the workflow files | 1 |
+| `GET /v1/history?after=` | 50 commits: parents, and names and fingerprints of the fact files and `brain.json` | 1 |
+| `GET /v1/merges?after=` | 100 merged pull requests: merge commit, who merged, person or app | 1 |
+| `GET /v1/suggestions` | The oldest 100 open suggestions, and the total | 1 |
+| `POST /v1/suggestions` `{id, text}` | Opens an issue titled `suggest: <id>` | 1 |
+| `PUT /v1/suggestions/N` `{id, text}`, `POST /v1/suggestions/N/close` | Changes or closes issue N, only if it is a suggestion | 2 |
+| `POST /v1/reviews` `{take: [{number, version}]}` | Opens an issue titled `brain-review`, 20 at most | 1 |
+| `GET /v1/reviews/N` | The pull request made from review request N | 1 |
+
+- **Fixed queries.** Each call is one written-in GitHub query. The caller supplies only a page marker, an issue number, a fact id, a version and fact text, each checked against a strict pattern. There is no general forwarding, and no comment, label, delete or merge call.
+- **It does little.** It checks the key, sizes and secret pattern, then passes GitHub's reply on. Reading, matching and deciding what is accepted happen in the command.
+- **It returns no GitHub headers or error text**, only its own short messages. The command also refuses a reply that contains a GitHub query error. A reply containing the GitHub token is replaced by an error. It follows no redirects, stores nothing and logs nothing.
+
+### Does it fit the free limits?
+
+From search extracts of Cloudflare's [limits page](https://developers.cloudflare.com/workers/platform/limits), 22 to 23/12/2026: 100,000 requests a day, 10 ms of processing and 50 outside calls for each request.
+
+- **Outside calls:** two at most.
+- **Processing:** the relay does not take GitHub's reply apart. Waiting for GitHub is not expected to count as processing time (V-25).
+- **Requests:** a `find` needs `about`, `main`, and one call for each 50 commits and 100 merges. A brain with 100 commits needs about five.
+- **Limit of this design:** the history reply grows with facts times commits. It suits a brain of a few hundred facts. S35-T2 records the time. If it gets slow, the next step is to read history through git, not to add a store.
+
+### Session key
+
+- One long random key per relay, 32 characters or more, made in a password manager. The relay refuses to work with a shorter one.
+- Sent as `Authorization: Bearer <key>`. The relay hashes both keys and compares every byte, so the time taken gives nothing away. The key is checked before anything else, and before any call to GitHub.
+- **Cloud:** a network secret in the settings of an environment used only for this brain's projects. The network is expected to add it to requests to the relay's host, so the session never sees it (V-23). If that does not work, use an environment variable, which the session can read.
+- **Local:** the environment variable `BRAIN_KEY`.
+- **To change it:** set the new key in the relay, then in the places that use it. Sessions fail with the "cannot reach" message in between. Change it at once if it may have leaked.
+- **The address is public.** Anyone can call it, but gets nothing without the key. There is **no rate limit** of our own, because the relay stores nothing to count with. Someone without the key could use up the day's free requests, which makes the brain unreachable until they reset. It cannot cost money on the free plan (V-25).
+
+### Host
+
+`relay.mjs` has one function that takes a standard web request, the settings and a way to call out. A few lines at the end adapt it to Cloudflare Workers. Tests call the function directly. No npm package is used.
+
+Settings in the Cloudflare dashboard: `BRAIN_REPO` (plain), `GITHUB_TOKEN` and `BRAIN_KEY` (secrets, which the dashboard is expected not to show again).
+
+### How the owner deploys it
+
+| Way | For | Against |
+|---|---|---|
+| **Paste one file in the dashboard** | Nothing connected and no deploy key exists. Only the owner's Cloudflare login can change the relay | Not confirmed to exist, or to work on a phone (V-24) |
+| Connect a repo that Cloudflare deploys from | Works from a phone once set up. Merging deploys | Whoever can change that repo can change the relay. **Not this repo**, because sessions can reach it. It would be a separate private repo, outside the Claude GitHub connection |
+| Deploy token as a network secret in a session | An agent could do it | **Refused.** A session that can deploy can read the relay's secrets by changing its code |
+
+**Recommended: paste one file.** If that does not work on the owner's phone, use a separate private repo with Cloudflare connected to it alone. Paste only from this repo's `main`, after review.
+
+If a session could redeploy the relay, it could misreport who merged, hand out the GitHub token and let anyone in. It still could not merge.
 
 ## Suggestions and the review workflow
 
 ### How a suggestion travels
 
-1. **Suggest.** The command parses the fact, checks for secrets, then opens an issue titled `suggest: <id>`. The body is the fact between two `~~~~` lines and nothing else. **The secret check runs before sending**, because issue text, its edit history and notification emails keep it.
+1. **Suggest.** The command parses the fact and checks for secrets, then sends it. The relay checks size and secrets again and opens the issue. The body is the fact between two `~~~~` lines and nothing else. **Both checks run before GitHub sees the text**, because issue text, its edit history and notification emails keep it.
 2. **Edit** changes the same issue, which gives it a new version.
 3. **Reject** closes the issue.
-4. **Yes in review** opens one review request titled `brain-review`, listing issue numbers with the versions shown, 20 at most.
+4. **Yes in review** opens one review request, listing issue numbers with the versions shown.
 5. **The workflow** reads the request and each issue, checks everything again, and opens one pull request. Its text closes the issues once merged.
 6. **The owner merges.**
 
@@ -157,7 +246,7 @@ A shortened clone is completed first. If the history cannot be read in full, eve
 
 ### The review workflow
 
-This is the most sensitive part: it can write, and it reads untrusted text.
+This is the most sensitive part: it can write to the brain, and it reads untrusted text.
 
 - **Starts** only when an issue titled `brain-review` is opened. GitHub is expected to run the default branch's version (V-16). There is no manual or other start.
 - **Permissions:** contents write, pull requests write, issues read. No stored secrets.
@@ -166,7 +255,7 @@ This is the most sensitive part: it can write, and it reads untrusted text.
 - **Checks:** the version matches, and the same parser, problem rules and secret pattern as the command. Any failure stops the whole request with no pull request.
 - **Writes:** one function creates one commit on a new branch `review/<request number>`, holding only `facts/<id>.md` files. No code path updates `main`, merges, approves, or touches another folder.
 - **The limit:** these rules are in our code, not enforced by GitHub, which would let this workflow write to `main`. `check` flags the result if it ever does.
-- **Where it comes from:** Armature. `owner.sh new DIR` writes it for a new brain and `owner.sh update DIR` for a later version. The owner uploads updates on a new branch and merges them. Sessions cannot change it. `check` shows `WORKFLOW DIFFERS` until brain and project match.
+- **Where it comes from:** Armature. `owner.sh new DIR` writes it for a new brain and `owner.sh update DIR` for a later version. The owner adds updates on a new branch and merges them. Sessions cannot change it. `check` shows `WORKFLOW DIFFERS` until brain and project match.
 
 ## Tiers and the APIs between them
 
@@ -176,16 +265,16 @@ This is the most sensitive part: it can write, and it reads untrusted text.
 |---|---|
 | `check` | Lists every problem and a total |
 | `find "question"` | Prints matching facts |
-| `suggest --file PATH` (`-` for standard input), `--edit NUMBER` to change one | Checks the fact, then opens or edits an issue |
+| `suggest --file PATH` (`-` for standard input), `--edit NUMBER` to change one | Checks the fact, then opens or changes a suggestion |
 | `review` | One at a time in the terminal: accept, edit, reject, skip |
 | `review --list`, `review --accept NUMBER@VERSION --reject NUMBER@VERSION` | The same review without a terminal |
 | `guide` | Prints how an agent should find, suggest and review |
 
    Exit codes: 0 fine; 1 problems found, or nothing matched; 2 refused; 3 cannot reach the brain.
 
-2. **Logic**: plain functions with no network, clock or file access. Today's date and the merge list are passed in. The command and the workflow share them.
-3. **GitHub**: git over HTTPS to read facts. `api.github.com` for issues and who merged.
-4. **Review workflow**, in the brain repo.
+2. **Logic**: plain Python functions with no network, clock or file access. Today's date, the history and the merge list are passed in. The command and the workflow share them.
+3. **Relay**, on Cloudflare Workers. The calls are listed above.
+4. **GitHub API**, called only by the relay and the review workflow.
 
 ### How a project points to its brain
 
