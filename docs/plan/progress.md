@@ -141,3 +141,4 @@
 | S30-T4 | done | 2 | base: ad126fc48d981b44018b2db741aaafa87f4faf7e, head: 007a22da0244062556c54a45df9bbe4797fad89a, code: CHANGES, sec: PASS, owner accepted S30-T4-code-1, 23/12/2026, deferred: 2, closed: code-1@2a, code-2@2f, code-3@2f, code-4@2f, code-5@2f, code-6@2f, code-7@2f, sec-1@2f, sec-2@1d, sec-3@2d, msg: "Yes" |
 | slice S30 | judged-fail | 23/12/2026 |
 | S30-fix1 | done | 2 | base: 732139ffc301d19df981fd0eba6021f37b5706f0, head: 4d9a4d2eb69fd1966e45a6684cd59e47216eb2da, code: PASS, sec: PASS, deferred: 2, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@2f, sec-2@2f, sec-3@2d |
+| slice S30 | accepted | 23/12/2026 | msg: "Yes" |
