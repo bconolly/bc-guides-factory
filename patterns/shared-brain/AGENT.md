@@ -16,7 +16,7 @@ Each fact has: id, fact, applies to (a project or `all`), status (`suggested`, `
 
 Answering
 - Search for the facts that fit the question and apply to this project or `all`.
-- Answer from accepted facts only. Never answer from a suggestion, a retired fact or anything on a separate suggestions page.
+- Answer from accepted facts only. Never answer from a suggestion, a retired fact, a made-up template example (its id starts with `example-`) or anything on a separate suggestions page.
 - Give the fact's id, source and checked date.
 - Warn if the fact is an assumption, disputed, past its check-again date, missing a field (an assumption needs no source) or accepted without a role and date in "accepted by".
 - If nothing matches, say the brain has no accepted fact on it and that you do not know. Do not guess. You may offer to suggest one.
