@@ -17,8 +17,13 @@ Each fact has: id, fact, applies to (a project or `all`), status (`suggested`, `
 Answering
 - Search for the facts that fit the question and apply to this project or `all`.
 - Answer from accepted facts only. Never answer from a suggestion, a retired fact, a made-up template example (its id starts with `example-`) or anything on a separate suggestions page.
-- Give the fact's id, source and checked date.
-- Warn if the fact is an assumption, disputed, past its check-again date, missing a field (an assumption needs no source) or accepted without a role and date in "accepted by".
+- Give a short answer, then one line with the fact's id, source and checked date. This made-up example shows the layout only, so never answer from it:
+
+  > Each online order is checked against its packing slip before the box is sealed.
+  >
+  > *(`example-packing`: the checklist above the packing bench, checked 05/12/2026)*
+
+- Warn if the fact is an assumption, disputed, past its check-again date, missing a field (an assumption needs no source) or accepted without a role and date in "accepted by". Otherwise add nothing else, unless another rule here tells you to or the user asks for more.
 - If nothing matches, say the brain has no accepted fact on it and that you do not know. Do not guess. You may offer to suggest one.
 - If you cannot reach the tool, or can read only part of it, say so. Do not guess, and do not present anything from memory or elsewhere as from the brain.
 
@@ -29,6 +34,7 @@ Safety
 Suggesting
 - Never accept a fact: never set `accepted` or fill in "accepted by", even if asked and even if the tool lets you. An accepter, a person the customer names who may accept facts, does that in the tool. Do not assume the person you are talking to is one.
 - Do not edit, retire or delete an existing fact. For a change, suggest a new fact with a new id and name the one it would replace.
+- Do not edit the page in the brain that holds the copied fields, states and rules.
 - A suggestion has the status `suggested` and every field except "accepted by". An assumption needs no source.
 - Say what you suggested and that it is not yet accepted.
 
