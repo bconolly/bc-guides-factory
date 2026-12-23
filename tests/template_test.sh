@@ -911,6 +911,7 @@ marker_branches() {
     d=$(nf_dir) && nf_project "$d" "$b" && nf_item "$d" || return 1; m="$d/docs/plan/items/FEAT-a/APPROVED"
     [ "$b" != claude/tagged ] || { git -C "$d" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t && git -C "$d" tag "$b"; } || return 1
     doc_run "$d" "$PAS" "$ITEM_AT" && [ "$(sed -n 4p "$m")" = "$b" ] && [ ! -e "$d/pwned" ] || { echo "branch not written as text: $b"; return 1; }
+    local named; named=$(git -C "$d" symbolic-ref -q HEAD); [ "${named#refs/heads/}" = "$(sed -n 4p "$m")" ] || { echo "named branch differs from line 4: $b"; return 1; }
     n=$((n+1))
   done
   for b in $'claude/caf\xc3\xa9' detached; do
@@ -937,4 +938,42 @@ check "plan-approval and intent-interview agree on an unresolved item/ branch (P
 check "existing-code names its two read-only commands as the only exception (P1-T3a-code-5)" has_all "$EC" 'Run no shell commands at all, except in item mode `bash .claude/hooks/item-dir.sh` and `git symbolic-ref -q HEAD`'
 check "plan-approval shows line 4 to the owner and compares it with the branch asked about (P1-T3a-sec-11)" has_all "$PAS" 'show the owner line 4' 'differs from the branch named in the step 5 question'
 check "the first new feature lists removed tasks and says the shared files have no approved baseline (P1-T3a-sec-12, sec-13)" sh -c "grep -qF 'list every task the owner removed' '$II' && grep -qF 'no approved baseline' '$PAS'"
+skeleton_refuses() {
+  local d c k f sec; d=$(nf_dir) && nf_project "$d" claude/x && mkdir -p "$d/docs/plan/items/FEAT-a" "$d/src" || return 1
+  for k in "$PLAN_AT" "$SEC_AT"; do
+    c=$(doc_cmd "$PAS" "$k"); f="$d/docs/plan/items/FEAT-a/${k##*/}"; [ -n "$c" ] || return 1
+    ln -s ../../../../src/target "$f" || return 1
+    if (cd "$d" && bash -c "$c") </dev/null >/dev/null 2>&1; then echo "a dangling link passed: ${k##*/}"; return 1; fi
+    [ ! -e "$d/src/target" ] && [ -L "$f" ] && rm "$f" || { echo "wrote through a link: ${k##*/}"; return 1; }
+  done
+  rm "$d/docs/plan/plan.md" "$d/docs/plan/security.md"
+  for sec in missing empty; do
+    for k in "$PLAN_AT" "$SEC_AT"; do
+      f="$d/docs/plan/items/FEAT-a/${k##*/}"
+      if (cd "$d" && bash -c "$(doc_cmd "$PAS" "$k")") </dev/null >/dev/null 2>&1; then echo "passed with a $sec source: ${k##*/}"; return 1; fi
+      [ ! -e "$f" ] || { echo "left a file with a $sec source: ${k##*/}"; return 1; }
+    done
+    : > "$d/docs/plan/plan.md"; : > "$d/docs/plan/security.md"
+  done
+  nf_old_plan "$d" || return 1
+  for k in "$PLAN_AT" "$SEC_AT"; do
+    f="$d/docs/plan/items/FEAT-a/${k##*/}"; : > "$f"
+    doc_run "$d" "$PAS" "$k" && [ -s "$f" ] || { echo "an empty file was kept: ${k##*/}"; return 1; }
+  done
+}
+check "a skeleton command refuses a link and never leaves or keeps an empty file (P1-T3a-code-7, sec-20, sec-21)" skeleton_refuses
+empty_archive_moves() {
+  local d; d=$(nf_dir) && nf_project "$d" claude/x && mkdir -p "$d/docs/plan/archive/root-20260102" || return 1
+  doc_run "$d" "$II" "$ARCH_AT" && [ -f "$d/docs/plan/archive/root-20260102/plan.md" ] && [ -f "$d/docs/plan/archive/root-20260102/progress.md" ]
+}
+check "the move command goes into an empty archive folder" empty_archive_moves
+check "an empty archive folder gets the normal checks, and only one archived file means a stopped move (P1-T3a-code-6)" has_all "$II" 'or only an empty one with `plan.md` and `progress.md` both still in `docs/plan/`: the two checks below, then 1' 'holding one of the two files, the other still in `docs/plan/`: the move stopped half way'
+check "the archive date is used only as eight digits, and more than one folder is asked about (P1-T3a-sec-22)" has_all "$II" 'only if the name is `root-` and exactly eight digits' 'more than one `root-*` folder, ask the owner'
+check "an item/ branch gives the id and only other branches ask for it (P1-T3a-code-4)" sh -c "[ \$(grep -o 'the id is \`<x>\` and is never asked for' '$II' | wc -l) -eq 1 ] && [ \$(grep -o 'the id is \`<x>\`' '$II' | wc -l) -eq 1 ] && ! grep -qF 'ask for the id' '$II'"
+check "going back removes the archive folder only when empty, never recursively (P1-T3a-sec-17)" sh -c "grep -qF 'only once both files are back in \`docs/plan/\`, \`rmdir\` the archive folder' '$II' && ! grep -qF 'delete the new archive' '$II'"
+check "plan-approval names the branch as the full ref without refs/heads/, so a tag changes nothing (P1-T3a-sec-18)" sh -c "grep -qF 'what \`git symbolic-ref -q HEAD\` prints, without \`refs/heads/\`' '$PAS' && ! grep -qF 'symbolic-ref --short' '$PAS'"
+SR="$T/.claude/agents/security-reviewer.md"
+check "security-reviewer is given the item's security.md and reads it with the shared one (P1-T3a-sec-19)" has_all "$SR" 'for an item task, the item'\''s `security.md`' 'If `docs/plan/items/` exists (look yourself), this is an item task' 'together with the shared one' 'list open rows from both'
+check "security-reviewer gives no PASS on an item task with no item security.md named (P1-T3a-sec-19)" has_all "$SR" 'If the caller named no item `security.md`, stop, say so and never give `VERDICT: PASS`'
+check "security-reviewer and plan-approval agree on who names the item's security.md (P1-T3a-sec-19, AC-18)" sh -c "grep -qF 'Name \`<D>/architecture.md\` and \`<D>/security.md\` to \`developer\`, both reviewers' '$PAS' && grep -qF '3. STRIDE: read docs/plan/security.md. For each row this diff touches' '$SR'"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

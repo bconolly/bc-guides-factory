@@ -24,24 +24,27 @@ Every build starts with an interview, not with code. The answers frame everythin
 8. Do not record secrets, credentials or personal data in plan files.
 
 ## New feature
-Check the branch before anything moves: `git symbolic-ref -q HEAD` must print a `refs/heads/` name within `plan-approval` step 6's limits. On a detached HEAD or any other name, stop and ask the owner to switch. Take a feature id from an `item/<x>` branch, or from the owner, only if it matches the id rule in `docs/parallel-items.md`; otherwise stop. Never put branch text in a command.
+Check the branch before anything moves: `git symbolic-ref -q HEAD` must print a `refs/heads/` name within `plan-approval` step 6's limits. On a detached HEAD or any other name, stop and ask the owner to switch. On an `item/<x>` branch the id is `<x>` and is never asked for; on any other branch ask the owner for it. Use an id only if it matches the id rule in `docs/parallel-items.md`; otherwise stop. Never put branch text in a command.
 
 The first feature (no `docs/plan/items/` yet). Go on from:
-- no `docs/plan/archive/root-*` folder: the two checks below, then 1.
-- such a folder, with `plan.md` or `progress.md` still in `docs/plan/`: the move stopped half way. On the owner's yes, run 2 with that folder's date, ask for the id and go on from 3.
-- such a folder and neither file: ask for the id, then 3.
+- no `docs/plan/archive/root-*` folder, or only an empty one with `plan.md` and `progress.md` both still in `docs/plan/`: the two checks below, then 1.
+- such a folder holding one of the two files, the other still in `docs/plan/`: the move stopped half way. On the owner's yes, run 2 with that folder's date and go on from 3.
+- such a folder and neither file in `docs/plan/`: 3.
+- anything else: stop and show the owner.
+
+Use a folder's date only if the name is `root-` and exactly eight digits; with more than one `root-*` folder, ask the owner which.
 
 Checks, else stop and report:
 - Line 2 of `docs/plan/APPROVED` equals `git hash-object docs/plan/plan.md`, and `intent.md`, `architecture.md` and `security.md` are in `docs/plan/`.
 - No task is unfinished: one the task table of `plan.md`, or a task row of `progress.md`, names with no `done` row in `progress.md` (a task the owner removed does not count). If any is, list each by id and name, change nothing and stop.
 
-1. Offer a new feature, ask for its id, and list every task the owner removed. Say first: the old plan moves to `docs/plan/archive/root-<yyyymmdd>/`, and code edits are refused until the new feature is approved. If it stops, they run `intent-interview` again and it goes on. To go back, move the files back, delete the new archive and items folders, and approve the old plan again with `plan-approval`. Move nothing without the owner's own yes, in a message or card click in this session.
+1. Offer a new feature with its id, and list every task the owner removed. Say first: the old plan moves to `docs/plan/archive/root-<yyyymmdd>/`, and code edits are refused until the new feature is approved. If it stops, they run `intent-interview` again and it goes on. To go back, move the files back; only once both files are back in `docs/plan/`, `rmdir` the archive folder. Then delete the new feature's files one by one, `rmdir` its folder and `items/`, never recursively, and approve the old plan again with `plan-approval`. Move nothing without the owner's own yes, in a message or card click in this session.
 2. Run `mkdir -p docs/plan/archive/root-<yyyymmdd> && { [ ! -e docs/plan/plan.md ] || { [ ! -e docs/plan/archive/root-<yyyymmdd>/plan.md ] && mv -- docs/plan/plan.md docs/plan/archive/root-<yyyymmdd>/; }; } && { [ ! -e docs/plan/progress.md ] || { [ ! -e docs/plan/archive/root-<yyyymmdd>/progress.md ] && mv -- docs/plan/progress.md docs/plan/archive/root-<yyyymmdd>/; }; }`. It overwrites nothing; if it fails, stop and show the owner both folders.
 3. Run `mkdir -p docs/plan/items/<id>` to make the feature's folder `docs/plan/items/<id>/`, then the two skeleton commands in `plan-approval` Item mode. From now the gate is in item mode.
 4. Get the root marker approved in its item-mode form, only through `plan-approval` step 9, which asks for its own yes.
 5. Now do step 1's `existing-code.md` check and offer for `<D>`, then continue at step 2 above, writing `<D>/intent.md`.
 
-A further feature (`docs/plan/items/` exists, `not an item branch`; other features' unfinished tasks do not block it): on an `item/<x>` branch the id is `<x>`. Otherwise ask the owner which existing folder they are planning, or to name a new id. An existing folder gets the step 1 checks for `item <id>`. For a new id, not yet under `items/` or `archive/`, ask for their yes, then do 3 and 5. Nothing is moved.
+A further feature (`docs/plan/items/` exists, `not an item branch`; other features' unfinished tasks do not block it): on a branch that is not `item/<x>`, ask the owner which existing folder they are planning, or to name a new id. An existing folder gets the step 1 checks for `item <id>`. For a new id, not yet under `items/` or `archive/`, ask for their yes, then do 3 and 5. Nothing is moved.
 
 ## Output file
 `docs/plan/intent.md` (item mode: `<D>/intent.md`), with a heading for each of the six areas above.
