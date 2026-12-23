@@ -12,6 +12,8 @@ Fourth intent, approved by the owner on 22/12/2026: let an installed project pla
 
 Fifth intent: a shared brain for each customer that people and agents can trust, confirmed on 22/12/2026. On 23/12/2026 the owner changed it to a pattern that uses the customer's own software, with starter context templates. S30 is the only slice.
 
+Sixth intent: make every safeguard work or say plainly that it does not, keep one installer instead of two, and start every file with a short YAML header (S31 to S34). From the review of 23/12/2026; the owner accepted D-1 to D-3 the same day. Details: `docs/plan/safeguards-proposal.md`.
+
 ## UX and acceptance criteria
 
 No screens. Terminal mockups and the criteria are in `docs/plan/ux.md`. No designer agent was run; the mockups are text written by the main session.
@@ -133,6 +135,21 @@ Mockups are in the shared brain section of `docs/plan/ux.md`.
 - AC-81: It works in a cloud session that can reach the tool. A session that cannot reach it says so and does not guess.
 - AC-96: Six starter templates cover a start page, glossary, systems and data, ways of working, decisions and open questions. Each says what goes in it and has made-up examples.
 
+### Honest safeguards and headers (S31 to S34) acceptance criteria
+
+S31 replaces the PowerShell installer behind AC-30 and AC-85. Both still hold for the small script that takes its place.
+
+- AC-101: `install.ps1` runs `install.sh` in WSL2 with the same target and options, passes back its exit code, and handles spaces, quotes, `$` and `;` in a path as plain text. With no usable WSL2 it changes nothing and says how to install it.
+- AC-102: When the project's `.claude/settings.json` does not run `plan-gate.sh`, install and upgrade end with "PLAN GATE NOT ACTIVE", say what is missing, and save the template copy beside it. The owner's file is not changed.
+- AC-103: The installer says the sandbox is on only when the project's settings turn it on. It warns when `jq` is missing. `--help` prints the usage and exits 0.
+- AC-104: Every stack gets `.github/workflows/security.yml` with the hidden Unicode, gitleaks, new-dependency and Semgrep steps and the commit-size job, unchanged. `ci.yml` keeps only the Rust and web jobs. An upgrade adds the file, and says so when a kept, edited `ci.yml` still has its own copies.
+- AC-105: The settings deny Claude's file tools reading the common credential locations in the home folder, such as `~/.ssh` and `~/.aws`. No existing deny is removed.
+- AC-106: Upgrading `active-security` replaces a file the owner never edited and keeps one they did. If any file is kept, the new version is not recorded and `doctor` warns.
+- AC-107: The fuzz run fails when `cargo fuzz list` fails.
+- AC-108: The React snippet check exits non-zero when any test file fails, and auto-update then rejects the draft.
+- AC-109: Every tracked file that is not exempt starts with a valid header. A CI check names each file that does not. An unreadable file or malformed header fails.
+- AC-110: The comment ratchet ignores only a valid header of up to 6 lines. Any other new comment line still counts.
+
 ## Architecture
 
 Summary of `docs/plan/architecture.md`. One transition table per machine in `docs/machines/`. A Python engine over the standard-library `sqlite3`, behind `scripts/fsm/fsm.sh`, commits state and a hash-chained history row in one transaction. A committed JSONL export rebuilds the database. `progress.md` and a compact state are generated views, so the existing hooks keep working in S1. A linter checks the tables. S1 changes no `.claude/` hook (P1 does, applied by the owner by hand because the gate protects `.claude/`); hooks move onto the engine in S2. Existing precedent: `capabilities/benchmark/hillclimb-state.sh` and `tests/hillclimb_state_test.sh`. Note: `progress-check.sh` says it deliberately checks no legal transitions, because Stop fires only at turn end; the engine checks each transition at the moment it is made.
@@ -147,6 +164,8 @@ P1 (rest) and P2: section "Second feature (P1 rest and P2) architecture" of `doc
 
 S30: `docs/plan/architecture-shared-brain.md`. Documents only: the fields and rules, agent instructions, a checklist for setting up the customer's tool, and six starter templates. No code, service or keys.
 
+S31 to S34: section "Honest safeguards and headers (S31 to S34) architecture" of `docs/plan/architecture.md`. `install.ps1` only starts `install.sh` in WSL2. The general security checks move to their own workflow. Capability upgrades compare file hashes. One script checks headers.
+
 ## Security
 
 Summary of `docs/plan/security.md`. No sign-in. Roles: owner, developer agent, code and security reviewers, judge; the role is declared per call and the owner's typed yes stays the real guard. Six rows for the engine: five open (planned) and one accepted by you (engine availability, with a `rebuild` recovery). The rows turn mitigated when T2, T3, T4 and T5 tests pass. No new dependency. Four P1 rows (branch name path escape, marker reuse, unparsable branch, shared files) are open (planned) and settled with you on 20/12/2026; they turn mitigated when the P1-T1 and P1-T2 tests pass.
@@ -160,6 +179,8 @@ S22: no new trust boundary, secret, permission or dependency (section "Checks th
 P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security" of `docs/plan/security.md`, all open (planned).
 
 S30: five rows in the shared brain section of `docs/plan/security.md`, all open (planned). The owner accepted the four residual risks on 23/12/2026, for Armature's own brain only.
+
+S31 to S34: four rows in section "Honest safeguards and headers (S31 to S34)" of `docs/plan/security.md`, all open (planned). No new secret, permission or dependency.
 
 ## Cost
 
@@ -176,6 +197,8 @@ S30: five rows in the shared brain section of `docs/plan/security.md`, all open 
 
 - S30: no new paid service. Agent tokens: unknown. The customer's tool may have its own costs.
 
+- S31 to S34: no new service or licence. Agent tokens: unknown.
+
 ## CI and deployment
 
 CI: `.github/workflows/test.yml` runs `bash tests/run-all.sh`, so adding `fsm` to the list in `tests/run-all.sh` puts the new test in CI. The new test and edits to `tests/run-all.sh` may need a reasoned row in `docs/harness-changes.md`, and an entry in `tests/fixtures/gate-tests.txt` if it counts as a gate test; to confirm in T5. Deployment: not deployed.
@@ -189,6 +212,8 @@ S22: no workflow file changes. S22-T7 changes the installed `template/.github/sc
 P1 (rest) and P2: the new tests join `tests/run-all.sh`. No `.github/` change. Not deployed.
 
 S30: no new tests and no `.github/` change. The existing comment and hidden-character checks cover the new files. Not deployed.
+
+S31 to S34: S31-T2 edits both installer workflows, S32-T2 adds `security.yml` to the template, and S34-T4 adds the header check to CI. Not deployed.
 
 ## Slices and tasks
 
@@ -344,6 +369,25 @@ Order T1, T2, T3. T3 needs the owner to choose the tool first.
 | S30-T1 | Pattern and agent instructions | S30 Shared brain pattern | AC-71, AC-72, AC-73, AC-74, AC-75, AC-76, AC-77, AC-78, AC-79, AC-81 | `patterns/shared-brain/{README.md,AGENT.md}`, a link in `README.md` | 220 | n/a: documents, no logic |
 | S30-T2 | Starter templates | S30 Shared brain pattern | AC-71, AC-96 | `patterns/shared-brain/templates/`, six pages | 260 | n/a: documents, no logic |
 | S30-T3 | Try it on Armature's own brain **[owner]** | S30 Shared brain pattern | AC-72, AC-76, AC-80, AC-81 | `docs/spikes/s30-shared-brain.md`. The owner picks the tool, fills in the templates and accepts the facts. A fresh cloud session answers 10 questions with answers in the brain and 3 without. Records scores and problems only, no facts, questions or account names | 60 | n/a: documents, no logic |
+
+### Honest safeguards and headers (S31 to S34) tasks
+
+Order: S31, S32, S33, S34. S31-T1 needs the owner's Windows computer, and S32-T1 and S32-T2 wait for S31, so S33 and S32-T3 may be built first. S34 comes last, after #169 and #190 are merged or closed, so headers do not collide with other edits. Each task that changes a gate test adds its row to `docs/harness-changes.md`.
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| S31-T1 | WSL2 check | S31 One installer | AC-101 | `docs/spikes/s31-wsl.md`. **[owner runs it on Windows]** Confirm path conversion, line endings, git ownership on a Windows drive and the exit code. Stop if any fails | 40 | n/a: research note |
+| S31-T2 | Small Windows script | S31 One installer | AC-101 | `install.ps1`, `tests/install.tests.ps1`, `tests/install_parity_test.sh` (removed), `.gitattributes` (LF for shell files), both workflows, `tests/ci_test.sh`, `README.md`, `docs/installer.md`. Split into several commits: the removals alone pass 400 lines | 250 new, about 2,300 removed | any generated path reaches `install.sh` byte for byte |
+| S32-T1 | Say when the gate is off | S32 Honest installer | AC-102, AC-103 | `install.sh`, `tests/install_test.sh`, `docs/installer.md`, `docs/plan-gate.md` | 200 | for generated settings files, the warning prints exactly when the gate hook is absent; the owner's file never changes |
+| S32-T2 | Security checks for every stack **[owner approves the workflow]** | S32 Honest installer | AC-104 | `template/.github/workflows/{ci,security}.yml`, `install.sh`, `template/REVIEW.md`, `template/docs/security-checks.md`, `template/.claude/skills/existing-code/SKILL.md`, tests | 250 | n/a: moved configuration, checked line by line |
+| S32-T3 | Home folder secrets | S32 Honest installer | AC-105 | `template/.claude/settings.json`, `tests/template_test.sh`, `README.md` | 60 | n/a: static list |
+| S33-T1 | Upgrades that really upgrade | S33 Capabilities fail closed | AC-106 | `capabilities/active-security/install.sh`, `capabilities/cap.sh`, `tests/active_security_test.sh`, `tests/capabilities_test.sh` | 220 | for generated edits, an edited file is never replaced without `--force`, and an unedited one always is |
+| S33-T2 | Fuzz and React failures count | S33 Capabilities fail closed | AC-107, AC-108 | active-security `run.sh`, `capabilities/rag/verify/react/verify.sh`, their tests | 100 | n/a: exit codes, example tests |
+| S34-T1 | Header check and ratchet | S34 Header on every file | AC-109, AC-110 | `scripts/check-headers.py`, `scripts/comment-ratchet.sh`, `tests/headers_test.sh`, `tests/comment_ratchet_test.sh`, `tests/run-all.sh`. Reports only, until S34-T4 | 280 | generated headers round-trip; a comment outside a valid header is always counted |
+| S34-T2 | Headers: template | S34 Header on every file | AC-109 | `template/` | 41 files | n/a: checked by S34-T1 |
+| S34-T3 | Headers: capabilities, plugins, scripts, tests | S34 Header on every file | AC-109 | those folders, `assets/` and the root files | 187 files | as above |
+| S34-T4 | Headers: docs, then enforce | S34 Header on every file | AC-109 | `docs/`, `patterns/`, `.github/`, and the check turned on in CI | 66 files | as above |
+| S34-T5 | Upgrade this repo **[owner]** | S34 Header on every file | AC-109 | root `.claude/` through `install.sh --upgrade` | n/a | n/a |
 
 ## Deferred acceptance criteria
 

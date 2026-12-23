@@ -188,3 +188,10 @@ Tried first on Armature itself, with its brain in a private tool outside this re
 ### Decisions (owner, 22/12/2026)
 
 - This is an added intent. The others are unchanged.
+
+## Honest safeguards and headers (S31 to S34)
+
+Sixth intent: make every safeguard work or say plainly that it does not, keep one installer instead of two, and start every file with a short YAML header (S31 to S34). From the review of 23/12/2026; the owner accepted D-1 to D-3 the same day. Details: `docs/plan/safeguards-proposal.md`.
+
+- Affected: anyone who installs or upgrades the harness, and anyone reading its files.
+- Out of scope: the other findings of the 23/12/2026 review.

@@ -258,3 +258,23 @@ Checking:
 - AC-96: Six starter templates cover a start page, glossary, systems and data, ways of working, decisions and open questions. Each says what goes in it and has made-up examples.
 
 The four-week upkeep measure stays in `docs/plan/intent.md`, because it cannot be checked at the end of the slice.
+
+## Honest safeguards and headers (S31 to S34) acceptance criteria
+
+No screens. The new end of an install whose settings file was kept:
+
+    PLAN GATE NOT ACTIVE
+    Your .claude/settings.json was kept and does not run the plan gate.
+    Missing: plan gate, deny rules, sandbox.
+    The template copy is saved beside it. Merge it by hand, then start Claude Code.
+
+- AC-101: `install.ps1` runs `install.sh` in WSL2 with the same target and options, passes back its exit code, and handles spaces, quotes, `$` and `;` in a path as plain text. With no usable WSL2 it changes nothing and says how to install it.
+- AC-102: When the project's `.claude/settings.json` does not run `plan-gate.sh`, install and upgrade end with "PLAN GATE NOT ACTIVE", say what is missing, and save the template copy beside it. The owner's file is not changed.
+- AC-103: The installer says the sandbox is on only when the project's settings turn it on. It warns when `jq` is missing. `--help` prints the usage and exits 0.
+- AC-104: Every stack gets `.github/workflows/security.yml` with the hidden Unicode, gitleaks, new-dependency and Semgrep steps and the commit-size job, unchanged. `ci.yml` keeps only the Rust and web jobs. An upgrade adds the file, and says so when a kept, edited `ci.yml` still has its own copies.
+- AC-105: The settings deny Claude's file tools reading the common credential locations in the home folder, such as `~/.ssh` and `~/.aws`. No existing deny is removed.
+- AC-106: Upgrading `active-security` replaces a file the owner never edited and keeps one they did. If any file is kept, the new version is not recorded and `doctor` warns.
+- AC-107: The fuzz run fails when `cargo fuzz list` fails.
+- AC-108: The React snippet check exits non-zero when any test file fails, and auto-update then rejects the draft.
+- AC-109: Every tracked file that is not exempt starts with a valid header. A CI check names each file that does not. An unreadable file or malformed header fails.
+- AC-110: The comment ratchet ignores only a valid header of up to 6 lines. Any other new comment line still counts.

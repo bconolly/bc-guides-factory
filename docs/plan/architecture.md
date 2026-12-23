@@ -472,3 +472,29 @@ Line counts are estimates. Every task that changes a gate test file also adds it
 - D-S22-3: `check-patterns.sh` becomes per-task from the cutoff commit. Older commits keep the one row they have. Card: "Approve S22".
 - D-S22-4: a merge after the cutoff commit that drops one side's change to a gate test file or per-task path is also reported, even when the result equals the other parent. Merges up to the cutoff keep the rules they had, so f312279 and fe31963, which kept main's version, are not re-judged. Measured on 23/12/2026: applied to all 124 merges since the Baseline, those two are the only ones this rule adds. Card: "Start from today's main (Recommended)".
 - D-S22-5: S22-T8 is added to update the shard timings, after S22-T7. Card: "Add it to S22 (Recommended)".
+
+## Honest safeguards and headers (S31 to S34) architecture
+
+- **One installer.** `install.sh` holds all the logic. `install.ps1` finds WSL2, converts the path and passes arguments as a list, never as a joined command string.
+- **Security checks for every stack.** The `security` and `commit-size` jobs move from the template's `ci.yml` to `security.yml`, unchanged. `security.yml` joins the files an upgrade can replace.
+- **Capability upgrades.** The installer records a sha256 for each file it writes. A match on disk means the owner never edited it, so it can be replaced.
+- **Headers.** `scripts/check-headers.py` holds the only list of exempt files. The ratchet and the check use one definition of a valid header.
+
+### Header rule
+
+The header is the first thing in the file, after a `#!` line if there is one. It uses the file's own comment marker: plain `---` in Markdown, `# ---` in shell, Python, PowerShell, YAML and TOML, `// ---` in Rust and TypeScript, `-- ---` in SQL.
+
+    #!/usr/bin/env bash
+    # ---
+    # name: cloud-check
+    # description: Stop hook. In cloud sessions, runs the base branch's copy of check.sh and asks for a fix up to three times.
+    # ---
+
+Exempt, listed in one place in the check:
+- Formats with no comments: JSON, JSONL, CSV, images.
+- Generated or exact-content files: lock files, hash manifests, test fixtures, `docs/plan/APPROVED`, empty placeholders.
+- HTML, CSS and SVG assets, `LICENSE` and `.env` files.
+- The vendored `security-audit` skill, which must not be edited here.
+- The files in D-2, if accepted.
+
+The comment ratchet stops counting a valid header of up to 6 lines. Without that change every new header fails it. The description replaces an opening comment that says the same thing. Limits and security notes stay.

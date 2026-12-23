@@ -4,7 +4,7 @@ description: Proposed slices S31 to S34, which close the silent safeguard gaps f
 ---
 # Proposal: safeguards that say when they are off, one installer, a header on every file
 
-Status: draft, 23/12/2026. Not approved. No code until the owner approves it through `plan-approval`. `plan.md` is unchanged, because an edit there would cancel the approval that other open work relies on.
+Status: the owner accepted the recommended D-1, D-2 and D-3 on 23/12/2026 (message "yes to all three, go with your recommendations"). The slices are now in `plan.md`, which is the source of truth from here and needs its own approval. No code until then.
 
 ## Intent
 
@@ -56,7 +56,7 @@ The comment ratchet stops counting a valid header of up to 6 lines. Without that
 
 ## Slices and tasks
 
-Order: S31, S32, S33, S34. Headers come last so they do not collide with the other edits. Each task that changes a gate test adds its row to `docs/harness-changes.md`.
+Order: S31, S32, S33, S34. S31-T1 needs the owner's Windows computer, and S32-T1 and S32-T2 wait for S31, so S33 and S32-T3 may be built first. S34 comes last, after #169 and #190 are merged or closed, so headers do not collide with other edits. Each task that changes a gate test adds its row to `docs/harness-changes.md`.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|

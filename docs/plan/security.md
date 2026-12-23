@@ -245,3 +245,16 @@ Changed on 23/12/2026 with the move to a pattern (`docs/plan/architecture-shared
 | Brain: this public repo | Information disclosure | Templates use made-up or already public examples. The trial records scores only | S30-T2 and S30-T3 review | open (planned) |
 
 Standards: OWASP A01 (least access for agents) and A04 (limits stated in the design). No new third-party components.
+
+## Honest safeguards and headers (S31 to S34)
+
+Authentication: none. Authorisation: as for the installers above. Roles: the owner only.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| PowerShell to WSL2 | Tampering: a path run as a command | Arguments passed as a list, never joined into a command string | S31-T2 property test | open (planned) |
+| Owner's settings to the installer | Elevation of privilege: work starts with no gate | Loud final warning; the file is never changed silently | S32-T1 | open (planned) |
+| Capability upgrade | Tampering: old scanner scripts recorded as new | Hash per file; no version recorded when a file is kept | S33-T1 | open (planned) |
+| Header block | Tampering: hiding comments from the ratchet | 6-line limit and the two required fields | S34-T1 property test | open (planned) |
+
+Residual: `Read` denies cover Claude's file tools and the Bash file commands it recognises, not every program.
