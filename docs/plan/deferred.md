@@ -455,3 +455,6 @@ Card answers. The chosen rows are planned in slice S15.
 | S30-T4-sec-3 | S30-T4 | saying when only part of the brain could be read is in AGENT.md but not in the README rules; add it to rule 4 (patterns/shared-brain/README.md:52) | security-reviewer | open |
 | S30-fix1-code-5 | S30-fix1 | a third test agent, asked about other facts, did not mention the hidden instruction; say so beside the 2 of 2 count (docs/spikes/s30-shared-brain.md:39) | code-reviewer | open |
 | S30-fix1-sec-3 | S30-fix1 | the limits say each try ran once, or twice for the hidden instruction, but three agents met the planted secret; say so (docs/spikes/s30-shared-brain.md:45) | security-reviewer | open |
+| S40-T1-sec-7 | S40-T1 | no limit on the number of findings in an earlier report, so an altered one near 5 MB makes every later run refuse until it is removed (capabilities/sre/project/.github/sre/report.py) | security-reviewer | open |
+| S40-T1-sec-8 | S40-T1 | RUN_PATTERN uses a digit class that also accepts non-ASCII digits (capabilities/sre/project/.github/sre/report.py) | security-reviewer | open |
+| S40-T1-sec-9 | S40-T1 | the hand-written list of hidden characters leaves out U+2800, blank braille (capabilities/sre/project/.github/sre/report.py) | security-reviewer | open |
