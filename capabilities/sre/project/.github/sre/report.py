@@ -10,15 +10,16 @@ RUN_FORMAT = "%Y%m%dT%H%M%S%fZ"
 RUN_PATTERN = re.compile(r"\d{8}T\d{12}Z")
 _DECIDE = "Add an eval task or record a decision"
 RULES = {
-    "miss-without-eval": ("reviewer misses", _DECIDE),
-    "repeated-miss": ("reviewer misses", _DECIDE),
-    "evals-not-run": ("evals", "Run eval-set"),
-    "verdict-missing": ("change verdicts", "Record the verdicts in docs/evals.md"),
+    "miss-without-eval": ("reviewer misses", _DECIDE, "A reviewer miss has no eval task or recorded decision"),
+    "repeated-miss": ("reviewer misses", _DECIDE, "A reviewer miss has happened more than once"),
+    "evals-not-run": ("evals", "Run eval-set", "Eval tasks are due to run"),
+    "verdict-missing": ("change verdicts", "Record the verdicts in docs/evals.md", "A change has no recorded verdict"),
 }
 MEASURES = (("Monitoring coverage", ("monitoring coverage",)),
             ("Harness", ("evals", "reviewer misses", "review outcomes", "rag")),
             ("Change verdicts", ("change verdicts",)))
 SOURCE_NAMES = tuple(source for _, sources in MEASURES for source in sources)
+_HIDDEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
 
 
 def finding_id(rule, subject):
@@ -31,13 +32,19 @@ def finding(rule, subject, severity, evidence, detail):
             "evidence": evidence, "detail": detail, "status": None}
 
 
+def _carried(f):
+    """A finding whose source was not read. It holds closed values only, as an earlier report may have been altered."""
+    return {"id": f["id"], "rule": f["rule"], "subject": "", "severity": f["severity"], "evidence": [],
+            "detail": RULES[f["rule"]][2], "status": "not checked"}
+
+
 def _require(ok):
     if not ok:
         raise ValueError("not an SRE report")
 
 
 def _text(value):
-    _require(isinstance(value, str) and value.isprintable() and len(value) <= 500)
+    _require(isinstance(value, str) and value.isprintable() and len(value) <= 500 and not _HIDDEN.search(value))
 
 
 def _matches(pattern):
@@ -95,7 +102,11 @@ def load_report(text):
     _REPORT(report)
     ids = [f["id"] for f in report["findings"]]
     _require(len(ids) == len(set(ids)))
-    _require(all(f["id"] == finding_id(f["rule"], f["subject"]) for f in report["findings"]))
+    for f in report["findings"]:
+        if f["status"] == "not checked":
+            _require(f == _carried(f) and f["id"].rpartition("-")[0] == "SRE-" + f["rule"])
+        else:
+            _require(f["id"] == finding_id(f["rule"], f["subject"]))
     return report
 
 
@@ -114,14 +125,15 @@ def _state(report, source):
 def compare(old, new):
     """Returns `new` with each finding marked against `old`, which may be None.
 
-    A finding whose source this run did not read is kept without its evidence, as those lines may have moved.
+    A finding whose source this run did not read is kept without its evidence, as those lines may have moved,
+    and without the earlier report's text.
     """
     before = {f["id"]: f for f in old["findings"]} if old else {}
     now = {f["id"]: f for f in new["findings"]}
     findings, gone = [], []
     for i, f in {**before, **now}.items():
         if _state(new, RULES[f["rule"]][0]) != "read":
-            findings.append(dict(f, status="not checked", evidence=[]))
+            findings.append(_carried(f))
         elif i in now:
             findings.append(dict(f, status="still open" if i in before else "new"))
         else:

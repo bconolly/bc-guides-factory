@@ -107,10 +107,12 @@ def checked_out(path, project):
 
 def write(out, result):
     """Renamed into place at the end, so a stopped run leaves nothing a later run would read."""
+    text = json.dumps(result, indent=2, sort_keys=True) + "\n"
+    if len(text) > MAX_REPORT_BYTES:
+        raise Refused("the report is too large to be read back")
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix=".tmp-", dir=out.parent))
     try:
-        text = json.dumps(result, indent=2, sort_keys=True) + "\n"
         (temporary / "report.json").write_text(text, encoding="utf-8")
         (temporary / "report.md").write_text(report.render(result), encoding="utf-8")
         os.rename(temporary, out)
