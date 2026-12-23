@@ -174,6 +174,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 18/12/2026 | bc-guides-factory | S8.3 | Acceptance criteria | pass | SCORE: 3 of 3 met (AC-38 to AC-40). Caveats: the AC-39 comparison check sits only in the PowerShell suite; the non-root unreadable-parent case rests on a capability-dropped run and the developer report (320/0 at e8b1c83); install.ps1 has no lock-files.txt reader. | not exercised | not yet |
 | 19/12/2026 | bc-guides-factory | S8.4 | Acceptance criteria | pass | SCORE: 1 of 1 met (AC-41). Caveat: the harness_guard per-task tests were not base-swap checked. | not exercised | not yet |
 | 20/12/2026 | bc-guides-factory | S8.5 | Acceptance criteria | pass | SCORE: 1 of 1 met (AC-42). Caveat: the no_yaml_breaks guard goes beyond AC-42 (its fixtures also failed first). | not exercised | not yet |
+| 23/12/2026 | bc-guides-factory | S21 | Acceptance criteria | pass | SCORE: 5 of 5 met (AC-82 to AC-86). Slowest shard on the pull request 322 s. Caveats: not seen live: a main run left alone by a newer push, a failing shard leaving the others running, and installer-windows-pr.yml in its new form. | not exercised | not yet |
 
 ## Reviewer misses
 
