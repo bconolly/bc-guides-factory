@@ -438,8 +438,9 @@ code_lines() {
   awk 'BEGIN { key = -1 }
     { n = match($0, /[^ ]/) - 1 }
     key >= 0 && n < 0 { blanks = blanks "\n"; next }
-    key >= 0 && n > key && (!body || n >= body) { body = body ? body : n; printf "%s", blanks; blanks = ""; print; next }
-    { key = -1; blanks = "" }
+    key >= 0 && /^ *\043/ && (n <= key || (body && n < body)) { held = held blanks $0 "\n"; blanks = ""; next }
+    key >= 0 && n > key && (!body || n >= body) { body = body ? body : n; printf "%s%s", held, blanks; held = blanks = ""; print; next }
+    { key = -1; held = blanks = "" }
     /^[ ]*(\043.*)?$/ { next }
     /(:|-)[ ]+[|>][0-9+-]*([ ]+\043.*)?[ ]*$/ { key = match($0, /^[ ]*(-[ ]+)*[^ |>-]/) ? RLENGTH - 1 : n; body = 0 }
     { print }'
@@ -675,20 +676,28 @@ rag_expected() {
 }
 jobs_expected() { echo 'jobs:'; }
 test_parts() { echo top jobs bash suites fsm cs e2e rag pwsh windows; }
-test_yml_ok() {
-  local why line part text want='' owner=()
-  no_yaml_breaks "$1" || return 1
+parts_are() {
+  local file=$1 why line part text want='' owner=()
+  shift
+  no_yaml_breaks "$file" || return 1
   while IFS= read -r text; do
     case $text in @*) part=${text#@} ;; *) want+=$text$'\n'; owner+=("$part") ;; esac
-  done <<<"$(for part in $(test_parts); do echo "@$part"; "${part}_expected"; done)"
-  why=$(lines_are "${want%$'\n'}" < "$1" 2>&1) && return 0
+  done <<<"$(for part in "$@"; do echo "@$part"; "${part}_expected"; done)"
+  why=$(lines_are "${want%$'\n'}" < "$file" 2>&1) && return 0
   echo "$why" >&2
   [[ $why =~ ^'first differing line '([0-9]+): ]] || return 1
   line=${BASH_REMATCH[1]}
-  echo "a wanted change goes in ${owner[line - 1]:-$part}_expected in tests/ci_test.sh" >&2
+  part=$(hint_part "$file" "$line" "$(sed -n "${line}p" <<<"$want")" "${owner[line - 1]:-$part}" "${owner[line > 1 ? line - 2 : 0]:-}")
+  echo "a wanted change goes in ${part}_expected in tests/ci_test.sh" >&2
+  echo "comment and blank lines outside run blocks are not counted in that line number" >&2
   return 1
 }
-TY_FNS="$(declare -f no_yaml_breaks job_block code_lines lines_are job_text_is co_lines top_expected jobs_expected bash_expected suites_expected fsm_expected cs_expected e2e_expected rag_expected pwsh_expected win_job_expected windows_expected test_parts test_yml_ok); PIN=$PIN"
+hint_part() {
+  local file=$1 line=$2 wanted=$3 here=$4 before=$5
+  if [ -n "$before" ] && [ "$before" != "$here" ] && code_lines < "$file" | sed -n "$((line + 1)),\$p" | grep -qxF -- "$wanted"; then echo "$before"; else echo "$here"; fi
+}
+test_yml_ok() { parts_are "$1" $(test_parts); }
+TY_FNS="$(declare -f no_yaml_breaks job_block code_lines lines_are job_text_is co_lines top_expected jobs_expected bash_expected suites_expected fsm_expected cs_expected e2e_expected rag_expected pwsh_expected win_job_expected windows_expected test_parts parts_are hint_part test_yml_ok); PIN=$PIN"
 for j in bash fsm pwsh; do check "test.yml $j job: exactly its expected lines" bash -c "$TY_FNS; job_text_is '$T' $j \"\$(${j}_expected)\""; done
 job_refused() { local job=$1 what=$2; shift 2; check "$job job: refused with $what" edit_refused "$TY_FNS" test_yml_ok "$T" "$@"; }
 job_accepted() { local job=$1 what=$2; shift 2; check "$job job: accepted with $what" edit_accepted "$TY_FNS" test_yml_ok "$T" "$@"; }
@@ -744,9 +753,14 @@ ty_why() { sed "$1" "$T" > "$Y/why.yml"; why=$(test_yml_ok "$Y/why.yml" 2>&1); [
 for e in 's/^name: .*/name: x/=top_expected' 's/^  contents: read$/  contents: write/=top_expected' 's/^jobs:$/jobs: {}/=jobs_expected' \
   's/timeout-minutes: 30/timeout-minutes: 1/=bash_expected' 's/fail-fast: false/fail-fast: true/=suites_expected' 's/fsm_test\.sh/x.sh/=fsm_expected' \
   's/No commit over/x/=cs_expected' 's/nftables/x/=e2e_expected' 's/pip install uv/true/=rag_expected' 's/-NoProfile/-x/=pwsh_expected' \
-  '/^  windows:$/,$s/timeout-minutes: 40/timeout-minutes: 1/=windows_expected' '$a\    x: y=windows_expected'; do
+  '/^  windows:$/,$s/timeout-minutes: 40/timeout-minutes: 1/=windows_expected' '$a\    x: y=windows_expected' \
+  's/^      - run: bash tests\/harness_guard_test\.sh$/&\n      - run: true/=bash_expected' 's/^  fsm:$/    x: y\n&/=suites_expected' \
+  's/^jobs:$/env: {A: b}\n&/=top_expected' 's/^  fsm:$/  fsmx:/=fsm_expected' '/^  fsm:$/d=fsm_expected'; do
   check "test.yml: a change for ${e##*=} names the first differing line and that function [${e%=*}]" ty_why "${e%=*}" "${e##*=}"
 done
+
+sed "s/^name: .*/name: x/" "$T" > "$Y/why.yml"; why=$(test_yml_ok "$Y/why.yml" 2>&1)
+check "test.yml: the hint says what the line number leaves out" grep -qx 'comment and blank lines outside run blocks are not counted in that line number' <<<"$why"
 
 printf 'permissions:\n  contents: read\njobs:\n  a:\n    runs-on: x\n' > "$Y/ro.yml"
 RO_FNS="$(declare -f read_only)"
@@ -757,13 +771,31 @@ for e in 'a double-quoted permissions key=$a\    "permissions": {contents: "writ
   'a double-quoted write=$a\      contents: "write"' "a single-quoted write=\$a\\      contents: 'write'" 'a quoted write-all=$a\    x: "write-all"'; do
   check "read_only: refuses ${e%%=*}" edit_refused "$RO_FNS" read_only "$Y/ro.yml" "${e#*=}"
 done
-job_sweep() { local first last; read -r first last <<<"$(job_span "$T" "$1")"; [ -n "$first" ] && [ "$last" -gt "$first" ] && decoy_sweep "$TY_FNS" test_yml_ok "$T" "$first" "$last" > "$Y/sweep.$1"; }
-job_sweep bash & sweep_bash=$!
-job_sweep fsm & sweep_fsm=$!
+sweep_bg() { { "${@:2}" > "$Y/sweep.$1"; echo $? > "$Y/sweep.$1.rc"; } & }
+sweep_ok() { wait "$2" 2>/dev/null; [ "$(cat "$Y/sweep.$1.rc" 2>/dev/null)" = 0 ] && [ -f "$Y/sweep.$1" ] && [ ! -s "$Y/sweep.$1" ]; }
+job_sweep() { local first last; read -r first last <<<"$(job_span "$T" "$1")"; [ -n "$first" ] && [ "$last" -gt "$first" ] && decoy_sweep "$TY_FNS" test_yml_ok "$T" "$first" "$last"; }
+sweep_bg clean true; p=$!
+check "sweep_ok: true for a sweep that ended clean" sweep_ok clean "$p"
+check "wait: fails for a process number that is no child, as for a job bash has forgotten" eval 'status_is 127 wait "$$" 2>/dev/null'
+check "sweep_ok: still true once bash no longer knows the process number" sweep_ok clean "$$"
+sweep_bg found echo '[refuse after line 1: x]'; p=$!
+check "sweep_ok: false for a sweep that found something" eval '! sweep_ok found "$p"'
+sweep_bg failed false; p=$!
+check "sweep_ok: false for a sweep that returned a failure" eval '! sweep_ok failed "$p"'
+sweep_bg killed eval 'kill -9 "$BASHPID"'; p=$!
+check "sweep_ok: false for a sweep killed before it wrote its status" eval '! sweep_ok killed "$p"'
+for f in status:clean.rc output:clean; do
+  sweep_bg clean true; p=$!; wait "$p"; rm "$Y/sweep.${f#*:}"
+  check "sweep_ok: false when the ${f%:*} file is missing" eval '! sweep_ok clean "$p"'
+done
+sweep_bg bash job_sweep bash; sweep_bash=$!
+sweep_bg fsm job_sweep fsm; sweep_fsm=$!
 yml blk "$(printf '    run: |\n      echo a \\\n      b\n    x: y')" > "$Y/blk.yml"
 blk_is() { code_lines < "$1" | cmp -s - "$Y/blk.yml"; }
 BLK_FNS="$(declare -f code_lines blk_is); Y=$Y"
-for e in 'a comment line between two lines of the block=/echo a/a\      \o043 c' 'a blank line between two lines of the block=/echo a/a\\' 'a comment line first in the block=/run: |/a\      \o043 c'; do
+for e in 'a comment line between two lines of the block=/echo a/a\      \o043 c' 'a blank line between two lines of the block=/echo a/a\\' 'a comment line first in the block=/run: |/a\      \o043 c' \
+  'a shallower comment line between two lines of the block=/echo a/a\    \o043 c' 'a shallower comment line first in the block=/run: |/a\  \o043 c' \
+  'a shallower comment line after a blank line inside the block=/echo a/a\\n    \o043 c'; do
   check "code_lines: keeps ${e%%=*}" edit_refused "$BLK_FNS" blk_is "$Y/blk.yml" "${e#*=}"
 done
 for e in 'a comment line before the block=/run: |/i\    \o043 c' 'a comment line that leaves the block=/^      b$/a\    \o043 c' 'a blank line after the block=/^      b$/a\\'; do
@@ -1035,7 +1067,7 @@ check "parts_shape refuses a missing file" eval '! parts_shape "$Y/shape.none" 2
 check "parts_shape refuses an empty file" eval '! parts_shape "$Y/abs.empty"'
 
 for j in bash fsm; do
-  w=sweep_$j; wait "${!w}"; rc=$?
-  check "$j job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs" eval '[ "$rc" = 0 ] && [ -f "$Y/sweep.$j" ] && [ ! -s "$Y/sweep.$j" ] || { cat "$Y/sweep.$j"; false; }'
+  w=sweep_$j
+  check "$j job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs" eval 'sweep_ok "$j" "${!w}" || { cat "$Y/sweep.$j"; false; }'
 done
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
