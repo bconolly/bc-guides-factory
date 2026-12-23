@@ -67,11 +67,18 @@ for bad_setup in null '"x"' '[]' '{"extra":1}' '{"notes":"x"}' '{"notes":[""]}' 
 done
 
 with_setup "$(jq -c '.questions[2].default = "-x"' <<<"$FULL")"; check "validate rejects a dir default starting with a dash" test "$(vrc)" = 1
-quiet() { ! bash "$W/sf/capabilities/cap.sh" validate 2>&1 | LC_ALL=C grep -q $'[\x01-\x08\x0b-\x1f\x7f]'; }
+no_ctrl() { ! LC_ALL=C grep -q $'[\x01-\x08\x0b-\x1f\x7f]'; }
+quiet() { bash "$W/sf/capabilities/cap.sh" validate 2>&1 | no_ctrl; }
 with_setup '{"a\u001bb":1,"questions":[{"id":"i\u001bd","type":"usd","ask":"x","flag":"--x","o\u007fk":1}]}'
 check "validate prints rejected ids and field names without control characters" quiet
 jq '.commands.status = ["a\u001bb.sh"]' "$W/base.json" > "$SM"
 check "validate prints a missing script name without control characters" quiet
+cp "$W/base.json" "$SM"
+
+for t in '' '"type":5,' '"type":null,' '"type":["usd"],'; do
+  with_setup "{\"questions\":[{\"id\":\"i\",$t\"ask\":\"x\",\"flag\":\"--x\",\"default\":\"1\"}]}"
+  check "validate names the allowed types for a default with type ${t:-missing}" bash -c "bash '$W/sf/capabilities/cap.sh' validate 2>&1 | grep -qF 'zz: setup question i: type must be usd, dir, yesno or secret'"
+done
 cp "$W/base.json" "$SM"
 
 for v in true false; do
@@ -216,6 +223,60 @@ P2="$W/p2"; mkdir -p "$P2" "$W/target"; ln -s "$W/target" "$P2/.armature"
 check "a symbolic link .armature folder is refused" [ "$(rc bash "$CAP" install demo --project "$P2")" = 2 ]
 P3="$W/p3"; mkdir -p "$P3/.armature"; echo '{"not":"a record"}' > "$P3/.armature/capabilities.local.json"
 check "a malformed record is refused, not overwritten" bash -c "[ $(rc bash "$CAP" install demo --project "$P3") = 2 ] && grep -qF '\"not\"' '$P3/.armature/capabilities.local.json'"
+Q="$W/kept"; mkdir -p "$Q"; git -C "$Q" init -q
+LEFT='WARN demo: the last install did not complete'
+warned() { bash "$CAP" doctor --project "$1" 2>&1 | grep -qF "$LEFT"; }
+failed_install() { FAIL_DEMO=1 bash "$CAP" install demo --project "$1" >/dev/null 2>&1; }
+good_install() { bash "$CAP" install demo --project "$1" >/dev/null 2>&1; }
+failed_install "$Q"
+check "doctor warns after a failed first install, with no record, without failing" bash -c "out=\$(bash '$CAP' doctor --project '$Q'); [ \$? = 0 ] && grep -qF '$LEFT' <<<\"\$out\""
+check "the marker of a local capability stays out of git" test -z "$(git -C "$Q" status --porcelain)"
+good_install "$Q"
+check "a completed install clears the warning" bash -c "[ ! -e '$Q/.armature/demo.incomplete' ]"
+check "no warning is left after a completed install" eval '! warned "$Q"'
+failed_install "$Q"
+check "doctor warns after a failed re-install at the recorded version" warned "$Q"
+bash "$CAP" uninstall demo --project "$Q" >/dev/null 2>&1
+check "uninstall clears the warning" eval '! warned "$Q"'
+
+cp "$C/demo/do.sh" "$W/do.sh.keep"; printf 'exit 2\n' > "$C/demo/do.sh"
+good_install "$Q"
+check "an installer that refuses leaves no warning" eval '! warned "$Q"'
+printf 'kill -TERM $PPID\n' > "$C/demo/do.sh"
+good_install "$Q"
+check "an install that is stopped part way leaves a warning" warned "$Q"
+cp "$W/do.sh.keep" "$C/demo/do.sh"
+
+rm -rf "$Q/.armature"; mkdir -p "$Q/.armature"; echo keep > "$W/marked"; ln -s "$W/marked" "$Q/.armature/demo.incomplete"
+check "a symbolic link marker is refused and not written through" bash -c "[ $(rc bash "$CAP" install demo --project "$Q") = 2 ] && grep -qx keep '$W/marked'"
+check "doctor still warns for a symbolic link marker" warned "$Q"
+rm "$Q/.armature/demo.incomplete"; mkfifo "$Q/.armature/demo.incomplete"
+check "a marker that is not a plain file is refused" [ "$(rc timeout 20 bash "$CAP" install demo --project "$Q")" = 2 ]
+
+rm -rf "$Q/.armature"; mkdir -p "$Q/.armature"; : > "$Q/.armature/$(printf 'e\033[31m').incomplete"
+jq -n '{schema:1,capabilities:{demo:{version:"1\u001b]0;x\u0007",installed:"2\u001b[2J"},"g\u001bh":{version:"1",installed:"1"}}}' > "$Q/.armature/capabilities.local.json"
+for c in doctor list 'status demo'; do
+  check "$c prints nothing from the project with control characters" eval 'bash "$CAP" $c --project "$Q" 2>&1 | no_ctrl'
+done
+
+held=0; CASES=30
+seed_rng "$RANDOM"
+for ((c = 0; c < CASES; c++)); do
+  rm -rf "$Q/.armature"; want=0; ops=""
+  for ((i = RANDOM % 5; i >= 0; i--)); do
+    pick install failed-install uninstall failed-uninstall; ops="$ops $PICK"
+    case "$PICK" in
+      install) good_install "$Q"; want=0 ;;
+      failed-install) failed_install "$Q"; want=1 ;;
+      uninstall) bash "$CAP" uninstall demo --project "$Q" >/dev/null 2>&1; want=0 ;;
+      failed-uninstall) FAIL_DEMO=1 bash "$CAP" uninstall demo --project "$Q" >/dev/null 2>&1 ;;
+    esac
+  done
+  got=0; ! warned "$Q" || got=1
+  if [ "$got" = "$want" ]; then held=$((held+1)); else echo "  case $c:$ops"; fi
+done
+check "property: doctor warns exactly when the last install did not complete ($held of $CASES)" test "$held" = "$CASES"
+
 declared=$(jq -r '.provides.reviewer_tools[]' "$ROOT"/capabilities/*/capability.json)
 agent_mcp_tools() { agent_tools "$1" | grep '^mcp__'; }
 all_agent_tools_declared() { local a t; for a in "$ROOT"/template/.claude/agents/*.md; do for t in $(agent_mcp_tools "$a"); do grep -qxF -- "$t" <<<"$declared" || return 1; done; done; }

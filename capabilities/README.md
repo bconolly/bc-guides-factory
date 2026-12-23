@@ -45,7 +45,11 @@ One capability failing does not stop the others. The exit code is 1 when anythin
 - `.armature/capabilities.json`: capabilities with `project` scope, the ones that put files into the repo, such as a CI workflow. Commit it, so collaborators and `doctor` know the project relies on them.
 - `.armature/capabilities.local.json`: capabilities with `local` scope, set up per machine (for example `rag`, which registers its MCP server in Claude Code's local scope). `cap.sh` adds it to `.git/info/exclude` if git does not already ignore it.
 
-Each record holds the capability's name, version and install date. `install` writes the record only after the capability's own installer succeeds, and `uninstall` removes the entry only after its uninstaller succeeds. An installer that keeps a file the owner changed exits 1, so the new version is not recorded. `active-security` also writes `.armature/active-security.sha256`, the hashes that tell an edited file from an old one.
+Each record holds the capability's name, version and install date. `install` writes the record only after the capability's own installer succeeds, and `uninstall` removes the entry only after its uninstaller succeeds. An installer that keeps a file the owner changed exits 1, so the record is left as it was.
+
+While an install runs, `cap.sh` leaves an empty `.armature/<name>.incomplete`. A completed install removes it, and so does `uninstall`. It stays when the installer fails or is stopped, whatever version is recorded and even with no record, and `doctor` warns about it. An installer that exits 2 has refused and changed nothing, so it leaves no new marker. A `local` capability's marker is kept out of git like its record.
+
+`active-security` also writes `.armature/active-security.sha256`, the hashes that tell an edited file from an old one.
 
 ## After a factory upgrade
 
@@ -53,6 +57,7 @@ Each record holds the capability's name, version and install date. `install` wri
 
 - **Fails** when a recorded capability no longer exists in this factory, its manifest is invalid, a required command is missing, a file it should have written is gone, or its status command fails.
 - **Warns** when the factory has a newer version than the one recorded. To update, run `cap.sh install NAME` again.
+- **Warns** when the last install of a capability did not complete, for example because it kept a file you changed.
 - **Warns** when a project agent lists an `mcp__` tool that no capability manifest declares.
 
 ## The manifest: `capabilities/<name>/capability.json`
