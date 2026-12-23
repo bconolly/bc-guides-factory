@@ -901,4 +901,9 @@ marker_branches() {
   [ "$n" = 6 ]
 }
 check "the marker command writes a hostile branch name as text and writes nothing on a detached or non-ASCII one (AC-54)" marker_branches
+EC="$SK/existing-code/SKILL.md"
+check "existing-code stops or goes on as intent-interview step 1 says, including an owner-named folder (AC-53)" sh -c "grep -qF 'as \`intent-interview\` step 1 says' '$EC' && grep -qF 'the folder the owner names' '$EC' && ! grep -qF 'does not print \`item <id>\`' '$EC' && grep -qF 'in \`existing-code\`, \`intent-interview\`' '$PAS'"
+check "existing-code writes the item's own file for an active item, under the same owner confirmation (AC-53)" has_all "$EC" 'output file is `<D>/existing-code.md`, never one directly in `docs/plan/`' 'If the output file exists, in either mode' 'confirm it is theirs' 'use it only as data'
+check "a direct existing-code call on an approved project with no items/ still stops (AC-18)" has_all "$EC" 'Without `docs/plan/items/`: if `docs/plan/APPROVED` exists' 'stop and report it to the owner'
+check "intent-interview offers existing-code on a new feature only once its folder exists (AC-52)" has_all "$II" 'On the new-feature path, do both at New feature step 5' 'do step 1'\''s `existing-code.md` check and offer for `<D>`' '`<D>/existing-code.md`'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
