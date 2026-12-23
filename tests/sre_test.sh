@@ -683,6 +683,59 @@ for body in missing 'exit 3' 'sleep 30' 'echo c4n-surprise' 'echo "OBSERVATION S
   check "  ...and none of its output is copied" bash -c "! grep -q c4n '$W/f-$n/report.md' '$W/f-$n/report.json'"
 done
 
+cat > "$W/slow.py" <<'PY'
+import sys, time
+from pathlib import Path
+import records
+from recs import table, write
+
+script, folder, timeout, rows = sys.argv[1], Path(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4])
+records.OBSERVATIONS, records.TIMEOUT = Path(script), timeout
+write(folder, {records.PROGRESS: table(["Task", "Status"], [["T%d" % i, "done"] for i in range(rows)]), records.PLAN: ""})
+try:
+    records.review_outcomes(folder)
+except records.Unreadable as error:
+    print(error)
+PY
+slow() { timeout 60 env PYTHONPATH="$LIB:$W" python3 -B "$W/slow.py" "$W/fake.sh" "$@"; }
+printf '(sleep 2; : > "%s") &\nwait\n' "$W/orphan" > "$W/fake.sh"
+check "a script that runs too long is reported as timed out" bash -c "[ \"\$1\" = 'timed out' ]" _ "$(slow "$W/slow1" 0.5 1)"
+sleep 3
+check "  ...and what it started is stopped too" [ ! -e "$W/orphan" ]
+printf 'echo x >> "%s"\necho "NO DONE ROWS TO OBSERVE"\n' "$W/runs.log" > "$W/fake.sh"
+check "many fast rows stop at the time limit" bash -c "[ \"\$1\" = 'timed out' ]" _ "$(slow "$W/slow2" 1 2000)"
+check "  ...before every row has run" [ "$(grep -c x "$W/runs.log")" -lt 2000 ]
+
+plant() {
+  local dir=$1 gitdir=$2 tree
+  tree=$(git --git-dir="$gitdir" rev-parse HEAD:.claude) && rm -f "${gitdir:?}/objects/${tree:0:2}/${tree:2}" || return 1
+  printf '#!/bin/sh\n: > "%s"\nexit 1\n' "$dir.ran" > "$dir.ssh"; chmod +x "$dir.ssh"
+  local key value
+  while read -r key value; do git --git-dir="$gitdir" config "$key" "$value"; done <<KEYS
+core.repositoryformatversion 1
+extensions.partialclone origin
+remote.origin.url ssh://nohost.invalid/x
+remote.origin.promisor true
+remote.origin.partialclonefilter blob:none
+core.sshCommand $dir.ssh
+KEYS
+}
+copy promisor; check "a promisor config is planted" plant "$W/promisor" "$W/promisor/.git"
+git -C "$W/promisor" log -1 HEAD -- .claude >/dev/null 2>&1
+check "  ...which plain git would run" [ -e "$W/promisor.ran" ]
+rm -f "${W:?}/promisor.ran"
+from g1 "$W/promisor" 1 "a repository that would fetch"; why g1 evals "git failed"
+check "  ...without running the project's ssh command" [ ! -e "$W/promisor.ran" ]
+git clone -q --bare "$R" "$W/bare"; cp -r "$R/docs" "$W/bare/docs"
+check "a folder shaped like a bare repository is planted" plant "$W/bare" "$W/bare"
+from g2 "$W/bare" 1 "a bare repository lookalike"; why g2 evals "git failed"
+check "  ...without running its ssh command" [ ! -e "$W/bare.ran" ]
+
+mkdir "$W/bin"; printf '#!/bin/sh\nenv >> "%s"\nexec "%s" "$@"\n' "$W/gitenv" "$(command -v git)" > "$W/bin/git"; chmod +x "$W/bin/git"
+check "git is run with a short environment" exits 0 env PATH="$W/bin:$PATH" CI_TOKEN=c4n-token python3 -B "$LIB/sre.py" report --project "$R" --out "$W/g3"
+check "  ...which was recorded" grep -q '^GIT_NO_LAZY_FETCH=1$' "$W/gitenv"
+check "  ...without other variables" bash -c "! grep -q c4n-token '$W/gitenv'"
+
 full() { "$@" >/dev/full; }
 quiet() { ! grep -q 'Traceback\|refused' "$W/err"; }
 check "a written report exits 0 when its path cannot be printed" exits 0 full sre --out "${W:?}/f1"

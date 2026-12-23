@@ -4,11 +4,13 @@ A record is untrusted. Only ids, dates, line numbers and counts leave this modul
 A reader returns None when its records are absent, raises Unreadable when they are present and cannot be
 read, and otherwise returns its findings.
 """
+import contextlib
 import errno
 import functools
 import hashlib
 import os
 import re
+import signal
 import stat
 import subprocess
 import tempfile
@@ -25,6 +27,7 @@ MAX_ID = 40
 MAX_CITED = 500
 MAX_SUBJECT = 200
 TIMEOUT = 60
+GIT_TIMEOUT = 30
 OBSERVATIONS = Path(__file__).resolve().parents[5] / "template/.claude/skills/build-slice/observations.sh"
 EVALS, TASKS = "docs/evals.md", "docs/eval-tasks.md"
 PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
@@ -63,11 +66,34 @@ def read_capped(path):
     return data
 
 
+def _child_env(path):
+    """A child gets no token or setting from the caller's environment."""
+    return {"PATH": path, "LC_ALL": "C"}
+
+
+def _run(argv, timeout, **options):
+    """Runs argv in its own process group, so that a stop also reaches what it started."""
+    with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          start_new_session=True, **options) as child:
+        try:
+            out = child.communicate(timeout=timeout)[0]
+        except BaseException:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            raise
+    if child.returncode:
+        raise subprocess.CalledProcessError(child.returncode, argv)
+    return out
+
+
 def git_output(project, *args):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    done = subprocess.run(["git", "-C", str(project), "-c", "log.showSignature=false", *args],
-                          capture_output=True, text=True, env=env, timeout=30, check=True)
-    return done.stdout.strip()
+    """The project is untrusted: its config must not make git run a program, fetch or open a bare lookalike."""
+    env = dict(_child_env(os.environ.get("PATH", os.defpath)), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_TERMINAL_PROMPT="0", GIT_LITERAL_PATHSPECS="1", GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+    settings = ("safe.bareRepository=explicit", "core.fsmonitor=false", "core.hooksPath=" + os.devnull,
+                "core.attributesFile=" + os.devnull, "log.showSignature=false")
+    argv = ["git", "-C", str(project), *(part for setting in settings for part in ("-c", setting)), *args]
+    return _run(argv, GIT_TIMEOUT, stdout=subprocess.PIPE, text=True, env=env).strip()
 
 
 def _reason(error):
@@ -286,9 +312,8 @@ def _observe(folder, line, deadline):
     """Runs Armature's own copy of the script, never the project's, on one row. It alone parses the row."""
     (folder / "progress.md").write_text(line + "\n", encoding="utf-8")
     with open(folder / "out", "wb") as out:
-        subprocess.run(["bash", str(OBSERVATIONS), str(folder / "progress.md")], stdin=subprocess.DEVNULL,
-                       stdout=out, stderr=subprocess.DEVNULL, cwd=folder, check=True,
-                       env={"PATH": os.defpath, "LC_ALL": "C"}, timeout=max(deadline - time.monotonic(), 0.1))
+        _run(["bash", str(OBSERVATIONS), str(folder / "progress.md")], deadline - time.monotonic(),
+             stdout=out, cwd=folder, env=_child_env(os.defpath))
     return _parsed(read_capped(folder / "out").decode("utf-8"))
 
 
@@ -303,6 +328,8 @@ def _outcomes(text, plan):
         folder = Path(made)
         (folder / "plan.md").write_text(plan, encoding="utf-8")
         for n, line in rows:
+            if time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired("observations.sh", TIMEOUT)
             if seen := _observe(folder, line, deadline):
                 counts, lines = slices.setdefault(seen[0], ([0] * 7, []))
                 counts[:] = [a + b for a, b in zip(counts, seen[1])]
