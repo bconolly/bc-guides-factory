@@ -6,6 +6,7 @@ CHK="$ROOT/capabilities/autonomous/check.sh"
 GS="$ROOT/capabilities/_lib/git-safe.sh"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
+. "$ROOT/tests/_seed.sh" || exit 1
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 OLD_TEST_PATH_RE='(^|/)(tests?|__tests__|specs?)/|(^|/)test_[^/]*$|_tests?\.[^/]*$|\.(test|spec)\.[^/]*$'
@@ -20,18 +21,154 @@ check "git-safe.sh sources the patterns file and defines none of them" bash -c '
 check "check.sh defines none of the patterns and gets them through git-safe.sh" bash -c 'grep -q "_lib/git-safe.sh" "$1" && ! grep -qE "^($2)=" "$1"' _ "$CHK" "$(IFS='|'; echo "${NAMES[*]}")"
 check "sourcing git-safe.sh alone gives TEST_PATH_RE" bash -c 'source "$1"; [ -n "${TEST_PATH_RE:-}" ]' _ "$GS"
 
+ROOTED=(.claude/settings.json CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md .github/workflows/ci.yml .github/scripts/check.sh .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS REVIEW.md rust-toolchain rust-toolchain.toml .gitattributes)
+NESTED=()
+for p in "${ROOTED[@]}"; do
+  case "$p" in docs/plan/*|.github/workflows/*) ;; *) NESTED+=("sub/dir/$p") ;; esac
+done
 prop_protected() {
   load || return 1
-  local p d
-  local rooted=(.claude/settings.json CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md .github/workflows/ci.yml .github/scripts/check.sh .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS REVIEW.md rust-toolchain rust-toolchain.toml .gitattributes)
-  for p in "${rooted[@]}"; do [[ "$p" =~ $PROTECTED ]] || { echo "root not matched: $p"; return 1; }; done
-  for p in "${rooted[@]}"; do
-    case "$p" in docs/plan/*|.github/workflows/*) continue ;; esac
-    [[ "sub/dir/$p" =~ $PROTECTED ]] || { echo "nested not matched: $p"; return 1; }
-  done
+  local p
+  for p in "${ROOTED[@]}"; do [[ "$p" =~ $PROTECTED ]] || { echo "root not matched: $p"; return 1; }; done
+  for p in "${NESTED[@]}"; do [[ "$p" =~ $PROTECTED ]] || { echo "nested not matched: $p"; return 1; }; done
   return 0
 }
 check "PROTECTED matches every listed path at the root and nested" prop_protected
+
+split_alternatives() {
+  local p=$1 i j c n=${#1} end depth=0 opens=(-1) bars=("")
+  [ -n "$p" ] && [[ "$p" != *[$'\t\n']* ]] || return 1
+  [[ x =~ $p ]] 2>/dev/null; [ $? != 2 ] || return 1
+  for ((i = 0; i < n; i++)); do
+    c=${p:i:1}
+    case "$c" in
+      \\) i=$((i + 1)); [ "$i" -lt "$n" ] || return 1 ;;
+      '[')
+        j=$((i + 1)); [ "${p:j:1}" != '^' ] || j=$((j + 1)); [ "${p:j:1}" != ']' ] || j=$((j + 1))
+        while [ "$j" -lt "$n" ] && [ "${p:j:1}" != ']' ]; do
+          case "${p:j:2}" in
+            '[:'|'[.'|'[=') end="${p:j+1:1}]"; c=${p:j+2}; [[ "$c" == *"$end"* ]] || return 1; c=${c%%"$end"*}; j=$((j + ${#c} + 4)) ;;
+            *) j=$((j + 1)) ;;
+          esac
+        done
+        [ "$j" -lt "$n" ] || return 1; i=$j ;;
+      '(') depth=$((depth + 1)); opens[depth]=$i; bars[depth]="" ;;
+      '|') bars[depth]+=" $i" ;;
+      ')')
+        [ "$depth" -gt 0 ] || return 1
+        print_without_each "$p" "${opens[depth]}" "$i" ${bars[depth]} || return 1
+        depth=$((depth - 1)) ;;
+    esac
+  done
+  [ "$depth" = 0 ] && print_without_each "$p" -1 "$n" ${bars[0]}
+}
+print_without_each() {
+  local p=$1 o=$2 c=$3 j from to branch optional=0 b
+  shift 3; b=("$o" "$@" "$c")
+  if [ "$o" -ge 0 ]; then
+    case "${p:c+1:1}" in '?') optional=1 ;; '*'|'{') return 1 ;; esac
+  fi
+  for ((j = 1; j < ${#b[@]}; j++)); do
+    from=${b[j-1]}; to=${b[j]}; branch=${p:from+1:to-from-1}
+    [ -n "$branch" ] || return 1
+    if [ "${#b[@]}" -gt 2 ]; then
+      if [ "$j" = 1 ]; then printf '%s\t%s\n' "$branch" "${p:0:from+1}${p:to+1}"
+      else printf '%s\t%s\n' "$branch" "${p:0:from}${p:to}"; fi
+    elif [ "$o" -lt 0 ]; then printf '%s\t\n' "$branch"
+    elif [ "$optional" = 1 ]; then printf '%s\t%s\n' "$branch" "${p:0:o}${p:c+2}"
+    fi
+  done
+  [ "$optional" = 0 ] || printf 'no %s\t%s\n' "${p:o:c-o+1}" "${p:0:c+1}${p:c+2}"
+}
+classes_covered() {
+  local pat=$1 list branch without s found bad=0 hits=()
+  shift
+  list=$(split_alternatives "$pat") || { echo "cannot split: $pat"; return 1; }
+  for s; do [[ "$s" =~ $pat ]] && hits+=("$s"); done
+  while IFS=$'\t' read -r branch without; do
+    found=0
+    for s in "${hits[@]}"; do
+      [ -n "$without" ] && [[ "$s" =~ $without ]] 2>/dev/null
+      [ $? != 1 ] || { found=1; break; }
+    done
+    [ "$found" = 1 ] || { echo "no sample covers: $branch"; bad=1; }
+  done <<<"$list"
+  return $bad
+}
+SAMPLES=("${ROOTED[@]}" "${NESTED[@]}")
+refused() { classes_covered "$@" >/dev/null; [ $? = 1 ]; }
+protected_covered() { load && classes_covered "${PROTECTED:-}" "${SAMPLES[@]}"; }
+check "every alternative in PROTECTED, at every depth, has a sample no other alternative covers" protected_covered
+
+edited_refused() {
+  load || return 1
+  local new=${PROTECTED/"$1"/"$2"}
+  [ "$new" != "$PROTECTED" ] && refused "$new" "${SAMPLES[@]}"
+}
+added_refused() { load && refused "$1" "${SAMPLES[@]}"; }
+load
+check "an added class with no sample is refused at the end of PROTECTED" added_refused "${PROTECTED:-}|(^|/)\.newthing\$"
+check "an added class with no sample is refused at the start of PROTECTED" added_refused "(^|/)\.newthing\$|${PROTECTED:-}"
+check "a duplicate of an existing class is refused" added_refused "${PROTECTED:-}|(^|/)REVIEW\.md\$"
+check "a class covered only through another class's sample is refused" added_refused "${PROTECTED:-}|(^|/)\.github/CODEOWNERS\$"
+check "an added name in the docs/plan group with no sample is refused" edited_refused '(APPROVED|' '(APPROVED|newthing|'
+check "an added anchor in a shared anchor group with no sample is refused" edited_refused '(^|/)\.claude/' '(^|newthing-|/)\.claude/'
+check "an added suffix beside an optional one with no sample is refused" edited_refused '(\.local)?' '(\.local|\.newthing)?'
+check "an added class two groups deep with no sample is refused" edited_refused '(\.toml)?' '(\.(toml|newthing))?'
+check "a group made optional with no sample for the bare form is refused" edited_refused '(APPROVED|plan\.md)' '(APPROVED|plan\.md)?'
+all_accepted() { local p; for p in "$@"; do classes_covered "$p" x.y 'a|b' '(' ')' >/dev/null || { echo "refused: $p"; return 1; }; done; }
+check "brackets, escapes and classes inside brackets are split correctly" all_accepted '^x\.y$' '^a[|)(]b$' '^a\|b$' '^\($|^\)$' '^[]()|]$' '^[^]a|]$|^x\.y$' '^[[:alpha:]|]\.y$'
+all_refused() { local p; for p in "$@"; do refused "$p" a ab x/a || { echo "not refused: [$p]"; return 1; }; done; }
+check "a pattern that is empty, unbalanced or cannot be split is refused" all_refused '' '(' ')' 'a)' '(a' 'a(b' '[a' 'a[[:alpha:]' 'a\' '|a' 'a|' 'a||b' 'a(|b)' 'a()' 'a(b)*' 'a(b){2}' '+a'
+
+rand_class() {
+  local k=$1
+  case $((RANDOM % 6)) in
+    0) CLASS="^$k\$"; HITS=("$k") ;;
+    1) CLASS="(^|/)$k\$"; HITS=("$k" "d/$k") ;;
+    2) CLASS="^$k/(a|b\.md)\$"; HITS=("$k/a" "$k/b.md") ;;
+    3) CLASS="^$k(\.(x|y))?\$"; HITS=("$k" "$k.x" "$k.y") ;;
+    4) CLASS="^${k}[|)(]z\$"; HITS=("$k|z") ;;
+    5) CLASS="^$k\|\(z\$"; HITS=("$k|(z") ;;
+  esac
+}
+joined() { local IFS='|'; JOINED="$*"; }
+prop_classes() {
+  load || return 1
+  seed_rng 20261223
+  local i j n at classes hits new extra pat name from to
+  local froms=('(APPROVED|' '(^|/)\.claude/' '(\.local)?' '(\.toml)?')
+  for ((i = 0; i < 60; i++)); do
+    classes=(); hits=(); n=$((1 + RANDOM % 4))
+    for ((j = 0; j < n; j++)); do rand_class "k${j}q$RANDOM"; classes+=("$CLASS"); hits+=("${HITS[@]}"); done
+    joined "${classes[@]}"; pat=$JOINED
+    classes_covered "$pat" "${hits[@]}" >/dev/null || { echo "covered pattern refused: $pat"; return 1; }
+    at=$((RANDOM % (n + 1))); rand_class "new$RANDOM"
+    joined "${classes[@]:0:at}" "$CLASS" "${classes[@]:at}"; new=$JOINED
+    refused "$new" "${hits[@]}" || { echo "class with no sample accepted: $new"; return 1; }
+    classes_covered "$new" "${hits[@]}" "${HITS[@]}" >/dev/null || { echo "class with its samples refused: $new"; return 1; }
+    pick "${classes[@]}"; refused "$pat|$PICK" "${hits[@]}" || { echo "duplicate accepted: $pat|$PICK"; return 1; }
+
+    name="zz$RANDOM"
+    case $((RANDOM % 6)) in
+      0) new="(^|/)$name\$|$PROTECTED"; extra=("$name" "d/$name") ;;
+      1) new="$PROTECTED|(^|/)$name\$"; extra=("$name" "d/$name") ;;
+      *) j=$((RANDOM % ${#froms[@]})); from=${froms[j]}
+         case $j in
+           0) to="(APPROVED|$name|"; extra=("docs/plan/$name") ;;
+           1) to="(^|$name-|/)\.claude/"; extra=("$name-.claude/x") ;;
+           2) to="(\.local|\.$name)?"; extra=("CLAUDE.$name.md") ;;
+           3) to="(\.(toml|$name))?"; extra=("rust-toolchain.$name") ;;
+         esac
+         new=${PROTECTED/"$from"/"$to"}
+         [ "$new" != "$PROTECTED" ] || { echo "no place for $from"; return 1; } ;;
+    esac
+    refused "$new" "${SAMPLES[@]}" || { echo "added to PROTECTED with no sample, accepted: $new"; return 1; }
+    classes_covered "$new" "${SAMPLES[@]}" "${extra[@]}" >/dev/null || { echo "added with samples ${extra[*]}, refused: $new"; return 1; }
+  done
+  return 0
+}
+check "property: 60 generated patterns and additions to PROTECTED are refused exactly when an alternative has no sample" prop_classes
 
 prop_docs_free() {
   load || return 1
