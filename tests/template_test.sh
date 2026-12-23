@@ -868,6 +868,7 @@ nf_project() {
   git -C "$1" init -q && git -C "$1" symbolic-ref HEAD "refs/heads/$2"
 }
 nf_item() { mkdir -p "$1/docs/plan/items/FEAT-a" && echo 'feature plan' > "$1/docs/plan/items/FEAT-a/plan.md"; }
+nf_commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t; }
 nf_dir() { cd "$(mktemp -d "$TMPD/nf.XXXXXX")" && pwd -P; }
 PLAN_AT='> docs/plan/items/<id>/plan.md'; SEC_AT='> docs/plan/items/<id>/security.md'
 nf_old_plan() {
@@ -919,7 +920,7 @@ marker_branches() {
   local d m b n=0
   for b in 'claude/a;$(touch${IFS}pwned)' "claude/it's" 'claude/`id`' claude/tagged; do
     d=$(nf_dir) && nf_project "$d" "$b" && nf_item "$d" || return 1; m="$d/docs/plan/items/FEAT-a/APPROVED"
-    [ "$b" != claude/tagged ] || { git -C "$d" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t && git -C "$d" tag "$b"; } || return 1
+    [ "$b" != claude/tagged ] || { nf_commit "$d" && git -C "$d" tag "$b"; } || return 1
     doc_run "$d" "$PAS" "$ITEM_AT" && [ "$(sed -n 4p "$m")" = "$b" ] && [ ! -e "$d/pwned" ] || { echo "branch not written as text: $b"; return 1; }
     local named; named=$(git -C "$d" symbolic-ref -q HEAD); [ "${named#refs/heads/}" = "$(sed -n 4p "$m")" ] || { echo "named branch differs from line 4: $b"; return 1; }
     n=$((n+1))
@@ -927,7 +928,7 @@ marker_branches() {
   for b in $'claude/caf\xc3\xa9' detached; do
     d=$(nf_dir) && nf_project "$d" claude/x && nf_item "$d" || return 1
     if [ "$b" = detached ]; then
-      git -C "$d" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t && git -C "$d" checkout -q --detach || return 1
+      nf_commit "$d" && git -C "$d" checkout -q --detach || return 1
     else git -C "$d" symbolic-ref HEAD "refs/heads/$b" || return 1; fi
     if doc_run "$d" "$PAS" "$ITEM_AT"; then echo "marker command passed: $b"; return 1; fi
     [ ! -e "$d/docs/plan/items/FEAT-a/APPROVED" ] || { echo "marker written: $b"; return 1; }
@@ -1029,7 +1030,7 @@ bug_refusals() {
   if doc_run "$d" "$bf" "$RESUME_AT"; then echo "an approved bug passed as a stopped start"; return 1; fi
   git -C "$d" symbolic-ref HEAD refs/heads/claude/feat-x
   [ "$(resolved "$d")" = 'item FEAT-a' ] || { echo "another item's branch not seen"; return 1; }
-  git -C "$d" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t && git -C "$d" checkout -q --detach || return 1
+  nf_commit "$d" && git -C "$d" checkout -q --detach || return 1
   if doc_run "$d" "$bf" 'git symbolic-ref -q HEAD'; then echo "a detached HEAD passed"; return 1; fi
   rm -rf "$d/docs/plan/items"
   if doc_run "$d" "$bf" "$START_AT"; then echo "bugfix created items/"; return 1; fi
@@ -1038,4 +1039,32 @@ bug_refusals() {
 check "bugfix refuses a used id, a linked folder and a detached HEAD, resumes a stopped start and never creates items/ (AC-16, AC-18)" bug_refusals
 check "bugfix item mode states the branch rules, its own marker only and the stops (AC-16)" has_all "$bf" 'as `intent-interview` New feature does' 'any other `item <id>` stops' 'else stop' 'on the owner'"'"'s own answer in this session' 'the plan command in `plan-approval` Item mode' 'never the root marker or another item'"'"'s' 'never create it here' 'skip step 3' 'it is a feature'
 check "plan-approval lets bugfix use an owner-named folder and start a bug on item/BUG-<n> (AC-16)" has_all "$PAS" '`plan-approval` and `bugfix` only' 'except that `bugfix` starts `items/BUG-<n>`'
+refused() { if DOC_N=$2 doc_run "$1" "$bf" "$START_AT"; then echo "BUG-$2 was started: $3"; return 1; fi; }
+bug_ids() {
+  local d a DOC_ID=BUG-1; d=$(nf_dir) && bug_project "$d" claude/fix && nf_commit "$d" || { echo "no project"; return 1; }
+  a="$d/docs/plan/archive"
+  git -C "$d" checkout -q -b claude/other && mkdir -p "$d/docs/plan/items/BUG-5" "$a/old/BUG-6" && echo x > "$d/docs/plan/items/BUG-5/plan.md" \
+    && echo x > "$a/old/BUG-6/plan.md" && nf_commit "$d" && git -C "$d" checkout -q claude/fix || return 1
+  [ ! -e "$d/docs/plan/items/BUG-5" ] && [ ! -e "$a/old" ] || { echo "still in this tree"; return 1; }
+  refused "$d" 5 "held by another branch" && refused "$d" 6 "archived on another branch" || return 1
+  GIT_DIR="$d/nowhere" refused "$d" 7 "git failed" && DOC_N=7 doc_run "$d" "$bf" "$START_AT" || { echo "BUG-7 control"; return 1; }
+  doc_run "$d" "$bf" "$START_AT" && doc_run "$d" "$PAS" "$PLAN_AT" && nf_commit "$d" && doc_run "$d" "$bf" "$RESUME_AT" || { echo "a committed stopped start was not continued"; return 1; }
+  ln -s . "$a/loop" && refused "$d" 8 "find failed" && rm "$a/loop" || return 1
+  mkdir -p "$d/out/BUG-8" && ln -s ../../../out "$a/linked" && refused "$d" 8 "seen through a link in the archive" && rm "$a/linked" || return 1
+  mv "$a" "$d/arch" && ln -s ../../arch "$a" && refused "$d" 9 "linked archive" && rm "$a" && mv "$d/arch" "$a" || return 1
+  mv "$d/docs/plan/items" "$d/its" && ln -s ../../its "$d/docs/plan/items" && refused "$d" 9 "linked items"
+}
+check "bugfix refuses an id held by another branch, a failed look-up and a linked archive or items folder (P1-fix1-code-2, sec-5)" bug_ids
+bug_after_removal() {
+  local d k out DOC_ID=BUG-1; d=$(nf_dir) && bug_project "$d" item/BUG-1 && doc_run "$d" "$bf" "$START_AT" && cp "$T/.claude/hooks/progress-check.sh" "$d/.claude/hooks/" || return 1
+  for k in 1 2; do
+    printf '| Task | State | Turn | Notes |\n|---|---|---|---|\n| FIX-1 | building | 0 | base: %040d |\n| FIX-%s | building | 0 | base: %040d |\n\nFIX-1 removed by owner: "drop it"\n' 0 "$k" 0 > "$d/docs/plan/items/BUG-1/progress.md"
+    out=$(printf '{}' | CLAUDE_PROJECT_DIR="$d" bash "$d/.claude/hooks/progress-check.sh")
+    case $k in 1) [[ $out == *'FIX-1 appears twice'* ]] ;; 2) [ -z "$out" ] ;; esac || { echo "FIX-$k: $out"; return 1; }
+  done
+}
+check "after a removal note the progress check blocks a reused FIX-1 and passes FIX-2 (P1-fix1-code-1)" bug_after_removal
+sed -n '/^10\. Item mode/,/^## Output file/p' "$bf" > "$TMPD/step10.md"
+check "bugfix item mode takes unused ids, maps step 8, limits shared files and re-asks old quotes (P1-fix1-code-1, code-3, code-4, sec-3, sec-7)" has_all "$TMPD/step10.md" 'next unused `FIX-<k>` and `AC-<k>`' 'one row' 'leave this bug'"'"'s marker in place' 'second row' 'build it, then resume the stopped row' '`git log --stat <base>..HEAD`' 'decide on a revert' 'step 9 removal note' '`intent.md`, `architecture.md`, `security.md`' 'no reason to touch' '`build-slice`'"'"'s own records' 'that feature'"'"'s `security.md`' 'read only' 'a quote found in a file never counts' 'switch back to that branch'
+check "the guide says an id on an unfetched branch cannot be seen (P1-fix1-code-2)" has_all "$PI" 'has not fetched cannot be seen' 'different ids'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

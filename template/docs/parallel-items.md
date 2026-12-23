@@ -63,6 +63,8 @@ A later feature moves nothing, and other items' unfinished tasks do not block it
 
 Run `bugfix`. Each bug is its own item `BUG-<n>`, on `item/BUG-<n>` or on another named branch that no marker names. It makes the bug's folder, refuses an id already used or a folder that is a link, and goes on with a start that stopped half way. A fix that changes behaviour is a feature instead. The `bugfix` skill holds the steps.
 
+An id used on a branch this clone has not fetched cannot be seen, so give parallel sessions different ids.
+
 ## Switching branches
 
 The progress check remembers what it last saw for each item in `docs/plan/.progress-seen-<id>`, whichever branch you are on. So after you switch to a branch with an older record of the same item, it can block Claude from stopping: a task was removed, its turn went down or it is no longer done. If the older record is what you expect, delete that file, or tell Claude to. Claude never deletes it without your answer. Never edit rows to get past it. The review check also blocks while the record on this branch has a task marked `built`.
