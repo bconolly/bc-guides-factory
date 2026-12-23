@@ -354,10 +354,10 @@ Card answers. The chosen rows are planned in slice S15.
 | NM-1-sec-8 | NM-1 | the check_instrument refusal message does not name the template build-slice folder it now covers (capabilities/benchmark/replay.sh:456) | security-reviewer | open |
 | NM-1-sec-9 | NM-1 | no harness-changes row for replay.sh, plan-template.md or the template plan.md changes of NM-1 (docs/harness-changes.md) | security-reviewer | open |
 | S16-T1-code-1 | S16-T1 | the property runs use one fixed seed and never break notes or top-level setup keys (tests/capabilities_test.sh:115) | code-reviewer | open |
-| S16-T1-code-2 | S16-T1 | the existing scope check matches substrings, so a scope such as "loc" passes validate (capabilities/cap.sh) | code-reviewer | open |
+| S16-T1-code-2 | S16-T1 | the existing scope check matches substrings, so a scope such as "loc" passes validate (capabilities/cap.sh) | code-reviewer | fixed in S33-T1 |
 | S16-T1-sec-1 | S16-T1 | a question flag may be a reserved name such as --project, --yes or --wipe (capabilities/cap.sh) | security-reviewer | fixed in S16-T3 |
 | S16-T1-sec-2 | S16-T1 | a dir default or typed value may start with a dash and be read as an option (capabilities/_lib/ask.sh) | security-reviewer | fixed in S16-T2 |
-| S16-T1-sec-3 | S16-T1 | rejected manifest ids and field names are printed raw, so control characters can reach the terminal (capabilities/cap.sh) | security-reviewer | open |
+| S16-T1-sec-3 | S16-T1 | rejected manifest ids and field names are printed raw, so control characters can reach the terminal (capabilities/cap.sh) | security-reviewer | fixed in S33-T1 |
 | S16-T2-code-1 | S16-T2 | if a caller's signal trap returns, the hidden read may resume with echo on; not run (capabilities/_lib/ask.sh:55) | code-reviewer | fixed in S16-T3 |
 | S16-T2-code-2 | S16-T2 | the NM-1 replay.sh harness-changes row says a name column was added, but the Name header was removed (docs/harness-changes.md:151) | code-reviewer | open |
 | S16-T2-code-3 | S16-T2 | the property runs use one fixed seed, as S16-T1-code-1 (tests/ask_test.sh:58) | code-reviewer | open |
@@ -367,7 +367,7 @@ Card answers. The chosen rows are planned in slice S15.
 | S16-T2-sec-4 | S16-T2 | QUIT and TSTP are not handled, so echo may stay off (capabilities/_lib/ask.sh:55) | security-reviewer | open |
 | S16-T2-sec-5 | S16-T2 | inside a subshell the re-sent signal would go to the parent, so call ask_secret directly (capabilities/_lib/ask.sh:55) | security-reviewer | open |
 | S16-T2-sec-6 | S16-T2 | the secret stays in ASK_ANSWER and is exported if that name was already exported (capabilities/_lib/ask.sh) | security-reviewer | open |
-| S16-T2-sec-7 | S16-T2 | usd, yesno and dir rules exist in both cap.sh default_ok and ask_type_ok and can drift (capabilities/cap.sh:43) | security-reviewer | open |
+| S16-T2-sec-7 | S16-T2 | usd, yesno and dir rules exist in both cap.sh default_ok and ask_type_ok and can drift (capabilities/cap.sh:43) | security-reviewer | fixed in S33-T1 |
 | S16-T2-sec-8 | S16-T2 | usd accepts 0, so gateway caps must also use spend_positive (capabilities/_lib/ask.sh) | security-reviewer | open |
 | S16-T3-code-1 | S16-T3 | a current command that prints two JSON objects passes the check, so questions are skipped and the installer runs with no answers (capabilities/_lib/setup.sh:35) | code-reviewer | fixed in S16-T4 |
 | S16-T3-code-2 | S16-T3 | the property runs use one fixed seed, as S16-T1-code-1 (tests/cap_setup_test.sh:114) | code-reviewer | open |
@@ -423,3 +423,11 @@ Card answers. The chosen rows are planned in slice S15.
 | S30-T1-code-6 | S30-T1 | AC-72 says accepted without a name and date but the pattern records a role and date; change name to role at the next plan approval (docs/plan/plan.md:124, docs/plan/ux.md:248, docs/plan/architecture-shared-brain.md:49) | code-reviewer | open |
 | S30-T1-sec-5 | S30-T1 | the design's copy of the rules lacks the later additions; point it to the pattern's README instead (docs/plan/architecture-shared-brain.md:39) | security-reviewer | open |
 | S30-T2-sec-4 | S30-T2 | agents are not told to leave the copied rules page alone, so at access level 3 one could edit it; add a line under Suggesting (patterns/shared-brain/AGENT.md:30) | security-reviewer | open |
+| S33-T1-code-4 | S33-T1 | exit 2 is read as refused with nothing changed, but rag setup can exit 2 part way through uv sync, so the incomplete marker is cleared and doctor does not warn (capabilities/cap.sh:210, capabilities/README.md) | code-reviewer | open |
+| S33-T1-sec-5 | S33-T1 | cap.sh list prints manifest descriptions, and validate a rejected folder name, without cleaning control characters; both are factory content (capabilities/cap.sh:93) | security-reviewer | open |
+| S33-T1-sec-6 | S33-T1 | record_safe and check_record_path both guard .armature against links and could drift, and the root install.sh keeps its own sha256 tool choice (capabilities/active-security/install.sh, capabilities/cap.sh, install.sh:150) | security-reviewer | open |
+| S33-T1-sec-7 | S33-T1 | status and uninstall call cmp on a destination that may be a link or not a regular file, so doctor can hang; report or keep such a file first (capabilities/active-security/install.sh do_status and do_uninstall) | security-reviewer | open |
+| S33-T1-sec-8 | S33-T1 | doctor puts a marker name from the project into a suggested command without the valid_name check (capabilities/cap.sh:278) | security-reviewer | open |
+| S33-T1-sec-9 | S33-T1 | doctor prints project agent file names and tool names without cleaning control characters (capabilities/cap.sh:286) | security-reviewer | open |
+| S33-T1-sec-10 | S33-T1 | an installer whose child tool exits 2 part way clears the incomplete marker; same cause as S33-T1-code-4 (capabilities/cap.sh:210) | security-reviewer | open |
+| S33-T1-sec-11 | S33-T1 | the incomplete marker is removed before the record is written, so a failed record write loses the warning (capabilities/cap.sh do_install) | security-reviewer | open |
