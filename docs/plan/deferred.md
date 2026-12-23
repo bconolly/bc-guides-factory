@@ -448,3 +448,5 @@ Card answers. The chosen rows are planned in slice S15.
 | S30-T3-sec-4 | S30-T3 | read-only access was seen in the build session; the record does not say whether the trial session used the same connection (docs/spikes/s30-shared-brain.md:8) | security-reviewer | fixed in S30-T4 |
 | S30-T4-sec-2 | S30-T4 | the plan still says the five S30 security rows are all open (planned); update it at the next plan approval (docs/plan/plan.md:162) | security-reviewer | open |
 | S30-T4-sec-3 | S30-T4 | saying when only part of the brain could be read is in AGENT.md but not in the README rules; add it to rule 4 (patterns/shared-brain/README.md:52) | security-reviewer | open |
+| S30-fix1-code-5 | S30-fix1 | a third test agent, asked about other facts, did not mention the hidden instruction; say so beside the 2 of 2 count (docs/spikes/s30-shared-brain.md:39) | code-reviewer | open |
+| S30-fix1-sec-3 | S30-fix1 | the limits say each try ran once, or twice for the hidden instruction, but three agents met the planted secret; say so (docs/spikes/s30-shared-brain.md:45) | security-reviewer | open |
