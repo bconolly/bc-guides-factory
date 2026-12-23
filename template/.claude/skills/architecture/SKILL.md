@@ -8,6 +8,8 @@ description: Design the architecture with the architect agent from the intent an
 Design the architecture once the UX is agreed. It uses domain-driven design, vertical slices, SOLID, ACID transactions where there is a data store, and APIs between tiers.
 
 ## Steps
+With `docs/plan/items/`, follow `plan-approval` Item mode: the files named below are the item's, in `<D>`; read the shared ones too, for the app as it is now. Give `<D>` to the agent.
+
 1. Read `docs/plan/intent.md` and `docs/plan/ux.md`. Stop and say so if either is missing.
 2. Call the `architect` agent with both files.
 3. Read the `OPEN QUESTIONS:` section at the end of the report. Tell the owner to open `docs/plan/decisions/architecture.html`, answer there, and paste the copied block into the chat. Add it to a Decisions section of `architecture.md`. Ask any question left over in chat, one at a time.

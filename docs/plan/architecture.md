@@ -499,3 +499,10 @@ Exempt, listed in one place in the check:
 - The files in D-2, if accepted.
 
 The comment ratchet stops counting a valid header of up to 6 lines. Without that change every new header fails it. The description replaces an opening comment that says the same thing. Limits and security notes stay.
+
+## Deferred list (S33 follow-up and S35) architecture
+
+- **No new part.** Each fix goes in the file that already holds the rule. Where a rule has two copies, one is removed, or a test compares them when both must exist (an installed script cannot read the factory).
+- **Kept files.** `uninstall` saves a record of the files it kept instead of deleting the record.
+- **Refused or failed.** `cap.sh` keeps its warning on every non-zero exit, except a reserved code that only the installer itself gives.
+- **Locked `srt`.** `setup-ci.sh` installs from a lock file with hashes. It lists the packages used today.

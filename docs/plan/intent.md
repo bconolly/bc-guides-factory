@@ -195,3 +195,10 @@ Sixth intent: make every safeguard work or say plainly that it does not, keep on
 
 - Affected: anyone who installs or upgrades the harness, and anyone reading its files.
 - Out of scope: the other findings of the 23/12/2026 review.
+
+## Deferred list (S33 follow-up and S35)
+
+Seventh intent: clear the deferred list. The owner chose on 23/12/2026 to plan all small findings from S33 (S33-T3 and S33-T4) and to sort the older open ones into ten groups: new work goes in S35, five rows join S31-T2 and S34-T5, GitHub settings are the owner's, and the rest stay open.
+
+- Affected: anyone using the capabilities or the shipped checks, and maintainers of this repo.
+- Out of scope: the rows the owner left open.

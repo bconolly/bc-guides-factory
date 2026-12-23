@@ -14,6 +14,8 @@ Fifth intent: a shared brain for each customer that people and agents can trust,
 
 Sixth intent: make every safeguard work or say plainly that it does not, keep one installer instead of two, and start every file with a short YAML header (S31 to S34). From the review of 23/12/2026; the owner accepted D-1 to D-3 the same day. Details: `docs/plan/safeguards-proposal.md`.
 
+Seventh intent: clear the deferred list. The owner chose on 23/12/2026 to plan all small findings from S33 (S33-T3 and S33-T4) and to sort the older open ones into ten groups: new work goes in S35, five rows join S31-T2 and S34-T5, GitHub settings are the owner's, and the rest stay open.
+
 ## UX and acceptance criteria
 
 No screens. Terminal mockups and the criteria are in `docs/plan/ux.md`. No designer agent was run; the mockups are text written by the main session.
@@ -123,8 +125,8 @@ From `docs/plan/second-feature-proposal.md`. AC-14's last sentence also changed,
 Mockups are in the shared brain section of `docs/plan/ux.md`.
 
 - AC-71: The pattern defines each fact's fields in one place: id, fact, project (or all), status, trust, owner role, source, checked and check-again dates, and who accepted it.
-- AC-72: Asked to check the brain, an agent lists facts that are out of date, disputed, missing a field, or accepted without a name and date. An assumption needs no source.
-- AC-73: An agent answers from accepted facts only and gives the source and checked date. Problem facts carry a warning.
+- AC-72: Asked to check the brain, an agent lists facts that are out of date, disputed, missing a field, or accepted without a role and date. An assumption needs no source.
+- AC-73: An agent answers from accepted facts only. It gives a short answer, then one line with the fact's id, source and checked date. It adds a warning only when a fact has a problem.
 - AC-74: When nothing matches, the agent says it does not know and does not guess.
 - AC-75: Suggestions are marked as suggestions and are never used as answers.
 - AC-76: The agent instructions forbid accepting a fact, and the checklist helps the customer set access so the tool blocks it where it can.
@@ -150,6 +152,22 @@ S31 replaces the PowerShell installer behind AC-30 and AC-85. Both still hold fo
 - AC-109: Every tracked file that is not exempt starts with a valid header. A CI check names each file that does not. An unreadable file or malformed header fails.
 - AC-110: The comment ratchet ignores only a valid header of up to 6 lines. Any other new comment line still counts.
 
+### Deferred list (S33 follow-up and S35) acceptance criteria
+
+- AC-111: `doctor` warns after any capability install that did not finish, whatever exit code the installer or a tool it runs gives, and also when the version record could not be written.
+- AC-112: After an uninstall says it kept a file, no later install or uninstall replaces or removes that file without `--force`.
+- AC-113: `cap.sh` prints no control characters from a project's or a capability's files. It never suggests a command that holds an invalid name. `status` and `uninstall` finish when a link, folder or pipe stands where a file should be.
+- AC-114: A crash inside `cargo fuzz list` is reported as a tool error with exit 2, not as a crashed target.
+- AC-115: Auto-update rejects a React draft that has no test. The React check fails when no test ran. A rejected draft leaves no verified stamp, and the log says which test failed.
+- AC-116: The shipped hidden character check reports a hidden character after a stray byte and in a file with a working-tree encoding, prints file names with no raw control characters, and its guide covers leaving out files and submodules.
+- AC-117: Each rule that two shipped checks share has one copy, or a test fails when the copies differ.
+- AC-118: Setup stops before reading a secret when it cannot hide typing. A failed or interrupted read never reuses an earlier answer, and the secret is not passed on to other programs.
+- AC-119: A new rag install gets a random database password and pinned images, and its ports are reachable from the same computer only. A failed read never replaces an existing `.env`. CI installs `srt` from a lock file with hashes.
+- AC-120: Each gap listed for S35-T5 has a case that fails when the gap is put back.
+- AC-121: The tests listed for S35-T6 try new generated cases on each run and print the seed, and each fails on the break named in its row.
+- AC-122: An ET-8 run that aborts never counts as a pass. `split.sh` works without `sha256sum` or stops with a clear message. A failed state write stops `hillclimb-state.sh`.
+- AC-123: Each record or guide named for S35-T8 matches the code and the owner's decisions.
+
 ## Architecture
 
 Summary of `docs/plan/architecture.md`. One transition table per machine in `docs/machines/`. A Python engine over the standard-library `sqlite3`, behind `scripts/fsm/fsm.sh`, commits state and a hash-chained history row in one transaction. A committed JSONL export rebuilds the database. `progress.md` and a compact state are generated views, so the existing hooks keep working in S1. A linter checks the tables. S1 changes no `.claude/` hook (P1 does, applied by the owner by hand because the gate protects `.claude/`); hooks move onto the engine in S2. Existing precedent: `capabilities/benchmark/hillclimb-state.sh` and `tests/hillclimb_state_test.sh`. Note: `progress-check.sh` says it deliberately checks no legal transitions, because Stop fires only at turn end; the engine checks each transition at the moment it is made.
@@ -166,11 +184,13 @@ S30: `docs/plan/architecture-shared-brain.md`. Documents only: the fields and ru
 
 S31 to S34: section "Honest safeguards and headers (S31 to S34) architecture" of `docs/plan/architecture.md`. `install.ps1` only starts `install.sh` in WSL2. The general security checks move to their own workflow. Capability upgrades compare file hashes. One script checks headers.
 
+S33-T3, S33-T4 and S35: no new part. Fixes stay in the files that hold the rule today (section "Deferred list (S33 follow-up and S35) architecture" of `docs/plan/architecture.md`).
+
 ## Security
 
 Summary of `docs/plan/security.md`. No sign-in. Roles: owner, developer agent, code and security reviewers, judge; the role is declared per call and the owner's typed yes stays the real guard. Six rows for the engine: five open (planned) and one accepted by you (engine availability, with a `rebuild` recovery). The rows turn mitigated when T2, T3, T4 and T5 tests pass. No new dependency. Four P1 rows (branch name path escape, marker reuse, unparsable branch, shared files) are open (planned) and settled with you on 20/12/2026; they turn mitigated when the P1-T1 and P1-T2 tests pass.
 
-S16 to S20: 14 rows in the last section of `docs/plan/security.md`. One accepted by the owner, and 13 open (planned), three of them with a residual risk the owner accepted. All on 22/12/2026.
+S16 to S20: 14 rows in section "Capability setup menu and gateway (S16 to S20) security" of `docs/plan/security.md`. One accepted by the owner, and 13 open (planned), three of them with a residual risk the owner accepted. All on 22/12/2026.
 
 S21: no new trust boundary, secret, permission or dependency (section "Faster CI (S21)" of `docs/plan/security.md`).
 
@@ -178,9 +198,11 @@ S22: no new trust boundary, secret, permission or dependency (section "Checks th
 
 P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security" of `docs/plan/security.md`, all open (planned).
 
-S30: five rows in the shared brain section of `docs/plan/security.md`, all open (planned). The owner accepted the four residual risks on 23/12/2026, for Armature's own brain only.
+S30: five rows in the shared brain section of `docs/plan/security.md`, two mitigated and three accepted by the owner on 23/12/2026, for Armature's own brain only.
 
 S31 to S34: four rows in section "Honest safeguards and headers (S31 to S34)" of `docs/plan/security.md`, all open (planned). No new secret, permission or dependency.
+
+S33-T3, S33-T4 and S35: four rows in section "Deferred list (S33 follow-up and S35)" of `docs/plan/security.md`, all open (planned). One lock file for `srt`, no new package.
 
 ## Cost
 
@@ -199,6 +221,8 @@ S31 to S34: four rows in section "Honest safeguards and headers (S31 to S34)" of
 
 - S31 to S34: no new service or licence. Agent tokens: unknown.
 
+- S33-T3, S33-T4 and S35: no paid service. Agent tokens and CI minutes: unknown.
+
 ## CI and deployment
 
 CI: `.github/workflows/test.yml` runs `bash tests/run-all.sh`, so adding `fsm` to the list in `tests/run-all.sh` puts the new test in CI. The new test and edits to `tests/run-all.sh` may need a reasoned row in `docs/harness-changes.md`, and an entry in `tests/fixtures/gate-tests.txt` if it counts as a gate test; to confirm in T5. Deployment: not deployed.
@@ -214,6 +238,8 @@ P1 (rest) and P2: the new tests join `tests/run-all.sh`. No `.github/` change. N
 S30: no new tests and no `.github/` change. The existing comment and hidden-character checks cover the new files. Not deployed.
 
 S31 to S34: S31-T2 edits both installer workflows, S32-T2 adds `security.yml` to the template, and S34-T4 adds the header check to CI. Not deployed.
+
+S35: S35-T5 pins the `uv` version in `test.yml`, with the matching change in `tests/ci_test.sh`. S35-T1 and S35-T2 change scripts installed into other projects. Not deployed.
 
 ## Slices and tasks
 
@@ -260,7 +286,7 @@ Slices: S10 Shared PR check in CI, S11 Irreversible-command denies, S12 Review g
 | S10-T1 | Native-feature spike | S10 Shared PR check in CI | AC-28 | `docs/spikes/s10-native-features.md`: each fact gets a doc URL and a quote, or "unknown". Covers `CLAUDE_CODE_REMOTE`; Stop hook exit 2, stderr, `systemMessage` and `stop_hook_active`; how deny rules merge between `--settings` and project settings; Bash deny prefix matching and compound commands; whether Claude Code's GitHub review reads `REVIEW.md`; whether agent and skill descriptions load natively; GitHub `pull_request_target` behaviour; branch-protection availability by plan; admin bypass. An unknown that blocks a later task goes to the owner before that task | 80 | n/a: research note, no logic |
 | S10-T2 | Check patterns home | S10 Shared PR check in CI | AC-22, AC-29 | Add `template/.github/scripts/check-patterns.sh` with `TEST_PATH_RE`, `PROTECTED` and the skip, marker and assert patterns, moved without change. Add `.github/scripts/`, `.github/CODEOWNERS` and `REVIEW.md` to `PROTECTED`, which is stricter (AC-29). `git-safe.sh` and the autonomous `check.sh` source the file. Update the arm B `_lib` copy list in `capabilities/benchmark` if it copies git-safe.sh | 120 | `PROTECTED` matches every listed path at the root and nested. It never matches `docs/**/*.md` other than `docs/plan/APPROVED` and `plan.md`. `TEST_PATH_RE` gives the same result as before for 500 generated paths |
 | S10-T3 | PR check script | S10 Shared PR check in CI | AC-22, AC-29 | `template/.github/scripts/check.sh`: the three check functions move out of `capabilities/autonomous/check.sh`, which sources them and keeps its own three. The CLI follows the contract above. New `tests/pr_check_test.sh` with fixture repos covers: deleted test, shortened test, added skip marker, changed protected file and changed `check.sh` all fail; a docs-only change passes; usage errors exit 2. `tests/autonomous_check_test.sh` is unchanged and still passes | 300 | Never panics: any argument list exits 0, 1 or 2. Generated docs-only diffs always pass. Any generated diff that touches a protected path always fails. Output lines are plain characters only |
-| S10-T4 | CI job and upgrade reach | S10 Shared PR check in CI | AC-22, AC-30 | `template/.github/workflows/check.yml` with job `check`, trigger `pull_request_target` (D-2), `permissions: contents: read`, pinned checkout SHA, `persist-credentials: false` and `fetch-depth: 0`. The checkout step takes the base commit only, with no `ref:` naming the PR. The PR head commit arrives as git objects through `git fetch --no-tags origin <head sha>` (an anonymous fetch is enough in a public repo; a private repo needs a read token in the fetch step only). It is never checked out into a working tree. The base copy of `check.sh` reads it with `--head <head sha>`. Nothing from the PR is checked out, sourced, installed or run. Add `.github/workflows/check.yml` to the replace set in `install.sh` and `install.ps1`. `ci_test.sh` checks the trigger, permissions, pin, credentials and job id. It also checks that no checkout step has a `ref:`, that no `run:` line names a path outside the base checkout, and that `secrets.` appears nowhere. A paired install check (bash and pwsh) covers "upgrade replaces an unedited check.yml and keeps an edited one" | 250 | The replace-set decision for any path is the same in both installers (parity property over the template file list) |
+| S10-T4 | CI job and upgrade reach | S10 Shared PR check in CI | AC-22, AC-30 | `template/.github/workflows/check.yml` with job `check`, trigger `pull_request_target` (D-2), `permissions: contents: read`, pinned checkout SHA, `persist-credentials: false` and `fetch-depth: 0`. The checkout step takes the default branch only, with no `ref:` naming the PR. The PR head commit arrives as git objects through `git fetch --no-tags origin <head sha>` (an anonymous fetch is enough in a public repo; a private repo needs a read token in the fetch step only). It is never checked out into a working tree. The default branch's copy of `check.sh` reads it with `--head <head sha>`. Nothing from the PR is checked out, sourced, installed or run. Add `.github/workflows/check.yml` to the replace set in `install.sh` and `install.ps1`. `ci_test.sh` checks the trigger, permissions, pin, credentials and job id. It also checks that no checkout step has a `ref:`, that no `run:` line names a path outside that checkout, and that `secrets.` appears nowhere. A paired install check (bash and pwsh) covers "upgrade replaces an unedited check.yml and keeps an edited one" | 250 | The replace-set decision for any path is the same in both installers (parity property over the template file list) |
 | S10-T5 | Guard, gate list and merge-gate docs | S10 Shared PR check in CI | AC-22, AC-29 | Add `check-patterns.sh`, `check.sh` and `check.yml` to `HARNESS_PATHS`/`PER_TASK`. Add the `pr_check_test.sh` AC-22 checks to `gate-tests.txt`. Add rows to `docs/harness-changes.md`. Add a "Merge gate" section to `template/docs/security-checks.md`: name the required job `check`, give the GitHub UI steps for the branch rule, explain owner bypass for protected changes (D-3), and note that the first pull request that adds `check.yml` does not run it. A `ci_test` check keeps the docs job name equal to the job id | 150 | n/a: config and docs. The equality check is an example test |
 | S11-T1 | Deny list and drift test | S11 Irreversible-command denies | AC-24, AC-29 | Add `Bash(...)` denies to `template/.claude/settings.json`. Throwing away work: `git reset --hard`, `git checkout --`, `git restore`, `git clean -f`, `git stash drop`, `git stash clear`, `git branch -D`. Merging: `git merge`, `gh pr merge`. History rewrite: `git push --force`, `-f`, `--force-with-lease`, `--mirror`, `--delete` (plain push stays allowed per D-6). Publishing: `npm publish`, `cargo publish`, `gh release create`. Deploying: `wrangler deploy`, `wrangler publish`. Deleting data: `wrangler d1 delete`, `wrangler kv namespace delete`, `wrangler r2 bucket delete`, `gh repo delete`. The exact spellings are checked against the S10-T1 notes. Add each missing entry to `settings.unattended.json`. New check: every template `Bash(` deny is in the unattended deny list, and harness_guard still sees no shrink. `template/docs/bash-sandbox.md` says the rules are prefix matches and the sandbox is the real fence. Add rows and a gate line | 150 | Unattended deny is a superset of template `Bash(` deny, checked on the real files and on generated lists. The deny lists only grow from the Baseline |
 | S12-T1 | Review guide | S12 Review guide and code owners | AC-25, AC-28 | `template/REVIEW.md`, 25 lines or fewer. It says what failure means here, asks for a file and line as evidence, skips what CI already checks (names the jobs), and caps nits at five. `code-reviewer.md` gets one line telling it to apply `REVIEW.md` and drops any line that repeats it. `template_test` checks the four elements and the length. Add rows | 80 | n/a: prose. Example checks only |
@@ -362,17 +388,18 @@ Order T1 to T8. A task that changes a gate test file adds its reasoned rows to `
 
 ### Shared brain (S30) tasks
 
-Order T1, T2, T3. T3 needs the owner to choose the tool first.
+Order T1, T2, T3, T4. T3 needs the owner to choose the tool first.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
 | S30-T1 | Pattern and agent instructions | S30 Shared brain pattern | AC-71, AC-72, AC-73, AC-74, AC-75, AC-76, AC-77, AC-78, AC-79, AC-81 | `patterns/shared-brain/{README.md,AGENT.md}`, a link in `README.md` | 220 | n/a: documents, no logic |
 | S30-T2 | Starter templates | S30 Shared brain pattern | AC-71, AC-96 | `patterns/shared-brain/templates/`, six pages | 260 | n/a: documents, no logic |
 | S30-T3 | Try it on Armature's own brain **[owner]** | S30 Shared brain pattern | AC-72, AC-76, AC-80, AC-81 | `docs/spikes/s30-shared-brain.md`. The owner picks the tool, fills in the templates and accepts the facts. A fresh cloud session answers 10 questions with answers in the brain and 3 without. Records scores and problems only, no facts, questions or account names | 60 | n/a: documents, no logic |
+| S30-T4 | Shorter answers and open review notes | S30 Shared brain pattern | AC-72, AC-73, AC-76 | `patterns/shared-brain/{README.md,AGENT.md}`, `docs/plan/{architecture-shared-brain,security}.md`, `docs/spikes/s30-shared-brain.md`. Short answer layout, a rule that agents leave the copied rules page alone, the six open S30 rows of `docs/plan/deferred.md`, and new status wording for the five shared brain security rows | 50 | n/a: documents, no logic |
 
 ### Honest safeguards and headers (S31 to S34) tasks
 
-Order: S31, S32, S33, S34. S31-T1 needs the owner's Windows computer, and S32-T1 and S32-T2 wait for S31, so S33 and S32-T3 may be built first. S34 comes last, after #169 and #190 are merged or closed, so headers do not collide with other edits. Each task that changes a gate test adds its row to `docs/harness-changes.md`.
+Order: S33 first, then S31, S32, S35 and S34. S31-T1 needs the owner's Windows computer, and S32-T1 and S32-T2 wait for S31, so S33, S32-T3 and S35 may be built before them. S34 comes last, after #169 and #190 are merged or closed, so headers do not collide with other edits. Each task that changes a gate test adds its row to `docs/harness-changes.md`.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
@@ -383,11 +410,28 @@ Order: S31, S32, S33, S34. S31-T1 needs the owner's Windows computer, and S32-T1
 | S32-T3 | Home folder secrets | S32 Honest installer | AC-105 | `template/.claude/settings.json`, `tests/template_test.sh`, `README.md` | 60 | n/a: static list |
 | S33-T1 | Upgrades that really upgrade | S33 Capabilities fail closed | AC-106 | `capabilities/active-security/install.sh`, `capabilities/cap.sh`, `tests/active_security_test.sh`, `tests/capabilities_test.sh` | 220 | for generated edits, an edited file is never replaced without `--force`, and an unedited one always is |
 | S33-T2 | Fuzz and React failures count | S33 Capabilities fail closed | AC-107, AC-108 | active-security `run.sh`, `capabilities/rag/verify/react/verify.sh`, their tests | 100 | n/a: exit codes, example tests |
+| S33-T3 | Warnings that always show | S33 Capabilities fail closed | AC-111, AC-112, AC-113, AC-114 | `capabilities/cap.sh`, active-security `install.sh` and `findings.py`, `capabilities/README.md`, their tests. Closes S33-T1-code-4, S33-T1-sec-5, S33-T1-sec-6, S33-T1-sec-7, S33-T1-sec-8, S33-T1-sec-9, S33-T1-sec-10, S33-T1-sec-11, S33-T2-code-1, S33-fix1-code-4, S33-fix1-sec-2 | 220 | for generated orders of install, stop, restore and uninstall, a file reported as kept is never replaced or removed without `--force` |
+| S33-T4 | React drafts need a test | S33 Capabilities fail closed | AC-115 | `capabilities/rag/scripts/auto-update.sh`, `capabilities/rag/verify/react/verify.sh`, `tests/rag_install_test.sh`. Closes S33-T2-sec-1, S33-T2-sec-2, S33-T2-sec-3, S33-T2-sec-4 | 90 | n/a: exit codes, example tests |
 | S34-T1 | Header check and ratchet | S34 Header on every file | AC-109, AC-110 | `scripts/check-headers.py`, `scripts/comment-ratchet.sh`, `tests/headers_test.sh`, `tests/comment_ratchet_test.sh`, `tests/run-all.sh`. Reports only, until S34-T4 | 280 | generated headers round-trip; a comment outside a valid header is always counted |
 | S34-T2 | Headers: template | S34 Header on every file | AC-109 | `template/` | 41 files | n/a: checked by S34-T1 |
 | S34-T3 | Headers: capabilities, plugins, scripts, tests | S34 Header on every file | AC-109 | those folders, `assets/` and the root files | 187 files | as above |
 | S34-T4 | Headers: docs, then enforce | S34 Header on every file | AC-109 | `docs/`, `patterns/`, `.github/`, and the check turned on in CI (`test.yml`, with the matching change in `tests/ci_test.sh` that D-S22-6 needs) | 66 files | as above |
 | S34-T5 | Upgrade this repo **[owner]** | S34 Header on every file | AC-109 | root `.claude/` through `install.sh --upgrade` | n/a | n/a |
+
+### Clear the deferred list (S35) tasks
+
+Order T1 to T8. Changes to agents and skills go in `template/`, and reach this repo through S34-T5. A task that changes a gate test file adds its reasoned rows to `docs/harness-changes.md`.
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| S35-T1 | Hidden character check **[owner]** | S35 Clear the deferred list | AC-116 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh`. Closes S22-T7-code-3, S22-T7-code-4, S22-T7-sec-2, S22-T7-sec-3, S22-T7-sec-4 | 150 | for generated text, a hidden character is reported whatever byte comes before it |
+| S35-T2 | One copy of each check rule **[owner]** | S35 Clear the deferred list | AC-117 | `template/.github/scripts/{check.sh,check-commit-size.sh}`, `.github/scripts/check-commit-size.sh`, `capabilities/_lib/git-safe.sh`, `capabilities/autonomous/`, `template/.claude/{agents/code-reviewer.md,hooks/cloud-check.sh}`, `install.sh`, their tests. Closes S10-T3-sec-3, S10-T3-sec-4, S10-T3-sec-5, S10-T3-sec-7, S8.3-T3-code-2, S8.3-T3-sec-4, S8.1-T5-sec-2, S12-T1-sec-4, S15-T7-sec-6, S15-T3-sec-5 | 250 | for generated file names, both readers of the plain-name rule agree |
+| S35-T3 | Secrets and answers in setup | S35 Clear the deferred list | AC-118 | `capabilities/_lib/{ask,setup}.sh`, `capabilities/README.md`, `tests/ask_test.sh`, `tests/cap_setup_test.sh`. Closes S16-T2-sec-2, S16-T2-sec-3, S16-T2-sec-4, S16-T2-sec-5, S16-T2-sec-6, S16-T2-sec-8, S16-T3-sec-1, S16-T3-sec-2, S16-T3-sec-3, S16-T4-sec-1, S16-T4-sec-2 | 200 | for generated read failures, the answer is empty and never an earlier one |
+| S35-T4 | Safer rag install and locked srt **[owner approves the lock file]** | S35 Clear the deferred list | AC-119 | `capabilities/rag/{install.sh,docker-compose.yml,README.md}`, active-security `setup-ci.sh` and a lock file, `docs/plan/{security,dependencies}.md`, `tests/rag_install_test.sh`. Closes S16-T5-sec-4, S16-T5-sec-5, S16-T5-sec-6, FIX-8-sec-1, FIX-8-sec-2, FIX-8-sec-3, FIX-8-sec-4, FIX-8-sec-5, S1-fix8-sec-1 | 250 | for generated `.env` text, a rewrite keeps every other line |
+| S35-T5 | Gaps in the CI guards | S35 Clear the deferred list | AC-120 | `tests/{ci,check_patterns,harness_guard}_test.sh`, `tests/fixtures/gate-tests.txt`, `.github/workflows/test.yml` (uv version), `docs/harness-changes.md`. Closes S22-T1-sec-5, S22-T3-sec-1, S22-T3-sec-3, S22-T4-sec-4, S22-T4-sec-5, S22-T4-sec-6, S22-T5-code-1, S22-T5-code-2, S22-T5-code-3, S22-T5-sec-1, S22-T5-sec-2, S22-T6-sec-2, S22-T6-sec-4 | 250 | the existing decoy sweeps, with NUL and token cases added |
+| S35-T6 | Tests that can miss a break | S35 Clear the deferred list | AC-121 | `tests/{capabilities,ask,cap_setup,cloud_check,root_upgrade,pr_check,replay}_test.sh`. Closes S16-T1-code-1, S16-T2-code-3, S16-T3-code-2, S16-T4-code-3, S13-T3-code-1, S13-T3-sec-1, S13-T3-sec-2, S13-T3-sec-3, S14-T5-sec-5, S14-T5-sec-7, S14-T5-sec-8, S14-T5-sec-9, S15-T5-sec-2, S15-T7-sec-4, S10-fix2-code-1 | 250 | the generated cases themselves |
+| S35-T7 | Benchmark results you can trust | S35 Clear the deferred list | AC-122 | `capabilities/benchmark/{split.sh,hillclimb-state.sh,replay/ET-8/task.env}`, their tests. ET-8 needs a new qualifying run on a machine with `srt`. Closes S9-T2-code-2, S9-T3-sec-5, S9-T7-code-1 | 80 | n/a: exit codes, example tests |
+| S35-T8 | Records and guides | S35 Clear the deferred list | AC-123 | `capabilities/benchmark/RUN-GUIDE.md`, `docs/harness-changes.md`, `docs/plan/security.md`, `template/docs/parallel-items.md`, `docs/spikes/s30-shared-brain.md`, `patterns/shared-brain/README.md`, `template/.claude/` skills and agents, `install.sh`. Closes S21-T2-code-4, S21-merge1-code-2, S21-merge1-sec-3, S15-fix1-code-4, NM-1-sec-9, S16-T2-code-2, P1-T3-code-13, P1-T3-code-14, S15-T4-sec-1, S30-T4-sec-2, S30-T4-sec-3, S30-fix1-code-5, S30-fix1-sec-3 | 150 | n/a: documents, no logic |
 
 ## Deferred acceptance criteria
 
@@ -414,4 +458,4 @@ Order: S31, S32, S33, S34. S31-T1 needs the owner's Windows computer, and S32-T1
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by message "Approved", 23/12/2026 (joins S31 to S34 with S22 as merged, and adds `tests/ci_test.sh` to S34-T4). Earlier: by message "yes, I approve the plan", 23/12/2026 (adds S31 to S34, AC-101 to AC-110). Earlier: by card "Approve S30 and S22 joined (Recommended)", 23/12/2026 (S30 with the wider S22-T4). Earlier: by card "Approve P1 and S22 joined (Recommended)", 23/12/2026 (P1 with the wider S22-T4). Earlier: by card "Check the whole file (Recommended)", 23/12/2026 (AC-89 and S22-T4 cover the whole of test.yml). Earlier: by message "Fix 188", 23/12/2026 (joins S30 with the plan on main). Earlier: by message "Approved", 23/12/2026 (adds S30, AC-71 to AC-81 and AC-96). Earlier: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by message "Yes", 23/12/2026 (adds S33-T3, S33-T4, S35 and AC-111 to AC-123, joined with S30-T4). Earlier: by message "Approved", 23/12/2026 (joins S31 to S34 with S22 as merged, and adds `tests/ci_test.sh` to S34-T4). Earlier: by message "yes, I approve the plan", 23/12/2026 (adds S31 to S34, AC-101 to AC-110). Earlier: by message "Yes", 23/12/2026 (adds S30-T4, and clearer wording of AC-72 and AC-73). Earlier: by card "Approve S30 and S22 joined (Recommended)", 23/12/2026 (S30 with the wider S22-T4). Earlier: by card "Approve P1 and S22 joined (Recommended)", 23/12/2026 (P1 with the wider S22-T4). Earlier: by card "Check the whole file (Recommended)", 23/12/2026 (AC-89 and S22-T4 cover the whole of test.yml). Earlier: by message "Fix 188", 23/12/2026 (joins S30 with the plan on main). Earlier: by message "Approved", 23/12/2026 (adds S30, AC-71 to AC-81 and AC-96). Earlier: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
