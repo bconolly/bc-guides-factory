@@ -63,7 +63,7 @@ Ask an agent to "check the brain". It only reports, and fixes nothing. It lists 
 - missing a field (an assumption needs no source, and a suggestion has no "Accepted by"); or
 - accepted without a role and date in "Accepted by".
 
-It also names facts that look like they hold a secret or personal data. A person can use the tool's own filters for much the same list.
+It also names facts that look like they hold a secret or personal data, and any left-over `example-` entries. A person can use the tool's own filters for much the same list.
 
 Limits:
 
@@ -102,7 +102,7 @@ Do not rely on the level you think you set. With a made-up fact, confirm what th
 1. Work through the checklist and pick the tool and access level.
 2. Make one space for this customer, with a facts page that has the fields above. At level 2, add the suggestions page.
 3. Name the accepters.
-4. Copy `templates/start-here.md` and `templates/glossary.md` into the space. Replace the made-up examples. Add the other pages when you need them.
+4. Put a copy of this page's fields, states and rules in the space. Then copy `templates/start-here.md` and `templates/glossary.md` into it. Write your own facts with new ids, and delete every entry whose id starts with `example-`. Add the other pages when you need them.
 5. Paste the block from [`AGENT.md`](AGENT.md) into each project and fill in its placeholders. If the repo is public, do not commit a private location to it.
 6. In a fresh session, ask a few questions the brain can answer and one it cannot. Do the same from a cloud session if you use them. A session that cannot reach the tool should say so.
 

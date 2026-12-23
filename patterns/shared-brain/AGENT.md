@@ -34,7 +34,7 @@ Suggesting
 
 Checking, when asked to check the brain
 - List by id every fact that is not retired and is past its check-again date, disputed, missing a field, or accepted without a role and date. An assumption needs no source, and a suggestion needs no "accepted by".
-- Name any fact that looks like it holds a secret or personal data.
+- Name any fact that looks like it holds a secret or personal data, and any left-over `example-` entry.
 - Say how many facts you read, and whether that was all of them.
 - Report only. Do not fix anything.
 ```

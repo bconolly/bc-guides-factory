@@ -4,7 +4,7 @@
 
 > **The examples are made up.** They describe Example Lantern Co, which does not exist. Delete every entry whose id starts with `example-` before use, and never answer from one.
 
-One block per fact. In a tool with columns, each label is a column. Meanings and rules are in the [shared brain README](../README.md).
+One block per fact. The heading is its id. In a tool with columns, the id and each label are columns. Meanings and rules are in the copy of the fields, states and rules kept in your space (in this repo, the [shared brain README](../README.md)).
 
 ## Main sources
 
