@@ -41,7 +41,7 @@ Plan first, then build and check.
 2. **UX, then architecture.** Mockups become goals and acceptance criteria. The architecture follows DDD, vertical slices and SOLID, with ACID transactions wherever there is a data store.
 3. **Security, cost and CI.** You answer the authentication, authorisation and roles questions up front, and fill in `docs/plan/security.md` for each trust boundary.
 4. **Approval.** Nothing is built until you approve the plan.
-5. **Build.** Red/green TDD, commits of 400 lines or fewer and methods under 100 lines. Logic gets property tests (`proptest`, `fast-check`). The linter runs on every edit, task tests on every task and all tests when a slice is done. Results from mutation testing and coverage are signals, never gates (`mutation-and-coverage.md`).
+5. **Build.** Red/green TDD, commits of 400 lines or fewer and methods under 100 lines. Logic gets property tests (`proptest`, `fast-check`). The developer is told to run the linter on every edit, task tests on every task and all tests when a slice is done. Results from mutation testing and coverage are signals, never gates (`mutation-and-coverage.md`).
 6. **Review.** The reviewers run on a different model from the developer.
 7. **Stop at three.** Developer and reviewers get at most three turns, then you are asked. A loop that retries until it finishes isn't bad, but you learn less from it.
 
@@ -59,11 +59,11 @@ Any failed check goes back to the developer.
 
 In a git repo, the installer offers to commit the new files it wrote. `--commit` (`-Commit`) skips the question and `--no-commit` (`-NoCommit`) skips the step. It never uses `--no-verify`. See [docs/installer.md](docs/installer.md) for how it treats existing files, and for manual copy steps.
 
-**You need:** `jq`. On Windows, Git for Windows. On Linux and WSL2, bubblewrap and socat for the [Bash sandbox](template/docs/bash-sandbox.md).
+**You need:** `jq`. On Linux and WSL2, bubblewrap and socat for the [Bash sandbox](template/docs/bash-sandbox.md). On Windows, run Claude Code inside WSL2, as it refuses to start in the project on native Windows.
 
 ### Upgrade a project
 
-Commit or stash your changes, then run the installer with `--upgrade` (`-Upgrade` on Windows) in your own terminal, not inside Claude Code. Open a new Claude Code session afterwards so it reads the new files.
+Commit or stash your changes, then run the installer with `--upgrade` (`-Upgrade` on Windows) in your own terminal, not inside Claude Code. Files it replaces are backed up to `.harness-backup/` first. Open a new Claude Code session afterwards so it reads the new files.
 
 For a non-Rust stack, the upgrade lists any unchanged Rust-only files and asks once whether to remove them. Windows always keeps them. Details are in [docs/installer.md](docs/installer.md).
 
@@ -76,7 +76,7 @@ For a non-Rust stack, the upgrade lists any unchanged Rust-only files and asks o
 | Agent | Model | Job |
 |---|---|---|
 | `developer` | Sonnet | Builds one task, test first. Writes all the code. |
-| `code-reviewer` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. At most 8 findings per turn. |
+| `code-reviewer` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. |
 | `security-reviewer` | Opus | Reviews every change with the security-audit skill in guidance mode, the STRIDE table and new dependencies. Read-only. Both reviewers also name `mcp__plugin_armature-rag_snippets__search_snippets` and `mcp__plugin_armature-rag_snippets__get_snippet`, used only if you installed the optional snippet library (`capabilities/rag/`). Not yet verified in a real session. |
 | `judge` | Opus | Optional. Scores a finished slice against the acceptance criteria and gives a row for `docs/evals.md`. Read-only. |
 | `reader` | Haiku | Reads one long document and answers numbered questions with verbatim quotes and locations, or `NOT FOUND`. Read-only. For specs, PDFs and long plan files, never for review. Haiku may miss detail, so the developer reads the original for anything it changes. |
@@ -109,14 +109,14 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 
 ## Safety
 
-A hook holds the plan gate, so approval is more than a request.
+A hook holds the plan gate, so approval is more than a request. If your project already had a `.claude/settings.json`, the installer keeps yours and you need to [add the gate by hand](docs/plan-gate.md).
 
 - **Before approval**, edits are allowed only under `docs/plan/`.
 - **After approval**, edits are allowed except to `.claude/`, the root `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `docs/plan/learnings.md` and the approval marker. You change `.claude/`, `CLAUDE.md` and `.mcp.json` by hand.
 - **If the plan changes**, only `docs/plan/` can be edited until you approve again.
 - **Secrets.** The settings deny reading secret files by name.
-- **Bash** runs in Claude Code's sandbox, which limits writes to the project folder and network access to an allowlist.
-- **CI** (the Rust `ci.yml`) checks for hidden Unicode, leaked secrets, new or very recent dependencies and more. See [docs/security-checks.md](docs/security-checks.md).
+- **Bash** runs in Claude Code's sandbox, which limits writes to the project folder and a temp folder, and network access to an allowlist. See its [limits](template/docs/bash-sandbox.md).
+- **CI** (the Rust `ci.yml`) checks for hidden Unicode, leaked secrets, new dependencies that don't exist or are very recent and more. See [docs/security-checks.md](docs/security-checks.md).
 
 The gate is not a sandbox. A Bash command can write past it, so don't work around it. The full limits are in [docs/plan-gate.md](docs/plan-gate.md).
 
@@ -152,7 +152,7 @@ capabilities/rag/install.sh status --project path/to/project
 capabilities/rag/install.sh uninstall --project path/to/project [--wipe]
 ```
 
-`--wipe` also deletes the database, the model and the settings file. On macOS, run Ollama natively (`brew services start ollama`).
+`--wipe` also deletes the database, the model and `capabilities/rag/.env`. On macOS, run Ollama natively (`brew services start ollama`).
 
 ## After the pull request: `/steward` (optional)
 
