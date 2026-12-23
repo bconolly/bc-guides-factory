@@ -254,7 +254,7 @@ Authentication: none. Authorisation: as for the installers above. Roles: the own
 |---|---|---|---|---|
 | PowerShell to WSL2 | Tampering: a path run as a command | Arguments passed as a list, never joined into a command string | S31-T2 property test | open (planned) |
 | Owner's settings to the installer | Elevation of privilege: work starts with no gate | Loud final warning; the file is never changed silently | S32-T1 | open (planned) |
-| Capability upgrade | Tampering: old scanner scripts recorded as new | Hash per file; no version recorded when a file is kept | S33-T1 | open (planned) |
+| Capability upgrade | Tampering: old scanner scripts recorded as new | Hash per file; no version recorded when a file is kept | S33-T1: `tests/active_security_test.sh`, `tests/capabilities_test.sh` | mitigated |
 | Header block | Tampering: hiding comments from the ratchet | 6-line limit and the two required fields | S34-T1 property test | open (planned) |
 
 Residual: `Read` denies cover Claude's file tools and the Bash file commands it recognises, not every program.
