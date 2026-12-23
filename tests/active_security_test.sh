@@ -299,7 +299,8 @@ UF="$W/upfactory"; mkdir -p "$UF/scripts"; cp -r "$ROOT/capabilities" "$UF/capab
 UC="$UF/capabilities/active-security"; UCAP="$UF/capabilities/cap.sh"; UI="$UC/install.sh"
 RUNREL=.github/active-security/run.sh; SCOPEREL=docs/plan/scope.toml; REC=.armature/active-security.sha256
 mapfile -t OWNED < <(cd "$UC/project" && find . -type f | sed 's#^\./##' | LC_ALL=C sort)
-upsrc() { if [ -f "$UC/project/$1" ]; then echo "$UC/project/$1"; else echo "$UF/capabilities/_lib/${1##*/}"; fi; }
+capsrc() { if [ -f "$1/capabilities/active-security/project/$2" ]; then echo "$1/capabilities/active-security/project/$2"; else echo "$1/capabilities/_lib/${2##*/}"; fi; }
+upsrc() { capsrc "$UF" "$1"; }
 OWNED+=(.github/active-security/sandbox.sh)
 OLD="$W/upold"; mkdir -p "$OLD"; bash "$UI" install --project "$OLD" >/dev/null
 for f in "${OWNED[@]}" "seed:$SCOPEREL"; do
@@ -393,6 +394,40 @@ upproject "$U"; printf 'authorised_by = "Me"\n' > "$U/$SCOPEREL"
 printf '%s  %s\n' "$(sha256sum < "$U/$SCOPEREL" | cut -d' ' -f1)" "$SCOPEREL" >> "$U/$REC"
 check "uninstall never removes a seed file because the record lists it" bash -c "bash '$UI' uninstall --project '$U' >/dev/null && grep -qF Me '$U/$SCOPEREL'"
 
+released_install() {
+  local old="$W/release-$1"
+  [ -d "$old" ] || { mkdir -p "$old" && git -C "$ROOT" archive "$1" capabilities scripts | tar -x -C "$old"; }
+  rm -rf "$2"; mkdir -p "$2"; git -C "$2" init -q
+  bash "$old/capabilities/cap.sh" install active-security --project "$2" >/dev/null 2>&1
+}
+all_current() { local f; for f in "${OWNED[@]}"; do cmp -s "$(capsrc "$ROOT" "$f")" "$1/$f" || return 1; done; }
+R="$W/released"; HCAP="$ROOT/capabilities/cap.sh"
+for release in 0.1.0:ac47db4 0.2.0:2437d48; do
+  ver=${release%:*}; released_install "${release#*:}" "$R"
+  check "release $ver installs from its own commit (needs full history)" recorded_is "$R" "$ver"
+  OUT="$(bash "$HCAP" install active-security --project "$R" 2>&1)"; CODE=$?
+  check "an untouched $ver install upgrades every file, with no file kept" bash -c "[ $CODE = 0 ] && ! grep -qF 'kept your .github' <<<'$OUT'"
+  check "the upgraded $ver install holds the current files" all_current "$R"
+  check "the upgraded $ver install is recorded at $ASV and doctor does not warn" eval 'recorded_is "$R" "$ASV" && ! grep -q WARN <<<"$(bash "$HCAP" doctor --project "$R" 2>&1)"'
+  released_install "${release#*:}" "$R"
+  check "uninstall removes an untouched $ver install" eval 'bash "$ROOT/capabilities/active-security/install.sh" uninstall --project "$R" >/dev/null && [ ! -e "$R/.github" ] && [ ! -e "$R/docs/active-security.md" ]'
+done
+released_install 2437d48 "$R"; echo mine >> "$R/$RUNREL"
+bash "$HCAP" install active-security --project "$R" >/dev/null 2>&1; CODE=$?
+check "an edited 0.2.0 file is kept, the rest upgraded and the version not recorded" eval '[ $CODE = 1 ] && grep -qx mine "$R/$RUNREL" && cmp -s "$AS/scope.py" "$R/.github/active-security/scope.py" && recorded_is "$R" 0.2.0'
+
+LIST="$UC/released.sha256"; cp "$LIST" "$W/list.shipped" 2>/dev/null || : > "$W/list.shipped"
+old_line() { echo "$(sha256sum < "$OLD/$1" | cut -d' ' -f1)  ${2:-$1}"; }
+upproject "$U"; rm "$U/$REC"; { cat "$W/list.shipped"; old_line "$RUNREL" docs/active-security.md; } > "$LIST"; upinstall "$U"
+check "a hash listed under another path does not match" bash -c "[ $CODE = 1 ] && cmp -s '$OLD/$RUNREL' '$U/$RUNREL'"
+upproject "$U"; rm "$U/$REC"; { cat "$W/list.shipped"; old_line "$RUNREL"; } > "$LIST"; upinstall "$U"
+check "the same hash listed under its own path does" is_new "$U" "$RUNREL"
+{ cat "$W/list.shipped"; for f in "${OWNED[@]}"; do old_line "$f"; done; old_line "$SCOPEREL"; } > "$LIST"
+upproject "$U"; rm "$U/$REC"; printf 'authorised_by = "Me"\n' > "$U/$SCOPEREL"
+echo "$(sha256sum < "$U/$SCOPEREL" | cut -d' ' -f1)  $SCOPEREL" >> "$LIST"
+check "uninstall never removes a seed file because the released list names it" bash -c "bash '$UI' uninstall --project '$U' >/dev/null && grep -qF Me '$U/$SCOPEREL'"
+check "the shipped list is sha256 lines that name only installed non-seed files" eval '[ -s "$W/list.shipped" ] && ! LC_ALL=C grep -qvE "^[0-9a-f]{64}  " "$W/list.shipped" && ! cut -c67- "$W/list.shipped" | grep -qvxF -f <(printf "%s\n" "${OWNED[@]}")'
+
 edit_file() {
   case "$EDIT" in
     append) echo "$RANDOM" >> "$1" ;;
@@ -407,6 +442,7 @@ seed_rng "$RANDOM"
 held=0; CASES=40
 for ((c = 0; c < CASES; c++)); do
   upproject "$U"; edited=" "; ok=1
+  [ $((c % 2)) = 0 ] || rm "$U/$REC"
   for f in "${OWNED[@]}" "$SCOPEREL"; do
     [ $((RANDOM % 8)) = 0 ] || continue
     pick append prepend empty replace newline; EDIT="$PICK"; edit_file "$U/$f"; edited="$edited$f "

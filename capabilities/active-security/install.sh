@@ -82,12 +82,13 @@ record_usable() {
   record_safe && [ -f "$file" ] && [ -r "$file" ] && ! LC_ALL=C grep -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' "$file"
 }
 
-recorded_lines() { record_usable || return 0; awk -v p="$1" 'substr($0, 67) == p' "$project/$record_rel"; }
+lines_for() { awk -v p="$2" 'substr($0, 67) == p' "$1"; }
+recorded_lines() { record_usable || return 0; lines_for "$project/$record_rel" "$1"; }
 
 unedited() {
   local hash
   hash="$(sha256_of "$project/$1" 2>/dev/null)" || return 1
-  grep -qxF -- "$hash  $1" <<<"$(recorded_lines "$1")"
+  grep -qxF -- "$hash  $1" <<<"$(recorded_lines "$1"; lines_for "$here/released.sha256" "$1")"
 }
 
 keep_line() {
@@ -117,7 +118,7 @@ install_one() {
     if [ -e "$dest" ]; then
       if [ "$kind" = seed ]; then say "kept your $rel (it is yours, so it is never replaced)"; return 0; fi
       if [ "$force" = 0 ] && ! unedited "$rel"; then
-        say "kept your $rel (it differs and is not recorded as unedited)"
+        say "kept your $rel (it differs and is not known to be unedited)"
         keep_line "$rel"
         kept=1; return 0
       fi
@@ -145,7 +146,7 @@ do_install() {
   local entry kind rel
   list=(); hashes=""; kept=0; done_count=0
   if { [ -e "$project/$record_rel" ] || [ -L "$project/$record_rel" ]; } && ! record_usable; then
-    say "ignoring $record_rel: it is not a readable plain file of sha256 lines, so differing files are kept"
+    say "ignoring $record_rel: it is not a readable plain file of sha256 lines, so only files unchanged from an earlier release are replaced"
   fi
   mapfile -t list < <(files)
   for entry in "${list[@]}"; do check_dest "${entry#*$'\t'}"; done
