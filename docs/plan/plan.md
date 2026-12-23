@@ -81,6 +81,14 @@ Mockups and the owner's answers: `docs/plan/ux.md`. Agreed by the owner on 22/12
 - AC-50: Automated tests make no paid call and use no real API key. A paid check runs only after the owner approves it.
 - AC-51: The regression test `rag publishes its ports on this computer only` passes, it fails for the reported bug before the fix, and the full suite passes (the 10 `replay` sandbox checks that already fail in the cloud container are judged by CI).
 
+### Faster CI (S21) acceptance criteria
+
+- AC-82: Across the CI shards every suite in `tests/run-all.sh` runs exactly once, for any shard count. With no shard set, every suite runs as before. An invalid shard fails and never passes by running nothing.
+- AC-83: The two parts of `tests/install_test.sh` together run the same checks as the whole suite, each once. With no part set, the whole suite runs.
+- AC-84: CI runs every shard, one failing shard does not cancel the others, and `tests/harness_guard_test.sh` still runs directly in the `bash` job and cannot be skipped there.
+- AC-85: The installer tests still run under both PowerShell 7 and Windows PowerShell 5.1 in both workflows. A run on main is never cancelled by a newer push; a pull request run still is.
+- AC-86: No existing check is removed or weakened. On the pull request's own CI run the slowest shard finishes in under 8 minutes.
+
 ### Second feature (P1 and P2) acceptance criteria
 
 From `docs/plan/second-feature-proposal.md`. AC-14's last sentence also changed, to allow a branch named in a marker.
@@ -99,6 +107,8 @@ Summary of `docs/plan/architecture.md`. One transition table per machine in `doc
 
 S16 to S20: `docs/plan/architecture-gateway.md`. `cap.sh setup` reads each capability's questions from its manifest. One LiteLLM proxy and its Postgres run in Docker on the owner's computer, with the real key in the system keychain. The unattended runner gets a new capped key for each run.
 
+S21: last section of `docs/plan/architecture.md`. The suites run in 4 parallel jobs, `install` runs in two parts, and the two PowerShell versions run side by side.
+
 P1 (rest) and P2: the last section of `docs/plan/architecture.md`. One resolver, `item-dir.sh`, finds the plan folder for the gate, hooks and skills. A feature's design stays in its own folder until `close-feature` folds it into the shared files.
 
 ## Security
@@ -106,6 +116,8 @@ P1 (rest) and P2: the last section of `docs/plan/architecture.md`. One resolver,
 Summary of `docs/plan/security.md`. No sign-in. Roles: owner, developer agent, code and security reviewers, judge; the role is declared per call and the owner's typed yes stays the real guard. Six rows for the engine: five open (planned) and one accepted by you (engine availability, with a `rebuild` recovery). The rows turn mitigated when T2, T3, T4 and T5 tests pass. No new dependency. Four P1 rows (branch name path escape, marker reuse, unparsable branch, shared files) are open (planned) and settled with you on 20/12/2026; they turn mitigated when the P1-T1 and P1-T2 tests pass.
 
 S16 to S20: 14 rows in the last section of `docs/plan/security.md`. One accepted by the owner, and 13 open (planned), three of them with a residual risk the owner accepted. All on 22/12/2026.
+
+S21: no new trust boundary, secret, permission or dependency (last section of `docs/plan/security.md`).
 
 P1 (rest) and P2: four rows in the last section of `docs/plan/security.md`, all open (planned).
 
@@ -116,6 +128,8 @@ P1 (rest) and P2: four rows in the last section of `docs/plan/security.md`, all 
 
 - S16 to S20: tests, spikes and the self-test use a fake provider and cost nothing in model use. Gateway runs are limited by the owner's caps, with possible slight overshoot. Unknown: Claude prices and the live check cost (until S17-T1), Docker's licence terms for the owner's Mac, and container disk and memory use. Agent tokens and time to build: unknown.
 
+- S21: standard GitHub-hosted runners are free for this public repository. Agent tokens: unknown.
+
 - P1 (rest) and P2: unknown. About A$3.19 a task in one test project slice (`docs/evals.md`) would put eight agent-built tasks near A$26, as a rough guide only. No services or licences.
 
 ## CI and deployment
@@ -123,6 +137,8 @@ P1 (rest) and P2: four rows in the last section of `docs/plan/security.md`, all 
 CI: `.github/workflows/test.yml` runs `bash tests/run-all.sh`, so adding `fsm` to the list in `tests/run-all.sh` puts the new test in CI. The new test and edits to `tests/run-all.sh` may need a reasoned row in `docs/harness-changes.md`, and an entry in `tests/fixtures/gate-tests.txt` if it counts as a gate test; to confirm in T5. Deployment: not deployed.
 
 S16 to S20: the stub tests join `tests/run-all.sh`. S18-T5 adds a Linux Docker job and a macOS job to `.github/workflows/test.yml`, with no secrets, and needs the owner's approval. Not deployed.
+
+S21: edits `.github/workflows/test.yml` and `.github/workflows/installer-windows-pr.yml`, approved by the owner on 22/12/2026. Not deployed.
 
 P1 (rest) and P2: the new tests join `tests/run-all.sh`. No `.github/` change. Not deployed.
 
@@ -247,6 +263,16 @@ Full design: `docs/plan/architecture-gateway.md`. Build order S16 to S20; S17 ca
 |---|---|---|---|---|---|---|
 | FIX-8 | rag ports on this computer only | BUG-8 | AC-51 | `capabilities/rag/docker-compose.yml` (bind both published ports to `127.0.0.1`), `tests/rag_install_test.sh`, `capabilities/rag/README.md` | 30 | n/a: a two-line config change. Example test only |
 
+### Faster CI (S21) tasks
+
+Order T1, T2, T3. Each task adds its reasoned rows to `docs/harness-changes.md`. The owner's approval of 22/12/2026 covers both workflow files and the `tests/ci_test.sh` changes, including the exact concurrency line it requires.
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| S21-T1 | Shards and install parts | S21 Faster CI | AC-82, AC-83, AC-86 | `tests/run-all.sh` (`ARMATURE_SHARD`), `tests/install_test.sh` (`ARMATURE_INSTALL_PART`), `tests/ci_test.sh`, `docs/harness-changes.md` | 200 | For shard counts 1 to 8 and generated suite lists, every suite runs in exactly one shard. Any malformed or out-of-range shard or part exits non-zero and runs nothing |
+| S21-T2 | Parallel suite jobs | S21 Faster CI | AC-84, AC-86 | `.github/workflows/test.yml`, `tests/run-all.sh` (`ARMATURE_SKIP_GUARD`), `tests/ci_test.sh`, `docs/harness-changes.md` | 150 | The guard is skipped only when the variable is exactly 1. The shards named in the workflow are exactly 1 to n |
+| S21-T3 | Windows side by side, main never cancelled | S21 Faster CI | AC-85, AC-86 | `.github/workflows/test.yml`, `.github/workflows/installer-windows-pr.yml`, `tests/ci_test.sh`, `docs/harness-changes.md` | 100 | n/a: workflow configuration. Example checks and refused variants |
+
 ## Deferred acceptance criteria
 
 - AC-10: slice S2, planned after the owner accepts S1.
@@ -272,4 +298,4 @@ Full design: `docs/plan/architecture-gateway.md`. Build order S16 to S20; S17 ca
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026

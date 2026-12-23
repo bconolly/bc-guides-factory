@@ -31,21 +31,22 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
 {
   "title": "Shared brain: architecture decisions",
   "stage": "Architecture: shared brain",
-  "subtitle": "All four questions are answered, so there is nothing to pick here. Nothing is built until you approve the plan. Still open for later (OI-1): a separate agent identity for each customer, to settle before a second customer's brain is created.",
+  "subtitle": "All questions are answered, so there is nothing to pick here. Nothing is built until you approve the plan.",
   "source": "Source: docs/plan/architecture-brain.md. How GitHub and cloud sessions behave is not verified yet. S30 tests it first.",
   "diagram": {"layers": [
     {"name": "People and agents", "nodes": [{"text": "Owner: browser or phone"}, {"text": "Agent: terminal or cloud session"}]},
     {"name": "Command in each project", "nodes": [{"text": "check"}, {"text": "find"}, {"text": "suggest"}, {"text": "review"}]},
     {"name": "Rules", "nodes": [{"text": "Fact format"}, {"text": "Problems"}, {"text": "Accepted only by a person's merge", "key": true}]},
-    {"name": "GitHub", "nodes": [{"text": "Agent account: suggestion branches"}, {"text": "Rule: only the owner updates main", "key": true}]},
+    {"name": "GitHub", "nodes": [{"text": "Suggestions as issues"}, {"text": "Review workflow: opens the pull request"}, {"text": "Owner merges", "key": true}]},
     {"name": "Storage", "nodes": [{"text": "One private brain repo per customer"}]}
   ]},
   "decisions": [],
   "decided": [
-    {"title": "BQ-1 Protecting a person's merge", "text": "Owner, 22/12/2026: agents use a GitHub identity separate from yours, and a rule lets only you update main (option 4). Not proven until S30 passes."},
-    {"title": "BQ-2 GitHub plan", "text": "Owner, 22/12/2026: yes, a paid GitHub plan for the account that holds the brains. The price is not checked."},
-    {"title": "BQ-3 Your own access", "text": "Owner, 22/12/2026: yes, it stays out of every Claude session. You merge only in a browser or the GitHub phone app. The brain is also kept outside Claude's GitHub connection, so a cloud session cannot attach it by itself."},
-    {"title": "BQ-4 Leftover risk", "text": "Owner, 22/12/2026: accepted, on condition that S30 passes. An agent that gets hold of your GitHub access or signed-in browser could still accept a suggestion, and nothing would flag it."},
+    {"title": "BQ-5 Leftover risk of the free design", "text": "Owner, 22/12/2026: accepted for Armature's own brain, if S30 passes. GitHub does not block a faulty workflow, or you, from changing main directly. The check flags it afterwards. Look again before any customer's data goes in."},
+    {"title": "BQ-6 Changed security answers", "text": "Owner, 22/12/2026: agreed for Armature's own brain, if S30 passes. Look again before any customer's data goes in."},
+    {"title": "BQ-1 Protecting a person's merge", "text": "Owner, 22/12/2026: option A. Sessions can read facts and write issues, but not change files or merge. A workflow opens the pull request and you merge it. Option B, a separate agent account with flagging only, is the fallback. Not proven until S30 passes."},
+    {"title": "BQ-2 GitHub plan", "text": "Owner, 22/12/2026: no paid plan to begin with. This replaces the earlier yes."},
+    {"title": "BQ-3 Your own access", "text": "Owner, 22/12/2026: your full access stays out of every Claude session, and you merge only in a browser or the GitHub phone app. Option A adds one limited token made on your account. The brain is kept outside Claude's GitHub connection, so a cloud session cannot attach it by itself."},
     {"title": "One brain per customer", "text": "Owner, 22/12/2026: a private Git repo per customer, not per project."},
     {"title": "Final yes", "text": "Owner, 22/12/2026: a person merges in GitHub, everywhere. No passphrase."},
     {"title": "Review", "text": "Owner, 22/12/2026: one at a time in the terminal, and by questions in the chat for cloud sessions, including Claude Desktop and mobile."},

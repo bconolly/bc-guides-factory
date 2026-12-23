@@ -11,6 +11,10 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        ps: [pwsh, powershell]
     env:
       POWERSHELL_TELEMETRY_OPTOUT: "1"
     steps:
@@ -18,8 +22,10 @@ jobs:
         with:
           persist-credentials: false
       - name: PowerShell 7
+        if: matrix.ps == 'pwsh'
         shell: pwsh
         run: pwsh -File tests/install.tests.ps1
       - name: Windows PowerShell 5.1
+        if: matrix.ps == 'powershell'
         shell: powershell
         run: powershell -File tests/install.tests.ps1

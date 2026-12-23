@@ -113,6 +113,10 @@ macOS and Linux. Bash, with Docker for LiteLLM.
 
 - New slices go in the current plan, which the owner re-approves before any code is written.
 
+## Faster CI (S21)
+
+Added 22/12/2026 at the owner's request: CI takes too long, so speed it up without dropping checks. Pull request CI stays, because 26 of the 92 completed "Installer tests" pull request runs from 16/12/2026 to 22/12/2026 failed. Out of scope: a faster history check in `tests/harness_guard_test.sh`, and a required merge check.
+
 # Second feature, added 22/12/2026
 
 Approved for planning by the owner on 22/12/2026 (msg: "Approved"). It is kept beside the intents above.
