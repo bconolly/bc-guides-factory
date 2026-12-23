@@ -1,3 +1,5 @@
+> Parked, never built, replaced by `docs/plan/architecture-shared-brain.md`. Its S30 ids are not the current S30.
+
 # Architecture: shared brain (S30 to S35)
 
 Written 22/12/2026. Updated 23/12/2026, after a test showed that a cloud session probably cannot use its own GitHub token. Status: the plan is not yet approved and nothing is built. Inputs: the last sections of `docs/plan/intent.md` ("Shared brain") and `docs/plan/ux.md` (AC-71 to AC-81). Other designs are unchanged.
