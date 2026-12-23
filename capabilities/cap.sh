@@ -2,7 +2,7 @@
 set -euo pipefail
 CAPS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$CAPS/../scripts/lib/frontmatter.sh"
-. "$CAPS/_lib/spend.sh"
+. "$CAPS/_lib/ask.sh"
 usage() {
   cat >&2 <<'EOF'
 usage: cap.sh list      [--project DIR]
@@ -56,7 +56,7 @@ SETUP_RULES='
   def text: type == "string" and length > 0 and (test("[[:cntrl:]]") | not);
   def fits(re): text and test(re);
   def only($allowed; $where): keys[] | select(IN($allowed[]) | not) | "\($where) has an unknown field: \(.)";
-  def default_ok($type): if $type == "usd" then fits($num) elif $type == "yesno" then IN("yes", "no") else $type == "dir" and text end;
+  def default_ok($type): {usd: $num, yesno: $yesno, dir: $dir}[$type] as $re | $re != null and fits($re);
   def question_problems:
     if type != "object" then "each setup question must be an object" else
       . as $q | "setup question \(.id | tostring)" as $w |
@@ -68,7 +68,7 @@ SETUP_RULES='
        elif .flag | fits("^--[a-z0-9]+(-[a-z0-9]+)*$") | not then "\($w): flag must have the form --name"
        elif .flag | IN("--project", "--add", "--set", "--secret-stdin", "--yes", "--wipe") then "\($w): flag is a reserved name" else empty end),
       (if has("default") and (.default | default_ok($q.type) | not) then "\($w): default must suit the type, and a secret has none" else empty end),
-      (if .type == "yesno" then (if .when | IN("yes", "no") | not then "\($w): when must be yes or no" else empty end)
+      (if .type == "yesno" then (if .when | fits($yesno) | not then "\($w): when must be yes or no" else empty end)
        elif has("when") then "\($w): when is only for yesno" else empty end),
       (if has("optional") | not then empty elif .type != "dir" then "\($w): optional is only for dir"
        elif .optional | type != "boolean" then "\($w): optional must be true or false" else empty end)
@@ -93,14 +93,14 @@ validate_one() {
   [ -f "$m" ] && [ ! -L "$m" ] || { echo "$n: capability.json missing or a symbolic link"; return 1; }
   jq -e . "$m" >/dev/null 2>&1 || { echo "$n: capability.json is not valid JSON"; return 1; }
   local problems
-  problems="$(jq -r --arg n "$n" --arg names "$(all_names | tr '\n' ' ')" --arg num "$SPEND_NUM_RE" "$SETUP_RULES"'
+  problems="$(jq -r --arg n "$n" --arg names "$(all_names | tr '\n' ' ')" --arg num "$SPEND_NUM_RE" --arg yesno "$ASK_YESNO_RE" --arg dir "$ASK_DIR_RE" "$SETUP_RULES"'
     def strs: type == "array" and all(.[]; type == "string");
     def relpath: type == "string" and (startswith("/") | not) and (split("/") | index("..") | not) and length > 0;
     [ (if .schema != 1 then "schema must be 1" else empty end),
       (if .name != $n then "name must equal the folder name" else empty end),
       (if (.version | type) != "string" or (.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$") | not) then "version must be MAJOR.MINOR.PATCH" else empty end),
       (if (.description | type) != "string" or (.description | length) == 0 then "description is required" else empty end),
-      (if ([.scope] | inside(["local", "project", "none"]) | not) then "scope must be local, project or none" else empty end),
+      (if (.scope | IN("local", "project", "none") | not) then "scope must be local, project or none" else empty end),
       (if (.requires | strs | not) or any(.requires[]?; test("^[A-Za-z0-9._+-]+$") | not) then "requires must be a list of command names" else empty end),
       (if (.commands | type) != "object" then "commands must be an object" else
         (.commands | to_entries[] | select((.value | strs | not) or (.value | length) == 0 or (.value[0] | relpath | not)) | "command \(.key) must be a list starting with a relative script path") end),
@@ -114,11 +114,11 @@ validate_one() {
       (if .depends == null then empty elif (.depends | strs | not) then "depends must be a list" else
         (.depends[] | select(. as $d | ($names | split(" ") | index($d)) == null) | "depends names an unknown capability: \(.)") end),
       (if has("setup") then .setup | setup_problems else empty end)
-    ] | .[]' "$m" 2>&1)" || { echo "$n: cannot check capability.json"; return 1; }
+    ] | .[] | gsub("[[:cntrl:]]"; "?")' "$m" 2>&1)" || { echo "$n: cannot check capability.json"; return 1; }
   [ -z "$problems" ] || { printf '%s\n' "$problems" | sed "s/^/$n: /"; return 1; }
   local c script
   while IFS= read -r script; do
-    [ -f "$CAPS/$n/$script" ] && [ ! -L "$CAPS/$n/$script" ] || { echo "$n: command script $script is missing or a symbolic link"; c=1; }
+    [ -f "$CAPS/$n/$script" ] && [ ! -L "$CAPS/$n/$script" ] || { echo "$n: command script ${script//[[:cntrl:]]/?} is missing or a symbolic link"; c=1; }
   done < <(jq -r '.commands[][0]' "$m")
   [ -z "${c:-}" ]
 }

@@ -22,7 +22,7 @@ capabilities/cap.sh uninstall active-security --project ../app
 | `docs/plan/scope.toml` (from `seed/`) | An expired placeholder scope. Nothing runs until the owner fills it in |
 | `docs/active-security.md` | How to use it |
 
-It never replaces a file you have changed (unless you pass `-- --force`), and never replaces a `seed/` file such as `docs/plan/scope.toml`. `uninstall` removes only the files that are unchanged.
+`install` records a sha256 of each file it writes in `.armature/active-security.sha256`; commit it. Run `install` again to upgrade: a file that still matches its recorded hash is replaced. A file you have changed is kept (unless you pass `-- --force`), the exit is 1 and `cap.sh` does not record the new version. A project installed before the hash record existed has no hashes, so every file that differs is kept: compare them, then use `-- --force`. A `seed/` file such as `docs/plan/scope.toml` is never replaced. `uninstall` removes only the files that are unchanged.
 
 The Claude Code skills that drive it are a plugin in `plugins/armature-active-security/`. Install it with:
 

@@ -45,7 +45,7 @@ One capability failing does not stop the others. The exit code is 1 when anythin
 - `.armature/capabilities.json`: capabilities with `project` scope, the ones that put files into the repo, such as a CI workflow. Commit it, so collaborators and `doctor` know the project relies on them.
 - `.armature/capabilities.local.json`: capabilities with `local` scope, set up per machine (for example `rag`, which registers its MCP server in Claude Code's local scope). `cap.sh` adds it to `.git/info/exclude` if git does not already ignore it.
 
-Each record holds the capability's name, version and install date. `install` writes the record only after the capability's own installer succeeds, and `uninstall` removes the entry only after its uninstaller succeeds.
+Each record holds the capability's name, version and install date. `install` writes the record only after the capability's own installer succeeds, and `uninstall` removes the entry only after its uninstaller succeeds. An installer that keeps a file the owner changed exits 1, so the new version is not recorded. `active-security` also writes `.armature/active-security.sha256`, the hashes that tell an edited file from an old one.
 
 ## After a factory upgrade
 

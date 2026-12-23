@@ -35,6 +35,7 @@ bad "a missing command script" '{commands:{status:["nope.sh"]}}'
 bad "a name that differs from the folder" '{name:"other"}'
 bad "a version that is not MAJOR.MINOR.PATCH" '{version:"1.0"}'
 bad "an unknown scope" '{scope:"global"}'
+bad "a scope that is only part of a scope name" '{scope:"loc"}'
 bad "an unknown dependency" '{depends:["ghost"]}'
 bad "a requires entry with shell characters" '{requires:["bash; rm"]}'
 bad "a project file outside the project" '{provides:{project_files:["../x"]}}'
@@ -64,6 +65,14 @@ done
 for bad_setup in null '"x"' '[]' '{"extra":1}' '{"notes":"x"}' '{"notes":[""]}' '{"questions":{}}' '{"questions":[5]}'; do
   with_setup "$bad_setup"; check "validate rejects the setup block $bad_setup" test "$(vrc)" = 1
 done
+
+with_setup "$(jq -c '.questions[2].default = "-x"' <<<"$FULL")"; check "validate rejects a dir default starting with a dash" test "$(vrc)" = 1
+quiet() { ! bash "$W/sf/capabilities/cap.sh" validate 2>&1 | LC_ALL=C grep -q $'[\x01-\x08\x0b-\x1f\x7f]'; }
+with_setup '{"a\u001bb":1,"questions":[{"id":"i\u001bd","type":"usd","ask":"x","flag":"--x","o\u007fk":1}]}'
+check "validate prints rejected ids and field names without control characters" quiet
+jq '.commands.status = ["a\u001bb.sh"]' "$W/base.json" > "$SM"
+check "validate prints a missing script name without control characters" quiet
+cp "$W/base.json" "$SM"
 
 for v in true false; do
   with_setup "$(jq -c --argjson v "$v" '.questions[2].optional = $v' <<<"$FULL")"; check "validate accepts optional $v on a dir question" test "$(vrc)" = 0
@@ -103,7 +112,7 @@ break_setup() {
     flag) if [ "$t" = secret ]; then pick '"--key"'; else pick "${BADTEXT[@]}" '"x"' '"-x"' '"--"' '"--X"' '"--a b"' '"--a=b"' '"--project"' '"--yes"' '"--wipe"' del; fi ;;
     default) case "$t" in
         usd) pick "${BADTEXT[@]}" '"abc"' '"-1"' '"1."' '"5\n"' 5 ;; yesno) pick "${BADTEXT[@]}" '"maybe"' true ;;
-        dir) pick "${BADTEXT[@]}" true ;; secret) pick '"hunter2"' ;;
+        dir) pick "${BADTEXT[@]}" true '"-x"' ;; secret) pick '"hunter2"' ;;
       esac ;;
     when) if [ "$t" = yesno ]; then pick "${BADTEXT[@]}" '"maybe"' del; else pick '"yes"'; fi ;;
     unknown) field=defualt; pick 1 ;;

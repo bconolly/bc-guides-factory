@@ -85,7 +85,7 @@ check "no second copy of the sandbox is kept under the capability" bash -c "[ -z
 check "status passes after install" [ "$(rc bash "$INST" status --project "$P")" = 0 ]
 echo 'local change' >> "$P/.github/active-security/run.sh"
 printf 'authorised_by = "Me"\n' > "$P/docs/plan/scope.toml"
-check "a second install keeps a changed file" bash -c "bash '$INST' install --project '$P' >/dev/null && grep -q 'local change' '$P/.github/active-security/run.sh'"
+check "a second install keeps a changed file and exits 1" bash -c "bash '$INST' install --project '$P' >/dev/null; [ \$? = 1 ] && grep -q 'local change' '$P/.github/active-security/run.sh'"
 check "--force replaces a changed file" bash -c "bash '$INST' install --project '$P' --force >/dev/null && ! grep -q 'local change' '$P/.github/active-security/run.sh'"
 check "--force never replaces the owner's scope" grep -q 'authorised_by = "Me"' "$P/docs/plan/scope.toml"
 rm -f "$P/.github/active-security/findings.py"
@@ -282,6 +282,101 @@ sed "s/^srt_sha256=.*/srt_sha256=$(printf genuine | sha256sum | cut -d' ' -f1)/"
 check "setup-ci pins the srt tarball by a sha256 beside srt_version" grep -qE '^srt_sha256=[0-9a-f]{64}$' "$SETUP"
 check "setup-ci refuses an srt tarball whose sha256 differs, and installs nothing" bash -c "$(declare -f sandbox_step); W='$W'; SETUP='$SETUP'; ! sandbox_step tampered '$W/setup-ci-test.sh' && [ ! -s '$W/installs' ]"
 check "setup-ci installs the srt tarball it checked, with install scripts off" bash -c "$(declare -f sandbox_step); W='$W'; SETUP='$SETUP'; sandbox_step genuine '$W/setup-ci-test.sh' && grep -q -- '--ignore-scripts .*sandbox-runtime-0.0.83.tgz\$' '$W/installs'"
+
+UF="$W/upfactory"; mkdir -p "$UF/scripts"; cp -r "$ROOT/capabilities" "$UF/capabilities"; cp -r "$ROOT/scripts/lib" "$UF/scripts/lib"
+UC="$UF/capabilities/active-security"; UCAP="$UF/capabilities/cap.sh"; UI="$UC/install.sh"
+RUNREL=.github/active-security/run.sh; SCOPEREL=docs/plan/scope.toml; REC=.armature/active-security.sha256
+mapfile -t OWNED < <(cd "$UC/project" && find . -type f | sed 's#^\./##' | LC_ALL=C sort)
+upsrc() { if [ -f "$UC/project/$1" ]; then echo "$UC/project/$1"; else echo "$UF/capabilities/_lib/${1##*/}"; fi; }
+OWNED+=(.github/active-security/sandbox.sh)
+OLD="$W/upold"; mkdir -p "$OLD"; bash "$UI" install --project "$OLD" >/dev/null
+for f in "${OWNED[@]}" "seed:$SCOPEREL"; do
+  case "$f" in seed:*) echo '# newer' >> "$UC/seed/${f#seed:}" ;; *) echo '# newer' >> "$(upsrc "$f")" ;; esac
+done
+upproject() { rm -rf "$1"; cp -a "$OLD" "$1"; }
+is_new() { cmp -s "$(upsrc "$2")" "$1/$2"; }
+upinstall() { local p="$1"; shift; OUT="$(bash "$UI" install --project "$p" "$@" 2>&1)"; CODE=$?; }
+
+U="$W/up"; upproject "$U"; upinstall "$U"
+check "an upgrade replaces every file the owner never edited, and exits 0" bash -c "[ $CODE = 0 ] && cmp -s '$(upsrc "$RUNREL")' '$U/$RUNREL' && cmp -s '$(upsrc docs/active-security.md)' '$U/docs/active-security.md'"
+check "the hash record lists each owned file and no seed file" test "$(cut -c67- "$U/$REC" | LC_ALL=C sort)" = "$(printf '%s\n' "${OWNED[@]}" | LC_ALL=C sort)"
+upinstall "$U"
+check "a re-run with nothing to do exits 0 and writes nothing" bash -c "[ $CODE = 0 ] && ! grep -q 'wrote ' <<<'$OUT'"
+
+upproject "$U"; echo mine >> "$U/$RUNREL"; upinstall "$U"
+check "an edited file is kept, the rest upgraded, and the exit is 1" bash -c "[ $CODE = 1 ] && grep -qx mine '$U/$RUNREL' && cmp -s '$(upsrc docs/active-security.md)' '$U/docs/active-security.md'"
+check "the message gives the command that replaces kept files" grep -qF "bash $UF/capabilities/cap.sh install active-security --project $(cd "$U" && pwd -P) -- --force" <<<"$OUT"
+sed -i '/^mine$/d' "$U/$RUNREL"; upinstall "$U"
+check "a kept file keeps its old hash, so undoing the edit lets it upgrade" bash -c "[ $CODE = 0 ] && cmp -s '$(upsrc "$RUNREL")' '$U/$RUNREL'"
+
+for bad in missing malformed partly symlink fifo folder linked-armature; do
+  upproject "$U"; rm -rf "$W/outside"; mkdir -p "$W/outside"
+  case "$bad" in
+    missing) rm "$U/$REC" ;;
+    malformed) echo '{"not":"hashes"}' > "$U/$REC" ;;
+    partly) echo 'junk' >> "$U/$REC" ;;
+    symlink) mv "$U/$REC" "$W/outside/rec"; ln -s "$W/outside/rec" "$U/$REC" ;;
+    fifo) rm "$U/$REC"; mkfifo "$U/$REC" ;;
+    folder) rm "$U/$REC"; mkdir "$U/$REC" ;;
+    linked-armature) mv "$U/.armature" "$W/outside/arm"; ln -s "$W/outside/arm" "$U/.armature" ;;
+  esac
+  before="$(find "$W/outside" -type f -exec cat {} + ; ls -AR "$W/outside")"
+  upinstall "$U"
+  check "a $bad hash record keeps differing files and says so" bash -c "[ $CODE = 1 ] && ! cmp -s '$(upsrc "$RUNREL")' '$U/$RUNREL' && grep -qF 'kept your $RUNREL' <<<'$OUT'"
+  check "a $bad hash record causes no write through it" test "$(find "$W/outside" -type f -exec cat {} + ; ls -AR "$W/outside")" = "$before"
+done
+upproject "$U"; rm "$U/$REC"; cp "$UC/project/docs/active-security.md" "$U/docs/active-security.md"
+printf '%s  %s\n' "$(printf x | sha256sum | cut -d' ' -f1)" ../escape >> "$U/$REC"; upinstall "$U"
+check "a recorded path outside the file list is never touched" bash -c "[ ! -e '$W/escape' ] && ! grep -q escape '$U/$REC'"
+upproject "$U"; rm "$U/$REC"; upinstall "$U" --force
+check "--force upgrades a project with no hash record and writes one" bash -c "[ $CODE = 0 ] && cmp -s '$(upsrc "$RUNREL")' '$U/$RUNREL' && [ -f '$U/$REC' ]"
+
+upproject "$U"
+check "uninstall removes old unedited files and the hash record" bash -c "bash '$UI' uninstall --project '$U' >/dev/null && [ ! -e '$U/.github' ] && [ ! -e '$U/$REC' ]"
+upproject "$U"; echo mine >> "$U/$RUNREL"
+check "uninstall keeps an edited file" bash -c "bash '$UI' uninstall --project '$U' >/dev/null && grep -qx mine '$U/$RUNREL'"
+
+C3="$W/upcap"; mkdir -p "$C3"
+bash "$ROOT/capabilities/cap.sh" install active-security --project "$C3" >/dev/null 2>&1
+echo mine >> "$C3/$RUNREL"
+jq '.version = "0.3.0"' "$UC/capability.json" > "$W/uv" && cp "$W/uv" "$UC/capability.json"
+check "cap.sh does not record a new version when a file is kept" bash -c "! bash '$UCAP' install active-security --project '$C3' >/dev/null 2>&1 && jq -e '.capabilities[\"active-security\"].version == \"0.2.0\"' '$C3/.armature/capabilities.json' >/dev/null"
+check "doctor warns after a kept file" bash -c "bash '$UCAP' doctor --project '$C3' 2>&1 | grep -qF 'WARN active-security recorded at 0.2.0, factory has 0.3.0'"
+check "cap.sh passes --force through, then records the new version" bash -c "bash '$UCAP' install active-security --project '$C3' -- --force >/dev/null 2>&1 && jq -e '.capabilities[\"active-security\"].version == \"0.3.0\"' '$C3/.armature/capabilities.json' >/dev/null"
+
+edit_file() {
+  case "$EDIT" in
+    append) echo "$RANDOM" >> "$1" ;;
+    prepend) printf '%s\n' "$RANDOM" | cat - "$1" > "$W/ed" && cat "$W/ed" > "$1" ;;
+    empty) : > "$1" ;;
+    replace) echo "$RANDOM" > "$1" ;;
+    newline) echo >> "$1" ;;
+  esac
+}
+. "$ROOT/tests/_seed.sh"
+seed_rng "$RANDOM"
+held=0; CASES=40
+for ((c = 0; c < CASES; c++)); do
+  upproject "$U"; edited=" "; ok=1
+  for f in "${OWNED[@]}" "$SCOPEREL"; do
+    [ $((RANDOM % 8)) = 0 ] || continue
+    pick append prepend empty replace newline; EDIT="$PICK"; edit_file "$U/$f"; edited="$edited$f "
+  done
+  rm -rf "$W/before"; cp -a "$U" "$W/before"; upinstall "$U"
+  want=0
+  for f in "${OWNED[@]}"; do
+    if [[ "$edited" == *" $f "* ]]; then want=1; cmp -s "$W/before/$f" "$U/$f" || ok=0; else is_new "$U" "$f" || ok=0; fi
+  done
+  [ "$CODE" = "$want" ] || ok=0
+  upinstall "$U" --force
+  for f in "${OWNED[@]}"; do is_new "$U" "$f" || ok=0; done
+  cmp -s "$W/before/$SCOPEREL" "$U/$SCOPEREL" && [ "$CODE" = 0 ] || ok=0
+  if [ "$ok" = 1 ]; then held=$((held+1)); else echo "  seed ${PROP_SEED:-shown above}, case $c, edited:$edited"; fi
+done
+check "property: an edited file is never replaced without --force and an unedited one always is ($held of $CASES)" test "$held" = "$CASES"
+
+nb="$W/nb"; mkdir -p "$nb"; for t in bash cut shasum perl env; do ln -sf "$(command -v $t)" "$nb/$t" 2>/dev/null; done
+check "the shared sha256 helper falls back to shasum" test "$(PATH="$nb" bash -c ". '$ROOT/capabilities/_lib/sha256.sh'; sha256_of '$SBX'")" = "$(sha256sum < "$SBX" | cut -d' ' -f1)"
 
 M="$ROOT/plugins/.claude-plugin/marketplace.json"
 check "the marketplace lists each plugin folder with a matching plugin.json name" bash -c "for p in \$(jq -r '.plugins[].name' '$M'); do s=\$(jq -r --arg p \"\$p\" '.plugins[] | select(.name == \$p) | .source' '$M'); [ \"\$(jq -r .name '$ROOT/plugins/'\"\$s\"'/.claude-plugin/plugin.json')\" = \"\$p\" ] || exit 1; done"
