@@ -8,6 +8,8 @@ description: Plan security up front. Ask the authentication, authorisation and r
 Secure by design. Security is planned by asking clear questions and answering them, never bolted on after the code.
 
 ## Steps
+With `docs/plan/items/`, follow `plan-approval` Item mode: the files named below are the item's, in `<D>`; read the shared ones too, for the app as it is now. Ask only what this feature changes in the shared answers.
+
 1. Read `docs/plan/security.md` and `docs/plan/architecture.md`. Stop and say so if `architecture.md` is missing or the STRIDE table has no rows.
 2. Ask the owner, one at a time:
    - Authentication: how do users sign in? Consider social logins and multi-factor authentication.
