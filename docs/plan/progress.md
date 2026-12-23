@@ -137,6 +137,6 @@
 | S22-T8 | done | 1 | base: eb9342a0e15101c2624c687108d33b44042b3ce7, head: 6b46af8db1cd832ea4a9398ad1b9a18111a97a2e, code: PASS, sec: PASS, deferred: 1, closed: code-1@1d |
 | S22-T9 | done | 1 | base: d9e650128c3b66e6aba9e5cb7133e6db1f6287e3, head: 54f605aa2b158073c4ec28decd533bcea1671eaf, code: PASS, sec: PASS, deferred: 0, closed: none |
 | slice S22 | judged-fail | 23/12/2026 |
-| S22-fix1 | building | 0 | base: 01e70dfb852853d5617a327f1a813085af19facf, cause: S22-T3, msg: "Fix now (Recommended)" |
+| S22-fix1 | reviewing | 1 | base: 01e70dfb852853d5617a327f1a813085af19facf, cause: S22-T3, msg: "Fix now (Recommended)" |
 | S30-T1 | done | 2 | base: 5087d3293ddbd1052befc5207ac6c4000c5181ef, head: 43ced0a877692ce4f5794cb6e1b8efb26a56f6df, code: CHANGES, sec: CHANGES, owner accepted S30-T1-code-1, S30-T1-sec-1, 23/12/2026, deferred: 2, closed: code-1@2a, code-2@2f, code-3@2f, code-4@2f, code-5@2f, code-6@1d, code-7@2f, sec-1@2a, sec-2@2f, sec-3@2f, sec-4@2f, sec-5@1d, msg: "Yes" |
 | S30-T2 | done | 2 | base: 956f36ead2a7094874f9ef06b24de7c8344418ea, head: 432ab9b3a231e5b2ae15a5ab3f318644477c849b, code: CHANGES, sec: PASS, owner accepted S30-T2-code-1, 23/12/2026, deferred: 1, closed: code-1@2a, code-2@2f, code-3@2f, code-4@2f, code-5@2f, sec-1@2f, sec-2@2f, sec-3@2f, sec-4@2d, msg: "Accepted" |
