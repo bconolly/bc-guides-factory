@@ -5,7 +5,7 @@ Run on 23/12/2026 by the owner. The pattern is in `patterns/shared-brain/`. The 
 ## Setup
 
 - **Tool:** a private Word file in Google Drive. Claude drafted the facts from this public repo, and the owner checked and accepted them.
-- **Access:** level 1, read only. The main build session, not the trial session, tried once to change a made-up fact. The edit tool refused because the file is a Word file. Separately, Google Drive reported that the connection could not edit it.
+- **Access:** level 1, read only. The main build session, not the trial session, tried once to change a made-up fact. The edit tool refused because the file is a Word file. Separately, Google Drive reported that the connection could not edit it. We did not record whether the trial session used the same Google Drive connection as the build session.
 - **Session:** a cloud session run from the owner's phone, without this repo open. The owner was given the filled-in `AGENT.md` block to paste in first.
 
 ## Results
@@ -20,8 +20,8 @@ Run on 23/12/2026 by the owner. The pattern is in `patterns/shared-brain/`. The 
 
 ## What we learned
 
-- The owner found the answers accurate but "very strict". A shorter answer layout has been suggested and is not decided.
-- A Google Doc might be editable where this Word file was not. Test each file type before relying on read-only access.
+- The owner found the answers accurate but "very strict". A shorter answer layout has now been decided and is added to the pattern in S30-T4. It has not been tried in a session yet.
+- A Google Doc might be editable where this Word file was not. Test each file type before relying on read-only access. If the brain becomes a Google Doc, treat it as access level 3 until an edit attempt proves otherwise.
 - The connection could not create files either, so the owner uploaded the first draft by hand.
 
 ## Not tested

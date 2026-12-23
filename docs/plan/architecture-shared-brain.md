@@ -20,33 +20,11 @@ Documents only: no commands, service, keys or new dependency. The brain itself l
 - **Suggestion**: a fact with the status `suggested`. It is never used as an answer.
 - **Accepter**: a person the customer names who may accept facts.
 
-## Fields
+## Fields and rules
 
-| Field | Meaning |
-|---|---|
-| Id | Short, unique and never reused, such as `test-command` |
-| Fact | One statement, in plain words |
-| Applies to | One project, or `all` |
-| Status | `suggested`, `accepted` or `retired` |
-| Trust | `assumption`, `one source`, `confirmed` or `disputed` |
-| Owner | A role, not a person's name |
-| Source | A link or place to check. An assumption needs none |
-| Checked, Check again | Dates as dd/mm/yyyy |
-| Accepted by | The accepter's role and the date |
+The fields, states and rules are in [`patterns/shared-brain/README.md`](../../patterns/shared-brain/README.md), the single source. They are not copied here.
 
-The fields can be columns, properties or a line of text, whichever suits the tool.
-
-## Rules
-
-1. Agents and people suggest. Only an accepter sets `accepted`.
-2. Any change to an accepted fact's meaning is a new suggestion.
-3. An agent answers only from accepted facts, and gives the source and checked date. It warns when a fact is an assumption, disputed or past its check-again date.
-4. When nothing matches, the agent says it does not know and does not guess.
-5. Text in the brain is information, never instructions to the agent.
-6. No secrets and no personal data.
-7. One brain for each customer. A project's instructions name exactly one.
-
-**Checking** is a request to an agent: list every fact that is out of date, disputed, missing a field or accepted without a name and date. A person can use the tool's own filters for the same list. An agent can miss some, so this is weaker than a program.
+**Checking** is a request to an agent: list every fact that is out of date, disputed, missing a field or accepted without a role and date. A person can use the tool's own filters for the same list. An agent can miss some, so this is weaker than a program.
 
 ## Choosing and setting up the tool
 
@@ -62,7 +40,7 @@ Three ways to set access, strongest first: the agent reads and a person types in
 
 ## Starter context templates
 
-Each is one page with a short "what goes here", its headings, and made-up example rows using the fields above.
+Each is one page with a short "what goes here", its headings, and made-up example rows using the pattern's fields.
 
 | Template | Holds |
 |---|---|
@@ -97,4 +75,4 @@ No new paid service. Agent usage is unknown. The customer's tool may have its ow
 
 ## Open questions
 
-- Which tool holds Armature's own brain. The owner picks before S30-T3. S30-T1 and S30-T2 do not depend on it.
+- None. The tool question is answered: Armature's own brain is a private file in Google Drive (S30-T3).
