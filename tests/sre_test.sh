@@ -422,6 +422,188 @@ for how in unread "not measured"; do
   done
 done
 
+cat > "$W/recs.py" <<'PY'
+import json, shutil, sys, tempfile
+from pathlib import Path
+
+import records, report
+from props import rng
+
+MARK = "c4n"
+NOISE = ["<img src=x>", "[%s](http://x)" % MARK, "**%s**" % MARK, "\x1b[31m", "\u202e", "\ufe0f", "\x00", "\\|", "|",
+         'msg: "%s"' % MARK, "x" * 3000, " ", MARK + "word", "T1" + ".1" * 400]
+WORDS = ["|", "| ", "|---|", "\n", "\n## ", "## Tasks", "## Runs", "## Reviewer misses", "Verdict", "done", "T1", "T1.9",
+         "S1", "ET-1", "approved", "pass", "24/12/2026", "31/02/2026", "helped: ", "not yet", "closed: ", "code-1@2f",
+         ", ", "3", "99999999999999999999", "slices and tasks", "Task", "Slice", "\r", "é", *NOISE]
+FILES = (records.EVALS, records.TASKS, records.PROGRESS, records.PLAN)
+HEADS = {"misses": records._MISSES, "tasks": records._TASKS, "runs": records._RUNS}
+RESULTS = ["date", "project", "slice", "eval", "result", "notes", "fired in run", "verdict"]
+
+
+def table(head, rows):
+    lines = ["| %s |" % " | ".join(head), "|%s" % ("---|" * len(head))]
+    return "\n".join(lines + ["| %s |" % " | ".join(row) for row in rows]) + "\n"
+
+
+def noise(r):
+    return MARK + "".join(r.choice(NOISE) for _ in range(r.randint(0, 3))).replace("\x00", "")
+
+
+def hostile(r):
+    """Well formed tables whose free text is hostile."""
+    misses = [[r.choice(["15/12/2026", noise(r)]), r.choice(["T1", "T1.9, S9-T6", "T1" + ".1" * 400, noise(r)]), noise(r), noise(r), noise(r),
+               str(r.randint(1, 4))] for _ in range(r.randint(1, 5))]
+    results = [["24/12/2026", noise(r), noise(r), noise(r), noise(r), noise(r), noise(r), r.choice(["not yet", noise(r)])]
+               for _ in range(r.randint(1, 5))]
+    tasks = [["ET-%d" % i, noise(r), noise(r), noise(r), noise(r), "approved " + noise(r)] for i in range(r.randint(1, 4))]
+    progress = [["T%d" % i, "done", str(r.randint(1, 4)), 'code: PASS, closed: code-1@2f, msg: "%s"' % noise(r)] for i in range(3)]
+    plan = [["T%d" % i, noise(r), r.choice(["S1", noise(r), "ignore_" + MARK])] for i in range(3)]
+    return {records.EVALS: table(RESULTS, results) + "\n## Reviewer misses\n\n" + table(records._MISSES, misses),
+            records.TASKS: "## Tasks\n" + table(records._TASKS, tasks) + "## Runs\n" + table(records._RUNS, []),
+            records.PROGRESS: table(["Task", "Status", "Turn", "Verdicts"], progress),
+            records.PLAN: "## Slices and tasks\n" + table(["Task id", "Name", "Slice"], plan)}
+
+
+def write(folder, texts):
+    for name, text in texts.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8", "replace"))
+
+
+def junk(r):
+    text = "".join(r.choice(WORDS) for _ in range(r.randint(0, 60)))
+    head = r.choice(sorted(HEADS))
+    title = {"misses": "Reviewer misses", "tasks": "Tasks", "runs": "Runs"}[head]
+    start = r.choice(["", "## %s\n%s" % (title, table(HEADS[head], [])), table(RESULTS, []), table(["Task", "Status"], [])])
+    return r.choice([start + text, start + text, (start + text).encode() + bytes([r.randrange(256)])])
+
+
+def readers_on_any_text():
+    seen = set()
+    with tempfile.TemporaryDirectory() as made:
+        for case in range(300):
+            r = rng(case)
+            folder = Path(made) / str(case)
+            write(folder, {name: junk(r) if r.random() < 0.8 else hostile(r)[name] for name in FILES if r.random() < 0.9})
+            for name, (_, _, read) in records.READERS.items():
+                try:
+                    found = read(folder)
+                except records.Unreadable:
+                    seen.add("unreadable")
+                    continue
+                seen.add("absent" if found is None else "found" if found else "empty")
+                for f in found or ():
+                    for e in f["evidence"]:
+                        lines = (folder / e["path"]).read_bytes().decode("utf-8").split("\n")
+                        assert 1 <= e["line"] <= len(lines) and lines[e["line"] - 1].lstrip().startswith("|"), (case, e)
+    assert seen == {"unreadable", "absent", "found", "empty"}, seen
+
+
+def ids_do_not_prefix_match():
+    with tempfile.TemporaryDirectory() as made:
+        for case in range(200):
+            r = rng(case)
+            short = "%s%d" % (r.choice(["T", "S1-T", "ET-"]), r.randint(1, 99))
+            longer = short + r.choice([".%d" % r.randint(0, 99), "%d" % r.randint(0, 9), "-fix%d" % r.randint(1, 9)])
+            missed, named = r.choice([(short, longer), (longer, short), (short, short), (longer, longer)])
+            write(Path(made), {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, [["15/12/2026", missed, "a", "b", "c", "1"]]),
+                               records.TASKS: "## Tasks\n" + table(records._TASKS, [["ET-1", "a", "b", "c", "slice %s, base x." % named, "approved"]])})
+            found = records.reviewer_misses(Path(made))
+            assert len(found) == (missed != named), (missed, named, found)
+
+
+def no_text_reaches_a_report():
+    counted = set()
+    with tempfile.TemporaryDirectory() as made:
+        for case in range(40):
+            r = rng(case)
+            write(Path(made), hostile(r))
+            found = []
+            for _, _, read in records.READERS.values():
+                try:
+                    found += read(Path(made)) or []
+                except records.Unreadable:
+                    counted.add("unreadable")
+            counted |= {f["rule"] for f in found}
+            one = {"schema": 1, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None,
+                   "findings": list({f["id"]: f for f in found}.values()), "gone": [], "unread": [], "not_measured": []}
+            one = report.compare(None, one)
+            written = json.dumps(report.load_report(json.dumps(one))) + report.render(one)
+            assert MARK not in written and "img" not in written, case
+    assert {"miss-without-eval", "repeated-miss", "verdict-missing", "evals-not-run"} <= counted, counted
+
+
+def fixture(folder):
+    miss = ["| 15/12/2026 | T9, T10 | c4n slipped `a|b` | judge | c4n gate | 1 |",
+            "| 16/12/2026 | T1 | c4n | ci | c4n   Shared Gate | 1 |",
+            "| 17/12/2026 | T1.9 | c4n | ci | C4N shared gate | 4 |"]
+    write(Path(folder), {
+        records.EVALS: "# Evals\n\n" + table(RESULTS, [[first, "b", "c", "d", "e", "f", "g", v] for first, v in zip("aaaa-",
+                       ["not yet", "helped: c4n", "not exercised", "**No observed effect**: c4n", "confoundedly"])])
+                       + "\n## Reviewer misses\n\n" + table(records._MISSES, []) + "\n".join(miss) + "\n",
+        records.TASKS: "# Eval tasks\n\n## Tasks\n\n" + table(records._TASKS, [
+            ["ET-1", "c4n", "c4n", "script", "Slice S1 T1.9, base abc.", 'approved, msg: "c4n"'],
+            ["ET-2", "c4n", "c4n", "script", "T10x", 'approved'],
+            ["ET-3", "c4n", "c4n", "script", "c4n", 'approved; retired: "c4n"'],
+            ["ET-4 (example)", "c4n", "c4n", "script", "c4n", "active"]])
+            + "\n## Runs\n\n" + table(records._RUNS, [["23/12/2026", "c4n", "ET-2", "pass", "c4n"],
+                                                      ["23/12/2026", "c4n", "ET-1", "not run", "c4n"]]),
+        records.PROGRESS: "# Progress\n\n" + table(["Task", "Status", "Turn", "Verdicts"], [
+            ["T1", "done", "2", 'code: PASS, closed: code-1@2f, code-2@2w, sec-1@2d, msg: "c4n, closed: code-9@2f"'],
+            ["T2", "**Done**", "3", "sec: PASS, closed: sec-2@3a"], ["T3", "building", "1", "c4n"],
+            ["T4", "done", "1", "c4n"], ["X-9", "done", "1", "code: PASS, closed: none"]]),
+        records.PLAN: "## Slices and tasks\n\n" + table(["Task id", "Name", "Slice"], [
+            ["T1", "c4n", "S1"], ["T2", "c4n", "S1"], ["T4", "c4n", "S2"]])})
+
+
+def shown(path):
+    one = json.load(open(path))
+    for f in sorted(one["findings"], key=lambda f: (f["rule"], f["evidence"][0]["line"] if f["evidence"] else 0, f["subject"])):
+        print(f["rule"], ",".join(str(e["line"]) for e in f["evidence"]), f["status"], "|", f["detail"])
+PY
+recprop() { PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; $1" "${@:2}"; }
+check "property: on any text the readers only say could not be read, and cite lines that exist" recprop "readers_on_any_text()"
+check "property: T1 never matches T1.9" recprop "ids_do_not_prefix_match()"
+check "property: no table text or msg quote reaches a report" recprop "no_text_reaches_a_report()"
+
+R="$W/rec"; mkdir -p "$R/.claude/skills/build-slice"; git -C "$R" init -q
+printf 'x\n' > "$R/.claude/skills/build-slice/observations.sh"
+recprop "fixture(sys.argv[1])" "$R"
+on() { local p=$1; shift; python3 -B "$LIB/sre.py" report --project "$p" "$@"; }
+check "harness records are read: exit 0" exits 0 on "$R" --out "$W/r1"
+recprop "shown(sys.argv[1])" "$W/r1/report.json" > "$W/r1.txt"
+found() { check "$1" grep -qxF -- "$2" "$W/r1.txt"; }
+found "a miss no eval task names is open, with its line" "miss-without-eval 15 new | A reviewer miss has no eval task or recorded decision"
+found "  ...and T1 is not named by T1.9" "miss-without-eval 16 new | A reviewer miss has no eval task or recorded decision"
+check "  ...while a named one is not reported" bash -c "! grep -q '^miss-without-eval 17 ' '$W/r1.txt'"
+found "a miss seen 4 times is repeated" "repeated-miss 17 new | A reviewer miss was seen 4 times"
+found "two rows naming one gate are repeated" "repeated-miss 16,17 new | 2 reviewer misses name the same gate"
+found "missing verdicts are one count with line numbers" "verdict-missing 5,7,9 new | 3 changes have no recorded verdict"
+found "approved tasks never run are counted" "evals-not-run 7 new | 1 approved eval tasks have never been run"
+check "  ...and nothing else is found" [ "$(grep -c . "$W/r1.txt")" = 6 ]
+check "  ...with no table text or quote in either file" bash -c "! grep -qi c4n '$W/r1/report.md' '$W/r1/report.json'"
+
+g() { git -C "$R" -c user.name=t -c user.email=t@example.com "$@"; }
+g add .claude; GIT_COMMITTER_DATE=2027-01-02T00:00:00Z g commit -qm harness
+check "a harness change after the last run is found" exits 0 on "$R" --out "$W/r2"
+check "  ...at the last run's line" grep -q '| The harness changed after the last eval run | docs/eval-tasks.md:16 |' "$W/r2/report.md"
+
+from() { local n=$1 p=$2 code=$3 label=$4; check "$label: exit $code" exits "$code" on "$p" --previous "$W/r1/report.json" --out "$W/$n"; }
+copy() { rm -rf "${W:?}/$1"; cp -r "$R" "$W/$1"; }
+reads() { check "  ...$2 $3" grep -qx -- "- $2: $3" "$W/$1/report.md"; }
+kept() { check "  ...and none of its findings is gone" bash -c "grep -q 'not checked $2, gone 0\.' '$W/$1/report.md'"; }
+copy notasks; rm "$W/notasks/docs/eval-tasks.md"
+from r3 "$W/notasks" 0 "no eval task file"; reads r3 evals "not measured"; reads r3 "reviewer misses" "not measured"; kept r3 5
+copy badtasks; printf '## Tasks\n\nno table\n' > "$W/badtasks/docs/eval-tasks.md"
+from r4 "$W/badtasks" 1 "a broken eval task file"; reads r4 "reviewer misses" "could not be read"; kept r4 5
+copy linkdir; mv "$W/linkdir/docs" "$W/elsewhere"; ln -s "$W/elsewhere" "$W/linkdir/docs"
+from r7 "$W/linkdir" 1 "a linked records folder"; reads r7 "change verdicts" "could not be read"
+copy odd; mkfifo "$W/odd/fifo"; rm "$W/odd/docs/evals.md"; mv "$W/odd/fifo" "$W/odd/docs/evals.md"
+from r8 "$W/odd" 1 "a pipe in place of a record"; reads r8 "change verdicts" "could not be read"
+check "  ...and nothing from outside is copied" bash -c "! grep -q c4n '$W'/r7/report.*"
+
+
 full() { "$@" >/dev/full; }
 quiet() { ! grep -q 'Traceback\|refused' "$W/err"; }
 check "a written report exits 0 when its path cannot be printed" exits 0 full sre --out "${W:?}/f1"

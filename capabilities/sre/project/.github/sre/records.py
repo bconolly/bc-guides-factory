@@ -1,12 +1,41 @@
-"""The one reader of files and of git for the report."""
+"""The readers for the harness records and the rules over them.
+
+A record is untrusted. Only ids, dates, line numbers and counts leave this module, inside fixed sentences.
+A reader returns None when its records are absent, raises Unreadable when they are present and cannot be
+read, and otherwise returns its findings.
+"""
+import functools
 import os
+import re
 import stat
 import subprocess
+from datetime import datetime
+from pathlib import Path
+
+import report
 
 MAX_BYTES = 5 * 1024 * 1024
+MAX_ROWS = 2000
+MAX_IDS = 20
+MAX_ID = 40
+MAX_CITED = 500
+EVALS, TASKS = "docs/evals.md", "docs/eval-tasks.md"
+PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
+_ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
+_TOKEN = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
+_DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
+_SEPARATOR = re.compile(r"\|(\s*:?-{3,}:?\s*\|?)+")
+_VERDICT = re.compile(r"[*_` ]*(helped|hurt|no observed effect|confounded)\b", re.IGNORECASE)
+_MISSES = ["date", "task", "what slipped", "caught by", "gate that should have caught it", "times seen"]
+_TASKS = ["id", "input", "criteria", "check", "source", "status"]
+_RUNS = ["date", "change", "task", "result", "evidence"]
 
 
 class Refused(Exception):
+    pass
+
+
+class Unreadable(ValueError):
     pass
 
 
@@ -26,3 +55,168 @@ def git_output(project, *args):
     done = subprocess.run(["git", "-C", str(project), "-c", "log.showSignature=false", *args],
                           capture_output=True, text=True, env=env, timeout=30, check=True)
     return done.stdout.strip()
+
+
+def _reader(read):
+    @functools.wraps(read)
+    def guarded(project):
+        try:
+            return read(Path(project).resolve())
+        except (OSError, ValueError, RuntimeError, Refused, subprocess.SubprocessError) as error:
+            raise Unreadable(type(error).__name__) from None
+    return guarded
+
+
+def _text_of(project, name):
+    """None when absent. A link anywhere on the way is refused, so nothing outside the project is read."""
+    path = project / name
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    if path.resolve() != path:
+        raise Refused("%s is reached through a symbolic link" % name)
+    return read_capped(path).decode("utf-8")
+
+
+def _tables(text):
+    """Returns (heading, header, rows) for each table. A blank line does not end one."""
+    lines = text.split("\n")
+    heading, tables, rows = "", [], None
+    for n, line in enumerate(lines, 1):
+        line = line.strip()
+        if line.startswith("## "):
+            heading, rows = line[3:].strip().casefold(), None
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.removeprefix("|").removesuffix("|"))]
+        if n < len(lines) and _SEPARATOR.fullmatch(lines[n].strip()):
+            rows = []
+            tables.append((heading, [c.casefold() for c in cells], rows))
+        elif rows is not None and not _SEPARATOR.fullmatch(line):
+            rows.append((n, cells))
+    return tables
+
+
+def _rows(rows, header):
+    if len(rows) > MAX_ROWS or any(len(cells) < len(header) for _, cells in rows):
+        raise ValueError("table rows")
+    return rows
+
+
+def _section(text, heading, header):
+    """The rows under `## heading`, or None without that heading."""
+    if not any(line.strip().casefold() == "## " + heading for line in text.split("\n")):
+        return None
+    found = [rows for name, top, rows in _tables(text) if name == heading and top == header]
+    if not found:
+        raise ValueError("no %s table" % heading)
+    return _rows([row for rows in found for row in rows], header)
+
+
+def _is_id(word):
+    return len(word) <= MAX_ID and _ID.fullmatch(word) is not None
+
+
+def _finding(rule, subject, severity, path, lines, detail=None):
+    cited = [{"path": path, "line": n} for n in lines[:MAX_CITED]]
+    return report.finding(rule, subject, severity, cited, detail or report.RULES[rule][2])
+
+
+def _miss_keys(rows):
+    """Yields (line, key, ids, cells). The key is made of the date and task ids, so it survives a moved row."""
+    seen = {}
+    for n, cells in rows:
+        ids = [t for t in _TOKEN.findall(cells[1]) if _is_id(t)][:MAX_IDS]
+        date = cells[0] if _DATE.fullmatch(cells[0]) else "no date"
+        key = "%s %s" % (date, " ".join(ids) or "no task id")
+        seen[key] = seen.get(key, 0) + 1
+        yield n, key if seen[key] == 1 else "%s (%d)" % (key, seen[key]), ids, cells
+
+
+def _repeated(misses):
+    gates, found = {}, []
+    for n, key, _, cells in misses:
+        if not re.fullmatch(r"[0-9]{1,4}", cells[-1]):
+            raise ValueError("times seen")
+        if int(cells[-1]) >= 2:
+            found.append(_finding("repeated-miss", key, "medium", EVALS, [n],
+                                  "A reviewer miss was seen %d times" % int(cells[-1])))
+        gate = " ".join(cells[-2].casefold().split())
+        if gate:
+            gates.setdefault(gate, []).append((n, key))
+    for group in gates.values():
+        if len(group) > 1:
+            found.append(_finding("repeated-miss", "gate of " + group[0][1], "medium", EVALS,
+                                  [n for n, _ in group], "%d reviewer misses name the same gate" % len(group)))
+    return found
+
+
+@_reader
+def reviewer_misses(project):
+    evals, tasks = _text_of(project, EVALS), _text_of(project, TASKS)
+    rows = None if evals is None else _section(evals, "reviewer misses", _MISSES)
+    approved = None if tasks is None else _section(tasks, "tasks", _TASKS)
+    if rows is None or approved is None:
+        return None
+    named = {t for _, cells in approved for t in _TOKEN.findall(cells[-2])}
+    misses = list(_miss_keys(rows))
+    open_misses = [_finding("miss-without-eval", key, "medium", EVALS, [n]) for n, key, ids, _ in misses
+                   if not named & {*ids, report.finding_id("miss-without-eval", key)}]
+    return open_misses + _repeated(misses)
+
+
+@_reader
+def change_verdicts(project):
+    text = _text_of(project, EVALS)
+    tables = [(top, rows) for _, top, rows in _tables(text or "") if top[-1] == "verdict"]
+    if not tables:
+        return None
+    missing = [n for top, rows in tables for n, cells in _rows(rows, top) if not _VERDICT.match(cells[-1])]
+    if not missing:
+        return []
+    return [_finding("verdict-missing", EVALS, "low", EVALS, missing,
+                     "%d changes have no recorded verdict" % len(missing))]
+
+
+def _changed_since(project, runs):
+    """The line of the last run, when the harness has a commit dated after it."""
+    if not runs:
+        return None
+    last, line = max((datetime.strptime(cells[0], "%d/%m/%Y").date().isoformat(), n) for n, cells in runs)
+    changed = git_output(project, "log", "-1", "--format=%cs", "--ignore-missing", "HEAD", "--", ".claude", "template/.claude")
+    return line if changed > last else None
+
+
+@_reader
+def evals(project):
+    text = _text_of(project, TASKS)
+    if text is None:
+        return None
+    tasks, runs = _section(text, "tasks", _TASKS), _section(text, "runs", _RUNS)
+    if tasks is None or runs is None:
+        return None
+    ran = [(n, cells) for n, cells in runs if cells[3].casefold().startswith(("pass", "fail"))]
+    done = {cells[2] for _, cells in ran}
+    never = [n for n, cells in tasks
+             if _is_id(cells[0]) and cells[0] not in done and "retired:" not in cells[-1].casefold()]
+    found = []
+    if never:
+        found.append(_finding("evals-not-run", "never run", "medium", TASKS, never,
+                              "%d approved eval tasks have never been run" % len(never)))
+    line = _changed_since(project, ran)
+    if line:
+        found.append(_finding("evals-not-run", "changed after the last run", "medium", TASKS, [line],
+                              "The harness changed after the last eval run"))
+    return found
+
+
+def _missing(*names):
+    return "no record in " + " and ".join(names), "add the table the harness keeps there"
+
+
+READERS = {
+    "evals": (*_missing(TASKS), evals),
+    "reviewer misses": (*_missing(EVALS, TASKS), reviewer_misses),
+    "change verdicts": (*_missing(EVALS), change_verdicts),
+}

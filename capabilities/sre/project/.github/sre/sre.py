@@ -19,12 +19,8 @@ import report
 from records import MAX_BYTES, Refused, read_capped
 
 
-def _absent(_project):
-    return None
-
-
-SOURCES = tuple((name, "its records are not read in this version", "arrives in a later version", _absent)
-                for name in report.SOURCE_NAMES)
+LATER = ("its records are not read in this version", "arrives in a later version", lambda _project: None)
+SOURCES = tuple((name, *records.READERS.get(name, LATER)) for name in report.SOURCE_NAMES)
 
 
 def collect(project):
