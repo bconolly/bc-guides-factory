@@ -145,7 +145,7 @@ An absent source is "not measured" and exits 0. A source that is present but bro
 
 ### Report format
 
-`report.md` always has these sections in this order. `report.json` holds the same facts under `"schema": 1`.
+`report.md` always has these sections in this order. `report.json` holds the same facts under `"schema": 2`.
 
 ```
 # SRE report 24/12/2026 14:05 UTC, COMPLETE
@@ -231,7 +231,7 @@ This repo has no app flows, so its coverage section reads "n/a, no `docs/sre/sre
 | `coverage-gap`, `unclassified-criterion` | medium | See coverage |
 | `wrangler-observability` | medium | Logs or traces are off, or the sampling rate is below 1, in a Worker that serves a flow |
 | `miss-without-eval`, `failure-without-eval` | medium | No eval task names it and there is no `no-eval` decision |
-| `repeated-miss` | medium | "Times seen" is 2 or more, or two rows name the same gate |
+| `repeated-miss` | medium | "Times seen" is 2 or more, or two rows name the same gate, and there is no `no-eval` decision at that count |
 | `evals-not-run` | medium | Files under `.claude/` or `template/.claude/` changed after the last eval run, or approved tasks have never been run |
 | `verdict-missing`, `rag-unused`, `rag-empty` | low | Counts from the records |
 
@@ -413,6 +413,8 @@ These belong to this set and move to `docs/plan/security.md` when the plan is ap
 | 1 What a pull request holds after shadow | A proposal |
 | 2 A model in scheduled runs | No, for now |
 | 3 Telemetry in a public repo | Not collected on a schedule unless `sre.toml` opts in |
+| Earlier findings of a source that could not be read | Listed as "not checked", with their own count |
+| Does `no-eval` close a `repeated-miss`? | Yes, until it recurs: a higher count opens it again |
 | 4 and 5 | Not asked yet. They matter only for S45 and S46 |
 
 In the live plan S40's criteria are AC-124 to AC-129.
