@@ -31,22 +31,37 @@ pre{background:var(--ink);color:#e8efee;border-radius:8px;padding:12px;overflow:
 {
   "title": "Shared brain: architecture decisions",
   "stage": "Architecture: shared brain",
-  "subtitle": "All questions are answered, so there is nothing to pick here. Nothing is built until you approve the plan.",
+  "subtitle": "You chose a small go-between service, the relay. That raises three questions. Pick an option, add a note if you like, then copy or download the answer. Nothing is built until you approve the plan.",
   "source": "Source: docs/plan/architecture-brain.md. How GitHub and cloud sessions behave is not verified yet. S30 tests it first.",
   "diagram": {"layers": [
     {"name": "People and agents", "nodes": [{"text": "Owner: browser or phone"}, {"text": "Agent: terminal or cloud session"}]},
     {"name": "Command in each project", "nodes": [{"text": "check"}, {"text": "find"}, {"text": "suggest"}, {"text": "review"}]},
     {"name": "Rules", "nodes": [{"text": "Fact format"}, {"text": "Problems"}, {"text": "Accepted only by a person's merge", "key": true}]},
+    {"name": "Relay (one per brain, holds the GitHub token)", "nodes": [{"text": "Fixed calls only", "key": true}, {"text": "Cannot merge"}]},
     {"name": "GitHub", "nodes": [{"text": "Suggestions as issues"}, {"text": "Review workflow: opens the pull request"}, {"text": "Owner merges", "key": true}]},
     {"name": "Storage", "nodes": [{"text": "One private brain repo per customer"}]}
   ]},
-  "decisions": [],
+  "decisions": [
+    {"id": "BQ-7", "question": "Do you agree to the relay's risks and the changed security answers?", "options": [
+      {"key": "a", "label": "Accept for Armature's own brain, if S30 part 1 passes", "for": "No session holds a GitHub token, and the relay cannot merge. One path works for cloud and local sessions.", "against": "A wrong or changed relay could give sessions false facts, and they could not tell. A leaked session key would let anyone read the brain until you change it. Facts pass through Cloudflare. Look again before any customer's data goes in.", "suggested": true},
+      {"key": "b", "label": "Do not accept", "for": "No service on the internet to look after.", "against": "A test on 23/12/2026 suggests cloud sessions cannot use the brain without it. Only your own computer would work, by terminal or Remote Control."}
+    ]},
+    {"id": "BQ-8", "question": "May the relay's tests use Node's built-in runner with random cases, instead of fast-check?", "options": [
+      {"key": "a", "label": "Yes, for this one file", "for": "Keeps this repo free of npm packages, and is quicker to build this week.", "against": "An exception to CLAUDE.md. A failing case is not automatically made smaller.", "suggested": true},
+      {"key": "b", "label": "No, use fast-check", "for": "Follows CLAUDE.md as written.", "against": "Adds the repo's first npm package for tests outside the rag capability, and an install step to its test run."}
+    ]},
+    {"id": "BQ-9", "question": "May the intent's Platform line say that a small relay sits in front of each brain?", "options": [
+      {"key": "a", "label": "Yes, add one line", "for": "The intent names only a private Git repo. The relay stores nothing and is not a database or search server, so scope does not change.", "against": "The intent has to be edited and confirmed again.", "suggested": true},
+      {"key": "b", "label": "No, leave the intent as it is", "for": "No edit.", "against": "The intent and the design would not match."}
+    ]}
+  ],
   "decided": [
+    {"title": "Relay", "text": "Owner, 23/12/2026: \"1 and 2 please. I'm not home for another week and would be good to test before I am\". The relay and cloud sessions are proved first. Your own computer and Remote Control are proved when you are home."},
     {"title": "BQ-5 Leftover risk of the free design", "text": "Owner, 22/12/2026: accepted for Armature's own brain, if S30 passes. GitHub does not block a faulty workflow, or you, from changing main directly. The check flags it afterwards. Look again before any customer's data goes in."},
-    {"title": "BQ-6 Changed security answers", "text": "Owner, 22/12/2026: agreed for Armature's own brain, if S30 passes. Look again before any customer's data goes in."},
+    {"title": "BQ-6 Changed security answers", "text": "Owner, 22/12/2026: agreed for Armature's own brain, if S30 passes. Look again before any customer's data goes in. The relay changes some of them (BQ-7)."},
     {"title": "BQ-1 Protecting a person's merge", "text": "Owner, 22/12/2026: option A. Sessions can read facts and write issues, but not change files or merge. A workflow opens the pull request and you merge it. Option B, a separate agent account with flagging only, is the fallback. Not proven until S30 passes."},
     {"title": "BQ-2 GitHub plan", "text": "Owner, 22/12/2026: no paid plan to begin with. This replaces the earlier yes."},
-    {"title": "BQ-3 Your own access", "text": "Owner, 22/12/2026: your full access stays out of every Claude session, and you merge only in a browser or the GitHub phone app. Option A adds one limited token made on your account. The brain is kept outside Claude's GitHub connection, so a cloud session cannot attach it by itself."},
+    {"title": "BQ-3 Your own access", "text": "Owner, 22/12/2026: your full access stays out of every Claude session, and you merge only in a browser or the GitHub phone app. With the relay, no session holds a GitHub token for the brain. The brain is kept outside Claude's GitHub connection, so a cloud session cannot attach it by itself."},
     {"title": "One brain per customer", "text": "Owner, 22/12/2026: a private Git repo per customer, not per project."},
     {"title": "Final yes", "text": "Owner, 22/12/2026: a person merges in GitHub, everywhere. No passphrase."},
     {"title": "Review", "text": "Owner, 22/12/2026: one at a time in the terminal, and by questions in the chat for cloud sessions, including Claude Desktop and mobile."},
