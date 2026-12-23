@@ -4,6 +4,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
 factory="$(cd "$here/../.." && pwd -P)"
 . "$factory/capabilities/_lib/sha256.sh"
+. "$factory/capabilities/_lib/plain.sh"
 
 die() { echo "active-security: $*" >&2; exit 2; }
 say() { echo "active-security: $*"; }
@@ -16,7 +17,7 @@ usage() {
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
 case "$cmd" in install|status|uninstall) ;; *) usage ;; esac
-project=""; force=0
+project=""; force=0; fresh=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) [ $# -ge 2 ] || usage; project="$2"; shift ;;
@@ -72,10 +73,7 @@ check_dest() {
 
 record_rel=.armature/active-security.sha256
 
-record_safe() {
-  local dir="$project/.armature" file="$project/$record_rel"
-  [ ! -L "$dir" ] && [ ! -L "$file" ] && { [ ! -e "$dir" ] || [ -d "$dir" ]; } && { [ ! -e "$file" ] || [ -f "$file" ]; }
-}
+record_safe() { armature_plain "$project" "$project/$record_rel"; }
 
 record_usable() {
   local file="$project/$record_rel"
@@ -94,6 +92,20 @@ unedited() {
   known="$(recorded_lines "$1")"
   [ -n "$known" ] || known="$(lines_for "$here/released.sha256" "$1")"
   grep -qxF -- "$hash  $1" <<<"$known"
+}
+
+kept_mark="$(printf '%064d' 0)"
+marked() { record_safe && [ -f "$project/$record_rel" ] && grep -qxF -- "$kept_mark  $1" "$project/$record_rel"; }
+keep_mark() { hashes+="$kept_mark  $1"$'\n'; }
+plain_file() { [ ! -L "$project/$1" ] && [ -f "$project/$1" ]; }
+present() { [ -e "$project/$1" ] || [ -L "$project/$1" ]; }
+held() {
+  present "$2" && { [ "$force" = 0 ] || [ "$1" = seed ]; } && { marked "$2" || { [ "$1" = seed ] && [ "$fresh" = 1 ]; }; }
+}
+
+say_held() {
+  if [ "$1" = seed ]; then say "kept your $2 (it is yours, so it is never replaced)"
+  else say "kept your $2 (an uninstall kept it)"; kept=1; fi
 }
 
 add_line() {
@@ -120,6 +132,11 @@ save_record() {
 install_one() {
   local kind="$1" rel="$2" dest="$project/$2" source
   source="$(src "$kind" "$rel")"
+  if held "$kind" "$rel"; then
+    keep_mark "$rel"
+    cmp -s "$source" "$dest" || say_held "$kind" "$rel"
+    return 0
+  fi
   if ! cmp -s "$source" "$dest"; then
     if [ -e "$dest" ]; then
       if [ "$kind" = seed ]; then say "kept your $rel (it is yours, so it is never replaced)"; return 0; fi
@@ -141,6 +158,7 @@ record_progress() {
   local entry kind rel source
   for entry in "${list[@]:done_count}"; do
     IFS=$'\t' read -r kind rel <<<"$entry"
+    if held "$kind" "$rel"; then keep_mark "$rel"; continue; fi
     [ "$kind" != seed ] || continue
     source="$(src "$kind" "$rel")"
     { cmp -s "$source" "$project/$rel" && add_line "$source" "$rel"; } || keep_line "$rel" "$source"
@@ -151,6 +169,7 @@ record_progress() {
 do_install() {
   local entry kind rel
   list=(); hashes=""; kept=0; done_count=0
+  record_usable || fresh=1
   if ! record_usable && ! record_absent; then
     say "ignoring $record_rel: it is not a readable plain file of sha256 lines, so differing files are kept"
   fi
@@ -185,7 +204,8 @@ do_status() {
   local kind rel dest bad=0
   while IFS=$'\t' read -r kind rel; do
     dest="$project/$rel"
-    if [ ! -e "$dest" ]; then echo "  missing  $rel"; bad=1
+    if ! present "$rel"; then echo "  missing  $rel"; bad=1
+    elif ! plain_file "$rel"; then echo "  blocked  $rel (a link, folder or pipe is in its place)"; bad=1
     elif cmp -s "$(src "$kind" "$rel")" "$dest"; then echo "  current  $rel"
     else echo "  changed  $rel"; fi
   done < <(files)
@@ -195,19 +215,45 @@ do_status() {
   return "$bad"
 }
 
-do_uninstall() {
-  local kind rel dest dir
-  while IFS=$'\t' read -r kind rel; do
-    dest="$project/$rel"
-    [ -e "$dest" ] || continue
-    check_path "$rel"
-    if cmp -s "$(src "$kind" "$rel")" "$dest" || { [ "$kind" != seed ] && unedited "$rel"; }; then
-      rm -f "$dest"; say "removed $rel"
-      dir="$(dirname "$rel")"
-      while [ "$dir" != . ] && rmdir "$project/$dir" 2>/dev/null; do dir="$(dirname "$dir")"; done
-    else say "kept your changed $rel; remove it yourself if you no longer need it"; fi
-  done < <(files)
+removable() {
+  ! held "$1" "$2" && plain_file "$2" && { [ "$1" != seed ] || record_usable; } &&
+    { cmp -s "$(src "$1" "$2")" "$project/$2" || { [ "$1" != seed ] && unedited "$2"; }; }
+}
+
+remove_file() {
+  local dir
+  rm -f "$project/$1"; say "removed $1"
+  dir="$(dirname "$1")"
+  while [ "$dir" != . ] && rmdir "$project/$dir" 2>/dev/null; do dir="$(dirname "$dir")"; done
+}
+
+forget_record() {
   if record_safe; then rm -f "$project/$record_rel"; rmdir "$project/.armature" 2>/dev/null || true; fi
+}
+
+do_uninstall() {
+  local entry kind rel old marks lasting=0 gone=() stay=()
+  mapfile -t list < <(files)
+  for entry in "${list[@]}"; do
+    IFS=$'\t' read -r kind rel <<<"$entry"
+    present "$rel" || continue
+    check_path "$(dirname "$rel")"
+    if removable "$kind" "$rel"; then gone+=("$rel"); continue; fi
+    stay+=("$rel")
+    [ "$kind" = seed ] || lasting=1
+  done
+  hashes=""
+  for rel in ${stay[@]+"${stay[@]}"}; do keep_mark "$rel"; done
+  marks="$hashes"
+  [ "$lasting" = 0 ] || record_safe ||
+    die "cannot record the files to keep, so nothing was removed: move aside $record_rel or .armature, which is not a plain file or folder"
+  if [ -n "$marks" ] && record_safe; then
+    for rel in ${gone[@]+"${gone[@]}"}; do old="$(recorded_lines "$rel")"; hashes+="${old:+$old$'\n'}"; done
+    save_record "$hashes"
+  fi
+  for rel in ${gone[@]+"${gone[@]}"}; do remove_file "$rel"; done
+  for rel in ${stay[@]+"${stay[@]}"}; do say "kept your $rel; remove it yourself if you no longer need it"; done
+  if [ "$lasting" = 1 ]; then save_record "$marks"; else forget_record; fi
 }
 
 "do_$cmd"

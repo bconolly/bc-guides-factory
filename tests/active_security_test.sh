@@ -176,6 +176,10 @@ row fuzz parse 101 "" fuzz-parse.log ""
 printf 'error: could not compile\n' > "$O/fuzz-parse.log"
 check "a fuzz build failure is a tool error, exit 2, not a crash" bash -c "[ \$(python3 '$FP' '$O' >/dev/null 2>&1; echo \$?) = 2 ] && jq -e '(.candidates | length) == 0 and (.errors | length) == 1' '$O/active-findings.json' >/dev/null"
 mkfix
+row fuzz - 101 "" fuzz-list.log ""
+printf "thread 'main' panicked at /work/app/src/lib.rs:3:9:\nboom\n" > "$O/fuzz-list.log"
+check "a panic in cargo fuzz list is a tool error, exit 2, not a crashed target" bash -c "[ \$(python3 '$FP' '$O' >/dev/null 2>&1; echo \$?) = 2 ] && jq -e '(.candidates | length) == 0 and (.errors | length) == 1' '$O/active-findings.json' >/dev/null"
+mkfix
 row nuclei local 1 nuclei-local.jsonl nuclei-local.log ""
 check "a failed tool exits 2" [ "$(rc python3 "$FP" "$O")" = 2 ]
 mkfix
@@ -384,7 +388,7 @@ check "that refusal comes before any file is written" cmp -s "$OLD/.github/activ
 
 UF2="$W/upfactory2"; cp -a "$UF" "$UF2"; mkdir -p "$W/failing"
 fail_at_run() {
-  printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in */.github/active-security/run.sh) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v $1)" > "$W/failing/$1"
+  printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in */%s) exit 1 ;; esac\nexec %s "$@"\n' "${2:-.github/active-security/run.sh}" "$(command -v $1)" > "$W/failing/$1"
   chmod +x "$W/failing/$1"
 }
 for tool in cp chmod; do
@@ -560,6 +564,90 @@ check "property: an edited file is never replaced without --force and an unedite
 
 nb="$W/nb"; mkdir -p "$nb"; for t in bash cut shasum perl env; do ln -sf "$(command -v $t)" "$nb/$t" 2>/dev/null; done
 check "the shared sha256 helper falls back to shasum" test "$(PATH="$nb" bash -c ". '$ROOT/capabilities/_lib/sha256.sh'; sha256_of '$SBX'")" = "$(sha256sum < "$SBX" | cut -d' ' -f1)"
+
+uun() { OUT="$(timeout 20 bash "$UI" uninstall --project "$U" 2>&1)"; CODE=$?; }
+old_back() { cp "$OLD/$RUNREL" "$U/$RUNREL"; }
+old_stays() { cmp -s "$OLD/$RUNREL" "$U/$RUNREL"; }
+for how in recorded unlisted refused; do
+  upproject "$U"
+  case "$how" in unlisted) rm "$U/$REC" ;; refused) echo junk >> "$U/$REC" ;; esac
+  echo mine >> "$U/$RUNREL"; uun
+  check "uninstall says it kept a $how file" eval '[ $CODE = 0 ] && grep -qF "kept your $RUNREL" <<<"$OUT"'
+  old_back; upinstall "$U"
+  check "a later install keeps the $how file, though released.sha256 lists it, and exits 1" eval '[ $CODE = 1 ] && old_stays'
+  uun
+  check "a later uninstall keeps the $how file" eval '[ $CODE = 0 ] && old_stays'
+done
+upproject "$U"; echo mine >> "$U/$RUNREL"; uun; cp "$(upsrc "$RUNREL")" "$U/$RUNREL"; upinstall "$U"; uun
+check "a kept file is not removed even when it now matches the factory" test -f "$U/$RUNREL"
+upinstall "$U" --force; uun
+check "--force releases a kept file, and a full uninstall then leaves no record" eval '[ ! -e "$U/$RUNREL" ] && [ ! -e "$U/.armature" ]'
+upproject "$U"; echo mine >> "$U/$SCOPEREL"; uun; cp "$UC/seed/$SCOPEREL" "$U/$SCOPEREL"; uun
+check "a kept seed file is not removed by a later uninstall" test -f "$U/$SCOPEREL"
+rm -rf "$U"; mkdir -p "$U"; upinstall "$U"; uun
+check "a full uninstall with nothing kept leaves no trace" eval '[ -z "$(ls -A "$U")" ] && ! grep -q "kept your" <<<"$OUT"'
+upproject "$U"; printf 'authorised_by = "Me"\n' > "$U/$SCOPEREL"; uun; cp "$UC/seed/$SCOPEREL" "$U/$SCOPEREL"; upinstall "$U"; uun
+check "a kept seed file is still not removed after a later install" test -f "$U/$SCOPEREL"
+upproject "$U"; echo mine >> "$U/$RUNREL"; rm "$U/$REC"; mkfifo "$U/$REC"; uun
+check "uninstall that cannot record what it would keep refuses and removes nothing" eval '[ $CODE = 2 ] && [ -f "$U/$SPY" ] && ! grep -q "kept your" <<<"$OUT"'
+upproject "$U"; echo mine >> "$U/$RUNREL"; fail_at_run rm "$SPY"; PATH="$W/failing:$PATH" uun; partway=$CODE; rm "$W/failing/rm"; old_back; upinstall "$U"
+check "an uninstall that stops part way has already recorded what it kept" eval '[ $partway != 0 ] && old_stays'
+
+for odd in link folder fifo dangling; do
+  upproject "$U"; rm "$U/$RUNREL"; echo outside > "$W/victim"
+  case "$odd" in link) ln -s "$W/victim" "$U/$RUNREL" ;; folder) mkdir "$U/$RUNREL" ;; fifo) mkfifo "$U/$RUNREL" ;; dangling) ln -s "$W/nowhere" "$U/$RUNREL" ;; esac
+  OUT="$(timeout 20 bash "$UI" status --project "$U" 2>&1)"; CODE=$?
+  check "status finishes and reports a $odd where a file should be" eval '[ $CODE = 1 ] && grep -qF "blocked  $RUNREL" <<<"$OUT"'
+  uun
+  check "uninstall finishes, keeps a $odd and removes the rest" eval '[ $CODE = 0 ] && grep -qF "kept your $RUNREL" <<<"$OUT" && { [ -e "$U/$RUNREL" ] || [ -L "$U/$RUNREL" ]; } && [ ! -e "$U/$SPY" ] && grep -qx outside "$W/victim"'
+done
+
+UF3="$W/upfactory3"; cp -a "$UF" "$UF3"
+for f in "${OWNED[@]}"; do echo '# later' >> "$(capsrc "$UF3" "$f")"; done
+stopped() {
+  local tool="$1" at="$2"; shift 2
+  fail_at_run "$tool" "$at"; PATH="$W/failing:$PATH" "$@"; rm "$W/failing/$tool"
+}
+seed_rng "$RANDOM"
+held=0; reported=0; CASES=30
+PATHS=("${OWNED[@]}" "$SCOPEREL")
+for ((c = 0; c < CASES; c++)); do
+  upproject "$U"; ok=1; ops=""; declare -A kept=()
+  for ((i = 0; i < 8; i++)); do
+    pick install stop-install uninstall stop-uninstall edit restore junk; op="$PICK"
+    [ "$i" != 0 ] || { echo mine >> "$U/$RUNREL"; echo mine >> "$U/$SPY"; op=uninstall; }
+    pick "$UF" "$UF3"; from="$PICK"; inst="$from/capabilities/active-security/install.sh"
+    pick "${PATHS[@]}"; at="$PICK"; [ $((RANDOM % 2)) = 0 ] || { pick "$RUNREL" "$SPY"; at="$PICK"; }
+    ops="$ops $op"; OUT=""
+    case "$op" in
+      install) OUT="$(bash "$inst" install --project "$U" 2>&1)" ;;
+      stop-install) pick cp chmod; OUT="$(stopped "$PICK" "$at" bash "$inst" install --project "$U" 2>&1)" ;;
+      uninstall) OUT="$(bash "$inst" uninstall --project "$U" 2>&1)" ;;
+      stop-uninstall) OUT="$(stopped rm "$at" bash "$inst" uninstall --project "$U" 2>&1)" ;;
+      junk) [ ! -d "$U/.armature" ] || echo junk >> "$U/$REC" ;;
+      edit|restore)
+        mkdir -p "$(dirname "$U/$at")"
+        if [ "$op" = edit ]; then echo "$RANDOM" >> "$U/$at"
+        else
+          pick old current older; case "$PICK" in
+            old) [ ! -f "$OLD/$at" ] || cp "$OLD/$at" "$U/$at" ;;
+            current) if [ "$at" = "$SCOPEREL" ]; then cp "$from/capabilities/active-security/seed/$at" "$U/$at"; else cp "$(capsrc "$from" "$at")" "$U/$at"; fi ;;
+            older) echo "older release of $at" > "$U/$at" ;;
+          esac
+        fi
+        [ -z "${kept[$at]:-}" ] || kept[$at]="$(sha256sum < "$U/$at")" ;;
+    esac
+    for f in "${!kept[@]}"; do [ -f "$U/$f" ] && [ "$(sha256sum < "$U/$f")" = "${kept[$f]}" ] || ok=0; done
+    case "$op" in *uninstall)
+      while IFS= read -r f; do kept[$f]="$(sha256sum < "$U/$f")"; reported=$((reported+1)); done < <(sed -n 's/^active-security: kept your \([^;]*\);.*/\1/p' <<<"$OUT") ;;
+    esac
+  done
+  unset kept
+  if [ "$ok" = 1 ]; then held=$((held+1)); else echo "  seed ${PROP_SEED:-shown above}, case $c:$ops"; fi
+done
+check "property: a file an uninstall reported as kept is never replaced or removed without --force ($held of $CASES, $reported reports)" eval '[ $held = $CASES ] && [ $reported -ge $CASES ]'
+
+check "the root installer and the shared helper choose the sha256 tool alike" eval 'snip="$(sed -n "/^if command -v sha256sum/,/^hash_of()/p" "$ROOT/install.sh")"; for p in "$PATH" "$nb"; do [ "$(PATH="$p" bash -c "$snip"$'\''\nhash_of "$1"'\'' _ "$SBX")" = "$(sha256sum < "$SBX" | cut -d" " -f1)" ] || exit 1; done'
 
 M="$ROOT/plugins/.claude-plugin/marketplace.json"
 check "the marketplace lists each plugin folder with a matching plugin.json name" bash -c "for p in \$(jq -r '.plugins[].name' '$M'); do s=\$(jq -r --arg p \"\$p\" '.plugins[] | select(.name == \$p) | .source' '$M'); [ \"\$(jq -r .name '$ROOT/plugins/'\"\$s\"'/.claude-plugin/plugin.json')\" = \"\$p\" ] || exit 1; done"
