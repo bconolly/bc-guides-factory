@@ -11,8 +11,6 @@ R=$(mktemp -d); Y="$R.y"; mkdir -p "$Y"; trap 'rm -rf "$R" "$Y"' EXIT
 cd "$R" && git init -q && git config user.email t@example.com && git config user.name t && git config commit.gpgsign false
 echo base > base.txt && git add -A && git commit -qm base
 BASE=$(git rev-parse HEAD)
-absent() { grep -q "$@"; [ $? -eq 1 ]; }
-export -f absent
 printf 'alpha\nbeta\n' > "$Y/abs.txt"; : > "$Y/abs.empty"
 check "absent: true when the search runs and finds nothing" absent -F gamma "$Y/abs.txt"
 check "absent: false when the text is there" eval '! absent -F beta "$Y/abs.txt"'
@@ -36,6 +34,41 @@ prop_absent() {
   [ "$hits" -gt 0 ] && [ "$misses" -gt 0 ]
 }
 check "property: over 90 generated files, patterns and missing or unreadable paths, absent is true only when the search runs and finds nothing" prop_absent
+H=$(printf 'a%.0s' {1..40})
+printf 'steps:\n  - uses: a/b@%s\n    uses: c/d@%s\n' "$H" "$H" > "$Y/pin.yml"
+check "actions_pinned: true when every uses: line ends in a 40-character commit" actions_pinned "$Y/pin.yml"
+for v in "a missing file=$Y/pin.none" "an unreadable file (a directory)=$Y" "a file with no uses: line=$Y/abs.txt" "an empty file=$Y/abs.empty"; do
+  f=${v#*=}
+  check "actions_pinned: false for ${v%%=*}" eval '! actions_pinned "$f" 2>/dev/null'
+done
+for v in "a tag=a/b@v4" "39 characters=a/b@${H:1}" "41 characters=a/b@a$H" "no @ at all=./local" "a comment, by default=a/b@$H "$'\043'" v4"; do
+  printf '  - uses: a/b@%s\n  - uses: %s\n' "$H" "${v#*=}" > "$Y/pin.bad"
+  check "actions_pinned: false for ${v%%=*}" eval '! actions_pinned "$Y/pin.bad"'
+done
+printf '  - { "uses": a/b@v4 }\n  - uses: a/b@%s\n' "$H" > "$Y/pin.bad"
+check "actions_pinned: false for an unpinned quoted key in flow form" eval '! actions_pinned "$Y/pin.bad"'
+printf '  - uses: a/b@%s \043 v4\n' "$H" > "$Y/pin.note"
+check "actions_pinned: a caller may allow text after the commit" actions_pinned "$Y/pin.note" '( |$)'
+prop_pinned() {
+  local c i n kind tail ref end note f want got yes=0 no=0
+  seed_rng 20261225
+  for c in $(seq 120); do
+    f="$Y/pin.gen"; printf 'jobs:\n' > "$f"; n=$((RANDOM % 4)); want=1; [ "$n" -gt 0 ] || want=0
+    pick '[[:space:]]*$' '( |$)'; tail=$PICK
+    for ((i = 0; i < n; i++)); do
+      pick "$H" "$H" "$H" "$H" v4 "${H:1}" "a$H"; ref=$PICK; [ "$ref" = "$H" ] || want=0
+      note=$' \043 v4'; pick '' '' '  ' "$note" x; end=$PICK
+      case $end in "$note") [ "$tail" = '( |$)' ] || want=0 ;; x) want=0 ;; esac
+      pick '  - uses: ' '        uses: ' '      -   uses : '; printf '%sa/b@%s%s\n    run: x\n' "$PICK" "$ref" "$end" >> "$f"
+    done
+    kind=$((RANDOM % 8)); case $kind in 0) f="$Y/pin.none"; want=0 ;; 1) f="$Y"; want=0 ;; esac
+    got=0; actions_pinned "$f" "$tail" 2>/dev/null && got=1
+    [ "$got" = "$want" ] || { echo "case=$c kind=$kind tail=$tail want=$want got=$got"; return 1; }
+    if [ "$got" = 1 ]; then yes=$((yes+1)); else no=$((no+1)); fi
+  done
+  [ "$yes" -gt 0 ] && [ "$no" -gt 0 ]
+}
+check "property: over 120 generated workflows and missing or unreadable paths, actions_pinned is true only when the file has a uses: line and every one is pinned" prop_pinned
 lines() { seq 1 "$1" | sed 's/^/line /'; }
 
 lines 400 > small.txt; git add -A; git commit -qm "400 lines"
@@ -145,17 +178,20 @@ done
 
 # The workflow itself: mutation and coverage never gate, and the hardening stays.
 W="$ROOT/template/.github/workflows/ci.yml"
-check "ci.yml keeps persist-credentials false on every checkout" bash -c "[ \$(grep -c 'actions/checkout@' '$W') -eq \$(grep -c 'persist-credentials: false' '$W') ]"
+check "ci.yml keeps persist-credentials false on every checkout" bash -c "n=\$(grep -c 'actions/checkout@' '$W') && [ \"\$n\" -eq \"\$(grep -c 'persist-credentials: false' '$W')\" ]"
 check "ci.yml has at least four continue-on-error steps" bash -c "[ \$(grep -cF 'continue-on-error: true' '$W') -ge 4 ]"
 check "ci.yml has no mutation or coverage threshold" absent -iE 'thresholds|fail-under|fail-uncovered|"break"[[:space:]]*:|(^|[[:space:]])break[[:space:]]*:' "$W"
 check "ci.yml timeouts: rust 55, web 35, and every report step has its own 15, 10 or 10" bash -c "grep -A3 -E '^  rust:' '$W' | grep -qF 'timeout-minutes: 55' && grep -A3 -E '^  web:' '$W' | grep -qF 'timeout-minutes: 35' && [ \$(grep -cE 'timeout-minutes: (15|10)\$' '$W') -ge 4 ]"
-check "ci.yml report steps come after the SBOM uploads" bash -c "ln() { grep -nF \"\$1\" '$W' | head -1 | cut -d: -f1; }; [ \$(ln 'name: sbom-rust') -lt \$(ln 'Install mutation and coverage tools') ] && [ \$(ln 'Install mutation and coverage tools') -lt \$(ln 'Mutation testing on changed code') ] && [ \$(ln 'Mutation testing on changed code') -lt \$(ln 'Coverage summary, Rust') ] && [ \$(ln 'name: sbom-web') -lt \$(ln 'Coverage summary, web') ] && [ \$(ln 'Coverage summary, web') -lt \$(ln 'Mutation testing on changed files') ]"
+check "ci.yml report steps come after the SBOM uploads" bash -c "ln() { grep -nF \"\$1\" '$W' | head -1 | cut -d: -f1; }; [ \"\$(ln 'name: sbom-rust')\" -lt \"\$(ln 'Install mutation and coverage tools')\" ] && [ \"\$(ln 'Install mutation and coverage tools')\" -lt \"\$(ln 'Mutation testing on changed code')\" ] && [ \"\$(ln 'Mutation testing on changed code')\" -lt \"\$(ln 'Coverage summary, Rust')\" ] && [ \"\$(ln 'name: sbom-web')\" -lt \"\$(ln 'Coverage summary, web')\" ] && [ \"\$(ln 'Coverage summary, web')\" -lt \"\$(ln 'Mutation testing on changed files')\" ]"
 check "ci.yml Stryker is never downloaded by npx" bash -c "grep -qF 'npx --no -- stryker run' '$W' && absent -E 'npx +stryker' '$W'"
 
 PIN=11d5960a326750d5838078e36cf38b85af677262; export PIN
 P="$ROOT/.github/workflows/installer-windows-pr.yml"
 check "installer-windows-pr.yml triggers on pull_request for install.ps1 and its tests, never pull_request_target" bash -c "[ -f '$P' ] && grep -qE '^  pull_request:' '$P' && absent 'pull_request_target' '$P' && grep -qE '^\\s+paths: \\[install\\.ps1, tests/install\\.tests\\.ps1\\]' '$P'"
-read_only() { [ "$(grep -c 'permissions:' "$1")" -eq 1 ] && grep -qx '  contents: read' "$1" && absent -E ':[[:space:]]*write' "$1"; }
+read_only() {
+  [ "$(grep -cE "permissions[\"']?[[:space:]]*:" "$1")" -eq 1 ] && grep -qx 'permissions:' "$1" && grep -qx '  contents: read' "$1" &&
+  absent -E ":[[:space:]]*[\"']?write" "$1" && absent -E '"[^"]*\\[^"]*"[[:space:]]*:' "$1"
+}
 check "installer-windows-pr.yml pins checkout, drops credentials and is read-only" bash -c "grep -qF 'actions/checkout@$PIN' '$P' && grep -qF 'persist-credentials: false' '$P' && $(declare -f read_only) && read_only '$P'"
 check "installer-windows-pr.yml runs the tests under pwsh and powershell" bash -c "grep -qF 'pwsh -File tests/install.tests.ps1' '$P' && grep -qF 'powershell -File tests/install.tests.ps1' '$P'"
 
@@ -171,7 +207,7 @@ no_yaml_breaks() { LC_ALL=C absent -P '\r|\xc2\x85|\xe2\x80[\xa8\xa9]' "$1"; }
 no_top_defaults() { absent -E "$(yk defaults '^')" "$1"; }
 guard_step_ok() {
   local ik='if|continue-on-error'
-  RE="$3" JK="$(yk "$ik" '^    ')" SK="$(yk "$ik")" RK="$(yk run)" awk -v job="$2" -v strict="${4:-}" '
+  RE="$3" JK="$(yk "$ik" '^    ')" SK="$(yk "$ik")" RK="$(yk run '^(      -[ ]+|        )')" awk -v job="$2" -v strict="${4:-}" '
     function fin() { if (injob && stepguard) { n++; if (stepbad) bad = 1 } stepguard = stepbad = 0 }
     /^[^ #]/ { fin(); injob = 0 }
     /^  [A-Za-z0-9_-]+:/ { fin(); injob = ($1 == job ":"); next }
@@ -184,22 +220,28 @@ guard_step_ok() {
 }
 harness_guard_ok() { guard_step_ok "$1" bash 'bash tests\/harness_guard_test\.sh'; }
 edited() { local file=$1; shift; sed "$@" "$file" > "$Y/edited" || return 1; cmp -s "$file" "$Y/edited"; [ $? -eq 1 ]; }
-edit_verdict() { local exact_status=$1 functions=$2 validator=$3; shift 3; edited "$@" || return 1; bash -c "$functions; $validator \"\$1\"" _ "$Y/edited"; [ $? -eq "$exact_status" ]; }
+status_is() { local want=$1; shift; "$@"; [ $? -eq "$want" ]; }
+verdict() { status_is "$1" bash -c "$2; $3 \"\$1\"" _ "$4"; }
+edit_verdict() { local want=$1 functions=$2 validator=$3 why; shift 3; edited "$@" || return 1; why=$(verdict "$want" "$functions" "$validator" "$Y/edited" 2>&1) || { printf '%s\n' "$why" >&2; return 1; }; }
 edit_refused() { edit_verdict 1 "$@"; }
 edit_accepted() { edit_verdict 0 "$@"; }
 yml() { printf 'jobs:\n  %s:\n%s\n' "$1" "$2"; }
 GS='    steps:\n      - run: bash tests/harness_guard_test.sh'
+GH_FNS="$(declare -f yk guard_step_ok harness_guard_ok)"
+gs_case() { yml "$3" "$(printf "$4")" > "$Y/gs.yml"; check "guard step: $2" verdict "$1" "$GH_FNS" harness_guard_ok "$Y/gs.yml"; }
 check "test.yml runs the harness guard directly" harness_guard_ok "$T"
-check "guard step: accepted as a plain step of the bash job" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS')\" > '$Y/y1.yml'; harness_guard_ok '$Y/y1.yml'"
-check "guard step: refused when only another job runs it" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml other \"\$(printf '$GS')\" > '$Y/y2.yml'; ! harness_guard_ok '$Y/y2.yml'"
-check "guard step: refused when the bash job only mentions it in a comment" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      \043 - run: bash tests/harness_guard_test.sh\n      - run: true')\" > '$Y/y3.yml'; ! harness_guard_ok '$Y/y3.yml'"
+gs_case 0 "accepted as a plain step of the bash job" bash "$GS"
+gs_case 1 "refused when only another job runs it" other "$GS"
+gs_case 1 "refused when the bash job only mentions it in a comment" bash "    steps:\n      \043 - run: bash tests/harness_guard_test.sh\n      - run: true"
 for extra in '        if: false' '        continue-on-error: true'; do
-  check "guard step: refused with [${extra#        }] on the step" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n$extra')\" > '$Y/y4.yml'; ! harness_guard_ok '$Y/y4.yml'"
-  check "guard step: refused with [${extra#        }] on the step before the run line" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    steps:\n      - ${extra#        }\n        run: bash tests/harness_guard_test.sh')\" > '$Y/y5.yml'; ! harness_guard_ok '$Y/y5.yml'"
-  check "guard step: refused with [${extra#        }] on the job" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '    ${extra#        }\n$GS')\" > '$Y/y6.yml'; ! harness_guard_ok '$Y/y6.yml'"
+  gs_case 1 "refused with [${extra#        }] on the step" bash "$GS\n$extra"
+  gs_case 1 "refused with [${extra#        }] on the step before the run line" bash "    steps:\n      - ${extra#        }\n        run: bash tests/harness_guard_test.sh"
+  gs_case 1 "refused with [${extra#        }] on the job" bash "    ${extra#        }\n$GS"
 done
-check "guard step: an if: on a different step does not matter" bash -c "$(declare -f yk guard_step_ok harness_guard_ok yml); yml bash \"\$(printf '$GS\n      - if: always()\n        run: true')\" > '$Y/y7.yml'; harness_guard_ok '$Y/y7.yml'"
+gs_case 1 "refused when the line is only an input under with:" bash "    steps:\n      - uses: a/b@v1\n        with:\n          run: bash tests/harness_guard_test.sh"
+gs_case 0 "an if: on a different step does not matter" bash "$GS\n      - if: always()\n        run: true"
 
+job_span() { local n; n=$(grep -n "^  $2:\$" "$1" | cut -d: -f1); echo "$n $(( ${n:-1} + $(job_block "$1" "$2" | wc -l) - 1 ))"; }
 job_block() { awk -v j="$2" '/^[^ #]/ { on = 0 } /^  [A-Za-z0-9_-]+:/ { on = ($1 == j ":") } on' "$1"; }
 job_has() { job_block "$1" "$2" | grep -qE -- "$3"; }
 job_lacks() { local file=$1 job=$2 ere=$3 block; shift 3; block=$(job_block "$file" "$job") && [ -n "$block" ] && absent "$@" -E -- "$ere" <<<"$block"; }
@@ -213,11 +255,12 @@ for v in "a missing job=$Y/jl.yml=c" "a missing file=$Y/jl.none=a" "an empty fil
   IFS='=' read -r what f j <<<"$v"
   check "job_lacks: false for $what" eval '! job_lacks "$f" "$j" "needs:" 2>/dev/null'
 done
+unskippable() { guard_step_ok "$1" "$2" "$3" strict && job_lacks "$1" "$2" "$(yk 'needs|shell|defaults|working-directory')"; }
 fsm_job_ok() {
-  absent -E '^[^#]*ARMATURE_SKIP_FSM' "$1" || { guard_step_ok "$1" fsm 'bash tests\/fsm_test\.sh' strict && job_lacks "$1" fsm "$(yk needs '^    ')"; }
+  absent -E '^[^#]*ARMATURE_SKIP_FSM' "$1" || unskippable "$1" fsm 'bash tests\/fsm_test\.sh' || return 1
 }
-FSM_FNS="$(declare -f yk guard_step_ok job_block job_has fsm_job_ok)"
-check "test.yml: the bash job skips fsm only while the fsm job runs it unconditionally" bash -c "$FSM_FNS; fsm_job_ok '$T'"
+FSM_FNS="$(declare -f yk guard_step_ok job_block job_has unskippable fsm_job_ok)"
+check "test.yml: the suites job skips fsm only while the fsm job runs it unconditionally" bash -c "$FSM_FNS; fsm_job_ok '$T'"
 printf 'keep\nflag\n' > "$Y/er.txt"
 ER_FNS='has_flag() { grep -qx flag "$1"; }; broken() { no-such-command; }'
 check "edit_refused: true when the edit changes the file and the check returns 1" edit_refused "$ER_FNS" has_flag "$Y/er.txt" '/flag/d'
@@ -235,8 +278,8 @@ check "edit_accepted: true when the edit changes the file and the check passes" 
 check "edit_accepted: false when the check refuses the edited file" eval '! edit_accepted "$ER_FNS" has_flag "$Y/er.txt" "/flag/d"'
 check "edit_accepted: false when the edit changes nothing" eval '! edit_accepted "$ER_FNS" has_flag "$Y/er.txt" "s/nothing/x/"'
 for v in no_yaml_breaks no_top_defaults fsm_job_ok; do
-  check "$v: fails when the file cannot be searched (a directory)" eval '! "$v" "$Y" 2>/dev/null'
-  check "$v: fails when the file is missing" eval '! "$v" "$Y/abs.none" 2>/dev/null'
+  check "$v: fails when the file cannot be searched (a directory)" eval 'status_is 1 "$v" "$Y" 2>/dev/null'
+  check "$v: fails when the file is missing" eval 'status_is 1 "$v" "$Y/abs.none" 2>/dev/null'
 done
 fsm_refused() { check "fsm job: refused with $1" edit_refused "$FSM_FNS" fsm_job_ok "$T" "$2"; }
 fsm_refused "the job gone" '/^  fsm:/,/^  commit-size:/{/^  commit-size:/!d}'
@@ -245,7 +288,11 @@ fsm_refused "if: on the job" 's/^  fsm:$/&\n    if: false/'
 fsm_refused "if: on the step" 's/^      - run: bash tests\/fsm_test\.sh$/&\n        if: false/'
 fsm_refused "continue-on-error on the job" 's/^  fsm:$/&\n    continue-on-error: true/'
 fsm_refused "needs: on the job" 's/^  fsm:$/&\n    needs: bash/'
-check "fsm job: not needed once the bash job runs every suite" edit_accepted "$FSM_FNS" fsm_job_ok "$T" '/ARMATURE_SKIP_FSM/d; /^  fsm:/,/^  commit-size:/{/^  commit-size:/!d}'
+fsm_refused "defaults: on the job" 's/^  fsm:$/&\n    defaults: {run: {shell: "true {0}"}}/'
+fsm_refused "a shell: on the suite step" 's/^      - run: bash tests\/fsm_test\.sh$/&\n        shell: true/'
+fsm_refused "a working-directory: on the suite step" 's/^      - run: bash tests\/fsm_test\.sh$/&\n        working-directory: sub/'
+check "fsm job: accepted with a comment line added while the suite is skipped" edit_accepted "$FSM_FNS" fsm_job_ok "$T" 's/^  fsm:$/&\n    \o043 why/'
+check "fsm job: not needed once no job skips fsm" edit_accepted "$FSM_FNS" fsm_job_ok "$T" '/ARMATURE_SKIP_FSM/d; /^  fsm:/,/^  commit-size:/{/^  commit-size:/!d}'
 PW="pwsh"
 pr_plain() { FK="$(yk 'paths|paths-ignore|branches|branches-ignore|tags|types' '^ *')" awk '/^[^ \043]/ { inon = /^on:[ ]*(\043.*)?$/ } inon && /^  pull_request:[ ]*$/ { dup = seen; f = seen = 1; next } f && /^[ ]*(#.*)?$/ { next } f { bad = bad || /^ {3,}/ || $0 ~ ENVIRON["FK"]; f = 0 } END { exit !(seen && !bad && !dup) }' "$1"; }
 pwsh_listed() {
@@ -264,7 +311,7 @@ pwsh_allowed() { pwsh_listed "$1" && job_lacks "$1" pwsh 'curl|wget|apt-get|invo
 pwsh_ok() { no_yaml_breaks "$1" && no_top_defaults "$1" && pr_plain "$1" && guard_step_ok "$1" pwsh 'pwsh -NoProfile -File tests\/install\.tests\.ps1' strict && pwsh_allowed "$1"; }
 pw_yml() { printf 'on:\n  pull_request:\n%sjobs:\n  pwsh:\n    runs-on: ubuntu-24.04\n%s    steps:\n      - uses: actions/checkout@%s\n%s      - %srun: pwsh -NoProfile -File tests/install.tests.ps1\n%s' "$1" "$2" "$PIN" "${5:-}" "$3" "${6:-}" > "$4"; }
 PW_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has guard_step_ok pr_plain pwsh_listed pwsh_allowed pwsh_ok)"
-pw_refused() { pw_yml "$2" "$3" "$4" "$Y/pw.yml" "${5:-}" "${6:-}"; check "pwsh job: refused with $1" bash -c "$PW_FNS; ! pwsh_ok '$Y/pw.yml'"; }
+pw_refused() { pw_yml "$2" "$3" "$4" "$Y/pw.yml" "${5:-}" "${6:-}"; check "pwsh job: refused with $1" verdict 1 "$PW_FNS" pwsh_ok "$Y/pw.yml"; }
 pw_accepted() { pw_yml "$2" "$3" "$4" "$Y/pw.yml" "${5:-}" "${6:-}"; check "pwsh job: accepted with $1" bash -c "$PW_FNS; pwsh_ok '$Y/pw.yml'"; }
 pw_yml '' '' '' "$Y/pw0.yml"
 check "pwsh job: accepted when it is a plain job under a plain pull_request" bash -c "$PW_FNS; pwsh_ok '$Y/pw0.yml'"
@@ -308,8 +355,9 @@ pw_refused "a second run step after a two-space dash" '' '' '' '' '      -  run:
 '
 pw_refused "a second uses step after a three-space dash" '' '' '' '' '      -   uses: actions/setup-dotnet@v4
 '
-pw_refused "an if: on the checkout step after a two-space dash (strict)" '' '' '' '       if: always()
+pw_refused "an if: under a checkout step written with a two-space dash, by strict mode" '' '' '' '       if: always()
 ' ''
+gs_case 1 "an if: on a two-space dash line belongs to its step" bash "    steps:\n      -  if: false\n        run: bash tests/harness_guard_test.sh"
 for v in 's/- run:/- "run":/' "s/- run:/- 'run' :/" 's/- run:/-  run :/'; do
   pw_yml '' '' '' "$Y/pw.yml"
   check "pwsh job: accepted with the suite step spelled [$v]" edit_accepted "$PW_FNS" pwsh_ok "$Y/pw.yml" "$v"
@@ -327,7 +375,7 @@ done
 for k in '"run"' "'run'" 'run ' '"run" '; do
   pw_yml '' '' '' "$Y/pw.yml" '' "      - $k: echo hi
 "
-  check "pwsh job: refused with a second step spelled [$k:]" bash -c "$PW_FNS; ! pwsh_ok '$Y/pw.yml'"
+  check "pwsh job: refused with a second step spelled [$k:]" verdict 1 "$PW_FNS" pwsh_ok "$Y/pw.yml"
 done
 for k in '"uses"' "'uses'" 'uses '; do
   pw_refused "a second step spelled [$k:]" '' '' '' '' "      - $k: actions/setup-dotnet@v4
@@ -390,15 +438,24 @@ pw_yml '' '    timeout-minutes: 15
 ' '' "$Y/pw_base.yml" '        with:
           persist-credentials: false
 '; PW_LINES=$(wc -l < "$Y/pw_base.yml"); PW_FIRST=$(grep -n "^  pwsh:" "$Y/pw_base.yml" | cut -d: -f1)
-decoy_ok() { local fns=$1 fn=$2 base=$3 i=$4 d=$5; { head -n "$i" "$base"; printf '%s\n' "$d"; tail -n +"$((i+1))" "$base"; } > "$Y/d.yml"; bash -c "$fns; $fn '$Y/d.yml'"; }
+decoy_ok() { local fns=$1 fn=$2 base=$3 i=$4 d=$5 out="$Y/d.$BASHPID.yml"; { head -n "$i" "$base"; printf '%s\n' "$d"; tail -n +"$((i+1))" "$base"; } > "$out"; bash -c "$fns; $fn '$out'" 2>/dev/null; }
 decoy_sweep() {
-  local i d bad=''
-  for i in $(seq "$4" "$5"); do
-    for d in "${PW_DECOY_NEUTRAL[@]}"; do decoy_ok "$1" "$2" "$3" "$i" "$d" || bad="$bad [accept after line $i: $d]"; done
-    for d in "${PW_DECOY_CHANGING[@]}"; do ! decoy_ok "$1" "$2" "$3" "$i" "$d" || bad="$bad [refuse after line $i: $d]"; done
+  local i d want bad='' nums
+  [ -f "$3" ] && nums=$(seq "$4" "$5" 2>/dev/null) && [ -n "$nums" ] || { printf 'cannot sweep %s, lines [%s] to [%s]' "$3" "$4" "$5"; return 1; }
+  for i in $nums; do
+    want=0; [[ " ${6:-} " != *" $i "* ]] || want=1
+    for d in "${PW_DECOY_NEUTRAL[@]}"; do status_is "$want" decoy_ok "$1" "$2" "$3" "$i" "$d" || bad="$bad [status $want after line $i: $d]"; done
+    for d in "${PW_DECOY_CHANGING[@]}"; do status_is 1 decoy_ok "$1" "$2" "$3" "$i" "$d" || bad="$bad [refuse after line $i: $d]"; done
   done
   printf '%s' "$bad"
 }
+printf 'a\nb\n' > "$Y/sw.txt"
+sw_broken=$(decoy_sweep 'v() { no-such-command; }' v "$Y/sw.txt" 1 1 2>/dev/null)
+check "decoy_sweep: a check that cannot run is not a refusal" grep -qF '[refuse after line 1:' <<<"$sw_broken"
+for v in "a missing file=$Y/sw.none= 1 1" "no line range=$Y/sw.txt=  " "an empty line range=$Y/sw.txt= 2 1"; do
+  IFS='=' read -r what f range <<<"$v"; read -r first last <<<"$range"
+  check "decoy_sweep: $what is reported, never a clean sweep" eval '! o=$(decoy_sweep "v() { :; }" v "$f" "$first" "$last" 2>/dev/null) && [ -n "$o" ]'
+done
 decoy_bad=$(decoy_sweep "$PW_FNS" pwsh_ok "$Y/pw_base.yml" "$PW_FIRST" "$PW_LINES")
 check "pwsh job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs (exhaustive pool, $(seq "$PW_FIRST" "$PW_LINES" | wc -l) positions x $((${#PW_DECOY_NEUTRAL[@]} + ${#PW_DECOY_CHANGING[@]})) lines)" test -z "$decoy_bad"
 check "pwsh job: pull_request has no filters, and the job has no if: or continue-on-error, on the job or any step" bash -c "$PW_FNS; job_has '$T' $PW '^  $PW:' && pwsh_ok '$T'"
@@ -416,7 +473,27 @@ timeout_is "$T" bash 30
 timeout_is "$T" windows 40
 timeout_is "$P" windows 40
 check "both Windows jobs use the same pinned label, not windows-latest" bash -c "$(declare -f job_block job_label) && a=\$(job_label '$T' windows) && b=\$(job_label '$P' windows) && [ -n \"\$a\" ] && [ \"\$a\" = \"\$b\" ] && [ \"\$a\" != windows-latest ]"
-code_lines() { awk '!/^[ ]*(\043.*)?$/'; }
+code_lines() {
+  awk 'BEGIN { key = -1 }
+    { n = match($0, /[^ ]/) - 1 }
+    key >= 0 && n < 0 { blanks = blanks "\n"; next }
+    key >= 0 && /^ *\043/ && (n <= key || (body && n < body)) { held = held blanks $0 "\n"; blanks = ""; next }
+    key >= 0 && n > key && (!body || n >= body) { body = body ? body : n; printf "%s%s", held, blanks; held = blanks = ""; print; next }
+    { key = -1; held = blanks = "" }
+    /^[ ]*(\043.*)?$/ { next }
+    /(:|-)[ ]+[|>][0-9+-]*([ ]+\043.*)?[ ]*$/ { key = match($0, /^[ ]*(-[ ]+)*[^ |>-]/) ? RLENGTH - 1 : n; body = 0 }
+    { print }'
+}
+lines_are() {
+  local got; got=$(code_lines) || return 1
+  [ -n "$1" ] && [ "$got" = "$1" ] && return 0
+  WANT=$1 GOT=$got awk 'BEGIN { n = split(ENVIRON["WANT"], w, "\n"); m = split(ENVIRON["GOT"], g, "\n")
+    for (i = 1; i <= n || i <= m; i++) if (i > n || i > m || w[i] != g[i]) {
+      printf "first differing line %d: expected [%s], got [%s]\n", i, (i > n ? "<no line>" : w[i]), (i > m ? "<no line>" : g[i]); exit } }' >&2
+  return 1
+}
+job_text_is() { job_block "$1" "$2" | lines_are "$3"; }
+co_lines() { printf '%s\n' "      - uses: actions/checkout@$PIN"$' \043 v4' '        with:' "$@"; }
 top_expected() { printf '%s\n' 'name: Installer tests' 'on:' '  pull_request:' '  push:' '    branches: [main]' '  workflow_dispatch:' 'permissions:' '  contents: read' 'concurrency:' "  group: \${{ github.workflow }}-\${{ github.event_name == 'pull_request' && github.ref || github.run_id }}" "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}"; }
 top_ok() {
   no_yaml_breaks "$1" && code_lines < "$1" | TE="$(top_expected)" awk '
@@ -428,13 +505,14 @@ top_ok() {
     END { exit !(inj && !bad) }'
 }
 cs_expected() {
-  printf '%s\n' '  commit-size:' "    if: github.event_name == 'pull_request'" '    runs-on: ubuntu-24.04' '    timeout-minutes: 5' '    steps:' \
-    "      - uses: actions/checkout@$PIN"$' \043 v4' '        with:' '          fetch-depth: 0' '          persist-credentials: false' \
+  printf '%s\n' '  commit-size:' "    if: github.event_name == 'pull_request'" '    runs-on: ubuntu-24.04' '    timeout-minutes: 5' '    steps:'
+  co_lines '          fetch-depth: 0' '          persist-credentials: false'
+  printf '%s\n' \
     '      - name: No commit over 400 changed lines, lock files excluded' '        env:' '          BASE_SHA: ${{ github.event.pull_request.base.sha }}' \
     '          HEAD_SHA: ${{ github.event.pull_request.head.sha }}' '        run: bash .github/scripts/check-commit-size.sh "$BASE_SHA" "$HEAD_SHA"'
 }
-commit_size_ok() { no_top_defaults "$1" && top_ok "$1" && [ "$(job_block "$1" commit-size | code_lines)" = "$(cs_expected)" ]; }
-CS_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines top_expected top_ok cs_expected commit_size_ok)"
+commit_size_ok() { no_top_defaults "$1" && top_ok "$1" && job_text_is "$1" commit-size "$(cs_expected)"; }
+CS_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines lines_are job_text_is co_lines top_expected top_ok cs_expected commit_size_ok); PIN=$PIN"
 check "test.yml has a commit-size job that runs the root check on pull requests, read-only, pinned and not skippable" bash -c "$CS_FNS; commit_size_ok '$T'"
 check "commit-size job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' commit-size)\" ] && [ \"\$(job_label '$T' commit-size)\" = \"\$(srt_labels '$T')\" ]"
 check "commit-size job: has a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' commit-size '^    timeout-minutes: [0-9]+\$'"
@@ -482,10 +560,10 @@ cs_refused "a top-level env: key after jobs:" '$a env: {A: b}'
 cs_refused "a job indented four spaces straight after jobs:" 's/^jobs:$/jobs:\n    x: y/'
 for brk in '\r' '\xc2\x85' '\xe2\x80\xa8' '\xe2\x80\xa9'; do
   { printf '%s' "$(cat "$T")"; printf "${brk}defaults:${brk}  run:${brk}    shell: \"true {0}\"\n"; } > "$Y/brk.yml"
-  check "commit-size job: refused with a hidden top-level defaults: after a YAML line break [$brk]" bash -c "$CS_FNS; ! commit_size_ok '$Y/brk.yml'"
-  check "pwsh job: refused with a hidden top-level defaults: after a YAML line break [$brk]" bash -c "$PW_FNS; ! pwsh_ok '$Y/brk.yml'"
+  check "commit-size job: refused with a hidden top-level defaults: after a YAML line break [$brk]" verdict 1 "$CS_FNS" commit_size_ok "$Y/brk.yml"
+  check "pwsh job: refused with a hidden top-level defaults: after a YAML line break [$brk]" verdict 1 "$PW_FNS" pwsh_ok "$Y/brk.yml"
 done
-CS_FIRST=$(grep -n '^  commit-size:' "$T" | cut -d: -f1); CS_LAST=$(( CS_FIRST + $(job_block "$T" commit-size | wc -l) - 1 ))
+read -r CS_FIRST CS_LAST <<<"$(job_span "$T" commit-size)"
 check "commit-size sweep range covers the whole job" test "$CS_LAST" -gt "$CS_FIRST"
 check "commit-size job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs (exhaustive pool)" test -z "$(decoy_sweep "$CS_FNS" commit_size_ok "$T" "$CS_FIRST" "$CS_LAST")"
 JOBS_LINE=$(grep -n '^jobs:$' "$T" | cut -d: -f1)
@@ -493,19 +571,21 @@ top_bad=$(decoy_sweep "$CS_FNS" commit_size_ok "$T" 0 "$JOBS_LINE")
 check "top level of test.yml: every seeded decoy or spelling at every line before the jobs is refused exactly when it changes what runs" test -z "$top_bad"
 check "test.yml has no top-level defaults: key, which would reach every job" no_top_defaults "$T"
 suites_expected() {
+  local n=${1:-4}
   printf '%s\n' '  suites:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 20' '    strategy:' '      fail-fast: false' '      matrix:' \
-    "        shard: [$(seq -s ', ' 1 "$1")]" '    steps:' "      - uses: actions/checkout@$PIN"$' \043 v4' '        with:' \
-    '          persist-credentials: false' '          fetch-depth: 0' "      - name: Sandbox, with the project's own setup script" \
+    "        shard: [$(seq -s ', ' 1 "$n")]" '    steps:'
+  co_lines '          persist-credentials: false' '          fetch-depth: 0'
+  printf '%s\n' "      - name: Sandbox, with the project's own setup script" \
     '        run: bash capabilities/active-security/project/.github/active-security/setup-ci.sh sandbox' '      - run: bash tests/run-all.sh' \
-    '        env:' "          ARMATURE_SHARD: \${{ matrix.shard }}/$1" '          ARMATURE_SKIP_FSM: "1"' '          ARMATURE_SKIP_GUARD: "1"'
+    '        env:' "          ARMATURE_SHARD: \${{ matrix.shard }}/$n" '          ARMATURE_SKIP_FSM: "1"' '          ARMATURE_SKIP_GUARD: "1"'
 }
 suites_ok() {
   local n; n=$(job_block "$1" suites | sed -n 's|^          ARMATURE_SHARD: ${{ matrix\.shard }}/\([1-9][0-9]\{0,1\}\)$|\1|p')
   [[ $n =~ ^[1-9][0-9]?$ ]] && no_top_defaults "$1" && top_ok "$1" &&
   [ "$(code_lines < "$1" | grep -c 'run-all\.sh')" -eq 1 ] &&
-  [ "$(job_block "$1" suites | code_lines)" = "$(suites_expected "$n")" ]
+  job_text_is "$1" suites "$(suites_expected "$n")"
 }
-SU_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines top_expected top_ok suites_expected suites_ok); PIN=$PIN"
+SU_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines lines_are job_text_is co_lines top_expected top_ok suites_expected suites_ok); PIN=$PIN"
 check "test.yml suites job: shards 1 to n of one n, no fail-fast, the whole suite list unskippable, full history, both skips on every shard" bash -c "$SU_FNS; suites_ok '$T'"
 check "suites job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' suites)\" ] && [ \"\$(job_label '$T' suites)\" = \"\$(srt_labels '$T')\" ]"
 check "suites job: accepted with another n used in both places" edit_accepted "$SU_FNS" suites_ok "$T" \
@@ -548,14 +628,13 @@ prop_su_shards() {
     esac
     i="${list[*]}"
     sed -e "s/^        shard: \[1, 2, 3, 4\]\$/        shard: [${i// /, }]/" -e "s|^\(          ARMATURE_SHARD: .*\)/4\$|\1/$n|" "$T" > "$Y/su.yml"
-    if [ "$i" = "$(seq -s ' ' 1 "$n")" ]; then suites_ok "$Y/su.yml"; else ! suites_ok "$Y/su.yml"; fi || { echo "case=$c n=$n list=$i"; return 1; }
+    if [ "$i" = "$(seq -s ' ' 1 "$n")" ]; then suites_ok "$Y/su.yml"; else status_is 1 suites_ok "$Y/su.yml" 2>/dev/null; fi || { echo "case=$c n=$n list=$i"; return 1; }
   done
 }
 check "property: over 60 generated shard lists the suites job is accepted only when they are exactly 1 to n" prop_su_shards
-SU_FIRST=$(grep -n '^  suites:' "$T" | cut -d: -f1); SU_LAST=$(( ${SU_FIRST:-1} + $(job_block "$T" suites | wc -l) - 1 ))
+read -r SU_FIRST SU_LAST <<<"$(job_span "$T" suites)"
 check "suites job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs" eval '[ -n "$SU_FIRST" ] && [ "$SU_LAST" -gt "$SU_FIRST" ] && [ -z "$(decoy_sweep "$SU_FNS" suites_ok "$T" "$SU_FIRST" "$SU_LAST")" ]'
 
-unskippable() { guard_step_ok "$1" "$2" "$3" strict && job_lacks "$1" "$2" "$(yk 'needs|shell|defaults|working-directory')"; }
 repeats_ok() { unskippable "$1" bash 'bash tests\/harness_guard_test\.sh' && unskippable "$1" fsm 'bash tests\/fsm_test\.sh'; }
 RP_FNS="$(declare -f yk job_block guard_step_ok unskippable repeats_ok)"
 check "test.yml: what the shards skip still runs, the guard in the bash job and fsm in the fsm job, neither skippable" bash -c "$RP_FNS; repeats_ok '$T'"
@@ -570,18 +649,20 @@ for j in 'bash harness_guard_test' 'fsm fsm_test'; do
 done
 win_job_expected() {
   printf '%s\n' '  windows:' ${1:+"$1"} '    runs-on: windows-2025' '    timeout-minutes: 40' '    strategy:' '      fail-fast: false' '      matrix:' \
-    '        ps: [pwsh, powershell]' '    env:' '      POWERSHELL_TELEMETRY_OPTOUT: "1"' '    steps:' "      - uses: actions/checkout@$PIN"$' \043 v4' '        with:' \
-    '          persist-credentials: false' '      - name: PowerShell 7' "        if: matrix.ps == 'pwsh'" '        shell: pwsh' '        run: pwsh -File tests/install.tests.ps1' \
+    '        ps: [pwsh, powershell]' '    env:' '      POWERSHELL_TELEMETRY_OPTOUT: "1"' '    steps:'
+  co_lines '          persist-credentials: false'
+  printf '%s\n' '      - name: PowerShell 7' "        if: matrix.ps == 'pwsh'" '        shell: pwsh' '        run: pwsh -File tests/install.tests.ps1' \
     '      - name: Windows PowerShell 5.1' "        if: matrix.ps == 'powershell'" '        shell: powershell' '        run: powershell -File tests/install.tests.ps1'
 }
-win_main_ok() { no_yaml_breaks "$1" && no_top_defaults "$1" && top_ok "$1" && [ "$(job_block "$1" windows | code_lines)" = "$(win_job_expected "    if: github.event_name != 'pull_request'")" ]; }
+windows_expected() { win_job_expected "    if: github.event_name != 'pull_request'"; }
+win_main_ok() { no_yaml_breaks "$1" && no_top_defaults "$1" && top_ok "$1" && job_text_is "$1" windows "$(windows_expected)"; }
 win_pr_expected() {
   printf '%s\n' 'name: Installer Windows PR' 'on:' '  pull_request:' '    paths: [install.ps1, tests/install.tests.ps1]' 'permissions:' '  contents: read' \
     'concurrency:' '  group: ${{ github.workflow }}-${{ github.ref }}' '  cancel-in-progress: true' 'jobs:'
   win_job_expected ''
 }
-win_pr_ok() { no_yaml_breaks "$1" && [ "$(code_lines < "$1")" = "$(win_pr_expected)" ]; }
-WIN_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines top_expected top_ok win_job_expected win_main_ok win_pr_expected win_pr_ok); PIN=$PIN"
+win_pr_ok() { no_yaml_breaks "$1" && lines_are "$(win_pr_expected)" < "$1"; }
+WIN_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines lines_are job_text_is co_lines top_expected top_ok win_job_expected windows_expected win_main_ok win_pr_expected win_pr_ok); PIN=$PIN"
 check "test.yml windows job: PowerShell 7 and 5.1 each run under their own shell, side by side, neither skippable" bash -c "$WIN_FNS; win_main_ok '$T'"
 check "installer-windows-pr.yml: PowerShell 7 and 5.1 each run under their own shell, side by side, neither skippable" bash -c "$WIN_FNS; win_pr_ok '$P'"
 win_refused() { check "${1##*/} windows job: refused with $3" edit_refused "$WIN_FNS" "$2" "$1" "$4"; }
@@ -603,6 +684,167 @@ done
 win_refused "$T" win_main_ok "the job condition changed to never" "$WIN_R"'s/^    if: .*/    if: false/'
 win_refused "$P" win_pr_ok "a job condition" 's/^  windows:$/&\n    if: false/'
 win_refused "$P" win_pr_ok "a top-level defaults:" 's/^jobs:$/defaults: {run: {shell: bash}}\n&/'
+
+bash_expected() {
+  printf '%s\n' '  bash:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 30' '    steps:'
+  co_lines '          persist-credentials: false' '          fetch-depth: 0'
+  echo '      - run: bash tests/harness_guard_test.sh'
+}
+fsm_expected() {
+  printf '%s\n' '  fsm:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 20' '    steps:'
+  co_lines '          persist-credentials: false'
+  echo '      - run: bash tests/fsm_test.sh'
+}
+pwsh_expected() {
+  printf '%s\n' '  pwsh:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 15' '    env:' '      POWERSHELL_TELEMETRY_OPTOUT: "1"' '    steps:'
+  co_lines '          persist-credentials: false'
+  echo '      - run: pwsh -NoProfile -File tests/install.tests.ps1'
+}
+e2e_expected() {
+  printf '%s\n' '  active-security-e2e:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 20' '    steps:' "      - uses: actions/checkout@$PIN" '        with:' \
+    '          persist-credentials: false' '      - name: Sandbox and scanners, with the project'"'"'s own setup script' \
+    '        run: bash capabilities/active-security/project/.github/active-security/setup-ci.sh sandbox scanners' \
+    '      - run: bash tests/active_security_e2e_test.sh' '        env:' '          ARMATURE_E2E_REQUIRED: "1"' \
+    '      - name: Pentest VM egress rules, in network namespaces' '        run: |' '          sudo apt-get install -y -qq nftables' \
+    '          sudo env ARMATURE_E2E_REQUIRED=1 bash tests/active_security_egress_test.sh'
+}
+rag_expected() {
+  printf '%s\n' '  rag-python:' '    runs-on: ubuntu-latest' '    timeout-minutes: 10' '    steps:'
+  co_lines '          persist-credentials: false'
+  printf '%s\n' '      - run: pip install uv' '      - run: uv run --locked python -m unittest discover -s tests' '        working-directory: capabilities/rag'
+}
+jobs_expected() { echo 'jobs:'; }
+test_parts() { echo top jobs bash suites fsm cs e2e rag pwsh windows; }
+parts_are() {
+  local file=$1 why line part text want='' owner=()
+  shift
+  no_yaml_breaks "$file" || return 1
+  while IFS= read -r text; do
+    case $text in @*) part=${text#@} ;; *) want+=$text$'\n'; owner+=("$part") ;; esac
+  done <<<"$(for part in "$@"; do echo "@$part"; "${part}_expected"; done)"
+  why=$(lines_are "${want%$'\n'}" < "$file" 2>&1) && return 0
+  echo "$why" >&2
+  [[ $why =~ ^'first differing line '([0-9]+): ]] || return 1
+  line=${BASH_REMATCH[1]}
+  part=$(hint_part "$file" "$line" "$(sed -n "${line}p" <<<"$want")" "${owner[line - 1]:-$part}" "${owner[line > 1 ? line - 2 : 0]:-}")
+  echo "a wanted change goes in ${part}_expected in tests/ci_test.sh" >&2
+  echo "comment and blank lines outside run blocks are not counted in that line number" >&2
+  return 1
+}
+hint_part() {
+  local file=$1 line=$2 wanted=$3 here=$4 before=$5
+  if [ -n "$before" ] && [ "$before" != "$here" ] && code_lines < "$file" | sed -n "$((line + 1)),\$p" | grep -qxF -- "$wanted"; then echo "$before"; else echo "$here"; fi
+}
+test_yml_ok() { parts_are "$1" $(test_parts); }
+TY_FNS="$(declare -f no_yaml_breaks job_block code_lines lines_are job_text_is co_lines top_expected jobs_expected bash_expected suites_expected fsm_expected cs_expected e2e_expected rag_expected pwsh_expected win_job_expected windows_expected test_parts parts_are hint_part test_yml_ok); PIN=$PIN"
+for j in bash fsm pwsh; do check "test.yml $j job: exactly its expected lines" bash -c "$TY_FNS; job_text_is '$T' $j \"\$(${j}_expected)\""; done
+job_refused() { local job=$1 what=$2; shift 2; check "$job job: refused with $what" edit_refused "$TY_FNS" test_yml_ok "$T" "$@"; }
+job_accepted() { local job=$1 what=$2; shift 2; check "$job job: accepted with $what" edit_accepted "$TY_FNS" test_yml_ok "$T" "$@"; }
+for spec in 'bash suites 30 harness_guard_test' 'fsm commit-size 20 fsm_test' 'pwsh windows 15 install\.tests'; do
+  read -r j next mins suite <<<"$spec"
+  R="/^  $j:\$/,/^  $next:\$/"; run="^      - run: .*$suite\.[a-z0-9]*\$"
+  for e in "a step added after the suite step=s/$run/&\n      - run: true/" \
+    "a step before the suite step that overwrites the suite=s/$run/      - run: echo exit 0 > tests\/x.sh\n&/" \
+    "the timeout line removed=/timeout-minutes:/d" "the persist-credentials line removed=/persist-credentials:/d" \
+    "two lines in another order=/^    runs-on:/{N;s/\(.*\)\n\(.*\)/\2\n\1/}" \
+    "another timeout=s/timeout-minutes: $mins/timeout-minutes: 1/" 'a quoted value=s/runs-on: \(.*\)$/runs-on: "\1"/' \
+    'a quoted key=s/^    runs-on:/    "runs-on":/' 'a space before a colon=s/^    runs-on:/    runs-on :/' \
+    'a tab before a colon=s/^    runs-on:/    runs-on\t:/' 'a tab after the step dash=s/^      - run:/      -\trun:/' \
+    'two spaces after the step dash=s/^      - run:/      -  run:/' 'a trailing comment=s/^    runs-on: .*/& \o043 x/' \
+    'the steps indented less=s/^      - /    - /;s/^        /      /' 'an input moved out of with:=s/^          persist-credentials:/        persist-credentials:/' \
+    'the suite line folded into a block scalar=s/^\(      - run:\) \(.*\)$/\1 |\n          \2/' \
+    'an escaped if: key on the suite step=s/'"$run"'/&\n        "i\\u0066": false/' \
+    'a job-level env:=s/^    steps:$/    env:\n      BASH_ENV: x.sh\n&/' \
+    'an env value holding an expression=s/^    steps:$/    env:\n      X: ${{ secrets.X }}\n&/' \
+    'a step-level env:=s/'"$run"'/&\n        env:\n          BASH_ENV: x.sh/' \
+    'a comment sign inside a quoted value over two lines=s/^    steps:$/    env:\n      X: "a\n      \o043 b"\n&/'; do
+    job_refused "$j" "${e%%=*}" "$R{${e#*=}
+}"
+  done
+  job_refused "$j" "the job twice" '$a\  '"$j"':\n    runs-on: x'
+  job_refused "$j" "the job renamed away" "s/^  $j:\$/  ${j}x:/"
+  job_refused "$j" "a top-level env:" 's/^jobs:$/env:\n  BASH_ENV: x.sh\n&/'
+  job_accepted "$j" "comment and blank lines in the job" "$R"'{s/^    steps:$/\n  \o043 a\n    \o043 b\n&\n      \o043 c\n\n/}'
+  for f in "a missing file=$Y/job.none" "an empty file=$Y/abs.empty" "an unreadable file (a directory)=$Y"; do
+    check "$j job: refused with ${f%%=*}" eval 'status_is 1 test_yml_ok "${f#*=}" 2>/dev/null'
+  done
+done
+ty_refused() { local what=$1; shift; check "test.yml: refused with $what" edit_refused "$TY_FNS" test_yml_ok "$T" "$@"; }
+check "test.yml: the whole file is exactly its expected lines" bash -c "$TY_FNS; test_yml_ok '$T'"
+for pair in 'bash suites' 'fsm commit-size' 'pwsh windows'; do
+  read -r j next <<<"$pair"
+  open="s/^  $j:\$/  lint:\\n    runs-on: x\\n    steps:\\n      - run: 'true\\n&/"
+  ty_refused "the $j job inside a quoted value that a later job closes" -e "$open" -e "s/^  $next:\$/  docs:\\n    '\\n&/"
+  ty_refused "the $j job inside a quoted value that a comment line closes" -e "$open" -e "s/^  $next:\$/  \\o043 '\\n&/"
+done
+ty_refused "an added job" 's/^  pwsh:$/  lint:\n    runs-on: x\n    steps:\n      - run: true\n&/'
+for pair in 'active-security-e2e rag-python' 'rag-python pwsh'; do
+  read -r j next <<<"$pair"
+  ty_refused "the $j job removed" "/^  $j:\$/,/^  $next:\$/{/^  $next:\$/!d}"
+  ty_refused "if: false on the $j job" "s/^  $j:\$/&\\n    if: false/"
+done
+ty_refused "two jobs in another order" '/^  rag-python:$/,/^  pwsh:$/{/^  pwsh:$/!{H;d}}; /^  windows:$/{x;s/^\n//;G;}'
+ty_refused "a job-level permissions: on an unpinned job" 's/^  rag-python:$/&\n    "permissions": {contents: "write", checks: "write"}/'
+ty_refused "a quoted pull_request key with a filter" 's/^  push:$/  "pull_request":\n    paths: [x]\n&/'
+ty_refused "a pull_request key with a space before the colon" 's/^  push:$/  pull_request :\n    paths: [x]\n&/'
+ty_refused "a pull_request filter hidden behind a quoted value over several lines" 's/^  pull_request:$/  workflow_call: {inputs: {a: {type: string, default: "\n  pull_request:\n  "}}}\n  "pull_request": {paths: [x]}/'
+ty_why() { sed "$1" "$T" > "$Y/why.yml"; why=$(test_yml_ok "$Y/why.yml" 2>&1); [ $? -eq 1 ] && grep -q '^first differing line [0-9]*: ' <<<"$why" && grep -qx "a wanted change goes in $2 in tests/ci_test.sh" <<<"$why"; }
+for e in 's/^name: .*/name: x/=top_expected' 's/^  contents: read$/  contents: write/=top_expected' 's/^jobs:$/jobs: {}/=jobs_expected' \
+  's/timeout-minutes: 30/timeout-minutes: 1/=bash_expected' 's/fail-fast: false/fail-fast: true/=suites_expected' 's/fsm_test\.sh/x.sh/=fsm_expected' \
+  's/No commit over/x/=cs_expected' 's/nftables/x/=e2e_expected' 's/pip install uv/true/=rag_expected' 's/-NoProfile/-x/=pwsh_expected' \
+  '/^  windows:$/,$s/timeout-minutes: 40/timeout-minutes: 1/=windows_expected' '$a\    x: y=windows_expected' \
+  's/^      - run: bash tests\/harness_guard_test\.sh$/&\n      - run: true/=bash_expected' 's/^  fsm:$/    x: y\n&/=suites_expected' \
+  's/^jobs:$/env: {A: b}\n&/=top_expected' 's/^  fsm:$/  fsmx:/=fsm_expected' '/^  fsm:$/d=fsm_expected'; do
+  check "test.yml: a change for ${e##*=} names the first differing line and that function [${e%=*}]" ty_why "${e%=*}" "${e##*=}"
+done
+
+sed "s/^name: .*/name: x/" "$T" > "$Y/why.yml"; why=$(test_yml_ok "$Y/why.yml" 2>&1)
+check "test.yml: the hint says what the line number leaves out" grep -qx 'comment and blank lines outside run blocks are not counted in that line number' <<<"$why"
+
+printf 'permissions:\n  contents: read\njobs:\n  a:\n    runs-on: x\n' > "$Y/ro.yml"
+RO_FNS="$(declare -f read_only)"
+check "read_only: accepts a top-level read-only block" read_only "$Y/ro.yml"
+for e in 'a double-quoted permissions key=$a\    "permissions": {contents: "write", checks: "write"}' \
+  "a single-quoted permissions key=\$a\\    'permissions': {contents: read}" 'an escaped permissions key=$a\    "per\\u006dissions": {contents: read}' \
+  'a space before the colon of a permissions key=$a\    permissions : {contents: read}' 'a tab before the colon of a permissions key=$a\    permissions\t: {contents: read}' \
+  'a double-quoted write=$a\      contents: "write"' "a single-quoted write=\$a\\      contents: 'write'" 'a quoted write-all=$a\    x: "write-all"'; do
+  check "read_only: refuses ${e%%=*}" edit_refused "$RO_FNS" read_only "$Y/ro.yml" "${e#*=}"
+done
+sweep_bg() { { "${@:2}" > "$Y/sweep.$1"; echo $? > "$Y/sweep.$1.rc"; } & }
+sweep_ok() { wait "$2" 2>/dev/null; [ "$(cat "$Y/sweep.$1.rc" 2>/dev/null)" = 0 ] && [ -f "$Y/sweep.$1" ] && [ ! -s "$Y/sweep.$1" ]; }
+job_sweep() { local first last; read -r first last <<<"$(job_span "$T" "$1")"; [ -n "$first" ] && [ "$last" -gt "$first" ] && decoy_sweep "$TY_FNS" test_yml_ok "$T" "$first" "$last"; }
+sweep_bg clean true; p=$!
+check "sweep_ok: true for a sweep that ended clean" sweep_ok clean "$p"
+check "wait: fails for a process number that is no child, as for a job bash has forgotten" eval 'status_is 127 wait "$$" 2>/dev/null'
+check "sweep_ok: still true once bash no longer knows the process number" sweep_ok clean "$$"
+sweep_bg found echo '[refuse after line 1: x]'; p=$!
+check "sweep_ok: false for a sweep that found something" eval '! sweep_ok found "$p"'
+sweep_bg failed false; p=$!
+check "sweep_ok: false for a sweep that returned a failure" eval '! sweep_ok failed "$p"'
+sweep_bg killed eval 'kill -9 "$BASHPID"'; p=$!
+check "sweep_ok: false for a sweep killed before it wrote its status" eval '! sweep_ok killed "$p"'
+for f in status:clean.rc output:clean; do
+  sweep_bg clean true; p=$!; wait "$p"; rm "$Y/sweep.${f#*:}"
+  check "sweep_ok: false when the ${f%:*} file is missing" eval '! sweep_ok clean "$p"'
+done
+sweep_bg bash job_sweep bash; sweep_bash=$!
+sweep_bg fsm job_sweep fsm; sweep_fsm=$!
+yml blk "$(printf '    run: |\n      echo a \\\n      b\n    x: y')" > "$Y/blk.yml"
+blk_is() { code_lines < "$1" | cmp -s - "$Y/blk.yml"; }
+BLK_FNS="$(declare -f code_lines blk_is); Y=$Y"
+for e in 'a comment line between two lines of the block=/echo a/a\      \o043 c' 'a blank line between two lines of the block=/echo a/a\\' 'a comment line first in the block=/run: |/a\      \o043 c' \
+  'a shallower comment line between two lines of the block=/echo a/a\    \o043 c' 'a shallower comment line first in the block=/run: |/a\  \o043 c' \
+  'a shallower comment line after a blank line inside the block=/echo a/a\\n    \o043 c'; do
+  check "code_lines: keeps ${e%%=*}" edit_refused "$BLK_FNS" blk_is "$Y/blk.yml" "${e#*=}"
+done
+for e in 'a comment line before the block=/run: |/i\    \o043 c' 'a comment line that leaves the block=/^      b$/a\    \o043 c' 'a blank line after the block=/^      b$/a\\'; do
+  check "code_lines: drops ${e%%=*}" edit_accepted "$BLK_FNS" blk_is "$Y/blk.yml" "${e#*=}"
+done
+why=$(printf 'a\nB\n' | lines_are $'a\nb' 2>&1); rc=$?
+check "lines_are: fails and names the first differing line" test "$rc/$why" = '1/first differing line 2: expected [b], got [B]'
+why=$(printf 'a\n' | lines_are $'a\nb' 2>&1); rc=$?
+check "lines_are: names a line that is not there" test "$rc/$why" = '1/first differing line 2: expected [b], got [<no line>]'
+check "lines_are: refuses an empty expectation" eval 'status_is 1 lines_are "" </dev/null 2>/dev/null'
 
 for ch in '*' '?' '[' ']' ':' '/'; do
   SD=$(mktemp -d); cp "$S" "$SD/"; printf 'good.lock\na%sb.lock\n' "$ch" > "$SD/lock-files.txt"
@@ -627,7 +869,52 @@ git reset -q --hard "$BASE"
 
 CY="$ROOT/template/.github/workflows/check.yml"
 run_text() { awk '/^[^ #]/ { on = 0 } /^        run: \|$/ { on = 1; next } /^      -[ ]|^        [a-z-]+:/ { on = 0 } /^        run: / { sub(/^        run: /, ""); print; next } on { sub(/^          /, ""); print }' "$1"; }
-check_yml_ok() {
+check_top_expected() {
+  cat <<'EOF'
+name: PR check
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+EOF
+}
+check_job_expected() {
+  printf '%s\n' '  check:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 10' '    steps:'
+  co_lines '          fetch-depth: 0' '          persist-credentials: false'
+}
+check_fetch_expected() {
+  cat <<'EOF'
+      - name: Fetch the pull request head as git objects only
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --no-write-fetch-head origin "$HEAD_SHA"
+EOF
+}
+check_run_expected() {
+  cat <<'EOF'
+      - name: Run the base copy of the check
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          MERGE_BASE=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          bash .github/scripts/check.sh --base "$MERGE_BASE" --head "$HEAD_SHA"
+EOF
+}
+check_yml_ok() { parts_are "$1" check_top check_job check_fetch check_run && check_yml_rules_ok "$1"; }
+check_yml_rules_ok() {
   local f="$1" run exprs paths; run=$(run_text "$f")
   [ -f "$f" ] && no_yaml_breaks "$f" && no_top_defaults "$f" &&
   awk '/^on:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [a-z_]+:/ { n++; t = $1 } END { exit !(n == 1 && t == "pull_request_target:") }' "$f" &&
@@ -662,8 +949,8 @@ merge_gate_text() { sed -n '/^## Merge gate/,/^## [^M]/p' "$SC"; }
 check "security-checks.md Merge gate section tells the owner to replace @your-github-handle in .github/CODEOWNERS" bash -c "$(declare -f merge_gate_text); SC='$SC'; t=\$(merge_gate_text); grep -qF '.github/CODEOWNERS' <<<\"\$t\" && grep -qF '@your-github-handle' <<<\"\$t\""
 check "security-checks.md Merge gate section says a plain git push is allowed, so the branch rule stops a direct push" bash -c "$(declare -f merge_gate_text); SC='$SC'; merge_gate_text | grep -qF 'a plain \`git push\` is allowed, so the branch rule'"
 check "security-checks.md Merge gate section names the required job by the check.yml job id" merge_gate_ok
-CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has read_only run_text check_yml_ok); PIN=$PIN"
-cy_refused() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_ok "$CY" -E "$2"; }
+CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has read_only run_text code_lines lines_are co_lines parts_are hint_part check_top_expected check_job_expected check_fetch_expected check_run_expected check_yml_rules_ok check_yml_ok); PIN=$PIN"
+cy_refused() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_rules_ok "$CY" -E "$2"; }
 cy_refused "pull_request instead of pull_request_target" 's/pull_request_target:/pull_request:/'
 cy_refused "a second trigger" 's/^  pull_request_target:/  push:\n  pull_request_target:/'
 cy_refused "a ref on the checkout" 's/^(          fetch-depth: 0)/\1\n          ref: ${{ github.event.pull_request.head.sha }}/'
@@ -687,6 +974,28 @@ cy_refused "no types filter" '/^    types:/d'
 cy_refused "no concurrency cancel" 's/cancel-in-progress: true/cancel-in-progress: false/'
 cy_refused "the head check missing in the fetch step" '0,/\^\[0-9a-f\]\{40\}\$ \]\]/{/HEAD_SHA" =~/d}'
 cy_refused "an expression inside a run line" 's/--head "\$HEAD_SHA"/--head "${{ github.event.pull_request.head.ref }}"/'
+cy_pinned() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_ok "$CY" -E "${@:2}"; }
+cy_pinned "the header written with git config" 's/^(          git -c .*)$/          git config http.extraheader "AUTHORIZATION: basic $AUTH"\n\1/'
+cy_pinned "the mask line moved after the fetch" -e '/add-mask/{h;d}' -e '/ fetch --no-tags/G'
+cy_pinned "a printf of the header" 's/^(          echo "::add-mask::.*)$/\1\n          printf "%s\\n" "$AUTH"/'
+cy_pinned "an added line" 's/^    runs-on: .*$/&\n    environment: x/'
+cy_pinned "a removed line" '/^name: PR check$/d'
+cy_pinned "two lines in another order" '/^    runs-on:/{N;s/(.*)\n(.*)/\2\n\1/}'
+cy_pinned "a quoted value" 's/runs-on: (.*)$/runs-on: "\1"/'
+cy_pinned "a space before a colon" 's/^    runs-on:/    runs-on :/'
+cy_pinned "a trailing comment" 's/^    runs-on: .*/& \o043 x/'
+cy_pinned "a shallow comment inside a run block" 's/^          AUTH=.*$/      \o043 c\n&/'
+cy_pinned "the job hidden inside another job's quoted value" -e "s/^  check:\$/  \"lint\":\n    runs-on: x\n    env:\n      A: 'v\n&/" -e "\$a\\  '"
+check "check.yml: accepted with comment and blank lines outside the run blocks" edit_accepted "$CY_FNS" check_yml_ok "$CY" -e 's/^jobs:$/\o043 a\n\n&\n  \o043 b/' -e '$a\      \o043 c'
+
+for e in 's/fetch-depth: 0/fetch-depth: 1/=check_job' 's/^          GH_TOKEN: .*/&\n          X: y/=check_fetch' '$a\      - run: true=check_run' \
+  's/^      - name: Run the base copy.*/      - run: true\n&/=check_fetch'; do
+  sed "${e%=*}" "$CY" > "$Y/why.yml"; why=$(check_yml_ok "$Y/why.yml" 2>&1)
+  check "check.yml: a change for ${e##*=}_expected names that function [${e%=*}]" grep -qx "a wanted change goes in ${e##*=}_expected in tests/ci_test.sh" <<<"$why"
+done
+CY_IN_RUN=$(awk '/^        run: \|$/ { on = 1; last = NR; next } on && /^          / { for (i = last; i < NR; i++) print i; last = NR; next } { on = 0 }' "$CY" | tr '\n' ' ')
+cy_sweep() { decoy_sweep "$CY_FNS" check_yml_ok "$CY" 0 "$(wc -l < "$CY")" "$CY_IN_RUN"; }
+sweep_bg check_yml cy_sweep; sweep_check=$!
 
 cy_fixture() {
   local O="$Y/origin" C="$Y/clone"; rm -rf "$O" "$C"; mkdir -p "$O/tests" "$O/docs"; git -C "$O" init -q -b main
@@ -702,13 +1011,32 @@ cy_fixture() {
   git -C "$C" config protocol.file.allow always
   export BASE_SHA HEAD_SHA GH_TOKEN=dummy-secret-token GITHUB_SERVER_URL=https://github.com GIT_CONFIG_GLOBAL=/dev/null; export -n GIT_CONFIG_SYSTEM
 }
-cy_run() { cy_fixture "$1"; run_text "$CY" > "$Y/cy.sh"; ( cd "$Y/clone" && bash -e "$Y/cy.sh" ) > "$Y/cy.out" 2>&1; }
+cy_run() { cy_fixture "$1"; run_text "${2:-$CY}" > "$Y/cy.sh"; ( cd "$Y/clone" && bash -e "$Y/cy.sh" ) > "$Y/cy.out" 2>&1; }
 cy_run docs; rc=$?
 check "check.yml run lines: a docs-only pull request passes although the base has moved on (the merge-base is the base)" bash -c "[ $rc = 0 ] && grep -q '^CHECKS PASS' '$Y/cy.out'"
 check "check.yml run lines: the token never reaches the output" absent dummy-secret-token "$Y/cy.out"
+AUTH64=$(printf 'x-access-token:%s' dummy-secret-token | base64 -w0)
+out_clean() { local mask="::add-mask::$AUTH64"; [ "$(grep -cxF -- "$mask" "$1")" = 1 ] && absent -F -e dummy-secret-token -e "$AUTH64" <<<"$(grep -vxF -- "$mask" "$1")"; }
+config_clean() { absent -iF -e extraheader -e authorization -e dummy-secret-token -e "$AUTH64" "$1"; }
+cy_held() { out_clean "$Y/cy.out" && config_clean "$Y/clone/.git/config"; }
+check "check.yml run lines, passing run: the token and its base64 form are only in the one mask line, and the clone holds no auth header" cy_held
 check "check.yml run lines: the head is fetched as objects only, the working tree and branch stay on the base" bash -c "cd '$Y/clone' && [ \"\$(git rev-parse HEAD)\" = '$BASE_SHA' ] && [ -z \"\$(git status --porcelain)\" ] && git cat-file -e '$HEAD_SHA^{commit}'"
 cy_run test; rc=$?
 check "check.yml run lines: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
+check "check.yml run lines, failing run: the token and its base64 form are only in the one mask line, and the clone holds no auth header" cy_held
+cy_leaks() {
+  edited "$CY" -E "$2" && cy_run docs "$Y/edited" || return 1
+  status_is 1 "$1" "$Y/$([ "$1" = out_clean ] && echo cy.out || echo clone/.git/config)"
+}
+for spec in 'out_clean=a printf of the header=s/^( +)git -c .*$/&\n\1printf "%s\\n" "$AUTH"/' \
+  'out_clean=the base64 form in the output=s/^( +)git -c .*$/&\n\1echo "sent $AUTH"/' \
+  'out_clean=the token in the output=s/^( +)git -c .*$/&\n\1echo "$GH_TOKEN"/' \
+  'out_clean=the mask line gone=/add-mask/d' 'out_clean=the mask line twice=/add-mask/p' \
+  'config_clean=the header written with git config=s/^( +)git -c .*$/&\n\1git config http.extraheader "AUTHORIZATION: basic $AUTH"/' \
+  'config_clean=the token written into the git config=s/^( +)git -c .*$/&\n\1git config x.y "$GH_TOKEN"/'; do
+  IFS='=' read -r fn what e <<<"$spec"
+  check "check.yml run lines: $fn refuses $what" cy_leaks "$fn" "$e"
+done
 
 RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"
 export RALOG="$Y/ra.log"
@@ -814,8 +1142,8 @@ check "run-all.sh: a sharded run still says that fsm was skipped" grep -q '^skip
 ra_shards 4 ARMATURE_SKIP_FSM=1 ARMATURE_SKIP_GUARD=1
 check "run-all.sh: four shards with both skips set, as in CI, run every other suite once and all pass" eval '[ "$RCS" = 0000 ] && ra_without fsm harness_guard'
 check "run-all.sh: a sharded run still says that harness_guard was skipped" grep -q '^skip harness_guard: ARMATURE_SKIP_GUARD=1' "$Y/ra.outs"
-ra_has() { ra_run "ARMATURE_SHARD=$1" ARMATURE_SKIP_FSM=1; grep -q "^$2\$" "$RALOG"; }
-check "run-all.sh: the two install parts land in different shards of four" eval 'ra_has 1/4 install:1 && ! ra_has 1/4 install:2 && ra_has 2/4 install:2'
+ra_shards_of() { local i; for i in 1 2 3 4; do ra_run "ARMATURE_SHARD=$i/4" ARMATURE_SKIP_FSM=1 || return 1; ! grep -q "^$1\$" "$RALOG" || echo "$i"; done; }
+check "run-all.sh: the two install parts land in different shards of four" eval 'a=$(ra_shards_of install:1) && b=$(ra_shards_of install:2) && [[ $a == [1-4] && $b == [1-4] && $a != "$b" ]]'
 echo 'echo broken; exit 1' > "$RA/tests/hooks_test.sh"
 ra_shards 4
 check "run-all.sh: a failing suite fails its own shard only" eval '[ "$(tr -cd 1 <<<"$RCS")" = 1 ] && grep -q "^FAIL hooks" "$Y/ra.outs" && grep -q "^failed: hooks\$" "$Y/ra.outs"'
@@ -863,4 +1191,9 @@ check "parts_shape accepts a part 1 line that only quotes a definition" edit_acc
 check "parts_shape refuses a missing file" eval '! parts_shape "$Y/shape.none" 2>/dev/null'
 check "parts_shape refuses an empty file" eval '! parts_shape "$Y/abs.empty"'
 
+for j in bash fsm; do
+  w=sweep_$j
+  check "$j job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs" eval 'sweep_ok "$j" "${!w}" || { cat "$Y/sweep.$j"; false; }'
+done
+check "check.yml: every seeded decoy or spelling at every line of the file is refused exactly when it changes what runs" eval '[ "$(wc -w <<<"$CY_IN_RUN")" -eq 8 ] && sweep_ok check_yml "$sweep_check" || { cat "$Y/sweep.check_yml"; false; }'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

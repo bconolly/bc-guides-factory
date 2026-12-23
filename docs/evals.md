@@ -177,6 +177,10 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 23/12/2026 | bc-guides-factory | S15 | Acceptance criteria | pass | SCORE: 6 of 6 met (AC-32 to AC-37), after a first run failed AC-36 on an unconfirmed trade-off. | not exercised | not yet |
 | 23/12/2026 | bc-guides-factory | S21 | Acceptance criteria | pass | SCORE: 5 of 5 met (AC-82 to AC-86). Slowest shard on the pull request 322 s. Caveats: not seen live: a main run left alone by a newer push, a failing shard leaving the others running, and installer-windows-pr.yml in its new form. | not exercised | not yet |
 | 23/12/2026 | bc-guides-factory | P1 | Acceptance criteria | fail | SCORE: 11 of 12 met. AC-16 partly met: `bugfix` cannot start a new bug item once `docs/plan/items/` exists (P1-T3a-code-9). | not exercised | not yet |
+| 23/12/2026 | bc-guides-factory | S22 | Acceptance criteria | fail | SCORE: 8 of 9 met. Not met: AC-90 (partly): workflow checks in `tests/template_test.sh` and `tests/active_security_test.sh` pass when their file is missing. Fix task S22-fix1. Slowest shard on the pull request 410 s. | not exercised | not yet |
+| 23/12/2026 | bc-guides-factory | S22 | Acceptance criteria | pass | SCORE: 9 of 9 met, after S22-fix1. Slowest shard on the pull request 410 s with the final weights, limit 480 s. Not seen live: the stricter hidden character check in another project after an upgrade. | not exercised | not yet |
+| 23/12/2026 | bc-guides-factory | S30 | Acceptance criteria | fail | SCORE: 7 of 12 met. Five were partly met: the rules were written, but the first trial had not shown agents following them. | not exercised | not yet |
+| 23/12/2026 | bc-guides-factory | S30 | Acceptance criteria | pass | SCORE: 12 of 12 met, after S30-fix1 tested a made-up brain. Caveats: AC-80 rests on the owner's own count; for AC-81 the unreachable brain was a missing local folder. The owner signed off the slice on 23/12/2026. | not exercised | not yet |
 
 ## Reviewer misses
 
@@ -189,6 +193,8 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 17/12/2026 | S9-T8, S9-T9, S9-T10, S9-T11 | `replay.sh` passed review each time but the first real runs still failed at four Baseline gates in turn: the ticked Plan approved line, AC ids with an owner row, the task id under the run's slice, and the sandbox's own .git placeholders (including .git/objects/info/alternates) | real paid replay runs 1 to 3 (run 1 refused, 2 and 3 GIT-TAMPERED) | code-reviewer dry run with a fake `claude` could not see gates that only the real sandbox or runner raises | 4 |
 | 22/12/2026 | S15-T4 | a test of the install reminder captured output through Out-String and failed on Windows PowerShell 5.1 only | CI (installer windows job) | code-reviewer check of PowerShell tests for line wrapping | 1 |
 | 23/12/2026 | P1-T3 | `bugfix` step 10 needs the bug folder to exist and not to exist, so no order of its steps works | code-reviewer on a later task (P1-T3a), confirmed by the judge | code-reviewer runs the steps of a changed skill in order in a throwaway repo | 1 |
+| 23/12/2026 | S22-T3 | checks outside `tests/ci_test.sh` that a workflow lacks something still passed when their file was missing, although AC-90 covers every workflow check | judge | code-reviewer check of each criterion against all files it covers, not only the task's file list | 1 |
+| 23/12/2026 | S22-T4 | a background job sweep in `tests/ci_test.sh` could fail by chance, because its result was collected by process number after bash had forgotten it | test run after a merge | code-reviewer check of background jobs whose results are collected late | 1 |
 
 ## Unhobbling measures
 

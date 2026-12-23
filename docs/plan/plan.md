@@ -95,7 +95,7 @@ Mockups and the owner's answers: `docs/plan/ux.md`. Agreed by the owner on 22/12
 
 - AC-87: The guard fails, naming the task and the file, when a gate test file changes in a merge in a way a clean merge of that file would not, by a mode change, through a rename, or under a name with special characters, and that task has no reasoned row.
 - AC-88: When tasks share a base, a commit goes to the task whose recorded head holds it, then to a task with no usable head. An uncommitted edit never goes to a finished task. A later change to `check-patterns.sh` needs a reasoned row from its own task.
-- AC-89: Any added, removed, reordered or respelled line in the `bash` or `fsm` job of `test.yml`, or in `check.yml`, fails the CI suite. Comments and blank lines are the only exception.
+- AC-89: Any added, removed, reordered or respelled line in `test.yml` or in `check.yml` fails the CI suite. Comments and blank lines are the only exception.
 - AC-90: A workflow check that looks for forbidden text fails when its search cannot run, for example on an unreadable file.
 - AC-91: After the `check.yml` steps run in the test, neither the token nor its base64 form is in the output, apart from the one mask line, and the clone's git config holds no auth header.
 - AC-92: The suite fails when `PROTECTED` gains a class that no sample path covers, and when part 2 of the installer suite uses a function defined only in part 1.
@@ -121,8 +121,8 @@ From `docs/plan/second-feature-proposal.md`. AC-14's last sentence also changed,
 Mockups are in the shared brain section of `docs/plan/ux.md`.
 
 - AC-71: The pattern defines each fact's fields in one place: id, fact, project (or all), status, trust, owner role, source, checked and check-again dates, and who accepted it.
-- AC-72: Asked to check the brain, an agent lists facts that are out of date, disputed, missing a field, or accepted without a name and date. An assumption needs no source.
-- AC-73: An agent answers from accepted facts only and gives the source and checked date. Problem facts carry a warning.
+- AC-72: Asked to check the brain, an agent lists facts that are out of date, disputed, missing a field, or accepted without a role and date. An assumption needs no source.
+- AC-73: An agent answers from accepted facts only. It gives a short answer, then one line with the fact's id, source and checked date. It adds a warning only when a fact has a problem.
 - AC-74: When nothing matches, the agent says it does not know and does not guess.
 - AC-75: Suggestions are marked as suggestions and are never used as answers.
 - AC-76: The agent instructions forbid accepting a fact, and the checklist helps the customer set access so the tool blocks it where it can.
@@ -141,7 +141,7 @@ S16 to S20: `docs/plan/architecture-gateway.md`. `cap.sh setup` reads each capab
 
 S21: section "Faster CI (S21) architecture" of `docs/plan/architecture.md`. The suites run in 4 parallel jobs, `install` runs in two parts, and the two PowerShell versions run side by side.
 
-S22: section "Checks that cannot be fooled (S22) architecture" of `docs/plan/architecture.md`. The harness guard merges one file by its path instead of whole trees, ranks which task owns a commit, and the CI suite compares the `bash` and `fsm` jobs and `check.yml` line by line.
+S22: section "Checks that cannot be fooled (S22) architecture" of `docs/plan/architecture.md`. The harness guard merges one file by its path instead of whole trees, ranks which task owns a commit, and the CI suite compares `test.yml` and `check.yml` line by line.
 
 P1 (rest) and P2: section "Second feature (P1 rest and P2) architecture" of `docs/plan/architecture.md`. One resolver, `item-dir.sh`, finds the plan folder for the gate, hooks and skills. A feature's design stays in its own folder until `close-feature` folds it into the shared files.
 
@@ -322,28 +322,30 @@ Order T1, T2, T3. Each task adds its reasoned rows to `docs/harness-changes.md`.
 
 ### Checks that cannot be fooled (S22) tasks
 
-Order T1 to T8. A task that changes a gate test file adds its reasoned rows to `docs/harness-changes.md`. S22-T7 is **[owner]**: it changes a script installed into other projects.
+Order T1 to T9. A task that changes a gate test file adds its reasoned rows to `docs/harness-changes.md`. S22-T7 is **[owner]**: it changes a script installed into other projects.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
 | S22-T1 | Merges and file names in the guard | S22 Checks that cannot be fooled | AC-87, AC-94 | `tests/harness_guard_test.sh`, `docs/harness-changes.md`. Closes S10-fix3-code-1, S10-fix3-code-2, S10-fix3-sec-1, S10-fix3-sec-2, S10-fix3-sec-3, S10-fix3-sec-4, S10-fix3-sec-6, S10-fix3-sec-7 | 170 | For generated two-parent merges, the skip applies only when the file's mode and bytes equal a clean three-way merge of that one path |
 | S22-T2 | Who owns a commit | S22 Checks that cannot be fooled | AC-88, AC-94 | `tests/harness_guard_test.sh`, `docs/harness-changes.md` (also row 25), `docs/plan/security.md` (row at line 54). Closes S1-fix8-code-6, S10-fix1-code-1, S10-fix1-sec-2, S10-fix1-sec-3, S10-T5-code-3, S10-T5-sec-3 | 150 | For generated rows on one base, in any order, the winner has the best rank, and an uncommitted edit never goes to a row with a head in history |
 | S22-T3 | Shared helpers for the CI checks | S22 Checks that cannot be fooled | AC-90, AC-92, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md`. Closes S8.5-T1-code-5, S21-T1-sec-3, S21-T2-code-3, S21-T3-code-1 | 200 | `absent` is true only for grep exit 1, over generated text, patterns and missing files |
-| S22-T4 | Exact bash, fsm and pwsh jobs | S22 Checks that cannot be fooled | AC-89, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md`. Closes S8.3-T1-sec-3, S8.3-T1-sec-4, S8.3-T1-sec-5, S8.4-T1-sec-1, S8.4-T1-sec-4, S15-T5-sec-1, S21-T2-code-1, S21-T2-sec-2, S21-merge1-code-1 | 180 | The existing decoy sweep, run over every line of the `bash` and `fsm` jobs, is refused exactly when it changes what runs |
+| S22-T4 | Exact test.yml | S22 Checks that cannot be fooled | AC-89, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md`. Closes S8.3-T1-sec-3, S8.3-T1-sec-4, S8.3-T1-sec-5, S8.4-T1-sec-1, S8.4-T1-sec-4, S15-T5-sec-1, S21-T2-code-1, S21-T2-sec-2, S21-merge1-code-1 | 180 | The existing decoy sweep, run over every line of the `bash` and `fsm` jobs, is refused exactly when it changes what runs |
 | S22-T5 | Exact check.yml and token tests | S22 Checks that cannot be fooled | AC-89, AC-91, AC-94 | `tests/ci_test.sh`, `docs/harness-changes.md`. Closes S10-T4-code-4, S10-T4-sec-5 | 120 | The same decoy sweep over every line of `check.yml` |
 | S22-T6 | Every protected class has a sample | S22 Checks that cannot be fooled | AC-92, AC-94 | `tests/check_patterns_test.sh`. Closes S12-T2-sec-6 | 60 | Every top-level alternative in `PROTECTED` matches at least one sample; an added random class with no sample is refused |
 | S22-T7 | Hidden line breaks **[owner]** | S22 Checks that cannot be fooled | AC-93, AC-94, AC-95 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh`. Closes S8.5-T1-sec-2 | 80 | For generated text, a lone CR, U+0085, U+2028 or U+2029 is reported in a `.github/` file, and the same text with only LF or CRLF is not |
-| S22-T8 | Shard timings | S22 Checks that cannot be fooled | AC-94, AC-95 | `tests/run-all.sh` (the numbers in `weight()` only), `docs/harness-changes.md`. Closes S21-T2-code-2 | 20 | The existing generated shard partitions still run every suite exactly once |
+| S22-T8 | Shard timings | S22 Checks that cannot be fooled | AC-94, AC-95 | `tests/run-all.sh` (the numbers in `weight()` only), `tests/ci_test.sh` (only the check that the two install parts land in different shards), `docs/harness-changes.md`. Closes S21-T2-code-2 | 20 | The existing generated shard partitions still run every suite exactly once |
+| S22-T9 | Five-run shard timings | S22 Checks that cannot be fooled | AC-94, AC-95 | `tests/run-all.sh` (the numbers in `weight()` only), `docs/harness-changes.md` | 20 | The existing generated shard partitions still run every suite exactly once |
 
 ### Shared brain (S30) tasks
 
-Order T1, T2, T3. T3 needs the owner to choose the tool first.
+Order T1, T2, T3, T4. T3 needs the owner to choose the tool first.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
 | S30-T1 | Pattern and agent instructions | S30 Shared brain pattern | AC-71, AC-72, AC-73, AC-74, AC-75, AC-76, AC-77, AC-78, AC-79, AC-81 | `patterns/shared-brain/{README.md,AGENT.md}`, a link in `README.md` | 220 | n/a: documents, no logic |
 | S30-T2 | Starter templates | S30 Shared brain pattern | AC-71, AC-96 | `patterns/shared-brain/templates/`, six pages | 260 | n/a: documents, no logic |
 | S30-T3 | Try it on Armature's own brain **[owner]** | S30 Shared brain pattern | AC-72, AC-76, AC-80, AC-81 | `docs/spikes/s30-shared-brain.md`. The owner picks the tool, fills in the templates and accepts the facts. A fresh cloud session answers 10 questions with answers in the brain and 3 without. Records scores and problems only, no facts, questions or account names | 60 | n/a: documents, no logic |
+| S30-T4 | Shorter answers and open review notes | S30 Shared brain pattern | AC-72, AC-73, AC-76 | `patterns/shared-brain/{README.md,AGENT.md}`, `docs/plan/{architecture-shared-brain,security}.md`, `docs/spikes/s30-shared-brain.md`. Short answer layout, a rule that agents leave the copied rules page alone, the six open S30 rows of `docs/plan/deferred.md`, and new status wording for the five shared brain security rows | 50 | n/a: documents, no logic |
 
 ## Deferred acceptance criteria
 
@@ -370,4 +372,4 @@ Order T1, T2, T3. T3 needs the owner to choose the tool first.
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by message "Fix 188", 23/12/2026 (joins S30 with the plan on main). Earlier: by message "Approved", 23/12/2026 (adds S30, AC-71 to AC-81 and AC-96). Earlier: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by card "Approve latest S30 and S22 joined (Recommended)", 23/12/2026 (S30-T4 with S22-T9). Earlier: by card "Add S22-T9, five-run numbers (Recommended)", 23/12/2026 (adds S22-T9 only). Earlier: by card "Allow the test change (Recommended)", 23/12/2026 (S22-T8 may change one check in `tests/ci_test.sh`). Earlier: by message "Yes", 23/12/2026 (adds S30-T4, and clearer wording of AC-72 and AC-73). Earlier: by card "Approve S30 and S22 joined (Recommended)", 23/12/2026 (S30 with the wider S22-T4). Earlier: by card "Approve P1 and S22 joined (Recommended)", 23/12/2026 (P1 with the wider S22-T4). Earlier: by card "Check the whole file (Recommended)", 23/12/2026 (AC-89 and S22-T4 cover the whole of test.yml). Earlier: by message "Fix 188", 23/12/2026 (joins S30 with the plan on main). Earlier: by message "Approved", 23/12/2026 (adds S30, AC-71 to AC-81 and AC-96). Earlier: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
