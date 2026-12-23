@@ -8,16 +8,15 @@ import json
 import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import records
 import report
-
-MAX_REPORT_BYTES = 5 * 1024 * 1024
+from records import MAX_BYTES, Refused, read_capped
 
 
 def _absent(_project):
@@ -26,10 +25,6 @@ def _absent(_project):
 
 SOURCES = tuple((name, "its records are not read in this version", "arrives in a later version", _absent)
                 for name in report.SOURCE_NAMES)
-
-
-class Refused(Exception):
-    pass
 
 
 def collect(project):
@@ -49,24 +44,11 @@ def collect(project):
 
 
 def head_of(project):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     try:
-        out = subprocess.run(["git", "-C", str(project), "rev-parse", "--verify", "-q", "HEAD"],
-                             capture_output=True, text=True, env=env, timeout=30).stdout.strip()
+        out = records.git_output(project, "rev-parse", "--verify", "-q", "HEAD")
     except (OSError, subprocess.SubprocessError):
         return "unknown"
     return out if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", out) else "unknown"
-
-
-def read_capped(path):
-    """A link is not followed, and a pipe or device cannot make the run wait."""
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise Refused("%s is not a regular file" % path)
-        data = stream.read(MAX_REPORT_BYTES + 1)
-    if len(data) > MAX_REPORT_BYTES:
-        raise Refused("%s is too large" % path)
-    return data
 
 
 def load_file(path):
@@ -106,9 +88,13 @@ def checked_out(path, project):
 
 
 def write(out, result):
-    """Renamed into place at the end, so a stopped run leaves nothing a later run would read."""
+    """Renamed into place at the end, so a stopped run leaves nothing a later run would read.
+
+    A report the next run could not load is refused, or its findings would silently be forgotten.
+    """
     text = json.dumps(result, indent=2, sort_keys=True) + "\n"
-    if len(text) > MAX_REPORT_BYTES:
+    report.load_report(text)
+    if len(text) > MAX_BYTES:
         raise Refused("the report is too large to be read back")
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix=".tmp-", dir=out.parent))

@@ -373,6 +373,8 @@ def reading(source, read):
 if mode == "large":
     reading("reviewer misses", lambda _: [report.finding("miss-without-eval", str(n), "low", [], "x" * 500)
                                           for n in range(9000)])
+elif mode == "hidden":
+    reading("reviewer misses", lambda _: [report.finding("miss-without-eval", "x\u200b", "low", [], "A miss")])
 elif mode == "broken-source":
     reading("evals", boom)
 elif mode in ("found", "fixed", "unreadable"):
@@ -387,6 +389,7 @@ check "  ...and the report is marked INCOMPLETE at the given time" grep -qx '# S
 check "  ...naming the source" grep -qx -- '- evals: could not be read' "$W/o6/report.md"
 refused "a write that fails" inside "$W/o7" broken
 refused "a report too large to be read back" inside "$W/o9" large
+refused "a report that could not be loaded again" inside "$W/o10" hidden
 check "an interrupted run fails" bash -c "! PYTHONPATH='$LIB' python3 -B '$W/inside.py' '$P' '$W/o8' stopped >/dev/null 2>&1"
 check "  ...and writes no report folder" [ ! -e "$W/o8" ]
 check "  ...or temporary folder" no_tmp
