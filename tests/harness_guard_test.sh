@@ -187,11 +187,12 @@ commit_names() {
 }
 
 tasks_unrecorded() {
-  local root=$1 base=$2 cutoff=$3 changes=$4 c f list later after clean; shift 4
+  local root=$1 base=$2 cutoff=$3 changes=$4 c f list full later after clean; shift 4
   { git -C "$root" merge-base --is-ancestor "$cutoff" HEAD || printf 'unreadable\tcutoff %s\n' "$cutoff"
     list=$(git -C "$root" log --format=%H "$base..HEAD" -- tests "${PER_TASK[@]}") || printf 'unreadable\t%s\n' "$base..HEAD"
+    full=$(git -C "$root" log --full-history --format=%H "$cutoff..HEAD" -- tests "${PER_TASK[@]}") || printf 'unreadable\t%s\n' "$cutoff..HEAD"
     later=$(git -C "$root" rev-list --full-history --merges "$cutoff..HEAD") || printf 'unreadable\t%s\n' "$cutoff..HEAD"
-    for c in $(printf '%s\n' $list $later | sort -u) HEAD; do
+    for c in $(printf '%s\n' $list $full $later | sort -u) HEAD; do
       after='' clean=mechanical_merge
       [[ $'\n'$later$'\n' != *$'\n'$c$'\n'* ]] || after=1 clean=clean_merge
       commit_names "$root" "$c" "$after" > "$TMP/names" || printf 'unreadable\t%s\n' "$c"
@@ -529,6 +530,17 @@ unread_one() {
 }
 check "tasks_unrecorded reports a commit whose names cannot be read" test "$(BAD=$P1; unread_one "$X" "$B" "$B" "$TMP/ts.md" "$TMP/gx.txt" | grep -c "^unreadable.$P1\$")" = 1
 
+HARD=$(mk_commit "$X" 100644 "$(slots a v v)" hard "$B"); BACK=$(mk_commit "$X" 100644 "$(slots v v v)" back "$HARD")
+MG=$(mk_commit "$X" 100644 "$(slots v v v)" m "$B" "$BACK")
+check "tasks_unrecorded reports a later commit that a merge hides from the simplified history" test "$(merge_unmet "$X" "$B" "$HARD" "$MG")" = "$TM_ONLY"
+check "tasks_unrecorded keeps the earlier listing for that history at the cutoff" test -z "$(merge_unmet "$X" "$B" "$HARD" "$MG" "$MG")"
+SIDE=$(mk_commit "$X" 100644 "$(slots v v v)" side "$B"); MG=$(mk_commit "$X" 100644 "$(slots v v v)" m "$B" "$BACK" "$SIDE")
+check "tasks_unrecorded reports a later commit that an octopus merge hides from the simplified history" test "$(merge_unmet "$X" "$B" "$HARD" "$MG")" = "$TM_ONLY"
+unlisted() {
+  git() { [[ " $* " != *" log --full-history "* ]] && command git "$@"; }
+  tasks_unrecorded "$@"
+}
+check "tasks_unrecorded reports a full history it cannot list" test "$(unlisted "$X" "$B" "$B" "$TMP/ts.md" "$TMP/gx.txt" | grep -c "^unreadable.$B\.\.HEAD\$")" = 1
 git -C "$W" reset -q --hard "$WM"; printf '# uncommitted\n' >> "$W/tests/a_test.sh"
 check "tasks_unrecorded counts an uncommitted edit made on top of a clean merge" test "$(tasks_unrecorded "$W" "$W0" "$W0" "$TMP/wc.md" "$TMP/gx.txt")" = "$(printf 'no task\ta_test.sh')"
 
