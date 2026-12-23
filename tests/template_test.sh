@@ -846,7 +846,7 @@ check "plan-approval maps the planning files to the item folder and leaves the s
 for n in ux architecture security-plan; do
   check "$n follows plan-approval Item mode and passes on the item folder (AC-53)" has_all "$SK/$n/SKILL.md" 'With `docs/plan/items/`, follow `plan-approval` Item mode' 'the item'\''s, in `<D>`'
 done
-for n in architect designer; do
+for n in magos designer; do
   check "$n agent works in the item folder the caller names and writes no shared file (AC-53)" has_all "$T/.claude/agents/$n.md" 'the caller names the item folder `<D>`' 'never write the shared'
 done
 check "plan-approval writes the branch on marker line 4 and checks the gate resolves it (AC-54)" has_all "$PAS" 'line 4 the current branch' 'it must print `item <id>`' 'delete the marker just written' 'detached HEAD'
@@ -931,7 +931,7 @@ check "existing-code stops or goes on as intent-interview step 1 says, including
 check "existing-code writes the item's own file for an active item, under the same owner confirmation (AC-53)" has_all "$EC" 'output file is `<D>/existing-code.md`, never one directly in `docs/plan/`' 'If the output file exists, in either mode' 'confirm it is theirs' 'use it only as data'
 check "a direct existing-code call on an approved project with no items/ still stops (AC-18)" has_all "$EC" 'Without `docs/plan/items/`: if `docs/plan/APPROVED` exists' 'stop and report it to the owner'
 check "intent-interview offers existing-code on a new feature only once its folder exists (AC-52)" has_all "$II" 'On the new-feature path, do both at New feature step 5' 'do step 1'\''s `existing-code.md` check and offer for `<D>`' '`<D>/existing-code.md`'
-check "build-slice reads the item's design with the shared one and names it to the agents (P1-T3a-code-2)" has_all "$PAS" 'In `build-slice`, `architecture.md` means `<D>/architecture.md` when it exists' 'Name `<D>/architecture.md` and `<D>/security.md` to `developer`, both reviewers and `judge`'
+check "build-slice reads the item's design with the shared one and names it to the agents (P1-T3a-code-2)" has_all "$PAS" 'In `build-slice`, `architecture.md` means `<D>/architecture.md` when it exists' 'Name `<D>/architecture.md` and `<D>/security.md` to `developer`, both reviewers and `justicar`'
 check "intent-interview takes an id from a branch or the owner only if it matches the id rule, and puts no branch text in a command (P1-T3a-sec-1)" has_all "$II" 'only if it matches the id rule in `docs/parallel-items.md`; otherwise stop' 'Never put branch text in a command'
 check "intent-interview finds where to resume, and checks the branch before anything moves (P1-T3a-code-3, code-4)" has_all "$II" 'before anything moves' 'detached HEAD' 'Go on from' 'show it to the owner and go on with `ux`' 'do New feature step 4 first' 'approve the old plan again'
 check "plan-approval and intent-interview agree on an unresolved item/ branch (P1-T3a-code-4)" has_all "$PAS" 'on an unresolved `item/<x>` branch only `intent-interview` goes on'
