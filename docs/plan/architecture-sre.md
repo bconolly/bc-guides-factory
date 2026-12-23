@@ -376,3 +376,39 @@ Dependencies: each spike comes before the task that uses it. S44 needs S42, not 
 - Not deployed. Projects get it with `cap.sh install sre`. This repo runs it from `capabilities/sre/`.
 - No new package. `gh` is needed only for the GitHub source.
 
+## Security answers
+
+- **Authentication:** no sign-in. GitHub uses the workflow's own short-lived token, or the owner's `gh` login on demand. The Cloudflare token is a secret on a GitHub environment limited to the default branch.
+- **Authorisation:** reports need read access only. Writing needs stage `propose`, which changes only by a merged edit to `sre.toml`.
+- **Roles:** the owner sets targets, records decisions, moves the stage and merges. Collaborators review. The agent can only read. An alert sender can only ask for a run.
+- **Standards:** those in `docs/plan/security.md`; here mainly broken access control, prompt injection and personal data.
+
+## STRIDE for the new trust boundaries
+
+These belong to this set and move to `docs/plan/security.md` when the plan is approved. Every row is planned, and none is accepted by the owner yet.
+
+| Boundary | Threat | Mitigation | Test or evidence |
+|---|---|---|---|
+| Telemetry, issues and runs to the collector | Tampering: text written to steer a model or break the report | Allowlist of closed values; no free text kept; fixed sentences | Canary properties, S42-T4, S42-T5, S43-T4, S45-T2 |
+| End users' data to reports and models | Information disclosure | Dropped as it is read; hours, not exact times; flow ids, not URLs; collector errors never print input | Same |
+| Large or broken exports | Denial of service | Size and count limits; INCOMPLETE and exit 1 | S42-T4 |
+| Attacker traffic to the numbers | Tampering: fake errors cause a false finding | Not prevented. Findings only propose, and the owner decides. **Residual risk to accept** | n/a |
+| Report to the diagnose agent | Elevation of privilege | Closed report; agent has Read, Grep and Glob only | S44-T1, S44-T3 |
+| Agent output to `bugfix` | Tampering: a wrong cause or harmful test | Schema, quote and path checks; never run by `sre`; plan approval and both reviewers | S44-T2 |
+| Alert sender to GitHub | Spoofing and denial of service | Token that can only start workflows on one repo; declared flow ids only; caps; fails closed | S43-T5. Short gate jobs can still be started |
+| Someone with write access to the workflow | Elevation of privilege: run an edited copy to read the token | Token on an environment limited to the default branch | S43-T1, S45-T3 |
+| `collect` job to Cloudflare | Elevation of privilege: a token that can also write | Read-only token proved first, else the adapter stays off; fixed query; no redirects | S45-T1, S45-T2 |
+| Token to logs and artefacts | Information disclosure | Read from the environment in one step; never in arguments, errors or reports | S45-T2 |
+| Artefacts and reports in a public repo | Information disclosure: error rates and flow names visible | Allowlist; telemetry collection refuses on a public repo unless the owner opts in (question 3) | S43-T5 |
+| Previous artefact to the next run | Tampering | Same schema check as any input; used only for comparison | S40-T1 |
+| `propose` job to the repo | Elevation of privilege: a write token pushes elsewhere | Separate job, no model, no outside text; two fixed paths; owner merges. The token could still push to an unprotected `main` (question 5) | S46-T1, S46-T2 |
+| Decisions file | Repudiation: an acceptance the owner did not give | Committed with the owner's words and reviewed; a script cannot prove who said it. **Residual risk to accept**, as for `progress.md` | S40-T3 |
+| Installer to the project | Tampering through a symbolic link | The existing `check_path` guard, moved and reused | S43-T2 |
+
+## OPEN QUESTIONS
+
+1. **After shadow, what does a scheduled pull request hold?** Recommended: a proposal. Merging it means "accepted", and the change is then built in your session with the developer and both reviewers, as its own pull request. Otherwise it holds finished code: that needs the unattended runner, which has not yet done a real run (`autonomous/README.md:5`), and a model key in GitHub.
+2. **Should scheduled runs call a model?** Recommended: no for v1. You run the diagnosis when you read the report. Otherwise a fourth job, a stored key and a spending cap are added, and an alert at night would have a diagnosis waiting in the morning.
+3. **In a public repo, may error rates and flow names be visible to others?** Recommended: no by default. Telemetry is collected on a schedule only in private repos unless `sre.toml` says otherwise; harness reports still run. Otherwise that check is dropped.
+4. **If Cloudflare only accepts a token that can also write, what then?** Recommended: leave the adapter off and use OpenTelemetry exports. Otherwise you accept a stored token with more power than the job needs, and the security table records it.
+5. **Will you require pull requests on `main` before leaving shadow?** Recommended: yes, for each project that moves to `propose`. Otherwise the proposal job's token could push straight to `main`, and you would accept that risk. You chose to leave merges on this repo unblocked on 23/12/2026, so this repo can stay in shadow.
