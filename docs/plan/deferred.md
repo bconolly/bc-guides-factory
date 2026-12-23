@@ -290,9 +290,9 @@ Card answers. The chosen rows are planned in slice S15.
 | P1-T1-sec-4 | P1-T1 | the `item/a/../feat-a` case never creates items/a, so a gate that opens the raw path denies on ENOENT alone; add mkdir -p of items/a (tests/hooks_test.sh:725) | security-reviewer | open |
 | P1-T1-sec-5 | P1-T1 | the `item/.` case writes its marker to items/feat-a, not to where `.` resolves, so it adds little beyond the loop's `.` case (tests/hooks_test.sh:727) | security-reviewer | open |
 | P1-T1-sec-6 | P1-T1 | with_path relies on the local PATH reaching the gate process; line 713 alone would still pass if it did not, line 707 would catch it (tests/hooks_test.sh:660) | security-reviewer | open |
-| P1-T4-code-3 | P1-T4 | the installed guide names build-process id "task P1-T2" (template/docs/parallel-items.md:5); reword when the gate change lands | code-reviewer | open |
-| P1-T4-sec-2 | P1-T4 | the guide's later sections stay in the present tense under the "planned" notice (lines 21, 25, 29, 33); delete the notice and keep them when the gate change lands | security-reviewer | open |
-| P1-T4-sec-3 | P1-T4 | the installed guide's "task P1-T2" wording means nothing to an installed project (same place as P1-T4-code-3) | security-reviewer | open |
+| P1-T4-code-3 | P1-T4 | the installed guide names build-process id "task P1-T2" (template/docs/parallel-items.md:5); reword when the gate change lands | code-reviewer | planned in P1-T7 |
+| P1-T4-sec-2 | P1-T4 | the guide's later sections stay in the present tense under the "planned" notice (lines 21, 25, 29, 33); delete the notice and keep them when the gate change lands | security-reviewer | planned in P1-T7 |
+| P1-T4-sec-3 | P1-T4 | the installed guide's "task P1-T2" wording means nothing to an installed project (same place as P1-T4-code-3) | security-reviewer | planned in P1-T7 |
 | P1-T2-sec-6 | P1-T2 | `regular` still allows docs/plan itself to be a symlink; only the owner sets it up and the path-symlink refusal already covers edits through it (template/.claude/hooks/plan-gate.sh:93) | security-reviewer | open |
 | P1-T2-sec-7 | P1-T2 | the test helper item_id_ok copies the gate's id regex, so it can drift from the gate; test-only (tests/hooks_test.sh) | security-reviewer | open |
 | S13-T1-code-1 | S13-T1 | tries_write uses mv -f, which moves the temp file into a directory named like the session id and still succeeds; use mv -fT or refuse a directory (template/.claude/hooks/cloud-check.sh:45) | code-reviewer | fixed in S13-T2 |
