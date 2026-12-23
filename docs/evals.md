@@ -176,6 +176,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 20/12/2026 | bc-guides-factory | S8.5 | Acceptance criteria | pass | SCORE: 1 of 1 met (AC-42). Caveat: the no_yaml_breaks guard goes beyond AC-42 (its fixtures also failed first). | not exercised | not yet |
 | 23/12/2026 | bc-guides-factory | S15 | Acceptance criteria | pass | SCORE: 6 of 6 met (AC-32 to AC-37), after a first run failed AC-36 on an unconfirmed trade-off. | not exercised | not yet |
 | 23/12/2026 | bc-guides-factory | S21 | Acceptance criteria | pass | SCORE: 5 of 5 met (AC-82 to AC-86). Slowest shard on the pull request 322 s. Caveats: not seen live: a main run left alone by a newer push, a failing shard leaving the others running, and installer-windows-pr.yml in its new form. | not exercised | not yet |
+| 23/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 2 of 3 met (AC-107 and AC-108). AC-106 partly met: an unedited 0.2.0 project has no hash record, so its old `run.sh` is kept. | not exercised | not yet |
 
 ## Reviewer misses
 
