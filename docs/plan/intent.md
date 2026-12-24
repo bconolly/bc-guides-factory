@@ -210,3 +210,11 @@ Seventh intent: clear the deferred list. The owner chose on 23/12/2026 to plan a
 # SRE capability, added 24/12/2026
 
 Full intent, confirmed by the owner on 13/12/2026 with additions on 14/12 and 17/12/2026: `docs/plan/intent-sre.md`. It is no longer parked. On 24/12/2026 the owner chose to plan the first slice only, S40: an on-demand report from the harness records, with no credentials. Success for S40: AC-150 to AC-155. S41 to S46 stay in the design and need their own approval.
+
+# One plan per feature in this repo (S50), added 24/12/2026
+
+Eighth intent: let several sessions plan and build at once in this repo without conflicting on the plan. The owner chose on 24/12/2026 to switch this repo to the per-feature folders built in P1 (S50), as a one-off, before P2. Details: `docs/plan/multi-feature-switch-proposal.md`.
+
+- Affected: the owner, and every session that plans or builds in this repo. AC-175 and AC-181 also reach installed projects that use item folders.
+- Success: AC-175 to AC-181.
+- Out of scope: closing a feature (P2), unattended runs on item plans, and splitting an unfinished plan in other projects.
