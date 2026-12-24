@@ -292,3 +292,4 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 24/12 | REN | REN-3 | tests/template_test.sh | changed | The owner-approved agent rename (AC-125): check names, paths and expected text use the new names; eval names keep their wording. No check removed or weakened. | AC-125 |
 | 24/12 | REN | REN-3 | tests/hooks_test.sh | changed | The owner-approved agent rename (AC-125): agent path in a plan gate case. Same check. | AC-125 |
 | 24/12 | REN | REN-3 | tests/rag_install_test.sh | changed | The owner-approved agent rename (AC-125): the reviewer file pattern names the new files. Same checks. | AC-125 |
+| 24/12 | REN | REN-3 | tests/install_test.sh | changed | The owner-approved agent rename (AC-125): paths use the new names; old-release CLAUDE.md lines keep the old ones, and the reworded failed-check line is counted beside it. No check removed or weakened. | AC-125 |
