@@ -208,3 +208,16 @@ Defined once here. The replay runner and `replay-summary.sh` report them; both a
 | M4 | Eval-task score: checks passed out of the checks run for the eval task. | passed of run |
 
 Only the grade (the reference check's exit status in a clean copy), the checks and the costs are protected from the builder. `rounds` and `inharness_findings` are read from `docs/plan/progress.md`, which the builder writes in the scratch project, so a builder can forge them. Read M1 and M2 as the builder's own report, not as a measured result.
+
+## SRE report runs
+
+Counts only. Whether the report helped or hurt is for the owner to judge. No table here has a `Verdict` column, so recording a run adds no finding.
+
+Run of 24/12/2026 on bc-guides-factory at commit `4907b10`, with no earlier run to compare with. Command: `HOME=<empty scratch folder> bash capabilities/cap.sh run sre --project <repo>`. Exit 0, COMPLETE. 10 findings (9 medium, 1 low), 0 merged, 0 closed by decision. Monitoring coverage and rag: not measured.
+
+| Rule | Findings | What the report counted |
+|---|---|---|
+| `evals-not-run` | 1 | 5 approved eval tasks never run |
+| `miss-without-eval` | 7 | 7 reviewer misses |
+| `repeated-miss` | 1 | 1 miss seen 4 times |
+| `verdict-missing` | 1 | 103 rows without a verdict |

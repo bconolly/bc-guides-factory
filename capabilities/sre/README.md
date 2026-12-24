@@ -1,11 +1,98 @@
 # sre
 
-A report on a project's harness records, run on demand. It needs no credentials, network or model. Nothing is installed into the project. In this version no records are read yet, so every source reads "not measured".
+A report on a project's harness records, run when you ask. It needs no credentials, network or model. It needs `bash`, `python3` and, for `cap.sh`, `jq`. Nothing is installed into the project.
+
+## Run it
 
 ```bash
 capabilities/cap.sh run sre --project ../app [-- --out DIR --previous FILE]
 ```
 
-The report (`report.md` and `report.json`) goes to `~/.armature-sre/runs/<project>-<path hash>/<date-time>/`, or to `--out`, which must be empty and outside the project. Each run is compared with the newest earlier run in the default folder, or with `--previous`. A run written with `--out` is not found by later runs.
+| Option | What it does |
+|---|---|
+| `--project DIR` | The project to report on. The default is the current folder |
+| `--out DIR` | Where to write this report. The folder must be empty or new, and outside the project |
+| `--previous FILE` | A `report.json` to compare with |
 
-Exit 0 means written, 1 written but a source could not be read (marked INCOMPLETE), 2 refused with nothing written.
+| Exit code | Meaning |
+|---|---|
+| 0 | The report was written |
+| 1 | The report was written, but a source could not be read. It is marked INCOMPLETE |
+| 2 | Refused. Nothing was written |
+
+## Where reports go
+
+Each run writes `report.md` and `report.json` to `~/.armature-sre/runs/<project>-<path hash>/<date-time>/`, or to `--out`. Each run is compared with the newest earlier run in the default folder, or with `--previous`. Later runs do not find a report written with `--out`. An earlier report that cannot be loaded is passed over. If none can be loaded, the report header says so.
+
+## What it reads
+
+| Source | Record |
+|---|---|
+| evals | The Tasks and Runs tables in `docs/eval-tasks.md`, and commits to `.claude/` and `template/.claude/` |
+| reviewer misses | The `## Reviewer misses` table in `docs/evals.md` |
+| review outcomes | Done rows in `docs/plan/progress.md`, with slices from `docs/plan/plan.md` |
+| change verdicts | Tables in `docs/evals.md` whose last column is `Verdict` |
+
+It copies no table text and no quotes into a report. It gives the file and line.
+
+## What each finding means
+
+| Rule | Severity | Meaning |
+|---|---|---|
+| `miss-without-eval` | medium | A reviewer miss has no eval task and no `no-eval` decision. An eval task covers it when its Source column names a task id from the miss, or the finding id |
+| `repeated-miss` | medium | A miss was seen two times or more, or two or more misses name the same gate. Only a `no-eval` decision closes it |
+| `evals-not-run` | medium | Eval tasks have never been run, or the harness has a commit dated after the last eval run |
+| `verdict-missing` | low | Rows in a `Verdict` table have no verdict (`helped`, `hurt`, `no observed effect` or `confounded`) |
+
+Review outcomes are counts for each slice. They are not findings.
+
+Each finding has a mark:
+
+- **new**: not reported in the last run.
+- **still open**: reported before and still true.
+- **gone**: no longer found, or its record changed. It is listed once.
+- **not checked**: this run could not judge it, so it is kept. Its source was not read, or the decisions file could not be read.
+
+Other words in a report:
+
+- **not measured**: the source has no record. It is never shown as zero.
+- **INCOMPLETE**: a source is there but could not be read. This includes the decisions file.
+- **Slice unknown**: the slice of a review outcome cannot be worked out from `docs/plan/plan.md`.
+
+## Record a decision
+
+Add a row to `docs/sre/decisions.tsv` in the project. The command only reads this file. Each row has five columns, separated by tab characters, with no header line:
+
+1. The finding id, copied from the report.
+2. The date, as dd/mm/yyyy.
+3. The decision word.
+4. A reference. It may be empty.
+5. The owner's words. They must not be empty.
+
+An example row (the id is made up):
+
+```
+SRE-miss-without-eval-0123456789abcdef	24/12/2026	no-eval	chat	No eval task for this one.
+```
+
+| Word | What it does |
+|---|---|
+| `no-eval` | Closes a reviewer miss (`miss-without-eval` or `repeated-miss`). The report counts it under "Closed by decision". It closes no other finding |
+| `merged` | Counts the finding in "Merged N of M reported". The finding stays listed |
+| `accepted` | Records the decision. The finding stays listed |
+| `declined` | Records the decision. The finding stays listed |
+
+- The latest date wins for each finding.
+- Two different words on the same latest day close nothing.
+- A date after tomorrow (UTC) refuses the whole file.
+- A bad row also refuses the whole file. The run exits 1 and each reviewer miss reads "not checked".
+- A miss reopens if you edit its date, its task ids or its "What slipped" text. A repeated miss also reopens when its count goes up.
+
+## Limits
+
+- A script cannot prove who recorded a decision.
+- A decision that is not committed still counts.
+- In a project folder owned by another user, the head reads "unknown" and checks that use git can fail.
+- Review outcomes for slices that are no longer in `plan.md` read "unknown".
+- Monitoring coverage and rag are not measured in this version.
+- The command changes no evals, plans or code.

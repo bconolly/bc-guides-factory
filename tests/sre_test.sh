@@ -1262,5 +1262,38 @@ check "a path the output cannot encode still exits 0" exits 0 env PYTHONIOENCODI
 check "  ...without a traceback or a refusal" quiet
 check "  ...and prints the path escaped" grep -qF 'report written to' "$W/out"
 
+DOC="$CAPDIR/README.md"
+usage=$(grep -m1 '^capabilities/cap.sh run sre ' "$DOC")
+options() { grep -oE -- '--[a-z]+' | sort -u; }
+documented() {
+  local words project=$1; shift
+  read -ra words <<<"${usage%% \[*}"
+  words[${#words[@]}-1]=$project
+  (cd "$ROOT" && bash "${words[@]}" "$@")
+}
+check "the README names every option the command takes, and no other" \
+  [ "$(options <<<"$usage")" = "$(python3 -B "$LIB/sre.py" report --help | options | grep -vx -- --help)" ]
+check "the README lists the exit codes 0, 1 and 2" [ "$(grep -oE '^\| [0-9]+ \|' "$DOC" | tr -dc '0-9\n' | tr '\n' ' ')" = "0 1 2 " ]
+mkdir -p "${W:?}/doc1/docs"; printf '\377' > "$W/doc1/docs/evals.md"
+check "  ...the documented command exits 0 on a readable project" exits 0 documented "$P"
+check "  ...1 when a source cannot be read" exits 1 documented "$W/doc1"
+check "  ...and 2 when it refuses" exits 2 documented "$P" -- --out "$W/full"
+mkdir -p "${W:?}/doc2/docs/sre"; grep '^SRE-' "$DOC" > "$W/doc2/docs/sre/decisions.tsv"
+cat > "$W/readme.py" <<'PY'
+import datetime, sys
+from pathlib import Path
+import decisions, report
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+found = decisions.latest(Path(sys.argv[2]), datetime.date(2026, 12, 24))
+assert list(found.values()) == ["no-eval"], found
+for word in (*decisions.WORDS, *report.RULES):
+    assert "| `%s` |" % word in text, word
+PY
+check "the README's example decision row is accepted, and its words and rules are the code's" \
+  env PYTHONPATH="$LIB" python3 -B "$W/readme.py" "$DOC" "$W/doc2"
+listed() { grep -q '^| .*`sre`.*sre/README.md' "$1"; }
+for doc in README.md capabilities/README.md; do check "$doc lists sre" listed "$ROOT/$doc"; done
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

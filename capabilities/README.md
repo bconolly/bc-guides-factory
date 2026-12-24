@@ -8,6 +8,7 @@ Optional add-ons to the factory. The factory's own `install.sh` never installs, 
 | `autonomous` | none (run per use) | Runner for one unattended build-slice run (`autonomous/README.md`) |
 | `benchmark` | none (run per use) | Benchmark pilot. Needs `autonomous` (`benchmark/README.md`) |
 | `active-security` | project | Sandboxed fuzzing, Schemathesis, Nuclei and ZAP baseline within an owner-approved scope (`active-security/README.md`) |
+| `sre` | none (run per use) | Report on a project's harness records (`sre/README.md`) |
 
 ## The shared command
 
