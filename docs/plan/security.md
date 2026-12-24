@@ -277,6 +277,7 @@ Authentication, authorisation and roles: unchanged.
 | Keyboard to setup | Information disclosure: a secret shown or reused | Stop when typing cannot be hidden; clear the answer before each read | S35-T3 | open (planned) |
 | Package registry to CI | Tampering: a changed dependency of `srt` | Lock file with hashes | S35-T4 | open (planned) |
 | Network to the rag services | Information disclosure: a known password on a published port | Random password, ports on this computer only, pinned images | S35-T4 | open (planned) |
+| Model-written draft to the rag library | Tampering: a draft's test runs without a sandbox and writes a verified stamp | Stamps are restored on every rejection. A test written to attack the check is not covered, for example one that changes the scripts or leaves a process running | S33-T4, `tests/rag_install_test.sh` | accepted by the owner, 24/12/2026 |
 
 Not yet known: whether Docker Engine before 28.0 on Linux lets hosts on the same network reach ports published on 127.0.0.1. S35-T4 checks Docker's documentation first.
 

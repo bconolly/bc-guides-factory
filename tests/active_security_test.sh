@@ -3,7 +3,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+W=$(mktemp -d) && W=$(cd "$W" && pwd -P) || exit 1; trap 'drop_scratch "$W"' EXIT
 rc() { "$@" >/dev/null 2>&1; echo $?; }
 CAPDIR="$ROOT/capabilities/active-security"
 AS="$CAPDIR/project/.github/active-security"
@@ -103,20 +103,24 @@ check "cap.sh doctor passes after install" bash -c "bash '$ROOT/capabilities/cap
 
 R="$P3"; RUN="$R/.github/active-security/run.sh"
 mkdir -p "$W/bin"
-{ printf '\043!/usr/bin/env bash\n'; cat <<'EOF'
-echo "$*" > "$(dirname "$0")/../st.args"
+stub_head() { printf '\043!/usr/bin/env bash\nARGS_DIR=%q\n' "$W"; }
+{ stub_head; cat <<'EOF'
+echo "$*" > "$ARGS_DIR/st.args"
 out=""; while [ $# -gt 0 ]; do [ "$1" = --report-json-path ] && out="$2"; shift; done
 printf '{"seed": 7, "failures": [{"type": "ServerError", "code": "ST101", "title": "Server error", "severity": "critical", "count": 1, "operations": ["GET /items/{id}"]}]}\n' > "$out"
 exit 1
 EOF
 } > "$W/bin/schemathesis"
-{ printf '\043!/usr/bin/env bash\n'; cat <<'EOF'
-echo "$*" > "$(dirname "$0")/../nu.args"
+{ stub_head; cat <<'EOF'
+echo "$*" > "$ARGS_DIR/nu.args"
 out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
 printf '{"template-id": "demo", "info": {"name": "Demo", "severity": "low"}, "matched-at": "http://127.0.0.1:18090/", "curl-command": "curl http://127.0.0.1:18090/"}\n' > "$out"
 EOF
 } > "$W/bin/nuclei"
 chmod +x "$W/bin/schemathesis" "$W/bin/nuclei"
+mkdir -p "$W/moved/bin"; cp "$W/bin/nuclei" "$W/moved/bin/"; (cd "$W/moved" && bin/nuclei -o "$W/moved/out" >/dev/null 2>&1)
+check "a copied scanner stub still writes only where the suite's work folder is" eval '[ -f "$W/nu.args" ] && [ ! -e "$W/moved/nu.args" ]'
+rm -f "$W/nu.args"
 export PATH="$W/bin:$PATH"
 base > "$R/docs/plan/scope.toml"
 check "run.sh refuses a network scan without a valid scope" bash -c "[ \$(ARMATURE_SANDBOX=none bash '$RUN' --tools nuclei --scope '$W/none.toml' --out '$W/r0' >/dev/null 2>&1; echo \$?) = 2 ] && [ ! -e '$W/r0/nuclei-local.jsonl' ]"
@@ -175,6 +179,10 @@ mkfix
 row fuzz parse 101 "" fuzz-parse.log ""
 printf 'error: could not compile\n' > "$O/fuzz-parse.log"
 check "a fuzz build failure is a tool error, exit 2, not a crash" bash -c "[ \$(python3 '$FP' '$O' >/dev/null 2>&1; echo \$?) = 2 ] && jq -e '(.candidates | length) == 0 and (.errors | length) == 1' '$O/active-findings.json' >/dev/null"
+mkfix
+row fuzz - 101 "" fuzz-list.log ""
+printf "thread 'main' panicked at /work/app/src/lib.rs:3:9:\nboom\n" > "$O/fuzz-list.log"
+check "a panic in cargo fuzz list is a tool error, exit 2, not a crashed target" bash -c "[ \$(python3 '$FP' '$O' >/dev/null 2>&1; echo \$?) = 2 ] && jq -e '(.candidates | length) == 0 and (.errors | length) == 1' '$O/active-findings.json' >/dev/null"
 mkfix
 row nuclei local 1 nuclei-local.jsonl nuclei-local.log ""
 check "a failed tool exits 2" [ "$(rc python3 "$FP" "$O")" = 2 ]
@@ -308,7 +316,8 @@ for f in "${OWNED[@]}" "seed:$SCOPEREL"; do
 done
 upproject() { rm -rf "$1"; cp -a "$OLD" "$1"; }
 is_new() { cmp -s "$(upsrc "$2")" "$1/$2"; }
-upinstall() { local p="$1"; shift; OUT="$(bash "$UI" install --project "$p" "$@" 2>&1)"; CODE=$?; }
+BOUND=()
+upinstall() { local p="$1"; shift; OUT="$(${BOUND[@]+"${BOUND[@]}"} bash "$UI" install --project "$p" "$@" 2>&1)"; CODE=$?; }
 
 U="$W/up"; upproject "$U"; upinstall "$U"
 check "an upgrade replaces every file the owner never edited, and exits 0" bash -c "[ $CODE = 0 ] && cmp -s '$(upsrc "$RUNREL")' '$U/$RUNREL' && cmp -s '$(upsrc docs/active-security.md)' '$U/docs/active-security.md'"
@@ -384,8 +393,12 @@ check "that refusal comes before any file is written" cmp -s "$OLD/.github/activ
 
 UF2="$W/upfactory2"; cp -a "$UF" "$UF2"; mkdir -p "$W/failing"
 fail_at_run() {
-  printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in */.github/active-security/run.sh) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v $1)" > "$W/failing/$1"
+  printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in */%s) %s exit 1 ;; esac\nexec %s "$@"\n' "${2:-.github/active-security/run.sh}" "${3:-}" "$(command -v $1)" > "$W/failing/$1"
   chmod +x "$W/failing/$1"
+}
+stopped() {
+  local tool="$1" at="$2"; shift 2
+  fail_at_run "$tool" "$at"; PATH="$W/failing:$PATH" "$@"; rm "$W/failing/$tool"
 }
 for tool in cp chmod; do
   fail_at_run "$tool"
@@ -482,6 +495,16 @@ EOF
 }
 check "released.sha256 is exactly what every commit before 0.3.0 installed (needs full history)" eval 'want="$(history_pairs "$ROOT")" && diff <(printf "%s\n" "$want") <(LC_ALL=C sort "$CAPDIR/released.sha256")'
 
+version_moved() {
+  local base was cap=capabilities/active-security
+  base="$(git -C "$ROOT" merge-base HEAD origin/main)" || return 1
+  git -C "$ROOT" diff --quiet "$base" -- "$cap/project" "$cap/seed" capabilities/_lib/sandbox.sh && return 0
+  was="$(git -C "$ROOT" show "$base:$cap/capability.json" | jq -r .version)" && moved_past "$was" "$ASV"
+}
+moved_past() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$2" ]; }
+check "only a higher version counts as a new one" eval 'moved_past 0.2.0 0.10.0 && ! moved_past 0.3.0 0.2.0 && ! moved_past 0.3.0 0.3.0'
+check "a change to an installed file since origin/main comes with a new version" version_moved
+
 H="$W/hist"; git init -q -b main "$H"; mkdir -p "$H/capabilities/active-security/project/.github/active-security"
 hgit() { git -C "$H" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@"; }
 hcommit() {
@@ -560,6 +583,293 @@ check "property: an edited file is never replaced without --force and an unedite
 
 nb="$W/nb"; mkdir -p "$nb"; for t in bash cut shasum perl env; do ln -sf "$(command -v $t)" "$nb/$t" 2>/dev/null; done
 check "the shared sha256 helper falls back to shasum" test "$(PATH="$nb" bash -c ". '$ROOT/capabilities/_lib/sha256.sh'; sha256_of '$SBX'")" = "$(sha256sum < "$SBX" | cut -d' ' -f1)"
+
+uun() { OUT="$(${BOUND[@]+"${BOUND[@]}"} timeout 20 bash "$UI" uninstall --project "$U" 2>&1)"; CODE=$?; }
+old_back() { cp "$OLD/$RUNREL" "$U/$RUNREL"; }
+old_stays() { cmp -s "$OLD/$RUNREL" "$U/$RUNREL"; }
+for how in recorded unlisted refused; do
+  upproject "$U"
+  case "$how" in unlisted) rm "$U/$REC" ;; refused) echo junk >> "$U/$REC" ;; esac
+  echo mine >> "$U/$RUNREL"; uun
+  check "uninstall says it kept a $how file" eval '[ $CODE = 0 ] && grep -qF "kept your $RUNREL" <<<"$OUT"'
+  old_back; upinstall "$U"
+  check "a later install keeps the $how file, though released.sha256 lists it, and exits 1" eval '[ $CODE = 1 ] && old_stays'
+  uun
+  check "a later uninstall keeps the $how file" eval '[ $CODE = 0 ] && old_stays'
+done
+upproject "$U"; echo mine >> "$U/$RUNREL"; uun; cp "$(upsrc "$RUNREL")" "$U/$RUNREL"; upinstall "$U"; uun
+check "a kept file is not removed even when it now matches the factory" test -f "$U/$RUNREL"
+upinstall "$U" --force; uun
+check "--force releases a kept file, and a full uninstall then leaves no record" eval '[ ! -e "$U/$RUNREL" ] && [ ! -e "$U/.armature" ]'
+upproject "$U"; echo mine >> "$U/$SCOPEREL"; uun; cp "$UC/seed/$SCOPEREL" "$U/$SCOPEREL"; uun
+check "a kept seed file is not removed by a later uninstall" test -f "$U/$SCOPEREL"
+rm -rf "$U"; mkdir -p "$U"; upinstall "$U"; uun
+check "a full uninstall with nothing kept leaves no trace" eval '[ -z "$(ls -A "$U")" ] && ! grep -q "kept your" <<<"$OUT"'
+upproject "$U"; printf 'authorised_by = "Me"\n' > "$U/$SCOPEREL"; uun; cp "$UC/seed/$SCOPEREL" "$U/$SCOPEREL"; upinstall "$U"; uun
+check "a kept seed file is still not removed after a later install" test -f "$U/$SCOPEREL"
+upproject "$U"; echo mine >> "$U/$RUNREL"; rm "$U/$REC"; mkfifo "$U/$REC"; uun
+check "uninstall that cannot record what it would keep refuses and removes nothing" eval '[ $CODE = 2 ] && [ -f "$U/$SPY" ] && ! grep -q "kept your" <<<"$OUT"'
+upproject "$U"; echo mine >> "$U/$RUNREL"; fail_at_run rm "$SPY"; PATH="$W/failing:$PATH" uun; partway=$CODE; rm "$W/failing/rm"; old_back; upinstall "$U"
+check "an uninstall that stops part way has already recorded what it kept" eval '[ $partway != 0 ] && old_stays'
+
+for odd in link folder fifo dangling; do
+  upproject "$U"; rm "$U/$RUNREL"; echo outside > "$W/victim"
+  case "$odd" in link) ln -s "$W/victim" "$U/$RUNREL" ;; folder) mkdir "$U/$RUNREL" ;; fifo) mkfifo "$U/$RUNREL" ;; dangling) ln -s "$W/nowhere" "$U/$RUNREL" ;; esac
+  OUT="$(timeout 20 bash "$UI" status --project "$U" 2>&1)"; CODE=$?
+  check "status finishes and reports a $odd where a file should be" eval '[ $CODE = 1 ] && grep -qF "blocked  $RUNREL" <<<"$OUT"'
+  uun
+  check "uninstall finishes, keeps a $odd and removes the rest" eval '[ $CODE = 0 ] && grep -qF "kept your $RUNREL" <<<"$OUT" && { [ -e "$U/$RUNREL" ] || [ -L "$U/$RUNREL" ]; } && [ ! -e "$U/$SPY" ] && grep -qx outside "$W/victim"'
+done
+
+UF3="$W/upfactory3"; cp -a "$UF" "$UF3"
+for f in "${OWNED[@]}"; do echo '# later' >> "$(capsrc "$UF3" "$f")"; done
+ZERO="$(printf '%064d' 0)"
+UFD="$W/upfactorydrop"; cp -a "$UF" "$UFD"; rm "$UFD/capabilities/active-security/project/$SPY"
+dropped() { ${BOUND[@]+"${BOUND[@]}"} bash "$UFD/capabilities/active-security/install.sh" "$1" --project "$U"; }
+now_current() { cp "$UC/project/$SPY" "$U/$SPY"; }
+for op in install uninstall stop-install stop-force; do
+  upproject "$U"; echo mine >> "$U/$SPY"; uun
+  printf '%s  %s\n' "$ZERO" ../escape "$ZERO" /etc/hostname >> "$U/$REC"
+  case "$op" in
+    stop-*) fail_at_run cp; force=(); [ "$op" = stop-install ] || force=(--force)
+      PATH="$W/failing:$PATH" dropped install ${force[@]+"${force[@]}"} >/dev/null 2>&1; rm "$W/failing/cp" ;;
+    *) dropped "$op" >/dev/null 2>&1 ;;
+  esac
+  check "a $op from a factory without the kept file carries its mark and no odd path" eval 'grep -qxF "$ZERO  $SPY" "$U/$REC" && ! grep -qE "escape|hostname" "$U/$REC"'
+  now_current; uun
+  check "after that $op, the kept file is still not removed" test -f "$U/$SPY"
+done
+later() { ${BOUND[@]+"${BOUND[@]}"} bash "$UF3/capabilities/active-security/install.sh" install --project "$U"; }
+upproject "$U"; echo mine >> "$U/$SPY"; uun; now_current; echo junk >> "$U/$REC"; fail_at_run cp
+PATH="$W/failing:$PATH" upinstall "$U" --force; partway=$CODE; rm "$W/failing/cp"; later >/dev/null 2>&1
+check "a stopped --force with an unusable record keeps the mark of a file it did not reach" eval '[ $partway != 0 ] && cmp -s "$UC/project/$SPY" "$U/$SPY"'
+for force in "" --force; do
+  upproject "$U"; echo mine >> "$U/$RUNREL"; uun; [ -n "$force" ] || rm "$U/$RUNREL"; fail_at_run chmod
+  PATH="$W/failing:$PATH" upinstall "$U" $force; partway=$CODE; rm "$W/failing/chmod"
+  OUT="$(later 2>&1)"; CODE=$?
+  check "a file written by a stopped install ${force:-over a deleted kept file} is not marked as the owner's" eval '[ $partway != 0 ] && [ $CODE = 0 ] && ! grep -q "kept your .github" <<<"$OUT"'
+done
+damage() {
+  case "$1" in
+    bom) printf '\357\273\277' | cat - "$U/$REC" > "$W/dmg" ;;
+    utf16) iconv -f UTF-8 -t UTF-16 "$U/$REC" > "$W/dmg" 2>/dev/null || return 0 ;;
+    nul) sed 's/^0/\x000/' "$U/$REC" > "$W/dmg" ;;
+    empty) : > "$W/dmg" ;;
+    blank) printf '\n\r\n' > "$W/dmg" ;;
+    cr) printf '\r' > "$W/dmg" ;;
+    cut) head -c -5 "$U/$REC" > "$W/dmg" ;;
+  esac
+  cp "$W/dmg" "$U/$REC"
+}
+crlf() { awk '{ print $0 "\r" }' "$U/$REC" > "$W/crlf" && cp "$W/crlf" "$U/$REC"; }
+upproject "$U"; echo mine >> "$U/$RUNREL"; uun; cp "$(upsrc "$RUNREL")" "$U/$RUNREL"; crlf; crlf; upinstall "$U"; installed=$CODE; crlf; uun
+check "a record with CRLF line endings keeps its marks" eval '[ $installed = 0 ] && grep -qF "kept your $RUNREL" <<<"$OUT" && [ -f "$U/$RUNREL" ]'
+upproject "$U"; upinstall "$U"; crlf; uun
+check "a record with CRLF line endings is otherwise usable" eval '[ ! -e "$U/.github" ] && [ ! -e "$U/.armature" ]'
+upproject "$U"; upinstall "$U"; echo junk >> "$U/$REC"; uun
+check "uninstall with an unusable record removes no file for matching the factory, and says why" eval '[ $CODE = 0 ] && [ -f "$U/$RUNREL" ] && grep -qF "$REC is not a readable plain file" <<<"$OUT" && grep -qF "kept your $RUNREL" <<<"$OUT"'
+check "that message names --force" grep -q -- "none is removed.*--force" <<<"$OUT"
+upproject "$U"; upinstall "$U"; echo junk >> "$U/$REC"; bash "$UI" uninstall --project "$U" --force >/dev/null 2>&1
+check "uninstall --force removes those unchanged files" test ! -e "$U/$RUNREL"
+DOC=docs/active-security.md
+kept_doc() { upproject "$U"; echo mine >> "$U/$DOC"; cp "$UC/seed/$SCOPEREL" "$U/$SCOPEREL"; uun; }
+doc_back() { cp "$(upsrc "$DOC")" "$U/$DOC"; }
+doc_stays() { cmp -s "$(upsrc "$DOC")" "$U/$DOC"; }
+BINDS=0; ! permissions_bind "$W" || BINDS=1
+[ "$BINDS" = 1 ] || echo "skip the permission cases: no user here whom file permissions bind"
+as_bound() { hand_over "$U"; BOUND=(${UNPRIV[@]+"${UNPRIV[@]}"}); }
+blind() { as_bound; chmod "${2:-600}" "$1"; }
+sighted() { chmod u=rwX,go=rX "$1"; BOUND=(); take_back "$U"; }
+for how in bom utf16 nul empty blank cr cut; do
+  kept_doc; doc_back; damage "$how"; upinstall "$U"; installed=$CODE; said="$OUT"; later >/dev/null 2>&1
+  check "install over a $how hash record marks a matching file as the owner's" eval '[ $installed = 0 ] && doc_stays'
+  check "but not a file it wrote over a $how record" cmp -s "$(capsrc "$UF3" "$RUNREL")" "$U/$RUNREL"
+done
+check "install says why it ignores the record" grep -qF "ignoring the hash record: $REC is not" <<<"$said"
+kept_doc; damage bom; upinstall "$U" --force
+check "--force over such a record says it replaces the differing files" eval 'grep -qF "so --force replaces differing files, never $SCOPEREL" <<<"$OUT" && ! grep -qF "differing files are kept" <<<"$OUT"'
+kept_doc; damage bom; upinstall "$U"; doc_back; later >/dev/null 2>&1
+check "install over a damaged record keeps the mark of a differing file" doc_stays
+for force in "" --force; do
+  kept_doc; doc_back; damage bom; fail_at_run cp
+  PATH="$W/failing:$PATH" upinstall "$U" $force; partway=$CODE; rm "$W/failing/cp"; later >/dev/null 2>&1
+  check "a stopped install $force over a damaged record keeps the mark of a matching file" eval '[ $partway != 0 ] && doc_stays'
+done
+for op in install uninstall; do
+  upproject "$U"; ln -s "$W" "$U/x"; echo outside > "$W/victim"
+  printf '%s  %s\n' "$ZERO" x/victim "$ZERO" x/missing >> "$U/$REC"; bash "$UI" "$op" --project "$U" >/dev/null 2>&1
+  check "$op keeps marks behind a link whether or not the outside file exists" eval 'grep -qxF "$ZERO  x/victim" "$U/$REC" && grep -qxF "$ZERO  x/missing" "$U/$REC"'
+  rm "$U/x"
+done
+kept_doc; echo note > "$U/n.md"; printf '%s  n.md\n\0\n' "$ZERO" >> "$U/$REC"; upinstall "$U"
+check "a NUL byte in the record does not lose the mark of an unlisted file" grep -qxF "$ZERO  n.md" "$U/$REC"
+for how in empty blank cr cut; do
+  kept_doc; doc_back; damage "$how"; uun
+  check "a plain uninstall over a $how hash record keeps a file an uninstall kept" eval '[ $CODE = 0 ] && doc_stays && grep -qF "kept your $DOC" <<<"$OUT"'
+done
+never_empty() { [ ! -e "$U/$REC" ] || [ -s "$U/$REC" ]; }
+rm -rf "$U"; mkdir -p "$U"; stopped cp .github/active-security/findings.py upinstall "$U"
+check "an install that stops at its first file writes no empty record" eval '[ $CODE != 0 ] && never_empty'
+upinstall "$U"; uun
+check "and the next install and uninstall leave no trace" eval '[ -z "$(ls -A "$U")" ]'
+rm -rf "$U"; mkdir -p "$U"; for f in "${OWNED[@]}"; do mkdir -p "$(dirname "$U/$f")"; echo mine > "$U/$f"; done; upinstall "$U"
+check "an install that keeps every owned file writes no empty record" eval '[ $CODE = 1 ] && never_empty'
+cp "$W/list.shipped" "$LIST"
+for tool in sed grep awk; do
+  at="$REC"; [ "$tool" = sed ] || at='fd/*'
+  kept_doc; doc_back; fail_at_run "$tool" "$at" '[ "${LC_ALL-}" = C ] ||'
+  LC_ALL=C.UTF-8 PATH="$W/failing:$PATH" uun
+  check "a $tool that reads the record only as bytes keeps the mark" eval '[ $CODE = 0 ] && doc_stays'
+  upproject "$U"; LC_ALL=C.UTF-8 PATH="$W/failing:$PATH" upinstall "$U"; rm "$W/failing/$tool"
+  check "a $tool that reads the record only as bytes still upgrades unedited files" eval '[ $CODE = 0 ] && is_new "$U" "$RUNREL"'
+done
+kept_doc; doc_back; fail_at_run sed "$REC"; PATH="$W/failing:$PATH" upinstall "$U"; said="$OUT"; rm "$W/failing/sed"; uun
+check "a record that fails to read is unusable, so the matching file stays" eval 'grep -qF "ignoring the hash record" <<<"$said" && doc_stays'
+ctl="$W/e"$'\e'"x"
+OUT="$(bash "$UI" status --project "$ctl" 2>&1)"
+check "a refusal that names a missing project prints no control characters" eval 'grep -qF "project folder not found" <<<"$OUT" && no_ctrl <<<"$OUT"'
+rm -rf "$ctl"; mkdir -p "$ctl"
+cd() { case "$*" in *$'\e'*) echo "bash: cd: $*: Permission denied" >&2; return 1 ;; esac; builtin cd "$@"; }
+export -f cd; OUT="$(bash "$UI" status --project "$ctl" 2>&1)"; CODE=$?; unset -f cd
+check "a project folder that cannot be entered is named without control characters" eval '[ $CODE = 2 ] && grep -qF "project folder cannot be entered" <<<"$OUT" && no_ctrl <<<"$OUT"'
+mkdir -p "$W/cdp/here/proj" "$W/cdp/other/proj"
+(cd "$W/cdp/here" && CDPATH="$W/cdp/other" bash "$UI" install --project proj >/dev/null 2>&1)
+check "an exported CDPATH does not move a relative --project elsewhere" eval '[ -f "$W/cdp/here/proj/$RUNREL" ] && [ -z "$(ls -A "$W/cdp/other/proj")" ]'
+ln -s "$W" "$ctl/.github"; OUT="$(bash "$UI" install --project "$ctl" 2>&1)"
+check "a refusal that names a path in the project prints none" eval 'grep -qF "symbolic link" <<<"$OUT" && no_ctrl <<<"$OUT"'
+upproject "$ctl"; upinstall "$ctl"; check "install prints none either" no_ctrl <<<"$OUT"
+CF="$W/f"$'\e'"y"; mkdir -p "$CF/scripts"; cp -a "$UF/capabilities" "$CF/capabilities"
+: > "$CF/capabilities/active-security/project/docs/n"$'\e'"m"
+rm -rf "$ctl"; mkdir -p "$ctl"
+for c in install status; do
+  OUT="$(bash "$CF/capabilities/active-security/install.sh" $c --project "$ctl" 2>&1)"
+  check "$c from a factory with control characters in its names prints none" eval '[ -n "$OUT" ] && no_ctrl <<<"$OUT"'
+done
+echo mine >> "$ctl/$RUNREL"; OUT="$(bash "$CF/capabilities/active-security/install.sh" install --project "$ctl" 2>&1)"
+check "the advice after a kept file prints none" eval 'grep -qF -- "-- --force" <<<"$OUT" && no_ctrl <<<"$OUT"'
+rm -rf "$ctl"
+
+old_kept() { upproject "$U"; echo mine >> "$U/$RUNREL"; uun; old_back; }
+echo "$(sha256sum < "$OLD/$RUNREL" | cut -d' ' -f1)  $RUNREL" >> "$LIST"
+for odd in file dangling; do
+  kept_doc; doc_back; rm -rf "$U/.armature"
+  case "$odd" in file) echo x > "$U/.armature" ;; dangling) ln -s "$W/nowhere" "$U/.armature" ;; esac
+  uun
+  check "uninstall with a $odd as .armature removes nothing it may have kept" eval '[ $CODE = 2 ] && doc_stays'
+done
+old_kept; mv "$U/.github" "$W/away"; ln -s "$W/nowhere" "$U/.github"; uun; rm "$U/.github"; mv "$W/away" "$U/.github"; uun
+check "a kept file behind a link that leads nowhere for one uninstall stays kept" old_stays
+if [ "$BINDS" = 1 ]; then
+  upproject "$U"; echo mine >> "$U/$SPY"; uun; now_current; rm -rf "$W/pre"; cp -a "$U" "$W/pre"
+  locked_run() {
+    rm -rf "$U"; cp -a "$W/pre" "$U"; before="$(tree_of "$U")"; blind "$U/$1" "$2"
+    OUT="$("${@:3}" 2>&1)"; CODE=$?; sighted "$U/$1"
+  }
+  forced() { ${BOUND[@]+"${BOUND[@]}"} bash "$UI" "$1" --project "$U" --force; }
+  stopped_clean() { [ $CODE = 2 ] && [ "$(tree_of "$U")" = "$before" ] && grep -qF "nothing changed: give yourself $1" <<<"$OUT"; }
+  opened="read, write and search permission on $U/.armature"
+  for state in "$REC 000" "$REC 200" ".armature 000" ".armature 300" ".armature 400" ".armature 500" ".armature 600"; do
+    read -r at mode <<<"$state"
+    case "$at" in "$REC") want="read permission on $U/$REC" ;; *) want="$opened" ;; esac
+    for op in install uninstall; do
+      locked_run "$at" "$mode" dropped "$op"
+      check "$op without --force and $at at mode $mode stops before changing anything and names the permission" stopped_clean "$want"
+      locked_run "$at" "$mode" forced "$op"
+      if [ "$at" = "$REC" ] || [ "$mode" = 300 ]; then
+        check "$op --force completes with $at at mode $mode" eval '[ $CODE = 0 ] && { [ $op = uninstall ] && [ ! -e "$U/$RUNREL" ] || is_new "$U" "$RUNREL"; }'
+      else
+        check "$op --force with $at at mode $mode cannot write the record, so it stops before changing anything" stopped_clean "$want"
+      fi
+    done
+  done
+  for force in "" --force; do
+    rm -rf "$U"; mkdir -p "$U"; blind "$U" 500; upinstall "$U" $force; sighted "$U"
+    check "a first install $force into a folder it cannot write stops before writing" eval '[ $CODE = 2 ] && [ -z "$(ls -A "$U")" ] && grep -qF "give yourself write permission on $U" <<<"$OUT"'
+  done
+  rm -rf "$U"; mkdir -p "$U"; as_bound; upinstall "$U"; BOUND=(); take_back "$U"
+  check "a first install by that user still works" eval '[ $CODE = 0 ] && [ -s "$U/$REC" ]'
+  kept_doc; doc_back; rm -rf "$W/outer"; mkdir -p "$W/outer"; cp -a "$U" "$W/outer/p"; hand_over "$W/outer"
+  outer() { OUT="$(cd "$W/outer/p" && chmod 600 "$W/outer" && ${UNPRIV[@]+"${UNPRIV[@]}"} bash "$@" --project . 2>&1)"; CODE=$?; chmod 755 "$W/outer"; }
+  outer "$UI" uninstall
+  check "uninstall of a project under a folder it cannot search removes nothing" eval '[ $CODE = 2 ] && cmp -s "$(upsrc "$DOC")" "$W/outer/p/$DOC" && cmp -s "$U/$REC" "$W/outer/p/$REC" && grep -qF "give yourself search permission on" <<<"$OUT"'
+  outer "$UI" status
+  check "status under a folder it cannot search calls the files blocked, not missing" eval 'grep -qF "blocked  $RUNREL" <<<"$OUT" && ! grep -qF "missing  " <<<"$OUT"'
+  outer "$UCAP" doctor
+  check "doctor under a folder it cannot search does not report a clean project" eval 'grep -qF "cannot be ruled out: give yourself search permission on" <<<"$OUT" && ! grep -qF " 0 warnings" <<<"$OUT"'
+  take_back "$W/outer"
+  for dir in .github .github/active-security; do
+    old_kept; blind "$U/$dir"; said="$(${BOUND[@]+"${BOUND[@]}"} bash "$UI" status --project "$U" 2>&1)"; uun; sighted "$U/$dir"
+    check "status calls a file under an unsearchable $dir blocked, not missing" grep -qF "blocked  $RUNREL" <<<"$said"
+    check "an uninstall that cannot search $dir says it kept the file there" grep -qF "kept your $RUNREL" <<<"$OUT"
+    uun
+    check "and the next uninstall still keeps it" old_stays
+  done
+  upproject "$U"; echo mine >> "$U/$SPY"; uun; now_current; blind "$U/.github/active-security"; dropped uninstall >/dev/null 2>&1; sighted "$U/.github/active-security"; uun
+  check "an unlisted mark survives an uninstall that cannot search the file's folder" test -f "$U/$SPY"
+  upproject "$U"; echo mine >> "$U/$SCOPEREL"; uun; blind "$U/docs/plan"; upinstall "$U"; sighted "$U/docs/plan"
+  check "an install that cannot search a kept seed file's folder keeps its mark" eval 'grep -qF "kept your $SCOPEREL" <<<"$OUT" && grep -qxF "$ZERO  $SCOPEREL" "$U/$REC"'
+fi
+cp "$W/list.shipped" "$LIST"
+
+seed_rng "$RANDOM"
+sorts_before() { local LC_ALL=C; [[ "$1" < "$2" ]]; }
+held=0; reported=0; CASES=30
+PATHS=("${OWNED[@]}" "$SCOPEREL")
+for ((c = 0; c < CASES; c++)); do
+  upproject "$U"; ok=1; ops=""; declare -A kept=()
+  for ((i = 0; i < 8; i++)); do
+    pick install stop-install force stop-force uninstall stop-uninstall edit restore delete junk crlf damage; op="$PICK"
+    [ "$i" != 0 ] || { echo mine >> "$U/$RUNREL"; echo mine >> "$U/$SPY"; op=uninstall; }
+    pick "$UF" "$UF3" "$UFD"; from="$PICK"; inst="$from/capabilities/active-security/install.sh"
+    pick "${PATHS[@]}"; at="$PICK"; [ $((RANDOM % 2)) = 0 ] || { pick "$RUNREL" "$SPY"; at="$PICK"; }
+    [ "$i" != 1 ] || [ $((c % 4)) -ge 2 ] || { op=putback; at="$RUNREL"; }
+    ops="$ops $op"; OUT=""; hide=""
+    pick "" "" "" .armature .github .github/active-security docs/plan "$REC"; lock="$PICK"
+    case "$lock" in .armature) pick 000 300 400 500 600 ;; "$REC") pick 000 200 ;; *) PICK=600 ;; esac
+    case "$op" in *install|*force) [ "$BINDS" = 0 ] || [ ! -e "$U/$lock" ] || hide="$lock" ;; esac
+    [ -z "$hide" ] || { blind "$U/$hide" "$PICK"; ops="$ops@$hide:$PICK"; }
+    case "$op" in
+      install) OUT="$(${BOUND[@]+"${BOUND[@]}"} bash "$inst" install --project "$U" 2>&1)" ;;
+      stop-install) pick cp chmod; OUT="$(stopped "$PICK" "$at" ${BOUND[@]+"${BOUND[@]}"} bash "$inst" install --project "$U" 2>&1)" ;;
+      force) OUT="$(${BOUND[@]+"${BOUND[@]}"} bash "$inst" install --project "$U" --force 2>&1)" ;;
+      stop-force) pick cp chmod; OUT="$(stopped "$PICK" "$at" ${BOUND[@]+"${BOUND[@]}"} bash "$inst" install --project "$U" --force 2>&1)" ;;
+      delete) rm -f "$U/$at"; unset "kept[$at]" ;;
+      crlf) [ ! -f "$U/$REC" ] || crlf ;;
+      damage) pick bom utf16 nul empty cr cut; [ ! -f "$U/$REC" ] || damage "$PICK" ;;
+      uninstall) OUT="$(${BOUND[@]+"${BOUND[@]}"} bash "$inst" uninstall --project "$U" 2>&1)" ;;
+      stop-uninstall) OUT="$(stopped rm "$at" ${BOUND[@]+"${BOUND[@]}"} bash "$inst" uninstall --project "$U" 2>&1)" ;;
+      junk) [ ! -d "$U/.armature" ] || echo junk >> "$U/$REC" ;;
+      edit|restore|putback)
+        mkdir -p "$(dirname "$U/$at")"
+        if [ "$op" = edit ]; then echo "$RANDOM" >> "$U/$at"
+        else
+          pick old current older; [ "$op" != putback ] || PICK=current; case "$PICK" in
+            old) [ ! -f "$OLD/$at" ] || cp "$OLD/$at" "$U/$at" ;;
+            current) if [ "$at" = "$SCOPEREL" ]; then cp "$from/capabilities/active-security/seed/$at" "$U/$at"; else src="$(capsrc "$from" "$at")"; [ ! -f "$src" ] || cp "$src" "$U/$at"; fi ;;
+            older) echo "older release of $at" > "$U/$at" ;;
+          esac
+        fi
+        [ -z "${kept[$at]:-}" ] || [ ! -f "$U/$at" ] || kept[$at]="$(sha256sum < "$U/$at")" ;;
+    esac
+    [ -z "$hide" ] || sighted "${U:?}/$hide"
+    case "$op" in *force)
+      [ "$hide" != "$REC" ] || [[ "$OUT" == *"nothing changed"* ]] || kept=()
+      for f in "${!kept[@]}"; do
+        [[ "$OUT" != *"nothing changed"* ]] && [ "$f" != "$SCOPEREL" ] && [ -f "$(capsrc "$from" "$f")" ] || continue
+        if [[ "$OUT" == *"next steps"* ]] || sorts_before "$f" "$at" || [ "$(sha256sum < "$U/$f")" != "${kept[$f]}" ]; then unset "kept[$f]"; fi
+      done ;;
+    esac
+    for f in "${!kept[@]}"; do [ -f "$U/$f" ] && [ "$(sha256sum < "$U/$f")" = "${kept[$f]}" ] || ok=0; done
+    case "$op" in *uninstall)
+      while IFS= read -r f; do [ ! -f "$U/$f" ] || kept[$f]="$(sha256sum < "$U/$f")"; reported=$((reported+1)); done < <(sed -n 's/^active-security: kept your \([^;]*\);.*/\1/p' <<<"$OUT") ;;
+    esac
+  done
+  unset kept
+  if [ "$ok" = 1 ]; then held=$((held+1)); else echo "  seed ${PROP_SEED:-shown above}, case $c:$ops"; fi
+done
+check "property: a file an uninstall reported as kept is never replaced or removed without --force ($held of $CASES, $reported reports)" eval '[ $held = $CASES ] && [ $reported -ge $CASES ]'
+
+check "the root installer and the shared helper choose the sha256 tool alike" eval 'snip="$(sed -n "/^if command -v sha256sum/,/^hash_of()/p" "$ROOT/install.sh")"; for p in "$PATH" "$nb"; do [ "$(PATH="$p" bash -c "$snip"$'\''\nhash_of "$1"'\'' _ "$SBX")" = "$(sha256sum < "$SBX" | cut -d" " -f1)" ] || exit 1; done'
 
 M="$ROOT/plugins/.claude-plugin/marketplace.json"
 check "the marketplace lists each plugin folder with a matching plugin.json name" bash -c "for p in \$(jq -r '.plugins[].name' '$M'); do s=\$(jq -r --arg p \"\$p\" '.plugins[] | select(.name == \$p) | .source' '$M'); [ \"\$(jq -r .name '$ROOT/plugins/'\"\$s\"'/.claude-plugin/plugin.json')\" = \"\$p\" ] || exit 1; done"

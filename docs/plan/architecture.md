@@ -508,7 +508,7 @@ The comment ratchet stops counting a valid header of up to 6 lines. Without that
 
 - **No new part.** Each fix goes in the file that already holds the rule. Where a rule has two copies, one is removed, or a test compares them when both must exist (an installed script cannot read the factory).
 - **Kept files.** `uninstall` saves a record of the files it kept instead of deleting the record.
-- **Refused or failed.** `cap.sh` keeps its warning on every non-zero exit, except a reserved code that only the installer itself gives.
+- **Refused or failed.** `cap.sh` keeps its warning on every non-zero exit. There is no special code for a refusal.
 - **Locked `srt`.** `setup-ci.sh` installs from a lock file with hashes. It lists the packages used today.
 
 # Hidden character check and workflow pins (S23) architecture
@@ -564,6 +564,7 @@ Added 23/12/2026, approved the same day (card "Approve S23 (Recommended)"). AC-1
 - D-S23-10: the check on `.github/workflows/` also allows an exact copy of a template workflow of the same name, because an upgrade of this repository adds `check.yml`. Any other added file is refused. Built in S23-fix1. Card: "Allow exact template copies (Recommended)".
 - D-S23-11: S23-T4 reverses the S23-T3 check that refused a quotation mark in a comment above the permissions block, as AC-157 needs. A quote left open outside a comment is still refused. Card: "Allow quotes in comments (Recommended)".
 - D-S23-12: the change S23-T4 makes to the installed check is accepted. Card: "Accept S23-T4-sec-2 (Recommended)".
+- D-S23-13: AC-157 has a limit: a comment that mentions `uses` or `permissions` is still refused, because those rules search the whole file. Card: "Approve S23 and S33 joined (Recommended)". S23-fix2 fixes the other comments, after the justicar found AC-157 partly met. Card: "Fix now (Recommended)".
 
 # SRE capability (S40) architecture
 

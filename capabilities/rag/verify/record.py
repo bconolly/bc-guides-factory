@@ -4,9 +4,18 @@ import json
 import sys
 from pathlib import Path
 
-path = Path(__file__).resolve().parent.parent / "library" / "verified.json"
-data = json.loads(path.read_text()) if path.exists() else {}
-today = datetime.date.today().isoformat()
-for entry_id in sys.argv[1:]:
-    data[entry_id] = today
-path.write_text(json.dumps(dict(sorted(data.items())), indent=2) + "\n")
+LIBRARY = Path(__file__).resolve().parent.parent / "library"
+STAMPS = LIBRARY / "verified.json"
+
+
+def load() -> dict[str, str]:
+    return json.loads(STAMPS.read_text()) if STAMPS.exists() else {}
+
+
+def save(stamps: dict[str, str]) -> None:
+    STAMPS.write_text(json.dumps(dict(sorted(stamps.items())), indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    today = datetime.date.today().isoformat()
+    save(load() | {entry_id: today for entry_id in sys.argv[1:]})
