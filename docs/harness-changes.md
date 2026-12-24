@@ -153,7 +153,7 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 22/12 | S15 | S15-T7 | template/.github/scripts/check.sh | changed | For a project in a subfolder, looks up test line counts by the repo-root path and matches protected paths with and without the folder prefix. Changes elsewhere in the repo are still judged; verdicts for a root project do not change. Test paths are matched with the folder prefix removed, so a parent folder named like a test folder does not make every file a test. | AC-37 |
 | 22/12 | S15 | S15-T7 | tests/pr_check_test.sh | changed | Adds subfolder project checks and a root-versus-subfolder property; `mk` takes an optional subfolder. No existing check changed, removed or weakened. | AC-37 |
 | 22/12 | NM-1 | NM-1-fix1 | tests/hooks_test.sh | added | The NM-1 fix commit 297b6c1 landed after later tasks, so it is recorded as its own task. Three checks that finding-stats and observations read the Slice column by header. Nothing removed or weakened. | n/a |
-| 22/12 | NM-1 | NM-1 | capabilities/benchmark/replay.sh | changed | The staged task table gives its Name header a matching name column, and the instrument check covers the whole template build-slice folder, so an uncommitted plan reader is refused. Recorded late. | n/a |
+| 22/12 | NM-1 | NM-1 | capabilities/benchmark/replay.sh | changed | The staged task table keeps no Name column: the Name header that had no matching cells was removed, so header and rows line up. The instrument check covers the whole template build-slice folder, so an uncommitted plan reader is refused. Recorded late. | n/a |
 | 22/12 | NM-1 | NM-1 | capabilities/benchmark/plan-template.md | changed | The benchmark task table gains a Name column beside the task id. Recorded late. | n/a |
 | 22/12 | NM-1 | NM-1 | template/docs/plan/plan.md | changed | The plan template gives each slice a short name and each task a Name column; ids stay the key. Recorded late. | n/a |
 | 22/12 | S16 | S16-T2 | tests/run-all.sh | changed | Adds the `ask` suite to the list. Nothing removed. | AC-38, AC-40 |
@@ -264,6 +264,7 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 23/12 | - | - | template/.claude/skills/plan-approval/SKILL.md | changed | Item mode, new from main, names the renamed `justicar` agent. No rule or step changed. | - |
 | 23/12 | - | - | tests/template_test.sh | changed | The item mode checks, new from main, name the renamed `justicar` and `magos` agents. No check removed or weakened. | - |
 | 24/12 | REN | REN-2 | tests/template_test.sh | changed | The item mode checks that arrived from main name `justicar` and `magos` (AC-124). No check removed or weakened. | AC-124 |
+| 24/12 | S40 | S40-T1 | tests/run-all.sh | changed | Adds the sre suite (the harness report capability) to the list. No suite removed or reordered. | AC-150 |
 | 24/12 | REN | REN-3 | template/.claude/agents/designer.md | removed | The owner-approved agent rename (AC-125): renamed to artificer.md. | AC-125 |
 | 24/12 | REN | REN-3 | template/.claude/agents/artificer.md | added | The owner-approved agent rename (AC-125): was designer.md; tools and model unchanged. | AC-125 |
 | 24/12 | REN | REN-3 | template/.claude/agents/developer.md | removed | The owner-approved agent rename (AC-125): renamed to techmarine.md. | AC-125 |

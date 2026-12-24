@@ -139,6 +139,7 @@ capabilities/cap.sh doctor --project path/to/project   # after an upgrade
 | [`active-security`](capabilities/active-security/README.md) | Sandboxed active tests (cargo-fuzz, Schemathesis, Nuclei, ZAP baseline) against targets you approve in `docs/plan/scope.toml`. |
 | [`autonomous`](capabilities/autonomous/README.md) | One unattended build of a slice, between your approval and your merge. Unproven. |
 | [`benchmark`](capabilities/benchmark/README.md) | A pilot comparing a plain build with the factory. Unproven, and needs `autonomous`. |
+| [`sre`](capabilities/sre/README.md) | A report on your harness records: evals, reviewer misses, review outcomes and change verdicts. Written outside the repo. |
 
 A project records what it has installed in `.armature/`. See [capabilities/README.md](capabilities/README.md).
 

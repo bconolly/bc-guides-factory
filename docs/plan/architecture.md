@@ -510,3 +510,7 @@ The comment ratchet stops counting a valid header of up to 6 lines. Without that
 - **Kept files.** `uninstall` saves a record of the files it kept instead of deleting the record.
 - **Refused or failed.** `cap.sh` keeps its warning on every non-zero exit, except a reserved code that only the installer itself gives.
 - **Locked `srt`.** `setup-ci.sh` installs from a lock file with hashes. It lists the packages used today.
+
+# SRE capability (S40) architecture
+
+Full design for S40 to S46, with the owner's decisions of 24/12/2026: `docs/plan/architecture-sre.md`. Only S40 is planned: scripts read the harness records, work out findings and write a report outside the repo. S40 has no model, network, credentials, workflow or plugin.
