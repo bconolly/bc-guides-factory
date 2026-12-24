@@ -124,8 +124,11 @@ paths_unrecorded() {
       done
 }
 
-ID_CELL='^| *\([^ |]*\) *|'
-progress_bases() { sed -n "s/$ID_CELL.*base: \([0-9a-f]\{40\}\)\(, head: \([0-9a-f]\{7,40\}\)\)\{0,1\}.*/\1\t\2\t\4/p" "$1" 2>/dev/null; }
+ID_CELL='^| *\([A-Za-z0-9][A-Za-z0-9._-]*\) *|'
+TASK_HEADING='^| *Task *|'
+BASE_AT='base: \([0-9a-f]\{40\}\)'
+id_rows() { LC_ALL=C sed -n "/$TASK_HEADING/d; /$ID_CELL/p" "$1" 2>/dev/null; }
+progress_bases() { id_rows "$1" | LC_ALL=C sed -n "s/$ID_CELL.*$BASE_AT\(, head: \([0-9a-f]\{7,40\}\)\)\{0,1\}.*/\1\t\2\t\4/p"; }
 
 record_files() {
   ( cd "$1" && {
@@ -143,8 +146,15 @@ linked_records() {
 doubled_ids() {
   local f
   while IFS= read -r -d '' f; do
-    sed -n "s/$ID_CELL.*/\1/p" "$1/$f" | grep -vxE 'Task|:?-+:?|' | sort -u
+    id_rows "$1/$f" | LC_ALL=C sed "s/$ID_CELL.*/\1/" | sort -u
   done < <(record_files "$1") | sort | uniq -d
+}
+
+unnamed_rows() {
+  local f
+  while IFS= read -r -d '' f; do
+    LC_ALL=C sed -n "/^|.*$BASE_AT/{ /$TASK_HEADING/{p;d;}; /$ID_CELL/!p; }" "$1/$f" | F="$f" LC_ALL=C awk '{ print ENVIRON["F"] ": " $0 }'
+  done < <(record_files "$1")
 }
 
 record_bases() {
@@ -926,6 +936,50 @@ printf 'y\n' >> "$N/tests/a b_test.sh"; : > "$N/template/.claude/é \"q\".md"
 check "paths_unrecorded names files with spaces, quotes and non-ASCII letters as they are" test "$(paths_unrecorded "$N" HEAD "$TMP/nr.md" "$TMP/gsp.txt")" = "$(printf '%s\n' 'template/.claude/é "q".md' 'tests/a b_test.sh')"
 printf '| 1/1 | S | T | %s | added | reason | AC-1 |\n| 1/1 | S | T | %s | changed | reason | AC-1 |\n' 'template/.claude/é "q".md' 'tests/a b_test.sh' > "$TMP/nm.md"
 check "paths_unrecorded accepts them once each has its row" test -z "$(paths_unrecorded "$N" HEAD "$TMP/nm.md" "$TMP/gsp.txt")"
+
+TABBED=$'\t'
+for bad in "${TABBED}TA" "TA$TABBED" - :- :--: Task 'slice TA' .TA _TA 'é1' ''; do
+  clear_records; record docs/plan/progress.md TA "$R0"; record "$ITEM" "$bad" "$R1"
+  check "a based row in a second record with the id '${bad//$TABBED/<tab>}' owns no commit" test "$(task_of "$R" "$R2")" = TA
+  check "unnamed_rows reports the based row with the id '${bad//$TABBED/<tab>}'" test "$(unnamed_rows "$R")" = "$ITEM: | $bad | building | 0 | base: $R1 |"
+done
+clear_records; record docs/plan/progress.md TB "$R0"; record "$ITEM" - "$R0"
+check "a row whose id is a dash does not win a tie with a task" test "$(task_of "$R" "$R1")" = TB
+printf '|base: %s\n' "$R1" >> "$R/$ITEM"
+check "unnamed_rows reports a based line with no id cell" test "$(unnamed_rows "$R" | tail -1)" = "$ITEM: |base: $R1"
+clear_records; record docs/plan/progress.md TA "$R0"; printf '| slice S8 | accepted | 24/12/2026 |\n' >> "$R/docs/plan/progress.md"
+check "unnamed_rows accepts headings and a slice row with no base" test -z "$(unnamed_rows "$R")"
+check "every progress row with a base names a task here" test -z "$(unnamed_rows "$ROOT")"
+
+printf '| TA | planned \377 |\n' > "$TMP/byte"; clear_records; record docs/plan/progress.md TA "$R0"; record "$ITEM"; cat "$TMP/byte" >> "$R/$ITEM"
+check "doubled_ids reads a row holding a byte that is not UTF-8" test "$(LC_ALL=C.UTF-8; export LC_ALL; doubled_ids "$R")" = TA
+printf '| TZ | \377 | base: %s | \377\n' "$R1" >> "$R/$ITEM"
+check "progress_bases reads a based row holding a byte that is not UTF-8" test "$(LC_ALL=C.UTF-8; export LC_ALL; progress_bases "$R/$ITEM" | cut -f1)" = TZ
+
+clear_records; record docs/plan/progress.md TA "$R0"; record "$ITEM" TB "$R0"
+record docs/plan/items/progress.md TC "$R0"; record docs/plan/items/FEAT-close/notes/progress.md TD "$R0"
+check "record_files reads an item's record only directly inside its folder" test "$(record_files "$R" | tr '\0' ' ')" = "docs/plan/progress.md $ITEM "
+check "the guard drops an inherited row cache before it reads any record" test -z "$(ROWS_READ=x bash -c "$(sed -n '1,/^TMP=\$(mktemp -d)/p' "$ROOT/tests/harness_guard_test.sh")"$'\necho "${ROWS_READ-}"')"
+
+prop_ids() {
+  local i j n id cell ok row got want LC_ALL=C named=0 refused=0
+  local chars=(a Z 7 . _ - : ' ' "$TABBED" $'\r' $'\377' é Task)
+  RANDOM=$SEED
+  for i in $(seq 1 60); do
+    id=''; n=$((RANDOM % 4)); [ $((RANDOM % 2)) -eq 0 ] || id=T
+    for ((j = 0; j < n; j++)); do id+=${chars[RANDOM % ${#chars[@]}]}; done
+    cell=${id#"${id%%[! ]*}"}; cell=${cell%"${cell##*[! ]}"}
+    ok=0; [[ $cell =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && $cell != Task ]] && ok=1
+    clear_records; record docs/plan/progress.md "$id" "$R0"; record "$ITEM" "$id" "$R0"
+    got="$(task_of "$R" "$R1")|$(doubled_ids "$R")|$(unnamed_rows "$R" | grep -ac .)"
+    want='||2'; [ "$ok" -eq 0 ] || want="$cell|$cell|0"
+    [ "$got" = "$want" ] || { printf 'case %s: id %q gave %q, not %q (GUARD_SEED=%s)\n' "$i" "$id" "$got" "$want" "$SEED"; return 1; }
+    if [ "$ok" -eq 1 ]; then named=$((named+1)); else refused=$((refused+1)); fi
+  done
+  [ "$named" -ge 10 ] && [ "$refused" -ge 10 ] || { echo "too few of one kind: $named named, $refused refused (GUARD_SEED=$SEED)"; return 1; }
+}
+echo "task id property seed: GUARD_SEED=$SEED"
+check "property: over 60 seeded ids, both readers see the same id or neither does, and a based row without one is reported" prop_ids
 
 shuffled() { local a=("$@") i j t; for ((i = ${#a[@]} - 1; i > 0; i--)); do j=$((RANDOM % (i + 1))); t=${a[i]}; a[i]=${a[j]}; a[j]=$t; done; SHUFFLED=("${a[@]}"); }
 write_record() { local f="$1/$2"; shift 2; mkdir -p "${f%/*}"; printf '%s\n' "$@" > "$f"; }
