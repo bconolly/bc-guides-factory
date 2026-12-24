@@ -132,14 +132,45 @@ head_rank() {
   git -C "$1" merge-base --is-ancestor "$3" HEAD 2>/dev/null || return 1
 }
 
+resolve_bases() {
+  local root=$1 b n out p type _ i=0 new=(); shift
+  local -A asked=()
+  for b; do
+    [ -z "$b" ] || [ -n "${base_commit[$b]+x}${asked[$b]+x}" ] || { new+=("$b"); asked[$b]=1; }
+  done
+  [ "${#new[@]}" -gt 0 ] || return 0
+  out=$(printf '%s^{commit}\n' "${new[@]}" | git -C "$root" cat-file --batch-check 2>/dev/null) || return 1
+  while read -r p type _; do
+    b=${new[i++]}
+    if [ "$type" = commit ]; then n=$(git -C "$root" rev-list --count "$b") || return 1; base_count[$b]=$n; else p=''; fi
+    base_commit[$b]=$p
+  done <<<"$out"
+}
+
+ancestor_counts() {
+  local root=$1 c=$2 self list b p; shift 2
+  [ "${resolved_for-}" = "$root" ] || { local -A base_commit=() base_count=(); }
+  local -A above=()
+  self=$(git -C "$root" rev-parse --verify -q "$c") && list=$(git -C "$root" rev-list "$c" 2>/dev/null) && resolve_bases "$root" "$@" || return 1
+  for p in $list; do above[$p]=1; done
+  for b; do
+    [ -n "$b" ] && p=${base_commit[$b]-} && [ -n "$p" ] && [ -n "${above[$p]-}" ] || continue
+    [ "$c" != HEAD ] && [ "$b" = "$self" ] || printf '%s %s\n' "$b" "${base_count[$b]}"
+  done
+}
+
 task_of() {
-  local id b h n row rank best="" bestrank=0 newest=-1 tied=()
+  local id b h n row rank best="" bestrank=0 newest=-1 tied=() rows found bases=()
+  local -A counts=()
+  rows=$(progress_bases "$1/docs/plan/progress.md")
+  while IFS=$'\t' read -r id b h; do bases+=("$b"); done <<<"$rows"
+  found=$(ancestor_counts "$1" "$2" "${bases[@]}")
+  while read -r b n; do [ -z "$b" ] || counts[$b]=$n; done <<<"$found"
   while IFS=$'\t' read -r id b h; do
-    { [ "$2" = HEAD ] || [ "$b" != "$(git -C "$1" rev-parse "$2")" ]; } && git -C "$1" merge-base --is-ancestor "$b" "$2" 2>/dev/null || continue
-    n=$(git -C "$1" rev-list --count "$b")
+    [ -n "$b" ] && n=${counts[$b]-} && [ -n "$n" ] || continue
     [ "$n" -le "$newest" ] || { newest=$n; tied=(); }
     [ "$n" -lt "$newest" ] || tied+=("$id"$'\t'"$h")
-  done < <(progress_bases "$1/docs/plan/progress.md")
+  done <<<"$rows"
   for row in "${tied[@]}"; do
     IFS=$'\t' read -r id h <<<"$row"
     head_rank "$1" "$2" "$h"; rank=$?
@@ -158,7 +189,8 @@ per_task_path() { local p; for p in "${PER_TASK[@]}"; do [ "$p" = "$1" ] && retu
 change_unrecorded() {
   local root=$1 changes=$2 c=$3 f=$4 item=$4 t; shift 4
   per_task_path "$f" || { gate_named "$f" "$@" || return 0; item=tests/$f; }
-  t=$(task_of "$root" "$c")
+  [ "${owned-}" = "$c" ] || { owner=$(task_of "$root" "$c"); owned=$c; }
+  t=$owner
   [ -n "$t" ] && row_has "$changes" "$item" 'changed|added' "$t" || printf '%s\t%s\n' "${t:-no task}" "$f"
 }
 
@@ -213,7 +245,9 @@ commit_names() {
 }
 
 tasks_unrecorded() {
-  local root=$1 base=$2 cutoff=$3 changes=$4 c f list full later after since clean; shift 4
+  local root=$1 base=$2 cutoff=$3 changes=$4 c f list full later after since clean owned='' owner=''; shift 4
+  local -A base_commit=() base_count=(); local resolved_for=$root
+  resolve_bases "$root" $(progress_bases "$root/docs/plan/progress.md" | cut -f2)
   { git -C "$root" merge-base --is-ancestor "$cutoff" HEAD || printf 'unreadable\tcutoff %s\n' "$cutoff"
     list=$(git -C "$root" log --format=%H "$base..HEAD" -- tests "${PER_TASK[@]}") || printf 'unreadable\t%s\n' "$base..HEAD"
     full=$(git -C "$root" log --full-history --format=%H "$cutoff..HEAD" -- tests "${PER_TASK[@]}") || printf 'unreadable\t%s\n' "$cutoff..HEAD"
@@ -839,5 +873,95 @@ prop_owner() {
 }
 echo "owner property seed: GUARD_SEED=$SEED"
 check "property: over 60 seeded sets of rows on one base the first best-ranked row wins, and an uncommitted edit never goes to a head in history" prop_owner
+
+slow_ancestor_counts() {
+  local root=$1 c=$2 b; shift 2
+  for b; do
+    { [ "$c" = HEAD ] || [ "$b" != "$(git -C "$root" rev-parse "$c")" ]; } && git -C "$root" merge-base --is-ancestor "$b" "$c" 2>/dev/null &&
+      printf '%s %s\n' "$b" "$(git -C "$root" rev-list --count "$b")"
+  done
+  return 0
+}
+slowly() { ( ancestor_counts() { slow_ancestor_counts "$@"; }; "$@" ); }
+prop_lookup() {
+  local P h s i j n q b kind commits parents odd pool bases rows got want tag tree seen=()
+  RANDOM=$SEED
+  for h in 1 2; do
+    P="$TMP/pl$h"; newrepo "$P"; mkdir -p "$P/docs/plan"; commits=()
+    for i in 0 1 2 3 4 5 6 7 8; do
+      parents=()
+      [ "$i" -eq 0 ] || parents=("${commits[RANDOM % i]}")
+      [ "$i" -lt 2 ] || [ $((RANDOM % 3)) -ne 0 ] || { b=${commits[RANDOM % i]}; [ "$b" = "${parents[0]}" ] || parents+=("$b"); }
+      commits+=("$(mk_commit "$P" 100644 "$h $i" "c$i" "${parents[@]}")")
+    done
+    git -C "$P" reset -q --hard "${commits[8]}"; mkdir -p "$P/docs/plan"
+    git -C "$P" tag -a t -m t "${commits[RANDOM % 8]}"; tag=$(git -C "$P" rev-parse t); tree=$(git -C "$P" rev-parse 'HEAD^{tree}')
+    odd=("$tag" "$MISSING" "$tree"); pool=("${commits[@]}" "${commits[@]}" "${odd[@]}")
+    for s in 1 2 3 4 5; do
+      n=$((RANDOM % 6 + 2)); bases=(); rows=''; b=${odd[s-1]-${pool[RANDOM % ${#pool[@]}]}}
+      for ((j = 1; j <= n; j++)); do
+        [ "$j" -eq 1 ] || [ $((RANDOM % 2)) -eq 0 ] || b=${pool[RANDOM % ${#pool[@]}]}
+        q=${commits[RANDOM % 9]}
+        case $((RANDOM % 6)) in
+          0) kind='' ;;
+          1) kind=${q:0:4} ;;
+          2) kind=${q:0:7} ;;
+          3) kind=$MISSING ;;
+          *) kind=$q ;;
+        esac
+        i=R$j; [ $((RANDOM % 12)) -ne 0 ] || i=''
+        bases+=("$b"); rows+="| $i | building | 0 | base: $b${kind:+, head: $kind} |"$'\n'
+      done
+      printf '%s' "$rows" > "$P/docs/plan/progress.md"
+      for q in "${commits[@]}" HEAD; do
+        want=$(slow_ancestor_counts "$P" "$q" "${bases[@]}"); got=$(ancestor_counts "$P" "$q" "${bases[@]}")
+        [ "$got" = "$want" ] || { echo "history $h set $s: counts for $q differ (GUARD_SEED=$SEED)"; return 1; }
+        want=$(slowly task_of "$P" "$q"); got=$(task_of "$P" "$q")
+        [ "$got" = "$want" ] || { echo "history $h set $s: owner of $q was '$got', not '$want' (GUARD_SEED=$SEED)"; return 1; }
+        seen[${#want}>0]=1
+      done
+      want=$(slowly tasks_unrecorded "$P" "${commits[0]}" "${commits[0]}" "$TMP/nr.md" "$TMP/gx.txt")
+      got=$(tasks_unrecorded "$P" "${commits[0]}" "${commits[0]}" "$TMP/nr.md" "$TMP/gx.txt")
+      [ -n "$want" ] && [ "$got" = "$want" ] || { echo "history $h set $s: tasks_unrecorded differs (GUARD_SEED=$SEED)"; return 1; }
+    done
+  done
+  [ "${#seen[@]}" -eq 2 ] || { echo "no case with an owner, or none without (GUARD_SEED=$SEED)"; return 1; }
+}
+echo "lookup property seed: GUARD_SEED=$SEED"
+check "property: over seeded histories and rows the lookup and the owner of each commit and HEAD equal those from asking git about one base at a time" prop_lookup
+
+git_calls() {
+  : > "$TMP/calls"
+  ( git() { printf '%s\n' "$*" >> "$TMP/calls"; command git "$@"; }; "$@" >/dev/null )
+  wc -l < "$TMP/calls"
+}
+Y="$TMP/gc"; newrepo "$Y"; mkdir -p "$Y/docs/plan"; YC=()
+for n in 0 1 2 3 4; do
+  printf '%s\n' "$n" > "$Y/tests/a_test.sh"; printf '%s\n' "$n" > "$Y/tests/b_test.sh"; git -C "$Y" add -A; git -C "$Y" commit -qm "c$n"; YC+=("$(git -C "$Y" rev-parse HEAD)")
+done
+printf 'a_test.sh\tx\nb_test.sh\tx\n' > "$TMP/gy.txt"
+y_calls() {
+  local n
+  for ((n = 0; n < $1; n++)); do rows_on "${YC[0]}" ''; rows_on "${YC[1]}" ''; rows_on "${YC[2]}" ''; done > "$Y/docs/plan/progress.md"
+  git_calls tasks_unrecorded "$Y" "${YC[0]}" "${YC[0]}" "$TMP/nr.md" "$TMP/gy.txt"
+}
+YONE=$(y_calls 1)
+check "tasks_unrecorded runs no more git commands for ten times the rows" test "$(y_calls 10)" = "$YONE"
+check "tasks_unrecorded counts each distinct base once, whatever the number of commits" test "$(grep -c 'rev-list --count' "$TMP/calls")" = 3
+check "tasks_unrecorded looks a commit up once, whatever the number of files it changed" test "$(grep -c "rev-list ${YC[3]}\$" "$TMP/calls")" = 1
+rows_on "$I0" '' > "$I/docs/plan/progress.md"
+check "task_of names the row when git answers" test "$(task_of "$I" "$I1")" = R1
+for word in rev-parse rev-list cat-file; do
+  check "task_of gives no owner when git $word fails, even with output" test -z "$(git_failing "$word" task_of "$I" "$I1")"
+done
+{ rows_on "$I0" ''; rows_on "$I1" ''; } > "$I/docs/plan/progress.md"
+check "task_of gives no owner, not an older base's, when one base cannot be counted" test -z "$(git_failing "$I1" task_of "$I" "$I2")"
+other_repo() { local -A base_commit=([$I0]=$MISSING) base_count=([$I0]=9); local resolved_for=elsewhere; ancestor_counts "$I" "$I1" "$I0"; }
+check "the lookup reuses nothing resolved for another repository" test "$(other_repo)" = "$I0 1"
+check "task_of gives no owner for a commit that cannot be read" test -z "$(task_of "$I" "$MISSING")"
+: > "$I/docs/plan/progress.md"
+check "task_of gives no owner for an empty progress.md" test -z "$(task_of "$I" "$I1")"
+rm "$I/docs/plan/progress.md"
+check "task_of gives no owner without a progress.md" test -z "$(task_of "$I" "$I1")"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
