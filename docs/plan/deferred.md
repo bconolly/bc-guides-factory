@@ -516,3 +516,9 @@ Card answers. The chosen rows are planned in slice S15.
 | S40-fix1-sec-1 | S40-fix1 | capital words of 2 to 6 letters in progress.md, such as ABC-fix1, can appear as slice names; widens S40-T2-sec-5, settle before S44 (capabilities/sre/project/.github/sre/report.py) | security-reviewer | open |
 | S40-fix1-sec-5 | S40-fix1 | the scripts take quadratic time on a long run of blanks in plan.md or progress.md, so a direct run can stall; the sre command stops at 60 s (template/.claude/skills/build-slice/plan-slices.sh, template/.claude/skills/build-slice/observations.sh) | security-reviewer | open |
 | S40-fix1-sec-6 | S40-fix1 | records.py repeats the column rule of plan-slices.sh; if one changes, change both (capabilities/sre/project/.github/sre/records.py) | security-reviewer | open |
+| REN-3-code-1 | REN-3 | plan.md:450 (S35-T2) and the T1.5 row in architecture-belai-additions.md still name the old agent files | commissar | open |
+| REN-3-code-2 | REN-3 | architecture-sre.md:51 and :426 say developer where the agent is now techmarine | commissar | open |
+| REN-3-sec-4 | REN-3 | CLAUDE.md:27-33 names the old agents until the owner edits it | inquisitor | open |
+| REN-3-sec-5 | REN-3 | installer.md: an upgrade keeps owner edits in the old reviewer files and prints no notice naming leftover old agents | inquisitor | open |
+| REN-3-sec-6 | REN-3 | installer.md: a kept, owner-edited skill still calls the old agent names, so say to merge it before deleting them | inquisitor | open |
+| REN-3-sec-7 | REN-3 | .claude/harness-base/manifest.sha256 lists the old agent paths, so a root upgrade may keep commissar.md and inquisitor.md as unknown | inquisitor | open |
