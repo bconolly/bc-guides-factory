@@ -16,7 +16,7 @@ Sixth intent: make every safeguard work or say plainly that it does not, keep on
 
 Seventh intent: clear the deferred list. The owner chose on 23/12/2026 to plan all small findings from S33 (S33-T3 and S33-T4) and to sort the older open ones into ten groups: new work goes in S35, five rows join S31-T2 and S34-T5, GitHub settings are the owner's, and the rest stay open.
 
-SRE intent, confirmed on 13/12/2026: an opt-in `sre` capability that checks how the harness and deployed apps really perform. Only its first slice is planned, S40: an on-demand report from the harness records (owner, 24/12/2026). Details: `docs/plan/intent-sre.md`.
+SRE intent, confirmed on 13/12/2026: an opt-in `sre` capability that checks how the harness and deployed apps really perform. S40 is built: an on-demand report from the harness records. Next is S41: how the `rag` capability is really used (owner, 24/12/2026). Details: `docs/plan/intent-sre.md`.
 
 ## UX and acceptance criteria
 
@@ -170,6 +170,16 @@ S31 replaces the PowerShell installer behind AC-30 and AC-85. Both still hold fo
 - AC-123: Each record or guide named for S35-T8 matches the code and the owner's decisions.
 - AC-124: The scoring agent is `justicar` and the design agent is `magos` in the root `.claude/` and `template/`, with tools and models unchanged, and every check that named the old agents names the new ones with none removed or weakened.
 
+### Rag use report (S41) acceptance criteria
+
+The report mockup is in the S41 section of `docs/plan/ux.md`.
+
+- AC-170: Every new line in the `rag` call log (`RAG_MCP_LOG`) has a UTC time. Nothing else is added to the log, and older lines with no time still count.
+- AC-171: With `--rag-log FILE`, the report shows searches, searches that returned nothing, refused searches and entry fetches, in total and for the last 30 days, with the first and last day. It raises `rag-unused` when the newest timed call is more than 30 days old, and `rag-empty` when at least 10 searches in the last 30 days include at least half that returned nothing. With no log, or an empty one, `rag` reads "not measured", never zero.
+- AC-172: With `--rag-eval FILE` (a `hit_rate.py --out` file), the report shows hit@1, hit@3, MRR@10 and the number of queries. A run with the `hash` embedder is marked as a smoke test, not a measure of quality.
+- AC-173: No query, entry id, error text, project name or file path from either file reaches a report or an error message. Log lines that cannot be read are counted and shown. If no line can be read, or the eval file is broken, the report is INCOMPLETE with exit 1.
+- AC-174: One report from a real `rag` call log is recorded in `docs/evals.md`, and the full suite and lint pass.
+
 ### SRE report (S40) acceptance criteria
 
 The report mockup is in the SRE section of `docs/plan/ux.md`.
@@ -199,6 +209,8 @@ S31 to S34: section "Honest safeguards and headers (S31 to S34) architecture" of
 
 S33-T3, S33-T4 and S35: no new part. Fixes stay in the files that hold the rule today (section "Deferred list (S33 follow-up and S35) architecture" of `docs/plan/architecture.md`).
 
+S41: section "S41: rag use" of `docs/plan/architecture.md`. One new Python reader, two options and one time field in the `rag` call log. The report schema goes to 3.
+
 S40: `docs/plan/architecture-sre.md`. Python scripts read the harness records, work out findings and write a report outside the repo. No model, network, credentials or workflow.
 
 ## Security
@@ -219,7 +231,9 @@ S31 to S34: four rows in section "Honest safeguards and headers (S31 to S34)" of
 
 S33-T3, S33-T4 and S35: three rows in section "Deferred list (S33 follow-up and S35)" of `docs/plan/security.md`, all open (planned). One lock file for `srt`, no new package.
 
-S40: four rows in the SRE section of `docs/plan/security.md`, all open (planned). The owner accepted one residual risk on 24/12/2026: a script cannot prove that a recorded decision came from the owner.
+S41: three rows in section "SRE rag use (S41) security" of `docs/plan/security.md`, all open (planned). No new secret, permission or dependency.
+
+S40: four rows in the SRE section of `docs/plan/security.md`, all mitigated. The owner accepted one residual risk on 24/12/2026: a script cannot prove that a recorded decision came from the owner.
 
 ## Cost
 
@@ -240,6 +254,8 @@ S40: four rows in the SRE section of `docs/plan/security.md`, all open (planned)
 
 - S33-T3, S33-T4 and S35: no paid service. Agent tokens and CI minutes: unknown.
 
+- S41: no service or licence, and no model cost per run. Agent tokens to build it: unknown.
+
 - S40: no service or licence, and no model cost per run. Agent tokens to build it: unknown.
 
 ## CI and deployment
@@ -259,6 +275,8 @@ S30: no new tests and no `.github/` change. The existing comment and hidden-char
 S31 to S34: S31-T2 edits both installer workflows, S32-T2 adds `security.yml` to the template, and S34-T4 adds the header check to CI. Not deployed.
 
 S35: S35-T5 pins the `uv` version in `test.yml`, with the matching change in `tests/ci_test.sh`. S35-T2 changes scripts installed into other projects. Not deployed.
+
+S41: no `.github/` change. Its tests join `tests/sre_test.sh` and `capabilities/rag/tests/`, which CI already runs. Not deployed.
 
 S40: `tests/sre_test.sh` joins `tests/run-all.sh`, with a reasoned row in `docs/harness-changes.md`. No `.github/` change. Not deployed.
 
@@ -463,7 +481,7 @@ Order T2 to T8. S35-T1 and AC-116 are not used: the owner moved those rows, and 
 
 ### SRE report (S40) tasks
 
-Order T1 to T4. No app, so the walking skeleton is exempt. S41 to S46 are designed but not planned.
+Order T1 to T4. No app, so the walking skeleton is exempt. S42 to S46 are designed but not planned.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
@@ -471,6 +489,15 @@ Order T1 to T4. No app, so the walking skeleton is exempt. S41 to S46 are design
 | S40-T2 | Harness records and rules | S40 Harness report | AC-151, AC-153, AC-154 | `records.py` in the same folder, `tests/sre_test.sh`. Calls `observations.sh` for review outcomes | 360 | On any text it never raises, and every cited line exists. `T1` never matches `T1.9`. No table text or `msg:` quote reaches a report |
 | S40-T3 | Decisions | S40 Harness report | AC-152, AC-153 | `decisions.py` and `report.py` in the same folder, `tests/sre_test.sh` | 240 | Row order does not matter, except that the latest decision wins. Merged is never above reported |
 | S40-T4 | Docs and first run | S40 Harness report | AC-150, AC-151, AC-155 | `capabilities/sre/README.md`, `capabilities/README.md`, `README.md`, `docs/evals.md`, `tests/sre_test.sh` | 130 | n/a: documents and one recorded run |
+
+### Rag use report (S41) tasks
+
+T1, then T2. No app, so the walking skeleton is exempt.
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| S41-T1 | Read the rag call log and eval file | S41 Rag use report | AC-170, AC-171, AC-172, AC-173 | `capabilities/rag/rag/mcp_server.py`, `capabilities/rag/tests/test_call_log.py`, `capabilities/rag/README.md`, `rag_use.py`, `sre.py`, `report.py` and `records.py` in `capabilities/sre/project/.github/sre/`, `capabilities/sre/{capability.json,README.md}`, `tests/sre_test.sh` | 380 | Marker text in any field never reaches a report or error. Any bytes given as either file are read or refused, never a crash. Line order does not change the counts. Empty and refused searches are never more than searches |
+| S41-T2 | Owner step: one report from real use | S41 Rag use report | AC-174 | `docs/evals.md`. The owner sets `RAG_MCP_LOG` in a project that uses `rag`, works normally, runs the report and pastes the rag part | 10 | n/a: owner step |
 
 ## Deferred acceptance criteria
 
@@ -497,4 +524,4 @@ Order T1 to T4. No app, so the walking skeleton is exempt. S41 to S46 are design
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by card "Approve plan with REN", 24/12/2026 (S40 with REN-1 and REN-2 as merged on main; the S40 criteria become AC-150 to AC-155). Earlier: by card "Approve renumbered plan", 24/12/2026 (S40 with S31 to S35 as merged on main; the S40 criteria became AC-124 to AC-129, now AC-150 to AC-155). Earlier: by card "Approve joined plan", 24/12/2026 (S40 with S30-T4 as merged on main). Earlier: by card "Approve plan with S40", 24/12/2026 (adds S40, AC-111 to AC-116, then AC-124 to AC-129). Earlier: by card "Add the plan task (Recommended)", 24/12/2026 (adds REN-1, REN-2 and AC-124). Earlier: by message "Approved", 23/12/2026 (joins S22-T9, and leaves S35-T1 and two rows of S35-T5 to S23). Earlier: by message "Yes", 23/12/2026 (adds S33-T3, S33-T4, S35 and AC-111 to AC-123, joined with S30-T4). Earlier: by message "Approved", 23/12/2026 (joins S31 to S34 with S22 as merged, and adds `tests/ci_test.sh` to S34-T4). Earlier: by message "yes, I approve the plan", 23/12/2026 (adds S31 to S34, AC-101 to AC-110). Earlier: by card "Approve latest S30 and S22 joined (Recommended)", 23/12/2026 (S30-T4 with S22-T9). Earlier: by card "Add S22-T9, five-run numbers (Recommended)", 23/12/2026 (adds S22-T9 only). Earlier: by card "Allow the test change (Recommended)", 23/12/2026 (S22-T8 may change one check in `tests/ci_test.sh`). Earlier: by message "Yes", 23/12/2026 (adds S30-T4, and clearer wording of AC-72 and AC-73). Earlier: by card "Approve S30 and S22 joined (Recommended)", 23/12/2026 (S30 with the wider S22-T4). Earlier: by card "Approve P1 and S22 joined (Recommended)", 23/12/2026 (P1 with the wider S22-T4). Earlier: by card "Check the whole file (Recommended)", 23/12/2026 (AC-89 and S22-T4 cover the whole of test.yml). Earlier: by message "Fix 188", 23/12/2026 (joins S30 with the plan on main). Earlier: by message "Approved", 23/12/2026 (adds S30, AC-71 to AC-81 and AC-96). Earlier: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026
+- [x] Plan approved: by card "Approve plan with S41", 24/12/2026 (adds S41 and AC-170 to AC-174). Earlier: by card "Approve plan with REN", 24/12/2026 (S40 with REN-1 and REN-2 as merged on main; the S40 criteria become AC-150 to AC-155). Earlier: by card "Approve renumbered plan", 24/12/2026 (S40 with S31 to S35 as merged on main; the S40 criteria became AC-124 to AC-129, now AC-150 to AC-155). Earlier: by card "Approve joined plan", 24/12/2026 (S40 with S30-T4 as merged on main). Earlier: by card "Approve plan with S40", 24/12/2026 (adds S40, AC-111 to AC-116, then AC-124 to AC-129). Earlier: by card "Add the plan task (Recommended)", 24/12/2026 (adds REN-1, REN-2 and AC-124). Earlier: by message "Approved", 23/12/2026 (joins S22-T9, and leaves S35-T1 and two rows of S35-T5 to S23). Earlier: by message "Yes", 23/12/2026 (adds S33-T3, S33-T4, S35 and AC-111 to AC-123, joined with S30-T4). Earlier: by message "Approved", 23/12/2026 (joins S31 to S34 with S22 as merged, and adds `tests/ci_test.sh` to S34-T4). Earlier: by message "yes, I approve the plan", 23/12/2026 (adds S31 to S34, AC-101 to AC-110). Earlier: by card "Approve latest S30 and S22 joined (Recommended)", 23/12/2026 (S30-T4 with S22-T9). Earlier: by card "Add S22-T9, five-run numbers (Recommended)", 23/12/2026 (adds S22-T9 only). Earlier: by card "Allow the test change (Recommended)", 23/12/2026 (S22-T8 may change one check in `tests/ci_test.sh`). Earlier: by message "Yes", 23/12/2026 (adds S30-T4, and clearer wording of AC-72 and AC-73). Earlier: by card "Approve S30 and S22 joined (Recommended)", 23/12/2026 (S30 with the wider S22-T4). Earlier: by card "Approve P1 and S22 joined (Recommended)", 23/12/2026 (P1 with the wider S22-T4). Earlier: by card "Check the whole file (Recommended)", 23/12/2026 (AC-89 and S22-T4 cover the whole of test.yml). Earlier: by message "Fix 188", 23/12/2026 (joins S30 with the plan on main). Earlier: by message "Approved", 23/12/2026 (adds S30, AC-71 to AC-81 and AC-96). Earlier: by card "Approve the joined plan", 23/12/2026 (P1 with S22-T8). Earlier: by card "Approve the combined plan", 23/12/2026 (S22 with the corrected P1). Earlier: by card "Add it to S22 (Recommended)", 23/12/2026 (adds S22-T8 only). Earlier: by card "Approve S22", 23/12/2026 (adds S22, AC-87 to AC-95). Earlier: by card "Approve combined plan", 22/12/2026 (main with S21, now AC-82 to AC-86). Earlier: S21 by message "Approved", 22/12/2026. Earlier: by the owner's message "Approved", 22/12/2026 (second feature, P1 rest and P2). Earlier: by card "Yes, approve FIX-8", 22/12/2026. Earlier: by card "Yes, approve it", 22/12/2026 (merged plan with S16 to S20). Earlier approvals: S15 to S19 numbering (now S16 to S20) by card "Yes, approve the plan", 22/12/2026. On main: by card "Yes, approve with T7", 22/12/2026 (adds S15-T7 and AC-37). Before that, the owner approved the plan by card "Yes, approve with S15", 22/12/2026. Before that, the owner approved the combined plan (state machines, parallel items P1 with the widened P1-T3 and P1-T5 rows, and long runs S10 to S14) by card "Yes, re-approve the combined plan", 21/12/2026

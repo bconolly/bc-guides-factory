@@ -287,3 +287,15 @@ Added 24/12/2026. The rows for S41 to S46 stay in `docs/plan/architecture-sre.md
 | SRE: decisions file | Repudiation: a decision the owner did not give | A row without the owner's words is refused. Committing and review are process rules, so an uncommitted decision still counts. Residual: a script cannot prove who said it, as for `progress.md` | S40-T3 (AC-153) | mitigated (S40-T3); residual accepted by the owner, 24/12/2026 |
 
 Standards: OWASP A01, A03 and A08. Python standard library only, no new dependency.
+
+# SRE rag use (S41) security
+
+Added 24/12/2026. Authentication, authorisation and roles are as for S40. No network, credential or new dependency.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| SRE: `rag` call log and eval file to the report | Information disclosure: both files hold query text | Only counts, days, scores and fixed words are kept. Marker text placed in every field must never appear in a report or error | S41-T1 (AC-173) | open (planned) |
+| SRE: `rag` call log and eval file to the reader | Denial of service, Tampering | The S40 size limit, no symbolic links, regular files only, and a schema check. Lines that cannot be read are counted, never echoed | S41-T1 (AC-173) | open (planned) |
+| `rag` server to its call log | Information disclosure: the log now also shows when the owner worked | Off unless the owner sets `RAG_MCP_LOG`. The file stays on the owner's computer, and the guide says what it holds | S41-T1 (AC-170) | open (planned) |
+
+Standards: OWASP A01, A03 and A09. Python standard library only.

@@ -16,7 +16,7 @@ A capability under `capabilities/sre/` reads records, works out findings and wri
 | Slice | What the owner gets | Needs |
 |---|---|---|
 | S40 | Harness report from this repo's own records | nothing |
-| S41 | `rag` use, and verdicts on harness changes | S40 |
+| S41 | `rag` use | S40 |
 | S42 | Monitoring baseline: flows, SLOs, alerts, Wrangler checks, telemetry from files | S40 |
 | S43 | Scheduled shadow runs, GitHub as a live source, deploy and alert triggers | S42 |
 | S44 | Diagnose stage and hand-over to `bugfix` | S42 |
@@ -116,7 +116,7 @@ Python lives in `capabilities/sre/project/.github/sre/`, because CI runs it insi
 | `records.py` | Reads the misses, results, eval task and run tables; calls `observations.sh`. Holds the harness rules | S40-T2 |
 | `decisions.py` | Reads `docs/sre/decisions.tsv` | S40-T3 |
 | `rag_use.py` | Reads the `rag` log and a `hit_rate.py --out` file. Drops the query while parsing the line | S41-T1 |
-| `verdict.py` | `verdict(before, after, changes)` returns one of the four words and a reason. Holds the thresholds | S41-T2 |
+| `verdict.py` | `verdict(before, after, changes)` returns one of the four words and a reason. Holds the thresholds | S43-T7 |
 | `baseline.py` | Reads and checks `docs/sre/sre.toml`; coverage; SLO results | S42-T2 |
 | `wrangler.py` | Reads `wrangler.toml`, `.json` or `.jsonc`. Returns only the `observability` settings per environment. Never returns `vars` | S42-T3 |
 | `telemetry.py` | The field allowlist, and readers for JSONL and OTLP JSON | S42-T4 |
@@ -235,13 +235,13 @@ This repo has no app flows, so its coverage section reads "n/a, no `docs/sre/sre
 | `evals-not-run` | medium | Files under `.claude/` or `template/.claude/` changed after the last eval run, or approved tasks have never been run |
 | `verdict-missing`, `rag-unused`, `rag-empty` | low | Counts from the records |
 
-**Change verdicts.** One function for apps and the harness, both as good over total: for apps, good events per flow either side of a deploy; for the harness, tasks closed before review turn 3, either side of the change.
+**Change verdicts.** For apps only, as good over total: good events per flow either side of a deploy. Harness changes get no computed verdict (owner, 24/12/2026).
 
 - More than one change in the window, or too few events: `confounded`, with the reason.
 - Otherwise `helped` or `hurt` when the difference is at least 1 percentage point and at least 3 standard errors; else `no observed effect`.
 - A deploy less than 24 hours old is listed as "awaiting" and judged on the next run.
 
-These thresholds are starting values, not measurements. On this repo most verdicts will be `confounded`, because slices bundle several changes. That is the honest answer, and the report says so. The script never edits `docs/evals.md`.
+These thresholds are starting values, not measurements. The script never edits `docs/evals.md`.
 
 **Failures to evals.** A finding from a real failure stays open until an eval task's Source names its id (or the miss's task id), or a `no-eval` decision exists. Adding the task stays with the `eval-set` skill and the owner's approval.
 
@@ -292,7 +292,7 @@ There are no traits in Python. The seams that tests replace: the project folder,
 | Review outcome counts | `observations.sh`, called |
 | Which lines are acceptance criteria | `check-owners.sh`, called (S42-T2) |
 | Eval tables and harness rules | `records.py` (S40-T2) |
-| Verdict words | `docs/evals.md:57`. Thresholds in `verdict.py` (S41-T2) |
+| Verdict words | `docs/evals.md:57`. Thresholds in `verdict.py` (S43-T7) |
 | Flows, SLOs, alerts, stage | The project's `docs/sre/sre.toml`. Its schema in `baseline.py` (S42-T2) |
 | Field allowlist | `telemetry.py` (S42-T4). The GitHub and Cloudflare readers call it |
 | Trigger limits | `gate.py` (S43-T5) |
@@ -318,8 +318,7 @@ Each task is test first, 400 lines or fewer, and ends with the lint command and 
 | **S40-T3** | Decisions file; merged against reported | `decisions.py`, `report.py`, tests | 240 | R4, R13 | Row order does not matter except the latest decision wins. Merged is never above reported |
 | **S40-T4** | README, row in `capabilities/README.md`, proof run on this repo | docs, tests | 130 | R1, R2, R16 | n/a: docs and a run |
 | **S41-T1** | Add `ts` to the `rag` log. Read the log and a `hit_rate.py` result | `capabilities/rag/rag/mcp_server.py`, `capabilities/rag/tests/`, `rag_use.py`, tests | 280 | R3, R7 | No byte of any query reaches the report. Old lines with no time still count |
-| **S41-T2** | Verdict function, used for harness changes | `verdict.py`, `records.py`, tests | 300 | R11 | Always one of four words. Swapping before and after swaps helped and hurt. Two or more changes is always `confounded` |
-| **S41-T3** | Owner step: turn on `RAG_MCP_LOG` in a project that uses `rag`, work normally, run the report | row in `docs/evals.md` | 10 | R3 | n/a: owner step |
+| **S41-T2** | Owner step: turn on `RAG_MCP_LOG` in a project that uses `rag`, work normally, run the report | row in `docs/evals.md` | 10 | R3 | n/a: owner step |
 | **S42-T1** | Spike from public docs: OTLP JSON layout and attribute names; Wrangler environment inheritance; synthetic fixtures | `docs/spikes/sre-formats.md`, `tests/fixtures/sre/` | 150 | R7, R10 | n/a: findings only |
 | **S42-T2** | `sre.toml` schema, criteria list, coverage, `check-config` | `baseline.py`, `sre.py`, tests | 380 | R5, R15 | Every criterion is in exactly one of flow, not a flow, unclassified. Covered is never above total. Any TOML is accepted or refused with a reason |
 | **S42-T3** | Wrangler reader and its rule | `wrangler.py`, tests | 280 | R6, R7 | Comment removal never changes a string. The three formats give the same result. No `vars` name or value is ever returned |
@@ -332,7 +331,7 @@ Each task is test first, 400 lines or fewer, and ends with the lint command and 
 | **S43-T4** | GitHub reader and `workflow-failing` | `github_source.py`, tests | 300 | R7, R10 | Canary titles, bodies, branches and names never appear. A failed call gives INCOMPLETE, never zero |
 | **S43-T5** | Trigger limits, and no telemetry collection on a public repo unless `sre.toml` opts in | `gate.py`, `baseline.py`, tests | 260 | R7, R8, R9 | For any run list the caps hold. An unknown signal or unreadable list is refused. Manual is always allowed. Unknown repo visibility counts as public |
 | **S43-T6** | Shadow workflow for projects, a weekly one for this repo, and the deploy step in the docs | `project/.github/workflows/sre.yml`, `.github/workflows/sre-harness.yml`, `capabilities/sre/README.md`, tests | 280 | R8, R9 | n/a: config. Tests refuse any write permission, unpinned action or extra trigger |
-| **S43-T7** | Verdicts for deployed changes | `verdict.py`, `github_source.py`, tests | 220 | R11 | Every merged change in the window appears once, with a verdict or "awaiting" |
+| **S43-T7** | Verdicts for deployed changes | `verdict.py`, `github_source.py`, tests | 380 | R11 | Every merged change in the window appears once, with a verdict or "awaiting" |
 | **S43-T8** | Owner step: one scheduled, one deploy and one repeated alert run on a real project | row in `docs/evals.md` | 10 | R8, R9, R10 | n/a: owner step |
 | **S44-T1** | Spike: does a plugin agent load, and does its `tools:` list limit it? Extends `docs/spikes/plugin-reach/` | that folder | 60 | R12 | n/a: findings only |
 | **S44-T2** | Evidence pack and `check-diagnosis` | `diagnosis.py`, `sre.py`, tests | 350 | R12 | Any JSON is accepted or refused, never a crash. A path outside the repo, a missing quote or a non-test path is always refused |
@@ -348,7 +347,7 @@ Each task is test first, 400 lines or fewer, and ends with the lint command and 
 Checked at the end of each slice, with the task that proves it:
 
 - **S40:** R1, R2, R16 (T4); R4 for new, open and gone (T1, T3); R13 for misses (T2).
-- **S41:** R3 for the `rag` capability (T1, T3); R11 for the harness (T2).
+- **S41:** R3 for the `rag` capability (T1, T2).
 - **S42:** R5 and R6 (T6); R7 for files (T4, T5); R10 for files (T5); R3 for RAG in apps and R13 for failures (T6).
 - **S43:** R8, R9 and R10 for GitHub (T8); R11 for apps (T7); R16 for install (T3).
 - **S44:** R12 (T4); R16 for the plugin (T3). **S45:** R14 and R7 for Cloudflare (T3). **S46:** R15, and R4 for merged findings (T3).
@@ -410,6 +409,7 @@ These belong to this set and move to `docs/plan/security.md` when the plan is ap
 | Question | Answer |
 |---|---|
 | First plan | S40 only. S41 to S46 are planned later |
+| S41 | `rag` use only (AC-170 to AC-174). Verdicts on harness changes are dropped: on 24/12/2026 none of the 11 merged `.claude/` changes visible in a shallow clone could get a real verdict from 150 finished tasks. S41-T2 below is now the owner step (was S41-T3), and `verdict.py` starts in S43-T7 for deployed changes only |
 | 1 What a pull request holds after shadow | A proposal |
 | 2 A model in scheduled runs | No, for now |
 | 3 Telemetry in a public repo | Not collected on a schedule unless `sre.toml` opts in |

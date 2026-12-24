@@ -514,3 +514,7 @@ The comment ratchet stops counting a valid header of up to 6 lines. Without that
 # SRE capability (S40) architecture
 
 Full design for S40 to S46, with the owner's decisions of 24/12/2026: `docs/plan/architecture-sre.md`. Only S40 is planned: scripts read the harness records, work out findings and write a report outside the repo. S40 has no model, network, credentials, workflow or plugin.
+
+## S41: rag use
+
+`rag_use.py` joins `capabilities/sre/project/.github/sre/`. It turns the call log and a `hit_rate.py` file into counts, days and scores, and drops all other text as it reads each line. `report.py` keeps the finding rules and the text report. The report schema goes from 2 to 3, so the first S41 run cannot compare with an S40 report: the header says so, and every finding reads "new" once. `mcp_server.py` adds one time field in `_log`. The log is one file per computer, not per project, so the counts cover every project that uses that `rag` install, and the report says so. The limits (30 days, 10 searches, half) are starting values, not measurements.

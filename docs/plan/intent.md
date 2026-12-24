@@ -206,3 +206,7 @@ Seventh intent: clear the deferred list. The owner chose on 23/12/2026 to plan a
 # SRE capability, added 24/12/2026
 
 Full intent, confirmed by the owner on 13/12/2026 with additions on 14/12 and 17/12/2026: `docs/plan/intent-sre.md`. It is no longer parked. On 24/12/2026 the owner chose to plan the first slice only, S40: an on-demand report from the harness records, with no credentials. Success for S40: AC-150 to AC-155. S41 to S46 stay in the design and need their own approval.
+
+## S41, added 24/12/2026
+
+The owner chose by card, "Rag use only (Recommended)": the next slice shows how the `rag` capability is really used. Helped or hurt verdicts on harness changes are dropped. Reason, measured on this repo on 24/12/2026: with 150 finished tasks, none of the 11 merged changes to `.claude/` that this shallow clone shows could get a real verdict.
