@@ -507,3 +507,9 @@ Card answers. The chosen rows are planned in slice S15.
 | S23-T3-sec-5 | S23-T3 | container and services images in a workflow need no pinned digest, which is outside AC-136 (tests/_lib.sh) | security-reviewer | planned in S23-T4 |
 | S23-T3-sec-6 | S23-T3 | the text outside run blocks is read through a pipe whose awk status is not checked, so a failed awk would pass both rules; later steps would normally fail (tests/_lib.sh:24) | security-reviewer | planned in S23-T4 |
 | S23-T3-sec-7 | S23-T3 | read_only prints the workflow file name unescaped in its refusal, so control characters in a name can reach the log (tests/ci_test.sh:227) | security-reviewer | planned in S23-T4 |
+| S23-fix1-code-1 | S23-fix1 | only the removal of test.yml is tested, not of installer-windows-pr.yml, so a later edit could drop that name unnoticed (tests/ci_test.sh:914) | code-reviewer | open |
+| S23-fix1-code-2 | S23-fix1 | the check name says the folder holds the two listed workflows and nothing else, but exact template copies are allowed too; rename it and record both names (tests/ci_test.sh:909) | code-reviewer | open |
+| S23-fix1-sec-1 | S23-fix1 | a new template workflow plus its copy passes the name check, and nothing generic checks its trigger, secrets or persist-credentials; check that the template folder holds exactly check.yml and ci.yml (tests/ci_test.sh:883) | security-reviewer | open |
+| S23-fix1-sec-2 | S23-fix1 | the workflow checks read the checked-out files while GitHub runs the committed ones, so a .gitattributes encoding could make them differ; the repository has no .gitattributes today (tests/ci_test.sh) | security-reviewer | open |
+| S23-fix1-sec-3 | S23-fix1 | same as S23-fix1-code-2 (tests/ci_test.sh:909) | security-reviewer | open |
+| S23-fix1-sec-4 | S23-fix1 | a failed find in own_workflows_listed is refused with no message, and no case covers a failed find or a named pipe (tests/ci_test.sh:889) | security-reviewer | open |
