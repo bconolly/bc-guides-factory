@@ -294,8 +294,8 @@ Added 24/12/2026. Authentication, authorisation and roles are as for S40. No net
 
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
-| SRE: `rag` call log and eval file to the report | Information disclosure: both files hold query text | Only counts, days, scores and fixed words are kept. Marker text placed in every field must never appear in a report or error | S41-T1 (AC-173) | open (planned) |
-| SRE: `rag` call log and eval file to the reader | Denial of service, Tampering | The S40 size limit, no symbolic links, regular files only, and a schema check. Lines that cannot be read are counted, never echoed | S41-T1 (AC-173) | open (planned) |
-| `rag` server to its call log | Information disclosure: the log now also shows when the owner worked | Off unless the owner sets `RAG_MCP_LOG`. The file stays on the owner's computer, and the guide says what it holds | S41-T1 (AC-170) | open (planned) |
+| SRE: `rag` call log and eval file to the report | Information disclosure: both files hold query text | Only counts, days, scores and fixed words are kept. Marker text placed in every field must never appear in a report or error | S41-T1 (AC-173) | mitigated (S41-T1) |
+| SRE: `rag` call log and eval file to the reader | Denial of service, Tampering | The S40 size limit, no symbolic links, regular files only, and a schema check. Lines that cannot be read are counted, never echoed | S41-T1 (AC-173) | mitigated (S41-T1) |
+| `rag` server to its call log | Information disclosure: the log now also shows when the owner worked | Off unless the owner sets `RAG_MCP_LOG`. The file stays on the owner's computer, and the guide says what it holds | S41-T1 (AC-170) | mitigated (S41-T1) |
 
 Standards: OWASP A01, A03 and A09. Python standard library only.
