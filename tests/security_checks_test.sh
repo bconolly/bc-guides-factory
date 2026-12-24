@@ -138,7 +138,7 @@ check "hidden breaks property: one inserted break is reported at its line and co
 
 newrepo media
 mkdir -p .github docs/plan/mockups src
-sig_png=$'\x89PNG\r\n\x1a\n'; sig_jpg=$'\xff\xd8\xff'; sig_webp=$'RIFF\x24\x01\x02\x03WEBP'; sig_pdf='%PDF-'
+sig_png=$'\x89PNG\r\n\x1a\n'; sig_jpg=$'\xff\xd8\xff'; sig_webp=$'RIFF\x24\x01\n\x03WEBP'; sig_pdf='%PDF-'
 payload=$'ab \xe2\x80\xae \xc2\xad\rcd\n'
 real=(); fake=()
 for spec in png:png jpg:jpg jpeg:jpg PNG:png Jpg:jpg gif:gif87 gif:gif89 webp:webp WebP:webp pdf:pdf PDF:pdf; do
@@ -248,8 +248,10 @@ if [ ! -r $'no\nread' ]; then
 fi
 rm -f -- *
 
-printf '%s\n' "$rlo" > '::error::x.md'; printf '%s\n' "$rlo" > $' \xc2\xa0::warning::y.md'; printf '%s\n' "$rlo" > 'a##[error]z.md'; printf '%s\n' "$rlo" > 'a::b.md'
-check "hidden names: a name cannot start a log line with a workflow command" reports 1 '\x3A:error::x.md:1:1: U+202E RLO'$'\n'$' \xc2\xa0\\x3A:warning::y.md:1:1: U+202E RLO'$'\n''a#\x23[error]z.md:1:1: U+202E RLO'$'\n''a::b.md:1:1: U+202E RLO' '::error::x.md' $' \xc2\xa0::warning::y.md' 'a##[error]z.md' 'a::b.md'
+names=('::error::x.md' $' \xc2\xa0::warning::y.md' $'\xcd\x8f::a.md' $'\xef\xb8\x8f::b.md' 'a##[error]z.md' 'a:::b.md' 'a:b.md' ':')
+shown_names=('\x3A:error\x3A:x.md' $' \xc2\xa0''\x3A:warning\x3A:y.md' $'\xcd\x8f''\x3A:a.md' $'\xef\xb8\x8f''\x3A:b.md' 'a#\x23[error]z.md' 'a\x3A\x3A:b.md' 'a:b.md' '\x3A')
+for n in "${names[@]}"; do printf '%s\n' "$rlo" > "$n"; done
+check "hidden names: no report line holds a workflow command, wherever the name puts it" reports 1 "$(printf '%s:1:1: U+202E RLO\n' "${shown_names[@]}")" "${names[@]}"
 hidden=$'a\xe2\x80\xaeb\xe2\x80\x8bc\xef\xbb\xbfd\xd8\x9ce\xf3\xa0\x81\x81f\x80g\x9fh\xed\xa0\x80.md'
 printf '%s\n' "$rlo" > "$hidden"
 check "hidden names: bidi, zero-width and lone C1 bytes in a name are shown escaped" reports 1 'a\xE2\x80\xAEb\xE2\x80\x8Bc\xEF\xBB\xBFd\xD8\x9Ce\xF3\xA0\x81\x81f\x80g\x9Fh'$'\xed\xa0''\x80.md:1:1: U+202E RLO' "$hidden"
@@ -353,6 +355,13 @@ cloned removed
 check "hidden encoding: the sample holds 600 NULs on disk" [ "$(tr -dc '\000' < .github/push.sh | wc -c)" = 600 ]
 check "hidden encoding: removing NULs does not turn a script into a skipped binary" reports 1 ".github/push.sh:1:11: ${break_names[0]}" .github/push.sh
 
+newrepo pdfenc-src
+raw .gitattributes '*.pdf working-tree-encoding=GB18030\n'
+raw a.pdf '%%PDF-1.4\n\xe2\x80\xae\n'
+cloned pdfenc
+check "hidden encoding: the sample checkout starts as a PDF and does not hold the bidi control as UTF-8" bash -c '[ "$(head -c 5 a.pdf)" = %PDF- ] && ! grep -q $'"'"'\xe2\x80\xae'"'"' a.pdf'
+check "hidden encoding: the text the commit holds is checked even when the checkout looks like a PDF" reports 1 'a.pdf:2:1: U+202E RLO' a.pdf
+
 newrepo late
 printf '*.rs %s\n' "$wide" > .gitattributes
 printf 'a %s\n' "$rlo" | utf16 a.rs; git add a.rs
@@ -378,7 +387,8 @@ newrepo leave
 mkdir -p .github/scripts; cp "$HU" .github/scripts/
 guide=$(grep -F 'git ls-files -z' "$DOC" | sed 's/^ *//')
 check "hidden leave out: the guide holds the command once" [ "$(grep -c . <<<"$guide")" = 1 ]
-leave() { local spec="" p; for p; do spec+=" ':(exclude)$p'"; done; rc bash -c "${guide//\'\:(exclude)path\/to\/file\'/$spec}"; }
+placeholder=$(grep -o "':([a-z,]*)path/to/file'" <<<"$guide")
+leave() { local spec="" p; for p; do spec+=" ${placeholder/path\/to\/file/$p}"; done; rc bash -c "${guide/"$placeholder"/"$spec"}"; }
 printf 'a %s\n' "$rlo" > 'b a.md'; printf 'ok\n' > ./-first.md; printf 'ok\n' > ./--from
 git add -A; git commit -qm base
 git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),vendor/lib"; mkdir -p vendor/lib
@@ -386,6 +396,9 @@ check "hidden leave out: the command leaves out a file and a submodule, with nam
 check "hidden leave out: a file that is not left out still fails it" [ "$(leave vendor/lib)" != 0 ]
 check "hidden leave out: a submodule that is not left out still fails it" [ "$(leave 'b a.md')" != 0 ]
 check "hidden leave out: with no file left, nothing is checked and it passes" [ "$(leave .)" = 0 ]
+mkdir -p 'app/[id]' app/i; for f in 'app/[id]/page.tsx' app/i/page.tsx; do printf 'a %s\n' "$rlo" > "$f"; done; git add app
+check "hidden leave out: a path with brackets does not leave out a neighbour that matches it as a pattern" [ "$(leave 'b a.md' vendor/lib 'app/[id]/page.tsx')" != 0 ]
+check "hidden leave out: and leaves out the file it names" [ "$(leave 'b a.md' vendor/lib 'app/[id]/page.tsx' app/i/page.tsx)" = 0 ]
 git rm -rq --cached .; rm -rf -- ./* ./-first.md ./--from; git add .github
 long_name=$(printf 'n%.0s' {1..200}); mkdir -p many
 for i in {1000..1799}; do : > "many/$i-$long_name"; done

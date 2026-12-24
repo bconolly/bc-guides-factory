@@ -39,7 +39,7 @@ sub escaped { return join "", map { sprintf "\\x%02X", $_ } unpack "C*", shift }
 sub shown {
   my $s = shift;
   $s =~ s{($well_formed_utf8)|([\x00-\x1F\x7F-\x9F])}{my ($char, $byte) = ($1, $2); defined $byte || decode("UTF-8", "$char") =~ $unseen ? escaped($char // $byte) : $char}ge;
-  $s =~ s/:/\\x3A/ if decode("UTF-8", $s) =~ /\A\s*::/;
+  $s =~ s/:(?=:|\z)/\\x3A/g;
   $s =~ s/##\[/#\\x23[/g;
   return $s;
 }
@@ -122,10 +122,10 @@ sub scan {
 for my $f (@files) {
   if (-l $f) { print STDERR "check-hidden-unicode: skipping ", shown($f), " (symbolic link)\n"; next }
   if (! -f $f) { complain(shown($f), " is not a regular file"); next }
-  next if is_media($f);
   my $strict_file = is_strict($f);
   my %reported;
   my $entry = encoded_entry($f);
+  next if !$entry && is_media($f);
   if ($entry) {
     my $copy = index_copy($entry);
     if (defined $copy) { scan($f, $copy, $strict_file, \%reported) }
