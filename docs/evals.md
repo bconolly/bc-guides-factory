@@ -184,6 +184,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 23/12/2026 | bc-guides-factory | S30 | Acceptance criteria | pass | SCORE: 12 of 12 met, after S30-fix1 tested a made-up brain. Caveats: AC-80 rests on the owner's own count; for AC-81 the unreachable brain was a missing local folder. The owner signed off the slice on 23/12/2026. | not exercised | not yet |
 | 23/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 2 of 3 met (AC-107 and AC-108). AC-106 partly met: an unedited 0.2.0 project has no hash record, so its old `run.sh` is kept. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 7 of 8 met. AC-112 partly met: with a damaged record, a version that does not ship a kept file drops its mark, and a later version that ships it again can replace it. | not exercised | not yet |
+| 24/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 7 of 8 met. AC-112 partly met: when the `.armature` folder cannot be searched, its record counts as missing, so a kept file that matches a shipped version can be removed. | not exercised | not yet |
 
 ## Reviewer misses
 
