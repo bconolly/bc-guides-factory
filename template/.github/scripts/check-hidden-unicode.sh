@@ -25,7 +25,8 @@ sub label { my $c = shift; return $name{$c} // ($c >= 0xE0000 && $c <= 0xE007F ?
 my $line_breaks = qr/\r(?!\n)|[\x{0085}\x{2028}\x{2029}]/;
 my $well_formed_utf8 = qr/[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]|\xF0[\x90-\xBF][\x80-\xBF]{2}|[\xF1-\xF3][\x80-\xBF]{3}|\xF4[\x80-\x8F][\x80-\xBF]{2}/;
 sub replace_stray_bytes { my $s = shift; $s =~ s{($well_formed_utf8)|[\x80-\xFF]}{$1 // "\xEF\xBF\xBD"}ge; return $s }
-sub is_pdf { my ($f, $content) = @_; return 0 unless $f =~ /\.pdf\z/i; open my $h, "<:raw", $content or return 0; read $h, my $head, 5; return ($head // "") eq "%PDF-" }
+sub head_of { my ($path, $bytes) = @_; open my $h, "<:raw", $path or return ""; my $head = ""; read $h, $head, $bytes; return $head }
+sub is_pdf { my ($f, $content) = @_; return $f =~ /\.pdf\z/i && head_of($content, 5) eq "%PDF-" }
 sub in_ci_or_agent_dir { my $f = shift; return $f =~ m{(^|/)\.(claude|github)/} }
 sub is_strict { my $f = shift; return $f =~ m{(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|\.mcp\.json|\.cursorrules)$}i || in_ci_or_agent_dir($f) || $f =~ m{(^|/)\.cursor/} || $f =~ m{(^|/)docs/plan/} || $f =~ m{\.(md|mdc|txt)$}i }
 my ($found, $bad) = (0, 0);
@@ -42,8 +43,7 @@ sub load_encoded {
     while (my ($path, $attr, $value) = splice @fields, 0, 3) {
       next if ($value // "") =~ /\A(unspecified|unset)\z/;
       my @s = lstat "$top/$path" or next;
-      my $entry = $encoded{"$s[0]:$s[1]"} //= { top => $top, path => $path, wide => 1 };
-      $entry->{wide} &&= ($value // "") =~ /\A(utf|ucs)-?(16|32|2|4)/i;
+      $encoded{"$s[0]:$s[1]"} = [$top, $path];
     }
   }
 }
@@ -56,12 +56,24 @@ sub encoded_entry {
   my @s = stat $f;
   return $encoded{"$s[0]:$s[1]"};
 }
+sub temp_copy {
+  my $text = shift;
+  my ($h, $copy) = tempfile(UNLINK => 1);
+  binmode $h; print {$h} $text; close $h or return;
+  return $copy;
+}
 sub index_copy {
   my $entry = shift;
-  my $blob = git_output(q{git -C "$1" cat-file blob ":0:./$2"}, @$entry{qw(top path)}) // return;
-  my ($h, $copy) = tempfile(UNLINK => 1);
-  binmode $h; print {$h} $blob; close $h or return;
-  return $copy;
+  return temp_copy(git_output(q{git -C "$1" cat-file blob ":0:./$2"}, @$entry) // return);
+}
+sub narrow_copy {
+  my $f = shift;
+  open my $h, "<:raw", $f or return;
+  local $/;
+  my $text = <$h> // "";
+  $text =~ tr/\0//d;
+  $text =~ s/\A(\xFF\xFE|\xFE\xFF)//;
+  return temp_copy($text);
 }
 sub name_submodules {
   my $out = git_output(q{git ls-files -s -z}) // return complain("cannot read the git index");
@@ -73,10 +85,10 @@ sub name_submodules {
 }
 name_submodules() if $all_tracked;
 sub scan {
-  my ($f, $source, $strict_file, $breaks_apply, $reported) = @_;
+  my ($f, $source, $strict_file, $reported) = @_;
   my $binary = -s $source && -B $source;
-  return if !$strict_file && $binary;
-  my $check_breaks = $breaks_apply && in_ci_or_agent_dir($f) && (!$binary || $f =~ /\.ya?ml$/i) && !is_pdf($f, $source);
+  return if !$strict_file && $binary && index(head_of($source, 8000), "\0") >= 0;
+  my $check_breaks = in_ci_or_agent_dir($f) && (!$binary || $f =~ /\.ya?ml$/i) && !is_pdf($f, $source);
   my $hidden = $check_breaks ? qr/$always|$strict|$line_breaks/ : qr/$always|$strict/;
   open my $h, "<:raw", $source or return complain("cannot read ", shown($f));
   my $n = 0;
@@ -102,10 +114,12 @@ for my $f (@files) {
   my $entry = encoded_entry($f);
   if ($entry) {
     my $copy = index_copy($entry);
-    if (defined $copy) { scan($f, $copy, $strict_file, 1, \%reported) }
+    if (defined $copy) { scan($f, $copy, $strict_file, \%reported) }
     else { complain("cannot read ", shown($f), " from the git index") }
   }
-  scan($f, $f, $strict_file, !($entry && $entry->{wide}), \%reported);
+  my $checkout = $entry ? narrow_copy($f) : $f;
+  if (defined $checkout) { scan($f, $checkout, $strict_file, \%reported) }
+  else { complain("cannot read ", shown($f)) }
 }
 if ($found) { print STDERR "check-hidden-unicode: $found hidden, bidi or line break character(s) found. Remove them, or see docs/security-checks.md if one is intended.\n"; exit 1 }
 exit($bad ? 2 : 0);

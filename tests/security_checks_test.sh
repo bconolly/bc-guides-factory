@@ -143,6 +143,14 @@ printf '%s\ncaf\xe9 na\xefve \xad \x85 \xa8 \x93q\x94 \xa9\r\n' "$long" > latin.
 check "hidden stray: Latin-1 and Windows-1252 text gives no report" passes latin.md latin.py
 printf 'ab \xff%s\n' "$rlo" > short.md
 check "hidden stray: a short instruction file that counts as binary" reports 1 'short.md:1:5: U+202E RLO' short.md
+cp short.md s.rs
+check "hidden stray: a short code file with a stray byte and no NUL is scanned" reports 1 's.rs:1:5: U+202E RLO' s.rs
+printf '\0%s\n' "$rlo" > nul.rs
+check "hidden stray: a NUL byte alone does not make a text file binary" reports 1 'nul.rs:1:2: U+202E RLO' nul.rs
+printf '\0\xff%s\n' "$rlo" > both.rs
+check "hidden stray: a code file that is binary with a NUL byte is skipped" passes both.rs
+printf '%8000s\0\n%s\n' '' "$rlo" > late.rs
+check "hidden stray: a NUL byte after the first 8000 does not make code binary" reports 1 'late.rs:2:1: U+202E RLO' late.rs
 printf '\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82 \xd0\xbc\xd0\xb8\xd1\x80 \xff%s\n' "$rlo" > CLAUDE.md
 check "hidden stray: a one line instruction file in another script" reports 1 'CLAUDE.md:1:13: U+202E RLO' CLAUDE.md
 
@@ -162,7 +170,7 @@ for c in {1..200}; do
   short=$((c % 2)); line=$((2 - short)); col=1
   for t in "${head[@]}"; do case $t in *$'\n') line=$((line + 1)); col=1 ;; ?' ') col=$((col + 2)) ;; *) col=$((col + 1)) ;; esac; done
   pick "${exts[@]}"; e=$PICK
-  prefix=$long$'\n'; [ "$short" = 0 ] || { prefix=; e=md; }
+  prefix=$long$'\n'; [ "$short" = 0 ] || { prefix=; }
   printf '%s' "$prefix" "${head[@]}" "${tail[@]}" > "p/$c-ok.$e"; clean+=("p/$c-ok.$e")
   printf '%s' "$prefix" "${head[@]}" "${bidis[b]}" "${tail[@]}" > "p/$c-bad.$e"; dirty+=("p/$c-bad.$e")
   want+=("p/$c-bad.$e:$line:$col: ${bidi_names[b]}")
@@ -249,6 +257,29 @@ for layout in root sub macro; do
   raw "$f" 'a \xe2\x80\xae\n'
   cloned "$layout"
   check "hidden encoding: attributes that are encoded on disk are read from the index ($layout)" reports 1 "$f:1:3: U+202E RLO"
+done
+
+spelled() { printf "$1" | iconv -f UTF-16LE -t UTF-8; }
+newrepo spell-src
+raw .gitattributes '*.sh working-tree-encoding=UTF-16LE\n*.yml working-tree-encoding=UTF-16LE\n'
+cr=$(spelled '#_harmless_note_1\recho_evil_run\n#_file_end_xx\n')
+ls_=$(spelled '#_note\xe2\x80\xa8echo_evil\n#_end_xx\n')
+nul=$(spelled '#\0_harmless_note_1\recho_evil_run_\n')
+for e in sh yml; do raw ".github/cr.$e" "$cr"; raw ".github/ls.$e" "$ls_"; raw ".github/nul.$e" "$nul"; done
+cloned spell
+for e in sh yml; do
+  check "hidden encoding: a lone CR spelled by committed text is reported (.$e)" reports 1 ".github/cr.$e:1:18: ${break_names[0]}" ".github/cr.$e"
+  check "hidden encoding: so is U+2028 (.$e)" reports 1 ".github/ls.$e:1:7: ${break_names[2]}" ".github/ls.$e"
+  check "hidden encoding: a NUL byte beside it does not hide it (.$e)" reports 1 ".github/nul.$e:1:18: ${break_names[0]}" ".github/nul.$e"
+done
+
+newrepo twice-src
+raw .gitattributes '*.yml working-tree-encoding=UTF-16 eol=crlf\n*.sh working-tree-encoding=UTF-32LE\n'
+raw .github/a.yml 'a\rb\n'
+raw .github/a.sh 'a\rb\n'
+cloned twice
+for e in sh yml; do
+  check "hidden encoding: a lone CR in the text of a wide file is reported once (.$e)" reports 1 ".github/a.$e:1:2: ${break_names[0]}" ".github/a.$e"
 done
 
 newrepo late
