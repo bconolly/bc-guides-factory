@@ -304,7 +304,7 @@ Added 24/12/2026. No sign-in, role, secret, permission or dependency added.
 
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
-| Pull request to an item's plan and marker | Elevation of privilege: approval changed with no owner review | Same code owner and protected-path rule as the root pair | S50-T1 (AC-175) | open (planned) |
+| Pull request to an item's plan and marker | Elevation of privilege: approval changed with no owner review | Same code owner and protected-path rule as the root pair | S50-T1 (AC-175) | mitigated (S50-T1) |
 | Progress records to the harness guard | Tampering: a second record gives a commit another task | A task id in two records, or a linked record, fails the guard | S50-T2 (AC-176) | open (planned) |
 | Item harness rows to the guard | Repudiation: a harness change with no row, or a moved Baseline | Same row rules for every file; one pinned Baseline | S50-T3 (AC-177) | open (planned) |
 | Feature design to the security review | Repudiation: a feature passes with no security file of its own | `inquisitor` stops when the named file is missing | S50-T6 (AC-181) | open (planned) |
