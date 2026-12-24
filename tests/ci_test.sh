@@ -988,30 +988,29 @@ position_case() {
   [ $got = $want ] || printf 'want=%s %s line %s: %q\n' $want "$at" $((i+1)) "$line$form"
 }
 position_group() {
-  local group=$1 form i at n=0 tried=0; shift
+  local group=$1 form i at n=0 ran=''; shift
   for form; do
     for i in "${!lines[@]}"; do
       for at in "${ATS[@]}"; do
         (( n++ % 4 == group )) || continue
-        position_case "$form" "$i" "$at" "$Y/at.$group.yml"; tried=$((tried+1))
+        position_case "$form" "$i" "$at" "$Y/at.$group.yml"; ran+="$((n-1))"$'\n'
       done
     done
   done
-  echo $tried > "$Y/tried.$group"
+  printf %s "$ran" > "$Y/ran.$group"
 }
 positions_ok() {
-  local lines g p=() n tried=0 bad=0
+  local lines g p=() n bad=0
   mapfile -t lines < "$1"; shift
   for g in 0 1 2 3; do
-    rm -f "$Y/sweep.at$g" "$Y/sweep.at$g.rc" "$Y/tried.$g"
+    rm -f "$Y/sweep.at$g" "$Y/sweep.at$g.rc" "$Y/ran.$g"
     sweep_bg "at$g" position_group "$g" "$@"; p[g]=$!
   done
   for g in 0 1 2 3; do
     sweep_ok "at$g" "${p[g]}" || { bad=1; cat "$Y/sweep.at$g"; echo "group $g did not end clean"; }
-    n=$(cat "$Y/tried.$g" 2>/dev/null); tried=$((tried+${n:-0}))
   done
   n=$(($# * ${#lines[@]} * ${#ATS[@]}))
-  [ "$n" -gt 0 ] && [ "$tried" = "$n" ] || { bad=1; echo "tried $tried of $n cases"; }
+  [ "$n" -gt 0 ] && cmp -s <(cat "$Y"/ran.[0-3] 2>/dev/null | sort -n) <(seq 0 $((n-1))) || { bad=1; echo "the $n cases did not each run once"; }
   [ $bad = 0 ]
 }
 every_position() {
@@ -1026,9 +1025,11 @@ faulty() { ( positions_ok "$Y/small.yml" "${PF[@]}" >/dev/null; eval "real_$(dec
 check "positions_ok: true for a small table with every case as expected" positions_ok "$Y/small.yml" "${PF[@]}"
 why=$(positions_ok "$Y/small.yml" "${PF[@]}" ' plain'); rc=$?
 check "positions_ok: a wrong case fails and names its form and line" eval '[[ $rc = 1 && $why == *"want=1 end line 1: "*plain* ]]'
+check "positions_ok: true through the wrapper when a group is unchanged" faulty 'real_position_group "$@"'
 check "positions_ok: false when a group is killed" eval '! faulty "[ \$1 != 2 ] || kill -9 \$BASHPID; real_position_group \"\$@\""'
 check "positions_ok: false when a group writes no result" eval '! faulty "[ \$1 = 2 ] || real_position_group \"\$@\""'
 check "positions_ok: false when a group leaves cases out" eval '! faulty "[ \$1 != 1 ] || set -- \"\${@:1:\$#-1}\"; real_position_group \"\$@\""'
+check "positions_ok: false when a group runs the cases of another group" eval '! faulty "[ \$1 != 1 ] || eval \"\$(declare -f real_position_group | sed \"s/== group/== 0/\")\"; real_position_group \"\$@\""'
 check "positions_ok: false for a table with no case" eval '! positions_ok /dev/null "${PF[@]}" >/dev/null'
 RP="permissions:\n  contents: read"
 for v in "permissions: \043 a \"b\"\n  contents: read \043 c \"d\"" "permissions: \043 'b'\n  contents: read  \043 'd'" "permissions: \043 it's\n  contents: read \043 \"" \
