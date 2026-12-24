@@ -10,9 +10,26 @@ no_line() {
 }
 no_yaml_breaks() { no_line "$1" '\r|\xc2\x85|\xe2\x80[\xa8\xa9]' 'a line break other than LF; accepted: LF line endings' <"$1"; }
 outside_block_text() {
-  LC_ALL=C awk 'col { match($0, /^ */); if (RLENGTH >= col || /^[ \t]*$/) { print ""; next } col = 0 }
+  LC_ALL=C awk -v keep="${2:-}" 'function uncommented(s,   i, c, q, shut, start, after, t) {
+      start = 1
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1); after = substr(s, i + 1, 1)
+        if (q != "") {
+          if (q == "\"" && c == "\\") i++
+          else if (c == q && q == "\047" && after == q) i++
+          else if (c == q) { q = ""; shut = i }
+        }
+        else if (c == " " || c == "\t") continue
+        else if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t]/)) { t = substr(s, 1, i - 1); sub(/[ \t]+$/, "", t); return t }
+        else if (start && (c == "\"" || c == "\047")) { q = c; start = 0 }
+        else if (start && (c == "&" || c == "!")) while (i < length(s) && substr(s, i + 1, 1) !~ /[ \t]/) i++
+        else if (!(start && c == "-" && after ~ /^[ \t]?$/)) start = c ~ /[[{,]/ || (c == ":" && (after ~ /^[ \t]?$/ || i == shut + 1))
+      }
+      return s
+    }
+    col { match($0, /^ */); if (RLENGTH >= col || /^[ \t]*$/) { print (keep == "" ? "" : $0); next } col = 0 }
     /^[ \t]*#/ { print ""; next }
-    { print }
+    { print uncommented($0) }
     /^ *(- +)?[A-Za-z0-9_.-]+: [|>][-+0-9]*$/ { match($0, /^ *(- +)?/); col = RLENGTH + 1 }' "$1" || refused "$1" 'the file cannot be read; accepted: a readable file'
 }
 awk_rules() {
@@ -27,14 +44,15 @@ awk_rules() {
   refused "$1" "${at#*:}" "${at%%:*}"
 }
 plain_yaml() {
-  local node='(?:^[ \t]*(?:-[ \t]+)*|:[ \t]+)(?:&\S*[ \t]+)*' quoted='(?:"[^"\\]*"|'\''[^'\'']*'\'')' outside
+  local node='(?:^[ \t]*(?:-[ \t]+)*|:[ \t]+)(?:&\S*[ \t]+)*' quoted='(?:"[^"\\]*"|'\''[^'\'']*'\'')' outside text
   local item="(?:[ \t]*$quoted[ \t]*|[^][{}\"'!#,]*)"
-  local closed="(?:$quoted|\\[(?:$item(?:,|(?=\\])))*\\]|\\{[^][{}\"'!#]*\\})[ \t]*(?:#.*)?\$"
+  local closed="(?:$quoted|\\[(?:$item(?:,|(?=\\])))*\\]|\\{[^][{}\"'!#]*\\})[ \t]*\$"
   no_yaml_breaks "$1" &&
     no_line "$1" '\x00|\xef\xbb\xbf' 'a NUL byte or a byte order mark; accepted: plain UTF-8 text' <"$1" &&
-    no_line "$1" '(^|[\[{,])[ \t]*(-[ \t]+)*\?' 'a ? key; accepted: key: value on one line' <"$1" &&
-    no_line "$1" '\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})' 'an escape; accepted: the character itself' <"$1" &&
-    no_line "$1" '"[^"]*\\[^"]*"[ \t]*:' 'an escaped key; accepted: a bare key' <"$1" &&
+    text=$(outside_block_text "$1" keep) &&
+    no_line "$1" '(^|[\[{,])[ \t]*(-[ \t]+)*\?' 'a ? key; accepted: key: value on one line' <<<"$text" &&
+    no_line "$1" '\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})' 'an escape; accepted: the character itself' <<<"$text" &&
+    no_line "$1" '"[^"]*\\[^"]*"[ \t]*:' 'an escaped key; accepted: a bare key' <<<"$text" &&
     no_line "$1" '^(---|\.\.\.|%)' 'a document marker or directive; accepted: one document without them' <"$1" || return 1
   outside=$(outside_block_text "$1") || return 1
   no_line "$1" "$node!" 'a tag; accepted: the value without one' <<<"$outside" &&
@@ -47,14 +65,14 @@ images_pinned() {
   local outside
   outside=$(outside_block_text "$1") || return 1
   awk_rules "$1" '
-    function pinned(   v) { v = $0; sub(/[ \t]+#.*$/, "", v); sub(/^.*@sha256:/, "", v); return length(v) == 64 }
+    function pinned(   v) { v = $0; sub(/^.*@sha256:/, "", v); return length(v) == 64 }
     BEGIN {
       at = "(^[ \t]*(-[ \t]+)*|[[{,][ \t]*)(&[^ \t]*[ \t]+)*"
       key = at "[\"\047]?(image|container|services)[\"\047]?[ \t]*:"; block = "^[ \t]*(-[ \t]+)*(&[^ \t]*[ \t]+)*"; flow = "[[{]([^][{}]*,)?[ \t]*(&[^ \t]*[ \t]+)*"; end = ":([ \t]|$)"
       alias = block "[*][^ \t]+[ \t]*" end "|" flow "[*][^ \t]+[ \t]*:"
       merged = block "(<<[ \t]*|([^:]|:[^ \t])*[$][{][{].*)" end "|" flow "<<[ \t]*:"
-      ref = " [A-Za-z0-9][A-Za-z0-9._:\\/-]*@sha256:[0-9a-f]+([ \t]+#.*)?$"
-      rest = "([ \t]+(#.*)?)?$"
+      ref = " [A-Za-z0-9][A-Za-z0-9._:\\/-]*@sha256:[0-9a-f]+$"
+      rest = "[ \t]*$"
     }
     /^[ \t]*$/ { next }
     {
@@ -72,7 +90,7 @@ images_pinned() {
       }
     }
     $0 ~ alias { no("an alias as a key", "the key written out") }
-    $0 ~ merged { no("a merge or expression key", "the keys written out") }
+    $0 ~ merged && !/^[ \t]*(-[ \t]+)+(&[^ \t]*[ \t]+)*("[^"\\]*"|\047[^\047]*\047)[ \t]*$/ { no("a merge or expression key", "the keys written out") }
     tolower($0) ~ key {
       if ($0 ~ ("^[ \t]*services:" rest)) { svc[++n] = index($0, "s"); child[n] = 0 }
       else if ($0 ~ /^[ \t]*services:/) no("a services: value on its line", "services: alone, each service a block below")

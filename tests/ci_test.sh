@@ -64,6 +64,11 @@ for v in 'a commit only in a comment=  - uses: a/b@v4 \043 @@H@' 'a ? key=  ? us
 done
 printf '  - uses: a/b@%s\n\n        \043 a note\n    with:\n      x: y\n  - uses: a/b/c.yml@%s \043 v4\n' "$H" "$H" > "$Y/pin.note"
 check "actions_pinned: true with sibling keys, blank lines and a path after the repository" actions_pinned "$Y/pin.note" comment
+pick_comment() {
+  local i n=$((RANDOM % 5 + 1)) out=' #'
+  for ((i = 0; i < n; i++)); do pick ' "' " '" ': ' ' [' ' {' ' !t' ', ' '? ' ']' ' image: node' ' ${{ x }}:' ' - ' ' x'; out+=$PICK; done
+  PICK=$out
+}
 prop_pinned() {
   local c i n at kind mode want got bad yes=0 no=0 f line rows col ind
   local spoil=("@I@uses: a/b@v4" "@I@uses: a/b@${H:1}" "@I@uses: a/b@a$H" "@I@uses: a/b@v4 \\043 $H" "@I@uses: a/b@$H  " "@I@uses: a/b@$H x" "@I@uses: ./local" "@I@uses: ./x@$H" "@I@uses: ../x@$H" "@I@uses: a/../b@$H" "@I@uses: a/.@$H" "@I@x: [a," "@I@x: \"y" "@I@x: !y z"
@@ -74,10 +79,10 @@ prop_pinned() {
     pick '' comment; mode=$PICK
     pick '  - ' '      - ' '        '; ind=$PICK
     for ((i = 0; i < n; i++)); do
-      line="${ind}uses: a/b@$H"; pick '' '' ' \043 v4' '  \043 uses: x@main'
+      line="${ind}uses: a/b@$H"; pick '' '' note '  \043 uses: x@main'; [ "$PICK" != note ] || pick_comment
       [ -z "$PICK" ] || [ -n "$mode" ] || want=0
       rows+=("$line$PICK")
-      pick '' '    run: x' '\043 note' ''; rows+=("$PICK")
+      pick '' '    run: x' '\043 note' ''; line=$PICK; pick_comment; rows+=("$line$PICK")
     done
     bad=$((RANDOM % 6)); at=$((RANDOM % ${#rows[@]})); line=${rows[at]}
     case $bad in
@@ -910,6 +915,32 @@ for f in plain_yaml actions_pinned read_only; do
 done
 odd="$Y/"$'bad\e.yml'; printf 'permissions:\n  issues: read\n' > "$odd"; why=$(read_only "$odd" 2>&1)
 check "read_only: prints the file name escaped" eval '[[ $why == *bad* && $why != *$'"'"'\e'"'"'* ]]'
+in_plain() { { cat "$Y/plain.yml"; printf '%b\n' "${1//@D@/$D}"; } | sed "s/@H@/$H/g" > "$Y/$2.yml"; }
+for v in '    runs-on: ubuntu-latest \043 note: "fast" runner' '      - uses: a/b@@H@ \043 tag: "v4" pinned' 'branches: ["main"] \043 was: "master" before' \
+  '    container: n/x@sha256:@D@ \043 tag: "v" x' "    runs-on: x \043 note: 'fast'" "      - uses: a/b@@H@ \043 tag: 'v4'" "branches: ['main'] \043 was: 'master'" \
+  "    container: n/x@sha256:@D@ \043 tag: 'v'" 'x: y \043 a: "' "x: y \043 a: '" 'x: y \043 a: [' 'x: y \043 a: {' 'x: y \043 a: !t' 'x: y \043 see "a\\\\b": c' 'x: y \043 why: "a", ? b' \
+  'x: y \043 "\\\\x41"' '    services: \043 a: "b"' '    container: \043 a: [\n      image: n@sha256:@D@' '      - ${{ x }} \043 note: y' '      - ${{ x }}:80 \043 note: y' \
+  '      - "Build ${{ x }}: done"' "      - 'Build \${{ x }}: done'" '      - &a "${{ x }}: y" \043 a: "b"'; do
+  in_plain "$v" ok
+  check "comments: accepts $v" eval 'actions_pinned "$Y/ok.yml" comment && read_only "$Y/ok.yml"'
+done
+for v in 'a quote left open before a comment mark=x: "a \043\n    image: node' 'a comment mark in a quoted list item=    x: ["a \043 b", image: node]' \
+  'a comment mark with no blank=    x: y\043: !t z' 'a digest with no blank before the mark=    container: n@sha256:@D@\043 x' 'a comment mark in an expression=    x: {a: ${{ '"'"'b \043'"'"' }}, image: node}' \
+  'a value that goes on after a comment=    image: n@sha256:@D@ \043 a: "b"\n      more' 'an image below a commented block header=    - run: | \043 a: "b"\n          image: node' \
+  'an image after an apostrophe=    x: it'"'"'s \043 "\n    image: node' 'an action after a comment=    x: y \043 a: "\n      - uses: a/b@v4' 'text after a quoted item=      - "a" ${{ x }}: y' \
+  'a quoted key with an expression=      - "${{ x }}": y'; do
+  in_plain "${v#*=}" bad
+  check "comments: still refuses ${v%%=*}" eval '! actions_pinned "$Y/bad.yml" comment 2>/dev/null'
+done
+in_plain '    x: y \043 a: "b"\n    permissions: {}' bad
+check "comments: still refuses a second permissions key below one" eval '! read_only "$Y/bad.yml" 2>/dev/null'
+kept() { local got in=${1//@/$'\043'} want=${2-$1}; printf '%s\n' "$in" > "$Y/kept.yml"; got=$(outside_block_text "$Y/kept.yml") && [ "$got" = "${want//@/$'\043'}" ] || { printf 'got: %q\n' "$got"; return 1; }; }
+for v in 'a: "x @ y"' "a: 'x @ y'" "a: 'it''s @ y'" 'a: "x\" @ y"' '- "x @ y"' 'a: ["x @ y", '"'"'z @'"'"']' 'a: [b, "x @ y"]' 'a: {b: "x @ y"}' 'a: {"b":"x @ y"}' 'a: &k "x @ y"' 'a: "x @ y' 'a: x@y' '"a @ b": c' 'a: ${{ '"'"'b @ c'"'"' }}'; do
+  check "comments: kept whole, $v" kept "$v"
+done
+for v in 'a: b  @ c: "d"|a: b' 'a: it'"'"'s @ "|a: it'"'"'s' 'a: "x @ y" @ z|a: "x @ y"' '- [a] @ b|- [a]' 'a: b" @ c|a: b"'; do
+  check "comments: removed from ${v%|*}" kept "${v%|*}" "${v##*|}"
+done
 image_case() { printf 'jobs:\n  a:\n    steps:\n      - uses: a/b@%s\n%b\n' "$H" "${1//@D@/$D}" > "$Y/image.yml"; }
 for v in 'short container=    container: ghcr.io:443/o/i:1.2@sha256:@D@' 'long container=    container:\n      \043 note\n      image: node@sha256:@D@ \043 v1\n      env:\n        A: b' \
   'a service=    services:\n      db:\n        image: postgres@sha256:@D@\n        ports: [5432]\n    x: y' 'an empty container=    container:\n    x: y' 'image in run text=    x:\n      - run: |\n          image: nginx\n          container: x' 'blanks after a bare container:=    container:  \n      image: node@sha256:@D@' 'blanks after bare services:=    services: \n      db:  \n        image: node@sha256:@D@' \
@@ -958,6 +989,9 @@ prop_images() {
           rows+=("$PICK") ;;
       esac
       pick '' "      - uses: a/b@$H" '# image: x'; rows+=("    steps:" "      - uses: a/b@$H" "$PICK")
+    done
+    for i in "${!rows[@]}"; do
+      [[ ${rows[i]} == *'|' || ${rows[i]} == *uses:* ]] || { pick_comment; rows[i]+=$PICK; }
     done
     printf '%s\n' "${rows[@]}" > "$Y/image.gen"
     got=0; actions_pinned "$Y/image.gen" 2>/dev/null && got=1
