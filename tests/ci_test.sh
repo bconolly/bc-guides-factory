@@ -223,13 +223,13 @@ check "ci.yml Stryker is never downloaded by npx" bash -c "grep -qF 'npx --no --
 PIN=11d5960a326750d5838078e36cf38b85af677262; export PIN
 P="$ROOT/.github/workflows/installer-windows-pr.yml"
 check "installer-windows-pr.yml triggers on pull_request for install.ps1 and its tests, never pull_request_target" bash -c "[ -f '$P' ] && grep -qE '^  pull_request:' '$P' && absent 'pull_request_target' '$P' && grep -qE '^\\s+paths: \\[install\\.ps1, tests/install\\.tests\\.ps1\\]' '$P'"
-check "installer-windows-pr.yml pins checkout, drops credentials and is read-only" bash -c "grep -qF 'actions/checkout@$PIN' '$P' && grep -qF 'persist-credentials: false' '$P' && $(declare -f read_only) && read_only '$P'"
+check "installer-windows-pr.yml pins checkout, drops credentials and is read-only" bash -c "grep -qF 'actions/checkout@$PIN' '$P' && grep -qF 'persist-credentials: false' '$P' && read_only '$P'"
 check "installer-windows-pr.yml runs the tests under pwsh and powershell" bash -c "grep -qF 'pwsh -File tests/install.tests.ps1' '$P' && grep -qF 'powershell -File tests/install.tests.ps1' '$P'"
 
 T="$ROOT/.github/workflows/test.yml"
 checkouts_pinned() { [ "$(grep -c 'actions/checkout@' "$1")" -ge 1 ] && [ "$(grep -c 'actions/checkout@' "$1")" -eq "$(grep -c "actions/checkout@$PIN" "$1")" ] && [ "$(grep -c 'actions/checkout@' "$1")" -eq "$(grep -c 'persist-credentials: false' "$1")" ]; }
 check "test.yml triggers on pull_request, never pull_request_target" bash -c "grep -qE '^  pull_request:' '$T' && absent 'pull_request_target' '$T'"
-check "test.yml pins every checkout, drops credentials on each and is read-only" bash -c "$(declare -f read_only checkouts_pinned) && checkouts_pinned '$T' && read_only '$T'"
+check "test.yml pins every checkout, drops credentials on each and is read-only" bash -c "$(declare -f checkouts_pinned) && checkouts_pinned '$T' && read_only '$T'"
 srt_labels() { awk '/^  [a-z0-9-]+:/ { if (sub(/^  /, "")) job = $1 } /^    runs-on:/ { label[job] = $2 } /setup-ci\.sh sandbox/ { srt[job] = 1 } END { for (j in srt) print label[j] }' "$1" | sort -u; }
 check "every test.yml job that runs srt uses the same pinned runner label" bash -c "$(declare -f srt_labels) && l=\$(srt_labels '$T') && [ \$(printf '%s\n' \"\$l\" | grep -c .) -eq 1 ] && [ \"\$l\" != ubuntu-latest ]"
 
@@ -491,7 +491,7 @@ check "pwsh job: every seeded decoy or spelling at every line of the job is refu
 check "pwsh job: pull_request has no filters, and the job has no if: or continue-on-error, on the job or any step" bash -c "$PW_FNS; job_has '$T' $PW '^  $PW:' && pwsh_ok '$T'"
 check "pwsh job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' $PW)\" ] && [ \"\$(job_label '$T' $PW)\" = \"\$(srt_labels '$T')\" ]"
 check "pwsh job: pins checkout and drops credentials" bash -c "$(declare -f job_block job_has) && job_has '$T' $PW 'actions/checkout@$PIN' && job_has '$T' $PW 'persist-credentials: false'"
-check "pwsh job: sets no permissions of its own, so the read-only token applies" bash -c "$(declare -f job_block job_has read_only) && read_only '$T' && job_has '$T' $PW '^    runs-on:' && job_lacks '$T' $PW 'permissions:'"
+check "pwsh job: sets no permissions of its own, so the read-only token applies" bash -c "$(declare -f job_block job_has) && read_only '$T' && job_has '$T' $PW '^    runs-on:' && job_lacks '$T' $PW 'permissions:'"
 check "pwsh job: only the pinned checkout and the suite step, nothing downloaded or installed" bash -c "$(declare -f yk job_block pwsh_listed pwsh_allowed); pwsh_allowed '$T'"
 for j in pwsh windows; do
   check "$j job (test.yml): sets the PowerShell telemetry opt-out and a timeout" bash -c "$(declare -f job_block job_has) && job_has '$T' $j 'POWERSHELL_TELEMETRY_OPTOUT: \"?1\"?\$' && job_has '$T' $j '^    timeout-minutes: [0-9]+\$'"
@@ -832,7 +832,7 @@ sed "s/^name: .*/name: x/" "$T" > "$Y/why.yml"; why=$(test_yml_ok "$Y/why.yml" 2
 check "test.yml: the hint says what the line number leaves out" grep -qx 'comment and blank lines outside run blocks are not counted in that line number' <<<"$why"
 
 printf 'permissions:\n  contents: read\njobs:\n  a:\n    runs-on: x\n' > "$Y/ro.yml"
-RO_FNS="$(declare -f read_only)"
+RO_FNS=:
 check "read_only: accepts a top-level read-only block" read_only "$Y/ro.yml"
 for e in 'a double-quoted permissions key=$a\    "permissions": {contents: "write", checks: "write"}' \
   "a single-quoted permissions key=\$a\\    'permissions': {contents: read}" 'an escaped permissions key=$a\    "per\\u006dissions": {contents: read}' \
@@ -856,17 +856,44 @@ for e in 'a value left open after the run block ends=$a\    x: [a,' 'a value lef
   check "plain_yaml: refuses ${e%%=*}" edit_refused : plain_yaml "$Y/run.yml" "${e#*=}"
 done
 for e in 'a quote before the permissions block=1i\name: "x' 'a permissions block inside a quoted value=1i\name: "x\ny: z' \
-  'a document start=1i---' 'a document end=$a...'; do
+  'an open quote before a comment mark=1i\name: "x \x23 y' 'a document start=1i---' 'a document end=$a...'; do
   check "read_only: refuses ${e%%=*}" edit_refused "$RO_FNS" read_only "$Y/ro.yml" "${e#*=}"
 done
-says() { local why; printf '%b' "$4" > "$Y/says.yml"; why=$("$1" "$Y/says.yml" 2>&1) && return 1; [[ $why == *"says.yml:$2$3"*"; accepted: "* && $why != *$'\e'* ]] || { printf 'got: %q\n' "$why"; return 1; }; }
+for e in 'name: ci \043 don'"'"'t' 'branches: ["main"] \043 it'"'"'s'; do
+  { printf '%b\n' "$e"; cat "$Y/ro.yml"; } > "$Y/trail.yml"
+  check "read_only: accepts an odd quote in a trailing comment after ${e%%:*}" read_only "$Y/trail.yml"
+done
+says() { local why; printf '%b' "$4" > "$Y/says.yml"; why=$("$1" "$Y/says.yml" 2>&1) && return 1; [[ $why == *"says.yml:$2$3"*"; accepted: "*"$5"* && $why != *$'\e'* ]] || { printf 'got: %q\n' "$why"; return 1; }; }
+D=$(printf 'b%.0s' {1..64})
 OKP="permissions:\n  contents: read\n"
-for v in "plain_yaml|2: |a line break|a\nb\r\n" "plain_yaml|1: |a NUL byte|\000\n" "plain_yaml|2: |a ? key|a: b\n? c\n" "plain_yaml|1: |an escape|a: \\\\x41\n" "plain_yaml|1: |an escaped key|\"a\\\\\\\\tb\": c\n" \
-  "plain_yaml|1: |a document marker|--- \n" "plain_yaml|2: |a tag|a: b\nc: !d \033\n" "plain_yaml|1: |a quoted value|a: [\033\n" "actions_pinned|1: |a line holding uses|uses: a/b@v4 \033\n" \
-  "actions_pinned| |no uses:|a: b\n" "actions_pinned|2: |a uses: value|  - uses: a/b@$H\n      more\n" "read_only|1: |a quote|a: b'c\n$OKP" "read_only|3: |a second mention|${OKP}x: permissions\n" \
-  "read_only|3: |the permissions block holds|${OKP}  issues: read\n" "read_only|2: |the permissions block is not|permissions:\n  issues: read\n" "read_only|3: |write access|${OKP}x: write\n" "read_only| |no top-level permissions|a: b\n" "plain_yaml|4: |a quoted value|- run: |\n    echo\n    [\nb: [\n"; do
-  IFS='|' read -r rule at words text <<<"$v"
-  check "$rule says where and why: $words" says "$rule" "$at" "$words" "$text"
+for v in "plain_yaml|2: |a line break|LF line endings|a\nb\r\n" \
+  "plain_yaml|1: |a NUL byte|plain UTF-8 text|\000\n" \
+  "plain_yaml|2: |a ? key|key: value on one line|a: b\n? c\n" \
+  "plain_yaml|1: |an escape|the character itself|a: \\\\x41\n" \
+  "plain_yaml|1: |an escaped key|a bare key|\"a\\\\\\\\tb\": c\n" \
+  "plain_yaml|1: |a document marker|one document without them|--- \n" \
+  "plain_yaml|2: |a tag|the value without one|a: b\nc: !d \033\n" \
+  "plain_yaml|1: |a quoted value|closed on one line|a: [\033\n" \
+  "actions_pinned|1: |a line holding uses|owner/repo@<40 hex> on its own line|uses: a/b@v4 \033\n" \
+  "actions_pinned| |no uses:|at least one uses:|a: b\n" \
+  "actions_pinned|2: |a uses: value|the whole value on one line|  - uses: a/b@$H\n      more\n" \
+  "actions_pinned|3: |a container: value|the whole value on one line|  - uses: a/b@$H\n    container: n@sha256:$D\n      more\n" \
+  "actions_pinned|3: |an image: value|the whole value on one line|  - uses: a/b@$H\n    image: n@sha256:$D\n      more\n" \
+  "actions_pinned|2: |an alias as a key|the key written out|  - uses: a/b@$H\n*k : x\n" \
+  "actions_pinned|3: |a container or service that is not|key: value lines below|  - uses: a/b@$H\n    container:\n      node\n" \
+  "actions_pinned|3: |a service that is not|the name and a colon alone|  - uses: a/b@$H\n    services:\n      db: x\n" \
+  "actions_pinned|2: |a services: value|services: alone|  - uses: a/b@$H\n    services: x\n" \
+  "actions_pinned|2: |an image not pinned|name@sha256:<64 hex> unquoted|  - uses: a/b@$H\n    image: node\n" \
+  "actions_pinned|2: |a merge or expression key|the keys written out|  - uses: a/b@$H\n    <<: x\n" \
+  "read_only|1: |a quote|closed on its line|a: b'c\n$OKP" \
+  "read_only|3: |a second mention|one mention|${OKP}x: permissions\n" \
+  "read_only|3: |the permissions block holds|nothing else in the block|${OKP}  issues: read\n" \
+  "read_only|2: |the permissions block is not|two spaces and contents: read|permissions:\n  issues: read\n" \
+  "read_only|3: |write access|read access only|${OKP}x: write\n" \
+  "read_only| |no top-level permissions|a top-level permissions: block|a: b\n" \
+  "plain_yaml|4: |a quoted value|closed on one line|- run: |\n    echo\n    [\nb: [\n"; do
+  IFS='|' read -r rule at words form text <<<"$v"
+  check "$rule says where and why: $words" says "$rule" "$at" "$words" "$text" "$form"
 done
 
 plain_file() { [ -f "$1" ] && [ ! -L "$1" ]; }
@@ -883,10 +910,10 @@ for f in plain_yaml actions_pinned read_only; do
 done
 odd="$Y/"$'bad\e.yml'; printf 'permissions:\n  issues: read\n' > "$odd"; why=$(read_only "$odd" 2>&1)
 check "read_only: prints the file name escaped" eval '[[ $why == *bad* && $why != *$'"'"'\e'"'"'* ]]'
-D=$(printf 'b%.0s' {1..64})
 image_case() { printf 'jobs:\n  a:\n    steps:\n      - uses: a/b@%s\n%b\n' "$H" "${1//@D@/$D}" > "$Y/image.yml"; }
 for v in 'short container=    container: ghcr.io:443/o/i:1.2@sha256:@D@' 'long container=    container:\n      \043 note\n      image: node@sha256:@D@ \043 v1\n      env:\n        A: b' \
-  'a service=    services:\n      db:\n        image: postgres@sha256:@D@\n        ports: [5432]\n    x: y' 'an empty container=    container:\n    x: y' 'image in run text=    x:\n      - run: |\n          image: nginx\n          container: x' 'other keys=    name: build the image\n    docker-image: x\n    imagex: y'; do
+  'a service=    services:\n      db:\n        image: postgres@sha256:@D@\n        ports: [5432]\n    x: y' 'an empty container=    container:\n    x: y' 'image in run text=    x:\n      - run: |\n          image: nginx\n          container: x' 'blanks after a bare container:=    container:  \n      image: node@sha256:@D@' 'blanks after bare services:=    services: \n      db:  \n        image: node@sha256:@D@' \
+  'block text that looks like images=    with:\n      script: |\n        image: nginx\n        x: [\n      list:\n        - k: >-\n            container: y' 'other keys=    name: build the image\n    docker-image: x\n    imagex: y'; do
   image_case "${v#*=}"; check "images: accepts ${v%%=*}" actions_pinned "$Y/image.yml" comment
 done
 for v in 'a tag alone=    container: node:20' 'no digest in the long form=    container:\n      image: node' 'a service tag=    services:\n      db:\n        image: postgres:16' \
@@ -895,6 +922,10 @@ for v in 'a tag alone=    container: node:20' 'no digest in the long form=    co
   'a flow container=    container: {image: node@sha256:@D@}' 'a flow key after a comma=    x: {a: b, image: node}' 'a flow container tag=    container: { image: node }' 'a flow service=    services: {db: {image: x}}' 'a flow service map=    services:\n      db: {image: x}' \
   'services from an expression=    services: ${{ fromJSON(x) }}' 'a service from an expression=    services:\n      db: ${{ fromJSON(x) }}' 'a service from an alias=    services:\n      db: *svc' 'a service on the next line=    services:\n      db:\n        ${{ x }}' \
   'services on the next line=    services:\n      ${{ x }}' 'a container on the next line=    container:\n      node' 'an image on the next line=      image:\n        node' 'an image as a block=      image: >-\n        node' \
+  'a later service after a services: env name=    services:\n      cache:\n        image: redis@sha256:@D@\n        env:\n          services:\n      db: nginx:latest' \
+  'a later service after services: in block text=    services:\n      cache:\n        image: redis@sha256:@D@\n        env:\n          X: |\n            services:\n      db: ${{ fromJSON(x) }}' \
+  'a service under a job named services=  services:\n    services:\n      db: nginx:latest' 'a merge key under a container=    container:\n      image: node@sha256:@D@\n      <<: ${{ x }}' \
+  'an expression key under a service=    services:\n      db:\n        image: node@sha256:@D@\n        ${{ insert }}: ${{ x }}' 'a flow expression key=    x: {${{ insert }}: y}' \
   'an image that goes on=      image: node@sha256:@D@\n        more' 'a short container that goes on=    container: node@sha256:@D@\n      more' 'a capital key=    Container: node' 'a space before the colon=      image : node@sha256:@D@' 'a docker action=      - uses: docker://alpine:3' 'a docker action with a digest=      - uses: docker://alpine@sha256:@D@'; do
   image_case "${v#*=}"; check "images: refuses ${v%%=*}" eval '! actions_pinned "$Y/image.yml" comment 2>/dev/null'
 done
@@ -915,7 +946,11 @@ prop_images() {
       case $where in
         short) rows+=("  j$i:" "    container: $ref") ;;
         long) rows+=("  j$i:" "    container:" "      image: $ref") ;;
-        service) rows+=("  j$i:" "    services:" "      db:" "        image: $ref") ;;
+        service)
+          pick '' $'        env:\n          services:' $'        env:\n          X: |\n            services:' '        ports: [1]'
+          rows+=("  j$i:" "    services:" "      db:" "        image: node@sha256:$D" "$PICK")
+          pick "      db2:"$'\n'"        image: $ref" "      db2:"$'\n'"        image: $ref" "      db2: nginx:latest"; [[ $PICK != *latest ]] || want=0
+          rows+=("$PICK") ;;
       esac
       pick '' "      - uses: a/b@$H" '# image: x'; rows+=("    steps:" "      - uses: a/b@$H" "$PICK")
     done
@@ -1163,7 +1198,7 @@ merge_gate_text() { sed -n '/^## Merge gate/,/^## [^M]/p' "$SC"; }
 check "security-checks.md Merge gate section tells the owner to replace @your-github-handle in .github/CODEOWNERS" bash -c "$(declare -f merge_gate_text); SC='$SC'; t=\$(merge_gate_text); grep -qF '.github/CODEOWNERS' <<<\"\$t\" && grep -qF '@your-github-handle' <<<\"\$t\""
 check "security-checks.md Merge gate section says a plain git push is allowed, so the branch rule stops a direct push" bash -c "$(declare -f merge_gate_text); SC='$SC'; merge_gate_text | grep -qF 'a plain \`git push\` is allowed, so the branch rule'"
 check "security-checks.md Merge gate section names the required job by the check.yml job id" merge_gate_ok
-CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has read_only run_text code_lines lines_are co_lines parts_are hint_part check_top_expected check_job_expected check_fetch_expected check_run_expected check_yml_rules_ok check_yml_ok); PIN=$PIN"
+CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has run_text code_lines lines_are co_lines parts_are hint_part check_top_expected check_job_expected check_fetch_expected check_run_expected check_yml_rules_ok check_yml_ok); PIN=$PIN"
 cy_refused() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_rules_ok "$CY" -E "$2"; }
 cy_refused "pull_request instead of pull_request_target" 's/pull_request_target:/pull_request:/'
 cy_refused "a second trigger" 's/^  pull_request_target:/  push:\n  pull_request_target:/'
