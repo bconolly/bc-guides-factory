@@ -402,7 +402,7 @@ Card answers. The chosen rows are planned in slice S15.
 | S21-T2-code-3 | S21-T2 | ra_no_repeats copies ra_no_fsm with one more excluded name; use one helper that takes the names (tests/ci_test.sh:691) | code-reviewer | fixed in S22-T3 |
 | S21-T2-code-4 | S21-T2 | the guide says the bash job is pinned to ubuntu-24.04 because of srt, but the suites job now runs srt (capabilities/benchmark/RUN-GUIDE.md:11) | code-reviewer | planned in S35-T8 |
 | S21-T2-sec-2 | S21-T2 | same gap as S21-T2-code-1: unskippable is a blocklist, so exact pinning of the bash and fsm jobs would close it (tests/ci_test.sh:490) | security-reviewer | fixed in S22-T4 |
-| S21-T2-sec-3 | S21-T2 | no status check is required for merging; if the owner adds one, suites (1) to suites (4) must be listed as well as bash (repository settings) | security-reviewer | open |
+| S21-T2-sec-3 | S21-T2 | no status check is required for merging; if the owner adds one, suites (1) to suites (5) must be listed as well as bash (repository settings) | security-reviewer | open |
 | S21-T3-code-1 | S21-T3 | win_refused, cs_refused, su_refused and the repeats_ok loop copy one edit-and-refuse step, and cy_refused lacks the file-changed guard; use one helper (tests/ci_test.sh:524) | code-reviewer | fixed in S22-T3 |
 | S21-merge1-code-1 | S21-merge1 | two check names say the bash job skips fsm, but the suites job does now, and fsm_job_ok repeats the stricter repeats_ok; call unskippable from it, which also closes S15-T5-sec-1 (tests/ci_test.sh:181) | code-reviewer | fixed in S22-T4 |
 | S21-merge1-code-2 | S21-merge1 | the S21 and P1/P2 pointers say "last section" of architecture.md and security.md, which is no longer true; name the headings at the next plan change (docs/plan/plan.md:110) | code-reviewer | planned in S35-T8 |
@@ -568,3 +568,6 @@ Card answers. The chosen rows are planned in slice S15.
 | REN-3-sec-5 | REN-3 | installer.md: an upgrade keeps owner edits in the old reviewer files and prints no notice naming leftover old agents | inquisitor | open |
 | REN-3-sec-6 | REN-3 | installer.md: a kept, owner-edited skill still calls the old agent names, so say to merge it before deleting them | inquisitor | open |
 | REN-3-sec-7 | REN-3 | .claude/harness-base/manifest.sha256 lists the old agent paths, so a root upgrade may keep commissar.md and inquisitor.md as unknown | inquisitor | open |
+| S51-T2-code-2 | S51-T2 | the part check and in_part are a second copy of those in install_test.sh; put them in one helper both suites source, and update parts_of in ci_test.sh (tests/root_upgrade_test.sh:3) | commissar | open |
+| S51-T2-sec-2 | S51-T2 | if the owner ever requires status checks, the list must include suites (5), now named in S21-T2-sec-3 (.github/workflows/test.yml:29) | inquisitor | open |
+| S51-T2-sec-3 | S51-T2 | the same copied part check as S51-T2-code-2, seen as a low drift risk (tests/root_upgrade_test.sh:3) | inquisitor | open |
