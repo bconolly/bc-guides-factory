@@ -18,12 +18,13 @@ Ids collide too. `plan.md` records that the S40 criteria were renumbered twice a
 
 | # | Blocker | Where |
 |---|---|---|
-| B1 | The first-feature start refuses while any task is unfinished. `main` has 38 (P2, S17 to S20, S31 to S35) | `template/.claude/skills/intent-interview/SKILL.md` |
+| B1 | The first-feature start refuses while any task is unfinished. P2, S17 to S20, S31, S32, S34 and S35 still have some | `template/.claude/skills/intent-interview/SKILL.md` |
 | B2 | The harness guard matches commits to tasks from the root `progress.md` only. Moving that file would leave older commits with no task | `tests/harness_guard_test.sh`, `task_of` |
 | B3 | `docs/harness-changes.md` is one shared table, so it would keep conflicting | `tests/harness_guard_test.sh`, `CHANGES` |
 | B4 | Item plans and markers are not in the owner-review rules or the protected paths | `.github/CODEOWNERS`, `template/.github/CODEOWNERS`, `template/.github/scripts/check-patterns.sh` |
 | B5 | The SRE report reads only the root `plan.md` and `progress.md` | `capabilities/sre/project/.github/sre/records.py` |
 | B6 | Root `intent-interview`, `plan-approval`, `bugfix`, `security-plan` and `existing-code` are older than the template copies | `.claude/skills/` |
+| B7 | Open findings in the skills and agents B6 would copy. A feature can pass security review with no `security.md` of its own (P1-T3a-code-8), and a widened bug can get a lighter review (P1-fix1-code-6). P1-T3a-code-8 and P1-T3a-sec-25 are marked to fix before P2-T4 | `docs/plan/deferred.md` |
 
 B4 also affects installed projects that already use items.
 
@@ -39,6 +40,7 @@ Numbers start after AC-174, the highest on any open branch today. Check again wh
 - AC-178: The SRE report counts done rows from the root, item and archived records, and cites the file each came from.
 - AC-179: In a throwaway repo, two item branches that each plan, approve, record progress and add a harness row merge in either order with no conflict, and each branch's gate still picks its own item.
 - AC-180: After the switch, every task unfinished on `main` is in exactly one item plan with its criteria, no finished task is, and the old plan and progress record are in the archive unchanged.
+- AC-181: `security-reviewer` stops when a feature's named `security.md` does not exist. Work added to a bug after its first review gets a full first-turn review. The item commands refuse a linked item folder or marker.
 
 ## Tasks
 
@@ -51,12 +53,15 @@ Slice S50 (S47 to S49 are used by #201). Each task is test first and at most 400
 | S50-T3 | One harness-changes file per item | AC-177 | `tests/harness_guard_test.sh`, `docs/harness-changes.md` (header note), `capabilities/benchmark/HILLCLIMB.md` | 180 | rows split across files are accepted exactly when the joined table is |
 | S50-T4 | SRE report reads items | AC-178 | `records.py`, `capabilities/sre/README.md`, `tests/sre_test.sh` | 200 | totals do not depend on how rows are split across folders |
 | S50-T5 | Two branches merge cleanly | AC-179 | `tests/parallel_items_test.sh`, `tests/run-all.sh`, harness row | 200 | n/a, one scripted scenario |
-| S50-T6 | Root skills match the template **[owner accepts]** | AC-179 | root `.claude/` | copy | n/a |
-| S50-T7 | Make the switch **[owner approves]** | AC-180 | `docs/plan/` only | moves | n/a, one-off; checked by a throwaway script whose output goes in the PR |
+| S50-T6 | Close the item review and link gaps | AC-181 | `template/.claude/agents/{security-reviewer,code-reviewer}.md`, `template/.claude/skills/{bugfix,plan-approval}/SKILL.md`, `tests/template_test.sh`, harness row | 250 | n/a, prose with static checks |
+| S50-T7 | Root skills match the template **[owner accepts]** | AC-179 | root `.claude/` | copy | n/a |
+| S50-T8 | Make the switch **[owner approves]** | AC-180 | `docs/plan/` only | moves | n/a, one-off; checked by a throwaway script whose output goes in the PR |
 
-Order: T1 to T6, then T7 alone. T6 brings forward the root upgrade in P2-T4; the real run in P2-T4 stays in P2.
+Order: T1 to T7, then T8 alone. T7 brings forward the root upgrade in P2-T4; the real run in P2-T4 stays in P2.
 
-## The switch (S50-T7)
+S50-T6 closes P1-T3a-code-8, sec-24 and sec-25, and P1-fix1-code-6 to code-8, sec-4, sec-6, sec-9 and sec-13 to sec-15. It replaces the repair task planned for P2. Split it if it passes 400 lines.
+
+## The switch (S50-T8)
 
 1. Freeze: no other branch changes the plan until this merges.
 2. Finish S50 and record it done, so the slice making the switch is not itself moved.
@@ -66,7 +71,7 @@ Order: T1 to T6, then T7 alone. T6 brings forward the root upgrade in P2-T4; the
 6. The owner approves the root marker for the shared files. Merge to `main`.
 7. Each item is approved on its own branch when its work starts.
 
-After this, `main` itself refuses code edits. That is how the P1 gate works: code changes only on an item's branch.
+After this, `main` itself refuses code edits. That is how the P1 gate works: code changes only on an item's branch. Until P2's close step exists, a finished item's marker still opens code edits on its branch, so never reuse a branch name.
 
 Suggested items:
 
@@ -76,7 +81,7 @@ Suggested items:
 | `FEAT-gateway` | S17 to S20 (each needs the one before) |
 | `FEAT-installer` | S31, S32 |
 | `FEAT-headers` | S34 |
-| `FEAT-deferred` | S35, and any of S33 left after #199 |
+| `FEAT-deferred` | S35 (S33 was finished by #199) |
 
 New task ids start with the item id, for example `FEAT-close-T5`, so two sessions cannot pick the same one. S50-T2 and S50-T4 must show their readers accept that form.
 
@@ -93,13 +98,13 @@ New task ids start with the item id, for example `FEAT-close-T5`, so two session
 | The guard is weakened while it is being changed | T2 and T3 keep every existing guard check. Any changed check needs its reasoned row, as now |
 | A task is lost in the switch | AC-180 compares task ids before and after. The old plan stays in the archive |
 | An open branch still edits the root plan | It will conflict on merge. Merge or park it first (D-1) |
-| Undo | Before any item is approved, revert the T7 merge |
+| Undo | Before any item is approved, revert the T8 merge |
 
 Cost: not estimated. New dependencies: none.
 
 ## Decisions for the owner
 
-- **D-1, open PRs.** Recommended: merge #198, #199, #202 and #203 first, one at a time. Bring #201 in as its own item after the switch. Park #169, which is 289 commits behind and changes the same hooks and skills as P1.
+- **D-1, open PRs.** Recommended: merge #198, #202 and #203 first, one at a time (#199 merged 24/12/2026). Bring #201 in as its own item after the switch. Park #169, which is 289 commits behind and changes the same hooks and skills as P1.
 - **D-2, item grouping.** Recommended: the table above.
 - **D-3, scope of the switch.** Recommended: a one-off for this repo. The alternative is teaching `intent-interview` to split an unfinished plan for every installed project, which is a larger feature.
 - **D-4, order.** Recommended: S50 before P2, since P2 is then the first item built the new way.
