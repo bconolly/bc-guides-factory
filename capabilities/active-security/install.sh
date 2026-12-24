@@ -31,7 +31,8 @@ done
 [ -n "$project" ] || usage
 [ -d "$project" ] || die "project folder not found: $project"
 [ ! -L "$project" ] || die "the project path is a symbolic link: $project"
-project="$(cd "$project" && pwd -P)"
+resolved="$(cd "$project" 2>/dev/null && pwd -P)" || die "project folder cannot be entered: $project"
+project="$resolved"
 case "$project/" in "$factory"/*) die "run this for a project, not inside the factory" ;; esac
 
 lib_files=(.github/active-security/sandbox.sh)
@@ -84,13 +85,13 @@ record_rel=.armature/active-security.sha256
 record_safe() { armature_plain "$project" "$project/$record_rel"; }
 
 record_readable() { record_safe && [ -f "$project/$record_rel" ] && [ -r "$project/$record_rel" ]; }
-record_text() { sed $'s/\r*$//' "$project/$record_rel"; }
-record_usable() { record_readable && ! LC_ALL=C grep -a -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' <(record_text); }
+record_text() { LC_ALL=C sed $'s/\r*$//' "$project/$record_rel"; }
+record_usable() { record_readable && record_text >/dev/null 2>&1 && LC_ALL=C grep -a -q . <(record_text) && ! LC_ALL=C grep -a -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' <(record_text); }
 record_absent() { record_safe && [ ! -e "$project/$record_rel" ]; }
 record_refused() { ! record_usable && ! record_absent; }
 record_trouble="$record_rel is not a readable plain file of sha256 lines"
 
-lines_for() { awk -v p="$2" 'substr($0, 67) == p' "$1"; }
+lines_for() { LC_ALL=C awk -v p="$2" 'substr($0, 67) == p' "$1"; }
 recorded_lines() { record_usable || return 0; lines_for <(record_text) "$1"; }
 
 unedited() {
@@ -99,11 +100,11 @@ unedited() {
   ! record_refused || return 1
   known="$(recorded_lines "$1")"
   [ -n "$known" ] || known="$(lines_for "$here/released.sha256" "$1")"
-  grep -qxF -- "$hash  $1" <<<"$known"
+  LC_ALL=C grep -qxF -- "$hash  $1" <<<"$known"
 }
 
 kept_mark="$(printf '%064d' 0)"
-marked() { record_readable && grep -a -qxF -- "$kept_mark  $1" <(record_text); }
+marked() { record_readable && LC_ALL=C grep -a -qxF -- "$kept_mark  $1" <(record_text); }
 keep_mark() { hashes+="$kept_mark  $1"$'\n'; }
 plain_file() { [ ! -L "$project/$1" ] && [ -f "$project/$1" ]; }
 present() { [ -e "$project/$1" ] || [ -L "$project/$1" ]; }
@@ -145,6 +146,7 @@ keep_line() {
 
 save_record() {
   local tmp
+  [ -n "$1" ] || return 0
   if ! record_safe; then say "did not write $record_rel: it or .armature is not a plain file or folder"; return 0; fi
   mkdir -p "$project/.armature"
   tmp="$(mktemp "$project/.armature/.hashes.XXXXXX")"

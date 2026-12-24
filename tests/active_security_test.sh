@@ -392,8 +392,12 @@ check "that refusal comes before any file is written" cmp -s "$OLD/.github/activ
 
 UF2="$W/upfactory2"; cp -a "$UF" "$UF2"; mkdir -p "$W/failing"
 fail_at_run() {
-  printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in */%s) exit 1 ;; esac\nexec %s "$@"\n' "${2:-.github/active-security/run.sh}" "$(command -v $1)" > "$W/failing/$1"
+  printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in */%s) %s exit 1 ;; esac\nexec %s "$@"\n' "${2:-.github/active-security/run.sh}" "${3:-}" "$(command -v $1)" > "$W/failing/$1"
   chmod +x "$W/failing/$1"
+}
+stopped() {
+  local tool="$1" at="$2"; shift 2
+  fail_at_run "$tool" "$at"; PATH="$W/failing:$PATH" "$@"; rm "$W/failing/$tool"
 }
 for tool in cp chmod; do
   fail_at_run "$tool"
@@ -650,6 +654,9 @@ damage() {
     utf16) iconv -f UTF-8 -t UTF-16 "$U/$REC" > "$W/dmg" 2>/dev/null || return 0 ;;
     nul) sed 's/^0/\x000/' "$U/$REC" > "$W/dmg" ;;
     locked) chmod 000 "$U/$REC"; return ;;
+    empty) : > "$W/dmg" ;;
+    blank) printf '\n\r\n' > "$W/dmg" ;;
+    cr) printf '\r' > "$W/dmg" ;;
   esac
   cp "$W/dmg" "$U/$REC"
 }
@@ -668,7 +675,7 @@ kept_doc() { upproject "$U"; echo mine >> "$U/$DOC"; cp "$UC/seed/$SCOPEREL" "$U
 doc_back() { cp "$(upsrc "$DOC")" "$U/$DOC"; }
 doc_stays() { cmp -s "$(upsrc "$DOC")" "$U/$DOC"; }
 : > "$W/locked"; chmod 000 "$W/locked"
-for how in bom utf16 nul locked; do
+for how in bom utf16 nul empty blank cr locked; do
   [ "$how" != locked ] || [ ! -r "$W/locked" ] || { echo "skip an unreadable hash record: root reads any file"; continue; }
   kept_doc; doc_back; damage "$how"; upinstall "$U"; installed=$CODE; said="$OUT"; later >/dev/null 2>&1
   check "install over a $how hash record marks a matching file as the owner's" eval '[ $installed = 0 ] && doc_stays'
@@ -690,10 +697,36 @@ for op in install uninstall; do
 done
 kept_doc; echo note > "$U/n.md"; printf '%s  n.md\n\0\n' "$ZERO" >> "$U/$REC"; upinstall "$U"
 check "a NUL byte in the record does not lose the mark of an unlisted file" grep -qxF "$ZERO  n.md" "$U/$REC"
+for how in empty blank cr; do
+  kept_doc; doc_back; damage "$how"; uun
+  check "a plain uninstall over a $how hash record keeps a file an uninstall kept" eval '[ $CODE = 0 ] && doc_stays && grep -qF "kept your $DOC" <<<"$OUT"'
+done
+never_empty() { [ ! -e "$U/$REC" ] || [ -s "$U/$REC" ]; }
+rm -rf "$U"; mkdir -p "$U"; stopped cp .github/active-security/findings.py upinstall "$U"
+check "an install that stops at its first file writes no empty record" eval '[ $CODE != 0 ] && never_empty'
+upinstall "$U"; uun
+check "and the next install and uninstall leave no trace" eval '[ -z "$(ls -A "$U")" ]'
+rm -rf "$U"; mkdir -p "$U"; for f in "${OWNED[@]}"; do mkdir -p "$(dirname "$U/$f")"; echo mine > "$U/$f"; done; upinstall "$U"
+check "an install that keeps every owned file writes no empty record" eval '[ $CODE = 1 ] && never_empty'
+cp "$W/list.shipped" "$LIST"
+for tool in sed grep awk; do
+  at="$REC"; [ "$tool" = sed ] || at='fd/*'
+  kept_doc; doc_back; fail_at_run "$tool" "$at" '[ "${LC_ALL-}" = C ] ||'
+  LC_ALL=C.UTF-8 PATH="$W/failing:$PATH" uun
+  check "a $tool that reads the record only as bytes keeps the mark" eval '[ $CODE = 0 ] && doc_stays'
+  upproject "$U"; LC_ALL=C.UTF-8 PATH="$W/failing:$PATH" upinstall "$U"; rm "$W/failing/$tool"
+  check "a $tool that reads the record only as bytes still upgrades unedited files" eval '[ $CODE = 0 ] && is_new "$U" "$RUNREL"'
+done
+kept_doc; doc_back; fail_at_run sed "$REC"; PATH="$W/failing:$PATH" upinstall "$U"; said="$OUT"; rm "$W/failing/sed"; uun
+check "a record that fails to read is unusable, so the matching file stays" eval 'grep -qF "ignoring the hash record" <<<"$said" && doc_stays'
 ctl="$W/e"$'\e'"x"
 OUT="$(bash "$UI" status --project "$ctl" 2>&1)"
 check "a refusal that names a missing project prints no control characters" eval 'grep -qF "project folder not found" <<<"$OUT" && no_ctrl <<<"$OUT"'
-rm -rf "$ctl"; mkdir -p "$ctl"; ln -s "$W" "$ctl/.github"; OUT="$(bash "$UI" install --project "$ctl" 2>&1)"
+rm -rf "$ctl"; mkdir -p "$ctl"
+cd() { case "$1" in *$'\e'*) echo "bash: cd: $1: Permission denied" >&2; return 1 ;; esac; builtin cd "$@"; }
+export -f cd; OUT="$(bash "$UI" status --project "$ctl" 2>&1)"; CODE=$?; unset -f cd
+check "a project folder that cannot be entered is named without control characters" eval '[ $CODE = 2 ] && grep -qF "project folder cannot be entered" <<<"$OUT" && no_ctrl <<<"$OUT"'
+ln -s "$W" "$ctl/.github"; OUT="$(bash "$UI" install --project "$ctl" 2>&1)"
 check "a refusal that names a path in the project prints none" eval 'grep -qF "symbolic link" <<<"$OUT" && no_ctrl <<<"$OUT"'
 upproject "$ctl"; upinstall "$ctl"; check "install prints none either" no_ctrl <<<"$OUT"
 CF="$W/f"$'\e'"y"; mkdir -p "$CF/scripts"; cp -a "$UF/capabilities" "$CF/capabilities"
@@ -707,10 +740,6 @@ echo mine >> "$ctl/$RUNREL"; OUT="$(bash "$CF/capabilities/active-security/insta
 check "the advice after a kept file prints none" eval 'grep -qF -- "-- --force" <<<"$OUT" && no_ctrl <<<"$OUT"'
 rm -rf "$ctl"
 
-stopped() {
-  local tool="$1" at="$2"; shift 2
-  fail_at_run "$tool" "$at"; PATH="$W/failing:$PATH" "$@"; rm "$W/failing/$tool"
-}
 seed_rng "$RANDOM"
 sorts_before() { local LC_ALL=C; [[ "$1" < "$2" ]]; }
 held=0; reported=0; CASES=30
@@ -730,7 +759,7 @@ for ((c = 0; c < CASES; c++)); do
       stop-force) pick cp chmod; OUT="$(stopped "$PICK" "$at" bash "$inst" install --project "$U" --force 2>&1)" ;;
       delete) rm -f "$U/$at"; unset "kept[$at]" ;;
       crlf) [ ! -f "$U/$REC" ] || crlf ;;
-      damage) pick bom utf16 nul; [ ! -f "$U/$REC" ] || damage "$PICK" ;;
+      damage) pick bom utf16 nul empty cr; [ ! -f "$U/$REC" ] || damage "$PICK" ;;
       uninstall) OUT="$(bash "$inst" uninstall --project "$U" 2>&1)" ;;
       stop-uninstall) OUT="$(stopped rm "$at" bash "$inst" uninstall --project "$U" 2>&1)" ;;
       junk) [ ! -d "$U/.armature" ] || echo junk >> "$U/$REC" ;;
