@@ -879,7 +879,21 @@ for v in "plain_yaml|2: |a line break|a\nb\r\n" "plain_yaml|1: |a NUL byte|\000\
   check "$rule says where and why: $words" says "$rule" "$at" "$words" "$text"
 done
 
-own_workflows_listed() { [ "$(LC_ALL=C ls -A "$1")" = $'installer-windows-pr.yml\ntest.yml' ]; }
+plain_file() { [ -f "$1" ] && [ ! -L "$1" ]; }
+own_workflows_listed() {
+  local dir=$1 templates=${2:-$ROOT/template/.github/workflows} f name
+  [ ! -L "$dir" ] || { refused "$dir" 'the folder is a link'; return 1; }
+  for name in test.yml installer-windows-pr.yml; do
+    plain_file "$dir/$name" || { refused "$dir/$name" 'a listed workflow is missing or is not a regular file'; return 1; }
+  done
+  find "$dir" -mindepth 1 -maxdepth 1 -print0 > "$Y/found" || return 1
+  while IFS= read -r -d '' f; do
+    name=${f##*/}
+    case $name in test.yml|installer-windows-pr.yml) continue ;; esac
+    plain_file "$f" && plain_file "$templates/$name" && cmp -s "$f" "$templates/$name" ||
+      { refused "$f" 'not listed and not an exact copy of a template workflow'; return 1; }
+  done < "$Y/found"
+}
 each_workflow() {
   local verdict=$1 root f n link; shift
   for root; do
@@ -899,6 +913,33 @@ for e in extra.yml .hidden.yml other.yaml notes; do
 done
 rm -rf "$Y/own"; cp -R "$ROOT/.github/workflows" "$Y/own"; rm "$Y/own/test.yml"
 check "workflow names: refused with a listed workflow gone" eval '! own_workflows_listed "$Y/own"'
+TW="$ROOT/template/.github/workflows"
+own_copy() { rm -rf "$Y/own"; cp -R "$ROOT/.github/workflows" "$Y/own"; rm -f "$Y/own/check.yml" "$Y/own/ci.yml"; }
+for e in check.yml ci.yml; do
+  own_copy; cp "$TW/$e" "$Y/own/$e"
+  check "workflow names: an exact copy of the template's $e is allowed" own_workflows_listed "$Y/own"
+  printf 'x' | dd of="$Y/own/$e" bs=1 seek=0 conv=notrunc status=none
+  check "workflow names: refused with one byte of $e changed" eval '! own_workflows_listed "$Y/own" 2>/dev/null'
+  own_copy; cp "$TW/$e" "$Y/own/other.yml"
+  check "workflow names: refused with a copy of $e under another name" eval '! own_workflows_listed "$Y/own" 2>/dev/null'
+  own_copy; ln -s "$TW/$e" "$Y/own/$e"
+  check "workflow names: refused with a link to the template's $e" eval '! own_workflows_listed "$Y/own" 2>/dev/null'
+  own_copy; mkdir "$Y/own/$e"
+  check "workflow names: refused with a folder named $e" eval '! own_workflows_listed "$Y/own" 2>/dev/null'
+done
+own_copy; cp "$TW/check.yml" "$TW/ci.yml" "$Y/own/"
+check "workflow names: both template copies together are allowed" own_workflows_listed "$Y/own"
+own_copy; cp "$TW/check.yml" "$Y/own/"; mkdir -p "$Y/tw"; cp "$TW/ci.yml" "$Y/tw/"
+check "workflow names: refused with a file the template has no workflow for" eval '! own_workflows_listed "$Y/own" "$Y/tw" 2>/dev/null'
+ln -s "$TW/check.yml" "$Y/tw/check.yml"
+check "workflow names: refused when the template's copy is a link" eval '! own_workflows_listed "$Y/own" "$Y/tw" 2>/dev/null'
+own_copy; mv "$Y/own/test.yml" "$Y/listed.yml"; ln -s "$Y/listed.yml" "$Y/own/test.yml"
+check "workflow names: refused with a listed workflow that is a link" eval '! own_workflows_listed "$Y/own" 2>/dev/null'
+own_copy; ln -s "$Y/own" "$Y/own.link"
+check "workflow names: refused when the folder is a link" eval '! own_workflows_listed "$Y/own.link" 2>/dev/null'
+own_copy; : > "$Y/own/"$'bad\e.yml'
+why=$(own_workflows_listed "$Y/own" 2>&1)
+check "workflow names: the refusal names the file, escaped, and says why" eval '[[ $why == *bad*"not an exact copy of a template workflow"* && $why != *$'"'"'\e'"'"'* ]]'
 check "every installed workflow is read-only" each_workflow read_only "${IW[@]}"
 check "every installed workflow and every one of this repository pins each action" each_workflow pinned_with_comment "${IW[@]}" "$ROOT/.github"
 check "installed workflows: refused when none is found" eval '! each_workflow read_only "$Y/own/none" 2>/dev/null'
