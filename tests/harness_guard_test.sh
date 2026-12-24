@@ -127,7 +127,7 @@ paths_unrecorded() {
 ID_CELL='^| *\([A-Za-z0-9][A-Za-z0-9._-]*\) *|'
 TASK_HEADING='^| *Task *|'
 BASE_AT='base: \([0-9a-f]\{40\}\)'
-id_rows() { LC_ALL=C sed -n "/$TASK_HEADING/d; /$ID_CELL/p" "$1" 2>/dev/null; }
+id_rows() { LC_ALL=C sed -n "/$TASK_HEADING/d; /$ID_CELL/p" "$1" 2>/dev/null | LC_ALL=C awk 1; }
 progress_bases() { id_rows "$1" | LC_ALL=C sed -n "s/$ID_CELL.*$BASE_AT\(, head: \([0-9a-f]\{7,40\}\)\)\{0,1\}.*/\1\t\2\t\4/p"; }
 
 record_files() {
@@ -153,7 +153,7 @@ doubled_ids() {
 unnamed_rows() {
   local f
   while IFS= read -r -d '' f; do
-    LC_ALL=C sed -n "/^|.*$BASE_AT/{ /$TASK_HEADING/{p;d;}; /$ID_CELL/!p; }" "$1/$f" | F="$f" LC_ALL=C awk '{ print ENVIRON["F"] ": " $0 }'
+    LC_ALL=C sed -n "/\x00/{p;d;}; /|.*$BASE_AT/{ /$TASK_HEADING/{p;d;}; /base:.*$BASE_AT/{p;d;}; /\r.*$BASE_AT/{p;d;}; /$ID_CELL/!p; }" "$1/$f" | F="$f" LC_ALL=C awk '{ print ENVIRON["F"] ": " $0 }'
   done < <(record_files "$1")
 }
 
@@ -949,6 +949,31 @@ printf '|base: %s\n' "$R1" >> "$R/$ITEM"
 check "unnamed_rows reports a based line with no id cell" test "$(unnamed_rows "$R" | tail -1)" = "$ITEM: |base: $R1"
 clear_records; record docs/plan/progress.md TA "$R0"; printf '| slice S8 | accepted | 24/12/2026 |\n' >> "$R/docs/plan/progress.md"
 check "unnamed_rows accepts headings and a slice row with no base" test -z "$(unnamed_rows "$R")"
+unended() { local f="$R/$1"; shift; mkdir -p "${f%/*}"; printf "$@" > "$f"; }
+row() { printf '| %s | building | 0 | base: %s |' "$@"; }
+clear_records; unended docs/plan/progress.md %s "$(row TA "$R0")"; record "$ITEM" TB "$R1"
+check "a record with no final newline does not swallow the next record's first row" test "$(task_of "$R" "$R2")" = TB
+unended "$ITEM" %s "$(row TB "$R1")"; unended "$OTHER" ''; unended "$OLD" %s "$(row TC "$R1")"
+check "no row is lost across empty records and records that all lack a final newline" test "$(record_bases "$R" | cut -f2 | sort | tr '\n' ' ')" = "TA TB TC "
+unended "$ITEM" %s "$(row TA "$R1")"
+check "doubled_ids reads records with no final newline" test "$(doubled_ids "$R")" = TA
+unended docs/plan/progress.md %s "$(row - "$R0")"; unended "$ITEM" %s "$(row - "$R1")"
+check "unnamed_rows keeps its reports apart for records with no final newline" test "$(unnamed_rows "$R" | grep -c .)" = 2
+
+clear_records; record docs/plan/progress.md TA "$R0"; unended "$ITEM" '| Task | Status |\r\n%s\r\n' "$(row TB "$R1")"
+check "a record with CRLF line ends is read like any other" test "$(task_of "$R" "$R2")$(unnamed_rows "$R")" = TB
+while IFS='|' read -r what text; do
+  unended "$ITEM" "${text//SHA/$R1}\n"
+  check "unnamed_rows reports $what" test "$(unnamed_rows "$R" | grep -ac .)" = 1
+done <<'ROWS'
+an indented based row|  \x7c TB \x7c building \x7c base: SHA \x7c
+a quoted based row|> \x7c TB \x7c building \x7c base: SHA \x7c
+a based row behind a byte order mark|\xef\xbb\xbf\x7c TB \x7c building \x7c base: SHA \x7c
+a based row with no leading pipe|TB \x7c building \x7c base: SHA \x7c
+two based rows joined on one line|\x7c TB \x7c base: SHA \x7c\x7c TC \x7c base: SHA \x7c
+a based row behind a lone carriage return|\x7c TB \x7c planned \x7c\r\x7c TC \x7c base: SHA \x7c
+a line holding a NUL byte, as UTF-16 does|\x7c\0T\0B\0 \0\x7c\0
+ROWS
 check "every progress row with a base names a task here" test -z "$(unnamed_rows "$ROOT")"
 
 printf '| TA | planned \377 |\n' > "$TMP/byte"; clear_records; record docs/plan/progress.md TA "$R0"; record "$ITEM"; cat "$TMP/byte" >> "$R/$ITEM"
@@ -959,7 +984,7 @@ check "progress_bases reads a based row holding a byte that is not UTF-8" test "
 clear_records; record docs/plan/progress.md TA "$R0"; record "$ITEM" TB "$R0"
 record docs/plan/items/progress.md TC "$R0"; record docs/plan/items/FEAT-close/notes/progress.md TD "$R0"
 check "record_files reads an item's record only directly inside its folder" test "$(record_files "$R" | tr '\0' ' ')" = "docs/plan/progress.md $ITEM "
-check "the guard drops an inherited row cache before it reads any record" test -z "$(ROWS_READ=x bash -c "$(sed -n '1,/^TMP=\$(mktemp -d)/p' "$ROOT/tests/harness_guard_test.sh")"$'\necho "${ROWS_READ-}"')"
+check "the guard drops an inherited row cache before it reads any record" test "$(ROWS_READ=x bash -c "$(sed -n '1,/^TMP=\$(mktemp -d)/p' "$ROOT/tests/harness_guard_test.sh")"$'\necho "end:${ROWS_READ-}"')" = end:
 
 prop_ids() {
   local i j n id cell ok row got want LC_ALL=C named=0 refused=0
@@ -982,7 +1007,7 @@ echo "task id property seed: GUARD_SEED=$SEED"
 check "property: over 60 seeded ids, both readers see the same id or neither does, and a based row without one is reported" prop_ids
 
 shuffled() { local a=("$@") i j t; for ((i = ${#a[@]} - 1; i > 0; i--)); do j=$((RANDOM % (i + 1))); t=${a[i]}; a[i]=${a[j]}; a[j]=$t; done; SHUFFLED=("${a[@]}"); }
-write_record() { local f="$1/$2"; shift 2; mkdir -p "${f%/*}"; printf '%s\n' "$@" > "$f"; }
+write_record() { local f="$1/$2"; shift 2; mkdir -p "${f%/*}"; printf '%s\n' "$@" > "$f"; [ $((RANDOM % 2)) -eq 0 ] || printf %s "$(cat "$f")" > "$f"; }
 owners() { local q out=''; for q in "${QUERIES[@]}"; do out+="$(task_of "$P" "$q"),"; done; printf '%s' "$out"; }
 prop_split() {
   local P="$TMP/ps-split" i j n k b0 b1 c1 c2 side away rows ids bases heads part spots one two each sorted fwd rev got QUERIES tied=0 clear=0
