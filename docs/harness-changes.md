@@ -264,3 +264,15 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 23/12 | - | - | template/.claude/skills/plan-approval/SKILL.md | changed | Item mode, new from main, names the renamed `justicar` agent. No rule or step changed. | - |
 | 23/12 | - | - | tests/template_test.sh | changed | The item mode checks, new from main, name the renamed `justicar` and `magos` agents. No check removed or weakened. | - |
 | 24/12 | REN | REN-2 | tests/template_test.sh | changed | The item mode checks that arrived from main name `justicar` and `magos` (AC-124). No check removed or weakened. | AC-124 |
+| 24/12 | REN | REN-3 | template/.claude/agents/designer.md | removed | The owner-approved agent rename (AC-125): renamed to artificer.md. | AC-125 |
+| 24/12 | REN | REN-3 | template/.claude/agents/artificer.md | added | The owner-approved agent rename (AC-125): was designer.md; tools and model unchanged. | AC-125 |
+| 24/12 | REN | REN-3 | template/.claude/agents/developer.md | removed | The owner-approved agent rename (AC-125): renamed to techmarine.md. | AC-125 |
+| 24/12 | REN | REN-3 | template/.claude/agents/techmarine.md | added | The owner-approved agent rename (AC-125): was developer.md; tools and model unchanged. | AC-125 |
+| 24/12 | REN | REN-3 | template/.claude/agents/code-reviewer.md | removed | The owner-approved agent rename (AC-125): renamed to commissar.md. | AC-125 |
+| 24/12 | REN | REN-3 | template/.claude/agents/commissar.md | added | The owner-approved agent rename (AC-125): was code-reviewer.md; tools and model unchanged. | AC-125 |
+| 24/12 | REN | REN-3 | template/.claude/agents/security-reviewer.md | removed | The owner-approved agent rename (AC-125): renamed to inquisitor.md. | AC-125 |
+| 24/12 | REN | REN-3 | template/.claude/agents/inquisitor.md | added | The owner-approved agent rename (AC-125): was security-reviewer.md; tools and model unchanged. | AC-125 |
+| 24/12 | REN | REN-3 | template/.claude/agents/reader.md | removed | The owner-approved agent rename (AC-125): renamed to servitor.md. | AC-125 |
+| 24/12 | REN | REN-3 | template/.claude/agents/servitor.md | added | The owner-approved agent rename (AC-125): was reader.md; tools and model unchanged. | AC-125 |
+| 24/12 | REN | REN-3 | template/.claude/agents/justicar.md | changed | The owner-approved agent rename (AC-125): names the renamed agents. No rule changed. | AC-125 |
+| 24/12 | REN | REN-3 | template/.claude/hooks/review-check.sh | changed | The owner-approved agent rename (AC-125): the block message names commissar and inquisitor. Same check. | AC-125 |
