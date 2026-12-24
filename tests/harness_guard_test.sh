@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CHANGES="$ROOT/docs/harness-changes.md"
+MAIN_CHANGES=docs/harness-changes.md
+CHANGES="$ROOT/$MAIN_CHANGES"
 GATES="$ROOT/tests/fixtures/gate-tests.txt"
 SETTINGS=(template/.claude/settings.json capabilities/autonomous/settings.unattended.json)
 LOCK_LIST=template/.github/scripts/lock-files.txt
@@ -137,10 +138,58 @@ record_files() {
     find docs/plan/archive -name progress.md -type f -print0; } ) 2>/dev/null
 }
 
-linked_records() {
+links_in() {
   ( cd "$1" && {
-    find docs docs/plan docs/plan/progress.md -maxdepth 0 -type l
-    find docs/plan/items docs/plan/archive -type l; } ) 2>/dev/null
+    find "${@:3:$2}" -maxdepth 0 -type l
+    find "${@:3+$2}" -type l; } ) 2>/dev/null
+}
+
+linked_records() { links_in "$1" 3 docs docs/plan docs/plan/progress.md docs/plan/items docs/plan/archive; }
+
+ITEM_CHANGES=docs/harness-changes
+TABLE_HEADER='| Date | Slice | Task | Item | Change | Reason | AC |'
+
+linked_changes() { links_in "$1" 2 docs "$MAIN_CHANGES" "$ITEM_CHANGES"; }
+
+item_files() { ( cd "$1" && find "$ITEM_CHANGES" -mindepth 1 -maxdepth 1 -name '*.md' -type f -print0 ) 2>/dev/null; }
+
+change_files() { printf '%s\0' "$MAIN_CHANGES"; item_files "$1"; }
+
+join_changes() {
+  local f
+  while IFS= read -r -d '' f; do
+    LC_ALL=C awk '{ sub(/\r$/, ""); print }' "$1/$f"
+  done < <(change_files "$1")
+}
+
+stray_changes() {
+  local p n LC_ALL=C
+  while IFS= read -r -d '' p; do
+    if [ "$p" = "$ITEM_CHANGES" ]; then [ -d "$1/$p" ] && continue
+    else
+      n=${p#"$ITEM_CHANGES/"}
+      [[ -f $1/$p && $n =~ ^[A-Za-z0-9._-]+\.md$ && $n != .md && $n != ..md && $n != ...md ]] && continue
+    fi
+    printf '%s\n' "$p"
+  done < <(cd "$1" && find "$ITEM_CHANGES" -print0 2>/dev/null)
+}
+
+labelled() { F="$1" LC_ALL=C awk '{ print ENVIRON["F"] ": " $0 }'; }
+
+item_faults() {
+  local f
+  while IFS= read -r -d '' f; do
+    LC_ALL=C sed 's/\r$//' "$1/$f" | grep -qxF -- "$TABLE_HEADER" || echo "has no table header" | labelled "$f"
+    ! LC_ALL=C grep -aq '^[^|]*Baseline:' "$1/$f" || echo "holds a Baseline line" | labelled "$f"
+  done < <(item_files "$1")
+}
+
+UNREAD='[[:cntrl:]]|\xef\xbb\xbf|^[^|].*\||^\|[^|]*\|.*\| *[0-9]{1,2}\/[0-9]{1,2}(\/[0-9]{2,4})? *\|'
+line_faults() {
+  local f
+  while IFS= read -r -d '' f; do
+    LC_ALL=C sed -nE "s/\r\$//; /$UNREAD/p" "$1/$f" | labelled "$f"
+  done < <(change_files "$1")
 }
 
 doubled_ids() {
@@ -153,7 +202,7 @@ doubled_ids() {
 unnamed_rows() {
   local f
   while IFS= read -r -d '' f; do
-    LC_ALL=C sed -n "/\x00/{p;d;}; /|.*$BASE_AT/{ /$TASK_HEADING/{p;d;}; /base:.*$BASE_AT/{p;d;}; /\r.*$BASE_AT/{p;d;}; /$ID_CELL/!p; }" "$1/$f" | F="$f" LC_ALL=C awk '{ print ENVIRON["F"] ": " $0 }'
+    LC_ALL=C sed -n "/\x00/{p;d;}; /|.*$BASE_AT/{ /$TASK_HEADING/{p;d;}; /[^A-Za-z]base:.*$BASE_AT/{p;d;}; /\r.*$BASE_AT/{p;d;}; /$ID_CELL/!p; }" "$1/$f" | labelled "$f"
   done < <(record_files "$1")
 }
 
@@ -289,7 +338,8 @@ check "the cutoff is the only one ever committed" cutoff_pinned "$ROOT" tests/ha
 check "the Baseline commit is present in this clone" baseline_present "$ROOT" "${BASE:-HEAD}"
 check "harness-changes.md has a Baseline line naming a commit" sh -c "[ -n '$BASE' ] && git -C '$ROOT' cat-file -e '$BASE^{commit}'"
 check "the Baseline is an ancestor of HEAD" git -C "$ROOT" merge-base --is-ancestor "${BASE:-HEAD}" HEAD
-check "harness-changes.md has the table header" grep -qxF '| Date | Slice | Task | Item | Change | Reason | AC |' "$CHANGES"
+check "harness-changes.md has the table header" grep -qxF -- "$TABLE_HEADER" "$CHANGES"
+join_changes "$ROOT" > "$TMP/changes.md"; CHANGES="$TMP/changes.md"
 seed_unguarded() {
   local tests=$1 gates=$2 f p; shift 2
   for p in "$@"; do [ "$p" = tests/_seed.sh ] && return 0; done
@@ -949,6 +999,8 @@ printf '|base: %s\n' "$R1" >> "$R/$ITEM"
 check "unnamed_rows reports a based line with no id cell" test "$(unnamed_rows "$R" | tail -1)" = "$ITEM: |base: $R1"
 clear_records; record docs/plan/progress.md TA "$R0"; printf '| slice S8 | accepted | 24/12/2026 |\n' >> "$R/docs/plan/progress.md"
 check "unnamed_rows accepts headings and a slice row with no base" test -z "$(unnamed_rows "$R")"
+printf '| TA2 | database: kept | base: %s |\n' "$R0" >> "$R/docs/plan/progress.md"
+check "unnamed_rows accepts a word ending in base: before the base" test -z "$(unnamed_rows "$R")"
 unended() { local f="$R/$1"; shift; mkdir -p "${f%/*}"; printf "$@" > "$f"; }
 row() { printf '| %s | building | 0 | base: %s |' "$@"; }
 clear_records; unended docs/plan/progress.md %s "$(row TA "$R0")"; record "$ITEM" TB "$R1"
@@ -1047,4 +1099,113 @@ prop_split() {
 echo "record split property seed: GUARD_SEED=$SEED"
 check "property: over 30 seeded records, splitting one across folders keeps every commit's task unless two rows tie, and then the lowest id wins wherever the parts lie" prop_split
 
+change_row() { printf '| 1/12 | S | %s | %s | %s | %s | AC-1 |' "${1:-TA}" "${2:-docs/a.md}" "${3:-changed}" "${4-why}"; }
+put() { local f="$R/$1"; shift; mkdir -p "${f%/*}"; printf '%b\n' "$@" > "$f"; }
+table() { local f=$1; shift; put "$f" "$TABLE_HEADER" '|---|---|---|---|---|---|---|' "$@"; }
+ITEM_T=docs/harness-changes/FEAT-a.md
+fresh_changes() { rm -rf "$R/docs"; table "$MAIN_CHANGES"; }
+faults() { stray_changes "$1"; item_faults "$1"; line_faults "$1"; linked_changes "$1"; }
+R="$TMP/hc"; fresh_changes
+check "the harness-changes checks accept a repo with no item folder" test -z "$(faults "$R")"
+table "$ITEM_T" "$(change_row)"; table docs/harness-changes/.b.md; table docs/harness-changes/BUG-2.x_1.md '# rows for BUG-2' '' "$(change_row TB docs/b.md added '')"
+sed -i 's/$/\r/' "$R/docs/harness-changes/BUG-2.x_1.md"; table "$MAIN_CHANGES" "$(change_row TA 'docs/é.md' changed 'a `x \\| y` | pipe and a back\\\\slash')"
+check "the harness-changes checks accept valid item files, CRLF, non-ASCII text and a pipe inside a reason" test -z "$(faults "$R")"
+
+for link in docs "$MAIN_CHANGES" docs/harness-changes "$ITEM_T"; do
+  fresh_changes; table "$ITEM_T" "$(change_row)"
+  rm -rf "$TMP/away"; mv "$R/$link" "$TMP/away"; ln -s "$TMP/away" "$R/$link"
+  check "linked_changes names a link at $link" test "$(linked_changes "$R")" = "$link"
+done
+for bad in 'a b.md' ..md ...md .md é.md notes.txt FEAT-a FEAT-a.MD 'x\ny.md' sub/FEAT-a.md; do
+  fresh_changes; table "docs/harness-changes/$(printf '%b' "$bad")" "$(change_row)"
+  check "stray_changes reports $bad" test -n "$(stray_changes "$R")"
+done
+fresh_changes; mkdir -p "$R/docs/harness-changes/FEAT-b.md"
+check "stray_changes reports a folder named like an item file" test "$(stray_changes "$R")" = docs/harness-changes/FEAT-b.md
+fresh_changes; table docs/harness-changes "$(change_row)"
+check "stray_changes reports a file where the item folder should be" test "$(stray_changes "$R")" = docs/harness-changes
+
+for text in "Baseline: $MISSING" "  Baseline: $MISSING" "\xef\xbb\xbfBaseline: $MISSING" 'Baseline: x'; do
+  fresh_changes; table "$ITEM_T" "$text"
+  check "item_faults reports the item file line '${text/$MISSING/<sha>}'" test "$(item_faults "$R")" = "$ITEM_T: holds a Baseline line"
+done
+fresh_changes; put "$ITEM_T" "$(change_row)"
+check "item_faults reports an item file with no table header" test "$(item_faults "$R")" = "$ITEM_T: has no table header"
+: > "$R/$ITEM_T"
+check "item_faults reports an empty item file" test "$(item_faults "$R")" = "$ITEM_T: has no table header"
+
+ROW=$(change_row)
+while IFS='~' read -r what text; do
+  for f in "$MAIN_CHANGES" "$ITEM_T"; do
+    fresh_changes; table "$f" "${text//ROW/$ROW}"
+    check "line_faults reports $what in $f" test "$(line_faults "$R" | grep -ac .)" = 1
+  done
+done <<'BAD'
+a tab inside a cell~| 1/12\t| S | TA | docs/a.md | changed | why | AC-1 |
+a row behind a tab~\tROW
+a lone carriage return~ROW\rROW
+a NUL byte~| 1/12 | S | TA | docs/a\x00.md | changed | why | AC-1 |
+a byte order mark~\xef\xbb\xbfROW
+a byte order mark inside a cell~| 1/12 | S | TA | \xef\xbb\xbfdocs/a.md | changed | why | AC-1 |
+an indented row~  ROW
+a quoted row~> ROW
+a row with no leading pipe~1/12 | S | TA | docs/a.md | changed | why | AC-1 |
+two rows joined on one line~ROWROW
+a row joined to a row with no closing pipe~| 1/12 | S | TA | x | changed | why | AC-1| 2/12/2026 | S |
+BAD
+
+fresh_changes; printf '%s' "$(cat "$R/$MAIN_CHANGES")"$'\n'"$(change_row TA docs/main.md)" > "$R/$MAIN_CHANGES"
+table "$ITEM_T"; printf '%s' "$(change_row TB docs/item.md)" > "$R/$ITEM_T"
+table docs/harness-changes/BUG-2.md "$(change_row TB docs/two.md)"; join_changes "$R" > "$TMP/joined.md"
+for p in main item two; do
+  check "a file with no final newline does not swallow the next file's row (docs/$p.md)" row_has "$TMP/joined.md" "docs/$p.md" changed
+done
+fresh_changes; table "$ITEM_T" '| 1/12 | S | TA | docs/a.md | changed |\r'; join_changes "$R" > "$TMP/joined.md"
+check "a carriage return at a line's end is not read as a reason" test -z "$(row_has "$TMP/joined.md" docs/a.md changed && echo found)"
+
+check "no harness-changes file or folder here is a link" test -z "$(linked_changes "$ROOT")"
+check "everything in docs/harness-changes here is a file named <id>.md" test -z "$(stray_changes "$ROOT")"
+check "every item file here has the table header and no Baseline line" test -z "$(item_faults "$ROOT")"
+check "every line of the harness-changes files here is read as written" test -z "$(line_faults "$ROOT")"
+
+answers() {
+  local item task
+  join_changes "$1" > "$TMP/joined.md"
+  for item in docs/a.md docs/b.md 'gone one'; do
+    for task in '' TA TB; do row_has "$TMP/joined.md" "$item" 'changed|added' "$task" && printf 1 || printf 0; done
+    row_has "$TMP/joined.md" "$item" && printf 1 || printf 0
+  done
+  printf ' %s' "$(faults "$1" | grep -ac .)"
+}
+prop_rows() {
+  local R="$TMP/hcp" i j n row whole split f spots rows part ok=0 bad=0
+  local items=(docs/a.md docs/b.md 'check: gone one') changes=(changed added removed) tasks=(TA TB)
+  spots=("$MAIN_CHANGES" docs/harness-changes/FEAT-a.md docs/harness-changes/BUG-2.md docs/harness-changes/S9.md)
+  RANDOM=$SEED
+  for i in $(seq 1 30); do
+    n=$((RANDOM % 4 + 1)); rows=()
+    for ((j = 0; j < n; j++)); do
+      row=$(change_row "${tasks[RANDOM % 2]}" "${items[RANDOM % 3]}" "${changes[RANDOM % 3]}" "$([ $((RANDOM % 3)) -eq 0 ] || echo why)")
+      case $((RANDOM % 16)) in
+        0) row="\t$row" ;; 1) row="  $row" ;; 2) row="\xef\xbb\xbf$row" ;; 3) row="$row$row" ;;
+        4) row=${row/ S / S\\r } ;; 5) row=${row/ S / S\\t } ;; 6) row=${row/ S / S\\x00 } ;;
+      esac
+      rows+=("$row")
+    done
+    fresh_changes; table "$MAIN_CHANGES" "${rows[@]}"; whole=$(answers "$R")
+    fresh_changes; part=(); for ((j = 0; j < n; j++)); do part[RANDOM % 4]+="${rows[j]}"$'\n'; done
+    for j in "${!part[@]}"; do
+      f=${spots[j]}; mapfile -t split < <(printf %s "${part[j]}"); table "$f" "${split[@]}"
+      [ $((RANDOM % 2)) -eq 0 ] || sed -i 's/$/\r/' "$R/$f"
+      [ $((RANDOM % 2)) -eq 0 ] || truncate -s -1 "$R/$f"
+    done
+    [ $((RANDOM % 2)) -eq 0 ] || sed -i 's/\r$//' "$R/$MAIN_CHANGES"
+    split=$(answers "$R")
+    [ "$split" = "$whole" ] || { echo "case $i: one table gave $whole, split files $split (GUARD_SEED=$SEED)"; return 1; }
+    if [ "${whole##* }" = 0 ]; then ok=$((ok+1)); else bad=$((bad+1)); fi
+  done
+  [ "$ok" -ge 5 ] && [ "$bad" -ge 5 ] || { echo "too few of one kind: $ok clean, $bad faulty (GUARD_SEED=$SEED)"; return 1; }
+}
+echo "row split property seed: GUARD_SEED=$SEED"
+check "property: over 30 seeded tables, rows split across files are accepted and found exactly as in one table" prop_rows
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
