@@ -199,7 +199,7 @@ def compare_statuses():
     assert two["gone"] == [{"id": a["id"], "severity": "medium"}]
     text = report.render(two)
     assert "New 1, still open 1, not checked 0, gone 1." in text and "docs/x\\|y.md:3" in text
-    assert "| %s | medium | gone | No longer found, or its record changed |" % a["id"] in text
+    assert "| %s | medium | gone | No longer reported: fixed, closed or its record changed |" % a["id"] in text
     assert text.index(c["id"]) < text.index(b["id"])
     assert a["id"].startswith("SRE-miss-without-eval-") and len(a["id"]) == len("SRE-miss-without-eval-") + 16
 
@@ -1150,6 +1150,12 @@ def repeated_misses_are_ruled_on():
         assert "was seen 3 times" in text and "3 reviewer misses name" in text
         assert text.count("| Add an eval task, then record a decision |") == 2, text
         counts(report_on(made, "5", more, ids_in(more) + ids_in(more, "repeated-miss"), "4"), "0 findings. New 0")
+        high, low = [row("d", seen=4)], [row("d", seen=3)]
+        ruled = ids_in(high) + ids_in(high, "repeated-miss")
+        counts(report_on(made, "6", high, ruled), "0 findings. New 0")
+        text = report_on(made, "7", low, ruled, "6")
+        counts(text, "New 1, still open 0, not checked 0, gone 0.")
+        assert "was seen 3 times" in text, text
 
 
 def a_decision_stays_on_its_row():

@@ -1,6 +1,6 @@
 # sre
 
-A report on a project's harness records, run when you ask. It needs no credentials, network or model. It needs `bash`, `python3` and, for `cap.sh`, `jq`. Nothing is installed into the project.
+A report on a project's harness records, run when you ask. It needs no credentials, network or model. It needs `bash`, `python3` and, for `cap.sh`, `jq`. It also uses `git`. Without `git`, the head reads "unknown". Once an eval run is recorded, the evals source also cannot be read without it. Nothing is installed into the project.
 
 ## Run it
 
@@ -22,7 +22,7 @@ capabilities/cap.sh run sre --project ../app [-- --out DIR --previous FILE]
 
 ## Where reports go
 
-Each run writes `report.md` and `report.json` to `~/.armature-sre/runs/<project>-<path hash>/<date-time>/`, or to `--out`. Each run is compared with the newest earlier run in the default folder, or with `--previous`. Later runs do not find a report written with `--out`. An earlier report that cannot be loaded is passed over. If none can be loaded, the report header says so.
+Each run writes `report.md` and `report.json` to `~/.armature-sre/runs/<project>-<path hash>/<date-time>/`, or to `--out`. Each run is compared with the newest earlier run in the default folder, or with `--previous`. Later runs do not find a report written with `--out`. In the default folder, an earlier report that cannot be loaded is passed over. If one is found but none can be loaded, the report header says so. A `--previous` file that is missing, damaged or from another report version is refused: exit 2, and nothing is written.
 
 ## What it reads
 
@@ -33,7 +33,7 @@ Each run writes `report.md` and `report.json` to `~/.armature-sre/runs/<project>
 | review outcomes | Done rows in `docs/plan/progress.md`, with slices from `docs/plan/plan.md` |
 | change verdicts | Tables in `docs/evals.md` whose last column is `Verdict` |
 
-It copies no table text and no quotes into a report. It gives the file and line.
+It copies no free text and no quotes from these records into a report. It takes only ids, dates, counts and line numbers, and it names the file.
 
 ## What each finding means
 
@@ -50,7 +50,7 @@ Each finding has a mark:
 
 - **new**: not reported in the last run.
 - **still open**: reported before and still true.
-- **gone**: no longer found, or its record changed. It is listed once.
+- **gone**: no longer reported: fixed, closed or its record changed. It is listed once.
 - **not checked**: this run could not judge it, so it is kept. Its source was not read, or the decisions file could not be read.
 
 Other words in a report:
@@ -61,7 +61,7 @@ Other words in a report:
 
 ## Record a decision
 
-Add a row to `docs/sre/decisions.tsv` in the project. The command only reads this file. Each row has five columns, separated by tab characters, with no header line:
+Add a row to `docs/sre/decisions.tsv` in the project. Only the owner should add rows to it. The command only reads this file. Each row has five columns, separated by tab characters, with no header line:
 
 1. The finding id, copied from the report.
 2. The date, as dd/mm/yyyy.
@@ -86,7 +86,15 @@ SRE-miss-without-eval-0123456789abcdef	24/12/2026	no-eval	chat	No eval task for 
 - Two different words on the same latest day close nothing.
 - A date after tomorrow (UTC) refuses the whole file.
 - A bad row also refuses the whole file. The run exits 1 and each reviewer miss reads "not checked".
-- A miss reopens if you edit its date, its task ids or its "What slipped" text. A repeated miss also reopens when its count goes up.
+
+A decision stops applying when the finding's record changes:
+
+- A miss reopens if its date, its task ids or its "What slipped" text changes.
+- Adding or removing an identical row (same date, task and text) reopens those rows.
+- A repeated miss also reopens when its count changes, up or down.
+- A finding about a shared gate reopens when the gate text changes, or when the misses that name it change. A change only to capitals or spacing in the gate text does not count.
+
+Each reopened finding has another id, so it needs its own decision. A record put back as it was takes its old id, and the old decision applies again.
 
 ## Limits
 

@@ -270,7 +270,7 @@ def _findings(report):
     for f in report["findings"]:
         where = "not read in this run" if f["status"] == "not checked" and not f["evidence"] else _where(f["evidence"])
         rows.append(_row(f["id"], f["severity"], f["status"], f["detail"], where, RULES[f["rule"]][1]))
-    rows += [_row(g["id"], g["severity"], "gone", "No longer found, or its record changed", "", "") for g in report["gone"]]
+    rows += [_row(g["id"], g["severity"], "gone", "No longer reported: fixed, closed or its record changed", "", "") for g in report["gone"]]
     return rows
 
 
