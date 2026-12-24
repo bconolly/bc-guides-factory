@@ -86,7 +86,6 @@ prepare_diff() {
   if [ "$diff_bytes" -gt "$DIFF_PROMPT_MAX" ]; then diff_truncated=yes; else diff_truncated=no; fi
 }
 
-# A Baseline from before the agents were renamed holds the reviewer texts under their old names.
 audited_text() {
   local f="$1"
   gitx -C "$factory" cat-file -e "$baseline:$f" 2>/dev/null || case "$f" in
