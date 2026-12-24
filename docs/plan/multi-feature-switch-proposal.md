@@ -9,7 +9,7 @@ Builds on `parallel-items-proposal.md` (P1, built) and `second-feature-proposal.
 P1 is built but this repo does not use it: there is no `docs/plan/items/`, so every session shares one plan, marker and progress record.
 
 Measured 24/12/2026 with `git merge-tree`:
-- The heads of #198, #199, #202 and #203, merged in pairs: all six pairs conflict on `plan.md`, `APPROVED`, `progress.md` and `docs/harness-changes.md`. Two also conflict on `deferred.md`.
+- The heads of #198, #199, #202 and #203, merged in pairs: all six pairs conflict on `plan.md`, `APPROVED`, `progress.md` and `docs/harness-changes.md`. Four also conflict on `deferred.md`.
 - #201 and #169 already conflict with `main`.
 
 Ids collide too. `plan.md` records that the S40 criteria were renumbered twice after merges.
@@ -99,7 +99,7 @@ Cost: not estimated. New dependencies: none.
 
 ## Decisions for the owner
 
-- **D-1, open PRs.** Recommended: merge #198, #199, #202 and #203 first, one at a time. Bring #201 in as its own item after the switch. Park #169, which is 273 commits behind and changes the same hooks and skills as P1.
+- **D-1, open PRs.** Recommended: merge #198, #199, #202 and #203 first, one at a time. Bring #201 in as its own item after the switch. Park #169, which is 289 commits behind and changes the same hooks and skills as P1.
 - **D-2, item grouping.** Recommended: the table above.
 - **D-3, scope of the switch.** Recommended: a one-off for this repo. The alternative is teaching `intent-interview` to split an unfinished plan for every installed project, which is a larger feature.
 - **D-4, order.** Recommended: S50 before P2, since P2 is then the first item built the new way.
