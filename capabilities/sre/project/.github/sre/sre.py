@@ -24,24 +24,31 @@ LATER = ("its records are not read in this version", "arrives in a later version
 SOURCES = tuple((name, *records.READERS.get(name, LATER)) for name in report.SOURCE_NAMES)
 
 
+def distinct(found):
+    """One finding per id. An id stands for one subject, so two subjects under it are not merged."""
+    by_id = {}
+    for one in found:
+        if by_id.setdefault(one["id"], one)["subject"] != one["subject"]:
+            raise records.Unreadable("two different findings share one id")
+    return list(by_id.values())
+
+
 def collect(project):
     """A source's reader returns None when the source is absent, else its findings or outcomes."""
-    findings, outcomes, unread, not_measured = {}, [], [], []
+    findings, outcomes, unread, not_measured = [], [], [], []
     for name, why, how, read in SOURCES:
         try:
             found = read(project)
+            if found is not None and name != report.OUTCOMES:
+                found = distinct(found)
         except (OSError, ValueError) as error:
             why = str(error) if isinstance(error, records.Unreadable) else type(error).__name__
             unread.append({"source": name, "why": why})
             continue
         if found is None:
             not_measured.append({"source": name, "why": why, "how": how})
-        for one in found or ():
-            if name == report.OUTCOMES:
-                outcomes.append(one)
-            else:
-                findings.setdefault(one["id"], one)
-    return list(findings.values()), outcomes, unread, not_measured
+        (outcomes if name == report.OUTCOMES else findings).extend(found or ())
+    return findings, outcomes, unread, not_measured
 
 
 def decided(project, today):

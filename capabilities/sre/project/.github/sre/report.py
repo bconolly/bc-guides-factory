@@ -12,7 +12,9 @@ RUN_PATTERN = re.compile(r"[0-9]{8}T[0-9]{12}Z")
 MAX_CITED = 500
 MAX_FINDINGS = 10000
 MAX_ID = 40
-ANY_ID = re.compile(r"SRE-[a-z]{1,20}(?:-[a-z]{1,20}){0,5}-[0-9a-f]{8}")
+ID_HEX = 16
+_HASH = "[0-9a-f]{%d}" % ID_HEX
+ANY_ID = re.compile(r"SRE-[a-z]{1,20}(?:-[a-z]{1,20}){0,5}-" + _HASH)
 CLOSABLE = ("miss-without-eval", "repeated-miss")
 DECISIONS = "decisions"
 _REFUSED_EARLIER = " (one was found but refused: another report version, damaged or altered)"
@@ -46,7 +48,7 @@ def is_id(word):
 
 
 def finding_id(rule, subject):
-    return "SRE-%s-%s" % (rule, hashlib.sha256(("%s\0%s" % (rule, subject)).encode()).hexdigest()[:8])
+    return "SRE-%s-%s" % (rule, hashlib.sha256(("%s\0%s" % (rule, subject)).encode()).hexdigest()[:ID_HEX])
 
 
 def finding(rule, subject, severity, evidence, detail):
@@ -135,7 +137,7 @@ def _counts(value):
 
 
 _EVIDENCE = _record(path=_text, line=lambda v: _require(type(v) is int and v >= 1))
-_ID = _matches(r"SRE-(?:%s)-[0-9a-f]{8}" % "|".join(RULES))
+_ID = _matches(r"SRE-(?:%s)-%s" % ("|".join(RULES), _HASH))
 _FINDING = _record(id=_ID, rule=_one_of(*RULES), subject=_text, severity=_one_of(*SEVERITIES),
                    evidence=_list_of(_EVIDENCE), detail=_text, status=_one_of(None, "new", "still open", "not checked"),
                    unreported=lambda v: _require(type(v) is bool))
@@ -268,7 +270,7 @@ def _findings(report):
     for f in report["findings"]:
         where = "not read in this run" if f["status"] == "not checked" and not f["evidence"] else _where(f["evidence"])
         rows.append(_row(f["id"], f["severity"], f["status"], f["detail"], where, RULES[f["rule"]][1]))
-    rows += [_row(g["id"], g["severity"], "gone", "No longer found", "", "") for g in report["gone"]]
+    rows += [_row(g["id"], g["severity"], "gone", "No longer found, or its record changed", "", "") for g in report["gone"]]
     return rows
 
 

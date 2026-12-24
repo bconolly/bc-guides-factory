@@ -199,8 +199,9 @@ def compare_statuses():
     assert two["gone"] == [{"id": a["id"], "severity": "medium"}]
     text = report.render(two)
     assert "New 1, still open 1, not checked 0, gone 1." in text and "docs/x\\|y.md:3" in text
-    assert "| %s | medium | gone |" % a["id"] in text and text.index(c["id"]) < text.index(b["id"])
-    assert a["id"].startswith("SRE-miss-without-eval-") and len(a["id"]) == len("SRE-miss-without-eval-") + 8
+    assert "| %s | medium | gone | No longer found, or its record changed |" % a["id"] in text
+    assert text.index(c["id"]) < text.index(b["id"])
+    assert a["id"].startswith("SRE-miss-without-eval-") and len(a["id"]) == len("SRE-miss-without-eval-") + 16
 
 
 def carried_over_unread_runs():
@@ -353,7 +354,7 @@ def merged_is_never_above_reported():
     for seed in range(300):
         r = rng(seed)
         one = made(r, unread=[])
-        ids = [f["id"] for f in one["findings"]] + ["SRE-slo-missed-0000000%d" % i for i in range(3)]
+        ids = [f["id"] for f in one["findings"]] + ["SRE-slo-missed-%016d" % i for i in range(3)]
         ids += [report.finding_id("miss-without-eval", str(i)) for i in range(3)]
         picked = r.sample(ids, r.randint(0, len(ids)))
         latest = {i: r.choice([None, "accepted", "declined", "no-eval", "merged", "merged"]) for i in picked}
@@ -391,6 +392,41 @@ def known_names_only():
     except ValueError:
         return
     raise AssertionError("an unknown source counted as read")
+
+
+def ids_are_long_and_short_ones_refused():
+    seen = set()
+    for seed in range(300):
+        r = rng(seed)
+        rule, subject = r.choice(sorted(report.RULES)), word(r)
+        made_id = report.finding_id(rule, subject)
+        assert report.ANY_ID.fullmatch(made_id) and len(made_id.rpartition("-")[2]) == 16, seed
+        assert not report.ANY_ID.fullmatch(made_id[:-8]), seed
+        seen.add(made_id)
+    assert len(seen) > 250
+    good = report.compare(None, run([report.finding("evals-not-run", "a", "low", [], "A")]))
+    short = good["findings"][0]["id"][:-8]
+    for bad in (dict(good, findings=[dict(good["findings"][0], id=short)]), dict(good, gone=[{"id": short, "severity": "low"}])):
+        assert refused(json.dumps(bad)), bad
+
+
+def shared_ids_are_refused():
+    import sre
+    other = report.finding("evals-not-run", "x", "low", [], "A")
+    seen = set()
+    for seed in range(300):
+        r = rng(seed)
+        found = [dict(report.finding("miss-without-eval", r.choice("ab"), "low", [], "A"),
+                      id="SRE-miss-without-eval-%016d" % r.randrange(3)) for _ in range(r.randint(0, 4))]
+        ids = list(dict.fromkeys(f["id"] for f in found))
+        clash = len({(f["id"], f["subject"]) for f in found}) > len(ids)
+        sre.SOURCES = (("evals", "w", "h", lambda _: [other]), ("reviewer misses", "w", "h", lambda _: found))
+        findings, _, unread, _ = sre.collect(None)
+        assert [f["id"] for f in findings] == [other["id"]] + ([] if clash else ids), seed
+        why = {"source": "reviewer misses", "why": "two different findings share one id"}
+        assert unread == ([why] if clash else []), seed
+        seen.add(clash)
+    assert seen == {True, False}
 PY
 check "property: a report loads back equal" prop loads_back_equal
 check "property: finding ids do not depend on order" prop ids_ignore_order
@@ -410,6 +446,8 @@ check "text with hidden characters is refused" prop hidden_text_is_refused
 check "a run id holds ASCII digits only" prop digits_are_ascii
 check "an earlier report has a limit, and a full one never stops the next run" prop an_earlier_report_is_bounded
 check "review outcomes are checked, and never carried from an earlier report" prop outcomes_are_checked
+check "property: a finding id holds 16 characters of hash, and a shorter one is refused" prop ids_are_long_and_short_ones_refused
+check "property: two different subjects under one id refuse their source" prop shared_ids_are_refused
 
 CAP="$ROOT/capabilities/cap.sh"
 P="$W/proj"; mkdir -p "$P"; git -C "$P" init -q
@@ -924,8 +962,8 @@ WORDS = ["accepted", "declined", "no-eval", "merged"]
 NOW, BROKEN = datetime.datetime(2026, 12, 24, 14, 5, tzinfo=datetime.timezone.utc), []
 EMPTY = {"schema": report.SCHEMA, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None, "gone": [],
          "outcomes": [], "unread": [], "not_measured": [], "decisions": None, "refused_earlier": False}
-IDS = [report.finding_id("miss-without-eval", n) for n in "abc"] + ["SRE-slo-missed-00000000"]
-PIECES = ["\t", "\n", "\r\n", " ", "24/12/2026", "31/02/2026", "2026-12-24", "\u0662", "SRE-", "-1f0c9a2e", *IDS, *WORDS, *NOISE]
+IDS = [report.finding_id("miss-without-eval", n) for n in "abc"] + ["SRE-slo-missed-0000000000000000"]
+PIECES = ["\t", "\n", "\r\n", " ", "24/12/2026", "31/02/2026", "2026-12-24", "\u0662", "SRE-", "-1f0c9a2e1f0c9a2e", *IDS, *WORDS, *NOISE]
 
 
 def line(*cells):
@@ -979,6 +1017,7 @@ def refused_rows():
         assert read(made, line(*good) + "\r\n\n  \n") == {IDS[0]: "merged"}
         assert read(made, line(IDS[3], *good[1:])) == {IDS[3]: "merged"}
         for at, value, why in ((0, "SRE-miss-without-eval-xyz", "a finding id"), (0, "c4n", "a finding id"),
+                               (0, "SRE-miss-without-eval-1f0c9a2e", "a finding id is not in the expected form"),
                                (1, "31/02/2026", "a date"), (1, "1/2/2026", "a date"), (2, "Merged", "an unknown decision"),
                                (4, "  ", "a row without the owner's words"), (4, "\u200b\ufe0f ", "a row without"),
                                (4, "\u3164\u2800\U000e0100", "a row without")):
@@ -1029,7 +1068,7 @@ def no_words_reach_a_report():
             project, out = Path(made) / str(case), Path(made) / ("out%d" % case)
             miss = [["15/12/2026", "T1", "a", "b", "c", "1"], ["16/12/2026", "T2", "a", "b", "d", "1"]]
             ids = ids_in(miss)
-            ids += ["SRE-zzqx-0000000%d" % i for i in range(2)]
+            ids += ["SRE-zzqx-%016d" % i for i in range(2)]
             said = [line(r.choice(ids), "24/12/2026", r.choice(WORDS), noise(r), noise(r)) for _ in range(r.randint(1, 6))]
             if case % 3 == 0:
                 said.append(line(noise(r), noise(r)))
@@ -1184,7 +1223,7 @@ decided "$first|20/12/2026|no-eval" "$first|22/12/2026|declined"; from d2 "$D" 0
 check "  ...wins, and the miss is listed" grep -q '^7 findings' "$W/d2/report.md"
 decided "$first|20/12/2026|no-eval" "$first|20/12/2026|merged"; from d3 "$D" 0 "two decisions on one day"
 check "  ...close nothing and merge nothing" grep -q '^7 findings.*Merged 0 of 7 reported\.$' "$W/d3/report.md"
-printf 'SRE-slo-missed-00000000\t20/12/2026\taccepted\t\tc4n\n' > "$DEC"; from d4 "$D" 0 "a rule of a later version"
+printf 'SRE-slo-missed-0000000000000000\t20/12/2026\taccepted\t\tc4n\n' > "$DEC"; from d4 "$D" 0 "a rule of a later version"
 check "  ...is counted and said" grep -qx 'Decisions for a rule this version does not raise: 1\.' "$W/d4/report.md"
 printf 'c4n\n' > "$DEC"
 lost() {
