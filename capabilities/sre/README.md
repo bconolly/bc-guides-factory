@@ -112,6 +112,7 @@ A decision stops applying when the finding's record changes:
 - Adding or removing an identical row (same date, task and text) reopens those rows.
 - A repeated miss also reopens when its count changes, up or down.
 - A finding about a shared gate reopens when the gate text changes, or when the misses that name it change. A change only to capitals or spacing in the gate text does not count.
+- The `rag-unused` and `rag-empty` findings keep one id each, so a decision on one still applies after it is gone and raised again.
 
 Each reopened finding has another id, so it needs its own decision. A record put back as it was takes its old id, and the old decision applies again.
 
