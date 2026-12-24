@@ -159,3 +159,5 @@
 | S33-T4 | done | 3 | base: 9c9edafe851fb6aebf6cb510e777c0486094db53, head: 253bd7dc12754215b2ea3af035c216ca34fa9a0e, code: PASS, sec: PASS, deferred: 5, closed: code-1@2f, code-2@2f, code-3@3f, code-4@2f, code-5@2f, code-6@3f, code-7@3f, sec-1@2f, sec-2@2f, sec-3@3a, sec-4@1d, sec-5@2f, sec-6@2f, sec-7@2f, sec-8@2f, sec-9@1d, sec-10@1d, sec-11@3f, sec-12@2d, sec-13@3d |
 | S33-fix2 | done | 2 | base: 892dcad3d97f0f19f5a7efea6feb21bc786a80b0, head: d99ea620653b434f1d7af1302174bf695e61638a, cause: S33-T3, code: PASS, sec: PASS, deferred: 4, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2d, sec-1@2f, sec-2@2f, sec-3@2w, sec-4@2d, sec-5@2d, sec-6@2d |
 | slice S33 | judged-fail | 24/12/2026 |
+| slice S33 | judged-fail | 24/12/2026 |
+| S33-fix3 | done | 3 | base: 33145a9a64d11f14acfa7b50d02793d67ab9aaba, head: 1d24a811cd2866483da6d04b874dbf09b4f4b4d9, cause: S33-T3, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@3f, code-6@3d, sec-1@2f, sec-2@3f, sec-3@3f, sec-4@3f, sec-5@3d, sec-6@3d |

@@ -505,3 +505,6 @@ Card answers. The chosen rows are planned in slice S15.
 | S33-fix2-sec-4 | S33-fix2 | the lines that find the script folder still follow an exported CDPATH when started by a relative path (capabilities/cap.sh:3, capabilities/active-security/install.sh:4) | security-reviewer | planned in S35-T10 |
 | S33-fix2-sec-5 | S33-fix2 | a project given as exactly - means the previous folder to cd (capabilities/cap.sh:130, capabilities/active-security/install.sh:34) | security-reviewer | planned in S35-T10 |
 | S33-fix2-sec-6 | S33-fix2 | the guarded cd line exists in both capabilities/cap.sh:130 and capabilities/active-security/install.sh:34; share it in capabilities/_lib/plain.sh | security-reviewer | planned in S35-T10 |
+| S33-fix3-code-6 | S33-fix3 | cap.sh status says "not recorded" for a recorded capability when .armature or a parent folder cannot be searched; say it cannot be read (capabilities/cap.sh:256) | code-reviewer | open |
+| S33-fix3-sec-5 | S33-fix3 | cap.sh list leaves out its recorded mark in the same state; same fix as S33-fix3-code-6 (capabilities/cap.sh) | security-reviewer | open |
+| S33-fix3-sec-6 | S33-fix3 | the README describes the stop and the doctor warning for .armature only, not for a parent folder that cannot be searched (capabilities/README.md) | security-reviewer | open |

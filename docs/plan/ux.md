@@ -284,7 +284,7 @@ No screens. The new end of an install whose settings file was kept:
 
 No screens. Messages only.
 
-- AC-111: `doctor` warns after any install run through `cap.sh` that did not finish, whatever exit code the installer or a tool it runs gives, and also when the version record could not be written.
+- AC-111: `doctor` warns after any install run through `cap.sh` that did not finish, whatever exit code the installer or a tool it runs gives, and also when the version record could not be written. It covers an install once the capability's installer has started; when `.armature` cannot be opened, `cap.sh install` stops first with a clear message.
 - AC-112: After an uninstall says it kept a file, no later install or uninstall replaces or removes that file without `--force`, while the project's record `.armature/active-security.sha256` is present and undamaged. The protection ends if an install or uninstall runs while the file is gone. With a record it can tell is damaged, an install or uninstall without `--force` still keeps every file already there that the running version ships. The README says to commit that file and what happens when it is lost or damaged.
 - AC-113: `cap.sh`'s own messages, and those of the `active-security` installer, hold no control characters from a project's or a capability's files. Output of other capability scripts is not covered. It never suggests a command that holds an invalid name. `status` and `uninstall` finish when a link, folder or pipe stands where a file should be.
 - AC-114: A crash inside `cargo fuzz list` is reported as a tool error with exit 2, not as a crashed target.

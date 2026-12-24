@@ -201,6 +201,7 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 23/12/2026 | S22-T4 | a background job sweep in `tests/ci_test.sh` could fail by chance, because its result was collected by process number after bash had forgotten it | test run after a merge | code-reviewer check of background jobs whose results are collected late | 1 |
 | 23/12/2026 | S33-T1 | a documented fail-safe limit was accepted although it broke AC-106: an unedited 0.2.0 project keeps its old files. The brief to the developer asked for that limit | judge | code-reviewer check of the change against the wording of the criterion | 1 |
 | 24/12/2026 | S33-fix2 | a finding was marked fixed by a README note although it still broke AC-112 as worded: a damaged record loses the mark of a kept file this version does not ship. The brief asked for the note only | justicar | code-reviewer check of the change against the wording of the criterion | 2 |
+| 24/12/2026 | S33-T3, S33-fix2 | a hash record in a folder that cannot be searched counted as missing, so a kept file could be removed: no review tried file permission states against AC-112 | justicar | code-reviewer check of the change against the wording of the criterion, with permission states | 1 |
 
 ## Unhobbling measures
 
