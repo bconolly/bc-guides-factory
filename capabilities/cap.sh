@@ -124,9 +124,14 @@ validate_one() {
   [ -z "${c:-}" ]
 }
 
-resolve_project() {
+enter_project() {
+  local resolved
   [ -d "$project" ] || refuse "project folder not found: $project"
-  project="$(cd "$project" && pwd -P)"
+  resolved="$(CDPATH= cd -- "$project" 2>/dev/null && pwd -P)" || refuse "project folder cannot be entered: $project"
+  project="$resolved"
+}
+resolve_project() {
+  enter_project
   case "$project/" in "$CAPS"/*|"$(dirname "$CAPS")/") refuse "run this for your project, not the factory. Use --project DIR." ;; esac
 }
 record_file() { case "$1" in local) echo "$project/.armature/capabilities.local.json" ;; project) echo "$project/.armature/capabilities.json" ;; esac; }
@@ -223,8 +228,7 @@ do_uninstall() {
 
 do_run() {
   local m miss d; need_known "$name"; m="$(manifest_of "$name")"
-  [ -d "$project" ] || refuse "project folder not found: $project"
-  project="$(cd "$project" && pwd -P)"
+  enter_project
   jq -e '.commands.run' "$m" >/dev/null || refuse "$name has no run command"
   miss="$(missing_requires "$name")"; [ -z "$miss" ] || refuse "$name needs: $miss"
   for d in $(jq -r '.depends[]?' "$m"); do

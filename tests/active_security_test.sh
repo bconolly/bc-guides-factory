@@ -657,6 +657,7 @@ damage() {
     empty) : > "$W/dmg" ;;
     blank) printf '\n\r\n' > "$W/dmg" ;;
     cr) printf '\r' > "$W/dmg" ;;
+    cut) head -c -5 "$U/$REC" > "$W/dmg" ;;
   esac
   cp "$W/dmg" "$U/$REC"
 }
@@ -675,7 +676,7 @@ kept_doc() { upproject "$U"; echo mine >> "$U/$DOC"; cp "$UC/seed/$SCOPEREL" "$U
 doc_back() { cp "$(upsrc "$DOC")" "$U/$DOC"; }
 doc_stays() { cmp -s "$(upsrc "$DOC")" "$U/$DOC"; }
 : > "$W/locked"; chmod 000 "$W/locked"
-for how in bom utf16 nul empty blank cr locked; do
+for how in bom utf16 nul empty blank cr cut locked; do
   [ "$how" != locked ] || [ ! -r "$W/locked" ] || { echo "skip an unreadable hash record: root reads any file"; continue; }
   kept_doc; doc_back; damage "$how"; upinstall "$U"; installed=$CODE; said="$OUT"; later >/dev/null 2>&1
   check "install over a $how hash record marks a matching file as the owner's" eval '[ $installed = 0 ] && doc_stays'
@@ -697,7 +698,7 @@ for op in install uninstall; do
 done
 kept_doc; echo note > "$U/n.md"; printf '%s  n.md\n\0\n' "$ZERO" >> "$U/$REC"; upinstall "$U"
 check "a NUL byte in the record does not lose the mark of an unlisted file" grep -qxF "$ZERO  n.md" "$U/$REC"
-for how in empty blank cr; do
+for how in empty blank cr cut; do
   kept_doc; doc_back; damage "$how"; uun
   check "a plain uninstall over a $how hash record keeps a file an uninstall kept" eval '[ $CODE = 0 ] && doc_stays && grep -qF "kept your $DOC" <<<"$OUT"'
 done
@@ -723,9 +724,12 @@ ctl="$W/e"$'\e'"x"
 OUT="$(bash "$UI" status --project "$ctl" 2>&1)"
 check "a refusal that names a missing project prints no control characters" eval 'grep -qF "project folder not found" <<<"$OUT" && no_ctrl <<<"$OUT"'
 rm -rf "$ctl"; mkdir -p "$ctl"
-cd() { case "$1" in *$'\e'*) echo "bash: cd: $1: Permission denied" >&2; return 1 ;; esac; builtin cd "$@"; }
+cd() { case "$*" in *$'\e'*) echo "bash: cd: $*: Permission denied" >&2; return 1 ;; esac; builtin cd "$@"; }
 export -f cd; OUT="$(bash "$UI" status --project "$ctl" 2>&1)"; CODE=$?; unset -f cd
 check "a project folder that cannot be entered is named without control characters" eval '[ $CODE = 2 ] && grep -qF "project folder cannot be entered" <<<"$OUT" && no_ctrl <<<"$OUT"'
+mkdir -p "$W/cdp/here/proj" "$W/cdp/other/proj"
+(cd "$W/cdp/here" && CDPATH="$W/cdp/other" bash "$UI" install --project proj >/dev/null 2>&1)
+check "an exported CDPATH does not move a relative --project elsewhere" eval '[ -f "$W/cdp/here/proj/$RUNREL" ] && [ -z "$(ls -A "$W/cdp/other/proj")" ]'
 ln -s "$W" "$ctl/.github"; OUT="$(bash "$UI" install --project "$ctl" 2>&1)"
 check "a refusal that names a path in the project prints none" eval 'grep -qF "symbolic link" <<<"$OUT" && no_ctrl <<<"$OUT"'
 upproject "$ctl"; upinstall "$ctl"; check "install prints none either" no_ctrl <<<"$OUT"
@@ -759,7 +763,7 @@ for ((c = 0; c < CASES; c++)); do
       stop-force) pick cp chmod; OUT="$(stopped "$PICK" "$at" bash "$inst" install --project "$U" --force 2>&1)" ;;
       delete) rm -f "$U/$at"; unset "kept[$at]" ;;
       crlf) [ ! -f "$U/$REC" ] || crlf ;;
-      damage) pick bom utf16 nul empty cr; [ ! -f "$U/$REC" ] || damage "$PICK" ;;
+      damage) pick bom utf16 nul empty cr cut; [ ! -f "$U/$REC" ] || damage "$PICK" ;;
       uninstall) OUT="$(bash "$inst" uninstall --project "$U" 2>&1)" ;;
       stop-uninstall) OUT="$(stopped rm "$at" bash "$inst" uninstall --project "$U" 2>&1)" ;;
       junk) [ ! -d "$U/.armature" ] || echo junk >> "$U/$REC" ;;

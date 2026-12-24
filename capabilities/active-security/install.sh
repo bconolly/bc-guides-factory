@@ -31,7 +31,7 @@ done
 [ -n "$project" ] || usage
 [ -d "$project" ] || die "project folder not found: $project"
 [ ! -L "$project" ] || die "the project path is a symbolic link: $project"
-resolved="$(cd "$project" 2>/dev/null && pwd -P)" || die "project folder cannot be entered: $project"
+resolved="$(CDPATH= cd -- "$project" 2>/dev/null && pwd -P)" || die "project folder cannot be entered: $project"
 project="$resolved"
 case "$project/" in "$factory"/*) die "run this for a project, not inside the factory" ;; esac
 
@@ -86,7 +86,8 @@ record_safe() { armature_plain "$project" "$project/$record_rel"; }
 
 record_readable() { record_safe && [ -f "$project/$record_rel" ] && [ -r "$project/$record_rel" ]; }
 record_text() { LC_ALL=C sed $'s/\r*$//' "$project/$record_rel"; }
-record_usable() { record_readable && record_text >/dev/null 2>&1 && LC_ALL=C grep -a -q . <(record_text) && ! LC_ALL=C grep -a -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' <(record_text); }
+record_ends_whole() { [ "$(tail -c1 "$project/$record_rel" 2>/dev/null | wc -l)" -eq 1 ]; }
+record_usable() { record_readable && record_ends_whole && record_text >/dev/null 2>&1 && LC_ALL=C grep -a -q . <(record_text) && ! LC_ALL=C grep -a -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' <(record_text); }
 record_absent() { record_safe && [ ! -e "$project/$record_rel" ]; }
 record_refused() { ! record_usable && ! record_absent; }
 record_trouble="$record_rel is not a readable plain file of sha256 lines"

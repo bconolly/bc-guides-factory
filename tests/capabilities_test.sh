@@ -177,6 +177,16 @@ check "run passes extra arguments to the run command" bash -c "bash '$CAP' run r
 check "run substitutes the project in the run command" bash -c "bash '$CAP' run child --project '$P' >/dev/null 2>&1 && grep -qxF '$(cd "$P" && pwd -P)' '$W/child.calls'"
 check "run exits with the run command's own exit code" [ "$(FAIL_RUNNER=1 rc bash "$CAP" run runner --project "$P")" = 7 ]
 check "run is refused for a capability with no run command" [ "$(rc bash "$CAP" run demo --project "$P")" = 2 ]
+ctl="$W/e"$'\e'"x"; mkdir -p "$ctl" "$W/cdp/here/proj" "$W/cdp/other/proj"
+cd() { case "$*" in *$'\e'*) echo "bash: cd: $*: Permission denied" >&2; return 1 ;; esac; builtin cd "$@"; }
+export -f cd
+for c in "status demo" "run runner"; do
+  OUT="$(bash "$CAP" $c --project "$ctl" 2>&1)"; CODE=$?
+  check "$c on a folder that cannot be entered names it without control characters" eval '[ $CODE = 2 ] && grep -qF "cap: project folder cannot be entered" <<<"$OUT" && no_ctrl <<<"$OUT"'
+done
+unset -f cd
+(builtin cd "$W/cdp/here" && CDPATH="$W/cdp/other" bash "$CAP" install demo --project proj >/dev/null 2>&1)
+check "cap.sh does not follow an exported CDPATH for a relative --project" eval '[ -f "$W/cdp/here/proj/.armature/capabilities.local.json" ] && [ -z "$(ls -A "$W/cdp/other/proj")" ]'
 jq '.requires = ["bash","definitely-not-a-command"]' "$C/runner/capability.json" > "$W/m" && mv "$W/m" "$C/runner/capability.json"
 : > "$W/child.calls"
 check "run is refused when a required command is missing" [ "$(rc bash "$CAP" run runner --project "$P")" = 2 ]
