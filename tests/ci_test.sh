@@ -48,22 +48,44 @@ done
 printf '  - { "uses": a/b@v4 }\n  - uses: a/b@%s\n' "$H" > "$Y/pin.bad"
 check "actions_pinned: false for an unpinned quoted key in flow form" eval '! actions_pinned "$Y/pin.bad"'
 printf '  - uses: a/b@%s \043 v4\n' "$H" > "$Y/pin.note"
-check "actions_pinned: a caller may allow text after the commit" actions_pinned "$Y/pin.note" '( |$)'
+check "actions_pinned: a caller may allow text after the commit" actions_pinned "$Y/pin.note" comment
+for v in 'a commit only in a comment=  - uses: a/b@v4 \043 @@H@' 'a ? key=  ? uses\n  : a/b@main' 'an escaped key=  - "\\x75ses": a/b@main' \
+  'a key folded by a backslash=  - { "us\\\n  es": a/b@main }' 'an escaped name used by alias=  x: &k "\\u0075ses"\n  - *k : a/b@main' \
+  'a binary tag as the key=  - !!binary dXNlcw==: a/b@main' 'a flow mapping=  - {uses: a/b@main}' 'a ? key in a flow mapping=  - {? x: y}' \
+  'a lone CR=    run: x\r  - "u": a/b@main' 'a NUL byte=    run: x\000' 'a line separator inside a comment=  - uses: a/b@@H@ \043\xe2\x80\xa8 - x: y' \
+  'a value that goes on to the next line=  - uses: a/b@@H@\n      -more' 'a value that goes on after a blank line=  - uses: a/b@@H@\n\n     more' \
+  'a space before the colon=  - uses : a/b@@H@' 'a tab for the space=  - uses:\ta/b@@H@' 'the word in another line=    run: echo uses' 'a capital letter in the key=  - Uses: a/b@main'; do
+  line=${v#*=}
+  printf '  - uses: a/b@%s\n%b\n' "$H" "${line//@H@/$H}" > "$Y/pin.bad"
+  check "actions_pinned: false for ${v%%=*}" eval '! actions_pinned "$Y/pin.bad" comment'
+done
+printf '  - uses: a/b@%s\n\n    \043 a note\n    with:\n      x: y\n  - uses: a/b/c.yml@%s \043 v4\n' "$H" "$H" > "$Y/pin.note"
+check "actions_pinned: true with sibling keys, blank lines and a path after the repository" actions_pinned "$Y/pin.note" comment
 prop_pinned() {
-  local c i n kind tail ref end note f want got yes=0 no=0
+  local c i n at kind mode want got bad yes=0 no=0 f line rows col ind
+  local spoil=("@I@uses: a/b@v4" "@I@uses: a/b@${H:1}" "@I@uses: a/b@a$H" "@I@uses: a/b@v4 \\043 $H" "@I@uses: a/b@$H  " "@I@uses: a/b@$H x" "@I@uses: ./local"
+    "@I@? uses\\n: a/b@main" "@I@\"uses\": a/b@main" "@I@\"\\\\x75ses\": a/b@main" "@I@'uses': a/b@$H" "@I@{uses: a/b@main}" "@I@- {uses: a/b@$H}" "@I@Uses : &k uses")
   seed_rng 20261225
   for c in $(seq 120); do
-    f="$Y/pin.gen"; printf 'jobs:\n' > "$f"; n=$((RANDOM % 4)); want=1; [ "$n" -gt 0 ] || want=0
-    pick '[[:space:]]*$' '( |$)'; tail=$PICK
+    f="$Y/pin.gen"; rows=('jobs:'); n=$((RANDOM % 4)); want=1; [ "$n" -gt 0 ] || want=0
+    pick '' comment; mode=$PICK
+    pick '  - ' '      - ' '        '; ind=$PICK
     for ((i = 0; i < n; i++)); do
-      pick "$H" "$H" "$H" "$H" v4 "${H:1}" "a$H"; ref=$PICK; [ "$ref" = "$H" ] || want=0
-      note=$' \043 v4'; pick '' '' '  ' "$note" x; end=$PICK
-      case $end in "$note") [ "$tail" = '( |$)' ] || want=0 ;; x) want=0 ;; esac
-      pick '  - uses: ' '        uses: ' '      -   uses : '; printf '%sa/b@%s%s\n    run: x\n' "$PICK" "$ref" "$end" >> "$f"
+      line="${ind}uses: a/b@$H"; pick '' '' ' \043 v4' '  \043 uses: x@main'
+      [ -z "$PICK" ] || [ -n "$mode" ] || want=0
+      rows+=("$line$PICK")
+      pick '' '    run: x' '\043 note' ''; rows+=("$PICK")
     done
+    bad=$((RANDOM % 6)); at=$((RANDOM % ${#rows[@]})); line=${rows[at]}
+    case $bad in
+      0) pick "${spoil[@]}"; rows[at]="$line\\n${PICK//@I@/  }"; want=0 ;;
+      1) line=${line//\\043/$'\043'}; col=$((RANDOM % (${#line} + 1))); pick '\r' '\000' '\xc2\x85' '\xe2\x80\xa9'; rows[at]="${line:0:col}$PICK${line:col}"; want=0 ;;
+      2) [[ $line != *uses:* ]] || { rows[at]="$line\\n          more"; want=0; } ;;
+    esac
+    printf '%b\n' "${rows[@]}" > "$f"
     kind=$((RANDOM % 8)); case $kind in 0) f="$Y/pin.none"; want=0 ;; 1) f="$Y"; want=0 ;; esac
-    got=0; actions_pinned "$f" "$tail" 2>/dev/null && got=1
-    [ "$got" = "$want" ] || { echo "case=$c kind=$kind tail=$tail want=$want got=$got"; return 1; }
+    got=0; actions_pinned "$f" "$mode" 2>/dev/null && got=1
+    [ "$got" = "$want" ] || { echo "case=$c kind=$kind bad=$bad mode=$mode want=$want got=$got"; cat -v "$f"; return 1; }
     if [ "$got" = 1 ]; then yes=$((yes+1)); else no=$((no+1)); fi
   done
   [ "$yes" -gt 0 ] && [ "$no" -gt 0 ]
@@ -180,17 +202,31 @@ done
 W="$ROOT/template/.github/workflows/ci.yml"
 check "ci.yml keeps persist-credentials false on every checkout" bash -c "n=\$(grep -c 'actions/checkout@' '$W') && [ \"\$n\" -eq \"\$(grep -c 'persist-credentials: false' '$W')\" ]"
 check "ci.yml has at least four continue-on-error steps" bash -c "[ \$(grep -cF 'continue-on-error: true' '$W') -ge 4 ]"
-check "ci.yml has no mutation or coverage threshold" absent -iE 'thresholds|fail-under|fail-uncovered|"break"[[:space:]]*:|(^|[[:space:]])break[[:space:]]*:' "$W"
+check "ci.yml has no mutation or coverage threshold" no_gate "$W"
+for e in 'thresholds:' '  break: 50' '  "break": 50' '--fail-under-lines 80' '--fail-uncovered-lines 0'; do
+  printf '%s\n' "$e" > "$Y/gate.yml"; check "no_gate: false for [$e]" eval '! no_gate "$Y/gate.yml"'
+done
+check "no_gate: false for a missing file" eval '! no_gate "$Y/abs.none" 2>/dev/null'
 check "ci.yml timeouts: rust 55, web 35, and every report step has its own 15, 10 or 10" bash -c "grep -A3 -E '^  rust:' '$W' | grep -qF 'timeout-minutes: 55' && grep -A3 -E '^  web:' '$W' | grep -qF 'timeout-minutes: 35' && [ \$(grep -cE 'timeout-minutes: (15|10)\$' '$W') -ge 4 ]"
-check "ci.yml report steps come after the SBOM uploads" bash -c "ln() { grep -nF \"\$1\" '$W' | head -1 | cut -d: -f1; }; [ \"\$(ln 'name: sbom-rust')\" -lt \"\$(ln 'Install mutation and coverage tools')\" ] && [ \"\$(ln 'Install mutation and coverage tools')\" -lt \"\$(ln 'Mutation testing on changed code')\" ] && [ \"\$(ln 'Mutation testing on changed code')\" -lt \"\$(ln 'Coverage summary, Rust')\" ] && [ \"\$(ln 'name: sbom-web')\" -lt \"\$(ln 'Coverage summary, web')\" ] && [ \"\$(ln 'Coverage summary, web')\" -lt \"\$(ln 'Mutation testing on changed files')\" ]"
+check "ci.yml report steps come after the SBOM uploads" report_after_sbom "$W"
+for e in 'name: sbom-rust' 'name: sbom-web' 'Coverage summary, web'; do
+  { grep -vF "$e" "$W"; printf '%s\n' "$e"; } > "$Y/order.yml"
+  check "report_after_sbom: false with [$e] moved to the end" eval '! report_after_sbom "$Y/order.yml"'
+  grep -vF "$e" "$W" > "$Y/order.yml"
+  check "report_after_sbom: false with [$e] gone" eval '! report_after_sbom "$Y/order.yml"'
+done
 check "ci.yml Stryker is never downloaded by npx" bash -c "grep -qF 'npx --no -- stryker run' '$W' && absent -E 'npx +stryker' '$W'"
 
 PIN=11d5960a326750d5838078e36cf38b85af677262; export PIN
 P="$ROOT/.github/workflows/installer-windows-pr.yml"
 check "installer-windows-pr.yml triggers on pull_request for install.ps1 and its tests, never pull_request_target" bash -c "[ -f '$P' ] && grep -qE '^  pull_request:' '$P' && absent 'pull_request_target' '$P' && grep -qE '^\\s+paths: \\[install\\.ps1, tests/install\\.tests\\.ps1\\]' '$P'"
 read_only() {
-  [ "$(grep -cE "permissions[\"']?[[:space:]]*:" "$1")" -eq 1 ] && grep -qx 'permissions:' "$1" && grep -qx '  contents: read' "$1" &&
-  absent -E ":[[:space:]]*[\"']?write" "$1" && absent -E '"[^"]*\\[^"]*"[[:space:]]*:' "$1"
+  plain_yaml "$1" && [ "$(grep -aic permissions "$1")" -eq 1 ] &&
+  awk 's == 2 { if (!/^[ \t]*(#|$)/) { if (/^[ \t]/) bad = 1; s = 3 } }
+    s == 1 && !/^[ \t]*(#|$)/ { if ($0 != "  contents: read") bad = 1; s = 2 }
+    /^permissions:$/ { s = 1 }
+    END { exit bad || s < 2 }' "$1" &&
+  absent -E ":[[:space:]]*[\"']?write" "$1"
 }
 check "installer-windows-pr.yml pins checkout, drops credentials and is read-only" bash -c "grep -qF 'actions/checkout@$PIN' '$P' && grep -qF 'persist-credentials: false' '$P' && $(declare -f read_only) && read_only '$P'"
 check "installer-windows-pr.yml runs the tests under pwsh and powershell" bash -c "grep -qF 'pwsh -File tests/install.tests.ps1' '$P' && grep -qF 'powershell -File tests/install.tests.ps1' '$P'"
@@ -203,7 +239,6 @@ srt_labels() { awk '/^  [a-z0-9-]+:/ { if (sub(/^  /, "")) job = $1 } /^    runs
 check "every test.yml job that runs srt uses the same pinned runner label" bash -c "$(declare -f srt_labels) && l=\$(srt_labels '$T') && [ \$(printf '%s\n' \"\$l\" | grep -c .) -eq 1 ] && [ \"\$l\" != ubuntu-latest ]"
 
 yk() { printf '%s["'"'"']?(%s)["'"'"']?[ ]*:' "${2:-^ +(-[ ]+)?}" "$1"; }
-no_yaml_breaks() { LC_ALL=C absent -P '\r|\xc2\x85|\xe2\x80[\xa8\xa9]' "$1"; }
 no_top_defaults() { absent -E "$(yk defaults '^')" "$1"; }
 guard_step_ok() {
   local ik='if|continue-on-error'
@@ -809,6 +844,35 @@ for e in 'a double-quoted permissions key=$a\    "permissions": {contents: "writ
   'a space before the colon of a permissions key=$a\    permissions : {contents: read}' 'a tab before the colon of a permissions key=$a\    permissions\t: {contents: read}' \
   'a double-quoted write=$a\      contents: "write"' "a single-quoted write=\$a\\      contents: 'write'" 'a quoted write-all=$a\    x: "write-all"'; do
   check "read_only: refuses ${e%%=*}" edit_refused "$RO_FNS" read_only "$Y/ro.yml" "${e#*=}"
+done
+for e in 'a second permissions key on a job=$a\    permissions:\n      contents: read' 'a second permissions key in flow form=$a\    x: {permissions: {}}' \
+  'a ? permissions key=$a\    ? permissions\n    : {}' 'an escaped key with another name=$a\    "a\\x62": c' 'write access on the next line=s/^  contents: read$/&\n  issues:\n    write/' \
+  'another scope beside contents=s/^  contents: read$/&\n  issues: read/' 'write-all=s/^permissions:$/permissions: write-all/' 'no permissions block=/^permissions:$/,/contents/d' 'a CR=s/runs-on: x/runs-on: x\r/' 'a second key with a capital=$a\    Permissions: {}'; do
+  check "read_only: refuses ${e%%=*}" edit_refused "$RO_FNS" read_only "$Y/ro.yml" "${e#*=}"
+done
+
+own_workflows_listed() { [ "$(LC_ALL=C ls -A "$1")" = $'installer-windows-pr.yml\ntest.yml' ]; }
+each_workflow() {
+  local verdict=$1 f n=0; shift
+  while IFS= read -r -d '' f; do "$verdict" "$f" || { echo "refused: $f"; return 1; }; n=$((n+1)); done < <(find "$@" -path '*/.github/workflows/*' ! -type d -print0)
+  [ "$n" -gt 0 ]
+}
+pinned_with_comment() { actions_pinned "$1" comment; }
+IW=("$ROOT/template" "$ROOT/capabilities")
+check ".github/workflows/ holds the two listed workflows and nothing else" own_workflows_listed "$ROOT/.github/workflows"
+for e in extra.yml .hidden.yml other.yaml notes; do
+  rm -rf "$Y/own"; cp -R "$ROOT/.github/workflows" "$Y/own"; : > "$Y/own/$e"
+  check "workflow names: refused with $e added" eval '! own_workflows_listed "$Y/own"'
+done
+rm -rf "$Y/own"; cp -R "$ROOT/.github/workflows" "$Y/own"; rm "$Y/own/test.yml"
+check "workflow names: refused with a listed workflow gone" eval '! own_workflows_listed "$Y/own"'
+check "every installed workflow is read-only" each_workflow read_only "${IW[@]}"
+check "every installed workflow and every one of this repository pins each action" each_workflow pinned_with_comment "${IW[@]}" "$ROOT/.github"
+check "installed workflows: refused when none is found" eval '! each_workflow read_only "$Y/own/none" 2>/dev/null'
+for e in ci.yml .late.yaml late.txt; do
+  rm -rf "$Y/inst"; mkdir -p "$Y/inst/.github/workflows"; cp "$Y/ro.yml" "$Y/inst/.github/workflows/ok.yml"
+  sed '$a\    permissions: write-all' "$Y/ro.yml" > "$Y/inst/.github/workflows/$e"
+  check "installed workflows: refused for write access in $e" eval '! each_workflow read_only "$Y/inst" >/dev/null'
 done
 sweep_bg() { { "${@:2}" > "$Y/sweep.$1"; echo $? > "$Y/sweep.$1.rc"; } & }
 sweep_ok() { wait "$2" 2>/dev/null; [ "$(cat "$Y/sweep.$1.rc" 2>/dev/null)" = 0 ] && [ -f "$Y/sweep.$1" ] && [ ! -s "$Y/sweep.$1" ]; }
