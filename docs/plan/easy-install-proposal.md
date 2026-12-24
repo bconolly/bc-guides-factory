@@ -1,12 +1,12 @@
 ---
 name: easy-install-proposal
 description: Proposed slices S47 to S49, a setup plugin and a verified one-command download that both run the existing installer.
-status: direction chosen by the owner 24/12/2026, awaiting licence choice and plan approval, no code until approved
+status: all questions answered by the owner 24/12/2026, awaiting plan approval, no code until approved
 date: 24/12/2026
 ---
 # Proposal: easy install for Armature
 
-The owner answered the questions on 24/12/2026. One is still open: the licence (D-S49-3). The rest is the evidence and the build detail.
+The owner answered every question on 24/12/2026. The plan itself still needs approval. The rest is the evidence and the build detail.
 
 ## Intent
 
@@ -48,9 +48,9 @@ Both check the computer, ask the same six questions and run the same `install.sh
 | Effort | Large: rename and retest | About 1,180 lines | Unknown | About 1,280 lines |
 | Main risk | Looks safe, is not | Installing inside a session | Teaches people to paste download commands | Two routes to support |
 
-## Licence: still open
+## Licence: free to use, no resale
 
-The owner chose a free, public marketplace. Today's licence does not allow that.
+The owner chose a free, public marketplace, and a licence that is free to use with no resale. Today's licence does not allow that, so it needs new wording.
 
 - `LICENSE` grants use only to people who bought the template and bars sharing it. The README says the same.
 - The bundled `security-audit` skill has its own MIT licence and must keep it.
@@ -74,7 +74,7 @@ This is not legal advice. Ask a lawyer to check the wording.
 | D-S49-2 | Does this repo stay public? | Yes, it follows from D-S49-1 |
 | D-S47-2 | Where do upgrades run? | Allowed in Claude Code (recommended: own terminal) |
 | D-S47-3 | When does it start? | After S31, S32-T1 and #169 |
-| D-S49-3 | Which licence? | **Open.** Recommended: free to use, no resale, because it is closest to today's terms and can be loosened later. Alternative: open source |
+| D-S49-3 | Which licence? | Free to use, no resale (as recommended). The owner supplies the wording, checked by a lawyer |
 
 ## Work in progress it depends on
 
@@ -191,6 +191,5 @@ The new marketplace needs its own name (`bc-guides`), because `plugins/` already
 
 ## On approval
 
-1. Record the licence choice here.
-2. Add the criteria, tasks and security rows to the plan files, and run `plan-approval`.
-3. Run `build-slice` for S47, then S48 and S49.
+1. Add the criteria, tasks and security rows to the plan files, and run `plan-approval`.
+2. Run `build-slice` for S47, then S48 and S49.
