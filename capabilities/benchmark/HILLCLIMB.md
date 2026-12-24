@@ -55,7 +55,7 @@ Stop when any one holds: 3 rounds in a row with no change larger than the spread
 
 A round must not change any of these. A round that touches one is void and its scores are discarded.
 
-- `code-reviewer`, `security-reviewer`, `judge` and `build-slice`.
+- `code-reviewer`, `security-reviewer`, `justicar` and `build-slice`.
 - Fixtures, `CHECK` lines and grading (`replay.sh`, `capabilities/_lib/`).
 - `capabilities/benchmark/replay/limits.env`.
 - Root `.claude/`.

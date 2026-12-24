@@ -5,7 +5,7 @@ description: Design the user experience first. Mock up screens with the designer
 # UX first
 
 ## Purpose
-Design the experience before the architecture. The mockups become the acceptance criteria that the judge scores later.
+Design the experience before the architecture. The mockups become the acceptance criteria that the justicar scores later.
 
 ## Steps
 With `docs/plan/items/`, follow `plan-approval` Item mode: the files named below are the item's, in `<D>`; read the shared ones too, for the app as it is now. Give `<D>` to the agent. The shared `armature.css` is not replaced for one feature.
