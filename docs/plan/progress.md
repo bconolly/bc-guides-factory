@@ -175,3 +175,5 @@
 | P1-T7-flaky-1 | done | 1 | base: c11a941de99e211288d97ab48a111302d8854ae8, head: edefa1f6321a7a5a09fb74108b5280c9a8d983ee, code: PASS, sec: PASS, deferred: 1, closed: sec-1@1d |
 | slice S23 | judged-fail | 24/12/2026 |
 | S23-fix2 | done | 3 | base: 85b6c85022dc90ae3baf3a28551abfdff18c0322, head: 720d06687c82e660406cf023e7e14bf75e5ab59a, cause: S23-T4, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@3d, code-6@3f, code-7@3f, sec-1@2f, sec-2@3d, sec-3@3d |
+| slice S23 | judged-fail | 24/12/2026 |
+| slice S23 | accepted with open criteria: AC-157 | 24/12/2026 | msg: "Accept AC-157 as it is (Recommended)" |

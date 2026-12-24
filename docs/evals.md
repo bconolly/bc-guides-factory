@@ -189,6 +189,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 24/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 7 of 8 met. AC-112 partly met: when the `.armature` folder cannot be searched, its record counts as missing, so a kept file that matches a shipped version can be removed. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S33 | Acceptance criteria | pass | SCORE: 8 of 8 met, after S33-fix3 made active-security stop when `.armature` or its record cannot be opened. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S23 | Acceptance criteria | fail | SCORE: 8 of 9 met. AC-157 partly met: a trailing comment with a quote after a colon, such as `# note: "fast" runner`, is refused. | not exercised | not yet |
+| 24/12/2026 | bc-guides-factory | S23 | Acceptance criteria | fail | SCORE: 8 of 9 met, after S23-fix2. AC-157 partly met: a comment with "uses" inside a longer word, such as `# reuses the "cargo" cache`, is refused. The owner accepted it. | not exercised | not yet |
 
 ## Reviewer misses
 
@@ -209,6 +210,7 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 24/12/2026 | S33-fix2 | a finding was marked fixed by a README note although it still broke AC-112 as worded: a damaged record loses the mark of a kept file this version does not ship. The brief asked for the note only | justicar | code-reviewer check of the change against the wording of the criterion | 2 |
 | 24/12/2026 | S33-T3, S33-fix2 | a hash record in a folder that cannot be searched counted as missing, so a kept file could be removed: no review tried file permission states against AC-112 | justicar | code-reviewer check of the change against the wording of the criterion, with permission states | 1 |
 | 24/12/2026 | S23-T4 | the workflow checks refused a valid trailing comment that holds a quote after a colon, although AC-157 accepts a comment that holds quotes; the tests had whole-line comments and two trailing ones without a colon | justicar | code-reviewer tries each form a criterion names in every place it can appear, such as whole-line and trailing comments | 1 |
+| 24/12/2026 | S23-fix2 | a comment with "uses" inside a longer word, such as `# pauses at night`, is refused, although AC-157 limits only comments that mention `uses`; both reviewers took the word rule as settled | justicar | code-reviewer also tries longer words that contain the word a rule searches for | 1 |
 
 ## Unhobbling measures
 
