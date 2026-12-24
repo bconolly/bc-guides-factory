@@ -215,6 +215,15 @@ Added 22/12/2026. No new trust boundary, secret, permission, dependency or actio
 
 Added 23/12/2026. No new trust boundary, secret, permission, dependency or action. The slice tightens the row "harness text changes to deny rules and sandbox" above. S22-T2 updates that row: a recorded head must be 7 to 40 hex characters, a clean merge is skipped only when merging that one file by its path gives the same mode and bytes, and `check-patterns.sh` needs a reasoned row for each task that changes it after commit f797c65. It then removes the rename residual. The main risk is weakening a check while rewriting it: AC-94 forbids that, and both reviewers check it.
 
+## Hidden character check and workflow pins (S23)
+
+Added 23/12/2026. No new trust boundary, secret, permission, dependency or action.
+
+- **Looser, chosen by the owner:** real images and PDFs are skipped in `.github/`, `.claude/` and `docs/plan/`, as binary files already are elsewhere. Text hidden inside a real image or PDF is then not reported. A file must match by both name and first bytes, so a script or instruction file cannot use the rule by its name alone.
+- **Stricter:** a stray byte or a `.gitattributes` encoding no longer hides a character, and a file name can no longer write its own line in the CI log.
+- **Stricter:** a workflow of this repository, or an installed one, that names a container image must pin it by its full digest.
+- Still not covered: a Ctrl-C during a hidden key entry when the caller catches it (the flaky checks are deleted by the owner's choice); the content of a submodule, which is now named in the output, and a file left out of the list by an owner-reviewed `.github/` change.
+
 # Second feature (P1 rest and P2) security
 
 No sign-in, roles or dependencies added. Same standards as the parallel items rows (A01, A03).

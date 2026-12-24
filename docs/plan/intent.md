@@ -121,6 +121,10 @@ Added 22/12/2026 at the owner's request: CI takes too long, so speed it up witho
 
 Added 23/12/2026. The owner chose to plan the 29 open review notes about guard and CI checks that can pass when they should fail (card "Plan group 1 (Recommended)"). Six open S21 notes on the same test files are added. Success: AC-87 to AC-95. Out of scope: groups 2 to 6 of the old notes, which get their own slices, and a required merge check, which the owner chose to leave (card "Leave merges unblocked").
 
+## Hidden character check and workflow pins (S23)
+
+Added 23/12/2026. The owner chose a small slice for the 13 open notes that no other plan covers (card "Draft a small S23 here (Recommended)"): five about the hidden character check installed in other projects, two about workflow files, and six from S22-fix1. A false alarm found while planning is added (card "Skip real images and PDFs (Recommended)"). Success: AC-131 to AC-137. Out of scope: every other old note. Pull request #191 plans the group 4 notes in S31 and S35.
+
 # Second feature, added 22/12/2026
 
 Approved for planning by the owner on 22/12/2026 (msg: "Approved"). It is kept beside the intents above.

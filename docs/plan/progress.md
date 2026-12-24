@@ -167,3 +167,13 @@
 | slice S33 | judged-fail | 24/12/2026 |
 | slice S33 | judged-fail | 24/12/2026 |
 | S33-fix3 | done | 3 | base: 33145a9a64d11f14acfa7b50d02793d67ab9aaba, head: 1d24a811cd2866483da6d04b874dbf09b4f4b4d9, cause: S33-T3, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@3f, code-6@3d, sec-1@2f, sec-2@3f, sec-3@3f, sec-4@3f, sec-5@3d, sec-6@3d |
+| S23-T1 | done | 3 | base: 2c1acb316fbe67fe21355c7312ca298eebd2f754, head: 8eed28723120aac2f0dc2c9530aab2ba54654ce7, code: PASS, sec: CHANGES, owner accepted S23-T1-sec-3, 24/12/2026, deferred: 6, closed: code-1@2f, code-2@2f, code-3@2f, code-4@3d, code-5@3d, sec-1@2f, sec-2@2f, sec-3@3a, sec-4@3f, sec-5@3d, sec-6@3d, sec-7@3d, sec-8@3d, msg: "Accept S23-T1-sec-3 (Recommended)" |
+| S23-T2 | done | 2 | base: ee8454f4280f728544677abd97b952e0d2d91b84, head: 70734409c850cb363e442631d59fd74ba910a372, code: PASS, sec: CHANGES, owner accepted S23-T2-sec-1, 24/12/2026, deferred: 4, closed: code-1@2f, code-2@2f, sec-1@2a, sec-2@2f, sec-3@2f, sec-4@2f, sec-5@2f, sec-6@1d, sec-7@2d, sec-8@2d, sec-9@2d, msg: "Accept S23-T2-sec-1 (Recommended)" |
+| S23-T3 | done | 2 | base: 5569699f59e6b92a4ad361e6bb5e006fab8da517, head: 343afe1676c1545087b12d6f67e34fa61583d4d3, code: PASS, sec: PASS, deferred: 5, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@2f, sec-2@2f, sec-3@2f, sec-4@1d, sec-5@1d, sec-6@2d, sec-7@2d |
+| S23-fix1 | done | 1 | base: 49cb5f80e0e1560f630b75e4418bdd0c00c54290, head: 86a740971efeb1bb8999cd16f95d964e3eb5d615, cause: S23-T3, code: PASS, sec: PASS, deferred: 6, closed: code-1@1d, code-2@1d, sec-1@1d, sec-2@1d, sec-3@1d, sec-4@1d |
+| S23-T4 | done | 3 | base: d53c6628f61ecfb51089506b35e3908dcbf28528, head: dc4fb177fe558c424ea09717fa3b50e734b47fe6, code: PASS, sec: CHANGES, owner accepted S23-T4-sec-2, 24/12/2026, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, code-4@3f, code-5@3d, sec-1@2f, sec-2@3a, sec-3@2f, sec-4@2f, sec-5@2f, sec-6@3f, sec-7@3d, sec-8@3d, msg: "Accept S23-T4-sec-2 (Recommended)" |
+| P1-T7-flaky-1 | done | 1 | base: c11a941de99e211288d97ab48a111302d8854ae8, head: edefa1f6321a7a5a09fb74108b5280c9a8d983ee, code: PASS, sec: PASS, deferred: 1, closed: sec-1@1d |
+| slice S23 | judged-fail | 24/12/2026 |
+| S23-fix2 | done | 3 | base: 85b6c85022dc90ae3baf3a28551abfdff18c0322, head: 720d06687c82e660406cf023e7e14bf75e5ab59a, cause: S23-T4, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@3d, code-6@3f, code-7@3f, sec-1@2f, sec-2@3d, sec-3@3d |
+| slice S23 | judged-fail | 24/12/2026 |
+| slice S23 | accepted with open criteria: AC-157 | 24/12/2026 | msg: "Accept AC-157 as it is (Recommended)" |
