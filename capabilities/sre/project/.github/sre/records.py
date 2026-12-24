@@ -312,7 +312,7 @@ def _cut(line, column):
     """The line with its slice cell cut to the id, when the cell goes on to name the slice. plan-slices.sh splits
     on every pipe, so after an escaped one the cell at this place is not the slice cell.
     """
-    cells = line.split("|")
+    cells = line.split("|", column + 1)
     if column < len(cells) and not any(cell.endswith("\\") for cell in cells[1:column]):
         if match := _NAMED.fullmatch(cells[column]):
             cells[column] = " %s " % match[1]
@@ -331,9 +331,8 @@ def _scratch_plan(plan):
             column = None
         elif line.lstrip(" \t").startswith("|"):
             line = _BLANKS.sub(" ", line)
-            cells = line.split("|")
-            if re.search("task[ ]*id", cells[1].lower()):
-                column = _slice_column(cells)
+            if re.search("task[ ]*id", line.split("|", 2)[1].lower()):
+                column = _slice_column(line.split("|"))
             elif n < len(lines) and _is_separator(lines[n].strip()):
                 column = None
             elif column == 0:

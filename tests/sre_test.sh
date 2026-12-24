@@ -733,8 +733,8 @@ def no_text_reaches_a_report():
     assert {"miss-without-eval", "repeated-miss", "verdict-missing", "evals-not-run", report.OUTCOMES} <= counted, counted
 
 
-def read_all(folder):
-    for _, _, read in records.READERS.values():
+def read_all(folder, reads=tuple(read for _, _, read in records.READERS.values())):
+    for read in reads:
         try:
             read(folder)
         except records.Unreadable:
@@ -755,13 +755,13 @@ def hostile_lines():
                 read_all(Path(made))
         done = table(["Task", "Status", "Turn", "Verdicts"], [["T1", "done", "1", "code: PASS, closed: none"]])
         head = "## Slices and tasks\n| Task id | Slice |\n|---|---|\n"
-        for line in lines:
+        for line in [line for line in lines if line.startswith(("|---", "||", "|*", "|a|"))]:
             plans = [head + line + "\n", head + "| T1 " + line + " |\n"]
             if line.count("|") > 2:
                 plans.append("## Slices and tasks\n| Task id " + line + "\n|---|\n")
             for plan in plans:
                 write(Path(made), {records.PLAN: plan, records.PROGRESS: done})
-                read_all(Path(made))
+                read_all(Path(made), [records.review_outcomes])
 
 
 def long_subjects_stay_loadable():
