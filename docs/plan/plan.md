@@ -16,6 +16,8 @@ Sixth intent: make every safeguard work or say plainly that it does not, keep on
 
 Seventh intent: clear the deferred list. The owner chose on 23/12/2026 to plan all small findings from S33 (S33-T3 and S33-T4) and to sort the older open ones into ten groups: new work goes in S35, five rows join S31-T2 and S34-T5, GitHub settings are the owner's, and the rest stay open.
 
+Eighth intent: let someone who is not very technical add Armature to a project, through a setup plugin in Claude Code or one verified download command, with every safety feature still in place (S47 to S49). The owner chose on 24/12/2026: both routes, free on a public marketplace, a free-to-use licence with no resale, and upgrades allowed inside Claude Code behind its approval prompt. Details: `docs/plan/easy-install-proposal.md`.
+
 ## UX and acceptance criteria
 
 No screens. Terminal mockups and the criteria are in `docs/plan/ux.md`. No designer agent was run; the mockups are text written by the main session.
@@ -168,6 +170,20 @@ S31 replaces the PowerShell installer behind AC-30 and AC-85. Both still hold fo
 - AC-123: Each record or guide named for S35-T8 matches the code and the owner's decisions.
 - AC-124: The scoring agent is `justicar` and the design agent is `magos` in the root `.claude/` and `template/`, with tools and models unchanged, and every check that named the old agents names the new ones with none removed or weakened.
 
+### Easy install (S47 to S49) acceptance criteria
+
+- AC-139: `LICENSE`, the README and the plugin manifest state the licence chosen in D-S49-3, and the `security-audit` skill keeps its MIT licence.
+- AC-140: `doctor.sh` changes nothing, names each missing item with a reason and a fix command for macOS, Debian or Ubuntu, Fedora or WSL2, and exits 1 if a required item is missing. On an unknown system it says so and does not guess a command.
+- AC-141: `install.sh --answers <file>` reads the six answers as plain text, never runs them, and asks nothing. A missing, repeated or unknown answer stops it before any file is written.
+- AC-142: When the installer cannot write to a path it needs, such as inside a sandbox, it stops before writing anything and prints the command to run in a terminal.
+- AC-143: `/armature:setup` starts only when the user types it. It runs `doctor` first and stops on a missing item, shows the answers and target folder, and installs only after a yes. On native Windows it changes nothing and explains WSL2.
+- AC-144: The plugin adds no hooks, agents, MCP servers or `bin/` folder, and holds no second copy of the installer or template in git. An install through it gives the same files as `install.sh`.
+- AC-145: In a project that already has Armature, setup shows a dry run, then upgrades only after a yes and Claude Code's own approval prompt. Without both, it changes nothing and prints the terminal command. No deny, ask or sandbox rule is loosened.
+- AC-146: The release zip is built from a tag, contains no links, installs with no network access, and has a published SHA-256. Building the same tag twice gives the same hash.
+- AC-147: The README lists every item in the table above, and a person who has not used Armature completes each route from the README alone.
+- AC-148: `install.sh --upgrade --dry-run` lists what would be replaced, added, kept and removed, and changes no file. `--upgrade` inside Claude Code still refuses without `--approved-in-chat`.
+- AC-149: The README's download line names one version and its SHA-256. A changed, cut-off or missing download runs nothing and leaves the project unchanged. It works with the tools that come with macOS, Ubuntu and WSL2, or says what is missing.
+
 ## Architecture
 
 Summary of `docs/plan/architecture.md`. One transition table per machine in `docs/machines/`. A Python engine over the standard-library `sqlite3`, behind `scripts/fsm/fsm.sh`, commits state and a hash-chained history row in one transaction. A committed JSONL export rebuilds the database. `progress.md` and a compact state are generated views, so the existing hooks keep working in S1. A linter checks the tables. S1 changes no `.claude/` hook (P1 does, applied by the owner by hand because the gate protects `.claude/`); hooks move onto the engine in S2. Existing precedent: `capabilities/benchmark/hillclimb-state.sh` and `tests/hillclimb_state_test.sh`. Note: `progress-check.sh` says it deliberately checks no legal transitions, because Stop fires only at turn end; the engine checks each transition at the moment it is made.
@@ -186,6 +202,8 @@ S31 to S34: section "Honest safeguards and headers (S31 to S34) architecture" of
 
 S33-T3, S33-T4 and S35: no new part. Fixes stay in the files that hold the rule today (section "Deferred list (S33 follow-up and S35) architecture" of `docs/plan/architecture.md`).
 
+S47 to S49: section "Easy install (S47 to S49) architecture" of `docs/plan/architecture.md`. A setup plugin and a release zip both deliver the one `install.sh`. One script checks the computer.
+
 ## Security
 
 Summary of `docs/plan/security.md`. No sign-in. Roles: owner, developer agent, code and security reviewers, judge; the role is declared per call and the owner's typed yes stays the real guard. Six rows for the engine: five open (planned) and one accepted by you (engine availability, with a `rebuild` recovery). The rows turn mitigated when T2, T3, T4 and T5 tests pass. No new dependency. Four P1 rows (branch name path escape, marker reuse, unparsable branch, shared files) are open (planned) and settled with you on 20/12/2026; they turn mitigated when the P1-T1 and P1-T2 tests pass.
@@ -203,6 +221,8 @@ S30: five rows in the shared brain section of `docs/plan/security.md`, two mitig
 S31 to S34: four rows in section "Honest safeguards and headers (S31 to S34)" of `docs/plan/security.md`, all open (planned). No new secret, permission or dependency.
 
 S33-T3, S33-T4 and S35: three rows in section "Deferred list (S33 follow-up and S35)" of `docs/plan/security.md`, all open (planned). One lock file for `srt`, no new package.
+
+S47 to S49: five rows in section "Easy install (S47 to S49)" of `docs/plan/security.md`, all open (planned). No new secret or dependency.
 
 ## Cost
 
@@ -223,6 +243,8 @@ S33-T3, S33-T4 and S35: three rows in section "Deferred list (S33 follow-up and 
 
 - S33-T3, S33-T4 and S35: no paid service. Agent tokens and CI minutes: unknown.
 
+- S47 to S49: no new paid service. A lawyer's check of the licence: unknown. Agent tokens: unknown.
+
 ## CI and deployment
 
 CI: `.github/workflows/test.yml` runs `bash tests/run-all.sh`, so adding `fsm` to the list in `tests/run-all.sh` puts the new test in CI. The new test and edits to `tests/run-all.sh` may need a reasoned row in `docs/harness-changes.md`, and an entry in `tests/fixtures/gate-tests.txt` if it counts as a gate test; to confirm in T5. Deployment: not deployed.
@@ -240,6 +262,8 @@ S30: no new tests and no `.github/` change. The existing comment and hidden-char
 S31 to S34: S31-T2 edits both installer workflows, S32-T2 adds `security.yml` to the template, and S34-T4 adds the header check to CI. Not deployed.
 
 S35: S35-T5 pins the `uv` version in `test.yml`, with the matching change in `tests/ci_test.sh`. S35-T2 changes scripts installed into other projects. Not deployed.
+
+S47 to S49: the new tests join `tests/run-all.sh`. S49-T1 adds a release workflow, which needs the owner's approval. The owner publishes each release.
 
 ## Slices and tasks
 
@@ -439,6 +463,24 @@ Order T2 to T8. S35-T1 and AC-116 are not used: the owner moved those rows, and 
 |---|---|---|---|---|---|---|
 | REN-1 | Rename judge and architect | REN Rename two agents | AC-124 | `.claude/{agents,skills}/`, `template/`, `tests/{template_test,install_test}.sh`, `tests/install.tests.ps1`, `README.md`, `capabilities/`, `docs/` | 150 | n/a: a rename, no logic |
 | REN-2 | Rename the mentions that arrived from main | REN Rename two agents | AC-124 | `template/.claude/skills/plan-approval/SKILL.md`, `tests/template_test.sh`, `docs/harness-changes.md` | 10 | n/a: a rename, no logic |
+
+### Easy install (S47 to S49) tasks
+
+Starts after S31, S32-T1 and #169. Order: S47, S48, S49. S49-T4 lands before anything is published. Tests join `tests/run-all.sh`.
+
+| Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
+|---|---|---|---|---|---|---|
+| S47-T1 | Answers file and write check | S47 Installer can be driven safely | AC-141, AC-142 | `install.sh`, `tests/install_test.sh`, `docs/installer.md` | 220 | any answer text reaches `CLAUDE.md` unchanged apart from control characters; a refused run changes no file |
+| S47-T3 | Upgrade dry run and chat approval | S47 Installer can be driven safely | AC-148 | `install.sh`, `tests/install_test.sh`, `docs/installer.md` | 140 | for generated projects, a dry run changes no file and lists exactly what the upgrade then does |
+| S47-T2 | Computer check | S47 Installer can be driven safely | AC-140 | `scripts/doctor.sh`, `tests/doctor_test.sh`, `tests/run-all.sh`, `install.sh` (calls it in place of its own sandbox check) | 260 | for any set of missing tools, exactly those are named |
+| S48-T1 | Setup plugin | S48 Setup plugin | AC-143, AC-144, AC-145 | `.claude-plugin/marketplace.json`, `plugins/armature/` (manifest, two skills, links to the installer, template and check), `tests/setup_plugin_test.sh` | 220 | n/a: compares two installs file by file |
+| S48-T2 | Real session check **[owner runs macOS and WSL2]** | S48 Setup plugin | AC-143, AC-145 | `docs/spikes/s48-setup-plugin.md`. Install and upgrade in each permission mode. Stop if any fails | 60 | n/a: research note |
+| S49-T1 | Release zip **[owner approves the workflow and publishes]** | S49 Publish | AC-146 | `scripts/build-release.sh`, `.github/workflows/release.yml`, `tests/release_test.sh` | 160 | n/a: fixed inputs, example tests |
+| S49-T3 | Download line | S49 Publish | AC-149 | `README.md`, `scripts/build-release.sh` (prints the line), `tests/release_test.sh` | 100 | any changed byte in the zip stops the install |
+| S49-T4 | New licence **[owner supplies the text]** | S49 Publish | AC-139 | `LICENSE`, `README.md`, plugin manifest, `tests/setup_plugin_test.sh` | 60 | n/a: documents |
+| S49-T2 | README and first-time user test | S49 Publish | AC-147 | `README.md`, `docs/installer.md` | 60 | n/a: documents |
+
+The new marketplace needs its own name (`bc-guides`), because `plugins/` already holds one called `armature`. GitHub installs need the file at the repo root. Tested: adding this repo as it stands fails for that reason.
 
 ## Deferred acceptance criteria
 

@@ -1,12 +1,12 @@
 ---
 name: easy-install-proposal
 description: Proposed slices S47 to S49, a setup plugin and a verified one-command download that both run the existing installer.
-status: all questions answered by the owner 24/12/2026, awaiting plan approval, no code until approved
+status: approved by the owner 24/12/2026 and added to plan.md, which is the source of truth from here
 date: 24/12/2026
 ---
 # Proposal: easy install for Armature
 
-The owner answered every question on 24/12/2026. The plan itself still needs approval. The rest is the evidence and the build detail.
+The owner answered every question and approved this proposal on 24/12/2026. The slices are now in `plan.md`, which is the source of truth from here. The rest is the evidence and the build detail.
 
 ## Intent
 
