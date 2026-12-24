@@ -1,6 +1,6 @@
-# Intent: the `sre` capability (parked)
+# Intent: the `sre` capability
 
-Confirmed by the owner on 13/12/2026. Parked: the current approved plan is "unhobbling the harness" (`docs/plan/intent.md`), and this file does not change it. Design, planning and build for `sre` start only after that plan is finished and archived. Research briefing: "SRE loop options", 12/12/2026.
+Confirmed by the owner on 13/12/2026. It was parked until the "unhobbling the harness" plan was finished and archived. On 24/12/2026 the owner chose to plan slice S40 first. Design: `docs/plan/architecture-sre.md`. Research briefing: "SRE loop options", 12/12/2026.
 
 What I intend to do is add an opt-in sre capability to Armature that runs a continuous improvement loop from production performance, checks that the right monitoring is in place and that evals and RAG are effective, and proposes changes only as pull requests.
 
