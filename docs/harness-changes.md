@@ -266,3 +266,4 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 24/12 | REN | REN-2 | tests/template_test.sh | changed | The item mode checks that arrived from main name `justicar` and `magos` (AC-124). No check removed or weakened. | AC-124 |
 | 24/12 | S40 | S40-T1 | tests/run-all.sh | changed | Adds the sre suite (the harness report capability) to the list. No suite removed or reordered. | AC-150 |
 | 24/12 | S41 | S41-T1 | tests/sre_test.sh | changed | `no later-slice option is advertised` no longer lists `--rag-log` and `--rag-eval`: this change adds them. `--telemetry` is still refused. | AC-171, AC-172 |
+| 24/12 | S41 | S41-T1 | tests/sre_test.sh | changed | The report fixtures carry the two new `rag` fields of report version 3, and the shared `run` fixture sets them to none. No check removed or weakened. | AC-171, AC-172 |

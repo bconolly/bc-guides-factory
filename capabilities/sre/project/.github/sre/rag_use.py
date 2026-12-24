@@ -10,14 +10,14 @@ from datetime import datetime, timedelta, timezone
 import records
 import report
 
-SOURCE, EVAL_SOURCE = "rag", "rag eval"
+EVAL_SOURCE = "rag eval"
 LOG_NAME = "rag call log"
-RECENT = timedelta(days=30)
+RECENT = timedelta(days=report.RECENT_DAYS)
 CLOCK_SKEW = timedelta(days=1)
 MIN_SEARCHES = 10
 MAX_QUERIES = 1000000
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+_TIME = re.compile(r"[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 _SCORES = {"hit1": "hit@1", "hit3": "hit@3", "mrr": "mrr@10"}
 
 
@@ -144,7 +144,7 @@ def _source(found, source, name, how, path, parse):
 def read(log, results, now):
     """The rag part of a report, from the two files the owner may name."""
     found = {"findings": [], "rag_calls": None, "rag_quality": None, "unread": [], "not_measured": []}
-    if used := _source(found, SOURCE, "call log", "give --rag-log FILE", log, lambda data: usage(data, now)):
+    if used := _source(found, report.RAG, "call log", "give --rag-log FILE", log, lambda data: usage(data, now)):
         found["rag_calls"], found["findings"] = used
     found["rag_quality"] = _source(found, EVAL_SOURCE, "eval file",
                                    "give --rag-eval FILE, a hit_rate.py --out file", results, quality)
