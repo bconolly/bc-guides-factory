@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "active-security",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Opt-in active security tests in a sandbox: cargo-fuzz, Schemathesis, Nuclei, the ZAP baseline and a promptfoo LLM red team, limited to an owner-approved scope.",
   "scope": "project",
   "requires": [

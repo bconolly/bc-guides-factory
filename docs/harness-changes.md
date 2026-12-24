@@ -265,3 +265,4 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 23/12 | - | - | tests/template_test.sh | changed | The item mode checks, new from main, name the renamed `justicar` and `magos` agents. No check removed or weakened. | - |
 | 24/12 | REN | REN-2 | tests/template_test.sh | changed | The item mode checks that arrived from main name `justicar` and `magos` (AC-124). No check removed or weakened. | AC-124 |
 | 24/12 | S40 | S40-T1 | tests/run-all.sh | changed | Adds the sre suite (the harness report capability) to the list. No suite removed or reordered. | AC-150 |
+| 24/12 | S33 | S33-fix3 | tests/_lib.sh | changed | Adds helpers for the permission cases: `UNPRIV` and `permissions_bind` (run them as a user whom file permissions bind), `hand_over`, `take_back`, `drop_scratch` and `tree_of`. No existing helper or check changed. | AC-112 |

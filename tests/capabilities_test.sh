@@ -6,7 +6,7 @@ pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
 . "$ROOT/tests/_seed.sh" || exit 1
 . "$ROOT/tests/_factory.sh" || exit 1
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+W=$(mktemp -d); trap 'drop_scratch "$W"' EXIT
 rc() { "$@" >/dev/null 2>&1; echo $?; }
 rejects() { ! bash "$CAP" validate >/dev/null 2>&1; }
 
@@ -67,7 +67,6 @@ for bad_setup in null '"x"' '[]' '{"extra":1}' '{"notes":"x"}' '{"notes":[""]}' 
 done
 
 with_setup "$(jq -c '.questions[2].default = "-x"' <<<"$FULL")"; check "validate rejects a dir default starting with a dash" test "$(vrc)" = 1
-no_ctrl() { ! LC_ALL=C grep -q $'[\x01-\x08\x0b-\x1f\x7f]'; }
 quiet() { bash "$W/sf/capabilities/cap.sh" validate 2>&1 | no_ctrl; }
 with_setup '{"a\u001bb":1,"questions":[{"id":"i\u001bd","type":"usd","ask":"x","flag":"--x","o\u007fk":1}]}'
 check "validate prints rejected ids and field names without control characters" quiet
@@ -178,6 +177,16 @@ check "run passes extra arguments to the run command" bash -c "bash '$CAP' run r
 check "run substitutes the project in the run command" bash -c "bash '$CAP' run child --project '$P' >/dev/null 2>&1 && grep -qxF '$(cd "$P" && pwd -P)' '$W/child.calls'"
 check "run exits with the run command's own exit code" [ "$(FAIL_RUNNER=1 rc bash "$CAP" run runner --project "$P")" = 7 ]
 check "run is refused for a capability with no run command" [ "$(rc bash "$CAP" run demo --project "$P")" = 2 ]
+ctl="$W/e"$'\e'"x"; mkdir -p "$ctl" "$W/cdp/here/proj" "$W/cdp/other/proj"
+cd() { case "$*" in *$'\e'*) echo "bash: cd: $*: Permission denied" >&2; return 1 ;; esac; builtin cd "$@"; }
+export -f cd
+for c in "status demo" "run runner"; do
+  OUT="$(bash "$CAP" $c --project "$ctl" 2>&1)"; CODE=$?
+  check "$c on a folder that cannot be entered names it without control characters" eval '[ $CODE = 2 ] && grep -qF "cap: project folder cannot be entered" <<<"$OUT" && no_ctrl <<<"$OUT"'
+done
+unset -f cd
+(builtin cd "$W/cdp/here" && CDPATH="$W/cdp/other" bash "$CAP" install demo --project proj >/dev/null 2>&1)
+check "cap.sh does not follow an exported CDPATH for a relative --project" eval '[ -f "$W/cdp/here/proj/.armature/capabilities.local.json" ] && [ -z "$(ls -A "$W/cdp/other/proj")" ]'
 jq '.requires = ["bash","definitely-not-a-command"]' "$C/runner/capability.json" > "$W/m" && mv "$W/m" "$C/runner/capability.json"
 : > "$W/child.calls"
 check "run is refused when a required command is missing" [ "$(rc bash "$CAP" run runner --project "$P")" = 2 ]
@@ -239,9 +248,20 @@ check "doctor warns after a failed re-install at the recorded version" warned "$
 bash "$CAP" uninstall demo --project "$Q" >/dev/null 2>&1
 check "uninstall clears the warning" eval '! warned "$Q"'
 
-cp "$C/demo/do.sh" "$W/do.sh.keep"; printf 'exit 2\n' > "$C/demo/do.sh"
-good_install "$Q"
-check "an installer that refuses leaves no warning" eval '! warned "$Q"'
+good_install "$Q"; failed_install "$Q"; rm "$Q/.armature/demo.incomplete"; mkdir "$Q/.armature/demo.incomplete"; calls="$(cat "$W/demo.calls")"
+check "uninstall refuses a folder in place of the marker before the uninstaller runs" eval '[ $(rc bash "$CAP" uninstall demo --project "$Q") = 2 ] && [ "$(cat "$W/demo.calls")" = "$calls" ]'
+rm -rf "$Q/.armature"
+
+cp "$C/demo/do.sh" "$W/do.sh.keep"
+for code in 2 3 7 126; do
+  rm -rf "$Q/.armature"; printf 'exit %s\n' "$code" > "$C/demo/do.sh"
+  check "an installer that exits $code fails the install with exit 1 and leaves a warning" eval '[ $(rc bash "$CAP" install demo --project "$Q") = 1 ] && warned "$Q"'
+done
+printf 'mkdir "$2/.armature/capabilities.local.json"\n' > "$C/demo/do.sh"; rm -rf "$Q/.armature"
+check "an install whose record cannot be written fails and leaves a warning" eval '! good_install "$Q" && [ -z "$(ls -A "$Q/.armature/capabilities.local.json")" ] && warned "$Q"'
+printf 'echo junk > "$2/.armature/capabilities.local.json"\n' > "$C/demo/do.sh"; rm -rf "$Q/.armature"
+check "an install that finds a spoiled record afterwards leaves it and warns" eval '! good_install "$Q" && grep -qx junk "$Q/.armature/capabilities.local.json" && warned "$Q"'
+rm -rf "$Q/.armature"
 printf 'kill -TERM $PPID\n' > "$C/demo/do.sh"
 good_install "$Q"
 check "an install that is stopped part way leaves a warning" warned "$Q"
@@ -276,6 +296,69 @@ for ((c = 0; c < CASES; c++)); do
   if [ "$got" = "$want" ]; then held=$((held+1)); else echo "  case $c:$ops"; fi
 done
 check "property: doctor warns exactly when the last install did not complete ($held of $CASES)" test "$held" = "$CASES"
+
+mkfactory "$W/cf"; MAIN="$C"; C="$W/cf/capabilities"; CCAP="$C/cap.sh"; ESC=$'\e'
+mkcap dirty local "$(jq -c --arg e "$ESC" '. * {version:"1.0.0",description:("d"+$e+"[2J"),provides:{project_files:[("f"+$e)]}}' <<<"$INST")"
+mkcap chk local "$(jq -c '.commands += {check:["check.sh"]}' <<<"$INST")"
+printf 'printf "missing: a\\033[31m\\nmissing: b\\033]0;x\\007\\n"; exit 1\n' > "$C/chk/check.sh"
+CQ="$W/dirtyproj"; mkdir -p "$CQ/.claude/agents" "$CQ/.armature"
+printf -- '---\nname: r\ntools: mcp__a__b%s[2J, mcp__ok__ok\n---\n' "$ESC" > "$CQ/.claude/agents/a${ESC}b.md"
+jq -n '{schema:1,capabilities:{dirty:{version:"1.0.0",installed:"1"}}}' > "$CQ/.armature/capabilities.local.json"
+: > "$CQ/.armature/x; rm -rf y.incomplete"; : > "$CQ/.armature/ghost.incomplete"; : > "$CQ/.armature/dirty.incomplete"
+mkdir -p "$C/bad${ESC}name"; echo '{}' > "$C/bad${ESC}name/capability.json"
+clean_out() { OUT="$(timeout 20 bash "$CCAP" "$@" 2>&1)"; CODE=$?; [ "$CODE" != 124 ] && no_ctrl <<<"$OUT"; }
+for c in list validate doctor; do
+  check "$c prints no control characters from a project or a capability" clean_out $c $([ $c = validate ] || echo --project "$CQ")
+done
+check "setup prints no control characters from a description or a check command" clean_out setup --project "$CQ" --add chk --add dirty --yes
+check "status prints none either" clean_out status dirty --project "$CQ"
+check "a refusal that names a project path prints none" eval 'mkdir -p "$W/e${ESC}x" && ln -s "$W" "$W/e${ESC}x/.armature" && clean_out install chk --project "$W/e${ESC}x" && [ $CODE = 2 ]'
+: > "$CQ/.armature/dirty.incomplete"; OUT="$(bash "$CCAP" doctor --project "$CQ" 2>&1)"
+check "doctor suggests install only for a marker that names a capability" eval '[ "$(grep -o "run cap.sh install [^ ]*" <<<"$OUT")" = "run cap.sh install dirty" ] && grep -qF "ghost: the last install did not complete" <<<"$OUT" && grep -qF "rm -rf y: the last install did not complete" <<<"$OUT"'
+REC="$CQ/.armature/capabilities.local.json"
+for odd in link folder fifo; do
+  rm -rf "$REC"
+  case "$odd" in link) mkfifo "$W/pipe.$odd"; ln -s "$W/pipe.$odd" "$REC" ;; folder) mkdir "$REC" ;; fifo) mkfifo "$REC" ;; esac
+  for c in 'status dirty' 'uninstall dirty' doctor list; do
+    check "$c finishes with a $odd in place of the record" eval '[ "$(rc timeout 20 bash "$CCAP" $c --project "$CQ")" != 124 ]'
+  done
+done
+C="$MAIN"
+
+if permissions_bind "$W"; then
+  Z="$W/locked-project"; : >> "$W/demo.calls"; chmod 666 "$W/demo.calls"
+  bound() { hand_over "$Z"; chmod "$2" "$1"; OUT="$(${UNPRIV[@]+"${UNPRIV[@]}"} bash "$CAP" "${@:3}" --project "$Z" 2>&1)"; CODE=$?; chmod u=rwX,go=rX "$1"; take_back "$Z"; }
+  refused_clean() { [ $CODE = 2 ] && [ "$(tree_of "$Z")" = "$before" ] && [ "$(cat "$W/demo.calls")" = "$calls" ] && grep -qF "cap: nothing changed: give yourself $1" <<<"$OUT" && ! grep -qF "Permission denied" <<<"$OUT"; }
+  fresh_z() { rm -rf "$Z"; mkdir -p "$Z"; good_install "$Z"; failed_install "$Z"; before="$(tree_of "$Z")"; calls="$(cat "$W/demo.calls")"; }
+  for mode in 000 300 400 500 600; do
+    for c in "install demo" "uninstall demo" "setup --add demo --yes"; do
+      fresh_z; bound "$Z/.armature" "$mode" $c
+      check "cap.sh ${c%% *} with .armature at mode $mode stops cleanly before anything runs" refused_clean "read, write and search permission on $Z/.armature"
+    done
+    fresh_z; bound "$Z/.armature" "$mode" doctor
+    case "$mode" in
+      500) check "doctor still sees the unfinished install with .armature at mode $mode" grep -qF "$LEFT" <<<"$OUT" ;;
+      *) check "doctor warns that it cannot rule out an unfinished install with .armature at mode $mode" eval 'grep -qF "WARN an unfinished install cannot be ruled out: give yourself read and search permission on $Z/.armature" <<<"$OUT" && ! grep -qF " 0 warnings" <<<"$OUT"' ;;
+    esac
+  done
+  fresh_z; before="$(tree_of "$Z")"; bound "$Z/.armature/demo.incomplete" 400 install demo
+  check "cap.sh install stops cleanly when the marker cannot be written" refused_clean "write permission on $Z/.armature/demo.incomplete"
+  two_records() { rm -rf "$Z"; mkdir -p "$Z"; good_install "$Z"; bash "$CAP" install shared --project "$Z" >/dev/null 2>&1; before="$(tree_of "$Z")"; calls="$(cat "$W/demo.calls")"; }
+  for c in install uninstall; do
+    two_records; bound "$Z/.armature/capabilities.json" 000 $c demo
+    check "cap.sh $c goes on when only the other scope's record cannot be read" eval '[ $CODE = 0 ]'
+    two_records; bound "$Z/.armature/capabilities.local.json" 000 $c demo
+    check "cap.sh $c stops when its own record cannot be read" refused_clean "read permission on $Z/.armature/capabilities.local.json"
+  done
+  for f in capabilities.json capabilities.local.json; do
+    two_records; bound "$Z/.armature/$f" 000 setup --add demo --yes
+    check "cap.sh setup stops when $f cannot be read" refused_clean "read permission on $Z/.armature/$f"
+  done
+  rm -rf "$Z"; mkdir -p "$Z"; before="$(tree_of "$Z")"; calls="$(cat "$W/demo.calls")"; bound "$Z" 500 install demo
+  check "cap.sh install stops cleanly when .armature cannot be made" refused_clean "write permission on $Z"
+else
+  echo "skip the permission cases: no user here whom file permissions bind"
+fi
 
 declared=$(jq -r '.provides.reviewer_tools[]' "$ROOT"/capabilities/*/capability.json)
 agent_mcp_tools() { agent_tools "$1" | grep '^mcp__'; }

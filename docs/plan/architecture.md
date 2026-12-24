@@ -508,7 +508,7 @@ The comment ratchet stops counting a valid header of up to 6 lines. Without that
 
 - **No new part.** Each fix goes in the file that already holds the rule. Where a rule has two copies, one is removed, or a test compares them when both must exist (an installed script cannot read the factory).
 - **Kept files.** `uninstall` saves a record of the files it kept instead of deleting the record.
-- **Refused or failed.** `cap.sh` keeps its warning on every non-zero exit, except a reserved code that only the installer itself gives.
+- **Refused or failed.** `cap.sh` keeps its warning on every non-zero exit. There is no special code for a refusal.
 - **Locked `srt`.** `setup-ci.sh` installs from a lock file with hashes. It lists the packages used today.
 
 # SRE capability (S40) architecture

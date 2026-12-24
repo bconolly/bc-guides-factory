@@ -185,6 +185,9 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 23/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 2 of 3 met (AC-107 and AC-108). AC-106 partly met: an unedited 0.2.0 project has no hash record, so its old `run.sh` is kept. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S40 | Acceptance criteria | fail | SCORE: 5 of 6 met. AC-151 partly met: the report says "slice unknown" for 51 done tasks whose slice is named in `plan.md`. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S40 | Acceptance criteria | pass | SCORE: 6 of 6 met, after S40-fix1 read slice cells that hold an id and a name. | not exercised | not yet |
+| 24/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 7 of 8 met. AC-112 partly met: with a damaged record, a version that does not ship a kept file drops its mark, and a later version that ships it again can replace it. | not exercised | not yet |
+| 24/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 7 of 8 met. AC-112 partly met: when the `.armature` folder cannot be searched, its record counts as missing, so a kept file that matches a shipped version can be removed. | not exercised | not yet |
+| 24/12/2026 | bc-guides-factory | S33 | Acceptance criteria | pass | SCORE: 8 of 8 met, after S33-fix3 made active-security stop when `.armature` or its record cannot be opened. | not exercised | not yet |
 
 ## Reviewer misses
 
@@ -201,6 +204,8 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 23/12/2026 | S22-T4 | a background job sweep in `tests/ci_test.sh` could fail by chance, because its result was collected by process number after bash had forgotten it | test run after a merge | code-reviewer check of background jobs whose results are collected late | 1 |
 | 23/12/2026 | S33-T1 | a documented fail-safe limit was accepted although it broke AC-106: an unedited 0.2.0 project keeps its old files. The brief to the developer asked for that limit | judge | code-reviewer check of the change against the wording of the criterion | 1 |
 | 24/12/2026 | S40-T2 | the sre report showed done tasks as "slice unknown" although `plan.md` names their slice, because a slice cell with an id and a name was not read | justicar | code-reviewer check of a reader's output on this repo's own records | 1 |
+| 24/12/2026 | S33-fix2 | a finding was marked fixed by a README note although it still broke AC-112 as worded: a damaged record loses the mark of a kept file this version does not ship. The brief asked for the note only | justicar | code-reviewer check of the change against the wording of the criterion | 2 |
+| 24/12/2026 | S33-T3, S33-fix2 | a hash record in a folder that cannot be searched counted as missing, so a kept file could be removed: no review tried file permission states against AC-112 | justicar | code-reviewer check of the change against the wording of the criterion, with permission states | 1 |
 
 ## Unhobbling measures
 
