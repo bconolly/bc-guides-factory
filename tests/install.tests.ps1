@@ -318,7 +318,7 @@ Check 'base: the manifest has one line per replace-set file with the template ha
 $d = NewDir; '{"name":"x"}' | Set-Content "$d/package.json"; New-Item -ItemType Directory "$d/.claude/agents" -Force | Out-Null; Put "$d/.claude/agents/developer.md" "custom`n"
 Install $d @{ NoCommit = $true }
 $mft = Txt "$d/$BaseDir/manifest.sha256"
-Check 'base: ci.yml is left out for Node, and a file the owner already had is not recorded' (($mft -notmatch 'ci\.yml') -and ($mft -notmatch 'agents/developer\.md') -and ($mft -match 'agents/judge\.md'))
+Check 'base: ci.yml is left out for Node, and a file the owner already had is not recorded' (($mft -notmatch 'ci\.yml') -and ($mft -notmatch 'agents/developer\.md') -and ($mft -match 'agents/justicar\.md'))
 $d = NewDir; Install $d @{ NoCommit = $true }; Remove-Item "$d/$BaseDir" -Recurse -Force
 Install $d @{ Name = 'R'; Reconfigure = $true; NoCommit = $true }
 Check 'base: -Reconfigure alone does not write a base' (-not (Test-Path "$d/$BaseDir"))
@@ -377,12 +377,12 @@ try { New-Item -ItemType SymbolicLink -Path "$lt/l" -Target $lt -ErrorAction Sto
 $d = NewDir; OldInstall $d
 Put "$d/.claude/agents/developer.md" "old developer`n"; Put "$d/.claude/agents/my-agent.md" "mine`n"; Put "$d/.claude/hooks/my-hook.sh" "my hook`n"
 Add-Content "$d/docs/plan/plan.md" 'my plan'; Add-Content "$d/docs/evals.md" 'my evals'; Add-Content "$d/docs/plan/deferred.md" 'my deferred'
-Remove-Item "$d/.claude/agents/judge.md"
+Remove-Item "$d/.claude/agents/reader.md"
 $keep = @{}; foreach ($f in @('docs/plan/plan.md', 'docs/evals.md', 'docs/plan/deferred.md')) { $keep[$f] = Sha "$d/$f" }
 $r = Up $d; $b = BackupOf $d
 Check 'upgrade replaces a stale agent file' ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md"))
 Check 'upgrade keeps the old copy in a timestamped backup folder' (($b -ne '') -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'old developer'))
-Check 'upgrade does not add a missing replace-set file when there is no base (it may be a deletion)' ((-not (Test-Path "$d/.claude/agents/judge.md")) -and ($r.Out -cnotmatch '(?m)^  added \.claude/agents/judge\.md$') -and ($r.Out -cmatch '(?m)^  not added \.claude/agents/judge\.md '))
+Check 'upgrade does not add a missing replace-set file when there is no base (it may be a deletion)' ((-not (Test-Path "$d/.claude/agents/reader.md")) -and ($r.Out -cnotmatch '(?m)^  added \.claude/agents/reader\.md$') -and ($r.Out -cmatch '(?m)^  not added \.claude/agents/reader\.md '))
 Check 'upgrade says what it replaced and the summary' ((-not $r.Threw) -and ($r.Out -cmatch '(?m)^  replaced \.claude/agents/developer\.md$') -and ($r.Out -cmatch '(?m)^Upgrade: 1 replaced, 0 added, 1 not added \(missing\), \d+ unchanged\.$'))
 Check 'upgrade names the backup folder and warns about the replaced file' ($r.Out.Contains((Split-Path -Leaf $b)) -and ($r.Out -cmatch 'your copy is in'))
 Check "upgrade leaves the owner's own agent and hook alone" (((Txt "$d/.claude/agents/my-agent.md").Trim() -ceq 'mine') -and ((Txt "$d/.claude/hooks/my-hook.sh").Trim() -ceq 'my hook') -and -not (Test-Path "$b/.claude/agents/my-agent.md"))
@@ -407,10 +407,10 @@ if ($canLink) {
   Remove-Item "$d/.claude/agents" -Recurse -Force; New-Item -ItemType SymbolicLink -Path "$d/.claude/agents" -Target $o | Out-Null
   $r = Up $d
   Check 'a symlinked parent folder is skipped and nothing lands outside' (((Txt "$o/developer.md").Trim() -ceq 'stale') -and ($r.Out -cmatch 'skipped \.claude/agents/developer\.md \(a parent folder is a symbolic link\)') -and -not (Test-Path "$d/.harness-backup"))
-  $d = NewDir; OldInstall $d; Put "$d/victim.txt" "victim`n"; Remove-Item "$d/.claude/agents/judge.md"
-  New-Item -ItemType SymbolicLink -Path "$d/.claude/agents/judge.md" -Target "$d/victim.txt" | Out-Null
+  $d = NewDir; OldInstall $d; Put "$d/victim.txt" "victim`n"; Remove-Item "$d/.claude/agents/justicar.md"
+  New-Item -ItemType SymbolicLink -Path "$d/.claude/agents/justicar.md" -Target "$d/victim.txt" | Out-Null
   $r = Up $d
-  Check 'a symlinked file is skipped, not written through' (((Txt "$d/victim.txt").Trim() -ceq 'victim') -and (IsLinkT "$d/.claude/agents/judge.md") -and ($r.Out -cmatch 'skipped \.claude/agents/judge\.md \(is a symbolic link\)'))
+  Check 'a symlinked file is skipped, not written through' (((Txt "$d/victim.txt").Trim() -ceq 'victim') -and (IsLinkT "$d/.claude/agents/justicar.md") -and ($r.Out -cmatch 'skipped \.claude/agents/justicar\.md \(is a symbolic link\)'))
   $d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "stale`n"; $e = NewDir
   New-Item -ItemType SymbolicLink -Path "$d/.harness-backup" -Target $e | Out-Null
   $r = Up $d
@@ -523,33 +523,33 @@ Check 'noninteractive: with stdin piped, so Read-Answer takes its redirected-inp
 # --- Upgrade with a base: the owner's edits are kept, old template text is replaced ---
 $d = NewDir; BaseInstall $d
 Age $d .claude/agents/developer.md 'old developer'
-Age $d .claude/agents/security-reviewer.md 'old reviewer'; Put "$d/.claude/agents/security-reviewer.md" "my edit`n"; Remove-Item "$d/.claude/agents/judge.md"
+Age $d .claude/agents/security-reviewer.md 'old reviewer'; Put "$d/.claude/agents/security-reviewer.md" "my edit`n"; Remove-Item "$d/.claude/agents/justicar.md"
 Remove-Item "$d/.claude/agents/reader.md"; DropMf $d .claude/agents/reader.md
 Add-Content "$d/docs/evals.md" 'my evals'; $evKeep = Sha "$d/docs/evals.md"
 $r = Up $d; $b = BackupOf $d; $inc = "$b/incoming/.claude/agents/security-reviewer.md"
 Check 'base: a file the owner never edited is replaced, with a backup' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/developer.md") -ceq (Sha "$d/.claude/agents/developer.md")) -and ((Txt "$b/.claude/agents/developer.md").Trim() -ceq 'old developer'))
 Check 'base: a file the owner edited is kept, and the new version is in backup/incoming' (((Txt "$d/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and ((Sha "$TmplDir/.claude/agents/security-reviewer.md") -ceq (Sha $inc)) -and ($r.Out -cmatch '(?m)^  kept \.claude/agents/security-reviewer\.md \(differs from the recorded base\) \(\d+ lines differ\), new version in '))
-Check 'base: a file the owner removed is not added back, and is reported' ((-not (Test-Path "$d/.claude/agents/judge.md")) -and ($r.Out -cmatch '(?m)^  left out \.claude/agents/judge\.md \(you removed it\)$'))
+Check 'base: a file the owner removed is not added back, and is reported' ((-not (Test-Path "$d/.claude/agents/justicar.md")) -and ($r.Out -cmatch '(?m)^  left out \.claude/agents/justicar\.md \(you removed it\)$'))
 Check 'base: a file new to the template is added' (((Sha "$TmplDir/.claude/agents/reader.md") -ceq (Sha "$d/.claude/agents/reader.md")) -and ($r.Out -cmatch '(?m)^  added \.claude/agents/reader\.md$'))
 Check 'base: the summary counts replaced, added, kept and left out' ($r.Out -cmatch '(?m)^Upgrade: 1 replaced, 1 added, 1 kept \(differ from the recorded base\), 1 left out \(you removed them\), \d+ unchanged\.$')
 $mft = (Txt "$d/$BaseDir/manifest.sha256")
-Check "base: the manifest keeps the old lines for kept and removed files, and never the owner's hash" (($mft -cmatch '  \.claude/agents/judge\.md') -and ($mft.Contains((ShaText "old reviewer`n") + '  .claude/agents/security-reviewer.md')) -and ($mft.Contains((Sha "$TmplDir/.claude/agents/developer.md") + '  .claude/agents/developer.md')) -and ($mft.Contains((Sha "$TmplDir/.claude/agents/reader.md") + '  .claude/agents/reader.md')))
+Check "base: the manifest keeps the old lines for kept and removed files, and never the owner's hash" (($mft -cmatch '  \.claude/agents/justicar\.md') -and ($mft.Contains((ShaText "old reviewer`n") + '  .claude/agents/security-reviewer.md')) -and ($mft.Contains((Sha "$TmplDir/.claude/agents/developer.md") + '  .claude/agents/developer.md')) -and ($mft.Contains((Sha "$TmplDir/.claude/agents/reader.md") + '  .claude/agents/reader.md')))
 Check 'base: docs the owner edited are not touched' ((Sha "$d/docs/evals.md") -ceq $evKeep)
 $r2 = Up $d
-Check 'base: a second upgrade still keeps the edit and leaves out the removal' ((-not $r2.Threw) -and ((Txt "$d/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and ($r2.Out -cmatch 'kept \.claude/agents/security-reviewer\.md') -and ($r2.Out -cmatch 'left out \.claude/agents/judge\.md') -and -not (Test-Path "$d/.claude/agents/judge.md"))
+Check 'base: a second upgrade still keeps the edit and leaves out the removal' ((-not $r2.Threw) -and ((Txt "$d/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and ($r2.Out -cmatch 'kept \.claude/agents/security-reviewer\.md') -and ($r2.Out -cmatch 'left out \.claude/agents/justicar\.md') -and -not (Test-Path "$d/.claude/agents/justicar.md"))
 $d = NewDir; BaseInstall $d; Put "$d/.claude/agents/developer.md" "my edit`n"; DropMf $d .claude/agents/developer.md; $r = Up $d
 Check 'base: an edited file with no manifest line is unknown, so it is kept' (((Txt "$d/.claude/agents/developer.md").Trim() -ceq 'my edit') -and ($r.Out -cmatch 'kept \.claude/agents/developer\.md'))
 $d = NewDir; BaseInstall $d; Age $d .claude/agents/developer.md 'old developer'; Put "$d/.claude/agents/developer.md" "my edit`n"; $r = Up $d; $b = BackupOf $d
 Check 'base: only kept files: the backup holds the incoming copy and nothing else' (($b -ne '') -and (Test-Path "$b/incoming/.claude/agents/developer.md") -and -not (Test-Path "$b/.claude/agents/developer.md"))
-$d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "old developer`n"; Put "$d/.claude/agents/security-reviewer.md" "my edit`n"; Remove-Item "$d/.claude/agents/judge.md"
+$d = NewDir; OldInstall $d; Put "$d/.claude/agents/developer.md" "old developer`n"; Put "$d/.claude/agents/security-reviewer.md" "my edit`n"; Remove-Item "$d/.claude/agents/reader.md"
 $r = Up $d; $b = BackupOf $d
-Check 'no base: differing files are replaced as before, with the warning, and a missing file is not added back' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/security-reviewer.md") -ceq (Sha "$d/.claude/agents/security-reviewer.md")) -and ((Txt "$b/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and (-not (Test-Path "$d/.claude/agents/judge.md")) -and ($r.Out -cmatch 'your copy is in') -and ($r.Out -cnotmatch 'kept \.claude'))
-Check 'no base: the missing file is recorded in the base, so the next upgrade leaves it out' ((Txt "$d/$BaseDir/manifest.sha256").Contains((Sha "$TmplDir/.claude/agents/judge.md") + '  .claude/agents/judge.md'))
+Check 'no base: differing files are replaced as before, with the warning, and a missing file is not added back' ((-not $r.Threw) -and ((Sha "$TmplDir/.claude/agents/security-reviewer.md") -ceq (Sha "$d/.claude/agents/security-reviewer.md")) -and ((Txt "$b/.claude/agents/security-reviewer.md").Trim() -ceq 'my edit') -and (-not (Test-Path "$d/.claude/agents/reader.md")) -and ($r.Out -cmatch 'your copy is in') -and ($r.Out -cnotmatch 'kept \.claude'))
+Check 'no base: the missing file is recorded in the base, so the next upgrade leaves it out' ((Txt "$d/$BaseDir/manifest.sha256").Contains((Sha "$TmplDir/.claude/agents/reader.md") + '  .claude/agents/reader.md'))
 $r2 = Up $d
-Check 'no base: a second upgrade still does not add the file back' ((-not $r2.Threw) -and (-not (Test-Path "$d/.claude/agents/judge.md")) -and ($r2.Out -cmatch 'left out \.claude/agents/judge\.md'))
-$d = NewDir; OldInstall $d; Remove-Item "$d/.claude/skills/plan-approval/check-owners.sh"; Remove-Item "$d/.claude/agents/judge.md"; $r = Up $d; $b = BackupOf $d
+Check 'no base: a second upgrade still does not add the file back' ((-not $r2.Threw) -and (-not (Test-Path "$d/.claude/agents/reader.md")) -and ($r2.Out -cmatch 'left out \.claude/agents/reader\.md'))
+$d = NewDir; OldInstall $d; Remove-Item "$d/.claude/skills/plan-approval/check-owners.sh"; Remove-Item "$d/.claude/agents/reader.md"; $r = Up $d; $b = BackupOf $d
 Check 'no base: a missing file the pre-base template never had is new, so it is added' (((Sha "$TmplDir/.claude/skills/plan-approval/check-owners.sh") -ceq (Sha "$d/.claude/skills/plan-approval/check-owners.sh")) -and ($r.Out -cmatch '(?m)^  added \.claude/skills/plan-approval/check-owners\.sh$') -and ($r.Out -cnotmatch 'not added \.claude/skills/plan-approval/check-owners\.sh'))
-Check "no base: the template copy of a file not added goes to the backup's incoming folder, and the message names it" (((Sha "$TmplDir/.claude/agents/judge.md") -ceq (Sha "$b/incoming/.claude/agents/judge.md")) -and $r.Out.Contains('incoming/.claude/agents/judge.md if you want it'))
+Check "no base: the template copy of a file not added goes to the backup's incoming folder, and the message names it" (((Sha "$TmplDir/.claude/agents/reader.md") -ceq (Sha "$b/incoming/.claude/agents/reader.md")) -and $r.Out.Contains('incoming/.claude/agents/reader.md if you want it'))
 Check 'no base: the first upgrade creates the base from the new template files' (((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md")) -and ((Txt "$d/$BaseDir/manifest.sha256").Contains((Sha "$TmplDir/.claude/agents/developer.md") + '  .claude/agents/developer.md')) -and (@([IO.File]::ReadAllLines("$d/$BaseDir/manifest.sha256")).Count -eq $nrep))
 $d = NewDir; OldInstall $d; $r = Up $d
 Check 'no base and nothing to replace: the base is still created, and it is said' ((Test-Path "$d/$BaseDir/manifest.sha256") -and ($r.Out -cmatch 'wrote \.claude/harness-base/manifest\.sha256'))

@@ -28,7 +28,7 @@ How CI runs and where the project deploys.
 
 ## Slices and tasks
 
-The judge scores only the AC ids listed against a task of the slice. A per-slice check (for example a real-app screenshot) needs a task that owns it.
+The justicar scores only the AC ids listed against a task of the slice. A per-slice check (for example a real-app screenshot) needs a task that owns it.
 
 Each slice has a short name beside its id (for example `S1 Walking skeleton`), and each task has a Name in the table. Ids stay the key.
 
