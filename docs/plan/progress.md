@@ -178,3 +178,4 @@
 | slice S23 | judged-fail | 24/12/2026 |
 | slice S23 | accepted with open criteria: AC-157 | 24/12/2026 | msg: "Accept AC-157 as it is (Recommended)" |
 | REN-3 | done | 1 | base: b61c5fce1d35edfffa266e31621fed702fc9296f, head: 2a1b8ca6405b5a0b258b051a40d2e81962f5f4f8, code: PASS, sec: CHANGES, owner accepted REN-3-sec-1 REN-3-sec-2 REN-3-sec-3, 24/12/2026, deferred: 6, closed: code-1@1d, code-2@1d, sec-1@1a, sec-2@1a, sec-3@1a, sec-4@1d, sec-5@1d, sec-6@1d, sec-7@1d, msg: "Yes" |
+| S50-T1 | building | 0 | base: dae4dae4beea686c37085b72cbb761f550b36d07 |
