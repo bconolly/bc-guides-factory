@@ -741,21 +741,29 @@ def read_all(folder, reads=tuple(read for _, _, read in records.READERS.values()
             pass
 
 
-def hostile_lines():
+def long_lines():
+    """Table lines up to the size cap, in the shapes that could make a pattern or a split slow."""
     size = records.MAX_BYTES - 1000
     shapes = [("-", "x"), (" ", "x"), (":", ""), ("|", "x"), ("---|", "x"), (" :--- ", "x"), ("--- ", "x"), ("*", "x"), ("a.", ""), ("a|", "")]
-    lines = ["|" + "-" * 56 + "x", "|---" + " " * size + "x"] + ["|" + unit * (size // len(unit)) + end for unit, end in shapes]
+    return ["|" + "-" * 56 + "x", "|---" + " " * size + "x"] + ["|" + unit * (size // len(unit)) + end for unit, end in shapes]
+
+
+def hostile_lines():
     with tempfile.TemporaryDirectory() as made:
-        for line in lines:
+        for line in long_lines():
             as_line = "## Reviewer misses\n| a |\n" + line + "\n"
             as_cell = "## Tasks\n" + table(records._TASKS, []) + line + " | b | c | d | e | f |\n"
             verdict = "| Verdict |\n|---|\n" + line + " |\n"
             for text in (as_line, as_cell, verdict):
                 write(Path(made), {records.EVALS: text, records.TASKS: text})
                 read_all(Path(made))
-        done = table(["Task", "Status", "Turn", "Verdicts"], [["T1", "done", "1", "code: PASS, closed: none"]])
-        head = "## Slices and tasks\n| Task id | Slice |\n|---|---|\n"
-        for line in [line for line in lines if line.startswith(("|---", "||", "|*", "|a|"))]:
+
+
+def hostile_plan_lines():
+    done = table(["Task", "Status", "Turn", "Verdicts"], [["T1", "done", "1", "code: PASS, closed: none"]])
+    head = "## Slices and tasks\n| Task id | Slice |\n|---|---|\n"
+    with tempfile.TemporaryDirectory() as made:
+        for line in long_lines():
             plans = [head + line + "\n", head + "| T1 " + line + " |\n"]
             if line.count("|") > 2:
                 plans.append("## Slices and tasks\n| Task id " + line + "\n|---|\n")
@@ -915,7 +923,9 @@ recprop() { PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; $1" "${@:2}"
 check "property: on any text the readers only say could not be read, and cite lines that exist" recprop "readers_on_any_text()"
 check "property: T1 never matches T1.9" recprop "ids_do_not_prefix_match()"
 check "property: no table text or msg quote reaches a report" recprop "no_text_reaches_a_report()"
-check "hostile lines up to the size cap are read in time" timeout 60 env PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; hostile_lines()"
+timed() { timeout 60 env PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; $1()"; }
+check "hostile lines up to the size cap are read in time" timed hostile_lines
+check "  ...and in plan.md, for the review outcomes" timed hostile_plan_lines
 check "rows with many long ids give findings a report can hold" recprop "long_subjects_stay_loadable()"
 check "every cited line is kept, up to the row limit over all tables" recprop "every_line_is_kept_within_the_row_limit()"
 check "a slice cell that goes on to name the slice reads as its id" recprop "slice_cells_with_names()"
