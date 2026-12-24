@@ -40,4 +40,4 @@ A supporting file for the `tdd` skill, not a skill. A property test states what 
 - proptest 1.12.0 (MIT OR Apache-2.0, minimum Rust 1.88, the template pins 1.97.0).
 - fast-check 4.11.0 (MIT). @fast-check/vitest 0.5.0 (MIT, peer vitest ^4.1 or ^5). @fast-check/jest 2.3.0 (MIT).
 - Not verified: proptest on the wasm32 target (run the domain crate tests on the host), Windows, and running this in CI on a real project.
-- The developer still reports each new dependency, as the rule says.
+- The techmarine still reports each new dependency, as the rule says.

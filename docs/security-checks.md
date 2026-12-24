@@ -23,4 +23,4 @@ These run in the `security` job of `.github/workflows/ci.yml`, plus one step in 
 - It needs crates.io and registry.npmjs.org at CI time. If either cannot be reached, the step fails rather than passing.
 - gitleaks is installed with `go install` at a pinned version, through the Go module proxy and checksum database. That needs Go on the runner. The GitHub-hosted Ubuntu image is expected to have it, and the step fails with a clear message if it doesn't. If the runner's Go is older than gitleaks needs, Go downloads the right toolchain itself.
 - The Semgrep registry rules were not run in the factory's own tests, because the session that built this could not reach semgrep.dev. The first CI run is the test.
-- The allowlist and these scripts live under `.github/`, so the `security-reviewer` always reports a change to them for the owner.
+- The allowlist and these scripts live under `.github/`, so the `inquisitor` always reports a change to them for the owner.

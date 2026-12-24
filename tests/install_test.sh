@@ -38,7 +38,7 @@ rm -rf "$fw"
 # 1. Empty dir: copies template, defaults to Rust, writes answers into CLAUDE.md
 d=$(new)
 printf 'My App\nA test app\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
-check "copies agents" "[ -f $d/.claude/agents/developer.md ]"
+check "copies agents" "[ -f $d/.claude/agents/techmarine.md ]"
 check "copies security skill" "[ -f $d/.claude/skills/security-audit/SKILL.md ]"
 check "copies steward skill" "[ -f $d/.claude/skills/steward/SKILL.md ]"
 check "copies STRIDE and security questions" "grep -q '^## Authentication' $d/docs/plan/security.md && grep -q '^## Authorisation' $d/docs/plan/security.md && grep -q '^## Roles' $d/docs/plan/security.md"
@@ -61,7 +61,7 @@ check "detects Node" "grep -q 'Stack: Node' $d/CLAUDE.md"
 check "skips rust-toolchain for Node" "[ ! -f $d/rust-toolchain.toml ]"
 check "skips deny.toml for Node" "[ ! -f $d/deny.toml ]"
 check "skips ci.yml for Node" "[ ! -f $d/.github/workflows/ci.yml ]"
-check "still copies agents for Node" "[ -f $d/.claude/agents/code-reviewer.md ]"
+check "still copies agents for Node" "[ -f $d/.claude/agents/commissar.md ]"
 
 # 3. Never overwrites: existing CLAUDE.md is kept, template saved beside it
 d=$(new); echo "mine" > "$d/CLAUDE.md"
@@ -70,9 +70,9 @@ check "keeps existing CLAUDE.md" "[ \"\$(cat $d/CLAUDE.md)\" = mine ]"
 check "saves template as CLAUDE.harness.md" "[ -f $d/CLAUDE.harness.md ]"
 
 # 4. Existing agent file is not overwritten
-d=$(new); mkdir -p "$d/.claude/agents"; echo "custom" > "$d/.claude/agents/developer.md"
+d=$(new); mkdir -p "$d/.claude/agents"; echo "custom" > "$d/.claude/agents/techmarine.md"
 printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
-check "keeps existing agent file" "[ \"\$(cat $d/.claude/agents/developer.md)\" = custom ]"
+check "keeps existing agent file" "[ \"\$(cat $d/.claude/agents/techmarine.md)\" = custom ]"
 
 # 5. Git repo: tells the user to commit the new files first; no git, no note
 d=$(new); git init -q "$d"
@@ -178,9 +178,9 @@ check "--reconfigure keeps every line CRLF" "grep -q 'Name: Crlf' $d/CLAUDE.md &
 d=$(new); echo "# Mine" > "$d/CLAUDE.md"; echo victim > "$d/victim.txt"; ln -s victim.txt "$d/CLAUDE.harness.md"
 printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 check "CLAUDE.harness.md that is a symlink is not written through" "[ \"\$(cat $d/victim.txt)\" = victim ]"
-d=$(new); mkdir -p "$d/.claude/agents"; ln -s ../../outside.txt "$d/.claude/agents/developer.md"
+d=$(new); mkdir -p "$d/.claude/agents"; ln -s ../../outside.txt "$d/.claude/agents/techmarine.md"
 printf 'A\nB\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
-check "a dangling symlink at a template path is kept, not written through" "[ ! -e $d/outside.txt ] && [ -L $d/.claude/agents/developer.md ]"
+check "a dangling symlink at a template path is kept, not written through" "[ ! -e $d/outside.txt ] && [ -L $d/.claude/agents/techmarine.md ]"
 d=$(new)
 printf 'First\nBuys\n\n\n\n\n' | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 mv "$d/CLAUDE.md" "$d/real.md"; ln -s real.md "$d/CLAUDE.md"
@@ -340,16 +340,16 @@ check "rejects missing dir" "! bash $ROOT/install.sh /nonexistent/xyz </dev/null
 # --- Upgrade (--upgrade): an old install is brought up to the current template ---
 
 d=$(new); old_install "$d"
-echo "old developer" > "$d/.claude/agents/developer.md"; echo "mine" > "$d/.claude/agents/my-agent.md"
+echo "old techmarine" > "$d/.claude/agents/techmarine.md"; echo "mine" > "$d/.claude/agents/my-agent.md"
 echo "my hook" > "$d/.claude/hooks/my-hook.sh"
 echo "my plan" >> "$d/docs/plan/plan.md"; echo "my evals" >> "$d/docs/evals.md"; echo "my deferred" >> "$d/docs/plan/deferred.md"
-echo "my ignore" >> "$d/.gitignore"; rm "$d/.claude/agents/reader.md"
+echo "my ignore" >> "$d/.gitignore"; rm "$d/.claude/hooks/format.sh"
 cp "$d/docs/plan/plan.md" "$d/plan.keep"; cp "$d/docs/evals.md" "$d/evals.keep"; cp "$d/docs/plan/deferred.md" "$d/def.keep"; cp "$d/.gitignore" "$d/ign.keep"
 out=$(up "$d"); rc=$?; b=$(backup_of "$d")
-check "upgrade replaces a stale agent file" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md"
-check "upgrade keeps the old copy in a timestamped backup folder" "[ -n '$b' ] && [ \"\$(cat $b/.claude/agents/developer.md)\" = 'old developer' ]"
-check "upgrade does not add a missing replace-set file when there is no base (it may be a deletion)" "[ ! -e $d/.claude/agents/reader.md ] && ! printf '%s' \"\$out\" | grep -q '^  added .claude/agents/reader.md' && printf '%s' \"\$out\" | grep -q '^  not added .claude/agents/reader.md'"
-check "upgrade says what it replaced and the summary" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q '^  replaced .claude/agents/developer.md' && printf '%s' \"\$out\" | grep -q '^Upgrade: 1 replaced, 0 added, 1 not added (missing), [0-9]* unchanged\\.\$'"
+check "upgrade replaces a stale agent file" "cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md"
+check "upgrade keeps the old copy in a timestamped backup folder" "[ -n '$b' ] && [ \"\$(cat $b/.claude/agents/techmarine.md)\" = 'old techmarine' ]"
+check "upgrade does not add a missing replace-set file when there is no base (it may be a deletion)" "[ ! -e $d/.claude/hooks/format.sh ] && ! printf '%s' \"\$out\" | grep -q '^  added .claude/hooks/format.sh' && printf '%s' \"\$out\" | grep -q '^  not added .claude/hooks/format.sh'"
+check "upgrade says what it replaced and the summary" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q '^  replaced .claude/agents/techmarine.md' && printf '%s' \"\$out\" | grep -q '^Upgrade: 1 replaced, 0 added, 1 not added (missing), [0-9]* unchanged\\.\$'"
 check "upgrade names the backup folder and warns about the replaced file" "printf '%s' \"\$out\" | grep -qF '$b' && printf '%s' \"\$out\" | grep -q 'your copy is in'"
 check "upgrade leaves the owner's own agent and hook alone" "[ \"\$(cat $d/.claude/agents/my-agent.md)\" = mine ] && [ \"\$(cat $d/.claude/hooks/my-hook.sh)\" = 'my hook' ] && [ ! -e $b/.claude/agents/my-agent.md ]"
 check "upgrade notes the files in .claude that are not in the template" "printf '%s' \"\$out\" | grep -q '2 file.* in .claude/'"
@@ -365,30 +365,30 @@ up "$d" >/dev/null
 check "a replaced hook script takes the template's mode (executable)" "[ -x $d/.claude/hooks/plan-gate.sh ]"
 check "a replaced file that the template ships non-executable is not made executable" "[ ! -x $d/.claude/hooks/progress-check.sh ]"
 
-d=$(new); old_install "$d"; echo stale > "$d/.claude/agents/developer.md"
+d=$(new); old_install "$d"; echo stale > "$d/.claude/agents/techmarine.md"
 out=$(env CLAUDECODE=1 bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
-check "upgrade refuses inside Claude Code, changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'own terminal' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
+check "upgrade refuses inside Claude Code, changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'own terminal' && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
 out=$(env CLAUDECODE= bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
-check "an empty CLAUDECODE does not block the upgrade" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md"
+check "an empty CLAUDECODE does not block the upgrade" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md"
 
 d=$(new); out=$(up "$d"); rc=$?
 check "upgrade refuses a project that is not set up" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'Not set up yet. Run the installer without --upgrade first.' && [ ! -e $d/.claude ]"
 d=$(new); old_install "$d"; out=$(up "$d" --reconfigure); rc=$?
 check "--upgrade with --reconfigure is an error (exit 2)" "[ $rc -eq 2 ]"
 
-d=$(new); old_install "$d"; o=$(new); cp -R "$d/.claude/agents/." "$o/"; echo stale > "$o/developer.md"; rm -rf "$d/.claude/agents"; ln -s "$o" "$d/.claude/agents"
+d=$(new); old_install "$d"; o=$(new); cp -R "$d/.claude/agents/." "$o/"; echo stale > "$o/techmarine.md"; rm -rf "$d/.claude/agents"; ln -s "$o" "$d/.claude/agents"
 out=$(up "$d")
-check "a symlinked parent folder is skipped and nothing lands outside" "[ \"\$(cat $o/developer.md)\" = stale ] && [ ! -e $o/justicar.md.new ] && printf '%s' \"\$out\" | grep -q 'skipped .claude/agents/developer.md (a parent folder is a symbolic link)' && [ ! -e $d/.harness-backup ]"
+check "a symlinked parent folder is skipped and nothing lands outside" "[ \"\$(cat $o/techmarine.md)\" = stale ] && [ ! -e $o/justicar.md.new ] && printf '%s' \"\$out\" | grep -q 'skipped .claude/agents/techmarine.md (a parent folder is a symbolic link)' && [ ! -e $d/.harness-backup ]"
 d=$(new); old_install "$d"; echo victim > "$d/victim.txt"; rm "$d/.claude/agents/justicar.md"; ln -s ../../victim.txt "$d/.claude/agents/justicar.md"
 out=$(up "$d")
 check "a symlinked file is skipped, not written through" "[ \"\$(cat $d/victim.txt)\" = victim ] && [ -L $d/.claude/agents/justicar.md ] && printf '%s' \"\$out\" | grep -q 'skipped .claude/agents/justicar.md (is a symbolic link)'"
-d=$(new); old_install "$d"; mkdir "$d/.harness-backup-real"; echo stale > "$d/.claude/agents/developer.md"; mv "$d/.harness-backup-real" "$d/elsewhere"; ln -s elsewhere "$d/.harness-backup"
+d=$(new); old_install "$d"; mkdir "$d/.harness-backup-real"; echo stale > "$d/.claude/agents/techmarine.md"; mv "$d/.harness-backup-real" "$d/elsewhere"; ln -s elsewhere "$d/.harness-backup"
 out=$(up "$d"); rc=$?
-check "a symlinked .harness-backup stops the upgrade before anything changes" "[ $rc -eq 1 ] && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ -z \"\$(ls -A $d/elsewhere)\" ]"
+check "a symlinked .harness-backup stops the upgrade before anything changes" "[ $rc -eq 1 ] && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = stale ] && [ -z \"\$(ls -A $d/elsewhere)\" ]"
 
-d=$(new); echo '{"name":"x"}' > "$d/package.json"; printf 'Web\nSite\n\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; echo stale > "$d/.claude/agents/developer.md"; rm -rf "$d/.claude/harness-base"
+d=$(new); echo '{"name":"x"}' > "$d/package.json"; printf 'Web\nSite\n\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; echo stale > "$d/.claude/agents/techmarine.md"; rm -rf "$d/.claude/harness-base"
 out=$(up "$d")
-check "Node stack: the agents are upgraded but ci.yml and rust-toolchain are not created" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ ! -e $d/.github/workflows/ci.yml ] && [ ! -e $d/rust-toolchain.toml ]"
+check "Node stack: the agents are upgraded but ci.yml and rust-toolchain are not created" "cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md && [ ! -e $d/.github/workflows/ci.yml ] && [ ! -e $d/rust-toolchain.toml ]"
 mkdir -p "$d/.github/workflows"; echo "my ci" > "$d/.github/workflows/ci.yml"
 up "$d" >/dev/null
 check "Node stack: an existing ci.yml is not touched" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'my ci' ]"
@@ -406,7 +406,7 @@ cp "$d/CLAUDE.md" "$d/claude.orig"
 out=$(up "$d"); rc=$?; b=$(backup_of "$d")
 check "merge: the owner's Project section and own lines are kept" "[ $rc -eq 0 ] && grep -q 'Name: Up' $d/CLAUDE.md && grep -q '^- my own rule about naming\$' $d/CLAUDE.md && grep -q '^keep me\$' $d/CLAUDE.md && [ \"\$(grep -c '^## Project\$' $d/CLAUDE.md)\" = 1 ]"
 check "merge: a missing rule line comes back at the end of its section" "grep -q '^$PROPLINE' $d/CLAUDE.md && [ \$(grep -n '^$PROPLINE' $d/CLAUDE.md | cut -d: -f1) -eq \$(( \$(grep -n '^## Never' $d/CLAUDE.md | cut -d: -f1) - 2 )) ]"
-check "merge: a missing section is appended whole, even when a fenced heading looks like it" "grep -q '^- Any failed check goes back to the developer\.' $d/CLAUDE.md && [ \"\$(grep -c '^## Review loop\$' $d/CLAUDE.md)\" = 2 ] && tail -1 $d/CLAUDE.md | grep -q 'After three review turns'"
+check "merge: a missing section is appended whole, even when a fenced heading looks like it" "grep -q '^- Any failed check goes back to the techmarine\.' $d/CLAUDE.md && [ \"\$(grep -c '^## Review loop\$' $d/CLAUDE.md)\" = 2 ] && tail -1 $d/CLAUDE.md | grep -q 'After three review turns'"
 check "merge: a line that differs only in trailing space is not added again" "[ \"\$(grep -c '^- Never log tokens' $d/CLAUDE.md)\" = 1 ]"
 check "merge: every owner line is still there, in order" "subseq $d/claude.orig $d/CLAUDE.md"
 check "merge: tells the user which lines it added" "printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: $PROPLINE' && printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: ## Review loop$'"
@@ -426,7 +426,7 @@ OLDBASE="$ROOT/tests/fixtures/claude-md-old-base.md"; FAILEDCHK='- Any failed ch
 d=$(new); base_install "$d"; { cat "$OLDBASE"; echo '- my own agents rule'; echo; sed -n '/^## Project/,$p' "$d/CLAUDE.md"; } > "$d/c.old"; mv "$d/c.old" "$d/CLAUDE.md"; cp "$OLDBASE" "$d/$BASEDIR/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
 out=$(up "$d"); rc=$?; out2=$(up "$d")
 check "old base: every owner line is kept, in order, including the whole old Agents section and the owner's line in it" "[ $rc -eq 0 ] && subseq $d/claude.orig $d/CLAUDE.md && grep -qxF -- '## Agents (see .claude/agents)' $d/CLAUDE.md && grep -qxF -- '- my own agents rule' $d/CLAUDE.md"
-check "old base: the new Review loop section is added once, and the old failed-check line stays in Agents until the owner deletes it" "[ \"\$(grep -cx '## Review loop' $d/CLAUDE.md)\" = 1 ] && [ \"\$(grep -cF -- '$FAILEDCHK' $d/CLAUDE.md)\" = 2 ] && printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: ## Review loop\$'"
+check "old base: the new Review loop section is added once, and the old failed-check line stays in Agents until the owner deletes it" "[ \"\$(grep -cx '## Review loop' $d/CLAUDE.md)\" = 1 ] && [ \"\$(grep -cF -- '$FAILEDCHK' $d/CLAUDE.md)\" = 1 ] && [ \"\$(grep -cF -- '${FAILEDCHK/developer/techmarine}' $d/CLAUDE.md)\" = 1 ] && printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: ## Review loop\$'"
 check "old base: the note says your own lines are kept, and the base moves on so a second upgrade is quiet" "printf '%s' \"\$out\" | grep -q '^CLAUDE.md: your own lines are kept\.' && cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && printf '%s' \"\$out2\" | grep -q 'Already up to date'"
 check "old base: no 'the template no longer has' note is printed for a line of the dropped Agents section" "! printf '%s' \"\$out\" | grep -q 'the template no longer has'"
 
@@ -441,16 +441,16 @@ cp "$d/CLAUDE.md" "$d/claude.orig"; out=$(env -u CLAUDECODE bash "$d2/install.sh
 check "merge: a long added line is added and every owner line is still there, in order" "grep -q '^- x\{150\}\$' $d/CLAUDE.md && subseq $d/claude.orig $d/CLAUDE.md"
 check "merge: a long added line is cut at 100 characters in the output" "printf '%s' \"\$out\" | awk '/^  added to CLAUDE.md: - xxx/ { f = (length(\$0) < 140) } END { exit !f }'"
 
-d=$(new); old_install "$d"; mv "$d/CLAUDE.md" "$d/real.md"; ln -s real.md "$d/CLAUDE.md"; echo stale > "$d/.claude/agents/developer.md"
+d=$(new); old_install "$d"; mv "$d/CLAUDE.md" "$d/real.md"; ln -s real.md "$d/CLAUDE.md"; echo stale > "$d/.claude/agents/techmarine.md"
 out=$(up "$d"); rc=$?
-check "a symlinked CLAUDE.md stops the upgrade, nothing changed" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'symbolic link' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
+check "a symlinked CLAUDE.md stops the upgrade, nothing changed" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'symbolic link' && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
 
 # --- Upgrade in a git repo: refuses over uncommitted edits, commits only what it changed ---
 
-d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo "my edit" >> "$d/.claude/agents/developer.md"
+d=$(old_repo); echo "stale" > "$d/.claude/agents/techmarine.md"; git -C "$d" commit -qam stale; echo "my edit" >> "$d/.claude/agents/techmarine.md"
 echo "unrelated" > "$d/notes.txt"; c0=$(git -C "$d" rev-list --count HEAD)
 out=$(upc "$d"); rc=$?
-check "git: an uncommitted edit to a file it would replace stops the upgrade, nothing changed" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'commit or stash' && printf '%s' \"\$out\" | grep -q '.claude/agents/developer.md' && tail -1 $d/.claude/agents/developer.md | grep -q 'my edit' && [ ! -e $d/.harness-backup ] && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ]"
+check "git: an uncommitted edit to a file it would replace stops the upgrade, nothing changed" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'commit or stash' && printf '%s' \"\$out\" | grep -q '.claude/agents/techmarine.md' && tail -1 $d/.claude/agents/techmarine.md | grep -q 'my edit' && [ ! -e $d/.harness-backup ] && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ]"
 d=$(base_repo); both "$d" "/^$PROPLINE/d"; git -C "$d" commit -qam "template moved"; echo "mine" >> "$d/CLAUDE.md"
 out=$(upc "$d"); rc=$?
 check "git: an uncommitted edit to CLAUDE.md stops the upgrade when CLAUDE.md is about to change" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'commit or stash' && printf '%s' \"\$out\" | grep -q 'CLAUDE.md' && ! grep -q '^$PROPLINE' $d/CLAUDE.md"
@@ -458,23 +458,23 @@ d=$(base_repo); echo "mine" >> "$d/CLAUDE.md"; c0=$(git -C "$d" rev-list --count
 out=$(upc "$d"); rc=$?
 check "git: an uncommitted edit to CLAUDE.md does not block when the upgrade leaves CLAUDE.md alone" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q 'Already up to date' && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ] && tail -1 $d/CLAUDE.md | grep -q '^mine\$'"
 
-d=$(base_repo); age "$d" .claude/agents/developer.md stale; both "$d" "/^$PROPLINE/d"; git -C "$d" commit -qam stale
+d=$(base_repo); age "$d" .claude/agents/techmarine.md stale; both "$d" "/^$PROPLINE/d"; git -C "$d" commit -qam stale
 echo "unrelated" > "$d/notes.txt"; echo "dirty" >> "$d/base.txt" 2>/dev/null; echo "wip" > "$d/docs/wip.md"
 BASE=$(git -C "$d" rev-parse HEAD)
 out=$(upc "$d"); rc=$?
-check "git: commits the replaced files and CLAUDE.md in numbered upgrade commits" "[ $rc -eq 0 ] && git -C $d log --format=%s $BASE..HEAD | grep -c '^Upgrade BC Guides harness (part [12] of 2)\$' | grep -q 2 && git -C $d diff --name-only $BASE HEAD | grep -q '^.claude/agents/developer.md\$' && git -C $d diff --name-only $BASE HEAD | grep -q '^CLAUDE.md\$' && printf '%s' \"\$out\" | grep -q '^Committed [0-9]* changed files' && ! git -C $d log --format=%s $BASE..HEAD | grep -q 'Add BC Guides'"
+check "git: commits the replaced files and CLAUDE.md in numbered upgrade commits" "[ $rc -eq 0 ] && git -C $d log --format=%s $BASE..HEAD | grep -c '^Upgrade BC Guides harness (part [12] of 2)\$' | grep -q 2 && git -C $d diff --name-only $BASE HEAD | grep -q '^.claude/agents/techmarine.md\$' && git -C $d diff --name-only $BASE HEAD | grep -q '^CLAUDE.md\$' && printf '%s' \"\$out\" | grep -q '^Committed [0-9]* changed files' && ! git -C $d log --format=%s $BASE..HEAD | grep -q 'Add BC Guides'"
 check "git: an unrelated dirty file stays dirty and is not committed" "git -C $d status --porcelain | grep -q '^?? notes.txt\$' && git -C $d status --porcelain | grep -q '^?? docs/wip.md\$' && ! git -C $d diff --name-only $BASE HEAD | grep -q 'notes.txt'"
 check "git: the backup folder is not committed and not staged" "[ -d $d/.harness-backup ] && ! git -C $d ls-files | grep -q harness-backup && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
-check "git: the working tree matches the template after the commit" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ -z \"\$(git -C $d status --porcelain .claude CLAUDE.md)\" ]"
+check "git: the working tree matches the template after the commit" "cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md && [ -z \"\$(git -C $d status --porcelain .claude CLAUDE.md)\" ]"
 c1=$(git -C "$d" rev-list --count HEAD); out=$(upc "$d")
 check "git: a second upgrade makes no commit" "printf '%s' \"\$out\" | grep -q 'Already up to date' && [ \"\$(git -C $d rev-list --count HEAD)\" = $c1 ]"
 
-d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale
+d=$(old_repo); echo "stale" > "$d/.claude/agents/techmarine.md"; git -C "$d" commit -qam stale
 out=$(printf '\n' | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$d" 2>&1)
 check "git: asks before committing, and Enter means yes" "git -C $d log --format=%s -1 | grep -q '^Upgrade BC Guides harness'"
-d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; c1=$(git -C "$d" rev-list --count HEAD)
+d=$(old_repo); echo "stale" > "$d/.claude/agents/techmarine.md"; git -C "$d" commit -qam stale; c1=$(git -C "$d" rev-list --count HEAD)
 out=$(env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" </dev/null 2>&1)
-check "git: --no-commit leaves the changes uncommitted and does not print the install trailer" "[ \"\$(git -C $d rev-list --count HEAD)\" = $c1 ] && ! printf '%s' \"\$out\" | grep -q 'Commit the new harness files' && git -C $d status --porcelain | grep -q 'developer.md'"
+check "git: --no-commit leaves the changes uncommitted and does not print the install trailer" "[ \"\$(git -C $d rev-list --count HEAD)\" = $c1 ] && ! printf '%s' \"\$out\" | grep -q 'Commit the new harness files' && git -C $d status --porcelain | grep -q 'techmarine.md'"
 
 # Very different old files: still packed into commits of 400 changed lines or fewer
 d=$(old_repo); BASE0=$(git -C "$d" rev-parse HEAD)
@@ -509,27 +509,27 @@ check "codeowners: a symbolic link is not read, so no reminder" "[ \"\$(reminder
 d=$(repo); BASE=$(git -C "$d" rev-parse HEAD); printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 nrep=$(cd "$ROOT/template" && find .claude .github/scripts .github/workflows/ci.yml .github/workflows/check.yml -type f | wc -l)
 check "base: a fresh install writes the template CLAUDE.md and a manifest" "cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && [ -s $d/$BASEDIR/manifest.sha256 ]"
-check "base: the manifest has one line per replace-set file, with the template hash, and not itself" "[ \"\$(wc -l < $d/$BASEDIR/manifest.sha256)\" = $nrep ] && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && grep -q '  .github/workflows/ci.yml\$' $d/$BASEDIR/manifest.sha256 && ! grep -q 'harness-base\\|  docs/' $d/$BASEDIR/manifest.sha256"
+check "base: the manifest has one line per replace-set file, with the template hash, and not itself" "[ \"\$(wc -l < $d/$BASEDIR/manifest.sha256)\" = $nrep ] && grep -qx \"$(sha "$ROOT/template/.claude/agents/techmarine.md")  .claude/agents/techmarine.md\" $d/$BASEDIR/manifest.sha256 && grep -q '  .github/workflows/ci.yml\$' $d/$BASEDIR/manifest.sha256 && ! grep -q 'harness-base\\|  docs/' $d/$BASEDIR/manifest.sha256"
 check "base: the base files are committed with the rest, nothing left over" "git -C $d ls-files | grep -q '^$BASEDIR/CLAUDE.md\$' && git -C $d ls-files | grep -q '^$BASEDIR/manifest.sha256\$' && [ -z \"\$(git -C $d status --porcelain)\" ]"
 check "base: the first install makes at least five commits, each within the limit" "[ \"\$(git -C $d rev-list --count $BASE..HEAD)\" -ge 5 ] && (cd $d && bash $ROOT/template/.github/scripts/check-commit-size.sh $BASE HEAD >/dev/null 2>&1)"
-d=$(new); echo '{"name":"x"}' > "$d/package.json"; mkdir -p "$d/.claude/agents"; echo custom > "$d/.claude/agents/developer.md"
+d=$(new); echo '{"name":"x"}' > "$d/package.json"; mkdir -p "$d/.claude/agents"; echo custom > "$d/.claude/agents/techmarine.md"
 printf 'Web\nSite\n\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
-check "base: ci.yml is left out for Node, and a file the owner already had is not recorded" "! grep -q 'ci.yml' $d/$BASEDIR/manifest.sha256 && ! grep -q 'agents/developer.md' $d/$BASEDIR/manifest.sha256 && grep -q 'agents/justicar.md' $d/$BASEDIR/manifest.sha256"
+check "base: ci.yml is left out for Node, and a file the owner already had is not recorded" "! grep -q 'ci.yml' $d/$BASEDIR/manifest.sha256 && ! grep -q 'agents/techmarine.md' $d/$BASEDIR/manifest.sha256 && grep -q 'agents/justicar.md' $d/$BASEDIR/manifest.sha256"
 d=$(new); printf "${ANS}" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; rm -rf "$d/$BASEDIR"
 printf 'R\nR\n\n\n\n\n' | bash "$ROOT/install.sh" --reconfigure --no-commit "$d" >/dev/null 2>&1
 check "base: --reconfigure alone does not write a base" "[ ! -e $d/$BASEDIR ]"
 nb=$(new); for f in /usr/bin/* /bin/*; do case "${f##*/}" in sha256sum|shasum) ;; *) ln -sf "$f" "$nb/${f##*/}" ;; esac; done
 d=$(new); out=$(printf "${ANS}" | PATH="$nb" /usr/bin/bash "$ROOT/install.sh" --no-commit "$d" 2>&1)
 check "base: with no sha256 tool the base is skipped, the install works and says so" "[ -f $d/.claude/settings.json ] && [ ! -e $d/$BASEDIR ] && printf '%s' \"\$out\" | grep -q 'base record was not written'"
-d=$(new); old_install "$d"; echo stale > "$d/.claude/agents/developer.md"; out=$(up "$d")
+d=$(new); old_install "$d"; echo stale > "$d/.claude/agents/techmarine.md"; out=$(up "$d")
 check "base: the base folder is not counted as the owner's files" "! printf '%s' \"\$out\" | grep -q '^Note:'"
 
 # --- Upgrade reads the stack from the Project section, and falls back to file detection only without it ---
 d=$(new); printf 'Py\nApp\nPython\n\n\n\n' | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; rm -rf "$d/$BASEDIR"
 sed -i 's/^## Project$/&\n```\n- Stack: Node\n```/' "$d/CLAUDE.md"
-mkdir -p "$d/.github/workflows"; echo "old ci" > "$d/.github/workflows/ci.yml"; echo stale > "$d/.claude/agents/developer.md"
+mkdir -p "$d/.github/workflows"; echo "old ci" > "$d/.github/workflows/ci.yml"; echo stale > "$d/.claude/agents/techmarine.md"
 out=$(up "$d")
-check "stack: a recorded Python stack (no package.json at the root) keeps ci.yml, and a fenced Stack line is ignored" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && printf '%s' \"\$out\" | grep -q 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
+check "stack: a recorded Python stack (no package.json at the root) keeps ci.yml, and a fenced Stack line is ignored" "[ \"\$(cat $d/.github/workflows/ci.yml)\" = 'old ci' ] && cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md && printf '%s' \"\$out\" | grep -q 'kept .github/workflows/ci.yml (Rust only, but you changed it)'"
 d=$(new); old_install "$d"; echo '{"name":"x"}' > "$d/package.json"; echo "old ci" > "$d/.github/workflows/ci.yml"
 up "$d" >/dev/null
 check "stack: a recorded Rust stack wins over a package.json at the root" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
@@ -539,50 +539,52 @@ check "stack: with no Stack line it falls back to detection (Node, so ci.yml is 
 
 # --- Upgrade with a base: the owner's edits are kept, old template text is replaced ---
 d=$(new); base_install "$d"
-age "$d" .claude/agents/developer.md "old developer"
-age "$d" .claude/agents/security-reviewer.md "old reviewer"; echo "my edit" > "$d/.claude/agents/security-reviewer.md"; rm "$d/.claude/agents/justicar.md"
-rm "$d/.claude/agents/reader.md"; sed -i '/  .claude\/agents\/reader.md$/d' "$d/$BASEDIR/manifest.sha256"
+age "$d" .claude/agents/techmarine.md "old techmarine"
+age "$d" .claude/agents/inquisitor.md "old reviewer"; echo "my edit" > "$d/.claude/agents/inquisitor.md"; rm "$d/.claude/agents/justicar.md"
+rm "$d/.claude/agents/servitor.md"; sed -i '/  .claude\/agents\/servitor.md$/d' "$d/$BASEDIR/manifest.sha256"
 echo "my evals" >> "$d/docs/evals.md"; cp "$d/docs/evals.md" "$d/evals.keep"
-out=$(up "$d"); rc=$?; b=$(backup_of "$d"); inc="$b/incoming/.claude/agents/security-reviewer.md"
-check "base: a file the owner never edited is replaced, with a backup" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ \"\$(cat $b/.claude/agents/developer.md)\" = 'old developer' ]"
-check "base: a file the owner edited is kept, and the new version is in backup/incoming" "[ \"\$(cat $d/.claude/agents/security-reviewer.md)\" = 'my edit' ] && cmp -s $ROOT/template/.claude/agents/security-reviewer.md $inc && printf '%s' \"\$out\" | grep -q 'kept .claude/agents/security-reviewer.md (differs from the recorded base) ([0-9]* lines differ), new version in '"$inc""
+out=$(up "$d"); rc=$?; b=$(backup_of "$d"); inc="$b/incoming/.claude/agents/inquisitor.md"
+check "base: a file the owner never edited is replaced, with a backup" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md && [ \"\$(cat $b/.claude/agents/techmarine.md)\" = 'old techmarine' ]"
+check "base: a file the owner edited is kept, and the new version is in backup/incoming" "[ \"\$(cat $d/.claude/agents/inquisitor.md)\" = 'my edit' ] && cmp -s $ROOT/template/.claude/agents/inquisitor.md $inc && printf '%s' \"\$out\" | grep -q 'kept .claude/agents/inquisitor.md (differs from the recorded base) ([0-9]* lines differ), new version in '"$inc""
 check "base: a file the owner removed is not added back, and is reported" "[ ! -e $d/.claude/agents/justicar.md ] && printf '%s' \"\$out\" | grep -q 'left out .claude/agents/justicar.md (you removed it)'"
-check "base: a file new to the template is added" "cmp -s $ROOT/template/.claude/agents/reader.md $d/.claude/agents/reader.md && printf '%s' \"\$out\" | grep -q '^  added .claude/agents/reader.md'"
+check "base: a file new to the template is added" "cmp -s $ROOT/template/.claude/agents/servitor.md $d/.claude/agents/servitor.md && printf '%s' \"\$out\" | grep -q '^  added .claude/agents/servitor.md'"
 check "base: the summary counts replaced, added, kept and left out" "printf '%s' \"\$out\" | grep -q '^Upgrade: 1 replaced, 1 added, 1 kept (differ from the recorded base), 1 left out (you removed them), [0-9]* unchanged\\.\$'"
-check "base: the manifest keeps the old lines for kept and removed files, and never the owner's hash" "grep -q '  .claude/agents/justicar.md\$' $d/$BASEDIR/manifest.sha256 && grep -qx \"$(printf 'old reviewer\n' | sha256sum | cut -d' ' -f1)  .claude/agents/security-reviewer.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/reader.md")  .claude/agents/reader.md\" $d/$BASEDIR/manifest.sha256"
+check "base: the manifest keeps the old lines for kept and removed files, and never the owner's hash" "grep -q '  .claude/agents/justicar.md\$' $d/$BASEDIR/manifest.sha256 && grep -qx \"$(printf 'old reviewer\n' | sha256sum | cut -d' ' -f1)  .claude/agents/inquisitor.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/techmarine.md")  .claude/agents/techmarine.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/servitor.md")  .claude/agents/servitor.md\" $d/$BASEDIR/manifest.sha256"
 check "base: docs the owner edited are not touched" "cmp -s $d/docs/evals.md $d/evals.keep"
 out2=$(up "$d"); rc=$?
-check "base: a second upgrade still keeps the edit and leaves out the removal, exit 0" "[ $rc -eq 0 ] && [ \"\$(cat $d/.claude/agents/security-reviewer.md)\" = 'my edit' ] && printf '%s' \"\$out2\" | grep -q 'kept .claude/agents/security-reviewer.md' && printf '%s' \"\$out2\" | grep -q 'left out .claude/agents/justicar.md' && [ ! -e $d/.claude/agents/justicar.md ]"
-d=$(new); base_install "$d"; echo "my edit" > "$d/.claude/agents/developer.md"; sed -i '/  .claude\/agents\/developer.md$/d' "$d/$BASEDIR/manifest.sha256"
+check "base: a second upgrade still keeps the edit and leaves out the removal, exit 0" "[ $rc -eq 0 ] && [ \"\$(cat $d/.claude/agents/inquisitor.md)\" = 'my edit' ] && printf '%s' \"\$out2\" | grep -q 'kept .claude/agents/inquisitor.md' && printf '%s' \"\$out2\" | grep -q 'left out .claude/agents/justicar.md' && [ ! -e $d/.claude/agents/justicar.md ]"
+d=$(new); base_install "$d"; echo "my edit" > "$d/.claude/agents/techmarine.md"; sed -i '/  .claude\/agents\/techmarine.md$/d' "$d/$BASEDIR/manifest.sha256"
 out=$(up "$d")
-check "base: an edited file with no manifest line is unknown, so it is kept" "[ \"\$(cat $d/.claude/agents/developer.md)\" = 'my edit' ] && printf '%s' \"\$out\" | grep -q 'kept .claude/agents/developer.md'"
-d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; echo "my edit" > "$d/.claude/agents/developer.md"; out=$(up "$d"); b=$(backup_of "$d")
-check "base: only kept files: the backup holds the incoming copy and nothing else" "[ -n '$b' ] && [ -f $b/incoming/.claude/agents/developer.md ] && [ ! -e $b/.claude/agents/developer.md ]"
-d=$(new); old_install "$d"; echo "old developer" > "$d/.claude/agents/developer.md"; echo "my edit" > "$d/.claude/agents/security-reviewer.md"; rm "$d/.claude/agents/reader.md"
+check "base: an edited file with no manifest line is unknown, so it is kept" "[ \"\$(cat $d/.claude/agents/techmarine.md)\" = 'my edit' ] && printf '%s' \"\$out\" | grep -q 'kept .claude/agents/techmarine.md'"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"; echo "my edit" > "$d/.claude/agents/techmarine.md"; out=$(up "$d"); b=$(backup_of "$d")
+check "base: only kept files: the backup holds the incoming copy and nothing else" "[ -n '$b' ] && [ -f $b/incoming/.claude/agents/techmarine.md ] && [ ! -e $b/.claude/agents/techmarine.md ]"
+d=$(new); old_install "$d"; echo "old techmarine" > "$d/.claude/agents/techmarine.md"; echo "my edit" > "$d/.claude/agents/inquisitor.md"; rm "$d/.claude/hooks/format.sh"
 out=$(up "$d"); rc=$?; b=$(backup_of "$d")
-check "no base: differing files are replaced as before, with the warning, and a missing file is not added back" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/security-reviewer.md $d/.claude/agents/security-reviewer.md && [ \"\$(cat $b/.claude/agents/security-reviewer.md)\" = 'my edit' ] && [ ! -e $d/.claude/agents/reader.md ] && printf '%s' \"\$out\" | grep -q 'your copy is in' && ! printf '%s' \"\$out\" | grep -q 'kept .claude'"
-check "no base: a missing file is reported as not added, and the summary counts it" "printf '%s' \"\$out\" | grep -q '^  not added .claude/agents/reader.md (missing, and with no recorded base' && printf '%s' \"\$out\" | grep -q '1 not added (missing)'"
-check "no base: the missing file is recorded, so the next upgrade leaves it out instead of adding it" "grep -qx \"$(sha "$ROOT/template/.claude/agents/reader.md")  .claude/agents/reader.md\" $d/$BASEDIR/manifest.sha256"
+check "no base: differing files are replaced as before, with the warning, and a missing file is not added back" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/inquisitor.md $d/.claude/agents/inquisitor.md && [ \"\$(cat $b/.claude/agents/inquisitor.md)\" = 'my edit' ] && [ ! -e $d/.claude/hooks/format.sh ] && printf '%s' \"\$out\" | grep -q 'your copy is in' && ! printf '%s' \"\$out\" | grep -q 'kept .claude'"
+check "no base: a missing file is reported as not added, and the summary counts it" "printf '%s' \"\$out\" | grep -q '^  not added .claude/hooks/format.sh (missing, and with no recorded base' && printf '%s' \"\$out\" | grep -q '1 not added (missing)'"
+check "no base: the missing file is recorded, so the next upgrade leaves it out instead of adding it" "grep -qx \"$(sha "$ROOT/template/.claude/hooks/format.sh")  .claude/hooks/format.sh\" $d/$BASEDIR/manifest.sha256"
 out2=$(up "$d"); rc=$?
-check "no base: a second upgrade still does not add the file back" "[ $rc -eq 0 ] && [ ! -e $d/.claude/agents/reader.md ] && printf '%s' \"\$out2\" | grep -q 'left out .claude/agents/reader.md (you removed it)'"
-d=$(new); old_install "$d"; rm "$d/.claude/skills/plan-approval/check-owners.sh" "$d/.claude/agents/reader.md"; out=$(up "$d"); b=$(backup_of "$d")
+check "no base: a second upgrade still does not add the file back" "[ $rc -eq 0 ] && [ ! -e $d/.claude/hooks/format.sh ] && printf '%s' \"\$out2\" | grep -q 'left out .claude/hooks/format.sh (you removed it)'"
+d=$(new); old_install "$d"; rm "$d/.claude/skills/plan-approval/check-owners.sh" "$d/.claude/hooks/format.sh"; out=$(up "$d"); b=$(backup_of "$d")
 check "no base: a missing file the pre-base template never had is new, so it is added" "cmp -s $ROOT/template/.claude/skills/plan-approval/check-owners.sh $d/.claude/skills/plan-approval/check-owners.sh && printf '%s' \"\$out\" | grep -q '^  added .claude/skills/plan-approval/check-owners.sh' && ! printf '%s' \"\$out\" | grep -q 'not added .claude/skills/plan-approval/check-owners.sh'"
-check "no base: the template copy of a file not added goes to the backup's incoming folder, and the message names it" "cmp -s $ROOT/template/.claude/agents/reader.md $b/incoming/.claude/agents/reader.md && printf '%s' \"\$out\" | grep -qF \"incoming/.claude/agents/reader.md if you want it\""
-check "no base: the first upgrade creates the base from the new template files" "cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && [ \"\$(wc -l < $d/$BASEDIR/manifest.sha256)\" = $nrep ]"
+check "no base: the template copy of a file not added goes to the backup's incoming folder, and the message names it" "cmp -s $ROOT/template/.claude/hooks/format.sh $b/incoming/.claude/hooks/format.sh && printf '%s' \"\$out\" | grep -qF \"incoming/.claude/hooks/format.sh if you want it\""
+check "no base: the first upgrade creates the base from the new template files" "cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && grep -qx \"$(sha "$ROOT/template/.claude/agents/techmarine.md")  .claude/agents/techmarine.md\" $d/$BASEDIR/manifest.sha256 && [ \"\$(wc -l < $d/$BASEDIR/manifest.sha256)\" = $nrep ]"
 d=$(new); old_install "$d"; out=$(up "$d")
 check "no base and nothing to replace: the base is still created, and it is said" "[ -f $d/$BASEDIR/manifest.sha256 ] && printf '%s' \"\$out\" | grep -q 'wrote $BASEDIR/manifest.sha256'"
+d=$(new); old_install "$d"; mv "$d/.claude/agents/servitor.md" "$d/.claude/agents/reader.md"; out=$(up "$d")
+check "no base: a renamed agent is added under its new name and the old file is left in place" "cmp -s $ROOT/template/.claude/agents/servitor.md $d/.claude/agents/servitor.md && [ -f $d/.claude/agents/reader.md ] && printf '%s' \"\$out\" | grep -q '^  added .claude/agents/servitor.md'"
 
 # --- Upgrade writes are atomic, checked first, and a failure says where the old files are ---
-d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; rm -rf "$d/docs"; echo "i am a file" > "$d/docs"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"; rm -rf "$d/docs"; echo "i am a file" > "$d/docs"
 out=$(up "$d"); rc=$?
-check "apply: a parent folder that is a regular file stops the upgrade before any change" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'docs is a file' && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'old developer' ] && [ ! -e $d/.harness-backup ]"
-d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; age "$d" .claude/agents/code-reviewer.md "old reviewer"
-w=$(new); printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in *code-reviewer.md) echo "injected failure" >&2; exit 1;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$w/mv"; chmod +x "$w/mv"
+check "apply: a parent folder that is a regular file stops the upgrade before any change" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'docs is a file' && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = 'old techmarine' ] && [ ! -e $d/.harness-backup ]"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"; age "$d" .claude/agents/commissar.md "old reviewer"
+w=$(new); printf '#!/bin/sh\nfor last; do :; done\ncase "$last" in *commissar.md) echo "injected failure" >&2; exit 1;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$w/mv"; chmod +x "$w/mv"
 out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?; b=$(backup_of "$d")
-check "apply: a write that fails says the upgrade stopped, names the backup and removes its temp files" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -qF 'Upgrade stopped part way. Your old files are in $b. Restore from there.' && [ -z \"\$(find $d -name '*.harness-tmp.*')\" ] && [ \"\$(cat $b/.claude/agents/code-reviewer.md)\" = 'old reviewer' ]"
-d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; ln "$d/.claude/agents/developer.md" "$d/linked.txt"
+check "apply: a write that fails says the upgrade stopped, names the backup and removes its temp files" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -qF 'Upgrade stopped part way. Your old files are in $b. Restore from there.' && [ -z \"\$(find $d -name '*.harness-tmp.*')\" ] && [ \"\$(cat $b/.claude/agents/commissar.md)\" = 'old reviewer' ]"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"; ln "$d/.claude/agents/techmarine.md" "$d/linked.txt"
 up "$d" >/dev/null
-check "apply: a replaced file is a new file (mv over it), not written through a hard link" "[ \"\$(cat $d/linked.txt)\" = 'old developer' ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ -z \"\$(find $d -name '*.harness-tmp.*')\" ]"
+check "apply: a replaced file is a new file (mv over it), not written through a hard link" "[ \"\$(cat $d/linked.txt)\" = 'old techmarine' ] && cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md && [ -z \"\$(find $d -name '*.harness-tmp.*')\" ]"
 
 # --- Upgrade: CLAUDE.md is merged line by line against the base, and never edited without one ---
 GRAMLINE='- Logic lives in `crates/domain`. The Worker and API only validate and map.'
@@ -628,15 +630,15 @@ d=$(old_repo); out=$(upc "$d")
 check "no base: CLAUDE.harness.md is not committed (and is ignored through info/exclude), the base files are" "[ -f $d/CLAUDE.harness.md ] && ! git -C $d status --porcelain | grep -q CLAUDE.harness.md && ! git -C $d ls-files | grep -q CLAUDE.harness.md && git -C $d ls-files | grep -q '^$BASEDIR/manifest.sha256\$'"
 
 # --- Upgrade: git hardening ---
-d=$(base_repo); age "$d" .claude/agents/developer.md stale; git -C "$d" commit -qam stale; echo garbage > "$d/.git/HEAD"
+d=$(base_repo); age "$d" .claude/agents/techmarine.md stale; git -C "$d" commit -qam stale; echo garbage > "$d/.git/HEAD"
 out=$(upc "$d"); rc=$?
-check "git: when git status itself fails the upgrade refuses and changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
+check "git: when git status itself fails the upgrade refuses and changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
 p="$(new)/$(printf 'a\033b\302\205c\342\200\256d')"; mkdir -p "$p"; git init -q "$p"; mkdir "$p/pkg"; base_install "$p/pkg"; echo garbage > "$p/.git/HEAD"
 out=$(upc "$p/pkg"); rc=$?; pc=$(printf '%s' "$p/.git" | tr -d '\033')
 check "git: a parent folder name with ESC in the refusal message is not printed (bash removes C0 and DEL only, not C1 or bidi)" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && ! printf '%s' \"\$out\" | grep -i 'could not read the git status' | grep -q \"\$(printf '\\033')\" && printf '%s' \"\$out\" | grep -qF \"it has a .git at $pc but\""
-r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; age "$r/pkg" .claude/agents/developer.md stale; echo garbage > "$r/.git/HEAD"
+r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; age "$r/pkg" .claude/agents/techmarine.md stale; echo garbage > "$r/.git/HEAD"
 out=$(upc "$r/pkg"); rc=$?
-check "git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && printf '%s' \"\$out\" | grep -qF \"it has a .git at $r/.git but\" && [ \"\$(cat $r/pkg/.claude/agents/developer.md)\" = stale ] && [ ! -e $r/pkg/.harness-backup ]"
+check "git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && printf '%s' \"\$out\" | grep -qF \"it has a .git at $r/.git but\" && [ \"\$(cat $r/pkg/.claude/agents/techmarine.md)\" = stale ] && [ ! -e $r/pkg/.harness-backup ]"
 r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; setstack "$r/pkg" Go; echo garbage > "$r/.git/HEAD"
 out=$(upc "$r/pkg")
 check "rust-only: the Rust-only file there is kept" "printf '%s' \"\$out\" | grep -qF 'kept rust-toolchain.toml (Rust only, uncommitted changes)' && cmp -s $ROOT/template/rust-toolchain.toml $r/pkg/rust-toolchain.toml"
@@ -662,10 +664,10 @@ seed_rng 20260216; bad=0; nref=0
 for ((n=0;n<15;n++)); do
   depth=$((RANDOM % 5)); lvl=$((RANDOM % (depth + 2))); root=$(new); t=$root; dirs=("$root")
   for ((i=0;i<depth;i++)); do t="$t/l$i"; dirs+=("$t"); done
-  mkdir -p "$t"; base_install "$t"; age "$t" .claude/agents/developer.md stale
+  mkdir -p "$t"; base_install "$t"; age "$t" .claude/agents/techmarine.md stale
   if [ $lvl -le $depth ]; then if [ $((RANDOM % 2)) = 0 ]; then echo garbage > "${dirs[lvl]}/.git"; else mkdir "${dirs[lvl]}/.git"; fi; fi
   out=$(upc "$t"); rc=$?
-  if [ $lvl -le $depth ]; then nref=$((nref+1)); { [ $rc -eq 1 ] && printf '%s' "$out" | grep -qi 'could not read the git status' && [ "$(cat "$t/.claude/agents/developer.md")" = stale ]; } || bad=$((bad+1))
+  if [ $lvl -le $depth ]; then nref=$((nref+1)); { [ $rc -eq 1 ] && printf '%s' "$out" | grep -qi 'could not read the git status' && [ "$(cat "$t/.claude/agents/techmarine.md")" = stale ]; } || bad=$((bad+1))
   else { [ $rc -eq 0 ] && ! printf '%s' "$out" | grep -qi 'could not read the git status'; } || bad=$((bad+1)); fi
 done
 check "git: property: an upgrade is refused exactly when a .git sits at or above the target and git cannot use it (15 seeded cases, depth 0 to 4, $nref refused)" "[ $bad -eq 0 ] && [ $nref -gt 0 ] && [ $nref -lt 15 ]"
@@ -693,18 +695,18 @@ for ((n=0;n<20;n++)); do
   else { [ $rc -eq 0 ] && ! printf '%s' "$out" | grep -qi 'could not read the git status'; } || bad=$((bad+1)); fi
 done
 check "git: property: a dangling .git symlink or a newline-ending parent name at any level is refused exactly when a .git sits at or above the target (20 seeded cases, depth 0 to 4, $nref refused)" "[ $bad -eq 0 ] && [ $nref -gt 0 ] && [ $nref -lt 20 ]"
-d=$(old_repo); git -C "$d" rm -q --cached .claude/agents/developer.md; git -C "$d" commit -qm untrack; echo stale > "$d/.claude/agents/developer.md"
+d=$(old_repo); git -C "$d" rm -q --cached .claude/agents/techmarine.md; git -C "$d" commit -qm untrack; echo stale > "$d/.claude/agents/techmarine.md"
 out=$(upc "$d"); rc=$?; b=$(backup_of "$d")
-check "git: an untracked harness file does not block, it is backed up and replaced" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && [ \"\$(cat $b/.claude/agents/developer.md)\" = stale ]"
-d=$(old_repo); echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo "git ignore me" > "$d/.git/info/exclude"
+check "git: an untracked harness file does not block, it is backed up and replaced" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md && [ \"\$(cat $b/.claude/agents/techmarine.md)\" = stale ]"
+d=$(old_repo); echo stale > "$d/.claude/agents/techmarine.md"; git -C "$d" commit -qam stale; echo "git ignore me" > "$d/.git/info/exclude"
 out=$(upc "$d"); ex=$(git -C "$d" rev-parse --git-path info/exclude); case "$ex" in /*) ;; *) ex="$d/$ex" ;; esac; out2=$(upc "$d")
 check "git: .harness-backup/ goes into info/exclude once, with a .gitignore inside, and is said" "[ \"\$(grep -cx '.harness-backup/' $ex)\" = 1 ] && grep -q 'git ignore me' $ex && printf '%s' \"\$out\" | grep -q 'info/exclude' && [ \"\$(cat $d/.harness-backup/.gitignore)\" = '*' ] && ! git -C $d status --porcelain | grep -q harness-backup && [ -z \"\$(git -C $d status --porcelain | grep -v CLAUDE.harness.md)\" ]"
 r=$(repo); mkdir -p "$r/pkg/app"; printf "$UPANS" | bash "$ROOT/install.sh" --commit "$r/pkg/app" >/dev/null 2>&1; git -C "$r" rm -rqf pkg/app/.claude/harness-base; git -C "$r" commit -qm strip
-echo stale > "$r/pkg/app/.claude/agents/developer.md"; git -C "$r" commit -qam stale; echo mine > "$r/mine.txt"; BASE=$(git -C "$r" rev-parse HEAD)
+echo stale > "$r/pkg/app/.claude/agents/techmarine.md"; git -C "$r" commit -qam stale; echo mine > "$r/mine.txt"; BASE=$(git -C "$r" rev-parse HEAD)
 out=$(upc "$r/pkg/app"); rc=$?
-check "git: a target below the top of the repo upgrades and commits under its own prefix" "[ $rc -eq 0 ] && git -C $r diff --name-only $BASE HEAD | grep -q '^pkg/app/.claude/agents/developer.md\$' && git -C $r diff --name-only $BASE HEAD | grep -q '^pkg/app/.claude/harness-base/manifest.sha256\$' && ! git -C $r diff --name-only $BASE HEAD | grep -q mine.txt && printf '%s' \"\$out\" | grep -q '^Committed'"
-d=$(old_repo); echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; c0=$(git -C "$d" rev-list --count HEAD); of=$(mktemp)
-{ for i in $(seq 1 100); do grep -q '^Upgrade: ' "$of" && break; sleep 0.1; done; sleep 1; echo "token ghp_abcdefghijklmnopqrstuvwxyz0123456789AB" >> "$d/.claude/agents/developer.md"; echo; } | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$d" > "$of" 2>&1
+check "git: a target below the top of the repo upgrades and commits under its own prefix" "[ $rc -eq 0 ] && git -C $r diff --name-only $BASE HEAD | grep -q '^pkg/app/.claude/agents/techmarine.md\$' && git -C $r diff --name-only $BASE HEAD | grep -q '^pkg/app/.claude/harness-base/manifest.sha256\$' && ! git -C $r diff --name-only $BASE HEAD | grep -q mine.txt && printf '%s' \"\$out\" | grep -q '^Committed'"
+d=$(old_repo); echo stale > "$d/.claude/agents/techmarine.md"; git -C "$d" commit -qam stale; c0=$(git -C "$d" rev-list --count HEAD); of=$(mktemp)
+{ for i in $(seq 1 100); do grep -q '^Upgrade: ' "$of" && break; sleep 0.1; done; sleep 1; echo "token ghp_abcdefghijklmnopqrstuvwxyz0123456789AB" >> "$d/.claude/agents/techmarine.md"; echo; } | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$d" > "$of" 2>&1
 check "git: a file edited while the commit prompt waited is scanned again, and nothing is committed" "grep -q 'looks like it holds a secret' $of && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ] && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
 
 fi
@@ -813,17 +815,17 @@ check "rust-only: with no Stack line there is no classification and no offer" "!
 d=$(new); base_install "$d"; setstack "$d" Go; mv "$d/.github/workflows" "$d/wf-real"; ln -s wf-real "$d/.github/workflows"; out=$(up "$d")
 check "rust-only: a symlinked parent folder keeps ci.yml as a link, never read through" "[ -L $d/.github/workflows ] && printf '%s' \"\$out\" | grep -qF 'kept .github/workflows/ci.yml (Rust only, but it is a symbolic link)'"
 # An owner edited file whose template side has not moved is not a change: no copy, no backup folder
-d=$(new); base_install "$d"; echo "my edit" > "$d/.claude/agents/developer.md"
+d=$(new); base_install "$d"; echo "my edit" > "$d/.claude/agents/techmarine.md"
 o1=$(up "$d"); o2=$(up "$d"); o3=$(up "$d")
-check "unchanged template: three upgrades in a row make no backup folder and the last says Already up to date" "[ ! -e $d/.harness-backup ] && printf '%s' \"\$o1\" | grep -q 'Already up to date' && printf '%s' \"\$o3\" | grep -q 'Already up to date' && ! printf '%s' \"\$o3\" | grep -q 'kept' && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'my edit' ]"
-age "$d" .claude/agents/reader.md "old reader"; echo "my reader" > "$d/.claude/agents/reader.md"; o4=$(up "$d")
-check "unchanged template: once the template does move, the edited file is kept and the incoming copy is saved" "printf '%s' \"\$o4\" | grep -q 'kept .claude/agents/reader.md' && [ -f $(backup_of "$d")/incoming/.claude/agents/reader.md ] && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'my edit' ]"
+check "unchanged template: three upgrades in a row make no backup folder and the last says Already up to date" "[ ! -e $d/.harness-backup ] && printf '%s' \"\$o1\" | grep -q 'Already up to date' && printf '%s' \"\$o3\" | grep -q 'Already up to date' && ! printf '%s' \"\$o3\" | grep -q 'kept' && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = 'my edit' ]"
+age "$d" .claude/agents/servitor.md "old reader"; echo "my reader" > "$d/.claude/agents/servitor.md"; o4=$(up "$d")
+check "unchanged template: once the template does move, the edited file is kept and the incoming copy is saved" "printf '%s' \"\$o4\" | grep -q 'kept .claude/agents/servitor.md' && [ -f $(backup_of "$d")/incoming/.claude/agents/servitor.md ] && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = 'my edit' ]"
 # A plain re-run in a set-up project records the template files it adds, so a later --upgrade replaces them
 G=$(new); cp "$ROOT/install.sh" "$G/"; cp -R "$ROOT/template" "$G/template"; echo "extra v1" > "$G/template/.claude/agents/extra.md"
-d=$(new); base_install "$d"; cp "$d/$BASEDIR/CLAUDE.md" "$d/base.keep"; echo "my agent" > "$d/.claude/agents/mine.md"; echo "my edit" > "$d/.claude/agents/developer.md"
+d=$(new); base_install "$d"; cp "$d/$BASEDIR/CLAUDE.md" "$d/base.keep"; echo "my agent" > "$d/.claude/agents/mine.md"; echo "my edit" > "$d/.claude/agents/techmarine.md"
 sed -i 's/^- Never add a dependency.*/&\n- a rule from a newer template/' "$G/template/CLAUDE.md"
 bash "$G/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
-check "plain re-run: the new template file is copied and recorded, nothing the owner edited is recorded as the template's" "[ \"\$(cat $d/.claude/agents/extra.md)\" = 'extra v1' ] && grep -qx \"$(sha "$d/.claude/agents/extra.md")  .claude/agents/extra.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/developer.md")  .claude/agents/developer.md\" $d/$BASEDIR/manifest.sha256 && ! grep -q 'mine.md' $d/$BASEDIR/manifest.sha256"
+check "plain re-run: the new template file is copied and recorded, nothing the owner edited is recorded as the template's" "[ \"\$(cat $d/.claude/agents/extra.md)\" = 'extra v1' ] && grep -qx \"$(sha "$d/.claude/agents/extra.md")  .claude/agents/extra.md\" $d/$BASEDIR/manifest.sha256 && grep -qx \"$(sha "$ROOT/template/.claude/agents/techmarine.md")  .claude/agents/techmarine.md\" $d/$BASEDIR/manifest.sha256 && ! grep -q 'mine.md' $d/$BASEDIR/manifest.sha256"
 check "plain re-run: the base CLAUDE.md is not advanced, so a later upgrade still adds the new rule" "cmp -s $d/base.keep $d/$BASEDIR/CLAUDE.md"
 echo "extra v2" > "$G/template/.claude/agents/extra.md"; out=$(upg "$d")
 check "plain re-run: the template later changes the new file, and --upgrade replaces it instead of keeping it" "[ \"\$(cat $d/.claude/agents/extra.md)\" = 'extra v2' ] && printf '%s' \"\$out\" | grep -q '^  replaced .claude/agents/extra.md' && ! printf '%s' \"\$out\" | grep -q 'kept .claude/agents/extra.md' && grep -q '^- a rule from a newer template\$' $d/CLAUDE.md"
@@ -832,13 +834,13 @@ check "plain re-run: a project with no base does not get one" "[ ! -e $d/$BASEDI
 
 # --- staged changes, and the checks that run just before each write ---
 # Staged changes stop an upgrade that would commit, before anything is written
-d=$(old_repo); echo "stale" > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo staged > "$d/staged.txt"; git -C "$d" add staged.txt; c0=$(git -C "$d" rev-list --count HEAD)
+d=$(old_repo); echo "stale" > "$d/.claude/agents/techmarine.md"; git -C "$d" commit -qam stale; echo staged > "$d/staged.txt"; git -C "$d" add staged.txt; c0=$(git -C "$d" rev-list --count HEAD)
 out=$(upc "$d"); rc=$?
-check "git: staged changes stop the upgrade before anything is written, in the installer's words" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'you have staged changes, and the installer leaves them alone. Commit or unstage them first' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ] && [ ! -e $d/.harness-backup ] && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ] && git -C $d diff --cached --name-only | grep -q '^staged.txt\$'"
+check "git: staged changes stop the upgrade before anything is written, in the installer's words" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'you have staged changes, and the installer leaves them alone. Commit or unstage them first' && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = stale ] && [ ! -e $d/.harness-backup ] && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ] && git -C $d diff --cached --name-only | grep -q '^staged.txt\$'"
 out=$(env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --no-commit "$d" </dev/null 2>&1); rc=$?
-check "git: with --no-commit staged changes do not matter" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md"
+check "git: with --no-commit staged changes do not matter" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md"
 # temp files: random name, exclusive create, the template's mode, mv -f; CLAUDE.md keeps its own mode
-d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; age "$d" .claude/hooks/plan-gate.sh "old gate"; both "$d" "/^$PROPLINE/d"; chmod 640 "$d/CLAUDE.md"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"; age "$d" .claude/hooks/plan-gate.sh "old gate"; both "$d" "/^$PROPLINE/d"; chmod 640 "$d/CLAUDE.md"
 w=$(new); printf '#!/bin/sh\necho "$2" >> %s/log\nexec %s "$@"\n' "$w" "$(command -v mv)" > "$w/mv"; chmod +x "$w/mv"
 env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null >/dev/null 2>&1
 check "temp files: every temp name (mktemp, beside the target) has 8 random characters" "[ \"\$(grep -c 'harness-tmp\\.[A-Za-z0-9]\\{8\\}\$' $w/log)\" -ge 3 ] && ! grep -q 'harness-tmp\\.[A-Za-z0-9]\\{0,7\\}\$' $w/log"
@@ -849,27 +851,27 @@ w=$(new); printf '#!/bin/sh\ncase "$*" in *CLAUDE.md.harness-tmp*) echo "edited 
 out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
 check "CLAUDE.md edited after the merge was computed: refused, the edit is kept, no temp file is left" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'CLAUDE.md changed while the upgrade ran' && tail -1 $d/CLAUDE.md | grep -q 'edited meanwhile' && ! grep -q '^$PROPLINE' $d/CLAUDE.md && [ -z \"\$(find $d -name '*.harness-tmp.*')\" ]"
 # a manifest with CRLF line ends still matches
-d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; sed -i 's/$/\r/' "$d/$BASEDIR/manifest.sha256"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"; sed -i 's/$/\r/' "$d/$BASEDIR/manifest.sha256"
 out=$(up "$d")
-check "manifest with CRLF line ends: the hash still matches, so the unedited file is replaced, not kept" "cmp -s $ROOT/template/.claude/agents/developer.md $d/.claude/agents/developer.md && ! printf '%s' \"\$out\" | grep -q 'kept'"
+check "manifest with CRLF line ends: the hash still matches, so the unedited file is replaced, not kept" "cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md && ! printf '%s' \"\$out\" | grep -q 'kept'"
 
 # --- backup safety: links, exclude files, control characters, git ignore ---
 ESC=$(printf '\033')
 # the backup step looks again just before each copy, and copies a link as a link
-d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; echo secret > "$d/victim.txt"
-w=$(new); printf '#!/bin/sh\nrm -f %s/.claude/agents/developer.md; ln -s %s/victim.txt %s/.claude/agents/developer.md\nexec %s "$@"\n' "$d" "$d" "$d" "$(command -v date)" > "$w/date"; chmod +x "$w/date"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"; echo secret > "$d/victim.txt"
+w=$(new); printf '#!/bin/sh\nrm -f %s/.claude/agents/techmarine.md; ln -s %s/victim.txt %s/.claude/agents/techmarine.md\nexec %s "$@"\n' "$d" "$d" "$d" "$(command -v date)" > "$w/date"; chmod +x "$w/date"
 out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
-check "backup: a source that became a link before its copy stops the upgrade, nothing is written through it" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'changed while the upgrade ran' && [ -L $d/.claude/agents/developer.md ] && [ \"\$(cat $d/victim.txt)\" = secret ]"
-d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; echo secret > "$d/victim.txt"
-w=$(new); printf '#!/bin/sh\ncase "$*" in *agents/developer.md*) rm -f %s/.claude/agents/developer.md; ln -s %s/victim.txt %s/.claude/agents/developer.md ;; esac\nexec %s "$@"\n' "$d" "$d" "$d" "$(command -v cp)" > "$w/cp"; chmod +x "$w/cp"
+check "backup: a source that became a link before its copy stops the upgrade, nothing is written through it" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'changed while the upgrade ran' && [ -L $d/.claude/agents/techmarine.md ] && [ \"\$(cat $d/victim.txt)\" = secret ]"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"; echo secret > "$d/victim.txt"
+w=$(new); printf '#!/bin/sh\ncase "$*" in *agents/techmarine.md*) rm -f %s/.claude/agents/techmarine.md; ln -s %s/victim.txt %s/.claude/agents/techmarine.md ;; esac\nexec %s "$@"\n' "$d" "$d" "$d" "$(command -v cp)" > "$w/cp"; chmod +x "$w/cp"
 out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?; b=$(backup_of "$d")
-check "backup: a link swapped in during the copy is copied as a link (cp -P), never as the file it points at, and stops the upgrade" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'changed while the upgrade ran' && [ -L $d/.claude/agents/developer.md ] && [ \"\$(cat $d/victim.txt)\" = secret ] && { [ ! -e $b/.claude/agents/developer.md ] || [ -L $b/.claude/agents/developer.md ]; }"
-d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"
+check "backup: a link swapped in during the copy is copied as a link (cp -P), never as the file it points at, and stops the upgrade" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'changed while the upgrade ran' && [ -L $d/.claude/agents/techmarine.md ] && [ \"\$(cat $d/victim.txt)\" = secret ] && { [ ! -e $b/.claude/agents/techmarine.md ] || [ -L $b/.claude/agents/techmarine.md ]; }"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"
 w=$(new); printf '#!/bin/sh\n%s "$@" || exit $?\ncase "$*" in *.harness-backup/2*) mv %s/.harness-backup %s/hb-real; ln -s hb-real %s/.harness-backup ;; esac\n' "$(command -v mkdir)" "$d" "$d" "$d" > "$w/mkdir"; chmod +x "$w/mkdir"
 out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
-check "backup: .harness-backup turned into a link after the timestamped folder was made: refused, nothing replaced" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'symbolic link' && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'old developer' ]"
+check "backup: .harness-backup turned into a link after the timestamped folder was made: refused, nothing replaced" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'symbolic link' && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = 'old techmarine' ]"
 # the exclude file and the .gitignore inside the backup are never followed
-d=$(old_repo); echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; echo keep > "$d/outside.txt"; rm -f "$d/.git/info/exclude"; ln -s ../../outside.txt "$d/.git/info/exclude"
+d=$(old_repo); echo stale > "$d/.claude/agents/techmarine.md"; git -C "$d" commit -qam stale; echo keep > "$d/outside.txt"; rm -f "$d/.git/info/exclude"; ln -s ../../outside.txt "$d/.git/info/exclude"
 mkdir "$d/.harness-backup"; echo victim > "$d/gi.txt"; ln -s ../gi.txt "$d/.harness-backup/.gitignore"
 out=$(upc "$d"); rc=$?
 check "exclude: a symlinked info/exclude and a symlinked backup .gitignore are not written through" "[ $rc -eq 0 ] && [ \"\$(cat $d/outside.txt)\" = keep ] && [ \"\$(cat $d/gi.txt)\" = victim ] && printf '%s' \"\$out\" | grep -q 'not committed'"
@@ -893,11 +895,11 @@ check "exclude: CLAUDE.harness.md goes into info/exclude when it is written, onc
 d=$(new); base_install "$d"; age "$d" .claude/hooks/plan-gate.sh "old gate"; printf 'my gate\nline two\n' > "$d/.claude/hooks/plan-gate.sh"
 age "$d" .claude/settings.json "old settings"; printf '{"mine": true}\n' > "$d/.claude/settings.json"
 age "$d" .github/scripts/check-commit-size.sh "old size"; printf 'my size\n' > "$d/.github/scripts/check-commit-size.sh"
-age "$d" .claude/agents/developer.md "old developer"; printf 'my developer\n' > "$d/.claude/agents/developer.md"
+age "$d" .claude/agents/techmarine.md "old techmarine"; printf 'my techmarine\n' > "$d/.claude/agents/techmarine.md"
 out=$(up "$d"); b=$(backup_of "$d")
-nh=$(diff "$d/.claude/hooks/plan-gate.sh" "$ROOT/template/.claude/hooks/plan-gate.sh" | grep -c '^[<>]'); ns=$(diff "$d/.claude/settings.json" "$ROOT/template/.claude/settings.json" | grep -c '^[<>]'); na=$(diff "$d/.claude/agents/developer.md" "$ROOT/template/.claude/agents/developer.md" | grep -c '^[<>]')
+nh=$(diff "$d/.claude/hooks/plan-gate.sh" "$ROOT/template/.claude/hooks/plan-gate.sh" | grep -c '^[<>]'); ns=$(diff "$d/.claude/settings.json" "$ROOT/template/.claude/settings.json" | grep -c '^[<>]'); na=$(diff "$d/.claude/agents/techmarine.md" "$ROOT/template/.claude/agents/techmarine.md" | grep -c '^[<>]')
 check "kept: the line says differs from the recorded base, not that the owner changed it" "printf '%s' \"\$out\" | grep -qF 'kept .claude/hooks/plan-gate.sh (differs from the recorded base)' && ! printf '%s' \"\$out\" | grep -q 'you changed'"
-check "kept: a hook, settings.json and an agent also say how many lines differ" "printf '%s' \"\$out\" | grep -qF 'kept .claude/hooks/plan-gate.sh (differs from the recorded base) ($nh lines differ), new version in $b/incoming/.claude/hooks/plan-gate.sh' && printf '%s' \"\$out\" | grep -qF 'kept .claude/settings.json (differs from the recorded base) ($ns lines differ)' && printf '%s' \"\$out\" | grep -qF 'kept .claude/agents/developer.md (differs from the recorded base) ($na lines differ)'"
+check "kept: a hook, settings.json and an agent also say how many lines differ" "printf '%s' \"\$out\" | grep -qF 'kept .claude/hooks/plan-gate.sh (differs from the recorded base) ($nh lines differ), new version in $b/incoming/.claude/hooks/plan-gate.sh' && printf '%s' \"\$out\" | grep -qF 'kept .claude/settings.json (differs from the recorded base) ($ns lines differ)' && printf '%s' \"\$out\" | grep -qF 'kept .claude/agents/techmarine.md (differs from the recorded base) ($na lines differ)'"
 check "kept: another file gets no line count" "printf '%s' \"\$out\" | grep -qF 'kept .github/scripts/check-commit-size.sh (differs from the recorded base), new version in' && [ \"\$(printf '%s' \"\$out\" | grep -c 'lines differ')\" = 3 ]"
 check "kept: the closing note says they differ from the recorded base" "printf '%s' \"\$out\" | grep -q '^Kept because they differ from the recorded base' && ! printf '%s' \"\$out\" | grep -q 'Kept because you changed'"
 
@@ -930,10 +932,10 @@ check "stack: a word that merely contains rust (Trustless) is not Rust" "[ \"\$(
 d=$(new); old_install "$d"; sed -i 's/^- Stack: .*/- Stack: rust\/Workers/' "$d/CLAUDE.md"; echo "old ci" > "$d/.github/workflows/ci.yml"; up "$d" >/dev/null
 check "stack: rust as a word (lower case, next to a slash) is Rust" "cmp -s $ROOT/template/.github/workflows/ci.yml $d/.github/workflows/ci.yml"
 # the temp file is made by mktemp beside the target and must be a plain file
-d=$(new); base_install "$d"; age "$d" .claude/agents/developer.md "old developer"; echo secret > "$d/victim.txt"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"; echo secret > "$d/victim.txt"
 w=$(new); printf '#!/bin/sh\ncase "$1" in *.harness-tmp.*) t="${1%%XXXXXXXX}swapped"; ln -s %s/victim.txt "$t"; echo "$t" ;; *) exec %s "$@" ;; esac\n' "$d" "$(command -v mktemp)" > "$w/mktemp"; chmod +x "$w/mktemp"
 out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
-check "temp: a link where mktemp's file should be is refused, and nothing is written through it" "[ $rc -eq 1 ] && [ \"\$(cat $d/victim.txt)\" = secret ] && [ \"\$(cat $d/.claude/agents/developer.md)\" = 'old developer' ]"
+check "temp: a link where mktemp's file should be is refused, and nothing is written through it" "[ $rc -eq 1 ] && [ \"\$(cat $d/victim.txt)\" = secret ] && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = 'old techmarine' ]"
 # a path with a backslash (awk -v would mangle it) still gets the owner-line check
 d="$(new)/a\\tb"; mkdir -p "$d"; base_install "$d"; both "$d" "/^$PROPLINE/d"; cp "$d/CLAUDE.md" "$d/claude.orig"
 w=$(new); printf '#!/bin/sh\ncase "$*" in *bset*) /usr/bin/awk "$@" | sed 5d ;; *) exec /usr/bin/awk "$@" ;; esac\n' > "$w/awk"; chmod +x "$w/awk"
@@ -945,15 +947,15 @@ check "stack: a control character in the recorded Stack line is not printed" "pr
 # in a git repo only a committed base is trusted
 d=$(base_repo); echo "- edited" >> "$d/$BASEDIR/CLAUDE.md"; out=$(upc "$d"); rc=$?
 check "git: a base that differs from HEAD stops the upgrade and the message names the folder" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF '$BASEDIR' && printf '%s' \"\$out\" | grep -q 'Nothing was changed' && [ ! -e $d/.harness-backup ]"
-d=$(repo); printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; echo stale > "$d/.claude/agents/developer.md"
+d=$(repo); printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1; echo stale > "$d/.claude/agents/techmarine.md"
 out=$(up "$d"); rc=$?
-check "git: an untracked base stops the upgrade the same way" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF '$BASEDIR' && [ \"\$(cat $d/.claude/agents/developer.md)\" = stale ]"
+check "git: an untracked base stops the upgrade the same way" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF '$BASEDIR' && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = stale ]"
 # an untracked base that git ignores is trusted (it cannot arrive by pull or PR); one that is not ignored still stops the upgrade
 d=$(repo); echo ".claude/" > "$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" commit -qm ignore; printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
-echo stale > "$d/.claude/agents/developer.md"; out=$(up "$d"); rc=$?
+echo stale > "$d/.claude/agents/techmarine.md"; out=$(up "$d"); rc=$?
 check "git: an untracked base that is ignored does not stop the upgrade" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q '^Upgrade: ' && ! printf '%s' \"\$out\" | grep -q 'not committed'"
 d=$(repo); echo ".claude/harness-base/" > "$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" commit -qm ignore; printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$d" >/dev/null 2>&1
-git -C "$d" add -f .claude/agents; git -C "$d" commit -qm agents; echo stale > "$d/.claude/agents/developer.md"; git -C "$d" commit -qam stale; out=$(up "$d"); rc=$?
+git -C "$d" add -f .claude/agents; git -C "$d" commit -qm agents; echo stale > "$d/.claude/agents/techmarine.md"; git -C "$d" commit -qam stale; out=$(up "$d"); rc=$?
 check "git: an ignored base folder alone is trusted the same way" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q '^Upgrade: '"
 
 if [ "$(uname -s)" = Linux ] && ! grep -qi microsoft /proc/version 2>/dev/null; then
@@ -1085,17 +1087,17 @@ check "rust-only: a backup copy that differs from the file keeps it and says no 
 RMSHIM=$(new) || exit 1; printf '#!/bin/bash\nfor a in "$@"; do case "$a" in deny.toml) echo "rm: simulated failure" >&2; exit 1;; esac; done\nexec /bin/rm "$@"\n' > "$RMSHIM/rm"; chmod +x "$RMSHIM/rm"
 gostack; out=$(UPIN='y\n' PATH="$RMSHIM:$PATH" up "$d" --no-commit); B=$(bk "$d")
 check "rust-only: a failing removal stops the upgrade, says where the backup is and lists nothing removed that still exists" "! printf '%s' \"\$out\" | grep -q 'removed deny.toml' && printf '%s' \"\$out\" | grep -qF 'Could not remove deny.toml.' && printf '%s' \"\$out\" | grep -qF \"Upgrade stopped part way. Your old files are in \${B%/}\""
-d=$(repo); base_install "$d"; setstack "$d" Go; age "$d" .claude/agents/developer.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed
+d=$(repo); base_install "$d"; setstack "$d" Go; age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed
 n0=$(git -C "$d" rev-list --count HEAD); out=$(UPIN='n\ny\n' up "$d")
 check "rust-only: exactly one answer is read for the offer, the next reaches the commit question" "three_here $d && [ \$(git -C $d rev-list --count HEAD) -gt $n0 ] && git -C $d log -1 --format=%s | grep -q Upgrade"
 d=$(repo); base_install "$d"; setstack "$d" Go; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; mv "$d/.git" "$d/.git-away"; mkdir "$d/.git"; echo "gitdir: /nonexistent" > "$d/.git/HEAD"
 out=$(UPIN='y\n' up "$d" --no-commit)
 check "rust-only: a .git that git cannot use keeps the file as uncommitted" "! printf '%s' \"\$out\" | grep -q 'removed' && [ -f $d/deny.toml ]"
-gitgo() { d=$(repo); base_install "$d"; setstack "$d" Go; age "$d" .claude/agents/developer.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; n0=$(git -C "$d" rev-parse HEAD); }
+gitgo() { d=$(repo); base_install "$d"; setstack "$d" Go; age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; n0=$(git -C "$d" rev-parse HEAD); }
 RMSET=$'.github/workflows/ci.yml\ndeny.toml\nrust-toolchain.toml'
 gitgo; out=$(UPIN='y\ny\n' up "$d")
 check "rust-only: y then y commits the removal, so HEAD lacks the three files" "three_gone $d && ! git -C $d cat-file -e HEAD:deny.toml 2>/dev/null && ! git -C $d cat-file -e HEAD:rust-toolchain.toml 2>/dev/null && ! git -C $d cat-file -e HEAD:.github/workflows/ci.yml 2>/dev/null && printf '%s' \"\$out\" | grep -q '^Committed '"
-check "rust-only: the commits delete exactly the three removed paths and change only the two other upgraded paths" "[ \"\$(git -C $d diff --name-only --diff-filter=D $n0 HEAD | sort)\" = \"\$RMSET\" ] && [ \"\$(git -C $d diff --name-only --diff-filter=M $n0 HEAD)\" = \"\$(printf '%s\\n%s' .claude/agents/developer.md .claude/harness-base/manifest.sha256)\" ]"
+check "rust-only: the commits delete exactly the three removed paths and change only the two other upgraded paths" "[ \"\$(git -C $d diff --name-only --diff-filter=D $n0 HEAD | sort)\" = \"\$RMSET\" ] && [ \"\$(git -C $d diff --name-only --diff-filter=M $n0 HEAD)\" = \"\$(printf '%s\\n%s' .claude/agents/techmarine.md .claude/harness-base/manifest.sha256)\" ]"
 check "rust-only: nothing is left staged and only untracked files remain after the commit" "git -C $d diff --cached --quiet && [ -z \"\$(git -C $d status --porcelain --untracked-files=no)\" ]"
 gitgo; git -C "$d" rm -q --cached deny.toml; git -C "$d" commit -qm untrack; n0=$(git -C "$d" rev-parse HEAD); out=$(UPIN='y\ny\n' up "$d")
 check "rust-only: removing an untracked file does not break the commit and the file stays out of it" "[ ! -e $d/deny.toml ] && printf '%s' \"\$out\" | grep -q '^Committed ' && [ \"\$(git -C $d diff --name-only --diff-filter=D $n0 HEAD | sort)\" = \"\$(printf '%s\n%s' .github/workflows/ci.yml rust-toolchain.toml)\" ] && ! git -C $d diff --name-only $n0 HEAD | grep -qx deny.toml"
@@ -1143,7 +1145,7 @@ check "rust-only: property: no removal without a yes, a yes removes exactly the 
 check "rust-only: property: a removal happens only after its backup copy exists and equals it (30 seeded cases)" "[ $viol -eq 0 ]"
 seed_rng 20260113; bad=0; ncommit=0; ntracked=0
 for ((n=0;n<12;n++)); do
-  gitgo; want=$'.claude/agents/developer.md\n.claude/harness-base/manifest.sha256'; any_tr=0
+  gitgo; want=$'.claude/agents/techmarine.md\n.claude/harness-base/manifest.sha256'; any_tr=0
   for f in "${RUST_ONLY_RELS[@]}"; do
     tr=$((RANDOM % 2)); pr=$((RANDOM % 2))
     [ $tr = 0 ] && git -C "$d" rm -q --cached "$f"
