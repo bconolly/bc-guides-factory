@@ -975,27 +975,61 @@ jobs:
     container: n/x@sha256:@D@
 EOF
 sed -i "s/@H@/$H/; s/@D@/$D/; s/@M@/\\o043/" "$Y/every.yml"
-every_position() {
-  local form lines i at got want bad=0 m=$'\043'
-  local forms=(" $m plain" " $m note: \"fast\" runner" " $m was: 'write'" " $m was: \"write\" before" " $m it's" " $m a: \"" " $m [ ? \\x41" " $m { !t \"a\\\\b\": c" "  $m image: node" " $m run: |" " $m \${{ x }}: y" $'\t'"$m 'x'" " $m permissions" " $m uses: a/b@v4")
-  mapfile -t lines < "$Y/every.yml"
-  for form in "${forms[@]}"; do
+sweep_bg() { { "${@:2}" > "$Y/sweep.$1"; echo $? > "$Y/sweep.$1.rc"; } & }
+sweep_ok() { wait "$2" 2>/dev/null; [ "$(cat "$Y/sweep.$1.rc" 2>/dev/null)" = 0 ] && [ -f "$Y/sweep.$1" ] && [ ! -s "$Y/sweep.$1" ]; }
+ATS=(end above)
+position_case() {
+  local form=$1 i=$2 at=$3 scratch=$4 copy=("${lines[@]}") line=${lines[$2]} got=0 want=1
+  if [ "$at" = end ]; then copy[i]+=$form; else copy=("${lines[@]:0:i}" "${line%%[! ]*}${form#"${form%%[!$' \t']*}"}" "${lines[@]:i}"); fi
+  printf '%s\n' "${copy[@]}" > "$scratch"
+  [[ $form != *permissions* || ( $at = end && $line == permissions: ) ]] || want=0
+  [[ $form != *uses* || ( $at = end && $line == *' uses: '* ) ]] || want=0
+  actions_pinned "$scratch" comment 2>/dev/null && read_only "$scratch" 2>/dev/null && got=1
+  [ $got = $want ] || printf 'want=%s %s line %s: %q\n' $want "$at" $((i+1)) "$line$form"
+}
+position_group() {
+  local group=$1 form i at n=0 tried=0; shift
+  for form; do
     for i in "${!lines[@]}"; do
-      for at in end above; do
-        local copy=("${lines[@]}")
-        if [ $at = end ]; then copy[i]+=$form; else copy=("${lines[@]:0:i}" "${lines[i]%%[! ]*}${form#"${form%%[!$' \t']*}"}" "${lines[@]:i}"); fi
-        printf '%s\n' "${copy[@]}" > "$Y/at.yml"
-        want=1; line=${lines[i]}
-        [[ $form != *permissions* || ( $at = end && $line == permissions: ) ]] || want=0
-        [[ $form != *uses* || ( $at = end && $line == *' uses: '* ) ]] || want=0
-        got=0; actions_pinned "$Y/at.yml" comment 2>/dev/null && read_only "$Y/at.yml" 2>/dev/null && got=1
-        [ $got = $want ] || { bad=$((bad+1)); printf 'want=%s %s line %s: %q\n' $want $at $((i+1)) "$line$form"; }
+      for at in "${ATS[@]}"; do
+        (( n++ % 4 == group )) || continue
+        position_case "$form" "$i" "$at" "$Y/at.$group.yml"; tried=$((tried+1))
       done
     done
   done
+  echo $tried > "$Y/tried.$group"
+}
+positions_ok() {
+  local lines g p=() n tried=0 bad=0
+  mapfile -t lines < "$1"; shift
+  for g in 0 1 2 3; do
+    rm -f "$Y/sweep.at$g" "$Y/sweep.at$g.rc" "$Y/tried.$g"
+    sweep_bg "at$g" position_group "$g" "$@"; p[g]=$!
+  done
+  for g in 0 1 2 3; do
+    sweep_ok "at$g" "${p[g]}" || { bad=1; cat "$Y/sweep.at$g"; echo "group $g did not end clean"; }
+    n=$(cat "$Y/tried.$g" 2>/dev/null); tried=$((tried+${n:-0}))
+  done
+  n=$(($# * ${#lines[@]} * ${#ATS[@]}))
+  [ "$n" -gt 0 ] && [ "$tried" = "$n" ] || { bad=1; echo "tried $tried of $n cases"; }
   [ $bad = 0 ]
 }
+every_position() {
+  local m=$'\043'
+  local forms=(" $m plain" " $m note: \"fast\" runner" " $m was: 'write'" " $m was: \"write\" before" " $m it's" " $m a: \"" " $m [ ? \\x41" " $m { !t \"a\\\\b\": c" "  $m image: node" " $m run: |" " $m \${{ x }}: y" $'\t'"$m 'x'" " $m permissions" " $m uses: a/b@v4")
+  positions_ok "$Y/every.yml" "${forms[@]}"
+}
 check "comments: every form at every line of a valid workflow is accepted, but for the listed positions" every_position
+printf 'permissions:\n  contents: read\njobs:\n  a:\n    steps:\n      - uses: a/b@%s\n' "$H" > "$Y/small.yml"
+PF=(' \043 one' ' \043 two'); PF=("${PF[@]//\\043/$'\043'}")
+faulty() { ( positions_ok "$Y/small.yml" "${PF[@]}" >/dev/null; eval "real_$(declare -f position_group)"; eval "position_group() { $1; }"; positions_ok "$Y/small.yml" "${PF[@]}" >/dev/null ); }
+check "positions_ok: true for a small table with every case as expected" positions_ok "$Y/small.yml" "${PF[@]}"
+why=$(positions_ok "$Y/small.yml" "${PF[@]}" ' plain'); rc=$?
+check "positions_ok: a wrong case fails and names its form and line" eval '[[ $rc = 1 && $why == *"want=1 end line 1: "*plain* ]]'
+check "positions_ok: false when a group is killed" eval '! faulty "[ \$1 != 2 ] || kill -9 \$BASHPID; real_position_group \"\$@\""'
+check "positions_ok: false when a group writes no result" eval '! faulty "[ \$1 = 2 ] || real_position_group \"\$@\""'
+check "positions_ok: false when a group leaves cases out" eval '! faulty "[ \$1 != 1 ] || set -- \"\${@:1:\$#-1}\"; real_position_group \"\$@\""'
+check "positions_ok: false for a table with no case" eval '! positions_ok /dev/null "${PF[@]}" >/dev/null'
 RP="permissions:\n  contents: read"
 for v in "permissions: \043 a \"b\"\n  contents: read \043 c \"d\"" "permissions: \043 'b'\n  contents: read  \043 'd'" "permissions: \043 it's\n  contents: read \043 \"" \
   "permissions: \043 permissions\n  contents: read" "x: y \043 a \"\n$RP" "on:\n  - run: |\n      echo \"a \043 b\" \043 don't\n$RP"; do
@@ -1172,8 +1206,6 @@ for e in ci.yml .late.yaml late.txt; do
   sed '$a\    permissions: write-all' "$Y/ro.yml" > "$Y/inst/.github/workflows/$e"
   check "installed workflows: refused for write access in $e" eval '! each_workflow read_only "$Y/inst" >/dev/null'
 done
-sweep_bg() { { "${@:2}" > "$Y/sweep.$1"; echo $? > "$Y/sweep.$1.rc"; } & }
-sweep_ok() { wait "$2" 2>/dev/null; [ "$(cat "$Y/sweep.$1.rc" 2>/dev/null)" = 0 ] && [ -f "$Y/sweep.$1" ] && [ ! -s "$Y/sweep.$1" ]; }
 job_sweep() { local first last; read -r first last <<<"$(job_span "$T" "$1")"; [ -n "$first" ] && [ "$last" -gt "$first" ] && decoy_sweep "$TY_FNS" test_yml_ok "$T" "$first" "$last"; }
 sweep_bg clean true; p=$!
 check "sweep_ok: true for a sweep that ended clean" sweep_ok clean "$p"
