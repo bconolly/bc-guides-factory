@@ -1040,6 +1040,183 @@ printf 'echo x >> "%s"\necho "NO DONE ROWS TO OBSERVE"\n' "$W/runs.log" > "$W/fa
 check "many fast rows stop at the time limit" bash -c "[ \"\$1\" = 'timed out' ]" _ "$(slow "$W/slow2" 1 2000)"
 check "  ...before every row has run" [ "$(grep -c x "$W/runs.log")" -lt 2000 ]
 
+cat > "$W/items.py" <<'PY'
+"""Records of items and archived plans, beside the root pair."""
+import contextlib, json, os, sys, tempfile
+from pathlib import Path
+import records, report
+from recs import loads, rng, table, write
+
+ROOTED, ITEM, OLD = "docs/plan", "docs/plan/items/", "docs/plan/archive/"
+
+
+def pair(folder, tasks, plan=()):
+    """A record: a done row for each task, and the plan beside it."""
+    rows = [[task, "done", "1", "code: PASS, closed: none"] for task in tasks]
+    return {folder + "/progress.md": table(["Task", "Status", "Turn", "Verdicts"], rows),
+            folder + "/plan.md": "## Slices and tasks\n" + table(["Task id", "Slice"], list(map(list, plan)))}
+
+
+@contextlib.contextmanager
+def project(*texts):
+    with tempfile.TemporaryDirectory() as made:
+        for one in texts:
+            write(Path(made), one)
+        yield Path(made).resolve()
+
+
+def counted(folder):
+    """{slice: (tasks, [(path, line)])}, after the report has loaded it."""
+    found = records.review_outcomes(folder)
+    if found is None:
+        return None
+    return {o["slice"]: (o["tasks"], [(e["path"], e["line"]) for e in o["evidence"]]) for o in loads([], found)["outcomes"]}
+
+
+def refused(folder):
+    try:
+        records.review_outcomes(folder)
+    except records.Unreadable as error:
+        return str(error)
+
+
+def every_record_is_counted():
+    with project(pair(ROOTED, ["S1-T1"], [("S1-T1", "S1")]),
+                 pair(ITEM + "FEAT-close", ["FEAT-close-T5"], [("FEAT-close-T5", "P2 Close a feature")]),
+                 pair(ITEM + "BUG-9", ["BUG-9-fix1"]),
+                 pair(OLD + "root-20261224", ["S1-T2", "S1-T3"], [("S1-T2", "S1"), ("S1-T3", "S1")]),
+                 {OLD + "plan-long-runs.md": "| T1 | done |", ITEM + "FEAT-planned/plan.md": ""}) as folder:
+        root, old = ROOTED + "/progress.md", OLD + "root-20261224/progress.md"
+        assert counted(folder) == {"S1": (3, [(root, 3), (old, 3), (old, 4)]),
+                                   "P2": (1, [(ITEM + "FEAT-close/progress.md", 3)]),
+                                   "BUG-9": (1, [(ITEM + "BUG-9/progress.md", 3)])}, counted(folder)
+
+
+def any_one_place_is_a_record():
+    for name in (ROOTED, ITEM + "BUG-9", OLD + "root-20261224"):
+        with project(pair(name, ["S1-fix1"])) as folder:
+            assert counted(folder) == {"S1": (1, [(name + "/progress.md", 3)])}, name
+    with project({ITEM + "FEAT-a/plan.md": "", OLD + "plan-long-runs.md": "| T1 | done |"}) as folder:
+        assert counted(folder) is None
+    with project({ITEM + "FEAT-a/progress.md": ""}) as folder:
+        assert counted(folder) == {}
+
+
+def split_rows_give_the_same_totals():
+    """However the rows are spread over records, with either line end, with or without the last one."""
+    names = [ROOTED, ITEM + "FEAT-a", ITEM + "BUG-2", OLD + "root-20261224", OLD + "FEAT-old"]
+    for case in range(40):
+        r = rng(case)
+        tasks = ["S%d-fix%d" % (r.randint(1, 3), i) for i in range(r.randint(0, 6))]
+        places = {name: [] for name in r.sample(names, r.randint(1, len(names)))}
+        for task in tasks:
+            places[r.choice(list(places))].append(task)
+        texts = {}
+        for name, mine in places.items():
+            for path, text in pair(name, mine).items():
+                text = text.replace("\n", r.choice(["\n", "\r\n"]))
+                texts[path] = text if r.random() < 0.5 else text.rstrip("\r\n")
+            if not mine and r.random() < 0.5:
+                texts[name + "/progress.md"] = ""
+        with project(texts) as split, project(pair(ROOTED, tasks)) as whole:
+            many, one = counted(split), counted(whole)
+        assert {s: n for s, (n, _) in many.items()} == {s: n for s, (n, _) in one.items()}, (case, places, many)
+        cited = sorted(e for _, lines in many.values() for e in lines)
+        assert cited == sorted((name + "/progress.md", i + 3) for name, mine in places.items() for i in range(len(mine))), case
+
+
+def listing_order_does_not_matter():
+    names = [ITEM + n for n in ("FEAT-a", "FEAT-b", "BUG-2")] + [OLD + n for n in ("root-20261224", "a")]
+    scandir, seen = os.scandir, []
+
+    @contextlib.contextmanager
+    def turned(path):
+        with scandir(path) as entries:
+            yield iter(order(list(entries)))
+
+    with project(*(pair(name, ["S1-fix1"]) for name in names)) as folder:
+        try:
+            os.scandir = turned
+            for order in (lambda found: sorted(found, key=lambda e: e.name),
+                          lambda found: sorted(found, key=lambda e: e.name, reverse=True)):
+                seen.append(records.review_outcomes(folder))
+        finally:
+            os.scandir = scandir
+    assert seen[0] == seen[1] and len(seen[0][0]["evidence"]) == 5, seen
+
+
+def the_row_limit_covers_all_records():
+    records.MAX_ROWS = 3
+    records.OBSERVATIONS = Path(sys.argv[1])
+    with project(pair(ROOTED, ["T1", "T2"]), pair(ITEM + "a", ["T3"])) as folder:
+        assert refused(folder) is None
+        write(folder, pair(ITEM + "b", ["T4"]))
+        assert refused(folder) == "too many rows or a short row", refused(folder)
+
+
+def the_time_limit_covers_all_records():
+    records.OBSERVATIONS, records.TIMEOUT = Path(sys.argv[2]), 1
+    with project(*(pair(ITEM + "a%d" % i, ["T1"]) for i in range(20))) as folder:
+        assert refused(folder) == "timed out", refused(folder)
+
+
+def a_record_that_cannot_be_counted_is_said():
+    """Never a smaller count, and never the folder's own words."""
+    good = pair(ROOTED, ["S1-fix1"])
+
+    def check(why, spoil, *texts):
+        with project(good, *texts) as folder:
+            spoil(folder)
+            assert refused(folder) == why, (why, refused(folder))
+
+    def link(name, to="elsewhere"):
+        def spoil(folder):
+            path = folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                path.rename(folder / to)
+            path.symlink_to(folder / to)
+        return spoil
+
+    linked, nothing = "a symbolic link", lambda folder: None
+    for name in ("c4n words", "c4n\n|", "é"):
+        for parent in (ITEM, OLD):
+            check("a record folder is not named by an item id", nothing, pair(parent + name, ["T1"]))
+    for name in (ITEM + "a", OLD + "root-1", ITEM.rstrip("/"), OLD.rstrip("/")):
+        inside = name + "/x" if name.endswith(("items", "archive")) else name
+        check(linked, link(name), pair(inside, ["T1"]))
+    check(linked, link(ITEM + "gone", "nowhere"))
+    for name in (ITEM.rstrip("/"), OLD.rstrip("/")):
+        check(linked, link(name, "nowhere"))
+    for name in (ITEM + "a/progress.md", ITEM + "a/plan.md"):
+        check(linked, link(name), pair(ITEM + "a", ["T1"]))
+    check("not UTF-8 text", nothing, {ITEM + "a/progress.md": b"\xff"})
+    check("could not be opened", nothing, {ITEM.rstrip("/"): ""})
+
+    def pipe(folder):
+        (folder / ITEM / "a").mkdir(parents=True)
+        os.mkfifo(folder / ITEM / "a/progress.md")
+
+    check("not a regular file", pipe)
+    records.MAX_FOLDERS = 3
+    check("too many record folders", nothing, {ITEM + "a/x": "", ITEM + "b/x": "", OLD + "c": "", OLD + "d": ""})
+    check(None, nothing, {ITEM + "c4n words/plan.md": "", ITEM + "README.md": "", OLD + "c4n words.md": ""})
+PY
+itemprop() { PYTHONPATH="$LIB:$W" python3 -B -c "from items import *; $1()" "${@:2}"; }
+printf 'echo "NO DONE ROWS TO OBSERVE"\n' > "$W/quick.sh"
+printf 'sleep 0.2; echo "NO DONE ROWS TO OBSERVE"\n' > "$W/lag.sh"
+check "done rows of root, item and archived records are counted, each cited by its file" itemprop every_record_is_counted
+check "  ...and any one of the three places is a record" itemprop any_one_place_is_a_record
+check "property: totals do not depend on how rows are split across folders" itemprop split_rows_give_the_same_totals
+check "the order in which folders are listed changes nothing" itemprop listing_order_does_not_matter
+check "the row limit covers all records together" itemprop the_row_limit_covers_all_records "$W/quick.sh"
+check "  ...as does the time limit" timeout 30 env PYTHONPATH="$LIB:$W" python3 -B -c "from items import *; the_time_limit_covers_all_records()" "$W/quick.sh" "$W/lag.sh"
+check "a record that cannot be counted makes the source unreadable" itemprop a_record_that_cannot_be_counted_is_said
+copy items; mkdir -p "$W/items/docs/plan/items/FEAT-close"
+printf '| FEAT-close-T5 | done | 1 | code: PASS, closed: none |\n' > "$W/items/docs/plan/items/FEAT-close/progress.md"
+check "the report names each record it counted" exits 0 on "$W/items" --out "$W/i1"
+check "  ...beside the root record" grep -qF 'docs/plan/progress.md:9; docs/plan/items/FEAT-close/progress.md:1)' "$W/i1/report.md"
+
 plant() {
   local dir=$1 gitdir=$2 tree
   tree=$(git --git-dir="$gitdir" rev-parse HEAD:.claude) && rm -f "${gitdir:?}/objects/${tree:0:2}/${tree:2}" || return 1

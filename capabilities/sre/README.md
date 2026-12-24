@@ -30,7 +30,7 @@ Each run writes `report.md` and `report.json` to `~/.armature-sre/runs/<project>
 |---|---|
 | evals | The Tasks and Runs tables in `docs/eval-tasks.md`, and commits to `.claude/` and `template/.claude/` |
 | reviewer misses | The `## Reviewer misses` table in `docs/evals.md` |
-| review outcomes | Done rows in `docs/plan/progress.md`, with slices from `docs/plan/plan.md` |
+| review outcomes | Done rows in each `progress.md`, with slices from the `plan.md` beside it. See [Record folders](#record-folders) |
 | change verdicts | Tables in `docs/evals.md` whose last column is `Verdict` |
 
 It copies no free text and no quotes from these records into a report. It takes only ids, dates, counts and line numbers, and it names the file.
@@ -57,7 +57,24 @@ Other words in a report:
 
 - **not measured**: the source has no record. It is never shown as zero.
 - **INCOMPLETE**: a source is there but could not be read. This includes the decisions file.
-- **Slice unknown**: the slice of a review outcome cannot be worked out from `docs/plan/plan.md`. The task has no row there, its task table has no Slice column, or its Slice cell does not start with a slice id such as `S1`, `BUG-8` or `REN`. An id of capital letters alone counts only when the task id starts with it, as `REN-1` does. A fix task with no row, such as `S8-fix1` or `NM-1-fix1`, is counted under `S8` or `NM-1` instead.
+- **Slice unknown**: the slice of a review outcome cannot be worked out from the `plan.md` beside its `progress.md`. The task has no row there, its task table has no Slice column, or its Slice cell does not start with a slice id such as `S1`, `BUG-8` or `REN`. An id of capital letters alone counts only when the task id starts with it, as `REN-1` does. A fix task with no row, such as `S8-fix1` or `NM-1-fix1`, is counted under `S8` or `NM-1` instead.
+
+## Record folders
+
+Review outcomes are counted from three places. Any of them may be absent:
+
+- `docs/plan/`
+- `docs/plan/items/<id>/`
+- `docs/plan/archive/<name>/`, where the folder holds a `progress.md`. Files lying directly in `archive/` are not records.
+
+Counts for one slice add up over all of them, and each line is cited with its file, so a record folder's name appears in the report. A row that is in two of them is counted twice. The limits of 2000 done rows and 60 seconds cover all of them together.
+
+The source is never counted in part. It reads "could not be read", and the report is INCOMPLETE, when any one of these is true:
+
+- A record cannot be read.
+- `items/`, `archive/`, anything directly inside them, or a record file is a symbolic link.
+- A folder with a `progress.md` has a name that is not an item id: ASCII letters, digits, `.`, `_` and `-` only.
+- `items/` and `archive/` hold more than 1000 entries between them.
 
 ## Record a decision
 
@@ -101,6 +118,6 @@ Each reopened finding has another id, so it needs its own decision. A record put
 - A script cannot prove who recorded a decision.
 - A decision that is not committed still counts.
 - In a project folder owned by another user, the head reads "unknown" and checks that use git can fail.
-- Review outcomes for tasks with no row in the current `plan.md`, such as those of an archived plan, read "unknown". A fix task is the exception: it reads as the id before `-fixN`.
+- Review outcomes for tasks with no row in the `plan.md` beside their `progress.md` read "unknown". A fix task is the exception: it reads as the id before `-fixN`.
 - Monitoring coverage and rag are not measured in this version.
 - The command changes no evals, plans or code.
