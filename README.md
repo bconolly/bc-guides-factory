@@ -78,11 +78,11 @@ For a non-Rust stack, the upgrade lists any unchanged Rust-only files and asks o
 | `developer` | Sonnet | Builds one task, test first. Writes all the code. |
 | `code-reviewer` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. |
 | `security-reviewer` | Opus | Reviews every change with the security-audit skill in guidance mode, the STRIDE table and new dependencies. Read-only. Both reviewers also name `mcp__plugin_armature-rag_snippets__search_snippets` and `mcp__plugin_armature-rag_snippets__get_snippet`, used only if you installed the optional snippet library (`capabilities/rag/`). Not yet verified in a real session. |
-| `judge` | Opus | Optional. Scores a finished slice against the acceptance criteria and gives a row for `docs/evals.md`. Read-only. |
+| `justicar` | Opus | Optional. Scores a finished slice against the acceptance criteria and gives a row for `docs/evals.md`. Read-only. |
 | `reader` | Haiku | Reads one long document and answers numbered questions with verbatim quotes and locations, or `NOT FOUND`. Read-only. For specs, PDFs and long plan files, never for review. Haiku may miss detail, so the developer reads the original for anything it changes. |
 | `doc-writer` | Haiku | Writes release notes and updates READMEs from a commit log or diff, only when you ask. No shell, so the main session passes the log or diff in. Told to edit only READMEs and release notes (a prompt rule, not enforced). |
 | `designer` | Sonnet | Builds static mockups and screenshots and drafts acceptance criteria. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
-| `architect` | Opus | Writes the architecture, slices and tasks, cost estimate and STRIDE rows. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
+| `magos` | Opus | Writes the architecture, slices and tasks, cost estimate and STRIDE rows. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
 
 Each agent's model is set in its frontmatter. Keep the reviewers on a different model from the developer.
 
@@ -94,11 +94,11 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 |---|---|---|
 | Intent interview | 2 | `intent-interview` skill |
 | UX mockups to acceptance criteria | 3 | `ux` skill and `designer` agent |
-| Architecture | 4 | `architecture` skill and `architect` agent |
+| Architecture | 4 | `architecture` skill and `magos` agent |
 | Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size, and a `security` job: hidden Unicode, gitleaks, new-dependency age, cargo-deny, Semgrep report; see `docs/security-checks.md`) |
 | Approval gate | 6 | `plan-approval` skill and `plan-gate.sh` hook |
 | TDD build | 7 | `tdd` skill (with `property-tests.md` and `mutation-and-coverage.md`), `developer` agent, `format.sh` hook |
-| Review, judge, three turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `judge`, `review-check.sh` hook |
+| Review, justicar, three turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `justicar`, `review-check.sh` hook |
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
 | Existing code read first (optional) | n/a | `existing-code` skill, read-only, writes `docs/plan/existing-code.md` for the interview to read |
 | Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test (or, for a behaviour-preserving change such as a rename, a change route), a one-row plan you approve, then `build-slice` with both reviewers |
@@ -120,7 +120,7 @@ A hook holds the plan gate, so approval is more than a request. If your project 
 
 The gate is not a sandbox. A Bash command can write past it, so don't work around it. The full limits are in [docs/plan-gate.md](docs/plan-gate.md).
 
-Running features and bugs in parallel, each with its own plan, is planned but not yet active. See [template/docs/parallel-items.md](template/docs/parallel-items.md).
+Features can be planned and built in parallel, each with its own plan. See [template/docs/parallel-items.md](template/docs/parallel-items.md), which also says what is not built yet.
 
 ## Optional capabilities
 
