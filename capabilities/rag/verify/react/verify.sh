@@ -10,6 +10,7 @@ ROOT=../..
 rm -rf src/library && mkdir -p src/library && cp "$ROOT"/library/react/* src/library/
 npx tsc --noEmit -p . || { echo "FAIL: tsc reported type errors; nothing stamped (see above)" >&2; exit 1; }
 pass=()
+status=0
 for t in src/library/*.test.ts src/library/*.test.tsx; do
   [ -e "$t" ] || continue
   if npx vitest run "$t" >/dev/null 2>&1; then
@@ -21,9 +22,11 @@ for t in src/library/*.test.ts src/library/*.test.tsx; do
     done
   else
     echo "FAIL: $t"
+    status=1
   fi
 done
 # The setup file is exercised by every test run.
 [ ${#pass[@]} -gt 0 ] && pass+=("react-vitest-setup")
 python3 "$ROOT/verify/record.py" "${pass[@]}"
 echo "verified: $(printf '%s\n' "${pass[@]}" | sort -u | wc -l) React entries"
+exit "$status"

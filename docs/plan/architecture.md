@@ -478,6 +478,39 @@ Line counts are estimates. Every task that changes a gate test file also adds it
 - D-S22-7: S22-T8 may change the check that the two install parts land in different shards. It named shards 1 and 2; now each part must run in exactly one shard, and not the same one. Card: "Allow the test change (Recommended)".
 - D-S22-8: S22-T9 bases the shard timings on five CI runs instead of two. Card: "Add S22-T9, five-run numbers (Recommended)".
 
+## Honest safeguards and headers (S31 to S34) architecture
+
+- **One installer.** `install.sh` holds all the logic. `install.ps1` finds WSL2, converts the path and passes arguments as a list, never as a joined command string.
+- **Security checks for every stack.** The `security` and `commit-size` jobs move from the template's `ci.yml` to `security.yml`, unchanged. `security.yml` joins the files an upgrade can replace.
+- **Capability upgrades.** The installer records a sha256 for each file it writes. A match on disk means the owner never edited it, so it can be replaced.
+- **Headers.** `scripts/check-headers.py` holds the only list of exempt files. The ratchet and the check use one definition of a valid header.
+
+### Header rule
+
+The header is the first thing in the file, after a `#!` line if there is one. It uses the file's own comment marker: plain `---` in Markdown, `# ---` in shell, Python, PowerShell, YAML and TOML, `// ---` in Rust and TypeScript, `-- ---` in SQL.
+
+    #!/usr/bin/env bash
+    # ---
+    # name: cloud-check
+    # description: Stop hook. In cloud sessions, runs the base branch's copy of check.sh and asks for a fix up to three times.
+    # ---
+
+Exempt, listed in one place in the check:
+- Formats with no comments: JSON, JSONL, CSV, images.
+- Generated or exact-content files: lock files, hash manifests, test fixtures, `docs/plan/APPROVED`, empty placeholders.
+- HTML, CSS and SVG assets, `LICENSE` and `.env` files.
+- The vendored `security-audit` skill, which must not be edited here.
+- The files in D-2, if accepted.
+
+The comment ratchet stops counting a valid header of up to 6 lines. Without that change every new header fails it. The description replaces an opening comment that says the same thing. Limits and security notes stay.
+
+## Deferred list (S33 follow-up and S35) architecture
+
+- **No new part.** Each fix goes in the file that already holds the rule. Where a rule has two copies, one is removed, or a test compares them when both must exist (an installed script cannot read the factory).
+- **Kept files.** `uninstall` saves a record of the files it kept instead of deleting the record.
+- **Refused or failed.** `cap.sh` keeps its warning on every non-zero exit, except a reserved code that only the installer itself gives.
+- **Locked `srt`.** `setup-ci.sh` installs from a lock file with hashes. It lists the packages used today.
+
 # Hidden character check and workflow pins (S23) architecture
 
 Added 23/12/2026, approved the same day (card "Approve S23 (Recommended)"). AC-124 to AC-130. The slice closes 13 rows of `docs/plan/deferred.md` and one false alarm found while planning. It adds no app, data store, event, dependency or trust boundary. How to run it: n/a (script and test changes; proof is the suite output and the pull request's CI run).

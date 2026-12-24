@@ -146,4 +146,8 @@
 | slice S30 | judged-fail | 23/12/2026 |
 | S30-fix1 | done | 2 | base: 732139ffc301d19df981fd0eba6021f37b5706f0, head: 4d9a4d2eb69fd1966e45a6684cd59e47216eb2da, code: PASS, sec: PASS, deferred: 2, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@2f, sec-2@2f, sec-3@2d |
 | slice S30 | accepted | 23/12/2026 | msg: "Yes" |
+| S33-T1 | done | 2 | base: b1c78c0d0a411164bb0b2c8e69999bd96700428d, head: 17d55f3186bd0c69b4594e62e2b8d2dc347f87df, code: PASS, sec: PASS, deferred: 8, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2d, sec-1@2f, sec-2@2f, sec-3@2f, sec-4@2f, sec-5@1d, sec-6@1d, sec-7@2d, sec-8@2d, sec-9@2d, sec-10@2d, sec-11@2d |
+| S33-T2 | done | 1 | base: 5de72113b7020aa2989df1c573ece493ff4b38c1, head: 5ddad1e63ca5503eab6b48b22cb64fae02fdc453, code: PASS, sec: PASS, deferred: 5, closed: code-1@1d, sec-1@1d, sec-2@1d, sec-3@1d, sec-4@1d |
+| slice S33 | judged-fail | 23/12/2026 |
+| S33-fix1 | done | 2 | base: a5debd3c0b04c73cf725845f7370b3126af84ebb, head: 33a7b67535d65de167f8ed1f9ef20ae314944d2a, cause: S33-T1, code: PASS, sec: PASS, deferred: 2, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2d, sec-1@2f, sec-2@2d |
 | S23-T1 | done | 3 | base: 2c1acb316fbe67fe21355c7312ca298eebd2f754, head: 8eed28723120aac2f0dc2c9530aab2ba54654ce7, code: PASS, sec: CHANGES, owner accepted S23-T1-sec-3, 24/12/2026, deferred: 6, closed: code-1@2f, code-2@2f, code-3@2f, code-4@3d, code-5@3d, sec-1@2f, sec-2@2f, sec-3@3a, sec-4@3f, sec-5@3d, sec-6@3d, sec-7@3d, sec-8@3d, msg: "Accept S23-T1-sec-3 (Recommended)" |
