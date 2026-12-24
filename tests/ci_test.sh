@@ -54,12 +54,12 @@ for v in 'a commit only in a comment=  - uses: a/b@v4 \043 @@H@' 'a ? key=  ? us
   'a binary tag as the key=  - !!binary dXNlcw==: a/b@main' 'a flow mapping=  - {uses: a/b@main}' 'a ? key in a flow mapping=  - {? x: y}' \
   'a lone CR=    run: x\r  - "u": a/b@main' 'a NUL byte=    run: x\000' 'a line separator inside a comment=  - uses: a/b@@H@ \043\xe2\x80\xa8 - x: y' \
   'a value that goes on to the next line=  - uses: a/b@@H@\n      -more' 'a value that goes on after a blank line=  - uses: a/b@@H@\n\n     more' \
-  'a space before the colon=  - uses : a/b@@H@' 'a tab for the space=  - uses:\ta/b@@H@' 'the word in another line=    run: echo uses' 'a capital letter in the key=  - Uses: a/b@main'; do
+  'a space before the colon=  - uses : a/b@@H@' 'a tab for the space=  - uses:\ta/b@@H@' 'the word in another line=    run: echo uses' 'a capital letter in the key=  - Uses: a/b@main' 'an escape in a quoted key=  - "a\\tb": c'; do
   line=${v#*=}
   printf '  - uses: a/b@%s\n%b\n' "$H" "${line//@H@/$H}" > "$Y/pin.bad"
   check "actions_pinned: false for ${v%%=*}" eval '! actions_pinned "$Y/pin.bad" comment'
 done
-printf '  - uses: a/b@%s\n\n    \043 a note\n    with:\n      x: y\n  - uses: a/b/c.yml@%s \043 v4\n' "$H" "$H" > "$Y/pin.note"
+printf '  - uses: a/b@%s\n\n        \043 a note\n    with:\n      x: y\n  - uses: a/b/c.yml@%s \043 v4\n' "$H" "$H" > "$Y/pin.note"
 check "actions_pinned: true with sibling keys, blank lines and a path after the repository" actions_pinned "$Y/pin.note" comment
 prop_pinned() {
   local c i n at kind mode want got bad yes=0 no=0 f line rows col ind
@@ -847,7 +847,7 @@ for e in 'a double-quoted permissions key=$a\    "permissions": {contents: "writ
 done
 for e in 'a second permissions key on a job=$a\    permissions:\n      contents: read' 'a second permissions key in flow form=$a\    x: {permissions: {}}' \
   'a ? permissions key=$a\    ? permissions\n    : {}' 'an escaped key with another name=$a\    "a\\x62": c' 'write access on the next line=s/^  contents: read$/&\n  issues:\n    write/' \
-  'another scope beside contents=s/^  contents: read$/&\n  issues: read/' 'write-all=s/^permissions:$/permissions: write-all/' 'no permissions block=/^permissions:$/,/contents/d' 'a CR=s/runs-on: x/runs-on: x\r/' 'a second key with a capital=$a\    Permissions: {}'; do
+  'another scope beside contents=s/^  contents: read$/&\n  issues: read/' 'a scope in place of contents=s/^  contents: read$/  issues: read/' 'write-all=s/^permissions:$/permissions: write-all/' 'no permissions block=/^permissions:$/,/contents/d' 'a CR=s/runs-on: x/runs-on: x\r/' 'a second key with a capital=$a\    Permissions: {}'; do
   check "read_only: refuses ${e%%=*}" edit_refused "$RO_FNS" read_only "$Y/ro.yml" "${e#*=}"
 done
 
