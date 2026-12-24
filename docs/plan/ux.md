@@ -288,7 +288,7 @@ No screens. Messages only.
 - AC-112: After an uninstall says it kept a file, no later install or uninstall replaces or removes that file without `--force`, while the project's record `.armature/active-security.sha256` is present. The README says to commit that file and what happens when it is lost.
 - AC-113: `cap.sh`'s own messages, and those of the `active-security` installer, hold no control characters from a project's or a capability's files. Output of other capability scripts is not covered. It never suggests a command that holds an invalid name. `status` and `uninstall` finish when a link, folder or pipe stands where a file should be.
 - AC-114: A crash inside `cargo fuzz list` is reported as a tool error with exit 2, not as a crashed target.
-- AC-115: Auto-update rejects a React draft that has no test. The React check fails when no test ran. A rejected draft leaves no verified stamp, and the log says which test failed.
+- AC-115: Auto-update rejects a React draft that has no test. The React check fails when no test ran. A rejected draft leaves no verified stamp, and the log says which test failed. This does not cover a draft test written to attack the check, because draft tests run without a sandbox.
 - AC-117: Each rule that two shipped checks share has one copy, or a test fails when the copies differ.
 - AC-118: Setup stops before reading a secret when it cannot hide typing. A failed or interrupted read never reuses an earlier answer, and the secret is not passed on to other programs.
 - AC-119: A new rag install gets a random database password and pinned images, and its ports are reachable from the same computer only. A failed read never replaces an existing `.env`. CI installs `srt` from a lock file with hashes.
