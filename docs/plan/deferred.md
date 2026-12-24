@@ -486,10 +486,14 @@ Card answers. The chosen rows are planned in slice S15.
 | S40-T2-sec-8 | S40-T2 | not confirmed: a git without GIT_NO_LAZY_FETCH may fetch a bundle address the project chose; refuse promisor settings first (missing fact: the oldest git to support) (capabilities/sre/project/.github/sre/records.py:89) | security-reviewer | open |
 | S40-T2-sec-9 | S40-T2 | the safe git settings now live in git-safe.sh and records.py and differ; add a test that compares them (capabilities/sre/project/.github/sre/records.py) | security-reviewer | open |
 | S40-T2-sec-10 | S40-T2 | the outcomes field was added with the schema number still 1, so an earlier report without it is skipped silently (capabilities/sre/project/.github/sre/report.py) | security-reviewer | fixed in S40-T3 |
-| S40-T3-code-4 | S40-T3 | a miss whose count or text changed shows its old id as gone, No longer found, beside a new row for the same miss (capabilities/sre/project/.github/sre/records.py:215) | code-reviewer | planned in S40-T4 |
+| S40-T3-code-4 | S40-T3 | a miss whose count or text changed shows its old id as gone, No longer found, beside a new row for the same miss (capabilities/sre/project/.github/sre/records.py:215) | code-reviewer | fixed in S40-T4 |
 | S40-T3-sec-3 | S40-T3 | past 10,000 findings, extra ones carried from an earlier report are dropped without a notice (capabilities/sre/project/.github/sre/report.py) | security-reviewer | open |
 | S40-T3-sec-4 | S40-T3 | made-up merged rows with a well-formed id raise both the merged and reported counts (capabilities/sre/project/.github/sre/report.py) | security-reviewer | open |
 | S40-T3-sec-6 | S40-T3 | a refused newest report is not mentioned when an older one loads (capabilities/sre/project/.github/sre/sre.py) | security-reviewer | open |
 | S40-T3-sec-8 | S40-T3 | an uncommitted decision counts although the header names the commit (capabilities/sre/project/.github/sre/sre.py) | security-reviewer | open |
-| S40-T3-sec-9 | S40-T3 | finding ids keep 8 characters of hash; 16 is cheapest before decisions are recorded, and needed before S46 (capabilities/sre/project/.github/sre/report.py) | security-reviewer | planned in S40-T4 |
-| S40-T3-sec-10 | S40-T3 | two different findings with the same id become one without a notice (capabilities/sre/project/.github/sre/sre.py) | security-reviewer | planned in S40-T4 |
+| S40-T3-sec-9 | S40-T3 | finding ids keep 8 characters of hash; 16 is cheapest before decisions are recorded, and needed before S46 (capabilities/sre/project/.github/sre/report.py) | security-reviewer | fixed in S40-T4 |
+| S40-T3-sec-10 | S40-T3 | two different findings with the same id become one without a notice (capabilities/sre/project/.github/sre/sre.py) | security-reviewer | fixed in S40-T4 |
+| S40-T4-code-5 | S40-T4 | the README says any decision stops applying when the record changes; that is true only of reviewer misses, evals-not-run and verdict-missing keep their ids (capabilities/sre/README.md:90) | code-reviewer | open |
+| S40-T4-code-6 | S40-T4 | the README does not say that report.json holds a short hash of each miss's text (capabilities/sre/README.md:36) | code-reviewer | open |
+| S40-T4-sec-3 | S40-T4 | two crafted miss texts can share one id with about 2^32 hashes; consider before S46 (capabilities/sre/project/.github/sre/report.py) | security-reviewer | open |
+| S40-T4-sec-4 | S40-T4 | same as S40-T4-code-6: a reader of report.json can confirm a guess at a short text (capabilities/sre/README.md:36) | security-reviewer | open |
