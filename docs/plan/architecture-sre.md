@@ -77,7 +77,7 @@ From the committed records, with no credentials:
 - One of them was seen 4 times (`docs/evals.md:188`). Expected: 1 `repeated-miss` finding.
 - 5 approved eval tasks and an empty Runs table (`docs/eval-tasks.md:15-18`). Expected: 1 `evals-not-run` finding.
 - Every change verdict still `not yet` in the results table, as one count with line numbers.
-- Findings fixed, deferred, accepted and withdrawn, and tasks that needed review turn 3 or 4, per slice. `observations.sh` takes slices from the current plan; the command hands it a copy in which a Slice cell such as `S40 Harness report` holds only its id. A task with no row in the current plan reads as slice "unknown" (62 done tasks on this repo on 24/12/2026).
+- Findings fixed, deferred, accepted and withdrawn, and tasks that needed review turn 3 or 4, per slice. `observations.sh` takes slices from the current plan; the command hands it a copy in which a Slice cell such as `S40 Harness report` holds only its id and the rows of a task table with no Slice column are left out. A task the copy gives no slice reads as slice "unknown" (62 done tasks on this repo on 24/12/2026), except a fix task, which reads as the id before `-fixN`.
 - `rag`: "not measured", unless a call log is given.
 
 ## Domains and their language
