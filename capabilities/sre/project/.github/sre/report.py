@@ -8,6 +8,7 @@ from datetime import datetime
 SCHEMA = 2
 SEVERITIES = ("high", "medium", "low")
 RUN_FORMAT = "%Y%m%dT%H%M%S%fZ"
+DAY_FORMAT = "%d/%m/%Y"
 RUN_PATTERN = re.compile(r"[0-9]{8}T[0-9]{12}Z")
 MAX_CITED = 500
 MAX_FINDINGS = 10000
@@ -29,6 +30,7 @@ _OUTCOME_LINE = ("  - Slice %(slice)s: fixed %(fixed)d, deferred %(deferred)d, a
                  "%(unclosed)d (%(where)s)")
 SEEN = "A reviewer miss was seen %d times"
 SHARED_GATE = "%d reviewer misses name the same gate"
+MOSTLY_EMPTY = "%d of %d searches in the last 30 days returned nothing"
 _DECIDE = "Add an eval task or record a decision"
 RULES = {
     "miss-without-eval": ("reviewer misses", _DECIDE, "A reviewer miss has no eval task or recorded decision"),
@@ -36,6 +38,9 @@ RULES = {
                       "A reviewer miss has happened more than once"),
     "evals-not-run": ("evals", "Run eval-set", "Eval tasks are due to run"),
     "verdict-missing": ("change verdicts", "Record the verdicts in docs/evals.md", "A change has no recorded verdict"),
+    "rag-unused": ("rag", "Use the snippet library, or turn rag off", "The newest timed rag call is more than 30 days old"),
+    "rag-empty": ("rag", "Add entries for what is searched, or retune the search",
+                  "At least half of recent searches returned nothing"),
 }
 MEASURES = (("Monitoring coverage", ("monitoring coverage",)),
             ("Harness", ("evals", "reviewer misses", OUTCOMES, "rag")),

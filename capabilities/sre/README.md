@@ -43,6 +43,8 @@ It copies no free text and no quotes from these records into a report. It takes 
 | `repeated-miss` | medium | A miss was seen two times or more, or two or more misses name the same gate. Only a `no-eval` decision closes it |
 | `evals-not-run` | medium | Eval tasks have never been run, or the harness has a commit dated after the last eval run |
 | `verdict-missing` | low | Rows in a `Verdict` table have no verdict (`helped`, `hurt`, `no observed effect` or `confounded`) |
+| `rag-unused` | low | The newest timed call in the `rag` call log is more than 30 days old |
+| `rag-empty` | low | At least 10 searches in the last 30 days, and at least half of them returned nothing |
 
 Review outcomes are counts for each slice. They are not findings.
 

@@ -112,13 +112,20 @@ def _reason(error):
     return "a value in it could not be read"
 
 
+@contextlib.contextmanager
+def fixed_reasons():
+    """Any failure to read leaves as Unreadable, so a message never holds a path or text from a record."""
+    try:
+        yield
+    except (OSError, ValueError, RuntimeError, Refused, subprocess.SubprocessError) as error:
+        raise Unreadable(_reason(error)) from None
+
+
 def reader(read):
     @functools.wraps(read)
     def guarded(project, *args):
-        try:
+        with fixed_reasons():
             return read(Path(project).resolve(), *args)
-        except (OSError, ValueError, RuntimeError, Refused, subprocess.SubprocessError) as error:
-            raise Unreadable(_reason(error)) from None
     return guarded
 
 
@@ -258,7 +265,7 @@ def change_verdicts(project):
 
 
 def day_of(text):
-    return datetime.strptime(text, "%d/%m/%Y").date()
+    return datetime.strptime(text, report.DAY_FORMAT).date()
 
 
 def _changed_since(project, runs):
