@@ -90,6 +90,10 @@ for f in .claude/no-header.pdf .claude/header-only.sh .claude/late.pdf .claude/x
 done
 f=.claude/old.pdf; pdf "$f" $'%PDF-1.4\n\xe2\x80\x8b\n'
 check "hidden breaks: a real PDF is not scanned for the other characters" passes "$f"
+f=.github/scripts/accents.sh
+{ printf '# \xff'; printf '\xc3\xa9%.0s' {1..300}; printf '\necho ok\rrun\n'; } > "$f"
+check "hidden breaks: the sample script counts as binary to -B and holds no NUL" bash -c 'perl -e '"'"'exit(-B $ARGV[0] ? 0 : 1)'"'"' "$1" && [ "$(tr -dc "\000" < "$1" | wc -c)" = 0 ]' _ "$f"
+check "hidden breaks: many accented letters and a stray byte do not hide a lone CR in a script" reports 1 "$f:2:8: ${break_names[0]}" "$f"
 f=.cursor/x.json; printf '{"a":"\xe2\x80\x8b"}\n' > "$f"
 check "hidden unicode: a zero-width space in a .cursor file fails" reports 1 "$f:1:7: U+200B ZERO WIDTH SPACE" "$f"
 
@@ -244,8 +248,15 @@ if [ ! -r $'no\nread' ]; then
 fi
 rm -f -- *
 
-name_tokens=(a b ' ' . $'\xc3\xa9' $'\xf0\x9f\x98\x80' $'\n' $'\r' $'\t' $'\e' $'\x01' $'\x7f' $'\xc2\x85' $'\xc2\x9b' $'\xe2\x80\xa8' $'\xe2\x80\xa9')
-shown_tokens=(a b ' ' . $'\xc3\xa9' $'\xf0\x9f\x98\x80' '\x0A' '\x0D' '\x09' '\x1B' '\x01' '\x7F' '\xC2\x85' '\xC2\x9B' '\xE2\x80\xA8' '\xE2\x80\xA9')
+printf '%s\n' "$rlo" > '::error::x.md'; printf '%s\n' "$rlo" > $' \xc2\xa0::warning::y.md'; printf '%s\n' "$rlo" > 'a##[error]z.md'; printf '%s\n' "$rlo" > 'a::b.md'
+check "hidden names: a name cannot start a log line with a workflow command" reports 1 '\x3A:error::x.md:1:1: U+202E RLO'$'\n'$' \xc2\xa0\\x3A:warning::y.md:1:1: U+202E RLO'$'\n''a#\x23[error]z.md:1:1: U+202E RLO'$'\n''a::b.md:1:1: U+202E RLO' '::error::x.md' $' \xc2\xa0::warning::y.md' 'a##[error]z.md' 'a::b.md'
+hidden=$'a\xe2\x80\xaeb\xe2\x80\x8bc\xef\xbb\xbfd\xd8\x9ce\xf3\xa0\x81\x81f\x80g\x9fh\xed\xa0\x80.md'
+printf '%s\n' "$rlo" > "$hidden"
+check "hidden names: bidi, zero-width and lone C1 bytes in a name are shown escaped" reports 1 'a\xE2\x80\xAEb\xE2\x80\x8Bc\xEF\xBB\xBFd\xD8\x9Ce\xF3\xA0\x81\x81f\x80g\x9Fh'$'\xed\xa0''\x80.md:1:1: U+202E RLO' "$hidden"
+rm -f -- *
+
+name_tokens=(a b ' ' . $'\xc3\xa9' $'\xf0\x9f\x98\x80' $'\n' $'\r' $'\t' $'\e' $'\x01' $'\x7f' $'\xc2\x85' $'\xc2\x9b' $'\xe2\x80\xa8' $'\xe2\x80\xa9' $'\xe2\x80\xae' $'\xe2\x80\x8b' $'\x80' $'\x9b')
+shown_tokens=(a b ' ' . $'\xc3\xa9' $'\xf0\x9f\x98\x80' '\x0A' '\x0D' '\x09' '\x1B' '\x01' '\x7F' '\xC2\x85' '\xC2\x9B' '\xE2\x80\xA8' '\xE2\x80\xA9' '\xE2\x80\xAE' '\xE2\x80\x8B' '\x80' '\x9B')
 files=(); want=()
 for c in {1..100}; do
   name="$c-"; shown="$c-"
@@ -334,6 +345,15 @@ for e in sh yml; do
   check "hidden encoding: a lone CR in the text of a wide file is reported once (.$e)" reports 1 ".github/a.$e:1:2: ${break_names[0]}" ".github/a.$e"
 done
 
+newrepo removed-src
+raw .gitattributes '*.sh working-tree-encoding=UTF-16LE\n'
+# The NULs keep the start of the text as it is and are removed before it is judged, which leaves mostly non-text bytes.
+head=$(spelled '#_\xc3\xa9'); mid=$(spelled '_note_1\recho_evil_run\n'); tail=$(spelled "$(printf '\\x80\\x81%.0s' {1..400})")
+raw .github/push.sh "$head$(printf '\\0%.0s' {1..300})$mid$tail"
+cloned removed
+check "hidden encoding: the sample holds 600 NULs on disk" [ "$(tr -dc '\000' < .github/push.sh | wc -c)" = 600 ]
+check "hidden encoding: removing NULs does not turn a script into a skipped binary" reports 1 ".github/push.sh:1:11: ${break_names[0]}" .github/push.sh
+
 newrepo late
 printf '*.rs %s\n' "$wide" > .gitattributes
 printf 'a %s\n' "$rlo" | utf16 a.rs; git add a.rs
@@ -377,6 +397,16 @@ check "hidden leave out: a finding in the first of several calls fails the comma
 check "hidden leave out: and passes once that file is left out" [ "$(leave many/0000.md)" = 0 ]
 mkdir -p "$R/norepo/.github/scripts"; cp "$HU" "$R/norepo/.github/scripts/"; cd "$R/norepo"
 check "hidden leave out: outside a repository the command fails" [ "$(leave x)" != 0 ]
+
+newrepo tmp
+mkdir tmp "$R/tmpdir"; printf 'ok\n' > a.md; git add a.md
+left() { TMPDIR="$R/tmpdir" bash "$HU" >/dev/null 2>&1; [ $? = "$1" ] && [ -z "$(ls -A "$R/tmpdir")" ]; }
+check "hidden temp: a passing run leaves no file list behind" left 0
+printf '%s\n' "$rlo" > a.md
+check "hidden temp: nor does a failing run" left 1
+printf '#!/bin/sh\nprintf "%%s\\n" "$2" >> "%s"\nexec %s "$@"\n' "$R/mktemp.log" "$(command -v mktemp)" > tmp/mktemp; chmod +x tmp/mktemp
+PATH="$PWD/tmp:$PATH" TMPDIR="$R/tmpdir" bash "$HU" >/dev/null 2>&1
+check "hidden temp: the list name comes from mktemp" [ -s "$R/mktemp.log" ]
 
 newrepo nd
 printf '[package]\nname = "x"\nversion = "0.1.0"\n[dependencies]\nserde = "1"\n' > Cargo.toml

@@ -9,11 +9,12 @@ list=
 if [ -z "$files_given" ] && [ "$#" -eq 0 ]; then
   git rev-parse --show-toplevel >/dev/null 2>&1 || { echo "check-hidden-unicode: not in a git repo and no files given" >&2; exit 2; }
   cd "$(git rev-parse --show-toplevel)"
-  git ls-files -z | perl -0 -ne 'chomp; print "$_\0" if -f $_ && ! -l $_' > "${TMPDIR:-/tmp}/hidden-unicode-files.$$"
-  trap 'rm -f "${TMPDIR:-/tmp}/hidden-unicode-files.$$"' EXIT
-  list="${TMPDIR:-/tmp}/hidden-unicode-files.$$"
+  list=$(mktemp)
+  trap 'rm -f "$list"' EXIT
+  git ls-files -z | perl -0 -ne 'chomp; print "$_\0" if -f $_ && ! -l $_' > "$list"
 fi
-exec perl -e '
+# Not exec, so that the trap still runs.
+perl -e '
 use strict; use warnings; use Encode qw(decode FB_DEFAULT);
 use Cwd qw(abs_path); use File::Basename qw(dirname); use File::Temp qw(tempfile);
 no warnings "newline";
@@ -36,7 +37,16 @@ sub is_media { my $f = shift; my ($type) = $f =~ /\.(png|jpe?g|gif|webp|pdf)\z/i
 sub in_ci_or_agent_dir { my $f = shift; return $f =~ m{(^|/)\.(claude|github)/} }
 sub is_strict { my $f = shift; return $f =~ m{(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|\.mcp\.json|\.cursorrules)$}i || in_ci_or_agent_dir($f) || $f =~ m{(^|/)\.cursor/} || $f =~ m{(^|/)docs/plan/} || $f =~ m{\.(md|mdc|txt)$}i }
 my ($found, $bad) = (0, 0);
-sub shown { my $s = shift; $s =~ s{([\x00-\x1F\x7F]|\xC2[\x80-\x9F]|\xE2\x80[\xA8\xA9])}{join "", map { sprintf "\\x%02X", $_ } unpack "C*", $1}ge; return $s }
+my $unseen = qr/[\p{Cc}\p{Bidi_Control}\x{2028}\x{2029}]|$always|$strict/;
+sub escaped { return join "", map { sprintf "\\x%02X", $_ } unpack "C*", shift }
+sub shown {
+  my $s = shift;
+  $s =~ s{($well_formed_utf8)|([\x00-\x1F\x7F-\x9F])}{my ($char, $byte) = ($1, $2); defined $byte || decode("UTF-8", "$char") =~ $unseen ? escaped($char // $byte) : $char}ge;
+  # A CI runner reads a command from "::" at the start of a line, after any spaces, and from "##[" anywhere in it.
+  $s =~ s/:/\\x3A/ if decode("UTF-8", $s) =~ /\A\s*::/;
+  $s =~ s/##\[/#\\x23[/g;
+  return $s;
+}
 sub complain { print STDERR "check-hidden-unicode: ", @_, "\n"; $bad = 1 }
 sub git_output { my ($script, @args) = @_; open my $p, "-|:raw", "bash", "-c", "set -o pipefail; exec 2>/dev/null; $script", "_", @args or return; local $/; my $out = <$p> // ""; close $p or return; return $out }
 my (%loaded, %encoded);
@@ -90,10 +100,13 @@ sub name_submodules {
   }
 }
 name_submodules() if $all_tracked;
+# The Perl guess alone takes a script with many accented letters for binary, so a NUL byte is needed too.
+# The narrowed copy of an encoded file holds no NUL, so it is never taken for binary.
+sub is_binary { my $f = shift; return -s $f && -B $f && index(head_of($f, 8000), "\0") >= 0 }
 sub scan {
   my ($f, $source, $strict_file, $reported) = @_;
-  my $binary = -s $source && -B $source;
-  return if !$strict_file && $binary && index(head_of($source, 8000), "\0") >= 0;
+  my $binary = is_binary($source);
+  return if !$strict_file && $binary;
   my $check_breaks = in_ci_or_agent_dir($f) && (!$binary || $f =~ /\.ya?ml$/i);
   my $hidden = $check_breaks ? qr/$always|$strict|$line_breaks/ : qr/$always|$strict/;
   open my $h, "<:raw", $source or return complain("cannot read ", shown($f));
