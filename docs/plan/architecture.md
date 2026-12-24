@@ -564,7 +564,7 @@ Added 23/12/2026, approved the same day (card "Approve S23 (Recommended)"). AC-1
 - D-S23-10: the check on `.github/workflows/` also allows an exact copy of a template workflow of the same name, because an upgrade of this repository adds `check.yml`. Any other added file is refused. Built in S23-fix1. Card: "Allow exact template copies (Recommended)".
 - D-S23-11: S23-T4 reverses the S23-T3 check that refused a quotation mark in a comment above the permissions block, as AC-157 needs. A quote left open outside a comment is still refused. Card: "Allow quotes in comments (Recommended)".
 - D-S23-12: the change S23-T4 makes to the installed check is accepted. Card: "Accept S23-T4-sec-2 (Recommended)".
-- D-S23-13: AC-157 has a limit: a comment that mentions `uses` or `permissions` is still refused, because those rules search the whole file. Card: "Approve S23 and S33 joined (Recommended)". S23-fix2 fixes the other comments, after the justicar found AC-157 partly met. Card: "Fix now (Recommended)".
+- D-S23-13: AC-157 has a limit: a comment that mentions `uses` or `permissions` is still refused, because those rules search the whole file. Card: "Approve S23 and S33 joined (Recommended)". S23-fix2 fixes the other comments, after the justicar found AC-157 partly met. Card: "Fix now (Recommended)". Two places accept one, because the real key on that line is still checked in full: `permissions` in a comment at the end of the `permissions:` line, and `uses` in a comment at the end of a pinned `uses:` line. Card: "Correct the sentence (Recommended)".
 
 # SRE capability (S40) architecture
 
