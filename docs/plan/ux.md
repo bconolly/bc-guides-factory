@@ -313,8 +313,8 @@ The ids below are examples, and the findings table is shortened.
 
     ## Findings
     | Id | Severity | Status | What | Evidence | Next step |
-    | SRE-repeated-miss-1f0c9a2e | medium | new | A reviewer miss was seen 4 times | docs/evals.md:188 | Add an eval task or record a decision |
-    | SRE-evals-not-run-77b1d403 | medium | new | 5 approved eval tasks have never been run | docs/eval-tasks.md:17 | Run eval-set |
+    | SRE-repeated-miss-1f0c9a2e5d7b8c34 | medium | new | A reviewer miss was seen 4 times | docs/evals.md:188 | Add an eval task or record a decision |
+    | SRE-evals-not-run-77b1d403c9e2f615 | medium | new | 5 approved eval tasks have never been run | docs/eval-tasks.md:17 | Run eval-set |
 
     ## Not measured
     rag | no call log given | arrives in S41
