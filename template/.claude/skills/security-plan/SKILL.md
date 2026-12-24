@@ -17,7 +17,7 @@ With `docs/plan/items/`, follow `plan-approval` Item mode: the files named below
    - Roles: which roles exist and what can each reach?
 3. Write the answers under the matching headings in `docs/plan/security.md`.
 4. Apply NIST and OWASP Top 10 guidance to the answers and note what applies.
-5. Go through the STRIDE rows the architect wrote, one trust boundary at a time. Ask the owner about each.
+5. Go through the STRIDE rows the magos wrote, one trust boundary at a time. Ask the owner about each.
 6. End every row as one of: mitigated, accepted by you, or open. Record the test or evidence for mitigated rows.
 7. Note the software bill of materials approach and that only trusted libraries are used.
 8. Do not record secrets, credentials or personal data in plan files.
