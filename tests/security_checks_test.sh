@@ -89,7 +89,7 @@ for f in .claude/no-header.pdf .claude/header-only.sh .claude/late.pdf .claude/x
   check "hidden breaks: ${f##*/} is not a PDF by both name and header, so its CR is reported" bash -c 'bash "$1" "$2" 2>/dev/null | grep -q "U+000D LONE CARRIAGE RETURN"' _ "$HU" "$f"
 done
 f=.claude/old.pdf; pdf "$f" $'%PDF-1.4\n\xe2\x80\x8b\n'
-check "hidden breaks: a PDF is still scanned for the other characters" reports 1 "$f:2:1: U+200B ZERO WIDTH SPACE" "$f"
+check "hidden breaks: a real PDF is not scanned for the other characters" passes "$f"
 f=.cursor/x.json; printf '{"a":"\xe2\x80\x8b"}\n' > "$f"
 check "hidden unicode: a zero-width space in a .cursor file fails" reports 1 "$f:1:7: U+200B ZERO WIDTH SPACE" "$f"
 
@@ -131,6 +131,58 @@ done
 check "hidden breaks property: the generator made both reported and CRLF-forming cases" test "${#want[@]}" -gt 150
 check "hidden breaks property: the same text with only LF or CRLF passes" passes "${clean[@]}"
 check "hidden breaks property: one inserted break is reported at its line and column" sorted_reports "$(printf '%s\n' "${want[@]}")" "${dirty[@]}"
+
+newrepo media
+mkdir -p .github docs/plan/mockups src
+sig_png=$'\x89PNG\r\n\x1a\n'; sig_jpg=$'\xff\xd8\xff'; sig_webp=$'RIFF\x24\x01\x02\x03WEBP'; sig_pdf='%PDF-'
+payload=$'ab \xe2\x80\xae \xc2\xad\rcd\n'
+real=(); fake=()
+for spec in png:png jpg:jpg jpeg:jpg PNG:png Jpg:jpg gif:gif87 gif:gif89 webp:webp WebP:webp pdf:pdf PDF:pdf; do
+  case ${spec#*:} in gif87) head=GIF87a ;; gif89) head=GIF89a ;; *) v=sig_${spec#*:}; head=${!v} ;; esac
+  for d in .github docs/plan/mockups src; do
+    f=$d/${spec#*:}.${spec%:*}; printf '%s' "$head" "$payload" > "$f"; real+=("$f")
+  done
+done
+check "hidden media: a real PNG, JPEG, GIF, WebP or PDF passes in any folder" passes "${real[@]}"
+fake_file() { printf '%s' "$2" "$payload" > ".github/$1"; fake+=(".github/$1"); }
+for e in png jpg jpeg gif webp pdf; do fake_file "name-only.$e" 'plain '; done
+for v in "$sig_png" "$sig_jpg" GIF89a "$sig_webp" "$sig_pdf"; do fake_file "bytes-only-${#fake[@]}.sh" "$v"; fake_file "bytes-only-${#fake[@]}" "$v"; done
+fake_file gif-bytes.png GIF89a
+fake_file png-bytes.jpg "$sig_png"
+fake_file pdf-bytes.webp "$sig_pdf"
+fake_file short.png $'\x89PNG\r\n\x1a '
+fake_file short.jpg $'\xff\xd8 '
+fake_file short.gif 'GIF88a'
+fake_file riff-only.webp 'RIFF1234WAVE'
+fake_file webp-only.webp 'ABCD1234WEBP'
+fake_file short.pdf '%PDF '
+fake_file late.gif ' GIF89a'
+fake_file image.svg '<svg xmlns="http://www.w3.org/2000/svg">'
+fake_file real.png.md "$sig_png"
+flagged() { bash "$HU" "$@" 2>/dev/null | grep 'U+202E RLO' | sed 's/:[0-9]*:[0-9]*: U+.*//' | LC_ALL=C sort -u; }
+all_flagged() { [ "$(flagged "$@")" = "$(printf '%s\n' "$@" | LC_ALL=C sort -u)" ]; }
+check "hidden media: a name alone, bytes alone, a mismatch or an SVG is still checked" all_flagged "${fake[@]}"
+
+seed_rng $((RANDOM + 1))
+rm -rf .github/* docs; mkdir -p .github/p docs/plan/mockups
+exts=(png jpg jpeg gif webp pdf svg sh PNG Gif)
+kinds=(png jpg gif webp pdf none)
+tokens=(a ' ' $'\n' $'\xc3\xa9' $'\xff' $'\x89' PNG GIF89a WEBP %PDF-)
+files=(); want=()
+for c in {1..200}; do
+  pick "${exts[@]}"; e=$PICK; pick "${kinds[@]}"; k=$PICK
+  [ $((c % 2)) = 0 ] || { k=${e,,}; k=${k/jpeg/jpg}; case $k in svg|sh) k=none ;; esac; }
+  case $k in gif) pick GIF87a GIF89a; head=$PICK ;; none) head= ;; *) v=sig_$k; head=${!v} ;; esac
+  cut=0; [ -z "$head" ] || [ $((RANDOM % 4)) != 0 ] || cut=1
+  [ "$cut" = 0 ] || head=${head:0:$((${#head} - 1))}
+  body=(); for ((i = RANDOM % 8; i > 0; i--)); do pick "${tokens[@]}"; body+=("$PICK"); done
+  d=.github/p; [ $((c % 3)) != 0 ] || d=docs/plan/mockups
+  f=$d/$c.$e; printf '%s' "$head" ' ' "${body[@]}" $'\n\xe2\x80\xae\n' > "$f"; files+=("$f")
+  t=${e,,}; [ "${t/jpeg/jpg}" = "$k" ] && [ "$cut" = 0 ] || want+=("$f")
+done
+check "hidden media property: the generator made both skipped and checked cases" test "${#want[@]}" -gt 50 -a "${#want[@]}" -lt 150
+check "hidden media property: a file is skipped only when its name and first bytes say the same type" \
+  test "$(flagged "${files[@]}")" = "$(printf '%s\n' "${want[@]}" | LC_ALL=C sort -u)"
 
 newrepo stray
 rlo=$'\xe2\x80\xae'; zwsp=$'\xe2\x80\x8b'

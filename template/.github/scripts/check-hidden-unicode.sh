@@ -26,7 +26,10 @@ my $line_breaks = qr/\r(?!\n)|[\x{0085}\x{2028}\x{2029}]/;
 my $well_formed_utf8 = qr/[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]|\xF0[\x90-\xBF][\x80-\xBF]{2}|[\xF1-\xF3][\x80-\xBF]{3}|\xF4[\x80-\x8F][\x80-\xBF]{2}/;
 sub replace_stray_bytes { my $s = shift; $s =~ s{($well_formed_utf8)|[\x80-\xFF]}{$1 // "\xEF\xBF\xBD"}ge; return $s }
 sub head_of { my ($path, $bytes) = @_; open my $h, "<:raw", $path or return ""; my $head = ""; read $h, $head, $bytes; return $head }
-sub is_pdf { my ($f, $content) = @_; return $f =~ /\.pdf\z/i && head_of($content, 5) eq "%PDF-" }
+my %media = (png => qr/\A\x89PNG\r\n\x1a\n/, jpg => qr/\A\xFF\xD8\xFF/, gif => qr/\AGIF8[79]a/, webp => qr/\ARIFF.{4}WEBP/s, pdf => qr/\A%PDF-/);
+$media{jpeg} = $media{jpg};
+# Compressed data spells these characters by chance. The name alone would let any text through, and so would the first bytes alone.
+sub is_media { my $f = shift; my ($type) = $f =~ /\.(png|jpe?g|gif|webp|pdf)\z/i or return 0; return head_of($f, 12) =~ $media{lc $type} }
 sub in_ci_or_agent_dir { my $f = shift; return $f =~ m{(^|/)\.(claude|github)/} }
 sub is_strict { my $f = shift; return $f =~ m{(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|\.mcp\.json|\.cursorrules)$}i || in_ci_or_agent_dir($f) || $f =~ m{(^|/)\.cursor/} || $f =~ m{(^|/)docs/plan/} || $f =~ m{\.(md|mdc|txt)$}i }
 my ($found, $bad) = (0, 0);
@@ -88,7 +91,7 @@ sub scan {
   my ($f, $source, $strict_file, $reported) = @_;
   my $binary = -s $source && -B $source;
   return if !$strict_file && $binary && index(head_of($source, 8000), "\0") >= 0;
-  my $check_breaks = in_ci_or_agent_dir($f) && (!$binary || $f =~ /\.ya?ml$/i) && !is_pdf($f, $source);
+  my $check_breaks = in_ci_or_agent_dir($f) && (!$binary || $f =~ /\.ya?ml$/i);
   my $hidden = $check_breaks ? qr/$always|$strict|$line_breaks/ : qr/$always|$strict/;
   open my $h, "<:raw", $source or return complain("cannot read ", shown($f));
   my $n = 0;
@@ -109,6 +112,7 @@ sub scan {
 for my $f (@files) {
   if (-l $f) { print STDERR "check-hidden-unicode: skipping ", shown($f), " (symbolic link)\n"; next }
   if (! -f $f) { complain(shown($f), " is not a regular file"); next }
+  next if is_media($f);
   my $strict_file = is_strict($f);
   my %reported;
   my $entry = encoded_entry($f);
