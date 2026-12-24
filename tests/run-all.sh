@@ -26,10 +26,11 @@ skip_note() {
 }
 weight() {
   case $1 in
-    install:1) echo 214 ;; install:2) echo 210 ;; root_upgrade:1) echo 220 ;; root_upgrade:2) echo 100 ;; harness_guard) echo 157 ;; replay) echo 128 ;;
-    fsm) echo 114 ;; cap_setup) echo 59 ;; autonomous) echo 39 ;; pr_check) echo 74 ;; spend) echo 26 ;; hillclimb_state) echo 27 ;;
-    ci) echo 80 ;; active_security) echo 150 ;; sre) echo 45 ;; rag_install) echo 27 ;; hooks) echo 38 ;; split) echo 14 ;; cloud_check) echo 12 ;; benchmark_pilot|capabilities) echo 11 ;;
-    autonomous_check|check_patterns|dup_blocks|mine_tasks) echo 10 ;; *) echo 5 ;;
+    install:1) echo 237 ;; install:2) echo 224 ;; root_upgrade:1) echo 250 ;; root_upgrade:2) echo 140 ;; active_security) echo 172 ;;
+    harness_guard) echo 157 ;; replay) echo 147 ;; ci) echo 121 ;; fsm) echo 114 ;; pr_check) echo 86 ;; cap_setup) echo 68 ;; sre) echo 60 ;;
+    autonomous) echo 40 ;; hooks) echo 37 ;; spend|hillclimb_state) echo 34 ;; rag_install) echo 26 ;; capabilities) echo 24 ;;
+    benchmark_pilot) echo 16 ;; split) echo 14 ;; autonomous_check|check_patterns|cloud_check) echo 13 ;; dup_blocks|mine_tasks) echo 10 ;;
+    security_checks) echo 9 ;; *) echo 5 ;;
   esac
 }
 units=()
