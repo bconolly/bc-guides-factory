@@ -43,7 +43,7 @@ prompt="You maintain a library of vetted code entries in $ROOT/library (read REA
 The source repo $repo changed between commits $last and $head (use git -C $repo log/diff/show).
 Task: add 0 to $max NEW entries, only for patterns that are reusable in other work, not already covered by an entry in library/ (read the when_to_use lines to check), and that actually appear in the changed code.
 Rules:
-- Write each entry as a file in library/_drafts/rust/*.rs or library/_drafts/react/*.ts(x), with the same // --- header as existing entries (unique id, kind, framework, title, when_to_use written as an agent would ask for it, deps). React entries need a sibling *.test.ts(x) with its own header.
+- Write each entry as a file in library/_drafts/rust/*.rs or library/_drafts/react/*.ts(x), with the same // --- header as existing entries (unique id, kind, framework, title, when_to_use written as an agent would ask for it, deps). React entries need a sibling *.test.ts(x) with its own header. A Rust id is its file name without .rs.
 - When an entry comes from the changed source code, add two more header lines: 'source: <path relative to the repo root>@$head' (use exactly that full commit sha, path characters A-Za-z0-9_./- only) and 'source_quote: <one line copied exactly from that file at that commit>' (one line, no tabs, at most 200 characters). Check the quote with git -C $repo show $head:<path>. Leave both out if the entry is not from the changed code.
 - Rust entries must contain their own #[cfg(test)] tests and compile with only deps declared in verify/rust/Cargo.toml.
 - No secrets, URLs with credentials, user data, or project-specific names; generalise names.
@@ -64,8 +64,9 @@ unfit() {
   local lang="$1" f n own=0; shift
   for f in "$@"; do
     n="${f##*/}"
+    [ ! -L "$f" ] || { echo "it is a symbolic link"; return; }
     case "$n" in *[!A-Za-z0-9_.-]*) echo "its file name has characters other than A-Z a-z 0-9 . _ -"; return ;; esac
-    [ ! -e "library/$lang/$n" ] || { echo "the library already has a file of that name"; return; }
+    ! compgen -G "library/$lang/${n%.*}.*" >/dev/null || { echo "the library already has a file of that name"; return; }
     case "$n" in *.test.ts|*.test.tsx) own=1 ;; esac
   done
   [ "$lang" != react ] || [ "$own" = 1 ] || { echo "it has no test file of its own"; return; }
@@ -95,6 +96,18 @@ move_group() {
   for i in "${!group[@]}"; do mv "${group[i]}" "$1/"; group[i]="$1/${group[i]##*/}"; done
 }
 
+reject() {
+  [ -z "$stamps" ] || printf '%s\n' "$stamps" >library/verified.json
+  move_group library/_rejected
+  python3 verify/claim.py "${group[@]}" >/dev/null 2>&1 || true
+  log "REJECTED $name ($1; kept in library/_rejected/)"
+}
+
+undecided=""
+trap '[ -z "$undecided" ] || { undecided=""; reject "the run stopped before it was decided"; }' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
 # Move each draft into the library, test it alone, reject it if it fails.
 added=()
 for lang in rust react; do
@@ -103,18 +116,15 @@ for lang in rust react; do
     [ -e "$d" ] || continue
     case "$d" in *.test.*) continue ;; esac
     base="${d%.*}"; group=("$d"); for t in "$base".test.*; do [ -e "$t" ] && group+=("$t"); done
-    name="$(basename "$d")"
-    if why="$(unfit $lang "${group[@]}")" && [ -z "$why" ]; then
+    name="$(basename "$d")" stamps=""
+    why="$(unfit $lang "${group[@]}")" || why="${why:-it could not be checked}"
+    if [ -z "$why" ]; then
+      stamps="$(cat library/verified.json)" undecided=1
       move_group "library/$lang"
       why="$(check_draft $lang "${group[@]}")"
     fi
-    if [ -z "$why" ]; then
-      added+=("$name"); log "ACCEPTED $name"
-    else
-      move_group library/_rejected
-      python3 verify/claim.py "${group[@]}" >/dev/null 2>&1 || true
-      log "REJECTED $name ($why; kept in library/_rejected/)"
-    fi
+    if [ -z "$why" ]; then added+=("$name"); log "ACCEPTED $name"; else reject "$why"; fi
+    undecided=""
   done
 done
 rmdir library/_drafts/rust library/_drafts/react library/_drafts 2>/dev/null || true

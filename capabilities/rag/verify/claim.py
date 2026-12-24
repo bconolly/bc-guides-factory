@@ -14,5 +14,7 @@ stale = (ids | {p.stem for p in drafts if p.suffix == ".rs"}) - taken
 save({k: v for k, v in load().items() if k not in stale})
 if not all(re.fullmatch(r"[A-Za-z0-9_.-]+", i) for i in ids):
     sys.exit("no plain id in its header")
+if any(p.suffix == ".rs" and header_id(p) != p.stem for p in drafts):
+    sys.exit("its header id differs from its file name")
 if ids & taken:
     sys.exit("its id is already in the library")

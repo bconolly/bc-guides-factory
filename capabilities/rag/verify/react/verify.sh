@@ -12,16 +12,21 @@ rm -rf src/library && mkdir -p src/library && cp "$ROOT"/library/react/* src/lib
 npx tsc --noEmit -p . || { echo "FAIL: tsc reported type errors; nothing stamped (see above)" >&2; exit 1; }
 pass=()
 status=0
-report="$(mktemp)"
-trap 'rm -f "$report"' EXIT
-a_test_passed() { python3 -I -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1]))["numPassedTests"])' "$report" 2>/dev/null; }
+report_dir="$(mktemp -d)" || exit 1
+report="$report_dir/report.json"
+trap 'rm -rf "$report_dir"' EXIT
+a_test_passed() {
+  python3 -I -c 'import json,sys
+files = json.load(open(sys.argv[1]))["testResults"]
+sys.exit(not any(f["name"].endswith("/" + sys.argv[2]) and any(a["status"] == "passed" for a in f["assertionResults"]) for f in files))' "$report" "$1" 2>/dev/null
+}
 for t in src/library/*.test.ts src/library/*.test.tsx; do
   [ -e "$t" ] || continue
   rm -f "$report"
   if ! npx vitest run "$t" --reporter=json --outputFile="$report" >/dev/null 2>&1; then
     echo "FAIL: $t"
     status=1
-  elif ! a_test_passed; then
+  elif ! a_test_passed "$t"; then
     echo "FAIL: $t (no test ran)"
     status=1
   else

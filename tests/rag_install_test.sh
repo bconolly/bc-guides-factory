@@ -139,22 +139,27 @@ rm -f "$RAG/.env"
 RC="$W/ragcopy"; mkdir -p "$RC/verify" "$W/react/bin"
 cp -R "$RAG/scripts" "$RAG/library" "$RC/"; cp "$RAG/verify/"*.py "$RC/verify/"
 mkdir -p "$RC/verify/react/node_modules"; cp "$RAG/verify/react/verify.sh" "$RC/verify/react/"; cp -R "$RAG/verify/rust" "$RC/verify/"
-cat > "$W/react/bin/npx" <<STUB
-$(printf '\043!/bin/sh')
-[ "\$1" = vitest ] || exit 0
-echo "\$3" >> "$W/react/vitest.calls"
-cp ../../library/verified.json "$W/react/during.json" 2>/dev/null
-ran=1; grep -q SKIPPED "\$3" && ran=0
-for a; do case "\$a" in --outputFile=*) grep -q NOREPORT "\$3" || echo "{\"numPassedTests\":\$ran}" > "\${a#*=}" ;; esac; done
-! grep -q FAILS "\$3"
+{ printf '\043!/bin/sh\n'; cat <<'STUB'; } > "$W/react/bin/npx"
+[ "$1" = vitest ] || exit 0
+R="${0%/bin/*}"
+echo "$3" >> "$R/vitest.calls"
+cp ../../library/verified.json "$R/during.json" 2>/dev/null
+for a; do case "$a" in --outputFile=*) out="${a#*=}"; echo "$out" >> "$R/reports" ;; esac; done
+! grep -q FORGE "$3" || { echo '{"forged": "x"}' > ../../library/verified.json; exit 1; }
+[ -z "$STOP" ] || ! grep -q STOPRUN "$3" || kill "-$STOP" "$(cat "$R/auto.pid")"
+res= n=0
+for f in "$3"*; do s=passed; grep -q SKIPPED "$f" && s=skipped || n=1; res="$res${res:+,}{\"name\":\"$PWD/$f\",\"assertionResults\":[{\"status\":\"$s\"}]}"; done
+grep -q NOREPORT "$3" || echo "{\"numPassedTests\":$n,\"testResults\":[$res]}" > "$out"
+! grep -q FAILS "$3"
 STUB
-printf '\043!/bin/sh\ncp "$DRAFTS"/*.ts library/_drafts/react/ 2>/dev/null\ncp "$DRAFTS"/*.rs library/_drafts/rust/ 2>/dev/null\necho "{}"\n' > "$W/react/bin/claude"
+printf '\043!/bin/sh\necho $PPID > "${0%%/bin/*}/auto.pid"\ncp -P "$DRAFTS"/*.ts* library/_drafts/react/ 2>/dev/null\ncp -P "$DRAFTS"/*.rs library/_drafts/rust/ 2>/dev/null\necho "{}"\n' > "$W/react/bin/claude"
+printf '\043!/bin/sh\ncase "$*" in *library/_rejected/*) [ -z "$MVFAIL" ] || exit 1 ;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$W/react/bin/mv"
 printf '\043!/bin/sh\n[ "$1" = test ] || exit 0\n! grep -q FAILS "../../library/rust/$(echo "${4%%::}" | tr _ -).rs"\n' > "$W/react/bin/cargo"
 printf '\043!/bin/sh\ncase "$*" in *rag.stale*) [ -z "$STALE" ] || { printf "x\\007: quote not found\\n"; exit 1; } ;; esac\n' > "$W/react/bin/uv"
 for c in node npm; do printf '#!/bin/sh\nexit 0\n' > "$W/react/bin/$c"; done
 chmod +x "$W/react/bin/"*
 entry() { printf '// ---\n// id: %s\n// ---\n%s\n' "$2" "${3:-}" > "$1"; }
-in_copy() { PATH="$W/react/bin:$PATH" RAG_EMBEDDER=hash bash "$RC/$1" "${@:2}" >"$W/react/out" 2>&1; }
+in_copy() { PATH="$W/react/bin:$PATH" RAG_EMBEDDER=hash ${WRAP:-} bash "$RC/$1" "${@:2}" >"$W/react/out" 2>&1; }
 entry "$RC/library/react/aaa-broken.test.ts" aaa-broken-test FAILS
 in_copy verify/react/verify.sh; vrc=$?
 check "a failing React test file fails the snippet check" test "$vrc" -ne 0
@@ -171,12 +176,18 @@ entry "$RC/library/react/zzz-odd.test.ts" zzz-odd-test SKIPPED
 check "a test file in which no test ran fails the check" no_pass 'src/library/zzz-odd.test.ts (no test ran)$'
 entry "$RC/library/react/zzz-odd.test.ts" zzz-odd-test NOREPORT
 check "  ...as does one with no report of its own" no_pass 'src/library/zzz-odd.test.ts (no test ran)$'
-rm -f "$RC/library/react/zzz-odd.test.ts"; mkdir "$RC/library/react/sub"
+entry "$RC/library/react/zzz-odd.test.ts" zzz-odd-test SKIPPED; entry "$RC/library/react/zzz-odd.test.tsx" zzz-odd-tsx
+check "a pass in a .tsx test does not count for the skipped .ts one" no_pass 'src/library/zzz-odd.test.ts (no test ran)$'
+rm -f "$RC/library/react/zzz-odd.test.ts" "$RC/library/react/zzz-odd.test.tsx"; mkdir "$RC/library/react/sub"
 check "a failed copy fails the check" no_pass 'could not copy'
 mv "$RC/library/react" "$W/react/kept"; mkdir "$RC/library/react"; entry "$RC/library/react/lonely.ts" lonely
 check "no test file to run fails the check" no_pass 'no React test file'
 rm -rf "$RC/library/react"; mv "$W/react/kept" "$RC/library/react"; rmdir "$RC/library/react/sub"
-check "the snippet check passes when every test file passes" in_copy verify/react/verify.sh
+mkdir "$W/react/tmp"; rm -f "$W/react/reports"
+TMPDIR="$W/react/tmp" in_copy verify/react/verify.sh; vrc=$?
+check "the snippet check passes when every test file passes" test "$vrc" -eq 0
+check "  ...keeping its report in a folder of its own" grep -q "^$W/react/tmp/[^/]*/[^/]*\$" "$W/react/reports"
+check "  ...which it removes" test -z "$(ls -A "$W/react/tmp")"
 
 SR="$W/react/source"; git init -q "$SR"
 for f in one two; do echo x > "$SR/$f.ts"; git -C "$SR" add "$f.ts"; git -C "$SR" -c user.name=t -c user.email=t@example.invalid commit -qm "$f"; done
@@ -229,5 +240,47 @@ entry "$RC/library/rust/aaa-broken.rs" aaa-broken FAILS
 drafts; entry "$W/react/drafts/draft-ok.rs" draft-ok; run_auto
 check "a Rust draft rejected for another test says so" grep -qF 'REJECTED draft-ok.rs (another library test failed: library/rust/aaa-broken.rs;' "$W/react/out"
 check "  ...and keeps no stamp" bash -c "! grep -q draft-ok '$VJ'"
+
+rm -f "$RC/library/rust/aaa-broken.rs"
+drafts; entry "$W/react/drafts/draft-fine.rs" draft-fine; run_auto
+check "a good Rust draft is accepted" grep -q 'ACCEPTED draft-fine.rs' "$W/react/out"
+check "  ...and stamped" stamped draft-fine
+
+refused() { grep -qF "REJECTED $1 ($2" "$W/react/out" && [ -e "$RC/library/_rejected/$1" ] && ! [ -e "$RC/library/${3:-react}/$1" ]; }
+drafts; entry "$W/react/drafts/draft-good.tsx" draft-tsx; entry "$W/react/drafts/draft-good.test.tsx" draft-tsx-test; run_auto
+check "a React draft whose base name is in the library is rejected" refused draft-good.tsx 'the library already has'
+pair draft-both SKIPPED; entry "$W/react/drafts/draft-both.test.tsx" draft-both-tsx; run_auto
+check "a skipped .ts test beside a passing .tsx one is rejected" rejected draft-both 'its own test failed: src/library/draft-both.test.ts (no test ran);'
+
+stamp react-component-conventions; jq -S . "$VJ" > "$W/react/before.json"
+unchanged() { jq -S . "$VJ" | cmp -s - "$W/react/before.json"; }
+drafts; entry "$W/react/drafts/react-component-conventions.rs" rust-other; run_auto
+check "a Rust draft whose id is not its file name is rejected" refused react-component-conventions.rs 'its header id differs from its file name' rust
+check "  ...leaving every stamp as it was" unchanged
+auto draft-forge FORGE
+check "a draft test that writes a stamp is rejected" rejected draft-forge 'its own test failed'
+check "  ...and every stamp is put back" unchanged
+rm -f "$VJ"; auto draft-forge FORGE
+check "with no stamp file beforehand, the forged stamp goes too" test "$(cat "$VJ")" = '{}'
+cp "$W/react/before.json" "$VJ"; pair draft-stuck FORGE; MVFAIL=1 run_auto
+check "a failed move on rejection still puts the stamps back" unchanged
+rm -f "$RC/library/react/draft-stuck".*
+
+for sig in TERM:143 INT:130; do
+  cp "$W/react/before.json" "$VJ"; pair draft-stop STOPRUN
+  WRAP="env --default-signal=INT,TERM" STOP="${sig%:*}" run_auto; src=$?
+  check "a run stopped by ${sig%:*} exits ${sig#*:}" test "$src" -eq "${sig#*:}"
+  check "  ...rejecting the undecided draft" rejected draft-stop 'the run stopped before it was decided'
+  check "  ...and putting the stamps back" unchanged
+  rm -f "$RC/library/react/draft-stop".*
+done
+
+cp "$RC/verify/claim.py" "$W/react/claim.py"; echo 'raise SystemExit(1)' > "$RC/verify/claim.py"
+auto draft-mute
+check "a header check that fails silently rejects the draft" rejected draft-mute 'it could not be checked'
+cp "$W/react/claim.py" "$RC/verify/claim.py"
+
+pair draft-link; mv "$W/react/drafts/draft-link.ts" "$W/react/outside.ts"; ln -s "$W/react/outside.ts" "$W/react/drafts/draft-link.ts"; run_auto
+check "a draft that is a symbolic link is rejected" refused draft-link.ts 'it is a symbolic link'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
