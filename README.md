@@ -120,7 +120,7 @@ A hook holds the plan gate, so approval is more than a request. If your project 
 
 The gate is not a sandbox. A Bash command can write past it, so don't work around it. The full limits are in [docs/plan-gate.md](docs/plan-gate.md).
 
-Running features and bugs in parallel, each with its own plan, is planned but not yet active. See [template/docs/parallel-items.md](template/docs/parallel-items.md).
+Features can be planned and built in parallel, each with its own plan. See [template/docs/parallel-items.md](template/docs/parallel-items.md), which also says what is not built yet.
 
 ## Optional capabilities
 
