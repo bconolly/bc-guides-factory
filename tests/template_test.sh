@@ -96,7 +96,7 @@ check "techmarine preloads the tdd skill" techmarine_preloads_tdd
 for n in tdd build-slice; do check "skill $n exists" test -f "$T/.claude/skills/$n/SKILL.md"; done
 build_slice_names_the_loop() { local f="$T/.claude/skills/build-slice/SKILL.md" w; for w in techmarine commissar inquisitor justicar progress.md "VERDICT: CHANGES" "turn 3" "docs/evals.md"; do grep -q -- "$w" "$f" || return 1; done; }
 check "build-slice names the loop, the cap and the evals row" build_slice_names_the_loop
-build_slice_waits_for_developer() {
+build_slice_waits_for_techmarine() {
   local f="$T/.claude/skills/build-slice/SKILL.md"
   grep -qF '| building | 0 | base: <sha> |`' "$f" || return 1
   grep -qF 'then call `techmarine` with the task id' "$f" || return 1
@@ -110,7 +110,7 @@ build_slice_waits_for_developer() {
   grep -qF 'finish its loop first' "$f" || return 1
   return 0
 }
-check "build-slice sets building before every techmarine call and built only after it returns" build_slice_waits_for_developer
+check "build-slice sets building before every techmarine call and built only after it returns" build_slice_waits_for_techmarine
 
 # build-slice rules: justicar FAIL next step, fix rows, deferred findings, owner accept, done paths.
 bs="$T/.claude/skills/build-slice/SKILL.md"
