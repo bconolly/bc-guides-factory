@@ -7,6 +7,8 @@ ASK_TRAPS=""
 ASK_SIG=""
 ASK_YES_RE='^([yY]|[yY][eE][sS])$'
 ASK_NO_RE='^([nN]|[nN][oO])$'
+ASK_YESNO_RE='^(yes|no)$'
+ASK_DIR_RE='^[^-]'
 
 ask_line() {
   printf '%s' "$1" >&2
@@ -76,8 +78,8 @@ ask_type_ok() {
   [[ "$2" != *[[:cntrl:]]* ]] || return 1
   case "$1" in
     usd) spend_num "$2" ;;
-    yesno) [[ "$2" =~ ^(yes|no)$ ]] ;;
-    dir) [[ "$2" != -* ]] && [ -d "$2" ] ;;
+    yesno) [[ "$2" =~ $ASK_YESNO_RE ]] ;;
+    dir) [[ "$2" =~ $ASK_DIR_RE ]] && [ -d "$2" ] ;;
     secret) [ -n "$2" ] ;;
     *) return 1 ;;
   esac
