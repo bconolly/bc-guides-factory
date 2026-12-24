@@ -571,13 +571,14 @@ Added 23/12/2026, approved the same day (card "Approve S23 (Recommended)"). AC-1
 
 Full design for S40 to S46, with the owner's decisions of 24/12/2026: `docs/plan/architecture-sre.md`. Only S40 is planned: scripts read the harness records, work out findings and write a report outside the repo. S40 has no model, network, credentials, workflow or plugin.
 
-# Faster CI again (S50) architecture
+# Faster CI again (S51) architecture
 
-Added 24/12/2026. AC-180 to AC-182.
+Added 24/12/2026. AC-190 to AC-192.
 
 - **Measured on 24/12/2026.** The suites of the four shards took about 1850 s in total on the last two runs of pull request #198 (b09340b and 7433b7a). Four equal shards would take about 465 s each plus setup, so better weights alone cannot reach the target. `root_upgrade` took 460 s and 376 s, `active_security` 177 s and 157 s against a weight of 5, `ci` 127 s and 158 s against 64, and `sre` 57 s and 64 s against 5.
 - **The comment table (T1).** The check "comments: every form at every line of a valid workflow is accepted, but for the listed positions" took 58 s of the 167 s of `ci` on the build machine, and `ci` runs twice, once inside `root_upgrade`. Its cases run in four background groups, with the `sweep_bg` and `sweep_ok` helpers that the decoy sweeps already use. Same cases, same expectations.
 - **Two parts (T2).** `root_upgrade_test.sh` takes `ARMATURE_ROOT_UPGRADE_PART=1` or `2`, like `install_test.sh`. Each part clones and upgrades, and checks the result. Part 1 then runs `harness_guard` in the clone, part 2 the other four suites. `run-all.sh` clears a stray value, as it does for `install`.
 - **Fifth shard (T2).** `test.yml` gets shard 5 of 5. Expected: about 360 s of suites in each shard, plus setup, which took a median of 17 s and once 157 s. That is an estimate until the pull request has run.
 - **Weights (T2).** New numbers in `weight()` for every suite over 10 s, as the median of the pull request's own runs after T1. Weights affect balance only, never whether a suite runs.
-- D-S50-1: the plan and the two-line edit of `.github/workflows/test.yml` are approved on 24/12/2026. Card: "Approve S50 (Recommended)". The change is still signed off after both reviews.
+- D-S51-1: the plan and the two-line edit of `.github/workflows/test.yml` are approved on 24/12/2026. Card: "Approve S50 (Recommended)". The change is still signed off after both reviews.
+- D-S51-2: S50 becomes S51 and goes before the switch to one plan folder per feature, which uses the id S50. Card: "Rename to S51, carry on (Recommended)".
