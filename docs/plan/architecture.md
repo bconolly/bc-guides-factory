@@ -582,6 +582,7 @@ Added 24/12/2026. AC-190 to AC-192.
 - **Weights (T2).** New numbers in `weight()` for every suite over 10 s, as the median of the pull request's own runs after T1. Weights affect balance only, never whether a suite runs.
 - D-S51-1: the plan and the two-line edit of `.github/workflows/test.yml` are approved on 24/12/2026. Card: "Approve S50 (Recommended)". The change is still signed off after both reviews.
 - D-S51-2: S50 becomes S51 and goes before the switch to one plan folder per feature, which uses the id S50. Card: "Rename to S51, carry on (Recommended)".
+- D-S51-3: the weights for `root_upgrade:1` (250), `root_upgrade:2` (140) and `ci` (121) were set as estimates before the parts had run on CI, and are kept. In the first two runs with five shards the parts took 258 s and 157 s, then 248 s and 135 s, and `ci` 79 s, then 119 s. The slowest shard took 412 s (32ccdd7), then 424 s (a293ed2).
 
 # One plan per feature in this repo (S50) architecture
 
