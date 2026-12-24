@@ -283,7 +283,7 @@ Added 24/12/2026. The rows for S41 to S46 stay in `docs/plan/architecture-sre.md
 |---|---|---|---|---|
 | SRE: records to the report | Information disclosure, Tampering | Fixed sentences with ids, dates and numbers. No free table text or owner quote is copied | S40-T2 (AC-128) | mitigated (S40-T2) |
 | SRE: report folder | Tampering through a symbolic link or an existing folder | Symbolic links and folders that are not empty are refused. Written to a temporary folder, then renamed | S40-T1 (AC-124) | mitigated (S40-T1) |
-| SRE: last report to the next run | Tampering | The schema is checked like any input. Only closed values (rule, id, severity, run id) carry into the next report, never its free text. Someone who can alter it can still add or remove findings made of those values | S40-T1 (AC-126) | mitigated (S40-T1) |
-| SRE: decisions file | Repudiation: a decision the owner did not give | Committed with the owner's words and reviewed. Residual: a script cannot prove who said it, as for `progress.md` | S40-T3 (AC-127) | open (planned); residual accepted by the owner, 24/12/2026 |
+| SRE: last report to the next run | Tampering | The schema is checked like any input. Only closed values (rule, id, severity, run id, never-reported mark) carry into the next report, never its free text. Someone who can alter it can still add or remove findings made of those values | S40-T1 (AC-126) | mitigated (S40-T1) |
+| SRE: decisions file | Repudiation: a decision the owner did not give | A row without the owner's words is refused. Committing and review are process rules, so an uncommitted decision still counts. Residual: a script cannot prove who said it, as for `progress.md` | S40-T3 (AC-127) | mitigated (S40-T3); residual accepted by the owner, 24/12/2026 |
 
 Standards: OWASP A01, A03 and A08. Python standard library only, no new dependency.
