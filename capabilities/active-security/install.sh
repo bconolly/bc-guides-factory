@@ -82,13 +82,24 @@ check_dest() {
 
 record_rel=.armature/active-security.sha256
 
+unseen() {
+  local dir="$project/$1"
+  while dir="${dir%/*}"; [ "$dir" != "$project" ] && [ ! -e "$dir" ]; do [ ! -L "$dir" ] || return 0; done
+  { [ "$dir" = "$project" ] || [ -d "$dir" ]; } && [ ! -x "$dir" ]
+}
+
 record_safe() { armature_plain "$project" "$project/$record_rel"; }
+record_writable() {
+  local dir="$project/.armature"
+  [ -e "$dir" ] || dir="$project"
+  record_safe && [ -w "$dir" ] && [ -x "$dir" ]
+}
 
 record_readable() { record_safe && [ -f "$project/$record_rel" ] && [ -r "$project/$record_rel" ]; }
 record_text() { LC_ALL=C sed $'s/\r*$//' "$project/$record_rel"; }
 record_ends_whole() { [ "$(tail -c1 "$project/$record_rel" 2>/dev/null | wc -l)" -eq 1 ]; }
 record_usable() { record_readable && record_ends_whole && record_text >/dev/null 2>&1 && LC_ALL=C grep -a -q . <(record_text) && ! LC_ALL=C grep -a -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' <(record_text); }
-record_absent() { record_safe && [ ! -e "$project/$record_rel" ]; }
+record_absent() { record_safe && ! unseen "$record_rel" && [ ! -e "$project/$record_rel" ]; }
 record_refused() { ! record_usable && ! record_absent; }
 record_trouble="$record_rel is not a readable plain file of sha256 lines"
 
@@ -108,7 +119,7 @@ kept_mark="$(printf '%064d' 0)"
 marked() { record_readable && LC_ALL=C grep -a -qxF -- "$kept_mark  $1" <(record_text); }
 keep_mark() { hashes+="$kept_mark  $1"$'\n'; }
 plain_file() { [ ! -L "$project/$1" ] && [ -f "$project/$1" ]; }
-present() { [ -e "$project/$1" ] || [ -L "$project/$1" ]; }
+present() { [ -e "$project/$1" ] || [ -L "$project/$1" ] || unseen "$1"; }
 claimed() { present "$2" && { marked "$2" || { [ "$1" = seed ] && [ "$fresh" = 1 ]; }; }; }
 binding() { [ "$force" = 0 ] || [ "$1" = seed ]; }
 held() { claimed "$1" "$2" && binding "$1"; }
@@ -149,6 +160,7 @@ save_record() {
   local tmp
   [ -n "$1" ] || return 0
   if ! record_safe; then say "did not write $record_rel: it or .armature is not a plain file or folder"; return 0; fi
+  record_writable || die "cannot write $record_rel, so what was installed is not recorded: give yourself write access to it"
   mkdir -p "$project/.armature"
   tmp="$(mktemp "$project/.armature/.hashes.XXXXXX")"
   printf '%s' "$1" > "$tmp"
@@ -237,7 +249,7 @@ do_status() {
   while IFS=$'\t' read -r kind rel; do
     dest="$project/$rel"
     if ! present "$rel"; then row "missing  $rel"; bad=1
-    elif ! plain_file "$rel"; then row "blocked  $rel (a link, folder or pipe is in its place)"; bad=1
+    elif ! plain_file "$rel"; then row "blocked  $rel (it cannot be seen, or a link, folder or pipe is in its place)"; bad=1
     elif cmp -s "$(src "$kind" "$rel")" "$dest"; then row "current  $rel"
     else row "changed  $rel"; fi
   done < <(files)
@@ -274,15 +286,15 @@ do_uninstall() {
   for entry in "${list[@]}"; do
     IFS=$'\t' read -r kind rel <<<"$entry"
     present "$rel" || continue
-    check_path "$(dirname "$rel")"
+    unseen "$rel" || check_path "$(dirname "$rel")"
     if removable "$kind" "$rel"; then gone+=("$rel"); continue; fi
     stay+=("$rel")
     [ "$kind" = seed ] || lasting=1
   done
   for rel in ${stay[@]+"${stay[@]}"}; do keep_mark "$rel"; done
   marks="$hashes"
-  [ "$lasting" = 0 ] || record_safe ||
-    die "cannot record the files to keep, so nothing was removed: move aside $record_rel or .armature, which is not a plain file or folder"
+  [ "$lasting" = 0 ] || record_writable ||
+    die "cannot record the files to keep, so nothing was removed: $record_rel or .armature is not a plain file or folder, or cannot be written"
   if [ -n "$marks" ] && record_safe; then
     for rel in ${gone[@]+"${gone[@]}"}; do old="$(recorded_lines "$rel")"; hashes+="${old:+$old$'\n'}"; done
     save_record "$hashes"
