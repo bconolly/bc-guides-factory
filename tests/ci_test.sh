@@ -920,13 +920,17 @@ for v in '    runs-on: ubuntu-latest \043 note: "fast" runner' '      - uses: a/
   '    container: n/x@sha256:@D@ \043 tag: "v" x' "    runs-on: x \043 note: 'fast'" "      - uses: a/b@@H@ \043 tag: 'v4'" "branches: ['main'] \043 was: 'master'" \
   "    container: n/x@sha256:@D@ \043 tag: 'v'" 'x: y \043 a: "' "x: y \043 a: '" 'x: y \043 a: [' 'x: y \043 a: {' 'x: y \043 a: !t' 'x: y \043 see "a\\\\b": c' 'x: y \043 why: "a", ? b' \
   'x: y \043 "\\\\x41"' '    services: \043 a: "b"' '    container: \043 a: [\n      image: n@sha256:@D@' '      - ${{ x }} \043 note: y' '      - ${{ x }}:80 \043 note: y' \
-  '      - "Build ${{ x }}: done"' "      - 'Build \${{ x }}: done'" '      - &a "${{ x }}: y" \043 a: "b"'; do
+  '      - "Build ${{ x }}: done"' "      - 'Build \${{ x }}: done'" '      - &a "${{ x }}: y" \043 a: "b"' \
+  '    - run: | \043 note: "fast" runner\n          [ -n "$x" ] && echo "{"' '    - run: >- \043 it'"'"'s\n          image: node'; do
   in_plain "$v" ok
   check "comments: accepts $v" eval 'actions_pinned "$Y/ok.yml" comment && read_only "$Y/ok.yml"'
 done
 for v in 'a quote left open before a comment mark=x: "a \043\n    image: node' 'a comment mark in a quoted list item=    x: ["a \043 b", image: node]' \
   'a comment mark with no blank=    x: y\043: !t z' 'a digest with no blank before the mark=    container: n@sha256:@D@\043 x' 'a comment mark in an expression=    x: {a: ${{ '"'"'b \043'"'"' }}, image: node}' \
-  'a value that goes on after a comment=    image: n@sha256:@D@ \043 a: "b"\n      more' 'an image below a commented block header=    - run: | \043 a: "b"\n          image: node' \
+  'a value that goes on after a comment=    image: n@sha256:@D@ \043 a: "b"\n      more' 'an image beside a commented block header=    - run: | \043 a: "b"\n          x\n      image: node' \
+  'an image left of a commented block header=    - run: | \043 a: "b"\n          x\n    image: node' 'a block header with no blank before the mark=    - run: |\043 x\n          [ -n "$x" ] && echo' \
+  'a commented block header inside an open quote=    x: "a\n    - run: | \043 b\n          image: node' 'a form feed in an anchor before an open quote=    x: &a\fb "y' \
+  'a vertical tab in an anchor before an open quote=    x: &a\vb "y' 'a comment mark after an anchor in a list=    x: [&a,"b \043 c", d]' 'a comment mark after a list used as a key=    x: {[a]:"b \043 c"}' \
   'an image after an apostrophe=    x: it'"'"'s \043 "\n    image: node' 'an action after a comment=    x: y \043 a: "\n      - uses: a/b@v4' 'text after a quoted item=      - "a" ${{ x }}: y' \
   'a quoted key with an expression=      - "${{ x }}": y'; do
   in_plain "${v#*=}" bad
@@ -934,6 +938,73 @@ for v in 'a quote left open before a comment mark=x: "a \043\n    image: node' '
 done
 in_plain '    x: y \043 a: "b"\n    permissions: {}' bad
 check "comments: still refuses a second permissions key below one" eval '! read_only "$Y/bad.yml" 2>/dev/null'
+cat > "$Y/every.yml" <<'EOF'
+name: ci
+on:
+  push:
+    branches: ["main", 'dev']
+permissions:
+  contents: read
+env: {A: b}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [18, "20"]
+    container:
+      image: n/x@sha256:@D@
+    services:
+      db:
+        image: postgres@sha256:@D@
+        ports: [5432]
+    steps:
+      - uses: a/b@@H@
+        with:
+          x: ${{ env.A }}
+      - "Build ${{ env.A }}: done"
+      - name: "Build ${{ env.A }}: done"
+        run: |
+          [ -n "$x" ] && echo "{ @M@ x"
+      - run: echo "done"
+  b:
+    container: n/x@sha256:@D@
+EOF
+sed -i "s/@H@/$H/; s/@D@/$D/; s/@M@/\\o043/" "$Y/every.yml"
+every_position() {
+  local form lines i at got want bad=0 m=$'\043'
+  local forms=(" $m plain" " $m note: \"fast\" runner" " $m was: 'write'" " $m was: \"write\" before" " $m it's" " $m a: \"" " $m [ ? \\x41" " $m { !t \"a\\\\b\": c" "  $m image: node" " $m run: |" " $m \${{ x }}: y" $'\t'"$m 'x'" " $m permissions" " $m uses: a/b@v4")
+  mapfile -t lines < "$Y/every.yml"
+  for form in "${forms[@]}"; do
+    for i in "${!lines[@]}"; do
+      for at in end above; do
+        local copy=("${lines[@]}")
+        if [ $at = end ]; then copy[i]+=$form; else copy=("${lines[@]:0:i}" "${lines[i]%%[! ]*}${form#"${form%%[!$' \t']*}"}" "${lines[@]:i}"); fi
+        printf '%s\n' "${copy[@]}" > "$Y/at.yml"
+        want=1; line=${lines[i]}
+        [[ $form != *permissions* || ( $at = end && $line == permissions: ) ]] || want=0
+        [[ $form != *uses* || ( $at = end && $line == *' uses: '* ) ]] || want=0
+        [[ $form != $'\t'* || $at != end || $line != *' uses: '* ]] || want=0
+        got=0; actions_pinned "$Y/at.yml" comment 2>/dev/null && read_only "$Y/at.yml" 2>/dev/null && got=1
+        [ $got = $want ] || { bad=$((bad+1)); printf 'want=%s %s line %s: %q\n' $want $at $((i+1)) "$line$form"; }
+      done
+    done
+  done
+  [ $bad = 0 ]
+}
+check "comments: every form at every line of a valid workflow is accepted, but for the listed positions" every_position
+RP="permissions:\n  contents: read"
+for v in "permissions: \043 a \"b\"\n  contents: read \043 c \"d\"" "permissions: \043 'b'\n  contents: read  \043 'd'" "permissions: \043 it's\n  contents: read \043 \"" \
+  "permissions: \043 permissions\n  contents: read" "x: y \043 a \"\n$RP" "on:\n  - run: |\n      echo \"a \043 b\" \043 don't\n$RP"; do
+  printf '%b\n' "$v" > "$Y/perm.yml"
+  check "read_only: accepts ${v//\\n/ / }" read_only "$Y/perm.yml"
+done
+for v in "permissions: \043 a\n  contents: write \043 b" "permissions: \043 a\n  contents: read \043 b\n  issues: read" "permissions: read-all \043 a\n  contents: read" \
+  "permissions: \043 a\n  contents: read \043 permissions" "$RP\nx: {permissions: {}} \043 a" "permissions:\043 a\n  contents: read" "permissions:\n  contents: read\043 a" "$RP \n" \
+  "$RP\nx: write \043 a" "on:\n  - run: |\n      a=it's \043 x\n$RP"; do
+  printf '%b\n' "$v" > "$Y/perm.yml"
+  check "read_only: still refuses ${v//\\n/ / }" eval '! read_only "$Y/perm.yml" 2>/dev/null'
+done
 kept() { local got in=${1//@/$'\043'} want=${2-$1}; printf '%s\n' "$in" > "$Y/kept.yml"; got=$(outside_block_text "$Y/kept.yml") && [ "$got" = "${want//@/$'\043'}" ] || { printf 'got: %q\n' "$got"; return 1; }; }
 for v in 'a: "x @ y"' "a: 'x @ y'" "a: 'it''s @ y'" 'a: "x\" @ y"' '- "x @ y"' 'a: ["x @ y", '"'"'z @'"'"']' 'a: [b, "x @ y"]' 'a: {b: "x @ y"}' 'a: {"b":"x @ y"}' 'a: &k "x @ y"' 'a: "x @ y' 'a: x@y' '"a @ b": c' 'a: ${{ '"'"'b @ c'"'"' }}'; do
   check "comments: kept whole, $v" kept "$v"

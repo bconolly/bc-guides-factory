@@ -10,7 +10,7 @@ no_line() {
 }
 no_yaml_breaks() { no_line "$1" '\r|\xc2\x85|\xe2\x80[\xa8\xa9]' 'a line break other than LF; accepted: LF line endings' <"$1"; }
 outside_block_text() {
-  LC_ALL=C awk -v keep="${2:-}" 'function uncommented(s,   i, c, q, shut, start, after, t) {
+  LC_ALL=C awk -v keep="${2:-}" 'function uncommented(s, any,   i, c, q, shut, start, after, t) {
       start = 1
       for (i = 1; i <= length(s); i++) {
         c = substr(s, i, 1); after = substr(s, i + 1, 1)
@@ -21,16 +21,16 @@ outside_block_text() {
         }
         else if (c == " " || c == "\t") continue
         else if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t]/)) { t = substr(s, 1, i - 1); sub(/[ \t]+$/, "", t); return t }
-        else if (start && (c == "\"" || c == "\047")) { q = c; start = 0 }
+        else if ((start || any) && (c == "\"" || c == "\047")) { q = c; start = 0 }
         else if (start && (c == "&" || c == "!")) while (i < length(s) && substr(s, i + 1, 1) !~ /[ \t]/) i++
         else if (!(start && c == "-" && after ~ /^[ \t]?$/)) start = c ~ /[[{,]/ || (c == ":" && (after ~ /^[ \t]?$/ || i == shut + 1))
       }
       return s
     }
-    col { match($0, /^ */); if (RLENGTH >= col || /^[ \t]*$/) { print (keep == "" ? "" : $0); next } col = 0 }
+    col { match($0, /^ */); if (RLENGTH >= col || /^[ \t]*$/) { print (keep == "" ? "" : uncommented($0, 1)); next } col = 0 }
     /^[ \t]*#/ { print ""; next }
-    { print uncommented($0) }
-    /^ *(- +)?[A-Za-z0-9_.-]+: [|>][-+0-9]*$/ { match($0, /^ *(- +)?/); col = RLENGTH + 1 }' "$1" || refused "$1" 'the file cannot be read; accepted: a readable file'
+    { code = uncommented($0); print code }
+    code ~ /^ *(- +)?[A-Za-z0-9_.-]+: [|>][-+0-9]*$/ { match(code, /^ *(- +)?/); col = RLENGTH + 1 }' "$1" || refused "$1" 'the file cannot be read; accepted: a readable file'
 }
 awk_rules() {
   local at
@@ -44,7 +44,7 @@ awk_rules() {
   refused "$1" "${at#*:}" "${at%%:*}"
 }
 plain_yaml() {
-  local node='(?:^[ \t]*(?:-[ \t]+)*|:[ \t]+)(?:&\S*[ \t]+)*' quoted='(?:"[^"\\]*"|'\''[^'\'']*'\'')' outside text
+  local node='(?:^[ \t]*(?:-[ \t]+)*|:[ \t]+)(?:&[^ \t]*[ \t]+)*' quoted='(?:"[^"\\]*"|'\''[^'\'']*'\'')' outside text
   local item="(?:[ \t]*$quoted[ \t]*|[^][{}\"'!#,]*)"
   local closed="(?:$quoted|\\[(?:$item(?:,|(?=\\])))*\\]|\\{[^][{}\"'!#]*\\})[ \t]*\$"
   no_yaml_breaks "$1" &&
@@ -100,15 +100,17 @@ images_pinned() {
     }' <<<"$outside"
 }
 read_only() {
+  local text
   plain_yaml "$1" || return 1
+  awk_rules "$1" 'tolower($0) ~ /permissions/ && ++seen > 1 { no("a second mention of permissions", "one mention, the top-level block") }' <"$1" &&
+    text=$(outside_block_text "$1" keep) || return 1
   awk_rules "$1" '
-    !s && !/^[ \t]*#/ { t = $0; gsub(/"[^"\\]*"|\047[^\047]*\047/, "", t); sub(/(^|[ \t])#.*/, "", t); if (t ~ /["\047]/) no("a quote before the permissions block that does not pair on its line", "every quote closed on its line") }
-    tolower($0) ~ /permissions/ && ++seen > 1 { no("a second mention of permissions", "one mention, the top-level block") }
-    s == 2 && !/^[ \t]*(#|$)/ { if (/^[ \t]/) no("the permissions block holds more than contents: read", "nothing else in the block"); s = 3 }
-    s == 1 && !/^[ \t]*(#|$)/ { if ($0 != "  contents: read") no("the permissions block is not contents: read", "two spaces and contents: read"); s = 2 }
+    !s { t = $0; gsub(/"[^"\\]*"|\047[^\047]*\047/, "", t); if (t ~ /["\047]/) no("a quote before the permissions block that does not pair on its line", "every quote closed on its line") }
+    s == 2 && !/^[ \t]*$/ { if (/^[ \t]/) no("the permissions block holds more than contents: read", "nothing else in the block"); s = 3 }
+    s == 1 && !/^[ \t]*$/ { if ($0 != "  contents: read") no("the permissions block is not contents: read", "two spaces and contents: read"); s = 2 }
     /^permissions:$/ { s = 1 }
     /:[ \t]*["\047]?write/ { no("write access", "read access only") }
-    END { if (!bad && s < 2) { print ":no top-level permissions block; accepted: a top-level permissions: block holding contents: read"; bad = 1 } }' <"$1"
+    END { if (!bad && s < 2) { print ":no top-level permissions block; accepted: a top-level permissions: block holding contents: read"; bad = 1 } }' <<<"$text"
 }
 actions_pinned() {
   local part='(?!\.\.?[/@])[A-Za-z0-9_.-]+' end='$' line
