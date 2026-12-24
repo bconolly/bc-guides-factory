@@ -297,3 +297,17 @@ Added 24/12/2026. The rows for S41 to S46 stay in `docs/plan/architecture-sre.md
 | SRE: decisions file | Repudiation: a decision the owner did not give | A row without the owner's words is refused. Committing and review are process rules, so an uncommitted decision still counts. Residual: a script cannot prove who said it, as for `progress.md` | S40-T3 (AC-153) | mitigated (S40-T3); residual accepted by the owner, 24/12/2026 |
 
 Standards: OWASP A01, A03 and A08. Python standard library only, no new dependency.
+
+# One plan per feature in this repo (S50) security
+
+Added 24/12/2026. No sign-in, role, secret, permission or dependency added.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Pull request to an item's plan and marker | Elevation of privilege: approval changed with no owner review | Same code owner and protected-path rule as the root pair | S50-T1 (AC-175) | open (planned) |
+| Progress records to the harness guard | Tampering: a second record gives a commit another task | A task id in two records, or a linked record, fails the guard | S50-T2 (AC-176) | open (planned) |
+| Item harness rows to the guard | Repudiation: a harness change with no row, or a moved Baseline | Same row rules for every file; one pinned Baseline | S50-T3 (AC-177) | open (planned) |
+| Feature design to the security review | Repudiation: a feature passes with no security file of its own | `inquisitor` stops when the named file is missing | S50-T6 (AC-181) | open (planned) |
+| Root plan to the item plans | Tampering: a task or criterion is lost in the move | Task ids compared before and after; the old plan stays in the archive | S50-T8 (AC-180) | open (planned) |
+
+Limits: approval is still a prose rule, and a Bash command can write a marker, as today. Until P2, a finished item's marker still opens code edits on its branch, so branch names are not reused.

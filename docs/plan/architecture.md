@@ -570,3 +570,13 @@ Added 23/12/2026, approved the same day (card "Approve S23 (Recommended)"). AC-1
 # SRE capability (S40) architecture
 
 Full design for S40 to S46, with the owner's decisions of 24/12/2026: `docs/plan/architecture-sre.md`. Only S40 is planned: scripts read the harness records, work out findings and write a report outside the repo. S40 has no model, network, credentials, workflow or plugin.
+
+# One plan per feature in this repo (S50) architecture
+
+Added 24/12/2026. Blockers, the steps of the switch, risks and decisions: `docs/plan/multi-feature-switch-proposal.md`. The layout and gate rules stay in `template/docs/parallel-items.md`.
+
+- **No new gate.** P1's resolver and gate are used as they are.
+- **Records are read from three places.** The root `docs/plan/`, `docs/plan/items/<id>/`, and folders under `docs/plan/archive/` that hold a `progress.md`. The harness guard and the SRE report each keep their own reader: the guard is the trust root and sources nothing it audits.
+- **Harness rows per item.** `docs/harness-changes.md` keeps the Baseline and the old rows. New rows go in `docs/harness-changes/<id>.md`, with the same table.
+- **Task ids are unique across the repo.** New ones start with the item id. The guard refuses an id found in two records.
+- **The switch moves files and edits no history.** Old records go to the archive unchanged.

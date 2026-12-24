@@ -343,3 +343,15 @@ The ids below are examples, and the findings table is shortened.
 - AC-153: A reviewer miss stays open until an eval task names it, or `docs/sre/decisions.tsv` records the owner's decision not to add one.
 - AC-154: No table text and no owner quote from the records is copied into a report. It points to the line instead.
 - AC-155: `cap.sh validate` accepts the capability, nothing under `template/` changes, and the full suite and lint pass. One run on this repo is recorded in `docs/evals.md`.
+
+# One plan per feature in this repo (S50) acceptance criteria, added 24/12/2026
+
+No screens.
+
+- AC-175: `docs/plan/items/<id>/plan.md` and `APPROVED` have the same code owner and protected-path treatment as the root pair, here and in the template.
+- AC-176: The harness guard finds a commit's task in the root, item and archived progress records. Moving a record unchanged between those places never changes its answer. A task id found in two records, or a linked record, fails the guard.
+- AC-177: Each item records harness changes in `docs/harness-changes/<id>.md`. The guard reads those files with the existing table. The Baseline line stays in `docs/harness-changes.md` and is still pinned.
+- AC-178: The SRE report counts done rows from the root, item and archived records, and cites the file each came from.
+- AC-179: In a throwaway repo, two item branches that each plan, approve, record progress and add a harness row merge in either order with no conflict, and each branch's gate still picks its own item.
+- AC-180: After the switch, every task unfinished on `main` is in exactly one item plan with its criteria, no finished task is, and the old plan and progress record are in the archive unchanged, apart from S50-T8's own row.
+- AC-181: `inquisitor` stops when a feature's named `security.md` does not exist (a bug item may have none). Work added to a bug after its first review gets a full first-turn review. The item commands refuse a linked item folder or marker.

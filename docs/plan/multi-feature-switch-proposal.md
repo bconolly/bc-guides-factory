@@ -1,6 +1,6 @@
 # Proposal: switch this repo to one plan per feature
 
-Status: owner accepted D-1 to D-4 on 24/12/2026 ("Yes, happy with all four"). The build plan is not approved yet. No code until the tasks are in `plan.md` and `plan-approval` has the owner's yes.
+Status: the owner accepted D-1 to D-4 on 24/12/2026 ("Yes, happy with all four"). The tasks are in `plan.md`. No code until the owner approves that plan.
 
 Builds on `parallel-items-proposal.md` (P1, built) and `second-feature-proposal.md` (P2, planned). The layout, branch rule and gate rules are in `template/docs/parallel-items.md` and are not repeated here.
 
@@ -30,41 +30,14 @@ B4 also affects installed projects that already use items.
 
 The unattended runner is not a blocker. It refuses to start without a root `plan.md`, which is the safe result, but unattended runs will not work in this repo after the switch.
 
-## Acceptance criteria
+## Acceptance criteria and tasks
 
-Numbers start after AC-174, the highest on any open branch today. Check again when these go into `plan.md`.
-
-- AC-175: `docs/plan/items/<id>/plan.md` and `APPROVED` have the same code owner and protected-path treatment as the root pair, here and in the template.
-- AC-176: The harness guard finds a commit's task in the root, item and archived progress records. Moving a record unchanged between those places never changes its answer. A task id found in two records, or a linked record, fails the guard.
-- AC-177: Each item records harness changes in `docs/harness-changes/<id>.md`. The guard reads those files with the existing table. The Baseline line stays in `docs/harness-changes.md` and is still pinned.
-- AC-178: The SRE report counts done rows from the root, item and archived records, and cites the file each came from.
-- AC-179: In a throwaway repo, two item branches that each plan, approve, record progress and add a harness row merge in either order with no conflict, and each branch's gate still picks its own item.
-- AC-180: After the switch, every task unfinished on `main` is in exactly one item plan with its criteria, no finished task is, and the old plan and progress record are in the archive unchanged.
-- AC-181: `security-reviewer` stops when a feature's named `security.md` does not exist. Work added to a bug after its first review gets a full first-turn review. The item commands refuse a linked item folder or marker.
-
-## Tasks
-
-Slice S50 (S47 to S49 are used by #201). Each task is test first and at most 400 lines. Sizes are estimates.
-
-| Id | Task | AC | Files | Lines | Properties |
-|---|---|---|---|---|---|
-| S50-T1 | Protect item plans and markers | AC-175 | both `CODEOWNERS`, `check-patterns.sh`, `tests/check_patterns_test.sh`, `tests/pr_check_test.sh`, harness row | 80 | for generated valid ids, the item pair is protected; other files in the item folder are not |
-| S50-T2 | Guard reads every progress record | AC-176 | `tests/harness_guard_test.sh`, harness row | 200 | splitting one record across folders, in any order, gives the same task for every commit |
-| S50-T3 | One harness-changes file per item | AC-177 | `tests/harness_guard_test.sh`, `docs/harness-changes.md` (header note), `capabilities/benchmark/HILLCLIMB.md` | 180 | rows split across files are accepted exactly when the joined table is |
-| S50-T4 | SRE report reads items | AC-178 | `records.py`, `capabilities/sre/README.md`, `tests/sre_test.sh` | 200 | totals do not depend on how rows are split across folders |
-| S50-T5 | Two branches merge cleanly | AC-179 | `tests/parallel_items_test.sh`, `tests/run-all.sh`, harness row | 200 | n/a, one scripted scenario |
-| S50-T6 | Close the item review and link gaps | AC-181 | `template/.claude/agents/{security-reviewer,code-reviewer}.md`, `template/.claude/skills/{bugfix,plan-approval}/SKILL.md`, `tests/template_test.sh`, harness row | 250 | n/a, prose with static checks |
-| S50-T7 | Root skills match the template **[owner accepts]** | AC-179 | root `.claude/` | copy | n/a |
-| S50-T8 | Make the switch **[owner approves]** | AC-180 | `docs/plan/` only | moves | n/a, one-off; checked by a throwaway script whose output goes in the PR |
-
-Order: T1 to T7, then T8 alone. T7 brings forward the root upgrade in P2-T4; the real run in P2-T4 stays in P2.
-
-S50-T6 closes P1-T3a-code-8, sec-24 and sec-25, and P1-fix1-code-6 to code-8, sec-4, sec-6, sec-9 and sec-13 to sec-15. It replaces the repair task planned for P2. Split it if it passes 400 lines.
+AC-175 to AC-181 and S50-T1 to S50-T8 are in `docs/plan/plan.md`, the one place they are kept.
 
 ## The switch (S50-T8)
 
 1. Freeze: no other branch changes the plan until this merges.
-2. Finish S50 and record it done, so the slice making the switch is not itself moved.
+2. S50-T1 to T7 are done. S50-T8 closes its own row in the archived record after review; that row is the only change to it.
 3. Move the root `plan.md` and `progress.md` to `docs/plan/archive/root-<yyyymmdd>/`.
 4. Create the item folders. Each gets its unfinished tasks and their criteria, with ids unchanged.
 5. Leave the root `deferred.md` in place. New findings go in the item's own file. Only `FEAT-deferred` edits the root one, because its tasks close those rows.
@@ -108,3 +81,7 @@ Cost: not estimated. New dependencies: none.
 - **D-2, item grouping.** the table above.
 - **D-3, scope of the switch.** a one-off for this repo. The alternative is teaching `intent-interview` to split an unfinished plan for every installed project, which is a larger feature.
 - **D-4, order.** S50 before P2, since P2 is then the first item built the new way.
+
+Later on 24/12/2026:
+- S50 does not wait for #202, which can also come in after the switch as its own item. #198 and #203 are merged.
+- Easy install (#201) and S34 no longer wait for #169 ("Yes"). Their written reasons were edits to the same files, not anything #169 builds.
