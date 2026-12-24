@@ -115,16 +115,44 @@ gates_unmet() {
 
 paths_unrecorded() {
   local root=$1 base=$2 changes=$3 p kinds gate_files; shift 3
-  gate_files=$(awk -F'\t' '!/^#/ && NF { print "tests/" $1 }' "$@" | sort -u)
-  { git -C "$root" diff --name-only --no-renames "$base" -- "${HARNESS_PATHS[@]}" $gate_files
-    git -C "$root" ls-files --others --exclude-standard -- "${HARNESS_PATHS[@]}"; } | sort -u \
-    | while IFS= read -r p; do
-        kinds=''; ! printf '%s\n' "$gate_files" | grep -qxF -- "$p" || kinds='changed|added'
+  mapfile -t gate_files < <(awk -F'\t' '!/^#/ && NF { print "tests/" $1 }' "$@" | sort -u)
+  { git -C "$root" diff --name-only -z --no-renames "$base" -- "${HARNESS_PATHS[@]}" "${gate_files[@]}"
+    git -C "$root" ls-files -z --others --exclude-standard -- "${HARNESS_PATHS[@]}"; } | sort -zu \
+    | while IFS= read -r -d '' p; do
+        kinds=''; ! printf '%s\n' "${gate_files[@]}" | grep -qxF -- "$p" || kinds='changed|added'
         row_has "$changes" "$p" "$kinds" || printf '%s\n' "$p"
       done
 }
 
-progress_bases() { sed -n 's/^| *\([^ |]*\) *|.*base: \([0-9a-f]\{40\}\)\(, head: \([0-9a-f]\{7,40\}\)\)\{0,1\}.*/\1\t\2\t\4/p' "$1" 2>/dev/null; }
+ID_CELL='^| *\([^ |]*\) *|'
+progress_bases() { sed -n "s/$ID_CELL.*base: \([0-9a-f]\{40\}\)\(, head: \([0-9a-f]\{7,40\}\)\)\{0,1\}.*/\1\t\2\t\4/p" "$1" 2>/dev/null; }
+
+record_files() {
+  ( cd "$1" && {
+    find docs/plan/progress.md -maxdepth 0 -type f -print0
+    find docs/plan/items -mindepth 2 -maxdepth 2 -name progress.md -type f -print0
+    find docs/plan/archive -name progress.md -type f -print0; } ) 2>/dev/null
+}
+
+linked_records() {
+  ( cd "$1" && {
+    find docs docs/plan docs/plan/progress.md -maxdepth 0 -type l
+    find docs/plan/items docs/plan/archive -type l; } ) 2>/dev/null
+}
+
+doubled_ids() {
+  local f
+  while IFS= read -r -d '' f; do
+    sed -n "s/$ID_CELL.*/\1/p" "$1/$f" | grep -vxE 'Task|:?-+:?|' | sort -u
+  done < <(record_files "$1") | sort | uniq -d
+}
+
+record_bases() {
+  local f i=0
+  while IFS= read -r -d '' f; do
+    i=$((i+1)); progress_bases "$1/$f" | sed "s/^/$i\t/"
+  done < <(record_files "$1")
+}
 
 head_rank() {
   [ -n "$3" ] || return 1
@@ -133,17 +161,20 @@ head_rank() {
 }
 
 task_of() {
-  local id b h n row rank best="" bestrank=0 newest=-1 tied=()
-  while IFS=$'\t' read -r id b h; do
+  local r id b h n row rank best="" bestrank=0 newest=-1 tied=() seen=' ' LC_ALL=C
+  while IFS=$'\t' read -r r id b h; do
     { [ "$2" = HEAD ] || [ "$b" != "$(git -C "$1" rev-parse "$2")" ]; } && git -C "$1" merge-base --is-ancestor "$b" "$2" 2>/dev/null || continue
     n=$(git -C "$1" rev-list --count "$b")
     [ "$n" -le "$newest" ] || { newest=$n; tied=(); }
-    [ "$n" -lt "$newest" ] || tied+=("$id"$'\t'"$h")
-  done < <(progress_bases "$1/docs/plan/progress.md")
+    [ "$n" -lt "$newest" ] || tied+=("$r"$'\t'"$id"$'\t'"$h")
+  done <<<"${ROWS_READ-$(record_bases "$1")}"
   for row in "${tied[@]}"; do
-    IFS=$'\t' read -r id h <<<"$row"
+    IFS=$'\t' read -r r id h <<<"$row"
     head_rank "$1" "$2" "$h"; rank=$?
-    [ "$rank" -le "$bestrank" ] || { best=$id; bestrank=$rank; }
+    if [ "$rank" -gt "$bestrank" ]; then best=$id; bestrank=$rank; seen=" $r "
+    elif [ "$rank" -gt 0 ] && [ "$rank" -eq "$bestrank" ] && [[ $seen != *" $r "* ]]; then
+      seen+="$r "; [[ ! $id < $best ]] || best=$id
+    fi
   done
   printf '%s\n' "$best"
 }
@@ -213,7 +244,8 @@ commit_names() {
 }
 
 tasks_unrecorded() {
-  local root=$1 base=$2 cutoff=$3 changes=$4 c f list full later after since clean; shift 4
+  local root=$1 base=$2 cutoff=$3 changes=$4 c f list full later after since clean ROWS_READ; shift 4
+  ROWS_READ=$(record_bases "$root")
   { git -C "$root" merge-base --is-ancestor "$cutoff" HEAD || printf 'unreadable\tcutoff %s\n' "$cutoff"
     list=$(git -C "$root" log --format=%H "$base..HEAD" -- tests "${PER_TASK[@]}") || printf 'unreadable\t%s\n' "$base..HEAD"
     full=$(git -C "$root" log --full-history --format=%H "$cutoff..HEAD" -- tests "${PER_TASK[@]}") || printf 'unreadable\t%s\n' "$cutoff..HEAD"
@@ -239,6 +271,7 @@ lib_check_ok() {
     check x true >/dev/null 2>&1; [ "$pass" -eq 1 ] && [ "$fail" -eq 1 ] && echo LIB_OK ) && [ "$out" = LIB_OK ]
 }
 
+unset ROWS_READ
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 BASE=$(first_baseline "$ROOT" docs/harness-changes.md)
 check "the Baseline line is the one first committed" baseline_pinned "$ROOT" docs/harness-changes.md
@@ -839,5 +872,100 @@ prop_owner() {
 }
 echo "owner property seed: GUARD_SEED=$SEED"
 check "property: over 60 seeded sets of rows on one base the first best-ranked row wins, and an uncommitted edit never goes to a head in history" prop_owner
+
+R="$TMP/rec"; newrepo "$R"; git -C "$R" commit -qm base --allow-empty; R0=$(git -C "$R" rev-parse HEAD)
+git -C "$R" commit -qm one --allow-empty; R1=$(git -C "$R" rev-parse HEAD); git -C "$R" commit -qm two --allow-empty; R2=$(git -C "$R" rev-parse HEAD)
+ITEM=docs/plan/items/FEAT-close/progress.md OTHER=docs/plan/items/.b/progress.md OLD=docs/plan/archive/root-20261224/progress.md
+record() { local f="$R/$1"; shift; mkdir -p "${f%/*}"; printf '| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n' > "$f"; [ $# -eq 0 ] || printf '| %s | building | 0 | base: %s |\n' "$@" >> "$f"; }
+clear_records() { rm -rf "$R/docs"; }
+record "$ITEM" FEAT-close-T5 "$R0"
+check "task_of finds a task in an item's record" test "$(task_of "$R" "$R1")" = FEAT-close-T5
+clear_records; record "$OLD" BUG-9-fix1 "$R0"
+check "task_of finds a task in an archived record" test "$(task_of "$R" "$R1")" = BUG-9-fix1
+clear_records; record docs/plan/archive/items/FEAT-x/progress.md FEAT-x-T1 "$R0"
+check "task_of finds a task in an archived item's record" test "$(task_of "$R" "$R1")" = FEAT-x-T1
+record "$OTHER" LATER-T1 "$R1"
+check "task_of takes the newest base across records" test "$(task_of "$R" "$R2")" = LATER-T1
+clear_records; record docs/plan/progress.md TZ "$R0"; record "$ITEM" TB "$R0"
+check "task_of breaks a tie between records by the lowest task id" test "$(task_of "$R" "$R1")" = TB
+record docs/plan/progress.md TB "$R0"; record "$ITEM" TZ "$R0"
+check "task_of breaks that tie the same way once the two records swap places" test "$(task_of "$R" "$R1")" = TB
+record docs/plan/progress.md TZ "$R0" TA "$R0"; record "$ITEM" TM "$R0"
+check "task_of counts only the first tied row of each record against the other records" test "$(task_of "$R" "$R1")" = TM
+record docs/plan/progress.md TM "$R0"; record "$ITEM" TZ "$R0" TA "$R0"
+check "task_of does so whichever record holds which rows" test "$(task_of "$R" "$R1")" = TM
+
+clear_records; record docs/plan/progress.md TA "$R0" TA "$R0" TY "$R0"; record "$ITEM" TB "$R0"; record "$OLD"
+printf '| slice S1 | accepted | 24/12/2026 |\n' | tee -a "$R/docs/plan/progress.md" >> "$R/$ITEM"
+check "doubled_ids accepts records that share only headings and slice rows, and an id repeated inside one record" test -z "$(doubled_ids "$R")"
+for twice in "$ITEM" "$OLD"; do
+  record "$twice" TA "$R0"
+  check "doubled_ids names a task id that is also in $twice" test "$(doubled_ids "$R")" = TA
+  record "$twice"
+done
+printf '| TA | planned |\n' >> "$R/$ITEM"
+check "doubled_ids names a task id whose second row has no base" test "$(doubled_ids "$R")" = TA
+
+check "linked_records accepts plain records" test -z "$(linked_records "$R")"
+for link in docs docs/plan docs/plan/progress.md docs/plan/items docs/plan/items/FEAT-close "$ITEM" docs/plan/archive docs/plan/archive/root-20261224 "$OLD"; do
+  clear_records; record docs/plan/progress.md TA "$R0"; record "$ITEM" TB "$R0"; record "$OLD" TC "$R0"
+  rm -rf "$TMP/away"; mv "$R/$link" "$TMP/away"; ln -s "$TMP/away" "$R/$link"
+  check "linked_records names a link at $link" test "$(linked_records "$R")" = "$link"
+done
+check "every progress record here is a plain file in plain folders, with no link" test -z "$(linked_records "$ROOT")"
+check "no task id is in two progress records here" test -z "$(doubled_ids "$ROOT")"
+
+clear_records; mkdir -p "$R/tests"; printf 'check "x" true\n' > "$R/tests/a_test.sh"; git -C "$R" add -A; git -C "$R" commit -qm gate; R3=$(git -C "$R" rev-parse HEAD)
+printf '# one\n' >> "$R/tests/a_test.sh"; git -C "$R" commit -qam "an item task edits it"
+record docs/plan/progress.md TA "$R0"; record "$ITEM" FEAT-close-T5 "$R3"
+printf '| 1/1 | S | FEAT-close-T5 | tests/a_test.sh | changed | reason | AC-176 |\n' > "$TMP/rc.md"
+check "tasks_unrecorded takes the owning task from an item's record" test -z "$(tasks_unrecorded "$R" "$R3" "$R3" "$TMP/rc.md" "$TMP/gx.txt")"
+
+N="$TMP/pn"; newrepo "$N"; mkdir -p "$N/template/.claude"; printf 'a b_test.sh\tx\n' > "$TMP/gsp.txt"; printf 'x\n' > "$N/tests/a b_test.sh"; git -C "$N" add -A; git -C "$N" commit -qm base
+printf 'y\n' >> "$N/tests/a b_test.sh"; : > "$N/template/.claude/é \"q\".md"
+check "paths_unrecorded names files with spaces, quotes and non-ASCII letters as they are" test "$(paths_unrecorded "$N" HEAD "$TMP/nr.md" "$TMP/gsp.txt")" = "$(printf '%s\n' 'template/.claude/é "q".md' 'tests/a b_test.sh')"
+printf '| 1/1 | S | T | %s | added | reason | AC-1 |\n| 1/1 | S | T | %s | changed | reason | AC-1 |\n' 'template/.claude/é "q".md' 'tests/a b_test.sh' > "$TMP/nm.md"
+check "paths_unrecorded accepts them once each has its row" test -z "$(paths_unrecorded "$N" HEAD "$TMP/nm.md" "$TMP/gsp.txt")"
+
+shuffled() { local a=("$@") i j t; for ((i = ${#a[@]} - 1; i > 0; i--)); do j=$((RANDOM % (i + 1))); t=${a[i]}; a[i]=${a[j]}; a[j]=$t; done; SHUFFLED=("${a[@]}"); }
+write_record() { local f="$1/$2"; shift 2; mkdir -p "${f%/*}"; printf '%s\n' "$@" > "$f"; }
+owners() { local q out=''; for q in "${QUERIES[@]}"; do out+="$(task_of "$P" "$q"),"; done; printf '%s' "$out"; }
+prop_split() {
+  local P="$TMP/ps-split" i j n k b0 b1 c1 c2 side away rows ids bases heads part spots one two each sorted fwd rev got QUERIES tied=0 clear=0
+  newrepo "$P"; git -C "$P" commit -qm b0 --allow-empty; b0=$(git -C "$P" rev-parse HEAD)
+  git -C "$P" commit -qm b1 --allow-empty; b1=$(git -C "$P" rev-parse HEAD)
+  git -C "$P" commit -qm c1 --allow-empty; c1=$(git -C "$P" rev-parse HEAD)
+  git -C "$P" commit -qm c2 --allow-empty; c2=$(git -C "$P" rev-parse HEAD)
+  side=$(git -C "$P" commit-tree "$c2^{tree}" -p "$c2" -m side); away=$(git -C "$P" commit-tree "$b1^{tree}" -p "$b1" -m away)
+  bases=("$b0" "$b1" "$b1"); heads=('' "$c1" "$c2" "$side" "$away" "$(printf %s "$c2" | cut -c1-7)")
+  spots=(docs/plan/progress.md docs/plan/items/FEAT-a/progress.md docs/plan/items/BUG-2/progress.md docs/plan/archive/root-20261224/progress.md docs/plan/archive/items/FEAT-z/progress.md)
+  QUERIES=("$c1" "$c2" HEAD)
+  RANDOM=$SEED
+  for i in $(seq 1 30); do
+    n=$((RANDOM % 4 + 2)); shuffled T9 T10 FEAT-close-T5 BUG-9-fix1 S1.2 a-T1; ids=("${SHUFFLED[@]:0:n}"); rows=()
+    for ((j = 0; j < n; j++)); do
+      k=${heads[RANDOM % ${#heads[@]}]}; rows+=("| ${ids[j]} | building | 0 | base: ${bases[RANDOM % 3]}${k:+, head: $k} |")
+    done
+    rm -rf "$P/docs"; write_record "$P" docs/plan/progress.md "${rows[@]}"; fwd=$(owners)
+    write_record "$P" docs/plan/progress.md "$(printf '%s\n' "${rows[@]}" | tac)"; rev=$(owners)
+    write_record "$P" docs/plan/progress.md "$(printf '%s\n' "${rows[@]}" | LC_ALL=C sort -t'|' -k2,2)"; sorted=$(owners)
+    k=$((RANDOM % 4 + 2)); part=(); for ((j = 0; j < n; j++)); do part[RANDOM % k]+="${rows[j]}"$'\n'; done
+    for got in one two; do
+      rm -rf "$P/docs"; shuffled "${spots[@]}"; j=0
+      for k in "${part[@]}"; do write_record "$P" "${SHUFFLED[j]}" "${k%$'\n'}"; j=$((j+1)); done
+      printf -v "$got" %s "$(owners)"
+    done
+    rm -rf "$P/docs"; for ((j = 0; j < n; j++)); do write_record "$P" "docs/plan/items/i$j/progress.md" "${rows[j]}"; done; each=$(owners)
+    [ "$one" = "$two" ] || { echo "case $i: moving the parts changed $one to $two (GUARD_SEED=$SEED)"; return 1; }
+    [ "$each" = "$sorted" ] || { echo "case $i: a row a folder gave $each, one record in id order $sorted (GUARD_SEED=$SEED)"; return 1; }
+    if [ "$fwd" = "$rev" ]; then
+      clear=$((clear+1))
+      [ "$one" = "$fwd" ] && [ "$each" = "$fwd" ] || { echo "case $i: no tie, yet splitting changed $fwd to $one, $each (GUARD_SEED=$SEED)"; return 1; }
+    else tied=$((tied+1)); fi
+  done
+  [ "$clear" -ge 5 ] && [ "$tied" -ge 5 ] || { echo "too few of one kind: $clear untied, $tied tied (GUARD_SEED=$SEED)"; return 1; }
+}
+echo "record split property seed: GUARD_SEED=$SEED"
+check "property: over 30 seeded records, splitting one across folders keeps every commit's task unless two rows tie, and then the lowest id wins wherever the parts lie" prop_split
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
