@@ -33,6 +33,7 @@ PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
 _TOKEN = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
 DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
 _CELL = re.compile(r":?-{3,}:?")
+_NAMED = re.compile(r"[ \t]*([A-Z]{1,6}-?[0-9]{1,4}|[A-Z]{2,6})[ \t][^\n]*")
 _VERDICT = re.compile(r"[*_` ]*(helped|hurt|no observed effect|confounded)\b", re.IGNORECASE)
 _MISSES = ["date", "task", "what slipped", "caught by", "gate that should have caught it", "times seen"]
 _TASKS = ["id", "input", "criteria", "check", "source", "status"]
@@ -300,8 +301,27 @@ _UNCLOSED = re.compile(r"OBSERVATION [A-Za-z0-9._-]+ \| Closing turn is recorded
 _OTHER = re.compile(r"OBSERVATION [A-Za-z0-9._-]+ \| (False alarm rate is known|Closing turn field is checked) \| .*")
 
 
-def _parsed(output):
-    """(slice, counts) of a one-row run, or None for a row that is not a done task."""
+def _id_only(line):
+    """A table row of plan.md with each cell that goes on to name its slice cut to the id. observations.sh still
+    picks the section and the column, so the task cell and header rows stay. It splits on every pipe, so what
+    follows an escaped one is not the cell it looks like and stays too. A longer id, such as a task's, is not
+    cut out: in a table with no Slice column it would replace the task's slice.
+    """
+    cells = line.split("|")
+    if len(cells) < 3 or cells[0].strip(" \t") or re.search("task[ ]*id", cells[1].lower()):
+        return line
+    for i in range(2, len(cells)):
+        if cells[i - 1].endswith("\\"):
+            break
+        if match := _NAMED.fullmatch(cells[i]):
+            cells[i] = " %s " % match[1]
+    return "|".join(cells)
+
+
+def _parsed(output, task):
+    """(slice, counts) of a one-row run, or None for a row that is not a done task. An id of letters alone
+    could be any capital word, so it counts only when the task is named after it.
+    """
     lines = output.split("\n")
     if output == "NO DONE ROWS TO OBSERVE\n":
         return None
@@ -317,7 +337,9 @@ def _parsed(output):
             raise Bad("unexpected output from observations.sh")
     if not routed:
         raise Bad("unexpected output from observations.sh")
-    name = routed[1] if report.is_id(routed[1]) else "unknown"
+    name = routed[1]
+    if not (report.is_id(name) or report.is_slice(name) and task.startswith(name + "-")):
+        name = "unknown"
     return name, [1, *(int(routed[i]) for i in range(2, 7)), unclosed]
 
 
@@ -327,7 +349,8 @@ def _observe(folder, line, deadline):
     with open(folder / "out", "wb") as out:
         _run(["bash", str(OBSERVATIONS), str(folder / "progress.md")], deadline - time.monotonic(),
              stdout=out, cwd=folder, env=_child_env(os.defpath))
-    return _parsed(read_capped(folder / "out").decode("utf-8"))
+    task = re.sub(r"[^A-Za-z0-9._-]", "", line.split("|")[1])
+    return _parsed(read_capped(folder / "out").decode("utf-8"), task)
 
 
 def _outcomes(text, plan):
@@ -339,7 +362,7 @@ def _outcomes(text, plan):
     slices, deadline = {}, time.monotonic() + TIMEOUT
     with tempfile.TemporaryDirectory() as made:
         folder = Path(made)
-        (folder / "plan.md").write_text(plan, encoding="utf-8")
+        (folder / "plan.md").write_text("\n".join(map(_id_only, plan.split("\n"))), encoding="utf-8")
         for n, line in rows:
             if time.monotonic() >= deadline:
                 raise subprocess.TimeoutExpired("observations.sh", TIMEOUT)

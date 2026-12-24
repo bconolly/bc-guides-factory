@@ -47,6 +47,11 @@ def is_id(word):
     return len(word) <= MAX_ID and _SHORT_ID.fullmatch(word) is not None
 
 
+def is_slice(word):
+    """A slice may also be named in capitals alone, too short to carry any text."""
+    return is_id(word) or re.fullmatch("[A-Z]{2,6}", word) is not None
+
+
 def finding_id(rule, subject):
     return "SRE-%s-%s" % (rule, hashlib.sha256(("%s\0%s" % (rule, subject)).encode()).hexdigest()[:ID_HEX])
 
@@ -116,7 +121,7 @@ def _list_of(check, most=None):
 
 def _slice(value):
     _text(value)
-    _require(value == "unknown" or is_id(value))
+    _require(value == "unknown" or is_slice(value))
 
 
 def _count(value):

@@ -609,7 +609,7 @@ for how in unread "not measured"; do
 done
 
 cat > "$W/recs.py" <<'PY'
-import json, shutil, sys, tempfile
+import json, re, shutil, sys, tempfile
 from pathlib import Path
 
 import records, report
@@ -777,8 +777,78 @@ def every_line_is_kept_within_the_row_limit():
         raise AssertionError("more rows than a report can cite")
 
 
+def sliced(folder, plan, tasks):
+    """The slice each task is counted under, with every task a done row of progress.md."""
+    rows = [[task, "done", "1", "code: PASS, closed: none"] for task in tasks]
+    write(folder, {records.PLAN: plan, records.PROGRESS: table(["Task", "Status", "Turn", "Verdicts"], rows)})
+    found = records.review_outcomes(folder)
+    assert MARK not in json.dumps(found), found
+    return {tasks[e["line"] - 3]: one["slice"] for one in loads([], found)["outcomes"] for e in one["evidence"]}
+
+
+def slice_cells_with_names():
+    rows = [("S40-T1", "S40 Harness report", "S40"), ("S33-T1", "S33", "S33"), ("REN-1", "REN Rename two agents", "REN"),
+            ("REN-2", "REN", "REN"), ("T1", "", "unknown"), ("T2", "c4n slice", "unknown"), ("T3", "S40: c4n", "unknown"),
+            ("T4", "NOT started", "unknown"), ("T5", "TBD", "unknown"), ("T6", "S9 c4n", "S9"), ("D-1", "S1 c4n", "S2"),
+            ("D-2", "S1 c4n", "S1")]
+    plan = "## Slices and tasks\n\n" + table(["Task id", "Name", "Slice"], [[t, "c4n", cell] for t, cell, _ in rows])
+    plan += table(["Task id", "Name", "Slice"], [["E-1", "c4n a \\| S9 c4n", "S1 c4n"]])
+    plan += table(["Task id", "Slice"], [["D-1", "S2 c4n"], ["P1-T1", "P1 Close a feature"]])
+    plan += table(["Task id", "Closes", "Check"], [["D-2", "S14-T5 and others", "c4n"], ["Z-1", "Z9 old shape", "c4n"]])
+    expected = {t: name for t, _, name in rows}
+    expected.update({"E-1": "unknown", "P1-T1": "P1", "Z-1": "Z9", "NOPE-1": "unknown", "S7-fix1": "S7", "REN-fix1": "REN"})
+    with tempfile.TemporaryDirectory() as made:
+        for text in (plan, plan.replace("\n", "\r\n")):
+            seen = sliced(Path(made), text, list(expected))
+            assert seen == expected, {t: (expected[t], seen.get(t)) for t in expected if seen.get(t) != expected[t]}
+
+
+def slice_cells_read_as_their_id():
+    with tempfile.TemporaryDirectory() as made:
+        for case in range(40):
+            r = rng(case)
+            head = r.choice([["Task id", "Name", "Slice"], ["Task id", "Slice", "Files"], ["Task id", "AC ids", "Size", "Slice"],
+                             ["**Task id**", "`Slice`"], ["Task id", "Size"]])
+            at = next((i for i, name in enumerate(head) if "Slice" in name), 1)
+            rows, expected = [], {}
+            for i in range(6):
+                slice_id = r.choice(["S%d" % r.randint(1, 99), "P%d" % i, "BUG-%d" % i, "REN"])
+                task = "%s-%d" % (slice_id, 100 + i)
+                name = " ".join(r.choice([MARK, "Harness", "`x`", "S1", "[%s](u)" % MARK, "é"]) for _ in range(r.randint(1, 4)))
+                cell, want = r.choice([(slice_id, slice_id), (slice_id + r.choice([" ", "\t", "   "]) + name, slice_id),
+                                       (name.replace("S1", MARK) + " " + slice_id, "unknown"), ("", "unknown"),
+                                       (slice_id + r.choice(":,;)") + " " + name, "unknown")])
+                row = ["c4n text"] * len(head)
+                row[0], row[at] = task, cell
+                rows.append(row)
+                expected[task] = want
+            plan = "## Slices and tasks\n" + table(head, rows)
+            if r.random() < 0.3:
+                plan = plan.replace("\n", "\r\n")
+            assert sliced(Path(made), plan, list(expected)) == expected, (case, plan)
+
+
+def this_repo_names_its_slices(root):
+    """Reads the real plan by its own simple rule, and passes over what an archived plan no longer holds."""
+    named, column = {}, None
+    plan = (root / records.PLAN).read_text(encoding="utf-8") if (root / records.PLAN).is_file() else ""
+    for line in plan.split("\n"):
+        cells = [c.strip() for c in line.split("|")]
+        if line.startswith("## ") or len(cells) < 3:
+            column = None if line.startswith("## ") else column
+        elif cells[1] == "Task id":
+            column = cells.index("Slice") if "Slice" in cells else None
+        elif column and "\\|" not in line and re.fullmatch(r"(S[0-9]+|P[0-9]+|REN)( .*)?", cells[column]):
+            named[cells[1]] = cells[column].split()[0]
+    progress = (root / records.PROGRESS).read_text(encoding="utf-8").split("\n")
+    wrong = [(progress[e["line"] - 1].split("|")[1].strip(), one["slice"])
+             for one in records.review_outcomes(root) for e in one["evidence"]
+             if one["slice"] == "unknown" and progress[e["line"] - 1].split("|")[1].strip() in named]
+    assert not wrong, wrong
+
+
 def fixture(folder):
-    miss = ["| 15/12/2026 | T9, T10 | c4n slipped `a|b` | judge | c4n gate | 1 |",
+    miss =["| 15/12/2026 | T9, T10 | c4n slipped `a|b` | judge | c4n gate | 1 |",
             "| 16/12/2026 | T1 | c4n | ci | c4n   Shared Gate | 1 |",
             "| 17/12/2026 | T1.9 | c4n | ci | C4N shared gate | 4 |"]
     write(Path(folder), {
@@ -812,6 +882,9 @@ check "property: no table text or msg quote reaches a report" recprop "no_text_r
 check "hostile lines up to the size cap are read in time" timeout 60 env PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; hostile_lines()"
 check "rows with many long ids give findings a report can hold" recprop "long_subjects_stay_loadable()"
 check "every cited line is kept, up to the row limit over all tables" recprop "every_line_is_kept_within_the_row_limit()"
+check "a slice cell that goes on to name the slice reads as its id" recprop "slice_cells_with_names()"
+check "property: a slice cell reads as its leading id, and as unknown without one" recprop "slice_cells_read_as_their_id()"
+check "no done task of this repo reads unknown while its plan row names a slice" recprop "this_repo_names_its_slices(Path(sys.argv[1]))" "$ROOT"
 
 R="$W/rec"; mkdir -p "$R/.claude/skills/build-slice"; git -C "$R" init -q
 printf 'touch "%s"\n' "$W/ran-project-script" > "$R/.claude/skills/build-slice/observations.sh"

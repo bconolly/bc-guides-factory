@@ -57,7 +57,7 @@ Other words in a report:
 
 - **not measured**: the source has no record. It is never shown as zero.
 - **INCOMPLETE**: a source is there but could not be read. This includes the decisions file.
-- **Slice unknown**: the slice of a review outcome cannot be worked out from `docs/plan/plan.md`.
+- **Slice unknown**: the slice of a review outcome cannot be worked out from `docs/plan/plan.md`. The task has no row there, or its Slice cell does not start with a slice id such as `S1`, `BUG-8` or `REN`. An id of capital letters alone counts only when the task id starts with it, as `REN-1` does.
 
 ## Record a decision
 
@@ -101,6 +101,6 @@ Each reopened finding has another id, so it needs its own decision. A record put
 - A script cannot prove who recorded a decision.
 - A decision that is not committed still counts.
 - In a project folder owned by another user, the head reads "unknown" and checks that use git can fail.
-- Review outcomes for slices that are no longer in `plan.md` read "unknown".
+- Review outcomes for tasks with no row in the current `plan.md`, such as those of an archived plan, read "unknown".
 - Monitoring coverage and rag are not measured in this version.
 - The command changes no evals, plans or code.
