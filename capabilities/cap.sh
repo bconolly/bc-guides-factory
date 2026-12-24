@@ -149,6 +149,12 @@ write_record() {
     tmp="$(mktemp "$project/.armature/.record.XXXXXX")" &&
     printf '%s\n' "$json" | jq -S . > "$tmp" && mv -f "$tmp" "$f"
 }
+check_open() {
+  local need
+  if need="$(armature_unwritable "$project" "$@")" || need="$(armature_unreadable "$project" "read, write and search" "$(record_file project)" "$(record_file local)")"; then
+    refuse "nothing changed: give yourself $need, then run this again"
+  fi
+}
 marker_of() { printf '%s/.armature/%s.incomplete' "$project" "$1"; }
 check_marker_path() { armature_plain "$project" "$1" || refuse "$1 is not a plain file"; }
 clear_marker() { rm -f "$1"; rmdir "$project/.armature" 2>/dev/null || true; }
@@ -202,8 +208,10 @@ do_install() {
   local m sc v miss f; load_cap
   [ "$sc" != none ] || refuse "$name is run per use and installs nothing. See capabilities/$name/$(jq -r .docs "$m")"
   miss="$(missing_requires "$name")"; [ -z "$miss" ] || refuse "$name needs: $miss"
+  local mark json rc=0; mark="$(marker_of "$name")"
+  check_open "$mark"
   f="$(record_file "$sc")"; check_record_path "$f"
-  local mark json rc=0; mark="$(marker_of "$name")"; check_marker_path "$mark"
+  check_marker_path "$mark"
   mkdir -p "$project/.armature"; : > "$mark"
   [ "$sc" != local ] || ignore_local "$mark"
   run_command "$name" install "${extra[@]+"${extra[@]}"}" || rc=$?
@@ -218,6 +226,7 @@ do_install() {
 do_uninstall() {
   local m sc v f; load_cap
   [ "$sc" != none ] || refuse "$name installs nothing, so there is nothing to uninstall"
+  check_open
   f="$(record_file "$sc")"; check_record_path "$f"
   local mark; mark="$(marker_of "$name")"; check_marker_path "$mark"
   run_command "$name" uninstall "${extra[@]+"${extra[@]}"}" || { echo "cap: $name uninstall failed (exit $?); record kept" >&2; exit 1; }
@@ -250,8 +259,9 @@ do_status() {
 
 do_doctor() {
   resolve_project
-  local fails=0 warns=0 sc f n
+  local fails=0 warns=0 sc f n need
   ok() { echo "ok   $*"; }; warn() { echo "WARN $*"; warns=$((warns+1)); }; fail() { echo "FAIL $*"; fails=$((fails+1)); }
+  if need="$(armature_unreadable "$project")"; then warn "$(clean "an unfinished install cannot be ruled out: give yourself $need")"; fi
   for sc in project local; do
     f="$(record_file "$sc")"; [ -e "$f" ] || [ -L "$f" ] || continue
     if ! record_ok "$f"; then fail "${f#"$project"/} is not a valid record"; continue; fi

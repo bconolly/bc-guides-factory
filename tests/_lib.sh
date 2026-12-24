@@ -11,3 +11,6 @@ permissions_bind() {
     ${UNPRIV[@]+"${UNPRIV[@]}"} test -x "$1" -a ! -r "$1/locked"
 }
 hand_over() { [ "${#UNPRIV[@]}" = 0 ] || chown -R 65534:65534 "$1"; }
+take_back() { [ "${#UNPRIV[@]}" = 0 ] || chown -R "$(id -u):$(id -g)" "$1"; }
+drop_scratch() { chmod -R u+rwX "$1" 2>/dev/null; rm -rf "$1"; }
+tree_of() { (cd "$1" && find . -type f -exec sha256sum {} + | LC_ALL=C sort && find . | LC_ALL=C sort); }

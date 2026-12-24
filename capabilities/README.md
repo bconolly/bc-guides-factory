@@ -49,6 +49,8 @@ Each record holds the capability's name, version and install date. `install` wri
 
 While an install runs, `cap.sh` leaves an empty `.armature/<name>.incomplete`. A completed install removes it, and so does `uninstall`. It stays when the installer fails, refuses or is stopped, or when the record cannot be written, whatever version is recorded and even with no record, and `doctor` warns about it. A `local` capability's marker is kept out of git like its record. Only `cap.sh install` leaves the marker: a capability's own script run directly is not tracked by `doctor`.
 
+`cap.sh install`, `uninstall` and `setup` stop before anything runs, and name the permission to give, when `.armature` cannot be opened (read, write and search), or when it does not exist and the project folder cannot be written. `doctor` warns that an unfinished install cannot be ruled out when it cannot read or search `.armature`.
+
 `active-security` also writes `.armature/active-security.sha256`, the hashes that tell an edited file from an old one.
 
 ## After a factory upgrade

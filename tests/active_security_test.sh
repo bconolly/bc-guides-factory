@@ -3,7 +3,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
-W=$(mktemp -d) && W=$(cd "$W" && pwd -P) || exit 1; trap 'rm -rf "$W"' EXIT
+W=$(mktemp -d) && W=$(cd "$W" && pwd -P) || exit 1; trap 'drop_scratch "$W"' EXIT
 rc() { "$@" >/dev/null 2>&1; echo $?; }
 CAPDIR="$ROOT/capabilities/active-security"
 AS="$CAPDIR/project/.github/active-security"
@@ -654,7 +654,6 @@ damage() {
     bom) printf '\357\273\277' | cat - "$U/$REC" > "$W/dmg" ;;
     utf16) iconv -f UTF-8 -t UTF-16 "$U/$REC" > "$W/dmg" 2>/dev/null || return 0 ;;
     nul) sed 's/^0/\x000/' "$U/$REC" > "$W/dmg" ;;
-    locked) chmod 000 "$U/$REC"; return ;;
     empty) : > "$W/dmg" ;;
     blank) printf '\n\r\n' > "$W/dmg" ;;
     cr) printf '\r' > "$W/dmg" ;;
@@ -679,12 +678,10 @@ doc_stays() { cmp -s "$(upsrc "$DOC")" "$U/$DOC"; }
 BINDS=0; ! permissions_bind "$W" || BINDS=1
 [ "$BINDS" = 1 ] || echo "skip the permission cases: no user here whom file permissions bind"
 as_bound() { hand_over "$U"; BOUND=(${UNPRIV[@]+"${UNPRIV[@]}"}); }
-blind() { as_bound; chmod 600 "$1"; }
-sighted() { chmod 755 "$1"; BOUND=(); }
-for how in bom utf16 nul empty blank cr cut locked; do
-  [ "$how" != locked ] || [ "$BINDS" = 1 ] || continue
-  kept_doc; doc_back; damage "$how"; [ "$how" != locked ] || as_bound
-  upinstall "$U"; installed=$CODE; said="$OUT"; BOUND=(); later >/dev/null 2>&1
+blind() { as_bound; chmod "${2:-600}" "$1"; }
+sighted() { chmod u=rwX,go=rX "$1"; BOUND=(); take_back "$U"; }
+for how in bom utf16 nul empty blank cr cut; do
+  kept_doc; doc_back; damage "$how"; upinstall "$U"; installed=$CODE; said="$OUT"; later >/dev/null 2>&1
   check "install over a $how hash record marks a matching file as the owner's" eval '[ $installed = 0 ] && doc_stays'
   check "but not a file it wrote over a $how record" cmp -s "$(capsrc "$UF3" "$RUNREL")" "$U/$RUNREL"
 done
@@ -761,16 +758,37 @@ done
 old_kept; mv "$U/.github" "$W/away"; ln -s "$W/nowhere" "$U/.github"; uun; rm "$U/.github"; mv "$W/away" "$U/.github"; uun
 check "a kept file behind a link that leads nowhere for one uninstall stays kept" old_stays
 if [ "$BINDS" = 1 ]; then
-  old_kept; cp "$U/$REC" "$W/rec"; blind "$U/.armature"; uun; said="$OUT"; code=$CODE; upinstall "$U"; installed="$OUT"; sighted "$U/.armature"
-  check "uninstall with a record in a folder it cannot search refuses and says why" eval '[ $code = 2 ] && grep -qF "$REC is not a readable plain file" <<<"$said" && grep -qF "cannot record the files to keep" <<<"$said"'
-  check "install then ignores that record and keeps the file it cannot vouch for" eval 'grep -qF "ignoring the hash record" <<<"$installed" && old_stays && cmp -s "$W/rec" "$U/$REC"'
-  kept_doc; doc_back; blind "$U/.armature"; uun; sighted "$U/.armature"
-  check "a plain uninstall over such a record keeps a matching file" eval 'doc_stays && ! grep -qF "removed " <<<"$OUT"'
-  old_kept; as_bound; chmod 500 "$U/.armature"; upinstall "$U"; sighted "$U/.armature"
-  check "an install that cannot write the record says so" eval '[ $CODE = 2 ] && grep -qF "cannot write $REC" <<<"$OUT" && old_stays'
+  upproject "$U"; echo mine >> "$U/$SPY"; uun; now_current; rm -rf "$W/pre"; cp -a "$U" "$W/pre"
+  locked_run() {
+    rm -rf "$U"; cp -a "$W/pre" "$U"; before="$(tree_of "$U")"; blind "$U/$1" "$2"
+    OUT="$("${@:3}" 2>&1)"; CODE=$?; sighted "$U/$1"
+  }
+  forced() { ${BOUND[@]+"${BOUND[@]}"} bash "$UI" "$1" --project "$U" --force; }
+  stopped_clean() { [ $CODE = 2 ] && [ "$(tree_of "$U")" = "$before" ] && grep -qF "nothing changed: give yourself $1" <<<"$OUT"; }
+  opened="read, write and search permission on $U/.armature"
+  for state in "$REC 000" "$REC 200" ".armature 000" ".armature 300" ".armature 400" ".armature 500" ".armature 600"; do
+    read -r at mode <<<"$state"
+    case "$at" in "$REC") want="read permission on $U/$REC" ;; *) want="$opened" ;; esac
+    for op in install uninstall; do
+      locked_run "$at" "$mode" dropped "$op"
+      check "$op without --force and $at at mode $mode stops before changing anything and names the permission" stopped_clean "$want"
+      locked_run "$at" "$mode" forced "$op"
+      if [ "$at" = "$REC" ] || [ "$mode" = 300 ]; then
+        check "$op --force completes with $at at mode $mode" eval '[ $CODE = 0 ] && { [ $op = uninstall ] && [ ! -e "$U/$RUNREL" ] || is_new "$U" "$RUNREL"; }'
+      else
+        check "$op --force with $at at mode $mode cannot write the record, so it stops before changing anything" stopped_clean "$want"
+      fi
+    done
+  done
+  for force in "" --force; do
+    rm -rf "$U"; mkdir -p "$U"; blind "$U" 500; upinstall "$U" $force; sighted "$U"
+    check "a first install $force into a folder it cannot write stops before writing" eval '[ $CODE = 2 ] && [ -z "$(ls -A "$U")" ] && grep -qF "give yourself write permission on $U" <<<"$OUT"'
+  done
+  rm -rf "$U"; mkdir -p "$U"; as_bound; upinstall "$U"; BOUND=(); take_back "$U"
+  check "a first install by that user still works" eval '[ $CODE = 0 ] && [ -s "$U/$REC" ]'
   kept_doc; doc_back; rm -rf "$W/outer"; mkdir -p "$W/outer"; cp -a "$U" "$W/outer/p"; hand_over "$W/outer"
-  OUT="$(cd "$W/outer/p" && chmod 600 "$W/outer" && ${UNPRIV[@]+"${UNPRIV[@]}"} bash "$UI" uninstall --project . 2>&1)"; CODE=$?; chmod 755 "$W/outer"
-  check "uninstall of a project under a folder it cannot search removes nothing" eval '[ $CODE = 2 ] && cmp -s "$(upsrc "$DOC")" "$W/outer/p/$DOC" && cmp -s "$U/$REC" "$W/outer/p/$REC"'
+  OUT="$(cd "$W/outer/p" && chmod 600 "$W/outer" && ${UNPRIV[@]+"${UNPRIV[@]}"} bash "$UI" uninstall --project . 2>&1)"; CODE=$?; chmod 755 "$W/outer"; take_back "$W/outer"
+  check "uninstall of a project under a folder it cannot search removes nothing" eval '[ $CODE = 2 ] && cmp -s "$(upsrc "$DOC")" "$W/outer/p/$DOC" && cmp -s "$U/$REC" "$W/outer/p/$REC" && grep -qF "give yourself search permission on" <<<"$OUT"'
   for dir in .github .github/active-security; do
     old_kept; blind "$U/$dir"; said="$(${BOUND[@]+"${BOUND[@]}"} bash "$UI" status --project "$U" 2>&1)"; uun; sighted "$U/$dir"
     check "status calls a file under an unsearchable $dir blocked, not missing" grep -qF "blocked  $RUNREL" <<<"$said"
@@ -798,9 +816,10 @@ for ((c = 0; c < CASES; c++)); do
     pick "${PATHS[@]}"; at="$PICK"; [ $((RANDOM % 2)) = 0 ] || { pick "$RUNREL" "$SPY"; at="$PICK"; }
     [ "$i" != 1 ] || [ $((c % 4)) -ge 2 ] || { op=putback; at="$RUNREL"; }
     ops="$ops $op"; OUT=""; hide=""
-    pick "" "" "" .armature .github .github/active-security docs/plan
-    case "$op" in *install|*force) [ "$BINDS" = 0 ] || [ ! -d "$U/$PICK" ] || hide="$PICK" ;; esac
-    [ -z "$hide" ] || { blind "$U/$hide"; ops="$ops@$hide"; }
+    pick "" "" "" .armature .github .github/active-security docs/plan "$REC"; lock="$PICK"
+    case "$lock" in .armature) pick 000 300 400 500 600 ;; "$REC") pick 000 200 ;; *) PICK=600 ;; esac
+    case "$op" in *install|*force) [ "$BINDS" = 0 ] || [ ! -e "$U/$lock" ] || hide="$lock" ;; esac
+    [ -z "$hide" ] || { blind "$U/$hide" "$PICK"; ops="$ops@$hide:$PICK"; }
     case "$op" in
       install) OUT="$(${BOUND[@]+"${BOUND[@]}"} bash "$inst" install --project "$U" 2>&1)" ;;
       stop-install) pick cp chmod; OUT="$(stopped "$PICK" "$at" ${BOUND[@]+"${BOUND[@]}"} bash "$inst" install --project "$U" 2>&1)" ;;
@@ -826,8 +845,9 @@ for ((c = 0; c < CASES; c++)); do
     esac
     [ -z "$hide" ] || sighted "${U:?}/$hide"
     case "$op" in *force)
+      [ "$hide" != "$REC" ] || [[ "$OUT" == *"nothing changed"* ]] || kept=()
       for f in "${!kept[@]}"; do
-        [ "$f" != "$SCOPEREL" ] && [ -f "$(capsrc "$from" "$f")" ] || continue
+        [[ "$OUT" != *"nothing changed"* ]] && [ "$f" != "$SCOPEREL" ] && [ -f "$(capsrc "$from" "$f")" ] || continue
         if [[ "$OUT" == *"next steps"* ]] || sorts_before "$f" "$at" || [ "$(sha256sum < "$U/$f")" != "${kept[$f]}" ]; then unset "kept[$f]"; fi
       done ;;
     esac

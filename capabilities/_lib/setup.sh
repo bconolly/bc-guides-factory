@@ -175,6 +175,7 @@ setup_stop() { echo "cap: nothing installed"; exit "$1"; }
 do_setup() {
   local names=() ready=() secrets=() arg_owner=() arg_val=() summary=() picked=() missing=0 n i list
   resolve_project
+  check_open
   for n in project local; do check_record_path "$(record_file "$n")"; done
   for n in $(setup_names); do names+=("$n"); done
   [ "${#names[@]}" -gt 0 ] || refuse "there is no capability to set up"

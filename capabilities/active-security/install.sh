@@ -85,21 +85,16 @@ record_rel=.armature/active-security.sha256
 unseen() {
   local dir="$project/$1"
   while dir="${dir%/*}"; [ "$dir" != "$project" ] && [ ! -e "$dir" ]; do [ ! -L "$dir" ] || return 0; done
-  { [ "$dir" = "$project" ] || [ -d "$dir" ]; } && [ ! -x "$dir" ]
+  [ -d "$dir" ] && [ ! -x "$dir" ]
 }
 
 record_safe() { armature_plain "$project" "$project/$record_rel"; }
-record_writable() {
-  local dir="$project/.armature"
-  [ -e "$dir" ] || dir="$project"
-  record_safe && [ -w "$dir" ] && [ -x "$dir" ]
-}
 
 record_readable() { record_safe && [ -f "$project/$record_rel" ] && [ -r "$project/$record_rel" ]; }
 record_text() { LC_ALL=C sed $'s/\r*$//' "$project/$record_rel"; }
 record_ends_whole() { [ "$(tail -c1 "$project/$record_rel" 2>/dev/null | wc -l)" -eq 1 ]; }
 record_usable() { record_readable && record_ends_whole && record_text >/dev/null 2>&1 && LC_ALL=C grep -a -q . <(record_text) && ! LC_ALL=C grep -a -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' <(record_text); }
-record_absent() { record_safe && ! unseen "$record_rel" && [ ! -e "$project/$record_rel" ]; }
+record_absent() { record_safe && [ ! -e "$project/$record_rel" ]; }
 record_refused() { ! record_usable && ! record_absent; }
 record_trouble="$record_rel is not a readable plain file of sha256 lines"
 
@@ -160,7 +155,6 @@ save_record() {
   local tmp
   [ -n "$1" ] || return 0
   if ! record_safe; then say "did not write $record_rel: it or .armature is not a plain file or folder"; return 0; fi
-  record_writable || die "cannot write $record_rel, so what was installed is not recorded: give yourself write access to it"
   mkdir -p "$project/.armature"
   tmp="$(mktemp "$project/.armature/.hashes.XXXXXX")"
   printf '%s' "$1" > "$tmp"
@@ -206,8 +200,17 @@ record_progress() {
   save_record "$hashes"
 }
 
+check_permissions() {
+  local need
+  if need="$(armature_unwritable "$project")" ||
+    { [ "$force" = 0 ] && need="$(armature_unreadable "$project" "read, write and search" "$project/$record_rel")"; }; then
+    die "nothing changed: give yourself $need, then run this again"
+  fi
+}
+
 do_install() {
   local entry kind rel
+  check_permissions
   list=(); hashes=""; kept=0; done_count=0; wrote=""
   declare -gA claim=()
   record_usable || fresh=1
@@ -278,6 +281,7 @@ forget_record() {
 
 do_uninstall() {
   local entry kind rel old marks lasting=0 gone=() stay=()
+  check_permissions
   mapfile -t list < <(files)
   if record_refused && [ "$force" = 0 ]; then say "$record_trouble, so a file you kept cannot be told apart and none is removed; --force removes those that match the factory"; fi
   hashes=""
@@ -293,8 +297,8 @@ do_uninstall() {
   done
   for rel in ${stay[@]+"${stay[@]}"}; do keep_mark "$rel"; done
   marks="$hashes"
-  [ "$lasting" = 0 ] || record_writable ||
-    die "cannot record the files to keep, so nothing was removed: $record_rel or .armature is not a plain file or folder, or cannot be written"
+  [ "$lasting" = 0 ] || record_safe ||
+    die "cannot record the files to keep, so nothing was removed: move aside $record_rel or .armature, which is not a plain file or folder"
   if [ -n "$marks" ] && record_safe; then
     for rel in ${gone[@]+"${gone[@]}"}; do old="$(recorded_lines "$rel")"; hashes+="${old:+$old$'\n'}"; done
     save_record "$hashes"

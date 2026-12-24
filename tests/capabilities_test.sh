@@ -6,7 +6,7 @@ pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
 . "$ROOT/tests/_seed.sh" || exit 1
 . "$ROOT/tests/_factory.sh" || exit 1
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+W=$(mktemp -d); trap 'drop_scratch "$W"' EXIT
 rc() { "$@" >/dev/null 2>&1; echo $?; }
 rejects() { ! bash "$CAP" validate >/dev/null 2>&1; }
 
@@ -324,6 +324,30 @@ for odd in link folder fifo; do
   done
 done
 C="$MAIN"
+
+if permissions_bind "$W"; then
+  Z="$W/locked-project"; : >> "$W/demo.calls"; chmod 666 "$W/demo.calls"
+  bound() { hand_over "$Z"; chmod "$2" "$1"; OUT="$(${UNPRIV[@]+"${UNPRIV[@]}"} bash "$CAP" "${@:3}" --project "$Z" 2>&1)"; CODE=$?; chmod u=rwX,go=rX "$1"; take_back "$Z"; }
+  refused_clean() { [ $CODE = 2 ] && [ "$(tree_of "$Z")" = "$before" ] && [ "$(cat "$W/demo.calls")" = "$calls" ] && grep -qF "cap: nothing changed: give yourself $1" <<<"$OUT" && ! grep -qF "Permission denied" <<<"$OUT"; }
+  fresh_z() { rm -rf "$Z"; mkdir -p "$Z"; good_install "$Z"; failed_install "$Z"; before="$(tree_of "$Z")"; calls="$(cat "$W/demo.calls")"; }
+  for mode in 000 300 400 500 600; do
+    for c in "install demo" "uninstall demo" "setup --add demo --yes"; do
+      fresh_z; bound "$Z/.armature" "$mode" $c
+      check "cap.sh ${c%% *} with .armature at mode $mode stops cleanly before anything runs" refused_clean "read, write and search permission on $Z/.armature"
+    done
+    fresh_z; bound "$Z/.armature" "$mode" doctor
+    case "$mode" in
+      500) check "doctor still sees the unfinished install with .armature at mode $mode" grep -qF "$LEFT" <<<"$OUT" ;;
+      *) check "doctor warns that it cannot rule out an unfinished install with .armature at mode $mode" eval 'grep -qF "WARN an unfinished install cannot be ruled out: give yourself read and search permission on $Z/.armature" <<<"$OUT" && ! grep -qF " 0 warnings" <<<"$OUT"' ;;
+    esac
+  done
+  fresh_z; before="$(tree_of "$Z")"; bound "$Z/.armature/demo.incomplete" 400 install demo
+  check "cap.sh install stops cleanly when the marker cannot be written" refused_clean "write permission on $Z/.armature/demo.incomplete"
+  rm -rf "$Z"; mkdir -p "$Z"; before="$(tree_of "$Z")"; calls="$(cat "$W/demo.calls")"; bound "$Z" 500 install demo
+  check "cap.sh install stops cleanly when .armature cannot be made" refused_clean "write permission on $Z"
+else
+  echo "skip the permission cases: no user here whom file permissions bind"
+fi
 
 declared=$(jq -r '.provides.reviewer_tools[]' "$ROOT"/capabilities/*/capability.json)
 agent_mcp_tools() { agent_tools "$1" | grep '^mcp__'; }
