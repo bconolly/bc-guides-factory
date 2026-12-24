@@ -343,3 +343,9 @@ The ids below are examples, and the findings table is shortened.
 - AC-153: A reviewer miss stays open until an eval task names it, or `docs/sre/decisions.tsv` records the owner's decision not to add one.
 - AC-154: No table text and no owner quote from the records is copied into a report. It points to the line instead.
 - AC-155: `cap.sh validate` accepts the capability, nothing under `template/` changes, and the full suite and lint pass. One run on this repo is recorded in `docs/evals.md`.
+
+## Faster CI again (S50) acceptance criteria
+
+- AC-180: Across the CI shards every suite in `tests/run-all.sh` still runs exactly once, and the two parts of `tests/root_upgrade_test.sh` together run every check of the whole suite. With no shard or part set, everything runs as before. An invalid part fails and runs nothing.
+- AC-181: No check is removed or weakened. A check that now runs its cases side by side still runs every case, and fails when any case fails or does not finish.
+- AC-182: On three CI runs in a row of the pull request, the slowest shard finishes in under 8 minutes.
