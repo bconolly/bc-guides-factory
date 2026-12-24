@@ -30,7 +30,7 @@ Models are set in each agent's frontmatter.
 - `servitor` (cheaper model, read-only) reads a long document and returns quoted answers. Never use it for code review or security review.
 - `justicar` (optional) scores a finished slice against the acceptance criteria.
 - Skills outside the build loop: `new-factory` sets up a shared agent workflow for other recurring work, starting in shadow. `eval-set` re-runs `docs/eval-tasks.md` after the owner edits an agent, skill, hook or factory prompt. `simplify` cleans up a change for reuse, simplification, efficiency and altitude.
-- Any failed check goes back to the developer. After three review turns, stop and ask the owner before continuing.
+- Any failed check goes back to the techmarine. After three review turns, stop and ask the owner before continuing.
 
 ## Project
 - Name: bc-guides-factory
