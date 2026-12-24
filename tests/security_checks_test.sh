@@ -347,7 +347,6 @@ done
 
 newrepo removed-src
 raw .gitattributes '*.sh working-tree-encoding=UTF-16LE\n'
-# The NULs keep the start of the text as it is and are removed before it is judged, which leaves mostly non-text bytes.
 head=$(spelled '#_\xc3\xa9'); mid=$(spelled '_note_1\recho_evil_run\n'); tail=$(spelled "$(printf '\\x80\\x81%.0s' {1..400})")
 raw .github/push.sh "$head$(printf '\\0%.0s' {1..300})$mid$tail"
 cloned removed
@@ -377,7 +376,6 @@ ERR=/dev/stdout check "hidden submodules: a .claude folder that is itself a subm
 DOC="$ROOT/template/docs/security-checks.md"
 newrepo leave
 mkdir -p .github/scripts; cp "$HU" .github/scripts/
-# The command is read from the guide, so what a user copies is what runs here.
 guide=$(grep -F 'git ls-files -z' "$DOC" | sed 's/^ *//')
 check "hidden leave out: the guide holds the command once" [ "$(grep -c . <<<"$guide")" = 1 ]
 leave() { local spec="" p; for p; do spec+=" ':(exclude)$p'"; done; rc bash -c "${guide//\'\:(exclude)path\/to\/file\'/$spec}"; }

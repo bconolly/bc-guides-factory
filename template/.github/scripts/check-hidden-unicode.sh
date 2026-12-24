@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 usage() { echo "usage: check-hidden-unicode.sh [file ...] | -- [file ...]   (no arguments: every file git tracks)" >&2; exit 2; }
-# After -- every name is a file, even one that starts with a dash, and no names means nothing to check.
 files_given=
 case "${1:-}" in --) files_given=1; shift ;; -*) usage ;; esac
 command -v perl >/dev/null || { echo "check-hidden-unicode: perl is required" >&2; exit 2; }
@@ -13,7 +12,6 @@ if [ -z "$files_given" ] && [ "$#" -eq 0 ]; then
   trap 'rm -f "$list"' EXIT
   git ls-files -z | perl -0 -ne 'chomp; print "$_\0" if -f $_ && ! -l $_' > "$list"
 fi
-# Not exec, so that the trap still runs.
 perl -e '
 use strict; use warnings; use Encode qw(decode FB_DEFAULT);
 use Cwd qw(abs_path); use File::Basename qw(dirname); use File::Temp qw(tempfile);
@@ -32,7 +30,6 @@ sub replace_stray_bytes { my $s = shift; $s =~ s{($well_formed_utf8)|[\x80-\xFF]
 sub head_of { my ($path, $bytes) = @_; open my $h, "<:raw", $path or return ""; my $head = ""; read $h, $head, $bytes; return $head }
 my %media = (png => qr/\A\x89PNG\r\n\x1a\n/, jpg => qr/\A\xFF\xD8\xFF/, gif => qr/\AGIF8[79]a/, webp => qr/\ARIFF.{4}WEBP/s, pdf => qr/\A%PDF-/);
 $media{jpeg} = $media{jpg};
-# Compressed data spells these characters by chance. The name alone would let any text through, and so would the first bytes alone.
 sub is_media { my $f = shift; my ($type) = $f =~ /\.(png|jpe?g|gif|webp|pdf)\z/i or return 0; return head_of($f, 12) =~ $media{lc $type} }
 sub in_ci_or_agent_dir { my $f = shift; return $f =~ m{(^|/)\.(claude|github)/} }
 sub is_strict { my $f = shift; return $f =~ m{(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|\.mcp\.json|\.cursorrules)$}i || in_ci_or_agent_dir($f) || $f =~ m{(^|/)\.cursor/} || $f =~ m{(^|/)docs/plan/} || $f =~ m{\.(md|mdc|txt)$}i }
@@ -42,7 +39,6 @@ sub escaped { return join "", map { sprintf "\\x%02X", $_ } unpack "C*", shift }
 sub shown {
   my $s = shift;
   $s =~ s{($well_formed_utf8)|([\x00-\x1F\x7F-\x9F])}{my ($char, $byte) = ($1, $2); defined $byte || decode("UTF-8", "$char") =~ $unseen ? escaped($char // $byte) : $char}ge;
-  # A CI runner reads a command from "::" at the start of a line, after any spaces, and from "##[" anywhere in it.
   $s =~ s/:/\\x3A/ if decode("UTF-8", $s) =~ /\A\s*::/;
   $s =~ s/##\[/#\\x23[/g;
   return $s;
@@ -100,8 +96,6 @@ sub name_submodules {
   }
 }
 name_submodules() if $all_tracked;
-# The Perl guess alone takes a script with many accented letters for binary, so a NUL byte is needed too.
-# The narrowed copy of an encoded file holds no NUL, so it is never taken for binary.
 sub is_binary { my $f = shift; return -s $f && -B $f && index(head_of($f, 8000), "\0") >= 0 }
 sub scan {
   my ($f, $source, $strict_file, $reported) = @_;
