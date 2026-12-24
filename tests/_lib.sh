@@ -114,7 +114,7 @@ read_only() {
 }
 actions_pinned() {
   local part='(?!\.\.?[/@])[A-Za-z0-9_.-]+' end='$' line
-  [ -z "${2:-}" ] || end='( +#.*)?$'
+  [ -z "${2:-}" ] || end='([ \t]+#.*)?$'
   line="^ +(- )?uses: [A-Za-z0-9][A-Za-z0-9-]*(/$part)+@[0-9a-f]{40}$end"
   local form='accepted: uses: owner/repo@<40 hex> on its own line'
   plain_yaml "$1" && { LC_ALL=C grep -aqi uses "$1" || refused "$1" 'no uses: line; accepted: at least one uses: owner/repo@<40 hex>'; } &&

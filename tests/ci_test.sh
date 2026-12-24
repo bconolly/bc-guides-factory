@@ -921,7 +921,7 @@ for v in '    runs-on: ubuntu-latest \043 note: "fast" runner' '      - uses: a/
   "    container: n/x@sha256:@D@ \043 tag: 'v'" 'x: y \043 a: "' "x: y \043 a: '" 'x: y \043 a: [' 'x: y \043 a: {' 'x: y \043 a: !t' 'x: y \043 see "a\\\\b": c' 'x: y \043 why: "a", ? b' \
   'x: y \043 "\\\\x41"' '    services: \043 a: "b"' '    container: \043 a: [\n      image: n@sha256:@D@' '      - ${{ x }} \043 note: y' '      - ${{ x }}:80 \043 note: y' \
   '      - "Build ${{ x }}: done"' "      - 'Build \${{ x }}: done'" '      - &a "${{ x }}: y" \043 a: "b"' \
-  '    - run: | \043 note: "fast" runner\n          [ -n "$x" ] && echo "{"' '    - run: >- \043 it'"'"'s\n          image: node'; do
+  '      - uses: a/b@@H@\t\043 v4' '    - run: | \043 note: "fast" runner\n          [ -n "$x" ] && echo "{"' '    - run: >- \043 it'"'"'s\n          image: node'; do
   in_plain "$v" ok
   check "comments: accepts $v" eval 'actions_pinned "$Y/ok.yml" comment && read_only "$Y/ok.yml"'
 done
@@ -936,6 +936,10 @@ for v in 'a quote left open before a comment mark=x: "a \043\n    image: node' '
   in_plain "${v#*=}" bad
   check "comments: still refuses ${v%%=*}" eval '! actions_pinned "$Y/bad.yml" comment 2>/dev/null'
 done
+in_plain '      - uses: a/b@@H@\t\043 v4' bad
+check "comments: still refuses a tab comment on an action without the comment argument" eval '! actions_pinned "$Y/bad.yml" 2>/dev/null'
+in_plain '      - uses: a/b@@H@\t' bad
+check "comments: still refuses a tab alone after an action" eval '! actions_pinned "$Y/bad.yml" comment 2>/dev/null'
 in_plain '    x: y \043 a: "b"\n    permissions: {}' bad
 check "comments: still refuses a second permissions key below one" eval '! read_only "$Y/bad.yml" 2>/dev/null'
 cat > "$Y/every.yml" <<'EOF'
@@ -984,7 +988,6 @@ every_position() {
         want=1; line=${lines[i]}
         [[ $form != *permissions* || ( $at = end && $line == permissions: ) ]] || want=0
         [[ $form != *uses* || ( $at = end && $line == *' uses: '* ) ]] || want=0
-        [[ $form != $'\t'* || $at != end || $line != *' uses: '* ]] || want=0
         got=0; actions_pinned "$Y/at.yml" comment 2>/dev/null && read_only "$Y/at.yml" 2>/dev/null && got=1
         [ $got = $want ] || { bad=$((bad+1)); printf 'want=%s %s line %s: %q\n' $want $at $((i+1)) "$line$form"; }
       done
