@@ -29,4 +29,4 @@ Fill this in at the architecture step, before the approval gate. Use one row per
 |---|---|---|---|---|
 | (example) Browser to Worker | Spoofing | Access token checked on every request | `auth_rejects_missing_token` | mitigated |
 
-Status is one of: mitigated, accepted by you, or open. The security reviewer checks that every row has a mitigation, a test or a risk you have signed off.
+Status is one of: mitigated, accepted by you, or open. The inquisitor checks that every row has a mitigation, a test or a risk you have signed off.

@@ -562,3 +562,9 @@ Card answers. The chosen rows are planned in slice S15.
 | S33-fix3-sec-6 | S33-fix3 | the README describes the stop and the doctor warning for .armature only, not for a parent folder that cannot be searched (capabilities/README.md) | security-reviewer | planned in S35-T10 |
 | S23-fix2-code-8 | S23-fix2 | the uses rule matches the letters inside a longer word, so a comment such as # reuses the "cargo" cache or # pauses at night is refused; found by the justicar, AC-157 accepted by the owner; match the whole word (tests/_lib.sh, actions_pinned) | justicar | open |
 | S51-T1-sec-3 | S51-T1 | the expected case numbers of the comment table come from the same form and position lists the groups use, so a shortened list lowers both; the old loop had the same limit (tests/ci_test.sh:1012) | security-reviewer | open |
+| REN-3-code-1 | REN-3 | plan.md:450 (S35-T2) and the T1.5 row in architecture-belai-additions.md still name the old agent files | commissar | open |
+| REN-3-code-2 | REN-3 | architecture-sre.md:51 and :426 say developer where the agent is now techmarine | commissar | open |
+| REN-3-sec-4 | REN-3 | CLAUDE.md:27-33 names the old agents until the owner edits it | inquisitor | open |
+| REN-3-sec-5 | REN-3 | installer.md: an upgrade keeps owner edits in the old reviewer files and prints no notice naming leftover old agents | inquisitor | open |
+| REN-3-sec-6 | REN-3 | installer.md: a kept, owner-edited skill still calls the old agent names, so say to merge it before deleting them | inquisitor | open |
+| REN-3-sec-7 | REN-3 | .claude/harness-base/manifest.sha256 lists the old agent paths, so a root upgrade may keep commissar.md and inquisitor.md as unknown | inquisitor | open |

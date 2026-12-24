@@ -1,6 +1,6 @@
-# Hill-climb guide for the developer agent
+# Hill-climb guide for the techmarine agent
 
-For BC, for a later run that BC approves separately. **Do not run any of this until BC approves.** Everything below is unproven: nothing has run for real, no model has been called for it, and nothing has been spent. The method comes from the proposal in `docs/plan/hillclimb-proposal.md` (approved 16/12/2026). The aim is to try changes to `template/.claude/agents/developer.md` and `template/.claude/skills/tdd/SKILL.md` (which the developer preloads) and keep one only if the replay eval tasks show it helps beyond the noise. It is not proof of quality.
+For BC, for a later run that BC approves separately. **Do not run any of this until BC approves.** Everything below is unproven: nothing has run for real, no model has been called for it, and nothing has been spent. The method comes from the proposal in `docs/plan/hillclimb-proposal.md` (approved 16/12/2026). The aim is to try changes to `template/.claude/agents/techmarine.md` and `template/.claude/skills/tdd/SKILL.md` (which the techmarine preloads) and keep one only if the replay eval tasks show it helps beyond the noise. It is not proof of quality.
 
 ## 1. Preconditions
 
@@ -55,7 +55,7 @@ Stop when any one holds: 3 rounds in a row with no change larger than the spread
 
 A round must not change any of these. A round that touches one is void and its scores are discarded.
 
-- `code-reviewer`, `security-reviewer`, `justicar` and `build-slice`.
+- `commissar`, `inquisitor`, `justicar` and `build-slice`.
 - Fixtures, `CHECK` lines and grading (`replay.sh`, `capabilities/_lib/`).
 - `capabilities/benchmark/replay/limits.env`.
 - Root `.claude/`.

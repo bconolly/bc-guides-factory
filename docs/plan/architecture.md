@@ -582,3 +582,13 @@ Added 24/12/2026. AC-190 to AC-192.
 - **Weights (T2).** New numbers in `weight()` for every suite over 10 s, as the median of the pull request's own runs after T1. Weights affect balance only, never whether a suite runs.
 - D-S51-1: the plan and the two-line edit of `.github/workflows/test.yml` are approved on 24/12/2026. Card: "Approve S50 (Recommended)". The change is still signed off after both reviews.
 - D-S51-2: S50 becomes S51 and goes before the switch to one plan folder per feature, which uses the id S50. Card: "Rename to S51, carry on (Recommended)".
+
+# One plan per feature in this repo (S50) architecture
+
+Added 24/12/2026. Blockers, the steps of the switch, risks and decisions: `docs/plan/multi-feature-switch-proposal.md`. The layout and gate rules stay in `template/docs/parallel-items.md`.
+
+- **No new gate.** P1's resolver and gate are used as they are.
+- **Records are read from three places.** The root `docs/plan/`, `docs/plan/items/<id>/`, and folders under `docs/plan/archive/` that hold a `progress.md`. The harness guard and the SRE report each keep their own reader: the guard is the trust root and sources nothing it audits.
+- **Harness rows per item.** `docs/harness-changes.md` keeps the Baseline and the old rows. New rows go in `docs/harness-changes/<id>.md`, with the same table.
+- **Task ids are unique across the repo.** New ones start with the item id. The guard refuses an id found in two records.
+- **The switch moves files and edits no history.** Old records go to the archive unchanged.

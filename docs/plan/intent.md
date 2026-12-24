@@ -214,3 +214,11 @@ Full intent, confirmed by the owner on 13/12/2026 with additions on 14/12 and 17
 ## Faster CI again (S51)
 
 Added 24/12/2026. The slowest CI job is over the 8-minute target of S21 and S22 again: 567 s and 636 s on the last two runs of pull request #198. The owner chose to plan this straight after #198 (card "Draft it after #198 (Recommended)"). Success: AC-190 to AC-192. Out of scope: the `active_security` suite, whose two long properties take most of its time, and the older open notes.
+
+# One plan per feature in this repo (S50), added 24/12/2026
+
+Eighth intent: let several sessions plan and build at once in this repo without conflicting on the plan. The owner chose on 24/12/2026 to switch this repo to the per-feature folders built in P1 (S50), as a one-off, before P2. Details: `docs/plan/multi-feature-switch-proposal.md`.
+
+- Affected: the owner, and every session that plans or builds in this repo. AC-175 and AC-181 also reach installed projects that use item folders.
+- Success: AC-175 to AC-181.
+- Out of scope: closing a feature (P2), unattended runs on item plans, and splitting an unfinished plan in other projects.
