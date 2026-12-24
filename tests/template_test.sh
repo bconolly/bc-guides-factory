@@ -378,7 +378,7 @@ check "ci.yml has a non-blocking mutation step for pull requests only" sh -c "gr
 check "ci.yml mutation step diffs the base, runs cargo mutants in diff mode and uploads mutants.out" has_all "$CI" 'cargo-mutants@27.1.0' 'cargo-llvm-cov@0.9.2' "git diff \"\$BASE_SHA\"...HEAD -- '*.rs'" 'cargo mutants --in-diff' '--test-tool nextest' 'name: mutants-out' 'mutants.out' 'retention-days: 7'
 check "ci.yml coverage steps write a summary and never block" has_all "$CI" 'cargo llvm-cov nextest --locked --workspace --summary-only' 'GITHUB_STEP_SUMMARY' 'llvm-tools-preview' "hashFiles('web/stryker.config.json') != ''" 'npx --no -- stryker run' '@vitest/coverage-v8' "grep -q '@stryker-mutator/core' package.json" 'coverage exited'
 check "ci.yml every mutation and coverage step is continue-on-error" sh -c "[ \$(grep -cE 'name: (Mutation|Coverage)' '$CI') -ge 4 ] && [ \$(grep -cF 'continue-on-error: true' '$CI') -ge 4 ]"
-check "ci.yml pins every action by sha and keeps contents: read" bash -c "actions_pinned '$CI' comment && grep -qx 'permissions:' '$CI' && grep -qx '  contents: read' '$CI'"
+check "ci.yml pins every action by sha and keeps contents: read" bash -c "actions_pinned '$CI' comment && read_only '$CI'"
 check "ci.yml sets no gate on mutation or coverage" no_gate "$CI"
 check "template .gitignore anchors the mutation outputs" sh -c "for e in /mutants.out/ /mutants-report/ /web/.stryker-tmp/ /web/reports/; do grep -qxF \$e '$T/.gitignore' || exit 1; done; ! grep -qxE '(mutants.out|mutants-report|\.stryker-tmp|reports)/' '$T/.gitignore'"
 step_body() { awk -v n="- name: $1" 'index($0,n){p=1;print;next} p&&/^      - /{p=0} p' "$CI"; }

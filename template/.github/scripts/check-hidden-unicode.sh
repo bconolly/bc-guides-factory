@@ -34,7 +34,7 @@ sub is_media { my $f = shift; my ($type) = $f =~ /\.(png|jpe?g|gif|webp|pdf)\z/i
 sub in_ci_or_agent_dir { my $f = shift; return $f =~ m{(^|/)\.(claude|github)/} }
 sub is_strict { my $f = shift; return $f =~ m{(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|\.mcp\.json|\.cursorrules)$}i || in_ci_or_agent_dir($f) || $f =~ m{(^|/)\.cursor/} || $f =~ m{(^|/)docs/plan/} || $f =~ m{\.(md|mdc|txt)$}i }
 my ($found, $bad) = (0, 0);
-my $unseen = qr/[\p{Cc}\p{Bidi_Control}\x{2028}\x{2029}]|$always|$strict/;
+my $unseen = qr/[\p{Cc}\p{Bidi_Control}\p{Default_Ignorable_Code_Point}\x{2028}\x{2029}]|$always|$strict/;
 sub escaped { return join "", map { sprintf "\\x%02X", $_ } unpack "C*", shift }
 sub shown {
   my $s = shift;

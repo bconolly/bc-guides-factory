@@ -249,16 +249,20 @@ fi
 rm -f -- *
 
 names=('::error::x.md' $' \xc2\xa0::warning::y.md' $'\xcd\x8f::a.md' $'\xef\xb8\x8f::b.md' 'a##[error]z.md' 'a:::b.md' 'a:b.md' ':')
-shown_names=('\x3A:error\x3A:x.md' $' \xc2\xa0''\x3A:warning\x3A:y.md' $'\xcd\x8f''\x3A:a.md' $'\xef\xb8\x8f''\x3A:b.md' 'a#\x23[error]z.md' 'a\x3A\x3A:b.md' 'a:b.md' '\x3A')
+shown_names=('\x3A:error\x3A:x.md' $' \xc2\xa0''\x3A:warning\x3A:y.md' '\xCD\x8F\x3A:a.md' '\xEF\xB8\x8F\x3A:b.md' 'a#\x23[error]z.md' 'a\x3A\x3A:b.md' 'a:b.md' '\x3A')
 for n in "${names[@]}"; do printf '%s\n' "$rlo" > "$n"; done
 check "hidden names: no report line holds a workflow command, wherever the name puts it" reports 1 "$(printf '%s:1:1: U+202E RLO\n' "${shown_names[@]}")" "${names[@]}"
 hidden=$'a\xe2\x80\xaeb\xe2\x80\x8bc\xef\xbb\xbfd\xd8\x9ce\xf3\xa0\x81\x81f\x80g\x9fh\xed\xa0\x80.md'
 printf '%s\n' "$rlo" > "$hidden"
 check "hidden names: bidi, zero-width and lone C1 bytes in a name are shown escaped" reports 1 'a\xE2\x80\xAEb\xE2\x80\x8Bc\xEF\xBB\xBFd\xD8\x9Ce\xF3\xA0\x81\x81f\x80g\x9Fh'$'\xed\xa0''\x80.md:1:1: U+202E RLO' "$hidden"
+ignorable=$'a\xcd\x8fb\xef\xb8\x8f.md'; printf '%s\n' "$rlo" > "$ignorable"
+check "hidden names: default-ignorable characters in a name are shown escaped" reports 1 'a\xCD\x8Fb\xEF\xB8\x8F.md:1:1: U+202E RLO' "$ignorable"
+printf 'a\xcd\x8fb\xef\xb8\x8f\xe3\x85\xa4\n' > CLAUDE.md
+check "hidden names: the same characters in file content are not newly reported" passes CLAUDE.md
 rm -f -- *
 
-name_tokens=(a b ' ' . $'\xc3\xa9' $'\xf0\x9f\x98\x80' $'\n' $'\r' $'\t' $'\e' $'\x01' $'\x7f' $'\xc2\x85' $'\xc2\x9b' $'\xe2\x80\xa8' $'\xe2\x80\xa9' $'\xe2\x80\xae' $'\xe2\x80\x8b' $'\x80' $'\x9b')
-shown_tokens=(a b ' ' . $'\xc3\xa9' $'\xf0\x9f\x98\x80' '\x0A' '\x0D' '\x09' '\x1B' '\x01' '\x7F' '\xC2\x85' '\xC2\x9B' '\xE2\x80\xA8' '\xE2\x80\xA9' '\xE2\x80\xAE' '\xE2\x80\x8B' '\x80' '\x9B')
+name_tokens=(a b ' ' . $'\xc3\xa9' $'\xf0\x9f\x98\x80' $'\n' $'\r' $'\t' $'\e' $'\x01' $'\x7f' $'\xc2\x85' $'\xc2\x9b' $'\xe2\x80\xa8' $'\xe2\x80\xa9' $'\xe2\x80\xae' $'\xe2\x80\x8b' $'\x80' $'\x9b' $'\xcd\x8f' $'\xef\xb8\x8f' $'\xe3\x85\xa4')
+shown_tokens=(a b ' ' . $'\xc3\xa9' $'\xf0\x9f\x98\x80' '\x0A' '\x0D' '\x09' '\x1B' '\x01' '\x7F' '\xC2\x85' '\xC2\x9B' '\xE2\x80\xA8' '\xE2\x80\xA9' '\xE2\x80\xAE' '\xE2\x80\x8B' '\x80' '\x9B' '\xCD\x8F' '\xEF\xB8\x8F' '\xE3\x85\xA4')
 files=(); want=()
 for c in {1..100}; do
   name="$c-"; shown="$c-"
@@ -460,4 +464,5 @@ check "ci.yml Semgrep is pinned, report only, with metrics off" bash -c "grep -B
 check "template ships deny.toml denying unknown registries and git sources" bash -c "grep -qx 'unknown-registry = \"deny\"' '$ROOT/template/deny.toml' && grep -qx 'unknown-git = \"deny\"' '$ROOT/template/deny.toml'"
 check "template ships an empty new-dependency allowlist" bash -c "! grep -vE '^(#|$)' '$ROOT/template/.github/new-dependency-allowlist.txt'"
 
+check "guide: a file with an encoding attribute is not skipped as an image or PDF" grep -qF '`working-tree-encoding` is not skipped as an image or PDF.' "$ROOT/template/docs/security-checks.md"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

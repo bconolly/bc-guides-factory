@@ -273,7 +273,7 @@ check "the promptfoo eval is capped at the scope's max_tests and concurrency" gr
 check "the promptfoo config carries the scope's plugins, strategies and tests per plugin" bash -c "jq -e '.redteam.numTests == 3 and .redteam.strategies == [\"basic\", \"jailbreak-templates\", \"base64\"] and .targets[0].config.url == \"http://127.0.0.1:18090/chat\"' '$W/p2/promptfoo-local/promptfooconfig.yaml' >/dev/null"
 
 check "the workflow pins every action to a full commit" actions_pinned "$CAPDIR/project/.github/workflows/security-active.yml"
-check "the workflow reads only and keeps no git credentials" bash -c "f='$CAPDIR/project/.github/workflows/security-active.yml'; grep -q '^  contents: read' \"\$f\" && [ \$(grep -c 'persist-credentials: false' \"\$f\") = \$(grep -c 'actions/checkout@' \"\$f\") ]"
+check "the workflow reads only and keeps no git credentials" bash -c "f='$CAPDIR/project/.github/workflows/security-active.yml'; read_only \"\$f\" && [ \$(grep -c 'persist-credentials: false' \"\$f\") = \$(grep -c 'actions/checkout@' \"\$f\") ]"
 check "the workflow scans only with a [ci] table, read as TOML" grep -q '"ci" in tomllib.load' "$CAPDIR/project/.github/workflows/security-active.yml"
 check "the ZAP image is pinned by digest" grep -qE 'zap_image="ghcr.io/zaproxy/zaproxy:[0-9.]+@sha256:[0-9a-f]{64}"' "$AS/run.sh"
 
