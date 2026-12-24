@@ -21,7 +21,7 @@ check "git-safe.sh sources the patterns file and defines none of them" bash -c '
 check "check.sh defines none of the patterns and gets them through git-safe.sh" bash -c 'grep -q "_lib/git-safe.sh" "$1" && ! grep -qE "^($2)=" "$1"' _ "$CHK" "$(IFS='|'; echo "${NAMES[*]}")"
 check "sourcing git-safe.sh alone gives TEST_PATH_RE" bash -c 'source "$1"; [ -n "${TEST_PATH_RE:-}" ]' _ "$GS"
 
-ROOTED=(.claude/settings.json .claude/hooks/h.sh CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md .github/workflows/ci.yml .github/scripts/check.sh .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS REVIEW.md rust-toolchain rust-toolchain.toml .gitattributes)
+ROOTED=(.claude/settings.json .claude/hooks/h.sh CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md docs/plan/items/FEAT-a/APPROVED docs/plan/items/FEAT-a/plan.md .github/workflows/ci.yml .github/scripts/check.sh .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS REVIEW.md rust-toolchain rust-toolchain.toml .gitattributes)
 NESTED=()
 for p in "${ROOTED[@]}"; do
   case "$p" in docs/plan/*|.github/workflows/*) ;; *) NESTED+=("sub/dir/$p") ;; esac
@@ -264,6 +264,32 @@ prop_codeowners_covers() {
   done
   return $bad
 }
+gen_id() {
+  local i chars=abcXYZ019._- n=$((1 + RANDOM % 8)); ID=
+  for ((i = 0; i < n; i++)); do ID+=${chars:RANDOM%${#chars}:1}; done
+  case "$ID" in .|..) ID="FEAT-$ID" ;; esac
+}
+OTHERS=(progress.md deferred.md intent.md ux.md architecture.md security.md APPROVED.md plan.md.bak xplan.md mockups/plan.md decisions/APPROVED)
+prop_item_pair() (
+  load || return 1
+  seed_rng 20261224
+  local i f other co
+  for co in template/.github/CODEOWNERS .github/CODEOWNERS; do
+    grep '^/docs/plan/' "$ROOT/$co" > "$W/co-plan-${co%%/*}"
+  done
+  for ((i = 0; i < 300; i++)); do
+    gen_id; pick "${OTHERS[@]}"; other="docs/plan/items/$ID/$PICK"
+    for f in "docs/plan/items/$ID/plan.md" "docs/plan/items/$ID/APPROVED"; do
+      [[ "$f" =~ $PROTECTED ]] || { echo "not protected: $f"; return 1; }
+      (shopt -s nocasematch; [[ "${f^^}" =~ $PROTECTED ]]) || { echo "not protected in upper case: $f"; return 1; }
+      for co in "$W"/co-plan-*; do ! uncovered "$co" "$f" || { echo "not owned: $f"; return 1; }; done
+    done
+    [[ "$other" =~ $PROTECTED ]] && { echo "protected: $other"; return 1; }
+    for co in "$W"/co-plan-*; do uncovered "$co" "$other" || { echo "owned: $other"; return 1; }; done
+  done
+  return 0
+)
+check "property (300 cases): for a generated item id, its plan and marker are protected and owned, and its other files are neither" prop_item_pair
 drift_lists() {
   local out=$1; shift
   git -C "$ROOT" ls-files template | sed 's|^template/||' > "$out/template-files"
