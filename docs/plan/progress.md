@@ -161,3 +161,4 @@
 | S40-T4 | done | 2 | base: f89cec8c136d726606e7e81db24785629f9311e3, head: 9e7fac31d7f59414f279cb8b0ff9cd74bad3841a, code: PASS, sec: PASS, deferred: 4, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2d, code-6@2d, sec-1@2f, sec-2@2f, sec-3@1d, sec-4@2d |
 | slice S40 | judged-fail | 24/12/2026 |
 | S40-fix1 | done | 2 | base: 5620e432b776b90a8df9361ad6eb75e15830d42e, head: 2264140ca05890a20edc209e8d81171141c8e724, cause: S40-T2, code: CHANGES, sec: PASS, owner accepted S40-fix1-code-1, 24/12/2026, deferred: 4, closed: code-1@2a, code-2@2f, code-3@2f, code-4@2f, code-5@2d, sec-1@1d, sec-2@2f, sec-3@2f, sec-4@2f, sec-5@2d, sec-6@2d, msg: "Accept S40-fix1-code-1 (Recommended)" |
+| S41-T1 | building | 0 | base: b8e4078ceee722a2e869536d1adb1cfee8025a16 |
