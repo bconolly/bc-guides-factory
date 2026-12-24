@@ -564,3 +564,7 @@ Added 23/12/2026, approved the same day (card "Approve S23 (Recommended)"). AC-1
 - D-S23-10: the check on `.github/workflows/` also allows an exact copy of a template workflow of the same name, because an upgrade of this repository adds `check.yml`. Any other added file is refused. Built in S23-fix1. Card: "Allow exact template copies (Recommended)".
 - D-S23-11: S23-T4 reverses the S23-T3 check that refused a quotation mark in a comment above the permissions block, as AC-157 needs. A quote left open outside a comment is still refused. Card: "Allow quotes in comments (Recommended)".
 - D-S23-12: the change S23-T4 makes to the installed check is accepted. Card: "Accept S23-T4-sec-2 (Recommended)".
+
+# SRE capability (S40) architecture
+
+Full design for S40 to S46, with the owner's decisions of 24/12/2026: `docs/plan/architecture-sre.md`. Only S40 is planned: scripts read the harness records, work out findings and write a report outside the repo. S40 has no model, network, credentials, workflow or plugin.
