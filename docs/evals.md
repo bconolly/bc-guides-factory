@@ -183,7 +183,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 23/12/2026 | bc-guides-factory | S30 | Acceptance criteria | fail | SCORE: 7 of 12 met. Five were partly met: the rules were written, but the first trial had not shown agents following them. | not exercised | not yet |
 | 23/12/2026 | bc-guides-factory | S30 | Acceptance criteria | pass | SCORE: 12 of 12 met, after S30-fix1 tested a made-up brain. Caveats: AC-80 rests on the owner's own count; for AC-81 the unreachable brain was a missing local folder. The owner signed off the slice on 23/12/2026. | not exercised | not yet |
 | 23/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 2 of 3 met (AC-107 and AC-108). AC-106 partly met: an unedited 0.2.0 project has no hash record, so its old `run.sh` is kept. | not exercised | not yet |
-| 24/12/2026 | bc-guides-factory | S40 | Acceptance criteria | fail | SCORE: 5 of 6 met. AC-151 partly met: the report says "slice unknown" for 52 done tasks whose slice is named in `plan.md`. | not exercised | not yet |
+| 24/12/2026 | bc-guides-factory | S40 | Acceptance criteria | fail | SCORE: 5 of 6 met. AC-151 partly met: the report says "slice unknown" for 51 done tasks whose slice is named in `plan.md`. | not exercised | not yet |
 
 ## Reviewer misses
 
