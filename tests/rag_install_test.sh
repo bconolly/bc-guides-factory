@@ -145,7 +145,8 @@ R="${0%/bin/*}"
 echo "$3" >> "$R/vitest.calls"
 cp ../../library/verified.json "$R/during.json" 2>/dev/null
 for a; do case "$a" in --outputFile=*) out="${a#*=}"; echo "$out" >> "$R/reports" ;; esac; done
-! grep -q FORGE "$3" || { echo '{"forged": "x"}' > ../../library/verified.json; exit 1; }
+! grep -q FORGE "$3" || { echo '{"forged": "x"}' > ../../library/verified.json; ! grep -q READONLY "$3" || chmod 444 ../../library/verified.json; ls -i ../../library/verified.json > "$R/forged"; exit 1; }
+! grep -q TAMPER "$3" || { echo "open('library/verified.json','w').write('{\\\"forged\\\": 1}')" > ../claim.py; exit 1; }
 [ -z "$STOP" ] || ! grep -q STOPRUN "$3" || kill "-$STOP" "$(cat "$R/auto.pid")"
 res= n=0
 for f in "$3"*; do s=passed; grep -q SKIPPED "$f" && s=skipped || n=1; res="$res${res:+,}{\"name\":\"$PWD/$f\",\"assertionResults\":[{\"status\":\"$s\"}]}"; done
@@ -153,7 +154,7 @@ grep -q NOREPORT "$3" || echo "{\"numPassedTests\":$n,\"testResults\":[$res]}" >
 ! grep -q FAILS "$3"
 STUB
 printf '\043!/bin/sh\necho $PPID > "${0%%/bin/*}/auto.pid"\ncp -P "$DRAFTS"/*.ts* library/_drafts/react/ 2>/dev/null\ncp -P "$DRAFTS"/*.rs library/_drafts/rust/ 2>/dev/null\necho "{}"\n' > "$W/react/bin/claude"
-printf '\043!/bin/sh\ncase "$*" in *library/_rejected/*) [ -z "$MVFAIL" ] || exit 1 ;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$W/react/bin/mv"
+printf '\043!/bin/sh\ncase "$*" in *library/_rejected/*) [ -z "$MVFAIL" ] || exit 1 ;; *library/verified.json) [ -z "$RESTOREFAIL" ] || exit 1 ;; esac\n%s "$@" || exit\ncase "$*" in $MVAT) [ -z "$MVSTOP" ] || kill "-$MVSTOP" $PPID ;; esac\n' "$(command -v mv)" > "$W/react/bin/mv"
 printf '\043!/bin/sh\n[ "$1" = test ] || exit 0\n! grep -q FAILS "../../library/rust/$(echo "${4%%::}" | tr _ -).rs"\n' > "$W/react/bin/cargo"
 printf '\043!/bin/sh\ncase "$*" in *rag.stale*) [ -z "$STALE" ] || { printf "x\\007: quote not found\\n"; exit 1; } ;; esac\n' > "$W/react/bin/uv"
 for c in node npm; do printf '#!/bin/sh\nexit 0\n' > "$W/react/bin/$c"; done
@@ -282,5 +283,53 @@ cp "$W/react/claim.py" "$RC/verify/claim.py"
 
 pair draft-link; mv "$W/react/drafts/draft-link.ts" "$W/react/outside.ts"; ln -s "$W/react/outside.ts" "$W/react/drafts/draft-link.ts"; run_auto
 check "a draft that is a symbolic link is rejected" refused draft-link.ts 'it is a symbolic link'
+
+jq -S . "$VJ" > "$W/react/before.json"
+inode() { ls -i "$VJ" | awk '{print $1}'; }
+auto draft-locked "FORGE READONLY"
+check "a read-only stamp file a test left is still put back" unchanged
+check "  ...by renaming a new file over it" test "$(inode)" != "$(awk '{print $1}' "$W/react/forged")"
+check "  ...and the draft is rejected" rejected draft-locked 'its own test failed'
+chmod u+w "$VJ"; cp "$W/react/before.json" "$VJ"
+pair draft-norestore FORGE; RESTOREFAIL=1 run_auto; nrc=$?
+check "stamps that cannot be put back end the run non-zero" test "$nrc" -ne 0
+check "  ...saying so in the log" grep -q 'could not put library/verified.json back' "$W/react/out"
+check "  ...and the draft still leaves the library" bash -c "[ -f '$RC/library/_rejected/draft-norestore.ts' ] && ! ls '$RC'/library/react/draft-norestore.* >/dev/null 2>&1"
+check "  ...leaving no half-made stamp file" bash -c "! ls '$RC'/library/.verified* >/dev/null 2>&1"
+cp "$W/react/before.json" "$VJ"
+auto draft-tamper TAMPER
+check "a test that changes the header check gets no stamp from it" unchanged
+check "  ...and its draft is rejected" rejected draft-tamper 'its own test failed'
+cp "$W/react/claim.py" "$RC/verify/claim.py"; cp "$W/react/before.json" "$VJ"
+
+gone() { ! ls "$RC/library/react/$1".* "$RC/library/_drafts/react/$1".* >/dev/null 2>&1 && [ -f "$RC/library/_rejected/$1.ts" ] && [ -f "$RC/library/_rejected/$1.test.ts" ]; }
+stop_in_move() {
+  local what="$1" sig="${2%:*}" code="${2#*:}" at="$3"
+  cp "$W/react/before.json" "$VJ"; pair draft-mv "${4:-}"
+  WRAP="env --default-signal=INT,TERM" STOP="${5:-}" MVSTOP="$sig" MVAT="$at" run_auto; local src=$?
+  check "$sig $what exits $code" test "$src" -eq "$code"
+  check "  ...leaving no draft file behind" gone draft-mv
+  check "  ...and the stamps as they were" unchanged
+  rm -f "$RC/library/react/draft-mv".* "$RC/library/_drafts/react/draft-mv".*
+}
+for sig in TERM:143 INT:130; do
+  stop_in_move "while the draft moves in" "$sig" '*/draft-mv.ts library/react/'
+  stop_in_move "while its test moves in" "$sig" '*/draft-mv.test.ts library/react/'
+  stop_in_move "while the draft moves out" "$sig" '*/draft-mv.ts library/_rejected/' FAILS
+  stop_in_move "again while a stopped run moves the draft out" "$sig" '*/draft-mv.ts library/_rejected/' STOPRUN "${sig%:*}"
+done
+
+drafts; entry "$W/react/drafts/draft-good.ts" draft-other; entry "$W/react/drafts/draft-good.test.ts" draft-other-test
+WRAP="env --default-signal=INT,TERM" MVSTOP=TERM MVAT='*_drafts/react/draft-good.ts library/_rejected/' run_auto
+check "a stop while a clashing draft moves out keeps the library entry" cmp -s "$W/react/original.ts" "$RC/library/react/draft-good.ts"
+check "  ...and moves the draft's test out too" test -f "$RC/library/_rejected/draft-good.test.ts"
+
+drafts; entry "$W/react/drafts/draft-alias.ts" draft-good; entry "$W/react/drafts/draft-alias.test.ts" draft-alias-test
+rm "$W/react/drafts/draft-alias.ts"; ln -s "$RC/library/react/draft-good.ts" "$W/react/drafts/draft-alias.ts"; run_auto
+check "a draft linking to a library entry is rejected" refused draft-alias.ts 'it is a symbolic link'
+check "  ...leaving that entry's stamp" unchanged
+
+drafts; entry "$W/react/drafts/Draft-Good.ts" draft-case; entry "$W/react/drafts/Draft-Good.test.ts" draft-case-test; run_auto
+check "a draft whose name differs from an entry only in case is rejected" refused Draft-Good.ts 'the library already has'
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

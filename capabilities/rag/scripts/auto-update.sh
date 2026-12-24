@@ -66,7 +66,7 @@ unfit() {
     n="${f##*/}"
     [ ! -L "$f" ] || { echo "it is a symbolic link"; return; }
     case "$n" in *[!A-Za-z0-9_.-]*) echo "its file name has characters other than A-Z a-z 0-9 . _ -"; return ;; esac
-    ! compgen -G "library/$lang/${n%.*}.*" >/dev/null || { echo "the library already has a file of that name"; return; }
+    [ ! -e "library/$lang/$n" ] && [ -z "$(find "library/$lang" -maxdepth 1 -iname "${n%.*}.*")" ] || { echo "the library already has a file of that name"; return; }
     case "$n" in *.test.ts|*.test.tsx) own=1 ;; esac
   done
   [ "$lang" != react ] || [ "$own" = 1 ] || { echo "it has no test file of its own"; return; }
@@ -92,19 +92,34 @@ check_draft() {
 }
 
 move_group() {
-  local i
-  for i in "${!group[@]}"; do mv "${group[i]}" "$1/"; group[i]="$1/${group[i]##*/}"; done
+  local i n from
+  for i in "${!group[@]}"; do
+    n="${group[i]##*/}"
+    for from in "${group[i]}" ${stamps:+"library/$lang/$n"}; do
+      [ "$from" != "$1/$n" ] || break
+      [ -e "$from" ] || [ -L "$from" ] || continue
+      mv "$from" "$1/"; break
+    done
+    group[i]="$1/$n"
+  done
+}
+
+restore_stamps() {
+  local new=library/.verified.json.restore
+  rm -f "$new" && printf '%s\n' "$stamps" >"$new" && mv -f "$new" library/verified.json || { rm -f "$new"; return 1; }
 }
 
 reject() {
-  [ -z "$stamps" ] || printf '%s\n' "$stamps" >library/verified.json
+  local lost=""
+  [ -z "$stamps" ] || restore_stamps || lost=1
   move_group library/_rejected
-  python3 verify/claim.py "${group[@]}" >/dev/null 2>&1 || true
+  [ -n "$stamps" ] || python3 verify/claim.py "${group[@]}" >/dev/null 2>&1 || true
   log "REJECTED $name ($1; kept in library/_rejected/)"
+  [ -z "$lost" ] || { undecided=""; log "ERROR: could not put library/verified.json back; check it before the next ingest"; exit 1; }
 }
 
 undecided=""
-trap '[ -z "$undecided" ] || { undecided=""; reject "the run stopped before it was decided"; }' EXIT
+trap 'trap "" INT TERM; [ -z "$undecided" ] || { undecided=""; reject "the run stopped before it was decided"; }' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
@@ -118,8 +133,9 @@ for lang in rust react; do
     base="${d%.*}"; group=("$d"); for t in "$base".test.*; do [ -e "$t" ] && group+=("$t"); done
     name="$(basename "$d")" stamps=""
     why="$(unfit $lang "${group[@]}")" || why="${why:-it could not be checked}"
+    undecided=1
     if [ -z "$why" ]; then
-      stamps="$(cat library/verified.json)" undecided=1
+      stamps="$(cat library/verified.json)"
       move_group "library/$lang"
       why="$(check_draft $lang "${group[@]}")"
     fi
