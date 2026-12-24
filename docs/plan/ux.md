@@ -203,9 +203,11 @@ No screens.
 - AC-132: Each report of that check is one line, with control characters in a file name shown escaped. A run with no file list names each submodule under `.github/` or `.claude/` that it did not check, and still passes.
 - AC-133: A real PNG, JPEG, GIF, WebP or PDF passes that check in any folder. A file with only the name or only the first bytes of one is still checked, and so is an SVG.
 - AC-134: `template/docs/security-checks.md` gives one command that leaves out a file or a submodule. A test runs the command as written there.
-- AC-135: The CI suite fails when a file is added to or removed from `.github/workflows/`, and when any installed workflow gains a second `permissions` key or write access.
+- AC-135: The CI suite fails when a file is added to or removed from `.github/workflows/`, except an added exact copy of a workflow of the same name in `template/.github/workflows/`, and when any installed workflow gains a second `permissions` key or write access.
 - AC-136: The pinned-action checks pass only when the value of every `uses` key is itself a full commit. A commit in a comment, a `? uses` or escaped key, a lone CR or a NUL byte never hides an unpinned action.
-- AC-137: No existing check is removed or weakened, apart from the image and PDF rule in AC-133, and a renamed check is listed with both names. The S22-fix1 record rows match what was built.
+- AC-137: No existing check is removed or weakened, apart from the image and PDF rule in AC-133 and the four Ctrl-C checks deleted in P1-T7-flaky-1, and a renamed check is listed with both names. The S22-fix1 record rows match what was built.
+- AC-156: The workflow checks refuse a container image, in `container:`, `image:` or a service, unless it is pinned by its full digest. Every installed workflow and every one of this repository passes.
+- AC-157: The workflow checks accept a list of plain quoted items, such as `branches: ["main"]`, and a comment that holds quotes. Each refusal says which form is accepted.
 
 # Second feature (P1 rest and P2): acceptance criteria
 

@@ -221,7 +221,8 @@ Added 23/12/2026. No new trust boundary, secret, permission, dependency or actio
 
 - **Looser, chosen by the owner:** real images and PDFs are skipped in `.github/`, `.claude/` and `docs/plan/`, as binary files already are elsewhere. Text hidden inside a real image or PDF is then not reported. A file must match by both name and first bytes, so a script or instruction file cannot use the rule by its name alone.
 - **Stricter:** a stray byte or a `.gitattributes` encoding no longer hides a character, and a file name can no longer write its own line in the CI log.
-- Still not covered: the content of a submodule, which is now named in the output, and a file left out of the list by an owner-reviewed `.github/` change.
+- **Stricter:** a workflow of this repository, or an installed one, that names a container image must pin it by its full digest.
+- Still not covered: a Ctrl-C during a hidden key entry when the caller catches it (the flaky checks are deleted by the owner's choice); the content of a submodule, which is now named in the output, and a file left out of the list by an owner-reviewed `.github/` change.
 
 # Second feature (P1 rest and P2) security
 

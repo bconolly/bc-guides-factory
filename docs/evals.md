@@ -198,6 +198,7 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 23/12/2026 | S22-T3 | checks outside `tests/ci_test.sh` that a workflow lacks something still passed when their file was missing, although AC-90 covers every workflow check | judge | code-reviewer check of each criterion against all files it covers, not only the task's file list | 1 |
 | 23/12/2026 | S22-T4 | a background job sweep in `tests/ci_test.sh` could fail by chance, because its result was collected by process number after bash had forgotten it | test run after a merge | code-reviewer check of background jobs whose results are collected late | 1 |
 | 23/12/2026 | S33-T1 | a documented fail-safe limit was accepted although it broke AC-106: an unedited 0.2.0 project keeps its old files. The brief to the developer asked for that limit | judge | code-reviewer check of the change against the wording of the criterion | 1 |
+| 24/12/2026 | S23-T3 | the new check on the names in `.github/workflows/` failed in a clone of this repository upgraded with its own template, which adds `check.yml` (AC-30 against AC-135) | CI (suites shard 1, `root_upgrade`) and the full test run at slice end | code-reviewer and developer run `tests/root_upgrade_test.sh` when a task adds a check on files an upgrade writes | 1 |
 
 ## Unhobbling measures
 
