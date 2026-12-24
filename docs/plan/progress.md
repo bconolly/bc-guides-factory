@@ -177,3 +177,4 @@
 | S23-fix2 | done | 3 | base: 85b6c85022dc90ae3baf3a28551abfdff18c0322, head: 720d06687c82e660406cf023e7e14bf75e5ab59a, cause: S23-T4, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@3d, code-6@3f, code-7@3f, sec-1@2f, sec-2@3d, sec-3@3d |
 | slice S23 | judged-fail | 24/12/2026 |
 | slice S23 | accepted with open criteria: AC-157 | 24/12/2026 | msg: "Accept AC-157 as it is (Recommended)" |
+| S50-T1 | building | 0 | base: 988f6291e3e66c1f574d7aacd92ac05e2f3253ec |
