@@ -183,6 +183,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 23/12/2026 | bc-guides-factory | S30 | Acceptance criteria | fail | SCORE: 7 of 12 met. Five were partly met: the rules were written, but the first trial had not shown agents following them. | not exercised | not yet |
 | 23/12/2026 | bc-guides-factory | S30 | Acceptance criteria | pass | SCORE: 12 of 12 met, after S30-fix1 tested a made-up brain. Caveats: AC-80 rests on the owner's own count; for AC-81 the unreachable brain was a missing local folder. The owner signed off the slice on 23/12/2026. | not exercised | not yet |
 | 23/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 2 of 3 met (AC-107 and AC-108). AC-106 partly met: an unedited 0.2.0 project has no hash record, so its old `run.sh` is kept. | not exercised | not yet |
+| 24/12/2026 | bc-guides-factory | S40 | Acceptance criteria | fail | SCORE: 5 of 6 met. AC-151 partly met: the report says "slice unknown" for 52 done tasks whose slice is named in `plan.md`. | not exercised | not yet |
 
 ## Reviewer misses
 
@@ -198,6 +199,7 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 23/12/2026 | S22-T3 | checks outside `tests/ci_test.sh` that a workflow lacks something still passed when their file was missing, although AC-90 covers every workflow check | judge | code-reviewer check of each criterion against all files it covers, not only the task's file list | 1 |
 | 23/12/2026 | S22-T4 | a background job sweep in `tests/ci_test.sh` could fail by chance, because its result was collected by process number after bash had forgotten it | test run after a merge | code-reviewer check of background jobs whose results are collected late | 1 |
 | 23/12/2026 | S33-T1 | a documented fail-safe limit was accepted although it broke AC-106: an unedited 0.2.0 project keeps its old files. The brief to the developer asked for that limit | judge | code-reviewer check of the change against the wording of the criterion | 1 |
+| 24/12/2026 | S40-T2 | the sre report showed done tasks as "slice unknown" although `plan.md` names their slice, because a slice cell with an id and a name was not read | justicar | code-reviewer check of a reader's output on this repo's own records | 1 |
 
 ## Unhobbling measures
 

@@ -159,3 +159,5 @@
 | S40-T2 | done | 2 | base: acbb7db4013964e80d835bdf2ecd4f1e90fc12b0, head: 292090b0f81727239f7edf12350cc469c8563aa7, code: PASS, sec: PASS, deferred: 6, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2f, code-6@2d, sec-1@2f, sec-2@2f, sec-3@2f, sec-4@2f, sec-5@1d, sec-6@1d, sec-7@2f, sec-8@2d, sec-9@2d, sec-10@2d |
 | S40-T3 | done | 2 | base: dd67fbcb1f65d8af92d0c67fe5a261814067d1b7, head: 113010950fbe4e80f01dc75caa2f290ed4019bb2, code: PASS, sec: PASS, deferred: 7, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2d, sec-1@2f, sec-2@2f, sec-3@1d, sec-4@1d, sec-5@2f, sec-6@1d, sec-7@2f, sec-8@1d, sec-9@2d, sec-10@2d, msg: "Yes, until it recurs (Recommended)" |
 | S40-T4 | done | 2 | base: f89cec8c136d726606e7e81db24785629f9311e3, head: 9e7fac31d7f59414f279cb8b0ff9cd74bad3841a, code: PASS, sec: PASS, deferred: 4, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2d, code-6@2d, sec-1@2f, sec-2@2f, sec-3@1d, sec-4@2d |
+| slice S40 | judged-fail | 24/12/2026 |
+| S40-fix1 | building | 0 | base: 5620e432b776b90a8df9361ad6eb75e15830d42e, cause: S40-T2 |
