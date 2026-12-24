@@ -15,7 +15,7 @@ repo="${RAG_SOURCE_REPO:-}"
 claude_bin="${CLAUDE_BIN:-claude}"
 max="${MAX_DRAFTS:-3}"
 state="$ROOT/.auto-update-state"
-log() { printf '[%s] %s\n' "$(date '+%d/%m/%Y %H:%M:%S')" "$*"; }
+log() { printf '[%s] %s\n' "$(date '+%d/%m/%Y %H:%M:%S')" "$(printf '%s' "$*" | LC_ALL=C tr -c ' -~' '?')"; }
 
 [ "$dry" = 1 ] || { need "$claude_bin" "Install Claude Code."; need uv "Install uv."; require_db; require_embedder; }
 
@@ -58,6 +58,43 @@ import json; d=json.load(open(".auto-update.last.json")); u=d.get("usage",{})
 print("claude usage: in=%s cache_create=%s cache_read=%s out=%s turns=%s" % (u.get("input_tokens"),u.get("cache_creation_input_tokens"),u.get("cache_read_input_tokens"),u.get("output_tokens"),d.get("num_turns")))
 PY
 
+printable() { LC_ALL=C sed $'s/\033\\[[0-9;]*m//g' | LC_ALL=C tr -c '\n -~' '?'; }
+
+unfit() {
+  local lang="$1" f n own=0; shift
+  for f in "$@"; do
+    n="${f##*/}"
+    case "$n" in *[!A-Za-z0-9_.-]*) echo "its file name has characters other than A-Z a-z 0-9 . _ -"; return ;; esac
+    [ ! -e "library/$lang/$n" ] || { echo "the library already has a file of that name"; return; }
+    case "$n" in *.test.ts|*.test.tsx) own=1 ;; esac
+  done
+  [ "$lang" != react ] || [ "$own" = 1 ] || { echo "it has no test file of its own"; return; }
+  python3 verify/claim.py "$@" 2>&1
+}
+
+why_failed() {
+  local failed f; failed="$(sed -n 's/^FAIL: //p' <<<"$1" | paste -sd';' -)"; shift
+  [ -n "$failed" ] || { echo "the check did not finish; see .auto-update.log"; return; }
+  for f in "$@"; do
+    case ";$failed;" in *"/${f##*/};"*|*"/${f##*/} ("*) echo "its own test failed: $failed"; return ;; esac
+  done
+  case "$failed" in src/library/*|library/*) echo "another library test failed: $failed" ;; *) echo "the check failed: $failed" ;; esac
+}
+
+check_draft() {
+  local lang="$1" out rc=0; shift
+  uv run --quiet python -m rag.stale --repo "$repo" --strict --files "$1" 2>&1 | printable >>"$ROOT/.auto-update.log" \
+    || { echo "its source or source_quote was not found or is malformed"; return; }
+  out="$(scripts/verify.sh "$lang" 2>&1)" || rc=$?
+  printable <<<"$out" >>"$ROOT/.auto-update.log"
+  [ "$rc" = 0 ] || why_failed "$out" "$@"
+}
+
+move_group() {
+  local i
+  for i in "${!group[@]}"; do mv "${group[i]}" "$1/"; group[i]="$1/${group[i]##*/}"; done
+}
+
 # Move each draft into the library, test it alone, reject it if it fails.
 added=()
 for lang in rust react; do
@@ -66,14 +103,17 @@ for lang in rust react; do
     [ -e "$d" ] || continue
     case "$d" in *.test.*) continue ;; esac
     base="${d%.*}"; group=("$d"); for t in "$base".test.*; do [ -e "$t" ] && group+=("$t"); done
-    for g in "${group[@]}"; do mv "$g" "library/$lang/"; done
-    # verify.sh runs the tests; stale.py --strict also rejects a malformed or unfound source_quote.
-    if scripts/verify.sh $lang >>"$ROOT/.auto-update.log" 2>&1 \
-       && uv run --quiet python -m rag.stale --repo "$repo" --strict --files "library/$lang/$(basename "$d")" >>"$ROOT/.auto-update.log" 2>&1; then
-      added+=("$(basename "$d")"); log "ACCEPTED $(basename "$d")"
+    name="$(basename "$d")"
+    if why="$(unfit $lang "${group[@]}")" && [ -z "$why" ]; then
+      move_group "library/$lang"
+      why="$(check_draft $lang "${group[@]}")"
+    fi
+    if [ -z "$why" ]; then
+      added+=("$name"); log "ACCEPTED $name"
     else
-      for g in "${group[@]}"; do mv "library/$lang/$(basename "$g")" library/_rejected/; done
-      log "REJECTED $(basename "$d") (failed its tests; kept in library/_rejected/)"
+      move_group library/_rejected
+      python3 verify/claim.py "${group[@]}" >/dev/null 2>&1 || true
+      log "REJECTED $name ($why; kept in library/_rejected/)"
     fi
   done
 done
