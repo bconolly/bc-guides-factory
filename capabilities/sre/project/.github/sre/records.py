@@ -33,7 +33,8 @@ PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
 _TOKEN = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
 DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
 _CELL = re.compile(r":?-{3,}:?")
-_NAMED = re.compile(r"[ \t]*([A-Z]{1,6}-?[0-9]{1,4}|[A-Z]{2,6})[ \t][^\n]*")
+_NAMED = re.compile(r"[ \t]*(%s)[ \t][^\n]*" % report.SLICE_WORD)
+_BLANKS = re.compile(r"[ \t]{2,}")
 _VERDICT = re.compile(r"[*_` ]*(helped|hurt|no observed effect|confounded)\b", re.IGNORECASE)
 _MISSES = ["date", "task", "what slipped", "caught by", "gate that should have caught it", "times seen"]
 _TASKS = ["id", "input", "criteria", "check", "source", "status"]
@@ -301,21 +302,46 @@ _UNCLOSED = re.compile(r"OBSERVATION [A-Za-z0-9._-]+ \| Closing turn is recorded
 _OTHER = re.compile(r"OBSERVATION [A-Za-z0-9._-]+ \| (False alarm rate is known|Closing turn field is checked) \| .*")
 
 
-def _id_only(line):
-    """A table row of plan.md with each cell that goes on to name its slice cut to the id. observations.sh still
-    picks the section and the column, so the task cell and header rows stay. It splits on every pipe, so what
-    follows an escaped one is not the cell it looks like and stays too. A longer id, such as a task's, is not
-    cut out: in a table with no Slice column it would replace the task's slice.
+def _slice_column(cells):
+    """Where plan-slices.sh reads the slice under this header, or 0 when the header names no Slice column."""
+    named = [i for i in range(2, len(cells) - 1) if re.sub(r"[ \t`*]", "", cells[i].lower()) == "slice"]
+    return named[-1] if named else 0
+
+
+def _cut(line, column):
+    """The line with its slice cell cut to the id, when the cell goes on to name the slice. plan-slices.sh splits
+    on every pipe, so after an escaped one the cell at this place is not the slice cell.
     """
     cells = line.split("|")
-    if len(cells) < 3 or cells[0].strip(" \t") or re.search("task[ ]*id", cells[1].lower()):
-        return line
-    for i in range(2, len(cells)):
-        if cells[i - 1].endswith("\\"):
-            break
-        if match := _NAMED.fullmatch(cells[i]):
-            cells[i] = " %s " % match[1]
+    if column < len(cells) and not any(cell.endswith("\\") for cell in cells[1:column]):
+        if match := _NAMED.fullmatch(cells[column]):
+            cells[column] = " %s " % match[1]
     return "|".join(cells)
+
+
+def _scratch_plan(plan):
+    """plan.md as observations.sh is to read it. A table headed by a task id is read by its Slice column: its
+    cells are cut to the id, and without that column its rows are left out, or the second cell would be taken
+    for the slice. Any other table is passed on. As in plan-slices.sh, a heading ends a table's header. A run of
+    blanks in a row is made one, as the script takes quadratic time to strip a long one.
+    """
+    lines, kept, column = plan.split("\n"), [], None
+    for n, line in enumerate(lines, 1):
+        if line.startswith("## "):
+            column = None
+        elif line.lstrip(" \t").startswith("|"):
+            line = _BLANKS.sub(" ", line)
+            cells = line.split("|")
+            if re.search("task[ ]*id", cells[1].lower()):
+                column = _slice_column(cells)
+            elif n < len(lines) and _is_separator(lines[n].strip()):
+                column = None
+            elif column == 0:
+                continue
+            elif column:
+                line = _cut(line, column)
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def _parsed(output, task):
@@ -362,7 +388,7 @@ def _outcomes(text, plan):
     slices, deadline = {}, time.monotonic() + TIMEOUT
     with tempfile.TemporaryDirectory() as made:
         folder = Path(made)
-        (folder / "plan.md").write_text("\n".join(map(_id_only, plan.split("\n"))), encoding="utf-8")
+        (folder / "plan.md").write_text(_scratch_plan(plan), encoding="utf-8")
         for n, line in rows:
             if time.monotonic() >= deadline:
                 raise subprocess.TimeoutExpired("observations.sh", TIMEOUT)
@@ -375,7 +401,7 @@ def _outcomes(text, plan):
 
 @reader
 def review_outcomes(project):
-    """Counts per slice rather than findings. Without a plan every slice is unknown."""
+    """Counts per slice rather than findings. Without a plan only a fix task names its slice."""
     text = text_of(project, PROGRESS)
     if text is None:
         return None

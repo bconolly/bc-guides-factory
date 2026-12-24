@@ -283,7 +283,8 @@ def outcomes_are_checked():
     good = run([])
     row = dict({k: 1 for k in report.COUNTS}, slice="S1", evidence=[{"path": "docs/plan/progress.md", "line": 5}])
     assert not refused(json.dumps(dict(good, outcomes=[row])))
-    for change in ({"slice": "free text"}, {"slice": "T1" + ".1" * 40}, {"fixed": -1}, {"fixed": True}, {"late": 1.5},
+    assert not refused(json.dumps(dict(good, outcomes=[dict(row, slice="REN")])))
+    for change in ({"slice": "R"}, {"slice": "RENAMED"}, {"slice": "ren"}, {"slice": "free text"},{"slice": "T1" + ".1" * 40}, {"fixed": -1}, {"fixed": True}, {"late": 1.5},
                    {"tasks": "1"}, {"evidence": [{"path": "p", "line": 0}]}, {"note": "x"}):
         assert refused(json.dumps(dict(good, outcomes=[dict(row, **change)]))), change
     assert refused(json.dumps(dict(good, outcomes=[row, row])))
@@ -752,6 +753,15 @@ def hostile_lines():
             for text in (as_line, as_cell, verdict):
                 write(Path(made), {records.EVALS: text, records.TASKS: text})
                 read_all(Path(made))
+        done = table(["Task", "Status", "Turn", "Verdicts"], [["T1", "done", "1", "code: PASS, closed: none"]])
+        head = "## Slices and tasks\n| Task id | Slice |\n|---|---|\n"
+        for line in lines:
+            plans = [head + line + "\n", head + "| T1 " + line + " |\n"]
+            if line.count("|") > 2:
+                plans.append("## Slices and tasks\n| Task id " + line + "\n|---|\n")
+            for plan in plans:
+                write(Path(made), {records.PLAN: plan, records.PROGRESS: done})
+                read_all(Path(made))
 
 
 def long_subjects_stay_loadable():
@@ -786,6 +796,14 @@ def sliced(folder, plan, tasks):
     return {tasks[e["line"] - 3]: one["slice"] for one in loads([], found)["outcomes"] for e in one["evidence"]}
 
 
+def assert_slices(plan, expected):
+    """With LF and with CRLF line ends."""
+    with tempfile.TemporaryDirectory() as made:
+        for text in (plan, plan.replace("\n", "\r\n")):
+            seen = sliced(Path(made), text, list(expected))
+            assert seen == expected, {t: (expected[t], seen.get(t)) for t in expected if seen.get(t) != expected[t]}
+
+
 def slice_cells_with_names():
     rows = [("S40-T1", "S40 Harness report", "S40"), ("S33-T1", "S33", "S33"), ("REN-1", "REN Rename two agents", "REN"),
             ("REN-2", "REN", "REN"), ("T1", "", "unknown"), ("T2", "c4n slice", "unknown"), ("T3", "S40: c4n", "unknown"),
@@ -796,11 +814,24 @@ def slice_cells_with_names():
     plan += table(["Task id", "Slice"], [["D-1", "S2 c4n"], ["P1-T1", "P1 Close a feature"]])
     plan += table(["Task id", "Closes", "Check"], [["D-2", "S14-T5 and others", "c4n"], ["Z-1", "Z9 old shape", "c4n"]])
     expected = {t: name for t, _, name in rows}
-    expected.update({"E-1": "unknown", "P1-T1": "P1", "Z-1": "Z9", "NOPE-1": "unknown", "S7-fix1": "S7", "REN-fix1": "REN"})
-    with tempfile.TemporaryDirectory() as made:
-        for text in (plan, plan.replace("\n", "\r\n")):
-            seen = sliced(Path(made), text, list(expected))
-            assert seen == expected, {t: (expected[t], seen.get(t)) for t in expected if seen.get(t) != expected[t]}
+    expected.update({"E-1": "unknown", "P1-T1": "P1", "Z-1": "unknown", "NOPE-1": "unknown", "S7-fix1": "S7", "REN-fix1": "REN"})
+    assert_slices(plan, expected)
+
+
+def other_tables_change_no_slice():
+    """A table that names no Slice column must not replace a slice that another table gave."""
+    closes = ["AC-37 and AC-38", "S3 upload works", "BUG-8 in the rag ports", "S15-T3-sec-6", "S4-T1-sec-2, S4-T1-sec-3"]
+    cells = ["S5", "S5", "S5 Uploads", "S5 Uploads", "S5"]
+    tasks = ["S5-T%d" % n for n in range(1, 6)]
+    plan = "## Slices and tasks\n\n" + table(["Task id", "Slice"], list(map(list, zip(tasks, cells))))
+    plan += table(["Task id", "Closes", "VERIFY"], [[t, c, "c4n"] for t, c in zip(tasks, closes)])
+    plan += table(["Task id", "Slice"], [["S5-T6", "S5"]])
+    plan += table(["Task", "Closes"], [["S5-T6", "AC-37 and AC-38"]])
+    plan += "## Slices and tasks, older\n\n" + table(["Task id", "Closes"], [["O-1", "S3"], ["O-2", "S3 upload works"]])
+    plan += "## Slices and tasks, no task id header\n\n" + table(["Task", "Slice"], [["H-1", "S6"], ["H-2", "S6 Uploads"]])
+    expected = dict.fromkeys(tasks + ["S5-T6"], "S5")
+    expected.update({"O-1": "unknown", "O-2": "unknown", "H-1": "S6", "H-2": "unknown"})
+    assert_slices(plan, expected)
 
 
 def slice_cells_read_as_their_id():
@@ -821,8 +852,10 @@ def slice_cells_read_as_their_id():
                 row = ["c4n text"] * len(head)
                 row[0], row[at] = task, cell
                 rows.append(row)
-                expected[task] = want
+                expected[task] = want if any("Slice" in n for n in head) else "unknown"
             plan = "## Slices and tasks\n" + table(head, rows)
+            closes = ["S77", "AC-1 and AC-2", "S3 upload works", "S15-T3-sec-6"]
+            plan += table(["Task id", "Closes"], [[task, r.choice(closes)] for task in expected])
             if r.random() < 0.3:
                 plan = plan.replace("\n", "\r\n")
             assert sliced(Path(made), plan, list(expected)) == expected, (case, plan)
@@ -841,9 +874,12 @@ def this_repo_names_its_slices(root):
         elif column and "\\|" not in line and re.fullmatch(r"(S[0-9]+|P[0-9]+|REN)( .*)?", cells[column]):
             named[cells[1]] = cells[column].split()[0]
     progress = (root / records.PROGRESS).read_text(encoding="utf-8").split("\n")
-    wrong = [(progress[e["line"] - 1].split("|")[1].strip(), one["slice"])
-             for one in records.review_outcomes(root) for e in one["evidence"]
-             if one["slice"] == "unknown" and progress[e["line"] - 1].split("|")[1].strip() in named]
+    wrong = []
+    for one in records.review_outcomes(root):
+        for e in one["evidence"]:
+            task = progress[e["line"] - 1].split("|")[1].strip()
+            if task in named and one["slice"] != named[task]:
+                wrong.append((task, named[task], one["slice"]))
     assert not wrong, wrong
 
 
@@ -884,7 +920,8 @@ check "rows with many long ids give findings a report can hold" recprop "long_su
 check "every cited line is kept, up to the row limit over all tables" recprop "every_line_is_kept_within_the_row_limit()"
 check "a slice cell that goes on to name the slice reads as its id" recprop "slice_cells_with_names()"
 check "property: a slice cell reads as its leading id, and as unknown without one" recprop "slice_cells_read_as_their_id()"
-check "no done task of this repo reads unknown while its plan row names a slice" recprop "this_repo_names_its_slices(Path(sys.argv[1]))" "$ROOT"
+check "a table that names no Slice column changes no task's slice" recprop "other_tables_change_no_slice()"
+check "every done task of this repo reads the slice its plan row names" recprop "this_repo_names_its_slices(Path(sys.argv[1]))" "$ROOT"
 
 R="$W/rec"; mkdir -p "$R/.claude/skills/build-slice"; git -C "$R" init -q
 printf 'touch "%s"\n' "$W/ran-project-script" > "$R/.claude/skills/build-slice/observations.sh"

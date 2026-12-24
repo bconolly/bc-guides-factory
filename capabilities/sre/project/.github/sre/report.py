@@ -18,7 +18,10 @@ ANY_ID = re.compile(r"SRE-[a-z]{1,20}(?:-[a-z]{1,20}){0,5}-" + _HASH)
 CLOSABLE = ("miss-without-eval", "repeated-miss")
 DECISIONS = "decisions"
 _REFUSED_EARLIER = " (one was found but refused: another report version, damaged or altered)"
-_SHORT_ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
+_STEM = r"[A-Z]{1,6}-?[0-9]{1,4}"
+_LETTERS = "[A-Z]{2,6}"
+SLICE_WORD = "%s|%s" % (_STEM, _LETTERS)
+_SHORT_ID = re.compile(_STEM + r"(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
 OUTCOMES = "review outcomes"
 COUNTS = ("tasks", "fixed", "deferred", "accepted", "withdrawn", "late", "unclosed")
 _OUTCOME_LINE = ("  - Slice %(slice)s: fixed %(fixed)d, deferred %(deferred)d, accepted %(accepted)d, withdrawn "
@@ -49,7 +52,7 @@ def is_id(word):
 
 def is_slice(word):
     """A slice may also be named in capitals alone, too short to carry any text."""
-    return is_id(word) or re.fullmatch("[A-Z]{2,6}", word) is not None
+    return is_id(word) or re.fullmatch(_LETTERS, word) is not None
 
 
 def finding_id(rule, subject):
