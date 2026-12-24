@@ -11,7 +11,7 @@ Turns 2 to 4 print `FILES: n/a (turn <n>)`. Fix turns are not coverage-checked, 
 ## Quoted lines (every turn that returns findings)
 1. Write only the lines that start with `CR-` or `SR-`, word for word, to a scratch file (from `mktemp`, written with the Write tool or `printf '%s\n'`, never an unquoted echo or heredoc) and run `bash .claude/skills/build-slice/check-quotes.sh <base> <head> < <file>`, then delete the file. Prefer this route. If you use a quoted heredoc instead, use a fresh random delimiter, checked not to occur in the text. Pass only `CR-` and `SR-` lines, never other reviewer text. `<base>` and `<head>` are as in Coverage.
 2. For each `QUOTE-MISSING <id>`, call that reviewer again, same turn number, to re-quote or withdraw that finding. A `QUOTE-MOVED` is a warning only.
-3. If it is still missing, pass the finding to the developer marked `location unverified`. Never drop a finding automatically, so never drop on a failed check: if it cannot be verified, keep it.
+3. If it is still missing, pass the finding to the techmarine marked `location unverified`. Never drop a finding automatically, so never drop on a failed check: if it cannot be verified, keep it.
 4. Other formats (STRIDE rows, hardening notes) are not checked.
 5. Turns 2 to 4: only a new or still-open finding uses the full `CR-`/`SR-` format. A fixed or withdrawn one is `CR-<n> | fixed` or `SR-<n> | withdrawn`, which check-quotes.sh skips.
 
