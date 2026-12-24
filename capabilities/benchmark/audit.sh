@@ -9,7 +9,7 @@ MEASURE_CHARS='-A-Za-z0-9 ._:,/=\t'
 DIFF_PROMPT_MAX=60000
 AUDIT_TURNS=25
 AUDIT_TIMEOUT_SECS="${AUDIT_TIMEOUT_SECS:-1800}"
-AUDITED=(.claude/agents/code-reviewer.md .claude/agents/security-reviewer.md .claude/skills/simplify/SKILL.md)
+AUDITED=(.claude/agents/commissar.md .claude/agents/inquisitor.md .claude/skills/simplify/SKILL.md)
 
 usage() { echo "usage: audit.sh --run-dir <dir> --project <dir> --baseline <sha> --max-budget-usd N [--range <base>..<head>]" >&2; exit 2; }
 
@@ -86,6 +86,16 @@ prepare_diff() {
   if [ "$diff_bytes" -gt "$DIFF_PROMPT_MAX" ]; then diff_truncated=yes; else diff_truncated=no; fi
 }
 
+# A Baseline from before the agents were renamed holds the reviewer texts under their old names.
+audited_text() {
+  local f="$1"
+  gitx -C "$factory" cat-file -e "$baseline:$f" 2>/dev/null || case "$f" in
+    */commissar.md) f="${f%/*}/code-reviewer.md" ;;
+    */inquisitor.md) f="${f%/*}/security-reviewer.md" ;;
+  esac
+  gitx -C "$factory" show "$baseline:$f"
+}
+
 auditor_prompt() {
   local f marker cut="the whole diff"
   marker=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
@@ -95,7 +105,7 @@ auditor_prompt() {
     "Apply the three texts below to the diff. Their tool and turn rules do not apply: this is one pass." \
     "Print findings only as lines that start with CR- (code review), SR- (security review) or SIMPLIFY | (simplify). Print nothing else that starts with those prefixes."
   for f in "${AUDITED[@]}"; do
-    printf '\n=== TEXT: %s ===\n' "$f"; gitx -C "$factory" show "$baseline:$f"
+    printf '\n=== TEXT: %s ===\n' "$f"; audited_text "$f"
   done
   printf '\n=== DIFF %s (%s; binary hunks left out) ===\n' "$marker" "$cut"
   printf 'CHANGED FILES (git diff --name-status):\n'; gitx -C "$project" diff --name-status "$diff_base" "$diff_head"

@@ -1,6 +1,6 @@
 # Review guide
 
-Read by the local `/code-review` command (Claude Code v2.1.333 or later) and by the `code-reviewer` agent.
+Read by the local `/code-review` command (Claude Code v2.1.333 or later) and by the `commissar` agent.
 
 ## What failure means here
 The worst bug is a change that skips an approval, weakens a check or leaks a secret. Weigh every finding against that first.

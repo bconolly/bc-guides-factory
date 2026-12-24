@@ -41,11 +41,11 @@ Plan first, then build and check.
 2. **UX, then architecture.** Mockups become goals and acceptance criteria. The architecture follows DDD, vertical slices and SOLID, with ACID transactions wherever there is a data store.
 3. **Security, cost and CI.** You answer the authentication, authorisation and roles questions up front, and fill in `docs/plan/security.md` for each trust boundary.
 4. **Approval.** Nothing is built until you approve the plan.
-5. **Build.** Red/green TDD, commits of 400 lines or fewer and methods under 100 lines. Logic gets property tests (`proptest`, `fast-check`). The developer is told to run the linter on every edit, task tests on every task and all tests when a slice is done. Results from mutation testing and coverage are signals, never gates (`mutation-and-coverage.md`).
-6. **Review.** The reviewers run on a different model from the developer.
-7. **Stop at three.** Developer and reviewers get at most three turns, then you are asked. A loop that retries until it finishes isn't bad, but you learn less from it.
+5. **Build.** Red/green TDD, commits of 400 lines or fewer and methods under 100 lines. Logic gets property tests (`proptest`, `fast-check`). The techmarine is told to run the linter on every edit, task tests on every task and all tests when a slice is done. Results from mutation testing and coverage are signals, never gates (`mutation-and-coverage.md`).
+6. **Review.** The reviewers run on a different model from the techmarine.
+7. **Stop at three.** Techmarine and reviewers get at most three turns, then you are asked. A loop that retries until it finishes isn't bad, but you learn less from it.
 
-Any failed check goes back to the developer.
+Any failed check goes back to the techmarine.
 
 ## Get started
 
@@ -75,16 +75,16 @@ For a non-Rust stack, the upgrade lists any unchanged Rust-only files and asks o
 
 | Agent | Model | Job |
 |---|---|---|
-| `developer` | Sonnet | Builds one task, test first. Writes all the code. |
-| `code-reviewer` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. |
-| `security-reviewer` | Opus | Reviews every change with the security-audit skill in guidance mode, the STRIDE table and new dependencies. Read-only. Both reviewers also name `mcp__plugin_armature-rag_snippets__search_snippets` and `mcp__plugin_armature-rag_snippets__get_snippet`, used only if you installed the optional snippet library (`capabilities/rag/`). Not yet verified in a real session. |
+| `techmarine` | Sonnet | Builds one task, test first. Writes all the code. |
+| `commissar` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. |
+| `inquisitor` | Opus | Reviews every change with the security-audit skill in guidance mode, the STRIDE table and new dependencies. Read-only. Both reviewers also name `mcp__plugin_armature-rag_snippets__search_snippets` and `mcp__plugin_armature-rag_snippets__get_snippet`, used only if you installed the optional snippet library (`capabilities/rag/`). Not yet verified in a real session. |
 | `justicar` | Opus | Optional. Scores a finished slice against the acceptance criteria and gives a row for `docs/evals.md`. Read-only. |
-| `reader` | Haiku | Reads one long document and answers numbered questions with verbatim quotes and locations, or `NOT FOUND`. Read-only. For specs, PDFs and long plan files, never for review. Haiku may miss detail, so the developer reads the original for anything it changes. |
+| `servitor` | Haiku | Reads one long document and answers numbered questions with verbatim quotes and locations, or `NOT FOUND`. Read-only. For specs, PDFs and long plan files, never for review. Haiku may miss detail, so the techmarine reads the original for anything it changes. |
 | `doc-writer` | Haiku | Writes release notes and updates READMEs from a commit log or diff, only when you ask. No shell, so the main session passes the log or diff in. Told to edit only READMEs and release notes (a prompt rule, not enforced). |
-| `designer` | Sonnet | Builds static mockups and screenshots and drafts acceptance criteria. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
+| `artificer` | Sonnet | Builds static mockups and screenshots and drafts acceptance criteria. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
 | `magos` | Opus | Writes the architecture, slices and tasks, cost estimate and STRIDE rows. Told to write only under `docs/plan/` (a prompt rule, not enforced). |
 
-Each agent's model is set in its frontmatter. Keep the reviewers on a different model from the developer.
+Each agent's model is set in its frontmatter. Keep the reviewers on a different model from the techmarine.
 
 Optional: run `/advisor fable` on your own machine so a stronger model is consulted at decision points.
 
@@ -93,18 +93,18 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 | Guide stage | Chapter | Component |
 |---|---|---|
 | Intent interview | 2 | `intent-interview` skill |
-| UX mockups to acceptance criteria | 3 | `ux` skill and `designer` agent |
+| UX mockups to acceptance criteria | 3 | `ux` skill and `artificer` agent |
 | Architecture | 4 | `architecture` skill and `magos` agent |
 | Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size, and a `security` job: hidden Unicode, gitleaks, new-dependency age, cargo-deny, Semgrep report; see `docs/security-checks.md`) |
 | Approval gate | 6 | `plan-approval` skill and `plan-gate.sh` hook |
-| TDD build | 7 | `tdd` skill (with `property-tests.md` and `mutation-and-coverage.md`), `developer` agent, `format.sh` hook |
-| Review, justicar, three turn cap | 8, 9 | `build-slice` skill, `code-reviewer`, `security-reviewer`, `justicar`, `review-check.sh` hook |
+| TDD build | 7 | `tdd` skill (with `property-tests.md` and `mutation-and-coverage.md`), `techmarine` agent, `format.sh` hook |
+| Review, justicar, three turn cap | 8, 9 | `build-slice` skill, `commissar`, `inquisitor`, `justicar`, `review-check.sh` hook |
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
 | Existing code read first (optional) | n/a | `existing-code` skill, read-only, writes `docs/plan/existing-code.md` for the interview to read |
 | Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test (or, for a behaviour-preserving change such as a rename, a change route), a one-row plan you approve, then `build-slice` with both reviewers |
 | Re-run a fixed task list after a harness change (optional) | n/a | `eval-set` skill and `docs/eval-tasks.md`: tasks and criteria taken from real failures, re-run after any change to an agent, skill or hook |
 | Shared agent workflow for other recurring work (optional) | n/a | `new-factory` skill: notice, plan, shadow run, then improve, with a one-page brief in `docs/factories/` |
-| Clean up a change for reuse, simplification, efficiency and altitude (optional) | n/a | `/simplify` skill: four read-only review angles, fixes go to the `developer` agent. Unproven |
+| Clean up a change for reuse, simplification, efficiency and altitude (optional) | n/a | `/simplify` skill: four read-only review angles, fixes go to the `techmarine` agent. Unproven |
 | After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
 
 ## Safety
