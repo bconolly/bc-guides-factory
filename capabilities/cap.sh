@@ -151,7 +151,7 @@ write_record() {
 }
 check_open() {
   local need
-  if need="$(armature_unwritable "$project" "$@")" || need="$(armature_unreadable "$project" "read, write and search" "$(record_file project)" "$(record_file local)")"; then
+  if need="$(armature_unwritable "$project" "$1")" || need="$(armature_unreadable "$project" "read, write and search" "${@:2}")"; then
     refuse "nothing changed: give yourself $need, then run this again"
   fi
 }
@@ -209,8 +209,8 @@ do_install() {
   [ "$sc" != none ] || refuse "$name is run per use and installs nothing. See capabilities/$name/$(jq -r .docs "$m")"
   miss="$(missing_requires "$name")"; [ -z "$miss" ] || refuse "$name needs: $miss"
   local mark json rc=0; mark="$(marker_of "$name")"
-  check_open "$mark"
-  f="$(record_file "$sc")"; check_record_path "$f"
+  f="$(record_file "$sc")"; check_open "$mark" "$f"
+  check_record_path "$f"
   check_marker_path "$mark"
   mkdir -p "$project/.armature"; : > "$mark"
   [ "$sc" != local ] || ignore_local "$mark"
@@ -226,8 +226,8 @@ do_install() {
 do_uninstall() {
   local m sc v f; load_cap
   [ "$sc" != none ] || refuse "$name installs nothing, so there is nothing to uninstall"
-  check_open
-  f="$(record_file "$sc")"; check_record_path "$f"
+  f="$(record_file "$sc")"; check_open "" "$f"
+  check_record_path "$f"
   local mark; mark="$(marker_of "$name")"; check_marker_path "$mark"
   run_command "$name" uninstall "${extra[@]+"${extra[@]}"}" || { echo "cap: $name uninstall failed (exit $?); record kept" >&2; exit 1; }
   if [ -f "$f" ]; then write_record "$f" "$(read_record "$f" | jq --arg n "$name" 'del(.capabilities[$n])')"; fi

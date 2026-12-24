@@ -686,6 +686,8 @@ for how in bom utf16 nul empty blank cr cut; do
   check "but not a file it wrote over a $how record" cmp -s "$(capsrc "$UF3" "$RUNREL")" "$U/$RUNREL"
 done
 check "install says why it ignores the record" grep -qF "ignoring the hash record: $REC is not" <<<"$said"
+kept_doc; damage bom; upinstall "$U" --force
+check "--force over such a record says it replaces the differing files" eval 'grep -qF "so --force replaces differing files, never $SCOPEREL" <<<"$OUT" && ! grep -qF "differing files are kept" <<<"$OUT"'
 kept_doc; damage bom; upinstall "$U"; doc_back; later >/dev/null 2>&1
 check "install over a damaged record keeps the mark of a differing file" doc_stays
 for force in "" --force; do
@@ -787,8 +789,14 @@ if [ "$BINDS" = 1 ]; then
   rm -rf "$U"; mkdir -p "$U"; as_bound; upinstall "$U"; BOUND=(); take_back "$U"
   check "a first install by that user still works" eval '[ $CODE = 0 ] && [ -s "$U/$REC" ]'
   kept_doc; doc_back; rm -rf "$W/outer"; mkdir -p "$W/outer"; cp -a "$U" "$W/outer/p"; hand_over "$W/outer"
-  OUT="$(cd "$W/outer/p" && chmod 600 "$W/outer" && ${UNPRIV[@]+"${UNPRIV[@]}"} bash "$UI" uninstall --project . 2>&1)"; CODE=$?; chmod 755 "$W/outer"; take_back "$W/outer"
+  outer() { OUT="$(cd "$W/outer/p" && chmod 600 "$W/outer" && ${UNPRIV[@]+"${UNPRIV[@]}"} bash "$@" --project . 2>&1)"; CODE=$?; chmod 755 "$W/outer"; }
+  outer "$UI" uninstall
   check "uninstall of a project under a folder it cannot search removes nothing" eval '[ $CODE = 2 ] && cmp -s "$(upsrc "$DOC")" "$W/outer/p/$DOC" && cmp -s "$U/$REC" "$W/outer/p/$REC" && grep -qF "give yourself search permission on" <<<"$OUT"'
+  outer "$UI" status
+  check "status under a folder it cannot search calls the files blocked, not missing" eval 'grep -qF "blocked  $RUNREL" <<<"$OUT" && ! grep -qF "missing  " <<<"$OUT"'
+  outer "$UCAP" doctor
+  check "doctor under a folder it cannot search does not report a clean project" eval 'grep -qF "cannot be ruled out: give yourself search permission on" <<<"$OUT" && ! grep -qF " 0 warnings" <<<"$OUT"'
+  take_back "$W/outer"
   for dir in .github .github/active-security; do
     old_kept; blind "$U/$dir"; said="$(${BOUND[@]+"${BOUND[@]}"} bash "$UI" status --project "$U" 2>&1)"; uun; sighted "$U/$dir"
     check "status calls a file under an unsearchable $dir blocked, not missing" grep -qF "blocked  $RUNREL" <<<"$said"

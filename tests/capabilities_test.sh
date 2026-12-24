@@ -343,6 +343,17 @@ if permissions_bind "$W"; then
   done
   fresh_z; before="$(tree_of "$Z")"; bound "$Z/.armature/demo.incomplete" 400 install demo
   check "cap.sh install stops cleanly when the marker cannot be written" refused_clean "write permission on $Z/.armature/demo.incomplete"
+  two_records() { rm -rf "$Z"; mkdir -p "$Z"; good_install "$Z"; bash "$CAP" install shared --project "$Z" >/dev/null 2>&1; before="$(tree_of "$Z")"; calls="$(cat "$W/demo.calls")"; }
+  for c in install uninstall; do
+    two_records; bound "$Z/.armature/capabilities.json" 000 $c demo
+    check "cap.sh $c goes on when only the other scope's record cannot be read" eval '[ $CODE = 0 ]'
+    two_records; bound "$Z/.armature/capabilities.local.json" 000 $c demo
+    check "cap.sh $c stops when its own record cannot be read" refused_clean "read permission on $Z/.armature/capabilities.local.json"
+  done
+  for f in capabilities.json capabilities.local.json; do
+    two_records; bound "$Z/.armature/$f" 000 setup --add demo --yes
+    check "cap.sh setup stops when $f cannot be read" refused_clean "read permission on $Z/.armature/$f"
+  done
   rm -rf "$Z"; mkdir -p "$Z"; before="$(tree_of "$Z")"; calls="$(cat "$W/demo.calls")"; bound "$Z" 500 install demo
   check "cap.sh install stops cleanly when .armature cannot be made" refused_clean "write permission on $Z"
 else

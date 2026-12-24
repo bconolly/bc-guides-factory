@@ -84,6 +84,7 @@ record_rel=.armature/active-security.sha256
 
 unseen() {
   local dir="$project/$1"
+  ! armature_unentered "$project" >/dev/null || return 0
   while dir="${dir%/*}"; [ "$dir" != "$project" ] && [ ! -e "$dir" ]; do [ ! -L "$dir" ] || return 0; done
   [ -d "$dir" ] && [ ! -x "$dir" ]
 }
@@ -214,7 +215,9 @@ do_install() {
   list=(); hashes=""; kept=0; done_count=0; wrote=""
   declare -gA claim=()
   record_usable || fresh=1
-  if record_refused; then say "ignoring the hash record: $record_trouble, so differing files are kept"; fi
+  local fate="differing files are kept"
+  [ "$force" = 0 ] || fate="--force replaces differing files, never docs/plan/scope.toml"
+  if record_refused; then say "ignoring the hash record: $record_trouble, so $fate"; fi
   mapfile -t list < <(files)
   for entry in "${list[@]}"; do
     IFS=$'\t' read -r kind rel <<<"$entry"
