@@ -44,10 +44,10 @@ def collect(project):
     return list(findings.values()), outcomes, unread, not_measured
 
 
-def decided(project):
+def decided(project, today):
     """(latest decisions, None), or (None, why) when the file is present and cannot be read."""
     try:
-        return decisions.latest(project), None
+        return decisions.latest(project, today), None
     except records.Unreadable as error:
         return None, str(error)
 
@@ -129,15 +129,17 @@ def run_report(args, now):
     out = checked_out(Path(args.out) if args.out is not None else runs / run, project)
     previous, refused = (load_file(args.previous), False) if args.previous is not None else newest_earlier(runs, run)
     findings, outcomes, unread, not_measured = collect(project)
-    latest, why = decided(project)
+    latest, why = decided(project, now.date())
+    closed = 0
     if why:
         unread.append({"source": report.DECISIONS, "why": why})
     else:
-        findings = [f for f in findings if not report.closes(latest, f)]
+        standing = [f for f in findings if not report.closes(latest, f)]
+        closed, findings = len(findings) - len(standing), standing
     result = report.tally(report.compare(previous, {
         "schema": report.SCHEMA, "run": run, "head": head_of(project), "compared_with": None,
         "findings": findings, "gone": [], "outcomes": outcomes, "unread": unread, "not_measured": not_measured,
-        "decisions": None, "refused_earlier": refused}), latest)
+        "decisions": None, "refused_earlier": refused}), latest, closed)
     write(out, result)
     return out / "report.md", 1 if unread else 0
 

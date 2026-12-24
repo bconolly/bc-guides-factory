@@ -66,13 +66,22 @@ def _kept_in_full(f):
     return bool(f["evidence"]) and any(re.fullmatch(s, f["detail"]) for s in _SENTENCES.get(f["rule"], ()))
 
 
+def _shown(char):
+    return char.isprintable() and not _HIDDEN.match(char)
+
+
+def visible(text):
+    """Whether anything in `text` can be seen."""
+    return any(_shown(c) and not c.isspace() for c in text)
+
+
 def _require(ok):
     if not ok:
         raise ValueError("not an SRE report")
 
 
 def _text(value):
-    _require(isinstance(value, str) and value.isprintable() and len(value) <= 500 and not _HIDDEN.search(value))
+    _require(isinstance(value, str) and len(value) <= 500 and all(map(_shown, value)))
 
 
 def _matches(pattern):
@@ -121,8 +130,8 @@ def _record(**fields):
 
 
 def _counts(value):
-    _record(merged=_count, reported=_count, unraised=_count)(value)
-    _require(value["merged"] <= value["reported"] and value["unraised"] <= value["reported"])
+    _record(merged=_count, reported=_count, unraised=_count, closed=_count)(value)
+    _require(all(value[name] <= value["reported"] for name in ("merged", "unraised", "closed")))
 
 
 _EVIDENCE = _record(path=_text, line=lambda v: _require(type(v) is int and v >= 1))
@@ -178,13 +187,15 @@ def closes(latest, f):
     return f["rule"] in CLOSABLE and latest.get(f["id"]) == "no-eval"
 
 
-def tally(report, latest):
-    """Merged is counted over some of the ids that reported counts, so it cannot be the larger."""
+def tally(report, latest, closed=0):
+    """`closed` findings were left out of the report by a decision.
+
+    Merged is counted over some of the ids that reported counts, so it cannot be the larger."""
     if latest is None:
         return dict(report, decisions=None)
     reported = {f["id"] for f in report["findings"]} | latest.keys()
     return dict(report, decisions={
-        "merged": sum(word == "merged" for word in latest.values()), "reported": len(reported),
+        "merged": sum(word == "merged" for word in latest.values()), "reported": len(reported), "closed": closed,
         "unraised": sum(i[len("SRE-"):].rpartition("-")[0] not in RULES for i in latest)})
 
 
@@ -243,6 +254,8 @@ def _summary(report):
               else "Merged not counted: the decisions file could not be read.")
     lines = ["%d findings%s. New %d, still open %d, not checked %d, gone %d. %s"
              % (len(found), ": " + ", ".join(counts) if counts else "", *marks, len(report["gone"]), merged)]
+    if decided:
+        lines.append("Closed by decision: %d." % decided["closed"])
     if decided and decided["unraised"]:
         lines.append("Decisions for a rule this version does not raise: %d." % decided["unraised"])
     return lines

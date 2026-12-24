@@ -367,10 +367,12 @@ def merged_is_never_above_reported():
 
 
 def counts_are_checked():
-    good = dict(run([]), decisions={"merged": 1, "reported": 2, "unraised": 0})
+    good = dict(run([]), decisions={"merged": 1, "reported": 2, "unraised": 0, "closed": 0})
     assert not refused(json.dumps(good))
-    for change in ({"merged": 3}, {"unraised": 3}, {"merged": -1}, {"merged": True}, {"reported": "2"}, {"note": 1}):
+    for change in ({"merged": 3}, {"unraised": 3}, {"merged": -1}, {"merged": True}, {"reported": "2"}, {"note": 1},
+                   {"closed": 3}, {"closed": -1}, {"closed": True}):
         assert refused(json.dumps(dict(good, decisions=dict(good["decisions"], **change)))), change
+    assert refused(json.dumps(dict(good, decisions={"merged": 1, "reported": 2, "unraised": 0})))
     assert refused(json.dumps({k: v for k, v in good.items() if k != "decisions"}))
     assert refused(json.dumps(dict(good, refused_earlier=1)))
     assert refused(json.dumps(dict(good, schema=1)))
@@ -930,9 +932,9 @@ def line(*cells):
     return "\t".join(cells)
 
 
-def read(made, text):
+def read(made, text, today=datetime.date(2027, 1, 9)):
     write(Path(made), {decisions.NAME: text})
-    return decisions.latest(Path(made))
+    return decisions.latest(Path(made), today)
 
 
 def order_does_not_matter():
@@ -978,13 +980,15 @@ def refused_rows():
         assert read(made, line(IDS[3], *good[1:])) == {IDS[3]: "merged"}
         for at, value, why in ((0, "SRE-miss-without-eval-xyz", "a finding id"), (0, "c4n", "a finding id"),
                                (1, "31/02/2026", "a date"), (1, "1/2/2026", "a date"), (2, "Merged", "an unknown decision"),
-                               (4, "  ", "a row without the owner's words")):
+                               (4, "  ", "a row without the owner's words"), (4, "\u200b\ufe0f ", "a row without"),
+                               (4, "\u3164\u2800\U000e0100", "a row without")):
             try:
                 read(made, line(*good[:at], value, *good[at + 1:]))
             except records.Unreadable as error:
                 assert str(error).startswith(why) and "c4n" not in str(error), (value, str(error))
             else:
                 raise AssertionError(value)
+        assert read(made, line(*good[:4], "\u2764\ufe0f")) == {IDS[0]: "merged"}
         many = (line(*good) + "\n") * (records.MAX_ROWS + 1)
         for text in (line(*good[:4]), line(*good, "more"), many, "x" * (records.MAX_BYTES + 1)):
             try:
@@ -992,6 +996,29 @@ def refused_rows():
             except records.Unreadable:
                 continue
             raise AssertionError(text[:60])
+
+
+def a_decision_cannot_be_dated_ahead():
+    """An owner ahead of UTC may rightly write tomorrow's UTC date."""
+    with tempfile.TemporaryDirectory() as made:
+        for today, last, over in (((2026, 12, 24), "25/12/2026", "26/12/2026"), ((2026, 12, 31), "01/01/2027", "02/01/2027"),
+                                  ((2026, 12, 24), "01/01/2000", "31/12/9999")):
+            today = datetime.date(*today)
+            assert read(made, line(IDS[0], last, "merged", "", "yes"), today) == {IDS[0]: "merged"}, last
+            try:
+                read(made, line(IDS[0], over, "merged", "", "yes") + "\n" + line(IDS[0], last, "no-eval", "", "yes"), today)
+            except records.Unreadable as error:
+                assert str(error) == "a decision is dated after tomorrow", over
+            else:
+                raise AssertionError(over)
+        rows = [row("a")]
+        for date, want in (("25/12/2026", "Closed by decision: 1."), ("26/12/2026", "a decision is dated after tomorrow")):
+            project, out = Path(made) / want[:1], Path(made) / ("out-" + want[:1])
+            write(project, {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, rows),
+                            decisions.NAME: line(ids_in(rows)[0], date, "no-eval", "", "yes")})
+            with contextlib.redirect_stdout(io.StringIO()):
+                sre.main(["report", "--project", str(project), "--out", str(out)], now=NOW)
+            assert want in (out / "report.md").read_text(), want
 
 
 def no_words_reach_a_report():
@@ -1009,7 +1036,7 @@ def no_words_reach_a_report():
             write(project, {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, miss), decisions.NAME: "\n".join(said)})
             before = (project / decisions.NAME).read_bytes()
             with contextlib.redirect_stdout(io.StringIO()):
-                code = sre.main(["report", "--project", str(project), "--out", str(out)])
+                code = sre.main(["report", "--project", str(project), "--out", str(out)], now=NOW)
             written = (out / "report.json").read_text() + (out / "report.md").read_text()
             assert code == (case % 3 == 0) and not any(word in written for word in (MARK, "img", "zzqx")), (case, code)
             assert (project / decisions.NAME).read_bytes() == before, case
@@ -1076,6 +1103,7 @@ def repeated_misses_are_ruled_on():
     with tempfile.TemporaryDirectory() as made:
         text = report_on(made, "1", rows, both)
         counts(text, "0 findings. New 0")
+        counts(text, "\nClosed by decision: 4.\n")
         counts(report_on(made, "2", rows, BROKEN, "1"), "New 0, still open 0, not checked 4, gone 0.")
         counts(report_on(made, "3", rows, both, "2"), "New 0, still open 0, not checked 0, gone 0.")
         text = report_on(made, "4", more, both + ids_in(more), "3")
@@ -1128,6 +1156,7 @@ check "property: any text as the decisions file is read or refused" decprop "any
 check "a bad row is refused with a fixed reason" decprop "refused_rows()"
 check "property: no owner's words or reference reach a report" decprop "no_words_reach_a_report()"
 check "good, unreadable, unreadable and good decisions keep every mark right" decprop "bad_decisions_runs()"
+check "a decision dated after tomorrow refuses the file" decprop "a_decision_cannot_be_dated_ahead()"
 check "a no-eval decision closes a reviewer miss and no other rule" decprop "only_misses_are_closed()"
 check "a repeated miss is closed until its count rises" decprop "repeated_misses_are_ruled_on()"
 check "a decision stays on the row it was made for" decprop "a_decision_stays_on_its_row()"
@@ -1142,6 +1171,8 @@ decided "$first|20/12/2026|no-eval" "$second|21/12/2026|merged" "gone 1|01/12/20
 sum=$(sha256sum "$DEC")
 from d1 "$D" 0 "a no-eval decision"
 check "  ...closes that miss" grep -q '^6 findings.*gone 1\. Merged 2 of 8 reported\.$' "$W/d1/report.md"
+check "  ...and says how many a decision closed" grep -qx 'Closed by decision: 1\.' "$W/d1/report.md"
+check "  ...as a run without one says none" grep -qx 'Closed by decision: 0\.' "$W/d0/report.md"
 check "  ...and no other" [ "$(grep -c 'no eval task or recorded decision' "$W/d1/report.md")" = 1 ]
 check "  ...with no owner word or reference in either file" bash -c "! grep -qi c4n '$W/d1/report.md' '$W/d1/report.json'"
 check "  ...and the file is only read" [ "$sum" = "$(sha256sum "$DEC")" ]

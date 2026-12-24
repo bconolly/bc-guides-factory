@@ -112,9 +112,9 @@ def _reason(error):
 
 def reader(read):
     @functools.wraps(read)
-    def guarded(project):
+    def guarded(project, *args):
         try:
-            return read(Path(project).resolve())
+            return read(Path(project).resolve(), *args)
         except (OSError, ValueError, RuntimeError, Refused, subprocess.SubprocessError) as error:
             raise Unreadable(_reason(error)) from None
     return guarded

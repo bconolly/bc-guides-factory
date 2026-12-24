@@ -2,6 +2,8 @@
 
 Only finding ids and decision words leave this module, never the reference or the owner's words.
 """
+from datetime import timedelta
+
 import records
 import report
 
@@ -27,19 +29,24 @@ def _row(line):
         raise records.Bad("a finding id is not in the expected form")
     if word not in WORDS:
         raise records.Bad("an unknown decision word")
-    if not owner_words.strip():
+    if not report.visible(owner_words):
         raise records.Bad("a row without the owner's words")
     return finding, _day(date), word
 
 
 @records.reader
-def latest(project):
-    """{finding id: word of its latest day}. None when that day holds different words, so row order cannot decide."""
+def latest(project, today):
+    """{finding id: word of its latest day}. None when that day holds different words, so row order cannot decide.
+
+    A day past tomorrow would beat every later decision. Tomorrow is allowed, as an owner ahead of UTC writes it.
+    """
     lines = [line for line in (records.text_of(project, NAME) or "").split("\n") if line.strip()]
     if len(lines) > records.MAX_ROWS:
         raise records.Bad("too many rows")
     found = {}
     for finding, day, word in map(_row, lines):
+        if day - today > timedelta(days=1):
+            raise records.Bad("a decision is dated after tomorrow")
         newest, words = found.get(finding, (day, set()))
         if day >= newest:
             found[finding] = day, words | {word} if day == newest else {word}
