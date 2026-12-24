@@ -185,6 +185,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 23/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 2 of 3 met (AC-107 and AC-108). AC-106 partly met: an unedited 0.2.0 project has no hash record, so its old `run.sh` is kept. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S40 | Acceptance criteria | fail | SCORE: 5 of 6 met. AC-151 partly met: the report says "slice unknown" for 51 done tasks whose slice is named in `plan.md`. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S40 | Acceptance criteria | pass | SCORE: 6 of 6 met, after S40-fix1 read slice cells that hold an id and a name. | not exercised | not yet |
+| 24/12/2026 | bc-guides-factory | S23 | Acceptance criteria | fail | SCORE: 8 of 9 met. AC-157 partly met: a trailing comment with a quote after a colon, such as `# note: "fast" runner`, is refused. | not exercised | not yet |
 
 ## Reviewer misses
 
@@ -202,6 +203,7 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 23/12/2026 | S33-T1 | a documented fail-safe limit was accepted although it broke AC-106: an unedited 0.2.0 project keeps its old files. The brief to the developer asked for that limit | judge | code-reviewer check of the change against the wording of the criterion | 1 |
 | 24/12/2026 | S23-T3 | the new check on the names in `.github/workflows/` failed in a clone of this repository upgraded with its own template, which adds `check.yml` (AC-30 against AC-135) | CI (suites shard 1, `root_upgrade`) and the full test run at slice end | code-reviewer and developer run `tests/root_upgrade_test.sh` when a task adds a check on files an upgrade writes | 1 |
 | 24/12/2026 | S40-T2 | the sre report showed done tasks as "slice unknown" although `plan.md` names their slice, because a slice cell with an id and a name was not read | justicar | code-reviewer check of a reader's output on this repo's own records | 1 |
+| 24/12/2026 | S23-T4 | the workflow checks refused a valid trailing comment that holds a quote after a colon, although AC-157 accepts a comment that holds quotes; the tests had whole-line comments and two trailing ones without a colon | justicar | code-reviewer tries each form a criterion names in every place it can appear, such as whole-line and trailing comments | 1 |
 
 ## Unhobbling measures
 
