@@ -155,4 +155,4 @@
 | S33-fix1 | done | 2 | base: a5debd3c0b04c73cf725845f7370b3126af84ebb, head: 33a7b67535d65de167f8ed1f9ef20ae314944d2a, cause: S33-T1, code: PASS, sec: PASS, deferred: 2, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2d, sec-1@2f, sec-2@2d |
 | S23-T1 | done | 3 | base: 2c1acb316fbe67fe21355c7312ca298eebd2f754, head: 8eed28723120aac2f0dc2c9530aab2ba54654ce7, code: PASS, sec: CHANGES, owner accepted S23-T1-sec-3, 24/12/2026, deferred: 6, closed: code-1@2f, code-2@2f, code-3@2f, code-4@3d, code-5@3d, sec-1@2f, sec-2@2f, sec-3@3a, sec-4@3f, sec-5@3d, sec-6@3d, sec-7@3d, sec-8@3d, msg: "Accept S23-T1-sec-3 (Recommended)" |
 | S23-T2 | done | 2 | base: ee8454f4280f728544677abd97b952e0d2d91b84, head: 70734409c850cb363e442631d59fd74ba910a372, code: PASS, sec: CHANGES, owner accepted S23-T2-sec-1, 24/12/2026, deferred: 4, closed: code-1@2f, code-2@2f, sec-1@2a, sec-2@2f, sec-3@2f, sec-4@2f, sec-5@2f, sec-6@1d, sec-7@2d, sec-8@2d, sec-9@2d, msg: "Accept S23-T2-sec-1 (Recommended)" |
-| S23-T3 | building | 1 | base: 5569699f59e6b92a4ad361e6bb5e006fab8da517 |
+| S23-T3 | reviewing | 2 | base: 5569699f59e6b92a4ad361e6bb5e006fab8da517 |
