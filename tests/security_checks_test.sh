@@ -354,6 +354,30 @@ git commit -qm base --allow-empty
 git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),.claude"; mkdir .claude
 ERR=/dev/stdout check "hidden submodules: a .claude folder that is itself a submodule is named" reports 0 "$note .claude"
 
+DOC="$ROOT/template/docs/security-checks.md"
+newrepo leave
+mkdir -p .github/scripts; cp "$HU" .github/scripts/
+# The command is read from the guide, so what a user copies is what runs here.
+guide=$(grep -F 'git ls-files -z' "$DOC" | sed 's/^ *//')
+check "hidden leave out: the guide holds the command once" [ "$(grep -c . <<<"$guide")" = 1 ]
+leave() { local spec="" p; for p; do spec+=" ':(exclude)$p'"; done; rc bash -c "${guide//\'\:(exclude)path\/to\/file\'/$spec}"; }
+printf 'a %s\n' "$rlo" > 'b a.md'; printf 'ok\n' > ./-first.md; printf 'ok\n' > ./--from
+git add -A; git commit -qm base
+git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),vendor/lib"; mkdir -p vendor/lib
+check "hidden leave out: the command leaves out a file and a submodule, with names that start with a dash" [ "$(leave 'b a.md' vendor/lib)" = 0 ]
+check "hidden leave out: a file that is not left out still fails it" [ "$(leave vendor/lib)" != 0 ]
+check "hidden leave out: a submodule that is not left out still fails it" [ "$(leave 'b a.md')" != 0 ]
+check "hidden leave out: with no file left, nothing is checked and it passes" [ "$(leave .)" = 0 ]
+git rm -rq --cached .; rm -rf -- ./* ./-first.md ./--from; git add .github
+long_name=$(printf 'n%.0s' {1..200}); mkdir -p many
+for i in {1000..1799}; do : > "many/$i-$long_name"; done
+printf '%s\n' "$rlo" > many/0000.md; git add many
+check "hidden leave out: the sample needs more than one xargs call" [ "$(git ls-files -z | xargs -0 sh -c 'echo call' x | wc -l)" -gt 1 ]
+check "hidden leave out: a finding in the first of several calls fails the command" [ "$(leave vendor/lib)" != 0 ]
+check "hidden leave out: and passes once that file is left out" [ "$(leave many/0000.md)" = 0 ]
+mkdir -p "$R/norepo/.github/scripts"; cp "$HU" "$R/norepo/.github/scripts/"; cd "$R/norepo"
+check "hidden leave out: outside a repository the command fails" [ "$(leave x)" != 0 ]
+
 newrepo nd
 printf '[package]\nname = "x"\nversion = "0.1.0"\n[dependencies]\nserde = "1"\n' > Cargo.toml
 mkdir web && echo '{"dependencies":{"react":"^19"}}' > web/package.json

@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
-usage() { echo "usage: check-hidden-unicode.sh [file ...]   (no files: every file git tracks)" >&2; exit 2; }
-case "${1:-}" in --from|-*) usage ;; esac
+usage() { echo "usage: check-hidden-unicode.sh [file ...] | -- [file ...]   (no arguments: every file git tracks)" >&2; exit 2; }
+# After -- every name is a file, even one that starts with a dash, and no names means nothing to check.
+files_given=
+case "${1:-}" in --) files_given=1; shift ;; -*) usage ;; esac
 command -v perl >/dev/null || { echo "check-hidden-unicode: perl is required" >&2; exit 2; }
-if [ "$#" -eq 0 ]; then
+list=
+if [ -z "$files_given" ] && [ "$#" -eq 0 ]; then
   git rev-parse --show-toplevel >/dev/null 2>&1 || { echo "check-hidden-unicode: not in a git repo and no files given" >&2; exit 2; }
   cd "$(git rev-parse --show-toplevel)"
   git ls-files -z | perl -0 -ne 'chomp; print "$_\0" if -f $_ && ! -l $_' > "${TMPDIR:-/tmp}/hidden-unicode-files.$$"
   trap 'rm -f "${TMPDIR:-/tmp}/hidden-unicode-files.$$"' EXIT
-  set -- --from "${TMPDIR:-/tmp}/hidden-unicode-files.$$"
+  list="${TMPDIR:-/tmp}/hidden-unicode-files.$$"
 fi
 exec perl -e '
 use strict; use warnings; use Encode qw(decode FB_DEFAULT);
 use Cwd qw(abs_path); use File::Basename qw(dirname); use File::Temp qw(tempfile);
 no warnings "newline";
-my @files;
-my $all_tracked = @ARGV && $ARGV[0] eq "--from";
-if ($all_tracked) { open my $l, "<", $ARGV[1] or die "cannot read list\n"; local $/ = "\0"; while (my $f = <$l>) { chomp $f; push @files, $f } }
-else { @files = @ARGV }
+my $list = shift @ARGV;
+my $all_tracked = length $list;
+my @files = @ARGV;
+if ($all_tracked) { open my $l, "<", $list or die "cannot read list\n"; local $/ = "\0"; while (my $f = <$l>) { chomp $f; push @files, $f } }
 my $always = qr/[\x{202A}-\x{202E}\x{2066}-\x{2069}\x{E0000}-\x{E007F}\x{E0100}-\x{E01EF}]/;
 my $strict = qr/[\x{200B}-\x{200F}\x{2060}-\x{2064}\x{FEFF}\x{00AD}\x{180E}]/;
 my %name = (0x200B=>"ZERO WIDTH SPACE",0x200C=>"ZERO WIDTH NON-JOINER",0x200D=>"ZERO WIDTH JOINER",0x200E=>"LEFT-TO-RIGHT MARK",0x200F=>"RIGHT-TO-LEFT MARK",0x202A=>"LRE",0x202B=>"RLE",0x202C=>"PDF",0x202D=>"LRO",0x202E=>"RLO",0x2060=>"WORD JOINER",0x2066=>"LRI",0x2067=>"RLI",0x2068=>"FSI",0x2069=>"PDI",0xFEFF=>"ZERO WIDTH NO-BREAK SPACE",0x00AD=>"SOFT HYPHEN",0x180E=>"MONGOLIAN VOWEL SEPARATOR",0x000D=>"LONE CARRIAGE RETURN",0x0085=>"NEXT LINE",0x2028=>"LINE SEPARATOR",0x2029=>"PARAGRAPH SEPARATOR");
@@ -127,4 +130,4 @@ for my $f (@files) {
 }
 if ($found) { print STDERR "check-hidden-unicode: $found hidden, bidi or line break character(s) found. Remove them, or see docs/security-checks.md if one is intended.\n"; exit 1 }
 exit($bad ? 2 : 0);
-' -- "$@"
+' -- "$list" "$@"
