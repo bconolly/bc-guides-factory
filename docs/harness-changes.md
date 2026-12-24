@@ -289,3 +289,6 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 24/12 | REN | REN-3 | template/CLAUDE.md | changed | The owner-approved agent rename (AC-125): names the renamed agents. No rule or step changed. | AC-125 |
 | 24/12 | REN | REN-3 | capabilities/autonomous/unattended.md | changed | The owner-approved agent rename (AC-125): names the renamed agents. No stop code or rule changed. | AC-125 |
 | 24/12 | REN | REN-3 | tests/replay_test.sh | changed | The owner-approved agent rename (AC-125): fixtures use the new file names, and one check added for a Baseline from before the rename. No check removed or weakened. | AC-125 |
+| 24/12 | REN | REN-3 | tests/template_test.sh | changed | The owner-approved agent rename (AC-125): check names, paths and expected text use the new names; eval names keep their wording. No check removed or weakened. | AC-125 |
+| 24/12 | REN | REN-3 | tests/hooks_test.sh | changed | The owner-approved agent rename (AC-125): agent path in a plan gate case. Same check. | AC-125 |
+| 24/12 | REN | REN-3 | tests/rag_install_test.sh | changed | The owner-approved agent rename (AC-125): the reviewer file pattern names the new files. Same checks. | AC-125 |

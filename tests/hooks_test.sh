@@ -133,7 +133,7 @@ check "denies the progress sidecar in other case after approval" denied "$P" "$P
 check "Edit payload to the sidecar is denied after approval" sh -c "jq -n --arg p '$P/docs/plan/.progress-seen' '{tool_name:\"Edit\",tool_input:{file_path:\$p}}' | CLAUDE_PROJECT_DIR='$P' bash '$H/plan-gate.sh' | jq -e '.hookSpecificOutput.permissionDecision==\"deny\"' >/dev/null"
 check "still allows progress.md after approval" allowed "$P" "$P/docs/plan/progress.md"
 check "allows source path with marker" allowed "$P" "$P/src/main.rs"
-check "denies .claude agents after approval" denied "$P" "$P/.claude/agents/developer.md"
+check "denies .claude agents after approval" denied "$P" "$P/.claude/agents/techmarine.md"
 check "denies .claude skills after approval" denied "$P" "$P/.claude/skills/tdd/SKILL.md"
 check "denies new file in .claude after approval" denied "$P" "$P/.claude/new.md"
 check "allows other docs after approval" allowed "$P" "$P/docs/evals.md"
@@ -251,7 +251,7 @@ check "review-check allows stopping when nothing is built" allowed_stop
 printf '| T1 | reviewed | 3 | code: CHANGES, sec: PASS |\n' > "$R/docs/plan/progress.md"
 check "review-check allows the turn 3 stop when the row is reviewed" allowed_stop
 printf '| T1.1 | building | 0 | |\n' > "$R/docs/plan/progress.md"
-check "review-check allows stopping while a developer call is still running (building)" allowed_stop
+check "review-check allows stopping while a techmarine call is still running (building)" allowed_stop
 printf '| T1.1 | building | 0 | base: 0123456789abcdef0123456789abcdef01234567 |\n' > "$R/docs/plan/progress.md"
 check "review-check allows stopping on a building row that carries a base sha" allowed_stop
 printf '| T1.1 | built | 1 | base: 0123456789abcdef0123456789abcdef01234567 |\n' > "$R/docs/plan/progress.md"
