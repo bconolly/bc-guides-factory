@@ -104,10 +104,12 @@ All optional, in `.env` (git-ignored; template in `.env.example`):
 | `RAG_MCP_DEFAULT_K`, `RAG_MCP_MAX_K` | `2`, `3` | Results per MCP call |
 | `RAG_RESULT_TOKEN_BUDGET` | `3000` | Token cap per `search_snippets` call |
 | `RAG_MAX_CHUNK_TOKENS` | `1200` | Larger entries are split |
-| `RAG_MCP_LOG` | none | JSONL log of tool calls (used by the experiment) |
+| `RAG_MCP_LOG` | none | JSONL log of tool calls (used by the experiment and the `sre` report). It holds query text and UTC times |
 | `RAG_EMBEDDER` | `ollama` | `hash` is an offline smoke-test embedder; its results are not semantic |
 
 The server reads `.env` each time it starts, so set `RAG_MCP_LOG` there and restart Claude Code.
+
+The log stays on your computer. It holds your query text and the time of each call, so it shows when you worked. It is one file for this `rag` install, so it covers every project that uses the install. For counts from it, see [the `sre` report](../sre/README.md#rag-use).
 
 ## Library
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
@@ -31,7 +32,8 @@ LOG = os.environ.get("RAG_MCP_LOG")
 def _log(record: dict) -> None:
     if LOG:
         with Path(LOG).open("a") as f:
-            f.write(json.dumps(record) + "\n")
+            stamped = {"ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **record}
+            f.write(json.dumps(stamped) + "\n")
 
 
 @server.tool()
