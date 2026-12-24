@@ -860,7 +860,8 @@ BS='  - run: |\n          cargo x --base "$BASE" \\\n            --y\n          
 printf 'permissions:\n  contents: read\njobs:\n  a:\n    steps:\n    %b      - uses: a/b@%s\n' "$BS" "$H" > "$Y/run.yml"
 check "read_only: accepts shell in a run block" read_only "$Y/run.yml"
 check "actions_pinned: accepts shell in a run block" actions_pinned "$Y/run.yml"
-for e in 'a value left open after the run block ends=$a\    x: [a,' 'a run block inside an open quoted value=s/^    steps:$/    name: "a\n&/' \
+for e in 'a value left open after the run block ends=$a\    x: [a,' 'a value left open below a line that ended the run block=$a\    x:\n          y: [a,' \
+  'a run block inside an open quoted value=s/^    steps:$/    name: "a\n&/' \
   'a run block inside an open list=s/^    steps:$/    x: [\n&/' 'shell that is not in a block=s/- run: |$/- run: "a \\/'; do
   check "plain_yaml: refuses ${e%%=*}" edit_refused : plain_yaml "$Y/run.yml" "${e#*=}"
 done
@@ -873,7 +874,7 @@ OKP="permissions:\n  contents: read\n"
 for v in "plain_yaml|2: |a line break|a\nb\r\n" "plain_yaml|1: |a NUL byte|\000\n" "plain_yaml|2: |a ? key|a: b\n? c\n" "plain_yaml|1: |an escape|a: \\\\x41\n" "plain_yaml|1: |an escaped key|\"a\\\\\\\\tb\": c\n" \
   "plain_yaml|1: |a document marker|--- \n" "plain_yaml|2: |a tag|a: b\nc: !d \033\n" "plain_yaml|1: |a quoted value|a: [\033\n" "actions_pinned|1: |a line holding uses|uses: a/b@v4 \033\n" \
   "actions_pinned| |no uses:|a: b\n" "actions_pinned|2: |a uses: value|  - uses: a/b@$H\n      more\n" "read_only|1: |a quote|a: b'c\n$OKP" "read_only|3: |a second mention|${OKP}x: permissions\n" \
-  "read_only|3: |the permissions block holds|${OKP}  issues: read\n" "read_only|2: |the permissions block is not|permissions:\n  issues: read\n" "read_only|3: |write access|${OKP}x: write\n" "read_only| |no top-level permissions|a: b\n"; do
+  "read_only|3: |the permissions block holds|${OKP}  issues: read\n" "read_only|2: |the permissions block is not|permissions:\n  issues: read\n" "read_only|3: |write access|${OKP}x: write\n" "read_only| |no top-level permissions|a: b\n" "plain_yaml|4: |a quoted value|- run: |\n    echo\n    [\nb: [\n"; do
   IFS='|' read -r rule at words text <<<"$v"
   check "$rule says where and why: $words" says "$rule" "$at" "$words" "$text"
 done
