@@ -50,8 +50,9 @@ images_pinned() {
     function pinned(   v) { v = $0; sub(/[ \t]+#.*$/, "", v); sub(/^.*@sha256:/, "", v); return length(v) == 64 }
     BEGIN {
       at = "(^[ \t]*(-[ \t]+)*|[[{,][ \t]*)(&[^ \t]*[ \t]+)*"
-      key = at "[\"\047]?(image|container|services)[\"\047]?[ \t]*:"; alias = at "[*][^ \t]+[ \t]*:"
-      merged = at "(<<|[$][{][{].*[}])[ \t]*:"
+      key = at "[\"\047]?(image|container|services)[\"\047]?[ \t]*:"; block = "^[ \t]*(-[ \t]+)*(&[^ \t]*[ \t]+)*"; flow = "[[{]([^][{}]*,)?[ \t]*(&[^ \t]*[ \t]+)*"; end = ":([ \t]|$)"
+      alias = block "[*][^ \t]+[ \t]*" end "|" flow "[*][^ \t]+[ \t]*:"
+      merged = block "(<<[ \t]*|([^:]|:[^ \t])*[$][{][{].*)" end "|" flow "<<[ \t]*:"
       ref = " [A-Za-z0-9][A-Za-z0-9._:\\/-]*@sha256:[0-9a-f]+([ \t]+#.*)?$"
       rest = "([ \t]+(#.*)?)?$"
     }

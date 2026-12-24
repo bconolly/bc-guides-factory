@@ -913,7 +913,8 @@ check "read_only: prints the file name escaped" eval '[[ $why == *bad* && $why !
 image_case() { printf 'jobs:\n  a:\n    steps:\n      - uses: a/b@%s\n%b\n' "$H" "${1//@D@/$D}" > "$Y/image.yml"; }
 for v in 'short container=    container: ghcr.io:443/o/i:1.2@sha256:@D@' 'long container=    container:\n      \043 note\n      image: node@sha256:@D@ \043 v1\n      env:\n        A: b' \
   'a service=    services:\n      db:\n        image: postgres@sha256:@D@\n        ports: [5432]\n    x: y' 'an empty container=    container:\n    x: y' 'image in run text=    x:\n      - run: |\n          image: nginx\n          container: x' 'blanks after a bare container:=    container:  \n      image: node@sha256:@D@' 'blanks after bare services:=    services: \n      db:  \n        image: node@sha256:@D@' \
-  'block text that looks like images=    with:\n      script: |\n        image: nginx\n        x: [\n      list:\n        - k: >-\n            container: y' 'other keys=    name: build the image\n    docker-image: x\n    imagex: y'; do
+  'block text that looks like images=    with:\n      script: |\n        image: nginx\n        x: [\n      list:\n        - k: >-\n            container: y' 'a port mapping with an expression=    x:\n      - ${{ env.P }}:80' 'a tag list with an expression=    with:\n      tags: a/b:1, ${{ env.I }}:latest' 'an expression before a colon in a value=    run: echo ${{ x }}: y\n    name: ${{ x }}: y' \
+  'an alias-like word after a comma in a value=    with:\n      tags: a, *x:latest, <<:y' 'other keys=    name: build the image\n    docker-image: x\n    imagex: y'; do
   image_case "${v#*=}"; check "images: accepts ${v%%=*}" actions_pinned "$Y/image.yml" comment
 done
 for v in 'a tag alone=    container: node:20' 'no digest in the long form=    container:\n      image: node' 'a service tag=    services:\n      db:\n        image: postgres:16' \
@@ -926,6 +927,10 @@ for v in 'a tag alone=    container: node:20' 'no digest in the long form=    co
   'a later service after services: in block text=    services:\n      cache:\n        image: redis@sha256:@D@\n        env:\n          X: |\n            services:\n      db: ${{ fromJSON(x) }}' \
   'a service under a job named services=  services:\n    services:\n      db: nginx:latest' 'a merge key under a container=    container:\n      image: node@sha256:@D@\n      <<: ${{ x }}' \
   'an expression key under a service=    services:\n      db:\n        image: node@sha256:@D@\n        ${{ insert }}: ${{ x }}' 'a flow expression key=    x: {${{ insert }}: y}' \
+  'a part expression key first in a container=    container:\n      ima${{ '"'"'ge'"'"' }}: node:20' 'a part expression key later in a container=    container:\n      image: node@sha256:@D@\n      ${{ '"'"'im'"'"' }}age: node:20' \
+  'a part expression key first in a service=    services:\n      db:\n        ima${{ '"'"'ge'"'"' }}: node:20' 'a part expression key later in a service=    services:\n      db:\n        image: node@sha256:@D@\n        ${{ '"'"'im'"'"' }}age: node:20' \
+  'two expressions in a key=    x:\n      ${{ '"'"'im'"'"' }}${{ "age" }}: y' 'text round an expression with blanks=    x:\n      a ${{ format('"'"'x y'"'"') }} b : y' 'a colon inside a key expression=    x:\n      ${{ '"'"'a: '"'"' }}ge: y' \
+  'an expression key in a list item=    x:\n      - ${{ y }}:\n          z: 1' 'a part expression key in a flow map=    x: {ima${{ y }}: z}' 'a part expression key in a flow list=    x: [a, b${{ y }}: z]' 'a merge key in a flow map=    x: {a: b, <<: c}' 'an alias key in a flow map=    x: {a: b, *k : c}' \
   'an image that goes on=      image: node@sha256:@D@\n        more' 'a short container that goes on=    container: node@sha256:@D@\n      more' 'a capital key=    Container: node' 'a space before the colon=      image : node@sha256:@D@' 'a docker action=      - uses: docker://alpine:3' 'a docker action with a digest=      - uses: docker://alpine@sha256:@D@'; do
   image_case "${v#*=}"; check "images: refuses ${v%%=*}" eval '! actions_pinned "$Y/image.yml" comment 2>/dev/null'
 done
