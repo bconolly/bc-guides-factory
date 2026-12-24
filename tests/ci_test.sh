@@ -54,16 +54,19 @@ for v in 'a commit only in a comment=  - uses: a/b@v4 \043 @@H@' 'a ? key=  ? us
   'a binary tag as the key=  - !!binary dXNlcw==: a/b@main' 'a flow mapping=  - {uses: a/b@main}' 'a ? key in a flow mapping=  - {? x: y}' \
   'a lone CR=    run: x\r  - "u": a/b@main' 'a NUL byte=    run: x\000' 'a line separator inside a comment=  - uses: a/b@@H@ \043\xe2\x80\xa8 - x: y' \
   'a value that goes on to the next line=  - uses: a/b@@H@\n      -more' 'a value that goes on after a blank line=  - uses: a/b@@H@\n\n     more' \
-  'a space before the colon=  - uses : a/b@@H@' 'a tab for the space=  - uses:\ta/b@@H@' 'the word in another line=    run: echo uses' 'a capital letter in the key=  - Uses: a/b@main' 'an escape in a quoted key=  - "a\\tb": c'; do
+  'a space before the colon=  - uses : a/b@@H@' 'a tab for the space=  - uses:\ta/b@@H@' 'the word in another line=    run: echo uses' 'a capital letter in the key=  - Uses: a/b@main' 'an escape in a quoted key=  - "a\\tb": c' 'a local folder as owner=  - uses: ./x@@H@' 'a parent folder as owner=  - uses: ../x@@H@' \
+  'a parent folder as repository=  - uses: a/..@@H@' 'a dot in the path=  - uses: a/b/./c@@H@' 'an empty path part=  - uses: a//b@@H@' 'an encoded tag=    x: !!b%69nary dXNlcw==' 'a named tag=    x: !y z' \
+  'a TAG directive=%TAG !y! tag:yaml.org,2002:' 'a YAML directive=%YAML 1.1' 'a document marker=--- x' 'a list left open=    x: [a,' 'a mapping left open=    env: {A: b,\n  c: d}' \
+  'a nested flow=    x: {a: [b]}' 'a quoted value left open=    name: "x\n y"' 'a list left open after an anchor=    x: &k [a,\n b]' 'an open list at the start of a line=    x:\n      [a,\n b]' 'a bracket closed only in a comment=    x: [a, \043]' 'a byte order mark=\xef\xbb\xbf{a: b,'; do
   line=${v#*=}
   printf '  - uses: a/b@%s\n%b\n' "$H" "${line//@H@/$H}" > "$Y/pin.bad"
-  check "actions_pinned: false for ${v%%=*}" eval '! actions_pinned "$Y/pin.bad" comment'
+  check "actions_pinned: false for ${v%%=*}" eval '! actions_pinned "$Y/pin.bad" comment 2>/dev/null'
 done
 printf '  - uses: a/b@%s\n\n        \043 a note\n    with:\n      x: y\n  - uses: a/b/c.yml@%s \043 v4\n' "$H" "$H" > "$Y/pin.note"
 check "actions_pinned: true with sibling keys, blank lines and a path after the repository" actions_pinned "$Y/pin.note" comment
 prop_pinned() {
   local c i n at kind mode want got bad yes=0 no=0 f line rows col ind
-  local spoil=("@I@uses: a/b@v4" "@I@uses: a/b@${H:1}" "@I@uses: a/b@a$H" "@I@uses: a/b@v4 \\043 $H" "@I@uses: a/b@$H  " "@I@uses: a/b@$H x" "@I@uses: ./local"
+  local spoil=("@I@uses: a/b@v4" "@I@uses: a/b@${H:1}" "@I@uses: a/b@a$H" "@I@uses: a/b@v4 \\043 $H" "@I@uses: a/b@$H  " "@I@uses: a/b@$H x" "@I@uses: ./local" "@I@uses: ./x@$H" "@I@uses: ../x@$H" "@I@uses: a/../b@$H" "@I@uses: a/.@$H" "@I@x: [a," "@I@x: \"y" "@I@x: !y z"
     "@I@? uses\\n: a/b@main" "@I@\"uses\": a/b@main" "@I@\"\\\\x75ses\": a/b@main" "@I@'uses': a/b@$H" "@I@{uses: a/b@main}" "@I@- {uses: a/b@$H}" "@I@Uses : &k uses")
   seed_rng 20261225
   for c in $(seq 120); do
@@ -221,12 +224,14 @@ PIN=11d5960a326750d5838078e36cf38b85af677262; export PIN
 P="$ROOT/.github/workflows/installer-windows-pr.yml"
 check "installer-windows-pr.yml triggers on pull_request for install.ps1 and its tests, never pull_request_target" bash -c "[ -f '$P' ] && grep -qE '^  pull_request:' '$P' && absent 'pull_request_target' '$P' && grep -qE '^\\s+paths: \\[install\\.ps1, tests/install\\.tests\\.ps1\\]' '$P'"
 read_only() {
-  plain_yaml "$1" && [ "$(grep -aic permissions "$1")" -eq 1 ] &&
-  awk 's == 2 { if (!/^[ \t]*(#|$)/) { if (/^[ \t]/) bad = 1; s = 3 } }
-    s == 1 && !/^[ \t]*(#|$)/ { if ($0 != "  contents: read") bad = 1; s = 2 }
+  plain_yaml "$1" && F=$1 LC_ALL=C awk 'function no(why) { printf "%s:%d: %s\n", ENVIRON["F"], NR, why > "/dev/stderr"; bad = 1; exit }
+    !s && /["\047]/ { no("a quote before the permissions block") }
+    tolower($0) ~ /permissions/ && ++n > 1 { no("a second mention of permissions") }
+    s == 2 && !/^[ \t]*(#|$)/ { if (/^[ \t]/) no("the permissions block holds more than contents: read"); s = 3 }
+    s == 1 && !/^[ \t]*(#|$)/ { if ($0 != "  contents: read") no("the permissions block is not contents: read"); s = 2 }
     /^permissions:$/ { s = 1 }
-    END { exit bad || s < 2 }' "$1" &&
-  absent -E ":[[:space:]]*[\"']?write" "$1"
+    /:[ \t]*["\047]?write/ { no("write access") }
+    END { if (!bad && s < 2) { printf "%s: no top-level permissions block\n", ENVIRON["F"] > "/dev/stderr"; bad = 1 } exit bad }' "$1"
 }
 check "installer-windows-pr.yml pins checkout, drops credentials and is read-only" bash -c "grep -qF 'actions/checkout@$PIN' '$P' && grep -qF 'persist-credentials: false' '$P' && $(declare -f read_only) && read_only '$P'"
 check "installer-windows-pr.yml runs the tests under pwsh and powershell" bash -c "grep -qF 'pwsh -File tests/install.tests.ps1' '$P' && grep -qF 'powershell -File tests/install.tests.ps1' '$P'"
@@ -851,11 +856,38 @@ for e in 'a second permissions key on a job=$a\    permissions:\n      contents:
   check "read_only: refuses ${e%%=*}" edit_refused "$RO_FNS" read_only "$Y/ro.yml" "${e#*=}"
 done
 
+BS='  - run: |\n          cargo x --base "$BASE" \\\n            --y\n          [[ "$A" =~ ^[0-9]$ ]] && { echo "{"; }\n\n          z: ["\n'
+printf 'permissions:\n  contents: read\njobs:\n  a:\n    steps:\n    %b      - uses: a/b@%s\n' "$BS" "$H" > "$Y/run.yml"
+check "read_only: accepts shell in a run block" read_only "$Y/run.yml"
+check "actions_pinned: accepts shell in a run block" actions_pinned "$Y/run.yml"
+for e in 'a value left open after the run block ends=$a\    x: [a,' 'a run block inside an open quoted value=s/^    steps:$/    name: "a\n&/' \
+  'a run block inside an open list=s/^    steps:$/    x: [\n&/' 'shell that is not in a block=s/- run: |$/- run: "a \\/'; do
+  check "plain_yaml: refuses ${e%%=*}" edit_refused : plain_yaml "$Y/run.yml" "${e#*=}"
+done
+for e in 'a quote before the permissions block=1i\name: "x' 'a permissions block inside a quoted value=1i\name: "x\ny: z' 'a quote in a comment above the block=1i# it'"'"'s' \
+  'a document start=1i---' 'a document end=$a...'; do
+  check "read_only: refuses ${e%%=*}" edit_refused "$RO_FNS" read_only "$Y/ro.yml" "${e#*=}"
+done
+says() { local why; printf '%b' "$4" > "$Y/says.yml"; why=$("$1" "$Y/says.yml" 2>&1) && return 1; [[ $why == *"says.yml:$2$3"* && $why != *$'\e'* ]] || { printf 'got: %q\n' "$why"; return 1; }; }
+OKP="permissions:\n  contents: read\n"
+for v in "plain_yaml|2: |a line break|a\nb\r\n" "plain_yaml|1: |a NUL byte|\000\n" "plain_yaml|2: |a ? key|a: b\n? c\n" "plain_yaml|1: |an escape|a: \\\\x41\n" "plain_yaml|1: |an escaped key|\"a\\\\\\\\tb\": c\n" \
+  "plain_yaml|1: |a document marker|--- \n" "plain_yaml|2: |a tag|a: b\nc: !d \033\n" "plain_yaml|1: |a quoted value|a: [\033\n" "actions_pinned|1: |a line holding uses|uses: a/b@v4 \033\n" \
+  "actions_pinned| |no uses:|a: b\n" "actions_pinned|2: |a uses: value|  - uses: a/b@$H\n      more\n" "read_only|1: |a quote|a: b'c\n$OKP" "read_only|3: |a second mention|${OKP}x: permissions\n" \
+  "read_only|3: |the permissions block holds|${OKP}  issues: read\n" "read_only|2: |the permissions block is not|permissions:\n  issues: read\n" "read_only|3: |write access|${OKP}x: write\n" "read_only| |no top-level permissions|a: b\n"; do
+  IFS='|' read -r rule at words text <<<"$v"
+  check "$rule says where and why: $words" says "$rule" "$at" "$words" "$text"
+done
+
 own_workflows_listed() { [ "$(LC_ALL=C ls -A "$1")" = $'installer-windows-pr.yml\ntest.yml' ]; }
 each_workflow() {
-  local verdict=$1 f n=0; shift
-  while IFS= read -r -d '' f; do "$verdict" "$f" || { echo "refused: $f"; return 1; }; n=$((n+1)); done < <(find "$@" -path '*/.github/workflows/*' ! -type d -print0)
-  [ "$n" -gt 0 ]
+  local verdict=$1 root f n link; shift
+  for root; do
+    link=$(find "$root" -type l -print -quit) && [ -z "$link" ] || { printf 'link or unreadable root: %q %q\n' "$root" "$link"; return 1; }
+    find "$root" -path '*/.github/workflows/*' ! -type d -print0 > "$Y/found" || return 1
+    n=0
+    while IFS= read -r -d '' f; do "$verdict" "$f" || { printf 'refused: %q\n' "$f"; return 1; }; n=$((n+1)); done < "$Y/found"
+    [ "$n" -gt 0 ] || { printf 'no workflow under %q\n' "$root"; return 1; }
+  done
 }
 pinned_with_comment() { actions_pinned "$1" comment; }
 IW=("$ROOT/template" "$ROOT/capabilities")
@@ -869,6 +901,16 @@ check "workflow names: refused with a listed workflow gone" eval '! own_workflow
 check "every installed workflow is read-only" each_workflow read_only "${IW[@]}"
 check "every installed workflow and every one of this repository pins each action" each_workflow pinned_with_comment "${IW[@]}" "$ROOT/.github"
 check "installed workflows: refused when none is found" eval '! each_workflow read_only "$Y/own/none" 2>/dev/null'
+rm -rf "$Y/inst" "$Y/empty"; mkdir -p "$Y/inst/.github/workflows" "$Y/empty"; cp "$Y/ro.yml" "$Y/inst/.github/workflows/ok.yml"
+check "installed workflows: one good root passes" each_workflow read_only "$Y/inst"
+for e in empty none; do
+  check "installed workflows: refused for a good root beside an $e one" eval '! each_workflow read_only "$Y/inst" "$Y/$e" >/dev/null 2>&1'
+done
+for e in .github .github/workflows deep/.github; do
+  rm -rf "$Y/linked"; mkdir -p "$Y/linked/.github/workflows" "$Y/linked/deep"; cp "$Y/ro.yml" "$Y/linked/.github/workflows/ok.yml"
+  rm -rf "$Y/linked/$e"; ln -s "$Y/inst/.github${e#*.github}" "$Y/linked/$e"; [ "$e" != .github/workflows ] || cp "$Y/ro.yml" "$Y/linked/.github/ok.yml"
+  check "installed workflows: refused with a link at $e" eval '! each_workflow read_only "$Y/inst" "$Y/linked" >/dev/null 2>&1'
+done
 for e in ci.yml .late.yaml late.txt; do
   rm -rf "$Y/inst"; mkdir -p "$Y/inst/.github/workflows"; cp "$Y/ro.yml" "$Y/inst/.github/workflows/ok.yml"
   sed '$a\    permissions: write-all' "$Y/ro.yml" > "$Y/inst/.github/workflows/$e"
