@@ -1,6 +1,6 @@
 # Proposal: switch this repo to one plan per feature
 
-Status: proposal only, 24/12/2026. Not approved. No code until the tasks are in `plan.md` and `plan-approval` has the owner's yes.
+Status: owner accepted D-1 to D-4 on 24/12/2026 ("Yes, happy with all four"). The build plan is not approved yet. No code until the tasks are in `plan.md` and `plan-approval` has the owner's yes.
 
 Builds on `parallel-items-proposal.md` (P1, built) and `second-feature-proposal.md` (P2, planned). The layout, branch rule and gate rules are in `template/docs/parallel-items.md` and are not repeated here.
 
@@ -102,9 +102,9 @@ New task ids start with the item id, for example `FEAT-close-T5`, so two session
 
 Cost: not estimated. New dependencies: none.
 
-## Decisions for the owner
+## Owner decisions (24/12/2026)
 
-- **D-1, open PRs.** Recommended: merge #198, #202 and #203 first, one at a time (#199 merged 24/12/2026). Bring #201 in as its own item after the switch. Park #169, which is 289 commits behind and changes the same hooks and skills as P1.
-- **D-2, item grouping.** Recommended: the table above.
-- **D-3, scope of the switch.** Recommended: a one-off for this repo. The alternative is teaching `intent-interview` to split an unfinished plan for every installed project, which is a larger feature.
-- **D-4, order.** Recommended: S50 before P2, since P2 is then the first item built the new way.
+- **D-1, open PRs.** merge #198, #202 and #203 first, one at a time (#199 merged 24/12/2026). Bring #201 in as its own item after the switch. Park #169, which is 289 commits behind and changes the same hooks and skills as P1.
+- **D-2, item grouping.** the table above.
+- **D-3, scope of the switch.** a one-off for this repo. The alternative is teaching `intent-interview` to split an unfinished plan for every installed project, which is a larger feature.
+- **D-4, order.** S50 before P2, since P2 is then the first item built the new way.
