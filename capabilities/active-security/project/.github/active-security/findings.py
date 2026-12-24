@@ -158,7 +158,7 @@ def classify(out, row, root):
     if row["tool"] == "fuzz":
         if code == 0:
             return "ok", [], None
-        crash = parse_fuzz_log(out, row, root)
+        crash = parse_fuzz_log(out, row, root) if row["target"] != "-" else None
         if crash:
             return "crash", [crash], None
         return "error", [], f"cargo fuzz exited {code} without a crash; see {row['log']}"

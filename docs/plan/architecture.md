@@ -508,8 +508,64 @@ The comment ratchet stops counting a valid header of up to 6 lines. Without that
 
 - **No new part.** Each fix goes in the file that already holds the rule. Where a rule has two copies, one is removed, or a test compares them when both must exist (an installed script cannot read the factory).
 - **Kept files.** `uninstall` saves a record of the files it kept instead of deleting the record.
-- **Refused or failed.** `cap.sh` keeps its warning on every non-zero exit, except a reserved code that only the installer itself gives.
+- **Refused or failed.** `cap.sh` keeps its warning on every non-zero exit. There is no special code for a refusal.
 - **Locked `srt`.** `setup-ci.sh` installs from a lock file with hashes. It lists the packages used today.
+
+# Hidden character check and workflow pins (S23) architecture
+
+Added 23/12/2026, approved the same day (card "Approve S23 (Recommended)"). AC-131 to AC-137. The slice closes 13 rows of `docs/plan/deferred.md` and one false alarm found while planning. It adds no app, data store, event, dependency or trust boundary. How to run it: n/a (script and test changes; proof is the suite output and the pull request's CI run).
+
+### S23 design
+
+- **Encoding.** A file with a `working-tree-encoding` attribute is read twice, from git's index and from the checkout, and a hidden character in either is reported. Each can hold one that the other does not. The attribute is read from the index too, because `.gitattributes` can encode itself. The checkout is scanned with NUL bytes and any byte order mark removed, and the encoding's name never turns a rule off.
+- **Stray bytes.** `replace_stray_bytes` runs on every line that is scanned. Outside instruction files, a file is skipped only when Perl counts it as binary and it has a NUL in its first 8000 bytes.
+- **File names.** Every message that prints a name escapes control characters in it.
+- **Submodules.** A run with no file list prints one line for each submodule under `.github/` or `.claude/`. It does not change the exit code.
+- **Images and PDFs.** One rule, `is_pdf` made wider: the name and the first bytes must agree on PNG, JPEG, GIF, WebP or PDF. Such a file is skipped for every class, judged on the file on disk, unless it has a `working-tree-encoding` attribute. A binary file with any other name is still checked, as now.
+- **Leaving a file out.** The guide gives a `git ls-files` command with an exclude for each path, and says to exclude submodules the same way. The test takes the command from the guide.
+- **Pins.** `actions_pinned` accepts a line only if the whole line is a plain `uses:` key with `owner/repo@<40 hex>` and an optional comment. Any other line holding `uses`, a `?` key or an escaped key is refused, and so is a file with a CR. The search treats every file as text.
+- **Workflow files.** The names in `.github/workflows/` must equal a fixed list. `read_only` runs on every installed workflow, found by folder, so a new one is covered without a test edit.
+- **Shared text.** The SBOM order check and the threshold pattern move to `tests/_lib.sh`, one copy each.
+- CI and deploy: no workflow changes. Cost: no paid service is used; the change in CI minutes is unknown.
+
+### S23 checked on 23/12/2026
+
+- The same commit was reported (exit 1) with a normal checkout and passed (exit 0) with `working-tree-encoding=UTF-16LE`.
+- `\xff` just before U+202E in a `.rs` file passed. With the stray byte rule on every text file it is reported, 300 generated Latin-1 and Windows-1252 files gave no report, and this repository's own result is unchanged.
+- A file name holding a newline and an escape code printed both as they are.
+- With a submodule, a file list that leaves out one file exits 123, because the submodule is "not a regular file". Leaving out the submodule too exits 0.
+- Of 40 real image files, 23 were reported under `.github/`, and the same 23 under `docs/plan/mockups/`, where the `designer` agent saves screenshots. Almost all reports were U+00AD, which is two bytes that occur by chance in compressed data.
+- `actions_pinned` passed `uses: a/b@v4 # @<commit>`, a `? uses` key, an escaped key, and an unpinned action after a late NUL byte. It already refused an unpinned action after a CR or a late invalid byte. The new line rule refused all six, and passed all five real workflow files.
+- Not known: whether GitHub's workflow parser ends a line at U+0085, U+2028 or U+2029. The check does not depend on it.
+
+### S23 tasks, in build order
+
+| Task id | Name | AC ids | Files | Size (lines) | Properties | Closes |
+|---|---|---|---|---|---|---|
+| S23-T1 | Hidden characters that slip through **[owner]** | AC-131, AC-132, AC-137 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh` | 160 | For generated text with stray bytes before or after it, a bidi control in a text file is always reported; for generated file names, every report is exactly one line | S22-T7-code-4, S22-T7-sec-2, S22-T7-sec-3, S22-T7-sec-4 |
+| S23-T2 | Images, and leaving a file out **[owner]** | AC-133, AC-134, AC-137 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/security_checks_test.sh` (the check "a PDF is still scanned for the other characters" is replaced by its opposite) | 190 | For generated content, a file is skipped only when both its name and its first bytes say the same image type or PDF | S22-T7-code-3, S23-T1-code-4, S23-T1-code-5, S23-T1-sec-5, S23-T1-sec-6, S23-T1-sec-7, S23-T1-sec-8 |
+| S23-T3 | Workflow files, permissions and pins | AC-135, AC-136, AC-137 | `tests/_lib.sh`, `tests/ci_test.sh`, `tests/template_test.sh`, `docs/harness-changes.md` | 190 | For generated workflows, `actions_pinned` is true only when there is a `uses` key and the value of every one is a full commit, wherever comments, CRs, NULs and other key spellings are added | S22-T4-sec-4, S22-T4-sec-5, S22-fix1-code-1, S22-fix1-code-2, S22-fix1-code-3, S22-fix1-sec-1, S22-fix1-sec-2, S22-fix1-sec-3 |
+| S23-T4 | The seven notes left from S23 **[owner]** | AC-132, AC-137, AC-156, AC-157 | `template/.github/scripts/check-hidden-unicode.sh`, `template/docs/security-checks.md`, `tests/{_lib,ci_test,template_test,active_security_test,security_checks_test}.sh`, `docs/harness-changes.md` | 170 | For generated workflows with a container image, `actions_pinned` is true only when every image ends in a full digest | S23-T2-sec-7, S23-T2-sec-9, S23-T3-code-5, S23-T3-sec-4, S23-T3-sec-5, S23-T3-sec-6, S23-T3-sec-7 |
+| P1-T7-flaky-1 | Delete the flaky Ctrl-C checks | AC-137 | `tests/ask_test.sh`, `docs/harness-changes.md` | 10 | n/a | P1-T7-flaky-1 |
+
+- Pull request #191 (S31 to S35) also changes `tests/ci_test.sh` and `tests/template_test.sh`, and adds an installed workflow in S32-T2. Whichever merges second takes in the other.
+
+### S23 decisions (owner, 23/12/2026)
+
+- D-S23-1: a small S23 holds the 13 notes; the rest of group 4 stays in S31 and S35. Card: "Draft a small S23 here (Recommended)".
+- D-S23-2: real images and PDFs are skipped by the hidden character check. Card: "Skip real images and PDFs (Recommended)".
+- D-S23-3: S23-T2 replaces the check that a PDF is still scanned for the other characters with its opposite. Card: "Approve S23 (Recommended)".
+- D-S23-4: the criteria move from AC-124 to AC-130 to AC-131 to AC-137, because S40 (pull request #195) uses the old numbers. Card: "Renumber S23 (Recommended)".
+- D-S23-5: the changes S23-T1 makes to the installed check are accepted, including the two design lines on encoding and stray bytes above. Card: "Accept S23-T1-sec-3 (Recommended)".
+- D-S23-6: S23-T2 also fixes the six notes left from S23-T1. Card: "Fix all 6 in S23-T2 (Recommended)".
+- D-S23-7: the changes S23-T2 makes to the installed check are accepted. Card: "Accept S23-T2-sec-1 (Recommended)".
+- D-S23-8: S23-T4 fixes the seven notes left from S23 before the slice closes. Card: "Fix them in S23 first". File names in the log also show default-ignorable characters escaped. `read_only` moves to `tests/_lib.sh` and replaces the two older searches. Container images need a full digest (AC-156); no workflow uses one today. The forms in AC-157 are accepted without reopening a gap closed in S23-T3.
+- D-S23-9: the four checks for a caller that catches Ctrl-C (INT) during a hidden key entry are deleted from `tests/ask_test.sh`, because they failed 1 of 22 runs. Card: "Delete the test". The same checks for TERM and HUP stay, and so do the ones for Ctrl-C with no handler in the reader.
+- D-S23-10: the check on `.github/workflows/` also allows an exact copy of a template workflow of the same name, because an upgrade of this repository adds `check.yml`. Any other added file is refused. Built in S23-fix1. Card: "Allow exact template copies (Recommended)".
+- D-S23-11: S23-T4 reverses the S23-T3 check that refused a quotation mark in a comment above the permissions block, as AC-157 needs. A quote left open outside a comment is still refused. Card: "Allow quotes in comments (Recommended)".
+- D-S23-12: the change S23-T4 makes to the installed check is accepted. Card: "Accept S23-T4-sec-2 (Recommended)".
+- D-S23-13: AC-157 has a limit: a comment that mentions `uses` or `permissions` is still refused, because those rules search the whole file. Card: "Approve S23 and S33 joined (Recommended)". S23-fix2 fixes the other comments, after the justicar found AC-157 partly met. Card: "Fix now (Recommended)". Two places accept one, because the real key on that line is still checked in full: `permissions` in a comment at the end of the `permissions:` line, and `uses` in a comment at the end of a pinned `uses:` line. Card: "Correct the sentence (Recommended)".
+- D-S23-14: S23 closes with AC-157 partly met. The `uses` rule matches the letters inside a longer word, so a comment such as `# pauses at night` is refused. Card: "Accept AC-157 as it is (Recommended)".
 
 # SRE capability (S40) architecture
 
