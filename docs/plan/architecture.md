@@ -521,7 +521,7 @@ Added 23/12/2026, approved the same day (card "Approve S23 (Recommended)"). AC-1
 - **Stray bytes.** `replace_stray_bytes` runs on every line that is scanned. Outside instruction files, a file is skipped only when Perl counts it as binary and it has a NUL in its first 8000 bytes.
 - **File names.** Every message that prints a name escapes control characters in it.
 - **Submodules.** A run with no file list prints one line for each submodule under `.github/` or `.claude/`. It does not change the exit code.
-- **Images and PDFs.** One rule, `is_pdf` made wider: the name and the first bytes must agree on PNG, JPEG, GIF, WebP or PDF. Such a file is skipped for every class, judged on the file on disk. A binary file with any other name is still checked, as now.
+- **Images and PDFs.** One rule, `is_pdf` made wider: the name and the first bytes must agree on PNG, JPEG, GIF, WebP or PDF. Such a file is skipped for every class, judged on the file on disk, unless it has a `working-tree-encoding` attribute. A binary file with any other name is still checked, as now.
 - **Leaving a file out.** The guide gives a `git ls-files` command with an exclude for each path, and says to exclude submodules the same way. The test takes the command from the guide.
 - **Pins.** `actions_pinned` accepts a line only if the whole line is a plain `uses:` key with `owner/repo@<40 hex>` and an optional comment. Any other line holding `uses`, a `?` key or an escaped key is refused, and so is a file with a CR. The search treats every file as text.
 - **Workflow files.** The names in `.github/workflows/` must equal a fixed list. `read_only` runs on every installed workflow, found by folder, so a new one is covered without a test edit.
@@ -556,3 +556,4 @@ Added 23/12/2026, approved the same day (card "Approve S23 (Recommended)"). AC-1
 - D-S23-4: the criteria move from AC-124 to AC-130 to AC-131 to AC-137, because S40 (pull request #195) uses the old numbers. Card: "Renumber S23 (Recommended)".
 - D-S23-5: the changes S23-T1 makes to the installed check are accepted, including the two design lines on encoding and stray bytes above. Card: "Accept S23-T1-sec-3 (Recommended)".
 - D-S23-6: S23-T2 also fixes the six notes left from S23-T1. Card: "Fix all 6 in S23-T2 (Recommended)".
+- D-S23-7: the changes S23-T2 makes to the installed check are accepted. Card: "Accept S23-T2-sec-1 (Recommended)".
