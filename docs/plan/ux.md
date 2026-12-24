@@ -349,6 +349,7 @@ The ids below are examples, and the findings table is shortened.
 - AC-190: Across the CI shards every suite in `tests/run-all.sh` still runs exactly once, and the two parts of `tests/root_upgrade_test.sh` together run every check of the whole suite. With no shard or part set, everything runs as before. An invalid part fails and runs nothing.
 - AC-191: No check is removed or weakened. A check that now runs its cases side by side still runs every case, and fails when any case fails or does not finish.
 - AC-192: On three CI runs in a row of the pull request, the slowest shard finishes in under 8 minutes.
+- AC-193: The harness guard finds the same task for a commit as before, for every commit in this repository since the Baseline and for generated histories and progress records, and its check of every task's row no longer asks git about each commit and recorded base one at a time.
 
 # One plan per feature in this repo (S50) acceptance criteria, added 24/12/2026
 

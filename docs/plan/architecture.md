@@ -573,7 +573,7 @@ Full design for S40 to S46, with the owner's decisions of 24/12/2026: `docs/plan
 
 # Faster CI again (S51) architecture
 
-Added 24/12/2026. AC-190 to AC-192.
+Added 24/12/2026. AC-190 to AC-193.
 
 - **Measured on 24/12/2026.** The suites of the four shards took about 1850 s in total on the last two runs of pull request #198 (b09340b and 7433b7a). Four equal shards would take about 465 s each plus setup, so better weights alone cannot reach the target. `root_upgrade` took 460 s and 376 s, `active_security` 177 s and 157 s against a weight of 5, `ci` 127 s and 158 s against 64, and `sre` 57 s and 64 s against 5.
 - **The comment table (T1).** The check "comments: every form at every line of a valid workflow is accepted, but for the listed positions" took 58 s of the 167 s of `ci` on the build machine, and `ci` runs twice, once inside `root_upgrade`. Its cases run in four background groups, with the `sweep_bg` and `sweep_ok` helpers that the decoy sweeps already use. Same cases, same expectations.
@@ -583,6 +583,8 @@ Added 24/12/2026. AC-190 to AC-192.
 - D-S51-1: the plan and the two-line edit of `.github/workflows/test.yml` are approved on 24/12/2026. Card: "Approve S50 (Recommended)". The change is still signed off after both reviews.
 - D-S51-2: S50 becomes S51 and goes before the switch to one plan folder per feature, which uses the id S50. Card: "Rename to S51, carry on (Recommended)".
 - D-S51-3: the weights for `root_upgrade:1` (250), `root_upgrade:2` (140) and `ci` (121) were set as estimates before the parts had run on CI, and are kept. In the first two runs with five shards the parts took 258 s and 157 s, then 248 s and 135 s, and `ci` 79 s, then 119 s. The slowest shard took 412 s (32ccdd7), then 424 s (a293ed2).
+- D-S51-4: the third run took 511 s (00c1ace), so AC-192 was missed. S51-T3 is added. Card: "Add S51-T3 (Recommended)".
+- **Task lookup (T3).** `task_of` in `harness_guard_test.sh` starts about three git commands for every recorded base, for every changed file of every commit. That one check took 385 s of the suite's 434 s on the build machine, and it grows with commits times tasks. The new lookup reads a commit's ancestors once, and counts each base once. The rules do not change: the newest base wins, then the row whose recorded head holds the commit, then a row with no usable head. In a trial over 61 commits it gave the same answers in 2 s instead of 177 s.
 
 # One plan per feature in this repo (S50) architecture
 
