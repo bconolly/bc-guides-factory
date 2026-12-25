@@ -12,6 +12,10 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 APPROVE=$(grep -o "\`printf [^\`]*hash-object --stdin)\" > docs/plan/APPROVED\`" "$APPROVAL" | tr -d '`')
 check "plan-approval documents one command for the root marker" test "$(grep -c . <<<"$APPROVE")" = 1
 approve() { (cd "$P" && eval "$APPROVE"); }
+ITEM_APPROVE=$(grep -o "printf '%s\\\\n%s\\\\n%s\\\\n%s\\\\n' [^\`]*> docs/plan/items/<id>/APPROVED" "$APPROVAL")
+check "plan-approval documents one command for an item marker" test "$(grep -c . <<<"$ITEM_APPROVE")" = 1
+approve_item() { local cmd=${ITEM_APPROVE//items\/<id>/$1}; cmd=${cmd//<id>/$2}; (cd "$P" && b=item/$2 && eval "$cmd"); }
+sign() { approve_item archive/F1 "${sign_id:-F1}"; }
 
 PHEAD=$'# Plan\n\n## Slices and tasks\n\n| Task id | Name | Slice | AC ids | Files | Size | Properties |\n|---|---|---|---|---|---|---|'
 GHEAD=$'| task | state | turn | verdicts |\n|---|---|---|---|'
@@ -20,16 +24,20 @@ prow() { printf '| %s | name | S1 First slice | AC-1 | a | 1 | n/a |' "$1"; }
 grow() { printf '| %s | %s | 1 | base: x, code: PASS, sec: PASS |' "$1" "$2"; }
 drow() { printf '| T1-code-%s | T1 | a.sh:1 odd | code | %s |' "$1" "$2"; }
 rows() { local f=$1; shift; printf '%s\n' "$@" > "$f"; }
-plan_is() { rows "$A/plan.md" "$PHEAD" "$@"; }
+plan_is() {
+  rows "$A/plan.md" "$PHEAD" "$@"
+  [ ! -f "$A/APPROVED" ] || [ -L "$A/APPROVED" ] || sign
+  [ -z "${drift:-}" ] || echo drift >> "$A/plan.md"
+}
 progress_is() { rows "$A/progress.md" "$GHEAD" "$@"; }
-deferred_is() { rows "$A/deferred.md" "$DHEAD" "$@"; }
+deferred_is() { rows "$A/deferred.md" "${dhead-$DHEAD}" "$@"; }
 note() { printf '%s removed by owner: "%s"' "$1" "${2-drop it}"; }
-removal() { rm "${A:?}/deferred.md"; progress_is "$@"; }
+removal() { deferred_is; progress_is "$@"; }
 
 fresh() {
   drop_scratch "${W:?}/p"; P="$W/p"; A="$P/docs/plan/archive/F1"; mkdir -p "$A" "$P/docs/plan/items"
   local f; for f in intent architecture security; do echo "$f" > "$P/docs/plan/$f.md"; done
-  rows "$A/APPROVED" 01/01/2026 abc F1 item/F1
+  sign_id=; drift=; unset dhead; : > "$A/APPROVED"
   plan_is "$(prow T1)" "$(prow T2)"; progress_is "$(grow T1 done)" "$(grow T2 done)"
   deferred_is "$(drow 1 'fixed in T2')" "$(drow 2 'dropped by owner, msg: "no"')"
   approve
@@ -48,8 +56,8 @@ case_() { local name=$1; shift; fresh; eval "$1"; shift; check "$name" "$@"; }
 move_link() { mv "${1:?}" "${2:?}" && ln -s "$2" "$1"; }
 
 case_ "a closed feature passes" : passes
-case_ "a feature with no deferred.md passes" 'rm "${A:?}/deferred.md"' passes
-case_ "CRLF rows with odd spacing and markdown pass" 'progress_is "$(grow "**T1**" "**done**")" "$(grow T2 done)"; sed -i "s/|/  |  /2g; s/\$/\r/" "$A/plan.md" "$A/progress.md" "$A/APPROVED" "$P/docs/plan/APPROVED"; sed -i "/^|-/!s/\$/\r/" "$A/deferred.md"' passes
+case_ "a feature with no deferred.md is refused" 'rm "${A:?}/deferred.md"' says 'archive/F1/deferred.md is missing'
+case_ "CRLF rows with odd spacing and markdown pass" 'progress_is "$(grow "**T1**" "**done**")" "$(grow T2 done)"; sed -i "s/|/  |  /2g; s/\$/\r/" "$A/plan.md" "$A/progress.md" "$P/docs/plan/APPROVED"; sign; sed -i "s/\$/\r/" "$A/APPROVED"; sed -i "/^|-/!s/\$/\r/" "$A/deferred.md"' passes
 case_ "slice rows and notes in progress.md are not task rows" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "| slice S1 | judged-fail | msg: \"x\" |" "" "repro-before: \"a | b\""' passes
 case_ "fenced rows and an example row in plan.md are not tasks" 'plan_is "$(prow "(example) T9")" "$(prow T1)" "$(prow T2)" "" "\`\`\`" "$(prow T8)" "\`\`\`"' passes
 
@@ -136,6 +144,79 @@ case_ "a linked root marker is refused" 'move_link "$P/docs/plan/APPROVED" "$P/m
 case_ "every reason is named, not only the first" 'progress_is "$(grow T1 built)"; deferred_is "$(drow 7 open)"; mkdir "$P/docs/plan/items/F1"; echo x >> "$P/docs/plan/intent.md"; rm "${A:?}/APPROVED"' \
   says 'task T1 is built' 'task T2 has no row' 'T1-code-7 is open' 'items/F1 still exists' 'APPROVED does not match' 'archive/F1/APPROVED is missing'
 
+starved() { OUT=$(trap '' XFSZ; ulimit -f 0; CLAUDE_PROJECT_DIR="$P" BASH_COMPAT=50 bash "$CC" F1 2>&1); RC=$?; }
+starved_refuses() { starved; [ "$RC" = 1 ] && grep -q 'T2 is building' <<<"$OUT" && grep -q 'T1-code-7 is open' <<<"$OUT" || { echo "rc=$RC $OUT"; return 1; }; }
+starved_passes() { starved; [ "$RC" = 0 ] && [ "$OUT" = 'CLOSE CHECK: ok' ] || { echo "rc=$RC $OUT"; return 1; }; }
+case_ "no temporary file can be written: a broken record is still refused" 'progress_is "$(grow T1 done)" "$(grow T2 building)"; deferred_is "$(drow 7 open)"' starved_refuses
+case_ "no temporary file can be written: a good record still passes" : starved_passes
+check "the script has no here-string, heredoc or process substitution" eval '! grep -qE "<<|<\(" "$CC"'
+silent_awk() {
+  mkdir -p "$W/bin"; printf '#!/bin/sh\nexit 0\n' > "$W/bin/awk"; chmod +x "$W/bin/awk"
+  local PATH="$W/bin:$PATH"; says 'the task check did not finish' 'the finding check did not finish'
+}
+case_ "a check that prints nothing is not a pass" : silent_awk
+broken_tr() {
+  mkdir -p "$W/badtr"; printf '#!/bin/sh\nexit 1\n' > "$W/badtr/tr"; chmod +x "$W/badtr/tr"
+  local PATH="$W/badtr:$PATH"; says 'archive/F1/progress.md holds a NUL byte'
+}
+case_ "a byte scan that cannot run is not a pass" : broken_tr
+
+case_ "an empty deferred.md is refused" ': > "$A/deferred.md"' says 'deferred.md has no table header'
+case_ "a deferred.md with no header is refused" 'dhead=; deferred_is' says 'deferred.md has no table header'
+case_ "a UTF-16 deferred.md is refused" 'deferred_is "$(drow 7 open)"; sed -i "s/./&\x00/g" "$A/deferred.md"' says 'deferred.md holds a NUL byte' 'no table header'
+case_ "a deferred.md with CR-only line ends is refused" 'deferred_is "$(drow 7 open)"; tr "\n" "\r" < "$A/deferred.md" > "$P/x"; cp "$P/x" "$A/deferred.md"' says 'deferred.md holds a NUL byte or a CR inside a line' 'no table header'
+
+NBSP=$'\xc2\xa0'; BOM=$'\xef\xbb\xbf'
+STRAY=('T1 code 7 | T1 | a | code | open |' '> | T9 | building | 1 | x |' "$NBSP| T9 | building | 1 | x |"
+  "$BOM| T9 | building | 1 | x |" 'S1 fix1 | building | 1 | x |' 'repro: "a | b"' 'T2 removed by owner: "" | x')
+for line in "${STRAY[@]}"; do
+  case_ "a stray deferred.md line is refused: $line" 'deferred_is "$line"' says 'deferred.md line 3 holds | but does not start with it'
+  case_ "a stray progress.md line is refused: $line" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "" "$line"' says 'progress.md line 6 holds | but does not start with it'
+done
+case_ "repro lines and removal notes may hold a pipe" 'removal "$(grow T1 done)" "" "repro-before: \"a | b\"" "repro-after: \"c | d\"" "$(note T2 "e | f")"' passes T2
+for f in APPROVED plan.md progress.md deferred.md; do
+  case_ "a NUL byte in $f is refused" 'printf "x\0\n" >> "$A/$f"' says "archive/F1/$f holds a NUL byte"
+  case_ "a CR inside a line of $f is refused" 'printf "x\ry\n" >> "$A/$f"' says "archive/F1/$f holds a NUL byte or a CR inside a line"
+done
+case_ "a NUL byte in the root marker is refused" 'printf "x\0\n" >> "$P/docs/plan/APPROVED"' says 'docs/plan/APPROVED holds a NUL byte'
+
+UNSIGNED='archive/F1/APPROVED does not match'
+case_ "a task deleted from the plan after approval is noticed" 'rows "$A/plan.md" "$PHEAD" "$(prow T1)"' says "$UNSIGNED"
+case_ "a marker for another id is refused" 'sign_id=F2; sign' says "$UNSIGNED"
+case_ "a marker with no hash is refused" 'rows "$A/APPROVED" 01/01/2026' says "$UNSIGNED"
+case_ "an approval of the changed plan passes" 'removal "$(grow T1 done)" "" "$(note T2)"; plan_is "$(prow T1)"' passes T2
+
+GATE="$ROOT/template/.claude/hooks/plan-gate.sh"
+both() {
+  local want=$1 out gate=1
+  out=$(printf '{"tool_input":{"file_path":"%s/src/a.rs"}}' "$P" | CLAUDE_PROJECT_DIR="$P" bash "$GATE")
+  [ -n "$out" ] || gate=0
+  run F1
+  [ "$gate" = "$want" ] && [ "$RC" = "$want" ] || { echo "wanted $want, gate=$gate close=$RC: $out $OUT"; return 1; }
+}
+gated() {
+  local name=$1 want=$2 edit=$3 m
+  fresh; git init -q -b item/F2 "$P"; mkdir "$P/docs/plan/items/F2"; cp "$A/plan.md" "$P/docs/plan/items/F2/"; approve_item items/F2 F2
+  m="$P/docs/plan/APPROVED"; eval "$edit"
+  check "the gate and the close check agree on a root marker $name" both "$want"
+}
+gated "as approved" 0 :
+gated "with CRLF line ends" 0 'sed -i "s/\$/\r/" "$m"'
+gated "with spaces and tabs around the hash" 0 'sed -i "2s/.*/ \t&  /" "$m"'
+gated "with another hash" 1 'sed -i "2s/.*/abc/" "$m"'
+gated "with the hash in upper case" 1 'sed -i "2s/.*/\U&/" "$m"'
+gated "with the hash on line 1" 1 'sed -i 1d "$m"'
+gated "with no line 2" 1 'sed -i 2d "$m"'
+gated "older than a shared file" 1 'echo more >> "$P/docs/plan/security.md"'
+gated "that is a link" 1 'move_link "$m" "$P/m"'
+gated "that is missing" 1 'rm "$m"'
+
+for word in state status; do
+  case_ "a task row whose state is '$word' is not a header" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "$(grow T9 "$word")"' says "task T9 is $word, not done"
+done
+case_ "a first row that only has a header's state is not a header" 'rows "$A/progress.md" "$(grow T9 state)" "$(grow T1 done)" "$(grow T2 done)"' says 'task T9 is state, not done'
+case_ "the harness header spellings are skipped" 'rows "$A/progress.md" "| Task | Status | Turn | Verdicts |" "|---|---|---|---|" "$(grow T1 done)" "$(grow T2 done)"' passes
+
 hostile_refused() {
   local id
   for id in '' . .. ../F1 F1/.. a/b 'a b' $'F1\nx' $'F1\e[2J' é '$(touch pwned)' '*'; do
@@ -152,7 +233,7 @@ gen_case() {
   n=$((1 + RANDOM % 4))
   for ((i = 1; i <= n; i++)); do
     id=T$i; PL+=("$(prow "$id")")
-    pick done done done done done done done done done done done done building built reviewing reviewed absent twice; st=$PICK
+    pick done done done done done done done done done done done done building built reviewing reviewed absent twice state; st=$PICK
     if [ $((RANDOM % 6)) = 0 ]; then
       gone+=("$id"); NL+=("$(note "$id")")
       case $st in done|twice) ;; absent) continue ;; *) GL+=("$(grow "$id" "$st")"); continue ;; esac
@@ -177,20 +258,36 @@ gen_case() {
     DL+=("$(drow "$i" "$st")")
     case $st in open|planned*) want+=("T1-code-$i is ${st%% *}") ;; esac
   done
+  if rarely; then pick "${STRAY[@]}"; GL+=("$PICK"); want+=('progress.md line'); fi
+  if rarely; then pick "${STRAY[@]}"; DL+=("$PICK"); want+=('deferred.md line'); fi
+  if rarely; then dhead=; want+=('deferred.md has no table header'); fi
+  if rarely; then drift=1; want+=("$UNSIGNED"); elif rarely; then sign_id=F2; want+=("$UNSIGNED"); fi
   write_rows
-  if [ $((RANDOM % 8)) = 0 ]; then pick APPROVED plan.md progress.md; rm "${A:?}/${PICK:?}"; want+=("archive/F1/$PICK is missing"); fi
+  if rarely; then pick progress.md deferred.md; printf 'x\0\n' >> "$A/$PICK"; want+=("$PICK holds a NUL byte"); fi
+  if [ $((RANDOM % 8)) = 0 ]; then pick APPROVED plan.md progress.md deferred.md; rm "${A:?}/${PICK:?}"; want+=("archive/F1/$PICK is missing"); fi
   if [ $((RANDOM % 8)) = 0 ]; then mkdir "$P/docs/plan/items/F1"; want+=('items/F1 still exists'); fi
-  if [ $((RANDOM % 8)) = 0 ]; then echo x >> "$P/docs/plan/intent.md"; want+=('APPROVED does not match'); fi
+  if [ $((RANDOM % 8)) = 0 ]; then echo x >> "$P/docs/plan/intent.md"; want+=('docs/plan/APPROVED does not match'); fi
 }
 write_rows() {
   [ ! -f "$A/plan.md" ] || plan_is ${PL[@]+"${PL[@]}"}
   [ ! -f "$A/progress.md" ] || progress_is ${GL[@]+"${GL[@]}"} "" ${NL[@]+"${NL[@]}"}
-  deferred_is ${DL[@]+"${DL[@]}"}
+  [ ! -f "$A/deferred.md" ] || deferred_is ${DL[@]+"${DL[@]}"}
 }
+write_rows_again() {
+  local f nul=()
+  for f in progress.md deferred.md; do ! grep -qs '^x' "$A/$f" || nul+=("$f"); done
+  write_rows
+  for f in ${nul[@]+"${nul[@]}"}; do printf 'x\0\n' >> "$A/$f"; done
+}
+rarely() { [ $((RANDOM % 30)) = 0 ]; }
 expected() {
+  local drop='^$'
   [ ${#want[@]} != 0 ] || return 0
-  if [ -f "$A/plan.md" ] && [ -f "$A/progress.md" ]; then printf '%s\n' "${want[@]}"
-  else printf '%s\n' "${want[@]}" | grep -v '^task '; fi
+  [ -f "$A/progress.md" ] && [ -f "$A/plan.md" ] || drop+='|^task |^progress\.md line'
+  [ -f "$A/progress.md" ] || drop+='|^progress\.md holds'
+  [ -f "$A/deferred.md" ] || drop+='|^deferred\.md|^T1-code'
+  [ -f "$A/plan.md" ] && [ -f "$A/APPROVED" ] || drop+='|F1/APPROVED does not match'
+  printf '%s\n' "${want[@]}" | grep -vE -- "$drop"
 }
 listed_as_expected() {
   local got exp=''
@@ -219,8 +316,8 @@ prop_order() {
   local c first rc
   for ((c = 1; c <= 50; c++)); do
     gen_case; run F1; rc=$RC; first=$(reasons)
-    shuffle PL; shuffle GL; shuffle DL; shuffle NL; write_rows
-    run F1
+    shuffle PL; shuffle GL; shuffle DL; shuffle NL; write_rows_again
+    if [ $((c % 2)) = 0 ]; then starved; else run F1; fi
     [ "$RC" = "$rc" ] && [ "$(reasons)" = "$first" ] || { echo "case $c: $first / $OUT"; return 1; }
   done
 }
@@ -233,7 +330,7 @@ prop_read_only() {
 }
 seed_rng 20261225
 check "property: exit 0 exactly when every condition holds, and each bad part is named (150 cases)" prop_exit
-check "property: row order never matters (50 cases)" prop_order
+check "property: row order and a zero file-size limit never change the result (50 cases)" prop_order
 check "property: a run changes no file (50 cases)" prop_read_only
 
 echo "close feature: $pass passed, $fail failed"
