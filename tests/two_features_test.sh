@@ -7,10 +7,11 @@ pass=0; fail=0
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
 W=$(mktemp -d) || exit 1; trap 'drop_scratch "$W"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 P="$W/p"; H="$P/.claude/hooks"; R="$P"; G="$P"
 eval "$(sed -n '/^gate() {/,/^allowed()/p' "$ROOT/tests/hooks_test.sh")"
-eval "$(grep -E '^(stopcheck|blocked|allowed_stop|pcheck|pallowed)\(\)' "$ROOT/tests/hooks_test.sh")"
-check "the hook drivers of hooks_test.sh are loaded" test "$(type -t gate denied allowed stopcheck blocked allowed_stop pcheck pallowed | grep -c function)" = 8
+eval "$(grep -E '^(stopcheck|blocked|allowed_stop|pcheck|pblocked|pallowed)\(\)' "$ROOT/tests/hooks_test.sh")"
+check "the hook drivers of hooks_test.sh are loaded" test "$(type -t gate denied allowed stopcheck blocked allowed_stop pcheck pblocked pallowed | grep -c function)" = 9
 
 PLAIN_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" 'mkdir -p docs/plan && printf [^`]*> docs/plan/APPROVED')
 SHARED_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$ROOT_MARKER_CMD")
@@ -34,6 +35,7 @@ code_open() { allowed "$P" "$P/src/app.rs"; }
 code_shut() { denied "$P" "$P/src/app.rs"; }
 stops_quiet() { allowed_stop && pallowed; }
 review_blocks() { blocked && grep -qF -- "$1" <<<"$out"; }
+progress_blocks() { pblocked && grep -qF -- "$1" <<<"$out"; }
 close_says() {
   local id=$1 out rc want
   shift; want=$(printf '%s\n' "$@")
@@ -95,6 +97,9 @@ approve_and_build() {
   check "$id: a reviewed task lets Claude stop" stops_quiet
   record "$id" done
   check "$id: a done task lets Claude stop" stops_quiet
+  sed -i 's/, sec: PASS//' "$P/docs/plan/items/$id/progress.md"
+  check "$id: a done row without the security pass blocks stopping" progress_blocks "$id-T1 done needs PASS"
+  record "$id" done
   echo "// $id" > "$P/src/$id.rs"
   commit "$id built"
   check "$id: the close check refuses a live item" close_refuses_live "$id"
@@ -112,8 +117,9 @@ close_feature() {
   check "$id: and for the close check" close_says "$id" "$(live "$id")" \
     "CLOSE: docs/plan/archive/$id is not a folder of its own" "$STALE"
   tree_of "$d" > "$W/$id.tree"
-  mkdir -p "$P/docs/plan/archive" && mv "$d" "$a"
-  check "$id: code is refused before the root marker is rewritten" code_shut
+  mkdir -p "$P/docs/plan/archive" && g mv "$d" "$a"
+  mkdir -p "$P/docs/plan/items" && { [ -n "$(git -C "$P" ls-files docs/plan/items)" ] || touch "$P/docs/plan/items/.gitkeep"; }
+  check "$id: code is refused as soon as the folder is archived" code_shut
   check "$id: the close check names the root marker" close_says "$id" "$STALE"
   skill "$SHARED_APPROVE"
   check "$id: the close check is ok once the root marker is rewritten" close_says "$id" 'CLOSE CHECK: ok'
@@ -149,6 +155,12 @@ close_feature FEAT-a
 
 check "feature one merges to main" merge_to_main claude/work
 check "main opens no code after the merge" code_shut
+C="$W/clone"
+git clone -q "$P" "$C" && git -C "$C" switch -q -c claude/work
+check "a fresh clone keeps items/ with no item left" test -f "$C/docs/plan/items/.gitkeep"
+check "a fresh clone on the merged branch name opens no code" denied "$C" "$C/src/app.rs"
+rm -rf "$C/docs/plan/items"
+check "without items/ a missing root plan.md opens no code" denied "$C" "$C/src/app.rs"
 g switch -c item/FEAT-a
 check "a branch named for the closed feature opens no code" code_shut
 g switch main
