@@ -72,9 +72,10 @@ Counts for one slice add up over all of them, and each line is cited with its fi
 The source is never counted in part. It reads "could not be read", and the report is INCOMPLETE, when any one of these is true:
 
 - A record cannot be read.
-- `items/`, `archive/`, anything directly inside them, or a record file is a symbolic link.
-- A folder with a `progress.md` has a name that is not an item id: ASCII letters, digits, `.`, `_` and `-` only.
-- `items/` and `archive/` hold more than 1000 entries between them.
+- `items/`, `archive/`, anything at any depth inside them, or a record file is a symbolic link.
+- A `progress.md` under `items/` or `archive/` is not directly inside one folder there, as in `archive/progress.md` or `archive/items/<id>/progress.md`.
+- A folder with a `progress.md` has a name that is not an item id: up to 64 ASCII letters, digits, `.`, `_` and `-`.
+- `items/` and `archive/` hold more than 1000 files and folders between them, counted at every depth.
 
 ## Record a decision
 

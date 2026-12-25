@@ -33,7 +33,7 @@ OBSERVATIONS = Path(__file__).resolve().parents[5] / "template/.claude/skills/bu
 EVALS, TASKS = "docs/evals.md", "docs/eval-tasks.md"
 PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
 RECORD_PARENTS = ("docs/plan/items", "docs/plan/archive")
-_ITEM = re.compile(r"[A-Za-z0-9._-]+")
+_ITEM = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _TOKEN = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
 DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
 _CELL = re.compile(r":?-{3,}:?")
@@ -126,6 +126,14 @@ def reader(read):
     return guarded
 
 
+def _unlinked(project, name):
+    """The path, unless a link anywhere on the way could lead outside the project or leave something out."""
+    path = project / name
+    if path.resolve() != path:
+        raise Refused("%s is reached through a symbolic link" % name, "a symbolic link")
+    return path
+
+
 def text_of(project, name):
     """None when absent. A link anywhere on the way is refused, so nothing outside the project is read."""
     path = project / name
@@ -133,9 +141,7 @@ def text_of(project, name):
         path.lstat()
     except FileNotFoundError:
         return None
-    if path.resolve() != path:
-        raise Refused("%s is reached through a symbolic link" % name, "a symbolic link")
-    return read_capped(path).decode("utf-8")
+    return read_capped(_unlinked(project, name)).decode("utf-8")
 
 
 def _is_separator(line):
@@ -383,27 +389,34 @@ def _observe(folder, line, deadline):
 
 
 def _folders(project):
-    """Each folder under RECORD_PARENTS, in name order whatever order the disk lists them. A link is refused,
-    as it could leave a record out as well as bring one in from outside.
+    """Each folder directly in RECORD_PARENTS, in name order whatever order the disk lists them. All that lies
+    below is listed too, within the same limit: a link is refused, and so is a progress.md anywhere else, which
+    would be left out of the counts.
     """
     left = MAX_FOLDERS
     for parent in RECORD_PARENTS:
-        path = project / parent
-        if path.resolve() != path:
-            raise Refused("%s is reached through a symbolic link" % parent, "a symbolic link")
-        try:
-            with os.scandir(path) as entries:
-                found = list(itertools.islice(entries, left + 1))
-        except FileNotFoundError:
-            continue
-        if len(found) > left:
-            raise Bad("too many record folders")
-        left -= len(found)
-        for entry in sorted(found, key=lambda e: e.name):
-            if entry.is_symlink():
-                raise Refused("%s holds a symbolic link" % parent, "a symbolic link")
-            if entry.is_dir(follow_symlinks=False):
-                yield "%s/%s" % (parent, entry.name)
+        _unlinked(project, parent)
+        pending = [(parent, 0)]
+        while pending:
+            folder, depth = pending.pop()
+            try:
+                with os.scandir(project / folder) as entries:
+                    found = list(itertools.islice(entries, left + 1))
+            except FileNotFoundError:
+                continue
+            if len(found) > left:
+                raise Bad("too many record folders")
+            left -= len(found)
+            for entry in sorted(found, key=lambda e: e.name):
+                if entry.is_symlink():
+                    raise Refused("%s holds a symbolic link" % parent, "a symbolic link")
+                if entry.name == "progress.md" and depth != 1:
+                    raise Bad("a progress.md is not directly inside a record folder")
+                if entry.is_dir(follow_symlinks=False):
+                    child = "%s/%s" % (folder, entry.name)
+                    pending.append((child, depth + 1))
+                    if not depth:
+                        yield child
 
 
 def _records(project):
