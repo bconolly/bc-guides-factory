@@ -358,3 +358,4 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 25/12 | S50 | S50-T7 | tests/template_test.sh | changed | The script comparison also covers *.cjs, and the settings.json wiring check passes only when grep runs and finds nothing, so a missing file fails it. | AC-179 |
 | 25/12 | S50 | S50-T7 | tests/template_test.sh | added | docs/parallel-items.md, which the root skills point to, must be byte-identical to the template's. | AC-179 |
 | 25/12 | S50 | S50-T7 | tests/root_upgrade_test.sh | changed | The root has its own REVIEW.md, so its existence after an upgrade proved nothing; the upgrade must now keep that copy unchanged. | AC-179 |
+| 25/12 | S50 | S50-T7 | tests/ci_test.sh | changed | The stub project of the two-part upgrade checks now has its own REVIEW.md, as this repo does, so the stub upgrade has a copy to keep. No check changed. | AC-179 |

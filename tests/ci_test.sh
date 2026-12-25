@@ -1578,7 +1578,7 @@ prop_bad_parts() {
 check "property: 30 generated part values other than 1 and 2 are each refused by both split suites" prop_bad_parts
 
 RU="$Y/ru"; export RULOG="$Y/ru.log"; mkdir -p "$RU/tests" "$RU/template/.claude" "$RU/.claude" "$RU/.github"
-cp "$ROOT/tests/_lib.sh" "$RU/tests/"; : > "$RU/.github/CODEOWNERS"
+cp "$ROOT/tests/_lib.sh" "$RU/tests/"; : > "$RU/.github/CODEOWNERS"; echo 'own review guide' > "$RU/REVIEW.md"
 echo '{"permissions":{"deny":["x"]}}' | tee "$RU/.claude/settings.json" > "$RU/template/.claude/settings.json"
 echo 'mkdir -p .github/workflows .github/scripts .claude/hooks && touch .github/workflows/check.yml .github/scripts/check.sh .github/scripts/check-patterns.sh REVIEW.md .claude/hooks/cloud-check.sh' > "$RU/install.sh"
 git init -q "$RU"
