@@ -757,6 +757,15 @@ check "new-factory and eval-set are skills with a description and build-slice of
 ARM=docs/plan/mockups/armature.css; DES=.claude/agents/artificer.md; UXS=.claude/skills/ux/SKILL.md
 same_in_root_and_template() { local f; for f in "$@"; do cmp -s "$ROOT/$f" "$T/$f" || { echo "differs: $f"; return 1; }; done; }
 check "artificer.md, ux/SKILL.md and armature.css are byte-identical in root and template" same_in_root_and_template "$DES" "$UXS" "$ARM"
+WAITS=.claude/hooks/cloud-check.sh
+scripts_match() {
+  local all list; all=$(cd "$T" && find .claude/agents .claude/skills .claude/hooks -name '*.sh' | sort)
+  grep -qxF "$WAITS" <<<"$all" || { echo "no scripts found, or the template has no $WAITS"; return 1; }
+  list=$(grep -vxF "$WAITS" <<<"$all") || { echo "no script to compare"; return 1; }
+  same_in_root_and_template $list
+}
+check "every script the template ships under agents, skills and hooks is byte-identical at the root, the unwired cloud-check.sh aside" scripts_match
+check "the root's settings.json does not wire cloud-check.sh yet, which is P2-T4 (once it does, drop the exception)" not grep -qF "${WAITS##*/}" "$ROOT/.claude/settings.json"
 # Tokens named in a rules file (--name) must each be defined (--name:) in the stylesheet.
 named_tokens() { grep -oE -- '`--[a-z][a-z0-9-]*`' "$1" | tr -d '`' | sort -u; }
 undefined_tokens() { comm -23 <(named_tokens "$1") <(grep -oE -- '--[a-z][a-z0-9-]*:' "$2" | tr -d ':' | sort -u); }
