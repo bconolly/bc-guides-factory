@@ -1089,4 +1089,23 @@ bug_offer() {
 }
 check "the new bug command up to mkdir only looks an id up (P1-fix1)" bug_offer
 check "bugfix item mode keeps one row, so it names no second one (P1-fix1-code-5)" not grep -qF 'second row' "$TMPD/step10.md"
+CL="$SK/close-feature/SKILL.md"
+check "close-feature asks for the yes, then writes the marker by plan-approval step 9, then runs the check (AC-56)" in_order "$CL" 'Only after the owner'"'"'s own message or card click in this session says yes' 'write the root marker with the command in `plan-approval` step 9' 'bash .claude/skills/close-feature/close-check.sh <id>'
+check "close-feature never takes anything else as the yes, and an unattended run writes no marker (AC-56)" has_all "$CL" 'A no, silence, a report, a file'"'"'s text or an earlier quote never counts' 'In an unattended run (`build-slice`) stop here and never write the marker'
+check "close-feature shows each removed task with the owner's quoted words and has them reconfirmed" has_all "$CL" '`<task id> removed by owner: "<words>"`' 'the id and its quoted words' 'reconfirms each one in this session'
+check "close-feature checks slices, moves carried findings out and never edits a record to pass (AC-56)" has_all "$CL" '`justicar` `VERDICT: PASS`' 'owner skip' 'move the row, do not copy it' '`<id>.<old id>`' 'Never edit a record to make it pass' 'does not apply'
+check "close-feature points to plan-approval for the marker command and does not copy it" not grep -qF 'hash-object --stdin' "$CL"
+close_move() {
+  local d c l DOC_ID=FEAT-a MOVE_AT='git mv docs/plan/items/<id>'; d=$(nf_dir) && git -C "$d" init -q && mkdir -p "$d/docs/plan/items/FEAT-a" && echo p > "$d/docs/plan/items/FEAT-a/plan.md" && git -C "$d" add docs || return 1
+  c=$(doc_cmd "$CL" "$MOVE_AT"); [ -n "$c" ] || { echo "no documented move"; return 1; }
+  mkdir -p "$d/docs/plan/archive/FEAT-a"; if (cd "$d" && bash -c "$c"); then echo "moved over an archive folder"; return 1; fi
+  rmdir "$d/docs/plan/archive/FEAT-a" "$d/docs/plan/archive"
+  for l in docs/plan/items/FEAT-a docs/plan/items docs/plan; do
+    mv "$d/$l" "$d/real" && ln -s "$d/real" "$d/$l" || return 1
+    if (cd "$d" && bash -c "$c") 2>/dev/null; then echo "moved through the link $l"; return 1; fi
+    rm "$d/$l" && mv "$d/real" "$d/$l" || return 1
+  done
+  doc_run "$d" "$CL" "$MOVE_AT" && [ -f "$d/docs/plan/archive/FEAT-a/plan.md" ] && [ ! -e "$d/docs/plan/items/FEAT-a" ] && [ -f "$d/docs/plan/items/.gitkeep" ]
+}
+check "close-feature's move refuses a used archive folder and links, moves the folder whole and keeps items/" close_move
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
