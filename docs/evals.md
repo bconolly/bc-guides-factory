@@ -190,6 +190,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 24/12/2026 | bc-guides-factory | S33 | Acceptance criteria | pass | SCORE: 8 of 8 met, after S33-fix3 made active-security stop when `.armature` or its record cannot be opened. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S23 | Acceptance criteria | fail | SCORE: 8 of 9 met. AC-157 partly met: a trailing comment with a quote after a colon, such as `# note: "fast" runner`, is refused. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S23 | Acceptance criteria | fail | SCORE: 8 of 9 met, after S23-fix2. AC-157 partly met: a comment with "uses" inside a longer word, such as `# reuses the "cargo" cache`, is refused. The owner accepted it. | not exercised | not yet |
+| 25/12/2026 | bc-guides-factory | S51 | Acceptance criteria | pass | SCORE: 4 of 4 met | not exercised | not yet |
 
 ## Reviewer misses
 

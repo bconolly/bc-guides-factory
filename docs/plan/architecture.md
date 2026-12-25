@@ -571,6 +571,23 @@ Added 23/12/2026, approved the same day (card "Approve S23 (Recommended)"). AC-1
 
 Full design for S40 to S46, with the owner's decisions of 24/12/2026: `docs/plan/architecture-sre.md`. Only S40 is planned: scripts read the harness records, work out findings and write a report outside the repo. S40 has no model, network, credentials, workflow or plugin.
 
+# Faster CI again (S51) architecture
+
+Added 24/12/2026. AC-190 to AC-193.
+
+- **Measured on 24/12/2026.** The suites of the four shards took about 1850 s in total on the last two runs of pull request #198 (b09340b and 7433b7a). Four equal shards would take about 465 s each plus setup, so better weights alone cannot reach the target. `root_upgrade` took 460 s and 376 s, `active_security` 177 s and 157 s against a weight of 5, `ci` 127 s and 158 s against 64, and `sre` 57 s and 64 s against 5.
+- **The comment table (T1).** The check "comments: every form at every line of a valid workflow is accepted, but for the listed positions" took 58 s of the 167 s of `ci` on the build machine, and `ci` runs twice, once inside `root_upgrade`. Its cases run in four background groups, with the `sweep_bg` and `sweep_ok` helpers that the decoy sweeps already use. Same cases, same expectations.
+- **Two parts (T2).** `root_upgrade_test.sh` takes `ARMATURE_ROOT_UPGRADE_PART=1` or `2`, like `install_test.sh`. Each part clones and upgrades, and checks the result. Part 1 then runs `harness_guard` in the clone, part 2 the other four suites. `run-all.sh` clears a stray value, as it does for `install`.
+- **Fifth shard (T2).** `test.yml` gets shard 5 of 5. Expected: about 360 s of suites in each shard, plus setup, which took a median of 17 s and once 157 s. That is an estimate until the pull request has run.
+- **Weights (T2).** New numbers in `weight()` for every suite over 10 s, as the median of the pull request's own runs after T1. Weights affect balance only, never whether a suite runs.
+- D-S51-1: the plan and the two-line edit of `.github/workflows/test.yml` are approved on 24/12/2026. Card: "Approve S50 (Recommended)". The change is still signed off after both reviews.
+- D-S51-2: S50 becomes S51 and goes before the switch to one plan folder per feature, which uses the id S50. Card: "Rename to S51, carry on (Recommended)".
+- D-S51-3: the weights for `root_upgrade:1` (250), `root_upgrade:2` (140) and `ci` (121) were set as estimates before the parts had run on CI, and are kept. In the first two runs with five shards the parts took 258 s and 157 s, then 248 s and 135 s, and `ci` 79 s, then 119 s. The slowest shard took 412 s (32ccdd7), then 424 s (a293ed2).
+- D-S51-4: the third run took 511 s (00c1ace), so AC-192 was missed. S51-T3 is added. Card: "Add S51-T3 (Recommended)".
+- D-S51-5: S51-T3 also corrects the weight of `root_upgrade:1` from 250 to 69, its time on CI with the faster lookup (6c077ce, where the slowest shard took 371 s). Card: "Yes, correct it (Recommended)", 25/12/2026.
+- S51 timings (AC-192), slowest shard on CI: before S51-T3, 412, 424 and 511 s (32ccdd7, a293ed2, 00c1ace), which missed the target. With the final code, run 1 took 325 s (5e20f35), run 2 took 381 s (668709a) and run 3 took 362 s (9c6dff2), so AC-192 is met. A fourth run took 348 s (1775ff2).
+- **Task lookup (T3).** `task_of` in `harness_guard_test.sh` starts about three git commands for every recorded base, for every changed file of every commit. That one check took 385 s of the suite's 434 s on the build machine, and it grows with commits times tasks. The new lookup reads a commit's ancestors once, and counts each base once. The rules do not change: the newest base wins, then the row whose recorded head holds the commit, then a row with no usable head. In a trial over 61 commits it gave the same answers in 2 s instead of 177 s.
+
 # One plan per feature in this repo (S50) architecture
 
 Added 24/12/2026. Blockers, the steps of the switch, risks and decisions: `docs/plan/multi-feature-switch-proposal.md`. The layout and gate rules stay in `template/docs/parallel-items.md`.
