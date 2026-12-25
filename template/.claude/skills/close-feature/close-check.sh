@@ -83,15 +83,13 @@ check_tasks() {
     END {
       for (i = 1; i <= notes; i++) {
         if (!table || at[i] < table) continue
-        if (noted[i] in planned) removed[noted[i]] = 1
-        else print "progress.md has a removal note for " noted[i] ", which is not in plan.md"
+        if (!(noted[i] in removed)) print "REMOVED: " noted[i]
+        removed[noted[i]] = 1
       }
       for (id in open_as) if (!(id in removed)) print "task " id " is " open_as[id] ", not done"
       if (fence) print "plan.md has a code block that is never closed"
       if (!n) print "plan.md names no task under ## Slices and tasks"
-      for (i = 1; i <= n; i++)
-        if (order[i] in removed) print "REMOVED: " order[i]
-        else if (!(order[i] in seen)) print "task " order[i] " has no row in progress.md"
+      for (i = 1; i <= n; i++) if (!(order[i] in seen) && !(order[i] in removed)) print "task " order[i] " has no row in progress.md"
     }' "$done_dir/plan.md" "$done_dir/progress.md") || fail "the task rows in $done_dir cannot be read"
   report_each "$out"
 }

@@ -63,22 +63,23 @@ for st in building built reviewing reviewed blocked; do
   case_ "a removal note finishes a '$st' task and lists it" 'removal "$(grow T1 done)" "$(grow T2 "$st")" "" "$(note T2)"' passes T2
 done
 case_ "a removal note finishes a task with no row" 'removal "$(grow T1 done)" "" "$(note T2)"' passes T2
-case_ "every removed task is listed once" 'removal "$(grow T1 built)" "" "$(note T2)" "$(note T1)" "$(note T2 again)"' passes T1 T2
+case_ "every removed task is listed once" 'removal "$(grow T1 built)" "" "$(note T2)" "$(note T1)" "$(note T2 again)"' passes T2 T1
 case_ "a CRLF note with quotes and a pipe in the words counts" 'removal "$(grow T1 done)" "" "$(note T2 "the \"a | b\" step")"$'"'"'\r'"'"'' passes T2
 case_ "the quoted words are never printed" 'removal "$(grow T1 done)" "" "$(note T2 $'"'"'x\e[2Jy'"'"')"' passes T2
 case_ "a finding fixed in a removed task still blocks" 'progress_is "$(grow T1 done)" "" "$(note T2)"' says 'DEFERRED BAD: T1-code-1' 'REMOVED: T2'
 BADNOTES=('T2 removed by owner: ""' 'T2 removed by owner: "  "' 'T2 removed by owner: drop it' 'T2 removed by owner: "drop it'
   'T2 removed by owner: drop it"' 'T2 removed by owner:' 'T2 removed by owner "drop it"' 'T2 removed by owner: "drop it" later'
   ' T2 removed by owner: "drop it"' '- T2 removed by owner: "drop it"' 'see T2 removed by owner: "drop it"' '**T2** removed by owner: "drop it"'
-  'T2  removed by owner: "drop it"' 'T2 Removed by owner: "drop it"')
+  'T2  removed by owner: "drop it"' 'T2 Removed by owner: "drop it"' 'T2! removed by owner: "drop it"')
 only() { run F1; [ "$RC" = 1 ] && [ "$OUT" = "CLOSE: $1" ] || { echo "rc=$RC $OUT"; return 1; }; }
 for bad in "${BADNOTES[@]}"; do
   case_ "not a removal note, and not echoed: $bad" 'removal "$(grow T1 done)" "$(grow T2 building)" "" "$bad"' only 'task T2 is building, not done'
 done
-case_ "a note for another id does not count" 'progress_is "$(grow T1 done)" "" "$(note T3)"' says 'task T2 has no row' 'removal note for T3, which is not in plan.md'
+case_ "a mistyped id leaves the real task blocking and is listed" 'progress_is "$(grow T1 done)" "" "$(note T3)"' says 'task T2 has no row' 'REMOVED: T3'
 case_ "a note for a prefix of a task id does not count" 'plan_is "$(prow T1)" "$(prow T10)"; progress_is "$(grow T10 building)" "" "$(note T1)"' says 'task T10 is building'
 case_ "a note for a longer id does not count" 'plan_is "$(prow T1)" "$(prow T10)"; progress_is "$(grow T1 building)" "" "$(note T10)"' says 'task T1 is building'
-case_ "a note for a task that is not in the plan is refused" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "" "$(note T9)"' says 'removal note for T9, which is not in plan.md'
+case_ "a note for an id in neither file is listed and does not block" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "" "$(note FIX-2)"' passes FIX-2
+case_ "a removed fix task only in progress.md is finished and listed" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "$(grow S1-fix1 building)" "" "$(note S1-fix1)"' passes S1-fix1
 case_ "a note above the table does not count" 'rows "$A/progress.md" "$(note T2)" "$GHEAD" "$(grow T1 done)"' says 'task T2 has no row'
 case_ "a note inside the table does not count" 'progress_is "$(grow T1 done)" "$(note T2)" "$(grow T2 building)"' says 'task T2 is building'
 case_ "a note with no table does not count" 'rows "$A/progress.md" "$(note T1)" "$(note T2)"' says 'task T1 has no row' 'task T2 has no row'
@@ -165,7 +166,11 @@ gen_case() {
     esac
   done
   GL+=("$(grow X done)")
-  if [ $((RANDOM % 12)) = 0 ]; then NL+=("$(note Z)"); want+=('removal note for Z'); fi
+  if [ $((RANDOM % 8)) = 0 ]; then gone+=(Z); NL+=("$(note Z)"); fi
+  if [ $((RANDOM % 6)) = 0 ]; then
+    pick building built reviewed; st=$PICK; GL+=("$(grow S1-fix1 "$st")")
+    if [ $((RANDOM % 2)) = 0 ]; then gone+=(S1-fix1); NL+=("$(note S1-fix1)"); else want+=("task S1-fix1 is $st"); fi
+  fi
   n=$((RANDOM % 4))
   for ((i = 1; i <= n; i++)); do
     pick 'fixed in X' 'dropped by owner, msg: "no"' 'fixed in X' 'dropped by owner, msg: "no"' 'fixed in X' open 'planned in X'; st=$PICK
@@ -185,7 +190,7 @@ write_rows() {
 expected() {
   [ ${#want[@]} != 0 ] || return 0
   if [ -f "$A/plan.md" ] && [ -f "$A/progress.md" ]; then printf '%s\n' "${want[@]}"
-  else printf '%s\n' "${want[@]}" | grep -vE '^task |^removal note'; fi
+  else printf '%s\n' "${want[@]}" | grep -v '^task '; fi
 }
 listed_as_expected() {
   local got exp=''
