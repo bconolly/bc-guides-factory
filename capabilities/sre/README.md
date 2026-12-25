@@ -144,6 +144,8 @@ A decision stops applying when the finding's record changes:
 
 Each reopened finding has another id, so it needs its own decision. A record put back as it was takes its old id, and the old decision applies again.
 
+After the upgrade that added the item ids in [Task ids](#task-ids), a miss row naming one gets a new finding id, so it needs a new decision.
+
 ## Limits
 
 - A script cannot prove who recorded a decision.

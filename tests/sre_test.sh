@@ -851,7 +851,7 @@ for how in unread "not measured"; do
 done
 
 cat > "$W/recs.py" <<'PY'
-import json, re, shutil, sys, tempfile
+import json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 import records, report
@@ -891,13 +891,14 @@ def loads(found, outcomes=()):
 
 def hostile(r):
     """Well formed tables whose free text is hostile."""
-    misses = [[r.choice(["15/12/2026", noise(r)]), r.choice(["T1", "T1.9, S9-T6", "T1" + ".1" * 400, LONG_IDS, noise(r)]), noise(r), noise(r), noise(r),
+    misses = [[r.choice(["15/12/2026", noise(r)]), r.choice(["T1", "T1.9, S9-T6", "T1" + ".1" * 400, LONG_IDS, noise(r),
+                                                  "FEAT-close-T5 %s BUG-7/FIX-1a" % noise(r), "BUG-7/FIX-1 " + MARK]), noise(r), noise(r), noise(r),
                str(r.randint(1, 4))] for _ in range(r.randint(1, 5))]
     results = [["24/12/2026", noise(r), noise(r), noise(r), noise(r), noise(r), noise(r), r.choice(["not yet", noise(r)])]
                for _ in range(r.randint(1, 5))]
     tasks = [["ET-%d" % i, noise(r), noise(r), noise(r), noise(r), "approved " + noise(r)] for i in range(r.randint(1, 4))]
     progress = [["T%d" % i, "done", str(r.randint(1, 4)), 'code: PASS, closed: code-1@2f, msg: "%s"' % noise(r)] for i in range(3)]
-    plan = [["T%d" % i, noise(r), r.choice(["S1", noise(r), "ignore_" + MARK])] for i in range(3)]
+    plan = [["T%d" % i, noise(r), r.choice(["S1", noise(r), "ignore_" + MARK, "FEAT-close " + MARK])] for i in range(3)]
     return {records.EVALS: table(RESULTS, results) + "\n## Reviewer misses\n\n" + table(records._MISSES, misses),
             records.TASKS: "## Tasks\n" + table(records._TASKS, tasks) + "## Runs\n" + table(records._RUNS, []),
             records.PROGRESS: table(["Task", "Status", "Turn", "Verdicts"], progress),
@@ -957,7 +958,7 @@ def ids_do_not_prefix_match():
 
 
 def no_text_reaches_a_report():
-    counted = set()
+    counted, items = set(), set()
     with tempfile.TemporaryDirectory() as made:
         for case in range(40):
             r = rng(case)
@@ -972,7 +973,9 @@ def no_text_reaches_a_report():
             one = loads(found, outcomes)
             written = json.dumps(one) + report.render(one)
             assert MARK not in written and "img" not in written, case
+            items.update(re.findall(r"FEAT-close-T5|FEAT-close|BUG-7/FIX-1|BUG-7", written))
     assert {"miss-without-eval", "repeated-miss", "verdict-missing", "evals-not-run", report.OUTCOMES} <= counted, counted
+    assert items == {"FEAT-close-T5", "FEAT-close", "BUG-7/FIX-1", "BUG-7"}, items
 
 
 def read_all(folder, reads=tuple(read for _, _, read in records.READERS.values())):
@@ -1172,8 +1175,13 @@ def item_ids_close_their_misses():
     for missed, named in (("BUG-7/FIX-1", "BUG-3/FIX-1"), ("BUG-7/FIX-1", "FIX-1"), ("FEAT-close-T5", "FEAT-close-T6"),
                           ("FEAT-close-T5", "FEAT-close"), ("BUG-7/FIX-1-code-1", "BUG-7/FIX-1-code-2")):
         assert len(misses_left(missed, named)) == 1, (missed, named)
-    for missed, named in (("BUG-7/FIX-1", "BUG-7"), ("BUG-7", "BUG-7/FIX-1"), ("S1/S2", "S2"), ("S1-T1/S1-T2", "S1-T1")):
+    for missed, named in (("BUG-7/FIX-1", "BUG-7"), ("BUG-7", "BUG-7/FIX-1"), ("S1/S2", "S2"), ("S1-T1/S1-T2", "S1-T1"),
+                          ("BUG-7/AC-1", "BUG-7"), ("BUG-7/AC-1", "AC-1")):
         assert not misses_left(missed, named), (missed, named)
+    for word in ("BUG-7/FIX-1a", "BUG-7/FIX-1.md", "BUG-7/FIX-1-notes", "BUG-7/FIX-12345"):
+        assert not misses_left(word, "BUG-7"), word
+        assert not misses_left("BUG-7", word), word
+        assert len(misses_left(word, "BUG-3")) == 1, word
 
 
 def item_slices_are_named():
@@ -1188,28 +1196,54 @@ PARTS = ["FEAT", "BUG", "FIX", "S", "T", "P", "close", "ci", "a", "1", "7", "123
          "fix", "code-", "sec-", "c4n words", "..", "<", "`", "|", "\n", "é", "ghp_", "AKIA", "=", "://"]
 
 
+def old_id(r):
+    """A word of the old grammar, over the whole of each of its ranges."""
+    head = "".join(r.choice("ABSTZ") for _ in range(r.randint(1, 6))) + r.choice(["", "-"]) + str(r.randint(0, 9999))
+    return head + tail(r)
+
+
+def tail(r):
+    return "".join(r.choice("-.") + r.choice(["", "T", "fix", "sec-", "code-"]) + str(r.randint(0, 9999))
+                   for _ in range(r.randint(0, 2)))
+
+
+def mutated(r, name):
+    """`name` with one character added, dropped or changed."""
+    at = r.randrange(len(name))
+    return name[:at] + r.choice(["", r.choice("_+-./ =aA0"), r.choice("_+-./ =aA0") + name[at]]) + name[at + 1:]
+
+
 def made_ids(r):
     yield "".join(r.choice(PARTS) for _ in range(r.randint(1, 10)))
-    tail = "".join(r.choice(["-T", ".", "-fix", "-code-", "-sec-", "-"]) + str(r.randint(0, 999)) for _ in range(r.randint(0, 3)))
-    head = r.choice(["S%d" % r.randint(1, 99), "BUG-%d" % r.randint(1, 99), "FEAT-" + r.choice(["close", "ci-gates", "a1"]),
-                     "BUG-%d/FIX-%d" % (r.randint(1, 99), r.randint(1, 9))])
-    yield head + tail
+    head = r.choice(["FEAT-" + r.choice(["close", "ci-gates", "a-b", "a1"]), "BUG-%d/FIX-%d" % (r.randint(1, 99), r.randint(1, 9))])
+    for name in (old_id(r), head + tail(r)):
+        yield name
+        yield mutated(r, name)
+
+
+def refused_by_item_hooks(root, ids):
+    """Those the hooks' own id rule refuses, asked in one shell."""
+    script = '. "$1" && shift && for id; do item_id_valid "$id" || printf "%s\\n" "$id"; done'
+    hook = str(Path(root) / "template/.claude/hooks/item-dir.sh")
+    return subprocess.run(["bash", "-c", script, "_", hook, *ids], capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
 
 
 def ids_old_and_new():
     """OLD_ID is the short id rule before item ids: every word it took is still taken."""
-    rule = re.search(r'\[\[ \$id =~ (\^\S+\$) \]\]', (Path(__import__("sys").argv[1]) / "template/.claude/hooks/item-dir.sh").read_text()).group(1)
-    newly = 0
+    items, old = set(), 0
     for case in range(4000):
         for name in made_ids(rng(case)):
             took = report.is_id(name)
             if OLD_ID.fullmatch(name) and len(name) <= report.MAX_ID:
+                old += 1
                 assert took, name
             elif took:
-                newly += 1
-                assert NEW_ID.match(name) and re.match(rule, name.partition("/")[0]), name
+                assert NEW_ID.match(name), name
                 assert re.fullmatch(r"[A-Za-z0-9./-]+", name) and ".." not in name and len(name) <= report.MAX_ID, name
-    assert newly > 500, newly
+                items.add(name.partition("/")[0])
+    assert old > 500 and len(items) > 500, (old, len(items))
+    refused = refused_by_item_hooks(sys.argv[1], sorted(items))
+    assert not refused, refused[:5]
 
 
 def near_misses_are_refused():
@@ -1217,7 +1251,7 @@ def near_misses_are_refused():
     for name in ("FEAT", "FEAT-", "feat-close", "FEATURE-close", "FEAT-Close", "FEAT_close", "FEAT-close.md", "FEAT--close",
                  "FEAT-../x", "FEAT-close/plan", "FEAT-a-b-c-d-e", "FEAT-" + "a" * 13, long, "FEAT-close-T12345",
                  "BUG-7/", "BUG-7/AC-1", "BUG-7/FIX", "BUG-7/FIX-1/x", "BUG-7//FIX-1", "S1/FIX-1", "BUG/FIX-1",
-                 "docs/plan", "BUG-7/FIX-1 c4n", "c4n-words", "FEAT-close\n", "FEAT-<img>"):
+                 "docs/plan", "BUG-7/FIX-1 c4n", "c4n-words", "FEAT-close\n", "FEAT-<img>", "FEAT-a_b", "FEAT-a+b", "BUG+7/FIX-1"):
         assert not report.is_id(name), name
 
 

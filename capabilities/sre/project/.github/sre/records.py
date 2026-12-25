@@ -208,6 +208,12 @@ def _bounded(key):
     return key if len(key) <= MAX_SUBJECT else "%s %s" % (key[:MAX_SUBJECT], _digest(key))
 
 
+def _miss_ids(cell):
+    """A qualified word that is no id, such as BUG-7/FIX-1a, still names its bug."""
+    words = (t if report.is_id(t) else t.partition("/")[0] for t in _TOKEN.findall(cell))
+    return [w for w in words if report.is_id(w)][:MAX_IDS]
+
+
 def _miss_keys(rows):
     """Yields (line, key, ids, cells). A decision names the key, so it is bound to what the row says slipped,
     and survives a moved row. Identical rows also say how many they are, so a decision on one never passes to
@@ -215,7 +221,7 @@ def _miss_keys(rows):
     """
     keyed = []
     for n, cells in rows:
-        ids = [t for t in _TOKEN.findall(cells[1]) if report.is_id(t)][:MAX_IDS]
+        ids = _miss_ids(cells[1])
         date = cells[0] if DATE.fullmatch(cells[0]) else "no date"
         key = _bounded("%s %s" % (date, " ".join(ids) or "no task id"))
         keyed.append((n, "%s #%s" % (key, _digest(cells[2])), ids, cells))
