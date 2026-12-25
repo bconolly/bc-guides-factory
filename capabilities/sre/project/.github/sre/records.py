@@ -8,6 +8,7 @@ import contextlib
 import errno
 import functools
 import hashlib
+import itertools
 import os
 import re
 import signal
@@ -25,12 +26,15 @@ MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 2000
 MAX_IDS = 20
 MAX_SUBJECT = 200
+MAX_FOLDERS = 1000
 TIMEOUT = 60
 GIT_TIMEOUT = 30
 OBSERVATIONS = Path(__file__).resolve().parents[5] / "template/.claude/skills/build-slice/observations.sh"
 EVALS, TASKS = "docs/evals.md", "docs/eval-tasks.md"
 PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
-_TOKEN = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
+RECORD_PARENTS = ("docs/plan/items", "docs/plan/archive")
+_ITEM = re.compile(r"[A-Za-z0-9._-]{1,64}")
+_TOKEN = re.compile(r"(?:%s(?=FIX-[0-9]))?[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*" % report.BUG_ITEM)
 DATE = re.compile(report.DAY_PATTERN)
 _CELL = re.compile(r":?-{3,}:?")
 _NAMED = re.compile(r"[ \t]*(%s)[ \t][^\n]*" % report.SLICE_WORD)
@@ -129,6 +133,14 @@ def reader(read):
     return guarded
 
 
+def _unlinked(project, name):
+    """The path, unless a link anywhere on the way could lead outside the project or leave something out."""
+    path = project / name
+    if path.resolve() != path:
+        raise Refused("%s is reached through a symbolic link" % name, "a symbolic link")
+    return path
+
+
 def text_of(project, name):
     """None when absent. A link anywhere on the way is refused, so nothing outside the project is read."""
     path = project / name
@@ -136,9 +148,7 @@ def text_of(project, name):
         path.lstat()
     except FileNotFoundError:
         return None
-    if path.resolve() != path:
-        raise Refused("%s is reached through a symbolic link" % name, "a symbolic link")
-    return read_capped(path).decode("utf-8")
+    return read_capped(_unlinked(project, name)).decode("utf-8")
 
 
 def _is_separator(line):
@@ -198,6 +208,12 @@ def _bounded(key):
     return key if len(key) <= MAX_SUBJECT else "%s %s" % (key[:MAX_SUBJECT], _digest(key))
 
 
+def _miss_ids(cell):
+    """A qualified word that is no id, such as BUG-7/FIX-1a, still names its bug."""
+    words = (t if report.is_id(t) else t.partition("/")[0] for t in _TOKEN.findall(cell))
+    return [w for w in words if report.is_id(w)][:MAX_IDS]
+
+
 def _miss_keys(rows):
     """Yields (line, key, ids, cells). A decision names the key, so it is bound to what the row says slipped,
     and survives a moved row. Identical rows also say how many they are, so a decision on one never passes to
@@ -205,7 +221,7 @@ def _miss_keys(rows):
     """
     keyed = []
     for n, cells in rows:
-        ids = [t for t in _TOKEN.findall(cells[1]) if report.is_id(t)][:MAX_IDS]
+        ids = _miss_ids(cells[1])
         date = cells[0] if DATE.fullmatch(cells[0]) else "no date"
         key = _bounded("%s %s" % (date, " ".join(ids) or "no task id"))
         keyed.append((n, "%s #%s" % (key, _digest(cells[2])), ids, cells))
@@ -234,6 +250,11 @@ def _repeated(misses):
     return found
 
 
+def _bugs(ids):
+    """The items that qualified ids belong to. A bug item has one task, so its own id stands for that task."""
+    return {i.partition("/")[0] for i in ids if "/" in i}
+
+
 @reader
 def reviewer_misses(project):
     evals = text_of(project, EVALS)
@@ -243,9 +264,10 @@ def reviewer_misses(project):
     tasks = text_of(project, TASKS)
     approved = (None if tasks is None else _section(tasks, "tasks", _TASKS)) or []
     named = {t for _, cells in approved for t in _TOKEN.findall(cells[-2])}
-    misses = list(_miss_keys(rows))
+    misses, bugs_named = list(_miss_keys(rows)), _bugs(named)
     open_misses = [_finding("miss-without-eval", key, "medium", EVALS, [n]) for n, key, ids, _ in misses
-                   if not named & {*ids, report.finding_id("miss-without-eval", key)}]
+                   if not (named & {*ids, *_bugs(ids), report.finding_id("miss-without-eval", key)}
+                           or bugs_named.intersection(ids))]
     return open_misses + _repeated(misses)
 
 
@@ -385,34 +407,92 @@ def _observe(folder, line, deadline):
     return _parsed(read_capped(folder / "out").decode("utf-8"), task)
 
 
-def _outcomes(text, plan):
-    """{slice: ([tasks, f, d, a, w, late, unclosed], lines)}, one script run per row to learn its line."""
-    rows = [(n, line) for n, line in enumerate(text.split("\n"), 1)
-            if line.lstrip().startswith("|") and "done" in re.sub(r"[`*_ \t\r]", "", line).lower()]
-    if len(rows) > MAX_ROWS:
-        raise Bad("too many rows or a short row")
-    slices, deadline = {}, time.monotonic() + TIMEOUT
+def _folders(project):
+    """Each folder directly in RECORD_PARENTS, in name order whatever order the disk lists them. All that lies
+    below is listed too, within the same limit: a link is refused, and so is a progress.md anywhere else, which
+    would be left out of the counts.
+    """
+    left = MAX_FOLDERS
+    for parent in RECORD_PARENTS:
+        _unlinked(project, parent)
+        pending = [(parent, 0)]
+        while pending:
+            folder, depth = pending.pop()
+            try:
+                with os.scandir(project / folder) as entries:
+                    found = list(itertools.islice(entries, left + 1))
+            except FileNotFoundError:
+                continue
+            if len(found) > left:
+                raise Bad("too many record folders")
+            left -= len(found)
+            for entry in sorted(found, key=lambda e: e.name):
+                if entry.is_symlink():
+                    raise Refused("%s holds a symbolic link" % parent, "a symbolic link")
+                if entry.name == "progress.md" and depth != 1:
+                    raise Bad("a progress.md is not directly inside a record folder")
+                if entry.is_dir(follow_symlinks=False):
+                    child = "%s/%s" % (folder, entry.name)
+                    pending.append((child, depth + 1))
+                    if not depth:
+                        yield child
+
+
+def _records(project):
+    """(progress.md path, its text, the plan beside it) for docs/plan and each folder that holds a progress.md.
+    One at a time, so that many large records are never held together. A folder's name goes into the report as
+    part of the path, so it must be an item id.
+    """
+    for folder in itertools.chain([PROGRESS.rpartition("/")[0]], _folders(project)):
+        path = folder + "/progress.md"
+        text = text_of(project, path)
+        if text is None:
+            continue
+        if not _ITEM.fullmatch(folder.rpartition("/")[2]):
+            raise Bad("a record folder is not named by an item id")
+        yield path, text, text_of(project, folder + "/plan.md") or ""
+
+
+def _in_time(deadline):
+    if time.monotonic() >= deadline:
+        raise subprocess.TimeoutExpired("observations.sh", TIMEOUT)
+
+
+def _outcomes(records):
+    """{slice: ([tasks, f, d, a, w, late, unclosed], evidence)}, one script run per row to learn its line.
+    MAX_ROWS and TIMEOUT hold over all records together.
+    """
+    slices, total, deadline = {}, 0, time.monotonic() + TIMEOUT
     with tempfile.TemporaryDirectory() as made:
         folder = Path(made)
-        (folder / "plan.md").write_text(_scratch_plan(plan), encoding="utf-8")
-        for n, line in rows:
-            if time.monotonic() >= deadline:
-                raise subprocess.TimeoutExpired("observations.sh", TIMEOUT)
-            if seen := _observe(folder, line, deadline):
-                counts, lines = slices.setdefault(seen[0], ([0] * 7, []))
-                counts[:] = [a + b for a, b in zip(counts, seen[1])]
-                lines.append(n)
+        for path, text, plan in records:
+            _in_time(deadline)
+            rows = [(n, line) for n, line in enumerate(text.split("\n"), 1)
+                    if line.lstrip().startswith("|") and "done" in re.sub(r"[`*_ \t\r]", "", line).lower()]
+            total += len(rows)
+            if total > MAX_ROWS:
+                raise Bad("too many rows or a short row")
+            (folder / "plan.md").write_text(_scratch_plan(plan), encoding="utf-8")
+            for n, line in rows:
+                _in_time(deadline)
+                if seen := _observe(folder, line, deadline):
+                    counts, cited = slices.setdefault(seen[0], ([0] * 7, []))
+                    counts[:] = [a + b for a, b in zip(counts, seen[1])]
+                    cited += _cite(path, [n])
     return slices
 
 
 @reader
 def review_outcomes(project):
-    """Counts per slice rather than findings. Without a plan only a fix task names its slice."""
-    text = text_of(project, PROGRESS)
-    if text is None:
+    """Counts per slice rather than findings, over the root, item and archived records. Without a plan beside
+    it, only a fix task names its slice.
+    """
+    records = _records(project)
+    first = next(records, None)
+    if first is None:
         return None
-    return [dict(zip(report.COUNTS, counts), slice=name, evidence=_cite(PROGRESS, lines))
-            for name, (counts, lines) in _outcomes(text, text_of(project, PLAN) or "").items()]
+    return [dict(zip(report.COUNTS, counts), slice=name, evidence=cited)
+            for name, (counts, cited) in _outcomes(itertools.chain([first], records)).items()]
 
 
 def _missing(name):

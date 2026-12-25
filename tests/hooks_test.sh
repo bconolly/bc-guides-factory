@@ -645,6 +645,64 @@ check "check-deferred does not pass everything on an empty progress.md" sh -c "b
 check "check-deferred exits 2 when a file is missing" sh -c "bash '$CD' '$D/nope.md' '$D/progress.md' >/dev/null 2>&1; [ \$? -eq 2 ]"
 check "check-deferred is plain bash, read-only, no eval or network" sh -c "[ -x '$CD' ] && head -1 '$CD' | grep -q bash && ! grep -qE 'eval|curl|wget|>>' '$CD'"
 
+check "check-deferred: the root copy and the template copy are identical" cmp -s "$CD" "$ROOT/.claude/skills/build-slice/check-deferred.sh"
+rec() { mkdir -p "$D/w/$1"; printf '| %s | %s | 1 | x |\n' "${@:2}" >"$D/w/$1/progress.md"; }
+fixed() { rm -rf "$D/w"; mkdef "$D/w/docs/plan" "$(printf '| T1-code-%s | T1 | a | code | fixed in %s |\n' 1 A1 2 B1)"; }
+cdw() { local out rc; out=$(cd "$D/w" && bash "$CD" "$@" 2>/dev/null); rc=$?; echo "$out|$rc"; }
+ARC=docs/plan/archive/root-20261225 ITM=docs/plan/items/FEAT-a
+fixed; rec "$ARC" A1 done; rec "$ITM" B1 done
+check "check-deferred with no argument counts done ids from the archived and item records" test "$(cdw)" = 'DEFERRED: ok|0'
+check "check-deferred with the deferred file alone reads the same records" test "$(cdw docs/plan/deferred.md)" = 'DEFERRED: ok|0'
+check "check-deferred counts done ids from every record it is given" test "$(cdw docs/plan/deferred.md "$ARC/progress.md" "$ITM/progress.md")" = 'DEFERRED: ok|0'
+fixed; rec docs/plan A1 done; rec docs/plan/items/.b B1 done
+check "check-deferred reads the root record and a dot item folder's record" test "$(cdw)" = 'DEFERRED: ok|0'
+fixed; rec "$ARC" A1 done B1 done; rec "$ITM" A1 building
+check "check-deferred refuses an id that is done in one record and not in another" test "$(cdw)" = 'DEFERRED BAD: T1-code-1|1'
+check "check-deferred refuses it whichever record is named first" test "$(cdw docs/plan/deferred.md "$ITM/progress.md" "$ARC/progress.md")" = 'DEFERRED BAD: T1-code-1|1'
+fixed
+check "check-deferred with no argument exits 2 when there is no record" test "$(cdw)" = '|2'
+fixed; rec "$ARC/notes" A1 done
+check "check-deferred does not read a record below an archive folder" test "$(cdw)" = '|2'
+for link in docs docs/plan docs/plan/archive "$ARC" "$ARC/progress.md" docs/plan/items "$ITM" "$ITM/progress.md"; do
+  fixed; rec "$ARC" A1 done; rec "$ITM" B1 done; mv "$D/w/$link" "$D/w/real"; ln -s "$D/w/real" "$D/w/$link"
+  check "check-deferred with no argument exits 2 on a link at $link" test "$(cdw)" = '|2'
+done
+fixed; rec "$ARC" A1 done B1 done; mkdir -p "$D/w/$ITM"; ln -s nowhere "$D/w/$ITM/progress.md"
+check "check-deferred with no argument exits 2 on a dangling record link" test "$(cdw)" = '|2'
+fixed; rec "$ARC" A1 done B1 done; mkdir -p "$D/w/$ITM/progress.md"
+check "check-deferred with no argument exits 2 on a record that is not a file" test "$(cdw)" = '|2'
+fixed; rec "$ARC" A1 done B1 done; mkdir "$D/w/alone"; cp "$CD" "$D/w/alone/"
+check "check-deferred with no argument exits 2 when item-dir.sh cannot be loaded" test "$(cd "$D/w" && bash alone/check-deferred.sh >/dev/null 2>&1; echo $?)" = 2
+for name in q=1 a=b/progress.md -; do
+  fixed; rec "$ARC" A1 done B1 done; mkdir -p "$D/w/$(dirname -- "$name")"; mkprg "$D/w" '| A1 | built | 1 | x |'; mv "$D/w/progress.md" "$D/w/./$name"
+  check "check-deferred reads a record named $name, which awk would take for something else" test "$(cdw docs/plan/deferred.md "$ARC/progress.md" "$name" </dev/null)" = 'DEFERRED BAD: T1-code-1|1'
+  fixed; rec "$ARC" A1 done; mkdir -p "$D/w/$(dirname -- "$name")"; mv "$D/w/docs/plan/deferred.md" "$D/w/./$name"
+  check "check-deferred reads a deferred file named $name" test "$(cdw "$name" "$ARC/progress.md" </dev/null)" = 'DEFERRED BAD: T1-code-2|1'
+done
+fixed; rec "$ARC" A1 done B1 done; mkdir "$D/w/bin"; printf '#!/bin/sh\nexit 2\n' >"$D/w/bin/awk"; chmod +x "$D/w/bin/awk"
+check "check-deferred exits 2 and says so when awk fails" test "$(out=$(cd "$D/w" && PATH="$D/w/bin:$PATH" bash "$CD" 2>"$D/err"); echo "$out|$?|$(grep -c "awk failed" "$D/err")")" = '|2|1'
+CDSEED=${CD_SEED:-$RANDOM}
+merged_done_prop() {
+  local i r n done_at open_at want got
+  RANDOM=$CDSEED
+  for i in $(seq 40); do
+    fixed; done_at=0; open_at=0; n=0
+    for r in "$ARC" "$ITM" docs/plan; do
+      case $((RANDOM % 4)) in
+        0) ;;
+        1) rec "$r" A1 done; done_at=1; n=1 ;;
+        2) rec "$r" A1 built; open_at=1; n=1 ;;
+        3) rec "$r" A1 built A1 done; done_at=1; n=1 ;;
+      esac
+    done
+    rec docs/plan/items/FEAT-b B1 done
+    want='DEFERRED BAD: T1-code-1|1'; [ $((done_at - open_at)) != 1 ] || want='DEFERRED: ok|0'
+    got=$(cdw)
+    [ "$got" = "$want" ] || { echo "case $i (records $n): got $got, want $want (CD_SEED=$CDSEED)"; return 1; }
+  done
+}
+check "property (40 cases, seed $CDSEED): an id is done only if a record has it done and no record names it only as not done" merged_done_prop
+
 IR="$P/ir"; mkdir -p "$IR"; git -C "$IR" init -q; git -C "$IR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 BASE0=$(git -C "$IR" rev-parse HEAD)
 item_id_ok() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$1" != . ] && [ "$1" != .. ]; }

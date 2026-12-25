@@ -894,7 +894,11 @@ def import_progress(conn, doc, rows):
 
 def cmd_import_progress(req):
     doc = load_table(PROGRESS_MACHINE)
-    rows, slices = parse_progress(read_text_file(req.get("path") or PROGRESS_DEFAULT, "progress"), doc["states"])
+    path = req.get("path")
+    if not path and not os.path.lexists(PROGRESS_DEFAULT):
+        raise Refused("progress file is missing: %s; name the record with --in <file> (also look in docs/plan/items/ "
+                      "and docs/plan/archive/)" % PROGRESS_DEFAULT)
+    rows, slices = parse_progress(read_text_file(path or PROGRESS_DEFAULT, "progress"), doc["states"])
     conn = open_db(db_path())
     try:
         import_progress(conn, doc, rows)

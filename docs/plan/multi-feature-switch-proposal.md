@@ -85,3 +85,7 @@ Cost: not estimated. New dependencies: none.
 Later on 24/12/2026:
 - S50 does not wait for #202, which can also come in after the switch as its own item. #198 and #203 are merged.
 - Easy install (#201) and S34 no longer wait for #169 ("Yes"). Their written reasons were edits to the same files, not anything #169 builds.
+
+On 25/12/2026:
+- RAG-1 and RAG-2, which came with #202, go in their own item, `FEAT-rag` ("Yes").
+- `docs/plan/backlog.md` keeps AC-11 and AC-12 in view after the switch, because they have no tasks to move.
