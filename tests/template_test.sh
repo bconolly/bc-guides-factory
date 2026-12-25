@@ -1189,4 +1189,7 @@ check "check-links.sh refuses exactly the root layouts holding a link (AC-181)" 
 check "check-links.sh refuses exactly the archive layouts holding a link (AC-181)" cl_property --archive docs/plan/{plan.md,progress.md,archive} docs/plan/archive/old docs/plan/archive/old/plan.md
 no_written_check() { ! grep -rnE -- '(! +-[Lh]|\[ +-[Lh]|test +-[Lh]|-type +l)\b' "$T"/.claude/agents "$T"/.claude/skills --include='*.md' --exclude-dir=security-audit; }
 check "no template skill or agent writes out its own link check (AC-181)" no_written_check
+check "techmarine's no-copy rule covers commands and checks in skills, agents and docs" has_all "$T/.claude/agents/techmarine.md" 'Never copy code, including in tests and scripts, or a command or check written inside a skill, agent or doc: when the same logic is needed a second time'
+check "commissar rates a second copy of a security check major even when tests pin it" has_all "$CR" 'Report each repeated block as `minor`, or `major` when the copies can drift apart and break behaviour; a second copy of a security check is always `major`, even when tests pin the copies.'
+check "inquisitor makes a second copy of a security check a finding, so the verdict is CHANGES" has_all "$SR" 'Report a second copy of one, even when tests pin the copies, whatever the filter below, never only as a hardening note: `SR-<n> | confirmed (low, or higher when the copy is already weaker)`, so the verdict is CHANGES.'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

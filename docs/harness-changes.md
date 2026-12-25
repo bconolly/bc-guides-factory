@@ -342,3 +342,6 @@ Baseline: 25d90204c23a97afe9728c2975a53c1f92cd629b
 | 25/12 | S50 | S50-T6 | template/.claude/skills/plan-approval/check-links.sh | added | One place decides what link is in a skill command's way, for item, root and archive writes, after five written-out copies of the check drifted. | AC-181 |
 | 25/12 | S50 | S50-T6 | template/.claude/skills/intent-interview/SKILL.md | changed | Starting a feature runs check-links.sh before moving the root plan and before making the item folder, so neither writes outside the project. | AC-181 |
 | 25/12 | S50 | S50-T6 | template/.claude/skills/build-slice/review-checks.md | changed | A widened turn is coverage-checked against the files git shows changed since the earlier head. | AC-181 |
+| 25/12 | S50 | S50-T6 | template/.claude/agents/techmarine.md | changed | The rule against copying now names commands and checks written inside skills, agents and docs, after copied link checks in skill text passed the DRY rule. | AC-181 |
+| 25/12 | S50 | S50-T6 | template/.claude/agents/commissar.md | changed | A second copy of a security check is always major, even when tests pin the copies, so it cannot be deferred. | AC-181 |
+| 25/12 | S50 | S50-T6 | template/.claude/agents/inquisitor.md | changed | A second copy of a security check is always a confirmed finding, never only a hardening note. | AC-181 |
