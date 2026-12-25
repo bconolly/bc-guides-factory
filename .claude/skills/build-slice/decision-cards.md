@@ -46,7 +46,7 @@ Only the card answer writes `docs/plan/learnings.md`. Edit and Write are refused
 4. At every slice end, after the commit, show the owner `git log -p` of every commit touching the file since the last reviewed one, whatever its subject, and the whole file, before they run any RAG ingest. The ingest is only run by the owner, never from an agent turn.
 
 ## Snippet card
-Only if the RAG capability is installed (`claude mcp get snippets` finds the `snippets` server). If not, skip the card silently. At slice end, read the `closed:` tokens in `docs/plan/progress.md` and the Reviewer misses table in `docs/evals.md`. When the same kind of finding (same root cause, judged from the reviewers' reports for those tasks) was closed `f` (fixed) twice, across tasks or slices, offer one card per kind, never for a kind already in the library.
+Only if the RAG capability is installed (`claude mcp get plugin:armature-rag:snippets` finds the server). If not, skip the card silently. At slice end, read the `closed:` tokens in `docs/plan/progress.md` and the Reviewer misses table in `docs/evals.md`. When the same kind of finding (same root cause, judged from the reviewers' reports for those tasks) was closed `f` (fixed) twice, across tasks or slices, offer one card per kind, never for a kind already in the library.
 ```
 Add this fix as a snippet?  <the pattern, in your words>
 Why:      fixed twice: <task ids>
