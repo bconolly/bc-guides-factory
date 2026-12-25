@@ -37,8 +37,8 @@ When two features close at about the same time, the second needs main merged int
 
 | Option | Cloud | Local | Safety compared with today | What a confused or hostile agent could do with it | Effort | Installed projects | What the owner does |
 |---|---|---|---|---|---|---|---|
-| 1. Small checked script | expected yes, trial first | yes, with one sandbox limit | about the same: every deny stays | run it early: main lands uncommitted and the plan gate shuts | about 860 lines with tests (estimate) | arrives with the next upgrade | nothing extra |
-| 1b. Option 1 as a skill the owner types | expected yes, trial first | yes | same as 1 | same as 1: the agent can still call the script itself | option 1 plus about 40 lines (estimate) | same as 1 | types `/merge-main` each time |
+| 1. Small checked script | yes in the trial | yes, with one sandbox limit | about the same: every deny stays | run it early: main lands uncommitted and the plan gate shuts | about 860 lines with tests (estimate) | arrives with the next upgrade | nothing extra |
+| 1b. Option 1 as a skill the owner types | yes in the trial | yes | same as 1 | same as 1: the agent can still call the script itself | option 1 plus about 40 lines (estimate) | same as 1 | types `/merge-main` each time |
 | 2. Narrower deny, or a hook that decides | yes, except project threads | yes | weaker: the deny must go | any merge the hook misreads, or every merge if the hook does not load | not estimated; the guard tests must change too | each must loosen its settings | accepts a looser rule |
 | 3. GitHub's Update branch or web editor | yes, in a browser | yes | the merge is finished before `APPROVED` can be removed | call the same API through `gh api`, as it can today | none to build, some guide text | none | clicks, and edits conflicts by hand |
 | 4. Owner types `!` | no (owner, 25/12/2026) | yes | same as the stopgap | nothing new | none | none | types the command |
@@ -46,9 +46,9 @@ When two features close at about the same time, the second needs main merged int
 
 ### Notes
 
-**1. Script.** Deny rules match the text Claude writes. The documentation says a rule "doesn't match the same program invoked in a different form" ([permissions](https://code.claude.com/docs/en/permissions)). That a script running `git merge` inside is not stopped is inferred, not stated. Separately, in Auto mode an automated check reviews commands and can refuse one that gets round a blocked action, so it may refuse this script: UNVERIFIED. Task 1 tests both.
+**1. Script.** Deny rules match the text Claude writes. The documentation says a rule "doesn't match the same program invoked in a different form" ([permissions](https://code.claude.com/docs/en/permissions)). The trial confirmed that the deny does not stop a script that runs `git merge` inside, and that Auto mode let it through (see Trial results).
 
-**1b. Owner-typed skill.** `disable-model-invocation: true` is for "workflows you want to trigger manually with `/name`" ([skills](https://code.claude.com/docs/en/skills)). It stops Claude loading the skill by itself. It does not stop an agent running the script with Bash, so it is a reminder, not a lock. It is the fallback if Auto mode refuses the script when the agent starts it.
+**1b. Owner-typed skill.** `disable-model-invocation: true` is for "workflows you want to trigger manually with `/name`" ([skills](https://code.claude.com/docs/en/skills)). It stops Claude loading the skill by itself. It does not stop an agent running the script with Bash, so it is a reminder, not a lock. It is the fallback if the agent is ever refused.
 
 **2. Rule or hook.**
 - "Allow everything denied except origin/main" cannot be written: "An allow rule can't carve an exception out of a deny rule." ([permissions](https://code.claude.com/docs/en/permissions))
@@ -66,6 +66,22 @@ When two features close at about the same time, the second needs main merged int
 - Closing after the merge, in its own pull request, avoids most of this. The owner chose closing before the merge (`second-feature-proposal.md`, D-2) so that main always matches the code.
 - S50 already splits the plan, progress and harness-changes files. The root `APPROVED` holds one hash of the shared files, so two closes will still clash there.
 - The cloud guide suggests: "open the session and ask Claude to rebase" ([cloud sessions](https://code.claude.com/docs/en/claude-code-on-the-web)). A rebase rewrites the branch and then needs a force push, which the template denies.
+
+## Trial results (25/12/2026)
+
+Run inside a cloud session's machine, in throwaway repos holding the template's permission rules, with Claude Code 2.1.358 started from the command line (`claude -p`). It was not run in the cloud app's own chat, where a refused command may show a prompt instead.
+
+| Question | Result |
+|---|---|
+| Is the direct `git merge` still denied? | yes, in Auto and in Accept edits |
+| Does the script run in Auto? | yes, in all 5 runs that started it with `bash`. A sixth run started the file directly, which failed because it was not marked executable |
+| Does the script run in Accept edits? | not by itself: "This command requires approval". An allow rule in the repo's settings did not help (one run, cause unknown) |
+| What fixes Accept edits? | one line in the skill's header, `allowed-tools`, naming that exact command. It ran (one run). It also ran in Auto (one run) |
+| Does an owner-typed `/merge-main` work? | yes, when the skill tells Claude to run the script. No, when the skill runs it by itself before Claude reads the page: it failed in both modes |
+| Is the cloud copy shallow? | yes. Fetching the rest of this repo's history took about 2 seconds in a test copy |
+| Does fetching main work? | yes |
+
+In one failed run Claude declined because it read the script as a way round the deny. So the skill must say that the owner approved this script as the one way to bring main in. Each result is from one to five runs, so T7's real cloud close is still needed.
 
 ## Recommendation: option 1
 
@@ -92,14 +108,14 @@ It clears git's own location variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_F
 5. A merge, rebase, cherry-pick or revert is already open.
 6. The working copy is not clean, untracked files included.
 7. The branch has git's `mergeOptions` setting, which could quietly change how the merge is done.
-8. The copy holds only part of the history (a shallow clone). The message gives the fetch command to run.
+8. The copy holds only part of the history (a shallow clone) and the rest cannot be fetched. Cloud copies start this way, so the script fetches the rest itself and refuses only if that fails.
 9. The fetch fails, or `origin` has no `main`. An old local copy of main is never used instead.
 10. The branch and main share no history.
 11. On the owner's own computer only: main changes a file the local sandbox will not let git write, such as `.claude/settings.json`. The message says to use the owner's terminal. Cloud sessions skip this check, because they do not use that sandbox.
 
 ### What it does
 
-1. Fetch main, without tags or submodules, and note its exact commit id. From here it uses that id, not the name, so a later fetch cannot swap it.
+1. Fetch main, and the rest of the history if the copy is shallow, without tags or submodules. Note its exact commit id. From here it uses that id, not the name, so a later fetch cannot swap it.
 2. If the branch already holds that commit, stop: nothing to do.
 3. Print the branch's current commit, as the way back.
 4. Run `git merge --no-ff --no-commit` on that id. Git's local hooks, remembered conflict answers (`rerere`) and autostash are off.
@@ -159,10 +175,10 @@ One item, `FEAT-cloud-merge`, on its own branch. It is a script with no app, so 
 
 | Task | Name | AC | Files | Lines (estimate) | Properties |
 |---|---|---|---|---|---|
-| T1 | Cloud trial **[owner runs it and reads the result]** | none: enables the rest | `docs/spikes/cloud-merge.md`. In a throwaway repo and a cloud session, in Accept edits and in Auto: does a script holding `git merge` run, is the clone shallow, does fetch work | 40 | n/a: research note |
+| T1 | Cloud trial | none: enables the rest | done 25/12/2026, see Trial results | 0 | n/a |
 | T2 | Merge script | AC-1 to AC-7 | new `merge-main.sh`, new `tests/merge_main_test.sh`, `tests/run-all.sh` | 380 | for generated repo states, the commit id never moves, exit 2 or 3 changes nothing, and exit 0 or 1 means that exact merge is open with no `APPROVED` |
 | T3 | Back out | AC-8 | the same script and test | 140 | for generated conflicts, merge then back out gives the starting state |
-| T4 | Skill and guides | AC-9, AC-10 | `template/.claude/skills/close-feature/SKILL.md`, `template/docs/{parallel-items,bash-sandbox}.md`, `tests/template_test.sh` | 130 | n/a: prose with static checks |
+| T4 | Skill and guides | AC-9, AC-10 | `template/.claude/skills/close-feature/SKILL.md` (with the `allowed-tools` line and the owner-approved wording), `template/docs/{parallel-items,bash-sandbox}.md`, `tests/template_test.sh` | 130 | n/a: prose with static checks |
 | T5 | Unattended stays shut | AC-11 | `capabilities/autonomous/settings.unattended.json` (an extra deny), `tests/autonomous_settings_test.sh` | 30 | n/a: static list |
 | T6 | Two features, one merge | AC-5, AC-12 | `tests/two_features_test.sh` | 120 | n/a: one scripted scenario |
 | T7 | Upgrade and one real cloud close **[owner]** | AC-12 | root `.claude/` through `install.sh --upgrade`, `docs/evals.md` | 20 | n/a |
@@ -171,7 +187,7 @@ Every task that changes the harness adds its row to `docs/harness-changes/FEAT-c
 
 T5 is a second lock. Unattended runs already refuse any command not on their allow list, have no network and cannot write to `.claude`.
 
-**Order.** S50 (one folder per feature) lands first, then `close-feature` (P2-T1 to P2-T3), then this. T1 can run now. If T1 shows that the agent cannot start the script in Auto, try 1b in the same trial before any building. If both fail, use option 3 and bring this proposal back.
+**Order.** S50 (one folder per feature) lands first, then `close-feature` (P2-T1 to P2-T3), then this. T1 is done.
 
 **Until it is built:** use the owner's terminal. In a cloud-only case, use GitHub's button or web editor where it is offered.
 
@@ -211,8 +227,8 @@ No paid service and no new package. Agent token cost: unknown. Not deployed; ins
 
 The owner took the recommendation on D-1, D-2, D-4 and D-5. On D-3 the owner chose "Yes, later", so main has no GitHub rule until then.
 
-1. **D-1, which option?** Recommended: option 1, the checked script, starting with the T1 trial. Fallback: 1b, then option 3.
+1. **D-1, which option?** Recommended: option 1, the checked script, starting with the T1 trial (done, it works). Fallback: 1b, then option 3.
 2. **D-2, deny `git pull` as well?** Recommended: no, list it as a known gap in `bash-sandbox.md`. A deny would break normal pulls. It would also block `git pull --ff-only`, the safe form that only moves forward and never merges, because a deny rule cannot have exceptions. With `git merge` also denied, a session would lose the usual ways to catch up with its own branch. Other spellings would still get through.
 3. **D-3, turn on the GitHub rule for main?** **Decided: yes, later.** Recommended was: now. Read from GitHub on 25/12/2026: the ruleset `bc-guides-factories-rules` is active but covers no branch, so main has no rule. Only you can fix it: GitHub, Settings, Rules, Rulesets, open it, add the default branch as target. That alone stops only deletion and force pushes. To stop direct pushes, also turn on "Require a pull request before merging" and the required checks. `template/docs/security-checks.md` has the steps, but this repo has no `check` job: name `bash`, `fsm` and `suites (1)` to `suites (5)` instead (`fsm` is already asked for in `deferred.md`, S14-fix2-sec-2).
 4. **D-4, is your yes needed before the merge, or only at close?** Recommended: only at close, plus a yes before backing out. The merge is not saved and leaves the plan gate shut. Asking before as well adds a stop each time, and the script could not check that you said it.
-5. **D-5, when?** Recommended: the T1 trial now, and the build straight after `close-feature` lands.
+5. **D-5, when?** Recommended: the T1 trial now (done), and the build straight after `close-feature` lands.
