@@ -863,7 +863,8 @@ doc_cmd() { grep -o '`[^`]*`' "$1" | grep -m1 -F -- "$2" | sed "s/^\`//; s/\`\$/
 doc_run() { local c; c=$(doc_cmd "$2" "$3"); [ -n "$c" ] || { echo "no documented command holding: $3"; return 1; }; (cd "$1" && bash -c "$c") >/dev/null 2>&1; }
 ARCH_AT='mkdir -p docs/plan/archive'; ROOT_AT='git hash-object --stdin)" > docs/plan/APPROVED'; ITEM_AT='"$b" > docs/plan/items/<id>/APPROVED'
 nf_project() {
-  gate_fixture "$1" && mkdir -p "$1/.claude/hooks" && cp "$T/.claude/hooks/plan-gate.sh" "$T/.claude/hooks/item-dir.sh" "$1/.claude/hooks/" || return 1
+  gate_fixture "$1" && mkdir -p "$1/.claude/hooks" "$1/.claude/skills/plan-approval" && cp "$T/.claude/hooks/plan-gate.sh" "$T/.claude/hooks/item-dir.sh" "$1/.claude/hooks/" || return 1
+  cp "$SK/plan-approval/check-links.sh" "$1/.claude/skills/plan-approval/" || return 1
   local f; for f in intent architecture security progress; do echo "$f" > "$1/docs/plan/$f.md"; done
   git -C "$1" init -q && git -C "$1" symbolic-ref HEAD "refs/heads/$2"
 }
@@ -1090,15 +1091,18 @@ bug_offer() {
 check "the new bug command up to mkdir only looks an id up (P1-fix1)" bug_offer
 check "bugfix item mode keeps one row, so it names no second one (P1-fix1-code-5)" not grep -qF 'second row' "$TMPD/step10.md"
 CR="$T/.claude/agents/commissar.md"
-check "inquisitor stops on a named security.md that does not exist, unless it is a bug item's (AC-181)" has_all "$SR" 'If a named file does not exist: a bug item'"'"'s (`docs/plan/items/BUG-<n>/security.md`) is noted and the rest checked; for any other, stop, say so and never give `VERDICT: PASS`'
-widened_same() { local a b k='Widened work, an exception to the turns 2 to 4 rules'; a=$(grep -F -- "$k" "$SR") && b=$(grep -F -- "$k" "$CR") && [ "$a" = "$b" ] && [[ $a == *'`widened at turn <n>: <files>`, turn <n>+1 also reviews those files as turn 1 does'* ]]; }
+check "inquisitor stops on a named security.md that does not exist, unless it is a bug item's (AC-181)" has_all "$SR" 'If a named file does not exist: that of the reviewed task'"'"'s own item, when it is a bug (`docs/plan/items/BUG-<n>/security.md`), is noted and the rest checked; for any other, stop, say so and never give `VERDICT: PASS`'
+widened_same() { local a b k='Widened work, an exception to the turns 2 to 4 rules'; a=$(grep -F -- "$k" "$SR") && b=$(grep -F -- "$k" "$CR") && [ "$a" = "$b" ] && [[ $a == *'`widened at turn <n>: <files>` with <n> above 0, turn <n>+1 also reviews as turn 1 does those files and every other file changed since turn <n>'"'"'s reviewed head'* ]] && [[ $a == *'with no head, stop, say so and never give `VERDICT: PASS`'* ]] && [[ $a == *'counted from `git diff --name-only <head>..HEAD`'* ]]; }
 check "both reviewers give work added to a bug row a full turn 1 review, in one wording (AC-181)" widened_same
 check "bugfix notes what was widened, redoes steps 2, 5 and 6 for it and tells both reviewers (AC-181)" has_all "$TMPD/step10.md" 'add `widened at turn <n>: <files>` to the row' 'steps 2, 5 and 6 apply in full to the added work' 'both reviewers get the note'
+for f in "$SR" "$CR"; do check "$(basename "$f" .md) states the widened turn as the exception to FILES n/a (AC-181)" has_all "$f" 'Turns 2 to 4: `FILES: n/a (turn <n>)`, except a widened turn, counted as above.'; done
+check "the coverage check counts a widened turn from git (AC-181)" has_all "$T/.claude/skills/build-slice/review-checks.md" 'except a widened turn' '`git diff --name-only <turn n head>..<head>`'
+check "bugfix keeps turn n's head and passes it to the reviewers and the coverage check (AC-181)" has_all "$TMPD/step10.md" 'keep its `head:`' 'pass it to both reviewers and the coverage check'
 check "bugfix names the kept commits in the feature's first task row (AC-181)" has_all "$TMPD/step10.md" 'name their commit ids in its first task row'
 check "bugfix legacy resume re-applies the stopped commits after a new base (AC-181)" has_all "$bf" 'revert only its code commits' 'set the row'"'"'s `base:` to the new HEAD' 're-apply them with `git cherry-pick`'
-LINK='[ ! -L docs ] && [ ! -L docs/plan ] && [ ! -L docs/plan/items ] && [ ! -L docs/plan/items/<id> ] && [ ! -L docs/plan/items/<id>/APPROVED ]'
-RLINK='[ ! -L docs ] && [ ! -L docs/plan ] && [ ! -L docs/plan/APPROVED ]'
-CHECK_AT='[ ! -L docs/plan/items/<id>/APPROVED ]'; REC_AT='docs: BUG-<n> records'; LEGACY_AT='mkdir -p docs/plan && printf'
+CL="$SK/plan-approval/check-links.sh"; LC='bash .claude/skills/plan-approval/check-links.sh'
+LINK="$LC <id>"; ALINK="$LC --archive"; RLINK="$LC --root"
+CHECK_AT='check-links.sh <id>'; REC_AT='docs: BUG-<n> records'; LEGACY_AT='mkdir -p docs/plan && printf'
 lk_project() { bug_project "$1" item/BUG-1 && doc_run "$1" "$bf" "$START_AT" && doc_run "$1" "$PAS" "$PLAN_AT"; }
 lk_link() { local o="$1.out"; mkdir -p "$o" && { [ ! -e "$1/$2" ] || mv "$1/$2" "$o/moved"; } && ln -s "$o/moved" "$1/$2" && cp -R "$o" "$o.keep"; }
 lk_refuses() {
@@ -1113,7 +1117,7 @@ lk_refuses() {
     diff -r "$d.out" "$d.out.keep" >/dev/null || { echo "wrote outside through $p: $k"; return 1; }
   done
 }
-ITEM_LINKS=(docs docs/plan docs/plan/items docs/plan/items/BUG-1 docs/plan/items/BUG-1/APPROVED)
+ITEM_LINKS=(docs docs/plan docs/plan/items docs/plan/items/BUG-1 docs/plan/items/BUG-1/plan.md docs/plan/items/BUG-1/security.md docs/plan/items/BUG-1/APPROVED)
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 check "the link check is one command in plan-approval Item mode (AC-181)" test "$(doc_cmd "$PAS" "$CHECK_AT")" = "${LINK//<id>/FEAT-a}"
 for k in "$CHECK_AT" "$PLAN_AT" "$SEC_AT" "$ITEM_AT"; do
@@ -1126,16 +1130,63 @@ check "the new bug command refuses a link at docs, docs/plan, items or archive (
 for k in "$ROOT_AT" "$LEGACY_AT"; do
   check "the root marker command refuses a link at docs, docs/plan or APPROVED: $k (AC-181)" lk_refuses "$PAS" "$k" "$RLINK" docs docs/plan docs/plan/APPROVED
 done
+check "intent-interview makes no item folder through a link (AC-181)" lk_refuses "$II" 'mkdir -p docs/plan/items/<id>' "$LINK" "${ITEM_LINKS[@]}"
+check "intent-interview moves no root plan through a link (AC-181)" lk_refuses "$II" "$ARCH_AT" "$ALINK" docs docs/plan docs/plan/archive docs/plan/archive/root-20260102
+check "the hand-run root marker lines wait for the link check, and a delete gets it alone (AC-181)" has_all "$PAS" "> docs/plan/APPROVED\`, each starting \`$RLINK && \`" 'run it alone before a delete'
 lk_no_walk() {
   local d DOC_ID=BUG-1; d=$(nf_dir) && lk_project "$d" && mkdir -p "$d.out/BUG-2" && ln -s "$d.out" "$d/docs/plan/mockups" || return 1
   DOC_N=2 doc_run "$d" "$bf" "$START_AT" || { echo "the id look-up walked outside the project"; return 1; }
 }
 check "the new bug id look-up does not follow a link out of docs/plan (AC-181)" lk_no_walk
 bug_records() {
-  local d DOC_ID=BUG-1 m=docs/plan/items/BUG-1/APPROVED; d=$(nf_dir) && lk_project "$d" && doc_run "$d" "$PAS" "$ITEM_AT" && echo x > "$d/src.other" || return 1
+  local d DOC_ID=BUG-1 m=docs/plan/items/BUG-1/APPROVED; d=$(nf_dir) && lk_project "$d" && doc_run "$d" "$PAS" "$ITEM_AT" && echo x > "$d/src.other" && git -C "$d" add src.other || return 1
   doc_run "$d" "$bf" "$REC_AT" && git -C "$d" cat-file -e "HEAD:$m" || { echo "plan and marker not committed"; return 1; }
   [ "$(git -C "$d" show --name-only --format= HEAD | grep -cv '^docs/plan/items/BUG-1/')" = 0 ] || { echo "committed more than the item"; return 1; }
   doc_run "$d" "$bf" "$BUGRM_AT" && doc_run "$d" "$bf" "$REC_AT" && ! git -C "$d" cat-file -e "HEAD:$m" 2>/dev/null || { echo "the old approved marker stays in Git"; return 1; }
 }
 check "bugfix commits a bug's plan and marker, and their removal, by path (AC-181)" bug_records
+check "check-links.sh is executable" test -x "$CL"
+check "check-links.sh takes item ids by the rule item-dir.sh uses (AC-181)" has_all_in "$CL" "$T/.claude/hooks/item-dir.sh" '^[A-Za-z0-9._-]+$'
+cl_bad_args() {
+  local d a out; d=$(nf_dir) && mkdir -p "$d/docs/plan/items" || return 1
+  for a in '' . .. a/b ../x 'a b' $'a\nb' $'caf\xc3\xa9' --roots -x '*'; do
+    if out=$(cd "$d" && bash "$CL" "$a" 2>&1); then echo "passed: $a"; return 1; fi
+    [[ $out == 'check-links: '* && $out != *$'\n'* ]] || { echo "not one line for $a: $out"; return 1; }
+  done
+  if (cd "$d" && bash "$CL") 2>/dev/null || (cd "$d" && bash "$CL" FEAT-a FEAT-b) 2>/dev/null; then echo "wrong argument count passed"; return 1; fi
+  [ -z "$(cd "$d" && find . -type f)" ] && (cd "$d" && bash "$CL" FEAT-a && bash "$CL" --root && bash "$CL" --archive)
+}
+check "check-links.sh refuses bad ids and arguments with one line, writes nothing and passes a clean tree (AC-181)" cl_bad_args
+cl_build() {
+  local d k p; d=$(nf_dir) || return 1
+  for k in "${!NODES[@]}"; do
+    p=${NODES[k]}
+    case ${1:k:1}$p in
+      a*) ;;
+      r*.md|r*APPROVED) : > "$d/$p" ;;
+      r*) mkdir "$d/$p" ;;
+      l*.md|l*APPROVED) ln -s "$d.none" "$d/$p" ;;
+      l*) mkdir "$d.$k" && ln -s "$d.$k" "$d/$p" ;;
+    esac || return 1
+  done
+  if (cd "$d" && bash "$CL" "$ARG") >/dev/null 2>&1; then [[ $1 != *l* ]] || { echo "passed: $(cd "$d" && find . -type l)"; return 1; }
+  else [[ $1 == *l* ]] || { echo "refused with no link: $(cd "$d" && find .)"; return 1; }; fi
+}
+cl_layouts() {
+  local p=${NODES[${#1}]-} c
+  if [ -z "$p" ]; then n=$((n+1)); cl_build "$1"; return; fi
+  cl_layouts "${1}a" "$2" || return 1
+  [[ $2 == *" $(dirname "$p") "* ]] || return 0
+  for c in r l; do cl_layouts "$1$c" "$2$p " || return 1; done
+}
+cl_property() {
+  local ARG=$1 n=0 NODES; shift; NODES=(docs docs/plan "$@")
+  cl_layouts '' ' . ' && [ "$n" -gt "${#NODES[@]}" ]
+}
+I=docs/plan/items
+check "check-links.sh refuses exactly the item layouts holding a link (AC-181)" cl_property FEAT-a $I $I/FEAT-a $I/FEAT-a/{plan.md,security.md,APPROVED}
+check "check-links.sh refuses exactly the root layouts holding a link (AC-181)" cl_property --root docs/plan/{APPROVED,plan.md,intent.md,architecture.md,security.md}
+check "check-links.sh refuses exactly the archive layouts holding a link (AC-181)" cl_property --archive docs/plan/{plan.md,progress.md,archive} docs/plan/archive/old docs/plan/archive/old/plan.md
+no_written_check() { ! grep -rnE -- '(! +-[Lh]|\[ +-[Lh]|test +-[Lh]|-type +l)\b' "$T"/.claude/agents "$T"/.claude/skills --include='*.md' --exclude-dir=security-audit; }
+check "no template skill or agent writes out its own link check (AC-181)" no_written_check
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
