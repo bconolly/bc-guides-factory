@@ -50,7 +50,7 @@ All other root copies arrive in P2-T4.
 
 ## Planning gate checklist
 
-- [ ] Intent framed through the interview
+- [x] Intent framed through the interview: fourth intent, approved by the owner on 22/12/2026 (`intent.md`)
 - [ ] UX mocked up
 - [ ] Goals and acceptance criteria written from the mockups
 - [ ] Architecture uses DDD and vertical slices
@@ -58,12 +58,12 @@ All other root copies arrive in P2-T4.
 - [ ] ACID transactions wherever there is a data store
 - [ ] APIs separate the tiers, with logic in the right tier
 - [ ] Event driven where more than one domain is involved
-- [ ] Authentication answered, including social logins and MFA
-- [ ] Authorisation and roles answered
-- [ ] NIST and OWASP guidance applied
-- [ ] STRIDE table filled in for each trust boundary
-- [ ] SBOM kept, and trusted libraries only
+- [x] Authentication answered, including social logins and MFA: no sign-in added (`docs/plan/security.md`, "Second feature (P1 rest and P2) security")
+- [x] Authorisation and roles answered: no roles added (same section)
+- [x] NIST and OWASP guidance applied: A01 and A03 (same section)
+- [x] STRIDE table filled in for each trust boundary: four rows in the same section, one mitigated and three open (planned) with a P2 task as proof; "Unhobbling: root copy update" stays open until P2-T4
+- [x] SBOM kept, and trusted libraries only: no dependency added (same section)
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [ ] Plan approved
+- [x] Plan approved: by card "Approve FEAT-close" and by message "Yes" for code edits on `item/FEAT-close`, 25/12/2026. Task and criterion wording unchanged from the archived plan
