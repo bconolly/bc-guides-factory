@@ -862,9 +862,10 @@ check "commissar keeps the item progress and deferred files under the one record
 doc_cmd() { grep -o '`[^`]*`' "$1" | grep -m1 -F -- "$2" | sed "s/^\`//; s/\`\$//; s/<id>/${DOC_ID:-FEAT-a}/g; s/<n>/${DOC_N:-1}/g; s/<yyyymmdd>/20260102/g"; }
 doc_run() { local c; c=$(doc_cmd "$2" "$3"); [ -n "$c" ] || { echo "no documented command holding: $3"; return 1; }; (cd "$1" && bash -c "$c") >/dev/null 2>&1; }
 ARCH_AT='mkdir -p docs/plan/archive'; ROOT_AT='git hash-object --stdin)" > docs/plan/APPROVED'; ITEM_AT='"$b" > docs/plan/items/<id>/APPROVED'
+CLR=.claude/skills/plan-approval/check-links.sh
+cl_install() { mkdir -p "$1/.claude/hooks" "$1/.claude/skills/plan-approval" && cp "$T/.claude/hooks/item-dir.sh" "$1/.claude/hooks/" && cp "$SK/plan-approval/check-links.sh" "$1/$CLR"; }
 nf_project() {
-  gate_fixture "$1" && mkdir -p "$1/.claude/hooks" "$1/.claude/skills/plan-approval" && cp "$T/.claude/hooks/plan-gate.sh" "$T/.claude/hooks/item-dir.sh" "$1/.claude/hooks/" || return 1
-  cp "$SK/plan-approval/check-links.sh" "$1/.claude/skills/plan-approval/" || return 1
+  gate_fixture "$1" && cl_install "$1" && cp "$T/.claude/hooks/plan-gate.sh" "$1/.claude/hooks/" || return 1
   local f; for f in intent architecture security progress; do echo "$f" > "$1/docs/plan/$f.md"; done
   git -C "$1" init -q && git -C "$1" symbolic-ref HEAD "refs/heads/$2"
 }
@@ -1155,7 +1156,7 @@ id_sh_sources_cleanly() {
 }
 check "sourcing item-dir.sh prints nothing, sets no variable and changes no shell option (AC-181)" id_sh_sources_cleanly
 cl_helper_refused() {
-  local d h k; for k in missing broken nowalk noid nobranch noname empty; do
+  local d h k; for k in missing broken nowalk noid nobranch noname empty faked; do
     d=$(nf_dir) && nf_project "$d" claude/x || return 1; h="$d/.claude/hooks/item-dir.sh"
     case $k in
       missing) mv "$h" "$h.gone" ;;
@@ -1164,25 +1165,25 @@ cl_helper_refused() {
       noid) sed 's/^item_id_valid()/gone()/' "$ID_SH" > "$h" ;;
       nobranch) sed 's/^item_branch_of()/gone()/' "$ID_SH" > "$h" ;;
       noname) sed 's/^item_branch_valid()/gone()/' "$ID_SH" > "$h" ;;
-      empty) : > "$h" ;;
+      empty|faked) : > "$h" ;;
     esac
-    if out=$(cd "$d" && bash .claude/skills/plan-approval/check-links.sh FEAT-a 2>&1); then echo "passed with a $k helper"; return 1; fi
+    if out=$(cd "$d" && { [ "$k" != faked ] || eval 'item_id_valid() { true; }; item_first_link() { false; }; item_branch_of() { true; }; item_branch_valid() { true; }; export -f item_id_valid item_first_link item_branch_of item_branch_valid'; } && bash "$CLR" FEAT-a 2>&1); then echo "passed with a $k helper"; return 1; fi
     [ "$out" = 'check-links: cannot load hooks/item-dir.sh' ] || { echo "$k: $out"; return 1; }
   done
 }
 check "check-links.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh (AC-181)" cl_helper_refused
 cl_bad_args() {
-  local d a out; d=$(nf_dir) && mkdir -p "$d/docs/plan/items" || return 1
+  local d a out before; d=$(nf_dir) && mkdir -p "$d/docs/plan/items" && cl_install "$d" && before=$(cd "$d" && find . | sort) || return 1
   for a in '' . .. a/b ../x 'a b' $'a\nb' $'caf\xc3\xa9' --roots -x '*'; do
-    if out=$(cd "$d" && bash "$CL" "$a" 2>&1); then echo "passed: $a"; return 1; fi
+    if out=$(cd "$d" && bash "$CLR" "$a" 2>&1); then echo "passed: $a"; return 1; fi
     [[ $out == 'check-links: '* && $out != *$'\n'* ]] || { echo "not one line for $a: $out"; return 1; }
   done
-  if (cd "$d" && bash "$CL") 2>/dev/null || (cd "$d" && bash "$CL" FEAT-a FEAT-b) 2>/dev/null; then echo "wrong argument count passed"; return 1; fi
-  [ -z "$(cd "$d" && find . -type f)" ] && (cd "$d" && bash "$CL" FEAT-a && bash "$CL" --root && bash "$CL" --archive)
+  if (cd "$d" && bash "$CLR") 2>/dev/null || (cd "$d" && bash "$CLR" FEAT-a FEAT-b) 2>/dev/null; then echo "wrong argument count passed"; return 1; fi
+  (cd "$d" && bash "$CLR" FEAT-a && bash "$CLR" --root && bash "$CLR" --archive) && [ "$(cd "$d" && find . | sort)" = "$before" ]
 }
 check "check-links.sh refuses bad ids and arguments with one line, writes nothing and passes a clean tree (AC-181)" cl_bad_args
 cl_build() {
-  local d k p; d=$(nf_dir) || return 1
+  local d=$CLP k p; CLN=$((CLN+1))
   for k in "${!NODES[@]}"; do
     p=${NODES[k]}
     case ${1:k:1}$p in
@@ -1190,12 +1191,14 @@ cl_build() {
       r*.md|r*APPROVED) : > "$d/$p" ;;
       r*) mkdir "$d/$p" ;;
       l*.md|l*APPROVED) ln -s "$d.none" "$d/$p" ;;
-      l*) mkdir "$d.$k" && ln -s "$d.$k" "$d/$p" ;;
+      l*) mkdir "$d.$CLN.$k" && ln -s "$d.$CLN.$k" "$d/$p" ;;
     esac || return 1
   done
-  if (cd "$d" && bash "$CL" "$ARG") >/dev/null 2>&1; then [[ $1 != *l* ]] || { echo "passed: $(cd "$d" && find . -type l)"; return 1; }
+  if (cd "$d" && bash "$CLR" "$ARG") >/dev/null 2>&1; then [[ $1 != *l* ]] || { echo "passed: $(cd "$d" && find . -type l)"; return 1; }
   else [[ $1 == *l* ]] || { echo "refused with no link: $(cd "$d" && find .)"; return 1; }; fi
+  [[ ${1:0:1} == a ]] || mv "$d/docs" "$d.used.$CLN"
 }
+cl_fresh() { CLN=0; CLP=$(nf_dir) && cl_install "$CLP"; }
 cl_layouts() {
   local p=${NODES[${#1}]-} c
   if [ -z "$p" ]; then n=$((n+1)); cl_build "$1"; return; fi
@@ -1204,18 +1207,40 @@ cl_layouts() {
   for c in r l; do cl_layouts "$1$c" "$2$p " || return 1; done
 }
 cl_property() {
-  local ARG=$1 n=0 NODES; shift; NODES=(docs docs/plan "$@")
+  local ARG=$1 n=0 NODES CLP CLN; shift; NODES=(docs docs/plan "$@"); cl_fresh || return 1
   cl_layouts '' ' . ' && [ "$n" -gt "${#NODES[@]}" ]
 }
 I=docs/plan/items
-check "check-links.sh refuses exactly the item layouts holding a link (AC-181)" cl_property FEAT-a $I $I/FEAT-a $I/FEAT-a/{plan.md,security.md,APPROVED}
+cl_sample() {
+  local ARG=$1 NODES CLP CLN i k c state present p roll passed=0 refused=0; shift; NODES=(docs docs/plan "$@"); cl_fresh || return 1
+  for k in "${!NODES[@]}"; do
+    state=$(printf '%*s' "${#NODES[@]}" ''); state=${state// /r}
+    cl_build "${state:0:k}l${state:k+1}" || return 1
+  done
+  RANDOM=$CL_SEED
+  for i in $(seq 200); do
+    state=''; present=' . '
+    for p in "${NODES[@]}"; do
+      roll=$((RANDOM % 20))
+      case $p in *.md|*APPROVED) c=a; [ $roll -lt 9 ] || c=r; [ $roll -lt 18 ] || c=l ;; *) c=a; [ $roll -lt 1 ] || c=r; [ $roll -lt 17 ] || c=l ;; esac
+      [[ $present == *" $(dirname "$p") "* ]] || c=a
+      [ $c = a ] || present+="$p "
+      state+=$c
+    done
+    cl_build "$state" || { echo "seed $CL_SEED, case $i: $state"; return 1; }
+    [[ $state == *l* ]] && refused=$((refused+1)) || passed=$((passed+1))
+  done
+  [ "$passed" -ge 20 ] && [ "$refused" -ge 80 ] || { echo "poor sample: $passed pass, $refused refuse"; return 1; }
+}
+CL_SEED=${PROP_SEED:-20261225}; echo "check-links property seed: $CL_SEED (PROP_SEED=<n> replays it)"
+check "check-links.sh refuses exactly the item layouts holding a link (AC-181)" cl_sample FEAT-a $I $I/FEAT-a $I/FEAT-a/{plan.md,security.md,APPROVED,progress.md,deferred.md,intent.md,ux.md,architecture.md}
 check "check-links.sh refuses exactly the root layouts holding a link (AC-181)" cl_property --root docs/plan/{APPROVED,plan.md,intent.md,architecture.md,security.md}
 check "check-links.sh refuses exactly the archive layouts holding a link (AC-181)" cl_property --archive docs/plan/{plan.md,progress.md,archive} docs/plan/archive/old docs/plan/archive/old/plan.md
 no_written_check() { ! grep -rnE -- '(! +-[Lh]|\[ +-[Lh]|test +-[Lh]|-type +l)\b|\[\[:graph:\]\]' "$T"/.claude/agents "$T"/.claude/skills --include='*.md' --exclude-dir=security-audit; }
 check "no template skill or agent writes out its own link or branch name check (AC-181)" no_written_check
 check "techmarine's no-copy rule covers commands and checks in skills, agents and docs" has_all "$T/.claude/agents/techmarine.md" 'Never copy code, including in tests and scripts, or a command or check written inside a skill, agent or doc: when the same logic is needed a second time'
-check "commissar rates a second copy of a security check major even when tests pin it" has_all "$CR" 'Report each repeated block as `minor`, or `major` when the copies can drift apart and break behaviour; a second copy of a security check is always `major`, even when tests pin the copies.'
-check "inquisitor makes a second copy of a security check a finding, so the verdict is CHANGES" has_all "$SR" 'Report a second copy of one, even when tests pin the copies, whatever the filter below, never only as a hardening note: `SR-<n> | confirmed (low, or higher when the copy is already weaker)`, so the verdict is CHANGES.'
+check "commissar rates a second copy of a security check major even when tests pin it" has_all "$CR" 'Report each repeated block as `minor`, or `major` when the copies can drift apart and break behaviour; a second copy of a security check that the diff adds or changes is always `major`, even when tests pin the copies;'
+check "inquisitor makes a second copy of a security check a finding, so the verdict is CHANGES" has_all "$SR" 'Report a second copy of one that the diff adds or changes, even when tests pin the copies, whatever the filter below, never only as a hardening note: `SR-<n> | confirmed (low, or higher when the copy is already weaker)`, so the verdict is CHANGES; list an older copy'
 cl_branch() {
   local d out b; for b in claude/x item/A-1 'claude/it'"'"'s' $'claude/caf\xc3\xa9' claude/a..b detached; do
     d=$(nf_dir) && nf_project "$d" claude/x || return 1
@@ -1225,8 +1250,8 @@ cl_branch() {
       *) git -C "$d" symbolic-ref HEAD "refs/heads/$b" || return 1 ;;
     esac
     case $b in
-      detached|*..*|*caf*) if (cd "$d" && bash "$CL" --branch) >/dev/null 2>&1; then echo "passed: $b"; return 1; fi ;;
-      *) out=$(cd "$d" && bash "$CL" --branch) && [ "$out" = "$b" ] || { echo "$b gave: $out"; return 1; } ;;
+      detached|*..*|*caf*) if (cd "$d" && bash "$CLR" --branch) >/dev/null 2>&1; then echo "passed: $b"; return 1; fi ;;
+      *) out=$(cd "$d" && bash "$CLR" --branch) && [ "$out" = "$b" ] || { echo "$b gave: $out"; return 1; } ;;
     esac
   done
 }
@@ -1235,4 +1260,16 @@ COPY='A whole file shipped in two places is not a second copy when a test compar
 for f in "$SR" "$CR"; do check "$(basename "$f" .md) excepts only a whole file a test compares byte for byte from the second-copy rule" has_all "$f" "$COPY"; done
 check "intent-interview never gives a feature an id of the form BUG-<n>" has_all "$II" 'A feature'"'"'s id is never of the form `BUG-<n>`, which is `bugfix`'"'"'s: stop.' 'to name a new id (never `BUG-<n>`)'
 check "bugfix legacy resume shows the owner the revert diff before going on" has_all "$bf" 'revert only its code commits, show the owner that revert'"'"'s diff before going on,'
+cl_elsewhere() {
+  local d o from; d=$(nf_dir) && nf_project "$d" claude/x && o=$(nf_dir) && mkdir -p "$d/src" && mv "$d/docs/plan" "$o/plan" && ln -s "$o/plan" "$d/docs/plan" || return 1
+  for from in "$(nf_dir)" "$d/src" "$d/.claude"; do
+    if (cd "$from" && bash "$d/$CLR" FEAT-a) >/dev/null 2>&1; then echo "passed from $from"; return 1; fi
+  done
+}
+check "check-links.sh refuses when run from outside its own project root (AC-181)" cl_elsewhere
+check "a widened turn with no recorded head takes the task base, in bugfix and both reviewers (AC-181)" has_all "$TMPD/step10.md" 'with no recorded `head:`, pass the task'"'"'s `base:` as the head, which reviews everything'
+for f in "$SR" "$CR"; do check "$(basename "$f" .md) takes the task base when no head is recorded (AC-181)" has_all "$f" 'which the caller passes (the task'"'"'s `base:` when no `head:` is recorded, which reviews everything; with no head, stop, say so and never give `VERDICT: PASS`)'; done
+check "bugfix puts the link check before the owner's hand-run delete (AC-181)" has_all "$TMPD/step10.md" 'The owner'"'"'s hand-run line for it starts `bash .claude/skills/plan-approval/check-links.sh BUG-<n> && `.'
+check "inquisitor lists an older copy the diff leaves alone as a hardening note" has_all "$SR" 'list an older copy the diff neither adds nor changes under HARDENING NOTES'
+check "commissar leaves an older copy of a security check to the hardening notes" has_all "$CR" 'leave an older copy the diff neither adds nor changes to the inquisitor'"'"'s HARDENING NOTES'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

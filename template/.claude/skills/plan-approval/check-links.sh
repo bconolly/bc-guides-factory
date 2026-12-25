@@ -5,6 +5,7 @@ needed=(item_id_valid item_first_link item_branch_of item_branch_valid)
 unset -f "${needed[@]}"
 helper="$(dirname "$0")/../../hooks/item-dir.sh"
 [ -r "$helper" ] && . "$helper" 2>/dev/null && declare -F "${needed[@]}" >/dev/null || refuse 'cannot load hooks/item-dir.sh'
+[ . -ef "$(dirname "$0")/../../.." ] || refuse 'run it from the project root'
 usage='expected one argument: an item id, --root, --archive or --branch'
 [ "$#" -eq 1 ] || refuse "$usage"
 case $1 in
@@ -17,7 +18,7 @@ case $1 in
   -*) refuse "$usage" ;;
   *)
     item_id_valid "$1" || refuse 'not an item id'
-    paths=(docs/plan/items "docs/plan/items/$1" "docs/plan/items/$1"/{plan.md,security.md,APPROVED}) ;;
+    paths=(docs/plan/items "docs/plan/items/$1" "docs/plan/items/$1"/{plan.md,security.md,APPROVED,progress.md,deferred.md,intent.md,ux.md,architecture.md}) ;;
 esac
 ! item_first_link . docs docs/plan "${paths[@]}" || refuse "a link is in the way at $item_link"
 if [ "$1" = --archive ] && [ -e docs/plan/archive ]; then
