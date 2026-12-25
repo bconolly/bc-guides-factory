@@ -69,9 +69,11 @@ An id used on a branch this clone has not fetched cannot be seen, so give parall
 
 The progress check remembers what it last saw for each item in `docs/plan/.progress-seen-<id>`, whichever branch you are on. So after you switch to a branch with an older record of the same item, it can block Claude from stopping: a task was removed, its turn went down or it is no longer done. If the older record is what you expect, delete that file, or tell Claude to. Claude never deletes it without your answer. Never edit rows to get past it. The review check also blocks while the record on this branch has a task marked `built`.
 
-## Not built yet
+## Closing an item
 
-There is no close step yet. Nothing moves a finished feature's design into the shared files or retires its marker. That marker still opens code edits on the branch it names, so do not reuse that branch name.
+After its last slice and before its pull request merges, run the `close-feature` skill on the item's branch. It holds the steps. Findings it carries to the root `deferred.md` are not picked up automatically by a later item.
+
+Until you close it, a finished item's marker still opens code edits on the branch it names. Closed or not, do not reuse that branch name or the item id.
 
 ## No `docs/plan/items/` folder
 

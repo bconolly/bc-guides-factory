@@ -836,7 +836,7 @@ check "the guide, docs/plan-gate.md and README no longer say the per-item gate i
 check "the guide lists the item's own files and the shared ones, ux.md unhashed like learnings.md" has_all "$PI" '`intent.md`, `ux.md`, `architecture.md`, `security.md`' '`mockups/`, `decisions/` and, if made, `existing-code.md`' '`ux.md` and `learnings.md` are shared but not hashed' 'docs/plan/mockups/armature.css' 'the app as it is now' 'refuses a file that is a link'
 check "the guide says how marker line 4 resolves another branch and what skills do until it does" has_all "$PI" 'line 4' 'claude/' 'two markers name the same branch, neither' 'non-ASCII' '`intent-interview`, `ux`, `architecture`, `security-plan`, `plan-approval` and `existing-code` use the folder you name' '`build-slice` stops' 'So does `bugfix`' 'only `intent-interview` goes on'
 check "the guide describes the first new feature, resuming it, and building an item" has_all "$PI" 'docs/plan/archive/root-<yyyymmdd>/' 'root `deferred.md` stays' 'run `intent-interview` again' "the item's \`architecture.md\` and \`security.md\`" '`inquisitor` will not pass an item task'
-check "the guide says what blocks after a switch to an older record and what is not built" has_all "$PI" 'docs/plan/.progress-seen-<id>' 'turn went down' 'marked `built`' 'no close step yet'
+check "the guide says what blocks after a switch to an older record and how an item is closed" has_all "$PI" 'docs/plan/.progress-seen-<id>' 'turn went down' 'marked `built`' '## Closing an item' '`close-feature` skill' 'before its pull request merges' 'not picked up automatically'
 check "the guide says to merge the first feature's start before branching again (P1-T7-code-1)" has_all "$PI" 'merge it before you branch for a second feature'
 check "the guide says bugfix takes a new bug as its own item, and no longer says it cannot (AC-16)" sh -c "grep -qF '## Fixing a bug' '$PI' && grep -qF 'Each bug is its own item' '$PI' && ! grep -qiE 'cannot (start|take) a new bug|limit for now|Fix known bugs before' '$PI'"
 check "the guide leaves deleting the progress sidecar to the owner and warns that a finished marker stays open (P1-T7-sec-1, P1-T7-sec-2)" has_all "$PI" 'Claude never deletes it without your answer' 'still opens code edits on the branch it names' 'do not reuse that branch name'
@@ -1096,6 +1096,16 @@ check "close-feature shows each removed task with the owner's quoted words and h
 check "close-feature checks slices, moves carried findings out and never edits a record to pass (AC-56)" has_all "$CL" '`justicar` `VERDICT: PASS`' 'owner skip' 'move the row, do not copy it' '`<id>.<old id>`' 'Never edit a record to make it pass' 'does not apply'
 check "close-feature points to plan-approval for the marker command and does not copy it" not grep -qF 'hash-object --stdin' "$CL"
 check "build-slice points to close-feature after the last slice (AC-56)" grep -qF 'after the last slice and before the pull request merges, run the `close-feature` skill' "$bs"
+skip_row() {
+  local d row out; d=$(nf_dir) && mkdir -p "$d/docs/plan" || return 1
+  row=$(grep -o '`| slice <slice id> | accepted[^`]*`' "$CL" | tr -d '`' | sed "s/<slice id>/S1/; s/<dd\/mm\/yyyy>/25\/12\/2026/; s/<owner's words>/skip it/")
+  [ -n "$row" ] || { echo "no documented skip row"; return 1; }
+  printf '| slice S1 | judged-fail | 25/12/2026 |\n%s\n' "$row" > "$d/docs/plan/progress.md"
+  out=$(printf '{}' | CLAUDE_PROJECT_DIR="$d" bash "$T/.claude/hooks/progress-check.sh"); [ -z "$out" ] || { echo "$out"; return 1; }
+  sed -i.bak 's/ msg: "skip it"//' "$d/docs/plan/progress.md"
+  out=$(printf '{}' | CLAUDE_PROJECT_DIR="$d" bash "$T/.claude/hooks/progress-check.sh"); [[ $out == *'slice S1 acceptance needs an owner quote'* ]] || { echo "without a quote: $out"; return 1; }
+}
+check "the progress check passes close-feature's skipped-justicar row and blocks it without the quote" skip_row
 close_move() {
   local d c l DOC_ID=FEAT-a MOVE_AT='git mv docs/plan/items/<id>'; d=$(nf_dir) && git -C "$d" init -q && mkdir -p "$d/docs/plan/items/FEAT-a" && echo p > "$d/docs/plan/items/FEAT-a/plan.md" && git -C "$d" add docs || return 1
   c=$(doc_cmd "$CL" "$MOVE_AT"); [ -n "$c" ] || { echo "no documented move"; return 1; }
