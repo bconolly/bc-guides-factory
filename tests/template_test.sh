@@ -1120,13 +1120,14 @@ close_move() {
 }
 check "close-feature's move refuses a used archive folder and links, moves the folder whole and keeps items/" close_move
 check "close-feature needs a new yes for a second feature and a later shared change, and no earlier one (AC-56)" has_all "$CL" 'A later change to a shared file needs a new yes' 'then does steps 5 and 6 with a new yes' 'A yes from an earlier session never counts' 'Never resolve `docs/plan/APPROVED`' 'Never close in an open merge'
+check "close-feature leaves a foreign merge alone, shows what the merge brings and restores code from the usual base" has_all "$CL" 'One open that you did not start here: show the owner, never commit it' 'stop on a file this item does not own (`learnings.md` too)' 'the full diff of `docs/evals.md` if the close adds it' 'get the shared-files yes (`plan-approval` step 9) and follow Moving it back as for a CI fix' 'from the usual base `HEAD`, restores all this feature' 'tell the owner which'
 check "close-feature needs every task and fix row done, on resume too (AC-56)" has_all "$CL" 'Every task in `plan.md` and every task row in `progress.md` (fix rows too) is `done`' 'repeat all of step 1'"'"'s checks against the archive folder' 'go on only if Resuming finds the archived folder'
 check "close-feature archives before it asks for the yes (AC-56)" in_order "$CL" 'git mv docs/plan/items/<id> docs/plan/archive/<id>' 'says yes, go on'
 check "close-feature has every owner acceptance, drop, removal and counted justicar row reconfirmed" has_all "$CL" 'every `owner accepted` task row' '`accepted` slice row' 'every `dropped by owner` row' 'each justicar row counted in step 1' 'git diff origin/main...HEAD -- docs/evals.md'
 check "close-feature refuses a hostile id and carries a finding before it deletes it" has_all "$CL" 'must match `^[A-Za-z0-9._-]+$` and not be `.` or `..`' 'Never put branch text into a command' 'first add the row to `docs/plan/deferred.md`'
 cl_base() {
   local f; git -C "$1" init -q && git -C "$1" symbolic-ref HEAD refs/heads/main && git -C "$1" config user.name t && git -C "$1" config user.email t@example.invalid && git -C "$1" config push.negotiate false && mkdir -p "$1/docs/plan" "$1/src" || return 1
-  for f in intent ux architecture security; do echo "$f" > "$1/docs/plan/$f.md"; done; echo a > "$1/src/a.txt"
+  for f in intent ux architecture security; do echo "$f" > "$1/docs/plan/$f.md"; done; printf 'a\n1\n2\n3\n4\n5\nz\n' > "$1/src/a.txt"; echo g > "$1/src/gone.txt"; echo m > "$1/src/mine.txt"; printf '| Date | Slice |\n|---|---|\n' > "$1/docs/evals.md"
   cp "$T/.gitignore" "$1/" && doc_run "$1" "$PAS" "$ROOT_AT" && git -C "$1" add -A && git -C "$1" commit -qm base \
     && git init -q --bare "$1.git" && git -C "$1" remote add origin "$1.git" && git -C "$1" push -q origin main
 }
@@ -1135,6 +1136,7 @@ cl_start() {
   printf '## Slices and tasks\n\n| Task id | Name | Slice |\n|---|---|---|\n| T1 | one | S1 |\n| T2 | two | S1 |\n' > "$i/plan.md"
   printf '| task | state | turn | verdicts |\n|---|---|---|---|\n| T1 | done | 1 | base: %040d, code: PASS, sec: PASS |\n\nT2 removed by owner: "drop it"\n' 0 > "$i/progress.md"
   printf '| id | task | finding | reviewer | status |\n|----|------|---------|----------|--------|\n' > "$i/deferred.md"
+  echo "| 25/12 | $2 |" >> "$d/docs/evals.md"
   doc_run "$d" "$PAS" "$ITEM_AT" && git -C "$d" add -A && git -C "$d" commit -qm feature && echo "$2/AC-1: folded" >> "$d/docs/plan/intent.md"
 }
 cl_finish() {
@@ -1161,8 +1163,10 @@ close_shows_deferred() {
 }
 check "close-feature's diff for the yes shows a changed root deferred.md" close_shows_deferred
 cl_two() {
-  local d=$1; cl_base "$d" && cl_start "$d" F1 && echo one > "$d/src/a.txt" && git -C "$d" commit -qm one src/a.txt && cl_finish "$d" F1 && git -C "$d" push -q origin item/F1:main || return 1
-  cl_start "$d" F2 && echo "$2" > "$d/src/$3" && git -C "$d" add "src/$3" && git -C "$d" commit -qm two && cl_finish "$d" F2
+  local d=$1; cl_base "$d" && cl_start "$d" F1 && sed -i.bak 's/^a$/one/' "$d/src/a.txt" && echo m1 > "$d/src/mine.txt" && git -C "$d" rm -q src/gone.txt && git -C "$d" commit -qm one src && cl_finish "$d" F1 && git -C "$d" push -q origin item/F1:main || return 1
+  cl_start "$d" F2 || return 1
+  if [ "$2" = code ]; then sed -i.bak -e 's/^a$/two/' -e 's/^z$/zed/' "$d/src/a.txt" && echo g2 > "$d/src/gone.txt" && git -C "$d" rm -q src/mine.txt; else echo b > "$d/src/b.txt"; fi
+  rm -f "$d/src/a.txt.bak" && git -C "$d" add src && git -C "$d" commit -qm two && cl_finish "$d" F2
 }
 cl_merge() {
   local d=$1 DOC_ID=F2 head; head=$(git -C "$d" rev-parse HEAD)
@@ -1173,14 +1177,17 @@ cl_merge() {
   [ "$(git -C "$d" rev-parse HEAD)" = "$head" ] && [ "$(git -C "$d" ls-files -u)" = "$unmerged" ] && git -C "$d" rev-parse -q --verify MERGE_HEAD >/dev/null || { echo "a refused step changed the open merge"; return 1; }
 }
 cl_resolve() {
-  local d=$1; doc_run "$d" "$CL" 'git rm -f -- docs/plan/APPROVED' && [ ! -e "$d/docs/plan/APPROVED" ] && gate_denies "$d" "$d/src/a.txt" || { echo "gate open without the root marker"; return 1; }
+  local d=$1 DOC_ID=F2 c owned; doc_run "$d" "$CL" 'git rm -f -- docs/plan/APPROVED' && [ ! -e "$d/docs/plan/APPROVED" ] && gate_denies "$d" "$d/src/a.txt" || { echo "gate open without the root marker"; return 1; }
   printf 'intent\nF1/AC-1: folded\nF2/AC-1: folded\n' > "$d/docs/plan/intent.md" && git -C "$d" add docs/plan/intent.md
+  doc_run "$d" "$CL" 'git checkout --conflict=merge' && [ "$(grep -cE '^\| 25/12 \| F[12] \|$' "$d/docs/evals.md")" = 2 ] && ! grep -qE '^(<<<<<<<|=======|>>>>>>>)' "$d/docs/evals.md" || { echo "evals.md rows not both kept"; return 1; }
+  c=$(doc_cmd "$CL" 'git diff --cached --name-only origin/main'); owned=$(cd "$d" && bash -c "$c") && [ -n "$c" ] || { echo "no owned-files list"; return 1; }
+  ! grep -vE '^docs/plan/((intent|ux|architecture|security|deferred)\.md|APPROVED|(archive|items)/F2/.*)$' <<<"$owned"
 }
 close_two() {
-  local d; d=$(nf_dir) && cl_two "$d" b b.txt && cl_merge "$d" && cl_resolve "$d" && git -C "$d" commit -q --no-edit && gate_denies "$d" "$d/src/a.txt" || return 1
-  doc_run "$d" "$PAS" "$ROOT_AT" && cl_commit "$d" F2 && [ "$(cl_parents "$d")" = 1 ] && [ "$(cat "$d/src/a.txt")" = one ] && cl_check "$d" F1 && cl_check "$d" F2
+  local d; d=$(nf_dir) && cl_two "$d" docs && cl_merge "$d" && cl_resolve "$d" && git -C "$d" commit -q --no-edit && gate_denies "$d" "$d/src/a.txt" || return 1
+  doc_run "$d" "$PAS" "$ROOT_AT" && cl_commit "$d" F2 && [ "$(cl_parents "$d")" = 1 ] && grep -qx one "$d/src/a.txt" && cl_check "$d" F1 && cl_check "$d" F2
 }
-check "two features close together: a docs conflict is merged without a root marker, then closed; open merges are refused" close_two
+check "two features close together: docs and evals.md conflicts are merged without a root marker, then closed; open merges are refused" close_two
 cl_back() {
   local d=$1 DOC_ID=$2
   doc_run "$d" "$CL" 'git mv docs/plan/archive/<id>' && [ ! -e "$d/docs/plan/items/$2/APPROVED" ] && doc_run "$d" "$CL" 'git commit -m "docs: reopen' && git -C "$d" diff --quiet HEAD || { echo "move back failed"; return 1; }
@@ -1192,13 +1199,22 @@ cl_fix_row() {
     out=$(printf '{}' | CLAUDE_PROJECT_DIR="$d" bash "$T/.claude/hooks/progress-check.sh"); [ -z "$out" ] || { echo "$out"; return 1; }
   done
 }
-close_two_code() {
-  local d DOC_ID=F2; d=$(nf_dir) && cl_two "$d" two a.txt && cl_merge "$d" && doc_run "$d" "$CL" 'git merge --abort' && cl_back "$d" F2 || return 1
-  cl_merge "$d" && cl_resolve "$d" && doc_run "$d" "$PAS" "$ROOT_AT" && gate_denies "$d" "$d/src/a.txt" && doc_run "$d" "$PAS" "$ITEM_AT" && gate_allows "$d" "$d/src/a.txt" || { echo "gate wrong in the code merge"; return 1; }
-  printf 'one\ntwo\n' > "$d/src/a.txt" && git -C "$d" add src/a.txt docs/plan/APPROVED docs/plan/items/F2/APPROVED && git -C "$d" commit -q --no-edit || return 1
-  cl_fix_row "$d" F2 S1 "$(git -C "$d" rev-parse origin/main)" && cl_finish "$d" F2 && cl_check "$d" F1 && cl_check "$d" F2
+cl_take_main() {
+  local d=$1 c f list; c=$(doc_cmd "$CL" '--diff-filter=U'); list=$(cd "$d" && bash -c "$c") && [ "$list" = $'src/a.txt\nsrc/gone.txt\nsrc/mine.txt' ] || { echo "code conflicts listed: $list"; return 1; }
+  for f in $list; do
+    c=$(doc_cmd "$CL" 'git checkout --theirs'); (cd "$d" && bash -c "${c//<file>/$f}") 2>/dev/null && continue
+    c=$(doc_cmd "$CL" 'git rm -f -- <file>'); [ -n "$c" ] && (cd "$d" && bash -c "${c//<file>/$f}") >/dev/null || { echo "could not take main's $f"; return 1; }
+  done
 }
-check "two features with a code conflict: moved back, merged with the gate open only after both approvals, fix row, closed" close_two_code
+close_two_code() {
+  local d base diff DOC_ID=F2; d=$(nf_dir) && cl_two "$d" code && cl_merge "$d" && cl_take_main "$d" && cl_resolve "$d" && git -C "$d" commit -q --no-edit || return 1
+  git -C "$d" diff --quiet origin/main HEAD -- src && gate_denies "$d" "$d/src/a.txt" || { echo "merge did not keep main's code, gate shut"; return 1; }
+  doc_run "$d" "$PAS" "$ROOT_AT" && gate_denies "$d" "$d/src/a.txt" && cl_back "$d" F2 && gate_denies "$d" "$d/src/a.txt" && doc_run "$d" "$PAS" "$ITEM_AT" && gate_allows "$d" "$d/src/a.txt" || { echo "gate wrong on the way back"; return 1; }
+  base=$(git -C "$d" rev-parse HEAD) && printf 'two\n1\n2\n3\n4\n5\nzed\n' > "$d/src/a.txt" && echo g2 > "$d/src/gone.txt" && git -C "$d" rm -q src/mine.txt && git -C "$d" add src/a.txt src/gone.txt && git -C "$d" commit -qm restore || return 1
+  diff=$(git -C "$d" diff --name-only "$base...HEAD"); [ "$diff" = $'src/a.txt\nsrc/gone.txt\nsrc/mine.txt' ] || { echo "the fix diff holds: $diff"; return 1; }
+  cl_fix_row "$d" F2 S1 "$base" && cl_finish "$d" F2 && cl_check "$d" F1 && cl_check "$d" F2
+}
+check "two features with a code conflict: main's code is merged, the item moved back, the lines restored by a fix row whose diff holds only code" close_two_code
 reopen() {
   local d c DOC_ID=$1 id=$1; d=$(nf_dir) && cl_base "$d" && cl_close "$d" "$id" || return 1
   c=$(doc_cmd "$CL" 'git mv docs/plan/archive/<id>'); [ -n "$c" ] || { echo "no documented move back"; return 1; }
