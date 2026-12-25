@@ -182,4 +182,4 @@
 | S50-T2 | done | 3 | base: 60a2625117beb11f34ef5aaca785638b6979b7fe, head: b3cc6b200eb6eba627fa77d3593f6fd4d5539877, code: PASS, sec: PASS, deferred: 4, closed: code-1@2f, code-3@3f, code-4@3d, sec-1@2f, sec-2@2f, sec-3@3f, sec-4@3d, sec-5@3d, sec-6@3d, msg: "Approved" |
 | S50-T3 | done | 1 | base: 8d6ff21b961781cdc3f749e3609630c82d6d0560, head: a43f9e02225ebbe914b674dd616e739dc3597613, code: PASS, sec: PASS, deferred: 5, closed: code-1@1d, sec-1@1d, sec-2@1d, sec-3@1d, sec-4@1d |
 | S50-T4 | done | 2 | base: 97c198eb7011dd8157eca627b29ae2d13718d44c, head: a1259ca51c67be102b6f4275eb482e007cf79097, code: PASS, sec: PASS, deferred: 6, closed: code-1@2f, code-2@2f, code-3@1d, code-4@2f, code-5@2d, sec-1@2f, sec-2@1d, sec-3@1d, sec-4@1d, sec-5@1d |
-| S50-T5 | building | 1 | base: 8238cf338cd20cb60b72ed65daa05e17b20cafc3 |
+| S50-T5 | reviewing | 2 | base: 8238cf338cd20cb60b72ed65daa05e17b20cafc3 |
