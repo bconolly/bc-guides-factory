@@ -25,6 +25,10 @@ done
 skill() { local cmd=${1//<id>/${2:-}}; (cd "$P" && eval "${cmd//<yyyymmdd>/20261225}"); }
 g() { git -C "$P" "$@" >/dev/null 2>&1; }
 commit() { g add -A; g commit -qm "$1"; }
+close_commit() {
+  g add -A -- docs/plan && g commit -qm "docs: close $1" -- docs/plan &&
+    [ -z "$(git -C "$P" ls-files -- "docs/plan/items/$1")" ] && [ -z "$(git -C "$P" status --porcelain)" ]
+}
 
 code_open() { allowed "$P" "$P/src/app.rs"; }
 code_shut() { denied "$P" "$P/src/app.rs"; }
@@ -91,7 +95,7 @@ approve_and_build() {
   check "$id: a reviewed task lets Claude stop" stops_quiet
   record "$id" done
   check "$id: a done task lets Claude stop" stops_quiet
-  echo "// $id" >> "$P/src/app.rs"
+  echo "// $id" > "$P/src/$id.rs"
   commit "$id built"
   check "$id: the close check refuses a live item" close_refuses_live "$id"
 }
@@ -116,7 +120,7 @@ close_feature() {
   check "$id: code stays refused on the closed branch" code_shut
   check "$id: the closed branch can still edit docs/plan" allowed "$P" "$P/docs/plan/intent.md"
   check "$id: the stop hooks are quiet after close" stops_quiet
-  commit "$id closed"
+  check "$id: the close commit takes the live folder out of git" close_commit "$id"
 }
 
 merge_to_main() { g switch main && g merge --no-ff -m "merge $1" "$1" && g branch -d "$1"; }
@@ -172,25 +176,39 @@ open_feature item/FEAT-c FEAT-c
 open_feature claude/d FEAT-d
 check "the first of two open features merges" merge_to_main item/FEAT-c
 g switch claude/d
+SHARED=(docs/plan/{intent,architecture,ux,security}.md)
+NO_MARKER='CLOSE: docs/plan/APPROVED is missing, a link, not a regular file or unreadable'
+check "FEAT-d: the tree is clean before it merges main" test -z "$(git -C "$P" status --porcelain)"
 check "the second one's merge of main conflicts" eval '! g merge main'
-for side in ours theirs; do
-  g checkout "--$side" -- docs/plan/APPROVED
-  check "FEAT-d: the close check is stale with $side root marker" eval '! close_says FEAT-d "CLOSE CHECK: ok" >/dev/null'
-done
-g checkout --theirs -- docs/plan/intent.md docs/plan/architecture.md docs/plan/ux.md docs/plan/security.md
-fold FEAT-d
-for side in ours theirs; do
-  g checkout "--$side" -- docs/plan/APPROVED
-  check "FEAT-d: after folding again $side root marker is still stale" close_says FEAT-d "$STALE"
-done
+(cd "$P" && sed -i '/^<<<<<<< /d; /^=======$/d; /^>>>>>>> /d' "${SHARED[@]}")
+g rm -f docs/plan/APPROVED
+g add -- "${SHARED[@]}"
+check "FEAT-d: the merge is committed without a path or a root marker" g commit -qm 'merge main'
+check "after the merge commit code is refused" code_shut
+check "FEAT-d: the close check names the missing marker" close_says FEAT-d "$NO_MARKER"
+
+g switch -c item/probe
+new_item probe
+skill "$ITEM_APPROVE" probe
+check "with no root marker an approved item opens no code" code_shut
 skill "$SHARED_APPROVE"
-g add -A
-check "FEAT-d: the close check is ok after folding again and approving again" close_says FEAT-d 'CLOSE CHECK: ok'
-check "FEAT-d: the open merge is committed without a path" g commit -qm 'merge main, fold again'
-check "the merge keeps main's feature in the archive" archive_whole FEAT-c
-check "the merge keeps main's feature in the shared files" grep -qx 'FEAT-c: folded into intent' "$P/docs/plan/intent.md"
+check "and the root marker is all it was missing" code_open
+rm -rf "$P/docs/plan/items/probe" "$P/docs/plan/APPROVED"
+g switch claude/d
+
+(cd "$P" && sed -i '/^FEAT-d:/d' "${SHARED[@]}")
+fold FEAT-d
+check "FEAT-d: folding again still needs a new root marker" close_says FEAT-d "$NO_MARKER"
+skill "$SHARED_APPROVE"
+check "FEAT-d: the close check is ok after the new approval" close_says FEAT-d 'CLOSE CHECK: ok'
+check "FEAT-d: the second close commit leaves no live folder in git" close_commit FEAT-d
+for id in FEAT-c FEAT-d; do
+  check "$id's archive is there after the second close" archive_whole "$id"
+  for f in "${SHARED[@]}"; do
+    check "$id's text is in ${f##*/} after the second close" grep -qx "$id: folded into $(basename "$f" .md)" "$P/$f"
+  done
+done
 check "the second one merges" merge_to_main claude/d
-check "main holds both folds" eval 'grep -q "^FEAT-c:" "$P/docs/plan/security.md" && grep -q "^FEAT-d:" "$P/docs/plan/security.md"'
 for id in FEAT-a FEAT-b FEAT-c FEAT-d; do
   check "$id passes the close check on the final main" close_says "$id" 'CLOSE CHECK: ok'
   check "$id's archive is whole on the final main" archive_whole "$id"
