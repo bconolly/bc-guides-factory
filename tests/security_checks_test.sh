@@ -45,8 +45,9 @@ newrepo hb
 mkdir -p .github/workflows .github/scripts .claude/hooks sub/.github .cursor .GitHub x.github docs/plan src
 breaks=($'\r' $'\xc2\x85' $'\xe2\x80\xa8' $'\xe2\x80\xa9')
 break_names=('U+000D LONE CARRIAGE RETURN' 'U+0085 NEXT LINE' 'U+2028 LINE SEPARATOR' 'U+2029 PARAGRAPH SEPARATOR')
-reports() { local out code; out=$(bash "$HU" "${@:3}" 2>/dev/null); code=$?; [ "$code" = "$1" ] && [ "$out" = "$2" ]; }
+reports() { local out code; out=$(bash "$HU" "${@:3}" 2>"${ERR:-/dev/null}"); code=$?; [ "$code" = "$1" ] && [ "$out" = "$2" ]; }
 passes() { reports 0 '' "$@"; }
+sorted_reports() { [ "$(bash "$HU" "${@:2}" 2>/dev/null | LC_ALL=C sort)" = "$(LC_ALL=C sort <<<"$1")" ]; }
 for i in 0 1 2 3; do
   for f in .github/workflows/a.yml .claude/hooks/a.sh; do
     printf 'ok\nab %scd\n' "${breaks[i]}" > "$f"
@@ -88,7 +89,11 @@ for f in .claude/no-header.pdf .claude/header-only.sh .claude/late.pdf .claude/x
   check "hidden breaks: ${f##*/} is not a PDF by both name and header, so its CR is reported" bash -c 'bash "$1" "$2" 2>/dev/null | grep -q "U+000D LONE CARRIAGE RETURN"' _ "$HU" "$f"
 done
 f=.claude/old.pdf; pdf "$f" $'%PDF-1.4\n\xe2\x80\x8b\n'
-check "hidden breaks: a PDF is still scanned for the other characters" reports 1 "$f:2:1: U+200B ZERO WIDTH SPACE" "$f"
+check "hidden breaks: a real PDF is not scanned for the other characters" passes "$f"
+f=.github/scripts/accents.sh
+{ printf '# \xff'; printf '\xc3\xa9%.0s' {1..300}; printf '\necho ok\rrun\n'; } > "$f"
+check "hidden breaks: the sample script counts as binary to -B and holds no NUL" bash -c 'perl -e '"'"'exit(-B $ARGV[0] ? 0 : 1)'"'"' "$1" && [ "$(tr -dc "\000" < "$1" | wc -c)" = 0 ]' _ "$f"
+check "hidden breaks: many accented letters and a stray byte do not hide a lone CR in a script" reports 1 "$f:2:8: ${break_names[0]}" "$f"
 f=.cursor/x.json; printf '{"a":"\xe2\x80\x8b"}\n' > "$f"
 check "hidden unicode: a zero-width space in a .cursor file fails" reports 1 "$f:1:7: U+200B ZERO WIDTH SPACE" "$f"
 
@@ -106,7 +111,7 @@ f=sub/.github/w.txt; printf 'a\r' > "$f"
 check "hidden breaks: a .github folder at any depth is covered" reports 1 "$f:1:2: ${break_names[0]}" "$f"
 rm -rf ./* .[!g]* .github sub
 mkdir -p .github && printf 'a\r' > '.github/a b.sh' && printf 'a\r' > $'.github/c\nd.sh' && git add -A
-check "hidden breaks: tracked names with spaces and newlines are scanned" reports 1 ".github/a b.sh:1:2: ${break_names[0]}"$'\n'".github/c"$'\n'"d.sh:1:2: ${break_names[0]}"
+check "hidden breaks: tracked names with spaces and newlines are scanned" reports 1 ".github/a b.sh:1:2: ${break_names[0]}"$'\n'".github/c\\x0Ad.sh:1:2: ${break_names[0]}"
 
 seed_rng $((RANDOM + 1))
 mkdir -p .github/p .claude/p
@@ -129,7 +134,294 @@ for c in {1..200}; do
 done
 check "hidden breaks property: the generator made both reported and CRLF-forming cases" test "${#want[@]}" -gt 150
 check "hidden breaks property: the same text with only LF or CRLF passes" passes "${clean[@]}"
-check "hidden breaks property: one inserted break is reported at its line and column" bash -c '[ "$(bash "$1" "${@:3}" 2>/dev/null | LC_ALL=C sort)" = "$(LC_ALL=C sort <<<"$2")" ]' _ "$HU" "$(printf '%s\n' "${want[@]}")" "${dirty[@]}"
+check "hidden breaks property: one inserted break is reported at its line and column" sorted_reports "$(printf '%s\n' "${want[@]}")" "${dirty[@]}"
+
+newrepo media
+mkdir -p .github docs/plan/mockups src
+sig_png=$'\x89PNG\r\n\x1a\n'; sig_jpg=$'\xff\xd8\xff'; sig_webp=$'RIFF\x24\x01\n\x03WEBP'; sig_pdf='%PDF-'
+payload=$'ab \xe2\x80\xae \xc2\xad\rcd\n'
+real=(); fake=()
+for spec in png:png jpg:jpg jpeg:jpg PNG:png Jpg:jpg gif:gif87 gif:gif89 webp:webp WebP:webp pdf:pdf PDF:pdf; do
+  case ${spec#*:} in gif87) head=GIF87a ;; gif89) head=GIF89a ;; *) v=sig_${spec#*:}; head=${!v} ;; esac
+  for d in .github docs/plan/mockups src; do
+    f=$d/${spec#*:}.${spec%:*}; printf '%s' "$head" "$payload" > "$f"; real+=("$f")
+  done
+done
+check "hidden media: a real PNG, JPEG, GIF, WebP or PDF passes in any folder" passes "${real[@]}"
+fake_file() { printf '%s' "$2" "$payload" > ".github/$1"; fake+=(".github/$1"); }
+for e in png jpg jpeg gif webp pdf; do fake_file "name-only.$e" 'plain '; done
+for v in "$sig_png" "$sig_jpg" GIF89a "$sig_webp" "$sig_pdf"; do fake_file "bytes-only-${#fake[@]}.sh" "$v"; fake_file "bytes-only-${#fake[@]}" "$v"; done
+fake_file gif-bytes.png GIF89a
+fake_file png-bytes.jpg "$sig_png"
+fake_file pdf-bytes.webp "$sig_pdf"
+fake_file short.png $'\x89PNG\r\n\x1a '
+fake_file short.jpg $'\xff\xd8 '
+fake_file short.gif 'GIF88a'
+fake_file riff-only.webp 'RIFF1234WAVE'
+fake_file webp-only.webp 'ABCD1234WEBP'
+fake_file short.pdf '%PDF '
+fake_file late.gif ' GIF89a'
+fake_file image.svg '<svg xmlns="http://www.w3.org/2000/svg">'
+fake_file real.png.md "$sig_png"
+flagged() { bash "$HU" "$@" 2>/dev/null | grep 'U+202E RLO' | sed 's/:[0-9]*:[0-9]*: U+.*//' | LC_ALL=C sort -u; }
+all_flagged() { [ "$(flagged "$@")" = "$(printf '%s\n' "$@" | LC_ALL=C sort -u)" ]; }
+check "hidden media: a name alone, bytes alone, a mismatch or an SVG is still checked" all_flagged "${fake[@]}"
+
+seed_rng $((RANDOM + 1))
+rm -rf .github/* docs; mkdir -p .github/p docs/plan/mockups
+exts=(png jpg jpeg gif webp pdf svg sh PNG Gif)
+kinds=(png jpg gif webp pdf none)
+tokens=(a ' ' $'\n' $'\xc3\xa9' $'\xff' $'\x89' PNG GIF89a WEBP %PDF-)
+files=(); want=()
+for c in {1..200}; do
+  pick "${exts[@]}"; e=$PICK; pick "${kinds[@]}"; k=$PICK
+  [ $((c % 2)) = 0 ] || { k=${e,,}; k=${k/jpeg/jpg}; case $k in svg|sh) k=none ;; esac; }
+  case $k in gif) pick GIF87a GIF89a; head=$PICK ;; none) head= ;; *) v=sig_$k; head=${!v} ;; esac
+  cut=0; [ -z "$head" ] || [ $((RANDOM % 4)) != 0 ] || cut=1
+  [ "$cut" = 0 ] || head=${head:0:$((${#head} - 1))}
+  body=(); for ((i = RANDOM % 8; i > 0; i--)); do pick "${tokens[@]}"; body+=("$PICK"); done
+  d=.github/p; [ $((c % 3)) != 0 ] || d=docs/plan/mockups
+  f=$d/$c.$e; printf '%s' "$head" ' ' "${body[@]}" $'\n\xe2\x80\xae\n' > "$f"; files+=("$f")
+  t=${e,,}; [ "${t/jpeg/jpg}" = "$k" ] && [ "$cut" = 0 ] || want+=("$f")
+done
+check "hidden media property: the generator made both skipped and checked cases" test "${#want[@]}" -gt 50 -a "${#want[@]}" -lt 150
+check "hidden media property: a file is skipped only when its name and first bytes say the same type" \
+  test "$(flagged "${files[@]}")" = "$(printf '%s\n' "${want[@]}" | LC_ALL=C sort -u)"
+
+newrepo stray
+rlo=$'\xe2\x80\xae'; zwsp=$'\xe2\x80\x8b'
+long=$(printf '%s' "$pad" "$pad" "$pad" "$pad" "$pad" "$pad" "$pad" "$pad" "$pad" "$pad" "$pad" "$pad" "$pad" "$pad")
+printf '%s\nab \xff%s\n' "$long" "$rlo" > a.rs
+check "hidden stray: a stray byte does not hide a bidi control in code" reports 1 'a.rs:2:5: U+202E RLO' a.rs
+printf '%s\nab \xff%s\n' "$long" "$zwsp" > a.md
+check "hidden stray: nor a zero-width space in an instruction file outside .github and .claude" reports 1 'a.md:2:5: U+200B ZERO WIDTH SPACE' a.md
+printf '%s\ncaf\xe9 na\xefve \xad \x85 \xa8 \x93q\x94 \xa9\r\n' "$long" > latin.md; cp latin.md latin.py
+check "hidden stray: Latin-1 and Windows-1252 text gives no report" passes latin.md latin.py
+printf 'ab \xff%s\n' "$rlo" > short.md
+check "hidden stray: a short instruction file that counts as binary" reports 1 'short.md:1:5: U+202E RLO' short.md
+cp short.md s.rs
+check "hidden stray: a short code file with a stray byte and no NUL is scanned" reports 1 's.rs:1:5: U+202E RLO' s.rs
+printf '\0%s\n' "$rlo" > nul.rs
+check "hidden stray: a NUL byte alone does not make a text file binary" reports 1 'nul.rs:1:2: U+202E RLO' nul.rs
+printf '\0\xff%s\n' "$rlo" > both.rs
+check "hidden stray: a code file that is binary with a NUL byte is skipped" passes both.rs
+printf '%8000s\0\n%s\n' '' "$rlo" > late.rs
+check "hidden stray: a NUL byte after the first 8000 does not make code binary" reports 1 'late.rs:2:1: U+202E RLO' late.rs
+printf '\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82 \xd0\xbc\xd0\xb8\xd1\x80 \xff%s\n' "$rlo" > CLAUDE.md
+check "hidden stray: a one line instruction file in another script" reports 1 'CLAUDE.md:1:13: U+202E RLO' CLAUDE.md
+
+seed_rng $((RANDOM + 1))
+tokens=(a b ' ' : - $'\t' $'\xc3\xa9' $'\xf0\x9f\x98\x80' $'\n' $'\r\n')
+uncombinable=($'\x80' $'\xbf' $'\xc0' $'\xf5' $'\xff' $'\xe9 ' $'\xe2 ')
+bidis=($'\xe2\x80\xaa' $'\xe2\x80\xae' $'\xe2\x81\xa6' $'\xe2\x81\xa9')
+bidi_names=('U+202A LRE' 'U+202E RLO' 'U+2066 LRI' 'U+2069 PDI')
+exts=(rs ts py md json); mkdir p
+clean=(); dirty=(); want=()
+for c in {1..200}; do
+  n=$((RANDOM % 20)); at=$((RANDOM % (n + 1))); b=$((RANDOM % 4)); side=$((RANDOM % 3))
+  text=(); for ((i = 0; i < n; i++)); do pick "${tokens[@]}"; text+=("$PICK"); done
+  head=("${text[@]:0:at}"); tail=("${text[@]:at}")
+  pick "${uncombinable[@]}"; [ "$side" = 1 ] || head+=("$PICK")
+  pick "${uncombinable[@]}"; [ "$side" = 0 ] || tail=("$PICK" "${tail[@]}")
+  short=$((c % 2)); line=$((2 - short)); col=1
+  for t in "${head[@]}"; do case $t in *$'\n') line=$((line + 1)); col=1 ;; ?' ') col=$((col + 2)) ;; *) col=$((col + 1)) ;; esac; done
+  pick "${exts[@]}"; e=$PICK
+  prefix=$long$'\n'; [ "$short" = 0 ] || { prefix=; }
+  printf '%s' "$prefix" "${head[@]}" "${tail[@]}" > "p/$c-ok.$e"; clean+=("p/$c-ok.$e")
+  printf '%s' "$prefix" "${head[@]}" "${bidis[b]}" "${tail[@]}" > "p/$c-bad.$e"; dirty+=("p/$c-bad.$e")
+  want+=("p/$c-bad.$e:$line:$col: ${bidi_names[b]}")
+done
+check "hidden stray property: stray bytes alone are not reported" passes "${clean[@]}"
+check "hidden stray property: a bidi control beside stray bytes is reported at its line and column" sorted_reports "$(printf '%s\n' "${want[@]}")" "${dirty[@]}"
+
+newrepo names
+nl=$'bad\nname.md'; printf 'a %s\n' "$rlo" > "$nl"
+check "hidden names: a newline in a reported name is escaped" reports 1 'bad\x0Aname.md:1:3: U+202E RLO' "$nl"
+u=$'caf\xc3\xa9 \xe2\x80\xa7 \\n.md'; cp "$nl" "$u"
+check "hidden names: a UTF-8 name with a space and a backslash is printed as it is" reports 1 "$u:1:3: U+202E RLO" "$u"
+ln -s nowhere $'li\nnk'
+ERR=/dev/stdout check "hidden names: the symbolic link message is one line" reports 0 'check-hidden-unicode: skipping li\x0Ank (symbolic link)' $'li\nnk'
+ERR=/dev/stdout check "hidden names: the not-a-file message is one line, with no extra warning" reports 2 'check-hidden-unicode: no\x0D\x1B[2Jpe is not a regular file' $'no\r\e[2Jpe'
+printf 'x\n' > $'no\nread'; chmod 000 $'no\nread'
+if [ ! -r $'no\nread' ]; then
+  ERR=/dev/stdout check "hidden names: the cannot-read message is one line" reports 2 'check-hidden-unicode: cannot read no\x0Aread' $'no\nread'
+fi
+rm -f -- *
+
+names=('::error::x.md' $' \xc2\xa0::warning::y.md' $'\xcd\x8f::a.md' $'\xef\xb8\x8f::b.md' 'a##[error]z.md' 'a:::b.md' 'a:b.md' ':')
+shown_names=('\x3A:error\x3A:x.md' $' \xc2\xa0''\x3A:warning\x3A:y.md' '\xCD\x8F\x3A:a.md' '\xEF\xB8\x8F\x3A:b.md' 'a#\x23[error]z.md' 'a\x3A\x3A:b.md' 'a:b.md' '\x3A')
+for n in "${names[@]}"; do printf '%s\n' "$rlo" > "$n"; done
+check "hidden names: no report line holds a workflow command, wherever the name puts it" reports 1 "$(printf '%s:1:1: U+202E RLO\n' "${shown_names[@]}")" "${names[@]}"
+hidden=$'a\xe2\x80\xaeb\xe2\x80\x8bc\xef\xbb\xbfd\xd8\x9ce\xf3\xa0\x81\x81f\x80g\x9fh\xed\xa0\x80.md'
+printf '%s\n' "$rlo" > "$hidden"
+check "hidden names: bidi, zero-width and lone C1 bytes in a name are shown escaped" reports 1 'a\xE2\x80\xAEb\xE2\x80\x8Bc\xEF\xBB\xBFd\xD8\x9Ce\xF3\xA0\x81\x81f\x80g\x9Fh'$'\xed\xa0''\x80.md:1:1: U+202E RLO' "$hidden"
+ignorable=$'a\xcd\x8fb\xef\xb8\x8f.md'; printf '%s\n' "$rlo" > "$ignorable"
+check "hidden names: default-ignorable characters in a name are shown escaped" reports 1 'a\xCD\x8Fb\xEF\xB8\x8F.md:1:1: U+202E RLO' "$ignorable"
+printf 'a\xcd\x8fb\xef\xb8\x8f\xe3\x85\xa4\n' > CLAUDE.md
+check "hidden names: the same characters in file content are not newly reported" passes CLAUDE.md
+rm -f -- *
+
+name_tokens=(a b ' ' . $'\xc3\xa9' $'\xf0\x9f\x98\x80' $'\n' $'\r' $'\t' $'\e' $'\x01' $'\x7f' $'\xc2\x85' $'\xc2\x9b' $'\xe2\x80\xa8' $'\xe2\x80\xa9' $'\xe2\x80\xae' $'\xe2\x80\x8b' $'\x80' $'\x9b' $'\xcd\x8f' $'\xef\xb8\x8f' $'\xe3\x85\xa4')
+shown_tokens=(a b ' ' . $'\xc3\xa9' $'\xf0\x9f\x98\x80' '\x0A' '\x0D' '\x09' '\x1B' '\x01' '\x7F' '\xC2\x85' '\xC2\x9B' '\xE2\x80\xA8' '\xE2\x80\xA9' '\xE2\x80\xAE' '\xE2\x80\x8B' '\x80' '\x9B' '\xCD\x8F' '\xEF\xB8\x8F' '\xE3\x85\xA4')
+files=(); want=()
+for c in {1..100}; do
+  name="$c-"; shown="$c-"
+  for ((i = RANDOM % 8; i >= 0; i--)); do k=$((RANDOM % ${#name_tokens[@]})); name+=${name_tokens[k]}; shown+=${shown_tokens[k]}; done
+  printf '%s\n' "$rlo" > "$name"; files+=("$name"); want+=("$shown:1:1: U+202E RLO")
+done
+check "hidden names property: every report is exactly one line, with the name escaped" sorted_reports "$(printf '%s\n' "${want[@]}")" "${files[@]}"
+
+newrepo enc
+utf16() { iconv -f UTF-8 -t UTF-16LE > "$1"; }
+printf '*.rs text working-tree-encoding=UTF-16LE\n*.yml text working-tree-encoding=UTF-16LE eol=crlf\n' > .gitattributes
+mkdir -p sub .github
+odd=$'sub/a b:\xc3\xa9\n*.rs'
+for f in x.rs "$odd"; do printf 'a %s\n' "$rlo" | utf16 "$f"; done
+printf 'a: 1\r\n' | utf16 .github/ok.yml
+git add -A
+both="$(printf '%s\n' 'sub/a b:'$'\xc3\xa9''\x0A*.rs:1:3: U+202E RLO' 'x.rs:1:3: U+202E RLO')"
+check "hidden encoding: the run with no file list checks the text the commit holds" reports 1 "$both"
+check "hidden encoding: so does a file list, with special characters in a name" reports 1 "$both" "$odd" x.rs
+cd sub
+check "hidden encoding: a file list given from a subfolder" reports 1 '../x.rs:1:3: U+202E RLO' ../x.rs
+cd "$R"
+check "hidden encoding: an absolute path given from outside the repository" reports 1 "$R/enc/x.rs:1:3: U+202E RLO" "$R/enc/x.rs"
+printf 'a %s\n' "$rlo" > "$R/outside.rs"
+check "hidden encoding: a file outside any repository is read as it is" reports 1 "$R/outside.rs:1:3: U+202E RLO" "$R/outside.rs"
+cd "$R/enc"
+check "hidden encoding: CRLF in the checkout of an index text with LF passes" passes .github/ok.yml
+printf 'a %s\n' "$rlo" > new.rs
+check "hidden encoding: an untracked file is read from the checkout" reports 1 'new.rs:1:3: U+202E RLO' new.rs
+printf 'a: 1\xe2\x80\xa8b: 2\r\n' | utf16 .github/bad.yml; git add .github/bad.yml
+check "hidden encoding: line breaks are judged on the text the commit holds" reports 1 ".github/bad.yml:1:5: ${break_names[2]}" .github/bad.yml
+blob=$(git rev-parse :x.rs); rm -f ".git/objects/${blob:0:2}/${blob:2}"
+ERR=/dev/stdout check "hidden encoding: a file that cannot be read from the index is an error" reports 2 'check-hidden-unicode: cannot read x.rs from the git index' x.rs
+printf 'gitdir: /nonexistent\n' > sub/.git; printf 'ok\n' > sub/ok.txt
+ERR=/dev/stdout check "hidden encoding: a repository that git cannot read is an error" reports 2 "check-hidden-unicode: cannot read the git index in $R/enc/sub" sub/ok.txt
+
+raw() { git update-index --add --cacheinfo "100644,$(printf "$2" | git hash-object -w --no-filters --stdin),$1"; }
+cloned() { git commit -qm raw && git clone -q . "$R/$1" && cd "$R/$1"; }
+newrepo cp-src
+raw .gitattributes '*.rs text working-tree-encoding=WINDOWS-1252\n*.yml text working-tree-encoding=WINDOWS-1252\n'
+raw a.rs 'x \xc3\xa2\xe2\x82\xac\xc2\xae\n'
+raw .github/w.yml 'a: \xc3\xa2\xe2\x82\xac\xc2\xa8b\n'
+cloned cp
+check "hidden encoding: a bidi control only the checkout holds is reported" reports 1 'a.rs:1:3: U+202E RLO' a.rs
+check "hidden encoding: so is a line break only the checkout holds" reports 1 ".github/w.yml:1:4: ${break_names[2]}" .github/w.yml
+
+newrepo same-src
+raw .gitattributes '*.rs working-tree-encoding=UTF-8\n'
+raw a.rs 'a \xe2\x80\xae\n'
+cloned same
+check "hidden encoding: one character in both texts is reported once" reports 1 'a.rs:1:3: U+202E RLO'
+
+wide='working-tree-encoding=UTF-16LE'
+for layout in root sub macro; do
+  newrepo "$layout-src"; f=a.rs
+  case $layout in
+    root) raw .gitattributes "* $wide\n" ;;
+    sub) f=sub/a.rs; raw sub/.gitattributes "* $wide\n" ;;
+    macro) raw .gitattributes "[attr]enc $wide\n*.rs enc\n.gitattributes enc\n" ;;
+  esac
+  raw "$f" 'a \xe2\x80\xae\n'
+  cloned "$layout"
+  check "hidden encoding: attributes that are encoded on disk are read from the index ($layout)" reports 1 "$f:1:3: U+202E RLO"
+done
+
+spelled() { printf "$1" | iconv -f UTF-16LE -t UTF-8; }
+newrepo spell-src
+raw .gitattributes '*.sh working-tree-encoding=UTF-16LE\n*.yml working-tree-encoding=UTF-16LE\n'
+cr=$(spelled '#_harmless_note_1\recho_evil_run\n#_file_end_xx\n')
+ls_=$(spelled '#_note\xe2\x80\xa8echo_evil\n#_end_xx\n')
+nul=$(spelled '#\0_harmless_note_1\recho_evil_run_\n')
+for e in sh yml; do raw ".github/cr.$e" "$cr"; raw ".github/ls.$e" "$ls_"; raw ".github/nul.$e" "$nul"; done
+cloned spell
+for e in sh yml; do
+  check "hidden encoding: a lone CR spelled by committed text is reported (.$e)" reports 1 ".github/cr.$e:1:18: ${break_names[0]}" ".github/cr.$e"
+  check "hidden encoding: so is U+2028 (.$e)" reports 1 ".github/ls.$e:1:7: ${break_names[2]}" ".github/ls.$e"
+  check "hidden encoding: a NUL byte beside it does not hide it (.$e)" reports 1 ".github/nul.$e:1:18: ${break_names[0]}" ".github/nul.$e"
+done
+
+newrepo twice-src
+raw .gitattributes '*.yml working-tree-encoding=UTF-16 eol=crlf\n*.sh working-tree-encoding=UTF-32LE\n'
+raw .github/a.yml 'a\rb\n'
+raw .github/a.sh 'a\rb\n'
+cloned twice
+for e in sh yml; do
+  check "hidden encoding: a lone CR in the text of a wide file is reported once (.$e)" reports 1 ".github/a.$e:1:2: ${break_names[0]}" ".github/a.$e"
+done
+
+newrepo removed-src
+raw .gitattributes '*.sh working-tree-encoding=UTF-16LE\n'
+head=$(spelled '#_\xc3\xa9'); mid=$(spelled '_note_1\recho_evil_run\n'); tail=$(spelled "$(printf '\\x80\\x81%.0s' {1..400})")
+raw .github/push.sh "$head$(printf '\\0%.0s' {1..300})$mid$tail"
+cloned removed
+check "hidden encoding: the sample holds 600 NULs on disk" [ "$(tr -dc '\000' < .github/push.sh | wc -c)" = 600 ]
+check "hidden encoding: removing NULs does not turn a script into a skipped binary" reports 1 ".github/push.sh:1:11: ${break_names[0]}" .github/push.sh
+
+newrepo pdfenc-src
+raw .gitattributes '*.pdf working-tree-encoding=GB18030\n'
+raw a.pdf '%%PDF-1.4\n\xe2\x80\xae\n'
+cloned pdfenc
+check "hidden encoding: the sample checkout starts as a PDF and does not hold the bidi control as UTF-8" bash -c '[ "$(head -c 5 a.pdf)" = %PDF- ] && ! grep -q $'"'"'\xe2\x80\xae'"'"' a.pdf'
+check "hidden encoding: the text the commit holds is checked even when the checkout looks like a PDF" reports 1 'a.pdf:2:1: U+202E RLO' a.pdf
+
+newrepo late
+printf '*.rs %s\n' "$wide" > .gitattributes
+printf 'a %s\n' "$rlo" | utf16 a.rs; git add a.rs
+check "hidden encoding: attributes that are not yet added still count" reports 1 'a.rs:1:3: U+202E RLO' a.rs
+
+newrepo mods
+printf 'ok\n' > ok.txt; git add ok.txt; git commit -qm base
+link() { mkdir -p "$1"; git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),$1"; }
+for m in .claude/skills/ext deep/.github/act vendor/lib x.claude/y $'.github/m\nn'; do link "$m"; done
+note='check-hidden-unicode: not checked, submodule'
+want="$(printf '%s\n' "$note .claude/skills/ext" "$note .github/m\x0An" "$note deep/.github/act")"
+ERR=/dev/stdout check "hidden submodules: each one under .github or .claude is named, and the run passes" reports 0 "$want"
+ERR=/dev/stdout check "hidden submodules: a run with a file list names none" reports 0 '' ok.txt
+printf '%s\n' "$rlo" > bad.txt; git add bad.txt
+check "hidden submodules: they do not change the exit code of a failing run" [ "$(rc bash "$HU")" = 1 ]
+newrepo modroot
+git commit -qm base --allow-empty
+git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),.claude"; mkdir .claude
+ERR=/dev/stdout check "hidden submodules: a .claude folder that is itself a submodule is named" reports 0 "$note .claude"
+
+DOC="$ROOT/template/docs/security-checks.md"
+newrepo leave
+mkdir -p .github/scripts; cp "$HU" .github/scripts/
+guide=$(grep -F 'git ls-files -z' "$DOC" | sed 's/^ *//')
+check "hidden leave out: the guide holds the command once" [ "$(grep -c . <<<"$guide")" = 1 ]
+placeholder=$(grep -o "':([a-z,]*)path/to/file'" <<<"$guide")
+leave() { local spec="" p; for p; do spec+=" ${placeholder/path\/to\/file/$p}"; done; rc bash -c "${guide/"$placeholder"/"$spec"}"; }
+printf 'a %s\n' "$rlo" > 'b a.md'; printf 'ok\n' > ./-first.md; printf 'ok\n' > ./--from
+git add -A; git commit -qm base
+git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),vendor/lib"; mkdir -p vendor/lib
+check "hidden leave out: the command leaves out a file and a submodule, with names that start with a dash" [ "$(leave 'b a.md' vendor/lib)" = 0 ]
+check "hidden leave out: a file that is not left out still fails it" [ "$(leave vendor/lib)" != 0 ]
+check "hidden leave out: a submodule that is not left out still fails it" [ "$(leave 'b a.md')" != 0 ]
+check "hidden leave out: with no file left, nothing is checked and it passes" [ "$(leave .)" = 0 ]
+mkdir -p 'app/[id]' app/i; for f in 'app/[id]/page.tsx' app/i/page.tsx; do printf 'a %s\n' "$rlo" > "$f"; done; git add app
+check "hidden leave out: a path with brackets does not leave out a neighbour that matches it as a pattern" [ "$(leave 'b a.md' vendor/lib 'app/[id]/page.tsx')" != 0 ]
+check "hidden leave out: and leaves out the file it names" [ "$(leave 'b a.md' vendor/lib 'app/[id]/page.tsx' app/i/page.tsx)" = 0 ]
+git rm -rq --cached .; rm -rf -- ./* ./-first.md ./--from; git add .github
+long_name=$(printf 'n%.0s' {1..200}); mkdir -p many
+for i in {1000..1799}; do : > "many/$i-$long_name"; done
+printf '%s\n' "$rlo" > many/0000.md; git add many
+check "hidden leave out: the sample needs more than one xargs call" [ "$(git ls-files -z | xargs -0 sh -c 'echo call' x | wc -l)" -gt 1 ]
+check "hidden leave out: a finding in the first of several calls fails the command" [ "$(leave vendor/lib)" != 0 ]
+check "hidden leave out: and passes once that file is left out" [ "$(leave many/0000.md)" = 0 ]
+mkdir -p "$R/norepo/.github/scripts"; cp "$HU" "$R/norepo/.github/scripts/"; cd "$R/norepo"
+check "hidden leave out: outside a repository the command fails" [ "$(leave x)" != 0 ]
+
+newrepo tmp
+mkdir tmp "$R/tmpdir"; printf 'ok\n' > a.md; git add a.md
+left() { TMPDIR="$R/tmpdir" bash "$HU" >/dev/null 2>&1; [ $? = "$1" ] && [ -z "$(ls -A "$R/tmpdir")" ]; }
+check "hidden temp: a passing run leaves no file list behind" left 0
+printf '%s\n' "$rlo" > a.md
+check "hidden temp: nor does a failing run" left 1
+printf '#!/bin/sh\nprintf "%%s\\n" "$2" >> "%s"\nexec %s "$@"\n' "$R/mktemp.log" "$(command -v mktemp)" > tmp/mktemp; chmod +x tmp/mktemp
+PATH="$PWD/tmp:$PATH" TMPDIR="$R/tmpdir" bash "$HU" >/dev/null 2>&1
+check "hidden temp: the list name comes from mktemp" [ -s "$R/mktemp.log" ]
 
 newrepo nd
 printf '[package]\nname = "x"\nversion = "0.1.0"\n[dependencies]\nserde = "1"\n' > Cargo.toml
@@ -172,4 +464,5 @@ check "ci.yml Semgrep is pinned, report only, with metrics off" bash -c "grep -B
 check "template ships deny.toml denying unknown registries and git sources" bash -c "grep -qx 'unknown-registry = \"deny\"' '$ROOT/template/deny.toml' && grep -qx 'unknown-git = \"deny\"' '$ROOT/template/deny.toml'"
 check "template ships an empty new-dependency allowlist" bash -c "! grep -vE '^(#|$)' '$ROOT/template/.github/new-dependency-allowlist.txt'"
 
+check "guide: a file with an encoding attribute is not skipped as an image or PDF" grep -qF '`working-tree-encoding` is not skipped as an image or PDF.' "$ROOT/template/docs/security-checks.md"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

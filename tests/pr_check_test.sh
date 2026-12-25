@@ -73,7 +73,7 @@ check "the unattended checker refuses with exit 2 when the shared check.sh is mi
 
 mk 20
 WORDS=(alpha beta gamma delta)
-PROT=(CLAUDE.md .claude/x .github/workflows/ci.yml .github/CODEOWNERS REVIEW.md docs/plan/plan.md docs/plan/APPROVED .mcp.json .gitattributes a/b/REVIEW.md rust-toolchain.toml)
+PROT=(CLAUDE.md .claude/x .github/workflows/ci.yml .github/CODEOWNERS REVIEW.md docs/plan/plan.md docs/plan/APPROVED docs/plan/items/FEAT-a/plan.md docs/plan/items/BUG-1/APPROVED .mcp.json .gitattributes a/b/REVIEW.md rust-toolchain.toml)
 prop_args() {
   local i n j args rcv
   for ((i=0; i<CASES; i++)); do
@@ -118,12 +118,14 @@ mk 30 "$SUB"; echo 'third line' >> "$P/tests/a_test.rs"; commit grow; run
 check "subfolder: a test that only grew passes" bash -c "[ $(rc) = 0 ]"
 mk 31 "$SUB"; echo 'it works' > "$P/tests/a_test.rs"; commit short; run
 check "subfolder: a shortened test fails tests-unchanged" failed tests-unchanged
-n=32
-for f in docs/plan/plan.md docs/plan/APPROVED; do
-  mk "$n" "$SUB"; mkdir -p "$P/docs/plan"; echo x > "$P/$f"; commit plan; run
+n=60
+for f in docs/plan/plan.md docs/plan/APPROVED docs/plan/items/FEAT-a/plan.md docs/plan/items/FEAT-a/APPROVED; do
+  mk "$n" "$SUB"; mkdir -p "$P/$(dirname "$f")"; echo x > "$P/$f"; commit plan; run
   check "subfolder: a change to the project's $f fails protected-untouched" failed protected-untouched
   n=$((n+1))
 done
+mk 70; mkdir -p "$P/docs/plan/items/FEAT-a"; for f in progress.md deferred.md architecture.md; do echo x > "$P/docs/plan/items/FEAT-a/$f"; done; commit record; run
+check "a change to an item's other files passes protected-untouched" grep -q '^PASS protected-untouched' "$W/out"
 mk 34 "$SUB"; echo x > "$R/CLAUDE.md"; commit outside; run
 check "subfolder: a protected change elsewhere in the repo still fails" failed protected-untouched
 

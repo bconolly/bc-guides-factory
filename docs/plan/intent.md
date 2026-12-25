@@ -121,6 +121,10 @@ Added 22/12/2026 at the owner's request: CI takes too long, so speed it up witho
 
 Added 23/12/2026. The owner chose to plan the 29 open review notes about guard and CI checks that can pass when they should fail (card "Plan group 1 (Recommended)"). Six open S21 notes on the same test files are added. Success: AC-87 to AC-95. Out of scope: groups 2 to 6 of the old notes, which get their own slices, and a required merge check, which the owner chose to leave (card "Leave merges unblocked").
 
+## Hidden character check and workflow pins (S23)
+
+Added 23/12/2026. The owner chose a small slice for the 13 open notes that no other plan covers (card "Draft a small S23 here (Recommended)"): five about the hidden character check installed in other projects, two about workflow files, and six from S22-fix1. A false alarm found while planning is added (card "Skip real images and PDFs (Recommended)"). Success: AC-131 to AC-137. Out of scope: every other old note. Pull request #191 plans the group 4 notes in S31 and S35.
+
 # Second feature, added 22/12/2026
 
 Approved for planning by the owner on 22/12/2026 (msg: "Approved"). It is kept beside the intents above.
@@ -203,10 +207,24 @@ Seventh intent: clear the deferred list. The owner chose on 23/12/2026 to plan a
 - Affected: anyone using the capabilities or the shipped checks, and maintainers of this repo.
 - Out of scope: the rows the owner left open.
 
-## Easy install (S47 to S49)
+# SRE capability, added 24/12/2026
 
-Eighth intent: let someone who is not very technical add Armature to a project, through a setup plugin in Claude Code or one verified download command, with every safety feature still in place (S47 to S49). The owner chose on 24/12/2026: both routes, free on a public marketplace, a free-to-use licence with no resale, and upgrades allowed inside Claude Code behind its approval prompt. Details: `docs/plan/easy-install-proposal.md`.
+Full intent, confirmed by the owner on 13/12/2026 with additions on 14/12 and 17/12/2026: `docs/plan/intent-sre.md`. It is no longer parked. On 24/12/2026 the owner chose to plan the first slice only, S40: an on-demand report from the harness records, with no credentials. Success for S40: AC-150 to AC-155. S41 to S46 stay in the design and need their own approval.
 
-- Affected: anyone who installs or upgrades Armature.
-- Out of scope: the optional capabilities, and any marketplace run by someone else.
-- Owner only: the licence wording, publishing a release, and turning on immutable releases in GitHub settings.
+## Faster CI again (S51)
+
+Added 24/12/2026. The slowest CI job is over the 8-minute target of S21 and S22 again: 567 s and 636 s on the last two runs of pull request #198. The owner chose to plan this straight after #198 (card "Draft it after #198 (Recommended)"). Success: AC-190 to AC-193. Out of scope: the `active_security` suite, whose two long properties take most of its time, and the older open notes.
+
+# One plan per feature in this repo (S50), added 24/12/2026
+
+Eighth intent: let several sessions plan and build at once in this repo without conflicting on the plan. The owner chose on 24/12/2026 to switch this repo to the per-feature folders built in P1 (S50), as a one-off, before P2. Details: `docs/plan/multi-feature-switch-proposal.md`.
+
+- Affected: the owner, and every session that plans or builds in this repo. AC-175 and AC-181 also reach installed projects that use item folders.
+- Success: AC-175 to AC-181.
+- Out of scope: closing a feature (P2), unattended runs on item plans, and splitting an unfinished plan in other projects.
+
+## SRE capability: S41, added 24/12/2026
+
+The owner chose by card, "Rag use only (Recommended)": the next slice shows how the `rag` capability is really used. Helped or hurt verdicts on harness changes are dropped. Reason, measured on this repo on 24/12/2026: with 150 finished tasks, none of the 11 merged changes to `.claude/` that this shallow clone shows could get a real verdict.
+
+On 25/12/2026 the owner chose to move the first report from real `rag` use to later, so the code can merge without it. It is task RAG-2. RAG-1 closes the four small notes from the S41 reviews first, because two of them protect the log.

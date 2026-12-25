@@ -5,7 +5,7 @@ source "$HERE/../_lib/git-safe.sh"
 
 usage() {
   echo "usage: mine-tasks.sh [--repo DIR] [--max N] [REV ...]" >&2
-  echo "  Lists commits that could become developer eval tasks: one line per commit," >&2
+  echo "  Lists commits that could become techmarine eval tasks: one line per commit," >&2
   echo "  base<TAB>head<TAB>changed test paths (comma-joined), sorted by head sha." >&2
   echo "  REV is any revision or range; default HEAD. At most N commits are examined (default 200)." >&2
   echo "  Merge commits and the root commit are skipped; commits on merged branches are judged on their own." >&2

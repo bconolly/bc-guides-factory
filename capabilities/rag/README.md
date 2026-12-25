@@ -58,7 +58,7 @@ The same through the shared command, which also records it in the project's `.ar
 | Script | Does |
 |---|---|
 | `scripts/setup.sh [--eval]` | Starts Postgres. Uses Ollama if it already runs natively, otherwise starts the Ollama container. Pulls the model if it is missing, then runs `uv sync`. |
-| `scripts/verify.sh [rust\|react]` | Runs lint/type checks then every entry's tests, and stamps (only if the lint/type check passes) `library/verified.json`. Rust needs the database. |
+| `scripts/verify.sh [rust\|react]` | Runs lint/type checks then every entry's tests, and stamps `library/verified.json` (only if the lint/type check passes; React only if every test file passes and runs a test). Rust needs the database. |
 | `scripts/stale-check.sh` | Flags entries whose `source_quote` has left its `source` file. Read only, offline, flag only. `verify.sh` runs it at the end. |
 | `scripts/ingest.sh [--prune\|--force]` | Loads `library/` into Postgres. Skips unchanged entries; a date-only change updates `verified_at` without re-embedding. |
 | `scripts/search.sh "<query>" [--lang rust\|ts] [--mode text]` | Search from the command line. |
@@ -104,10 +104,12 @@ All optional, in `.env` (git-ignored; template in `.env.example`):
 | `RAG_MCP_DEFAULT_K`, `RAG_MCP_MAX_K` | `2`, `3` | Results per MCP call |
 | `RAG_RESULT_TOKEN_BUDGET` | `3000` | Token cap per `search_snippets` call |
 | `RAG_MAX_CHUNK_TOKENS` | `1200` | Larger entries are split |
-| `RAG_MCP_LOG` | none | JSONL log of tool calls (used by the experiment) |
+| `RAG_MCP_LOG` | none | JSONL log of tool calls (used by the experiment and the `sre` report). It holds query text and UTC times |
 | `RAG_EMBEDDER` | `ollama` | `hash` is an offline smoke-test embedder; its results are not semantic |
 
 The server reads `.env` each time it starts, so set `RAG_MCP_LOG` there and restart Claude Code.
+
+The log stays on your computer. It holds your query text and the time of each call, so it shows when you worked. It is one file for this `rag` install, so it covers every project that uses the install. For counts from it, see [the `sre` report](../sre/README.md#rag-use).
 
 ## Library
 
@@ -125,7 +127,7 @@ Each entry is one file in `library/rust` or `library/react`. It starts with a he
 - **Stale is a flag only.** Nothing is edited, deleted or de-ranked, and `verify.sh` still passes. You decide whether to refresh the entry. `auto-update.sh` drafts record both fields from the commit they came from, and rejects a draft whose quote it cannot find.
 - Ingest stores them in the `source_ref` and `source_quote` columns (`sql/003_source_ref.sql`, applied automatically to an existing database).
 
-To add an entry: copy an existing one, add tests, run `scripts/verify.sh`, then `scripts/ingest.sh`. An entry counts as verified only if it is in `verified.json`, which only `verify/` writes, and only after the language's lint/type check (`cargo clippy -D warnings`, `tsc --noEmit`) and the entry's own tests pass. The lint check covers the whole harness, so one failing entry blocks stamping for that language until it is fixed.
+To add an entry: copy an existing one, add tests, run `scripts/verify.sh`, then `scripts/ingest.sh`. An entry counts as verified only if it is in `verified.json`, which only `verify/` writes, and only after the language's lint/type check (`cargo clippy -D warnings`, `tsc --noEmit`) and the entry's own tests pass. A React draft also needs a test file of its own. A rejected draft leaves no stamp. This does not cover a draft test written to attack the check, because draft tests run without a sandbox. A failing React entry, or a lint failure in either language, blocks stamping for that whole language until it is fixed.
 
 **Seeding approach.** The first 24 entries were written from general knowledge for common stacks (axum, tokio, sqlx, TanStack, react-hook-form/zod). Most did not fit bc-gramcast, which uses `worker` with D1, a dependency-free `domain` crate, and no TanStack or zod. Entries since then come from bc-gramcast's code and history, partly through `auto-update.sh`. What has worked best is patterns that recur in your own repo, plus corrections that recur in review. Use `framework` and `lang` filters to keep stack-specific results out.
 
@@ -133,7 +135,7 @@ To add an entry: copy an existing one, add tests, run `scripts/verify.sh`, then 
 
 ## Reviewers and the snippets tools
 
-The template's `code-reviewer` and `security-reviewer` name exactly `mcp__plugin_armature-rag_snippets__search_snippets` and `mcp__plugin_armature-rag_snippets__get_snippet` in their `tools:` list (no wildcard, so a later write tool is never granted), and treat results as reference data. The tools come from the `armature-rag` plugin (`plugins/armature-rag/`), so their names carry the `plugin_armature-rag_` prefix. The plugin spike (`docs/spikes/plugin-reach/`) showed that a project subagent reaches a plugin's MCP tools through `tools:`. It is not yet verified in a real session that the reviewers reach this server when the plugin is enabled at local scope, or what happens when only some listed tools resolve. The server is a local stdio process, so the security reviewer's "no network" rule still holds. To see whether it works, tell the owner to run one review with `RAG_MCP_LOG` set and look for log lines written during the review turn. No lines means the reviewers did not call it, or could not.
+The template's `commissar` and `inquisitor` name exactly `mcp__plugin_armature-rag_snippets__search_snippets` and `mcp__plugin_armature-rag_snippets__get_snippet` in their `tools:` list (no wildcard, so a later write tool is never granted), and treat results as reference data. The tools come from the `armature-rag` plugin (`plugins/armature-rag/`), so their names carry the `plugin_armature-rag_` prefix. The plugin spike (`docs/spikes/plugin-reach/`) showed that a project subagent reaches a plugin's MCP tools through `tools:`. It is not yet verified in a real session that the reviewers reach this server when the plugin is enabled at local scope, or what happens when only some listed tools resolve. The server is a local stdio process, so the inquisitor's "no network" rule still holds. To see whether it works, tell the owner to run one review with `RAG_MCP_LOG` set and look for log lines written during the review turn. No lines means the reviewers did not call it, or could not.
 
 ## Project learnings (one-way copy)
 

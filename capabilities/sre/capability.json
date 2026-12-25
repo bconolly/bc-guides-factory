@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "sre",
+  "version": "0.1.0",
+  "description": "On-demand report on the harness records and rag use, written outside the repo. Nothing is installed into a project.",
+  "scope": "none",
+  "requires": ["bash", "python3"],
+  "commands": {
+    "run": ["run.sh", "--project", "{project}"]
+  },
+  "provides": {
+    "mcp_servers": [],
+    "reviewer_tools": [],
+    "project_files": []
+  },
+  "docs": "README.md"
+}

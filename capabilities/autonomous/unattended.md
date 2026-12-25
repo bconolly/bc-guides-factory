@@ -20,11 +20,11 @@ The run is over after that line. Never ask the owner a question, never wait, and
 | Step 2, scope still says "unknown" | `UNKNOWN-SCOPE` |
 | Step 2, `NEEDS OWNER APPROVAL` is not `none` | `NEEDS-APPROVAL` |
 | Step 2 and 3, turn 3 ends in `VERDICT: CHANGES`. Leave the row `reviewed` | `TURN-CAP` |
-| Step 2, the developer reports `FLAKY:`. First add the `-flaky-` row to `docs/plan/deferred.md` as `SKILL.md` says, and never delete the test | `FLAKY` |
+| Step 2, the techmarine reports `FLAKY:`. First add the `-flaky-` row to `docs/plan/deferred.md` as `SKILL.md` says, and never delete the test | `FLAKY` |
 | Step 6, a justicar `VERDICT: FAIL` that would start round 4 (round 4 needs an owner quote) | `JUDGE-FAIL` |
 | Step 4, a failed full test run that would start round 4 | `ROUNDS` |
-| Step 4, the developer names no single task as the cause of a failed full test run, or a row is still `building` or `built` when every task should be done | `NO-CAUSE` |
-| The `reader` returns `NOT FOUND` for a fact the run needs | `READER-GAP` |
+| Step 4, the techmarine names no single task as the cause of a failed full test run, or a row is still `building` or `built` when every task should be done | `NO-CAUSE` |
+| The `servitor` returns `NOT FOUND` for a fact the run needs | `READER-GAP` |
 | Any other place where `SKILL.md` says to stop, ask, tell or show the owner, or to wait for them, or where an answer must be the owner's own message or card click in this session | `OWNER-QUOTE` |
 | The prompt holds `UNATTENDED RUN` but not these rules (the pointer in `SKILL.md` ends the run before step 1) | `NO-RULES` |
 

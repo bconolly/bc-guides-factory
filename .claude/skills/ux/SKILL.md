@@ -1,6 +1,6 @@
 ---
 name: ux
-description: Design the user experience first. Mock up screens with the designer agent and turn the agreed mockups into numbered acceptance criteria.
+description: Design the user experience first. Mock up screens with the artificer agent and turn the agreed mockups into numbered acceptance criteria.
 ---
 # UX first
 
@@ -15,9 +15,9 @@ With `docs/plan/items/`, follow `plan-approval` Item mode: the files named below
    - Do you want it to be an accessible app?
    - Do you want native controls for the platform?
    - Do you need to support different layouts?
-3. Call the `designer` agent with `docs/plan/intent.md` and the answers. Tell it to use `docs/plan/mockups/armature.css`. If the owner has their own design system, replace that file with theirs first.
-4. Show the owner the mockups and the screenshots the designer reports. If the designer says it had no browser for screenshots, say so and do not claim any.
-5. Take the owner's feedback and call `designer` again. Repeat until the owner is happy.
+3. Call the `artificer` agent with `docs/plan/intent.md` and the answers. Tell it to use `docs/plan/mockups/armature.css`. If the owner has their own design system, replace that file with theirs first.
+4. Show the owner the mockups and the screenshots the artificer reports. If the artificer says it had no browser for screenshots, say so and do not claim any.
+5. Take the owner's feedback and call `artificer` again. Repeat until the owner is happy.
 6. Write numbered acceptance criteria, AC-1 and up. Each one must be checkable by a test or a screenshot.
 7. Write the criteria and the mockup list to `docs/plan/ux.md`.
 8. Do not record secrets, credentials or personal data in plan files.

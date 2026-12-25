@@ -22,5 +22,6 @@ for f in "$ROOT"/library/rust/*.rs; do
   if cargo test -q --lib "${mod}::" >/dev/null 2>&1; then pass+=("$id"); else fail+=("$id"); fi
 done
 python3 "$ROOT/verify/record.py" "${pass[@]}"
+for i in ${fail[@]+"${fail[@]}"}; do echo "FAIL: library/rust/$i.rs"; done
 echo "passed: ${#pass[@]}  failed: ${#fail[@]} ${fail[*]:-}"
 [ ${#fail[@]} -eq 0 ]

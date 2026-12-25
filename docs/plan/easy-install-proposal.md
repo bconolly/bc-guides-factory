@@ -1,12 +1,12 @@
 ---
 name: easy-install-proposal
 description: Proposed slices S47 to S49, a setup plugin and a verified one-command download that both run the existing installer.
-status: approved by the owner 24/12/2026 and added to plan.md, which is the source of truth from here
+status: approved by the owner 24/12/2026 and moved to docs/plan/items/FEAT-easy-install/, which is the source of truth from here
 date: 24/12/2026
 ---
 # Proposal: easy install for Armature
 
-The owner answered every question and approved this proposal on 24/12/2026. The slices are now in `plan.md`, which is the source of truth from here. The rest is the evidence and the build detail.
+The owner answered every question and approved this proposal on 24/12/2026. The slices are now in `docs/plan/items/FEAT-easy-install/`, which is the source of truth from here. The rest is the evidence and the build detail.
 
 ## Intent
 
@@ -73,12 +73,12 @@ This is not legal advice. Ask a lawyer to check the wording.
 | D-S49-1 | How do people get it? | Free, public marketplace (recommended: zip for buyers) |
 | D-S49-2 | Does this repo stay public? | Yes, it follows from D-S49-1 |
 | D-S47-2 | Where do upgrades run? | Allowed in Claude Code (recommended: own terminal) |
-| D-S47-3 | When does it start? | After S31, S32-T1 and #169 |
+| D-S47-3 | When does it start? | S47 now; S48 and S49 after S31 and S32-T1 (owner, 25/12/2026). Was: after S31, S32-T1 and #169 |
 | D-S49-3 | Which licence? | Free to use, no resale (as recommended). The owner supplies the wording, checked by a lawyer |
 
 ## Work in progress it depends on
 
-- **First: S31** (one installer, or every change here is written twice), **S32-T1** (its gate and `jq` warnings are reused by `doctor`) and **#169** (changes `install.sh`).
+- **Before S48 and S49: S31** (one installer, or every change here is written twice) and **S32-T1** (its gate and `jq` warnings are reused by `doctor`). S47 no longer waits for them, and nothing waits for #169 (owner, 25/12/2026).
 - **#197 and #200** changed `README.md` and are now closed, so S49-T2 starts from the current `main`.
 - **S34** adds headers to every file. Whichever lands second adds the new ones.
 - **#195, #198, #199 and S32-T2:** not blockers.
@@ -142,7 +142,7 @@ The README's "You need" line omits the paid account, the version, git and the bu
 - AC-147: The README lists every item in the table above, and a person who has not used Armature completes each route from the README alone.
 - AC-148: `install.sh --upgrade --dry-run` lists what would be replaced, added, kept and removed, and changes no file. `--upgrade` inside Claude Code still refuses without `--approved-in-chat`.
 - AC-149: The README's download line names one version and its SHA-256. A changed, cut-off or missing download runs nothing and leaves the project unchanged. It works with the tools that come with macOS, Ubuntu and WSL2, or says what is missing.
-- AC-139: `LICENSE`, the README and the plugin manifest state the licence chosen in D-S49-3, and the `security-audit` skill keeps its MIT licence.
+- AC-158: `LICENSE`, the README and the plugin manifest state the licence chosen in D-S49-3, and the `security-audit` skill keeps its MIT licence.
 
 ## Slices and tasks
 
@@ -157,7 +157,7 @@ Order: S47, S48, S49. S49-T4 lands before anything is published. Tests join `tes
 | S48-T2 | Real session check **[owner runs macOS and WSL2]** | S48 Setup plugin | AC-143, AC-145 | `docs/spikes/s48-setup-plugin.md`. Install and upgrade in each permission mode. Stop if any fails | 60 | n/a: research note |
 | S49-T1 | Release zip **[owner approves the workflow and publishes]** | S49 Publish | AC-146 | `scripts/build-release.sh`, `.github/workflows/release.yml`, `tests/release_test.sh` | 160 | n/a: fixed inputs, example tests |
 | S49-T3 | Download line | S49 Publish | AC-149 | `README.md`, `scripts/build-release.sh` (prints the line), `tests/release_test.sh` | 100 | any changed byte in the zip stops the install |
-| S49-T4 | New licence **[owner supplies the text]** | S49 Publish | AC-139 | `LICENSE`, `README.md`, plugin manifest, `tests/setup_plugin_test.sh` | 60 | n/a: documents |
+| S49-T4 | New licence **[owner supplies the text]** | S49 Publish | AC-158 | `LICENSE`, `README.md`, plugin manifest, `tests/setup_plugin_test.sh` | 60 | n/a: documents |
 | S49-T2 | README and first-time user test | S49 Publish | AC-147 | `README.md`, `docs/installer.md` | 60 | n/a: documents |
 
 The new marketplace needs its own name (`bc-guides`), because `plugins/` already holds one called `armature`. GitHub installs need the file at the repo root. Tested: adding this repo as it stands fails for that reason.

@@ -8,6 +8,7 @@ Optional add-ons to the factory. The factory's own `install.sh` never installs, 
 | `autonomous` | none (run per use) | Runner for one unattended build-slice run (`autonomous/README.md`) |
 | `benchmark` | none (run per use) | Benchmark pilot. Needs `autonomous` (`benchmark/README.md`) |
 | `active-security` | project | Sandboxed fuzzing, Schemathesis, Nuclei and ZAP baseline within an owner-approved scope (`active-security/README.md`) |
+| `sre` | none (run per use) | Report on a project's harness records (`sre/README.md`) |
 
 ## The shared command
 
@@ -24,7 +25,7 @@ capabilities/cap.sh validate                                 # checks every mani
 
 `--project` defaults to the current folder. Arguments after `--` go to the capability's own installer, uninstaller or run command unchanged, for example `cap.sh install rag --project ../app -- --no-start` or `cap.sh run autonomous -- --project ../app --slice S1 --max-budget-usd 2`. Each capability's own scripts still work directly, so `cap.sh` is a wrapper, not a replacement. Needs `bash` and `jq`.
 
-Exit codes: 0 ok, 1 a check or the capability's command failed, 2 refused (bad arguments, unknown capability, missing requirement, symbolic link or malformed record). `run` is the exception once it starts the run command: it exits with that command's own code, so read the capability's README for what each code means.
+Exit codes: 0 ok, 1 a check or the capability's command failed, 2 refused (bad arguments, unknown capability, missing requirement, symbolic link or malformed record). So `install` exits 1 for any non-zero exit of the capability's installer, 2 included. `run` is the exception once it starts the run command: it exits with that command's own code, so read the capability's README for what each code means.
 
 `run` works for any capability whose manifest has a `run` command, whatever its scope. Before it starts, it checks the capability's `requires`, and the `requires` of every capability named in `depends`, and refuses (exit 2) if a command is missing.
 
@@ -47,7 +48,9 @@ One capability failing does not stop the others. The exit code is 1 when anythin
 
 Each record holds the capability's name, version and install date. `install` writes the record only after the capability's own installer succeeds, and `uninstall` removes the entry only after its uninstaller succeeds. An installer that keeps a file the owner changed exits 1, so the record is left as it was.
 
-While an install runs, `cap.sh` leaves an empty `.armature/<name>.incomplete`. A completed install removes it, and so does `uninstall`. It stays when the installer fails or is stopped, whatever version is recorded and even with no record, and `doctor` warns about it. An installer that exits 2 has refused and changed nothing, so it leaves no new marker. A `local` capability's marker is kept out of git like its record.
+While an install runs, `cap.sh` leaves an empty `.armature/<name>.incomplete`. A completed install removes it, and so does `uninstall`. It stays when the installer fails, refuses or is stopped, or when the record cannot be written, whatever version is recorded and even with no record, and `doctor` warns about it. A `local` capability's marker is kept out of git like its record. Only `cap.sh install` leaves the marker: a capability's own script run directly is not tracked by `doctor`.
+
+`cap.sh install`, `uninstall` and `setup` stop before anything runs, and name the permission to give, when `.armature` cannot be opened (read, write and search), or when it does not exist and the project folder cannot be written. An unreadable record of that capability's scope is also a reason to stop, and `setup` needs both records readable. `doctor` warns that an unfinished install cannot be ruled out when it cannot read or search `.armature`.
 
 `active-security` also writes `.armature/active-security.sha256`, the hashes that tell an edited file from an old one.
 
@@ -73,7 +76,7 @@ While an install runs, `cap.sh` leaves an empty `.armature/<name>.incomplete`. A
   - `project` and `local` must have `install` and `uninstall` commands; `none` must not.
 - `commands` are argument lists, never shell strings. The keys `cap.sh` runs are `install`, `uninstall`, `status` and `run`. Two more are optional, for guided setup: `check` prints one `missing: ...` line per problem a `PATH` lookup cannot find and exits 1, and `current` prints a JSON object of the current answers, used as defaults, with `true` in place of a secret. It must exit 0 and print exactly one object (`{}` when there is nothing yet), or setup stops with nothing installed. The first entry is a script inside the capability folder, run with `bash`. A whole argument `{project}` becomes the project's absolute path. Nothing is passed through `eval` or a shell.
 - `requires` is a list of command names that must be on `PATH`. `depends` names other capabilities, and `run` refuses when one of them is missing a required command.
-- `provides.reviewer_tools` lists the exact, **read-only** MCP tool names a read-only agent (`code-reviewer`, `security-reviewer`) may list in `tools:`. They must have the form `mcp__<server>__<tool>`, on a server in `mcp_servers`. A server from a Claude Code plugin is named as its tools show it: `plugin_<plugin>_<server>`, so `rag` declares `plugin_armature-rag_snippets`. Wildcards are refused, so a write tool added to the server later never reaches a reviewer silently. The factory's tests allow a reviewer only the base four tools plus the tools that some manifest declares.
+- `provides.reviewer_tools` lists the exact, **read-only** MCP tool names a read-only agent (`commissar`, `inquisitor`) may list in `tools:`. They must have the form `mcp__<server>__<tool>`, on a server in `mcp_servers`. A server from a Claude Code plugin is named as its tools show it: `plugin_<plugin>_<server>`, so `rag` declares `plugin_armature-rag_snippets`. Wildcards are refused, so a write tool added to the server later never reaches a reviewer silently. The factory's tests allow a reviewer only the base four tools plus the tools that some manifest declares.
 - A `status` command exits 0 when the capability is healthy and non-zero when it is not. `doctor` reports a non-zero exit as a failure.
 - `provides.project_files` lists paths, relative to the project, that the installer writes. `doctor` checks that they exist.
 - `setup` is optional and holds what guided setup shows: `notes`, a list of lines, and `questions`, a list. Both are optional. `validate` rejects any other field. Each question has:
