@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 export LC_ALL=C
 refuse() { printf 'check-links: %s\n' "$1" >&2; exit 1; }
-unset -f item_id_valid item_first_link
+needed=(item_id_valid item_first_link item_branch_of item_branch_valid)
+unset -f "${needed[@]}"
 helper="$(dirname "$0")/../../hooks/item-dir.sh"
-[ -r "$helper" ] && . "$helper" 2>/dev/null && declare -F item_id_valid item_first_link >/dev/null || refuse 'cannot load hooks/item-dir.sh'
-usage='expected one argument: an item id, --root or --archive'
+[ -r "$helper" ] && . "$helper" 2>/dev/null && declare -F "${needed[@]}" >/dev/null || refuse 'cannot load hooks/item-dir.sh'
+usage='expected one argument: an item id, --root, --archive or --branch'
 [ "$#" -eq 1 ] || refuse "$usage"
 case $1 in
   --root) paths=(docs/plan/{APPROVED,plan.md,intent.md,architecture.md,security.md}) ;;
   --archive) paths=(docs/plan/{plan.md,progress.md,archive}) ;;
+  --branch)
+    item_branch_of .
+    item_branch_valid "$item_branch" || refuse 'not on a named branch with a plain name'
+    printf '%s\n' "$item_branch"; exit 0 ;;
   -*) refuse "$usage" ;;
   *)
     item_id_valid "$1" || refuse 'not an item id'

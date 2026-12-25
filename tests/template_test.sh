@@ -857,7 +857,7 @@ for n in magos artificer; do
   check "$n agent works in the item folder the caller names and writes no shared file (AC-53)" has_all "$T/.claude/agents/$n.md" 'the caller names the item folder `<D>`' 'never write the shared'
 done
 check "plan-approval writes the branch on marker line 4 and checks the gate resolves it (AC-54)" has_all "$PAS" 'line 4 the current branch' 'it must print `item <id>`' 'delete the marker just written' 'detached HEAD'
-check "plan-approval checks the branch with the limits item-dir.sh uses (AC-54)" has_all_in "$PAS" "$T/.claude/hooks/item-dir.sh" '^[[:graph:]]+$' '!= *..*'
+check "plan-approval takes the branch from check-links.sh, so item-dir.sh's rule decides it (AC-54)" has_all "$PAS" 'b=$(bash .claude/skills/plan-approval/check-links.sh --branch)'
 check "commissar keeps the item progress and deferred files under the one record blocker (P1-T3-code-11)" sh -c "[ \$(grep -o 'in the reviewed diff is a blocker\|is a blocker, and the flaky' '$T/.claude/agents/commissar.md' | wc -l) -eq 1 ] && grep -qF 'and so is one to \`docs/plan/items/*/deferred.md\` or \`docs/plan/items/*/progress.md\`. These three are the only diff-triggered rules' '$T/.claude/agents/commissar.md'"
 doc_cmd() { grep -o '`[^`]*`' "$1" | grep -m1 -F -- "$2" | sed "s/^\`//; s/\`\$//; s/<id>/${DOC_ID:-FEAT-a}/g; s/<n>/${DOC_N:-1}/g; s/<yyyymmdd>/20260102/g"; }
 doc_run() { local c; c=$(doc_cmd "$2" "$3"); [ -n "$c" ] || { echo "no documented command holding: $3"; return 1; }; (cd "$1" && bash -c "$c") >/dev/null 2>&1; }
@@ -1147,21 +1147,23 @@ bug_records() {
 check "bugfix commits a bug's plan and marker, and their removal, by path (AC-181)" bug_records
 check "check-links.sh is executable" test -x "$CL"
 ID_SH="$T/.claude/hooks/item-dir.sh"
-one_rule() { [ "$(grep -cF 'A-Za-z0-9._-' "$ID_SH")" = 1 ] && [ "$(grep -cF '! -L "$root' "$ID_SH")" = 1 ]; }
-check "item-dir.sh states the item id rule and the linked-path walk once each (AC-181)" one_rule
-check "check-links.sh has no link walk or id pattern of its own (AC-181)" not grep -nE -- '(\[|test) +(! +)?-[Lh] |A-Za-z0-9|a-zA-Z|:alnum:|=~' "$CL"
+one_rule() { [ "$(grep -cF 'A-Za-z0-9._-' "$ID_SH")" = 1 ] && [ "$(grep -cF '! -L "$root' "$ID_SH")" = 1 ] && [ "$(grep -cF '[[:graph:]]' "$ID_SH")" = 1 ] && [ "$(grep -cF 'symbolic-ref -q HEAD' "$ID_SH")" = 1 ]; }
+check "item-dir.sh states the item id rule and the linked-path walk once each, and the branch rule too (AC-181)" one_rule
+check "check-links.sh has no link walk or id pattern of its own (AC-181)" not grep -nE -- '(\[|test) +(! +)?-[Lh] |A-Za-z0-9|a-zA-Z|:alnum:|:graph:|symbolic-ref|=~' "$CL"
 id_sh_sources_cleanly() {
   local out; out=$(bash -c 'set -eu; before=$(set +o; shopt; compgen -v | grep -v "^before$"); . "$1"; after=$(set +o; shopt; compgen -v | grep -vE "^(before|after)$"); [ "$before" = "$after" ] || echo changed' _ "$ID_SH" 2>&1) && [ -z "$out" ] || { echo "$out"; return 1; }
 }
 check "sourcing item-dir.sh prints nothing, sets no variable and changes no shell option (AC-181)" id_sh_sources_cleanly
 cl_helper_refused() {
-  local d h k; for k in missing broken nowalk noid empty; do
+  local d h k; for k in missing broken nowalk noid nobranch noname empty; do
     d=$(nf_dir) && nf_project "$d" claude/x || return 1; h="$d/.claude/hooks/item-dir.sh"
     case $k in
       missing) mv "$h" "$h.gone" ;;
       broken) echo 'item_id_valid() {' > "$h" ;;
-      nowalk) echo 'item_id_valid() { true; }' > "$h" ;;
-      noid) echo 'item_first_link() { false; }' > "$h" ;;
+      nowalk) sed 's/^item_first_link()/gone()/' "$ID_SH" > "$h" ;;
+      noid) sed 's/^item_id_valid()/gone()/' "$ID_SH" > "$h" ;;
+      nobranch) sed 's/^item_branch_of()/gone()/' "$ID_SH" > "$h" ;;
+      noname) sed 's/^item_branch_valid()/gone()/' "$ID_SH" > "$h" ;;
       empty) : > "$h" ;;
     esac
     if out=$(cd "$d" && bash .claude/skills/plan-approval/check-links.sh FEAT-a 2>&1); then echo "passed with a $k helper"; return 1; fi
@@ -1209,9 +1211,28 @@ I=docs/plan/items
 check "check-links.sh refuses exactly the item layouts holding a link (AC-181)" cl_property FEAT-a $I $I/FEAT-a $I/FEAT-a/{plan.md,security.md,APPROVED}
 check "check-links.sh refuses exactly the root layouts holding a link (AC-181)" cl_property --root docs/plan/{APPROVED,plan.md,intent.md,architecture.md,security.md}
 check "check-links.sh refuses exactly the archive layouts holding a link (AC-181)" cl_property --archive docs/plan/{plan.md,progress.md,archive} docs/plan/archive/old docs/plan/archive/old/plan.md
-no_written_check() { ! grep -rnE -- '(! +-[Lh]|\[ +-[Lh]|test +-[Lh]|-type +l)\b' "$T"/.claude/agents "$T"/.claude/skills --include='*.md' --exclude-dir=security-audit; }
-check "no template skill or agent writes out its own link check (AC-181)" no_written_check
+no_written_check() { ! grep -rnE -- '(! +-[Lh]|\[ +-[Lh]|test +-[Lh]|-type +l)\b|\[\[:graph:\]\]' "$T"/.claude/agents "$T"/.claude/skills --include='*.md' --exclude-dir=security-audit; }
+check "no template skill or agent writes out its own link or branch name check (AC-181)" no_written_check
 check "techmarine's no-copy rule covers commands and checks in skills, agents and docs" has_all "$T/.claude/agents/techmarine.md" 'Never copy code, including in tests and scripts, or a command or check written inside a skill, agent or doc: when the same logic is needed a second time'
 check "commissar rates a second copy of a security check major even when tests pin it" has_all "$CR" 'Report each repeated block as `minor`, or `major` when the copies can drift apart and break behaviour; a second copy of a security check is always `major`, even when tests pin the copies.'
 check "inquisitor makes a second copy of a security check a finding, so the verdict is CHANGES" has_all "$SR" 'Report a second copy of one, even when tests pin the copies, whatever the filter below, never only as a hardening note: `SR-<n> | confirmed (low, or higher when the copy is already weaker)`, so the verdict is CHANGES.'
+cl_branch() {
+  local d out b; for b in claude/x item/A-1 'claude/it'"'"'s' $'claude/caf\xc3\xa9' claude/a..b detached; do
+    d=$(nf_dir) && nf_project "$d" claude/x || return 1
+    case $b in
+      detached) nf_commit "$d" && git -C "$d" checkout -q --detach || return 1 ;;
+      *..*) printf 'ref: refs/heads/%s\n' "$b" > "$d/.git/HEAD" ;;
+      *) git -C "$d" symbolic-ref HEAD "refs/heads/$b" || return 1 ;;
+    esac
+    case $b in
+      detached|*..*|*caf*) if (cd "$d" && bash "$CL" --branch) >/dev/null 2>&1; then echo "passed: $b"; return 1; fi ;;
+      *) out=$(cd "$d" && bash "$CL" --branch) && [ "$out" = "$b" ] || { echo "$b gave: $out"; return 1; } ;;
+    esac
+  done
+}
+check "check-links.sh --branch prints a plain named branch and refuses any other (AC-181)" cl_branch
+COPY='A whole file shipped in two places is not a second copy when a test compares the two byte for byte.'
+for f in "$SR" "$CR"; do check "$(basename "$f" .md) excepts only a whole file a test compares byte for byte from the second-copy rule" has_all "$f" "$COPY"; done
+check "intent-interview never gives a feature an id of the form BUG-<n>" has_all "$II" 'A feature'"'"'s id is never of the form `BUG-<n>`, which is `bugfix`'"'"'s: stop.' 'to name a new id (never `BUG-<n>`)'
+check "bugfix legacy resume shows the owner the revert diff before going on" has_all "$bf" 'revert only its code commits, show the owner that revert'"'"'s diff before going on,'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

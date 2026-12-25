@@ -13,10 +13,16 @@ item_first_link() {
   for p; do [ ! -L "$root/$p" ] || { item_link=$p; return 0; }; done
   return 1
 }
+item_branch_valid() { local LC_ALL=C; [[ $1 =~ ^[[:graph:]]+$ && $1 != *..* ]]; }
+item_branch_of() {
+  local ref
+  ref=$(git -C "$1" symbolic-ref -q HEAD 2>/dev/null) || ref=""
+  item_branch=""; [[ $ref != refs/heads/* ]] || item_branch=${ref#refs/heads/}
+}
 item_named() {
   local d id line4 found="" linked="" count=0
   item_named_id=""
-  [[ $item_branch =~ ^[[:graph:]]+$ && $item_branch != *..* ]] || return 0
+  item_branch_valid "$item_branch" || return 0
   for d in "$1"/* "$1"/.[!.]* "$1"/..?*; do
     id=${d##*/}
     { item_id_valid "$id" && [ -f "$d/APPROVED" ] && [ ! -L "$d/APPROVED" ]; } || continue
@@ -28,13 +34,12 @@ item_named() {
   case $count in 0) item_named_id=$linked ;; 1) item_named_id=$found ;; esac
 }
 item_resolve() {
-  local LC_ALL=C root=$1 id ref
+  local LC_ALL=C root=$1 id
   item_state=legacy; item_id=""; item_link=""; plan_dir="$root/docs/plan"; plan_rel=docs/plan; seen_name=.progress-seen
   item_branch=$(git -C "$root" symbolic-ref --short -q HEAD 2>/dev/null) || item_branch=""
   [ -e "$root/docs/plan/items" ] || [ -L "$root/docs/plan/items" ] || return 0
   item_state=none
-  ref=$(git -C "$root" symbolic-ref -q HEAD 2>/dev/null) || ref=""
-  item_branch=""; [[ $ref != refs/heads/* ]] || item_branch=${ref#refs/heads/}
+  item_branch_of "$root"
   ! item_first_link "$root" docs docs/plan docs/plan/items || return 0
   [ -d "$root/docs/plan/items" ] || return 0
   if [[ $item_branch == item/* ]]; then

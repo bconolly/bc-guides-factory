@@ -24,7 +24,7 @@ Every build starts with an interview, not with code. The answers frame everythin
 8. Do not record secrets, credentials or personal data in plan files.
 
 ## New feature
-Check the branch before anything moves: `git symbolic-ref -q HEAD` must print a `refs/heads/` name within `plan-approval` step 6's limits. On a detached HEAD or any other name, stop and ask the owner to switch. On an `item/<x>` branch the id is `<x>` and is never asked for; on any other branch ask the owner for it. Use an id only if it matches the id rule in `docs/parallel-items.md`; otherwise stop. Never put branch text in a command.
+Check the branch before anything moves: `git symbolic-ref -q HEAD` must print a `refs/heads/` name within `plan-approval` step 6's limits. On a detached HEAD or any other name, stop and ask the owner to switch. On an `item/<x>` branch the id is `<x>` and is never asked for; on any other branch ask the owner for it. Use an id only if it matches the id rule in `docs/parallel-items.md`; otherwise stop. A feature's id is never of the form `BUG-<n>`, which is `bugfix`'s: stop. Never put branch text in a command.
 
 The first feature (no `docs/plan/items/` yet). Go on from:
 - no `docs/plan/archive/root-*` folder, or only an empty one with `plan.md` and `progress.md` both still in `docs/plan/`: the two checks below, then 1.
@@ -44,7 +44,7 @@ Checks, else stop and report:
 4. Get the root marker approved in its item-mode form, only through `plan-approval` step 9, which asks for its own yes.
 5. Now do step 1's `existing-code.md` check and offer for `<D>`, then continue at step 2 above, writing `<D>/intent.md`.
 
-A further feature (`docs/plan/items/` exists, `not an item branch`; other features' unfinished tasks do not block it): on a branch that is not `item/<x>`, ask the owner which existing folder they are planning, or to name a new id. An existing folder gets the step 1 checks for `item <id>`. For a new id, not yet under `items/` or `archive/`, ask for their yes, then do 3 and 5. Nothing is moved.
+A further feature (`docs/plan/items/` exists, `not an item branch`; other features' unfinished tasks do not block it): on a branch that is not `item/<x>`, ask the owner which existing folder they are planning, or to name a new id (never `BUG-<n>`). An existing folder gets the step 1 checks for `item <id>`. For a new id, not yet under `items/` or `archive/`, ask for their yes, then do 3 and 5. Nothing is moved.
 
 ## Output file
 `docs/plan/intent.md` (item mode: `<D>/intent.md`), with a heading for each of the six areas above.
