@@ -572,3 +572,4 @@ Card answers. The chosen rows are planned in slice S15.
 | S51-T2-sec-2 | S51-T2 | if the owner ever requires status checks, the list must include suites (5), now named in S21-T2-sec-3 (.github/workflows/test.yml:29) | inquisitor | open |
 | S51-T2-sec-3 | S51-T2 | the same copied part check as S51-T2-code-2, seen as a low drift risk (tests/root_upgrade_test.sh:3) | inquisitor | open |
 | S51-T3-sec-2 | S51-T3 | progress_bases accepts a tab inside a task id, which shifts the fields it passes on; exclude tabs from the id pattern (tests/harness_guard_test.sh:127) | inquisitor | open |
+| S51-T3-code-6 | S51-T3 | older than S51: with GUARD_SEED=11 two merge properties stop with too few skipped cases (13, at least 15 wanted); the fixed default seed passes, so make the generator reach both kinds at every seed (tests/harness_guard_test.sh:766) | justicar | open |
