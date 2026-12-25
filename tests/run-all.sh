@@ -6,7 +6,10 @@ if [ -n "${ARMATURE_SHARD+set}" ]; then
     { echo "ARMATURE_SHARD must be <i>/<n> with 1 <= i <= n, got '$ARMATURE_SHARD'" >&2; exit 2; }
   shard=${BASH_REMATCH[1]}; count=${BASH_REMATCH[2]}
 fi
-unset ARMATURE_SHARD ARMATURE_INSTALL_PART
+split=' install root_upgrade '
+part_var() { echo "ARMATURE_$(tr a-z A-Z <<<"$1")_PART"; }
+unset ARMATURE_SHARD
+for t in $split; do unset "$(part_var "$t")"; done
 cd "$(dirname "$0")/.."
 tests=(install install_parity template hooks ci security_checks rag_install capabilities active_security active_security_pentest
   comment_ratchet autonomous autonomous_settings autonomous_check benchmark_evals benchmark_hidden benchmark_prepare
@@ -23,15 +26,16 @@ skip_note() {
 }
 weight() {
   case $1 in
-    install:1) echo 214 ;; install:2) echo 210 ;; root_upgrade) echo 270 ;; harness_guard) echo 157 ;; replay) echo 128 ;;
-    fsm) echo 114 ;; cap_setup) echo 59 ;; autonomous) echo 39 ;; pr_check) echo 74 ;; spend) echo 26 ;; hillclimb_state) echo 27 ;;
-    ci) echo 64 ;; hooks) echo 38 ;; split) echo 14 ;; cloud_check) echo 12 ;; benchmark_pilot|capabilities) echo 11 ;;
-    autonomous_check|check_patterns|dup_blocks|mine_tasks) echo 10 ;; *) echo 5 ;;
+    install:1) echo 237 ;; install:2) echo 224 ;; root_upgrade:1) echo 69 ;; root_upgrade:2) echo 140 ;; active_security) echo 172 ;;
+    harness_guard) echo 157 ;; replay) echo 147 ;; ci) echo 121 ;; fsm) echo 114 ;; pr_check) echo 86 ;; cap_setup) echo 68 ;; sre) echo 60 ;;
+    autonomous) echo 40 ;; hooks) echo 37 ;; spend|hillclimb_state) echo 34 ;; rag_install) echo 26 ;; capabilities) echo 24 ;;
+    benchmark_pilot) echo 16 ;; split) echo 14 ;; autonomous_check|check_patterns|cloud_check) echo 13 ;; dup_blocks|mine_tasks) echo 10 ;;
+    security_checks) echo 9 ;; *) echo 5 ;;
   esac
 }
 units=()
 for t in "${tests[@]}"; do
-  if [ -n "$shard" ] && [ "$t" = install ]; then units+=(install:1 install:2); else units+=("$t"); fi
+  if [ -n "$shard" ] && [[ $split == *" $t "* ]]; then units+=("$t:1" "$t:2"); else units+=("$t"); fi
 done
 mine=' '
 if [ -n "$shard" ]; then
@@ -44,7 +48,7 @@ for u in "${units[@]}"; do
   if note=$(skip_note "$u"); then echo "$note"; continue; fi
   [ -z "$shard" ] || [[ $mine == *" $u "* ]] || continue
   t=${u%:*}; part=${u#"$t"}; part=${part#:}
-  if out=$(${part:+env ARMATURE_INSTALL_PART="$part"} bash "tests/${t}_test.sh" 2>&1); then echo "ok   $u: $(tail -1 <<<"$out")"
+  if out=$(${part:+env "$(part_var "$t")=$part"} bash "tests/${t}_test.sh" 2>&1); then echo "ok   $u: $(tail -1 <<<"$out")"
   else echo "FAIL $u"; tail -20 <<<"$out"; failed+=("$u"); fi
 done
 if [ -z "$shard" ] || [ "$shard" = 1 ]; then

@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -u
+PART=${ARMATURE_ROOT_UPGRADE_PART-}
+if [ -n "${ARMATURE_ROOT_UPGRADE_PART+set}" ] && [ "$PART" != 1 ] && [ "$PART" != 2 ]; then echo "ARMATURE_ROOT_UPGRADE_PART must be 1 or 2, or unset, got '$PART'" >&2; exit 2; fi
+unset ARMATURE_ROOT_UPGRADE_PART
+in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0; skipped=0
 . "$ROOT/tests/_lib.sh" || exit 1
@@ -32,6 +36,8 @@ fi
 echo "running only the suites that read files the upgrade writes (.claude, .github, CLAUDE.md, REVIEW.md, docs): ${AFFECTED[*]}"
 echo "skipped: install, install_parity and hooks read only install.sh, install.ps1, template/, tests/, README.md and docs/installer.md, which the upgrade never writes, so a clone run repeats the root run; the full run-all takes about 35 minutes"
 for t in "${AFFECTED[@]}"; do
+  p=2; [ "$t" != harness_guard ] || p=1
+  in_part "$p" || continue
   check "affected suite $t exists in the clone" test -f "$C/tests/${t}_test.sh"
   (cd "$C" && env -u CLAUDECODE bash "tests/${t}_test.sh" </dev/null >"$W/$t.out" 2>&1); crc=$?
   rrc=0

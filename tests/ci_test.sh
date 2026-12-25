@@ -606,7 +606,7 @@ top_bad=$(decoy_sweep "$CS_FNS" commit_size_ok "$T" 0 "$JOBS_LINE")
 check "top level of test.yml: every seeded decoy or spelling at every line before the jobs is refused exactly when it changes what runs" test -z "$top_bad"
 check "test.yml has no top-level defaults: key, which would reach every job" no_top_defaults "$T"
 suites_expected() {
-  local n=${1:-4}
+  local n=${1:-5}
   printf '%s\n' '  suites:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 20' '    strategy:' '      fail-fast: false' '      matrix:' \
     "        shard: [$(seq -s ', ' 1 "$n")]" '    steps:'
   co_lines '          persist-credentials: false' '          fetch-depth: 0'
@@ -624,16 +624,16 @@ SU_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines line
 check "test.yml suites job: shards 1 to n of one n, no fail-fast, the whole suite list unskippable, full history, both skips on every shard" bash -c "$SU_FNS; suites_ok '$T'"
 check "suites job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' suites)\" ] && [ \"\$(job_label '$T' suites)\" = \"\$(srt_labels '$T')\" ]"
 check "suites job: accepted with another n used in both places" edit_accepted "$SU_FNS" suites_ok "$T" \
-  -e 's/^        shard: \[1, 2, 3, 4\]$/        shard: [1, 2]/' -e 's|^\(          ARMATURE_SHARD: .*\)/4$|\1/2|'
+  -e 's/^        shard: \[1, 2, 3, 4, 5\]$/        shard: [1, 2]/' -e 's|^\(          ARMATURE_SHARD: .*\)/5$|\1/2|'
 SU_R='/^  suites:/,/^  fsm:/'
 su_refused() { check "suites job: refused with $1" edit_refused "$SU_FNS" suites_ok "$T" "$2"; }
 su_shards() { su_refused "$1" "$SU_R"'s/^        shard: .*/        shard: '"$2"'/'; }
-su_shards "a shard missing from the middle" '[1, 2, 4]'
-su_shards "the last shard missing" '[1, 2, 3]'
-su_shards "a shard past n" '[1, 2, 3, 4, 5]'
-su_shards "a shard twice" '[1, 2, 2, 4]'
-su_shards "shards counted from 0" '[0, 1, 2, 3]'
-su_refused "a second n" "$SU_R"'s|/4$|/5|'
+su_shards "a shard missing from the middle" '[1, 2, 4, 5]'
+su_shards "the last shard missing" '[1, 2, 3, 4]'
+su_shards "a shard past n" '[1, 2, 3, 4, 5, 6]'
+su_shards "a shard twice" '[1, 2, 2, 4, 5]'
+su_shards "shards counted from 0" '[0, 1, 2, 3, 4]'
+su_refused "a second n" "$SU_R"'s|/5$|/4|'
 su_refused "no shard set" "$SU_R"'{/ARMATURE_SHARD:/d}'
 su_refused "a matrix exclude" "$SU_R"'s/^        shard: .*/&\n        exclude: [{shard: 2}]/'
 su_refused "fail-fast left at its default" "$SU_R"'{/fail-fast:/d}'
@@ -662,7 +662,7 @@ prop_su_shards() {
       4) i=${list[0]}; list[0]=${list[k]}; list[k]=$i ;;
     esac
     i="${list[*]}"
-    sed -e "s/^        shard: \[1, 2, 3, 4\]\$/        shard: [${i// /, }]/" -e "s|^\(          ARMATURE_SHARD: .*\)/4\$|\1/$n|" "$T" > "$Y/su.yml"
+    sed -e "s/^        shard: \[1, 2, 3, 4, 5\]\$/        shard: [${i// /, }]/" -e "s|^\(          ARMATURE_SHARD: .*\)/5\$|\1/$n|" "$T" > "$Y/su.yml"
     if [ "$i" = "$(seq -s ' ' 1 "$n")" ]; then suites_ok "$Y/su.yml"; else status_is 1 suites_ok "$Y/su.yml" 2>/dev/null; fi || { echo "case=$c n=$n list=$i"; return 1; }
   done
 }
@@ -975,27 +975,62 @@ jobs:
     container: n/x@sha256:@D@
 EOF
 sed -i "s/@H@/$H/; s/@D@/$D/; s/@M@/\\o043/" "$Y/every.yml"
-every_position() {
-  local form lines i at got want bad=0 m=$'\043'
-  local forms=(" $m plain" " $m note: \"fast\" runner" " $m was: 'write'" " $m was: \"write\" before" " $m it's" " $m a: \"" " $m [ ? \\x41" " $m { !t \"a\\\\b\": c" "  $m image: node" " $m run: |" " $m \${{ x }}: y" $'\t'"$m 'x'" " $m permissions" " $m uses: a/b@v4")
-  mapfile -t lines < "$Y/every.yml"
-  for form in "${forms[@]}"; do
+sweep_bg() { { "${@:2}" > "$Y/sweep.$1"; echo $? > "$Y/sweep.$1.rc"; } & }
+sweep_ok() { wait "$2" 2>/dev/null; [ "$(cat "$Y/sweep.$1.rc" 2>/dev/null)" = 0 ] && [ -f "$Y/sweep.$1" ] && [ ! -s "$Y/sweep.$1" ]; }
+ATS=(end above)
+position_case() {
+  local form=$1 i=$2 at=$3 scratch=$4 copy=("${lines[@]}") line=${lines[$2]} got=0 want=1
+  if [ "$at" = end ]; then copy[i]+=$form; else copy=("${lines[@]:0:i}" "${line%%[! ]*}${form#"${form%%[!$' \t']*}"}" "${lines[@]:i}"); fi
+  printf '%s\n' "${copy[@]}" > "$scratch"
+  [[ $form != *permissions* || ( $at = end && $line == permissions: ) ]] || want=0
+  [[ $form != *uses* || ( $at = end && $line == *' uses: '* ) ]] || want=0
+  actions_pinned "$scratch" comment 2>/dev/null && read_only "$scratch" 2>/dev/null && got=1
+  [ $got = $want ] || printf 'want=%s %s line %s: %q\n' $want "$at" $((i+1)) "$line$form"
+}
+position_group() {
+  local group=$1 form i at n=0 ran=''; shift
+  for form; do
     for i in "${!lines[@]}"; do
-      for at in end above; do
-        local copy=("${lines[@]}")
-        if [ $at = end ]; then copy[i]+=$form; else copy=("${lines[@]:0:i}" "${lines[i]%%[! ]*}${form#"${form%%[!$' \t']*}"}" "${lines[@]:i}"); fi
-        printf '%s\n' "${copy[@]}" > "$Y/at.yml"
-        want=1; line=${lines[i]}
-        [[ $form != *permissions* || ( $at = end && $line == permissions: ) ]] || want=0
-        [[ $form != *uses* || ( $at = end && $line == *' uses: '* ) ]] || want=0
-        got=0; actions_pinned "$Y/at.yml" comment 2>/dev/null && read_only "$Y/at.yml" 2>/dev/null && got=1
-        [ $got = $want ] || { bad=$((bad+1)); printf 'want=%s %s line %s: %q\n' $want $at $((i+1)) "$line$form"; }
+      for at in "${ATS[@]}"; do
+        (( n++ % 4 == group )) || continue
+        position_case "$form" "$i" "$at" "$Y/at.$group.yml"; ran+="$((n-1))"$'\n'
       done
     done
   done
+  printf %s "$ran" > "$Y/ran.$group"
+}
+positions_ok() {
+  local lines g p=() n bad=0
+  mapfile -t lines < "$1"; shift
+  for g in 0 1 2 3; do
+    rm -f "$Y/sweep.at$g" "$Y/sweep.at$g.rc" "$Y/ran.$g"
+    sweep_bg "at$g" position_group "$g" "$@"; p[g]=$!
+  done
+  for g in 0 1 2 3; do
+    sweep_ok "at$g" "${p[g]}" || { bad=1; cat "$Y/sweep.at$g"; echo "group $g did not end clean"; }
+  done
+  n=$(($# * ${#lines[@]} * ${#ATS[@]}))
+  [ "$n" -gt 0 ] && cmp -s <(cat "$Y"/ran.[0-3] 2>/dev/null | sort -n) <(seq 0 $((n-1))) || { bad=1; echo "the $n cases did not each run once"; }
   [ $bad = 0 ]
 }
+every_position() {
+  local m=$'\043'
+  local forms=(" $m plain" " $m note: \"fast\" runner" " $m was: 'write'" " $m was: \"write\" before" " $m it's" " $m a: \"" " $m [ ? \\x41" " $m { !t \"a\\\\b\": c" "  $m image: node" " $m run: |" " $m \${{ x }}: y" $'\t'"$m 'x'" " $m permissions" " $m uses: a/b@v4")
+  positions_ok "$Y/every.yml" "${forms[@]}"
+}
 check "comments: every form at every line of a valid workflow is accepted, but for the listed positions" every_position
+printf 'permissions:\n  contents: read\njobs:\n  a:\n    steps:\n      - uses: a/b@%s\n' "$H" > "$Y/small.yml"
+PF=(' \043 one' ' \043 two'); PF=("${PF[@]//\\043/$'\043'}")
+faulty() { ( positions_ok "$Y/small.yml" "${PF[@]}" >/dev/null; eval "real_$(declare -f position_group)"; eval "position_group() { $1; }"; positions_ok "$Y/small.yml" "${PF[@]}" >/dev/null ); }
+check "positions_ok: true for a small table with every case as expected" positions_ok "$Y/small.yml" "${PF[@]}"
+why=$(positions_ok "$Y/small.yml" "${PF[@]}" ' plain'); rc=$?
+check "positions_ok: a wrong case fails and names its form and line" eval '[[ $rc = 1 && $why == *"want=1 end line 1: "*plain* ]]'
+check "positions_ok: true through the wrapper when a group is unchanged" faulty 'real_position_group "$@"'
+check "positions_ok: false when a group is killed" eval '! faulty "[ \$1 != 2 ] || kill -9 \$BASHPID; real_position_group \"\$@\""'
+check "positions_ok: false when a group writes no result" eval '! faulty "[ \$1 = 2 ] || real_position_group \"\$@\""'
+check "positions_ok: false when a group leaves cases out" eval '! faulty "[ \$1 != 1 ] || set -- \"\${@:1:\$#-1}\"; real_position_group \"\$@\""'
+check "positions_ok: false when a group runs the cases of another group" eval '! faulty "[ \$1 != 1 ] || eval \"\$(declare -f real_position_group | sed \"s/== group/== 0/\")\"; real_position_group \"\$@\""'
+check "positions_ok: false for a table with no case" eval '! positions_ok /dev/null "${PF[@]}" >/dev/null'
 RP="permissions:\n  contents: read"
 for v in "permissions: \043 a \"b\"\n  contents: read \043 c \"d\"" "permissions: \043 'b'\n  contents: read  \043 'd'" "permissions: \043 it's\n  contents: read \043 \"" \
   "permissions: \043 permissions\n  contents: read" "x: y \043 a \"\n$RP" "on:\n  - run: |\n      echo \"a \043 b\" \043 don't\n$RP"; do
@@ -1172,8 +1207,6 @@ for e in ci.yml .late.yaml late.txt; do
   sed '$a\    permissions: write-all' "$Y/ro.yml" > "$Y/inst/.github/workflows/$e"
   check "installed workflows: refused for write access in $e" eval '! each_workflow read_only "$Y/inst" >/dev/null'
 done
-sweep_bg() { { "${@:2}" > "$Y/sweep.$1"; echo $? > "$Y/sweep.$1.rc"; } & }
-sweep_ok() { wait "$2" 2>/dev/null; [ "$(cat "$Y/sweep.$1.rc" 2>/dev/null)" = 0 ] && [ -f "$Y/sweep.$1" ] && [ ! -s "$Y/sweep.$1" ]; }
 job_sweep() { local first last; read -r first last <<<"$(job_span "$T" "$1")"; [ -n "$first" ] && [ "$last" -gt "$first" ] && decoy_sweep "$TY_FNS" test_yml_ok "$T" "$first" "$last"; }
 sweep_bg clean true; p=$!
 check "sweep_ok: true for a sweep that ended clean" sweep_ok clean "$p"
@@ -1402,10 +1435,11 @@ done
 
 RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"
 export RALOG="$Y/ra.log"
-RASTUB='n=${0##*/}; echo "${n%_test.sh}:${ARMATURE_INSTALL_PART-all}" >> "$RALOG"; echo stub ran'
+RASTUB='n=${0##*/}; n=${n%_test.sh}; p=${ARMATURE_INSTALL_PART-}; o=${ARMATURE_ROOT_UPGRADE_PART-}
+[ "$n" != root_upgrade ] || { p=$o; o=${ARMATURE_INSTALL_PART-}; }; echo "$n:${p:-all}${o:++$o}" >> "$RALOG"; echo stub ran'
 echo 'echo ratchet >> "$RALOG"' > "$RA/scripts/comment-ratchet.sh"
 for f in "$ROOT"/tests/*_test.sh; do echo "$RASTUB" > "$RA/tests/${f##*/}"; done
-ra_run() { : > "$RALOG"; env -u ARMATURE_SKIP_FSM -u ARMATURE_SKIP_GUARD -u ARMATURE_SHARD -u ARMATURE_INSTALL_PART "$@" bash "$RA/tests/run-all.sh" > "$Y/ra.out" 2>&1; }
+ra_run() { : > "$RALOG"; env -u ARMATURE_SKIP_FSM -u ARMATURE_SKIP_GUARD -u ARMATURE_SHARD -u ARMATURE_INSTALL_PART -u ARMATURE_ROOT_UPGRADE_PART "$@" bash "$RA/tests/run-all.sh" > "$Y/ra.out" 2>&1; }
 ra_runs() { local s=$1; shift; ra_run "$@" && grep -q "^ok   $s: stub ran" "$Y/ra.out" && absent '^skip ' "$Y/ra.out"; }
 for pair in 'ARMATURE_SKIP_FSM fsm fsm' 'ARMATURE_SKIP_GUARD harness_guard bash'; do
   read -r var suite job <<<"$pair"
@@ -1421,11 +1455,12 @@ check "root_upgrade and the guard suite it runs again read no skip variable" abs
 
 eval "$(grep '^suite_list() ' "$ROOT/tests/harness_guard_test.sh")"
 ra_list() { suite_list "$ROOT/tests/run-all.sh" | sed 's/^tests=(//' | tr -s ' ' '\n' | sed '/^$/d'; }
-ra_expect() { local t; for t; do if [ "$t" = install ]; then printf 'install:1\ninstall:2\n'; else echo "$t:all"; fi; done; echo ratchet; }
+ra_expect() { local t; for t; do case $t in install|root_upgrade) printf '%s:1\n%s:2\n' "$t" "$t" ;; *) echo "$t:all" ;; esac; done; echo ratchet; }
 REAL=($(ra_list))
 ra_whole() { ra_run "$@" && [ "$(sort "$RALOG")" = "$( { printf '%s:all\n' "${REAL[@]}"; echo ratchet; } | sort)" ]; }
-check "run-all.sh: with no shard every suite and the ratchet run once, install whole" ra_whole
+check "run-all.sh: with no shard every suite and the ratchet run once, install and root_upgrade whole" ra_whole
 check "run-all.sh: with no shard a stray ARMATURE_INSTALL_PART does not cut the install suite" ra_whole ARMATURE_INSTALL_PART=1
+check "run-all.sh: with no shard a stray ARMATURE_ROOT_UPGRADE_PART does not cut the root_upgrade suite" ra_whole ARMATURE_ROOT_UPGRADE_PART=1
 prop_skips() {
   local c var value suite want got args
   seed_rng 20261223
@@ -1455,17 +1490,21 @@ ra_shards() {
     cat "$RALOG" >> "$Y/ra.all"; cat "$Y/ra.out" >> "$Y/ra.outs"
   done
 }
+shuffle() {
+  local j k t
+  for ((k = ${#names[@]} - 1; k > 0; k--)); do j=$((RANDOM % (k + 1))); t=${names[k]}; names[k]=${names[j]}; names[j]=$t; done
+}
 ra_partition() { [ "$(sort "$Y/ra.all")" = "$(ra_expect "$@" | sort)" ]; }
 prop_shards() {
-  local n c k j t units want i names
+  local n c k t units want i names
   seed_rng 20260721
   for n in 1 2 3 4 5 6 7 8; do
     for c in 1 2 3 4 5 6; do
       names=(); units=0
       for t in "${REAL[@]}" s1 s2 s3 s4; do [ $((RANDOM % 4)) -ne 0 ] || names+=("$t"); done
       if [ "$c" = 1 ]; then k=$((RANDOM % 3 + 1)); names=("${names[@]:0:k}"); fi
-      for ((k = ${#names[@]} - 1; k > 0; k--)); do j=$((RANDOM % (k + 1))); t=${names[k]}; names[k]=${names[j]}; names[j]=$t; done
-      for t in "${names[@]}"; do units=$((units + 1)); [ "$t" != install ] || units=$((units + 1)); [ -f "$RA/tests/${t}_test.sh" ] || echo "$RASTUB" > "$RA/tests/${t}_test.sh"; done
+      shuffle
+      for t in "${names[@]}"; do units=$((units + $(ra_expect "$t" | wc -l) - 1)); [ -f "$RA/tests/${t}_test.sh" ] || echo "$RASTUB" > "$RA/tests/${t}_test.sh"; done
       awk -v list="tests=(${names[*]})" '/^tests=\(/ { print list; skip = 1 } skip { if (index($0, ")")) skip = 0; next } { print }' "$ROOT/tests/run-all.sh" > "$RA/tests/run-all.sh"
       ra_shards "$n"
       want=''; for ((i = 1; i <= n; i++)); do if [ "$i" -le "$units" ]; then want+=0; else want+=1; fi; done
@@ -1498,25 +1537,81 @@ check "ra_without: false for a missing log" eval '! ra_without fsm hooks 2>/dev/
 mkdir "$Y/ra.all"
 check "ra_without: false for an unreadable log (a directory)" eval '! ra_without fsm hooks 2>/dev/null'
 rmdir "$Y/ra.all"
-ra_shards 4 ARMATURE_SKIP_FSM=1
-check "run-all.sh: four shards with fsm skipped run every other suite once and all pass" eval '[ "$RCS" = 0000 ] && ra_without fsm'
+ra_shards 5 ARMATURE_SKIP_FSM=1
+check "run-all.sh: five shards with fsm skipped run every other suite once and all pass" eval '[ "$RCS" = 00000 ] && ra_without fsm'
 check "run-all.sh: a sharded run still says that fsm was skipped" grep -q '^skip fsm: ARMATURE_SKIP_FSM=1' "$Y/ra.outs"
-ra_shards 4 ARMATURE_SKIP_FSM=1 ARMATURE_SKIP_GUARD=1
-check "run-all.sh: four shards with both skips set, as in CI, run every other suite once and all pass" eval '[ "$RCS" = 0000 ] && ra_without fsm harness_guard'
+ra_shards 5 ARMATURE_SKIP_FSM=1 ARMATURE_SKIP_GUARD=1
+check "run-all.sh: five shards with both skips set, as in CI, run every other suite once and all pass" eval '[ "$RCS" = 00000 ] && ra_without fsm harness_guard'
 check "run-all.sh: a sharded run still says that harness_guard was skipped" grep -q '^skip harness_guard: ARMATURE_SKIP_GUARD=1' "$Y/ra.outs"
-ra_shards_of() { local i; for i in 1 2 3 4; do ra_run "ARMATURE_SHARD=$i/4" ARMATURE_SKIP_FSM=1 || return 1; ! grep -q "^$1\$" "$RALOG" || echo "$i"; done; }
-check "run-all.sh: the two install parts land in different shards of four" eval 'a=$(ra_shards_of install:1) && b=$(ra_shards_of install:2) && [[ $a == [1-4] && $b == [1-4] && $a != "$b" ]]'
+ra_shards 5 ARMATURE_INSTALL_PART=2 ARMATURE_ROOT_UPGRADE_PART=1
+check "run-all.sh: a sharded run clears stray part variables and runs each part once" eval '[ "$RCS" = 00000 ] && ra_partition "${REAL[@]}"'
+ra_shards_of() { local i; for i in 1 2 3 4 5; do ra_run "ARMATURE_SHARD=$i/5" ARMATURE_SKIP_FSM=1 || return 1; ! grep -q "^$1\$" "$RALOG" || echo "$i"; done; }
+for s in install root_upgrade; do
+  check "run-all.sh: the two $s parts land in different shards of five" eval 'a=$(ra_shards_of $s:1) && b=$(ra_shards_of $s:2) && [[ $a == [1-5] && $b == [1-5] && $a != "$b" ]]'
+done
 echo 'echo broken; exit 1' > "$RA/tests/hooks_test.sh"
-ra_shards 4
+ra_shards 5
 check "run-all.sh: a failing suite fails its own shard only" eval '[ "$(tr -cd 1 <<<"$RCS")" = 1 ] && grep -q "^FAIL hooks" "$Y/ra.outs" && grep -q "^failed: hooks\$" "$Y/ra.outs"'
 
-IT="$ROOT/tests/install_test.sh"
-it_bad_part() { local out rc; out=$(ARMATURE_INSTALL_PART="$1" timeout 20 bash "$IT" 2>&1); rc=$?; [ "$rc" = 2 ] && [ "$(wc -l <<<"$out")" = 1 ] && [[ $out == 'ARMATURE_INSTALL_PART must be'* ]]; }
-for v in '' 0 3 12 ' 1' '2 ' all; do
-  check "install_test.sh: ARMATURE_INSTALL_PART='$v' fails before any check" it_bad_part "$v"
+IT="$ROOT/tests/install_test.sh"; RT="$ROOT/tests/root_upgrade_test.sh"
+part_refused() { local out rc; out=$(env "$2=$3" timeout 20 bash "$1" 2>&1); rc=$?; [ "$rc" = 2 ] && [ "$(wc -l <<<"$out")" = 1 ] && [[ $out == "$2 must be"* ]]; }
+parts_of() { local PART=$2; eval "$(grep '^in_part() ' "$1")" && { in_part 1 && printf 1; in_part 2 && printf 2; true; }; }
+split_suites=("$IT ARMATURE_INSTALL_PART" "$RT ARMATURE_ROOT_UPGRADE_PART")
+for pair in "${split_suites[@]}"; do
+  read -r file var <<<"$pair"; name=${file##*/}
+  for v in '' 0 3 12 ' 1' '2 ' all; do
+    check "$name: $var='$v' fails before any check" part_refused "$file" "$var" "$v"
+  done
+  check "$name: no part runs both parts, part 1 and part 2 each run only their own" eval '[ "$(parts_of "$file" "")/$(parts_of "$file" 1)/$(parts_of "$file" 2)" = 12/1/2 ]'
 done
-it_in_part() { local PART=$1; eval "$(grep '^in_part() ' "$IT")" && { in_part 1 && printf 1; in_part 2 && printf 2; true; }; }
-check "install_test.sh: no part runs both parts, part 1 and part 2 each run only their own" eval '[ "$(it_in_part "")/$(it_in_part 1)/$(it_in_part 2)" = 12/1/2 ]'
+prop_bad_parts() {
+  local c pair file var
+  seed_rng 20261224
+  for c in $(seq 30); do
+    gen_text; [[ $TEXT != [12] ]] || TEXT+=$TEXT
+    for pair in "${split_suites[@]}"; do
+      read -r file var <<<"$pair"
+      part_refused "$file" "$var" "$TEXT" || { echo "case=$c $var='$TEXT'"; return 1; }
+    done
+  done
+}
+check "property: 30 generated part values other than 1 and 2 are each refused by both split suites" prop_bad_parts
+
+RU="$Y/ru"; export RULOG="$Y/ru.log"; mkdir -p "$RU/tests" "$RU/template/.claude" "$RU/.claude" "$RU/.github"
+cp "$ROOT/tests/_lib.sh" "$RU/tests/"; : > "$RU/.github/CODEOWNERS"
+echo '{"permissions":{"deny":["x"]}}' | tee "$RU/.claude/settings.json" > "$RU/template/.claude/settings.json"
+echo 'mkdir -p .github/workflows .github/scripts .claude/hooks && touch .github/workflows/check.yml .github/scripts/check.sh .github/scripts/check-patterns.sh REVIEW.md .claude/hooks/cloud-check.sh' > "$RU/install.sh"
+git init -q "$RU"
+read -ra RU_REAL <<<"$(sed -n 's/^AFFECTED=(\(.*\))$/\1/p' "$RT")"
+ru_run() { : > "$RULOG"; env -u ARMATURE_ROOT_UPGRADE_PART "$@" bash "$RU/tests/root_upgrade_test.sh" > "$Y/ru.out" 2>&1; }
+ru_partition() {
+  local t part want got setup=''
+  sed "s/^AFFECTED=(.*)\$/AFFECTED=($*)/" "$RT" > "$RU/tests/root_upgrade_test.sh"
+  for t; do echo 'n=${0##*/}; echo "${n%_test.sh}:${ARMATURE_ROOT_UPGRADE_PART-clear}" >> "$RULOG"' > "$RU/tests/${t}_test.sh"; done
+  git -C "$RU" add -A && git -C "$RU" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m stub || return 1
+  for part in all 1 2; do
+    want=$(for t; do p=2; [ "$t" != harness_guard ] || p=1; [ "$part" != all ] && [ "$part" != "$p" ] || echo "$t"; done)
+    if [ "$part" = all ]; then ru_run; else ru_run "ARMATURE_ROOT_UPGRADE_PART=$part"; fi || { cat "$Y/ru.out"; return 1; }
+    got=$(sed -n 's/^ok   suite \([a-z0-9_]*\) passes in the upgraded clone$/\1/p' "$Y/ru.out")
+    [ "$got" = "$want" ] && [ "$(cat "$RULOG")" = "$(sed '/./s/$/:clear/' <<<"$want")" ] || { echo "part=$part want=$want got=$got"; return 1; }
+    got=$(grep '^ok ' "$Y/ru.out" | grep -vE '^ok   (affected )?suite ')
+    [ "$part" != all ] || setup=$got
+    [ -n "$setup" ] && [ "$got" = "$setup" ] && [ "$(grep -c '^ok   affected suite ' "$Y/ru.out")" = "$(grep -c . <<<"$want")" ] ||
+      { echo "part=$part setup checks differ from the whole run"; return 1; }
+  done
+}
+check "root_upgrade_test.sh: the two parts together run every check of the whole suite, part 1 only harness_guard" ru_partition "${RU_REAL[@]}"
+prop_ru_parts() {
+  local c t names
+  seed_rng 20261225
+  for c in $(seq 12); do
+    names=(); for t in "${RU_REAL[@]}" s1 s2 s3 s4; do [ $((RANDOM % 3)) -eq 0 ] || names+=("$t"); done
+    [ "${#names[@]}" -gt 0 ] || names=(s1)
+    shuffle
+    ru_partition "${names[@]}" || { echo "case=$c list=${names[*]}"; return 1; }
+  done
+}
+check "property: over 12 generated AFFECTED lists every suite, new ones too, runs in exactly one part" eval '[ "${#RU_REAL[@]}" -ge 5 ] && prop_ru_parts'
 parts_shape() {
   awk '/^if in_part 1; then$/ { if (s != 0) bad = 1; s = 1; next }
     /^if in_part 2; then$/ { if (s != 1 || prev != "fi") bad = 1; s = 2; next }

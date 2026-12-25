@@ -298,6 +298,10 @@ Added 24/12/2026. The rows for S41 to S46 stay in `docs/plan/architecture-sre.md
 
 Standards: OWASP A01, A03 and A08. Python standard library only, no new dependency.
 
+## Faster CI again (S51)
+
+No new trust boundary, secret, permission or dependency. The new shard runs the same steps with the same read-only token. The risk is a check that silently stops running: the CI suite already fails unless the shards in `test.yml` are exactly 1 to n and every suite runs in exactly one, and AC-190 and AC-191 extend that to the two upgrade parts and to cases that run side by side.
+
 # One plan per feature in this repo (S50) security
 
 Added 24/12/2026. No sign-in, role, secret, permission or dependency added.
