@@ -1,6 +1,6 @@
 # Proposal: bring main into a feature from a cloud session
 
-Status: proposal only, 25/12/2026. Nothing here is approved and no code follows from it until the owner answers the decisions at the end and approves a plan. It changes no approved file.
+Status: the owner answered D-1 to D-5 on 25/12/2026 (question cards). This is not an approved plan: no code until the item has its own approved plan. It changes no approved file.
 
 ## Intent
 
@@ -207,10 +207,12 @@ No paid service and no new package. Agent token cost: unknown. Not deployed; ins
 | Choosing one side of conflicts automatically | loses a feature's work without anyone seeing it |
 | Update branch as the normal path | not offered when there are conflicts, and two closes will usually have one |
 
-## Decisions for the owner
+## Owner decisions (25/12/2026)
+
+The owner took the recommendation on D-1, D-2, D-4 and D-5. On D-3 the owner chose "Yes, later", so main has no GitHub rule until then.
 
 1. **D-1, which option?** Recommended: option 1, the checked script, starting with the T1 trial. Fallback: 1b, then option 3.
 2. **D-2, deny `git pull` as well?** Recommended: no, list it as a known gap in `bash-sandbox.md`. A deny would break normal pulls. It would also block `git pull --ff-only`, the safe form that only moves forward and never merges, because a deny rule cannot have exceptions. With `git merge` also denied, a session would lose the usual ways to catch up with its own branch. Other spellings would still get through.
-3. **D-3, turn on the GitHub rule for main?** Recommended: yes, now, whatever you decide above. Read from GitHub on 25/12/2026: the ruleset `bc-guides-factories-rules` is active but covers no branch, so main has no rule. Only you can fix it: GitHub, Settings, Rules, Rulesets, open it, add the default branch as target. That alone stops only deletion and force pushes. To stop direct pushes, also turn on "Require a pull request before merging" and the required checks. `template/docs/security-checks.md` has the steps, but this repo has no `check` job: name `bash`, `fsm` and `suites (1)` to `suites (5)` instead (`fsm` is already asked for in `deferred.md`, S14-fix2-sec-2).
+3. **D-3, turn on the GitHub rule for main?** **Decided: yes, later.** Recommended was: now. Read from GitHub on 25/12/2026: the ruleset `bc-guides-factories-rules` is active but covers no branch, so main has no rule. Only you can fix it: GitHub, Settings, Rules, Rulesets, open it, add the default branch as target. That alone stops only deletion and force pushes. To stop direct pushes, also turn on "Require a pull request before merging" and the required checks. `template/docs/security-checks.md` has the steps, but this repo has no `check` job: name `bash`, `fsm` and `suites (1)` to `suites (5)` instead (`fsm` is already asked for in `deferred.md`, S14-fix2-sec-2).
 4. **D-4, is your yes needed before the merge, or only at close?** Recommended: only at close, plus a yes before backing out. The merge is not saved and leaves the plan gate shut. Asking before as well adds a stop each time, and the script could not check that you said it.
 5. **D-5, when?** Recommended: the T1 trial now, and the build straight after `close-feature` lands.
