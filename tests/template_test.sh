@@ -1146,7 +1146,29 @@ bug_records() {
 }
 check "bugfix commits a bug's plan and marker, and their removal, by path (AC-181)" bug_records
 check "check-links.sh is executable" test -x "$CL"
-check "check-links.sh takes item ids by the rule item-dir.sh uses (AC-181)" has_all_in "$CL" "$T/.claude/hooks/item-dir.sh" '^[A-Za-z0-9._-]+$'
+ID_SH="$T/.claude/hooks/item-dir.sh"
+one_rule() { [ "$(grep -cF 'A-Za-z0-9._-' "$ID_SH")" = 1 ] && [ "$(grep -cF '! -L "$root' "$ID_SH")" = 1 ]; }
+check "item-dir.sh states the item id rule and the linked-path walk once each (AC-181)" one_rule
+check "check-links.sh has no link walk or id pattern of its own (AC-181)" not grep -nE -- '(\[|test) +(! +)?-[Lh] |A-Za-z0-9|a-zA-Z|:alnum:|=~' "$CL"
+id_sh_sources_cleanly() {
+  local out; out=$(bash -c 'set -eu; before=$(set +o; shopt; compgen -v | grep -v "^before$"); . "$1"; after=$(set +o; shopt; compgen -v | grep -vE "^(before|after)$"); [ "$before" = "$after" ] || echo changed' _ "$ID_SH" 2>&1) && [ -z "$out" ] || { echo "$out"; return 1; }
+}
+check "sourcing item-dir.sh prints nothing, sets no variable and changes no shell option (AC-181)" id_sh_sources_cleanly
+cl_helper_refused() {
+  local d h k; for k in missing broken nowalk noid empty; do
+    d=$(nf_dir) && nf_project "$d" claude/x || return 1; h="$d/.claude/hooks/item-dir.sh"
+    case $k in
+      missing) mv "$h" "$h.gone" ;;
+      broken) echo 'item_id_valid() {' > "$h" ;;
+      nowalk) echo 'item_id_valid() { true; }' > "$h" ;;
+      noid) echo 'item_first_link() { false; }' > "$h" ;;
+      empty) : > "$h" ;;
+    esac
+    if out=$(cd "$d" && bash .claude/skills/plan-approval/check-links.sh FEAT-a 2>&1); then echo "passed with a $k helper"; return 1; fi
+    [ "$out" = 'check-links: cannot load hooks/item-dir.sh' ] || { echo "$k: $out"; return 1; }
+  done
+}
+check "check-links.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh (AC-181)" cl_helper_refused
 cl_bad_args() {
   local d a out; d=$(nf_dir) && mkdir -p "$d/docs/plan/items" || return 1
   for a in '' . .. a/b ../x 'a b' $'a\nb' $'caf\xc3\xa9' --roots -x '*'; do
