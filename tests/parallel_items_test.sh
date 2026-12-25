@@ -6,14 +6,18 @@ pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
 
-eval "$(sed -n '/^gate() {$/,/^allowed()/p' "$ROOT/tests/hooks_test.sh")"
+through() {
+  local out; out=$(sed -n "$1,/$2/p" "$3")
+  tail -1 <<<"$out" | grep -q "$2" || { echo "no line matching $2 in $3, so the range would run the rest of that suite" >&2; return 1; }
+  printf '%s\n' "$out"
+}
+GATE=$(through '/^gate() {$/' '^allowed()' "$ROOT/tests/hooks_test.sh") || exit 1
+eval "$GATE"
 eval "$(grep -E '^(shared_hash|item_marker|root_marker)\(\) ' "$ROOT/tests/hooks_test.sh")"
-GUARD_END='^TMP=\$(mktemp -d)'
-GUARD=$(sed -n "1,/$GUARD_END/p" "$ROOT/tests/harness_guard_test.sh")
-tail -1 <<<"$GUARD" | grep -q "$GUARD_END" || { echo "no end line for the guard's readers, so sourcing them would run the whole guard suite"; exit 1; }
+GUARD=$(through 1 '^TMP=\$(mktemp -d)' "$ROOT/tests/harness_guard_test.sh") || exit 1
 guard() ( eval "$GUARD"; "$@" )
 
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d) || exit 1; trap 'rm -rf "$TMP"' EXIT
 unset $(git rev-parse --local-env-vars) GIT_TEMPLATE_DIR
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 XDG_CONFIG_HOME="$TMP/xdg"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
@@ -51,11 +55,12 @@ save record
 fork main old
 mkdir -p "$R/docs/plan/archive/root-20260101"
 g mv docs/plan/plan.md docs/plan/progress.md docs/plan/archive/root-20260101/
+for id in FEAT-a BUG-2; do mkdir -p "$R/docs/plan/items/$id" && echo "draft $id" > "$R/docs/plan/items/$id/plan.md"; done
 root_marker "$R"
 save switch
 check "control: the switched base allows no code edit" denied "$R" "$SRC"
 
-fork "$A" main; work docs/plan/items/FEAT-a docs/harness-changes/FEAT-a.md FEAT-a "$A"
+fork "$A" main; work docs/plan/items/FEAT-a docs/harness-changes/FEAT-a.md FEAT-a unused
 fork "$B" main; work docs/plan/items/BUG-2 docs/harness-changes/BUG-2.md BUG-2 "$B"
 tip_a=$(g rev-parse "$A"); tip_b=$(g rev-parse "$B")
 
@@ -82,6 +87,15 @@ for reader in linked_records doubled_ids unnamed_rows linked_changes stray_chang
 done
 check "merged tree: the guard reads the archived task and both item tasks" test "$(guard record_bases "$R" | cut -f2 | sort | tr '\n' ' ')" = "BUG-2-T1 FEAT-a-T1 S0-T1 "
 check "merged tree: the guard reads both item harness rows" test "$(guard join_changes "$R" | grep -c '^| 1/1 ')" = 2
+
+fork stale "$tip_b"
+echo 'changed after approval' >> "$R/docs/plan/items/BUG-2/plan.md"
+save stale
+g checkout -q "$A"; check "a plan changed after approval merges into $A" merge stale
+gate_holds "$A" FEAT-a "after another item's plan changed"
+g checkout -q "$B"; check "a plan changed after approval merges into $B" merge stale
+check "the changed plan's own branch still picks BUG-2" picks BUG-2
+check "the changed plan's own branch allows no code edit" denied "$R" "$SRC"
 
 fork old-a old; work docs/plan docs/harness-changes.md FEAT-a old-a
 fork old-b old; work docs/plan docs/harness-changes.md BUG-2 old-b
