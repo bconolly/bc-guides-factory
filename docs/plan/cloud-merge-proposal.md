@@ -41,7 +41,7 @@ When two features close at about the same time, the second needs main merged int
 | 1b. Option 1 as a skill the owner types | expected yes, trial first | yes | same as 1 | same as 1: the agent can still call the script itself | option 1 plus about 40 lines (estimate) | same as 1 | types `/merge-main` each time |
 | 2. Narrower deny, or a hook that decides | yes, except project threads | yes | weaker: the deny must go | any merge the hook misreads, or every merge if the hook does not load | not estimated; the guard tests must change too | each must loosen its settings | accepts a looser rule |
 | 3. GitHub's Update branch or web editor | yes, in a browser | yes | the merge is finished before `APPROVED` can be removed | call the same API through `gh api`, as it can today | none to build, some guide text | none | clicks, and edits conflicts by hand |
-| 4. Owner types `!` | UNVERIFIED | yes | same as the stopgap | nothing new | none | none | types the command |
+| 4. Owner types `!` | no (owner, 25/12/2026) | yes | same as the stopgap | nothing new | none | none | types the command |
 | 5. Avoid the merge | partly | partly | same | nothing new | small for taking turns, larger for a new close order | guide text, or a changed skill | keeps the order |
 
 ### Notes
@@ -59,7 +59,7 @@ When two features close at about the same time, the second needs main merged int
 
 **3. GitHub.** The button appears "when there are no merge conflicts and the branch is behind the base branch" ([keeping in sync](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/keeping-your-pull-request-in-sync-with-the-base-branch)). It is also switched off as a standing offer in this repo. The web editor handles "simple competing line change conflicts"; "For other conflicts, use the command line." ([web editor](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/addressing-merge-conflicts/resolving-a-merge-conflict-on-github)). The API works "by merging HEAD from the base branch" ([REST](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch)). All three put a finished commit on the branch. The session must then `git pull --ff-only` and remove `APPROVED` in a later commit.
 
-**4. `!`.** It runs commands "directly without going through Claude" ([interactive mode](https://code.claude.com/docs/en/interactive-mode)). The cloud pages list no such feature, and whether deny rules apply to it is not stated: both UNVERIFIED. Task 1 tries it, because it costs nothing.
+**4. `!`.** It runs commands "directly without going through Claude" ([interactive mode](https://code.claude.com/docs/en/interactive-mode)). It does not work in a cloud session (owner, 25/12/2026), so this option is ruled out there. On the owner's own computer it is only another way to do the stopgap. Whether deny rules apply to it is not stated: UNVERIFIED.
 
 **5. Avoiding it.**
 - Taking turns helps only if the second feature branches from main after the first has merged. Otherwise it still needs main.
@@ -159,7 +159,7 @@ One item, `FEAT-cloud-merge`, on its own branch. It is a script with no app, so 
 
 | Task | Name | AC | Files | Lines (estimate) | Properties |
 |---|---|---|---|---|---|
-| T1 | Cloud trial **[owner runs it and reads the result]** | none: enables the rest | `docs/spikes/cloud-merge.md`. In a throwaway repo and a cloud session, in Accept edits and in Auto: does a script holding `git merge` run, is the clone shallow, does fetch work, does `!` exist | 40 | n/a: research note |
+| T1 | Cloud trial **[owner runs it and reads the result]** | none: enables the rest | `docs/spikes/cloud-merge.md`. In a throwaway repo and a cloud session, in Accept edits and in Auto: does a script holding `git merge` run, is the clone shallow, does fetch work | 40 | n/a: research note |
 | T2 | Merge script | AC-1 to AC-7 | new `merge-main.sh`, new `tests/merge_main_test.sh`, `tests/run-all.sh` | 380 | for generated repo states, the commit id never moves, exit 2 or 3 changes nothing, and exit 0 or 1 means that exact merge is open with no `APPROVED` |
 | T3 | Back out | AC-8 | the same script and test | 140 | for generated conflicts, merge then back out gives the starting state |
 | T4 | Skill and guides | AC-9, AC-10 | `template/.claude/skills/close-feature/SKILL.md`, `template/docs/{parallel-items,bash-sandbox}.md`, `tests/template_test.sh` | 130 | n/a: prose with static checks |
