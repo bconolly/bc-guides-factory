@@ -195,6 +195,20 @@ No screens. Approved by the owner on 23/12/2026.
 - AC-94: No existing check is removed or weakened. A check that is only renamed is listed with its old and new name in `docs/harness-changes.md`.
 - AC-95: On the pull request's own CI run the slowest shard finishes in under 8 minutes.
 
+## Hidden character check and workflow pins (S23) acceptance criteria
+
+No screens.
+
+- AC-131: In any text file, the installed hidden character check reports a bidi control that follows a stray invalid byte. For a file that `.gitattributes` makes git check out in another encoding, it checks the text the commit holds.
+- AC-132: Each report of that check is one line, with control characters in a file name shown escaped. A run with no file list names each submodule under `.github/` or `.claude/` that it did not check, and still passes.
+- AC-133: A real PNG, JPEG, GIF, WebP or PDF passes that check in any folder. A file with only the name or only the first bytes of one is still checked, and so is an SVG.
+- AC-134: `template/docs/security-checks.md` gives one command that leaves out a file or a submodule. A test runs the command as written there.
+- AC-135: The CI suite fails when a file is added to or removed from `.github/workflows/`, except an added exact copy of a workflow of the same name in `template/.github/workflows/`, and when any installed workflow gains a second `permissions` key or write access.
+- AC-136: The pinned-action checks pass only when the value of every `uses` key is itself a full commit. A commit in a comment, a `? uses` or escaped key, a lone CR or a NUL byte never hides an unpinned action.
+- AC-137: No existing check is removed or weakened, apart from the image and PDF rule in AC-133 and the four Ctrl-C checks deleted in P1-T7-flaky-1, and a renamed check is listed with both names. The S22-fix1 record rows match what was built.
+- AC-156: The workflow checks refuse a container image, in `container:`, `image:` or a service, unless it is pinned by its full digest. Every installed workflow and every one of this repository passes.
+- AC-157: The workflow checks accept a list of plain quoted items, such as `branches: ["main"]`, and a comment that holds quotes. A comment that mentions `uses` or `permissions` is still refused, with or without quotes, except at the end of the `permissions:` line or, for `uses`, of a pinned `uses:` line. Each refusal says which form is accepted.
+
 # Second feature (P1 rest and P2): acceptance criteria
 
 No screens. From `docs/plan/second-feature-proposal.md`, approved for planning by the owner on 22/12/2026.
@@ -284,18 +298,20 @@ No screens. The new end of an install whose settings file was kept:
 
 No screens. Messages only.
 
-- AC-111: `doctor` warns after any capability install that did not finish, whatever exit code the installer or a tool it runs gives, and also when the version record could not be written.
-- AC-112: After an uninstall says it kept a file, no later install or uninstall replaces or removes that file without `--force`.
-- AC-113: `cap.sh` prints no control characters from a project's or a capability's files. It never suggests a command that holds an invalid name. `status` and `uninstall` finish when a link, folder or pipe stands where a file should be.
+- AC-111: `doctor` warns after any install run through `cap.sh` that did not finish, whatever exit code the installer or a tool it runs gives, and also when the version record could not be written. It covers an install once the capability's installer has started; when `.armature` cannot be opened, `cap.sh install` stops first with a clear message.
+- AC-112: After an uninstall says it kept a file, no later install or uninstall replaces or removes that file without `--force`, while the project's record `.armature/active-security.sha256` is present and undamaged. The protection ends if an install or uninstall runs while the file is gone. With a record it can tell is damaged, an install or uninstall without `--force` still keeps every file already there that the running version ships. The README says to commit that file and what happens when it is lost or damaged.
+- AC-113: `cap.sh`'s own messages, and those of the `active-security` installer, hold no control characters from a project's or a capability's files. Output of other capability scripts is not covered. It never suggests a command that holds an invalid name. `status` and `uninstall` finish when a link, folder or pipe stands where a file should be.
 - AC-114: A crash inside `cargo fuzz list` is reported as a tool error with exit 2, not as a crashed target.
-- AC-115: Auto-update rejects a React draft that has no test. The React check fails when no test ran. A rejected draft leaves no verified stamp, and the log says which test failed.
+- AC-115: Auto-update rejects a React draft that has no test. The React check fails when no test ran. A rejected draft leaves no verified stamp, and the log says which test failed. This does not cover a draft test written to attack the check, because draft tests run without a sandbox.
 - AC-117: Each rule that two shipped checks share has one copy, or a test fails when the copies differ.
 - AC-118: Setup stops before reading a secret when it cannot hide typing. A failed or interrupted read never reuses an earlier answer, and the secret is not passed on to other programs.
 - AC-119: A new rag install gets a random database password and pinned images, and its ports are reachable from the same computer only. A failed read never replaces an existing `.env`. CI installs `srt` from a lock file with hashes.
 - AC-120: Each gap listed for S35-T5 has a case that fails when the gap is put back.
 - AC-121: The tests listed for S35-T6 try new generated cases on each run and print the seed, and each fails on the break named in its row.
 - AC-122: An ET-8 run that aborts never counts as a pass. `split.sh` works without `sha256sum` or stops with a clear message. A failed state write stops `hillclimb-state.sh`.
-- AC-123: Each record or guide named for S35-T8 matches the code and the owner's decisions.
+- AC-123: Each record or guide named for S35-T8 matches the code and the owner's decisions. The reviewers' instructions say that a finding closed only by documentation is not fixed while it still breaks a criterion as worded.
+- AC-138: Auto-update rejects a Rust draft that has no test of its own. The React check stamps an entry only when a passing test really imports it, not when the import is only in a comment or a string.
+- AC-139: Each gap listed for S35-T10 has a test that fails when the gap is put back.
 
 # UX: SRE report (S40), added 24/12/2026
 
@@ -328,6 +344,25 @@ The ids below are examples, and the findings table is shortened.
 - AC-154: No table text and no owner quote from the records is copied into a report. It points to the line instead.
 - AC-155: `cap.sh validate` accepts the capability, nothing under `template/` changes, and the full suite and lint pass. One run on this repo is recorded in `docs/evals.md`.
 
+## Faster CI again (S51) acceptance criteria
+
+- AC-190: Across the CI shards every suite in `tests/run-all.sh` still runs exactly once, and the two parts of `tests/root_upgrade_test.sh` together run every check of the whole suite. With no shard or part set, everything runs as before. An invalid part fails and runs nothing.
+- AC-191: No check is removed or weakened. A check that now runs its cases side by side still runs every case, and fails when any case fails or does not finish.
+- AC-192: On three CI runs in a row of the pull request, the slowest shard finishes in under 8 minutes.
+- AC-193: The harness guard finds the same task for a commit as before, for every commit in this repository since the Baseline and for generated histories and progress records, and its check of every task's row no longer asks git about each commit and recorded base one at a time.
+
+# One plan per feature in this repo (S50) acceptance criteria, added 24/12/2026
+
+No screens.
+
+- AC-175: `docs/plan/items/<id>/plan.md` and `APPROVED` have the same code owner and protected-path treatment as the root pair, here and in the template.
+- AC-176: The harness guard finds a commit's task in the root, item and archived progress records. Moving a record unchanged between those places never changes its answer. A task id found in two records, or a linked record, fails the guard.
+- AC-177: Each item records harness changes in `docs/harness-changes/<id>.md`. The guard reads those files with the existing table. The Baseline line stays in `docs/harness-changes.md` and is still pinned.
+- AC-178: The SRE report counts done rows from the root, item and archived records, and cites the file each came from.
+- AC-179: In a throwaway repo, two item branches that each plan, approve, record progress and add a harness row merge in either order with no conflict, and each branch's gate still picks its own item.
+- AC-180: After the switch, every task unfinished on `main` is in exactly one item plan with its criteria, no finished task is, and the old plan and progress record are in the archive unchanged, apart from S50-T8's own row.
+- AC-181: `inquisitor` stops when a feature's named `security.md` does not exist (a bug item may have none). Work added to a bug after its first review gets a full first-turn review. The item commands refuse a linked item folder or marker.
+
 # UX: rag use in the SRE report (S41), added 24/12/2026
 
 Two new options and one part of the text report. No screens. The numbers are examples.
@@ -346,4 +381,5 @@ Two new options and one part of the text report. No screens. The numbers are exa
 - AC-171: With `--rag-log FILE`, the report shows searches, searches that returned nothing, refused searches and entry fetches, in total and for the last 30 days, with the first and last day. It raises `rag-unused` when the newest timed call is more than 30 days old, and `rag-empty` when at least 10 searches in the last 30 days include at least half that returned nothing. With no log, or an empty one, `rag` reads "not measured", never zero.
 - AC-172: With `--rag-eval FILE` (a `hit_rate.py --out` file), the report shows hit@1, hit@3, MRR@10 and the number of queries. A run with the `hash` embedder is marked as a smoke test, not a measure of quality.
 - AC-173: No query, entry id, error text, project name or file path from either file reaches a report or an error message. Log lines that cannot be read are counted and shown. If no line can be read, or the eval file is broken, the report is INCOMPLETE with exit 1.
-- AC-174: One report from a real `rag` call log is recorded in `docs/evals.md`, and the full suite and lint pass.
+- AC-174: One report from a real `rag` call log is recorded in `docs/evals.md`. It belongs to the later task RAG-2, not to S41.
+- AC-195: The `rag` server creates its call log so that only its owner can read it. The guide says to keep the call log and the eval file outside any repo. The README check tells options with a hyphen apart. A test feeds a line the server really logged to the report.

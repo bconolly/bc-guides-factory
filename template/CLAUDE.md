@@ -23,4 +23,4 @@ Built with the "Beyond vibe coding" workflow. The build plan for this project is
 - Never add a dependency without checking it exists, is maintained and is the intended package.
 
 ## Review loop
-- Any failed check goes back to the developer. After three review turns, stop and ask the owner before continuing.
+- Any failed check goes back to the techmarine. After three review turns, stop and ask the owner before continuing.

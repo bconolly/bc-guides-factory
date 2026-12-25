@@ -318,7 +318,6 @@ Each task is test first, 400 lines or fewer, and ends with the lint command and 
 | **S40-T3** | Decisions file; merged against reported | `decisions.py`, `report.py`, tests | 240 | R4, R13 | Row order does not matter except the latest decision wins. Merged is never above reported |
 | **S40-T4** | README, row in `capabilities/README.md`, proof run on this repo | docs, tests | 130 | R1, R2, R16 | n/a: docs and a run |
 | **S41-T1** | Add `ts` to the `rag` log. Read the log and a `hit_rate.py` result | `capabilities/rag/rag/mcp_server.py`, `capabilities/rag/tests/`, `rag_use.py`, tests | 280 | R3, R7 | No byte of any query reaches the report. Old lines with no time still count |
-| **S41-T2** | Owner step: turn on `RAG_MCP_LOG` in a project that uses `rag`, work normally, run the report | row in `docs/evals.md` | 10 | R3 | n/a: owner step |
 | **S42-T1** | Spike from public docs: OTLP JSON layout and attribute names; Wrangler environment inheritance; synthetic fixtures | `docs/spikes/sre-formats.md`, `tests/fixtures/sre/` | 150 | R7, R10 | n/a: findings only |
 | **S42-T2** | `sre.toml` schema, criteria list, coverage, `check-config` | `baseline.py`, `sre.py`, tests | 380 | R5, R15 | Every criterion is in exactly one of flow, not a flow, unclassified. Covered is never above total. Any TOML is accepted or refused with a reason |
 | **S42-T3** | Wrangler reader and its rule | `wrangler.py`, tests | 280 | R6, R7 | Comment removal never changes a string. The three formats give the same result. No `vars` name or value is ever returned |
@@ -347,7 +346,7 @@ Each task is test first, 400 lines or fewer, and ends with the lint command and 
 Checked at the end of each slice, with the task that proves it:
 
 - **S40:** R1, R2, R16 (T4); R4 for new, open and gone (T1, T3); R13 for misses (T2).
-- **S41:** R3 for the `rag` capability (T1, T2).
+- **S41:** R3 for the `rag` capability (T1; first real report in RAG-2).
 - **S42:** R5 and R6 (T6); R7 for files (T4, T5); R10 for files (T5); R3 for RAG in apps and R13 for failures (T6).
 - **S43:** R8, R9 and R10 for GitHub (T8); R11 for apps (T7); R16 for install (T3).
 - **S44:** R12 (T4); R16 for the plugin (T3). **S45:** R14 and R7 for Cloudflare (T3). **S46:** R15, and R4 for merged findings (T3).
@@ -409,7 +408,7 @@ These belong to this set and move to `docs/plan/security.md` when the plan is ap
 | Question | Answer |
 |---|---|
 | First plan | S40 only. S41 to S46 are planned later |
-| S41 | `rag` use only (AC-170 to AC-174). Verdicts on harness changes are dropped: on 24/12/2026 none of the 11 merged `.claude/` changes visible in a shallow clone could get a real verdict from 150 finished tasks. S41-T2 below is now the owner step (was S41-T3), and `verdict.py` starts in S43-T7 for deployed changes only |
+| S41 | `rag` use only (AC-170 to AC-174). Verdicts on harness changes are dropped: on 24/12/2026 none of the 11 merged `.claude/` changes visible in a shallow clone could get a real verdict from 150 finished tasks. The owner step is now RAG-2 in the live plan (owner, 25/12/2026), and `verdict.py` starts in S43-T7 for deployed changes only |
 | 1 What a pull request holds after shadow | A proposal |
 | 2 A model in scheduled runs | No, for now |
 | 3 Telemetry in a public repo | Not collected on a schedule unless `sre.toml` opts in |

@@ -29,7 +29,7 @@ Defence in depth for what Armature builds, against traditional and AI-based atta
 All security work is static or review-based:
 
 - `security-audit` (vendored from Cloudflare, MIT) runs in guidance mode for every review, and in full audit mode only when asked. It allows running target code inside an OS sandbox, but the template supplies no sandbox. Without one it runs nothing and marks findings `needs_validation`.
-- `security-plan`, the STRIDE table in `docs/plan/security.md`, and the `security-reviewer` agent.
+- `security-plan`, the STRIDE table in `docs/plan/security.md`, and the `inquisitor` agent.
 - CI (`template/.github/workflows/ci.yml`) has `cargo audit`, `npm audit`, CycloneDX SBOMs, actions pinned by SHA and read-only permissions.
 - `settings.json` has Read denies for secret files and Edit denies for harness files. The `plan-gate.sh` hook fails closed.
 

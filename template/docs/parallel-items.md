@@ -57,7 +57,7 @@ A later feature moves nothing, and other items' unfinished tasks do not block it
 
 ## Building an item
 
-`build-slice` reads the item's `architecture.md` and `security.md` together with the shared ones. `security-reviewer` will not pass an item task unless the item's `security.md` is named to it.
+`build-slice` reads the item's `architecture.md` and `security.md` together with the shared ones. `inquisitor` will not pass an item task unless the item's `security.md` is named to it.
 
 ## Fixing a bug
 

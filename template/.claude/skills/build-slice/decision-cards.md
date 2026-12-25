@@ -55,5 +55,5 @@ If skipped: <the same finding can repeat>
 Answer:   yes / no
 ```
 - Only the owner's answer writes anything. Ingest is never run from an agent turn without a yes for that entry. A no ends it.
-- On yes, the developer drafts the entry in the RAG library the normal way: its own tests, `scripts/verify.sh`, then ingest. The header carries `source: <path>@<sha>` and `source_quote:` (the capability README lists the fields).
-- Finding text never goes into the entry unreviewed. It is written from the fixed code by the developer, and the owner reads the entry before ingest.
+- On yes, the techmarine drafts the entry in the RAG library the normal way: its own tests, `scripts/verify.sh`, then ingest. The header carries `source: <path>@<sha>` and `source_quote:` (the capability README lists the fields).
+- Finding text never goes into the entry unreviewed. It is written from the fixed code by the techmarine, and the owner reads the entry before ingest.

@@ -1,11 +1,11 @@
 ---
 name: tdd
-description: Red, green, refactor for one task, with what to check when and what proof to keep. Preloaded into the developer agent.
+description: Red, green, refactor for one task, with what to check when and what proof to keep. Preloaded into the techmarine agent.
 ---
 # Test-driven development
 
 ## Purpose
-The developer always works test first. Each change is small, proven and checked.
+The techmarine always works test first. Each change is small, proven and checked.
 
 ## Steps
 1. Red: write a failing test for the next behaviour. Run it. Keep the failing line.
@@ -27,13 +27,13 @@ The developer always works test first. Each change is small, proven and checked.
 | Every task | The tests for that task |
 | Every finished slice | All tests |
 
-If any check fails, the work goes back to the developer.
+If any check fails, the work goes back to the techmarine.
 
 ## Proof to keep
-The failing test line, the passing summary line, the lint result, and a screenshot for UI work. Report them in the developer's fixed format. Do not claim a result you did not see.
+The failing test line, the passing summary line, the lint result, and a screenshot for UI work. Report them in the techmarine's fixed format. Do not claim a result you did not see.
 
 ## Output file
-None. The proof goes in the developer's report.
+None. The proof goes in the techmarine's report.
 
 ## Done when
 The task's tests pass, the linter is clean, and the proof is in the report, and each named property has a passing test, or `n/a` is stated with a reason, and mutation and coverage results are reported or `n/a` is stated with a reason.
