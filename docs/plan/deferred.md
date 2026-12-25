@@ -567,3 +567,7 @@ Card answers. The chosen rows are planned in slice S15.
 | REN-3-sec-5 | REN-3 | installer.md: an upgrade keeps owner edits in the old reviewer files and prints no notice naming leftover old agents | inquisitor | open |
 | REN-3-sec-6 | REN-3 | installer.md: a kept, owner-edited skill still calls the old agent names, so say to merge it before deleting them | inquisitor | open |
 | REN-3-sec-7 | REN-3 | .claude/harness-base/manifest.sha256 lists the old agent paths, so a root upgrade may keep commissar.md and inquisitor.md as unknown | inquisitor | open |
+| P2-T1-code-6 | P2-T1 | a progress.md whose first header cell is ID is refused as an unfinished task named ID; accept id beside task and task id for the first row only (template/.claude/skills/close-feature/close-check.sh:84) | commissar | open |
+| P2-T1-sec-5 | P2-T1 | show the owner each REMOVED id with its quoted words and have the owner reconfirm it in that session before the close (template/.claude/skills/close-feature/SKILL.md) | inquisitor | open |
+| P2-T1-sec-6 | P2-T1 | an awk that fails or is killed leaves the bad list empty, so the script prints ok with exit 0; end the assignment with a failure branch and test it with a failing awk (template/.claude/skills/build-slice/check-deferred.sh:8) | inquisitor | open |
+| P2-T1-sec-7 | P2-T1 | every row whose id is the word id is skipped as a header, not only the first; skip the first one only (template/.claude/skills/build-slice/check-deferred.sh:11) | inquisitor | open |
