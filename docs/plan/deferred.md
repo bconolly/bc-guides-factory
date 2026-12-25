@@ -586,6 +586,7 @@ Card answers. The chosen rows are planned in slice S15.
 | S50-T4-sec-3 | S50-T4 | a record named in another letter case, such as Progress.md, is skipped without a word on a case-sensitive disk, as the root record is (capabilities/sre/project/.github/sre/records.py) | inquisitor | open |
 | S50-T4-sec-4 | S50-T4 | docs/plan/security.md has no S50 row for item and archived records reaching the SRE report; the general SRE row covers it | inquisitor | open |
 | S50-T4-sec-5 | S50-T4 | a row copied into two records is counted twice; the README says so, and only this repo's guard refuses the doubled id (capabilities/sre/project/.github/sre/records.py) | inquisitor | open |
+| S50-T4-fix1-code-4 | S50-T4-fix1 | older than this task: ids with a letter suffix (P1-T3a) or ending -flaky-<n> or -merge<n> are not taken, so a miss naming only one reads no task id (capabilities/sre/project/.github/sre/report.py:28) | commissar | open |
 | S51-T2-code-2 | S51-T2 | the part check and in_part are a second copy of those in install_test.sh; put them in one helper both suites source, and update parts_of in ci_test.sh (tests/root_upgrade_test.sh:3) | commissar | open |
 | S51-T2-sec-2 | S51-T2 | if the owner ever requires status checks, the list must include suites (5), now named in S21-T2-sec-3 (.github/workflows/test.yml:29) | inquisitor | open |
 | S51-T2-sec-3 | S51-T2 | the same copied part check as S51-T2-code-2, seen as a low drift risk (tests/root_upgrade_test.sh:3) | inquisitor | open |
