@@ -186,7 +186,7 @@
 | S50-T5 | done | 2 | base: 8238cf338cd20cb60b72ed65daa05e17b20cafc3, head: 4a6e68c1c35edd68ca9fbdb41717158d85261838, code: PASS, sec: PASS, deferred: 0, closed: code-1@2f, code-2@2f, code-3@2f, sec-1@2f, sec-2@2f, sec-3@2f |
 | S50-T6 | building | 1 | base: 360f87239b1e9ec70179a5623890fda5b4848a0a, msg: "We should address the duplication that's a failure of the factory", msg: "Yes" |
 | S50-T6-fix1 | reviewing | 2 | base: 71fddd93c0efb72b41c5718e14e31d8214e712cb |
-| S50-T4-fix1 | reviewing | 2 | base: 5d1922b0f4beb614bfea8e6b80486db7df9451ff |
+| S50-T4-fix1 | done | 2 | base: 5d1922b0f4beb614bfea8e6b80486db7df9451ff, head: a98874a4df335cfa3e90375358d2f2be3dee5dbd, code: PASS, sec: PASS, deferred: 1, closed: code-1@2f, code-2@2f, code-3@2f, code-4@1d |
 | S51-T2 | done | 1 | base: 45fdbc8c661a5bcef7ab15704f802d30888953ea, head: 32ccdd78f5098ed396a13898622a897f2ea94a64, code: CHANGES, sec: CHANGES, owner accepted S51-T2-code-1, S51-T2-sec-1, 24/12/2026, deferred: 3, closed: code-1@1a, code-2@1d, sec-1@1a, sec-2@1d, sec-3@1d, msg: "Accept sec-1 and code-1 (Recommended)" |
 | S51-T3 | done | 3 | base: 9d0a1113aff658a93df2b8d50d6b358194afdee9, head: 5e20f3590092d2d9daeadb7461d4b9724ca21bbd, code: CHANGES, sec: CHANGES, owner accepted S51-T3-code-1, S51-T3-sec-1, 25/12/2026, deferred: 1, closed: code-1@3a, code-2@2f, code-3@2f, code-4@2f, code-5@3f, sec-1@3a, sec-2@1d, msg: "Accept code-1 and sec-1 (Recommended)" |
 | S41-T1 | done | 1 | base: b8e4078ceee722a2e869536d1adb1cfee8025a16, head: adf76ba336a91677a6c998b1ec671fa2ad399dba, code: PASS, sec: PASS, deferred: 4, closed: code-1@1d, sec-1@1d, sec-2@1d, sec-3@1d |
