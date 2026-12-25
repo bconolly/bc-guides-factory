@@ -19,9 +19,10 @@ C="$W/clone"
 git clone -q "$ROOT" "$C" || { echo "FAIL clone"; exit 1; }
 up=$(cd "$C" && env -u CLAUDECODE bash install.sh --upgrade --no-commit . </dev/null 2>&1); rc=$?
 check "the upgrade of a clone of this repo's HEAD exits 0 without prompts" test "$rc" = 0
-for f in .github/workflows/check.yml .github/scripts/check.sh .github/scripts/check-patterns.sh REVIEW.md .claude/hooks/cloud-check.sh; do
+for f in .github/workflows/check.yml .github/scripts/check.sh .github/scripts/check-patterns.sh .claude/hooks/cloud-check.sh; do
   check "after the upgrade the clone has $f" test -f "$C/$f"
 done
+check "the upgrade keeps the root's own REVIEW.md" cmp -s "$C/REVIEW.md" "$ROOT/REVIEW.md"
 check "the clone still has .github/CODEOWNERS (it existed before the upgrade, so this only proves it was not lost)" test -f "$C/.github/CODEOWNERS"
 deny_missing() { jq -rn --slurpfile t "$ROOT/template/.claude/settings.json" --slurpfile i "$1" '($t[0].permissions.deny - ($i[0].permissions.deny // []))[]' 2>&1; }
 if grep -q "kept .claude/settings.json" <<<"$up"; then
