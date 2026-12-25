@@ -70,4 +70,4 @@ P2-T3-fix1 joins this work to the one-plan-per-feature change: the close step us
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [ ] Plan approved
+- [x] Plan approved: by the owner on a card, "Yes, approve it (Recommended)", 25/12/2026, for code edits on `claude/serene-edison-junucz`
