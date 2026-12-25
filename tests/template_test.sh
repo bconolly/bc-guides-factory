@@ -1089,4 +1089,53 @@ bug_offer() {
 }
 check "the new bug command up to mkdir only looks an id up (P1-fix1)" bug_offer
 check "bugfix item mode keeps one row, so it names no second one (P1-fix1-code-5)" not grep -qF 'second row' "$TMPD/step10.md"
+CR="$T/.claude/agents/commissar.md"
+check "inquisitor stops on a named security.md that does not exist, unless it is a bug item's (AC-181)" has_all "$SR" 'If a named file does not exist: a bug item'"'"'s (`docs/plan/items/BUG-<n>/security.md`) is noted and the rest checked; for any other, stop, say so and never give `VERDICT: PASS`'
+widened_same() { local a b k='Widened work, an exception to the turns 2 to 4 rules'; a=$(grep -F -- "$k" "$SR") && b=$(grep -F -- "$k" "$CR") && [ "$a" = "$b" ] && [[ $a == *'`widened at turn <n>: <files>`, turn <n>+1 also reviews those files as turn 1 does'* ]]; }
+check "both reviewers give work added to a bug row a full turn 1 review, in one wording (AC-181)" widened_same
+check "bugfix notes what was widened, redoes steps 2, 5 and 6 for it and tells both reviewers (AC-181)" has_all "$TMPD/step10.md" 'add `widened at turn <n>: <files>` to the row' 'steps 2, 5 and 6 apply in full to the added work' 'both reviewers get the note'
+check "bugfix names the kept commits in the feature's first task row (AC-181)" has_all "$TMPD/step10.md" 'name their commit ids in its first task row'
+check "bugfix legacy resume re-applies the stopped commits after a new base (AC-181)" has_all "$bf" 'revert only its code commits' 'set the row'"'"'s `base:` to the new HEAD' 're-apply them with `git cherry-pick`'
+LINK='[ ! -L docs ] && [ ! -L docs/plan ] && [ ! -L docs/plan/items ] && [ ! -L docs/plan/items/<id> ] && [ ! -L docs/plan/items/<id>/APPROVED ]'
+RLINK='[ ! -L docs ] && [ ! -L docs/plan ] && [ ! -L docs/plan/APPROVED ]'
+CHECK_AT='[ ! -L docs/plan/items/<id>/APPROVED ]'; REC_AT='docs: BUG-<n> records'; LEGACY_AT='mkdir -p docs/plan && printf'
+lk_project() { bug_project "$1" item/BUG-1 && doc_run "$1" "$bf" "$START_AT" && doc_run "$1" "$PAS" "$PLAN_AT"; }
+lk_link() { local o="$1.out"; mkdir -p "$o" && { [ ! -e "$1/$2" ] || mv "$1/$2" "$o/moved"; } && ln -s "$o/moved" "$1/$2" && cp -R "$o" "$o.keep"; }
+lk_refuses() {
+  local f=$1 k=$2 want=$3 c d base p DOC_ID=BUG-1; shift 3; c=$(doc_cmd "$f" "$k"); want=${want//<id>/BUG-1}
+  [ -n "$c" ] && [[ $c == *"$want"* ]] || { echo "no link check in: $k"; return 1; }
+  [ "$k" != "$START_AT" ] || c=$(DOC_N=2 doc_cmd "$f" "$k")
+  base=$(nf_dir) && lk_project "$base" || { echo "no project"; return 1; }
+  d=$(nf_dir) && cp -R "$base/." "$d" && (cd "$d" && bash -c "$c") >/dev/null 2>&1 || { echo "fails with no link: $k"; return 1; }
+  for p in "$@"; do
+    d=$(nf_dir) && cp -R "$base/." "$d" && lk_link "$d" "$p" || return 1
+    if (cd "$d" && bash -c "$c") >/dev/null 2>&1; then echo "ran with a link at $p: $k"; return 1; fi
+    diff -r "$d.out" "$d.out.keep" >/dev/null || { echo "wrote outside through $p: $k"; return 1; }
+  done
+}
+ITEM_LINKS=(docs docs/plan docs/plan/items docs/plan/items/BUG-1 docs/plan/items/BUG-1/APPROVED)
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+check "the link check is one command in plan-approval Item mode (AC-181)" test "$(doc_cmd "$PAS" "$CHECK_AT")" = "${LINK//<id>/FEAT-a}"
+for k in "$CHECK_AT" "$PLAN_AT" "$SEC_AT" "$ITEM_AT"; do
+  check "plan-approval item command refuses a linked folder or marker: $k (AC-181)" lk_refuses "$PAS" "$k" "$LINK" "${ITEM_LINKS[@]}"
+done
+for k in "$RESUME_AT" "$BUGHASH_AT" "$REC_AT"; do
+  check "bugfix item command refuses a linked folder or marker: $k (AC-181)" lk_refuses "$bf" "$k" "$LINK" "${ITEM_LINKS[@]}"
+done
+check "the new bug command refuses a link at docs, docs/plan, items or archive (AC-181)" lk_refuses "$bf" "$START_AT" "$LINK" docs docs/plan docs/plan/items docs/plan/items/BUG-2 docs/plan/archive
+for k in "$ROOT_AT" "$LEGACY_AT"; do
+  check "the root marker command refuses a link at docs, docs/plan or APPROVED: $k (AC-181)" lk_refuses "$PAS" "$k" "$RLINK" docs docs/plan docs/plan/APPROVED
+done
+lk_no_walk() {
+  local d DOC_ID=BUG-1; d=$(nf_dir) && lk_project "$d" && mkdir -p "$d.out/BUG-2" && ln -s "$d.out" "$d/docs/plan/mockups" || return 1
+  DOC_N=2 doc_run "$d" "$bf" "$START_AT" || { echo "the id look-up walked outside the project"; return 1; }
+}
+check "the new bug id look-up does not follow a link out of docs/plan (AC-181)" lk_no_walk
+bug_records() {
+  local d DOC_ID=BUG-1 m=docs/plan/items/BUG-1/APPROVED; d=$(nf_dir) && lk_project "$d" && doc_run "$d" "$PAS" "$ITEM_AT" && echo x > "$d/src.other" || return 1
+  doc_run "$d" "$bf" "$REC_AT" && git -C "$d" cat-file -e "HEAD:$m" || { echo "plan and marker not committed"; return 1; }
+  [ "$(git -C "$d" show --name-only --format= HEAD | grep -cv '^docs/plan/items/BUG-1/')" = 0 ] || { echo "committed more than the item"; return 1; }
+  doc_run "$d" "$bf" "$BUGRM_AT" && doc_run "$d" "$bf" "$REC_AT" && ! git -C "$d" cat-file -e "HEAD:$m" 2>/dev/null || { echo "the old approved marker stays in Git"; return 1; }
+}
+check "bugfix commits a bug's plan and marker, and their removal, by path (AC-181)" bug_records
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
