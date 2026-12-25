@@ -183,4 +183,4 @@
 | S50-T3 | done | 1 | base: 8d6ff21b961781cdc3f749e3609630c82d6d0560, head: a43f9e02225ebbe914b674dd616e739dc3597613, code: PASS, sec: PASS, deferred: 5, closed: code-1@1d, sec-1@1d, sec-2@1d, sec-3@1d, sec-4@1d |
 | S50-T4 | done | 2 | base: 97c198eb7011dd8157eca627b29ae2d13718d44c, head: a1259ca51c67be102b6f4275eb482e007cf79097, code: PASS, sec: PASS, deferred: 6, closed: code-1@2f, code-2@2f, code-3@1d, code-4@2f, code-5@2d, sec-1@2f, sec-2@1d, sec-3@1d, sec-4@1d, sec-5@1d |
 | S50-T5 | done | 2 | base: 8238cf338cd20cb60b72ed65daa05e17b20cafc3, head: 4a6e68c1c35edd68ca9fbdb41717158d85261838, code: PASS, sec: PASS, deferred: 0, closed: code-1@2f, code-2@2f, code-3@2f, sec-1@2f, sec-2@2f, sec-3@2f |
-| S50-T6 | building | 1 | base: 360f87239b1e9ec70179a5623890fda5b4848a0a |
+| S50-T6 | building | 1 | base: 360f87239b1e9ec70179a5623890fda5b4848a0a, msg: "We should address the duplication that's a failure of the factory", msg: "Yes" |
