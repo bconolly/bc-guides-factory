@@ -1155,6 +1155,82 @@ def moved_records_name_their_slices():
         this_repo_names_its_slices(root)
 
 
+def misses_left(missed, named, plan=""):
+    """The open misses when one miss names `missed` and one eval task's Source names `named`."""
+    with tempfile.TemporaryDirectory() as made:
+        write(Path(made), {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, [["15/12/2026", missed, "a", "b", "c", "1"]]),
+                           records.TASKS: "## Tasks\n" + table(records._TASKS, [["ET-1", "a", "b", "c", named, "approved"]])})
+        return records.reviewer_misses(Path(made))
+
+
+def item_ids_close_their_misses():
+    """A FIX id is local to its bug, so another bug's never stands for it. The bug itself does."""
+    for name in ("FEAT-close-T5", "FEAT-close", "FEAT-ci-gates-T1-code-2", "FEAT-close-fix1", "BUG-7/FIX-1",
+                 "BUG-7/FIX-1-sec-2", "BUG-2-T1-code-2"):
+        assert not misses_left(name, "slice %s, base x." % name), name
+        assert not misses_left("docs: %s" % name, name), name
+    for missed, named in (("BUG-7/FIX-1", "BUG-3/FIX-1"), ("BUG-7/FIX-1", "FIX-1"), ("FEAT-close-T5", "FEAT-close-T6"),
+                          ("FEAT-close-T5", "FEAT-close"), ("BUG-7/FIX-1-code-1", "BUG-7/FIX-1-code-2")):
+        assert len(misses_left(missed, named)) == 1, (missed, named)
+    for missed, named in (("BUG-7/FIX-1", "BUG-7"), ("BUG-7", "BUG-7/FIX-1"), ("S1/S2", "S2"), ("S1-T1/S1-T2", "S1-T1")):
+        assert not misses_left(missed, named), (missed, named)
+
+
+def item_slices_are_named():
+    plan = "## Slices and tasks\n" + table(["Task id", "Slice"], [["FEAT-close-T5", "FEAT-close Close a feature"],
+                                                                 ["T1", "FEAT-ci-gates"], ["T2", "FEAT-Close words"]])
+    assert_slices(plan, {"FEAT-close-T5": "FEAT-close", "T1": "FEAT-ci-gates", "T2": "unknown", "FEAT-close-fix1": "FEAT-close"})
+
+
+OLD_ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
+NEW_ID = re.compile(r"(FEAT-[a-z0-9]|BUG-[0-9]{1,4}/FIX-[0-9])")
+PARTS = ["FEAT", "BUG", "FIX", "S", "T", "P", "close", "ci", "a", "1", "7", "12345", "-", "-", "-", ".", "/", "_", " ",
+         "fix", "code-", "sec-", "c4n words", "..", "<", "`", "|", "\n", "é", "ghp_", "AKIA", "=", "://"]
+
+
+def made_ids(r):
+    yield "".join(r.choice(PARTS) for _ in range(r.randint(1, 10)))
+    tail = "".join(r.choice(["-T", ".", "-fix", "-code-", "-sec-", "-"]) + str(r.randint(0, 999)) for _ in range(r.randint(0, 3)))
+    head = r.choice(["S%d" % r.randint(1, 99), "BUG-%d" % r.randint(1, 99), "FEAT-" + r.choice(["close", "ci-gates", "a1"]),
+                     "BUG-%d/FIX-%d" % (r.randint(1, 99), r.randint(1, 9))])
+    yield head + tail
+
+
+def ids_old_and_new():
+    """OLD_ID is the short id rule before item ids: every word it took is still taken."""
+    rule = re.search(r'\[\[ \$id =~ (\^\S+\$) \]\]', (Path(__import__("sys").argv[1]) / "template/.claude/hooks/item-dir.sh").read_text()).group(1)
+    newly = 0
+    for case in range(4000):
+        for name in made_ids(rng(case)):
+            took = report.is_id(name)
+            if OLD_ID.fullmatch(name) and len(name) <= report.MAX_ID:
+                assert took, name
+            elif took:
+                newly += 1
+                assert NEW_ID.match(name) and re.match(rule, name.partition("/")[0]), name
+                assert re.fullmatch(r"[A-Za-z0-9./-]+", name) and ".." not in name and len(name) <= report.MAX_ID, name
+    assert newly > 500, newly
+
+
+def near_misses_are_refused():
+    long = "FEAT-" + "a" * 12 + ("-" + "a" * 12) * 3
+    for name in ("FEAT", "FEAT-", "feat-close", "FEATURE-close", "FEAT-Close", "FEAT_close", "FEAT-close.md", "FEAT--close",
+                 "FEAT-../x", "FEAT-close/plan", "FEAT-a-b-c-d-e", "FEAT-" + "a" * 13, long, "FEAT-close-T12345",
+                 "BUG-7/", "BUG-7/AC-1", "BUG-7/FIX", "BUG-7/FIX-1/x", "BUG-7//FIX-1", "S1/FIX-1", "BUG/FIX-1",
+                 "docs/plan", "BUG-7/FIX-1 c4n", "c4n-words", "FEAT-close\n", "FEAT-<img>"):
+        assert not report.is_id(name), name
+
+
+def long_item_ids_are_read_in_time():
+    for unit in ("FEAT-", "-aaaaaaaaaaaa", "a-", "BUG-1/", "BUG-1/FIX-1-", "-fix1"):
+        many = unit * (records.MAX_BYTES // 4 // len(unit))
+        for text in (many, "FEAT" + many + "!"):
+            assert not report.is_id(text)
+            assert len(misses_left(text, text)) <= 1
+            plan = "## Slices and tasks\n| Task id | Slice |\n|---|---|\n| T1 | " + text + " |\n"
+            records._scratch_plan(plan)
+
+
 def fixture(folder):
     miss =["| 15/12/2026 | T9, T10 | c4n slipped `a|b` | judge | c4n gate | 1 |",
             "| 16/12/2026 | T1 | c4n | ci | c4n   Shared Gate | 1 |",
@@ -1186,10 +1262,15 @@ PY
 recprop() { PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; $1" "${@:2}"; }
 check "property: on any text the readers only say could not be read, and cite lines that exist" recprop "readers_on_any_text()"
 check "property: T1 never matches T1.9" recprop "ids_do_not_prefix_match()"
+check "an eval task naming an item task id closes its miss" recprop "item_ids_close_their_misses()"
+check "a feature item's slice is named" recprop "item_slices_are_named()"
+check "property: every id taken before is still taken, and new ones are item ids" recprop "ids_old_and_new()" "$ROOT"
+check "words near an item id, and overlong ids, are refused" recprop "near_misses_are_refused()"
 check "property: no table text or msg quote reaches a report" recprop "no_text_reaches_a_report()"
 timed() { timeout 60 env PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; $1()"; }
 check "hostile lines up to the size cap are read in time" timed hostile_lines
 check "  ...and in plan.md, for the review outcomes" timed hostile_plan_lines
+check "long runs of item id parts are refused in time" timed long_item_ids_are_read_in_time
 check "rows with many long ids give findings a report can hold" recprop "long_subjects_stay_loadable()"
 check "every cited line is kept, up to the row limit over all tables" recprop "every_line_is_kept_within_the_row_limit()"
 check "a slice cell that goes on to name the slice reads as its id" recprop "slice_cells_with_names()"

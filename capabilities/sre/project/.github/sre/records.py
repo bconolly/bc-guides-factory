@@ -34,7 +34,7 @@ EVALS, TASKS = "docs/evals.md", "docs/eval-tasks.md"
 PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
 RECORD_PARENTS = ("docs/plan/items", "docs/plan/archive")
 _ITEM = re.compile(r"[A-Za-z0-9._-]{1,64}")
-_TOKEN = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
+_TOKEN = re.compile(r"(?:%s(?=FIX-[0-9]))?[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*" % report.BUG_ITEM)
 DATE = re.compile(report.DAY_PATTERN)
 _CELL = re.compile(r":?-{3,}:?")
 _NAMED = re.compile(r"[ \t]*(%s)[ \t][^\n]*" % report.SLICE_WORD)
@@ -244,6 +244,11 @@ def _repeated(misses):
     return found
 
 
+def _bugs(ids):
+    """The items that qualified ids belong to. A bug item has one task, so its own id stands for that task."""
+    return {i.partition("/")[0] for i in ids if "/" in i}
+
+
 @reader
 def reviewer_misses(project):
     evals = text_of(project, EVALS)
@@ -253,9 +258,10 @@ def reviewer_misses(project):
     tasks = text_of(project, TASKS)
     approved = (None if tasks is None else _section(tasks, "tasks", _TASKS)) or []
     named = {t for _, cells in approved for t in _TOKEN.findall(cells[-2])}
-    misses = list(_miss_keys(rows))
+    misses, bugs_named = list(_miss_keys(rows)), _bugs(named)
     open_misses = [_finding("miss-without-eval", key, "medium", EVALS, [n]) for n, key, ids, _ in misses
-                   if not named & {*ids, report.finding_id("miss-without-eval", key)}]
+                   if not (named & {*ids, *_bugs(ids), report.finding_id("miss-without-eval", key)}
+                           or bugs_named.intersection(ids))]
     return open_misses + _repeated(misses)
 
 

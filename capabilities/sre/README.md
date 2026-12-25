@@ -56,7 +56,7 @@ The report's format is now version 3, so the first run with it cannot compare wi
 
 | Rule | Severity | Meaning |
 |---|---|---|
-| `miss-without-eval` | medium | A reviewer miss has no eval task and no `no-eval` decision. An eval task covers it when its Source column names a task id from the miss, or the finding id |
+| `miss-without-eval` | medium | A reviewer miss has no eval task and no `no-eval` decision. An eval task covers it when its Source column names a task id from the miss, or the finding id. See [Task ids](#task-ids) |
 | `repeated-miss` | medium | A miss was seen two times or more, or two or more misses name the same gate. Only a `no-eval` decision closes it |
 | `evals-not-run` | medium | Eval tasks have never been run, or the harness has a commit dated after the last eval run |
 | `verdict-missing` | low | Rows in a `Verdict` table have no verdict (`helped`, `hurt`, `no observed effect` or `confounded`) |
@@ -76,7 +76,17 @@ Other words in a report:
 
 - **not measured**: the source has no record. It is never shown as zero.
 - **INCOMPLETE**: a source is there but could not be read. This includes the decisions file.
-- **Slice unknown**: the slice of a review outcome cannot be worked out from the `plan.md` beside its `progress.md`. The task has no row there, its task table has no Slice column, or its Slice cell does not start with a slice id such as `S1`, `BUG-8` or `REN`. An id of capital letters alone counts only when the task id starts with it, as `REN-1` does. A fix task with no row, such as `S8-fix1` or `NM-1-fix1`, is counted under `S8` or `NM-1` instead.
+- **Slice unknown**: the slice of a review outcome cannot be worked out from the `plan.md` beside its `progress.md`. The task has no row there, its task table has no Slice column, or its Slice cell does not start with a slice id such as `S1`, `BUG-8` or `REN`. An item id such as `FEAT-close` is a slice id too. An id of capital letters alone counts only when the task id starts with it, as `REN-1` does. A fix task with no row, such as `S8-fix1` or `NM-1-fix1`, is counted under `S8` or `NM-1` instead.
+
+## Task ids
+
+The report reads these as ids, each at most 40 characters:
+
+- Capitals then a number, such as `S8`, `T9` or `REN-1`, with tails such as `-T5`, `.2`, `-fix1`, `-code-2` or `-sec-3`.
+- A feature item and its tasks: `FEAT-close`, `FEAT-close-T5`. The slug is one to four words of up to 12 lowercase letters and digits, joined by `-`.
+- A bug item's task, written outside its folder: `BUG-7/FIX-1`. It and `BUG-7` cover each other. `BUG-3/FIX-1` does not cover it.
+
+Each may take the same tails. Any other word is not copied into a report. An item folder may have a name outside this form: its tasks then close no miss by id, and a slice named after it reads "unknown".
 
 ## Record folders
 
