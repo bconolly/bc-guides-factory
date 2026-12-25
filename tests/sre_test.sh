@@ -48,9 +48,26 @@ def outcomes(r):
     return [dict({k: r.randint(0, 99) for k in report.COUNTS}, slice=n, evidence=evidence(r)) for n in names]
 
 
+def tallies(r):
+    small = {"searches": r.randint(3, 9), "empty": r.randint(0, 2), "refused": r.randint(0, 1), "fetches": r.randint(0, 9)}
+    return {"total": {k: n + r.randint(0, 9) if k in ("searches", "fetches") else n for k, n in small.items()}, "recent": small}
+
+
+def calls(r):
+    day = r.choice([None, "24/12/2026"])
+    return None if r.random() < 0.4 else dict(tallies(r), first=day, last=day, untimed=r.randint(0, 9), unreadable=r.randint(0, 9))
+
+
+def scores(r):
+    if r.random() < 0.4:
+        return None
+    return {"queries": r.randint(1, 500), "hit1": r.random(), "hit3": 1.0, "mrr": 0.0, "smoke": r.random() < 0.5}
+
+
 def made(r, found=None, unread=None, not_measured=None):
     return {"schema": report.SCHEMA, "decisions": None, "refused_earlier": False, "run": "20261224T140500%06dZ" % r.randrange(10**6), "head": r.choice(["unknown", "a" * 40]),
             "compared_with": None, "findings": findings(r) if found is None else found, "gone": [],
+            "rag_calls": calls(r), "rag_quality": scores(r),
             "unread": off(r) if unread is None else unread, "outcomes": outcomes(r),
             "not_measured": off(r, how=1) if not_measured is None else not_measured}
 
@@ -145,7 +162,8 @@ def junk(r, depth=0):
         return [junk(r, depth + 1) for _ in range(r.randint(0, 3))]
     keys = ["schema", "run", "head", "compared_with", "findings", "gone", "unread", "not_measured", "id", "rule",
             "subject", "severity", "evidence", "detail", "status", "path", "line", "source", "why", "how",
-            "outcomes", "slice", "tasks", "fixed", "decisions", "merged", "reported", "unraised", "refused_earlier"]
+            "outcomes", "slice", "tasks", "fixed", "decisions", "merged", "reported", "unraised", "refused_earlier",
+            "rag_calls", "rag_quality", "total", "recent", "searches", "empty", "first", "last", "hit1", "queries", "smoke"]
     return {r.choice(keys): junk(r, depth + 1) for _ in range(r.randint(0, 4))}
 
 
@@ -186,8 +204,9 @@ def any_json():
 
 
 def run(found, unread=(), not_measured=()):
-    return made(random.Random(1), found, [{"source": n, "why": "w"} for n in unread],
-                [{"source": n, "why": "w", "how": "h"} for n in not_measured])
+    one = made(random.Random(1), found, [{"source": n, "why": "w"} for n in unread],
+               [{"source": n, "why": "w", "how": "h"} for n in not_measured])
+    return dict(one, rag_calls=None, rag_quality=None)
 
 
 def compare_statuses():
@@ -294,6 +313,23 @@ def outcomes_are_checked():
         new["outcomes"] = []
         two = report.compare(old, new)
         assert two["outcomes"] == [] and "S999" not in json.dumps(two) + report.render(two)
+
+def rag_parts_are_checked():
+    tally = {"searches": 3, "empty": 2, "refused": 1, "fetches": 4}
+    counts = {"total": tally, "recent": tally, "first": "01/11/2026", "last": "24/12/2026", "untimed": 0, "unreadable": 0}
+    quality = {"queries": 100, "hit1": 0.81, "hit3": 0.93, "mrr": 1.0, "smoke": False}
+    good = dict(run([]), rag_calls=counts, rag_quality=quality)
+    assert not refused(json.dumps(good))
+    for change in ({"total": dict(tally, searches=2)}, {"recent": dict(tally, fetches=5)}, {"recent": dict(tally, empty=-1)},
+                   {"first": None}, {"first": "31/02/2026"}, {"last": "c4n"}, {"untimed": True}, {"note": 1}):
+        assert refused(json.dumps(dict(good, rag_calls=dict(counts, **change)))), change
+    for change in ({"queries": 0.5}, {"hit1": 1.5}, {"hit3": float("nan")}, {"mrr": 1}, {"smoke": 1}, {"embedder": "c4n"}):
+        assert refused(json.dumps(dict(good, rag_quality=dict(quality, **change)))), change
+    assert refused(json.dumps(dict(good, schema=2)))
+    assert refused(json.dumps({k: v for k, v in good.items() if k != "rag_calls"}))
+    for new in (run([]), run([], unread=["rag"])):
+        two = report.compare(good, new)
+        assert two["rag_calls"] is None and two["rag_quality"] is None
 
 
 def expanded(text):
@@ -447,8 +483,213 @@ check "text with hidden characters is refused" prop hidden_text_is_refused
 check "a run id holds ASCII digits only" prop digits_are_ascii
 check "an earlier report has a limit, and a full one never stops the next run" prop an_earlier_report_is_bounded
 check "review outcomes are checked, and never carried from an earlier report" prop outcomes_are_checked
+check "rag counts and scores are checked, and never carried from an earlier report" prop rag_parts_are_checked
 check "property: a finding id holds 16 characters of hash, and a shorter one is refused" prop ids_are_long_and_short_ones_refused
 check "property: two different subjects under one id refuse their source" prop shared_ids_are_refused
+
+cat > "$W/rags.py" <<'PY'
+import json, os, sys, tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from props import made, rng
+import rag_use, records, report
+
+NOW = datetime(2026, 12, 24, 14, 5, tzinfo=timezone.utc)
+RULES = ("rag-unused", "rag-empty")
+
+
+def stamp(age):
+    return (NOW - age).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def search(ids=("a",), age=timedelta(days=1), **more):
+    line = dict({"tool": "search_snippets", "query": "c4n", "lang": "c4n", "kind": "c4n", "ids": list(ids)}, **more)
+    return dict(line, ts=stamp(age)) if age is not None else line
+
+
+def refusal(age=timedelta(days=1)):
+    one = search(age=age, error="c4n")
+    del one["ids"]
+    return one
+
+
+def fetch(age=timedelta(days=1)):
+    one = {"tool": "get_snippet", "id": "c4n", "token_est": 3}
+    return dict(one, ts=stamp(age)) if age is not None else one
+
+
+def lines(entries):
+    return "".join(json.dumps(e) + "\n" for e in entries).encode()
+
+
+def results(**change):
+    one = {"mode": "c4n", "embedder": "c4n", "model": "c4n", "all": {"n": 100, "hit@1": 0.81, "hit@3": 0.93, "mrr@10": 0.86},
+           "misses@3": [{"id": "c4n", "query": "c4n", "expected": ["c4n"], "got": ["c4n"]}], "warning": "c4n"}
+    return json.dumps(dict(one, **change)).encode()
+
+
+def random_entry(r, oldest=90, empty=0.3):
+    age = None if r.random() < 0.2 else timedelta(days=r.randint(-3, oldest), seconds=r.randint(0, 86399))
+    if r.random() < empty:
+        return search([], age)
+    return r.choice([lambda: search(["c4n"] * r.randint(1, 2), age), lambda: refusal(age), lambda: fetch(age)])()
+
+
+def counts_ignore_line_order():
+    seen = set()
+    for seed in range(300):
+        r = rng(seed)
+        oldest, empty = r.choice([(20, 0.8), (90, 0.3)])
+        entries = [random_entry(r, oldest, empty) for _ in range(r.randint(1, 40))]
+        if r.random() < 0.2:
+            entries = [fetch(timedelta(days=r.randint(31, 90))) for _ in entries]
+        calls, found = rag_use.usage(lines(entries), NOW)
+        again, other = rag_use.usage(lines(r.sample(entries, len(entries))), NOW)
+        assert calls == again and [f["id"] for f in found] == [f["id"] for f in other], seed
+        total, recent = calls["total"], calls["recent"]
+        for one in (total, recent):
+            assert one["empty"] + one["refused"] <= one["searches"], seed
+        assert all(recent[k] <= total[k] for k in total), seed
+        assert total["searches"] + total["fetches"] == len(entries) and calls["unreadable"] == 0, seed
+        seen |= {f["rule"] for f in found}
+    assert seen == set(RULES)
+
+
+def junk_line(r):
+    text = lines([random_entry(r)]).strip()
+    pick = r.randrange(6)
+    if pick == 0:
+        return bytes(r.randrange(256) for _ in range(r.randint(0, 40)))
+    if pick == 1:
+        return text[:r.randrange(len(text))]
+    if pick == 2:
+        entry = json.loads(text)
+        entry[r.choice(["tool", "ids", "id", "ts", "error"])] = r.choice([None, 1, [], {}, "c4n", ["c4n"], 10**40, "2026-02-30T00:00:00Z", "0001-01-01T00:00:00Z"])
+        return json.dumps(entry).encode()
+    if pick == 3:
+        return r.choice([b"[" * 100000, b'{"tool":' + b"9" * 5000 + b"}", b"[]", b"1", b'"c4n"', b"{}", b" "])
+    return text
+
+
+def quiet(value):
+    assert "c4n" not in json.dumps(value), value
+
+
+def report_of():
+    return dict(made(rng(1), [], [], []), rag_calls=None, rag_quality=None)
+
+
+def any_bytes_are_read_or_refused():
+    seen = set()
+    for seed in range(1500):
+        r = rng(seed)
+        data = b"\n".join(junk_line(r) for _ in range(r.randint(0, 5)))
+        try:
+            read = rag_use.usage(data, NOW)
+        except records.Bad as error:
+            quiet(str(error))
+            seen.add("refused")
+        else:
+            quiet(read)
+            seen.add("empty" if read is None else "read")
+            if read:
+                report.load_report(json.dumps(dict(report_of(), rag_calls=read[0], findings=read[1])))
+        doc = json.loads(results())
+        holder = r.choice([doc, doc["all"]])
+        holder[r.choice(sorted(holder))] = r.choice([None, True, -1, 2, 10**40, float("nan"), float("inf"), "c4n", [], {}, 1])
+        text = json.dumps(doc).encode()
+        for data in (text, text[:r.randrange(len(text))], junk_line(r)):
+            try:
+                quiet(rag_use.quality(data))
+                seen.add("scored")
+            except records.Bad as error:
+                quiet(str(error))
+                seen.add("broken")
+    assert seen == {"refused", "empty", "read", "scored", "broken"}
+
+
+def rules_of(*entries):
+    return [f["rule"] for f in rag_use.usage(lines(entries), NOW)[1]]
+
+
+def unused_after_thirty_days():
+    day = timedelta(days=30)
+    assert rules_of(search(age=day)) == [] and rules_of(search(age=day + timedelta(seconds=1))) == ["rag-unused"]
+    assert rules_of(fetch(age=day), search(age=day * 2)) == []
+    assert rules_of(search(age=None)) == [] and rules_of(search(age=day * 2), search(age=None)) == ["rag-unused"]
+    [one] = rag_use.usage(lines([search(age=day * 3), search(age=day * 2)]), NOW)[1]
+    assert (one["severity"], one["evidence"]) == ("low", [{"path": "rag call log", "line": 2}])
+
+
+def empty_when_half_of_ten():
+    empty, found = search([]), search()
+    assert rules_of(*[empty] * 9) == [] and rules_of(*[empty] * 10) == ["rag-empty"]
+    assert rules_of(*[empty] * 5, *[found] * 5) == ["rag-empty"] and rules_of(*[empty] * 5, *[found] * 6) == []
+    assert rules_of(*[empty] * 5, *[refusal()] * 5) == ["rag-empty"] and rules_of(*[empty] * 5, *[fetch()] * 5) == []
+    assert rules_of(*[search([], age=None)] * 10) == [] and rules_of(*[search([], timedelta(days=31))] * 10, fetch()) == []
+    [one] = rag_use.usage(lines([found] + [empty] * 600), NOW)[1]
+    assert one["detail"] == "600 of 601 searches in the last 30 days returned nothing" and one["severity"] == "low"
+    assert [e["line"] for e in one["evidence"]] == list(range(102, 602))
+    [later] = rag_use.usage(lines([empty] * 12), NOW)[1]
+    assert later["id"] == one["id"]
+
+
+def times_ahead_of_now_are_no_time():
+    day = timedelta(days=1)
+    calls = rag_use.usage(lines([search(age=day * 40), search(age=-day), search(age=-day - timedelta(seconds=1))]), NOW)[0]
+    assert (calls["total"]["searches"], calls["recent"]["searches"], calls["untimed"]) == (3, 1, 1), calls
+    assert (calls["first"], calls["last"]) == ("14/11/2026", "25/12/2026"), calls
+    assert rules_of(search(age=day * 40), search(age=-day * 2)) == ["rag-unused"]
+
+
+def old_lines_and_bad_lines_are_counted():
+    calls = rag_use.usage(lines([search(age=None), fetch(age=None)]) + b"c4n\n\n\xff\n", NOW)[0]
+    assert calls == {"total": {"searches": 1, "empty": 0, "refused": 0, "fetches": 1},
+                     "recent": {"searches": 0, "empty": 0, "refused": 0, "fetches": 0},
+                     "first": None, "last": None, "untimed": 2, "unreadable": 2}, calls
+
+
+def scores_and_the_embedder():
+    want = {"queries": 100, "hit1": 0.81, "hit3": 0.93, "mrr": 0.86, "smoke": False}
+    assert rag_use.quality(results()) == want
+    assert rag_use.quality(results(embedder="hash")) == dict(want, smoke=True)
+
+
+def files_and_their_states():
+    with tempfile.TemporaryDirectory() as made:
+        folder = Path(made) / "c4n-folder"
+        folder.mkdir()
+        (folder / "empty").write_bytes(b"\n\n")
+        (folder / "bad").write_bytes(b"c4n\n")
+        (folder / "link").symlink_to(folder / "bad")
+        os.mkfifo(folder / "pipe")
+        (folder / "big").write_bytes(b"c4n\n" * 2000000)
+
+        def read(log, scores=None):
+            found = rag_use.read(log and str(folder / log), scores and str(folder / scores), NOW)
+            assert "c4n" not in json.dumps(found), found
+            return found, [(n["source"], n["why"]) for n in found["not_measured"]], [(u["source"], u["why"]) for u in found["unread"]]
+
+        no_eval = ("rag eval", "no eval file given")
+        assert read(None)[1:] == ([("rag", "no call log given"), no_eval], [])
+        assert read("none", "none")[1:] == ([("rag", "the call log does not exist"), ("rag eval", "the eval file does not exist")], [])
+        assert read("empty")[1:] == ([("rag", "the call log is empty"), no_eval], [])
+        for name, why in (("bad", "no line could be read"), ("link", "a symbolic link"), ("pipe", "not a regular file"),
+                          ("big", "too large"), (".", "could not be opened")):
+            found, off, unread = read(name)
+            assert (unread, off, found["rag_calls"], found["findings"]) == ([("rag", why)], [no_eval], None, []), (name, unread)
+        assert read(None, "empty")[2] == [("rag eval", "not a hit_rate.py results file")]
+        assert read(None, "pipe")[2] == [("rag eval", "not a regular file")]
+PY
+ragprop() { prop "__import__('rags').$1"; }
+check "property: rag counts do not depend on line order, and no kind passes the searches" ragprop counts_ignore_line_order
+check "property: any bytes as the call log or eval file are read or refused, with none of their text" ragprop any_bytes_are_read_or_refused
+check "rag-unused: the newest timed call is more than 30 days old" ragprop unused_after_thirty_days
+check "rag-empty: at least 10 recent searches, and at least half returned nothing" ragprop empty_when_half_of_ten
+check "a call dated more than a day ahead counts as having no time" ragprop times_ahead_of_now_are_no_time
+check "lines with no time count in the totals, and unreadable lines are counted" ragprop old_lines_and_bad_lines_are_counted
+check "the eval file gives scores, and only whether the embedder is hash" ragprop scores_and_the_embedder
+check "a missing, empty or unreadable rag file has a fixed reason" ragprop files_and_their_states
 
 CAP="$ROOT/capabilities/cap.sh"
 P="$W/proj"; mkdir -p "$P"; git -C "$P" init -q
@@ -474,7 +715,7 @@ for s in evals 'reviewer misses' 'review outcomes' 'change verdicts' 'monitoring
   check "$s reads not measured" grep -qx -- "- $s: not measured" "$FIRST/report.md"
   check "  ...and says why" grep -q "^| $s |" "$FIRST/report.md"
 done
-check "no later-slice option is advertised" bash -c "! grep -rqE -- '--(telemetry|rag-log|rag-eval)' '$CAPDIR'"
+check "no later-slice option is advertised" bash -c "! grep -rqE -- '--telemetry' '$CAPDIR'"
 check "a second run compares with the first" exits 0 sre
 check "  ...by its run id" grep -qF "Compared with: ${FIRST##*/}." "$(newest)/report.md"
 check "arguments after -- reach the command" exits 0 bash "$CAP" run sre -- --project "$P" --out "$W/o1"
@@ -641,6 +882,7 @@ LONG_IDS = ", ".join("T%d%s" % (1000 + i, ".1111" * 7) for i in range(records.MA
 
 def loads(found, outcomes=()):
     one = {"schema": report.SCHEMA, "decisions": None, "refused_earlier": False, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None,
+           "rag_calls": None, "rag_quality": None,
            "findings": list({f["id"]: f for f in found}.values()), "gone": [], "unread": [], "not_measured": [],
            "outcomes": list(outcomes)}
     one = report.compare(None, one)
@@ -1081,7 +1323,8 @@ from recs import MARK, NOISE, noise, table, write
 WORDS = ["accepted", "declined", "no-eval", "merged"]
 NOW, BROKEN = datetime.datetime(2026, 12, 24, 14, 5, tzinfo=datetime.timezone.utc), []
 EMPTY = {"schema": report.SCHEMA, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None, "gone": [],
-         "outcomes": [], "unread": [], "not_measured": [], "decisions": None, "refused_earlier": False}
+         "outcomes": [], "unread": [], "not_measured": [], "decisions": None, "refused_earlier": False,
+         "rag_calls": None, "rag_quality": None}
 IDS = [report.finding_id("miss-without-eval", n) for n in "abc"] + ["SRE-slo-missed-0000000000000000"]
 PIECES = ["\t", "\n", "\r\n", " ", "24/12/2026", "31/02/2026", "2026-12-24", "\u0662", "SRE-", "-1f0c9a2e1f0c9a2e", *IDS, *WORDS, *NOISE]
 
@@ -1387,6 +1630,70 @@ check "  ...without a traceback or a refusal" quiet
 check "a path the output cannot encode still exits 0" exits 0 env PYTHONIOENCODING=ascii python3 -B "$LIB/sre.py" report --project "$P" --out "${W:?}/é"
 check "  ...without a traceback or a refusal" quiet
 check "  ...and prints the path escaped" grep -qF 'report written to' "$W/out"
+
+RG="${W:?}/c4n-rag"; RP="${W:?}/c4n-ragproj"; mkdir "$RG" "$RP"; git -C "$RP" init -q
+cat > "$W/ragfiles.py" <<'PY'
+import sys
+from pathlib import Path
+from datetime import timedelta
+from rags import *
+
+folder, day = Path(sys.argv[1]), timedelta(days=1)
+old = [search(age=None)] * 3 + [refusal(day * 34), search(age=day * 34)]
+(folder / "used").write_bytes(lines(old + [search([], day)] * 7 + [search()] * 4 + [refusal(), fetch(), fetch(None)]) + b"c4n\n")
+(folder / "stale").write_bytes(lines([search(age=day * 40)]))
+(folder / "scores").write_bytes(results())
+(folder / "smoke").write_bytes(results(embedder="hash"))
+(folder / "broken").write_bytes(b'{"c4n": "c4n"}')
+(folder / "garbage").write_bytes(b"c4n\n")
+(folder / "empty").write_bytes(b"")
+PY
+PYTHONPATH="$LIB:$W" python3 -B "$W/ragfiles.py" "$RG"
+cat > "$W/ragrun.py" <<'PY'
+import sys
+import sre
+from rags import NOW
+sys.exit(sre.main(["report", *sys.argv[1:]], now=NOW))
+PY
+ragrun() { local n=$1; shift; PYTHONPATH="$LIB:$W" python3 -B "$W/ragrun.py" --project "$RP" --out "$W/$n" "$@"; }
+has() { check "  ...${3:-$2}" grep -qxF -- "$2" "$W/$1/report.md"; }
+clean() { check "  ...with no text or path from either file" bash -c "[ -f '$W/$1/report.json' ] && ! cat '$W/$1/report.md' '$W/$1/report.json' '$W/err' | grep -q c4n"; }
+check "a call log and an eval file are reported: exit 0" exits 0 ragrun rg1 --rag-log "$RG/used" --rag-eval "$RG/scores"
+has rg1 "- rag: read"
+has rg1 "  - Calls from every project using this rag install, 20/11/2026 to 23/12/2026: 17 searches (7 returned nothing, 2 refused), 2 entry fetches"
+has rg1 "  - Last 30 days: 12 searches (7 returned nothing, 1 refused), 1 entry fetches. Calls with no time: 4. Lines that could not be read: 1"
+has rg1 "  - Retrieval quality: hit@1 0.810, hit@3 0.930, MRR@10 0.860 over 100 queries"
+check "  ...rag-empty is raised, citing the log by a fixed name" grep -q '| low | new | 7 of 12 searches in the last 30 days returned nothing | rag call log:6-12 |' "$W/rg1/report.md"
+clean rg1
+check "the next run keeps the finding's id, still open" exits 0 ragrun rg2 --rag-log "$RG/used" --previous "$W/rg1/report.json"
+check "  ...as one finding" grep -q 'New 0, still open 1, not checked 0, gone 0\.' "$W/rg2/report.md"
+check "  ...and no quality line without an eval file" bash -c "! grep -q 'Retrieval quality' '$W/rg2/report.md'"
+has rg2 "| rag eval | no eval file given | give --rag-eval FILE, a hit_rate.py --out file |"
+check "a run without the log marks its finding not checked" exits 0 ragrun rg3 --previous "$W/rg1/report.json" --rag-eval "$RG/smoke"
+check "  ...not gone" grep -q 'New 0, still open 0, not checked 1, gone 0\.' "$W/rg3/report.md"
+has rg3 "- rag: not measured"
+has rg3 "| rag | no call log given | give --rag-log FILE |"
+has rg3 "  - Retrieval quality: hit@1 0.810, hit@3 0.930, MRR@10 0.860 over 100 queries. The hash embedder is a smoke test, not a measure of quality" "a hash run is marked a smoke test"
+check "a log not used for over 30 days: exit 0" exits 0 ragrun rg4 --rag-log "$RG/stale"
+check "  ...raises rag-unused" grep -q '| low | new | The newest timed rag call is more than 30 days old | rag call log:1 |' "$W/rg4/report.md"
+for f in empty none; do
+  check "a call log that is $f: exit 0" exits 0 ragrun "rg-$f" --rag-log "$RG/$f"
+  has "rg-$f" "- rag: not measured"
+  check "  ...with no count" bash -c "! grep -q 'searches' '$W/rg-$f/report.md'"
+  clean "rg-$f"
+done
+check "a call log with no readable line: exit 1" exits 1 ragrun rg5 --rag-log "$RG/garbage" --previous "$W/rg1/report.json"
+has rg5 "- rag: could not be read"
+has rg5 "Could not be read: rag, no line could be read."
+check "  ...marked INCOMPLETE, with the finding not checked" bash -c "grep -q ', INCOMPLETE$' '$W/rg5/report.md' && grep -q 'not checked 1, gone 0\.' '$W/rg5/report.md'"
+clean rg5
+check "a broken eval file: exit 1" exits 1 ragrun rg6 --rag-log "$RG/used" --rag-eval "$RG/broken"
+has rg6 "- rag: read"
+has rg6 "Could not be read: rag eval, not a hit_rate.py results file."
+clean rg6
+check "the command takes both files, from outside the project" exits 0 python3 -B "$LIB/sre.py" report --project "$RP" --rag-log "$RG/used" --rag-eval "$RG/scores" --out "$W/rg7"
+has rg7 "- rag: read"
+clean rg7
 
 DOC="$CAPDIR/README.md"
 usage=$(grep -m1 '^capabilities/cap.sh run sre ' "$DOC")

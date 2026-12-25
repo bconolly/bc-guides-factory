@@ -5,9 +5,13 @@ import json
 import re
 from datetime import datetime
 
-SCHEMA = 2
+SCHEMA = 3
 SEVERITIES = ("high", "medium", "low")
 RUN_FORMAT = "%Y%m%dT%H%M%S%fZ"
+DAY_FORMAT = "%d/%m/%Y"
+DAY_PATTERN = r"[0-9]{2}/[0-9]{2}/[0-9]{4}"
+RAG = "rag"
+RECENT_DAYS = 30
 RUN_PATTERN = re.compile(r"[0-9]{8}T[0-9]{12}Z")
 MAX_CITED = 500
 MAX_FINDINGS = 10000
@@ -29,6 +33,7 @@ _OUTCOME_LINE = ("  - Slice %(slice)s: fixed %(fixed)d, deferred %(deferred)d, a
                  "%(unclosed)d (%(where)s)")
 SEEN = "A reviewer miss was seen %d times"
 SHARED_GATE = "%d reviewer misses name the same gate"
+MOSTLY_EMPTY = "%%d of %%d searches in the last %d days returned nothing" % RECENT_DAYS
 _DECIDE = "Add an eval task or record a decision"
 RULES = {
     "miss-without-eval": ("reviewer misses", _DECIDE, "A reviewer miss has no eval task or recorded decision"),
@@ -36,9 +41,13 @@ RULES = {
                       "A reviewer miss has happened more than once"),
     "evals-not-run": ("evals", "Run eval-set", "Eval tasks are due to run"),
     "verdict-missing": ("change verdicts", "Record the verdicts in docs/evals.md", "A change has no recorded verdict"),
+    "rag-unused": (RAG, "Use the snippet library, or turn rag off",
+                   "The newest timed rag call is more than %d days old" % RECENT_DAYS),
+    "rag-empty": (RAG, "Add entries for what is searched, or retune the search",
+                  "At least half of recent searches returned nothing"),
 }
 MEASURES = (("Monitoring coverage", ("monitoring coverage",)),
-            ("Harness", ("evals", "reviewer misses", OUTCOMES, "rag")),
+            ("Harness", ("evals", "reviewer misses", OUTCOMES, RAG)),
             ("Change verdicts", ("change verdicts",)))
 SOURCE_NAMES = tuple(source for _, sources in MEASURES for source in sources)
 _SENTENCES = {rule: tuple(re.escape(text).replace("%d", "[0-9]+") for text in texts) for rule, texts in
@@ -131,6 +140,19 @@ def _count(value):
     _require(type(value) is int and value >= 0)
 
 
+def _flag(value):
+    _require(type(value) is bool)
+
+
+def _day(value):
+    _matches(DAY_PATTERN)(value)
+    datetime.strptime(value, DAY_FORMAT)
+
+
+def _score(value):
+    _require(type(value) is float and 0 <= value <= 1)
+
+
 def _record(**fields):
     def check(value):
         _require(isinstance(value, dict) and value.keys() == fields.keys())
@@ -144,17 +166,30 @@ def _counts(value):
     _require(all(value[name] <= value["reported"] for name in ("merged", "unraised", "closed")))
 
 
+_TALLY = _record(searches=_count, empty=_count, refused=_count, fetches=_count)
+
+
+def _calls(value):
+    _record(total=_TALLY, recent=_TALLY, first=_optional(_day), last=_optional(_day), untimed=_count,
+            unreadable=_count)(value)
+    total, recent = value["total"], value["recent"]
+    _require((value["first"] is None) == (value["last"] is None) and all(recent[k] <= total[k] for k in total))
+    _require(all(t["empty"] + t["refused"] <= t["searches"] for t in (total, recent)))
+
+
+_QUALITY = _record(queries=_count, hit1=_score, hit3=_score, mrr=_score, smoke=_flag)
 _EVIDENCE = _record(path=_text, line=lambda v: _require(type(v) is int and v >= 1))
 _ID = _matches(r"SRE-(?:%s)-%s" % ("|".join(RULES), _HASH))
 _FINDING = _record(id=_ID, rule=_one_of(*RULES), subject=_text, severity=_one_of(*SEVERITIES),
                    evidence=_list_of(_EVIDENCE), detail=_text, status=_one_of(None, "new", "still open", "not checked"),
-                   unreported=lambda v: _require(type(v) is bool))
+                   unreported=_flag)
 _OUTCOME = _record(slice=_slice, evidence=_list_of(_EVIDENCE), **{name: _count for name in COUNTS})
 _REPORT = _record(
     schema=_one_of(SCHEMA), run=_run_id, head=_matches(r"unknown|[0-9a-f]{40}|[0-9a-f]{64}"),
     compared_with=_optional(_run_id), findings=_list_of(_FINDING, MAX_FINDINGS),
     gone=_list_of(_record(id=_ID, severity=_one_of(*SEVERITIES)), MAX_FINDINGS),
-    outcomes=_list_of(_OUTCOME), decisions=_optional(_counts), refused_earlier=lambda v: _require(type(v) is bool),
+    outcomes=_list_of(_OUTCOME), decisions=_optional(_counts), refused_earlier=_flag,
+    rag_calls=_optional(_calls), rag_quality=_optional(_QUALITY),
     unread=_list_of(_record(source=_text, why=_text)), not_measured=_list_of(_record(source=_text, why=_text, how=_text)))
 
 
@@ -288,11 +323,30 @@ def _not_measured(report):
     return rows + ["Could not be read: %s, %s." % (u["source"], u["why"]) for u in report["unread"]]
 
 
+def _used(tally):
+    return "%(searches)d searches (%(empty)d returned nothing, %(refused)d refused), %(fetches)d entry fetches" % tally
+
+
+def _rag(report):
+    calls, quality = report["rag_calls"], report["rag_quality"]
+    if calls:
+        days = "%s to %s" % (calls["first"], calls["last"]) if calls["first"] else "no day known"
+        yield "  - Calls from every project using this rag install, %s: %s" % (days, _used(calls["total"]))
+        yield ("  - Last %d days: %s. Calls with no time: %d. Lines that could not be read: %d"
+               % (RECENT_DAYS, _used(calls["recent"]), calls["untimed"], calls["unreadable"]))
+    if quality:
+        smoke = ". The hash embedder is a smoke test, not a measure of quality" if quality["smoke"] else ""
+        yield ("  - Retrieval quality: hit@1 %.3f, hit@3 %.3f, MRR@10 %.3f over %d queries%s"
+               % (quality["hit1"], quality["hit3"], quality["mrr"], quality["queries"], smoke))
+
+
 def _measure(report, sources):
     for source in sources:
         yield "- %s: %s" % (source, _state(report, source))
         if source == OUTCOMES:
             yield from (_OUTCOME_LINE % dict(o, where=_where(o["evidence"])) for o in report["outcomes"])
+        if source == RAG:
+            yield from _rag(report)
 
 
 def render(report):
