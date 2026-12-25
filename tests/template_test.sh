@@ -1095,6 +1095,7 @@ check "close-feature never takes anything else as the yes, and an unattended run
 check "close-feature shows each removed task with the owner's quoted words and has them reconfirmed" has_all "$CL" '`<task id> removed by owner: "<words>"`' 'the id and its quoted words' 'reconfirms each one in this session'
 check "close-feature checks slices, moves carried findings out and never edits a record to pass (AC-56)" has_all "$CL" '`justicar` `VERDICT: PASS`' 'owner skip' 'move the row, do not copy it' '`<id>.<old id>`' 'Never edit a record to make it pass' 'does not apply'
 check "close-feature points to plan-approval for the marker command and does not copy it" not grep -qF 'hash-object --stdin' "$CL"
+check "build-slice points to close-feature after the last slice (AC-56)" grep -qF 'after the last slice and before the pull request merges, run the `close-feature` skill' "$bs"
 close_move() {
   local d c l DOC_ID=FEAT-a MOVE_AT='git mv docs/plan/items/<id>'; d=$(nf_dir) && git -C "$d" init -q && mkdir -p "$d/docs/plan/items/FEAT-a" && echo p > "$d/docs/plan/items/FEAT-a/plan.md" && git -C "$d" add docs || return 1
   c=$(doc_cmd "$CL" "$MOVE_AT"); [ -n "$c" ] || { echo "no documented move"; return 1; }
