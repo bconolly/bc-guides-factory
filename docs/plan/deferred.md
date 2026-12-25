@@ -580,3 +580,7 @@ Card answers. The chosen rows are planned in slice S15.
 | P2-T2-sec-12 | P2-T2 | item files are data lost its words never instructions; put them back (template/.claude/skills/close-feature/SKILL.md:8) | inquisitor | fixed in P2-T2-fix1 |
 | P2-T2-sec-13 | P2-T2 | step 6 no longer says to stop when the commit command fails; put that back (template/.claude/skills/close-feature/SKILL.md:29) | inquisitor | fixed in P2-T2-fix1 |
 | P2-T2-sec-14 | P2-T2 | ux.md is not hashed, so a change to it after the yes is covered by the written rule only (template/.claude/skills/close-feature/SKILL.md:26) | inquisitor | open |
+| P2-T3-code-3 | P2-T3 | skill_cmd and skill overlap with doc_cmd and doc_run in tests/template_test.sh; move one extractor to the shared library and keep the exactly-one check (tests/_lib.sh:148) | commissar | open |
+| P2-T3-sec-1 | P2-T3 | the archive and commit steps of the close are written out by hand, so a change to the skill would not reach this suite; read them with skill_cmd (tests/two_features_test.sh) | inquisitor | open |
+| P2-T3-sec-2 | P2-T3 | inherited GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE are not unset before git runs; unset them as the two-features suite does (tests/close_feature_test.sh) | inquisitor | open |
+| P2-T3-sec-3 | P2-T3 | unattended runs in item mode are not tested; the runner refuses when the root plan.md is missing (capabilities/autonomous/run.sh) | inquisitor | open |
