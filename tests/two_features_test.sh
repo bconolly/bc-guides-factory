@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SKILLS="$ROOT/template/.claude/skills"
+pass=0; fail=0
+. "$ROOT/tests/_lib.sh" || exit 1
+command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
+W=$(mktemp -d) || exit 1; trap 'drop_scratch "$W"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+P="$W/p"; H="$P/.claude/hooks"; R="$P"; G="$P"
+eval "$(sed -n '/^gate() {/,/^allowed()/p' "$ROOT/tests/hooks_test.sh")"
+eval "$(grep -E '^(stopcheck|blocked|allowed_stop|pcheck|pallowed)\(\)' "$ROOT/tests/hooks_test.sh")"
+check "the hook drivers of hooks_test.sh are loaded" test "$(type -t gate denied allowed stopcheck blocked allowed_stop pcheck pallowed | grep -c function)" = 8
+
+PLAIN_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" 'mkdir -p docs/plan && printf [^`]*> docs/plan/APPROVED')
+SHARED_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$ROOT_MARKER_CMD")
+ITEM_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" 'mkdir -p docs/plan/items/<id> && ref=.*')
+PLAN_SKELETON=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" '\[ ! -L docs/plan/items/<id>/plan\.md ].*')
+SECURITY_SKELETON=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" '\[ ! -L docs/plan/items/<id>/security\.md ].*')
+ARCHIVE_ROOT=$(skill_cmd "$SKILLS/intent-interview/SKILL.md" 'mkdir -p docs/plan/archive/root-<yyyymmdd> && .*')
+for name in PLAIN_APPROVE SHARED_APPROVE ITEM_APPROVE PLAN_SKELETON SECURITY_SKELETON ARCHIVE_ROOT; do
+  check "a skill documents one command for $name" test "$(grep -c . <<<"${!name}")" = 1
+done
+
+skill() { local cmd=${1//<id>/${2:-}}; (cd "$P" && eval "${cmd//<yyyymmdd>/20261225}"); }
+g() { git -C "$P" "$@" >/dev/null 2>&1; }
+commit() { g add -A; g commit -qm "$1"; }
+
+code_open() { allowed "$P" "$P/src/app.rs"; }
+code_shut() { denied "$P" "$P/src/app.rs"; }
+stops_quiet() { allowed_stop && pallowed; }
+review_blocks() { blocked && grep -qF -- "$1" <<<"$out"; }
+close_says() {
+  local id=$1 out rc want
+  shift; want=$(printf '%s\n' "$@")
+  out=$(CLAUDE_PROJECT_DIR="$P" bash "$P/.claude/skills/close-feature/close-check.sh" "$id" 2>&1); rc=$?
+  [ "$out" = "$want" ] && [ "$rc" = "$([ "$want" = 'CLOSE CHECK: ok' ]; echo $?)" ] || { echo "rc=$rc $out"; return 1; }
+}
+STALE='CLOSE: docs/plan/APPROVED does not match the shared files'
+live() { echo "CLOSE: docs/plan/items/$1 still exists: move the whole folder to docs/plan/archive/$1"; }
+close_refuses_live() {
+  local out
+  out=$(CLAUDE_PROJECT_DIR="$P" bash "$P/.claude/skills/close-feature/close-check.sh" "$1") && return 1
+  grep -qxF -- "$(live "$1")" <<<"$out"
+}
+
+first_project() {
+  local plan="$P/docs/plan" f
+  mkdir -p "$P/.claude" "$P/src" "$plan"
+  cp -R "$ROOT/template/.claude/hooks" "$ROOT/template/.claude/skills" "$P/.claude/"
+  cp "$ROOT/template/.gitignore" "$P/"
+  echo 'fn main() {}' > "$P/src/app.rs"
+  for f in intent architecture ux; do echo "# $f" > "$plan/$f.md"; done
+  printf '# Security\n\n## STRIDE\n\n| Boundary | Threat |\n|---|---|\n' > "$plan/security.md"
+  printf '%s\n%s\n\n## Planning gate checklist\n\n- [x] Plan approved: yes\n' "$PHEAD" "$(prow T1)" > "$plan/plan.md"
+  printf '%s\n%s\n' "$GHEAD" "$(grow T1 done 0000000000000000000000000000000000000000)" > "$plan/progress.md"
+  printf '%s\n' "$DHEAD" > "$plan/deferred.md"
+  git init -q -b main "$P"; g config user.name t; g config user.email t@example.com
+  skill "$PLAIN_APPROVE"; commit 'finished first project'
+}
+
+new_item() {
+  local d="$P/docs/plan/items/$1"
+  mkdir -p "$d"
+  skill "$PLAN_SKELETON" "$1" && skill "$SECURITY_SKELETON" "$1" || return 1
+  awk -v row="$(prow "$1-T1")" '{ print } /^## / { tasks = /^## Slices and tasks/ } tasks && /^\|-/ { print row }' "$d/plan.md" > "$W/plan" && cp "$W/plan" "$d/plan.md"
+  echo "# $1 intent" > "$d/intent.md"
+}
+skeletons_are_new() {
+  local d="$P/docs/plan/items/$1"
+  grep -qx -- '- \[ \] Plan approved' "$d/plan.md" && absent -F '| T1 |' "$d/plan.md" && grep -qF '| Boundary | Threat |' "$d/security.md"
+}
+
+record() {
+  local d="$P/docs/plan/items/$1"
+  printf '%s\n%s\n' "$GHEAD" "$(grow "$1-T1" "$2" "$(git -C "$P" rev-parse HEAD)")" > "$d/progress.md"
+  printf '%s\n' "$DHEAD" > "$d/deferred.md"
+}
+
+approve_and_build() {
+  local id=$1
+  check "$id: code is refused before its approval" code_shut
+  check "$id: its own folder stays editable before approval" allowed "$P" "$P/docs/plan/items/$id/plan.md"
+  skill "$ITEM_APPROVE" "$id"
+  check "$id: the approval makes the branch pick it" test "$(cd "$P" && CLAUDE_PROJECT_DIR="$P" bash .claude/hooks/item-dir.sh)" = "item $id"
+  check "$id: code is allowed after its approval" code_open
+  record "$id" built
+  check "$id: a built task blocks stopping" review_blocks "$id-T1"
+  check "$id: a built row is well formed" pallowed
+  record "$id" reviewed
+  check "$id: a reviewed task lets Claude stop" stops_quiet
+  record "$id" done
+  check "$id: a done task lets Claude stop" stops_quiet
+  echo "// $id" >> "$P/src/app.rs"
+  commit "$id built"
+  check "$id: the close check refuses a live item" close_refuses_live "$id"
+}
+
+fold() {
+  local f
+  for f in intent architecture ux security; do echo "$1: folded into $f" >> "$P/docs/plan/$f.md"; done
+}
+
+close_feature() {
+  local id=$1 d="$P/docs/plan/items/$1" a="$P/docs/plan/archive/$1"
+  fold "$id"
+  check "$id: folding makes the old root approval stale for the gate" code_shut
+  check "$id: and for the close check" close_says "$id" "$(live "$id")" \
+    "CLOSE: docs/plan/archive/$id is not a folder of its own" "$STALE"
+  tree_of "$d" > "$W/$id.tree"
+  mkdir -p "$P/docs/plan/archive" && mv "$d" "$a"
+  check "$id: code is refused before the root marker is rewritten" code_shut
+  check "$id: the close check names the root marker" close_says "$id" "$STALE"
+  skill "$SHARED_APPROVE"
+  check "$id: the close check is ok once the root marker is rewritten" close_says "$id" 'CLOSE CHECK: ok'
+  check "$id: code stays refused on the closed branch" code_shut
+  check "$id: the closed branch can still edit docs/plan" allowed "$P" "$P/docs/plan/intent.md"
+  check "$id: the stop hooks are quiet after close" stops_quiet
+  commit "$id closed"
+}
+
+merge_to_main() { g switch main && g merge --no-ff -m "merge $1" "$1" && g branch -d "$1"; }
+archive_whole() { [ "$(tree_of "$P/docs/plan/archive/$1")" = "$(cat "$W/$1.tree")" ]; }
+
+first_project
+check "a finished single-plan project allows code" code_open
+
+g switch -c claude/work
+check "the first-feature start finds an approved root plan" test "$(sed -n 2p "$P/docs/plan/APPROVED")" = "$(git -C "$P" hash-object docs/plan/plan.md)"
+skill "$ARCHIVE_ROOT"
+check "the start archives the root plan and record" test -f "$P/docs/plan/archive/root-20261225/plan.md" -a -f "$P/docs/plan/archive/root-20261225/progress.md" -a ! -e "$P/docs/plan/plan.md"
+check "both skeletons are written for feature one" new_item FEAT-a
+check "feature one's skeletons hold no old rows or ticks" skeletons_are_new FEAT-a
+check "in item mode code is refused before the new root marker" code_shut
+skill "$SHARED_APPROVE"
+check "the new root marker alone opens no code" code_shut
+commit 'first start'
+approve_and_build FEAT-a
+
+g switch -c claude/other
+check "FEAT-a: its approval opens no other branch" code_shut
+g switch claude/work
+check "FEAT-a: its own branch is open again" code_open
+close_feature FEAT-a
+
+check "feature one merges to main" merge_to_main claude/work
+check "main opens no code after the merge" code_shut
+g switch -c item/FEAT-a
+check "a branch named for the closed feature opens no code" code_shut
+g switch main
+g switch -c claude/work
+check "the merged branch name, used again, opens no code" code_shut
+
+for f in intent architecture ux security; do
+  check "feature two starts from feature one's folded $f.md" grep -qx "FEAT-a: folded into $f" "$P/docs/plan/$f.md"
+done
+check "both skeletons are written for feature two" new_item FEAT-b
+check "feature two's skeletons hold no old rows or ticks" skeletons_are_new FEAT-b
+cp "$P/docs/plan/archive/FEAT-a/APPROVED" "$P/docs/plan/items/FEAT-b/APPROVED"
+check "feature one's old marker does not open feature two" code_shut
+rm "$P/docs/plan/items/FEAT-b/APPROVED"
+approve_and_build FEAT-b
+close_feature FEAT-b
+check "feature two merges to main" merge_to_main claude/work
+for id in FEAT-a FEAT-b; do
+  check "$id's archive is whole after both features" archive_whole "$id"
+  check "$id still passes the close check on main" close_says "$id" 'CLOSE CHECK: ok'
+done
+
+open_feature() { g switch -c "$1" main; new_item "$2"; approve_and_build "$2"; close_feature "$2"; }
+open_feature item/FEAT-c FEAT-c
+open_feature claude/d FEAT-d
+check "the first of two open features merges" merge_to_main item/FEAT-c
+g switch claude/d
+check "the second one's merge of main conflicts" eval '! g merge main'
+for side in ours theirs; do
+  g checkout "--$side" -- docs/plan/APPROVED
+  check "FEAT-d: the close check is stale with $side root marker" eval '! close_says FEAT-d "CLOSE CHECK: ok" >/dev/null'
+done
+g checkout --theirs -- docs/plan/intent.md docs/plan/architecture.md docs/plan/ux.md docs/plan/security.md
+fold FEAT-d
+for side in ours theirs; do
+  g checkout "--$side" -- docs/plan/APPROVED
+  check "FEAT-d: after folding again $side root marker is still stale" close_says FEAT-d "$STALE"
+done
+skill "$SHARED_APPROVE"
+g add -A
+check "FEAT-d: the close check is ok after folding again and approving again" close_says FEAT-d 'CLOSE CHECK: ok'
+check "FEAT-d: the open merge is committed without a path" g commit -qm 'merge main, fold again'
+check "the merge keeps main's feature in the archive" archive_whole FEAT-c
+check "the merge keeps main's feature in the shared files" grep -qx 'FEAT-c: folded into intent' "$P/docs/plan/intent.md"
+check "the second one merges" merge_to_main claude/d
+check "main holds both folds" eval 'grep -q "^FEAT-c:" "$P/docs/plan/security.md" && grep -q "^FEAT-d:" "$P/docs/plan/security.md"'
+for id in FEAT-a FEAT-b FEAT-c FEAT-d; do
+  check "$id passes the close check on the final main" close_says "$id" 'CLOSE CHECK: ok'
+  check "$id's archive is whole on the final main" archive_whole "$id"
+done
+check "main still opens no code" code_shut
+
+echo "two features: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

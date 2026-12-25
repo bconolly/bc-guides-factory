@@ -9,7 +9,7 @@ pass=0; fail=0
 W=$(mktemp -d); trap 'drop_scratch "$W"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
-APPROVE=$(grep -o "\`printf [^\`]*hash-object --stdin)\" > docs/plan/APPROVED\`" "$APPROVAL" | tr -d '`')
+APPROVE=$(skill_cmd "$APPROVAL" "$ROOT_MARKER_CMD")
 check "plan-approval documents one command for the root marker" test "$(grep -c . <<<"$APPROVE")" = 1
 approve() { (cd "$P" && eval "$APPROVE"); }
 ITEM_APPROVE=$(grep -o "printf '%s\\\\n%s\\\\n%s\\\\n%s\\\\n' [^\`]*> docs/plan/items/<id>/APPROVED" "$APPROVAL")
@@ -17,11 +17,6 @@ check "plan-approval documents one command for an item marker" test "$(grep -c .
 approve_item() { local cmd=${ITEM_APPROVE//items\/<id>/$1}; cmd=${cmd//<id>/$2}; (cd "$P" && b=item/$2 && eval "$cmd"); }
 sign() { approve_item archive/F1 "${sign_id:-F1}"; }
 
-PHEAD=$'# Plan\n\n## Slices and tasks\n\n| Task id | Name | Slice | AC ids | Files | Size | Properties |\n|---|---|---|---|---|---|---|'
-GHEAD=$'| task | state | turn | verdicts |\n|---|---|---|---|'
-DHEAD=$'| id | task | finding | reviewer | status |\n|----|------|---------|----------|--------|'
-prow() { printf '| %s | name | S1 First slice | AC-1 | a | 1 | n/a |' "$1"; }
-grow() { printf '| %s | %s | 1 | base: x, code: PASS, sec: PASS |' "$1" "$2"; }
 drow() { printf '| T1-code-%s | T1 | a.sh:1 odd | code | %s |' "$1" "$2"; }
 rows() { local f=$1; shift; printf '%s\n' "$@" > "$f"; }
 plan_is() {

@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 tests=(install install_parity template hooks ci security_checks rag_install capabilities active_security active_security_pentest
   comment_ratchet autonomous autonomous_settings autonomous_check benchmark_evals benchmark_hidden benchmark_prepare
   benchmark_bookkeeping benchmark_pilot benchmark_guide harness_guard dup_blocks replay spend ask cap_setup mine_tasks split hillclimb_state check_patterns pr_check
-  fsm cloud_check root_upgrade sre close_feature)
+  fsm cloud_check root_upgrade sre close_feature two_features)
 skip_note() {
   local var job
   case $1 in

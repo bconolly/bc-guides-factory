@@ -145,3 +145,10 @@ hand_over() { [ "${#UNPRIV[@]}" = 0 ] || chown -R 65534:65534 "$1"; }
 take_back() { [ "${#UNPRIV[@]}" = 0 ] || chown -R "$(id -u):$(id -g)" "$1"; }
 drop_scratch() { chmod -R u+rwX "$1" 2>/dev/null; rm -rf "$1"; }
 tree_of() { (cd "$1" && find . -type f -exec sha256sum {} + | LC_ALL=C sort && find . | LC_ALL=C sort); }
+skill_cmd() { grep -o '`[^`]*`' "$1" | tr -d '`' | grep -o -- "$2"; }
+ROOT_MARKER_CMD='printf [^`]*hash-object --stdin)" > docs/plan/APPROVED'
+PHEAD=$'# Plan\n\n## Slices and tasks\n\n| Task id | Name | Slice | AC ids | Files | Size | Properties |\n|---|---|---|---|---|---|---|'
+GHEAD=$'| task | state | turn | verdicts |\n|---|---|---|---|'
+DHEAD=$'| id | task | finding | reviewer | status |\n|----|------|---------|----------|--------|'
+prow() { printf '| %s | name | S1 First slice | AC-1 | a | 1 | n/a |' "$1"; }
+grow() { printf '| %s | %s | 1 | base: %s, code: PASS, sec: PASS |' "$1" "$2" "${3:-x}"; }
