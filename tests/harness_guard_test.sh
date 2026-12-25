@@ -966,6 +966,7 @@ YONE=$(y_calls 1)
 check "tasks_unrecorded runs no more git commands for ten times the rows" test "$(y_calls 10)" = "$YONE"
 check "tasks_unrecorded counts each distinct base once, whatever the number of commits" test "$(grep -c 'rev-list --count' "$TMP/calls")" = 3
 check "tasks_unrecorded looks a commit up once, whatever the number of files it changed" test "$(grep -c "rev-list ${YC[3]}\$" "$TMP/calls")" = 1
+check "tasks_unrecorded reports every gate file one commit changed" test "$(tasks_unrecorded "$Y" "${YC[0]}" "${YC[0]}" "$TMP/nr.md" "$TMP/gy.txt" | cut -f2 | sort -u | tr '\n' ' ')" = "a_test.sh b_test.sh "
 printf 'other_test.sh\tx\n' > "$TMP/gn.txt"
 git_calls tasks_unrecorded "$Y" "${YC[0]}" "${YC[0]}" "$TMP/nr.md" "$TMP/gn.txt" >/dev/null
 check "tasks_unrecorded looks no commit up when none of its files needs an owner" test "$(grep -c "rev-list ${YC[3]}\$" "$TMP/calls")" = 0
