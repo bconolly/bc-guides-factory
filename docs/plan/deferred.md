@@ -571,3 +571,4 @@ Card answers. The chosen rows are planned in slice S15.
 | S51-T2-code-2 | S51-T2 | the part check and in_part are a second copy of those in install_test.sh; put them in one helper both suites source, and update parts_of in ci_test.sh (tests/root_upgrade_test.sh:3) | commissar | open |
 | S51-T2-sec-2 | S51-T2 | if the owner ever requires status checks, the list must include suites (5), now named in S21-T2-sec-3 (.github/workflows/test.yml:29) | inquisitor | open |
 | S51-T2-sec-3 | S51-T2 | the same copied part check as S51-T2-code-2, seen as a low drift risk (tests/root_upgrade_test.sh:3) | inquisitor | open |
+| S51-T3-sec-2 | S51-T3 | progress_bases accepts a tab inside a task id, which shifts the fields it passes on; exclude tabs from the id pattern (tests/harness_guard_test.sh:127) | inquisitor | open |
