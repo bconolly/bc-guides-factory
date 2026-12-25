@@ -23,6 +23,8 @@ rows() { local f=$1; shift; printf '%s\n' "$@" > "$f"; }
 plan_is() { rows "$A/plan.md" "$PHEAD" "$@"; }
 progress_is() { rows "$A/progress.md" "$GHEAD" "$@"; }
 deferred_is() { rows "$A/deferred.md" "$DHEAD" "$@"; }
+note() { printf '%s removed by owner: "%s"' "$1" "${2-drop it}"; }
+removal() { rm "${A:?}/deferred.md"; progress_is "$@"; }
 
 fresh() {
   drop_scratch "${W:?}/p"; P="$W/p"; A="$P/docs/plan/archive/F1"; mkdir -p "$A" "$P/docs/plan/items"
@@ -33,7 +35,10 @@ fresh() {
   approve
 }
 run() { OUT=$(CLAUDE_PROJECT_DIR="$P" bash "$CC" "$@" 2>&1); RC=$?; }
-passes() { run F1; [ "$RC" = 0 ] && [ "$OUT" = 'CLOSE CHECK: ok' ] || { echo "rc=$RC $OUT"; return 1; }; }
+passes() {
+  local want='' id; for id; do want+="REMOVED: $id"$'\n'; done
+  run F1; [ "$RC" = 0 ] && [ "$OUT" = "${want}CLOSE CHECK: ok" ] || { echo "rc=$RC $OUT"; return 1; }
+}
 says() {
   run F1
   [ "$RC" = 1 ] || { echo "rc=$RC $OUT"; return 1; }
@@ -54,7 +59,33 @@ done
 case_ "a plan task with no row is named" 'progress_is "$(grow T1 done)"' says 'task T2 has no row'
 case_ "a fix task only in progress.md counts" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "$(grow S1-fix1 building)"' says 'task S1-fix1 is building'
 case_ "two rows for a task are refused" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "$(grow T2 done)"' says 'task T2 has more than one row'
-case_ "a removed-by-owner note does not make a row done" 'progress_is "$(grow T1 done)" "$(grow T2 building)" "" "T2 removed by owner: \"drop it\""' says 'task T2 is building'
+for st in building built reviewing reviewed blocked; do
+  case_ "a removal note finishes a '$st' task and lists it" 'removal "$(grow T1 done)" "$(grow T2 "$st")" "" "$(note T2)"' passes T2
+done
+case_ "a removal note finishes a task with no row" 'removal "$(grow T1 done)" "" "$(note T2)"' passes T2
+case_ "every removed task is listed once" 'removal "$(grow T1 built)" "" "$(note T2)" "$(note T1)" "$(note T2 again)"' passes T1 T2
+case_ "a CRLF note with quotes and a pipe in the words counts" 'removal "$(grow T1 done)" "" "$(note T2 "the \"a | b\" step")"$'"'"'\r'"'"'' passes T2
+case_ "the quoted words are never printed" 'removal "$(grow T1 done)" "" "$(note T2 $'"'"'x\e[2Jy'"'"')"' passes T2
+case_ "a finding fixed in a removed task still blocks" 'progress_is "$(grow T1 done)" "" "$(note T2)"' says 'DEFERRED BAD: T1-code-1' 'REMOVED: T2'
+BADNOTES=('T2 removed by owner: ""' 'T2 removed by owner: "  "' 'T2 removed by owner: drop it' 'T2 removed by owner: "drop it'
+  'T2 removed by owner: drop it"' 'T2 removed by owner:' 'T2 removed by owner "drop it"' 'T2 removed by owner: "drop it" later'
+  ' T2 removed by owner: "drop it"' '- T2 removed by owner: "drop it"' 'see T2 removed by owner: "drop it"' '**T2** removed by owner: "drop it"'
+  'T2  removed by owner: "drop it"' 'T2 Removed by owner: "drop it"')
+only() { run F1; [ "$RC" = 1 ] && [ "$OUT" = "CLOSE: $1" ] || { echo "rc=$RC $OUT"; return 1; }; }
+for bad in "${BADNOTES[@]}"; do
+  case_ "not a removal note, and not echoed: $bad" 'removal "$(grow T1 done)" "$(grow T2 building)" "" "$bad"' only 'task T2 is building, not done'
+done
+case_ "a note for another id does not count" 'progress_is "$(grow T1 done)" "" "$(note T3)"' says 'task T2 has no row' 'removal note for T3, which is not in plan.md'
+case_ "a note for a prefix of a task id does not count" 'plan_is "$(prow T1)" "$(prow T10)"; progress_is "$(grow T10 building)" "" "$(note T1)"' says 'task T10 is building'
+case_ "a note for a longer id does not count" 'plan_is "$(prow T1)" "$(prow T10)"; progress_is "$(grow T1 building)" "" "$(note T10)"' says 'task T1 is building'
+case_ "a note for a task that is not in the plan is refused" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "" "$(note T9)"' says 'removal note for T9, which is not in plan.md'
+case_ "a note above the table does not count" 'rows "$A/progress.md" "$(note T2)" "$GHEAD" "$(grow T1 done)"' says 'task T2 has no row'
+case_ "a note inside the table does not count" 'progress_is "$(grow T1 done)" "$(note T2)" "$(grow T2 building)"' says 'task T2 is building'
+case_ "a note with no table does not count" 'rows "$A/progress.md" "$(note T1)" "$(note T2)"' says 'task T1 has no row' 'task T2 has no row'
+case_ "a removed task with two rows is still refused" 'progress_is "$(grow T1 done)" "$(grow T2 building)" "$(grow T2 building)" "" "$(note T2)"' says 'task T2 has more than one row' 'REMOVED: T2'
+for st in open 'planned in T1'; do
+  case_ "a removed task's '$st' finding still blocks" 'progress_is "$(grow T2 done)" "" "$(note T1)"; deferred_is "$(drow 7 "$st")"' says "T1-code-7 is ${st%% *}" 'REMOVED: T1'
+done
 case_ "a row with no leading pipe is refused" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "T3 | building | 1 | x |"' says 'progress.md line 5'
 case_ "a plan row with no leading pipe is refused" 'plan_is "$(prow T1)" "$(prow T2)" "T3 | name | S1 |"' says 'plan.md line 9'
 case_ "a plan row with no readable id is refused" 'plan_is "$(prow T1)" "$(prow T2)" "$(prow "T3 and T4")"' says 'plan.md line 9'
@@ -116,11 +147,16 @@ case_ "a hostile, missing or second id is refused without being echoed" : hostil
 
 gen_case() {
   local i n st id
-  fresh; want=(); PL=(); GL=(); DL=()
+  fresh; want=(); gone=(); PL=(); GL=(); DL=(); NL=()
   n=$((1 + RANDOM % 4))
   for ((i = 1; i <= n; i++)); do
     id=T$i; PL+=("$(prow "$id")")
     pick done done done done done done done done done done done done building built reviewing reviewed absent twice; st=$PICK
+    if [ $((RANDOM % 6)) = 0 ]; then
+      gone+=("$id"); NL+=("$(note "$id")")
+      case $st in done|twice) ;; absent) continue ;; *) GL+=("$(grow "$id" "$st")"); continue ;; esac
+    elif [ $((RANDOM % 8)) = 0 ]; then pick "${BADNOTES[@]}"; NL+=("${PICK//T2/$id}")
+    fi
     case $st in
       absent) want+=("task $id has no row") ;;
       twice) GL+=("$(grow "$id" done)" "$(grow "$id" done)"); want+=("task $id has more than one row") ;;
@@ -129,6 +165,7 @@ gen_case() {
     esac
   done
   GL+=("$(grow X done)")
+  if [ $((RANDOM % 12)) = 0 ]; then NL+=("$(note Z)"); want+=('removal note for Z'); fi
   n=$((RANDOM % 4))
   for ((i = 1; i <= n; i++)); do
     pick 'fixed in X' 'dropped by owner, msg: "no"' 'fixed in X' 'dropped by owner, msg: "no"' 'fixed in X' open 'planned in X'; st=$PICK
@@ -142,35 +179,42 @@ gen_case() {
 }
 write_rows() {
   [ ! -f "$A/plan.md" ] || plan_is ${PL[@]+"${PL[@]}"}
-  [ ! -f "$A/progress.md" ] || progress_is ${GL[@]+"${GL[@]}"}
+  [ ! -f "$A/progress.md" ] || progress_is ${GL[@]+"${GL[@]}"} "" ${NL[@]+"${NL[@]}"}
   deferred_is ${DL[@]+"${DL[@]}"}
 }
 expected() {
   [ ${#want[@]} != 0 ] || return 0
   if [ -f "$A/plan.md" ] && [ -f "$A/progress.md" ]; then printf '%s\n' "${want[@]}"
-  else printf '%s\n' "${want[@]}" | grep -v '^task '; fi
+  else printf '%s\n' "${want[@]}" | grep -vE '^task |^removal note'; fi
+}
+listed_as_expected() {
+  local got exp=''
+  got=$(grep '^REMOVED: ' <<<"$OUT" | sort)
+  [ ! -f "$A/plan.md" ] || [ ! -f "$A/progress.md" ] || [ ${#gone[@]} = 0 ] || exp=$(printf 'REMOVED: %s\n' "${gone[@]}" | sort)
+  [ "$got" = "$exp" ]
 }
 shuffle() { local -n list=$1; local i j t; for ((i = ${#list[@]} - 1; i > 0; i--)); do j=$((RANDOM % (i + 1))); t=${list[i]}; list[i]=${list[j]}; list[j]=$t; done; }
 reasons() { sed 's/ line [0-9]*/ line/' <<<"$OUT" | sort; }
 
 prop_exit() {
-  local c line good=0 bad=0
+  local c line good=0 bad=0 removed=0
   for ((c = 1; c <= 150; c++)); do
     gen_case; run F1
-    if [ ${#want[@]} = 0 ]; then good=$((good + 1)); [ "$RC" = 0 ] || { echo "case $c refused: $OUT"; return 1; }; continue; fi
+    listed_as_expected || { echo "case $c: wrong removed list, wanted ${gone[*]-}: $OUT"; return 1; }
+    if [ ${#want[@]} = 0 ]; then [ ${#gone[@]} = 0 ] || removed=$((removed + 1)); good=$((good + 1)); [ "$RC" = 0 ] || { echo "case $c refused: $OUT"; return 1; }; continue; fi
     bad=$((bad + 1)); [ "$RC" = 1 ] || { echo "case $c rc=$RC, wanted ${want[*]}: $OUT"; return 1; }
     while IFS= read -r line; do
       [ -z "$line" ] || grep -qF -- "$line" <<<"$OUT" || { echo "case $c: no '$line' in: $OUT"; return 1; }
     done <<<"$(expected)"
   done
-  echo "exit property: $good passing and $bad refused cases"
-  [ "$good" -ge 15 ] && [ "$bad" -ge 15 ]
+  echo "exit property: $good passing ($removed with a removed task) and $bad refused cases"
+  [ "$good" -ge 15 ] && [ "$bad" -ge 15 ] && [ "$removed" -ge 5 ]
 }
 prop_order() {
   local c first rc
   for ((c = 1; c <= 50; c++)); do
     gen_case; run F1; rc=$RC; first=$(reasons)
-    shuffle PL; shuffle GL; shuffle DL; write_rows
+    shuffle PL; shuffle GL; shuffle DL; shuffle NL; write_rows
     run F1
     [ "$RC" = "$rc" ] && [ "$(reasons)" = "$first" ] || { echo "case $c: $first / $OUT"; return 1; }
   done

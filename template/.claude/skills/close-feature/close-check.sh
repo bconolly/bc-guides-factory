@@ -3,7 +3,12 @@ set -u
 export LC_ALL=C
 failed=0
 fail() { printf 'CLOSE: %s\n' "$1"; failed=1; }
-fail_each() { local line; while IFS= read -r line; do [ -z "$line" ] || fail "$line"; done <<<"$1"; }
+report_each() {
+  local line
+  while IFS= read -r line; do
+    case $line in '') ;; 'REMOVED: '*) echo "$line" ;; *) fail "$line" ;; esac
+  done <<<"$1"
+}
 
 id=${1:-}
 [[ $# == 1 && $id =~ ^[A-Za-z0-9._-]+$ && $id != . && $id != .. ]] || { fail 'give one item id of letters, digits, . _ or -'; exit 1; }
@@ -62,20 +67,33 @@ check_tasks() {
       next
     }
     {
+      if ($0 ~ /^[ \t]*\|/) table = FNR
+      else if ($0 ~ /^[A-Za-z0-9._-]+ removed by owner: ".*"[ \t\r]*$/) {
+        words = $0; sub(/^[^"]*"/, "", words); sub(/"[ \t\r]*$/, "", words)
+        if (words ~ /[^ \t\r"]/) { id = $0; sub(/ .*/, "", id); noted[++notes] = id; at[notes] = FNR }
+      }
       if (!is_row("progress.md") || $2 ~ /^[ \t]*slice /) next
       id = strip($2); state = tolower(strip($3))
       if (state == "state" || state == "status") next
       if (!is_id(id)) { print "progress.md line " FNR " has no readable task id"; next }
       if (id in seen) print "task " id " has more than one row in progress.md"
       seen[id] = 1
-      if (state != "done") print "task " id " is " (state ~ /^[a-z-]+$/ ? state : "in an unknown state") ", not done"
+      if (state != "done") open_as[id] = state ~ /^[a-z-]+$/ ? state : "in an unknown state"
     }
     END {
+      for (i = 1; i <= notes; i++) {
+        if (!table || at[i] < table) continue
+        if (noted[i] in planned) removed[noted[i]] = 1
+        else print "progress.md has a removal note for " noted[i] ", which is not in plan.md"
+      }
+      for (id in open_as) if (!(id in removed)) print "task " id " is " open_as[id] ", not done"
       if (fence) print "plan.md has a code block that is never closed"
       if (!n) print "plan.md names no task under ## Slices and tasks"
-      for (i = 1; i <= n; i++) if (!(order[i] in seen)) print "task " order[i] " has no row in progress.md"
+      for (i = 1; i <= n; i++)
+        if (order[i] in removed) print "REMOVED: " order[i]
+        else if (!(order[i] in seen)) print "task " order[i] " has no row in progress.md"
     }' "$done_dir/plan.md" "$done_dir/progress.md") || fail "the task rows in $done_dir cannot be read"
-  fail_each "$out"
+  report_each "$out"
 }
 
 check_findings() {
@@ -93,7 +111,7 @@ check_findings() {
         print "finding " (is_id(id) ? id : "on line " FNR) " is " state
       }
     }' "$file") || fail "$file cannot be read"
-  fail_each "$out"
+  report_each "$out"
 }
 
 check_marker() {
