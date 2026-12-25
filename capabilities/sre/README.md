@@ -5,7 +5,7 @@ A report on a project's harness records, run when you ask. It needs no credentia
 ## Run it
 
 ```bash
-capabilities/cap.sh run sre --project ../app [-- --out DIR --previous FILE]
+capabilities/cap.sh run sre --project ../app [-- --out DIR --previous FILE --rag-log FILE --rag-eval FILE]
 ```
 
 | Option | What it does |
@@ -13,6 +13,8 @@ capabilities/cap.sh run sre --project ../app [-- --out DIR --previous FILE]
 | `--project DIR` | The project to report on. The default is the current folder |
 | `--out DIR` | Where to write this report. The folder must be empty or new, and outside the project |
 | `--previous FILE` | A `report.json` to compare with |
+| `--rag-log FILE` | The `rag` call log. See [Rag use](#rag-use) |
+| `--rag-eval FILE` | A results file from `python -m eval.hit_rate --out FILE`, run in `capabilities/rag` |
 
 | Exit code | Meaning |
 |---|---|
@@ -30,19 +32,36 @@ Each run writes `report.md` and `report.json` to `~/.armature-sre/runs/<project>
 |---|---|
 | evals | The Tasks and Runs tables in `docs/eval-tasks.md`, and commits to `.claude/` and `template/.claude/` |
 | reviewer misses | The `## Reviewer misses` table in `docs/evals.md` |
-| review outcomes | Done rows in `docs/plan/progress.md`, with slices from `docs/plan/plan.md` |
+| review outcomes | Done rows in each `progress.md`, with slices from the `plan.md` beside it. See [Record folders](#record-folders) |
 | change verdicts | Tables in `docs/evals.md` whose last column is `Verdict` |
+| rag | The files given with `--rag-log` and `--rag-eval`. Both may sit outside the project |
 
-It copies no free text and no quotes from these records into a report. It takes only ids, dates, counts and line numbers, and it names the file.
+It copies no free text and no quotes from these records into a report. It takes only ids, dates, counts, scores and line numbers, and it names the file. The `rag` files are named "rag call log" and "rag eval", never by their path.
+
+## Rag use
+
+To turn the call log on, set `RAG_MCP_LOG` to a file path in `capabilities/rag/.env`, then restart Claude Code. Work as normal, then give the same file to `--rag-log`.
+
+- The log holds your query text and the time of each call, so it shows when you worked. It stays on your computer, and the report takes none of its text.
+- It is one file for a `rag` install, not one for a project. The counts cover every project that uses that install.
+- The log is read only up to 5 MB. A larger file is refused and `rag` reads "could not be read". Move the old log away to start a new one.
+- Lines written before the log had times count in the totals, but not in the figures for the last 30 days. The report says how many calls have no time. A time more than one day ahead of this computer's clock is counted the same way.
+- A line that cannot be read is counted and shown. If no line can be read, the report is INCOMPLETE.
+- A file that is not there, or an empty log, reads "not measured".
+- The limits for the findings (30 days, 10 searches, half of them) are starting values, not measurements.
+
+The report's format is now version 3, so the first run with it cannot compare with an earlier report. The header says so, and every finding reads "new" once.
 
 ## What each finding means
 
 | Rule | Severity | Meaning |
 |---|---|---|
-| `miss-without-eval` | medium | A reviewer miss has no eval task and no `no-eval` decision. An eval task covers it when its Source column names a task id from the miss, or the finding id |
+| `miss-without-eval` | medium | A reviewer miss has no eval task and no `no-eval` decision. An eval task covers it when its Source column names a task id from the miss, or the finding id. See [Task ids](#task-ids) |
 | `repeated-miss` | medium | A miss was seen two times or more, or two or more misses name the same gate. Only a `no-eval` decision closes it |
 | `evals-not-run` | medium | Eval tasks have never been run, or the harness has a commit dated after the last eval run |
 | `verdict-missing` | low | Rows in a `Verdict` table have no verdict (`helped`, `hurt`, `no observed effect` or `confounded`) |
+| `rag-unused` | low | The newest timed call in the `rag` call log is more than 30 days old |
+| `rag-empty` | low | At least 10 searches in the last 30 days, and at least half of them returned nothing |
 
 Review outcomes are counts for each slice. They are not findings.
 
@@ -51,13 +70,41 @@ Each finding has a mark:
 - **new**: not reported in the last run.
 - **still open**: reported before and still true.
 - **gone**: no longer reported: fixed, closed or its record changed. It is listed once.
-- **not checked**: this run could not judge it, so it is kept. Its source was not read, or the decisions file could not be read.
+- **not checked**: this run could not judge it, so it is kept. Its source was not read, or the decisions file could not be read. A `rag` finding reads this in a run without `--rag-log`.
 
 Other words in a report:
 
 - **not measured**: the source has no record. It is never shown as zero.
 - **INCOMPLETE**: a source is there but could not be read. This includes the decisions file.
-- **Slice unknown**: the slice of a review outcome cannot be worked out from `docs/plan/plan.md`. The task has no row there, its task table has no Slice column, or its Slice cell does not start with a slice id such as `S1`, `BUG-8` or `REN`. An id of capital letters alone counts only when the task id starts with it, as `REN-1` does. A fix task with no row, such as `S8-fix1` or `NM-1-fix1`, is counted under `S8` or `NM-1` instead.
+- **Slice unknown**: the slice of a review outcome cannot be worked out from the `plan.md` beside its `progress.md`. The task has no row there, its task table has no Slice column, or its Slice cell does not start with a slice id such as `S1`, `BUG-8` or `REN`. An item id such as `FEAT-close` is a slice id too. An id of capital letters alone counts only when the task id starts with it, as `REN-1` does. A fix task with no row, such as `S8-fix1` or `NM-1-fix1`, is counted under `S8` or `NM-1` instead.
+
+## Task ids
+
+The report reads these as ids, each at most 40 characters:
+
+- Capitals then a number, such as `S8`, `T9` or `REN-1`, with tails such as `-T5`, `.2`, `-fix1`, `-code-2` or `-sec-3`.
+- A feature item and its tasks: `FEAT-close`, `FEAT-close-T5`. The slug is one to four words of up to 12 lowercase letters and digits, joined by `-`.
+- A bug item's task, written outside its folder: `BUG-7/FIX-1`. It and `BUG-7` cover each other. `BUG-3/FIX-1` does not cover it.
+
+Each may take the same tails. Any other word is not copied into a report. An item folder may have a name outside this form: its tasks then close no miss by id, and a slice named after it reads "unknown".
+
+## Record folders
+
+Review outcomes are counted from three places. Any of them may be absent:
+
+- `docs/plan/`
+- `docs/plan/items/<id>/`
+- `docs/plan/archive/<name>/`, where the folder holds a `progress.md`. Files lying directly in `archive/` are not records.
+
+Counts for one slice add up over all of them, and each line is cited with its file, so a record folder's name appears in the report. A row that is in two of them is counted twice. The limits of 2000 done rows and 60 seconds cover all of them together.
+
+The source is never counted in part. It reads "could not be read", and the report is INCOMPLETE, when any one of these is true:
+
+- A record cannot be read.
+- `items/`, `archive/`, anything at any depth inside them, or a record file is a symbolic link.
+- A `progress.md` under `items/` or `archive/` is not directly inside one folder there, as in `archive/progress.md` or `archive/items/<id>/progress.md`.
+- A folder with a `progress.md` has a name that is not an item id: up to 64 ASCII letters, digits, `.`, `_` and `-`.
+- `items/` and `archive/` hold more than 1000 files and folders between them, counted at every depth.
 
 ## Record a decision
 
@@ -93,14 +140,17 @@ A decision stops applying when the finding's record changes:
 - Adding or removing an identical row (same date, task and text) reopens those rows.
 - A repeated miss also reopens when its count changes, up or down.
 - A finding about a shared gate reopens when the gate text changes, or when the misses that name it change. A change only to capitals or spacing in the gate text does not count.
+- The `rag-unused` and `rag-empty` findings keep one id each, so a decision on one still applies after it is gone and raised again.
 
 Each reopened finding has another id, so it needs its own decision. A record put back as it was takes its old id, and the old decision applies again.
+
+After the upgrade that added the item ids in [Task ids](#task-ids), a miss row naming one gets a new finding id, so it needs a new decision.
 
 ## Limits
 
 - A script cannot prove who recorded a decision.
 - A decision that is not committed still counts.
 - In a project folder owned by another user, the head reads "unknown" and checks that use git can fail.
-- Review outcomes for tasks with no row in the current `plan.md`, such as those of an archived plan, read "unknown". A fix task is the exception: it reads as the id before `-fixN`.
-- Monitoring coverage and rag are not measured in this version.
+- Review outcomes for tasks with no row in the `plan.md` beside their `progress.md` read "unknown". A fix task is the exception: it reads as the id before `-fixN`.
+- Monitoring coverage is not measured in this version.
 - The command changes no evals, plans or code.

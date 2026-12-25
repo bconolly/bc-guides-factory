@@ -15,13 +15,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import decisions
+import rag_use
 import records
 import report
 from records import MAX_BYTES, Refused, read_capped
 
 
 LATER = ("its records are not read in this version", "arrives in a later version", lambda _project: None)
-SOURCES = tuple((name, *records.READERS.get(name, LATER)) for name in report.SOURCE_NAMES)
+SOURCES = tuple((name, *records.READERS.get(name, LATER)) for name in report.SOURCE_NAMES if name != report.RAG)
 
 
 def distinct(found):
@@ -136,6 +137,10 @@ def run_report(args, now):
     out = checked_out(Path(args.out) if args.out is not None else runs / run, project)
     previous, refused = (load_file(args.previous), False) if args.previous is not None else newest_earlier(runs, run)
     findings, outcomes, unread, not_measured = collect(project)
+    rag = rag_use.read(args.rag_log, args.rag_eval, now)
+    findings += rag["findings"]
+    unread += rag["unread"]
+    not_measured += rag["not_measured"]
     latest, why = decided(project, now.date())
     closed = 0
     if why:
@@ -146,7 +151,8 @@ def run_report(args, now):
     result = report.tally(report.compare(previous, {
         "schema": report.SCHEMA, "run": run, "head": head_of(project), "compared_with": None,
         "findings": findings, "gone": [], "outcomes": outcomes, "unread": unread, "not_measured": not_measured,
-        "decisions": None, "refused_earlier": refused}), latest, closed)
+        "decisions": None, "refused_earlier": refused, "rag_calls": rag["rag_calls"],
+        "rag_quality": rag["rag_quality"]}), latest, closed)
     write(out, result)
     return out / "report.md", 1 if unread else 0
 
@@ -169,6 +175,8 @@ def parse(argv):
     command.add_argument("--project", default=".")
     command.add_argument("--out")
     command.add_argument("--previous")
+    command.add_argument("--rag-log")
+    command.add_argument("--rag-eval")
     return parser.parse_args(argv)
 
 

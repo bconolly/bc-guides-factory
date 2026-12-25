@@ -16,6 +16,8 @@ REVIEW.md                  @your-github-handle
 CODEOWNERS                 @your-github-handle
 /docs/plan/APPROVED        @your-github-handle
 /docs/plan/plan.md         @your-github-handle
+/docs/plan/items/*/APPROVED @your-github-handle
+/docs/plan/items/*/plan.md  @your-github-handle
 tests/                     @your-github-handle
 test/                      @your-github-handle
 __tests__/                 @your-github-handle

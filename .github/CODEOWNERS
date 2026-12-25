@@ -16,6 +16,8 @@ REVIEW.md                  @bconolly
 CODEOWNERS                 @bconolly
 /docs/plan/APPROVED        @bconolly
 /docs/plan/plan.md         @bconolly
+/docs/plan/items/*/APPROVED @bconolly
+/docs/plan/items/*/plan.md  @bconolly
 tests/                     @bconolly
 test/                      @bconolly
 __tests__/                 @bconolly

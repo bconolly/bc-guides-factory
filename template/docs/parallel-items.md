@@ -12,7 +12,7 @@ An item is one feature or one bug. Its folder, `docs/plan/items/<id>/`, holds it
 - `intent.md`, `ux.md`, `architecture.md`, `security.md`: the item's design, describing only what it changes.
 - `mockups/`, `decisions/` and, if made, `existing-code.md`.
 
-A new feature's `plan.md` and `security.md` start as skeletons: headings and empty tables, with no old rows or ticks. The command that writes each one refuses a file that is a link, leaves a file with content alone, and stops rather than write an empty one. It does not check whether the item's folder is itself a link.
+A new feature's `plan.md` and `security.md` start as skeletons: headings and empty tables, with no old rows or ticks. The command that writes each one refuses a file that is a link, leaves a file with content alone, and stops rather than write an empty one. Like the other commands that write item files, it first runs `check-links.sh`, which also refuses a linked item folder or any linked folder above it.
 
 `<id>` must match `^[A-Za-z0-9._-]+$`, and `.` and `..` are refused. Make it unique by a prefix such as `FEAT-<slug>` or `BUG-<n>`.
 
@@ -57,7 +57,7 @@ A later feature moves nothing, and other items' unfinished tasks do not block it
 
 ## Building an item
 
-`build-slice` reads the item's `architecture.md` and `security.md` together with the shared ones. `inquisitor` will not pass an item task unless the item's `security.md` is named to it.
+`build-slice` reads the item's `architecture.md` and `security.md` together with the shared ones. `inquisitor` will not pass an item task unless the item's `security.md` is named to it, or when a named `security.md` is missing, other than a bug item's own.
 
 ## Fixing a bug
 

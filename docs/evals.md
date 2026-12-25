@@ -185,11 +185,13 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 23/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 2 of 3 met (AC-107 and AC-108). AC-106 partly met: an unedited 0.2.0 project has no hash record, so its old `run.sh` is kept. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S40 | Acceptance criteria | fail | SCORE: 5 of 6 met. AC-151 partly met: the report says "slice unknown" for 51 done tasks whose slice is named in `plan.md`. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S40 | Acceptance criteria | pass | SCORE: 6 of 6 met, after S40-fix1 read slice cells that hold an id and a name. | not exercised | not yet |
+| 25/12/2026 | bc-guides-factory | S41 | Acceptance criteria | pass | SCORE: 4 of 4 met, AC-170 to AC-173, at 080aa5c. The justicar ran the report itself on its own logs and eval files. AC-174 and AC-195 belong to the later RAG tasks | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 7 of 8 met. AC-112 partly met: with a damaged record, a version that does not ship a kept file drops its mark, and a later version that ships it again can replace it. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S33 | Acceptance criteria | fail | SCORE: 7 of 8 met. AC-112 partly met: when the `.armature` folder cannot be searched, its record counts as missing, so a kept file that matches a shipped version can be removed. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S33 | Acceptance criteria | pass | SCORE: 8 of 8 met, after S33-fix3 made active-security stop when `.armature` or its record cannot be opened. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S23 | Acceptance criteria | fail | SCORE: 8 of 9 met. AC-157 partly met: a trailing comment with a quote after a colon, such as `# note: "fast" runner`, is refused. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S23 | Acceptance criteria | fail | SCORE: 8 of 9 met, after S23-fix2. AC-157 partly met: a comment with "uses" inside a longer word, such as `# reuses the "cargo" cache`, is refused. The owner accepted it. | not exercised | not yet |
+| 25/12/2026 | bc-guides-factory | S51 | Acceptance criteria | pass | SCORE: 4 of 4 met | not exercised | not yet |
 
 ## Reviewer misses
 
