@@ -15,8 +15,11 @@ if [ $# -eq 0 ]; then
   done
   [ $# -gt 0 ] || cannot 'No progress record under docs/plan'
 fi
-for f in "$deferred" "$@"; do
+files=()
+for f in "$@" "$deferred"; do
   [ -f "$f" ] && [ -r "$f" ] || cannot "Cannot read $f"
+  [[ $f == /* ]] || f=./$f
+  files+=("$f")
 done
 bad=$(awk -F'|' '
   function strip(s) { sub(/\r$/, "", s); gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
@@ -43,6 +46,6 @@ bad=$(awk -F'|' '
     if (!ok) list = list (list == "" ? "" : ", ") label
   }
   END { print list }
-' "$@" side=deferred "$deferred")
+' "${files[@]:0:$#}" side=deferred "${files[$#]}") || cannot 'awk failed'
 if [ -n "$bad" ]; then echo "DEFERRED BAD: $bad"; exit 1; fi
 echo "DEFERRED: ok"

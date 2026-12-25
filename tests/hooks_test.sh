@@ -673,6 +673,14 @@ fixed; rec "$ARC" A1 done B1 done; mkdir -p "$D/w/$ITM/progress.md"
 check "check-deferred with no argument exits 2 on a record that is not a file" test "$(cdw)" = '|2'
 fixed; rec "$ARC" A1 done B1 done; mkdir "$D/w/alone"; cp "$CD" "$D/w/alone/"
 check "check-deferred with no argument exits 2 when item-dir.sh cannot be loaded" test "$(cd "$D/w" && bash alone/check-deferred.sh >/dev/null 2>&1; echo $?)" = 2
+for name in q=1 a=b/progress.md -; do
+  fixed; rec "$ARC" A1 done B1 done; mkdir -p "$D/w/$(dirname -- "$name")"; mkprg "$D/w" '| A1 | built | 1 | x |'; mv "$D/w/progress.md" "$D/w/./$name"
+  check "check-deferred reads a record named $name, which awk would take for something else" test "$(cdw docs/plan/deferred.md "$ARC/progress.md" "$name" </dev/null)" = 'DEFERRED BAD: T1-code-1|1'
+  fixed; rec "$ARC" A1 done; mkdir -p "$D/w/$(dirname -- "$name")"; mv "$D/w/docs/plan/deferred.md" "$D/w/./$name"
+  check "check-deferred reads a deferred file named $name" test "$(cdw "$name" "$ARC/progress.md" </dev/null)" = 'DEFERRED BAD: T1-code-2|1'
+done
+fixed; rec "$ARC" A1 done B1 done; mkdir "$D/w/bin"; printf '#!/bin/sh\nexit 2\n' >"$D/w/bin/awk"; chmod +x "$D/w/bin/awk"
+check "check-deferred exits 2 and says so when awk fails" test "$(out=$(cd "$D/w" && PATH="$D/w/bin:$PATH" bash "$CD" 2>"$D/err"); echo "$out|$?|$(grep -c "awk failed" "$D/err")")" = '|2|1'
 CDSEED=${CD_SEED:-$RANDOM}
 merged_done_prop() {
   local i r n done_at open_at want got

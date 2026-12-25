@@ -545,10 +545,11 @@ each_record() {
 }
 real_roundtrip() {
   fresh_empty; imp --in "$1" >"$W/real.out" 2>&1 || return 1
-  "$FSM" progress >"$W/real.md"; [ "$(rows_of "$1")" = "$(rows_of "$W/real.md")" ] && real_rows=$((real_rows + $(rows_of "$1" | grep -c .)))
+  "$FSM" progress >"$W/real.md"; [ "$(rows_of "$1")" = "$(rows_of "$W/real.md")" ] || return 1
+  local n; n=$(rows_of "$1" | grep -c .); real_rows=$((real_rows + n))
 }
 real_hooks() { fresh_empty; imp --in "$1" >/dev/null 2>&1 && to_hooks && [ -z "$(hook progress-check)" ]; }
-real_records() { real_rows=0; each_record "$ROOT" real_roundtrip && [ "$real_rows" -gt 0 ]; }
+real_records() { real_rows=0; each_record "${1:-$ROOT}" real_roundtrip && [ "$real_rows" -gt 0 ]; }
 FIXTURE="| D1 | done | 2 | base: $B, head: $B2, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f |
 | D2 | done | 3 | base: $B, code: PASS, sec: CHANGES, owner accepted sec-1, deferred: 1, msg: \"Accept, rows open\" |
 | D3 | done | 4 | base: $B, code: CHANGES, sec: CHANGES, owner accepted, turn 4 authorised msg: \"Authorise turn 4\", closed: code-1@4f |
@@ -561,6 +562,18 @@ check "every real record's generated rows pass progress-check.sh unchanged" each
 mkdir -p "$W/norec/docs/plan"
 check "each_record refuses a tree with no record" test "$(each_record "$W/norec" true; echo $?)" = "no progress record under $W/norec
 1"
+tree_with() {
+  local t="$W/$1" at=docs/plan n=0 body; shift; rm -rf "$t"
+  for body; do mkdir -p "$t/$at"; mk_progress "$body"; cp "$W/p.md" "$t/$at/progress.md"; n=$((n+1)); at=docs/plan/items/F$n; done
+  echo "$t"
+}
+both_checks() { real_records "$1" && each_record "$1" real_hooks; }
+ONE="| K1 | building | 0 | base: $B |
+| K2 | building | 0 | base: $B |"
+SLICES="| slice S1 | accepted | 24/12/2026 |"
+check "a header-only record beside one with rows passes both real-record checks" both_checks "$(tree_with head "$ONE" "")"
+check "a record of slice lines alone beside one with rows passes both real-record checks" both_checks "$(tree_with slices "$ONE" "$SLICES")"
+check "the round trip fails when every record is empty" test "$(real_records "$(tree_with empty "" "$SLICES")" >/dev/null; echo $?)" = 1
 imp_rows "$FIXTURE"; to_hooks
 check "imported rows (done with both PASS, owner accepted with a quote, turn 4) pass progress-check.sh unchanged" test -z "$(hook progress-check)"
 check "review-check.sh names exactly the imported built task" bash -c '[[ "$(hook review-check)" == *"Built but not reviewed: S1-fix1."* ]]' _
