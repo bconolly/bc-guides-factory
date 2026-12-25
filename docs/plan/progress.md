@@ -181,4 +181,4 @@
 | S50-T1 | done | 1 | base: dae4dae4beea686c37085b72cbb761f550b36d07, head: fd040d235a7e7fcc8bc85c81a594d7a7d8dfc089, code: PASS, sec: CHANGES, owner accepted S50-T1-sec-1, 24/12/2026, deferred: 3, closed: code-1@1w, code-2@1d, sec-1@1a, sec-2@1d, sec-3@1d, msg: "Approved", msg: "Yes" |
 | S50-T2 | done | 3 | base: 60a2625117beb11f34ef5aaca785638b6979b7fe, head: b3cc6b200eb6eba627fa77d3593f6fd4d5539877, code: PASS, sec: PASS, deferred: 4, closed: code-1@2f, code-3@3f, code-4@3d, sec-1@2f, sec-2@2f, sec-3@3f, sec-4@3d, sec-5@3d, sec-6@3d, msg: "Approved" |
 | S50-T3 | done | 1 | base: 8d6ff21b961781cdc3f749e3609630c82d6d0560, head: a43f9e02225ebbe914b674dd616e739dc3597613, code: PASS, sec: PASS, deferred: 5, closed: code-1@1d, sec-1@1d, sec-2@1d, sec-3@1d, sec-4@1d |
-| S50-T4 | building | 0 | base: 97c198eb7011dd8157eca627b29ae2d13718d44c |
+| S50-T4 | reviewing | 1 | base: 97c198eb7011dd8157eca627b29ae2d13718d44c |
