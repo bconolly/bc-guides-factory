@@ -526,19 +526,29 @@ for _ in range(400):
     assert not set(e) & set("|`\":"), (s, e)
     assert html.unescape(e) == s, (s, e)' "$ROOT/scripts/fsm/fsm.py" "$SEED"
 
-REAL_PROGRESS="$ROOT/docs/plan/progress.md"
+eval "$(sed -n '/^record_files() {$/,/^}$/p' "$ROOT/tests/harness_guard_test.sh")"
+declare -F record_files >/dev/null || { echo "cannot load record_files from harness_guard_test.sh"; exit 1; }
 B=$(printf 'c%.0s' {1..40}); B2=$(printf 'd%.0s' {1..40})
-rows_of() { grep '^| ' "$1" | grep -v '^| slice ' | sed '1,2d' | cut -d'|' -f2-4 | sed 's/ *| */|/g; s/^ *//'; }
+rows_of() { grep '^| ' "$1" | grep -v '^| slice \|^| Task ' | cut -d'|' -f2-4 | sed 's/ *| */|/g; s/^ *//'; }
 imp() { "$FSM" import-progress "$@"; }
 fresh_empty() { rm -rf "$W/db"; "$FSM" init >/dev/null; }
 mk_progress() { printf '# Progress\n\n| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n%s\n' "$1" >"$W/p.md"; }
 imp_rows() { fresh_empty; mk_progress "$1"; imp --in "$W/p.md" >"$W/out" 2>&1; }
 to_hooks() { "$FSM" progress --out "$PROJ/docs/plan/progress.md" >/dev/null; rm -f "$PROJ/docs/plan/.progress-seen"; }
 export -f rows_of fresh_empty mk_progress to_hooks imp; export FSM W H
-real_roundtrip() {
-  fresh_empty; imp >"$W/real.out" 2>&1 || return 1
-  "$FSM" progress >"$W/real.md"; [ -n "$(rows_of "$REAL_PROGRESS")" ] && [ "$(rows_of "$REAL_PROGRESS")" = "$(rows_of "$W/real.md")" ]
+each_record() {
+  local f n=0
+  while IFS= read -r -d '' f; do
+    n=$((n+1)); "$2" "$1/$f" || { echo "failed on $f"; return 1; }
+  done < <(record_files "$1")
+  [ "$n" -gt 0 ] || { echo "no progress record under $1"; return 1; }
 }
+real_roundtrip() {
+  fresh_empty; imp --in "$1" >"$W/real.out" 2>&1 || return 1
+  "$FSM" progress >"$W/real.md"; [ "$(rows_of "$1")" = "$(rows_of "$W/real.md")" ] && real_rows=$((real_rows + $(rows_of "$1" | grep -c .)))
+}
+real_hooks() { fresh_empty; imp --in "$1" >/dev/null 2>&1 && to_hooks && [ -z "$(hook progress-check)" ]; }
+real_records() { real_rows=0; each_record "$ROOT" real_roundtrip && [ "$real_rows" -gt 0 ]; }
 FIXTURE="| D1 | done | 2 | base: $B, head: $B2, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f |
 | D2 | done | 3 | base: $B, code: PASS, sec: CHANGES, owner accepted sec-1, deferred: 1, msg: \"Accept, rows open\" |
 | D3 | done | 4 | base: $B, code: CHANGES, sec: CHANGES, owner accepted, turn 4 authorised msg: \"Authorise turn 4\", closed: code-1@4f |
@@ -546,8 +556,11 @@ FIXTURE="| D1 | done | 2 | base: $B, head: $B2, code: PASS, sec: PASS, deferred:
 | D5 | reviewed | 3 | base: $B, head: $B2, code: PASS, sec: CHANGES |
 | slice S1 | judged-fail | 20/12/2026 |
 | S1-fix1 | built | 1 | base: $B |"
-check "smoke: the real progress file imports and progress keeps every row's id, state and turn in order" real_roundtrip
-check "the real progress file's generated rows pass progress-check.sh unchanged" bash -c 'to_hooks; [ -z "$(hook progress-check)" ]'
+check "smoke: every real progress record imports and progress keeps every row's id, state and turn in order" real_records
+check "every real record's generated rows pass progress-check.sh unchanged" each_record "$ROOT" real_hooks
+mkdir -p "$W/norec/docs/plan"
+check "each_record refuses a tree with no record" test "$(each_record "$W/norec" true; echo $?)" = "no progress record under $W/norec
+1"
 imp_rows "$FIXTURE"; to_hooks
 check "imported rows (done with both PASS, owner accepted with a quote, turn 4) pass progress-check.sh unchanged" test -z "$(hook progress-check)"
 check "review-check.sh names exactly the imported built task" bash -c '[[ "$(hook review-check)" == *"Built but not reviewed: S1-fix1."* ]]' _
@@ -565,6 +578,9 @@ check "an imported in-flight row carries on through the checked write path" bash
 check "an imported row cannot be moved by an event the table does not allow" refuses_with "not allowed from state" transition task R1 changes --role owner --attr turn=1
 check "import-progress takes no positional argument and no flag but --in" bash -c '! "$1" import-progress x >/dev/null 2>&1 && ! "$1" import-progress --out y >/dev/null 2>&1' _ "$FSM"
 check "a missing progress file is refused" refuses_with "missing" import-progress --in "$W/none.md"
+mkdir -p "$W/bare/scripts" "$W/bare/docs"; cp -r "$ROOT/scripts/fsm" "$W/bare/scripts/"; cp -r "$ROOT/docs/machines" "$W/bare/docs/"
+fresh_empty
+check "import-progress without --in and with no root record names --in and the other places records live" bash -c 'out=$("$1/bare/scripts/fsm/fsm.sh" import-progress 2>&1); [ $? = 1 ] && grep -q "^refused:.*--in <file>.*docs/plan/items/.*docs/plan/archive/" <<<"$out"' _ "$W"
 
 bad_import() { local want="$1" row="$2"; fresh_empty; mk_progress "$row"; refuses_with "$want" import-progress --in "$W/p.md"; }
 check "a state outside the table is refused" bad_import "not a state of the table" "| O1 | judged-fail | 1 | base: $B |"
