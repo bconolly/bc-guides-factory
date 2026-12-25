@@ -311,7 +311,8 @@ Added 24/12/2026. No sign-in, role, secret, permission or dependency added.
 | Pull request to an item's plan and marker | Elevation of privilege: approval changed with no owner review | Same code owner and protected-path rule as the root pair | S50-T1 (AC-175) | mitigated (S50-T1) |
 | Progress records to the harness guard | Tampering: a second record gives a commit another task | A task id in two records, or a linked record, fails the guard | S50-T2 (AC-176) | mitigated (S50-T2) |
 | Item harness rows to the guard | Repudiation: a harness change with no row, or a moved Baseline | Same row rules for every file; one pinned Baseline | S50-T3 (AC-177) | mitigated (S50-T3) |
-| Feature design to the security review | Repudiation: a feature passes with no security file of its own | `inquisitor` stops when the named file is missing | S50-T6 (AC-181) | open (planned) |
+| Feature design to the security review | Repudiation: a feature passes with no security file of its own | `inquisitor` stops when the named file is missing | S50-T6 (AC-181) | mitigated (S50-T6) |
+| Progress records to the deferred list check | Tampering: a second record makes an open finding look fixed | An id done in one record and not in another is refused; a linked, unreadable or oddly named record cannot be skipped | S50-T5-fix1, `tests/hooks_test.sh` (AC-179) | mitigated (S50-T5-fix1) |
 | Root plan to the item plans | Tampering: a task or criterion is lost in the move | Task ids compared before and after; the old plan stays in the archive | S50-T8 (AC-180) | open (planned) |
 
 Limits: approval is still a prose rule, and a Bash command can write a marker, as today. Until P2, a finished item's marker still opens code edits on its branch, so branch names are not reused.
