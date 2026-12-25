@@ -1,6 +1,6 @@
 # Proposal: adopt ideas from seven public repos
 
-Status: draft, 25/12/2026. Waiting for the owner's answers to D-1 to D-6. Nothing here is approved and no code may be written from it. It changes no approved file.
+Status: the owner accepted D-1 to D-6 on 25/12/2026 ("Yes, happy with all of them, update the proposal"), with D-4 changed first. This is not an approved plan: no code until each item has its own approved plan. It changes no approved file.
 
 ## Intent
 
@@ -48,7 +48,8 @@ Three items, each on its own branch, using the layout from S50. Task ids start w
 - AC-4: On a pull request, a new high-severity Semgrep finding fails CI. A finding already on the base commit does not.
 - AC-5: A Semgrep run that errors fails CI, with a message different from the one for findings.
 - AC-6: Semgrep rules in `.github/semgrep/` run with the registry rules. Each needs a test, and a failing rule test fails CI. With no local rules the step still works.
-- AC-7: `docs/eval-tasks.md` has the same code owner and protected-path treatment as the plan files, here and in the template.
+- AC-7: The eval task list, `docs/eval-tasks.md`, has the same code owner and protected-path treatment as the plan files, here and in the template. Results go in `docs/eval-runs.md`, which is not protected, so recording a run never needs the owner's bypass.
+- AC-8: The `eval-set` skill and the SRE report use both files. A project whose results are still in `docs/eval-tasks.md` loses none: the report reads them from there too.
 
 | Task | Name | AC | Files | Lines (estimate) | Properties |
 |---|---|---|---|---|---|
@@ -56,7 +57,8 @@ Three items, each on its own branch, using the layout from S50. Task ids start w
 | T2 | Version age | AC-1, AC-2 | `template/.github/scripts/check-new-deps.py`, `tests/security_checks_test.sh` | 250 | for generated lock file pairs, exactly the added or changed versions are checked |
 | T3 | Exceptions with an expiry | AC-3 | the same script, the allowlist header, `template/docs/security-checks.md`, tests | 180 | for generated lines, only a complete and unexpired one lets a version through |
 | T4 | Semgrep gate **[owner approves the workflow]** | AC-4, AC-5, AC-6 | new `template/.github/scripts/run-semgrep.sh`, the CI step, `template/docs/security-checks.md`, tests | 220 | every exit code other than 0 and 1 is reported as an error |
-| T5 | Protect the eval list **[owner]** | AC-7 | both `CODEOWNERS` files, `check-patterns.sh`, its test | 40 | n/a: static list |
+| T5 | Move eval results to their own file | AC-7, AC-8 | `docs/eval-tasks.md` and new `docs/eval-runs.md` (both also in `template/`), `template/.claude/skills/eval-set/SKILL.md`, `capabilities/sre/project/.github/sre/records.py`, `capabilities/sre/README.md`, `README.md`, `tests/{sre,template}_test.sh` | 180 | the report gives the same totals wherever the result rows are kept |
+| T6 | Protect the eval task list **[owner]** | AC-7 | both `CODEOWNERS` files, `check-patterns.sh`, its test. After T5 | 40 | n/a: static list |
 
 T4 stays report only if T1 shows too much noise. S32-T2 (AC-104) later moves this step to `security.yml`. Keeping the logic in a script makes that a one-line move.
 
@@ -89,13 +91,13 @@ Architecture must first confirm that the hook can write its count inside the run
 
 | Task | Name | AC | Files | Lines (estimate) | Properties |
 |---|---|---|---|---|---|
-| T1 | Baseline eval run **[owner approves the cost]** | none: enables the rest | `docs/eval-tasks.md` (Runs table) | 10 | n/a |
+| T1 | Baseline eval run **[owner approves the cost]** | none: enables the rest | `docs/eval-runs.md` | 10 | n/a |
 | T2 | Test quality | AC-1, AC-2, AC-6 | `template/.claude/skills/tdd/`, `agents/{techmarine,commissar}.md` | 80 | n/a: instructions |
 | T3 | Evidence | AC-3, AC-4, AC-5 | `agents/justicar.md`, `skills/{bugfix,build-slice}/SKILL.md`, `capabilities/autonomous/unattended.md` | 100 | n/a: instructions |
 | T4 | Pull request template | AC-7 | new `template/.github/pull_request_template.md`, `install.sh` if needed, install tests | 80 | n/a: one static file |
 | T5 | UX variations and glossary | AC-8, AC-9 | `skills/ux/SKILL.md`, `agents/{artificer,magos}.md` | 60 | n/a: instructions |
 | T6 | Notes and failure labels | AC-10, AC-11, AC-12 | `skills/{eval-set,build-slice}/SKILL.md`, `docs/evals.md`, `docs/parallel-items.md`, `capabilities/benchmark/` guide | 60 | n/a: instructions |
-| T7 | Re-run the evals **[owner approves the cost]** | none: checks T2 to T6 | `docs/eval-tasks.md` (Runs table) | 10 | n/a |
+| T7 | Re-run the evals **[owner approves the cost]** | none: checks T2 to T6 | `docs/eval-runs.md` | 10 | n/a |
 
 Paths without a root are under `template/.claude/`, or `template/` for `docs/`. Text checks go in `tests/template_test.sh`. They prove the rule is present, not that agents follow it; only T7 and real use can show that. The backlog asks for shorter instructions, so each rule is one or two lines and replaces weaker wording where it can.
 
@@ -104,16 +106,17 @@ Paths without a root are under `template/.claude/`, or `template/` for `docs/`. 
 1. S50 finishes first. It changes `CODEOWNERS`, `check-patterns.sh`, `commissar` and `bugfix`, and creates the item layout.
 2. `FEAT-ci-gates`, the largest security gain.
 3. `FEAT-loop-stop`. It shares no planned file with item 1 and can run beside it.
-4. `FEAT-proof`. AC-12 needs the local rules from item 1.
+4. `FEAT-proof`. AC-12 needs the local rules from item 1, and the eval runs need its results file.
 
-Overlaps: S35-T8 also edits template skills, agents and `parallel-items.md`, and #169 (parked) edits `bugfix` and `build-slice`. Whichever merges second updates to match. Changes under `template/` reach this repo's own `.claude/` only through the owner's upgrade.
+Overlaps: #207 (S50) and #202 (S41) edit the SRE report's `records.py`, which item 1's T5 also changes. S35-T8 also edits template skills, agents and `parallel-items.md`, and #169 (parked) edits `bugfix` and `build-slice`. Whichever merges second updates to match. Changes under `template/` reach this repo's own `.claude/` only through the owner's upgrade.
 
 ## Security
 
 | Threat | Handling |
 |---|---|
 | Spoofing: a hijacked maintainer publishes a bad version | the 7-day wait gives others time to find it. It does not catch one found later |
-| Tampering: an agent adds its own exception, Semgrep rule or eval change | all three sit in protected paths, so the owner must review the change |
+| Tampering: an agent adds its own exception, or changes a Semgrep rule or an eval task | all three sit in protected paths, so the owner must review the change |
+| Repudiation: an agent records an eval pass that did not happen | each row must hold evidence, and the owner sees the row in the pull request. Not prevented |
 | Repudiation: nobody knows why an exception exists | reason, expiry and "remove when" are required |
 | Information disclosure | Semgrep keeps `--metrics=off`. The loop count stores a hash, never the call's text. The PR template says no secrets or presigned URLs |
 | Denial of service: a registry outage blocks merges | accepted for AC-1, as today. For Semgrep, see D-3 |
@@ -125,16 +128,14 @@ An urgent security fix less than 7 days old needs an exception, so the owner sta
 
 No paid service and no new package. Semgrep is already pinned in CI. The eval runs use agent tokens: cost unknown until T1. CI time for version lookups and the baseline scan: unknown, measured in item 1. Not deployed.
 
-## Decisions for the owner
+## Owner decisions (25/12/2026)
 
-| Id | Question | Recommended | Alternative |
-|---|---|---|---|
-| D-1 | How old must a version be? | 7 days, as OpenHands uses | 2 days, as Onlook uses: fewer exceptions, less protection |
-| D-2 | Which Semgrep findings block? | New high-severity ones only, after the trial | All new findings, or stay report only |
-| D-3 | What if the Semgrep registry is down? | Fail, because a scan that did not run is not a pass | Warn only: no blocked merges, but the gap in problem 3 stays |
-| D-4 | Protect the whole eval list? | Yes. Recording a run then needs the owner's merge | Protect the Tasks table only: more code |
-| D-5 | Run the evals before and after `FEAT-proof`? | Yes. There is no recorded run to compare with | Skip: cheaper, but no evidence that the new rules help or harm |
-| D-6 | When? | Straight after S50, `FEAT-ci-gates` first | After `FEAT-close` (P2) |
+- **D-1, version age.** 7 days.
+- **D-2, what Semgrep blocks.** New high-severity findings only, after the trial in item 1's T1.
+- **D-3, Semgrep registry down.** The check fails, because a scan that did not run is not a pass. An outage therefore blocks merges.
+- **D-4, eval list.** Protect the task list only, and keep results in their own unprotected file. The owner approves new or changed tasks and the cost of a run. The agent records results in the same pull request as the work they test. The first version protected the whole file, which would have needed the owner's bypass for every recorded run.
+- **D-5, evals around `FEAT-proof`.** Run them before and after. The owner approves the cost each time.
+- **D-6, timing.** Straight after S50, before P2, with `FEAT-ci-gates` first.
 
 ## Not adopted
 
@@ -151,4 +152,4 @@ No paid service and no new package. Semgrep is already pinned in CI. The eval ru
 
 ## Next step
 
-After the owner answers D-1 to D-6 and S50 has merged, each item gets its own architecture, security and plan files, and its own approval, before any code.
+Once S50 has merged, each item gets its own architecture, security and plan files, and its own approval, before any code.
