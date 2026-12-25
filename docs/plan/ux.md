@@ -362,3 +362,24 @@ No screens.
 - AC-179: In a throwaway repo, two item branches that each plan, approve, record progress and add a harness row merge in either order with no conflict, and each branch's gate still picks its own item.
 - AC-180: After the switch, every task unfinished on `main` is in exactly one item plan with its criteria, no finished task is, and the old plan and progress record are in the archive unchanged, apart from S50-T8's own row.
 - AC-181: `inquisitor` stops when a feature's named `security.md` does not exist (a bug item may have none). Work added to a bug after its first review gets a full first-turn review. The item commands refuse a linked item folder or marker.
+
+# UX: rag use in the SRE report (S41), added 24/12/2026
+
+Two new options and one part of the text report. No screens. The numbers are examples.
+
+    capabilities/cap.sh run sre --project ../app -- --rag-log FILE --rag-eval FILE
+
+    ## Harness
+    - rag: read
+      - Calls from every project using this rag install, 20/11/2026 to 24/12/2026: 84 searches (9 returned nothing, 2 refused), 11 entry fetches
+      - Last 30 days: 40 searches (3 returned nothing, 0 refused), 6 entry fetches. Calls with no time: 31. Lines that could not be read: 0
+      - Retrieval quality: hit@1 0.810, hit@3 0.930, MRR@10 0.860 over 100 queries
+
+## Acceptance criteria
+
+- AC-170: Every new line in the `rag` call log (`RAG_MCP_LOG`) has a UTC time. Nothing else is added to the log, and older lines with no time still count.
+- AC-171: With `--rag-log FILE`, the report shows searches, searches that returned nothing, refused searches and entry fetches, in total and for the last 30 days, with the first and last day. It raises `rag-unused` when the newest timed call is more than 30 days old, and `rag-empty` when at least 10 searches in the last 30 days include at least half that returned nothing. With no log, or an empty one, `rag` reads "not measured", never zero.
+- AC-172: With `--rag-eval FILE` (a `hit_rate.py --out` file), the report shows hit@1, hit@3, MRR@10 and the number of queries. A run with the `hash` embedder is marked as a smoke test, not a measure of quality.
+- AC-173: No query, entry id, error text, project name or file path from either file reaches a report or an error message. Log lines that cannot be read are counted and shown. If no line can be read, or the eval file is broken, the report is INCOMPLETE with exit 1.
+- AC-174: One report from a real `rag` call log is recorded in `docs/evals.md`. It belongs to the later task RAG-2, not to S41.
+- AC-195: The `rag` server creates its call log so that only its owner can read it. The guide says to keep the call log and the eval file outside any repo. The README check tells options with a hyphen apart. A test feeds a line the server really logged to the report.

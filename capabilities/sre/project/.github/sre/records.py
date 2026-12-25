@@ -35,7 +35,7 @@ PROGRESS, PLAN = "docs/plan/progress.md", "docs/plan/plan.md"
 RECORD_PARENTS = ("docs/plan/items", "docs/plan/archive")
 _ITEM = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _TOKEN = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
-DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
+DATE = re.compile(report.DAY_PATTERN)
 _CELL = re.compile(r":?-{3,}:?")
 _NAMED = re.compile(r"[ \t]*(%s)[ \t][^\n]*" % report.SLICE_WORD)
 _BLANKS = re.compile(r"[ \t]{2,}")
@@ -116,13 +116,20 @@ def _reason(error):
     return "a value in it could not be read"
 
 
+@contextlib.contextmanager
+def fixed_reasons():
+    """Any failure to read leaves as Unreadable, so a message never holds a path or text from a record."""
+    try:
+        yield
+    except (OSError, ValueError, RuntimeError, Refused, subprocess.SubprocessError) as error:
+        raise Unreadable(_reason(error)) from None
+
+
 def reader(read):
     @functools.wraps(read)
     def guarded(project, *args):
-        try:
+        with fixed_reasons():
             return read(Path(project).resolve(), *args)
-        except (OSError, ValueError, RuntimeError, Refused, subprocess.SubprocessError) as error:
-            raise Unreadable(_reason(error)) from None
     return guarded
 
 
@@ -268,7 +275,7 @@ def change_verdicts(project):
 
 
 def day_of(text):
-    return datetime.strptime(text, "%d/%m/%Y").date()
+    return datetime.strptime(text, report.DAY_FORMAT).date()
 
 
 def _changed_since(project, runs):

@@ -222,3 +222,9 @@ Eighth intent: let several sessions plan and build at once in this repo without 
 - Affected: the owner, and every session that plans or builds in this repo. AC-175 and AC-181 also reach installed projects that use item folders.
 - Success: AC-175 to AC-181.
 - Out of scope: closing a feature (P2), unattended runs on item plans, and splitting an unfinished plan in other projects.
+
+## SRE capability: S41, added 24/12/2026
+
+The owner chose by card, "Rag use only (Recommended)": the next slice shows how the `rag` capability is really used. Helped or hurt verdicts on harness changes are dropped. Reason, measured on this repo on 24/12/2026: with 150 finished tasks, none of the 11 merged changes to `.claude/` that this shallow clone shows could get a real verdict.
+
+On 25/12/2026 the owner chose to move the first report from real `rag` use to later, so the code can merge without it. It is task RAG-2. RAG-1 closes the four small notes from the S41 reviews first, because two of them protect the log.

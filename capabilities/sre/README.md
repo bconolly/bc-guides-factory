@@ -5,7 +5,7 @@ A report on a project's harness records, run when you ask. It needs no credentia
 ## Run it
 
 ```bash
-capabilities/cap.sh run sre --project ../app [-- --out DIR --previous FILE]
+capabilities/cap.sh run sre --project ../app [-- --out DIR --previous FILE --rag-log FILE --rag-eval FILE]
 ```
 
 | Option | What it does |
@@ -13,6 +13,8 @@ capabilities/cap.sh run sre --project ../app [-- --out DIR --previous FILE]
 | `--project DIR` | The project to report on. The default is the current folder |
 | `--out DIR` | Where to write this report. The folder must be empty or new, and outside the project |
 | `--previous FILE` | A `report.json` to compare with |
+| `--rag-log FILE` | The `rag` call log. See [Rag use](#rag-use) |
+| `--rag-eval FILE` | A results file from `python -m eval.hit_rate --out FILE`, run in `capabilities/rag` |
 
 | Exit code | Meaning |
 |---|---|
@@ -32,8 +34,23 @@ Each run writes `report.md` and `report.json` to `~/.armature-sre/runs/<project>
 | reviewer misses | The `## Reviewer misses` table in `docs/evals.md` |
 | review outcomes | Done rows in each `progress.md`, with slices from the `plan.md` beside it. See [Record folders](#record-folders) |
 | change verdicts | Tables in `docs/evals.md` whose last column is `Verdict` |
+| rag | The files given with `--rag-log` and `--rag-eval`. Both may sit outside the project |
 
-It copies no free text and no quotes from these records into a report. It takes only ids, dates, counts and line numbers, and it names the file.
+It copies no free text and no quotes from these records into a report. It takes only ids, dates, counts, scores and line numbers, and it names the file. The `rag` files are named "rag call log" and "rag eval", never by their path.
+
+## Rag use
+
+To turn the call log on, set `RAG_MCP_LOG` to a file path in `capabilities/rag/.env`, then restart Claude Code. Work as normal, then give the same file to `--rag-log`.
+
+- The log holds your query text and the time of each call, so it shows when you worked. It stays on your computer, and the report takes none of its text.
+- It is one file for a `rag` install, not one for a project. The counts cover every project that uses that install.
+- The log is read only up to 5 MB. A larger file is refused and `rag` reads "could not be read". Move the old log away to start a new one.
+- Lines written before the log had times count in the totals, but not in the figures for the last 30 days. The report says how many calls have no time. A time more than one day ahead of this computer's clock is counted the same way.
+- A line that cannot be read is counted and shown. If no line can be read, the report is INCOMPLETE.
+- A file that is not there, or an empty log, reads "not measured".
+- The limits for the findings (30 days, 10 searches, half of them) are starting values, not measurements.
+
+The report's format is now version 3, so the first run with it cannot compare with an earlier report. The header says so, and every finding reads "new" once.
 
 ## What each finding means
 
@@ -43,6 +60,8 @@ It copies no free text and no quotes from these records into a report. It takes 
 | `repeated-miss` | medium | A miss was seen two times or more, or two or more misses name the same gate. Only a `no-eval` decision closes it |
 | `evals-not-run` | medium | Eval tasks have never been run, or the harness has a commit dated after the last eval run |
 | `verdict-missing` | low | Rows in a `Verdict` table have no verdict (`helped`, `hurt`, `no observed effect` or `confounded`) |
+| `rag-unused` | low | The newest timed call in the `rag` call log is more than 30 days old |
+| `rag-empty` | low | At least 10 searches in the last 30 days, and at least half of them returned nothing |
 
 Review outcomes are counts for each slice. They are not findings.
 
@@ -51,7 +70,7 @@ Each finding has a mark:
 - **new**: not reported in the last run.
 - **still open**: reported before and still true.
 - **gone**: no longer reported: fixed, closed or its record changed. It is listed once.
-- **not checked**: this run could not judge it, so it is kept. Its source was not read, or the decisions file could not be read.
+- **not checked**: this run could not judge it, so it is kept. Its source was not read, or the decisions file could not be read. A `rag` finding reads this in a run without `--rag-log`.
 
 Other words in a report:
 
@@ -111,6 +130,7 @@ A decision stops applying when the finding's record changes:
 - Adding or removing an identical row (same date, task and text) reopens those rows.
 - A repeated miss also reopens when its count changes, up or down.
 - A finding about a shared gate reopens when the gate text changes, or when the misses that name it change. A change only to capitals or spacing in the gate text does not count.
+- The `rag-unused` and `rag-empty` findings keep one id each, so a decision on one still applies after it is gone and raised again.
 
 Each reopened finding has another id, so it needs its own decision. A record put back as it was takes its old id, and the old decision applies again.
 
@@ -120,5 +140,5 @@ Each reopened finding has another id, so it needs its own decision. A record put
 - A decision that is not committed still counts.
 - In a project folder owned by another user, the head reads "unknown" and checks that use git can fail.
 - Review outcomes for tasks with no row in the `plan.md` beside their `progress.md` read "unknown". A fix task is the exception: it reads as the id before `-fixN`.
-- Monitoring coverage and rag are not measured in this version.
+- Monitoring coverage is not measured in this version.
 - The command changes no evals, plans or code.
