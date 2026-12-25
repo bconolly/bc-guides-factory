@@ -35,3 +35,7 @@ Order T2 to T10. S35-T1 and AC-116 are not used: the owner moved those rows, and
 | S35-T8 | Records and guides | S35 Clear the deferred list | AC-123 | `capabilities/benchmark/RUN-GUIDE.md`, `docs/harness-changes.md`, `docs/plan/security.md`, `template/docs/parallel-items.md`, `docs/spikes/s30-shared-brain.md`, `patterns/shared-brain/README.md`, `template/.claude/` skills and agents (with the rule on findings closed by documentation), `install.sh`. Closes S21-T2-code-4, S21-merge1-code-2, S21-merge1-sec-3, S15-fix1-code-4, NM-1-sec-9, S16-T2-code-2, P1-T3-code-13, P1-T3-code-14, S15-T4-sec-1, S30-T4-sec-2, S30-T4-sec-3, S30-fix1-code-5, S30-fix1-sec-3 | 150 | n/a: documents, no logic |
 | S35-T9 | Drafts and stamps need a real test | S35 Clear the deferred list | AC-138 | `capabilities/rag/scripts/auto-update.sh`, `capabilities/rag/verify/{react/verify.sh,rust/verify.sh}`, `capabilities/rag/README.md`, `tests/rag_install_test.sh`. Closes S33-T4-sec-4, S33-T4-sec-9, S33-T4-sec-13 | 100 | n/a: exit codes, example tests |
 | S35-T10 | Small installer gaps | S35 Clear the deferred list | AC-139 | `capabilities/cap.sh`, active-security `install.sh` and `capability.json`, `capabilities/_lib/plain.sh`, `capabilities/README.md`, their tests. Closes S33-fix2-code-4, S33-fix2-sec-4, S33-fix2-sec-5, S33-fix2-sec-6, S33-fix3-code-6, S33-fix3-sec-5, S33-fix3-sec-6 | 60 | the kept-files property also draws joined lines |
+
+## How to run it
+
+n/a

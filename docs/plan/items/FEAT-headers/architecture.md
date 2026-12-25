@@ -8,7 +8,7 @@ S31 to S34: section "Honest safeguards and headers (S31 to S34) architecture" of
 
 ## Security
 
-S31 to S34: four rows in section "Honest safeguards and headers (S31 to S34)" of `docs/plan/security.md`, all open (planned). No new secret, permission or dependency.
+S31 to S34: four rows in section "Honest safeguards and headers (S31 to S34)" of `docs/plan/security.md`, one mitigated and three open (planned). No new secret, permission or dependency.
 
 ## Cost
 
@@ -29,3 +29,7 @@ Order: S33 first, then S31, S32, S35 and S34. S31-T1 needs the owner's Windows c
 | S34-T3 | Headers: capabilities, plugins, scripts, tests | S34 Header on every file | AC-109 | those folders, `assets/` and the root files | 187 files | as above |
 | S34-T4 | Headers: docs, then enforce | S34 Header on every file | AC-109 | `docs/`, `patterns/`, `.github/`, and the check turned on in CI (`test.yml`, with the matching change in `tests/ci_test.sh` that D-S22-6 needs) | 66 files | as above |
 | S34-T5 | Upgrade this repo **[owner]** | S34 Header on every file | AC-109 | root `.claude/` through `install.sh --upgrade` | n/a | n/a |
+
+## How to run it
+
+n/a

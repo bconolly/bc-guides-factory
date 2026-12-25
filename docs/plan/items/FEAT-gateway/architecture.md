@@ -4,7 +4,7 @@ Shared source: `docs/plan/architecture.md`, section "Capability setup menu and g
 
 ## Architecture
 
-The old plan has no line here for these tasks.
+S16 to S20: `docs/plan/architecture-gateway.md`. `cap.sh setup` reads each capability's questions from its manifest. One LiteLLM proxy and its Postgres run in Docker on the owner's computer, with the real key in the system keychain. The unattended runner gets a new capped key for each run.
 
 ## Security
 
@@ -39,3 +39,7 @@ Full design: `docs/plan/architecture-gateway.md`. Build order S16 to S20; S17 ca
 | S20-T2 | Removal | S20 Gateway in the menu | AC-49 | `capabilities/gateway/install.sh` (`uninstall`, `--wipe`, `--yes`), `cap.sh` (drops an empty local record and its folder), `tests/{gateway_test.sh,capabilities_test.sh}`. Asks before removing the last project. Refuses, with nothing changed, when Docker is not running or `--wipe` would delete other projects' history. The one existing check that reads the emptied record is changed to accept its absence, with the reason in the commit | 280 | For any sequence of add and remove, the containers and real key exist exactly while at least one project is enrolled. The volume goes only with `--wipe`. Project files are the same before and after |
 | S20-T3 | Menu entry and live check | S20 Gateway in the menu | AC-40, AC-42, AC-50 | `capabilities/gateway/{capability.json,README.md,gateway.sh}` (`check`, `current`, `check-live`), `capabilities/README.md`, `README.md`, `tests/gateway_test.sh`. Setup runs the self-test before it finishes. `check-live` sends one small request per model through a capped key, and only after a typed yes. It is refused without a terminal | 300 | `current` never prints a secret. `check-live` makes no request without a yes |
 | S20-T4 | Clean-machine proof **[owner runs the Mac part and approves any live check]** | S20 Gateway in the menu | AC-42, AC-44, AC-48, AC-49 | `tests/gateway_e2e_test.sh`, `docs/plan/evidence/gateway-setup.md`. Linux in CI: setup by flags, run, status, removal. macOS: the owner runs the menu once and keeps the transcript, because no CI coverage of Docker on macOS is assumed | 180 | n/a: end-to-end examples |
+
+## How to run it
+
+n/a

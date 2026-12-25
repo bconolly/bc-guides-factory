@@ -17,7 +17,7 @@ S31 to S34: section "Honest safeguards and headers (S31 to S34) architecture" of
 
 ## Security
 
-S31 to S34: four rows in section "Honest safeguards and headers (S31 to S34)" of `docs/plan/security.md`, all open (planned). No new secret, permission or dependency.
+S31 to S34: four rows in section "Honest safeguards and headers (S31 to S34)" of `docs/plan/security.md`, one mitigated and three open (planned). No new secret, permission or dependency.
 
 ## Cost
 
@@ -28,6 +28,8 @@ S31 to S34: four rows in section "Honest safeguards and headers (S31 to S34)" of
 S31 to S34: S31-T2 edits both installer workflows, S32-T2 adds `security.yml` to the template, and S34-T4 adds the header check to CI. Not deployed.
 
 ## Slices and tasks
+
+Carried from the root `docs/plan/deferred.md`, and closed there, not in this folder: NM-1-sec-6 (S34-T5). Before each task, also check that file's `open` rows that name one of the task's files.
 
 Order: S33 first, then S31, S32, S35 and S34. S31-T1 needs the owner's Windows computer, and S32-T1 and S32-T2 wait for S31, so S33, S32-T3 and S35 may be built before them. S34 comes last, so headers do not collide with other edits. It does not wait for #169, which is parked (owner, 24/12/2026). Each task that changes a gate test adds its row to `docs/harness-changes.md`.
 

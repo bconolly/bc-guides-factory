@@ -13,7 +13,7 @@
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
 
-Shared STRIDE rows that name these tasks, left where they are: Merged branch name used again; Feature design to the shared files; Open findings at close.
+Shared STRIDE rows that name these tasks, left where they are: Merged branch name used again; Feature design to the shared files; Open findings at close; Unhobbling: root copy update (stays open until P2-T4, owner 25/12/2026).
 
 Shared source: `docs/plan/security.md`, section "Second feature (P1 rest and P2) security".
 

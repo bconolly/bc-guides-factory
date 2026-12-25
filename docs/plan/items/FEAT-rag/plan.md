@@ -23,6 +23,8 @@ The report mockup is in the S41 section of `docs/plan/ux.md`.
 
 ## Slices and tasks
 
+Carried from the root `docs/plan/deferred.md`, and closed there, not in this folder: S41-T1-code-1, S41-T1-sec-1, S41-T1-sec-2 and S41-T1-sec-3 (RAG-1). Before each task, also check that file's `open` rows that name one of the task's files.
+
 RAG-1, then RAG-2, once the owner has a project with real `rag` use. Nothing waits for them.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |

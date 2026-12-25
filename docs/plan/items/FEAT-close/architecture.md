@@ -8,7 +8,7 @@ P1 (rest) and P2: section "Second feature (P1 rest and P2) architecture" of `doc
 
 ## Security
 
-P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security" of `docs/plan/security.md`, all open (planned).
+P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security" of `docs/plan/security.md`, one mitigated and three open (planned).
 
 ## Cost
 
@@ -30,3 +30,7 @@ All other root copies arrive in P2-T4.
 | P2-T2 | Close skill | P2 Close a feature | AC-56 | `template/.claude/skills/close-feature/SKILL.md`, `template/.claude/skills/build-slice/SKILL.md` (points to it after the last slice), `tests/template_test.sh`, `docs/harness-changes.md`, `README.md` | 180 | n/a, prose with static checks |
 | P2-T3 | Two features, start to finish | P2 Close a feature | AC-57 | `tests/two_features_test.sh`, `tests/run-all.sh` | 250 | n/a, one scripted scenario |
 | P2-T4 | Upgrade this repo and do a real run **[owner]** | P2 Close a feature | AC-58 | root `.claude/` through `install.sh --upgrade`, `docs/evals.md` | 40 | n/a |
+
+## How to run it
+
+n/a

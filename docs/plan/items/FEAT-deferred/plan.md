@@ -36,6 +36,8 @@ S35: S35-T5 pins the `uv` version in `test.yml`, with the matching change in `te
 
 ## Slices and tasks
 
+Carried from the root `docs/plan/deferred.md`, and closed there, not in this folder: every row `planned in` an S35 task. Before each task, also check that file's `open` rows that name one of the task's files.
+
 Order: S33 first, then S31, S32, S35 and S34. S31-T1 needs the owner's Windows computer, and S32-T1 and S32-T2 wait for S31, so S33, S32-T3 and S35 may be built before them. S34 comes last, so headers do not collide with other edits. It does not wait for #169, which is parked (owner, 24/12/2026). Each task that changes a gate test adds its row to `docs/harness-changes.md`.
 
 Order T2 to T10. S35-T1 and AC-116 are not used: the owner moved those rows, and two from S35-T5, to S23. Changes to agents and skills go in `template/`, and reach this repo through S34-T5. A task that changes a gate test file adds its reasoned rows to `docs/harness-changes.md`.

@@ -21,7 +21,7 @@ P1 (rest) and P2: section "Second feature (P1 rest and P2) architecture" of `doc
 
 ## Security
 
-P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security" of `docs/plan/security.md`, all open (planned).
+P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security" of `docs/plan/security.md`, one mitigated and three open (planned).
 
 ## Cost
 
@@ -32,6 +32,8 @@ P1 (rest) and P2: four rows in section "Second feature (P1 rest and P2) security
 P1 (rest) and P2: the new tests join `tests/run-all.sh`. No `.github/` change. Not deployed.
 
 ## Slices and tasks
+
+Carried from the root `docs/plan/deferred.md`, and closed there, not in this folder: P1-T3-code-11 (P2-T4). Before each task, also check that file's `open` rows that name one of the task's files.
 
 Built after P1 and before S17.
 

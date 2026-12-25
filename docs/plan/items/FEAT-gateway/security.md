@@ -13,7 +13,7 @@
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
 
-Shared STRIDE rows that name these tasks, left where they are: Gateway: owner's terminal to setup (real key); Gateway: image registry to the owner's computer; Gateway: local computer and network to the proxy; Gateway: unattended run to the real key and admin key (sandboxed code); Gateway: run key to the proxy; Gateway: run key after the run; Gateway: run to the spending caps; Gateway: unattended run to the record that the gateway is on; Gateway: prompts and code to the proxy's database and logs; Gateway: runs and cap changes to the spend record; Gateway: removal; Gateway: pull request to the new CI jobs.
+Shared STRIDE rows that name these tasks, left where they are: Gateway: capability manifest to setup menu (names only finished S16 tasks and is still open, so this item closes it); Gateway: owner's terminal to setup (real key); Gateway: image registry to the owner's computer; Gateway: local computer and network to the proxy; Gateway: unattended run to the real key and admin key (sandboxed code); Gateway: run key to the proxy; Gateway: run key after the run; Gateway: run to the spending caps; Gateway: unattended run to the record that the gateway is on; Gateway: prompts and code to the proxy's database and logs; Gateway: runs and cap changes to the spend record; Gateway: removal; Gateway: pull request to the new CI jobs.
 
 Shared source: `docs/plan/security.md`, section "Capability setup menu and gateway (S16 to S20) security".
 

@@ -23,6 +23,8 @@ Mockups and the owner's answers: `docs/plan/ux.md`. Agreed by the owner on 22/12
 
 ## Architecture
 
+S16 to S20: `docs/plan/architecture-gateway.md`. `cap.sh setup` reads each capability's questions from its manifest. One LiteLLM proxy and its Postgres run in Docker on the owner's computer, with the real key in the system keychain. The unattended runner gets a new capped key for each run.
+
 ## Security
 
 S16 to S20: 14 rows in section "Capability setup menu and gateway (S16 to S20) security" of `docs/plan/security.md`. One accepted by the owner, and 13 open (planned), three of them with a residual risk the owner accepted. All on 22/12/2026.
@@ -36,6 +38,8 @@ S16 to S20: 14 rows in section "Capability setup menu and gateway (S16 to S20) s
 S16 to S20: the stub tests join `tests/run-all.sh`. S18-T5 adds a Linux Docker job and a macOS job to `.github/workflows/test.yml`, with no secrets, and needs the owner's approval. Not deployed.
 
 ## Slices and tasks
+
+Waits for `FEAT-close` (P2), which is built before S17. No row of the root `docs/plan/deferred.md` is planned in these tasks. Before each task, also check that file's `open` rows that name one of the task's files. Close them there, not in this folder.
 
 Full design: `docs/plan/architecture-gateway.md`. Build order S16 to S20; S17 can run beside S16. If an S17 result breaks an agreed criterion, work stops and the owner decides before S18. No app, so the walking skeleton is exempt. **[owner]** marks a task that needs the owner's approval or their Mac.
 
