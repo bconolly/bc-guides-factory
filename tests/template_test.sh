@@ -1239,8 +1239,9 @@ check "check-links.sh refuses exactly the archive layouts holding a link (AC-181
 no_written_check() { ! grep -rnE -- '(! +-[Lh]|\[ +-[Lh]|test +-[Lh]|-type +l)\b|\[\[:graph:\]\]' "$T"/.claude/agents "$T"/.claude/skills --include='*.md' --exclude-dir=security-audit; }
 check "no template skill or agent writes out its own link or branch name check (AC-181)" no_written_check
 check "techmarine's no-copy rule covers commands and checks in skills, agents and docs" has_all "$T/.claude/agents/techmarine.md" 'Never copy code, including in tests and scripts, or a command or check written inside a skill, agent or doc: when the same logic is needed a second time'
-check "commissar rates a second copy of a security check major even when tests pin it" has_all "$CR" 'Report each repeated block as `minor`, or `major` when the copies can drift apart and break behaviour; a second copy of a security check that the diff adds or changes is always `major`, even when tests pin the copies;'
-check "inquisitor makes a second copy of a security check a finding, so the verdict is CHANGES" has_all "$SR" 'Report a second copy of one that the diff adds or changes, even when tests pin the copies, whatever the filter below, never only as a hardening note: `SR-<n> | confirmed (low, or higher when the copy is already weaker)`, so the verdict is CHANGES; list an older copy'
+check "commissar rates a second copy of a security check major even when tests pin it" has_all "$CR" 'Report each repeated block as `minor`, or `major` when the copies can drift apart and break behaviour; a second copy of a security check is always `major` when the diff adds a copy or changes either copy, even when tests pin the copies;'
+check "inquisitor makes a second copy of a security check a finding, so the verdict is CHANGES" has_all "$SR" 'Report a second copy of one when the diff adds a copy or changes either copy, even when tests pin the copies, whatever the filter below, never only as a hardening note: `SR-<n> | confirmed (low, or higher when the copy is already weaker)`, so the verdict is CHANGES; list a pair'
+check "intent-interview checks the branch with check-links.sh --branch (AC-181)" has_all "$II" 'must print a `refs/heads/` name, and `bash .claude/skills/plan-approval/check-links.sh --branch` must succeed.'
 cl_branch() {
   local d out b; for b in claude/x item/A-1 'claude/it'"'"'s' $'claude/caf\xc3\xa9' claude/a..b detached; do
     d=$(nf_dir) && nf_project "$d" claude/x || return 1
@@ -1270,6 +1271,6 @@ check "check-links.sh refuses when run from outside its own project root (AC-181
 check "a widened turn with no recorded head takes the task base, in bugfix and both reviewers (AC-181)" has_all "$TMPD/step10.md" 'with no recorded `head:`, pass the task'"'"'s `base:` as the head, which reviews everything'
 for f in "$SR" "$CR"; do check "$(basename "$f" .md) takes the task base when no head is recorded (AC-181)" has_all "$f" 'which the caller passes (the task'"'"'s `base:` when no `head:` is recorded, which reviews everything; with no head, stop, say so and never give `VERDICT: PASS`)'; done
 check "bugfix puts the link check before the owner's hand-run delete (AC-181)" has_all "$TMPD/step10.md" 'The owner'"'"'s hand-run line for it starts `bash .claude/skills/plan-approval/check-links.sh BUG-<n> && `.'
-check "inquisitor lists an older copy the diff leaves alone as a hardening note" has_all "$SR" 'list an older copy the diff neither adds nor changes under HARDENING NOTES'
-check "commissar leaves an older copy of a security check to the hardening notes" has_all "$CR" 'leave an older copy the diff neither adds nor changes to the inquisitor'"'"'s HARDENING NOTES'
+check "inquisitor lists only a pair the diff leaves alone as a hardening note" has_all "$SR" 'list a pair of which the diff touches neither copy under HARDENING NOTES'
+check "commissar leaves only an untouched pair of a security check to the hardening notes" has_all "$CR" 'leave a pair of which the diff touches neither copy to the inquisitor'"'"'s HARDENING NOTES'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

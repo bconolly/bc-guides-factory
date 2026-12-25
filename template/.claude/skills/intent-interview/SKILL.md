@@ -24,7 +24,7 @@ Every build starts with an interview, not with code. The answers frame everythin
 8. Do not record secrets, credentials or personal data in plan files.
 
 ## New feature
-Check the branch before anything moves: `git symbolic-ref -q HEAD` must print a `refs/heads/` name within `plan-approval` step 6's limits. On a detached HEAD or any other name, stop and ask the owner to switch. On an `item/<x>` branch the id is `<x>` and is never asked for; on any other branch ask the owner for it. Use an id only if it matches the id rule in `docs/parallel-items.md`; otherwise stop. A feature's id is never of the form `BUG-<n>`, which is `bugfix`'s: stop. Never put branch text in a command.
+Check the branch before anything moves: `git symbolic-ref -q HEAD` must print a `refs/heads/` name, and `bash .claude/skills/plan-approval/check-links.sh --branch` must succeed. On a detached HEAD or any other name, stop and ask the owner to switch. On an `item/<x>` branch the id is `<x>` and is never asked for; on any other branch ask the owner for it. Use an id only if it matches the id rule in `docs/parallel-items.md`; otherwise stop. A feature's id is never of the form `BUG-<n>`, which is `bugfix`'s: stop. Never put branch text in a command.
 
 The first feature (no `docs/plan/items/` yet). Go on from:
 - no `docs/plan/archive/root-*` folder, or only an empty one with `plan.md` and `progress.md` both still in `docs/plan/`: the two checks below, then 1.
