@@ -192,6 +192,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 24/12/2026 | bc-guides-factory | S23 | Acceptance criteria | fail | SCORE: 8 of 9 met. AC-157 partly met: a trailing comment with a quote after a colon, such as `# note: "fast" runner`, is refused. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S23 | Acceptance criteria | fail | SCORE: 8 of 9 met, after S23-fix2. AC-157 partly met: a comment with "uses" inside a longer word, such as `# reuses the "cargo" cache`, is refused. The owner accepted it. | not exercised | not yet |
 | 25/12/2026 | bc-guides-factory | S51 | Acceptance criteria | pass | SCORE: 4 of 4 met | not exercised | not yet |
+| 26/12/2026 | bc-guides-factory | S42 | Acceptance criteria | pass | SCORE: 7 of 7 met | not exercised | not yet |
 | 26/12/2026 | bc-guides-factory | P2 | Acceptance criteria | pass | SCORE: 3 of 3 met | not exercised | not yet |
 
 ## Reviewer misses
@@ -214,6 +215,7 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 24/12/2026 | S33-T3, S33-fix2 | a hash record in a folder that cannot be searched counted as missing, so a kept file could be removed: no review tried file permission states against AC-112 | justicar | code-reviewer check of the change against the wording of the criterion, with permission states | 1 |
 | 24/12/2026 | S23-T4 | the workflow checks refused a valid trailing comment that holds a quote after a colon, although AC-157 accepts a comment that holds quotes; the tests had whole-line comments and two trailing ones without a colon | justicar | code-reviewer tries each form a criterion names in every place it can appear, such as whole-line and trailing comments | 1 |
 | 24/12/2026 | S23-fix2 | a comment with "uses" inside a longer word, such as `# pauses at night`, is refused, although AC-157 limits only comments that mention `uses`; both reviewers took the word rule as settled | justicar | code-reviewer also tries longer words that contain the word a rule searches for | 1 |
+| 26/12/2026 | S42-T3 | every `worker-logs` finding has the same next step, "Change the Wrangler file", which is wrong when the finding is that Wrangler uses another file; the entry it points to is right | justicar | commissar check that a fixed text is right for every case that raises it | 1 |
 
 ## Unhobbling measures
 
