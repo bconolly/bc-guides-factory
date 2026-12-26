@@ -7,3 +7,5 @@
 | 26/12 | S1 | FEAT-overlap-T1 | tests/run-all.sh | changed | Registers the overlap suite. No suite removed. | AC-3 |
 | 26/12 | S1 | FEAT-overlap-T1 | template/.claude/skills/close-feature/close-check.sh | changed | Takes the task id rule from `IS_ID_AWK` in `plan-slices.sh` in place of its own copy, and refuses to run when that file cannot be loaded. The rule itself is unchanged. | AC-3 |
 | 26/12 | S1 | FEAT-overlap-T1 | tests/close_feature_test.sh | changed | Adds a check that the close check refuses a missing, broken or empty `plan-slices.sh`, and an inherited `IS_ID_AWK`. No check removed or weakened. | AC-3 |
+| 26/12 | S1 | FEAT-overlap-T1 | .claude/skills/build-slice/plan-slices.sh | changed | Byte for byte copy of the template file: `plan_files` and `IS_ID_AWK`. Owner approved, 25/12/2026. | AC-3 |
+| 26/12 | S1 | FEAT-overlap-T1 | .claude/skills/close-feature/close-check.sh | changed | Byte for byte copy of the template file: takes the task id rule from `IS_ID_AWK`. Owner approved, 25/12/2026. | AC-3 |
