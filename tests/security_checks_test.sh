@@ -733,6 +733,10 @@ held x latest node_modules/a/node_modules/x "$(entry base 1.0.0 'git+https://h.t
 check "npm: a tag spec beside an entry from another source is flagged" says "$(tagged x latest)"
 held x latest node_modules/a/node_modules/x "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base"}')"
 check "npm: a tag spec is fine while every entry of that name is from the registry" test "$code" = 0
+held x latest node_modules/a/node_modules/x '{"link":true,"resolved":"w"}'
+TAGGED=$(git rev-parse HEAD); lock node_modules/a "$(asks x latest)" node_modules/b/node_modules/x '{"link":true,"resolved":"w"}' > package-lock.json
+commit_all moved >/dev/null; nd "$TAGGED"
+check "npm: a tag spec already on the base is flagged again when an entry it depends on changes" says "$(tagged x latest)"
 for spec in . .. .hidden; do
   one "$(asks x "$spec")"
   check "npm: the spec $spec is a folder, not a registry spec" says "FLAGGED  npm:x@$spec: not from the public registry ($spec)"
