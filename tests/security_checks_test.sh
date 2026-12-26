@@ -458,6 +458,153 @@ check "new deps: an unparsable manifest fails closed (exit 2)" [ "$(rc python3 -
 unset ARMATURE_DEPS_REGISTRY_FIXTURE ARMATURE_NOW
 
 CT="$ROOT/template/.github/scripts/ci_text.py"
+PUB='registry+https://github.com/rust-lang/crates.io-index'; SPARSE='sparse+https://index.crates.io/'
+pkg() { printf '[[package]]\nname = "%s"\nversion = "%s"\n' "$1" "$2"; [ -z "${3:-}" ] || printf 'source = "%s"\n' "$3"; }
+index_fx() {
+  jq -Rn 'def path: if length < 3 then "\(length)/\(.)" elif length == 3 then "3/\(.[0:1])/\(.)" else "\(.[0:2])/\(.[2:4])/\(.)" end;
+    [inputs | split(" ")] | group_by(.[0]) | map({key: "https://index.crates.io/\(.[0][0] | ascii_downcase | path)",
+      value: (map({name: .[0], vers: .[1]} + (if .[2] then {pubtime: .[2]} else {} end) | tojson) | join("\n"))}) | from_entries'
+}
+commit_all() { git add -A && git commit -qm "$1" --allow-empty; git rev-parse HEAD; }
+nd() { out=$(python3 -I "$ND" "$@" 2>&1); code=$?; }
+says() { grep -qxF -- "$1" <<<"$out"; }
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/index.json" ARMATURE_NOW=2026-12-26T12:00:00+00:00
+old=2020-01-01T00:00:00Z
+index_fx > "$R/index.json" <<EOF2
+base 1.0.0 $old
+young 1.0.0 2026-12-24T10:00:00Z
+deep 2.0.0 $old
+deep 2.0.1 2026-12-25T10:00:00Z
+edge 1.0.0 2026-12-19T12:00:00Z
+edge 1.0.1 2026-12-19T12:00:01Z
+undated 1.0.0
+odd 1.0.0 yesterday
+naive 1.0.0 2020-01-01T00:00:00
+later 1.0.0 2030-01-01T00:00:00Z
+a 1.0.0 $old
+ab 1.0.0 $old
+abc 1.0.0 $old
+MiXed 1.0.0 $old
+EOF2
+
+newrepo lock
+{ pkg x 0.1.0; pkg base 1.0.0 "$PUB"; } > Cargo.lock; BASE=$(commit_all base)
+{ pkg x 0.1.0; pkg base 1.0.0 "$SPARSE"; } > Cargo.lock; commit_all sparse >/dev/null
+nd "$BASE"
+check "lock: the same crate by the sparse or git form of crates.io is not new" test "$code" = 0 -a "$(grep -c 'base@' <<<"$out")" = 0
+mkdir moved; git mv Cargo.lock moved/; commit_all moved >/dev/null; nd "$BASE"
+check "lock: a moved lock file is not checked again" says '0 new locked versions checked.'
+{ pkg x 0.1.0; pkg young 1.0.0 "$PUB"; pkg deep 2.0.1 "$PUB"; pkg edge 1.0.0 "$PUB"; pkg a 1.0.0 "$PUB"; pkg ab 1.0.0 "$PUB"; pkg abc 1.0.0 "$PUB"; pkg MiXed 1.0.0 "$SPARSE"; } > moved/Cargo.lock
+commit_all young >/dev/null; nd "$BASE"
+check "lock: a young version fails with exit 1" test "$code" = 1
+check "lock: the line names the version and its publish date" says 'FLAGGED  cargo:young@1.0.0: published 24/12/2026, under 7 days ago'
+check "lock: a young transitive version fails too" says 'FLAGGED  cargo:deep@2.0.1: published 25/12/2026, under 7 days ago'
+check "lock: it says when waiting is enough" says 'Wait until 01/01/2027, then run the check again.'
+check "lock: exactly 7 days old passes" says 'ok       cargo:edge@1.0.0 (published 19/12/2026)'
+check "lock: short and mixed case names are looked up at their index paths" test "$(grep -cE '^ok +cargo:(a|ab|abc|MiXed)@' <<<"$out")" = 4
+{ pkg edge 1.0.1 "$PUB"; } > moved/Cargo.lock; commit_all edge >/dev/null; nd "$BASE"
+check "lock: one second short of 7 days fails" test "$code" = 1
+printf 'cargo:young\ncargo:young@1.0.0\n' > "$R/allow"; mkdir .github; cp "$R/allow" .github/new-dependency-allowlist.txt
+{ pkg young 1.0.0 "$PUB"; } > moved/Cargo.lock; commit_all allow >/dev/null; nd "$BASE"
+check "lock: a name line does not clear a young version" test "$code" = 1
+rm -rf .github
+
+for case in 'undated 1.0.0|no publish date' 'odd 1.0.0|no publish date' 'naive 1.0.0|no publish date' 'later 1.0.0|published 01/01/2030, under 7 days ago' \
+  'base 9.9.9|not found in the registry' 'nosuchcrate 1.0.0|not found in the registry' '../base 1.0.0|not found in the registry'; do
+  read -r n v <<<"${case%|*}"; pkg "$n" "$v" "$PUB" > moved/Cargo.lock; commit_all case >/dev/null; nd "$BASE"
+  check "lock: $n $v fails: ${case#*|}" test "$code" = 1 -a "$(grep '^FLAGGED' <<<"$out")" = "FLAGGED  cargo:$n@$v: ${case#*|}"
+done
+for other in 'git+https://github.com/serde-rs/serde#abc123' 'registry+https://example.com/index' "$PUB/" 'sparse+https://index.crates.io'; do
+  pkg base 1.0.0 "$other" > moved/Cargo.lock; commit_all other >/dev/null; nd "$BASE"
+  check "lock: the same version from $other is flagged" says "FLAGGED  cargo:base@1.0.0: not from the public registry ($other)"
+done
+pkg young 1.0.0 "$PUB" > moved/Cargo.lock; commit_all young >/dev/null
+url=https://index.crates.io/yo/un/young
+for case in '503|an HTTP error' '"not json"|an unreadable reply' '"[1]"|a reply of the wrong shape'; do
+  jq -n --arg u "$url" --argjson b "${case%|*}" '{($u): $b}' > "$R/bad.json"
+  ARMATURE_DEPS_REGISTRY_FIXTURE="$R/bad.json" nd "$BASE"
+  check "lock: ${case#*|} is a failed lookup (exit 2)" test "$code" = 2 -a "$(grep -c "$url" <<<"$out")" = 1
+done
+ARMATURE_NOW=soon nd "$BASE"
+check "lock: an unexpected error exits 2" test "$code" = 2
+mkdir "$R/alone"; cp "$ND" "$R/alone/"
+check "lock: a missing ci_text.py exits 2" test "$(rc python3 -I "$R/alone/check-new-deps.py" "$BASE")" = 2
+check "lock: running the scripts writes no bytecode beside them" test ! -e "${ND%/*}/__pycache__"
+
+GOOD=$(pkg base 1.0.0 "$PUB")
+broken() {
+  case $1 in
+    0) printf '%s\n' "${GOOD:0:$2}"$'\x01'"${GOOD:$2}" ;;
+    1) printf '%s\xff%s\n' "${GOOD:0:$2}" "${GOOD:$2}" ;;
+    2) printf 'package = %s\n' "$2" ;;
+    3) printf '[[package]]\nname = %s\nversion = "1"\n' "$2" ;;
+    4) printf '[[package]]\nname = "n%s"\n' "$2" ;;
+    5) printf '%s\nsource = %s\n' "$GOOD" "$2" ;;
+    6) pkg base "$2" "$PUB"; printf '[[package]]\nname = "n"\nversion = "1"\nsource = ""\n' ;;
+  esac
+}
+seed_rng $((RANDOM + 1))
+pkg base 1.0.0 "$PUB" > moved/Cargo.lock; BASE=$(commit_all good)
+bad_head=0; bad_base=0
+for c in {1..100}; do
+  broken $((c % 7)) $((RANDOM % ${#GOOD})) > moved/Cargo.lock; broke=$(commit_all broken); nd "$BASE"
+  [ "$code" = 2 ] && grep -qF 'moved/Cargo.lock' <<<"$out" || { bad_head=$((bad_head + 1)); echo "case $c: exit $code: $out"; }
+  printf '%s\n' "$GOOD" > moved/Cargo.lock; commit_all mended >/dev/null; nd "$broke"
+  [ "$code" = 0 ] && says 'ok       cargo:base@1.0.0 (published 01/01/2020)' || { bad_base=$((bad_base + 1)); echo "case $c at base: exit $code: $out"; }
+done
+check "lock property: a broken lock file at HEAD exits 2 and names the file" test "$bad_head" = 0
+check "lock property: a broken lock file at the base counts as empty, so all is checked" test "$bad_base" = 0
+rm moved/Cargo.lock; printf '%s\n' "$GOOD" > real.lock; ln -s ../real.lock moved/Cargo.lock; LINKED=$(commit_all linked); nd "$BASE"
+check "lock: a linked lock file at HEAD exits 2" test "$code" = 2
+rm moved/Cargo.lock; printf '%s\n' "$GOOD" > moved/Cargo.lock; commit_all unlinked >/dev/null; nd "$LINKED"
+check "lock: a linked lock file at the base counts as empty" says '1 new locked versions checked.'
+
+newrepo lockpairs
+seed_rng $((RANDOM + 1))
+BASE=$(commit_all empty)
+sources=('' "$PUB" "$SPARSE" 'git+https://example.com/r#1' 'registry+https://example.com/i')
+versions=(1.0.0 1.0.1 2.0.0+meta)
+: > "$R/rows"; : > "$R/base.rows"; : > "$R/head.rows"
+for c in {1..200}; do
+  mkdir "c$c" "h$c"; : > "c$c/Cargo.lock"
+  for n in "p$c-a" "p$c-b"; do
+    pick "${versions[@]}"; v=$PICK; pick "${sources[@]}"; s=$PICK
+    for x in "${versions[@]}"; do echo "$n $x $old" >> "$R/rows"; done
+    if [ $((RANDOM % 4)) != 0 ]; then pkg "$n" "$v" "$s" >> "c$c/Cargo.lock"; echo "$n|$v|$s" >> "$R/base.rows"; fi
+    [ $((RANDOM % 3)) != 0 ] || { pick "${versions[@]}"; v=$PICK; }
+    [ $((RANDOM % 3)) != 0 ] || { pick "${sources[@]}"; s=$PICK; }
+    if [ $((RANDOM % 5)) != 0 ]; then pkg "$n" "$v" "$s" >> "h$c/Cargo.lock"; echo "$n|$v|$s" >> "$R/head.rows"; fi
+  done
+  [ -e "h$c/Cargo.lock" ] || : > "h$c/Cargo.lock"
+  [ $((c % 2)) = 0 ] || mv "c$c/Cargo.lock" "h$c/base.lock"
+done
+for c in {1..199..2}; do mv "h$c/base.lock" "c$c/Cargo.lock"; done
+BASE=$(git add -A c* && git commit -qm base && git rev-parse HEAD)
+rm -rf c[0-9]*; HEAD_AT=$(commit_all head)
+canon() { sed "s#|$SPARSE\$#|$PUB#" "$1" | LC_ALL=C sort -u; }
+want=$(LC_ALL=C comm -13 <(canon "$R/base.rows") <(canon "$R/head.rows") | awk -F'|' -v pub="$PUB" '
+  $3 == pub { print "ok       cargo:" $1 "@" $2 " (published 01/01/2020)" }
+  $3 != "" && $3 != pub { print "FLAGGED  cargo:" $1 "@" $2 ": not from the public registry (" $3 ")" }' | LC_ALL=C sort)
+index_fx < "$R/rows" > "$R/pairs.json"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/pairs.json" nd "$BASE"
+check "lock property: the generator made many checked entries" test "$(grep -c . <<<"$want")" -gt 80
+check "lock property: exactly the entries whose name, version or source is not on the base are checked" \
+  test "$(grep -E '^(ok|FLAGGED) ' <<<"$out" | LC_ALL=C sort)" = "$want"
+
+newrepo hostile
+BASE=$(commit_all empty)
+d=$'##[error]\n::error::x'; mkdir "$d"
+printf '[[package]]\nname = "::error::n\\n::warning::m"\nversion = "##[group]"\nsource = "git+::\\r::stop-commands::x"\n' > "$d/Cargo.lock"
+commit_all hostile >/dev/null; nd "$BASE"
+harmless() { [ -n "$out" ] && ! grep -qE '::|##\[' <<<"$out"; }
+check "lock: hostile names, versions and sources are printed escaped" test "$code" = 1 -a "$(grep -c '^FLAGGED' <<<"$out")" = 1
+check "lock: and none of them can issue a workflow command" harmless
+printf '[' > "$d/Cargo.lock"; commit_all broken >/dev/null; nd "$BASE"
+check "lock: nor can the path of an unreadable file" harmless
+check "lock: the unreadable file message is one line" test "$code" = 2 -a "$(grep -c . <<<"$out")" = 1
+nd $'::error::x\n##[y]'
+check "lock: nor can the base argument" harmless
+
 newrepo text
 seed_rng $((RANDOM + 1))
 cat > "$R/text.py" <<'EOF2'
@@ -498,6 +645,7 @@ check "ci_text property: any text prints as one line with no :: and no ##[" test
 bash "$HU" ./* 2>/dev/null | sed 's#^\./##' | LC_ALL=C sort > "$R/shown.got"
 check "ci_text property: it escapes the same samples as check-hidden-unicode.sh" \
   test -s "$R/shown.got" -a "$(LC_ALL=C sort "$R/shown.want")" = "$(cat "$R/shown.got")"
+unset ARMATURE_DEPS_REGISTRY_FIXTURE ARMATURE_NOW
 
 check "ci.yml runs cargo-deny on bans, licences and sources, pinned" bash -c "grep -qF 'cargo-deny@0.22.3' '$W' && grep -qF 'cargo deny --locked check bans licenses sources' '$W'"
 check "ci.yml security job runs the hidden unicode, gitleaks and new dependency checks" bash -c "grep -qF 'bash .github/scripts/check-hidden-unicode.sh' '$W' && grep -qF 'gitleaks/v8@v8.30.1' '$W' && grep -qF 'gitleaks\" git --no-banner --redact .' '$W' && grep -qF 'python3 .github/scripts/check-new-deps.py \"\$BASE_SHA\"' '$W'"
