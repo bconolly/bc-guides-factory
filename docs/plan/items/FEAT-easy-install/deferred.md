@@ -1,0 +1,15 @@
+# Deferred findings
+
+Minor review findings that are not fixed in their task go here, one row each. Finding ids are `<task id>-code-<n>` and `<task id>-sec-<n>`, numbered in order of appearance. A proven flaky test gets `<task id>-flaky-<n>`. Write a one-line summary with file:line. Never put secrets, tokens or presigned URLs here. Show the owner the open rows before the justicar runs.
+
+Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped by owner, msg: "<owner's words>"`. Only the owner drops a finding. `fixed in <task id>` records that a later task fixed it. The task must be `done` in `progress.md` and not the row's own task. A `-flaky-` row is never `fixed in`.
+
+| id | task | finding | reviewer | status |
+|----|------|---------|----------|--------|
+| S47-T1-code-6 | S47-T1 | two older lock-file checks run weight without in_head and hide its errors, so any crash reads as "counted"; load g and in_head, set TARGET and compare the exact count (tests/ci_test.sh:152 and :1254) | commissar | open |
+| S47-T1-sec-4 | S47-T1 | C1 and bidi control characters in an answer are kept in CLAUDE.md and in output, a limit already in the backlog (install.sh:83) | inquisitor | open |
+| S47-T1-sec-5 | S47-T1 | an answer holding @path may act as a file import in CLAUDE.md; the setup skill should show the answers before the yes, S48-T1 (install.sh:83) | inquisitor | open |
+| S47-T1-sec-6 | S47-T1 | the answers file has no size limit (install.sh:83) | inquisitor | open |
+| S47-T1-sec-7 | S47-T1 | a very small gap remains between the last look at a path and the mv, usable only by a process that can already write in the project (install.sh put_file) | inquisitor | open |
+| S47-T1-sec-8 | S47-T1 | the "Looking at" line prints a newline or escape in the folder name as given; move shown_path up and use it (install.sh:140) | inquisitor | open |
+| S47-T1-sec-9 | S47-T1 | a plain re-run or --reconfigure of a set-up project keeps an empty file under .claude and says Done, so a project can lack its protections unnoticed; print a warning naming the file (install.sh:845) | inquisitor | open |
