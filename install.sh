@@ -257,11 +257,16 @@ stage_tmp() {
   cat "$1" > "$t" && chmod "$(file_mode "$3" "$4")" "$t" || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
 }
 # Writes a copy of $1 to $TARGET/$2 through a temp file in the same folder and mv -f, so a link swapped in meanwhile is replaced, not written through.
+# With "new" as $3 nothing may be at the path: it is looked at again just before the mv, and the mode follows the umask.
 put_file() {
-  local dest="$TARGET/$2"
+  local dest="$TARGET/$2" mask=755
   if [ -L "$dest" ] || [ -d "$dest" ] || parent_is_link "$2"; then echo "  skipped $2 (a symbolic link or a folder is in the way)"; return 1; fi
   mkdir -p "$(dirname "$dest")" || { echo "Could not make the folder for $2." >&2; exit 1; }
-  stage_tmp "$1" "$dest" "$1" 755
+  [ "${3:-}" != new ] || mask="$(printf '%o' $(( 8#755 & ~8#$(umask) )))"
+  stage_tmp "$1" "$dest" "$1" "$mask"
+  if [ "${3:-}" = new ] && { [ -e "$dest" ] || [ -L "$dest" ] || parent_is_link "$2"; }; then
+    rm -f -- "$cur_tmp"; cur_tmp=""; echo "  skipped $2 (something appeared there while the installer ran)"; return 1
+  fi
   mv -f "$cur_tmp" "$dest" || { echo "Could not write $2." >&2; exit 1; }
   cur_tmp=""
 }
@@ -830,20 +835,22 @@ plan_copy() {
 }
 check_writes() {
   local rel
-  trap probe_clean EXIT; trap 'exit 1' INT TERM HUP
+  trap 'probe_clean; [ -z "$cur_tmp" ] || rm -f -- "$cur_tmp"' EXIT; trap 'exit 1' INT TERM HUP
   check_temp
   for rel in "${to_copy[@]+"${to_copy[@]}"}"; do can_write "$rel"; done
   [ "$harness_new" = 0 ] || can_write CLAUDE.harness.md
   [ "$setup_done$reconf" != 11 ] || can_write CLAUDE.md
   check_record "$(base_scope)"
-  trap - EXIT INT TERM HUP
 }
+# The plan can be out of date by now, so put_file looks at each path again as it writes.
 apply_copy() {
   local rel
   for rel in "${to_copy[@]+"${to_copy[@]}"}"; do
-    mkdir -p "$(dirname "$TARGET/$rel")"; cp "$SRC/$rel" "$TARGET/$rel"; copied=$((copied+1)); written+=("$rel")
+    if put_file "$SRC/$rel" "$rel" new; then copied=$((copied+1)); written+=("$rel")
+    elif [ "$rel" = CLAUDE.md ]; then harness=1; fi
   done
-  [ "$harness_new" = 0 ] || { cp "$SRC/CLAUDE.md" "$TARGET/CLAUDE.harness.md"; echo "  kept your CLAUDE.md, saved template as CLAUDE.harness.md (merge it by hand)"; }
+  if [ "$harness_new" = 1 ] && put_file "$SRC/CLAUDE.md" CLAUDE.harness.md new; then echo "  kept your CLAUDE.md, saved template as CLAUDE.harness.md (merge it by hand)"; fi
+  trap - EXIT INT TERM HUP
   echo "Copied $copied files, kept $kept existing."
 }
 if [ "$upgrade" = 1 ]; then upgrade_run; else
@@ -861,7 +868,7 @@ else
   # --- Record answers ---
   block="$(printf '\n## Project\n- Name: %s\n- Purpose: %s\n- Stack: %s\n- Test command: %s\n- Lint command: %s\n- Deploy: %s\n- The commands above override the default Rust commands in "Always".\n' \
     "$name" "$purpose" "$stack" "$test_cmd" "$lint_cmd" "$deploy")"
-  if [ "$harness" = 1 ] || [ ! -f "$TARGET/CLAUDE.md" ]; then
+  if [ "$harness" = 1 ] || [ ! -f "$TARGET/CLAUDE.md" ] || { [ "$setup_done" = 0 ] && [ -L "$TARGET/CLAUDE.md" ]; }; then
     echo "Your CLAUDE.md was kept, so add this to it by hand:"; printf '%s\n' "$block"
   elif [ "$setup_done" = 1 ]; then
     [ ! -L "$TARGET/CLAUDE.md" ] || { echo "CLAUDE.md is a symbolic link. Edit the real file by hand." >&2; exit 1; }

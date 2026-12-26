@@ -1320,5 +1320,29 @@ for ((n = 0; n < 20; n++)); do
   [ $rc -eq 1 ] && [ "$(tree_of "$d")" = "$before" ] || bad=$((bad+1))
 done
 check "write check: property: a file standing in for any template folder refuses the run and changes nothing (20 seeded cases)" "[ $bad -eq 0 ]"
+# Something turns up at a planned path after the write check: a wrapper swaps it in as the first file is being written.
+good
+gap() {  # gap <setup in the target> <swap in the target>; $X is a folder outside the target
+  d=$(new); X=$(new); echo "owner" > "$X/file"; mkdir "$X/dir"; (cd "$d" && eval "$1"); xb=$(tree_of "$X"); g=$(new)
+  printf '#!/bin/sh\n%s "$@" || exit 1\nif [ "$1" = -p ] && [ ! -e %s/done ]; then : > %s/done; cd %s && X=%s && { %s; }; fi\n' "$(command -v mkdir)" "$g" "$g" "$d" "$X" "$2" > "$g/mkdir"; chmod +x "$g/mkdir"
+  out=$(PATH="$g:$PATH" ans_run "$d"); rc=$?
+}
+outside_same() { [ -e "$g/done" ] && [ "$(tree_of "$X")" = "$xb" ]; }
+gap : 'mkdir -p .claude; ln -s "$X/file" .claude/settings.json'
+check "write gap: a planned path swapped for a link is not written through" "outside_same && [ -L $d/.claude/settings.json ]"
+gap : 'mv .claude .claude.moved 2>/dev/null; ln -s "$X/dir" .claude'
+check "write gap: a parent folder swapped for a link is not written through" "outside_same && [ -L $d/.claude ]"
+gap : 'mkdir -p .claude; echo mine > .claude/settings.json'
+check "write gap: a real file that appears is kept" "[ -e $g/done ] && [ \"\$(cat $d/.claude/settings.json)\" = mine ] && printf '%s' \"\$out\" | grep -q '.claude/settings.json'"
+gap 'echo theirs > CLAUDE.md' 'ln -s "$X/file" CLAUDE.harness.md'
+check "write gap: CLAUDE.harness.md swapped for a link is not written through" "outside_same && [ -L $d/CLAUDE.harness.md ]"
+gap 'echo theirs > CLAUDE.md' 'echo mine > CLAUDE.harness.md'
+check "write gap: a CLAUDE.harness.md that appears is kept" "[ -e $g/done ] && [ \"\$(cat $d/CLAUDE.harness.md)\" = mine ]"
+gap : 'ln -s "$X/file" CLAUDE.md'
+check "write gap: answers are not appended through a CLAUDE.md swapped for a link" "outside_same && [ -L $d/CLAUDE.md ] && printf '%s' \"\$out\" | grep -q 'add this to it by hand'"
+gap : 'echo mine > CLAUDE.md'
+check "write gap: a CLAUDE.md that appears is kept, with nothing added to it" "[ -e $g/done ] && [ \"\$(cat $d/CLAUDE.md)\" = mine ]"
+d=$(new); (umask 077; ans_run "$d" >/dev/null)
+check "write gap: a first install still follows the umask" "[ \"\$(stat -c %a $d/CLAUDE.md)\" = 600 ] && [ \"\$(stat -c %a $d/.claude/settings.json)\" = 600 ]"
 fi
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
