@@ -117,6 +117,7 @@ found=""
 [ -d "$TARGET/.github/workflows" ] && found="$found CI"
 # Text that came from a file is printed without control characters (no escape sequences reach the terminal). Newlines stay.
 clean() { tr -d '\000-\011\013-\037\177'; }
+shown_path() { printf '%s' "$1" | clean | tr -d '\n'; }
 recorded_stack() {
   project_section "$TARGET/CLAUDE.md" | awk '/^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' | clean
 }
@@ -137,7 +138,7 @@ resolve_stack() {
   stack_src=" (from the Project section of CLAUDE.md)"; stack_recorded=1
 }
 resolve_stack
-echo "Looking at $TARGET"
+echo "Looking at $(shown_path "$TARGET")"
 echo "  Stack: $stack$stack_src"
 echo "  Also found:${found:- nothing else}"
 
@@ -188,7 +189,6 @@ probe_clean() {
   for ((i=${#probe_dirs[@]}-1; i>=0; i--)); do rmdir -- "${probe_dirs[$i]}" 2>/dev/null || true; done
   probe_file=""; probe_dirs=()
 }
-shown_path() { printf '%s' "$1" | clean | tr -d '\n'; }
 write_refused() {
   probe_clean
   {
@@ -214,9 +214,11 @@ refuse_blocked() {
   { [ ! -d "$1" ] || [ -z "$(ls -A "$1" 2>/dev/null)" ]; } || return 0
   write_refused "$1"
 }
+is_emptied() {
+  case "$1" in .claude/*) [ -f "$TARGET/$1" ] && [ ! -s "$TARGET/$1" ] && [ -s "$SRC/$1" ] ;; *) return 1 ;; esac
+}
 refuse_emptied() {
-  case "$1" in .claude/*) ;; *) return 0 ;; esac
-  { [ -f "$TARGET/$1" ] && [ ! -s "$TARGET/$1" ] && [ -s "$SRC/$1" ]; } || return 0
+  is_emptied "$1" || return 0
   echo "$(shown_path "$TARGET/$1") is empty, but the template's copy is not, so nothing was changed. $2" >&2
   exit 1
 }
@@ -824,7 +826,7 @@ ask_questions() {
 }
 # --- Copy without overwriting ---
 claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); rm_offer=(); rm_yes=0; rm_done=(); left_out=(); rep_done=(); add_done=(); base_present=0
-to_copy=(); harness_new=0
+to_copy=(); harness_new=0; emptied=()
 plan_copy() {
   local f rel dest
   while IFS= read -r -d '' f; do
@@ -841,7 +843,7 @@ plan_copy() {
       else harness_new=1; fi
       continue
     fi
-    [ "$setup_done" = 1 ] || refuse_emptied "$rel" "Delete it and run the installer again."
+    if [ "$setup_done" = 0 ]; then refuse_emptied "$rel" "Delete it and run the installer again."; elif is_emptied "$rel"; then emptied+=("$rel"); fi
     if [ -e "$dest" ] || [ -L "$dest" ]; then echo "  kept existing $rel"; kept=$((kept+1)); continue; fi
     # Never write through a symbolic link that stands in for a parent folder.
     if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; kept=$((kept+1)); continue; fi
@@ -1059,6 +1061,9 @@ if [ "$(uname -s)" = Linux ]; then
     [ -z "$sandbox_missing" ] || echo "Warning: Claude Code's Bash sandbox is on in .claude/settings.json and needs bubblewrap and socat (missing:$sandbox_missing). Claude Code refuses to start without them. Install them with: sudo apt-get install bubblewrap socat (or sudo dnf install bubblewrap socat)"
   fi
 fi
+for rel in "${emptied[@]+"${emptied[@]}"}"; do
+  echo "Warning: $(shown_path "$TARGET/$rel") is empty, but the template's copy is not. It was kept, so what it does is missing. Delete it and run the installer again to get the template's copy."
+done
 if plain_file .github/CODEOWNERS && grep -q '^[^#]*@your-github-handle' "$TARGET/.github/CODEOWNERS"; then
   echo "Reminder: .github/CODEOWNERS still holds the placeholder @your-github-handle, so those lines name nobody. Replace it with your own GitHub handle or a team."
 fi

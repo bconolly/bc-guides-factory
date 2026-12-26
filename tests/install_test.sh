@@ -1396,5 +1396,15 @@ d="$(new)/x
   bash evil"; mkdir "$d"; out=$(PATH="$w:$PATH" ans_run "$d")
 out=$(printf '%s\n' "$out" | sed -n '/^Cannot write to/,$p')
 check "write check: a newline in the folder name cannot fake a command line in the refusal" "[ \$(printf '%s\n' \"\$out\" | grep -c '^  bash ') -eq 1 ] && printf '%s' \"\$out\" | grep -q '^Cannot write to .*bash evil.*nothing was changed'"
+d="$(new)/x"$'\n\e'"evil"; mkdir "$d"; out=$(printf "$ANS" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a newline or escape in the folder name is not printed by the Looking at line" "printf '%s\n' \"\$out\" | grep -q '^Looking at .*/xevil\$' && ! printf '%s' \"\$out\" | grep '^Looking at ' | grep -q \$'\\e'"
+EW='is empty, but the template'
+for flag in '' --reconfigure; do
+  d=$(new); base_install "$d"; : > "$d/.claude/settings.json"; : > "$d/docs/evals.md"
+  out=$(printf "$UPANS" | env -u CLAUDECODE bash "$ROOT/install.sh" $flag "$d" 2>&1); rc=$?
+  check "empty file: a ${flag:-plain re-run} warns by name, keeps it and finishes" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -qF -- \"Warning: $d/.claude/settings.json $EW\" && [ ! -s $d/.claude/settings.json ] && [ \$(printf '%s' \"\$out\" | grep -c '$EW') -eq 1 ] && printf '%s' \"\$out\" | tail -1 | grep -q '^Done'"
+done
+d=$(new); base_install "$d"; out=$(bash "$ROOT/install.sh" "$d" </dev/null 2>&1)
+check "empty file: no warning when nothing under .claude is empty" "! printf '%s' \"\$out\" | grep -q '$EW'"
 fi
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
