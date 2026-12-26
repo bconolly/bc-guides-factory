@@ -109,10 +109,14 @@ def manifest_names(rev, paths):
 
 def cargo_locked(text):
     """Locked versions in a Cargo.lock. An entry with no source is a workspace or path crate. A public
-    source is stored as "", however the lock file spells it."""
-    packages = tomllib.loads(text).get("package", [])
+    source is stored as "", however the lock file spells it. Cargo also builds the one package of an
+    old `[root]` table."""
+    data = tomllib.loads(text)
+    packages = data.get("package", [])
     if not isinstance(packages, list):
         raise ValueError("package is not a list of tables")
+    if "root" in data:
+        packages = [*packages, data["root"]]
     locked = set()
     for package in packages:
         fields = [package.get(k, "") for k in ("name", "version", "source")] if isinstance(package, dict) else []
@@ -197,20 +201,29 @@ def cargo_dates(name, fixture):
 PUBLISH_DATES = {"cargo": cargo_dates}
 
 
+def report(flagged):
+    for line in flagged:
+        say(f"FLAGGED  {line}")
+
+
+def version_label(item):
+    return f"{item.kind}:{item.name}@{item.version}"
+
+
 def check_versions(added, fixture, now):
-    """Print each new locked version that passes; return the lines for those that do not, and
-    the day by which every young one is old enough."""
+    """Print each new locked version, those from another source first so a failed lookup cannot
+    hide them. Return whether any was flagged, and the day by which every young one is old enough."""
+    foreign = [f"{version_label(v)}: not from the public registry ({v.source})" for v in sorted(added) if v.source]
+    report(foreign)
     wanted = sorted({(v.kind, v.name) for v in added if not v.source})
     with ThreadPoolExecutor(max_workers=8) as pool:
         dates = dict(zip(wanted, pool.map(lambda w: PUBLISH_DATES[w[0]](w[1], fixture), wanted)))
     limit, flagged, ready = timedelta(days=MIN_VERSION_AGE_DAYS), [], None
-    for item in sorted(added):
-        label = f"{item.kind}:{item.name}@{item.version}"
-        published = {} if item.source else dates[item.kind, item.name]
+    for item in sorted(v for v in added if not v.source):
+        label = version_label(item)
+        published = dates[item.kind, item.name]
         date = published.get(item.version)
-        if item.source:
-            flagged.append(f"{label}: not from the public registry ({item.source})")
-        elif item.version not in published:
+        if item.version not in published:
             flagged.append(f"{label}: not found in the registry")
         elif date is None:
             flagged.append(f"{label}: no publish date")
@@ -219,7 +232,8 @@ def check_versions(added, fixture, now):
             ready = max(ready or date + limit, date + limit)
         else:
             say(f"ok       {label} (published {date:%d/%m/%Y})")
-    return flagged, ready
+    report(flagged)
+    return bool(foreign or flagged), ready
 
 
 def registry_created(dep, fixture):
@@ -240,9 +254,10 @@ def registry_created(dep, fixture):
     except json.JSONDecodeError as err:
         raise CheckError(f"{url}: {err}") from err
     created = data["crate"]["created_at"] if kind == "cargo" else (data.get("time") or {}).get("created")
-    if not created:
+    date = parsed_date(created)
+    if date is None:
         raise CheckError(f"{url}: no creation time in the response")
-    return datetime.fromisoformat(created.replace("Z", "+00:00"))
+    return date
 
 
 def read_allowlist():
@@ -284,12 +299,11 @@ def main(argv):
             flagged.append(f"{dep}: first published {created.date().isoformat()}, under {min_age} days ago")
         else:
             say(f"ok       {dep} (first published {created.date().isoformat()})")
-    versions = locked_at("HEAD", False) - locked_at(base, True)
-    bad_versions, ready = check_versions(versions, fixture, now)
-    for line in flagged + bad_versions:
-        say(f"FLAGGED  {line}")
+    report(flagged)
     if flagged:
         say(f"Check each flagged package is the one you meant, then add it to {ALLOWLIST}.", sys.stderr)
+    versions = locked_at("HEAD", False) - locked_at(base, True)
+    bad_versions, ready = check_versions(versions, fixture, now)
     if ready:
         say(f"Wait until {ready:%d/%m/%Y}, then run the check again.", sys.stderr)
     if flagged or bad_versions:

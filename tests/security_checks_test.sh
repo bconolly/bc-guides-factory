@@ -459,6 +459,7 @@ unset ARMATURE_DEPS_REGISTRY_FIXTURE ARMATURE_NOW
 
 CT="$ROOT/template/.github/scripts/ci_text.py"
 PUB='registry+https://github.com/rust-lang/crates.io-index'; SPARSE='sparse+https://index.crates.io/'
+rooted() { sed 's/^\[\[package\]\]$/[root]/'; }
 pkg() { printf '[[package]]\nname = "%s"\nversion = "%s"\n' "$1" "$2"; [ -z "${3:-}" ] || printf 'source = "%s"\n' "$3"; }
 index_fx() {
   jq -Rn 'def path: if length < 3 then "\(length)/\(.)" elif length == 3 then "3/\(.[0:1])/\(.)" else "\(.[0:2])/\(.[2:4])/\(.)" end;
@@ -518,6 +519,14 @@ for other in 'git+https://github.com/serde-rs/serde#abc123' 'registry+https://ex
   pkg base 1.0.0 "$other" > moved/Cargo.lock; commit_all other >/dev/null; nd "$BASE"
   check "lock: the same version from $other is flagged" says "FLAGGED  cargo:base@1.0.0: not from the public registry ($other)"
 done
+pkg young 1.0.0 "$PUB" | rooted > moved/Cargo.lock; commit_all root >/dev/null; nd "$BASE"
+check "lock: a young crate in [root] fails" says 'FLAGGED  cargo:young@1.0.0: published 24/12/2026, under 7 days ago'
+pkg base 1.0.0 'git+https://example.com/r#1' | rooted > moved/Cargo.lock; commit_all root >/dev/null; nd "$BASE"
+check "lock: a git crate in [root] is flagged" says 'FLAGGED  cargo:base@1.0.0: not from the public registry (git+https://example.com/r#1)'
+{ pkg young 1.0.0 "$PUB"; pkg base 1.0.0 'git+https://example.com/r#1'; } > moved/Cargo.lock; commit_all both >/dev/null
+jq -n '{"https://index.crates.io/yo/un/young": 503}' > "$R/bad.json"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/bad.json" nd "$BASE"
+check "lock: another source is reported before a lookup that fails" test "$code" = 2 -a "$(grep -c '^FLAGGED  cargo:base@1.0.0: not from' <<<"$out")" = 1
 pkg young 1.0.0 "$PUB" > moved/Cargo.lock; commit_all young >/dev/null
 url=https://index.crates.io/yo/un/young
 for case in '503|an HTTP error' '"not json"|an unreadable reply' '"[1]"|a reply of the wrong shape'; do
@@ -540,6 +549,7 @@ broken() {
     3) printf '[[package]]\nname = %s\nversion = "1"\n' "$2" ;;
     4) printf '[[package]]\nname = "n%s"\n' "$2" ;;
     5) printf '%s\nsource = %s\n' "$GOOD" "$2" ;;
+    7) printf 'root = %s\n' "$2" ;;
     6) pkg base "$2" "$PUB"; printf '[[package]]\nname = "n"\nversion = "1"\nsource = ""\n' ;;
   esac
 }
@@ -547,13 +557,17 @@ seed_rng $((RANDOM + 1))
 pkg base 1.0.0 "$PUB" > moved/Cargo.lock; BASE=$(commit_all good)
 bad_head=0; bad_base=0
 for c in {1..100}; do
-  broken $((c % 7)) $((RANDOM % ${#GOOD})) > moved/Cargo.lock; broke=$(commit_all broken); nd "$BASE"
+  broken $((c % 8)) $((RANDOM % ${#GOOD})) > moved/Cargo.lock; broke=$(commit_all broken); nd "$BASE"
   [ "$code" = 2 ] && grep -qF 'moved/Cargo.lock' <<<"$out" || { bad_head=$((bad_head + 1)); echo "case $c: exit $code: $out"; }
   printf '%s\n' "$GOOD" > moved/Cargo.lock; commit_all mended >/dev/null; nd "$broke"
   [ "$code" = 0 ] && says 'ok       cargo:base@1.0.0 (published 01/01/2020)' || { bad_base=$((bad_base + 1)); echo "case $c at base: exit $code: $out"; }
 done
 check "lock property: a broken lock file at HEAD exits 2 and names the file" test "$bad_head" = 0
 check "lock property: a broken lock file at the base counts as empty, so all is checked" test "$bad_base" = 0
+printf '[package]\nname = "x"\nversion = "0.1.0"\n[dependencies]\nghost = "1"\n' > Cargo.toml; printf '[' > moved/Cargo.lock; commit_all ghost >/dev/null; nd "$BASE"
+check "new deps: a flagged direct dependency is still reported when a lock file is broken" \
+  test "$code" = 2 -a "$(grep -cxF 'FLAGGED  cargo:ghost: not found in the registry' <<<"$out")" = 1
+rm Cargo.toml
 rm moved/Cargo.lock; printf '%s\n' "$GOOD" > real.lock; ln -s ../real.lock moved/Cargo.lock; LINKED=$(commit_all linked); nd "$BASE"
 check "lock: a linked lock file at HEAD exits 2" test "$code" = 2
 rm moved/Cargo.lock; printf '%s\n' "$GOOD" > moved/Cargo.lock; commit_all unlinked >/dev/null; nd "$LINKED"
@@ -567,13 +581,14 @@ versions=(1.0.0 1.0.1 2.0.0+meta)
 : > "$R/rows"; : > "$R/base.rows"; : > "$R/head.rows"
 for c in {1..200}; do
   mkdir "c$c" "h$c"; : > "c$c/Cargo.lock"
+  base_root=$((RANDOM % 3)); head_root=$((RANDOM % 3))
   for n in "p$c-a" "p$c-b"; do
     pick "${versions[@]}"; v=$PICK; pick "${sources[@]}"; s=$PICK
     for x in "${versions[@]}"; do echo "$n $x $old" >> "$R/rows"; done
-    if [ $((RANDOM % 4)) != 0 ]; then pkg "$n" "$v" "$s" >> "c$c/Cargo.lock"; echo "$n|$v|$s" >> "$R/base.rows"; fi
+    if [ $((RANDOM % 4)) != 0 ]; then pkg "$n" "$v" "$s" | { if [ "${n: -1}$base_root" = a1 ] || [ "${n: -1}$base_root" = b2 ]; then rooted; else cat; fi; } >> "c$c/Cargo.lock"; echo "$n|$v|$s" >> "$R/base.rows"; fi
     [ $((RANDOM % 3)) != 0 ] || { pick "${versions[@]}"; v=$PICK; }
     [ $((RANDOM % 3)) != 0 ] || { pick "${sources[@]}"; s=$PICK; }
-    if [ $((RANDOM % 5)) != 0 ]; then pkg "$n" "$v" "$s" >> "h$c/Cargo.lock"; echo "$n|$v|$s" >> "$R/head.rows"; fi
+    if [ $((RANDOM % 5)) != 0 ]; then pkg "$n" "$v" "$s" | { if [ "${n: -1}$head_root" = a1 ] || [ "${n: -1}$head_root" = b2 ]; then rooted; else cat; fi; } >> "h$c/Cargo.lock"; echo "$n|$v|$s" >> "$R/head.rows"; fi
   done
   [ -e "h$c/Cargo.lock" ] || : > "h$c/Cargo.lock"
   [ $((c % 2)) = 0 ] || mv "c$c/Cargo.lock" "h$c/base.lock"
@@ -605,6 +620,62 @@ check "lock: the unreadable file message is one line" test "$code" = 2 -a "$(gre
 nd $'::error::x\n##[y]'
 check "lock: nor can the base argument" harmless
 
+cat > "$R/live.py" <<'EOF2'
+import http.client, importlib.util, io, json, sys, urllib.error, urllib.request
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("nd", sys.argv[1])
+nd = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(nd)
+
+def stub(reply):
+    asked = []
+    def urlopen(request, timeout):
+        asked.append(request.full_url)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    urllib.request.urlopen = urlopen
+    return asked
+
+def http_error(code):
+    return urllib.error.HTTPError("u", code, "no", None, None)
+
+def refused(call):
+    try:
+        print("returned", repr(call()))
+    except nd.CheckError as err:
+        return str(err)
+    sys.exit(1)
+
+class CutOff(io.BytesIO):
+    def read(self, *args):
+        raise http.client.IncompleteRead(b"{")
+
+case = sys.argv[2]
+if case == "missing":
+    stub(http_error(404))
+    assert nd.fetch("https://x.test/a", None) is None
+    assert nd.registry_created("cargo:a", None) is None
+elif case == "failed":
+    for reply in (http_error(403), http_error(503), urllib.error.URLError("down"), TimeoutError("slow"), CutOff()):
+        stub(reply)
+        refused(lambda: nd.fetch("https://x.test/a", None))
+elif case == "dates":
+    for dep, url, body in (("cargo:a", "https://crates.io/api/v1/crates/a", {"crate": {"created_at": "2020-01-02T03:04:05Z"}}),
+                           ("npm:@s/a", "https://registry.npmjs.org/@s%2Fa", {"time": {"created": "2020-01-02T03:04:05.000Z"}})):
+        asked = stub(io.BytesIO(json.dumps(body).encode()))
+        assert nd.registry_created(dep, None).isoformat() == "2020-01-02T03:04:05+00:00" and asked == [url], asked
+elif case == "undated":
+    for value in (None, "", "yesterday", "2020-01-02T03:04:05", 5):
+        stub(io.BytesIO(json.dumps({"crate": {"created_at": value}}).encode()))
+        assert "no creation time in the response" in refused(lambda: nd.registry_created("cargo:a", None))
+EOF2
+live() { python3 -I "$R/live.py" "${NDL:-$ND}" "$1"; }
+check "live registry: a 404 is a missing package" live missing
+check "live registry: an HTTP error, a network error or a cut-off reply is no answer" live failed
+check "live registry: crates.io and npm replies give the first publish date" live dates
+check "live registry: a creation date that is missing or odd is no answer" live undated
+
 newrepo text
 seed_rng $((RANDOM + 1))
 cat > "$R/text.py" <<'EOF2'
@@ -633,12 +704,17 @@ with open(sys.argv[3], "wb") as want:
             handle.write("\u202e\n".encode())
         want.write(shown(os.fsdecode(full)).encode("utf-8", "surrogateescape") + b":1:1: U+202E RLO\n")
 
+def split(char):
+    return "".join(chr(0xDC00 + byte) for byte in char.encode())
+
+assert shown(split("\ufeff")) == "\\xEF\\xBB\\xBF", shown(split("\ufeff"))
 every = [chr(c) for c in near] + list(":#[a\n\r ") + ["\ud800", "\udc80", "\udcff", "\udfff"]
+every += [split(chr(c)) for c in edges if c > 0x7F]
 for case in range(2000):
     text = "".join(rng.choice(every) if rng.random() < 0.7 else chr(rng.randrange(0x110000)) for _ in range(rng.randint(0, 12)))
     out = shown(text).encode("utf-8", "surrogateescape").decode("utf-8", "replace")
     assert "::" not in out and "##[" not in out, (case, text, out)
-    assert not any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in out), (case, text, out)
+    assert not any(unicodedata.category(c) in ("Cc", "Zl", "Zp") or ord(c) in edges for c in out), (case, text, out)
 EOF2
 python3 -I "$R/text.py" "$CT" "$((RANDOM + 1))" "$R/shown.want"; code=$?
 check "ci_text property: any text prints as one line with no :: and no ##[" test "$code" = 0

@@ -17,20 +17,28 @@ UNSEEN = (
 )
 
 
+def _escaped(raw):
+    return "".join(f"\\x{byte:02X}" for byte in raw)
+
+
 def _visible(char):
     code = ord(char)
     if 0xDC80 <= code <= 0xDCFF:
-        hidden = code <= 0xDC9F
-        raw = bytes([code - 0xDC00])
-    else:
-        hidden = unicodedata.category(char) in ("Cc", "Cs") or any(low <= code <= high for low, high in UNSEEN)
-        raw = char.encode("utf-8", "surrogatepass")
-    return "".join(f"\\x{byte:02X}" for byte in raw) if hidden else char
+        return _escaped([code - 0xDC00]) if code <= 0xDC9F else char
+    hidden = unicodedata.category(char) == "Cc" or any(low <= code <= high for low, high in UNSEEN)
+    return _escaped(char.encode("utf-8")) if hidden else char
+
+
+def _as_bytes_read(text):
+    """Stray bytes (U+DC80 to U+DCFF) that together spell a character become that character, as they
+    would be in the output. Any other lone surrogate is escaped."""
+    text = re.sub("[\ud800-\udc7f\udd00-\udfff]", lambda m: _escaped(m[0].encode("utf-8", "surrogatepass")), text)
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "surrogateescape")
 
 
 def shown(text):
     """One line of `text` with nothing hidden in it and no workflow command."""
-    line = "".join(map(_visible, text))
+    line = "".join(map(_visible, _as_bytes_read(text)))
     line = re.sub(r":(?=:|\Z)", r"\\x3A", line)
     return line.replace("##[", "#\\x23[")
 
