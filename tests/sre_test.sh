@@ -75,9 +75,11 @@ def figures(r):
 def logging_rows(r):
     rows = []
     for n in range(r.randint(0, 3)):
-        logs, rate = r.choice([None, True, False]), r.choice([0.0, 0.5, 1.0])
-        rows.append({"config": "w%d/wrangler.toml" % n, "env": r.choice([None, "production"]), "logs": logs,
-                     "kept": logs is True and rate > 0 and r.random() < 0.7, "rate": rate, "traces": r.random() < 0.5,
+        logs, rate, persist = r.choice([None, True, False]), r.choice([0.0, 0.5, 1.0]), r.random() < 0.7
+        env = r.choice([None, "production"])
+        rows.append({"config": "w%d/wrangler.toml" % n, "env": env, "logs": logs, "persist": persist,
+                     "own": env is not None and r.random() < 0.5,
+                     "kept": logs is True and persist and rate > 0, "rate": rate, "traces": r.random() < 0.5,
                      "instead": r.choice([None, "wrangler.json in this folder", "wrangler.jsonc in a parent folder"])})
     return {"rows": rows, "unlisted": r.choice([None, 0, 3])}
 
@@ -2852,8 +2854,8 @@ def the_three_formats_agree():
     assert seen == {(None, False), (False, False), (True, False), (True, True)}, seen
 
 
-def said(logs, kept, rate=1.0, traces=False):
-    return {"logs": logs, "kept": kept, "rate": rate, "traces": traces}
+def said(logs, kept, rate=1.0, traces=False, persist=True, own=False):
+    return {"logs": logs, "kept": kept, "rate": rate, "traces": traces, "persist": persist, "own": own}
 
 
 def the_rules_are_wrangler_s():
@@ -2865,7 +2867,8 @@ def the_rules_are_wrangler_s():
         ({"observability": {"enabled": False}}, None, said(False, False)),
         ({"observability": {"enabled": False, "logs": {"enabled": True}}}, None, said(True, True)),
         ({"observability": {"enabled": True, "logs": {"enabled": False}}}, None, said(False, False)),
-        ({"observability": {"enabled": True, "logs": {"persist": False}}}, None, said(True, False)),
+        ({"observability": {"enabled": True, "logs": {"persist": False}}}, None, said(True, False, persist=False)),
+        ({"observability": {"enabled": False, "logs": {"persist": False}}}, None, said(False, False, persist=False)),
         ({"observability": {"enabled": True, "head_sampling_rate": 0}}, None, said(True, False, 0.0)),
         ({"observability": {"enabled": True, "head_sampling_rate": 0.5, "logs": {"head_sampling_rate": 0.1}}}, None,
          said(True, True, 0.1)),
@@ -2873,14 +2876,14 @@ def the_rules_are_wrangler_s():
          said(True, True, 0.2, True)),
         ({"observability": {"enabled": True, "traces": {}}}, None, said(True, True)),
         ({"observability": {"enabled": True, "traces": {"enabled": True}}, "env": {"p": {}}}, "p", said(True, True, traces=True)),
-        ({"observability": {"enabled": True, "traces": {"enabled": True}}, "env": {"p": {"observability": {}}}}, "p", off),
+        ({"observability": {"enabled": True, "traces": {"enabled": True}}, "env": {"p": {"observability": {}}}}, "p", said(None, False, own=True)),
         ({"env": {"p": {"observability": {"enabled": True}}}}, None, off),
     )
     for data, env, wanted in cases:
         for kind in KINDS:
             assert outcome(written(rng(1), data, kind), kind, env) == wanted, (data, env, kind)
     headers = "[observability]\nenabled = true\n[env.p.observability.logs]\nenabled = false\n"
-    assert wrangler.logging(headers, "toml", "p") == said(False, False)
+    assert wrangler.logging(headers, "toml", "p") == said(False, False, own=True)
 
 
 def doubtful_values_are_refused():
@@ -2947,10 +2950,11 @@ check "worker logging: one byte order mark is accepted, as Wrangler does" wrprop
 check "property: any bytes as a Wrangler file are read or refused with a fixed reason" wrprop 'any_wrangler_bytes_are_read_or_refused'
 
 cat > "$W/wrep.py" <<'PY'
-import json, subprocess, tempfile
+import itertools, json, subprocess, tempfile
 from pathlib import Path
 from props import rng
 from cov import DECLARED, MARK, NOW, PARTS, FLOW, project, reported, run, toml
+from wr import settings, written
 import report
 
 LOGGING = "worker logging"
@@ -3005,8 +3009,8 @@ def three_workers_read_as_the_mockup():
             "c/wrangler.json": "Worker c/wrangler.json: logs not stated in the file"}, found
         assert all(f["severity"] == "medium" and f["evidence"] == [{"path": s, "line": 1}] for s, f in found.items()), found
         assert section.partition("### Entries to add\n")[2] == (
-            "\nIn b/wrangler.toml, set:\n\n    [observability.logs]\n    enabled = true\n"
-            "\nIn c/wrangler.json, set:\n\n    \"observability\": { \"logs\": { \"enabled\": true } }\n"), section
+            "\nIn b/wrangler.toml, change or add these settings:\n\n    observability.logs.enabled = true\n"
+            "\nIn c/wrangler.json, change or add these settings:\n\n    observability.logs.enabled = true\n"), section
 
 
 def kept_sampled_and_shadowed():
@@ -3040,9 +3044,9 @@ def kept_sampled_and_shadowed():
             "f/wrangler.toml": "Wrangler uses wrangler.jsonc in this folder",
             "g/wrangler.jsonc": "Wrangler uses wrangler.json in this folder"}, one["findings"]
         entries = section.partition("### Entries to add\n")[2]
-        assert '\nIn a/wrangler.json, set:\n\n    "observability": { "logs": { "enabled": true, "persist": true } }\n' in entries
-        assert ('\nIn b/wrangler.json, set:\n\n    "observability": { "logs": '
-                '{ "enabled": true, "persist": true, "head_sampling_rate": 1 } }\n') in entries, entries
+        for name, setting in (("a", "persist = true"), ("b", "head_sampling_rate = 1")):
+            assert ("\nIn %s/wrangler.json, change or add these settings:\n\n    observability.logs.enabled = true\n"
+                    "    observability.logs.%s\n\n" % (name, setting)) in entries + "\n", entries
         assert ("\nFor f/wrangler.toml, Wrangler uses wrangler.jsonc in this folder. "
                 "List that file in its [[worker]] entry instead.\n") in entries, entries
 
@@ -3126,43 +3130,84 @@ def no_worker_listed_is_not_measured():
         assert [u["source"] for u in one["unread"]] == ["monitoring coverage", LOGGING], one["unread"]
 
 
-def merged(into, given):
-    for key, value in given.items():
-        if isinstance(value, dict):
-            merged(into.setdefault(key, {}), value)
-        else:
-            into[key] = value
+def observability_of(data, env):
+    section = data["env"][env] if env else data
+    return section.get("observability", data.get("observability", {}))
 
 
-def applied(text, kind, env, lines):
-    if kind == "toml":
-        return text + "".join(line + "\n" for line in lines)
-    data = json.loads(text)
-    merged(data["env"][env] if env else data, json.loads("{%s}" % "".join(lines)))
-    return json.dumps(data)
+def without(observability, named):
+    kept = json.loads(json.dumps(observability))
+    logs = kept.pop("logs", {})
+    for key in named:
+        logs.pop(key, None)
+    return dict(kept, **({"logs": logs} if logs else {}))
 
 
-def entries_turn_the_logs_on():
+def named_settings(section, config):
+    """[(the dotted path, the value)] of the settings the report names for `config`."""
+    head = "In %s, change or add these settings:\n\n" % config
+    assert section.count(head) == 1, section
+    lines = section.partition(head)[2].split("\n\n")[0].strip("\n").split("\n")
+    assert all(line.startswith("    ") for line in lines), lines
+    return [(path, json.loads(text)) for path, text in (line[4:].split(" = ") for line in lines)]
+
+
+def set_path(data, path, value):
+    *tables, key = path.split(".")
+    for table in tables:
+        data = data.setdefault(table, {})
+    data[key] = value
+
+
+BLOCKS = (None, {}, {"enabled": False}, {"enabled": False, "head_sampling_rate": 0},
+          {"enabled": False, "logs": {"persist": False}},
+          {"logs": {"enabled": True, "persist": False, "head_sampling_rate": 0}},
+          {"enabled": True, "head_sampling_rate": 0.5, "traces": {"enabled": True},
+           "logs": {"enabled": False, "persist": False, "invocation_logs": False}})
+
+
+def configs():
+    """(a Wrangler file's settings, the environment, whether it has its own observability)."""
+    blocks = [*BLOCKS, *(settings(rng(n)) for n in range(12))]
+    for number, block in enumerate(blocks):
+        other = blocks[(number * 3 + 6) % len(blocks)]
+        top = {"name": "w", **({} if block is None else {"observability": block})}
+        yield top, None, False
+        yield dict(top, env={"p": {"name": "p"}}), "p", False
+        if block is not None:
+            yield dict({"name": "w"}, env={"p": {"observability": block}}), "p", True
+            yield dict({} if other is None else {"observability": other}, env={"p": {"observability": block}}), "p", True
+
+
+def the_named_settings_keep_the_logs():
+    seen = set()
     with tempfile.TemporaryDirectory() as made:
-        unkept = {"observability": {"logs": {"enabled": True, "persist": False, "head_sampling_rate": 0}}}
-        unsampled = {"observability": {"enabled": False, "head_sampling_rate": 0}}
-        cases = [(k, e, {}) for k in ("toml", "json", "jsonc") for e in (None, "p")]
-        cases += [(k, e, given) for k in ("json", "jsonc") for e in (None, "p") for given in (unkept, unsampled)]
-        for number, (kind, env, stated) in enumerate(cases):
-            if kind == "toml":
-                text = "name = 'w'\n" + ("[env.p]\nname = 'p'\n" if env else "")
-            else:
-                text = json.dumps({"name": "w", **({"env": {"p": stated}} if env else stated)})
+        for number, ((data, env, own), kind) in enumerate(itertools.product(configs(), ("toml", "json", "jsonc"))):
             name = "wrangler." + kind
-            folder = listed(made, [dict({"config": name}, **({"env": env} if env else {}))], {name: text})
+            worker = dict({"config": name}, **({"env": env} if env else {}))
+            folder = listed(made, [worker], {name: written(rng(number), data, kind)})
             _, section, one, _ = reported(folder, Path(made) / ("a%d" % number))
-            assert len(logs_findings(one)) == 1, section
-            head, lines = section.partition("### Entries to add\n\n")[2].split("\n\n")
-            assert head == "In %s, %sset:" % (name, "inside env \"p\", " if env and kind != "toml" else ""), head
-            files(folder, {name: applied(text, kind, env, [line[4:] for line in lines.strip("\n").split("\n")])})
-            _, section, one, _ = reported(folder, Path(made) / ("b%d" % number))
-            assert not logs_findings(one) and "logs kept, sampling 100%" in section, (kind, env, section)
+            [row] = one["logging"]["rows"]
+            if row["kept"]:
+                assert not logs_findings(one) and "change or add" not in section, (data, section)
+            else:
+                given = named_settings(section, name)
+                prefix = "env.p." if own else ""
+                logs = observability_of(data, env).get("logs", {})
+                rate = logs.get("head_sampling_rate", observability_of(data, env).get("head_sampling_rate", 1))
+                keys = ["enabled"] + (["persist"] if logs.get("persist") is False else [])
+                keys += ["head_sampling_rate"] if rate == 0 else []
+                assert [path for path, _ in given] == [prefix + "observability.logs." + key for key in keys], (data, given)
+                after = json.loads(json.dumps(data))
+                for path, value in given:
+                    set_path(after, path, value)
+                assert without(observability_of(after, env), keys) == without(observability_of(data, env), keys), data
+                files(folder, {name: written(rng(number), after, kind)})
+                _, section, one, _ = reported(folder, Path(made) / ("b%d" % number))
+                assert not logs_findings(one) and ": logs kept, sampling " in section, (data, after, section)
+                seen |= {(kind, own, env, key) for key in keys}
             (folder / name).unlink()
+    assert len(seen) == 3 * 3 * 3, sorted(seen, key=repr)
 
 
 def secret_file(r):
@@ -3218,7 +3263,8 @@ def worker_rows_of_another_shape_are_refused():
     [row] = good["logging"]["rows"]
     changes = [{"config": "../wrangler.toml"}, {"config": "a b/wrangler.toml"}, {"env": "a b"}, {"logs": "on"}, {"logs": 1},
                {"logs": False}, {"rate": 2.0}, {"rate": 0.0}, {"rate": "1"}, {"traces": None}, {"instead": "wrangler.yaml"},
-               {"instead": "x"}, {"vars": "x"}]
+               {"instead": "x"}, {"vars": "x"}, {"persist": 0}, {"persist": False}, {"kept": False}, {"own": 1},
+               {"own": True}]
     bad = [{"rows": [dict(row, **change)], "unlisted": 0} for change in changes]
     bad += [{"rows": [row] * 51, "unlisted": 0}, {"rows": [row], "unlisted": -1}, {"rows": [row]}]
     broken = [dict(good, logging=figures) for figures in bad]
@@ -3239,7 +3285,7 @@ check "worker logging: the report says the lines come from the files, not from w
 check "worker logging: with no list from git the unlisted count is unknown, never 0" wrepprop 'unlisted_files_are_never_guessed'
 check "worker logging: a broken listed file is unread by position, and the coverage is still shown" wrepprop 'a_broken_listed_file_leaves_the_coverage_shown'
 check "worker logging: with no Worker listed it is not measured" wrepprop 'no_worker_listed_is_not_measured'
-check "worker logging: each setting to add turns the logs on" wrepprop 'entries_turn_the_logs_on'
+check "property: setting each named setting keeps the logs and changes no other one" wrepprop 'the_named_settings_keep_the_logs'
 check "property: no vars name, value or other text of a Wrangler file reaches any output" wrepprop 'no_secret_in_a_wrangler_file_reaches_any_output'
 check "worker logging: a report with worker rows of another shape is refused" wrepprop 'worker_rows_of_another_shape_are_refused'
 

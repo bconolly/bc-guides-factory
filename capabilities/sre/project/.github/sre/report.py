@@ -237,12 +237,14 @@ def _config(value):
 
 
 _WORKER_ROW = _record(config=_config, env=_optional(_matches(ENV.pattern)), logs=_one_of(True, False, None),
-                      kept=_flag, rate=_score, traces=_flag, instead=_one_of(None, *OTHER_FILES))
+                      kept=_flag, rate=_score, traces=_flag, persist=_flag, own=_flag,
+                      instead=_one_of(None, *OTHER_FILES))
 
 
 def _worker(row):
     _WORKER_ROW(row)
-    _require(not row["kept"] or row["logs"] is True and row["rate"] > 0)
+    _require(row["kept"] == (row["logs"] is True and row["persist"] and row["rate"] > 0))
+    _require(row["env"] is not None or not row["own"])
 
 
 _LOGGING = _record(rows=_list_of(_worker, MAX_WORKERS), unlisted=_optional(_count))
@@ -494,19 +496,17 @@ def _workers(figures):
         yield "  - %d tracked Wrangler %s not listed" % (unlisted, "file is" if unlisted == 1 else "files are")
 
 
-def _setting(row):
-    """What turns this Worker's logs on and keeps them, in the form of its file."""
-    values = ["enabled"] + (["persist"] if row["logs"] else [])
-    values = [(key, "true") for key in values]
+def _settings(row):
+    """What turns this Worker's logs on and keeps them, each setting by its full name. A file's own tables and
+    order are not known, so nothing here is a block to paste.
+    """
+    prefix = "env.%s." % row["env"] if row["own"] else ""
+    values = [("enabled", "true")]
+    if not row["persist"]:
+        values.append(("persist", "true"))
     if not row["rate"]:
         values.append(("head_sampling_rate", "1"))
-    config, env = row["config"], row["env"]
-    if config.endswith(".toml"):
-        table = "[%sobservability.logs]" % ("env.%s." % env if env else "")
-        return "In %s, set:" % config, [table, *("%s = %s" % pair for pair in values)]
-    inside = 'inside env "%s", ' % env if env else ""
-    logs = ", ".join('"%s": %s' % pair for pair in values)
-    return "In %s, %sset:" % (config, inside), ['"observability": { "logs": { %s } }' % logs]
+    return ["%sobservability.logs.%s = %s" % (prefix, *pair) for pair in values]
 
 
 def _worker_entries(rows):
@@ -515,8 +515,8 @@ def _worker_entries(rows):
             yield from ("", "For %s, Wrangler uses %s. List that file in its [[worker]] entry instead."
                         % (row["config"], row["instead"]))
             continue
-        head, lines = _setting(row)
-        yield from ("", head, "", *("    " + line for line in lines))
+        yield from ("", "In %s, change or add these settings:" % row["config"], "")
+        yield from ("    " + line for line in _settings(row))
 
 
 def _to_add(report):

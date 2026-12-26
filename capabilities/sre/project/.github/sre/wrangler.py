@@ -1,6 +1,6 @@
 """Reads what a Wrangler file says about a Worker's logs and traces.
 
-The file is untrusted and can hold secrets. Only four observability settings leave this module, and a failure is
+The file is untrusted and can hold secrets. Only observability settings leave this module, and a failure is
 told in fixed words, so that no other text in the file reaches a report, an error or the terminal.
 """
 import json
@@ -58,8 +58,9 @@ def _rate(holder, default):
 
 
 def logging(text, kind, env):
-    """{logs: on, off or None when the file does not say, kept, rate, traces} for `env`, or the top level when it
-    is None. An environment's own observability replaces the top-level one whole.
+    """{logs: on, off or None when the file does not say, kept, rate, traces, persist, own} for `env`, or the top
+    level when it is None. `own` says that the environment has its own observability, which replaces the
+    top-level one whole.
     """
     data = _parsed(text, kind)
     records.require(isinstance(data, dict), "not a JSON object")
@@ -68,6 +69,7 @@ def logging(text, kind, env):
         envs = data.get("env")
         records.require(isinstance(envs, dict) and isinstance(envs.get(env), dict), "the environment is not in the file")
         section = envs[env]
+    own_block = env is not None and "observability" in section
     observability = _table(section if "observability" in section else data, "observability")
     logs, traces = _table(observability, "logs"), _table(observability, "traces")
     enabled, own = _flag(observability, "enabled"), _flag(logs, "enabled")
@@ -75,4 +77,4 @@ def logging(text, kind, env):
     rate = _rate(logs, _rate(observability, 1.0))
     persist = _flag(logs, "persist", True)
     return {"logs": on, "kept": on is True and persist and rate > 0, "rate": rate,
-            "traces": _flag(traces, "enabled", False)}
+            "traces": _flag(traces, "enabled", False), "persist": persist, "own": own_block}

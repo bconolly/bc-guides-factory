@@ -100,11 +100,29 @@ List each Worker as a `[[worker]]` entry in `sre.toml`. For each, the report sho
 
 - A finding is raised when logs are off, not kept (`persist = false`, or a sampling rate of 0) or not stated in the file.
 - A finding is also raised when Wrangler would use another file. It looks for `wrangler.json` in the Worker's folder and then each folder above it, then does the same for `.jsonc`, then `.toml`, so a `wrangler.json` higher up beats a `wrangler.toml` beside the Worker. Only folders inside the project are looked at. A file passed with `--config`, or a build tool's redirect under `.wrangler/deploy`, is not considered.
-- An environment's own `observability` replaces the top-level one whole. So when you add it to an environment, copy the other settings you want to keep, such as traces.
+- An environment's own `observability` replaces the top-level one whole. Without one, it inherits the top level.
+- `logs.invocation_logs = false` is not reported.
 - Sampling below 100% and traces off are shown, not findings. Both can be a choice about cost.
 - Tracked Wrangler files that no entry lists are counted, not named. Without a list from git the count reads "unknown".
 - The source is INCOMPLETE when a listed file is missing, linked, broken or over 256 KB, lacks the environment, or has a setting of the wrong type. The report names the entry by its position and a fixed reason.
 - Only the `observability` settings are read. No `vars`, routes or other text is copied into a report.
+
+"Entries to add" names each setting to change or add, such as `observability.logs.enabled = true`. These are names, not lines to paste: your file may already have the table or object they belong in. Set each one where it belongs, and leave the other settings as they are.
+
+In `wrangler.toml`, `env.production.observability.logs.enabled = true` is the `enabled` key of this table:
+
+```text
+[env.production.observability.logs]
+enabled = true
+```
+
+In `wrangler.json` or `wrangler.jsonc`, it is this key:
+
+```text
+{ "env": { "production": { "observability": { "logs": { "enabled": true } } } } }
+```
+
+A name without `env.` is a top-level setting. It is named when the environment has no `observability` of its own, and changing it affects every environment that inherits it.
 
 The file is all that is read. Settings made in the Cloudflare dashboard can differ from it and are not seen. Workers Logs keeps logs for 7 days at most, and has usage limits and pricing: see [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
 
