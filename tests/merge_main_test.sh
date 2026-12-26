@@ -383,8 +383,18 @@ for flag in assume-unchanged skip-worktree; do
 done
 t2 "a marked file that main leaves alone is no bar" "$moved; g update-index --assume-unchanged file" opens
 t2 "a file left out of a sparse checkout is no bar" "$theirs"'; g update-index --skip-worktree file; rm "${P:?}/file"' opens
-old_git() { BROKEN=merge-tree CODE=129 PATH="$W/bin:$PATH" refuses 'git 2.38 or later is needed' && [ "$(git -C "$P" rev-parse refs/remotes/origin/main)" = "$BASE_ID" ]; }
+fake_git() {
+  mkdir -p "$W/$1" && printf '#!/bin/sh\n%s\nexec "%s" "$@"\n' "$2" "$REAL" > "$W/$1/git" && chmod +x "$W/$1/git"
+}
+fake_git old 'case " $* " in
+  *" merge-tree -h "*) echo "usage: git merge-tree <base-tree> <branch1> <branch2>" >&2; exit 129 ;;
+  *" merge-tree "*) echo "fatal: Not a valid object name" >&2; exit 128 ;;
+esac'
+unfetched() { [ "$(git -C "$P" rev-parse refs/remotes/origin/main)" = "$BASE_ID" ]; }
+old_git() { PATH="$W/old:$PATH" refuses 'git 2.38 or later is needed' && unfetched; }
 t2 "a git too old for the trial merge is refused before the fetch" "$moved" old_git
+silent_git() { BROKEN='merge-tree -h' PATH="$W/bin:$PATH" refuses 'git 2.38 or later is needed' && unfetched; }
+t2 "a git that does not say whether it has the trial merge is refused" "$moved" silent_git
 t2 "a branch called HEAD on origin is not taken for main" \
   "$deeper"'; git -C "$T/origin.git" update-ref refs/heads/HEAD "$BASE_ID"; copy --depth=1 --no-single-branch; upstream "put three"' opens
 replaced() {
@@ -403,6 +413,26 @@ set_hooks() {
     g config hook.reference-transaction.parallel true && g config hook.post-index-change.enabled true
 }
 t2 "no hook set in git's settings runs" "$moved; set_hooks" eval 'rm -f "${T:?}/hook-ran"; run; [ "$RC" = 0 ] && [ ! -e "$T/hook-ran" ]'
+
+shallow="$deeper; copy --depth=1 --no-single-branch; upstream 'put three'"
+fake_git moving "case \" \$* \" in *' --unshallow '*) '$REAL' \"\$@\" || exit; exec '$REAL' update-ref refs/remotes/origin/main \"\$EVIL\" ;; esac"
+moved_ref() { local EVIL; EVIL=$(git -C "$P" rev-parse HEAD~1) && export EVIL && PATH="$W/moving:$PATH" opens; }
+t2 "a branch that takes main's place in the fetch of every branch is not merged" "$shallow" moved_ref
+fake_git second 'case " $* " in *" --unshallow "*) ;; *" fetch "*) exit 134 ;; esac'
+second_fails() { PATH="$W/second:$PATH" local_only "$NO_FETCH"; }
+t2 "git crashing in the second fetch of main is refused" "$shallow" second_fails
+
+main_hooks() {
+  local event
+  for event in reference-transaction post-index-change; do
+    printf '[hook "main-%s"]\n\tevent = %s\n\tcommand = "touch %s;:"\n' "$event" "$event" "$T/hook-ran"
+  done > "$P/hooks.inc"
+}
+t2 "a hook that main brings into git's settings does not run" 'upstream main_hooks; g config include.path ../hooks.inc' \
+  eval 'rm -f "${T:?}/hook-ran"; run; [ "$RC" = 0 ] && [ ! -e "$T/hook-ran" ]'
+fake_git deaf 'case " $* " in *" --get-regexp "*) [ ! -e .git/MERGE_HEAD ] || exit 134 ;; esac'
+deaf() { PATH="$W/deaf:$PATH" half 'A merge is open' 'is still there'; }
+t2 "hook names that cannot be read after the merge fail it, with the marker left to git" "$moved" deaf
 
 t2 "git crashing in the fetch is refused" "$moved" crash fetch local_only "$NO_FETCH"
 t2 "git crashing when comparing is refused" "$moved" crash --is-ancestor refuses 'git cannot compare this branch with main'

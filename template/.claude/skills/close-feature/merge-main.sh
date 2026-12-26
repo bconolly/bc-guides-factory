@@ -22,7 +22,7 @@ mute_config_hooks() {
     [ "$key" != / ] || { seen=1; break; }
     hooks_off+=("--config-env=${key%.event}.enabled=MERGE_MAIN_OFF")
   done < <(quiet_git config -z --name-only --get-regexp '^hook\..*\.event$' 2>/dev/null; [ $? -gt 1 ] || printf '/\0')
-  [ -n "$seen" ] || refuse "$NO_SETTINGS"
+  [ -n "$seen" ]
 }
 merge_git() {
   quiet_git -c rerere.enabled=false -c rerere.autoUpdate=false -c merge.autoStash=false -c pull.twohead=ort -c submodule.recurse=false "$@"
@@ -32,9 +32,12 @@ check_links() {
     refuse 'the link check of docs/plan did not pass. Run it from the project root, and allow no link under docs/plan'
 }
 
+fetch_origin() {
+  quiet_git -c gc.auto=0 -c maintenance.auto=false fetch "$@" </dev/null >/dev/null 2>&1 || refuse_terminal "$NO_FETCH"
+}
 fetch_main() {
   local shallow args=(-q --no-tags --no-recurse-submodules --no-prune --no-write-fetch-head --refmap=)
-  local specs=(+refs/heads/main:refs/remotes/origin/main)
+  local spec=+refs/heads/main:refs/remotes/origin/main
   export GIT_TERMINAL_PROMPT=0
   if [ -z "${GIT_SSH_COMMAND-}${GIT_SSH-}" ]; then
     quiet_git config --get core.sshCommand >/dev/null 2>&1
@@ -43,12 +46,8 @@ fetch_main() {
   quiet_git config --get remote.origin.url >/dev/null 2>&1
   case $? in 0) ;; 1) refuse_terminal "$NO_FETCH" ;; *) refuse "$NO_SETTINGS" ;; esac
   shallow=$(quiet_git rev-parse --is-shallow-repository 2>/dev/null) || refuse 'git cannot tell how much history is here'
-  if [ "$shallow" != false ]; then
-    args+=(--unshallow)
-    specs+=('+refs/heads/*:refs/remotes/origin/*' '^refs/heads/HEAD')
-  fi
-  quiet_git -c gc.auto=0 -c maintenance.auto=false fetch "${args[@]}" origin "${specs[@]}" </dev/null >/dev/null 2>&1 ||
-    refuse_terminal "$NO_FETCH"
+  [ "$shallow" = false ] || fetch_origin "${args[@]}" --unshallow origin "$spec" '+refs/heads/*:refs/remotes/origin/*' '^refs/heads/HEAD'
+  fetch_origin "${args[@]}" origin "$spec"
   shallow=$(quiet_git rev-parse --is-shallow-repository 2>/dev/null) && [ "$shallow" = false ] ||
     refuse_terminal 'the history is still partial, so main cannot be merged safely'
   main_id=$(quiet_git rev-parse -q --verify 'refs/remotes/origin/main^{commit}' 2>/dev/null) ||
@@ -133,7 +132,7 @@ marker_gone() { [[ ! -e docs/plan/APPROVED && ! -L docs/plan/APPROVED ]]; }
 drop_marker() { quiet_git rm -q -f --ignore-unmatch -- docs/plan/APPROVED >/dev/null 2>&1; }
 half_done() {
   local open='No merge is open' marker='is not there'
-  [ ! -e "$gitdir/MERGE_HEAD" ] || { open='A merge is open'; drop_marker; }
+  [ ! -e "$gitdir/MERGE_HEAD" ] || { open='A merge is open'; ! mute_config_hooks || drop_marker; }
   marker_gone || marker='is still there'
   printf 'FAILED: git did not finish the merge. %s. docs/plan/APPROVED %s\n' "$open" "$marker"
   exit 4
@@ -149,6 +148,7 @@ open_merge() {
   merge_git merge --no-ff --no-commit --no-log --no-squash --no-autostash \
     -m "Merge origin/main $main_id into $branch" "$main_id" >/dev/null 2>&1
   merged=$?
+  mute_config_hooks || half_done
   [ "$merged" -le 1 ] && [ "$(cat "$gitdir/MERGE_HEAD" 2>/dev/null)" = "$main_id" ] || half_done
   count=$(unmerged_count) || half_done
   [ "$merged" = 0 ] || [ "$count" -gt 0 ] || half_done
@@ -162,7 +162,7 @@ open_merge() {
 }
 
 merge_main() {
-  local here=${0%/*} vars var gitdir top branch id name changed head main_id
+  local here=${0%/*} vars var gitdir top branch id name changed head main_id usage
   local needed=(item_resolve item_named item_branch_of item_branch_valid item_id_valid item_first_link item_no_link_below)
 
   { [ $# = 0 ] || { [ $# = 1 ] && [ "$1" = --back-out ]; }; } || refuse 'the only argument this script takes is --back-out'
@@ -182,7 +182,7 @@ merge_main() {
   gitdir=$(quiet_git rev-parse --absolute-git-dir 2>/dev/null) || refuse 'this folder is not in a git repository'
   top=$(quiet_git rev-parse --show-toplevel 2>/dev/null) && [[ $(pwd -P)/ == "${top%/}"/* ]] ||
     refuse 'git reads another folder than this project. Check the core.worktree setting'
-  mute_config_hooks
+  mute_config_hooks || refuse "$NO_SETTINGS"
   item_branch_of .
   branch=$item_branch
   [ -n "$branch" ] || refuse 'no branch is checked out, or git cannot read it'
@@ -220,8 +220,8 @@ merge_main() {
   esac
 
   head=$(quiet_git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) || refuse 'this branch has no commit'
-  merge_git merge-tree --write-tree "$head" "$head" >/dev/null 2>&1
-  case $? in 0) ;; 129) refuse 'git 2.38 or later is needed' ;; *) refuse "$NO_TRIAL" ;; esac
+  usage=$(quiet_git merge-tree -h 2>&1)
+  [[ $usage == *--write-tree* ]] || refuse 'git 2.38 or later is needed'
   fetch_main
   quiet_git merge-base --is-ancestor "$main_id" "$head" 2>/dev/null
   case $? in
