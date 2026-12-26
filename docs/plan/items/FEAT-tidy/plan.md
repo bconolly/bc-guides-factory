@@ -1,10 +1,10 @@
 # Plan: clear the S50 list (FEAT-tidy)
 
-Status: draft, 25/12/2026. Not approved. No code until the owner approves this plan. AC ids are local to this item; outside its folder write `FEAT-tidy/AC-1`.
+Status: approved by the owner on 26/12/2026. AC ids are local to this item; outside its folder write `FEAT-tidy/AC-1`.
 
 ## Intent
 
-Close the 25 open rows left by slice S50, 6 older rows that are still true, and 2 left by P2. First: a change to a plan or an approval marker does not block a merge in this repo, and the unattended settings do not name item markers. Five open questions for the owner are at the end of `intent.md`.
+Close the 25 open rows left by slice S50, 6 older rows that are still true, and 2 left by P2. First: a change to a plan or an approval marker does not block a merge in this repo, and the unattended settings do not name item markers. The owner's answers of 26/12/2026 are at the end of `intent.md`.
 
 ## UX and acceptance criteria
 
@@ -82,20 +82,20 @@ None.
 
 ## Planning gate checklist
 
-- [ ] Intent framed through the interview
-- [ ] UX mocked up
-- [ ] Goals and acceptance criteria written from the mockups
+- [x] Intent framed through the interview: the owner answered the open questions on cards, 26/12/2026; `intent.md`
+- [x] UX mocked up: proposed terminal output, no screens; `ux.md`
+- [x] Goals and acceptance criteria written from the mockups: AC-1 to AC-14; `ux.md`
 - [ ] Architecture uses DDD and vertical slices
 - [ ] SOLID principles applied
-- [ ] ACID transactions wherever there is a data store
+- [x] ACID transactions wherever there is a data store: not applicable, scripts and text files with no data store
 - [ ] APIs separate the tiers, with logic in the right tier
 - [ ] Event driven where more than one domain is involved
-- [ ] Authentication answered, including social logins and MFA
-- [ ] Authorisation and roles answered
+- [x] Authentication answered, including social logins and MFA: unchanged, no sign-in; `security.md`
+- [x] Authorisation and roles answered: unchanged, only the owner approves and merges protected files; `security.md`
 - [ ] NIST and OWASP guidance applied
-- [ ] STRIDE table filled in for each trust boundary
-- [ ] SBOM kept, and trusted libraries only
-- [ ] CI security checks in place before PR acceptance
+- [x] STRIDE table filled in for each trust boundary: nine rows, all open (planned); `security.md`
+- [x] SBOM kept, and trusted libraries only: no new dependency; `security.md`
+- [x] CI security checks in place before PR acceptance: existing CI stays, and T1 adds the `check` job and the hidden-character check; `architecture.md`
 - [ ] Costs considered
-- [ ] CI planned and deployment assessed
-- [ ] Plan approved
+- [x] CI planned and deployment assessed: CI and deployment section above; not deployed
+- [x] Plan approved: by card "Yes, approve it (Recommended)", 26/12/2026, for code edits on `claude/clever-gauss-yw063s`

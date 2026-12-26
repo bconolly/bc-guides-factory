@@ -25,4 +25,4 @@ The main rule: no check gets weaker, and what a check skips today it reports.
 - Whether GitHub enforces the rule was not tested. That needs the owner's setting.
 - The edit denies cover Claude's edit tools, not a shell command in the sandbox. For that, the run relies on the gate and on `autonomous/check.sh`.
 - A reviewer can ignore a rule. A pinned sentence proves only that the words are there.
-- Left as they are if the owner agrees: the race in `records.py`, which needs another process writing to the project, and the unlimited /tmp while grading.
+- Left as they are, as the owner agreed on 26/12/2026 (`intent.md`, answer 3): the race in `records.py`, which needs another process writing to the project, and the unlimited /tmp while grading.
