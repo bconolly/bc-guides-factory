@@ -17,7 +17,6 @@ NPM_TAG = "an entry asks for this tag, which npm ci may fetch in place of an ent
 Locked = namedtuple("Locked", "kind name version source integrity issue", defaults=["", ""])
 CARGO_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 NPM_TABLES = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
-NON_REGISTRY_NPM = ("file:", "link:", "workspace:", "git", "http:", "https:", "github:", "portal:")
 
 
 def cargo_names(text):
@@ -39,6 +38,14 @@ def cargo_names(text):
     return {f"cargo:{n}" for n in names}
 
 
+def npm_alias(spec):
+    """The package name and the range of an `npm:` alias, or None for any other spec."""
+    if not spec.startswith("npm:"):
+        return None
+    name, at, wanted = spec[4:].rpartition("@")
+    return (name, wanted) if name else (spec[4:], "")
+
+
 def npm_names(text):
     """Registry dependency names in a package.json, using the real name for npm: aliases."""
     data = json.loads(text)
@@ -46,10 +53,10 @@ def npm_names(text):
     for table in NPM_TABLES:
         for key, spec in (data.get(table) or {}).items():
             spec = str(spec)
-            if spec.startswith("npm:"):
-                alias = spec[4:]
-                names.add(alias.rsplit("@", 1)[0] if alias.rfind("@") > 0 else alias)
-            elif not spec.startswith(NON_REGISTRY_NPM):
+            alias = npm_alias(spec)
+            if alias:
+                names.add(alias[0])
+            elif registry_spec(spec):
                 names.add(key)
     return {f"npm:{n}" for n in names}
 
@@ -80,15 +87,16 @@ def cargo_locked(text):
 def registry_spec(spec):
     """Whether a dependency spec is a range or tag, which npm takes from the registry. For a URL, git
     or file spec, npm ci can install that in place of the locked package."""
-    if spec.startswith("npm:"):
-        spec = spec.rpartition("@")[2] if spec.rfind("@") > 4 else ""
+    alias = npm_alias(spec)
+    spec = alias[1] if alias else spec
     return not (spec.startswith((".", "~/")) or spec.lower().endswith((".tgz", ".tar.gz", ".tar"))
                 or any(c in spec for c in ":/\\"))
 
 
 def npm_range(spec):
     """A range is made of version-like words; npm takes any other registry spec as a tag."""
-    words = re.split(r"\s+|\|\|", spec.rpartition("@")[2] if spec.startswith("npm:") else spec)
+    alias = npm_alias(spec)
+    words = re.split(r"\s+|\|\|", alias[1] if alias else spec)
     return all(re.fullmatch(NPM_RANGE_WORD, word, re.ASCII) for word in words if word)
 
 

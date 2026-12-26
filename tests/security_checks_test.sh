@@ -610,6 +610,49 @@ check "lock property: the generator made many checked entries" test "$(grep -c .
 check "lock property: exactly the entries whose name, version or source is not on the base are checked" \
   test "$(grep -E '^(ok|FLAGGED) ' <<<"$out" | LC_ALL=C sort)" = "$want"
 
+newrepo npmspec
+BASE=$(commit_all empty)
+jq -n '{dependencies: {"brand-new": "github-release", "also-new": "git-next", a: "user/repo", b: "../x", c: "~/x", d: "e.tgz", e: "ssh://h.test/r", f: "HTTPS://h.test/x.git"}}' > package.json
+commit_all labels >/dev/null
+jq -n '{"npm:brand-new": "2026-12-25T00:00:00+00:00", "npm:also-new": "2026-12-25T00:00:00+00:00"}' > "$R/spec.json"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/spec.json" nd "$BASE"
+check "new deps: a label npm reads as a tag, such as github-release or git-next, meets the 30-day rule" \
+  test "$code" = 1 -a "$(grep -cE '^FLAGGED  npm:(brand|also)-new: first published 2026-12-25' <<<"$out")" = 2
+check "new deps: a URL, git, folder or tarball spec is not a registry name" test "$(grep -cE '^(ok|FLAGGED) ' <<<"$out")" = 2
+cat > "$R/names.py" <<'EOF2'
+import json, random, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from dependency_files import npm_names
+
+rng = random.Random(int(sys.argv[2]))
+skipped_before = ("file:", "link:", "workspace:", "git", "http:", "https:", "github:", "portal:")
+parts = list(skipped_before) + ["npm:", "@", "@s/n", "n", "1.2.3", "^", " || ", "latest", "-next", "hub", "/", "\\", ":",
+                                ".", "..", "~", "~/", ".tgz", ".TAR.GZ", ".tar", "ssh://", "HTTPS://", "*", ""]
+seen = {"same": 0, "now checked": 0, "now skipped": 0}
+for case in range(20000):
+    spec = "".join(rng.choice(parts) for _ in range(rng.randint(0, 4)))
+    if spec.startswith("npm:"):
+        alias = spec[4:]
+        old = {"npm:" + (alias.rsplit("@", 1)[0] if alias.rfind("@") > 0 else alias)}
+    else:
+        old = set() if spec.startswith(skipped_before) else {"npm:key"}
+    new = npm_names(json.dumps({"dependencies": {"key": spec}}))
+    path_like = any(c in spec for c in ":/\\") or spec.startswith((".", "~/")) or spec.lower().endswith((".tgz", ".tar.gz", ".tar"))
+    if old == new:
+        seen["same"] += 1
+    elif not old and spec.startswith("git") and not path_like:
+        seen["now checked"] += 1
+    elif not new and not spec.startswith("npm:") and path_like:
+        seen["now skipped"] += 1
+    else:
+        sys.exit(f"case {case}: {spec!r}: was {old}, now {new}")
+assert min(seen.values()) > 50, seen
+EOF2
+seed_rng $((RANDOM + 1))
+python3 -I "$R/names.py" "${ND%/*}" "$((RANDOM + 1))"; code=$?
+check "new deps property: the only new answers are git... labels now checked, and URL, folder or tarball specs now skipped" test "$code" = 0
+
 newrepo npm
 npm_fx() {
   jq -Rn '[inputs | split(" ")] | group_by(.[0]) | map(.[0][0] as $n | {key: "https://registry.npmjs.org/\($n | sub("/"; "%2F"))",
