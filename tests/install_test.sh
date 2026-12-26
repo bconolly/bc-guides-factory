@@ -1463,14 +1463,63 @@ check "dry run: with no base it lists the template copy and the new base record"
 d="$(new)/x"$'\n  would add evil'; mkdir "$d"; base_install "$d"; (cd "$d" && age . .claude/agents/techmarine.md "old dev"); out=$(dry "$d")
 check "dry run: a newline in the folder name cannot add a line to the list" "has '  would replace ' && ! printf '%s\n' \"\$out\" | grep -q '^  would add evil'"
 files_of() { (cd "$1" && find . \( -path ./.harness-backup -o -path ./.git \) -prune -o -type f -exec sha256sum {} + | LC_ALL=C sort); }
-touched() { LC_ALL=C comm -3 <(printf '%s\n' "$1") <(printf '%s\n' "$2") | awk '{ sub(/^\t?[0-9a-f]+  \.\//, ""); print }' | LC_ALL=C sort -u; }
+d=$(new); old_install "$d"; echo 'echo mine' >> "$d/.claude/hooks/plan-gate.sh"; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: with no base it says the files it would replace may hold the owner's edits" "has '  would replace .claude/hooks/plan-gate.sh' && has 'your edits cannot be told apart' && has 'settings.json' && same"
+d=$(new); base_install "$d"; age "$d" .claude/hooks/plan-gate.sh "old gate"; out=$(dry "$d")
+check "dry run: with a base it does not warn that edits cannot be told apart" "has '  would replace ' && ! has 'cannot be told apart'"
+d=$(new); old_install "$d"; errf=$(new)/err; noisy=0
+for i in 1 2 3 4 5; do (trap '' PIPE; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --dry-run "$d" </dev/null >/dev/null 2>"$errf") || noisy=$((noisy+1)); [ ! -s "$errf" ] || noisy=$((noisy+1)); done
+check "dry run: with SIGPIPE ignored and no manifest it prints nothing on stderr" "[ $noisy -eq 0 ]"
+d=$(new); base_install "$d"; setstack "$d" Go; sed -i "\\|  .github/workflows/ci.yml\$|d" "$d/$BASEDIR/manifest.sha256"; out=$(dry "$d")
+check "dry run: a base record write that depends on the removal answer says so" "has '  would write $BASEDIR/manifest.sha256 (only if you answer no to the removal)'"
+for a in y n; do
+  t=$(new); cp -R "$d/." "$t/"; was=$(sha "$t/$BASEDIR/manifest.sha256"); UPIN="$a\n" up "$t" --no-commit >/dev/null; wrote=n; [ "$(sha "$t/$BASEDIR/manifest.sha256")" = "$was" ] || wrote=y
+  check "dry run: and the upgrade answered $a writes that record only for no" "[ $a$wrote = yn ] || [ $a$wrote = ny ]"
+done
+d=$(new); base_install "$d"; setstack "$d" Go; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: a plan that only removes says the copies depend on the answer" "has '/.harness-backup/<timestamp> (only if you answer yes to the removal).'"
+mkdir "$d/away"; ln -s away "$d/.harness-backup"; before=$(tree_of "$d"); out=$(dry "$d"); rc=$?
+check "dry run: a plan that only removes still refuses a linked backup folder" "[ $rc -eq 1 ] && has '.harness-backup is a symbolic link' && same"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; echo mine >> "$d/.claude/agents/techmarine.md"; LC_ALL=C sort -o "$d/$BASEDIR/manifest.sha256" "$d/$BASEDIR/manifest.sha256"; out=$(dry "$d")
+check "dry run: a keep-only plan says no project file would change, and where the new version goes" "has 'No project file would change.' && ! has 'Nothing would change' && has '/.harness-backup/<timestamp>/incoming/' && ! has 'Old versions would first be copied'"
+was=$(files_of "$d"); up "$d" >/dev/null
+check "dry run: and that upgrade changes no project file but saves the new version" "[ \"\$(files_of $d)\" = \"\$was\" ] && [ -f \"\$(backup_of $d)/incoming/.claude/agents/techmarine.md\" ]"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; echo x > "$d/.harness-backup"; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: a plain file named .harness-backup is named as something the upgrade refuses" "has '.harness-backup is a file, not a folder, so the upgrade would refuse' && same"
+out=$(up "$d" --no-commit); rc=$?
+check "dry run: and the upgrade does refuse it" "[ $rc -ne 0 ] && same"
+excl() { grep -v '^#' "$1/.git/info/exclude" 2>/dev/null | LC_ALL=C sort; }
+listed_excl() { printf '%s\n' "$1" | sed -n 's/^Git: the upgrade would also add \([^ ]*\) to \.git\/info\/exclude.*/\1/p' | LC_ALL=C sort; }
+d=$(repo); old_install "$d"; echo 'old dev' > "$d/.claude/agents/techmarine.md"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm old; n0=$(git -C "$d" rev-parse HEAD); before=$(tree_of "$d")
+was=$(excl "$d"); plan=$(dry "$d"); out=$plan
+check "dry run: in git it says the upgrade would ask about committing" "has 'asks whether to commit them (Enter means yes; with no input it does not commit)' && same"
+out=$(dry --commit "$d")
+check "dry run: with --commit it says it commits without asking" "has 'commits the files it changes, without asking'"
+out=$(dry --no-commit "$d")
+check "dry run: with --no-commit it says nothing is committed" "has 'commits nothing'"
+upc "$d" >/dev/null
+check "dry run: the exclude lines it lists are the ones the upgrade adds, and --commit commits" "[ \$(listed_excl \"\$plan\" | grep -c .) -eq 2 ] && [ \"\$(listed_excl \"\$plan\")\" = \"\$(LC_ALL=C comm -13 <(printf '%s\n' \"\$was\") <(excl $d))\" ] && [ \$(git -C $d rev-parse HEAD) != $n0 ]"
+age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm aged; out=$(dry "$d")
+check "dry run: an exclude line already there is not listed again" "has '  would replace ' && [ -z \"\$(listed_excl \"\$out\")\" ]"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; out=$(dry "$d")
+check "dry run: outside git it says nothing about git" "has '  would replace ' && ! printf '%s\n' \"\$out\" | grep -q '^Git: '"
+d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Read(./mine)\n  would add evil"]}}'; out=$(dry "$d")
+check "dry run: a deny rule with a line break cannot add a line to the list" "has 'Read(./mine)' && ! printf '%s\n' \"\$out\" | grep 'would add evil' | grep -qv 'Read(./mine)'"
+out=$(up "$d" --no-commit)
+check "upgrade: nor to the upgrade's own warning" "has 'Read(./mine)' && ! printf '%s\n' \"\$out\" | grep 'would add evil' | grep -qv 'Read(./mine)'"
+d="$(new)/x"$'\nINJECTED'; mkdir "$d"; git init -q "$d"; git -C "$d" config commit.gpgsign false; base_install "$d"; (cd "$d" && age . .claude/agents/techmarine.md "old dev"); git -C "$d" add -A >/dev/null; git -C "$d" commit -qm aged; out=$(up "$d" --no-commit)
+check "upgrade: a newline in the folder name cannot add a line where it names the backup" "has 'Backup of the old versions: ' && has '  replaced ' && ! printf '%s\n' \"\$out\" | grep -q '^INJECTED'"
+delta() { awk -v k="$3" '{ p = $2; sub(/^\.\//, "", p) } NR == FNR { a[p] = $1; next } { b[p] = $1 } END { for (p in b) { t = !(p in a) ? "added" : (a[p] != b[p] ? "changed" : ""); if (t == k) print p } if (k == "gone") for (p in a) if (!(p in b)) print p }' <(printf '%s\n' "$1") <(printf '%s\n' "$2") | LC_ALL=C sort; }
 listed() { printf '%s\n' "$1" | sed -nE "s/^  would ($2) ([^ ]+).*/\\2/p" | LC_ALL=C sort; }
 did() { printf '%s\n' "$1" | sed -nE "s/^  $2 ([^ ]+) \\($3.*/\\1/p" | LC_ALL=C sort; }
+left_of() { { did "$1" 'left out' 'you removed'; printf '%s\n' "$1" | awk '/left out \(you removed them\):$/ { f = 1; next } f && /^    / { print $1; next } { f = 0 }'; } | LC_ALL=C sort; }
+count() { printf '%s' "$1" | grep -c . || true; }
+same_as() { [ "$2" = "$3" ] || { bad=$((bad+1)); echo "  project $n, answer $a: $1: listed [$2], upgrade did [$3]"; }; }
 mapfile -t POOL < <(cd "$ROOT/template" && find .claude .github/scripts -type f | LC_ALL=C sort)
-seed_rng 20261226; bad=0; nk=0; nr=0; nl=0; nn=0
+seed_rng 20261226; bad=0; nk=0; nr=0; nl=0; nn=0; nm=0; na=0; nc=0; no=0; errf=$(new)/err
 for ((n = 0; n < 24; n++)); do
   if ((n % 3)); then d=$(new); else d=$(repo); fi; base_install "$d"
-  for ((k = 0; k < 6; k++)); do
+  for ((k = 0; k < (n % 4 == 1 ? 0 : 6); k++)); do
     rel=${POOL[RANDOM % ${#POOL[@]}]}; [ -f "$d/$rel" ] || continue
     case $((RANDOM % 5)) in
       0) age "$d" "$rel" "old $RANDOM" ;;
@@ -1480,21 +1529,38 @@ for ((n = 0; n < 24; n++)); do
       4) rm "$d/$rel"; sed -i "\\|  $rel\$|d" "$d/$BASEDIR/manifest.sha256" ;;
     esac
   done
+  LC_ALL=C sort -o "$d/$BASEDIR/manifest.sha256" "$d/$BASEDIR/manifest.sha256"
   ((RANDOM % 2)) || both "$d" "/^$PROPLINE/d"
+  ((RANDOM % 2)) || both "$d" 's/^## Review loop$/&\n- an old rule the template has dropped/'
   ((RANDOM % 2)) || rm "$d/docs/evals.md"
   ((RANDOM % 2)) || setstack "$d" Go
   if ((RANDOM % 4 == 0)); then rm -rf "$d/$BASEDIR"; nn=$((nn+1)); fi
   if ((n % 3 == 0)); then git -C "$d" add -A >/dev/null; git -C "$d" commit -qm state; fi
-  a=y; ((RANDOM % 2)) || a=n
-  before=$(tree_of "$d"); plan=$(dry --no-commit "$d"); rc=$?
-  [ $rc -eq 0 ] && [ "$(tree_of "$d")" = "$before" ] || bad=$((bad+1))
-  was=$(files_of "$d"); out=$(UPIN="$a\n" up "$d" --no-commit) || bad=$((bad+1))
-  verbs='replace|add|change|write'; [ "$a" = n ] || verbs="$verbs|remove"
-  [ "$(listed "$plan" "$verbs")" = "$(touched "$was" "$(files_of "$d")")" ] || bad=$((bad+1))
-  [ "$(listed "$plan" keep)" = "$(did "$out" kept differs)" ] || bad=$((bad+1))
-  [ "$(listed "$plan" 'leave out')" = "$(did "$out" 'left out' 'you removed')" ] || bad=$((bad+1))
+  a=y; other=no; ((RANDOM % 2)) || { a=n; other=yes; }
+  before=$(tree_of "$d"); plan=$(trap '' PIPE; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --dry-run --no-commit "$d" </dev/null 2>"$errf"); rc=$?
+  same_as "exit status, stderr and the project" "0 [] $before" "$rc [$(cat "$errf")] $(tree_of "$d")"
+  was=$(files_of "$d"); xwas=$(excl "$d"); out=$(UPIN="$a\n" up "$d" --no-commit) || bad=$((bad+1)); is=$(files_of "$d")
+  p=$(printf '%s\n' "$plan" | grep -v "only if you answer $other")
+  added=$(delta "$was" "$is" added); changed=$(delta "$was" "$is" changed)
+  same_as add "$(listed "$p" add)" "$(printf '%s\n' "$added" | grep -v "^$BASEDIR/")"
+  same_as replace "$(listed "$p" replace)" "$(printf '%s\n' "$changed" | grep -v "^$BASEDIR/" | grep -vx CLAUDE.md)"
+  same_as change "$(listed "$p" change)" "$(printf '%s\n' "$changed" | grep -x CLAUDE.md)"
+  same_as write "$(listed "$p" write)" "$(printf '%s\n%s\n' "$added" "$changed" | grep "^$BASEDIR/" | LC_ALL=C sort)"
+  same_as remove "$(listed "$p" remove)" "$(delta "$was" "$is" gone)"
+  same_as keep "$(listed "$p" keep)" "$(did "$out" kept differs)"
+  same_as 'leave out' "$(listed "$p" 'leave out')" "$(left_of "$out")"
+  same_as 'not add' "$(listed "$p" 'not add')" "$(did "$out" 'not added' missing)"
+  lines=$(printf '%s\n' "$p" | sed -n 's/^  would be added to CLAUDE.md: //p')
+  same_as 'CLAUDE.md lines' "$lines" "$(printf '%s\n' "$out" | sed -n 's/^  added to CLAUDE.md: //p')"
+  notes=$(printf '%s\n' "$p" | grep '^  note: ')
+  same_as notes "$notes" "$(printf '%s\n' "$out" | grep '^  note: ')"
+  same_as 'exclude lines' "$(listed_excl "$p")" "$(LC_ALL=C comm -13 <(printf '%s\n' "$xwas") <(excl "$d"))"
+  want="$(count "$(listed "$plan" replace)") to replace, $(count "$(listed "$plan" add | grep -vx CLAUDE.harness.md)") to add, $(count "$(listed "$plan" keep)") to keep, $(count "$(listed "$plan" remove)") to remove if you say yes, $(count "$(listed "$plan" 'leave out|not add')") left out, $(printf '%s\n' "$out" | sed -n 's/^Upgrade: .* \([0-9]*\) unchanged\.$/\1/p') unchanged."
+  same_as 'closing counts' "$(printf '%s\n' "$plan" | sed -n 's/^Dry run: \(.*\) Nothing was changed\.$/\1/p')" "$want"
   [ -z "$(listed "$plan" keep)" ] || nk=$((nk+1)); [ -z "$(listed "$plan" remove)" ] || nr=$((nr+1)); [ -z "$(listed "$plan" 'leave out')" ] || nl=$((nl+1))
+  [ -z "$(listed "$plan" 'not add')" ] || na=$((na+1)); [ -z "$lines" ] || nc=$((nc+1)); [ -z "$notes" ] || no=$((no+1))
+  printf '%s\n' "$plan" | grep -qF "would write $BASEDIR/manifest.sha256" || nm=$((nm+1))
 done
-check "dry run: property: it changes no file and lists exactly what the upgrade then does (24 seeded projects, $nk with kept, $nr with removals, $nl with left out, $nn with no base)" "[ $bad -eq 0 ] && [ $nk -gt 0 ] && [ $nr -gt 0 ] && [ $nl -gt 0 ] && [ $nn -gt 0 ]"
+check "dry run: property: it changes no project file and lists exactly the file changes, CLAUDE.md lines, notes, exclude lines and counts of the upgrade, commits aside (24 seeded projects: $nk kept, $nr removals, $nl left out, $na not added, $nn no base, $nc CLAUDE.md lines, $no notes, $nm no manifest write)" "[ $bad -eq 0 ] && [ $nk -gt 0 ] && [ $nr -gt 0 ] && [ $nl -gt 0 ] && [ $na -gt 0 ] && [ $nn -gt 0 ] && [ $nc -gt 0 ] && [ $no -gt 0 ] && [ $nm -gt 0 ]"
 fi
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
