@@ -64,16 +64,32 @@ row_has() {
     END { exit !found }'
 }
 
-check_lines() { P="check \"$1\"" awk '{ s = $0; sub(/^[ \t]+/, "", s); if (index(s, ENVIRON["P"]) == 1) print $0 }'; }
+check_lines() {
+  P="check \"$1\"" K="${2:-}" awk '{ k = ENVIRON["K"] == "" ? "" : substr($0, 1, index($0, ":")); s = substr($0, length(k) + 1)
+    t = s; sub(/^[ \t]+/, "", t); if (index(t, ENVIRON["P"]) == 1) print k s }'
+}
 
 sole_line() { local l; l=$(cat); [ -n "$l" ] && [ "$(printf '%s\n' "$l" | wc -l)" -eq 1 ] && printf '%s\n' "$l"; }
 
+blobs_at() { P="$3" awk '{ print $1 ":" ENVIRON["P"] }' <<<"$2" | git -C "$1" cat-file --batch-check='%(objecttype) %(objectname)'; }
+
 first_version_line() {
-  local c l
-  for c in $(git -C "$GATE_ROOT" log --reverse --format=%H -S"check \"$2\"" -- "tests/$1" 2>/dev/null); do
-    l=$(git -C "$GATE_ROOT" show "$c:tests/$1" 2>/dev/null | check_lines "$2" | sole_line) && { printf '%s\n' "$l"; return 0; }
-  done
-  return 1
+  local graph blobs ids found first rc=0
+  graph=$(git -C "$GATE_ROOT" rev-list --topo-order --reverse --parents HEAD) || return 2
+  blobs=$(blobs_at "$GATE_ROOT" "$graph" "tests/$1") || return 2
+  ids=$(awk '$1 == "blob" && !seen[$2]++ { print $2 }' <<<"$blobs")
+  [ -n "$ids" ] || return 1
+  found=$(git -C "$GATE_ROOT" grep --no-color --no-line-number --no-column -a -F -e "check \"$2\"" $ids) || rc=$?
+  [ "$rc" -le 1 ] || return 2
+  first=$(awk 'FILENAME == ARGV[1] { b = substr($0, 1, index($0, ":") - 1); n[b]++; line[b] = substr($0, length(b) + 2); next }
+    FILENAME == ARGV[2] { blob[FNR] = $1 == "blob" ? $2 : ""; next }
+    { has = n[blob[FNR]] == 1; below = 0; for (i = 2; i <= NF; i++) if (holds[$i]) below = 1
+      holds[$1] = has || below; if (has && !below) print line[blob[FNR]] }' \
+    <(check_lines "$2" keyed <<<"$found") <(printf '%s\n' "$blobs") <(printf '%s\n' "$graph")) || return 2
+  first=$(LC_ALL=C sort -u <<<"$first") || return 2
+  [ -n "$first" ] || return 1
+  [[ $first != *$'\n'* ]] || return 3
+  printf '%s\n' "$first"
 }
 
 cutoff_of() { sed -n 's/^CUTOFF=\([0-9a-f]\{40\}\)$/\1/p'; }
@@ -81,7 +97,7 @@ cutoff_of() { sed -n 's/^CUTOFF=\([0-9a-f]\{40\}\)$/\1/p'; }
 cutoff_values() {
   local revs blobs b text all=''
   revs=$(git -C "$1" rev-list HEAD) || return 1
-  blobs=$(printf '%s\n' "$revs" | sed "s|\$|:$2|" | git -C "$1" cat-file --batch-check='%(objecttype) %(objectname)') || return 1
+  blobs=$(blobs_at "$1" "$revs" "$2") || return 1
   for b in $(printf '%s\n' "$blobs" | awk '$1 == "blob" { print $2 }' | sort -u); do
     text=$(git -C "$1" cat-file blob "$b") || return 1
     all+=$(printf '%s\n' "$text" | cutoff_of)$'\n'
@@ -94,18 +110,29 @@ cutoff_pinned() {
 }
 
 baseline_line() {
-  git -C "$GATE_ROOT" show "$GATE_BASE:tests/$1" 2>/dev/null | check_lines "$2" | sole_line || first_version_line "$1" "$2"
+  local kinds text
+  kinds=$(printf '%s^{commit}\n%s:tests/%s\n' "$GATE_BASE" "$GATE_BASE" "$1" |
+    git -C "$GATE_ROOT" cat-file --batch-check='%(objecttype)') || return 2
+  [[ $kinds == commit$'\n'* ]] || return 2
+  if [ "$kinds" = $'commit\nblob' ]; then
+    text=$(git -C "$GATE_ROOT" cat-file blob "$GATE_BASE:tests/$1") || return 2
+    printf '%s\n' "$text" | check_lines "$2" | sole_line && return 0
+  fi
+  first_version_line "$1" "$2"
 }
 
 gate_unmet() {
-  local f n cur old
+  local f n cur old rc
   while IFS=$'\t' read -r f n; do
     case "$f" in ''|'#'*) continue ;; esac
     cur=$(check_lines "$n" < "$2/$f" 2>/dev/null | sole_line)
     if [ -z "$cur" ]; then row_has "$3" "$n" 'removed|changed' || printf '%s\n' "$n"; continue; fi
     [ -n "${GATE_BASE:-}" ] || continue
-    old=$(baseline_line "$f" "$n")
-    [ -z "$old" ] || [ "$old" = "$cur" ] || row_has "$3" "$n" 'removed|changed' || printf '%s\n' "$n"
+    rc=0; old=$(baseline_line "$f" "$n") || rc=$?
+    [ "$rc" -ne 1 ] || continue
+    [ "$rc" -ne 0 ] || [ "$old" != "$cur" ] || continue
+    [ "$rc" -eq 2 ] || ! row_has "$3" "$n" 'removed|changed' || continue
+    printf '%s\n' "$n"
   done < "$1"
 }
 
@@ -320,17 +347,9 @@ three_way() {
   [ "$(git -C "$root" hash-object --no-filters "$TMP/mm3")" = "${oids[3]}" ]
 }
 
-mechanical_merge() {
-  local root=$1 c=$2 f=$3 p1 p2 base rev e es=()
-  [ "$c" != HEAD ] && two_parents "$root" "$c" || return 1
-  base=$(git -C "$root" merge-base --all "$p1" "$p2") && [[ $base =~ ^[0-9a-f]+$ ]] || return 1
-  for rev in "$p1" "$base" "$p2" "$c"; do e=$(entry_of "$root" "$rev" "$f") || return 1; es+=("$e"); done
-  three_way "$root" "${es[@]}"
-}
-
 clean_merge() {
   local root=$1 c=$2 f=$3 p1 p2 bases base e1 e2 eb ec
-  two_parents "$root" "$c" && bases=$(git -C "$root" merge-base --all "$p1" "$p2") || return 1
+  [ "$c" != HEAD ] && two_parents "$root" "$c" && bases=$(git -C "$root" merge-base --all "$p1" "$p2") || return 1
   e1=$(entry_of "$root" "$p1" "$f") && e2=$(entry_of "$root" "$p2" "$f") && ec=$(entry_of "$root" "$c" "$f") || return 1
   for base in $bases; do
     eb=$(entry_of "$root" "$base" "$f") || return 1
@@ -350,7 +369,7 @@ commit_names() {
 }
 
 tasks_unrecorded() {
-  local root=$1 base=$2 cutoff=$3 changes=$4 c f list full later after since clean n need ROWS_READ; shift 4
+  local root=$1 base=$2 cutoff=$3 changes=$4 c f list full later after since n need ROWS_READ; shift 4
   local -A base_commit=() base_count=(); local resolved_for=$root
   ROWS_READ=$(record_bases "$root")
   resolve_bases "$root" $(row_bases "$ROWS_READ")
@@ -359,8 +378,8 @@ tasks_unrecorded() {
     full=$(git -C "$root" log --full-history --format=%H "$cutoff..HEAD" -- tests "${PER_TASK[@]}") || printf 'unreadable\t%s\n' "$cutoff..HEAD"
     later=$(git -C "$root" rev-list --full-history --merges "$cutoff..HEAD") || printf 'unreadable\t%s\n' "$cutoff..HEAD"
     for c in $(printf '%s\n' $list $full $later | sort -u) HEAD; do
-      after='' since='' clean=mechanical_merge
-      [[ $'\n'$later$'\n' != *$'\n'$c$'\n'* ]] || after=1 clean=clean_merge
+      after='' since=''
+      [[ $'\n'$later$'\n' != *$'\n'$c$'\n'* ]] || after=1
       [[ $c != HEAD && -z $after && $'\n'$full$'\n' != *$'\n'$c$'\n'* ]] || since=1
       commit_names "$root" "$c" "$after" > "$TMP/names" || printf 'unreadable\t%s\n' "$c"
       need=()
@@ -368,7 +387,7 @@ tasks_unrecorded() {
         per_task_path "$f" || [[ $f == tests/*_test.sh && $f != tests/*/* ]] || continue
         [ "$f" != "$PATTERNS" ] || [ -n "$since" ] || continue
         n=${f#tests/}
-        "$clean" "$root" "$c" "$f" || { ! per_task_path "$n" && ! gate_named "$n" "$@"; } || need+=("$n")
+        clean_merge "$root" "$c" "$f" || { ! per_task_path "$n" && ! gate_named "$n" "$@"; } || need+=("$n")
       done 3< "$TMP/names"
       [ "${#need[@]}" -eq 0 ] || change_unrecorded "$root" "$changes" "$c" "${need[@]}"
     done; } | sort -u
@@ -384,6 +403,7 @@ lib_check_ok() {
 
 unset ROWS_READ
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+exec 9>&2 2>"$TMP/stderr"; trap 'cat "$TMP/stderr" >&9; rm -rf "$TMP"' EXIT
 BASE=$(first_baseline "$ROOT" docs/harness-changes.md)
 check "the Baseline line is the one first committed" baseline_pinned "$ROOT" docs/harness-changes.md
 check "the cutoff is the only one ever committed" cutoff_pinned "$ROOT" tests/harness_guard_test.sh "$CUTOFF"
@@ -635,39 +655,52 @@ mk_commit() {
   for p in "${@:5}"; do parents+=(-p "$p"); done
   git -C "$r" commit-tree "$tree" "${parents[@]}" -m "$4"
 }
+is_commit() {
+  local r=$1 c; shift
+  for c; do git -C "$r" cat-file -e "$c^{commit}" 2>/dev/null || { echo "no commit '$c'"; return 1; }; done
+}
 slots() { printf 'check "x" %s\nk\nk\nk\n%s\nk\nk\nk\n%s\n' "$@"; }
 merge_unmet() {
+  is_commit "$1" "$2" "$3" "$4" || return 1
   git -C "$1" reset -q --hard "$4"; mkdir -p "$1/docs/plan"
   printf '| TS | building | 0 | base: %s |\n| TM | building | 0 | base: %s |\n' "$2" "$3" > "$1/docs/plan/progress.md"
   tasks_unrecorded "$1" "$2" "${5:-$2}" "$TMP/ts.md" "$TMP/gx.txt"
 }
 printf '| 1/1 | S | TS | tests/a_test.sh | changed | sides | AC-87 |\n' > "$TMP/ts.md"
-counted() { ! mechanical_merge "$1" "$2" tests/a_test.sh; }
+counted() { is_commit "$1" "$2" && ! clean_merge "$1" "$2" tests/a_test.sh; }
 TM_ONLY=$(printf 'TM\ta_test.sh')
 X="$TMP/px"; newrepo "$X"
-B=$(mk_commit "$X" 100644 "$(slots v v v)" b)
+B=$(mk_commit "$X" 100644 "$(slots v v v)" b); O1=$(mk_commit "$X" 100644 "$(slots v v v)" o1 "$B")
 P1=$(mk_commit "$X" 100644 "$(slots a v v)" p1 "$B"); P2=$(mk_commit "$X" 100644 "$(slots v b v)" p2 "$B"); P3=$(mk_commit "$X" 100644 "$(slots v v c)" p3 "$B")
 MG=$(mk_commit "$X" 100644 "$(slots a b v)" m "$P1" "$P2")
 check "a merge that equals the clean merge in bytes and mode is skipped" test -z "$(merge_unmet "$X" "$B" "$P1" "$MG")"
 MG=$(mk_commit "$X" 100755 "$(slots a b v)" m "$P1" "$P2")
 check "tasks_unrecorded counts a merge that changes only the mode of the clean merge" test "$(merge_unmet "$X" "$B" "$P1" "$MG")" = "$TM_ONLY"
 MG=$(mk_commit "$X" 100644 "$(slots a b v)" m "$P1" "$P2" "$P3")
-check "mechanical_merge counts a three-parent merge, even one equal to two parents merged" counted "$X" "$MG"
+check "clean_merge counts a three-parent merge, even one equal to two parents merged" counted "$X" "$MG"
 C1=$(mk_commit "$X" 100644 "$(slots a v v)" c1 "$B"); C2=$(mk_commit "$X" 100644 "$(slots b v v)" c2 "$B")
 MG=$(git -C "$X" commit-tree "$(git -C "$X" merge-tree --write-tree --no-messages "$C1" "$C2" | head -n1)" -p "$C1" -p "$C2" -m m)
 check "tasks_unrecorded counts a merge that stores the conflicted blob git writes" test "$(merge_unmet "$X" "$B" "$C1" "$MG")" = "$TM_ONLY"
 NB=$(mk_commit "$X" - x b); N1=$(mk_commit "$X" - y p1 "$NB"); N2=$(mk_commit "$X" 100644 "$(slots v v v)" p2 "$NB")
-MG=$(mk_commit "$X" 100644 "$(slots v v v)" m "$N1" "$N2")
-check "mechanical_merge counts a file the base and one parent do not have" counted "$X" "$MG"
+MG=$(mk_commit "$X" 100644 "$(slots a v v)" m "$N1" "$N2")
+check "clean_merge counts a file the base and one parent do not have when the merge changes the other's copy" counted "$X" "$MG"
 Y1=$(mk_commit "$X" 100644 "$(slots v v v)" y1 "$B"); Y2=$(mk_commit "$X" 100644 "$(slots v v v)" y2 "$B")
 Z1=$(mk_commit "$X" 100644 "$(slots v v v)" z1 "$Y1" "$Y2"); Z2=$(mk_commit "$X" 100644 "$(slots v v v)" z2 "$Y2" "$Y1")
 MG=$(mk_commit "$X" 100644 "$(slots v v v)" m "$Z1" "$Z2")
-check "mechanical_merge counts a merge with more than one merge base" counted "$X" "$MG"
+check "clean_merge skips a merge with two merge bases that every parent and base agree on" clean_merge "$X" "$MG" tests/a_test.sh
+TB1=$(mk_commit "$X" 100644 "$(slots a b v)" tb1 "$(mk_commit "$X" 100644 "$(slots a v v)" tm1 "$P1" "$O1")")
+TB2=$(mk_commit "$X" 100644 "$(slots a v c)" tm2 "$(mk_commit "$X" 100644 "$(slots a v v)" tm2 "$O1" "$P1")")
+MG=$(mk_commit "$X" 100644 "$(slots a b c)" m "$TB1" "$TB2")
+check "the two-base fixture really has two merge bases" test "$(git -C "$X" merge-base --all "$TB1" "$TB2" | wc -l)" -eq 2
+check "tasks_unrecorded skips, before the cutoff too, a merge that is the clean merge against both its merge bases" test -z "$(merge_unmet "$X" "$B" "$TB1" "$MG" "$MG")"
+MG=$(mk_commit "$X" 100644 "$(slots a b d)" m "$TB1" "$TB2")
+check "clean_merge counts a merge with two merge bases that is not the clean merge" counted "$X" "$MG"
 
-LB=$(mk_commit "$X" 120000 t b); MG=$(mk_commit "$X" 120000 t m "$(mk_commit "$X" 120000 t p1 "$LB")" "$(mk_commit "$X" 120000 t p2 "$LB")")
-check "mechanical_merge counts a path that is not a regular file" counted "$X" "$MG"
+LB=$(mk_commit "$X" 120000 "$(slots v v v)" b)
+MG=$(mk_commit "$X" 120000 "$(slots a b v)" m "$(mk_commit "$X" 120000 "$(slots a v v)" p1 "$LB")" "$(mk_commit "$X" 120000 "$(slots v b v)" p2 "$LB")")
+check "clean_merge counts a path changed on both sides that is not a regular file" counted "$X" "$MG"
 
-DROP="$(mk_commit "$X" 100644 "$(slots b v v)" q1 "$B")"; O1=$(mk_commit "$X" 100644 "$(slots v v v)" o1 "$B")
+DROP="$(mk_commit "$X" 100644 "$(slots b v v)" q1 "$B")"
 MG=$(mk_commit "$X" 100644 "$(slots a v v)" m "$P1" "$DROP")
 check "tasks_unrecorded counts a conflict resolved to the first parent's side" test "$(merge_unmet "$X" "$B" "$P1" "$MG")" = "$TM_ONLY"
 MG=$(mk_commit "$X" 100644 "$(slots b v v)" m "$P1" "$DROP")
@@ -694,6 +727,7 @@ check "tasks_unrecorded accepts a merge that takes the one side's deletion" test
 Y3=$(mk_commit "$X" 100644 "$(slots a v v)" y3 "$B"); Z3=$(mk_commit "$X" 100644 "$(slots v v v)" z3 "$Y1" "$Y3"); Z4=$(mk_commit "$X" 100644 "$(slots a v v)" z4 "$Y3" "$Y1")
 MG=$(mk_commit "$X" 100644 "$(slots a v v)" m "$Z3" "$Z4")
 check "tasks_unrecorded counts a merge that is clean against only one of two merge bases" test "$(merge_unmet "$X" "$B" "$Z3" "$MG")" = "$TM_ONLY"
+check "clean_merge counts a merge clean against only the other of those two bases" counted "$X" "$(mk_commit "$X" 100644 "$(slots v v v)" m "$Z3" "$Z4")"
 MG=$(mk_commit "$X" 100644 "$(slots a b v)" m "$P1" "$P2"); git -C "$X" reset -q --hard "$MG"
 check "tasks_unrecorded fails closed when the cutoff is not in the clone" test "$(tasks_unrecorded "$X" "$B" "$MISSING" "$TMP/ts.md" "$TMP/gx.txt" 2>/dev/null | grep cutoff)" = "$(printf 'unreadable\tcutoff %s' "$MISSING")"
 check "tasks_unrecorded fails closed when the cutoff is not an ancestor of HEAD" test "$(tasks_unrecorded "$X" "$B" "$P3" "$TMP/ts.md" "$TMP/gx.txt" | grep cutoff)" = "$(printf 'unreadable\tcutoff %s' "$P3")"
@@ -716,6 +750,7 @@ unlisted() {
 }
 check "tasks_unrecorded reports a full history it cannot list" test "$(unlisted "$X" "$B" "$B" "$TMP/ts.md" "$TMP/gx.txt" | grep -c "^unreadable.$B\.\.HEAD\$")" = 1
 git -C "$W" reset -q --hard "$WM"; printf '# uncommitted\n' >> "$W/tests/a_test.sh"
+check "clean_merge never takes HEAD for the merge it points at" counted "$W" HEAD
 check "tasks_unrecorded counts an uncommitted edit made on top of a clean merge" test "$(tasks_unrecorded "$W" "$W0" "$W0" "$TMP/wc.md" "$TMP/gx.txt")" = "$(printf 'no task\ta_test.sh')"
 
 O="$TMP/po"; newrepo "$O"; slots v v v > "$O/tests/old.sh"; git -C "$O" add -A; git -C "$O" commit -qm base; O0=$(git -C "$O" rev-parse HEAD); OMAIN=$(git -C "$O" branch --show-current)
@@ -817,7 +852,7 @@ check "property: superset or subset check per list over 200 seeded settings" pro
 
 MODES=(100644 100755)
 prop_merges() {
-  local judge=$1 X="$TMP/pp-$1" i j e1 e2 eb ec conflict vb=(v v v) v1 v2 vc mb m1 m2 mm mode lack content t1 t2 tc c0 c1 c2 mg want got out skips=0 counts=0
+  local judge=$1 X="$TMP/pp-$1" i j e1 e2 eb ec conflict vb=(v v v) v1 v2 vc mb m1 m2 mm mode lack content t1 t2 tc c0 c1 c2 mg want got out skips=0 counts=0 force
   newrepo "$X"; RANDOM=$SEED
   for i in $(seq 1 80); do
     conflict=0
@@ -829,7 +864,10 @@ prop_merges() {
     done
     mb=${MODES[RANDOM % 2]} m1=${MODES[RANDOM % 2]} m2=${MODES[RANDOM % 2]}
     [ "$m1" != "$mb" ] && mm=$m1 || mm=$m2
-    lack=$((RANDOM % 12))
+    lack=$((RANDOM % 12)); force=''
+    [ $((15 - skips)) -lt $((81 - i)) ] || force=skip
+    [ $((15 - counts)) -lt $((81 - i)) ] || force=count
+    [ -z "$force" ] || { v1=(a v v) v2=(v b v) vc=(a b v) conflict=0 lack=3; }
     content=$(slots "${vb[@]}"); t1=$(slots "${v1[@]}"); t2=$(slots "${v2[@]}"); tc=$(slots "${vc[@]}")
     if [ "$conflict" -eq 1 ]; then
       printf %s "$t1" > "$TMP/o1"; printf %s "$content" > "$TMP/o0"; printf %s "$t2" > "$TMP/o2"
@@ -840,17 +878,17 @@ prop_merges() {
     c2=$(mk_commit "$X" "$([ $lack -eq 2 ] && echo - || echo "$m2")" "$t2" p2 "$c0")
     case $((RANDOM % 6)) in 0) content=$t1 ;; 1) content=$t2 ;; 2) content="$tc"$'\nevil=1' ;; *) content=$tc ;; esac
     mode=$mm; [ $((RANDOM % 4)) -ne 0 ] || mode=$([ "$mm" = 100644 ] && echo 100755 || echo 100644)
+    case $force in skip) content=$tc mode=$mm ;; count) content="$tc"$'\nevil=1' ;; esac
     mg=$(mk_commit "$X" "$mode" "$content" m "$c1" "$c2")
     want=1; [ "$lack" -le 2 ] || [ "$conflict" -eq 1 ] || [ "$content" != "$tc" ] || [ "$mode" != "$mm" ] || want=0
-    if [ "$judge" = direct ]; then mechanical_merge "$X" "$mg" tests/a_test.sh; got=$?
+    eb="$mb $(slots "${vb[@]}")" e1="$m1 $t1" e2="$m2 $t2" ec="$mode $content"
+    case $lack in 0) eb='' ;; 1) e1='' ;; 2) e2='' ;; esac
+    if [ "$e1" = "$e2" ]; then [ "$ec" = "$e1" ] && want=0 || want=1
+    elif [ "$e1" = "$eb" ]; then [ "$ec" = "$e2" ] && want=0 || want=1
+    elif [ "$e2" = "$eb" ]; then [ "$ec" = "$e1" ] && want=0 || want=1
+    fi
+    if [ "$judge" = direct ]; then clean_merge "$X" "$mg" tests/a_test.sh; got=$?
     else
-      eb="$mb $(slots "${vb[@]}")" e1="$m1 $t1" e2="$m2 $t2" ec="$mode $content"
-      case $lack in 0) eb='' ;; 1) e1='' ;; 2) e2='' ;; esac
-      if [ "$ec" = "$e1" ] && [ "$ec" = "$e2" ]; then want=0
-      elif [ "$e1" = "$e2" ]; then want=1
-      elif [ "$e1" = "$eb" ]; then [ "$ec" = "$e2" ] && want=0 || want=1
-      elif [ "$e2" = "$eb" ]; then [ "$ec" = "$e1" ] && want=0 || want=1
-      fi
       out=$(merge_unmet "$X" "$c0" "$c1" "$mg")
       case $out in '') got=0 ;; "$TM_ONLY") got=1 ;; *) got=$out ;; esac
     fi
@@ -950,6 +988,107 @@ for word in rev-list --batch-check=%\(objecttype\)\ %\(objectname\) blob; do
   check "cutoff_pinned fails when git ${word%%=*} fails, even with output" test "$(git_failing "$word" cutoff_pinned "$G1" g.sh "$A40" && echo passed)" = ''
 done
 
+late_repo() { newrepo "$1"; printf 'check "other" true\n' > "$1/tests/a_test.sh"; git -C "$1" add -A; git -C "$1" commit -qm base; }
+late_file() { printf 'check "other" true\ncheck "kept one" %s\n' "$1"; }
+commit_all() { git -C "$1" add -A; git -C "$1" commit -qm "$2" || echo "fatal: fixture commit '$2' failed" >&2; }
+adds() { late_file "$2" > "$1/tests/a_test.sh"; commit_all "$1" "kept one is $2"; }
+late_unmet() { GATE_ROOT=$1 GATE_BASE=$(git -C "$1" rev-list --max-parents=0 HEAD) gates_unmet "$1/tests" "${2:-$TMP/none.md}" "$TMP/gk.txt"; }
+printf '| Date | Slice | Task | Item | Change | Reason | AC |\n|---|---|---|---|---|---|---|\n' > "$TMP/none.md"
+{ cat "$TMP/none.md"; echo '| 1/1 | S | T | check: kept one | changed | reason | AC-196 |'; } > "$TMP/kept.md"
+STRONG='grep -q real file' WEAK=true
+FH="$TMP/fvh"; late_repo "$FH"; git -C "$FH" checkout -qb side; adds "$FH" "$STRONG"; git -C "$FH" checkout -q -; git -C "$FH" commit -qm main --allow-empty
+git -C "$FH" merge -q --no-ff -s ours side -m "drop the side"; adds "$FH" "$WEAK"
+check "gates_unmet compares with a first version that a merge drops from the simplified history" test "$(late_unmet "$FH")" = "kept one"
+two_adds() {
+  late_repo "$1"; git -C "$1" checkout -qb side; GIT_COMMITTER_DATE=2001-01-01T00:00:00Z adds "$1" "$2"
+  git -C "$1" checkout -q -; adds "$1" "$3"
+  git -C "$1" merge -q --no-ff --no-commit -s ours side >/dev/null 2>&1; { late_file "$2"; echo x=1; } > "$1/tests/a_test.sh"; commit_all "$1" merge
+}
+FD="$TMP/fvd"; two_adds "$FD" "$WEAK" "$STRONG"
+check "gates_unmet reports a check whose two unrelated first versions differ, whatever their dates" test "$(late_unmet "$FD")" = "kept one"
+check "gates_unmet accepts that once a reasoned changed row exists" test -z "$(late_unmet "$FD" "$TMP/kept.md")"
+FD2="$TMP/fvd2"; two_adds "$FD2" "$STRONG" "$WEAK"
+check "gates_unmet reports it too when the current line is the other of the two first versions" test "$(late_unmet "$FD2")" = "kept one"
+FS="$TMP/fvs"; two_adds "$FS" "$STRONG" "$STRONG"
+check "gates_unmet accepts two unrelated first versions that are the same" test -z "$(late_unmet "$FS")"
+FM="$TMP/fvm"; late_repo "$FM"; git -C "$FM" checkout -qb side; git -C "$FM" commit -qm side --allow-empty; git -C "$FM" checkout -q -; git -C "$FM" commit -qm main --allow-empty
+git -C "$FM" merge -q --no-ff --no-commit side; late_file "$STRONG" > "$FM/tests/a_test.sh"; git -C "$FM" commit -qam "a merge adds it"; adds "$FM" "$WEAK"
+check "gates_unmet finds a first version that a merge itself added" test "$(late_unmet "$FM")" = "kept one"
+FG="$TMP/fvg"; late_repo "$FG"; adds "$FG" "$STRONG"
+check "gates_unmet accepts an unchanged late check when git answers" test -z "$(late_unmet "$FG")"
+FB="$TMP/fvb"; newrepo "$FB"; late_file "$STRONG" > "$FB/tests/a_test.sh"; git -C "$FB" add -A; git -C "$FB" commit -qm base
+for word in rev-list cat-file '--batch-check=%(objecttype) %(objectname)' grep; do
+  check "gates_unmet reports a late check when git $word fails, even with a row" test "$(GIT_FAILS_WITH=128 git_failing "$word" late_unmet "$FG" "$TMP/kept.md" 2>/dev/null)" = "kept one"
+done
+for word in cat-file '--batch-check=%(objecttype)' blob; do
+  check "gates_unmet reports a Baseline check when a git call with $word fails, even with a row" test "$(GATE_ROOT=$FB GATE_BASE=$(git -C "$FB" rev-parse HEAD) GIT_FAILS_WITH=128 git_failing "$word" gates_unmet "$FB/tests" "$TMP/kept.md" "$TMP/gk.txt")" = "kept one"
+done
+
+gone() { printf 'check "other" true\n' > "$1/tests/a_test.sh"; commit_all "$1" removed; }
+FR="$TMP/fvr"; late_repo "$FR"; adds "$FR" "$STRONG"; adds "$FR" "$WEAK"; adds "$FR" "$STRONG"
+check "gates_unmet accepts a late check changed and then restored" test -z "$(late_unmet "$FR")"
+FA="$TMP/fva"; late_repo "$FA"; adds "$FA" "$STRONG"; gone "$FA"; adds "$FA" "$WEAK"
+check "gates_unmet reports a late check removed and added again weaker" test "$(late_unmet "$FA")" = "kept one"
+adds "$FA" "$STRONG"
+check "gates_unmet accepts it once the first version is back, though a weaker one followed the removal" test -z "$(late_unmet "$FA")"
+F2="$TMP/fv2"; late_repo "$F2"; { late_file "$STRONG"; late_file "$WEAK" | tail -1; } > "$F2/tests/a_test.sh"; commit_all "$F2" twice
+adds "$F2" "$STRONG"; adds "$F2" "$WEAK"
+check "gates_unmet takes no first version from a commit with the name on two lines" test "$(late_unmet "$F2")" = "kept one"
+
+first_graph() {
+  local g=$1 i j p1 p2 state date anc=() st=() n=$((RANDOM % 6 + 1)) kind=$(($1 % 4)) lines=''
+  [ "$kind" -ne 1 ] || [ "$n" -ge 3 ] || n=3
+  for ((i = 0; i < n; i++)); do
+    p1='' p2='' state=$((RANDOM % 5)) date=$((1000000000 + RANDOM * 20000))
+    if [ "$i" -gt 0 ] && [ $((RANDOM % 6)) -ne 0 ]; then
+      p1=$((RANDOM % i))
+      [ "$i" -lt 2 ] || [ $((RANDOM % 3)) -ne 0 ] || { p2=$((RANDOM % i)); [ "$p2" != "$p1" ] || p2=''; }
+    fi
+    [ "$kind" -ne 0 ] || state=$((RANDOM % 3 + 2))
+    if [ "$kind" -eq 1 ]; then
+      case $i in 0) state=0 ;; 1) state=1 p1='' p2='' ;; 2) p1=0 p2=1 ;; *) p1=$((i - 1)) ;; esac
+    fi
+    st[i]=$state; anc[i]=" ${p1:+$p1 ${anc[p1]}} ${p2:+$p2 ${anc[p2]}} "
+    [ -n "$p1" ] || echo "reset refs/heads/g$g"
+    printf 'commit refs/heads/g%s\nmark :%s\ncommitter t <t@example.invalid> %s +0000\ndata 0\n' "$g" $((g * 10 + i + 1)) "$date"
+    [ -z "$p1" ] || echo "from :$((g * 10 + p1 + 1))"
+    [ -z "$p2" ] || echo "merge :$((g * 10 + p2 + 1))"
+    echo deleteall
+    [ "$state" -eq 4 ] || { printf 'M 100644 inline tests/a_test.sh\ndata <<E\ncheck "other" true\n'
+      case $state in 0) echo "check \"kept one\" $STRONG" ;; 1) echo "check \"kept one\" $WEAK" ;;
+        2) printf 'check "kept one" %s\n' "$STRONG" "$WEAK" ;; esac
+      echo E; }
+    echo
+  done
+  printf 'reset refs/heads/g%s\nfrom :%s\n\n' "$g" $((g * 10 + n))
+  for i in $((n - 1)) ${anc[n-1]}; do
+    [ "${st[i]}" -lt 2 ] || continue
+    for j in ${anc[i]}; do [ "${st[j]}" -ge 2 ] || continue 2; done
+    lines+=" ${st[i]}"
+  done
+  case "$lines" in
+    '') echo 1: >&3 ;; *0*1*|*1*0*) echo 3: >&3 ;;
+    *0*) echo "0:check \"kept one\" $STRONG" >&3 ;; *) echo "0:check \"kept one\" $WEAK" >&3 ;;
+  esac
+}
+prop_first() {
+  local P="$TMP/fvp" g got rc want seen=(0 0 0 0)
+  newrepo "$P"; RANDOM=$SEED
+  for g in $(seq 0 39); do first_graph "$g"; done > "$TMP/graphs" 3> "$TMP/wants"
+  git -C "$P" fast-import --quiet < "$TMP/graphs" || return 1
+  g=0
+  while IFS= read -r want; do
+    git -C "$P" symbolic-ref HEAD "refs/heads/g$g"
+    rc=0; got=$(GATE_ROOT=$P first_version_line a_test.sh "kept one") || rc=$?
+    [ "$rc:$got" = "$want" ] || { echo "graph $g gave '$rc:$got', not '$want' (GUARD_SEED=$SEED)"; return 1; }
+    seen[rc]=$((seen[rc] + 1)); g=$((g+1))
+  done < "$TMP/wants"
+  [ "$g" -eq 40 ] && [ "${seen[0]}" -ge 5 ] && [ "${seen[1]}" -ge 5 ] && [ "${seen[3]}" -ge 5 ] ||
+    { echo "too few of one kind: ${seen[0]} one, ${seen[1]} none, ${seen[3]} two (GUARD_SEED=$SEED)"; return 1; }
+}
+echo "first version property seed: GUARD_SEED=$SEED"
+check "property: over 40 seeded histories the first version is the one line of the commits with no holder among their ancestors, none or two said so" prop_first
+
 prop_owner() {
   local P="$TMP/po-rank" i j n q kind best bestr r hs=() want got b c1 c2 side away seen=()
   newrepo "$P"; mkdir -p "$P/docs/plan"
@@ -1041,7 +1180,7 @@ printf '| 1/1 | S | T | %s | added | reason | AC-1 |\n| 1/1 | S | T | %s | chang
 check "paths_unrecorded accepts them once each has its row" test -z "$(paths_unrecorded "$N" HEAD "$TMP/nm.md" "$TMP/gsp.txt")"
 
 TABBED=$'\t'
-for bad in "${TABBED}TA" "TA$TABBED" - :- :--: Task 'slice TA' .TA _TA 'é1' ''; do
+for bad in "${TABBED}TA" "TA$TABBED" "T${TABBED}A" - :- :--: Task 'slice TA' .TA _TA 'é1' ''; do
   clear_records; record docs/plan/progress.md TA "$R0"; record "$ITEM" "$bad" "$R1"
   check "a based row in a second record with the id '${bad//$TABBED/<tab>}' owns no commit" test "$(task_of "$R" "$R2")" = TA
   check "unnamed_rows reports the based row with the id '${bad//$TABBED/<tab>}'" test "$(unnamed_rows "$R")" = "$ITEM: | $bad | building | 0 | base: $R1 |"
@@ -1385,5 +1524,8 @@ check "task_of gives no owner for a commit that cannot be read" test -z "$(task_
 check "task_of gives no owner for an empty progress.md" test -z "$(task_of "$I" "$I1")"
 rm "$I/docs/plan/progress.md"
 check "task_of gives no owner without a progress.md" test -z "$(task_of "$I" "$I1")"
+
+no_errors() { ! grep -aE '^(fatal|error):|: line [0-9]+: ' "$1"; }
+check "no step reported an error: a failed fixture commit or an unset variable can leave a check passing on nothing" no_errors "$TMP/stderr"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
