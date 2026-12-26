@@ -4,3 +4,4 @@
 |---|---|---|---|
 | S52-T1 | done | 2 | base: 844c796bdf43a9ad9fd0cb3ba963b35c54c8b5ea, head: 4b527aeed66f23e0a5f0cde9cacc969dff71f79b, code: PASS, sec: PASS, owner accepted S52-T1-code-2 in advance, 25/12/2026, deferred: 3, closed: code-1@2f, code-2@2a, code-3@2f, code-4@2f, code-5@2f, code-6@2f, code-7@2d, code-8@2d, sec-1@2f, sec-2@2f, sec-3@1d, msg: "Accept those two kinds (Recommended)" |
 | S52-T2 | done | 2 | base: 3024e3d66fc02a6fffb25a8b6ac5454acf958123, head: 4f867e797deb76eb1e0f3ff328089124091c459e, code: PASS, sec: PASS, owner accepted S52-T2-code-1 in advance, 25/12/2026, deferred: 1, closed: code-1@2a, code-2@2f, code-3@2f, sec-1@2f, sec-2@2f, sec-3@2d, msg: "Accept those two kinds (Recommended)" |
+| S52-T3 | building | 0 | base: 69c793cd1c98a555f22e0499aa7d410561624861 |
