@@ -61,7 +61,7 @@ report_odd() {
 }
 entry() { mode='' hash='' size=0; read -r _ _ _ mode hash size < <(grep -F -- "$1 $where $id " "$ls"); }
 copy_blob() {
-  [[ $1 == 100* && $2 =~ ^[0-9]{1,7}$ ]] && [ "$2" -le "$3" ] && git cat-file blob "$4" > "$5" 2>/dev/null
+  [[ $1 == 100* && $2 =~ ^[0-9]{1,7}$ ]] && [ "$2" -le "$3" ] && { git cat-file blob "$4" > "$5"; } 2>/dev/null
 }
 cache_marker() {
   item_id_valid "$1" || return 1
@@ -147,14 +147,14 @@ label() {
   rec "$1" "$id" "$when" "$date" "$approved"
 }
 tops() {
-  if git ls-tree -z "$2" 2>/dev/null | nul_lines | capped > "$T/tops"; then
+  if { git ls-tree -z "$2"; } 2>/dev/null | nul_lines | capped > "$T/tops"; then
     append "$T/rec" awk -v owner="$1" -v plan="$3" '{ tab = index($0, "\t"); split($0, field, " "); print "TOP\t" owner "\t" plan "\t" field[2] "\t" substr($0, tab + 1) }' "$T/tops"
   else unreadable "${4:-$1}" 'top folder'; fi
 }
 changed() {
   local base
   if base=$(git merge-base "$main" "$2" 2>/dev/null) &&
-    git diff-tree -r --no-renames --ignore-submodules=none --name-only -z "$base" "$2" 2>/dev/null | tr '\n\000\t' '\001\n\001' | capped 100000 8000000 > "$T/changed"; then
+    { git diff-tree -r --no-renames --ignore-submodules=none --name-only -z "$base" "$2"; } 2>/dev/null | tr '\n\000\t' '\001\n\001' | capped 100000 8000000 > "$T/changed"; then
     append "$T/rec" awk -v item="$1" '{ print "CHANGED\t" item "\t-\t" $0 }' "$T/changed"
   else unreadable "$1" 'changed files'; fi
   tops "$1" "$2" "$3"
@@ -171,7 +171,7 @@ own_plan() {
 }
 main_items() {
   local tip=$main where=items ls=$T/main id when=0 date
-  date=$(git for-each-ref --format='%(committerdate:format:%d/%m/%Y)' refs/remotes/origin/main)
+  date=$(git for-each-ref --format='%(committerdate:format:%d/%m/%Y)' refs/remotes/origin/main) || die 'the branches cannot be listed'
   folders "$main" docs/plan/items > "$ls" || { unreadable origin/main 'item folders'; return 0; }
   report_odd
   awk '$1 == "APPROVED" && $2 == "items" { print $3 }' "$ls" > "$T/open" || die 'the items on origin/main cannot be listed'
@@ -185,8 +185,8 @@ main_items() {
 branches() {
   local tip when date ref symref branch id where ls listed='' listed_ok=0 plan_no=0
   local format='%(objectname) %(committerdate:unix) %(committerdate:format:%d/%m/%Y) %(refname) %(symref)'
-  git for-each-ref --sort=objectname --format="$format" refs/heads refs/remotes/origin > "$T/refs" 2> "$T/err" && [ ! -s "$T/err" ] &&
-    git for-each-ref --merged="$main" --format='%(refname)' refs/heads refs/remotes/origin |
+  { git for-each-ref --sort=objectname --format="$format" refs/heads refs/remotes/origin > "$T/refs"; } 2> "$T/err" && [ ! -s "$T/err" ] &&
+    { git for-each-ref --merged="$main" --format='%(refname)' refs/heads refs/remotes/origin; } 2>/dev/null |
       awk 'FILENAME == "-" { merged[$0] = 1; next } !($4 in merged)' - "$T/refs" > "$T/unmerged" ||
     die 'the branches cannot be listed'
   main_items
@@ -369,7 +369,7 @@ cached=0
 T=$(mktemp -d) || die 'cannot make a temporary folder'
 trap 'rm -rf "$T"' EXIT
 : > "$T/rec" && : > "$T/picked" && : > "$T/read" || die 'cannot write the temporary folder'
-git ls-tree -z --name-only "$main" -- docs/plan/archive/ 2>/dev/null | nul_lines > "$T/done" || die 'origin/main cannot be read'
+{ git ls-tree -z --name-only "$main" -- docs/plan/archive/; } 2>/dev/null | nul_lines > "$T/done" || die 'origin/main cannot be read'
 archived_paths=$'\n'$(cat "$T/done")$'\n'
 tops origin/main "$main" 0
 tops - "$head" 0 "$me"
