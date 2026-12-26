@@ -39,6 +39,16 @@ A stopped or refused write can leave an empty file behind, for example where a s
 
 Run it in your own terminal, not inside Claude Code, with your changes committed or stashed. Open a new Claude Code session afterwards.
 
+### Dry run (`--dry-run`, bash installer only)
+
+`install.sh --upgrade --dry-run [target-dir]` changes nothing and lists what the upgrade would replace, add, keep, remove and leave out, with the lines it would add to `CLAUDE.md`, the base record it would write and any deny rules at risk. It plans with the same code as the upgrade. It writes nothing in the project, makes no backup and leaves git alone, so it also works inside Claude Code. Rust-only files are listed as removals that happen only if you answer yes.
+
+It stops with the upgrade's own message where the upgrade would refuse for something it can see, such as uncommitted or staged changes (`--no-commit` allows staged ones, as in the upgrade), an empty file under `.claude/`, or a linked backup folder. A path it cannot write to is only a warning, because a sandbox may refuse what your terminal allows. It cannot know whether every file can really be written, whether git or a git hook will refuse the commit, or what changes before you run the upgrade. `--dry-run` without `--upgrade` is refused.
+
+### Approval in chat (`--approved-in-chat`, bash installer only)
+
+Inside Claude Code, `--upgrade` refuses unless you add `--approved-in-chat`. It is meant for one upgrade that you have approved, after a dry run, at Claude Code's own prompt. The flag records no approval and grants no permission: it lifts that one refusal and nothing else. Every other check still applies, and every question is still asked. With no input, no file is removed and nothing is committed (add `--commit` to commit). It is refused without `--upgrade`, with `--dry-run` and outside Claude Code.
+
 What it replaces: `.claude/`, `.github/scripts/` and `.github/workflows/ci.yml` (ci.yml only for a Rust project). Files new to the template are added. It never touches `docs/plan`, `docs/evals.md`, `deferred.md`, your `.gitignore` or any file of your own.
 
 Rust-only files: when `CLAUDE.md` records a non-Rust stack in its `- Stack:` line, the upgrade lists the unchanged ones (same as the template or the recorded base) and asks one question for the whole list: `Remove these N Rust-only files?`. Only `y` or `yes` removes them (case and surrounding spaces are ignored, so ` YES ` counts); anything else, an empty line or no input keeps them. Their copies go to the backup before any is removed, and in a git repo the removals are committed with the rest of the upgrade (`--no-commit` leaves them uncommitted). `ci.yml` is called out in the question because it holds the CI checks. A file you changed, a symbolic link, or a tracked file with uncommitted edits is kept and named, and is not in the list. With no `- Stack:` line there is no offer and the files are left alone. On Windows, PowerShell never removes them: it asks nothing and prints `kept ... (Rust only, not removed on Windows)` for each unchanged Rust-only file when a Stack line is recorded. With no Stack line it offers nothing.

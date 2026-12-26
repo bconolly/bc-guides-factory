@@ -1406,5 +1406,93 @@ for flag in '' --reconfigure; do
 done
 d=$(new); base_install "$d"; out=$(bash "$ROOT/install.sh" "$d" </dev/null 2>&1)
 check "empty file: no warning when nothing under .claude is empty" "! printf '%s' \"\$out\" | grep -q '$EW'"
+cc() { env CLAUDECODE=1 bash "$ROOT/install.sh" "$@" </dev/null 2>&1; }
+dry() { env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --dry-run "$@" </dev/null 2>&1; }
+stale() { gitgo; git -C "$d" add -A >/dev/null; before=$(tree_of "$d"); }
+same() { [ "$(tree_of "$d")" = "$before" ]; }
+has() { printf '%s\n' "$out" | grep -qF -- "$1"; }
+stale; touch -d '2001-01-01' "$d/$BASEDIR/CLAUDE.md" "$d/$BASEDIR/manifest.sha256"; out=$(cc --upgrade --dry-run "$d"); rc=$?
+check "dry run: inside Claude Code it needs no approval, lists the change and leaves the project and git alone" "[ $rc -eq 0 ] && same && has '  would replace .claude/agents/techmarine.md' && has '  would remove deny.toml (Rust only' && has 'Nothing was changed' && has 'cannot know'"
+w=$(new); for c in mkdir mktemp cp mv rm rmdir chmod touch; do printf '#!/bin/sh\ncase "$*" in *%s*) echo "%s $*" >> %s/log ;; esac\nexec %s "$@"\n' "$d" "$c" "$w" "$(command -v $c)" > "$w/$c"; chmod +x "$w/$c"; done
+PATH="$w:$PATH" dry "$d" >/dev/null
+check "dry run: no write probe, backup, temp file or base record is made in the project" "[ ! -e $w/log ] && same"
+out=$(cc --upgrade --approved-in-chat "$d"); rc=$?
+check "approved in chat: the upgrade runs inside Claude Code" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md"
+check "approved in chat: with no input nothing is removed and nothing is committed" "[ -f $d/deny.toml ] && has 'you answered no' && [ \$(git -C $d rev-parse HEAD) = $n0 ]"
+stale; out=$(cc --upgrade "$d"); rc=$?
+check "approved in chat: without the flag the upgrade is still refused" "[ $rc -eq 1 ] && has 'own terminal' && ! has 'approved-in-chat' && same"
+rm "$d/$BASEDIR/manifest.sha256"; mkfifo "$d/$BASEDIR/manifest.sha256"; out=$(cc --upgrade --approved-in-chat "$d"); rc=$?
+check "approved in chat: a refused write prints a terminal command without the flag" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q '^  bash .*install.sh --upgrade ' && ! has 'approved-in-chat'"
+stale
+for c in '--approved-in-chat' '--approved-in-chat --reconfigure' '--dry-run' '--dry-run --reconfigure' '--upgrade --dry-run --approved-in-chat'; do
+  out=$(cc $c "$d"); rc=$?
+  check "approval flags: $c is refused and changes nothing" "[ $rc -eq 2 ] && has 'Nothing was changed' && same"
+done
+out=$(env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --approved-in-chat "$d" </dev/null 2>&1); rc=$?
+check "approval flags: --approved-in-chat outside Claude Code is refused" "[ $rc -eq 2 ] && has 'inside Claude Code' && same"
+echo 'my edit' >> "$d/.claude/agents/techmarine.md"; sed -i "s|^[0-9a-f]\{64\}  .claude/agents/techmarine.md\$|$(sha "$d/.claude/agents/techmarine.md")  .claude/agents/techmarine.md|" "$d/$BASEDIR/manifest.sha256"; git -C "$d" add "$BASEDIR"; git -C "$d" commit -qm base2; before=$(tree_of "$d")
+for c in --dry-run --approved-in-chat; do
+  out=$(cc --upgrade $c --no-commit "$d"); rc=$?
+  check "approval flags: $c still refuses uncommitted changes" "[ $rc -eq 1 ] && has 'uncommitted changes' && same"
+done
+stale; echo s > "$d/staged.txt"; git -C "$d" add staged.txt; before=$(tree_of "$d"); out=$(dry "$d"); rc=$?
+check "dry run: refuses staged changes as the upgrade would" "[ $rc -eq 1 ] && has 'staged changes' && same"
+refuses() {
+  d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; (cd "$d" && eval "$2"); before=$(cd "$d" && find . | LC_ALL=C sort)
+  out=$(cc --upgrade --dry-run "$d"); rc=$?
+  check "dry run: refuses $1, as the upgrade would" "[ $rc -eq 1 ] && has '$3' && [ \"\$(cd $d && find . | LC_ALL=C sort)\" = \"\$before\" ]"
+}
+refuses "a linked backup folder" 'mkdir away; ln -s away .harness-backup' '.harness-backup is a symbolic link'
+refuses "an empty settings.json" ': > .claude/settings.json' 'is empty'
+refuses "a file where a folder belongs" 'rm -rf docs; echo x > docs' 'docs is a file'
+refuses "a masked base record" 'rm .claude/harness-base/manifest.sha256; mkfifo .claude/harness-base/manifest.sha256' 'Cannot write to'
+cannot() {
+  d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; chmod 755 "$d"; (cd "$d" && eval "$2"); hand_over "$d"; before=$(tree_of "$d")
+  out=$(as_user --upgrade --dry-run "$d" </dev/null); rc=$?
+  check "dry run: says $1 cannot be written, without stopping" "[ $rc -eq 0 ] && has 'Cannot write to $d/$3 from here' && has '  would replace ' && same"
+}
+cannot "a read-only file" 'chmod 444 .claude/agents/techmarine.md' .claude/agents/techmarine.md
+cannot "a read-only folder" 'chmod 555 .claude/agents' .claude/agents
+cannot "a file in place of the backup folder" 'echo x > .harness-backup' .harness-backup
+d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Read(./mine)"]}}'; out=$(dry "$d")
+check "dry run: warns about deny rules a replaced settings.json would lose" "has 'deny rules that the new template does not have' && has 'Read(./mine)'"
+d=$(new); base_install "$d"; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: a current project would change nothing" "has 'Nothing would change' && ! printf '%s' \"\$out\" | grep -q '^  would ' && same"
+d=$(new); old_install "$d"; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: with no base it lists the template copy and the new base record" "has '  would add CLAUDE.harness.md' && has '  would write $BASEDIR/CLAUDE.md' && has '  would write $BASEDIR/manifest.sha256' && same"
+files_of() { (cd "$1" && find . \( -path ./.harness-backup -o -path ./.git \) -prune -o -type f -exec sha256sum {} + | LC_ALL=C sort); }
+touched() { LC_ALL=C comm -3 <(printf '%s\n' "$1") <(printf '%s\n' "$2") | awk '{ sub(/^\t?[0-9a-f]+  \.\//, ""); print }' | LC_ALL=C sort -u; }
+listed() { printf '%s\n' "$1" | sed -nE "s/^  would ($2) ([^ ]+).*/\\2/p" | LC_ALL=C sort; }
+did() { printf '%s\n' "$1" | sed -nE "s/^  $2 ([^ ]+) \\($3.*/\\1/p" | LC_ALL=C sort; }
+mapfile -t POOL < <(cd "$ROOT/template" && find .claude .github/scripts -type f | LC_ALL=C sort)
+seed_rng 20261226; bad=0; nk=0; nr=0; nl=0; nn=0
+for ((n = 0; n < 24; n++)); do
+  if ((n % 3)); then d=$(new); else d=$(repo); fi; base_install "$d"
+  for ((k = 0; k < 6; k++)); do
+    rel=${POOL[RANDOM % ${#POOL[@]}]}; [ -f "$d/$rel" ] || continue
+    case $((RANDOM % 5)) in
+      0) age "$d" "$rel" "old $RANDOM" ;;
+      1) echo "mine $RANDOM" >> "$d/$rel" ;;
+      2) age "$d" "$rel" "old $RANDOM"; echo mine >> "$d/$rel" ;;
+      3) rm "$d/$rel" ;;
+      4) rm "$d/$rel"; sed -i "\\|  $rel\$|d" "$d/$BASEDIR/manifest.sha256" ;;
+    esac
+  done
+  ((RANDOM % 2)) || both "$d" "/^$PROPLINE/d"
+  ((RANDOM % 2)) || rm "$d/docs/evals.md"
+  ((RANDOM % 2)) || setstack "$d" Go
+  if ((RANDOM % 4 == 0)); then rm -rf "$d/$BASEDIR"; nn=$((nn+1)); fi
+  if ((n % 3 == 0)); then git -C "$d" add -A >/dev/null; git -C "$d" commit -qm state; fi
+  a=y; ((RANDOM % 2)) || a=n
+  before=$(tree_of "$d"); plan=$(dry --no-commit "$d"); rc=$?
+  [ $rc -eq 0 ] && [ "$(tree_of "$d")" = "$before" ] || bad=$((bad+1))
+  was=$(files_of "$d"); out=$(UPIN="$a\n" up "$d" --no-commit) || bad=$((bad+1))
+  verbs='replace|add|change|write'; [ "$a" = n ] || verbs="$verbs|remove"
+  [ "$(listed "$plan" "$verbs")" = "$(touched "$was" "$(files_of "$d")")" ] || bad=$((bad+1))
+  [ "$(listed "$plan" keep)" = "$(did "$out" kept differs)" ] || bad=$((bad+1))
+  [ "$(listed "$plan" 'leave out')" = "$(did "$out" 'left out' 'you removed')" ] || bad=$((bad+1))
+  [ -z "$(listed "$plan" keep)" ] || nk=$((nk+1)); [ -z "$(listed "$plan" remove)" ] || nr=$((nr+1)); [ -z "$(listed "$plan" 'leave out')" ] || nl=$((nl+1))
+done
+check "dry run: property: it changes no file and lists exactly what the upgrade then does (24 seeded projects, $nk with kept, $nr with removals, $nl with left out, $nn with no base)" "[ $bad -eq 0 ] && [ $nk -gt 0 ] && [ $nr -gt 0 ] && [ $nl -gt 0 ] && [ $nn -gt 0 ]"
 fi
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
