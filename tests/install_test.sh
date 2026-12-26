@@ -1460,6 +1460,8 @@ d=$(new); base_install "$d"; before=$(tree_of "$d"); out=$(dry "$d")
 check "dry run: a current project would change nothing" "has 'Nothing would change' && ! printf '%s' \"\$out\" | grep -q '^  would ' && same"
 d=$(new); old_install "$d"; before=$(tree_of "$d"); out=$(dry "$d")
 check "dry run: with no base it lists the template copy and the new base record" "has '  would add CLAUDE.harness.md' && has '  would write $BASEDIR/CLAUDE.md' && has '  would write $BASEDIR/manifest.sha256' && same"
+d="$(new)/x"$'\n  would add evil'; mkdir "$d"; base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; out=$(dry "$d")
+check "dry run: a newline in the folder name cannot add a line to the list" "has '  would replace ' && ! printf '%s\n' \"\$out\" | grep -q '^  would add evil'"
 files_of() { (cd "$1" && find . \( -path ./.harness-backup -o -path ./.git \) -prune -o -type f -exec sha256sum {} + | LC_ALL=C sort); }
 touched() { LC_ALL=C comm -3 <(printf '%s\n' "$1") <(printf '%s\n' "$2") | awk '{ sub(/^\t?[0-9a-f]+  \.\//, ""); print }' | LC_ALL=C sort -u; }
 listed() { printf '%s\n' "$1" | sed -nE "s/^  would ($2) ([^ ]+).*/\\2/p" | LC_ALL=C sort; }

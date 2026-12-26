@@ -851,7 +851,7 @@ up_dry() {
   [ "${#rm_offer[@]}" -eq 0 ] || rm_yes=1
   up_check_writes
   ! needs_backup || refuse_linked_backup
-  backup="$TARGET/.harness-backup/<timestamp>"
+  backup="$(shown_path "$TARGET")/.harness-backup/<timestamp>"
   up_dry_list
   [ "$changes" = 1 ] || echo "Nothing would change."
   ! needs_backup || echo "Old versions would first be copied to $backup, and new versions of kept files to its incoming/ folder."
