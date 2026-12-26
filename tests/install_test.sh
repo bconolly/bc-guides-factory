@@ -1045,7 +1045,6 @@ for ((n=0;n<60;n++)); do
   printf '%s  f\n' "$(hash_of "$TARGET/f")" > "$TARGET/$base_rel/manifest.sha256"
   [ "$(rust_only_class f)" = unchanged ] && nun=$((nun+1)) || bad=$((bad+1))
   rm -f "$TARGET/f"; ln -s "$SRC/f" "$TARGET/f"; [ "$(rust_only_class f)" = link ] || bad=$((bad+1)); rm -f "$TARGET/f"
-  # The same bytes as the template, behind a linked parent folder: without the parent walk this reads as unchanged.
   cp "$SRC/f" "$SRC/sub/f"; cp "$SRC/f" "$TARGET/real/f"; [ "$(rust_only_class sub/f)" = link ] || bad=$((bad+1))
 done
 check "rust-only: property: unchanged only on the template hash or the base hash, any one-byte change is changed, a link is never read (60 seeded cases)" "[ $bad -eq 0 ] && [ $nch -eq 60 ] && [ $nun -eq 60 ]"
@@ -1356,9 +1355,17 @@ masked "a first install refuses a masked settings.json" .claude/settings.json
 masked "a first install refuses a masked CLAUDE.md" CLAUDE.md
 masked "an upgrade refuses a masked hook file" .claude/agents/techmarine.md --upgrade
 masked "an upgrade refuses a masked base record" .claude/harness-base/manifest.sha256 --upgrade
+d=$(new); base_install "$d"; : > "$d/.claude/settings.json"; before=$(tree_of "$d"); out=$(up "$d"); rc=$?
+check "write check: an upgrade refuses an empty settings.json it would have left empty" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"$d/.claude/settings.json is empty\" && ! printf '%s' \"\$out\" | grep -q '^Done' && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+rm "$d/.claude/settings.json"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
+check "write check: a run without --upgrade brings the deleted file back, as the refusal says" "cmp -s $ROOT/template/.claude/settings.json $d/.claude/settings.json"
 if bwrap --dev-bind / / true 2>/dev/null; then
   d=$(new); mkdir "$d/.claude"; out=$(env -u CLAUDECODE bwrap --dev-bind / / --ro-bind /dev/null "$d/.claude/settings.json" bash "$ROOT/install.sh" --answers "$AF" "$d" 2>&1); rc=$?
   check "write check: /dev/null mounted over a missing settings.json refuses the run" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"Cannot write to $d/.claude/settings.json\" && [ \"\$(cd $d && find . -type f)\" = ./.claude/settings.json ]"
+  before=$(tree_of "$d"); out=$(ans_run "$d"); rc=$?
+  check "write check: the next first install refuses the empty settings.json the mount left, and writes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"$d/.claude/settings.json is empty\" && ! printf '%s' \"\$out\" | grep -q '^Done' && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+  rm "$d/.claude/settings.json"; out=$(ans_run "$d"); rc=$?
+  check "write check: it installs once the empty file is deleted" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/settings.json $d/.claude/settings.json"
 fi
 stop_at() {
   local first=':'; [ "$1" != KILL ] || first='exit 1'

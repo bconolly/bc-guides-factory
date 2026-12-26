@@ -188,10 +188,11 @@ probe_clean() {
   for ((i=${#probe_dirs[@]}-1; i>=0; i--)); do rmdir -- "${probe_dirs[$i]}" 2>/dev/null || true; done
   probe_file=""; probe_dirs=()
 }
+shown_path() { printf '%s' "$1" | clean | tr -d '\n'; }
 write_refused() {
   probe_clean
   {
-    printf 'Cannot write to %s, so nothing was changed. Inside Claude Code or another sandbox, run the installer in your own terminal:\n' "$(printf '%s' "$1" | clean | tr -d '\n')"
+    printf 'Cannot write to %s, so nothing was changed. Inside Claude Code or another sandbox, run the installer in your own terminal:\n' "$(shown_path "$1")"
     printf '  bash %q' "$(dirname "$SRC")/install.sh"; printf ' %q' "${rerun[@]}"; echo
     echo "Otherwise check that path: its permissions, and that it is not a file where a folder belongs."
   } >&2
@@ -212,6 +213,12 @@ refuse_blocked() {
   { [ -e "$1" ] && [ ! -L "$1" ] && [ ! -f "$1" ]; } || return 0
   { [ ! -d "$1" ] || [ -z "$(ls -A "$1" 2>/dev/null)" ]; } || return 0
   write_refused "$1"
+}
+refuse_emptied() {
+  case "$1" in .claude/*) ;; *) return 0 ;; esac
+  { [ -f "$TARGET/$1" ] && [ ! -s "$TARGET/$1" ] && [ -s "$SRC/$1" ]; } || return 0
+  echo "$(shown_path "$TARGET/$1") is empty, but the template's copy is not, so nothing was changed. $2" >&2
+  exit 1
 }
 can_write() {
   local f="$TARGET/$1"
@@ -400,6 +407,7 @@ up_plan() {
     if [ -L "$dest" ]; then echo "  skipped $rel (is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
     if bad="$(parent_is_file "$rel")"; then echo "${bad#"$TARGET"/} is a file, not a folder, so $rel cannot be written there. Nothing was changed." >&2; exit 1; fi
     refuse_blocked "$dest"
+    [ "$base_present" = 0 ] || refuse_emptied "$rel" "Delete it, then run the installer again without --upgrade to get the template's copy."  # with no base it is replaced below
     if [ ! -e "$dest" ]; then
       # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template.
       if in_replace_set "$rel" && { [ -n "$(mf_hash "$rel")" ] || { [ "$base_present" = 0 ] && is_prebase "$rel"; }; }; then left_out+=("$rel"); else add+=("$rel"); fi
@@ -421,7 +429,7 @@ up_plan() {
 up_dirty() {
   local out
   if ! in_work_tree; then
-    ! git_refused || { echo "Could not read the git status of this project (it has a .git at $(printf '%s' "$REFUSED_GIT" | clean | tr -d '\n') but git cannot use it). Fix that or move .git away, then run --upgrade again. Nothing was changed." >&2; exit 1; }
+    ! git_refused || { echo "Could not read the git status of this project (it has a .git at $(shown_path "$REFUSED_GIT") but git cannot use it). Fix that or move .git away, then run --upgrade again. Nothing was changed." >&2; exit 1; }
     return 0
   fi
   # The commit step leaves staged changes alone and does not commit then, so refuse now, before any file is written.
@@ -833,6 +841,7 @@ plan_copy() {
       else harness_new=1; fi
       continue
     fi
+    [ "$setup_done" = 1 ] || refuse_emptied "$rel" "Delete it and run the installer again."
     if [ -e "$dest" ] || [ -L "$dest" ]; then echo "  kept existing $rel"; kept=$((kept+1)); continue; fi
     # Never write through a symbolic link that stands in for a parent folder.
     if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; kept=$((kept+1)); continue; fi
