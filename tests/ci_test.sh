@@ -19,6 +19,20 @@ check "absent: false for an unreadable file (a directory)" eval '! absent -F gam
 check "absent: false for a pattern grep cannot compile" eval '! absent -E "[" "$Y/abs.txt" 2>/dev/null'
 check "absent: false when one of two files is missing" eval '! absent -F gamma "$Y/abs.txt" "$Y/abs.none" 2>/dev/null'
 check "absent: an empty file holds no match, so it needs a positive check beside it" absent -F gamma "$Y/abs.empty"
+check "absent: false with no file and nothing on standard input" eval '! absent -F gamma </dev/null'
+check "absent: false with only -e patterns, no file and nothing on standard input" eval '! absent -F -e gamma -e delta </dev/null'
+check "absent: false for an empty text" eval '! absent -F gamma <<<""'
+check "absent: false for an option that would hide whether a file is named" eval '! absent -m 1 -F gamma </dev/null'
+check "absent: true for a text without the pattern" absent -F -e gamma <<<beta
+check "absent: false for a text that holds it" eval '! absent -F beta <<<beta'
+check "absent: a file after -- is read, though the pattern starts with a dash" absent -F -- -gamma "$Y/abs.txt" </dev/null
+check "absent: false for a text whose last lines are empty, searched for an empty line" eval '! printf "x\n\n" | absent "^\$"'
+check "absent: false for a text holding a NUL byte" eval '! printf "x\0y\n" | absent -aP "\x00"'
+check "absent: false for a NUL byte after half a character" eval '! printf "a\303\0b\n" | LC_ALL=C.UTF-8 absent -F zz'
+mkdir "$Y/bare"
+for v in '--regexp a --regexp b' '--max-count 1 zz' "--file $Y/abs.txt --regexp yy" '--regexp=gamma' 'zz -' '-r zz' '-R zz' '-egamma'; do
+  check "absent: false for $v" eval '! (cd "$Y/bare" && absent $v <<<beta) 2>/dev/null && ! (cd "$Y/bare" && absent $v </dev/null) 2>/dev/null'
+done
 prop_absent() {
   local c n i kind pat f want got hits=0 misses=0
   seed_rng 20261224
@@ -99,6 +113,46 @@ prop_pinned() {
   [ "$yes" -gt 0 ] && [ "$no" -gt 0 ]
 }
 check "property: over 120 generated workflows and missing or unreadable paths, actions_pinned is true only when the file has a uses: line and every one is pinned" prop_pinned
+word_case() { printf '  - uses: a/b@%s\n%b\n' "$H" "$1" > "$Y/word.yml"; }
+for v in '    \043 reuses the "cargo" cache' '\043 pauses at night' '    \043 it causes [USESx]' '    reuses: x' '    x: excuses' '    runs-on: x \043 the warehouses'; do
+  word_case "$v"
+  check "uses as part of a longer word is accepted: $v" actions_pinned "$Y/word.yml" comment
+done
+for v in '\043 uses' '\043 "uses" cache' '\043 it USES.' '\043 \xc3\xa9uses' '\043 uses\xc3\xa9' '\043 uses_x' '\043 uses2' '\043 pre-uses' '    x: uses' '    - { Uses: a/b@v4 }' '    x: {a: b,uses: c}' '\tuses: a/b@v4' \
+  '    - "uses: a/b@v4"' "    - 'uses : x'" '    uses:\xc2\xa0a/b' '    \xc2\xa0uses: a/b@v4' '    _uses: x' '    uses.: x' '    - uses: a/b@v4'; do
+  word_case "$v"
+  check "uses as a word is still refused: $v" eval '[[ $(actions_pinned "$Y/word.yml" comment 2>&1) == *"word.yml:2: a line holding uses"* ]]'
+done
+printf 'steps:\n  \043 reuses the cache\n  x: excuses\n' > "$Y/word.yml"
+check "actions_pinned: longer words are not a uses: line" eval '[[ $(actions_pinned "$Y/word.yml" comment 2>&1) == *"no uses: line"* ]]'
+uses_word() { [[ " $(LC_ALL=C tr 'A-Z' 'a-z' <<<"$1" | LC_ALL=C tr -c 'a-z\n' ' ') " == *' uses '* ]]; }
+prop_uses_word() {
+  local c i line kind mode word got want yes=0 no=0 inside=0 mark=$'\043'
+  seed_rng 20261227
+  for c in $(seq 100); do
+    word=''
+    for ((i = RANDOM % 2 + 1; i > 0; i--)); do
+      pick '' '' re pa ca x Z 1 _ - . / $'\xc3\xa9' ' ' $'\t'; word+=$PICK
+      pick uses uses USES uSes use ses; word+=$PICK
+      pick '' '' d x 2 _ - . ' ' $'\t'; word+=$PICK
+    done
+    pick '' comment; mode=$PICK
+    pick comment comment value key pinned unpinned; kind=$PICK
+    case $kind in
+      comment) pick '"' "'" '[' '{' ':' '!' '&' ' '; line="    $mark $PICK$word$PICK" ;;
+      value) line="    x: $word" ;;
+      key) line="    ${word//[[:space:]]/}: y" ;;
+      pinned) line="    - uses: a/b@$H $mark $word" ;;
+      unpinned) line="    - uses: a/b@$word" ;;
+    esac
+    printf '  - uses: a/b@%s\n%s\n' "$H" "$line" > "$Y/word.gen"
+    want=1; if [ "$kind" = pinned ]; then [ -n "$mode" ] || want=0; elif uses_word "$line"; then want=0; fi
+    got=0; actions_pinned "$Y/word.gen" $mode 2>/dev/null && got=1
+    [ "$got" = "$want" ] || { printf 'case=%s kind=%s mode=%s want=%s got=%s line=%q\n' "$c" "$kind" "$mode" "$want" "$got" "$line"; return 1; }
+    if [ "$got" = 0 ]; then no=$((no+1)); else yes=$((yes+1)); [[ ${line,,} != *uses* || $kind = pinned ]] || inside=$((inside+1)); fi
+  done
+  [ "$yes" -gt 0 ] && [ "$no" -gt 0 ] && [ "$inside" -gt 0 ]
+}
 lines() { seq 1 "$1" | sed 's/^/line /'; }
 
 lines 400 > small.txt; git add -A; git commit -qm "400 lines"
@@ -724,6 +778,7 @@ bash_expected() {
   printf '%s\n' '  bash:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 30' '    steps:'
   co_lines '          persist-credentials: false' '          fetch-depth: 0'
   echo '      - run: bash tests/harness_guard_test.sh'
+  echo '      - run: bash template/.github/scripts/check-hidden-unicode.sh'
 }
 fsm_expected() {
   printf '%s\n' '  fsm:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 20' '    steps:'
@@ -823,14 +878,19 @@ ty_refused "a job-level permissions: on an unpinned job" 's/^  rag-python:$/&\n 
 ty_refused "a quoted pull_request key with a filter" 's/^  push:$/  "pull_request":\n    paths: [x]\n&/'
 ty_refused "a pull_request key with a space before the colon" 's/^  push:$/  pull_request :\n    paths: [x]\n&/'
 ty_refused "a pull_request filter hidden behind a quoted value over several lines" 's/^  pull_request:$/  workflow_call: {inputs: {a: {type: string, default: "\n  pull_request:\n  "}}}\n  "pull_request": {paths: [x]}/'
-ty_why() { sed "$1" "$T" > "$Y/why.yml"; why=$(test_yml_ok "$Y/why.yml" 2>&1); [ $? -eq 1 ] && grep -q '^first differing line [0-9]*: ' <<<"$why" && grep -qx "a wanted change goes in $2 in tests/ci_test.sh" <<<"$why"; }
+ty_why() { sed "$3" "$2" > "$Y/why.yml"; why=$("$1" "$Y/why.yml" 2>&1); [ $? -eq 1 ] && grep -q '^first differing line [0-9]*: ' <<<"$why" && grep -qx "a wanted change goes in $4 in tests/ci_test.sh" <<<"$why"; }
+hint_only() { echo 'a wanted change goes in x in tests/ci_test.sh'; return 1; }
+hint_passes() { printf 'first differing line 1: y\na wanted change goes in x in tests/ci_test.sh\n'; }
+for f in hint_only hint_passes; do
+  check "ty_why: refuses a validator such as $f" eval '! ty_why "$f" "$T" s/a/a/ x'
+done
 for e in 's/^name: .*/name: x/=top_expected' 's/^  contents: read$/  contents: write/=top_expected' 's/^jobs:$/jobs: {}/=jobs_expected' \
   's/timeout-minutes: 30/timeout-minutes: 1/=bash_expected' 's/fail-fast: false/fail-fast: true/=suites_expected' 's/fsm_test\.sh/x.sh/=fsm_expected' \
   's/No commit over/x/=cs_expected' 's/nftables/x/=e2e_expected' 's/pip install uv/true/=rag_expected' 's/-NoProfile/-x/=pwsh_expected' \
   '/^  windows:$/,$s/timeout-minutes: 40/timeout-minutes: 1/=windows_expected' '$a\    x: y=windows_expected' \
   's/^      - run: bash tests\/harness_guard_test\.sh$/&\n      - run: true/=bash_expected' 's/^  fsm:$/    x: y\n&/=suites_expected' \
   's/^jobs:$/env: {A: b}\n&/=top_expected' 's/^  fsm:$/  fsmx:/=fsm_expected' '/^  fsm:$/d=fsm_expected'; do
-  check "test.yml: a change for ${e##*=} names the first differing line and that function [${e%=*}]" ty_why "${e%=*}" "${e##*=}"
+  check "test.yml: a change for ${e##*=} names the first differing line and that function [${e%=*}]" ty_why test_yml_ok "$T" "${e%=*}" "${e##*=}"
 done
 
 sed "s/^name: .*/name: x/" "$T" > "$Y/why.yml"; why=$(test_yml_ok "$Y/why.yml" 2>&1)
@@ -977,6 +1037,7 @@ EOF
 sed -i "s/@H@/$H/; s/@D@/$D/; s/@M@/\\o043/" "$Y/every.yml"
 sweep_bg() { { "${@:2}" > "$Y/sweep.$1"; echo $? > "$Y/sweep.$1.rc"; } & }
 sweep_ok() { wait "$2" 2>/dev/null; [ "$(cat "$Y/sweep.$1.rc" 2>/dev/null)" = 0 ] && [ -f "$Y/sweep.$1" ] && [ ! -s "$Y/sweep.$1" ]; }
+sweep_bg word prop_uses_word; word_check=$!
 ATS=(end above)
 position_case() {
   local form=$1 i=$2 at=$3 scratch=$4 copy=("${lines[@]}") line=${lines[$2]} got=0 want=1
@@ -999,9 +1060,12 @@ position_group() {
   done
   printf %s "$ran" > "$Y/ran.$group"
 }
+distinct() { printf '%s\0' "$@" | sort -zu | tr -dc '\0' | wc -c; }
 positions_ok() {
-  local lines g p=() n bad=0
-  mapfile -t lines < "$1"; shift
+  local lines g p=() n bad=0 size=$2
+  mapfile -t lines < "$1"; shift 2
+  n=$(($(distinct "$@") * ${#lines[@]} * $(distinct "${ATS[@]}")))
+  [ "$n" = "$size" ] || { echo "the table has $n cases, not the $size expected"; return 1; }
   for g in 0 1 2 3; do
     rm -f "$Y/sweep.at$g" "$Y/sweep.at$g.rc" "$Y/ran.$g"
     sweep_bg "at$g" position_group "$g" "$@"; p[g]=$!
@@ -1009,28 +1073,30 @@ positions_ok() {
   for g in 0 1 2 3; do
     sweep_ok "at$g" "${p[g]}" || { bad=1; cat "$Y/sweep.at$g"; echo "group $g did not end clean"; }
   done
-  n=$(($# * ${#lines[@]} * ${#ATS[@]}))
   [ "$n" -gt 0 ] && cmp -s <(cat "$Y"/ran.[0-3] 2>/dev/null | sort -n) <(seq 0 $((n-1))) || { bad=1; echo "the $n cases did not each run once"; }
   [ $bad = 0 ]
 }
-every_position() {
-  local m=$'\043'
-  local forms=(" $m plain" " $m note: \"fast\" runner" " $m was: 'write'" " $m was: \"write\" before" " $m it's" " $m a: \"" " $m [ ? \\x41" " $m { !t \"a\\\\b\": c" "  $m image: node" " $m run: |" " $m \${{ x }}: y" $'\t'"$m 'x'" " $m permissions" " $m uses: a/b@v4")
-  positions_ok "$Y/every.yml" "${forms[@]}"
-}
+M=$'\043'
+POS_FORMS=(" $M plain" " $M note: \"fast\" runner" " $M was: 'write'" " $M was: \"write\" before" " $M it's" " $M a: \"" " $M [ ? \\x41" " $M { !t \"a\\\\b\": c" "  $M image: node" " $M run: |" " $M \${{ x }}: y" $'\t'"$M 'x'" " $M permissions" " $M uses: a/b@v4")
+every_position() { positions_ok "$Y/every.yml" 840 "${POS_FORMS[@]}"; }
 check "comments: every form at every line of a valid workflow is accepted, but for the listed positions" every_position
 printf 'permissions:\n  contents: read\njobs:\n  a:\n    steps:\n      - uses: a/b@%s\n' "$H" > "$Y/small.yml"
 PF=(' \043 one' ' \043 two'); PF=("${PF[@]//\\043/$'\043'}")
-faulty() { ( positions_ok "$Y/small.yml" "${PF[@]}" >/dev/null; eval "real_$(declare -f position_group)"; eval "position_group() { $1; }"; positions_ok "$Y/small.yml" "${PF[@]}" >/dev/null ); }
-check "positions_ok: true for a small table with every case as expected" positions_ok "$Y/small.yml" "${PF[@]}"
-why=$(positions_ok "$Y/small.yml" "${PF[@]}" ' plain'); rc=$?
+faulty() { ( positions_ok "$Y/small.yml" 24 "${PF[@]}" >/dev/null; eval "real_$(declare -f position_group)"; eval "position_group() { $1; }"; positions_ok "$Y/small.yml" 24 "${PF[@]}" >/dev/null ); }
+check "positions_ok: true for a small table with every case as expected" positions_ok "$Y/small.yml" 24 "${PF[@]}"
+why=$(positions_ok "$Y/small.yml" 36 "${PF[@]}" ' plain'); rc=$?
 check "positions_ok: a wrong case fails and names its form and line" eval '[[ $rc = 1 && $why == *"want=1 end line 1: "*plain* ]]'
 check "positions_ok: true through the wrapper when a group is unchanged" faulty 'real_position_group "$@"'
 check "positions_ok: false when a group is killed" eval '! faulty "[ \$1 != 2 ] || kill -9 \$BASHPID; real_position_group \"\$@\""'
 check "positions_ok: false when a group writes no result" eval '! faulty "[ \$1 = 2 ] || real_position_group \"\$@\""'
 check "positions_ok: false when a group leaves cases out" eval '! faulty "[ \$1 != 1 ] || set -- \"\${@:1:\$#-1}\"; real_position_group \"\$@\""'
 check "positions_ok: false when a group runs the cases of another group" eval '! faulty "[ \$1 != 1 ] || eval \"\$(declare -f real_position_group | sed \"s/== group/== 0/\")\"; real_position_group \"\$@\""'
-check "positions_ok: false for a table with no case" eval '! positions_ok /dev/null "${PF[@]}" >/dev/null'
+check "positions_ok: false for a table with no case" eval '! positions_ok /dev/null 0 "${PF[@]}" >/dev/null'
+short_table() { local why; why=$("$@") && return 1; [[ $why == *" cases, not the "* ]] || { echo "$why"; return 1; }; }
+check "comment table: a shortened form list fails on its size" eval '( POS_FORMS=("${POS_FORMS[@]:1}"); short_table every_position )'
+check "comment table: a shortened position list fails on its size" eval '( ATS=(end); short_table every_position )'
+check "comment table: a form that is a copy of another fails on its size" eval '( POS_FORMS[1]=${POS_FORMS[0]}; short_table every_position )'
+check "comment table: a position that is a copy of another fails on its size" eval '( ATS=(end end); short_table every_position )'
 RP="permissions:\n  contents: read"
 for v in "permissions: \043 a \"b\"\n  contents: read \043 c \"d\"" "permissions: \043 'b'\n  contents: read  \043 'd'" "permissions: \043 it's\n  contents: read \043 \"" \
   "permissions: \043 permissions\n  contents: read" "x: y \043 a \"\n$RP" "on:\n  - run: |\n      echo \"a \043 b\" \043 don't\n$RP"; do
@@ -1076,6 +1142,25 @@ for v in 'a tag alone=    container: node:20' 'no digest in the long form=    co
 done
 image_case '    container: node'
 check "images: the refusal names the line and the accepted form" eval '[[ $(actions_pinned "$Y/image.yml" 2>&1) == *"image.yml:5: "*"; accepted: "*"@sha256:"* ]]'
+hidden_key() { image_case "$1"; plain_yaml "$Y/image.yml" && [[ $(actions_pinned "$Y/image.yml" comment 2>&1) == *"image.yml:5: $2"* ]]; }
+for v in '["a]", *k : c]' '["[", *k : c]' "['}', *k : c]" '["{x}", "b", *k : c]' '["a]b", &n *k : c]'; do
+  check "images: an alias key after a quoted bracket is refused: $v" hidden_key "    x: $v" 'an alias as a key'
+done
+for v in '["a]", <<: c]' "['{', <<: c]"; do
+  check "images: a merge key after a quoted bracket is refused: $v" hidden_key "    x: $v" 'a merge or expression key'
+done
+image_case '    x: ["a]", "*b : c", "<<: d", e]'
+check "images: quoted items holding brackets and key-like text stay accepted" actions_pinned "$Y/image.yml" comment
+image_case '    x: ["a]", "c, *k : d"]'
+check "images: alias text inside a quoted item after a quoted bracket is accepted" actions_pinned "$Y/image.yml" comment
+check "images: an apostrophe before alias text in a list is still refused" hidden_key "    run: echo [it's, *k : c]" 'an alias as a key'
+quoted=$(printf '"b%d", ' {1..20}; printf "'c%d', " {1..20})
+for v in "[$quoted d]" "[$quoted*k : c]"; do
+  image_case "    x: $v"
+  timeout 20 bash -c 'actions_pinned "$1" comment' _ "$Y/image.yml" 2>/dev/null; rc=$?
+  want=0; [[ $v != *'*k'* ]] || want=1
+  check "images: a list of 40 quoted items is decided in time, verdict $want" test "$rc" = "$want"
+done
 prop_images() {
   local c i n want got yes=0 no=0 key ref rows where
   seed_rng 20261226
@@ -1207,6 +1292,95 @@ for e in ci.yml .late.yaml late.txt; do
   sed '$a\    permissions: write-all' "$Y/ro.yml" > "$Y/inst/.github/workflows/$e"
   check "installed workflows: refused for write access in $e" eval '! each_workflow read_only "$Y/inst" >/dev/null'
 done
+CAR="$Y/car"; W1=.github/workflows/w.yml
+car_git() { git -C "$CAR" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false "$@"; }
+car_repo() {
+  local path=${1:-$W1} ref=${2:-$H} note=${3:-'$Id$'}
+  CAR="$Y/car"
+  rm -rf "$CAR"; mkdir -p "$CAR/${path%/*}"; car_git init -q
+  printf 'permissions:\n  contents: read\n\043 %b\njobs:\n  - uses: a/b@%s\n' "$note" "$ref" > "$CAR/$path"
+  car_git add -A && car_git commit -qm base
+}
+car_smudged() {
+  local path=$1
+  printf '*.yml %s\n' "$2" > "$CAR/.gitattributes"; car_git add .gitattributes && rm "$CAR/$path" && car_git checkout -q -- "$path" &&
+    car_git diff --quiet HEAD -- "$path" && ! cmp -s <(car_git cat-file blob "HEAD:$path") "$CAR/$path"
+}
+car_refused() { local why; why=$(committed_as_read "$CAR" 2>&1); [ $? -eq 1 ] && [[ $why == *"$1"* ]]; }
+for v in 'eol=crlf' 'ident' 'working-tree-encoding=UTF-16LE-BOM'; do
+  for p in "$W1" "template/$W1"; do
+    check "committed bytes: $v on $p leaves a file git calls unchanged but with other bytes" eval 'car_repo "$p" && car_smudged "$p" "$v"'
+    check "committed bytes: refused for $v on $p" car_refused "$p: git would commit or check out other bytes"
+  done
+done
+car_filtered() {
+  car_repo "$W1" v4 && car_git config filter.pin.smudge "sed s/@v4/@$H/" && car_git config filter.pin.clean "sed s/@$H/@v4/" && car_smudged "$W1" filter=pin
+}
+check "committed bytes: a filter makes an unpinned commit read as pinned" eval 'car_filtered && actions_pinned "$CAR/$W1" comment && car_git cat-file blob "HEAD:$W1" | grep -q "@v4\$"'
+check "committed bytes: refused for that filter" car_refused "$W1: git would commit or check out other bytes"
+car_blob() { car_git cat-file blob "HEAD:$1"; }
+car_unseen() {
+  ! cmp -s <(car_blob "$1") "$CAR/$1" && [ "$(car_git hash-object --no-filters -- "$1")" = "$(car_git hash-object --path="$1" -- "$1" 2>/dev/null)" ]
+}
+car_cloned() {
+  car_git add .gitattributes 2>/dev/null && car_git commit -qm attributes && rm -rf "$Y/car.clone" &&
+    git clone -q "$CAR" "$Y/car.clone" 2>/dev/null && CAR="$Y/car.clone" && car_unseen "$W1"
+}
+for sep in '\xe2\x80\xa8' '\xc2\x85'; do
+  car_repo "$W1" "$H" "note$sep    container: node:20"
+  printf '*.yml working-tree-encoding=ASCII//TRANSLIT\n' > "$CAR/.gitattributes"
+  check "committed bytes: a clone reads a line break $sep as a comment the checks accept" eval \
+    'car_cloned && grep -qa "note?    container" "$CAR/$W1" && actions_pinned "$CAR/$W1" comment && car_blob "$W1" > "$Y/blob.yml" && ! actions_pinned "$Y/blob.yml" comment 2>/dev/null'
+  check "committed bytes: refused for that transliteration of $sep" car_refused "$W1: git would commit or check out other bytes"
+done
+car_repo "$W1" "$H" 'note\xc2\x85 x'
+printf '%s\n' '.gitattributes working-tree-encoding=UTF-16LE-BOM' '*.yml working-tree-encoding=ASCII//TRANSLIT' > "$Y/rules"
+{ printf '\xff\xfe'; iconv -f UTF-8 -t UTF-16LE "$Y/rules"; } > "$CAR/.gitattributes"; cp "$Y/rules" "$CAR/.git/info/attributes"
+check "committed bytes: a clone's own .gitattributes can hide the rule that converted a workflow" eval \
+  'car_cloned && car_git check-attr working-tree-encoding -- "$W1" | grep -q unspecified'
+check "committed bytes: refused for a hidden rule" car_refused "$W1: git would commit or check out other bytes"
+car_repo; ln -s '*.yml ident' "$CAR/.gitattributes"
+check "committed bytes: a clone follows rules from a .gitattributes that is a link" eval 'car_cloned 2>/dev/null'
+check "committed bytes: refused for rules from a link" eval 'car_refused "$W1: git would commit or check out other bytes"'
+car_smudge_only() {
+  car_repo "$W1" v4 && car_git config filter.pin.smudge "sed s/@v4/@$H/" && printf '*.yml filter=pin\n' > "$CAR/.gitattributes" &&
+    car_git add .gitattributes && rm "$CAR/$W1" && car_git checkout -q -- "$W1" && car_unseen "$W1" && actions_pinned "$CAR/$W1" comment
+}
+check "committed bytes: a filter with no clean step makes an unpinned commit read as pinned" car_smudge_only
+check "committed bytes: refused for a filter with no clean step" car_refused "$W1: git would commit or check out other bytes"
+for p in '.github/workflows/w\xc3\xa9 "x".yml' $'.github/workflows/two\nlines.yml'; do
+  p=$(printf '%b' "$p")
+  car_repo "$p"
+  check "committed bytes: accepted for the unusual name $(printf %q "$p")" committed_as_read "$CAR"
+  printf '* ident\n' > "$CAR/.gitattributes"; printf '\043 $Id: x $\n' > "$CAR/$p"
+  check "committed bytes: refused under its real name $(printf %q "$p")" car_refused "$(printf '%q' "$CAR/$p"): git would commit"
+done
+for v in '*.yml -text' '* text=auto eol=lf' '*.sh text eol=lf' '*.yml eol=lf'; do
+  car_repo; printf '%s\n' "$v" > "$CAR/.gitattributes"
+  check "committed bytes: accepted with the attribute rule $v" committed_as_read "$CAR"
+done
+car_repo; printf '\043 an uncommitted edit\n' >> "$CAR/$W1"
+check "committed bytes: accepted with an uncommitted edit" eval '! car_git diff --quiet && committed_as_read "$CAR"'
+car_repo; printf '*.yaml ident\n' > "$CAR/.gitattributes"; printf '\043 $Id: x $\n' > "$CAR/.github/workflows/new.yaml"
+check "committed bytes: an untracked workflow is left out" committed_as_read "$CAR"
+check "committed bytes: the same file is refused once tracked" eval 'car_git add -A && car_refused new.yaml'
+car_repo; rm "$CAR/$W1"
+check "committed bytes: refused when a tracked workflow cannot be read" car_refused "$W1"
+car_repo; car_git rm -q --cached "$W1"
+check "committed bytes: refused when no workflow is tracked" car_refused 'no tracked workflow'
+car_repo
+check "committed bytes: refused when git cannot list" eval '(git() { return 128; }; car_refused "git cannot list")'
+for op in hash-object ' --stdin ' cat-file ' --verify ' --absolute-git-dir; do
+  check "committed bytes: refused when git fails at $op" eval '(git() { [[ " $* " != *"$op"* ]] || return 128; command git "$@"; }; car_refused "$W1")'
+done
+car_repo; : > "$CAR/$W1"; car_git commit -qam empty
+check "committed bytes: a failed checkout read is not taken for an empty workflow" eval 'committed_as_read "$CAR" && (git() { [[ " $* " != *" cat-file "* ]] || return 128; command git "$@"; }; car_refused "$W1")'
+check "committed bytes: refused when no empty folder can be made" eval '(mktemp() { return 1; }; car_refused "cannot compare")'
+rm -rf "$CAR/.git"; echo 'gitdir: /nonexistent' > "$CAR/.git"
+check "committed bytes: refused with a broken .git" car_refused 'git cannot list'
+rm "$CAR/.git"
+check "committed bytes: a copy with no .git has nothing committed to compare" committed_as_read "$CAR"
+check "every tracked workflow file of this repository is committed as read" committed_as_read "$ROOT"
 job_sweep() { local first last; read -r first last <<<"$(job_span "$T" "$1")"; [ -n "$first" ] && [ "$last" -gt "$first" ] && decoy_sweep "$TY_FNS" test_yml_ok "$T" "$first" "$last"; }
 sweep_bg clean true; p=$!
 check "sweep_ok: true for a sweep that ended clean" sweep_ok clean "$p"
@@ -1385,20 +1559,21 @@ check "check.yml: accepted with comment and blank lines outside the run blocks" 
 
 for e in 's/fetch-depth: 0/fetch-depth: 1/=check_job' 's/^          GH_TOKEN: .*/&\n          X: y/=check_fetch' '$a\      - run: true=check_run' \
   's/^      - name: Run the base copy.*/      - run: true\n&/=check_fetch'; do
-  sed "${e%=*}" "$CY" > "$Y/why.yml"; why=$(check_yml_ok "$Y/why.yml" 2>&1)
-  check "check.yml: a change for ${e##*=}_expected names that function [${e%=*}]" grep -qx "a wanted change goes in ${e##*=}_expected in tests/ci_test.sh" <<<"$why"
+  check "check.yml: a change for ${e##*=}_expected names that function [${e%=*}]" ty_why check_yml_ok "$CY" "${e%=*}" "${e##*=}_expected"
 done
 CY_IN_RUN=$(awk '/^        run: \|$/ { on = 1; last = NR; next } on && /^          / { for (i = last; i < NR; i++) print i; last = NR; next } { on = 0 }' "$CY" | tr '\n' ' ')
 cy_sweep() { decoy_sweep "$CY_FNS" check_yml_ok "$CY" 0 "$(wc -l < "$CY")" "$CY_IN_RUN"; }
 sweep_bg check_yml cy_sweep; sweep_check=$!
 
 cy_fixture() {
-  local O="$Y/origin" C="$Y/clone"; rm -rf "$O" "$C"; mkdir -p "$O/tests" "$O/docs"; git -C "$O" init -q -b main
+  local O="$Y/origin" C="$Y/clone" f; rm -rf "$O" "$C"; mkdir -p "$O/tests" "$O/docs"; git -C "$O" init -q -b main
   git -C "$O" config user.email t@example.com; git -C "$O" config user.name t
-  cp -R "$ROOT/template/.github" "$O/.github"; rm -rf "$O/.github/workflows"
+  cp -R "${CY_REPO:-$ROOT/template}/.github" "$O/.github"; rm -rf "$O/.github/workflows"
+  [ -z "${CY_REPO-}" ] || { mkdir "$O/template"; cp -R "$CY_REPO/template/.github" "$O/template/.github"; }
+  for f in ${CY_BASE-}; do mkdir -p "$O/$(dirname "$f")"; echo approved > "$O/$f"; done
   printf 'it works\nsecond line\n' > "$O/tests/a_test.rs"; echo rules > "$O/CLAUDE.md"; echo hi > "$O/docs/a.md"
   git -C "$O" add -A; git -C "$O" commit -qm base
-  git -C "$O" checkout -qb pr; case "$1" in docs) echo more >> "$O/docs/a.md" ;; test) git -C "$O" rm -q tests/a_test.rs ;; esac
+  git -C "$O" checkout -qb pr; case "$1" in docs) echo more >> "$O/docs/a.md" ;; test) git -C "$O" rm -q tests/a_test.rs ;; *) echo 'exit 0' > "$O/$1" ;; esac
   git -C "$O" add -A; git -C "$O" commit -qm pr; HEAD_SHA=$(git -C "$O" rev-parse HEAD)
   git -C "$O" checkout -q main; echo moved >> "$O/CLAUDE.md"; git -C "$O" add -A; git -C "$O" commit -qm "base moves on"; BASE_SHA=$(git -C "$O" rev-parse HEAD)
   git -C "$O" branch -D -q pr 2>/dev/null; git -C "$O" update-ref -d refs/heads/pr 2>/dev/null
@@ -1432,6 +1607,36 @@ for spec in 'out_clean=a printf of the header=s/^( +)git -c .*$/&\n\1printf "%s\
   IFS='=' read -r fn what e <<<"$spec"
   check "check.yml run lines: $fn refuses $what" cy_leaks "$fn" "$e"
 done
+
+RCY="$ROOT/.github/workflows/check.yml"
+check "this repo's check.yml is the template's, byte for byte" cmp -s "$CY" "$RCY"
+CY_BASE="docs/plan/plan.md docs/plan/APPROVED docs/plan/items/FEAT-a/plan.md docs/plan/items/FEAT-a/APPROVED"
+own_pr() { CY_REPO=$ROOT cy_run "$1" "$RCY"; }
+for f in $CY_BASE CLAUDE.md .github/scripts/check.sh template/.github/scripts/check.sh; do
+  own_pr "$f"; rc=$?
+  check "this repo's merge gate: a pull request that changes $f fails" bash -c "[ $rc = 1 ] && grep -qxF 'FAIL protected-untouched: changed: $f' '$Y/cy.out'"
+done
+own_pr docs; rc=$?
+check "this repo's merge gate: a pull request that changes no protected file and weakens no test passes" bash -c "[ $rc = 0 ] && grep -qx 'CHECKS PASS' '$Y/cy.out'"
+own_pr test; rc=$?
+check "this repo's merge gate: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
+unset CY_BASE
+
+WR="$Y/wr"; mkdir -p "$WR/.github/scripts" "$WR/template/.github/scripts"
+for s in check.sh check-hidden-unicode.sh; do
+  cp "$ROOT/.github/scripts/$s" "$WR/.github/scripts/"
+  printf 'printf "<%%s>\\n" template "$@"; exit 3\n' > "$WR/template/.github/scripts/$s"
+  out=$(bash "$WR/.github/scripts/$s" -- a 'b c' 2>&1); rc=$?
+  check "root $s runs the template's, with its arguments and exit status" test "$rc:$out" = $'3:<template>\n<-->\n<a>\n<b c>'
+done
+
+check "test.yml bash job runs the template's hidden character check, not skippable" unskippable "$T" bash 'bash template\/\.github\/scripts\/check-hidden-unicode\.sh'
+HC="$Y/hc"; mkdir -p "$HC/template/.github/scripts"; cp "$ROOT/template/.github/scripts/check-hidden-unicode.sh" "$HC/template/.github/scripts/"
+git init -q "$HC" && git -C "$HC" add -A
+hc_step() { local run; run=$(job_block "$T" bash | sed -n 's/^      - run: \(.*check-hidden-unicode.*\)$/\1/p'); [ -n "$run" ] && (cd "$HC" && bash -e -c "$run") > "$Y/hc.out" 2>&1; }
+check "test.yml hidden character step: passes a clean tree" hc_step
+printf 'a \xe2\x80\xae b\n' > "$HC/planted.sh"; git -C "$HC" add -A
+check "test.yml hidden character step: fails on a planted character and names it" eval '! hc_step && grep -q "^planted.sh:1:.* U+202E" "$Y/hc.out"'
 
 RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"
 export RALOG="$Y/ra.log"
@@ -1555,14 +1760,20 @@ check "run-all.sh: a failing suite fails its own shard only" eval '[ "$(tr -cd 1
 
 IT="$ROOT/tests/install_test.sh"; RT="$ROOT/tests/root_upgrade_test.sh"
 part_refused() { local out rc; out=$(env "$2=$3" timeout 20 bash "$1" 2>&1); rc=$?; [ "$rc" = 2 ] && [ "$(wc -l <<<"$out")" = 1 ] && [[ $out == "$2 must be"* ]]; }
-parts_of() { local PART=$2; eval "$(grep '^in_part() ' "$1")" && { in_part 1 && printf 1; in_part 2 && printf 2; true; }; }
+parts_of() { grep -qx "split_part $3" "$1" && env -u "$3" ${2:+"$3=$2"} bash -c "$(sed '/^split_part /q' "$1")"$'\nin_part 1 && printf 1; in_part 2 && printf 2; echo "${'"$3"'-}"' "$1"; }
 split_suites=("$IT ARMATURE_INSTALL_PART" "$RT ARMATURE_ROOT_UPGRADE_PART")
 for pair in "${split_suites[@]}"; do
   read -r file var <<<"$pair"; name=${file##*/}
   for v in '' 0 3 12 ' 1' '2 ' all; do
     check "$name: $var='$v' fails before any check" part_refused "$file" "$var" "$v"
   done
-  check "$name: no part runs both parts, part 1 and part 2 each run only their own" eval '[ "$(parts_of "$file" "")/$(parts_of "$file" 1)/$(parts_of "$file" 2)" = 12/1/2 ]'
+  check "$name: no part runs both parts, part 1 and part 2 each run only their own" eval '[ "$(parts_of "$file" "" "$var")/$(parts_of "$file" 1 "$var")/$(parts_of "$file" 2 "$var")" = 12/1/2 ]'
+done
+COPY='(^|[;&|{}()[:space:]])(function[[:space:]]+(in_part|split_part)($|[^A-Za-z0-9_])|(in_part|split_part)[[:space:]]*\()|(^|[;&|({[:space:]])PART='
+check "the split suites take the part check and in_part from _lib.sh alone" absent -E "$COPY" "$IT" "$RT"
+for v in 'in_part() { :; }' '\tin_part() { :; }' '\tsplit_part () { :; }' 'function in_part { :; }' ':;in_part() { :; }' '\tPART=1' ':;PART=1'; do
+  printf '%b\n' "$v" > "$Y/copy.sh"
+  check "a copy of the part check is found: $v" eval '! absent -E "$COPY" "$Y/copy.sh"'
 done
 prop_bad_parts() {
   local c pair file var
@@ -1613,22 +1824,36 @@ prop_ru_parts() {
 }
 check "property: over 12 generated AFFECTED lists every suite, new ones too, runs in exactly one part" eval '[ "${#RU_REAL[@]}" -ge 5 ] && prop_ru_parts'
 parts_shape() {
-  awk '/^if in_part 1; then$/ { if (s != 0) bad = 1; s = 1; next }
-    /^if in_part 2; then$/ { if (s != 1 || prev != "fi") bad = 1; s = 2; next }
-    /^echo "\$pass passed, \$fail failed"/ { if (s != 2 || prev != "fi") bad = 1; s = 3 }
+  awk 'function code(t) {
+      if (q != "") { if (!match(t, q == "\"" ? "^([^\"\\\\]|\\\\.)*\"" : "^[^\047]*\047")) return ""; t = substr(t, RLENGTH + 1); q = "" }
+      gsub(/\\.|"([^"\\]|\\.)*"|\047[^\047]*\047|(^|[ \t;])#.*/, "", t)
+      if (match(t, /["\047]/)) { q = substr(t, RSTART, 1); t = substr(t, 1, RSTART - 1) }
+      return t
+    }
+    /^if in_part 1; then$/ { if (s != 0 || q != "") bad = 1; s = 1; next }
+    /^if in_part 2; then$/ { if (s != 1 || q != "" || prev != "fi") bad = 1; s = 2; next }
+    /^echo "\$pass passed, \$fail failed"/ { if (s != 2 || q != "" || prev != "fi") bad = 1; s = 3 }
+    { opened = q; c = code($0) }
+    c ~ /(^|[^A-Za-z0-9_$.-])(if|elif|while)[ \t]+(![ \t]*(true|:)|false)([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
+    c ~ /(^|[^A-Za-z0-9_$.-])until[ \t]+(![ \t]*false|true|:)([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
+    c ~ /(^|[^A-Za-z0-9_$.-])(if|elif|while|until)[ \t]*(;|$)|(^|[;&|{(]|then|do|else)[ \t]*false[ \t]*&&/ { bad = 1 }
+    { gsub(/(^|[^A-Za-z0-9_$.-])exit[ \t]+[1-9]([ \t;)}&|]|$)/, " ", c) }
+    c ~ /(^|[^A-Za-z0-9_$.-])(exit|exec)([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
     /(^|[^_a-z])check "/ { n[s + 0]++ }
     /^export[ \t]/ { if (s == 1 || s == 2) bad = 1 }
     (s == 1 || s == 2) && !/^[ \t]*#/ {
       rest = $0
-      while (match(rest, /(^|[;&|{])[ \t]*([A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)|function[ \t]+[A-Za-z_][A-Za-z0-9_]*)/)) {
+      while (match(rest, /(^|[;&|{()!]|(^|[^A-Za-z0-9_$.-])(then|do|else|if|elif|while|until|time))[ \t]*([^ \t;&|{}()<>"\047=$`\\^!]+[ \t]*\([ \t]*\)|function[ \t]+[^ \t;&|{}()<>]+)/)) {
         f = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
-        sub(/^[;&|{]?[ \t]*(function[ \t]+)?/, "", f); sub(/[ \t]*\(\)$/, "", f)
-        if (s == 1) one[f] = 1; else delete one[f]
+        sub(/[ \t]*(\([ \t]*\))?$/, "", f); sub(/^.*[ \t;&|{()!]/, "", f)
+        if (f !~ /^[A-Za-z_][A-Za-z0-9_:.-]*$/) bad = 1
+        if (s == 1) one[f] = 1
+        else if (opened == "" && $0 ~ "^(function[ \t]+" f "|" f "[ \t]*\\()") delete one[f]
       }
       if (s == 2) for (f in one) if ($0 ~ "(^|[^A-Za-z0-9_$.-])" f "($|[^A-Za-z0-9_=.-])") bad = 1
     }
     { prev = $0 }
-    END { exit !(s == 3 && !bad && n[1] > 0 && n[2] > 0 && !n[0] && !n[3]) }' "$1"
+    END { exit !(s == 3 && q == "" && !bad && n[1] > 0 && n[2] > 0 && !n[0] && !n[3]) }' "$1"
 }
 check "install_test.sh: every check is inside exactly one of the two parts" parts_shape "$IT"
 printf 'if in_part 1; then\ncheck "a" x\nfi\nif in_part 2; then\ncheck "b" x\nfi\necho "$pass passed, $fail failed"\n' > "$Y/shape.ok"
@@ -1645,6 +1870,34 @@ ps_refused "a part 1 function called inside a check in part 2" -e "$PF" -e '/che
 ps_refused "a part 1 function defined with the function keyword" -e '/check "a"/i function h { true; }' -e '/check "b"/i h'
 check "parts_shape accepts a function of part 1 that part 2 defines again" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" -e "$PF" -e '/check "b"/i h() { false; }; h'
 check "parts_shape accepts a part 1 line that only quotes a definition" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" -e "/check \"a\"/i grep '^h()' x" -e '/check "b"/i h'
+both_ways() {
+  ps_refused "a part 1 function $1, called in part 2" -e "/check \"a\"/i $2" -e "/check \"b\"/i $3"
+  check "parts_shape accepts a part 1 function $1 that part 2 does not call" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" "/check \"a\"/i $2"
+}
+both_ways "defined after then" 'if true; then h() { :; }; fi' h
+both_ways "defined after do" 'for x in 1; do h() { :; }; done' h
+both_ways "defined after else" 'if x; then :; else h() { :; }; fi' h
+both_ways "defined after an opening bracket" '(h() { :; }; h)' h
+both_ways "defined in a case arm" 'case x in x) h() { :; };; esac' h
+both_ways "with a hyphen in its name" 'my-h() { :; }' my-h
+both_ways "with blanks inside its brackets" 'h ( ) { :; }' h
+ps_refused "a definition with a name that cannot be judged" '/check "a"/i a+b() { :; }'
+ps_refused "a use before its redefinition on one line" -e "$PF" -e '/check "b"/i h; h() { false; }'
+ps_refused "a redefinition that may not run" -e "$PF" -e '/check "b"/i x && h() { false; }' -e '/check "b"/i h'
+for v in 'exit 0' 'exit' '[ -n x ] && exit 0' 'true || exit $?' 'if x; then exit; fi' "x; exit 0 $M exit 1" \
+  'exit 256' 'exec true' 'if false; then' 'if ! true; then' 'while false; do' 'until true; do' 'false && {' 'elif false; then' 'if "false"; then'; do
+  ps_refused "in part 2: $v" "/check \"b\"/i\\  $v"
+  ps_refused "in part 1: $v" "/check \"a\"/i\\  $v"
+done
+ps_refused "a redefinition that is only text in a string" -e "$PF" -e "/check \"b\"/i x='one" -e "/check \"b\"/i h() { :; }'" -e '/check "b"/i h'
+ps_refused "a quote left open at the end of a part" '/check "b"/i x="open'
+ps_refused "a string that runs from part 1 into part 2" -e "/check \"a\"/i x='one" -e "/check \"b\"/i two'"
+ps_refused "a quote left open after the summary" '$a x="open'
+ps_refused "an exit 0 after the close of a string of two lines" -e "/check \"b\"/i x='one" -e "/check \"b\"/i two'; exit 0"
+for v in 'x || exit 1' "printf 'exit 0\\\\n' > x" "echo \"if false; then\" $M exit 0" 'x --exit-code $on_exit' "x=\$(y) $M it's; exit"; do
+  check "parts_shape accepts in part 2: $v" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" "/check \"b\"/i $v"
+done
+check "parts_shape accepts a string of two lines that holds exit 0" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" -e "/check \"b\"/i x='one" -e "/check \"b\"/i exit 0'"
 check "parts_shape refuses a missing file" eval '! parts_shape "$Y/shape.none" 2>/dev/null'
 check "parts_shape refuses an empty file" eval '! parts_shape "$Y/abs.empty"'
 
@@ -1653,4 +1906,5 @@ for j in bash fsm; do
   check "$j job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs" eval 'sweep_ok "$j" "${!w}" || { cat "$Y/sweep.$j"; false; }'
 done
 check "check.yml: every seeded decoy or spelling at every line of the file is refused exactly when it changes what runs" eval '[ "$(wc -w <<<"$CY_IN_RUN")" -eq 8 ] && sweep_ok check_yml "$sweep_check" || { cat "$Y/sweep.check_yml"; false; }'
+check "property: over 100 generated comments and uses: lines, refused exactly when not a plain pinned line or uses is a word of it" eval 'wait "$word_check" 2>/dev/null; cat "$Y/sweep.word"; [ "$(cat "$Y/sweep.word.rc" 2>/dev/null)" = 0 ]'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
