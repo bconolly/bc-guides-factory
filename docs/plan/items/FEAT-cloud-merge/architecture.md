@@ -12,7 +12,7 @@ Item `FEAT-cloud-merge`. Only what this item changes. Read with `docs/plan/archi
 | `close-feature/SKILL.md` | runs it, asks the owner, resolves conflicts | hold any of the checks |
 | `settings.unattended.json` | denies the script | change any other rule |
 
-No data store, transactions, events or tiers. `template/.claude/settings.json`, the plan gate and the hooks do not change.
+No data store, transactions, events or tiers. `template/.claude/settings.json` and the plan gate do not change. `item-dir.sh` gains one value, the number of matches `item_named` found; what it answers to the gate stays the same (owner, 26/12/2026).
 
 **A guard rail, not a fence.** An agent can already run `git pull` and get the same merge with no checks.
 
@@ -37,8 +37,9 @@ The whole script sits in one function called on its last line, because the merge
 ### Finding the item
 
 1. `item_resolve`. State `item` is a live item: go on. State `legacy` is refused.
-2. Otherwise the item may be archived already, which is the usual case when a second feature has closed. Call `item_named` on `docs/plan/archive`. It matches marker line 4 with the branch. `plan-approval` step 6 writes line 4 on `item/<id>` branches too, so one call covers both kinds of branch.
-3. No match is refused. So are two matches, which happen when a branch name is used again. The guide already says never to do that.
+2. A link in the way, or two live matches, is refused here, before the archive is looked at.
+3. Otherwise the item may be archived already, which is the usual case when a second feature has closed. Call `item_named` on `docs/plan/archive`. It matches marker line 4 with the branch. `plan-approval` step 6 writes line 4 on `item/<id>` branches too, so one call covers both kinds of branch.
+4. No match is refused. So are two matches, which happen when a branch name is used again. The guide already says never to do that.
 
 ### Refusals, in this order (exit 2)
 
@@ -149,7 +150,7 @@ No app, so no walking skeleton. Build in order. Line counts are estimates and in
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
-| FEAT-cloud-merge-T1 | Checks before anything changes | S1 | AC-2, AC-4 | `template/.claude/skills/close-feature/merge-main.sh` (new), `.claude/skills/close-feature/merge-main.sh` (new, exact copy), `tests/merge_main_test.sh` (new), `tests/run-all.sh`, `docs/harness-changes/FEAT-cloud-merge.md` (new) | 340 | for generated branches and markers, an item is found exactly when `item-dir.sh` finds one live or archived; every refusal leaves the branch, index and files the same |
+| FEAT-cloud-merge-T1 | Checks before anything changes | S1 | AC-2, AC-4 | `template/.claude/skills/close-feature/merge-main.sh` (new), `.claude/skills/close-feature/merge-main.sh` (new, exact copy), `template/.claude/hooks/item-dir.sh` (reports how many live items matched), `.claude/hooks/item-dir.sh` (exact copy), `tests/merge_main_test.sh` (new), `tests/run-all.sh`, `docs/harness-changes/FEAT-cloud-merge.md` (new) | 340 | for generated branches and markers, an item is found exactly when `item-dir.sh` finds one live or archived; every refusal leaves the branch, index and files the same |
 | FEAT-cloud-merge-T2 | Fetch and merge | S1 | AC-1, AC-2, AC-3, AC-5, AC-6, AC-7 | the same script, copy and test, `tests/run-all.sh` (measured weight), `docs/harness-changes/FEAT-cloud-merge.md` | 380 | for generated histories, exit 0 or 1 means that exact commit is open with no `APPROVED`, exit 2 or 3 changes no file, and hostile names never reach the output |
 | FEAT-cloud-merge-T3 | Back out | S1 | AC-6, AC-8 | the same script, copy and test, `docs/harness-changes/FEAT-cloud-merge.md` | 170 | for generated conflicts, merge then back out gives the starting state |
 | FEAT-cloud-merge-T4 | Unattended stays shut | S1 | AC-11 | `capabilities/autonomous/settings.unattended.json`, `capabilities/autonomous/README.md`, `tests/autonomous_settings_test.sh`, `tests/fixtures/gate-tests.txt` (pins the new check), `docs/harness-changes/FEAT-cloud-merge.md` | 40 | n/a: static list |
