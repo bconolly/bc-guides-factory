@@ -20,3 +20,5 @@
 | 26/12 | S1 | FEAT-overlap-T3 | .claude/skills/plan-approval/SKILL.md | changed | Byte for byte copy of the template file: the overlap question, its record and the commits. Owner approved, 25/12/2026. | AC-5, AC-7, AC-8, AC-9 |
 | 26/12 | S1 | FEAT-overlap-T3 | .claude/skills/build-slice/SKILL.md | changed | Byte for byte copy of the template file: the overlap check before a slice. Owner approved, 25/12/2026. | AC-6 |
 | 26/12 | S1 | FEAT-overlap-T3 | .claude/skills/close-feature/SKILL.md | changed | Byte for byte copy of the template file: the overlap check at the close, and main named by its full ref. Owner approved, 25/12/2026. | AC-6 |
+| 26/12 | S1 | FEAT-overlap-S1-fix1 | template/.claude/skills/plan-approval/check-overlap.sh | changed | A git that crashes no longer adds a shell line to the output. A crash while reading the date of `origin/main` now stops the check in place of showing an empty date. | AC-4, AC-8 |
+| 26/12 | S1 | FEAT-overlap-S1-fix1 | tests/overlap_test.sh | changed | Adds a test with a git stand-in that kills itself, so a crash is checked on any git version. No check removed or weakened. | AC-4, AC-8 |

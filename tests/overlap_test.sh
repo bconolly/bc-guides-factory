@@ -552,6 +552,21 @@ safe_git() {
 }
 check "git runs without fetching, locking or replacing, and the temporary folder goes" safe_git
 
+crash_at() { shim git "case \"\$*\" in $1) kill -ABRT \$\$ ;; esac"; }
+stops_on_crash() { crash_at "$1"; PATH="$W/bin:$PATH" stopped "$2" FEAT-a; }
+reports_crash() { crash_at "$1"; PATH="$W/bin:$PATH" run FEAT-a; gives 1 "UNREADABLE: $2" && hasnt Aborted; }
+crashed() {
+  local at bad=0
+  on_main crash; item FEAT-c item/FEAT-c src/pay.rs; plan_of FEAT-a src/pay.rs
+  for at in '"for-each-ref --sort"*' '"for-each-ref --merged"*' '"for-each-ref --format"*'; do stops_on_crash "$at" 'the branches cannot be listed' || bad=1; done
+  stops_on_crash '*docs/plan/archive/' 'origin/main cannot be read' || bad=1
+  reports_crash '"ls-tree -z "????????????????????????????????????????' 'origin/main (top folder)' || bad=1
+  reports_crash '"cat-file "*' 'FEAT-b (marker)' || bad=1
+  reports_crash '"diff-tree "*' 'FEAT-c (changed files)' || bad=1
+  rm "$W/bin/git"; return $bad
+}
+check "a git that crashes adds no shell line and is never a good answer" crashed
+
 stray_word() {
   local first second
   for first in b:c c:b; do
