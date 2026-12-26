@@ -1543,7 +1543,16 @@ wait_commits() {
 check "a wait before a slice keeps the gate shut after switching away and back" wait_commits
 wait_order() { local l; l=$(grep -F "before the slice's first task" "$bs") && [[ $l == *'On wait, record it'*'check-links.sh <id>` alone'*'rm -f -- docs/plan/items/<id>/APPROVED` alone'*'check-links.sh <id> && git add -- docs/plan/items/<id> && git commit'*'ask the owner to push'*'and stop'* ]]; }
 check "build-slice records the wait, checks links, deletes, commits and then stops, in that order" wait_order
-check "a changed plan's marker delete is committed too, unless bugfix says to commit nothing" has_all "$PAS" 'commit the delete as `build-slice` step 1 does on wait' 'unless `bugfix` step 10'
+check "build-slice stops and says so when the wait commit fails" has_all "$bs" 'If that commit fails, say the wait is not committed and the old approval is still in Git, then stop.'
+check "a changed plan's marker delete is committed only when step 6 allows an offer, with a fixed message" sh -c "grep -E '^8\\. ' '$PAS' | grep -qF 'then, unless step 6 says to make no offer, commit the delete as \`build-slice\` step 1 does on wait, with the message \`docs: <id> plan changed\`'"
+check "step 6 makes no commit offer during a task or while bugfix step 10 commits nothing" sh -c "grep -F 'Make no offer while' '$PAS' | grep -F 'a task row is \`building\`, \`built\`, \`reviewing\` or \`reviewed\`' | grep -qF 'bugfix\` step 10'"
+stale_marker_denies() {
+  local d m=docs/plan/items/FEAT-a/APPROVED; d=$(nf_dir) && nf_project "$d" item/FEAT-a && nf_item "$d" && mkdir -p "$d/src" &&
+    doc_run "$d" "$PAS" "$ROOT_AT" && doc_run "$d" "$PAS" "$ITEM_AT" && nf_commit "$d" && gate_allows "$d" "$d/src/a.txt" || { echo "no approved item"; return 1; }
+  echo '| T1 | building | 0 | base: x |' > "$d/docs/plan/items/FEAT-a/progress.md" && echo 'changed plan' > "$d/docs/plan/items/FEAT-a/plan.md"
+  doc_run "$d" "$bs" 'rm -f -- docs/plan/items/<id>/APPROVED' && git -C "$d" checkout -q HEAD -- "$m" && [ -f "$d/$m" ] && gate_denies "$d" "$d/src/a.txt" || { echo "the old marker opened the changed plan"; return 1; }
+}
+check "with a building row, the old marker brought back from git does not open a changed plan" stale_marker_denies
 check "close-feature names origin/main by its full ref in every command" sh -c "! grep -qE '(^|[^/])origin/main' '$OCF' '$PAS'"
 check "plan-approval says when a wait ends and what a refused or stopped merge needs" has_all "$PAS" 'A wait ends when the other item is on `main`' '`git status --short` must show no uncommitted code' 'there is nothing to abort: show the owner the files' 'ask the owner how to go on' 'After the merge, start step 4 again'
 check "the card says the other item merges first" has_all "$PAS" '`Wait: <other id> merges first, then <what waiting does at this point>`'
