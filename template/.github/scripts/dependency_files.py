@@ -18,7 +18,10 @@ NPM_PRE = rf"({NPM_NUMBER}|\d{{0,14}}[A-Za-z-][0-9A-Za-z-]{{0,60}})"
 NPM_VERSION = rf"v?{NPM_PART}(\.{NPM_PART}(\.{NPM_PART}(-{NPM_PRE}(\.{NPM_PRE}){{0,8}})?)?)?"
 NPM_COMPARATOR = rf"([~^]|[<>]=?|=)? *{NPM_VERSION}"
 NPM_SET = rf"({NPM_VERSION} +- +{NPM_VERSION}|{NPM_COMPARATOR}( +{NPM_COMPARATOR})*)?"
-NPM_RANGE = rf" *{NPM_SET}( *\|\| *{NPM_SET})* *"
+NPM_SEMVER_LIMIT = 256
+NPM_TARBALL = (".tgz", ".tar.gz", ".tar")
+NPM_LOCAL_PROTOCOLS = ("workspace:", "link:", "portal:", "catalog:")
+NPM_FOLDER = r"(file:|\.|/|~/|[a-z]:[\\/])"
 NPM_SHRINKWRAP = "has its own npm-shrinkwrap.json, so npm installs what that lists, unchecked"
 NPM_UNRESOLVED = ('no "resolved" URL, and npm install does not add one to an existing lock file: delete it and '
                   "node_modules, then run npm install --omit-lockfile-registry-resolved=false --before={}")
@@ -56,13 +59,35 @@ def npm_alias(spec):
     return (name, wanted) if name else (spec[4:], "")
 
 
+def npm_specs(data):
+    """(where, name, spec) for every spec a package.json gives, `where` being "dependency" or the
+    override that holds it. A `$name` is the spec of that direct dependency. npm reads `overrides`,
+    yarn `resolutions` and pnpm `pnpm.overrides`."""
+    direct = {}
+    for table in NPM_TABLES:
+        for name, spec in (data.get(table) or {}).items():
+            direct[name] = str(spec)
+            yield "dependency", name, str(spec)
+    todo = [("overrides", (), data.get("overrides")), ("resolutions", (), data.get("resolutions")),
+            ("pnpm.overrides", (), (data.get("pnpm") or {}).get("overrides"))]
+    while todo:
+        field, chain, value = todo.pop()
+        if isinstance(value, dict):
+            todo += [(field, (*chain, key), inner) for key, inner in value.items()]
+        elif chain:
+            chain = chain[:-1] if chain[-1] == "." and chain[:-1] else chain
+            last = re.split(r"(?<![ |@<=])>", chain[-1])[-1]
+            name = re.search(r"(@[^/@]+/)?[^/@]+(?=(@[^/]*)?$)", last)
+            spec = str(value)
+            spec = direct.get(spec[1:], spec) if spec.startswith("$") else spec
+            yield f"{field} {' > '.join(chain)}", name[0] if name else last, spec
+
+
 def npm_names(text):
     """Registry dependency names in a package.json, using the real name for npm: aliases."""
-    data = json.loads(text)
     names = set()
-    for table in NPM_TABLES:
-        for key, spec in (data.get(table) or {}).items():
-            spec = str(spec)
+    for where, key, spec in npm_specs(json.loads(text)):
+        if where == "dependency":
             alias = npm_alias(spec)
             if alias:
                 names.add(alias[0])
@@ -74,7 +99,7 @@ def npm_names(text):
 def cargo_locked(text):
     """Locked versions in a Cargo.lock. An entry with no source is a workspace or path crate. A public
     source is stored as "", however the lock file spells it. Cargo also builds the one package of an
-    old `[root]` table."""
+    old `[root]` table. It asks for no npm tag, so the last two parts of the answer are empty."""
     data = tomllib.loads(text)
     packages = data.get("package", [])
     if not isinstance(packages, list):
@@ -91,7 +116,7 @@ def cargo_locked(text):
             if not source:
                 raise ValueError("a source cannot be empty")
             locked.add(Locked("cargo", name, version, "" if source in CARGO_PUBLIC_SOURCES else source))
-    return locked
+    return locked, (), {}
 
 
 def registry_spec(spec):
@@ -99,14 +124,24 @@ def registry_spec(spec):
     or file spec, npm ci can install that in place of the locked package."""
     alias = npm_alias(spec)
     spec = alias[1] if alias else spec
-    return not (spec.startswith(".") or spec.lower().endswith((".tgz", ".tar.gz", ".tar"))
+    return not (spec.startswith(".") or spec.lower().endswith(NPM_TARBALL)
                 or any(c in spec for c in ":/\\"))
 
 
+def local_spec(spec):
+    """Whether a spec names a folder or a workspace package of the project. A tarball file is not one."""
+    spec = spec.lower()
+    return spec.startswith(NPM_LOCAL_PROTOCOLS) or bool(re.match(NPM_FOLDER, spec)) and not spec.endswith(NPM_TARBALL)
+
+
 def npm_range(spec):
-    """Whether a registry spec is surely a range. npm takes what is not one as a tag."""
+    """Whether a registry spec is surely a range. npm takes what is not one as a tag. Each part is
+    matched alone, its spaces collapsed: one pattern over the whole spec can take exponential time."""
     alias = npm_alias(spec)
-    return bool(re.fullmatch(NPM_RANGE, alias[1] if alias else spec, re.ASCII))
+    text = alias[1] if alias else spec
+    if len(text) > NPM_SEMVER_LIMIT:
+        return False
+    return all(re.fullmatch(NPM_SET, re.sub(" +", " ", part).strip(" "), re.ASCII) for part in text.split("||"))
 
 
 def npm_key(name):
@@ -139,12 +174,14 @@ def npm_entries(data):
             raise ValueError(f'entry "{location}" is not a table')
         if any(key.startswith("_") for key in entry):
             raise ValueError(f'entry "{location}" has a key starting with _, which npm obeys but does not write')
+        if "link" in entry and type(entry["link"]) is not bool:
+            raise ValueError(f'entry "{location}": link is not true or false, and npm may read it as a link')
     return packages
 
 
 def npm_locked(text):
-    """Locked versions in a package-lock.json or npm-shrinkwrap.json, and the specs in it that npm ci
-    could install something else for. npm installs what is under a node_modules folder, whatever the
+    """Locked versions in a package-lock.json or npm-shrinkwrap.json, the tag specs its entries ask for,
+    and the folder names that are a link or have no registry URL. npm installs what is under a node_modules folder, whatever the
     entry says of itself; the root, a workspace folder and a link are local."""
     packages = npm_entries(json.loads(text))
     bundlers = tuple(f"{at}/node_modules/" for at, entry in packages.items()
@@ -181,9 +218,34 @@ def npm_locked(text):
         if not resolved and not (entry.get("inBundle") is True and location.startswith(bundlers)):
             issue = issue or NPM_UNRESOLVED
         locked.add(Locked("npm", name, version, resolved, integrity, issue))
+    return locked, tags, doubtful
+
+
+def npm_sources(text):
+    """The sources other than the registry that a package.json asks for, and its tag specs. npm ci
+    installs such a source even where the lock file still shows the registry version."""
+    locked, tags = set(), []
+    for where, name, spec in npm_specs(json.loads(text)):
+        if registry_spec(spec):
+            tags += [] if npm_range(spec) else [(name, spec)]
+        elif not local_spec(spec):
+            locked.add(Locked("npm", name, spec, spec, where))
+    return locked, tags, {}
+
+
+def locked_by(reads):
+    """The entries that the files of one commit give together, with each tag spec that npm ci may
+    fetch for a folder name which any lock file links or gives no registry URL."""
+    locked, tags, doubtful = set(), set(), {}
+    for found, asked, places in reads:
+        locked |= found
+        tags.update(asked)
+        for key, at in places.items():
+            doubtful.setdefault(key, set()).update(at)
     locked.update(Locked("npm", dep, spec, spec, str(sorted(doubtful[npm_key(dep)])), NPM_TAG)
                   for dep, spec in tags if npm_key(dep) in doubtful)
     return locked
 
 
-LOCK_READERS = {"Cargo.lock": cargo_locked, "package-lock.json": npm_locked, "npm-shrinkwrap.json": npm_locked}
+READERS = {"Cargo.lock": cargo_locked, "package-lock.json": npm_locked, "npm-shrinkwrap.json": npm_locked,
+           "package.json": npm_sources}

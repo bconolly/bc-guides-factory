@@ -8,6 +8,8 @@ only check that a package exists, so a new direct dependency must have been firs
 30 days ago. A hijacked maintainer can publish a bad version of a good package, so each version a
 Cargo.lock or npm lock file gains, transitive ones included, must be 7 days old and come from
 crates.io or registry.npmjs.org.
+npm ci installs a URL, git or tarball source named in a package.json even where the lock file
+shows the registry version, so no package.json or override may newly ask for one.
 Exit 0: none flagged. Exit 1: something flagged. Exit 2: no answer (fails closed).
 Allow a reviewed package with a line `cargo:<name>` or `npm:<name>` in
 .github/new-dependency-allowlist.txt. Details: docs/security-checks.md.
@@ -32,7 +34,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
     from ci_text import say
-    from dependency_files import LOCK_READERS, NPM_NAME, NPM_REGISTRY, cargo_names, npm_names
+    from dependency_files import NPM_NAME, NPM_REGISTRY, READERS, cargo_names, locked_by, npm_names
 except Exception as err:
     print(f"check-new-deps: cannot load ci_text.py or dependency_files.py ({type(err).__name__})", file=sys.stderr)
     sys.exit(2)
@@ -73,11 +75,12 @@ def manifest_names(rev, paths):
 
 
 def locked_at(rev, unreadable_is_empty):
-    """Every locked version in every lock file of one commit, each found in that commit's own tree."""
-    locked = set()
+    """Every locked version in every lock file of one commit, and every other source a package.json
+    of it asks for, each found in that commit's own tree."""
+    reads = []
     for entry in git("ls-tree", "-r", "-z", "--full-tree", rev).split("\0"):
         meta, _, path = entry.partition("\t")
-        reader = LOCK_READERS.get(path.rsplit("/", 1)[-1])
+        reader = READERS.get(path.rsplit("/", 1)[-1])
         if reader is None:
             continue
         mode, _, sha = meta.split()
@@ -87,11 +90,11 @@ def locked_at(rev, unreadable_is_empty):
             blob = subprocess.run(["git", "cat-file", "blob", sha], capture_output=True)
             if blob.returncode != 0:
                 raise CheckError(f"cannot read {path} at {rev}")
-            locked |= reader(blob.stdout.decode("utf-8"))
-        except (ValueError, RecursionError) as err:
+            reads.append(reader(blob.stdout.decode("utf-8")))
+        except (ValueError, RecursionError, AttributeError) as err:
             if not unreadable_is_empty:
                 raise CheckError(f"cannot read {path} at {rev}: {err}") from err
-    return locked
+    return locked_by(reads)
 
 
 def fetch(url, fixture):
@@ -205,7 +208,7 @@ def publish_dates(wanted, fixture):
 def check_versions(added, fixture, now):
     """Print each new locked version, those from another source first so a failed lookup cannot
     hide them. Return whether any was flagged, and the day by which every young one is old enough."""
-    foreign = [line for v in sorted(added) if not needs_lookup(v) for line in foreign_lines(v)]
+    foreign = list(dict.fromkeys(line for v in sorted(added) if not needs_lookup(v) for line in foreign_lines(v)))
     report(foreign)
     looked_up = sorted(v for v in added if needs_lookup(v))
     wanted = sorted({(v.kind, v.name) for v in looked_up})
