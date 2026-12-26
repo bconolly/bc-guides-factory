@@ -44,3 +44,4 @@ A generated test in CI:
 - AC-11: Replay runs when `ARMATURE_PASS_ENV` names a reserved variable: grading leaves it out and says so by name, never by value. The guides state the limits of the sandbox on a Mac, on self-hosted runners and on Ubuntu 26.04, the missing size limit, and the process group.
 - AC-12: Each CI run tries new generated cases, prints its seed, and passes for any seed unless there is a defect.
 - AC-13: Each changed file under `template/.claude/` has a byte-identical root copy that the owner accepted, and each changed harness path has a row.
+- AC-14: Every skill command that checks an item uses `check-links.sh --item <id>`, and the script refuses an id given without it. The two halves of the test on option-like ids can each fail.

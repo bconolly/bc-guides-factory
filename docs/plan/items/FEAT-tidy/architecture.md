@@ -2,7 +2,7 @@
 
 Checked on 25/12/2026 at commit `d78cd408`. Line numbers are for that commit. "Ran" means tried in a scratch folder; everything else was read. Nothing was run in a real sandbox, on a Mac or in PowerShell.
 
-## The 31 rows
+## The 33 rows
 
 None of the 25 S50 rows is already fixed.
 
@@ -39,6 +39,7 @@ None of the 25 S50 rows is already fixed.
 | S1-fix2-sec-2 | The cause is documented. srt is pinned at 0.0.83, with no 26.04 run | Add how to recheck, no canary, T7 (question 4) |
 | S1-fix4-code-2 | `replay.sh:222` stops the whole replay for a reserved name; `run-pilot.sh:85` stops early | Leave the name out of grading and say so, T7 |
 | S1-fix7-code-5 | Nothing at `replay.sh:343` or in the guide | One sentence in the guide, T7 |
+| P2-T3-fix1-code-2, P2-T3-fix1-code-3 | Added on 26/12/2026, after P2 merged. `plan-approval/SKILL.md` and `bugfix/SKILL.md` still give the id without `--item`, so a folder named `--root` would skip the item checks. One half of a test cannot fail | Use `--item`, drop the bare form, fix the test, T5 |
 
 ### Where the rows are wrong or out of date
 - S50-T1-sec-2 asks for globs in `denyWrite`. srt 0.0.83 skips patterns there on Linux (its README, lines 562 and 585), so they would protect nothing on Linux.
@@ -78,8 +79,8 @@ T1, then T2: they matter most and wait for nothing except the shared files named
 | `capabilities/autonomous/` (T2) | S35-T2 | T2 first |
 | `tests/harness_guard_test.sh`, `gate-tests.txt`, `docs/harness-changes.md` (T3) | S35-T5, S35-T8 | T3 after S35-T5, before S35-T8 |
 | `docs/plan/security.md` (T4) | S35-T4, S35-T8 | Any order, one new row each, with an approved change to the shared files |
-| `plan-approval`, `bugfix`, `check-links.sh`, `tests/{hooks,template}_test.sh` (T5) | FEAT-dry T1, T2, T3, T5 | T5 after all four |
-| `commissar.md`, `inquisitor.md` (T6) | S35-T2, S35-T8 | T6 after both |
+| `plan-approval`, `bugfix`, `check-links.sh`, `tests/{hooks,template}_test.sh` (T5) | FEAT-overlap; FEAT-dry T1, T2, T3, T5 | T5 after all of them |
+| `commissar.md`, `inquisitor.md` (T6) | S35-T2, S35-T8 (and FEAT-overlap changes `template_test.sh`) | T6 after all three |
 | `capabilities/benchmark/replay.sh`, `tests/replay_test.sh` (T7) | FEAT-dry T3 and T6; S35-T6 (the test) | T7 after all three |
 | `RUN-GUIDE.md` (T7) | S35-T8 | T7 after S35-T8 |
 | Test suites with minimum counts (T8) | S35-T6 | T8 last |
@@ -96,7 +97,7 @@ Size counts added and removed lines, tests and root copies included. All sizes a
 | FEAT-tidy-T2 | Unattended runs and item plans | FEAT-tidy Clear the S50 list | AC-3, AC-13 | `capabilities/autonomous/{run.sh,settings.unattended.json,README.md}`, `tests/{autonomous,autonomous_settings}_test.sh` | 80 | n/a: a fixed list of `items` states (none, folder, file, link, broken link) |
 | FEAT-tidy-T3 | Harness guard reports what it skips | FEAT-tidy Clear the S50 list | AC-4, AC-5, AC-6, AC-13 | `tests/harness_guard_test.sh`, `tests/fixtures/gate-tests.txt`, `docs/harness-changes.md` | 320 | for generated records, the parsed ids and bases are the generated ones, and one injected fault is named by file and line |
 | FEAT-tidy-T4 | SRE report reads every record **[owner]** | FEAT-tidy Clear the S50 list | AC-7 | `capabilities/sre/project/.github/sre/{records,report}.py`, `capabilities/sre/README.md`, `docs/plan/security.md`, `tests/sre_test.sh` | 160 | for generated task ids with and without a suffix, the report takes the whole id; for generated trees under the limit, every record is read |
-| FEAT-tidy-T5 | Deferred check and link checks **[owner]** | FEAT-tidy Clear the S50 list | AC-8, AC-9, AC-13 | `template/.claude/skills/build-slice/check-deferred.sh`, `template/.claude/skills/plan-approval/{check-links.sh,SKILL.md}`, `template/.claude/skills/bugfix/SKILL.md`, + root, `tests/{hooks,template}_test.sh` | 180 | for generated record trees, the check reads every record or exits 2 |
+| FEAT-tidy-T5 | Deferred check and link checks **[owner]** | FEAT-tidy Clear the S50 list | AC-8, AC-9, AC-13, AC-14 | `template/.claude/skills/build-slice/check-deferred.sh`, `template/.claude/skills/plan-approval/{check-links.sh,SKILL.md}`, `template/.claude/skills/bugfix/SKILL.md`, + root, `tests/{hooks,template}_test.sh` | 220 | for generated record trees, the check reads every record or exits 2 |
 | FEAT-tidy-T6 | Reviewer wording on copied checks **[owner]** | FEAT-tidy Clear the S50 list | AC-10, AC-13 | `template/.claude/agents/{commissar,inquisitor}.md`, + root, `tests/template_test.sh` | 60 | n/a: prose with static checks |
 | FEAT-tidy-T7 | Grading: proxy names and sandbox limits | FEAT-tidy Clear the S50 list | AC-11 | `capabilities/_lib/{pass-env,grade-env}.sh`, `capabilities/benchmark/{replay.sh,run-pilot.sh,RUN-GUIDE.md}`, `capabilities/active-security/README.md`, `tests/{replay,benchmark_pilot}_test.sh` | 140 | for generated lists of names, grading gets exactly the exported names that are not reserved |
 | FEAT-tidy-T8 | New generated cases on each CI run **[owner]** | FEAT-tidy Clear the S50 list | AC-12, AC-13 | `.github/workflows/test.yml`, `tests/{ci,harness_guard,install}_test.sh`, `tests/install.tests.ps1`, other suites whose minimum counts fail for some seeds | 120 | the existing properties, run with at least 50 different seeds before merge |
@@ -107,7 +108,7 @@ Each row closes with one task:
 - T2: S50-T1-sec-2.
 - T3: S50-T2-sec-4, S50-T2-sec-5, S50-T2-sec-6, S50-T3-code-1, S50-T3-sec-1, S50-T3-sec-2, S50-T3-sec-3, S50-T3-sec-4, S50-T6-fix1-code-5.
 - T4: S50-T4-code-5, S50-T4-sec-2, S50-T4-sec-3, S50-T4-sec-4, S50-T4-sec-5, S50-T4-fix1-code-4.
-- T5: S50-T5-fix1-sec-5, S50-T5-fix1-sec-6, S50-T5-fix1-sec-7, S50-T6-fix1-sec-8.
+- T5: S50-T5-fix1-sec-5, S50-T5-fix1-sec-6, S50-T5-fix1-sec-7, S50-T6-fix1-sec-8. Also P2-T3-fix1-code-2 and P2-T3-fix1-code-3, which are closed in `docs/plan/items/FEAT-close/deferred.md`.
 - T6: S50-T7-sec-17, S50-T7-sec-18.
 - T7: T1.10-sec-3, T1.10-sec-4, S1-fix1-sec-3, S1-fix2-sec-2, S1-fix4-code-2, S1-fix7-code-5.
 - T8: S50-T1-code-2.

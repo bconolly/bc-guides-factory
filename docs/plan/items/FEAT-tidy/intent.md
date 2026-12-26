@@ -2,7 +2,7 @@
 
 Status: draft, 25/12/2026. Not approved. No code until the owner approves `plan.md`.
 
-What the owner intends: close the findings left open by slice S50 (one plan per feature). The owner said yes to planning these. Source: 25 `open` rows in `docs/plan/deferred.md`, and 6 older rows that are still true and have no task. The other 35 older rows are sorted in `old-findings.md`: they are fixed, wait for S2 or S3, or need the owner to close them.
+What the owner intends: close the findings left open by slice S50 (one plan per feature). The owner said yes to planning these. Source: 25 `open` rows in `docs/plan/deferred.md`, 6 older rows that are still true and have no task, and 2 left by P2. The other 35 older rows are sorted in `old-findings.md`: they are fixed, wait for S2 or S3, or need the owner to close them.
 
 ## Users and who is affected
 - The owner, who merges here and accepts every `.claude/` and `.github/` change.
@@ -30,7 +30,7 @@ What the owner intends: close the findings left open by slice S50 (one plan per 
 Bash, Python, jq, GitHub Actions and Markdown in this repo. No screens, no new dependency.
 
 ## Success measures
-- All 31 rows can be closed.
+- All 33 rows can be closed.
 - After T1 and the owner's setting, a test pull request that changes a marker cannot merge without a bypass.
 - No existing check is removed or made weaker, except the one that accepts a repeated id inside one record, which is reversed.
 

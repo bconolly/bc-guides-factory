@@ -1,6 +1,6 @@
 # The 41 older rows, sorted
 
-Checked on 25/12/2026 against the current checkout (main at `327cbc32` plus the FEAT-dry plan). "Fixed" means the named task is `done` in `docs/plan/archive/root-20261225/progress.md` and the current code shows the fix. Every recommendation is for the owner to decide. Nothing in the repo was changed.
+Checked on 25/12/2026 against the current checkout (main at `327cbc32` plus the FEAT-dry plan). "Fixed" means the named task is `done` in `docs/plan/archive/root-20261225/progress.md` and the current code shows the fix. On 26/12/2026 the 23 fixed rows were marked in `docs/plan/deferred.md` and the S2 and S3 rows were named in `docs/plan/backlog.md`. The unknown row is left for the owner.
 
 | Verdict | Rows |
 |---|---|
@@ -60,4 +60,4 @@ Checked on 25/12/2026 against the current checkout (main at `327cbc32` plus the 
 - **S2, 6 rows:** S1-T2-code-6, S1-T2-sec-3, S1-T2-sec-9, S1-T5-code-7, S1-T5-sec-2, S1-T5-sec-3.
 - **S3, 5 rows:** S1-T2-sec-5, S1-T3-sec-2, S1-T3-sec-9, S1-T3-sec-10, S1-T5-sec-4.
 
-Neither slice has task rows. Add the ids to its line in `docs/plan/backlog.md` (S2 at line 18, S3 at line 19) so they are found when the slice is planned.
+Neither slice has task rows, so the ids are on its line in `docs/plan/backlog.md`.

@@ -4,7 +4,7 @@ Status: draft, 25/12/2026. Not approved. No code until the owner approves this p
 
 ## Intent
 
-Close the 25 open rows left by slice S50, and 6 older rows that are still true. First: a change to a plan or an approval marker does not block a merge in this repo, and the unattended settings do not name item markers. Five open questions for the owner are at the end of `intent.md`.
+Close the 25 open rows left by slice S50, 6 older rows that are still true, and 2 left by P2. First: a change to a plan or an approval marker does not block a merge in this repo, and the unattended settings do not name item markers. Five open questions for the owner are at the end of `intent.md`.
 
 ## UX and acceptance criteria
 
@@ -23,6 +23,7 @@ No screens. From `ux.md`.
 - AC-11: Replay runs when `ARMATURE_PASS_ENV` names a reserved variable: grading leaves it out and says so by name, never by value. The guides state the limits of the sandbox on a Mac, on self-hosted runners and on Ubuntu 26.04, the missing size limit, and the process group.
 - AC-12: Each CI run tries new generated cases, prints its seed, and passes for any seed unless there is a defect.
 - AC-13: Each changed file under `template/.claude/` has a byte-identical root copy that the owner accepted, and each changed harness path has a row.
+- AC-14: Every skill command that checks an item uses `check-links.sh --item <id>`, and the script refuses an id given without it. The two halves of the test on option-like ids can each fail.
 
 ## Architecture
 
@@ -53,7 +54,7 @@ Carried from the root `docs/plan/deferred.md`, and closed there, not in this fol
 - T2: S50-T1-sec-2.
 - T3: S50-T2-sec-4, S50-T2-sec-5, S50-T2-sec-6, S50-T3-code-1, S50-T3-sec-1, S50-T3-sec-2, S50-T3-sec-3, S50-T3-sec-4, S50-T6-fix1-code-5.
 - T4: S50-T4-code-5, S50-T4-sec-2, S50-T4-sec-3, S50-T4-sec-4, S50-T4-sec-5, S50-T4-fix1-code-4.
-- T5: S50-T5-fix1-sec-5, S50-T5-fix1-sec-6, S50-T5-fix1-sec-7, S50-T6-fix1-sec-8.
+- T5: S50-T5-fix1-sec-5, S50-T5-fix1-sec-6, S50-T5-fix1-sec-7, S50-T6-fix1-sec-8. Also P2-T3-fix1-code-2 and P2-T3-fix1-code-3, which are closed in `docs/plan/items/FEAT-close/deferred.md`.
 - T6: S50-T7-sec-17, S50-T7-sec-18.
 - T7: T1.10-sec-3, T1.10-sec-4, S1-fix1-sec-3, S1-fix2-sec-2, S1-fix4-code-2, S1-fix7-code-5.
 - T8: S50-T1-code-2.
@@ -70,7 +71,7 @@ Size counts added and removed lines, tests and root copies included. All sizes a
 | FEAT-tidy-T2 | Unattended runs and item plans | FEAT-tidy Clear the S50 list | AC-3, AC-13 | `capabilities/autonomous/{run.sh,settings.unattended.json,README.md}`, `tests/{autonomous,autonomous_settings}_test.sh` | 80 | n/a: a fixed list of `items` states (none, folder, file, link, broken link) |
 | FEAT-tidy-T3 | Harness guard reports what it skips | FEAT-tidy Clear the S50 list | AC-4, AC-5, AC-6, AC-13 | `tests/harness_guard_test.sh`, `tests/fixtures/gate-tests.txt`, `docs/harness-changes.md` | 320 | for generated records, the parsed ids and bases are the generated ones, and one injected fault is named by file and line |
 | FEAT-tidy-T4 | SRE report reads every record **[owner]** | FEAT-tidy Clear the S50 list | AC-7 | `capabilities/sre/project/.github/sre/{records,report}.py`, `capabilities/sre/README.md`, `docs/plan/security.md`, `tests/sre_test.sh` | 160 | for generated task ids with and without a suffix, the report takes the whole id; for generated trees under the limit, every record is read |
-| FEAT-tidy-T5 | Deferred check and link checks **[owner]** | FEAT-tidy Clear the S50 list | AC-8, AC-9, AC-13 | `template/.claude/skills/build-slice/check-deferred.sh`, `template/.claude/skills/plan-approval/{check-links.sh,SKILL.md}`, `template/.claude/skills/bugfix/SKILL.md`, + root, `tests/{hooks,template}_test.sh` | 180 | for generated record trees, the check reads every record or exits 2 |
+| FEAT-tidy-T5 | Deferred check and link checks **[owner]** | FEAT-tidy Clear the S50 list | AC-8, AC-9, AC-13, AC-14 | `template/.claude/skills/build-slice/check-deferred.sh`, `template/.claude/skills/plan-approval/{check-links.sh,SKILL.md}`, `template/.claude/skills/bugfix/SKILL.md`, + root, `tests/{hooks,template}_test.sh` | 220 | for generated record trees, the check reads every record or exits 2 |
 | FEAT-tidy-T6 | Reviewer wording on copied checks **[owner]** | FEAT-tidy Clear the S50 list | AC-10, AC-13 | `template/.claude/agents/{commissar,inquisitor}.md`, + root, `tests/template_test.sh` | 60 | n/a: prose with static checks |
 | FEAT-tidy-T7 | Grading: proxy names and sandbox limits | FEAT-tidy Clear the S50 list | AC-11 | `capabilities/_lib/{pass-env,grade-env}.sh`, `capabilities/benchmark/{replay.sh,run-pilot.sh,RUN-GUIDE.md}`, `capabilities/active-security/README.md`, `tests/{replay,benchmark_pilot}_test.sh` | 140 | for generated lists of names, grading gets exactly the exported names that are not reserved |
 | FEAT-tidy-T8 | New generated cases on each CI run **[owner]** | FEAT-tidy Clear the S50 list | AC-12, AC-13 | `.github/workflows/test.yml`, `tests/{ci,harness_guard,install}_test.sh`, `tests/install.tests.ps1`, other suites whose minimum counts fail for some seeds | 120 | the existing properties, run with at least 50 different seeds before merge |
