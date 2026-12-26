@@ -606,6 +606,119 @@ check "lock property: the generator made many checked entries" test "$(grep -c .
 check "lock property: exactly the entries whose name, version or source is not on the base are checked" \
   test "$(grep -E '^(ok|FLAGGED) ' <<<"$out" | LC_ALL=C sort)" = "$want"
 
+newrepo npm
+npm_fx() {
+  jq -Rn '[inputs | split(" ")] | group_by(.[0]) | map(.[0][0] as $n | {key: "https://registry.npmjs.org/\($n | sub("/"; "%2F"))",
+    value: ({time: (map(select(.[2]) | {key: .[1], value: .[2]}) | from_entries),
+      versions: (map({key: .[1], value: {dist: {tarball: "https://registry.npmjs.org/\($n)/-/\($n | sub(".*/"; ""))-\(.[1]).tgz",
+        integrity: "sha512-\($n)", shasum: "00ff"}}}) | from_entries)} | tojson)}) | from_entries'
+}
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/npm.json"
+npm_fx > "$R/npm.json" <<EOF2
+base 1.0.0 $old
+young 1.0.0 2026-12-24T10:00:00Z
+@s/deep 2.0.0 2026-12-25T10:00:00Z
+undated 1.0.0
+odd 1.0.0 yesterday
+later 1.0.0 2030-01-01T00:00:00Z
+EOF2
+tgz() { echo "https://registry.npmjs.org/$1/-/${1##*/}-$2.tgz"; }
+entry() { jq -nc --arg v "$2" --arg r "${3-$(tgz "$1" "$2")}" --argjson m "${4:-null}" '{version: $v} + (if $r == "" then {} else {resolved: $r} end) + $m'; }
+lock() { jq -n '{lockfileVersion: 3, packages: ([$ARGS.positional | range(0; length; 2) as $i | {(.[$i]): (.[$i + 1] | fromjson)}] | add)}' --args '' '{}' "$@"; }
+BASE=$(commit_all empty)
+lock node_modules/young "$(entry young 1.0.0)" node_modules/base/node_modules/@s/deep "$(entry @s/deep 2.0.0)" node_modules/base "$(entry base 1.0.0)" > package-lock.json
+lock node_modules/later "$(entry later 1.0.0)" > npm-shrinkwrap.json
+commit_all young >/dev/null; nd "$BASE"
+check "npm: a young version fails" test "$code" = 1 -a "$(grep -cxF 'FLAGGED  npm:young@1.0.0: published 24/12/2026, under 7 days ago' <<<"$out")" = 1
+check "npm: a young transitive scoped version fails" says 'FLAGGED  npm:@s/deep@2.0.0: published 25/12/2026, under 7 days ago'
+check "npm: an old version passes" says 'ok       npm:base@1.0.0 (published 01/01/2020)'
+check "npm: npm-shrinkwrap.json is checked beside package-lock.json" says 'FLAGGED  npm:later@1.0.0: published 01/01/2030, under 7 days ago'
+rm npm-shrinkwrap.json
+one() { lock node_modules/x "$1" > package-lock.json; commit_all one >/dev/null; nd "$BASE"; }
+only() { [ "$code" = 1 ] && [ "$(grep -E '^(ok|FLAGGED) ' <<<"$out")" = "$1" ]; }
+for case in 'undated 1.0.0|no publish date' 'odd 1.0.0|no publish date' 'base 9.9.9|not found in the registry' \
+  'nosuch 1.0.0|not found in the registry' '../base 1.0.0|not found in the registry'; do
+  read -r n v <<<"${case%|*}"; one "$(entry "$n" "$v" '' "{\"name\":\"$n\"}")"
+  check "npm: $n $v fails: ${case#*|}" only "FLAGGED  npm:$n@$v: ${case#*|}"
+done
+one '{"name":"base","version":"1.0.0"}'
+check "npm: without resolved, the name and version are still looked up" says 'ok       npm:base@1.0.0 (published 01/01/2020)'
+for url in "$(tgz young 1.0.0)" 'https://example.com/base-1.0.0.tgz' 'git+ssh://git@github.com/a/b.git#1' 'file:vendor/base.tgz'; do
+  one "$(entry base 1.0.0 "$url")"
+  check "npm: resolved $url is not the public source" test "$code" = 1 -a "$(grep -c '^FLAGGED  npm:x@1.0.0\|^FLAGGED  npm:base@1.0.0: not from the public registry' <<<"$out")" = 1
+done
+one "$(entry base 1.0.0 'https://me:hunter2@example.com/b.tgz?X-Amz-Signature=abc' '{"name":"base"}')"
+check "npm: credentials and query strings in a URL are not printed" only 'FLAGGED  npm:base@1.0.0: not from the public registry (https://***@example.com/b.tgz?***)'
+one "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","integrity":"sha1-AP8="}')"
+check "npm: the registry's sha1 integrity passes" says 'ok       npm:base@1.0.0 (published 01/01/2020)'
+one "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","integrity":"sha512-base sha512-young"}')"
+check "npm: another tarball's integrity fails, as npm would take it from its cache" only 'FLAGGED  npm:base@1.0.0: integrity is not the registry'"'"'s'
+for spec in 'https://example.com/e.tgz' 'git+https://example.com/e' 'a/b' 'file:e.tgz' 'e.tgz' 'npm:e@https://example.com/e.tgz'; do
+  one "$(entry base 1.0.0 "$(tgz base 1.0.0)" "{\"name\":\"base\",\"peerDependencies\":{\"dep\":\"$spec\"}}")"
+  check "npm: an entry that asks for $spec is flagged" says "FLAGGED  npm:dep@$spec: not from the public registry ($spec)"
+done
+one "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","dependencies":{"a":"^1 || >=2.0.0-rc.1","b":"latest","c":"npm:@s/n@~1.2","d":"*","e":""}}')"
+check "npm: ranges, tags and npm: aliases are registry specs" test "$code" = 0
+jq -n '{lockfileVersion: 1, dependencies: {base: {version: "1.0.0"}}}' > package-lock.json; commit_all v1 >/dev/null; V1=$(git rev-parse HEAD); nd "$BASE"
+check "npm: a lockfileVersion 1 file at HEAD exits 2" test "$code" = 2 -a "$(grep -c 'package-lock.json.*no packages table' <<<"$out")" = 1
+for bad in '[]' '{"packages":[]}' '{"packages":{"node_modules/x":1}}' '{"packages":{"node_modules/x":{"resolved":"a"}}}' \
+  '{"packages":{"node_modules/x":{"version":"1","resolved":5}}}' '{"packages":{"node_modules/x":{"version":"1","dependencies":{"a":1}}}}'; do
+  echo "$bad" > package-lock.json; commit_all bad >/dev/null; nd "$BASE"
+  check "npm: $bad exits 2" test "$code" = 2 -a "$(grep -c 'cannot read package-lock.json' <<<"$out")" = 1
+done
+lock node_modules/base "$(entry base 1.0.0)" > package-lock.json; commit_all v3 >/dev/null; nd "$V1"
+check "npm: a lockfileVersion 1 file at the base counts as empty" says '1 new locked versions checked.'
+lock node_modules/young "$(entry young 1.0.0)" node_modules/base "$(entry base 1.0.0)" > package-lock.json; commit_all two >/dev/null
+echo '{"dependencies":{"ghost":"1","zz":"1"}}' > package.json; commit_all deps >/dev/null
+jq '. + {"https://registry.npmjs.org/base": 503, "npm:zz": "2026-12-25T00:00:00+00:00"}' "$R/npm.json" > "$R/bad.json"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/bad.json" nd "$BASE"
+check "npm: a failed lookup exits 2" test "$code" = 2
+check "npm: and hides neither a young version nor a new name found beside it" \
+  test "$(grep -cE '^FLAGGED  (npm:young@1.0.0|npm:ghost): ' <<<"$out")" = 2
+
+newrepo npmprop
+seed_rng $((RANDOM + 1))
+BASE=$(commit_all empty)
+cat > "$R/gen.py" <<'EOF2'
+import json, random, sys
+rng, out = random.Random(int(sys.argv[1])), sys.argv[2]
+rows, want = [], open(out + "/npm.want", "w")
+for case in range(200):
+    packages = {"": {"name": "root", "version": "1.0.0", "dependencies": {f"local-{case}": "file:w"}},
+                f"w/local-{case}": {"name": f"local-{case}", "version": "1.0.0", "dependencies": {"dep": "file:../other"}}}
+    parents = ["", f"w/local-{case}/", "node_modules/p/", "node_modules/@s/p/"]
+    for i in range(rng.randint(1, 4)):
+        name = rng.choice(["", "@s/", "@t-x/"]) + f"n{case}-{i}"
+        folder, entry = name, {"version": "1.0.0"}
+        if rng.random() < 0.3:
+            folder, entry["name"] = rng.choice(["", "@a/"]) + f"alias{i}", name
+        where = rng.choice(parents) + "node_modules/" + folder
+        if rng.random() < 0.2:
+            packages[where] = {"link": True, "resolved": f"w/local-{case}"}
+            continue
+        url = f"https://registry.npmjs.org/{name}/-/{name.split('/')[-1]}-1.0.0.tgz"
+        rows.append(f"{name} 1.0.0 2020-01-01T00:00:00Z")
+        kind = rng.choice(["exact", "absent", "changed"])
+        if kind == "changed":
+            at, char = rng.randrange(len(url)), rng.choice("aZ0.-/:?#@% ")
+            url = rng.choice([url[:at] + url[at + 1:], url[:at] + char + url[at:], url[:at] + (char if char != url[at] else "q") + url[at + 1:], url + char])
+        if kind != "absent":
+            entry["resolved"] = url
+        packages.setdefault(where, entry)
+        if packages[where] is entry:
+            want.write(f"{'FLAGGED' if kind == 'changed' else 'ok'} npm:{name}@1.0.0\n")
+    with open(f"c{case}.json", "w") as handle:
+        json.dump({"lockfileVersion": 3, "packages": packages}, handle)
+open(out + "/npm.rows", "w").write("\n".join(rows) + "\n")
+EOF2
+python3 -I "$R/gen.py" "$((RANDOM + 1))" "$R"
+for f in c*.json; do mkdir "${f%.json}"; mv "$f" "${f%.json}/package-lock.json"; done
+commit_all generated >/dev/null
+npm_fx < "$R/npm.rows" > "$R/npm.json"; nd "$BASE"
+check "npm property: the generator made many checked entries" test "$(grep -c . "$R/npm.want")" -gt 200
+check "npm property: every registry entry is checked, no local one is, and a changed resolved is flagged" \
+  test "$(grep -E '^(ok|FLAGGED) ' <<<"$out" | sed -E 's/^(ok|FLAGGED) +(npm:[^ ]*@1\.0\.0).*/\1 \2/' | LC_ALL=C sort)" = "$(LC_ALL=C sort "$R/npm.want")"
+
 newrepo hostile
 BASE=$(commit_all empty)
 d=$'##[error]\n::error::x'; mkdir "$d"

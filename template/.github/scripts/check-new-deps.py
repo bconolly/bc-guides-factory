@@ -6,12 +6,14 @@ Usage: check-new-deps.py BASE_SHA [--min-age-days N]
 A name an LLM invented can be registered by an attacker ("slopsquatting"). npm ci and cargo
 only check that a package exists, so a new direct dependency must have been first published
 30 days ago. A hijacked maintainer can publish a bad version of a good package, so each version a
-Cargo.lock gains, transitive ones included, must be 7 days old and come from crates.io.
+Cargo.lock or npm lock file gains, transitive ones included, must be 7 days old and come from
+crates.io or registry.npmjs.org.
 Exit 0: none flagged. Exit 1: something flagged. Exit 2: no answer (fails closed).
 Allow a reviewed package with a line `cargo:<name>` or `npm:<name>` in
 .github/new-dependency-allowlist.txt. Details: docs/security-checks.md.
 """
 
+import base64
 import http.client
 import json
 import os
@@ -36,7 +38,10 @@ except Exception as err:
 
 MIN_VERSION_AGE_DAYS = 7
 CARGO_PUBLIC_SOURCES = ("registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/")
-Locked = namedtuple("Locked", "kind name version source")
+NPM_REGISTRY = "https://registry.npmjs.org/"
+NPM_NAME = r"(@[\w.~!*'()-]+/)?[\w~!*'()-][\w.~!*'()-]*"
+Locked = namedtuple("Locked", "kind name version source integrity", defaults=[""])
+Published = namedtuple("Published", "date url hashes", defaults=["", frozenset()])
 ALLOWLIST = ".github/new-dependency-allowlist.txt"
 CARGO_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 NPM_TABLES = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
@@ -130,7 +135,50 @@ def cargo_locked(text):
     return locked
 
 
-LOCK_READERS = {"Cargo.lock": cargo_locked}
+def registry_spec(spec):
+    """Whether a dependency spec is a range or tag, which npm takes from the registry. For a URL, git
+    or file spec, npm ci can install that in place of the locked package."""
+    if spec.startswith("npm:"):
+        spec = spec.rpartition("@")[2] if spec.rfind("@") > 4 else ""
+    return not (spec.startswith((".", "~/")) or spec.lower().endswith((".tgz", ".tar.gz", ".tar"))
+                or any(c in spec for c in ":/\\"))
+
+
+def npm_locked(text):
+    """Locked versions in a package-lock.json or npm-shrinkwrap.json, and the specs in it that are not
+    registry ones. npm installs what is under a node_modules folder, whatever the entry says of itself;
+    the root, a workspace folder and a link are local."""
+    data = json.loads(text)
+    packages = data.get("packages") if isinstance(data, dict) else None
+    if not isinstance(packages, dict):
+        raise ValueError("no packages table (lockfileVersion 1?): run npm install with npm 7 or later")
+    locked = set()
+    for location, entry in packages.items():
+        if not location:
+            continue
+        if not isinstance(entry, dict):
+            raise ValueError("a package entry is not a table")
+        if entry.get("link") is True:
+            continue
+        installed = "node_modules" in location.lower().replace("\\", "/").split("/")
+        for table in NPM_TABLES:
+            specs = entry.get(table) or {}
+            if not (isinstance(specs, dict) and all(isinstance(spec, str) for spec in specs.values())):
+                raise ValueError(f"{table} is not a table of text")
+            locked.update(Locked("npm", dep, spec, spec) for dep, spec in specs.items()
+                          if not (registry_spec(spec) or (not installed and spec.startswith(("file:", ".")))))
+        if not installed:
+            continue
+        name = entry.get("name") or location.rpartition("node_modules/")[2]
+        version = entry.get("version")
+        resolved, integrity = ("" if entry.get(k) is None else entry[k] for k in ("resolved", "integrity"))
+        if not (all(isinstance(f, str) for f in (name, version, resolved, integrity)) and version):
+            raise ValueError("a package needs a version, and its fields must be text")
+        locked.add(Locked("npm", name, version, resolved, integrity))
+    return locked
+
+
+LOCK_READERS = {"Cargo.lock": cargo_locked, "package-lock.json": npm_locked, "npm-shrinkwrap.json": npm_locked}
 
 
 def locked_at(rev, unreadable_is_empty):
@@ -193,12 +241,37 @@ def cargo_dates(name, fixture):
     body = fetch(url, fixture)
     try:
         lines = [json.loads(line) for line in (body or "").splitlines() if line]
-        return {line["vers"]: parsed_date(line.get("pubtime")) for line in lines}
+        return {line["vers"]: Published(parsed_date(line.get("pubtime"))) for line in lines}
     except (ValueError, KeyError, TypeError, AttributeError) as err:
         raise CheckError(f"{url}: unreadable reply ({type(err).__name__})") from err
 
 
-PUBLISH_DATES = {"cargo": cargo_dates}
+def npm_url(name):
+    return NPM_REGISTRY + urllib.parse.quote(name, safe="@")
+
+
+def npm_dates(name, fixture):
+    """Publish date, tarball URL and hashes of each version of a package, from its npm packument."""
+    if not re.fullmatch(NPM_NAME, name, re.ASCII):
+        return {}
+    url = npm_url(name)
+    body = fetch(url, fixture)
+    if body is None:
+        return {}
+    try:
+        data = json.loads(body)
+        found = {}
+        for version, manifest in data.get("versions", {}).items():
+            dist = manifest["dist"]
+            sha1 = "sha1-" + base64.b64encode(bytes.fromhex(dist.get("shasum", ""))).decode()
+            date = parsed_date(data.get("time", {}).get(version))
+            found[version] = Published(date, dist["tarball"], frozenset({dist.get("integrity"), sha1}))
+        return found
+    except (ValueError, KeyError, TypeError, AttributeError) as err:
+        raise CheckError(f"{url}: unreadable reply ({type(err).__name__})") from err
+
+
+PUBLISH_DATES = {"cargo": cargo_dates, "npm": npm_dates}
 
 
 def report(flagged):
@@ -210,29 +283,62 @@ def version_label(item):
     return f"{item.kind}:{item.name}@{item.version}"
 
 
+def needs_lookup(item):
+    """Whether only the registry can judge a locked entry. A source that cannot be the public one needs
+    no lookup; an npm URL on the registry is compared with the one the registry gives."""
+    declared = item.source == item.version
+    return not item.source or (item.kind == "npm" and not declared and item.source.startswith(NPM_REGISTRY))
+
+
+def foreign_line(item):
+    """An npm URL can carry a token or a presigned query, so neither is printed."""
+    line = f"{version_label(item)}: not from the public registry ({item.source})"
+    if item.kind == "npm":
+        line = re.sub(r"\?[^#@)\s]*", "?***", re.sub(r"://[^/?#\s]*@", "://***@", line))
+    return line
+
+
+def publish_dates(wanted, fixture):
+    """The registry's answer for one (kind, name), or the error that stopped it."""
+    try:
+        return PUBLISH_DATES[wanted[0]](wanted[1], fixture)
+    except CheckError as err:
+        return err
+
+
 def check_versions(added, fixture, now):
     """Print each new locked version, those from another source first so a failed lookup cannot
     hide them. Return whether any was flagged, and the day by which every young one is old enough."""
-    foreign = [f"{version_label(v)}: not from the public registry ({v.source})" for v in sorted(added) if v.source]
+    foreign = [foreign_line(v) for v in sorted(added) if not needs_lookup(v)]
     report(foreign)
-    wanted = sorted({(v.kind, v.name) for v in added if not v.source})
+    looked_up = sorted(v for v in added if needs_lookup(v))
+    wanted = sorted({(v.kind, v.name) for v in looked_up})
     with ThreadPoolExecutor(max_workers=8) as pool:
-        dates = dict(zip(wanted, pool.map(lambda w: PUBLISH_DATES[w[0]](w[1], fixture), wanted)))
+        dates = dict(zip(wanted, pool.map(lambda w: publish_dates(w, fixture), wanted)))
     limit, flagged, ready = timedelta(days=MIN_VERSION_AGE_DAYS), [], None
-    for item in sorted(v for v in added if not v.source):
+    for item in looked_up:
         label = version_label(item)
-        published = dates[item.kind, item.name]
-        date = published.get(item.version)
-        if item.version not in published:
+        versions = dates[item.kind, item.name]
+        if isinstance(versions, CheckError):
+            continue
+        published = versions.get(item.version)
+        if published is None:
             flagged.append(f"{label}: not found in the registry")
-        elif date is None:
+        elif item.source and item.source != published.url:
+            flagged.append(foreign_line(item))
+        elif not set(item.integrity.split()) <= published.hashes:
+            flagged.append(f"{label}: integrity is not the registry's")
+        elif published.date is None:
             flagged.append(f"{label}: no publish date")
-        elif now - date < limit:
-            flagged.append(f"{label}: published {date:%d/%m/%Y}, under {MIN_VERSION_AGE_DAYS} days ago")
-            ready = max(ready or date + limit, date + limit)
+        elif now - published.date < limit:
+            flagged.append(f"{label}: published {published.date:%d/%m/%Y}, under {MIN_VERSION_AGE_DAYS} days ago")
+            ready = max(ready or published.date + limit, published.date + limit)
         else:
-            say(f"ok       {label} (published {date:%d/%m/%Y})")
+            say(f"ok       {label} (published {published.date:%d/%m/%Y})")
     report(flagged)
+    failed = next((v for v in dates.values() if isinstance(v, CheckError)), None)
+    if failed:
+        raise failed
     return bool(foreign or flagged), ready
 
 
@@ -245,7 +351,7 @@ def registry_created(dep, fixture):
     if kind == "cargo":
         url = f"https://crates.io/api/v1/crates/{urllib.parse.quote(name, safe='')}"
     else:
-        url = f"https://registry.npmjs.org/{urllib.parse.quote(name, safe='@')}"
+        url = npm_url(name)
     body = fetch(url, None)
     if body is None:
         return None
@@ -287,12 +393,16 @@ def main(argv):
     fixture_path = os.environ.get("ARMATURE_DEPS_REGISTRY_FIXTURE")
     fixture = json.load(open(fixture_path, encoding="utf-8")) if fixture_path else None
     now = datetime.fromisoformat(os.environ["ARMATURE_NOW"]) if os.environ.get("ARMATURE_NOW") else datetime.now(timezone.utc)
-    allowed, flagged = read_allowlist(), []
+    allowed, flagged, failed = read_allowlist(), [], None
     for dep in added:
         if dep in allowed:
             say(f"allowed  {dep} (in {ALLOWLIST})")
             continue
-        created = registry_created(dep, fixture)
+        try:
+            created = registry_created(dep, fixture)
+        except CheckError as err:
+            failed = failed or err
+            continue
         if created is None:
             flagged.append(f"{dep}: not found in the registry")
         elif now - created < timedelta(days=min_age):
@@ -306,6 +416,8 @@ def main(argv):
     bad_versions, ready = check_versions(versions, fixture, now)
     if ready:
         say(f"Wait until {ready:%d/%m/%Y}, then run the check again.", sys.stderr)
+    if failed:
+        raise failed
     if flagged or bad_versions:
         return 1
     say(f"{len(added)} new direct dependencies checked.")
