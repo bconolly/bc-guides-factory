@@ -1,6 +1,6 @@
 # Plan: stricter CI gates (FEAT-ci-gates)
 
-Status: approved by the owner, 26/12/2026. AC ids are local to this item; outside its folder write `FEAT-ci-gates/AC-1`.
+Status: approved by the owner, 26/12/2026, and again the same day with T2b added, AC-2 widened and AC-3 corrected. AC ids are local to this item; outside its folder write `FEAT-ci-gates/AC-1`.
 
 ## Intent
 
@@ -11,8 +11,8 @@ Make Armature's CI checks harder to pass by accident: a 7-day wait for every new
 No screens. From `ux.md`, which also shows the proposed output.
 
 - AC-1: A pull request that adds or changes a locked version in `Cargo.lock`, `package-lock.json` or `npm-shrinkwrap.json` fails when that version was published less than 7 days ago. Transitive packages count. The limit is one named value.
-- AC-2: The check fails, with a message that says why, when a locked version has no publish date, comes from anywhere but the public registry, or cannot be looked up, or when a lock file cannot be read.
-- AC-3: The 30-day rule for new package names gives the same answers as before.
+- AC-2: The check fails, with a message that says why, when a locked version has no publish date, comes from anywhere but the public registry, or cannot be looked up, or when a lock file cannot be read. In a project with an npm lock file, it also fails when a `package.json` newly gives a dependency or an `overrides` entry a URL, git or tarball source.
+- AC-3: The 30-day rule for new package names gives the same answers as before, except that npm version labels it misread as a git source, such as `github-release`, are now checked.
 - AC-4: An exception names the package, exact version, reason, expiry date and "remove when" condition. It clears that version only, for the 7-day rule only, and lasts at most 30 days. For a version from anywhere but the public registry, the reason must also name that source. A malformed line fails the check. An expired line clears nothing and is reported. Existing name-only lines keep working, for the 30-day rule only.
 - AC-5: On a pull request, a new Semgrep finding of severity `ERROR`, `HIGH` or `CRITICAL` fails the step, and so does a severity the script does not know. A finding already on the base commit does not fail it. On other events findings are reported only.
 - AC-6: A Semgrep run that errors, or gives output that cannot be read, fails the step on every event, with a message and exit code different from those for findings.
@@ -33,7 +33,7 @@ Details, measurements and limits: `architecture.md`.
 
 ## Security
 
-Seventeen STRIDE rows in `security.md`, all open (planned). The main rule: a check that could not give an answer fails. Not solved: a red `security` job warns but does not stop a merge (Q-2, the owner's choice), and `.npmrc` and `.cargo/config.toml` are not checked.
+Eighteen STRIDE rows in `security.md`, all open (planned). The main rule: a check that could not give an answer fails. Not solved: a red `security` job warns but does not stop a merge (Q-2, the owner's choice), and `.npmrc` and `.cargo/config.toml` are not checked.
 
 ## Cost
 
@@ -45,7 +45,7 @@ No paid service or new package. Version lookups: 7.5 s for 201 crates and 37 s f
 
 ## Slices and tasks
 
-1. **S-gates:** T1 to T5 in order; T6 at any time.
+1. **S-gates:** T1, T2, T2b, T3, T4, T5 in order; T6 at any time.
 2. **S-evals:** T7, then T8. Waits for S-gates to be accepted and FEAT-overlap to merge.
 
 Sizes count added and removed lines, tests included, and are estimates. A task that passes 400 lines splits and keeps its id with a letter. **[owner]** means a protected path or workflow changes, so the owner accepts it. Notes for the builder are in `architecture.md`.
@@ -54,6 +54,7 @@ Sizes count added and removed lines, tests included, and are estimates. A task t
 |---|---|---|---|---|---|---|
 | FEAT-ci-gates-T1 | Version age for Cargo **[owner]** | S-gates Stricter gates | AC-1, AC-2, AC-3, AC-9 | `template/.github/scripts/check-new-deps.py`, `template/.github/scripts/ci_text.py` (new), `tests/security_checks_test.sh` | 360 | for generated lock file pairs, exactly the entries whose kind, name, version or source is not on the base are checked; for any text, the printed form is one line and holds no `::` or `##[`; broken input exits 2, never 0 |
 | FEAT-ci-gates-T2 | Version age for npm **[owner]** | S-gates Stricter gates | AC-1, AC-2 | `template/.github/scripts/check-new-deps.py`, `tests/security_checks_test.sh` | 280 | for generated lock files with aliases, scopes, links and workspaces, every registry entry is checked and no local one is; a `resolved` that differs in any character is flagged |
+| FEAT-ci-gates-T2b | Sources in package.json **[owner]** | S-gates Stricter gates | AC-2 | `template/.github/scripts/check-new-deps.py`, `template/.github/scripts/dependency_files.py`, `tests/security_checks_test.sh` | 160 | for generated `package.json` pairs with nested `overrides`, exactly the new non-registry sources are flagged |
 | FEAT-ci-gates-T3 | Exceptions with an expiry **[owner]** | S-gates Stricter gates | AC-3, AC-4 | `template/.github/scripts/check-new-deps.py`, `template/.github/new-dependency-allowlist.txt`, `template/docs/security-checks.md`, `tests/security_checks_test.sh` | 300 | for generated lines, only a complete, unexpired one clears a version, and only its own; dropping any field makes it malformed; name lines give the same 30-day answers as before |
 | FEAT-ci-gates-T4 | Semgrep decision script **[owner]** | S-gates Stricter gates | AC-5, AC-6, AC-7, AC-9 | `template/.github/scripts/run-semgrep.py` (new), `tests/security_checks_test.sh` | 380 | for generated Semgrep results, exit 1 exactly when a base was given and a severity blocks; every Semgrep exit code but 0 gives 2; any broken JSON gives 2; a marker planted in the code, message and error text never appears in the output |
 | FEAT-ci-gates-T5 | Local rules, and turn the gate on **[owner]** | S-gates Stricter gates | AC-5, AC-6, AC-8 | `template/.github/scripts/run-semgrep.py`, `template/.github/workflows/ci.yml`, `template/docs/security-checks.md`, `tests/security_checks_test.sh` | 280 | for generated rule test results, a failed or missing test always gives 2, whatever the scan says |
@@ -78,7 +79,7 @@ None.
 - [x] Authentication answered, including social logins and MFA: n/a, no sign-in
 - [x] Authorisation and roles answered: unchanged from the shared `security.md`
 - [x] NIST and OWASP guidance applied: vulnerable and tampered dependencies, failing closed, and no secrets in logs, in `security.md`
-- [x] STRIDE table filled in for each trust boundary: 17 rows, all open (planned)
+- [x] STRIDE table filled in for each trust boundary: 18 rows, all open (planned)
 - [x] SBOM kept, and trusted libraries only: no library added
 - [ ] CI security checks in place before PR acceptance: this repo's own CI runs the tests for these gates, not the gates themselves
 - [x] Costs considered: see Cost; three figures are unknown
