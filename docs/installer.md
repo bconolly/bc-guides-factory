@@ -12,6 +12,27 @@ To do it by hand instead, copy the contents of `template/` into the project root
 
 While `.github/CODEOWNERS` still has `@your-github-handle` on a line that is not a comment, both installers end an install or upgrade with a reminder to replace it.
 
+## Answers file (`--answers <file>`, bash installer only)
+
+`install.sh --answers <file> [target-dir]` takes the six answers from a file and asks nothing. The file is plain text with one `key=value` line for each key, in any order:
+
+```
+name=My App
+purpose=Takes bookings for a small studio
+stack=Node
+test=npm test
+lint=npm run lint
+deploy=not decided
+```
+
+The line is split at the first `=`. Everything after it is the answer, kept as written apart from control characters. Nothing is run or expanded, and quotes are part of the answer. Blank lines are ignored. There are no comment lines.
+
+A missing, repeated, unknown or blank answer stops the installer before it writes anything, as does a file that is unreadable or not a regular file. It reads nothing from standard input, so it does not ask about committing: pass `--commit` to commit. In a project that is already set up the file is checked and then not used, unless you add `--reconfigure`. It cannot be used with `--upgrade`.
+
+## Write check (bash installer only)
+
+Before it writes anything, `install.sh` tries each path this run will write to, for an install and for an upgrade: it creates and removes a file where there is none yet, and opens an existing file for writing without changing it. If any is refused, for example inside a sandbox such as Claude Code's, it changes nothing and prints the command to run in your own terminal. Git's own folder is not tried: if git refuses a commit, the installer says so and leaves the files in place.
+
 ## Upgrading (`--upgrade`, `-Upgrade` on Windows)
 
 Run it in your own terminal, not inside Claude Code, with your changes committed or stashed. Open a new Claude Code session afterwards.
@@ -27,6 +48,8 @@ The base: `.claude/harness-base/` holds a copy of the template `CLAUDE.md` and a
 Old lines you delete by hand: the slimmed template no longer has the `## Agents (see .claude/agents)` section, because Claude Code already shows those facts from the agent and skill files. The upgrade never removes a line of yours, so after upgrading your `CLAUDE.md` still has that whole section (the heading, "Models are set in each agent's frontmatter.", and the `developer`, `code-reviewer`, `security-reviewer`, `reader`, `judge` and "Skills outside the build loop" lines) and any line of yours you put in it. It prints no per-line note for a dropped section, only `added to CLAUDE.md: ## Review loop`, a second `added to CLAUDE.md:` line for the failed-check rule under that heading, and "CLAUDE.md: your own lines are kept.". The new `## Review loop` section says "Any failed check goes back to the techmarine. After three review turns, stop and ask the owner before continuing.", the old line under another name, so you will have that rule twice: delete the copy under `## Agents`. You may delete the whole old `## Agents` section, keeping any line of yours you still want. Nothing breaks if you leave it; the lines are only redundant. For a line the template drops from a section it keeps, the upgrade prints `note: the template no longer has: <line> (you still have it)` and you delete the line yourself when you no longer want it. No note is printed for a dropped line you had already deleted, or reworded so much that neither its first nor its last ten characters match the old ones; a lighter rewording still gets the note.
 
 Renamed agents: after upgrading past the agent rename, delete `.claude/agents/judge.md` and `.claude/agents/architect.md` (renamed to `justicar.md` and `magos.md`), moving any edits of your own across first. The later rename works the same way: delete `designer.md`, `developer.md`, `code-reviewer.md`, `security-reviewer.md` and `reader.md` from `.claude/agents/` (renamed to `artificer.md`, `techmarine.md`, `commissar.md`, `inquisitor.md` and `servitor.md`). The upgrade adds the new files and leaves the old ones, which Claude Code can still call until you delete them. Move any edits of your own across first: the upgrade writes the new files from the template, so an edit in an old file is not carried over. It also adds `servitor.md` even if you had deleted `reader.md`, so delete it again if you do not want it.
+
+The upgrade does not name the old agent files it leaves behind. The only sign is the closing note that counts the files in `.claude/` which are not part of the template, so look in `.claude/agents/` yourself. Your edits to `code-reviewer.md` or `security-reviewer.md` stay in those files, and `commissar` and `inquisitor` do not have them. A skill you edited is kept too, so it can still call the old names: merge its new version from `.harness-backup/<timestamp>/incoming/`, or change the names in it, before you delete the old agent files.
 
 Root `CLAUDE.md` of a project, and of this repo, is yours: the harness treats it as owner-only, so make these deletions in your own editor, or in your own terminal, then commit. The deny rules in `.claude/settings.json` stop Claude's edit tools from changing it, but not every Bash command (a script that opens the file itself gets past them), so this is a rule rather than a guarantee.
 

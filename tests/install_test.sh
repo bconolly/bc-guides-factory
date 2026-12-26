@@ -8,6 +8,7 @@ in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 . "$ROOT/tests/_seed.sh" || exit 1
+. "$ROOT/tests/_lib.sh" || exit 1
 check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 new() { local d; d=$(mktemp -d) && [ -d "$d" ] || { echo "mktemp failed" >&2; kill -TERM $$; return 1; }; printf '%s\n' "$d"; }
 repo() { local r; r=$(new); git init -q "$r"; git -C "$r" config commit.gpgsign false; echo base > "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm base; printf '%s' "$r"; }
@@ -1198,5 +1199,126 @@ check "parallel items: a new install gets the guide and no docs/plan/items folde
 d=$(new); old_install "$d"; echo "my plan" >> "$d/docs/plan/plan.md"; printf '2026-01-01\nabc\n' > "$d/docs/plan/APPROVED"; cp "$d/docs/plan/plan.md" "$d/plan.keep"; cp "$d/docs/plan/APPROVED" "$d/marker.keep"
 up "$d" >/dev/null
 check "parallel items: an upgrade adds the guide, creates no items folder and leaves the plan and marker untouched (AC-18)" "[ -f $d/docs/parallel-items.md ] && [ ! -e $d/docs/plan/items ] && cmp -s $d/docs/plan/plan.md $d/plan.keep && cmp -s $d/docs/plan/APPROVED $d/marker.keep"
+
+AF=$(new)/answers
+answers() { printf 'name=%s\npurpose=%s\nstack=%s\ntest=%s\nlint=%s\ndeploy=%s\n' "$@" > "$AF"; }
+ans_run() { env -u CLAUDECODE timeout 60 bash "$ROOT/install.sh" --answers "$AF" "$@" 2>&1; }
+answers 'My App' 'A test app' Go 'go test ./...' 'go vet ./...' 'a server'
+d=$(repo); out=$(printf 'y\nsentinel\n' | { ans_run "$d"; echo "left:$(cat | tr '\n' ,)"; })
+check "answers: all six are recorded" "grep -qx -- '- Name: My App' $d/CLAUDE.md && grep -qx -- '- Purpose: A test app' $d/CLAUDE.md && grep -qx -- '- Stack: Go' $d/CLAUDE.md && grep -qx -- '- Test command: go test ./...' $d/CLAUDE.md && grep -qx -- '- Lint command: go vet ./...' $d/CLAUDE.md && grep -qx -- '- Deploy: a server' $d/CLAUDE.md"
+check "answers: the file's stack decides the Rust-only files" "[ ! -e $d/deny.toml ] && [ -f $d/.claude/settings.json ]"
+check "answers: nothing is asked or read from standard input, so nothing is committed" "printf '%s' \"\$out\" | grep -q '^left:y,sentinel,' && ! printf '%s' \"\$out\" | grep -q 'A few questions' && [ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+d=$(repo); ans_run --commit "$d" >/dev/null
+check "answers: --commit still commits" "[ \"\$(git -C $d rev-list --count HEAD)\" -gt 1 ]"
+out=$(ans_run "$d"); rc=$?
+check "answers: a set-up project keeps its answers and says the file was not used" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q 'The answers file was not used'"
+w=$(new); printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v git)" > "$w/git"; printf '#!/bin/sh\ncat > %s/hook-input\n' "$w" > "$w/hook"; chmod +x "$w/git" "$w/hook"
+d=$(repo); cp "$w/hook" "$d/.git/hooks/pre-commit"; echo typed | ans_run --commit "$d" >/dev/null
+check "answers: a git hook gets no input either" "[ -f $w/hook-input ] && [ ! -s $w/hook-input ]"
+
+d=$(new); x=$(new); hostile="\$(touch $x/a) \`touch $x/b\`; touch $x/c \${HOME} * \\n %s &"
+answers "$hostile" "$hostile" Go "$hostile" "$hostile" "$hostile"
+ans_run "$d" >/dev/null
+check "answers: shell syntax is recorded as text and never run" "[ -z \"\$(ls -A $x)\" ] && [ \$(grep -cF -- \"\$hostile\" $d/CLAUDE.md) -eq 5 ]"
+printf 'deploy=d\r\nlint= l \r\n\r\ntest=a=b\r\nstack=Go\r\npurpose=p\r\nname=n' > "$AF"; d=$(new); ans_run "$d" >/dev/null
+check "answers: any order, CRLF, blank lines, no last newline, = and outer spaces in a value" "grep -qx -- '- Name: n' $d/CLAUDE.md && grep -qx -- '- Test command: a=b' $d/CLAUDE.md && grep -qx -- '- Lint command:  l ' $d/CLAUDE.md && grep -qx -- '- Deploy: d' $d/CLAUDE.md"
+
+d=$(new); answers n p Go t l d; ans_run "$d" >/dev/null
+seed_rng 20260421; bad=0
+gen_bytes() {
+  local i c n=$((RANDOM % 12)); BYTES="x"
+  for ((i = 0; i < n; i++)); do
+    c=$((RANDOM % 255 + 1)); [ "$c" != 10 ] || c=13
+    printf -v c '%03o' "$c"; printf -v c "\\$c"
+    if ((RANDOM % 2)); then BYTES="$BYTES$c"; else BYTES="$c$BYTES"; fi
+  done
+}
+for ((n = 0; n < 100; n++)); do
+  vals=(); for k in 0 1 2 3 4 5; do gen_bytes; vals+=("$BYTES"); done
+  answers "${vals[@]}"; ans_run --reconfigure "$d" >/dev/null
+  i=0; for label in Name Purpose Stack 'Test command' 'Lint command' Deploy; do
+    want="- $label: $(printf '%s' "${vals[$i]}" | LC_ALL=C tr -d '[:cntrl:]')"; i=$((i+1))
+    LC_ALL=C grep -aqxF -- "$want" "$d/CLAUDE.md" || bad=$((bad+1))
+  done
+done
+check "answers: property: any answer text reaches CLAUDE.md unchanged apart from control characters (100 seeded cases)" "[ $bad -eq 0 ]"
+
+d=$(new); echo '{}' > "$d/package.json"; before=$(tree_of "$d")
+refused_with() { out=$(echo typed | ans_run "${@:2}" "$d"); rc=$?; [ $rc -ne 0 ] && [ $rc -ne 124 ] && printf '%s' "$out" | grep -qF -- "$1" && [ "$(tree_of "$d")" = "$before" ]; }
+good() { answers n p Go t l d; }
+good; sed -i '/^lint=/d' "$AF"; check "answers: a missing answer is refused" "refused_with 'no answer for lint'"
+good; echo 'name=again' >> "$AF"; check "answers: a repeated answer is refused" "refused_with 'line 7: name is given twice'"
+good; echo 'nmae=typo' >> "$AF"; check "answers: an unknown key is refused" "refused_with 'line 7: unknown answer'"
+good; echo 'just text' >> "$AF"; check "answers: a line with no = is refused" "refused_with 'line 7: unknown answer'"
+good; sed -i "s/^stack=.*/stack=$(printf '\t ')/" "$AF"; check "answers: a blank answer is refused, never defaulted" "refused_with 'line 3: no answer for stack'"
+good; rm "$AF"; check "answers: a missing file is refused" "refused_with 'answers file'"
+mkfifo "$AF"; check "answers: a named pipe is refused without waiting on it" "refused_with 'answers file'"
+rm "$AF"; mkdir "$AF"; check "answers: a folder is refused" "refused_with 'answers file'"
+rmdir "$AF"; ln -s /dev/null "$AF"; check "answers: a device is refused" "refused_with 'answers file'"
+rm "$AF"; good
+check "answers: not used with --upgrade" "refused_with '--upgrade keeps the recorded answers' --upgrade"
+check "answers: given twice is refused" "refused_with 'only be given once' --answers $AF"
+out=$(ans_run "$d" --answers </dev/null); rc=$?
+check "answers: --answers with no file name is refused" "[ $rc -eq 2 ] && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+W=$(new); cp -R "$ROOT/install.sh" "$ROOT/prebase-files.txt" "$ROOT/template" "$W/"; chmod -R a+rX "$W"; chmod a+rx "$(dirname "$AF")"
+as_user() { env -u CLAUDECODE ${UNPRIV[@]+"${UNPRIV[@]}"} bash "$W/install.sh" "$@" 2>&1; }
+good; chmod 000 "$AF"; u=$(new); hand_over "$u"; ub=$(tree_of "$u"); out=$(as_user --answers "$AF" "$u"); rc=$?
+check "answers: an unreadable file is refused" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -qF 'answers file' && [ \"\$(tree_of $u)\" = \"\$ub\" ]"
+chmod 644 "$AF"
+
+bad=0; seed_rng 20260422
+for ((n = 0; n < 40; n++)); do
+  good; k=$((RANDOM % 6 + 1))
+  case $((RANDOM % 4)) in
+    0) sed -i "${k}d" "$AF" ;; 1) sed -n "${k}p" "$AF" > "$AF.l"; cat "$AF.l" >> "$AF" ;;
+    2) sed -i "${k}s/^/x/" "$AF" ;; 3) sed -i "${k}s/=.*/=/" "$AF" ;;
+  esac
+  refused_with 'Nothing was changed' || bad=$((bad+1))
+done
+check "answers: property: a refused run changes no file (40 seeded broken files)" "[ $bad -eq 0 ]"
+
+good; d=$(new); ans_run "$d" >/dev/null
+check "write check: a successful install leaves no probe behind" "[ \"\$(cd $d && find . -type f -o -type d -empty | grep -v '^./.claude/harness-base/' | sed 's,^\./,,' | LC_ALL=C sort)\" = \"\$(cd $ROOT/template && find . -type f ! -name rust-toolchain.toml ! -name deny.toml ! -path ./.github/workflows/ci.yml | sed 's,^\./,,' | LC_ALL=C sort)\" ]"
+
+w=$(new); for c in mkdir mktemp; do printf '#!/bin/sh\ncase "$*" in */.claude*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v $c)" > "$w/$c"; chmod +x "$w/$c"; done
+d=$(new); before=$(tree_of "$d"); out=$(PATH="$w:$PATH" ans_run "$d"); rc=$?
+check "write check: a refused folder stops a first install before anything is written" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'Cannot write to .*\.claude.*nothing was changed' && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+cmd=$(printf '%s\n' "$out" | sed -n 's/^  bash /bash /p'); eval "$cmd" </dev/null >/dev/null 2>&1
+check "write check: the command it prints installs from a terminal" "grep -qx -- '- Name: n' $d/CLAUDE.md && [ -f $d/.claude/settings.json ]"
+d="$(new)/a b'c"; mkdir "$d"; out=$(cd "$(dirname "$AF")" && printf '' | env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --no-commit --answers "$(basename "$AF")" "$d" 2>&1)
+cmd=$(printf '%s\n' "$out" | sed -n 's/^  bash /bash /p'); (cd / && eval "$cmd" </dev/null >/dev/null 2>&1)
+check "write check: the command keeps the flags and quotes odd paths, with the answers file made absolute" "printf '%s' \"\$cmd\" | grep -q -- '--no-commit --answers /' && grep -qx -- '- Name: n' \"$d/CLAUDE.md\""
+
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"; before=$(tree_of "$d")
+out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
+check "write check: an upgrade stops before the backup when a folder refuses writes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'Cannot write to .*nothing was changed' && printf '%s' \"\$out\" | grep -q -- '  bash .*install.sh --upgrade ' && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+
+unwritable() {
+  u=$(new); case "${4-}" in --upgrade|--reconfigure) base_install "$u"; age "$u" .claude/agents/techmarine.md "old techmarine" ;; esac
+  chmod 755 "$u"; (cd "$u" && eval "$2"); hand_over "$u"; ub=$(tree_of "$u"); out=$(as_user "${@:4}" "$u" </dev/null); rc=$?
+  check "write check: $1" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"Cannot write to $u/$3\" && [ \"\$(tree_of $u)\" = \"\$ub\" ]"
+}
+unwritable "a first install into a read-only folder" 'chmod 555 .' "" --answers "$AF"
+unwritable "a first install with a read-only .claude" 'mkdir .claude; chmod 555 .claude' .claude --answers "$AF"
+unwritable "an upgrade with a read-only file to replace" 'chmod 444 .claude/agents/techmarine.md' .claude/agents/techmarine.md --upgrade
+unwritable "an upgrade with a read-only agents folder" 'chmod 555 .claude/agents' .claude/agents --upgrade
+unwritable "an upgrade with a read-only base record" 'chmod 444 .claude/harness-base/manifest.sha256' .claude/harness-base/manifest.sha256 --upgrade
+unwritable "--reconfigure with a read-only CLAUDE.md" 'chmod 444 CLAUDE.md' CLAUDE.md --reconfigure --answers "$AF"
+unwritable "an upgrade with a file where the backup folder goes" 'echo x > .harness-backup' .harness-backup --upgrade
+
+if bwrap --dev-bind / / true 2>/dev/null; then
+  d=$(new); mkdir "$d/.claude"; : > "$d/.claude/settings.local.json"; before=$(tree_of "$d")
+  out=$(env -u CLAUDECODE bwrap --dev-bind / / --ro-bind "$d/.claude" "$d/.claude" bash "$ROOT/install.sh" --answers "$AF" "$d" 2>&1); rc=$?
+  check "write check: a read-only mount over .claude stops the install before CLAUDE.md is written" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'Cannot write to' && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+fi
+
+bad=0; seed_rng 20260423
+mapfile -t DIRS < <(cd "$ROOT/template" && find . -mindepth 1 -type d ! -name workflows | sed 's,^\./,,' | LC_ALL=C sort)
+for ((n = 0; n < 20; n++)); do
+  d=$(new); rel=${DIRS[RANDOM % ${#DIRS[@]}]}; mkdir -p "$d/$(dirname "$rel")"; echo block > "$d/$rel"
+  before=$(tree_of "$d"); out=$(ans_run "$d"); rc=$?
+  [ $rc -eq 1 ] && [ "$(tree_of "$d")" = "$before" ] || bad=$((bad+1))
+done
+check "write check: property: a file standing in for any template folder refuses the run and changes nothing (20 seeded cases)" "[ $bad -eq 0 ]"
 fi
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

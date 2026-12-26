@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lightweight installer for the BC Guides harness.
-# Usage: ./install.sh [--reconfigure | --upgrade] [--commit | --no-commit] [target-dir]    (default: current directory)
+# Usage: ./install.sh [--reconfigure | --upgrade] [--commit | --no-commit] [--answers <file>] [target-dir]    (default: current directory)
 # Copies template/ into the target without overwriting anything, looks at the
 # codebase, asks a few questions and records the answers in CLAUDE.md.
 # If CLAUDE.md already has the installer's "## Project" section (the heading and its
@@ -30,14 +30,19 @@ set -eu
 
 SRC="$(cd "$(dirname "$0")" && pwd)/template"
 TARGET=""; reconf=0; upgrade=0; flags=1; commit_mode=ask; written=(); rep=(); add=(); upg=(); unchanged=0
+answers=""; answers_given=0; want_answers=0; rerun=()
 for a in "$@"; do
+  if [ "$want_answers" = 1 ]; then answers="$a"; want_answers=0; continue; fi
   if [ "$flags" = 1 ]; then
     case "$a" in
       --) flags=0; continue ;;
-      --reconfigure) reconf=1; continue ;;
-      --upgrade) upgrade=1; continue ;;
-      --commit) [ "$commit_mode" = no ] || commit_mode=yes; continue ;;
-      --no-commit) commit_mode=no; continue ;;
+      --reconfigure) reconf=1; rerun+=("$a"); continue ;;
+      --upgrade) upgrade=1; rerun+=("$a"); continue ;;
+      --commit) [ "$commit_mode" = no ] || commit_mode=yes; rerun+=("$a"); continue ;;
+      --no-commit) commit_mode=no; rerun+=("$a"); continue ;;
+      --answers)
+        [ "$answers_given" = 0 ] || { echo "--answers can only be given once." >&2; exit 2; }
+        answers_given=1; want_answers=1; continue ;;
       -*) echo "Unknown option: $a (use -- before a folder name that starts with -)" >&2; exit 2 ;;
     esac
   fi
@@ -45,6 +50,8 @@ for a in "$@"; do
   TARGET="$a"
 done
 [ "$upgrade$reconf" != 11 ] || { echo "--upgrade and --reconfigure cannot be used together." >&2; exit 2; }
+[ "$want_answers" = 0 ] || { echo "--answers needs a file name." >&2; exit 2; }
+[ "$upgrade$answers_given" != 11 ] || { echo "--upgrade keeps the recorded answers, so --answers cannot be used with it. Nothing was changed." >&2; exit 2; }
 TARGET="${TARGET:-.}"
 [ -d "$TARGET" ] || { echo "Target folder not found: $TARGET" >&2; exit 1; }
 case "$TARGET" in /*) ;; *) TARGET="./$TARGET" ;; esac
@@ -69,6 +76,33 @@ if [ "$upgrade" = 1 ]; then
   [ -z "${CLAUDECODE:-}" ] || { echo "Run --upgrade from your own terminal, not inside Claude Code. The plan gate refuses edits to .claude/ once a plan exists. Nothing was changed." >&2; exit 1; }
 fi
 
+clean_answer() { LC_ALL=C tr -d '[:cntrl:]'; }
+in_list() { local n="$1" q; shift; for q in "$@"; do [ "$q" = "$n" ] && return 0; done; return 1; }
+ANSWER_KEYS=(name purpose stack test lint deploy)
+bad_answers() { echo "Cannot use the answers file: $1. It takes one key=value line each for: ${ANSWER_KEYS[*]}. Nothing was changed." >&2; exit 1; }
+read_answers() {
+  local LC_ALL=C line key val n=0 seen=()
+  { [ -f "$1" ] && [ -r "$1" ]; } || bad_answers "cannot read it (it must be a readable, regular file)"
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n+1)); line="${line%$'\r'}"
+    [ -n "$line" ] || continue
+    key="${line%%=*}"
+    { [ "$key" != "$line" ] && in_list "$key" "${ANSWER_KEYS[@]}"; } || bad_answers "line $n: unknown answer"
+    ! in_list "$key" "${seen[@]+"${seen[@]}"}" || bad_answers "line $n: $key is given twice"
+    val="$(printf '%s' "${line#*=}" | clean_answer)"
+    [ -n "${val// /}" ] || bad_answers "line $n: no answer for $key"
+    printf -v "ans_$key" '%s' "$val"; seen+=("$key")
+  done < "$1"
+  for key in "${ANSWER_KEYS[@]}"; do in_list "$key" "${seen[@]+"${seen[@]}"}" || bad_answers "no answer for $key"; done
+}
+if [ "$answers_given" = 1 ]; then
+  read_answers "$answers"
+  case "$answers" in /*) ;; *) answers="$PWD/$answers" ;; esac
+  rerun+=(--answers "$answers")
+  exec </dev/null
+fi
+rerun+=("$TARGET")
+
 # --- Discovery (read-only) ---
 stack="Rust"; test_cmd="cargo nextest run --workspace"; lint_cmd="cargo clippy --workspace --all-targets -- -D warnings"
 if [ -f "$TARGET/Cargo.toml" ]; then :
@@ -90,7 +124,6 @@ is_rust_stack() { printf '%s\n' "$1" | grep -iqw rust; }
 CI_REL=.github/workflows/ci.yml
 CHECK_REL=.github/workflows/check.yml
 RUST_ONLY_RELS=(rust-toolchain.toml deny.toml "$CI_REL")
-in_list() { local n="$1" q; shift; for q in "$@"; do [ "$q" = "$n" ] && return 0; done; return 1; }
 is_rust_only() { in_list "$1" "${RUST_ONLY_RELS[@]}"; }
 # An upgrade, or a plain re-run of a set-up project, trusts the "- Stack:" line the owner confirmed over file detection.
 stack_src=""; stack_recorded=0
@@ -142,6 +175,57 @@ parent_is_file() {
     par="$par/$sg"; if [ -e "$par" ] && [ ! -d "$par" ]; then echo "$par"; return 0; fi
   done
   return 1
+}
+
+probe_file=""; probe_dirs=()
+probe_clean() {
+  local i
+  [ -z "$probe_file" ] || rm -f -- "$probe_file" 2>/dev/null || true
+  for ((i=${#probe_dirs[@]}-1; i>=0; i--)); do rmdir -- "${probe_dirs[$i]}" 2>/dev/null || true; done
+  probe_file=""; probe_dirs=()
+}
+write_refused() {
+  probe_clean
+  {
+    printf 'Cannot write to %s, so nothing was changed. Inside Claude Code or another sandbox, run the installer in your own terminal:\n' "$(printf '%s' "$1" | clean)"
+    printf '  bash %q' "$(dirname "$SRC")/install.sh"; printf ' %q' "${rerun[@]}"; echo
+    echo "Otherwise check that path: its permissions, and that it is not a file where a folder belongs."
+  } >&2
+  exit 1
+}
+check_temp() { probe_file="$(mktemp 2>/dev/null)" || write_refused "the temporary folder ${TMPDIR:-/tmp}"; probe_clean; }
+can_create() {
+  local par="$TARGET" sg; local -a segs
+  ! parent_is_link "$1" && [ ! -L "$TARGET/$1" ] || return 0
+  IFS=/ read -r -a segs <<< "$(dirname "$1")"
+  for sg in "${segs[@]}"; do
+    [ "$sg" = . ] && continue
+    par="$par/$sg"; [ ! -d "$par" ] || continue
+    mkdir -- "$par" 2>/dev/null || write_refused "$par"
+    probe_dirs+=("$par")
+  done
+  ( set -C; : > "$TARGET/$1" ) 2>/dev/null || write_refused "$TARGET/$1"
+  probe_file="$TARGET/$1"; probe_clean
+}
+can_write() {
+  local f="$TARGET/$1"
+  if [ ! -e "$f" ]; then can_create "$1"; return 0; fi
+  plain_file "$1" || return 0
+  ( : >> "$f" ) 2>/dev/null || write_refused "$f"
+  [ "${2:-}" = beside ] || return 0
+  probe_file="$(mktemp "$f.harness-tmp.XXXXXXXX" 2>/dev/null)" || write_refused "$(dirname "$f")"
+  probe_clean
+}
+base_scope() {
+  if [ "$upgrade" = 1 ]; then echo all
+  elif [ "$reconf" = 1 ]; then :
+  elif [ "$setup_done" = 0 ]; then echo all
+  elif base_ok; then echo manifest; fi
+}
+check_record() {
+  [ -n "$1" ] && [ -n "$hasher" ] || return 0
+  can_write "$base_rel/manifest.sha256" beside
+  [ "$1" = manifest ] || can_write "$base_rel/CLAUDE.md" beside
 }
 
 # --- Base record: .claude/harness-base/ holds a copy of the template CLAUDE.md and a manifest of sha256 hashes of the
@@ -554,10 +638,21 @@ backup_copy() {
   mkdir -p "$backup/$(dirname "$rel")"; cp -P -p "$src" "$backup/$rel"
   if [ -L "$backup/$rel" ] || [ ! -f "$backup/$rel" ]; then echo "$rel changed while the upgrade ran (it is no longer a plain file). Nothing was changed." >&2; exit 1; fi
 }
+keeps_left_out() { [ "$base_present" = 0 ] && [ -n "$hasher" ] && [ "${#left_out[@]}" -gt 0 ]; }
+needs_backup() { [ "${#upg[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || keeps_left_out || [ "$rm_yes" = 1 ]; }
+up_check_writes() {
+  local rel
+  for rel in "${rep[@]+"${rep[@]}"}"; do can_write "$rel" beside; done
+  for rel in "${add[@]+"${add[@]}"}"; do can_write "$rel"; done
+  [ "$claude_new" = 0 ] || can_write CLAUDE.md beside
+  if [ "$rm_yes" = 1 ]; then for rel in "${rm_offer[@]}"; do can_write "$rel" beside; done; fi
+  [ "$base_present" = 1 ] || [ -e "$TARGET/CLAUDE.harness.md" ] || can_write CLAUDE.harness.md
+  ! needs_backup || can_create ".harness-backup/write-check.$$"
+  check_record "$(base_scope)"
+}
 up_backup() {
-  local ts n=0 rel nb=0; backup=""
-  { [ "$base_present" = 1 ] || [ -z "$hasher" ]; } || nb=${#left_out[@]}
-  [ "${#upg[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || [ "$nb" -gt 0 ] || [ "$rm_yes" = 1 ] || return 0
+  local ts n=0 rel; backup=""
+  needs_backup || return 0
   if [ -L "$TARGET/.harness-backup" ]; then echo ".harness-backup is a symbolic link. Remove it and run --upgrade again. Nothing was changed." >&2; exit 1; fi
   mkdir -p "$TARGET/.harness-backup"; ts="$(date +%Y%m%d-%H%M%S)"; backup="$TARGET/.harness-backup/$ts"
   until mkdir "$backup" 2>/dev/null; do
@@ -569,7 +664,7 @@ up_backup() {
   for rel in "${upg[@]+"${upg[@]}"}"; do backup_copy "$rel"; done
   if [ "$rm_yes" = 1 ]; then for rel in "${rm_offer[@]}"; do ! plain_file "$rel" || backup_copy "$rel"; done; fi
   for rel in "${keep_ed[@]+"${keep_ed[@]}"}"; do mkdir -p "$backup/incoming/$(dirname "$rel")"; cp "$SRC/$rel" "$backup/incoming/$rel"; done
-  if [ "$nb" -gt 0 ]; then for rel in "${left_out[@]}"; do mkdir -p "$backup/incoming/$(dirname "$rel")"; cp "$SRC/$rel" "$backup/incoming/$rel"; done; fi
+  if keeps_left_out; then for rel in "${left_out[@]}"; do mkdir -p "$backup/incoming/$(dirname "$rel")"; cp "$SRC/$rel" "$backup/incoming/$rel"; done; fi
   echo "Backup of the old versions: $backup"
   up_exclude
 }
@@ -672,6 +767,7 @@ up_report() {
 up_exit() {
   local rc=$?
   trap - EXIT
+  probe_clean
   rm -f "$merged" "$addedf" "$notef" "$repf"
   if [ "$applying" = 1 ] && [ "$rc" -ne 0 ]; then
     [ -z "$cur_tmp" ] || rm -f -- "$cur_tmp"
@@ -679,6 +775,7 @@ up_exit() {
   fi
 }
 upgrade_run() {
+  check_temp
   merged="$(mktemp)"; addedf="$(mktemp)"; notef="$(mktemp)"; repf="$(mktemp)"; trap up_exit EXIT; trap 'exit 1' INT TERM HUP
   base_present=0
   # An empty base CLAUDE.md counts as no base (see base_ok).
@@ -687,12 +784,12 @@ upgrade_run() {
   fi
   up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty; up_deny; up_offer
   upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
-  up_backup; applying=1; up_remove; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
+  up_check_writes; up_backup; applying=1; up_remove; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
   if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || [ "${#rm_done[@]}" -gt 0 ]; then up_changed=1; up_report
   else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { if [ "$base_present" = 1 ]; then echo "  ${#left_out[@]} left out (you removed them):"; else echo "  ${#left_out[@]} not added (missing, and there is no recorded base to say whether you removed them):"; fi; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
 
-ask() { local a=""; read -r -p "$1 [$2]: " a || true; a="${a:-$2}"; printf '%s' "$a" | tr -d '[:cntrl:]'; }
+ask() { local a=""; read -r -p "$1 [$2]: " a || true; a="${a:-$2}"; printf '%s' "$a" | clean_answer; }
 ask_questions() {
   echo; echo "A few questions to fill in CLAUDE.md (Enter accepts the default)."
   name="$(ask 'Project name' "$(basename "$TARGET")")"
@@ -704,34 +801,58 @@ ask_questions() {
 }
 # --- Copy without overwriting ---
 claude_hash=""; copied=0; kept=0; up_changed=0; backup=""; claude_new=0; applying=0; backup_ignored=0; deny_extra=""; keep_ed=(); rm_offer=(); rm_yes=0; rm_done=(); left_out=(); rep_done=(); add_done=(); base_present=0
-if [ "$upgrade" = 1 ]; then upgrade_run; else
-keeping_answers || ask_questions
-is_rust_stack "$stack" && rust_stack=1 || rust_stack=0
-while IFS= read -r -d '' f; do
-  rel="${f#"$SRC"/}"
-  if [ "$rust_stack" = 0 ] && is_rust_only "$rel"; then skip_rust "$rel"; continue; fi
-  dest="$TARGET/$rel"
-  if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; } && [ "$setup_done" = 1 ]; then
-    echo "  kept existing CLAUDE.md"; kept=$((kept+1)); continue
-  fi
-  if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; }; then
-    harness=1; kept=$((kept+1))
-    if [ -e "$TARGET/CLAUDE.harness.md" ] || [ -L "$TARGET/CLAUDE.harness.md" ]; then
-      echo "  kept your CLAUDE.md and the existing CLAUDE.harness.md (merge the template by hand)"
-    else
-      cp "$f" "$TARGET/CLAUDE.harness.md"; echo "  kept your CLAUDE.md, saved template as CLAUDE.harness.md (merge it by hand)"
+to_copy=(); harness_new=0
+plan_copy() {
+  local f rel dest
+  while IFS= read -r -d '' f; do
+    rel="${f#"$SRC"/}"
+    if [ "$rust_stack" = 0 ] && is_rust_only "$rel"; then skip_rust "$rel"; continue; fi
+    dest="$TARGET/$rel"
+    if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; } && [ "$setup_done" = 1 ]; then
+      echo "  kept existing CLAUDE.md"; kept=$((kept+1)); continue
     fi
-    continue
-  fi
-  if [ -e "$dest" ] || [ -L "$dest" ]; then echo "  kept existing $rel"; kept=$((kept+1)); continue; fi
-  # Never write through a symbolic link that stands in for a parent folder.
-  if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; kept=$((kept+1)); continue; fi
-  mkdir -p "$(dirname "$dest")"; cp "$f" "$dest"; copied=$((copied+1)); written+=("$rel")
-done < <(find "$SRC" -type f -print0)
-echo "Copied $copied files, kept $kept existing."
+    if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; }; then
+      harness=1; kept=$((kept+1))
+      if [ -e "$TARGET/CLAUDE.harness.md" ] || [ -L "$TARGET/CLAUDE.harness.md" ]; then
+        echo "  kept your CLAUDE.md and the existing CLAUDE.harness.md (merge the template by hand)"
+      else harness_new=1; fi
+      continue
+    fi
+    if [ -e "$dest" ] || [ -L "$dest" ]; then echo "  kept existing $rel"; kept=$((kept+1)); continue; fi
+    # Never write through a symbolic link that stands in for a parent folder.
+    if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; kept=$((kept+1)); continue; fi
+    to_copy+=("$rel")
+  done < <(find "$SRC" -type f -print0)
+}
+check_writes() {
+  local rel
+  trap probe_clean EXIT; trap 'exit 1' INT TERM HUP
+  check_temp
+  for rel in "${to_copy[@]+"${to_copy[@]}"}"; do can_write "$rel"; done
+  [ "$harness_new" = 0 ] || can_write CLAUDE.harness.md
+  [ "$setup_done$reconf" != 11 ] || can_write CLAUDE.md
+  check_record "$(base_scope)"
+  trap - EXIT INT TERM HUP
+}
+apply_copy() {
+  local rel
+  for rel in "${to_copy[@]+"${to_copy[@]}"}"; do
+    mkdir -p "$(dirname "$TARGET/$rel")"; cp "$SRC/$rel" "$TARGET/$rel"; copied=$((copied+1)); written+=("$rel")
+  done
+  [ "$harness_new" = 0 ] || { cp "$SRC/CLAUDE.md" "$TARGET/CLAUDE.harness.md"; echo "  kept your CLAUDE.md, saved template as CLAUDE.harness.md (merge it by hand)"; }
+  echo "Copied $copied files, kept $kept existing."
+}
+if [ "$upgrade" = 1 ]; then upgrade_run; else
+if keeping_answers; then :
+elif [ "$answers_given" = 1 ]; then
+  name="$ans_name"; purpose="$ans_purpose"; stack="$ans_stack"; test_cmd="$ans_test"; lint_cmd="$ans_lint"; deploy="$ans_deploy"
+else ask_questions; fi
+is_rust_stack "$stack" && rust_stack=1 || rust_stack=0
+plan_copy; check_writes; apply_copy
 
 if keeping_answers; then
   echo; echo "Already set up (CLAUDE.md has a Project section). Keeping your answers. Run with --reconfigure to answer the questions again."
+  [ "$answers_given" = 0 ] || echo "The answers file was not used. Add --reconfigure to record its answers."
 else
   # --- Record answers ---
   block="$(printf '\n## Project\n- Name: %s\n- Purpose: %s\n- Stack: %s\n- Test command: %s\n- Lint command: %s\n- Deploy: %s\n- The commands above override the default Rust commands in "Always".\n' \
@@ -769,8 +890,7 @@ else
 fi
 # The base record, on a first install (not when --reconfigure just changes the answers). A plain re-run of a set-up project
 # that has a base only records the template files it just copied (the manifest), and leaves the base CLAUDE.md alone.
-if [ "$reconf" = 0 ] && [ "$setup_done" = 0 ]; then write_base
-elif [ "$reconf" = 0 ] && base_ok; then write_base manifest; fi
+scope="$(base_scope)"; [ -z "$scope" ] || write_base "$scope"
 fi
 # --- Commit what the installer wrote ---
 # Only new files the installer wrote, with explicit paths (never git add -A), in as many commits as the
