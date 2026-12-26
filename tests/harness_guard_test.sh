@@ -996,6 +996,8 @@ two_adds() {
 FD="$TMP/fvd"; two_adds "$FD" "$WEAK" "$STRONG"
 check "gates_unmet reports a check whose two unrelated first versions differ, whatever their dates" test "$(late_unmet "$FD")" = "kept one"
 check "gates_unmet accepts that once a reasoned changed row exists" test -z "$(late_unmet "$FD" "$TMP/kept.md")"
+FD2="$TMP/fvd2"; two_adds "$FD2" "$STRONG" "$WEAK"
+check "gates_unmet reports it too when the current line is the other of the two first versions" test "$(late_unmet "$FD2")" = "kept one"
 FS="$TMP/fvs"; two_adds "$FS" "$STRONG" "$STRONG"
 check "gates_unmet accepts two unrelated first versions that are the same" test -z "$(late_unmet "$FS")"
 FM="$TMP/fvm"; late_repo "$FM"; git -C "$FM" checkout -qb side; git -C "$FM" commit -qm side --allow-empty; git -C "$FM" checkout -q -; git -C "$FM" commit -qm main --allow-empty
