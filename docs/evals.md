@@ -215,6 +215,7 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 24/12/2026 | S33-T3, S33-fix2 | a hash record in a folder that cannot be searched counted as missing, so a kept file could be removed: no review tried file permission states against AC-112 | justicar | code-reviewer check of the change against the wording of the criterion, with permission states | 1 |
 | 24/12/2026 | S23-T4 | the workflow checks refused a valid trailing comment that holds a quote after a colon, although AC-157 accepts a comment that holds quotes; the tests had whole-line comments and two trailing ones without a colon | justicar | code-reviewer tries each form a criterion names in every place it can appear, such as whole-line and trailing comments | 1 |
 | 24/12/2026 | S23-fix2 | a comment with "uses" inside a longer word, such as `# pauses at night`, is refused, although AC-157 limits only comments that mention `uses`; both reviewers took the word rule as settled | justicar | code-reviewer also tries longer words that contain the word a rule searches for | 1 |
+| 26/12/2026 | FEAT-tidy-T1 | the new "PR check" never starts on GitHub: since 02/12/2026 `pull_request_target` is blocked by default in public repositories, and the tests only run the workflow's commands locally | first pull requests after the merge | architect and code-reviewer check GitHub's current rules for a workflow's trigger before it is planned or passed | 1 |
 
 ## Unhobbling measures
 
