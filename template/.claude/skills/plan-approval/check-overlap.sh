@@ -64,6 +64,7 @@ copy_blob() {
   [[ $1 == 100* && $2 =~ ^[0-9]{1,7}$ ]] && [ "$2" -le "$3" ] && git cat-file blob "$4" > "$5" 2>/dev/null
 }
 cache_marker() {
+  item_id_valid "$1" || return 1
   marker_dir=$T/blobs/$4/$1
   [[ $2 == 100* ]] || return 1
   [ ! -f "$marker_dir/$1/done" ] || return 0
@@ -170,7 +171,7 @@ own_plan() {
 }
 main_items() {
   local tip=$main where=items ls=$T/main id when=0 date
-  date=$(git show -s --format=%cd --date=format:%d/%m/%Y "$main")
+  date=$(git for-each-ref --format='%(committerdate:format:%d/%m/%Y)' refs/remotes/origin/main)
   folders "$main" docs/plan/items > "$ls" || { unreadable origin/main 'item folders'; return 0; }
   report_odd
   awk '$1 == "APPROVED" && $2 == "items" { print $3 }' "$ls" > "$T/open" || die 'the items on origin/main cannot be listed'
@@ -211,7 +212,7 @@ branches() {
 COMPARE_AWK='
   function name(item) { return length(item) > 200 ? "an item whose id cannot be shown" : item }
   function show(path) { return length(path) > 200 || path ~ /[^A-Za-z0-9._\/@+-]/ ? "a file whose name cannot be shown" : path }
-  function at_top(set, word, other) { return (("origin/main", word) in set) || ((me, word) in set) || ((other, word) in set) }
+  function at_top(set, word, other) { return (("origin/main", word) in set) || (("-", word) in set) || ((me, word) in set) || ((other, word) in set) }
   function in_plan_top(plan, word) { return (("origin/main", word) in top_name) || ((plan, word) in plan_top) }
   function unreadable(item, at, what) { print "2\t" item "\t" at "\tUNREADABLE: " name(item) " " what }
   function kept(path) { return index(path "/", "docs/plan/") != 1 }

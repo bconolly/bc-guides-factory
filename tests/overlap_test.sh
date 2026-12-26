@@ -749,6 +749,34 @@ check "over 200 open items on origin/main is unreadable" many_on_main
 odd_on_main() { fresh mainodd; on item/FEAT-b; folder_link; back; landed; mkdir -p "$R/docs/plan/items"; mine tests/a.sh; gives 1 'UNREADABLE: FEAT-b (item folders)'; }
 check "a linked item folder on origin/main is unreadable" odd_on_main
 
+head_name() {
+  fresh headname; item FEAT-b item/FEAT-b 'src/a, foo'; put foo; save; mine foo
+  gives 1 '  same file: foo (planned here, planned there)'
+}
+check "a top-level name that only HEAD has still matches" head_name
+signed_main() {
+  local c; on_main signed; g branch -qD item/FEAT-b
+  c=$(g cat-file commit refs/remotes/origin/main | awk '!body && !length { print "gpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----"; body = 1 } 1' | g hash-object -t commit -w --stdin) && g update-ref refs/remotes/origin/main "$c" || return 1
+  printf '#!/bin/sh\necho "gpg: stand-in" >&2\n' > "$W/gpg" && chmod +x "$W/gpg" && g config gpg.program "$W/gpg" && g config log.showSignature true && listed
+}
+check "showing signatures does not put gpg text into the date of origin/main" signed_main
+dot_ids() {
+  local b n items='' tree
+  fresh dots; b=$(printf 'd\nh\ni\nclaude/dots\n' | g hash-object -w --stdin)
+  for n in . ..; do tree=$(printf '100644 blob %s\tAPPROVED\n' "$b" | g mktree) && items+="040000 tree $tree"$'\t'"$n"$'\n' || return 1; done
+  tree=$(printf %s "$items" | g mktree)
+  for n in items plan; do tree=$(printf '040000 tree %s\t%s\n' "$tree" "$n" | g mktree) || return 1; done
+  tree=$({ g ls-tree main; printf '040000 tree %s\tdocs\n' "$tree"; } | g mktree)
+  g update-ref refs/heads/claude/dots "$(g commit-tree -p main -m x "$tree")"
+  mine tests/a.sh; gives 1 'UNREADABLE: . (marker)' 'UNREADABLE: .. (marker)'
+}
+check "an item folder named . or .. is never used in a path" dot_ids
+main_listing() {
+  fresh mainlist; crowd refs/remotes/origin/main docs/plan/items/ 10001 /plan.md; mkdir -p "$R/docs/plan/items"
+  mine tests/a.sh; gives 1 'UNREADABLE: origin/main (item folders)'
+}
+check "items on origin/main that cannot be listed are unreadable" main_listing
+
 many_branches() {
   local start
   fresh many; seed_items 200 src/f@; seed_refs 200; g branch -qD seed
