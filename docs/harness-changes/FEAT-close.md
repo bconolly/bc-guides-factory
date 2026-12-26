@@ -22,3 +22,8 @@
 | 26/12 | P2 | P2-T3-fix1 | docs/parallel-items.md | changed | The same wording as the template copy. | AC-56 |
 | 26/12 | P2 | P2-T3-fix1 | tests/close_feature_test.sh | changed | The refused ids now include `--root`. No check removed or weakened. | AC-55 |
 | 26/12 | P2 | P2-T3-fix1 | template/.claude/skills/intent-interview/SKILL.md | changed | Making the feature folder checks the id with `check-links.sh --item`, so an id such as `--root` cannot skip the item checks and write through a linked folder. | AC-56 |
+| 26/12 | P2 | P2-T3-fix1 | .claude/hooks/item-dir.sh | changed | Byte for byte copy of the template file. The item id rule refuses a leading `-`, and the search for a link below a folder is added. Owner approved, 26/12/2026. | AC-55, AC-56 |
+| 26/12 | P2 | P2-T3-fix1 | .claude/skills/plan-approval/check-links.sh | changed | Byte for byte copy of the template file: `--item <id>` and the nested link search. Owner approved, 25/12/2026. | AC-55, AC-56 |
+| 26/12 | P2 | P2-T3-fix1 | .claude/skills/intent-interview/SKILL.md | changed | Byte for byte copy of the template file: the item folder command uses `--item`. Owner approved, 25/12/2026. | AC-56 |
+| 26/12 | P2 | P2-T3-fix1 | .claude/skills/close-feature/SKILL.md | added | Byte for byte copy of the template file. Owner approved, 25/12/2026. | AC-55, AC-56 |
+| 26/12 | P2 | P2-T3-fix1 | .claude/skills/close-feature/close-check.sh | added | Byte for byte copy of the template file. Owner approved, 25/12/2026. | AC-55 |
