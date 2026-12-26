@@ -2,7 +2,7 @@
   "schema": 1,
   "name": "sre",
   "version": "0.1.0",
-  "description": "On-demand report on the harness records, rag use and declared monitoring coverage, written outside the repo. Nothing is installed into a project.",
+  "description": "On-demand report on the harness records, rag use, declared monitoring coverage and Worker log settings, written outside the repo. Nothing is installed into a project.",
   "scope": "none",
   "requires": ["bash", "python3"],
   "commands": {

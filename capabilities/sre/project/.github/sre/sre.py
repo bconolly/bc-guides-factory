@@ -23,7 +23,9 @@ from records import MAX_BYTES, Refused, read_capped
 
 
 READERS = {**records.READERS, report.COVERAGE: (
-    *records.missing(baseline.CONFIG, "list the app's user flows there; see the sre README"), baseline.read)}
+    *records.missing(baseline.CONFIG, "list the app's user flows there; see the sre README"), baseline.read),
+    report.LOGGING: (*records.missing(
+        baseline.CONFIG, "list each Worker's Wrangler file as a [[worker]] entry; see the sre README"), baseline.workers)}
 SOURCES = tuple((name, *READERS[name]) for name in report.SOURCE_NAMES if name != report.RAG)
 
 
@@ -37,14 +39,14 @@ def distinct(found):
 
 
 def collect(project, today=None, figures=None):
-    """A source's reader returns None when the source is absent, else its findings or outcomes. The coverage
-    reader also returns the report's figures, which are put in `figures` under its source.
+    """A source's reader returns None when the source is absent, else its findings or outcomes. The readers of
+    sre.toml also return the report's figures, which are put in `figures` under their source.
     """
     findings, outcomes, unread, not_measured = [], [], [], []
     for name, why, how, read in SOURCES:
         counted = None
         try:
-            if read is baseline.read:
+            if read in (baseline.read, baseline.workers):
                 found, counted = read(project, today) or (None, None)
             else:
                 found = read(project)
@@ -162,7 +164,8 @@ def run_report(args, now):
     result = report.tally(report.compare(previous, {
         "schema": report.SCHEMA, "run": run, "head": head_of(project), "compared_with": None,
         "findings": findings, "gone": [], "outcomes": outcomes, "unread": unread, "not_measured": not_measured,
-        "decisions": None, "refused_earlier": refused, "coverage": figures.get(report.COVERAGE), "rag_calls": rag["rag_calls"],
+        "decisions": None, "refused_earlier": refused, "coverage": figures.get(report.COVERAGE),
+        "logging": figures.get(report.LOGGING), "rag_calls": rag["rag_calls"],
         "rag_quality": rag["rag_quality"]}), latest, closed)
     write(out, result)
     return out / "report.md", 1 if unread else 0

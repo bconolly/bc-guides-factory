@@ -1,20 +1,22 @@
-"""Reads docs/sre/sre.toml, the user flows the owner declares, and checks them and docs/plan/ux.md for gaps.
+"""Reads docs/sre/sre.toml, the user flows and Workers the owner declares, and checks them, docs/plan/ux.md
+and the listed Wrangler files for gaps.
 
-Both files are untrusted. Only flow ids, dates, line numbers, counts and fixed words leave this module, so
-that no other text written in them reaches a report, an error or the terminal.
+All are untrusted. Only flow ids, dates, line numbers, counts, settings, fixed words and the listed paths and
+environment names leave this module, so that no other text written in them reaches a report, an error or the
+terminal.
 """
 import contextlib
 import re
+import subprocess
 from datetime import datetime, timezone
 
 import records
 import report
+import wrangler
 
 CONFIG = "docs/sre/sre.toml"
 UX = "docs/plan/ux.md"
-MAX_WORKERS = 50
 MAX_TEXT = 500
-MAX_PATH = 200
 MAX_WINDOW_DAYS = 90
 MAX_LATENCY_MS = 600000
 MAX_CRITERION = 100
@@ -25,8 +27,6 @@ _NAMED = re.compile(r"(?<![A-Za-z0-9])AC-[0-9]+")
 _PREFIX = re.compile(r"[A-Za-z0-9._-]+/\Z")
 _ID_KEY = re.compile(r"""(?<![A-Za-z0-9_.-])(?:id|"id"|'id')[ \t]*=[ \t]*\Z""")
 _FENCE = re.compile(r"[ \t]*(?:```|~~~)")
-_ENV = re.compile(r"[A-Za-z0-9_-]{1,64}")
-_WRANGLER = re.compile(r"(?:[A-Za-z0-9._-]{1,64}/)*wrangler\.(?:toml|jsonc?)")
 
 
 @contextlib.contextmanager
@@ -111,12 +111,12 @@ def _not_a_flow(entry, seen, _today):
 def _worker(entry, _seen, _today):
     _known(entry, "config", "env")
     config = entry.get("config")
-    _require(_matches(_WRANGLER, config) and len(config) <= MAX_PATH and not {".", ".."} & set(config.split("/")),
+    _require(isinstance(config, str) and report.is_config(config),
              "config is not a path inside the project to wrangler.toml, wrangler.json or wrangler.jsonc")
-    _require("env" not in entry or _matches(_ENV, entry["env"]), "env is not an environment name")
+    _require("env" not in entry or _matches(report.ENV, entry["env"]), "env is not an environment name")
 
 
-_TABLES = (("flow", _flow, report.MAX_FLOWS), ("not_a_flow", _not_a_flow, records.MAX_ROWS), ("worker", _worker, MAX_WORKERS))
+_TABLES = (("flow", _flow, report.MAX_FLOWS), ("not_a_flow", _not_a_flow, records.MAX_ROWS), ("worker", _worker, report.MAX_WORKERS))
 
 
 def _checked(data, today):
@@ -249,7 +249,7 @@ def coverage(config, text, defined, unread):
                                       report.GAP % (flow, words)))
     figures = {"flows": len(rows), "covered": len(rows) - len(short), "rows": rows,
                "in_flow": len(in_flow), "not_flow": len(not_flow), "neither": len(neither),
-               "unread_lines": records._cite(UX, unread), "workers": len(config["worker"])}
+               "unread_lines": records._cite(UX, unread)}
     return figures, found
 
 
@@ -262,3 +262,45 @@ def read(project, today=None):
     config, text = loaded
     figures, found = coverage(config, text, *_defined(project))
     return found, figures
+
+
+def _instead(path):
+    """The file Wrangler would read in place of this one, or None."""
+    for name in report.WRANGLER_NAMES:
+        if name == path.name:
+            return None
+        if (path.parent / name).is_file():
+            return name
+
+
+def _worker_row(project, worker):
+    config, env = worker["config"], worker.get("env")
+    text = records.text_of(project, config)
+    _require(text is not None, "the Wrangler file is missing")
+    settings = wrangler.logging(text, config.rpartition(".")[2], env)
+    return dict(settings, config=config, env=env, instead=_instead(project / config))
+
+
+def _unlisted(project, listed):
+    """How many tracked Wrangler files are not listed, or None when git cannot say."""
+    try:
+        tracked = records.git_output(project, "ls-files", "-z").split("\0")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return sum(path.rpartition("/")[2] in report.WRANGLER_NAMES for path in set(tracked) - listed)
+
+
+@records.reader
+def workers(project, today=None):
+    """None without a listed Worker, else (the findings, the figures of the report)."""
+    loaded = _loaded(project, today)
+    if loaded is None or not loaded[0]["worker"]:
+        return None
+    rows = []
+    for position, worker in enumerate(loaded[0]["worker"], 1):
+        with _named("%s: worker %d" % (CONFIG, position)):
+            rows.append(_worker_row(project, worker))
+    found = [records._finding("worker-logs", report.worker_name(row), "medium", row["config"], [1],
+                              report.WORKER_GAP % (report.worker_name(row), ", ".join(gaps)))
+             for row in rows if (gaps := report.worker_gaps(row))]
+    return found, {"rows": rows, "unlisted": _unlisted(project, {row["config"] for row in rows})}
