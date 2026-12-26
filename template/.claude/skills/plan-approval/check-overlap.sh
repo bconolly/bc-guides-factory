@@ -8,9 +8,15 @@ unset -f item_id_valid item_first_link item_named plan_files
 . "$here/../build-slice/plan-slices.sh" 2>/dev/null && declare -F plan_files >/dev/null || die 'cannot load build-slice/plan-slices.sh'
 
 plan_max_bytes=1048576
+marker_max_bytes=99999
 record_max_bytes=50000000
+marker_max=200
+node_max=200000
+pair_item_bytes=2000000
+pair_total_bytes=10000000
 
-rec() { local IFS=$'\t'; printf '%s\n' "$*" >> "$T/rec"; }
+append() { local to=$1; shift; "$@" >> "$to" || die 'cannot write the temporary folder'; }
+rec() { local IFS=$'\t'; append "$T/rec" printf '%s\n' "$*"; }
 unreadable() { rec UNREADABLE "$1" "$2"; }
 capped() {
   awk -v max_lines="${1:-20000}" -v max_bytes="${2:-2000000}" '{ bytes += length($0) + 1 } NR > max_lines || bytes > max_bytes { exit 3 } 1'
@@ -51,81 +57,106 @@ report_odd() {
     esac
     if [ "$item" = - ]; then item='a branch'; elif archived "$item"; then continue; fi
     unreadable "$item" "$what"
-  done < "$T/ls"
+  done < "$ls"
 }
-entry() { mode='' hash='' size=0; read -r _ _ _ mode hash size < <(grep -F -- "$1 $where $id " "$T/ls"); }
-named_by() {
-  local kind at item mode hash size marker_branch
-  rm -rf "$T/marks"; mkdir "$T/marks" || die 'cannot make a temporary folder'
+entry() { mode='' hash='' size=0; read -r _ _ _ mode hash size < <(grep -F -- "$1 $where $id " "$ls"); }
+copy_blob() {
+  [[ $1 == 100* && $2 =~ ^[0-9]{1,7}$ ]] && [ "$2" -le "$3" ] && git cat-file blob "$4" > "$5" 2>/dev/null
+}
+cache_marker() {
+  marker_dir=$T/blobs/$4/$1
+  [[ $2 == 100* ]] || return 1
+  [ ! -f "$marker_dir/$1/done" ] || return 0
+  [ "$cached" -lt "$record_max_bytes" ] && mkdir -p "$marker_dir/$1" &&
+    copy_blob "$2" "$3" "$marker_max_bytes" "$4" "$marker_dir/$1/APPROVED" && : > "$marker_dir/$1/done" || return 1
+  cached=$((cached + $3))
+}
+copy_markers() {
+  local kind at item mode hash size n=0
+  : > "$T/marks.items" && : > "$T/marks.archive" || die 'cannot write the temporary folder'
   while read -r kind at item mode hash size; do
-    [[ $kind == APPROVED && $at == "$1" && $mode == 100* ]] || continue
+    [[ $kind == APPROVED && $mode == 100* ]] || continue
     [ "$at" != archive ] || ! archived "$item" || continue
-    if [[ $size =~ ^[0-9]{1,5}$ ]] && mkdir "$T/marks/$item" &&
-      git cat-file blob "$hash" > "$T/marks/$item/APPROVED" 2>/dev/null; then
-      marker_branch=''
-      { IFS= read -r _; IFS= read -r _; IFS= read -r _; IFS= read -r marker_branch; } < "$T/marks/$item/APPROVED"
-      [ "${marker_branch%$'\r'}" != "$branch" ] || ! item_id_valid "$item" || matches=$((matches + 1))
+    n=$((n + 1)); [ "$n" -le "$marker_max" ] || return 1
+    if cache_marker "$item" "$mode" "$size" "$hash"; then append "$T/marks.$at" printf '%s\n' "$marker_dir"
     else unreadable "$item" marker; fi
-  done < "$T/ls"
-  item_branch=$branch; item_named "$T/marks"; id=$item_named_id
+  done < "$ls"
+}
+list_tip() {
+  listed=$tip listed_ok=0
+  within_budget 'a branch' || return 0
+  folders "$tip" docs/plan/items docs/plan/archive > "$ls" || { unreadable 'a branch' 'item folders'; return 0; }
+  report_odd
+  if copy_markers; then listed_ok=1; else unreadable 'a branch' 'too many markers'; fi
+}
+named_by() {
+  local d
+  item_branch=$branch
+  while IFS= read -r d; do
+    item_named "$d"
+    [ -z "$item_named_id" ] || { matches=$((matches + 1)); found=$item_named_id; }
+  done < "$T/marks.$1"
 }
 pick_item() {
-  local at matches=0
+  local at matches=0 found=''
   id='' where=''
   if [[ $branch == item/* ]]; then
     item_id_valid "${branch#item/}" || return 0
-    id=${branch#item/}
-    folders "$tip" ":(literal)docs/plan/items/$id" ":(literal)docs/plan/archive/$id" > "$T/ls" || { unreadable "$id" 'item folders'; id=''; return 0; }
+    id=${branch#item/} ls=$T/ls
+    folders "$tip" ":(literal)docs/plan/items/$id" ":(literal)docs/plan/archive/$id" > "$ls" || { unreadable "$id" 'item folders'; id=''; return 0; }
     report_odd
   else
-    folders "$tip" docs/plan/items docs/plan/archive > "$T/ls" || { unreadable 'a branch' 'item folders'; return 0; }
-    report_odd
+    ls=$T/all
+    [ "$listed" = "$tip" ] || list_tip
+    [ "$listed_ok" = 1 ] || return 0
     named_by items
-    [ -n "$id" ] || [ "$matches" -ge 2 ] || named_by archive
+    [ "$matches" -gt 0 ] || named_by archive
+    [ "$matches" != 1 ] || id=$found
     [ "$matches" -lt 2 ] || unreadable 'a branch' 'two markers'
   fi
   for at in items archive; do
-    ! grep -qxF -- "dir $at $id" "$T/ls" || { where=$at; return 0; }
+    ! grep -qxF -- "dir $at $id" "$ls" || { where=$at; return 0; }
   done
   id=''
 }
 
 planned() {
   if plan_files | capped > "$T/plan" && [ -s "$T/plan" ]; then
-    awk -v item="$1" 'BEGIN { FS = OFS = "\t" } { print ($1 == "FILE" || $1 == "WORD" ? $1 : "BAD"), item, $2, $3 }' "$T/plan" >> "$T/rec"
+    append "$T/rec" awk -v item="$1" -v plan="$2" 'BEGIN { FS = OFS = "\t" } { print ($1 == "FILE" || $1 == "WORD" ? $1 : "BAD"), item, $2, $3, plan }' "$T/plan"
   else unreadable "$1" plan; fi
 }
 branch_plan() {
   local mode hash size
   entry plan.md
   if [ -z "$mode" ]; then rec NOPLAN "$id"
-  elif [[ $mode != 100* || ! $size =~ ^[0-9]{1,7}$ ]] || [ "$size" -gt "$plan_max_bytes" ]; then unreadable "$id" plan
-  elif git cat-file blob "$hash" > "$T/blob" 2>/dev/null; then planned "$id" < "$T/blob"
+  elif copy_blob "$mode" "$size" "$plan_max_bytes" "$hash" "$T/blob"; then planned "$id" "$1" < "$T/blob"
   else unreadable "$id" plan; fi
 }
 label() {
   local mode hash size plan marked_hash='' marked_id='' blanks=$'\r \t' approved=0
   entry plan.md; plan=$hash
   entry APPROVED
-  if [[ $mode == 100* ]]; then
-    { IFS= read -r _; IFS= read -r marked_hash; IFS= read -r marked_id; } < <(git cat-file blob "$hash" 2>/dev/null)
+  if [ -n "$mode" ]; then
+    if cache_marker "$id" "$mode" "$size" "$hash"; then
+      { IFS= read -r _; IFS= read -r marked_hash; IFS= read -r marked_id; } < "$marker_dir/$id/APPROVED"
+    else unreadable "$id" marker; fi
     marked_hash=${marked_hash//[$blanks]/} marked_id=${marked_id//[$blanks]/}
     [ -n "$plan" ] && [ "$marked_hash" = "$plan" ] && [ "$marked_id" = "$id" ] && approved=1
   fi
-  rec TIP "$id" "$when" "$date" "$approved"
+  rec "$1" "$id" "$when" "$date" "$approved"
 }
 tops() {
-  git ls-tree -z "$2" 2>/dev/null | nul_lines | capped |
-    awk -v owner="$1" '{ tab = index($0, "\t"); split($0, field, " "); print "TOP\t" owner "\t" field[2] "\t" substr($0, tab + 1) }' >> "$T/rec" ||
-    unreadable "$1" 'top folder'
+  if git ls-tree -z "$2" 2>/dev/null | nul_lines | capped > "$T/tops"; then
+    append "$T/rec" awk -v owner="$1" -v plan="$3" '{ tab = index($0, "\t"); split($0, field, " "); print "TOP\t" owner "\t" plan "\t" field[2] "\t" substr($0, tab + 1) }' "$T/tops"
+  else unreadable "${4:-$1}" 'top folder'; fi
 }
 changed() {
   local base
   if base=$(git merge-base "$main" "$2" 2>/dev/null) &&
-    git diff-tree -r --no-renames --name-only -z "$base" "$2" 2>/dev/null | tr '\n\000\t' '\001\n\001' | capped 100000 8000000 > "$T/changed"; then
-    awk -v item="$1" '{ print "CHANGED\t" item "\t-\t" $0 }' "$T/changed" >> "$T/rec"
+    git diff-tree -r --no-renames --ignore-submodules=none --name-only -z "$base" "$2" 2>/dev/null | tr '\n\000\t' '\001\n\001' | capped 100000 8000000 > "$T/changed"; then
+    append "$T/rec" awk -v item="$1" '{ print "CHANGED\t" item "\t-\t" $0 }' "$T/changed"
   else unreadable "$1" 'changed files'; fi
-  tops "$1" "$2"
+  tops "$1" "$2" "$3"
 }
 
 own_plan() {
@@ -134,47 +165,67 @@ own_plan() {
   file=$dir/plan.md
   if item_first_link . docs/plan/archive "$dir" "$file"; then unreadable "$me" plan; return; fi
   [ -e "$file" ] || die 'this item has no plan.md'
-  if [ -f "$file" ] && size=$(wc -c < "$file") && [ "$size" -le "$plan_max_bytes" ]; then planned "$me" < "$file"
+  if [ -f "$file" ] && size=$(wc -c < "$file") && [ "$size" -le "$plan_max_bytes" ]; then planned "$me" 0 < "$file"
   else unreadable "$me" plan; fi
 }
+main_items() {
+  local tip=$main where=items ls=$T/main id when=0 date
+  date=$(git show -s --format=%cd --date=format:%d/%m/%Y "$main")
+  folders "$main" docs/plan/items > "$ls" || { unreadable origin/main 'item folders'; return 0; }
+  report_odd
+  awk '$1 == "APPROVED" && $2 == "items" { print $3 }' "$ls" > "$T/open" || die 'the items on origin/main cannot be listed'
+  [ "$(wc -l < "$T/open")" -le "$marker_max" ] || { unreadable origin/main 'too many markers'; return 0; }
+  while read -r id; do
+    [ "$id" != "$me" ] && ! archived "$id" || continue
+    within_budget "$id" || continue
+    plan_no=$((plan_no + 1)); branch_plan "$plan_no"; label MAIN
+  done < "$T/open"
+}
 branches() {
-  local tip when date ref symref branch id where
+  local tip when date ref symref branch id where ls listed='' listed_ok=0 plan_no=0
   local format='%(objectname) %(committerdate:unix) %(committerdate:format:%d/%m/%Y) %(refname) %(symref)'
-  git for-each-ref --format="$format" refs/heads refs/remotes/origin > "$T/refs" 2> "$T/err" && [ ! -s "$T/err" ] &&
-    git for-each-ref --merged="$main" --format='%(refname)' refs/heads refs/remotes/origin > "$T/merged" ||
+  git for-each-ref --sort=objectname --format="$format" refs/heads refs/remotes/origin > "$T/refs" 2> "$T/err" && [ ! -s "$T/err" ] &&
+    git for-each-ref --merged="$main" --format='%(refname)' refs/heads refs/remotes/origin |
+      awk 'FILENAME == "-" { merged[$0] = 1; next } !($4 in merged)' - "$T/refs" > "$T/unmerged" ||
     die 'the branches cannot be listed'
+  main_items
   while read -r tip when date ref symref; do
+    [[ $ref == refs/* ]] || { unreadable 'a branch' 'commit date'; continue; }
     [[ -z $symref && $ref != refs/heads/main && $ref != refs/remotes/origin/main ]] || continue
-    ! grep -qxF -- "$ref" "$T/merged" || continue
     branch=${ref#refs/heads/}; branch=${branch#refs/remotes/origin/}
     pick_item
     [ -n "$id" ] || continue
-    printf '%s\n' "$ref" >> "$T/picked"
+    append "$T/picked" printf '%s\n' "$ref"
     ! grep -qxF -- "$id $tip" "$T/read" || continue
-    printf '%s %s\n' "$id" "$tip" >> "$T/read"
+    append "$T/read" printf '%s %s\n' "$id" "$tip"
     [ "$id" = "$me" ] || ! archived "$id" || continue
     within_budget "$id" || continue
-    [ "$id" = "$me" ] || { branch_plan; label; }
-    changed "$id" "$tip"
-  done < "$T/refs"
+    plan_no=$((plan_no + 1))
+    [ "$id" = "$me" ] || { branch_plan "$plan_no"; label TIP; }
+    changed "$id" "$tip" "$plan_no"
+  done < "$T/unmerged"
   ref=$(git symbolic-ref -q HEAD) || ref=''
-  [ "$ref" = refs/heads/main ] || grep -qxF -- "$ref" "$T/picked" || { within_budget "$me" && changed "$me" "$head"; }
+  [ "$ref" = refs/heads/main ] || { [ -n "$ref" ] && grep -qxF -- "$ref" "$T/picked"; } || { within_budget "$me" && changed "$me" "$head" 0; }
 }
 
 COMPARE_AWK='
   function name(item) { return length(item) > 200 ? "an item whose id cannot be shown" : item }
   function show(path) { return length(path) > 200 || path ~ /[^A-Za-z0-9._\/@+-]/ ? "a file whose name cannot be shown" : path }
   function at_top(set, word, other) { return (("origin/main", word) in set) || ((me, word) in set) || ((other, word) in set) }
+  function in_plan_top(plan, word) { return (("origin/main", word) in top_name) || ((plan, word) in plan_top) }
+  function unreadable(item, at, what) { print "2\t" item "\t" at "\tUNREADABLE: " name(item) " " what }
   function kept(path) { return index(path "/", "docs/plan/") != 1 }
-  function add(item, type, path, task) {
+  function add(item, type, path, task, plan) {
     count[item]++
-    kind[item, count[item]] = type; entry[item, count[item]] = path; entry_task[item, count[item]] = task
+    kind[item, count[item]] = type; entry[item, count[item]] = path
+    entry_task[item, count[item]] = task; entry_plan[item, count[item]] = plan
   }
   function plant(path,   part, depth, i, node) {
     depth = split(path, part, "/")
     node = 0
     for (i = 1; i <= depth; i++) {
       if (!((node, part[i]) in child)) {
+        if (nodes >= node_max) { cut[me] = 1; return }
         child[node, part[i]] = ++nodes
         sibling[nodes] = first_child[node]; first_child[node] = nodes
       }
@@ -211,15 +262,19 @@ COMPARE_AWK='
     return (("planned", path) in here_source) || (("changed", path) in here_source) || ((path in here_word) && at_top(top_name, path, other))
   }
   function source(planned, changed) { return planned ? (changed ? "planned and changed" : "planned") : "changed" }
-  function pair(other, here, path,   here_is_folder, there_is_folder, from_here, from_there, a, b, line) {
+  function pair(other, here, path,   here_is_folder, there_is_folder, from_here, from_there, a, b, rank, line) {
+    if (written[other] > item_max || total > total_max) { cut[other] = 1; return }
     here_is_folder = (here in here_folder) || ((here in here_word) && at_top(top_folder, here, other))
     there_is_folder = path in there_folder
     from_here = source((("planned", here) in here_source) || ((here in here_word) && at_top(top_name, here, other)), ("changed", here) in here_source)
     from_there = source(("planned", path) in there_source, ("changed", path) in there_source)
     a = show(here (here_is_folder ? "/" : "")); b = show(path (there_is_folder ? "/" : ""))
-    if (here == path && !here_is_folder && !there_is_folder) line = "  same file: " a " (" from_here " here, " from_there " there)"
+    rank = here == path && !here_is_folder && !there_is_folder ? 1 : 2
+    if (rank == 1) line = "  same file: " a " (" from_here " here, " from_there " there)"
     else line = "  possible: " a " (" from_here " here), " b " (" from_there " there)"
-    print "1\t" other "\t1\t" here "\t" path "\t" line
+    line = "1\t" other "\t" rank "\t" here "\t" path "\t" line
+    written[other] += length(line); total += length(line)
+    print line
     hit[other] = 1
   }
   function compare(other, path,   part, depth, i, node) {
@@ -234,7 +289,7 @@ COMPARE_AWK='
   }
   function below(other, node, path,   stack, size, next_node) {
     stack[size = 1] = node
-    while (size) {
+    while (size && !(other in cut)) {
       node = stack[size--]
       for (next_node = first_child[node]; next_node != ""; next_node = sibling[next_node]) {
         if ((next_node in here_path) && is_here(here_path[next_node], other)) pair(other, here_path[next_node], path)
@@ -242,38 +297,46 @@ COMPARE_AWK='
       }
     }
   }
+  function against(other,   path) {
+    load_there(other)
+    for (path in there) { if (other in cut) break; compare(other, path) }
+    if (other in hit) print "1\t" other "\t0\t\t\tOVERLAP: " name(other) " (" (approved[other] ? "approved" : "not approved") ", last commit " date[other] ")"
+  }
   BEGIN { FS = "\t" }
-  $1 == "TOP" { top_name[$2, $4] = 1; if ($3 == "tree") top_folder[$2, $4] = 1 }
-  $1 == "UNREADABLE" { print "2\t" $2 "\t\tUNREADABLE: " name($2) " (" $3 ")" }
+  $1 == "TOP" { top_name[$2, $5] = 1; plan_top[$3, $5] = 1; if ($4 == "tree") top_folder[$2, $5] = 1 }
+  $1 == "UNREADABLE" { unreadable($2, "", "(" $3 ")") }
   $1 == "NOPLAN" { print "3\t" $2 "\t\tNOTE: no plan yet: " name($2) }
   $1 == "TIP" {
     if (!($2 in newest) || $3 + 0 > newest[$2]) { newest[$2] = $3 + 0; date[$2] = $4; approved[$2] = $5 }
     else if ($3 + 0 == newest[$2] && !$5) approved[$2] = 0
   }
-  $1 == "FILE" || $1 == "WORD" { add($2, $1, $4, $3) }
+  $1 == "MAIN" { main_date[$2] = $4; main_approved[$2] = $5 }
+  $1 == "FILE" || $1 == "WORD" { add($2, $1, $4, $3, $5) }
   $1 == "CHANGED" { add($2, $1, $4) }
-  $1 == "BAD" { bad[$2, $3] = 1 }
+  $1 == "BAD" { bad[$2, $5, $3] = 1 }
   END {
     for (item in count) for (i = 1; i <= count[item]; i++) {
       if (kind[item, i] == "CHANGED") continue
-      path = entry[item, i]; key = item SUBSEP entry_task[item, i]
+      path = entry[item, i]; plan = entry_plan[item, i]; key = item SUBSEP plan SUBSEP entry_task[item, i]
       task[key] = 1
-      if (kind[item, i] == "FILE" || at_top(top_name, path, item)) good[key] = 1
+      if (kind[item, i] == "FILE" || in_plan_top(plan, path)) good[key] = 1
       first = path; sub(/\/.*/, "", first)
-      if (kind[item, i] == "FILE" && !at_top(top_name, first, item) && index(path, "docs/plan/") != 1)
+      if (kind[item, i] == "FILE" && !in_plan_top(plan, first) && index(path, "docs/plan/") != 1)
         print "3\t" item "\t" entry_task[item, i] " " path "\tNOTE: new or shortened name: " show(path) " (" name(item) " " entry_task[item, i] ")"
     }
     for (key in bad) task[key] = 1
     for (key in task) if ((key in bad) || !(key in good)) {
       split(key, cell, SUBSEP)
-      print "2\t" cell[1] "\t" cell[2] "\tUNREADABLE: " name(cell[1]) (cell[2] == "0" ? " (plan)" : " " cell[2] " (Files)")
+      unreadable(cell[1], cell[3], cell[3] == "0" ? "(plan)" : cell[3] " (Files)")
+    }
+    for (item in main_date) {
+      if (!(item in newest)) { date[item] = main_date[item]; approved[item] = main_approved[item] }
+      else if (!main_approved[item]) approved[item] = 0
     }
     load_here()
-    for (other in newest) {
-      load_there(other)
-      for (path in there) compare(other, path)
-      if (other in hit) print "1\t" other "\t0\t\t\tOVERLAP: " name(other) " (" (approved[other] ? "approved" : "not approved") ", last commit " date[other] ")"
-    }
+    for (other in main_date) against(other)
+    for (other in newest) if (!(other in main_date)) against(other)
+    for (item in cut) unreadable(item, "", "(over the total limit)")
   }'
 
 SHOW_AWK='
@@ -286,7 +349,7 @@ SHOW_AWK='
   { if (++shown <= 100) print $NF; else extra++ }
   END {
     rest()
-    print "NOT SEEN: uncommitted or unpushed work, forks, branches no marker names"
+    print "NOT SEEN: uncommitted or unpushed work, forks, branches no marker names, new top-level names without an extension"
     if (!items && (cells || other)) sum = "0 items overlap"
     many(items, "item overlaps", "items overlap"); many(cells, "cell unreadable", "cells unreadable"); many(other, "other thing unreadable", "other things unreadable")
     print "OVERLAP CHECK: " (sum == "" ? "none found" : sum)
@@ -301,15 +364,17 @@ prefix=$(git rev-parse --show-prefix 2>/dev/null) && [ -z "$prefix" ] || die 'th
 ! item_first_link . docs docs/plan docs/plan/items && [ -d docs/plan/items ] || die 'docs/plan/items is missing or a link'
 main=$(git rev-parse -q --verify 'refs/remotes/origin/main^{commit}') || die 'origin/main is missing, so fetch first'
 head=$(git rev-parse -q --verify 'HEAD^{commit}') || die 'HEAD is missing'
+cached=0
 T=$(mktemp -d) || die 'cannot make a temporary folder'
 trap 'rm -rf "$T"' EXIT
 : > "$T/rec" && : > "$T/picked" && : > "$T/read" || die 'cannot write the temporary folder'
 git ls-tree -z --name-only "$main" -- docs/plan/archive/ 2>/dev/null | nul_lines > "$T/done" || die 'origin/main cannot be read'
 archived_paths=$'\n'$(cat "$T/done")$'\n'
-tops origin/main "$main"
+tops origin/main "$main" 0
+tops - "$head" 0 "$me"
 own_plan
 branches
-awk -v me="$me" "$COMPARE_AWK" "$T/rec" > "$T/found" && sort -u "$T/found" > "$T/sorted" || die 'the comparison failed'
+awk -v me="$me" -v node_max="$node_max" -v item_max="$pair_item_bytes" -v total_max="$pair_total_bytes" "$COMPARE_AWK" "$T/rec" > "$T/found" && sort -u "$T/found" > "$T/sorted" || die 'the comparison failed'
 awk "$SHOW_AWK" "$T/sorted" > "$T/out"; status=$?
 [ "$status" -le 1 ] && [ -s "$T/out" ] || die 'the result cannot be written'
 cat "$T/out"; exit "$status"
