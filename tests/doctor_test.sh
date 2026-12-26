@@ -31,7 +31,7 @@ setup() {
   esac
   printf '%s\n' "$os" > "$d/etc/os-release"
   printf 'Linux version %s\n' "$kernel" > "$d/proc/version"
-  without "$s" uname brew $ALL
+  without "$s" uname brew xcode-select $ALL
   fake "$d/bin/uname" "echo $u"
   for t in $ALL brew; do fake "$d/bin/$t" 'exit 0'; done
   fake "$d/bin/claude" 'echo "2.1.358 (Claude Code)"'
@@ -140,6 +140,44 @@ setup ubuntu; fake "$T/s/ubuntu/bin/bwrap" 'exit 1'; doc ubuntu
 check "a bubblewrap that cannot start is missing, with the guide and no command" '[ "$RC" = 1 ] && [ "$(named)" = "bwrap start" ] && has "sandbox-troubleshooting" && [ -z "$(fixes)" ]'
 setup wsl1; fake "$T/s/wsl1/bin/bwrap" 'exit 1'; doc wsl1
 check "WSL1 does not try to start bubblewrap" '[ "$(named)" = WSL2 ]'
+
+mac_git() {
+  setup mac; mkdir -p "$T/s/mac/usr/bin"; rm -f -- "${T:?}/s/mac/usr/bin/git" "${T:?}/git-ran"
+  fake "$T/s/mac/bin/git" "echo ran > '$T/git-ran'"
+  if [ "$1" = apple ]; then ln -s ../../bin/git "$T/s/mac/usr/bin/git"; else fake "$T/s/mac/usr/bin/git" 'exit 1'; fi
+  [ -z "$2" ] || fake "$T/s/mac/bin/xcode-select" "$2"
+  doc mac
+}
+mac_git apple 'exit 2'
+check "mac: Apple's git placeholder without the Command Line Tools is missing" '[ "$RC" = 1 ] && [ "$(named)" = git ] && [ "$(fixes)" = "xcode-select --install" ]'
+check "mac: the placeholder is never run, so it opens no dialog" '[ ! -e "$T/git-ran" ]'
+mac_git apple ''
+check "mac: the placeholder with no xcode-select is missing" '[ "$RC" = 1 ] && [ "$(named)" = git ]'
+mac_git apple '[ "$*" = -p ]'
+check "mac: Apple's git with the Command Line Tools passes" '[ "$RC" = 0 ] && has "OK       git"'
+mac_git other 'exit 2'
+check "mac: a git from elsewhere, such as Homebrew, passes without them" '[ "$RC" = 0 ] && has "OK       git"'
+setup ubuntu; mkdir -p "$T/s/ubuntu/usr/bin"; ln -s ../../bin/git "$T/s/ubuntu/usr/bin/git"; doc ubuntu
+check "Linux: /usr/bin/git is real and needs no xcode-select" '[ "$RC" = 0 ] && has "OK       git"'
+for t in jq claude; do
+  setup ubuntu; chmod -x "$T/s/ubuntu/bin/$t"; doc ubuntu
+  want=$t; [ "$t" != claude ] || want="Claude Code"
+  check "a file that cannot be executed does not count as $t" '[ "$RC" = 1 ] && [ "$(named)" = "$want" ] && ! has "version number"'
+done
+
+setup ubuntu; fake "$T/s/ubuntu/bin/bwrap" 'case " $* " in *" --proc "*) exit 1 ;; esac'; doc ubuntu
+check "a bubblewrap that cannot mount /proc is missing" '[ "$RC" = 1 ] && [ "$(named)" = "bwrap start" ]'
+setup ubuntu; fake "$T/s/ubuntu/bin/bwrap" "echo \"\$*\" > '$T/probe'"; doc ubuntu
+check "the start probe makes the namespaces and /proc that the sandbox needs" '[ "$(cat "$T/probe")" = "--unshare-user --unshare-pid --unshare-net --ro-bind / / --proc /proc /bin/sh -c :" ]'
+
+mkdir -p "$T/proj/rel"
+for t in claude bwrap; do fake "$T/proj/rel/$t" "echo ran > '$T/rel-ran'; echo 2.1.358"; cp "$T/proj/rel/$t" "$T/proj/$t"; done
+setup ubuntu; without ubuntu claude bwrap
+OUT=$(cd "$T/proj" && PATH="rel::.:$T/s/ubuntu/bin" "$BASH" "$DOCTOR" --root "$T/s/ubuntu" 2>&1); RC=$?
+check "a relative PATH entry never runs a program from the current folder" '[ ! -e "$T/rel-ran" ] && [ "$RC" = 1 ] && [ "$(named)" = "Claude Code,bwrap" ]'
+setup ubuntu; without ubuntu jq; cp "$DOCTOR" "$T/relative.sh"
+OUT=$(cd "$T" && PATH="$T/s/ubuntu/bin" "$BASH" ./relative.sh --root s/ubuntu 2>&1); RC=$?
+check "a relative script path and a relative --root still work" '[ "$RC" = 1 ] && [ "$(fixes)" = "sudo apt-get install jq" ]'
 
 setup ubuntu; without ubuntu jq
 OUT=$(jq() { :; }; export -f jq; PATH="$T/s/ubuntu/bin" "$BASH" "$DOCTOR" --root "$T/s/ubuntu" 2>&1); RC=$?

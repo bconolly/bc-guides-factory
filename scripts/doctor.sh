@@ -12,7 +12,12 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-found() { builtin type -P "$1" >/dev/null 2>&1; }
+case "$root" in ""|/*) ;; *) root="$PWD/$root" ;; esac
+builtin cd / || exit 1
+found() { local p; p=$(builtin type -P "$1" 2>/dev/null) && [ -x "$p" ]; }
+git_is_placeholder() {
+  [ "$system" = mac ] && [ "$(builtin type -P git)" -ef "$root/usr/bin/git" ] && ! command xcode-select -p >/dev/null 2>&1
+}
 os_ids() {
   local f line ids=""
   for f in "$root/etc/os-release" "$root/usr/lib/os-release"; do
@@ -59,7 +64,7 @@ miss() {
 }
 tool() {
   local name="$1" package="$2" mac="$3" why="$4"
-  if found "$name"; then ok "$name"; return 0; fi
+  if found "$name" && ! { [ "$name" = git ] && git_is_placeholder; }; then ok "$name"; return 0; fi
   miss "$name" required "$why" "$mac" "sudo apt-get install $package" "sudo dnf install $package"
 }
 claude_code() {
@@ -82,7 +87,7 @@ claude_code() {
   miss "Claude Code" required "version $version, but $min_major.$min_minor.$min_patch or later is needed: older ones ignore the setting that makes the plan gate block when its hook fails" \
     "claude update" "claude update" "claude update"
 }
-bwrap_starts() { command bwrap --unshare-user --unshare-net --ro-bind / / /bin/sh -c : </dev/null >/dev/null 2>&1; }
+bwrap_starts() { command bwrap --unshare-user --unshare-pid --unshare-net --ro-bind / / --proc /proc /bin/sh -c : </dev/null >/dev/null 2>&1; }
 sandbox_tool() {
   if found "$1"; then ok "$1"; return 0; fi
   sandbox_gone="$sandbox_gone $1"
