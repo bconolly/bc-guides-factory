@@ -121,6 +121,30 @@ claude_code() {
   [ -z "$again" ] || echo "         $again"
 }
 bwrap_starts() { command bwrap --unshare-user --unshare-pid --unshare-net --ro-bind / / --proc /proc /bin/sh -c : </dev/null >/dev/null 2>&1; }
+# The documented profile attaches to /usr/bin/bwrap and tee overwrites, so any other layout gets only the guide.
+apparmor_fix_applies() {
+  local setting="$root/proc/sys/kernel/apparmor_restrict_unprivileged_userns" value="" bin="$root/usr/bin/bwrap" profile="$root/etc/apparmor.d/bwrap"
+  case "$system" in apt|dnf) ;; *) return 1 ;; esac
+  [ -f "$setting" ] && [ -r "$setting" ] || return 1
+  IFS= read -r value < "$setting" || true
+  [ "$value" = 1 ] && [ "$(builtin type -P bwrap)" -ef "$bin" ] && [ ! -L "$bin" ] && [ ! -e "$profile" ] && [ ! -L "$profile" ]
+}
+apparmor_fix() {
+  printf '%s\n' \
+    "         Ubuntu's AppArmor setting is on, the likely cause." \
+    "         These commands change a system security setting: they let bubblewrap, and only bubblewrap, use a feature Ubuntu blocks by default." \
+    "         To fix, run:" \
+    "           printf '%s\\n' \\" \
+    "             'abi <abi/4.0>,' \\" \
+    "             'include <tunables/global>' \\" \
+    "             '' \\" \
+    "             'profile bwrap /usr/bin/bwrap flags=(unconfined) {' \\" \
+    "             '  userns,' \\" \
+    "             '  include if exists <local/bwrap>' \\" \
+    "             '}' | sudo tee /etc/apparmor.d/bwrap > /dev/null" \
+    "           sudo systemctl reload apparmor" \
+    "         Then restart Claude Code."
+}
 sandbox_tool() {
   if found "$1"; then ok "$1"; return 0; fi
   sandbox_gone="$sandbox_gone $1"
@@ -133,6 +157,7 @@ sandbox_checks() {
   { [ "$wsl1" = 0 ] && found bwrap; } || return 0
   if bwrap_starts; then ok "bwrap starts"; return 0; fi
   miss "bwrap start" required "bubblewrap is installed but cannot start here, so Claude Code would refuse to start. Ubuntu's AppArmor can cause this, and so can running this inside a sandbox. See https://code.claude.com/docs/en/sandbox-troubleshooting" "" "" ""
+  ! apparmor_fix_applies || apparmor_fix
 }
 computer_checks() {
   claude_code

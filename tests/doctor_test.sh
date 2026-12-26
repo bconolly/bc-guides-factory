@@ -14,6 +14,7 @@ fake() { printf '#!/bin/sh\n%s\n' "$2" > "$1"; chmod +x "$1"; }
 without() { local s="$1" t; shift; for t; do rm -f -- "${T:?}/s/$s/bin/$t"; done; }
 setup() {
   local s="$1" d="${T:?}/s/$1" os="" kernel="6.8.0-generic" u=Linux t
+  rm -rf -- "${d:?}/proc/sys" "${d:?}/usr/bin" "${d:?}/etc/apparmor.d"
   mkdir -p "$d/etc" "$d/proc" "$d/bin"
   case $s in
     mac) u=Darwin ;;
@@ -200,6 +201,78 @@ check "a bubblewrap that cannot start is missing, with the guide and no command"
 setup wsl1; fake "$T/s/wsl1/bin/bwrap" 'exit 1'; doc wsl1
 check "WSL1 does not try to start bubblewrap" '[ "$(named)" = WSL2 ]'
 
+restrict() { local d="$T/s/$1/proc/sys/kernel"; mkdir -p "$d"; printf '%s\n' "$2" > "$d/apparmor_restrict_unprivileged_userns"; }
+at_usr_bin() {
+  local d="$T/s/$1"; mkdir -p "$d/usr/bin"; fake "$d/usr/bin/bwrap" "$2"
+  rm -f -- "${d:?}/bin/bwrap"; ln -s ../usr/bin/bwrap "$d/bin/bwrap"
+}
+stuck() { setup "$1"; at_usr_bin "$1" 'exit 1'; [ "$2" = none ] || restrict "$1" "$2"; }
+block() { sed -n '/^         To fix, run:$/,/^         Then restart Claude Code\.$/p' <<<"$OUT" | sed '1d;$d'; }
+told() { has "To fix, run:" || has "sudo" || has "apparmor.d" || has "systemctl"; }
+guide_only() { [ "$RC" = 1 ] && [ "$(named)" = "bwrap start" ] && has "sandbox-troubleshooting" && [ -z "$(fixes)" ] && ! told; }
+SENTENCE='These commands change a system security setting: they let bubblewrap, and only bubblewrap, use a feature Ubuntu blocks by default.'
+cat > "$T/documented" <<'EOF'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+EOF
+P="$T/paste"; mkdir -p "$P/bin"
+fake "$P/bin/sudo" 'case "$*" in */etc/*) exit 97 ;; esac; echo "$1" >> "$PASTE/sudo"; exec "$@"'
+fake "$P/bin/systemctl" 'echo "$*" >> "$PASTE/systemctl"'
+ln -sf "$(command -v tee)" "$P/bin/tee"
+# Runs only once every /etc path is redirected, so a wrong command cannot reach the real one.
+pastes() {
+  local text; text=$(block)
+  rm -f -- "${P:?}/sudo" "${P:?}/systemctl"; echo stale > "$P/bwrap"
+  text=${text//\/etc\/apparmor.d\/bwrap/$P/bwrap}
+  [ -n "$text" ] && [[ $text != *" /etc/"* ]] || return 1
+  printf '%s\n' "$text" | PASTE="$P" PATH="$P/bin:$PATH" "$BASH" >/dev/null 2>&1 || return 1
+  cmp -s "$P/bwrap" "$T/documented" && [ "$(paste -sd, "$P/sudo")" = "tee,systemctl" ] && [ "$(cat "$P/systemctl")" = "reload apparmor" ]
+}
+sentence_first() { local a b; a=$(grep -nF -- "$SENTENCE" <<<"$OUT" | cut -d: -f1); b=$(grep -n 'To fix, run:' <<<"$OUT" | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; }
+
+for s in ubuntu mint wsl2ubuntu fedora wsl2fedora; do
+  stuck "$s" 1; doc "$s"
+  check "$s with the AppArmor setting on: still missing, with the guide" '[ "$RC" = 1 ] && [ "$(named)" = "bwrap start" ] && has "sandbox-troubleshooting"'
+  check "$s with the AppArmor setting on: says what the commands do, before them" 'sentence_first'
+  check "$s with the AppArmor setting on: the pasted commands write the documented profile and reload" 'pastes'
+  check "$s with the AppArmor setting on: never turns the restriction off for every program" '! has "sysctl" && ! has "userns=0"'
+  doc "$s" --missing
+  check "$s with the AppArmor setting on: --missing prints the commands too" 'pastes'
+  stuck "$s" none; doc "$s"
+  check "$s without the setting: the guide and no command" 'guide_only'
+  stuck "$s" 0; doc "$s"
+  check "$s with the setting at 0: the guide and no command" 'guide_only'
+done
+for v in '' 2 10 01 ' 1' '1 ' yes $'0\n1' $'\033]0;pwn\007'; do
+  stuck ubuntu "$v"; doc ubuntu
+  check "setting content $(printf '%q' "$v") is not 1: no command, nothing echoed" 'guide_only && ! ctrl && ! has pwn'
+done
+stuck ubuntu none; mkdir -p "$T/s/ubuntu/proc/sys/kernel/apparmor_restrict_unprivileged_userns"; doc ubuntu
+check "a setting that cannot be read gives no command and no error" 'guide_only && ! has "directory"'
+stuck ubuntu none; mkdir -p "$T/s/ubuntu/proc/sys/kernel"; printf 1 > "$T/s/ubuntu/proc/sys/kernel/apparmor_restrict_unprivileged_userns"; doc ubuntu
+check "a setting of 1 with no newline counts" 'pastes'
+setup ubuntu; restrict ubuntu 1; fake "$T/s/ubuntu/bin/bwrap" 'exit 1'; doc ubuntu
+check "bwrap not at /usr/bin/bwrap: the profile would not apply, so no command" 'guide_only'
+mkdir -p "$T/s/ubuntu/usr/bin"; fake "$T/s/ubuntu/usr/bin/bwrap" 'exit 1'; doc ubuntu
+check "another bwrap ahead of /usr/bin/bwrap: no command" 'guide_only'
+stuck ubuntu 1; mv "$T/s/ubuntu/usr/bin/bwrap" "$T/s/ubuntu/usr/bin/bwrap.real"; ln -s bwrap.real "$T/s/ubuntu/usr/bin/bwrap"; doc ubuntu
+check "/usr/bin/bwrap that is a link elsewhere: no command" 'guide_only'
+stuck ubuntu 1; mkdir -p "$T/s/ubuntu/etc/apparmor.d"; echo mine > "$T/s/ubuntu/etc/apparmor.d/bwrap"; doc ubuntu
+check "a profile file that is already there is not overwritten: no command" 'guide_only && [ "$(cat "$T/s/ubuntu/etc/apparmor.d/bwrap")" = mine ]'
+stuck ubuntu 1; mkdir -p "$T/s/ubuntu/etc/apparmor.d"; ln -s nowhere "$T/s/ubuntu/etc/apparmor.d/bwrap"; doc ubuntu
+check "a profile path that is a dangling link: no command" 'guide_only'
+for s in arch wsl1; do
+  stuck "$s" 1; doc "$s"
+  check "$s with the setting on: no command" '! told'
+done
+setup ubuntu; at_usr_bin ubuntu 'exit 0'; restrict ubuntu 1; doc ubuntu
+check "a bubblewrap that starts needs no command, whatever the setting" '[ "$RC" = 0 ] && [ -z "$(named)" ] && ! told'
+
 mac_git() {
   setup mac; mkdir -p "$T/s/mac/usr/bin"; rm -f -- "${T:?}/s/mac/usr/bin/git" "${T:?}/git-ran"
   fake "$T/s/mac/bin/git" "echo ran > '$T/git-ran'"
@@ -326,7 +399,8 @@ fix_for() {
   esac
 }
 seed_rng 20261226
-PROP=200; bad=0; seen_sys=""; seen_tool=""
+stuck ubuntu 1; doc ubuntu; commands=$(block)
+PROP=200; bad=0; seen_sys=""; seen_tool=""; seen_aa=""
 for ((n = 0; n < PROP; n++)); do
   pick $SYSTEMS; s=$PICK; setup "$s"; gone=""
   for t in $ALL; do [ $((RANDOM % 3)) != 0 ] || gone="$gone $t"; done
@@ -337,8 +411,19 @@ for ((n = 0; n < PROP; n++)); do
   ! is_gone claude || { want+=("Claude Code"); req=1; }
   for t in jq git find awk cmp; do ! is_gone "$t" || { want+=("$t"); req=1; }; done
   if linux_like "$s"; then for t in bwrap socat; do ! is_gone "$t" || { want+=("$t"); req=1; }; done; fi
-  if linux_like "$s" && [ "$s" != wsl1 ] && ! is_gone bwrap && [ $((RANDOM % 4)) = 0 ]; then
-    fake "$T/s/$s/bin/bwrap" 'exit 1'; want+=("bwrap start"); req=1; gone="$gone bwrap-start"
+  fix_block=""
+  if linux_like "$s" && [ "$s" != wsl1 ] && ! is_gone bwrap; then
+    start=$((RANDOM % 2))
+    pick none 0 1 1 1; setting=$PICK; pick usr usr other; where=$PICK; pick no no yes; profile=$PICK
+    if [ "$where" = usr ]; then at_usr_bin "$s" "exit $start"; else fake "$T/s/$s/bin/bwrap" "exit $start"; fi
+    [ "$setting" = none ] || restrict "$s" "$setting"
+    [ "$profile" = no ] || { mkdir -p "$T/s/$s/etc/apparmor.d"; : > "$T/s/$s/etc/apparmor.d/bwrap"; }
+    if [ "$start" = 1 ]; then
+      want+=("bwrap start"); req=1; gone="$gone bwrap-start"
+      if [ "$setting" = 1 ] && [ "$where" = usr ] && [ "$profile" = no ] && [ "$(family "$s")" != none ]; then
+        fix_block=${commands:-NO-COMMANDS}; seen_aa="$seen_aa fix"
+      else seen_aa="$seen_aa set-$setting at-$where profile-$profile"; fi
+    elif [ "$setting" = 1 ]; then seen_aa="$seen_aa starts"; fi
   fi
   if is_gone sha256sum && is_gone shasum; then want+=("sha256sum or shasum (optional)"); fi
   expect=$([ "${#want[@]}" = 0 ] || printf '%s\n' "${want[@]}" | LC_ALL=C sort | paste -sd, -)
@@ -351,6 +436,8 @@ for ((n = 0; n < PROP; n++)); do
   done
   [ "$(sed -n 's/^MISSING  //p' <<<"$OUT" | LC_ALL=C sort)" = "$(printf '%s' "$lines" | LC_ALL=C sort)" ] || ok=0
   [ "$(fixes | LC_ALL=C sort)" = "$(printf '%s' "$cmds" | LC_ALL=C sort)" ] || ok=0
+  [ "$(block)" = "$fix_block" ] || ok=0
+  if [ -n "$fix_block" ]; then has "$SENTENCE" || ok=0; else ! has "To fix, run:" && ! has "apparmor.d" || ok=0; fi
   [ "$ok" = 1 ] || { bad=$((bad+1)); [ "$bad" -gt 3 ] || printf 'case %s %s gone=%s\nwant %s rc %s\ngot %s rc %s\n%s\n' "$n" "$s" "$gone" "$expect" "$req" "$(named)" "$RC" "$OUT"; }
   seen_sys="$seen_sys $s"; seen_tool="$seen_tool $gone"
 done
@@ -358,6 +445,7 @@ count() { local x c=0; for x in $2; do [ "$x" != "$1" ] || c=$((c+1)); done; ech
 low=""; line=""
 for s in $SYSTEMS; do c=$(count "$s" "$seen_sys"); line="$line $s=$c"; [ "$c" -gt 0 ] || low="$low $s"; done
 for t in $ALL bwrap-start; do c=$(count "$t" "$seen_tool"); line="$line -$t=$c"; [ "$c" -gt 0 ] || low="$low $t"; done
+for t in fix starts set-none set-0 set-1 at-other profile-yes; do c=$(count "$t" "$seen_aa"); line="$line $t=$c"; [ "$c" -gt 0 ] || low="$low $t"; done
 echo "property cases: $PROP:$line"
 check "property: exactly the removed tools are named, on every system ($PROP cases)" '[ "$bad" = 0 ]'
 check "property: every system and every removal occurred" '[ -z "$low" ]'
