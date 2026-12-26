@@ -452,3 +452,10 @@ No screens.
 - FEAT-ci-guards/AC-197: The guard names the same task as before for every commit on main, and its generated merge test passes for 20 different starting numbers.
 - FEAT-ci-guards/AC-198: A comment with "uses" only inside a longer word is accepted. Every unpinned or disguised `uses:` line refused today is still refused.
 - FEAT-ci-guards/AC-199: No check is removed or weakened, and the slowest CI test job stays under 480 seconds.
+
+# Replay notes (FEAT-replay-notes, S53) acceptance criteria, added 26/12/2026
+
+No screens.
+
+- FEAT-replay-notes/AC-1: Each fault named in the notes of S53-T1 makes at least one check fail, shown first against the old code. A note that asks for one copy or clearer words has a check on that copy or those words.
+- FEAT-replay-notes/AC-2: No check is removed or weakened, and the slowest CI test job stays under 480 seconds.

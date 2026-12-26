@@ -631,3 +631,11 @@ No change to the design; test files only.
 - The two split suites share one part check, `split_part` and `in_part`, in `tests/_lib.sh`.
 - The numbers in `weight()` in `tests/run-all.sh` are average seconds measured in CI. Measure them again when a job gets close to the limit in AC-199.
 - The owner's decisions, D-S52-1 to D-S52-4, are in `docs/plan/archive/FEAT-ci-guards/architecture.md`.
+
+# Replay notes (FEAT-replay-notes, S53) architecture
+
+No change to the design.
+
+- Replay marks its staged plan with the hash taken without filters, as the runner does. It refuses, before any spend, a task whose `.gitattributes` would convert the plan, because the Baseline harness's plan gate hashes with filters and would block every code edit.
+- The staged task table takes its header from `capabilities/benchmark/plan-template.md`, without the Name column. Replay refuses a template that is not a plain file or whose header does not fit its rows. A reorder or rename among the last three columns is caught only by `tests/replay_test.sh`.
+- The owner's decision, D-S53-1, is in `docs/plan/archive/FEAT-replay-notes/architecture.md`.

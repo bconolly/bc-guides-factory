@@ -351,3 +351,11 @@ No new trust boundary, workflow change or dependency.
 |---|---|---|---|---|
 | A fix to the guard or workflow checks | Tampering: a loosened rule lets a change or an unpinned action through | The old and new rules were compared on real and generated cases, and the tests for the earlier refusals stay | S52-T1, S52-T2 (FEAT-ci-guards/AC-197, FEAT-ci-guards/AC-198) | mitigated (S52-T1, S52-T2) |
 | `.gitattributes` or git settings to the workflow checks | Tampering: the tests read other bytes than GitHub runs | The bytes read, the bytes git would commit and the bytes a fresh checkout would hold must all match; a git error refuses | S52-T2 | mitigated (S52-T2) |
+
+# Replay notes (FEAT-replay-notes, S53) security
+
+No new trust boundary, workflow change or dependency.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Replay to the run record | Repudiation: the record leaves out a gate that replay filled in, so a result looks more independent than it was | The run record and the guide name everything replay stages in the plan gate: the marker, the ticked approval line, the AC-1 criterion and the task rows | S53-T1 (FEAT-replay-notes/AC-1) | mitigated (S53-T1) |
