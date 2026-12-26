@@ -34,15 +34,16 @@ Bash, Python, jq, GitHub Actions and Markdown in this repo. No screens, no new d
 - After T1 and the owner's setting, a test pull request that changes a marker cannot merge without a bypass.
 - No existing check is removed or made weaker, except the one that accepts a repeated id inside one record, which is reversed.
 
-## Open questions (owner only)
+## Owner's answers (cards, 26/12/2026)
 
-1. **Will you make the new `check` job required here?** Only you can set it on GitHub. Of the last 20 merged pull requests, 17 would have needed your bypass, because most work here touches tests, `.claude/`, `.github/`, a plan or a marker.
-   - Recommendation: yes. Stopping those is the purpose. If no, T1 still shows a red check, and row S50-T1-sec-3 stays open or is accepted in your words.
-2. **Should unattended runs refuse a project that has `docs/plan/items`?** The runner needs a root `plan.md` today, so such projects mostly cannot run now. Item patterns in the sandbox settings would do nothing on Linux.
-   - Recommendation: yes, refuse with a clear message.
-3. **May these five rows be left, each with a written reason?** S50-T4-sec-2 (needs another process writing during the report), S50-T4-sec-5 (documented, and the guard here refuses it), S50-T5-fix1-sec-7 (only after you removed an unfinished task), T1.10-sec-3 (Mac grading is untested) and T1.10-sec-4 (srt has no size option).
-   - Recommendation: yes. The tasks write the reason in the guide; the row closes on your words.
-4. **For Ubuntu 26.04 and self-hosted runners, is a written warning enough?** The other choice is a CI job on 26.04 that is allowed to fail.
-   - Recommendation: the warning only. Add the job when you want to move to 26.04.
-5. **Do you accept byte copies into root `.claude/` for T5 and T6?**
-   - Recommendation: yes, one acceptance per task, after both reviews.
+1. Make the new `check` job required here, once T1 is merged: "Yes, require it (Recommended)". The owner knows that 17 of the 20 merged pull requests before 25/12/2026 would have needed their bypass, and that another session can then no longer merge those for them.
+2. Unattended runs refuse a project that has `docs/plan/items`: "Yes, refuse clearly (Recommended)".
+3. Leave five rows, each with a written reason: "Yes, leave all five (Recommended)". The task that writes the reason closes the row with these words.
+   - S50-T4-sec-2: needs another process writing during the report.
+   - S50-T4-sec-5: documented, and the guard here refuses it.
+   - S50-T5-fix1-sec-7: only after the owner removed an unfinished task.
+   - T1.10-sec-3: Mac grading is untested.
+   - T1.10-sec-4: srt has no size option.
+4. Ubuntu 26.04 and self-hosted runners get a written warning, not a CI job: "Yes, warning only (Recommended)".
+5. Byte copies into root `.claude/` for T5 and T6: "Yes, copy them (Recommended)". The owner still accepts each task's files after both reviews.
+6. Close S1-T1-sec-4 as not reproduced: "Yes, close it (Recommended)". Done in `docs/plan/deferred.md`.
