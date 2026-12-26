@@ -15,7 +15,8 @@ tests=(install install_parity template hooks ci security_checks rag_install capa
   comment_ratchet autonomous autonomous_settings autonomous_check benchmark_evals benchmark_hidden benchmark_prepare
   benchmark_bookkeeping benchmark_pilot benchmark_guide harness_guard dup_blocks replay spend ask cap_setup mine_tasks split hillclimb_state check_patterns pr_check
   parallel_items
-  fsm cloud_check root_upgrade sre close_feature two_features)
+  doctor
+  fsm cloud_check root_upgrade sre close_feature two_features overlap)
 skip_note() {
   local var job
   case $1 in
@@ -27,11 +28,11 @@ skip_note() {
 }
 weight() {
   case $1 in
-    install:1) echo 237 ;; install:2) echo 224 ;; root_upgrade:1) echo 69 ;; root_upgrade:2) echo 140 ;; active_security) echo 172 ;;
-    harness_guard) echo 157 ;; replay) echo 147 ;; ci) echo 121 ;; fsm) echo 114 ;; pr_check) echo 86 ;; cap_setup) echo 68 ;; sre) echo 60 ;;
-    autonomous|close_feature) echo 40 ;; hooks) echo 37 ;; spend|hillclimb_state) echo 34 ;; rag_install) echo 26 ;; capabilities) echo 24 ;;
-    benchmark_pilot) echo 16 ;; split) echo 14 ;; autonomous_check|check_patterns|cloud_check) echo 13 ;; dup_blocks|mine_tasks) echo 10 ;;
-    security_checks) echo 9 ;; *) echo 5 ;;
+    install:1) echo 241 ;; install:2) echo 197 ;; root_upgrade:2) echo 179 ;; active_security) echo 171 ;;
+    fsm) echo 132 ;; replay) echo 127 ;; ci) echo 99 ;; root_upgrade:1) echo 93 ;; harness_guard) echo 87 ;; pr_check) echo 73 ;; sre) echo 69 ;;
+    cap_setup) echo 59 ;; template) echo 42 ;; autonomous) echo 40 ;; hooks) echo 38 ;; spend|close_feature) echo 29 ;; rag_install) echo 28 ;;
+    check_patterns|hillclimb_state) echo 27 ;; capabilities) echo 24 ;; split|cloud_check) echo 14 ;; benchmark_pilot) echo 13 ;;
+    autonomous_check) echo 11 ;; dup_blocks|mine_tasks) echo 9 ;; security_checks) echo 8 ;; *) echo 5 ;;
   esac
 }
 units=()

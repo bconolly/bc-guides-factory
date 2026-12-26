@@ -24,6 +24,9 @@ check "nothing allowed can push, merge, approve or change git config" jqt '[.per
 check "deny list blocks push, merge, gh, claude, git config and detaching tools" jqt '(["Bash(git push:*)","Bash(git merge:*)","Bash(git config:*)","Bash(gh:*)","Bash(claude:*)","Bash(setsid:*)","Bash(nohup:*)","Bash(disown:*)","Bash(curl:*)","Bash(wget:*)","Bash(sudo:*)"] - .permissions.deny) | length == 0'
 check "deny list covers git -c and git --git-dir style bypasses" jqt '(["Bash(git -c:*)","Bash(git --git-dir:*)","Bash(git --work-tree:*)"] - .permissions.deny) | length == 0'
 check "deny list protects the plan marker, learnings and .git from Edit" jqt '(["Edit(docs/plan/APPROVED)","Edit(.git/**)","Edit(.gitattributes)","Edit(.claude/**)","Edit(CLAUDE.md)","Edit(.mcp.json)"] - .permissions.deny) | length == 0'
+check "deny list protects every item's plan and marker from Edit" jqt '(["Edit(docs/plan/items/*/plan.md)","Edit(docs/plan/items/*/APPROVED)"] - .permissions.deny) | length == 0'
+check "sandbox denyWrite names nothing under docs/plan/items (a missing path there would be created as a folder)" jqt '[.sandbox.filesystem.denyWrite[] | select(contains("docs/plan/items"))] | length == 0'
+check "README says the item denies cover Claude's edit tools, not a shell command" grep -q 'not a shell command' "$ROOT/capabilities/autonomous/README.md"
 check "deny list blocks forced add and hook-skipping commits" jqt '(["Bash(git add -f:*)","Bash(git add --force:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)"] - .permissions.deny) | length == 0'
 check "deny list blocks WebFetch, WebSearch and every MCP tool (they run outside the sandbox)" jqt '(["WebFetch","WebSearch","mcp__*"] - .permissions.deny) | length == 0'
 check "deny list protects the rust toolchain files from Edit" jqt '(["Edit(rust-toolchain.toml)","Edit(rust-toolchain)"] - .permissions.deny) | length == 0'

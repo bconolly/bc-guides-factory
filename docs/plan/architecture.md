@@ -601,3 +601,55 @@ Added 24/12/2026. Blockers, the steps of the switch, risks and decisions: `docs/
 ## S41: rag use
 
 `rag_use.py` joins `capabilities/sre/project/.github/sre/`. It turns the call log and a `hit_rate.py` file into counts, days and scores, and drops all other text as it reads each line. `report.py` keeps the finding rules and the text report. The report schema goes from 2 to 3, so the first S41 run cannot compare with an S40 report: the header says so, and every finding reads "new" once. `mcp_server.py` adds one time field in `_log`. The log is one file per computer, not per project, so the counts cover every project that uses that `rag` install, and the report says so. The limits (30 days, 10 searches, half) are starting values, not measurements.
+
+## S42: monitoring coverage
+
+Item `FEAT-sre-monitoring`. Where this differs from `docs/plan/architecture-sre.md`, this section wins for S42.
+
+| Earlier design | Now | Why |
+|---|---|---|
+| Coverage counts a signal only when seen in data | Coverage is declared, and the report says so | No project has telemetry to test on |
+| Alert kind `sre-check`, judged at each run | Refused. Only `platform`, with the date the owner confirmed it | Without telemetry the check would never fire, yet would count as covered |
+| Criteria from the root `plan.md`, through `check-owners.sh` | Criteria from `docs/plan/ux.md`, with or without a feature prefix | A closed feature's criteria move there |
+| A `stage` setting and a `check-config` command | Neither | S43 is the first to use a stage |
+
+- **`baseline.py`** reads `sre.toml` and the criteria, and works out the coverage. A signal is a `service` with a `method` and `route`, or a `service` with a `job` for anything that is not a web request. An alert date is not after tomorrow (UTC), because Australia is ahead of UTC. Unknown keys are refused. Limits: 200 flows, 50 Workers and 2000 criteria.
+- **`wrangler.py`** returns whether logs are on, persisted and kept, the sampling rate, traces, and whether an environment has its own `observability` block. Everything else in the file, `vars` included, is dropped there.
+- **Which Wrangler file:** `wrangler.json` in the Worker's folder and then each folder above it, inside the project only, then the same for `.jsonc`, then `.toml`, as Wrangler 4.177.0 does. An environment's own `observability` replaces the top-level one whole.
+- **TOML is checked before it is parsed.** `records.toml_of` refuses a file over 256 KB or a name with more than 16 dots, because `tomllib` used 132 MB on a 48 KB file of deep names.
+- **Rules, all medium:** `coverage-gap`, `unclassified-criterion`, `criterion-not-found` and `worker-logs`. None can be closed by a decision: fix the gap or mark the criterion not a flow. Sampling below 100% and traces off are shown, not findings.
+- **Settings are named, not given as a block to paste.** A block could define a table twice, or drop sampling and traces the file already sets.
+- **Report schema 4.** The first run cannot compare with an earlier report, as in S41.
+- **Not tried on a real app yet.**
+
+# Gaps in the CI and guard tests (FEAT-ci-guards, S52) architecture
+
+No change to the design; test files only.
+
+- The guard uses one merge rule, `clean_merge`, on both sides of the cutoff. It finds a check's first version by ancestry over the full history, and reports a git failure instead of reading it as "no such check".
+- `committed_as_read` in `tests/_lib.sh` fails when git settings would make a workflow file that the tests read differ from the committed one that GitHub runs.
+- The two split suites share one part check, `split_part` and `in_part`, in `tests/_lib.sh`.
+- The numbers in `weight()` in `tests/run-all.sh` are average seconds measured in CI. Measure them again when a job gets close to the limit in AC-199.
+- The owner's decisions, D-S52-1 to D-S52-4, are in `docs/plan/archive/FEAT-ci-guards/architecture.md`.
+
+# Overlap warning (FEAT-overlap) architecture
+
+Added 26/12/2026. The full design is in the item's archived `architecture.md`.
+
+- **Reading the Files column:** `plan-slices.sh` in `build-slice` holds the only reader, `plan_files`, and the only task id rule, `IS_ID_AWK`. It reads plain, backticked, braced, glob and folder entries. Anything it cannot read is named, never skipped.
+- **The check:** `check-overlap.sh <id>` in `plan-approval` reads branches by commit hash with plain git reads. It fetches nothing, writes nothing outside its own temporary folder and runs nothing from a branch. Exit 0: nothing to show. Exit 1: an overlap or something unreadable. Exit 2: it could not run, with the reason.
+- **Which items count:** any item that a local or fetched `origin` branch picks, by the same branch rule as the gate, approved or not, until it is archived on `main`. An item whose plan is on `main` with work left counts too. Each item's plans from its branches and `main` are pooled, so a branch cannot hide what `main` says.
+- **The approval rule is copied:** the check holds a third copy of the marker and branch rule. The owner accepted that until `FEAT-dry` merges the copies (26/12/2026). A shared list of cases runs through both the gate's resolver and the check.
+- **The skills:** `plan-approval` step 4 is the one home of the steps, the card and the record line. `build-slice` step 1 and `close-feature` step 1 point to it. No hook runs the check and the gate never reads its result.
+- **The record line,** below the table in the item's `progress.md`: `overlap <other id> go ahead, <dd/mm/yyyy>: "<owner's words>"`, or `wait`. The latest line for an item counts. After exit 2: `overlap check not run, go ahead, ...`, or `stop`.
+- **Removing a marker is committed,** except while a task is in flight, because a branch switch would otherwise bring the approval back.
+- **`main` is named in full,** `refs/remotes/origin/main`, in every merge and comparison of these skills. A pushed tag named `origin/main` arrives with a fetch and wins over the short name (reproduced 26/12/2026).
+- **Time:** 200 branches in 8 to 11 seconds with git 2.43.0.
+
+# Replay notes (FEAT-replay-notes, S53) architecture
+
+No change to the design.
+
+- Replay marks its staged plan with the hash taken without filters, as the runner does. It refuses, before any spend, a task whose `.gitattributes` would convert the plan, because the Baseline harness's plan gate hashes with filters and would block every code edit.
+- The staged task table takes its header from `capabilities/benchmark/plan-template.md`, without the Name column. Replay refuses a template that is not a plain file or whose header does not fit its rows. A reorder or rename among the last three columns is caught only by `tests/replay_test.sh`.
+- The owner's decision, D-S53-1, is in `docs/plan/archive/FEAT-replay-notes/architecture.md`.

@@ -17,16 +17,18 @@ import subprocess
 import tempfile
 import time
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import report
 
 MAX_BYTES = 5 * 1024 * 1024
+MAX_KEY_DOTS = 16
 MAX_ROWS = 2000
 MAX_IDS = 20
 MAX_SUBJECT = 200
 MAX_FOLDERS = 1000
+MAX_CONFIG = 256 * 1024
 TIMEOUT = 60
 GIT_TIMEOUT = 30
 OBSERVATIONS = Path(__file__).resolve().parents[5] / "template/.claude/skills/build-slice/observations.sh"
@@ -40,6 +42,9 @@ _CELL = re.compile(r":?-{3,}:?")
 _NAMED = re.compile(r"[ \t]*(%s)[ \t][^\n]*" % report.SLICE_WORD)
 _BLANKS = re.compile(r"[ \t]{2,}")
 _VERDICT = re.compile(r"[*_` ]*(helped|hurt|no observed effect|confounded)\b", re.IGNORECASE)
+_TOML_QUOTED = "|".join((r"""\"{3}(?:\\.|[^\\"]++|"(?!""))*+(?:"{3,5}|\\?\Z)""", r"""'{3}(?:[^']++|'(?!''))*+(?:'{3,5}|\Z)""",
+                         r"""\"(?:\\.|[^"\\\n]++)*+"?""", r"""'[^'\n]*+'?""", r"#[^\n]*+"))
+_KEY_END = re.compile(r"[\[\]{}=,\n]")
 _MISSES = ["date", "task", "what slipped", "caught by", "gate that should have caught it", "times seen"]
 _TASKS = ["id", "input", "criteria", "check", "source", "status"]
 _RUNS = ["date", "change", "task", "result", "evidence"]
@@ -68,6 +73,55 @@ def read_capped(path):
     if len(data) > MAX_BYTES:
         raise Refused("%s is too large" % path, "too large")
     return data
+
+
+def toml_tokens(text):
+    """Each string and comment of a TOML text. Possessive, so that no state is kept for each character; that
+    needs Python 3.11, so it is compiled on use and not on import.
+    """
+    return re.compile(_TOML_QUOTED, re.S).finditer(text)
+
+
+def require(ok, rule):
+    if not ok:
+        raise Bad(rule)
+
+
+@contextlib.contextmanager
+def parsing(text, most, form):
+    """Refuses a `text` of more than `most` bytes, and tells a parser's failure in fixed words. Its own message
+    can quote the file, so it is never passed on.
+    """
+    require(len(text.encode()) <= most, "too large")
+    try:
+        yield
+    except RecursionError:
+        raise Bad("nested too deeply") from None
+    except MemoryError:
+        raise Bad("too large for the memory available") from None
+    except Bad:
+        raise
+    except ValueError:
+        raise Bad("not valid %s" % form) from None
+
+
+def toml_of(text, most):
+    """The tables of a TOML file of at most `most` bytes; every failure is told in fixed words.
+
+    The parser's time and memory grow with the parts of a key times the keys below it, so a key of more than
+    MAX_KEY_DOTS dots is refused before it sees the text. A key lies on one line, between brackets, braces,
+    commas and `=`, once every string and comment is out. A string left open takes the rest of the text, which
+    is safe as the parser stops there too.
+    """
+    with parsing(text, most, "TOML"):
+        try:
+            import tomllib
+        except ImportError:
+            raise Bad("this Python cannot read TOML, it needs 3.11 or newer") from None
+        bare = re.sub(_TOML_QUOTED, "q", text.replace("\r\n", "\n"), flags=re.S)
+        if any(part.count(".") > MAX_KEY_DOTS for part in _KEY_END.split(bare)):
+            raise Bad("a key has too many dotted parts")
+        return tomllib.loads(text)
 
 
 def _child_env(path):
@@ -121,6 +175,8 @@ def fixed_reasons():
     """Any failure to read leaves as Unreadable, so a message never holds a path or text from a record."""
     try:
         yield
+    except Unreadable:
+        raise
     except (OSError, ValueError, RuntimeError, Refused, subprocess.SubprocessError) as error:
         raise Unreadable(_reason(error)) from None
 
@@ -147,6 +203,7 @@ def text_of(project, name):
     try:
         path.lstat()
     except FileNotFoundError:
+        _unlinked(project, name)
         return None
     return read_capped(_unlinked(project, name)).decode("utf-8")
 
@@ -288,6 +345,19 @@ def change_verdicts(project):
 
 def day_of(text):
     return datetime.strptime(text, report.DAY_FORMAT).date()
+
+
+def real_day(text):
+    """The date in a dd/mm/yyyy string, or None."""
+    try:
+        return day_of(text) if isinstance(text, str) and DATE.fullmatch(text) else None
+    except ValueError:
+        return None
+
+
+def ahead(day, today):
+    """An owner ahead of UTC writes tomorrow's date, so only a later one is in the future."""
+    return day - today > timedelta(days=1)
 
 
 def _changed_since(project, runs):
@@ -495,13 +565,14 @@ def review_outcomes(project):
             for name, (counts, cited) in _outcomes(itertools.chain([first], records)).items()]
 
 
-def _missing(name):
-    return "no record in " + name, "add the table the harness keeps there"
+def missing(name, how="add the table the harness keeps there"):
+    """(why, how to turn it on) for a source whose record is absent."""
+    return "no record in " + name, how
 
 
 READERS = {
-    "evals": (*_missing(TASKS), evals),
-    "reviewer misses": (*_missing(EVALS), reviewer_misses),
-    report.OUTCOMES: (*_missing(PROGRESS), review_outcomes),
-    "change verdicts": (*_missing(EVALS), change_verdicts),
+    "evals": (*missing(TASKS), evals),
+    "reviewer misses": (*missing(EVALS), reviewer_misses),
+    report.OUTCOMES: (*missing(PROGRESS), review_outcomes),
+    "change verdicts": (*missing(EVALS), change_verdicts),
 }

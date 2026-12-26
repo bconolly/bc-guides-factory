@@ -192,7 +192,12 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 24/12/2026 | bc-guides-factory | S23 | Acceptance criteria | fail | SCORE: 8 of 9 met. AC-157 partly met: a trailing comment with a quote after a colon, such as `# note: "fast" runner`, is refused. | not exercised | not yet |
 | 24/12/2026 | bc-guides-factory | S23 | Acceptance criteria | fail | SCORE: 8 of 9 met, after S23-fix2. AC-157 partly met: a comment with "uses" inside a longer word, such as `# reuses the "cargo" cache`, is refused. The owner accepted it. | not exercised | not yet |
 | 25/12/2026 | bc-guides-factory | S51 | Acceptance criteria | pass | SCORE: 4 of 4 met | not exercised | not yet |
+| 26/12/2026 | bc-guides-factory | S42 | Acceptance criteria | pass | SCORE: 7 of 7 met | not exercised | not yet |
 | 26/12/2026 | bc-guides-factory | P2 | Acceptance criteria | pass | SCORE: 3 of 3 met | not exercised | not yet |
+| 25/12/2026 | bc-guides-factory | S50 | Acceptance criteria | pass | SCORE: 7 of 7 met | not exercised | not yet |
+| 26/12/2026 | bc-guides-factory | S52 | Acceptance criteria | pass | SCORE: 4 of 4 met | not exercised | not yet |
+| 26/12/2026 | bc-guides-factory | FEAT-overlap S1 | Acceptance criteria | pass | SCORE: 10 of 10 met | not exercised | not yet |
+| 26/12/2026 | bc-guides-factory | S53 | Acceptance criteria | pass | SCORE: 2 of 2 met | not exercised | not yet |
 
 ## Reviewer misses
 
@@ -214,6 +219,11 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 24/12/2026 | S33-T3, S33-fix2 | a hash record in a folder that cannot be searched counted as missing, so a kept file could be removed: no review tried file permission states against AC-112 | justicar | code-reviewer check of the change against the wording of the criterion, with permission states | 1 |
 | 24/12/2026 | S23-T4 | the workflow checks refused a valid trailing comment that holds a quote after a colon, although AC-157 accepts a comment that holds quotes; the tests had whole-line comments and two trailing ones without a colon | justicar | code-reviewer tries each form a criterion names in every place it can appear, such as whole-line and trailing comments | 1 |
 | 24/12/2026 | S23-fix2 | a comment with "uses" inside a longer word, such as `# pauses at night`, is refused, although AC-157 limits only comments that mention `uses`; both reviewers took the word rule as settled | justicar | code-reviewer also tries longer words that contain the word a rule searches for | 1 |
+| 26/12/2026 | S42-T3 | every `worker-logs` finding has the same next step, "Change the Wrangler file", which is wrong when the finding is that Wrangler uses another file; the entry it points to is right | justicar | commissar check that a fixed text is right for every case that raises it | 1 |
+| 26/12/2026 | FEAT-tidy-T1 | the new "PR check" never starts on GitHub: since 02/12/2026 `pull_request_target` is blocked by default in public repositories, and the tests only run the workflow's commands locally | first pull requests after the merge | architect and code-reviewer check GitHub's current rules for a workflow's trigger before it is planned or passed | 1 |
+| 26/12/2026 | FEAT-overlap-T2 | with a corrupt branch file, Git 2.56.1 crashes in `for-each-ref` and the shell's own line appears before the check's one reason; local tests ran Git 2.43.0 | CI | the pull request open and CI green before the close, and tests run with CI's Git version | 1 |
+| 26/12/2026 | S52 merge (#211) | the coordinating session merged #211 as "every check passes" although the "PR check" workflow had ended in `startup_failure`; that result is not among the check runs it read. Run by hand, the check fails #211 for two shortened test files and the changed `docs/plan/APPROVED` | justicar, on S53 | before a merge, read the workflow runs of the head commit as well as its check runs, and run `check.sh` by hand while that workflow cannot start. The owner kept the merge on 26/12/2026 | 1 |
+| 26/12/2026 | S47-T1 | a fix in `tests/install_test.sh` left an older test calling a helper that no longer existed at that point (`parents_of: command not found`, 262 times), so the test still printed ok while checking nothing | main session, reading the test log after both reviewers passed turn 2 | commissar and inquisitor search the test logs for `command not found`, not only the pass count | 1 |
 
 ## Unhobbling measures
 

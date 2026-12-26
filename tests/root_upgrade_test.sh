@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
 set -u
-PART=${ARMATURE_ROOT_UPGRADE_PART-}
-if [ -n "${ARMATURE_ROOT_UPGRADE_PART+set}" ] && [ "$PART" != 1 ] && [ "$PART" != 2 ]; then echo "ARMATURE_ROOT_UPGRADE_PART must be 1 or 2, or unset, got '$PART'" >&2; exit 2; fi
-unset ARMATURE_ROOT_UPGRADE_PART
-in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0; skipped=0
 . "$ROOT/tests/_lib.sh" || exit 1
+split_part ARMATURE_ROOT_UPGRADE_PART
 suite_verdict() {
   if [ "$1" -eq 0 ]; then echo pass; elif [ "$2" -eq 0 ]; then echo fail; else echo skip; fi
 }
