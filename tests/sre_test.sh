@@ -64,12 +64,23 @@ def scores(r):
     return {"queries": r.randint(1, 500), "hit1": r.random(), "hit3": 1.0, "mrr": 0.0, "smoke": r.random() < 0.5}
 
 
+def figures(r):
+    rows = [{"id": "f%d" % n, "signal": r.random() < 0.7, "slo": r.random() < 0.7, "alert": r.choice([None, "24/12/2026"])}
+            for n in range(r.randint(0, 3))]
+    covered = sum(row["signal"] and row["slo"] and row["alert"] is not None for row in rows)
+    return {"flows": len(rows), "covered": covered, "rows": rows, "in_flow": r.randint(0, 9), "not_flow": r.randint(0, 9),
+            "neither": r.randint(0, 9), "unread_lines": evidence(r), "workers": r.randint(0, 2)}
+
+
 def made(r, found=None, unread=None, not_measured=None):
-    return {"schema": report.SCHEMA, "decisions": None, "refused_earlier": False, "run": "20261224T140500%06dZ" % r.randrange(10**6), "head": r.choice(["unknown", "a" * 40]),
+    one = {"schema": report.SCHEMA, "coverage": None, "decisions": None, "refused_earlier": False, "run": "20261224T140500%06dZ" % r.randrange(10**6), "head": r.choice(["unknown", "a" * 40]),
             "compared_with": None, "findings": findings(r) if found is None else found, "gone": [],
             "rag_calls": calls(r), "rag_quality": scores(r),
             "unread": off(r) if unread is None else unread, "outcomes": outcomes(r),
             "not_measured": off(r, how=1) if not_measured is None else not_measured}
+    if report.COVERAGE not in unchecked(one) and r.random() < 0.7:
+        one["coverage"] = figures(r)
+    return one
 
 
 def unchecked(one):
@@ -163,7 +174,7 @@ def junk(r, depth=0):
     keys = ["schema", "run", "head", "compared_with", "findings", "gone", "unread", "not_measured", "id", "rule",
             "subject", "severity", "evidence", "detail", "status", "path", "line", "source", "why", "how",
             "outcomes", "slice", "tasks", "fixed", "decisions", "merged", "reported", "unraised", "refused_earlier",
-            "rag_calls", "rag_quality", "total", "recent", "searches", "empty", "first", "last", "hit1", "queries", "smoke"]
+            "rag_calls", "rag_quality", "coverage", "flows", "covered", "rows", "slo", "alert", "workers", "total", "recent", "searches", "empty", "first", "last", "hit1", "queries", "smoke"]
     return {r.choice(keys): junk(r, depth + 1) for _ in range(r.randint(0, 4))}
 
 
@@ -883,7 +894,7 @@ LONG_IDS = ", ".join("T%d%s" % (1000 + i, ".1111" * 7) for i in range(records.MA
 def loads(found, outcomes=()):
     one = {"schema": report.SCHEMA, "decisions": None, "refused_earlier": False, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None,
            "rag_calls": None, "rag_quality": None,
-           "findings": list({f["id"]: f for f in found}.values()), "gone": [], "unread": [], "not_measured": [],
+           "findings": list({f["id"]: f for f in found}.values()), "gone": [], "unread": [], "not_measured": [], "coverage": None,
            "outcomes": list(outcomes)}
     one = report.compare(None, one)
     return report.load_report(json.dumps(one))
@@ -1666,7 +1677,7 @@ WORDS = ["accepted", "declined", "no-eval", "merged"]
 NOW, BROKEN = datetime.datetime(2026, 12, 24, 14, 5, tzinfo=datetime.timezone.utc), []
 EMPTY = {"schema": report.SCHEMA, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None, "gone": [],
          "outcomes": [], "unread": [], "not_measured": [], "decisions": None, "refused_earlier": False,
-         "rag_calls": None, "rag_quality": None}
+         "rag_calls": None, "rag_quality": None, "coverage": None}
 IDS = [report.finding_id("miss-without-eval", n) for n in "abc"] + ["SRE-slo-missed-0000000000000000"]
 PIECES = ["\t", "\n", "\r\n", " ", "24/12/2026", "31/02/2026", "2026-12-24", "\u0662", "SRE-", "-1f0c9a2e1f0c9a2e", *IDS, *WORDS, *NOISE]
 
@@ -2087,7 +2098,8 @@ def project(folder, sre_toml=None, ux=UX):
 
 
 def read(folder, sre_toml, ux=UX):
-    return baseline.read(project(folder, sre_toml, ux), TODAY)
+    found = baseline.read(project(folder, sre_toml, ux), TODAY)
+    return found and found[0]
 
 
 def why(folder, sre_toml, ux=UX):
@@ -2236,7 +2248,7 @@ def every_criterion_is_in_one_place():
             assert sorted([*in_flow, *not_flow, *neither]) == sorted(found), seed
             assert in_flow == named & set(found) and not_flow == skipped & set(found), seed
             assert gone == (named | skipped) - set(found), seed
-            rules = {f["rule"]: f for f in baseline.read(folder, TODAY)}
+            rules = {f["rule"]: f for f in baseline.read(folder, TODAY)[0]}
             assert ("unclassified-criterion" in rules) == bool(neither), seed
             assert ("criterion-not-found" in rules) == bool(gone), seed
             if neither:
@@ -2300,7 +2312,8 @@ def marked(r):
     text = toml(**tables) + "# %s\n" % note
     if break_it == 5:
         text += "%s = \n" % MARK
-    ux = "# %s\n\n- AC-1: %s\n- AC-2 %s\n- AC-3: %s\n- %s/AC-4: %s\n" % (note, note, note, note, MARK, note)
+    ux = "# %s\n\n- AC-1: %s\n- AC-2 %s\n- AC-3: %s\n- %s/AC-4: %s\n%s AC-77 %s/AC-78\n" % (
+        note, note, note, note, MARK, note, note, MARK * 12)
     return text, ux
 
 
@@ -2351,11 +2364,17 @@ QUOTED = ['"a.b\\"c"', "'x#\"'", '"# not a comment"', '''"""\nq "" \\""" still\n
           '{ "%s" = 1.5, b.c = "d" }' % DEEP]
 
 
+def dotted_parts(r):
+    """With the name before it, a key of 1 to records.MAX_KEY_DOTS dots."""
+    return ".".join("a" * r.choice([records.MAX_KEY_DOTS, r.randint(1, records.MAX_KEY_DOTS)]))
+
+
 def ordinary(r):
     lines = []
     for n in range(r.randint(0, 8)):
         lines.append(r.choice(['k%d = %s' % (n, r.choice(QUOTED)), 'k%d."%s".\'%s\' = 1' % (n, DEEP, DEEP),
-                               "# %s \" ''' \"\"\"" % DEEP, "[t%d.%s]" % (n, ".".join("a" * r.randint(1, 8))), "",
+                               "# %s \" ''' \"\"\"" % DEEP, "[t%d.%s]" % (n, dotted_parts(r)), "",
+                               "k%d.%s = 1" % (n, dotted_parts(r)),
                                "[[l.m%d]]" % (n % 2), "v%d = [%s]" % (n, ", ".join(["1.25"] * r.randint(17, 40)))]))
     return r.choice(["\n", "\r\n"]).join(lines) + "\n"
 
@@ -2453,11 +2472,169 @@ def the_report_states_what_was_checked():
             assert run(folder, "--out", str(Path(made) / name))[0] == code
             project(folder, toml(schema=2))
         good, bad = ((Path(made) / n / "report.md").read_text(encoding="utf-8") for n in ("good", "bad"))
-        note = ("## Monitoring coverage\n- monitoring coverage: read\n  Only the criteria are checked against docs/sre/sre.toml. "
-                "No flow's signal, target or alert is judged in this version.\n")
+        note = ("## Monitoring coverage\n- monitoring coverage: 1 of 1 flows have a signal, a target and an alert (100%)\n"
+                "  " + DECLARED + "\n")
         assert note in good and "No findings." in good and ", COMPLETE" in good, good
-        assert "- monitoring coverage: could not be read\n\n" in bad and ", INCOMPLETE" in bad and "criteria are checked" not in bad, bad
+        assert "- monitoring coverage: could not be read\n\n" in bad and ", INCOMPLETE" in bad and DECLARED not in bad, bad
         assert "Could not be read: monitoring coverage, docs/sre/sre.toml: schema is not 1." in bad, bad
+
+
+DECLARED = "As declared in docs/sre/sre.toml. Not checked against live data."
+PARTS = ("signal", "slo", "alert")
+
+
+def reported(folder, out):
+    code, said = run(folder, "--out", str(out))
+    text = (out / "report.md").read_text(encoding="utf-8")
+    one = report.load_report((out / "report.json").read_text(encoding="utf-8"))
+    return code, text.partition("## Monitoring coverage\n")[2].partition("\n## ")[0], one, said
+
+
+def the_section_is_the_mockup():
+    signal = {"service": "shop-api", "method": "POST", "route": "/session"}
+    text = toml(flow=[FLOW, {"id": "sign-in", "criteria": ["AC-10"], "signal": signal}], not_a_flow=[OTHER], worker=[WORKER])
+    with tempfile.TemporaryDirectory() as made:
+        folder = project(Path(made) / "p", text)
+        code, section, one, _ = reported(folder, Path(made) / "out")
+        assert code == 0 and section == (
+            "- monitoring coverage: 1 of 2 flows have a signal, a target and an alert (50%%)\n  %s\n"
+            "  - place-order: signal yes, target yes, alert confirmed 20/12/2026\n"
+            "  - sign-in: signal yes, target MISSING, alert MISSING\n"
+            "  - Criteria: 5 found in docs/plan/ux.md: 3 in a flow, 1 not a flow, 1 in neither\n"
+            "  - Workers listed: 1. Their logging is not checked in this version.\n\n"
+            "### Entries to add\n\nIn the [[flow]] with id \"sign-in\":\n\n"
+            "    slo = { target = , window_days = 7 }\n    alert = { kind = \"platform\", confirmed = \"\" }\n" % DECLARED), section
+        [gap] = [f for f in one["findings"] if f["rule"] == "coverage-gap"]
+        assert (gap["severity"], gap["subject"], gap["detail"]) == ("medium", "sign-in", "Flow sign-in is missing: target, alert"), gap
+        line = next(n for n, t in enumerate(text.split("\n"), 1) if '"sign-in"' in t)
+        assert gap["evidence"] == [{"path": "docs/sre/sre.toml", "line": line}], gap
+        project(folder, toml(not_a_flow=[{"criteria": IDS, "reason": "r"}]))
+        code, section, one, _ = reported(folder, Path(made) / "none")
+        assert section.startswith("- monitoring coverage: 0 of 0 flows have a signal, a target and an alert (n/a)\n  " + DECLARED)
+        assert "%" not in section and "Workers" not in section and "Entries to add" not in section and one["findings"] == [], section
+
+
+def covered_is_never_above_total():
+    shares = set()
+    for seed in range(300):
+        r = rng(seed)
+        flows = [{"id": "f%d" % n, **{k: FLOW[k] for k in PARTS if r.random() < 0.7}} for n in range(r.randint(0, 6))]
+        config = {"flow": flows, "not_a_flow": [], "worker": [WORKER] * r.randint(0, 2)}
+        figures, found = baseline.coverage(config, "", {}, [])
+        full = [f["id"] for f in flows if all(k in f for k in PARTS)]
+        assert 0 <= figures["covered"] == len(full) <= figures["flows"] == len(flows) == len(figures["rows"]), seed
+        assert [f["subject"] for f in found] == [f["id"] for f in flows if f["id"] not in full], seed
+        assert figures["workers"] == len(config["worker"]), seed
+        for f, flow in zip(found, (f for f in flows if f["id"] not in full)):
+            words = ", ".join(w for k, w in zip(PARTS, ("signal", "target", "alert")) if k not in flow)
+            assert f["detail"] == "Flow %s is missing: %s" % (flow["id"], words), seed
+        shares.add(bool(found))
+    assert shares == {True, False}
+
+
+def a_rounded_share_is_never_all_or_none():
+    for flows in range(201):
+        for covered in range(flows + 1):
+            share = report.share(covered, flows)
+            assert (share == "n/a") == (flows == 0), (covered, flows, share)
+            assert not flows or (share == "100%") == (covered == flows), (covered, flows, share)
+            assert not flows or (share == "0%") == (covered == 0), (covered, flows, share)
+    assert (report.share(1, 2), report.share(199, 200), report.share(1, 200)) == ("50%", "99%", "below 1%")
+
+
+def entries(section):
+    """{flow id: the indented blocks offered for it}."""
+    found, at = {}, None
+    for block in section.partition("### Entries to add\n")[2].split("\n\n"):
+        lines = block.strip("\n").split("\n")
+        if match := re.match(r'In the \[\[flow\]\] with id "([a-z0-9-]+)"', lines[0]):
+            at = match[1]
+            found[at] = []
+        elif lines[0].startswith("    "):
+            found[at].append([line[4:] for line in lines])
+    return found
+
+
+def filled(line):
+    values = {'service = ""': 'service = "s"', 'method = ""': 'method = "GET"', 'route = ""': 'route = "/r"',
+              'job = ""': 'job = "j"', "target = ,": "target = 99.5,", 'confirmed = ""': 'confirmed = "20/12/2026"'}
+    for blank, value in values.items():
+        line = line.replace(blank, value)
+    return line
+
+
+def added(text, flow, lines):
+    at = '"id" = "%s"\n' % flow
+    assert text.count(at) == 1
+    return text.replace(at, at + "".join(line + "\n" for line in lines))
+
+
+def entries_are_refused_blank_and_accepted_filled():
+    forms = set()
+    with tempfile.TemporaryDirectory() as made:
+        for seed in range(60):
+            r = rng(seed)
+            flows = [{"id": "f%d" % n, **{k: FLOW[k] for k in PARTS if r.random() < 0.5}} for n in range(r.randint(1, 4))]
+            folder = project(Path(made) / "p", toml(flow=flows), "- AC-1: a\n")
+            _, section, _, _ = reported(folder, Path(made) / str(seed))
+            offered = entries(section)
+            assert set(offered) == {f["id"] for f in flows if any(k not in f for k in PARTS)}, seed
+            text = toml(flow=flows)
+            for flow in flows:
+                blocks = offered.get(flow["id"], [])
+                signals = [line for block in blocks for line in block if line.startswith("signal ")]
+                others = [line for block in blocks for line in block if not line.startswith("signal ")]
+                assert len(signals) == (0 if "signal" in flow else 2), (seed, blocks)
+                assert [line.split(" ")[0] for line in others] == [k for k in PARTS[1:] if k not in flow], (seed, blocks)
+                for line in signals + others:
+                    assert line != filled(line), line
+                    said = why(folder, added(toml(flow=flows), flow["id"], [line]), "- AC-1: a\n")
+                    assert said.startswith("docs/sre/sre.toml"), (seed, said)
+                chosen = [r.choice(signals)] if signals else []
+                forms |= {"job" in line for line in chosen}
+                text = added(text, flow["id"], [filled(line) for line in chosen + others])
+            figures = baseline.read(project(folder, text, "- AC-1: a\n"), TODAY)[1]
+            assert figures["covered"] == figures["flows"] == len(flows), (seed, text)
+    assert forms == {True, False}
+
+
+def mentions_that_are_no_definition_are_counted():
+    long = "a" * 65
+    cases = (("see AC-1, AC-1..AC-2 and AC-1/AC-2.\n", []),
+             ("- [ ] AC-30: x\n## AC-31\n", [3, 4]),
+             ("```\n~~~\n```\n- AC-30: hidden\n~~~\n", [6]),
+             ("- %s/AC-1: x\n" % long, [3]))
+    with tempfile.TemporaryDirectory() as made:
+        for extra, lines in cases:
+            folder = project(Path(made) / "p", toml(), "- AC-1: a\n- AC-2: b\n" + extra)
+            assert baseline.read(folder, TODAY)[1]["unread_lines"] == [{"path": "docs/plan/ux.md", "line": n} for n in lines], extra
+        _, section, one, _ = reported(folder, Path(made) / "out")
+        assert "  - Lines naming an id that no line defines as a criterion: docs/plan/ux.md:3\n" in section, section
+        assert "  - Criteria: 2 found in docs/plan/ux.md: " in section and one["unread"] == [], section
+
+
+def coverage_that_does_not_add_up_is_refused():
+    with tempfile.TemporaryDirectory() as made:
+        _, _, good, _ = reported(project(Path(made) / "p", toml(flow=[FLOW, {"id": "b"}])), Path(made) / "out")
+    row = good["coverage"]["rows"][0]
+    bad = [{"covered": 2}, {"covered": 0}, {"covered": 3}, {"flows": 1}, {"rows": [row, row]}, {"workers": -1},
+           {"rows": [dict(row, id="A b"), good["coverage"]["rows"][1]]},
+           {"rows": [dict(row, alert="soon"), good["coverage"]["rows"][1]]},
+           {"rows": [dict(row, signal=1), good["coverage"]["rows"][1]]}]
+    for change in bad:
+        one = dict(good, coverage=dict(good["coverage"], **change))
+        try:
+            report.load_report(json.dumps(one))
+        except ValueError:
+            continue
+        raise AssertionError(change)
+    for state in ("unread", "not_measured"):
+        entry = {"source": SOURCE, "why": "x"} if state == "unread" else {"source": SOURCE, "why": "x", "how": "y"}
+        try:
+            report.load_report(json.dumps(dict(good, **{state: good[state] + [entry]})))
+        except ValueError:
+            continue
+        raise AssertionError(state)
 
 
 def a_coverage_finding_is_kept_while_unread():
@@ -2491,7 +2668,13 @@ check "property: a key of too many dotted parts is refused wherever it is" covpr
 check "property: no quote, comment or line end before a deep key hides it" covprop 'nothing_before_a_deep_key_hides_it'
 check "deeply dotted keys are refused quickly and in little memory" covprop 'deep_keys_cost_little'
 check "running out of memory in the parser is a fixed reason" covprop 'no_memory_is_a_fixed_reason'
-check "coverage: the report says only the criteria were checked" covprop 'the_report_states_what_was_checked'
+check "coverage: the report says the coverage is declared, not checked against live data" covprop 'the_report_states_what_was_checked'
+check "coverage: the section shows each flow, the counts and the entries to add, and n/a with no flows" covprop 'the_section_is_the_mockup'
+check "property: covered is never above total, with one finding for each flow with a gap" covprop 'covered_is_never_above_total'
+check "coverage: a rounded share reads 100% only when all are covered, and 0% only when none is" covprop 'a_rounded_share_is_never_all_or_none'
+check "property: an entry to add is refused while blank and accepted once filled in" covprop 'entries_are_refused_blank_and_accepted_filled'
+check "coverage: a line naming an id that no line defines is shown" covprop 'mentions_that_are_no_definition_are_counted'
+check "coverage: a report whose coverage does not add up is refused" covprop 'coverage_that_does_not_add_up_is_refused'
 check "coverage: its finding is not checked while sre.toml is broken, and gone once fixed" covprop 'a_coverage_finding_is_kept_while_unread'
 check "coverage: not measured says how to turn it on" \
   grep -qxF -- "| monitoring coverage | no record in docs/sre/sre.toml | list the app's user flows there; see the sre README |" "$FIRST/report.md"
