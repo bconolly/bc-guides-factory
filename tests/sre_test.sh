@@ -2993,6 +2993,43 @@ def three_workers_read_as_the_mockup():
             "\nIn c/wrangler.json, set:\n\n    \"observability\": { \"logs\": { \"enabled\": true } }\n"), section
 
 
+def kept_sampled_and_shadowed():
+    def obs(**values):
+        return json.dumps({"observability": dict({"enabled": True}, **values)})
+
+    given = {"a/wrangler.json": obs(logs={"persist": False}), "b/wrangler.json": obs(head_sampling_rate=0),
+             "c/wrangler.json": obs(head_sampling_rate=0.0001, traces={"enabled": True}),
+             "d/wrangler.json": obs(head_sampling_rate=0.9999), "e/wrangler.json": obs(head_sampling_rate=0.29),
+             "f/wrangler.jsonc": obs(), "f/wrangler.toml": "[observability]\nenabled = true\n",
+             "g/wrangler.json": obs(), "g/wrangler.jsonc": obs()}
+    workers = [{"config": name} for name in given if name != "g/wrangler.json"]
+    with tempfile.TemporaryDirectory() as made:
+        folder = listed(made, workers, given)
+        tracked(folder)
+        code, section, one, _ = reported(folder, Path(made) / "out")
+        assert code == 0 and part(section) == (
+            "8 Workers listed\n"
+            "  - a/wrangler.json: logs not kept, sampling 100%, traces off\n"
+            "  - b/wrangler.json: logs not kept, sampling 0%, traces off\n"
+            "  - c/wrangler.json: logs kept, sampling below 1%, traces on\n"
+            "  - d/wrangler.json: logs kept, sampling 99%, traces off\n"
+            "  - e/wrangler.json: logs kept, sampling 29%, traces off\n"
+            "  - f/wrangler.jsonc: logs kept, sampling 100%, traces off\n"
+            "  - f/wrangler.toml: logs kept, sampling 100%, traces off; Wrangler uses wrangler.jsonc in this folder\n"
+            "  - g/wrangler.jsonc: logs kept, sampling 100%, traces off; Wrangler uses wrangler.json in this folder\n"
+            "  - 1 Wrangler file is not listed"), section
+        assert {s: f["detail"].partition(": ")[2] for s, f in logs_findings(one).items()} == {
+            "a/wrangler.json": "logs not kept", "b/wrangler.json": "logs not kept",
+            "f/wrangler.toml": "Wrangler uses wrangler.jsonc in this folder",
+            "g/wrangler.jsonc": "Wrangler uses wrangler.json in this folder"}, one["findings"]
+        entries = section.partition("### Entries to add\n")[2]
+        assert '\nIn a/wrangler.json, set:\n\n    "observability": { "logs": { "enabled": true, "persist": true } }\n' in entries
+        assert ('\nIn b/wrangler.json, set:\n\n    "observability": { "logs": '
+                '{ "enabled": true, "persist": true, "head_sampling_rate": 1 } }\n') in entries, entries
+        assert ("\nWrangler reads wrangler.jsonc in the folder of f/wrangler.toml. "
+                "List that file in its [[worker]] entry instead.\n") in entries, entries
+
+
 def unlisted_files_are_never_guessed():
     with tempfile.TemporaryDirectory() as made:
         folder = listed(made, [{"config": "wrangler.toml"}], {"wrangler.toml": "", "x/wrangler.json": "{}"})
@@ -3043,12 +3080,122 @@ def no_worker_listed_is_not_measured():
         folder = project(Path(made) / "p", toml(schema=2))
         _, section, one, _ = reported(folder, Path(made) / "broken")
         assert [u["source"] for u in one["unread"]] == ["monitoring coverage", LOGGING], one["unread"]
+
+
+def merged(into, given):
+    for key, value in given.items():
+        if isinstance(value, dict):
+            merged(into.setdefault(key, {}), value)
+        else:
+            into[key] = value
+
+
+def applied(text, kind, env, lines):
+    if kind == "toml":
+        return text + "".join(line + "\n" for line in lines)
+    data = json.loads(text)
+    merged(data["env"][env] if env else data, json.loads("{%s}" % "".join(lines)))
+    return json.dumps(data)
+
+
+def entries_turn_the_logs_on():
+    with tempfile.TemporaryDirectory() as made:
+        unkept = {"observability": {"logs": {"enabled": True, "persist": False, "head_sampling_rate": 0}}}
+        unsampled = {"observability": {"enabled": False, "head_sampling_rate": 0}}
+        cases = [(k, e, {}) for k in ("toml", "json", "jsonc") for e in (None, "p")]
+        cases += [(k, e, given) for k in ("json", "jsonc") for e in (None, "p") for given in (unkept, unsampled)]
+        for number, (kind, env, stated) in enumerate(cases):
+            if kind == "toml":
+                text = "name = 'w'\n" + ("[env.p]\nname = 'p'\n" if env else "")
+            else:
+                text = json.dumps({"name": "w", **({"env": {"p": stated}} if env else stated)})
+            name = "wrangler." + kind
+            folder = listed(made, [dict({"config": name}, **({"env": env} if env else {}))], {name: text})
+            _, section, one, _ = reported(folder, Path(made) / ("a%d" % number))
+            assert len(logs_findings(one)) == 1, section
+            head, lines = section.partition("### Entries to add\n\n")[2].split("\n\n")
+            assert head == "In %s, %sset:" % (name, "inside env \"p\", " if env and kind != "toml" else ""), head
+            files(folder, {name: applied(text, kind, env, [line[4:] for line in lines.strip("\n").split("\n")])})
+            _, section, one, _ = reported(folder, Path(made) / ("b%d" % number))
+            assert not logs_findings(one) and "logs kept, sampling 100%" in section, (kind, env, section)
+            (folder / name).unlink()
+
+
+def secret_file(r):
+    """(kind, the text of a Wrangler file full of marked text, some of them broken)."""
+    note = "%s %d" % (MARK, r.randrange(1000))
+    observability = {"enabled": r.choice([True, False]), note: note, "logs": {note: note}}
+    data = {"name": note, "vars": {note: note, "API_TOKEN": note}, "routes": [note], "services": [{"service": note}],
+            "env": {"production": {"vars": {note: note}, "observability": observability}, note: {"vars": {note: note}}}}
+    pick = r.randrange(8)
+    if pick == 1:
+        data["env"]["production"]["observability"] = note
+    elif pick == 2:
+        observability["logs"] = {r.choice(["enabled", "persist", "head_sampling_rate"]): note}
+    elif pick == 3:
+        del data["env"]["production"]
+    kind = r.choice(["toml", "json", "jsonc"])
+    if kind == "toml":
+        from wr import as_toml
+        text = as_toml(data) + "# %s\n" % note
+    else:
+        text = json.dumps(data, indent=1) + ("\n// %s\n/* %s */" % (note, note) if kind == "jsonc" else "")
+    if pick == 4:
+        text = text[:r.randrange(len(text))]
+    elif pick == 5:
+        text += "\n%s = = %s" % (MARK, note)
+    elif pick == 6:
+        text = note + text
+    return kind, text
+
+
+def no_secret_in_a_wrangler_file_reaches_any_output():
+    codes = set()
+    with tempfile.TemporaryDirectory() as made:
+        for seed in range(150):
+            r = rng(seed)
+            kind, text = secret_file(r)
+            name = "wrangler." + kind
+            folder = listed(made, [{"config": name, "env": "production"}], {name: text})
+            out = Path(made) / str(seed)
+            code, said = run(folder, "--out", str(out))
+            written = said + (out / "report.md").read_text(encoding="utf-8") + (out / "report.json").read_text(encoding="utf-8")
+            assert MARK not in written and "API_TOKEN" not in written, (seed, text)
+            report.load_report((out / "report.json").read_text(encoding="utf-8"))
+            codes.add(code)
+            (folder / name).unlink()
+    assert codes == {0, 1}
+
+
+def worker_rows_of_another_shape_are_refused():
+    with tempfile.TemporaryDirectory() as made:
+        folder = listed(made, [{"config": "wrangler.toml"}], {"wrangler.toml": "[observability]\nenabled = true\n"})
+        _, _, good, _ = reported(folder, Path(made) / "out")
+    [row] = good["logging"]["rows"]
+    changes = [{"config": "../wrangler.toml"}, {"config": "a b/wrangler.toml"}, {"env": "a b"}, {"logs": "on"}, {"logs": 1},
+               {"logs": False}, {"rate": 2.0}, {"rate": 0.0}, {"rate": "1"}, {"traces": None}, {"instead": "wrangler.yaml"},
+               {"instead": "x"}, {"vars": "x"}]
+    bad = [{"rows": [dict(row, **change)], "unlisted": 0} for change in changes]
+    bad += [{"rows": [row] * 51, "unlisted": 0}, {"rows": [row], "unlisted": -1}, {"rows": [row]}]
+    broken = [dict(good, logging=figures) for figures in bad]
+    broken.append(dict(good, not_measured=good["not_measured"] + [{"source": LOGGING, "why": "x", "how": "y"}]))
+    for one in broken:
+        try:
+            report.load_report(json.dumps(one))
+        except ValueError:
+            continue
+        raise AssertionError(one["logging"])
+    report.load_report(json.dumps(good))
 PY
 wrepprop() { prop "__import__('wrep').$1"; }
 check "worker logging: three Workers read as the mockup, with the unlisted files counted" wrepprop 'three_workers_read_as_the_mockup'
+check "worker logging: logs not kept, sampling and a file Wrangler does not use are shown" wrepprop 'kept_sampled_and_shadowed'
 check "worker logging: with no list from git the unlisted count is unknown, never 0" wrepprop 'unlisted_files_are_never_guessed'
 check "worker logging: a broken listed file is unread by position, and the coverage is still shown" wrepprop 'a_broken_listed_file_leaves_the_coverage_shown'
 check "worker logging: with no Worker listed it is not measured" wrepprop 'no_worker_listed_is_not_measured'
+check "worker logging: each setting to add turns the logs on" wrepprop 'entries_turn_the_logs_on'
+check "property: no vars name, value or other text of a Wrangler file reaches any output" wrepprop 'no_secret_in_a_wrangler_file_reaches_any_output'
+check "worker logging: a report with worker rows of another shape is refused" wrepprop 'worker_rows_of_another_shape_are_refused'
 
 DOC="$CAPDIR/README.md"
 usage=$(grep -m1 '^capabilities/cap.sh run sre ' "$DOC")
