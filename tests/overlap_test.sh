@@ -786,12 +786,13 @@ many_branches() {
 check "200 item branches are all read" many_branches
 
 record_lines() {
-  local pa="$OV_DIR/skills/plan-approval/SKILL.md" d=docs/plan/items/FEAT-a a=docs/plan/archive/FEAT-a form head go wait rows out hook
-  form=$(skill_cmd "$pa" 'overlap <other id> go ahead') && head=$(skill_cmd "$pa" '| Task | Status |') || { echo "no record form in the skill"; return 1; }
+  local pa="$OV_DIR/skills/plan-approval/SKILL.md" d=docs/plan/items/FEAT-a a=docs/plan/archive/FEAT-a form nr head go wait norun rows out hook
+  form=$(skill_cmd "$pa" 'overlap <other id> go ahead') && nr=$(skill_cmd "$pa" 'overlap check not run') && head=$(skill_cmd "$pa" '| Task | Status |') || { echo "no record form in the skill"; return 1; }
   go=${form//'<other id>'/FEAT-b}; go=${go//'<dd/mm/yyyy>'/26/12/2026}; go=${go//"<owner's words>"/both are small, go on}; wait=${go/ go ahead,/ wait,}
+  norun=${nr//'<dd/mm/yyyy>'/26/12/2026}; norun=${norun//"<owner's words>"/go on}; norun+=$'\n'${norun/ go ahead,/ stop,}
   for rows in "| T1 | done | 1 | base: $(printf 'a%.0s' {1..40}), code: PASS, sec: PASS |" ''; do
     fresh records; g checkout -q -b item/FEAT-a; plan_of FEAT-a src/pay.rs
-    { printf '%s\n|---|---|---|---|\n' "$head"; [ -z "$rows" ] || echo "$rows"; printf '\n%s\n%s\n' "$go" "$wait"; [ -n "$rows" ] || echo 'T1 removed by owner: "not needed"'; } > "$R/$d/progress.md"
+    { printf '%s\n|---|---|---|---|\n' "$head"; [ -z "$rows" ] || echo "$rows"; printf '\n%s\n%s\n%s\n' "$go" "$wait" "$norun"; [ -n "$rows" ] || echo 'T1 removed by owner: "not needed"'; } > "$R/$d/progress.md"
     printf '| id | task | finding | reviewer | status |\n|----|------|---------|----------|--------|\n' > "$R/$d/deferred.md"
     for hook in progress-check review-check; do
       out=$(printf '{}' | CLAUDE_PROJECT_DIR="$R" bash "$OV_DIR/hooks/$hook.sh") && [ -z "$out" ] || { echo "$hook: $out"; return 1; }
