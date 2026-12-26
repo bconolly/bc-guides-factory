@@ -170,6 +170,8 @@ repo_install ubuntu /etc/apt/sources.list.d/claude-code.list
 update_is "apt repository" ubuntu 'sudo apt update && sudo apt upgrade claude-code' ''
 rm -f -- "${T:?}/s/ubuntu/usr/bin/claude"; fake "$T/s/ubuntu/usr/bin/claude" 'exit 0'
 update_is "another claude beside an apt one" ubuntu 'claude update' "$by_apt"
+repo_install ubuntu /etc/apt/sources.list.d/claude-code.list; rm -f -- "${T:?}/s/ubuntu/etc/apt/sources.list.d/claude-code.list"
+update_is "/usr/bin/claude with no apt repository" ubuntu 'claude update' "$by_apt"
 repo_install fedora /etc/yum.repos.d/claude-code.repo
 update_is "dnf repository" fedora 'sudo dnf upgrade claude-code' ''
 rm -f -- "${T:?}/s/ubuntu/etc/apt/sources.list.d/claude-code.list" "${T:?}/s/fedora/etc/yum.repos.d/claude-code.repo"
@@ -274,10 +276,55 @@ inst --upgrade --dry-run "$d"
 check "a dry run does not run the check" '[ "$RC" = 0 ] && ! has DOCTOR-RAN'
 inst --upgrade --nope "$d"
 check "a refused run does not run the check" '[ "$RC" = 2 ] && ! has DOCTOR-RAN'
+printf '[ /dev/stdin -ef /dev/null ] || echo DOCTOR-SEES-INPUT\n' > "$F/scripts/doctor.sh"
+d=$(target); OUT=$(env -u CLAUDECODE PATH="$NB" "$BASH" "$F/install.sh" --no-commit "$d" <<<typed 2>&1); RC=$?
+check "install gives the check none of the typed input" '[ "$RC" = 0 ] && ! has DOCTOR-SEES-INPUT'
 rm -f -- "${F:?}/scripts/doctor.sh"
 d=$(target); inst --answers "$T/answers" "$d"
 check "install without the check beside it says so and carries on" '[ "$RC" = 0 ] && has "was not checked" && has "Done."'
 
+for s in mac debian fedora; do
+  setup "$s"; without "$s" sha256sum shasum; doc "$s"
+  want=""; case $s in debian) want='sudo apt-get install coreutils' ;; fedora) want='sudo dnf install coreutils' ;; esac
+  check "$s: the fix for no sha256 tool" '[ "$(named)" = "sha256sum or shasum (optional)" ] && [ "$(fixes)" = "$want" ]'
+done
+setup ubuntu; printf 'ID=ubuntu\n' > "$T/s/ubuntu/etc/os-release"; without ubuntu jq; doc ubuntu
+check "Ubuntu is known by its own ID" '[ "$(fixes)" = "sudo apt-get install jq" ]'
+for k in 4.19.128-microsoft-standard 5.4.0-Microsoft-WSL2; do
+  setup wsl2ubuntu; echo "Linux version $k" > "$T/s/wsl2ubuntu/proc/version"; doc wsl2ubuntu
+  check "kernel $k is WSL2, not WSL1" '[ "$RC" = 0 ] && [ -z "$(named)" ]'
+done
+claude_is 'echo "2.1.0300 (Claude Code)"'
+check "a version with a leading zero is read as decimal" '[ "$RC" = 0 ] && ! has "value too great"'
+
+why() {
+  case $1 in
+    "Claude Code") echo "Armature's agents, skills and hooks run in it (install guide: https://code.claude.com/docs/en/setup)" ;;
+    jq) echo "the plan gate refuses every edit without it" ;;
+    git) echo "plan approval, reviews and upgrades use it" ;;
+    find) echo "the installer uses it to list the files it copies" ;;
+    awk) echo "the installer uses it to read CLAUDE.md" ;;
+    cmp) echo "the installer uses it to compare your files with the template" ;;
+    bwrap|socat) echo "Claude Code's Bash sandbox uses it" ;;
+    "bwrap start") echo "bubblewrap is installed but cannot start here, so Claude Code would refuse to start. Ubuntu's AppArmor can cause this, and so can running this inside a sandbox. See https://code.claude.com/docs/en/sandbox-troubleshooting" ;;
+    "sha256sum or shasum (optional)") echo "without one, a later upgrade cannot tell your edits from old template text" ;;
+    WSL2) echo "Claude Code's Bash sandbox is on in .claude/settings.json and needs WSL2. This looks like WSL1, where Claude Code refuses to start. In PowerShell, find the name with wsl -l -v" ;;
+  esac
+}
+fix_for() {
+  local p
+  case $1 in jq|git|socat) p=$1 ;; find) p=findutils ;; awk) p=gawk ;; cmp) p=diffutils ;; bwrap) p=bubblewrap ;; sha256*) p=coreutils ;; esac
+  case "$2:$1" in
+    *:WSL2) echo "wsl --set-version <distro> 2" ;;
+    "mac:Claude Code") echo "brew install --cask claude-code" ;;
+    mac:jq) echo "brew install jq" ;;
+    mac:git) echo "xcode-select --install" ;;
+    "apt:Claude Code"|"dnf:Claude Code") echo "npm install -g @anthropic-ai/claude-code@latest" ;;
+    apt:"bwrap start"|dnf:"bwrap start") ;;
+    apt:*) echo "sudo apt-get install $p" ;;
+    dnf:*) echo "sudo dnf install $p" ;;
+  esac
+}
 seed_rng 20261226
 PROP=200; bad=0; seen_sys=""; seen_tool=""
 for ((n = 0; n < PROP; n++)); do
@@ -298,13 +345,12 @@ for ((n = 0; n < PROP; n++)); do
   doc "$s" --missing
   ok=1
   [ "$(named)" = "$expect" ] && [ "$RC" = "$req" ] || ok=0
-  got=$(fixes)
-  case $(family "$s") in
-    apt) [ -z "$got" ] || ! grep -vqE '^(sudo apt-get install [a-z]+|npm install -g .*|wsl --set-version <distro> 2)$' <<<"$got" || ok=0 ;;
-    dnf) [ -z "$got" ] || ! grep -vqE '^(sudo dnf install [a-z]+|npm install -g .*)$' <<<"$got" || ok=0 ;;
-    mac) ! grep -qE 'apt-get|dnf' <<<"$got" || ok=0 ;;
-    none) [ -z "$got" ] || ok=0 ;;
-  esac
+  lines=""; cmds=""
+  for t in ${want[@]+"${want[@]}"}; do
+    lines+="$t: $(why "$t")"$'\n'; f=$(fix_for "$t" "$(family "$s")"); [ -z "$f" ] || cmds+="$f"$'\n'
+  done
+  [ "$(sed -n 's/^MISSING  //p' <<<"$OUT" | LC_ALL=C sort)" = "$(printf '%s' "$lines" | LC_ALL=C sort)" ] || ok=0
+  [ "$(fixes | LC_ALL=C sort)" = "$(printf '%s' "$cmds" | LC_ALL=C sort)" ] || ok=0
   [ "$ok" = 1 ] || { bad=$((bad+1)); [ "$bad" -gt 3 ] || printf 'case %s %s gone=%s\nwant %s rc %s\ngot %s rc %s\n%s\n' "$n" "$s" "$gone" "$expect" "$req" "$(named)" "$RC" "$OUT"; }
   seen_sys="$seen_sys $s"; seen_tool="$seen_tool $gone"
 done
