@@ -24,8 +24,11 @@ DECISIONS = "decisions"
 _REFUSED_EARLIER = " (one was found but refused: another report version, damaged or altered)"
 _STEM = r"[A-Z]{1,6}-?[0-9]{1,4}"
 _LETTERS = "[A-Z]{2,6}"
-SLICE_WORD = "%s|%s" % (_STEM, _LETTERS)
-_SHORT_ID = re.compile(_STEM + r"(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
+_FEATURE = "FEAT(?:-[a-z0-9]{1,12}){1,4}"
+BUG_ITEM = "BUG-[0-9]{1,4}/"
+SLICE_WORD = "%s|%s|%s" % (_STEM, _FEATURE, _LETTERS)
+_SHORT_ID = re.compile(r"(?:%s|%s|%sFIX-[0-9]{1,4})(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*"
+                       % (_STEM, _FEATURE, BUG_ITEM))
 OUTCOMES = "review outcomes"
 COUNTS = ("tasks", "fixed", "deferred", "accepted", "withdrawn", "late", "unclosed")
 _OUTCOME_LINE = ("  - Slice %(slice)s: fixed %(fixed)d, deferred %(deferred)d, accepted %(accepted)d, withdrawn "
@@ -56,6 +59,9 @@ _HIDDEN = re.compile("[\u034f\u2800\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\u
 
 
 def is_id(word):
+    """A report copies ids and no free text, so an item's slug is a few short lowercase words, narrower than the
+    id rule in item-dir.sh. A bug item's own ids repeat from bug to bug, so they are qualified by the item's.
+    """
     return len(word) <= MAX_ID and _SHORT_ID.fullmatch(word) is not None
 
 

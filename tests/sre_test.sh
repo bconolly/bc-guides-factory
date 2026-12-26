@@ -851,7 +851,7 @@ for how in unread "not measured"; do
 done
 
 cat > "$W/recs.py" <<'PY'
-import json, re, shutil, sys, tempfile
+import json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 import records, report
@@ -891,13 +891,14 @@ def loads(found, outcomes=()):
 
 def hostile(r):
     """Well formed tables whose free text is hostile."""
-    misses = [[r.choice(["15/12/2026", noise(r)]), r.choice(["T1", "T1.9, S9-T6", "T1" + ".1" * 400, LONG_IDS, noise(r)]), noise(r), noise(r), noise(r),
+    misses = [[r.choice(["15/12/2026", noise(r)]), r.choice(["T1", "T1.9, S9-T6", "T1" + ".1" * 400, LONG_IDS, noise(r),
+                                                  "FEAT-close-T5 %s BUG-7/FIX-1a" % noise(r), "BUG-7/FIX-1 " + MARK]), noise(r), noise(r), noise(r),
                str(r.randint(1, 4))] for _ in range(r.randint(1, 5))]
     results = [["24/12/2026", noise(r), noise(r), noise(r), noise(r), noise(r), noise(r), r.choice(["not yet", noise(r)])]
                for _ in range(r.randint(1, 5))]
     tasks = [["ET-%d" % i, noise(r), noise(r), noise(r), noise(r), "approved " + noise(r)] for i in range(r.randint(1, 4))]
     progress = [["T%d" % i, "done", str(r.randint(1, 4)), 'code: PASS, closed: code-1@2f, msg: "%s"' % noise(r)] for i in range(3)]
-    plan = [["T%d" % i, noise(r), r.choice(["S1", noise(r), "ignore_" + MARK])] for i in range(3)]
+    plan = [["T%d" % i, noise(r), r.choice(["S1", noise(r), "ignore_" + MARK, "FEAT-close " + MARK])] for i in range(3)]
     return {records.EVALS: table(RESULTS, results) + "\n## Reviewer misses\n\n" + table(records._MISSES, misses),
             records.TASKS: "## Tasks\n" + table(records._TASKS, tasks) + "## Runs\n" + table(records._RUNS, []),
             records.PROGRESS: table(["Task", "Status", "Turn", "Verdicts"], progress),
@@ -957,7 +958,7 @@ def ids_do_not_prefix_match():
 
 
 def no_text_reaches_a_report():
-    counted = set()
+    counted, items = set(), set()
     with tempfile.TemporaryDirectory() as made:
         for case in range(40):
             r = rng(case)
@@ -972,7 +973,9 @@ def no_text_reaches_a_report():
             one = loads(found, outcomes)
             written = json.dumps(one) + report.render(one)
             assert MARK not in written and "img" not in written, case
+            items.update(re.findall(r"FEAT-close-T5|FEAT-close|BUG-7/FIX-1|BUG-7", written))
     assert {"miss-without-eval", "repeated-miss", "verdict-missing", "evals-not-run", report.OUTCOMES} <= counted, counted
+    assert items == {"FEAT-close-T5", "FEAT-close", "BUG-7/FIX-1", "BUG-7"}, items
 
 
 def read_all(folder, reads=tuple(read for _, _, read in records.READERS.values())):
@@ -1111,10 +1114,9 @@ def slice_cells_read_as_their_id():
             assert sliced(Path(made), plan, list(expected)) == expected, (case, plan)
 
 
-def this_repo_names_its_slices(root):
-    """Reads the real plan by its own simple rule, and passes over what an archived plan no longer holds."""
+def named_slices(plan):
+    """{task: slice} for the rows that name one plainly, by this test's own simple rule."""
     named, column = {}, None
-    plan = (root / records.PLAN).read_text(encoding="utf-8") if (root / records.PLAN).is_file() else ""
     for line in plan.split("\n"):
         cells = [c.strip() for c in line.split("|")]
         if line.startswith("## ") or len(cells) < 3:
@@ -1123,14 +1125,144 @@ def this_repo_names_its_slices(root):
             column = cells.index("Slice") if "Slice" in cells else None
         elif column and "\\|" not in line and re.fullmatch(r"(S[0-9]+|P[0-9]+|REN)( .*)?", cells[column]):
             named[cells[1]] = cells[column].split()[0]
-    progress = (root / records.PROGRESS).read_text(encoding="utf-8").split("\n")
-    wrong = []
-    for one in records.review_outcomes(root):
+    return named
+
+
+def this_repo_names_its_slices(root):
+    """Reads the record and plan each evidence entry names, and passes over what that plan does not name."""
+    read, wrong, compared = {}, [], 0
+    for one in records.review_outcomes(root) or ():
         for e in one["evidence"]:
+            if e["path"] not in read:
+                record = root / e["path"]
+                plan = record.with_name("plan.md")
+                read[e["path"]] = (record.read_text(encoding="utf-8").split("\n"),
+                                   named_slices(plan.read_text(encoding="utf-8") if plan.is_file() else ""))
+            progress, named = read[e["path"]]
             task = progress[e["line"] - 1].split("|")[1].strip()
-            if task in named and one["slice"] != named[task]:
-                wrong.append((task, named[task], one["slice"]))
-    assert not wrong, wrong
+            if task in named:
+                compared += 1
+                if one["slice"] != named[task]:
+                    wrong.append((task, named[task], one["slice"]))
+    assert compared and not wrong, (compared, wrong)
+
+
+def moved_records_name_their_slices():
+    """The root pair moved to an archive folder, beside an item's record, whose plans disagree on a slice."""
+    with tempfile.TemporaryDirectory() as made:
+        root = Path(made).resolve()
+        for name, task, slice_id in (("docs/plan/archive/root-20261225", "T1", "S1"),
+                                     ("docs/plan/items/BUG-9", "T1", "S9")):
+            write(root, {name + "/progress.md": table(["Task", "Status", "Turn"], [[task, "done", "1"]]),
+                         name + "/plan.md": "## Slices and tasks\n" + table(["Task id", "Slice"], [[task, slice_id]])})
+        this_repo_names_its_slices(root)
+
+
+def misses_left(missed, named, plan=""):
+    """The open misses when one miss names `missed` and one eval task's Source names `named`."""
+    with tempfile.TemporaryDirectory() as made:
+        write(Path(made), {records.EVALS: "## Reviewer misses\n" + table(records._MISSES, [["15/12/2026", missed, "a", "b", "c", "1"]]),
+                           records.TASKS: "## Tasks\n" + table(records._TASKS, [["ET-1", "a", "b", "c", named, "approved"]])})
+        return records.reviewer_misses(Path(made))
+
+
+def item_ids_close_their_misses():
+    """A FIX id is local to its bug, so another bug's never stands for it. The bug itself does."""
+    for name in ("FEAT-close-T5", "FEAT-close", "FEAT-ci-gates-T1-code-2", "FEAT-close-fix1", "BUG-7/FIX-1",
+                 "BUG-7/FIX-1-sec-2", "BUG-2-T1-code-2"):
+        assert not misses_left(name, "slice %s, base x." % name), name
+        assert not misses_left("docs: %s" % name, name), name
+    for missed, named in (("BUG-7/FIX-1", "BUG-3/FIX-1"), ("BUG-7/FIX-1", "FIX-1"), ("FEAT-close-T5", "FEAT-close-T6"),
+                          ("FEAT-close-T5", "FEAT-close"), ("BUG-7/FIX-1-code-1", "BUG-7/FIX-1-code-2")):
+        assert len(misses_left(missed, named)) == 1, (missed, named)
+    for missed, named in (("BUG-7/FIX-1", "BUG-7"), ("BUG-7", "BUG-7/FIX-1"), ("S1/S2", "S2"), ("S1-T1/S1-T2", "S1-T1"),
+                          ("BUG-7/AC-1", "BUG-7"), ("BUG-7/AC-1", "AC-1")):
+        assert not misses_left(missed, named), (missed, named)
+    for word in ("BUG-7/FIX-1a", "BUG-7/FIX-1.md", "BUG-7/FIX-1-notes", "BUG-7/FIX-12345"):
+        assert not misses_left(word, "BUG-7"), word
+        assert not misses_left("BUG-7", word), word
+        assert len(misses_left(word, "BUG-3")) == 1, word
+
+
+def item_slices_are_named():
+    plan = "## Slices and tasks\n" + table(["Task id", "Slice"], [["FEAT-close-T5", "FEAT-close Close a feature"],
+                                                                 ["T1", "FEAT-ci-gates"], ["T2", "FEAT-Close words"]])
+    assert_slices(plan, {"FEAT-close-T5": "FEAT-close", "T1": "FEAT-ci-gates", "T2": "unknown", "FEAT-close-fix1": "FEAT-close"})
+
+
+OLD_ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
+NEW_ID = re.compile(r"(FEAT-[a-z0-9]|BUG-[0-9]{1,4}/FIX-[0-9])")
+PARTS = ["FEAT", "BUG", "FIX", "S", "T", "P", "close", "ci", "a", "1", "7", "12345", "-", "-", "-", ".", "/", "_", " ",
+         "fix", "code-", "sec-", "c4n words", "..", "<", "`", "|", "\n", "é", "ghp_", "AKIA", "=", "://"]
+
+
+def old_id(r):
+    """A word of the old grammar, over the whole of each of its ranges."""
+    head = "".join(r.choice("ABSTZ") for _ in range(r.randint(1, 6))) + r.choice(["", "-"]) + str(r.randint(0, 9999))
+    return head + tail(r)
+
+
+def tail(r):
+    return "".join(r.choice("-.") + r.choice(["", "T", "fix", "sec-", "code-"]) + str(r.randint(0, 9999))
+                   for _ in range(r.randint(0, 2)))
+
+
+def mutated(r, name):
+    """`name` with one character added, dropped or changed."""
+    at = r.randrange(len(name))
+    return name[:at] + r.choice(["", r.choice("_+-./ =aA0"), r.choice("_+-./ =aA0") + name[at]]) + name[at + 1:]
+
+
+def made_ids(r):
+    yield "".join(r.choice(PARTS) for _ in range(r.randint(1, 10)))
+    head = r.choice(["FEAT-" + r.choice(["close", "ci-gates", "a-b", "a1"]), "BUG-%d/FIX-%d" % (r.randint(1, 99), r.randint(1, 9))])
+    for name in (old_id(r), head + tail(r)):
+        yield name
+        yield mutated(r, name)
+
+
+def refused_by_item_hooks(root, ids):
+    """Those the hooks' own id rule refuses, asked in one shell."""
+    script = '. "$1" && shift && for id; do item_id_valid "$id" || printf "%s\\n" "$id"; done'
+    hook = str(Path(root) / "template/.claude/hooks/item-dir.sh")
+    return subprocess.run(["bash", "-c", script, "_", hook, *ids], capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
+
+
+def ids_old_and_new():
+    """OLD_ID is the short id rule before item ids: every word it took is still taken."""
+    items, old = set(), 0
+    for case in range(4000):
+        for name in made_ids(rng(case)):
+            took = report.is_id(name)
+            if OLD_ID.fullmatch(name) and len(name) <= report.MAX_ID:
+                old += 1
+                assert took, name
+            elif took:
+                assert NEW_ID.match(name), name
+                assert re.fullmatch(r"[A-Za-z0-9./-]+", name) and ".." not in name and len(name) <= report.MAX_ID, name
+                items.add(name.partition("/")[0])
+    assert old > 500 and len(items) > 500, (old, len(items))
+    refused = refused_by_item_hooks(sys.argv[1], sorted(items))
+    assert not refused, refused[:5]
+
+
+def near_misses_are_refused():
+    long = "FEAT-" + "a" * 12 + ("-" + "a" * 12) * 3
+    for name in ("FEAT", "FEAT-", "feat-close", "FEATURE-close", "FEAT-Close", "FEAT_close", "FEAT-close.md", "FEAT--close",
+                 "FEAT-../x", "FEAT-close/plan", "FEAT-a-b-c-d-e", "FEAT-" + "a" * 13, long, "FEAT-close-T12345",
+                 "BUG-7/", "BUG-7/AC-1", "BUG-7/FIX", "BUG-7/FIX-1/x", "BUG-7//FIX-1", "S1/FIX-1", "BUG/FIX-1",
+                 "docs/plan", "BUG-7/FIX-1 c4n", "c4n-words", "FEAT-close\n", "FEAT-<img>", "FEAT-a_b", "FEAT-a+b", "BUG+7/FIX-1"):
+        assert not report.is_id(name), name
+
+
+def long_item_ids_are_read_in_time():
+    for unit in ("FEAT-", "-aaaaaaaaaaaa", "a-", "BUG-1/", "BUG-1/FIX-1-", "-fix1"):
+        many = unit * (records.MAX_BYTES // 4 // len(unit))
+        for text in (many, "FEAT" + many + "!"):
+            assert not report.is_id(text)
+            assert len(misses_left(text, text)) <= 1
+            plan = "## Slices and tasks\n| Task id | Slice |\n|---|---|\n| T1 | " + text + " |\n"
+            records._scratch_plan(plan)
 
 
 def fixture(folder):
@@ -1164,16 +1296,22 @@ PY
 recprop() { PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; $1" "${@:2}"; }
 check "property: on any text the readers only say could not be read, and cite lines that exist" recprop "readers_on_any_text()"
 check "property: T1 never matches T1.9" recprop "ids_do_not_prefix_match()"
+check "an eval task naming an item task id closes its miss" recprop "item_ids_close_their_misses()"
+check "a feature item's slice is named" recprop "item_slices_are_named()"
+check "property: every id taken before is still taken, and new ones are item ids" recprop "ids_old_and_new()" "$ROOT"
+check "words near an item id, and overlong ids, are refused" recprop "near_misses_are_refused()"
 check "property: no table text or msg quote reaches a report" recprop "no_text_reaches_a_report()"
 timed() { timeout 60 env PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; $1()"; }
 check "hostile lines up to the size cap are read in time" timed hostile_lines
 check "  ...and in plan.md, for the review outcomes" timed hostile_plan_lines
+check "long runs of item id parts are refused in time" timed long_item_ids_are_read_in_time
 check "rows with many long ids give findings a report can hold" recprop "long_subjects_stay_loadable()"
 check "every cited line is kept, up to the row limit over all tables" recprop "every_line_is_kept_within_the_row_limit()"
 check "a slice cell that goes on to name the slice reads as its id" recprop "slice_cells_with_names()"
 check "property: a slice cell reads as its leading id, and as unknown without one" recprop "slice_cells_read_as_their_id()"
 check "a table that names no Slice column changes no task's slice" recprop "other_tables_change_no_slice()"
 check "every done task of this repo reads the slice its plan row names" recprop "this_repo_names_its_slices(Path(sys.argv[1]))" "$ROOT"
+check "  ...and so after the root records move to an archive folder" recprop "moved_records_name_their_slices()"
 
 R="$W/rec"; mkdir -p "$R/.claude/skills/build-slice"; git -C "$R" init -q
 printf 'touch "%s"\n' "$W/ran-project-script" > "$R/.claude/skills/build-slice/observations.sh"
@@ -1281,6 +1419,210 @@ check "  ...and what it started is stopped too" [ ! -e "$W/orphan" ]
 printf 'echo x >> "%s"\necho "NO DONE ROWS TO OBSERVE"\n' "$W/runs.log" > "$W/fake.sh"
 check "many fast rows stop at the time limit" bash -c "[ \"\$1\" = 'timed out' ]" _ "$(slow "$W/slow2" 1 2000)"
 check "  ...before every row has run" [ "$(grep -c x "$W/runs.log")" -lt 2000 ]
+
+cat > "$W/items.py" <<'PY'
+"""Records of items and archived plans, beside the root pair."""
+import contextlib, json, os, sys, tempfile
+from pathlib import Path
+import records, report
+from recs import loads, rng, table, write
+
+ROOTED, ITEM, OLD = "docs/plan", "docs/plan/items/", "docs/plan/archive/"
+
+
+def pair(folder, tasks, plan=()):
+    """A record: a done row for each task, and the plan beside it. A task may carry its own turn and verdicts."""
+    rows = [[task, "done", "1", "code: PASS, closed: none"] if isinstance(task, str) else
+            [task[0], "done", task[1], task[2]] for task in tasks]
+    return {folder + "/progress.md": table(["Task", "Status", "Turn", "Verdicts"], rows),
+            folder + "/plan.md": "## Slices and tasks\n" + table(["Task id", "Slice"], list(map(list, plan)))}
+
+
+@contextlib.contextmanager
+def project(*texts):
+    with tempfile.TemporaryDirectory() as made:
+        for one in texts:
+            write(Path(made), one)
+        yield Path(made).resolve()
+
+
+def counted(folder):
+    """{slice: (tasks, [(path, line)])}, after the report has loaded it."""
+    found = records.review_outcomes(folder)
+    if found is None:
+        return None
+    return {o["slice"]: (o["tasks"], [(e["path"], e["line"]) for e in o["evidence"]]) for o in loads([], found)["outcomes"]}
+
+
+VERDICTS = ("code: PASS, closed: none", "code: PASS, closed: code-1@2f",
+            "code: PASS, closed: code-2@2w, sec-1@3d", "sec: PASS, closed: sec-2@3a, code-3@2f", "code: PASS")
+
+
+def totals(folder):
+    """{slice: every count the report holds}."""
+    return {o["slice"]: [o[name] for name in report.COUNTS] for o in records.review_outcomes(folder) or ()}
+
+
+def refused(folder):
+    try:
+        records.review_outcomes(folder)
+    except records.Unreadable as error:
+        return str(error)
+
+
+def every_record_is_counted():
+    with project(pair(ROOTED, ["S1-T1"], [("S1-T1", "S1")]),
+                 pair(ITEM + "FEAT-close", ["FEAT-close-T5"], [("FEAT-close-T5", "P2 Close a feature")]),
+                 pair(ITEM + "BUG-9", ["BUG-9-fix1"]),
+                 pair(OLD + "root-20261224", ["S1-T2", "S1-T3"], [("S1-T2", "S1"), ("S1-T3", "S1")]),
+                 {OLD + "plan-long-runs.md": "| T1 | done |", ITEM + "FEAT-planned/plan.md": ""}) as folder:
+        root, old = ROOTED + "/progress.md", OLD + "root-20261224/progress.md"
+        assert counted(folder) == {"S1": (3, [(root, 3), (old, 3), (old, 4)]),
+                                   "P2": (1, [(ITEM + "FEAT-close/progress.md", 3)]),
+                                   "BUG-9": (1, [(ITEM + "BUG-9/progress.md", 3)])}, counted(folder)
+
+
+def any_one_place_is_a_record():
+    for name in (ROOTED, ITEM + "BUG-9", OLD + "root-20261224"):
+        with project(pair(name, ["S1-fix1"])) as folder:
+            assert counted(folder) == {"S1": (1, [(name + "/progress.md", 3)])}, name
+    with project({ITEM + "FEAT-a/plan.md": "", OLD + "plan-long-runs.md": "| T1 | done |"}) as folder:
+        assert counted(folder) is None
+    with project({ITEM + "FEAT-a/progress.md": ""}) as folder:
+        assert counted(folder) == {}
+
+
+def split_rows_give_the_same_totals():
+    """However the rows are spread over records, with either line end, with or without the last one."""
+    names = [ROOTED, ITEM + "FEAT-a", ITEM + "BUG-2", OLD + "root-20261224", OLD + "FEAT-old"]
+    seen = [0] * len(report.COUNTS)
+    for case in range(40):
+        r = rng(case)
+        tasks = [("S%d-fix%d" % (r.randint(1, 3), i), str(r.randint(1, 4)), r.choice(VERDICTS))
+                 for i in range(r.randint(0, 6))]
+        places = {name: [] for name in r.sample(names, r.randint(1, len(names)))}
+        for task in tasks:
+            places[r.choice(list(places))].append(task)
+        texts = {}
+        for name, mine in places.items():
+            for path, text in pair(name, mine).items():
+                text = text.replace("\n", r.choice(["\n", "\r\n"]))
+                texts[path] = text if r.random() < 0.5 else text.rstrip("\r\n")
+            if not mine and r.random() < 0.5:
+                texts[name + "/progress.md"] = ""
+        with project(texts) as split, project(pair(ROOTED, tasks)) as whole:
+            many, one, apart, together = counted(split), counted(whole), totals(split), totals(whole)
+        assert apart == together, (case, places, apart, together)
+        assert many.keys() == one.keys(), case
+        seen = [a + sum(v) for a, v in zip(seen, zip(*together.values()))] if together else seen
+        cited = sorted(e for _, lines in many.values() for e in lines)
+        assert cited == sorted((name + "/progress.md", i + 3) for name, mine in places.items() for i in range(len(mine))), case
+    assert all(seen), dict(zip(report.COUNTS, seen))
+
+
+def listing_order_does_not_matter():
+    names = [ITEM + n for n in ("FEAT-a", "FEAT-b", "BUG-2")] + [OLD + n for n in ("root-20261224", "a")]
+    scandir, seen = os.scandir, []
+
+    @contextlib.contextmanager
+    def turned(path):
+        with scandir(path) as entries:
+            yield iter(order(list(entries)))
+
+    with project(*(pair(name, ["S1-fix1"]) for name in names)) as folder:
+        try:
+            os.scandir = turned
+            for order in (lambda found: sorted(found, key=lambda e: e.name),
+                          lambda found: sorted(found, key=lambda e: e.name, reverse=True)):
+                seen.append(records.review_outcomes(folder))
+        finally:
+            os.scandir = scandir
+    assert seen[0] == seen[1] and len(seen[0][0]["evidence"]) == 5, seen
+
+
+def the_row_limit_covers_all_records():
+    records.MAX_ROWS = 3
+    records.OBSERVATIONS = Path(sys.argv[1])
+    with project(pair(ROOTED, ["T1", "T2"]), pair(ITEM + "a", ["T3"])) as folder:
+        assert refused(folder) is None
+        write(folder, pair(ITEM + "b", ["T4"]))
+        assert refused(folder) == "too many rows or a short row", refused(folder)
+
+
+def the_time_limit_covers_all_records():
+    records.OBSERVATIONS, records.TIMEOUT = Path(sys.argv[2]), 1
+    with project(*(pair(ITEM + "a%d" % i, ["T1"]) for i in range(20))) as folder:
+        assert refused(folder) == "timed out", refused(folder)
+
+
+def a_record_that_cannot_be_counted_is_said():
+    """Never a smaller count, and never the folder's own words."""
+    good = pair(ROOTED, ["S1-fix1"])
+
+    def check(why, spoil, *texts):
+        with project(good, *texts) as folder:
+            spoil(folder)
+            assert refused(folder) == why, (why, refused(folder))
+
+    def link(name, to="elsewhere"):
+        def spoil(folder):
+            path = folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                path.rename(folder / to)
+            path.symlink_to(folder / to)
+        return spoil
+
+    linked, nothing = "a symbolic link", lambda folder: None
+    for name in ("c4n words", "c4n\n|", "é"):
+        for parent in (ITEM, OLD):
+            check("a record folder is not named by an item id", nothing, pair(parent + name, ["T1"]))
+    for name in (ITEM + "a", OLD + "root-1", ITEM.rstrip("/"), OLD.rstrip("/")):
+        inside = name + "/x" if name.endswith(("items", "archive")) else name
+        check(linked, link(name), pair(inside, ["T1"]))
+    check(linked, link(ITEM + "gone", "nowhere"))
+    for name in (ITEM.rstrip("/"), OLD.rstrip("/")):
+        check(linked, link(name, "nowhere"))
+    for name in (ITEM + "a/progress.md", ITEM + "a/plan.md"):
+        check(linked, link(name), pair(ITEM + "a", ["T1"]))
+    check("not UTF-8 text", nothing, {ITEM + "a/progress.md": b"\xff"})
+    check("could not be opened", nothing, {ITEM.rstrip("/"): ""})
+
+    def pipe(folder):
+        (folder / ITEM / "a").mkdir(parents=True)
+        os.mkfifo(folder / ITEM / "a/progress.md")
+
+    check("not a regular file", pipe)
+    check(None, nothing, {ITEM + "c4n words/plan.md": "", ITEM + "README.md": "", OLD + "c4n words.md": ""})
+    check(None, nothing, {ITEM + "a/mockups/one.html": "", OLD + "c4n words/mockups/c4n words.html": ""})
+    check(None, nothing, pair(ITEM + "a" * 64, ["T1"]))
+    for parent in (ITEM, OLD):
+        check("a record folder is not named by an item id", nothing, pair(parent + "a" * 65, ["T1"]))
+    for name in (OLD + "items/FEAT-x", OLD + "root-1/c4n words", ITEM + "a/b/c", OLD.rstrip("/"), ITEM.rstrip("/")):
+        check("a progress.md is not directly inside a record folder", nothing, pair(name, ["T1"]))
+        with project(pair(name, ["T1"])) as folder:
+            assert refused(folder) == "a progress.md is not directly inside a record folder", (name, refused(folder))
+    check(linked, link(ITEM + "a/deeper"), {ITEM + "a/deeper/x": ""})
+    check(linked, link(OLD + "a/b/c"), {OLD + "a/b/c/x": ""})
+    records.MAX_FOLDERS = 3
+    check("too many record folders", nothing, {ITEM + "a/x": "", ITEM + "b/x": "", OLD + "c": "", OLD + "d": ""})
+    check("too many record folders", nothing, {ITEM + "a": "", ITEM + "b": "", OLD + "c": "", OLD + "d": ""})
+    check("too many record folders", nothing, {ITEM + "a/b/c/d": ""})
+PY
+itemprop() { PYTHONPATH="$LIB:$W" python3 -B -c "from items import *; $1()" "${@:2}"; }
+printf 'echo "NO DONE ROWS TO OBSERVE"\n' > "$W/quick.sh"
+printf 'sleep 0.2; echo "NO DONE ROWS TO OBSERVE"\n' > "$W/lag.sh"
+check "done rows of root, item and archived records are counted, each cited by its file" itemprop every_record_is_counted
+check "  ...and any one of the three places is a record" itemprop any_one_place_is_a_record
+check "property: totals do not depend on how rows are split across folders" itemprop split_rows_give_the_same_totals
+check "the order in which folders are listed changes nothing" itemprop listing_order_does_not_matter
+check "the row limit covers all records together" itemprop the_row_limit_covers_all_records "$W/quick.sh"
+check "  ...as does the time limit" timeout 30 env PYTHONPATH="$LIB:$W" python3 -B -c "from items import *; the_time_limit_covers_all_records()" "$W/quick.sh" "$W/lag.sh"
+check "a record that cannot be counted makes the source unreadable" itemprop a_record_that_cannot_be_counted_is_said
+copy items; mkdir -p "$W/items/docs/plan/items/FEAT-close"
+printf '| FEAT-close-T5 | done | 1 | code: PASS, closed: none |\n' > "$W/items/docs/plan/items/FEAT-close/progress.md"
+check "the report names each record it counted" exits 0 on "$W/items" --out "$W/i1"
+check "  ...beside the root record" grep -qF 'docs/plan/progress.md:9; docs/plan/items/FEAT-close/progress.md:1)' "$W/i1/report.md"
 
 plant() {
   local dir=$1 gitdir=$2 tree

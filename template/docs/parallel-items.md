@@ -12,9 +12,9 @@ An item is one feature or one bug. Its folder, `docs/plan/items/<id>/`, holds it
 - `intent.md`, `ux.md`, `architecture.md`, `security.md`: the item's design, describing only what it changes.
 - `mockups/`, `decisions/` and, if made, `existing-code.md`.
 
-A new feature's `plan.md` and `security.md` start as skeletons: headings and empty tables, with no old rows or ticks. The command that writes each one refuses a file that is a link, leaves a file with content alone, and stops rather than write an empty one. It does not check whether the item's folder is itself a link.
+A new feature's `plan.md` and `security.md` start as skeletons: headings and empty tables, with no old rows or ticks. The command that writes each one refuses a file that is a link, leaves a file with content alone, and stops rather than write an empty one. Like the other commands that write item files, it first runs `check-links.sh`, which also refuses a linked item folder, any linked folder above it or a link anywhere inside it.
 
-`<id>` must match `^[A-Za-z0-9._-]+$`, and `.` and `..` are refused. Make it unique by a prefix such as `FEAT-<slug>` or `BUG-<n>`.
+`<id>` must match `^[A-Za-z0-9._-]+$`; a leading `-`, `.` and `..` are refused. Make it unique by a prefix such as `FEAT-<slug>` or `BUG-<n>`.
 
 ## Shared files
 
@@ -57,7 +57,7 @@ A later feature moves nothing, and other items' unfinished tasks do not block it
 
 ## Building an item
 
-`build-slice` reads the item's `architecture.md` and `security.md` together with the shared ones. `inquisitor` will not pass an item task unless the item's `security.md` is named to it.
+`build-slice` reads the item's `architecture.md` and `security.md` together with the shared ones. `inquisitor` will not pass an item task unless the item's `security.md` is named to it, or when a named `security.md` is missing, other than a bug item's own.
 
 ## Fixing a bug
 
@@ -69,9 +69,11 @@ An id used on a branch this clone has not fetched cannot be seen, so give parall
 
 The progress check remembers what it last saw for each item in `docs/plan/.progress-seen-<id>`, whichever branch you are on. So after you switch to a branch with an older record of the same item, it can block Claude from stopping: a task was removed, its turn went down or it is no longer done. If the older record is what you expect, delete that file, or tell Claude to. Claude never deletes it without your answer. Never edit rows to get past it. The review check also blocks while the record on this branch has a task marked `built`.
 
-## Not built yet
+## Closing an item
 
-There is no close step yet. Nothing moves a finished feature's design into the shared files or retires its marker. That marker still opens code edits on the branch it names, so do not reuse that branch name.
+After its last slice and before its pull request merges, run the `close-feature` skill on the item's branch. It holds the steps. Findings it carries to the root `deferred.md` are not picked up automatically by a later item.
+
+Until you close it, a finished item's marker still opens code edits on the branch it names. Closed or not, do not reuse that branch name or the item id.
 
 ## No `docs/plan/items/` folder
 

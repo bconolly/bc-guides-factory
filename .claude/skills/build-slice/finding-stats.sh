@@ -7,8 +7,9 @@
 set -u
 progress="${1:-docs/plan/progress.md}"
 [ -f "$progress" ] && [ -r "$progress" ] || { echo "Cannot read $progress" >&2; exit 2; }
+. "$(dirname -- "${BASH_SOURCE[0]}")/plan-slices.sh" || exit 2
 plan="$(dirname -- "$progress")/plan.md"; [ -f "$plan" ] && [ -r "$plan" ] || plan=/dev/null
-awk -F'|' -v plan_file="$plan" '
+awk -F'|' -v plan_file="$plan" "$PLAN_SLICES_AWK"'
   function find_closed(c,   off, pos, len, rest) {
     off = 0; pos = 0; len = 0; rest = c
     while (match(rest, /(^|,[ ]*)closed: /)) {
@@ -18,18 +19,11 @@ awk -F'|' -v plan_file="$plan" '
     RSTART = pos; RLENGTH = len
     return pos > 0
   }
-  function strip(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
   function trim(s) { gsub(/[`*_ \t\r]/, "", s); return tolower(s) }
   function after(line, n,   i) { for (i = 0; i < n; i++) sub(/^[^|]*\|/, "", line); return line }
   BEGIN {
     tok = "(code|sec)-[0-9]+@[1-9][0-9]*[fdaw]"
-    while ((getline l < plan_file) > 0) {
-      if (l ~ /^## /) sec = (tolower(l) ~ /^## slices and tasks/)
-      if (sec && l ~ /^[ \t]*\|/) {
-        split(l, c, "|"); t = strip(c[2]); s = strip(c[3])
-        if (t ~ /^[A-Za-z0-9._-]+$/ && s ~ /^[A-Za-z0-9._-]+$/ && tolower(t) != "task") slice_of[t] = s
-      }
-    }
+    read_slices(plan_file)
   }
   /^[ \t]*\|/ {
     first = $2

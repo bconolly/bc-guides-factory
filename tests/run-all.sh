@@ -14,7 +14,8 @@ cd "$(dirname "$0")/.."
 tests=(install install_parity template hooks ci security_checks rag_install capabilities active_security active_security_pentest
   comment_ratchet autonomous autonomous_settings autonomous_check benchmark_evals benchmark_hidden benchmark_prepare
   benchmark_bookkeeping benchmark_pilot benchmark_guide harness_guard dup_blocks replay spend ask cap_setup mine_tasks split hillclimb_state check_patterns pr_check
-  fsm cloud_check root_upgrade sre)
+  parallel_items
+  fsm cloud_check root_upgrade sre close_feature two_features)
 skip_note() {
   local var job
   case $1 in
@@ -28,7 +29,7 @@ weight() {
   case $1 in
     install:1) echo 237 ;; install:2) echo 224 ;; root_upgrade:1) echo 69 ;; root_upgrade:2) echo 140 ;; active_security) echo 172 ;;
     harness_guard) echo 157 ;; replay) echo 147 ;; ci) echo 121 ;; fsm) echo 114 ;; pr_check) echo 86 ;; cap_setup) echo 68 ;; sre) echo 60 ;;
-    autonomous) echo 40 ;; hooks) echo 37 ;; spend|hillclimb_state) echo 34 ;; rag_install) echo 26 ;; capabilities) echo 24 ;;
+    autonomous|close_feature) echo 40 ;; hooks) echo 37 ;; spend|hillclimb_state) echo 34 ;; rag_install) echo 26 ;; capabilities) echo 24 ;;
     benchmark_pilot) echo 16 ;; split) echo 14 ;; autonomous_check|check_patterns|cloud_check) echo 13 ;; dup_blocks|mine_tasks) echo 10 ;;
     security_checks) echo 9 ;; *) echo 5 ;;
   esac
