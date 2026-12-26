@@ -14,10 +14,10 @@ report_each() {
 }
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || { fail 'cannot find the folder of this script'; exit 1; }
-unset -f item_id_valid item_first_link
-. "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F item_id_valid item_first_link >/dev/null || { fail 'cannot load hooks/item-dir.sh'; exit 1; }
+unset -f item_id_valid item_first_link item_no_link_below
+. "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F item_id_valid item_first_link item_no_link_below >/dev/null || { fail 'cannot load hooks/item-dir.sh'; exit 1; }
 id=${1:-}
-[[ $# == 1 ]] && item_id_valid "$id" || { fail 'give one item id of letters, digits, . _ or -'; exit 1; }
+[[ $# == 1 ]] && item_id_valid "$id" || { fail 'give one item id of letters, digits, . _ or -, not starting with -'; exit 1; }
 root=${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)} || root=""
 { [ -n "$root" ] && cd "$root" 2>/dev/null; } || { fail 'no project root'; exit 1; }
 items=docs/plan/items
@@ -51,10 +51,10 @@ check_places() {
 }
 
 check_archive() {
-  local f links
+  local f
   if [ -L "$done_dir" ] || [ ! -d "$done_dir" ]; then fail "$done_dir is not a folder of its own"; return; fi
-  links=$(find "$done_dir" -type l 2>/dev/null) || fail "$done_dir cannot be listed"
-  [ -z "$links" ] || fail "$done_dir holds a symbolic link"
+  item_no_link_below "$done_dir"
+  case $? in 0) ;; 1) fail "$done_dir holds a symbolic link at $item_link" ;; *) fail "$done_dir cannot be listed" ;; esac
   for f in APPROVED plan.md progress.md deferred.md; do need_record "$done_dir/$f"; done
 }
 

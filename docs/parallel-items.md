@@ -12,9 +12,9 @@ An item is one feature or one bug. Its folder, `docs/plan/items/<id>/`, holds it
 - `intent.md`, `ux.md`, `architecture.md`, `security.md`: the item's design, describing only what it changes.
 - `mockups/`, `decisions/` and, if made, `existing-code.md`.
 
-A new feature's `plan.md` and `security.md` start as skeletons: headings and empty tables, with no old rows or ticks. The command that writes each one refuses a file that is a link, leaves a file with content alone, and stops rather than write an empty one. Like the other commands that write item files, it first runs `check-links.sh`, which also refuses a linked item folder or any linked folder above it.
+A new feature's `plan.md` and `security.md` start as skeletons: headings and empty tables, with no old rows or ticks. The command that writes each one refuses a file that is a link, leaves a file with content alone, and stops rather than write an empty one. Like the other commands that write item files, it first runs `check-links.sh`, which also refuses a linked item folder, any linked folder above it or a link anywhere inside it.
 
-`<id>` must match `^[A-Za-z0-9._-]+$`, and `.` and `..` are refused. Make it unique by a prefix such as `FEAT-<slug>` or `BUG-<n>`.
+`<id>` must match `^[A-Za-z0-9._-]+$`; a leading `-`, `.` and `..` are refused. Make it unique by a prefix such as `FEAT-<slug>` or `BUG-<n>`.
 
 ## Shared files
 

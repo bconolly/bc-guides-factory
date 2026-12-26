@@ -1135,7 +1135,7 @@ check "close-feature needs no open merge before it commits, then only the merge 
 check "close-feature needs every task and fix row done, on resume too (AC-56)" has_all "$CL" 'Every task in `plan.md` and every task row in `progress.md` (fix rows too) is `done`' 'repeat all of step 1'"'"'s checks against the archive folder' 'go on only if Resuming finds the archived folder'
 check "close-feature archives before it asks for the yes (AC-56)" in_order "$CL" 'git mv docs/plan/items/<id> docs/plan/archive/<id>' 'says yes, go on'
 check "close-feature has every owner acceptance, drop, removal and counted justicar row reconfirmed" has_all "$CL" 'every `owner accepted` task row' '`accepted` slice row' 'every `dropped by owner` row' 'each justicar row counted in step 1' 'git diff origin/main...HEAD -- docs/evals.md'
-check "close-feature refuses a hostile id and carries a finding before it deletes it" has_all "$CL" 'must match `^[A-Za-z0-9._-]+$` and not be `.` or `..`' 'Never put branch text into a command' 'first add the row to `docs/plan/deferred.md`'
+check "close-feature refuses a hostile id and carries a finding before it deletes it" has_all "$CL" 'must match `^[A-Za-z0-9._-]+$`, not begin with `-` and not be `.` or `..`' 'Never put branch text into a command' 'first add the row to `docs/plan/deferred.md`'
 cl_base() {
   local f; git -C "$1" init -q && git -C "$1" symbolic-ref HEAD refs/heads/main && git -C "$1" config user.name t && git -C "$1" config user.email t@example.invalid && git -C "$1" config push.negotiate false && mkdir -p "$1/docs/plan" "$1/src" || return 1
   for f in intent ux architecture security; do echo "$f" > "$1/docs/plan/$f.md"; done; printf 'a\n1\n2\n3\n4\n5\nz\n' > "$1/src/a.txt"; echo g > "$1/src/gone.txt"; echo m > "$1/src/mine.txt"; printf '| Date | Slice |\n|---|---|\n' > "$1/docs/evals.md"
@@ -1344,9 +1344,10 @@ bug_records() {
 check "bugfix commits a bug's plan and marker, and their removal, by path (AC-181)" bug_records
 check "check-links.sh is executable" test -x "$CL"
 ID_SH="$T/.claude/hooks/item-dir.sh"
-one_rule() { [ "$(grep -cF 'A-Za-z0-9._-' "$ID_SH")" = 1 ] && [ "$(grep -cF '! -L "$root' "$ID_SH")" = 1 ] && [ "$(grep -cF '[[:graph:]]' "$ID_SH")" = 1 ] && [ "$(grep -cF 'symbolic-ref -q HEAD' "$ID_SH")" = 1 ]; }
-check "item-dir.sh states the item id rule and the linked-path walk once each, and the branch rule too (AC-181)" one_rule
+one_rule() { [ "$(grep -cF 'A-Za-z0-9._-' "$ID_SH")" = 1 ] && [ "$(grep -cF '! -L "$root' "$ID_SH")" = 1 ] && [ "$(grep -cF '[[:graph:]]' "$ID_SH")" = 1 ] && [ "$(grep -cF 'symbolic-ref -q HEAD' "$ID_SH")" = 1 ] && [ "$(grep -cF -- '-type l' "$ID_SH")" = 1 ]; }
+check "item-dir.sh states the item id rule and the linked-path walk and the search below a folder once each, and the branch rule too (AC-181)" one_rule
 check "check-links.sh has no link walk or id pattern of its own (AC-181)" not grep -nE -- '(\[|test) +(! +)?-[Lh] |A-Za-z0-9|a-zA-Z|:alnum:|:graph:|symbolic-ref|=~' "$CL"
+check "close-check.sh and check-links.sh take the search below a folder from item-dir.sh" not grep -nE -- '-type +l' "$CL" "$T/.claude/skills/close-feature/close-check.sh"
 id_sh_sources_cleanly() {
   local out; out=$(bash -c 'set -eu; before=$(set +o; shopt; compgen -v | grep -v "^before$"); . "$1"; after=$(set +o; shopt; compgen -v | grep -vE "^(before|after)$"); [ "$before" = "$after" ] || echo changed' _ "$ID_SH" 2>&1) && [ -z "$out" ] || { echo "$out"; return 1; }
 }
@@ -1367,7 +1368,7 @@ helper_refused() {
     [ "$out" = "$want" ] || { echo "$k: $out"; return 1; }
   done
 }
-cl_helper_refused() { helper_refused 'check-links: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid item_branch_of item_branch_valid' "$CLR" FEAT-a; }
+cl_helper_refused() { helper_refused 'check-links: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid item_branch_of item_branch_valid item_no_link_below' "$CLR" FEAT-a; }
 check "check-links.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh (AC-181)" cl_helper_refused
 cl_bad_args() {
   local d a out before; d=$(nf_dir) && mkdir -p "$d/docs/plan/items" && cl_install "$d" && before=$(cd "$d" && find . | sort) || return 1
@@ -1378,8 +1379,27 @@ cl_bad_args() {
   if (cd "$d" && bash "$CLR") 2>/dev/null || (cd "$d" && bash "$CLR" FEAT-a FEAT-b) 2>/dev/null; then echo "wrong argument count passed"; return 1; fi
   (cd "$d" && bash "$CLR" FEAT-a && bash "$CLR" --root && bash "$CLR" --archive) && [ "$(cd "$d" && find . | sort)" = "$before" ]
 }
-check "close-check.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh" helper_refused 'CLOSE: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid' .claude/skills/close-feature/close-check.sh FEAT-a
+check "close-check.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh" helper_refused 'CLOSE: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid item_no_link_below' .claude/skills/close-feature/close-check.sh FEAT-a
 check "check-links.sh refuses bad ids and arguments with one line, writes nothing and passes a clean tree (AC-181)" cl_bad_args
+cl_one_line() {
+  local d=$1 want=$2 out; shift 2
+  if out=$(cd "$d" && "$@" 2>&1); then echo "passed: $want"; return 1; fi
+  [ "$out" = "$want" ] || { printf 'wanted %q got %q\n' "$want" "$out"; return 1; }
+}
+cl_below() {
+  local d f c dir=docs/plan/items/FEAT-a; d=$(nf_dir) && mkdir -p "$d/$dir/mockups" "$d/docs/plan/archive/old" "$d/fake" && cl_install "$d" &&
+    printf '#!/bin/sh\nexit 1\n' > "$d/fake/find" && chmod +x "$d/fake/find" &&
+    git -C "$d" init -q && echo p > "$d/$dir/plan.md" && git -C "$d" add docs || return 1
+  cl_one_line "$d" "check-links: cannot list $dir" env PATH="$d/fake:$PATH" bash "$CLR" FEAT-a || return 1
+  cl_one_line "$d" 'check-links: cannot list docs/plan/archive' env PATH="$d/fake:$PATH" bash "$CLR" --archive || return 1
+  ln -s v1 "$d/$dir/mockups/latest" && cl_one_line "$d" "check-links: a link is in the way at $dir/mockups/latest" bash "$CLR" FEAT-a || return 1
+  c=$(doc_cmd "$SK/close-feature/SKILL.md" 'git mv docs/plan/items/<id>') && c=${c//<id>/FEAT-a} || return 1
+  if (cd "$d" && bash -c "$c") >/dev/null 2>&1 || [ ! -d "$d/$dir" ] || [ -e "$d/docs/plan/archive/FEAT-a" ]; then echo "archived a folder holding a link"; return 1; fi
+  rm "$d/$dir/mockups/latest" && ln -s v1 "$d/$dir/mockups/a"$'\n\e[2J' && f="$dir/mockups/a??[2J" &&
+    cl_one_line "$d" "check-links: a link is in the way at $f" bash "$CLR" FEAT-a || return 1
+  rm "$d/$dir/mockups/a"* && ln -s x "$d/docs/plan/archive/old/l" && cl_one_line "$d" 'check-links: a link is in the way at docs/plan/archive/old/l' bash "$CLR" --archive
+}
+check "check-links.sh names a link nested in an item folder or the archive on one line, stops the close before it moves, and never passes an unlisted folder" cl_below
 cl_build() {
   local d=$CLP k p; CLN=$((CLN+1))
   for k in "${!NODES[@]}"; do

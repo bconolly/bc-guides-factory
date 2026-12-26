@@ -114,7 +114,13 @@ for f in APPROVED plan.md progress.md deferred.md; do
   case_ "a folder in place of $f is refused" 'rm "${A:?}/${f:?}"; mkdir "$A/$f"' says "archive/F1/$f is missing"
 done
 case_ "a dangling deferred.md link is refused" 'rm "${A:?}/deferred.md"; ln -s nowhere "$A/deferred.md"' says 'deferred.md is missing, a link'
-case_ "any link in the archived folder is refused" 'ln -s /etc "$A/mockups"' says 'holds a symbolic link'
+case_ "any link in the archived folder is refused and named" 'ln -s /etc "$A/mockups"' says 'holds a symbolic link at docs/plan/archive/F1/mockups'
+unlisted_refused() {
+  fresh; mkdir -p "$W/fake" && printf '#!/bin/sh\nexit 1\n' > "$W/fake/find" && chmod +x "$W/fake/find" || return 1
+  OUT=$(CLAUDE_PROJECT_DIR="$P" PATH="$W/fake:$PATH" bash "$CC" F1 2>&1); RC=$?
+  [ "$RC" = 1 ] && grep -qx 'CLOSE: docs/plan/archive/F1 cannot be listed' <<<"$OUT" || { echo "rc=$RC $OUT"; return 1; }
+}
+check "an archived folder that cannot be listed is refused" unlisted_refused
 if permissions_bind "$W"; then
   fresh; hand_over "$P"; chmod 000 "$A/progress.md"
   OUT=$(CLAUDE_PROJECT_DIR="$P" ${UNPRIV[@]+"${UNPRIV[@]}"} bash "$CC" F1 2>&1); RC=$?
@@ -216,7 +222,7 @@ case_ "the harness header spellings are skipped" 'rows "$A/progress.md" "| Task 
 hostile_refused() {
   local id
   for id in '' . .. ../F1 F1/.. a/b 'a b' $'F1\nx' $'F1\e[2J' é '$(touch pwned)' '*'; do
-    run "$id"; [ "$RC" = 1 ] && [ "$OUT" = 'CLOSE: give one item id of letters, digits, . _ or -' ] || { printf '%q rc=%s %s\n' "$id" "$RC" "$OUT"; return 1; }
+    run "$id"; [ "$RC" = 1 ] && [ "$OUT" = 'CLOSE: give one item id of letters, digits, . _ or -, not starting with -' ] || { printf '%q rc=%s %s\n' "$id" "$RC" "$OUT"; return 1; }
   done
   run; [ "$RC" = 1 ] || return 1
   run F1 F2; [ "$RC" = 1 ]
