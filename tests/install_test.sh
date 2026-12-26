@@ -1025,9 +1025,10 @@ check "rust-only: the installer uses no newer-shell-only syntax" "! grep -qE ',,
 
 eval "$(sed -n '/^rust_only_class() {/,/^}/p' "$ROOT/install.sh")"
 eval "$(grep -E '^(hash_of|mf_hash)\(\)' "$ROOT/install.sh")"
-eval "$(sed -n '/^parent_is_link() {/,/^}/p' "$ROOT/install.sh")"
+eval "$(sed -n '/^parents_of() {/,/^}/p;/^parent_is_link() {/,/^}/p' "$ROOT/install.sh")"
 seed_rng 20260102; hasher=sha256sum; base_rel=.claude/harness-base; base_present=1
 TARGET=$(new); SRC=$(new); mkdir -p "$TARGET/$base_rel"; bad=0; nun=0; nch=0
+mkdir "$TARGET/real" "$SRC/sub"; ln -s real "$TARGET/sub"
 for ((n=0;n<60;n++)); do
   head -c $((RANDOM % 40 + 1)) /dev/urandom | od -An -tx1 | tr -d ' \n' > "$SRC/f"; cp "$SRC/f" "$TARGET/f"
   printf '%s  f\n' "$(hash_of "$SRC/f")" > "$TARGET/$base_rel/manifest.sha256"
@@ -1044,6 +1045,8 @@ for ((n=0;n<60;n++)); do
   printf '%s  f\n' "$(hash_of "$TARGET/f")" > "$TARGET/$base_rel/manifest.sha256"
   [ "$(rust_only_class f)" = unchanged ] && nun=$((nun+1)) || bad=$((bad+1))
   rm -f "$TARGET/f"; ln -s "$SRC/f" "$TARGET/f"; [ "$(rust_only_class f)" = link ] || bad=$((bad+1)); rm -f "$TARGET/f"
+  # The same bytes as the template, behind a linked parent folder: without the parent walk this reads as unchanged.
+  cp "$SRC/f" "$SRC/sub/f"; cp "$SRC/f" "$TARGET/real/f"; [ "$(rust_only_class sub/f)" = link ] || bad=$((bad+1))
 done
 check "rust-only: property: unchanged only on the template hash or the base hash, any one-byte change is changed, a link is never read (60 seeded cases)" "[ $bad -eq 0 ] && [ $nch -eq 60 ] && [ $nun -eq 60 ]"
 
@@ -1186,9 +1189,9 @@ for ((n=0;n<40;n++)); do
   name=x; for ((k=RANDOM%5;k>=0;k--)); do name+=${pool[RANDOM % ${#pool[@]}]}; done; name+=z
   printf '%s\n' "$name" > "$LP/.github/scripts/lock-files.txt"
   case "$name" in *[*?\[\]:/]*) want=0; nglob=$((nglob+1));; *) want=1; nplain=$((nplain+1));; esac
-  got=$( SRC="$LP"; prefix=x; eval "$(sed -n '/^weight() {/,/^}/p' "$ROOT/install.sh")"; weight "${name##*/}" 2>/dev/null )
-  [ "$got" = 0 ] && skipped=1 || skipped=0
-  [ "$skipped" = "$want" ] || bad=$((bad+1))
+  echo line > "$LP/${name##*/}"
+  got=$( SRC="$LP"; TARGET="$LP"; prefix=x; eval "$(grep -E '^(g|in_head)\(\)' "$ROOT/install.sh")"; eval "$(sed -n '/^weight() {/,/^}/p' "$ROOT/install.sh")"; weight "${name##*/}" 2>&1 )
+  [ "$got" = "$((1-want))" ] || bad=$((bad+1))
 done
 rm -rf "$LP"
 check "git: property: install.sh skips a file named by a lock-files.txt entry exactly when the entry is a plain file name (40 seeded cases, $nplain plain, $nglob with * ? [ ] : or /)" "[ $bad -eq 0 ] && [ $nplain -gt 0 ] && [ $nglob -gt 0 ]"
