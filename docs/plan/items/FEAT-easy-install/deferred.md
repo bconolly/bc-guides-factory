@@ -18,3 +18,6 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | S47-T3-sec-6 | S47-T3 | the Windows installer prints the target folder uncleaned (install.ps1:272) | inquisitor | open |
 | S47-T3-sec-7 | S47-T3 | the commit question prints the repo path uncleaned (install.sh:1118) | inquisitor | open |
 | S47-T3-sec-8 | S47-T3 | when .git/info/exclude is a link the dry run says nothing, while the upgrade says the line was not added (install.sh:881) | inquisitor | open |
+| S47-T2-code-9 | S47-T2 | three new conditions have no test that fails without them: the dnf repo file, the dnf /usr/bin/claude match and the early return on an unknown system; repeat the negative apt cases for fedora and add an old npm claude on arch (tests/doctor_test.sh:175) | commissar | open |
+| S47-T2-sec-5 | S47-T2 | no time limit on claude --version, the bwrap start check or xcode-select -p, so one that hangs also hangs the end of an install; stock macOS has no timeout command (scripts/doctor.sh:105) | inquisitor | open |
+| S47-T2-sec-8 | S47-T2 | confirm on a real Mac, in S48-T2, that xcode-select -p fails without the Command Line Tools and that a Homebrew install gets the brew upgrade command (scripts/doctor.sh:19) | inquisitor | open |
