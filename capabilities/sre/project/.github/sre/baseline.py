@@ -1,7 +1,7 @@
-"""Reads docs/sre/sre.toml, the user flows the owner declares, and checks its criteria against docs/plan/ux.md.
+"""Reads docs/sre/sre.toml, the user flows the owner declares, and checks them and docs/plan/ux.md for gaps.
 
-Both files are untrusted. Only line numbers, counts and fixed words leave this module, so that nothing
-written in them reaches a report, an error or the terminal.
+Both files are untrusted. Only flow ids, dates, line numbers, counts and fixed words leave this module, so
+that no other text written in them reaches a report, an error or the terminal.
 """
 import contextlib
 import re
@@ -12,7 +12,6 @@ import report
 
 CONFIG = "docs/sre/sre.toml"
 UX = "docs/plan/ux.md"
-MAX_FLOWS = 200
 MAX_WORKERS = 50
 MAX_TEXT = 500
 MAX_PATH = 200
@@ -22,8 +21,8 @@ MAX_LATENCY_MS = 600000
 MAX_CRITERION = 100
 _CRITERION = r"(?:(?!AC-[0-9])%s/)?AC-[0-9]+" % records._ITEM.pattern
 _DEFINED = re.compile(r"[ \t]*(?:(?:[-*+]|[0-9]+[.)]|###)[ \t]+|\|[ \t]*)?(?:\*\*)?(%s)" % _CRITERION)
+_NAMED = re.compile(r"(?<![A-Za-z0-9._-])(?:(?!AC-[0-9])[A-Za-z0-9._-]+/)?AC-[0-9]+")
 _FENCE = re.compile(r"[ \t]*(?:```|~~~)")
-_FLOW_ID = re.compile(r"[a-z][a-z0-9-]{0,39}")
 _ENV = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _WRANGLER = re.compile(r"(?:[A-Za-z0-9._-]{1,64}/)*wrangler\.(?:toml|jsonc?)")
 
@@ -95,7 +94,7 @@ def _known(entry, *names):
 
 def _flow(entry, seen, today):
     _known(entry, "id", "criteria", *(name for name, _, _ in _PARTS))
-    _require(_matches(_FLOW_ID, entry.get("id")), "the id is not a lowercase id of up to 40 characters")
+    _require(_matches(report.FLOW_ID, entry.get("id")), "the id is not a lowercase id of up to 40 characters")
     _require(entry["id"] not in seen["ids"], "the id is used twice")
     seen["ids"].add(entry["id"])
     _require(_criteria(entry.get("criteria", [])), "criteria is not a list of criterion ids")
@@ -120,7 +119,7 @@ def _worker(entry, _seen, _today):
     _require("env" not in entry or _matches(_ENV, entry["env"]), "env is not an environment name")
 
 
-_TABLES = (("flow", _flow, MAX_FLOWS), ("not_a_flow", _not_a_flow, records.MAX_ROWS), ("worker", _worker, MAX_WORKERS))
+_TABLES = (("flow", _flow, report.MAX_FLOWS), ("not_a_flow", _not_a_flow, records.MAX_ROWS), ("worker", _worker, MAX_WORKERS))
 
 
 def _checked(data, today):
@@ -180,41 +179,72 @@ def classify(config, ids):
     return flows & known, skipped & known, known - flows - skipped, (flows | skipped) - known
 
 
+def not_defined(text, defined):
+    """The lines of ux.md naming an id that no line defines, such as a criterion in another form or one hidden by
+    a code fence. A prefix of any length is read, so that one too long to be an id is still seen.
+    """
+    lines = [n for n, line in enumerate(text.split("\n"), 1) if any(i not in defined for i in _NAMED.findall(line))]
+    return lines[:records.MAX_ROWS]
+
+
 def _defined(project):
+    """(criteria(ux.md), the lines of it that name an id it does not define)."""
     with _named(UX):
         text = records.text_of(project, UX)
         _require(text is not None, "missing")
         found = criteria(text)
         _require(found, "no acceptance criteria")
-    return found
+    return found, not_defined(text, found)
 
 
 def _lines_naming(text, ids):
-    """The lines of sre.toml that hold one of `ids` as a whole string. A comment is passed over, but a reason that
-    is nothing except such an id is cited too. An id written with escapes is not seen: line 1 then.
+    """{id: the lines of sre.toml that hold it as a whole string}, read in one pass. A comment is passed over, but
+    a reason that is nothing except such an id is cited too. An id written with escapes is not seen.
     """
-    lines, line, at = {}, 1, 0
+    lines, line, at = {i: set() for i in ids}, 1, 0
     for token in records.toml_tokens(text):
         line, at = line + text.count("\n", at, token.start()), token.start()
-        if token[0][0] != "#" and token[0][1:-1] in ids:
-            lines[line] = None
-    return list(lines)[:records.MAX_ROWS] or [1]
+        if token[0][0] != "#" and token[0][1:-1] in lines:
+            lines[token[0][1:-1]].add(line)
+    return lines
 
 
-@records.reader
-def read(project, today=None):
-    """None without sre.toml, else the findings about the criteria."""
-    loaded = _loaded(project, today)
-    if loaded is None:
-        return None
-    config, text = loaded
-    defined = _defined(project)
-    _, _, neither, gone = classify(config, defined)
-    found = []
+def _cited(lines):
+    """Line 1 when the id was not seen."""
+    return sorted(lines)[:records.MAX_ROWS] or [1]
+
+
+def coverage(config, text, defined, unread):
+    """(the figures of the report, the findings). `text` is sre.toml and `defined` is criteria(ux.md). A flow is
+    covered with a signal, a target and an alert, all as declared.
+    """
+    in_flow, not_flow, neither, gone = classify(config, defined)
+    rows = [{"id": f["id"], "signal": "signal" in f, "slo": "slo" in f,
+             "alert": f["alert"]["confirmed"] if "alert" in f else None} for f in config["flow"]]
+    short = {row["id"]: missing for row in rows if (missing := report.gaps(row))}
+    named, found = _lines_naming(text, gone | short.keys()), []
     if neither:
         found.append(records._finding("unclassified-criterion", UX, "medium", UX,
                                       sorted(n for i in neither for n in defined[i]), report.UNCLASSIFIED % len(neither)))
     if gone:
         found.append(records._finding("criterion-not-found", CONFIG, "medium", CONFIG,
-                                      _lines_naming(text, gone), report.NOT_FOUND % len(gone)))
-    return found
+                                      _cited(set().union(*(named[i] for i in gone))), report.NOT_FOUND % len(gone)))
+    for flow, missing in short.items():
+        words = ", ".join(word for key, word in report.FLOW_PARTS if key in missing)
+        found.append(records._finding("coverage-gap", flow, "medium", CONFIG, _cited(named[flow]),
+                                      report.GAP % (flow, words)))
+    figures = {"flows": len(rows), "covered": len(rows) - len(short), "rows": rows,
+               "in_flow": len(in_flow), "not_flow": len(not_flow), "neither": len(neither),
+               "unread_lines": records._cite(UX, unread), "workers": len(config["worker"])}
+    return figures, found
+
+
+@records.reader
+def read(project, today=None):
+    """None without sre.toml, else (the findings, the figures of the report)."""
+    loaded = _loaded(project, today)
+    if loaded is None:
+        return None
+    config, text = loaded
+    figures, found = coverage(config, text, *_defined(project))
+    return found, figures

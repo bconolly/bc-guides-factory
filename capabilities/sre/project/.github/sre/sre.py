@@ -36,12 +36,19 @@ def distinct(found):
     return list(by_id.values())
 
 
-def collect(project, today=None):
-    """A source's reader returns None when the source is absent, else its findings or outcomes."""
+def collect(project, today=None, figures=None):
+    """A source's reader returns None when the source is absent, else its findings or outcomes. The coverage
+    reader also returns the report's figures, which are put in `figures` under its source.
+    """
     findings, outcomes, unread, not_measured = [], [], [], []
     for name, why, how, read in SOURCES:
         try:
-            found = read(project, today) if read is baseline.read else read(project)
+            if read is baseline.read:
+                found, counted = read(project, today) or (None, None)
+                if figures is not None:
+                    figures[name] = counted
+            else:
+                found = read(project)
             if found is not None and name != report.OUTCOMES:
                 found = distinct(found)
         except (OSError, ValueError) as error:
@@ -138,7 +145,8 @@ def run_report(args, now):
     runs = runs_folder(project)
     out = checked_out(Path(args.out) if args.out is not None else runs / run, project)
     previous, refused = (load_file(args.previous), False) if args.previous is not None else newest_earlier(runs, run)
-    findings, outcomes, unread, not_measured = collect(project, now.date())
+    figures = {}
+    findings, outcomes, unread, not_measured = collect(project, now.date(), figures)
     rag = rag_use.read(args.rag_log, args.rag_eval, now)
     findings += rag["findings"]
     unread += rag["unread"]
@@ -153,7 +161,7 @@ def run_report(args, now):
     result = report.tally(report.compare(previous, {
         "schema": report.SCHEMA, "run": run, "head": head_of(project), "compared_with": None,
         "findings": findings, "gone": [], "outcomes": outcomes, "unread": unread, "not_measured": not_measured,
-        "decisions": None, "refused_earlier": refused, "rag_calls": rag["rag_calls"],
+        "decisions": None, "refused_earlier": refused, "coverage": figures.get(report.COVERAGE), "rag_calls": rag["rag_calls"],
         "rag_quality": rag["rag_quality"]}), latest, closed)
     write(out, result)
     return out / "report.md", 1 if unread else 0

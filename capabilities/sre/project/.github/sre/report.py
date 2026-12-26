@@ -5,7 +5,7 @@ import json
 import re
 from datetime import datetime
 
-SCHEMA = 3
+SCHEMA = 4
 SEVERITIES = ("high", "medium", "low")
 RUN_FORMAT = "%Y%m%dT%H%M%S%fZ"
 DAY_FORMAT = "%d/%m/%Y"
@@ -24,8 +24,13 @@ DECISIONS = "decisions"
 COVERAGE = "monitoring coverage"
 UNCLASSIFIED = "Criteria in no flow and not marked not a flow: %d"
 NOT_FOUND = "Criterion ids in docs/sre/sre.toml that docs/plan/ux.md does not have: %d"
-_CRITERIA_ONLY = ("  Only the criteria are checked against docs/sre/sre.toml. No flow's signal, target or alert "
-                  "is judged in this version.")
+GAP = "Flow %s is missing: %s"
+FLOW_ID = re.compile(r"[a-z][a-z0-9-]{0,39}")
+MAX_FLOWS = 200
+FLOW_PARTS = (("signal", "signal"), ("slo", "target"), ("alert", "alert"))
+_DECLARED = "  As declared in docs/sre/sre.toml. Not checked against live data."
+_SIGNAL_FORMS = ('signal = { service = "", method = "", route = "" }', 'signal = { service = "", job = "" }')
+_BLANK = {"slo": "slo = { target = , window_days = 7 }", "alert": 'alert = { kind = "platform", confirmed = "" }'}
 _REFUSED_EARLIER = " (one was found but refused: another report version, damaged or altered)"
 _STEM = r"[A-Z]{1,6}-?[0-9]{1,4}"
 _LETTERS = "[A-Z]{2,6}"
@@ -57,6 +62,8 @@ RULES = {
                                "A criterion is in no flow and not marked not a flow"),
     "criterion-not-found": (COVERAGE, "Correct or remove the id in docs/sre/sre.toml",
                             "A criterion in docs/sre/sre.toml is not in docs/plan/ux.md"),
+    "coverage-gap": (COVERAGE, "Add what is missing to the flow; see Entries to add",
+                     "A flow has no signal, target or confirmed alert"),
 }
 MEASURES = (("Monitoring coverage", (COVERAGE,)),
             ("Harness", ("evals", "reviewer misses", OUTCOMES, RAG)),
@@ -194,6 +201,22 @@ def _calls(value):
 
 _QUALITY = _record(queries=_count, hit1=_score, hit3=_score, mrr=_score, smoke=_flag)
 _EVIDENCE = _record(path=_text, line=lambda v: _require(type(v) is int and v >= 1))
+
+
+def gaps(row):
+    """The parts a flow's row lacks, as keys of sre.toml."""
+    return [key for key, _ in FLOW_PARTS if not row[key]]
+
+
+_ROWS = _list_of(_record(id=_matches(FLOW_ID.pattern), signal=_flag, slo=_flag, alert=_optional(_day)), MAX_FLOWS)
+
+
+def _figures(value):
+    _record(flows=_count, covered=_count, rows=_ROWS, in_flow=_count, not_flow=_count, neither=_count,
+            unread_lines=_list_of(_EVIDENCE), workers=_count)(value)
+    rows = value["rows"]
+    _require(value["flows"] == len(rows) == len({row["id"] for row in rows}))
+    _require(value["covered"] == sum(not gaps(row) for row in rows))
 _ID = _matches(r"SRE-(?:%s)-%s" % ("|".join(RULES), _HASH))
 _FINDING = _record(id=_ID, rule=_one_of(*RULES), subject=_text, severity=_one_of(*SEVERITIES),
                    evidence=_list_of(_EVIDENCE), detail=_text, status=_one_of(None, "new", "still open", "not checked"),
@@ -204,7 +227,7 @@ _REPORT = _record(
     compared_with=_optional(_run_id), findings=_list_of(_FINDING, MAX_FINDINGS),
     gone=_list_of(_record(id=_ID, severity=_one_of(*SEVERITIES)), MAX_FINDINGS),
     outcomes=_list_of(_OUTCOME), decisions=_optional(_counts), refused_earlier=_flag,
-    rag_calls=_optional(_calls), rag_quality=_optional(_QUALITY),
+    rag_calls=_optional(_calls), rag_quality=_optional(_QUALITY), coverage=_optional(_figures),
     unread=_list_of(_record(source=_text, why=_text)), not_measured=_list_of(_record(source=_text, why=_text, how=_text)))
 
 
@@ -217,6 +240,7 @@ def load_report(text):
     _REPORT(report)
     for names in ([f["id"] for f in report["findings"]], [o["slice"] for o in report["outcomes"]]):
         _require(len(names) == len(set(names)))
+    _require(report["coverage"] is None or _state(report, COVERAGE) == "read")
     for f in report["findings"]:
         unchecked = f["status"] == "not checked"
         _require(unchecked or not f["unreported"])
@@ -355,12 +379,59 @@ def _rag(report):
                % (quality["hit1"], quality["hit3"], quality["mrr"], quality["queries"], smoke))
 
 
+def share(covered, flows):
+    """Rounded down, so that 100% and 0% are only ever exact."""
+    if not flows:
+        return "n/a"
+    return "below 1%" if 0 < covered * 100 < flows else "%d%%" % (covered * 100 // flows)
+
+
+def _flow_row(row):
+    signal, slo = ("yes" if row[key] else "MISSING" for key in ("signal", "slo"))
+    alert = "confirmed " + row["alert"] if row["alert"] else "MISSING"
+    return "  - %s: signal %s, target %s, alert %s" % (row["id"], signal, slo, alert)
+
+
+def _entries(rows):
+    """What to add to sre.toml. Every value is left blank, so the file is refused until the owner fills it in."""
+    for row in rows:
+        missing = gaps(row)
+        if not missing:
+            continue
+        start = 'In the [[flow]] with id "%s"' % row["id"]
+        if "signal" in missing:
+            web, job = _SIGNAL_FORMS
+            yield from ("", start + ", one signal, for a web request:", "", "    " + web)
+            yield from ("", "or for a job:", "", "    " + job)
+            start = "and in the same flow"
+        rest = ["    " + _BLANK[key] for key in missing if key in _BLANK]
+        if rest:
+            yield from ("", start + ":", "", *rest)
+
+
+def _coverage(figures):
+    yield ("- %s: %d of %d flows have a signal, a target and an alert (%s)"
+           % (COVERAGE, figures["covered"], figures["flows"], share(figures["covered"], figures["flows"])))
+    yield _DECLARED
+    yield from map(_flow_row, figures["rows"])
+    found = sum(figures[key] for key in ("in_flow", "not_flow", "neither"))
+    yield ("  - Criteria: %d found in docs/plan/ux.md: %d in a flow, %d not a flow, %d in neither"
+           % (found, figures["in_flow"], figures["not_flow"], figures["neither"]))
+    if figures["unread_lines"]:
+        yield "  - Lines naming an id that no line defines as a criterion: " + _where(figures["unread_lines"])
+    if figures["workers"]:
+        yield "  - Workers listed: %d. Their logging is not checked in this version." % figures["workers"]
+    entries = list(_entries(figures["rows"]))
+    if entries:
+        yield from ("", "### Entries to add", *entries)
+
+
 def _measure(report, sources):
     for source in sources:
-        state = _state(report, source)
-        yield "- %s: %s" % (source, state)
-        if source == COVERAGE and state == "read":
-            yield _CRITERIA_ONLY
+        if source == COVERAGE and report["coverage"]:
+            yield from _coverage(report["coverage"])
+            continue
+        yield "- %s: %s" % (source, _state(report, source))
         if source == OUTCOMES:
             yield from (_OUTCOME_LINE % dict(o, where=_where(o["evidence"])) for o in report["outcomes"])
         if source == RAG:

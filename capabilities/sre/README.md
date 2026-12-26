@@ -41,7 +41,7 @@ It copies no free text and no quotes from these records into a report. It takes 
 
 ## Monitoring coverage
 
-List the app's user flows in `docs/sre/sre.toml`. In this version only the criteria are checked: no flow's signal, target or alert is judged, and no Wrangler file is read. Reading it needs Python 3.11 or newer. The file may be at most 256 KB, and a key may have at most 16 dots.
+List the app's user flows in `docs/sre/sre.toml`. The report then shows which flows have no signal, target or alert, and which criteria no flow covers. No Wrangler file is read in this version, so listed Workers are only counted. Reading it needs Python 3.11 or newer. The file may be at most 256 KB, and a key may have at most 16 dots.
 
 ```toml
 schema = 1
@@ -71,7 +71,23 @@ env = "production"
 - Unknown keys are refused. So are more than 200 flows, 50 Workers or 2000 criteria.
 - A criterion is a line of `docs/plan/ux.md`, outside fenced code, that starts with `AC-<n>` or `<item id>/AC-<n>`, as a list item, a table row, a `###` heading or plain text.
 - The source is INCOMPLETE when `sre.toml` breaks a rule, or `ux.md` is missing, has no criteria or leaves a code block open. The report names the file, the entry by its position and the rule, never the text.
-- The report takes no text from either file: only counts and line numbers.
+- From these two files the report takes only flow ids, alert dates, counts and line numbers. Criterion ids, services, routes, jobs and reasons are never copied, so give a flow an id you are happy to see in a report.
+
+### Draft it with Claude, then check it
+
+1. Ask Claude to draft `docs/sre/sre.toml` from `docs/plan/ux.md` and the code, one flow for each thing a user does. Ask it to leave `slo` and `alert` out.
+2. Review every line yourself. A target is your decision, and an alert date means you saw the alert set up on the platform.
+3. Run the report. A broken file is named with the entry and the rule it breaks.
+4. Under "Entries to add", copy the lines into the flow they name. Fill in every blank: the file is refused while one is left. For a missing signal, use one of the two forms. `window_days = 7` is a starting value you can change.
+5. Run the report again.
+
+### What the figure means
+
+A flow is covered when it has a signal, a target and an alert. The share is rounded down, so 100% means every flow. With no flows it reads "n/a".
+
+It is what you declared, not checked against live data. It does not prove that the service or route exists, that the signal is received, that the target is met or that the alert still fires.
+
+The report also shows how many criteria it found in `ux.md`, and the lines that name an id which no line defines. Look there for a criterion written in another form, such as a checkbox or a `##` heading, or hidden by a code fence that does not match. A line that only mentions an old id is listed too.
 
 ## Rag use
 
@@ -85,7 +101,7 @@ To turn the call log on, set `RAG_MCP_LOG` to a file path in `capabilities/rag/.
 - A file that is not there, or an empty log, reads "not measured".
 - The limits for the findings (30 days, 10 searches, half of them) are starting values, not measurements.
 
-The report's format is now version 3, so the first run with it cannot compare with an earlier report. The header says so, and every finding reads "new" once.
+The report's format is now version 4, so the first run with it cannot compare with an earlier report. The header says so, and every finding reads "new" once.
 
 ## What each finding means
 
@@ -99,6 +115,7 @@ The report's format is now version 3, so the first run with it cannot compare wi
 | `rag-empty` | low | At least 10 searches in the last 30 days, and at least half of them returned nothing |
 | `unclassified-criterion` | medium | Criteria in `ux.md` are in no flow and not marked not a flow. It cites their lines |
 | `criterion-not-found` | medium | `sre.toml` names a criterion that `ux.md` does not have. It cites the lines of `sre.toml` |
+| `coverage-gap` | medium | A flow has no signal, target or alert. One for each such flow, naming what is missing. It cites the lines of `sre.toml` that hold the flow's id |
 
 Review outcomes are counts for each slice. They are not findings.
 
@@ -189,5 +206,5 @@ After the upgrade that added the item ids in [Task ids](#task-ids), a miss row n
 - A decision that is not committed still counts.
 - In a project folder owned by another user, the head reads "unknown" and checks that use git can fail.
 - Review outcomes for tasks with no row in the `plan.md` beside their `progress.md` read "unknown". A fix task is the exception: it reads as the id before `-fixN`.
-- Monitoring coverage checks only the criteria in this version. No finding there does not mean the flows are monitored.
+- Monitoring coverage is what `sre.toml` declares. No finding there does not mean the flows are monitored.
 - The command changes no evals, plans or code.
