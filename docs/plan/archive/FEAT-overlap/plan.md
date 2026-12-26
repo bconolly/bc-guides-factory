@@ -83,4 +83,4 @@ The owner said yes to 1 and 2 on 25/12/2026 ("Yes"), after approving the build o
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [ ] Plan approved
+- [x] Plan approved: 25/12/2026, card "Yes, plan, build and merge (Recommended)", then "Yes" to points 1 and 2 above

@@ -188,6 +188,24 @@ case_ "a marker for another id is refused" 'sign_id=F2; sign' says "$UNSIGNED"
 case_ "a marker with no hash is refused" 'rows "$A/APPROVED" 01/01/2026' says "$UNSIGNED"
 case_ "an approval of the changed plan passes" 'removal "$(grow T1 done)" "" "$(note T2)"; plan_is "$(prow T1)"' passes T2
 
+reader_needed() {
+  local k d say='CLOSE: cannot load build-slice/plan-slices.sh'
+  fresh
+  for k in whole missing broken empty inherited; do
+    d="$W/reader-$k"; mkdir -p "$d/hooks" "$d/skills/close-feature" "$d/skills/build-slice" &&
+      cp "$CC" "$d/skills/close-feature/" && cp "$ROOT/template/.claude/hooks/item-dir.sh" "$d/hooks/" &&
+      cp "$ROOT/template/.claude/skills/build-slice/check-deferred.sh" "$d/skills/build-slice/" || return 1
+    case $k in
+      whole) cp "$ROOT/template/.claude/skills/build-slice/plan-slices.sh" "$d/skills/build-slice/" ;;
+      broken) printf "IS_ID_AWK='x'\nf() {\n" > "$d/skills/build-slice/plan-slices.sh" ;;
+      empty) : > "$d/skills/build-slice/plan-slices.sh" ;;
+    esac
+    OUT=$(IS_ID_AWK=$([ "$k" != inherited ] || echo x) CLAUDE_PROJECT_DIR="$P" bash "$d/skills/close-feature/close-check.sh" F1 2>&1); RC=$?
+    if [ "$k" = whole ]; then [ "$RC" = 0 ] && [ "$OUT" = 'CLOSE CHECK: ok' ]; else [ "$RC" = 1 ] && [ "$OUT" = "$say" ]; fi || { echo "$k: rc=$RC $OUT"; return 1; }
+  done
+}
+check "the close check refuses to run without the shared id rule" reader_needed
+
 GATE="$ROOT/template/.claude/hooks/plan-gate.sh"
 both() {
   local want=$1 out gate=1
