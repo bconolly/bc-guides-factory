@@ -28,7 +28,7 @@ item_branch_of() {
 }
 item_named() {
   local d id line4 found="" linked="" count=0
-  item_named_id=""
+  item_named_id=""; item_named_count=0
   item_branch_valid "$item_branch" || return 0
   for d in "$1"/* "$1"/.[!.]* "$1"/..?*; do
     id=${d##*/}
@@ -38,11 +38,12 @@ item_named() {
     [ "${line4%$'\r'}" = "$item_branch" ] || continue
     if [ -L "$d" ]; then linked=$id; else found=$id; count=$((count+1)); fi
   done
+  item_named_count=$count
   case $count in 0) item_named_id=$linked ;; 1) item_named_id=$found ;; esac
 }
 item_resolve() {
   local LC_ALL=C root=$1 id
-  item_state=legacy; item_id=""; item_link=""; plan_dir="$root/docs/plan"; plan_rel=docs/plan; seen_name=.progress-seen
+  item_state=legacy; item_id=""; item_named_count=0; item_link=""; plan_dir="$root/docs/plan"; plan_rel=docs/plan; seen_name=.progress-seen
   item_branch=$(git -C "$root" symbolic-ref --short -q HEAD 2>/dev/null) || item_branch=""
   [ -e "$root/docs/plan/items" ] || [ -L "$root/docs/plan/items" ] || return 0
   item_state=none
