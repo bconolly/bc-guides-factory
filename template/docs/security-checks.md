@@ -9,6 +9,8 @@ These run in the `security` job of `.github/workflows/ci.yml`, plus one step in 
 | `check-hidden-unicode.sh`, line breaks | Yes | A carriage return (CR) with no line feed (LF) after it, U+0085, U+2028 and U+2029, only in files inside a folder named `.github` or `.claude`, at any depth. YAML readers and other tools can end a line at these while editors, diffs and line-based checks do not, so text after one can act as a line of its own that a reviewer reads as part of the line before. Windows line endings (CRLF) pass. A file that Perl counts as binary and that has a NUL byte in its first 8000 bytes is skipped for these four characters unless it is `.yml` or `.yaml`. Folder names are case-sensitive. One NUL byte near the start of a file is enough for Perl to count it as binary, so such a file, a script or an agent or skill `.md` file included, can go unchecked for them. A symbolic link is not followed: naming one prints a message, and the default run leaves it out silently. In a file committed as UTF-16 the other hidden characters and U+0085, U+2028 and U+2029 are missed. |
 | gitleaks | Yes | Secrets anywhere in the git history, not only in the latest commit. Output is redacted. |
 | `check-new-deps.py` (pull requests only) | Yes | New direct dependencies in any `Cargo.toml` or `package.json` that the registry (crates.io or npm) does not have, or that were first published less than 30 days ago. An LLM can invent a package name, and an attacker can register it ("slopsquatting"). `npm ci` and `cargo` only check that a package exists. |
+| `check-new-deps.py`, versions | Yes | Each version that `Cargo.lock`, `package-lock.json` or `npm-shrinkwrap.json` gains, transitive packages included, that was published less than 7 days ago, has no publish date, is not in the registry, or is not from crates.io or registry.npmjs.org. A hijacked maintainer can publish a bad version of a good package. |
+| `check-new-deps.py`, sources | Yes | A URL, git or tarball source that a `package.json` newly gives a dependency or an override, because `npm ci` installs it even where the lock file shows the registry version. `jsr:` and protocols the script does not know are flagged too. |
 | `cargo deny check bans licenses sources` | Yes | Crates from an unknown registry or a git source, `*` version requirements, and licences outside the allowlist in `deny.toml`. Vulnerability advisories stay with `cargo audit`. |
 | Semgrep CE, ruleset `p/default` | No (report only) | Common code flaws. Metrics are off. Read the step log. Make it blocking once the noise is known by removing `continue-on-error`. |
 
@@ -24,7 +26,15 @@ These run in the `security` job of `.github/workflows/ci.yml`, plus one step in 
 
   Add one `':(exclude,literal)…'` for each file to leave out; `literal` keeps `*`, `?` and `[...]` in a name from matching other files. A submodule is not a file the check can read, so exclude each submodule the same way or the command fails. The command exits non-zero when any file has a finding (`xargs` reports 123), and when git cannot list the files.
 - **Secret.** Treat it as leaked: rotate it first, then remove it from the history. Deleting it in a new commit is not enough.
-- **New dependency.** Check by hand that it is the package you meant: the name, the owner, the repository and the download count. Then add a line `cargo:<name>` or `npm:<name>` to `.github/new-dependency-allowlist.txt`. To change the age limit, pass `--min-age-days N` in the CI step.
+- **New dependency.** Check by hand that it is the package you meant: the name, the owner, the repository and the download count. Then add a line `cargo:<name>` or `npm:<name>` to `.github/new-dependency-allowlist.txt`. To change the 30-day limit, pass `--min-age-days N` in the CI step.
+- **Version or source.** Wait until the day the check names, or have the owner add an exception to the same file. The failure message prints the line: fill in `<why>`.
+
+  ```text
+  npm:zod@3.99.0 | fixes CVE-2026-0000 | expires 02/01/2027 | remove when 3.99.0 is 7 days old
+  ```
+
+  It clears that version only, for at most 30 days, and is needed only until the pull request merges. For another source, a missing `resolved` or a package's own shrinkwrap, the reason must start with the `from …` text printed. Credentials and query strings are printed as `***`, so two sources that differ only there match the same line: never write them in the file. For a `package.json` source the spec stands for the version, wherever the file asks for it. A tag beside a linked package, or an `integrity` that is not the registry's, cannot be excepted: write a version range, or fix the lock file. A new package with a new version needs both kinds of line.
+- **No `resolved` in an npm lock file.** Delete the lock file and `node_modules`, then run `npm install --omit-lockfile-registry-resolved=false --before=<date 7 days ago>`. This resolves every version again and gives a large diff.
 - **cargo-deny licence.** Add the licence to `allow` in `deny.toml` only if you accept its terms. For a git source, add it to `[sources] allow-git`.
 
 ## Merge gate
@@ -51,7 +61,11 @@ Whether a rule is enforced on a private repository depends on your GitHub plan: 
 
 ## Limits
 
-- The new-dependency check covers direct dependencies only. Transitive ones come from the lock files: `cargo audit`, `npm audit` and cargo-deny's source rules cover those.
+- The 30-day rule for new names covers direct dependencies only. Transitive versions get the 7-day rule from the lock files.
+- A lock file in a submodule, or one the project does not commit, is not checked.
+- A source that any `package.json` on the base already gives passes when another one adds it.
+- `pnpm-workspace.yaml` (catalogs and overrides), `package.yaml` and `package.json5` are not read.
+- A new package named with a plain range in `pnpm.packageExtensions` gets no 30-day lookup.
 - It needs crates.io and registry.npmjs.org at CI time. If either cannot be reached, the step fails rather than passing.
 - gitleaks is installed with `go install` at a pinned version, through the Go module proxy and checksum database. That needs Go on the runner. The GitHub-hosted Ubuntu image is expected to have it, and the step fails with a clear message if it doesn't. If the runner's Go is older than gitleaks needs, Go downloads the right toolchain itself.
 - The Semgrep registry rules were not run in the factory's own tests, because the session that built this could not reach semgrep.dev. The first CI run is the test.

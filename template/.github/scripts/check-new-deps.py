@@ -11,8 +11,8 @@ crates.io or registry.npmjs.org.
 npm ci installs a URL, git or tarball source named in a package.json even where the lock file
 shows the registry version, so no package.json or override may newly ask for one.
 Exit 0: none flagged. Exit 1: something flagged. Exit 2: no answer (fails closed).
-Allow a reviewed package with a line `cargo:<name>` or `npm:<name>` in
-.github/new-dependency-allowlist.txt. Details: docs/security-checks.md.
+In .github/new-dependency-allowlist.txt, a line `cargo:<name>` or `npm:<name>` allows a new name,
+and a dated exception allows one locked version or source. Details: docs/security-checks.md.
 """
 
 import base64
@@ -33,8 +33,9 @@ from datetime import datetime, timedelta, timezone
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
-    from ci_text import say
-    from dependency_files import NPM_NAME, NPM_REGISTRY, READERS, cargo_names, locked_by, npm_names
+    from ci_text import say, shown
+    from dependency_files import (NPM_NAME, NPM_REGISTRY, NPM_SHRINKWRAP, NPM_TAG, NPM_UNRESOLVED,
+                                  READERS, allowlist, cargo_names, locked_by, npm_names, offered)
 except Exception as err:
     print(f"check-new-deps: cannot load ci_text.py or dependency_files.py ({type(err).__name__})", file=sys.stderr)
     sys.exit(2)
@@ -43,6 +44,7 @@ MIN_VERSION_AGE_DAYS = 7
 Published = namedtuple("Published", "date url hashes", defaults=["", frozenset()])
 ALLOWLIST = ".github/new-dependency-allowlist.txt"
 USER_AGENT = "armature-new-deps-check"
+PROBLEMS = {NPM_UNRESOLVED: "from no resolved URL", NPM_SHRINKWRAP: "from own npm-shrinkwrap.json", NPM_TAG: None}
 
 
 class CheckError(Exception):
@@ -190,13 +192,50 @@ def needs_lookup(item):
     return not item.source or (item.kind == "npm" and not declared and item.source.startswith(NPM_REGISTRY))
 
 
-def foreign_lines(item, asked_in=""):
-    """A spec an entry asks for says why in its own issue; everything else names its source too."""
-    reasons = [item.issue] if item.issue else []
-    if not (item.issue and item.source == item.version):
+def foreign_findings(item, asked_in=""):
+    """What is wrong with an entry that needs no lookup, each with what an exception must name to accept
+    it. A spec an entry asks for by tag says why in its issue, and no line accepts it: npm ci may fetch
+    whatever the tag points at."""
+    found = []
+    if item.issue != NPM_TAG:
         where = f" in {asked_in}" if asked_in else ""
-        reasons.insert(0, f"not from the public registry ({redacted(item.source)}){where}")
-    return [f"{version_label(item)}: {reason}" for reason in reasons]
+        source = redacted(item.source)
+        found.append((f"from {source}", f"{version_label(item)}: not from the public registry ({source}){where}"))
+    if item.issue:
+        found.append((PROBLEMS[item.issue], f"{version_label(item)}: {item.issue}"))
+    return found
+
+
+def answered(label, need, exceptions):
+    """Whether an exception for exactly this version names what is needed. A need of "" is the 7-day rule,
+    which any exception for the version answers. Both sides are compared as printed, so a line copied
+    from the output matches, and holds no credential."""
+    start = shown(need and f"{need} ")
+    return any(shown(f"{e.target} ") == shown(f"{label.strip()} ") and shown(f"{e.reason} ").startswith(start)
+               for e in exceptions)
+
+
+def settle(judged, exceptions, now):
+    """For (entry, its (need, message) findings, when it is old enough), print what no exception answers
+    and the lines that would; a line that names a problem answers the 7-day rule too. Return whether
+    anything is left, and the day every young one is old enough."""
+    flagged, cleared, offers, waits = [], [], [], []
+    for item, findings, until in judged:
+        label = version_label(item)
+        left = [(need, line) for need, line in findings if need is None or not answered(label, need, exceptions)]
+        if findings and not left:
+            cleared.append(f"allowed  {label} (exception in {ALLOWLIST})")
+        flagged += [line for _, line in left]
+        needs = [need for need, _ in left if need is not None]
+        offers += [offered(label, need, until, now, MIN_VERSION_AGE_DAYS) for need in [n for n in needs if n] or needs[:1]]
+        waits += [until] if until and "" in needs else []
+    for line in dict.fromkeys(cleared):
+        say(line)
+    report(dict.fromkeys(flagged))
+    heading = [f"To accept one, check it; then the owner adds its line to {ALLOWLIST}:"] if offers else []
+    for line in dict.fromkeys(heading + offers):
+        say(line)
+    return bool(flagged), max(waits, default=None)
 
 
 def publish_dates(wanted, fixture):
@@ -207,44 +246,45 @@ def publish_dates(wanted, fixture):
         return err
 
 
-def check_versions(added, asked_in, fixture, now):
+def check_versions(added, asked_in, exceptions, fixture, now):
     """Print each new locked version, those from another source first so a failed lookup cannot
-    hide them. Return whether any was flagged, and the day by which every young one is old enough."""
-    foreign = list(dict.fromkeys(line for v in sorted(added) if not needs_lookup(v) for line in foreign_lines(v, asked_in[v])))
-    report(foreign)
+    hide them. A URL for a version the registry lacks counts as another source. Return whether any was
+    flagged, and the day by which every young one is old enough."""
+    foreign, _ = settle([(v, foreign_findings(v, asked_in[v]), None) for v in sorted(added) if not needs_lookup(v)],
+                        exceptions, now)
     looked_up = sorted(v for v in added if needs_lookup(v))
     wanted = sorted({(v.kind, v.name) for v in looked_up})
     with ThreadPoolExecutor(max_workers=8) as pool:
         dates = dict(zip(wanted, pool.map(lambda w: publish_dates(w, fixture), wanted)))
-    limit, flagged, ready = timedelta(days=MIN_VERSION_AGE_DAYS), [], None
+    limit, judged = timedelta(days=MIN_VERSION_AGE_DAYS), []
     for item in looked_up:
         label = version_label(item)
         versions = dates[item.kind, item.name]
         if isinstance(versions, CheckError):
             continue
         published = versions.get(item.version)
+        found, until = [], None
         if published is None:
-            flagged.append(f"{label}: not found in the registry")
-            continue
-        found = len(flagged)
-        if item.source and item.source != published.url:
-            flagged.extend(foreign_lines(item._replace(issue="")))
+            found.append((f"from {redacted(item.source)}" if item.source else "", f"{label}: not found in the registry"))
+        elif item.source and item.source != published.url:
+            found += foreign_findings(item._replace(issue=""))
         elif not set(item.integrity.split()) <= published.hashes:
-            flagged.append(f"{label}: integrity is not the registry's")
+            found.append((None, f"{label}: integrity is not the registry's"))
         elif published.date is None:
-            flagged.append(f"{label}: no publish date")
+            found.append(("", f"{label}: no publish date"))
         elif now - published.date < limit:
-            flagged.append(f"{label}: published {published.date:%d/%m/%Y}, under {MIN_VERSION_AGE_DAYS} days ago")
-            ready = max(ready or published.date + limit, published.date + limit)
-        if item.issue:
-            flagged.append(f"{label}: {item.issue.format(f'{now - limit:%Y-%m-%d}')}")
-        if len(flagged) == found:
+            found.append(("", f"{label}: published {published.date:%d/%m/%Y}, under {MIN_VERSION_AGE_DAYS} days ago"))
+            until = published.date + limit
+        if published is not None and item.issue:
+            found.append((PROBLEMS[item.issue], f"{label}: {item.issue.format(f'{now - limit:%Y-%m-%d}')}"))
+        if not found:
             say(f"ok       {label} (published {published.date:%d/%m/%Y})")
-    report(flagged)
+        judged.append((item, found, until))
+    flagged, ready = settle(judged, exceptions, now)
     failed = next((v for v in dates.values() if isinstance(v, CheckError)), None)
     if failed:
         raise failed
-    return bool(foreign or flagged), ready
+    return foreign or flagged, ready
 
 
 def registry_created(dep, fixture):
@@ -273,11 +313,20 @@ def registry_created(dep, fixture):
     return date
 
 
-def read_allowlist():
+def read_allowlist(now):
+    """The allowed names, and the exceptions still in date. An expired one is reported."""
     if not os.path.isfile(ALLOWLIST) or os.path.islink(ALLOWLIST):
-        return set()
-    with open(ALLOWLIST, encoding="utf-8") as handle:
-        return {line.split("#", 1)[0].strip() for line in handle} - {""}
+        return set(), []
+    today = now.astimezone(timezone.utc).date()
+    try:
+        with open(ALLOWLIST, encoding="utf-8-sig") as handle:
+            names, exceptions = allowlist(handle.read(), today)
+    except ValueError as err:
+        raise CheckError(f"{ALLOWLIST} {err}") from err
+    for old in exceptions:
+        if old.expires < today:
+            say(f"expired  {ALLOWLIST} line {old.line}: {redacted(old.target)} (expired {old.expires:%d/%m/%Y}), clears nothing")
+    return names, [e for e in exceptions if e.expires >= today]
 
 
 def parse_args(argv):
@@ -300,7 +349,7 @@ def main(argv):
     fixture_path = os.environ.get("ARMATURE_DEPS_REGISTRY_FIXTURE")
     fixture = json.load(open(fixture_path, encoding="utf-8")) if fixture_path else None
     now = datetime.fromisoformat(os.environ["ARMATURE_NOW"]) if os.environ.get("ARMATURE_NOW") else datetime.now(timezone.utc)
-    allowed, flagged, failed = read_allowlist(), [], None
+    (allowed, exceptions), flagged, failed = read_allowlist(now), [], None
     for dep in added:
         if dep in allowed:
             say(f"allowed  {dep} (in {ALLOWLIST})")
@@ -321,7 +370,7 @@ def main(argv):
         say(f"Check each flagged package is the one you meant, then add it to {ALLOWLIST}.", sys.stderr)
     head = locked_at("HEAD", False)
     versions = head.keys() - locked_at(base, True).keys()
-    bad_versions, ready = check_versions(versions, head, fixture, now)
+    bad_versions, ready = check_versions(versions, head, exceptions, fixture, now)
     if ready:
         say(f"Wait until {ready:%d/%m/%Y}, then run the check again.", sys.stderr)
     if failed:

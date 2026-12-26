@@ -1,8 +1,10 @@
-"""What the Cargo and npm manifests and lock files of a project name, for check-new-deps.py.
+"""What the Cargo and npm manifests and lock files of a project name, and what its allowlist allows,
+for check-new-deps.py.
 
 Text in, names or locked versions out: no Git, file or network access.
 """
 
+import datetime
 import json
 import posixpath
 import re
@@ -29,9 +31,56 @@ NPM_UNRESOLVED = ('no "resolved" URL, and npm install does not add one to an exi
                   "node_modules, then run npm install --omit-lockfile-registry-resolved=false --before={}")
 NPM_TAG = ("an entry asks for this tag, and an entry of that name is a link or has no registry URL, "
            "so npm ci may fetch the tag instead")
+MAX_EXCEPTION_DAYS = 30
+ALLOWED_NAME = rf"cargo:[A-Za-z0-9_-]+|npm:{NPM_NAME}"
+EXCEPTION_FIELDS = (r"(?:cargo|npm):@?[^@\s][^@]*@(.*)", r".+", r"expires (\d\d)/(\d\d)/(\d{4})", r"remove when .+")
+Allowed = namedtuple("Allowed", "line target reason expires")
 Locked = namedtuple("Locked", "kind name version source integrity issue", defaults=["", ""])
 CARGO_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 NPM_TABLES = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+
+
+def allowlist(text, today):
+    """The names that name lines allow, and the dated exceptions. An exception's comment needs a space
+    before its `#`, as a git source holds one. A line that is neither form is refused by number, and
+    not quoted, as it may hold a credential."""
+    names, exceptions = set(), []
+    for number, line in enumerate(text.split("\n"), 1):
+        name = line.split("#", 1)[0].strip()
+        if re.fullmatch(ALLOWED_NAME, name, re.ASCII):
+            names.add(name)
+            continue
+        line = re.sub(r"(^|\s)#.*", "", line).strip()
+        if not line:
+            continue
+        fields = re.split(r"\s+\|\s+", line)
+        found = [re.fullmatch(form, field) for form, field in zip(EXCEPTION_FIELDS, fields)]
+        if len(fields) != len(EXCEPTION_FIELDS) or not all(found) or "<why>" in fields[1]:
+            raise ValueError(f"line {number}: not a line `cargo:<name>`, `npm:<name>` or "
+                             "`<kind>:<name>@<version> | <reason> | expires DD/MM/YYYY | remove when <condition>`")
+        target, reason = fields[:2]
+        if not found[0][1] and not reason.startswith("from "):
+            raise ValueError(f"line {number}: no version, so the reason must start with `from <source>`")
+        day, month, year = map(int, found[2].groups())
+        try:
+            expires = datetime.date(year, month, day)
+        except ValueError:
+            raise ValueError(f"line {number}: the expiry is not a date") from None
+        if (expires - today).days > MAX_EXCEPTION_DAYS:
+            raise ValueError(f"line {number}: expires more than {MAX_EXCEPTION_DAYS} days from today")
+        exceptions.append(Allowed(number, target, reason, expires))
+    return names, exceptions
+
+
+def offered(label, need, until, now, min_age):
+    """The exception line that would answer `need`. `until` is when a young version is old enough, which
+    is `min_age` days after it was published."""
+    last = (now + datetime.timedelta(days=MAX_EXCEPTION_DAYS)).astimezone(datetime.timezone.utc).date()
+    young = until is not None and not need
+    expires = min(until.astimezone(datetime.timezone.utc).date(), last) if young else last
+    condition = f"it is {min_age} days old" if young else "this pull request merges"
+    reason = f"{need} <why>".strip()
+    return f"    {label.strip()} | {reason} | expires {expires:%d/%m/%Y} | remove when {condition}"
 
 
 def cargo_names(text):
@@ -121,12 +170,12 @@ def npm_specs(data):
 
 
 def npm_names(text):
-    """Registry dependency names in a package.json, using the real name for npm: aliases. An alias in
-    an override needs a range or a name that is not one: yarn writes a bare version as `npm:1.2.3`."""
+    """Registry dependency names in a package.json, using the real name for npm: aliases. In
+    `resolutions` yarn writes a bare version as `npm:1.2.3`, which npm reads anywhere else as a name."""
     names = set()
     for where, key, spec in npm_specs(json.loads(text)):
         alias = npm_alias(spec)
-        if alias and (where == "dependency" or alias[1] or not npm_range(alias[0])):
+        if alias and (alias[1] or not (where.startswith("resolutions ") and npm_range(alias[0]))):
             names.add(alias[0])
         elif not alias and where == "dependency" and registry_spec(spec):
             names.add(key)
@@ -284,7 +333,7 @@ def locked_by(reads):
         tags.update((folder or ".", dep, spec) for dep, spec in asked)
         if covers:
             covered = {posixpath.normpath(posixpath.join(folder, at)): at for at in covers}
-            unseen = any(at and "node_modules" not in at and path not in manifests for path, at in covered.items())
+            unseen = any(at and npm_location(at) is None and path not in manifests for path, at in covered.items())
             locks.append((None if unseen else covered, doubtful))
     for folder, dep, spec in tags:
         places = {at for covered, doubtful in locks if covered is None or folder in covered for at in doubtful.get(npm_key(dep), ())}

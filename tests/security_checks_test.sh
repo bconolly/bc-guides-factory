@@ -447,7 +447,7 @@ check "new deps: flags a package the registry does not have" grep -qF 'FLAGGED  
 check "new deps: checks target tables and npm aliases" bash -c "grep -qF 'ok       cargo:nix' <<<\"\$1\" && grep -qF 'ok       npm:@scope/real' <<<\"\$1\"" _ "$out"
 gitdep='FLAGGED  npm:g@github:a/b: not from the public registry (github:a/b) in web/package.json'
 check "new deps: skips path and workspace dependencies and unchanged ones" bash -c "! grep -qE 'local|npm:w|serde|react' <<<\"\$1\"" _ "$out"
-check "new deps: a new git dependency gets no 30-day lookup, only its source flagged" test "$(grep 'npm:g\b' <<<"$out")" = "$gitdep"
+check "new deps: a new git dependency gets no 30-day lookup, only its source flagged" test "$(grep '^[^ ].*npm:g\b' <<<"$out")" = "$gitdep"
 only_git() { out=$(python3 -I "$ND" "$@" 2>/dev/null); [ $? = 1 ] && [ "$(grep '^FLAGGED' <<<"$out")" = "$gitdep" ]; }
 mkdir -p .github && printf '\043 reviewed\ncargo:real-crate  \043 checked by hand\nnpm:ghost\n' > .github/new-dependency-allowlist.txt
 check "new deps: the allowlist clears flagged packages, though not a new source" only_git "$BASE"
@@ -509,7 +509,7 @@ check "lock: exactly 7 days old passes" says 'ok       cargo:edge@1.0.0 (publish
 check "lock: short and mixed case names are looked up at their index paths" test "$(grep -cE '^ok +cargo:(a|ab|abc|MiXed)@' <<<"$out")" = 4
 { pkg edge 1.0.1 "$PUB"; } > moved/Cargo.lock; commit_all edge >/dev/null; nd "$BASE"
 check "lock: one second short of 7 days fails" test "$code" = 1
-printf 'cargo:young\ncargo:young@1.0.0\n' > "$R/allow"; mkdir .github; cp "$R/allow" .github/new-dependency-allowlist.txt
+mkdir .github; echo cargo:young > .github/new-dependency-allowlist.txt
 { pkg young 1.0.0 "$PUB"; } > moved/Cargo.lock; commit_all allow >/dev/null; nd "$BASE"
 check "lock: a name line does not clear a young version" test "$code" = 1
 rm -rf .github
@@ -1069,7 +1069,7 @@ want=$({ gone a '***@h.test:o/r'; gone b git@h.test:o/r; gone c '***@h.test:r'; 
 check "pj: a secret in an scp-like address is not printed, and git@host:path stays readable" test "$(sources)" = "$want"
 head_is '{"dependencies":{"//":"see https://h.test"},"overrides":{"//":"a/b","p":{"//":"c/d"}}}'
 check "pj: a // comment key is not a dependency" test "$code" = 0
-head_is '{"overrides":{"a":"npm:swapped@^1","b":"npm:1.2.3"},"resolutions":{"c":"npm:^2"}}'
+head_is '{"overrides":{"a":"npm:swapped@^1"},"resolutions":{"c":"npm:^2","d":"npm:1.2.3"}}'
 check "pj: an override alias with a range is looked up by its real name" test "$(missing)" = 'swapped '
 mkdir .github; echo npm:ghost > .github/new-dependency-allowlist.txt; head_is '{"dependencies":{"ghost":"1"}}'
 check "new deps: an allowlisted name leads to exit 0" test "$code" = 0
@@ -1154,6 +1154,168 @@ ARMATURE_DEPS_REGISTRY_FIXTURE="$R/none.json" nd "$BASE"
 check "pj property: the generator made many new sources" test "$(grep -c . <<<"$want")" -gt 80
 check "pj property: for package.json pairs with nested overrides, exactly the new non-registry sources are flagged" \
   test "$(sources | LC_ALL=C sort -u)" = "$want"
+newrepo except
+al() { mkdir -p .github && printf '%s\n' "$@" > .github/new-dependency-allowlist.txt; }
+exc() { printf '%s | %s | expires %s | remove when it is old enough' "$1" "$2" "${3:-25/01/2027}"; }
+offered() { grep -E '^    (cargo|npm):' <<<"$out"; }
+accept() { local lines; lines=$(offered | sed 's/<why>/checked by the owner/'); al "$lines"; nd "$BASE"; }
+passed() { [ "$code" = 0 ] && ! grep -q '^FLAGGED' <<<"$out"; }
+BASE=$(commit_all empty)
+pkg young 1.0.0 "$PUB" > Cargo.lock; commit_all young >/dev/null
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/index.json"
+nd "$BASE"
+check "except: a young version is offered the line that clears it, expiring when it is old enough" \
+  says '    cargo:young@1.0.0 | <why> | expires 31/12/2026 | remove when it is 7 days old'
+al "$(offered)"; nd "$BASE"
+check "except: the line is refused until its reason is filled in" test "$code" = 2
+rm -rf .github; nd "$BASE"; accept
+check "except: the offered line, with a reason, clears the young version" passed
+check "except: and says which version it allowed" says 'allowed  cargo:young@1.0.0 (exception in .github/new-dependency-allowlist.txt)'
+al "$(exc cargo:young@1.0.0 'a fix' 26/12/2026)"; nd "$BASE"
+check "except: a line holds to the end of its expiry day" passed
+al "$(exc cargo:young@1.0.0 'a fix' 25/12/2026)"; nd "$BASE"
+check "except: an expired line clears nothing" test "$code" = 1
+check "except: and is reported" says 'expired  .github/new-dependency-allowlist.txt line 1: cargo:young@1.0.0 (expired 25/12/2026), clears nothing'
+al "$(exc cargo:base@1.0.0 'a fix' 01/01/2026)"; printf '[[package]]\nname = "base"\nversion = "1.0.0"\nsource = "%s"\n' "$PUB" > Cargo.lock; commit_all old >/dev/null; nd "$BASE"
+check "except: an expired line alone does not fail the check" test "$code" = 0
+pkg young 1.0.0 "$PUB" > Cargo.lock; commit_all young >/dev/null
+for case in "$(exc cargo:young@1.0.0 'a fix' 26/01/2027)|more than 30 days" "$(exc cargo:young@1.0.0 'a fix' 30/02/2027)|not a date" \
+  'cargo:young@1.0.0|not a line' 'serde|not a line' "$(exc cargo:young 'a fix')|not a line" "$(exc cargo:young@ 'a fix')|no version"; do
+  al '# comment' '' "${case%|*}"; nd "$BASE"
+  check "except: '${case%|*}' exits 2 with its line number: ${case##*|}" \
+    test "$code" = 2 -a "$(grep -c "new-dependency-allowlist.txt line 3: .*${case##*|}" <<<"$out")" = 1
+done
+al "$(exc cargo:young@1.0.0 'a fix')"$'  \043 after PR \04312' 'npm:x#no space'; nd "$BASE"
+check "except: a comment after a space is dropped, and a name line keeps the looser rule" passed
+printf 'cargo:young@1.0.0 | a\x20| token hunter2\n' > .github/new-dependency-allowlist.txt; nd "$BASE"
+check "except: a malformed line is not printed back" test "$code" = 2 -a "$(grep -c hunter2 <<<"$out")" = 0
+
+printf '[[package]]\nname = "base"\nversion = "1.0.0"\nsource = "git+https://u:hunter2@h.test/r?token=abc#1"\n' > Cargo.lock; commit_all git >/dev/null
+al "$(exc cargo:base@1.0.0 'a fix')"; nd "$BASE"
+check "except: a line that does not name the other source leaves it flagged" test "$code" = 1
+al "$(exc cargo:base@1.0.0 'from git+https://***@h.test/r?***#12 fix')"; nd "$BASE"
+check "except: nor does one that names a longer source" test "$code" = 1
+rm -rf .github; nd "$BASE"
+check "except: the line offered for another source names it, masked" \
+  says '    cargo:base@1.0.0 | from git+https://***@h.test/r?***#1 <why> | expires 25/01/2027 | remove when this pull request merges'
+accept
+check "except: it works as copied, and holds no credential" test "$code" = 0 -a "$(grep -c 'hunter2\|abc' .github/new-dependency-allowlist.txt)" = 0
+
+rm -rf .github Cargo.lock
+npm_fx <<EOF2 | jq '."npm:real" = "2020-01-01T00:00:00+00:00"' > "$R/ex.json"
+base 1.0.0 $old
+young 1.0.0 2026-12-24T10:00:00Z
+undated 1.0.0
+EOF2
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/ex.json"
+lock node_modules/young "$(entry young 1.0.0)" \
+  node_modules/a "$(entry base 1.0.0 'https://me:pw@h.test/a.tgz?sig=1' '{"name":"a"}')" \
+  node_modules/b "$(entry base 1.0.0 '' '{"name":"base"}')" \
+  node_modules/c "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","hasShrinkwrap":true,"dependencies":{"dep":"o/r"}}')" \
+  node_modules/d "$(entry base 1.0.0 'https://h.test/d.tgz' '{"name":"d","hasShrinkwrap":true}')" \
+  node_modules/e '{"name":"e","resolved":"git+https://h.test/e#1"}' \
+  node_modules/f "$(entry base 9.9.9 "$(tgz young 1.0.0)" '{"name":"base"}')" \
+  node_modules/g "$(entry undated 1.0.0 "$(tgz undated 1.0.0)" '{"name":"undated"}')" > package-lock.json
+echo '{"dependencies":{"p":"https://me:pw@h.test/p.tgz?sig=1","j":"jsr:^1","k":"exec:./k.js","l":"npm:real@https://h.test/l.tgz","m":"u/r#semver:^1 || 2","n":"u/r:"},
+  "overrides":{"o":{"q":"github:o/q"}}}' > package.json
+commit_all every >/dev/null; nd "$BASE"
+for line in 'npm:young@1.0.0 | <why>' 'npm:a@1.0.0 | from https://***@h.test/a.tgz?*** <why>' 'npm:base@1.0.0 | from no resolved URL <why>' \
+  'npm:base@1.0.0 | from own npm-shrinkwrap.json <why>' 'npm:dep@o/r | from o/r <why>' 'npm:d@1.0.0 | from https://h.test/d.tgz <why>' \
+  'npm:d@1.0.0 | from own npm-shrinkwrap.json <why>' 'npm:e@ | from git+https://h.test/e#1 <why>' "npm:base@9.9.9 | from $(tgz young 1.0.0) <why>" \
+  'npm:undated@1.0.0 | <why>' 'npm:p@https://***@h.test/p.tgz?*** | from https://***@h.test/p.tgz?*** <why>' 'npm:j@jsr:^1 | from jsr:^1 <why>' \
+  'npm:k@exec:./k.js | from exec:./k.js <why>' 'npm:l@npm:real@https://h.test/l.tgz | from npm:real@https://h.test/l.tgz <why>' \
+  'npm:m@u/r#semver:^1 || 2 | from u/r#semver:^1 || 2 <why>' 'npm:q@github:o/q | from github:o/q <why>'; do
+  check "except: offers ${line}" test "$(grep -cF "    $line | expires " <<<"$out")" = 1
+done
+accept
+check "except: every offered line works as copied, with a reason" passed
+keep=$(offered; cat .github/new-dependency-allowlist.txt)
+al "$(grep -v 'from own npm-shrinkwrap' <<<"$keep")"; nd "$BASE"
+check "except: a shrinkwrap is cleared only by a line that names it" test "$(grep -c '^FLAGGED.*own npm-shrinkwrap' <<<"$out")" = 2
+al "$(exc npm:base@1.0.0 'a fix')"; nd "$BASE"
+check "except: a missing resolved is cleared only by a line that names it" test "$(grep -c '^FLAGGED  npm:base@1.0.0: no "resolved"' <<<"$out")" = 1
+al "$(exc npm:base@9.9.9 'a fix')"; nd "$BASE"
+check "except: a registry URL the registry does not give must be named" says 'FLAGGED  npm:base@9.9.9: not found in the registry'
+rm package.json package-lock.json
+lock node_modules/base "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","integrity":"sha512-young"}')" > package-lock.json; commit_all integ >/dev/null
+al "$(exc npm:base@1.0.0 'a fix')"; nd "$BASE"
+check "except: an integrity that is not the registry's cannot be cleared, and no line is offered" test "$code" = 1 -a -z "$(offered)"
+lock node_modules/x '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json; echo '{"dependencies":{"x":"latest"}}' > package.json
+commit_all tagged >/dev/null; al "$(exc npm:x@latest 'from latest')"; nd "$BASE"
+check "except: a tag beside a link cannot be cleared, and no line is offered" test "$code" = 1 -a -z "$(offered)"
+rm -rf package.json package-lock.json .github
+
+lock node_modules/mylib '{"link":true,"resolved":"my-node_modules"}' my-node_modules '{"version":"1.0.0"}' > package-lock.json
+pj real/package.json '{"dependencies":{"mylib":"latest"}}'; ln -s real my-node_modules; commit_all symlink >/dev/null; nd "$BASE"
+check "pj: a linked folder with node_modules inside its name is still a local folder" says "$(tagged mylib latest)"
+rm -rf my-node_modules real package-lock.json
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/none.json"
+head_is '{"overrides":{"a":"npm:1.2.3"},"pnpm":{"overrides":{"b":"npm:2.0.0"}},"resolutions":{"c":"npm:3.0.0"}}'
+check "pj: a version-like alias is a package name to npm, and a version only in resolutions" test "$(missing)" = '1.2.3 2.0.0 '
+
+newrepo exprop
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/index.json"
+BASE=$(commit_all empty)
+cat > "$R/ex.py" <<'EOF2'
+import datetime, random, sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from dependency_files import allowlist
+
+rng = random.Random(int(sys.argv[2]))
+today = datetime.date(2026, 12, 26)
+names = ["cargo:a-b_1", "npm:zod", "npm:@s/n", "npm:a.b"]
+words = ["fix", "CVE-2026-0000", "from x", "3.99.0 is 7 days old", "é", "a#b", "|x"]
+for case in range(3000):
+    target = f"{rng.choice(names)}@{rng.choice(['1.0.0', '2.0.0-rc.1', 'https://h.test/a#1', 'u/r#semver:^1 || 2'])}"
+    days = rng.randint(-40, 40)
+    date = today + datetime.timedelta(days)
+    fields = [target, " ".join(rng.choices(words, k=rng.randint(1, 3))), f"expires {date:%d/%m/%Y}",
+              "remove when " + rng.choice(words)]
+    line = rng.choice(["", "  "]) + " | ".join(fields) + rng.choice(["", " ", "\r", " \043 a | b"])
+    try:
+        found = allowlist(line, today)
+    except ValueError:
+        assert days > 30, line
+    else:
+        assert days <= 30 and found[0] == set() and [(e.target, e.expires) for e in found[1]] == [(target, date)], line
+    drop = rng.randrange(4)
+    short = [f for i, f in enumerate(fields) if i != drop]
+    if rng.random() < 0.3:
+        short = [f if i != drop else rng.choice(["", " ", "#"]) for i, f in enumerate(fields)]
+    if drop == 0 and rng.random() < 0.5:
+        short = [rng.choice(names), *fields[1:]]
+    try:
+        allowed = allowlist(" | ".join(short), today)
+    except ValueError:
+        pass
+    else:
+        assert allowed == (set(), []) and short[0] == "#", short
+    lines = [rng.choice(["", "\043 c", rng.choice(names), rng.choice(names) + rng.choice(["#c", "  \043 c | d", " "])])
+             for _ in range(rng.randint(0, 5))]
+    assert allowlist("\n".join(lines), today) == ({s.split("#", 1)[0].strip() for s in lines} - {""}, []), lines
+EOF2
+seed_rng $((RANDOM + 1))
+python3 -I "$R/ex.py" "${ND%/*}" "$((RANDOM + 1))"; code=$?
+check "except property: only a complete line in date parses, and name lines read as before" test "$code" = 0
+: > Cargo.lock; : > "$R/rows"; : > "$R/lines"; : > "$R/want"
+for c in {1..120}; do
+  pkg "p$c" 1.0.0 "$PUB" >> Cargo.lock; echo "p$c 1.0.0 2026-12-25T00:00:00Z" >> "$R/rows"
+  case $((RANDOM % 6)) in
+    0) exc "cargo:p$c@1.0.0" why >> "$R/lines" ;;
+    1) exc "cargo:p$c@1.0.0" why 25/12/2026 >> "$R/lines" ;;
+    2) exc "cargo:p$c@1.0.1" why >> "$R/lines" ;;
+    3) exc "npm:p$c@1.0.0" why >> "$R/lines" ;;
+    4) printf 'cargo:p%s' "$c" >> "$R/lines" ;;
+  esac
+  echo >> "$R/lines"
+  grep -q "^cargo:p$c@1.0.0 | why | expires 25/01/2027 " "$R/lines" || echo "cargo:p$c@1.0.0" >> "$R/want"
+done
+commit_all many >/dev/null; index_fx < "$R/rows" > "$R/many.json"; al "$(cat "$R/lines")"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/many.json" nd "$BASE"
+check "except property: a live line clears its own version and no other" \
+  test -s "$R/want" -a "$(grep '^FLAGGED' <<<"$out" | sed 's/^FLAGGED  \([^ ]*\): .*/\1/' | LC_ALL=C sort)" = "$(LC_ALL=C sort "$R/want")"
 unset ARMATURE_DEPS_REGISTRY_FIXTURE ARMATURE_NOW
 
 check "ci.yml runs cargo-deny on bans, licences and sources, pinned" bash -c "grep -qF 'cargo-deny@0.22.3' '$W' && grep -qF 'cargo deny --locked check bans licenses sources' '$W'"
