@@ -407,7 +407,7 @@ up_plan() {
     if [ -L "$dest" ]; then echo "  skipped $rel (is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
     if bad="$(parent_is_file "$rel")"; then echo "${bad#"$TARGET"/} is a file, not a folder, so $rel cannot be written there. Nothing was changed." >&2; exit 1; fi
     refuse_blocked "$dest"
-    [ "$base_present" = 0 ] || refuse_emptied "$rel" "Delete it, then run the installer again without --upgrade to get the template's copy."  # with no base it is replaced below
+    [ "$base_present" = 0 ] || refuse_emptied "$rel" "Delete it, then run the installer again without --upgrade to get the template's copy."
     if [ ! -e "$dest" ]; then
       # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template.
       if in_replace_set "$rel" && { [ -n "$(mf_hash "$rel")" ] || { [ "$base_present" = 0 ] && is_prebase "$rel"; }; }; then left_out+=("$rel"); else add+=("$rel"); fi
