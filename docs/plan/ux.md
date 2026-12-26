@@ -384,6 +384,66 @@ Two new options and one part of the text report. No screens. The numbers are exa
 - AC-174: One report from a real `rag` call log is recorded in `docs/evals.md`. It belongs to the later task RAG-2, not to S41.
 - AC-195: The `rag` server creates its call log so that only its owner can read it. The guide says to keep the call log and the eval file outside any repo. The README check tells options with a hyphen apart. A test feeds a line the server really logged to the report.
 
+# UX: monitoring coverage in the SRE report (S42), added 26/12/2026
+
+One reviewed file, `docs/sre/sre.toml`, and one new part of the text report. No screens. The names and numbers are examples. The guide, `capabilities/sre/README.md`, describes every key.
+
+```toml
+schema = 1
+
+[[flow]]
+id = "place-order"
+criteria = ["AC-3", "FEAT-cart/AC-1"]
+signal = { service = "shop-api", method = "POST", route = "/orders/:id" }
+slo = { target = 99.5, window_days = 7, max_ms = 800 }
+alert = { kind = "platform", confirmed = "20/12/2026" }
+
+[[not_a_flow]]
+criteria = ["AC-9"]
+reason = "build-time check"
+
+[[worker]]
+config = "wrangler.jsonc"
+env = "production"
+```
+
+```text
+## Monitoring coverage
+- monitoring coverage: 1 of 2 flows have a signal, a target and an alert (50%)
+  As declared in docs/sre/sre.toml. Not checked against live data.
+  - place-order: signal yes, target yes, alert confirmed 20/12/2026
+  - sign-in: signal yes, target MISSING, alert MISSING
+  - Criteria: 6 found in docs/plan/ux.md: 3 in a flow, 1 not a flow, 2 in neither
+- worker logging: 2 Workers listed
+  As the Wrangler files say. Not checked against what is deployed; dashboard settings can differ.
+  - jobs/wrangler.toml: logs off, traces off
+  - wrangler.jsonc, env production: logs kept, sampling 100%, traces off
+  - 1 tracked Wrangler file is not listed
+
+### Entries to add
+
+In the [[flow]] with id "sign-in":
+
+    slo = { target = , window_days = 7 }
+    alert = { kind = "platform", confirmed = "" }
+
+In jobs/wrangler.toml, change or add these settings:
+
+    observability.logs.enabled = true
+```
+
+When Wrangler would use another file, the entry reads: "For api/wrangler.toml, Wrangler uses wrangler.json in this folder. List that file in its [[worker]] entry instead." With no `docs/sre/sre.toml`, both lines read "not measured".
+
+## Acceptance criteria (S42)
+
+- FEAT-sre-monitoring/AC-1: With no `docs/sre/sre.toml` the coverage reads "not measured" and the exit code does not change. A file that breaks the schema gives an INCOMPLETE report and exit 1. The reason names the entry by its position and the rule it breaks, never the file's text.
+- FEAT-sre-monitoring/AC-2: Every criterion in `docs/plan/ux.md`, with or without a feature prefix, is in a flow, marked not a flow with a reason, or counted as in neither. Those in neither make one finding that cites their lines. An id in `sre.toml` that `ux.md` no longer has makes a finding too.
+- FEAT-sre-monitoring/AC-3: Coverage is the flows with a signal, a target and a confirmed alert, over all flows. The report always says it is declared and not checked against live data. With no flows it reads "n/a", never 0% or 100%. Each flow with a gap makes one finding that names what is missing.
+- FEAT-sre-monitoring/AC-4: For each gap the report gives the entry to add, with the target and the alert date left blank. The file is refused while either is blank, and accepted once both are filled in.
+- FEAT-sre-monitoring/AC-5: For each listed Worker the report shows whether logs are kept, the sampling rate and whether traces are on, for the environment named. A finding is raised when logs are off, not kept, or not stated in the file. Wrangler files that are not listed are counted. TOML, JSON and JSON with comments give the same result.
+- FEAT-sre-monitoring/AC-6: No `vars` name or value, route, service name, reason or other text from these files reaches a report, an error or the terminal. Only flow ids, environment names, file paths, criterion ids, dates, numbers and fixed words do.
+- FEAT-sre-monitoring/AC-7: The guide explains the file, how to draft it with Claude and check it, what "declared" does not prove, and that dashboard settings can differ from the Wrangler file.
+
 # Gaps in the CI and guard tests (FEAT-ci-guards, S52) acceptance criteria, added 26/12/2026
 
 No screens.

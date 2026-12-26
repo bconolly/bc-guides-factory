@@ -602,6 +602,26 @@ Added 24/12/2026. Blockers, the steps of the switch, risks and decisions: `docs/
 
 `rag_use.py` joins `capabilities/sre/project/.github/sre/`. It turns the call log and a `hit_rate.py` file into counts, days and scores, and drops all other text as it reads each line. `report.py` keeps the finding rules and the text report. The report schema goes from 2 to 3, so the first S41 run cannot compare with an S40 report: the header says so, and every finding reads "new" once. `mcp_server.py` adds one time field in `_log`. The log is one file per computer, not per project, so the counts cover every project that uses that `rag` install, and the report says so. The limits (30 days, 10 searches, half) are starting values, not measurements.
 
+## S42: monitoring coverage
+
+Item `FEAT-sre-monitoring`. Where this differs from `docs/plan/architecture-sre.md`, this section wins for S42.
+
+| Earlier design | Now | Why |
+|---|---|---|
+| Coverage counts a signal only when seen in data | Coverage is declared, and the report says so | No project has telemetry to test on |
+| Alert kind `sre-check`, judged at each run | Refused. Only `platform`, with the date the owner confirmed it | Without telemetry the check would never fire, yet would count as covered |
+| Criteria from the root `plan.md`, through `check-owners.sh` | Criteria from `docs/plan/ux.md`, with or without a feature prefix | A closed feature's criteria move there |
+| A `stage` setting and a `check-config` command | Neither | S43 is the first to use a stage |
+
+- **`baseline.py`** reads `sre.toml` and the criteria, and works out the coverage. A signal is a `service` with a `method` and `route`, or a `service` with a `job` for anything that is not a web request. An alert date is not after tomorrow (UTC), because Australia is ahead of UTC. Unknown keys are refused. Limits: 200 flows, 50 Workers and 2000 criteria.
+- **`wrangler.py`** returns whether logs are on, persisted and kept, the sampling rate, traces, and whether an environment has its own `observability` block. Everything else in the file, `vars` included, is dropped there.
+- **Which Wrangler file:** `wrangler.json` in the Worker's folder and then each folder above it, inside the project only, then the same for `.jsonc`, then `.toml`, as Wrangler 4.177.0 does. An environment's own `observability` replaces the top-level one whole.
+- **TOML is checked before it is parsed.** `records.toml_of` refuses a file over 256 KB or a name with more than 16 dots, because `tomllib` used 132 MB on a 48 KB file of deep names.
+- **Rules, all medium:** `coverage-gap`, `unclassified-criterion`, `criterion-not-found` and `worker-logs`. None can be closed by a decision: fix the gap or mark the criterion not a flow. Sampling below 100% and traces off are shown, not findings.
+- **Settings are named, not given as a block to paste.** A block could define a table twice, or drop sampling and traces the file already sets.
+- **Report schema 4.** The first run cannot compare with an earlier report, as in S41.
+- **Not tried on a real app yet.**
+
 # Gaps in the CI and guard tests (FEAT-ci-guards, S52) architecture
 
 No change to the design; test files only.
