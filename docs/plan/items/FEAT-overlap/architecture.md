@@ -61,7 +61,7 @@ Steps for one cell:
 4. Read the item folders in the tip's tree, `docs/plan/items/*` and then `docs/plan/archive/*`. Leave out ids archived on `origin/main`.
 5. Pick the item. On `item/<id>` it is `<id>`. On any other branch copy the markers' text into a temporary folder and call `item_named` on it. Copy only ordinary files whose id matches the id rule.
 6. Skip the item being checked. Join a local and an `origin` branch of the same item.
-7. Add every open item with a marker on `origin/main` that no branch in step 5 picked, read from `origin/main`. An item merged part way, or finished and not yet closed, is still open. An item on `origin/main` with no marker is not added. Accepted by the owner, 26/12/2026, msg: "Yes".
+7. Also read every open item with a marker on `origin/main` from `origin/main` itself. When a branch picked the same item, compare both plans, so an old or hostile branch cannot hide what `origin/main` plans. An item merged part way, or finished and not yet closed, is still open. An item on `origin/main` with no marker is not added. Accepted by the owner, 26/12/2026, msg: "Yes".
 8. Label it `approved` when line 2 of its marker is the blob hash of its `plan.md` and line 3 is its id. Otherwise label it `not approved`.
 
 ## Listing and comparing (T2)
