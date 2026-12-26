@@ -8,11 +8,11 @@ Only the build steps change. The commissar reads `git diff <base>...HEAD`, so wh
 2. **Repair it.** A turn can still end part way, for example to ask the owner something. So before each review turn, and before the row is set to `reviewing`:
    - Run `git diff --name-only <base>...HEAD -- <the two record files>`. If it prints nothing, go on.
    - Otherwise show `git diff <base>...HEAD` for those files. If it holds a row or an owner quote the main session did not write itself, stop and ask the owner.
-   - Stop if anything is staged. Then run `git restore --source=<base> --staged --` with the printed names, and commit the index with no path arguments. The working tree is not touched, so the current rows stay on disk.
+   - Stop if anything is staged. Then run `git reset -q <base> --` with the printed names, and commit the index with no path arguments. The working tree is not touched, so the current rows stay on disk.
    - Run the first command again. It must print nothing.
 3. **Save it.** The existing commit at `done` stores the records, as today.
 
-`git restore --staged` takes a file that did not exist at the base out of the index and leaves it on disk. Tried in a throwaway repository on 26/12/2026.
+`git reset <base> -- <names>` changes only the index: a file that did not exist at the base leaves the index and stays on disk. The plan first named `git restore --staged`, which the shipped settings deny; the owner accepted the change on 26/12/2026 ("Yes, use git reset (Recommended)").
 
 A review turn that ends early because the stop hook fires commits the records again. Step 2 then runs again before the next review turn.
 
