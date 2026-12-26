@@ -16,6 +16,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FACTORY_OWNERS="$HERE/../../template/.claude/skills/plan-approval/check-owners.sh"
+FACTORY_ITEM_DIR="$HERE/../../template/.claude/hooks/item-dir.sh"
 RULES="$HERE/unattended.md"
 SETTINGS="$HERE/settings.unattended.json"
 source "$HERE/../_lib/claude-run.sh"
@@ -108,8 +109,12 @@ mkdir -p "$rdir" 2>/dev/null || { rdir=""; echo "refused: cannot create the repo
 [ -z "$argerr" ] || refuse "$argerr"
 [ -d "$project" ] || refuse "--project must be a directory"
 project=$(cd "$project" && pwd -P)
-items="$project/docs/plan/items"
-[ ! -e "$items" ] && [ ! -L "$items" ] || refuse "this project has docs/plan/items; unattended runs work only with a single docs/plan/plan.md"
+layout=$(LC_ALL=C CLAUDE_PROJECT_DIR="$project" bash "$FACTORY_ITEM_DIR" 2>&1)
+case "$?:$layout" in
+  0:legacy) ;;
+  "0:item "* | "1:not an item branch") refuse "this project has docs/plan/items; unattended runs work only with a single docs/plan/plan.md" ;;
+  *) refuse "cannot tell whether this project has docs/plan/items: the factory's item-dir.sh is missing, failed or gave an unknown answer" ;;
+esac
 
 command -v claude >/dev/null 2>&1 || refuse "claude is not installed"
 command -v jq >/dev/null 2>&1 || refuse "jq is not installed (the plan gate needs it too)"
