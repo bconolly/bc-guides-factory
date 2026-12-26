@@ -102,6 +102,7 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
 | Existing code read first (optional) | n/a | `existing-code` skill, read-only, writes `docs/plan/existing-code.md` for the interview to read |
 | Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test (or, for a behaviour-preserving change such as a rename, a change route), a one-row plan you approve, then `build-slice` with both reviewers |
+| Closing a finished feature or bug, before merge | n/a | `close-feature` skill: folds it into the shared plan files, archives it, asks for your yes, then runs `close-check.sh` |
 | Re-run a fixed task list after a harness change (optional) | n/a | `eval-set` skill and `docs/eval-tasks.md`: tasks and criteria taken from real failures, re-run after any change to an agent, skill or hook |
 | Shared agent workflow for other recurring work (optional) | n/a | `new-factory` skill: notice, plan, shadow run, then improve, with a one-page brief in `docs/factories/` |
 | Clean up a change for reuse, simplification, efficiency and altitude (optional) | n/a | `/simplify` skill: four read-only review angles, fixes go to the `techmarine` agent. Unproven |
@@ -120,7 +121,7 @@ A hook holds the plan gate, so approval is more than a request. If your project 
 
 The gate is not a sandbox. A Bash command can write past it, so don't work around it. The full limits are in [docs/plan-gate.md](docs/plan-gate.md).
 
-Features can be planned and built in parallel, each with its own plan. See [template/docs/parallel-items.md](template/docs/parallel-items.md), which also says what is not built yet.
+Features can be planned and built in parallel, each with its own plan. See [template/docs/parallel-items.md](template/docs/parallel-items.md).
 
 ## Optional capabilities
 
