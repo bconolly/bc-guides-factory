@@ -1381,5 +1381,15 @@ for c in rm rmdir; do
   rmdir "$left"; ans_run "$d" >/dev/null; rc=$?
   check "write check: it installs once that is removed" "[ $rc -eq 0 ] && [ -s $d/.claude/settings.json ]"
 done
+# A read-only .claude is no obstacle when there is nothing to write in it.
+for flag in '' --upgrade; do
+  u=$(new); base_install "$u"; hand_over "$u"; chmod -R a-w "$u/.claude"; ub=$(tree_of "$u"); out=$(as_user $flag "$u" </dev/null); rc=$?
+  check "write check: a ${flag:-plain re-run} with nothing to write passes over a read-only .claude" "[ $rc -eq 0 ] && [ \"\$(tree_of $u)\" = \"\$ub\" ]"
+  chmod -R u+w "$u/.claude"
+done
+d="$(new)/x
+  bash evil"; mkdir "$d"; out=$(PATH="$w:$PATH" ans_run "$d")
+out=$(printf '%s\n' "$out" | sed -n '/^Cannot write to/,$p')
+check "write check: a newline in the folder name cannot fake a command line in the refusal" "[ \$(printf '%s\n' \"\$out\" | grep -c '^  bash ') -eq 1 ] && printf '%s' \"\$out\" | grep -q '^Cannot write to .*bash evil.*nothing was changed'"
 fi
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

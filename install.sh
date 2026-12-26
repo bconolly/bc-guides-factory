@@ -192,7 +192,7 @@ probe_clean() {
 write_refused() {
   probe_clean
   {
-    printf 'Cannot write to %s, so nothing was changed. Inside Claude Code or another sandbox, run the installer in your own terminal:\n' "$(printf '%s' "$1" | clean)"
+    printf 'Cannot write to %s, so nothing was changed. Inside Claude Code or another sandbox, run the installer in your own terminal:\n' "$(printf '%s' "$1" | clean | tr -d '\n')"
     printf '  bash %q' "$(dirname "$SRC")/install.sh"; printf ' %q' "${rerun[@]}"; echo
     echo "Otherwise check that path: its permissions, and that it is not a file where a folder belongs."
   } >&2
@@ -232,10 +232,12 @@ base_scope() {
   elif [ "$setup_done" = 0 ]; then echo all
   elif base_ok; then echo manifest; fi
 }
+# $1 is the base scope; the rest are the template files about to be written. A record that would not change is not tried.
 check_record() {
-  [ -n "$1" ] && [ -n "$hasher" ] || return 0
-  can_write "$base_rel/manifest.sha256" beside
-  [ "$1" = manifest ] || can_write "$base_rel/CLAUDE.md" beside
+  local scope="$1" m="$TARGET/$base_rel/manifest.sha256" c="$TARGET/$base_rel/CLAUDE.md"; shift
+  [ -n "$scope" ] && [ -n "$hasher" ] || return 0
+  { [ -f "$m" ] && manifest_lines "$@" | cmp -s - "$m"; } || can_write "$base_rel/manifest.sha256" beside
+  [ "$scope" = manifest ] || { [ -f "$c" ] && cmp -s "$SRC/CLAUDE.md" "$c"; } || can_write "$base_rel/CLAUDE.md" beside
 }
 
 # --- Base record: .claude/harness-base/ holds a copy of the template CLAUDE.md and a manifest of sha256 hashes of the
@@ -280,19 +282,24 @@ put_if_changed() {
   if [ -f "$TARGET/$2" ] && [ ! -L "$TARGET/$2" ] && cmp -s "$1" "$TARGET/$2"; then return 0; fi
   if put_file "$1" "$2"; then echo "  wrote $2"; written+=("$2"); fi
 }
-# A manifest line for each replace-set file that now equals the template (the template's hash), else the old line if there was
-# one (an owner's edited copy is never recorded). A ci.yml equal to the template is recorded whatever the stack says. Then the
-# template CLAUDE.md as the base.
+# A manifest line for each replace-set file that equals the template, or is named in the arguments as about to be written
+# (the template's hash), else the old line if there was one (an owner's edited copy is never recorded). A ci.yml equal to the
+# template is recorded whatever the stack says.
+manifest_lines() {
+  local f rel h q
+  while IFS= read -r -d '' f; do
+    rel="${f#"$SRC"/}"; in_replace_set "$rel" || continue
+    if in_list "$rel" "$@" || { [ -f "$TARGET/$rel" ] && [ ! -L "$TARGET/$rel" ] && cmp -s "$f" "$TARGET/$rel"; }; then h="$(hash_of "$f")"; else h="$(mf_hash "$rel")"; fi
+    if [ -z "$h" ] && [ "$base_present" = 0 ] && [ ! -e "$TARGET/$rel" ]; then for q in "${left_out[@]+"${left_out[@]}"}"; do [ "$q" != "$rel" ] || h="$(hash_of "$f")"; done; fi
+    [ -z "$h" ] || printf '%s  %s\n' "$h" "$rel"
+  done < <(find "$SRC" -type f -print0) | LC_ALL=C sort
+}
+# The manifest, then the template CLAUDE.md as the base.
 write_base() {
   # "manifest" as $1: a plain re-run of the installer, which did not merge CLAUDE.md, so the base CLAUDE.md is left as it is.
   if [ -z "$hasher" ]; then echo "Neither sha256sum nor shasum was found, so the base record was not written. A later --upgrade cannot tell your edits from old template text."; return 0; fi
-  local f rel h m q; m="$(mktemp)"; chmod 644 "$m"
-  while IFS= read -r -d '' f; do
-    rel="${f#"$SRC"/}"; in_replace_set "$rel" || continue
-    if [ -f "$TARGET/$rel" ] && [ ! -L "$TARGET/$rel" ] && cmp -s "$f" "$TARGET/$rel"; then h="$(hash_of "$f")"; else h="$(mf_hash "$rel")"; fi
-    if [ -z "$h" ] && [ "$base_present" = 0 ] && [ ! -e "$TARGET/$rel" ]; then for q in "${left_out[@]+"${left_out[@]}"}"; do [ "$q" != "$rel" ] || h="$(hash_of "$f")"; done; fi
-    [ -z "$h" ] || printf '%s  %s\n' "$h" "$rel"
-  done < <(find "$SRC" -type f -print0) | LC_ALL=C sort > "$m"
+  local m; m="$(mktemp)"; chmod 644 "$m"
+  manifest_lines > "$m"
   put_if_changed "$m" "$base_rel/manifest.sha256"; [ "${1:-}" = manifest ] || put_if_changed "$SRC/CLAUDE.md" "$base_rel/CLAUDE.md"
   rm -f "$m"
 }
@@ -664,7 +671,7 @@ up_check_writes() {
   if [ "$rm_yes" = 1 ]; then for rel in "${rm_offer[@]}"; do can_write "$rel" beside; done; fi
   [ "$base_present" = 1 ] || [ -e "$TARGET/CLAUDE.harness.md" ] || can_write CLAUDE.harness.md
   ! needs_backup || can_create ".harness-backup/write-check.$$"
-  check_record "$(base_scope)"
+  check_record "$(base_scope)" "${rep[@]+"${rep[@]}"}" "${add[@]+"${add[@]}"}"
 }
 up_backup() {
   local ts n=0 rel; backup=""
@@ -847,7 +854,7 @@ check_writes() {
   for rel in "${to_copy[@]+"${to_copy[@]}"}"; do can_write "$rel"; done
   [ "$harness_new" = 0 ] || can_write CLAUDE.harness.md
   [ "$setup_done$reconf" != 11 ] || can_write CLAUDE.md
-  check_record "$(base_scope)"
+  check_record "$(base_scope)" "${to_copy[@]+"${to_copy[@]}"}"
 }
 # The plan can be out of date by now, so put_file looks at each path again as it writes.
 apply_copy() {
