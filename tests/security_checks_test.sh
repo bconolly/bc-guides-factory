@@ -540,6 +540,8 @@ ARMATURE_NOW=soon nd "$BASE"
 check "lock: an unexpected error exits 2" test "$code" = 2
 mkdir "$R/alone"; cp "$ND" "$R/alone/"
 check "lock: a missing ci_text.py exits 2" test "$(rc python3 -I "$R/alone/check-new-deps.py" "$BASE")" = 2
+cp "$CT" "$R/alone/"
+check "lock: a missing dependency_files.py exits 2" test "$(rc python3 -I "$R/alone/check-new-deps.py" "$BASE")" = 2
 check "lock: running the scripts writes no bytecode beside them" test ! -e "${ND%/*}/__pycache__"
 
 GOOD=$(pkg base 1.0.0 "$PUB")
