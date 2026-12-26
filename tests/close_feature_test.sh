@@ -221,7 +221,7 @@ case_ "the harness header spellings are skipped" 'rows "$A/progress.md" "| Task 
 
 hostile_refused() {
   local id
-  for id in '' . .. ../F1 F1/.. a/b 'a b' $'F1\nx' $'F1\e[2J' é '$(touch pwned)' '*'; do
+  for id in '' . .. ../F1 F1/.. a/b 'a b' $'F1\nx' $'F1\e[2J' é '$(touch pwned)' '*' --root; do
     run "$id"; [ "$RC" = 1 ] && [ "$OUT" = 'CLOSE: give one item id of letters, digits, . _ or -, not starting with -' ] || { printf '%q rc=%s %s\n' "$id" "$RC" "$OUT"; return 1; }
   done
   run; [ "$RC" = 1 ] || return 1

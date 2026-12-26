@@ -1319,7 +1319,12 @@ check "the new bug command refuses a link at docs, docs/plan, items or archive (
 for k in "$ROOT_AT" "$LEGACY_AT"; do
   check "the root marker command refuses a link at docs, docs/plan or APPROVED: $k (AC-181)" lk_refuses "$PAS" "$k" "$RLINK" docs docs/plan docs/plan/APPROVED
 done
-check "intent-interview makes no item folder through a link (AC-181)" lk_refuses "$II" 'mkdir -p docs/plan/items/<id>' "$LINK" "${ITEM_LINKS[@]}"
+check "intent-interview makes no item folder through a link (AC-181)" lk_refuses "$II" 'mkdir -p docs/plan/items/<id>' "$LC --item <id>" "${ITEM_LINKS[@]}"
+ii_option_id() {
+  local base c DOC_ID=--root
+  base=$(nf_dir) && cl_install "$base" && mkdir -p "$base/docs/plan/items" && c=$(doc_cmd "$II" 'mkdir -p docs/plan/items/<id>') && links_refused "$base" "$c" docs/plan/items
+}
+check "intent-interview makes no folder for an option-like item id through a link" ii_option_id
 check "intent-interview moves no root plan through a link (AC-181)" lk_refuses "$II" "$ARCH_AT" "$ALINK" docs docs/plan docs/plan/archive docs/plan/archive/root-20260102
 cl_links() {
   local base back c DOC_ID=FEAT-a; base=$(nf_dir) && git -C "$base" init -q && cl_install "$base" && mkdir -p "$base/docs/plan/items/FEAT-a" "$base/docs/plan/archive/old" && echo p > "$base/docs/plan/items/FEAT-a/plan.md" && git -C "$base" add docs || return 1
@@ -1370,6 +1375,23 @@ helper_refused() {
 }
 cl_helper_refused() { helper_refused 'check-links: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid item_branch_of item_branch_valid item_no_link_below' "$CLR" FEAT-a; }
 check "check-links.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh (AC-181)" cl_helper_refused
+cl_option_id() {
+  local base k c id DOC_ID
+  for id in --root --archive --branch; do
+    DOC_ID=$id; base=$(nf_dir) && git -C "$base" init -q && git -C "$base" symbolic-ref HEAD refs/heads/claude/x && cl_install "$base" &&
+      mkdir -p "$base/docs/plan/items" "$base/docs/plan/archive/$id" && : > "$base/docs/plan/items/.gitkeep" &&
+      echo p > "$base/docs/plan/archive/$id/plan.md" && echo a > "$base/docs/plan/archive/$id/APPROVED" && git -C "$base" add docs || return 1
+    for k in 'git mv docs/plan/items/<id>' 'git mv docs/plan/archive/<id>'; do
+      c=$(doc_cmd "$SK/close-feature/SKILL.md" "$k") && links_refused "$base" "$c" docs/plan/items || return 1
+    done
+  done
+}
+check "close-feature's commands refuse an option-like item id and write nothing outside" cl_option_id
+cl_one_line() {
+  local d=$1 want=$2 out; shift 2
+  if out=$(cd "$d" && "$@" 2>&1); then echo "passed: $want"; return 1; fi
+  [ "$out" = "$want" ] || { printf 'wanted %q got %q\n' "$want" "$out"; return 1; }
+}
 cl_bad_args() {
   local d a out before; d=$(nf_dir) && mkdir -p "$d/docs/plan/items" && cl_install "$d" && before=$(cd "$d" && find . | sort) || return 1
   for a in '' . .. a/b ../x 'a b' $'a\nb' $'caf\xc3\xa9' --roots -x '*'; do
@@ -1377,15 +1399,15 @@ cl_bad_args() {
     [[ $out == 'check-links: '* && $out != *$'\n'* ]] || { echo "not one line for $a: $out"; return 1; }
   done
   if (cd "$d" && bash "$CLR") 2>/dev/null || (cd "$d" && bash "$CLR" FEAT-a FEAT-b) 2>/dev/null; then echo "wrong argument count passed"; return 1; fi
-  (cd "$d" && bash "$CLR" FEAT-a && bash "$CLR" --root && bash "$CLR" --archive) && [ "$(cd "$d" && find . | sort)" = "$before" ]
+  cl_one_line "$d" 'check-links: not an item id' bash "$CLR" --item '' || return 1
+  for a in --root --archive --branch a/b ..; do cl_one_line "$d" 'check-links: not an item id' bash "$CLR" --item "$a" || return 1; done
+  for a in --item '--item FEAT-a FEAT-b' '--root FEAT-a' 'FEAT-a --item'; do
+    cl_one_line "$d" 'check-links: expected an item id, --item <id>, --root, --archive or --branch' bash "$CLR" $a || return 1
+  done
+  (cd "$d" && bash "$CLR" --item FEAT-a && bash "$CLR" FEAT-a && bash "$CLR" --root && bash "$CLR" --archive) && [ "$(cd "$d" && find . | sort)" = "$before" ]
 }
 check "close-check.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh" helper_refused 'CLOSE: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid item_no_link_below' .claude/skills/close-feature/close-check.sh FEAT-a
 check "check-links.sh refuses bad ids and arguments with one line, writes nothing and passes a clean tree (AC-181)" cl_bad_args
-cl_one_line() {
-  local d=$1 want=$2 out; shift 2
-  if out=$(cd "$d" && "$@" 2>&1); then echo "passed: $want"; return 1; fi
-  [ "$out" = "$want" ] || { printf 'wanted %q got %q\n' "$want" "$out"; return 1; }
-}
 cl_below() {
   local d f c dir=docs/plan/items/FEAT-a; d=$(nf_dir) && mkdir -p "$d/$dir/mockups" "$d/docs/plan/archive/old" "$d/fake" && cl_install "$d" &&
     printf '#!/bin/sh\nexit 1\n' > "$d/fake/find" && chmod +x "$d/fake/find" &&
