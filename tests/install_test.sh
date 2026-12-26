@@ -2,11 +2,10 @@
 # Tests for install.sh. Run: bash tests/install_test.sh
 # Needs GNU tools: the tests use GNU sed -i (on macOS install gsed, or change each sed -i to sed -i ''), and sha256sum.
 set -u
-PART=${ARMATURE_INSTALL_PART-}
-if [ -n "${ARMATURE_INSTALL_PART+set}" ] && [ "$PART" != 1 ] && [ "$PART" != 2 ]; then echo "ARMATURE_INSTALL_PART must be 1 or 2, or unset, got '$PART'" >&2; exit 2; fi
-in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
+. "$ROOT/tests/_lib.sh" || exit 1
+split_part ARMATURE_INSTALL_PART
 . "$ROOT/tests/_seed.sh" || exit 1
 check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 new() { local d; d=$(mktemp -d) && [ -d "$d" ] || { echo "mktemp failed" >&2; kill -TERM $$; return 1; }; printf '%s\n' "$d"; }

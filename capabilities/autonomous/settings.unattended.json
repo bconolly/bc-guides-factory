@@ -69,6 +69,8 @@
       "Bash(ssh:*)",
       "Bash(sudo:*)",
       "Edit(docs/plan/APPROVED)",
+      "Edit(docs/plan/items/*/plan.md)",
+      "Edit(docs/plan/items/*/APPROVED)",
       "Edit(.git/**)",
       "Edit(.gitattributes)",
       "Edit(.claude/**)",

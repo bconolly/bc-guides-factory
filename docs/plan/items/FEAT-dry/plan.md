@@ -4,7 +4,7 @@ Status: draft, 25/12/2026. Not approved. No code until the owner approves this p
 
 ## Intent
 
-Give each security check one implementation, and pin the copies that must stay. Covers the 12 duplicates in `docs/plan/deferred.md` rows S50-T6-fix1-code-6 and S50-T6-fix1-code-7, and the missing drift check in row S50-T7-sec-16. No plan gate decision changes. Four open questions for the owner are at the end of `intent.md`.
+Give each security check one implementation, and pin the copies that must stay. Covers the 12 duplicates in `docs/plan/deferred.md` rows S50-T6-fix1-code-6 and S50-T6-fix1-code-7, and the missing drift check in row S50-T7-sec-16. No plan gate decision changes. The owner's four answers of 26/12/2026 are in `intent.md`, with what to check before approval.
 
 ## UX and acceptance criteria
 
