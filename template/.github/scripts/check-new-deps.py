@@ -40,7 +40,11 @@ MIN_VERSION_AGE_DAYS = 7
 CARGO_PUBLIC_SOURCES = ("registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/")
 NPM_REGISTRY = "https://registry.npmjs.org/"
 NPM_NAME = r"(@[\w.~!*'()-]+/)?[\w~!*'()-][\w.~!*'()-]*"
-Locked = namedtuple("Locked", "kind name version source integrity", defaults=[""])
+NPM_RANGE_WORD = r"-|[\^~<>=]*(v?(\d+|[xX*])(\.(\d+|[xX*])(\.(\d+|[xX*])([-+][\w.+-]+)?)?)?)?"
+NPM_SHRINKWRAP = "has its own npm-shrinkwrap.json, so npm installs what that lists, unchecked"
+NPM_UNRESOLVED = 'no "resolved" URL: set it to {} and keep npm\'s omit-lockfile-registry-resolved off'
+NPM_TAG = "an entry asks for this tag, which npm ci may fetch in place of an entry with no resolved URL"
+Locked = namedtuple("Locked", "kind name version source integrity issue", defaults=["", ""])
 Published = namedtuple("Published", "date url hashes", defaults=["", frozenset()])
 ALLOWLIST = ".github/new-dependency-allowlist.txt"
 CARGO_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
@@ -144,37 +148,63 @@ def registry_spec(spec):
                 or any(c in spec for c in ":/\\"))
 
 
-def npm_locked(text):
-    """Locked versions in a package-lock.json or npm-shrinkwrap.json, and the specs in it that are not
-    registry ones. npm installs what is under a node_modules folder, whatever the entry says of itself;
-    the root, a workspace folder and a link are local."""
-    data = json.loads(text)
-    packages = data.get("packages") if isinstance(data, dict) else None
-    if not isinstance(packages, dict):
-        raise ValueError("no packages table (lockfileVersion 1?): run npm install with npm 7 or later")
-    locked = set()
+def npm_range(spec):
+    """A range is made of version-like words; npm takes any other registry spec as a tag."""
+    words = re.split(r"\s+|\|\|", spec.rpartition("@")[2] if spec.startswith("npm:") else spec)
+    return all(re.fullmatch(NPM_RANGE_WORD, word, re.ASCII) for word in words if word)
+
+
+def npm_entries(data):
+    """The entries of a lock file in the shape npm 7 and later write. In any other shape npm reads
+    fields this check would not, so it is refused."""
+    version, packages = (data.get("lockfileVersion"), data.get("packages")) if isinstance(data, dict) else (0, 0)
+    if type(version) is not int or version not in (2, 3) or not isinstance(packages, dict):
+        raise ValueError("not lockfileVersion 2 or 3 with a packages table: run npm install with npm 7 or later")
     for location, entry in packages.items():
-        if not location:
-            continue
         if not isinstance(entry, dict):
-            raise ValueError("a package entry is not a table")
-        if entry.get("link") is True:
+            raise ValueError(f'entry "{location}" is not a table')
+        if any(key.startswith("_") for key in entry):
+            raise ValueError(f'entry "{location}" has a key starting with _, which npm obeys but does not write')
+    return packages
+
+
+def npm_locked(text):
+    """Locked versions in a package-lock.json or npm-shrinkwrap.json, and the specs in it that npm ci
+    could install something else for. npm installs what is under a node_modules folder, whatever the
+    entry says of itself; the root, a workspace folder and a link are local."""
+    packages = npm_entries(json.loads(text))
+    bundlers = tuple(f"{at}/node_modules/" for at, entry in packages.items()
+                     if at and isinstance(entry.get("bundleDependencies"), list) and entry["bundleDependencies"])
+    locked, tags, unresolved = set(), [], set()
+    for location, entry in packages.items():
+        if not location or entry.get("link") is True:
             continue
         installed = "node_modules" in location.lower().replace("\\", "/").split("/")
         for table in NPM_TABLES:
             specs = entry.get(table) or {}
             if not (isinstance(specs, dict) and all(isinstance(spec, str) for spec in specs.values())):
-                raise ValueError(f"{table} is not a table of text")
-            locked.update(Locked("npm", dep, spec, spec) for dep, spec in specs.items()
-                          if not (registry_spec(spec) or (not installed and spec.startswith(("file:", ".")))))
+                raise ValueError(f'entry "{location}": {table} is not a table of text')
+            for dep, spec in specs.items():
+                if registry_spec(spec):
+                    tags += [] if npm_range(spec) else [(dep, spec)]
+                elif installed or not spec.startswith(("file:", ".")):
+                    locked.add(Locked("npm", dep, spec, spec))
         if not installed:
             continue
-        name = entry.get("name") or location.rpartition("node_modules/")[2]
-        version = entry.get("version")
-        resolved, integrity = ("" if entry.get(k) is None else entry[k] for k in ("resolved", "integrity"))
-        if not (all(isinstance(f, str) for f in (name, version, resolved, integrity)) and version):
-            raise ValueError("a package needs a version, and its fields must be text")
-        locked.add(Locked("npm", name, version, resolved, integrity))
+        folder = location.rpartition("node_modules/")[2]
+        name = entry.get("name") or folder
+        version, resolved, integrity = ("" if entry.get(k) is None else entry[k]
+                                        for k in ("version", "resolved", "integrity"))
+        foreign = resolved and not str(resolved).startswith(NPM_REGISTRY)
+        if not (all(isinstance(f, str) for f in (name, version, resolved, integrity)) and (version or foreign)):
+            raise ValueError(f'entry "{location}" needs a version, and its fields must be text')
+        issue = NPM_SHRINKWRAP if entry.get("hasShrinkwrap") not in (None, False) else ""
+        if not resolved:
+            unresolved.add(folder)
+            if not (entry.get("inBundle") is True and location.startswith(bundlers)):
+                issue = issue or NPM_UNRESOLVED
+        locked.add(Locked("npm", name, version, resolved, integrity, issue))
+    locked.update(Locked("npm", dep, spec, spec, issue=NPM_TAG) for dep, spec in tags if dep in unresolved)
     return locked
 
 
@@ -279,8 +309,13 @@ def report(flagged):
         say(f"FLAGGED  {line}")
 
 
+def redacted(text):
+    """A URL can carry a token or a presigned query, so neither is printed."""
+    return re.sub(r"\?[^#]*", "?***", re.sub(r"://(?!git@)[^/?#]*@", "://***@", text))
+
+
 def version_label(item):
-    return f"{item.kind}:{item.name}@{item.version}"
+    return f"{item.kind}:{item.name}@{redacted(item.version)}"
 
 
 def needs_lookup(item):
@@ -291,11 +326,7 @@ def needs_lookup(item):
 
 
 def foreign_line(item):
-    """An npm URL can carry a token or a presigned query, so neither is printed."""
-    line = f"{version_label(item)}: not from the public registry ({item.source})"
-    if item.kind == "npm":
-        line = re.sub(r"\?[^#@)\s]*", "?***", re.sub(r"://[^/?#\s]*@", "://***@", line))
-    return line
+    return f"{version_label(item)}: " + (item.issue or f"not from the public registry ({redacted(item.source)})")
 
 
 def publish_dates(wanted, fixture):
@@ -333,6 +364,8 @@ def check_versions(added, fixture, now):
         elif now - published.date < limit:
             flagged.append(f"{label}: published {published.date:%d/%m/%Y}, under {MIN_VERSION_AGE_DAYS} days ago")
             ready = max(ready or published.date + limit, published.date + limit)
+        elif item.issue:
+            flagged.append(f"{label}: {item.issue.format(published.url)}")
         else:
             say(f"ok       {label} (published {published.date:%d/%m/%Y})")
     report(flagged)
@@ -346,6 +379,8 @@ def registry_created(dep, fixture):
     """First publish time of a package, or None if the registry does not have it."""
     if fixture is not None:
         value = fixture.get(dep)
+        if isinstance(value, int):
+            raise CheckError(f"{dep}: HTTP {value}")
         return datetime.fromisoformat(value) if value else None
     kind, name = dep.split(":", 1)
     if kind == "cargo":
@@ -357,9 +392,9 @@ def registry_created(dep, fixture):
         return None
     try:
         data = json.loads(body)
-    except json.JSONDecodeError as err:
-        raise CheckError(f"{url}: {err}") from err
-    created = data["crate"]["created_at"] if kind == "cargo" else (data.get("time") or {}).get("created")
+        created = data["crate"]["created_at"] if kind == "cargo" else data["time"]["created"]
+    except (ValueError, KeyError, TypeError, AttributeError) as err:
+        raise CheckError(f"{url}: unreadable reply ({type(err).__name__})") from err
     date = parsed_date(created)
     if date is None:
         raise CheckError(f"{url}: no creation time in the response")

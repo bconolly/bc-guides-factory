@@ -519,6 +519,8 @@ for other in 'git+https://github.com/serde-rs/serde#abc123' 'registry+https://ex
   pkg base 1.0.0 "$other" > moved/Cargo.lock; commit_all other >/dev/null; nd "$BASE"
   check "lock: the same version from $other is flagged" says "FLAGGED  cargo:base@1.0.0: not from the public registry ($other)"
 done
+pkg base 1.0.0 'git+https://u:hunter2@h.test/r?token=abc#1' > moved/Cargo.lock; commit_all secret >/dev/null; nd "$BASE"
+check "lock: a source is printed without its secrets" says 'FLAGGED  cargo:base@1.0.0: not from the public registry (git+https://***@h.test/r?***#1)'
 pkg young 1.0.0 "$PUB" | rooted > moved/Cargo.lock; commit_all root >/dev/null; nd "$BASE"
 check "lock: a young crate in [root] fails" says 'FLAGGED  cargo:young@1.0.0: published 24/12/2026, under 7 days ago'
 pkg base 1.0.0 'git+https://example.com/r#1' | rooted > moved/Cargo.lock; commit_all root >/dev/null; nd "$BASE"
@@ -641,11 +643,48 @@ for case in 'undated 1.0.0|no publish date' 'odd 1.0.0|no publish date' 'base 9.
   read -r n v <<<"${case%|*}"; one "$(entry "$n" "$v" '' "{\"name\":\"$n\"}")"
   check "npm: $n $v fails: ${case#*|}" only "FLAGGED  npm:$n@$v: ${case#*|}"
 done
-one '{"name":"base","version":"1.0.0"}'
-check "npm: without resolved, the name and version are still looked up" says 'ok       npm:base@1.0.0 (published 01/01/2020)'
+bare="no \"resolved\" URL: set it to $(tgz base 1.0.0) and keep npm's omit-lockfile-registry-resolved off"
+for meta in '{}' '{"inBundle":true}'; do
+  one "$(entry base 1.0.0 '' "$(jq -c '.name = "base"' <<<"$meta")")"
+  check "npm: an entry with no resolved, $meta, that nothing bundles is flagged with the URL to add" only "FLAGGED  npm:base@1.0.0: $bare"
+done
+for case in '["x"]|0' 'true|1' '[]|1'; do
+  lock node_modules/p "$(entry base 1.0.0 "$(tgz base 1.0.0)" "{\"name\":\"base\",\"bundleDependencies\":${case%|*}}")" \
+    node_modules/p/node_modules/x "$(entry base 1.0.0 '' '{"name":"base","inBundle":true,"integrity":"sha1-AP8="}')" > package-lock.json
+  commit_all bundled >/dev/null; nd "$BASE"
+  check "npm: a bundled entry needs no resolved only under a list of bundled names (${case%|*})" test "$code" = "${case#*|}"
+done
+one "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","hasShrinkwrap":true}')"
+check "npm: a package with its own shrinkwrap is flagged" only 'FLAGGED  npm:base@1.0.0: has its own npm-shrinkwrap.json, so npm installs what that lists, unchecked'
+peer='{"name":"base","peerDependencies":{"x":"npm:young@latest","y":"next"}}'
+one "$(entry base 1.0.0 "$(tgz base 1.0.0)" "$peer")"
+check "npm: a tag spec is fine while nothing lacks a resolved URL" test "$code" = 0
+lock node_modules/p "$(entry base 1.0.0 "$(tgz base 1.0.0)" "$(jq -c '.bundleDependencies = ["z"]' <<<"$peer")")" \
+  node_modules/p/node_modules/x "$(entry base 1.0.0 '' '{"name":"base","inBundle":true}')" > package-lock.json
+commit_all tag >/dev/null; nd "$BASE"
+check "npm: a tag spec for an entry with no resolved URL is flagged, as npm would fetch the tag" \
+  only "$(printf '%s\n' 'FLAGGED  npm:x@npm:young@latest: an entry asks for this tag, which npm ci may fetch in place of an entry with no resolved URL' 'ok       npm:base@1.0.0 (published 01/01/2020)' 'ok       npm:base@1.0.0 (published 01/01/2020)')"
+for lv in 1 4 '"3"' true null; do
+  jq -n "{lockfileVersion: $lv, packages: {}}" > package-lock.json; commit_all lv >/dev/null; nd "$BASE"
+  check "npm: lockfileVersion $lv exits 2" test "$code" = 2 -a "$(grep -c 'lockfileVersion 2 or 3' <<<"$out")" = 1
+done
+lock node_modules/base "$(entry base 1.0.0)" | jq '.lockfileVersion = 2' > package-lock.json; commit_all lv2 >/dev/null; nd "$BASE"
+check "npm: lockfileVersion 2 is read" test "$code" = 0
+for case in '""|{"version":"1.0.0","_resolved":"u"}' 'node_modules/x|{"version":"1.0.0","_resolved":"u"}' \
+  'node_modules/x|{"link":true,"_integrity":"i"}' 'w/x|{"_hasShrinkwrap":true}' 'node_modules/x|{}'; do
+  at=${case%%|*}; at=${at//\"/}
+  lock "$at" "${case#*|}" > package-lock.json; commit_all under >/dev/null; nd "$BASE"
+  check "npm: ${case#*|} at '$at' exits 2 and names the entry" test "$code" = 2 -a "$(grep -c "entry \"$at\"" <<<"$out")" = 1
+done
+one '{"name":"base","resolved":"git+https://h.test/r#1"}'
+check "npm: a git package with no version is flagged, not unreadable" only 'FLAGGED  npm:base@: not from the public registry (git+https://h.test/r#1)'
+one "$(entry base 'https://u:hunter2@h.test/a.tgz?sig=abc' '' '{"name":"base"}')"
+check "npm: a URL as a version is printed without its secrets" only 'FLAGGED  npm:base@https://***@h.test/a.tgz?***: not found in the registry'
+one "$(entry base 1.0.0 'https://h.test/b?k=a@b)c d#f' '{"name":"base"}')"
+check "npm: nothing of a query string is printed" only 'FLAGGED  npm:base@1.0.0: not from the public registry (https://h.test/b?***#f)'
 for url in "$(tgz young 1.0.0)" 'https://example.com/base-1.0.0.tgz' 'git+ssh://git@github.com/a/b.git#1' 'file:vendor/base.tgz'; do
-  one "$(entry base 1.0.0 "$url")"
-  check "npm: resolved $url is not the public source" test "$code" = 1 -a "$(grep -c '^FLAGGED  npm:x@1.0.0\|^FLAGGED  npm:base@1.0.0: not from the public registry' <<<"$out")" = 1
+  one "$(entry base 1.0.0 "$url" '{"name":"base"}')"
+  check "npm: resolved $url is not the public source" only "FLAGGED  npm:base@1.0.0: not from the public registry ($url)"
 done
 one "$(entry base 1.0.0 'https://me:hunter2@example.com/b.tgz?X-Amz-Signature=abc' '{"name":"base"}')"
 check "npm: credentials and query strings in a URL are not printed" only 'FLAGGED  npm:base@1.0.0: not from the public registry (https://***@example.com/b.tgz?***)'
@@ -660,9 +699,9 @@ done
 one "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","dependencies":{"a":"^1 || >=2.0.0-rc.1","b":"latest","c":"npm:@s/n@~1.2","d":"*","e":""}}')"
 check "npm: ranges, tags and npm: aliases are registry specs" test "$code" = 0
 jq -n '{lockfileVersion: 1, dependencies: {base: {version: "1.0.0"}}}' > package-lock.json; commit_all v1 >/dev/null; V1=$(git rev-parse HEAD); nd "$BASE"
-check "npm: a lockfileVersion 1 file at HEAD exits 2" test "$code" = 2 -a "$(grep -c 'package-lock.json.*no packages table' <<<"$out")" = 1
-for bad in '[]' '{"packages":[]}' '{"packages":{"node_modules/x":1}}' '{"packages":{"node_modules/x":{"resolved":"a"}}}' \
-  '{"packages":{"node_modules/x":{"version":"1","resolved":5}}}' '{"packages":{"node_modules/x":{"version":"1","dependencies":{"a":1}}}}'; do
+check "npm: a lockfileVersion 1 file at HEAD exits 2" test "$code" = 2 -a "$(grep -c 'package-lock.json.*lockfileVersion 2 or 3' <<<"$out")" = 1
+for bad in '[]' '{"lockfileVersion":3,"packages":[]}' '{"lockfileVersion":3,"packages":{"node_modules/x":1}}' '{"lockfileVersion":3,"packages":{"node_modules/x":{"resolved":"https://registry.npmjs.org/a"}}}' \
+  '{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"1","resolved":5}}}' '{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"1","dependencies":{"a":1}}}}'; do
   echo "$bad" > package-lock.json; commit_all bad >/dev/null; nd "$BASE"
   check "npm: $bad exits 2" test "$code" = 2 -a "$(grep -c 'cannot read package-lock.json' <<<"$out")" = 1
 done
@@ -675,6 +714,11 @@ ARMATURE_DEPS_REGISTRY_FIXTURE="$R/bad.json" nd "$BASE"
 check "npm: a failed lookup exits 2" test "$code" = 2
 check "npm: and hides neither a young version nor a new name found beside it" \
   test "$(grep -cE '^FLAGGED  (npm:young@1.0.0|npm:ghost): ' <<<"$out")" = 2
+
+jq '. + {"npm:zz": 503, "npm:ghost": null}' "$R/npm.json" > "$R/bad.json"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/bad.json" nd "$BASE"
+check "npm: a failed name lookup does not hide a young version" \
+  test "$code" = 2 -a "$(grep -cE '^FLAGGED  (npm:young@1.0.0|npm:ghost): ' <<<"$out")" = 2
 
 newrepo npmprop
 seed_rng $((RANDOM + 1))
@@ -706,7 +750,7 @@ for case in range(200):
             entry["resolved"] = url
         packages.setdefault(where, entry)
         if packages[where] is entry:
-            want.write(f"{'FLAGGED' if kind == 'changed' else 'ok'} npm:{name}@1.0.0\n")
+            want.write(f"{'ok' if kind == 'exact' else 'FLAGGED'} npm:{name}@1.0.0\n")
     with open(f"c{case}.json", "w") as handle:
         json.dump({"lockfileVersion": 3, "packages": packages}, handle)
 open(out + "/npm.rows", "w").write("\n".join(rows) + "\n")
@@ -782,11 +826,17 @@ elif case == "undated":
     for value in (None, "", "yesterday", "2020-01-02T03:04:05", 5):
         stub(io.BytesIO(json.dumps({"crate": {"created_at": value}}).encode()))
         assert "no creation time in the response" in refused(lambda: nd.registry_created("cargo:a", None))
+elif case == "odd":
+    for body in ({}, [], {"crate": None}, {"crate": {}}, 5):
+        for dep in ("cargo:a", "npm:a"):
+            stub(io.BytesIO(json.dumps(body).encode()))
+            refused(lambda: nd.registry_created(dep, None))
 EOF2
 live() { python3 -I "$R/live.py" "${NDL:-$ND}" "$1"; }
 check "live registry: a 404 is a missing package" live missing
 check "live registry: an HTTP error, a network error or a cut-off reply is no answer" live failed
 check "live registry: crates.io and npm replies give the first publish date" live dates
+check "live registry: a reply of the wrong shape is no answer" live odd
 check "live registry: a creation date that is missing or odd is no answer" live undated
 
 newrepo text
