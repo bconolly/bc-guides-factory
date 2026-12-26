@@ -6,4 +6,3 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
-| FEAT-records-T1-sec-3 | FEAT-records-T1 | a record edit an agent leaves uncommitted is not shown before the done commit; show git diff HEAD on the record files first, with the same stop rule (template/.claude/skills/build-slice/SKILL.md:35) | inquisitor | open |
