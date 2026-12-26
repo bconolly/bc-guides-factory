@@ -99,6 +99,46 @@ prop_pinned() {
   [ "$yes" -gt 0 ] && [ "$no" -gt 0 ]
 }
 check "property: over 120 generated workflows and missing or unreadable paths, actions_pinned is true only when the file has a uses: line and every one is pinned" prop_pinned
+word_case() { printf '  - uses: a/b@%s\n%b\n' "$H" "$1" > "$Y/word.yml"; }
+for v in '    \043 reuses the "cargo" cache' '\043 pauses at night' '    \043 it causes [USESx]' '    reuses: x' '    x: excuses' '    runs-on: x \043 the warehouses'; do
+  word_case "$v"
+  check "uses as part of a longer word is accepted: $v" actions_pinned "$Y/word.yml" comment
+done
+for v in '\043 uses' '\043 "uses" cache' '\043 it USES.' '\043 \xc3\xa9uses' '\043 uses\xc3\xa9' '\043 uses_x' '\043 uses2' '\043 pre-uses' '    x: uses' '    - { Uses: a/b@v4 }' '    x: {a: b,uses: c}' '\tuses: a/b@v4' \
+  '    - "uses: a/b@v4"' "    - 'uses : x'" '    uses:\xc2\xa0a/b' '    \xc2\xa0uses: a/b@v4' '    _uses: x' '    uses.: x' '    - uses: a/b@v4'; do
+  word_case "$v"
+  check "uses as a word is still refused: $v" eval '[[ $(actions_pinned "$Y/word.yml" comment 2>&1) == *"word.yml:2: a line holding uses"* ]]'
+done
+printf 'steps:\n  \043 reuses the cache\n  x: excuses\n' > "$Y/word.yml"
+check "actions_pinned: longer words are not a uses: line" eval '[[ $(actions_pinned "$Y/word.yml" comment 2>&1) == *"no uses: line"* ]]'
+uses_word() { [[ " $(LC_ALL=C tr 'A-Z' 'a-z' <<<"$1" | LC_ALL=C tr -c 'a-z\n' ' ') " == *' uses '* ]]; }
+prop_uses_word() {
+  local c i line kind mode word got want yes=0 no=0 inside=0 mark=$'\043'
+  seed_rng 20261227
+  for c in $(seq 100); do
+    word=''
+    for ((i = RANDOM % 2 + 1; i > 0; i--)); do
+      pick '' '' re pa ca x Z 1 _ - . / $'\xc3\xa9' ' ' $'\t'; word+=$PICK
+      pick uses uses USES uSes use ses; word+=$PICK
+      pick '' '' d x 2 _ - . ' ' $'\t'; word+=$PICK
+    done
+    pick '' comment; mode=$PICK
+    pick comment comment value key pinned unpinned; kind=$PICK
+    case $kind in
+      comment) pick '"' "'" '[' '{' ':' '!' '&' ' '; line="    $mark $PICK$word$PICK" ;;
+      value) line="    x: $word" ;;
+      key) line="    ${word//[[:space:]]/}: y" ;;
+      pinned) line="    - uses: a/b@$H $mark $word" ;;
+      unpinned) line="    - uses: a/b@$word" ;;
+    esac
+    printf '  - uses: a/b@%s\n%s\n' "$H" "$line" > "$Y/word.gen"
+    want=1; if [ "$kind" = pinned ]; then [ -n "$mode" ] || want=0; elif uses_word "$line"; then want=0; fi
+    got=0; actions_pinned "$Y/word.gen" $mode 2>/dev/null && got=1
+    [ "$got" = "$want" ] || { printf 'case=%s kind=%s mode=%s want=%s got=%s line=%q\n' "$c" "$kind" "$mode" "$want" "$got" "$line"; return 1; }
+    if [ "$got" = 0 ]; then no=$((no+1)); else yes=$((yes+1)); [[ ${line,,} != *uses* || $kind = pinned ]] || inside=$((inside+1)); fi
+  done
+  [ "$yes" -gt 0 ] && [ "$no" -gt 0 ] && [ "$inside" -gt 0 ]
+}
 lines() { seq 1 "$1" | sed 's/^/line /'; }
 
 lines 400 > small.txt; git add -A; git commit -qm "400 lines"
@@ -823,14 +863,19 @@ ty_refused "a job-level permissions: on an unpinned job" 's/^  rag-python:$/&\n 
 ty_refused "a quoted pull_request key with a filter" 's/^  push:$/  "pull_request":\n    paths: [x]\n&/'
 ty_refused "a pull_request key with a space before the colon" 's/^  push:$/  pull_request :\n    paths: [x]\n&/'
 ty_refused "a pull_request filter hidden behind a quoted value over several lines" 's/^  pull_request:$/  workflow_call: {inputs: {a: {type: string, default: "\n  pull_request:\n  "}}}\n  "pull_request": {paths: [x]}/'
-ty_why() { sed "$1" "$T" > "$Y/why.yml"; why=$(test_yml_ok "$Y/why.yml" 2>&1); [ $? -eq 1 ] && grep -q '^first differing line [0-9]*: ' <<<"$why" && grep -qx "a wanted change goes in $2 in tests/ci_test.sh" <<<"$why"; }
+ty_why() { sed "$3" "$2" > "$Y/why.yml"; why=$("$1" "$Y/why.yml" 2>&1); [ $? -eq 1 ] && grep -q '^first differing line [0-9]*: ' <<<"$why" && grep -qx "a wanted change goes in $4 in tests/ci_test.sh" <<<"$why"; }
+hint_only() { echo 'a wanted change goes in x in tests/ci_test.sh'; return 1; }
+hint_passes() { printf 'first differing line 1: y\na wanted change goes in x in tests/ci_test.sh\n'; }
+for f in hint_only hint_passes; do
+  check "ty_why: refuses a validator such as $f" eval '! ty_why "$f" "$T" s/a/a/ x'
+done
 for e in 's/^name: .*/name: x/=top_expected' 's/^  contents: read$/  contents: write/=top_expected' 's/^jobs:$/jobs: {}/=jobs_expected' \
   's/timeout-minutes: 30/timeout-minutes: 1/=bash_expected' 's/fail-fast: false/fail-fast: true/=suites_expected' 's/fsm_test\.sh/x.sh/=fsm_expected' \
   's/No commit over/x/=cs_expected' 's/nftables/x/=e2e_expected' 's/pip install uv/true/=rag_expected' 's/-NoProfile/-x/=pwsh_expected' \
   '/^  windows:$/,$s/timeout-minutes: 40/timeout-minutes: 1/=windows_expected' '$a\    x: y=windows_expected' \
   's/^      - run: bash tests\/harness_guard_test\.sh$/&\n      - run: true/=bash_expected' 's/^  fsm:$/    x: y\n&/=suites_expected' \
   's/^jobs:$/env: {A: b}\n&/=top_expected' 's/^  fsm:$/  fsmx:/=fsm_expected' '/^  fsm:$/d=fsm_expected'; do
-  check "test.yml: a change for ${e##*=} names the first differing line and that function [${e%=*}]" ty_why "${e%=*}" "${e##*=}"
+  check "test.yml: a change for ${e##*=} names the first differing line and that function [${e%=*}]" ty_why test_yml_ok "$T" "${e%=*}" "${e##*=}"
 done
 
 sed "s/^name: .*/name: x/" "$T" > "$Y/why.yml"; why=$(test_yml_ok "$Y/why.yml" 2>&1)
@@ -977,6 +1022,7 @@ EOF
 sed -i "s/@H@/$H/; s/@D@/$D/; s/@M@/\\o043/" "$Y/every.yml"
 sweep_bg() { { "${@:2}" > "$Y/sweep.$1"; echo $? > "$Y/sweep.$1.rc"; } & }
 sweep_ok() { wait "$2" 2>/dev/null; [ "$(cat "$Y/sweep.$1.rc" 2>/dev/null)" = 0 ] && [ -f "$Y/sweep.$1" ] && [ ! -s "$Y/sweep.$1" ]; }
+sweep_bg word prop_uses_word; word_check=$!
 ATS=(end above)
 position_case() {
   local form=$1 i=$2 at=$3 scratch=$4 copy=("${lines[@]}") line=${lines[$2]} got=0 want=1
@@ -1076,6 +1122,15 @@ for v in 'a tag alone=    container: node:20' 'no digest in the long form=    co
 done
 image_case '    container: node'
 check "images: the refusal names the line and the accepted form" eval '[[ $(actions_pinned "$Y/image.yml" 2>&1) == *"image.yml:5: "*"; accepted: "*"@sha256:"* ]]'
+hidden_key() { image_case "$1"; plain_yaml "$Y/image.yml" && [[ $(actions_pinned "$Y/image.yml" comment 2>&1) == *"image.yml:5: $2"* ]]; }
+for v in '["a]", *k : c]' '["[", *k : c]' "['}', *k : c]" '["{x}", "b", *k : c]' '["a]b", &n *k : c]'; do
+  check "images: an alias key after a quoted bracket is refused: $v" hidden_key "    x: $v" 'an alias as a key'
+done
+for v in '["a]", <<: c]' "['{', <<: c]"; do
+  check "images: a merge key after a quoted bracket is refused: $v" hidden_key "    x: $v" 'a merge or expression key'
+done
+image_case '    x: ["a]", "*b : c", "<<: d", e]'
+check "images: quoted items holding brackets and key-like text stay accepted" actions_pinned "$Y/image.yml" comment
 prop_images() {
   local c i n want got yes=0 no=0 key ref rows where
   seed_rng 20261226
@@ -1207,6 +1262,52 @@ for e in ci.yml .late.yaml late.txt; do
   sed '$a\    permissions: write-all' "$Y/ro.yml" > "$Y/inst/.github/workflows/$e"
   check "installed workflows: refused for write access in $e" eval '! each_workflow read_only "$Y/inst" >/dev/null'
 done
+CAR="$Y/car"; W1=.github/workflows/w.yml
+car_git() { git -C "$CAR" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false "$@"; }
+car_repo() {
+  local path=${1:-$W1} ref=${2:-$H}
+  rm -rf "$CAR"; mkdir -p "$CAR/${path%/*}"; car_git init -q
+  printf 'permissions:\n  contents: read\n\043 $Id$\njobs:\n  - uses: a/b@%s\n' "$ref" > "$CAR/$path"
+  car_git add -A && car_git commit -qm base
+}
+car_smudged() {
+  local path=$1
+  printf '*.yml %s\n' "$2" > "$CAR/.gitattributes"; car_git add .gitattributes && rm "$CAR/$path" && car_git checkout -q -- "$path" &&
+    car_git diff --quiet HEAD -- "$path" && ! cmp -s <(car_git cat-file blob "HEAD:$path") "$CAR/$path"
+}
+car_refused() { local why; why=$(committed_as_read "$CAR" 2>&1); [ $? -eq 1 ] && [[ $why == *"$1"* ]]; }
+for v in 'eol=crlf' 'ident' 'working-tree-encoding=UTF-16LE-BOM'; do
+  for p in "$W1" "template/$W1"; do
+    check "committed bytes: $v on $p leaves a file git calls unchanged but with other bytes" eval 'car_repo "$p" && car_smudged "$p" "$v"'
+    check "committed bytes: refused for $v on $p" car_refused "$p: git would commit other bytes"
+  done
+done
+car_filtered() {
+  car_repo "$W1" v4 && car_git config filter.pin.smudge "sed s/@v4/@$H/" && car_git config filter.pin.clean "sed s/@$H/@v4/" && car_smudged "$W1" filter=pin
+}
+check "committed bytes: a filter makes an unpinned commit read as pinned" eval 'car_filtered && actions_pinned "$CAR/$W1" comment && car_git cat-file blob "HEAD:$W1" | grep -q "@v4\$"'
+check "committed bytes: refused for that filter" car_refused "$W1: git would commit other bytes"
+for v in '*.yml -text' '* text=auto eol=lf' '*.sh text eol=lf' '*.yml eol=lf'; do
+  car_repo; printf '%s\n' "$v" > "$CAR/.gitattributes"
+  check "committed bytes: accepted with the attribute rule $v" committed_as_read "$CAR"
+done
+car_repo; printf '\043 an uncommitted edit\n' >> "$CAR/$W1"
+check "committed bytes: accepted with an uncommitted edit" eval '! car_git diff --quiet && committed_as_read "$CAR"'
+car_repo; printf '*.yaml ident\n' > "$CAR/.gitattributes"; printf '\043 $Id: x $\n' > "$CAR/.github/workflows/new.yaml"
+check "committed bytes: an untracked workflow is left out" committed_as_read "$CAR"
+check "committed bytes: the same file is refused once tracked" eval 'car_git add -A && car_refused new.yaml'
+car_repo; rm "$CAR/$W1"
+check "committed bytes: refused when a tracked workflow cannot be read" car_refused "$W1"
+car_repo; car_git rm -q --cached "$W1"
+check "committed bytes: refused when no workflow is tracked" car_refused 'no tracked workflow'
+car_repo
+check "committed bytes: refused when git cannot list" eval '(git() { return 128; }; car_refused "git cannot list")'
+check "committed bytes: refused when git cannot hash" eval '(git() { [[ " $* " != *" hash-object "* ]] || return 128; command git "$@"; }; car_refused "$W1")'
+rm -rf "$CAR/.git"; echo 'gitdir: /nonexistent' > "$CAR/.git"
+check "committed bytes: refused with a broken .git" car_refused 'git cannot list'
+rm "$CAR/.git"
+check "committed bytes: a copy with no .git has nothing committed to compare" committed_as_read "$CAR"
+check "every tracked workflow file of this repository is committed as read" committed_as_read "$ROOT"
 job_sweep() { local first last; read -r first last <<<"$(job_span "$T" "$1")"; [ -n "$first" ] && [ "$last" -gt "$first" ] && decoy_sweep "$TY_FNS" test_yml_ok "$T" "$first" "$last"; }
 sweep_bg clean true; p=$!
 check "sweep_ok: true for a sweep that ended clean" sweep_ok clean "$p"
@@ -1385,8 +1486,7 @@ check "check.yml: accepted with comment and blank lines outside the run blocks" 
 
 for e in 's/fetch-depth: 0/fetch-depth: 1/=check_job' 's/^          GH_TOKEN: .*/&\n          X: y/=check_fetch' '$a\      - run: true=check_run' \
   's/^      - name: Run the base copy.*/      - run: true\n&/=check_fetch'; do
-  sed "${e%=*}" "$CY" > "$Y/why.yml"; why=$(check_yml_ok "$Y/why.yml" 2>&1)
-  check "check.yml: a change for ${e##*=}_expected names that function [${e%=*}]" grep -qx "a wanted change goes in ${e##*=}_expected in tests/ci_test.sh" <<<"$why"
+  check "check.yml: a change for ${e##*=}_expected names that function [${e%=*}]" ty_why check_yml_ok "$CY" "${e%=*}" "${e##*=}_expected"
 done
 CY_IN_RUN=$(awk '/^        run: \|$/ { on = 1; last = NR; next } on && /^          / { for (i = last; i < NR; i++) print i; last = NR; next } { on = 0 }' "$CY" | tr '\n' ' ')
 cy_sweep() { decoy_sweep "$CY_FNS" check_yml_ok "$CY" 0 "$(wc -l < "$CY")" "$CY_IN_RUN"; }
@@ -1653,4 +1753,5 @@ for j in bash fsm; do
   check "$j job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs" eval 'sweep_ok "$j" "${!w}" || { cat "$Y/sweep.$j"; false; }'
 done
 check "check.yml: every seeded decoy or spelling at every line of the file is refused exactly when it changes what runs" eval '[ "$(wc -w <<<"$CY_IN_RUN")" -eq 8 ] && sweep_ok check_yml "$sweep_check" || { cat "$Y/sweep.check_yml"; false; }'
+check "property: over 100 generated comments and uses: lines, refused exactly when not a plain pinned line or uses is a word of it" eval 'wait "$word_check" 2>/dev/null; cat "$Y/sweep.word"; [ "$(cat "$Y/sweep.word.rc" 2>/dev/null)" = 0 ]'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
