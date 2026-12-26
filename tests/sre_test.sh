@@ -2747,6 +2747,174 @@ check "coverage: its finding is not checked while sre.toml is broken, and gone o
 check "coverage: not measured says how to turn it on" \
   grep -qxF -- "| monitoring coverage | no record in docs/sre/sre.toml | list the app's user flows there; see the sre README |" "$FIRST/report.md"
 
+cat > "$W/wr.py" <<'PY'
+import json
+from props import rng
+from cov import MARK, value
+import records, wrangler
+
+KINDS = ("toml", "json", "jsonc")
+NASTY = ['a//b', '/* c */', 'x*/', ',]', ',}', '[,', 'q"uote', 'back\\', '\\"//', 'line\nend', "é", ""]
+
+
+def as_toml(data):
+    return "".join("%s = %s\n" % (json.dumps(k), value(v)) for k, v in data.items())
+
+
+def as_jsonc(r, data):
+    def gap():
+        return r.choice(["", " ", "\n", '// "x" */ ,}\n', '/* , ] " // \n * */', "\r\n\t", "//\r\n", "/**/"])
+
+    def node(v):
+        if isinstance(v, dict):
+            body = [json.dumps(k) + gap() + ":" + gap() + node(x) for k, x in v.items()]
+        elif isinstance(v, list):
+            body = [node(x) for x in v]
+        else:
+            return json.dumps(v)
+        inner = ",".join(gap() + item + gap() for item in body)
+        if body and r.random() < 0.5:
+            inner += "," + gap()
+        return ("{%s}" if isinstance(v, dict) else "[%s]") % (inner or gap())
+
+    return gap() + node(data) + gap()
+
+
+def written(r, data, kind):
+    return as_toml(data) if kind == "toml" else json.dumps(data) if kind == "json" else as_jsonc(r, data)
+
+
+def settings(r):
+    def some(**makers):
+        return {k: make() for k, make in makers.items() if r.random() < 0.5}
+
+    def flag():
+        return r.choice([True, False])
+
+    def rate():
+        return r.choice([0, 1, 0.5, 0.0001, 0.9999])
+
+    return some(enabled=flag, head_sampling_rate=rate, logs=lambda: some(enabled=flag, persist=flag, head_sampling_rate=rate),
+                traces=lambda: some(enabled=flag))
+
+
+def outcome(text, kind, env):
+    try:
+        return wrangler.logging(text, kind, env)
+    except records.Bad as error:
+        assert MARK not in str(error), str(error)
+        return str(error)
+
+
+def comments_never_change_a_string():
+    for seed in range(400):
+        r = rng(seed)
+        data = {r.choice(NASTY) + str(n): r.choice([r.choice(NASTY), [r.choice(NASTY)], {r.choice(NASTY): 1}, [], {}])
+                for n in range(r.randint(0, 5))}
+        text = as_jsonc(r, data)
+        assert json.loads(wrangler.plain_json(text)) == data, (seed, text)
+
+
+def the_three_formats_agree():
+    seen = set()
+    for seed in range(300):
+        r = rng(seed)
+        data = {"name": "w", "env": {"production": {"observability": settings(r)} if r.random() < 0.5 else {"name": "p"}}}
+        if r.random() < 0.7:
+            data["observability"] = settings(r)
+        env = r.choice([None, "production"])
+        results = [outcome(written(r, data, kind), kind, env) for kind in KINDS]
+        assert results[0] == results[1] == results[2], (seed, data, results)
+        seen.add((results[0]["logs"], results[0]["kept"]))
+    assert seen == {(None, False), (False, False), (True, False), (True, True)}, seen
+
+
+def said(logs, kept, rate=1.0, traces=False):
+    return {"logs": logs, "kept": kept, "rate": rate, "traces": traces}
+
+
+def the_rules_are_wrangler_s():
+    off = said(None, False)
+    cases = (
+        ({}, None, off),
+        ({"observability": {}}, None, off),
+        ({"observability": {"enabled": True}}, None, said(True, True)),
+        ({"observability": {"enabled": False}}, None, said(False, False)),
+        ({"observability": {"enabled": False, "logs": {"enabled": True}}}, None, said(True, True)),
+        ({"observability": {"enabled": True, "logs": {"enabled": False}}}, None, said(False, False)),
+        ({"observability": {"enabled": True, "logs": {"persist": False}}}, None, said(True, False)),
+        ({"observability": {"enabled": True, "head_sampling_rate": 0}}, None, said(True, False, 0.0)),
+        ({"observability": {"enabled": True, "head_sampling_rate": 0.5, "logs": {"head_sampling_rate": 0.1}}}, None,
+         said(True, True, 0.1)),
+        ({"observability": {"logs": {"enabled": True}, "head_sampling_rate": 0.2, "traces": {"enabled": True}}}, None,
+         said(True, True, 0.2, True)),
+        ({"observability": {"enabled": True, "traces": {}}}, None, said(True, True)),
+        ({"observability": {"enabled": True, "traces": {"enabled": True}}, "env": {"p": {}}}, "p", said(True, True, traces=True)),
+        ({"observability": {"enabled": True, "traces": {"enabled": True}}, "env": {"p": {"observability": {}}}}, "p", off),
+        ({"env": {"p": {"observability": {"enabled": True}}}}, None, off),
+    )
+    for data, env, wanted in cases:
+        for kind in KINDS:
+            assert outcome(written(rng(1), data, kind), kind, env) == wanted, (data, env, kind)
+    headers = "[observability]\nenabled = true\n[env.p.observability.logs]\nenabled = false\n"
+    assert wrangler.logging(headers, "toml", "p") == said(False, False)
+
+
+def doubtful_values_are_refused():
+    wrong = [("observability is not a table", {"observability": MARK}), ("logs is not a table", {"observability": {"logs": True}}),
+             ("traces is not a table", {"observability": {"traces": [MARK]}}),
+             ("enabled is not true or false", {"observability": {"enabled": MARK}}),
+             ("enabled is not true or false", {"observability": {"logs": {"enabled": 1}}}),
+             ("enabled is not true or false", {"observability": {"traces": {"enabled": "yes"}}}),
+             ("persist is not true or false", {"observability": {"enabled": False, "logs": {"persist": 0}}})]
+    for rate in (-0.1, 1.1, 2, 10**30, MARK, True, [1]):
+        wrong += [("head_sampling_rate is not a number from 0 to 1", {"observability": {"head_sampling_rate": rate}}),
+                  ("head_sampling_rate is not a number from 0 to 1",
+                   {"observability": {"head_sampling_rate": 1, "logs": {"head_sampling_rate": rate}}})]
+    for want, data in wrong:
+        for kind in KINDS:
+            assert outcome(written(rng(1), data, kind), kind, None) == want, (data, kind)
+    for data in ({}, {"env": MARK}, {"env": {"other": {}}}, {"env": {"p": MARK}}):
+        assert outcome(json.dumps(data), "json", "p") == "the environment is not in the file", data
+
+
+def broken_files_have_fixed_reasons():
+    cases = [("json", "[1]", "not a JSON object"), ("json", "", "not valid JSON"), ("jsonc", '{"a": 1} /* ' + MARK, "not valid JSON"),
+             ("json", '{"%s": }' % MARK, "not valid JSON"), ("jsonc", "{,}", "not valid JSON"), ("jsonc", '{"a": [,]}', "not valid JSON"),
+             ("jsonc", '{"a": [1,,]}', "not valid JSON"), ("jsonc", '{"a": 1/*x*/2}', "not valid JSON"),
+             ("json", '{"a": NaN}', "not valid JSON"), ("jsonc", '{"a": -Infinity}', "not valid JSON"),
+             ("json", '{"a": "b\n//"}', "not valid JSON"), ("json", "[" * 100000, "nested too deeply"),
+             ("json", "{}" + " " * (256 * 1024 - 1), "too large"), ("toml", "#" * (256 * 1024 + 1), "too large"),
+             ("toml", "%s = = 1" % MARK, "not valid TOML"), ("json", "/*" * 100000, "not valid JSON")]
+    for kind, text, want in cases:
+        assert outcome(text, kind, None) == want, (text[:80], outcome(text, kind, None))
+    long = '{"vars": {"a": %s}, "observability": {"enabled": true, "head_sampling_rate": 1}}' % ("9" * 5000)
+    assert outcome(long, "json", None) == said(True, True)
+    twice = '{"observability": {"enabled": true}, "observability": {"enabled": false}}'
+    assert outcome(twice, "json", None) == said(False, False)
+
+
+def any_wrangler_bytes_are_read_or_refused():
+    seen = set()
+    for seed in range(1500):
+        r = rng(seed)
+        kind = r.choice(KINDS)
+        text = written(r, {"vars": {MARK: MARK}, "observability": settings(r)}, kind)
+        at = r.randrange(len(text))
+        text = text[:at] + r.choice(["", MARK, '"', "/", "*", "[", "{", ",", "=", "\x00", "\n", "#"]) + text[at + r.randint(0, 3):]
+        found = outcome(text, kind, None)
+        seen.add(isinstance(found, str))
+        assert isinstance(found, str) or found.keys() == said(None, False).keys(), (seed, found)
+    assert seen == {True, False}
+PY
+wrprop() { prop "__import__('wr').$1"; }
+check "property: removing comments and trailing commas never changes a string" wrprop 'comments_never_change_a_string'
+check "property: TOML, JSON and JSON with comments give the same result" wrprop 'the_three_formats_agree'
+check "worker logging: the settings are read by Wrangler's rules" wrprop 'the_rules_are_wrangler_s'
+check "worker logging: wrong types and rates are refused with a fixed reason" wrprop 'doubtful_values_are_refused'
+check "worker logging: a broken Wrangler file has a fixed reason" wrprop 'broken_files_have_fixed_reasons'
+check "property: any bytes as a Wrangler file are read or refused with a fixed reason" wrprop 'any_wrangler_bytes_are_read_or_refused'
+
 DOC="$CAPDIR/README.md"
 usage=$(grep -m1 '^capabilities/cap.sh run sre ' "$DOC")
 options() { grep -oE -- '--[a-z]+' | sort -u; }

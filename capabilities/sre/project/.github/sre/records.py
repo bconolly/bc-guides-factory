@@ -28,6 +28,7 @@ MAX_ROWS = 2000
 MAX_IDS = 20
 MAX_SUBJECT = 200
 MAX_FOLDERS = 1000
+MAX_CONFIG = 256 * 1024
 TIMEOUT = 60
 GIT_TIMEOUT = 30
 OBSERVATIONS = Path(__file__).resolve().parents[5] / "template/.claude/skills/build-slice/observations.sh"
@@ -81,25 +82,19 @@ def toml_tokens(text):
     return re.compile(_TOML_QUOTED, re.S).finditer(text)
 
 
-def toml_of(text, most):
-    """The tables of a TOML file of at most `most` bytes; every failure is told in fixed words.
+def require(ok, rule):
+    if not ok:
+        raise Bad(rule)
 
-    The parser's time and memory grow with the parts of a key times the keys below it, so a key of more than
-    MAX_KEY_DOTS dots is refused before it sees the text. A key lies on one line, between brackets, braces,
-    commas and `=`, once every string and comment is out. A string left open takes the rest of the text, which
-    is safe as the parser stops there too. The parser's own message can quote the file, so it is never passed on.
+
+@contextlib.contextmanager
+def parsing(text, most, form):
+    """Refuses a `text` of more than `most` bytes, and tells a parser's failure in fixed words. Its own message
+    can quote the file, so it is never passed on.
     """
-    if len(text.encode()) > most:
-        raise Bad("too large")
+    require(len(text.encode()) <= most, "too large")
     try:
-        import tomllib
-    except ImportError:
-        raise Bad("this Python cannot read TOML, it needs 3.11 or newer") from None
-    try:
-        bare = re.sub(_TOML_QUOTED, "q", text.replace("\r\n", "\n"), flags=re.S)
-        if any(part.count(".") > MAX_KEY_DOTS for part in _KEY_END.split(bare)):
-            raise Bad("a key has too many dotted parts")
-        return tomllib.loads(text)
+        yield
     except RecursionError:
         raise Bad("nested too deeply") from None
     except MemoryError:
@@ -107,7 +102,26 @@ def toml_of(text, most):
     except Bad:
         raise
     except ValueError:
-        raise Bad("not valid TOML") from None
+        raise Bad("not valid %s" % form) from None
+
+
+def toml_of(text, most):
+    """The tables of a TOML file of at most `most` bytes; every failure is told in fixed words.
+
+    The parser's time and memory grow with the parts of a key times the keys below it, so a key of more than
+    MAX_KEY_DOTS dots is refused before it sees the text. A key lies on one line, between brackets, braces,
+    commas and `=`, once every string and comment is out. A string left open takes the rest of the text, which
+    is safe as the parser stops there too.
+    """
+    with parsing(text, most, "TOML"):
+        try:
+            import tomllib
+        except ImportError:
+            raise Bad("this Python cannot read TOML, it needs 3.11 or newer") from None
+        bare = re.sub(_TOML_QUOTED, "q", text.replace("\r\n", "\n"), flags=re.S)
+        if any(part.count(".") > MAX_KEY_DOTS for part in _KEY_END.split(bare)):
+            raise Bad("a key has too many dotted parts")
+        return tomllib.loads(text)
 
 
 def _child_env(path):

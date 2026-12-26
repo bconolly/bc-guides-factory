@@ -15,10 +15,10 @@ UX = "docs/plan/ux.md"
 MAX_WORKERS = 50
 MAX_TEXT = 500
 MAX_PATH = 200
-MAX_CONFIG = 256 * 1024
 MAX_WINDOW_DAYS = 90
 MAX_LATENCY_MS = 600000
 MAX_CRITERION = 100
+_require = records.require
 _CRITERION = r"(?:(?!AC-[0-9])%s/)?AC-[0-9]+" % records._ITEM.pattern
 _DEFINED = re.compile(r"[ \t]*(?:(?:[-*+]|[0-9]+[.)]|###)[ \t]+|\|[ \t]*)?(?:\*\*)?(%s)" % _CRITERION)
 _NAMED = re.compile(r"(?<![A-Za-z0-9])AC-[0-9]+")
@@ -27,11 +27,6 @@ _ID_KEY = re.compile(r"""(?<![A-Za-z0-9_.-])(?:id|"id"|'id')[ \t]*=[ \t]*\Z""")
 _FENCE = re.compile(r"[ \t]*(?:```|~~~)")
 _ENV = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _WRANGLER = re.compile(r"(?:[A-Za-z0-9._-]{1,64}/)*wrangler\.(?:toml|jsonc?)")
-
-
-def _require(ok, rule):
-    if not ok:
-        raise records.Bad(rule)
 
 
 @contextlib.contextmanager
@@ -147,7 +142,7 @@ def _loaded(project, today):
         text = records.text_of(project, CONFIG)
         if text is None:
             return None
-        return _checked(records.toml_of(text, MAX_CONFIG), today or datetime.now(timezone.utc).date()), text
+        return _checked(records.toml_of(text, records.MAX_CONFIG), today or datetime.now(timezone.utc).date()), text
 
 
 @records.reader
