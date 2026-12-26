@@ -75,4 +75,4 @@ No app, so the walking skeleton is exempt. S1 The script (T1 to T4), then S2 The
 - [x] CI security checks in place before PR acceptance: existing `.github/workflows/test.yml` runs on every pull request; main does not require it until the owner turns on the GitHub rule
 - [x] Costs considered: no paid service; tokens and CI minutes unknown
 - [x] CI planned and deployment assessed: section above
-- [ ] Plan approved
+- [x] Plan approved: by card "Approve the plan (Recommended)", 26/12/2026
