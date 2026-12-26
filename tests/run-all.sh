@@ -6,10 +6,10 @@ if [ -n "${ARMATURE_SHARD+set}" ]; then
     { echo "ARMATURE_SHARD must be <i>/<n> with 1 <= i <= n, got '$ARMATURE_SHARD'" >&2; exit 2; }
   shard=${BASH_REMATCH[1]}; count=${BASH_REMATCH[2]}
 fi
-split=' install root_upgrade '
+split=' install:3 root_upgrade:2 '
 part_var() { echo "ARMATURE_$(tr a-z A-Z <<<"$1")_PART"; }
 unset ARMATURE_SHARD
-for t in $split; do unset "$(part_var "$t")"; done
+for s in $split; do unset "$(part_var "${s%:*}")"; done
 cd "$(dirname "$0")/.."
 tests=(install install_parity template hooks ci security_checks rag_install capabilities active_security active_security_pentest
   comment_ratchet autonomous autonomous_settings autonomous_check benchmark_evals benchmark_hidden benchmark_prepare
@@ -28,16 +28,19 @@ skip_note() {
 }
 weight() {
   case $1 in
-    install:1) echo 241 ;; install:2) echo 197 ;; root_upgrade:2) echo 179 ;; active_security) echo 171 ;;
-    fsm) echo 132 ;; replay) echo 127 ;; ci) echo 99 ;; root_upgrade:1) echo 93 ;; harness_guard) echo 87 ;; pr_check) echo 73 ;; sre) echo 69 ;;
-    cap_setup) echo 59 ;; template) echo 42 ;; autonomous) echo 40 ;; hooks) echo 38 ;; spend|close_feature) echo 29 ;; rag_install) echo 28 ;;
-    check_patterns|hillclimb_state) echo 27 ;; capabilities) echo 24 ;; split|cloud_check) echo 14 ;; benchmark_pilot) echo 13 ;;
-    autonomous_check) echo 11 ;; dup_blocks|mine_tasks) echo 9 ;; security_checks) echo 8 ;; *) echo 5 ;;
+    replay) echo 290 ;; active_security) echo 214 ;; install:3) echo 210 ;; install:2) echo 204 ;; install:1) echo 198 ;;
+    root_upgrade:2) echo 195 ;; fsm) echo 132 ;; root_upgrade:1) echo 120 ;; ci) echo 130 ;; harness_guard) echo 87 ;;
+    pr_check) echo 78 ;; sre) echo 65 ;; overlap) echo 63 ;; cap_setup) echo 74 ;; template) echo 50 ;; hooks) echo 46 ;;
+    autonomous) echo 43 ;; close_feature) echo 34 ;; rag_install) echo 32 ;; hillclimb_state) echo 30 ;; capabilities) echo 28 ;;
+    spend|doctor) echo 24 ;; check_patterns) echo 22 ;; split) echo 16 ;; benchmark_pilot) echo 15 ;; cloud_check) echo 14 ;;
+    mine_tasks|dup_blocks) echo 11 ;; autonomous_check|security_checks) echo 8 ;; autonomous_settings) echo 6 ;; *) echo 3 ;;
   esac
 }
 units=()
 for t in "${tests[@]}"; do
-  if [ -n "$shard" ] && [[ $split == *" $t "* ]]; then units+=("$t:1" "$t:2"); else units+=("$t"); fi
+  if [ -n "$shard" ] && [[ $split =~ " $t:"([2-9])" " ]]; then
+    for ((p = 1; p <= BASH_REMATCH[1]; p++)); do units+=("$t:$p"); done
+  else units+=("$t"); fi
 done
 mine=' '
 if [ -n "$shard" ]; then
@@ -51,7 +54,11 @@ for u in "${units[@]}"; do
   [ -z "$shard" ] || [[ $mine == *" $u "* ]] || continue
   t=${u%:*}; part=${u#"$t"}; part=${part#:}
   if out=$(${part:+env "$(part_var "$t")=$part"} bash "tests/${t}_test.sh" 2>&1); then echo "ok   $u: $(tail -1 <<<"$out")"
-  else echo "FAIL $u"; tail -20 <<<"$out"; failed+=("$u"); fi
+  else
+    echo "FAIL $u"
+    LC_ALL=C grep -a '^FAIL' <<<"$out" | LC_ALL=C tr -cd '\n\t -~'
+    tail -20 <<<"$out"; failed+=("$u")
+  fi
 done
 if [ -z "$shard" ] || [ "$shard" = 1 ]; then
   if bash scripts/comment-ratchet.sh >/dev/null 2>&1; then echo "ok   comment ratchet"; else echo "FAIL comment ratchet"; failed+=(comment-ratchet); fi

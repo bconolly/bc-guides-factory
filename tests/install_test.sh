@@ -28,7 +28,7 @@ copy_of() {
 ordinary_target() {
   local LC_ALL=C p=$1 t=${TMPDIR:-/tmp}
   t=${t%/}
-  [[ $p =~ ^[A-Za-z0-9._/-]+$ && $p == "$t"/* ]] && [ -d "$p" ] && [ -z "$(ls -A "$p")" ] &&
+  [[ $p == /* && $p =~ ^[A-Za-z0-9._/-]+$ && $p == "$t"/* ]] && [ -d "$p" ] && [ -z "$(ls -A "$p")" ] &&
     [ "$(cd -P -- "$p" && pwd)" = "$(cd -P -- "$t" && pwd)${p#"$t"}" ] || return 1
   while [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ]; do [ -n "$p" ] || return 0; p=${p%/*}; done
   return 1
@@ -74,6 +74,8 @@ out=$(starts 'b=$(new); n=$(printf "\nx"); mkdir -p "$b/plain" "$b/a b" "$b/a\\b
 check "starting project: an unusual name, a link, a .git above or a folder with files each runs the installer" "[ $rc -eq 0 ] && [ \$(grep -c run $fr/install.sh.log) -eq 7 ]"
 : > "$fr/install.sh.fail"; out=$(starts 'x=$(d=$(new); base_install "$d")'); rc=$?
 check "starting project: a failing real install stops the whole run" "[ $rc -ne 0 ] && [ -z \"\$out\" ]"
+rl=$(new); mkdir -p "$rl/rel/x"; (cd "$rl" && TMPDIR=rel timeout 10 bash -c "$(declare -f ordinary_target); ordinary_target rel/x"); rc=$?
+check "starting project: under a relative TMPDIR no folder counts as ordinary, and the test ends" "[ $rc -eq 1 ]"
 
 # 1. Empty dir: copies template, defaults to Rust, writes answers into CLAUDE.md
 d=$(new)
@@ -545,6 +547,8 @@ check "codeowners: no reminder once every rule line is replaced, though the head
 mv "$d/.github/CODEOWNERS" "$d/owners"; echo 'x @your-github-handle' > "$d/placeholder"; ln -s ../placeholder "$d/.github/CODEOWNERS"
 check "codeowners: a symbolic link is not read, so no reminder" "[ \"\$(reminders \"\$(up $d)\")\" = 0 ]"
 
+fi
+if in_part 2; then
 # --- Base record: the installer notes what it wrote, so --upgrade can tell the owner's edits from old template text ---
 d=$(repo); BASE=$(git -C "$d" rev-parse HEAD); printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 nrep=$(cd "$ROOT/template" && find .claude .github/scripts .github/workflows/ci.yml .github/workflows/check.yml -type f | wc -l)
@@ -749,8 +753,6 @@ d=$(old_repo); echo stale > "$d/.claude/agents/techmarine.md"; git -C "$d" commi
 { for i in $(seq 1 100); do grep -q '^Upgrade: ' "$of" && break; sleep 0.1; done; sleep 1; echo "token ghp_abcdefghijklmnopqrstuvwxyz0123456789AB" >> "$d/.claude/agents/techmarine.md"; echo; } | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$d" > "$of" 2>&1
 check "git: a file edited while the commit prompt waited is scanned again, and nothing is committed" "grep -q 'looks like it holds a secret' $of && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ] && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
 
-fi
-if in_part 2; then
 # --- Upgrade: a replaced or kept settings.json that has deny rules the template lacks ---
 DENYJSON='{"permissions":{"deny":[
   "Read(.env)",
@@ -1004,7 +1006,8 @@ if [ "$(uname -s)" = Linux ] && ! grep -qi microsoft /proc/version 2>/dev/null; 
   check "warns when the Bash sandbox's bubblewrap and socat are missing" "printf '%s' \"\$out\" | grep -q 'needs bubblewrap and socat (missing: bwrap socat)'"
 fi
 
-
+fi
+if in_part 3; then
 eval "$(grep -E '^(CI_REL|RUST_ONLY_RELS)=' "$ROOT/install.sh")"
 RO="${RUST_ONLY_RELS[*]}"
 none_of() { local x; for x in $RO; do [ ! -e "$1/$x" ] || return 1; done; }
