@@ -869,11 +869,8 @@ done
 check "plan-approval writes the branch on marker line 4 and checks the gate resolves it (AC-54)" has_all "$PAS" 'line 4 the current branch' 'it must print `item <id>`' 'delete the marker just written' 'detached HEAD'
 check "plan-approval takes the branch from check-links.sh, so item-dir.sh's rule decides it (AC-54)" has_all "$PAS" 'b=$(bash .claude/skills/plan-approval/check-links.sh --branch)'
 check "commissar keeps the item progress and deferred files under the one record blocker (P1-T3-code-11)" sh -c "[ \$(grep -o 'in the reviewed diff is a blocker\|is a blocker, and the flaky' '$T/.claude/agents/commissar.md' | wc -l) -eq 1 ] && grep -qF 'and so is one to \`docs/plan/items/*/deferred.md\` or \`docs/plan/items/*/progress.md\`. These three are the only diff-triggered rules' '$T/.claude/agents/commissar.md'"
-doc_cmd() { grep -o '`[^`]*`' "$1" | grep -m1 -F -- "$2" | sed "s/^\`//; s/\`\$//; s/<id>/${DOC_ID:-FEAT-a}/g; s/<n>/${DOC_N:-1}/g; s/<yyyymmdd>/20260102/g"; }
+doc_cmd() { skill_cmd "$1" "$2" | sed "s/<id>/${DOC_ID:-FEAT-a}/g; s/<n>/${DOC_N:-1}/g; s/<yyyymmdd>/20260102/g"; }
 doc_run() { local c; c=$(doc_cmd "$2" "$3"); [ -n "$c" ] || { echo "no documented command holding: $3"; return 1; }; (cd "$1" && bash -c "$c") >/dev/null 2>&1; }
-ARCH_AT='mkdir -p docs/plan/archive'; ROOT_AT='git hash-object --stdin)" > docs/plan/APPROVED'; ITEM_AT='"$b" > docs/plan/items/<id>/APPROVED'
-CLR=.claude/skills/plan-approval/check-links.sh
-cl_install() { mkdir -p "$1/.claude/hooks" "$1/.claude/skills/plan-approval" && cp "$T/.claude/hooks/item-dir.sh" "$1/.claude/hooks/" && cp "$SK/plan-approval/check-links.sh" "$1/$CLR"; }
 nf_project() {
   gate_fixture "$1" && cl_install "$1" && cp "$T/.claude/hooks/plan-gate.sh" "$1/.claude/hooks/" || return 1
   local f; for f in intent architecture security progress; do echo "$f" > "$1/docs/plan/$f.md"; done
@@ -882,7 +879,6 @@ nf_project() {
 nf_item() { mkdir -p "$1/docs/plan/items/FEAT-a" && echo 'feature plan' > "$1/docs/plan/items/FEAT-a/plan.md"; }
 nf_commit() { git -C "$1" add "${2:--A}" && git -C "$1" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m t; }
 nf_dir() { cd "$(mktemp -d "$TMPD/nf.XXXXXX")" && pwd -P; }
-PLAN_AT='> docs/plan/items/<id>/plan.md'; SEC_AT='> docs/plan/items/<id>/security.md'
 nf_old_plan() {
   sed -e 's/^- \[ \] Costs considered$/- [x] Costs considered: old evidence/' -e 's/^Summary of docs\/plan\/intent.md.$/plan v1 AC-9\n\n### Old slice heading\n\n- AC-9: old criterion/' "$T/docs/plan/plan.md" > "$1/docs/plan/plan.md"
   cp "$T/docs/plan/security.md" "$1/docs/plan/security.md"
@@ -1119,7 +1115,7 @@ skip_row() {
 }
 check "the progress check passes close-feature's skipped-justicar row and blocks it without the quote" skip_row
 close_move() {
-  local d c l DOC_ID=FEAT-a MOVE_AT='git mv docs/plan/items/<id>'; d=$(nf_dir) && git -C "$d" init -q && mkdir -p "$d/docs/plan/items/FEAT-a" && echo p > "$d/docs/plan/items/FEAT-a/plan.md" && git -C "$d" add docs || return 1
+  local d c l DOC_ID=FEAT-a MOVE_AT='git mv docs/plan/items/<id>'; d=$(nf_dir) && git -C "$d" init -q && cl_install "$d" && mkdir -p "$d/docs/plan/items/FEAT-a" && echo p > "$d/docs/plan/items/FEAT-a/plan.md" && git -C "$d" add docs || return 1
   c=$(doc_cmd "$CL" "$MOVE_AT"); [ -n "$c" ] || { echo "no documented move"; return 1; }
   mkdir -p "$d/docs/plan/archive/FEAT-a"; if (cd "$d" && bash -c "$c"); then echo "moved over an archive folder"; return 1; fi
   rmdir "$d/docs/plan/archive/FEAT-a" "$d/docs/plan/archive"
@@ -1143,7 +1139,7 @@ check "close-feature refuses a hostile id and carries a finding before it delete
 cl_base() {
   local f; git -C "$1" init -q && git -C "$1" symbolic-ref HEAD refs/heads/main && git -C "$1" config user.name t && git -C "$1" config user.email t@example.invalid && git -C "$1" config push.negotiate false && mkdir -p "$1/docs/plan" "$1/src" || return 1
   for f in intent ux architecture security; do echo "$f" > "$1/docs/plan/$f.md"; done; printf 'a\n1\n2\n3\n4\n5\nz\n' > "$1/src/a.txt"; echo g > "$1/src/gone.txt"; echo m > "$1/src/mine.txt"; printf '| Date | Slice |\n|---|---|\n' > "$1/docs/evals.md"
-  cp "$T/.gitignore" "$1/" && doc_run "$1" "$PAS" "$ROOT_AT" && git -C "$1" add -A && git -C "$1" commit -qm base \
+  cp "$T/.gitignore" "$1/" && cl_install "$1" && doc_run "$1" "$PAS" "$ROOT_AT" && git -C "$1" add -A && git -C "$1" commit -qm base \
     && git init -q --bare "$1.git" && git -C "$1" remote add origin "$1.git" && git -C "$1" push -q origin main
 }
 cl_start() {
@@ -1291,26 +1287,30 @@ check "bugfix names the kept commits in the feature's first task row (AC-181)" h
 check "bugfix legacy resume re-applies the stopped commits after a new base (AC-181)" has_all "$bf" 'revert only its code commits' 'set the row'"'"'s `base:` to the new HEAD' 're-apply them with `git cherry-pick`'
 CL="$SK/plan-approval/check-links.sh"; LC='bash .claude/skills/plan-approval/check-links.sh'
 LINK="$LC <id>"; ALINK="$LC --archive"; RLINK="$LC --root"
-CHECK_AT='check-links.sh <id>'; REC_AT='docs: BUG-<n> records'; LEGACY_AT='mkdir -p docs/plan && printf'
+CHECK_AT='check-links.sh <id>`'; REC_AT='docs: BUG-<n> records'
 lk_project() { bug_project "$1" item/BUG-1 && doc_run "$1" "$bf" "$START_AT" && doc_run "$1" "$PAS" "$PLAN_AT"; }
 lk_link() { local o="$1.out"; mkdir -p "$o" && { [ ! -e "$1/$2" ] || mv "$1/$2" "$o/moved"; } && ln -s "$o/moved" "$1/$2" && cp -R "$o" "$o.keep"; }
 lk_refuses() {
-  local f=$1 k=$2 want=$3 c d base p DOC_ID=BUG-1; shift 3; c=$(doc_cmd "$f" "$k"); want=${want//<id>/BUG-1}
+  local f=$1 k=$2 want=$3 c d base DOC_ID=BUG-1; shift 3; c=$(doc_cmd "$f" "$k"); want=${want//<id>/BUG-1}
   [ -n "$c" ] && [[ $c == *"$want"* ]] || { echo "no link check in: $k"; return 1; }
   [ "$k" != "$START_AT" ] || c=$(DOC_N=2 doc_cmd "$f" "$k")
   base=$(nf_dir) && lk_project "$base" || { echo "no project"; return 1; }
   d=$(nf_dir) && cp -R "$base/." "$d" && (cd "$d" && bash -c "$c") >/dev/null 2>&1 || { echo "fails with no link: $k"; return 1; }
+  links_refused "$base" "$c" "$@"
+}
+links_refused() {
+  local base=$1 c=$2 d p; shift 2
   for p in "$@"; do
     d=$(nf_dir) && cp -R "$base/." "$d" && lk_link "$d" "$p" || return 1
-    if (cd "$d" && bash -c "$c") >/dev/null 2>&1; then echo "ran with a link at $p: $k"; return 1; fi
-    diff -r "$d.out" "$d.out.keep" >/dev/null || { echo "wrote outside through $p: $k"; return 1; }
+    if (cd "$d" && bash -c "$c") >/dev/null 2>&1; then echo "ran with a link at $p: $c"; return 1; fi
+    diff -r "$d.out" "$d.out.keep" >/dev/null || { echo "wrote outside through $p: $c"; return 1; }
   done
 }
 ITEM_LINKS=(docs docs/plan docs/plan/items docs/plan/items/BUG-1 docs/plan/items/BUG-1/plan.md docs/plan/items/BUG-1/security.md docs/plan/items/BUG-1/APPROVED)
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 check "the link check is one command in plan-approval Item mode (AC-181)" test "$(doc_cmd "$PAS" "$CHECK_AT")" = "${LINK//<id>/FEAT-a}"
 for k in "$CHECK_AT" "$PLAN_AT" "$SEC_AT" "$ITEM_AT"; do
-  check "plan-approval item command refuses a linked folder or marker: $k (AC-181)" lk_refuses "$PAS" "$k" "$LINK" "${ITEM_LINKS[@]}"
+  check "plan-approval item command refuses a linked folder or marker: ${k%\`} (AC-181)" lk_refuses "$PAS" "$k" "$LINK" "${ITEM_LINKS[@]}"
 done
 for k in "$RESUME_AT" "$BUGHASH_AT" "$REC_AT"; do
   check "bugfix item command refuses a linked folder or marker: $k (AC-181)" lk_refuses "$bf" "$k" "$LINK" "${ITEM_LINKS[@]}"
@@ -1321,6 +1321,14 @@ for k in "$ROOT_AT" "$LEGACY_AT"; do
 done
 check "intent-interview makes no item folder through a link (AC-181)" lk_refuses "$II" 'mkdir -p docs/plan/items/<id>' "$LINK" "${ITEM_LINKS[@]}"
 check "intent-interview moves no root plan through a link (AC-181)" lk_refuses "$II" "$ARCH_AT" "$ALINK" docs docs/plan docs/plan/archive docs/plan/archive/root-20260102
+cl_links() {
+  local base back c DOC_ID=FEAT-a; base=$(nf_dir) && git -C "$base" init -q && cl_install "$base" && mkdir -p "$base/docs/plan/items/FEAT-a" "$base/docs/plan/archive/old" && echo p > "$base/docs/plan/items/FEAT-a/plan.md" && git -C "$base" add docs || return 1
+  c=$(doc_cmd "$SK/close-feature/SKILL.md" 'git mv docs/plan/items/<id>') && back=$(nf_dir) && cp -R "$base/." "$back" && (cd "$back" && bash -c "$c") || { echo "no documented move"; return 1; }
+  links_refused "$base" "$c" docs docs/plan docs/plan/items docs/plan/items/FEAT-a docs/plan/archive docs/plan/archive/FEAT-a &&
+    c=$(doc_cmd "$SK/close-feature/SKILL.md" 'git mv docs/plan/archive/<id>') &&
+    links_refused "$back" "$c" docs docs/plan docs/plan/items docs/plan/items/FEAT-a docs/plan/archive docs/plan/archive/FEAT-a
+}
+check "close-feature's move and move back refuse every linked folder on their path and write nothing outside" cl_links
 check "the hand-run root marker lines wait for the link check, and a delete gets it alone (AC-181)" has_all "$PAS" "> docs/plan/APPROVED\`, each starting \`$RLINK && \`" 'run it alone before a delete'
 lk_no_walk() {
   local d DOC_ID=BUG-1; d=$(nf_dir) && lk_project "$d" && mkdir -p "$d.out/BUG-2" && ln -s "$d.out" "$d/docs/plan/mockups" || return 1
@@ -1343,22 +1351,23 @@ id_sh_sources_cleanly() {
   local out; out=$(bash -c 'set -eu; before=$(set +o; shopt; compgen -v | grep -v "^before$"); . "$1"; after=$(set +o; shopt; compgen -v | grep -vE "^(before|after)$"); [ "$before" = "$after" ] || echo changed' _ "$ID_SH" 2>&1) && [ -z "$out" ] || { echo "$out"; return 1; }
 }
 check "sourcing item-dir.sh prints nothing, sets no variable and changes no shell option (AC-181)" id_sh_sources_cleanly
-cl_helper_refused() {
-  local d h k; for k in missing broken nowalk noid nobranch noname empty faked; do
-    d=$(nf_dir) && nf_project "$d" claude/x || return 1; h="$d/.claude/hooks/item-dir.sh"
+helper_refused() {
+  local want=$1 fn=$2 d h k f fake='' out; shift 2
+  for f in $fn; do fake+="$f() { true; }; export -f $f; "; done
+  for k in missing broken empty faked $fn; do
+    d=$(nf_dir) && nf_project "$d" claude/x && mkdir -p "$d/.claude/skills/close-feature" && cp "$SK/close-feature/close-check.sh" "$d/.claude/skills/close-feature/" || return 1
+    h="$d/.claude/hooks/item-dir.sh"
     case $k in
       missing) mv "$h" "$h.gone" ;;
       broken) echo 'item_id_valid() {' > "$h" ;;
-      nowalk) sed 's/^item_first_link()/gone()/' "$ID_SH" > "$h" ;;
-      noid) sed 's/^item_id_valid()/gone()/' "$ID_SH" > "$h" ;;
-      nobranch) sed 's/^item_branch_of()/gone()/' "$ID_SH" > "$h" ;;
-      noname) sed 's/^item_branch_valid()/gone()/' "$ID_SH" > "$h" ;;
       empty|faked) : > "$h" ;;
+      *) sed "s/^$k()/gone()/" "$ID_SH" > "$h" ;;
     esac
-    if out=$(cd "$d" && { [ "$k" != faked ] || eval 'item_id_valid() { true; }; item_first_link() { false; }; item_branch_of() { true; }; item_branch_valid() { true; }; export -f item_id_valid item_first_link item_branch_of item_branch_valid'; } && bash "$CLR" FEAT-a 2>&1); then echo "passed with a $k helper"; return 1; fi
-    [ "$out" = 'check-links: cannot load hooks/item-dir.sh' ] || { echo "$k: $out"; return 1; }
+    if out=$(cd "$d" && { [ "$k" != faked ] || eval "$fake"; } && CLAUDE_PROJECT_DIR="$d" bash "$@" 2>&1); then echo "passed with a $k helper"; return 1; fi
+    [ "$out" = "$want" ] || { echo "$k: $out"; return 1; }
   done
 }
+cl_helper_refused() { helper_refused 'check-links: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid item_branch_of item_branch_valid' "$CLR" FEAT-a; }
 check "check-links.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh (AC-181)" cl_helper_refused
 cl_bad_args() {
   local d a out before; d=$(nf_dir) && mkdir -p "$d/docs/plan/items" && cl_install "$d" && before=$(cd "$d" && find . | sort) || return 1
@@ -1369,6 +1378,7 @@ cl_bad_args() {
   if (cd "$d" && bash "$CLR") 2>/dev/null || (cd "$d" && bash "$CLR" FEAT-a FEAT-b) 2>/dev/null; then echo "wrong argument count passed"; return 1; fi
   (cd "$d" && bash "$CLR" FEAT-a && bash "$CLR" --root && bash "$CLR" --archive) && [ "$(cd "$d" && find . | sort)" = "$before" ]
 }
+check "close-check.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh" helper_refused 'CLOSE: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid' .claude/skills/close-feature/close-check.sh FEAT-a
 check "check-links.sh refuses bad ids and arguments with one line, writes nothing and passes a clean tree (AC-181)" cl_bad_args
 cl_build() {
   local d=$CLP k p; CLN=$((CLN+1))
@@ -1424,7 +1434,7 @@ CL_SEED=${PROP_SEED:-20261225}; echo "check-links property seed: $CL_SEED (PROP_
 check "check-links.sh refuses exactly the item layouts holding a link (AC-181)" cl_sample FEAT-a $I $I/FEAT-a $I/FEAT-a/{plan.md,security.md,APPROVED,progress.md,deferred.md,intent.md,ux.md,architecture.md}
 check "check-links.sh refuses exactly the root layouts holding a link (AC-181)" cl_property --root docs/plan/{APPROVED,plan.md,intent.md,architecture.md,security.md}
 check "check-links.sh refuses exactly the archive layouts holding a link (AC-181)" cl_property --archive docs/plan/{plan.md,progress.md,archive} docs/plan/archive/old docs/plan/archive/old/plan.md
-no_written_check() { ! grep -rnE -- '(! +-[Lh]|\[ +-[Lh]|test +-[Lh]|-type +l)\b|\[\[:graph:\]\]' "$T"/.claude/agents "$T"/.claude/skills --include='*.md' --exclude-dir=security-audit; }
+no_written_check() { grep -rnE --include='*.md' --exclude-dir=security-audit -- '(! +-[Lh]|\[ +-[Lh]|test +-[Lh]|-type +l)\b|\[\[:graph:\]\]' "$T"/.claude/agents "$T"/.claude/skills; [ $? -eq 1 ]; }
 check "no template skill or agent writes out its own link or branch name check (AC-181)" no_written_check
 check "techmarine's no-copy rule covers commands and checks in skills, agents and docs" has_all "$T/.claude/agents/techmarine.md" 'Never copy code, including in tests and scripts, or a command or check written inside a skill, agent or doc: when the same logic is needed a second time'
 check "commissar rates a second copy of a security check major even when tests pin it" has_all "$CR" 'Report each repeated block as `minor`, or `major` when the copies can drift apart and break behaviour; a second copy of a security check is always `major` when the diff adds a copy or changes either copy, even when tests pin the copies;'

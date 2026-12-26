@@ -9,7 +9,7 @@ pass=0; fail=0
 W=$(mktemp -d); trap 'drop_scratch "$W"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
-APPROVE=$(skill_cmd "$APPROVAL" "$ROOT_MARKER_CMD")
+APPROVE=$(skill_cmd "$APPROVAL" "$ROOT_AT")
 check "plan-approval documents one command for the root marker" test "$(grep -c . <<<"$APPROVE")" = 1
 approve() { (cd "$P" && eval "$APPROVE"); }
 ITEM_APPROVE=$(grep -o "printf '%s\\\\n%s\\\\n%s\\\\n%s\\\\n' [^\`]*> docs/plan/items/<id>/APPROVED" "$APPROVAL")
@@ -32,6 +32,7 @@ removal() { deferred_is; progress_is "$@"; }
 fresh() {
   drop_scratch "${W:?}/p"; P="$W/p"; A="$P/docs/plan/archive/F1"; mkdir -p "$A" "$P/docs/plan/items"
   local f; for f in intent architecture security; do echo "$f" > "$P/docs/plan/$f.md"; done
+  cl_install "$P"
   sign_id=; drift=; unset dhead; : > "$A/APPROVED"
   plan_is "$(prow T1)" "$(prow T2)"; progress_is "$(grow T1 done)" "$(grow T2 done)"
   deferred_is "$(drow 1 'fixed in T2')" "$(drow 2 'dropped by owner, msg: "no"')"

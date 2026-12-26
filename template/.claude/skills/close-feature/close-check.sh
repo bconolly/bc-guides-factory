@@ -13,9 +13,11 @@ report_each() {
   [ "$ended" = 1 ] || fail "the $2 check did not finish"
 }
 
-id=${1:-}
-[[ $# == 1 && $id =~ ^[A-Za-z0-9._-]+$ && $id != . && $id != .. ]] || { fail 'give one item id of letters, digits, . _ or -'; exit 1; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || { fail 'cannot find the folder of this script'; exit 1; }
+unset -f item_id_valid item_first_link
+. "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F item_id_valid item_first_link >/dev/null || { fail 'cannot load hooks/item-dir.sh'; exit 1; }
+id=${1:-}
+[[ $# == 1 ]] && item_id_valid "$id" || { fail 'give one item id of letters, digits, . _ or -'; exit 1; }
 root=${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)} || root=""
 { [ -n "$root" ] && cd "$root" 2>/dev/null; } || { fail 'no project root'; exit 1; }
 items=docs/plan/items
@@ -42,7 +44,7 @@ ROWS_AWK='
 check_places() {
   local p
   for p in docs docs/plan docs/plan/archive "$items"; do
-    [ ! -L "$p" ] || fail "$p is a symbolic link"
+    ! item_first_link . "$p" || fail "$item_link is a symbolic link"
   done
   ! present "$items" || { [ -d "$items" ] && [ -x "$items" ]; } || fail "$items is not a folder that can be searched"
   ! present "$live" || fail "$live still exists: move the whole folder to $done_dir"

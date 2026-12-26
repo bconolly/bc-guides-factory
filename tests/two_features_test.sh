@@ -13,12 +13,12 @@ eval "$(sed -n '/^gate() {/,/^allowed()/p' "$ROOT/tests/hooks_test.sh")"
 eval "$(grep -E '^(stopcheck|blocked|allowed_stop|pcheck|pblocked|pallowed)\(\)' "$ROOT/tests/hooks_test.sh")"
 check "the hook drivers of hooks_test.sh are loaded" test "$(type -t gate denied allowed stopcheck blocked allowed_stop pcheck pblocked pallowed | grep -c function)" = 9
 
-PLAIN_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" 'mkdir -p docs/plan && printf [^`]*> docs/plan/APPROVED')
-SHARED_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$ROOT_MARKER_CMD")
-ITEM_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" 'mkdir -p docs/plan/items/<id> && ref=.*')
-PLAN_SKELETON=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" '\[ ! -L docs/plan/items/<id>/plan\.md ].*')
-SECURITY_SKELETON=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" '\[ ! -L docs/plan/items/<id>/security\.md ].*')
-ARCHIVE_ROOT=$(skill_cmd "$SKILLS/intent-interview/SKILL.md" 'mkdir -p docs/plan/archive/root-<yyyymmdd> && .*')
+PLAIN_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$LEGACY_AT")
+SHARED_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$ROOT_AT")
+ITEM_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$ITEM_AT")
+PLAN_SKELETON=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$PLAN_AT")
+SECURITY_SKELETON=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$SEC_AT")
+ARCHIVE_ROOT=$(skill_cmd "$SKILLS/intent-interview/SKILL.md" "$ARCH_AT")
 for name in PLAIN_APPROVE SHARED_APPROVE ITEM_APPROVE PLAN_SKELETON SECURITY_SKELETON ARCHIVE_ROOT; do
   check "a skill documents one command for $name" test "$(grep -c . <<<"${!name}")" = 1
 done

@@ -145,8 +145,12 @@ hand_over() { [ "${#UNPRIV[@]}" = 0 ] || chown -R 65534:65534 "$1"; }
 take_back() { [ "${#UNPRIV[@]}" = 0 ] || chown -R "$(id -u):$(id -g)" "$1"; }
 drop_scratch() { chmod -R u+rwX "$1" 2>/dev/null; rm -rf "$1"; }
 tree_of() { (cd "$1" && find . -type f -exec sha256sum {} + | LC_ALL=C sort && find . | LC_ALL=C sort); }
-skill_cmd() { grep -o '`[^`]*`' "$1" | tr -d '`' | grep -x -- "$2"; }
-ROOT_MARKER_CMD='printf [^`]*hash-object --stdin)" > docs/plan/APPROVED'
+skill_cmd() { local c; c=$(grep -o '`[^`]*`' "$1" | grep -F -- "$2") && [[ $c != *$'\n'* ]] && c=${c#\`} && printf '%s\n' "${c%\`}"; }
+ROOT_AT='git hash-object --stdin)" > docs/plan/APPROVED'; ITEM_AT='"$b" > docs/plan/items/<id>/APPROVED'
+ARCH_AT='mkdir -p docs/plan/archive'; LEGACY_AT='mkdir -p docs/plan && printf'
+PLAN_AT='> docs/plan/items/<id>/plan.md'; SEC_AT='> docs/plan/items/<id>/security.md'
+CLR=.claude/skills/plan-approval/check-links.sh
+cl_install() { mkdir -p "$1/.claude/hooks" "$1/.claude/skills/plan-approval" && cp "$ROOT/template/.claude/hooks/item-dir.sh" "$1/.claude/hooks/" && cp "$ROOT/template/$CLR" "$1/$CLR"; }
 PHEAD=$'# Plan\n\n## Slices and tasks\n\n| Task id | Name | Slice | AC ids | Files | Size | Properties |\n|---|---|---|---|---|---|---|'
 GHEAD=$'| task | state | turn | verdicts |\n|---|---|---|---|'
 DHEAD=$'| id | task | finding | reviewer | status |\n|----|------|---------|----------|--------|'
