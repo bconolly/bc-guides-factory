@@ -202,7 +202,7 @@ build_scratch() {
   stage_plan_gates "$task" >> "$stage/docs/plan/plan.md"
   cp "$FIXTURES/$task/architecture.md" "$stage/docs/plan/architecture.md"
   hash=$(gitx -C "$stage" hash-object --no-filters docs/plan/plan.md) && [ "$(gitx -C "$stage" hash-object docs/plan/plan.md 2>/dev/null)" = "$hash" ] \
-    || refuse "the task base's .gitattributes converts the staged plan.md: the runner would accept its hash and the harness's plan gate would block every code edit"
+    || refuse "the task base's .gitattributes converts the staged plan.md: the runner would accept its hash and the Baseline harness's plan gate would block every code edit"
   printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$hash" > "$stage/docs/plan/APPROVED"
   gitx -C "$stage" checkout -q -b "replay/$task-$arm-$run" || refuse "cannot make the branch"
   gitx -C "$stage" add -A

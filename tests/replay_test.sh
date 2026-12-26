@@ -932,6 +932,7 @@ edit_header() { sed -i "/^| Task id |/$1" "$TPL"; }
 check "a plan template without the task table header is refused and nothing is staged" template_refused "task table header" edit_header d
 check "a plan template that is a link is refused" template_refused "plan-template.md is not a plain file" link_template
 check "a plan template that is not a regular file is refused" template_refused "plan-template.md is not a plain file" folder_template
+check "a template header with no plain separator row under it is refused" template_refused "task table header" sed -i '/^| Task id |/{n;s/|---/| --- /g}' "$TPL"
 check "a template header with a column added is refused" template_refused "task table header" edit_header 's/$/ Owner |/'
 check "a template header with the slice moved is refused" template_refused "task table header" edit_header 's/| Slice | AC ids |/| AC ids | Slice |/'
 check "a template header with the AC ids moved is refused" template_refused "task table header" edit_header 's/| AC ids | Files |/| Files | AC ids |/'
