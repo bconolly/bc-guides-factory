@@ -773,7 +773,7 @@ done
 one '{"name":"base","resolved":"git+https://h.test/r#1"}'
 check "npm: a git package with no version is flagged, not unreadable" only 'FLAGGED  npm:base@: not from the public registry (git+https://h.test/r#1)'
 one "$(entry base 'https://u:hunter2@h.test/a.tgz?sig=abc' '' '{"name":"base"}')"
-check "npm: a URL as a version is printed without its secrets" only 'FLAGGED  npm:base@https://***@h.test/a.tgz?***: not found in the registry'
+check "npm: a URL as a version is printed without its secrets" only "$(printf 'FLAGGED  npm:base@https://***@h.test/a.tgz?***: %s\n' 'not found in the registry' "$bare")"
 one "$(entry base 1.0.0 'https://h.test/b?k=a@b)c d#f' '{"name":"base"}')"
 check "npm: nothing of a query string is printed" only 'FLAGGED  npm:base@1.0.0: not from the public registry (https://h.test/b?***#f)'
 for url in "$(tgz young 1.0.0)" 'https://example.com/base-1.0.0.tgz' 'git+ssh://git@github.com/a/b.git#1' 'file:vendor/base.tgz'; do
@@ -1164,8 +1164,7 @@ BASE=$(commit_all empty)
 pkg young 1.0.0 "$PUB" > Cargo.lock; commit_all young >/dev/null
 export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/index.json"
 nd "$BASE"
-check "except: a young version is offered the line that clears it, expiring when it is old enough" \
-  says '    cargo:young@1.0.0 | <why> | expires 31/12/2026 | remove when it is 7 days old'
+check "except: a young version is offered the line that clears it, expiring when it is old enough" says '    cargo:young@1.0.0 | <why> | expires 31/12/2026 | remove when it is 7 days old'
 al "$(offered)"; nd "$BASE"
 check "except: the line is refused until its reason is filled in" test "$code" = 2
 rm -rf .github; nd "$BASE"; accept
@@ -1175,12 +1174,12 @@ al "$(exc cargo:young@1.0.0 'a fix' 26/12/2026)"; nd "$BASE"
 check "except: a line holds to the end of its expiry day" passed
 al "$(exc cargo:young@1.0.0 'a fix' 25/12/2026)"; nd "$BASE"
 check "except: an expired line clears nothing" test "$code" = 1
-check "except: and is reported" says 'expired  .github/new-dependency-allowlist.txt line 1: cargo:young@1.0.0 (expired 25/12/2026), clears nothing'
+check "except: and is reported" says 'expired  .github/new-dependency-allowlist.txt line 1 (expired 25/12/2026), clears nothing'
 al "$(exc cargo:base@1.0.0 'a fix' 01/01/2026)"; printf '[[package]]\nname = "base"\nversion = "1.0.0"\nsource = "%s"\n' "$PUB" > Cargo.lock; commit_all old >/dev/null; nd "$BASE"
 check "except: an expired line alone does not fail the check" test "$code" = 0
 pkg young 1.0.0 "$PUB" > Cargo.lock; commit_all young >/dev/null
 for case in "$(exc cargo:young@1.0.0 'a fix' 26/01/2027)|more than 30 days" "$(exc cargo:young@1.0.0 'a fix' 30/02/2027)|not a date" \
-  'cargo:young@1.0.0|not a line' 'serde|not a line' "$(exc cargo:young 'a fix')|not a line" "$(exc cargo:young@ 'a fix')|no version"; do
+  'cargo:young@1.0.0|not a line' 'serde|not a line' 'npm:evil#x@1 | a | expires 01/01/2027 | remove when x|not a line' "$(exc cargo:young@1.0.0 '  ')|not a line" "$(exc cargo:young 'a fix')|not a line" "$(exc cargo:young@ 'a fix')|no version"; do
   al '# comment' '' "${case%|*}"; nd "$BASE"
   check "except: '${case%|*}' exits 2 with its line number: ${case##*|}" \
     test "$code" = 2 -a "$(grep -c "new-dependency-allowlist.txt line 3: .*${case##*|}" <<<"$out")" = 1
@@ -1189,18 +1188,17 @@ al "$(exc cargo:young@1.0.0 'a fix')"$'  \043 after PR \04312' 'npm:x#no space';
 check "except: a comment after a space is dropped, and a name line keeps the looser rule" passed
 printf 'cargo:young@1.0.0 | a\x20| token hunter2\n' > .github/new-dependency-allowlist.txt; nd "$BASE"
 check "except: a malformed line is not printed back" test "$code" = 2 -a "$(grep -c hunter2 <<<"$out")" = 0
-
 printf '[[package]]\nname = "base"\nversion = "1.0.0"\nsource = "git+https://u:hunter2@h.test/r?token=abc#1"\n' > Cargo.lock; commit_all git >/dev/null
 al "$(exc cargo:base@1.0.0 'a fix')"; nd "$BASE"
 check "except: a line that does not name the other source leaves it flagged" test "$code" = 1
 al "$(exc cargo:base@1.0.0 'from git+https://***@h.test/r?***#12 fix')"; nd "$BASE"
 check "except: nor does one that names a longer source" test "$code" = 1
+al "$(exc cargo:base@1.0.0 'from git+https://***@h.test/r?***#1')"; nd "$BASE"
+check "except: nor does the offered reason with its <why> only deleted" test "$code" = 1
 rm -rf .github; nd "$BASE"
-check "except: the line offered for another source names it, masked" \
-  says '    cargo:base@1.0.0 | from git+https://***@h.test/r?***#1 <why> | expires 25/01/2027 | remove when this pull request merges'
+check "except: the line offered for another source names it, masked" says '    cargo:base@1.0.0 | from git+https://***@h.test/r?***#1 <why> | expires 25/01/2027 | remove when this pull request merges'
 accept
 check "except: it works as copied, and holds no credential" test "$code" = 0 -a "$(grep -c 'hunter2\|abc' .github/new-dependency-allowlist.txt)" = 0
-
 rm -rf .github Cargo.lock
 npm_fx <<EOF2 | jq '."npm:real" = "2020-01-01T00:00:00+00:00"' > "$R/ex.json"
 base 1.0.0 $old
@@ -1208,23 +1206,15 @@ young 1.0.0 2026-12-24T10:00:00Z
 undated 1.0.0
 EOF2
 export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/ex.json"
-lock node_modules/young "$(entry young 1.0.0)" \
-  node_modules/a "$(entry base 1.0.0 'https://me:pw@h.test/a.tgz?sig=1' '{"name":"a"}')" \
-  node_modules/b "$(entry base 1.0.0 '' '{"name":"base"}')" \
-  node_modules/c "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","hasShrinkwrap":true,"dependencies":{"dep":"o/r"}}')" \
-  node_modules/d "$(entry base 1.0.0 'https://h.test/d.tgz' '{"name":"d","hasShrinkwrap":true}')" \
-  node_modules/e '{"name":"e","resolved":"git+https://h.test/e#1"}' \
-  node_modules/f "$(entry base 9.9.9 "$(tgz young 1.0.0)" '{"name":"base"}')" \
-  node_modules/g "$(entry undated 1.0.0 "$(tgz undated 1.0.0)" '{"name":"undated"}')" > package-lock.json
-echo '{"dependencies":{"p":"https://me:pw@h.test/p.tgz?sig=1","j":"jsr:^1","k":"exec:./k.js","l":"npm:real@https://h.test/l.tgz","m":"u/r#semver:^1 || 2","n":"u/r:"},
-  "overrides":{"o":{"q":"github:o/q"}}}' > package.json
+lock node_modules/young "$(entry young 1.0.0)" node_modules/a "$(entry base 1.0.0 'https://me:pw@h.test/a.tgz?sig=1' '{"name":"a"}')" \
+  node_modules/b "$(entry base 1.0.0 '' '{"name":"base"}')" node_modules/c "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","hasShrinkwrap":true,"dependencies":{"dep":"o/r"}}')" \
+  node_modules/d "$(entry base 1.0.0 'https://h.test/d.tgz' '{"name":"d","hasShrinkwrap":true}')" node_modules/e '{"name":"e","resolved":"git+https://h.test/e#1"}' \
+  node_modules/f "$(entry base 9.9.9 "$(tgz young 1.0.0)" '{"name":"base"}')" node_modules/g "$(entry undated 1.0.0 "$(tgz undated 1.0.0)" '{"name":"undated"}')" > package-lock.json
+echo '{"dependencies":{"p":"https://me:pw@h.test/p.tgz?sig=1","j":"jsr:^1","k":"exec:./k.js","l":"npm:real@https://h.test/l.tgz","m":"u/r#semver:^1 || 2","n":"u/r:"}, "overrides":{"o":{"q":"github:o/q"}}}' > package.json
 commit_all every >/dev/null; nd "$BASE"
-for line in 'npm:young@1.0.0 | <why>' 'npm:a@1.0.0 | from https://***@h.test/a.tgz?*** <why>' 'npm:base@1.0.0 | from no resolved URL <why>' \
-  'npm:base@1.0.0 | from own npm-shrinkwrap.json <why>' 'npm:dep@o/r | from o/r <why>' 'npm:d@1.0.0 | from https://h.test/d.tgz <why>' \
-  'npm:d@1.0.0 | from own npm-shrinkwrap.json <why>' 'npm:e@ | from git+https://h.test/e#1 <why>' "npm:base@9.9.9 | from $(tgz young 1.0.0) <why>" \
-  'npm:undated@1.0.0 | <why>' 'npm:p@https://***@h.test/p.tgz?*** | from https://***@h.test/p.tgz?*** <why>' 'npm:j@jsr:^1 | from jsr:^1 <why>' \
-  'npm:k@exec:./k.js | from exec:./k.js <why>' 'npm:l@npm:real@https://h.test/l.tgz | from npm:real@https://h.test/l.tgz <why>' \
-  'npm:m@u/r#semver:^1 || 2 | from u/r#semver:^1 || 2 <why>' 'npm:q@github:o/q | from github:o/q <why>'; do
+for line in 'npm:young@1.0.0 | <why>' 'npm:a@1.0.0 | from https://***@h.test/a.tgz?*** <why>' 'npm:base@1.0.0 | from no resolved URL <why>' 'npm:base@1.0.0 | from own npm-shrinkwrap.json <why>' 'npm:dep@o/r | from o/r <why>' 'npm:d@1.0.0 | from https://h.test/d.tgz <why>' \
+  'npm:d@1.0.0 | from own npm-shrinkwrap.json <why>' 'npm:e@ | from git+https://h.test/e#1 <why>' "npm:base@9.9.9 | from $(tgz young 1.0.0) <why>" 'npm:undated@1.0.0 | <why>' 'npm:p@https://***@h.test/p.tgz?*** | from https://***@h.test/p.tgz?*** <why>' 'npm:j@jsr:^1 | from jsr:^1 <why>' \
+  'npm:k@exec:./k.js | from exec:./k.js <why>' 'npm:l@npm:real@https://h.test/l.tgz | from npm:real@https://h.test/l.tgz <why>' 'npm:m@u/r#semver:^1 || 2 | from u/r#semver:^1 || 2 <why>' 'npm:q@github:o/q | from github:o/q <why>'; do
   check "except: offers ${line}" test "$(grep -cF "    $line | expires " <<<"$out")" = 1
 done
 accept
@@ -1243,8 +1233,16 @@ check "except: an integrity that is not the registry's cannot be cleared, and no
 lock node_modules/x '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json; echo '{"dependencies":{"x":"latest"}}' > package.json
 commit_all tagged >/dev/null; al "$(exc npm:x@latest 'from latest')"; nd "$BASE"
 check "except: a tag beside a link cannot be cleared, and no line is offered" test "$code" = 1 -a -z "$(offered)"
+rm -rf package.json .github
+one "$(entry base 9.9.9 '' '{"name":"base"}')"; al "$(exc npm:base@9.9.9 'a fix')"; nd "$BASE"
+check "except: a version the registry lacks still shows its missing resolved" test "$(grep -c '^FLAGGED.*no "resolved"' <<<"$out")" = 1
+one "$(entry base 9.9.9 "$(tgz base 9.9.9)" '{"name":"base","hasShrinkwrap":true}')"; al "$(exc npm:base@9.9.9 "from $(tgz base 9.9.9) fix")"; nd "$BASE"
+check "except: and its own shrinkwrap" test "$code" = 1 -a "$(grep -c '^FLAGGED.*own npm-shrinkwrap' <<<"$out")" = 1
+pj package.json '{"dependencies":{"a":"https://evil.test/x.tgz#@github.com:good/r","b":"https://evil.test\\@github.com/x.tgz","c":"u/r | x | expires 02/01/2027 | remove when done #"}}'
+al "$(exc 'npm:a@***@github.com:good/r' 'from ***@github.com:good/r fix')" "$(exc 'npm:b@https://***@github.com/x.tgz' 'from https://***@github.com/x.tgz fix')"
+lock node_modules/x "$(entry base 9.9.9 "$(tgz base 9.9.9)" '{"name":"evil#x"}')" > package-lock.json; commit_all masked >/dev/null; rm -rf .github/x; nd "$BASE"
+check "except: a source whose masking hides its host, or that our parser reads another way, gets no line and none clears it" test "$(grep -c '^FLAGGED' <<<"$out")" = 4 -a "$(offered | grep -c 'npm:[ab]@\|evil#x')" = 0 -a "$(offered | grep -c 'npm:c@')" = 0
 rm -rf package.json package-lock.json .github
-
 lock node_modules/mylib '{"link":true,"resolved":"my-node_modules"}' my-node_modules '{"version":"1.0.0"}' > package-lock.json
 pj real/package.json '{"dependencies":{"mylib":"latest"}}'; ln -s real my-node_modules; commit_all symlink >/dev/null; nd "$BASE"
 check "pj: a linked folder with node_modules inside its name is still a local folder" says "$(tagged mylib latest)"
@@ -1252,17 +1250,15 @@ rm -rf my-node_modules real package-lock.json
 export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/none.json"
 head_is '{"overrides":{"a":"npm:1.2.3"},"pnpm":{"overrides":{"b":"npm:2.0.0"}},"resolutions":{"c":"npm:3.0.0"}}'
 check "pj: a version-like alias is a package name to npm, and a version only in resolutions" test "$(missing)" = '1.2.3 2.0.0 '
-
 newrepo exprop
 export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/index.json"
 BASE=$(commit_all empty)
 cat > "$R/ex.py" <<'EOF2'
 import datetime, random, sys
-
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
-from dependency_files import allowlist
-
+from dependency_files import allowlist, source_need
+redacted = __import__("check-new-deps").redacted
 rng = random.Random(int(sys.argv[2]))
 today = datetime.date(2026, 12, 26)
 names = ["cargo:a-b_1", "npm:zod", "npm:@s/n", "npm:a.b"]
@@ -1295,6 +1291,10 @@ for case in range(3000):
     lines = [rng.choice(["", "\043 c", rng.choice(names), rng.choice(names) + rng.choice(["#c", "  \043 c | d", " "])])
              for _ in range(rng.randint(0, 5))]
     assert allowlist("\n".join(lines), today) == ({s.split("#", 1)[0].strip() for s in lines} - {""}, []), lines
+    scheme, user = rng.choice(["https://", "git+ssh://", ""]), rng.choice(["git@", "u:pw@"])
+    tail = rng.choices(["a", "@", "/", "#", "?", ":", "\\", "github.com:"], k=rng.randrange(7))
+    source = scheme + user + "evil.test" + rng.choice("/#?\\" if scheme else ":?#") + "".join(tail)
+    assert source_need(source, redacted(source)) is None or "evil.test" in redacted(source), source
 EOF2
 seed_rng $((RANDOM + 1))
 python3 -I "$R/ex.py" "${ND%/*}" "$((RANDOM + 1))"; code=$?

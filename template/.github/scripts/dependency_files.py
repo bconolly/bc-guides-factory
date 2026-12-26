@@ -47,13 +47,14 @@ def allowlist(text, today):
     names, exceptions = set(), []
     for number, line in enumerate(text.split("\n"), 1):
         name = line.split("#", 1)[0].strip()
-        if re.fullmatch(ALLOWED_NAME, name, re.ASCII):
+        named = re.fullmatch(ALLOWED_NAME, name, re.ASCII)
+        if named and " | expires " not in line:
             names.add(name)
             continue
         line = re.sub(r"(^|\s)#.*", "", line).strip()
         if not line:
             continue
-        fields = re.split(r"\s+\|\s+", line)
+        fields = [] if named else re.split(r"\s+\|\s+", line)
         found = [re.fullmatch(form, field) for form, field in zip(EXCEPTION_FIELDS, fields)]
         if len(fields) != len(EXCEPTION_FIELDS) or not all(found) or "<why>" in fields[1]:
             raise ValueError(f"line {number}: not a line `cargo:<name>`, `npm:<name>` or "
@@ -79,8 +80,22 @@ def offered(label, need, until, now, min_age):
     young = until is not None and not need
     expires = min(until.astimezone(datetime.timezone.utc).date(), last) if young else last
     condition = f"it is {min_age} days old" if young else "this pull request merges"
-    reason = f"{need} <why>".strip()
-    return f"    {label.strip()} | {reason} | expires {expires:%d/%m/%Y} | remove when {condition}"
+    line = f"    {label.strip()} | {f'{need} <why>'.strip()} | expires {expires:%d/%m/%Y} | remove when {condition}"
+    try:
+        read = [(e.target, e.reason) for e in allowlist(line.replace("<why>", "sample"), expires)[1]]
+    except ValueError:
+        return None
+    return line if read == [(label.strip(), f"{need} sample".strip())] else None
+
+
+def source_need(source, printed):
+    """What an exception's reason starts with for `source`, or None where no line may accept it. The owner
+    approves, and a line is compared with, the masked `printed` form, so it must still show the host: a
+    backslash moves where a URL's host ends, and the masks can cut a whole host from what is not a URL."""
+    cut = (("://" in source and "://" not in printed)
+           or (printed.startswith("***@") and not re.fullmatch(r"[^/?#@]*@[^@]*", source))
+           or (not re.match(r"[\w.+-]+://", source) and re.search(r"\?[^#]*@", source)))
+    return None if cut or "\\" in source else f"from {printed}"
 
 
 def cargo_names(text):

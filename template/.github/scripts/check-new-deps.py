@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
     from ci_text import say, shown
     from dependency_files import (NPM_NAME, NPM_REGISTRY, NPM_SHRINKWRAP, NPM_TAG, NPM_UNRESOLVED,
-                                  READERS, allowlist, cargo_names, locked_by, npm_names, offered)
+                                  READERS, allowlist, cargo_names, locked_by, npm_names, offered, source_need)
 except Exception as err:
     print(f"check-new-deps: cannot load ci_text.py or dependency_files.py ({type(err).__name__})", file=sys.stderr)
     sys.exit(2)
@@ -200,7 +200,7 @@ def foreign_findings(item, asked_in=""):
     if item.issue != NPM_TAG:
         where = f" in {asked_in}" if asked_in else ""
         source = redacted(item.source)
-        found.append((f"from {source}", f"{version_label(item)}: not from the public registry ({source}){where}"))
+        found.append((source_need(item.source, source), f"{version_label(item)}: not from the public registry ({source}){where}"))
     if item.issue:
         found.append((PROBLEMS[item.issue], f"{version_label(item)}: {item.issue}"))
     return found
@@ -211,7 +211,7 @@ def answered(label, need, exceptions):
     which any exception for the version answers. Both sides are compared as printed, so a line copied
     from the output matches, and holds no credential."""
     start = shown(need and f"{need} ")
-    return any(shown(f"{e.target} ") == shown(f"{label.strip()} ") and shown(f"{e.reason} ").startswith(start)
+    return any(shown(f"{e.target} ") == shown(f"{label.strip()} ") and shown(e.reason).startswith(start)
                for e in exceptions)
 
 
@@ -222,12 +222,14 @@ def settle(judged, exceptions, now):
     flagged, cleared, offers, waits = [], [], [], []
     for item, findings, until in judged:
         label = version_label(item)
-        left = [(need, line) for need, line in findings if need is None or not answered(label, need, exceptions)]
+        whole = source_need(item.version, redacted(item.version))
+        left = [(need if whole else None, line) for need, line in findings
+                if need is None or not whole or not answered(label, need, exceptions)]
         if findings and not left:
             cleared.append(f"allowed  {label} (exception in {ALLOWLIST})")
         flagged += [line for _, line in left]
         needs = [need for need, _ in left if need is not None]
-        offers += [offered(label, need, until, now, MIN_VERSION_AGE_DAYS) for need in [n for n in needs if n] or needs[:1]]
+        offers += filter(None, [offered(label, n, until, now, MIN_VERSION_AGE_DAYS) for n in [n for n in needs if n] or needs[:1]])
         waits += [until] if until and "" in needs else []
     for line in dict.fromkeys(cleared):
         say(line)
@@ -265,7 +267,7 @@ def check_versions(added, asked_in, exceptions, fixture, now):
         published = versions.get(item.version)
         found, until = [], None
         if published is None:
-            found.append((f"from {redacted(item.source)}" if item.source else "", f"{label}: not found in the registry"))
+            found.append((source_need(item.source, redacted(item.source)) if item.source else "", f"{label}: not found in the registry"))
         elif item.source and item.source != published.url:
             found += foreign_findings(item._replace(issue=""))
         elif not set(item.integrity.split()) <= published.hashes:
@@ -275,7 +277,7 @@ def check_versions(added, asked_in, exceptions, fixture, now):
         elif now - published.date < limit:
             found.append(("", f"{label}: published {published.date:%d/%m/%Y}, under {MIN_VERSION_AGE_DAYS} days ago"))
             until = published.date + limit
-        if published is not None and item.issue:
+        if item.issue:
             found.append((PROBLEMS[item.issue], f"{label}: {item.issue.format(f'{now - limit:%Y-%m-%d}')}"))
         if not found:
             say(f"ok       {label} (published {published.date:%d/%m/%Y})")
@@ -325,7 +327,7 @@ def read_allowlist(now):
         raise CheckError(f"{ALLOWLIST} {err}") from err
     for old in exceptions:
         if old.expires < today:
-            say(f"expired  {ALLOWLIST} line {old.line}: {redacted(old.target)} (expired {old.expires:%d/%m/%Y}), clears nothing")
+            say(f"expired  {ALLOWLIST} line {old.line} (expired {old.expires:%d/%m/%Y}), clears nothing")
     return names, [e for e in exceptions if e.expires >= today]
 
 

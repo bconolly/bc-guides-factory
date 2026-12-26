@@ -33,7 +33,11 @@ These run in the `security` job of `.github/workflows/ci.yml`, plus one step in 
   npm:zod@3.99.0 | fixes CVE-2026-0000 | expires 02/01/2027 | remove when 3.99.0 is 7 days old
   ```
 
-  It clears that version only, for at most 30 days, and is needed only until the pull request merges. For another source, a missing `resolved` or a package's own shrinkwrap, the reason must start with the `from …` text printed. Credentials and query strings are printed as `***`, so two sources that differ only there match the same line: never write them in the file. For a `package.json` source the spec stands for the version, wherever the file asks for it. A tag beside a linked package, or an `integrity` that is not the registry's, cannot be excepted: write a version range, or fix the lock file. A new package with a new version needs both kinds of line.
+  - It clears that version only, for at most 30 days, until the pull request merges. It also clears the 7-day rule for the same version from the registry.
+  - For another source, a missing `resolved` or a package's own shrinkwrap, the reason starts with the `from …` text printed.
+  - Credentials and query strings print as `***`, so sources that differ only there match one line. Never write them in the file.
+  - For a `package.json` source the spec stands for the version, wherever the file asks for it. A new package with a new version needs both kinds of line.
+  - No line accepts, or is printed for, a tag beside a linked package (write a version range), an `integrity` that is not the registry's (fix the lock file), or an odd source that would print without its host or not read back.
 - **No `resolved` in an npm lock file.** Delete the lock file and `node_modules`, then run `npm install --omit-lockfile-registry-resolved=false --before=<date 7 days ago>`. This resolves every version again and gives a large diff.
 - **cargo-deny licence.** Add the licence to `allow` in `deny.toml` only if you accept its terms. For a git source, add it to `[sources] allow-git`.
 
@@ -66,7 +70,7 @@ Whether a rule is enforced on a private repository depends on your GitHub plan: 
 - A source that any `package.json` on the base already gives passes when another one adds it.
 - `pnpm-workspace.yaml` (catalogs and overrides), `package.yaml` and `package.json5` are not read.
 - A new package named with a plain range in `pnpm.packageExtensions` gets no 30-day lookup.
-- It needs crates.io and registry.npmjs.org at CI time. If either cannot be reached, the step fails rather than passing.
+- The dependency check needs crates.io and registry.npmjs.org at CI time. If either cannot be reached, the step fails rather than passing.
 - gitleaks is installed with `go install` at a pinned version, through the Go module proxy and checksum database. That needs Go on the runner. The GitHub-hosted Ubuntu image is expected to have it, and the step fails with a clear message if it doesn't. If the runner's Go is older than gitleaks needs, Go downloads the right toolchain itself.
 - The Semgrep registry rules were not run in the factory's own tests, because the session that built this could not reach semgrep.dev. The first CI run is the test.
 - The allowlist and these scripts live under `.github/`, so the `inquisitor` always reports a change to them for the owner.
