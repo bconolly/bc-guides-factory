@@ -25,7 +25,15 @@ copy_of() {
     find "$CACHE/$1" -mindepth 1 -maxdepth 1 -exec cp -a -t "$3" {} + && return
   echo "could not make the starting project '$1'" >&2; kill -TERM $$; exit 1
 }
-base_install() { if [ -d "$1" ] && [ -z "$(ls -A "$1")" ]; then copy_of install make_install "$1"; else real_install "$1"; fi; }
+ordinary_target() {
+  local LC_ALL=C p=$1 t=${TMPDIR:-/tmp}
+  t=${t%/}
+  [[ $p =~ ^[A-Za-z0-9._/-]+$ && $p == "$t"/* ]] && [ -d "$p" ] && [ -z "$(ls -A "$p")" ] &&
+    [ "$(cd -P -- "$p" && pwd)" = "$(cd -P -- "$t" && pwd)${p#"$t"}" ] || return 1
+  while [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ]; do [ -n "$p" ] || return 0; p=${p%/*}; done
+  return 1
+}
+base_install() { if ordinary_target "$1"; then copy_of install make_install "$1"; else real_install "$1"; fi; }
 old_install() { base_install "$1"; rm -rf "$1/.claude/harness-base"; }  # a project installed before the base record existed
 up() { local t="$1"; shift; printf "${UPIN-}" | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$@" "$t" 2>&1; }
 setstack() { sed -i "s/^- Stack: .*/- Stack: $2/" "$1/CLAUDE.md"; }
@@ -48,17 +56,22 @@ rm -rf "$fw"
 
 meta_of() { tree_of "$1"; (cd "$1" && find . -printf '%y %m %p %l\n' | LC_ALL=C sort); }
 files_meta() { meta_of "$1" | grep -vE '(^| )\./\.git(/| |$)'; }
-git_facts() { git -C "$1" ls-files -s; git -C "$1" log --format=%s; git -C "$1" status --porcelain --ignored; cat "$1/.git/config" "$1/.git/info/exclude"; }
+git_facts() { git -C "$1" ls-files -s; git -C "$1" log --format=%s; git -C "$1" status --porcelain --ignored; cat "$1/.git/config" "$1/.git/info/exclude"; meta_of "$1/.git/hooks"; }
 c=$(new); base_install "$c"; f=$(new); real_install "$f"
 check "starting project: the copy equals a fresh install, file by file, with modes and links" "[ -f $c/CLAUDE.md ] && [ \"\$(meta_of $c)\" = \"\$(meta_of $f)\" ] && ! grep -rqF -- $CACHE $c"
+echo changed >> "$c/CLAUDE.md"; c=$(new); base_install "$c"
+check "starting project: a write to one copy does not reach the next" "[ \"\$(meta_of $c)\" = \"\$(meta_of $f)\" ]"
 c=$(base_repo); f=$(new)/r; make_repo "$f"
 check "starting project: the copied repository equals a fresh one, with its tracked files, a clean status and a fresh index" "[ -z \"\$(git_default_stat $c diff-files --name-only)\" ] && [ \"\$(files_meta $c)\" = \"\$(files_meta $f)\" ] && [ \"\$(git_facts $c)\" = \"\$(git_facts $f)\" ] && [ -n \"\$(git -C $c ls-files .claude)\" ] && [ -z \"\$(git -C $c status --porcelain)\" ] && ! grep -rqF -- $CACHE $c"
 c=$(repo_install); f=$(repo); real_install "$f"
 check "starting project: a repository made install first equals one installed into afterwards" "[ \"\$(files_meta $c)\" = \"\$(files_meta $f)\" ] && [ \"\$(git_facts $c)\" = \"\$(git_facts $f)\" ]"
 fr=$(new); printf 'echo run >> "$0.log"; [ ! -e "$0.fail" ] || exit 1; : > "${@: -1}/made"\n' > "$fr/install.sh"
-starts() { bash -c "$(declare -p UPANS); $(declare -f new real_install make_install copy_of base_install); ROOT=$fr; CACHE=\$(new); $1; echo next-ran" 2>/dev/null; }
+starts() { bash -c "$(declare -p UPANS); $(declare -f new real_install make_install copy_of ordinary_target base_install); ROOT=$fr; CACHE=\$(new); $1; echo next-ran" 2>/dev/null; }
 out=$(starts 'for i in 1 2; do x=$(d=$(new); base_install "$d"; ls "$d"); echo "$x"; done'); rc=$?
 check "starting project: the real install is made once and reused from subshells" "[ $rc -eq 0 ] && [ \"\$out\" = \$'made\\nmade\\nnext-ran' ] && [ \$(grep -c run $fr/install.sh.log) -eq 1 ]"
+: > "$fr/install.sh.log"
+out=$(starts 'b=$(new); n=$(printf "\nx"); mkdir -p "$b/plain" "$b/a b" "$b/a\\b" "$b/n$n" "$b/g/.git" "$b/g/in" "$b/real/in" "$b/full"; ln -s real "$b/link"; : > "$b/full/f"; for t in plain "a b" "a\\b" "n$n" g/in link/in full; do base_install "$b/$t"; done'); rc=$?
+check "starting project: an unusual name, a link, a .git above or a folder with files each runs the installer" "[ $rc -eq 0 ] && [ \$(grep -c run $fr/install.sh.log) -eq 7 ]"
 : > "$fr/install.sh.fail"; out=$(starts 'x=$(d=$(new); base_install "$d")'); rc=$?
 check "starting project: a failing real install stops the whole run" "[ $rc -ne 0 ] && [ -z \"\$out\" ]"
 
