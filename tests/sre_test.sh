@@ -2174,6 +2174,10 @@ def broken_entries_name_position_and_rule():
         ("not_a_flow 1: a criterion is also in a flow", toml(flow=[FLOW], not_a_flow=[dict(OTHER, criteria=["AC-1"])])),
         ("worker 1: an unknown key", toml(worker=[dict(WORKER, **{MARK: 1})])),
         ("worker 2: env", toml(worker=[WORKER, dict(WORKER, env=MARK + " x")])),
+        ("worker 2: the config and env are listed twice", toml(worker=[WORKER, WORKER])),
+        ("worker 3: the config and env are listed twice",
+         toml(worker=[{"config": "wrangler.toml"}, WORKER, {"config": "wrangler.toml"}])),
+        ("not valid TOML", "\ufeff" + toml()),
         ("worker 1: env", toml(worker=[dict(WORKER, env="a" * 65)])),
         ("too many", toml(flow=[dict(FLOW, id="f%d" % n) for n in range(201)])),
         ("too many", toml(worker=[WORKER] * 51)),
@@ -2185,7 +2189,7 @@ def broken_entries_name_position_and_rule():
          toml(flow=[{"id": "a", "criteria": ["AC-1"]}, {"id": "b", "criteria": ["AC-2"]}], not_a_flow=[dict(OTHER, criteria=["AC-1"])])),
     ]
     for config in (None, "/wrangler.toml", "../wrangler.toml", "a/../wrangler.toml", "./wrangler.toml", "a//wrangler.toml",
-                   "a b/wrangler.toml", "wrangler.yaml", "wrangler.toml.bak", "my-wrangler.toml", "a/" * 100 + "wrangler.json", 1):
+                   "a b/wrangler.toml", "www.example.com/wrangler.toml", "WwW.a/b/wrangler.json", "wrangler.yaml", "wrangler.toml.bak", "my-wrangler.toml", "a/" * 100 + "wrangler.json", 1):
         bad.append(("worker 1: config", toml(worker=[{} if config is None else {"config": config}])))
     signal, slo, alert = FLOW["signal"], FLOW["slo"], FLOW["alert"]
     for key, values in (
@@ -2210,6 +2214,8 @@ def broken_entries_name_position_and_rule():
                        {"signal": {"service": "billing", "job": "nightly invoice"}}):
             assert read(made, toml(flow=[dict(FLOW, **change)])) != [], change
         assert read(made, "schema = 1\n" + "#" * (256 * 1024 - 11), "- AC-1: a\n") != []
+        apart = [WORKER, dict(WORKER, env="staging"), {"config": WORKER["config"]}, {"config": "a/www.b/wrangler.toml"}]
+        assert read(made, toml(worker=apart)) is not None
         said = why(made, toml(flow=[dict(FLOW, alert=dict(alert, confirmed="26/12/2026"))]))
         assert said.endswith("not after tomorrow (UTC)"), said
 
@@ -2910,6 +2916,13 @@ def broken_files_have_fixed_reasons():
     assert outcome(twice, "json", None) == said(False, False)
 
 
+def one_byte_order_mark_is_accepted():
+    for kind in KINDS:
+        text = written(rng(1), {"observability": {"enabled": True}}, kind)
+        assert outcome("\ufeff" + text, kind, None) == outcome(text, kind, None), kind
+        assert outcome("\ufeff\ufeff" + text, kind, None).startswith("not valid "), kind
+
+
 def any_wrangler_bytes_are_read_or_refused():
     seen = set()
     for seed in range(1500):
@@ -2929,6 +2942,7 @@ check "property: TOML, JSON and JSON with comments give the same result" wrprop 
 check "worker logging: the settings are read by Wrangler's rules" wrprop 'the_rules_are_wrangler_s'
 check "worker logging: wrong types and rates are refused with a fixed reason" wrprop 'doubtful_values_are_refused'
 check "worker logging: a broken Wrangler file has a fixed reason" wrprop 'broken_files_have_fixed_reasons'
+check "worker logging: one byte order mark is accepted, as Wrangler does" wrprop 'one_byte_order_mark_is_accepted'
 check "property: any bytes as a Wrangler file are read or refused with a fixed reason" wrprop 'any_wrangler_bytes_are_read_or_refused'
 
 cat > "$W/wrep.py" <<'PY'

@@ -108,12 +108,14 @@ def _not_a_flow(entry, seen, _today):
     _require(seen["criteria"].isdisjoint(listed), "a criterion is also in a flow")
 
 
-def _worker(entry, _seen, _today):
+def _worker(entry, seen, _today):
     _known(entry, "config", "env")
     config = entry.get("config")
     _require(isinstance(config, str) and report.is_config(config),
              "config is not a path inside the project to wrangler.toml, wrangler.json or wrangler.jsonc")
     _require("env" not in entry or _matches(report.ENV, entry["env"]), "env is not an environment name")
+    _require((config, entry.get("env")) not in seen["workers"], "the config and env are listed twice")
+    seen["workers"].add((config, entry.get("env")))
 
 
 _TABLES = (("flow", _flow, report.MAX_FLOWS), ("not_a_flow", _not_a_flow, records.MAX_ROWS), ("worker", _worker, report.MAX_WORKERS))
@@ -122,7 +124,7 @@ _TABLES = (("flow", _flow, report.MAX_FLOWS), ("not_a_flow", _not_a_flow, record
 def _checked(data, today):
     _known(data, "schema", *(name for name, _, _ in _TABLES))
     _require(type(data.get("schema")) is int and data["schema"] == 1, "schema is not 1")
-    config, seen, listed = {}, {"ids": set(), "criteria": set()}, 0
+    config, seen, listed = {}, {"ids": set(), "criteria": set(), "workers": set()}, 0
     for name, check, most in _TABLES:
         entries = config[name] = data.get(name, [])
         _require(isinstance(entries, list) and all(isinstance(e, dict) for e in entries),

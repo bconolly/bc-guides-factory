@@ -26,9 +26,10 @@ def _not_json(_constant):
 
 
 def _parsed(text, kind):
-    """Wrangler reads a .json file with comments too. No number but a rate is used, so a long integer is read as
-    a float, which cannot fail.
+    """Wrangler reads a .json file with comments too, and passes over one byte order mark. No number but a rate
+    is used, so a long integer is read as a float, which cannot fail.
     """
+    text = text.removeprefix("\ufeff")
     if kind == "toml":
         return records.toml_of(text, records.MAX_CONFIG)
     with records.parsing(text, records.MAX_CONFIG, "JSON"):

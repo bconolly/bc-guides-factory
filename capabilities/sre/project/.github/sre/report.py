@@ -100,7 +100,7 @@ def is_slice(word):
 def is_config(value):
     """Whether `value` is the path of a Wrangler file inside a project, safe to show in a report."""
     return (len(value) <= MAX_PATH and _WRANGLER.fullmatch(value) is not None
-            and not {".", ".."} & set(value.split("/")))
+            and not {".", ".."} & set(value.split("/")) and not value.lower().startswith("www."))
 
 
 def finding_id(rule, subject):

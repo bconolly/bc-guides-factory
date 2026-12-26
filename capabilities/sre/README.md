@@ -67,9 +67,9 @@ env = "production"
 |---|---|
 | `[[flow]]` | Write each flow as its own `[[flow]]` table, not as an inline `flow = [...]` list. `id` (a lowercase letter, then up to 39 lowercase letters, digits or `-`; used once). Optional: `criteria`, `signal` (`service` with `method` and `route` for a web request, or `service` with `job` for anything else), `slo` (`target` above 0 and below 100, `window_days` from 1 to 90, optional `max_ms` from 1 to 600000), `alert` (`kind = "platform"` and the date you confirmed it, not after tomorrow (UTC)) |
 | `[[not_a_flow]]` | `criteria` (one or more, none of them in a flow) and `reason` |
-| `[[worker]]` | `config`, the path inside the project to a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`, up to 200 characters of letters, digits, `.`, `_`, `-` and `/`. Optional: `env`, the environment you deploy, else the top level is read. See [Worker logging](#worker-logging) |
+| `[[worker]]` | `config`, the path inside the project to a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`, up to 200 characters of letters, digits, `.`, `_`, `-` and `/`, not starting with `www.`. One byte order mark at its start is passed over. Optional: `env`, the environment you deploy, else the top level is read. See [Worker logging](#worker-logging) |
 
-- Unknown keys are refused. So are more than 200 flows, 50 Workers or 2000 criteria.
+- Unknown keys are refused. So are the same `config` and `env` listed twice, more than 200 flows, 50 Workers or 2000 criteria.
 - A criterion is a line of `docs/plan/ux.md`, outside fenced code, that starts with `AC-<n>` or `<item id>/AC-<n>`, as a list item, a table row, a `###` heading or plain text.
 - The source is INCOMPLETE when `sre.toml` breaks a rule, or `ux.md` is missing, has no criteria or leaves a code block open. The report names the file, the entry by its position and the rule, never the text.
 - From these two files the report takes only flow ids, alert dates, counts, line numbers, and each Worker's `config` path and `env` name. Criterion ids, services, routes, jobs and reasons are never copied, so give a flow an id you are happy to see in a report.
