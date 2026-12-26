@@ -219,6 +219,7 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 24/12/2026 | S23-fix2 | a comment with "uses" inside a longer word, such as `# pauses at night`, is refused, although AC-157 limits only comments that mention `uses`; both reviewers took the word rule as settled | justicar | code-reviewer also tries longer words that contain the word a rule searches for | 1 |
 | 26/12/2026 | S42-T3 | every `worker-logs` finding has the same next step, "Change the Wrangler file", which is wrong when the finding is that Wrangler uses another file; the entry it points to is right | justicar | commissar check that a fixed text is right for every case that raises it | 1 |
 | 26/12/2026 | FEAT-tidy-T1 | the new "PR check" never starts on GitHub: since 02/12/2026 `pull_request_target` is blocked by default in public repositories, and the tests only run the workflow's commands locally | first pull requests after the merge | architect and code-reviewer check GitHub's current rules for a workflow's trigger before it is planned or passed | 1 |
+| 26/12/2026 | S47-T1 | a fix in `tests/install_test.sh` left an older test calling a helper that no longer existed at that point (`parents_of: command not found`, 262 times), so the test still printed ok while checking nothing | main session, reading the test log after both reviewers passed turn 2 | commissar and inquisitor search the test logs for `command not found`, not only the pass count | 1 |
 
 ## Unhobbling measures
 
