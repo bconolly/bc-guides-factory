@@ -224,7 +224,6 @@ P="$T/paste"; mkdir -p "$P/bin"
 fake "$P/bin/sudo" 'case "$*" in */etc/*) exit 97 ;; esac; echo "$1" >> "$PASTE/sudo"; exec "$@"'
 fake "$P/bin/systemctl" 'echo "$*" >> "$PASTE/systemctl"'
 ln -sf "$(command -v tee)" "$P/bin/tee"
-# Runs only once every /etc path is redirected, so a wrong command cannot reach the real one.
 pastes() {
   local text; text=$(block)
   rm -f -- "${P:?}/sudo" "${P:?}/systemctl"; echo stale > "$P/bwrap"

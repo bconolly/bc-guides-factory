@@ -121,7 +121,6 @@ claude_code() {
   [ -z "$again" ] || echo "         $again"
 }
 bwrap_starts() { command bwrap --unshare-user --unshare-pid --unshare-net --ro-bind / / --proc /proc /bin/sh -c : </dev/null >/dev/null 2>&1; }
-# The documented profile attaches to /usr/bin/bwrap and tee overwrites, so any other layout gets only the guide.
 apparmor_fix_applies() {
   local setting="$root/proc/sys/kernel/apparmor_restrict_unprivileged_userns" value="" bin="$root/usr/bin/bwrap" profile="$root/etc/apparmor.d/bwrap"
   case "$system" in apt|dnf) ;; *) return 1 ;; esac
