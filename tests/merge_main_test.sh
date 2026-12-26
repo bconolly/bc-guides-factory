@@ -16,10 +16,17 @@ commit() { g add -A && g commit -qm x --allow-empty; }
 mark() { mkdir -p "$P/docs/plan/$1" && printf 'ok\nhash\nid\n%s\n' "${2-}" > "$P/docs/plan/$1/APPROVED"; }
 on() { g checkout -qb "$1"; }
 
-cl_install "$W/base" && mkdir -p "$W/base/${MM%/*}" && cp "$ROOT/template/$MM" "$W/base/$MM" || exit 1
+put() { mkdir -p "$(dirname "$P/$1")" && printf '%s\n' "${2-$1}" > "$P/$1"; }
+T="$W/t"; TPL="$W/tpl"; GATE=.claude/hooks/plan-gate.sh
+cl_install "$W/base" && mkdir -p "$W/base/${MM%/*}" && cp "$ROOT/template/$MM" "$W/base/$MM" && cp "$ROOT/template/$GATE" "$W/base/$GATE" || exit 1
 git init -q --template= "$W/base" && git -C "$W/base" symbolic-ref HEAD refs/heads/main || exit 1
-P="$W/base"; mark items/F1 item/F1; commit; P="$W/p"
-fresh() { drop_scratch "$P"; cp -R "$W/base" "$P" && on item/F1; }
+P="$W/base"; mark items/F1 item/F1; put docs/plan/APPROVED base; put file; put dir/x; commit
+BASE_ID=$(git -C "$P" rev-parse HEAD)
+git clone -q --bare --template= "$W/base" "$TPL/origin.git" && git clone -q --template= "$TPL/origin.git" "$TPL/up" &&
+  git clone -q --template= "$TPL/origin.git" "$TPL/p" && git -C "$TPL/p" remote set-url origin ../origin.git && git -C "$TPL/up" remote set-url origin ../origin.git &&
+  git -C "$TPL/p" checkout -qb item/F1 || exit 1
+P="$T/p"
+fresh() { drop_scratch "$T"; cp -R "$TPL" "$T"; }
 
 run() { OUT=$(cd "$P/${AT-.}" && bash "${AT:+../}$MM" "$@" 2>&1); RC=$?; }
 ends() {
@@ -29,7 +36,7 @@ ends() {
   [ "$(tree_of "$P")" = "$before" ] || { echo 'the project changed'; return 1; }
 }
 says_no() { ends 2 "REFUSED: $@"; }
-found() { ends 4 'FAILED: the fetch and merge step is not built yet. Nothing was changed' "$@"; }
+found() { ends 3 "MERGE: this branch already holds main ${MAIN_ID:-$BASE_ID}" "$@"; }
 case_() { local name=$1; fresh; eval "$2"; shift 2; check "$name" "$@"; }
 
 ARG='the only argument this script takes is --back-out'
@@ -123,11 +130,11 @@ done
 case_ "a core.worktree that points elsewhere is refused" \
   'cp -R "$P" "$W/copy"; g config core.worktree "$W/copy"; : > "$P/new"' says_no "$TOP"
 in_subfolder() {
-  local top="$W/mono"
-  drop_scratch "$top"; mkdir "$top" && cp -R "$W/base" "$top/sub" && rm -rf "$top/sub/.git" || return 1
-  P="$top"; git init -q --template= "$top" && g symbolic-ref HEAD refs/heads/main && commit && on item/F1 || return 1
-  P="$top/sub"; found
-  local rc=$?; P="$W/p"; return "$rc"
+  local top="$W/mono" P
+  drop_scratch "$top"; drop_scratch "$W/mono.git"; mkdir "$top" && cp -R "$W/base" "$top/sub" && rm -rf "$top/sub/.git" || return 1
+  P="$top"; git init -q --template= "$top" && g symbolic-ref HEAD refs/heads/main && commit &&
+    git clone -q --bare "$top" "$W/mono.git" && g remote add origin "$W/mono.git" && on item/F1 || return 1
+  local MAIN_ID; MAIN_ID=$(git -C "$top" rev-parse main); P="$top/sub"; found && ${1-:}
 }
 check "a project in a subfolder of a repository passes" in_subfolder
 case_ "git location variables are cleared" 'git init -q "$W/other"' eval \
@@ -140,7 +147,7 @@ case_ "a fsmonitor command of the project does not run" \
   eval 'found && [ ! -e "$W/ran" ]'
 
 mkdir "$W/bin" && REAL=$(command -v git) || exit 1
-printf '#!/bin/sh\ncase " $* " in *" $BROKEN "*) echo "raw git text" >&2; exit "${CODE:-134}" ;; esac\nexec "%s" "$@"\n' "$REAL" > "$W/bin/git"
+printf '#!/bin/sh\ncase " $* " in *" $BROKEN "*) [ -z "$LATE" ] || "%s" "$@"; echo "raw git text" >&2; exit "${CODE:-134}" ;; esac\nexec "%s" "$@"\n' "$REAL" "$REAL" > "$W/bin/git"
 chmod +x "$W/bin/git"
 broken() { BROKEN=$1 PATH="$W/bin:$PATH" says_no "$2"; }
 case_ "git failing to list its variables is refused" : broken --local-env-vars 'git cannot be run'
@@ -198,6 +205,211 @@ prop_item() {
 }
 seed_rng 20261226
 check "property: an item is found exactly when one is live or archived, and nothing changes (160 cases)" prop_item
+
+g_up() { git -C "$T/up" "$@" >/dev/null 2>&1; }
+in_up() { local P="$T/up"; eval "$1"; }
+upstream() { in_up "$1" && g_up add -A -f && g_up commit -qm "secret subject" && g_up push -qf origin HEAD:refs/heads/main; MAIN_ID=$(git -C "$T/up" rev-parse HEAD); }
+state() { git -C "$P" symbolic-ref HEAD && git -C "$P" rev-parse HEAD && git -C "$P" ls-files -s && tree_of "$P" | grep -v '\./\.git'; }
+kept() {
+  local rc=$1 want=$2 before; before=$(state); run
+  [ "$RC" = "$rc" ] && [ "$OUT" = "$want" ] || { echo "rc=$RC $OUT"; return 1; }
+  [ "$(state)" = "$before" ] && [ ! -e "$P/.git/MERGE_HEAD" ] || { echo 'the project changed'; return 1; }
+}
+refuses() { kept 2 "REFUSED: $1"; }
+TERMINAL="OWNER TERMINAL: this step needs the owner's own terminal"
+local_only() { kept 2 "REFUSED: $1"$'\n'"$TERMINAL"; }
+marker_gone() { [ ! -e "$P/docs/plan/APPROVED" ] && [ ! -L "$P/docs/plan/APPROVED" ] && [ -z "$(git -C "$P" ls-files -- docs/plan/APPROVED)" ]; }
+opens() {
+  local conflicts=${1:-0} head; head=$(git -C "$P" rev-parse HEAD); run
+  [ "$RC" = $((conflicts > 0)) ] && [ "$OUT" = "MERGE: main $MAIN_ID is open in this branch, not committed. Conflicts: $conflicts
+MERGE: this branch was at $head before it
+MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves" ] || { echo "rc=$RC $OUT"; return 1; }
+  [ "$(cat "$P/.git/MERGE_HEAD")" = "$MAIN_ID" ] && [ "$(git -C "$P" rev-parse HEAD)" = "$head" ] && marker_gone
+}
+half() { run; [ "$RC" = 4 ] && [ "$OUT" = "FAILED: git did not finish the merge. $1. docs/plan/APPROVED $2" ] || { echo "rc=$RC $OUT"; return 1; }; }
+t2() { local name=$1; fresh; MAIN_ID=$BASE_ID; eval "$2"; shift 2; check "$name" "$@"; }
+moved='upstream "put new-on-main"; put mine; commit'
+
+NO_FETCH='main could not be fetched'
+PARTIAL='the history is still partial, so main cannot be merged safely'
+UNRELATED='this branch and main share no history'
+IGNORED='main adds a file where an ignored file is here. Git would overwrite it. Move it first'
+LOCKED='a file or folder that main changes cannot be written'
+TRIAL='git cannot work out what main changes'
+
+eval "$(grep -E '^(shared_hash|item_marker|root_marker)\(\) ' "$ROOT/tests/hooks_test.sh")"
+approve() {
+  local f; for f in intent architecture security items/F1/plan; do put "docs/plan/$f.md"; done
+  root_marker "$P" && item_marker "$(git -C "$P" hash-object --no-filters docs/plan/items/F1/plan.md)" F1 > "$P/docs/plan/items/F1/APPROVED" &&
+    echo item/F1 >> "$P/docs/plan/items/F1/APPROVED" && commit
+}
+code_edit() { printf '{"tool_input":{"file_path":"%s"}}' "$P/src.rs" | CLAUDE_PROJECT_DIR="$P" bash "$P/$GATE"; }
+gate_shuts() { [ -z "$(code_edit)" ] && opens && grep -q '"deny"' <<<"$(code_edit)"; }
+t2 "main is left open, not committed, and the plan gate then refuses a code edit" 'approve; upstream "put new-on-main"' gate_shuts
+merged_as_designed() {
+  opens && [ -f "$P/new-on-main" ] && [ -f "$P/mine" ] &&
+    [ "$(head -1 "$P/.git/MERGE_MSG")" = "Merge origin/main $MAIN_ID into item/F1" ] && ! grep -q 'secret subject' "$P/.git/MERGE_MSG"
+}
+t2 "the merge message names main's commit and the branch, and nothing from main" "$moved; g config merge.log true" merged_as_designed
+t2 "a conflict exits 1 and is counted" 'upstream "put file theirs"; put file ours; commit' opens 1
+t2 "a conflict in APPROVED alone counts as none" 'upstream "put docs/plan/APPROVED theirs"; put docs/plan/APPROVED ours; commit' opens 0
+t2 "an APPROVED that neither side has is fine" 'upstream "g rm -q docs/plan/APPROVED"; g rm -q docs/plan/APPROVED; commit' opens 0
+t2 "a branch that holds main keeps APPROVED" : found
+subfolder_merge() {
+  local out rc
+  g checkout -q main && put new-on-main && put local.env theirs && g add -f new-on-main local.env && g commit -qm m &&
+    g push -q origin main && g checkout -q item/F1 && mkdir -p "$W/mono/.git/info" && echo local.env >> "$W/mono/.git/info/exclude" || return 1
+  put local.env mine; run
+  [ "$RC" = 2 ] && [ "$OUT" = "REFUSED: $IGNORED" ] || { echo "rc=$RC $OUT"; return 1; }
+  mv "$P/local.env" "$W/mono.env"; run
+  [ "$RC" = 0 ] && [ -f "$P/new-on-main" ] && [ -f "$W/mono/.git/MERGE_HEAD" ] && marker_gone || { echo "rc=$RC $OUT"; return 1; }
+}
+check "a project in a subfolder of a repository is merged, and its ignored files are found" in_subfolder subfolder_merge
+tagged() {
+  g_up checkout -qb side && (P="$T/up"; put evil) && g_up add -A && g_up commit -qm e && g_up tag origin/main &&
+    g_up push -q origin refs/tags/origin/main && g fetch -q origin refs/tags/origin/main:refs/tags/origin/main && g_up checkout -q main
+}
+t2 "a pushed tag called origin/main is not main" "tagged; $moved" eval 'opens && [ ! -e "$P/evil" ]'
+t2 "an unreachable origin never falls back to the old copy, and its address is not printed" \
+  "$moved"'; g fetch -q; g remote set-url origin https://user:s3cret@127.0.0.1:1/x.git' local_only "$NO_FETCH"
+no_main='git -C "$T/origin.git" update-ref -d refs/heads/main'
+t2 "an origin with no main is refused" "put mine; commit; $no_main" local_only "$NO_FETCH"
+
+copy() { rm -rf "${P:?}" && git clone -q --template= "$@" "file://$T/origin.git" "$P" 2>/dev/null && g checkout -qb item/F1 && put mine && commit; }
+deeper='upstream "put one"; upstream "put two"'
+for kind in '--depth=1' '--depth=1 --no-single-branch' '--single-branch'; do
+  t2 "a clone made with $kind gets main and its whole history" "$deeper; copy $kind; upstream 'put three'" \
+    eval 'opens && [ "$(git -C "$P" rev-parse --is-shallow-repository)" = false ]'
+done
+t2 "a shallow clone of an origin with no main is refused" \
+  "$deeper; copy --depth=1 --no-single-branch"'; git -C "$T/origin.git" branch -q other main; '"$no_main" local_only "$NO_FETCH"
+shallow_origin() {
+  git clone -q --bare --template= --depth=1 "file://$T/origin.git" "$T/short.git" && rm -rf "${T:?}/origin.git" &&
+    mv "$T/short.git" "$T/origin.git" && copy --depth=1
+}
+t2 "a history that stays partial is refused" "$deeper; shallow_origin" local_only "$PARTIAL"
+t2 "a branch that shares no history with main is refused" 'g_up checkout -q --orphan lone; upstream "put lone"' refuses "$UNRELATED"
+
+ignore() { mkdir -p "$P/.git/info"; local f; for f; do echo "$f" >> "$P/.git/info/exclude"; done; }
+t2 "an ignored file that main adds is refused" 'upstream "put local.env"; ignore local.env; put local.env mine' refuses "$IGNORED"
+t2 "an ignored file where main adds a folder is refused" 'upstream "put cfg/a"; ignore cfg; put cfg mine' refuses "$IGNORED"
+t2 "an ignored folder where main adds a file is refused" 'upstream "put cfg"; ignore cfg/; put cfg/a mine' refuses "$IGNORED"
+swap='upstream "rm -r \"\${P:?}/dir\"; put dir now-a-file"'
+t2 "a tracked folder that main turns into a file, holding an ignored file, is refused" "$swap; ignore dir/log; put dir/log" refuses "$IGNORED"
+t2 "a tracked folder that main turns into a file is merged" "$swap" opens
+t2 "a folder renamed here is followed to the ignored file main's addition would overwrite" \
+  'upstream "put dir/added"; g mv dir moved; commit; ignore moved/added; put moved/added mine' refuses "$IGNORED"
+odd=$'od\nd'
+t2 "a path holding a newline is checked whole" 'upstream "put \"\$odd\""; ignore "od*" d; put "$odd" mine' refuses "$IGNORED"
+hostile='claude/a$(touch${IFS}pwned)'
+hostile_files() { put '$(touch pwned)' && put $'x\nMERGE: y'; }
+t2 "hostile branch and file names stay text" \
+  'on "$hostile"; mark items/F1 "$hostile"; commit; upstream hostile_files' \
+  eval 'opens && [ ! -e "$P/pwned" ] && [ "$(head -1 "$P/.git/MERGE_MSG")" = "Merge origin/main $MAIN_ID into $hostile" ]'
+
+locked() {
+  local before rc
+  chmod a-w "$P/$1" && before=$(state) && hand_over "$T" || return 1
+  OUT=$(cd "$P" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' ${UNPRIV[@]+"${UNPRIV[@]}"} bash "$MM" 2>&1); rc=$?
+  take_back "$T"; chmod u+w "$P/$1"
+  [ "$rc" = 2 ] && [ "$OUT" = "REFUSED: $LOCKED"$'\n'"$TERMINAL" ] && [ "$(state)" = "$before" ] || { echo "rc=$rc $OUT"; return 1; }
+}
+if permissions_bind "$W"; then
+  t2 "a changed file that cannot be written is refused" 'upstream "put file theirs"' locked file
+  t2 "a folder that main adds to and cannot be written is refused" 'upstream "put dir/more"' locked dir
+  t2 "a marker folder that cannot be written is refused" 'upstream "put other"' locked docs/plan
+else
+  echo "skip: permissions do not bind here, so the unwritable cases did not run"
+fi
+
+hooks_on() {
+  local h; for h in pre-merge-commit post-merge post-checkout reference-transaction post-index-change; do
+    mkdir -p "$P/.git/hooks" && printf '#!/bin/sh\ntouch "%s"\n' "$T/hook-ran" > "$P/.git/hooks/$h" && chmod +x "$P/.git/hooks/$h"
+  done
+}
+t2 "no git hook of the project runs" "$moved; hooks_on" eval 'opens && [ ! -e "$T/hook-ran" ]'
+t2 "pull.twohead cannot drop main's change" "$moved; g config pull.twohead ours" eval 'opens && [ -f "$P/new-on-main" ]'
+remembered() {
+  g config rerere.enabled true; g config rerere.autoUpdate true; g fetch -q; g merge origin/main
+  put file settled; g add file; g commit -qm settled; g reset -q --hard HEAD~1
+}
+t2 "a remembered answer does not hide a conflict" 'upstream "put file theirs"; put file ours; commit; remembered' opens 1
+t2 "a configured refspec cannot move another branch" \
+  "$moved"'; g config remote.origin.fetch +refs/heads/main:refs/heads/victim' eval 'opens && ! g rev-parse -q --verify refs/heads/victim'
+namespaced() { git -C "$T/origin.git" update-ref refs/namespaces/n/refs/heads/main "$BASE_ID" && git -C "$T/origin.git" symbolic-ref refs/namespaces/n/HEAD refs/namespaces/n/refs/heads/main; }
+t2 "GIT_NAMESPACE cannot swap main" "$moved; namespaced" eval 'GIT_NAMESPACE=n opens'
+untraced() {
+  GIT_TRACE="$T/tr" GIT_TRACE_PACKET="$T/tr" GIT_TRACE_CURL="$T/tr" GIT_TRACE2="$T/tr" GIT_TRACE2_EVENT="$T/tr" GIT_TRACE2_PERF="$T/tr" run
+  [ "$RC" = 0 ] && [ ! -e "$T/tr" ]
+}
+t2 "no git trace file is written" "$moved" untraced
+printf '#!/bin/sh\necho "$@" >> "%s"\nexit 1\n' "$W/ssh-args" > "$W/bin/ssh" && chmod +x "$W/bin/ssh"
+ssh_gets() { : > "$W/ssh-args"; PATH="$W/bin:$PATH" local_only "$NO_FETCH" && grep -q -- "$1" "$W/ssh-args"; }
+remote_ssh='g remote set-url origin git@example.invalid:x.git'
+t2 "ssh is told not to ask for a password" "$remote_ssh" ssh_gets BatchMode=yes
+t2 "the owner's own ssh command is kept" "$remote_ssh"'; g config core.sshCommand "ssh -o Own=1"' \
+  eval 'ssh_gets Own=1 && ! grep -q BatchMode "$W/ssh-args"'
+rewrite_self() { put "$MM" "$(printf 'echo replaced; exit 0\n%.0s' $(seq 400))"; }
+t2 "a main that changes this script does not change the run" 'upstream rewrite_self' opens
+
+crash() { BROKEN=$1 PATH="$W/bin:$PATH" "${@:2}"; }
+t2 "git crashing in the fetch is refused" "$moved" crash fetch local_only "$NO_FETCH"
+t2 "git crashing when comparing is refused" "$moved" crash --is-ancestor refuses 'git cannot compare this branch with main'
+t2 "git crashing in the trial merge is refused" "$moved" crash merge-tree refuses "$TRIAL"
+t2 "git crashing when listing changes is refused" "$moved" crash diff-tree refuses "$TRIAL"
+t2 "git crashing instead of merging fails" "$moved" crash merge half 'No merge is open' 'is still there'
+t2 "git crashing after merging fails" "$moved" eval "LATE=1 crash merge half 'A merge is open' 'is still there'"
+t2 "a merge that exits 1 with no conflict fails" "$moved" eval "LATE=1 CODE=1 crash merge half 'A merge is open' 'is still there'"
+t2 "a marker that cannot be removed fails" "$moved" crash rm half 'A merge is open' 'is still there'
+t2 "git crashing after removing the marker fails" "$moved" eval "LATE=1 crash rm half 'A merge is open' 'is not there'"
+
+FIXED="^(MERGE: main [0-9a-f]{40} is open in this branch, not committed\\. Conflicts: [0-9]+|MERGE: this branch (was at [0-9a-f]{40} before it|already holds main [0-9a-f]{40})|MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves|REFUSED: main adds a file where an ignored file is here\\. Git would overwrite it\\. Move it first)\$"
+NAMES=(file dir dir/x dir/y other $'ha\nrd' '$(touch pwned)' docs/plan/APPROVED)
+edit_tree() {
+  local n i name
+  n=$((1 + RANDOM % 2))
+  for ((i = 0; i < n; i++)); do
+    pick "${NAMES[@]}"; name=$PICK
+    case $((RANDOM % 4)) in
+      0) rm -rf "${P:?}/${name:?}" ;;
+      1) rm -rf "${P:?}/${name:?}"; put "$name" "$1" 2>/dev/null ;;
+      *) put "$name" "$1-$RANDOM" 2>/dev/null ;;
+    esac
+  done
+}
+prop_merge() {
+  local c before secret opened=0 clashed=0 held=0 refused_n=0
+  for ((c = 1; c <= 48; c++)); do
+    fresh; MAIN_ID=$BASE_ID
+    [ $((RANDOM % 6)) = 0 ] || upstream 'edit_tree theirs'
+    edit_tree ours
+    [ $((RANDOM % 4)) != 0 ] || { upstream 'rm -rf "${P:?}/file"; put file theirs'; rm -rf "${P:?}/file"; put file ours; }
+    commit
+    secret=''
+    if [ $((RANDOM % 2)) = 0 ]; then
+      pick other $'ha\nrd' '$(touch pwned)' dir/y; secret=$PICK
+      [ $((RANDOM % 3)) != 0 ] || upstream 'put "$secret" theirs' 2>/dev/null
+      if [ ! -e "$P/$secret" ] && { put "$secret" secret; } 2>/dev/null; then
+        ignore other 'ha*' rd '$*' y
+        [ -z "$(git -C "$P" status --porcelain)" ] || { rm -f "${P:?}/${secret:?}"; secret=''; }
+      else secret=''; fi
+    fi
+    before=$(state); run
+    ! grep -qvE "$FIXED" <<<"$OUT" || { echo "case $c prints other text: $OUT"; return 1; }
+    [ ! -e "$P/pwned" ] && { [ -z "$secret" ] || [ "$(cat "$P/$secret")" = secret ]; } || { echo "case $c lost a file or ran a name: $OUT"; return 1; }
+    case $RC in
+      0|1) [ "$(cat "$P/.git/MERGE_HEAD")" = "$MAIN_ID" ] && marker_gone || { echo "case $c rc=$RC not the open merge: $OUT"; return 1; }
+         if [ "$RC" = 0 ]; then opened=$((opened+1)); else clashed=$((clashed+1)); fi ;;
+      2|3) [ "$(state)" = "$before" ] && [ ! -e "$P/.git/MERGE_HEAD" ] || { echo "case $c rc=$RC changed the project: $OUT"; return 1; }
+         if [ "$RC" = 2 ]; then refused_n=$((refused_n+1)); else held=$((held+1)); fi ;;
+      *) echo "case $c rc=$RC: $OUT"; return 1 ;;
+    esac
+  done
+  echo "merge property: $opened clean, $clashed with conflicts, $refused_n refused, $held already held"
+  [ "$opened" -ge 5 ] && [ "$clashed" -ge 5 ] && [ "$refused_n" -ge 2 ] && [ "$held" -ge 2 ]
+}
+seed_rng 20261226
+check "property: exit 0 or 1 leaves that commit open with no APPROVED, 2 or 3 changes nothing, no name is printed (48 cases)" prop_merge
 
 echo "merge main: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
