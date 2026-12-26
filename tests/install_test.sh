@@ -7,6 +7,7 @@ pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
 split_part ARMATURE_INSTALL_PART
 . "$ROOT/tests/_seed.sh" || exit 1
+. "$ROOT/tests/_lib.sh" || exit 1
 check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 new() { local d; d=$(mktemp -d) && [ -d "$d" ] || { echo "mktemp failed" >&2; kill -TERM $$; return 1; }; printf '%s\n' "$d"; }
 repo() { local r; r=$(new); git init -q "$r"; git -C "$r" config commit.gpgsign false; echo base > "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm base; printf '%s' "$r"; }
@@ -1023,9 +1024,10 @@ check "rust-only: the installer uses no newer-shell-only syntax" "! grep -qE ',,
 
 eval "$(sed -n '/^rust_only_class() {/,/^}/p' "$ROOT/install.sh")"
 eval "$(grep -E '^(hash_of|mf_hash)\(\)' "$ROOT/install.sh")"
-eval "$(sed -n '/^parent_is_link() {/,/^}/p' "$ROOT/install.sh")"
+eval "$(sed -n '/^parents_of() {/,/^}/p;/^parent_is_link() {/,/^}/p' "$ROOT/install.sh")"
 seed_rng 20260102; hasher=sha256sum; base_rel=.claude/harness-base; base_present=1
 TARGET=$(new); SRC=$(new); mkdir -p "$TARGET/$base_rel"; bad=0; nun=0; nch=0
+mkdir "$TARGET/real" "$SRC/sub"; ln -s real "$TARGET/sub"
 for ((n=0;n<60;n++)); do
   head -c $((RANDOM % 40 + 1)) /dev/urandom | od -An -tx1 | tr -d ' \n' > "$SRC/f"; cp "$SRC/f" "$TARGET/f"
   printf '%s  f\n' "$(hash_of "$SRC/f")" > "$TARGET/$base_rel/manifest.sha256"
@@ -1042,6 +1044,7 @@ for ((n=0;n<60;n++)); do
   printf '%s  f\n' "$(hash_of "$TARGET/f")" > "$TARGET/$base_rel/manifest.sha256"
   [ "$(rust_only_class f)" = unchanged ] && nun=$((nun+1)) || bad=$((bad+1))
   rm -f "$TARGET/f"; ln -s "$SRC/f" "$TARGET/f"; [ "$(rust_only_class f)" = link ] || bad=$((bad+1)); rm -f "$TARGET/f"
+  cp "$SRC/f" "$SRC/sub/f"; cp "$SRC/f" "$TARGET/real/f"; [ "$(rust_only_class sub/f)" = link ] || bad=$((bad+1))
 done
 check "rust-only: property: unchanged only on the template hash or the base hash, any one-byte change is changed, a link is never read (60 seeded cases)" "[ $bad -eq 0 ] && [ $nch -eq 60 ] && [ $nun -eq 60 ]"
 
@@ -1184,9 +1187,9 @@ for ((n=0;n<40;n++)); do
   name=x; for ((k=RANDOM%5;k>=0;k--)); do name+=${pool[RANDOM % ${#pool[@]}]}; done; name+=z
   printf '%s\n' "$name" > "$LP/.github/scripts/lock-files.txt"
   case "$name" in *[*?\[\]:/]*) want=0; nglob=$((nglob+1));; *) want=1; nplain=$((nplain+1));; esac
-  got=$( SRC="$LP"; prefix=x; eval "$(sed -n '/^weight() {/,/^}/p' "$ROOT/install.sh")"; weight "${name##*/}" 2>/dev/null )
-  [ "$got" = 0 ] && skipped=1 || skipped=0
-  [ "$skipped" = "$want" ] || bad=$((bad+1))
+  echo line > "$LP/${name##*/}"
+  got=$( SRC="$LP"; TARGET="$LP"; prefix=x; eval "$(grep -E '^(g|in_head)\(\)' "$ROOT/install.sh")"; eval "$(sed -n '/^weight() {/,/^}/p' "$ROOT/install.sh")"; weight "${name##*/}" 2>&1 )
+  [ "$got" = "$((1-want))" ] || bad=$((bad+1))
 done
 rm -rf "$LP"
 check "git: property: install.sh skips a file named by a lock-files.txt entry exactly when the entry is a plain file name (40 seeded cases, $nplain plain, $nglob with * ? [ ] : or /)" "[ $bad -eq 0 ] && [ $nplain -gt 0 ] && [ $nglob -gt 0 ]"
@@ -1197,5 +1200,382 @@ check "parallel items: a new install gets the guide and no docs/plan/items folde
 d=$(new); old_install "$d"; echo "my plan" >> "$d/docs/plan/plan.md"; printf '2026-01-01\nabc\n' > "$d/docs/plan/APPROVED"; cp "$d/docs/plan/plan.md" "$d/plan.keep"; cp "$d/docs/plan/APPROVED" "$d/marker.keep"
 up "$d" >/dev/null
 check "parallel items: an upgrade adds the guide, creates no items folder and leaves the plan and marker untouched (AC-18)" "[ -f $d/docs/parallel-items.md ] && [ ! -e $d/docs/plan/items ] && cmp -s $d/docs/plan/plan.md $d/plan.keep && cmp -s $d/docs/plan/APPROVED $d/marker.keep"
+
+AF=$(new)/answers
+answers() { printf 'name=%s\npurpose=%s\nstack=%s\ntest=%s\nlint=%s\ndeploy=%s\n' "$@" > "$AF"; }
+ans_run() { env -u CLAUDECODE timeout 60 bash "$ROOT/install.sh" --answers "$AF" "$@" 2>&1; }
+answers 'My App' 'A test app' Go 'go test ./...' 'go vet ./...' 'a server'
+d=$(repo); out=$(printf 'y\nsentinel\n' | { ans_run "$d"; echo "left:$(cat | tr '\n' ,)"; })
+check "answers: all six are recorded" "grep -qx -- '- Name: My App' $d/CLAUDE.md && grep -qx -- '- Purpose: A test app' $d/CLAUDE.md && grep -qx -- '- Stack: Go' $d/CLAUDE.md && grep -qx -- '- Test command: go test ./...' $d/CLAUDE.md && grep -qx -- '- Lint command: go vet ./...' $d/CLAUDE.md && grep -qx -- '- Deploy: a server' $d/CLAUDE.md"
+check "answers: the file's stack decides the Rust-only files" "[ ! -e $d/deny.toml ] && [ -f $d/.claude/settings.json ]"
+check "answers: nothing is asked or read from standard input, so nothing is committed" "printf '%s' \"\$out\" | grep -q '^left:y,sentinel,' && ! printf '%s' \"\$out\" | grep -q 'A few questions' && [ \"\$(git -C $d rev-list --count HEAD)\" = 1 ]"
+d=$(repo); ans_run --commit "$d" >/dev/null
+check "answers: --commit still commits" "[ \"\$(git -C $d rev-list --count HEAD)\" -gt 1 ]"
+out=$(ans_run "$d"); rc=$?
+check "answers: a set-up project keeps its answers and says the file was not used" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -q 'The answers file was not used'"
+w=$(new); printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v git)" > "$w/git"; printf '#!/bin/sh\ncat > %s/hook-input\n' "$w" > "$w/hook"; chmod +x "$w/git" "$w/hook"
+d=$(repo); cp "$w/hook" "$d/.git/hooks/pre-commit"; echo typed | ans_run --commit "$d" >/dev/null
+check "answers: a git hook gets no input either" "[ -f $w/hook-input ] && [ ! -s $w/hook-input ]"
+
+d=$(new); x=$(new); hostile="\$(touch $x/a) \`touch $x/b\`; touch $x/c \${HOME} * \\n %s &"
+answers "$hostile" "$hostile" Go "$hostile" "$hostile" "$hostile"
+ans_run "$d" >/dev/null
+check "answers: shell syntax is recorded as text and never run" "[ -z \"\$(ls -A $x)\" ] && [ \$(grep -cF -- \"\$hostile\" $d/CLAUDE.md) -eq 5 ]"
+printf 'deploy=d\r\nlint= l \r\n\r\ntest=a=b\r\nstack=Go\r\npurpose=p\r\nname=n' > "$AF"; d=$(new); ans_run "$d" >/dev/null
+check "answers: any order, CRLF, blank lines, no last newline, = and outer spaces in a value" "grep -qx -- '- Name: n' $d/CLAUDE.md && grep -qx -- '- Test command: a=b' $d/CLAUDE.md && grep -qx -- '- Lint command:  l ' $d/CLAUDE.md && grep -qx -- '- Deploy: d' $d/CLAUDE.md"
+
+d=$(new); answers n p Go t l d; ans_run "$d" >/dev/null
+seed_rng 20260421; bad=0
+gen_bytes() {
+  local i c n=$((RANDOM % 12)); BYTES="x"
+  for ((i = 0; i < n; i++)); do
+    c=$((RANDOM % 255 + 1)); [ "$c" != 10 ] || c=13
+    printf -v c '%03o' "$c"; printf -v c "\\$c"
+    if ((RANDOM % 2)); then BYTES="$BYTES$c"; else BYTES="$c$BYTES"; fi
+  done
+}
+for ((n = 0; n < 100; n++)); do
+  vals=(); for k in 0 1 2 3 4 5; do gen_bytes; vals+=("$BYTES"); done
+  answers "${vals[@]}"; ans_run --reconfigure "$d" >/dev/null
+  i=0; for label in Name Purpose Stack 'Test command' 'Lint command' Deploy; do
+    want="- $label: $(printf '%s' "${vals[$i]}" | LC_ALL=C tr -d '[:cntrl:]')"; i=$((i+1))
+    LC_ALL=C grep -aqxF -- "$want" "$d/CLAUDE.md" || bad=$((bad+1))
+  done
+done
+check "answers: property: any answer text reaches CLAUDE.md unchanged apart from control characters (100 seeded cases)" "[ $bad -eq 0 ]"
+
+d=$(new); echo '{}' > "$d/package.json"; before=$(tree_of "$d")
+refused_with() { out=$(echo typed | ans_run "${@:2}" "$d"); rc=$?; [ $rc -ne 0 ] && [ $rc -ne 124 ] && printf '%s' "$out" | grep -qF -- "$1" && [ "$(tree_of "$d")" = "$before" ]; }
+good() { answers n p Go t l d; }
+good; sed -i '/^lint=/d' "$AF"; check "answers: a missing answer is refused" "refused_with 'no answer for lint'"
+good; echo 'name=again' >> "$AF"; check "answers: a repeated answer is refused" "refused_with 'line 7: name is given twice'"
+good; echo 'nmae=typo' >> "$AF"; check "answers: an unknown key is refused" "refused_with 'line 7: unknown answer'"
+good; echo 'just text' >> "$AF"; check "answers: a line with no = is refused" "refused_with 'line 7: unknown answer'"
+good; sed -i "s/^stack=.*/stack=$(printf '\t ')/" "$AF"; check "answers: a blank answer is refused, never defaulted" "refused_with 'line 3: no answer for stack'"
+good; rm "$AF"; check "answers: a missing file is refused" "refused_with 'answers file'"
+mkfifo "$AF"; check "answers: a named pipe is refused without waiting on it" "refused_with 'answers file'"
+rm "$AF"; mkdir "$AF"; check "answers: a folder is refused" "refused_with 'answers file'"
+rmdir "$AF"; ln -s /dev/null "$AF"; check "answers: a device is refused" "refused_with 'answers file'"
+rm "$AF"; good
+check "answers: not used with --upgrade" "refused_with '--upgrade keeps the recorded answers' --upgrade"
+check "answers: given twice is refused" "refused_with 'only be given once' --answers $AF"
+out=$(ans_run "$d" --answers </dev/null); rc=$?
+check "answers: --answers with no file name is refused" "[ $rc -eq 2 ] && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+W=$(new); cp -R "$ROOT/install.sh" "$ROOT/prebase-files.txt" "$ROOT/template" "$W/"; chmod -R a+rX "$W"; chmod a+rx "$(dirname "$AF")"
+as_user() { env -u CLAUDECODE ${UNPRIV[@]+"${UNPRIV[@]}"} bash "$W/install.sh" "$@" 2>&1; }
+good; chmod 000 "$AF"; u=$(new); hand_over "$u"; ub=$(tree_of "$u"); out=$(as_user --answers "$AF" "$u"); rc=$?
+check "answers: an unreadable file is refused" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -qF 'answers file' && [ \"\$(tree_of $u)\" = \"\$ub\" ]"
+chmod 644 "$AF"
+
+bad=0; seed_rng 20260422
+for ((n = 0; n < 40; n++)); do
+  good; k=$((RANDOM % 6 + 1))
+  case $((RANDOM % 4)) in
+    0) sed -i "${k}d" "$AF" ;; 1) sed -n "${k}p" "$AF" > "$AF.l"; cat "$AF.l" >> "$AF" ;;
+    2) sed -i "${k}s/^/x/" "$AF" ;; 3) sed -i "${k}s/=.*/=/" "$AF" ;;
+  esac
+  refused_with 'Nothing was changed' || bad=$((bad+1))
+done
+check "answers: property: a refused run changes no file (40 seeded broken files)" "[ $bad -eq 0 ]"
+
+good; d=$(new); ans_run "$d" >/dev/null
+check "write check: a successful install leaves no probe behind" "[ \"\$(cd $d && find . -type f -o -type d -empty | grep -v '^./.claude/harness-base/' | sed 's,^\./,,' | LC_ALL=C sort)\" = \"\$(cd $ROOT/template && find . -type f ! -name rust-toolchain.toml ! -name deny.toml ! -path ./.github/workflows/ci.yml | sed 's,^\./,,' | LC_ALL=C sort)\" ]"
+
+w=$(new); for c in mkdir mktemp; do printf '#!/bin/sh\ncase "$*" in */.claude*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v $c)" > "$w/$c"; chmod +x "$w/$c"; done
+d=$(new); before=$(tree_of "$d"); out=$(PATH="$w:$PATH" ans_run "$d"); rc=$?
+check "write check: a refused folder stops a first install before anything is written" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'Cannot write to .*\.claude.*nothing was changed' && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+cmd=$(printf '%s\n' "$out" | sed -n 's/^  bash /bash /p'); eval "$cmd" </dev/null >/dev/null 2>&1
+check "write check: the command it prints installs from a terminal" "grep -qx -- '- Name: n' $d/CLAUDE.md && [ -f $d/.claude/settings.json ]"
+d="$(new)/a b'c"; mkdir "$d"; out=$(cd "$(dirname "$AF")" && printf '' | env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --no-commit --answers "$(basename "$AF")" "$d" 2>&1)
+cmd=$(printf '%s\n' "$out" | sed -n 's/^  bash /bash /p'); (cd / && eval "$cmd" </dev/null >/dev/null 2>&1)
+check "write check: the command keeps the flags and quotes odd paths, with the answers file made absolute" "printf '%s' \"\$cmd\" | grep -q -- '--no-commit --answers /' && grep -qx -- '- Name: n' \"$d/CLAUDE.md\""
+
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old techmarine"; before=$(tree_of "$d")
+out=$(env -u CLAUDECODE PATH="$w:$PATH" bash "$ROOT/install.sh" --upgrade "$d" </dev/null 2>&1); rc=$?
+check "write check: an upgrade stops before the backup when a folder refuses writes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'Cannot write to .*nothing was changed' && printf '%s' \"\$out\" | grep -q -- '  bash .*install.sh --upgrade ' && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+
+unwritable() {
+  u=$(new); case "${4-}" in --upgrade|--reconfigure) base_install "$u"; age "$u" .claude/agents/techmarine.md "old techmarine" ;; esac
+  chmod 755 "$u"; (cd "$u" && eval "$2"); hand_over "$u"; ub=$(tree_of "$u"); out=$(as_user "${@:4}" "$u" </dev/null); rc=$?
+  check "write check: $1" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"Cannot write to $u/$3\" && [ \"\$(tree_of $u)\" = \"\$ub\" ]"
+}
+unwritable "a first install into a read-only folder" 'chmod 555 .' "" --answers "$AF"
+unwritable "a first install with a read-only .claude" 'mkdir .claude; chmod 555 .claude' .claude --answers "$AF"
+unwritable "an upgrade with a read-only file to replace" 'chmod 444 .claude/agents/techmarine.md' .claude/agents/techmarine.md --upgrade
+unwritable "an upgrade with a read-only agents folder" 'chmod 555 .claude/agents' .claude/agents --upgrade
+unwritable "an upgrade with a read-only base record" 'chmod 444 .claude/harness-base/manifest.sha256' .claude/harness-base/manifest.sha256 --upgrade
+unwritable "--reconfigure with a read-only CLAUDE.md" 'chmod 444 CLAUDE.md' CLAUDE.md --reconfigure --answers "$AF"
+unwritable "an upgrade with a file where the backup folder goes" 'echo x > .harness-backup' .harness-backup --upgrade
+
+if bwrap --dev-bind / / true 2>/dev/null; then
+  d=$(new); mkdir "$d/.claude"; : > "$d/.claude/settings.local.json"; before=$(tree_of "$d")
+  out=$(env -u CLAUDECODE bwrap --dev-bind / / --ro-bind "$d/.claude" "$d/.claude" bash "$ROOT/install.sh" --answers "$AF" "$d" 2>&1); rc=$?
+  check "write check: a read-only mount over .claude stops the install before CLAUDE.md is written" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'Cannot write to' && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+fi
+
+bad=0; seed_rng 20260423
+mapfile -t DIRS < <(cd "$ROOT/template" && find . -mindepth 1 -type d ! -name workflows | sed 's,^\./,,' | LC_ALL=C sort)
+for ((n = 0; n < 20; n++)); do
+  d=$(new); rel=${DIRS[RANDOM % ${#DIRS[@]}]}; mkdir -p "$d/$(dirname "$rel")"; echo block > "$d/$rel"
+  before=$(tree_of "$d"); out=$(ans_run "$d"); rc=$?
+  [ $rc -eq 1 ] && [ "$(tree_of "$d")" = "$before" ] || bad=$((bad+1))
+done
+check "write check: property: a file standing in for any template folder refuses the run and changes nothing (20 seeded cases)" "[ $bad -eq 0 ]"
+good
+gap() {
+  d=$(new); X=$(new); echo "owner" > "$X/file"; mkdir "$X/dir"; (cd "$d" && eval "$1"); xb=$(tree_of "$X"); g=$(new)
+  printf '#!/bin/sh\n%s "$@" || exit 1\nif [ "$1" = -p ] && [ ! -e %s/done ]; then : > %s/done; cd %s && X=%s && { %s; }; fi\n' "$(command -v mkdir)" "$g" "$g" "$d" "$X" "$2" > "$g/mkdir"; chmod +x "$g/mkdir"
+  out=$(PATH="$g:$PATH" ans_run "$d"); rc=$?
+}
+outside_same() { [ -e "$g/done" ] && [ "$(tree_of "$X")" = "$xb" ]; }
+gap : 'mkdir -p .claude; ln -s "$X/file" .claude/settings.json'
+check "write gap: a planned path swapped for a link is not written through" "outside_same && [ -L $d/.claude/settings.json ]"
+gap : 'mv .claude .claude.moved 2>/dev/null; ln -s "$X/dir" .claude'
+check "write gap: a parent folder swapped for a link is not written through" "outside_same && [ -L $d/.claude ]"
+gap : 'mkdir -p .claude; echo mine > .claude/settings.json'
+check "write gap: a real file that appears is kept" "[ -e $g/done ] && [ \"\$(cat $d/.claude/settings.json)\" = mine ] && printf '%s' \"\$out\" | grep -q '.claude/settings.json'"
+gap 'echo theirs > CLAUDE.md' 'ln -s "$X/file" CLAUDE.harness.md'
+check "write gap: CLAUDE.harness.md swapped for a link is not written through" "outside_same && [ -L $d/CLAUDE.harness.md ]"
+gap 'echo theirs > CLAUDE.md' 'echo mine > CLAUDE.harness.md'
+check "write gap: a CLAUDE.harness.md that appears is kept" "[ -e $g/done ] && [ \"\$(cat $d/CLAUDE.harness.md)\" = mine ]"
+gap : 'ln -s "$X/file" CLAUDE.md'
+check "write gap: answers are not appended through a CLAUDE.md swapped for a link" "outside_same && [ -L $d/CLAUDE.md ] && printf '%s' \"\$out\" | grep -q 'add this to it by hand'"
+gap : 'echo mine > CLAUDE.md'
+check "write gap: a CLAUDE.md that appears is kept, with nothing added to it" "[ -e $g/done ] && [ \"\$(cat $d/CLAUDE.md)\" = mine ]"
+d=$(new); (umask 077; ans_run "$d" >/dev/null)
+check "write gap: a first install still follows the umask" "[ \"\$(stat -c %a $d/CLAUDE.md)\" = 600 ] && [ \"\$(stat -c %a $d/.claude/settings.json)\" = 600 ]"
+good
+masked() {
+  d=$(new); [ -z "${3-}" ] || base_install "$d"; mkdir -p "$d/$(dirname "$2")"; rm -rf "$d/$2"; mkfifo "$d/$2"; before=$(cd "$d" && find . | LC_ALL=C sort)
+  if [ -z "${3-}" ]; then out=$(ans_run "$d"); else out=$(env -u CLAUDECODE timeout 60 bash "$ROOT/install.sh" "$3" "$d" </dev/null 2>&1); fi; rc=$?
+  check "write check: $1" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"Cannot write to $d/$2\" && [ \"\$(cd $d && find . | LC_ALL=C sort)\" = \"\$before\" ]"
+}
+masked "a first install refuses a masked settings.json" .claude/settings.json
+masked "a first install refuses a masked CLAUDE.md" CLAUDE.md
+masked "an upgrade refuses a masked hook file" .claude/agents/techmarine.md --upgrade
+masked "an upgrade refuses a masked base record" .claude/harness-base/manifest.sha256 --upgrade
+d=$(new); base_install "$d"; : > "$d/.claude/settings.json"; before=$(tree_of "$d"); out=$(up "$d"); rc=$?
+check "write check: an upgrade refuses an empty settings.json it would have left empty" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"$d/.claude/settings.json is empty\" && ! printf '%s' \"\$out\" | grep -q '^Done' && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+rm "$d/.claude/settings.json"; bash "$ROOT/install.sh" --no-commit "$d" </dev/null >/dev/null 2>&1
+check "write check: a run without --upgrade brings the deleted file back, as the refusal says" "cmp -s $ROOT/template/.claude/settings.json $d/.claude/settings.json"
+if bwrap --dev-bind / / true 2>/dev/null; then
+  d=$(new); mkdir "$d/.claude"; out=$(env -u CLAUDECODE bwrap --dev-bind / / --ro-bind /dev/null "$d/.claude/settings.json" bash "$ROOT/install.sh" --answers "$AF" "$d" 2>&1); rc=$?
+  check "write check: /dev/null mounted over a missing settings.json refuses the run" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"Cannot write to $d/.claude/settings.json\" && [ \"\$(cd $d && find . -type f)\" = ./.claude/settings.json ]"
+  before=$(tree_of "$d"); out=$(ans_run "$d"); rc=$?
+  check "write check: the next first install refuses the empty settings.json the mount left, and writes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"$d/.claude/settings.json is empty\" && ! printf '%s' \"\$out\" | grep -q '^Done' && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+  rm "$d/.claude/settings.json"; out=$(ans_run "$d"); rc=$?
+  check "write check: it installs once the empty file is deleted" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/settings.json $d/.claude/settings.json"
+fi
+stop_at() {
+  local first=':'; [ "$1" != KILL ] || first='exit 1'
+  g=$(new); printf '#!/bin/sh\nfor a; do :; done\ncase "$a" in %s) [ -e %s/done ] || { : > %s/done; [ %s = : ] || { kill -KILL $PPID; exit 1; }; %s "$@"; kill -%s $PPID; exit 0; } ;; esac\nexec %s "$@"\n' "$3" "$g" "$g" "'$first'" "$(command -v "$2")" "$1" "$(command -v "$2")" > "$g/$2"; chmod +x "$g/$2"
+}
+for sig in INT TERM HUP; do
+  for at in '*/.claude' '*/settings.json'; do
+    d=$(new); before=$(tree_of "$d"); stop_at "$sig" mkdir "$at"; out=$(PATH="$g:$PATH" ans_run "$d"); rc=$?
+    check "write check: $sig as the probe makes $at stops the run and leaves nothing" "[ -e $g/done ] && [ $rc -ne 0 ] && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+  done
+done
+for c in rm rmdir; do
+  d=$(new); stop_at KILL "$c" "$d/*[!X]"; PATH="$g:$PATH" ans_run "$d" >/dev/null
+  check "write check: a kill as the probe is cleared leaves no empty file ($c)" "[ -z \"\$(find $d -type f -empty)\" ]"
+  left=$(find "$d" -mindepth 1 -type d -empty | head -1)
+  [ -z "$left" ] && continue
+  out=$(ans_run "$d"); rc=$?
+  check "write check: the next run names what the kill left and does not keep it" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"Cannot write to $left\""
+  rmdir "$left"; ans_run "$d" >/dev/null; rc=$?
+  check "write check: it installs once that is removed" "[ $rc -eq 0 ] && [ -s $d/.claude/settings.json ]"
+done
+for flag in '' --upgrade; do
+  u=$(new); base_install "$u"; hand_over "$u"; chmod -R a-w "$u/.claude"; ub=$(tree_of "$u"); out=$(as_user $flag "$u" </dev/null); rc=$?
+  check "write check: a ${flag:-plain re-run} with nothing to write passes over a read-only .claude" "[ $rc -eq 0 ] && [ \"\$(tree_of $u)\" = \"\$ub\" ]"
+  chmod -R u+w "$u/.claude"
+done
+d="$(new)/x
+  bash evil"; mkdir "$d"; out=$(PATH="$w:$PATH" ans_run "$d")
+out=$(printf '%s\n' "$out" | sed -n '/^Cannot write to/,$p')
+check "write check: a newline in the folder name cannot fake a command line in the refusal" "[ \$(printf '%s\n' \"\$out\" | grep -c '^  bash ') -eq 1 ] && printf '%s' \"\$out\" | grep -q '^Cannot write to .*bash evil.*nothing was changed'"
+d="$(new)/x"$'\n\e'"evil"; mkdir "$d"; out=$(printf "$ANS" | bash "$ROOT/install.sh" "$d" 2>&1)
+check "a newline or escape in the folder name is not printed by the Looking at line" "printf '%s\n' \"\$out\" | grep -q '^Looking at .*/xevil\$' && ! printf '%s' \"\$out\" | grep '^Looking at ' | grep -q \$'\\e'"
+EW='is empty, but the template'
+for flag in '' --reconfigure; do
+  d=$(new); base_install "$d"; : > "$d/.claude/settings.json"; : > "$d/docs/evals.md"
+  out=$(printf "$UPANS" | env -u CLAUDECODE bash "$ROOT/install.sh" $flag "$d" 2>&1); rc=$?
+  check "empty file: a ${flag:-plain re-run} warns by name, keeps it and finishes" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -qF -- \"Warning: $d/.claude/settings.json $EW\" && [ ! -s $d/.claude/settings.json ] && [ \$(printf '%s' \"\$out\" | grep -c '$EW') -eq 1 ] && printf '%s' \"\$out\" | tail -1 | grep -q '^Done'"
+done
+d=$(new); base_install "$d"; out=$(bash "$ROOT/install.sh" "$d" </dev/null 2>&1)
+check "empty file: no warning when nothing under .claude is empty" "! printf '%s' \"\$out\" | grep -q '$EW'"
+cc() { env CLAUDECODE=1 bash "$ROOT/install.sh" "$@" </dev/null 2>&1; }
+dry() { env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --dry-run "$@" </dev/null 2>&1; }
+stale() { gitgo; git -C "$d" add -A >/dev/null; before=$(tree_of "$d"); }
+same() { [ "$(tree_of "$d")" = "$before" ]; }
+has() { printf '%s\n' "$out" | grep -qF -- "$1"; }
+stale; touch -d '2001-01-01' "$d/$BASEDIR/CLAUDE.md" "$d/$BASEDIR/manifest.sha256"; out=$(cc --upgrade --dry-run "$d"); rc=$?
+check "dry run: inside Claude Code it needs no approval, lists the change and leaves the project and git alone" "[ $rc -eq 0 ] && same && has '  would replace .claude/agents/techmarine.md' && has '  would remove deny.toml (Rust only' && has 'Nothing was changed' && has 'cannot know'"
+w=$(new); for c in mkdir mktemp cp mv rm rmdir chmod touch; do printf '#!/bin/sh\ncase "$*" in *%s*) echo "%s $*" >> %s/log ;; esac\nexec %s "$@"\n' "$d" "$c" "$w" "$(command -v $c)" > "$w/$c"; chmod +x "$w/$c"; done
+PATH="$w:$PATH" dry "$d" >/dev/null
+check "dry run: no write probe, backup, temp file or base record is made in the project" "[ ! -e $w/log ] && same"
+out=$(cc --upgrade --approved-in-chat "$d"); rc=$?
+check "approved in chat: the upgrade runs inside Claude Code" "[ $rc -eq 0 ] && cmp -s $ROOT/template/.claude/agents/techmarine.md $d/.claude/agents/techmarine.md"
+check "approved in chat: with no input nothing is removed and nothing is committed" "[ -f $d/deny.toml ] && has 'you answered no' && [ \$(git -C $d rev-parse HEAD) = $n0 ]"
+stale; out=$(cc --upgrade "$d"); rc=$?
+check "approved in chat: without the flag the upgrade is still refused" "[ $rc -eq 1 ] && has 'own terminal' && ! has 'approved-in-chat' && same"
+rm "$d/$BASEDIR/manifest.sha256"; mkfifo "$d/$BASEDIR/manifest.sha256"; out=$(cc --upgrade --approved-in-chat "$d"); rc=$?
+check "approved in chat: a refused write prints a terminal command without the flag" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q '^  bash .*install.sh --upgrade ' && ! has 'approved-in-chat'"
+stale
+for c in '--approved-in-chat' '--approved-in-chat --reconfigure' '--dry-run' '--dry-run --reconfigure' '--upgrade --dry-run --approved-in-chat'; do
+  out=$(cc $c "$d"); rc=$?
+  check "approval flags: $c is refused and changes nothing" "[ $rc -eq 2 ] && has 'Nothing was changed' && same"
+done
+out=$(env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --approved-in-chat "$d" </dev/null 2>&1); rc=$?
+check "approval flags: --approved-in-chat outside Claude Code is refused" "[ $rc -eq 2 ] && has 'inside Claude Code' && same"
+echo 'my edit' >> "$d/.claude/agents/techmarine.md"; sed -i "s|^[0-9a-f]\{64\}  .claude/agents/techmarine.md\$|$(sha "$d/.claude/agents/techmarine.md")  .claude/agents/techmarine.md|" "$d/$BASEDIR/manifest.sha256"; git -C "$d" add "$BASEDIR"; git -C "$d" commit -qm base2; before=$(tree_of "$d")
+for c in --dry-run --approved-in-chat; do
+  out=$(cc --upgrade $c --no-commit "$d"); rc=$?
+  check "approval flags: $c still refuses uncommitted changes" "[ $rc -eq 1 ] && has 'uncommitted changes' && same"
+done
+stale; echo s > "$d/staged.txt"; git -C "$d" add staged.txt; before=$(tree_of "$d"); out=$(dry "$d"); rc=$?
+check "dry run: refuses staged changes as the upgrade would" "[ $rc -eq 1 ] && has 'staged changes' && same"
+refuses() {
+  d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; (cd "$d" && eval "$2"); before=$(cd "$d" && find . | LC_ALL=C sort)
+  out=$(cc --upgrade --dry-run "$d"); rc=$?
+  check "dry run: refuses $1, as the upgrade would" "[ $rc -eq 1 ] && has '$3' && [ \"\$(cd $d && find . | LC_ALL=C sort)\" = \"\$before\" ]"
+}
+refuses "a linked backup folder" 'mkdir away; ln -s away .harness-backup' '.harness-backup is a symbolic link'
+refuses "an empty settings.json" ': > .claude/settings.json' 'is empty'
+refuses "a file where a folder belongs" 'rm -rf docs; echo x > docs' 'docs is a file'
+refuses "a masked base record" 'rm .claude/harness-base/manifest.sha256; mkfifo .claude/harness-base/manifest.sha256' 'Cannot write to'
+cannot() {
+  d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; chmod 755 "$d"; (cd "$d" && eval "$2"); hand_over "$d"; before=$(tree_of "$d")
+  out=$(as_user --upgrade --dry-run "$d" </dev/null); rc=$?
+  check "dry run: says $1 cannot be written, without stopping" "[ $rc -eq 0 ] && has 'Cannot write to $d/$3 from here' && has '  would replace ' && same"
+}
+cannot "a read-only file" 'chmod 444 .claude/agents/techmarine.md' .claude/agents/techmarine.md
+cannot "a read-only folder" 'chmod 555 .claude/agents' .claude/agents
+cannot "a file in place of the backup folder" 'echo x > .harness-backup' .harness-backup
+d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Read(./mine)"]}}'; out=$(dry "$d")
+check "dry run: warns about deny rules a replaced settings.json would lose" "has 'deny rules that the new template does not have' && has 'Read(./mine)'"
+d=$(new); base_install "$d"; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: a current project would change nothing" "has 'Nothing would change' && ! printf '%s' \"\$out\" | grep -q '^  would ' && same"
+d=$(new); old_install "$d"; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: with no base it lists the template copy and the new base record" "has '  would add CLAUDE.harness.md' && has '  would write $BASEDIR/CLAUDE.md' && has '  would write $BASEDIR/manifest.sha256' && same"
+d="$(new)/x"$'\n  would add evil'; mkdir "$d"; base_install "$d"; (cd "$d" && age . .claude/agents/techmarine.md "old dev"); out=$(dry "$d")
+check "dry run: a newline in the folder name cannot add a line to the list" "has '  would replace ' && ! printf '%s\n' \"\$out\" | grep -q '^  would add evil'"
+files_of() { (cd "$1" && find . \( -path ./.harness-backup -o -path ./.git \) -prune -o -type f -exec sha256sum {} + | LC_ALL=C sort); }
+d=$(new); old_install "$d"; echo 'echo mine' >> "$d/.claude/hooks/plan-gate.sh"; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: with no base it says the files it would replace may hold the owner's edits" "has '  would replace .claude/hooks/plan-gate.sh' && has 'your edits cannot be told apart' && has 'settings.json' && same"
+d=$(new); base_install "$d"; age "$d" .claude/hooks/plan-gate.sh "old gate"; out=$(dry "$d")
+check "dry run: with a base it does not warn that edits cannot be told apart" "has '  would replace ' && ! has 'cannot be told apart'"
+d=$(new); old_install "$d"; errf=$(new)/err; noisy=0
+for i in 1 2 3 4 5; do (trap '' PIPE; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --dry-run "$d" </dev/null >/dev/null 2>"$errf") || noisy=$((noisy+1)); [ ! -s "$errf" ] || noisy=$((noisy+1)); done
+check "dry run: with SIGPIPE ignored and no manifest it prints nothing on stderr" "[ $noisy -eq 0 ]"
+d=$(new); base_install "$d"; setstack "$d" Go; sed -i "\\|  .github/workflows/ci.yml\$|d" "$d/$BASEDIR/manifest.sha256"; out=$(dry "$d")
+check "dry run: a base record write that depends on the removal answer says so" "has '  would write $BASEDIR/manifest.sha256 (only if you answer no to the removal)'"
+for a in y n; do
+  t=$(new); cp -R "$d/." "$t/"; was=$(sha "$t/$BASEDIR/manifest.sha256"); UPIN="$a\n" up "$t" --no-commit >/dev/null; wrote=n; [ "$(sha "$t/$BASEDIR/manifest.sha256")" = "$was" ] || wrote=y
+  check "dry run: and the upgrade answered $a writes that record only for no" "[ $a$wrote = yn ] || [ $a$wrote = ny ]"
+done
+d=$(new); base_install "$d"; setstack "$d" Go; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: a plan that only removes says the copies depend on the answer" "has '/.harness-backup/<timestamp> (only if you answer yes to the removal).'"
+mkdir "$d/away"; ln -s away "$d/.harness-backup"; before=$(tree_of "$d"); out=$(dry "$d"); rc=$?
+check "dry run: a plan that only removes still refuses a linked backup folder" "[ $rc -eq 1 ] && has '.harness-backup is a symbolic link' && same"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; echo mine >> "$d/.claude/agents/techmarine.md"; LC_ALL=C sort -o "$d/$BASEDIR/manifest.sha256" "$d/$BASEDIR/manifest.sha256"; out=$(dry "$d")
+check "dry run: a keep-only plan says no project file would change, and where the new version goes" "has 'No project file would change.' && ! has 'Nothing would change' && has '/.harness-backup/<timestamp>/incoming/' && ! has 'Old versions would first be copied'"
+was=$(files_of "$d"); up "$d" >/dev/null
+check "dry run: and that upgrade changes no project file but saves the new version" "[ \"\$(files_of $d)\" = \"\$was\" ] && [ -f \"\$(backup_of $d)/incoming/.claude/agents/techmarine.md\" ]"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; echo x > "$d/.harness-backup"; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: a plain file named .harness-backup is named as something the upgrade refuses" "has '.harness-backup is a file, not a folder, so the upgrade would refuse. Move it away first.' && same"
+out=$(up "$d" --no-commit); rc=$?
+check "dry run: and the upgrade does refuse it" "[ $rc -ne 0 ] && same"
+d=$(new); base_install "$d"; setstack "$d" Go; echo x > "$d/.harness-backup"; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: with a plain .harness-backup file and only removals, the refusal it warns of depends on the answer" "has '.harness-backup is a file, not a folder, so the upgrade would refuse (only if you answer yes to the removal). Move it away first.' && same"
+t=$(new); cp -R "$d/." "$t/"; out=$(UPIN='y\n' up "$t" --no-commit); rc=$?
+check "dry run: and that upgrade answered yes refuses" "[ $rc -ne 0 ] && [ -f $t/deny.toml ]"
+out=$(UPIN='n\n' up "$d" --no-commit); rc=$?
+check "dry run: and that upgrade answered no finishes" "[ $rc -eq 0 ] && has 'Already up to date.' && [ -f $d/deny.toml ]"
+d=$(repo); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; echo mine >> "$d/.claude/agents/techmarine.md"; LC_ALL=C sort -o "$d/$BASEDIR/manifest.sha256" "$d/$BASEDIR/manifest.sha256"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm kept; out=$(dry "$d")
+check "dry run: a keep-only plan in git says nothing about committing" "has 'No project file would change.' && ! printf '%s\n' \"\$out\" | grep -q '^Git: .*commit'"
+d=$(new); old_install "$d"; rm "$d/.claude/hooks/format.sh"; out=$(dry "$d")
+check "dry run: with no base it says where the files it would not add are saved" "has '  would not add .claude/hooks/format.sh' && has '/.harness-backup/<timestamp>/incoming/'"
+d=$(new); base_install "$d"; rm "$d/$BASEDIR/manifest.sha256"; echo x > "$d/elsewhere"; ln -s ../../elsewhere "$d/$BASEDIR/manifest.sha256"; before=$(tree_of "$d"); out=$(dry "$d"); rc=$?
+check "dry run: a linked manifest is not listed as a write" "[ $rc -eq 0 ] && has 'Dry run: ' && ! has 'would write $BASEDIR/manifest.sha256' && same"
+d=$(new); base_install "$d"; t=$(new); out=$(TMPDIR="$t" dry "$d")
+check "dry run: it leaves no temp file behind" "has 'Nothing would change' && [ -z \"\$(ls -A $t)\" ]"
+excl() { grep -v '^#' "$1/.git/info/exclude" 2>/dev/null | LC_ALL=C sort; }
+listed_excl() { printf '%s\n' "$1" | sed -n 's/^Git: the upgrade would also add \([^ ]*\) to \.git\/info\/exclude.*/\1/p' | LC_ALL=C sort; }
+d=$(repo); old_install "$d"; echo 'old dev' > "$d/.claude/agents/techmarine.md"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm old; n0=$(git -C "$d" rev-parse HEAD); before=$(tree_of "$d")
+was=$(excl "$d"); plan=$(dry "$d"); out=$plan
+check "dry run: in git it says the upgrade would ask about committing" "has 'asks whether to commit them (Enter means yes; with no input it does not commit)' && same"
+out=$(dry --commit "$d")
+check "dry run: with --commit it says it commits without asking" "has 'commits the files it changes, without asking'"
+out=$(dry --no-commit "$d")
+check "dry run: with --no-commit it says nothing is committed" "has 'commits nothing'"
+upc "$d" >/dev/null
+check "dry run: the exclude lines it lists are the ones the upgrade adds, and --commit commits" "[ \$(listed_excl \"\$plan\" | grep -c .) -eq 2 ] && [ \"\$(listed_excl \"\$plan\")\" = \"\$(LC_ALL=C comm -13 <(printf '%s\n' \"\$was\") <(excl $d))\" ] && [ \$(git -C $d rev-parse HEAD) != $n0 ]"
+age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm aged; out=$(dry "$d")
+check "dry run: an exclude line already there is not listed again" "has '  would replace ' && [ -z \"\$(listed_excl \"\$out\")\" ]"
+d=$(repo); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm aged; echo keep > "$d/outside.txt"; rm -f "$d/.git/info/exclude"; ln -s ../../outside.txt "$d/.git/info/exclude"; out=$(dry "$d")
+check "dry run: a linked info/exclude is not listed as written" "has '  would replace ' && [ -z \"\$(listed_excl \"\$out\")\" ]"
+d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; out=$(dry "$d")
+check "dry run: outside git it says nothing about git" "has '  would replace ' && ! printf '%s\n' \"\$out\" | grep -q '^Git: '"
+d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Read(./mine)\n  would add evil"]}}'; out=$(dry "$d")
+check "dry run: a deny rule with a line break cannot add a line to the list" "has 'Read(./mine)' && ! printf '%s\n' \"\$out\" | grep 'would add evil' | grep -qv 'Read(./mine)'"
+out=$(up "$d" --no-commit)
+check "upgrade: nor to the upgrade's own warning" "has 'Read(./mine)' && ! printf '%s\n' \"\$out\" | grep 'would add evil' | grep -qv 'Read(./mine)'"
+d="$(new)/x"$'\nINJECTED'; mkdir "$d"; git init -q "$d"; git -C "$d" config commit.gpgsign false; base_install "$d"; (cd "$d" && age . .claude/agents/techmarine.md "old dev"); git -C "$d" add -A >/dev/null; git -C "$d" commit -qm aged; out=$(up "$d" --no-commit)
+check "upgrade: a newline in the folder name cannot add a line where it names the backup" "has 'Backup of the old versions: ' && has '  replaced ' && ! printf '%s\n' \"\$out\" | grep -q '^INJECTED'"
+delta() { awk -v k="$3" '{ p = $2; sub(/^\.\//, "", p) } NR == FNR { a[p] = $1; next } { b[p] = $1 } END { for (p in b) { t = !(p in a) ? "added" : (a[p] != b[p] ? "changed" : ""); if (t == k) print p } if (k == "gone") for (p in a) if (!(p in b)) print p }' <(printf '%s\n' "$1") <(printf '%s\n' "$2") | LC_ALL=C sort; }
+listed() { printf '%s\n' "$1" | sed -nE "s/^  would ($2) ([^ ]+).*/\\2/p" | LC_ALL=C sort; }
+did() { printf '%s\n' "$1" | sed -nE "s/^  $2 ([^ ]+) \\($3.*/\\1/p" | LC_ALL=C sort; }
+left_of() { { did "$1" 'left out' 'you removed'; printf '%s\n' "$1" | awk '/left out \(you removed them\):$/ { f = 1; next } f && /^    / { print $1; next } { f = 0 }'; } | LC_ALL=C sort; }
+count() { printf '%s' "$1" | grep -c . || true; }
+same_as() { [ "$2" = "$3" ] || { bad=$((bad+1)); echo "  project $n, answer $a: $1: listed [$2], upgrade did [$3]"; }; }
+mapfile -t POOL < <(cd "$ROOT/template" && find .claude .github/scripts -type f | LC_ALL=C sort)
+seed_rng 20261226; bad=0; nk=0; nr=0; nl=0; nn=0; nm=0; na=0; nc=0; no=0; errf=$(new)/err
+for ((n = 0; n < 24; n++)); do
+  if ((n % 3)); then d=$(new); else d=$(repo); fi; base_install "$d"
+  for ((k = 0; k < (n % 4 == 1 ? 0 : 6); k++)); do
+    rel=${POOL[RANDOM % ${#POOL[@]}]}; [ -f "$d/$rel" ] || continue
+    case $((RANDOM % 5)) in
+      0) age "$d" "$rel" "old $RANDOM" ;;
+      1) echo "mine $RANDOM" >> "$d/$rel" ;;
+      2) age "$d" "$rel" "old $RANDOM"; echo mine >> "$d/$rel" ;;
+      3) rm "$d/$rel" ;;
+      4) rm "$d/$rel"; sed -i "\\|  $rel\$|d" "$d/$BASEDIR/manifest.sha256" ;;
+    esac
+  done
+  LC_ALL=C sort -o "$d/$BASEDIR/manifest.sha256" "$d/$BASEDIR/manifest.sha256"
+  ((RANDOM % 2)) || both "$d" "/^$PROPLINE/d"
+  ((RANDOM % 2)) || both "$d" 's/^## Review loop$/&\n- an old rule the template has dropped/'
+  ((RANDOM % 2)) || rm "$d/docs/evals.md"
+  ((RANDOM % 2)) || setstack "$d" Go
+  if ((RANDOM % 4 == 0)); then rm -rf "$d/$BASEDIR"; nn=$((nn+1)); fi
+  if ((n % 3 == 0)); then git -C "$d" add -A >/dev/null; git -C "$d" commit -qm state; fi
+  a=y; other=no; ((RANDOM % 2)) || { a=n; other=yes; }
+  before=$(tree_of "$d"); plan=$(trap '' PIPE; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --dry-run --no-commit "$d" </dev/null 2>"$errf"); rc=$?
+  same_as "exit status, stderr and the project" "0 [] $before" "$rc [$(cat "$errf")] $(tree_of "$d")"
+  was=$(files_of "$d"); xwas=$(excl "$d"); out=$(UPIN="$a\n" up "$d" --no-commit) || bad=$((bad+1)); is=$(files_of "$d")
+  p=$(printf '%s\n' "$plan" | grep -v "only if you answer $other")
+  added=$(delta "$was" "$is" added); changed=$(delta "$was" "$is" changed)
+  same_as add "$(listed "$p" add)" "$(printf '%s\n' "$added" | grep -v "^$BASEDIR/")"
+  same_as replace "$(listed "$p" replace)" "$(printf '%s\n' "$changed" | grep -v "^$BASEDIR/" | grep -vx CLAUDE.md)"
+  same_as change "$(listed "$p" change)" "$(printf '%s\n' "$changed" | grep -x CLAUDE.md)"
+  same_as write "$(listed "$p" write)" "$(printf '%s\n%s\n' "$added" "$changed" | grep "^$BASEDIR/" | LC_ALL=C sort)"
+  same_as remove "$(listed "$p" remove)" "$(delta "$was" "$is" gone)"
+  same_as keep "$(listed "$p" keep)" "$(did "$out" kept differs)"
+  same_as 'leave out' "$(listed "$p" 'leave out')" "$(left_of "$out")"
+  same_as 'not add' "$(listed "$p" 'not add')" "$(did "$out" 'not added' missing)"
+  lines=$(printf '%s\n' "$p" | sed -n 's/^  would be added to CLAUDE.md: //p')
+  same_as 'CLAUDE.md lines' "$lines" "$(printf '%s\n' "$out" | sed -n 's/^  added to CLAUDE.md: //p')"
+  notes=$(printf '%s\n' "$p" | grep '^  note: ')
+  same_as notes "$notes" "$(printf '%s\n' "$out" | grep '^  note: ')"
+  same_as 'exclude lines' "$(listed_excl "$p")" "$(LC_ALL=C comm -13 <(printf '%s\n' "$xwas") <(excl "$d"))"
+  want="$(count "$(listed "$plan" replace)") to replace, $(count "$(listed "$plan" add | grep -vx CLAUDE.harness.md)") to add, $(count "$(listed "$plan" keep)") to keep, $(count "$(listed "$plan" remove)") to remove if you say yes, $(count "$(listed "$plan" 'leave out|not add')") left out, $(printf '%s\n' "$out" | sed -n 's/^Upgrade: .* \([0-9]*\) unchanged\.$/\1/p') unchanged."
+  same_as 'closing counts' "$(printf '%s\n' "$plan" | sed -n 's/^Dry run: \(.*\) Nothing was changed\.$/\1/p')" "$want"
+  [ -z "$(listed "$plan" keep)" ] || nk=$((nk+1)); [ -z "$(listed "$plan" remove)" ] || nr=$((nr+1)); [ -z "$(listed "$plan" 'leave out')" ] || nl=$((nl+1))
+  [ -z "$(listed "$plan" 'not add')" ] || na=$((na+1)); [ -z "$lines" ] || nc=$((nc+1)); [ -z "$notes" ] || no=$((no+1))
+  printf '%s\n' "$plan" | grep -qF "would write $BASEDIR/manifest.sha256" || nm=$((nm+1))
+done
+check "dry run: property: it changes no project file and lists exactly the file changes, CLAUDE.md lines, notes, exclude lines and counts of the upgrade, commits aside (24 seeded projects: $nk kept, $nr removals, $nl left out, $na not added, $nn no base, $nc CLAUDE.md lines, $no notes, $nm no manifest write)" "[ $bad -eq 0 ] && [ $nk -gt 0 ] && [ $nr -gt 0 ] && [ $nl -gt 0 ] && [ $na -gt 0 ] && [ $nn -gt 0 ] && [ $nc -gt 0 ] && [ $no -gt 0 ] && [ $nm -gt 0 ]"
 fi
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -12,9 +12,42 @@ To do it by hand instead, copy the contents of `template/` into the project root
 
 While `.github/CODEOWNERS` still has `@your-github-handle` on a line that is not a comment, both installers end an install or upgrade with a reminder to replace it.
 
+## Answers file (`--answers <file>`, bash installer only)
+
+`install.sh --answers <file> [target-dir]` takes the six answers from a file and asks nothing. The file is plain text with one `key=value` line for each key, in any order:
+
+```
+name=My App
+purpose=Takes bookings for a small studio
+stack=Node
+test=npm test
+lint=npm run lint
+deploy=not decided
+```
+
+The line is split at the first `=`. Everything after it is the answer, kept as written apart from control characters. Nothing is run or expanded, and quotes are part of the answer. Blank lines are ignored. There are no comment lines.
+
+A missing, repeated, unknown or blank answer stops the installer before it writes anything, as does a file that is unreadable or not a regular file. It reads nothing from standard input, so it does not ask about committing: pass `--commit` to commit. In a project that is already set up the file is checked and then not used, unless you add `--reconfigure`. It cannot be used with `--upgrade`.
+
+## Write check (bash installer only)
+
+Before it writes anything, `install.sh` tries each path this run will write to, for an install and for an upgrade: where there is no file yet it creates and removes an empty folder of that name, and it opens an existing file for writing without changing it. The base record is tried only when it would change. If any is refused, for example inside a sandbox such as Claude Code's, or if a device, pipe or empty folder stands where a file belongs, it changes nothing and prints the command to run in your own terminal. Git's own folder is not tried: if git refuses a commit, the installer says so and leaves the files in place.
+
+A stopped or refused write can leave an empty file behind, for example where a sandbox had a device mounted over a missing file. A first install, and an upgrade with a recorded base, stop before writing anything when a file under `.claude/` is empty and the template's copy is not. The message names the file. Delete it and run the installer again (after a refused upgrade, run it without `--upgrade` to get the template's copy). An upgrade with no recorded base replaces the empty file as it does any other difference. A plain re-run of a set-up project, with or without `--reconfigure`, keeps every existing file. It finishes, and prints a warning that names each such empty file, so you can delete it and run the installer again.
+
 ## Upgrading (`--upgrade`, `-Upgrade` on Windows)
 
 Run it in your own terminal, not inside Claude Code, with your changes committed or stashed. Open a new Claude Code session afterwards.
+
+### Dry run (`--dry-run`, bash installer only)
+
+`install.sh --upgrade --dry-run [target-dir]` changes nothing and lists what the upgrade would replace, add, keep, remove and leave out, with the lines it would add to `CLAUDE.md`, the base record it would write and any deny rules at risk. It plans with the same code as the upgrade. It writes nothing in the project, makes no backup and leaves git alone, so it also works inside Claude Code. Rust-only files are listed as removals that happen only if you answer yes, and anything else that depends on that answer says so. With no recorded base it also says that the files it would replace may hold your own edits, because the installer cannot tell. In a git repo it names the lines the upgrade would add to `.git/info/exclude`, and says whether the upgrade would commit: without asking with `--commit`, not at all with `--no-commit`, otherwise only after asking. It does not list the commits themselves, which files a commit leaves out (ignored or already tracked ones), or what is inside `.harness-backup/`.
+
+It stops with the upgrade's own message where the upgrade would refuse for something it can see, such as uncommitted or staged changes (`--no-commit` allows staged ones, as in the upgrade), an empty file under `.claude/`, or a linked backup folder. With only removals to make, it stops for a linked backup folder although an upgrade answered no would not reach that check. A path it cannot write to is only a warning, because a sandbox may refuse what your terminal allows. A plain file named `.harness-backup` also gets a warning and not a stop, although the upgrade refuses it when it needs a backup: the warning says so, and says when that depends on your answer to the removal. Move the file away first. It cannot know whether every file can really be written, whether git or a git hook will refuse the commit, or what changes before you run the upgrade. `--dry-run` without `--upgrade` is refused.
+
+### Approval in chat (`--approved-in-chat`, bash installer only)
+
+Inside Claude Code, `--upgrade` refuses unless you add `--approved-in-chat`. It is meant for one upgrade that you have approved, after a dry run, at Claude Code's own prompt. Claude must not add the flag unless the person approved that upgrade. The flag records no approval and grants no permission: it lifts that one refusal and nothing else. Every other check still applies, and every question is still asked. With no input, no file is removed and nothing is committed (add `--commit` to commit). It is refused without `--upgrade`, with `--dry-run` and outside Claude Code.
 
 What it replaces: `.claude/`, `.github/scripts/` and `.github/workflows/ci.yml` (ci.yml only for a Rust project). Files new to the template are added. It never touches `docs/plan`, `docs/evals.md`, `deferred.md`, your `.gitignore` or any file of your own.
 
@@ -27,6 +60,8 @@ The base: `.claude/harness-base/` holds a copy of the template `CLAUDE.md` and a
 Old lines you delete by hand: the slimmed template no longer has the `## Agents (see .claude/agents)` section, because Claude Code already shows those facts from the agent and skill files. The upgrade never removes a line of yours, so after upgrading your `CLAUDE.md` still has that whole section (the heading, "Models are set in each agent's frontmatter.", and the `developer`, `code-reviewer`, `security-reviewer`, `reader`, `judge` and "Skills outside the build loop" lines) and any line of yours you put in it. It prints no per-line note for a dropped section, only `added to CLAUDE.md: ## Review loop`, a second `added to CLAUDE.md:` line for the failed-check rule under that heading, and "CLAUDE.md: your own lines are kept.". The new `## Review loop` section says "Any failed check goes back to the techmarine. After three review turns, stop and ask the owner before continuing.", the old line under another name, so you will have that rule twice: delete the copy under `## Agents`. You may delete the whole old `## Agents` section, keeping any line of yours you still want. Nothing breaks if you leave it; the lines are only redundant. For a line the template drops from a section it keeps, the upgrade prints `note: the template no longer has: <line> (you still have it)` and you delete the line yourself when you no longer want it. No note is printed for a dropped line you had already deleted, or reworded so much that neither its first nor its last ten characters match the old ones; a lighter rewording still gets the note.
 
 Renamed agents: after upgrading past the agent rename, delete `.claude/agents/judge.md` and `.claude/agents/architect.md` (renamed to `justicar.md` and `magos.md`), moving any edits of your own across first. The later rename works the same way: delete `designer.md`, `developer.md`, `code-reviewer.md`, `security-reviewer.md` and `reader.md` from `.claude/agents/` (renamed to `artificer.md`, `techmarine.md`, `commissar.md`, `inquisitor.md` and `servitor.md`). The upgrade adds the new files and leaves the old ones, which Claude Code can still call until you delete them. Move any edits of your own across first: the upgrade writes the new files from the template, so an edit in an old file is not carried over. It also adds `servitor.md` even if you had deleted `reader.md`, so delete it again if you do not want it.
+
+The upgrade does not name the old agent files it leaves behind. The only sign is the closing note that counts the files in `.claude/` which are not part of the template, so look in `.claude/agents/` yourself. Your edits to `code-reviewer.md` or `security-reviewer.md` stay in those files, and `commissar` and `inquisitor` do not have them. A skill you edited is kept too, so it can still call the old names: merge its new version from `.harness-backup/<timestamp>/incoming/`, or change the names in it, before you delete the old agent files.
 
 Root `CLAUDE.md` of a project, and of this repo, is yours: the harness treats it as owner-only, so make these deletions in your own editor, or in your own terminal, then commit. The deny rules in `.claude/settings.json` stop Claude's edit tools from changing it, but not every Bash command (a script that opens the file itself gets past them), so this is a rule rather than a guarantee.
 
