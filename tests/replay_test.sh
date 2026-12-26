@@ -838,11 +838,11 @@ real_dry_run() {
   local t="$1" sc
   rm -rf "$W/real-eval"
   sc=$(cd "$ROOT" && ARMATURE_EVAL_ROOT="$W/real-eval" bash -c 'source capabilities/benchmark/replay.sh; replay_prepare --task "$1" --arm before --run 1 --harness-ref "$2"' _ "$t" "$BASELINE" 2>"$W/real-prep.err" | tail -n 1) || { cat "$W/real-prep.err"; return 1; }
-  reaches_model "$sc" "$t" "${2:-}"
+  reaches_model "$sc" "$t" "$REAL_RT" "${2:-}"
 }
 reaches_model() {
   rm -f "$W/real-called"; rm -rf "$W/real-report"
-  PATH="${3:-$W/real-bin}:$PATH" bash "${RUNNER:-$REAL_RT}/capabilities/autonomous/run.sh" --project "$1" --slice "$2" --max-budget-usd 1 --max-turns 5 --timeout-secs 60 --report-dir "$W/real-report" >"$W/real-run.out" 2>&1
+  PATH="${4:-$W/real-bin}:$PATH" bash "$3/capabilities/autonomous/run.sh" --project "$1" --slice "$2" --max-budget-usd 1 --max-turns 5 --timeout-secs 60 --report-dir "$W/real-report" >"$W/real-run.out" 2>&1
   grep -h 'refused:' "$W/real-run.out"
   [ -f "$W/real-called" ]
 }
@@ -876,39 +876,65 @@ real_plan_tasks() {
 }
 fixture_task_ids() { sed -n 's/^| \(T[0-9][0-9]*\) |.*/\1/p' "$ROOT/capabilities/benchmark/replay/$1/plan.md" | tr '\n' ' '; }
 mkfactory
-printf '*.md text\n' > "$F/.gitattributes"; g add .gitattributes; g commit -q -m "base with a line-ending rule"; settle_task "$(sha)" "$(sha)"
+base_rule() { printf '%s\n' "$1" > "$F/.gitattributes"; g add .gitattributes; g commit -q -m "base with an attribute rule"; settle_task "$(sha)" "$(sha)"; }
 raw_hash_marked() { [ "$(sed -n 2p "$1/docs/plan/APPROVED")" = "$(git hash-object --no-filters -- "$1/docs/plan/plan.md")" ]; }
-plan_shape() {
-  local seed=$1 k=$2 i n eol=$'\n' body="" sc="$ARMATURE_EVAL_ROOT/scratch/ET-1-after-$(($2 + 1))"
-  local -a ids=()
+write_shape() {
+  local seed=$1 k=$2 i n eol=$'\n' body=""
+  SHAPE_IDS=()
   RANDOM=$seed; n=$((RANDOM % 3 + 1))
   [ $((k & 2)) = 0 ] || eol=$'\r\n'
   body="# plan $RANDOM$eol"
   [ $((k & 4)) = 0 ] || body+="- [ ] Plan approved$eol"
-  for ((i = 1; i <= n; i++)); do ids+=("T$((i * 10 + RANDOM % 10))"); body+="| ${ids[-1]} | x$RANDOM |$eol"; done
+  for ((i = 1; i <= n; i++)); do SHAPE_IDS+=("T$((i * 10 + RANDOM % 10))"); body+="| ${SHAPE_IDS[-1]} | x$RANDOM |$eol"; done
   [ $((k & 1)) = 0 ] || body=${body%"$eol"}
   printf '%s' "$body" > "$(fx plan.md)"
-  rp --task ET-1 --arm after --run $((k + 1)) --harness-ref "$HREF" >"$W/out" 2>&1 || { cat "$W/out"; return 1; }
-  staged_is "$sc" "$(fx plan.md)" ET-1 "${ids[@]}" && grep -qiE "$RUN_PLAN_RE" "$sc/docs/plan/plan.md" && raw_hash_marked "$sc" &&
+}
+prepare_after() { rp --task ET-1 --arm after --run "$1" --harness-ref "$HREF"; }
+plan_shape() {
+  local sc="$ARMATURE_EVAL_ROOT/scratch/ET-1-after-$(($2 + 1))"
+  write_shape "$@"
+  prepare_after $(($2 + 1)) >"$W/out" 2>&1 || { cat "$W/out"; return 1; }
+  staged_is "$sc" "$(fx plan.md)" ET-1 "${SHAPE_IDS[@]}" && grep -qiE "$RUN_PLAN_RE" "$sc/docs/plan/plan.md" && raw_hash_marked "$sc" &&
     [ "$(bash "$ROOT/template/.claude/skills/plan-approval/check-owners.sh" "$sc/docs/plan/plan.md")" = 'UNOWNED: none' ]
 }
+plan_shape_refused() { write_shape "$@"; MSG="converts the staged plan"; refused prepare_after $(($2 + 1)); }
 PSEED="${REPLAY_TEST_SEED:-$RANDOM}"; echo "REPLAY_TEST_SEED=$PSEED (plan shape property)"
-plan_shape_all() { local k; for k in 0 1 2 3 4 5 6 7; do plan_shape $((PSEED + k * 13)) "$k" || { echo "shape $k failed: REPLAY_TEST_SEED=$PSEED"; return 1; }; done; }
-check "property: whatever the fixture plan's shape, the staged plan is it plus the expected text, approved and marked with the runner's hash (8 shapes from $PSEED)" plan_shape_all
-printf '# plan\r\n| T1 | x |\r\n' > "$(fx plan.md)"
-crlf_reaches_model() { rp --task ET-1 --arm after --run 20 --harness-ref "$HREF" >"$W/out" 2>&1 && RUNNER="$ROOT" reaches_model "$ARMATURE_EVAL_ROOT/scratch/ET-1-after-20" ET-1 || { cat "$W/out" "$W/real-run.out"; return 1; }; }
-check "a CRLF plan in a base with a line-ending rule still passes the runner's approval hash" crlf_reaches_model
+shapes() { local how=$1 k; shift; for k; do "$how" $((PSEED + k * 13)) "$k" || { echo "shape $k failed $how: REPLAY_TEST_SEED=$PSEED"; return 1; }; done; }
+check "property: whatever the fixture plan's shape, the staged plan is it plus the expected text, approved and marked with the runner's hash (8 shapes from $PSEED)" shapes plan_shape 0 1 2 3 4 5 6 7
+base_rule '*.md text'; rm -rf "$ARMATURE_EVAL_ROOT/scratch"
+check "property: with a line-ending rule in the base every CRLF shape is refused and nothing is left in scratch (from $PSEED)" shapes plan_shape_refused 2 3 6 7
+check "property: ...and an LF shape, which the rule does not change, still stages (from $PSEED)" shapes plan_shape 0
+mkfactory; base_rule '*.md ident'; printf '# plan $Id: 0123 $\n| T1 | x |\n' > "$(fx plan.md)"; MSG="converts the staged plan"
+check "a plan that an ident rule would change is refused too" refused prepare_after 1
+mkfactory; printf '# plan\r\n| T1 | x |\r\n' > "$(fx plan.md)"
+crlf_reaches_model() { prepare_after 20 >"$W/out" 2>&1 && reaches_model "$ARMATURE_EVAL_ROOT/scratch/ET-1-after-20" ET-1 "$ROOT" || { cat "$W/out" "$W/real-run.out"; return 1; }; }
+check "a CRLF plan with no line-ending rule still passes the runner's approval hash" crlf_reaches_model
 
 header_in() { grep -m1 -A1 '^| Task id |' "$1"; }
 template_drives_header() {
   sed -i 's/^\(| Task id | Name .*\) Files |/\1 Paths |/' "$F/capabilities/benchmark/plan-template.md"
-  rp --task ET-1 --arm after --run 21 --harness-ref "$HREF" >"$W/out" 2>&1 || { cat "$W/out"; return 1; }
+  prepare_after 21 >"$W/out" 2>&1 || { cat "$W/out"; return 1; }
   header_in "$ARMATURE_EVAL_ROOT/scratch/ET-1-after-21/docs/plan/plan.md" | grep -qF '| Task id | Slice | AC ids | Paths |' && absent 'Size estimate' "$REPLAY"
 }
 check "the staged task table header comes from plan-template.md, its one source" template_drives_header
-sed -i '/^| Task id |/d' "$F/capabilities/benchmark/plan-template.md"
-headerless() { rc_is 2 rp --task ET-1 --arm after --run 22 --harness-ref "$HREF" && said "no task table header" && [ ! -e "$ARMATURE_EVAL_ROOT/scratch/ET-1-after-22" ]; }
-check "a plan template without the task table header is refused and nothing is staged" headerless
+mkfactory
+TPL="$F/capabilities/benchmark/plan-template.md"
+template_refused() {
+  local rc=0
+  MSG="$1"; shift
+  "$@" && refused prepare_after 1 || rc=1
+  rm -rf "$TPL"; cp "$ROOT/capabilities/benchmark/plan-template.md" "$TPL"
+  return "$rc"
+}
+link_template() { mv "$TPL" "$W/linked-template.md" && ln -s "$W/linked-template.md" "$TPL"; }
+folder_template() { rm "$TPL" && mkdir "$TPL"; }
+edit_header() { sed -i "/^| Task id |/$1" "$TPL"; }
+check "a plan template without the task table header is refused and nothing is staged" template_refused "task table header" edit_header d
+check "a plan template that is a link is refused" template_refused "plan-template.md is not a plain file" link_template
+check "a plan template that is not a regular file is refused" template_refused "plan-template.md is not a plain file" folder_template
+check "a template header with a column added is refused" template_refused "task table header" edit_header 's/$/ Owner |/'
+check "a template header with the slice moved is refused" template_refused "task table header" edit_header 's/| Slice | AC ids |/| AC ids | Slice |/'
+check "a template header with the AC ids moved is refused" template_refused "task table header" edit_header 's/| AC ids | Files |/| Files | AC ids |/'
 long_template() {
   local d="$W/long"; mkdir -p "$d"
   { head -c 3000000 /dev/zero | tr '\0' '|'; echo; cat "$ROOT/capabilities/benchmark/plan-template.md"; } > "$d/plan-template.md"

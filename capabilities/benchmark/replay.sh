@@ -18,6 +18,7 @@ source "$HERE/../_lib/spend.sh"
 source "$HERE/../_lib/measures.sh"
 source "$HERE/../_lib/grade-env.sh"
 source "$HERE/../_lib/proc.sh"
+plain_file() { [ -f "$1" ] && [ ! -L "$1" ]; }
 
 task=""; arm=""; run=""; harness_ref=""; instrument_ref=""; bcap=""; acap=""; rate=""; planned=""; turns=60; timeout_secs=3600; out=""; approved=""; qualify=""
 CLEANUP=(); drop_scratch=""; child=""; locked=""; ledger=""
@@ -63,7 +64,7 @@ check_ids() {
 base=""; head=""; check=""
 read_task_env() {
   local f="$1/task.env" line k v seen=""
-  [ -f "$f" ] && [ ! -L "$f" ] || refuse "no task.env in the fixture for $task"
+  plain_file "$f" || refuse "no task.env in the fixture for $task"
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ""|"#"*) continue ;; esac
     [[ "$line" =~ ^(BASE|HEAD|CHECK)=(.+)$ ]] || refuse "task.env has a line that is not BASE=, HEAD= or CHECK=: ${line:0:40}"
@@ -82,7 +83,7 @@ check_fixture() {
   [ -d "$d" ] && [ ! -L "$d" ] || refuse "no fixture folder for $task"
   for f in "$d"/* "$d"/.[!.]*; do
     [ -e "$f" ] || [ -L "$f" ] || continue
-    case "$(basename "$f")" in task.env|plan.md|architecture.md) [ -f "$f" ] && [ ! -L "$f" ] || refuse "fixture entry is not a plain file: $(basename "$f")" ;;
+    case "$(basename "$f")" in task.env|plan.md|architecture.md) plain_file "$f" || refuse "fixture entry is not a plain file: $(basename "$f")" ;;
       *) refuse "fixture holds a file that is not allowed: $(basename "$f")" ;; esac
   done
   [ -f "$d/plan.md" ] && [ -f "$d/architecture.md" ] || refuse "fixture lacks plan.md or architecture.md"
@@ -165,19 +166,21 @@ stage_link() { [ -L "$stage/$1" ]; }
 fixture_task_ids() { sed -n 's/^| \(T[0-9][0-9]*\) |.*/\1/p' "$FIXTURES/$1/plan.md"; }
 task_table_head() { sed -n '/^| Task id | Name |/{s/ Name |//p;n;s/^|---//p;q;}' "$HERE/plan-template.md"; }
 stage_plan_gates() {
-  local id table
-  table=$(task_table_head)
-  [[ "$table" == "| Task id |"*$'\n'"|---|"* ]] || refuse "plan-template.md has no task table header"
+  local id table head_row row='| %s | %s | AC-1 | the files the task rows above name | 1 | none |'
+  plain_file "$HERE/plan-template.md" || refuse "plan-template.md is not a plain file"
+  table=$(task_table_head); head_row=${table%%$'\n'*}
+  [[ "$head_row" == "| Task id | Slice | AC ids |"* ]] && [ "${head_row//[^|]/}" = "${row//[^|]/}" ] && [[ "$table" == *$'\n'"|---|"* ]] \
+    || refuse "plan-template.md's task table header does not fit the rows replay stages"
   printf '\n## UX and acceptance criteria\n\n- AC-1: The task in this plan is done and its check passes.\n'
   printf '\n## Slices and tasks\n\n%s\n' "$table"
   for id in $(fixture_task_ids "$1"); do
-    printf '| %s | %s | AC-1 | the files the task rows above name | 1 | none |\n' "$id" "$1"
+    printf "$row\n" "$id" "$1"
   done
   printf '\n- [x] Plan approved\n'
 }
 
 build_scratch() {
-  local tmp stage p
+  local tmp stage p hash
   scratch="$EVAL_ROOT/scratch/$task-$arm-$run"
   [ ! -e "$scratch" ] || refuse "scratch project already exists: $scratch"
   tmp=$(mktemp -d "$EVAL_ROOT/scratch/.build.XXXXXX") || refuse "cannot make a temp folder"
@@ -198,7 +201,9 @@ build_scratch() {
   cp "$FIXTURES/$task/plan.md" "$stage/docs/plan/plan.md"
   stage_plan_gates "$task" >> "$stage/docs/plan/plan.md"
   cp "$FIXTURES/$task/architecture.md" "$stage/docs/plan/architecture.md"
-  printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(gitx -C "$stage" hash-object --no-filters docs/plan/plan.md)" > "$stage/docs/plan/APPROVED"
+  hash=$(gitx -C "$stage" hash-object --no-filters docs/plan/plan.md) && [ "$(gitx -C "$stage" hash-object docs/plan/plan.md 2>/dev/null)" = "$hash" ] \
+    || refuse "the task base's .gitattributes converts the staged plan.md: the runner would accept its hash and the harness's plan gate would block every code edit"
+  printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$hash" > "$stage/docs/plan/APPROVED"
   gitx -C "$stage" checkout -q -b "replay/$task-$arm-$run" || refuse "cannot make the branch"
   gitx -C "$stage" add -A
   gitx -C "$stage" -c user.name=replay -c user.email=replay@invalid -c commit.gpgsign=false commit -q -m "Scratch project for $task" \
@@ -411,7 +416,7 @@ record_run() { spend_record "$ledger" "$task-$run" "$arm" "$1" "$2"; }
 report_field() { sed -n "s/^- $1: \\(.*\\)\$/\\1/p" "$tmp/report.md" | head -1; }
 report_number() { local v; v=$(report_field "$1"); if [ "$2" = int ]; then spend_int "$v" || v=unknown; else spend_num "$v" || v=unknown; fi; echo "$v"; }
 
-progress_file() { local f="$scratch/docs/plan/progress.md"; [ -f "$f" ] && [ ! -L "$f" ] && echo "$f"; }
+progress_file() { local f="$scratch/docs/plan/progress.md"; plain_file "$f" && echo "$f"; }
 
 progress_rounds() {
   local f; f=$(progress_file) || { echo unknown; return; }
@@ -488,7 +493,7 @@ replay_run() {
     *) tail -n 5 "$work/runner.log" >&2; echo "the runner refused (exit $RUNNER_RC): the started ledger row stays and counts at its caps" >&2; exit 5 ;;
   esac
   set -- "$work"/report/*/report.md
-  [ $# -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ] && mv -- "$1" "$tmp/report.md" || { echo "the runner left no report: the started ledger row stays and counts at its caps" >&2; exit 5; }
+  [ $# -eq 1 ] && plain_file "$1" && mv -- "$1" "$tmp/report.md" || { echo "the runner left no report: the started ledger row stays and counts at its caps" >&2; exit 5; }
   bc=$(report_number 'Estimated cost US[$]' num)
   grade_exit "$scratch" || echo "cannot copy the result tree to grade it" >&2
   run_audit
