@@ -62,4 +62,4 @@ Order: T1, T2, T3. Before each task, also check the `open` rows of the root `doc
 - [x] CI security checks in place before PR acceptance: existing checks apply, no change
 - [x] Costs considered: see Cost
 - [x] CI planned and deployment assessed: see CI and deployment
-- [ ] Plan approved
+- [x] Plan approved: by card "Approve S42 plan", 26/12/2026
