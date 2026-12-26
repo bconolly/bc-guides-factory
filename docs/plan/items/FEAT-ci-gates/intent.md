@@ -1,6 +1,6 @@
 # Intent: stricter CI gates (FEAT-ci-gates)
 
-Status: draft, 26/12/2026. Not approved. No code until the owner approves `plan.md`.
+Status: approved by the owner, 26/12/2026.
 
 What the owner intends: make Armature's CI checks harder to pass by accident. Source: item 1 of `docs/plan/repo-review-proposal.md`, whose decisions the owner accepted on 25/12/2026.
 

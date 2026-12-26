@@ -1,6 +1,6 @@
 # Plan: stricter CI gates (FEAT-ci-gates)
 
-Status: draft, 26/12/2026. Not approved. No code until the owner approves this plan. AC ids are local to this item; outside its folder write `FEAT-ci-gates/AC-1`.
+Status: approved by the owner, 26/12/2026. AC ids are local to this item; outside its folder write `FEAT-ci-gates/AC-1`.
 
 ## Intent
 
@@ -33,7 +33,7 @@ Details, measurements and limits: `architecture.md`.
 
 ## Security
 
-Seventeen STRIDE rows in `security.md`, all open (planned). The main rule: a check that could not give an answer fails. Not solved: a red `security` job warns but does not stop a merge (Q-2), and `.npmrc` and `.cargo/config.toml` are not checked.
+Seventeen STRIDE rows in `security.md`, all open (planned). The main rule: a check that could not give an answer fails. Not solved: a red `security` job warns but does not stop a merge (Q-2, the owner's choice), and `.npmrc` and `.cargo/config.toml` are not checked.
 
 ## Cost
 
@@ -83,4 +83,4 @@ None.
 - [ ] CI security checks in place before PR acceptance: this repo's own CI runs the tests for these gates, not the gates themselves
 - [x] Costs considered: see Cost; three figures are unknown
 - [x] CI planned and deployment assessed: see above
-- [ ] Plan approved
+- [x] Plan approved: owner, 26/12/2026

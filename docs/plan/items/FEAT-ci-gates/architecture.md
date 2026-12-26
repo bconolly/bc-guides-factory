@@ -191,9 +191,9 @@ This repo's CI already runs the three test files. It does not run the new gates 
 - If the pull request's recorded base is older than the main branch it was merged with for CI, changes from main can be checked too. That can block wrongly, but it lets nothing through.
 - An npm package bundled inside another is looked up like any other. If its version was never published, it needs an exception.
 
-## Open questions
+## Questions, answered by the owner 26/12/2026
 
-The plan is written with the suggested answers. The owner confirms or changes them when approving it.
+The owner took both suggested answers.
 
 - **Q-1:** should the 7-day rule also read `npm-shrinkwrap.json`? `npm ci` uses it in place of `package-lock.json` when both exist, so adding one would go around AC-1. Suggested: yes. It has the same format, and AC-1 would name it.
 - **Q-2:** should the guide tell owners to make `security` a required check? Suggested: no, leave only `check` required, and state plainly that a red `security` job is a warning to the person merging. If yes, a Semgrep false positive or a registry outage needs the owner's bypass.
