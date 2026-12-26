@@ -899,7 +899,7 @@ dry_side() {
     ( rm_yes=0; needs_backup ) || excl_if=" (only if you answer yes to the removal)"
     if [ "${#upg[@]}" -gt 0 ] || [ "$rm_yes" = 1 ]; then echo "Old versions would first be copied to $backup$old_if."; fi
     if [ "${#keep_ed[@]}" -gt 0 ] || keeps_left_out; then echo "The template's new versions of the files it would keep or not add would be saved in $backup/incoming/."; fi
-    if [ -e "$TARGET/.harness-backup" ] && [ ! -d "$TARGET/.harness-backup" ]; then echo "Warning: .harness-backup is a file, not a folder, so the upgrade would refuse. Move it away first."; fi
+    if [ -e "$TARGET/.harness-backup" ] && [ ! -d "$TARGET/.harness-backup" ]; then echo "Warning: .harness-backup is a file, not a folder, so the upgrade would refuse$excl_if. Move it away first."; fi
     would_exclude '.harness-backup/' "$excl_if"
   fi
   [ "$harness_due" = 0 ] || would_exclude "$(harness_pattern)" ""

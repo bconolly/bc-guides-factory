@@ -1485,9 +1485,23 @@ check "dry run: a keep-only plan says no project file would change, and where th
 was=$(files_of "$d"); up "$d" >/dev/null
 check "dry run: and that upgrade changes no project file but saves the new version" "[ \"\$(files_of $d)\" = \"\$was\" ] && [ -f \"\$(backup_of $d)/incoming/.claude/agents/techmarine.md\" ]"
 d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; echo x > "$d/.harness-backup"; before=$(tree_of "$d"); out=$(dry "$d")
-check "dry run: a plain file named .harness-backup is named as something the upgrade refuses" "has '.harness-backup is a file, not a folder, so the upgrade would refuse' && same"
+check "dry run: a plain file named .harness-backup is named as something the upgrade refuses" "has '.harness-backup is a file, not a folder, so the upgrade would refuse. Move it away first.' && same"
 out=$(up "$d" --no-commit); rc=$?
 check "dry run: and the upgrade does refuse it" "[ $rc -ne 0 ] && same"
+d=$(new); base_install "$d"; setstack "$d" Go; echo x > "$d/.harness-backup"; before=$(tree_of "$d"); out=$(dry "$d")
+check "dry run: with a plain .harness-backup file and only removals, the refusal it warns of depends on the answer" "has '.harness-backup is a file, not a folder, so the upgrade would refuse (only if you answer yes to the removal). Move it away first.' && same"
+t=$(new); cp -R "$d/." "$t/"; out=$(UPIN='y\n' up "$t" --no-commit); rc=$?
+check "dry run: and that upgrade answered yes refuses" "[ $rc -ne 0 ] && [ -f $t/deny.toml ]"
+out=$(UPIN='n\n' up "$d" --no-commit); rc=$?
+check "dry run: and that upgrade answered no finishes" "[ $rc -eq 0 ] && has 'Already up to date.' && [ -f $d/deny.toml ]"
+d=$(repo); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; echo mine >> "$d/.claude/agents/techmarine.md"; LC_ALL=C sort -o "$d/$BASEDIR/manifest.sha256" "$d/$BASEDIR/manifest.sha256"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm kept; out=$(dry "$d")
+check "dry run: a keep-only plan in git says nothing about committing" "has 'No project file would change.' && ! printf '%s\n' \"\$out\" | grep -q '^Git: .*commit'"
+d=$(new); old_install "$d"; rm "$d/.claude/hooks/format.sh"; out=$(dry "$d")
+check "dry run: with no base it says where the files it would not add are saved" "has '  would not add .claude/hooks/format.sh' && has '/.harness-backup/<timestamp>/incoming/'"
+d=$(new); base_install "$d"; rm "$d/$BASEDIR/manifest.sha256"; echo x > "$d/elsewhere"; ln -s ../../elsewhere "$d/$BASEDIR/manifest.sha256"; before=$(tree_of "$d"); out=$(dry "$d"); rc=$?
+check "dry run: a linked manifest is not listed as a write" "[ $rc -eq 0 ] && has 'Dry run: ' && ! has 'would write $BASEDIR/manifest.sha256' && same"
+d=$(new); base_install "$d"; t=$(new); out=$(TMPDIR="$t" dry "$d")
+check "dry run: it leaves no temp file behind" "has 'Nothing would change' && [ -z \"\$(ls -A $t)\" ]"
 excl() { grep -v '^#' "$1/.git/info/exclude" 2>/dev/null | LC_ALL=C sort; }
 listed_excl() { printf '%s\n' "$1" | sed -n 's/^Git: the upgrade would also add \([^ ]*\) to \.git\/info\/exclude.*/\1/p' | LC_ALL=C sort; }
 d=$(repo); old_install "$d"; echo 'old dev' > "$d/.claude/agents/techmarine.md"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm old; n0=$(git -C "$d" rev-parse HEAD); before=$(tree_of "$d")
@@ -1501,6 +1515,8 @@ upc "$d" >/dev/null
 check "dry run: the exclude lines it lists are the ones the upgrade adds, and --commit commits" "[ \$(listed_excl \"\$plan\" | grep -c .) -eq 2 ] && [ \"\$(listed_excl \"\$plan\")\" = \"\$(LC_ALL=C comm -13 <(printf '%s\n' \"\$was\") <(excl $d))\" ] && [ \$(git -C $d rev-parse HEAD) != $n0 ]"
 age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm aged; out=$(dry "$d")
 check "dry run: an exclude line already there is not listed again" "has '  would replace ' && [ -z \"\$(listed_excl \"\$out\")\" ]"
+d=$(repo); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm aged; echo keep > "$d/outside.txt"; rm -f "$d/.git/info/exclude"; ln -s ../../outside.txt "$d/.git/info/exclude"; out=$(dry "$d")
+check "dry run: a linked info/exclude is not listed as written" "has '  would replace ' && [ -z \"\$(listed_excl \"\$out\")\" ]"
 d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; out=$(dry "$d")
 check "dry run: outside git it says nothing about git" "has '  would replace ' && ! printf '%s\n' \"\$out\" | grep -q '^Git: '"
 d=$(new); base_install "$d"; age "$d" .claude/settings.json '{"permissions":{"deny":["Read(./mine)\n  would add evil"]}}'; out=$(dry "$d")
