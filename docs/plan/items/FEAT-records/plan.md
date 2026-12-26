@@ -57,4 +57,4 @@ Closes FEAT-tidy-T1-code-6, whose row is in `docs/plan/items/FEAT-tidy/deferred.
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [x] CI planned and deployment assessed: runs in the existing `tests/hooks_test.sh`, no workflow change; not deployed
-- [ ] Plan approved
+- [x] Plan approved: by the owner on a card, "Yes, approve the plan", 26/12/2026, for code edits on `claude/loving-meitner-ab4r90`
