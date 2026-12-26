@@ -78,7 +78,7 @@ def logging_rows(r):
         logs, rate = r.choice([None, True, False]), r.choice([0.0, 0.5, 1.0])
         rows.append({"config": "w%d/wrangler.toml" % n, "env": r.choice([None, "production"]), "logs": logs,
                      "kept": logs is True and rate > 0 and r.random() < 0.7, "rate": rate, "traces": r.random() < 0.5,
-                     "instead": r.choice([None, "wrangler.json", "wrangler.jsonc"])})
+                     "instead": r.choice([None, "wrangler.json in this folder", "wrangler.jsonc in a parent folder"])})
     return {"rows": rows, "unlisted": r.choice([None, 0, 3])}
 
 
@@ -2522,6 +2522,7 @@ def the_section_is_the_mockup():
             "  - sign-in: signal yes, target MISSING, alert MISSING\n"
             "  - Criteria: 5 found in docs/plan/ux.md: 3 in a flow, 1 not a flow, 1 in neither\n"
             "- worker logging: 1 Worker listed\n"
+            "  As the Wrangler files say. Not checked against what is deployed; dashboard settings can differ.\n"
             "  - apps/api/wrangler.jsonc, env production: logs kept, sampling 100%%, traces off\n"
             "  - Wrangler files not listed: unknown, git could not list the files\n\n"
             "### Entries to add\n\nIn the [[flow]] with id \"sign-in\", straight under its id line:\n\n"
@@ -2992,10 +2993,11 @@ def three_workers_read_as_the_mockup():
         code, section, one, _ = reported(folder, Path(made) / "out")
         assert code == 0 and part(section) == (
             "3 Workers listed\n"
+            "  As the Wrangler files say. Not checked against what is deployed; dashboard settings can differ.\n"
             "  - a/wrangler.jsonc, env production: logs kept, sampling 100%, traces off\n"
             "  - b/wrangler.toml: logs off, traces off\n"
             "  - c/wrangler.json: logs not stated in the file, traces off\n"
-            "  - 1 Wrangler file is not listed"), section
+            "  - 1 tracked Wrangler file is not listed"), section
         assert "d/wrangler.toml" not in json.dumps(one) + section
         found = logs_findings(one)
         assert {s: f["detail"] for s, f in found.items()} == {
@@ -3023,6 +3025,7 @@ def kept_sampled_and_shadowed():
         code, section, one, _ = reported(folder, Path(made) / "out")
         assert code == 0 and part(section) == (
             "8 Workers listed\n"
+            "  As the Wrangler files say. Not checked against what is deployed; dashboard settings can differ.\n"
             "  - a/wrangler.json: logs not kept, sampling 100%, traces off\n"
             "  - b/wrangler.json: logs not kept, sampling 0%, traces off\n"
             "  - c/wrangler.json: logs kept, sampling below 1%, traces on\n"
@@ -3031,7 +3034,7 @@ def kept_sampled_and_shadowed():
             "  - f/wrangler.jsonc: logs kept, sampling 100%, traces off\n"
             "  - f/wrangler.toml: logs kept, sampling 100%, traces off; Wrangler uses wrangler.jsonc in this folder\n"
             "  - g/wrangler.jsonc: logs kept, sampling 100%, traces off; Wrangler uses wrangler.json in this folder\n"
-            "  - 1 Wrangler file is not listed"), section
+            "  - 1 tracked Wrangler file is not listed"), section
         assert {s: f["detail"].partition(": ")[2] for s, f in logs_findings(one).items()} == {
             "a/wrangler.json": "logs not kept", "b/wrangler.json": "logs not kept",
             "f/wrangler.toml": "Wrangler uses wrangler.jsonc in this folder",
@@ -3040,15 +3043,42 @@ def kept_sampled_and_shadowed():
         assert '\nIn a/wrangler.json, set:\n\n    "observability": { "logs": { "enabled": true, "persist": true } }\n' in entries
         assert ('\nIn b/wrangler.json, set:\n\n    "observability": { "logs": '
                 '{ "enabled": true, "persist": true, "head_sampling_rate": 1 } }\n') in entries, entries
-        assert ("\nWrangler reads wrangler.jsonc in the folder of f/wrangler.toml. "
+        assert ("\nFor f/wrangler.toml, Wrangler uses wrangler.jsonc in this folder. "
                 "List that file in its [[worker]] entry instead.\n") in entries, entries
+
+
+def a_file_higher_up_wins_over_a_lower_name():
+    given = {"wrangler.jsonc": "{}", "a/b/wrangler.toml": "", "c/wrangler.json": "{}", "c/d/wrangler.json": "{}",
+             "c/d/e/wrangler.jsonc": "{}", "f/wrangler.toml": "", "f/g/wrangler.toml": ""}
+    with tempfile.TemporaryDirectory() as made:
+        files(Path(made), {"wrangler.json": "{}"})
+        workers = [{"config": name} for name in given if name != "wrangler.jsonc"]
+        folder = listed(made, workers, {k: v for k, v in given.items() if k != "wrangler.jsonc"})
+        for name, root in (("bare", False), ("root", True)):
+            if root:
+                files(folder, {"wrangler.jsonc": "{}"})
+            _, _, one, _ = reported(folder, Path(made) / name)
+            found = {row["config"]: row["instead"] for row in one["logging"]["rows"]}
+            higher = "wrangler.jsonc in a parent folder" if root else None
+            assert found == {"a/b/wrangler.toml": higher, "c/wrangler.json": None, "c/d/wrangler.json": None,
+                             "c/d/e/wrangler.jsonc": "wrangler.json in a parent folder", "f/wrangler.toml": higher,
+                             "f/g/wrangler.toml": higher}, (name, found)
+
+
+def the_lines_are_said_to_come_from_the_files():
+    note = "- worker logging: 1 Worker listed\n  As the Wrangler files say. Not checked against what is deployed; dashboard settings can differ.\n  - "
+    with tempfile.TemporaryDirectory() as made:
+        folder = listed(made, [{"config": "wrangler.toml"}], {"wrangler.toml": ""})
+        (folder / "docs/plan/ux.md").unlink()
+        code, section, _, _ = reported(folder, Path(made) / "out")
+        assert code == 1 and "- monitoring coverage: could not be read" in section and note in section, section
 
 
 def unlisted_files_are_never_guessed():
     with tempfile.TemporaryDirectory() as made:
         folder = listed(made, [{"config": "wrangler.toml"}], {"wrangler.toml": "", "x/wrangler.json": "{}"})
         for name, said in (("no-git", "Wrangler files not listed: unknown, git could not list the files"),
-                           ("untracked", "0 Wrangler files are not listed"), ("tracked", "1 Wrangler file is not listed")):
+                           ("untracked", "0 tracked Wrangler files are not listed"), ("tracked", "1 tracked Wrangler file is not listed")):
             if name == "untracked":
                 subprocess.run(["git", "-C", str(folder), "init", "-q"], check=True)
             elif name == "tracked":
@@ -3204,6 +3234,8 @@ PY
 wrepprop() { prop "__import__('wrep').$1"; }
 check "worker logging: three Workers read as the mockup, with the unlisted files counted" wrepprop 'three_workers_read_as_the_mockup'
 check "worker logging: logs not kept, sampling and a file Wrangler does not use are shown" wrepprop 'kept_sampled_and_shadowed'
+check "worker logging: a wrangler file higher in the project is the one Wrangler uses" wrepprop 'a_file_higher_up_wins_over_a_lower_name'
+check "worker logging: the report says the lines come from the files, not from what is deployed" wrepprop 'the_lines_are_said_to_come_from_the_files'
 check "worker logging: with no list from git the unlisted count is unknown, never 0" wrepprop 'unlisted_files_are_never_guessed'
 check "worker logging: a broken listed file is unread by position, and the coverage is still shown" wrepprop 'a_broken_listed_file_leaves_the_coverage_shown'
 check "worker logging: with no Worker listed it is not measured" wrepprop 'no_worker_listed_is_not_measured'

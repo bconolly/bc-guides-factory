@@ -99,7 +99,7 @@ An item id in bold, brackets or backticks before the slash, as in `**FEAT-cart**
 List each Worker as a `[[worker]]` entry in `sre.toml`. For each, the report shows for the environment named whether logs are kept, the sampling rate and whether traces are on.
 
 - A finding is raised when logs are off, not kept (`persist = false`, or a sampling rate of 0) or not stated in the file.
-- A finding is also raised when Wrangler would read another file in that folder: it takes `wrangler.json`, then `wrangler.jsonc`, then `wrangler.toml`.
+- A finding is also raised when Wrangler would use another file. It looks for `wrangler.json` in the Worker's folder and then each folder above it, then does the same for `.jsonc`, then `.toml`, so a `wrangler.json` higher up beats a `wrangler.toml` beside the Worker. Only folders inside the project are looked at. A file passed with `--config`, or a build tool's redirect under `.wrangler/deploy`, is not considered.
 - An environment's own `observability` replaces the top-level one whole. So when you add it to an environment, copy the other settings you want to keep, such as traces.
 - Sampling below 100% and traces off are shown, not findings. Both can be a choice about cost.
 - Tracked Wrangler files that no entry lists are counted, not named. Without a list from git the count reads "unknown".

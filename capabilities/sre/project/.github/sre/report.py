@@ -36,7 +36,10 @@ MAX_PATH = 200
 ENV = re.compile(r"[A-Za-z0-9_-]{1,64}")
 WRANGLER_NAMES = ("wrangler.json", "wrangler.jsonc", "wrangler.toml")
 _WRANGLER = re.compile(r"(?:[A-Za-z0-9._-]{1,64}/)*(?:%s)" % "|".join(map(re.escape, WRANGLER_NAMES)))
-_OTHER_FILE = "Wrangler uses %s in this folder"
+OTHER_FILES = tuple("%s in %s" % (name, where) for name in WRANGLER_NAMES for where in ("this folder", "a parent folder"))
+_OTHER_FILE = "Wrangler uses %s"
+_AS_WRITTEN = ("  As the Wrangler files say. Not checked against what is deployed; "
+               "dashboard settings can differ.")
 WORKER_GAP = "Worker %s: %s"
 _DECLARED = "  As declared in docs/sre/sre.toml. Not checked against live data."
 _SIGNAL_FORMS = ('signal = { service = "", method = "", route = "" }', 'signal = { service = "", job = "" }')
@@ -234,7 +237,7 @@ def _config(value):
 
 
 _WORKER_ROW = _record(config=_config, env=_optional(_matches(ENV.pattern)), logs=_one_of(True, False, None),
-                      kept=_flag, rate=_score, traces=_flag, instead=_one_of(None, *WRANGLER_NAMES))
+                      kept=_flag, rate=_score, traces=_flag, instead=_one_of(None, *OTHER_FILES))
 
 
 def _worker(row):
@@ -483,11 +486,12 @@ def _worker_line(row):
 def _workers(figures):
     rows, unlisted = figures["rows"], figures["unlisted"]
     yield "- %s: %d %s listed" % (LOGGING, len(rows), "Worker" if len(rows) == 1 else "Workers")
+    yield _AS_WRITTEN
     yield from map(_worker_line, rows)
     if unlisted is None:
         yield "  - Wrangler files not listed: unknown, git could not list the files"
     else:
-        yield "  - %d Wrangler %s not listed" % (unlisted, "file is" if unlisted == 1 else "files are")
+        yield "  - %d tracked Wrangler %s not listed" % (unlisted, "file is" if unlisted == 1 else "files are")
 
 
 def _setting(row):
@@ -508,8 +512,8 @@ def _setting(row):
 def _worker_entries(rows):
     for row in filter(worker_gaps, rows):
         if row["instead"]:
-            yield from ("", "Wrangler reads %s in the folder of %s. List that file in its [[worker]] entry instead."
-                        % (row["instead"], row["config"]))
+            yield from ("", "For %s, Wrangler uses %s. List that file in its [[worker]] entry instead."
+                        % (row["config"], row["instead"]))
             continue
         head, lines = _setting(row)
         yield from ("", head, "", *("    " + line for line in lines))

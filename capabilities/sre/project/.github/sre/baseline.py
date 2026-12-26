@@ -266,13 +266,18 @@ def read(project, today=None):
     return found, figures
 
 
-def _instead(path):
-    """The file Wrangler would read in place of this one, or None."""
+def _instead(project, config):
+    """The file Wrangler would read in place of this one, in fixed words, or None. It looks for each name in turn
+    from the Worker's folder upwards. Nothing above the project is looked at.
+    """
+    path = project / config
+    folders = path.parents[:len(path.relative_to(project).parts)]
     for name in report.WRANGLER_NAMES:
-        if name == path.name:
-            return None
-        if (path.parent / name).is_file():
-            return name
+        for folder in folders:
+            if folder / name == path:
+                return None
+            if (folder / name).is_file():
+                return "%s in %s" % (name, "this folder" if folder == path.parent else "a parent folder")
 
 
 def _worker_row(project, worker):
@@ -280,7 +285,7 @@ def _worker_row(project, worker):
     text = records.text_of(project, config)
     _require(text is not None, "the Wrangler file is missing")
     settings = wrangler.logging(text, config.rpartition(".")[2], env)
-    return dict(settings, config=config, env=env, instead=_instead(project / config))
+    return dict(settings, config=config, env=env, instead=_instead(project, config))
 
 
 def _unlisted(project, listed):
