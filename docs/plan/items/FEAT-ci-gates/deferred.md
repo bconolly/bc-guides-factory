@@ -6,3 +6,6 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
+| FEAT-ci-gates-T1-sec-6 | FEAT-ci-gates-T1 | template/.github/scripts/check-new-deps.py:118 a Cargo.lock inside a submodule, or one the project does not commit, is not checked; say so in the guide's limits | inquisitor | open |
+| FEAT-ci-gates-T1-sec-7 | FEAT-ci-gates-T1 | template/docs/security-checks.md does not describe the 7-day rule yet and still leaves transitive packages to the audit tools; T3 owns the file | inquisitor | open |
+| FEAT-ci-gates-T1-sec-8 | FEAT-ci-gates-T1 | template/.github/scripts/check-new-deps.py when one lookup fails, young versions and direct names already found in the same pass are not printed; it still exits 2 | inquisitor | open |
