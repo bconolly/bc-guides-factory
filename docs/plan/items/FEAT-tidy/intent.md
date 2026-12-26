@@ -47,3 +47,5 @@ Bash, Python, jq, GitHub Actions and Markdown in this repo. No screens, no new d
 4. Ubuntu 26.04 and self-hosted runners get a written warning, not a CI job: "Yes, warning only (Recommended)".
 5. Byte copies into root `.claude/` for T5 and T6: "Yes, copy them (Recommended)". The owner still accepts each task's files after both reviews.
 6. Close S1-T1-sec-4 as not reproduced: "Yes, close it (Recommended)". Done in `docs/plan/deferred.md`.
+7. GitHub blocks the trigger of the new check in public repositories. Allow it in the settings, for `check.yml` only: "Allow it in settings (Recommended)". The owner adds the policy.
+8. Add a task that puts this setting in the guide: "Yes, add the task (Recommended)". The changed plan was approved by card the same day: "Yes, approve it (Recommended)".

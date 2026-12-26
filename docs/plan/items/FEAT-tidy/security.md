@@ -22,6 +22,7 @@ The main rule: no check gets weaker, and what a check skips today it reports.
 
 - A required check does not stop an admin. An agent that holds the owner's token could bypass it; agent sessions are only denied the merge commands.
 - `check` protects `plan.md` and `APPROVED`. It passes a change to an item's `intent.md` (ran). The plan gate notices a changed shared file, not a changed item `intent.md`.
+- Until the owner allows `pull_request_target` for `check.yml`, `check` does not start here, so it protects nothing. If the job is required while it is blocked, it never reports and pull requests wait for the owner's bypass (expected, not tried).
 - Whether GitHub enforces the rule was not tested. That needs the owner's setting.
 - The edit denies cover Claude's edit tools, not a shell command in the sandbox. For that, the run relies on the gate and on `autonomous/check.sh`.
 - A reviewer can ignore a rule. A pinned sentence proves only that the words are there.
