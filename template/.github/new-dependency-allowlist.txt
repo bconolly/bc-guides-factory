@@ -1,2 +1,3 @@
 # Packages flagged by .github/scripts/check-new-deps.py that the owner has checked by hand.
 # One per line: cargo:<name> or npm:<name>. A change here is owner-reviewed, like any .github change.
+# Or one version for the 7-day rule: npm:zod@3.99.0 | fixes CVE-2026-0000 | expires 02/01/2027 | remove when merged

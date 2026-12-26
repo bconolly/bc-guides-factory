@@ -445,16 +445,880 @@ check "new deps: flags a package that is too new or missing, exit 1" [ "$code" =
 check "new deps: flags the real name of a renamed crate" grep -qF 'FLAGGED  cargo:real-crate: first published 2026-12-01' <<<"$out"
 check "new deps: flags a package the registry does not have" grep -qF 'FLAGGED  npm:ghost: not found' <<<"$out"
 check "new deps: checks target tables and npm aliases" bash -c "grep -qF 'ok       cargo:nix' <<<\"\$1\" && grep -qF 'ok       npm:@scope/real' <<<\"\$1\"" _ "$out"
-check "new deps: skips path, workspace and git dependencies and unchanged ones" bash -c "! grep -qE 'local|npm:w|npm:g\\b|serde|react' <<<\"\$1\"" _ "$out"
+gitdep='FLAGGED  npm:g@github:a/b: not from the public registry (github:a/b) in web/package.json'
+check "new deps: skips path and workspace dependencies and unchanged ones" bash -c "! grep -qE 'local|npm:w|serde|react' <<<\"\$1\"" _ "$out"
+check "new deps: a new git dependency gets no 30-day lookup, only its source flagged" test "$(grep '^[^ ].*npm:g\b' <<<"$out")" = "$gitdep"
+only_git() { out=$(python3 -I "$ND" "$@" 2>/dev/null); [ $? = 1 ] && [ "$(grep '^FLAGGED' <<<"$out")" = "$gitdep" ]; }
 mkdir -p .github && printf '\043 reviewed\ncargo:real-crate  \043 checked by hand\nnpm:ghost\n' > .github/new-dependency-allowlist.txt
-check "new deps: the allowlist clears flagged packages" [ "$(rc python3 -I "$ND" "$BASE")" = 0 ]
-check "new deps: a shorter minimum age passes the new crate" bash -c "rm .github/new-dependency-allowlist.txt; printf 'npm:ghost\n' > .github/new-dependency-allowlist.txt; python3 -I '$ND' '$BASE' --min-age-days 5 >/dev/null 2>&1"
+check "new deps: the allowlist clears flagged packages, though not a new source" only_git "$BASE"
+printf 'npm:ghost\n' > .github/new-dependency-allowlist.txt
+check "new deps: a shorter minimum age passes the new crate" only_git "$BASE" --min-age-days 5
 rm -rf .github
 check "new deps: no base is a usage error (exit 2)" [ "$(rc python3 -I "$ND")" = 2 ]
 check "new deps: a bad option is a usage error (exit 2)" [ "$(rc python3 -I "$ND" "$BASE" --min-age-days x)" = 2 ]
 check "new deps: an unknown base fails closed (exit 2)" [ "$(rc python3 -I "$ND" deadbeefdeadbeefdeadbeefdeadbeefdeadbeef)" = 2 ]
 printf '[package\n' > Cargo.toml; git add -A; git commit -qm broken
 check "new deps: an unparsable manifest fails closed (exit 2)" [ "$(rc python3 -I "$ND" "$BASE")" = 2 ]
+unset ARMATURE_DEPS_REGISTRY_FIXTURE ARMATURE_NOW
+
+CT="$ROOT/template/.github/scripts/ci_text.py"
+PUB='registry+https://github.com/rust-lang/crates.io-index'; SPARSE='sparse+https://index.crates.io/'
+rooted() { sed 's/^\[\[package\]\]$/[root]/'; }
+pkg() { printf '[[package]]\nname = "%s"\nversion = "%s"\n' "$1" "$2"; [ -z "${3:-}" ] || printf 'source = "%s"\n' "$3"; }
+index_fx() {
+  jq -Rn 'def path: if length < 3 then "\(length)/\(.)" elif length == 3 then "3/\(.[0:1])/\(.)" else "\(.[0:2])/\(.[2:4])/\(.)" end;
+    [inputs | split(" ")] | group_by(.[0]) | map({key: "https://index.crates.io/\(.[0][0] | ascii_downcase | path)",
+      value: (map({name: .[0], vers: .[1]} + (if .[2] then {pubtime: .[2]} else {} end) | tojson) | join("\n"))}) | from_entries'
+}
+commit_all() { git add -A && git commit -qm "$1" --allow-empty; git rev-parse HEAD; }
+nd() { out=$(python3 -I "$ND" "$@" 2>&1); code=$?; }
+says() { grep -qxF -- "$1" <<<"$out"; }
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/index.json" ARMATURE_NOW=2026-12-26T12:00:00+00:00
+old=2020-01-01T00:00:00Z
+index_fx > "$R/index.json" <<EOF2
+base 1.0.0 $old
+young 1.0.0 2026-12-24T10:00:00Z
+deep 2.0.0 $old
+deep 2.0.1 2026-12-25T10:00:00Z
+edge 1.0.0 2026-12-19T12:00:00Z
+edge 1.0.1 2026-12-19T12:00:01Z
+undated 1.0.0
+odd 1.0.0 yesterday
+naive 1.0.0 2020-01-01T00:00:00
+later 1.0.0 2030-01-01T00:00:00Z
+a 1.0.0 $old
+ab 1.0.0 $old
+abc 1.0.0 $old
+MiXed 1.0.0 $old
+EOF2
+
+newrepo lock
+{ pkg x 0.1.0; pkg base 1.0.0 "$PUB"; } > Cargo.lock; BASE=$(commit_all base)
+{ pkg x 0.1.0; pkg base 1.0.0 "$SPARSE"; } > Cargo.lock; commit_all sparse >/dev/null
+nd "$BASE"
+check "lock: the same crate by the sparse or git form of crates.io is not new" test "$code" = 0 -a "$(grep -c 'base@' <<<"$out")" = 0
+mkdir moved; git mv Cargo.lock moved/; commit_all moved >/dev/null; nd "$BASE"
+check "lock: a moved lock file is not checked again" says '0 new locked versions checked.'
+{ pkg x 0.1.0; pkg young 1.0.0 "$PUB"; pkg deep 2.0.1 "$PUB"; pkg edge 1.0.0 "$PUB"; pkg a 1.0.0 "$PUB"; pkg ab 1.0.0 "$PUB"; pkg abc 1.0.0 "$PUB"; pkg MiXed 1.0.0 "$SPARSE"; } > moved/Cargo.lock
+commit_all young >/dev/null; nd "$BASE"
+check "lock: a young version fails with exit 1" test "$code" = 1
+check "lock: the line names the version and its publish date" says 'FLAGGED  cargo:young@1.0.0: published 24/12/2026, under 7 days ago'
+check "lock: a young transitive version fails too" says 'FLAGGED  cargo:deep@2.0.1: published 25/12/2026, under 7 days ago'
+check "lock: it says when waiting is enough" says 'Wait until 01/01/2027, then run the check again.'
+check "lock: exactly 7 days old passes" says 'ok       cargo:edge@1.0.0 (published 19/12/2026)'
+check "lock: short and mixed case names are looked up at their index paths" test "$(grep -cE '^ok +cargo:(a|ab|abc|MiXed)@' <<<"$out")" = 4
+{ pkg edge 1.0.1 "$PUB"; } > moved/Cargo.lock; commit_all edge >/dev/null; nd "$BASE"
+check "lock: one second short of 7 days fails" test "$code" = 1
+mkdir .github; echo cargo:young > .github/new-dependency-allowlist.txt
+{ pkg young 1.0.0 "$PUB"; } > moved/Cargo.lock; commit_all allow >/dev/null; nd "$BASE"
+check "lock: a name line does not clear a young version" test "$code" = 1
+rm -rf .github
+
+for case in 'undated 1.0.0|no publish date' 'odd 1.0.0|no publish date' 'naive 1.0.0|no publish date' 'later 1.0.0|published 01/01/2030, under 7 days ago' \
+  'base 9.9.9|not found in the registry' 'nosuchcrate 1.0.0|not found in the registry' '../base 1.0.0|not found in the registry'; do
+  read -r n v <<<"${case%|*}"; pkg "$n" "$v" "$PUB" > moved/Cargo.lock; commit_all case >/dev/null; nd "$BASE"
+  check "lock: $n $v fails: ${case#*|}" test "$code" = 1 -a "$(grep '^FLAGGED' <<<"$out")" = "FLAGGED  cargo:$n@$v: ${case#*|}"
+done
+for other in 'git+https://github.com/serde-rs/serde#abc123' 'registry+https://example.com/index' "$PUB/" 'sparse+https://index.crates.io'; do
+  pkg base 1.0.0 "$other" > moved/Cargo.lock; commit_all other >/dev/null; nd "$BASE"
+  check "lock: the same version from $other is flagged" says "FLAGGED  cargo:base@1.0.0: not from the public registry ($other)"
+done
+pkg base 1.0.0 'git+https://u:hunter2@h.test/r?token=abc#1' > moved/Cargo.lock; commit_all secret >/dev/null; nd "$BASE"
+check "lock: a source is printed without its secrets" says 'FLAGGED  cargo:base@1.0.0: not from the public registry (git+https://***@h.test/r?***#1)'
+pkg young 1.0.0 "$PUB" | rooted > moved/Cargo.lock; commit_all root >/dev/null; nd "$BASE"
+check "lock: a young crate in [root] fails" says 'FLAGGED  cargo:young@1.0.0: published 24/12/2026, under 7 days ago'
+pkg base 1.0.0 'git+https://example.com/r#1' | rooted > moved/Cargo.lock; commit_all root >/dev/null; nd "$BASE"
+check "lock: a git crate in [root] is flagged" says 'FLAGGED  cargo:base@1.0.0: not from the public registry (git+https://example.com/r#1)'
+{ pkg young 1.0.0 "$PUB"; pkg base 1.0.0 'git+https://example.com/r#1'; } > moved/Cargo.lock; commit_all both >/dev/null
+jq -n '{"https://index.crates.io/yo/un/young": 503}' > "$R/bad.json"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/bad.json" nd "$BASE"
+check "lock: another source is reported before a lookup that fails" test "$code" = 2 -a "$(grep -c '^FLAGGED  cargo:base@1.0.0: not from' <<<"$out")" = 1
+pkg young 1.0.0 "$PUB" > moved/Cargo.lock; commit_all young >/dev/null
+url=https://index.crates.io/yo/un/young
+for case in '503|an HTTP error' '"not json"|an unreadable reply' '"[1]"|a reply of the wrong shape'; do
+  jq -n --arg u "$url" --argjson b "${case%|*}" '{($u): $b}' > "$R/bad.json"
+  ARMATURE_DEPS_REGISTRY_FIXTURE="$R/bad.json" nd "$BASE"
+  check "lock: ${case#*|} is a failed lookup (exit 2)" test "$code" = 2 -a "$(grep -c "$url" <<<"$out")" = 1
+done
+ARMATURE_NOW=soon nd "$BASE"
+check "lock: an unexpected error exits 2" test "$code" = 2
+mkdir "$R/alone"; cp "$ND" "$R/alone/"
+check "lock: a missing ci_text.py exits 2" test "$(rc python3 -I "$R/alone/check-new-deps.py" "$BASE")" = 2
+cp "$CT" "$R/alone/"
+check "lock: a missing dependency_files.py exits 2" test "$(rc python3 -I "$R/alone/check-new-deps.py" "$BASE")" = 2
+check "lock: running the scripts writes no bytecode beside them" test ! -e "${ND%/*}/__pycache__"
+
+GOOD=$(pkg base 1.0.0 "$PUB")
+broken() {
+  case $1 in
+    0) printf '%s\n' "${GOOD:0:$2}"$'\x01'"${GOOD:$2}" ;;
+    1) printf '%s\xff%s\n' "${GOOD:0:$2}" "${GOOD:$2}" ;;
+    2) printf 'package = %s\n' "$2" ;;
+    3) printf '[[package]]\nname = %s\nversion = "1"\n' "$2" ;;
+    4) printf '[[package]]\nname = "n%s"\n' "$2" ;;
+    5) printf '%s\nsource = %s\n' "$GOOD" "$2" ;;
+    7) printf 'root = %s\n' "$2" ;;
+    6) pkg base "$2" "$PUB"; printf '[[package]]\nname = "n"\nversion = "1"\nsource = ""\n' ;;
+  esac
+}
+seed_rng $((RANDOM + 1))
+pkg base 1.0.0 "$PUB" > moved/Cargo.lock; BASE=$(commit_all good)
+bad_head=0; bad_base=0
+for c in {1..100}; do
+  broken $((c % 8)) $((RANDOM % ${#GOOD})) > moved/Cargo.lock; broke=$(commit_all broken); nd "$BASE"
+  [ "$code" = 2 ] && grep -qF 'moved/Cargo.lock' <<<"$out" || { bad_head=$((bad_head + 1)); echo "case $c: exit $code: $out"; }
+  printf '%s\n' "$GOOD" > moved/Cargo.lock; commit_all mended >/dev/null; nd "$broke"
+  [ "$code" = 0 ] && says 'ok       cargo:base@1.0.0 (published 01/01/2020)' || { bad_base=$((bad_base + 1)); echo "case $c at base: exit $code: $out"; }
+done
+check "lock property: a broken lock file at HEAD exits 2 and names the file" test "$bad_head" = 0
+check "lock property: a broken lock file at the base counts as empty, so all is checked" test "$bad_base" = 0
+printf '[package]\nname = "x"\nversion = "0.1.0"\n[dependencies]\nghost = "1"\n' > Cargo.toml; printf '[' > moved/Cargo.lock; commit_all ghost >/dev/null; nd "$BASE"
+check "new deps: a flagged direct dependency is still reported when a lock file is broken" \
+  test "$code" = 2 -a "$(grep -cxF 'FLAGGED  cargo:ghost: not found in the registry' <<<"$out")" = 1
+rm Cargo.toml
+rm moved/Cargo.lock; printf '%s\n' "$GOOD" > real.lock; ln -s ../real.lock moved/Cargo.lock; LINKED=$(commit_all linked); nd "$BASE"
+check "lock: a linked lock file at HEAD exits 2" test "$code" = 2
+rm moved/Cargo.lock; printf '%s\n' "$GOOD" > moved/Cargo.lock; commit_all unlinked >/dev/null; nd "$LINKED"
+check "lock: a linked lock file at the base counts as empty" says '1 new locked versions checked.'
+
+newrepo lockpairs
+seed_rng $((RANDOM + 1))
+BASE=$(commit_all empty)
+sources=('' "$PUB" "$SPARSE" 'git+https://example.com/r#1' 'registry+https://example.com/i')
+versions=(1.0.0 1.0.1 2.0.0+meta)
+: > "$R/rows"; : > "$R/base.rows"; : > "$R/head.rows"
+for c in {1..200}; do
+  mkdir "c$c" "h$c"; : > "c$c/Cargo.lock"
+  base_root=$((RANDOM % 3)); head_root=$((RANDOM % 3))
+  for n in "p$c-a" "p$c-b"; do
+    pick "${versions[@]}"; v=$PICK; pick "${sources[@]}"; s=$PICK
+    for x in "${versions[@]}"; do echo "$n $x $old" >> "$R/rows"; done
+    if [ $((RANDOM % 4)) != 0 ]; then pkg "$n" "$v" "$s" | { if [ "${n: -1}$base_root" = a1 ] || [ "${n: -1}$base_root" = b2 ]; then rooted; else cat; fi; } >> "c$c/Cargo.lock"; echo "$n|$v|$s" >> "$R/base.rows"; fi
+    [ $((RANDOM % 3)) != 0 ] || { pick "${versions[@]}"; v=$PICK; }
+    [ $((RANDOM % 3)) != 0 ] || { pick "${sources[@]}"; s=$PICK; }
+    if [ $((RANDOM % 5)) != 0 ]; then pkg "$n" "$v" "$s" | { if [ "${n: -1}$head_root" = a1 ] || [ "${n: -1}$head_root" = b2 ]; then rooted; else cat; fi; } >> "h$c/Cargo.lock"; echo "$n|$v|$s" >> "$R/head.rows"; fi
+  done
+  [ -e "h$c/Cargo.lock" ] || : > "h$c/Cargo.lock"
+  [ $((c % 2)) = 0 ] || mv "c$c/Cargo.lock" "h$c/base.lock"
+done
+for c in {1..199..2}; do mv "h$c/base.lock" "c$c/Cargo.lock"; done
+BASE=$(git add -A c* && git commit -qm base && git rev-parse HEAD)
+rm -rf c[0-9]*; HEAD_AT=$(commit_all head)
+canon() { sed "s#|$SPARSE\$#|$PUB#" "$1" | LC_ALL=C sort -u; }
+want=$(LC_ALL=C comm -13 <(canon "$R/base.rows") <(canon "$R/head.rows") | awk -F'|' -v pub="$PUB" '
+  $3 == pub { print "ok       cargo:" $1 "@" $2 " (published 01/01/2020)" }
+  $3 != "" && $3 != pub { print "FLAGGED  cargo:" $1 "@" $2 ": not from the public registry (" $3 ")" }' | LC_ALL=C sort)
+index_fx < "$R/rows" > "$R/pairs.json"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/pairs.json" nd "$BASE"
+check "lock property: the generator made many checked entries" test "$(grep -c . <<<"$want")" -gt 80
+check "lock property: exactly the entries whose name, version or source is not on the base are checked" \
+  test "$(grep -E '^(ok|FLAGGED) ' <<<"$out" | LC_ALL=C sort)" = "$want"
+
+newrepo npmspec
+BASE=$(commit_all empty)
+jq -n '{dependencies: {"brand-new": "github-release", "also-new": "git-next", g: "NPM:aliased@1.0.0", a: "user/repo", b: "../x", c: "~/x", d: "e.tgz", e: "ssh://h.test/r", f: "HTTPS://h.test/x.git"}}' > package.json
+commit_all labels >/dev/null
+jq -n '{"npm:aliased": "2026-12-25T00:00:00+00:00", "npm:brand-new": "2026-12-25T00:00:00+00:00", "npm:also-new": "2026-12-25T00:00:00+00:00"}' > "$R/spec.json"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/spec.json" nd "$BASE"
+check "new deps: a label npm reads as a tag, such as github-release or git-next, meets the 30-day rule" \
+  test "$code" = 1 -a "$(grep -cE '^FLAGGED  npm:(brand|also)-new: first published 2026-12-25' <<<"$out")" = 2
+check "new deps: an npm: alias is one in any case, so its real name is checked" test "$(grep -c '^FLAGGED  npm:aliased: ' <<<"$out")" = 1
+check "new deps: a URL, git, folder or tarball spec is not a registry name" test "$(grep -E '^(ok|FLAGGED) ' <<<"$out" | grep -vc 'not from the public registry')" = 3
+cat > "$R/names.py" <<'EOF2'
+import json, random, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from dependency_files import npm_names
+
+rng = random.Random(int(sys.argv[2]))
+skipped_before = ("file:", "link:", "workspace:", "git", "http:", "https:", "github:", "portal:")
+parts = list(skipped_before) + ["npm:", "@", "@s/n", "n", "1.2.3", "^", " || ", "latest", "-next", "hub", "/", "\\", ":",
+                                ".", "..", "~", "~/", ".tgz", ".TAR.GZ", ".tar", "ssh://", "HTTPS://", "*", ""]
+seen = {"same": 0, "now checked": 0, "now skipped": 0}
+for case in range(20000):
+    spec = "".join(rng.choice(parts) for _ in range(rng.randint(0, 4)))
+    if spec.startswith("npm:"):
+        alias = spec[4:]
+        old = {"npm:" + (alias.rsplit("@", 1)[0] if alias.rfind("@") > 0 else alias)}
+    else:
+        old = set() if spec.startswith(skipped_before) else {"npm:key"}
+    new = npm_names(json.dumps({"dependencies": {"key": spec}}))
+    path_like = any(c in spec for c in ":/\\") or spec.startswith((".", "~/")) or spec.lower().endswith((".tgz", ".tar.gz", ".tar"))
+    if old == new:
+        seen["same"] += 1
+    elif not old and spec.startswith("git") and not path_like:
+        seen["now checked"] += 1
+    elif not new and not spec.startswith("npm:") and path_like:
+        seen["now skipped"] += 1
+    else:
+        sys.exit(f"case {case}: {spec!r}: was {old}, now {new}")
+assert min(seen.values()) > 50, seen
+EOF2
+seed_rng $((RANDOM + 1))
+python3 -I "$R/names.py" "${ND%/*}" "$((RANDOM + 1))"; code=$?
+check "new deps property: the only new answers are git... labels now checked, and URL, folder or tarball specs now skipped" test "$code" = 0
+
+newrepo npm
+npm_fx() {
+  jq -Rn '[inputs | split(" ")] | group_by(.[0]) | map(.[0][0] as $n | {key: "https://registry.npmjs.org/\($n | sub("/"; "%2F"))",
+    value: ({time: (map(select(.[2]) | {key: .[1], value: .[2]}) | from_entries),
+      versions: (map({key: .[1], value: {dist: {tarball: "https://registry.npmjs.org/\($n)/-/\($n | sub(".*/"; ""))-\(.[1]).tgz",
+        integrity: "sha512-\($n)", shasum: "00ff"}}}) | from_entries)} | tojson)}) | from_entries'
+}
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/npm.json"
+npm_fx > "$R/npm.json" <<EOF2
+base 1.0.0 $old
+young 1.0.0 2026-12-24T10:00:00Z
+@s/deep 2.0.0 2026-12-25T10:00:00Z
+undated 1.0.0
+odd 1.0.0 yesterday
+later 1.0.0 2030-01-01T00:00:00Z
+EOF2
+tgz() { echo "https://registry.npmjs.org/$1/-/${1##*/}-$2.tgz"; }
+entry() { jq -nc --arg v "$2" --arg r "${3-$(tgz "$1" "$2")}" --argjson m "${4:-null}" '{version: $v} + (if $r == "" then {} else {resolved: $r} end) + $m'; }
+lock() { jq -n '{lockfileVersion: 3, packages: ([$ARGS.positional | range(0; length; 2) as $i | {(.[$i]): (.[$i + 1] | fromjson)}] | add)}' --args '' '{}' "$@"; }
+BASE=$(commit_all empty)
+lock node_modules/young "$(entry young 1.0.0)" node_modules/base/node_modules/@s/deep "$(entry @s/deep 2.0.0)" node_modules/base "$(entry base 1.0.0)" > package-lock.json
+lock node_modules/later "$(entry later 1.0.0)" > npm-shrinkwrap.json
+commit_all young >/dev/null; nd "$BASE"
+check "npm: a young version fails" test "$code" = 1 -a "$(grep -cxF 'FLAGGED  npm:young@1.0.0: published 24/12/2026, under 7 days ago' <<<"$out")" = 1
+check "npm: a young transitive scoped version fails" says 'FLAGGED  npm:@s/deep@2.0.0: published 25/12/2026, under 7 days ago'
+check "npm: an old version passes" says 'ok       npm:base@1.0.0 (published 01/01/2020)'
+check "npm: npm-shrinkwrap.json is checked beside package-lock.json" says 'FLAGGED  npm:later@1.0.0: published 01/01/2030, under 7 days ago'
+rm npm-shrinkwrap.json
+one() { lock node_modules/x "$1" > package-lock.json; commit_all one >/dev/null; nd "$BASE"; }
+only() { [ "$code" = 1 ] && [ "$(grep -E '^(ok|FLAGGED) ' <<<"$out")" = "$1" ]; }
+only_ok() { [ "$code" = 0 ] && ! grep -q "^FLAGGED" <<<"$out"; }
+for case in 'undated 1.0.0|no publish date' 'odd 1.0.0|no publish date' 'base 9.9.9|not found in the registry' \
+  'nosuch 1.0.0|not found in the registry' '../base 1.0.0|not found in the registry'; do
+  read -r n v <<<"${case%|*}"; one "$(entry "$n" "$v" "$(tgz "$n" "$v")" "{\"name\":\"$n\"}")"
+  check "npm: $n $v fails: ${case#*|}" only "FLAGGED  npm:$n@$v: ${case#*|}"
+done
+bare='no "resolved" URL, and npm install does not add one to an existing lock file: delete it and node_modules, then run npm install --omit-lockfile-registry-resolved=false --before=2026-12-19' 
+for meta in '{}' '{"inBundle":true}'; do
+  one "$(entry base 1.0.0 '' "$(jq -c '.name = "base"' <<<"$meta")")"
+  check "npm: an entry with no resolved, $meta, that nothing bundles is flagged, with how to regenerate the lock file" only "FLAGGED  npm:base@1.0.0: $bare"
+done
+for case in '["x"]|0' 'true|1' '[]|1'; do
+  lock node_modules/p "$(entry base 1.0.0 "$(tgz base 1.0.0)" "{\"name\":\"base\",\"bundleDependencies\":${case%|*}}")" \
+    node_modules/p/node_modules/x "$(entry base 1.0.0 '' '{"name":"base","inBundle":true,"integrity":"sha1-AP8="}')" > package-lock.json
+  commit_all bundled >/dev/null; nd "$BASE"
+  check "npm: a bundled entry needs no resolved only under a list of bundled names (${case%|*})" test "$code" = "${case#*|}"
+done
+one "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","hasShrinkwrap":true}')"
+check "npm: a package with its own shrinkwrap is flagged" only 'FLAGGED  npm:base@1.0.0: has its own npm-shrinkwrap.json, so npm installs what that lists, unchecked'
+tagged() { echo "FLAGGED  npm:$1@$2: an entry asks for this tag, and an entry of that name is a link or has no registry URL, so npm ci may fetch the tag instead"; }
+peer='{"name":"base","peerDependencies":{"x":"npm:young@latest","y":"next"}}'
+one "$(entry base 1.0.0 "$(tgz base 1.0.0)" "$peer")"
+check "npm: a tag spec is fine while nothing lacks a resolved URL" test "$code" = 0
+lock node_modules/p "$(entry base 1.0.0 "$(tgz base 1.0.0)" "$(jq -c '.bundleDependencies = ["z"]' <<<"$peer")")" \
+  node_modules/p/node_modules/x "$(entry base 1.0.0 '' '{"name":"base","inBundle":true}')" > package-lock.json
+commit_all tag >/dev/null; nd "$BASE"
+check "npm: a tag spec for an entry with no resolved URL is flagged, as npm would fetch the tag" \
+  only "$(printf '%s\n' "$(tagged x npm:young@latest)" 'ok       npm:base@1.0.0 (published 01/01/2020)' 'ok       npm:base@1.0.0 (published 01/01/2020)')"
+asks() { entry base 1.0.0 "$(tgz base 1.0.0)" "$(jq -nc --arg d "$1" --arg s "$2" '{name: "base", dependencies: {($d): $s}}')"; }
+held() {
+  lock node_modules/a "$(asks "$1" "$2")" "$3" "$4" node_modules/x "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base"}')" w '{"version":"1.0.0"}' > package-lock.json
+  commit_all held >/dev/null; nd "$BASE"
+}
+for spec in npm:young@latest next 1.2.3-a_b - 1.2.3- 1.2.3-a..b 99999999999999999999.0.0 '^1.2.3-01' '1.2.3 - ^2' '=>1.0.0' '>=3 || insiders'; do
+  held x "$spec" node_modules/a/node_modules/x '{"link":true,"resolved":"w"}'
+  check "npm: $spec is a tag, and a link of that name gets it flagged" says "$(tagged x "$spec")"
+done
+for spec in '*' '' '1.x' '^1.2.3-rc.1' '>= 1.0 < 2.x || ~3 || 4.0.0 - 5' 'v1.2.3' ' ^1.0.0 ' '>=1.0.0-0 <2.0.0-placeholder-for-preset-env.20000000000' 'npm:base' 'NPM:young@^1'; do
+  held x "$spec" node_modules/a/node_modules/x '{"link":true,"resolved":"w"}'
+  check "npm: '$spec' is a range, so a link of that name is fine" test "$code" = 0
+done
+held X latest node_modules/a/node_modules/x '{"link":true,"resolved":"w"}'
+check "npm: the name of a tag spec is matched as npm does, whatever its case" says "$(tagged X latest)"
+held $'\xef\xbd\x98' latest node_modules/a/node_modules/x '{"link":true,"resolved":"w"}'
+check "npm: and however it is spelled in Unicode" says "$(tagged $'\xef\xbd\x98' latest)"
+held x latest node_modules/a/node_modules/x "$(entry base 1.0.0 'git+https://h.test/r#1' '{"name":"base"}')"
+check "npm: a tag spec beside an entry from another source is flagged" says "$(tagged x latest)"
+held x latest node_modules/a/node_modules/x "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base"}')"
+check "npm: a tag spec is fine while every entry of that name is from the registry" test "$code" = 0
+held x latest node_modules/a/node_modules/x '{"link":true,"resolved":"w"}'
+TAGGED=$(git rev-parse HEAD); lock node_modules/a "$(asks x latest)" node_modules/b/node_modules/x '{"link":true,"resolved":"w"}' > package-lock.json
+commit_all moved >/dev/null; nd "$TAGGED"
+check "npm: a tag spec already on the base is flagged again when an entry it depends on changes" says "$(tagged x latest)"
+for spec in . .. .hidden; do
+  one "$(asks x "$spec")"
+  check "npm: the spec $spec is a folder, not a registry spec" says "FLAGGED  npm:x@$spec: not from the public registry ($spec)"
+done
+for at in node_modules/a/node_modules/x/ node_modules/./x node_modules//x node_modules/a/../x /node_modules/x 'node_modules\x' \
+  Node_Modules/x node_modules/a/b node_modules/.bin node_modules/@s node_modules x/ ./x a/./b; do
+  lock "$at" "$(entry base 1.0.0)" > package-lock.json; commit_all at >/dev/null; nd "$BASE"
+  check "npm: the location $at, which npm would not write, exits 2" test "$code" = 2 -a "$(grep -c 'not a location npm writes' <<<"$out")" = 1
+done
+lock ../w '{"version":"1.0.0"}' ../../p/node_modules/base "$(entry base 1.0.0)" 'my pkgs/w' '{}' > package-lock.json; commit_all up >/dev/null; nd "$BASE"
+check "npm: a folder above the project, as npm writes it, is read" only_ok
+one "$(entry base 1.0.0 'https://h.test/b.tgz' '{"name":"base","hasShrinkwrap":true}')"
+check "npm: a shrinkwrap and another source are both reported" test "$(grep '^FLAGGED' <<<"$out" | LC_ALL=C sort)" = "$(printf '%s\n' \
+  'FLAGGED  npm:base@1.0.0: has its own npm-shrinkwrap.json, so npm installs what that lists, unchecked' \
+  'FLAGGED  npm:base@1.0.0: not from the public registry (https://h.test/b.tgz)')"
+one "$(entry young 1.0.0 "$(tgz young 1.0.0)" '{"name":"young","hasShrinkwrap":true}')"
+check "npm: a shrinkwrap is reported beside a young version" test "$(grep -c '^FLAGGED  npm:young@1.0.0: ' <<<"$out")" = 2
+for lv in 1 4 '"3"' true null; do
+  jq -n "{lockfileVersion: $lv, packages: {}}" > package-lock.json; commit_all lv >/dev/null; nd "$BASE"
+  check "npm: lockfileVersion $lv exits 2" test "$code" = 2 -a "$(grep -c 'lockfileVersion 2 or 3' <<<"$out")" = 1
+done
+lock node_modules/base "$(entry base 1.0.0)" | jq '.lockfileVersion = 2' > package-lock.json; commit_all lv2 >/dev/null; nd "$BASE"
+check "npm: lockfileVersion 2 is read" test "$code" = 0
+for case in '""|{"version":"1.0.0","_resolved":"u"}' 'node_modules/x|{"version":"1.0.0","_resolved":"u"}' \
+  'node_modules/x|{"link":true,"_integrity":"i"}' 'w/x|{"_hasShrinkwrap":true}' 'node_modules/x|{}'; do
+  at=${case%%|*}; at=${at//\"/}
+  lock "$at" "${case#*|}" > package-lock.json; commit_all under >/dev/null; nd "$BASE"
+  check "npm: ${case#*|} at '$at' exits 2 and names the entry" test "$code" = 2 -a "$(grep -c "entry \"$at\"" <<<"$out")" = 1
+done
+one '{"name":"base","resolved":"git+https://h.test/r#1"}'
+check "npm: a git package with no version is flagged, not unreadable" only 'FLAGGED  npm:base@: not from the public registry (git+https://h.test/r#1)'
+one "$(entry base 'https://u:hunter2@h.test/a.tgz?sig=abc' '' '{"name":"base"}')"
+check "npm: a URL as a version is printed without its secrets" only "$(printf 'FLAGGED  npm:base@https://***@h.test/a.tgz?***: %s\n' 'not found in the registry' "$bare")"
+one "$(entry base 1.0.0 'https://h.test/b?k=a@b)c d#f' '{"name":"base"}')"
+check "npm: nothing of a query string is printed" only 'FLAGGED  npm:base@1.0.0: not from the public registry (https://h.test/b?***#f)'
+for url in "$(tgz young 1.0.0)" 'https://example.com/base-1.0.0.tgz' 'git+ssh://git@github.com/a/b.git#1' 'file:vendor/base.tgz'; do
+  one "$(entry base 1.0.0 "$url" '{"name":"base"}')"
+  check "npm: resolved $url is not the public source" only "FLAGGED  npm:base@1.0.0: not from the public registry ($url)"
+done
+one "$(entry base 1.0.0 'https://me:hunter2@example.com/b.tgz?X-Amz-Signature=abc' '{"name":"base"}')"
+check "npm: credentials and query strings in a URL are not printed" only 'FLAGGED  npm:base@1.0.0: not from the public registry (https://***@example.com/b.tgz?***)'
+one "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","integrity":"sha1-AP8="}')"
+check "npm: the registry's sha1 integrity passes" says 'ok       npm:base@1.0.0 (published 01/01/2020)'
+one "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","integrity":"sha512-base sha512-young"}')"
+check "npm: another tarball's integrity fails, as npm would take it from its cache" only 'FLAGGED  npm:base@1.0.0: integrity is not the registry'"'"'s'
+for spec in 'https://example.com/e.tgz' 'git+https://example.com/e' 'a/b' 'file:e.tgz' 'e.tgz' 'npm:e@https://example.com/e.tgz'; do
+  one "$(entry base 1.0.0 "$(tgz base 1.0.0)" "{\"name\":\"base\",\"peerDependencies\":{\"dep\":\"$spec\"}}")"
+  check "npm: an entry that asks for $spec is flagged" says "FLAGGED  npm:dep@$spec: not from the public registry ($spec)"
+done
+one "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","dependencies":{"a":"^1 || >=2.0.0-rc.1","b":"latest","c":"npm:@s/n@~1.2","d":"*","e":""}}')"
+check "npm: ranges, tags and npm: aliases are registry specs" test "$code" = 0
+jq -n '{lockfileVersion: 1, dependencies: {base: {version: "1.0.0"}}}' > package-lock.json; commit_all v1 >/dev/null; V1=$(git rev-parse HEAD); nd "$BASE"
+check "npm: a lockfileVersion 1 file at HEAD exits 2" test "$code" = 2 -a "$(grep -c 'package-lock.json.*lockfileVersion 2 or 3' <<<"$out")" = 1
+for bad in '[]' '{"lockfileVersion":3,"packages":[]}' '{"lockfileVersion":3,"packages":{"node_modules/x":1}}' '{"lockfileVersion":3,"packages":{"node_modules/x":{"resolved":"https://registry.npmjs.org/a"}}}' \
+  '{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"1","resolved":5}}}' '{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"1","dependencies":{"a":1}}}}'; do
+  echo "$bad" > package-lock.json; commit_all bad >/dev/null; nd "$BASE"
+  check "npm: $bad exits 2" test "$code" = 2 -a "$(grep -c 'cannot read package-lock.json' <<<"$out")" = 1
+done
+lock node_modules/base "$(entry base 1.0.0)" > package-lock.json; commit_all v3 >/dev/null; nd "$V1"
+check "npm: a lockfileVersion 1 file at the base counts as empty" says '1 new locked versions checked.'
+lock node_modules/young "$(entry young 1.0.0)" node_modules/base "$(entry base 1.0.0)" > package-lock.json; commit_all two >/dev/null
+echo '{"dependencies":{"ghost":"1","zz":"1"}}' > package.json; commit_all deps >/dev/null
+jq '. + {"https://registry.npmjs.org/base": 503, "npm:zz": "2026-12-25T00:00:00+00:00"}' "$R/npm.json" > "$R/bad.json"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/bad.json" nd "$BASE"
+check "npm: a failed lookup exits 2" test "$code" = 2
+check "npm: and hides neither a young version nor a new name found beside it" \
+  test "$(grep -cE '^FLAGGED  (npm:young@1.0.0|npm:ghost): ' <<<"$out")" = 2
+
+jq '. + {"npm:zz": 503, "npm:ghost": null}' "$R/npm.json" > "$R/bad.json"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/bad.json" nd "$BASE"
+check "npm: a failed name lookup does not hide a young version" \
+  test "$code" = 2 -a "$(grep -cE '^FLAGGED  (npm:young@1.0.0|npm:ghost): ' <<<"$out")" = 2
+
+newrepo npmprop
+seed_rng $((RANDOM + 1))
+BASE=$(commit_all empty)
+cat > "$R/gen.py" <<'EOF2'
+import json, random, sys
+rng, out = random.Random(int(sys.argv[1])), sys.argv[2]
+rows, want = [], open(out + "/npm.want", "w")
+for case in range(200):
+    packages = {"": {"name": "root", "version": "1.0.0", "dependencies": {f"local-{case}": "file:w"}},
+                f"w/local-{case}": {"name": f"local-{case}", "version": "1.0.0", "dependencies": {"dep": "file:../other"}}}
+    parents = ["", f"w/local-{case}/", "node_modules/p/", "node_modules/@s/p/"]
+    for i in range(rng.randint(1, 4)):
+        name = rng.choice(["", "@s/", "@t-x/"]) + f"n{case}-{i}"
+        folder, entry = name, {"version": "1.0.0"}
+        if rng.random() < 0.3:
+            folder, entry["name"] = rng.choice(["", "@a/"]) + f"alias{i}", name
+        where = rng.choice(parents) + "node_modules/" + folder
+        if rng.random() < 0.2:
+            packages[where] = {"link": True, "resolved": f"w/local-{case}"}
+            continue
+        url = f"https://registry.npmjs.org/{name}/-/{name.split('/')[-1]}-1.0.0.tgz"
+        rows.append(f"{name} 1.0.0 2020-01-01T00:00:00Z")
+        kind = rng.choice(["exact", "absent", "changed"])
+        if kind == "changed":
+            at, char = rng.randrange(len(url)), rng.choice("aZ0.-/:?#@% ")
+            url = rng.choice([url[:at] + url[at + 1:], url[:at] + char + url[at:], url[:at] + (char if char != url[at] else "q") + url[at + 1:], url + char])
+        if kind != "absent":
+            entry["resolved"] = url
+        packages.setdefault(where, entry)
+        if packages[where] is entry:
+            want.write(f"{'ok' if kind == 'exact' else 'FLAGGED'} npm:{name}@1.0.0\n")
+    with open(f"c{case}.json", "w") as handle:
+        json.dump({"lockfileVersion": 3, "packages": packages}, handle)
+open(out + "/npm.rows", "w").write("\n".join(rows) + "\n")
+EOF2
+python3 -I "$R/gen.py" "$((RANDOM + 1))" "$R"
+for f in c*.json; do mkdir "${f%.json}"; mv "$f" "${f%.json}/package-lock.json"; done
+commit_all generated >/dev/null
+npm_fx < "$R/npm.rows" > "$R/npm.json"; nd "$BASE"
+check "npm property: the generator made many checked entries" test "$(grep -c . "$R/npm.want")" -gt 200
+check "npm property: every registry entry is checked, no local one is, and a changed resolved is flagged" \
+  test "$(grep -E '^(ok|FLAGGED) ' <<<"$out" | sed -E 's/^(ok|FLAGGED) +(npm:[^ ]*@1\.0\.0).*/\1 \2/' | LC_ALL=C sort)" = "$(LC_ALL=C sort "$R/npm.want")"
+
+newrepo hostile
+BASE=$(commit_all empty)
+d=$'##[error]\n::error::x'; mkdir "$d"
+printf '[[package]]\nname = "::error::n\\n::warning::m"\nversion = "##[group]"\nsource = "git+::\\r::stop-commands::x"\n' > "$d/Cargo.lock"
+commit_all hostile >/dev/null; nd "$BASE"
+harmless() { [ -n "$out" ] && ! grep -qE '::|##\[' <<<"$out"; }
+check "lock: hostile names, versions and sources are printed escaped" test "$code" = 1 -a "$(grep -c '^FLAGGED' <<<"$out")" = 1
+check "lock: and none of them can issue a workflow command" harmless
+printf '[' > "$d/Cargo.lock"; commit_all broken >/dev/null; nd "$BASE"
+check "lock: nor can the path of an unreadable file" harmless
+check "lock: the unreadable file message is one line" test "$code" = 2 -a "$(grep -c . <<<"$out")" = 1
+nd $'::error::x\n##[y]'
+check "lock: nor can the base argument" harmless
+
+cat > "$R/live.py" <<'EOF2'
+import http.client, importlib.util, io, json, sys, urllib.error, urllib.request
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("nd", sys.argv[1])
+nd = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(nd)
+
+def stub(reply):
+    asked = []
+    def urlopen(request, timeout):
+        asked.append(request.full_url)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    urllib.request.urlopen = urlopen
+    return asked
+
+def http_error(code):
+    return urllib.error.HTTPError("u", code, "no", None, None)
+
+def refused(call):
+    try:
+        print("returned", repr(call()))
+    except nd.CheckError as err:
+        return str(err)
+    sys.exit(1)
+
+class CutOff(io.BytesIO):
+    def read(self, *args):
+        raise http.client.IncompleteRead(b"{")
+
+case = sys.argv[2]
+if case == "missing":
+    stub(http_error(404))
+    assert nd.fetch("https://x.test/a", None) is None
+    assert nd.registry_created("cargo:a", None) is None
+elif case == "failed":
+    for reply in (http_error(403), http_error(503), urllib.error.URLError("down"), TimeoutError("slow"), CutOff()):
+        stub(reply)
+        refused(lambda: nd.fetch("https://x.test/a", None))
+elif case == "dates":
+    for dep, url, body in (("cargo:a", "https://crates.io/api/v1/crates/a", {"crate": {"created_at": "2020-01-02T03:04:05Z"}}),
+                           ("npm:@s/a", "https://registry.npmjs.org/@s%2Fa", {"time": {"created": "2020-01-02T03:04:05.000Z"}})):
+        asked = stub(io.BytesIO(json.dumps(body).encode()))
+        assert nd.registry_created(dep, None).isoformat() == "2020-01-02T03:04:05+00:00" and asked == [url], asked
+elif case == "undated":
+    for value in (None, "", "yesterday", "2020-01-02T03:04:05", 5):
+        stub(io.BytesIO(json.dumps({"crate": {"created_at": value}}).encode()))
+        assert "no creation time in the response" in refused(lambda: nd.registry_created("cargo:a", None))
+elif case == "odd":
+    for body in ({}, [], {"crate": None}, {"crate": {}}, 5):
+        for dep in ("cargo:a", "npm:a"):
+            stub(io.BytesIO(json.dumps(body).encode()))
+            refused(lambda: nd.registry_created(dep, None))
+EOF2
+live() { python3 -I "$R/live.py" "${NDL:-$ND}" "$1"; }
+check "live registry: a 404 is a missing package" live missing
+check "live registry: an HTTP error, a network error or a cut-off reply is no answer" live failed
+check "live registry: crates.io and npm replies give the first publish date" live dates
+check "live registry: a reply of the wrong shape is no answer" live odd
+check "live registry: a creation date that is missing or odd is no answer" live undated
+
+newrepo text
+seed_rng $((RANDOM + 1))
+cat > "$R/text.py" <<'EOF2'
+import os, random, sys, unicodedata
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+from ci_text import shown
+
+rng = random.Random(int(sys.argv[2]))
+edges = [0xAD, 0x34F, 0x61C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180F, 0x200B, 0x200F, 0x2028, 0x2029, 0x202A, 0x202E,
+         0x2060, 0x2064, 0x2065, 0x206F, 0x3164, 0xFE00, 0xFE0F, 0xFEFF, 0xFFA0, 0xFFF0, 0xFFF8, 0x1BCA0, 0x1BCA3, 0x1D173,
+         0x1D17A, 0xE0000, 0xE007F, 0xE0100, 0xE01EF, 0xE0FFF, 1, 9, 10, 13, 27, 0x7F, 0x80, 0x85, 0x9F]
+near = sorted({c + step for c in edges for step in (-1, 0, 1) if c + step > 0} - {ord("/")})
+plain = [b"a", b" ", b":", b":", b"#", b"#", b"[", b"\\", "\u00e9".encode(), b"\x80", b"\x9f", b"\xa0", b"\xff"]
+
+def name():
+    parts = [chr(rng.choice(near)).encode() if rng.random() < 0.3 else rng.choice(plain) for _ in range(rng.randint(1, 10))]
+    return b"".join(parts)
+
+names = [b"::error::x", b"a##[error]", b"a:::b", b":", b"####["] + [chr(c).encode() for c in near]
+names += [name() for _ in range(200)]
+with open(sys.argv[3], "wb") as want:
+    for i, tail in enumerate(names):
+        full = b"%d-" % i + tail
+        with open(full, "wb") as handle:
+            handle.write("\u202e\n".encode())
+        want.write(shown(os.fsdecode(full)).encode("utf-8", "surrogateescape") + b":1:1: U+202E RLO\n")
+
+def split(char):
+    return "".join(chr(0xDC00 + byte) for byte in char.encode())
+
+assert shown(split("\ufeff")) == "\\xEF\\xBB\\xBF", shown(split("\ufeff"))
+every = [chr(c) for c in near] + list(":#[a\n\r ") + ["\ud800", "\udc80", "\udcff", "\udfff"]
+every += [split(chr(c)) for c in edges if c > 0x7F]
+for case in range(2000):
+    text = "".join(rng.choice(every) if rng.random() < 0.7 else chr(rng.randrange(0x110000)) for _ in range(rng.randint(0, 12)))
+    out = shown(text).encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    assert "::" not in out and "##[" not in out, (case, text, out)
+    assert not any(unicodedata.category(c) in ("Cc", "Zl", "Zp") or ord(c) in edges for c in out), (case, text, out)
+EOF2
+python3 -I "$R/text.py" "$CT" "$((RANDOM + 1))" "$R/shown.want"; code=$?
+check "ci_text property: any text prints as one line with no :: and no ##[" test "$code" = 0
+bash "$HU" ./* 2>/dev/null | sed 's#^\./##' | LC_ALL=C sort > "$R/shown.got"
+check "ci_text property: it escapes the same samples as check-hidden-unicode.sh" \
+  test -s "$R/shown.got" -a "$(LC_ALL=C sort "$R/shown.want")" = "$(cat "$R/shown.got")"
+newrepo pjsrc
+pj() { mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1"; }
+sources() { grep -F 'not from the public registry' <<<"$out" | LC_ALL=C sort; }
+gone() { printf 'FLAGGED  npm:%s@%s: not from the public registry (%s) in sub/package.json\n' "$1" "$2" "$2"; }
+echo '{}' > "$R/none.json"; export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/none.json"
+kept='{"dependencies":{"old":"user/repo"},"overrides":{"deep":{"older":"https://h.test/o.tgz"}}}'
+pj package.json "$kept"; BASE=$(commit_all base)
+pj sub/package.json "$kept"; rm package.json; commit_all moved >/dev/null; nd "$BASE"
+check "pj: a source already on the base does not fail, though its package.json moved" test "$code" = 0
+pj sub/package.json '{"dependencies":{"a":"https://h.test/a.tgz"},"devDependencies":{"b":"git+ssh://git@h.test/b.git"},
+  "optionalDependencies":{"c":"file:vendor/c.tgz"},"peerDependencies":{"d":"npm:x@https://h.test/d.tgz"},
+  "overrides":{"n@^1":{".":"user/dot","e":{"f":"e.tar.gz"}},"g":"$a","@s/h@2":"github:o/h"},
+  "resolutions":{"**/i":"git://h.test/i"},"pnpm":{"overrides":{"q@>1>@s/j@<3":"bitbucket:o/j"}}}'
+commit_all all >/dev/null; nd "$BASE"
+want=$({ gone a https://h.test/a.tgz; gone b 'git+ssh://***@h.test/b.git' | sed 's/\*\*\*@/git@/g'; gone c file:vendor/c.tgz
+  gone d 'npm:x@https://h.test/d.tgz'; gone n user/dot; gone f e.tar.gz; gone g https://h.test/a.tgz; gone @s/h github:o/h
+  gone i git://h.test/i; gone @s/j bitbucket:o/j; } | LC_ALL=C sort)
+check "pj: every dependency table, overrides at any depth, \$name, resolutions and pnpm.overrides are checked, with no lock file" \
+  test "$code" = 1 -a "$(sources)" = "$want"
+pj sub/package.json '{"dependencies":{"a":"file:../a","b":"../b","c":"./c","d":".","e":"/abs/e","f":"~/f","g":"workspace:^","h":"link:../h",
+  "i":"portal:../i","k":"C:\\k","l":"FILE:l"},"overrides":{"m":"file:m","n":"$a","o":{"p":"$missing"}}}'
+commit_all local >/dev/null; nd "$BASE"
+check "pj: folder and workspace specs are skipped" test "$code" = 0
+pj sub/package.json '{"dependencies":{"old":"user/repo"},"overrides":{"old":"user/repo"}}'; commit_all override >/dev/null; nd "$BASE"
+check "pj: a source on the base that newly overrides is flagged" test "$code" = 1 -a "$(sources)" = "$(gone old user/repo)"
+pj sub/package.json '{"dependencies":{"a":"https://me:hunter2@h.test/a.tgz?sig=abc"}}'; commit_all secret >/dev/null; nd "$BASE"
+check "pj: a source is printed without its secrets" test "$(sources)" = \
+  'FLAGGED  npm:a@https://***@h.test/a.tgz?***: not from the public registry (https://***@h.test/a.tgz?***) in sub/package.json'
+pj sub/package.json '{"dependencies":'; commit_all broken >/dev/null; nd "$BASE"
+check "pj: an unreadable package.json exits 2" test "$code" = 2
+
+newrepo pjtag
+npm_fx > "$R/tag.json" <<EOF2
+base 1.0.0 $old
+EOF2
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/tag.json"
+linked() { lock node_modules/x "$1" w '{"version":"1.0.0"}' > package-lock.json; }
+BASE=$(commit_all empty)
+for case in 'package.json|{"dependencies":{"x":"latest"}}|latest' 'w/package.json|{"devDependencies":{"x":"npm:y@next"}}|npm:y@next' \
+  'package.json|{"overrides":{"k":{"x@1":"beta"}}}|beta' 'package.json|{"resolutions":{"k/x":"rc"}}|rc'; do
+  IFS='|' read -r at text spec <<<"$case"
+  rm -rf w package.json; linked '{"link":true,"resolved":"w"}'; pj "$at" "$text"; commit_all tag >/dev/null; nd "$BASE"
+  check "pj: the tag $spec in $at, for a name the lock file links, is flagged" says "$(tagged x "$spec")"
+done
+rm -rf w; pj package.json '{"dependencies":{"x":"^1"}}'; commit_all range >/dev/null; nd "$BASE"
+check "pj: a range for a linked name is fine" test "$(grep -c 'asks for this tag' <<<"$out")" = 0
+pj package.json '{"dependencies":{"x":"latest"}}'; TAGGED=$(commit_all tag)
+lock node_modules/b/node_modules/x '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json; commit_all relink >/dev/null; nd "$TAGGED"
+check "pj: a tag on the base is flagged again when the entry it depends on changes" says "$(tagged x latest)"
+long=$(printf '1 %.0s' {1..129})
+pj package.json "{\"dependencies\":{\"x\":\"$long\"}}"; commit_all long >/dev/null; nd "$BASE"
+check "pj: a spec over 256 characters is a tag to npm, however it reads" says "$(tagged x "$long")"
+rm package.json
+for slow in "$(printf '1  %.0s' {1..40})!" "$(printf ' || %.0s' {1..40})!"; do
+  lock node_modules/a "$(asks x "$slow")" > package-lock.json; commit_all slow >/dev/null
+  timeout 10 python3 -I "$ND" "$BASE" >/dev/null 2>&1; code=$?
+  check "npm: the spec '${slow:0:12}...' is judged in under 10 seconds" test "$code" = 0
+done
+for link in 1 0 '"x"' '{}' '[]' null; do
+  linked "{\"link\":$link,\"resolved\":\"w\"}"; commit_all link >/dev/null; nd "$BASE"
+  check "npm: link $link, which npm may read another way, exits 2 and names the entry" test "$code" = 2 -a "$(grep -c 'entry "node_modules/x"' <<<"$out")" = 1
+done
+linked "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","link":false}')"; commit_all nolink >/dev/null; nd "$BASE"
+check "npm: link false is an ordinary entry" test "$code" = 0
+
+newrepo pjmore
+missing() { grep -E '^FLAGGED  npm:[^ ]+: not found' <<<"$out" | sed 's/^FLAGGED  npm:\([^ ]*\): .*/\1/' | LC_ALL=C sort | tr '\n' ' '; }
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/none.json"
+BASE=$(commit_all empty)
+head_is() { pj sub/package.json "$1"; commit_all head >/dev/null; nd "${2:-$BASE}"; }
+head_is '{"dependencies":{"brand-new":"catalog:","named":"catalog:react18"}}'
+check "pj: a pnpm catalog: spec is looked up by name" test "$code" = 1 -a "$(missing)" = 'brand-new named ' -a -z "$(sources)"
+head_is '{"dependencies":{"a":"patch:lodash@npm%3A4.17.21#~/.yarn/patches/l.patch"},"devDependencies":{"c":"patch:c@patch%3Ac@npm%253A1.0.0%23a.patch#b.patch"},
+  "resolutions":{"b@npm:^1":"patch:b@npm%3A1.0.0#./p.patch::locator=x"}}'
+check "pj: a yarn patch of a registry version is not a source, and the patched name is looked up" test "$(missing)" = 'b c lodash ' -a -z "$(sources)"
+head_is '{"dependencies":{"d":"patch:a@https%3A%2F%2Fh.test%2Fa.tgz#p.patch","e":"jsr:^1","f":"exec:./x.js"}}'
+check "pj: a patch of a URL, jsr: and an unknown protocol are flagged as sources" test "$(sources)" = "$( { gone d https://h.test/a.tgz; gone e jsr:^1; gone f exec:./x.js; } | LC_ALL=C sort)"
+head_is '{"dependencies":{"a":"file:vendor/a.tar_gz","b":"b.TARxGZ"}}'
+check "pj: a tarball is what npm's pattern says, with any character for the dot in tar.gz" test "$(sources)" = "$( { gone a file:vendor/a.tar_gz; gone b b.TARxGZ; } | LC_ALL=C sort)"
+pj sub/package.json '{"devDependencies":{"x":"https://h.test/x.tgz"},"peerDependencies":{"x":"^1"}}'; X=$(commit_all x)
+head_is '{"devDependencies":{"x":"https://h.test/x.tgz"},"peerDependencies":{"x":"^1"},"overrides":{"y":"$x"}}' "$X"
+check "pj: \$name takes the spec of every table that names it" test "$(sources)" = "$(gone y https://h.test/x.tgz)"
+head_is '{"overrides":{"x@https://h.test/k.tgz":{},"p":{"@s/y@git+https://h.test/y":{"q":"1.0.0"}},"r@https://h.test/r.tgz":{".":"1.0.0"},"s@^1":{}}}'
+check "pj: an override with no . takes the spec in its key" test "$(sources)" = "$( { gone x https://h.test/k.tgz; gone @s/y git+https://h.test/y; } | LC_ALL=C sort)"
+head_is '{"pnpm":{"packageExtensions":{"k@1":{"dependencies":{"a":"a/b"},"optionalDependencies":{"b":"c/d"},"peerDependencies":{"c":"e/f"}}}}}'
+check "pj: pnpm packageExtensions are checked" test "$(sources)" = "$( { gone a a/b; gone b c/d; gone c e/f; } | LC_ALL=C sort)"
+head_is '{"dependencies":{"a":"user:hunter2@h.test:o/r","b":"git@h.test:o/r","c":"u:p@ss@h.test:r"}}'
+want=$({ gone a '***@h.test:o/r'; gone b git@h.test:o/r; gone c '***@h.test:r'; } | LC_ALL=C sort)
+check "pj: a secret in an scp-like address is not printed, and git@host:path stays readable" test "$(sources)" = "$want"
+head_is '{"dependencies":{"//":"see https://h.test"},"overrides":{"//":"a/b","p":{"//":"c/d"}}}'
+check "pj: a // comment key is not a dependency" test "$code" = 0
+head_is '{"overrides":{"a":"npm:swapped@^1"},"resolutions":{"c":"npm:^2","d":"npm:1.2.3"}}'
+check "pj: an override alias with a range is looked up by its real name" test "$(missing)" = 'swapped '
+mkdir .github; echo npm:ghost > .github/new-dependency-allowlist.txt; head_is '{"dependencies":{"ghost":"1"}}'
+check "new deps: an allowlisted name leads to exit 0" test "$code" = 0
+python3 -c 'import json; print(json.dumps({"overrides": {"a" * 200000 + "/": "1.0.0"}}))' > sub/package.json; commit_all key >/dev/null
+timeout 10 python3 -I "$ND" "$BASE" >/dev/null 2>&1; code=$?
+check "pj: a long override key is read in under 10 seconds" test "$code" = 0
+rm -rf sub .github
+lock w '{"version":"1.0.0","dependencies":{"a":"file:a.tgz","b":"workspace:*","c":"link:../c","d":"file:../d"}}' > package-lock.json
+commit_all ws >/dev/null; nd "$BASE"
+check "npm: a workspace entry skips folder specs and no tarball, as package.json does" only 'FLAGGED  npm:a@file:a.tgz: not from the public registry (file:a.tgz)'
+lock node_modules/mylib '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json; pj w/package.json '{}'
+pj examples/demo/package.json '{"dependencies":{"mylib":"latest"}}'; commit_all demo >/dev/null; nd "$BASE"
+check "pj: a tag in a package.json that no lock file covers is not matched with its links" test "$(grep -c 'asks for this tag' <<<"$out")" = 0
+rm -rf examples package-lock.json; mkdir -p app
+lock node_modules/mylib '{"link":true,"resolved":"../w"}' ../w '{"version":"1.0.0"}' > app/package-lock.json
+pj w/package.json '{"dependencies":{"mylib":"latest"}}'; commit_all beside >/dev/null; nd "$BASE"
+check "pj: a folder beside the lock file, which it lists, is covered" says "$(tagged mylib latest)"
+rm -rf app w; lock node_modules/mylib '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json
+pj real/package.json '{"dependencies":{"mylib":"latest"}}'; ln -s real w; commit_all symlink >/dev/null; nd "$BASE"
+check "pj: a lock folder with no package.json at its path makes the lock cover every package.json" says "$(tagged mylib latest)"
+rm -rf w real package-lock.json
+head_is '{"overrides":{"x@https://h.test/a>b.tgz":{},"y@https://h.test/c>d.tgz":{"z":"1.0.0"}}}'
+check "pj: only a pnpm key is split at >" test "$(sources)" = "$( { gone x 'https://h.test/a>b.tgz'; gone y 'https://h.test/c>d.tgz'; } | LC_ALL=C sort)"
+head_is '{"dependencies":{"brand-new":"patch:brand-new@npm%3Anext#p.patch","other":"patch:other@npm%3Alatest#p.patch"}}'
+check "pj: npm: text with no @ in a patch is a tag of the patched package" test "$(missing)" = 'brand-new other '
+head_is '{"overrides":{"ms":"npm:swapped"}}'
+check "pj: an override alias to a name with no range is looked up" test "$(missing)" = 'swapped '
+rm -rf sub; lock node_modules/x '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json; pj w/package.json '{}'
+pj package.json '{"pnpm":{"packageExtensions":{"x":{}}}}'; commit_all ext >/dev/null; nd "$BASE"
+check "pj: a table a packageExtensions entry lacks gives no spec" test "$code" = 0
+rm -rf w package.json package-lock.json
+
+newrepo pjprop
+cat > "$R/pj.py" <<'EOF2'
+import json, os, random, sys
+
+rng = random.Random(int(sys.argv[1]))
+registry = ["^1.0.0", "latest", "1.x", "npm:y@^2", "*"]
+local = ["file:../d", "../d", "./d", "workspace:*", "link:d", "portal:d", "catalog:"]
+remote = ["https://h.test/a.tgz", "git+https://h.test/r", "o/r", "github:o/r", "d.tgz", "file:d.tar.gz", "npm:y@https://h.test/y"]
+
+def entry(case):
+    """A spec and where it goes: a dependency table, or a chain of override selectors."""
+    value = rng.choice(rng.choice([registry, local, remote]))
+    keys = [f"p{case}k{rng.randrange(3)}" for _ in range(rng.randint(1, 3))]
+    where = rng.choice(["dependencies", "devDependencies", "overrides"])
+    return (where, tuple(keys if where == "overrides" else keys[:1])), value
+
+def manifest(entries):
+    data = {}
+    for (where, path), value in entries.items():
+        table = data.setdefault(where, {})
+        for key in path[:-1]:
+            if not isinstance(table.get(key), dict):
+                table[key] = {".": table[key]} if key in table else {}
+            table = table[key]
+        if isinstance(table.get(path[-1]), dict):
+            table[path[-1]]["."] = value
+        else:
+            table[path[-1]] = value
+    return data
+
+def sources(entries):
+    return {(path if where == "overrides" else (), path[-1], value) for (where, path), value in entries.items() if value in remote}
+
+for case in range(300):
+    before = dict(entry(case) for _ in range(rng.randint(0, 6)))
+    after = {at: value for at, value in before.items() if rng.random() < 0.8}
+    after.update(entry(case) for _ in range(rng.randint(0, 3)))
+    os.makedirs(f"c{case}")
+    for side, entries in (("base", before), ("head", after)):
+        with open(f"c{case}/{side}.json", "w") as handle:
+            json.dump(manifest(entries), handle)
+    for _, name, value in sources(after) - sources(before):
+        print(f"FLAGGED  npm:{name}@{value}: not from the public registry ({value}) in c{case}/package.json")
+EOF2
+seed_rng $((RANDOM + 1))
+want=$(python3 -I "$R/pj.py" "$((RANDOM + 1))" | LC_ALL=C sort -u)
+for c in {0..299}; do cp "c$c/base.json" "c$c/package.json"; done; BASE=$(git add -A 'c*/package.json' && git commit -qm base && git rev-parse HEAD)
+for c in {0..299}; do cp "c$c/head.json" "c$c/package.json"; done; git add -A 'c*/package.json' && git commit -qm head
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/none.json" nd "$BASE"
+check "pj property: the generator made many new sources" test "$(grep -c . <<<"$want")" -gt 80
+check "pj property: for package.json pairs with nested overrides, exactly the new non-registry sources are flagged" \
+  test "$(sources | LC_ALL=C sort -u)" = "$want"
+newrepo except
+al() { mkdir -p .github && printf '%s\n' "$@" > .github/new-dependency-allowlist.txt; }
+exc() { printf '%s | %s | expires %s | remove when it is old enough' "$1" "$2" "${3:-25/01/2027}"; }
+offered() { grep -E '^    (cargo|npm):' <<<"$out"; }
+accept() { local lines; lines=$(offered | sed 's/<why>/checked by the owner/'); al "$lines"; nd "$BASE"; }
+passed() { [ "$code" = 0 ] && ! grep -q '^FLAGGED' <<<"$out"; }
+BASE=$(commit_all empty)
+pkg young 1.0.0 "$PUB" > Cargo.lock; commit_all young >/dev/null
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/index.json"
+nd "$BASE"
+check "except: a young version is offered the line that clears it, expiring when it is old enough" says '    cargo:young@1.0.0 | <why> | expires 31/12/2026 | remove when it is 7 days old'
+al "$(offered)"; nd "$BASE"
+check "except: the line is refused until its reason is filled in" test "$code" = 2
+rm -rf .github; nd "$BASE"; accept
+check "except: the offered line, with a reason, clears the young version" passed
+check "except: and says which version it allowed" says 'allowed  cargo:young@1.0.0 (exception in .github/new-dependency-allowlist.txt)'
+al "$(exc cargo:young@1.0.0 'a fix' 26/12/2026)"; nd "$BASE"
+check "except: a line holds to the end of its expiry day" passed
+al "$(exc cargo:young@1.0.0 'a fix' 25/12/2026)"; nd "$BASE"
+check "except: an expired line clears nothing" test "$code" = 1
+check "except: and is reported" says 'expired  .github/new-dependency-allowlist.txt line 1 (expired 25/12/2026), clears nothing'
+al "$(exc cargo:base@1.0.0 'a fix' 01/01/2026)"; printf '[[package]]\nname = "base"\nversion = "1.0.0"\nsource = "%s"\n' "$PUB" > Cargo.lock; commit_all old >/dev/null; nd "$BASE"
+check "except: an expired line alone does not fail the check" test "$code" = 0
+pkg young 1.0.0 "$PUB" > Cargo.lock; commit_all young >/dev/null
+for case in "$(exc cargo:young@1.0.0 'a fix' 26/01/2027)|more than 30 days" "$(exc cargo:young@1.0.0 'a fix' 30/02/2027)|not a date" \
+  'cargo:young@1.0.0|not a line' 'serde|not a line' 'npm:evil#x@1 | a | expires 01/01/2027 | remove when x|not a line' "$(exc cargo:young@1.0.0 '  ')|not a line" "$(exc cargo:young 'a fix')|not a line" "$(exc cargo:young@ 'a fix')|no version"; do
+  al '# comment' '' "${case%|*}"; nd "$BASE"
+  check "except: '${case%|*}' exits 2 with its line number: ${case##*|}" \
+    test "$code" = 2 -a "$(grep -c "new-dependency-allowlist.txt line 3: .*${case##*|}" <<<"$out")" = 1
+done
+al "$(exc cargo:young@1.0.0 'a fix')"$'  \043 after PR \04312' 'npm:x#no space'; nd "$BASE"
+check "except: a comment after a space is dropped, and a name line keeps the looser rule" passed
+printf 'cargo:young@1.0.0 | a\x20| token hunter2\n' > .github/new-dependency-allowlist.txt; nd "$BASE"
+check "except: a malformed line is not printed back" test "$code" = 2 -a "$(grep -c hunter2 <<<"$out")" = 0
+printf '[[package]]\nname = "base"\nversion = "1.0.0"\nsource = "git+https://u:hunter2@h.test/r?token=abc#1"\n' > Cargo.lock; commit_all git >/dev/null
+al "$(exc cargo:base@1.0.0 'a fix')"; nd "$BASE"
+check "except: a line that does not name the other source leaves it flagged" test "$code" = 1
+al "$(exc cargo:base@1.0.0 'from git+https://***@h.test/r?***#12 fix')"; nd "$BASE"
+check "except: nor does one that names a longer source" test "$code" = 1
+al "$(exc cargo:base@1.0.0 'from git+https://***@h.test/r?***#1')"; nd "$BASE"
+check "except: nor does the offered reason with its <why> only deleted" test "$code" = 1
+rm -rf .github; nd "$BASE"
+check "except: the line offered for another source names it, masked" says '    cargo:base@1.0.0 | from git+https://***@h.test/r?***#1 <why> | expires 25/01/2027 | remove when this pull request merges'
+accept
+check "except: it works as copied, and holds no credential" test "$code" = 0 -a "$(grep -c 'hunter2\|abc' .github/new-dependency-allowlist.txt)" = 0
+rm -rf .github Cargo.lock
+npm_fx <<EOF2 | jq '."npm:real" = "2020-01-01T00:00:00+00:00"' > "$R/ex.json"
+base 1.0.0 $old
+young 1.0.0 2026-12-24T10:00:00Z
+undated 1.0.0
+EOF2
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/ex.json"
+lock node_modules/young "$(entry young 1.0.0)" node_modules/a "$(entry base 1.0.0 'https://me:pw@h.test/a.tgz?sig=1' '{"name":"a"}')" \
+  node_modules/b "$(entry base 1.0.0 '' '{"name":"base"}')" node_modules/c "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","hasShrinkwrap":true,"dependencies":{"dep":"o/r"}}')" \
+  node_modules/d "$(entry base 1.0.0 'https://h.test/d.tgz' '{"name":"d","hasShrinkwrap":true}')" node_modules/e '{"name":"e","resolved":"git+https://h.test/e#1"}' \
+  node_modules/f "$(entry base 9.9.9 "$(tgz young 1.0.0)" '{"name":"base"}')" node_modules/g "$(entry undated 1.0.0 "$(tgz undated 1.0.0)" '{"name":"undated"}')" > package-lock.json
+echo '{"dependencies":{"p":"https://me:pw@h.test/p.tgz?sig=1","j":"jsr:^1","k":"exec:./k.js","l":"npm:real@https://h.test/l.tgz","m":"u/r#semver:^1 || 2","n":"u/r:","s1":"ssh://git@h.test:22/o/r.git","s2":"git+ssh://git@github.com:o/r.git#abc","s3":"https://tok:en@npm.corp.test:4873/@s/n/-/n-1.tgz?t=a@b"}, "overrides":{"o":{"q":"github:o/q"}}}' > package.json
+{ pkg base 1.0.0 'git+ssh://git@h.test:2222/o/r#abc'; pkg young 1.0.0 'sparse+https://u:p@corp.test:8443/index/'; } > Cargo.lock; commit_all every >/dev/null; nd "$BASE"
+for line in 'npm:young@1.0.0 | <why>' 'npm:a@1.0.0 | from https://***@h.test/a.tgz?*** <why>' 'npm:base@1.0.0 | from no resolved URL <why>' 'npm:base@1.0.0 | from own npm-shrinkwrap.json <why>' 'npm:dep@o/r | from o/r <why>' 'npm:d@1.0.0 | from https://h.test/d.tgz <why>' \
+  'npm:d@1.0.0 | from own npm-shrinkwrap.json <why>' 'npm:e@ | from git+https://h.test/e#1 <why>' "npm:base@9.9.9 | from $(tgz young 1.0.0) <why>" 'npm:undated@1.0.0 | <why>' 'npm:p@https://***@h.test/p.tgz?*** | from https://***@h.test/p.tgz?*** <why>' 'npm:j@jsr:^1 | from jsr:^1 <why>' \
+  'npm:k@exec:./k.js | from exec:./k.js <why>' 'npm:l@npm:real@https://h.test/l.tgz | from npm:real@https://h.test/l.tgz <why>' 'npm:m@u/r#semver:^1 || 2 | from u/r#semver:^1 || 2 <why>' 'npm:q@github:o/q | from github:o/q <why>' 'npm:s1@ssh://git@h.test:22/o/r.git | from ssh://git@h.test:22/o/r.git <why>' 'npm:s2@git+ssh://git@github.com:o/r.git#abc | from git+ssh://git@github.com:o/r.git#abc <why>' 'npm:s3@https://***@npm.corp.test:4873/@s/n/-/n-1.tgz?*** | from https://***@npm.corp.test:4873/@s/n/-/n-1.tgz?*** <why>' 'cargo:base@1.0.0 | from git+ssh://git@h.test:2222/o/r#abc <why>' 'cargo:young@1.0.0 | from sparse+https://***@corp.test:8443/index/ <why>'; do
+  check "except: offers ${line}" test "$(grep -cF "    $line | expires " <<<"$out")" = 1
+done
+accept
+check "except: every offered line works as copied, with a reason" passed
+keep=$(offered; cat .github/new-dependency-allowlist.txt)
+al "$(grep -v 'from own npm-shrinkwrap' <<<"$keep")"; nd "$BASE"
+check "except: a shrinkwrap is cleared only by a line that names it" test "$(grep -c '^FLAGGED.*own npm-shrinkwrap' <<<"$out")" = 2
+al "$(exc npm:base@1.0.0 'a fix')"; nd "$BASE"
+check "except: a missing resolved is cleared only by a line that names it" test "$(grep -c '^FLAGGED  npm:base@1.0.0: no "resolved"' <<<"$out")" = 1
+al "$(exc npm:base@9.9.9 'a fix')"; nd "$BASE"
+check "except: a registry URL the registry does not give must be named" says 'FLAGGED  npm:base@9.9.9: not found in the registry'
+rm package.json package-lock.json Cargo.lock
+lock node_modules/base "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","integrity":"sha512-young"}')" > package-lock.json; commit_all integ >/dev/null
+al "$(exc npm:base@1.0.0 'a fix')"; nd "$BASE"
+check "except: an integrity that is not the registry's cannot be cleared, and no line is offered" test "$code" = 1 -a -z "$(offered)"
+lock node_modules/x '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json; echo '{"dependencies":{"x":"latest"}}' > package.json
+commit_all tagged >/dev/null; al "$(exc npm:x@latest 'from latest')"; nd "$BASE"
+check "except: a tag beside a link cannot be cleared, and no line is offered" test "$code" = 1 -a -z "$(offered)"
+rm -rf package.json .github
+one "$(entry base 9.9.9 '' '{"name":"base"}')"; al "$(exc npm:base@9.9.9 'a fix')"; nd "$BASE"
+check "except: a version the registry lacks still shows its missing resolved" test "$(grep -c '^FLAGGED.*no "resolved"' <<<"$out")" = 1
+one "$(entry base 9.9.9 "$(tgz base 9.9.9)" '{"name":"base","hasShrinkwrap":true}')"; al "$(exc npm:base@9.9.9 "from $(tgz base 9.9.9) fix")"; nd "$BASE"
+check "except: and its own shrinkwrap" test "$code" = 1 -a "$(grep -c '^FLAGGED.*own npm-shrinkwrap' <<<"$out")" = 1
+pj package.json '{"dependencies":{"a":"https://evil.test/x.tgz#@github.com:good/r","b":"https://evil.test\\@github.com/x.tgz","c":"u/r | x | expires 02/01/2027 | remove when done #"}}'
+al "$(exc 'npm:a@***@github.com:good/r' 'from ***@github.com:good/r fix')" "$(exc 'npm:b@https://***@github.com/x.tgz' 'from https://***@github.com/x.tgz fix')"
+lock node_modules/x "$(entry base 9.9.9 "$(tgz base 9.9.9)" '{"name":"evil#x"}')" > package-lock.json; commit_all masked >/dev/null; rm -rf .github/x; nd "$BASE"
+check "except: a source whose masking hides its host, or that our parser reads another way, gets no line and none clears it" test "$(grep -c '^FLAGGED' <<<"$out")" = 4 -a "$(offered | grep -c 'npm:[ab]@\|evil#x')" = 0 -a "$(offered | grep -c 'npm:c@')" = 0
+rm -rf package.json package-lock.json .github
+lock node_modules/mylib '{"link":true,"resolved":"my-node_modules"}' my-node_modules '{"version":"1.0.0"}' > package-lock.json
+pj real/package.json '{"dependencies":{"mylib":"latest"}}'; ln -s real my-node_modules; commit_all symlink >/dev/null; nd "$BASE"
+check "pj: a linked folder with node_modules inside its name is still a local folder" says "$(tagged mylib latest)"
+rm -rf my-node_modules real package-lock.json
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/none.json"
+head_is '{"overrides":{"a":"npm:1.2.3"},"pnpm":{"overrides":{"b":"npm:2.0.0"}},"resolutions":{"c":"npm:3.0.0"}}'
+check "pj: a version-like alias is a package name to npm, and a version only in resolutions" test "$(missing)" = '1.2.3 2.0.0 '
+newrepo exprop
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/index.json"
+BASE=$(commit_all empty)
+cat > "$R/ex.py" <<'EOF2'
+import datetime, random, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from dependency_files import allowlist, source_need
+redacted = __import__("check-new-deps").redacted
+rng = random.Random(int(sys.argv[2]))
+today = datetime.date(2026, 12, 26)
+names = ["cargo:a-b_1", "npm:zod", "npm:@s/n", "npm:a.b"]
+words = ["fix", "CVE-2026-0000", "from x", "3.99.0 is 7 days old", "é", "a#b", "|x"]
+for case in range(3000):
+    target = f"{rng.choice(names)}@{rng.choice(['1.0.0', '2.0.0-rc.1', 'https://h.test/a#1', 'u/r#semver:^1 || 2'])}"
+    days = rng.randint(-40, 40)
+    date = today + datetime.timedelta(days)
+    fields = [target, " ".join(rng.choices(words, k=rng.randint(1, 3))), f"expires {date:%d/%m/%Y}",
+              "remove when " + rng.choice(words)]
+    line = rng.choice(["", "  "]) + " | ".join(fields) + rng.choice(["", " ", "\r", " \043 a | b"])
+    try:
+        found = allowlist(line, today)
+    except ValueError:
+        assert days > 30, line
+    else:
+        assert days <= 30 and found[0] == set() and [(e.target, e.expires) for e in found[1]] == [(target, date)], line
+    drop = rng.randrange(4)
+    short = [f for i, f in enumerate(fields) if i != drop]
+    if rng.random() < 0.3:
+        short = [f if i != drop else rng.choice(["", " ", "#"]) for i, f in enumerate(fields)]
+    if drop == 0 and rng.random() < 0.5:
+        short = [rng.choice(names), *fields[1:]]
+    try:
+        allowed = allowlist(" | ".join(short), today)
+    except ValueError:
+        pass
+    else:
+        assert allowed == (set(), []) and short[0] == "#", short
+    lines = [rng.choice(["", "\043 c", rng.choice(names), rng.choice(names) + rng.choice(["#c", "  \043 c | d", " "])])
+             for _ in range(rng.randint(0, 5))]
+    assert allowlist("\n".join(lines), today) == ({s.split("#", 1)[0].strip() for s in lines} - {""}, []), lines
+    scheme, user = rng.choice(["https://", "git+ssh://", ""]), rng.choice(["git@", "u:pw@"])
+    tail = rng.choices(["a", "@", "/", "#", "?", ":", "\\", "github.com:"], k=rng.randrange(7))
+    source = scheme + user + "evil.test" + rng.choice("/#?\\" if scheme else ":?#") + "".join(tail)
+    assert source_need(source, redacted(source)) is None or "evil.test" in redacted(source), source
+    for source in ("GIT+ssh://" + rng.choice(["", "x@"]) + "evil.test:p@good.test/r", "evil.test:x@good.test:o/" + "".join(tail)):
+        assert source_need(source, redacted(source)) is None, source
+    assert "s3cret" not in redacted(rng.choice(["https://", "ssh://"]) + rng.choice(["git@s3cret@", "a@b:s3cret/@", "git:s3cret@"]) + "h.test:22/r")
+EOF2
+seed_rng $((RANDOM + 1))
+python3 -I "$R/ex.py" "${ND%/*}" "$((RANDOM + 1))"; code=$?
+check "except property: only a complete line in date parses, and name lines read as before" test "$code" = 0
+: > Cargo.lock; : > "$R/rows"; : > "$R/lines"; : > "$R/want"
+for c in {1..120}; do
+  pkg "p$c" 1.0.0 "$PUB" >> Cargo.lock; echo "p$c 1.0.0 2026-12-25T00:00:00Z" >> "$R/rows"
+  case $((RANDOM % 6)) in
+    0) exc "cargo:p$c@1.0.0" why >> "$R/lines" ;;
+    1) exc "cargo:p$c@1.0.0" why 25/12/2026 >> "$R/lines" ;;
+    2) exc "cargo:p$c@1.0.1" why >> "$R/lines" ;;
+    3) exc "npm:p$c@1.0.0" why >> "$R/lines" ;;
+    4) printf 'cargo:p%s' "$c" >> "$R/lines" ;;
+  esac
+  echo >> "$R/lines"
+  grep -q "^cargo:p$c@1.0.0 | why | expires 25/01/2027 " "$R/lines" || echo "cargo:p$c@1.0.0" >> "$R/want"
+done
+commit_all many >/dev/null; index_fx < "$R/rows" > "$R/many.json"; al "$(cat "$R/lines")"
+ARMATURE_DEPS_REGISTRY_FIXTURE="$R/many.json" nd "$BASE"
+check "except property: a live line clears its own version and no other" \
+  test -s "$R/want" -a "$(grep '^FLAGGED' <<<"$out" | sed 's/^FLAGGED  \([^ ]*\): .*/\1/' | LC_ALL=C sort)" = "$(LC_ALL=C sort "$R/want")"
 unset ARMATURE_DEPS_REGISTRY_FIXTURE ARMATURE_NOW
 
 check "ci.yml runs cargo-deny on bans, licences and sources, pinned" bash -c "grep -qF 'cargo-deny@0.22.3' '$W' && grep -qF 'cargo deny --locked check bans licenses sources' '$W'"
