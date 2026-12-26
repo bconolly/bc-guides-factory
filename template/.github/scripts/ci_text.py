@@ -1,4 +1,4 @@
-"""Makes any text safe to print as one line of a CI log.
+"""Makes any text safe to print as one line of a CI log, and finds the top folder of the repository.
 
 A package or file name comes from the pull request, and GitHub runs `::command` and `##[command]`
 lines that a step prints. The rules are those of `shown` in check-hidden-unicode.sh. UNSEEN holds
@@ -6,6 +6,7 @@ the default ignorable and bidi code points (Python has no such property), U+2028
 """
 
 import re
+import subprocess
 import sys
 import unicodedata
 
@@ -41,6 +42,12 @@ def shown(text):
     line = "".join(map(_visible, _as_bytes_read(text)))
     line = re.sub(r":(?=:|\Z)", r"\\x3A", line)
     return line.replace("##[", "#\\x23[")
+
+
+def repo_top():
+    """The top folder of the repository that holds the working folder."""
+    command = ["git", "rev-parse", "--show-toplevel"]
+    return subprocess.run(command, capture_output=True, text=True, errors="surrogateescape", check=True).stdout.strip()
 
 
 def say(text, stream=None):

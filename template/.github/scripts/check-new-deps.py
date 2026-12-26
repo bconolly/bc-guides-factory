@@ -33,7 +33,7 @@ from datetime import datetime, timedelta, timezone
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
-    from ci_text import say, shown
+    from ci_text import repo_top, say, shown
     from dependency_files import (NPM_NAME, NPM_REGISTRY, NPM_SHRINKWRAP, NPM_TAG, NPM_UNRESOLVED,
                                   READERS, allowlist, cargo_names, locked_by, npm_names, offered, source_need)
 except Exception as err:
@@ -344,7 +344,7 @@ def parse_args(argv):
 
 def main(argv):
     base, min_age = parse_args(argv)
-    os.chdir(git("rev-parse", "--show-toplevel").strip())
+    os.chdir(repo_top())
     git("rev-parse", "--verify", f"{base}^{{commit}}")
     paths = [p for p in git("ls-files", "-z").split("\0") if p.endswith(("Cargo.toml", "package.json"))]
     added = sorted(manifest_names("HEAD", paths) - manifest_names(base, paths))

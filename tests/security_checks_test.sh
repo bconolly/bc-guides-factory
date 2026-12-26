@@ -1325,52 +1325,73 @@ newrepo semgrep
 RS="$ROOT/template/.github/scripts/run-semgrep.py"; SHA=$(printf 'a%.0s' {1..40})
 export SG="$R/sg"; mkdir -p "$SG/bin"
 { echo '#!/usr/bin/env bash'; cat <<'EOF2'; } > "$SG/bin/pipx"
-printf '%s\n' "$*" > "$SG/args"
-if [ -n "${SG_HANG:-}" ]; then sleep 30 & echo $! > "$SG/pid"; wait; fi
+echo "$*" > "$SG/pipx.args"; pwd -P > "$SG/pipx.cwd"; echo 'stderr hunter2' >&2
+[ -z "${SG_PIPX_RC:-}" ] || exit "$SG_PIPX_RC"
+from="$SG/semgrep"; [ ! -d __pypackages__ ] || from=__pypackages__/semgrep
+mkdir -p "$PIPX_BIN_DIR" && cp "$from" "$PIPX_BIN_DIR/semgrep"
+EOF2
+{ echo '#!/usr/bin/env bash'; cat <<'EOF2'; } > "$SG/semgrep"
+echo "$*" > "$SG/args"; pwd -P > "$SG/cwd"; echo "$0 ${PYTHONSAFEPATH-} ${PIPX_HOME-}" > "$SG/env"
+if [ -n "${SG_HANG:-}" ]; then trap 'echo int > "$SG/int"' INT; bash -c 'trap "" INT; exec sleep 30' & echo $! > "$SG/pid"; wait; fi
 cat "$SG/out"; echo 'stderr hunter2' >&2; exit "${SG_RC:-0}"
 EOF2
-chmod +x "$SG/bin/pipx"
+chmod +x "$SG/bin/pipx" "$SG/semgrep"; git commit -q --allow-empty -m base; mkdir sub
 sg() { rm -f "$SG/args"; out=$(PATH="$SG/bin:$PATH" python3 -I "${SGS:-$RS}" "$@" 2>&1); code=$?; }
-sg_out() { jq -n --arg s "$1" --arg p "${2:-src/run.py}" --argjson e "${3:-[]}" '{errors: $e, paths: {scanned: []},
+sg_out() { jq -n --arg s "$1" --arg p "${2:-src/run.py}" --argjson e "${3:-[]}" '{errors: $e, paths: {scanned: ["a", "b"]},
   results: [{check_id: "py.shell-true", path: $p, start: {line: 12}, extra: {severity: $s, lines: "hunter2", message: "hunter2"}}]}' > "$SG/out"; }
 gave() { [ "$code" = "$1" ] && [ "$out" = "$2" ]; }
-unfinished() { gave 2 "run-semgrep: the scan did not finish ($1). This is not a finding, and not a pass."; }
-SCAN="run --spec semgrep==1.189.0 semgrep scan --config p/default --json --metrics=off --disable-nosem --exclude .github/semgrep"
-sg_out ERROR; sg "$SHA"
-check "semgrep: a blocking finding on a base exits 1 and prints only rule, severity, path and line" \
-  gave 1 $'BLOCKED  py.shell-true (ERROR) src/run.py:12\n1 new high-severity finding. Fix it, or ask the owner to review it.'
-check "semgrep: the scan has the pinned version and every flag, and the base" test "$(cat "$SG/args")" = "$SCAN --baseline-commit $SHA"
-sg
-check "semgrep: with no base a finding is reported only" gave 0 $'found    py.shell-true (ERROR) src/run.py:12\n1 finding, reported only.'
+AGAIN="Run the job again. If it fails again, check that the checkout has full history (fetch-depth: 0) and that semgrep.dev is reachable."
+unfinished() { gave 2 "run-semgrep: the scan did not finish ($1). This is not a finding, and not a pass."$'\n'"$AGAIN"; }
+SCAN="scan --config p/default --json --metrics=off --disable-nosem --timeout 30 --exclude .github/semgrep"
+sg_out ERROR; sg "$SHA"; check "semgrep: a blocking finding on a base exits 1 and prints only rule, severity, path and line" \
+  gave 1 $'BLOCKED  py.shell-true (ERROR) src/run.py:12\n2 files scanned.\n1 new high-severity finding. Fix it, or ask the owner to review it.'
+check "semgrep: the scan has every flag, and the base" test "$(cat "$SG/args")" = "$SCAN --baseline-commit $SHA"
+check "semgrep: pipx installs the pinned version" test "$(cat "$SG/pipx.args")" = "install semgrep==1.189.0"
+isolated() { local at program="" safe="" home=""; at=$(cat "$SG/pipx.cwd"); read -r program safe home < "$SG/env"
+  [ -n "$at" ] && [[ $at/ != "$(pwd -P)"/* ]] && [ ! -e "$at" ] && [ "$program $safe $home" = "$at/bin/semgrep 1 $at/home" ]; }
+check "semgrep: pipx runs outside the checkout, then semgrep by its full path there, and the folder is removed" isolated
+mkdir __pypackages__; printf '#!/bin/sh\necho planted\n' > __pypackages__/semgrep; chmod +x __pypackages__/semgrep
+cd sub; sg "$SHA"; cd ..
+check "semgrep: a planted __pypackages__ changes nothing" test "$code" = 1 -a "$(head -1 <<<"$out")" = 'BLOCKED  py.shell-true (ERROR) src/run.py:12'
+check "semgrep: run from a subfolder, it scans from the top of the repository" test "$(cat "$SG/cwd")" = "$(pwd -P)"
+rm -rf __pypackages__; SG_PIPX_RC=1 sg "$SHA"; check "semgrep: a failed install exits 2" unfinished "Semgrep could not be installed, pipx exit 1"
+check "semgrep: and nothing is scanned after it" test ! -e "$SG/args"
+sg; check "semgrep: with no base a finding is reported only" gave 0 $'found    py.shell-true (ERROR) src/run.py:12\n2 files scanned.\n1 finding, reported only.'
 check "semgrep: with no base there is no baseline flag" test "$(cat "$SG/args")" = "$SCAN"
-sg_out WARNING src/run.py '[{"level": "warn", "path": "bad.py", "message": "hunter2"}, {"level": "warn", "path": "bad.py"}]'; sg "$SHA"
-check "semgrep: a lower severity passes, and a file read in part is listed once" \
-  gave 0 $'found    py.shell-true (WARNING) src/run.py:12\npartly read  bad.py\nno new high-severity finding.'
-sg_out SEVERE $'x\n::error::y##[z]'; sg "$SHA"
-check "semgrep: an unknown severity blocks, and a path cannot issue a workflow command" \
-  test "$code" = 1 -a "$(head -1 <<<"$out")" = 'BLOCKED  py.shell-true (SEVERE) x\x0A\x3A:error\x3A:y#\x23[z]:12'
+sg_out WARNING src/run.py '[{"level": "warn", "type": "Syntax error", "path": "bad.py", "message": "hunter2"},
+  {"level": "warn", "type": ["PartialParsing", [{"path": "bad.py"}]], "path": "bad.py"}]'; sg "$SHA"
+MISSED="Findings in the files not fully checked can be missed."
+check "semgrep: a lower severity passes, a file read in part is listed once, and the summary says what it can miss" \
+  gave 0 $'found    py.shell-true (WARNING) src/run.py:12\nnot fully checked  bad.py\n2 files scanned.\nno new high-severity finding in what was checked. '"$MISSED"
+sg; check "semgrep: a report names the same limit" test "$(tail -1 <<<"$out")" = "1 finding, reported only. $MISSED"
+echo '{"results": [], "paths": {"scanned": ["a"]}, "errors": [{"level": "warn", "type": "Timeout", "path": "a"}]}' > "$SG/out"; sg "$SHA"; check "semgrep: a rule timeout that emptied the results is not a pass" unfinished "Semgrep could not check a file or run a rule"
+echo '{"results": [], "errors": [], "paths": {"scanned": []}}' > "$SG/out"; sg "$SHA"; check "semgrep: an empty scan passes and says so" gave 0 $'0 files scanned.\nno new high-severity finding.'
+jq -n '{errors: [], paths: {scanned: ["a"]}, results: [("ERROR", "HIGH") as $s | {check_id: "r", path: "a", start: {line: 1}, extra: {severity: $s}}]}' > "$SG/out"
+sg "$(printf 'b%.0s' {1..64})"
+check "semgrep: a 64 character id is accepted, and two blocking findings are counted" \
+  gave 1 $'BLOCKED  r (ERROR) a:1\nBLOCKED  r (HIGH) a:1\n1 file scanned.\n2 new high-severity findings. Fix them, or ask the owner to review them.'
+sg_out SEVERE $'x\n::error::y##[z]'; sg "$SHA"; check "semgrep: an unknown severity blocks, and a path cannot issue a workflow command" test "$code" = 1 -a "$(head -1 <<<"$out")" = 'BLOCKED  py.shell-true (SEVERE) x\x0A\x3A:error\x3A:y#\x23[z]:12'
 USAGE="usage: run-semgrep.py [BASE_SHA], where BASE_SHA is a full commit id"
 for bad in '' HEAD abc123 "$SHA$SHA" "-$SHA"; do
   sg "$bad"; check "semgrep: the argument '$bad' is not a commit id: exit 2, no scan" unfinished "$USAGE"
   check "semgrep: and Semgrep is not started for '$bad'" test ! -e "$SG/args"
 done
-sg "$SHA" "$SHA"
-check "semgrep: an extra argument is a usage error" unfinished "$USAGE"
+sg "$SHA" "$SHA"; check "semgrep: an extra argument is a usage error" unfinished "$USAGE"
 sg_out ERROR
 for n in 1 2 7; do SG_RC=$n sg "$SHA"; check "semgrep: Semgrep exit $n is a scan that did not finish" unfinished "Semgrep exit $n"; done
-sg_out ERROR src/run.py '[{"level": "error", "message": "hunter2"}]'; sg
-check "semgrep: a JSON error of level error exits 2, with no base too" unfinished "Semgrep reported an error"
-for bad in '' 'hunter2' '{"results": []}' '{"results": {}, "errors": []}' '{"results": [], "errors": ""}'; do
+sg_out ERROR src/run.py '[{"level": "error", "message": "hunter2"}]'; sg; check "semgrep: a JSON error of level error exits 2, with no base too" unfinished "Semgrep reported an error"
+for bad in '' 'hunter2' '{"results": []}' '{"results": {}, "errors": []}' '{"results": [], "errors": ""}' '{"results": [], "errors": []}' \
+  '{"results": [], "errors": [], "paths": {"scanned": 3}}'; do
   printf '%s' "$bad" > "$SG/out"; sg "$SHA"
-  check "semgrep: the output '$bad' cannot be read: exit 2" test "$code" = 2 -a "$(grep -c 'unexpected error\|could not be read' <<<"$out")" = 1 -a "$(grep -c hunter2 <<<"$out")" = 0
+  check "semgrep: the output '$bad' cannot be read: exit 2" test "$code" = 2 -a "$(grep -c 'could not be read' <<<"$out")" = 1 -a "$(grep -c hunter2 <<<"$out")" = 0
 done
 out=$(PATH="$R/none" "$(command -v python3)" -I "$RS" 2>&1); code=$?
 check "semgrep: no pipx is exit 2" unfinished "unexpected error: FileNotFoundError"
-cp "$RS" "$R/run-semgrep.py"; SGS="$R/run-semgrep.py" sg
-check "semgrep: a missing ci_text.py is exit 2, never the exit of a finding" test "$code" = 2
+cp "$RS" "$R/run-semgrep.py"; SGS="$R/run-semgrep.py" sg; check "semgrep: a missing ci_text.py is exit 2, never the exit of a finding" test "$code" = 2
 stopped() { local i pid; pid=$(cat "$1") || return 1; for i in {1..50}; do grep -q '^State:[[:space:]]*[^Z]' "/proc/$pid/status" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
-sg_out ERROR; SG_HANG=1 ARMATURE_SEMGREP_TIMEOUT=1 sg "$SHA"
+sg_out ERROR; rm -f "$SG/int" "$SG/pid"; trap '' INT; SG_HANG=1 ARMATURE_SEMGREP_TIMEOUT=3 sg "$SHA"; trap - INT
 check "semgrep: over the time limit is exit 2" unfinished "over the time limit"
+check "semgrep: Semgrep is interrupted first, so that it can put the checkout back" test -s "$SG/int"
 check "semgrep: and the children of the child are stopped" stopped "$SG/pid"
 cat > "$R/sg.py" <<'EOF2'
 import io, json, random, sys
@@ -1380,19 +1401,25 @@ rs = __import__("run-semgrep")
 rng = random.Random(int(sys.argv[2]))
 MARK, BASE = "hunter2", "a" * 40
 state = {}
-
 class Child:
     pid = 0
     def __init__(self, command, stdout, **options):
-        stdout.write(state["out"])
+        self.scan = command[0] != "pipx"
+        stdout.write(state["out"] if self.scan else b"")
     def wait(self, timeout=None):
-        state["limit"] = timeout if timeout is not None else state["limit"]
+        if not self.scan:
+            return 0
+        state["waits"].append(timeout)
+        if state["slow"]:
+            raise rs.subprocess.TimeoutExpired("semgrep", timeout)
         return state["code"]
-
-rs.subprocess.Popen, rs.os.killpg = Child, lambda pid, signal: None
-
-def run(argv, report, code=0):
-    state.update(out=report if isinstance(report, bytes) else json.dumps(report).encode(), code=code)
+    def poll(self):
+        return None if self.scan and state["slow"] else 0
+rs.subprocess.Popen, rs.os.killpg = Child, lambda pid, sent: state["sent"].append(sent)
+rs.repo_top = lambda: "."
+def run(argv, report, code=0, slow=False):
+    state.update(out=report if isinstance(report, bytes) else json.dumps(report).encode(), code=code, slow=slow,
+                 sent=[], waits=[])
     out = io.TextIOWrapper(io.BytesIO())
     sys.stdout = sys.stderr = out
     try:
@@ -1402,39 +1429,38 @@ def run(argv, report, code=0):
     text = out.buffer.getvalue().decode("utf-8", "surrogateescape")
     assert MARK not in text and "::" not in text and "##[" not in text, (report, text)
     return got, text
-
 severities = ["ERROR", "HIGH", "CRITICAL", "WARNING", "INFO", "LOW", "MEDIUM", "INVENTORY", "EXPERIMENT", "error", "", "NEW"]
 odd = ["a.py", "::error::x", "a##[group]b", "a\nb:", "\udcff", "é b"]
-
+parsed = ["Lexical error", "Syntax error", "Other syntax error", "AST builder error", ["PartialParsing", [MARK]]]
+others = ["Timeout", "Out of memory", "Fixpoint timeout", "Missing plugin", ["IncompatibleRule", MARK], "Rule parse error",
+          "PatternParseError", "SemgrepError", "syntax error", "", MARK, None, 7, [], [MARK], [None], {MARK: 1}]
 def finding():
     return {"check_id": rng.choice(odd), "path": rng.choice(odd), "start": {"line": rng.randrange(1, 999), "col": 1},
             "extra": {"severity": rng.choice(severities), "lines": MARK, "message": MARK, "fix": MARK, "metadata": {"a": MARK}}}
-
 def report(least=0):
-    warns = [{"level": rng.choice(["warn", "info"]), "path": rng.choice(odd), "message": MARK} for _ in range(rng.randrange(3))]
-    return {"results": [finding() for _ in range(rng.randrange(least, 4))], "errors": warns, "paths": {"scanned": []}}
-
+    warns = [{"level": rng.choice(["warn", "info"]), "type": rng.choice(parsed), "path": rng.choice(odd), "message": MARK}
+             for _ in range(rng.randrange(3))]
+    return {"results": [finding() for _ in range(rng.randrange(least, 4))], "errors": warns,
+            "paths": {"scanned": rng.sample(odd, rng.randrange(3))}}
 for case in range(3000):
     found, argv = report(), rng.choice([[], [BASE]])
     blocking = sum(r["extra"]["severity"] not in ("INFO", "LOW", "MEDIUM", "WARNING") for r in found["results"])
     got, text = run(argv, found)
     assert got == (1 if argv and blocking else 0), (argv, found, text)
     assert text.count("BLOCKED  ") == (blocking if argv else 0), (argv, found, text)
-
 for code in [*range(1, 256), -1, -9, -15]:
     got, text = run(rng.choice([[], [BASE]]), report(1), code)
     assert got == 2 and f"Semgrep exit {code}" in text, (code, got, text)
-
 for case in range(3000):
     bad = report(1)
     one = rng.choice(bad["results"])
     wrong = rng.choice([None, 7, MARK, {}, {MARK: 1}])
-    kind = rng.randrange(6)
+    kind = rng.randrange(7)
     if kind == 0:
         raw = json.dumps(bad).encode()
         bad = raw[:rng.randrange(len(raw))]
     elif kind == 1:
-        key = rng.choice(["results", "errors"])
+        key = rng.choice(["results", "errors", "paths"])
         bad.pop(key) if rng.random() < 0.2 else bad.update({key: wrong})
     elif kind == 2:
         key = rng.choice(["check_id", "path", "start", "extra"])
@@ -1443,16 +1469,30 @@ for case in range(3000):
         one[rng.choice(["extra", "start"])] = {"severity": rng.choice([None, 7, []]), "line": rng.choice([None, MARK])}
     elif kind == 4:
         bad["errors"].append({"level": rng.choice(["error", "fatal", "", None]), "message": MARK})
-    else:
+    elif kind == 5:
         bad["errors"].append(rng.choice([MARK, {"message": MARK}, None]))
+    else:
+        bad["paths"] = rng.choice([{}, {"scanned": None}, {"scanned": 3}, {"scanned": MARK}, []])
     got, text = run(rng.choice([[], [BASE]]), bad)
     assert got == 2 and "not a pass" in text, (bad, got, text)
-
-for value, most in [(None, 540), ("5", 5), ("9999", 540), ("inf", 540), ("nan", 540)]:
-    rs.os.environ.pop("ARMATURE_SEMGREP_TIMEOUT", None)
-    if value:
-        rs.os.environ["ARMATURE_SEMGREP_TIMEOUT"] = value
-    assert run([], report())[0] in (0, 1) and most - 2 < state["limit"] <= most, (value, state)
+def noted(entry):
+    return run([BASE], {"results": [], "errors": [{"message": MARK, **entry}], "paths": {"scanned": ["a"]}})
+for level in ["warn", "info"]:
+    for kind in parsed:
+        got, text = noted({"level": level, "type": kind, "path": "bad.py"})
+        assert got == 0 and "not fully checked  bad.py" in text, (kind, got, text)
+    unchecked = [{"type": kind, "path": "a"} for kind in others]
+    unchecked += [{"path": "a"}] + [{"type": kind, **path} for kind in parsed for path in ({}, {"path": None}, {"path": 7})]
+    for entry in unchecked:
+        got, text = noted({"level": level, **entry})
+        assert got == 2 and "could not check a file or run a rule" in text, (entry, got, text)
+got, text = run([BASE], report(1), slow=True)
+assert got == 2 and "over the time limit" in text, (got, text)
+assert state["sent"][-2:] == [rs.signal.SIGINT, rs.signal.SIGKILL], state
+assert len(state["waits"]) == 2 and sum(state["waits"]) <= 540 and state["waits"][1] >= 5, state
+for value, most in [(None, 530), ("5", 5), ("9999", 530), ("inf", 530), ("nan", 530)]:
+    rs.os.environ.update({"ARMATURE_SEMGREP_TIMEOUT": value} if value else {})
+    assert run([], report())[0] in (0, 1) and most - 2 < state["waits"][0] <= most, (value, state)
 EOF2
 seed_rng $((RANDOM + 1))
 env -u ARMATURE_SEMGREP_TIMEOUT python3 -I "$R/sg.py" "${ND%/*}" "$((RANDOM + 1))"; code=$?
