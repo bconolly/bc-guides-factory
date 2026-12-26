@@ -141,6 +141,8 @@ check "no claude process is left behind after a timeout" bash -c "$(declare -f g
 
 # More refusals and exits (code review turn 1).
 # A factory checkout missing its owner check or its rules: copy run.sh alone into a fake tree.
+fac_hook() { mkdir -p "$1/template/.claude/hooks" && cp "$ROOT/template/.claude/hooks/item-dir.sh" "$1/template/.claude/hooks/"; }
+fac_hook "$W/fac1"; fac_hook "$W/fac2"; fac_hook "$W/fac3"
 F1="$W/fac1/capabilities/autonomous"; mkdir -p "$F1"; cp "$RUN" "$F1/run.sh"; cp "$ROOT/capabilities/autonomous/unattended.md" "$F1/"; mkdir -p "$W/fac1/capabilities/_lib"; cp "$ROOT/capabilities/_lib/spend.sh" "$W/fac1/capabilities/_lib/"
 reset; ( cd "$W" && bash "$F1/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "refuses when the factory's check-owners.sh is missing (never skips the owner check)" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
@@ -391,5 +393,75 @@ check "without setsid the run is refused (exit 2) before claude starts, and the 
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
 check "README states the budget overshoot and unproven status" bash -c "grep -qi 'overshoot' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'unproven' '$ROOT/capabilities/autonomous/README.md'"
+
+ITEMS_MSG='this project has docs/plan/items; unattended runs work only with a single docs/plan/plan.md'
+for state in none folder empty-folder file link broken-link; do
+  Q="$W/items-$state"; mkproj "$Q"; it="$Q/docs/plan/items"
+  case "$state" in
+    folder) mkdir -p "$it/A"; echo '# Plan' > "$it/A/plan.md" ;;
+    empty-folder) mkdir "$it" ;;
+    file) echo x > "$it" ;;
+    link) mkdir "$W/items-target"; ln -s "$W/items-target" "$it" ;;
+    broken-link) ln -s "$W/no-such-target" "$it" ;;
+  esac
+  git -C "$Q" add -A; git -C "$Q" commit -q --allow-empty -m items
+  rm -rf "$Q/.git/hooks"
+  reset; ( cd "$W" && FAKE_MODE=done bash "$RUN" --project "$Q" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+  if [ "$state" = none ]; then
+    check "a project with no docs/plan/items runs as before" bash -c "[ $r = 0 ] && [ -f '$W/args' ]"
+  else
+    check "refuses when docs/plan/items is a $state (exit 2, no claude call)" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+    check "  ...and says why ($state)" has "$W/out" "refused: $ITEMS_MSG"
+    check "  ...in the report too ($state)" detail_has "this project has docs/plan/items"
+    check "  ...before creating anything in the project ($state)" test ! -e "$Q/.git/hooks"
+  fi
+done
+Q="$W/items-dirty"; mkproj "$Q"; mkdir "$Q/docs/plan/items"; echo x > "$Q/docs/plan/items/stray"
+reset; ( cd "$W" && bash "$RUN" --project "$Q" --report-dir "$R" --slice S1 --max-budget-usd 0 ) >"$W/out" 2>&1; r=$?
+check "the items refusal comes before the cap and tree checks" bash -c "[ $r = 2 ] && grep -q 'this project has docs/plan/items' '$W/out'"
+mkdir "$W/fac5"; cp -r "$ROOT/capabilities" "$ROOT/template" "$W/fac5/"
+HOOK="$W/fac5/template/.claude/hooks/item-dir.sh"; UNSURE='refused: cannot tell whether this project has docs/plan/items'
+fac_run() { reset; ( cd "$W" && FAKE_MODE=done bash "$W/fac5/capabilities/autonomous/run.sh" --project "$1" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?; }
+unsure() { check "$1" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -qF '$UNSURE' '$W/out' && ! grep -qF '$ITEMS_MSG' '$W/out'"; }
+rm "$HOOK"; fac_run "$P"
+unsure "a missing item-dir.sh is a refusal, not a run"
+while IFS='|' read -r what body; do
+  echo "$body" > "$HOOK"; fac_run "$P"
+  unsure "item-dir.sh that $what is a refusal"
+done <<'STUBS'
+fails|exit 3
+says legacy but fails|echo legacy; exit 1
+says nothing|exit 0
+says something unknown|echo legacy-ish
+STUBS
+echo 'echo "item x"' > "$HOOK"; fac_run "$P"
+check "item-dir.sh's answer decides: 'item x' refuses a project with no items folder" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -qF '$ITEMS_MSG' '$W/out'"
+echo 'echo legacy' > "$HOOK"; fac_run "$W/items-empty-folder"
+check "item-dir.sh's answer decides: 'legacy' lets a project with an items folder through" test -f "$W/args"
+
+reset; CLAUDE_PROJECT_DIR="$W/items-folder" FAKE_MODE=done run --max-budget-usd 3
+check "the caller's CLAUDE_PROJECT_DIR cannot point the item check at another project (clean one runs)" bash -c "[ $(rc) = 0 ]"
+reset; ( cd "$W" && CLAUDE_PROJECT_DIR="$P" bash "$RUN" --project "$W/items-folder" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "  ...and cannot hide an items folder" bash -c "[ $r = 2 ] && grep -qF '$ITEMS_MSG' '$W/out'"
+
+Q="$W/plan-link"; mkproj "$Q"; mv "$Q/docs/plan" "$W/plan-elsewhere"; mkdir "$W/plan-elsewhere/items"; ln -s "$W/plan-elsewhere" "$Q/docs/plan"
+reset; ( cd "$W" && bash "$RUN" --project "$Q" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "docs/plan as a link to a folder that holds items is refused" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -qF '$ITEMS_MSG' '$W/out'"
+
+D="$W/unpriv"; mkdir -p "$D/bin"
+if permissions_bind "$W"; then
+  Q="$D/proj"; mkproj "$Q"; mkdir "$Q/docs/plan/items"; cp -r "$ROOT/capabilities" "$ROOT/template" "$D/"
+  cp "$W/bin/claude" "$W/bin/rustup" "$D/bin/"; hand_over "$D"
+  unpriv_run() { ${UNPRIV[@]+"${UNPRIV[@]}"} env HOME="$D" TMPDIR="$D" PATH="$D/bin:/usr/bin:/bin" FAKE_STATE="$D" FAKE_MODE=nostop bash "$D/capabilities/autonomous/run.sh" --project "$Q" --report-dir "$D/reports" --slice S1 --max-budget-usd 3 >"$W/out" 2>&1; r=$?; }
+  unpriv_run
+  check "as an ordinary user a searchable docs/plan with items gets the items refusal" bash -c "[ $r = 2 ] && grep -qF '$ITEMS_MSG' '$W/out'"
+  chmod 000 "$Q/docs/plan"; unpriv_run; chmod 755 "$Q/docs/plan"
+  check "a docs/plan that cannot be searched is refused (exit 2, no claude call)" bash -c "[ $r = 2 ] && [ ! -f '$D/args' ] && grep -q '^refused: ' '$W/out'"
+  take_back "$D"
+else
+  echo "skip a docs/plan that cannot be searched: nothing binds file permissions here"
+fi
+
+check "README says unattended runs work only with a single plan" has "$ROOT/capabilities/autonomous/README.md" "only with a single \`docs/plan/plan.md\`"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
