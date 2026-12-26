@@ -1080,13 +1080,27 @@ rm -rf sub .github
 lock w '{"version":"1.0.0","dependencies":{"a":"file:a.tgz","b":"workspace:*","c":"link:../c","d":"file:../d"}}' > package-lock.json
 commit_all ws >/dev/null; nd "$BASE"
 check "npm: a workspace entry skips folder specs and no tarball, as package.json does" only 'FLAGGED  npm:a@file:a.tgz: not from the public registry (file:a.tgz)'
-lock node_modules/mylib '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json
+lock node_modules/mylib '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json; pj w/package.json '{}'
 pj examples/demo/package.json '{"dependencies":{"mylib":"latest"}}'; commit_all demo >/dev/null; nd "$BASE"
 check "pj: a tag in a package.json that no lock file covers is not matched with its links" test "$(grep -c 'asks for this tag' <<<"$out")" = 0
 rm -rf examples package-lock.json; mkdir -p app
 lock node_modules/mylib '{"link":true,"resolved":"../w"}' ../w '{"version":"1.0.0"}' > app/package-lock.json
 pj w/package.json '{"dependencies":{"mylib":"latest"}}'; commit_all beside >/dev/null; nd "$BASE"
 check "pj: a folder beside the lock file, which it lists, is covered" says "$(tagged mylib latest)"
+rm -rf app w; lock node_modules/mylib '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json
+pj real/package.json '{"dependencies":{"mylib":"latest"}}'; ln -s real w; commit_all symlink >/dev/null; nd "$BASE"
+check "pj: a lock folder with no package.json at its path makes the lock cover every package.json" says "$(tagged mylib latest)"
+rm -rf w real package-lock.json
+head_is '{"overrides":{"x@https://h.test/a>b.tgz":{},"y@https://h.test/c>d.tgz":{"z":"1.0.0"}}}'
+check "pj: only a pnpm key is split at >" test "$(sources)" = "$( { gone x 'https://h.test/a>b.tgz'; gone y 'https://h.test/c>d.tgz'; } | LC_ALL=C sort)"
+head_is '{"dependencies":{"brand-new":"patch:brand-new@npm%3Anext#p.patch","other":"patch:other@npm%3Alatest#p.patch"}}'
+check "pj: npm: text with no @ in a patch is a tag of the patched package" test "$(missing)" = 'brand-new other '
+head_is '{"overrides":{"ms":"npm:swapped"}}'
+check "pj: an override alias to a name with no range is looked up" test "$(missing)" = 'swapped '
+rm -rf sub; lock node_modules/x '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json; pj w/package.json '{}'
+pj package.json '{"pnpm":{"packageExtensions":{"x":{}}}}'; commit_all ext >/dev/null; nd "$BASE"
+check "pj: a table a packageExtensions entry lacks gives no spec" test "$code" = 0
+rm -rf w package.json package-lock.json
 
 newrepo pjprop
 cat > "$R/pj.py" <<'EOF2'

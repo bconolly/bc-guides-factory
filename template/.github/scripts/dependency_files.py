@@ -72,17 +72,17 @@ def npm_plain(name, spec):
         if at < 0:
             break
         name, spec = target[:at], target[at + 1:]
-        if spec.startswith("npm:") and npm_range(spec[4:]):
+        if spec.startswith("npm:") and "@" not in spec[4:]:
             spec = spec[4:]
         if registry_spec(spec) and not npm_alias(spec):
             spec = f"npm:{name}@{spec}"
     return f"npm:{name}@*" if spec.startswith("catalog:") else spec
 
 
-def npm_override(key):
+def npm_override(key, pnpm=False):
     """The package an override key names, and the spec it gives with it. A yarn key can be a path and a
     pnpm key a `parent>child` pair, the package being the last of either."""
-    last = re.split(r"(?<![ |@<=])>", key)[-1]
+    last = re.split(r"(?<![ |@<=])>", key)[-1] if pnpm else key
     at = re.search(r"(?<=[^/])@", last)
     parts = (last[:at.start()] if at else last).split("/")
     name = "/".join(parts[-2:]) if len(parts) > 1 and parts[-2].startswith("@") else parts[-1]
@@ -105,7 +105,7 @@ def npm_specs(data):
     todo = [("overrides", (), data.get("overrides")), ("resolutions", (), data.get("resolutions")),
             ("pnpm.overrides", (), pnpm.get("overrides"))]
     for key, extension in (pnpm.get("packageExtensions") or {}).items():
-        todo += [("pnpm.packageExtensions", (key,), extension.get(table)) for table in NPM_TABLES]
+        todo += [("pnpm.packageExtensions", (key,), extension.get(table) or {}) for table in NPM_TABLES]
     while todo:
         field, chain, value = todo.pop()
         if isinstance(value, dict):
@@ -114,7 +114,7 @@ def npm_specs(data):
                 todo.append((field, (*chain, "."), npm_override(chain[-1])[1]))
         elif chain:
             chain = chain[:-1] if chain[-1] == "." and chain[:-1] else chain
-            name, where = npm_override(chain[-1])[0], f"{field} {' > '.join(chain)}"
+            name, where = npm_override(chain[-1], field == "pnpm.overrides")[0], f"{field} {' > '.join(chain)}"
             spec = str(value)
             for spec in direct.get(spec[1:], [spec]) if spec.startswith("$") else [spec]:
                 yield where, name, npm_plain(name, spec)
@@ -122,11 +122,11 @@ def npm_specs(data):
 
 def npm_names(text):
     """Registry dependency names in a package.json, using the real name for npm: aliases. An alias in
-    an override counts when it gives a range: yarn writes a bare version as `npm:1.2.3`."""
+    an override needs a range or a name that is not one: yarn writes a bare version as `npm:1.2.3`."""
     names = set()
     for where, key, spec in npm_specs(json.loads(text)):
         alias = npm_alias(spec)
-        if alias and (where == "dependency" or alias[1]):
+        if alias and (where == "dependency" or alias[1] or not npm_range(alias[0])):
             names.add(alias[0])
         elif not alias and where == "dependency" and registry_spec(spec):
             names.add(key)
@@ -273,7 +273,9 @@ def npm_sources(text):
 def locked_by(reads):
     """The entries that the (path, answer) of each file of one commit give together, each with the
     package.json to name for it, or "". A tag spec counts where npm ci may fetch it for a folder name
-    that a lock file covering its folder links or gives no registry URL."""
+    that a lock file covering its folder links or gives no registry URL. A lock file that lists a folder
+    with no package.json there, as for a symlink, covers every folder."""
+    manifests = {posixpath.dirname(path) or "." for path, _ in reads if posixpath.basename(path) == "package.json"}
     locked, tags, locks = {}, set(), []
     for path, (found, asked, doubtful, covers) in reads:
         folder, file = posixpath.split(path)
@@ -281,9 +283,11 @@ def locked_by(reads):
             locked.setdefault(item, path if file == "package.json" else "")
         tags.update((folder or ".", dep, spec) for dep, spec in asked)
         if covers:
-            locks.append(({posixpath.normpath(posixpath.join(folder, at)) for at in covers}, doubtful))
+            covered = {posixpath.normpath(posixpath.join(folder, at)): at for at in covers}
+            unseen = any(at and "node_modules" not in at and path not in manifests for path, at in covered.items())
+            locks.append((None if unseen else covered, doubtful))
     for folder, dep, spec in tags:
-        places = {at for covered, doubtful in locks if folder in covered for at in doubtful.get(npm_key(dep), ())}
+        places = {at for covered, doubtful in locks if covered is None or folder in covered for at in doubtful.get(npm_key(dep), ())}
         if places:
             locked.setdefault(Locked("npm", dep, spec, spec, str(sorted(places)), NPM_TAG), "")
     return locked
