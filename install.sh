@@ -158,21 +158,26 @@ tracked_changes() {
 }
 skip_rust() { echo "  skipped $1 (Rust only)"; }
 
+# Fills PARENTS with each folder on the way from the target to the file $1, outermost first. No subprocess: it runs per file.
+parents_of() {
+  local par="$TARGET" sg; local -a segs
+  PARENTS=()
+  case "$1" in */*) ;; *) return 0 ;; esac
+  IFS=/ read -r -a segs <<< "${1%/*}"
+  for sg in "${segs[@]}"; do [ "$sg" = . ] && continue; par="$par/$sg"; PARENTS+=("$par"); done
+}
 # True when a folder between the target and the file $1 is a symbolic link (never write through one).
 parent_is_link() {
-  local par="$TARGET" sg; local -a segs
-  IFS=/ read -r -a segs <<< "$(dirname "$1")"
-  for sg in "${segs[@]}"; do [ "$sg" = . ] && continue; par="$par/$sg"; [ -L "$par" ] && return 0; done
+  local par; parents_of "$1"
+  for par in "${PARENTS[@]+"${PARENTS[@]}"}"; do [ -L "$par" ] && return 0; done
   return 1
 }
 
 # Prints the first folder on the way to the file $1 that is really a regular file (a write there could never work).
 parent_is_file() {
-  local par="$TARGET" sg; local -a segs
-  IFS=/ read -r -a segs <<< "$(dirname "$1")"
-  for sg in "${segs[@]}"; do
-    [ "$sg" = . ] && continue
-    par="$par/$sg"; if [ -e "$par" ] && [ ! -d "$par" ]; then echo "$par"; return 0; fi
+  local par; parents_of "$1"
+  for par in "${PARENTS[@]+"${PARENTS[@]}"}"; do
+    if [ -e "$par" ] && [ ! -d "$par" ]; then echo "$par"; return 0; fi
   done
   return 1
 }
@@ -195,12 +200,11 @@ write_refused() {
 }
 check_temp() { probe_file="$(mktemp 2>/dev/null)" || write_refused "the temporary folder ${TMPDIR:-/tmp}"; probe_clean; }
 can_create() {
-  local par="$TARGET" sg; local -a segs
+  local par
   ! parent_is_link "$1" && [ ! -L "$TARGET/$1" ] || return 0
-  IFS=/ read -r -a segs <<< "$(dirname "$1")"
-  for sg in "${segs[@]}"; do
-    [ "$sg" = . ] && continue
-    par="$par/$sg"; [ ! -d "$par" ] || continue
+  parents_of "$1"
+  for par in "${PARENTS[@]+"${PARENTS[@]}"}"; do
+    [ ! -d "$par" ] || continue
     mkdir -- "$par" 2>/dev/null || write_refused "$par"
     probe_dirs+=("$par")
   done
