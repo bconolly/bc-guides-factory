@@ -238,3 +238,11 @@ Out of scope: reading telemetry, and so whether a target is met or a signal arri
 # Gaps in the CI and guard tests (FEAT-ci-guards, S52), added 26/12/2026
 
 It closes 21 old review notes on the harness guard and the CI tests: 16 fixed and 5 dropped by the owner. It also shares the test suites more evenly between the five CI jobs. Out of scope: workflow changes and new dependencies.
+
+## Overlap warning (FEAT-overlap), added 26/12/2026
+
+Item `FEAT-overlap`. Nothing compared one item's files with another's, so the owner found out at the close, when two branches conflicted. Now the owner is told before code is written, and waits or goes ahead. It warns and never blocks an edit or a merge. Two features take turns, a bug fix may run beside a feature and merges first, and two bug fixes take turns or are combined before either is built. The rule's home is `docs/parallel-items.md`. Success: FEAT-overlap/AC-1 to FEAT-overlap/AC-10.
+
+Not done yet: FEAT-overlap/AC-11, one real run with two overlapping items, recorded in `docs/evals.md` with how many warnings were useful. It needs the owner and a real project, so it follows the merge as FEAT-overlap-T4 (owner, "Yes", 25/12/2026).
+
+Out of scope: blocking, a CI check, locking files, clashes in meaning through different files, resolving conflicts, and projects with a single plan.
