@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -u
+export LC_ALL=C
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
@@ -74,6 +75,11 @@ case_ "a linked root plan file is refused" 'ln -s nowhere "$P/docs/plan/plan.md"
 case_ "a link in the archive is refused and not named" 'archive; ln -s /etc "$P/docs/plan/archive/F1/secret-name"; commit' says_no "$LINKS"
 case_ "a missing link check is refused" 'rm "$P/$CLR"; commit' says_no "$LINKS"
 
+old_helper() { sed -i 's/; item_named_count=0//; /item_named_count=\$count/d' "$P/.claude/hooks/item-dir.sh" && commit; }
+case_ "an item-dir.sh that reports no count is refused" old_helper says_no "$LOAD"
+case_ "a caller's count does not stand in for the helper's" \
+  'on claude/x; mark items/A claude/x; mark items/B claude/x; mark archive/C claude/x; old_helper' \
+  eval 'item_named_count=0 says_no "$LOAD"'
 case_ "a branch with no item is refused" 'on claude/nothing' says_no "$NO_ITEM"
 case_ "two archived items for one branch are refused" \
   'on claude/again; mark archive/A claude/again; mark archive/B claude/again; commit' says_no "$NO_ITEM"
@@ -173,13 +179,14 @@ gen_case() {
     [ -d "$P/docs/plan/items" ] || [[ $dir != items/* ]] || continue
     pick "$branch" "$branch" "$branch"$'\r' claude/other ''; mark "$dir" "$PICK"
   done
+  if [ -d "$P/docs/plan/items" ] && [ $((RANDOM % 4)) = 0 ]; then mark items/F1 "$branch"; mark items/G2 "$branch"; fi
   commit
   [ $((RANDOM % 4)) != 0 ] || : > "$P/stray"
 }
 prop_item() {
   local c why yes=0 no=0 two=0 dirty=0
   fresh
-  for ((c = 1; c <= 80; c++)); do
+  for ((c = 1; c <= 160; c++)); do
     gen_case && why=$(why_not) || { echo "case $c: cannot build it"; return 1; }
     if [ -n "$why" ]; then no=$((no+1)); [ "$why" != "$TWO_LIVE" ] || two=$((two+1)); says_no "$why" >/dev/null
     elif [ -e "$P/stray" ]; then dirty=$((dirty+1)); says_no "$DIRTY" >/dev/null
@@ -190,7 +197,7 @@ prop_item() {
   [ "$yes" -ge 15 ] && [ "$no" -ge 15 ] && [ "$two" -ge 3 ] && [ "$dirty" -ge 4 ]
 }
 seed_rng 20261226
-check "property: an item is found exactly when one is live or archived, and nothing changes (80 cases)" prop_item
+check "property: an item is found exactly when one is live or archived, and nothing changes (160 cases)" prop_item
 
 echo "merge main: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -20,8 +20,10 @@ merge_main() {
   for var in $vars GIT_{LITERAL,GLOB,NOGLOB,ICASE}_PATHSPECS; do
     case $var in GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS) ;; *) unset "$var" ;; esac
   done
+  local unloaded='cannot load hooks/item-dir.sh'
   unset -f "${needed[@]}"
-  . "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F "${needed[@]}" >/dev/null || refuse 'cannot load hooks/item-dir.sh'
+  unset item_named_count
+  . "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F "${needed[@]}" >/dev/null || refuse "$unloaded"
   check_links "$here" --root
   [ $# = 0 ] || unbuilt 'backing out'
 
@@ -36,6 +38,7 @@ merge_main() {
   check_links "$here" --archive
 
   item_resolve .
+  [ -n "${item_named_count+set}" ] || refuse "$unloaded"
   [ -z "$item_link" ] || refuse "a link is in the way of this branch's item under docs/plan/items"
   [ "$item_named_count" -lt 2 ] || refuse 'more than one live item names this branch'
   case $item_state in
