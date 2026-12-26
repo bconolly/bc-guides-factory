@@ -158,7 +158,6 @@ tracked_changes() {
 }
 skip_rust() { echo "  skipped $1 (Rust only)"; }
 
-# Fills PARENTS with each folder on the way from the target to the file $1, outermost first. No subprocess: it runs per file.
 parents_of() {
   local par="$TARGET" sg; local -a segs
   PARENTS=()
@@ -199,10 +198,8 @@ write_refused() {
   exit 1
 }
 check_temp() { probe_file="$(mktemp 2>/dev/null)" || write_refused "the temporary folder ${TMPDIR:-/tmp}"; probe_clean; }
-# The folder is recorded before it is made, so a signal in between still gets it removed.
 probe_mkdir() { probe_dirs+=("$1"); mkdir -- "$1" 2>/dev/null || write_refused "$1"; }
-# A missing file is tried as a folder of that name: it needs the same access, and a run killed part way never leaves an
-# empty file at a template path for the next run to keep as the owner's own.
+# A missing file is tried as a folder of that name (same access, no empty file left by a kill); folders are recorded before mkdir so a signal still removes them.
 can_create() {
   local par
   ! parent_is_link "$1" && [ ! -L "$TARGET/$1" ] || return 0
@@ -232,7 +229,6 @@ base_scope() {
   elif [ "$setup_done" = 0 ]; then echo all
   elif base_ok; then echo manifest; fi
 }
-# $1 is the base scope; the rest are the template files about to be written. A record that would not change is not tried.
 check_record() {
   local scope="$1" m="$TARGET/$base_rel/manifest.sha256" c="$TARGET/$base_rel/CLAUDE.md"; shift
   [ -n "$scope" ] && [ -n "$hasher" ] || return 0
@@ -264,8 +260,7 @@ stage_tmp() {
   [ -f "$t" ] && [ ! -L "$t" ] || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
   cat "$1" > "$t" && chmod "$(file_mode "$3" "$4")" "$t" || { echo "Could not write ${2#"$TARGET"/}." >&2; exit 1; }
 }
-# Writes a copy of $1 to $TARGET/$2 through a temp file in the same folder and mv -f, so a link swapped in meanwhile is replaced, not written through.
-# With "new" as $3 nothing may be at the path: it is looked at again just before the mv, and the mode follows the umask.
+# Copies $1 to $TARGET/$2 via a temp file beside it and mv -f, so a swapped-in link is replaced, not written through. "new" as $3: nothing may be there (looked at again before mv), mode follows the umask.
 put_file() {
   local dest="$TARGET/$2" mask=755
   if [ -L "$dest" ] || [ -d "$dest" ] || parent_is_link "$2"; then echo "  skipped $2 (a symbolic link or a folder is in the way)"; return 1; fi
@@ -282,9 +277,7 @@ put_if_changed() {
   if [ -f "$TARGET/$2" ] && [ ! -L "$TARGET/$2" ] && cmp -s "$1" "$TARGET/$2"; then return 0; fi
   if put_file "$1" "$2"; then echo "  wrote $2"; written+=("$2"); fi
 }
-# A manifest line for each replace-set file that equals the template, or is named in the arguments as about to be written
-# (the template's hash), else the old line if there was one (an owner's edited copy is never recorded). A ci.yml equal to the
-# template is recorded whatever the stack says.
+# Template hash for each replace-set file that equals it or is in the arguments (about to be written), else the old line (owner edits are never recorded); ci.yml whatever the stack.
 manifest_lines() {
   local f rel h q
   while IFS= read -r -d '' f; do
@@ -294,7 +287,6 @@ manifest_lines() {
     [ -z "$h" ] || printf '%s  %s\n' "$h" "$rel"
   done < <(find "$SRC" -type f -print0) | LC_ALL=C sort
 }
-# The manifest, then the template CLAUDE.md as the base.
 write_base() {
   # "manifest" as $1: a plain re-run of the installer, which did not merge CLAUDE.md, so the base CLAUDE.md is left as it is.
   if [ -z "$hasher" ]; then echo "Neither sha256sum nor shasum was found, so the base record was not written. A later --upgrade cannot tell your edits from old template text."; return 0; fi
@@ -856,7 +848,6 @@ check_writes() {
   [ "$setup_done$reconf" != 11 ] || can_write CLAUDE.md
   check_record "$(base_scope)" "${to_copy[@]+"${to_copy[@]}"}"
 }
-# The plan can be out of date by now, so put_file looks at each path again as it writes.
 apply_copy() {
   local rel
   for rel in "${to_copy[@]+"${to_copy[@]}"}"; do
