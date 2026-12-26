@@ -4,8 +4,9 @@ import itertools
 import json
 import re
 from datetime import datetime
+from fractions import Fraction
 
-SCHEMA = 3
+SCHEMA = 4
 SEVERITIES = ("high", "medium", "low")
 RUN_FORMAT = "%Y%m%dT%H%M%S%fZ"
 DAY_FORMAT = "%d/%m/%Y"
@@ -21,6 +22,28 @@ _HASH = "[0-9a-f]{%d}" % ID_HEX
 ANY_ID = re.compile(r"SRE-[a-z]{1,20}(?:-[a-z]{1,20}){0,5}-" + _HASH)
 CLOSABLE = ("miss-without-eval", "repeated-miss")
 DECISIONS = "decisions"
+COVERAGE = "monitoring coverage"
+LOGGING = "worker logging"
+UNCLASSIFIED = "Criteria in no flow and not marked not a flow: %d"
+NOT_FOUND = "Criterion ids in docs/sre/sre.toml that docs/plan/ux.md does not have: %d"
+GAP = "Flow %s is missing: %s"
+FLOW_ID = re.compile(r"[a-z][a-z0-9-]{0,39}")
+MAX_FLOWS = 200
+MAX_LISTED = 2000
+FLOW_PARTS = (("signal", "signal"), ("slo", "target"), ("alert", "alert"))
+MAX_WORKERS = 50
+MAX_PATH = 200
+ENV = re.compile(r"[A-Za-z0-9_-]{1,64}")
+WRANGLER_NAMES = ("wrangler.json", "wrangler.jsonc", "wrangler.toml")
+_WRANGLER = re.compile(r"(?:[A-Za-z0-9._-]{1,64}/)*(?:%s)" % "|".join(map(re.escape, WRANGLER_NAMES)))
+OTHER_FILES = tuple("%s in %s" % (name, where) for name in WRANGLER_NAMES for where in ("this folder", "a parent folder"))
+_OTHER_FILE = "Wrangler uses %s"
+_AS_WRITTEN = ("  As the Wrangler files say. Not checked against what is deployed; "
+               "dashboard settings can differ.")
+WORKER_GAP = "Worker %s: %s"
+_DECLARED = "  As declared in docs/sre/sre.toml. Not checked against live data."
+_SIGNAL_FORMS = ('signal = { service = "", method = "", route = "" }', 'signal = { service = "", job = "" }')
+_BLANK = {"slo": "slo = { target = , window_days = 7 }", "alert": 'alert = { kind = "platform", confirmed = "" }'}
 _REFUSED_EARLIER = " (one was found but refused: another report version, damaged or altered)"
 _STEM = r"[A-Z]{1,6}-?[0-9]{1,4}"
 _LETTERS = "[A-Z]{2,6}"
@@ -48,8 +71,15 @@ RULES = {
                    "The newest timed rag call is more than %d days old" % RECENT_DAYS),
     "rag-empty": (RAG, "Add entries for what is searched, or retune the search",
                   "At least half of recent searches returned nothing"),
+    "unclassified-criterion": (COVERAGE, "Add each to a flow in docs/sre/sre.toml, or mark it not a flow",
+                               "A criterion is in no flow and not marked not a flow"),
+    "criterion-not-found": (COVERAGE, "Correct or remove the id in docs/sre/sre.toml",
+                            "A criterion in docs/sre/sre.toml is not in docs/plan/ux.md"),
+    "coverage-gap": (COVERAGE, "Add what is missing to the flow; see Entries to add",
+                     "A flow has no signal, target or confirmed alert"),
+    "worker-logs": (LOGGING, "Change the Wrangler file; see Entries to add", "A Worker's logs may not be kept"),
 }
-MEASURES = (("Monitoring coverage", ("monitoring coverage",)),
+MEASURES = (("Monitoring coverage", (COVERAGE, LOGGING)),
             ("Harness", ("evals", "reviewer misses", OUTCOMES, RAG)),
             ("Change verdicts", ("change verdicts",)))
 SOURCE_NAMES = tuple(source for _, sources in MEASURES for source in sources)
@@ -68,6 +98,12 @@ def is_id(word):
 def is_slice(word):
     """A slice may also be named in capitals alone, too short to carry any text."""
     return is_id(word) or re.fullmatch(_LETTERS, word) is not None
+
+
+def is_config(value):
+    """Whether `value` is the path of a Wrangler file inside a project, safe to show in a report."""
+    return (len(value) <= MAX_PATH and _WRANGLER.fullmatch(value) is not None
+            and not {".", ".."} & set(value.split("/")) and not value.lower().startswith("www."))
 
 
 def finding_id(rule, subject):
@@ -185,6 +221,41 @@ def _calls(value):
 
 _QUALITY = _record(queries=_count, hit1=_score, hit3=_score, mrr=_score, smoke=_flag)
 _EVIDENCE = _record(path=_text, line=lambda v: _require(type(v) is int and v >= 1))
+
+
+def gaps(row):
+    """The parts a flow's row lacks, as keys of sre.toml."""
+    return [key for key, _ in FLOW_PARTS if not row[key]]
+
+
+_ROWS = _list_of(_record(id=_matches(FLOW_ID.pattern), signal=_flag, slo=_flag, alert=_optional(_day)), MAX_FLOWS)
+
+
+def _config(value):
+    _text(value)
+    _require(is_config(value))
+
+
+_WORKER_ROW = _record(config=_config, env=_optional(_matches(ENV.pattern)), logs=_one_of(True, False, None),
+                      kept=_flag, rate=_score, traces=_flag, persist=_flag, own=_flag,
+                      instead=_one_of(None, *OTHER_FILES))
+
+
+def _worker(row):
+    _WORKER_ROW(row)
+    _require(row["kept"] == (row["logs"] is True and row["persist"] and row["rate"] > 0))
+    _require(row["env"] is not None or not row["own"])
+
+
+_LOGGING = _record(rows=_list_of(_worker, MAX_WORKERS), unlisted=_optional(_count))
+
+
+def _figures(value):
+    _record(flows=_count, covered=_count, rows=_ROWS, in_flow=_count, not_flow=_count, neither=_count,
+            unread_lines=_list_of(_EVIDENCE, MAX_LISTED))(value)
+    rows = value["rows"]
+    _require(value["flows"] == len(rows) == len({row["id"] for row in rows}))
+    _require(value["covered"] == sum(not gaps(row) for row in rows))
 _ID = _matches(r"SRE-(?:%s)-%s" % ("|".join(RULES), _HASH))
 _FINDING = _record(id=_ID, rule=_one_of(*RULES), subject=_text, severity=_one_of(*SEVERITIES),
                    evidence=_list_of(_EVIDENCE), detail=_text, status=_one_of(None, "new", "still open", "not checked"),
@@ -195,7 +266,7 @@ _REPORT = _record(
     compared_with=_optional(_run_id), findings=_list_of(_FINDING, MAX_FINDINGS),
     gone=_list_of(_record(id=_ID, severity=_one_of(*SEVERITIES)), MAX_FINDINGS),
     outcomes=_list_of(_OUTCOME), decisions=_optional(_counts), refused_earlier=_flag,
-    rag_calls=_optional(_calls), rag_quality=_optional(_QUALITY),
+    rag_calls=_optional(_calls), rag_quality=_optional(_QUALITY), coverage=_optional(_figures), logging=_optional(_LOGGING),
     unread=_list_of(_record(source=_text, why=_text)), not_measured=_list_of(_record(source=_text, why=_text, how=_text)))
 
 
@@ -208,6 +279,8 @@ def load_report(text):
     _REPORT(report)
     for names in ([f["id"] for f in report["findings"]], [o["slice"] for o in report["outcomes"]]):
         _require(len(names) == len(set(names)))
+    for figures, source in (("coverage", COVERAGE), ("logging", LOGGING)):
+        _require(report[figures] is None or _state(report, source) == "read")
     for f in report["findings"]:
         unchecked = f["status"] == "not checked"
         _require(unchecked or not f["unreported"])
@@ -346,13 +419,131 @@ def _rag(report):
                % (quality["hit1"], quality["hit3"], quality["mrr"], quality["queries"], smoke))
 
 
+def share(covered, flows):
+    """Rounded down, so that 100% and 0% are only ever exact."""
+    if not flows:
+        return "n/a"
+    return "below 1%" if 0 < covered * 100 < flows else "%d%%" % (covered * 100 // flows)
+
+
+def _flow_row(row):
+    signal, slo = ("yes" if row[key] else "MISSING" for key in ("signal", "slo"))
+    alert = "confirmed " + row["alert"] if row["alert"] else "MISSING"
+    return "  - %s: signal %s, target %s, alert %s" % (row["id"], signal, slo, alert)
+
+
+def _entries(rows):
+    """What to add to sre.toml. The values only the owner knows are left blank, so the file is refused until then."""
+    for row in rows:
+        missing = gaps(row)
+        if not missing:
+            continue
+        start = 'In the [[flow]] with id "%s", straight under its id line' % row["id"]
+        if "signal" in missing:
+            web, job = _SIGNAL_FORMS
+            yield from ("", start + ", one signal, for a web request:", "", "    " + web)
+            yield from ("", "or for a job:", "", "    " + job)
+            start = "and there too"
+        rest = ["    " + _BLANK[key] for key in missing if key in _BLANK]
+        if rest:
+            yield from ("", start + ":", "", *rest)
+
+
+def _coverage(figures):
+    yield ("- %s: %d of %d flows have a signal, a target and an alert (%s)"
+           % (COVERAGE, figures["covered"], figures["flows"], share(figures["covered"], figures["flows"])))
+    yield _DECLARED
+    yield from map(_flow_row, figures["rows"])
+    found = sum(figures[key] for key in ("in_flow", "not_flow", "neither"))
+    yield ("  - Criteria: %d found in docs/plan/ux.md: %d in a flow, %d not a flow, %d in neither"
+           % (found, figures["in_flow"], figures["not_flow"], figures["neither"]))
+    unread = figures["unread_lines"]
+    if unread:
+        stopped = " (the list stops at %d lines, so there may be more)" % MAX_LISTED if len(unread) >= MAX_LISTED else ""
+        yield "  - Lines naming an id that no line defines as a criterion: " + _where(unread) + stopped
+
+
+def worker_name(row):
+    return row["config"] + (", env " + row["env"] if row["env"] else "")
+
+
+def _logs(row):
+    if row["logs"]:
+        return "logs kept" if row["kept"] else "logs not kept"
+    return "logs off" if row["logs"] is False else "logs not stated in the file"
+
+
+def worker_gaps(row):
+    logs = _logs(row)
+    other = [_OTHER_FILE % row["instead"]] if row["instead"] else []
+    return ([] if logs == "logs kept" else [logs]) + other
+
+
+def _worker_line(row):
+    sampled = ", sampling " + share(*Fraction(repr(row["rate"])).as_integer_ratio()) if row["logs"] else ""
+    other = "; " + _OTHER_FILE % row["instead"] if row["instead"] else ""
+    return "  - %s: %s%s, traces %s%s" % (worker_name(row), _logs(row), sampled, "on" if row["traces"] else "off", other)
+
+
+def _workers(figures):
+    rows, unlisted = figures["rows"], figures["unlisted"]
+    yield "- %s: %d %s listed" % (LOGGING, len(rows), "Worker" if len(rows) == 1 else "Workers")
+    yield _AS_WRITTEN
+    yield from map(_worker_line, rows)
+    if unlisted is None:
+        yield "  - Wrangler files not listed: unknown, git could not list the files"
+    else:
+        yield "  - %d tracked Wrangler %s not listed" % (unlisted, "file is" if unlisted == 1 else "files are")
+
+
+def _settings(row):
+    """What turns this Worker's logs on and keeps them, each setting by its full name. A file's own tables and
+    order are not known, so nothing here is a block to paste.
+    """
+    prefix = "env.%s." % row["env"] if row["own"] else ""
+    values = [("enabled", "true")]
+    if not row["persist"]:
+        values.append(("persist", "true"))
+    if not row["rate"]:
+        values.append(("head_sampling_rate", "1"))
+    return ["%sobservability.logs.%s = %s" % (prefix, *pair) for pair in values]
+
+
+def _worker_entry(row):
+    if row["instead"]:
+        return ("For %s, Wrangler uses %s. List that file in its [[worker]] entry instead."
+                % (row["config"], row["instead"]),)
+    return ("In %s, change or add these settings:" % row["config"], "", *("    " + line for line in _settings(row)))
+
+
+def _worker_entries(rows):
+    """Workers that share a file can need the same entry, which is given once."""
+    for entry in dict.fromkeys(map(_worker_entry, filter(worker_gaps, rows))):
+        yield from ("", *entry)
+
+
+def _to_add(report):
+    flows, workers = report["coverage"], report["logging"]
+    entries = [*_entries(flows["rows"] if flows else []), *_worker_entries(workers["rows"] if workers else [])]
+    if entries:
+        yield from ("", "### Entries to add", *entries)
+
+
 def _measure(report, sources):
     for source in sources:
+        if source == COVERAGE and report["coverage"]:
+            yield from _coverage(report["coverage"])
+            continue
+        if source == LOGGING and report["logging"]:
+            yield from _workers(report["logging"])
+            continue
         yield "- %s: %s" % (source, _state(report, source))
         if source == OUTCOMES:
             yield from (_OUTCOME_LINE % dict(o, where=_where(o["evidence"])) for o in report["outcomes"])
         if source == RAG:
             yield from _rag(report)
+    if COVERAGE in sources:
+        yield from _to_add(report)
 
 
 def render(report):
