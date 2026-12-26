@@ -14,6 +14,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import baseline
 import decisions
 import rag_use
 import records
@@ -21,8 +22,9 @@ import report
 from records import MAX_BYTES, Refused, read_capped
 
 
-LATER = ("its records are not read in this version", "arrives in a later version", lambda _project: None)
-SOURCES = tuple((name, *records.READERS.get(name, LATER)) for name in report.SOURCE_NAMES if name != report.RAG)
+READERS = {**records.READERS, report.COVERAGE: (
+    *records.missing(baseline.CONFIG, "list the app's user flows there; see the sre README"), baseline.read)}
+SOURCES = tuple((name, *READERS[name]) for name in report.SOURCE_NAMES if name != report.RAG)
 
 
 def distinct(found):
@@ -34,12 +36,12 @@ def distinct(found):
     return list(by_id.values())
 
 
-def collect(project):
+def collect(project, today=None):
     """A source's reader returns None when the source is absent, else its findings or outcomes."""
     findings, outcomes, unread, not_measured = [], [], [], []
     for name, why, how, read in SOURCES:
         try:
-            found = read(project)
+            found = read(project, today) if read is baseline.read else read(project)
             if found is not None and name != report.OUTCOMES:
                 found = distinct(found)
         except (OSError, ValueError) as error:
@@ -136,7 +138,7 @@ def run_report(args, now):
     runs = runs_folder(project)
     out = checked_out(Path(args.out) if args.out is not None else runs / run, project)
     previous, refused = (load_file(args.previous), False) if args.previous is not None else newest_earlier(runs, run)
-    findings, outcomes, unread, not_measured = collect(project)
+    findings, outcomes, unread, not_measured = collect(project, now.date())
     rag = rag_use.read(args.rag_log, args.rag_eval, now)
     findings += rag["findings"]
     unread += rag["unread"]

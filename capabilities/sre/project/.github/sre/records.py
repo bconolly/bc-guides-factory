@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 import time
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import report
@@ -121,6 +121,8 @@ def fixed_reasons():
     """Any failure to read leaves as Unreadable, so a message never holds a path or text from a record."""
     try:
         yield
+    except Unreadable:
+        raise
     except (OSError, ValueError, RuntimeError, Refused, subprocess.SubprocessError) as error:
         raise Unreadable(_reason(error)) from None
 
@@ -288,6 +290,19 @@ def change_verdicts(project):
 
 def day_of(text):
     return datetime.strptime(text, report.DAY_FORMAT).date()
+
+
+def real_day(text):
+    """The date in a dd/mm/yyyy string, or None."""
+    try:
+        return day_of(text) if isinstance(text, str) and DATE.fullmatch(text) else None
+    except ValueError:
+        return None
+
+
+def ahead(day, today):
+    """An owner ahead of UTC writes tomorrow's date, so only a later one is in the future."""
+    return day - today > timedelta(days=1)
 
 
 def _changed_since(project, runs):
@@ -495,13 +510,14 @@ def review_outcomes(project):
             for name, (counts, cited) in _outcomes(itertools.chain([first], records)).items()]
 
 
-def _missing(name):
-    return "no record in " + name, "add the table the harness keeps there"
+def missing(name, how="add the table the harness keeps there"):
+    """(why, how to turn it on) for a source whose record is absent."""
+    return "no record in " + name, how
 
 
 READERS = {
-    "evals": (*_missing(TASKS), evals),
-    "reviewer misses": (*_missing(EVALS), reviewer_misses),
-    report.OUTCOMES: (*_missing(PROGRESS), review_outcomes),
-    "change verdicts": (*_missing(EVALS), change_verdicts),
+    "evals": (*missing(TASKS), evals),
+    "reviewer misses": (*missing(EVALS), reviewer_misses),
+    report.OUTCOMES: (*missing(PROGRESS), review_outcomes),
+    "change verdicts": (*missing(EVALS), change_verdicts),
 }

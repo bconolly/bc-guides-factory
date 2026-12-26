@@ -1,0 +1,223 @@
+"""Reads docs/sre/sre.toml, the user flows the owner declares, and checks its criteria against docs/plan/ux.md.
+
+Both files are untrusted. Only line numbers, counts and fixed words leave this module, so that nothing
+written in them reaches a report, an error or the terminal.
+"""
+import contextlib
+import re
+from datetime import datetime, timezone
+
+import records
+import report
+
+CONFIG = "docs/sre/sre.toml"
+UX = "docs/plan/ux.md"
+MAX_FLOWS = 200
+MAX_WORKERS = 50
+MAX_TEXT = 500
+MAX_PATH = 200
+MAX_CRITERION = 100
+_CRITERION = r"(?:(?!AC-[0-9])%s/)?AC-[0-9]+" % records._ITEM.pattern
+_DEFINED = re.compile(r"[ \t]*(?:(?:[-*+]|[0-9]+[.)]|###)[ \t]+|\|[ \t]*)?(?:\*\*)?(%s)" % _CRITERION)
+_FENCE = re.compile(r"[ \t]*(?:```|~~~)")
+_QUOTED = re.compile(r"(?<=[\"'])%s(?=[\"'])" % _CRITERION)
+_FLOW_ID = re.compile(r"[a-z][a-z0-9-]{0,39}")
+_ENV = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_WRANGLER = re.compile(r"(?:[A-Za-z0-9._-]{1,64}/)*wrangler\.(?:toml|jsonc?)")
+
+
+def _require(ok, rule):
+    if not ok:
+        raise records.Bad(rule)
+
+
+@contextlib.contextmanager
+def _named(where):
+    """A failure keeps its fixed reason and says which file or entry it is about."""
+    try:
+        with records.fixed_reasons():
+            yield
+    except records.Unreadable as error:
+        raise records.Unreadable("%s: %s" % (where, error)) from None
+
+
+def _table(value, needed, optional=()):
+    return isinstance(value, dict) and set(needed) <= value.keys() <= {*needed, *optional}
+
+
+def _matches(pattern, value):
+    return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def _text(value):
+    return isinstance(value, str) and len(value) <= MAX_TEXT and value.isprintable() and report.visible(value)
+
+
+def _criteria(value):
+    return isinstance(value, list) and all(
+        isinstance(i, str) and len(i) <= MAX_CRITERION and re.fullmatch(_CRITERION, i) for i in value)
+
+
+def _positive(value):
+    return type(value) is int and value > 0
+
+
+def _signal(value, _today):
+    return _table(value, ("service", "method", "route")) and all(map(_text, value.values()))
+
+
+def _slo(value, _today):
+    return (_table(value, ("target", "window_days"), ("max_ms",))
+            and type(value["target"]) in (int, float) and 0 < value["target"] < 100
+            and all(_positive(n) for key, n in value.items() if key != "target"))
+
+
+def _alert(value, today):
+    if not _table(value, ("kind", "confirmed")) or value["kind"] != "platform":
+        return False
+    day = records.real_day(value["confirmed"])
+    return day is not None and not records.ahead(day, today)
+
+
+_PARTS = (("signal", _signal, "signal is not a service, a method and a route"),
+          ("slo", _slo, "slo is not a target above 0 and below 100 over window_days, with an optional max_ms"),
+          ("alert", _alert, "alert is not of kind platform with the date it was confirmed, not in the future"))
+
+
+def _known(entry, *names):
+    _require(entry.keys() <= set(names), "an unknown key")
+
+
+def _flow(entry, seen, today):
+    _known(entry, "id", "criteria", *(name for name, _, _ in _PARTS))
+    _require(_matches(_FLOW_ID, entry.get("id")), "the id is not a lowercase id of up to 40 characters")
+    _require(entry["id"] not in seen["ids"], "the id is used twice")
+    seen["ids"].add(entry["id"])
+    _require(_criteria(entry.get("criteria", [])), "criteria is not a list of criterion ids")
+    seen["criteria"].update(entry.get("criteria", []))
+    for name, ok, rule in _PARTS:
+        _require(name not in entry or ok(entry[name], today), rule)
+
+
+def _not_a_flow(entry, seen, _today):
+    _known(entry, "criteria", "reason")
+    listed = entry.get("criteria")
+    _require(_criteria(listed) and listed, "criteria is not a list of one or more criterion ids")
+    _require(_text(entry.get("reason")), "reason is missing, empty or too long")
+    _require(seen["criteria"].isdisjoint(listed), "a criterion is also in a flow")
+
+
+def _worker(entry, _seen, _today):
+    _known(entry, "config", "env")
+    config = entry.get("config")
+    _require(_matches(_WRANGLER, config) and len(config) <= MAX_PATH and not {".", ".."} & set(config.split("/")),
+             "config is not a path inside the project to wrangler.toml, wrangler.json or wrangler.jsonc")
+    _require("env" not in entry or _matches(_ENV, entry["env"]), "env is not an environment name")
+
+
+_TABLES = (("flow", _flow, MAX_FLOWS), ("not_a_flow", _not_a_flow, records.MAX_ROWS), ("worker", _worker, MAX_WORKERS))
+
+
+def _checked(data, today):
+    _known(data, "schema", *(name for name, _, _ in _TABLES))
+    _require(type(data.get("schema")) is int and data["schema"] == 1, "schema is not 1")
+    config, seen, listed = {}, {"ids": set(), "criteria": set()}, 0
+    for name, check, most in _TABLES:
+        entries = config[name] = data.get(name, [])
+        _require(isinstance(entries, list) and all(isinstance(e, dict) for e in entries),
+                 "%s is not a list of tables" % name)
+        _require(len(entries) <= most, "too many %s entries" % name)
+        for position, entry in enumerate(entries, 1):
+            with _named("%s %d" % (name, position)):
+                check(entry, seen, today)
+            listed += len(entry.get("criteria", []))
+    _require(listed <= records.MAX_ROWS, "too many criteria")
+    return config
+
+
+def _parsed(text):
+    """The parser's own message can quote the file, so it is never passed on."""
+    try:
+        import tomllib
+    except ImportError:
+        raise records.Bad("this Python cannot read TOML, it needs 3.11 or newer") from None
+    try:
+        return tomllib.loads(text)
+    except RecursionError:
+        raise records.Bad("nested too deeply") from None
+    except ValueError:
+        raise records.Bad("not valid TOML") from None
+
+
+def _loaded(project, today):
+    """(the checked tables, the file's text), or None without the file."""
+    with _named(CONFIG):
+        text = records.text_of(project, CONFIG)
+        if text is None:
+            return None
+        return _checked(_parsed(text), today or datetime.now(timezone.utc).date()), text
+
+
+@records.reader
+def load(project, today=None):
+    """The checked tables of sre.toml, or None without the file."""
+    loaded = _loaded(project, today)
+    return loaded and loaded[0]
+
+
+def criteria(text):
+    """{id: the lines that define it}. On lines without a prefix this is the rule of check-owners.sh, but a code
+    block left open is refused, as it would hide every criterion below it.
+    """
+    found, fenced, count = {}, False, 0
+    for n, line in enumerate(text.split("\n"), 1):
+        if _FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and (match := _DEFINED.match(line)):
+            found.setdefault(match[1], []).append(n)
+            count += 1
+            _require(count <= records.MAX_ROWS, "too many criteria")
+    _require(not fenced, "a code block is not closed")
+    return found
+
+
+def classify(config, ids):
+    """(in a flow, marked not a flow, in neither, listed in sre.toml but not among `ids`)."""
+    known = set(ids)
+    flows = {i for entry in config["flow"] for i in entry.get("criteria", [])}
+    skipped = {i for entry in config["not_a_flow"] for i in entry["criteria"]}
+    return flows & known, skipped & known, known - flows - skipped, (flows | skipped) - known
+
+
+def _defined(project):
+    with _named(UX):
+        text = records.text_of(project, UX)
+        _require(text is not None, "missing")
+        found = criteria(text)
+        _require(found, "no acceptance criteria")
+    return found
+
+
+def _lines_naming(text, ids):
+    """The lines of sre.toml that quote one of `ids`. An id written with escapes is not seen: line 1 then."""
+    lines = [n for n, line in enumerate(text.split("\n"), 1) if ids.intersection(_QUOTED.findall(line))]
+    return lines[:records.MAX_ROWS] or [1]
+
+
+@records.reader
+def read(project, today=None):
+    """None without sre.toml, else the findings about the criteria."""
+    loaded = _loaded(project, today)
+    if loaded is None:
+        return None
+    config, text = loaded
+    defined = _defined(project)
+    _, _, neither, gone = classify(config, defined)
+    found = []
+    if neither:
+        found.append(records._finding("unclassified-criterion", UX, "medium", UX,
+                                      sorted(n for i in neither for n in defined[i]), report.UNCLASSIFIED % len(neither)))
+    if gone:
+        found.append(records._finding("criterion-not-found", CONFIG, "medium", CONFIG,
+                                      _lines_naming(text, gone), report.NOT_FOUND % len(gone)))
+    return found

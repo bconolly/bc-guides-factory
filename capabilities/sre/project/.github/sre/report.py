@@ -21,6 +21,11 @@ _HASH = "[0-9a-f]{%d}" % ID_HEX
 ANY_ID = re.compile(r"SRE-[a-z]{1,20}(?:-[a-z]{1,20}){0,5}-" + _HASH)
 CLOSABLE = ("miss-without-eval", "repeated-miss")
 DECISIONS = "decisions"
+COVERAGE = "monitoring coverage"
+UNCLASSIFIED = "Criteria in no flow and not marked not a flow: %d"
+NOT_FOUND = "Criterion ids in docs/sre/sre.toml that docs/plan/ux.md does not have: %d"
+_CRITERIA_ONLY = ("  Only the criteria are checked against docs/sre/sre.toml. No flow's signal, target or alert "
+                  "is judged in this version.")
 _REFUSED_EARLIER = " (one was found but refused: another report version, damaged or altered)"
 _STEM = r"[A-Z]{1,6}-?[0-9]{1,4}"
 _LETTERS = "[A-Z]{2,6}"
@@ -48,8 +53,12 @@ RULES = {
                    "The newest timed rag call is more than %d days old" % RECENT_DAYS),
     "rag-empty": (RAG, "Add entries for what is searched, or retune the search",
                   "At least half of recent searches returned nothing"),
+    "unclassified-criterion": (COVERAGE, "Add each to a flow in docs/sre/sre.toml, or mark it not a flow",
+                               "A criterion is in no flow and not marked not a flow"),
+    "criterion-not-found": (COVERAGE, "Correct or remove the id in docs/sre/sre.toml",
+                            "A criterion in docs/sre/sre.toml is not in docs/plan/ux.md"),
 }
-MEASURES = (("Monitoring coverage", ("monitoring coverage",)),
+MEASURES = (("Monitoring coverage", (COVERAGE,)),
             ("Harness", ("evals", "reviewer misses", OUTCOMES, RAG)),
             ("Change verdicts", ("change verdicts",)))
 SOURCE_NAMES = tuple(source for _, sources in MEASURES for source in sources)
@@ -348,7 +357,10 @@ def _rag(report):
 
 def _measure(report, sources):
     for source in sources:
-        yield "- %s: %s" % (source, _state(report, source))
+        state = _state(report, source)
+        yield "- %s: %s" % (source, state)
+        if source == COVERAGE and state == "read":
+            yield _CRITERIA_ONLY
         if source == OUTCOMES:
             yield from (_OUTCOME_LINE % dict(o, where=_where(o["evidence"])) for o in report["outcomes"])
         if source == RAG:

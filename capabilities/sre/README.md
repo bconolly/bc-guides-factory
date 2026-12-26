@@ -34,9 +34,44 @@ Each run writes `report.md` and `report.json` to `~/.armature-sre/runs/<project>
 | reviewer misses | The `## Reviewer misses` table in `docs/evals.md` |
 | review outcomes | Done rows in each `progress.md`, with slices from the `plan.md` beside it. See [Record folders](#record-folders) |
 | change verdicts | Tables in `docs/evals.md` whose last column is `Verdict` |
+| monitoring coverage | `docs/sre/sre.toml`, and the criteria in `docs/plan/ux.md`. See [Monitoring coverage](#monitoring-coverage) |
 | rag | The files given with `--rag-log` and `--rag-eval`. Both may sit outside the project |
 
 It copies no free text and no quotes from these records into a report. It takes only ids, dates, counts, scores and line numbers, and it names the file. The `rag` files are named "rag call log" and "rag eval", never by their path.
+
+## Monitoring coverage
+
+List the app's user flows in `docs/sre/sre.toml`. In this version only the criteria are checked: no flow's signal, target or alert is judged, and no Wrangler file is read. Reading it needs Python 3.11 or newer.
+
+```toml
+schema = 1
+
+[[flow]]
+id = "place-order"
+criteria = ["AC-3", "FEAT-cart/AC-1"]
+signal = { service = "shop-api", method = "POST", route = "/orders/:id" }
+slo = { target = 99.5, window_days = 7, max_ms = 800 }
+alert = { kind = "platform", confirmed = "20/12/2026" }
+
+[[not_a_flow]]
+criteria = ["AC-9"]
+reason = "build-time check"
+
+[[worker]]
+config = "wrangler.jsonc"
+env = "production"
+```
+
+| Table | Keys |
+|---|---|
+| `[[flow]]` | `id` (a lowercase letter, then up to 39 lowercase letters, digits or `-`; used once). Optional: `criteria`, `signal` (all of `service`, `method`, `route`), `slo` (`target` above 0 and below 100, `window_days`, optional `max_ms`), `alert` (`kind = "platform"` and the date you confirmed it, not in the future) |
+| `[[not_a_flow]]` | `criteria` (one or more, none of them in a flow) and `reason` |
+| `[[worker]]` | `config`, the path inside the project to a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`. Optional: `env` |
+
+- Unknown keys are refused. So are more than 200 flows, 50 Workers or 2000 criteria.
+- A criterion is a line of `docs/plan/ux.md`, outside fenced code, that starts with `AC-<n>` or `<item id>/AC-<n>`, as a list item, a table row, a `###` heading or plain text.
+- The source is INCOMPLETE when `sre.toml` breaks a rule, or `ux.md` is missing, has no criteria or leaves a code block open. The report names the file, the entry by its position and the rule, never the text.
+- The report takes no text from either file: only counts and line numbers.
 
 ## Rag use
 
@@ -62,6 +97,8 @@ The report's format is now version 3, so the first run with it cannot compare wi
 | `verdict-missing` | low | Rows in a `Verdict` table have no verdict (`helped`, `hurt`, `no observed effect` or `confounded`) |
 | `rag-unused` | low | The newest timed call in the `rag` call log is more than 30 days old |
 | `rag-empty` | low | At least 10 searches in the last 30 days, and at least half of them returned nothing |
+| `unclassified-criterion` | medium | Criteria in `ux.md` are in no flow and not marked not a flow. It cites their lines |
+| `criterion-not-found` | medium | `sre.toml` names a criterion that `ux.md` does not have. It cites the lines of `sre.toml` |
 
 Review outcomes are counts for each slice. They are not findings.
 
@@ -152,5 +189,5 @@ After the upgrade that added the item ids in [Task ids](#task-ids), a miss row n
 - A decision that is not committed still counts.
 - In a project folder owned by another user, the head reads "unknown" and checks that use git can fail.
 - Review outcomes for tasks with no row in the `plan.md` beside their `progress.md` read "unknown". A fix task is the exception: it reads as the id before `-fixN`.
-- Monitoring coverage is not measured in this version.
+- Monitoring coverage checks only the criteria in this version. No finding there does not mean the flows are monitored.
 - The command changes no evals, plans or code.
