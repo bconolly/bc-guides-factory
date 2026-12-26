@@ -777,6 +777,7 @@ check "the token check fails when artificer.md names a token armature.css lacks"
 check "artificer.md says to copy armature.css into a <style> block and keeps the no-external rule" has_all "$T/$DES" 'docs/plan/mockups/armature.css' 'copy the file'"'"'s contents into a `<style>` block' 'do not link it' 'no external scripts, styles or fonts'
 check "ux step 3 points the artificer at armature.css" sh -c "grep -E '^3\\. ' '$T/$UXS' | grep -qF 'docs/plan/mockups/armature.css'"
 check "artificer.md tells the artificer to use the owner's own tokens when armature.css is replaced" has_all "$T/$DES" 'replaced `armature.css`' "use its tokens" 'keep every other rule, including the stop rule'
+check "artificer.md holds the seven plainer-mockup rules" has_all "$T/$DES" 'cut any text the user can act without' 'Never invent metrics, customer names, quotes or testimonials' 'No eyebrow labels' 'One dominant element per screen' '`<screen>-<state>.html`' 'a modal never opens another modal' 'check each mockup against these rules'
 check "artificer.md tells the artificer to stop on @import, url( or </ in armature.css" has_all "$T/$DES" 'Stop and report' 'in any letter case' '`@import`' '`url(`' '`image-set(`' '`image(`' 'a backslash' '`</`'
 self_contained_css() { [ -s "$1" ] && ! grep -qiE '@import|url\(|image(-set)?\(|\\|</' "$1"; }
 check "armature.css has no @import, url( or </ in root or template" sh -c "$(declare -f self_contained_css); self_contained_css '$T/$ARM' && self_contained_css '$ROOT/$ARM'"
