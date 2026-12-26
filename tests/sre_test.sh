@@ -64,12 +64,37 @@ def scores(r):
     return {"queries": r.randint(1, 500), "hit1": r.random(), "hit3": 1.0, "mrr": 0.0, "smoke": r.random() < 0.5}
 
 
+def figures(r):
+    rows = [{"id": "f%d" % n, "signal": r.random() < 0.7, "slo": r.random() < 0.7, "alert": r.choice([None, "24/12/2026"])}
+            for n in range(r.randint(0, 3))]
+    covered = sum(row["signal"] and row["slo"] and row["alert"] is not None for row in rows)
+    return {"flows": len(rows), "covered": covered, "rows": rows, "in_flow": r.randint(0, 9), "not_flow": r.randint(0, 9),
+            "neither": r.randint(0, 9), "unread_lines": evidence(r)}
+
+
+def logging_rows(r):
+    rows = []
+    for n in range(r.randint(0, 3)):
+        logs, rate, persist = r.choice([None, True, False]), r.choice([0.0, 0.5, 1.0]), r.random() < 0.7
+        env = r.choice([None, "production"])
+        rows.append({"config": "w%d/wrangler.toml" % n, "env": env, "logs": logs, "persist": persist,
+                     "own": env is not None and r.random() < 0.5,
+                     "kept": logs is True and persist and rate > 0, "rate": rate, "traces": r.random() < 0.5,
+                     "instead": r.choice([None, "wrangler.json in this folder", "wrangler.jsonc in a parent folder"])})
+    return {"rows": rows, "unlisted": r.choice([None, 0, 3])}
+
+
 def made(r, found=None, unread=None, not_measured=None):
-    return {"schema": report.SCHEMA, "decisions": None, "refused_earlier": False, "run": "20261224T140500%06dZ" % r.randrange(10**6), "head": r.choice(["unknown", "a" * 40]),
+    one = {"schema": report.SCHEMA, "coverage": None, "logging": None, "decisions": None, "refused_earlier": False, "run": "20261224T140500%06dZ" % r.randrange(10**6), "head": r.choice(["unknown", "a" * 40]),
             "compared_with": None, "findings": findings(r) if found is None else found, "gone": [],
             "rag_calls": calls(r), "rag_quality": scores(r),
             "unread": off(r) if unread is None else unread, "outcomes": outcomes(r),
             "not_measured": off(r, how=1) if not_measured is None else not_measured}
+    if report.COVERAGE not in unchecked(one) and r.random() < 0.7:
+        one["coverage"] = figures(r)
+    if "worker logging" not in unchecked(one) and r.random() < 0.7:
+        one["logging"] = logging_rows(r)
+    return one
 
 
 def unchecked(one):
@@ -163,7 +188,7 @@ def junk(r, depth=0):
     keys = ["schema", "run", "head", "compared_with", "findings", "gone", "unread", "not_measured", "id", "rule",
             "subject", "severity", "evidence", "detail", "status", "path", "line", "source", "why", "how",
             "outcomes", "slice", "tasks", "fixed", "decisions", "merged", "reported", "unraised", "refused_earlier",
-            "rag_calls", "rag_quality", "total", "recent", "searches", "empty", "first", "last", "hit1", "queries", "smoke"]
+            "rag_calls", "rag_quality", "coverage", "flows", "covered", "rows", "slo", "alert", "workers", "total", "recent", "searches", "empty", "first", "last", "hit1", "queries", "smoke"]
     return {r.choice(keys): junk(r, depth + 1) for _ in range(r.randint(0, 4))}
 
 
@@ -711,7 +736,7 @@ check "the report is written outside the repo, as report.md and report.json" bas
 check "  ...under the project's name and a hash of its path" grep -qE '/runs/proj-[0-9a-f]{8}/[0-9]{8}T[0-9]{12}Z$' <<<"$FIRST"
 check "  ...and its path is printed" grep -qF "$FIRST/report.md" "$W/out"
 check "the report names the head and no earlier run" grep -qx "Project head $SHA. Compared with: no earlier run." "$FIRST/report.md"
-for s in evals 'reviewer misses' 'review outcomes' 'change verdicts' 'monitoring coverage' rag; do
+for s in evals 'reviewer misses' 'review outcomes' 'change verdicts' 'monitoring coverage' 'worker logging' rag; do
   check "$s reads not measured" grep -qx -- "- $s: not measured" "$FIRST/report.md"
   check "  ...and says why" grep -q "^| $s |" "$FIRST/report.md"
 done
@@ -883,7 +908,7 @@ LONG_IDS = ", ".join("T%d%s" % (1000 + i, ".1111" * 7) for i in range(records.MA
 def loads(found, outcomes=()):
     one = {"schema": report.SCHEMA, "decisions": None, "refused_earlier": False, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None,
            "rag_calls": None, "rag_quality": None,
-           "findings": list({f["id"]: f for f in found}.values()), "gone": [], "unread": [], "not_measured": [],
+           "findings": list({f["id"]: f for f in found}.values()), "gone": [], "unread": [], "not_measured": [], "coverage": None, "logging": None,
            "outcomes": list(outcomes)}
     one = report.compare(None, one)
     return report.load_report(json.dumps(one))
@@ -1666,7 +1691,7 @@ WORDS = ["accepted", "declined", "no-eval", "merged"]
 NOW, BROKEN = datetime.datetime(2026, 12, 24, 14, 5, tzinfo=datetime.timezone.utc), []
 EMPTY = {"schema": report.SCHEMA, "run": "20261224T140500000000Z", "head": "unknown", "compared_with": None, "gone": [],
          "outcomes": [], "unread": [], "not_measured": [], "decisions": None, "refused_earlier": False,
-         "rag_calls": None, "rag_quality": None}
+         "rag_calls": None, "rag_quality": None, "coverage": None, "logging": None}
 IDS = [report.finding_id("miss-without-eval", n) for n in "abc"] + ["SRE-slo-missed-0000000000000000"]
 PIECES = ["\t", "\n", "\r\n", " ", "24/12/2026", "31/02/2026", "2026-12-24", "\u0662", "SRE-", "-1f0c9a2e1f0c9a2e", *IDS, *WORDS, *NOISE]
 
@@ -2037,6 +2062,1294 @@ check "the command takes both files, from outside the project" exits 0 python3 -
 has rg7 "- rag: read"
 clean rg7
 
+cat > "$W/cov.py" <<'PY'
+import contextlib, datetime, io, json, os, re, subprocess, sys, tempfile, time, tomllib, tracemalloc
+from pathlib import Path
+from props import rng
+import baseline, records, report, sre
+
+TODAY = datetime.date(2026, 12, 24)
+NOW = datetime.datetime(2026, 12, 24, 14, 5, tzinfo=datetime.timezone.utc)
+MARK = "c4nary"
+SOURCE = "monitoring coverage"
+IDS = ["AC-1", "AC-2", "AC-10", "FEAT-cart/AC-1", "BUG-7/AC-2"]
+WHY = re.compile(r"docs/(?:sre/sre\.toml|plan/ux\.md): (?:(?:flow|not_a_flow|worker) [0-9]+: )?[A-Za-z0-9_ ,.()-]+")
+UX = "# UX\n\n## Acceptance criteria\n\n" + "".join("- %s: text\n" % i for i in IDS)
+FLOW = {"id": "place-order", "criteria": ["AC-1", "FEAT-cart/AC-1"],
+        "signal": {"service": "shop-api", "method": "POST", "route": "/orders/:id"},
+        "slo": {"target": 99.5, "window_days": 7, "max_ms": 800}, "alert": {"kind": "platform", "confirmed": "20/12/2026"}}
+OTHER = {"criteria": ["AC-2"], "reason": "build-time check"}
+WORKER = {"config": "apps/api/wrangler.jsonc", "env": "production"}
+
+
+def value(v):
+    if isinstance(v, dict):
+        return "{ %s }" % ", ".join("%s = %s" % (json.dumps(k), value(x)) for k, x in v.items())
+    if isinstance(v, list):
+        return "[%s]" % ", ".join(map(value, v))
+    return json.dumps(v)
+
+
+def toml(schema=1, **tables):
+    text = "" if schema is None else "schema = %s\n" % value(schema)
+    for name, entries in tables.items():
+        if not (isinstance(entries, list) and entries and all(isinstance(e, dict) for e in entries)):
+            text = "%s = %s\n%s" % (name, value(entries), text)
+            continue
+        for entry in entries:
+            text += "\n[[%s]]\n%s" % (name, "".join("%s = %s\n" % (json.dumps(k), value(v)) for k, v in entry.items()))
+    return text
+
+
+def project(folder, sre_toml=None, ux=UX):
+    for name, text in ((baseline.CONFIG, sre_toml), (baseline.UX, ux)):
+        path = Path(folder) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.unlink(missing_ok=True)
+        if text is not None:
+            path.write_bytes(text if isinstance(text, bytes) else text.encode())
+    return Path(folder)
+
+
+def read(folder, sre_toml, ux=UX):
+    found = baseline.read(project(folder, sre_toml, ux), TODAY)
+    return found and found[0]
+
+
+def why(folder, sre_toml, ux=UX):
+    try:
+        found = read(folder, sre_toml, ux)
+    except records.Unreadable as error:
+        assert WHY.fullmatch(str(error)) and MARK not in str(error), ascii(str(error))
+        return str(error)
+    raise AssertionError("read: %r" % (found,))
+
+
+def run(folder, *args):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = sre.main(["report", "--project", str(folder), *args], now=NOW)
+    return code, out.getvalue() + err.getvalue()
+
+
+def absent_and_present():
+    with tempfile.TemporaryDirectory() as made:
+        assert read(made, None) is None and read(made, None, None) is None
+        assert read(made, toml(flow=[FLOW], not_a_flow=[OTHER], worker=[WORKER]), "- AC-1: a\n- FEAT-cart/AC-1: b\n- AC-2: c\n") == []
+        assert read(made, toml(flow=[{"id": "a"}], worker=[{"config": "wrangler.toml"}]), "- AC-1: a\n")[0]["rule"] == "unclassified-criterion"
+
+
+def findings_cite_their_lines():
+    with tempfile.TemporaryDirectory() as made:
+        text = toml(flow=[dict(FLOW, criteria=["AC-1", "AC-99", "FEAT-gone/AC-1"])], not_a_flow=[OTHER])
+        one, two = read(made, text)
+        assert (one["rule"], one["severity"], one["subject"]) == ("unclassified-criterion", "medium", "docs/plan/ux.md"), one
+        assert one["detail"] == "Criteria in no flow and not marked not a flow: 3"
+        assert one["evidence"] == [{"path": "docs/plan/ux.md", "line": n} for n in (7, 8, 9)], one
+        line = next(n for n, t in enumerate(text.split("\n"), 1) if "AC-99" in t)
+        assert (two["rule"], two["severity"], two["subject"]) == ("criterion-not-found", "medium", "docs/sre/sre.toml"), two
+        assert two["detail"] == "Criterion ids in docs/sre/sre.toml that docs/plan/ux.md does not have: 2"
+        assert two["evidence"] == [{"path": "docs/sre/sre.toml", "line": line}], two
+        noted = ('schema = 1\n# was "AC-99"\n[[not_a_flow]]\ncriteria = [\n  "AC-99",\n  \'AC-99\', "AC-99",\n]\n'
+                 'reason = "replaced \'AC-99\' by hand"  #"AC-99"\n')
+        assert read(made, noted, "- AC-1: a\n")[1]["evidence"] == [{"path": "docs/sre/sre.toml", "line": n} for n in (5, 6)]
+        escaped = 'schema = 1\n[[not_a_flow]]\ncriteria = ["\\u0041C-99"]\nreason = "x"\n'
+        assert read(made, escaped, "- AC-1: a\n")[1]["evidence"] == [{"path": "docs/sre/sre.toml", "line": 3}]
+
+
+def an_unknown_criterion_is_cited_where_it_is_written():
+    head = "schema = 1\n[[not_a_flow]]\nreason = 'x'\n"
+    written = (('["""AC-99"""]', 4), ('["""\nAC-99"""]', 5), ("[\n'''\nAC-99''']", 6), ('["""\\\n\n   AC-99"""]', 6),
+               ('["""\n\\u0041C-99"""]', 5), ('["""AC-\\\n99"""]', 4), ('["""\r\nAC-99""", \'AC-99\']', 5))
+    with tempfile.TemporaryDirectory() as made:
+        for value_, line in written:
+            found = read(made, head + "criteria = %s\n" % value_, "- AC-1: a\n")
+            [gone] = [f for f in found if f["rule"] == "criterion-not-found"]
+            assert gone["evidence"] == [{"path": "docs/sre/sre.toml", "line": line}], (value_, gone["evidence"])
+
+
+def broken_entries_name_position_and_rule():
+    bad = [
+        ("schema", toml(schema=None)), ("schema", toml(schema=2)), ("schema", toml(schema=True)), ("schema", ""),
+        ("unknown key", toml(**{MARK: 1})), ("list of tables", toml(flow=MARK)), ("list of tables", toml(worker=[1])),
+        ("flow 1: an unknown key", toml(flow=[dict(FLOW, **{MARK: 1})])),
+        ("flow 2: the id", toml(flow=[FLOW, dict(FLOW, id=MARK.upper())])),
+        ("flow 1: the id", toml(flow=[dict(FLOW, id="a" * 41)])),
+        ("flow 1: the id", toml(flow=[{"criteria": []}])),
+        ("flow 2: the id is used twice", toml(flow=[FLOW, FLOW])),
+        ("flow 1: criteria", toml(flow=[dict(FLOW, criteria=MARK)])),
+        ("flow 1: criteria", toml(flow=[dict(FLOW, criteria=[MARK])])),
+        ("flow 1: criteria", toml(flow=[dict(FLOW, criteria=["AC-1 " + MARK])])),
+        ("not_a_flow 1: criteria", toml(not_a_flow=[dict(OTHER, criteria=[])])),
+        ("not_a_flow 1: reason", toml(not_a_flow=[{"criteria": ["AC-1"]}])),
+        ("not_a_flow 1: reason", toml(not_a_flow=[dict(OTHER, reason=" ")])),
+        ("not_a_flow 1: an unknown key", toml(not_a_flow=[dict(OTHER, **{MARK: 1})])),
+        ("not_a_flow 1: a criterion is also in a flow", toml(flow=[FLOW], not_a_flow=[dict(OTHER, criteria=["AC-1"])])),
+        ("worker 1: an unknown key", toml(worker=[dict(WORKER, **{MARK: 1})])),
+        ("worker 2: env", toml(worker=[WORKER, dict(WORKER, env=MARK + " x")])),
+        ("worker 2: the config and env are listed twice", toml(worker=[WORKER, WORKER])),
+        ("worker 3: the config and env are listed twice",
+         toml(worker=[{"config": "wrangler.toml"}, WORKER, {"config": "wrangler.toml"}])),
+        ("not valid TOML", "\ufeff" + toml()),
+        ("worker 1: env", toml(worker=[dict(WORKER, env="a" * 65)])),
+        ("too many", toml(flow=[dict(FLOW, id="f%d" % n) for n in range(201)])),
+        ("too many", toml(worker=[WORKER] * 51)),
+        ("too many", toml(flow=[dict(FLOW, criteria=["AC-%d" % n for n in range(2001)])])),
+        ("not valid TOML", "schema = 1\n%s = = 1\n" % MARK), ("not valid TOML", "schema = %s\n" % ("9" * 5000)),
+        ("nested too deeply", "schema = 1\na = " + "[" * 100000), ("not UTF-8", b"schema = 1\n# " + MARK.encode() + b"\xff"),
+        ("too large", b"#" * (records.MAX_BYTES + 1)), ("too large", "schema = 1\n" + "#" * (256 * 1024)),
+        ("not_a_flow 1: a criterion is also in a flow",
+         toml(flow=[{"id": "a", "criteria": ["AC-1"]}, {"id": "b", "criteria": ["AC-2"]}], not_a_flow=[dict(OTHER, criteria=["AC-1"])])),
+    ]
+    for config in (None, "/wrangler.toml", "../wrangler.toml", "a/../wrangler.toml", "./wrangler.toml", "a//wrangler.toml",
+                   "a b/wrangler.toml", "www.example.com/wrangler.toml", "WwW.a/b/wrangler.json", "wrangler.yaml", "wrangler.toml.bak", "my-wrangler.toml", "a/" * 100 + "wrangler.json", 1):
+        bad.append(("worker 1: config", toml(worker=[{} if config is None else {"config": config}])))
+    signal, slo, alert = FLOW["signal"], FLOW["slo"], FLOW["alert"]
+    for key, values in (
+            ("signal", [MARK, {"service": MARK}, dict(signal, route=""), dict(signal, method=1), dict(signal, extra=MARK),
+                        dict(signal, service="a" * 501), dict(signal, route=MARK + "\n"), {"job": "nightly"},
+                        {"service": "a", "job": ""}, {"service": "a", "job": "b", "method": "GET"}, dict(signal, job="b"),
+                        {"service": "a", "method": "GET"}]),
+            ("slo", [1, {"target": 99}, {"window_days": 7}, dict(slo, target=0), dict(slo, target=100), dict(slo, target=MARK),
+                     dict(slo, target=True), dict(slo, window_days=0), dict(slo, window_days=1.5), dict(slo, max_ms=-1),
+                     dict(slo, extra=1), dict(slo, window_days=91), dict(slo, window_days=10**30),
+                     dict(slo, max_ms=600001)]),
+            ("alert", [MARK, {"kind": "platform"}, dict(alert, kind="sre-check"), dict(alert, confirmed=""),
+                       dict(alert, confirmed="31/02/2026"), dict(alert, confirmed="2026-12-20"),
+                       dict(alert, confirmed="26/12/2026"), dict(alert, extra=1)])):
+        bad += [("flow 1: %s" % key, toml(flow=[dict(FLOW, **{key: v})])) for v in values]
+    with tempfile.TemporaryDirectory() as made:
+        for want, text in bad:
+            said = why(made, text)
+            assert said.startswith("docs/sre/sre.toml") and want in said, (want, said, text[:200])
+        for change in ({"alert": dict(alert, confirmed="25/12/2026"), "slo": {"target": 99, "window_days": 1}},
+                       {"slo": {"target": 99.99, "window_days": 90, "max_ms": 600000}},
+                       {"signal": {"service": "billing", "job": "nightly invoice"}}):
+            assert read(made, toml(flow=[dict(FLOW, **change)])) != [], change
+        assert read(made, "schema = 1\n" + "#" * (256 * 1024 - 11), "- AC-1: a\n") != []
+        apart = [WORKER, dict(WORKER, env="staging"), {"config": WORKER["config"]}, {"config": "a/www.b/wrangler.toml"}]
+        assert read(made, toml(worker=apart)) is not None
+        said = why(made, toml(flow=[dict(FLOW, alert=dict(alert, confirmed="26/12/2026"))]))
+        assert said.endswith("not after tomorrow (UTC)"), said
+
+
+def nothing_to_check_against_is_not_covered():
+    text = toml(flow=[FLOW])
+    with tempfile.TemporaryDirectory() as made:
+        assert why(made, text, None) == "docs/plan/ux.md: missing"
+        for ux in ("", "# UX\n\nAC1 and see AC-1 later\n", "```\n- AC-1: a\n```\n", "- ac-1: a\n"):
+            assert why(made, text, ux) == "docs/plan/ux.md: no acceptance criteria", ux
+        assert why(made, text, "- AC-1: a\n```\n- AC-2: b\n") == "docs/plan/ux.md: a code block is not closed"
+        assert why(made, text, b"- AC-1: a \xff\n") == "docs/plan/ux.md: not UTF-8 text"
+        assert why(made, text, "- AC-1: a\n" * 2001) == "docs/plan/ux.md: too many criteria"
+        for name in (baseline.CONFIG, baseline.UX):
+            path = project(made, text) / name
+            path.rename(path.with_suffix(".real"))
+            path.symlink_to(path.with_suffix(".real"))
+            try:
+                baseline.read(Path(made), TODAY)
+                raise AssertionError(name)
+            except records.Unreadable as error:
+                assert str(error) == "%s: a symbolic link" % name
+            path.unlink()
+
+
+def random_case(r):
+    ids = r.sample(IDS, r.randint(1, len(IDS)))
+    lines = [(i, r.choice(["- %s: a\n", "| %s | a |\n", "1. **%s** a\n", "### %s\n"]) % i) for i in ids for _ in range(r.randint(1, 2))]
+    lines = r.sample(lines, len(lines))
+    ux, at = "".join(line for _, line in lines), {i: [n for n, (was, _) in enumerate(lines, 1) if was == i] for i in ids}
+    named, free = r.sample(IDS, r.randint(0, len(IDS))), []
+    skipped = [named.pop() for _ in range(r.randint(0, len(named)))]
+    flows = [{"id": "f%d" % n, "criteria": r.sample(named, r.randint(0, len(named)))} for n in range(r.randint(0, 3))]
+    flows.append({"id": "rest", "criteria": named})
+    others = [{"criteria": skipped, "reason": "r"}] if skipped else free
+    return at, ux, set(named), set(skipped), toml(flow=flows, **({"not_a_flow": others} if others else {}))
+
+
+def every_criterion_is_in_one_place():
+    seen = set()
+    with tempfile.TemporaryDirectory() as made:
+        for seed in range(300):
+            at, ux, named, skipped, text = random_case(rng(seed))
+            folder = project(made, text, ux)
+            found = baseline.criteria(ux)
+            assert found == at, seed
+            in_flow, not_flow, neither, gone = baseline.classify(baseline.load(folder, TODAY), found)
+            assert sorted([*in_flow, *not_flow, *neither]) == sorted(found), seed
+            assert in_flow == named & set(found) and not_flow == skipped & set(found), seed
+            assert gone == (named | skipped) - set(found), seed
+            rules = {f["rule"]: f for f in baseline.read(folder, TODAY)[0]}
+            assert ("unclassified-criterion" in rules) == bool(neither), seed
+            assert ("criterion-not-found" in rules) == bool(gone), seed
+            if neither:
+                cited = [e["line"] for e in rules["unclassified-criterion"]["evidence"]]
+                assert cited == sorted(n for i in neither for n in at[i]), seed
+            seen |= {bool(neither), bool(gone) + 2}
+    assert seen == {True, False, 2, 3}
+
+
+def mangled(r):
+    good = toml(flow=[FLOW], not_a_flow=[OTHER], worker=[WORKER]).encode()
+    pick = r.randrange(5)
+    if pick == 0:
+        return bytes(r.randrange(256) for _ in range(r.randint(0, 60)))
+    if pick == 1:
+        return good[:r.randrange(len(good))]
+    if pick == 2:
+        at = r.randrange(len(good))
+        return good[:at] + r.choice([MARK.encode(), b'"', b"[", b"=", b"\x00", b"\xff", b"\n"]) + good[at + r.randint(0, 3):]
+    if pick == 3:
+        tables = {"flow": [json.loads(json.dumps(FLOW))], "not_a_flow": [dict(OTHER)], "worker": [dict(WORKER)]}
+        entry = tables[r.choice(sorted(tables))][0]
+        key = r.choice([*sorted(entry), MARK])
+        holder = entry[key] if isinstance(entry.get(key), dict) and r.random() < 0.7 else entry
+        holder[r.choice(sorted(holder)) if holder is not entry else key] = r.choice(
+            [1, -1, 1.5, True, MARK, "", [], {}, [MARK], {MARK: MARK}, 10**30, "01/01/2030", "AC-1"])
+        return toml(**tables).encode()
+    return good
+
+
+def any_bytes_are_read_or_refused():
+    seen = set()
+    with tempfile.TemporaryDirectory() as made:
+        for seed in range(1500):
+            r = rng(seed)
+            try:
+                found = read(made, mangled(r), UX if r.random() < 0.9 else mangled(r))
+            except records.Unreadable as error:
+                assert WHY.fullmatch(str(error)) and MARK not in str(error), (seed, ascii(str(error)))
+                seen.add("refused")
+            else:
+                assert MARK not in json.dumps(found), seed
+                seen.add("read")
+    assert seen == {"read", "refused"}
+
+
+def marked(r):
+    note = "%s %d" % (MARK, r.randrange(1000))
+    flow = dict(FLOW, id=r.choice(["a", "b"]), criteria=r.choice([["AC-1"], ["AC-99"], ["%s/AC-1" % MARK]]),
+                signal={"service": note, "method": note, "route": "/" + note})
+    tables = {"flow": [flow], "not_a_flow": [{"criteria": ["AC-2"], "reason": note}]}
+    break_it = r.randrange(6)
+    if break_it == 1:
+        flow["id"] = note
+    elif break_it == 2:
+        flow[r.choice(["criteria", "slo", "alert"])] = note
+    elif break_it == 3:
+        tables[note] = note
+    elif break_it == 4:
+        tables["worker"] = [{"config": note, "env": note}]
+    text = toml(**tables) + "# %s\n" % note
+    if break_it == 5:
+        text += "%s = \n" % MARK
+    ux = "# %s\n\n- AC-1: %s\n- AC-2 %s\n- AC-3: %s\n- %s/AC-4: %s\n%s AC-77 %s/AC-78\n" % (
+        note, note, note, note, MARK, note, note, MARK * 12)
+    return text, ux
+
+
+def no_marked_text_reaches_any_output():
+    codes = set()
+    with tempfile.TemporaryDirectory() as made:
+        for seed in range(100):
+            folder = project(Path(made) / "p", *marked(rng(seed)))
+            out = Path(made) / str(seed)
+            code, said = run(folder, "--out", str(out))
+            written = said + (out / "report.md").read_text(encoding="utf-8") + (out / "report.json").read_text(encoding="utf-8")
+            assert MARK not in written, seed
+            report.load_report((out / "report.json").read_text(encoding="utf-8"))
+            codes.add(code)
+    assert codes == {0, 1}
+
+
+def like_check_owners():
+    script = os.environ["CHECK_OWNERS"]
+    pieces = ["", " ", "\t", "-", "*", "+", "1.", "12)", "###", "#", "|", "/", "**", "AC-", "AC-1", "AC-2", "AC-30", "ac-4", "AC-x", ":", "x", "```", "~~~", "`", "\r", "é"]
+    seen = set()
+    with tempfile.TemporaryDirectory() as made:
+        plan = Path(made) / "plan.md"
+        for seed in range(400):
+            r = rng(seed)
+            lines = ["".join(r.choice(pieces) for _ in range(r.randint(0, 6))) for _ in range(r.randint(1, 8))]
+            lines = [line for line in lines if not line.startswith("## ")]
+            text = "\n".join(lines) + "\n"
+            open_fence = sum(bool(re.match(r"[ \t]*(```|~~~)", line)) for line in lines) % 2
+            try:
+                mine = set(baseline.criteria(text))
+            except records.Bad as error:
+                assert open_fence and str(error) == "a code block is not closed", (seed, lines)
+                seen.add("open")
+                continue
+            assert not open_fence, (seed, lines)
+            plan.write_bytes(("## UX and acceptance criteria\n" + text).encode())
+            out = subprocess.run(["bash", script, str(plan)], capture_output=True, text=True).stdout
+            assert {i for i in mine if "/" not in i} == set(re.findall(r"AC-[0-9]+", out)), (seed, lines, out)
+            seen.add("some" if mine else "none")
+    assert seen == {"open", "some", "none"}
+    assert set(baseline.criteria("- FEAT-cart/AC-1: a\n| **BUG-7/AC-2** |\nx FEAT-a/AC-3\n")) == {"FEAT-cart/AC-1", "BUG-7/AC-2"}
+
+
+DEEP = "a." * 40 + "a"
+QUOTED = ['"a.b\\"c"', "'x#\"'", '"# not a comment"', '''"""\nq "" \\""" still\n"""''', '''"""ends in quotes"""""''',
+          "'''\nit's \"\"\"\n'''''", '"%s"' % DEEP, "1.5", "1979-05-27T07:32:00.999999Z", "[1.5, 2.5, 3.5]",
+          '{ "%s" = 1.5, b.c = "d" }' % DEEP]
+
+
+def dotted_parts(r):
+    """With the name before it, a key of 1 to records.MAX_KEY_DOTS dots."""
+    return ".".join("a" * r.choice([records.MAX_KEY_DOTS, r.randint(1, records.MAX_KEY_DOTS)]))
+
+
+def ordinary(r):
+    lines = []
+    for n in range(r.randint(0, 8)):
+        lines.append(r.choice(['k%d = %s' % (n, r.choice(QUOTED)), 'k%d."%s".\'%s\' = 1' % (n, DEEP, DEEP),
+                               "# %s \" ''' \"\"\"" % DEEP, "[t%d.%s]" % (n, dotted_parts(r)), "",
+                               "k%d.%s = 1" % (n, dotted_parts(r)),
+                               "[[l.m%d]]" % (n % 2), "v%d = [%s]" % (n, ", ".join(["1.25"] * r.randint(17, 40)))]))
+    return r.choice(["\n", "\r\n"]).join(lines) + "\n"
+
+
+def ordinary_toml_is_never_refused():
+    for seed in range(1000):
+        text = ordinary(rng(seed))
+        assert records.toml_of(text, records.MAX_BYTES) == tomllib.loads(text), (seed, text)
+
+
+def dotted(r):
+    dot = r.choice([".", " . ", "\t.\t"])
+    key = dot.join(r.choice(["a", "0", "-", '"a"', "'a'", '"."', '""']) for _ in range(r.randint(18, 60)))
+    return r.choice(["%s = 1", "[%s]", "[[%s]]", "x = { %s = 1 }", "x = [{ y = 1, %s = 1 }]"]) % key
+
+
+def a_deep_key_is_refused_wherever_it_is():
+    for seed in range(1000):
+        r = rng(seed)
+        text = ordinary(r) + dotted(r) + r.choice(["", "\n", "\r\n", " #c"])
+        try:
+            records.toml_of(text, records.MAX_BYTES)
+        except records.Bad as error:
+            assert str(error) == "a key has too many dotted parts", (seed, str(error), text)
+        else:
+            raise AssertionError((seed, text))
+
+
+SOUP = ['"', "'", '"""', "'''", "\\", "#", "\n", "\r\n", "\r", " ", "=", "k", "1", ".", "[", "]", "{", "}", ",", 'a = "', "b = '"]
+
+
+def nothing_before_a_deep_key_hides_it():
+    valid = 0
+    for seed in range(20000):
+        r = rng(seed)
+        text = "".join(r.choice(SOUP) for _ in range(r.randint(0, 12))) + "\n%s = 1\n" % ("z." * 17 + "z")
+        try:
+            tomllib.loads(text)
+            expected = ("a key has too many dotted parts",)
+            valid += 1
+        except ValueError:
+            expected = ("a key has too many dotted parts", "not valid TOML")
+        try:
+            records.toml_of(text, records.MAX_BYTES)
+        except records.Bad as error:
+            assert str(error) in expected, (seed, str(error), text)
+        else:
+            raise AssertionError((seed, text))
+    assert valid > 500, valid
+
+
+def deep_keys_cost_little():
+    deep, spaced = "a." * 400 + "a", '"a" . \t\'a\' . ' * 200 + "a"
+    size = 250 * 1024
+    bombs = ["a." * (size // 2) + "a = 1\n", "[%s]\n" % deep + "".join("k%d = 1\n" % n for n in range(60)),
+             "[%s]\n" % deep + "".join("k%d = 1\n" % n for n in range(size // 12)),
+             "".join("k%d.%s = 1\n" % (n, deep) for n in range(size // 810)),
+             "[%s]\n" % spaced + "".join("k%d = 1\n" % n for n in range(2000)),
+             "x = {%s = 1}\n" % spaced, 's = """\n"""\r\n[%s]\r\nk = 1\r\n' % deep, '"""' + '\\"""' * (size // 4)]
+    with tempfile.TemporaryDirectory() as made:
+        for text in bombs:
+            folder = project(made, "schema = 1\n" + text)
+            tracemalloc.start()
+            started = time.monotonic()
+            said = why(folder, "schema = 1\n" + text)
+            took, peak = time.monotonic() - started, tracemalloc.get_traced_memory()[1]
+            tracemalloc.stop()
+            assert took < 5 and peak < 8 * 1024 * 1024, (took, peak, text[:80])
+            assert said.endswith(("a key has too many dotted parts", "not valid TOML")), (said, text[:80])
+        worst = "[%s]\n" % ("a." * 16 + "a") + "".join("k%d.%s = 1\n" % (n, "a." * 15 + "a") for n in range(size // 45))
+        tracemalloc.start()
+        why(made, "schema = 1\n" + worst)
+        assert tracemalloc.get_traced_memory()[1] < 128 * 1024 * 1024, tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+
+
+def no_memory_is_a_fixed_reason():
+    kept = tomllib.loads
+
+    def exhausted(_text):
+        raise MemoryError(MARK)
+
+    tomllib.loads = exhausted
+    try:
+        with tempfile.TemporaryDirectory() as made:
+            assert why(made, toml()) == "docs/sre/sre.toml: too large for the memory available"
+    finally:
+        tomllib.loads = kept
+
+
+def the_report_states_what_was_checked():
+    with tempfile.TemporaryDirectory() as made:
+        folder = project(Path(made) / "p", toml(flow=[FLOW], not_a_flow=[OTHER]), "- AC-1: a\n- AC-2: b\n- FEAT-cart/AC-1: c\n")
+        for name, code in (("good", 0), ("bad", 1)):
+            assert run(folder, "--out", str(Path(made) / name))[0] == code
+            project(folder, toml(schema=2))
+        good, bad = ((Path(made) / n / "report.md").read_text(encoding="utf-8") for n in ("good", "bad"))
+        note = ("## Monitoring coverage\n- monitoring coverage: 1 of 1 flows have a signal, a target and an alert (100%)\n"
+                "  " + DECLARED + "\n")
+        assert note in good and "No findings." in good and ", COMPLETE" in good, good
+        assert "- monitoring coverage: could not be read\n- worker logging: could not be read\n\n" in bad and ", INCOMPLETE" in bad and DECLARED not in bad, bad
+        assert "Could not be read: monitoring coverage, docs/sre/sre.toml: schema is not 1." in bad, bad
+
+
+DECLARED = "As declared in docs/sre/sre.toml. Not checked against live data."
+PARTS = ("signal", "slo", "alert")
+
+
+def reported(folder, out):
+    code, said = run(folder, "--out", str(out))
+    text = (out / "report.md").read_text(encoding="utf-8")
+    one = report.load_report((out / "report.json").read_text(encoding="utf-8"))
+    return code, text.partition("## Monitoring coverage\n")[2].partition("\n## ")[0], one, said
+
+
+def the_section_is_the_mockup():
+    signal = {"service": "shop-api", "method": "POST", "route": "/session"}
+    text = toml(flow=[FLOW, {"id": "sign-in", "criteria": ["AC-10"], "signal": signal}], not_a_flow=[OTHER], worker=[WORKER])
+    with tempfile.TemporaryDirectory() as made:
+        folder = project(Path(made) / "p", text)
+        (folder / "apps/api").mkdir(parents=True)
+        (folder / WORKER["config"]).write_text('{"env": {"production": {"observability": {"enabled": true}}}}')
+        code, section, one, _ = reported(folder, Path(made) / "out")
+        assert code == 0 and section == (
+            "- monitoring coverage: 1 of 2 flows have a signal, a target and an alert (50%%)\n  %s\n"
+            "  - place-order: signal yes, target yes, alert confirmed 20/12/2026\n"
+            "  - sign-in: signal yes, target MISSING, alert MISSING\n"
+            "  - Criteria: 5 found in docs/plan/ux.md: 3 in a flow, 1 not a flow, 1 in neither\n"
+            "- worker logging: 1 Worker listed\n"
+            "  As the Wrangler files say. Not checked against what is deployed; dashboard settings can differ.\n"
+            "  - apps/api/wrangler.jsonc, env production: logs kept, sampling 100%%, traces off\n"
+            "  - Wrangler files not listed: unknown, git could not list the files\n\n"
+            "### Entries to add\n\nIn the [[flow]] with id \"sign-in\", straight under its id line:\n\n"
+            "    slo = { target = , window_days = 7 }\n    alert = { kind = \"platform\", confirmed = \"\" }\n" % DECLARED), section
+        [gap] = [f for f in one["findings"] if f["rule"] == "coverage-gap"]
+        assert (gap["severity"], gap["subject"], gap["detail"]) == ("medium", "sign-in", "Flow sign-in is missing: target, alert"), gap
+        line = next(n for n, t in enumerate(text.split("\n"), 1) if '"sign-in"' in t)
+        assert gap["evidence"] == [{"path": "docs/sre/sre.toml", "line": line}], gap
+        project(folder, toml(not_a_flow=[{"criteria": IDS, "reason": "r"}]))
+        code, section, one, _ = reported(folder, Path(made) / "none")
+        assert section.startswith("- monitoring coverage: 0 of 0 flows have a signal, a target and an alert (n/a)\n  " + DECLARED)
+        assert "%" not in section and "Workers" not in section and "Entries to add" not in section and one["findings"] == [], section
+
+
+def covered_is_never_above_total():
+    shares = set()
+    for seed in range(300):
+        r = rng(seed)
+        flows = [{"id": "f%d" % n, **{k: FLOW[k] for k in PARTS if r.random() < 0.7}} for n in range(r.randint(0, 6))]
+        config = {"flow": flows, "not_a_flow": [], "worker": [WORKER] * r.randint(0, 2)}
+        figures, found = baseline.coverage(config, "", {}, [])
+        full = [f["id"] for f in flows if all(k in f for k in PARTS)]
+        assert 0 <= figures["covered"] == len(full) <= figures["flows"] == len(flows) == len(figures["rows"]), seed
+        assert [f["subject"] for f in found] == [f["id"] for f in flows if f["id"] not in full], seed
+        for f, flow in zip(found, (f for f in flows if f["id"] not in full)):
+            words = ", ".join(w for k, w in zip(PARTS, ("signal", "target", "alert")) if k not in flow)
+            assert f["detail"] == "Flow %s is missing: %s" % (flow["id"], words), seed
+        shares.add(bool(found))
+    assert shares == {True, False}
+
+
+def a_rounded_share_is_never_all_or_none():
+    for flows in range(201):
+        for covered in range(flows + 1):
+            share = report.share(covered, flows)
+            assert (share == "n/a") == (flows == 0), (covered, flows, share)
+            assert not flows or (share == "100%") == (covered == flows), (covered, flows, share)
+            assert not flows or (share == "0%") == (covered == 0), (covered, flows, share)
+    assert (report.share(1, 2), report.share(199, 200), report.share(1, 200)) == ("50%", "99%", "below 1%")
+
+
+def entries(section):
+    """{flow id: the indented blocks offered for it}."""
+    found, at = {}, None
+    for block in section.partition("### Entries to add\n")[2].split("\n\n"):
+        lines = block.strip("\n").split("\n")
+        if match := re.match(r'In the \[\[flow\]\] with id "([a-z0-9-]+)"', lines[0]):
+            at = match[1]
+            found[at] = []
+        elif lines[0].startswith("    "):
+            found[at].append([line[4:] for line in lines])
+    return found
+
+
+def filled(line):
+    values = {'service = ""': 'service = "s"', 'method = ""': 'method = "GET"', 'route = ""': 'route = "/r"',
+              'job = ""': 'job = "j"', "target = ,": "target = 99.5,", 'confirmed = ""': 'confirmed = "20/12/2026"'}
+    for blank, value in values.items():
+        line = line.replace(blank, value)
+    return line
+
+
+def as_tables(flows, r):
+    """The flows with some parts written as sub-tables, such as [flow.signal], which follow the flow's own keys."""
+    text = "schema = 1\n"
+    for flow in flows:
+        tables = [k for k in PARTS if k in flow and r.random() < 0.5]
+        text += toml(None, flow=[{k: v for k, v in flow.items() if k not in tables}])
+        text += "".join("[flow.%s]\n%s" % (k, "".join("%s = %s\n" % (n, value(v)) for n, v in flow[k].items())) for k in tables)
+    return text
+
+
+def added(text, flow, lines):
+    at = '"id" = "%s"\n' % flow
+    assert text.count(at) == 1
+    return text.replace(at, at + "".join(line + "\n" for line in lines))
+
+
+def entries_are_refused_blank_and_accepted_filled():
+    forms = set()
+    with tempfile.TemporaryDirectory() as made:
+        for seed in range(60):
+            r = rng(seed)
+            flows = [{"id": "f%d" % n, **{k: FLOW[k] for k in PARTS if r.random() < 0.5}} for n in range(r.randint(1, 4))]
+            written = as_tables(flows, r)
+            forms |= {"sub-table" for flow in written.split("[[flow]]")[1:] if "[flow." in flow}
+            folder = project(Path(made) / "p", written, "- AC-1: a\n")
+            _, section, _, _ = reported(folder, Path(made) / str(seed))
+            offered = entries(section)
+            assert set(offered) == {f["id"] for f in flows if any(k not in f for k in PARTS)}, seed
+            text = written
+            for flow in flows:
+                blocks = offered.get(flow["id"], [])
+                signals = [line for block in blocks for line in block if line.startswith("signal ")]
+                others = [line for block in blocks for line in block if not line.startswith("signal ")]
+                assert len(signals) == (0 if "signal" in flow else 2), (seed, blocks)
+                assert [line.split(" ")[0] for line in others] == [k for k in PARTS[1:] if k not in flow], (seed, blocks)
+                for line in signals + others:
+                    assert line != filled(line), line
+                    said = why(folder, added(written, flow["id"], [line]), "- AC-1: a\n")
+                    assert said.startswith("docs/sre/sre.toml"), (seed, said)
+                chosen = [r.choice(signals)] if signals else []
+                forms |= {"job" in line for line in chosen}
+                text = added(text, flow["id"], [filled(line) for line in chosen + others])
+            figures = baseline.read(project(folder, text, "- AC-1: a\n"), TODAY)[1]
+            assert figures["covered"] == figures["flows"] == len(flows), (seed, text)
+    assert forms == {True, False, "sub-table"}
+
+
+def mentions_that_are_no_definition_are_counted():
+    long = "a" * 65
+    cases = (("see AC-1, AC-1..AC-2 and AC-1/AC-2.\n", []),
+             ("- [ ] AC-30: x\n## AC-31\n", [3, 4]),
+             ("```\n~~~\n```\n- AC-30: hidden\n~~~\n", [6]),
+             ("- %s/AC-1: x\n" % long, [3]),
+             ("__AC-30__\n_AC-31_\n-AC-32 x\n- AC-1..AC-33\n", [3, 4, 5, 6]),
+             ("- FEAT-cart/AC-1: c\nsee __FEAT-cart/AC-1__, _AC-1_ and -AC-2\n", []),
+             ("see **FEAT-gone**/AC-1, [FEAT-gone]/AC-2 and `FEAT-gone`/AC-1\n", []),
+             ("see _FEAT-cart/AC-9_\n", [3]))
+    with tempfile.TemporaryDirectory() as made:
+        for extra, lines in cases:
+            folder = project(Path(made) / "p", toml(), "- AC-1: a\n- AC-2: b\n" + extra)
+            assert baseline.read(folder, TODAY)[1]["unread_lines"] == [{"path": "docs/plan/ux.md", "line": n} for n in lines], extra
+        _, section, one, _ = reported(folder, Path(made) / "out")
+        assert "  - Lines naming an id that no line defines as a criterion: docs/plan/ux.md:3\n" in section, section
+        assert "  - Criteria: 2 found in docs/plan/ux.md: " in section and one["unread"] == [], section
+
+
+def many_mentions_say_the_list_stops():
+    with tempfile.TemporaryDirectory() as made:
+        for count, stops in ((1999, False), (2000, True), (2500, True)):
+            folder = project(Path(made) / "p", toml(), "- AC-1: a\n" + "see AC-9\n" * count)
+            _, section, one, _ = reported(folder, Path(made) / str(count))
+            assert len(one["coverage"]["unread_lines"]) == min(count, 2000), count
+            assert ("(the list stops at 2000 lines, so there may be more)" in section) == stops, (count, section[-300:])
+
+
+def a_long_line_is_read_in_linear_time():
+    lines = ["a." * 100000, "-" * 200000, "x/AC-1 " * 30000, "a/" * 100000 + "AC-1", "AC-1/" * 40000]
+    started = time.monotonic()
+    baseline.not_defined("\n".join(lines), {"AC-1": [1]})
+    assert time.monotonic() - started < 5
+
+
+def a_gap_cites_only_the_flow_s_id():
+    signal = {"service": "shop-api", "job": "shop-api"}
+    text = toml(flow=[{"id": "shop-api", "signal": signal}, {"id": "platform", "alert": FLOW["alert"]},
+                      {"id": "other", "signal": {"service": "platform", "job": "other"}}])
+    inline = 'schema = 1\nflow = [{signal = {service = "a", job = "b"}, id="a"}]\n'
+    with tempfile.TemporaryDirectory() as made:
+        for given, wanted in ((text, ("shop-api", "platform", "other")), (inline, ("a",))):
+            lines = {f["subject"]: f["evidence"] for f in read(made, given, "- AC-1: a\n") if f["rule"] == "coverage-gap"}
+            for flow in wanted:
+                [at] = [n for n, line in enumerate(given.split("\n"), 1)
+                        if '"id" = "%s"' % flow in line or 'id="%s"' % flow in line]
+                assert lines[flow] == [{"path": "docs/sre/sre.toml", "line": at}], (flow, lines[flow])
+        [gap] = [f for f in read(made, 'schema = 1\n# c\n[[flow]]\nid = "\\u0061"\n', "- AC-1: a\n") if f["rule"] == "coverage-gap"]
+        assert gap["evidence"] == [{"path": "docs/sre/sre.toml", "line": 4}], gap
+
+
+def two_findings_under_one_id_still_write_the_report():
+    kept = report.finding_id
+    report.finding_id = lambda rule, subject: kept(rule, "one" if rule == "coverage-gap" else subject)
+    try:
+        with tempfile.TemporaryDirectory() as made:
+            folder = project(Path(made) / "p", toml(flow=[{"id": "a"}, {"id": "b"}]))
+            code, said = run(folder, "--out", str(Path(made) / "out"))
+            assert code == 1, (code, said)
+            _, section, one, _ = reported(folder, Path(made) / "again")
+            written = (Path(made) / "out" / "report.md").read_text(encoding="utf-8")
+            assert ", INCOMPLETE" in written and one["coverage"] is None, written
+            assert one["unread"] == [{"source": SOURCE, "why": "two different findings share one id"}], one["unread"]
+    finally:
+        report.finding_id = kept
+
+
+def coverage_that_does_not_add_up_is_refused():
+    with tempfile.TemporaryDirectory() as made:
+        _, _, good, _ = reported(project(Path(made) / "p", toml(flow=[FLOW, {"id": "b"}])), Path(made) / "out")
+    row, short = good["coverage"]["rows"]
+    bad = [{"covered": 2}, {"covered": 0}, {"covered": 3}, {"flows": 1}, {"rows": [short, short], "covered": 0},
+           {"unread_lines": [{"path": "docs/plan/ux.md", "line": 1}] * 2001}, {"workers": 1},
+           {"rows": [dict(row, id="A b"), short]},
+           {"rows": [dict(row, alert="soon"), short]},
+           {"rows": [dict(row, signal=1), short]}]
+    for change in bad:
+        one = dict(good, coverage=dict(good["coverage"], **change))
+        try:
+            report.load_report(json.dumps(one))
+        except ValueError:
+            continue
+        raise AssertionError(change)
+    for state in ("unread", "not_measured"):
+        entry = {"source": SOURCE, "why": "x"} if state == "unread" else {"source": SOURCE, "why": "x", "how": "y"}
+        try:
+            report.load_report(json.dumps(dict(good, **{state: good[state] + [entry]})))
+        except ValueError:
+            continue
+        raise AssertionError(state)
+
+
+def a_coverage_finding_is_kept_while_unread():
+    with tempfile.TemporaryDirectory() as made:
+        folder = project(Path(made) / "p", toml(flow=[FLOW]))
+        texts = {}
+        steps = [("one", toml(flow=[FLOW])), ("two", "x"), ("three", toml(flow=[dict(FLOW, criteria=IDS)]))]
+        previous = []
+        for name, text in steps:
+            project(folder, text)
+            run(folder, "--out", str(Path(made) / name), *previous)
+            previous = ["--previous", str(Path(made) / name / "report.json")]
+            texts[name] = (Path(made) / name / "report.md").read_text(encoding="utf-8")
+        assert "New 1, still open 0, not checked 0, gone 0." in texts["one"] and "docs/plan/ux.md:6, 7, 9" not in texts["one"]
+        assert "docs/plan/ux.md:6-7, 9" in texts["one"], texts["one"]
+        assert "not checked 1, gone 0." in texts["two"] and "not checked 0, gone 1." in texts["three"], texts
+PY
+covprop() { prop "__import__('cov').$1"; }
+check "coverage: no sre.toml is not measured, and a full one has no finding" covprop 'absent_and_present'
+check "coverage: an unclassified and an unknown criterion are findings that cite their lines" covprop 'findings_cite_their_lines'
+check "coverage: an unknown criterion in any string form is cited at its own line" covprop 'an_unknown_criterion_is_cited_where_it_is_written'
+check "coverage: a broken sre.toml is refused by entry position and rule" covprop 'broken_entries_name_position_and_rule'
+check "coverage: with no criteria to check against, nothing reads as covered" covprop 'nothing_to_check_against_is_not_covered'
+check "property: every criterion is in exactly one of flow, not a flow and neither" covprop 'every_criterion_is_in_one_place'
+check "property: any bytes as sre.toml or ux.md are read or refused with a fixed reason" covprop 'any_bytes_are_read_or_refused'
+check "property: marked text in sre.toml or ux.md reaches no report, error or terminal" covprop 'no_marked_text_reaches_any_output'
+check "property: the criterion rule agrees with check-owners.sh on lines without a prefix" \
+  env CHECK_OWNERS="$ROOT/template/.claude/skills/plan-approval/check-owners.sh" PYTHONPATH="$LIB:$W" \
+  python3 -B -c "from cov import like_check_owners as run; run()"
+check "property: ordinary TOML is never refused, and reads as tomllib reads it" covprop 'ordinary_toml_is_never_refused'
+check "property: a key of too many dotted parts is refused wherever it is" covprop 'a_deep_key_is_refused_wherever_it_is'
+check "property: no quote, comment or line end before a deep key hides it" covprop 'nothing_before_a_deep_key_hides_it'
+check "deeply dotted keys are refused quickly and in little memory" covprop 'deep_keys_cost_little'
+check "running out of memory in the parser is a fixed reason" covprop 'no_memory_is_a_fixed_reason'
+check "coverage: the report says the coverage is declared, not checked against live data" covprop 'the_report_states_what_was_checked'
+check "coverage: the section shows each flow, the counts and the entries to add, and n/a with no flows" covprop 'the_section_is_the_mockup'
+check "property: covered is never above total, with one finding for each flow with a gap" covprop 'covered_is_never_above_total'
+check "coverage: a rounded share reads 100% only when all are covered, and 0% only when none is" covprop 'a_rounded_share_is_never_all_or_none'
+check "property: an entry to add is refused while blank and accepted once filled in" covprop 'entries_are_refused_blank_and_accepted_filled'
+check "coverage: a line naming an id that no line defines is shown" covprop 'mentions_that_are_no_definition_are_counted'
+check "coverage: a list of such lines that stops says there may be more" covprop 'many_mentions_say_the_list_stops'
+check "coverage: a long line of ux.md is read in linear time" covprop 'a_long_line_is_read_in_linear_time'
+check "coverage: a gap cites only the line of the flow's id" covprop 'a_gap_cites_only_the_flow_s_id'
+check "coverage: two findings under one id leave the source unread and the report written" covprop 'two_findings_under_one_id_still_write_the_report'
+check "coverage: a report whose coverage does not add up is refused" covprop 'coverage_that_does_not_add_up_is_refused'
+check "coverage: its finding is not checked while sre.toml is broken, and gone once fixed" covprop 'a_coverage_finding_is_kept_while_unread'
+check "coverage: not measured says how to turn it on" \
+  grep -qxF -- "| monitoring coverage | no record in docs/sre/sre.toml | list the app's user flows there; see the sre README |" "$FIRST/report.md"
+
+cat > "$W/wr.py" <<'PY'
+import json
+from props import rng
+from cov import MARK, value
+import records, wrangler
+
+KINDS = ("toml", "json", "jsonc")
+NASTY = ['a//b', '/* c */', 'x*/', ',]', ',}', '[,', 'q"uote', 'back\\', '\\"//', 'line\nend', "é", ""]
+
+
+def as_toml(data):
+    return "".join("%s = %s\n" % (json.dumps(k), value(v)) for k, v in data.items())
+
+
+def as_jsonc(r, data):
+    def gap():
+        return r.choice(["", " ", "\n", '// "x" */ ,}\n', '/* , ] " // \n * */', "\r\n\t", "//\r\n", "/**/"])
+
+    def node(v):
+        if isinstance(v, dict):
+            body = [json.dumps(k) + gap() + ":" + gap() + node(x) for k, x in v.items()]
+        elif isinstance(v, list):
+            body = [node(x) for x in v]
+        else:
+            return json.dumps(v)
+        inner = ",".join(gap() + item + gap() for item in body)
+        if body and r.random() < 0.5:
+            inner += "," + gap()
+        return ("{%s}" if isinstance(v, dict) else "[%s]") % (inner or gap())
+
+    return gap() + node(data) + gap()
+
+
+def written(r, data, kind):
+    return as_toml(data) if kind == "toml" else json.dumps(data) if kind == "json" else as_jsonc(r, data)
+
+
+def settings(r):
+    def some(**makers):
+        return {k: make() for k, make in makers.items() if r.random() < 0.5}
+
+    def flag():
+        return r.choice([True, False])
+
+    def rate():
+        return r.choice([0, 1, 0.5, 0.0001, 0.9999])
+
+    return some(enabled=flag, head_sampling_rate=rate, logs=lambda: some(enabled=flag, persist=flag, head_sampling_rate=rate),
+                traces=lambda: some(enabled=flag))
+
+
+def outcome(text, kind, env):
+    try:
+        return wrangler.logging(text, kind, env)
+    except records.Bad as error:
+        assert MARK not in str(error), str(error)
+        return str(error)
+
+
+def comments_never_change_a_string():
+    for seed in range(400):
+        r = rng(seed)
+        data = {r.choice(NASTY) + str(n): r.choice([r.choice(NASTY), [r.choice(NASTY)], {r.choice(NASTY): 1}, [], {}])
+                for n in range(r.randint(0, 5))}
+        text = as_jsonc(r, data)
+        assert json.loads(wrangler.plain_json(text)) == data, (seed, text)
+
+
+def the_three_formats_agree():
+    seen = set()
+    for seed in range(300):
+        r = rng(seed)
+        data = {"name": "w", "env": {"production": {"observability": settings(r)} if r.random() < 0.5 else {"name": "p"}}}
+        if r.random() < 0.7:
+            data["observability"] = settings(r)
+        env = r.choice([None, "production"])
+        results = [outcome(written(r, data, kind), kind, env) for kind in KINDS]
+        assert results[0] == results[1] == results[2], (seed, data, results)
+        seen.add((results[0]["logs"], results[0]["kept"]))
+    assert seen == {(None, False), (False, False), (True, False), (True, True)}, seen
+
+
+def said(logs, kept, rate=1.0, traces=False, persist=True, own=False):
+    return {"logs": logs, "kept": kept, "rate": rate, "traces": traces, "persist": persist, "own": own}
+
+
+def the_rules_are_wrangler_s():
+    off = said(None, False)
+    cases = (
+        ({}, None, off),
+        ({"observability": {}}, None, off),
+        ({"observability": {"enabled": True}}, None, said(True, True)),
+        ({"observability": {"enabled": False}}, None, said(False, False)),
+        ({"observability": {"enabled": False, "logs": {"enabled": True}}}, None, said(True, True)),
+        ({"observability": {"enabled": True, "logs": {"enabled": False}}}, None, said(False, False)),
+        ({"observability": {"enabled": True, "logs": {"persist": False}}}, None, said(True, False, persist=False)),
+        ({"observability": {"enabled": False, "logs": {"persist": False}}}, None, said(False, False, persist=False)),
+        ({"observability": {"enabled": True, "head_sampling_rate": 0}}, None, said(True, False, 0.0)),
+        ({"observability": {"enabled": True, "head_sampling_rate": 0.5, "logs": {"head_sampling_rate": 0.1}}}, None,
+         said(True, True, 0.1)),
+        ({"observability": {"logs": {"enabled": True}, "head_sampling_rate": 0.2, "traces": {"enabled": True}}}, None,
+         said(True, True, 0.2, True)),
+        ({"observability": {"enabled": True, "traces": {}}}, None, said(True, True)),
+        ({"observability": {"enabled": True, "traces": {"enabled": True}}, "env": {"p": {}}}, "p", said(True, True, traces=True)),
+        ({"observability": {"enabled": True, "traces": {"enabled": True}}, "env": {"p": {"observability": {}}}}, "p", said(None, False, own=True)),
+        ({"env": {"p": {"observability": {"enabled": True}}}}, None, off),
+    )
+    for data, env, wanted in cases:
+        for kind in KINDS:
+            assert outcome(written(rng(1), data, kind), kind, env) == wanted, (data, env, kind)
+    headers = "[observability]\nenabled = true\n[env.p.observability.logs]\nenabled = false\n"
+    assert wrangler.logging(headers, "toml", "p") == said(False, False, own=True)
+
+
+def doubtful_values_are_refused():
+    wrong = [("observability is not a table", {"observability": MARK}), ("logs is not a table", {"observability": {"logs": True}}),
+             ("traces is not a table", {"observability": {"traces": [MARK]}}),
+             ("enabled is not true or false", {"observability": {"enabled": MARK}}),
+             ("enabled is not true or false", {"observability": {"logs": {"enabled": 1}}}),
+             ("enabled is not true or false", {"observability": {"traces": {"enabled": "yes"}}}),
+             ("persist is not true or false", {"observability": {"enabled": False, "logs": {"persist": 0}}})]
+    for rate in (-0.1, 1.1, 2, 10**30, MARK, True, [1]):
+        wrong += [("head_sampling_rate is not a number from 0 to 1", {"observability": {"head_sampling_rate": rate}}),
+                  ("head_sampling_rate is not a number from 0 to 1",
+                   {"observability": {"head_sampling_rate": 1, "logs": {"head_sampling_rate": rate}}})]
+    for want, data in wrong:
+        for kind in KINDS:
+            assert outcome(written(rng(1), data, kind), kind, None) == want, (data, kind)
+    for data in ({}, {"env": MARK}, {"env": {"other": {}}}, {"env": {"p": MARK}}):
+        assert outcome(json.dumps(data), "json", "p") == "the environment is not in the file", data
+
+
+def broken_files_have_fixed_reasons():
+    cases = [("json", "[1]", "not a JSON object"), ("json", "", "not valid JSON"), ("jsonc", '{"a": 1} /* ' + MARK, "not valid JSON"),
+             ("json", '{"%s": }' % MARK, "not valid JSON"), ("jsonc", "{,}", "not valid JSON"), ("jsonc", '{"a": [,]}', "not valid JSON"),
+             ("jsonc", '{"a": [1,,]}', "not valid JSON"), ("jsonc", '{"a": 1/*x*/2}', "not valid JSON"),
+             ("json", '{"a": NaN}', "not valid JSON"), ("jsonc", '{"a": -Infinity}', "not valid JSON"),
+             ("json", '{"a": "b\n//"}', "not valid JSON"), ("json", "[" * 100000, "nested too deeply"),
+             ("json", "{}" + " " * (256 * 1024 - 1), "too large"), ("toml", "#" * (256 * 1024 + 1), "too large"),
+             ("toml", "%s = = 1" % MARK, "not valid TOML"), ("json", "/*" * 100000, "not valid JSON")]
+    for kind, text, want in cases:
+        assert outcome(text, kind, None) == want, (text[:80], outcome(text, kind, None))
+    long = '{"vars": {"a": %s}, "observability": {"enabled": true, "head_sampling_rate": 1}}' % ("9" * 5000)
+    assert outcome(long, "json", None) == said(True, True)
+    twice = '{"observability": {"enabled": true}, "observability": {"enabled": false}}'
+    assert outcome(twice, "json", None) == said(False, False)
+
+
+def one_byte_order_mark_is_accepted():
+    for kind in KINDS:
+        text = written(rng(1), {"observability": {"enabled": True}}, kind)
+        assert outcome("\ufeff" + text, kind, None) == outcome(text, kind, None), kind
+        assert outcome("\ufeff\ufeff" + text, kind, None).startswith("not valid "), kind
+
+
+def any_wrangler_bytes_are_read_or_refused():
+    seen = set()
+    for seed in range(1500):
+        r = rng(seed)
+        kind = r.choice(KINDS)
+        text = written(r, {"vars": {MARK: MARK}, "observability": settings(r)}, kind)
+        at = r.randrange(len(text))
+        text = text[:at] + r.choice(["", MARK, '"', "/", "*", "[", "{", ",", "=", "\x00", "\n", "#"]) + text[at + r.randint(0, 3):]
+        found = outcome(text, kind, None)
+        seen.add(isinstance(found, str))
+        assert isinstance(found, str) or found.keys() == said(None, False).keys(), (seed, found)
+    assert seen == {True, False}
+PY
+wrprop() { prop "__import__('wr').$1"; }
+check "property: removing comments and trailing commas never changes a string" wrprop 'comments_never_change_a_string'
+check "property: TOML, JSON and JSON with comments give the same result" wrprop 'the_three_formats_agree'
+check "worker logging: the settings are read by Wrangler's rules" wrprop 'the_rules_are_wrangler_s'
+check "worker logging: wrong types and rates are refused with a fixed reason" wrprop 'doubtful_values_are_refused'
+check "worker logging: a broken Wrangler file has a fixed reason" wrprop 'broken_files_have_fixed_reasons'
+check "worker logging: one byte order mark is accepted, as Wrangler does" wrprop 'one_byte_order_mark_is_accepted'
+check "property: any bytes as a Wrangler file are read or refused with a fixed reason" wrprop 'any_wrangler_bytes_are_read_or_refused'
+
+cat > "$W/wrep.py" <<'PY'
+import itertools, json, shutil, subprocess, tempfile
+from pathlib import Path
+from props import rng
+from cov import DECLARED, MARK, NOW, PARTS, FLOW, project, reported, run, toml
+from wr import settings, written
+import report
+
+LOGGING = "worker logging"
+
+
+def files(folder, given):
+    for name, text in given.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text if isinstance(text, bytes) else text.encode())
+    return folder
+
+
+def listed(made, workers, given, **tables):
+    return files(project(Path(made) / "p", toml(worker=workers, **tables), "- AC-1: a\n- FEAT-cart/AC-1: c\n"), given)
+
+
+def tracked(folder):
+    for args in (("init", "-q"), ("add", "-A")):
+        subprocess.run(["git", "-C", str(folder), *args], check=True)
+
+
+def logs_findings(one):
+    return {f["subject"]: f for f in one["findings"] if f["rule"] == "worker-logs"}
+
+
+def part(section):
+    return section.partition("- worker logging: ")[2].partition("\n\n")[0]
+
+
+def three_workers_read_as_the_mockup():
+    workers = [{"config": "a/wrangler.jsonc", "env": "production"}, {"config": "b/wrangler.toml"}, {"config": "c/wrangler.json"}]
+    given = {"a/wrangler.jsonc": '{"env": {"production": {"observability": {"enabled": true}}}} // on\n',
+             "b/wrangler.toml": "[observability]\nenabled = false\n", "c/wrangler.json": '{"name": "c"}',
+             "d/wrangler.toml": "", "e/not-wrangler.toml": ""}
+    with tempfile.TemporaryDirectory() as made:
+        folder = listed(made, workers, given, flow=[FLOW])
+        tracked(folder)
+        files(folder, {"untracked/wrangler.toml": ""})
+        code, section, one, _ = reported(folder, Path(made) / "out")
+        assert code == 0 and part(section) == (
+            "3 Workers listed\n"
+            "  As the Wrangler files say. Not checked against what is deployed; dashboard settings can differ.\n"
+            "  - a/wrangler.jsonc, env production: logs kept, sampling 100%, traces off\n"
+            "  - b/wrangler.toml: logs off, traces off\n"
+            "  - c/wrangler.json: logs not stated in the file, traces off\n"
+            "  - 1 tracked Wrangler file is not listed"), section
+        assert "d/wrangler.toml" not in json.dumps(one) + section
+        found = logs_findings(one)
+        assert {s: f["detail"] for s, f in found.items()} == {
+            "b/wrangler.toml": "Worker b/wrangler.toml: logs off",
+            "c/wrangler.json": "Worker c/wrangler.json: logs not stated in the file"}, found
+        assert all(f["severity"] == "medium" and f["evidence"] == [{"path": s, "line": 1}] for s, f in found.items()), found
+        assert section.partition("### Entries to add\n")[2] == (
+            "\nIn b/wrangler.toml, change or add these settings:\n\n    observability.logs.enabled = true\n"
+            "\nIn c/wrangler.json, change or add these settings:\n\n    observability.logs.enabled = true\n"), section
+
+
+def kept_sampled_and_shadowed():
+    def obs(**values):
+        return json.dumps({"observability": dict({"enabled": True}, **values)})
+
+    given = {"a/wrangler.json": obs(logs={"persist": False}), "b/wrangler.json": obs(head_sampling_rate=0),
+             "c/wrangler.json": obs(head_sampling_rate=0.0001, traces={"enabled": True}),
+             "d/wrangler.json": obs(head_sampling_rate=0.9999), "e/wrangler.json": obs(head_sampling_rate=0.29),
+             "f/wrangler.jsonc": obs(), "f/wrangler.toml": "[observability]\nenabled = true\n",
+             "g/wrangler.json": obs(), "g/wrangler.jsonc": obs()}
+    workers = [{"config": name} for name in given if name != "g/wrangler.json"]
+    with tempfile.TemporaryDirectory() as made:
+        folder = listed(made, workers, given)
+        tracked(folder)
+        code, section, one, _ = reported(folder, Path(made) / "out")
+        assert code == 0 and part(section) == (
+            "8 Workers listed\n"
+            "  As the Wrangler files say. Not checked against what is deployed; dashboard settings can differ.\n"
+            "  - a/wrangler.json: logs not kept, sampling 100%, traces off\n"
+            "  - b/wrangler.json: logs not kept, sampling 0%, traces off\n"
+            "  - c/wrangler.json: logs kept, sampling below 1%, traces on\n"
+            "  - d/wrangler.json: logs kept, sampling 99%, traces off\n"
+            "  - e/wrangler.json: logs kept, sampling 29%, traces off\n"
+            "  - f/wrangler.jsonc: logs kept, sampling 100%, traces off\n"
+            "  - f/wrangler.toml: logs kept, sampling 100%, traces off; Wrangler uses wrangler.jsonc in this folder\n"
+            "  - g/wrangler.jsonc: logs kept, sampling 100%, traces off; Wrangler uses wrangler.json in this folder\n"
+            "  - 1 tracked Wrangler file is not listed"), section
+        assert {s: f["detail"].partition(": ")[2] for s, f in logs_findings(one).items()} == {
+            "a/wrangler.json": "logs not kept", "b/wrangler.json": "logs not kept",
+            "f/wrangler.toml": "Wrangler uses wrangler.jsonc in this folder",
+            "g/wrangler.jsonc": "Wrangler uses wrangler.json in this folder"}, one["findings"]
+        entries = section.partition("### Entries to add\n")[2]
+        for name, setting in (("a", "persist = true"), ("b", "head_sampling_rate = 1")):
+            assert ("\nIn %s/wrangler.json, change or add these settings:\n\n    observability.logs.enabled = true\n"
+                    "    observability.logs.%s\n\n" % (name, setting)) in entries + "\n", entries
+        assert ("\nFor f/wrangler.toml, Wrangler uses wrangler.jsonc in this folder. "
+                "List that file in its [[worker]] entry instead.\n") in entries, entries
+
+
+def a_file_higher_up_wins_over_a_lower_name():
+    given = {"wrangler.jsonc": "{}", "a/b/wrangler.toml": "", "c/wrangler.json": "{}", "c/d/wrangler.json": "{}",
+             "c/d/e/wrangler.jsonc": "{}", "f/wrangler.toml": "", "f/g/wrangler.toml": ""}
+    with tempfile.TemporaryDirectory() as made:
+        files(Path(made), {"wrangler.json": "{}"})
+        workers = [{"config": name} for name in given if name != "wrangler.jsonc"]
+        folder = listed(made, workers, {k: v for k, v in given.items() if k != "wrangler.jsonc"})
+        for name, root in (("bare", False), ("root", True)):
+            if root:
+                files(folder, {"wrangler.jsonc": "{}"})
+            _, _, one, _ = reported(folder, Path(made) / name)
+            found = {row["config"]: row["instead"] for row in one["logging"]["rows"]}
+            higher = "wrangler.jsonc in a parent folder" if root else None
+            assert found == {"a/b/wrangler.toml": higher, "c/wrangler.json": None, "c/d/wrangler.json": None,
+                             "c/d/e/wrangler.jsonc": "wrangler.json in a parent folder", "f/wrangler.toml": higher,
+                             "f/g/wrangler.toml": higher}, (name, found)
+
+
+def the_lines_are_said_to_come_from_the_files():
+    note = "- worker logging: 1 Worker listed\n  As the Wrangler files say. Not checked against what is deployed; dashboard settings can differ.\n  - "
+    with tempfile.TemporaryDirectory() as made:
+        folder = listed(made, [{"config": "wrangler.toml"}], {"wrangler.toml": ""})
+        (folder / "docs/plan/ux.md").unlink()
+        code, section, _, _ = reported(folder, Path(made) / "out")
+        assert code == 1 and "- monitoring coverage: could not be read" in section and note in section, section
+
+
+def each_entry_to_add_is_printed_once():
+    given = {"a/wrangler.toml": "[env.p]\nname = 'p'\n", "b/wrangler.json": "{}",
+             "c/wrangler.json": "{}", "c/wrangler.toml": "[env.p]\nname = 'p'\n[env.q]\nname = 'q'\n"}
+    workers = [{"config": "a/wrangler.toml"}, {"config": "b/wrangler.json"}, {"config": "a/wrangler.toml", "env": "p"},
+               {"config": "c/wrangler.toml", "env": "p"}, {"config": "c/wrangler.toml", "env": "q"}]
+    with tempfile.TemporaryDirectory() as made:
+        _, section, one, _ = reported(listed(made, workers, given), Path(made) / "out")
+        assert len(one["logging"]["rows"]) == 5 == len(logs_findings(one)), one["findings"]
+        assert section.partition("### Entries to add\n")[2] == (
+            "\nIn a/wrangler.toml, change or add these settings:\n\n    observability.logs.enabled = true\n"
+            "\nIn b/wrangler.json, change or add these settings:\n\n    observability.logs.enabled = true\n"
+            "\nFor c/wrangler.toml, Wrangler uses wrangler.json in this folder. "
+            "List that file in its [[worker]] entry instead.\n"), section
+
+
+def a_link_to_nothing_is_not_an_absent_file():
+    wanted = {"monitoring coverage", LOGGING, "decisions"}
+    for link in ("docs/sre", "docs"):
+        for there in (False, True):
+            with tempfile.TemporaryDirectory() as made:
+                folder = listed(made, [{"config": "wrangler.toml"}], {"wrangler.toml": ""})
+                target = Path(made) / "outside"
+                if there:
+                    target.mkdir()
+                shutil.rmtree(folder / link)
+                (folder / link).symlink_to(target)
+                code, _, one, _ = reported(folder, Path(made) / "out")
+                why = {u["source"]: u["why"] for u in one["unread"]}
+                assert code == 1 and wanted <= why.keys(), (link, there, one["unread"])
+                assert why[LOGGING] == "docs/sre/sre.toml: a symbolic link" and why["decisions"] == "a symbolic link", why
+                assert not wanted & {n["source"] for n in one["not_measured"]}, one["not_measured"]
+    for there in (False, True):
+        with tempfile.TemporaryDirectory() as made:
+            folder = listed(made, [{"config": "link/wrangler.json"}], {})
+            target = Path(made) / "outside"
+            if there:
+                target.mkdir()
+            (folder / "link").symlink_to(target)
+            _, _, one, _ = reported(folder, Path(made) / "out")
+            assert one["unread"] == [{"source": LOGGING, "why": "docs/sre/sre.toml: worker 1: a symbolic link"}], one["unread"]
+    with tempfile.TemporaryDirectory() as made:
+        folder = listed(made, [], {})
+        shutil.rmtree(folder / "docs/sre")
+        code, _, one, _ = reported(folder, Path(made) / "out")
+        assert code == 0 and one["unread"] == [] and wanted - {"decisions"} <= {n["source"] for n in one["not_measured"]}, one
+
+
+def unlisted_files_are_never_guessed():
+    with tempfile.TemporaryDirectory() as made:
+        folder = listed(made, [{"config": "wrangler.toml"}], {"wrangler.toml": "", "x/wrangler.json": "{}"})
+        for name, said in (("no-git", "Wrangler files not listed: unknown, git could not list the files"),
+                           ("untracked", "0 tracked Wrangler files are not listed"), ("tracked", "1 tracked Wrangler file is not listed")):
+            if name == "untracked":
+                subprocess.run(["git", "-C", str(folder), "init", "-q"], check=True)
+            elif name == "tracked":
+                tracked(folder)
+            _, section, _, _ = reported(folder, Path(made) / name)
+            assert part(section).endswith("\n  - " + said), (name, section)
+
+
+def a_broken_listed_file_leaves_the_coverage_shown():
+    good = {"config": "a/wrangler.json"}
+    cases = (("the Wrangler file is missing", {"config": "no/wrangler.toml"}, {}),
+             ("not valid JSON", {"config": "b/wrangler.json"}, {"b/wrangler.json": "{ " + MARK}),
+             ("the environment is not in the file", dict(good, env=MARK), {}),
+             ("not UTF-8 text", {"config": "b/wrangler.toml"}, {"b/wrangler.toml": b"\xff"}),
+             ("a symbolic link", {"config": "link/wrangler.json"}, {}),
+             ("a symbolic link", {"config": "b/wrangler.json"}, {}),
+             ("could not be opened", {"config": "a/wrangler.json/wrangler.toml"}, {}),
+             ("could not be opened", {"config": "c/wrangler.toml"}, {"c/wrangler.toml/x": ""}))
+    for number, (why, worker, given) in enumerate(cases):
+        with tempfile.TemporaryDirectory() as made:
+            folder = listed(made, [good, worker], dict({"a/wrangler.json": "{}"}, **given), flow=[FLOW])
+            if number == 4:
+                (folder / "link").symlink_to("a")
+            elif number == 5:
+                files(Path(made), {"outside.json": "{}"})
+                (folder / "b").mkdir()
+                (folder / "b/wrangler.json").symlink_to(Path(made) / "outside.json")
+            code, section, one, _ = reported(folder, Path(made) / "out")
+            assert code == 1 and one["logging"] is None, (why, code)
+            assert one["unread"] == [{"source": LOGGING, "why": "docs/sre/sre.toml: worker 2: " + why}], (why, one["unread"])
+            assert "monitoring coverage: 1 of 1 flows" in section and "- worker logging: could not be read" in section, section
+            assert DECLARED in section and not logs_findings(one), section
+
+
+def no_worker_listed_is_not_measured():
+    how = "list each Worker's Wrangler file as a [[worker]] entry; see the sre README"
+    with tempfile.TemporaryDirectory() as made:
+        for name, sre_toml in (("none", None), ("no-workers", toml(flow=[FLOW]))):
+            folder = files(project(Path(made) / "p", sre_toml, "- AC-1: a\n- FEAT-cart/AC-1: c\n"), {"wrangler.toml": ""})
+            code, section, one, _ = reported(folder, Path(made) / name)
+            assert code == 0 and "- worker logging: not measured" in section and one["logging"] is None, section
+            assert {"source": LOGGING, "why": "no record in docs/sre/sre.toml", "how": how} in one["not_measured"]
+        folder = project(Path(made) / "p", toml(schema=2))
+        _, section, one, _ = reported(folder, Path(made) / "broken")
+        assert [u["source"] for u in one["unread"]] == ["monitoring coverage", LOGGING], one["unread"]
+
+
+def observability_of(data, env):
+    section = data["env"][env] if env else data
+    return section.get("observability", data.get("observability", {}))
+
+
+def without(observability, named):
+    kept = json.loads(json.dumps(observability))
+    logs = kept.pop("logs", {})
+    for key in named:
+        logs.pop(key, None)
+    return dict(kept, **({"logs": logs} if logs else {}))
+
+
+def named_settings(section, config):
+    """[(the dotted path, the value)] of the settings the report names for `config`."""
+    head = "In %s, change or add these settings:\n\n" % config
+    assert section.count(head) == 1, section
+    lines = section.partition(head)[2].split("\n\n")[0].strip("\n").split("\n")
+    assert all(line.startswith("    ") for line in lines), lines
+    return [(path, json.loads(text)) for path, text in (line[4:].split(" = ") for line in lines)]
+
+
+def set_path(data, path, value):
+    *tables, key = path.split(".")
+    for table in tables:
+        data = data.setdefault(table, {})
+    data[key] = value
+
+
+BLOCKS = (None, {}, {"enabled": False}, {"enabled": False, "head_sampling_rate": 0},
+          {"enabled": False, "logs": {"persist": False}},
+          {"logs": {"enabled": True, "persist": False, "head_sampling_rate": 0}},
+          {"enabled": True, "head_sampling_rate": 0.5, "traces": {"enabled": True},
+           "logs": {"enabled": False, "persist": False, "invocation_logs": False}})
+
+
+def configs():
+    """(a Wrangler file's settings, the environment, whether it has its own observability)."""
+    blocks = [*BLOCKS, *(settings(rng(n)) for n in range(12))]
+    for number, block in enumerate(blocks):
+        other = blocks[(number * 3 + 6) % len(blocks)]
+        top = {"name": "w", **({} if block is None else {"observability": block})}
+        yield top, None, False
+        yield dict(top, env={"p": {"name": "p"}}), "p", False
+        if block is not None:
+            yield dict({"name": "w"}, env={"p": {"observability": block}}), "p", True
+            yield dict({} if other is None else {"observability": other}, env={"p": {"observability": block}}), "p", True
+
+
+def the_named_settings_keep_the_logs():
+    seen = set()
+    with tempfile.TemporaryDirectory() as made:
+        for number, ((data, env, own), kind) in enumerate(itertools.product(configs(), ("toml", "json", "jsonc"))):
+            name = "wrangler." + kind
+            worker = dict({"config": name}, **({"env": env} if env else {}))
+            folder = listed(made, [worker], {name: written(rng(number), data, kind)})
+            _, section, one, _ = reported(folder, Path(made) / ("a%d" % number))
+            [row] = one["logging"]["rows"]
+            if row["kept"]:
+                assert not logs_findings(one) and "change or add" not in section, (data, section)
+            else:
+                given = named_settings(section, name)
+                prefix = "env.p." if own else ""
+                logs = observability_of(data, env).get("logs", {})
+                rate = logs.get("head_sampling_rate", observability_of(data, env).get("head_sampling_rate", 1))
+                keys = ["enabled"] + (["persist"] if logs.get("persist") is False else [])
+                keys += ["head_sampling_rate"] if rate == 0 else []
+                assert [path for path, _ in given] == [prefix + "observability.logs." + key for key in keys], (data, given)
+                after = json.loads(json.dumps(data))
+                for path, value in given:
+                    set_path(after, path, value)
+                assert without(observability_of(after, env), keys) == without(observability_of(data, env), keys), data
+                files(folder, {name: written(rng(number), after, kind)})
+                _, section, one, _ = reported(folder, Path(made) / ("b%d" % number))
+                assert not logs_findings(one) and ": logs kept, sampling " in section, (data, after, section)
+                seen |= {(kind, own, env, key) for key in keys}
+            (folder / name).unlink()
+    assert len(seen) == 3 * 3 * 3, sorted(seen, key=repr)
+
+
+def secret_file(r):
+    """(kind, the text of a Wrangler file full of marked text, some of them broken)."""
+    note = "%s %d" % (MARK, r.randrange(1000))
+    observability = {"enabled": r.choice([True, False]), note: note, "logs": {note: note}}
+    data = {"name": note, "vars": {note: note, "API_TOKEN": note}, "routes": [note], "services": [{"service": note}],
+            "env": {"production": {"vars": {note: note}, "observability": observability}, note: {"vars": {note: note}}}}
+    pick = r.randrange(8)
+    if pick == 1:
+        data["env"]["production"]["observability"] = note
+    elif pick == 2:
+        observability["logs"] = {r.choice(["enabled", "persist", "head_sampling_rate"]): note}
+    elif pick == 3:
+        del data["env"]["production"]
+    kind = r.choice(["toml", "json", "jsonc"])
+    if kind == "toml":
+        from wr import as_toml
+        text = as_toml(data) + "# %s\n" % note
+    else:
+        text = json.dumps(data, indent=1) + ("\n// %s\n/* %s */" % (note, note) if kind == "jsonc" else "")
+    if pick == 4:
+        text = text[:r.randrange(len(text))]
+    elif pick == 5:
+        text += "\n%s = = %s" % (MARK, note)
+    elif pick == 6:
+        text = note + text
+    return kind, text
+
+
+def no_secret_in_a_wrangler_file_reaches_any_output():
+    codes = set()
+    with tempfile.TemporaryDirectory() as made:
+        for seed in range(150):
+            r = rng(seed)
+            kind, text = secret_file(r)
+            name = "wrangler." + kind
+            folder = listed(made, [{"config": name, "env": "production"}], {name: text})
+            out = Path(made) / str(seed)
+            code, said = run(folder, "--out", str(out))
+            written = said + (out / "report.md").read_text(encoding="utf-8") + (out / "report.json").read_text(encoding="utf-8")
+            assert MARK not in written and "API_TOKEN" not in written, (seed, text)
+            report.load_report((out / "report.json").read_text(encoding="utf-8"))
+            codes.add(code)
+            (folder / name).unlink()
+    assert codes == {0, 1}
+
+
+def worker_rows_of_another_shape_are_refused():
+    with tempfile.TemporaryDirectory() as made:
+        folder = listed(made, [{"config": "wrangler.toml"}], {"wrangler.toml": "[observability]\nenabled = true\n"})
+        _, _, good, _ = reported(folder, Path(made) / "out")
+    [row] = good["logging"]["rows"]
+    changes = [{"config": "../wrangler.toml"}, {"config": "a b/wrangler.toml"}, {"env": "a b"}, {"logs": "on"}, {"logs": 1},
+               {"logs": False}, {"rate": 2.0}, {"rate": 0.0}, {"rate": "1"}, {"traces": None}, {"instead": "wrangler.yaml"},
+               {"instead": "x"}, {"vars": "x"}, {"persist": 0}, {"persist": False}, {"kept": False}, {"own": 1},
+               {"own": True}]
+    bad = [{"rows": [dict(row, **change)], "unlisted": 0} for change in changes]
+    bad += [{"rows": [row] * 51, "unlisted": 0}, {"rows": [row], "unlisted": -1}, {"rows": [row]}]
+    broken = [dict(good, logging=figures) for figures in bad]
+    broken.append(dict(good, not_measured=good["not_measured"] + [{"source": LOGGING, "why": "x", "how": "y"}]))
+    for one in broken:
+        try:
+            report.load_report(json.dumps(one))
+        except ValueError:
+            continue
+        raise AssertionError(one["logging"])
+    report.load_report(json.dumps(good))
+PY
+wrepprop() { prop "__import__('wrep').$1"; }
+check "worker logging: three Workers read as the mockup, with the unlisted files counted" wrepprop 'three_workers_read_as_the_mockup'
+check "worker logging: logs not kept, sampling and a file Wrangler does not use are shown" wrepprop 'kept_sampled_and_shadowed'
+check "worker logging: a wrangler file higher in the project is the one Wrangler uses" wrepprop 'a_file_higher_up_wins_over_a_lower_name'
+check "worker logging: the report says the lines come from the files, not from what is deployed" wrepprop 'the_lines_are_said_to_come_from_the_files'
+check "worker logging: an entry to add is printed once however many Workers need it" wrepprop 'each_entry_to_add_is_printed_once'
+check "a link to a missing or empty folder reads as a symbolic link, never as an absent file" wrepprop 'a_link_to_nothing_is_not_an_absent_file'
+check "worker logging: with no list from git the unlisted count is unknown, never 0" wrepprop 'unlisted_files_are_never_guessed'
+check "worker logging: a broken listed file is unread by position, and the coverage is still shown" wrepprop 'a_broken_listed_file_leaves_the_coverage_shown'
+check "worker logging: with no Worker listed it is not measured" wrepprop 'no_worker_listed_is_not_measured'
+check "property: setting each named setting keeps the logs and changes no other one" wrepprop 'the_named_settings_keep_the_logs'
+check "property: no vars name, value or other text of a Wrangler file reaches any output" wrepprop 'no_secret_in_a_wrangler_file_reaches_any_output'
+check "worker logging: a report with worker rows of another shape is refused" wrepprop 'worker_rows_of_another_shape_are_refused'
+
 DOC="$CAPDIR/README.md"
 usage=$(grep -m1 '^capabilities/cap.sh run sre ' "$DOC")
 options() { grep -oE -- '--[a-z]+' | sort -u; }
@@ -2067,6 +3380,20 @@ for word in (*decisions.WORDS, *report.RULES):
 PY
 check "the README's example decision row is accepted, and its words and rules are the code's" \
   env PYTHONPATH="$LIB" python3 -B "$W/readme.py" "$DOC" "$W/doc2"
+cat > "$W/example.py" <<'PY'
+import datetime, re, sys
+from pathlib import Path
+import baseline
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+[example] = re.findall(r"^```toml\n(.*?)^```$", text, re.M | re.S)
+path = Path(sys.argv[2]) / baseline.CONFIG
+path.parent.mkdir(parents=True)
+path.write_text(example, encoding="utf-8")
+config = baseline.load(sys.argv[2], datetime.date(2026, 12, 24))
+assert config["flow"] and config["not_a_flow"] and config["worker"], config
+PY
+check "the README's example sre.toml is accepted" env PYTHONPATH="$LIB" python3 -B "$W/example.py" "$DOC" "$W/doc3"
 listed() { grep -q '^| .*`sre`.*sre/README.md' "$1"; }
 for doc in README.md capabilities/README.md; do check "$doc lists sre" listed "$ROOT/$doc"; done
 
