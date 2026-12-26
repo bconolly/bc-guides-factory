@@ -257,5 +257,347 @@ slices_of() { LC_ALL=C awk -v f="$1" "$PLAN_SLICES_AWK"' BEGIN { read_slices(f);
 printf '%s\n' '## Slices and tasks' '| Task id | Slice | Files |' '|---|---|---|' '| T1 | S1 | a |' '| Task id | Name | `Slice` |' '| T2 | n | S2 |' '| Task id | Name | Other |' '| T3 | S3 | x |' '## Else' '| T4 | S4 | a |' > "$W/slices"
 check "read_slices still finds Slice by header and falls back to the second column" test "$(slices_of "$W/slices")" = '---=--- T1=S1 T2=S2 T3=S3'
 
+
+OV_DIR="$ROOT/template/.claude"
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false \
+  GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t \
+  GIT_AUTHOR_DATE=2026-12-24T12:00:00Z GIT_COMMITTER_DATE=2026-12-24T12:00:00Z
+g() { git -C "$R" "$@"; }
+put() { mkdir -p "$R/$(dirname -- "$1")" && printf '%s\n' "${2:-$RANDOM $1}" > "$R/$1"; }
+plan_of() { local i=0 c; mkdir -p "$R/docs/plan/items/$1"; { printf '%s\n' "$HEAD3"; for c in "${@:2}"; do i=$((i+1)); printf '| T%s | secretprose | %s |\n' "$i" "$c"; done; } > "$R/docs/plan/items/$1/plan.md"; }
+save() { g add -A && g commit -qm x; }
+on() { g checkout -q -B "$1" main; }
+back() { save && g checkout -q main; }
+item() { local f; on "$2"; plan_of "$1" "$3"; for f in "${@:4}"; do put "$f"; done; back; }
+fresh() { R="$W/$1"; rm -rf "$R"; cp -R "$W/base" "$R"; }
+run() { OUT=$(CLAUDE_PROJECT_DIR="$R" timeout "${LIMIT:-120}" bash "${OV:-$OV_DIR/skills/plan-approval/check-overlap.sh}" "$@" 2>&1); RC=$?; }
+has() { grep -qxF -- "$1" <<<"$OUT" || { printf 'no line [%s] in:\n%s\n' "$1" "$OUT"; return 1; }; }
+hasnt() { ! grep -qF -- "$1" <<<"$OUT" || { printf '[%s] is in:\n%s\n' "$1" "$OUT"; return 1; }; }
+gives() { [ "$RC" = "$1" ] || { printf 'exit %s:\n%s\n' "$RC" "$OUT"; return 1; }; shift; local l; for l; do has "$l" || return 1; done; }
+mine() { plan_of FEAT-a "$@"; run FEAT-a; }
+SEEN='NOT SEEN: uncommitted or unpushed work, forks, branches no marker names'
+R="$W/base"; git init -q -b main "$R" && put src/pay.rs && put src/ui/menu.rs && put Makefile && put tests/a.sh && save && g update-ref refs/remotes/origin/main HEAD
+
+basic() {
+  fresh basic; item FEAT-b item/FEAT-b 'src/ui/menu.rs' src/pay.rs docs/plan/x.md; plan_of FEAT-a 'src/pay.rs, src/ui/, docs/plan/x.md'
+  run FEAT-a
+  local want="OVERLAP: FEAT-b (not approved, last commit 24/12/2026)
+  same file: src/pay.rs (planned here, changed there)
+  possible: src/ui/ (planned here), src/ui/menu.rs (planned there)
+$SEEN
+OVERLAP CHECK: 1 item overlaps"
+  [ "$RC" = 1 ] && [ "$OUT" = "$want" ] || { printf 'exit %s:\n%s\n' "$RC" "$OUT"; return 1; }
+}
+check "overlaps are listed as planned or changed, and docs/plan is left out" basic
+none() { fresh none; item FEAT-b item/FEAT-b tests/a.sh tests/a.sh; mine src/pay.rs; gives 0 && [ "$OUT" = "$SEEN
+OVERLAP CHECK: none found" ]; }
+check "with nothing shared the result is none found" none
+
+marker() { put "docs/plan/${4:-items}/$1/APPROVED" $'01/01/2026\n'"$3"$'\n'"$1"$'\r\n'"$2"; }
+mark() { marker "$1" "$2${3:-}" h; plan_of "$1" src/pay.rs; }
+labels() {
+  fresh labels; on claude/one; plan_of FEAT-b src/pay.rs; put src/pay.rs
+  marker FEAT-b claude/one "$(g hash-object --no-filters -- docs/plan/items/FEAT-b/plan.md)"; back
+  g checkout -q claude/one; sed -i 3s/.*/FEAT-z/ "$R/docs/plan/items/FEAT-b/APPROVED"; save; mine src/pay.rs
+  has 'OVERLAP: FEAT-b (not approved, last commit 24/12/2026)' || return 1
+  g reset -q --hard HEAD~1; g checkout -q main
+  g update-ref refs/remotes/origin/claude/one claude/one; g update-ref refs/remotes/origin/item/FEAT-b claude/one; g branch -qD claude/one
+  mine src/pay.rs
+  gives 1 'OVERLAP: FEAT-b (approved, last commit 24/12/2026)' '  same file: src/pay.rs (planned here, planned and changed there)' 'OVERLAP CHECK: 1 item overlaps'
+}
+check "an approved item on origin branches only is one item, planned and changed" labels
+closed() {
+  fresh closed; on claude/c; mkdir -p "$R/docs/plan/archive/FEAT-c"; put docs/plan/archive/FEAT-c/plan.md "$HEAD3
+| T1 | n | src/pay.rs |"; marker FEAT-c claude/c h archive; back
+  mine src/pay.rs; has 'OVERLAP: FEAT-c (not approved, last commit 24/12/2026)' || return 1
+  put docs/plan/archive/FEAT-c/done; g add docs/plan/archive && g commit -qm a && g update-ref refs/remotes/origin/main HEAD; run FEAT-a; gives 0
+}
+check "a closed item is open until it is archived on origin/main" closed
+merged() { fresh merged; item FEAT-b item/FEAT-b src/pay.rs; g merge -q item/FEAT-b && g update-ref refs/remotes/origin/main HEAD; mine src/pay.rs; gives 0; }
+check "a branch already in origin/main is skipped" merged
+local_main() {
+  fresh local; item FEAT-c item/FEAT-c src/ui/; plan_of FEAT-b tests/a.sh; marker FEAT-b main h; put src/ui/menu.rs; save
+  mine tests/a.sh; gives 0
+}
+check "unpushed commits on main itself are not an item" local_main
+origin_head() {
+  fresh ohead; on claude/z; plan_of FEAT-b src/pay.rs; marker FEAT-b HEAD h; back; g update-ref refs/remotes/origin/claude/z claude/z; g branch -qD claude/z
+  g symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/claude/z; mine src/pay.rs; gives 0
+}
+check "origin/HEAD is not read as a branch" origin_head
+big_marker() { fresh bm; on claude/1; marker FEAT-b "claude/1"$'\n'"$(rep x 100000)" h; back; mine src/pay.rs; gives 1 'UNREADABLE: FEAT-b (marker)'; }
+check "an oversized marker is unreadable" big_marker
+head_counts() {
+  fresh head; item FEAT-b item/FEAT-b src/pay.rs src/other; plan_of FEAT-a src/ui/; on claude/mine; put src/pay.rs; save
+  run FEAT-a; has '  same file: src/pay.rs (changed here, planned there)' || return 1
+  g checkout -q --detach; run FEAT-a; has '  same file: src/pay.rs (changed here, planned there)' || return 1
+  g checkout -q item/FEAT-b; mine src/ui/; gives 0
+}
+check "HEAD's changes are this item's unless HEAD is another item's branch" head_counts
+
+words() {
+  fresh words; item FEAT-b item/FEAT-b 'Makefile, tests, zzword' src/new.rs; plan_of FEAT-a 'Makefile' 'tests/a.sh' 'all of it' 'src/pay.rs, *.md' 'SKILL.md'
+  run FEAT-a
+  gives 1 '  same file: Makefile (planned here, planned there)' '  possible: tests/a.sh (planned here), tests/ (planned there)' 'UNREADABLE: FEAT-a T3 (Files)' 'UNREADABLE: FEAT-a T4 (Files)' 'NOTE: new or shortened name: SKILL.md (FEAT-a T5)' 'OVERLAP CHECK: 1 item overlaps, 2 cells unreadable' && hasnt zzword && hasnt ' all'
+}
+check "a word counts only as a top-level name, and prose or a BAD cell is unreadable" words
+no_plan() { fresh noplan; on item/FEAT-b; marker FEAT-b x ''; put src/pay.rs; back; mine src/pay.rs; gives 1 'NOTE: no plan yet: FEAT-b' 'OVERLAP: FEAT-b (not approved, last commit 24/12/2026)'; }
+check "an item with no plan yet is noted" no_plan
+
+L200=$(printf 'n%.0s' $(seq 1 201))
+hostile() {
+  local n i bad
+  fresh hostile; on item/FEAT-b; plan_of FEAT-b "src/, $L200/a"
+  for bad in $'a\nOVERLAP CHECK: none found' $'t\tab' $'e\e[2J' 'sp ace' '$(touch ran)' 'x`y' "$L200" $'caf\xc3\xa9' '-rf' '*'; do put "src/$bad"; done
+  put $'z\nMakefile'
+  for ((i = 0; i < 30; i++)); do gen_text; put "src/h$i$(tr -d / <<<"$TEXT")"; done; back
+  mine "src/, Makefile, $L200/a"
+  n=$(grep -c 'a file whose name cannot be shown (changed there)' <<<"$OUT")
+  [ "$RC" = 1 ] && [ "$n" -ge 10 ] && hasnt "$L200" && hasnt secretprose && hasnt 'touch ran' && hasnt 'file: Makefile' && ! grep -qx 'OVERLAP CHECK: none found' <<<"$OUT" &&
+    ! LC_ALL=C grep -qvE '^(  (possible|same file): ([A-Za-z0-9._/@+-]{1,200}|a file whose name cannot be shown).*|  and [0-9]+ more|OVERLAP: FEAT-b .*|NOTE: new or shortened name: a file whose name cannot be shown \(FEAT-[ab] T1\)|NOT SEEN: .*|OVERLAP CHECK: 1 item overlaps)$' <<<"$OUT" || { echo "$n: $OUT"; return 1; }
+}
+seed_rng 4099
+check "property: hostile names and plan text never reach the output" hostile
+capped_output() { local i; fresh cap; on item/FEAT-b; plan_of FEAT-b docs/x; for ((i = 100; i < 230; i++)); do put "src/f$i"; done; back; mine src/ n/a; gives 1 '  and 30 more' 'UNREADABLE: FEAT-a T2 (Files)' && [ "$(grep -c '^  possible' <<<"$OUT")" = 100 ]; }
+check "one item shows at most 100 lines and counts the rest" capped_output
+capped_unreadable() { local i c=(); for ((i = 0; i < 101; i++)); do c+=(n/a); done; fresh cells; mine "${c[@]}"; gives 1 '  and 1 more' 'OVERLAP CHECK: 0 items overlap, 101 cells unreadable' && [ "$(grep -c '^UNREADABLE' <<<"$OUT")" = 100 ]; }
+check "unreadable lines are capped the same way and still counted" capped_unreadable
+
+PATHS=(src/pay.rs src/ui/ src/ui/menu.rs src/ Makefile tests tests/a.sh n/e.rs)
+random_cell() { local i; pick "${PATHS[@]}"; CELL=$PICK; for i in 1 2; do pick "${PATHS[@]}"; CELL="$CELL, $PICK"; done; }
+pairs() { sed -nE -e 's/^  same file: (.*) \((.*) here, (.*) there\)$/\1|\2|\1|\3/p' -e 's/^  possible: (.*) \((.*) here\), (.*) \((.*) there\)$/\1|\2|\3|\4/p' <<<"$OUT" | LC_ALL=C sort; }
+symmetric() {
+  local n a b
+  for n in 1 2 3 4 5 6; do
+    fresh sym; random_cell; item FEAT-a item/FEAT-a "$CELL" src/pay.rs; random_cell; pick src/ui/menu.rs tests/a.sh n/e.rs; item FEAT-b item/FEAT-b "$CELL" "$PICK"
+    g checkout -q item/FEAT-a; run FEAT-a; a=$(pairs)
+    g checkout -q item/FEAT-b; run FEAT-b; b=$(pairs | awk -F'|' '{ print $3 "|" $4 "|" $1 "|" $2 }' | LC_ALL=C sort)
+    [ "$a" = "$b" ] || { printf 'case %s:\n%s\n--\n%s\n' "$n" "$a" "$b"; return 1; }
+  done
+}
+seed_rng 5521
+check "property: A overlaps B exactly as B overlaps A" symmetric
+ordered() {
+  local n
+  fresh "$1"; item "$2" claude/1 "$3"; item "$4" claude/2 "$5"
+  for n in "1:$2" "2:$4"; do g checkout -q "claude/${n%:*}"; marker "${n#*:}" "claude/${n%:*}" h; back; done
+  mine "${@:6}"
+}
+any_order() {
+  local first
+  ordered o1 FEAT-b 'src/pay.rs, src/ui/' FEAT-c src/pay.rs src/ui/menu.rs src/pay.rs; first=$OUT
+  ordered o2 FEAT-c src/pay.rs FEAT-b 'src/ui/, src/pay.rs' src/pay.rs src/ui/menu.rs
+  [ "$first" = "$OUT" ] && has 'OVERLAP CHECK: 2 items overlap' || { printf '%s\n--\n%s\n' "$first" "$OUT"; return 1; }
+}
+check "property: branch and row order never matter" any_order
+read_only_run() {
+  local before
+  fresh ro; item FEAT-b claude/1 src/pay.rs src/pay.rs; plan_of FEAT-a src/pay.rs; g status >/dev/null; touch "$R/src/pay.rs"
+  before=$(tree_of "$R"); run FEAT-a; [ "$RC" = 0 ] && [ "$before" = "$(tree_of "$R")" ]
+}
+check "property: a run changes no file, ref, index or config" read_only_run
+
+drop_object() { local h; h=$(g rev-parse "$1") && rm -f "$R/.git/objects/${h:0:2}/${h:2}"; }
+broken() {
+  fresh broken; item FEAT-b item/FEAT-b src/ui/ src/pay.rs; plan_of FEAT-a tests/a.sh; drop_object "item/FEAT-b:$1"
+  run FEAT-a; gives 1 "UNREADABLE: FEAT-b ($2)" && hasnt 'none found'
+}
+check "a plan that cannot be read is unreadable" broken docs/plan/items/FEAT-b/plan.md plan
+check "a failed diff is unreadable changed files" broken src 'changed files'
+check "item folders that cannot be listed are unreadable" broken docs 'item folders'
+torn_plan() {
+  local h f
+  fresh torn; item FEAT-b item/FEAT-b src/pay.rs; plan_of FEAT-a tests/a.sh; h=$(g rev-parse item/FEAT-b:docs/plan/items/FEAT-b/plan.md); f="$R/.git/objects/${h:0:2}/${h:2}"
+  chmod u+w "$f" && truncate -s -8 "$f" || return 1
+  run FEAT-a; gives 1 'UNREADABLE: FEAT-b (plan)'
+}
+check "a plan cut short in the object store is unreadable" torn_plan
+bad_marker() {
+  fresh mark; on claude/1; plan_of FEAT-b src/pay.rs; put docs/plan/items/FEAT-b/APPROVED; back; plan_of FEAT-a tests/a.sh
+  drop_object claude/1:docs/plan/items/FEAT-b/APPROVED; run FEAT-a; gives 1 'UNREADABLE: FEAT-b (marker)'
+}
+check "a marker that cannot be read is unreadable" bad_marker
+orphan() { fresh orphan; g checkout -q --orphan item/FEAT-b; plan_of FEAT-b src/pay.rs; back; mine tests/a.sh; gives 1 'UNREADABLE: FEAT-b (changed files)'; }
+check "with no merge base the changed files are unreadable" orphan
+plan_limit() {
+  fresh limit; on item/FEAT-b; mkdir -p "$R/docs/plan/items/FEAT-b"; { printf '%s\n' "$HEAD3"; "$@"; } > "$R/docs/plan/items/FEAT-b/plan.md"; back; plan_of FEAT-a tests/a.sh
+  run FEAT-a; gives 1 'UNREADABLE: FEAT-b (plan)'
+}
+too_big() { printf '| T1 | n | src/pay.rs |\n## Notes\n'; rep "padding words"$'\n' 80000; }
+check "a plan over 1 MB is unreadable" plan_limit too_big
+many_lines() { rep "| T1 | n | d/{$(rep a, 199)a} |"$'\n' 101; }
+check "reader output over the line cap is unreadable" plan_limit many_lines
+many_bytes() { rep "| T1 | n | $(rep d 900)/{$(rep a, 199)a} |"$'\n' 13; }
+check "reader output over the byte cap is unreadable" plan_limit many_bytes
+linked() {
+  fresh linked; on item/FEAT-b; mkdir -p "$R/docs/plan/items/FEAT-b"; ln -s $'## Slices and tasks\n|Task id|Files|\n|-|-|\n|T1|tests/a.sh|' "$R/docs/plan/items/FEAT-b/plan.md"; back
+  plan_of FEAT-a tests/a.sh; mv "$R/docs/plan/items/FEAT-a/plan.md" "$R/real"; ln -s ../../../../real "$R/docs/plan/items/FEAT-a/plan.md"
+  run FEAT-a; gives 1 'UNREADABLE: FEAT-a (plan)' 'UNREADABLE: FEAT-b (plan)' 'OVERLAP CHECK: 0 items overlap, 2 other things unreadable'
+}
+check "a linked plan is refused on a branch and in the working copy" linked
+
+stopped() { run "${@:2}"; [ "$RC" = 2 ] && [ "$OUT" = "OVERLAP CHECK: could not run: $1" ] || { printf 'exit %s: %s\n' "$RC" "$OUT"; return 1; }; }
+cannot_run() {
+  local id='give one item id of letters, digits, . _ or -, not starting with -'
+  fresh stop; stopped 'docs/plan/items is missing or a link' FEAT-a || return 1
+  plan_of FEAT-a src/; stopped "$id" && stopped "$id" -x && stopped "$id" 'a/b' && stopped "$id" "$L200" && stopped 'this item has no plan.md' FEAT-z || return 1
+  mkdir "$R/sub" && R="$R/sub" stopped 'the project folder is not the top of a git repository' FEAT-a || return 1
+  for n in 0123456789012345678901234567890123456789 junk; do echo "$n" > "$R/.git/refs/heads/gone"; stopped 'the branches cannot be listed' FEAT-a || return 1; done; rm "$R/.git/refs/heads/gone"
+  mv "$R/docs/plan/items" "$R/real" && ln -s ../../real "$R/docs/plan/items"; stopped 'docs/plan/items is missing or a link' FEAT-a || return 1
+  rm "$R/docs/plan/items" && mv "$R/real" "$R/docs/plan/items" || return 1
+  g update-ref -d refs/remotes/origin/main; stopped 'origin/main is missing, so fetch first' FEAT-a
+}
+check "a check that cannot run says why and exits 2" cannot_run
+stub() {
+  local d="$W/stub/.claude"; rm -rf "$W/stub"; mkdir -p "$d/hooks" "$d/skills/plan-approval" "$d/skills/build-slice"
+  cp "$OV_DIR/hooks/item-dir.sh" "$d/hooks/" && cp "$OV_DIR/skills/plan-approval/check-overlap.sh" "$d/skills/plan-approval/" && printf '%s\n' "$1" > "$d/skills/build-slice/plan-slices.sh"
+  fresh stubbed; plan_of FEAT-a src/; OV="$d/skills/plan-approval/check-overlap.sh" run FEAT-a
+}
+no_reader() { stub ':'; gives 2 'OVERLAP CHECK: could not run: cannot load build-slice/plan-slices.sh'; }
+check "a reader that does not load stops the check" no_reader
+silent_reader() { stub $'IS_ID_AWK=\'function is_id(s) { return 1 }\'\nplan_files() { cat >/dev/null; }'; gives 1 'UNREADABLE: FEAT-a (plan)'; }
+check "a reader that prints nothing is unreadable" silent_reader
+odd_reader() { stub $'IS_ID_AWK=\'function is_id(s) { return 1 }\'\nplan_files() { printf \'ODD\\tT1\\tx\\n\'; }'; gives 1 'UNREADABLE: FEAT-a T1 (Files)'; }
+check "a reader line of an unknown kind is unreadable" odd_reader
+inherited() { plan_files() { echo; }; export -f plan_files; no_reader; local rc=$?; unset -f plan_files; . "$PS_SH"; return $rc; }
+check "an inherited function does not stand in for the reader" inherited
+
+long_id() {
+  local id; id=$(rep i 201)
+  fresh longid; item "$id" "item/$id" src/pay.rs; mine src/pay.rs
+  gives 1 'OVERLAP: an item whose id cannot be shown (not approved, last commit 24/12/2026)' && hasnt "$id"
+}
+check "an item id over 200 characters is never printed" long_id
+newest() {
+  fresh newest; on claude/one; plan_of FEAT-b src/pay.rs; marker FEAT-b claude/one "$(g hash-object --no-filters -- docs/plan/items/FEAT-b/plan.md)"; back
+  g checkout -q -b item/FEAT-b claude/one; put src/new; save; g checkout -q main; mine src/pay.rs
+  has 'OVERLAP: FEAT-b (approved, last commit 24/12/2026)' || return 1
+  g checkout -q item/FEAT-b; plan_of FEAT-b 'src/pay.rs, x.y'; GIT_COMMITTER_DATE=2026-12-25T12:00:00Z back; mine src/pay.rs
+  has 'OVERLAP: FEAT-b (not approved, last commit 25/12/2026)'
+}
+check "the newest tip of an item gives the date and the label" newest
+own_limit() { fresh own; plan_of FEAT-a src/; too_big >> "$R/docs/plan/items/FEAT-a/plan.md"; run FEAT-a; gives 1 'UNREADABLE: FEAT-a (plan)'; }
+check "this item's plan over 1 MB is unreadable" own_limit
+crowd() {
+  local blob tree index="$R/.git/crowd"
+  blob=$(echo | g hash-object -w --stdin) && GIT_INDEX_FILE=$index g read-tree "$1" || return 1
+  awk -v h="$blob" -v dir="$2" -v n="$3" 'BEGIN { for (i = 0; i < n; i++) print "100644 " h "\t" dir "f" i }' | GIT_INDEX_FILE=$index g update-index --index-info
+  tree=$(GIT_INDEX_FILE=$index g write-tree) && g update-ref "$1" "$(g commit-tree -p "$1" -m x "$tree")"
+}
+changed_limit() {
+  fresh huge; item FEAT-b item/FEAT-b src/pay.rs; crowd refs/heads/item/FEAT-b big/ 100001
+  mine tests/a.sh; gives 1 'UNREADABLE: FEAT-b (changed files)'
+}
+check "changed names over the cap are unreadable" changed_limit
+deep_and_many() {
+  local i start deep
+  deep=$(rep a/ 999)
+  fresh deep; on seed; for i in 1 2 3 4 5 6 7 8; do plan_of "F$i" src/ui/; done; back; crowd refs/heads/seed "$deep" 3750
+  for i in 1 2 3 4; do g update-ref "refs/heads/item/F$i" seed; g update-ref "refs/remotes/origin/item/F$i" seed; done; g branch -qD seed
+  start=$SECONDS; LIMIT=30 mine tests/a.sh; gives 0 || return 1
+  for i in 5 6 7 8; do g update-ref "refs/heads/item/F$i" item/F1; done; g branch claude/h main; g symbolic-ref HEAD refs/heads/claude/h; LIMIT=30 run FEAT-a
+  echo "deep paths, twice: $((SECONDS - start))s"
+  gives 1 'UNREADABLE: F8 (over the total limit)' 'UNREADABLE: FEAT-a (over the total limit)' 'OVERLAP CHECK: 0 items overlap, 2 other things unreadable' && [ $((SECONDS - start)) -lt 30 ]
+}
+check "deep paths are walked quickly, one tip is read once and the total has a limit" deep_and_many
+own_files() {
+  local i start
+  fresh own; for ((i = 1; i <= 20; i++)); do item "F$i" "item/F$i" "src/f$i"; done
+  g branch claude/mine main; crowd refs/heads/claude/mine big/ 95000; g symbolic-ref HEAD refs/heads/claude/mine
+  start=$SECONDS; mine big/f7; echo "95000 own files, 20 items: $((SECONDS - start))s"
+  gives 0 && [ $((SECONDS - start)) -lt 10 ]
+}
+check "this item's files are loaded once, however many items there are" own_files
+safe_git() {
+  local real; real=$(command -v git); mkdir -p "$W/bin" "$W/tmp"
+  printf '#!/bin/sh\n[ "$GIT_NO_LAZY_FETCH$GIT_OPTIONAL_LOCKS$GIT_NO_REPLACE_OBJECTS" = 101 ] || exit 9\nexec %q "$@"\n' "$real" > "$W/bin/git"; chmod +x "$W/bin/git"
+  fresh env; plan_of FEAT-a src/; PATH="$W/bin:$PATH" TMPDIR="$W/tmp" run FEAT-a; gives 0 && [ -z "$(ls -A "$W/tmp")" ] || return 1
+  TMPDIR="$W/gone" run FEAT-a; gives 2 'OVERLAP CHECK: could not run: cannot make a temporary folder' || return 1
+  printf '#!/bin/sh\nexit 1\n' > "$W/bin/sort"; chmod +x "$W/bin/sort"; PATH="$W/bin:$PATH" run FEAT-a; rm "$W/bin/sort"; gives 2 'OVERLAP CHECK: could not run: the comparison failed'
+}
+check "git runs without fetching, locking or replacing, and the temporary folder goes" safe_git
+
+stray_word() {
+  local first second
+  for first in b:c c:b; do
+    second=FEAT-${first#*:}; first=FEAT-${first%:*}
+    fresh stray; item "$first" "item/$first" foo foo; item "$second" "item/$second" 'foo, zz'
+    mine foo zz/new; has "OVERLAP: $first (not approved, last commit 24/12/2026)" && has "UNREADABLE: $second T1 (Files)" && hasnt 'file: zz' && hasnt 'possible: zz' && hasnt "OVERLAP: $second" || return 1
+  done
+}
+check "a word at one item's top does not count for another" stray_word
+own_word() { fresh oword; item FEAT-b item/FEAT-b foo; on claude/mine; put foo; save; mine foo; gives 1 '  same file: foo (planned and changed here, planned there)'; }
+check "a word at this item's top counts" own_word
+plan_docs() {
+  fresh pdocs; item FEAT-b item/FEAT-b docs/; item FEAT-c item/FEAT-c src/new docs/plan/x.md
+  mine docs/plan/x.md; gives 0 || return 1
+  mine docs/; has 'OVERLAP: FEAT-b (not approved, last commit 24/12/2026)' && hasnt 'OVERLAP: FEAT-c'
+}
+check "docs/plan is left out on either side" plan_docs
+folder_link() { mkdir -p "$R/docs/plan/items" && ln -s ../../.. "$R/docs/plan/items/FEAT-b"; }
+marker_link() { plan_of FEAT-b docs/x && ln -s x "$R/docs/plan/items/FEAT-b/APPROVED"; }
+marker_folder() { plan_of FEAT-b docs/x && put docs/plan/items/FEAT-b/APPROVED/x; }
+plan_folder() { put docs/plan/items/FEAT-b/plan.md/x; }
+module_at() { put docs/x && g add -A && g update-index --add --cacheinfo "160000,$(g rev-parse main),$1" && mkdir -p "$R/$1"; }
+plan_module() { module_at docs/plan/items/FEAT-b/plan.md; }
+folder_module() { module_at docs/plan/items/FEAT-b; }
+items_link() { mkdir -p "$R/docs/plan" && ln -s ../.. "$R/docs/plan/items"; }
+plans_link() { mkdir -p "$R/docs" && ln -s .. "$R/docs/plan"; }
+odd() { fresh odd; on "$2"; "$1"; back; mine tests/a.sh; gives 1 "UNREADABLE: $3" && hasnt 'none found'; }
+for c in folder_link:item/FEAT-b folder_link:claude/1 folder_module:claude/1; do check "not read is not none found: ${c%:*} on ${c#*:}" odd "${c%:*}" "${c#*:}" 'FEAT-b (item folders)'; done
+for c in marker_link:item/FEAT-b marker_link:claude/1 marker_folder:claude/1; do check "not read is not none found: ${c%:*} on ${c#*:}" odd "${c%:*}" "${c#*:}" 'FEAT-b (marker)'; done
+for c in plan_folder plan_module; do check "not read is not none found: $c" odd "$c" item/FEAT-b 'FEAT-b (plan)'; done
+for c in items_link plans_link; do check "not read is not none found: $c" odd "$c" claude/1 'a branch (item folders)'; done
+own_plan_folder() { fresh opf; mkdir -p "$R/docs/plan/items/FEAT-a/plan.md"; run FEAT-a; gives 1 'UNREADABLE: FEAT-a (plan)'; }
+check "a folder in place of this item's plan is unreadable" own_plan_folder
+own_plan_pipe() { fresh opp; mkdir -p "$R/docs/plan/items/FEAT-a" && mkfifo "$R/docs/plan/items/FEAT-a/plan.md" || return 1; LIMIT=10 run FEAT-a; gives 1 'UNREADABLE: FEAT-a (plan)'; }
+check "a pipe in place of this item's plan is not opened" own_plan_pipe
+two_markers() { fresh two; on claude/1; marker FEAT-b claude/1 h; marker FEAT-c claude/1 h; mkdir -p "$R/docs/plan/archive/FEAT-d"; put docs/plan/archive/FEAT-d/plan.md "$HEAD3"$'\n| T1 | n | tests/a.sh |'; marker FEAT-d claude/1 h archive; }
+two_read() { two_markers; back; mine tests/a.sh; gives 1 'UNREADABLE: a branch (two markers)' && hasnt 'OVERLAP:'; }
+check "two markers naming one branch are unreadable, and no third one is used" two_read
+old_markers() {
+  fresh oldm; marker FEAT-b claude/1 h archive; marker FEAT-c claude/1 h archive; marker FEAT-d x h archive; ln -sf x "$R/docs/plan/archive/FEAT-d/APPROVED"; save; g update-ref refs/remotes/origin/main HEAD
+  on claude/1; put src/pay.rs; back; mine tests/a.sh; gives 0
+}
+check "markers of items archived on origin/main do not count" old_markers
+spaced_marker() {
+  fresh spaced; on claude/1; plan_of FEAT-b src/pay.rs; marker FEAT-b claude/1 " $(g hash-object --no-filters -- docs/plan/items/FEAT-b/plan.md)"$' \t\r'
+  sed -i $'3s/.*/ FEAT-b\t\r\r /' "$R/docs/plan/items/FEAT-b/APPROVED"; back; mine src/pay.rs
+  has 'OVERLAP: FEAT-b (approved, last commit 24/12/2026)'
+}
+check "spaces, tabs and CRs in a marker are dropped, as at the close and the gate" spaced_marker
+
+. "$OV_DIR/hooks/item-dir.sh"
+same_pick() {
+  local branch=$1 want got
+  fresh pick; on "$branch"; "${@:2}"; put src/pay.rs; save || return 1
+  item_resolve "$R"; want=; [ "$item_state" != item ] || want=$item_id
+  g checkout -q main; plan_of PROBE src/pay.rs; run PROBE
+  got=$(sed -n 's/^OVERLAP: \([^ ]*\) .*/\1/p' <<<"$OUT")
+  [ "$got" = "$want" ] || { printf '%s: item_resolve [%s], script [%s]\n%s\n' "$branch" "$want" "$got" "$OUT"; return 1; }
+}
+two() { mark FEAT-b "$1"; mark FEAT-c "$1"; }
+link_mark() { plan_of FEAT-b src/pay.rs; ln -s $'d\nh\ni\nclaude/x' "$R/docs/plan/items/FEAT-b/APPROVED"; }
+link_dir() { plan_of FEAT-r src/pay.rs; put real/APPROVED $'d\nh\ni\n'"$1"; ln -s ../../../real "$R/docs/plan/items/FEAT-b"; }
+both() { mark FEAT-b other; mark FEAT-c item/FEAT-b; }
+cases=(
+  'item/FEAT-b|plan_of FEAT-b src/pay.rs' 'item/FEAT-b|plan_of FEAT-c src/pay.rs' 'item/FEAT-b|both' 'item/-x|mark -x item/-x'
+  'claude/x|mark FEAT-b claude/x' 'claude/x|mark FEAT-b claude/x '$'\r' 'claude/x|mark FEAT-b claude/y' 'claude/x|two claude/x'
+  'claude/x|mark -x claude/x' 'claude/x|link_mark' 'claude/x|link_dir claude/x' 'item/FEAT-b|link_dir x'
+  'caf'$'\xc3\xa9''|mark FEAT-b caf'$'\xc3\xa9')
+for c in "${cases[@]}"; do
+  read -r -d '' -a args <<<"${c#*|}"
+  check "item_resolve and the check pick alike: ${c%|*}, $(printf %q "${c#*|}")" same_pick "${c%|*}" "${args[@]}"
+done
+
+many_branches() {
+  local i start
+  fresh many; on seed; for ((i = 1; i <= 200; i++)); do plan_of "F$i" "src/f$i"; done; back
+  for ((i = 1; i <= 200; i++)); do echo "create refs/heads/item/F$i seed"; done | g update-ref --stdin; g branch -qD seed
+  plan_of FEAT-a src/f7; start=$SECONDS; run FEAT-a; echo "200 branches: $((SECONDS - start))s"
+  gives 1 'OVERLAP: F7 (not approved, last commit 24/12/2026)' 'OVERLAP CHECK: 1 item overlaps'
+}
+check "200 item branches are all read" many_branches
+
 echo "passed: $pass, failed: $fail"
 [ "$fail" -eq 0 ]
