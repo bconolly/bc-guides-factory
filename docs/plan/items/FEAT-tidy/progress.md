@@ -3,3 +3,4 @@
 | Task | Status | Turn | Verdicts |
 |---|---|---|---|
 | FEAT-tidy-T1 | done | 2 | base: 277f30c821012e36d29e8f8b2cd66485cef6ccc6, head: c8dd28810bb9bb3e770cd25720a684a49b916990, code: PASS, sec: PASS, owner accepted sec-1, sec-2, sec-3, sec-4, sec-6, 26/12/2026, deferred: 8, closed: code-1@2w, code-2@1d, code-3@2f, code-4@2f, code-5@2f, code-6@2d, sec-1@2a, sec-2@2a, sec-3@2a, sec-4@2a, sec-5@1d, sec-6@2a, sec-7@1d, sec-8@1d, sec-9@1d, sec-10@1d, sec-11@2d, msg: "Yes, accept them (Recommended)", files to review msg: "Yes, send to review (Recommended)", REVIEW.md msg: "Yes, correct it (Recommended)" |
+| FEAT-tidy-T2 | building | 0 | base: eb7fa21ebe0e6373dbaadd6f7c871ece0d1f5251 |
