@@ -2,6 +2,7 @@
 
 | Task | Status | Turn | Verdicts |
 |---|---|---|---|
+| FEAT-dry-T1 | building | 0 | base: 290cea25be5b3d447b3b0a01be84ad3faebc202a |
 
 overlap FEAT-tidy go ahead, 26/12/2026: "Go ahead (Recommended)"
 overlap FEAT-close go ahead, 26/12/2026: "Go ahead (Recommended)"
