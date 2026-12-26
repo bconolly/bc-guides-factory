@@ -392,4 +392,31 @@ check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
 check "README states the budget overshoot and unproven status" bash -c "grep -qi 'overshoot' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'unproven' '$ROOT/capabilities/autonomous/README.md'"
 
+ITEMS_MSG='this project has docs/plan/items; unattended runs work only with a single docs/plan/plan.md'
+for state in none folder empty-folder file link broken-link; do
+  Q="$W/items-$state"; mkproj "$Q"; it="$Q/docs/plan/items"
+  case "$state" in
+    folder) mkdir -p "$it/A"; echo '# Plan' > "$it/A/plan.md" ;;
+    empty-folder) mkdir "$it" ;;
+    file) echo x > "$it" ;;
+    link) mkdir "$W/items-target"; ln -s "$W/items-target" "$it" ;;
+    broken-link) ln -s "$W/no-such-target" "$it" ;;
+  esac
+  git -C "$Q" add -A; git -C "$Q" commit -q --allow-empty -m items
+  rm -rf "$Q/.git/hooks"
+  reset; ( cd "$W" && FAKE_MODE=done bash "$RUN" --project "$Q" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+  if [ "$state" = none ]; then
+    check "a project with no docs/plan/items runs as before" bash -c "[ $r = 0 ] && [ -f '$W/args' ]"
+  else
+    check "refuses when docs/plan/items is a $state (exit 2, no claude call)" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ]"
+    check "  ...and says why ($state)" has "$W/out" "refused: $ITEMS_MSG"
+    check "  ...in the report too ($state)" detail_has "this project has docs/plan/items"
+    check "  ...before creating anything in the project ($state)" test ! -e "$Q/.git/hooks"
+  fi
+done
+Q="$W/items-dirty"; mkproj "$Q"; mkdir "$Q/docs/plan/items"; echo x > "$Q/docs/plan/items/stray"
+reset; ( cd "$W" && bash "$RUN" --project "$Q" --report-dir "$R" --slice S1 --max-budget-usd 0 ) >"$W/out" 2>&1; r=$?
+check "the items refusal comes before the cap and tree checks" bash -c "[ $r = 2 ] && grep -q 'this project has docs/plan/items' '$W/out'"
+check "README says unattended runs work only with a single plan" has "$ROOT/capabilities/autonomous/README.md" "only with a single \`docs/plan/plan.md\`"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
