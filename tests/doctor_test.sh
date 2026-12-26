@@ -210,7 +210,7 @@ stuck() { setup "$1"; at_usr_bin "$1" 'exit 1'; [ "$2" = none ] || restrict "$1"
 block() { sed -n '/^         To fix, run:$/,/^         Then restart Claude Code\.$/p' <<<"$OUT" | sed '1d;$d'; }
 told() { has "To fix, run:" || has "sudo" || has "apparmor.d" || has "systemctl"; }
 guide_only() { [ "$RC" = 1 ] && [ "$(named)" = "bwrap start" ] && has "sandbox-troubleshooting" && [ -z "$(fixes)" ] && ! told; }
-SENTENCE='These commands change a system security setting: they let bubblewrap, and only bubblewrap, use a feature Ubuntu blocks by default.'
+SENTENCE='These commands change a system security setting: they let bubblewrap, and programs started through it, use a feature Ubuntu blocks by default.'
 cat > "$T/documented" <<'EOF'
 abi <abi/4.0>,
 include <tunables/global>
