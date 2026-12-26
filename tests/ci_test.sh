@@ -26,6 +26,13 @@ check "absent: false for an option that would hide whether a file is named" eval
 check "absent: true for a text without the pattern" absent -F -e gamma <<<beta
 check "absent: false for a text that holds it" eval '! absent -F beta <<<beta'
 check "absent: a file after -- is read, though the pattern starts with a dash" absent -F -- -gamma "$Y/abs.txt" </dev/null
+check "absent: false for a text whose last lines are empty, searched for an empty line" eval '! printf "x\n\n" | absent "^\$"'
+check "absent: false for a text holding a NUL byte" eval '! printf "x\0y\n" | absent -aP "\x00"'
+check "absent: false for a NUL byte after half a character" eval '! printf "a\303\0b\n" | LC_ALL=C.UTF-8 absent -F zz'
+mkdir "$Y/bare"
+for v in '--regexp a --regexp b' '--max-count 1 zz' "--file $Y/abs.txt --regexp yy" '--regexp=gamma' 'zz -' '-r zz' '-R zz' '-egamma'; do
+  check "absent: false for $v" eval '! (cd "$Y/bare" && absent $v <<<beta) 2>/dev/null && ! (cd "$Y/bare" && absent $v </dev/null) 2>/dev/null'
+done
 prop_absent() {
   local c n i kind pat f want got hits=0 misses=0
   seed_rng 20261224
@@ -1052,10 +1059,11 @@ position_group() {
   done
   printf %s "$ran" > "$Y/ran.$group"
 }
+distinct() { printf '%s\0' "$@" | sort -zu | tr -dc '\0' | wc -c; }
 positions_ok() {
   local lines g p=() n bad=0 size=$2
   mapfile -t lines < "$1"; shift 2
-  n=$(($# * ${#lines[@]} * ${#ATS[@]}))
+  n=$(($(distinct "$@") * ${#lines[@]} * $(distinct "${ATS[@]}")))
   [ "$n" = "$size" ] || { echo "the table has $n cases, not the $size expected"; return 1; }
   for g in 0 1 2 3; do
     rm -f "$Y/sweep.at$g" "$Y/sweep.at$g.rc" "$Y/ran.$g"
@@ -1086,6 +1094,8 @@ check "positions_ok: false for a table with no case" eval '! positions_ok /dev/n
 short_table() { local why; why=$("$@") && return 1; [[ $why == *" cases, not the "* ]] || { echo "$why"; return 1; }; }
 check "comment table: a shortened form list fails on its size" eval '( POS_FORMS=("${POS_FORMS[@]:1}"); short_table every_position )'
 check "comment table: a shortened position list fails on its size" eval '( ATS=(end); short_table every_position )'
+check "comment table: a form that is a copy of another fails on its size" eval '( POS_FORMS[1]=${POS_FORMS[0]}; short_table every_position )'
+check "comment table: a position that is a copy of another fails on its size" eval '( ATS=(end end); short_table every_position )'
 RP="permissions:\n  contents: read"
 for v in "permissions: \043 a \"b\"\n  contents: read \043 c \"d\"" "permissions: \043 'b'\n  contents: read  \043 'd'" "permissions: \043 it's\n  contents: read \043 \"" \
   "permissions: \043 permissions\n  contents: read" "x: y \043 a \"\n$RP" "on:\n  - run: |\n      echo \"a \043 b\" \043 don't\n$RP"; do
@@ -1726,7 +1736,12 @@ for pair in "${split_suites[@]}"; do
   done
   check "$name: no part runs both parts, part 1 and part 2 each run only their own" eval '[ "$(parts_of "$file" "" "$var")/$(parts_of "$file" 1 "$var")/$(parts_of "$file" 2 "$var")" = 12/1/2 ]'
 done
-check "the split suites take the part check and in_part from _lib.sh alone" absent -E '^[ \t]*(in_part|split_part)[ \t]*\(\)|(^|[ \t;])PART=' "$IT" "$RT"
+COPY='(^|[;&|{}()[:space:]])(function[[:space:]]+(in_part|split_part)($|[^A-Za-z0-9_])|(in_part|split_part)[[:space:]]*\()|(^|[;&|({[:space:]])PART='
+check "the split suites take the part check and in_part from _lib.sh alone" absent -E "$COPY" "$IT" "$RT"
+for v in 'in_part() { :; }' '\tin_part() { :; }' '\tsplit_part () { :; }' 'function in_part { :; }' ':;in_part() { :; }' '\tPART=1' ':;PART=1'; do
+  printf '%b\n' "$v" > "$Y/copy.sh"
+  check "a copy of the part check is found: $v" eval '! absent -E "$COPY" "$Y/copy.sh"'
+done
 prop_bad_parts() {
   local c pair file var
   seed_rng 20261224
@@ -1789,8 +1804,8 @@ parts_shape() {
     c ~ /(^|[^A-Za-z0-9_$.-])(if|elif|while)[ \t]+(![ \t]*(true|:)|false)([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
     c ~ /(^|[^A-Za-z0-9_$.-])until[ \t]+(![ \t]*false|true|:)([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
     c ~ /(^|[^A-Za-z0-9_$.-])(if|elif|while|until)[ \t]*(;|$)|(^|[;&|{(]|then|do|else)[ \t]*false[ \t]*&&/ { bad = 1 }
-    { gsub(/(^|[^A-Za-z0-9_$.-])exit[ \t]+[1-9]/, " ", c) }
-    c ~ /(^|[^A-Za-z0-9_$.-])exit([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
+    { gsub(/(^|[^A-Za-z0-9_$.-])exit[ \t]+[1-9]([ \t;)}&|]|$)/, " ", c) }
+    c ~ /(^|[^A-Za-z0-9_$.-])(exit|exec)([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
     /(^|[^_a-z])check "/ { n[s + 0]++ }
     /^export[ \t]/ { if (s == 1 || s == 2) bad = 1 }
     (s == 1 || s == 2) && !/^[ \t]*#/ {
@@ -1837,10 +1852,11 @@ ps_refused "a definition with a name that cannot be judged" '/check "a"/i a+b() 
 ps_refused "a use before its redefinition on one line" -e "$PF" -e '/check "b"/i h; h() { false; }'
 ps_refused "a redefinition that may not run" -e "$PF" -e '/check "b"/i x && h() { false; }' -e '/check "b"/i h'
 for v in 'exit 0' 'exit' '[ -n x ] && exit 0' 'true || exit $?' 'if x; then exit; fi' "x; exit 0 $M exit 1" \
-  'if false; then' 'if ! true; then' 'while false; do' 'until true; do' 'false && {' 'elif false; then' 'if "false"; then'; do
+  'exit 256' 'exec true' 'if false; then' 'if ! true; then' 'while false; do' 'until true; do' 'false && {' 'elif false; then' 'if "false"; then'; do
   ps_refused "in part 2: $v" "/check \"b\"/i\\  $v"
   ps_refused "in part 1: $v" "/check \"a\"/i\\  $v"
 done
+ps_refused "a redefinition that is only text in a string" -e "$PF" -e "/check \"b\"/i x='one" -e "/check \"b\"/i h() { :; }'" -e '/check "b"/i h'
 ps_refused "a quote left open at the end of a part" '/check "b"/i x="open'
 ps_refused "a string that runs from part 1 into part 2" -e "/check \"a\"/i x='one" -e "/check \"b\"/i two'"
 ps_refused "a quote left open after the summary" '$a x="open'

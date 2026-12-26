@@ -2,19 +2,19 @@ check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+
 absent() {
   local a value='' pattern='' file='' ended='' text
   for a; do
-    if [ -n "$value" ]; then value=; continue; fi
+    if [ -n "$value" ]; then value=''; continue; fi
     case $ended$a in
       --) ended=1; continue ;;
-      -*[ABCDdm]) return 1 ;;
-      --?*) continue ;;
-      -*[ef]) value=1 pattern=1; continue ;;
-      -?*) continue ;;
+      -?*)
+        [[ $a =~ ^-[EFPaivx]*(e?)$ ]] || return 1
+        [ -z "${BASH_REMATCH[1]}" ] || value=1 pattern=1
+        continue ;;
     esac
-    if [ -n "$pattern" ]; then file=1; else pattern=1; fi
+    if [ -z "$pattern" ]; then pattern=1; elif [ "$a" = - ]; then return 1; else file=1; fi
   done
   if [ -n "$file" ]; then grep -q "$@"; else
-    [ ! -t 0 ] && text=$(cat) && [ -n "$text" ] || return 1
-    grep -q "$@" <<<"$text"
+    [ ! -t 0 ] && ! LC_ALL=C IFS= read -r -d '' text && [[ $text == *[!$'\n']* ]] || return 1
+    grep -q "$@" < <(printf %s "$text")
   fi
   [ $? -eq 1 ]
 }
