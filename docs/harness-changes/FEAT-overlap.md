@@ -2,6 +2,8 @@
 
 | Date | Slice | Task | Item | Change | Reason | AC |
 |---|---|---|---|---|---|---|
-| 26/12 | S1 | FEAT-overlap-T1 | template/.claude/skills/build-slice/plan-slices.sh | changed | Adds `plan_files`, which reads a plan on stdin and lists each task's Files entries, or BAD for what it cannot read. The header lookup is one `column` function, used by it and `read_slices`, whose answers do not change. | AC-3 |
+| 26/12 | S1 | FEAT-overlap-T1 | template/.claude/skills/build-slice/plan-slices.sh | changed | Adds `plan_files`, which reads a plan on stdin and lists each task's Files entries, or BAD for what it cannot read. The header lookup is one `column` function, used by it and `read_slices`, whose answers do not change. The task id rule is its own awk text, `IS_ID_AWK`, which the close check also uses. | AC-3 |
 | 26/12 | S1 | FEAT-overlap-T1 | tests/overlap_test.sh | added | Example, property and time tests for the Files reader, and a check that `read_slices` still answers as before. | AC-3 |
 | 26/12 | S1 | FEAT-overlap-T1 | tests/run-all.sh | changed | Registers the overlap suite. No suite removed. | AC-3 |
+| 26/12 | S1 | FEAT-overlap-T1 | template/.claude/skills/close-feature/close-check.sh | changed | Takes the task id rule from `IS_ID_AWK` in `plan-slices.sh` in place of its own copy, and refuses to run when that file cannot be loaded. The rule itself is unchanged. | AC-3 |
+| 26/12 | S1 | FEAT-overlap-T1 | tests/close_feature_test.sh | changed | Adds a check that the close check refuses a missing, broken or empty `plan-slices.sh`, and an inherited `IS_ID_AWK`. No check removed or weakened. | AC-3 |

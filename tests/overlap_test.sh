@@ -195,6 +195,34 @@ check "property: every task row gives an entry or BAD" no_row_is_lost
 
 rep() { S="$1" awk -v n="$2" 'BEGIN { for (i = 0; i < n; i++) printf "%s", ENVIRON["S"] }'; }
 in_time() { timeout 20 bash -c '. "$1"; plan_files' _ "$PS_SH" < "$W/any"; }
+TICKS='```'
+for m in '- ' '* ' '1. ' '10) ' '> '; do
+  q='  '; [ "$m" != '> ' ] || q='> '
+  check "a fence after '$m' is closed by its own closing line" is_plan 'FILE T1 a.rs' "$HEAD3" "$m$TICKS" "${q}code" "$q$TICKS" '| T1 | n | a.rs |'
+done
+check "a quoted fence line does not close a plain fence" is_plan 'FILE T1 a.rs;FILE T2 b.rs;BAD 11' "$HEAD3" '| T1 | n | a.rs |' "$TICKS" "> $TICKS" '## Next' "$TICKS" '| T2 | n | b.rs |' "$TICKS"
+check "two tables around marked fences are both read" is_plan 'FILE T1 a.rs;FILE T2 b.rs' "$HEAD3" '| T1 | n | a.rs |' '' "- $TICKS" '  code' "  $TICKS" '' '| Task id | Name | Files |' '|---|---|---|' '| T2 | n | b.rs |' '' "- $TICKS" '  code' "  $TICKS"
+for m in "    " "- " "> " "  "; do
+  close="$m"; [ "$m" != '- ' ] || close='  '
+  check "a row inside a fence opened after '$m' is BAD" is_plan 'BAD 7;FILE T1 a.rs' "$HEAD3" '| T1 | n | a.rs |' "$m$TICKS" '| T2 | n | b.rs |' "$close$TICKS"
+done
+check "a line starting #12 under a table is BAD" is_plan 'FILE T1 a.rs;BAD 6' "$HEAD3" '| T1 | n | a.rs |' '#12 | n | c.rs |'
+check "a heading holding a pipe under a table is not a row" is_plan 'FILE T1 a.rs' "$HEAD3" '| T1 | n | a.rs |' '### a | b'
+long_id() { printf 't%.0s' $(seq 1 "$1"); }
+check "an id of 200 characters is printed" is_plan "FILE $(long_id 200) a.rs" "$HEAD3" "| $(long_id 200) | n | a.rs |"
+check "an id over 200 characters is reported by its line number" is_plan 'FILE 5 a.rs' "$HEAD3" "| $(long_id 201) | n | a.rs |"
+check "a header with no separator forgets the columns" is_plan 'FILE T1 a.rs;BAD 7;BAD T2' "$HEAD3" '| T1 | n | a.rs |' '' '| Task id | Files | Name |' '| T2 | b.rs | n |'
+check "a table that starts with a separator forgets the columns" is_plan 'FILE T1 a.rs;BAD T2' "$HEAD3" '| T1 | n | a.rs |' '' '|---|---|---|' '| T2 | n | b.rs |'
+for span in '`a,b.rs`' '`a;b.rs`' '`{a,b},c.rs`'; do
+  check "a comma or semicolon inside a code span is BAD: $span" is_cell "$span e.rs" 'FILE T1 e.rs;BAD T1'
+done
+check "a quoted table row after a blank line is BAD" is_plan 'FILE T1 a.rs;BAD 7' "$HEAD3" '| T1 | n | a.rs |' '' '> | T2 | n | b.rs |'
+blank_fence_is_quick() {
+  { printf '%s\n%s' "$HEAD3" '```'; rep ' ' 500000; printf 'x\n'; rep ' ' 500000; printf '```\n| T1 | n | a.rs |\n%s' '```'; rep ' ' 500000; printf 'x\n```\n'; } > "$W/any"
+  [ "$(in_time | tr '\t' ' ')" = 'FILE T1 a.rs' ]
+}
+check "long blank runs on fence lines are read in bounded time" blank_fence_is_quick
+
 word_of() { printf '%s/a' "$(rep d $(($1 - 2)))"; }
 check "a word of 1000 characters is read" is_cell "$(word_of 1000)" "FILE T1 $(word_of 1000)"
 check "a word of 1001 characters is BAD and not printed" is_cell "$(word_of 1001) e.rs" 'FILE T1 e.rs;BAD T1'
@@ -203,7 +231,7 @@ output_is_small() {
   local bytes; bytes=$(in_time | wc -c)
   [ "$bytes" -lt 10000 ] || { echo "$bytes bytes of output"; return 1; }
 }
-check "long words do not blow up the output of a 1 MB plan" output_is_small
+check "words over the limit are not printed, even from a 1 MB plan" output_is_small
 lines_are() { local got; got=$(in_time | wc -l); [ "$got" -eq "$1" ] || { echo "$2 '$3': $got lines, not $1"; return 1; }; }
 big_is_quick() {
   local i unit units=(' ' ')' '{' '{a,' '{a}' '`' './' 'a ' '\|' '|') one=(1 1 1 1 1 2 1 1 1 2) many=(120 120 120 240 120 120 120 24120 120 120)
