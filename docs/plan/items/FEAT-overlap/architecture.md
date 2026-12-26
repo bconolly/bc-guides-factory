@@ -102,15 +102,15 @@ The fetch: `git fetch origin '+refs/heads/*:refs/remotes/origin/*'`. No prune: t
 4. On wait, stop before step 5. Write no marker.
 5. After the marker is written, offer one commit of `docs/plan/items/<id>` by path, and remind the owner to push. Do not offer it while `bugfix` step 10 says to commit nothing under the item's folder.
 
-**build-slice** step 1, before the slice's first task: the same check. Ask only about an open item whose latest line is not `go ahead`. On wait, record it, then delete the item's marker as `plan-approval` step 8 does (`rm -f -- docs/plan/items/<id>/APPROVED`, alone), and stop. When the wait ends the owner approves again.
+**build-slice** step 1, before the slice's first task: the same check. Ask only about an open item whose latest line is not `go ahead`. On wait, record it, delete the item's marker (`rm -f -- docs/plan/items/<id>/APPROVED`, alone), commit the item's folder by path after the link check so that switching branches cannot bring the marker back, ask the owner to push, and stop. When the wait ends the owner approves again.
 
-**close-feature** step 1: the same check, showing every overlap. If the other item is a bug fix, say it merges first.
+**close-feature** step 1: the same check, asking about every overlap, `go ahead` ones too. If the other item is a bug fix, say it merges first.
 
-If the script exits 2, show the reason and let the owner choose. In an unattended run nobody can answer, so stop as the skill already does for an owner question.
+If the script exits 2, show the reason, let the owner choose, and record the answer. Stop writes or deletes no marker. In an unattended run nobody can answer, so stop as the skill already does for an owner question.
 
 ### The record line
 
-`overlap <other id> go ahead, <dd/mm/yyyy>: "<owner's words>"`, or `wait` in place of `go ahead`. One line each, below the table, with every `|` and line break in the words replaced by a space. The latest line for an item counts. If `progress.md` does not exist, create it with the header `| Task | Status | Turn | Verdicts |` and its separator, then a blank line.
+`overlap <other id> go ahead, <dd/mm/yyyy>: "<owner's words>"`, or `wait` in place of `go ahead`. One line each, below the table, with every `|` and line break in the words replaced by a space. The latest line for an item counts. After exit 2 there is no other id, so the line is `overlap check not run, go ahead, <dd/mm/yyyy>: "<owner's words>"`, or `stop`, and it is asked each time. If `progress.md` does not exist, create it with the header `| Task | Status | Turn | Verdicts |` and its separator, then a blank line.
 
 By reading, no record check objects:
 - `progress-check.sh:77` and `review-check.sh:22` read only lines starting with `|`.
