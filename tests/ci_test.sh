@@ -19,6 +19,13 @@ check "absent: false for an unreadable file (a directory)" eval '! absent -F gam
 check "absent: false for a pattern grep cannot compile" eval '! absent -E "[" "$Y/abs.txt" 2>/dev/null'
 check "absent: false when one of two files is missing" eval '! absent -F gamma "$Y/abs.txt" "$Y/abs.none" 2>/dev/null'
 check "absent: an empty file holds no match, so it needs a positive check beside it" absent -F gamma "$Y/abs.empty"
+check "absent: false with no file and nothing on standard input" eval '! absent -F gamma </dev/null'
+check "absent: false with only -e patterns, no file and nothing on standard input" eval '! absent -F -e gamma -e delta </dev/null'
+check "absent: false for an empty text" eval '! absent -F gamma <<<""'
+check "absent: false for an option that would hide whether a file is named" eval '! absent -m 1 -F gamma </dev/null'
+check "absent: true for a text without the pattern" absent -F -e gamma <<<beta
+check "absent: false for a text that holds it" eval '! absent -F beta <<<beta'
+check "absent: a file after -- is read, though the pattern starts with a dash" absent -F -- -gamma "$Y/abs.txt" </dev/null
 prop_absent() {
   local c n i kind pat f want got hits=0 misses=0
   seed_rng 20261224
@@ -1046,8 +1053,10 @@ position_group() {
   printf %s "$ran" > "$Y/ran.$group"
 }
 positions_ok() {
-  local lines g p=() n bad=0
-  mapfile -t lines < "$1"; shift
+  local lines g p=() n bad=0 size=$2
+  mapfile -t lines < "$1"; shift 2
+  n=$(($# * ${#lines[@]} * ${#ATS[@]}))
+  [ "$n" = "$size" ] || { echo "the table has $n cases, not the $size expected"; return 1; }
   for g in 0 1 2 3; do
     rm -f "$Y/sweep.at$g" "$Y/sweep.at$g.rc" "$Y/ran.$g"
     sweep_bg "at$g" position_group "$g" "$@"; p[g]=$!
@@ -1055,28 +1064,28 @@ positions_ok() {
   for g in 0 1 2 3; do
     sweep_ok "at$g" "${p[g]}" || { bad=1; cat "$Y/sweep.at$g"; echo "group $g did not end clean"; }
   done
-  n=$(($# * ${#lines[@]} * ${#ATS[@]}))
   [ "$n" -gt 0 ] && cmp -s <(cat "$Y"/ran.[0-3] 2>/dev/null | sort -n) <(seq 0 $((n-1))) || { bad=1; echo "the $n cases did not each run once"; }
   [ $bad = 0 ]
 }
-every_position() {
-  local m=$'\043'
-  local forms=(" $m plain" " $m note: \"fast\" runner" " $m was: 'write'" " $m was: \"write\" before" " $m it's" " $m a: \"" " $m [ ? \\x41" " $m { !t \"a\\\\b\": c" "  $m image: node" " $m run: |" " $m \${{ x }}: y" $'\t'"$m 'x'" " $m permissions" " $m uses: a/b@v4")
-  positions_ok "$Y/every.yml" "${forms[@]}"
-}
+M=$'\043'
+POS_FORMS=(" $M plain" " $M note: \"fast\" runner" " $M was: 'write'" " $M was: \"write\" before" " $M it's" " $M a: \"" " $M [ ? \\x41" " $M { !t \"a\\\\b\": c" "  $M image: node" " $M run: |" " $M \${{ x }}: y" $'\t'"$M 'x'" " $M permissions" " $M uses: a/b@v4")
+every_position() { positions_ok "$Y/every.yml" 840 "${POS_FORMS[@]}"; }
 check "comments: every form at every line of a valid workflow is accepted, but for the listed positions" every_position
 printf 'permissions:\n  contents: read\njobs:\n  a:\n    steps:\n      - uses: a/b@%s\n' "$H" > "$Y/small.yml"
 PF=(' \043 one' ' \043 two'); PF=("${PF[@]//\\043/$'\043'}")
-faulty() { ( positions_ok "$Y/small.yml" "${PF[@]}" >/dev/null; eval "real_$(declare -f position_group)"; eval "position_group() { $1; }"; positions_ok "$Y/small.yml" "${PF[@]}" >/dev/null ); }
-check "positions_ok: true for a small table with every case as expected" positions_ok "$Y/small.yml" "${PF[@]}"
-why=$(positions_ok "$Y/small.yml" "${PF[@]}" ' plain'); rc=$?
+faulty() { ( positions_ok "$Y/small.yml" 24 "${PF[@]}" >/dev/null; eval "real_$(declare -f position_group)"; eval "position_group() { $1; }"; positions_ok "$Y/small.yml" 24 "${PF[@]}" >/dev/null ); }
+check "positions_ok: true for a small table with every case as expected" positions_ok "$Y/small.yml" 24 "${PF[@]}"
+why=$(positions_ok "$Y/small.yml" 36 "${PF[@]}" ' plain'); rc=$?
 check "positions_ok: a wrong case fails and names its form and line" eval '[[ $rc = 1 && $why == *"want=1 end line 1: "*plain* ]]'
 check "positions_ok: true through the wrapper when a group is unchanged" faulty 'real_position_group "$@"'
 check "positions_ok: false when a group is killed" eval '! faulty "[ \$1 != 2 ] || kill -9 \$BASHPID; real_position_group \"\$@\""'
 check "positions_ok: false when a group writes no result" eval '! faulty "[ \$1 = 2 ] || real_position_group \"\$@\""'
 check "positions_ok: false when a group leaves cases out" eval '! faulty "[ \$1 != 1 ] || set -- \"\${@:1:\$#-1}\"; real_position_group \"\$@\""'
 check "positions_ok: false when a group runs the cases of another group" eval '! faulty "[ \$1 != 1 ] || eval \"\$(declare -f real_position_group | sed \"s/== group/== 0/\")\"; real_position_group \"\$@\""'
-check "positions_ok: false for a table with no case" eval '! positions_ok /dev/null "${PF[@]}" >/dev/null'
+check "positions_ok: false for a table with no case" eval '! positions_ok /dev/null 0 "${PF[@]}" >/dev/null'
+short_table() { local why; why=$("$@") && return 1; [[ $why == *" cases, not the "* ]] || { echo "$why"; return 1; }; }
+check "comment table: a shortened form list fails on its size" eval '( POS_FORMS=("${POS_FORMS[@]:1}"); short_table every_position )'
+check "comment table: a shortened position list fails on its size" eval '( ATS=(end); short_table every_position )'
 RP="permissions:\n  contents: read"
 for v in "permissions: \043 a \"b\"\n  contents: read \043 c \"d\"" "permissions: \043 'b'\n  contents: read  \043 'd'" "permissions: \043 it's\n  contents: read \043 \"" \
   "permissions: \043 permissions\n  contents: read" "x: y \043 a \"\n$RP" "on:\n  - run: |\n      echo \"a \043 b\" \043 don't\n$RP"; do
@@ -1708,15 +1717,16 @@ check "run-all.sh: a failing suite fails its own shard only" eval '[ "$(tr -cd 1
 
 IT="$ROOT/tests/install_test.sh"; RT="$ROOT/tests/root_upgrade_test.sh"
 part_refused() { local out rc; out=$(env "$2=$3" timeout 20 bash "$1" 2>&1); rc=$?; [ "$rc" = 2 ] && [ "$(wc -l <<<"$out")" = 1 ] && [[ $out == "$2 must be"* ]]; }
-parts_of() { local PART=$2; eval "$(grep '^in_part() ' "$1")" && { in_part 1 && printf 1; in_part 2 && printf 2; true; }; }
+parts_of() { grep -qx "split_part $3" "$1" && env -u "$3" ${2:+"$3=$2"} bash -c "$(sed '/^split_part /q' "$1")"$'\nin_part 1 && printf 1; in_part 2 && printf 2; echo "${'"$3"'-}"' "$1"; }
 split_suites=("$IT ARMATURE_INSTALL_PART" "$RT ARMATURE_ROOT_UPGRADE_PART")
 for pair in "${split_suites[@]}"; do
   read -r file var <<<"$pair"; name=${file##*/}
   for v in '' 0 3 12 ' 1' '2 ' all; do
     check "$name: $var='$v' fails before any check" part_refused "$file" "$var" "$v"
   done
-  check "$name: no part runs both parts, part 1 and part 2 each run only their own" eval '[ "$(parts_of "$file" "")/$(parts_of "$file" 1)/$(parts_of "$file" 2)" = 12/1/2 ]'
+  check "$name: no part runs both parts, part 1 and part 2 each run only their own" eval '[ "$(parts_of "$file" "" "$var")/$(parts_of "$file" 1 "$var")/$(parts_of "$file" 2 "$var")" = 12/1/2 ]'
 done
+check "the split suites take the part check and in_part from _lib.sh alone" absent -E '^[ \t]*(in_part|split_part)[ \t]*\(\)|(^|[ \t;])PART=' "$IT" "$RT"
 prop_bad_parts() {
   local c pair file var
   seed_rng 20261224
@@ -1766,22 +1776,36 @@ prop_ru_parts() {
 }
 check "property: over 12 generated AFFECTED lists every suite, new ones too, runs in exactly one part" eval '[ "${#RU_REAL[@]}" -ge 5 ] && prop_ru_parts'
 parts_shape() {
-  awk '/^if in_part 1; then$/ { if (s != 0) bad = 1; s = 1; next }
-    /^if in_part 2; then$/ { if (s != 1 || prev != "fi") bad = 1; s = 2; next }
-    /^echo "\$pass passed, \$fail failed"/ { if (s != 2 || prev != "fi") bad = 1; s = 3 }
+  awk 'function code(t) {
+      if (q != "") { if (!match(t, q == "\"" ? "^([^\"\\\\]|\\\\.)*\"" : "^[^\047]*\047")) return ""; t = substr(t, RLENGTH + 1); q = "" }
+      gsub(/\\.|"([^"\\]|\\.)*"|\047[^\047]*\047|(^|[ \t;])#.*/, "", t)
+      if (match(t, /["\047]/)) { q = substr(t, RSTART, 1); t = substr(t, 1, RSTART - 1) }
+      return t
+    }
+    /^if in_part 1; then$/ { if (s != 0 || q != "") bad = 1; s = 1; next }
+    /^if in_part 2; then$/ { if (s != 1 || q != "" || prev != "fi") bad = 1; s = 2; next }
+    /^echo "\$pass passed, \$fail failed"/ { if (s != 2 || q != "" || prev != "fi") bad = 1; s = 3 }
+    { opened = q; c = code($0) }
+    c ~ /(^|[^A-Za-z0-9_$.-])(if|elif|while)[ \t]+(![ \t]*(true|:)|false)([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
+    c ~ /(^|[^A-Za-z0-9_$.-])until[ \t]+(![ \t]*false|true|:)([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
+    c ~ /(^|[^A-Za-z0-9_$.-])(if|elif|while|until)[ \t]*(;|$)|(^|[;&|{(]|then|do|else)[ \t]*false[ \t]*&&/ { bad = 1 }
+    { gsub(/(^|[^A-Za-z0-9_$.-])exit[ \t]+[1-9]/, " ", c) }
+    c ~ /(^|[^A-Za-z0-9_$.-])exit([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
     /(^|[^_a-z])check "/ { n[s + 0]++ }
     /^export[ \t]/ { if (s == 1 || s == 2) bad = 1 }
     (s == 1 || s == 2) && !/^[ \t]*#/ {
       rest = $0
-      while (match(rest, /(^|[;&|{])[ \t]*([A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)|function[ \t]+[A-Za-z_][A-Za-z0-9_]*)/)) {
+      while (match(rest, /(^|[;&|{()!]|(^|[^A-Za-z0-9_$.-])(then|do|else|if|elif|while|until|time))[ \t]*([^ \t;&|{}()<>"\047=$`\\^!]+[ \t]*\([ \t]*\)|function[ \t]+[^ \t;&|{}()<>]+)/)) {
         f = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
-        sub(/^[;&|{]?[ \t]*(function[ \t]+)?/, "", f); sub(/[ \t]*\(\)$/, "", f)
-        if (s == 1) one[f] = 1; else delete one[f]
+        sub(/[ \t]*(\([ \t]*\))?$/, "", f); sub(/^.*[ \t;&|{()!]/, "", f)
+        if (f !~ /^[A-Za-z_][A-Za-z0-9_:.-]*$/) bad = 1
+        if (s == 1) one[f] = 1
+        else if (opened == "" && $0 ~ "^(function[ \t]+" f "|" f "[ \t]*\\()") delete one[f]
       }
       if (s == 2) for (f in one) if ($0 ~ "(^|[^A-Za-z0-9_$.-])" f "($|[^A-Za-z0-9_=.-])") bad = 1
     }
     { prev = $0 }
-    END { exit !(s == 3 && !bad && n[1] > 0 && n[2] > 0 && !n[0] && !n[3]) }' "$1"
+    END { exit !(s == 3 && q == "" && !bad && n[1] > 0 && n[2] > 0 && !n[0] && !n[3]) }' "$1"
 }
 check "install_test.sh: every check is inside exactly one of the two parts" parts_shape "$IT"
 printf 'if in_part 1; then\ncheck "a" x\nfi\nif in_part 2; then\ncheck "b" x\nfi\necho "$pass passed, $fail failed"\n' > "$Y/shape.ok"
@@ -1798,6 +1822,33 @@ ps_refused "a part 1 function called inside a check in part 2" -e "$PF" -e '/che
 ps_refused "a part 1 function defined with the function keyword" -e '/check "a"/i function h { true; }' -e '/check "b"/i h'
 check "parts_shape accepts a function of part 1 that part 2 defines again" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" -e "$PF" -e '/check "b"/i h() { false; }; h'
 check "parts_shape accepts a part 1 line that only quotes a definition" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" -e "/check \"a\"/i grep '^h()' x" -e '/check "b"/i h'
+both_ways() {
+  ps_refused "a part 1 function $1, called in part 2" -e "/check \"a\"/i $2" -e "/check \"b\"/i $3"
+  check "parts_shape accepts a part 1 function $1 that part 2 does not call" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" "/check \"a\"/i $2"
+}
+both_ways "defined after then" 'if true; then h() { :; }; fi' h
+both_ways "defined after do" 'for x in 1; do h() { :; }; done' h
+both_ways "defined after else" 'if x; then :; else h() { :; }; fi' h
+both_ways "defined after an opening bracket" '(h() { :; }; h)' h
+both_ways "defined in a case arm" 'case x in x) h() { :; };; esac' h
+both_ways "with a hyphen in its name" 'my-h() { :; }' my-h
+both_ways "with blanks inside its brackets" 'h ( ) { :; }' h
+ps_refused "a definition with a name that cannot be judged" '/check "a"/i a+b() { :; }'
+ps_refused "a use before its redefinition on one line" -e "$PF" -e '/check "b"/i h; h() { false; }'
+ps_refused "a redefinition that may not run" -e "$PF" -e '/check "b"/i x && h() { false; }' -e '/check "b"/i h'
+for v in 'exit 0' 'exit' '[ -n x ] && exit 0' 'true || exit $?' 'if x; then exit; fi' "x; exit 0 $M exit 1" \
+  'if false; then' 'if ! true; then' 'while false; do' 'until true; do' 'false && {' 'elif false; then' 'if "false"; then'; do
+  ps_refused "in part 2: $v" "/check \"b\"/i\\  $v"
+  ps_refused "in part 1: $v" "/check \"a\"/i\\  $v"
+done
+ps_refused "a quote left open at the end of a part" '/check "b"/i x="open'
+ps_refused "a string that runs from part 1 into part 2" -e "/check \"a\"/i x='one" -e "/check \"b\"/i two'"
+ps_refused "a quote left open after the summary" '$a x="open'
+ps_refused "an exit 0 after the close of a string of two lines" -e "/check \"b\"/i x='one" -e "/check \"b\"/i two'; exit 0"
+for v in 'x || exit 1' "printf 'exit 0\\\\n' > x" "echo \"if false; then\" $M exit 0" 'x --exit-code $on_exit' "x=\$(y) $M it's; exit"; do
+  check "parts_shape accepts in part 2: $v" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" "/check \"b\"/i $v"
+done
+check "parts_shape accepts a string of two lines that holds exit 0" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" -e "/check \"b\"/i x='one" -e "/check \"b\"/i exit 0'"
 check "parts_shape refuses a missing file" eval '! parts_shape "$Y/shape.none" 2>/dev/null'
 check "parts_shape refuses an empty file" eval '! parts_shape "$Y/abs.empty"'
 

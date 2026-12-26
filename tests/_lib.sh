@@ -1,5 +1,29 @@
 check() { if "${@:2}"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
-absent() { grep -q "$@"; [ $? -eq 1 ]; }
+absent() {
+  local a value='' pattern='' file='' ended='' text
+  for a; do
+    if [ -n "$value" ]; then value=; continue; fi
+    case $ended$a in
+      --) ended=1; continue ;;
+      -*[ABCDdm]) return 1 ;;
+      --?*) continue ;;
+      -*[ef]) value=1 pattern=1; continue ;;
+      -?*) continue ;;
+    esac
+    if [ -n "$pattern" ]; then file=1; else pattern=1; fi
+  done
+  if [ -n "$file" ]; then grep -q "$@"; else
+    [ ! -t 0 ] && text=$(cat) && [ -n "$text" ] || return 1
+    grep -q "$@" <<<"$text"
+  fi
+  [ $? -eq 1 ]
+}
+split_part() {
+  PART=${!1-}
+  [ -z "${!1+set}" ] || [ "$PART" = 1 ] || [ "$PART" = 2 ] || { echo "$1 must be 1 or 2, or unset, got '$PART'" >&2; exit 2; }
+  unset "$1"
+}
+in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
 refused() { printf '%q:%s %s\n' "$1" "${3:+$3:}" "$2" >&2; return 1; }
 no_line() {
   local at status
