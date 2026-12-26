@@ -3,8 +3,8 @@
 #
 #   run.sh --project DIR --slice ID --max-budget-usd N [--max-turns N] [--timeout-secs N] [--report-dir DIR]
 #
-# It refuses to start (exit 2) unless: claude and jq are installed, the three caps are valid, the project is a
-# clean git tree on a branch other than main or master, docs/plan/APPROVED exists and holds the hash of
+# It refuses to start (exit 2) unless: claude and jq are installed, the three caps are valid, the project has no
+# docs/plan/items (one plan per feature) and is a clean git tree on a branch other than main or master, docs/plan/APPROVED exists and holds the hash of
 # docs/plan/plan.md on its line 2, and every acceptance criterion has an owner (check-owners.sh).
 # Then it runs `claude -p` in dontAsk mode with the caps, and writes report.md on EVERY exit, refusals included.
 # The report goes outside the project (default ~/.armature-autonomous/runs), so a run cannot edit it.
@@ -16,6 +16,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FACTORY_OWNERS="$HERE/../../template/.claude/skills/plan-approval/check-owners.sh"
+FACTORY_ITEM_DIR="$HERE/../../template/.claude/hooks/item-dir.sh"
 RULES="$HERE/unattended.md"
 SETTINGS="$HERE/settings.unattended.json"
 source "$HERE/../_lib/claude-run.sh"
@@ -108,6 +109,12 @@ mkdir -p "$rdir" 2>/dev/null || { rdir=""; echo "refused: cannot create the repo
 [ -z "$argerr" ] || refuse "$argerr"
 [ -d "$project" ] || refuse "--project must be a directory"
 project=$(cd "$project" && pwd -P)
+layout=$(LC_ALL=C CLAUDE_PROJECT_DIR="$project" bash "$FACTORY_ITEM_DIR" 2>&1)
+case "$?:$layout" in
+  0:legacy) ;;
+  "0:item "* | "1:not an item branch") refuse "this project has docs/plan/items; unattended runs work only with a single docs/plan/plan.md" ;;
+  *) refuse "cannot tell whether this project has docs/plan/items: the factory's item-dir.sh is missing, failed or gave an unknown answer" ;;
+esac
 
 command -v claude >/dev/null 2>&1 || refuse "claude is not installed"
 command -v jq >/dev/null 2>&1 || refuse "jq is not installed (the plan gate needs it too)"

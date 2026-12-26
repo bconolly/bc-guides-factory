@@ -1,6 +1,6 @@
 # The 41 older rows, sorted
 
-Checked on 25/12/2026 against the current checkout (main at `327cbc32` plus the FEAT-dry plan). "Fixed" means the named task is `done` in `docs/plan/archive/root-20261225/progress.md` and the current code shows the fix. On 26/12/2026 the 23 fixed rows were marked in `docs/plan/deferred.md` and the S2 and S3 rows were named in `docs/plan/backlog.md`. The unknown row is left for the owner.
+Checked on 25/12/2026 against the current checkout (main at `327cbc32` plus the FEAT-dry plan). "Fixed" means the named task is `done` in `docs/plan/archive/root-20261225/progress.md` and the current code shows the fix. On 26/12/2026 the 23 fixed rows were marked in `docs/plan/deferred.md` and the S2 and S3 rows were named in `docs/plan/backlog.md`. The owner closed the unknown row the same day.
 
 | Verdict | Rows |
 |---|---|
@@ -35,7 +35,7 @@ Checked on 25/12/2026 against the current checkout (main at `327cbc32` plus the 
 | S8.1-T1-sec-4 | windows-2025 is a label, not a fixed image | fixed, S8.1-T6 | `docs/spikes/s8.1-runners.md:57` says so | Close as fixed in S8.1-T6 |
 | S8.1-T3-code-1 | A "kept" check that cannot fail | fixed, S8.1-T4 | `tests/install_test.sh:642-644` uses a Go stack and a broken parent `.git/HEAD`; twin at `tests/install.tests.ps1:888-889` | Close as fixed in S8.1-T4 |
 | S1-T2-sec-10 | A direct database edit can reset the turn count | fixed, S1-T3 | `scripts/fsm/fsm.py:315` checks the chain before a write. I deleted history rows in a scratch database: the next `add` was refused, exit 1 | Close as fixed in S1-T3 |
-| S1-T1-sec-4 | A list or object as `initial` gives a traceback | unknown | `scripts/fsm/lint.py:131` gives a clean error, exit 1, for a list, an object, null, a number and true (run). The first committed version (`e39789af`) does the same, so no task fixed it. Missing: the input the reviewer used | Owner to close as not reproduced |
+| S1-T1-sec-4 | A list or object as `initial` gives a traceback | unknown | `scripts/fsm/lint.py:131` gives a clean error, exit 1, for a list, an object, null, a number and true (run). The first committed version (`e39789af`) does the same, so no task fixed it. Missing: the input the reviewer used | Closed by the owner on 26/12/2026 as not reproduced: "Yes, close it (Recommended)" |
 | T1.10-sec-3 | A check that needs /tmp may fail to grade on a Mac | still true | `capabilities/_lib/grade-env.sh:4`, `capabilities/_lib/sandbox.sh:72`. `TMPDIR` points elsewhere, so only a check that names /tmp is hit. Not tried on a Mac; `capabilities/benchmark/RUN-GUIDE.md:12` says Mac grading is untested | FEAT-tidy-T7, one sentence in the guide |
 | T1.10-sec-4 | The private /tmp has no size limit | still true | No limit in `grade-env.sh` or `sandbox.sh`. srt 0.0.83 and 0.0.84 pass no size to the mount (searched both packages) | FEAT-tidy-T7. Leave with a reason: srt would have to add it |
 | S1-fix1-sec-3 | setup-ci.sh loosens a kernel setting for the whole runner | still true | `capabilities/active-security/project/.github/active-security/setup-ci.sh:15-17`; no guide mentions it | FEAT-tidy-T7, a warning for self-hosted runners |
