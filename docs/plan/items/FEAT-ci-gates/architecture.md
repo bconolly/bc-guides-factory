@@ -49,7 +49,7 @@ The trial in the proposal (its T1) is dropped: these rows answer it.
 | `check-patterns.sh`, `CODEOWNERS` | Protected paths | the `check` job |
 | `docs/eval-runs.md` (new) | Eval results | the `eval-set` skill, the SRE report |
 
-Outside services sit behind one seam each, so tests use fakes: the existing `ARMATURE_DEPS_REGISTRY_FIXTURE` and `ARMATURE_NOW` for the registries and clock, and a new `ARMATURE_SEMGREP` naming a fake Semgrep. No database, transaction, event or lifecycle.
+Outside services sit behind one seam each, so tests use fakes: the existing `ARMATURE_DEPS_REGISTRY_FIXTURE` and `ARMATURE_NOW` for the registries and clock, and a fake `pipx` on `PATH` for Semgrep, so no setting in the script can point the gate at another program. No database, transaction, event or lifecycle.
 
 ## Version age
 
