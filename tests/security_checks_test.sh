@@ -445,7 +445,7 @@ check "new deps: flags a package that is too new or missing, exit 1" [ "$code" =
 check "new deps: flags the real name of a renamed crate" grep -qF 'FLAGGED  cargo:real-crate: first published 2026-12-01' <<<"$out"
 check "new deps: flags a package the registry does not have" grep -qF 'FLAGGED  npm:ghost: not found' <<<"$out"
 check "new deps: checks target tables and npm aliases" bash -c "grep -qF 'ok       cargo:nix' <<<\"\$1\" && grep -qF 'ok       npm:@scope/real' <<<\"\$1\"" _ "$out"
-gitdep='FLAGGED  npm:g@github:a/b: not from the public registry (github:a/b)'
+gitdep='FLAGGED  npm:g@github:a/b: not from the public registry (github:a/b) in web/package.json'
 check "new deps: skips path and workspace dependencies and unchanged ones" bash -c "! grep -qE 'local|npm:w|serde|react' <<<\"\$1\"" _ "$out"
 check "new deps: a new git dependency gets no 30-day lookup, only its source flagged" test "$(grep 'npm:g\b' <<<"$out")" = "$gitdep"
 only_git() { out=$(python3 -I "$ND" "$@" 2>/dev/null); [ $? = 1 ] && [ "$(grep '^FLAGGED' <<<"$out")" = "$gitdep" ]; }
@@ -981,7 +981,7 @@ check "ci_text property: it escapes the same samples as check-hidden-unicode.sh"
 newrepo pjsrc
 pj() { mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1"; }
 sources() { grep -F 'not from the public registry' <<<"$out" | LC_ALL=C sort; }
-gone() { printf 'FLAGGED  npm:%s@%s: not from the public registry (%s)\n' "$1" "$2" "$2"; }
+gone() { printf 'FLAGGED  npm:%s@%s: not from the public registry (%s) in sub/package.json\n' "$1" "$2" "$2"; }
 echo '{}' > "$R/none.json"; export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/none.json"
 kept='{"dependencies":{"old":"user/repo"},"overrides":{"deep":{"older":"https://h.test/o.tgz"}}}'
 pj package.json "$kept"; BASE=$(commit_all base)
@@ -998,14 +998,14 @@ want=$({ gone a https://h.test/a.tgz; gone b 'git+ssh://***@h.test/b.git' | sed 
 check "pj: every dependency table, overrides at any depth, \$name, resolutions and pnpm.overrides are checked, with no lock file" \
   test "$code" = 1 -a "$(sources)" = "$want"
 pj sub/package.json '{"dependencies":{"a":"file:../a","b":"../b","c":"./c","d":".","e":"/abs/e","f":"~/f","g":"workspace:^","h":"link:../h",
-  "i":"portal:../i","j":"catalog:","k":"C:\\k","l":"FILE:l"},"overrides":{"m":"file:m","n":"$a","o":{"p":"$missing"}}}'
+  "i":"portal:../i","k":"C:\\k","l":"FILE:l"},"overrides":{"m":"file:m","n":"$a","o":{"p":"$missing"}}}'
 commit_all local >/dev/null; nd "$BASE"
 check "pj: folder and workspace specs are skipped" test "$code" = 0
 pj sub/package.json '{"dependencies":{"old":"user/repo"},"overrides":{"old":"user/repo"}}'; commit_all override >/dev/null; nd "$BASE"
 check "pj: a source on the base that newly overrides is flagged" test "$code" = 1 -a "$(sources)" = "$(gone old user/repo)"
 pj sub/package.json '{"dependencies":{"a":"https://me:hunter2@h.test/a.tgz?sig=abc"}}'; commit_all secret >/dev/null; nd "$BASE"
 check "pj: a source is printed without its secrets" test "$(sources)" = \
-  'FLAGGED  npm:a@https://***@h.test/a.tgz?***: not from the public registry (https://***@h.test/a.tgz?***)'
+  'FLAGGED  npm:a@https://***@h.test/a.tgz?***: not from the public registry (https://***@h.test/a.tgz?***) in sub/package.json'
 pj sub/package.json '{"dependencies":'; commit_all broken >/dev/null; nd "$BASE"
 check "pj: an unreadable package.json exits 2" test "$code" = 2
 
@@ -1042,6 +1042,51 @@ for link in 1 0 '"x"' '{}' '[]' null; do
 done
 linked "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","link":false}')"; commit_all nolink >/dev/null; nd "$BASE"
 check "npm: link false is an ordinary entry" test "$code" = 0
+
+newrepo pjmore
+missing() { grep -E '^FLAGGED  npm:[^ ]+: not found' <<<"$out" | sed 's/^FLAGGED  npm:\([^ ]*\): .*/\1/' | LC_ALL=C sort | tr '\n' ' '; }
+export ARMATURE_DEPS_REGISTRY_FIXTURE="$R/none.json"
+BASE=$(commit_all empty)
+head_is() { pj sub/package.json "$1"; commit_all head >/dev/null; nd "${2:-$BASE}"; }
+head_is '{"dependencies":{"brand-new":"catalog:","named":"catalog:react18"}}'
+check "pj: a pnpm catalog: spec is looked up by name" test "$code" = 1 -a "$(missing)" = 'brand-new named ' -a -z "$(sources)"
+head_is '{"dependencies":{"a":"patch:lodash@npm%3A4.17.21#~/.yarn/patches/l.patch"},"devDependencies":{"c":"patch:c@patch%3Ac@npm%253A1.0.0%23a.patch#b.patch"},
+  "resolutions":{"b@npm:^1":"patch:b@npm%3A1.0.0#./p.patch::locator=x"}}'
+check "pj: a yarn patch of a registry version is not a source, and the patched name is looked up" test "$(missing)" = 'b c lodash ' -a -z "$(sources)"
+head_is '{"dependencies":{"d":"patch:a@https%3A%2F%2Fh.test%2Fa.tgz#p.patch","e":"jsr:^1","f":"exec:./x.js"}}'
+check "pj: a patch of a URL, jsr: and an unknown protocol are flagged as sources" test "$(sources)" = "$( { gone d https://h.test/a.tgz; gone e jsr:^1; gone f exec:./x.js; } | LC_ALL=C sort)"
+head_is '{"dependencies":{"a":"file:vendor/a.tar_gz","b":"b.TARxGZ"}}'
+check "pj: a tarball is what npm's pattern says, with any character for the dot in tar.gz" test "$(sources)" = "$( { gone a file:vendor/a.tar_gz; gone b b.TARxGZ; } | LC_ALL=C sort)"
+pj sub/package.json '{"devDependencies":{"x":"https://h.test/x.tgz"},"peerDependencies":{"x":"^1"}}'; X=$(commit_all x)
+head_is '{"devDependencies":{"x":"https://h.test/x.tgz"},"peerDependencies":{"x":"^1"},"overrides":{"y":"$x"}}' "$X"
+check "pj: \$name takes the spec of every table that names it" test "$(sources)" = "$(gone y https://h.test/x.tgz)"
+head_is '{"overrides":{"x@https://h.test/k.tgz":{},"p":{"@s/y@git+https://h.test/y":{"q":"1.0.0"}},"r@https://h.test/r.tgz":{".":"1.0.0"},"s@^1":{}}}'
+check "pj: an override with no . takes the spec in its key" test "$(sources)" = "$( { gone x https://h.test/k.tgz; gone @s/y git+https://h.test/y; } | LC_ALL=C sort)"
+head_is '{"pnpm":{"packageExtensions":{"k@1":{"dependencies":{"a":"a/b"},"optionalDependencies":{"b":"c/d"},"peerDependencies":{"c":"e/f"}}}}}'
+check "pj: pnpm packageExtensions are checked" test "$(sources)" = "$( { gone a a/b; gone b c/d; gone c e/f; } | LC_ALL=C sort)"
+head_is '{"dependencies":{"a":"user:hunter2@h.test:o/r","b":"git@h.test:o/r","c":"u:p@ss@h.test:r"}}'
+want=$({ gone a '***@h.test:o/r'; gone b git@h.test:o/r; gone c '***@h.test:r'; } | LC_ALL=C sort)
+check "pj: a secret in an scp-like address is not printed, and git@host:path stays readable" test "$(sources)" = "$want"
+head_is '{"dependencies":{"//":"see https://h.test"},"overrides":{"//":"a/b","p":{"//":"c/d"}}}'
+check "pj: a // comment key is not a dependency" test "$code" = 0
+head_is '{"overrides":{"a":"npm:swapped@^1","b":"npm:1.2.3"},"resolutions":{"c":"npm:^2"}}'
+check "pj: an override alias with a range is looked up by its real name" test "$(missing)" = 'swapped '
+mkdir .github; echo npm:ghost > .github/new-dependency-allowlist.txt; head_is '{"dependencies":{"ghost":"1"}}'
+check "new deps: an allowlisted name leads to exit 0" test "$code" = 0
+python3 -c 'import json; print(json.dumps({"overrides": {"a" * 200000 + "/": "1.0.0"}}))' > sub/package.json; commit_all key >/dev/null
+timeout 10 python3 -I "$ND" "$BASE" >/dev/null 2>&1; code=$?
+check "pj: a long override key is read in under 10 seconds" test "$code" = 0
+rm -rf sub .github
+lock w '{"version":"1.0.0","dependencies":{"a":"file:a.tgz","b":"workspace:*","c":"link:../c","d":"file:../d"}}' > package-lock.json
+commit_all ws >/dev/null; nd "$BASE"
+check "npm: a workspace entry skips folder specs and no tarball, as package.json does" only 'FLAGGED  npm:a@file:a.tgz: not from the public registry (file:a.tgz)'
+lock node_modules/mylib '{"link":true,"resolved":"w"}' w '{"version":"1.0.0"}' > package-lock.json
+pj examples/demo/package.json '{"dependencies":{"mylib":"latest"}}'; commit_all demo >/dev/null; nd "$BASE"
+check "pj: a tag in a package.json that no lock file covers is not matched with its links" test "$(grep -c 'asks for this tag' <<<"$out")" = 0
+rm -rf examples package-lock.json; mkdir -p app
+lock node_modules/mylib '{"link":true,"resolved":"../w"}' ../w '{"version":"1.0.0"}' > app/package-lock.json
+pj w/package.json '{"dependencies":{"mylib":"latest"}}'; commit_all beside >/dev/null; nd "$BASE"
+check "pj: a folder beside the lock file, which it lists, is covered" says "$(tagged mylib latest)"
 
 newrepo pjprop
 cat > "$R/pj.py" <<'EOF2'
@@ -1085,7 +1130,7 @@ for case in range(300):
         with open(f"c{case}/{side}.json", "w") as handle:
             json.dump(manifest(entries), handle)
     for _, name, value in sources(after) - sources(before):
-        print(f"FLAGGED  npm:{name}@{value}: not from the public registry ({value})")
+        print(f"FLAGGED  npm:{name}@{value}: not from the public registry ({value}) in c{case}/package.json")
 EOF2
 seed_rng $((RANDOM + 1))
 want=$(python3 -I "$R/pj.py" "$((RANDOM + 1))" | LC_ALL=C sort -u)

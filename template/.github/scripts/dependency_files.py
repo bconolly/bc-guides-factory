@@ -4,9 +4,11 @@ Text in, names or locked versions out: no Git, file or network access.
 """
 
 import json
+import posixpath
 import re
 import tomllib
 import unicodedata
+import urllib.parse
 from collections import namedtuple
 
 CARGO_PUBLIC_SOURCES = ("registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/")
@@ -19,8 +21,8 @@ NPM_VERSION = rf"v?{NPM_PART}(\.{NPM_PART}(\.{NPM_PART}(-{NPM_PRE}(\.{NPM_PRE}){
 NPM_COMPARATOR = rf"([~^]|[<>]=?|=)? *{NPM_VERSION}"
 NPM_SET = rf"({NPM_VERSION} +- +{NPM_VERSION}|{NPM_COMPARATOR}( +{NPM_COMPARATOR})*)?"
 NPM_SEMVER_LIMIT = 256
-NPM_TARBALL = (".tgz", ".tar.gz", ".tar")
-NPM_LOCAL_PROTOCOLS = ("workspace:", "link:", "portal:", "catalog:")
+NPM_TARBALL = r"[.](tgz|tar.gz|tar)\Z"
+NPM_LOCAL_PROTOCOLS = ("workspace:", "link:", "portal:")
 NPM_FOLDER = r"(file:|\.|/|~/|[a-z]:[\\/])"
 NPM_SHRINKWRAP = "has its own npm-shrinkwrap.json, so npm installs what that lists, unchecked"
 NPM_UNRESOLVED = ('no "resolved" URL, and npm install does not add one to an existing lock file: delete it and '
@@ -59,47 +61,82 @@ def npm_alias(spec):
     return (name, wanted) if name else (spec[4:], "")
 
 
+def npm_plain(name, spec):
+    """The registry spec that a pnpm `catalog:` or a yarn `patch:` stands for, so it is judged and looked
+    up as that. A patch names the package and, percent-encoded, the spec it patches."""
+    for _ in range(5):
+        if not spec.startswith("patch:"):
+            break
+        target = urllib.parse.unquote(spec[len("patch:"):].split("#", 1)[0])
+        at = target.find("@", 1)
+        if at < 0:
+            break
+        name, spec = target[:at], target[at + 1:]
+        if spec.startswith("npm:") and npm_range(spec[4:]):
+            spec = spec[4:]
+        if registry_spec(spec) and not npm_alias(spec):
+            spec = f"npm:{name}@{spec}"
+    return f"npm:{name}@*" if spec.startswith("catalog:") else spec
+
+
+def npm_override(key):
+    """The package an override key names, and the spec it gives with it. A yarn key can be a path and a
+    pnpm key a `parent>child` pair, the package being the last of either."""
+    last = re.split(r"(?<![ |@<=])>", key)[-1]
+    at = re.search(r"(?<=[^/])@", last)
+    parts = (last[:at.start()] if at else last).split("/")
+    name = "/".join(parts[-2:]) if len(parts) > 1 and parts[-2].startswith("@") else parts[-1]
+    return name, last[at.end():] if at else ""
+
+
 def npm_specs(data):
     """(where, name, spec) for every spec a package.json gives, `where` being "dependency" or the
-    override that holds it. A `$name` is the spec of that direct dependency. npm reads `overrides`,
-    yarn `resolutions` and pnpm `pnpm.overrides`."""
+    override that holds it. A `$name` is every spec of that direct dependency. npm reads `overrides`,
+    yarn `resolutions` and pnpm `pnpm.overrides` and `pnpm.packageExtensions`. A key `//` is a comment.
+    Without a "." of its own, npm gives an override the spec in its key."""
     direct = {}
     for table in NPM_TABLES:
         for name, spec in (data.get(table) or {}).items():
-            direct[name] = str(spec)
-            yield "dependency", name, str(spec)
+            if name != "//":
+                spec = npm_plain(name, str(spec))
+                direct.setdefault(name, []).append(spec)
+                yield "dependency", name, spec
+    pnpm = data.get("pnpm") or {}
     todo = [("overrides", (), data.get("overrides")), ("resolutions", (), data.get("resolutions")),
-            ("pnpm.overrides", (), (data.get("pnpm") or {}).get("overrides"))]
+            ("pnpm.overrides", (), pnpm.get("overrides"))]
+    for key, extension in (pnpm.get("packageExtensions") or {}).items():
+        todo += [("pnpm.packageExtensions", (key,), extension.get(table)) for table in NPM_TABLES]
     while todo:
         field, chain, value = todo.pop()
         if isinstance(value, dict):
-            todo += [(field, (*chain, key), inner) for key, inner in value.items()]
+            todo += [(field, (*chain, key), inner) for key, inner in value.items() if key != "//"]
+            if field == "overrides" and chain and not value.get("."):
+                todo.append((field, (*chain, "."), npm_override(chain[-1])[1]))
         elif chain:
             chain = chain[:-1] if chain[-1] == "." and chain[:-1] else chain
-            last = re.split(r"(?<![ |@<=])>", chain[-1])[-1]
-            name = re.search(r"(@[^/@]+/)?[^/@]+(?=(@[^/]*)?$)", last)
+            name, where = npm_override(chain[-1])[0], f"{field} {' > '.join(chain)}"
             spec = str(value)
-            spec = direct.get(spec[1:], spec) if spec.startswith("$") else spec
-            yield f"{field} {' > '.join(chain)}", name[0] if name else last, spec
+            for spec in direct.get(spec[1:], [spec]) if spec.startswith("$") else [spec]:
+                yield where, name, npm_plain(name, spec)
 
 
 def npm_names(text):
-    """Registry dependency names in a package.json, using the real name for npm: aliases."""
+    """Registry dependency names in a package.json, using the real name for npm: aliases. An alias in
+    an override counts when it gives a range: yarn writes a bare version as `npm:1.2.3`."""
     names = set()
     for where, key, spec in npm_specs(json.loads(text)):
-        if where == "dependency":
-            alias = npm_alias(spec)
-            if alias:
-                names.add(alias[0])
-            elif registry_spec(spec):
-                names.add(key)
+        alias = npm_alias(spec)
+        if alias and (where == "dependency" or alias[1]):
+            names.add(alias[0])
+        elif not alias and where == "dependency" and registry_spec(spec):
+            names.add(key)
     return {f"npm:{n}" for n in names}
 
 
 def cargo_locked(text):
     """Locked versions in a Cargo.lock. An entry with no source is a workspace or path crate. A public
     source is stored as "", however the lock file spells it. Cargo also builds the one package of an
-    old `[root]` table. It asks for no npm tag, so the last two parts of the answer are empty."""
+    old `[root]` table. It asks for no npm tag, so the rest of the answer is empty."""
     data = tomllib.loads(text)
     packages = data.get("package", [])
     if not isinstance(packages, list):
@@ -116,7 +153,7 @@ def cargo_locked(text):
             if not source:
                 raise ValueError("a source cannot be empty")
             locked.add(Locked("cargo", name, version, "" if source in CARGO_PUBLIC_SOURCES else source))
-    return locked, (), {}
+    return locked, (), {}, ()
 
 
 def registry_spec(spec):
@@ -124,14 +161,14 @@ def registry_spec(spec):
     or file spec, npm ci can install that in place of the locked package."""
     alias = npm_alias(spec)
     spec = alias[1] if alias else spec
-    return not (spec.startswith(".") or spec.lower().endswith(NPM_TARBALL)
+    return not (spec.startswith(".") or re.search(NPM_TARBALL, spec, re.IGNORECASE)
                 or any(c in spec for c in ":/\\"))
 
 
 def local_spec(spec):
     """Whether a spec names a folder or a workspace package of the project. A tarball file is not one."""
     spec = spec.lower()
-    return spec.startswith(NPM_LOCAL_PROTOCOLS) or bool(re.match(NPM_FOLDER, spec)) and not spec.endswith(NPM_TARBALL)
+    return spec.startswith(NPM_LOCAL_PROTOCOLS) or bool(re.match(NPM_FOLDER, spec) and not re.search(NPM_TARBALL, spec))
 
 
 def npm_range(spec):
@@ -181,7 +218,7 @@ def npm_entries(data):
 
 def npm_locked(text):
     """Locked versions in a package-lock.json or npm-shrinkwrap.json, the tag specs its entries ask for,
-    and the folder names that are a link or have no registry URL. npm installs what is under a node_modules folder, whatever the
+    the folder names that are a link or have no registry URL, and the folders the file covers. npm installs what is under a node_modules folder, whatever the
     entry says of itself; the root, a workspace folder and a link are local."""
     packages = npm_entries(json.loads(text))
     bundlers = tuple(f"{at}/node_modules/" for at, entry in packages.items()
@@ -202,7 +239,7 @@ def npm_locked(text):
             for dep, spec in specs.items():
                 if registry_spec(spec):
                     tags += [] if npm_range(spec) else [(dep, spec)]
-                elif folder or not spec.startswith(("file:", ".")):
+                elif folder or not local_spec(spec):
                     locked.add(Locked("npm", dep, spec, spec))
         if not folder:
             continue
@@ -218,7 +255,7 @@ def npm_locked(text):
         if not resolved and not (entry.get("inBundle") is True and location.startswith(bundlers)):
             issue = issue or NPM_UNRESOLVED
         locked.add(Locked("npm", name, version, resolved, integrity, issue))
-    return locked, tags, doubtful
+    return locked, tags, doubtful, ("", *packages)
 
 
 def npm_sources(text):
@@ -230,20 +267,25 @@ def npm_sources(text):
             tags += [] if npm_range(spec) else [(name, spec)]
         elif not local_spec(spec):
             locked.add(Locked("npm", name, spec, spec, where))
-    return locked, tags, {}
+    return locked, tags, {}, ()
 
 
 def locked_by(reads):
-    """The entries that the files of one commit give together, with each tag spec that npm ci may
-    fetch for a folder name which any lock file links or gives no registry URL."""
-    locked, tags, doubtful = set(), set(), {}
-    for found, asked, places in reads:
-        locked |= found
-        tags.update(asked)
-        for key, at in places.items():
-            doubtful.setdefault(key, set()).update(at)
-    locked.update(Locked("npm", dep, spec, spec, str(sorted(doubtful[npm_key(dep)])), NPM_TAG)
-                  for dep, spec in tags if npm_key(dep) in doubtful)
+    """The entries that the (path, answer) of each file of one commit give together, each with the
+    package.json to name for it, or "". A tag spec counts where npm ci may fetch it for a folder name
+    that a lock file covering its folder links or gives no registry URL."""
+    locked, tags, locks = {}, set(), []
+    for path, (found, asked, doubtful, covers) in reads:
+        folder, file = posixpath.split(path)
+        for item in found:
+            locked.setdefault(item, path if file == "package.json" else "")
+        tags.update((folder or ".", dep, spec) for dep, spec in asked)
+        if covers:
+            locks.append(({posixpath.normpath(posixpath.join(folder, at)) for at in covers}, doubtful))
+    for folder, dep, spec in tags:
+        places = {at for covered, doubtful in locks if folder in covered for at in doubtful.get(npm_key(dep), ())}
+        if places:
+            locked.setdefault(Locked("npm", dep, spec, spec, str(sorted(places)), NPM_TAG), "")
     return locked
 
 

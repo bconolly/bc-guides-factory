@@ -76,7 +76,7 @@ def manifest_names(rev, paths):
 
 def locked_at(rev, unreadable_is_empty):
     """Every locked version in every lock file of one commit, and every other source a package.json
-    of it asks for, each found in that commit's own tree."""
+    of it asks for, each found in that commit's own tree, with the package.json to name for it."""
     reads = []
     for entry in git("ls-tree", "-r", "-z", "--full-tree", rev).split("\0"):
         meta, _, path = entry.partition("\t")
@@ -90,7 +90,7 @@ def locked_at(rev, unreadable_is_empty):
             blob = subprocess.run(["git", "cat-file", "blob", sha], capture_output=True)
             if blob.returncode != 0:
                 raise CheckError(f"cannot read {path} at {rev}")
-            reads.append(reader(blob.stdout.decode("utf-8")))
+            reads.append((path, reader(blob.stdout.decode("utf-8"))))
         except (ValueError, RecursionError, AttributeError) as err:
             if not unreadable_is_empty:
                 raise CheckError(f"cannot read {path} at {rev}: {err}") from err
@@ -175,7 +175,8 @@ def report(flagged):
 
 def redacted(text):
     """A URL can carry a token or a presigned query, so neither is printed."""
-    return re.sub(r"\?[^#]*", "?***", re.sub(r"://(?!git@)[^/?#]*@", "://***@", text))
+    text = re.sub(r"^(?!npm:)[^/@:]+:.*@(?=[^/@:]+:)", "***@", re.sub(r"://(?!git@)[^/?#]*@", "://***@", text))
+    return re.sub(r"\?[^#]*", "?***", text)
 
 
 def version_label(item):
@@ -189,11 +190,12 @@ def needs_lookup(item):
     return not item.source or (item.kind == "npm" and not declared and item.source.startswith(NPM_REGISTRY))
 
 
-def foreign_lines(item):
+def foreign_lines(item, asked_in=""):
     """A spec an entry asks for says why in its own issue; everything else names its source too."""
     reasons = [item.issue] if item.issue else []
     if not (item.issue and item.source == item.version):
-        reasons.insert(0, f"not from the public registry ({redacted(item.source)})")
+        where = f" in {asked_in}" if asked_in else ""
+        reasons.insert(0, f"not from the public registry ({redacted(item.source)}){where}")
     return [f"{version_label(item)}: {reason}" for reason in reasons]
 
 
@@ -205,10 +207,10 @@ def publish_dates(wanted, fixture):
         return err
 
 
-def check_versions(added, fixture, now):
+def check_versions(added, asked_in, fixture, now):
     """Print each new locked version, those from another source first so a failed lookup cannot
     hide them. Return whether any was flagged, and the day by which every young one is old enough."""
-    foreign = list(dict.fromkeys(line for v in sorted(added) if not needs_lookup(v) for line in foreign_lines(v)))
+    foreign = list(dict.fromkeys(line for v in sorted(added) if not needs_lookup(v) for line in foreign_lines(v, asked_in[v])))
     report(foreign)
     looked_up = sorted(v for v in added if needs_lookup(v))
     wanted = sorted({(v.kind, v.name) for v in looked_up})
@@ -317,8 +319,9 @@ def main(argv):
     report(flagged)
     if flagged:
         say(f"Check each flagged package is the one you meant, then add it to {ALLOWLIST}.", sys.stderr)
-    versions = locked_at("HEAD", False) - locked_at(base, True)
-    bad_versions, ready = check_versions(versions, fixture, now)
+    head = locked_at("HEAD", False)
+    versions = head.keys() - locked_at(base, True).keys()
+    bad_versions, ready = check_versions(versions, head, fixture, now)
     if ready:
         say(f"Wait until {ready:%d/%m/%Y}, then run the check again.", sys.stderr)
     if failed:
