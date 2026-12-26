@@ -718,6 +718,7 @@ check "tasks_unrecorded accepts a merge that takes the one side's deletion" test
 Y3=$(mk_commit "$X" 100644 "$(slots a v v)" y3 "$B"); Z3=$(mk_commit "$X" 100644 "$(slots v v v)" z3 "$Y1" "$Y3"); Z4=$(mk_commit "$X" 100644 "$(slots a v v)" z4 "$Y3" "$Y1")
 MG=$(mk_commit "$X" 100644 "$(slots a v v)" m "$Z3" "$Z4")
 check "tasks_unrecorded counts a merge that is clean against only one of two merge bases" test "$(merge_unmet "$X" "$B" "$Z3" "$MG")" = "$TM_ONLY"
+check "clean_merge counts a merge clean against only the other of those two bases" counted "$X" "$(mk_commit "$X" 100644 "$(slots v v v)" m "$Z3" "$Z4")"
 MG=$(mk_commit "$X" 100644 "$(slots a b v)" m "$P1" "$P2"); git -C "$X" reset -q --hard "$MG"
 check "tasks_unrecorded fails closed when the cutoff is not in the clone" test "$(tasks_unrecorded "$X" "$B" "$MISSING" "$TMP/ts.md" "$TMP/gx.txt" 2>/dev/null | grep cutoff)" = "$(printf 'unreadable\tcutoff %s' "$MISSING")"
 check "tasks_unrecorded fails closed when the cutoff is not an ancestor of HEAD" test "$(tasks_unrecorded "$X" "$B" "$P3" "$TMP/ts.md" "$TMP/gx.txt" | grep cutoff)" = "$(printf 'unreadable\tcutoff %s' "$P3")"
@@ -1009,7 +1010,7 @@ FB="$TMP/fvb"; newrepo "$FB"; late_file "$STRONG" > "$FB/tests/a_test.sh"; git -
 for word in rev-list cat-file grep; do
   check "gates_unmet reports a late check when git $word fails, even with a row" test "$(GIT_FAILS_WITH=128 git_failing "$word" late_unmet "$FG" "$TMP/kept.md" 2>/dev/null)" = "kept one"
 done
-for word in cat-file blob; do
+for word in cat-file '--batch-check=%(objecttype)' blob; do
   check "gates_unmet reports a Baseline check when a git call with $word fails, even with a row" test "$(GATE_ROOT=$FB GATE_BASE=$(git -C "$FB" rev-parse HEAD) GIT_FAILS_WITH=128 git_failing "$word" gates_unmet "$FB/tests" "$TMP/kept.md" "$TMP/gk.txt")" = "kept one"
 done
 
