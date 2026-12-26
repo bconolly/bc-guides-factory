@@ -15,7 +15,7 @@ tests=(install install_parity template hooks ci security_checks rag_install capa
   comment_ratchet autonomous autonomous_settings autonomous_check benchmark_evals benchmark_hidden benchmark_prepare
   benchmark_bookkeeping benchmark_pilot benchmark_guide harness_guard dup_blocks replay spend ask cap_setup mine_tasks split hillclimb_state check_patterns pr_check
   parallel_items
-  fsm cloud_check root_upgrade sre close_feature two_features)
+  fsm cloud_check root_upgrade sre close_feature two_features overlap)
 skip_note() {
   local var job
   case $1 in
