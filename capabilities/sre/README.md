@@ -64,7 +64,7 @@ env = "production"
 
 | Table | Keys |
 |---|---|
-| `[[flow]]` | `id` (a lowercase letter, then up to 39 lowercase letters, digits or `-`; used once). Optional: `criteria`, `signal` (`service` with `method` and `route` for a web request, or `service` with `job` for anything else), `slo` (`target` above 0 and below 100, `window_days` from 1 to 90, optional `max_ms` from 1 to 600000), `alert` (`kind = "platform"` and the date you confirmed it, not after tomorrow (UTC)) |
+| `[[flow]]` | Write each flow as its own `[[flow]]` table, not as an inline `flow = [...]` list. `id` (a lowercase letter, then up to 39 lowercase letters, digits or `-`; used once). Optional: `criteria`, `signal` (`service` with `method` and `route` for a web request, or `service` with `job` for anything else), `slo` (`target` above 0 and below 100, `window_days` from 1 to 90, optional `max_ms` from 1 to 600000), `alert` (`kind = "platform"` and the date you confirmed it, not after tomorrow (UTC)) |
 | `[[not_a_flow]]` | `criteria` (one or more, none of them in a flow) and `reason` |
 | `[[worker]]` | `config`, the path inside the project to a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`. Optional: `env` |
 
@@ -78,7 +78,7 @@ env = "production"
 1. Ask Claude to draft `docs/sre/sre.toml` from `docs/plan/ux.md` and the code, one flow for each thing a user does. Ask it to leave `slo` and `alert` out.
 2. Review every line yourself. A target is your decision, and an alert date means you saw the alert set up on the platform.
 3. Run the report. A broken file is named with the entry and the rule it breaks.
-4. Under "Entries to add", copy the lines into the flow they name. Fill in every blank: the file is refused while one is left. For a missing signal, use one of the two forms. `window_days = 7` is a starting value you can change.
+4. Under "Entries to add", copy the lines straight under the `id` line of the flow they name, above any sub-table such as `[flow.signal]`. Fill in every blank: the file is refused while one is left. For a missing signal, use one of the two forms. `window_days = 7` is a starting value you can change.
 5. Run the report again.
 
 ### What the figure means
@@ -87,7 +87,9 @@ A flow is covered when it has a signal, a target and an alert. The share is roun
 
 It is what you declared, not checked against live data. It does not prove that the service or route exists, that the signal is received, that the target is met or that the alert still fires.
 
-The report also shows how many criteria it found in `ux.md`, and the lines that name an id which no line defines. Look there for a criterion written in another form, such as a checkbox or a `##` heading, or hidden by a code fence that does not match. A line that only mentions an old id is listed too.
+The report also shows how many criteria it found in `ux.md`, and the lines that name an id which no line defines. Look there for a criterion written in another form, such as a checkbox or a `##` heading, or hidden by a code fence that does not match. A line that only mentions an old id is listed too, and so is an example id inside a code block. The list stops at 2000 lines and then says there may be more.
+
+These forms are not seen: letters or digits joined to the front (`xAC-30`), `ac-30`, `AC30`, `AC 30`, and the second number of a range written `AC-1..30` or `AC-1, 30`.
 
 ## Rag use
 

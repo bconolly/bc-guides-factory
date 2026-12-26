@@ -2502,7 +2502,7 @@ def the_section_is_the_mockup():
             "  - sign-in: signal yes, target MISSING, alert MISSING\n"
             "  - Criteria: 5 found in docs/plan/ux.md: 3 in a flow, 1 not a flow, 1 in neither\n"
             "  - Workers listed: 1. Their logging is not checked in this version.\n\n"
-            "### Entries to add\n\nIn the [[flow]] with id \"sign-in\":\n\n"
+            "### Entries to add\n\nIn the [[flow]] with id \"sign-in\", straight under its id line:\n\n"
             "    slo = { target = , window_days = 7 }\n    alert = { kind = \"platform\", confirmed = \"\" }\n" % DECLARED), section
         [gap] = [f for f in one["findings"] if f["rule"] == "coverage-gap"]
         assert (gap["severity"], gap["subject"], gap["detail"]) == ("medium", "sign-in", "Flow sign-in is missing: target, alert"), gap
@@ -2563,6 +2563,16 @@ def filled(line):
     return line
 
 
+def as_tables(flows, r):
+    """The flows with some parts written as sub-tables, such as [flow.signal], which follow the flow's own keys."""
+    text = "schema = 1\n"
+    for flow in flows:
+        tables = [k for k in PARTS if k in flow and r.random() < 0.5]
+        text += toml(None, flow=[{k: v for k, v in flow.items() if k not in tables}])
+        text += "".join("[flow.%s]\n%s" % (k, "".join("%s = %s\n" % (n, value(v)) for n, v in flow[k].items())) for k in tables)
+    return text
+
+
 def added(text, flow, lines):
     at = '"id" = "%s"\n' % flow
     assert text.count(at) == 1
@@ -2575,11 +2585,13 @@ def entries_are_refused_blank_and_accepted_filled():
         for seed in range(60):
             r = rng(seed)
             flows = [{"id": "f%d" % n, **{k: FLOW[k] for k in PARTS if r.random() < 0.5}} for n in range(r.randint(1, 4))]
-            folder = project(Path(made) / "p", toml(flow=flows), "- AC-1: a\n")
+            written = as_tables(flows, r)
+            forms |= {"sub-table" for flow in written.split("[[flow]]")[1:] if "[flow." in flow}
+            folder = project(Path(made) / "p", written, "- AC-1: a\n")
             _, section, _, _ = reported(folder, Path(made) / str(seed))
             offered = entries(section)
             assert set(offered) == {f["id"] for f in flows if any(k not in f for k in PARTS)}, seed
-            text = toml(flow=flows)
+            text = written
             for flow in flows:
                 blocks = offered.get(flow["id"], [])
                 signals = [line for block in blocks for line in block if line.startswith("signal ")]
@@ -2588,14 +2600,14 @@ def entries_are_refused_blank_and_accepted_filled():
                 assert [line.split(" ")[0] for line in others] == [k for k in PARTS[1:] if k not in flow], (seed, blocks)
                 for line in signals + others:
                     assert line != filled(line), line
-                    said = why(folder, added(toml(flow=flows), flow["id"], [line]), "- AC-1: a\n")
+                    said = why(folder, added(written, flow["id"], [line]), "- AC-1: a\n")
                     assert said.startswith("docs/sre/sre.toml"), (seed, said)
                 chosen = [r.choice(signals)] if signals else []
                 forms |= {"job" in line for line in chosen}
                 text = added(text, flow["id"], [filled(line) for line in chosen + others])
             figures = baseline.read(project(folder, text, "- AC-1: a\n"), TODAY)[1]
             assert figures["covered"] == figures["flows"] == len(flows), (seed, text)
-    assert forms == {True, False}
+    assert forms == {True, False, "sub-table"}
 
 
 def mentions_that_are_no_definition_are_counted():
@@ -2603,7 +2615,10 @@ def mentions_that_are_no_definition_are_counted():
     cases = (("see AC-1, AC-1..AC-2 and AC-1/AC-2.\n", []),
              ("- [ ] AC-30: x\n## AC-31\n", [3, 4]),
              ("```\n~~~\n```\n- AC-30: hidden\n~~~\n", [6]),
-             ("- %s/AC-1: x\n" % long, [3]))
+             ("- %s/AC-1: x\n" % long, [3]),
+             ("__AC-30__\n_AC-31_\n-AC-32 x\n- AC-1..AC-33\n", [3, 4, 5, 6]),
+             ("- FEAT-cart/AC-1: c\n__FEAT-cart/AC-1__, _AC-1_ and -AC-2\n", []),
+             ("see _FEAT-cart/AC-9_\n", [3]))
     with tempfile.TemporaryDirectory() as made:
         for extra, lines in cases:
             folder = project(Path(made) / "p", toml(), "- AC-1: a\n- AC-2: b\n" + extra)
@@ -2613,14 +2628,63 @@ def mentions_that_are_no_definition_are_counted():
         assert "  - Criteria: 2 found in docs/plan/ux.md: " in section and one["unread"] == [], section
 
 
+def many_mentions_say_the_list_stops():
+    with tempfile.TemporaryDirectory() as made:
+        for count, stops in ((1999, False), (2000, True), (2500, True)):
+            folder = project(Path(made) / "p", toml(), "- AC-1: a\n" + "see AC-9\n" * count)
+            _, section, one, _ = reported(folder, Path(made) / str(count))
+            assert len(one["coverage"]["unread_lines"]) == min(count, 2000), count
+            assert ("(the list stops at 2000 lines, so there may be more)" in section) == stops, (count, section[-300:])
+
+
+def a_long_line_is_read_in_linear_time():
+    lines = ["a." * 100000, "-" * 200000, "x/AC-1 " * 30000, "a/" * 100000 + "AC-1", "AC-1/" * 40000]
+    started = time.monotonic()
+    baseline.not_defined("\n".join(lines), {"AC-1": [1]})
+    assert time.monotonic() - started < 5
+
+
+def a_gap_cites_only_the_flow_s_id():
+    signal = {"service": "shop-api", "job": "shop-api"}
+    text = toml(flow=[{"id": "shop-api", "signal": signal}, {"id": "platform", "alert": FLOW["alert"]},
+                      {"id": "other", "signal": {"service": "platform", "job": "other"}}])
+    inline = 'schema = 1\nflow = [{signal = {service = "a", job = "b"}, id="a"}]\n'
+    with tempfile.TemporaryDirectory() as made:
+        for given, wanted in ((text, ("shop-api", "platform", "other")), (inline, ("a",))):
+            lines = {f["subject"]: f["evidence"] for f in read(made, given, "- AC-1: a\n") if f["rule"] == "coverage-gap"}
+            for flow in wanted:
+                [at] = [n for n, line in enumerate(given.split("\n"), 1)
+                        if '"id" = "%s"' % flow in line or 'id="%s"' % flow in line]
+                assert lines[flow] == [{"path": "docs/sre/sre.toml", "line": at}], (flow, lines[flow])
+        [gap] = [f for f in read(made, 'schema = 1\n# c\n[[flow]]\nid = "\\u0061"\n', "- AC-1: a\n") if f["rule"] == "coverage-gap"]
+        assert gap["evidence"] == [{"path": "docs/sre/sre.toml", "line": 1}], gap
+
+
+def two_findings_under_one_id_still_write_the_report():
+    kept = report.finding_id
+    report.finding_id = lambda rule, subject: kept(rule, "one" if rule == "coverage-gap" else subject)
+    try:
+        with tempfile.TemporaryDirectory() as made:
+            folder = project(Path(made) / "p", toml(flow=[{"id": "a"}, {"id": "b"}]))
+            code, said = run(folder, "--out", str(Path(made) / "out"))
+            assert code == 1, (code, said)
+            _, section, one, _ = reported(folder, Path(made) / "again")
+            written = (Path(made) / "out" / "report.md").read_text(encoding="utf-8")
+            assert ", INCOMPLETE" in written and one["coverage"] is None, written
+            assert one["unread"] == [{"source": SOURCE, "why": "two different findings share one id"}], one["unread"]
+    finally:
+        report.finding_id = kept
+
+
 def coverage_that_does_not_add_up_is_refused():
     with tempfile.TemporaryDirectory() as made:
         _, _, good, _ = reported(project(Path(made) / "p", toml(flow=[FLOW, {"id": "b"}])), Path(made) / "out")
-    row = good["coverage"]["rows"][0]
-    bad = [{"covered": 2}, {"covered": 0}, {"covered": 3}, {"flows": 1}, {"rows": [row, row]}, {"workers": -1},
-           {"rows": [dict(row, id="A b"), good["coverage"]["rows"][1]]},
-           {"rows": [dict(row, alert="soon"), good["coverage"]["rows"][1]]},
-           {"rows": [dict(row, signal=1), good["coverage"]["rows"][1]]}]
+    row, short = good["coverage"]["rows"]
+    bad = [{"covered": 2}, {"covered": 0}, {"covered": 3}, {"flows": 1}, {"rows": [short, short], "covered": 0},
+           {"unread_lines": [{"path": "docs/plan/ux.md", "line": 1}] * 2001}, {"workers": -1},
+           {"rows": [dict(row, id="A b"), short]},
+           {"rows": [dict(row, alert="soon"), short]},
+           {"rows": [dict(row, signal=1), short]}]
     for change in bad:
         one = dict(good, coverage=dict(good["coverage"], **change))
         try:
@@ -2674,6 +2738,10 @@ check "property: covered is never above total, with one finding for each flow wi
 check "coverage: a rounded share reads 100% only when all are covered, and 0% only when none is" covprop 'a_rounded_share_is_never_all_or_none'
 check "property: an entry to add is refused while blank and accepted once filled in" covprop 'entries_are_refused_blank_and_accepted_filled'
 check "coverage: a line naming an id that no line defines is shown" covprop 'mentions_that_are_no_definition_are_counted'
+check "coverage: a list of such lines that stops says there may be more" covprop 'many_mentions_say_the_list_stops'
+check "coverage: a long line of ux.md is read in linear time" covprop 'a_long_line_is_read_in_linear_time'
+check "coverage: a gap cites only the line of the flow's id" covprop 'a_gap_cites_only_the_flow_s_id'
+check "coverage: two findings under one id leave the source unread and the report written" covprop 'two_findings_under_one_id_still_write_the_report'
 check "coverage: a report whose coverage does not add up is refused" covprop 'coverage_that_does_not_add_up_is_refused'
 check "coverage: its finding is not checked while sre.toml is broken, and gone once fixed" covprop 'a_coverage_finding_is_kept_while_unread'
 check "coverage: not measured says how to turn it on" \

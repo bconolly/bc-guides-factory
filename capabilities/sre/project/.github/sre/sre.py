@@ -42,11 +42,10 @@ def collect(project, today=None, figures=None):
     """
     findings, outcomes, unread, not_measured = [], [], [], []
     for name, why, how, read in SOURCES:
+        counted = None
         try:
             if read is baseline.read:
                 found, counted = read(project, today) or (None, None)
-                if figures is not None:
-                    figures[name] = counted
             else:
                 found = read(project)
             if found is not None and name != report.OUTCOMES:
@@ -55,6 +54,8 @@ def collect(project, today=None, figures=None):
             why = str(error) if isinstance(error, records.Unreadable) else type(error).__name__
             unread.append({"source": name, "why": why})
             continue
+        if figures is not None and counted is not None:
+            figures[name] = counted
         if found is None:
             not_measured.append({"source": name, "why": why, "how": how})
         (outcomes if name == report.OUTCOMES else findings).extend(found or ())

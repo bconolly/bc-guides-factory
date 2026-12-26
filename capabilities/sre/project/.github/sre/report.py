@@ -27,6 +27,7 @@ NOT_FOUND = "Criterion ids in docs/sre/sre.toml that docs/plan/ux.md does not ha
 GAP = "Flow %s is missing: %s"
 FLOW_ID = re.compile(r"[a-z][a-z0-9-]{0,39}")
 MAX_FLOWS = 200
+MAX_LISTED = 2000
 FLOW_PARTS = (("signal", "signal"), ("slo", "target"), ("alert", "alert"))
 _DECLARED = "  As declared in docs/sre/sre.toml. Not checked against live data."
 _SIGNAL_FORMS = ('signal = { service = "", method = "", route = "" }', 'signal = { service = "", job = "" }')
@@ -213,7 +214,7 @@ _ROWS = _list_of(_record(id=_matches(FLOW_ID.pattern), signal=_flag, slo=_flag, 
 
 def _figures(value):
     _record(flows=_count, covered=_count, rows=_ROWS, in_flow=_count, not_flow=_count, neither=_count,
-            unread_lines=_list_of(_EVIDENCE), workers=_count)(value)
+            unread_lines=_list_of(_EVIDENCE, MAX_LISTED), workers=_count)(value)
     rows = value["rows"]
     _require(value["flows"] == len(rows) == len({row["id"] for row in rows}))
     _require(value["covered"] == sum(not gaps(row) for row in rows))
@@ -393,17 +394,17 @@ def _flow_row(row):
 
 
 def _entries(rows):
-    """What to add to sre.toml. Every value is left blank, so the file is refused until the owner fills it in."""
+    """What to add to sre.toml. The values only the owner knows are left blank, so the file is refused until then."""
     for row in rows:
         missing = gaps(row)
         if not missing:
             continue
-        start = 'In the [[flow]] with id "%s"' % row["id"]
+        start = 'In the [[flow]] with id "%s", straight under its id line' % row["id"]
         if "signal" in missing:
             web, job = _SIGNAL_FORMS
             yield from ("", start + ", one signal, for a web request:", "", "    " + web)
             yield from ("", "or for a job:", "", "    " + job)
-            start = "and in the same flow"
+            start = "and there too"
         rest = ["    " + _BLANK[key] for key in missing if key in _BLANK]
         if rest:
             yield from ("", start + ":", "", *rest)
@@ -417,8 +418,10 @@ def _coverage(figures):
     found = sum(figures[key] for key in ("in_flow", "not_flow", "neither"))
     yield ("  - Criteria: %d found in docs/plan/ux.md: %d in a flow, %d not a flow, %d in neither"
            % (found, figures["in_flow"], figures["not_flow"], figures["neither"]))
-    if figures["unread_lines"]:
-        yield "  - Lines naming an id that no line defines as a criterion: " + _where(figures["unread_lines"])
+    unread = figures["unread_lines"]
+    if unread:
+        stopped = " (the list stops at %d lines, so there may be more)" % MAX_LISTED if len(unread) >= MAX_LISTED else ""
+        yield "  - Lines naming an id that no line defines as a criterion: " + _where(unread) + stopped
     if figures["workers"]:
         yield "  - Workers listed: %d. Their logging is not checked in this version." % figures["workers"]
     entries = list(_entries(figures["rows"]))

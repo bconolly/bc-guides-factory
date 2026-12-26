@@ -21,7 +21,9 @@ MAX_LATENCY_MS = 600000
 MAX_CRITERION = 100
 _CRITERION = r"(?:(?!AC-[0-9])%s/)?AC-[0-9]+" % records._ITEM.pattern
 _DEFINED = re.compile(r"[ \t]*(?:(?:[-*+]|[0-9]+[.)]|###)[ \t]+|\|[ \t]*)?(?:\*\*)?(%s)" % _CRITERION)
-_NAMED = re.compile(r"(?<![A-Za-z0-9._-])(?:(?!AC-[0-9])[A-Za-z0-9._-]+/)?AC-[0-9]+")
+_NAMED = re.compile(r"(?<![A-Za-z0-9])AC-[0-9]+")
+_PREFIX = re.compile(r"[A-Za-z0-9._-]+/\Z")
+_ID_KEY = re.compile(r"""(?<![A-Za-z0-9_.-])(?:id|"id"|'id')[ \t]*=[ \t]*\Z""")
 _FENCE = re.compile(r"[ \t]*(?:```|~~~)")
 _ENV = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _WRANGLER = re.compile(r"(?:[A-Za-z0-9._-]{1,64}/)*wrangler\.(?:toml|jsonc?)")
@@ -179,12 +181,27 @@ def classify(config, ids):
     return flows & known, skipped & known, known - flows - skipped, (flows | skipped) - known
 
 
+def _names_undefined(line, defined):
+    """Whether `line` names an id that no line defines. Underscores, dots and hyphens around an id are passed over.
+    The look back for a prefix is bounded, to keep a long line linear: one too long to be an id is cut and so
+    still reads as undefined.
+    """
+    for match in _NAMED.finditer(line):
+        name, start = match[0], match.start()
+        prefix = line.endswith("/", 0, start) and _PREFIX.search(line, max(0, start - 66), start)
+        if prefix and not _NAMED.fullmatch(prefix[0][:-1].lstrip("_.-")):
+            name = prefix[0] + name
+        if name not in defined and name.lstrip("_.-") not in defined:
+            return True
+    return False
+
+
 def not_defined(text, defined):
     """The lines of ux.md naming an id that no line defines, such as a criterion in another form or one hidden by
-    a code fence. A prefix of any length is read, so that one too long to be an id is still seen.
+    a code fence.
     """
-    lines = [n for n, line in enumerate(text.split("\n"), 1) if any(i not in defined for i in _NAMED.findall(line))]
-    return lines[:records.MAX_ROWS]
+    lines = [n for n, line in enumerate(text.split("\n"), 1) if _names_undefined(line, defined)]
+    return lines[:report.MAX_LISTED]
 
 
 def _defined(project):
@@ -197,15 +214,17 @@ def _defined(project):
     return found, not_defined(text, found)
 
 
-def _lines_naming(text, ids):
-    """{id: the lines of sre.toml that hold it as a whole string}, read in one pass. A comment is passed over, but
-    a reason that is nothing except such an id is cited too. An id written with escapes is not seen.
+def _lines_naming(text, criteria, flows):
+    """{id: the lines of sre.toml that name it}, read in one pass. A criterion is any whole string, so a reason that
+    is nothing except such an id is cited too; a flow is the value of an `id` key only. A comment is passed over.
+    An id written with escapes is not seen.
     """
-    lines, line, at = {i: set() for i in ids}, 1, 0
+    lines, line, at = {i: set() for i in (*criteria, *flows)}, 1, 0
     for token in records.toml_tokens(text):
         line, at = line + text.count("\n", at, token.start()), token.start()
-        if token[0][0] != "#" and token[0][1:-1] in lines:
-            lines[token[0][1:-1]].add(line)
+        name = token[0][1:-1]
+        if token[0][0] != "#" and name in lines and (name in criteria or _ID_KEY.search(text, max(0, at - 100), at)):
+            lines[name].add(line)
     return lines
 
 
@@ -222,7 +241,7 @@ def coverage(config, text, defined, unread):
     rows = [{"id": f["id"], "signal": "signal" in f, "slo": "slo" in f,
              "alert": f["alert"]["confirmed"] if "alert" in f else None} for f in config["flow"]]
     short = {row["id"]: missing for row in rows if (missing := report.gaps(row))}
-    named, found = _lines_naming(text, gone | short.keys()), []
+    named, found = _lines_naming(text, gone, short), []
     if neither:
         found.append(records._finding("unclassified-criterion", UX, "medium", UX,
                                       sorted(n for i in neither for n in defined[i]), report.UNCLASSIFIED % len(neither)))
