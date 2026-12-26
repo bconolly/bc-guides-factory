@@ -214,14 +214,19 @@ def _defined(project):
 def _lines_naming(text, criteria, flows):
     """{id: the lines of sre.toml that name it}, read in one pass. A criterion is any whole string, so a reason that
     is nothing except such an id is cited too; a flow is the value of an `id` key only. A comment is passed over.
-    An id written with escapes is not seen.
+    Each string is read as the parser reads it, and cited at the line where its content starts.
     """
+    import tomllib
     lines, line, at = {i: set() for i in (*criteria, *flows)}, 1, 0
     for token in records.toml_tokens(text):
         line, at = line + text.count("\n", at, token.start()), token.start()
-        name = token[0][1:-1]
-        if token[0][0] != "#" and name in lines and (name in criteria or _ID_KEY.search(text, max(0, at - 100), at)):
-            lines[name].add(line)
+        written = token[0]
+        if written[0] == "#":
+            continue
+        name = tomllib.loads("v = " + written)["v"]
+        if name in lines and (name in criteria or _ID_KEY.search(text, max(0, at - 100), at)):
+            blank = len(written) - len(written.lstrip("\"' \t\r\n\\"))
+            lines[name].add(line + written.count("\n", 0, blank))
     return lines
 
 

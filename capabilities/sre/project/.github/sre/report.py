@@ -509,14 +509,17 @@ def _settings(row):
     return ["%sobservability.logs.%s = %s" % (prefix, *pair) for pair in values]
 
 
+def _worker_entry(row):
+    if row["instead"]:
+        return ("For %s, Wrangler uses %s. List that file in its [[worker]] entry instead."
+                % (row["config"], row["instead"]),)
+    return ("In %s, change or add these settings:" % row["config"], "", *("    " + line for line in _settings(row)))
+
+
 def _worker_entries(rows):
-    for row in filter(worker_gaps, rows):
-        if row["instead"]:
-            yield from ("", "For %s, Wrangler uses %s. List that file in its [[worker]] entry instead."
-                        % (row["config"], row["instead"]))
-            continue
-        yield from ("", "In %s, change or add these settings:" % row["config"], "")
-        yield from ("    " + line for line in _settings(row))
+    """Workers that share a file can need the same entry, which is given once."""
+    for entry in dict.fromkeys(map(_worker_entry, filter(worker_gaps, rows))):
+        yield from ("", *entry)
 
 
 def _to_add(report):

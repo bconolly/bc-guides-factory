@@ -203,6 +203,7 @@ def text_of(project, name):
     try:
         path.lstat()
     except FileNotFoundError:
+        _unlinked(project, name)
         return None
     return read_capped(_unlinked(project, name)).decode("utf-8")
 

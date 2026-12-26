@@ -67,7 +67,7 @@ env = "production"
 |---|---|
 | `[[flow]]` | Write each flow as its own `[[flow]]` table, not as an inline `flow = [...]` list. `id` (a lowercase letter, then up to 39 lowercase letters, digits or `-`; used once). Optional: `criteria`, `signal` (`service` with `method` and `route` for a web request, or `service` with `job` for anything else), `slo` (`target` above 0 and below 100, `window_days` from 1 to 90, optional `max_ms` from 1 to 600000), `alert` (`kind = "platform"` and the date you confirmed it, not after tomorrow (UTC)) |
 | `[[not_a_flow]]` | `criteria` (one or more, none of them in a flow) and `reason` |
-| `[[worker]]` | `config`, the path inside the project to a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`, up to 200 characters of letters, digits, `.`, `_`, `-` and `/`, not starting with `www.`. One byte order mark at its start is passed over. Optional: `env`, the environment you deploy, else the top level is read. See [Worker logging](#worker-logging) |
+| `[[worker]]` | `config`, the path inside the project to a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`, up to 200 characters of letters, digits, `.`, `_`, `-` and `/`, not starting with `www.`. Optional: `env`, the environment you deploy, else the top level is read. See [Worker logging](#worker-logging) |
 
 - Unknown keys are refused. So are the same `config` and `env` listed twice, more than 200 flows, 50 Workers or 2000 criteria.
 - A criterion is a line of `docs/plan/ux.md`, outside fenced code, that starts with `AC-<n>` or `<item id>/AC-<n>`, as a list item, a table row, a `###` heading or plain text.
@@ -102,6 +102,7 @@ List each Worker as a `[[worker]]` entry in `sre.toml`. For each, the report sho
 - A finding is also raised when Wrangler would use another file. It looks for `wrangler.json` in the Worker's folder and then each folder above it, then does the same for `.jsonc`, then `.toml`, so a `wrangler.json` higher up beats a `wrangler.toml` beside the Worker. Only folders inside the project are looked at. A file passed with `--config`, or a build tool's redirect under `.wrangler/deploy`, is not considered.
 - An environment's own `observability` replaces the top-level one whole. Without one, it inherits the top level.
 - `logs.invocation_logs = false` is not reported.
+- One byte order mark at the start of a Wrangler file is passed over, as Wrangler does. `sre.toml` may not have one.
 - Sampling below 100% and traces off are shown, not findings. Both can be a choice about cost.
 - Tracked Wrangler files that no entry lists are counted, not named. Without a list from git the count reads "unknown".
 - The source is INCOMPLETE when a listed file is missing, linked, broken or over 256 KB, lacks the environment, or has a setting of the wrong type. The report names the entry by its position and a fixed reason.

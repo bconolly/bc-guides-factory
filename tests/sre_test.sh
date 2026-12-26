@@ -2154,7 +2154,18 @@ def findings_cite_their_lines():
                  'reason = "replaced \'AC-99\' by hand"  #"AC-99"\n')
         assert read(made, noted, "- AC-1: a\n")[1]["evidence"] == [{"path": "docs/sre/sre.toml", "line": n} for n in (5, 6)]
         escaped = 'schema = 1\n[[not_a_flow]]\ncriteria = ["\\u0041C-99"]\nreason = "x"\n'
-        assert read(made, escaped, "- AC-1: a\n")[1]["evidence"] == [{"path": "docs/sre/sre.toml", "line": 1}]
+        assert read(made, escaped, "- AC-1: a\n")[1]["evidence"] == [{"path": "docs/sre/sre.toml", "line": 3}]
+
+
+def an_unknown_criterion_is_cited_where_it_is_written():
+    head = "schema = 1\n[[not_a_flow]]\nreason = 'x'\n"
+    written = (('["""AC-99"""]', 4), ('["""\nAC-99"""]', 5), ("[\n'''\nAC-99''']", 6), ('["""\\\n\n   AC-99"""]', 6),
+               ('["""\n\\u0041C-99"""]', 5), ('["""AC-\\\n99"""]', 4), ('["""\r\nAC-99""", \'AC-99\']', 5))
+    with tempfile.TemporaryDirectory() as made:
+        for value_, line in written:
+            found = read(made, head + "criteria = %s\n" % value_, "- AC-1: a\n")
+            [gone] = [f for f in found if f["rule"] == "criterion-not-found"]
+            assert gone["evidence"] == [{"path": "docs/sre/sre.toml", "line": line}], (value_, gone["evidence"])
 
 
 def broken_entries_name_position_and_rule():
@@ -2682,7 +2693,7 @@ def a_gap_cites_only_the_flow_s_id():
                         if '"id" = "%s"' % flow in line or 'id="%s"' % flow in line]
                 assert lines[flow] == [{"path": "docs/sre/sre.toml", "line": at}], (flow, lines[flow])
         [gap] = [f for f in read(made, 'schema = 1\n# c\n[[flow]]\nid = "\\u0061"\n', "- AC-1: a\n") if f["rule"] == "coverage-gap"]
-        assert gap["evidence"] == [{"path": "docs/sre/sre.toml", "line": 1}], gap
+        assert gap["evidence"] == [{"path": "docs/sre/sre.toml", "line": 4}], gap
 
 
 def two_findings_under_one_id_still_write_the_report():
@@ -2744,6 +2755,7 @@ PY
 covprop() { prop "__import__('cov').$1"; }
 check "coverage: no sre.toml is not measured, and a full one has no finding" covprop 'absent_and_present'
 check "coverage: an unclassified and an unknown criterion are findings that cite their lines" covprop 'findings_cite_their_lines'
+check "coverage: an unknown criterion in any string form is cited at its own line" covprop 'an_unknown_criterion_is_cited_where_it_is_written'
 check "coverage: a broken sre.toml is refused by entry position and rule" covprop 'broken_entries_name_position_and_rule'
 check "coverage: with no criteria to check against, nothing reads as covered" covprop 'nothing_to_check_against_is_not_covered'
 check "property: every criterion is in exactly one of flow, not a flow and neither" covprop 'every_criterion_is_in_one_place'
@@ -2950,7 +2962,7 @@ check "worker logging: one byte order mark is accepted, as Wrangler does" wrprop
 check "property: any bytes as a Wrangler file are read or refused with a fixed reason" wrprop 'any_wrangler_bytes_are_read_or_refused'
 
 cat > "$W/wrep.py" <<'PY'
-import itertools, json, subprocess, tempfile
+import itertools, json, shutil, subprocess, tempfile
 from pathlib import Path
 from props import rng
 from cov import DECLARED, MARK, NOW, PARTS, FLOW, project, reported, run, toml
@@ -3076,6 +3088,53 @@ def the_lines_are_said_to_come_from_the_files():
         (folder / "docs/plan/ux.md").unlink()
         code, section, _, _ = reported(folder, Path(made) / "out")
         assert code == 1 and "- monitoring coverage: could not be read" in section and note in section, section
+
+
+def each_entry_to_add_is_printed_once():
+    given = {"a/wrangler.toml": "[env.p]\nname = 'p'\n", "b/wrangler.json": "{}",
+             "c/wrangler.json": "{}", "c/wrangler.toml": "[env.p]\nname = 'p'\n[env.q]\nname = 'q'\n"}
+    workers = [{"config": "a/wrangler.toml"}, {"config": "b/wrangler.json"}, {"config": "a/wrangler.toml", "env": "p"},
+               {"config": "c/wrangler.toml", "env": "p"}, {"config": "c/wrangler.toml", "env": "q"}]
+    with tempfile.TemporaryDirectory() as made:
+        _, section, one, _ = reported(listed(made, workers, given), Path(made) / "out")
+        assert len(one["logging"]["rows"]) == 5 == len(logs_findings(one)), one["findings"]
+        assert section.partition("### Entries to add\n")[2] == (
+            "\nIn a/wrangler.toml, change or add these settings:\n\n    observability.logs.enabled = true\n"
+            "\nIn b/wrangler.json, change or add these settings:\n\n    observability.logs.enabled = true\n"
+            "\nFor c/wrangler.toml, Wrangler uses wrangler.json in this folder. "
+            "List that file in its [[worker]] entry instead.\n"), section
+
+
+def a_link_to_nothing_is_not_an_absent_file():
+    wanted = {"monitoring coverage", LOGGING, "decisions"}
+    for link in ("docs/sre", "docs"):
+        for there in (False, True):
+            with tempfile.TemporaryDirectory() as made:
+                folder = listed(made, [{"config": "wrangler.toml"}], {"wrangler.toml": ""})
+                target = Path(made) / "outside"
+                if there:
+                    target.mkdir()
+                shutil.rmtree(folder / link)
+                (folder / link).symlink_to(target)
+                code, _, one, _ = reported(folder, Path(made) / "out")
+                why = {u["source"]: u["why"] for u in one["unread"]}
+                assert code == 1 and wanted <= why.keys(), (link, there, one["unread"])
+                assert why[LOGGING] == "docs/sre/sre.toml: a symbolic link" and why["decisions"] == "a symbolic link", why
+                assert not wanted & {n["source"] for n in one["not_measured"]}, one["not_measured"]
+    for there in (False, True):
+        with tempfile.TemporaryDirectory() as made:
+            folder = listed(made, [{"config": "link/wrangler.json"}], {})
+            target = Path(made) / "outside"
+            if there:
+                target.mkdir()
+            (folder / "link").symlink_to(target)
+            _, _, one, _ = reported(folder, Path(made) / "out")
+            assert one["unread"] == [{"source": LOGGING, "why": "docs/sre/sre.toml: worker 1: a symbolic link"}], one["unread"]
+    with tempfile.TemporaryDirectory() as made:
+        folder = listed(made, [], {})
+        shutil.rmtree(folder / "docs/sre")
+        code, _, one, _ = reported(folder, Path(made) / "out")
+        assert code == 0 and one["unread"] == [] and wanted - {"decisions"} <= {n["source"] for n in one["not_measured"]}, one
 
 
 def unlisted_files_are_never_guessed():
@@ -3282,6 +3341,8 @@ check "worker logging: three Workers read as the mockup, with the unlisted files
 check "worker logging: logs not kept, sampling and a file Wrangler does not use are shown" wrepprop 'kept_sampled_and_shadowed'
 check "worker logging: a wrangler file higher in the project is the one Wrangler uses" wrepprop 'a_file_higher_up_wins_over_a_lower_name'
 check "worker logging: the report says the lines come from the files, not from what is deployed" wrepprop 'the_lines_are_said_to_come_from_the_files'
+check "worker logging: an entry to add is printed once however many Workers need it" wrepprop 'each_entry_to_add_is_printed_once'
+check "a link to a missing or empty folder reads as a symbolic link, never as an absent file" wrepprop 'a_link_to_nothing_is_not_an_absent_file'
 check "worker logging: with no list from git the unlisted count is unknown, never 0" wrepprop 'unlisted_files_are_never_guessed'
 check "worker logging: a broken listed file is unread by position, and the coverage is still shown" wrepprop 'a_broken_listed_file_leaves_the_coverage_shown'
 check "worker logging: with no Worker listed it is not measured" wrepprop 'no_worker_listed_is_not_measured'
