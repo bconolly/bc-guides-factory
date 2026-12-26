@@ -238,3 +238,7 @@ Out of scope: reading telemetry, and so whether a target is met or a signal arri
 # Gaps in the CI and guard tests (FEAT-ci-guards, S52), added 26/12/2026
 
 It closes 21 old review notes on the harness guard and the CI tests: 16 fixed and 5 dropped by the owner. It also shares the test suites more evenly between the five CI jobs. Out of scope: workflow changes and new dependencies.
+
+# Replay notes (FEAT-replay-notes, S53), added 26/12/2026
+
+It fixes 9 old review notes on the replay tool and its tests, and closes 4 other benchmark notes dropped by the owner. Out of scope: the other 14 benchmark notes, which stay open until the owner plans to use those tools, and any paid run.
