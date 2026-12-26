@@ -6,5 +6,5 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
-| FEAT-deslop-T1-sec-2 | FEAT-deslop-T1 | the three STRIDE rows still say open (planned); update them with their evidence (docs/plan/items/FEAT-deslop/security.md:9) | inquisitor | open |
-| FEAT-deslop-T1-sec-3 | FEAT-deslop-T1 | recheck that both artificer.md copies match after main is merged in (tests/template_test.sh:759) | inquisitor | open |
+| FEAT-deslop-T1-sec-2 | FEAT-deslop-T1 | the three STRIDE rows still say open (planned); update them with their evidence (docs/plan/items/FEAT-deslop/security.md:9) | inquisitor | dropped by owner, msg: "Skip the justicar, drop FEAT-deslop-T1-sec-2 and FEAT-deslop-T1-sec-3" |
+| FEAT-deslop-T1-sec-3 | FEAT-deslop-T1 | recheck that both artificer.md copies match after main is merged in (tests/template_test.sh:759) | inquisitor | dropped by owner, msg: "Skip the justicar, drop FEAT-deslop-T1-sec-2 and FEAT-deslop-T1-sec-3" |
