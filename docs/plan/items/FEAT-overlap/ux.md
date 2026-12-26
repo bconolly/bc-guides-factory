@@ -52,7 +52,7 @@ Waiting before a slice depends on the owner's yes to point 2 under "Differs from
 
 Each answer is recorded with the owner's words. Building does not ask again about an item with a `go ahead`. The close shows every overlap again.
 
-When a wait ends, the agent asks the owner to run `git merge --no-edit origin/main` in their own terminal in this folder, because the agent may not merge.
+When a wait ends, the agent asks the owner to run `git merge --no-edit refs/remotes/origin/main` in their own terminal in this folder, because the agent may not merge.
 
 ## When something fails
 

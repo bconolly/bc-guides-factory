@@ -119,7 +119,7 @@ By reading, no record check objects:
 
 ### After a wait
 
-The first item merges. The second then brings in `main` before it is approved. `template/.claude/settings.json:113` denies the agent `git merge`, so the text is: the owner runs, in their own terminal in this folder, `git merge --no-edit origin/main`. If it reports a conflict, the owner runs, in their own terminal in this folder, `git merge --abort`, and the agent stops and says so.
+The first item merges. The second then brings in `main` before it is approved. `template/.claude/settings.json:113` denies the agent `git merge`, so the text is: the owner runs, in their own terminal in this folder, `git merge --no-edit refs/remotes/origin/main`. If it reports a conflict, the owner runs, in their own terminal in this folder, `git merge --abort`, and the agent stops and says so.
 
 At the close, waiting means stopping before step 2. Once the other item is on `main`, `close-feature` "Two features closing together" already holds the steps, with the owner running the merge.
 
