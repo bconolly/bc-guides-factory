@@ -32,18 +32,20 @@ found() { ends 4 'FAILED: the fetch and merge step is not built yet. Nothing was
 case_() { local name=$1; fresh; eval "$2"; shift 2; check "$name" "$@"; }
 
 ARG='the only argument this script takes is --back-out'
-AT_ROOT='run it from the project root'
 LOAD='cannot load hooks/item-dir.sh'
 REPO='this folder is not in a git repository'
-NO_BRANCH='no branch is checked out'
+NO_BRANCH='no branch is checked out, or git cannot read it'
 MAIN='this branch is main or master. Run it on the item'"'"'s own branch'
-LINKS='a link is in the way under docs/plan, or the link check could not run'
+LINKS='the link check of docs/plan did not pass. Run it from the project root, and allow no link under docs/plan'
+ITEM_LINK='a link is in the way of this branch'"'"'s item under docs/plan/items'
+TWO_LIVE='more than one live item names this branch'
+TOP='git reads another folder than this project. Check the core.worktree setting'
+READ_OPEN='git cannot tell whether a merge or a pick is open'
 NO_ITEM='this branch has no single item, live or archived'
 LEGACY='there is no docs/plan/items folder, so this branch has no item'
 OPEN='a merge, rebase, cherry-pick, revert or patch is already open. Finish or abort it first'
 DIRTY='there are uncommitted or untracked files. Commit or move them first'
 OPTIONS='this branch has a mergeOptions setting, which can change how the merge is done. Remove it first'
-READ_BRANCH='git cannot read the branch of this folder'
 READ_STATUS='git cannot tell whether there are uncommitted files'
 READ_CONFIG='git cannot read its settings'
 
@@ -57,7 +59,8 @@ case_ "an unknown argument is refused" : says_no "$ARG" --force
 case_ "an empty argument is refused" : says_no "$ARG" ''
 case_ "a second argument is refused" : says_no "$ARG" --back-out x
 case_ "backing out fails closed" : ends 4 'FAILED: backing out is not built yet. Nothing was changed' --back-out
-case_ "a run from below the project root is refused" : eval 'AT=docs says_no "$AT_ROOT"'
+case_ "a run from below the project root is refused" : eval 'AT=docs says_no "$LINKS"'
+case_ "backing out from below the project root is refused" : eval 'AT=docs says_no "$LINKS" --back-out'
 case_ "a missing item-dir.sh is refused" 'rm "$P/.claude/hooks/item-dir.sh"' says_no "$LOAD"
 case_ "an item-dir.sh without the functions is refused, whatever the caller exports" \
   ': > "$P/.claude/hooks/item-dir.sh"; commit' eval \
@@ -74,8 +77,25 @@ case_ "a missing link check is refused" 'rm "$P/$CLR"; commit' says_no "$LINKS"
 case_ "a branch with no item is refused" 'on claude/nothing' says_no "$NO_ITEM"
 case_ "two archived items for one branch are refused" \
   'on claude/again; mark archive/A claude/again; mark archive/B claude/again; commit' says_no "$NO_ITEM"
-case_ "a linked live item folder is refused" \
-  'mv "$P/docs/plan/items/F1" "$P/real"; ln -s ../../../real "$P/docs/plan/items/F1"; commit' says_no "$NO_ITEM"
+linked() { mv "$P/$1" "$P/real" && ln -s "$2real" "$P/$1" && commit; }
+case_ "a linked live item folder is refused" 'linked docs/plan/items/F1 ../../../' says_no "$ITEM_LINK"
+case_ "a linked live item folder is refused beside an archived match" \
+  'mark archive/F1 item/F1; linked docs/plan/items/F1 ../../../' says_no "$ITEM_LINK"
+case_ "a linked items folder is refused beside an archived match" \
+  'mark archive/F1 item/F1; linked docs/plan/items ../../' says_no "$ITEM_LINK"
+case_ "a linked live item naming the branch is refused beside an archived match" \
+  'on claude/x; mark items/A claude/x; mark archive/C claude/x; linked docs/plan/items/A ../../../' says_no "$ITEM_LINK"
+case_ "two live items are refused beside an archived match" \
+  'on claude/x; mark items/A claude/x; mark items/B claude/x; mark archive/C claude/x; commit' says_no "$TWO_LIVE"
+case_ "one live and one archived match pass as the live item" \
+  'on claude/x; mark items/A claude/x; mark archive/C claude/x; commit' found
+resets_count() (
+  cd "$P" && . .claude/hooks/item-dir.sh || exit 1
+  item_branch=claude/x; item_named docs/plan/items; [ "${item_named_count-}" = 2 ] || exit 1
+  item_branch=''; item_named docs/plan/items; [ "$item_named_count" = 0 ] || exit 1
+  g checkout -q item/F1; item_named_count=5; item_resolve .; [ "$item_named_count" = 0 ]
+)
+case_ "the live match count is reported and never stale" 'mark items/A claude/x; mark items/B claude/x; commit' resets_count
 case_ "a project with no items folder is refused" 'rm -rf "$P/docs/plan/items"; commit' says_no "$LEGACY"
 
 for state in MERGE_HEAD rebase-merge/ rebase-apply/ CHERRY_PICK_HEAD REVERT_HEAD sequencer/; do
@@ -90,6 +110,20 @@ case_ "a folder under that name is not left out" 'mkdir "$P/docs/plan/.progress-
 case_ "mergeOptions on this branch is refused" 'g config branch.item/F1.mergeOptions "-s ours"' says_no "$OPTIONS"
 case_ "mergeOptions on another branch does not matter" 'g config branch.main.mergeOptions "-s ours"' found
 
+for var in LITERAL GLOB NOGLOB ICASE; do
+  case_ "a dirty tree is refused with GIT_${var}_PATHSPECS set" ': > "$P/docs/plan/.Progress-seen"' \
+    eval "GIT_${var}_PATHSPECS=1 says_no \"\$DIRTY\""
+done
+case_ "a core.worktree that points elsewhere is refused" \
+  'cp -R "$P" "$W/copy"; g config core.worktree "$W/copy"; : > "$P/new"' says_no "$TOP"
+in_subfolder() {
+  local top="$W/mono"
+  drop_scratch "$top"; mkdir "$top" && cp -R "$W/base" "$top/sub" && rm -rf "$top/sub/.git" || return 1
+  P="$top"; git init -q --template= "$top" && g symbolic-ref HEAD refs/heads/main && commit && on item/F1 || return 1
+  P="$top/sub"; found
+  local rc=$?; P="$W/p"; return "$rc"
+}
+check "a project in a subfolder of a repository passes" in_subfolder
 case_ "git location variables are cleared" 'git init -q "$W/other"' eval \
   'GIT_DIR="$W/other/.git" GIT_WORK_TREE="$W/other" GIT_INDEX_FILE="$W/other/index" found'
 case_ "GIT_CONFIG cannot hide mergeOptions" 'g config branch.item/F1.mergeOptions "-s ours"' eval 'GIT_CONFIG=/dev/null says_no "$OPTIONS"'
@@ -100,19 +134,33 @@ case_ "a fsmonitor command of the project does not run" \
   eval 'found && [ ! -e "$W/ran" ]'
 
 mkdir "$W/bin" && REAL=$(command -v git) || exit 1
-printf '#!/bin/sh\ncase " $* " in *" $BROKEN "*) echo "raw git text" >&2; exit 134 ;; esac\nexec "%s" "$@"\n' "$REAL" > "$W/bin/git"
+printf '#!/bin/sh\ncase " $* " in *" $BROKEN "*) echo "raw git text" >&2; exit "${CODE:-134}" ;; esac\nexec "%s" "$@"\n' "$REAL" > "$W/bin/git"
 chmod +x "$W/bin/git"
 broken() { BROKEN=$1 PATH="$W/bin:$PATH" says_no "$2"; }
 case_ "git failing to list its variables is refused" : broken --local-env-vars 'git cannot be run'
-case_ "git failing to read the branch is refused" : broken symbolic-ref "$READ_BRANCH"
+case_ "git failing to read the branch is refused" : broken symbolic-ref "$NO_BRANCH"
 case_ "git failing to read the files is refused" : broken status "$READ_STATUS"
+case_ "git failing to look for a pick is refused" : broken CHERRY_PICK_HEAD "$READ_OPEN"
+for state in CHERRY_PICK_HEAD REVERT_HEAD; do
+  case_ "a $state that git holds in no file is refused" : eval "CODE=0 broken $state \"\$OPEN\""
+done
 case_ "git failing to read its settings is refused" : broken config "$READ_CONFIG"
 
-finds() (
-  cd "$P" && . .claude/hooks/item-dir.sh || exit 2
-  item_resolve .
-  case $item_state in item) exit 0 ;; legacy) exit 1 ;; esac
-  item_named docs/plan/archive; [ -n "$item_named_id" ]
+names() {
+  local f line n=0
+  for f in docs/plan/"$1"/*/APPROVED; do
+    [ -f "$f" ] && line=$(sed -n 4p "$f") && [ "${line%$'\r'}" = "$2" ] && n=$((n+1))
+  done
+  echo "$n"
+}
+why_not() (
+  cd "$P" && branch=$(git branch --show-current) || exit 2
+  [ -d docs/plan/items ] || { echo "$LEGACY"; exit; }
+  [[ $branch != item/* ]] || [ ! -d "docs/plan/items/${branch#item/}" ] || exit 0
+  live=0 done_=0
+  if [[ $branch != *[![:graph:]]* ]]; then live=$(names items "$branch"); done_=$(names archive "$branch"); fi
+  [[ $branch != item/* ]] || live=0
+  if [ "$live" -ge 2 ]; then echo "$TWO_LIVE"; elif [ "$live" = 0 ] && [ "$done_" != 1 ]; then echo "$NO_ITEM"; fi
 )
 gen_case() {
   local branch dir
@@ -129,21 +177,20 @@ gen_case() {
   [ $((RANDOM % 4)) != 0 ] || : > "$P/stray"
 }
 prop_item() {
-  local c yes=0 no=0 dirty=0
+  local c why yes=0 no=0 two=0 dirty=0
   fresh
   for ((c = 1; c <= 80; c++)); do
-    gen_case || { echo "case $c: cannot build it"; return 1; }
-    if ! finds; then
-      no=$((no+1)); [ -d "$P/docs/plan/items" ] && says_no "$NO_ITEM" >/dev/null || says_no "$LEGACY" >/dev/null
+    gen_case && why=$(why_not) || { echo "case $c: cannot build it"; return 1; }
+    if [ -n "$why" ]; then no=$((no+1)); [ "$why" != "$TWO_LIVE" ] || two=$((two+1)); says_no "$why" >/dev/null
     elif [ -e "$P/stray" ]; then dirty=$((dirty+1)); says_no "$DIRTY" >/dev/null
     else yes=$((yes+1)); found >/dev/null
-    fi || { echo "case $c on $(git -C "$P" branch --show-current): rc=$RC $OUT"; (cd "$P" && grep -r . docs/plan | cat -v); return 1; }
+    fi || { echo "case $c on $(git -C "$P" branch --show-current): wanted '$why', rc=$RC $OUT"; (cd "$P" && grep -r . docs/plan | cat -v); return 1; }
   done
-  echo "item property: $yes found, $no refused for the item, $dirty found but not clean"
-  [ "$yes" -ge 15 ] && [ "$no" -ge 15 ] && [ "$dirty" -ge 4 ]
+  echo "item property: $yes found, $no refused for the item ($two for two live), $dirty found but not clean"
+  [ "$yes" -ge 15 ] && [ "$no" -ge 15 ] && [ "$two" -ge 3 ] && [ "$dirty" -ge 4 ]
 }
 seed_rng 20261226
-check "property: an item is found exactly when item-dir.sh finds one, and nothing changes (80 cases)" prop_item
+check "property: an item is found exactly when one is live or archived, and nothing changes (80 cases)" prop_item
 
 echo "merge main: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
