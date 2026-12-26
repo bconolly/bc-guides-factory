@@ -20,6 +20,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: bash tests/harness_guard_test.sh
+      - run: bash template/.github/scripts/check-hidden-unicode.sh
   suites:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
