@@ -1,6 +1,6 @@
 # Intent: clear the S50 list (FEAT-tidy)
 
-Status: draft, 25/12/2026. Not approved. No code until the owner approves `plan.md`.
+Status: the owner approved `plan.md` on 26/12/2026.
 
 What the owner intends: close the findings left open by slice S50 (one plan per feature). The owner said yes to planning these. Source: 25 `open` rows in `docs/plan/deferred.md`, 6 older rows that are still true and have no task, and 2 left by P2. The other 35 older rows are sorted in `old-findings.md`: they are fixed, wait for S2 or S3, or need the owner to close them.
 

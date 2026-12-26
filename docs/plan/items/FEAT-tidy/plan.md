@@ -1,6 +1,6 @@
 # Plan: clear the S50 list (FEAT-tidy)
 
-Status: draft, 25/12/2026. Not approved. No code until the owner approves this plan. AC ids are local to this item; outside its folder write `FEAT-tidy/AC-1`.
+Status: approved by the owner on 26/12/2026. AC ids are local to this item; outside its folder write `FEAT-tidy/AC-1`.
 
 ## Intent
 
@@ -98,4 +98,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays, and T1 adds the `check` job and the hidden-character check; `architecture.md`
 - [ ] Costs considered
 - [x] CI planned and deployment assessed: CI and deployment section above; not deployed
-- [ ] Plan approved
+- [x] Plan approved: by card "Yes, approve it (Recommended)", 26/12/2026, for code edits on `claude/clever-gauss-yw063s`
