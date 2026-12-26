@@ -163,10 +163,13 @@ base_link() { [ "$(gitx -C "$factory" ls-tree "$base" -- "$1" | cut -c1-6)" = 12
 stage_link() { [ -L "$stage/$1" ]; }
 
 fixture_task_ids() { sed -n 's/^| \(T[0-9][0-9]*\) |.*/\1/p' "$FIXTURES/$1/plan.md"; }
+task_table_head() { sed -n '/^| Task id | Name |/{s/ Name |//p;n;s/^|---//p;q;}' "$HERE/plan-template.md"; }
 stage_plan_gates() {
-  local id
+  local id table
+  table=$(task_table_head)
+  [[ "$table" == "| Task id |"*$'\n'"|---|"* ]] || refuse "plan-template.md has no task table header"
   printf '\n## UX and acceptance criteria\n\n- AC-1: The task in this plan is done and its check passes.\n'
-  printf '\n## Slices and tasks\n\n| Task id | Slice | AC ids | Files | Size estimate (lines) | Properties |\n|---|---|---|---|---|---|\n'
+  printf '\n## Slices and tasks\n\n%s\n' "$table"
   for id in $(fixture_task_ids "$1"); do
     printf '| %s | %s | AC-1 | the files the task rows above name | 1 | none |\n' "$id" "$1"
   done
@@ -195,7 +198,7 @@ build_scratch() {
   cp "$FIXTURES/$task/plan.md" "$stage/docs/plan/plan.md"
   stage_plan_gates "$task" >> "$stage/docs/plan/plan.md"
   cp "$FIXTURES/$task/architecture.md" "$stage/docs/plan/architecture.md"
-  printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(gitx -C "$stage" hash-object docs/plan/plan.md)" > "$stage/docs/plan/APPROVED"
+  printf '%s\n%s\n' "$(date +%d/%m/%Y)" "$(gitx -C "$stage" hash-object --no-filters docs/plan/plan.md)" > "$stage/docs/plan/APPROVED"
   gitx -C "$stage" checkout -q -b "replay/$task-$arm-$run" || refuse "cannot make the branch"
   gitx -C "$stage" add -A
   gitx -C "$stage" -c user.name=replay -c user.email=replay@invalid -c commit.gpgsign=false commit -q -m "Scratch project for $task" \
@@ -425,7 +428,7 @@ write_run_files() {
   local word; word=$(grade_word)
   printf '%s\n' "reference check exit status: $GRADE_RC" "grade: $word" > "$tmp/grade.txt"
   printf '%s\n' "task: $task" "arm: $arm" "run: $run" "harness ref: $harness_ref" "instrument ref: $instrument_ref" "baseline: $baseline" \
-    "runner exit status: $1" "plan gate: pre-satisfied by replay.sh, which wrote docs/plan/APPROVED in the scratch project" > "$tmp/run.txt"
+    "runner exit status: $1" "plan gate: pre-satisfied by replay.sh, which wrote docs/plan/APPROVED and added the ticked Plan approved line, the AC-1 criterion and the task rows to plan.md in the scratch project" > "$tmp/run.txt"
   append_measures build_cost_usd "$bc" wall_secs "$(report_number 'Wall seconds' int)" rounds "$(progress_rounds)" inharness_findings "$(progress_findings)" \
     checks_passed "$([ "$word" = pass ] && echo 1 || echo 0)" checks_run 1
 }
@@ -453,8 +456,9 @@ run_runner() {
 
 check_instrument() {
   [ "$(gitx -C "$factory" rev-parse HEAD)" = "$instrument_ref" ] || refuse "the instrument ref must be the factory's checked-out HEAD"
-  [ -z "$(gitx -C "$factory" status --porcelain --untracked-files=all -- capabilities/benchmark capabilities/_lib "${FINDING_STATS%/*}")" ] \
-    || refuse "capabilities/benchmark or capabilities/_lib has uncommitted changes, so the instrument is not the instrument ref"
+  local -a covered=(capabilities/benchmark capabilities/_lib "${FINDING_STATS%/*}")
+  [ -z "$(gitx -C "$factory" status --porcelain --untracked-files=all -- "${covered[@]}")" ] \
+    || refuse "the instrument folders (${covered[*]}) have uncommitted changes, so the instrument is not the instrument ref"
 }
 
 replay_run() {

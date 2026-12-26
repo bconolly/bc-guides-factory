@@ -29,6 +29,7 @@ mkfactory() {
   g add -A; g commit -q -m after-harness
   cp "$REPLAY" "$F/capabilities/benchmark/replay.sh"; cp "$ROOT/capabilities/_lib/"{git-safe.sh,spend.sh,measures.sh,grade-env.sh,pass-env.sh,proc.sh} "$F/capabilities/_lib/"; add_patterns "$F"
   echo "Baseline: $HREF" > "$F/docs/harness-changes.md"
+  cp "$ROOT/capabilities/benchmark/plan-template.md" "$F/capabilities/benchmark/"
   mkdir -p "$F/capabilities/benchmark/replay/ET-1"
   printf '# plan\n- [ ] one task\n| T1 | x |\n' > "$F/capabilities/benchmark/replay/ET-1/plan.md"
   printf '## How to run it\n\nn/a\n' > "$F/capabilities/benchmark/replay/ET-1/architecture.md"
@@ -58,14 +59,23 @@ installed_is_ref_blob() { local f; for f in .claude/hooks/plan-gate.sh .claude/s
 check "installed files are the harness ref's blobs, not the working tree's" installed_is_ref_blob
 check "the harness ref's marker is installed and the worktree-only one is not" bash -c 'grep -q at-harness-ref "$1/.claude/hooks/plan-gate.sh" && ! grep -q worktree-only "$1/.claude/hooks/plan-gate.sh"' _ "$S"
 check "the harness ref template carries the tweak the base lacks" grep -q tweak "$S/CLAUDE.md"
-check "plan comes from the fixture, then the ticked approval line" bash -c 'cmp -s -n "$(wc -c < "$1")" "$1" "$2/docs/plan/plan.md" && test "$(tail -n 1 "$2/docs/plan/plan.md")" = "- [x] Plan approved"' _ "$(fx plan.md)" "$S"
+expected_plan() {
+  local fixture="$1" slice="$2" id; shift 2
+  cat "$fixture"
+  printf '\n## UX and acceptance criteria\n\n- AC-1: The task in this plan is done and its check passes.\n\n## Slices and tasks\n\n'
+  printf '| Task id | Slice | AC ids | Files | Size estimate (lines) | Properties |\n|---|---|---|---|---|---|\n'
+  for id; do printf '| %s | %s | AC-1 | the files the task rows above name | 1 | none |\n' "$id" "$slice"; done
+  printf '\n- [x] Plan approved\n'
+}
+staged_is() { local scratch="$1"; shift; cmp <(expected_plan "$@") "$scratch/docs/plan/plan.md"; }
+check "the staged plan is the fixture plus exactly the expected text" staged_is "$S" "$(fx plan.md)" ET-1 T1
 check "architecture comes from the fixture" cmp -s "$(fx architecture.md)" "$S/docs/plan/architecture.md"
 RUN_PLAN_RE=$(sed -n "s/^grep -qiE '\(.*\)' \"\$plan\" || refuse \"plan.md does not tick Plan approved\"\$/\1/p" "$ROOT/capabilities/autonomous/run.sh")
 check "the staged plan matches the regex autonomous run.sh checks" bash -c '[ -n "$1" ] && grep -qiE "$1" "$2/docs/plan/plan.md"' _ "$RUN_PLAN_RE" "$S"
 check "the staged task table lines up with its header: check-owners finds AC-1 owned" test "$(bash "$ROOT/template/.claude/skills/plan-approval/check-owners.sh" "$S/docs/plan/plan.md")" = 'UNOWNED: none'
 check "the fixture plan does not carry the approval line" bash -c '! grep -qiE "$1" "$2"' _ "$RUN_PLAN_RE" "$(fx plan.md)"
 check "the fixture folder holds exactly task.env, plan.md and architecture.md" test "$(ls "$(dirname "$(fx plan.md)")" | tr '\n' ' ')" = "architecture.md plan.md task.env "
-check "APPROVED line 2 is the plan blob hash" test "$(sed -n 2p "$S/docs/plan/APPROVED")" = "$(sg hash-object docs/plan/plan.md)"
+check "APPROVED line 2 is the plan blob hash" test "$(sed -n 2p "$S/docs/plan/APPROVED")" = "$(sg hash-object --no-filters docs/plan/plan.md)"
 check "the scratch is outside the factory repository" bash -c '! git -C "$(dirname "$1")" rev-parse --git-dir >/dev/null 2>&1' _ "$S"
 check "a second run to the same scratch is refused" rc_is 2 good
 check "the factory repository is untouched" test -z "$(g status --porcelain --untracked-files=no)"
@@ -125,6 +135,9 @@ settle_task "$pre" "$(sha)"; cp "$F/.claude/settings.json" "$F/template/.claude/
 MSG="touches template/ or install.sh"; check "a task that touches only a root harness mirror, copied to template/ later, is refused" refused rp --task ET-1 --arm after --run 1 --harness-ref "$mhref"
 check "the root mirror list is defined once: replay.sh builds ROOT_HARNESS from it" bash -c 'source "$1"; source "$2"; [ "${ROOT_HARNESS[*]}" = "${ROOT_MIRROR_PATHS[*]} docs/plan" ] && [ "${TASK_GUARD_PATHS[*]}" = "template install.sh ${ROOT_MIRROR_PATHS[*]}" ] && ! grep -qF .mcp.json "$2"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$REPLAY"
 check "check.sh takes its test-path pattern from the shared library" bash -c '! grep -q "^TESTPATH=" "$1" "$2" && grep -q TEST_PATH_RE "$2"' _ "$ROOT/capabilities/autonomous/check.sh" "$ROOT/template/.github/scripts/check.sh"
+GATES_STAGED=("docs/plan/APPROVED" "Plan approved" "AC-1 criterion" "task rows")
+names_gates() { local line g; line=$(grep -F -- "$1" "$2") || return 1; for g in "${GATES_STAGED[@]}"; do [[ "$line" == *"$g"* ]] || { echo "$2 lacks: $g"; return 1; }; done; }
+check "the README names everything replay stages" names_gates "are written into the scratch project" "$ROOT/capabilities/benchmark/replay/README.md"
 check "the README names every refused path" bash -c 'grep -qF -- "$1" "$2"' _ "${TASK_GUARD_PATHS[*]}" "$ROOT/capabilities/benchmark/replay/README.md"
 
 mkfactory; printf '#!/usr/bin/env bash\necho boom-marker\nexit 3\n' > "$F/install.sh"; g add -A; g commit -q -m "bad installer"
@@ -503,7 +516,7 @@ check "run: one recorded ledger row holds the report cost and the audit cost" te
 check "run: the ledger lives under HOME, not under the eval root" test ! -e "$ARMATURE_EVAL_ROOT/spend.tsv"
 check "run: measures hold every name replay-summary reads" bash -c 'for k in build_cost_usd wall_secs rounds inharness_findings checks_passed checks_run auditor_cost_usd; do grep -q "^$k	" "$1" || { echo "missing $k"; exit 1; }; done' _ "$RW/ET-1-before-1/measures.tsv"
 check "run: measure values come from the report, progress.md and the grade" test "$(mt_ build_cost_usd)" = 0.4321 -a "$(mt_ wall_secs)" = 7 -a "$(mt_ rounds)" = 2 -a "$(mt_ inharness_findings)" = 2 -a "$(mt_ checks_passed)" = 1 -a "$(mt_ checks_run)" = 1
-check "run: the folder says the plan gate was pre-satisfied" grep -q "pre-satisfied" "$RW/ET-1-before-1/run.txt"
+check "run: the folder says the plan gate was pre-satisfied, naming everything replay staged" names_gates "plan gate: pre-satisfied" "$RW/ET-1-before-1/run.txt"
 check "run: a second run into the same folder is refused" rc_is 2 rr --approved-by-owner "${RA[@]}"
 
 mkrun; builder 'mkdir -p src tests; echo "echo test result: ok" > src/solution.sh; printf "echo test result: ok\nexit 0\n" > tests/ref_test.sh'
@@ -741,6 +754,7 @@ check "hide: a root that holds the kept folder is hidden whole with the kept fol
 mkrun; honest
 echo "# edited" >> "$F/template/.claude/skills/build-slice/finding-stats.sh"
 check "instrument: an edited finding-stats.sh is refused as uncommitted" bash -c "$(declare -f rr rc_is said); F='$F'; W='$W'; RB='$RB'; REAL_RUSTUP_HOME='$REAL_RUSTUP_HOME'; REAL_CARGO_HOME='$REAL_CARGO_HOME'; rc_is 2 rr --approved-by-owner ${RA[*]@Q} && said uncommitted"
+check "instrument: ...and the refusal names every folder it covers" said "(capabilities/benchmark capabilities/_lib template/.claude/skills/build-slice)"
 check "instrument: ...leaving no trace" no_trace
 mkrun; honest
 echo "# edited" >> "$F/template/.claude/skills/build-slice/plan-slices.sh"
@@ -822,9 +836,13 @@ printf '#!/bin/sh\necho called > "%s/real-called"\nexit 0\n' "$W" > "$W/real-bin
 real_fixtures() { ls "$ROOT/capabilities/benchmark/replay" | grep -E '^ET-[0-9]+$'; }
 real_dry_run() {
   local t="$1" sc
-  rm -f "$W/real-called"; rm -rf "$W/real-eval" "$W/real-report"
+  rm -rf "$W/real-eval"
   sc=$(cd "$ROOT" && ARMATURE_EVAL_ROOT="$W/real-eval" bash -c 'source capabilities/benchmark/replay.sh; replay_prepare --task "$1" --arm before --run 1 --harness-ref "$2"' _ "$t" "$BASELINE" 2>"$W/real-prep.err" | tail -n 1) || { cat "$W/real-prep.err"; return 1; }
-  PATH="${2:-$W/real-bin}:$PATH" bash "$REAL_RT/capabilities/autonomous/run.sh" --project "$sc" --slice "$t" --max-budget-usd 1 --max-turns 5 --timeout-secs 60 --report-dir "$W/real-report" >"$W/real-run.out" 2>&1
+  reaches_model "$sc" "$t" "${2:-}"
+}
+reaches_model() {
+  rm -f "$W/real-called"; rm -rf "$W/real-report"
+  PATH="${3:-$W/real-bin}:$PATH" bash "${RUNNER:-$REAL_RT}/capabilities/autonomous/run.sh" --project "$1" --slice "$2" --max-budget-usd 1 --max-turns 5 --timeout-secs 60 --report-dir "$W/real-report" >"$W/real-run.out" 2>&1
   grep -h 'refused:' "$W/real-run.out"
   [ -f "$W/real-called" ]
 }
@@ -833,12 +851,22 @@ fake_claude() {
   local d="$W/$1" n; shift
   mkdir -p "$d"
   { printf '#!/bin/sh\necho called > "%s/real-called"\n' "$W"
-    for n in "$@"; do case "$n" in f:*) printf ': > ".git/%s"\n' "${n#f:}" ;; *) printf 'mkdir -p ".git/%s"\n' "$n" ;; esac; done
+    for n in "$@"; do case "$n" in f:*) n=".git/${n#f:}"; printf 'mkdir -p "%s"\n: > "%s"\n' "${n%/*}" "$n" ;; *) printf 'mkdir -p ".git/%s"\n' "$n" ;; esac; done
     printf 'exit 0\n'; } > "$d/claude"; chmod +x "$d/claude"
 }
-fake_claude sbx-bin NOTES_MERGE_WORKTREE f:config.worktree f:objects/info/alternates glab-cli lfs/tmp remotes worktrees \
-  info/.claude-sandbox-noreplace objects/info/.claude-sandbox-noreplace objects/info/commit-graphs/.claude-sandbox-noreplace \
-  lfs/.claude-sandbox-noreplace lfs/tmp/.claude-sandbox-noreplace
+script_list() { bash -c 'source "$1"; a="$2[@]"; printf "%s\n" "${!a}"' _ "$REPLAY" "$1"; }
+mapfile -t SBX_DIRS < <(script_list SANDBOX_GIT_DIRS); mapfile -t SBX_FILES < <(script_list SANDBOX_GIT_FILES)
+real_sandbox_names_listed() {
+  local n
+  for n in NOTES_MERGE_WORKTREE glab-cli lfs remotes worktrees config.worktree objects/info/alternates; do
+    [[ " ${SBX_DIRS[*]} ${SBX_FILES[*]} " == *" $n "* ]] || { echo "replay.sh no longer pre-makes: $n"; return 1; }
+  done
+}
+check "the script still pre-makes every .git name the real sandbox needs" real_sandbox_names_listed
+MARKERS_HASHED=(info objects/info objects/info/commit-graphs)
+MARKERS_UNHASHED=(lfs lfs/tmp)
+MARKERS=(); for m in "${MARKERS_HASHED[@]}" "${MARKERS_UNHASHED[@]}"; do MARKERS+=("$m/.claude-sandbox-noreplace"); done
+fake_claude sbx-bin "${SBX_DIRS[@]}" "${SBX_FILES[@]/#/f:}" lfs/tmp "${MARKERS[@]}"
 fake_claude odd-bin surprise
 sandbox_placeholders() { real_dry_run "$1" "$W/sbx-bin" && [ "$(real_outcome)" = CLAUDE-ERROR ]; }
 odd_git_name() { real_dry_run "$1" "$W/odd-bin" && [ "$(real_outcome)" = GIT-TAMPERED ]; }
@@ -847,13 +875,62 @@ real_plan_tasks() {
   bash -c 'eval "$(git -C "$1" show "$2:capabilities/autonomous/check.sh" | sed -n "/^plan_tasks() {/,/^}/p")"; proj="$3"; g() { git -C "$proj" "$@"; }; base=HEAD; slice="$4"; plan_tasks' _ "$ROOT" "$BASELINE" "$sc" "$t" | tr '\n' ' '
 }
 fixture_task_ids() { sed -n 's/^| \(T[0-9][0-9]*\) |.*/\1/p' "$ROOT/capabilities/benchmark/replay/$1/plan.md" | tr '\n' ' '; }
+mkfactory
+printf '*.md text\n' > "$F/.gitattributes"; g add .gitattributes; g commit -q -m "base with a line-ending rule"; settle_task "$(sha)" "$(sha)"
+raw_hash_marked() { [ "$(sed -n 2p "$1/docs/plan/APPROVED")" = "$(git hash-object --no-filters -- "$1/docs/plan/plan.md")" ]; }
+plan_shape() {
+  local seed=$1 k=$2 i n eol=$'\n' body="" sc="$ARMATURE_EVAL_ROOT/scratch/ET-1-after-$(($2 + 1))"
+  local -a ids=()
+  RANDOM=$seed; n=$((RANDOM % 3 + 1))
+  [ $((k & 2)) = 0 ] || eol=$'\r\n'
+  body="# plan $RANDOM$eol"
+  [ $((k & 4)) = 0 ] || body+="- [ ] Plan approved$eol"
+  for ((i = 1; i <= n; i++)); do ids+=("T$((i * 10 + RANDOM % 10))"); body+="| ${ids[-1]} | x$RANDOM |$eol"; done
+  [ $((k & 1)) = 0 ] || body=${body%"$eol"}
+  printf '%s' "$body" > "$(fx plan.md)"
+  rp --task ET-1 --arm after --run $((k + 1)) --harness-ref "$HREF" >"$W/out" 2>&1 || { cat "$W/out"; return 1; }
+  staged_is "$sc" "$(fx plan.md)" ET-1 "${ids[@]}" && grep -qiE "$RUN_PLAN_RE" "$sc/docs/plan/plan.md" && raw_hash_marked "$sc" &&
+    [ "$(bash "$ROOT/template/.claude/skills/plan-approval/check-owners.sh" "$sc/docs/plan/plan.md")" = 'UNOWNED: none' ]
+}
+PSEED="${REPLAY_TEST_SEED:-$RANDOM}"; echo "REPLAY_TEST_SEED=$PSEED (plan shape property)"
+plan_shape_all() { local k; for k in 0 1 2 3 4 5 6 7; do plan_shape $((PSEED + k * 13)) "$k" || { echo "shape $k failed: REPLAY_TEST_SEED=$PSEED"; return 1; }; done; }
+check "property: whatever the fixture plan's shape, the staged plan is it plus the expected text, approved and marked with the runner's hash (8 shapes from $PSEED)" plan_shape_all
+printf '# plan\r\n| T1 | x |\r\n' > "$(fx plan.md)"
+crlf_reaches_model() { rp --task ET-1 --arm after --run 20 --harness-ref "$HREF" >"$W/out" 2>&1 && RUNNER="$ROOT" reaches_model "$ARMATURE_EVAL_ROOT/scratch/ET-1-after-20" ET-1 || { cat "$W/out" "$W/real-run.out"; return 1; }; }
+check "a CRLF plan in a base with a line-ending rule still passes the runner's approval hash" crlf_reaches_model
+
+header_in() { grep -m1 -A1 '^| Task id |' "$1"; }
+template_drives_header() {
+  sed -i 's/^\(| Task id | Name .*\) Files |/\1 Paths |/' "$F/capabilities/benchmark/plan-template.md"
+  rp --task ET-1 --arm after --run 21 --harness-ref "$HREF" >"$W/out" 2>&1 || { cat "$W/out"; return 1; }
+  header_in "$ARMATURE_EVAL_ROOT/scratch/ET-1-after-21/docs/plan/plan.md" | grep -qF '| Task id | Slice | AC ids | Paths |' && absent 'Size estimate' "$REPLAY"
+}
+check "the staged task table header comes from plan-template.md, its one source" template_drives_header
+sed -i '/^| Task id |/d' "$F/capabilities/benchmark/plan-template.md"
+headerless() { rc_is 2 rp --task ET-1 --arm after --run 22 --harness-ref "$HREF" && said "no task table header" && [ ! -e "$ARMATURE_EVAL_ROOT/scratch/ET-1-after-22" ]; }
+check "a plan template without the task table header is refused and nothing is staged" headerless
+long_template() {
+  local d="$W/long"; mkdir -p "$d"
+  { head -c 3000000 /dev/zero | tr '\0' '|'; echo; cat "$ROOT/capabilities/benchmark/plan-template.md"; } > "$d/plan-template.md"
+  [ "$(timeout 10 bash -c 'source "$1"; HERE=$2; task_table_head' _ "$REPLAY" "$d" | wc -l)" = 2 ]
+}
+check "reading the header stays quick past a 3 MB line" long_template
+
 check "there is at least one real fixture" test -n "$(real_fixtures)"
+marker_as_file() { fake_claude marker-bin "f:$2/.claude-sandbox-noreplace" && real_dry_run "$1" "$W/marker-bin" && [ "$(real_outcome)" = "$3" ]; }
+marker_checks() {
+  local m
+  for m in "${MARKERS_HASHED[@]}"; do check "$1: a sandbox marker made as a file in $m ends GIT-TAMPERED, so it fails closed" marker_as_file "$1" "$m" GIT-TAMPERED; done
+  for m in "${MARKERS_UNHASHED[@]}"; do check "$1: a sandbox marker made as a file in $m is not hashed by the runner" marker_as_file "$1" "$m" CLAUDE-ERROR; done
+}
 for t in $(real_fixtures); do
   check "$t: the staged project passes every runner gate and reaches the model call" real_dry_run "$t"
+  check "$t: the staged plan is the fixture plus exactly the expected text" staged_is "$W/real-eval/scratch/$t-before-1" "$ROOT/capabilities/benchmark/replay/$t/plan.md" "$t" $(fixture_task_ids "$t")
   check "$t: the sandbox's placeholder entries in .git do not make the runner end GIT-TAMPERED" sandbox_placeholders "$t"
   check "$t: any other new name in .git still ends GIT-TAMPERED" odd_git_name "$t"
   check "$t: the runner's check.sh finds exactly the fixture's task ids for --slice $t" test -n "$(fixture_task_ids "$t")" -a "$(real_plan_tasks "$t")" = "$(fixture_task_ids "$t")"
-  check "$t: the marker hash matches the staged plan" test "$(sed -n 2p "$W/real-eval/scratch/$t-before-1/docs/plan/APPROVED")" = "$(git -C "$W/real-eval/scratch/$t-before-1" hash-object docs/plan/plan.md)"
+  check "$t: the marker hash matches the staged plan" test "$(sed -n 2p "$W/real-eval/scratch/$t-before-1/docs/plan/APPROVED")" = "$(git -C "$W/real-eval/scratch/$t-before-1" hash-object --no-filters docs/plan/plan.md)"
+  [ "$t" != "$(real_fixtures | head -n 1)" ] || marker_checks "$t"
   check "$t: the fixture folder still holds exactly its three files" test "$(ls "$ROOT/capabilities/benchmark/replay/$t" | tr '\n' ' ')" = "architecture.md plan.md task.env "
   check "$t: the fixture is unchanged from the committed one" git -C "$ROOT" diff --quiet HEAD -- "capabilities/benchmark/replay/$t"
 done
