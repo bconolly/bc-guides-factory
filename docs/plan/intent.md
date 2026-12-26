@@ -246,3 +246,7 @@ Item `FEAT-overlap`. Nothing compared one item's files with another's, so the ow
 Not done yet: FEAT-overlap/AC-11, one real run with two overlapping items, recorded in `docs/evals.md` with how many warnings were useful. It needs the owner and a real project, so it follows the merge as FEAT-overlap-T4 (owner, "Yes", 25/12/2026).
 
 Out of scope: blocking, a CI check, locking files, clashes in meaning through different files, resolving conflicts, and projects with a single plan.
+
+# Replay notes (FEAT-replay-notes, S53), added 26/12/2026
+
+It fixes 9 old review notes on the replay tool and its tests, and closes 4 other benchmark notes dropped by the owner. Out of scope: the other 14 benchmark notes, which stay open until the owner plans to use those tools, and any paid run.

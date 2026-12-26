@@ -492,3 +492,10 @@ A wait ends when the other item is on `main`. The owner then runs `git merge --n
 - FEAT-overlap/AC-11: One real run with two overlapping items is recorded in `docs/evals.md`, with how many warnings were useful.
 
 FEAT-overlap/AC-11 is not met yet: see the intent.
+
+# Replay notes (FEAT-replay-notes, S53) acceptance criteria, added 26/12/2026
+
+No screens.
+
+- FEAT-replay-notes/AC-1: Each fault named in the notes of S53-T1 makes at least one check fail, shown first against the old code. A note that asks for one copy or clearer words has a check on that copy or those words.
+- FEAT-replay-notes/AC-2: No check is removed or weakened, and the slowest CI test job stays under 480 seconds.

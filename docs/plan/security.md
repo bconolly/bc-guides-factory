@@ -368,3 +368,11 @@ Added 26/12/2026. Text on another branch is untrusted, even in the owner's own r
 | Overlap: Script to gate | Elevation of privilege: a "none found" result is taken as approval | The script writes no marker, no hook reads it, and approval still needs its own yes | T3: static check. The gate and settings are not in the diff | mitigated |
 
 Residual: a record line written through Bash could silence the question before a slice, as with other records. The close asks about every overlap again. One go ahead also covers a later, larger overlap with the same item.
+
+# Replay notes (FEAT-replay-notes, S53) security
+
+No new trust boundary, workflow change or dependency.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Replay to the run record | Repudiation: the record leaves out a gate that replay filled in, so a result looks more independent than it was | The run record and the guide name everything replay stages in the plan gate: the marker, the ticked approval line, the AC-1 criterion and the task rows | S53-T1 (FEAT-replay-notes/AC-1) | mitigated (S53-T1) |

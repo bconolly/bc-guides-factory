@@ -645,3 +645,11 @@ Added 26/12/2026. The full design is in the item's archived `architecture.md`.
 - **Removing a marker is committed,** except while a task is in flight, because a branch switch would otherwise bring the approval back.
 - **`main` is named in full,** `refs/remotes/origin/main`, in every merge and comparison of these skills. A pushed tag named `origin/main` arrives with a fetch and wins over the short name (reproduced 26/12/2026).
 - **Time:** 200 branches in 8 to 11 seconds with git 2.43.0.
+
+# Replay notes (FEAT-replay-notes, S53) architecture
+
+No change to the design.
+
+- Replay marks its staged plan with the hash taken without filters, as the runner does. It refuses, before any spend, a task whose `.gitattributes` would convert the plan, because the Baseline harness's plan gate hashes with filters and would block every code edit.
+- The staged task table takes its header from `capabilities/benchmark/plan-template.md`, without the Name column. Replay refuses a template that is not a plain file or whose header does not fit its rows. A reorder or rename among the last three columns is caught only by `tests/replay_test.sh`.
+- The owner's decision, D-S53-1, is in `docs/plan/archive/FEAT-replay-notes/architecture.md`.
