@@ -785,5 +785,27 @@ many_branches() {
 }
 check "200 item branches are all read" many_branches
 
+record_lines() {
+  local pa="$OV_DIR/skills/plan-approval/SKILL.md" d=docs/plan/items/FEAT-a a=docs/plan/archive/FEAT-a form head go wait rows out hook
+  form=$(skill_cmd "$pa" 'overlap <other id> go ahead') && head=$(skill_cmd "$pa" '| Task | Status |') || { echo "no record form in the skill"; return 1; }
+  go=${form//'<other id>'/FEAT-b}; go=${go//'<dd/mm/yyyy>'/26/12/2026}; go=${go//"<owner's words>"/both are small, go on}; wait=${go/ go ahead,/ wait,}
+  for rows in "| T1 | done | 1 | base: $(printf 'a%.0s' {1..40}), code: PASS, sec: PASS |" ''; do
+    fresh records; g checkout -q -b item/FEAT-a; plan_of FEAT-a src/pay.rs
+    { printf '%s\n|---|---|---|---|\n' "$head"; [ -z "$rows" ] || echo "$rows"; printf '\n%s\n%s\n' "$go" "$wait"; [ -n "$rows" ] || echo 'T1 removed by owner: "not needed"'; } > "$R/$d/progress.md"
+    printf '| id | task | finding | reviewer | status |\n|----|------|---------|----------|--------|\n' > "$R/$d/deferred.md"
+    for hook in progress-check review-check; do
+      out=$(printf '{}' | CLAUDE_PROJECT_DIR="$R" bash "$OV_DIR/hooks/$hook.sh") && [ -z "$out" ] || { echo "$hook: $out"; return 1; }
+    done
+    out=$(cd "$R" && bash "$OV_DIR/skills/build-slice/check-deferred.sh" "$d/deferred.md" "$d/progress.md") && [ "$out" = 'DEFERRED: ok' ] || { echo "check-deferred: $out"; return 1; }
+    mkdir -p "$R/docs/plan/archive" && mv "$R/$d" "$R/$a" && put docs/plan/intent.md && put docs/plan/architecture.md && put docs/plan/security.md || return 1
+    put "$a/APPROVED" $'01/01/2026\n'"$(g hash-object --no-filters -- "$a/plan.md")"$'\nFEAT-a'
+    put docs/plan/APPROVED $'01/01/2026\n'"$(g hash-object --no-filters -- docs/plan/{intent,architecture,security}.md | g hash-object --stdin)"
+    out=$(CLAUDE_PROJECT_DIR="$R" bash "$OV_DIR/skills/close-feature/close-check.sh" FEAT-a) && grep -qx 'CLOSE CHECK: ok' <<<"$out" || { echo "close-check: $out"; return 1; }
+    echo "$wait | x" >> "$R/$a/progress.md"
+    ! CLAUDE_PROJECT_DIR="$R" bash "$OV_DIR/skills/close-feature/close-check.sh" FEAT-a >/dev/null || { echo "close-check does not read the lines below the table"; return 1; }
+  done
+}
+check "the record checks accept go ahead and wait lines, with and without task rows" record_lines
+
 echo "passed: $pass, failed: $fail"
 [ "$fail" -eq 0 ]
