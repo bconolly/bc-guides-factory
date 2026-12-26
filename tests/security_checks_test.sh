@@ -612,13 +612,14 @@ check "lock property: exactly the entries whose name, version or source is not o
 
 newrepo npmspec
 BASE=$(commit_all empty)
-jq -n '{dependencies: {"brand-new": "github-release", "also-new": "git-next", a: "user/repo", b: "../x", c: "~/x", d: "e.tgz", e: "ssh://h.test/r", f: "HTTPS://h.test/x.git"}}' > package.json
+jq -n '{dependencies: {"brand-new": "github-release", "also-new": "git-next", g: "NPM:aliased@1.0.0", a: "user/repo", b: "../x", c: "~/x", d: "e.tgz", e: "ssh://h.test/r", f: "HTTPS://h.test/x.git"}}' > package.json
 commit_all labels >/dev/null
-jq -n '{"npm:brand-new": "2026-12-25T00:00:00+00:00", "npm:also-new": "2026-12-25T00:00:00+00:00"}' > "$R/spec.json"
+jq -n '{"npm:aliased": "2026-12-25T00:00:00+00:00", "npm:brand-new": "2026-12-25T00:00:00+00:00", "npm:also-new": "2026-12-25T00:00:00+00:00"}' > "$R/spec.json"
 ARMATURE_DEPS_REGISTRY_FIXTURE="$R/spec.json" nd "$BASE"
 check "new deps: a label npm reads as a tag, such as github-release or git-next, meets the 30-day rule" \
   test "$code" = 1 -a "$(grep -cE '^FLAGGED  npm:(brand|also)-new: first published 2026-12-25' <<<"$out")" = 2
-check "new deps: a URL, git, folder or tarball spec is not a registry name" test "$(grep -cE '^(ok|FLAGGED) ' <<<"$out")" = 2
+check "new deps: an npm: alias is one in any case, so its real name is checked" test "$(grep -c '^FLAGGED  npm:aliased: ' <<<"$out")" = 1
+check "new deps: a URL, git, folder or tarball spec is not a registry name" test "$(grep -cE '^(ok|FLAGGED) ' <<<"$out")" = 3
 cat > "$R/names.py" <<'EOF2'
 import json, random, sys
 sys.dont_write_bytecode = True
@@ -683,15 +684,16 @@ check "npm: npm-shrinkwrap.json is checked beside package-lock.json" says 'FLAGG
 rm npm-shrinkwrap.json
 one() { lock node_modules/x "$1" > package-lock.json; commit_all one >/dev/null; nd "$BASE"; }
 only() { [ "$code" = 1 ] && [ "$(grep -E '^(ok|FLAGGED) ' <<<"$out")" = "$1" ]; }
+only_ok() { [ "$code" = 0 ] && ! grep -q "^FLAGGED" <<<"$out"; }
 for case in 'undated 1.0.0|no publish date' 'odd 1.0.0|no publish date' 'base 9.9.9|not found in the registry' \
   'nosuch 1.0.0|not found in the registry' '../base 1.0.0|not found in the registry'; do
-  read -r n v <<<"${case%|*}"; one "$(entry "$n" "$v" '' "{\"name\":\"$n\"}")"
+  read -r n v <<<"${case%|*}"; one "$(entry "$n" "$v" "$(tgz "$n" "$v")" "{\"name\":\"$n\"}")"
   check "npm: $n $v fails: ${case#*|}" only "FLAGGED  npm:$n@$v: ${case#*|}"
 done
-bare="no \"resolved\" URL: set it to $(tgz base 1.0.0) and keep npm's omit-lockfile-registry-resolved off"
+bare='no "resolved" URL, and npm install does not add one to an existing lock file: delete it and node_modules, then run npm install --omit-lockfile-registry-resolved=false --before=2026-12-19' 
 for meta in '{}' '{"inBundle":true}'; do
   one "$(entry base 1.0.0 '' "$(jq -c '.name = "base"' <<<"$meta")")"
-  check "npm: an entry with no resolved, $meta, that nothing bundles is flagged with the URL to add" only "FLAGGED  npm:base@1.0.0: $bare"
+  check "npm: an entry with no resolved, $meta, that nothing bundles is flagged, with how to regenerate the lock file" only "FLAGGED  npm:base@1.0.0: $bare"
 done
 for case in '["x"]|0' 'true|1' '[]|1'; do
   lock node_modules/p "$(entry base 1.0.0 "$(tgz base 1.0.0)" "{\"name\":\"base\",\"bundleDependencies\":${case%|*}}")" \
@@ -701,6 +703,7 @@ for case in '["x"]|0' 'true|1' '[]|1'; do
 done
 one "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","hasShrinkwrap":true}')"
 check "npm: a package with its own shrinkwrap is flagged" only 'FLAGGED  npm:base@1.0.0: has its own npm-shrinkwrap.json, so npm installs what that lists, unchecked'
+tagged() { echo "FLAGGED  npm:$1@$2: an entry asks for this tag, and an entry of that name is a link or has no registry URL, so npm ci may fetch the tag instead"; }
 peer='{"name":"base","peerDependencies":{"x":"npm:young@latest","y":"next"}}'
 one "$(entry base 1.0.0 "$(tgz base 1.0.0)" "$peer")"
 check "npm: a tag spec is fine while nothing lacks a resolved URL" test "$code" = 0
@@ -708,7 +711,45 @@ lock node_modules/p "$(entry base 1.0.0 "$(tgz base 1.0.0)" "$(jq -c '.bundleDep
   node_modules/p/node_modules/x "$(entry base 1.0.0 '' '{"name":"base","inBundle":true}')" > package-lock.json
 commit_all tag >/dev/null; nd "$BASE"
 check "npm: a tag spec for an entry with no resolved URL is flagged, as npm would fetch the tag" \
-  only "$(printf '%s\n' 'FLAGGED  npm:x@npm:young@latest: an entry asks for this tag, which npm ci may fetch in place of an entry with no resolved URL' 'ok       npm:base@1.0.0 (published 01/01/2020)' 'ok       npm:base@1.0.0 (published 01/01/2020)')"
+  only "$(printf '%s\n' "$(tagged x npm:young@latest)" 'ok       npm:base@1.0.0 (published 01/01/2020)' 'ok       npm:base@1.0.0 (published 01/01/2020)')"
+asks() { entry base 1.0.0 "$(tgz base 1.0.0)" "$(jq -nc --arg d "$1" --arg s "$2" '{name: "base", dependencies: {($d): $s}}')"; }
+held() {
+  lock node_modules/a "$(asks "$1" "$2")" "$3" "$4" node_modules/x "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base"}')" w '{"version":"1.0.0"}' > package-lock.json
+  commit_all held >/dev/null; nd "$BASE"
+}
+for spec in npm:young@latest next 1.2.3-a_b - 1.2.3- 1.2.3-a..b 99999999999999999999.0.0 '^1.2.3-01' '1.2.3 - ^2' '=>1.0.0' '>=3 || insiders'; do
+  held x "$spec" node_modules/a/node_modules/x '{"link":true,"resolved":"w"}'
+  check "npm: $spec is a tag, and a link of that name gets it flagged" says "$(tagged x "$spec")"
+done
+for spec in '*' '' '1.x' '^1.2.3-rc.1' '>= 1.0 < 2.x || ~3 || 4.0.0 - 5' 'v1.2.3' ' ^1.0.0 ' '>=1.0.0-0 <2.0.0-placeholder-for-preset-env.20000000000' 'npm:base' 'NPM:young@^1'; do
+  held x "$spec" node_modules/a/node_modules/x '{"link":true,"resolved":"w"}'
+  check "npm: '$spec' is a range, so a link of that name is fine" test "$code" = 0
+done
+held X latest node_modules/a/node_modules/x '{"link":true,"resolved":"w"}'
+check "npm: the name of a tag spec is matched as npm does, whatever its case" says "$(tagged X latest)"
+held $'\xef\xbd\x98' latest node_modules/a/node_modules/x '{"link":true,"resolved":"w"}'
+check "npm: and however it is spelled in Unicode" says "$(tagged $'\xef\xbd\x98' latest)"
+held x latest node_modules/a/node_modules/x "$(entry base 1.0.0 'git+https://h.test/r#1' '{"name":"base"}')"
+check "npm: a tag spec beside an entry from another source is flagged" says "$(tagged x latest)"
+held x latest node_modules/a/node_modules/x "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base"}')"
+check "npm: a tag spec is fine while every entry of that name is from the registry" test "$code" = 0
+for spec in . .. .hidden; do
+  one "$(asks x "$spec")"
+  check "npm: the spec $spec is a folder, not a registry spec" says "FLAGGED  npm:x@$spec: not from the public registry ($spec)"
+done
+for at in node_modules/a/node_modules/x/ node_modules/./x node_modules//x node_modules/a/../x /node_modules/x 'node_modules\x' \
+  Node_Modules/x node_modules/a/b node_modules/.bin node_modules/@s node_modules x/ ./x a/./b; do
+  lock "$at" "$(entry base 1.0.0)" > package-lock.json; commit_all at >/dev/null; nd "$BASE"
+  check "npm: the location $at, which npm would not write, exits 2" test "$code" = 2 -a "$(grep -c 'not a location npm writes' <<<"$out")" = 1
+done
+lock ../w '{"version":"1.0.0"}' ../../p/node_modules/base "$(entry base 1.0.0)" 'my pkgs/w' '{}' > package-lock.json; commit_all up >/dev/null; nd "$BASE"
+check "npm: a folder above the project, as npm writes it, is read" only_ok
+one "$(entry base 1.0.0 'https://h.test/b.tgz' '{"name":"base","hasShrinkwrap":true}')"
+check "npm: a shrinkwrap and another source are both reported" test "$(grep '^FLAGGED' <<<"$out" | LC_ALL=C sort)" = "$(printf '%s\n' \
+  'FLAGGED  npm:base@1.0.0: has its own npm-shrinkwrap.json, so npm installs what that lists, unchecked' \
+  'FLAGGED  npm:base@1.0.0: not from the public registry (https://h.test/b.tgz)')"
+one "$(entry young 1.0.0 "$(tgz young 1.0.0)" '{"name":"young","hasShrinkwrap":true}')"
+check "npm: a shrinkwrap is reported beside a young version" test "$(grep -c '^FLAGGED  npm:young@1.0.0: ' <<<"$out")" = 2
 for lv in 1 4 '"3"' true null; do
   jq -n "{lockfileVersion: $lv, packages: {}}" > package-lock.json; commit_all lv >/dev/null; nd "$BASE"
   check "npm: lockfileVersion $lv exits 2" test "$code" = 2 -a "$(grep -c 'lockfileVersion 2 or 3' <<<"$out")" = 1

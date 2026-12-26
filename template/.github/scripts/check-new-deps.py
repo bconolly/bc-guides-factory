@@ -32,13 +32,12 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
     from ci_text import say
-    from dependency_files import LOCK_READERS, NPM_REGISTRY, cargo_names, npm_names
+    from dependency_files import LOCK_READERS, NPM_NAME, NPM_REGISTRY, cargo_names, npm_names
 except Exception as err:
     print(f"check-new-deps: cannot load ci_text.py or dependency_files.py ({type(err).__name__})", file=sys.stderr)
     sys.exit(2)
 
 MIN_VERSION_AGE_DAYS = 7
-NPM_NAME = r"(@[\w.~!*'()-]+/)?[\w~!*'()-][\w.~!*'()-]*"
 Published = namedtuple("Published", "date url hashes", defaults=["", frozenset()])
 ALLOWLIST = ".github/new-dependency-allowlist.txt"
 USER_AGENT = "armature-new-deps-check"
@@ -187,8 +186,12 @@ def needs_lookup(item):
     return not item.source or (item.kind == "npm" and not declared and item.source.startswith(NPM_REGISTRY))
 
 
-def foreign_line(item):
-    return f"{version_label(item)}: " + (item.issue or f"not from the public registry ({redacted(item.source)})")
+def foreign_lines(item):
+    """A spec an entry asks for says why in its own issue; everything else names its source too."""
+    reasons = [item.issue] if item.issue else []
+    if not (item.issue and item.source == item.version):
+        reasons.insert(0, f"not from the public registry ({redacted(item.source)})")
+    return [f"{version_label(item)}: {reason}" for reason in reasons]
 
 
 def publish_dates(wanted, fixture):
@@ -202,7 +205,7 @@ def publish_dates(wanted, fixture):
 def check_versions(added, fixture, now):
     """Print each new locked version, those from another source first so a failed lookup cannot
     hide them. Return whether any was flagged, and the day by which every young one is old enough."""
-    foreign = [foreign_line(v) for v in sorted(added) if not needs_lookup(v)]
+    foreign = [line for v in sorted(added) if not needs_lookup(v) for line in foreign_lines(v)]
     report(foreign)
     looked_up = sorted(v for v in added if needs_lookup(v))
     wanted = sorted({(v.kind, v.name) for v in looked_up})
@@ -217,8 +220,10 @@ def check_versions(added, fixture, now):
         published = versions.get(item.version)
         if published is None:
             flagged.append(f"{label}: not found in the registry")
-        elif item.source and item.source != published.url:
-            flagged.append(foreign_line(item))
+            continue
+        found = len(flagged)
+        if item.source and item.source != published.url:
+            flagged.extend(foreign_lines(item._replace(issue="")))
         elif not set(item.integrity.split()) <= published.hashes:
             flagged.append(f"{label}: integrity is not the registry's")
         elif published.date is None:
@@ -226,9 +231,9 @@ def check_versions(added, fixture, now):
         elif now - published.date < limit:
             flagged.append(f"{label}: published {published.date:%d/%m/%Y}, under {MIN_VERSION_AGE_DAYS} days ago")
             ready = max(ready or published.date + limit, published.date + limit)
-        elif item.issue:
-            flagged.append(f"{label}: {item.issue.format(published.url)}")
-        else:
+        if item.issue:
+            flagged.append(f"{label}: {item.issue.format(f'{now - limit:%Y-%m-%d}')}")
+        if len(flagged) == found:
             say(f"ok       {label} (published {published.date:%d/%m/%Y})")
     report(flagged)
     failed = next((v for v in dates.values() if isinstance(v, CheckError)), None)

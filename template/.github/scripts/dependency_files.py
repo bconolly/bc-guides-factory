@@ -6,14 +6,24 @@ Text in, names or locked versions out: no Git, file or network access.
 import json
 import re
 import tomllib
+import unicodedata
 from collections import namedtuple
 
 CARGO_PUBLIC_SOURCES = ("registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/")
 NPM_REGISTRY = "https://registry.npmjs.org/"
-NPM_RANGE_WORD = r"-|[\^~<>=]*(v?(\d+|[xX*])(\.(\d+|[xX*])(\.(\d+|[xX*])([-+][\w.+-]+)?)?)?)?"
+NPM_NAME = r"(@[\w.~!*'()-]+/)?[\w~!*'()-][\w.~!*'()-]*"
+NPM_NUMBER = r"(0|[1-9]\d{0,14})"
+NPM_PART = rf"({NPM_NUMBER}|[xX*])"
+NPM_PRE = rf"({NPM_NUMBER}|\d{{0,14}}[A-Za-z-][0-9A-Za-z-]{{0,60}})"
+NPM_VERSION = rf"v?{NPM_PART}(\.{NPM_PART}(\.{NPM_PART}(-{NPM_PRE}(\.{NPM_PRE}){{0,8}})?)?)?"
+NPM_COMPARATOR = rf"([~^]|[<>]=?|=)? *{NPM_VERSION}"
+NPM_SET = rf"({NPM_VERSION} +- +{NPM_VERSION}|{NPM_COMPARATOR}( +{NPM_COMPARATOR})*)?"
+NPM_RANGE = rf" *{NPM_SET}( *\|\| *{NPM_SET})* *"
 NPM_SHRINKWRAP = "has its own npm-shrinkwrap.json, so npm installs what that lists, unchecked"
-NPM_UNRESOLVED = 'no "resolved" URL: set it to {} and keep npm\'s omit-lockfile-registry-resolved off'
-NPM_TAG = "an entry asks for this tag, which npm ci may fetch in place of an entry with no resolved URL"
+NPM_UNRESOLVED = ('no "resolved" URL, and npm install does not add one to an existing lock file: delete it and '
+                  "node_modules, then run npm install --omit-lockfile-registry-resolved=false --before={}")
+NPM_TAG = ("an entry asks for this tag, and an entry of that name is a link or has no registry URL, "
+           "so npm ci may fetch the tag instead")
 Locked = namedtuple("Locked", "kind name version source integrity issue", defaults=["", ""])
 CARGO_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 NPM_TABLES = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
@@ -40,7 +50,7 @@ def cargo_names(text):
 
 def npm_alias(spec):
     """The package name and the range of an `npm:` alias, or None for any other spec."""
-    if not spec.startswith("npm:"):
+    if spec[:4].lower() != "npm:":
         return None
     name, at, wanted = spec[4:].rpartition("@")
     return (name, wanted) if name else (spec[4:], "")
@@ -89,15 +99,33 @@ def registry_spec(spec):
     or file spec, npm ci can install that in place of the locked package."""
     alias = npm_alias(spec)
     spec = alias[1] if alias else spec
-    return not (spec.startswith((".", "~/")) or spec.lower().endswith((".tgz", ".tar.gz", ".tar"))
+    return not (spec.startswith(".") or spec.lower().endswith((".tgz", ".tar.gz", ".tar"))
                 or any(c in spec for c in ":/\\"))
 
 
 def npm_range(spec):
-    """A range is made of version-like words; npm takes any other registry spec as a tag."""
+    """Whether a registry spec is surely a range. npm takes what is not one as a tag."""
     alias = npm_alias(spec)
-    words = re.split(r"\s+|\|\|", alias[1] if alias else spec)
-    return all(re.fullmatch(NPM_RANGE_WORD, word, re.ASCII) for word in words if word)
+    return bool(re.fullmatch(NPM_RANGE, alias[1] if alias else spec, re.ASCII))
+
+
+def npm_key(name):
+    """A package name as npm matches it against folders."""
+    return unicodedata.normalize("NFKD", name).lower()
+
+
+def npm_location(location):
+    """The folder name an entry is installed under, or None for a local folder. A location npm would
+    not write is refused: npm would read it as another."""
+    parts = location.split("/")
+    while parts[:1] == [".."]:
+        parts.pop(0)
+    at = next((i for i, part in enumerate(parts) if part.lower() == "node_modules"), None)
+    tail = "" if at is None else "/".join(parts[at:])
+    if ("\\" in location or any(part in ("", ".", "..") for part in parts)
+            or (tail and not re.fullmatch(rf"node_modules/{NPM_NAME}(/node_modules/{NPM_NAME})*", tail, re.ASCII))):
+        raise ValueError(f'entry "{location}" is not a location npm writes')
+    return tail.rpartition("node_modules/")[2] or None
 
 
 def npm_entries(data):
@@ -121,11 +149,15 @@ def npm_locked(text):
     packages = npm_entries(json.loads(text))
     bundlers = tuple(f"{at}/node_modules/" for at, entry in packages.items()
                      if at and isinstance(entry.get("bundleDependencies"), list) and entry["bundleDependencies"])
-    locked, tags, unresolved = set(), [], set()
+    locked, tags, doubtful = set(), [], {}
     for location, entry in packages.items():
-        if not location or entry.get("link") is True:
+        if not location:
             continue
-        installed = "node_modules" in location.lower().replace("\\", "/").split("/")
+        folder = npm_location(location)
+        if entry.get("link") is True:
+            if folder:
+                doubtful.setdefault(npm_key(folder), []).append((location,))
+            continue
         for table in NPM_TABLES:
             specs = entry.get(table) or {}
             if not (isinstance(specs, dict) and all(isinstance(spec, str) for spec in specs.values())):
@@ -133,11 +165,10 @@ def npm_locked(text):
             for dep, spec in specs.items():
                 if registry_spec(spec):
                     tags += [] if npm_range(spec) else [(dep, spec)]
-                elif installed or not spec.startswith(("file:", ".")):
+                elif folder or not spec.startswith(("file:", ".")):
                     locked.add(Locked("npm", dep, spec, spec))
-        if not installed:
+        if not folder:
             continue
-        folder = location.rpartition("node_modules/")[2]
         name = entry.get("name") or folder
         version, resolved, integrity = ("" if entry.get(k) is None else entry[k]
                                         for k in ("version", "resolved", "integrity"))
@@ -145,12 +176,13 @@ def npm_locked(text):
         if not (all(isinstance(f, str) for f in (name, version, resolved, integrity)) and (version or foreign)):
             raise ValueError(f'entry "{location}" needs a version, and its fields must be text')
         issue = NPM_SHRINKWRAP if entry.get("hasShrinkwrap") not in (None, False) else ""
-        if not resolved:
-            unresolved.add(folder)
-            if not (entry.get("inBundle") is True and location.startswith(bundlers)):
-                issue = issue or NPM_UNRESOLVED
+        if not resolved.startswith(NPM_REGISTRY):
+            doubtful.setdefault(npm_key(folder), []).append((location, name, version, resolved))
+        if not resolved and not (entry.get("inBundle") is True and location.startswith(bundlers)):
+            issue = issue or NPM_UNRESOLVED
         locked.add(Locked("npm", name, version, resolved, integrity, issue))
-    locked.update(Locked("npm", dep, spec, spec, issue=NPM_TAG) for dep, spec in tags if dep in unresolved)
+    locked.update(Locked("npm", dep, spec, spec, str(sorted(doubtful[npm_key(dep)])), NPM_TAG)
+                  for dep, spec in tags if npm_key(dep) in doubtful)
     return locked
 
 
