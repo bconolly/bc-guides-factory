@@ -457,6 +457,48 @@ printf '[package\n' > Cargo.toml; git add -A; git commit -qm broken
 check "new deps: an unparsable manifest fails closed (exit 2)" [ "$(rc python3 -I "$ND" "$BASE")" = 2 ]
 unset ARMATURE_DEPS_REGISTRY_FIXTURE ARMATURE_NOW
 
+CT="$ROOT/template/.github/scripts/ci_text.py"
+newrepo text
+seed_rng $((RANDOM + 1))
+cat > "$R/text.py" <<'EOF2'
+import os, random, sys, unicodedata
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+from ci_text import shown
+
+rng = random.Random(int(sys.argv[2]))
+edges = [0xAD, 0x34F, 0x61C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180F, 0x200B, 0x200F, 0x2028, 0x2029, 0x202A, 0x202E,
+         0x2060, 0x2064, 0x2065, 0x206F, 0x3164, 0xFE00, 0xFE0F, 0xFEFF, 0xFFA0, 0xFFF0, 0xFFF8, 0x1BCA0, 0x1BCA3, 0x1D173,
+         0x1D17A, 0xE0000, 0xE007F, 0xE0100, 0xE01EF, 0xE0FFF, 1, 9, 10, 13, 27, 0x7F, 0x80, 0x85, 0x9F]
+near = sorted({c + step for c in edges for step in (-1, 0, 1) if c + step > 0} - {ord("/")})
+plain = [b"a", b" ", b":", b":", b"#", b"#", b"[", b"\\", "\u00e9".encode(), b"\x80", b"\x9f", b"\xa0", b"\xff"]
+
+def name():
+    parts = [chr(rng.choice(near)).encode() if rng.random() < 0.3 else rng.choice(plain) for _ in range(rng.randint(1, 10))]
+    return b"".join(parts)
+
+names = [b"::error::x", b"a##[error]", b"a:::b", b":", b"####["] + [chr(c).encode() for c in near]
+names += [name() for _ in range(200)]
+with open(sys.argv[3], "wb") as want:
+    for i, tail in enumerate(names):
+        full = b"%d-" % i + tail
+        with open(full, "wb") as handle:
+            handle.write("\u202e\n".encode())
+        want.write(shown(os.fsdecode(full)).encode("utf-8", "surrogateescape") + b":1:1: U+202E RLO\n")
+
+every = [chr(c) for c in near] + list(":#[a\n\r ") + ["\ud800", "\udc80", "\udcff", "\udfff"]
+for case in range(2000):
+    text = "".join(rng.choice(every) if rng.random() < 0.7 else chr(rng.randrange(0x110000)) for _ in range(rng.randint(0, 12)))
+    out = shown(text).encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    assert "::" not in out and "##[" not in out, (case, text, out)
+    assert not any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in out), (case, text, out)
+EOF2
+python3 -I "$R/text.py" "$CT" "$((RANDOM + 1))" "$R/shown.want"; code=$?
+check "ci_text property: any text prints as one line with no :: and no ##[" test "$code" = 0
+bash "$HU" ./* 2>/dev/null | sed 's#^\./##' | LC_ALL=C sort > "$R/shown.got"
+check "ci_text property: it escapes the same samples as check-hidden-unicode.sh" \
+  test -s "$R/shown.got" -a "$(LC_ALL=C sort "$R/shown.want")" = "$(cat "$R/shown.got")"
+
 check "ci.yml runs cargo-deny on bans, licences and sources, pinned" bash -c "grep -qF 'cargo-deny@0.22.3' '$W' && grep -qF 'cargo deny --locked check bans licenses sources' '$W'"
 check "ci.yml security job runs the hidden unicode, gitleaks and new dependency checks" bash -c "grep -qF 'bash .github/scripts/check-hidden-unicode.sh' '$W' && grep -qF 'gitleaks/v8@v8.30.1' '$W' && grep -qF 'gitleaks\" git --no-banner --redact .' '$W' && grep -qF 'python3 .github/scripts/check-new-deps.py \"\$BASE_SHA\"' '$W'"
 check "ci.yml security job checks out full history without credentials" bash -c "grep -A6 -E '^  security:' '$W' | grep -qF 'fetch-depth: 0' && grep -A7 -E '^  security:' '$W' | grep -qF 'persist-credentials: false'"
