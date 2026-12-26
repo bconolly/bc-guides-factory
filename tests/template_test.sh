@@ -787,7 +787,7 @@ drift_caught() (
   fresh; shipped_match "$d/r" "$d/t" >/dev/null || rc=1
   echo drift >> "$d/r/$f"; caught 'a drifted Markdown file'
   rm "$d/r/$f"; caught 'a missing file'
-  rm -r "$d/t/.claude/skills"; mkdir "$d/t/.claude/skills"; caught 'an empty skills folder'
+  rm -r "$d"/[rt]/.claude/skills; mkdir "$d"/{r,t}/.claude/skills; caught 'an empty skills folder'
   for p in .claude/agents/extra.md .claude/skills/extra/SKILL.md; do
     fresh; mkdir -p "$d/r/${p%/*}"; : > "$d/r/$p"; caught "a file only at the root, $p"
   done
