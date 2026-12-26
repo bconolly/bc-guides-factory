@@ -228,3 +228,9 @@ Eighth intent: let several sessions plan and build at once in this repo without 
 The owner chose by card, "Rag use only (Recommended)": the next slice shows how the `rag` capability is really used. Helped or hurt verdicts on harness changes are dropped. Reason, measured on this repo on 24/12/2026: with 150 finished tasks, none of the 11 merged changes to `.claude/` that this shallow clone shows could get a real verdict.
 
 On 25/12/2026 the owner chose to move the first report from real `rag` use to later, so the code can merge without it. It is task RAG-2. RAG-1 closes the four small notes from the S41 reviews first, because two of them protect the log.
+
+## SRE capability: S42, monitoring coverage, added 26/12/2026
+
+Item `FEAT-sre-monitoring`. The owner chose by card, "Coverage first (Recommended)": the report shows which things a user does in an app have no monitoring, from one reviewed file, `docs/sre/sre.toml`. It also shows whether each listed Cloudflare Worker keeps its logs. For each gap it gives the entry to add and never invents a target. Success: FEAT-sre-monitoring/AC-1 to FEAT-sre-monitoring/AC-7. After the merge, one real app has the file and the owner has acted on at least one gap; nothing waits for that, and the app is not chosen yet.
+
+Out of scope: reading telemetry, and so whether a target is met or a signal arrives. No project has telemetry (owner, 26/12/2026). It becomes a later slice, planned when a project has data, with evals for production failures (AC-R13) and retrieval quality inside an app (AC-R3).
