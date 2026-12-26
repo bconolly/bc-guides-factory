@@ -7,10 +7,17 @@ item_record() {
   fi
   [ -f "$progress" ] || item_pass
 }
-item_id_valid() { local LC_ALL=C; [[ $1 =~ ^[A-Za-z0-9._-]+$ && $1 != . && $1 != .. ]]; }
+item_id_valid() { local LC_ALL=C; [[ $1 =~ ^[A-Za-z0-9._-]+$ && $1 != -* && $1 != . && $1 != .. ]]; }
 item_first_link() {
   local root=$1 p; shift
   for p; do [ ! -L "$root/$p" ] || { item_link=$p; return 0; }; done
+  return 1
+}
+item_no_link_below() {
+  local LC_ALL=C links
+  links=$(find "$1" -type l 2>/dev/null) || return 2
+  [ -n "$links" ] || return 0
+  links=${links%%$'\n'"$1"/*}; item_link=${links//[^[:print:]]/?}
   return 1
 }
 item_branch_valid() { local LC_ALL=C; [[ $1 =~ ^[[:graph:]]+$ && $1 != *..* ]]; }

@@ -724,6 +724,7 @@ bash_expected() {
   printf '%s\n' '  bash:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 30' '    steps:'
   co_lines '          persist-credentials: false' '          fetch-depth: 0'
   echo '      - run: bash tests/harness_guard_test.sh'
+  echo '      - run: bash template/.github/scripts/check-hidden-unicode.sh'
 }
 fsm_expected() {
   printf '%s\n' '  fsm:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 20' '    steps:'
@@ -1393,12 +1394,14 @@ cy_sweep() { decoy_sweep "$CY_FNS" check_yml_ok "$CY" 0 "$(wc -l < "$CY")" "$CY_
 sweep_bg check_yml cy_sweep; sweep_check=$!
 
 cy_fixture() {
-  local O="$Y/origin" C="$Y/clone"; rm -rf "$O" "$C"; mkdir -p "$O/tests" "$O/docs"; git -C "$O" init -q -b main
+  local O="$Y/origin" C="$Y/clone" f; rm -rf "$O" "$C"; mkdir -p "$O/tests" "$O/docs"; git -C "$O" init -q -b main
   git -C "$O" config user.email t@example.com; git -C "$O" config user.name t
-  cp -R "$ROOT/template/.github" "$O/.github"; rm -rf "$O/.github/workflows"
+  cp -R "${CY_REPO:-$ROOT/template}/.github" "$O/.github"; rm -rf "$O/.github/workflows"
+  [ -z "${CY_REPO-}" ] || { mkdir "$O/template"; cp -R "$CY_REPO/template/.github" "$O/template/.github"; }
+  for f in ${CY_BASE-}; do mkdir -p "$O/$(dirname "$f")"; echo approved > "$O/$f"; done
   printf 'it works\nsecond line\n' > "$O/tests/a_test.rs"; echo rules > "$O/CLAUDE.md"; echo hi > "$O/docs/a.md"
   git -C "$O" add -A; git -C "$O" commit -qm base
-  git -C "$O" checkout -qb pr; case "$1" in docs) echo more >> "$O/docs/a.md" ;; test) git -C "$O" rm -q tests/a_test.rs ;; esac
+  git -C "$O" checkout -qb pr; case "$1" in docs) echo more >> "$O/docs/a.md" ;; test) git -C "$O" rm -q tests/a_test.rs ;; *) echo 'exit 0' > "$O/$1" ;; esac
   git -C "$O" add -A; git -C "$O" commit -qm pr; HEAD_SHA=$(git -C "$O" rev-parse HEAD)
   git -C "$O" checkout -q main; echo moved >> "$O/CLAUDE.md"; git -C "$O" add -A; git -C "$O" commit -qm "base moves on"; BASE_SHA=$(git -C "$O" rev-parse HEAD)
   git -C "$O" branch -D -q pr 2>/dev/null; git -C "$O" update-ref -d refs/heads/pr 2>/dev/null
@@ -1432,6 +1435,36 @@ for spec in 'out_clean=a printf of the header=s/^( +)git -c .*$/&\n\1printf "%s\
   IFS='=' read -r fn what e <<<"$spec"
   check "check.yml run lines: $fn refuses $what" cy_leaks "$fn" "$e"
 done
+
+RCY="$ROOT/.github/workflows/check.yml"
+check "this repo's check.yml is the template's, byte for byte" cmp -s "$CY" "$RCY"
+CY_BASE="docs/plan/plan.md docs/plan/APPROVED docs/plan/items/FEAT-a/plan.md docs/plan/items/FEAT-a/APPROVED"
+own_pr() { CY_REPO=$ROOT cy_run "$1" "$RCY"; }
+for f in $CY_BASE CLAUDE.md .github/scripts/check.sh template/.github/scripts/check.sh; do
+  own_pr "$f"; rc=$?
+  check "this repo's merge gate: a pull request that changes $f fails" bash -c "[ $rc = 1 ] && grep -qxF 'FAIL protected-untouched: changed: $f' '$Y/cy.out'"
+done
+own_pr docs; rc=$?
+check "this repo's merge gate: a pull request that changes no protected file and weakens no test passes" bash -c "[ $rc = 0 ] && grep -qx 'CHECKS PASS' '$Y/cy.out'"
+own_pr test; rc=$?
+check "this repo's merge gate: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
+unset CY_BASE
+
+WR="$Y/wr"; mkdir -p "$WR/.github/scripts" "$WR/template/.github/scripts"
+for s in check.sh check-hidden-unicode.sh; do
+  cp "$ROOT/.github/scripts/$s" "$WR/.github/scripts/"
+  printf 'printf "<%%s>\\n" template "$@"; exit 3\n' > "$WR/template/.github/scripts/$s"
+  out=$(bash "$WR/.github/scripts/$s" -- a 'b c' 2>&1); rc=$?
+  check "root $s runs the template's, with its arguments and exit status" test "$rc:$out" = $'3:<template>\n<-->\n<a>\n<b c>'
+done
+
+check "test.yml bash job runs the template's hidden character check, not skippable" unskippable "$T" bash 'bash template\/\.github\/scripts\/check-hidden-unicode\.sh'
+HC="$Y/hc"; mkdir -p "$HC/template/.github/scripts"; cp "$ROOT/template/.github/scripts/check-hidden-unicode.sh" "$HC/template/.github/scripts/"
+git init -q "$HC" && git -C "$HC" add -A
+hc_step() { local run; run=$(job_block "$T" bash | sed -n 's/^      - run: \(.*check-hidden-unicode.*\)$/\1/p'); [ -n "$run" ] && (cd "$HC" && bash -e -c "$run") > "$Y/hc.out" 2>&1; }
+check "test.yml hidden character step: passes a clean tree" hc_step
+printf 'a \xe2\x80\xae b\n' > "$HC/planted.sh"; git -C "$HC" add -A
+check "test.yml hidden character step: fails on a planted character and names it" eval '! hc_step && grep -q "^planted.sh:1:.* U+202E" "$Y/hc.out"'
 
 RA="$Y/ra"; mkdir -p "$RA/tests" "$RA/scripts"; cp "$ROOT/tests/run-all.sh" "$RA/tests/"
 export RALOG="$Y/ra.log"
