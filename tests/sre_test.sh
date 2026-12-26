@@ -2038,7 +2038,7 @@ has rg7 "- rag: read"
 clean rg7
 
 cat > "$W/cov.py" <<'PY'
-import contextlib, datetime, io, json, os, re, subprocess, sys, tempfile
+import contextlib, datetime, io, json, os, re, subprocess, sys, tempfile, time, tomllib, tracemalloc
 from pathlib import Path
 from props import rng
 import baseline, records, report, sre
@@ -2048,7 +2048,7 @@ NOW = datetime.datetime(2026, 12, 24, 14, 5, tzinfo=datetime.timezone.utc)
 MARK = "c4nary"
 SOURCE = "monitoring coverage"
 IDS = ["AC-1", "AC-2", "AC-10", "FEAT-cart/AC-1", "BUG-7/AC-2"]
-WHY = re.compile(r"docs/(?:sre/sre\.toml|plan/ux\.md): (?:(?:flow|not_a_flow|worker) [0-9]+: )?[A-Za-z0-9_ ,.-]+")
+WHY = re.compile(r"docs/(?:sre/sre\.toml|plan/ux\.md): (?:(?:flow|not_a_flow|worker) [0-9]+: )?[A-Za-z0-9_ ,.()-]+")
 UX = "# UX\n\n## Acceptance criteria\n\n" + "".join("- %s: text\n" % i for i in IDS)
 FLOW = {"id": "place-order", "criteria": ["AC-1", "FEAT-cart/AC-1"],
         "signal": {"service": "shop-api", "method": "POST", "route": "/orders/:id"},
@@ -2124,6 +2124,9 @@ def findings_cite_their_lines():
         assert (two["rule"], two["severity"], two["subject"]) == ("criterion-not-found", "medium", "docs/sre/sre.toml"), two
         assert two["detail"] == "Criterion ids in docs/sre/sre.toml that docs/plan/ux.md does not have: 2"
         assert two["evidence"] == [{"path": "docs/sre/sre.toml", "line": line}], two
+        noted = ('schema = 1\n# was "AC-99"\n[[not_a_flow]]\ncriteria = [\n  "AC-99",\n  \'AC-99\', "AC-99",\n]\n'
+                 'reason = "replaced \'AC-99\' by hand"  #"AC-99"\n')
+        assert read(made, noted, "- AC-1: a\n")[1]["evidence"] == [{"path": "docs/sre/sre.toml", "line": n} for n in (5, 6)]
         escaped = 'schema = 1\n[[not_a_flow]]\ncriteria = ["\\u0041C-99"]\nreason = "x"\n'
         assert read(made, escaped, "- AC-1: a\n")[1]["evidence"] == [{"path": "docs/sre/sre.toml", "line": 1}]
 
@@ -2153,7 +2156,9 @@ def broken_entries_name_position_and_rule():
         ("too many", toml(flow=[dict(FLOW, criteria=["AC-%d" % n for n in range(2001)])])),
         ("not valid TOML", "schema = 1\n%s = = 1\n" % MARK), ("not valid TOML", "schema = %s\n" % ("9" * 5000)),
         ("nested too deeply", "schema = 1\na = " + "[" * 100000), ("not UTF-8", b"schema = 1\n# " + MARK.encode() + b"\xff"),
-        ("too large", b"#" * (records.MAX_BYTES + 1)),
+        ("too large", b"#" * (records.MAX_BYTES + 1)), ("too large", "schema = 1\n" + "#" * (256 * 1024)),
+        ("not_a_flow 1: a criterion is also in a flow",
+         toml(flow=[{"id": "a", "criteria": ["AC-1"]}, {"id": "b", "criteria": ["AC-2"]}], not_a_flow=[dict(OTHER, criteria=["AC-1"])])),
     ]
     for config in (None, "/wrangler.toml", "../wrangler.toml", "a/../wrangler.toml", "./wrangler.toml", "a//wrangler.toml",
                    "a b/wrangler.toml", "wrangler.yaml", "wrangler.toml.bak", "my-wrangler.toml", "a/" * 100 + "wrangler.json", 1):
@@ -2161,10 +2166,13 @@ def broken_entries_name_position_and_rule():
     signal, slo, alert = FLOW["signal"], FLOW["slo"], FLOW["alert"]
     for key, values in (
             ("signal", [MARK, {"service": MARK}, dict(signal, route=""), dict(signal, method=1), dict(signal, extra=MARK),
-                        dict(signal, service="a" * 501), dict(signal, route=MARK + "\n")]),
+                        dict(signal, service="a" * 501), dict(signal, route=MARK + "\n"), {"job": "nightly"},
+                        {"service": "a", "job": ""}, {"service": "a", "job": "b", "method": "GET"}, dict(signal, job="b"),
+                        {"service": "a", "method": "GET"}]),
             ("slo", [1, {"target": 99}, {"window_days": 7}, dict(slo, target=0), dict(slo, target=100), dict(slo, target=MARK),
                      dict(slo, target=True), dict(slo, window_days=0), dict(slo, window_days=1.5), dict(slo, max_ms=-1),
-                     dict(slo, extra=1)]),
+                     dict(slo, extra=1), dict(slo, window_days=91), dict(slo, window_days=10**30),
+                     dict(slo, max_ms=600001)]),
             ("alert", [MARK, {"kind": "platform"}, dict(alert, kind="sre-check"), dict(alert, confirmed=""),
                        dict(alert, confirmed="31/02/2026"), dict(alert, confirmed="2026-12-20"),
                        dict(alert, confirmed="26/12/2026"), dict(alert, extra=1)])):
@@ -2173,7 +2181,13 @@ def broken_entries_name_position_and_rule():
         for want, text in bad:
             said = why(made, text)
             assert said.startswith("docs/sre/sre.toml") and want in said, (want, said, text[:200])
-        assert read(made, toml(flow=[dict(FLOW, alert=dict(alert, confirmed="25/12/2026"), slo={"target": 99, "window_days": 1})])) != []
+        for change in ({"alert": dict(alert, confirmed="25/12/2026"), "slo": {"target": 99, "window_days": 1}},
+                       {"slo": {"target": 99.99, "window_days": 90, "max_ms": 600000}},
+                       {"signal": {"service": "billing", "job": "nightly invoice"}}):
+            assert read(made, toml(flow=[dict(FLOW, **change)])) != [], change
+        assert read(made, "schema = 1\n" + "#" * (256 * 1024 - 11), "- AC-1: a\n") != []
+        said = why(made, toml(flow=[dict(FLOW, alert=dict(alert, confirmed="26/12/2026"))]))
+        assert said.endswith("not after tomorrow (UTC)"), said
 
 
 def nothing_to_check_against_is_not_covered():
@@ -2199,23 +2213,25 @@ def nothing_to_check_against_is_not_covered():
 
 def random_case(r):
     ids = r.sample(IDS, r.randint(1, len(IDS)))
-    ux = "".join(r.choice(["- %s: a\n", "| %s | a |\n", "1. **%s** a\n", "### %s\n"]) % i for i in ids for _ in range(r.randint(1, 2)))
+    lines = [(i, r.choice(["- %s: a\n", "| %s | a |\n", "1. **%s** a\n", "### %s\n"]) % i) for i in ids for _ in range(r.randint(1, 2))]
+    lines = r.sample(lines, len(lines))
+    ux, at = "".join(line for _, line in lines), {i: [n for n, (was, _) in enumerate(lines, 1) if was == i] for i in ids}
     named, free = r.sample(IDS, r.randint(0, len(IDS))), []
     skipped = [named.pop() for _ in range(r.randint(0, len(named)))]
     flows = [{"id": "f%d" % n, "criteria": r.sample(named, r.randint(0, len(named)))} for n in range(r.randint(0, 3))]
     flows.append({"id": "rest", "criteria": named})
     others = [{"criteria": skipped, "reason": "r"}] if skipped else free
-    return ids, ux, set(named), set(skipped), toml(flow=flows, **({"not_a_flow": others} if others else {}))
+    return at, ux, set(named), set(skipped), toml(flow=flows, **({"not_a_flow": others} if others else {}))
 
 
 def every_criterion_is_in_one_place():
     seen = set()
     with tempfile.TemporaryDirectory() as made:
         for seed in range(300):
-            ids, ux, named, skipped, text = random_case(rng(seed))
+            at, ux, named, skipped, text = random_case(rng(seed))
             folder = project(made, text, ux)
             found = baseline.criteria(ux)
-            assert set(found) == set(ids), seed
+            assert found == at, seed
             in_flow, not_flow, neither, gone = baseline.classify(baseline.load(folder, TODAY), found)
             assert sorted([*in_flow, *not_flow, *neither]) == sorted(found), seed
             assert in_flow == named & set(found) and not_flow == skipped & set(found), seed
@@ -2225,7 +2241,7 @@ def every_criterion_is_in_one_place():
             assert ("criterion-not-found" in rules) == bool(gone), seed
             if neither:
                 cited = [e["line"] for e in rules["unclassified-criterion"]["evidence"]]
-                assert cited == sorted(n for i in neither for n in found[i]), seed
+                assert cited == sorted(n for i in neither for n in at[i]), seed
             seen |= {bool(neither), bool(gone) + 2}
     assert seen == {True, False, 2, 3}
 
@@ -2329,6 +2345,107 @@ def like_check_owners():
     assert set(baseline.criteria("- FEAT-cart/AC-1: a\n| **BUG-7/AC-2** |\nx FEAT-a/AC-3\n")) == {"FEAT-cart/AC-1", "BUG-7/AC-2"}
 
 
+DEEP = "a." * 40 + "a"
+QUOTED = ['"a.b\\"c"', "'x#\"'", '"# not a comment"', '''"""\nq "" \\""" still\n"""''', '''"""ends in quotes"""""''',
+          "'''\nit's \"\"\"\n'''''", '"%s"' % DEEP, "1.5", "1979-05-27T07:32:00.999999Z", "[1.5, 2.5, 3.5]",
+          '{ "%s" = 1.5, b.c = "d" }' % DEEP]
+
+
+def ordinary(r):
+    lines = []
+    for n in range(r.randint(0, 8)):
+        lines.append(r.choice(['k%d = %s' % (n, r.choice(QUOTED)), 'k%d."%s".\'%s\' = 1' % (n, DEEP, DEEP),
+                               "# %s \" ''' \"\"\"" % DEEP, "[t%d.%s]" % (n, ".".join("a" * r.randint(1, 8))), "",
+                               "[[l.m%d]]" % (n % 2), "v%d = [%s]" % (n, ", ".join(["1.25"] * r.randint(17, 40)))]))
+    return r.choice(["\n", "\r\n"]).join(lines) + "\n"
+
+
+def ordinary_toml_is_never_refused():
+    for seed in range(1000):
+        text = ordinary(rng(seed))
+        assert records.toml_of(text, records.MAX_BYTES) == tomllib.loads(text), (seed, text)
+
+
+def dotted(r):
+    dot = r.choice([".", " . ", "\t.\t"])
+    key = dot.join(r.choice(["a", "0", "-", '"a"', "'a'", '"."', '""']) for _ in range(r.randint(18, 60)))
+    return r.choice(["%s = 1", "[%s]", "[[%s]]", "x = { %s = 1 }", "x = [{ y = 1, %s = 1 }]"]) % key
+
+
+def a_deep_key_is_refused_wherever_it_is():
+    for seed in range(1000):
+        r = rng(seed)
+        text = ordinary(r) + dotted(r) + r.choice(["", "\n", "\r\n", " #c"])
+        try:
+            records.toml_of(text, records.MAX_BYTES)
+        except records.Bad as error:
+            assert str(error) == "a key has too many dotted parts", (seed, str(error), text)
+        else:
+            raise AssertionError((seed, text))
+
+
+SOUP = ['"', "'", '"""', "'''", "\\", "#", "\n", "\r\n", "\r", " ", "=", "k", "1", ".", "[", "]", "{", "}", ",", 'a = "', "b = '"]
+
+
+def nothing_before_a_deep_key_hides_it():
+    valid = 0
+    for seed in range(20000):
+        r = rng(seed)
+        text = "".join(r.choice(SOUP) for _ in range(r.randint(0, 12))) + "\n%s = 1\n" % ("z." * 17 + "z")
+        try:
+            tomllib.loads(text)
+            expected = ("a key has too many dotted parts",)
+            valid += 1
+        except ValueError:
+            expected = ("a key has too many dotted parts", "not valid TOML")
+        try:
+            records.toml_of(text, records.MAX_BYTES)
+        except records.Bad as error:
+            assert str(error) in expected, (seed, str(error), text)
+        else:
+            raise AssertionError((seed, text))
+    assert valid > 500, valid
+
+
+def deep_keys_cost_little():
+    deep, spaced = "a." * 400 + "a", '"a" . \t\'a\' . ' * 200 + "a"
+    size = 250 * 1024
+    bombs = ["a." * (size // 2) + "a = 1\n", "[%s]\n" % deep + "".join("k%d = 1\n" % n for n in range(60)),
+             "[%s]\n" % deep + "".join("k%d = 1\n" % n for n in range(size // 12)),
+             "".join("k%d.%s = 1\n" % (n, deep) for n in range(size // 810)),
+             "[%s]\n" % spaced + "".join("k%d = 1\n" % n for n in range(2000)),
+             "x = {%s = 1}\n" % spaced, 's = """\n"""\r\n[%s]\r\nk = 1\r\n' % deep, '"""' + '\\"""' * (size // 4)]
+    with tempfile.TemporaryDirectory() as made:
+        for text in bombs:
+            folder = project(made, "schema = 1\n" + text)
+            tracemalloc.start()
+            started = time.monotonic()
+            said = why(folder, "schema = 1\n" + text)
+            took, peak = time.monotonic() - started, tracemalloc.get_traced_memory()[1]
+            tracemalloc.stop()
+            assert took < 5 and peak < 8 * 1024 * 1024, (took, peak, text[:80])
+            assert said.endswith(("a key has too many dotted parts", "not valid TOML")), (said, text[:80])
+        worst = "[%s]\n" % ("a." * 16 + "a") + "".join("k%d.%s = 1\n" % (n, "a." * 15 + "a") for n in range(size // 45))
+        tracemalloc.start()
+        why(made, "schema = 1\n" + worst)
+        assert tracemalloc.get_traced_memory()[1] < 128 * 1024 * 1024, tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+
+
+def no_memory_is_a_fixed_reason():
+    kept = tomllib.loads
+
+    def exhausted(_text):
+        raise MemoryError(MARK)
+
+    tomllib.loads = exhausted
+    try:
+        with tempfile.TemporaryDirectory() as made:
+            assert why(made, toml()) == "docs/sre/sre.toml: too large for the memory available"
+    finally:
+        tomllib.loads = kept
+
+
 def the_report_states_what_was_checked():
     with tempfile.TemporaryDirectory() as made:
         folder = project(Path(made) / "p", toml(flow=[FLOW], not_a_flow=[OTHER]), "- AC-1: a\n- AC-2: b\n- FEAT-cart/AC-1: c\n")
@@ -2369,6 +2486,11 @@ check "property: marked text in sre.toml or ux.md reaches no report, error or te
 check "property: the criterion rule agrees with check-owners.sh on lines without a prefix" \
   env CHECK_OWNERS="$ROOT/template/.claude/skills/plan-approval/check-owners.sh" PYTHONPATH="$LIB:$W" \
   python3 -B -c "from cov import like_check_owners as run; run()"
+check "property: ordinary TOML is never refused, and reads as tomllib reads it" covprop 'ordinary_toml_is_never_refused'
+check "property: a key of too many dotted parts is refused wherever it is" covprop 'a_deep_key_is_refused_wherever_it_is'
+check "property: no quote, comment or line end before a deep key hides it" covprop 'nothing_before_a_deep_key_hides_it'
+check "deeply dotted keys are refused quickly and in little memory" covprop 'deep_keys_cost_little'
+check "running out of memory in the parser is a fixed reason" covprop 'no_memory_is_a_fixed_reason'
 check "coverage: the report says only the criteria were checked" covprop 'the_report_states_what_was_checked'
 check "coverage: its finding is not checked while sre.toml is broken, and gone once fixed" covprop 'a_coverage_finding_is_kept_while_unread'
 check "coverage: not measured says how to turn it on" \

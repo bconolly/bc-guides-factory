@@ -16,11 +16,13 @@ MAX_FLOWS = 200
 MAX_WORKERS = 50
 MAX_TEXT = 500
 MAX_PATH = 200
+MAX_CONFIG = 256 * 1024
+MAX_WINDOW_DAYS = 90
+MAX_LATENCY_MS = 600000
 MAX_CRITERION = 100
 _CRITERION = r"(?:(?!AC-[0-9])%s/)?AC-[0-9]+" % records._ITEM.pattern
 _DEFINED = re.compile(r"[ \t]*(?:(?:[-*+]|[0-9]+[.)]|###)[ \t]+|\|[ \t]*)?(?:\*\*)?(%s)" % _CRITERION)
 _FENCE = re.compile(r"[ \t]*(?:```|~~~)")
-_QUOTED = re.compile(r"(?<=[\"'])%s(?=[\"'])" % _CRITERION)
 _FLOW_ID = re.compile(r"[a-z][a-z0-9-]{0,39}")
 _ENV = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _WRANGLER = re.compile(r"(?:[A-Za-z0-9._-]{1,64}/)*wrangler\.(?:toml|jsonc?)")
@@ -58,18 +60,20 @@ def _criteria(value):
         isinstance(i, str) and len(i) <= MAX_CRITERION and re.fullmatch(_CRITERION, i) for i in value)
 
 
-def _positive(value):
-    return type(value) is int and value > 0
+def _whole(value, most):
+    return type(value) is int and 0 < value <= most
 
 
 def _signal(value, _today):
-    return _table(value, ("service", "method", "route")) and all(map(_text, value.values()))
+    shaped = _table(value, ("service", "method", "route")) or _table(value, ("service", "job"))
+    return shaped and all(map(_text, value.values()))
 
 
 def _slo(value, _today):
     return (_table(value, ("target", "window_days"), ("max_ms",))
             and type(value["target"]) in (int, float) and 0 < value["target"] < 100
-            and all(_positive(n) for key, n in value.items() if key != "target"))
+            and _whole(value["window_days"], MAX_WINDOW_DAYS)
+            and ("max_ms" not in value or _whole(value["max_ms"], MAX_LATENCY_MS)))
 
 
 def _alert(value, today):
@@ -79,9 +83,10 @@ def _alert(value, today):
     return day is not None and not records.ahead(day, today)
 
 
-_PARTS = (("signal", _signal, "signal is not a service, a method and a route"),
-          ("slo", _slo, "slo is not a target above 0 and below 100 over window_days, with an optional max_ms"),
-          ("alert", _alert, "alert is not of kind platform with the date it was confirmed, not in the future"))
+_PARTS = (("signal", _signal, "signal is not a service with either a method and a route, or a job"),
+          ("slo", _slo, "slo is not a target above 0 and below 100 over window_days of 1 to %d, with an optional max_ms of 1 to %d"
+           % (MAX_WINDOW_DAYS, MAX_LATENCY_MS)),
+          ("alert", _alert, "alert is not of kind platform with the date it was confirmed, not after tomorrow (UTC)"))
 
 
 def _known(entry, *names):
@@ -135,27 +140,13 @@ def _checked(data, today):
     return config
 
 
-def _parsed(text):
-    """The parser's own message can quote the file, so it is never passed on."""
-    try:
-        import tomllib
-    except ImportError:
-        raise records.Bad("this Python cannot read TOML, it needs 3.11 or newer") from None
-    try:
-        return tomllib.loads(text)
-    except RecursionError:
-        raise records.Bad("nested too deeply") from None
-    except ValueError:
-        raise records.Bad("not valid TOML") from None
-
-
 def _loaded(project, today):
     """(the checked tables, the file's text), or None without the file."""
     with _named(CONFIG):
         text = records.text_of(project, CONFIG)
         if text is None:
             return None
-        return _checked(_parsed(text), today or datetime.now(timezone.utc).date()), text
+        return _checked(records.toml_of(text, MAX_CONFIG), today or datetime.now(timezone.utc).date()), text
 
 
 @records.reader
@@ -199,9 +190,15 @@ def _defined(project):
 
 
 def _lines_naming(text, ids):
-    """The lines of sre.toml that quote one of `ids`. An id written with escapes is not seen: line 1 then."""
-    lines = [n for n, line in enumerate(text.split("\n"), 1) if ids.intersection(_QUOTED.findall(line))]
-    return lines[:records.MAX_ROWS] or [1]
+    """The lines of sre.toml that hold one of `ids` as a whole string. A comment is passed over, but a reason that
+    is nothing except such an id is cited too. An id written with escapes is not seen: line 1 then.
+    """
+    lines, line, at = {}, 1, 0
+    for token in records.toml_tokens(text):
+        line, at = line + text.count("\n", at, token.start()), token.start()
+        if token[0][0] != "#" and token[0][1:-1] in ids:
+            lines[line] = None
+    return list(lines)[:records.MAX_ROWS] or [1]
 
 
 @records.reader

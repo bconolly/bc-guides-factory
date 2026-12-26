@@ -41,7 +41,7 @@ It copies no free text and no quotes from these records into a report. It takes 
 
 ## Monitoring coverage
 
-List the app's user flows in `docs/sre/sre.toml`. In this version only the criteria are checked: no flow's signal, target or alert is judged, and no Wrangler file is read. Reading it needs Python 3.11 or newer.
+List the app's user flows in `docs/sre/sre.toml`. In this version only the criteria are checked: no flow's signal, target or alert is judged, and no Wrangler file is read. Reading it needs Python 3.11 or newer. The file may be at most 256 KB, and a key may have at most 16 dots.
 
 ```toml
 schema = 1
@@ -64,7 +64,7 @@ env = "production"
 
 | Table | Keys |
 |---|---|
-| `[[flow]]` | `id` (a lowercase letter, then up to 39 lowercase letters, digits or `-`; used once). Optional: `criteria`, `signal` (all of `service`, `method`, `route`), `slo` (`target` above 0 and below 100, `window_days`, optional `max_ms`), `alert` (`kind = "platform"` and the date you confirmed it, not in the future) |
+| `[[flow]]` | `id` (a lowercase letter, then up to 39 lowercase letters, digits or `-`; used once). Optional: `criteria`, `signal` (`service` with `method` and `route` for a web request, or `service` with `job` for anything else), `slo` (`target` above 0 and below 100, `window_days` from 1 to 90, optional `max_ms` from 1 to 600000), `alert` (`kind = "platform"` and the date you confirmed it, not after tomorrow (UTC)) |
 | `[[not_a_flow]]` | `criteria` (one or more, none of them in a flow) and `reason` |
 | `[[worker]]` | `config`, the path inside the project to a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`. Optional: `env` |
 

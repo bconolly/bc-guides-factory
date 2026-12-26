@@ -23,6 +23,7 @@ from pathlib import Path
 import report
 
 MAX_BYTES = 5 * 1024 * 1024
+MAX_KEY_DOTS = 16
 MAX_ROWS = 2000
 MAX_IDS = 20
 MAX_SUBJECT = 200
@@ -40,6 +41,9 @@ _CELL = re.compile(r":?-{3,}:?")
 _NAMED = re.compile(r"[ \t]*(%s)[ \t][^\n]*" % report.SLICE_WORD)
 _BLANKS = re.compile(r"[ \t]{2,}")
 _VERDICT = re.compile(r"[*_` ]*(helped|hurt|no observed effect|confounded)\b", re.IGNORECASE)
+_TOML_QUOTED = "|".join((r"""\"{3}(?:\\.|[^\\"]++|"(?!""))*+(?:"{3,5}|\\?\Z)""", r"""'{3}(?:[^']++|'(?!''))*+(?:'{3,5}|\Z)""",
+                         r"""\"(?:\\.|[^"\\\n]++)*+"?""", r"""'[^'\n]*+'?""", r"#[^\n]*+"))
+_KEY_END = re.compile(r"[\[\]{}=,\n]")
 _MISSES = ["date", "task", "what slipped", "caught by", "gate that should have caught it", "times seen"]
 _TASKS = ["id", "input", "criteria", "check", "source", "status"]
 _RUNS = ["date", "change", "task", "result", "evidence"]
@@ -68,6 +72,42 @@ def read_capped(path):
     if len(data) > MAX_BYTES:
         raise Refused("%s is too large" % path, "too large")
     return data
+
+
+def toml_tokens(text):
+    """Each string and comment of a TOML text. Possessive, so that no state is kept for each character; that
+    needs Python 3.11, so it is compiled on use and not on import.
+    """
+    return re.compile(_TOML_QUOTED, re.S).finditer(text)
+
+
+def toml_of(text, most):
+    """The tables of a TOML file of at most `most` bytes; every failure is told in fixed words.
+
+    The parser's time and memory grow with the parts of a key times the keys below it, so a key of more than
+    MAX_KEY_DOTS dots is refused before it sees the text. A key lies on one line, between brackets, braces,
+    commas and `=`, once every string and comment is out. A string left open takes the rest of the text, which
+    is safe as the parser stops there too. The parser's own message can quote the file, so it is never passed on.
+    """
+    if len(text.encode()) > most:
+        raise Bad("too large")
+    try:
+        import tomllib
+    except ImportError:
+        raise Bad("this Python cannot read TOML, it needs 3.11 or newer") from None
+    try:
+        bare = re.sub(_TOML_QUOTED, "q", text.replace("\r\n", "\n"), flags=re.S)
+        if any(part.count(".") > MAX_KEY_DOTS for part in _KEY_END.split(bare)):
+            raise Bad("a key has too many dotted parts")
+        return tomllib.loads(text)
+    except RecursionError:
+        raise Bad("nested too deeply") from None
+    except MemoryError:
+        raise Bad("too large for the memory available") from None
+    except Bad:
+        raise
+    except ValueError:
+        raise Bad("not valid TOML") from None
 
 
 def _child_env(path):
