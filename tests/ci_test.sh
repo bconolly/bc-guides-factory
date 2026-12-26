@@ -1131,6 +1131,16 @@ for v in '["a]", <<: c]' "['{', <<: c]"; do
 done
 image_case '    x: ["a]", "*b : c", "<<: d", e]'
 check "images: quoted items holding brackets and key-like text stay accepted" actions_pinned "$Y/image.yml" comment
+image_case '    x: ["a]", "c, *k : d"]'
+check "images: alias text inside a quoted item after a quoted bracket is accepted" actions_pinned "$Y/image.yml" comment
+check "images: an apostrophe before alias text in a list is still refused" hidden_key "    run: echo [it's, *k : c]" 'an alias as a key'
+quoted=$(printf '"b%d", ' {1..20}; printf "'c%d', " {1..20})
+for v in "[$quoted d]" "[$quoted*k : c]"; do
+  image_case "    x: $v"
+  timeout 20 bash -c 'actions_pinned "$1" comment' _ "$Y/image.yml" 2>/dev/null; rc=$?
+  want=0; [[ $v != *'*k'* ]] || want=1
+  check "images: a list of 40 quoted items is decided in time, verdict $want" test "$rc" = "$want"
+done
 prop_images() {
   local c i n want got yes=0 no=0 key ref rows where
   seed_rng 20261226
@@ -1265,9 +1275,10 @@ done
 CAR="$Y/car"; W1=.github/workflows/w.yml
 car_git() { git -C "$CAR" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false "$@"; }
 car_repo() {
-  local path=${1:-$W1} ref=${2:-$H}
+  local path=${1:-$W1} ref=${2:-$H} note=${3:-'$Id$'}
+  CAR="$Y/car"
   rm -rf "$CAR"; mkdir -p "$CAR/${path%/*}"; car_git init -q
-  printf 'permissions:\n  contents: read\n\043 $Id$\njobs:\n  - uses: a/b@%s\n' "$ref" > "$CAR/$path"
+  printf 'permissions:\n  contents: read\n\043 %b\njobs:\n  - uses: a/b@%s\n' "$note" "$ref" > "$CAR/$path"
   car_git add -A && car_git commit -qm base
 }
 car_smudged() {
@@ -1279,14 +1290,51 @@ car_refused() { local why; why=$(committed_as_read "$CAR" 2>&1); [ $? -eq 1 ] &&
 for v in 'eol=crlf' 'ident' 'working-tree-encoding=UTF-16LE-BOM'; do
   for p in "$W1" "template/$W1"; do
     check "committed bytes: $v on $p leaves a file git calls unchanged but with other bytes" eval 'car_repo "$p" && car_smudged "$p" "$v"'
-    check "committed bytes: refused for $v on $p" car_refused "$p: git would commit other bytes"
+    check "committed bytes: refused for $v on $p" car_refused "$p: git would commit or check out other bytes"
   done
 done
 car_filtered() {
   car_repo "$W1" v4 && car_git config filter.pin.smudge "sed s/@v4/@$H/" && car_git config filter.pin.clean "sed s/@$H/@v4/" && car_smudged "$W1" filter=pin
 }
 check "committed bytes: a filter makes an unpinned commit read as pinned" eval 'car_filtered && actions_pinned "$CAR/$W1" comment && car_git cat-file blob "HEAD:$W1" | grep -q "@v4\$"'
-check "committed bytes: refused for that filter" car_refused "$W1: git would commit other bytes"
+check "committed bytes: refused for that filter" car_refused "$W1: git would commit or check out other bytes"
+car_blob() { car_git cat-file blob "HEAD:$1"; }
+car_unseen() {
+  ! cmp -s <(car_blob "$1") "$CAR/$1" && [ "$(car_git hash-object --no-filters -- "$1")" = "$(car_git hash-object --path="$1" -- "$1" 2>/dev/null)" ]
+}
+car_cloned() {
+  car_git add .gitattributes 2>/dev/null && car_git commit -qm attributes && rm -rf "$Y/car.clone" &&
+    git clone -q "$CAR" "$Y/car.clone" 2>/dev/null && CAR="$Y/car.clone" && car_unseen "$W1"
+}
+for sep in '\xe2\x80\xa8' '\xc2\x85'; do
+  car_repo "$W1" "$H" "note$sep    container: node:20"
+  printf '*.yml working-tree-encoding=ASCII//TRANSLIT\n' > "$CAR/.gitattributes"
+  check "committed bytes: a clone reads a line break $sep as a comment the checks accept" eval \
+    'car_cloned && grep -qa "note?    container" "$CAR/$W1" && actions_pinned "$CAR/$W1" comment && car_blob "$W1" > "$Y/blob.yml" && ! actions_pinned "$Y/blob.yml" comment 2>/dev/null'
+  check "committed bytes: refused for that transliteration of $sep" car_refused "$W1: git would commit or check out other bytes"
+done
+car_repo "$W1" "$H" 'note\xc2\x85 x'
+printf '%s\n' '.gitattributes working-tree-encoding=UTF-16LE-BOM' '*.yml working-tree-encoding=ASCII//TRANSLIT' > "$Y/rules"
+{ printf '\xff\xfe'; iconv -f UTF-8 -t UTF-16LE "$Y/rules"; } > "$CAR/.gitattributes"; cp "$Y/rules" "$CAR/.git/info/attributes"
+check "committed bytes: a clone's own .gitattributes can hide the rule that converted a workflow" eval \
+  'car_cloned && car_git check-attr working-tree-encoding -- "$W1" | grep -q unspecified'
+check "committed bytes: refused for a hidden rule" car_refused "$W1: git would commit or check out other bytes"
+car_repo; ln -s '*.yml ident' "$CAR/.gitattributes"
+check "committed bytes: a clone follows rules from a .gitattributes that is a link" eval 'car_cloned 2>/dev/null'
+check "committed bytes: refused for rules from a link" eval 'car_refused "$W1: git would commit or check out other bytes"'
+car_smudge_only() {
+  car_repo "$W1" v4 && car_git config filter.pin.smudge "sed s/@v4/@$H/" && printf '*.yml filter=pin\n' > "$CAR/.gitattributes" &&
+    car_git add .gitattributes && rm "$CAR/$W1" && car_git checkout -q -- "$W1" && car_unseen "$W1" && actions_pinned "$CAR/$W1" comment
+}
+check "committed bytes: a filter with no clean step makes an unpinned commit read as pinned" car_smudge_only
+check "committed bytes: refused for a filter with no clean step" car_refused "$W1: git would commit or check out other bytes"
+for p in '.github/workflows/w\xc3\xa9 "x".yml' $'.github/workflows/two\nlines.yml'; do
+  p=$(printf '%b' "$p")
+  car_repo "$p"
+  check "committed bytes: accepted for the unusual name $(printf %q "$p")" committed_as_read "$CAR"
+  printf '* ident\n' > "$CAR/.gitattributes"; printf '\043 $Id: x $\n' > "$CAR/$p"
+  check "committed bytes: refused under its real name $(printf %q "$p")" car_refused "$(printf '%q' "$CAR/$p"): git would commit"
+done
 for v in '*.yml -text' '* text=auto eol=lf' '*.sh text eol=lf' '*.yml eol=lf'; do
   car_repo; printf '%s\n' "$v" > "$CAR/.gitattributes"
   check "committed bytes: accepted with the attribute rule $v" committed_as_read "$CAR"
@@ -1302,7 +1350,12 @@ car_repo; car_git rm -q --cached "$W1"
 check "committed bytes: refused when no workflow is tracked" car_refused 'no tracked workflow'
 car_repo
 check "committed bytes: refused when git cannot list" eval '(git() { return 128; }; car_refused "git cannot list")'
-check "committed bytes: refused when git cannot hash" eval '(git() { [[ " $* " != *" hash-object "* ]] || return 128; command git "$@"; }; car_refused "$W1")'
+for op in hash-object ' --stdin ' cat-file ' --verify ' --absolute-git-dir; do
+  check "committed bytes: refused when git fails at $op" eval '(git() { [[ " $* " != *"$op"* ]] || return 128; command git "$@"; }; car_refused "$W1")'
+done
+car_repo; : > "$CAR/$W1"; car_git commit -qam empty
+check "committed bytes: a failed checkout read is not taken for an empty workflow" eval 'committed_as_read "$CAR" && (git() { [[ " $* " != *" cat-file "* ]] || return 128; command git "$@"; }; car_refused "$W1")'
+check "committed bytes: refused when no empty folder can be made" eval '(mktemp() { return 1; }; car_refused "cannot compare")'
 rm -rf "$CAR/.git"; echo 'gitdir: /nonexistent' > "$CAR/.git"
 check "committed bytes: refused with a broken .git" car_refused 'git cannot list'
 rm "$CAR/.git"

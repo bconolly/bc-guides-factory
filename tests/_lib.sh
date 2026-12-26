@@ -68,7 +68,7 @@ images_pinned() {
     function pinned(   v) { v = $0; sub(/^.*@sha256:/, "", v); return length(v) == 64 }
     BEGIN {
       at = "(^[ \t]*(-[ \t]+)*|[[{,][ \t]*)(&[^ \t]*[ \t]+)*"
-      key = at "[\"\047]?(image|container|services)[\"\047]?[ \t]*:"; block = "^[ \t]*(-[ \t]+)*(&[^ \t]*[ \t]+)*"; flow = "[[{](([^][{}]|\"[^\"]*\"|\047[^\047]*\047)*,)?[ \t]*(&[^ \t]*[ \t]+)*"; end = ":([ \t]|$)"
+      key = at "[\"\047]?(image|container|services)[\"\047]?[ \t]*:"; block = "^[ \t]*(-[ \t]+)*(&[^ \t]*[ \t]+)*"; flow = "[[{]([^][{}]*,|([^][{}\"\047]|\"[^\"]*\"|\047[^\047]*\047)*,)?[ \t]*(&[^ \t]*[ \t]+)*"; end = ":([ \t]|$)"
       alias = block "[*][^ \t]+[ \t]*" end "|" flow "[*][^ \t]+[ \t]*:"
       merged = block "(<<[ \t]*|([^:]|:[^ \t])*[$][{][{].*)" end "|" flow "<<[ \t]*:"
       ref = " [A-Za-z0-9][A-Za-z0-9._:\\/-]*@sha256:[0-9a-f]+$"
@@ -122,15 +122,27 @@ actions_pinned() {
     { LC_ALL=C grep -aqP "$line" "$1" || refused "$1" 'no uses: line; accepted: at least one uses: owner/repo@<40 hex>'; } &&
     uses_ends_on_its_line "$1" && images_pinned "$1"
 }
+unconverted() {
+  local root=$1 f=$2 empty=$3 raw stored dir blob out
+  raw=$(git -C "$root" hash-object --no-filters -- "$f") && stored=$(git -C "$root" hash-object --path="$f" -- "$f") && [ "$raw" = "$stored" ] &&
+    dir=$(git -C "$root" rev-parse --absolute-git-dir) && blob=$(git -C "$root" rev-parse --verify ":0:$f") &&
+    out=$(set -o pipefail; git -C "$empty" --git-dir="$dir" --work-tree="$empty" cat-file --filters ":0:$f" | git -C "$root" hash-object --stdin --no-filters) &&
+    [ "$out" = "$blob" ]
+}
 committed_as_read() {
-  local root=$1 list f raw stored
+  local root=$1 f empty listed='' n=0 verdict=0
   [ -e "$root/.git" ] || return 0
-  list=$(git -C "$root" ls-files -- ':(glob)**/.github/workflows/**') || { refused "$root" 'git cannot list the tracked files; accepted: a working repository'; return 1; }
-  [ -n "$list" ] || { refused "$root" 'no tracked workflow; accepted: at least one under .github/workflows/'; return 1; }
-  while IFS= read -r f; do
-    raw=$(git -C "$root" hash-object --no-filters -- "$f") && stored=$(git -C "$root" hash-object --path="$f" -- "$f") && [ "$raw" = "$stored" ] ||
-      { refused "$root/$f" 'git would commit other bytes than the file holds, or cannot tell; accepted: a readable file that no .gitattributes rule converts'; return 1; }
-  done <<<"$list"
+  empty=$(mktemp -d) || { refused "$root" 'cannot compare without an empty folder; accepted: a writable temporary folder'; return 1; }
+  while IFS= read -r -d '' f; do
+    case $f in /*) listed=${f#/}; continue ;; esac
+    n=$((n+1))
+    unconverted "$root" "$f" "$empty" ||
+      { refused "$root/$f" 'git would commit or check out other bytes, or cannot tell; accepted: a readable file that no .gitattributes rule converts'; verdict=1; }
+  done < <(git -C "$root" ls-files -z -- ':(glob)**/.github/workflows/**'; printf '/%s\0' "$?")
+  rm -rf "$empty"
+  [ "$listed" = 0 ] || { refused "$root" 'git cannot list the tracked files; accepted: a working repository'; return 1; }
+  [ "$n" -gt 0 ] || { refused "$root" 'no tracked workflow; accepted: at least one under .github/workflows/'; return 1; }
+  return "$verdict"
 }
 no_gate() { absent -iE 'thresholds|fail-under|fail-uncovered|"break"[[:space:]]*:|(^|[[:space:]])break[[:space:]]*:' "$1"; }
 in_order() {
@@ -146,7 +158,7 @@ report_after_sbom() {
     in_order "$1" 'name: sbom-web' 'Coverage summary, web' 'Mutation testing on changed files'
 }
 no_ctrl() { ! LC_ALL=C grep -q $'[\x01-\x08\x0b-\x1f\x7f]'; }
-export -f absent committed_as_read refused no_line no_yaml_breaks outside_block_text awk_rules plain_yaml uses_ends_on_its_line images_pinned read_only actions_pinned no_gate in_order report_after_sbom no_ctrl
+export -f absent unconverted committed_as_read refused no_line no_yaml_breaks outside_block_text awk_rules plain_yaml uses_ends_on_its_line images_pinned read_only actions_pinned no_gate in_order report_after_sbom no_ctrl
 UNPRIV=(); [ "$(id -u)" != 0 ] || UNPRIV=(setpriv --reuid=65534 --regid=65534 --clear-groups)
 permissions_bind() {
   chmod 755 "$1" && : > "$1/locked" && chmod 000 "$1/locked" &&
