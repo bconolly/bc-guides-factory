@@ -5,6 +5,7 @@ PLAN_SLICES_AWK='
     while (b <= e && index(" \t", substr(s, b, 1))) b++
     return substr(s, b, e - b + 1)
   }
+  function is_id(s) { return s ~ /^[A-Za-z0-9._-]+$/ }
   function column(c, n, name,   i, h, at) {
     for (i = 3; i < n; i++) { h = tolower(c[i]); gsub(/[ \t`*]/, "", h); if (h == name) at = i }
     return at + 0
@@ -19,7 +20,7 @@ PLAN_SLICES_AWK='
         continue
       }
       t = strip(c[2]); s = strip(c[sc])
-      if (t ~ /^[A-Za-z0-9._-]+$/ && s ~ /^[A-Za-z0-9._-]+$/ && tolower(t) != "task") slice_of[t] = s
+      if (is_id(t) && is_id(s) && tolower(t) != "task") slice_of[t] = s
     }
   }
   function cut_ends(w,   b, e, ch) {
@@ -33,15 +34,20 @@ PLAN_SLICES_AWK='
     return substr(w, b, e - b + 1)
   }
   function cell_word(w, task, got,   at) {
+    if (length(w) > 1000) { got["bad"] = 1; return }
     w = cut_ends(w)
+    if (w ~ /^[.\/]+$/) { got["bad"] = 1; return }
     sub(/^([.]\/)+/, "", w)
-    if (w == "") return
     if (tolower(w) == "n/a") { got["bad"] = 1; return }
-    if (w !~ /[\/*]|[.][A-Za-z]/) {
-      if (w !~ /^[A-Za-z0-9._@+-]+$/ || w !~ /[A-Za-z0-9]/) return
+    if (w !~ /[\/*?]|[.][A-Za-z]/) {
+      if (w !~ /^[A-Za-z0-9._@+-]+$/ || w !~ /[A-Za-z0-9]/) {
+        if (w !~ /^[[:punct:]]*$/ || index(w, "\\")) got["bad"] = 1
+        return
+      }
       at = "WORD"
     } else {
       if (w ~ /[.][.]|^\/|[^A-Za-z0-9._\/@+*?-]/) { got["bad"] = 1; return }
+      if (w ~ /[\/]([.]?[\/]|[.]$)/) { gsub(/[\/]([.]?[\/])+/, "/", w); sub(/[\/][.]$/, "/", w) }
       if (match(w, /[*?]/)) {
         w = substr(w, 1, RSTART - 1)
         if (!sub(/[^\/]*$/, "", w) || w == "") { got["bad"] = 1; return }
@@ -56,6 +62,7 @@ PLAN_SLICES_AWK='
     if (w !~ /[{}]/) { cell_word(w, task, got); return }
     if (w !~ /^[^{}]*[{][^{}]*[}][^{}]*$/) { got["bad"] = 1; return }
     split(w, piece, /[{}]/)
+    if (piece[2] ~ /^\003*$/) { got["bad"] = 1; return }
     n = split(piece[2], alt, "\003")
     if (n > 200) { got["bad"] = 1; n = 200 }
     for (i = 1; i <= n; i++) cell_word(piece[1] alt[i] piece[3], task, got)
@@ -64,9 +71,16 @@ PLAN_SLICES_AWK='
     gsub(/\003/, "\001", s)
     n = split(s, part, "`")
     s = ""
+    if (n && n % 2 == 0) got["bad"] = 1
     for (i = 1; i <= n; i++) {
-      if (i % 2 == 0 && i < n && part[i] ~ /[ \t]/) { got["bad"] = 1; s = s " " }
-      else s = s part[i]
+      if (i % 2) s = s part[i]
+      else if (i == n) s = s " " part[i]
+      else if (part[i] ~ /[ \t]/) { got["bad"] = 1; s = s " " }
+      else {
+        if (s != "" && !index(" \t,;([<{\"\047", substr(s, length(s), 1))) s = s "\001"
+        s = s part[i]
+        if (part[i + 1] !~ /^[])>}"\047:!.]*([ \t,;]|$)/) s = s "\001"
+      }
     }
     while (match(s, /[{][^{}]*[}]/)) {
       group = substr(s, RSTART, RLENGTH); w = substr(s, RSTART + RLENGTH)
@@ -85,37 +99,61 @@ PLAN_SLICES_AWK='
     gsub(/\\[|]/, "\002", row)
     return split(row "|", c, "|")
   }
+  function template_row(c, files,   cell) {
+    cell = files ? c[files] : ""
+    gsub(/`/, "", cell)
+    return strip(c[2]) == "(example) T1" && strip(cell) == "src/lib.rs"
+  }
   function files_row(c, n, line, cols, files,   task) {
     task = strip(c[2])
-    if (task ~ /[(]example[)]/) return 0
-    if (task !~ /^[A-Za-z0-9._-]+$/) task = line
-    if (!files || n != cols) print "BAD\t" task
+    if (template_row(c, files)) return 0
+    if (!is_id(task)) task = line
+    if (index(c[2], "(example)") || !files || n != cols) print "BAD\t" task
     else files_cell(c[files], task)
     return 1
   }
   function separator(row) { return row ~ /^[ \t]*[|]([ \t]*:?-+:?[ \t]*[|])+([ \t]*:?-+:?)?[ \t]*$/ }
-  function read_files(   l, name, line, row_max, long, sep, sec, fence, held, wide, top, at, rows, cols, files, c, n, table, was) {
+  function files_column(c, n,   at) {
+    at = column(c, n, "files")
+    return column(c, at, "files") ? 0 : at
+  }
+  function is_header(c,   name) {
+    name = tolower(c[2]); gsub(/[`*]/, "", name)
+    name = strip(name)
+    return name == "task" || name ~ /^task ?id($|[^a-z0-9._-])/
+  }
+  function read_files(   l, mark, rest, open, bare, line, row_max, long, sep, sec, fence, held, top, at, rows, cols, files, c, n, table, was) {
     row_max = 8000
     while ((getline l) > 0) {
       line++; sub(/\r$/, "", l)
       was = table; table = 0
-      if (l ~ /^[ \t]*(```|~~~)/) { fence = fence ? 0 : line; continue }
-      if (fence) continue
+      mark = ""
+      if (match(l, /^[ \t]*(```+|~~~+)/)) { mark = strip(substr(l, 1, RLENGTH)); rest = substr(l, RLENGTH + 1) }
+      if (fence) {
+        if (index(mark, open) == 1 && strip(rest) == "") fence = 0
+        continue
+      }
+      if (mark != "" && !(mark ~ /^`/ && index(rest, "`"))) { fence = line; open = mark; continue }
       table = (l ~ /^[ \t]*[|]/)
       long = length(l) > row_max
       sep = !long && separator(l)
       if (held != "") {
         n = row_cells(held, c)
-        name = tolower(c[2]); gsub(/[`*]/, "", name)
-        if (sep && (top || strip(name) ~ /^task ?id$/)) { cols = n; files = column(c, n, "files"); held = ""; continue }
+        if (sep && is_header(c)) {
+          cols = n; files = files_column(c, n); held = ""; continue
+        }
         rows += files_row(c, n, at, cols, files); held = ""
+        if (sep && top) files = 0
       }
-      if (wide && sep) files = 0
-      wide = 0
       if (l ~ /^## /) { sec = (tolower(l) ~ /^## slices and tasks/); files = 0 }
-      if (!sec || !table || sep) continue
-      if (long) { print "BAD\t" line; rows++; wide = !was; continue }
-      held = l; at = line; top = !was
+      if (!sec) continue
+      if (!table) {
+        bare = was ? l : ""; gsub(/\\[|]/, "", bare)
+        if (l !~ /^#/ && (index(bare, "|") || l ~ /^[ \t]*:?-+:?[ \t]*[|]/)) { print "BAD\t" line; rows++; table = 1 }
+        continue
+      }
+      if (sep) continue
+      held = long ? "|" : l; at = line; top = !was
     }
     if (held != "") rows += files_row(c, row_cells(held, c), at, cols, files)
     if (fence) print "BAD\t" fence

@@ -70,6 +70,32 @@ never_run() {
 }
 check "plan text is never run or expanded against the folder" never_run
 
+for bad in 'Makefile?' '?' 'caf'$'\xc3\xa9' 'Make$x' 'a\b' 'Makefile:3' 'Makefile(new)' '`Makefile`<br>`Dockerfile`' '.' './' '..' 'src/{}.rs' '{}' 'x{ }' '/' \
+  '`a.rs`/`b.rs`' '`a.rs`+`b.rs`' '`src/a.rs``src/b.rs`' 'd/`a.rs`' '`a`.rs' $'d/{a\003b}.rs'; do
+  check "an unreadable word is BAD, not dropped or joined: $(printf %q "$bad")" is_cell "$bad e.rs" 'FILE T1 e.rs;BAD T1'
+done
+check "pure ASCII punctuation is dropped" is_cell 'e.rs - -> & + () ""' 'FILE T1 e.rs'
+check "backticked paths beside brackets and punctuation are not joined" is_cell '(`a.rs`), `b.rs`. {`c/d`,`c/e`}' 'FILE T1 a.rs;FILE T1 b.rs;FILE T1 c/d;FILE T1 c/e'
+check "doubled slashes and dot folders are normalised" is_cell 'src//a.rs src/./b.rs src/. a/././/c' 'FILE T1 src/a.rs;FILE T1 src/b.rs;FILE T1 src/;FILE T1 a/c'
+check "an unpaired backtick is BAD and its words stay" is_cell 'a.rs `b.rs c.rs' 'FILE T1 a.rs;FILE T1 b.rs;FILE T1 c.rs;BAD T1'
+
+check "a row after a blank line and before a separator is read, and later rows are BAD" is_plan 'FILE T1 a.rs;FILE T2 b.rs;BAD T3' "$HEAD3" '| T1 | n | a.rs |' '' '| T2 | n | b.rs |' '|---|---|---|' '| T3 | n | c.rs |'
+check "a task named Files before a separator is not a header" is_plan 'FILE T1 a.rs;WORD T2 x' "$HEAD3" '| T1 | n | a.rs |' '' '| T2 | Files | x |' '|---|---|---|'
+check "a row with a Files cell inside a table is not a header" is_plan 'FILE x b.rs;FILE T2 c.rs' "$HEAD3" '| x | Files | b.rs |' '|---|---|---|' '| T2 | n | c.rs |'
+check "a header with a suffix directly under a table is a header" mid_header 'Task id (S2)'
+check "a Task header directly under a table is known" mid_header 'Task'
+check "a table headed Task is read" is_plan 'FILE T1 a.rs' '## Slices and tasks' '| Task | Files |' '|---|---|' '| T1 | a.rs |'
+check "a table with another first cell gives visible BAD lines" is_plan 'BAD Id;BAD T1' '## Slices and tasks' '| Id | Files |' '|---|---|' '| T1 | a.rs |'
+check "a row with a Files cell and no digit is not taken for a header" is_plan 'FILE T1 a.rs;WORD Parser x' "$HEAD3" '| T1 | n | a.rs |' '' '| Parser | Files | x |' '|---|---|---|'
+check "a row without its leading pipe after a table is BAD" is_plan 'FILE T1 a.rs;BAD 6;BAD 7;FILE T4 d.rs' "$HEAD3" '| T1 | n | a.rs |' 'T2 | n | b.rs |' 'T3 | n | c.rs' '| T4 | n | d.rs |'
+check "a table without outer pipes is BAD" is_plan 'FILE T1 a.rs;BAD 8;BAD 9' "$HEAD3" '| T1 | n | a.rs |' '' 'Task id | Name | Files' '---|---|---' 'T2 | n | b.rs'
+check "a fence is closed only by its own marker" is_plan 'FILE T1 a.rs;FILE T3 c.rs' "$HEAD3" '| T1 | n | a.rs |' '````' '~~~' '```' '````x' '| T2 | n | b.rs |' '`````' '| T3 | n | c.rs |'
+check "a backtick line that is not a fence hides nothing" is_plan 'FILE T1 a.rs' "$HEAD3" '```x``` inline' '| T1 | n | a.rs |'
+check "only the template's example row is skipped" is_plan 'BAD 6;BAD 7;FILE T1 a.rs' "$HEAD3" '| (example) T1 | Parser | `src/lib.rs` |' '| (example) T1 | n | other.rs |' '| (example) T2 | n | src/lib.rs |' '| T1 | n | a.rs |'
+check "two Files columns make the rows BAD" is_plan 'BAD T1' '## Slices and tasks' '| Task id | Files | Files |' '|---|---|---|' '| T1 | a.rs | b.rs |'
+check "a new section forgets the header" is_plan 'FILE T1 a.rs;BAD T2' "$HEAD3" '| T1 | n | a.rs |' '## Slices and tasks' '| T2 | n | b.rs |'
+check "a very long row inside a table and a stray separator keep the header" is_plan 'FILE T1 a.rs;BAD 6;FILE T2 b.rs' "$HEAD3" '| T1 | n | a.rs |' "| $(printf '%09000d' 0) |" '|---|---|---|' '| T2 | n | b.rs |'
+
 NAMES=(a b_1 c-2 .d x@y z+w Ee)
 SEPS=(' ' ', ' '; ' ',')
 gen_group() {
@@ -120,18 +146,76 @@ any_input() {
 seed_rng 2611
 check "property: any input ends in entries or BAD, never a crash" any_input
 
-rep() { awk -v s="$1" -v n="$2" 'BEGIN { for (i = 0; i < n; i++) printf "%s", s }'; }
+WORDS=(a 1 b.rs / . .. '*' '?' '`' '{' '}' ',' ';' ':' '(' ')' '<br>' '\' '$' '-' '+' "'" '"' '!' '|' $'\001' $'\003' $'\xc3\xa9' $'\xe2\x80\x94' 'n/a')
+gen_word() {
+  local i k=$((RANDOM % 6 + 1))
+  WORD=''
+  for ((i = 0; i < k; i++)); do pick "${WORDS[@]}"; WORD="$WORD$PICK"; done
+  [[ $WORD == *[a1]* ]] || WORD="${WORD}a"
+}
+no_word_is_lost() {
+  local n out
+  printf '%s\n' "$HEAD3" > "$W/any"
+  for ((n = 1; n <= 600; n++)); do gen_word; printf '| T%s | n | zz/anchor %s |\n' "$n" "$WORD"; done >> "$W/any"
+  out=$(plan_files < "$W/any" | awk -F'\t' '{ n[$2]++ } $1 == "BAD" { bad[$2] = 1 } END { for (i = 1; i <= 600; i++) if (n["T" i] < 2 && !bad["T" i]) print "T" i }')
+  [ -z "$out" ] || { grep -aE "^\| ($(paste -sd '|' - <<<"$out")) " "$W/any" | head -5; return 1; }
+}
+seed_rng 3107
+check "property: every word with a letter or digit gives an entry or BAD" no_word_is_lost
+
+gen_rows() {
+  local n id row name
+  printf '%s\n' "$HEAD3"; ROWS=()
+  for ((n = 1; n <= 12; n++)); do
+    pick "T$n" "T$n" "T-taskid-$n" "**T$n**" "(example) T1" "Task$n"; id=$PICK
+    pick n n Files 'Task id' Slice; name=$PICK
+    row="| $id | $name | m$n/f |"
+    case $((RANDOM % 12)) in
+      0) echo ;; 1) echo '|---|---|---|' ;; 2) printf '\n| Task id | Name | Files |\n|---|---|---|\n' ;;
+      3) echo '| Slice | Goal | Notes |'; echo '|---|---|---|' ;; 4) row=${row#| } ;; 5) printf '```\n~~~\n```\n' ;;
+    esac
+    printf '%s\n' "$row"; ROWS+=("$id")
+    [ $((RANDOM % 4)) != 0 ] || echo '|---|---|---|'
+  done
+}
+no_row_is_lost() {
+  local k n out line
+  for ((k = 0; k < 60; k++)); do
+    gen_rows > "$W/gen"; mv "$W/gen" "$W/any"
+    out=$(plan_files < "$W/any")
+    for ((n = 1; n <= 12; n++)); do
+      grep -qF "m$n/f" <<<"$out" && continue
+      line=$(grep -nF "m$n/f" "$W/any" | cut -d: -f1)
+      grep -qxF -e "BAD"$'\t'"${ROWS[n - 1]}" -e "BAD"$'\t'"$line" <<<"$out" || { echo "row $n lost"; cat "$W/any"; return 1; }
+    done
+  done
+}
+seed_rng 977
+check "property: every task row gives an entry or BAD" no_row_is_lost
+
+rep() { S="$1" awk -v n="$2" 'BEGIN { for (i = 0; i < n; i++) printf "%s", ENVIRON["S"] }'; }
 in_time() { timeout 20 bash -c '. "$1"; plan_files' _ "$PS_SH" < "$W/any"; }
+word_of() { printf '%s/a' "$(rep d $(($1 - 2)))"; }
+check "a word of 1000 characters is read" is_cell "$(word_of 1000)" "FILE T1 $(word_of 1000)"
+check "a word of 1001 characters is BAD and not printed" is_cell "$(word_of 1001) e.rs" 'FILE T1 e.rs;BAD T1'
+output_is_small() {
+  { printf '%s\n' "$HEAD3"; rep "| T1 | n | $(rep d 4000)/{$(rep a, 1900)a} |"$'\n' 125; } > "$W/any"
+  local bytes; bytes=$(in_time | wc -c)
+  [ "$bytes" -lt 10000 ] || { echo "$bytes bytes of output"; return 1; }
+}
+check "long words do not blow up the output of a 1 MB plan" output_is_small
+lines_are() { local got; got=$(in_time | wc -l); [ "$got" -eq "$1" ] || { echo "$2 '$3': $got lines, not $1"; return 1; }; }
 big_is_quick() {
-  local unit
-  for unit in ' ' ')' '{' '{a,' '{a}' '`' './' 'a ' '\|' '|'; do
+  local i unit units=(' ' ')' '{' '{a,' '{a}' '`' './' 'a ' '\|' '|') one=(1 1 1 1 1 2 1 1 1 2) many=(120 120 120 240 120 120 120 24120 120 120)
+  for i in "${!units[@]}"; do
+    unit=${units[i]}
     { printf '%s\n' "$HEAD3"
       printf '| T1 | n | '; rep "$unit" $((450000 / ${#unit})); printf ' |\n'
       rep "$unit" $((450000 / ${#unit}))
     } > "$W/any"
-    in_time | grep -q '^BAD' || { echo "one long row of '$unit'"; return 1; }
+    lines_are "${one[i]}" 'one long row of' "$unit" || return 1
     { printf '%s\n' "$HEAD3"; rep "| T1 | n | $(rep "$unit" $((7900 / ${#unit})))x |"$'\n' 120; } > "$W/any"
-    in_time | grep -q . || { echo "many rows of '$unit'"; return 1; }
+    lines_are "${many[i]}" 'many rows of' "$unit" || return 1
   done
 }
 check "a plan near 1 MB is read in bounded time" big_is_quick
