@@ -12,7 +12,7 @@ OVERLAP: FEAT-b (approved, last commit 24/12/2026)
   possible: src/ui/ (planned here), src/ui/menu.rs (planned there)
 UNREADABLE: FEAT-c T3 (Files)
 NOTE: new or shortened name: SKILL.md (FEAT-c T4)
-NOT SEEN: uncommitted or unpushed work, forks, branches no marker names
+NOT SEEN: uncommitted or unpushed work, forks, branches no marker names, new top-level names without an extension
 OVERLAP CHECK: 1 item overlaps, 1 cell unreadable
 ```
 

@@ -5,7 +5,7 @@ Item: `FEAT-overlap`. Only what this item changes. Skill paths are under `templa
 ## Words used
 
 - **Item:** one feature or bug, with a folder in `docs/plan/items/` (`template/docs/parallel-items.md`).
-- **Open item:** an item a branch picks, whose `docs/plan/archive/<id>/` is not on `origin/main`.
+- **Open item:** an item a branch picks, or one with an approval marker in `docs/plan/items/<id>/` on `origin/main`, whose `docs/plan/archive/<id>/` is not on `origin/main`.
 - **Entry:** one file or folder an item plans or has changed.
 - **Overlap:** two entries that are equal, or where one is a folder holding the other.
 
@@ -61,12 +61,13 @@ Steps for one cell:
 4. Read the item folders in the tip's tree, `docs/plan/items/*` and then `docs/plan/archive/*`. Leave out ids archived on `origin/main`.
 5. Pick the item. On `item/<id>` it is `<id>`. On any other branch copy the markers' text into a temporary folder and call `item_named` on it. Copy only ordinary files whose id matches the id rule.
 6. Skip the item being checked. Join a local and an `origin` branch of the same item.
-7. Label it `approved` when line 2 of its marker is the blob hash of its `plan.md` and line 3 is its id. Otherwise label it `not approved`.
+7. Add every open item with a marker on `origin/main` that no branch in step 5 picked, read from `origin/main`. An item merged part way, or finished and not yet closed, is still open. An item on `origin/main` with no marker is not added. Accepted by the owner, 26/12/2026, msg: "Yes".
+8. Label it `approved` when line 2 of its marker is the blob hash of its `plan.md` and line 3 is its id. Otherwise label it `not approved`.
 
 ## Listing and comparing (T2)
 
 - Planned entries: the plan at the branch tip, from `items/<id>/`, or from `archive/<id>/` when closed. For the item being checked, use the working copy, because it may not be committed yet. Refuse a link. A plan over 1 MB is unreadable.
-- A `WORD` counts only when it is a top-level name in `origin/main` or in either item's tip, such as `Makefile`. Otherwise it is ignored and never printed.
+- A `WORD` counts only when it is a top-level name in `origin/main` or in either item's tip, such as `Makefile`. Otherwise it is ignored and never printed, so two plans adding the same new top-level name are not matched; the `NOT SEEN` line says so (accepted by the owner, 26/12/2026, msg: "Yes").
 - Changed entries: `git diff-tree -r --no-renames --name-only -z` from the merge base with `origin/main` to the tip. With no merge base, as in a shallow clone, print `UNREADABLE: <id> (changed files)`.
 - Leave out `docs/plan/` on both sides.
 - Compare by exact name, then by walking up each entry's parent folders. Do not use a pattern engine or shell glob.
@@ -80,7 +81,7 @@ OVERLAP: FEAT-b (approved, last commit 24/12/2026)
   possible: src/ui/ (planned here), src/ui/menu.rs (planned there)
 UNREADABLE: FEAT-c T3 (Files)
 NOTE: new or shortened name: SKILL.md (FEAT-c T4)
-NOT SEEN: uncommitted or unpushed work, forks, branches no marker names
+NOT SEEN: uncommitted or unpushed work, forks, branches no marker names, new top-level names without an extension
 OVERLAP CHECK: 1 item overlaps, 1 cell unreadable
 ```
 
