@@ -2,20 +2,172 @@
 set -u -o pipefail
 export LC_ALL=C
 
+NO_SETTINGS='git cannot read its settings'
+NO_FETCH='main could not be fetched'
+NO_COMPARE='git cannot compare this branch with main'
+NO_TRIAL='git cannot work out what main changes'
+
 refuse() { printf 'REFUSED: %s\n' "$1"; exit 2; }
+refuse_terminal() { printf 'REFUSED: %s\nOWNER TERMINAL: this step needs the owner'"'"'s own terminal\n' "$1"; exit 2; }
 unbuilt() { printf 'FAILED: %s is not built yet. Nothing was changed\n' "$1"; exit 4; }
 
-quiet_git() { git --no-optional-locks -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+hooks_off=()
+export MERGE_MAIN_OFF=false
+quiet_git() {
+  git --no-optional-locks --no-replace-objects -c core.hooksPath=/dev/null -c core.fsmonitor=false ${hooks_off[@]+"${hooks_off[@]}"} "$@"
+}
+mute_config_hooks() {
+  local key seen=''
+  while IFS= read -r -d '' key; do
+    [ "$key" != / ] || { seen=1; break; }
+    hooks_off+=("--config-env=${key%.event}.enabled=MERGE_MAIN_OFF")
+  done < <(quiet_git config -z --name-only --get-regexp '^hook\..*\.event$' 2>/dev/null; [ $? -gt 1 ] || printf '/\0')
+  [ -n "$seen" ]
+}
+merge_git() {
+  quiet_git -c rerere.enabled=false -c rerere.autoUpdate=false -c merge.autoStash=false -c pull.twohead=ort -c submodule.recurse=false "$@"
+}
 check_links() {
   bash "$1/../plan-approval/check-links.sh" "$2" >/dev/null 2>&1 ||
     refuse 'the link check of docs/plan did not pass. Run it from the project root, and allow no link under docs/plan'
 }
 
+fetch_origin() {
+  quiet_git -c gc.auto=0 -c maintenance.auto=false fetch "$@" </dev/null >/dev/null 2>&1 || refuse_terminal "$NO_FETCH"
+}
+fetch_main() {
+  local shallow args=(-q --no-tags --no-recurse-submodules --no-prune --no-write-fetch-head --refmap=)
+  local spec=+refs/heads/main:refs/remotes/origin/main
+  export GIT_TERMINAL_PROMPT=0
+  if [ -z "${GIT_SSH_COMMAND-}${GIT_SSH-}" ]; then
+    quiet_git config --get core.sshCommand >/dev/null 2>&1
+    case $? in 0) ;; 1) export GIT_SSH_COMMAND='ssh -o BatchMode=yes' ;; *) refuse "$NO_SETTINGS" ;; esac
+  fi
+  quiet_git config --get remote.origin.url >/dev/null 2>&1
+  case $? in 0) ;; 1) refuse_terminal "$NO_FETCH" ;; *) refuse "$NO_SETTINGS" ;; esac
+  shallow=$(quiet_git rev-parse --is-shallow-repository 2>/dev/null) || refuse 'git cannot tell how much history is here'
+  [ "$shallow" = false ] || fetch_origin "${args[@]}" --unshallow origin "$spec" '+refs/heads/*:refs/remotes/origin/*' '^refs/heads/HEAD'
+  fetch_origin "${args[@]}" origin "$spec"
+  shallow=$(quiet_git rev-parse --is-shallow-repository 2>/dev/null) && [ "$shallow" = false ] ||
+    refuse_terminal 'the history is still partial, so main cannot be merged safely'
+  main_id=$(quiet_git rev-parse -q --verify 'refs/remotes/origin/main^{commit}' 2>/dev/null) ||
+    refuse_terminal "$NO_FETCH"
+}
+
+listed() {
+  local name at=$top/$2 found=1 seen=''
+  while IFS= read -r -d '' name; do
+    [ "$name" != / ] || { seen=1; break; }
+    [ "$1" = -c ] || name=${name:0:${#2}}
+    { [ "$name" = "$2" ] || { [ ! -L "$at" ] && [ "$top/$name" -ef "$at" ]; }; } && found=0
+  done < <(quiet_git -C "$top" ls-files -z "$1" -- ":(icase,literal)$2" 2>/dev/null && printf '/\0')
+  [ -n "$seen" ] || refuse 'git cannot list the ignored files'
+  return "$found"
+}
+in_the_way() {
+  local repos
+  [[ -d $top/$1 && ! -L $top/$1 ]] || { ! listed -c "$1"; return; }
+  repos=$(find "$top/$1" -name .git -print 2>/dev/null) || refuse 'git cannot list the ignored files'
+  [ -n "$repos" ] || listed -o "$1"
+}
+overwrites() {
+  local rest=$1 at=$top
+  while :; do
+    at+=/${rest%%/*}
+    [ -e "$at" ] || [ -L "$at" ] || return 1
+    [[ $rest == */* && -d $at && ! -L $at ]] || break
+    rest=${rest#*/}
+  done
+  in_the_way "${at#"${top%/}"/}"
+}
+writable() {
+  local at=$top/$1
+  [ ! -f "$at" ] || [ -L "$at" ] || [ -w "$at" ] || return 1
+  while at=${at%/*}; [ ! -d "$at" ]; do :; done
+  [ -w "$at" ]
+}
+
+check_flags() {
+  local entry name seen=''
+  while IFS= read -r -d '' entry; do
+    [ "$entry" != / ] || { seen=1; break; }
+    name=${entry:2}
+    case ${entry:0:1} in [a-z]) ;; S) [ -e "$top/$name" ] || [ -L "$top/$name" ] || continue ;; *) continue ;; esac
+    quiet_git -C "$top" diff-tree -r --quiet HEAD "$1" -- ":(literal)$name" >/dev/null 2>&1
+    case $? in
+      0) ;;
+      1) refuse 'a file that main changes is marked assume-unchanged or skip-worktree here, so local edits to it cannot be seen. Clear the mark first' ;;
+      *) refuse "$NO_TRIAL" ;;
+    esac
+  done < <(quiet_git -C "$top" ls-files -v -z 2>/dev/null && printf '/\0')
+  [ -n "$seen" ] || refuse "$NO_TRIAL"
+}
+
+check_paths() {
+  local tree status path seen='' ignored='' locked='' marker
+  marker=$(quiet_git rev-parse --show-prefix 2>/dev/null)docs/plan/APPROVED || refuse "$NO_TRIAL"
+  [[ ! -e $top/$marker && ! -L $top/$marker ]] || listed -c "$marker" ||
+    refuse 'docs/plan/APPROVED is here but git does not track it. Move it first'
+  tree=$(merge_git merge-tree --write-tree --no-messages HEAD "$main_id" 2>/dev/null)
+  case $? in
+    0) ;;
+    1) [[ $tree == *$'\n'* ]] ||
+      refuse_terminal 'main and this branch clash in a way that leaves no file to resolve, such as a split folder rename' ;;
+    *) refuse "$NO_TRIAL" ;;
+  esac
+  tree=${tree%%$'\n'*}
+  check_flags "$tree"
+  writable "$marker" || locked=1
+  while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+    [ "$status" != end ] || { seen=1; break; }
+    [ "$status" != A ] || ! overwrites "$path" || ignored=1
+    writable "$path" || locked=1
+  done < <(quiet_git diff-tree -r -z --no-renames --name-status HEAD "$tree" 2>/dev/null && printf 'end\0\0')
+  [ -n "$seen" ] || refuse "$NO_TRIAL"
+  [ -z "$ignored" ] || refuse 'main adds a file where an ignored file is here. Git would overwrite it. Move it first'
+  [ -z "$locked" ] || refuse_terminal 'a file or folder that main changes cannot be written'
+}
+
+marker_gone() { [[ ! -e docs/plan/APPROVED && ! -L docs/plan/APPROVED ]]; }
+drop_marker() { quiet_git rm -q -f --ignore-unmatch -- docs/plan/APPROVED >/dev/null 2>&1; }
+half_done() {
+  local open='No merge is open' marker='is not there'
+  [ ! -e "$gitdir/MERGE_HEAD" ] || { open='A merge is open'; ! mute_config_hooks || drop_marker; }
+  marker_gone || marker='is still there'
+  printf 'FAILED: git did not finish the merge. %s. docs/plan/APPROVED %s\n' "$open" "$marker"
+  exit 4
+}
+unmerged_count() {
+  local n
+  n=$(quiet_git diff --no-relative --name-only --diff-filter=U -z 2>/dev/null | tr -cd '\0' | wc -c) || return 1
+  echo $((n))
+}
+
+open_merge() {
+  local head=$1 merged count left
+  merge_git merge --no-ff --no-commit --no-log --no-squash --no-autostash \
+    -m "Merge origin/main $main_id into $branch" "$main_id" >/dev/null 2>&1
+  merged=$?
+  mute_config_hooks || half_done
+  [ "$merged" -le 1 ] && [ "$(cat "$gitdir/MERGE_HEAD" 2>/dev/null)" = "$main_id" ] || half_done
+  count=$(unmerged_count) || half_done
+  [ "$merged" = 0 ] || [ "$count" -gt 0 ] || half_done
+  drop_marker || half_done
+  left=$(quiet_git ls-files -- docs/plan/APPROVED 2>/dev/null) && [ -z "$left" ] && marker_gone || half_done
+  count=$(unmerged_count) || half_done
+  printf 'MERGE: main %s is open in this branch, not committed. Conflicts: %s\n' "$main_id" "$count"
+  printf 'MERGE: this branch was at %s before it\n' "$head"
+  printf 'MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves\n'
+  exit $((count > 0))
+}
+
 merge_main() {
-  local here=${0%/*} vars var gitdir top branch id name changed
+  local here=${0%/*} vars var gitdir top branch id name changed head main_id usage
   local needed=(item_resolve item_named item_branch_of item_branch_valid item_id_valid item_first_link item_no_link_below)
 
   { [ $# = 0 ] || { [ $# = 1 ] && [ "$1" = --back-out ]; }; } || refuse 'the only argument this script takes is --back-out'
+  unset GIT_NAMESPACE GIT_CURL_VERBOSE "${!GIT_TRACE@}"
+  export GIT_TRACE2=0 GIT_TRACE2_EVENT=0 GIT_TRACE2_PERF=0
   vars=$(git rev-parse --local-env-vars 2>/dev/null) || refuse 'git cannot be run'
   for var in $vars GIT_{LITERAL,GLOB,NOGLOB,ICASE}_PATHSPECS; do
     case $var in GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS) ;; *) unset "$var" ;; esac
@@ -30,6 +182,7 @@ merge_main() {
   gitdir=$(quiet_git rev-parse --absolute-git-dir 2>/dev/null) || refuse 'this folder is not in a git repository'
   top=$(quiet_git rev-parse --show-toplevel 2>/dev/null) && [[ $(pwd -P)/ == "${top%/}"/* ]] ||
     refuse 'git reads another folder than this project. Check the core.worktree setting'
+  mute_config_hooks || refuse "$NO_SETTINGS"
   item_branch_of .
   branch=$item_branch
   [ -n "$branch" ] || refuse 'no branch is checked out, or git cannot read it'
@@ -63,10 +216,23 @@ merge_main() {
   case $? in
     1) ;;
     0) refuse 'this branch has a mergeOptions setting, which can change how the merge is done. Remove it first' ;;
-    *) refuse 'git cannot read its settings' ;;
+    *) refuse "$NO_SETTINGS" ;;
   esac
 
-  unbuilt 'the fetch and merge step'
+  head=$(quiet_git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) || refuse 'this branch has no commit'
+  usage=$(quiet_git merge-tree -h 2>&1)
+  [[ $usage == *--write-tree* ]] || refuse 'git 2.38 or later is needed'
+  fetch_main
+  quiet_git merge-base --is-ancestor "$main_id" "$head" 2>/dev/null
+  case $? in
+    0) printf 'MERGE: this branch already holds main %s\n' "$main_id"; exit 3 ;;
+    1) ;;
+    *) refuse "$NO_COMPARE" ;;
+  esac
+  quiet_git merge-base "$head" "$main_id" >/dev/null 2>&1
+  case $? in 0) ;; 1) refuse 'this branch and main share no history' ;; *) refuse "$NO_COMPARE" ;; esac
+  check_paths
+  open_merge "$head"
 }
 
 merge_main "$@"
