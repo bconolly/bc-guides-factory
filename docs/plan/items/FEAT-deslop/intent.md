@@ -1,6 +1,6 @@
 # Intent: plainer mockups from the artificer (FEAT-deslop)
 
-Status: draft, 26/12/2026. Not approved. No code until the owner approves `plan.md`.
+Status: approved with `plan.md`, 26/12/2026.
 
 What the owner intends: "See what we can add to our UX agent", then "Yes, draft the plan for all seven additions". The seven came from a LinkedIn post by Addy Osmani on fixing AI-generated UI and the `deslop-ui` skill by Grant Evans (`gwevans/skills` on GitHub), compared with `.claude/agents/artificer.md`.
 

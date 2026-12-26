@@ -1,6 +1,6 @@
 # Plan: plainer mockups from the artificer (FEAT-deslop)
 
-Status: draft, 26/12/2026. Not approved. No code until the owner approves this plan. AC ids are local to this item; outside its folder write `FEAT-deslop/AC-1`.
+Status: approved by the owner, 26/12/2026. AC ids are local to this item; outside its folder write `FEAT-deslop/AC-1`.
 
 ## Intent
 
@@ -69,4 +69,4 @@ None.
 - [ ] CI security checks in place before PR acceptance
 - [x] Costs considered: no paid service; tokens unknown, see Cost
 - [x] CI planned and deployment assessed: existing suite; not deployed
-- [ ] Plan approved
+- [x] Plan approved: msg: "Yes", 26/12/2026
