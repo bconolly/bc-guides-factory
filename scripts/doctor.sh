@@ -60,20 +60,46 @@ miss() {
   named=1
   echo "MISSING  $name: $why"
   [ -z "$fix" ] || echo "         To fix: $fix"
-  case "$fix" in "brew "*) brew_needed=1 ;; esac
+  case "$fix" in "brew install "*) brew_needed=1 ;; esac
 }
 tool() {
   local name="$1" package="$2" mac="$3" why="$4"
   if found "$name" && ! { [ "$name" = git ] && git_is_placeholder; }; then ok "$name"; return 0; fi
   miss "$name" required "$why" "$mac" "sudo apt-get install $package" "sudo dnf install $package"
 }
+claude_update() {
+  local path link
+  path=$(builtin type -P claude)
+  link=$(command readlink "$path" 2>/dev/null) || link=""
+  update="claude update"; update_note=""
+  case "$link $path" in
+    */Caskroom/claude-code@latest/*) update="brew upgrade claude-code@latest" ;;
+    */Caskroom/claude-code/*) update="brew upgrade claude-code" ;;
+    */node_modules/@anthropic-ai/claude-code/*) update="$npm"; update_note="Do not use sudo with it." ;;
+    */.local/share/claude/versions/*) ;;
+    *)
+      case "$system" in
+        mac) update_note="If Homebrew installed it, claude update does nothing: run brew upgrade claude-code (or brew upgrade claude-code@latest)." ;;
+        apt)
+          if [ -f "$root/etc/apt/sources.list.d/claude-code.list" ] && [ "$path" -ef "$root/usr/bin/claude" ]; then update="sudo apt update && sudo apt upgrade claude-code"
+          else update_note="If apt installed it, run sudo apt update && sudo apt upgrade claude-code instead."; fi ;;
+        dnf)
+          if [ -f "$root/etc/yum.repos.d/claude-code.repo" ] && [ "$path" -ef "$root/usr/bin/claude" ]; then update="sudo dnf upgrade claude-code"
+          else update_note="If dnf installed it, run sudo dnf upgrade claude-code instead."; fi ;;
+      esac ;;
+  esac
+}
 claude_code() {
-  local min_major=2 min_minor=1 min_patch=295 out="" version re='^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})'
+  local min_major=2 min_minor=1 min_patch=295 out="" version why update update_note again="" re='^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})'
   local npm="npm install -g @anthropic-ai/claude-code@latest"
   if ! found claude; then
     miss "Claude Code" required "Armature's agents, skills and hooks run in it (install guide: https://code.claude.com/docs/en/setup)" \
       "brew install --cask claude-code" "$npm" "$npm"
-    case "$system" in apt|dnf) echo "         That command needs Node.js 18 or later." ;; esac
+    case "$system" in
+      apt|dnf)
+        echo "         That command needs Node.js 18 or later. Do not use sudo with it."
+        echo "         The install guide above also has an installer that needs no Node.js." ;;
+    esac
     return 0
   fi
   out="$(command claude --version </dev/null 2>/dev/null)"
@@ -83,9 +109,16 @@ claude_code() {
       { [ $((10#${BASH_REMATCH[2]})) -gt "$min_minor" ] || { [ $((10#${BASH_REMATCH[2]})) -eq "$min_minor" ] && [ $((10#${BASH_REMATCH[3]})) -ge "$min_patch" ]; }; }; }; then
       ok "Claude Code $version"; return 0
     fi
-  else version="(no version number from claude --version)"; fi
-  miss "Claude Code" required "version $version, but $min_major.$min_minor.$min_patch or later is needed: older ones ignore the setting that makes the plan gate block when its hook fails" \
-    "claude update" "claude update" "claude update"
+    why="version $version, but $min_major.$min_minor.$min_patch or later is needed: older ones ignore the setting that makes the plan gate block when its hook fails"
+  else
+    why="claude --version gave no version number; $min_major.$min_minor.$min_patch or later is needed"
+    again="If that does not work, install it again with the guide: https://code.claude.com/docs/en/setup"
+  fi
+  claude_update
+  miss "Claude Code" required "$why" "$update" "$update" "$update"
+  [ "$system" != unknown ] || return 0
+  [ -z "$update_note" ] || echo "         $update_note"
+  [ -z "$again" ] || echo "         $again"
 }
 bwrap_starts() { command bwrap --unshare-user --unshare-pid --unshare-net --ro-bind / / --proc /proc /bin/sh -c : </dev/null >/dev/null 2>&1; }
 sandbox_tool() {
@@ -118,7 +151,7 @@ if [ "$system" = windows ]; then
   failed=1
   echo "MISSING  WSL2: this is a native Windows shell, where Claude Code's Bash sandbox does not run. Run Claude Code inside WSL2."
   echo "         To fix: wsl --install"
-  echo "Run that in PowerShell, then run this check again inside WSL2."
+  echo "Run that in PowerShell as administrator, restart the computer, then run this check again inside WSL2."
 else
   if [ "$wsl1" = 1 ]; then
     failed=1

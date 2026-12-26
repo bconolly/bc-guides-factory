@@ -33,6 +33,7 @@ setup() {
   printf 'Linux version %s\n' "$kernel" > "$d/proc/version"
   without "$s" uname brew xcode-select $ALL
   fake "$d/bin/uname" "echo $u"
+  ln -sf "$(command -v readlink)" "$d/bin/readlink"
   for t in $ALL brew; do fake "$d/bin/$t" 'exit 0'; done
   fake "$d/bin/claude" 'echo "2.1.358 (Claude Code)"'
 }
@@ -131,6 +132,62 @@ claude_is 'printf "\033]0;x\007junk\n"'
 check "control characters in a bad version line are not printed" '[ "$RC" = 1 ] && ! ctrl'
 claude_is 'printf "2.1.358\033[31m\n"'
 check "control characters after a good version are not printed" '[ "$RC" = 0 ] && ! ctrl'
+
+old='echo "2.1.200 (Claude Code)"'
+NPM='npm install -g @anthropic-ai/claude-code@latest'
+extra() { sed -n '/^         To fix: /,$p' <<<"$OUT" | sed -n 's/^         //p' | grep -v '^To fix: '; }
+installed_at() {
+  local s="$1" where="$2" d="$T/s/$1"
+  setup "$s"; rm -rf -- "${d:?}/opt"; mkdir -p "$d/opt/$(dirname "$where")"
+  fake "$d/opt/$where" "$old"; ln -sf "$d/opt/$where" "$d/bin/claude"
+}
+update_is() {
+  doc "$2"; want_fix="$3"; want_extra="$4"
+  check "$1: an old Claude Code gets '$3'" '[ "$RC" = 1 ] && [ "$(named)" = "Claude Code" ] && [ "$(fixes)" = "$want_fix" ] && [ "$(extra)" = "$want_extra" ] && ! has "Homebrew is not installed"'
+}
+for s in mac ubuntu fedora; do
+  installed_at "$s" Caskroom/claude-code/2.1.200/claude; without "$s" brew
+  update_is "$s Homebrew stable" "$s" 'brew upgrade claude-code' ''
+  installed_at "$s" Caskroom/claude-code@latest/2.1.200/claude
+  update_is "$s Homebrew latest" "$s" 'brew upgrade claude-code@latest' ''
+  installed_at "$s" lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe
+  update_is "$s npm" "$s" "$NPM" 'Do not use sudo with it.'
+  installed_at "$s" home/.local/share/claude/versions/2.1.200
+  update_is "$s native installer" "$s" 'claude update' ''
+done
+by_brew='If Homebrew installed it, claude update does nothing: run brew upgrade claude-code (or brew upgrade claude-code@latest).'
+by_apt='If apt installed it, run sudo apt update && sudo apt upgrade claude-code instead.'
+by_dnf='If dnf installed it, run sudo dnf upgrade claude-code instead.'
+for p in mac:"$by_brew" ubuntu:"$by_apt" fedora:"$by_dnf"; do
+  s=${p%%:*}; setup "$s"; fake "$T/s/$s/bin/claude" "$old"
+  update_is "$s unknown install" "$s" 'claude update' "${p#*:}"
+done
+repo_install() {
+  setup "$1"; local d="$T/s/$1"; mkdir -p "$d/usr/bin" "$(dirname "$d$2")"; : > "$d$2"
+  fake "$d/bin/claude" "$old"; ln -sf ../../bin/claude "$d/usr/bin/claude"
+}
+repo_install ubuntu /etc/apt/sources.list.d/claude-code.list
+update_is "apt repository" ubuntu 'sudo apt update && sudo apt upgrade claude-code' ''
+rm -f -- "${T:?}/s/ubuntu/usr/bin/claude"; fake "$T/s/ubuntu/usr/bin/claude" 'exit 0'
+update_is "another claude beside an apt one" ubuntu 'claude update' "$by_apt"
+repo_install fedora /etc/yum.repos.d/claude-code.repo
+update_is "dnf repository" fedora 'sudo dnf upgrade claude-code' ''
+rm -f -- "${T:?}/s/ubuntu/etc/apt/sources.list.d/claude-code.list" "${T:?}/s/fedora/etc/yum.repos.d/claude-code.repo"
+again='If that does not work, install it again with the guide: https://code.claude.com/docs/en/setup'
+setup ubuntu; fake "$T/s/ubuntu/bin/claude" 'exit 1'; doc ubuntu
+check "no version number: says so, and how to install it again" '[ "$RC" = 1 ] && has "claude --version gave no version number; 2.1.295 or later is needed" && [ "$(fixes)" = "claude update" ] && [ "$(extra)" = "$by_apt"$'"'"'\n'"'"'"$again" ]'
+for s in arch freebsd; do
+  setup "$s"; fake "$T/s/$s/bin/claude" "$old"; doc "$s"
+  check "$s: an old Claude Code on an unknown system gets no command" '[ "$RC" = 1 ] && [ -z "$(fixes)" ] && ! grep -qE "sudo|brew|apt|dnf|npm|claude update" <<<"$OUT"'
+done
+for s in ubuntu fedora; do
+  setup "$s"; without "$s" claude; doc "$s"
+  check "$s: the npm command comes with its warning and the other installer" 'has "That command needs Node.js 18 or later. Do not use sudo with it." && has "The install guide above also has an installer that needs no Node.js." && ! has "curl"'
+done
+setup mac; without mac claude; doc mac
+check "mac: no npm advice" '! has Node.js && ! has sudo'
+setup msys; doc msys
+check "native Windows: PowerShell as administrator, then a restart" 'has "Run that in PowerShell as administrator, restart the computer, then run this check again inside WSL2."'
 
 setup ubuntu; printf 'ID=\033]0;pwn\007\nPRETTY_NAME="\033[31mpwn"\n' > "$T/s/ubuntu/etc/os-release"; without ubuntu jq; doc ubuntu
 check "nothing from os-release reaches the terminal" 'has "system is unknown" && ! ctrl && ! has pwn'
