@@ -56,6 +56,7 @@ None of the 25 S50 rows is already fixed.
 - **Unattended runs (T2).** What limits the harm today: `run.sh:131-134` needs an approved root `plan.md`; the gate refuses edits once an item folder appears; `autonomous/check.sh` fails a changed item `plan.md` or `APPROVED` (README line 80). T2 adds a clear refusal at the start and `Edit` denies for item files. It does not deny the folder `docs/plan/items` in the sandbox: srt covers a missing path with an empty folder, which might itself switch the gate to item mode (reasoned from its README, not run).
 - **Guard (T3).** New faults print file and line. Archived records stay unedited. If one fails a new rule, the rule names it as a known exception with a reason.
 - **Reserved names (T7).** One list stays in `pass-env.sh`. Its `refuse` mode becomes a mode that leaves the name out and prints it. A reserved name still never reaches grading.
+- **A seed that already fails (T8).** `tests/active_security_test.sh` draws a new seed on each run. With `PROP_SEED=26965` its property on kept files fails for an ordinary user. The record is damaged, and the running version does not ship the file, so its mark is lost and a later uninstall removes it. AC-112 and `capabilities/active-security/README.md` allow that. T8 stops the test counting such files and changes no installer code. It must be run as an ordinary user, because running as root can hide it.
 - **Seeds (T8).** `github.run_number`, not `run_id`, which is too large for the PowerShell seed. Some checks also need a minimum number of cases: by calculation two in `install_test.sh` would fail for about 2.2% and 0.6% of seeds. Those minimums change in the same task, in both twins, or CI becomes unreliable.
 
 ### Behaviour that does change
@@ -100,7 +101,7 @@ Size counts added and removed lines, tests and root copies included. All sizes a
 | FEAT-tidy-T5 | Deferred check and link checks **[owner]** | FEAT-tidy Clear the S50 list | AC-8, AC-9, AC-13, AC-14 | `template/.claude/skills/build-slice/check-deferred.sh`, `template/.claude/skills/plan-approval/{check-links.sh,SKILL.md}`, `template/.claude/skills/bugfix/SKILL.md`, + root, `tests/{hooks,template}_test.sh` | 220 | for generated record trees, the check reads every record or exits 2 |
 | FEAT-tidy-T6 | Reviewer wording on copied checks **[owner]** | FEAT-tidy Clear the S50 list | AC-10, AC-13 | `template/.claude/agents/{commissar,inquisitor}.md`, + root, `tests/template_test.sh` | 60 | n/a: prose with static checks |
 | FEAT-tidy-T7 | Grading: proxy names and sandbox limits | FEAT-tidy Clear the S50 list | AC-11 | `capabilities/_lib/{pass-env,grade-env}.sh`, `capabilities/benchmark/{replay.sh,run-pilot.sh,RUN-GUIDE.md}`, `capabilities/active-security/README.md`, `tests/{replay,benchmark_pilot}_test.sh` | 140 | for generated lists of names, grading gets exactly the exported names that are not reserved |
-| FEAT-tidy-T8 | New generated cases on each CI run **[owner]** | FEAT-tidy Clear the S50 list | AC-12, AC-13 | `.github/workflows/test.yml`, `tests/{ci,harness_guard,install}_test.sh`, `tests/install.tests.ps1`, other suites whose minimum counts fail for some seeds | 120 | the existing properties, run with at least 50 different seeds before merge |
+| FEAT-tidy-T8 | New generated cases on each CI run **[owner]** | FEAT-tidy Clear the S50 list | AC-12, AC-13 | `.github/workflows/test.yml`, `tests/{ci,harness_guard,install,active_security}_test.sh`, `tests/install.tests.ps1`, other suites whose minimum counts fail for some seeds | 120 | the existing properties, run with at least 50 different seeds before merge |
 
 Each row closes with one task:
 
@@ -111,4 +112,4 @@ Each row closes with one task:
 - T5: S50-T5-fix1-sec-5, S50-T5-fix1-sec-6, S50-T5-fix1-sec-7, S50-T6-fix1-sec-8. Also P2-T3-fix1-code-2 and P2-T3-fix1-code-3, which are closed in `docs/plan/items/FEAT-close/deferred.md`.
 - T6: S50-T7-sec-17, S50-T7-sec-18.
 - T7: T1.10-sec-3, T1.10-sec-4, S1-fix1-sec-3, S1-fix2-sec-2, S1-fix4-code-2, S1-fix7-code-5.
-- T8: S50-T1-code-2.
+- T8: S50-T1-code-2. Also makes the test in S33-T3-flaky-1 pass for any seed; only the owner closes that row.
