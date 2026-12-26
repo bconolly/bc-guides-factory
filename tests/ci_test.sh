@@ -1453,9 +1453,9 @@ unset CY_BASE
 WR="$Y/wr"; mkdir -p "$WR/.github/scripts" "$WR/template/.github/scripts"
 for s in check.sh check-hidden-unicode.sh; do
   cp "$ROOT/.github/scripts/$s" "$WR/.github/scripts/"
-  printf 'echo "template $*"; exit 3\n' > "$WR/template/.github/scripts/$s"
+  printf 'printf "<%%s>\\n" template "$@"; exit 3\n' > "$WR/template/.github/scripts/$s"
   out=$(bash "$WR/.github/scripts/$s" -- a 'b c' 2>&1); rc=$?
-  check "root $s runs the template's, with its arguments and exit status" test "$rc:$out" = '3:template -- a b c'
+  check "root $s runs the template's, with its arguments and exit status" test "$rc:$out" = $'3:<template>\n<-->\n<a>\n<b c>'
 done
 
 check "test.yml bash job runs the template's hidden character check, not skippable" unskippable "$T" bash 'bash template\/\.github\/scripts\/check-hidden-unicode\.sh'
