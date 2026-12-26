@@ -328,3 +328,12 @@ Added 24/12/2026. Authentication, authorisation and roles are as for S40. No net
 | `rag` server to its call log | Information disclosure: the log now also shows when the owner worked | Off unless the owner sets `RAG_MCP_LOG`. The file stays on the owner's computer, and the guide says what it holds | S41-T1 (AC-170) | mitigated (S41-T1) |
 
 Standards: OWASP A01, A03 and A09. Python standard library only.
+
+# Gaps in the CI and guard tests (FEAT-ci-guards, S52) security
+
+No new trust boundary, workflow change or dependency.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| A fix to the guard or workflow checks | Tampering: a loosened rule lets a change or an unpinned action through | The old and new rules were compared on real and generated cases, and the tests for the earlier refusals stay | S52-T1, S52-T2 (FEAT-ci-guards/AC-197, FEAT-ci-guards/AC-198) | mitigated (S52-T1, S52-T2) |
+| `.gitattributes` or git settings to the workflow checks | Tampering: the tests read other bytes than GitHub runs | The bytes read, the bytes git would commit and the bytes a fresh checkout would hold must all match; a git error refuses | S52-T2 | mitigated (S52-T2) |

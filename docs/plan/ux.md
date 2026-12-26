@@ -383,3 +383,12 @@ Two new options and one part of the text report. No screens. The numbers are exa
 - AC-173: No query, entry id, error text, project name or file path from either file reaches a report or an error message. Log lines that cannot be read are counted and shown. If no line can be read, or the eval file is broken, the report is INCOMPLETE with exit 1.
 - AC-174: One report from a real `rag` call log is recorded in `docs/evals.md`. It belongs to the later task RAG-2, not to S41.
 - AC-195: The `rag` server creates its call log so that only its owner can read it. The guide says to keep the call log and the eval file outside any repo. The README check tells options with a hyphen apart. A test feeds a line the server really logged to the report.
+
+# Gaps in the CI and guard tests (FEAT-ci-guards, S52) acceptance criteria, added 26/12/2026
+
+No screens.
+
+- FEAT-ci-guards/AC-196: Each fault named in the notes of tasks 1 to 3 makes at least one check fail, shown first against the old code.
+- FEAT-ci-guards/AC-197: The guard names the same task as before for every commit on main, and its generated merge test passes for 20 different starting numbers.
+- FEAT-ci-guards/AC-198: A comment with "uses" only inside a longer word is accepted. Every unpinned or disguised `uses:` line refused today is still refused.
+- FEAT-ci-guards/AC-199: No check is removed or weakened, and the slowest CI test job stays under 480 seconds.

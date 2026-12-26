@@ -601,3 +601,13 @@ Added 24/12/2026. Blockers, the steps of the switch, risks and decisions: `docs/
 ## S41: rag use
 
 `rag_use.py` joins `capabilities/sre/project/.github/sre/`. It turns the call log and a `hit_rate.py` file into counts, days and scores, and drops all other text as it reads each line. `report.py` keeps the finding rules and the text report. The report schema goes from 2 to 3, so the first S41 run cannot compare with an S40 report: the header says so, and every finding reads "new" once. `mcp_server.py` adds one time field in `_log`. The log is one file per computer, not per project, so the counts cover every project that uses that `rag` install, and the report says so. The limits (30 days, 10 searches, half) are starting values, not measurements.
+
+# Gaps in the CI and guard tests (FEAT-ci-guards, S52) architecture
+
+No change to the design; test files only.
+
+- The guard uses one merge rule, `clean_merge`, on both sides of the cutoff. It finds a check's first version by ancestry over the full history, and reports a git failure instead of reading it as "no such check".
+- `committed_as_read` in `tests/_lib.sh` fails when git settings would make a workflow file that the tests read differ from the committed one that GitHub runs.
+- The two split suites share one part check, `split_part` and `in_part`, in `tests/_lib.sh`.
+- The numbers in `weight()` in `tests/run-all.sh` are average seconds measured in CI. Measure them again when a job gets close to the limit in AC-199.
+- The owner's decisions, D-S52-1 to D-S52-4, are in `docs/plan/archive/FEAT-ci-guards/architecture.md`.

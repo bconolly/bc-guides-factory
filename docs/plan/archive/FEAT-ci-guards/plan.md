@@ -44,7 +44,7 @@ The notes are in the root `docs/plan/deferred.md` and are closed there. Each cha
 | S52-T4 | Wording | S52 Gaps in the CI and guard tests | n/a: wording | `docs/plan/security.md` and the criteria text. Four sentences say exactly what the code does: which CUTOFF values are counted, how a merge at or before the cutoff is judged, what a check first added in two forms needs, and which comments AC-157 refuses. Closes S22-T2-code-4, S23-fix2-code-5 | 10 | n/a: wording |
 | S52-T5 | Even test jobs | S52 Gaps in the CI and guard tests | AC-199 | `tests/run-all.sh`, `docs/harness-changes/FEAT-ci-guards.md`. The numbers in `weight()` are set to the average seconds measured in CI, so the five test jobs take about the same time. No test is added, removed or changed | 10 | n/a: numbers only; every suite still runs in exactly one job, checked by the existing tests |
 
-### Closed without a fix
+## Closed without a fix
 
 | Note | Why |
 |---|---|
