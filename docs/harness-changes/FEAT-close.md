@@ -27,3 +27,5 @@
 | 26/12 | P2 | P2-T3-fix1 | .claude/skills/intent-interview/SKILL.md | changed | Byte for byte copy of the template file: the item folder command uses `--item`. Owner approved, 25/12/2026. | AC-56 |
 | 26/12 | P2 | P2-T3-fix1 | .claude/skills/close-feature/SKILL.md | added | Byte for byte copy of the template file. Owner approved, 25/12/2026. | AC-55, AC-56 |
 | 26/12 | P2 | P2-T3-fix1 | .claude/skills/close-feature/close-check.sh | added | Byte for byte copy of the template file. Owner approved, 25/12/2026. | AC-55 |
+| 26/12 | P2 | P2-T3-fix1 | tests/hooks_test.sh | changed | The refused ids now include `-x`, `--root`, `--archive` and `--branch`, the resolver refuses `item/-x`, and the property's own id rule follows. No check removed or weakened. | AC-55, AC-56 |
+| 26/12 | P2 | P2-T3-fix1 | tests/two_features_test.sh | changed | The fixed parts it looks for in the documented commands now come from tests/_lib.sh. No check removed or weakened. | AC-57 |
