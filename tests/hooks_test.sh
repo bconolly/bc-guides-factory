@@ -705,7 +705,7 @@ check "property (40 cases, seed $CDSEED): an id is done only if a record has it 
 
 IR="$P/ir"; mkdir -p "$IR"; git -C "$IR" init -q; git -C "$IR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 BASE0=$(git -C "$IR" rev-parse HEAD)
-item_id_ok() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$1" != . ] && [ "$1" != .. ]; }
+item_id_ok() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$1" != . ] && [ "$1" != .. ] && [[ "$1" != -* ]]; }
 shared_hash() { (cd "$1/docs/plan" && git hash-object intent.md architecture.md security.md | git hash-object --stdin); }
 item_marker() { printf '20/12/2026\n%s\n%s\n' "$1" "$2"; }
 root_marker() { printf '20/12/2026\n%s\n' "$(shared_hash "$1")" > "$1/docs/plan/APPROVED"; }
@@ -783,7 +783,7 @@ check "ITEM fail closed: a legacy-valid plan does not allow code on a detached H
 on_branch item/feat-a
 check "ITEM fail closed: a legacy-valid plan does not allow code with git missing while items/ exists" with_path "$NOGIT" denied "$IR" "$SRC"
 
-hostile_ids=('..' '.' 'a/b' '../x' 'a/../b' '' 'x/' '/x' 'é' 'a b' "$(printf 'a\tb')" "$(printf 'a\001b')" 'a;b' '$(x)' '`x`' 'a*' 'x\y' "$(printf 'a\303\251')")
+hostile_ids=('..' '.' 'a/b' '../x' 'a/../b' '' 'x/' '/x' 'é' 'a b' "$(printf 'a\tb')" "$(printf 'a\001b')" 'a;b' '$(x)' '`x`' 'a*' 'x\y' "$(printf 'a\303\251')" '-x' '--root' '--archive' '--branch')
 for id in "${hostile_ids[@]}"; do
   fresh_items_repo; approve_item feat-a; approve_item "$id"; root_marker "$IR"
   on_branch "item/$id"; label=$(printf '%s' "$id" | od -An -c | tr -s ' ' | head -1)
@@ -1051,7 +1051,8 @@ as_branch() { local -x FAKE_REF="refs/heads/$1" PATH="$FAKE:$PATH"; shift; "$@";
 fresh_items_repo; approve_item feat-a
 check "ITEM fake git: control, a name from the fake git reaches the gate" as_branch item/feat-a allowed "$IR" "$SRC"
 mkdir -p "$IR/docs/plan/items/a"
-for br in item/. item/.. item/a/../feat-a; do
+approve_item -x
+for br in item/. item/.. item/a/../feat-a item/-x; do
   check "ITEM fake git: the resolver itself refuses $br" as_branch "$br" resolves '|1'
 done
 
