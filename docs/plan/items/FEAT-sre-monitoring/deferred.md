@@ -6,8 +6,12 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
-| S42-T1-code-1 | S42-T1 | a criterion written in another form, such as a checkbox or a heading, is dropped silently; show the count found and the lines that name an id but were not read (capabilities/sre/project/.github/sre/baseline.py:167) | commissar | planned in S42-T2 |
-| S42-T1-code-7 | S42-T1 | the 16-dot limit is tested from above only; let the ordinary TOML property use keys of up to 16 dots (tests/sre_test.sh:2358) | commissar | planned in S42-T2 |
-| S42-T1-sec-2 | S42-T1 | mismatched code fences, or an item prefix over 64 characters, can hide a criterion silently (capabilities/sre/project/.github/sre/baseline.py) | inquisitor | planned in S42-T2 |
+| S42-T1-code-1 | S42-T1 | a criterion written in another form, such as a checkbox or a heading, is dropped silently; show the count found and the lines that name an id but were not read (capabilities/sre/project/.github/sre/baseline.py:167) | commissar | fixed in S42-T2 |
+| S42-T1-code-7 | S42-T1 | the 16-dot limit is tested from above only; let the ordinary TOML property use keys of up to 16 dots (tests/sre_test.sh:2358) | commissar | fixed in S42-T2 |
+| S42-T1-sec-2 | S42-T1 | mismatched code fences, or an item prefix over 64 characters, can hide a criterion silently (capabilities/sre/project/.github/sre/baseline.py) | inquisitor | fixed in S42-T2 |
 | S42-T1-sec-3 | S42-T1 | when docs/sre is a link to a missing folder the report reads not measured, not a symbolic link; nothing outside is read (capabilities/sre/project/.github/sre/records.py) | inquisitor | open |
 | S42-T1-sec-5 | S42-T1 | an unknown criterion written as a multi-line string is cited at line 1 if it is the only one (capabilities/sre/project/.github/sre/baseline.py) | inquisitor | open |
+| S42-T2-code-1 | S42-T2 | an item id in bold, brackets or backticks before the slash is read as the plain criterion id; name that form in the guide (capabilities/sre/README.md:92) | commissar | planned in S42-T3 |
+| S42-T2-code-6 | S42-T2 | the check for a marked id that is defined elsewhere can be removed with every test passing; start the test line with a word (tests/sre_test.sh:2620) | commissar | planned in S42-T3 |
+| S42-T2-sec-4 | S42-T2 | loading a report does not check that coverage-gap findings match the coverage rows, or that an alert date is not in the future; settle before S44 reads figures from a stored report (capabilities/sre/project/.github/sre/report.py) | inquisitor | open |
+| S42-T2-sec-5 | S42-T2 | up to 200 flow ids of 40 characters can spell short phrases in a report; widens S40-T2-sec-5, settle before S44 (capabilities/sre/project/.github/sre/report.py) | inquisitor | open |
