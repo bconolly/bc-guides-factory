@@ -12,7 +12,7 @@ OVERLAP: FEAT-b (approved, last commit 24/12/2026)
   possible: src/ui/ (planned here), src/ui/menu.rs (planned there)
 UNREADABLE: FEAT-c T3 (Files)
 NOTE: new or shortened name: SKILL.md (FEAT-c T4)
-NOT SEEN: uncommitted or unpushed work, forks, branches no marker names
+NOT SEEN: uncommitted or unpushed work, forks, branches no marker names, new top-level names without an extension
 OVERLAP CHECK: 1 item overlaps, 1 cell unreadable
 ```
 
@@ -52,7 +52,7 @@ Waiting before a slice depends on the owner's yes to point 2 under "Differs from
 
 Each answer is recorded with the owner's words. Building does not ask again about an item with a `go ahead`. The close shows every overlap again.
 
-When a wait ends, the agent asks the owner to run `git merge --no-edit origin/main` in their own terminal in this folder, because the agent may not merge.
+When a wait ends, the agent asks the owner to run `git merge --no-edit refs/remotes/origin/main` in their own terminal in this folder, because the agent may not merge.
 
 ## When something fails
 

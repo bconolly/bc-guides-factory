@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 H="$ROOT/template/.claude/hooks"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
+. "$ROOT/tests/_seed.sh" || exit 1
 
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
 command -v rustfmt >/dev/null || { echo "rustfmt is required to run these tests"; exit 1; }
@@ -702,6 +703,90 @@ merged_done_prop() {
   done
 }
 check "property (40 cases, seed $CDSEED): an id is done only if a record has it done and no record names it only as not done" merged_done_prop
+
+PINS="$D/pins"
+id_pins() (
+  . "$H/item-dir.sh"; . "$H/../skills/build-slice/plan-slices.sh"; . "$H/cloud-check.sh"
+  chars() { [ -n "$1" ] && item_id_valid "a$1"; }
+  differ() { echo "$1 disagrees with item_id_valid on [$2]"; bad=1; }
+  agree() { local got=1 want=1; [ "$2" != yes ] || got=0; ! chars "$3" || want=0; [ "$got" = "$want" ] || differ "$1" "$3"; }
+  same() { [ "$2" = "$3" ] || { echo "$1 disagrees with item_id_valid"; diff <(echo "$2") <(echo "$3") | head -6; bad=1; }; }
+  bad=0; ids=(. .. - -x .x x. x- a.b a_b FEAT-1 'a b' 'a/b' 'a*' '*a' 'a$' 'é' '...' 'a;b' 'a\b' 'a"b' 'a`b' '`a`' 'a&b' 'a(b' 'a)b' 'a,b' 'a#b' 'a%b' 'a<b' 'a>b' 'a~b' 'a!b' 'a?b' 'a[b' 'a]b' 'a{b' 'a}b' 'a^b')
+  seed_rng 20261226
+  ALPHABET=(a b Z 0 9 a b Z 0 9 . . - - _ _ ' ' $'\t' / '*' '$' '\' ';' : '"' "'" + @ = é)
+  while [ "${#ids[@]}" -lt 168 ]; do
+    gen_text
+    while [[ $TEXT == [[:blank:]]* ]]; do TEXT=${TEXT:1}; done
+    while [[ $TEXT == *[[:blank:]] ]]; do TEXT=${TEXT%?}; done
+    [ -z "$TEXT" ] || ids+=("$TEXT")
+  done
+  rm -rf "$PINS"; mkdir -p "$PINS/docs/plan/archive/F1"; cd "$PINS" || return 1
+  : > empty.md
+  mkdef . ; mkprg . ; nl=$'\n'
+  for i in "${!ids[@]}"; do
+    x=${ids[i]}
+    if ! item_id_valid "$x" && chars "$x"; then [[ $x == . || $x == .. || $x == -* ]] || differ 'the folder rule' "$x"; fi
+    out=$(bash "$H/../skills/build-slice/observations.sh" --slice "$x" empty.md 2>&1)
+    got=yes; [ "$out" != 'Bad slice id' ] || got=no; agree 'observations.sh --slice' "$got" "$x"
+  done
+
+  got=$(printf '%s\n' "${ids[@]}" | awk "$IS_ID_AWK"'{ print is_id($0) ? "yes" : "no" }')
+  want=$(for x in "${ids[@]}"; do if chars "$x"; then echo yes; else echo no; fi; done)
+  same 'IS_ID_AWK' "$got" "$want"
+
+  list=''; n=2
+  row() { printf '| %s | T9 | a | code | %s |\n' "$1" "$2" >> deferred.md; n=$((n+1)); }
+  refuse() { list+="${list:+, }$1"; }
+  for x in "${ids[@]}"; do row "$x-code-1" open; chars "$x" || refuse "(row $n)"; printf '| %s | done | 1 | x |\n' "$x" >> progress.md; done
+  for i in "${!ids[@]}"; do row "T$i-code-1" "planned in ${ids[i]}"; chars "${ids[i]}" || refuse "T$i-code-1"; done
+  for i in "${!ids[@]}"; do row "T$i-code-2" "fixed in ${ids[i]}"; chars "${ids[i]}" || refuse "T$i-code-2"; done
+  for x in "${ids[@]}"; do row "$x-z" open; if chars "$x"; then refuse "$x-z"; else refuse "(row $((n)))"; fi; done
+  same 'check-deferred.sh' "$(bash "$H/../skills/build-slice/check-deferred.sh" deferred.md progress.md)" "DEFERRED BAD: $list"
+
+  a=docs/plan/archive/F1
+  printf '## Slices and tasks\n| Task id | Name |\n|---|---|\n| T1 | n |\n' > $a/plan.md
+  printf '| task | state |\n|---|---|\n| T1 | done |\n' > $a/progress.md
+  n=4; want_pipe=''; want_note=''; declare -A seen=()
+  for x in "${ids[@]}"; do
+    printf '%s | n\n' "$x" >> $a/plan.md; n=$((n+1)); y=$x
+    while [[ $y == [*_\`]* ]]; do y=${y:1}; done; while [[ $y == *[*_\`] ]]; do y=${y%?}; done
+    [ -n "$y" ] || [[ $x != *_* ]] || y=_
+    ! chars "$y" || want_pipe+="CLOSE: plan.md line $n holds | but does not start with it$nl"
+    printf '%s removed by owner: "w"\n' "$x" >> $a/progress.md
+    { chars "$x" && [ -z "${seen[$x]+1}" ]; } || continue
+    seen[$x]=1; want_note+="REMOVED: $x$nl"
+  done
+  out=$(CLAUDE_PROJECT_DIR="$PINS" bash "$H/../skills/close-feature/close-check.sh" F1)
+  same 'close-check.sh unpiped rows' "$(grep -F 'holds |' <<<"$out")" "${want_pipe%$nl}"
+  same 'close-check.sh removed notes' "$(grep '^REMOVED: ' <<<"$out")" "${want_note%$nl}"
+
+  prec=docs/plan/progress.md; side=docs/plan/.progress-seen
+  pc() { printf '{}' | CLAUDE_PROJECT_DIR="$PINS" bash "$H/progress-check.sh"; }
+  printf '| task | state |\n|---|---|\n' > $prec
+  pc >/dev/null; key=$(head -1 $side); [[ $key == '# '* ]] || { echo "progress-check wrote no sidecar"; return 1; }
+  for x in "${ids[@]}"; do
+    printf '%s\n%s building 0\n' "$key" "$x" > $side
+    got=no; [[ $(pc) != *'was removed since'* ]] || got=yes; agree 'progress-check.sh sidecar' "$got" "$x"
+  done
+
+  rm -f $side; printf '| task | state | turn | verdicts |\n|---|---|---|---|\n' > $prec; cp $prec built.md
+  for i in "${!ids[@]}"; do
+    printf '| %s-n%s | building | 0 | base: %s |\n' "${ids[i]}" "$i" "$SHA" >> $prec
+    printf '| %s-n%s | built | 1 | x |\n' "${ids[i]}" "$i" >> built.md
+  done
+  pc >/dev/null; mapfile -t kept < <(sed -n 's/ building 0$//p' $side)
+  cp built.md $prec
+  out=$(printf '{}' | CLAUDE_PROJECT_DIR="$PINS" bash "$H/review-check.sh" | jq -r .reason); out=${out#*reviewed: }
+  IFS=, read -ra shown <<<"${out%%. Run the*}"
+  [ "${#kept[@]} ${#shown[@]}" = "${#ids[@]} ${#ids[@]}" ] || { echo "cleaners named ${#kept[@]} and ${#shown[@]} of ${#ids[@]} ids"; return 1; }
+  for i in "${!ids[@]}"; do
+    got=no; [ "${kept[i]}" != "${ids[i]}-n$i" ] || got=yes; agree 'progress-check.sh cleaner' "$got" "${ids[i]}"
+    got=no; [ "${shown[i]}" != "${ids[i]}-n$i" ] || got=yes; agree 'review-check.sh cleaner' "$got" "${ids[i]}"
+    got=no; [ "$(clean_sid "${ids[i]}-n$i")" != "${ids[i]}-n$i" ] || got=yes; agree 'cloud-check.sh cleaner' "$got" "${ids[i]}"
+  done
+  return "$bad"
+)
+check "property (168 ids): every id validator, table reader and id cleaner that stays agrees with item_id_valid, except on . .. and a leading -" id_pins
 
 IR="$P/ir"; mkdir -p "$IR"; git -C "$IR" init -q; git -C "$IR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 BASE0=$(git -C "$IR" rev-parse HEAD)
