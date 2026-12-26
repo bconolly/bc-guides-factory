@@ -1,0 +1,7 @@
+# Deferred findings
+
+| id | task | finding | reviewer | status |
+|---|---|---|---|---|
+| S52-T1-code-7 | S52-T1 | a merge that was never made can still pass: neither the "merge adds it" fixture nor two_adds checks that its commit has two parents (tests/harness_guard_test.sh:1015 and :1005) | commissar | open |
+| S52-T1-code-8 | S52-T1 | dropping --topo-order, or following only the first parent, passes at the default seed; add a child dated before its parent, and a merge whose second parent already had the check (tests/harness_guard_test.sh:78) | commissar | open |
+| S52-T1-sec-3 | S52-T1 | cat-file --batch-check says missing both for an absent path and for a lost object, so a damaged or filtered clone reads as no such check; CI uses a full clone, and the old code had the same limit (tests/harness_guard_test.sh:77) | inquisitor | open |

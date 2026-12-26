@@ -2,4 +2,4 @@
 
 | Task | Status | Turn | Verdicts |
 |---|---|---|---|
-| S52-T1 | reviewing | 2 | base: 844c796bdf43a9ad9fd0cb3ba963b35c54c8b5ea |
+| S52-T1 | done | 2 | base: 844c796bdf43a9ad9fd0cb3ba963b35c54c8b5ea, head: 4b527aeed66f23e0a5f0cde9cacc969dff71f79b, code: PASS, sec: PASS, owner accepted S52-T1-code-2 in advance, 25/12/2026, deferred: 3, closed: code-1@2f, code-2@2a, code-3@2f, code-4@2f, code-5@2f, code-6@2f, code-7@2d, code-8@2d, sec-1@2f, sec-2@2f, sec-3@1d, msg: "Accept those two kinds (Recommended)" |
