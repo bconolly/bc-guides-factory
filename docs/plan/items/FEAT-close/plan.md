@@ -10,10 +10,10 @@ Fourth intent, approved by the owner on 22/12/2026: let an installed project pla
 
 From `docs/plan/second-feature-proposal.md`. AC-14's last sentence also changed, to allow a branch named in a marker.
 
-- AC-55: `close-check.sh <id>` exits 0 only when every task row is `done`, no deferred row is `open` or `planned`, the item folder is archived whole, no live folder remains and the root marker matches the shared files. Otherwise it exits 1 and names each reason.
+- AC-55: `close-check.sh <id>` exits 0 only when every task row is `done` or removed in the owner's own quoted words, no deferred row is `open` or `planned`, the item folder is archived whole, no live folder remains and the root marker matches the shared files. Otherwise it exits 1 and names each reason.
 - AC-56: `close-feature` writes the root marker only after the owner's own yes to the shared-file diff.
 - AC-57: A scripted test takes a throwaway project through feature one, close, feature two and close. The gate and hooks give the expected answer at each step, and feature two starts from the updated shared files.
-- AC-58: One real run of a second feature in a test project is recorded in `docs/evals.md`, with its cost.
+- AC-58 (after the merge): One real run of a second feature in a test project is recorded in `docs/evals.md`, with its cost.
 
 ## Architecture
 
@@ -39,18 +39,22 @@ Built after P1 and before S17.
 
 All other root copies arrive in P2-T4.
 
+Changed on the owner's card of 25/12/2026 ("Yes, finish and merge (Recommended)"): a removed task counts as finished (AC-55), the real run in P2-T4 comes after the merge, and P2-T3 also changes `tests/_lib.sh` and `tests/close_feature_test.sh`. So the item stays open, and its folder live, until P2-T4 is done. The proof rows in `docs/plan/security.md` are updated when the item closes.
+
+P2-T3-fix1 joins this work to the one-plan-per-feature change: the close step uses the shared `check-links.sh`, and the tests read the commands as they now stand.
+
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
 | P2-T1 | Close check | P2 Close a feature | AC-55 | `template/.claude/skills/close-feature/close-check.sh`, `tests/close_feature_test.sh`, `tests/run-all.sh`, `docs/harness-changes.md` | 280 | for generated row states, exit 0 only when all conditions hold; row order never matters; running it changes no file |
 | P2-T2 | Close skill | P2 Close a feature | AC-56 | `template/.claude/skills/close-feature/SKILL.md`, `template/.claude/skills/build-slice/SKILL.md` (points to it after the last slice), `tests/template_test.sh`, `docs/harness-changes.md`, `README.md` | 180 | n/a, prose with static checks |
-| P2-T3 | Two features, start to finish | P2 Close a feature | AC-57 | `tests/two_features_test.sh`, `tests/run-all.sh` | 250 | n/a, one scripted scenario |
+| P2-T3 | Two features, start to finish | P2 Close a feature | AC-57 | `tests/two_features_test.sh`, `tests/run-all.sh`, `tests/_lib.sh`, `tests/close_feature_test.sh` | 250 | n/a, one scripted scenario |
 | P2-T4 | Upgrade this repo and do a real run **[owner]** | P2 Close a feature | AC-58 | root `.claude/` through `install.sh --upgrade`, `docs/evals.md` | 40 | n/a |
 
 ## Deferred acceptance criteria
 
 ## Planning gate checklist
 
-- [ ] Intent framed through the interview
+- [x] Intent framed through the interview: fourth intent, approved by the owner on 22/12/2026 (`intent.md`)
 - [ ] UX mocked up
 - [ ] Goals and acceptance criteria written from the mockups
 - [ ] Architecture uses DDD and vertical slices
@@ -58,12 +62,12 @@ All other root copies arrive in P2-T4.
 - [ ] ACID transactions wherever there is a data store
 - [ ] APIs separate the tiers, with logic in the right tier
 - [ ] Event driven where more than one domain is involved
-- [ ] Authentication answered, including social logins and MFA
-- [ ] Authorisation and roles answered
-- [ ] NIST and OWASP guidance applied
-- [ ] STRIDE table filled in for each trust boundary
-- [ ] SBOM kept, and trusted libraries only
+- [x] Authentication answered, including social logins and MFA: no sign-in added (`docs/plan/security.md`, "Second feature (P1 rest and P2) security")
+- [x] Authorisation and roles answered: no roles added (same section)
+- [x] NIST and OWASP guidance applied: A01 and A03 (same section)
+- [x] STRIDE table filled in for each trust boundary: four rows in the same section, one mitigated and three open (planned) with a P2 task as proof; "Unhobbling: root copy update" stays open until P2-T4
+- [x] SBOM kept, and trusted libraries only: no dependency added (same section)
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [ ] Plan approved
+- [x] Plan approved: by the owner on a card, "Yes, approve it (Recommended)", 25/12/2026, for code edits on `claude/serene-edison-junucz`
