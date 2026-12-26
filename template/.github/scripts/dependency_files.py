@@ -93,7 +93,7 @@ def source_need(source, printed):
     approves, and a line is compared with, the masked `printed` form, so it must still show the host: a
     backslash moves where a URL's host ends, and the masks can cut a whole host from what is not a URL."""
     cut = (("://" in source and "://" not in printed)
-           or (printed.startswith("***@") and not re.fullmatch(r"[^/?#@]*@[^@]*", source))
+           or printed.startswith("***@") or re.match(r"(?i)git\+ssh://[^/?#]*:[^/?#]*@", source)
            or (not re.match(r"[\w.+-]+://", source) and re.search(r"\?[^#]*@", source)))
     return None if cut or "\\" in source else f"from {printed}"
 

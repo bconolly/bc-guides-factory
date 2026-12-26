@@ -1210,11 +1210,11 @@ lock node_modules/young "$(entry young 1.0.0)" node_modules/a "$(entry base 1.0.
   node_modules/b "$(entry base 1.0.0 '' '{"name":"base"}')" node_modules/c "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","hasShrinkwrap":true,"dependencies":{"dep":"o/r"}}')" \
   node_modules/d "$(entry base 1.0.0 'https://h.test/d.tgz' '{"name":"d","hasShrinkwrap":true}')" node_modules/e '{"name":"e","resolved":"git+https://h.test/e#1"}' \
   node_modules/f "$(entry base 9.9.9 "$(tgz young 1.0.0)" '{"name":"base"}')" node_modules/g "$(entry undated 1.0.0 "$(tgz undated 1.0.0)" '{"name":"undated"}')" > package-lock.json
-echo '{"dependencies":{"p":"https://me:pw@h.test/p.tgz?sig=1","j":"jsr:^1","k":"exec:./k.js","l":"npm:real@https://h.test/l.tgz","m":"u/r#semver:^1 || 2","n":"u/r:"}, "overrides":{"o":{"q":"github:o/q"}}}' > package.json
-commit_all every >/dev/null; nd "$BASE"
+echo '{"dependencies":{"p":"https://me:pw@h.test/p.tgz?sig=1","j":"jsr:^1","k":"exec:./k.js","l":"npm:real@https://h.test/l.tgz","m":"u/r#semver:^1 || 2","n":"u/r:","s1":"ssh://git@h.test:22/o/r.git","s2":"git+ssh://git@github.com:o/r.git#abc","s3":"https://tok:en@npm.corp.test:4873/@s/n/-/n-1.tgz?t=a@b"}, "overrides":{"o":{"q":"github:o/q"}}}' > package.json
+{ pkg base 1.0.0 'git+ssh://git@h.test:2222/o/r#abc'; pkg young 1.0.0 'sparse+https://u:p@corp.test:8443/index/'; } > Cargo.lock; commit_all every >/dev/null; nd "$BASE"
 for line in 'npm:young@1.0.0 | <why>' 'npm:a@1.0.0 | from https://***@h.test/a.tgz?*** <why>' 'npm:base@1.0.0 | from no resolved URL <why>' 'npm:base@1.0.0 | from own npm-shrinkwrap.json <why>' 'npm:dep@o/r | from o/r <why>' 'npm:d@1.0.0 | from https://h.test/d.tgz <why>' \
   'npm:d@1.0.0 | from own npm-shrinkwrap.json <why>' 'npm:e@ | from git+https://h.test/e#1 <why>' "npm:base@9.9.9 | from $(tgz young 1.0.0) <why>" 'npm:undated@1.0.0 | <why>' 'npm:p@https://***@h.test/p.tgz?*** | from https://***@h.test/p.tgz?*** <why>' 'npm:j@jsr:^1 | from jsr:^1 <why>' \
-  'npm:k@exec:./k.js | from exec:./k.js <why>' 'npm:l@npm:real@https://h.test/l.tgz | from npm:real@https://h.test/l.tgz <why>' 'npm:m@u/r#semver:^1 || 2 | from u/r#semver:^1 || 2 <why>' 'npm:q@github:o/q | from github:o/q <why>'; do
+  'npm:k@exec:./k.js | from exec:./k.js <why>' 'npm:l@npm:real@https://h.test/l.tgz | from npm:real@https://h.test/l.tgz <why>' 'npm:m@u/r#semver:^1 || 2 | from u/r#semver:^1 || 2 <why>' 'npm:q@github:o/q | from github:o/q <why>' 'npm:s1@ssh://git@h.test:22/o/r.git | from ssh://git@h.test:22/o/r.git <why>' 'npm:s2@git+ssh://git@github.com:o/r.git#abc | from git+ssh://git@github.com:o/r.git#abc <why>' 'npm:s3@https://***@npm.corp.test:4873/@s/n/-/n-1.tgz?*** | from https://***@npm.corp.test:4873/@s/n/-/n-1.tgz?*** <why>' 'cargo:base@1.0.0 | from git+ssh://git@h.test:2222/o/r#abc <why>' 'cargo:young@1.0.0 | from sparse+https://***@corp.test:8443/index/ <why>'; do
   check "except: offers ${line}" test "$(grep -cF "    $line | expires " <<<"$out")" = 1
 done
 accept
@@ -1226,7 +1226,7 @@ al "$(exc npm:base@1.0.0 'a fix')"; nd "$BASE"
 check "except: a missing resolved is cleared only by a line that names it" test "$(grep -c '^FLAGGED  npm:base@1.0.0: no "resolved"' <<<"$out")" = 1
 al "$(exc npm:base@9.9.9 'a fix')"; nd "$BASE"
 check "except: a registry URL the registry does not give must be named" says 'FLAGGED  npm:base@9.9.9: not found in the registry'
-rm package.json package-lock.json
+rm package.json package-lock.json Cargo.lock
 lock node_modules/base "$(entry base 1.0.0 "$(tgz base 1.0.0)" '{"name":"base","integrity":"sha512-young"}')" > package-lock.json; commit_all integ >/dev/null
 al "$(exc npm:base@1.0.0 'a fix')"; nd "$BASE"
 check "except: an integrity that is not the registry's cannot be cleared, and no line is offered" test "$code" = 1 -a -z "$(offered)"
@@ -1295,6 +1295,9 @@ for case in range(3000):
     tail = rng.choices(["a", "@", "/", "#", "?", ":", "\\", "github.com:"], k=rng.randrange(7))
     source = scheme + user + "evil.test" + rng.choice("/#?\\" if scheme else ":?#") + "".join(tail)
     assert source_need(source, redacted(source)) is None or "evil.test" in redacted(source), source
+    for source in ("GIT+ssh://" + rng.choice(["", "x@"]) + "evil.test:p@good.test/r", "evil.test:x@good.test:o/" + "".join(tail)):
+        assert source_need(source, redacted(source)) is None, source
+    assert "s3cret" not in redacted(rng.choice(["https://", "ssh://"]) + rng.choice(["git@s3cret@", "a@b:s3cret/@", "git:s3cret@"]) + "h.test:22/r")
 EOF2
 seed_rng $((RANDOM + 1))
 python3 -I "$R/ex.py" "${ND%/*}" "$((RANDOM + 1))"; code=$?

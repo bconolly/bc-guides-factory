@@ -177,7 +177,7 @@ def report(flagged):
 
 def redacted(text):
     """A URL can carry a token or a presigned query, so neither is printed."""
-    text = re.sub(r"^(?!npm:)[^/@:]+:.*@(?=[^/@:]+:)", "***@", re.sub(r"://(?!git@)[^/?#]*@", "://***@", text))
+    text = re.sub(r"^(?!npm:|[\w.+-]+://(?:git|\*{3})@(?!.*@[^/@:]+:))[^/@:]+:.*@(?=[^/@:]+:)", "***@", re.sub(r"://(?!git@)[^/?#]*@", "://***@", text))
     return re.sub(r"\?[^#]*", "?***", text)
 
 
