@@ -1344,5 +1344,42 @@ gap : 'echo mine > CLAUDE.md'
 check "write gap: a CLAUDE.md that appears is kept, with nothing added to it" "[ -e $g/done ] && [ \"\$(cat $d/CLAUDE.md)\" = mine ]"
 d=$(new); (umask 077; ans_run "$d" >/dev/null)
 check "write gap: a first install still follows the umask" "[ \"\$(stat -c %a $d/CLAUDE.md)\" = 600 ] && [ \"\$(stat -c %a $d/.claude/settings.json)\" = 600 ]"
+# A sandbox masks a path by putting a device over it: something that is there but is no file. A pipe stands in for it here.
+good
+masked() {  # masked <label> <path> [--upgrade]
+  d=$(new); [ -z "${3-}" ] || base_install "$d"; mkdir -p "$d/$(dirname "$2")"; rm -rf "$d/$2"; mkfifo "$d/$2"; before=$(cd "$d" && find . | LC_ALL=C sort)
+  if [ -z "${3-}" ]; then out=$(ans_run "$d"); else out=$(env -u CLAUDECODE timeout 60 bash "$ROOT/install.sh" "$3" "$d" </dev/null 2>&1); fi; rc=$?
+  check "write check: $1" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"Cannot write to $d/$2\" && [ \"\$(cd $d && find . | LC_ALL=C sort)\" = \"\$before\" ]"
+}
+masked "a first install refuses a masked settings.json" .claude/settings.json
+masked "a first install refuses a masked CLAUDE.md" CLAUDE.md
+masked "an upgrade refuses a masked hook file" .claude/agents/techmarine.md --upgrade
+masked "an upgrade refuses a masked base record" .claude/harness-base/manifest.sha256 --upgrade
+if bwrap --dev-bind / / true 2>/dev/null; then
+  d=$(new); mkdir "$d/.claude"; out=$(env -u CLAUDECODE bwrap --dev-bind / / --ro-bind /dev/null "$d/.claude/settings.json" bash "$ROOT/install.sh" --answers "$AF" "$d" 2>&1); rc=$?
+  check "write check: /dev/null mounted over a missing settings.json refuses the run" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"Cannot write to $d/.claude/settings.json\" && [ \"\$(cd $d && find . -type f)\" = ./.claude/settings.json ]"
+fi
+# Stops the installer at a chosen moment: the wrapper signals the shell that called it, after the real work, or in place of it for KILL.
+stop_at() {  # stop_at <signal> <command> <pattern for its last argument>
+  local first=':'; [ "$1" != KILL ] || first='exit 1'
+  g=$(new); printf '#!/bin/sh\nfor a; do :; done\ncase "$a" in %s) [ -e %s/done ] || { : > %s/done; [ %s = : ] || { kill -KILL $PPID; exit 1; }; %s "$@"; kill -%s $PPID; exit 0; } ;; esac\nexec %s "$@"\n' "$3" "$g" "$g" "'$first'" "$(command -v "$2")" "$1" "$(command -v "$2")" > "$g/$2"; chmod +x "$g/$2"
+}
+for sig in INT TERM HUP; do
+  for at in '*/.claude' '*/settings.json'; do
+    d=$(new); before=$(tree_of "$d"); stop_at "$sig" mkdir "$at"; out=$(PATH="$g:$PATH" ans_run "$d"); rc=$?
+    check "write check: $sig as the probe makes $at stops the run and leaves nothing" "[ -e $g/done ] && [ $rc -ne 0 ] && [ \"\$(tree_of $d)\" = \"\$before\" ]"
+  done
+done
+# A kill cannot be caught: whatever the probe leaves must not be an empty file that a second run keeps as the owner's own.
+for c in rm rmdir; do
+  d=$(new); stop_at KILL "$c" "$d/*[!X]"; PATH="$g:$PATH" ans_run "$d" >/dev/null
+  check "write check: a kill as the probe is cleared leaves no empty file ($c)" "[ -z \"\$(find $d -type f -empty)\" ]"
+  left=$(find "$d" -mindepth 1 -type d -empty | head -1)
+  [ -z "$left" ] && continue
+  out=$(ans_run "$d"); rc=$?
+  check "write check: the next run names what the kill left and does not keep it" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qF -- \"Cannot write to $left\""
+  rmdir "$left"; ans_run "$d" >/dev/null; rc=$?
+  check "write check: it installs once that is removed" "[ $rc -eq 0 ] && [ -s $d/.claude/settings.json ]"
+done
 fi
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

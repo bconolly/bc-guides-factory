@@ -199,21 +199,27 @@ write_refused() {
   exit 1
 }
 check_temp() { probe_file="$(mktemp 2>/dev/null)" || write_refused "the temporary folder ${TMPDIR:-/tmp}"; probe_clean; }
+# The folder is recorded before it is made, so a signal in between still gets it removed.
+probe_mkdir() { probe_dirs+=("$1"); mkdir -- "$1" 2>/dev/null || write_refused "$1"; }
+# A missing file is tried as a folder of that name: it needs the same access, and a run killed part way never leaves an
+# empty file at a template path for the next run to keep as the owner's own.
 can_create() {
   local par
   ! parent_is_link "$1" && [ ! -L "$TARGET/$1" ] || return 0
   parents_of "$1"
-  for par in "${PARENTS[@]+"${PARENTS[@]}"}"; do
-    [ ! -d "$par" ] || continue
-    mkdir -- "$par" 2>/dev/null || write_refused "$par"
-    probe_dirs+=("$par")
-  done
-  ( set -C; : > "$TARGET/$1" ) 2>/dev/null || write_refused "$TARGET/$1"
-  probe_file="$TARGET/$1"; probe_clean
+  for par in "${PARENTS[@]+"${PARENTS[@]}"}"; do [ -d "$par" ] || probe_mkdir "$par"; done
+  probe_mkdir "$TARGET/$1"; probe_clean
+}
+# Stops when what is at $1 cannot stand for a file: a device, pipe or socket (how a sandbox masks a path), or an empty folder.
+refuse_blocked() {
+  { [ -e "$1" ] && [ ! -L "$1" ] && [ ! -f "$1" ]; } || return 0
+  { [ ! -d "$1" ] || [ -z "$(ls -A "$1" 2>/dev/null)" ]; } || return 0
+  write_refused "$1"
 }
 can_write() {
   local f="$TARGET/$1"
   if [ ! -e "$f" ]; then can_create "$1"; return 0; fi
+  refuse_blocked "$f"
   plain_file "$1" || return 0
   ( : >> "$f" ) 2>/dev/null || write_refused "$f"
   [ "${2:-}" = beside ] || return 0
@@ -394,6 +400,7 @@ up_plan() {
     if parent_is_link "$rel"; then echo "  skipped $rel (a parent folder is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
     if [ -L "$dest" ]; then echo "  skipped $rel (is a symbolic link)"; unchanged=$((unchanged+1)); continue; fi
     if bad="$(parent_is_file "$rel")"; then echo "${bad#"$TARGET"/} is a file, not a folder, so $rel cannot be written there. Nothing was changed." >&2; exit 1; fi
+    refuse_blocked "$dest"
     if [ ! -e "$dest" ]; then
       # In the manifest but gone: the owner removed it on purpose. Not in the manifest: new to the template.
       if in_replace_set "$rel" && { [ -n "$(mf_hash "$rel")" ] || { [ "$base_present" = 0 ] && is_prebase "$rel"; }; }; then left_out+=("$rel"); else add+=("$rel"); fi
@@ -816,12 +823,12 @@ plan_copy() {
   while IFS= read -r -d '' f; do
     rel="${f#"$SRC"/}"
     if [ "$rust_stack" = 0 ] && is_rust_only "$rel"; then skip_rust "$rel"; continue; fi
-    dest="$TARGET/$rel"
+    dest="$TARGET/$rel"; refuse_blocked "$dest"
     if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; } && [ "$setup_done" = 1 ]; then
       echo "  kept existing CLAUDE.md"; kept=$((kept+1)); continue
     fi
     if [ "$rel" = "CLAUDE.md" ] && { [ -e "$dest" ] || [ -L "$dest" ]; }; then
-      harness=1; kept=$((kept+1))
+      harness=1; kept=$((kept+1)); refuse_blocked "$TARGET/CLAUDE.harness.md"
       if [ -e "$TARGET/CLAUDE.harness.md" ] || [ -L "$TARGET/CLAUDE.harness.md" ]; then
         echo "  kept your CLAUDE.md and the existing CLAUDE.harness.md (merge the template by hand)"
       else harness_new=1; fi
