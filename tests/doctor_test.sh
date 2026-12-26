@@ -132,6 +132,10 @@ check "control characters in a bad version line are not printed" '[ "$RC" = 1 ] 
 claude_is 'printf "2.1.358\033[31m\n"'
 check "control characters after a good version are not printed" '[ "$RC" = 0 ] && ! ctrl'
 
+setup ubuntu; printf 'ID=\033]0;pwn\007\nPRETTY_NAME="\033[31mpwn"\n' > "$T/s/ubuntu/etc/os-release"; without ubuntu jq; doc ubuntu
+check "nothing from os-release reaches the terminal" 'has "system is unknown" && ! ctrl && ! has pwn'
+setup ubuntu; fake "$T/s/ubuntu/bin/uname" 'printf "\033]0;pwn\007\n"'; doc ubuntu
+check "nothing from uname reaches the terminal" 'has "system is unknown" && ! ctrl && ! has pwn'
 setup ubuntu; fake "$T/s/ubuntu/bin/bwrap" 'exit 1'; doc ubuntu
 check "a bubblewrap that cannot start is missing, with the guide and no command" '[ "$RC" = 1 ] && [ "$(named)" = "bwrap start" ] && has "sandbox-troubleshooting" && [ -z "$(fixes)" ]'
 setup wsl1; fake "$T/s/wsl1/bin/bwrap" 'exit 1'; doc wsl1
@@ -153,6 +157,31 @@ mkdir -p "$T/home"; before=$(tree_of "$T/s/ubuntu"; tree_of "$T/home")
 OUT=$(cd "$T/home" && HOME="$T/home" TMPDIR="$T/no/such" PATH="$T/s/ubuntu/bin" "$BASH" "$DOCTOR" --root "$T/s/ubuntu" 2>&1)
 check "the check writes nothing and runs no printed command" '[ "$(tree_of "$T/s/ubuntu"; tree_of "$T/home")" = "$before" ] && [ ! -e "$T/ran" ] && has "MISSING  jq"'
 check "the check makes no temporary file, so it works where none can be made" '[ -f "$DOCTOR" ] && ! grep -qE "<<|mktemp" "$DOCTOR"'
+
+F="$T/factory"; mkdir -p "$F/scripts"; cp -R "$ROOT/install.sh" "$ROOT/template" "$ROOT/prebase-files.txt" "$F/"; cp "$DOCTOR" "$F/scripts/"
+NB="$T/nb"; mkdir -p "$NB"; ln -s /usr/bin/* /bin/* "$NB"/ 2>/dev/null; rm -f -- "${NB:?}/claude" "${NB:?}/bwrap"
+fake "$NB/claude" 'echo "2.1.358 (Claude Code)"'; fake "$NB/bwrap" 'exit 0'
+[ -e "$NB/socat" ] || fake "$NB/socat" 'exit 0'
+printf 'name=a\npurpose=b\nstack=Rust\ntest=t\nlint=l\ndeploy=d\n' > "$T/answers"
+target() { local d; d=$(mktemp -d "$T/target.XXXXXX"); printf '%s' "$d"; }
+inst() { OUT=$(env -u CLAUDECODE PATH="$NB" "$BASH" "$F/install.sh" --no-commit "$@" </dev/null 2>&1); RC=$?; }
+d=$(target); inst --answers "$T/answers" "$d"
+check "install on a complete computer prints no check lines" '[ "$RC" = 0 ] && ! has MISSING && ! has "needs bubblewrap"'
+rm -f -- "${NB:?}/jq" "${NB:?}/bwrap" "${NB:?}/socat"
+d=$(target); mkdir -p "$d/scripts" "$T/evil"; fake "$d/scripts/doctor.sh" "echo ran > '$T/evil-ran'"; fake "$T/evil/doctor.sh" "echo ran > '$T/evil-ran'"
+OUT=$(cd "$d" && env -u CLAUDECODE PATH="$T/evil:$NB" "$BASH" "$F/install.sh" --no-commit --answers "$T/answers" . </dev/null 2>&1); RC=$?
+check "install warns about what is missing and still exits 0" '[ "$RC" = 0 ] && has "MISSING  jq" && has "needs bubblewrap and socat (missing: bwrap socat)" && has "Done."'
+check "install runs the check beside itself, never one from the target or PATH" '[ ! -e "$T/evil-ran" ]'
+printf 'echo "DOCTOR-RAN $*"; exit 1\n' > "$F/scripts/doctor.sh"
+d=$(target); inst --answers "$T/answers" "$d"
+check "install asks the check for missing items only" '[ "$RC" = 0 ] && [ "$(grep -c "^DOCTOR-RAN --missing$" <<<"$OUT")" = 1 ]'
+inst --upgrade --dry-run "$d"
+check "a dry run does not run the check" '[ "$RC" = 0 ] && ! has DOCTOR-RAN'
+inst --upgrade --nope "$d"
+check "a refused run does not run the check" '[ "$RC" = 2 ] && ! has DOCTOR-RAN'
+rm -f -- "${F:?}/scripts/doctor.sh"
+d=$(target); inst --answers "$T/answers" "$d"
+check "install without the check beside it says so and carries on" '[ "$RC" = 0 ] && has "was not checked" && has "Done."'
 
 seed_rng 20261226
 PROP=200; bad=0; seen_sys=""; seen_tool=""

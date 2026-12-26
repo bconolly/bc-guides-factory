@@ -12,14 +12,13 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-clean() { local v="$1"; printf '%s' "${v//[^ -~]/}"; }
 found() { builtin type -P "$1" >/dev/null 2>&1; }
 os_ids() {
   local f line ids=""
   for f in "$root/etc/os-release" "$root/usr/lib/os-release"; do
     [ -f "$f" ] && [ -r "$f" ] || continue
     while IFS= read -r line || [ -n "$line" ]; do
-      case "$line" in ID=*|ID_LIKE=*) line=${line#*=}; line=${line//\"/}; line=${line//\'/}; ids="$ids $(clean "$line")" ;; esac
+      case "$line" in ID=*|ID_LIKE=*) line=${line#*=}; line=${line//\"/}; line=${line//\'/}; ids="$ids $line" ;; esac
     done < "$f"
     break
   done
