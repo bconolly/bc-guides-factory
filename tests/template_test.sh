@@ -758,28 +758,47 @@ ARM=docs/plan/mockups/armature.css; DES=.claude/agents/artificer.md; UXS=.claude
 same_in_root_and_template() { local f; for f in "$@"; do cmp -s "$ROOT/$f" "$T/$f" || { echo "differs: $f"; return 1; }; done; }
 check "artificer.md, ux/SKILL.md and armature.css are byte-identical in root and template" same_in_root_and_template "$DES" "$UXS" "$ARM"
 WAITS=.claude/hooks/cloud-check.sh
-shipped_match() {
-  local ROOT=$1 T=$2 d f; local -a all=() part
+shipped_match() (
+  . "$T/.claude/hooks/item-dir.sh" || exit 1
+  ROOT=$1 T=$2; all=()
+  for base in "$ROOT" "$T"; do
+    ! item_first_link "$base" .claude || { echo "a link: $base/$item_link"; exit 1; }
+    for d in agents skills hooks; do
+      item_no_link_below "$base/.claude/$d" || { echo "a link under $base/.claude/$d, or it cannot be listed"; exit 1; }
+    done
+  done
   for d in agents skills; do
     mapfile -t part < <(cd "$T" && find ".claude/$d" ! -type d | sort)
-    [ "${#part[@]}" -gt 0 ] || { echo "no file to compare under $T/.claude/$d"; return 1; }
+    [ "${#part[@]}" -gt 0 ] || { echo "no file to compare under $T/.claude/$d"; exit 1; }
+    extra=$(comm -13 <(printf '%s\n' "${part[@]}") <(cd "$ROOT" && find ".claude/$d" ! -type d | sort))
+    [ -z "$extra" ] || { echo "only at the root: $extra"; exit 1; }
     all+=("${part[@]}")
   done
   mapfile -t part < <(cd "$T" && find .claude/hooks -name '*.sh' -o -name '*.cjs' | sort)
-  printf '%s\n' "${part[@]}" | grep -qxF "$WAITS" || { echo "no scripts found, or the template has no $WAITS"; return 1; }
+  printf '%s\n' "${part[@]}" | grep -qxF "$WAITS" || { echo "no scripts found, or the template has no $WAITS"; exit 1; }
   for f in "${part[@]}"; do [ "$f" = "$WAITS" ] || all+=("$f"); done
   same_in_root_and_template "${all[@]}"
-}
-check "every file the template ships under agents and skills, and every script under hooks, is byte-identical at the root, the unwired cloud-check.sh aside" shipped_match "$ROOT" "$T"
-drift_caught() {
-  local d rc=0 f=.claude/skills/tdd/SKILL.md; d=$(mktemp -d) || return 1
-  mkdir -p "$d/r" "$d/t" && cp -r "$T/.claude" "$d/t/" && cp -r "$T/.claude" "$d/r/" && shipped_match "$d/r" "$d/t" >/dev/null || rc=1
-  echo drift >> "$d/r/$f"; ! shipped_match "$d/r" "$d/t" >/dev/null || rc=1
-  rm "$d/r/$f"; ! shipped_match "$d/r" "$d/t" >/dev/null || rc=1
-  rm -r "$d/t/.claude/skills"; mkdir "$d/t/.claude/skills"; ! shipped_match "$d/r" "$d/t" >/dev/null || rc=1
-  rm -rf "$d"; return $rc
-}
-check "the root comparison fails on a drifted Markdown file, a missing one and an empty skills folder" drift_caught
+)
+check "every file the template ships under agents and skills, and every script under hooks, is byte-identical at the root, the unwired cloud-check.sh aside, with no link on either side and no other agent or skill file at the root" shipped_match "$ROOT" "$T"
+drift_caught() (
+  rc=0; f=.claude/skills/tdd/SKILL.md; d=$(mktemp -d) || exit 1
+  fresh() { rm -rf "$d/r" "$d/t" "$d/moved" && mkdir -p "$d/r" "$d/t" && cp -r "$T/.claude" "$d/t/" && cp -r "$T/.claude" "$d/r/" || rc=1; }
+  caught() { ! shipped_match "$d/r" "$d/t" >/dev/null || { echo "not caught: $1"; rc=1; }; }
+  fresh; shipped_match "$d/r" "$d/t" >/dev/null || rc=1
+  echo drift >> "$d/r/$f"; caught 'a drifted Markdown file'
+  rm "$d/r/$f"; caught 'a missing file'
+  rm -r "$d/t/.claude/skills"; mkdir "$d/t/.claude/skills"; caught 'an empty skills folder'
+  for p in .claude/agents/extra.md .claude/skills/extra/SKILL.md; do
+    fresh; mkdir -p "$d/r/${p%/*}"; : > "$d/r/$p"; caught "a file only at the root, $p"
+  done
+  for p in .claude .claude/agents .claude/skills .claude/skills/tdd "$f" .claude/hooks .claude/hooks/plan-gate.sh; do
+    for s in r:t t:r; do
+      fresh; mv "$d/${s%:*}/$p" "$d/moved" && ln -s "$d/${s#*:}/$p" "$d/${s%:*}/$p" || rc=1; caught "a link to its twin at ${s%:*}/$p"
+    done
+  done
+  rm -rf "$d"; exit $rc
+)
+check "the root comparison fails on a drifted, missing or root-only file, a link on either side and an empty skills folder" drift_caught
 check "the root's settings.json does not wire cloud-check.sh yet, which is P2-T4 (once it does, drop the exception)" absent -F "${WAITS##*/}" "$ROOT/.claude/settings.json"
 check "docs/parallel-items.md, which the root skills point to, is byte-identical to the template's" same_in_root_and_template docs/parallel-items.md
 ID_RE='`^[A-Za-z0-9._-]+$`'; ID_DOT='not begin with `-` and not be `.` or `..`'

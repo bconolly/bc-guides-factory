@@ -706,15 +706,15 @@ check "property (40 cases, seed $CDSEED): an id is done only if a record has it 
 
 PINS="$D/pins"
 id_pins() (
-  . "$H/item-dir.sh"; . "$H/../skills/build-slice/plan-slices.sh"
+  . "$H/item-dir.sh"; . "$H/../skills/build-slice/plan-slices.sh"; . "$H/cloud-check.sh"
   chars() { [ -n "$1" ] && item_id_valid "a$1"; }
   differ() { echo "$1 disagrees with item_id_valid on [$2]"; bad=1; }
   agree() { local got=1 want=1; [ "$2" != yes ] || got=0; ! chars "$3" || want=0; [ "$got" = "$want" ] || differ "$1" "$3"; }
   same() { [ "$2" = "$3" ] || { echo "$1 disagrees with item_id_valid"; diff <(echo "$2") <(echo "$3") | head -6; bad=1; }; }
-  bad=0; ids=(. .. - -x .x x. x- a.b a_b FEAT-1 'a b' 'a/b' 'a*' '*a' 'a$' 'é' '...' 'a;b' 'a\b' 'a"b')
+  bad=0; ids=(. .. - -x .x x. x- a.b a_b FEAT-1 'a b' 'a/b' 'a*' '*a' 'a$' 'é' '...' 'a;b' 'a\b' 'a"b' 'a`b' '`a`' 'a&b' 'a(b' 'a)b' 'a,b' 'a#b' 'a%b' 'a<b' 'a>b' 'a~b' 'a!b' 'a?b' 'a[b' 'a]b' 'a{b' 'a}b' 'a^b')
   seed_rng 20261226
   ALPHABET=(a b Z 0 9 a b Z 0 9 . . - - _ _ ' ' $'\t' / '*' '$' '\' ';' : '"' "'" + @ = é)
-  while [ "${#ids[@]}" -lt 150 ]; do
+  while [ "${#ids[@]}" -lt 168 ]; do
     gen_text
     while [[ $TEXT == [[:blank:]]* ]]; do TEXT=${TEXT:1}; done
     while [[ $TEXT == *[[:blank:]] ]]; do TEXT=${TEXT%?}; done
@@ -749,7 +749,7 @@ id_pins() (
   n=4; want_pipe=''; want_note=''; declare -A seen=()
   for x in "${ids[@]}"; do
     printf '%s | n\n' "$x" >> $a/plan.md; n=$((n+1)); y=$x
-    while [[ $y == [*_]* ]]; do y=${y:1}; done; while [[ $y == *[*_] ]]; do y=${y%?}; done
+    while [[ $y == [*_\`]* ]]; do y=${y:1}; done; while [[ $y == *[*_\`] ]]; do y=${y%?}; done
     [ -n "$y" ] || [[ $x != *_* ]] || y=_
     ! chars "$y" || want_pipe+="CLOSE: plan.md line $n holds | but does not start with it$nl"
     printf '%s removed by owner: "w"\n' "$x" >> $a/progress.md
@@ -782,10 +782,11 @@ id_pins() (
   for i in "${!ids[@]}"; do
     got=no; [ "${kept[i]}" != "${ids[i]}-n$i" ] || got=yes; agree 'progress-check.sh cleaner' "$got" "${ids[i]}"
     got=no; [ "${shown[i]}" != "${ids[i]}-n$i" ] || got=yes; agree 'review-check.sh cleaner' "$got" "${ids[i]}"
+    got=no; [ "$(clean_sid "${ids[i]}-n$i")" != "${ids[i]}-n$i" ] || got=yes; agree 'cloud-check.sh cleaner' "$got" "${ids[i]}"
   done
   return "$bad"
 )
-check "property (150 ids): every id validator and table reader that stays agrees with item_id_valid, except on . .. and a leading -" id_pins
+check "property (168 ids): every id validator, table reader and id cleaner that stays agrees with item_id_valid, except on . .. and a leading -" id_pins
 
 IR="$P/ir"; mkdir -p "$IR"; git -C "$IR" init -q; git -C "$IR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 BASE0=$(git -C "$IR" rev-parse HEAD)
