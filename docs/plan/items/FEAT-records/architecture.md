@@ -7,7 +7,7 @@ Only the build steps change. The commissar reads `git diff <base>...HEAD`, so wh
 1. **Avoid it.** Call the agents in the foreground. The turn stays open and no stop hook fires. This worked on S30-fix1.
 2. **Repair it.** A turn can still end part way, for example to ask the owner something. So before each review turn, and before the row is set to `reviewing`:
    - Run `git diff --name-only <base>...HEAD -- <the two record files>`. If it prints nothing, go on.
-   - Otherwise show `git diff <base>...HEAD` for those files. If it holds a row or an owner quote the main session did not write itself, stop and ask the owner.
+   - Otherwise show `git diff <base>...HEAD` for those files. If it adds, changes or removes a row or an owner quote and the main session did not make that change itself, stop and ask the owner.
    - Stop if anything is staged. Then run `git reset -q <base> --` with the printed names, and commit the index with no path arguments. The working tree is not touched, so the current rows stay on disk.
    - Run the first command again. It must print nothing.
 3. **Save it.** The existing commit at `done` stores the records, as today.
