@@ -31,7 +31,7 @@ A missing, repeated, unknown or blank answer stops the installer before it write
 
 ## Write check (bash installer only)
 
-Before it writes anything, `install.sh` tries each path this run will write to, for an install and for an upgrade: it creates and removes a file where there is none yet, and opens an existing file for writing without changing it. If any is refused, for example inside a sandbox such as Claude Code's, it changes nothing and prints the command to run in your own terminal. Git's own folder is not tried: if git refuses a commit, the installer says so and leaves the files in place.
+Before it writes anything, `install.sh` tries each path this run will write to, for an install and for an upgrade: where there is no file yet it creates and removes an empty folder of that name, and it opens an existing file for writing without changing it. The base record is tried only when it would change. If any is refused, for example inside a sandbox such as Claude Code's, or if a device, pipe or empty folder stands where a file belongs, it changes nothing and prints the command to run in your own terminal. Git's own folder is not tried: if git refuses a commit, the installer says so and leaves the files in place.
 
 ## Upgrading (`--upgrade`, `-Upgrade` on Windows)
 
