@@ -196,6 +196,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 26/12/2026 | bc-guides-factory | P2 | Acceptance criteria | pass | SCORE: 3 of 3 met | not exercised | not yet |
 | 25/12/2026 | bc-guides-factory | S50 | Acceptance criteria | pass | SCORE: 7 of 7 met | not exercised | not yet |
 | 26/12/2026 | bc-guides-factory | S52 | Acceptance criteria | pass | SCORE: 4 of 4 met | not exercised | not yet |
+| 26/12/2026 | bc-guides-factory | FEAT-overlap S1 | Acceptance criteria | pass | SCORE: 10 of 10 met | not exercised | not yet |
 
 ## Reviewer misses
 

@@ -631,3 +631,17 @@ No change to the design; test files only.
 - The two split suites share one part check, `split_part` and `in_part`, in `tests/_lib.sh`.
 - The numbers in `weight()` in `tests/run-all.sh` are average seconds measured in CI. Measure them again when a job gets close to the limit in AC-199.
 - The owner's decisions, D-S52-1 to D-S52-4, are in `docs/plan/archive/FEAT-ci-guards/architecture.md`.
+
+# Overlap warning (FEAT-overlap) architecture
+
+Added 26/12/2026. The full design is in the item's archived `architecture.md`.
+
+- **Reading the Files column:** `plan-slices.sh` in `build-slice` holds the only reader, `plan_files`, and the only task id rule, `IS_ID_AWK`. It reads plain, backticked, braced, glob and folder entries. Anything it cannot read is named, never skipped.
+- **The check:** `check-overlap.sh <id>` in `plan-approval` reads branches by commit hash with plain git reads. It fetches nothing, writes nothing outside its own temporary folder and runs nothing from a branch. Exit 0: nothing to show. Exit 1: an overlap or something unreadable. Exit 2: it could not run, with the reason.
+- **Which items count:** any item that a local or fetched `origin` branch picks, by the same branch rule as the gate, approved or not, until it is archived on `main`. An item whose plan is on `main` with work left counts too. Each item's plans from its branches and `main` are pooled, so a branch cannot hide what `main` says.
+- **The approval rule is copied:** the check holds a third copy of the marker and branch rule. The owner accepted that until `FEAT-dry` merges the copies (26/12/2026). A shared list of cases runs through both the gate's resolver and the check.
+- **The skills:** `plan-approval` step 4 is the one home of the steps, the card and the record line. `build-slice` step 1 and `close-feature` step 1 point to it. No hook runs the check and the gate never reads its result.
+- **The record line,** below the table in the item's `progress.md`: `overlap <other id> go ahead, <dd/mm/yyyy>: "<owner's words>"`, or `wait`. The latest line for an item counts. After exit 2: `overlap check not run, go ahead, ...`, or `stop`.
+- **Removing a marker is committed,** except while a task is in flight, because a branch switch would otherwise bring the approval back.
+- **`main` is named in full,** `refs/remotes/origin/main`, in every merge and comparison of these skills. A pushed tag named `origin/main` arrives with a fetch and wins over the short name (reproduced 26/12/2026).
+- **Time:** 200 branches in 8 to 11 seconds with git 2.43.0.

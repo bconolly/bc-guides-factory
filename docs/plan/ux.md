@@ -452,3 +452,43 @@ No screens.
 - FEAT-ci-guards/AC-197: The guard names the same task as before for every commit on main, and its generated merge test passes for 20 different starting numbers.
 - FEAT-ci-guards/AC-198: A comment with "uses" only inside a longer word is accepted. Every unpinned or disguised `uses:` line refused today is still refused.
 - FEAT-ci-guards/AC-199: No check is removed or weakened, and the slowest CI test job stays under 480 seconds.
+
+# UX: overlap warning (FEAT-overlap), added 26/12/2026
+
+Text in the session only. Shown before the approval question, before each slice and at the close:
+
+```
+OVERLAP: FEAT-b (approved, last commit 24/12/2026)
+  same file: src/pay.rs (planned here, changed there)
+  possible: src/ui/ (planned here), src/ui/menu.rs (planned there)
+UNREADABLE: FEAT-c T3 (Files)
+NOTE: new or shortened name: SKILL.md (FEAT-c T4)
+NOT SEEN: uncommitted or unpushed work, forks, branches no marker names, new top-level names without an extension
+OVERLAP CHECK: 1 item overlaps, 1 cell unreadable
+```
+
+Each overlapping item gets its own card, never on the approval card, with the files, the rule that fits, what waiting does, and wait or go ahead. The answer is recorded in the item's `progress.md` in the owner's words.
+
+| When | Wait | Go ahead |
+|---|---|---|
+| Before approval | the plan stays unapproved, so code edits stay refused | the approval question follows |
+| Before a slice | the approval marker is deleted and that is committed, so code edits are refused; the owner approves again when the wait ends | the slice starts |
+| At the close | the close stops and the approval stays | the close goes on |
+
+A wait ends when the other item is on `main`. The owner then runs `git merge --no-edit refs/remotes/origin/main`, because the agent may not merge. A failed fetch is stated and the check goes on. A check that could not run is never reported as no overlap: the owner chooses to go ahead without it or stop.
+
+## Acceptance criteria (FEAT-overlap)
+
+- FEAT-overlap/AC-1: For an item, the script lists every other open item that plans or has changed the same file, or a folder holding it, and says which is planned and which is changed.
+- FEAT-overlap/AC-2: It finds items on local and fetched `origin` branches by the existing branch rule. A closed item that is not merged is open. An item archived on `origin/main` is not.
+- FEAT-overlap/AC-3: Plain, backticked, braced, glob and folder entries are read as in the table in the source proposal. Anything unreadable is named by item and task id, and the result then never says there is no overlap.
+- FEAT-overlap/AC-4: The script changes no file, branch or setting, uses no network, and runs nothing from a branch. No plan prose reaches its output. Every name it prints is plain ASCII and at most 200 characters.
+- FEAT-overlap/AC-5: `plan-approval` shows the result and the matching rule, and asks wait or go ahead before, and apart from, the approval question. Wait writes no marker.
+- FEAT-overlap/AC-6: `build-slice` and `close-feature` check again. Building asks only about items with no recorded `go ahead`.
+- FEAT-overlap/AC-7: Each choice is recorded in the item's `progress.md` with the owner's words. Both record checks still pass with those lines present.
+- FEAT-overlap/AC-8: A failed fetch or a check that could not run is stated plainly, and the owner can still go ahead.
+- FEAT-overlap/AC-9: With no `docs/plan/items/` folder, behaviour is as today. `plan-gate.sh`, `item-dir.sh` and `settings.json` do not change.
+- FEAT-overlap/AC-10: The guide states the four-part rule once. The skills point to it.
+- FEAT-overlap/AC-11: One real run with two overlapping items is recorded in `docs/evals.md`, with how many warnings were useful.
+
+FEAT-overlap/AC-11 is not met yet: see the intent.
