@@ -4,7 +4,7 @@ Status: draft, 25/12/2026. Not approved. No code until the owner approves this p
 
 ## Intent
 
-Give each security check one implementation, and pin the copies that must stay. Covers the 12 duplicates in `docs/plan/deferred.md` rows S50-T6-fix1-code-6 and S50-T6-fix1-code-7, and the missing drift check in row S50-T7-sec-16. No plan gate decision changes. Four open questions for the owner are at the end of `intent.md`.
+Give each security check one implementation, and pin the copies that must stay. Covers the 12 duplicates in `docs/plan/deferred.md` rows S50-T6-fix1-code-6 and S50-T6-fix1-code-7, and the missing drift check in row S50-T7-sec-16. No plan gate decision changes. The owner's four answers of 26/12/2026 are in `intent.md`, with what to check before approval.
 
 ## UX and acceptance criteria
 
@@ -50,7 +50,7 @@ No workflow file or suite list changes; new checks go in existing test files. No
 
 Carried from the root `docs/plan/deferred.md`, and closed there, not in this folder: S50-T7-sec-16 (T1), S50-T6-fix1-code-6 (T4) and S50-T6-fix1-code-7 (T6). Before each task, also check that file's `open` rows that name one of the task's files.
 
-One slice, `FEAT-dry One copy of each check`. S50-T7 and S50-T8 are done. Order: T1, T2, T3, T5, with T4 and T6 at any time after T1. A task that passes 400 lines splits and keeps its id with a letter.
+One slice, `FEAT-dry One copy of each check`. S50-T7 and S50-T8 are done. Starts after `FEAT-overlap`, which changes `build-slice`, `plan-approval` and `tests/template_test.sh` too. Order: T1, T2, T3, T5, with T4 and T6 at any time after T1. A task that passes 400 lines splits and keeps its id with a letter.
 
 Size counts added and removed lines, tests and root copies included. All sizes are estimates. **[owner]** means the task changes `.claude/` files, so `inquisitor` holds it until the owner accepts. "+ root" means the same files under root `.claude/`, byte for byte. Each task also adds rows to `docs/harness-changes/FEAT-dry.md`.
 

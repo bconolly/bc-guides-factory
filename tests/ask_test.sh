@@ -122,6 +122,9 @@ check "a caller's trap survives a hidden read" on_tty "Key: " $'k\n' -- bash -c 
 check "  ...as it was" shows "trap -- 'echo mine' SIGTERM"
 check "  ...and no other is left behind" lacks SIGINT
 
+check "a caller's own INT trap survives a hidden read" on_tty "Key: " $'k\n' -- bash -c 'trap "echo mine-int" INT; '"$READ_KEY"'; trap -p INT' _ "$ASK"
+check "  ...which read what was typed" shows "length=1"
+check "  ...and is as it was" shows "trap -- 'echo mine-int' SIGINT"
 CAUGHT='. "$1"; trap "echo caught" '
 TRAPPED='; ask_secret "Key: "; echo "rc=$? length=${#ASK_ANSWER}"; '
 for sig in TERM HUP; do

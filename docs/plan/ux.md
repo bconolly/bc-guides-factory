@@ -207,7 +207,7 @@ No screens.
 - AC-136: The pinned-action checks pass only when the value of every `uses` key is itself a full commit. A commit in a comment, a `? uses` or escaped key, a lone CR or a NUL byte never hides an unpinned action.
 - AC-137: No existing check is removed or weakened, apart from the image and PDF rule in AC-133 and the four Ctrl-C checks deleted in P1-T7-flaky-1, and a renamed check is listed with both names. The S22-fix1 record rows match what was built.
 - AC-156: The workflow checks refuse a container image, in `container:`, `image:` or a service, unless it is pinned by its full digest. Every installed workflow and every one of this repository passes.
-- AC-157: The workflow checks accept a list of plain quoted items, such as `branches: ["main"]`, and a comment that holds quotes. A comment that mentions `uses` or `permissions` is still refused, with or without quotes, except at the end of the `permissions:` line or, for `uses`, of a pinned `uses:` line. Each refusal says which form is accepted.
+- AC-157: The workflow checks accept a list of plain quoted items, such as `branches: ["main"]`, and a comment that holds quotes. A comment that mentions `uses` (as a whole word) or `permissions` is still refused, with or without quotes, with two exceptions: `permissions` at the end of the `permissions:` line, and `uses` at the end of a pinned `uses:` line. Each refusal says which form is accepted.
 
 # Second feature (P1 rest and P2): acceptance criteria
 
@@ -443,3 +443,12 @@ When Wrangler would use another file, the entry reads: "For api/wrangler.toml, W
 - FEAT-sre-monitoring/AC-5: For each listed Worker the report shows whether logs are kept, the sampling rate and whether traces are on, for the environment named. A finding is raised when logs are off, not kept, or not stated in the file. Wrangler files that are not listed are counted. TOML, JSON and JSON with comments give the same result.
 - FEAT-sre-monitoring/AC-6: No `vars` name or value, route, service name, reason or other text from these files reaches a report, an error or the terminal. Only flow ids, environment names, file paths, criterion ids, dates, numbers and fixed words do.
 - FEAT-sre-monitoring/AC-7: The guide explains the file, how to draft it with Claude and check it, what "declared" does not prove, and that dashboard settings can differ from the Wrangler file.
+
+# Gaps in the CI and guard tests (FEAT-ci-guards, S52) acceptance criteria, added 26/12/2026
+
+No screens.
+
+- FEAT-ci-guards/AC-196: Each fault named in the notes of tasks 1 to 3 makes at least one check fail, shown first against the old code.
+- FEAT-ci-guards/AC-197: The guard names the same task as before for every commit on main, and its generated merge test passes for 20 different starting numbers.
+- FEAT-ci-guards/AC-198: A comment with "uses" only inside a longer word is accepted. Every unpinned or disguised `uses:` line refused today is still refused.
+- FEAT-ci-guards/AC-199: No check is removed or weakened, and the slowest CI test job stays under 480 seconds.

@@ -234,3 +234,7 @@ On 25/12/2026 the owner chose to move the first report from real `rag` use to la
 Item `FEAT-sre-monitoring`. The owner chose by card, "Coverage first (Recommended)": the report shows which things a user does in an app have no monitoring, from one reviewed file, `docs/sre/sre.toml`. It also shows whether each listed Cloudflare Worker keeps its logs. For each gap it gives the entry to add and never invents a target. Success: FEAT-sre-monitoring/AC-1 to FEAT-sre-monitoring/AC-7. After the merge, one real app has the file and the owner has acted on at least one gap; nothing waits for that, and the app is not chosen yet.
 
 Out of scope: reading telemetry, and so whether a target is met or a signal arrives. No project has telemetry (owner, 26/12/2026). It becomes a later slice, planned when a project has data, with evals for production failures (AC-R13) and retrieval quality inside an app (AC-R3).
+
+# Gaps in the CI and guard tests (FEAT-ci-guards, S52), added 26/12/2026
+
+It closes 21 old review notes on the harness guard and the CI tests: 16 fixed and 5 dropped by the owner. It also shares the test suites more evenly between the five CI jobs. Out of scope: workflow changes and new dependencies.
