@@ -66,9 +66,11 @@ case_ "an archived item on a named branch passes" 'mark items/F1 claude/two-b; o
 case_ "an unknown argument is refused" : says_no "$ARG" --force
 case_ "an empty argument is refused" : says_no "$ARG" ''
 case_ "a second argument is refused" : says_no "$ARG" --back-out x
-case_ "backing out fails closed" : ends 4 'FAILED: backing out is not built yet. Nothing was changed' --back-out
+NOT_ROOT='the project-root check did not pass. Run it from the project root, on a named branch, with hooks/item-dir.sh and git'"'"'s settings free of conflicts'
+NO_MERGE='no merge is open'
+case_ "backing out with no merge open is refused" : says_no "$NO_MERGE" --back-out
 case_ "a run from below the project root is refused" : eval 'AT=docs says_no "$LINKS"'
-case_ "backing out from below the project root is refused" : eval 'AT=docs says_no "$LINKS" --back-out'
+case_ "backing out from below the project root is refused" : eval 'AT=docs says_no "$NOT_ROOT" --back-out'
 case_ "a missing item-dir.sh is refused" 'rm "$P/.claude/hooks/item-dir.sh"' says_no "$LOAD"
 case_ "an item-dir.sh without the functions is refused, whatever the caller exports" \
   ': > "$P/.claude/hooks/item-dir.sh"; commit' eval \
@@ -432,7 +434,157 @@ t2 "a hook that main brings into git's settings does not run" 'upstream main_hoo
   eval 'rm -f "${T:?}/hook-ran"; run; [ "$RC" = 0 ] && [ ! -e "$T/hook-ran" ]'
 fake_git deaf 'case " $* " in *" --get-regexp "*) [ ! -e .git/MERGE_HEAD ] || exit 134 ;; esac'
 deaf() { PATH="$W/deaf:$PATH" half 'A merge is open' 'is still there'; }
-t2 "hook names that cannot be read after the merge fail it, with the marker left to git" "$moved" deaf
+t2 "hook names that cannot be read after the merge fail it, and the marker is removed without git" "$moved" \
+  eval 'PATH="$W/deaf:$PATH" half "A merge is open" "is not there"'
+linked_plan='upstream "mv \"\$P/docs/plan\" \"\$P/realplan\"; ln -s ../realplan \"\$P/docs/plan\""'
+unlinked() { PATH="$W/deaf:$PATH" half 'A merge is open' 'is still there' && [ -f "$P/realplan/APPROVED" ]; }
+t2 "a marker behind a linked docs/plan is not removed without git" "$linked_plan" unlinked
+
+returns() {
+  local want=$1 head; head=$(git -C "$P" rev-parse HEAD); run --back-out
+  [ "$RC" = 0 ] && [ "$OUT" = "BACKED OUT: this branch is at $head again, with docs/plan/APPROVED as it was" ] || { echo "rc=$RC $OUT"; return 1; }
+  [ "$(state)" = "$want" ] && [ ! -e "$P/.git/MERGE_HEAD" ] && [ -z "$(git -C "$P" status --porcelain --untracked-files=no)" ] ||
+    { echo 'not as before'; git -C "$P" status --porcelain; return 1; }
+}
+trip() {
+  local before; before=$(state)
+  opens "${1-0}" && eval "${2-}" && returns "$before"
+}
+stays() {
+  local rc=$1 want=$2 before; before=$(state); run --back-out
+  [ "$RC" = "$rc" ] && [ "$OUT" = "$want" ] || { echo "rc=$RC $OUT"; return 1; }
+  [ "$(state)" = "$before" ] || { echo 'the project changed'; return 1; }
+}
+no_back() { stays 2 "REFUSED: $1"; }
+failed_as() { echo "FAILED: $1. ${2-A merge is open}. docs/plan/APPROVED ${3-is not there}"; }
+EDITED='git would not back out and changed nothing. If a file was edited after it was staged, stage it and try again'
+UNDONE='git did not finish backing out'
+IN_WAY='a file that git does not track stands where backing out would put one back. Move it first'
+NOT_ONE='the open merge cannot be read as a merge of one commit'
+NOT_MAINS='the open merge is not of origin'"'"'s main as last fetched, or git cannot tell'
+
+clash='upstream "put file theirs; put dir/x theirs"; put file ours; put dir/x ours; commit'
+t2 "a merge with no conflicts is backed out, and the plan gate opens again" 'approve; upstream "put new-on-main"' \
+  eval 'trip && [ -n "$(cat "$P/docs/plan/APPROVED")" ] && [ -z "$(code_edit)" ]'
+t2 "unresolved conflicts are backed out" "$clash" trip 2
+t2 "half resolved conflicts are backed out" "$clash" trip 2 'put file settled; g add file; put dir/x half'
+t2 "conflicts all resolved and staged are backed out" "$clash" trip 2 'put file settled; put dir/x settled; g add -A'
+kept_new() {
+  local before; before=$(state)
+  opens 2 && put notes/new && put stray && ignore kept.env && put kept.env || return 1
+  run --back-out
+  [ "$RC" = 0 ] && [ "$(cat "$P/notes/new" "$P/stray" "$P/kept.env")" = $'notes/new\nstray\nkept.env' ] || { echo "rc=$RC $OUT"; return 1; }
+  rm -r "${P:?}/notes" "${P:?}/stray" "${P:?}/kept.env" && [ "$(state)" = "$before" ]
+}
+t2 "untracked and ignored files made during conflict work survive" "$clash" kept_new
+shapes='rm "${P:?}/file"; put moved file; chmod +x "$P/dir/x"; ln -s dir "$P/way"'
+t2 "a rename, a mode change and a link from main are undone" "upstream '$shapes'" trip
+t2 "a deletion from main is undone" 'upstream "rm \"\${P:?}/file\""' trip
+t2 "a folder that main turned into a file comes back" "$swap" trip
+t2 "a file that main turned into a folder comes back" 'upstream "rm \"\${P:?}/file\"; put file/in"' trip
+t2 "a folder that main turned into a link comes back" 'upstream "rm -r \"\${P:?}/dir\"; ln -s docs \"\$P/dir\""' trip
+t2 "a docs/plan that main turned into a link can be backed out" "$linked_plan" \
+  eval 'before=$(state); run; [ "$RC" != 2 ] && returns "$before"'
+t2 "a link that main brings in at a shared plan file can be backed out" 'upstream "ln -s nowhere \"\$P/docs/plan/plan.md\""' trip
+grown() { printf 'echo tail\n' >> "$P/$MM"; }
+t2 "a main that changes this script can be backed out" 'upstream grown' trip
+replaced_marker() { put docs/plan/APPROVED theirs; }
+t2 "an APPROVED that main changed comes back as it was" 'upstream replaced_marker' trip
+t2 "an APPROVED that main brought is taken away again" 'g rm -q docs/plan/APPROVED; commit; g push -qf origin HEAD:refs/heads/main; g_up fetch -q; g_up reset -q --hard origin/main; upstream replaced_marker; rm -rf "${P:?}/docs/plan/APPROVED"' trip
+t2 "backing out fetches nothing and needs no item" 'upstream "rm -r \"\${P:?}/docs/plan/items\""' \
+  trip 0 'g remote set-url origin https://127.0.0.1:1/x.git'
+subfolder_back() {
+  g checkout -q main && put new-on-main && put ../root.txt && g -C "$W/mono" add -A && g commit -qm m && g push -q origin main && g checkout -q item/F1 || return 1
+  local before; before=$(state)
+  run; [ "$RC" = 0 ] || { echo "rc=$RC $OUT"; return 1; }
+  returns "$before"
+}
+check "a merge in a project that is a subfolder of a repository is backed out" in_subfolder subfolder_back
+
+edited='opens && put new-on-main late'
+t2 "a file edited after it was staged stops it, and staging it lets it through" 'upstream "put new-on-main"' \
+  eval 'before=$(state); '"$edited"' && stays 4 "$(failed_as "$EDITED")" && g add new-on-main && returns "$before"'
+left_over() {
+  opens && put file mine-now || return 1
+  run --back-out
+  [ "$RC" = 4 ] && [ "$OUT" = "$(failed_as 'the merge is backed out, but some files still differ from before it' 'No merge is open' 'is still there')" ] &&
+    [ "$(cat "$P/file")" = mine-now ] || { echo "rc=$RC $OUT"; return 1; }
+}
+t2 "an edit that was never staged is kept, and the run does not claim success" 'upstream "put new-on-main"' left_over
+gone='upstream "rm \"\${P:?}/file\""'
+t2 "a new file where a deleted one comes back is kept" "$gone" eval 'opens && put file new && no_back "$IN_WAY"'
+t2 "an ignored file where a deleted one comes back is kept" "$gone" eval 'opens && ignore file && put file new && no_back "$IN_WAY"'
+t2 "an ignored file inside a folder that goes back to a file is kept" 'upstream "rm \"\${P:?}/file\"; put file/in"' \
+  eval 'opens && ignore "*.log" && put file/x.log && no_back "$IN_WAY"'
+t2 "a link to a folder where a deleted folder comes back is kept" 'upstream "rm -r \"\${P:?}/dir\""' \
+  eval 'opens && ln -s docs "$P/dir" && no_back "$IN_WAY"'
+
+head_of() { cat "$P/.git/MERGE_HEAD"; }
+bad_head() { opens && eval "$1" && no_back "$NOT_ONE"; }
+new_main='upstream "put new-on-main"'
+t2 "a MERGE_HEAD with two lines is refused" "$new_main" bad_head 'echo "$BASE_ID" >> "$P/.git/MERGE_HEAD"'
+t2 "a MERGE_HEAD that cannot be read is refused" "$new_main" bad_head 'rm "$P/.git/MERGE_HEAD" && mkdir "$P/.git/MERGE_HEAD"'
+t2 "a MERGE_HEAD that is not an id is refused" "$new_main" bad_head 'echo refs/remotes/origin/main > "$P/.git/MERGE_HEAD"'
+t2 "a MERGE_HEAD that is not a commit is refused" "$new_main" bad_head 'git -C "$P" rev-parse "HEAD^{tree}" > "$P/.git/MERGE_HEAD"'
+t2 "a merge of another branch is refused" 'g checkout -qb side; put evil; commit; g checkout -q item/F1' \
+  eval 'g merge --no-ff --no-commit side; no_back "$NOT_MAINS"'
+t2 "with no fetched copy of main, it is refused" "$new_main" eval 'opens && g update-ref -d refs/remotes/origin/main && no_back "$NOT_MAINS"'
+for other in rebase-merge/ rebase-apply/ sequencer/ CHERRY_PICK_HEAD REVERT_HEAD; do
+  t2 "an open ${other%/} beside the merge is refused" "$new_main" \
+    eval 'opens && case $other in */) mkdir "$P/.git/$other" ;; *) head_of > "$P/.git/$other" ;; esac; no_back "$OPEN"'
+done
+t2 "git settings left unreadable are refused truthfully" "$new_main" \
+  eval 'opens && echo "<<<<<<<" >> "$P/.git/config" && run --back-out && [ "$RC $OUT" = "2 REFUSED: $NOT_ROOT" ]'
+t2 "an item-dir.sh left in conflict is refused truthfully" "$new_main" \
+  eval 'opens && echo "<<<<<<<" >> "$P/.claude/hooks/item-dir.sh" && no_back "$NOT_ROOT"'
+
+quiet_hooks() {
+  local before; before=$(state); ${1-opens} && rm -f "${T:?}/hook-ran" && run --back-out && [ ! -e "$T/hook-ran" ] && [ "$(state)" = "$before" ] ||
+    { echo "rc=$RC $OUT"; return 1; }
+}
+t2 "no git hook or hook in git's settings runs while backing out" "$new_main; hooks_on; set_hooks" \
+  quiet_hooks
+t2 "a hook that main brings into git's settings does not run while backing out" 'upstream main_hooks; g config include.path ../hooks.inc' \
+  quiet_hooks
+dropped_hooks='main_hooks; commit; g push -qf origin HEAD:refs/heads/main; g_up fetch -q; g_up reset -q --hard origin/main; upstream ": > \"\$P/hooks.inc\""; g config include.path ../hooks.inc'
+t2 "a hook that backing out restores to git's settings does not run" "$dropped_hooks" \
+  quiet_hooks
+
+deaf_open() { PATH="$W/deaf:$PATH" half 'A merge is open' 'is not there'; }
+t2 "a hook restored to git's settings does not run when the marker is put back" "$dropped_hooks" quiet_hooks deaf_open
+
+t2 "git crashing instead of backing out fails and changes nothing" "$new_main" \
+  eval 'opens && crash --abort stays 4 "$(failed_as "$EDITED")"'
+crashed_after() {
+  opens && run_broken --abort || return 1
+  [ "$RC" = 4 ] && [ "$OUT" = "$(failed_as "$UNDONE" 'No merge is open' 'is still there')" ] || { echo "rc=$RC $OUT"; return 1; }
+}
+run_broken() { BROKEN=$1 LATE=1 PATH="$W/bin:$PATH" run --back-out; }
+t2 "git crashing after backing out is not reported as success" "$new_main" crashed_after
+for step in cat-file:"$NOT_ONE" --is-ancestor:"$NOT_MAINS" --diff-filter=D:'git cannot list what backing out would restore' \
+  --porcelain:"$READ_STATUS"; do
+  t2 "git crashing on ${step%%:*} leaves the merge open" "$new_main" eval 'opens && crash "${step%%:*}" no_back "${step#*:}"'
+done
+t2 "git crashing when listing the marker after backing out is not success" "$new_main" \
+  eval 'opens && crash ls-files run --back-out; [ "$RC" != 0 ]'
+fake_git mute_late 'case " $* " in *" --get-regexp "*) [ -e .git/MERGE_HEAD ] || exit 134 ;; esac'
+t2 "hook names that cannot be read after backing out are not success" "$new_main" \
+  eval 'opens && { PATH="$W/mute_late:$PATH" run --back-out; [ "$RC" = 4 ] && [ "$OUT" = "$(failed_as "$UNDONE" "No merge is open" "is still there")" ]; }'
+
+after_t2() {
+  local before; before=$(state)
+  eval "$1" && returns "$before"
+}
+t2 "after a merge that crashed late, backing out works" "$new_main" after_t2 "LATE=1 crash merge half 'A merge is open' 'is not there'"
+t2 "after a marker that could not be removed, backing out works" "$new_main" after_t2 "crash rm half 'A merge is open' 'is still there'"
+unmuted() {
+  local before; before=$(state)
+  PATH="$W/deaf:$PATH" half 'A merge is open' 'is not there' && PATH="$W/deaf:$PATH" no_back "$READ_CONFIG" && returns "$before"
+}
+t2 "a marker removed without git comes back, once hook names can be read" "$new_main" unmuted
+t2 "a changed marker removed without git comes back too" 'upstream replaced_marker' unmuted
+t2 "git crashing when restoring the marker is not success" "$new_main" \
+  eval 'PATH="$W/deaf:$PATH" run; crash checkout run --back-out; [ "$RC" = 4 ] && [ "$OUT" = "$(failed_as "$UNDONE" "No merge is open")" ]'
 
 t2 "git crashing in the fetch is refused" "$moved" crash fetch local_only "$NO_FETCH"
 t2 "git crashing when comparing is refused" "$moved" crash --is-ancestor refuses 'git cannot compare this branch with main'
@@ -444,7 +596,7 @@ t2 "a merge that exits 1 with no conflict fails" "$moved" eval "LATE=1 CODE=1 cr
 t2 "a marker that cannot be removed fails" "$moved" crash rm half 'A merge is open' 'is still there'
 t2 "git crashing after removing the marker fails" "$moved" eval "LATE=1 crash rm half 'A merge is open' 'is not there'"
 
-FIXED="^(MERGE: main [0-9a-f]{40} is open in this branch, not committed\\. Conflicts: [0-9]+|MERGE: this branch (was at [0-9a-f]{40} before it|already holds main [0-9a-f]{40})|MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves|REFUSED: main adds a file where an ignored file is here\\. Git would overwrite it\\. Move it first|REFUSED: the link check of docs/plan did not pass\\. Run it from the project root, and allow no link under docs/plan)\$"
+FIXED="^(BACKED OUT: this branch is at [0-9a-f]{40} again, with docs/plan/APPROVED as it was|MERGE: main [0-9a-f]{40} is open in this branch, not committed\\. Conflicts: [0-9]+|MERGE: this branch (was at [0-9a-f]{40} before it|already holds main [0-9a-f]{40})|MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves|REFUSED: main adds a file where an ignored file is here\\. Git would overwrite it\\. Move it first|REFUSED: the link check of docs/plan did not pass\\. Run it from the project root, and allow no link under docs/plan)\$"
 NAMES=(file dir dir/x dir/y other $'ha\nrd' '$(touch pwned)' docs/plan/APPROVED vendor vendor/x)
 edit_tree() {
   local n i name
@@ -459,6 +611,14 @@ edit_tree() {
       *) put "$name" "$1-$RANDOM" 2>/dev/null ;;
     esac
   done
+}
+conflict_work() {
+  local path
+  case $((RANDOM % 4)) in
+    1) path=$(git -C "$P" diff --name-only --diff-filter=U | head -1); [ -z "$path" ] || g add -A -- "$path" ;;
+    2) g add -u ;;
+    3) g add -u; put file settled; g add file ;;
+  esac
 }
 prop_merge() {
   local c before secret nested nests=0 opened=0 clashed=0 held=0 refused_n=0
@@ -486,7 +646,11 @@ prop_merge() {
     [ ! -e "$P/pwned" ] && { [ -z "$secret" ] || [ "$(cat "$P/$secret")" = secret ]; } || { echo "case $c lost a file or ran a name: $OUT"; return 1; }
     case $RC in
       0|1) [ "$(cat "$P/.git/MERGE_HEAD")" = "$MAIN_ID" ] && marker_gone || { echo "case $c rc=$RC not the open merge: $OUT"; return 1; }
-         if [ "$RC" = 0 ]; then opened=$((opened+1)); else clashed=$((clashed+1)); fi ;;
+         if [ "$RC" = 0 ]; then opened=$((opened+1)); else clashed=$((clashed+1)); fi
+         conflict_work
+         returns "$before" >/dev/null && { [ -z "$secret" ] || [ "$(cat "$P/$secret")" = secret ]; } ||
+           { echo "case $c did not back out: rc=$RC $OUT"; git -C "$P" status --porcelain; return 1; }
+         ! grep -qvE "$FIXED" <<<"$OUT" || { echo "case $c prints other text: $OUT"; return 1; } ;;
       2|3) [ "$(state)" = "$before" ] && [ ! -e "$P/.git/MERGE_HEAD" ] || { echo "case $c rc=$RC changed the project: $OUT"; return 1; }
          if [ "$RC" = 2 ]; then refused_n=$((refused_n+1)); else held=$((held+1)); fi ;;
       *) echo "case $c rc=$RC: $OUT"; return 1 ;;
@@ -496,7 +660,7 @@ prop_merge() {
   [ "$opened" -ge 5 ] && [ "$clashed" -ge 5 ] && [ "$refused_n" -ge 2 ] && [ "$held" -ge 2 ] && [ "$nests" -ge 2 ]
 }
 seed_rng 20261226
-check "property: exit 0 or 1 leaves that commit open with no APPROVED, 2 or 3 changes nothing, no name is printed (48 cases)" prop_merge
+check "property: exit 0 or 1 leaves that commit open with no APPROVED, 2 or 3 changes nothing, merge then back out gives the start, no name is printed (48 cases)" prop_merge
 
 echo "merge main: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

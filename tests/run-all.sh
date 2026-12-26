@@ -30,7 +30,7 @@ weight() {
   case $1 in
     install:1) echo 241 ;; install:2) echo 197 ;; root_upgrade:2) echo 179 ;; active_security) echo 171 ;;
     fsm) echo 132 ;; replay) echo 127 ;; ci) echo 99 ;; root_upgrade:1) echo 93 ;; harness_guard) echo 87 ;; pr_check) echo 73 ;; sre) echo 69 ;;
-    cap_setup) echo 59 ;; template) echo 42 ;; autonomous) echo 40 ;; hooks) echo 38 ;; spend|close_feature) echo 29 ;; merge_main) echo 35 ;; rag_install) echo 28 ;;
+    cap_setup) echo 59 ;; template) echo 42 ;; autonomous) echo 40 ;; hooks) echo 38 ;; spend|close_feature) echo 29 ;; merge_main) echo 49 ;; rag_install) echo 28 ;;
     check_patterns|hillclimb_state) echo 27 ;; capabilities) echo 24 ;; split|cloud_check) echo 14 ;; benchmark_pilot) echo 13 ;;
     autonomous_check) echo 11 ;; dup_blocks|mine_tasks) echo 9 ;; security_checks) echo 8 ;; *) echo 5 ;;
   esac
