@@ -716,7 +716,7 @@ check "plan-approval skill says never choose don't ask again on the marker promp
 
 # Stale approval: after approval, a changed plan.md (marker line 2 differs, is missing, or plan.md is gone) limits edits to docs/plan/.
 gate_run() { # $1 project dir, $2 file path
-  printf '{"tool_input":{"file_path":"%s"}}' "$2" | CLAUDE_PROJECT_DIR="$1" bash "$T/.claude/hooks/plan-gate.sh"
+  printf '{"tool_input":{"file_path":"%s"}}' "$2" | CLAUDE_PROJECT_DIR="$1" bash "${3:-$T/.claude/hooks/plan-gate.sh}"
 }
 gate_denies() { gate_run "$1" "$2" | grep -q '"permissionDecision":"deny"'; }
 gate_allows() { ! gate_denies "$1" "$2"; }
@@ -1736,6 +1736,19 @@ ca_distrusts() {
   done
 }
 check "check-approved.sh says no when the gate is missing, empty, broken, always allows or stops early (AC-2)" ca_distrusts
+ca_pipe_ignored() {
+  local d; (trap '' PIPE; ca_distrusts) && ca_project || return 1
+  printf 'printf "}"; head -c 2000000 /dev/zero | tr "\\0" x\n' > "$d/.claude/hooks/plan-gate.sh" && (trap '' PIPE; ca_is "$d" "$CA_OPEN" >/dev/null) || { echo "a long bad answer leaks"; return 1; }
+}
+check "check-approved.sh gives the same answers with SIGPIPE ignored, when the gate reads nothing (AC-2)" ca_pipe_ignored
+ca_no_request() {
+  local d real rc; ca_project && mkdir "$d.bin" && real=$(command -v jq) && ca_gate "$d" 'exit 0' || return 1
+  for rc in 1 0; do
+    printf '#!/usr/bin/env bash\ncase $* in "-n "*/.claude/*) ;; -n*) exit %s ;; esac\nexec %q "$@"\n' "$rc" "$real" > "$d.bin/jq" && chmod +x "$d.bin/jq" || return 1
+    PATH="$d.bin:$PATH" ca_is "$d" 'check-approved: the plan gate gave no clear answer' || { echo "jq -n exits $rc and prints nothing"; return 1; }
+  done
+}
+check "check-approved.sh says no when jq fails or builds no request (AC-2)" ca_no_request
 ca_no_jq() {
   local d t; ca_project && mkdir "$d.bin" || return 1
   for t in bash git dirname cat sed tr find; do ln -s "$(command -v "$t")" "$d.bin/$t" || return 1; done
@@ -1789,7 +1802,7 @@ ca_property() {
   seed_rng 2712
   for ((n = 0; n < 80; n++)); do
     ca_state "$d" || { echo "state $n not built"; return 1; }
-    rc=0; out=$(gate_run "$d" "$d/src/main.rs" 2>&1) || rc=$?
+    rc=0; out=$(gate_run "$d" "$d/src/main.rs" "$d/.claude/hooks/plan-gate.sh" 2>&1) || rc=$?
     gate=no; [ "$rc" != 0 ] || [ -n "$out" ] || gate=yes
     said=no; ! ca "$d" >/dev/null || said=yes
     [ "$said" = "$gate" ] || { echo "state $n: gate $gate, command $said"; (cd "$d" && find docs && git symbolic-ref HEAD); return 1; }
@@ -1798,6 +1811,14 @@ ca_property() {
   [ "$yes" -ge 10 ] && [ "$no" -ge 10 ] || { echo "weak mix: $yes yes, $no no"; return 1; }
 }
 check "property (80 project states): check-approved.sh says yes exactly when the gate allows a code edit" ca_property
+ca_no_helper() {
+  local d i; ca_project && nf_item "$d" && i="$d/docs/plan/items/FEAT-a" && git -C "$d" symbolic-ref HEAD refs/heads/item/FEAT-a &&
+    printf '01/01/2026\n%s\n' "$(shared_hash "$d")" > "$d/docs/plan/APPROVED" &&
+    printf '01/01/2026\n%s\nFEAT-a\n' "$(git hash-object --no-filters -- "$i/plan.md")" > "$i/APPROVED" || return 1
+  ca_is "$d" approved || { echo "control: the approved item is refused"; return 1; }
+  rm "$d/.claude/hooks/item-dir.sh" && ca_is "$d" 'check-approved: Plan gate cannot load item-dir.sh (missing or broken), so no item can be resolved. Tell the owner.'
+}
+check "check-approved.sh says no to an approved item when item-dir.sh is missing (AC-2)" ca_no_helper
 ca_crlf() {
   local d attr how hand
   hand="bash $CLR --root && mkdir -p docs/plan && $(grep -o '`printf [^`]*> docs/plan/APPROVED`' "$PAS" | tr -d '`')"
