@@ -1441,4 +1441,178 @@ check "build-slice takes the records out before every reviewer call" \
 check "build-slice calls the agents in the foreground where the session allows it" \
   grep -qF 'Call `techmarine` and both reviewers in the foreground where the session allows it' "$BSK"
 
+RS="$ROOT/template/.claude/skills/build-slice/review-scope.sh"
+RT=$(mktemp -d); trap 'rm -rf "$P" "$O" "$D" "$RO" "$RT" "${NOGIT:-}" "${WITHGIT:-}"' EXIT
+rsg() { git -C "$RT/r" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+put() { mkdir -p "$(dirname -- "$RT/r/$1")" && printf '%s\n' "${2:-x}" >> "$RT/r/$1"; }
+rs_commit() { rsg add -A && rsg commit -qm "${1:-c}"; }
+rs_repo() {
+  local d=${1:-.github/scripts}
+  rm -rf "$RT/r" && git init -q "$RT/r" && mkdir -p "$RT/r/$d" &&
+    cp "$ROOT/template/.github/scripts/check.sh" "$ROOT/template/.github/scripts/check-patterns.sh" "$RT/r/$d/" &&
+    put src/a.txt && put .claude/kept.md && rs_commit base && RSB=$(rsg rev-parse HEAD)
+}
+rs() { local out rc; out=$(cd "$RT/r${RSDIR:-}" && bash "$RS" "$@" 2>/dev/null); rc=$?; echo "$out|$rc"; }
+scope_is() { local got; got=$(rs "$RSB"); [ "$got" = "$1" ] || { echo "got: $got"; return 1; }; }
+no_answer() { local got; got=$(rs "$@"); [ "$got" = 'task|2' ] || { echo "got: $got"; return 1; }; }
+
+rs_repo; check "review-scope: nothing changed is slice" scope_is 'slice|0'
+put src/b.txt; rs_commit; put src/a.txt; rsg add src/a.txt; put src/c.txt
+check "review-scope: ordinary committed, staged and untracked files are slice" scope_is 'slice|0'
+for how in untracked staged unstaged committed deleted; do
+  rs_repo
+  case $how in
+    untracked) put .claude/new.md; f=.claude/new.md ;;
+    staged) put .claude/new.md; rsg add .claude/new.md; f=.claude/new.md ;;
+    unstaged) put .claude/kept.md; f=.claude/kept.md ;;
+    committed) put docs/plan/plan.md; rs_commit; f=docs/plan/plan.md ;;
+    deleted) rm "$RT/r/.claude/kept.md"; f=.claude/kept.md ;;
+  esac
+  check "review-scope: a protected path, $how, is task" scope_is "task: $f|0"
+done
+rs_repo; chmod +x "$RT/r/.claude/kept.md"; rsg config core.fileMode false
+check "review-scope: a mode change counts even with core.fileMode off" scope_is 'task: .claude/kept.md|0'
+rs_repo; rsg mv .claude/kept.md src/moved.md; rs_commit
+check "review-scope: a move out of a protected folder is task by its old path" scope_is 'task: .claude/kept.md|0'
+rs_repo; put .claude/kept.md; rsg add .claude/kept.md; rsg show "$RSB:.claude/kept.md" > "$RT/r/.claude/kept.md"
+check "review-scope: a staged change undone only in the work tree still counts" scope_is 'task: .claude/kept.md|0'
+for flag in assume-unchanged skip-worktree; do
+  rs_repo; rsg update-index "--$flag" .claude/kept.md; put .claude/kept.md
+  check "review-scope: a protected file hidden by $flag is task" scope_is 'task: .claude/kept.md|0'
+done
+rs_repo; printf '.mcp.json\n' > "$RT/excl"; rsg config core.excludesFile "$RT/excl"; put .mcp.json
+check "review-scope: a user ignore file does not hide a protected file" scope_is 'task: .mcp.json|0'
+rs_repo; printf '.mcp.json\n' >> "$RT/r/.git/info/exclude"; put .mcp.json
+check "review-scope: .git/info/exclude does not hide a protected file" scope_is 'task: .mcp.json|0'
+rs_repo; printf '.claude/settings.local.json\n' > "$RT/r/.gitignore"; rs_commit; RSB=$(rsg rev-parse HEAD); put .claude/settings.local.json
+check "review-scope: a file the project's .gitignore lists is not a change" scope_is 'slice|0'
+rs_repo; rsg update-index --add --cacheinfo "160000,$RSB,vendor"; rsg commit -qm sub; mkdir "$RT/r/vendor"; RSB=$(rsg rev-parse HEAD)
+rsg update-index --cacheinfo "160000,$(rsg rev-parse HEAD),vendor"; rsg commit -qm bump; rsg config diff.ignoreSubmodules all
+check "review-scope: a moved submodule is task, whatever the ignore setting" scope_is 'task: vendor|0'
+rs_repo; git init -q "$RT/r/nested"; : > "$RT/r/nested/f"
+check "review-scope: an untracked repository inside is task" scope_is 'task: nested/|0'
+rs_repo; ln -s /dev/null "$RT/r/.mcp.json"
+check "review-scope: an untracked link to a device is still a change" scope_is 'task: .mcp.json|0'
+rs_repo; if mknod "$RT/r/.mcp.json" c 1 3 2>/dev/null; then
+  check "review-scope: an untracked character device is not a change" scope_is 'slice|0'
+fi
+rs_one_line() {
+  local f got
+  for f in '.claude/a b' $'.claude/a\nslice' '.claude/q"u' $'.claude/caf\xc3\xa9' '.claude/-n' $'-x/.claude/y' $'.claude/e\e[2J'; do
+    rs_repo; put "$f"; got=$(rs "$RSB")
+    [[ $got == 'task: '*'|0' && $got != *[[:cntrl:]]* ]] || { printf 'for %q got: %q\n' "$f" "$got"; return 1; }
+  done
+}
+check "review-scope: odd names are task, printed on one line without control characters" rs_one_line
+rs_repo; put .claude/new.md; mkdir -p "$RT/r/src/deep"
+check "review-scope: it answers for the whole repository from a folder inside it" test "$(RSDIR=/src/deep rs "$RSB")" = 'task: .claude/new.md|0'
+check "review-scope: an inherited GIT_DIR does not redirect it" test "$(GIT_DIR="$RT/none" GIT_INDEX_FILE="$RT/none2" rs "$RSB")" = 'task: .claude/new.md|0'
+rs_repo template/.github/scripts
+check "review-scope: it takes the pattern file from template/ when .github/ has none" scope_is 'slice|0'
+mkdir -p "$RT/r/.github/scripts"; printf "PROTECTED='nothing'\n" > "$RT/r/.github/scripts/check-patterns.sh"; cp "$ROOT/template/.github/scripts/check.sh" "$RT/r/.github/scripts/"
+check "review-scope: a pattern file added in front of the template's is never slice" scope_is 'task: .github/scripts/check-patterns.sh|0'
+
+rs_repo
+check "review-scope: no base is task" no_answer
+check "review-scope: two arguments are task" no_answer "$RSB" "$RSB"
+rsg tag -a -m t v1; tagid=$(rsg rev-parse v1); treeid=$(rsg rev-parse 'HEAD^{tree}')
+side=$(rsg commit-tree -m side "$treeid")
+for bad in HEAD "${RSB:0:12}" "--output=$RT/owned" -p "$(printf '%040d' 0)" "$treeid" "$tagid" "$side"; do
+  check "review-scope: a base of ${bad:0:12} is task" no_answer "$bad"
+done
+check "review-scope: a base that looks like an option never reaches Git" test ! -e "$RT/owned"
+mkdir "$RT/nogit"
+check "review-scope: outside a repository it is task" test "$(cd "$RT/nogit" && GIT_CEILING_DIRECTORIES="$RT" bash "$RS" "$RSB" 2>/dev/null; echo "|$?")" = $'task\n|2'
+for f in check-patterns.sh check.sh; do
+  rs_repo; rm "$RT/r/.github/scripts/$f"
+  check "review-scope: a deleted $f is task" no_answer "$RSB"
+  mkdir "$RT/r/.github/scripts/$f"
+  check "review-scope: a folder where $f should be is task" no_answer "$RSB"
+done
+rs_with() { rs_repo; printf '%s\n' "$1" >> "$RT/r/.github/scripts/check-patterns.sh"; rs_commit; RSB=$(rsg rev-parse HEAD); }
+for line in "PROTECTED=''" 'unset PROTECTED' "PROTECTED='('" 'if'; do
+  rs_with "$line"
+  check "review-scope: a pattern file ending in $line is task" test "$(PROTECTED=zzz rs "$RSB")" = 'task|2'
+done
+for when in uncommitted committed; do
+  for f in check-patterns.sh check.sh; do
+    rs_repo; printf "PROTECTED='nothing'\n" >> "$RT/r/.github/scripts/$f"; [ $when = uncommitted ] || rs_commit
+    check "review-scope: $f loosened since the base ($when) is never slice" scope_is "task: .github/scripts/$f|0"
+  done
+done
+rs_repo; rsg rm -q --cached .github/scripts/check-patterns.sh; rsg commit -qm x; RSB=$(rsg rev-parse HEAD); printf '.github/\n' > "$RT/r/.gitignore"
+check "review-scope: a pattern file that the base does not hold is never slice" scope_is 'task: .github/scripts/check-patterns.sh|0'
+protects_itself() {
+  local f
+  . "$ROOT/template/.github/scripts/check-patterns.sh"
+  for f in .github/scripts/check-patterns.sh .github/scripts/check.sh template/.github/scripts/check-patterns.sh .claude/skills/build-slice/review-scope.sh; do
+    [[ $f =~ $PROTECTED ]] || { echo "not protected: $f"; return 1; }
+  done
+}
+check "review-scope: PROTECTED covers the pattern files and the script itself" protects_itself
+rs_git_fails() {
+  local what got
+  rs_repo; mkdir -p "$RT/bin"
+  for what in '*--show-toplevel*' '*hash-object*' '*cat-file*' '*merge-base*' '*base_:*' '*diff-index*' '*--cached*' '*--others*' '*ls-files?-z?-v*'; do
+    [ "$what" != '*base_:*' ] || what="*$RSB:*"
+    fake_git "$RT/bin" "$what" || return 1
+    got=$(PATH="$RT/bin:$PATH" rs "$RSB")
+    case $got in 'task|2'|'task: '*'|0') ;; *) echo "git failing on $what: $got"; return 1 ;; esac
+  done
+}
+check "review-scope: any Git failure is never slice" rs_git_fails
+rs_repo; touch -d '2001-01-01' "$RT/r/src/a.txt"; put .claude/new.md; before=$(tree_of "$RT/r"); rs "$RSB" >/dev/null
+check "review-scope: it writes nothing" test "$(tree_of "$RT/r")" = "$before"
+
+rs_repo; touch -d '2001-01-01' "$RT/r/.claude/kept.md"
+check "review-scope: a protected file only touched, not changed, is slice" scope_is 'slice|0'
+rs_protected() {
+  local p; p=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+  case /$p in */.claude/*|*/.github/*) return 0 ;; esac
+  case ${p##*/} in claude.md|claude.local.md|.mcp.json|.gitmodules|review.md|codeowners|rust-toolchain|rust-toolchain.toml|.gitattributes) return 0 ;; esac
+  case $p in docs/plan/approved|docs/plan/plan.md) return 0 ;; docs/plan/items/*/*/*) ;; docs/plan/items/*/approved|docs/plan/items/*/plan.md) return 0 ;; esac
+  return 1
+}
+RS_OLD=(src/a.txt src/b.txt 'src/a b' docs/plan/progress.md docs/plan/items/x/y/plan.md sub/docs/plan/plan.md CODEOWNERS.md MYCLAUDE.md claude/x .claude-x/a github/x
+  .claude/kept.md .github/x.yml web/.claude/y CLAUDE.md docs/plan/plan.md docs/plan/items/x/APPROVED d/CODEOWNERS)
+RS_NEW=(src/new.rs -- $'src/n\nl' 'src/"q"' $'src/caf\xc3\xa9' docs/plan/deferred.md docs/claude.md.bak .githubx/a x.gitmodules
+  .claude/new 'd/.claude/n w' $'.claude/n\nl' .mcp.json a/claude.local.MD .gitmodules REVIEW.md rust-toolchain.toml a/.gitattributes docs/plan/APPROVED)
+seed_rng 20261228
+rs_property() {
+  local i j n how p want got seen list
+  rs_repo || return 1
+  for p in "${RS_OLD[@]}"; do [ -e "$RT/r/$p" ] || put "$p"; done
+  rs_commit; RSB=$(rsg rev-parse HEAD); rm -rf "$RT/seed"; cp -a "$RT/r" "$RT/seed"
+  for i in $(seq 60); do
+    rm -rf "$RT/r"; cp -a "$RT/seed" "$RT/r"; want='slice|0'; seen='|'; list=''; n=$((RANDOM % 3 + 1))
+    for j in $(seq "$n"); do
+      if ((RANDOM % 2)); then pick "${RS_OLD[@]}"; p=$PICK; how=$((RANDOM % 4)); else pick "${RS_NEW[@]}"; p=$PICK; how=$((RANDOM % 3 + 4)); fi
+      case $seen in *"|$p|"*) continue ;; esac
+      seen="$seen$p|"
+      case $how in
+        0) put "$p" more ;;
+        1) rm "$RT/r/$p" ;;
+        2) chmod +x "$RT/r/$p" ;;
+        3) put "$p" more; rsg add -- "$p" ;;
+        4) put "./$p" ;;
+        5) put "./$p"; rsg add -- "$p" ;;
+        6) put "./$p"; rsg add -- "$p"; rsg commit -qm c ;;
+      esac
+      list="$list $how:$p"
+      ! rs_protected "$p" || want=task
+    done
+    got=$(rs "$RSB")
+    [[ $want == task && $got == 'task: '*'|0' || $got == "$want" ]] || { printf 'case %s: want %s, got %q for %q\n' "$i" "$want" "$got" "$list"; return 1; }
+  done
+}
+check "review-scope property (60 cases): slice exactly when no changed path is protected" rs_property
+
+rs_rows() { rm -rf "$RT/h"; mkdir -p "$RT/h/docs/plan"; printf '%s\n' '| task | state | turn | verdicts |' '|---|---|---|---|' "$@" > "$RT/h/docs/plan/progress.md"; }
+stop_allows() { local h out; for h in review-check progress-check; do out=$(CLAUDE_PROJECT_DIR="$RT/h" bash "$H/$h.sh" </dev/null) && [ -z "$out" ] || { echo "$h: $out"; return 1; }; done; }
+h40=$(printf '%040d' 1)
+rs_rows "| T1 | building | 0 | base: $h40, waits for slice review |" "| T2 | building | 0 | base: $h40 |"
+check "the Stop hooks allow a row waiting for the slice review" stop_allows
+rs_rows "| T1 | reviewing | 1 | base: $h40, waits for slice review |" "| T2 | reviewing | 1 | base: $h40, waits for slice review |"
+check "the Stop hooks allow waiting rows moved to reviewing together" stop_allows
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
