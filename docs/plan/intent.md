@@ -250,3 +250,7 @@ Out of scope: blocking, a CI check, locking files, clashes in meaning through di
 # Replay notes (FEAT-replay-notes, S53), added 26/12/2026
 
 It fixes 9 old review notes on the replay tool and its tests, and closes 4 other benchmark notes dropped by the owner. Out of scope: the other 14 benchmark notes, which stay open until the owner plans to use those tools, and any paid run.
+
+# Progress records out of reviews (FEAT-records), added 26/12/2026
+
+In a cloud session a stop hook can have the main session's own progress records committed in the middle of a review. The commissar rightly blocks any change to them, so the owner had to accept a blocker that was only bookkeeping. The build steps now keep the records out of the reviewed changes, and the commissar's rule stays as it is. Out of scope: the stop hook, which belongs to the cloud environment, and who may accept a finding.
