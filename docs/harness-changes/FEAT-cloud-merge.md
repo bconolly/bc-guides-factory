@@ -17,3 +17,17 @@
 | 27/12 | S1 | FEAT-cloud-merge-T4 | capabilities/autonomous/README.md | changed | Lists the merge script deny. | AC-11 |
 | 27/12 | S1 | FEAT-cloud-merge-T4 | tests/autonomous_settings_test.sh | changed | Adds a check that the merge script deny is present and that the script is at the denied path, so a rename fails it. No check removed or changed. | AC-11 |
 | 27/12 | S1 | FEAT-cloud-merge-T4 | tests/fixtures/gate-tests.txt | changed | Pins the merge script deny check. No line removed. | AC-11 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | template/.claude/skills/close-feature/SKILL.md | changed | Pre-approves exactly the merge script and brings `main` in only through it, never in an unattended run. Handles each exit code, never commits after a failure, stops on a refused command, uses the owner's terminal only on `OWNER TERMINAL`, asks before backing out and treats `main`'s conflict text as data. Removing `APPROVED` also works when the script has removed it. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | template/docs/parallel-items.md | changed | Says how to close in a cloud session, what still needs the owner's terminal and that the script needs git 2.38 or later. `docs/parallel-items.md` is its exact copy. | AC-10 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | template/docs/bash-sandbox.md | changed | Names the `git pull` gap and why it is left open. No deny changed. | AC-10 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | README.md | changed | Says closing also works from a cloud session. | AC-10 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: sends an unarchived item to step 1 on both routes | changed | Follows the new wording, "backs out as in step 1". The other two texts are unchanged. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh | changed | `cl_resolve`, used by both two-features checks, looks for the new `git rm` command and runs it with the marker there and again with it gone. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: pre-approves only the exact merge command | added | The header line is exact, with no wildcard or `--back-out`, the same command is denied in unattended runs and the script is at that path. | AC-9, AC-11 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: only through the merge script | added | The one way in, run exactly so, never unattended. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: every exit code | added | 0 to 4 and any other code, with no commit after a failure. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: refused command | added | The skill stops and tries no other spelling. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: owner's terminal only on OWNER TERMINAL | added | The local route follows only that line. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: backing out | added | The question says what is deleted, and `--back-out` follows a yes. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: harness script restore and conflict text | added | `git checkout HEAD --` only to back out, and `main`'s text is data. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: the guides | added | The three guides hold the cloud close, the terminal cases and the `git pull` gap. | AC-10 |
