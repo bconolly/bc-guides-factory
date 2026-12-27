@@ -267,6 +267,22 @@ Not done yet: FEAT-cloud-merge/AC-13, one real close in a cloud session, recorde
 
 Out of scope: merging anything into `main`, approving anything, unattended runs, removing or narrowing a deny rule, and the merge after an overlap wait, before an item is approved, which still needs a terminal.
 
+# One copy of each check (FEAT-dry), added 27/12/2026
+
+Older copies of the plan approval check had drifted apart: the approval command and the plan gate hashed a plan with Windows line endings differently, so an approved plan could stay blocked. Now one command says whether a plan is approved, by asking the gate itself, and the shared-files hash is made in one place. No plan gate decision changed. Success: FEAT-dry/AC-1 to FEAT-dry/AC-5 and FEAT-dry/AC-10 to FEAT-dry/AC-12.
+
+Dropped by the owner on 27/12/2026, so those copies stay as they are: FEAT-dry/AC-6 to FEAT-dry/AC-9, FEAT-dry/AC-13 and FEAT-dry/AC-14.
+
+Out of scope: new checks beyond the one that finds a drifted copy, and merging lists or patterns that only look alike.
+
+# Stricter CI gates (FEAT-ci-gates), added 27/12/2026
+
+Projects that install Armature get CI checks that are harder to pass by accident. A dependency version published an hour ago used to pass, and so did any transitive package; an allowlist line had no version, reason or expiry; and Semgrep never blocked anything, whether it found something or failed to run. Now a new locked version must be 7 days old, an exception names its version and expires, a new high-severity Semgrep finding fails the `security` job, and a scan that did not run is not a pass.
+
+The owner accepted the work on 27/12/2026 with FEAT-ci-gates/AC-3 open: see `ux.md`.
+
+Out of scope: running these checks in this repo's own CI, `yarn`, `pnpm` and Python lock files, and fixing findings a project already has. Dropped by the owner on 27/12/2026 and on the backlog: protecting `docs/eval-tasks.md`.
+
 # Plainer mockups from the artificer (FEAT-deslop), added 27/12/2026
 
 The artificer has seven more rules, so its mockups have less text and decoration, no invented data, and the states and behaviour a build needs. They came from a public post and skill on fixing AI-generated UI, rewritten in our own words. The owner's words, 26/12/2026: "See what we can add to our UX agent". Success: FEAT-deslop/AC-1 to FEAT-deslop/AC-5.

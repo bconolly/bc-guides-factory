@@ -420,6 +420,47 @@ Added 27/12/2026. No sign-in, secret, role or dependency is added. One new permi
 
 Residual, accepted by the owner on 26/12/2026: an agent can already merge with `git pull`; `origin` can be changed; the yes before backing out is an instruction, not a lock.
 
+# One copy of each check (FEAT-dry) security
+
+Added 27/12/2026. No sign-in, role, secret, permission, network call or dependency is added. No plan gate decision changed.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| One copy: Edit request to the plan gate | Elevation of privilege: moving the shared-files hash lets an unapproved edit through | The gate still refuses links, missing files and an empty hash. It clears the function names before it loads `item-dir.sh`, and refuses if one is missing | FEAT-dry-T2: the old gate against the new one, and the existing gate checks unchanged (FEAT-dry/AC-5) | mitigated |
+| One copy: Skill to the approval answer | Spoofing: an empty or broken gate is read as "approved" | The gate must first refuse a protected file, and a yes needs exit 0 and no output. A failed or empty request is a no | FEAT-dry-T3 and FEAT-dry-T3-fix1: missing, empty, broken and always-allow gates, and no `jq` (FEAT-dry/AC-2) | mitigated |
+| One copy: Approval command to the marker | Tampering: the marker holds a hash the gate reads differently, or an empty one | One hash form, taken before the write. If Git fails, the plan hash can still be empty, and the gate refuses such a marker | FEAT-dry-T2, FEAT-dry-T3: the documented commands are run, then the gate is asked (FEAT-dry/AC-3, FEAT-dry/AC-4) | mitigated |
+| One copy: Root `.claude/` copies | Tampering: the installed copy differs from the reviewed one | Byte comparison in tests, for Markdown as well as scripts, and the owner accepts each task's files | FEAT-dry-T1 (FEAT-dry/AC-12), FEAT-dry-T2 and FEAT-dry-T3 (FEAT-dry/AC-11) | mitigated |
+
+Residual, recorded and not planned: a helper that runs `exit 0` while it loads ends the gate with no refusal, which allows the edit (`FEAT-dry.FEAT-dry-T2-sec-12`). `check-approved.sh` can answer differently from the real hook when Git's own variables are inherited or in a separate worktree. The hook still decides each edit.
+
+# Stricter CI gates (FEAT-ci-gates) security
+
+Added 27/12/2026. No sign-in, role, secret, permission or dependency is added. The new network calls are reads from the two public registries CI already uses. A check that could not give an answer fails.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| CI gates: Public registry to the lock file | Spoofing: a hijacked maintainer publishes a bad version | 7-day wait for every new locked version, transitive ones included. It does not catch one found later | FEAT-ci-gates-T1, FEAT-ci-gates-T2 | mitigated: `tests/security_checks_test.sh` young, old and transitive version tests ("lock:" and "npm:"), 27/12/2026 |
+| CI gates: Lock file to the version check | Tampering: an entry keeps its name and version but points at another server | The source is part of the comparison, and npm's `resolved` must equal the registry's tarball URL | FEAT-ci-gates-T1, FEAT-ci-gates-T2 | mitigated: `tests/security_checks_test.sh` "lock property", "npm property" and the other-source tests, 27/12/2026 |
+| CI gates: `package.json` to the version check | Tampering: a dependency or `overrides` entry names a URL while the lock file still shows the registry version | New URL, git and tarball sources in `package.json` are flagged | FEAT-ci-gates-T2b | mitigated: `tests/security_checks_test.sh` "pj property" and the "pj:" tests, 27/12/2026 |
+| CI gates: Lock file to the version check | Denial of service: a broken or odd file crashes the check or is skipped | Any unexpected error exits 2; an unreadable file at HEAD never counts as empty | FEAT-ci-gates-T1, FEAT-ci-gates-T2 | mitigated: `tests/security_checks_test.sh` "lock property: a broken lock file at HEAD exits 2" and the linked-file tests, 27/12/2026 |
+| CI gates: Registry reply to the version check | Tampering: a missing, odd or future date is read as old enough | No fallback date; only a valid date 7 days old passes | FEAT-ci-gates-T1, FEAT-ci-gates-T2 | mitigated: `tests/security_checks_test.sh` missing, odd and future date tests ("lock:" and "npm:"), 27/12/2026 |
+| CI gates: Registry to CI | Denial of service: an outage blocks merges | Accepted (D-3): a check that did not run is not a pass | FEAT-ci-gates-T1, FEAT-ci-gates-T4 | accepted by the owner, 25/12/2026 (D-3); failed lookups and scans exit 2, by `tests/security_checks_test.sh` |
+| CI gates: Allowlist to the version check | Elevation of privilege: an agent adds its own exception, or a broad one | Protected path; exact version, at most 30 days, malformed lines fail | FEAT-ci-gates-T3 | mitigated: `tests/security_checks_test.sh` "except property" and the malformed and expired line tests, 27/12/2026 |
+| CI gates: Allowlist to the version check | Elevation of privilege: an exception for a young version also lets another source through | The reason must name the other source exactly | FEAT-ci-gates-T3 | mitigated: `tests/security_checks_test.sh` "except: a line that does not name the other source leaves it flagged", 27/12/2026 |
+| CI gates: Allowlist history | Repudiation: nobody knows why an exception exists | Reason, expiry and "remove when" are required | FEAT-ci-gates-T3 | mitigated: `tests/security_checks_test.sh` "except property: only a complete line in date parses", 27/12/2026 |
+| CI gates: Pull request code to Semgrep | Elevation of privilege: a `nosemgrep` comment or `.semgrepignore` hides a finding | `--disable-nosem`; `.semgrepignore` is protected at any depth | FEAT-ci-gates-T4, FEAT-ci-gates-T5, FEAT-ci-gates-T6 | mitigated: `tests/security_checks_test.sh` "semgrep: the scan has every flag, and the base" and, in `tests/check_patterns_test.sh`, the `.semgrepignore` path tests. The real Semgrep 1.189.0 still blocked a finding marked `nosemgrep` (scoring run), 27/12/2026 |
+| CI gates: Pull request to the rules and scripts | Tampering: a rule is weakened, or bad code is put in the unscanned rules folder | All of `.github/` is protected. A rule with no test, or a failing one, fails | FEAT-ci-gates-T5 | mitigated: `tests/security_checks_test.sh` the "semgrep local:" tests and, in `tests/check_patterns_test.sh`, the `.github/` path tests, 27/12/2026 |
+| CI gates: Semgrep result to the gate | Spoofing: a scan that did not run, or an unknown severity, looks like a pass | Any non-zero exit, error entry or incomplete JSON exits 2; an unknown severity blocks | FEAT-ci-gates-T4 | mitigated: `tests/security_checks_test.sh` "semgrep property" and the exit code and output tests, 27/12/2026 |
+| CI gates: Workflow to `run-semgrep.py` | Tampering: an empty base turns the gate into a report | An empty argument exits 2; one step for each kind of event | FEAT-ci-gates-T4, FEAT-ci-gates-T5 | mitigated: `tests/security_checks_test.sh` the argument tests and the test of both `ci.yml` steps, 27/12/2026 |
+| CI gates: Findings to the CI log | Information disclosure: matched code holds a secret | Prints rule id, severity, path and line only. Metrics stay off | FEAT-ci-gates-T4 | mitigated: `tests/security_checks_test.sh` "semgrep property" (planted text is never printed), 27/12/2026 |
+| CI gates: Pull request text to the CI log | Tampering: a package or file name issues a workflow command | One shared function escapes control characters, `::` and `##[` | FEAT-ci-gates-T1, FEAT-ci-gates-T4 | mitigated: `tests/security_checks_test.sh` "ci_text property" and the hostile name and path tests, 27/12/2026 |
+
+Limits:
+- `security` is not a required job, so a red result warns and does not stop a merge. It runs the pull request's own copy of the scripts; the protected path is what stops a change to them.
+- A `.semgrepignore` that is a link, or that uses `:include`, depends on another file that is not protected (`FEAT-ci-gates.FEAT-ci-gates-T6-sec-3`).
+- `.npmrc` and `.cargo/config.toml` can point installs at another server, and neither is checked.
+- Semgrep skips some folders and very large files by its own defaults, and a file it can only partly read is listed, not failed.
+
 # Plainer mockups from the artificer (FEAT-deslop) security
 
 Added 27/12/2026. No sign-in, role, secret, permission, tool, network call or dependency is added.

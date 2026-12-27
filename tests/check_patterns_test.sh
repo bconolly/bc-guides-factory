@@ -21,7 +21,7 @@ check "git-safe.sh sources the patterns file and defines none of them" bash -c '
 check "check.sh defines none of the patterns and gets them through git-safe.sh" bash -c 'grep -q "_lib/git-safe.sh" "$1" && ! grep -qE "^($2)=" "$1"' _ "$CHK" "$(IFS='|'; echo "${NAMES[*]}")"
 check "sourcing git-safe.sh alone gives TEST_PATH_RE" bash -c 'source "$1"; [ -n "${TEST_PATH_RE:-}" ]' _ "$GS"
 
-ROOTED=(.claude/settings.json .claude/hooks/h.sh CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md docs/plan/items/FEAT-a/APPROVED docs/plan/items/FEAT-a/plan.md .github/workflows/ci.yml .github/scripts/check.sh .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS REVIEW.md rust-toolchain rust-toolchain.toml .gitattributes)
+ROOTED=(.claude/settings.json .claude/hooks/h.sh CLAUDE.md CLAUDE.local.md .mcp.json .gitmodules docs/plan/APPROVED docs/plan/plan.md docs/plan/items/FEAT-a/APPROVED docs/plan/items/FEAT-a/plan.md .github/workflows/ci.yml .github/scripts/check.sh .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS REVIEW.md rust-toolchain rust-toolchain.toml .gitattributes .semgrepignore)
 NESTED=()
 for p in "${ROOTED[@]}"; do
   case "$p" in docs/plan/*|.github/workflows/*) ;; *) NESTED+=("sub/dir/$p") ;; esac
@@ -200,6 +200,7 @@ check "PROTECTED matches a generated docs path only for the plan, its approval, 
 check "PROTECTED matches everything under .github at any depth and not docs/plan/progress.md" bash -c 'source "$1"; for p in .github/dependabot.yml .github/actions/x/action.yml .github/duplicate-allowlist.txt .github/workflows/ci.yml template/.github/workflows/ci.yml .github/scripts/x.sh; do [[ "$p" =~ $PROTECTED ]] || exit 1; done; [[ docs/plan/progress.md =~ $PROTECTED ]] && exit 1; exit 0' _ "$PAT"
 check "git-safe.sh refuses explicitly when the patterns file is missing" bash -c 'd=$(mktemp -d); mkdir -p "$d/capabilities/_lib"; cp "$1" "$d/capabilities/_lib/"; out=$(bash -c "source $d/capabilities/_lib/git-safe.sh" 2>&1); rc=$?; rm -rf "$d"; [ "$rc" = 2 ] && grep -q "check-patterns.sh missing" <<<"$out"' _ "$GS"
 check "PROTECTED matches only the plan and its approval under docs/plan" bash -c 'source "$1"; for p in docs/plan/APPROVED docs/plan/plan.md; do [[ "$p" =~ $PROTECTED ]] || exit 1; done; for p in docs/plan/progress.md docs/plan/deferred.md docs/plan/sub/plan.md docs/plan/APPROVED.md docs/intent.md; do [[ "$p" =~ $PROTECTED ]] && exit 1; done; exit 0' _ "$PAT"
+check "PROTECTED does not match names near .semgrepignore" bash -c 'source "$1"; for p in semgrepignore sub/semgrepignore .semgrepignore.md x.semgrepignore .semgrepignore/x; do [[ "$p" =~ $PROTECTED ]] && { echo "protected: $p"; exit 1; }; done; exit 0' _ "$PAT"
 
 prop_test_path() {
   load || return 1
@@ -226,7 +227,7 @@ fails_protected() {
   git -C "$P" add -A; git -C "$P" commit -q -m c
   bash "$CHK" --project "$P" --base "$BASE" 2>&1 | grep -q '^FAIL protected-untouched'
 }
-for f in REVIEW.md .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS .github/scripts/x.sh sub/REVIEW.md .github/dependabot.yml .github/actions/x/action.yml .github/duplicate-allowlist.txt .github/workflows/ci.yml template/.github/workflows/ci.yml; do
+for f in REVIEW.md .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS .github/scripts/x.sh sub/REVIEW.md .github/dependabot.yml .github/actions/x/action.yml .github/duplicate-allowlist.txt .github/workflows/ci.yml template/.github/workflows/ci.yml .semgrepignore sub/.semgrepignore; do
   check "check.sh fails protected-untouched for a change to $f" fails_protected "$f"
 done
 passes_protected() { ! fails_protected "$1"; }

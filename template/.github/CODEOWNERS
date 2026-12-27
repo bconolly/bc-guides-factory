@@ -10,6 +10,7 @@ CLAUDE.local.md            @your-github-handle
 .mcp.json                  @your-github-handle
 .gitmodules                @your-github-handle
 .gitattributes             @your-github-handle
+.semgrepignore             @your-github-handle
 rust-toolchain             @your-github-handle
 rust-toolchain.toml        @your-github-handle
 REVIEW.md                  @your-github-handle
