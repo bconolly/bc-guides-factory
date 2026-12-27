@@ -660,7 +660,7 @@ top_bad=$(decoy_sweep "$CS_FNS" commit_size_ok "$T" 0 "$JOBS_LINE")
 check "top level of test.yml: every seeded decoy or spelling at every line before the jobs is refused exactly when it changes what runs" test -z "$top_bad"
 check "test.yml has no top-level defaults: key, which would reach every job" no_top_defaults "$T"
 suites_expected() {
-  local n=${1:-6}
+  local n=${1:-8}
   printf '%s\n' '  suites:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 20' '    strategy:' '      fail-fast: false' '      matrix:' \
     "        shard: [$(seq -s ', ' 1 "$n")]" '    steps:'
   co_lines '          persist-credentials: false' '          fetch-depth: 0'
@@ -678,16 +678,16 @@ SU_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines line
 check "test.yml suites job: shards 1 to n of one n, no fail-fast, the whole suite list unskippable, full history, both skips on every shard" bash -c "$SU_FNS; suites_ok '$T'"
 check "suites job: uses the same pinned runner label as the srt jobs" bash -c "$(declare -f srt_labels job_block job_label) && [ -n \"\$(job_label '$T' suites)\" ] && [ \"\$(job_label '$T' suites)\" = \"\$(srt_labels '$T')\" ]"
 check "suites job: accepted with another n used in both places" edit_accepted "$SU_FNS" suites_ok "$T" \
-  -e 's/^        shard: \[1, 2, 3, 4, 5, 6\]$/        shard: [1, 2]/' -e 's|^\(          ARMATURE_SHARD: .*\)/6$|\1/2|'
+  -e 's/^        shard: \[1, 2, 3, 4, 5, 6, 7, 8\]$/        shard: [1, 2]/' -e 's|^\(          ARMATURE_SHARD: .*\)/8$|\1/2|'
 SU_R='/^  suites:/,/^  fsm:/'
 su_refused() { check "suites job: refused with $1" edit_refused "$SU_FNS" suites_ok "$T" "$2"; }
 su_shards() { su_refused "$1" "$SU_R"'s/^        shard: .*/        shard: '"$2"'/'; }
-su_shards "a shard missing from the middle" '[1, 2, 4, 5, 6]'
-su_shards "the last shard missing" '[1, 2, 3, 4, 5]'
-su_shards "a shard past n" '[1, 2, 3, 4, 5, 6, 7]'
-su_shards "a shard twice" '[1, 2, 2, 4, 5, 6]'
-su_shards "shards counted from 0" '[0, 1, 2, 3, 4, 5]'
-su_refused "a second n" "$SU_R"'s|/6$|/4|'
+su_shards "a shard missing from the middle" '[1, 2, 4, 5, 6, 7, 8]'
+su_shards "the last shard missing" '[1, 2, 3, 4, 5, 6, 7]'
+su_shards "a shard past n" '[1, 2, 3, 4, 5, 6, 7, 8, 9]'
+su_shards "a shard twice" '[1, 2, 2, 4, 5, 6, 7, 8]'
+su_shards "shards counted from 0" '[0, 1, 2, 3, 4, 5, 6, 7]'
+su_refused "a second n" "$SU_R"'s|/8$|/4|'
 su_refused "no shard set" "$SU_R"'{/ARMATURE_SHARD:/d}'
 su_refused "a matrix exclude" "$SU_R"'s/^        shard: .*/&\n        exclude: [{shard: 2}]/'
 su_refused "fail-fast left at its default" "$SU_R"'{/fail-fast:/d}'
@@ -716,7 +716,7 @@ prop_su_shards() {
       4) i=${list[0]}; list[0]=${list[k]}; list[k]=$i ;;
     esac
     i="${list[*]}"
-    sed -e "s/^        shard: \[1, 2, 3, 4, 5, 6\]\$/        shard: [${i// /, }]/" -e "s|^\(          ARMATURE_SHARD: .*\)/6\$|\1/$n|" "$T" > "$Y/su.yml"
+    sed -e "s/^        shard: \[1, 2, 3, 4, 5, 6, 7, 8\]\$/        shard: [${i// /, }]/" -e "s|^\(          ARMATURE_SHARD: .*\)/8\$|\1/$n|" "$T" > "$Y/su.yml"
     if [ "$i" = "$(seq -s ' ' 1 "$n")" ]; then suites_ok "$Y/su.yml"; else status_is 1 suites_ok "$Y/su.yml" 2>/dev/null; fi || { echo "case=$c n=$n list=$i"; return 1; }
   done
 }
@@ -1703,7 +1703,7 @@ ra_partition() { [ "$(sort "$Y/ra.all")" = "$(ra_expect "$@" | sort)" ]; }
 prop_shards() {
   local n c k t units want i names both=0
   seed_rng 20260721
-  for n in 1 2 3 4 5 6 7 8; do
+  for n in 1 2 3 4 5 6 7 8 9 10; do
     for c in 1 2 3 4 5 6; do
       names=(); units=0
       for t in "${REAL[@]}" s1 s2 s3 s4; do [ $((RANDOM % 4)) -ne 0 ] || names+=("$t"); done
@@ -1719,7 +1719,7 @@ prop_shards() {
   done
   [ "$both" -gt 0 ] || { echo "no list held a suite of two parts beside one of three"; return 1; }
 }
-check "property: for 1 to 8 shards over 48 generated suite lists every suite runs in exactly one shard, and an empty shard fails" prop_shards
+check "property: for 1 to 10 shards over 60 generated suite lists every suite runs in exactly one shard, and an empty shard fails" prop_shards
 cp "$ROOT/tests/run-all.sh" "$RA/tests/run-all.sh"
 
 ra_without() {
@@ -1744,18 +1744,18 @@ check "ra_without: false for a missing log" eval '! ra_without fsm hooks 2>/dev/
 mkdir "$Y/ra.all"
 check "ra_without: false for an unreadable log (a directory)" eval '! ra_without fsm hooks 2>/dev/null'
 rmdir "$Y/ra.all"
-ra_shards 6 ARMATURE_SKIP_FSM=1
-check "run-all.sh: six shards with fsm skipped run every other suite once and all pass" eval '[ "$RCS" = 000000 ] && ra_without fsm'
+ra_shards 8 ARMATURE_SKIP_FSM=1
+check "run-all.sh: eight shards with fsm skipped run every other suite once and all pass" eval '[ "$RCS" = 00000000 ] && ra_without fsm'
 check "run-all.sh: a sharded run still says that fsm was skipped" grep -q '^skip fsm: ARMATURE_SKIP_FSM=1' "$Y/ra.outs"
-ra_shards 6 ARMATURE_SKIP_FSM=1 ARMATURE_SKIP_GUARD=1
-check "run-all.sh: six shards with both skips set, as in CI, run every other suite once and all pass" eval '[ "$RCS" = 000000 ] && ra_without fsm harness_guard'
+ra_shards 8 ARMATURE_SKIP_FSM=1 ARMATURE_SKIP_GUARD=1
+check "run-all.sh: eight shards with both skips set, as in CI, run every other suite once and all pass" eval '[ "$RCS" = 00000000 ] && ra_without fsm harness_guard'
 check "run-all.sh: a sharded run still says that harness_guard was skipped" grep -q '^skip harness_guard: ARMATURE_SKIP_GUARD=1' "$Y/ra.outs"
-ra_shards 6 ARMATURE_INSTALL_PART=2 ARMATURE_ROOT_UPGRADE_PART=1
-check "run-all.sh: a sharded run clears stray part variables and runs each part once" eval '[ "$RCS" = 000000 ] && ra_partition "${REAL[@]}"'
-ra_shards_of() { local i; for i in 1 2 3 4 5 6; do ra_run "ARMATURE_SHARD=$i/6" ARMATURE_SKIP_FSM=1 || return 1; ! grep -q "^$1\$" "$RALOG" || echo "$i"; done; }
-ra_apart() { local s=$1 p at all=' '; for ((p = 1; p <= $2; p++)); do at=$(ra_shards_of "$s:$p") && [[ $at == [1-6] && $all != *" $at "* ]] || return 1; all+="$at "; done; }
+ra_shards 8 ARMATURE_INSTALL_PART=2 ARMATURE_ROOT_UPGRADE_PART=1
+check "run-all.sh: a sharded run clears stray part variables and runs each part once" eval '[ "$RCS" = 00000000 ] && ra_partition "${REAL[@]}"'
+ra_shards_of() { local i; for i in 1 2 3 4 5 6 7 8; do ra_run "ARMATURE_SHARD=$i/8" ARMATURE_SKIP_FSM=1 || return 1; ! grep -q "^$1\$" "$RALOG" || echo "$i"; done; }
+ra_apart() { local s=$1 p at all=' '; for ((p = 1; p <= $2; p++)); do at=$(ra_shards_of "$s:$p") && [[ $at == [1-8] && $all != *" $at "* ]] || return 1; all+="$at "; done; }
 for s in install:3 root_upgrade:2; do
-  check "run-all.sh: the ${s#*:} ${s%:*} parts land in different shards of six" ra_apart "${s%:*}" "${s#*:}"
+  check "run-all.sh: the ${s#*:} ${s%:*} parts land in different shards of eight" ra_apart "${s%:*}" "${s#*:}"
 done
 echo 'echo broken; exit 1' > "$RA/tests/hooks_test.sh"
 ra_shards 5
@@ -1860,6 +1860,7 @@ parts_shape() {
     }
     /^if in_part [0-9]+; then$/ { if ($3 + 0 != s + 1 || s >= parts || q != "" || (s && prev != "fi")) bad = 1; s++; next }
     /^echo "\$pass passed, \$fail failed"/ { if (s != parts || q != "" || prev != "fi") bad = 1; s = parts + 1 }
+    !/^[ \t]*#/ && /(\$\(|`).*in_part|\$[{]?[#!]?PART([^A-Za-z0-9_]|$)|\(\(([^)]*[^A-Za-z0-9_])?PART([^A-Za-z0-9_]|$)/ { bad = 1 }
     { opened = q; c = code($0) }
     c ~ /(^|[^A-Za-z0-9_$.-])in_part([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
     c ~ /(^|[^A-Za-z0-9_$.-])(if|elif|while)[ \t]+(![ \t]*(true|:)|false)([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
@@ -1935,8 +1936,9 @@ for v in 'x || exit 1' "printf 'exit 0\\\\n' > x" "echo \"if false; then\" $M ex
   check "parts_shape accepts in part 2: $v" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" "/check \"b\"/i $v"
 done
 check "parts_shape accepts a string of two lines that holds exit 0" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" -e "/check \"b\"/i x='one" -e "/check \"b\"/i exit 0'"
-for v in '  if in_part 2; then check "zz" true; fi' '  if in_part 2; then' 'if in_part 4; then check "zz" true; fi' 'in_part 1 && check "zz" true' 'x; in_part 1 || :'; do
-  check "parts_shape refuses another use of in_part: $v" edit_refused "$PS_THREE" parts_shape_three "$Y/shape.three" "/check \"c\"/i\\$v"
+for v in 'x="$(in_part 2 && echo y)"; [ -z "$x" ] || check "zz" true' '[ "$PART" = 2 ] && check "zz" true' 'x="`in_part 2 && echo y`"' 'x="${PART:-}"' '((PART == 2)) && check "zz" true' \
+  '  if in_part 2; then check "zz" true; fi' '  if in_part 2; then' 'if in_part 4; then check "zz" true; fi' 'in_part 1 && check "zz" true' 'x; in_part 1 || :'; do
+  check "parts_shape refuses another use of in_part or PART: $v" edit_refused "$PS_THREE" parts_shape_three "$Y/shape.three" "/check \"c\"/i\\$v"
 done
 check "parts_shape accepts in_part in a comment or in quoted text" edit_accepted "$PS_THREE" parts_shape_three "$Y/shape.three" -e $'/check "c"/i \043 in_part 2' -e "/check \"c\"/i x='in_part 2' y=\"in_part 1\""
 check "parts_shape refuses a missing file" eval '! parts_shape "$Y/shape.none" 2>/dev/null'
