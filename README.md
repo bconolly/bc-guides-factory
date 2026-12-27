@@ -95,7 +95,7 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 | Intent interview | 2 | `intent-interview` skill |
 | UX mockups to acceptance criteria | 3 | `ux` skill and `artificer` agent |
 | Architecture | 4 | `architecture` skill and `magos` agent |
-| Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size, and a `security` job: hidden Unicode, gitleaks, new-dependency age, cargo-deny, Semgrep report; see `docs/security-checks.md`) |
+| Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size, and a `security` job: hidden Unicode, gitleaks, new-dependency and version age, cargo-deny, Semgrep, which fails the job for a new high-severity finding on a pull request; see `docs/security-checks.md`) |
 | Approval gate | 6 | `plan-approval` skill and `plan-gate.sh` hook |
 | TDD build | 7 | `tdd` skill (with `property-tests.md` and `mutation-and-coverage.md`), `techmarine` agent, `format.sh` hook |
 | Review, justicar, three turn cap | 8, 9 | `build-slice` skill, `commissar`, `inquisitor`, `justicar`, `review-check.sh` hook |
