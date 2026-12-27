@@ -1322,4 +1322,67 @@ check "ITEM fallback: without the helper the legacy sidecar is the same" test "$
 rm -rf "$HC" "$FAKE"
 rm -rf "$IR" "$NOGIT" "$WITHGIT"
 
+BSK="$ROOT/template/.claude/skills/build-slice/SKILL.md"
+RO_LIST=$(skill_cmd "$BSK" 'git diff --name-only <base>...HEAD --')
+RO_SHOW=$(skill_cmd "$BSK" 'git diff <base>...HEAD -- <names>')
+RO_TAKE=$(skill_cmd "$BSK" 'git reset -q <base> --')
+RO=$(mktemp -d); trap 'rm -rf "$P" "$O" "$D" "$RO" "${NOGIT:-}" "${WITHGIT:-}"' EXIT
+rog() { git -C "$RO/r" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+ro_run() {
+  local c=$1
+  [ -n "$c" ] || return 1
+  c=${c//'<base>'/$RO_BASE}; c=${c//'<plan dir>'/$RO_DIR}; c=${c//'<names>'/$RO_NAMES}; c=${c//'<task id>'/T1}
+  (cd "$RO/r" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bash -c "$c")
+}
+ro_repo() {
+  local f
+  RO_DIR=$1 RO_NAMES=''; rm -rf "$RO/r" "$RO/kept"; mkdir -p "$RO/r/$1" "$RO/r/src" "$RO/kept"; git -C "$RO/r" init -q
+  echo base > "$RO/r/src/a.txt"; for f in $2; do echo "base $f" > "$RO/r/$1/$f"; done
+  rog add -A; rog commit -q -m base; RO_BASE=$(rog rev-parse HEAD)
+  echo task > "$RO/r/src/a.txt"; for f in $3; do echo "row $f" >> "$RO/r/$1/$f"; done
+  rog add -A; rog commit -q -m mixed
+  for f in $3; do echo "later $f" >> "$RO/r/$1/$f"; cp "$RO/r/$1/$f" "$RO/kept/$f"; done
+  for f in ${4:-}; do echo "new $f" > "$RO/r/$1/$f"; cp "$RO/r/$1/$f" "$RO/kept/$f"; done
+}
+records_leave() {
+  local f want
+  ro_repo "$@"
+  want=$(for f in $3; do echo "$1/$f"; done | LC_ALL=C sort)
+  RO_NAMES=$(ro_run "$RO_LIST") && [ "$RO_NAMES" = "$want" ] || return 1
+  RO_NAMES=${RO_NAMES//$'\n'/ }
+  ro_run "$RO_SHOW" | grep -q '^+row ' || return 1
+  ro_run "$RO_TAKE" >/dev/null || return 1
+  [ -z "$(ro_run "$RO_LIST")" ] && [ "$(rog diff --name-only "$RO_BASE...HEAD")" = src/a.txt ] &&
+    [ "$(rog diff-tree --no-commit-id --name-only -r HEAD)" = "$want" ] && rog diff --cached --quiet || return 1
+  for f in $3 ${4:-}; do cmp -s "$RO/kept/$f" "$RO/r/$1/$f" || return 1; done
+  for f in ${4:-}; do rog ls-files --others | grep -qx "$1/$f" || return 1; done
+}
+BOTH='progress.md deferred.md'
+for d in docs/plan docs/plan/items/FEAT-a; do
+  check "records out ($d): both at the base" records_leave "$d" "$BOTH" "$BOTH"
+  check "records out ($d): neither at the base" records_leave "$d" '' "$BOTH"
+  check "records out ($d): one new, one at the base" records_leave "$d" progress.md "$BOTH"
+  check "records out ($d): a record git does not know is left alone" records_leave "$d" progress.md progress.md deferred.md
+done
+records_show_removed() {
+  ro_repo docs/plan "$BOTH" ''
+  : > "$RO/r/docs/plan/deferred.md"; rog commit -q -am removed
+  RO_NAMES=$(ro_run "$RO_LIST") && ro_run "$RO_SHOW" | grep -qx -- '-base deferred.md'
+}
+check "records out: the shown difference includes a removed row" records_show_removed
+records_stop_on_staged() {
+  local head
+  ro_repo docs/plan "$BOTH" "$BOTH"; RO_NAMES='docs/plan/progress.md docs/plan/deferred.md'
+  echo other > "$RO/r/src/b.txt"; rog add src/b.txt; head=$(rog rev-parse HEAD)
+  [ -n "$RO_TAKE" ] && ! ro_run "$RO_TAKE" >/dev/null 2>&1 &&
+    [ "$(rog rev-parse HEAD)" = "$head" ] && [ "$(rog diff --cached --name-only)" = src/b.txt ]
+}
+check "records out: something already staged stops it" records_stop_on_staged
+check "build-slice stops for a row or quote added, changed or removed by someone else before taking the records out" \
+  grep -qF 'If it adds, changes or removes a row or an owner quote and you did not make that change yourself, stop and ask the owner' "$BSK"
+check "build-slice takes the records out before every reviewer call" \
+  grep -qF 'before every reviewer call (any turn, or a repeat call) and before the row is set to `reviewing`' "$BSK"
+check "build-slice calls the agents in the foreground where the session allows it" \
+  grep -qF 'Call `techmarine` and both reviewers in the foreground where the session allows it' "$BSK"
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
