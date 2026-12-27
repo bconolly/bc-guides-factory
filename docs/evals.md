@@ -202,6 +202,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 27/12/2026 | bc-guides-factory | FEAT-cloud-merge S2 | Acceptance criteria | pass | SCORE: 5 of 5 met | not exercised | not yet |
 | 27/12/2026 | bc-guides-factory | S54 | Acceptance criteria | pass | SCORE: 4 of 4 met | not exercised | not yet |
 | 26/12/2026 | bc-guides-factory | S47 | Acceptance criteria | fail | SCORE: 3 of 4 met | not exercised | not yet |
+| 27/12/2026 | bc-guides-factory | FEAT-ci-gates S-gates | Acceptance criteria | fail | SCORE: 9 of 10 met | not exercised | not yet |
 
 ## Reviewer misses
 

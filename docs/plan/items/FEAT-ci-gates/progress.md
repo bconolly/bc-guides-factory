@@ -9,6 +9,8 @@
 | FEAT-ci-gates-T4 | done | 2 | base: b6c132f8893efb360128c281eb56e474c3c3fd21, head: e6ae0e4a29b2ec9cfec1f427d71d3f1eba49a80f, code: PASS, sec: CHANGES, owner accepted FEAT-ci-gates-T4-sec-1, FEAT-ci-gates-T4-sec-7, 27/12/2026, deferred: 9, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2f, code-6@2d, code-7@2d, code-8@2d, sec-1@2a, sec-2@2f, sec-3@2w, sec-4@2f, sec-5@2f, sec-6@2f, sec-7@2a, sec-8@2d, sec-9@2d, sec-10@2d, sec-11@2d, sec-12@2d, sec-13@1d, msg: "Yes" |
 | FEAT-ci-gates-T5 | done | 2 | base: 8f5b3734b7068115ca6379e2406d70f39604f71c, head: e99dcdf7ccb1dbf8cdfa30ca3ca3686138e725ae, code: PASS, sec: CHANGES, owner accepted FEAT-ci-gates-T5-sec-1, FEAT-ci-gates-T5-sec-2, FEAT-ci-gates-T5-sec-11, 27/12/2026, deferred: 1, closed: code-1@2f, code-2@2f, code-3@2f, sec-1@2a, sec-2@2a, sec-3@2f, sec-4@2f, sec-5@2f, sec-6@2f, sec-7@2f, sec-8@2f, sec-9@2f, sec-10@2f, sec-11@2a, sec-12@2d, msg: "Yes" |
 | FEAT-ci-gates-T6 | done | 1 | base: c7ab2468f745ae6787d40034913c939189311635, head: e7c6ea8d4ffb365eb7463f360e561456d147c38c, code: PASS, sec: CHANGES, owner accepted FEAT-ci-gates-T6-sec-1, FEAT-ci-gates-T6-sec-2, 27/12/2026, deferred: 2, closed: sec-1@1a, sec-2@1a, sec-3@1d, sec-4@1d, msg: "Yes" |
+| slice S-gates | judged-fail | 27/12/2026 |
+| slice S-gates | accepted with open criteria: AC-3 | 27/12/2026 | msg: "Yes" |
 
 overlap FEAT-tidy go ahead, 27/12/2026: "Go ahead (Recommended)"
 overlap FEAT-close go ahead, 27/12/2026: "Go ahead (Recommended)"
