@@ -5,3 +5,4 @@ Lasting corrections the owner chose to keep. Only the owner's own message or car
 Format, one line each:
 `- L<n> (dd/mm/yyyy, scope: <narrowest scope>): <one sentence in the owner's words>`
 
+- L1 (27/12/2026, scope: this project): Ask the questions and always ask the questions: put decisions to the owner as question cards, not only in a file or a summary.
