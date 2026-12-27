@@ -26,11 +26,11 @@ No new trust boundary, secret, permission or dependency. The workflow change is 
 
 ## Cost
 
-One more CI job for each run. This repository is public; GitHub's own terms decide whether its minutes are charged.
+Three more CI jobs for each run. This repository is public; GitHub's own terms decide whether its minutes are charged.
 
 ## CI and deployment
 
-`.github/workflows/test.yml` runs six shared test jobs in place of five. The owner approves this change with the plan. Nothing is deployed.
+`.github/workflows/test.yml` runs eight shared test jobs in place of five. The owner approves this change with the plan. Nothing is deployed.
 
 ## Slices and tasks
 
@@ -39,7 +39,7 @@ A changed gate file gets its reasoned row in `docs/harness-changes/FEAT-install-
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
 | S54-T1 | Install once, then copy | S54 Faster install tests | AC-1 | `tests/install_test.sh` | 60 | n/a: one fixed starting project, compared whole with a fresh install |
-| S54-T2 | Three install parts and six jobs **[owner approves the workflow change]** | S54 Faster install tests | AC-2, AC-3, AC-4 | `tests/run-all.sh`, `tests/_lib.sh`, `tests/install_test.sh` (part markers), `tests/ci_test.sh`, `.github/workflows/test.yml` (five jobs become six). New weights come from GitHub's own times | 160 | for generated suite lists and 1 to 8 jobs, every suite and every part runs in exactly one job |
+| S54-T2 | Three install parts and eight jobs **[owner approves the workflow change]** | S54 Faster install tests | AC-2, AC-3, AC-4 | `tests/run-all.sh`, `tests/_lib.sh`, `tests/install_test.sh` (part markers), `tests/ci_test.sh`, `.github/workflows/test.yml` (five jobs become eight). New weights come from GitHub's own times | 160 | for generated suite lists and 1 to 8 jobs, every suite and every part runs in exactly one job |
 
 ## Deferred acceptance criteria
 
@@ -63,4 +63,4 @@ None.
 - [ ] CI security checks in place before PR acceptance
 - [ ] Costs considered
 - [ ] CI planned and deployment assessed
-- [x] Plan approved: by card "Approve the plan (Recommended)" and "Same terms, and you merge it (Recommended)", 26/12/2026
+- [x] Plan approved: by card "Approve the plan (Recommended)" and "Same terms, and you merge it (Recommended)", 26/12/2026, and "Eight jobs (Recommended)", 27/12/2026
