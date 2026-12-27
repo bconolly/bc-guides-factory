@@ -14,8 +14,8 @@ report_each() {
 }
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || { fail 'cannot find the folder of this script'; exit 1; }
-unset -f item_id_valid item_first_link item_no_link_below
-. "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F item_id_valid item_first_link item_no_link_below >/dev/null || { fail 'cannot load hooks/item-dir.sh'; exit 1; }
+unset -f item_id_valid item_first_link item_no_link_below item_shared_hash
+. "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F item_id_valid item_first_link item_no_link_below item_shared_hash >/dev/null || { fail 'cannot load hooks/item-dir.sh'; exit 1; }
 unset IS_ID_AWK
 . "$here/../build-slice/plan-slices.sh" 2>/dev/null && [ -n "${IS_ID_AWK:-}" ] || { fail 'cannot load build-slice/plan-slices.sh'; exit 1; }
 id=${1:-}
@@ -135,10 +135,10 @@ check_item_marker() {
 }
 
 check_marker() {
-  local marker=docs/plan/APPROVED shared=(docs/plan/{intent,architecture,security}.md) f hashes want="" readable=1
-  for f in "${shared[@]}"; do need "$f" || readable=0; done
+  local marker=docs/plan/APPROVED f want readable=1
+  for f in docs/plan/{intent,architecture,security}.md; do need "$f" || readable=0; done
   need_record "$marker" && [ "$readable" = 1 ] || return 0
-  hashes=$(git hash-object --no-filters -- "${shared[@]}" 2>/dev/null) && want=$(printf '%s\n' "$hashes" | git hash-object --stdin 2>/dev/null) || want=""
+  want=$(item_shared_hash .) || want=""
   [ -n "$want" ] || { fail "git cannot hash the shared files"; return; }
   [ "$(marker_line 2 "$marker")" = "$want" ] || fail "$marker does not match the shared files"
 }

@@ -711,10 +711,10 @@ id_pins() (
   differ() { echo "$1 disagrees with item_id_valid on [$2]"; bad=1; }
   agree() { local got=1 want=1; [ "$2" != yes ] || got=0; ! chars "$3" || want=0; [ "$got" = "$want" ] || differ "$1" "$3"; }
   same() { [ "$2" = "$3" ] || { echo "$1 disagrees with item_id_valid"; diff <(echo "$2") <(echo "$3") | head -6; bad=1; }; }
-  bad=0; ids=(. .. - -x .x x. x- a.b a_b FEAT-1 'a b' 'a/b' 'a*' '*a' 'a$' 'é' '...' 'a;b' 'a\b' 'a"b' 'a`b' '`a`' 'a&b' 'a(b' 'a)b' 'a,b' 'a#b' 'a%b' 'a<b' 'a>b' 'a~b' 'a!b' 'a?b' 'a[b' 'a]b' 'a{b' 'a}b' 'a^b')
+  bad=0; ids=(. .. - -x .x x. x- a.b a_b FEAT-1 'a b' 'a/b' 'a*' '*a' 'a$' 'é' '...' 'a;b' 'a\b' 'a"b' 'a`b' '`a`' 'a&b' 'a(b' 'a)b' 'a,b' 'a#b' 'a%b' 'a<b' 'a>b' 'a~b' 'a!b' 'a?b' 'a[b' 'a]b' 'a{b' 'a}b' 'a^b' "a'b" 'a:b' 'a+b' 'a@b' 'a=b' $'a\001b')
   seed_rng 20261226
   ALPHABET=(a b Z 0 9 a b Z 0 9 . . - - _ _ ' ' $'\t' / '*' '$' '\' ';' : '"' "'" + @ = é)
-  while [ "${#ids[@]}" -lt 168 ]; do
+  while [ "${#ids[@]}" -lt 174 ]; do
     gen_text
     while [[ $TEXT == [[:blank:]]* ]]; do TEXT=${TEXT:1}; done
     while [[ $TEXT == *[[:blank:]] ]]; do TEXT=${TEXT%?}; done
@@ -786,7 +786,7 @@ id_pins() (
   done
   return "$bad"
 )
-check "property (168 ids): every id validator, table reader and id cleaner that stays agrees with item_id_valid, except on . .. and a leading -" id_pins
+check "property (174 ids): every id validator, table reader and id cleaner that stays agrees with item_id_valid, except on . .. and a leading -" id_pins
 
 IR="$P/ir"; mkdir -p "$IR"; git -C "$IR" init -q; git -C "$IR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 BASE0=$(git -C "$IR" rev-parse HEAD)
@@ -1096,7 +1096,63 @@ check "ITEM gate: a missing helper with items/ present denies docs/plan too" wit
 check "ITEM gate: a helper that defines no item_resolve denies code edits" with_h "$HC" denied "$IR" "$SRC"
 NH; rmdir "$PL/items" 2>/dev/null || rm -rf "$PL/items"; printf 'plan\n' > "$PL/plan.md"; printf '20/12/2026\n%s\n' "$(git hash-object -- "$PL/plan.md")" > "$PL/APPROVED"
 check "ITEM gate: a missing helper without items/ leaves the legacy gate working" with_h "$HC" allowed "$IR" "$SRC"
+NH; fresh_items_repo; approve_item feat-a; on_branch item/feat-a
+sed 's/^item_shared_hash()/gone()/' "$H/item-dir.sh" > "$HC/item-dir.sh"
+check "ITEM gate: a helper with no item_shared_hash denies code edits" with_h "$HC" denied "$IR" "$SRC"
+inherited_hash() ( item_shared_hash() { shared_hash "$IR"; }; export IR; export -f item_shared_hash shared_hash; with_h "$HC" denied "$IR" "$SRC" )
+check "ITEM gate: an inherited item_shared_hash does not stand in for the helper's" inherited_hash
 rm -rf "$HC"
+
+sh_is() { local got rc=0; got=$(. "$H/item-dir.sh"; item_shared_hash "$IR") || rc=$?; [ "$rc $got" = "$1 $2" ]; }
+sh_fails() { ! (. "$H/item-dir.sh"; item_shared_hash "$IR" >/dev/null); }
+fresh_items_repo
+check "ITEM shared hash: item_shared_hash prints what the recipe here gives" sh_is 0 "$(shared_hash "$IR")"
+for sf in intent architecture security; do
+  fresh_items_repo; rm "$IR/docs/plan/$sf.md"
+  check "ITEM shared hash: a missing $sf.md fails with no output" sh_is 1 ''
+  fresh_items_repo; relink "$IR/docs/plan/$sf.md"
+  check "ITEM shared hash: a linked $sf.md fails with no output" sh_is 1 ''
+done
+FG=$(mktemp -d); fresh_items_repo; approve_item feat-a; on_branch item/feat-a
+for k in 'hash-object --no-filters -- */intent.md*' '*--stdin*'; do
+  check "ITEM shared hash: the fake git works: $k" fake_git "$FG" "$k"
+  PATH="$FG:$PATH" check "ITEM shared hash: a failing git reaches the caller: $k" sh_fails
+  PATH="$FG:$PATH" check "ITEM gate: a failing git hash of the shared files denies code edits: $k" denied "$IR" "$SRC"
+done
+rm -rf "$FG"
+
+plain_file() { [ -f "$1" ] && [ ! -L "$1" ]; }
+line_of() { sed -n "$1p" "$2" | tr -d '\r \t'; }
+markers_match() {
+  local d="$IR/docs/plan" i="$IR/docs/plan/items/feat-a" f
+  for f in "$d"/{APPROVED,intent.md,architecture.md,security.md} "$i"/{APPROVED,plan.md}; do plain_file "$f" || return 1; done
+  [ "$(line_of 2 "$d/APPROVED")" = "$(shared_hash "$IR")" ] && [ "$(line_of 3 "$i/APPROVED")" = feat-a ] &&
+    [ "$(line_of 2 "$i/APPROVED")" = "$(git hash-object -- "$i/plan.md")" ]
+}
+disturb() {
+  [ $((RANDOM % 8)) = 0 ] && [ -f "$1" ] || return 0
+  case $((RANDOM % 6)) in
+    0) echo more >> "$1" ;;
+    1) rm "$1" ;;
+    2) relink "$1" ;;
+    3) sed -i 's/$/\r/' "$1" ;;
+    4) sed -i '2s/.*/ \t& \t/' "$1" ;;
+    5) sed -i '2d' "$1" ;;
+  esac
+}
+marker_property() {
+  local i f want got yes=0 no=0
+  for i in $(seq 120); do
+    fresh_items_repo; approve_item feat-a; approve_item bug-7; on_branch item/feat-a
+    for f in intent.md architecture.md security.md APPROVED items/feat-a/plan.md items/feat-a/APPROVED; do disturb "$IR/docs/plan/$f"; done
+    [ $((RANDOM % 8)) != 0 ] || cp "$IR/docs/plan/items/bug-7/APPROVED" "$IR/docs/plan/items/feat-a/APPROVED"
+    if markers_match; then want=allowed; yes=$((yes+1)); else want=denied; no=$((no+1)); fi
+    $want "$IR" "$SRC" || { echo "case $i: wanted $want"; (cd "$IR/docs/plan" && grep -r . APPROVED items/feat-a); return 1; }
+  done
+  echo "allow: $yes, deny: $no"; [ "$yes" -ge 20 ] && [ "$no" -ge 20 ]
+}
+seed_rng 20261227
+check "ITEM property (120 cases): the gate allows a code edit exactly when the recipe here says both markers match" marker_property
 
 ID="$H/item-dir.sh"
 idrun() { out=$(CLAUDE_PROJECT_DIR="$IR" bash "$ID" 2>/dev/null); echo "$out|$?"; }
@@ -1321,5 +1377,68 @@ HD=$HC stop progress-check.sh >/dev/null
 check "ITEM fallback: without the helper the legacy sidecar is the same" test "$(cat "$PL/.progress-seen" 2>/dev/null)" = "$with_helper"
 rm -rf "$HC" "$FAKE"
 rm -rf "$IR" "$NOGIT" "$WITHGIT"
+
+BSK="$ROOT/template/.claude/skills/build-slice/SKILL.md"
+RO_LIST=$(skill_cmd "$BSK" 'git diff --name-only <base>...HEAD --')
+RO_SHOW=$(skill_cmd "$BSK" 'git diff <base>...HEAD -- <names>')
+RO_TAKE=$(skill_cmd "$BSK" 'git reset -q <base> --')
+RO=$(mktemp -d); trap 'rm -rf "$P" "$O" "$D" "$RO" "${NOGIT:-}" "${WITHGIT:-}"' EXIT
+rog() { git -C "$RO/r" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+ro_run() {
+  local c=$1
+  [ -n "$c" ] || return 1
+  c=${c//'<base>'/$RO_BASE}; c=${c//'<plan dir>'/$RO_DIR}; c=${c//'<names>'/$RO_NAMES}; c=${c//'<task id>'/T1}
+  (cd "$RO/r" && GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bash -c "$c")
+}
+ro_repo() {
+  local f
+  RO_DIR=$1 RO_NAMES=''; rm -rf "$RO/r" "$RO/kept"; mkdir -p "$RO/r/$1" "$RO/r/src" "$RO/kept"; git -C "$RO/r" init -q
+  echo base > "$RO/r/src/a.txt"; for f in $2; do echo "base $f" > "$RO/r/$1/$f"; done
+  rog add -A; rog commit -q -m base; RO_BASE=$(rog rev-parse HEAD)
+  echo task > "$RO/r/src/a.txt"; for f in $3; do echo "row $f" >> "$RO/r/$1/$f"; done
+  rog add -A; rog commit -q -m mixed
+  for f in $3; do echo "later $f" >> "$RO/r/$1/$f"; cp "$RO/r/$1/$f" "$RO/kept/$f"; done
+  for f in ${4:-}; do echo "new $f" > "$RO/r/$1/$f"; cp "$RO/r/$1/$f" "$RO/kept/$f"; done
+}
+records_leave() {
+  local f want
+  ro_repo "$@"
+  want=$(for f in $3; do echo "$1/$f"; done | LC_ALL=C sort)
+  RO_NAMES=$(ro_run "$RO_LIST") && [ "$RO_NAMES" = "$want" ] || return 1
+  RO_NAMES=${RO_NAMES//$'\n'/ }
+  ro_run "$RO_SHOW" | grep -q '^+row ' || return 1
+  ro_run "$RO_TAKE" >/dev/null || return 1
+  [ -z "$(ro_run "$RO_LIST")" ] && [ "$(rog diff --name-only "$RO_BASE...HEAD")" = src/a.txt ] &&
+    [ "$(rog diff-tree --no-commit-id --name-only -r HEAD)" = "$want" ] && rog diff --cached --quiet || return 1
+  for f in $3 ${4:-}; do cmp -s "$RO/kept/$f" "$RO/r/$1/$f" || return 1; done
+  for f in ${4:-}; do rog ls-files --others | grep -qx "$1/$f" || return 1; done
+}
+BOTH='progress.md deferred.md'
+for d in docs/plan docs/plan/items/FEAT-a; do
+  check "records out ($d): both at the base" records_leave "$d" "$BOTH" "$BOTH"
+  check "records out ($d): neither at the base" records_leave "$d" '' "$BOTH"
+  check "records out ($d): one new, one at the base" records_leave "$d" progress.md "$BOTH"
+  check "records out ($d): a record git does not know is left alone" records_leave "$d" progress.md progress.md deferred.md
+done
+records_show_removed() {
+  ro_repo docs/plan "$BOTH" ''
+  : > "$RO/r/docs/plan/deferred.md"; rog commit -q -am removed
+  RO_NAMES=$(ro_run "$RO_LIST") && ro_run "$RO_SHOW" | grep -qx -- '-base deferred.md'
+}
+check "records out: the shown difference includes a removed row" records_show_removed
+records_stop_on_staged() {
+  local head
+  ro_repo docs/plan "$BOTH" "$BOTH"; RO_NAMES='docs/plan/progress.md docs/plan/deferred.md'
+  echo other > "$RO/r/src/b.txt"; rog add src/b.txt; head=$(rog rev-parse HEAD)
+  [ -n "$RO_TAKE" ] && ! ro_run "$RO_TAKE" >/dev/null 2>&1 &&
+    [ "$(rog rev-parse HEAD)" = "$head" ] && [ "$(rog diff --cached --name-only)" = src/b.txt ]
+}
+check "records out: something already staged stops it" records_stop_on_staged
+check "build-slice stops for a row or quote added, changed or removed by someone else before taking the records out" \
+  grep -qF 'If it adds, changes or removes a row or an owner quote and you did not make that change yourself, stop and ask the owner' "$BSK"
+check "build-slice takes the records out before every reviewer call" \
+  grep -qF 'before every reviewer call (any turn, or a repeat call) and before the row is set to `reviewing`' "$BSK"
+check "build-slice calls the agents in the foreground where the session allows it" \
+  grep -qF 'Call `techmarine` and both reviewers in the foreground where the session allows it' "$BSK"
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

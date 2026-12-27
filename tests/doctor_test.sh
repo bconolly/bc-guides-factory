@@ -196,7 +196,12 @@ check "nothing from os-release reaches the terminal" 'has "system is unknown" &&
 setup ubuntu; fake "$T/s/ubuntu/bin/uname" 'printf "\033]0;pwn\007\n"'; doc ubuntu
 check "nothing from uname reaches the terminal" 'has "system is unknown" && ! ctrl && ! has pwn'
 setup ubuntu; fake "$T/s/ubuntu/bin/bwrap" 'exit 1'; doc ubuntu
-check "a bubblewrap that cannot start is missing, with the guide and no command" '[ "$RC" = 1 ] && [ "$(named)" = "bwrap start" ] && has "sandbox-troubleshooting" && [ -z "$(fixes)" ]'
+GUIDE='On Ubuntu, see https://code.claude.com/docs/en/sandbox-troubleshooting#apparmor-restriction-stops-bubblewrap'
+guide_only() { [ "$RC" = 1 ] && [ "$(named)" = "bwrap start" ] && [[ $OUT == *"$GUIDE"$'\n'* ]] && [ -z "$(fixes)" ] && ! grep -qE 'sudo|systemctl|sysctl|apparmor\.d' <<<"$OUT"; }
+check "a bubblewrap that cannot start is missing, with the guide and no command" 'guide_only'
+d="$T/s/ubuntu"; mkdir -p "$d/proc/sys/kernel" "$d/usr/bin"; echo 1 > "$d/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
+fake "$d/usr/bin/bwrap" 'exit 1'; ln -sf ../usr/bin/bwrap "$d/bin/bwrap"; doc ubuntu
+check "Ubuntu's AppArmor setting on: still the guide and no command" 'guide_only'
 setup wsl1; fake "$T/s/wsl1/bin/bwrap" 'exit 1'; doc wsl1
 check "WSL1 does not try to start bubblewrap" '[ "$(named)" = WSL2 ]'
 
@@ -306,7 +311,7 @@ why() {
     awk) echo "the installer uses it to read CLAUDE.md" ;;
     cmp) echo "the installer uses it to compare your files with the template" ;;
     bwrap|socat) echo "Claude Code's Bash sandbox uses it" ;;
-    "bwrap start") echo "bubblewrap is installed but cannot start here, so Claude Code would refuse to start. Ubuntu's AppArmor can cause this, and so can running this inside a sandbox. See https://code.claude.com/docs/en/sandbox-troubleshooting" ;;
+    "bwrap start") echo "bubblewrap is installed but cannot start here, so Claude Code would refuse to start. Ubuntu's AppArmor can cause this, and so can running this inside a sandbox. On Ubuntu, see https://code.claude.com/docs/en/sandbox-troubleshooting#apparmor-restriction-stops-bubblewrap" ;;
     "sha256sum or shasum (optional)") echo "without one, a later upgrade cannot tell your edits from old template text" ;;
     WSL2) echo "Claude Code's Bash sandbox is on in .claude/settings.json and needs WSL2. This looks like WSL1, where Claude Code refuses to start. In PowerShell, find the name with wsl -l -v" ;;
   esac
