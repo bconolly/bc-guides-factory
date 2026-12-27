@@ -23,9 +23,6 @@ The main rule: a check that could not give an answer fails.
 | Workflow to `run-semgrep.py` | Tampering: an empty base turns the gate into a report | An empty argument exits 2; one step for each kind of event | T4: empty argument; T5: both steps asserted (AC-5) | open (planned) |
 | Findings to the CI log | Information disclosure: matched code holds a secret | Prints rule id, severity, path and line only. Metrics stay off | T4: planted marker never appears (AC-9) | open (planned) |
 | Pull request text to the CI log | Tampering: a package or file name issues a workflow command | One shared function escapes control characters, `::` and `##[` | T1: property; T4: hostile paths and rule ids (AC-9) | open (planned) |
-| Agent to the eval task list | Tampering: an agent weakens the tasks that judge it | Protected path with a code owner | T8: path tests (AC-10) | open (planned) |
-| Agent to the eval results | Repudiation: a pass is recorded that did not happen | Each row needs evidence, and the owner sees it in the pull request. Not prevented | T7: skill wording (AC-11) | open (planned) |
-| Results files to the SRE report | Tampering: a link, broken file or hostile text changes the report | Existing guards: no links, size and row caps, fixed reasons | T7: broken and linked results file (AC-11) | open (planned) |
 
 ## Software bill of materials and libraries
 

@@ -37,5 +37,4 @@ A scan that did not run, exit 2:
 - AC-7: A `nosemgrep` comment does not hide a finding, and `.semgrepignore` is a protected path.
 - AC-8: Rules in `.github/semgrep/` run with the registry rules. A rule whose test fails, or that has no test, fails the step. With no local rules the step still works.
 - AC-9: Output never includes the matched code, and text from a pull request cannot issue a GitHub workflow command.
-- AC-10: `docs/eval-tasks.md` and `.semgrepignore` have the same code owner and protected-path treatment as the plan files, in the template and where this repo has its own copy. `docs/eval-runs.md` has neither.
-- AC-11: Eval results go in `docs/eval-runs.md`. The `eval-set` skill uses both files. The SRE report gives the same totals wherever the rows are, reads old rows left in `docs/eval-tasks.md`, and cites the file each came from.
+- AC-10: `.semgrepignore` has the same code owner and protected-path treatment as the plan files, in the template and where this repo has its own copy.

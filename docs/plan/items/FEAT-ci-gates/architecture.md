@@ -47,7 +47,6 @@ The trial in the proposal (its T1) is dropped: these rows answer it.
 | `scripts/run-semgrep.py` (new) | Rule tests, one scan, decides pass or fail | Git, Semgrep |
 | `scripts/ci_text.py` (new) | Makes any text safe to print on one line | nothing |
 | `check-patterns.sh`, `CODEOWNERS` | Protected paths | the `check` job |
-| `docs/eval-runs.md` (new) | Eval results | the `eval-set` skill, the SRE report |
 
 Outside services sit behind one seam each, so tests use fakes: the existing `ARMATURE_DEPS_REGISTRY_FIXTURE` and `ARMATURE_NOW` for the registries and clock, and a fake `pipx` on `PATH` for Semgrep, so no setting in the script can point the gate at another program. No database, transaction, event or lifecycle.
 
@@ -108,13 +107,6 @@ They live in `.github/new-dependency-allowlist.txt`, in the format in `ux.md`. O
 - `.github/semgrep/` is not shipped. A project makes it when a real miss needs a rule. The installer never touches it.
 - **A false positive needs no exception file.** The owner merges it once, and it is then on the base. `security` is not a required job, so this needs no bypass unless the owner made it required. The guide says so.
 
-## Eval files
-
-- `docs/eval-tasks.md` keeps the Tasks table. `docs/eval-runs.md` gets the Runs table. The task list becomes protected and the results do not (D-4).
-- `eval-set` writes rows only to `docs/eval-runs.md`, and also reads old rows in `docs/eval-tasks.md` when it compares runs.
-- `records.py` reads Runs rows from both files as one list, and each row remembers its file. If the last run is on the same date in both, it cites `docs/eval-runs.md`. A broken results file is "could not be read", not "no runs".
-- Old rows are not moved. An upgrade adds the missing results file and leaves the task file alone.
-
 ## DRY: one home for each rule
 
 | Rule | Home | First task |
@@ -123,27 +115,25 @@ They live in `.github/new-dependency-allowlist.txt`, in the format in `ux.md`. O
 | 7-day limit, public source and registry access | `check-new-deps.py` | T1, reused by T2 |
 | Allowlist lines, both forms | one parser in `check-new-deps.py` | T3 |
 | Semgrep version, flags and severities | `run-semgrep.py` | T4 |
-| Protected paths | `PROTECTED` in `check-patterns.sh`; existing tests keep both `CODEOWNERS` in step | T6, T8 |
-| Reading Runs rows | one function in `records.py` | T7 |
+| Protected paths | `PROTECTED` in `check-patterns.sh`; existing tests keep both `CODEOWNERS` in step | T6 |
 
 `check-hidden-unicode.sh` does its own escaping in Perl and stays as it is. T1 runs the same samples through both, so they cannot drift. Tests run the scripts with `python3 -I`, which leaves the script's folder off the import path, so each script adds its own folder first.
 
 ## Upgrading a project
 
 - Unedited `ci.yml`: gets the new gate. Edited `ci.yml`: is kept, so Semgrep stays report only until the owner merges the new step. The version age rule still arrives, through the script.
-- `CODEOWNERS` is never replaced. The owner adds the two new lines by hand. The merge gate protects both paths without them, through `check-patterns.sh`.
+- `CODEOWNERS` is never replaced. The owner adds the new line by hand. The merge gate protects the path without it, through `check-patterns.sh`.
 - `template/docs/security-checks.md` and the allowlist header reach new installs only, so failure messages show the exception format themselves.
 
 ## How to run it
 
-n/a: CI scripts, no app, so no walking skeleton. Proof is the output of `bash tests/security_checks_test.sh`, `bash tests/check_patterns_test.sh` and `bash tests/sre_test.sh`. T5 also puts one real Semgrep run and one real registry run in the pull request: a clean pass, a planted finding, and a scan that cannot reach the registry.
+n/a: CI scripts, no app, so no walking skeleton. Proof is the output of `bash tests/security_checks_test.sh` and `bash tests/check_patterns_test.sh`. T5 also puts one real Semgrep run and one real registry run in the pull request: a clean pass, a planted finding, and a scan that cannot reach the registry.
 
 ## Slices and order
 
 1. **S-gates Stricter gates:** T1, T2, T2b, T3, T4, T5, T6, in that order. T1 to T3 change the same script. T6 can go at any time.
-2. **S-evals Protected eval list:** T7, then T8. Starts after S-gates is accepted and FEAT-overlap has merged, because both edit `README.md` and `tests/template_test.sh`. T8 comes last, so recording a result never needs the owner's bypass.
 
-S-gates does not touch those two files, `build-slice`, `plan-approval`, `close-feature`, `parallel-items.md` or `run-all.sh`. The `README.md` line that calls Semgrep a report is therefore fixed in T7.
+S-gates does not touch `build-slice`, `plan-approval`, `close-feature`, `parallel-items.md` or `run-all.sh`. T6 corrects the `README.md` line that calls Semgrep a report.
 
 ## Tasks
 
@@ -157,27 +147,23 @@ Sizes count added and removed lines, tests included, and are estimates. **[owner
 | FEAT-ci-gates-T3 | Exceptions with an expiry **[owner]** | S-gates Stricter gates | AC-3, AC-4 | `template/.github/scripts/check-new-deps.py`, `template/.github/scripts/dependency_files.py`, `template/.github/new-dependency-allowlist.txt`, `template/docs/security-checks.md`, `tests/security_checks_test.sh` | 300 | for generated lines, only a complete, unexpired one clears a version, and only its own; dropping any field makes it malformed; name lines give the same 30-day answers as before |
 | FEAT-ci-gates-T4 | Semgrep decision script **[owner]** | S-gates Stricter gates | AC-5, AC-6, AC-7, AC-9 | `template/.github/scripts/run-semgrep.py` (new), `tests/security_checks_test.sh` | 380 | for generated Semgrep results, exit 1 exactly when a base was given and a severity blocks; every Semgrep exit code but 0 gives 2; any broken JSON gives 2; a marker planted in the code, message and error text never appears in the output |
 | FEAT-ci-gates-T5 | Local rules, and turn the gate on **[owner]** | S-gates Stricter gates | AC-5, AC-6, AC-8 | `template/.github/scripts/run-semgrep.py`, `template/.github/workflows/ci.yml`, `template/docs/security-checks.md`, `tests/security_checks_test.sh` | 280 | for generated rule test results, a failed or missing test always gives 2, whatever the scan says |
-| FEAT-ci-gates-T6 | Protect `.semgrepignore` **[owner]** | S-gates Stricter gates | AC-7, AC-10 | `template/.github/scripts/check-patterns.sh`, `template/.github/CODEOWNERS`, `.github/CODEOWNERS`, `template/docs/security-checks.md`, `tests/check_patterns_test.sh`, `docs/harness-changes/FEAT-ci-gates.md` (new) | 40 | n/a: static list; the existing pattern properties cover it |
-| FEAT-ci-gates-T7 | Eval results in their own file **[owner]** | S-evals Protected eval list | AC-11 | `docs/eval-tasks.md`, `docs/eval-runs.md` (new), `template/docs/eval-tasks.md`, `template/docs/eval-runs.md` (new), `template/.claude/skills/eval-set/SKILL.md`, `.claude/skills/eval-set/SKILL.md`, `capabilities/sre/project/.github/sre/records.py`, `capabilities/sre/README.md`, `README.md`, `tests/{sre,template,install}_test.sh`, `docs/harness-changes/FEAT-ci-gates.md` | 260 | for generated rows split any way across the two files, the report gives the same totals and cites the file and line each row is on |
-| FEAT-ci-gates-T8 | Protect the eval task list **[owner]** | S-evals Protected eval list | AC-10 | `template/.github/scripts/check-patterns.sh`, `template/.github/CODEOWNERS`, `.github/CODEOWNERS`, `template/docs/security-checks.md`, `tests/check_patterns_test.sh`, `docs/harness-changes/FEAT-ci-gates.md` | 50 | n/a: static list; the test also proves `docs/eval-runs.md` is neither protected nor owned |
+| FEAT-ci-gates-T6 | Protect `.semgrepignore` **[owner]** | S-gates Stricter gates | AC-7, AC-10 | `template/.github/scripts/check-patterns.sh`, `template/.github/CODEOWNERS`, `.github/CODEOWNERS`, `template/docs/security-checks.md`, `tests/check_patterns_test.sh`, `docs/harness-changes/FEAT-ci-gates.md` (new), `README.md` (the line that calls Semgrep a report) | 45 | n/a: static list; the existing pattern properties cover it |
 
 Notes for the builder:
 - **T2:** reads `npm-shrinkwrap.json` with the same code as `package-lock.json`, and checks both when both exist.
 - **T3:** a source flagged in `package.json` has no version, so T3 decides how an exception names it. An exception can also clear an entry with no `resolved` or with `hasShrinkwrap`, but only when its reason names that problem, as for another source. The failure message prints the line to use. The guide says how to regenerate a lock file that has no `resolved`, and that a `Cargo.lock` or npm lock file in a submodule, or not committed, is not checked.
 - **T5:** `tests/security_checks_test.sh:463` asserts that Semgrep is report only. It must change to assert both steps, no `continue-on-error` and no version in the workflow. A rule test file with no annotations must count as no test; check how Semgrep reports it before writing that test.
-- **T6:** matches `.semgrepignore` at any depth. **T8:** matches `docs/eval-tasks.md` at the project root only, as for the plan files. Its sample must not be added to the nested list at `tests/check_patterns_test.sh:26`.
-- **T7:** an install test proves that an upgrade keeps old result rows. The root skill file is a byte for byte copy of the template's.
-- **Harness rows** are needed in T6 and T8 (`check-patterns.sh`) and T7 (`template/.claude/`). The other files are not harness paths.
+- **T6:** matches `.semgrepignore` at any depth.
+- **Harness rows** are needed in T6 (`check-patterns.sh`). The other files are not harness paths.
 
 ## CI and deployment
 
-This repo's CI already runs the three test files. It does not run the new gates on itself, by the intent. Tests use fakes and never the network. Not deployed: projects get the change by installing or upgrading.
+This repo's CI already runs both test files. It does not run the new gates on itself, by the intent. Tests use fakes and never the network. Not deployed: projects get the change by installing or upgrading.
 
 ## Overlaps
 
 | Work | Overlap | Handling |
 |---|---|---|
-| FEAT-overlap | `README.md`, `tests/template_test.sh` | S-evals waits for it |
 | FEAT-installer S32-T2 (AC-104) | moves the `security` job to `security.yml`; also edits `security-checks.md` | whichever merges second updates. The steps only call scripts, so they move as they are. Its "unchanged" then means the new steps |
 | PR #211 | `tests/ci_test.sh`, `tests/harness_guard_test.sh`, `tests/_lib.sh` | no planned file is shared |
 
