@@ -131,7 +131,7 @@ apparmor_fix_applies() {
 apparmor_fix() {
   printf '%s\n' \
     "         Ubuntu's AppArmor setting is on, the likely cause." \
-    "         These commands change a system security setting: they let bubblewrap, and programs started through it, use a feature Ubuntu blocks by default." \
+    "         These commands change a system security setting: they let bubblewrap, and only bubblewrap, use a feature Ubuntu blocks by default." \
     "         To fix, run:" \
     "           printf '%s\\n' \\" \
     "             'abi <abi/4.0>,' \\" \
