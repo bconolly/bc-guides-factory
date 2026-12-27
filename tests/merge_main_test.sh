@@ -7,7 +7,8 @@ pass=0; fail=0
 . "$ROOT/tests/_seed.sh" || exit 1
 W=$(mktemp -d) || exit 1; trap 'drop_scratch "$W"' EXIT
 unset $(git rev-parse --local-env-vars) GIT_TEMPLATE_DIR
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+printf '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n' > "$W/gitconfig"
+export GIT_CONFIG_GLOBAL="$W/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 P="$W/p"; MM=.claude/skills/close-feature/merge-main.sh
 
@@ -57,6 +58,8 @@ OPTIONS='this branch has a mergeOptions setting, which can change how the merge 
 READ_STATUS='git cannot tell whether there are uncommitted files'
 READ_CONFIG='git cannot read its settings'
 
+no_maintenance() { GIT_TRACE="$W/commit.trace" commit && grep -q commit "$W/commit.trace" && ! grep -q 'maintenance run' "$W/commit.trace"; }
+case_ "the suite's commits start no background maintenance, which would change .git mid-check" : no_maintenance
 case_ "a live item's branch passes every check" : found
 case_ "a branch named in a live item's marker passes" 'mark items/F1 claude/two-b; commit; on claude/two-b' found
 archive() { mkdir -p "$P/docs/plan/archive" && mv "$P/docs/plan/items/F1" "$P/docs/plan/archive/F1" && commit; }
@@ -66,7 +69,7 @@ case_ "an archived item on a named branch passes" 'mark items/F1 claude/two-b; o
 case_ "an unknown argument is refused" : says_no "$ARG" --force
 case_ "an empty argument is refused" : says_no "$ARG" ''
 case_ "a second argument is refused" : says_no "$ARG" --back-out x
-NOT_ROOT='the project-root check did not pass. Run it from the project root, on a named branch, with hooks/item-dir.sh and git'"'"'s settings free of conflicts'
+NOT_ROOT='the project-root check did not pass. Run it from the project root, on a named branch, with git'"'"'s settings free of conflicts. If .claude/hooks/item-dir.sh or .claude/skills/plan-approval/check-links.sh is in conflict, run git checkout --ours on it first'
 NO_MERGE='no merge is open'
 case_ "backing out with no merge open is refused" : says_no "$NO_MERGE" --back-out
 case_ "a run from below the project root is refused" : eval 'AT=docs says_no "$LINKS"'
@@ -222,10 +225,10 @@ TERMINAL="OWNER TERMINAL: this step needs the owner's own terminal"
 local_only() { kept 2 "REFUSED: $1"$'\n'"$TERMINAL"; }
 marker_gone() { [ ! -e "$P/docs/plan/APPROVED" ] && [ ! -L "$P/docs/plan/APPROVED" ] && [ -z "$(git -C "$P" ls-files -- docs/plan/APPROVED)" ]; }
 opens() {
-  local conflicts=${1:-0} head; head=$(git -C "$P" rev-parse HEAD); run
+  local conflicts=${1:-0} extra=${2-} head; head=$(git -C "$P" rev-parse HEAD); run
   [ "$RC" = $((conflicts > 0)) ] && [ "$OUT" = "MERGE: main $MAIN_ID is open in this branch, not committed. Conflicts: $conflicts
 MERGE: this branch was at $head before it
-MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves" ] || { echo "rc=$RC $OUT"; return 1; }
+MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves${extra:+$'\n'$extra}" ] || { echo "rc=$RC $OUT"; return 1; }
   [ "$(cat "$P/.git/MERGE_HEAD")" = "$MAIN_ID" ] && [ "$(git -C "$P" rev-parse HEAD)" = "$head" ] && marker_gone
 }
 half() { run; [ "$RC" = 4 ] && [ "$OUT" = "FAILED: git did not finish the merge. $1. docs/plan/APPROVED $2" ] || { echo "rc=$RC $OUT"; return 1; }; }
@@ -439,10 +442,13 @@ t2 "hook names that cannot be read after the merge fail it, and the marker is re
 linked_plan='upstream "mv \"\$P/docs/plan\" \"\$P/realplan\"; ln -s ../realplan \"\$P/docs/plan\""'
 unlinked() { PATH="$W/deaf:$PATH" half 'A merge is open' 'is still there' && [ -f "$P/realplan/APPROVED" ]; }
 t2 "a marker behind a linked docs/plan is not removed without git" "$linked_plan" unlinked
+linked_docs='upstream "mv \"\$P/docs\" \"\$P/realdocs\"; ln -s realdocs \"\$P/docs\""'
+unlinked_docs() { PATH="$W/deaf:$PATH" half 'A merge is open' 'is still there' && [ -f "$P/realdocs/plan/APPROVED" ]; }
+t2 "a marker behind a linked docs is not removed without git" "$linked_docs" unlinked_docs
 
 returns() {
   local want=$1 head; head=$(git -C "$P" rev-parse HEAD); run --back-out
-  [ "$RC" = 0 ] && [ "$OUT" = "BACKED OUT: this branch is at $head again, with docs/plan/APPROVED as it was" ] || { echo "rc=$RC $OUT"; return 1; }
+  [ "$RC" = 0 ] && [ "$OUT" = "BACKED OUT: this branch is at $head again, with docs/plan/APPROVED as committed on this branch" ] || { echo "rc=$RC $OUT"; return 1; }
   [ "$(state)" = "$want" ] && [ ! -e "$P/.git/MERGE_HEAD" ] && [ -z "$(git -C "$P" status --porcelain --untracked-files=no)" ] ||
     { echo 'not as before'; git -C "$P" status --porcelain; return 1; }
 }
@@ -457,7 +463,7 @@ stays() {
 }
 no_back() { stays 2 "REFUSED: $1"; }
 failed_as() { echo "FAILED: $1. ${2-A merge is open}. docs/plan/APPROVED ${3-is not there}"; }
-EDITED='git would not back out and changed nothing. If a file was edited after it was staged, stage it and try again'
+EDITED='git would not back out and changed nothing. Backing out deletes staged work, newly staged files too, so copy anything worth keeping first. If a file was edited after it was staged, stage it and try again'
 UNDONE='git did not finish backing out'
 IN_WAY='a file that git does not track stands where backing out would put one back. Move it first'
 NOT_ONE='the open merge cannot be read as a merge of one commit'
@@ -519,9 +525,48 @@ t2 "an ignored file inside a folder that goes back to a file is kept" 'upstream 
 t2 "a link to a folder where a deleted folder comes back is kept" 'upstream "rm -r \"\${P:?}/dir\""' \
   eval 'opens && ln -s docs "$P/dir" && no_back "$IN_WAY"'
 
+new_main='upstream "put new-on-main"'
+t2 "a conflicted file replaced by a new file where its folder was is kept" "$clash" \
+  eval 'opens 2 && rm -r "${P:?}/dir" && put dir new && no_back "$IN_WAY" && [ "$(cat "$P/dir")" = new ]'
+t2 "a conflicted file replaced by a folder is kept" "$clash" eval 'opens 2 && rm "${P:?}/file" && put file/new && no_back "$IN_WAY"'
+t2 "a conflicted file replaced by a folder of ignored files is kept" "$clash" \
+  eval 'opens 2 && ignore "*.log" && rm "${P:?}/file" && put file/x.log && no_back "$IN_WAY"'
+
+harness_clash() {
+  local f=$1 line="MERGE: a harness script is in conflict. Before backing out, run git checkout --ours on: $1" before
+  upstream "sed -i '1a : theirs' \"\$P/$f\"" && sed -i '1a : ours' "$P/$f" && commit || return 1
+  before=$(state)
+  opens 1 "$line" || return 1
+  run --back-out
+  [ "$RC" = 2 ] || { echo "rc=$RC $OUT"; return 1; }
+  [ "$f" = "$MM" ] || [ "$OUT" = "REFUSED: $NOT_ROOT" ] || { echo "$OUT"; return 1; }
+  g checkout --ours -- "$f" && returns "$before"
+}
+for script in .claude/hooks/item-dir.sh "$CLR" "$MM"; do
+  t2 "a conflict in ${script##*/} is named, and backing out works after the step given" : harness_clash "$script"
+done
+
+seen='put docs/plan/.progress-seen old; g add -f docs/plan/.progress-seen; commit; upstream "put new-on-main"'
+hook_wrote() {
+  opens && put docs/plan/.progress-seen new || return 1
+  run --back-out
+  [ "$RC" = 0 ] && [ "$(cat "$P/docs/plan/.progress-seen")" = new ] || { echo "rc=$RC $OUT"; return 1; }
+}
+t2 "a tracked progress file that the hook wrote to does not fail backing out" "$seen" hook_wrote
+
+fake_git spoil "case \" \$* \" in *' --abort '*) echo spoilt >> file; exit 134 ;; esac"
+t2 "an abort that changes a file and then fails does not claim nothing changed" "$new_main" \
+  eval 'opens && { PATH="$W/spoil:$PATH" run --back-out; [ "$RC" = 4 ] && [ "$OUT" = "$(failed_as "$UNDONE")" ]; }'
+fake_git moves "case \" \$* \" in *' --abort '*) '$REAL' \"\$@\" || exit; exec '$REAL' commit -q --allow-empty -m moved ;; esac"
+t2 "a HEAD that moves while backing out is not success" "$new_main" \
+  eval 'opens && { PATH="$W/moves:$PATH" run --back-out; [ "$RC" = 4 ] && [ "$OUT" = "$(failed_as "$UNDONE" "No merge is open" "is still there")" ]; }'
+
+stashing='put file dirty && g merge --no-ff --no-commit --autostash origin/main && [ -e "$P/.git/MERGE_AUTOSTASH" ]'
+t2 "a hand-made merge that stashed work away is refused" "$new_main; g fetch -q" \
+  eval "$stashing"' && no_back "the open merge holds stashed work (autostash), so this script did not make it and will not abort it"'
+
 head_of() { cat "$P/.git/MERGE_HEAD"; }
 bad_head() { opens && eval "$1" && no_back "$NOT_ONE"; }
-new_main='upstream "put new-on-main"'
 t2 "a MERGE_HEAD with two lines is refused" "$new_main" bad_head 'echo "$BASE_ID" >> "$P/.git/MERGE_HEAD"'
 t2 "a MERGE_HEAD that cannot be read is refused" "$new_main" bad_head 'rm "$P/.git/MERGE_HEAD" && mkdir "$P/.git/MERGE_HEAD"'
 t2 "a MERGE_HEAD that is not an id is refused" "$new_main" bad_head 'echo refs/remotes/origin/main > "$P/.git/MERGE_HEAD"'
@@ -561,7 +606,7 @@ crashed_after() {
 }
 run_broken() { BROKEN=$1 LATE=1 PATH="$W/bin:$PATH" run --back-out; }
 t2 "git crashing after backing out is not reported as success" "$new_main" crashed_after
-for step in cat-file:"$NOT_ONE" --is-ancestor:"$NOT_MAINS" --diff-filter=D:'git cannot list what backing out would restore' \
+for step in cat-file:"$NOT_ONE" --is-ancestor:"$NOT_MAINS" --diff-filter=DU:'git cannot list what backing out would restore' \
   --porcelain:"$READ_STATUS"; do
   t2 "git crashing on ${step%%:*} leaves the merge open" "$new_main" eval 'opens && crash "${step%%:*}" no_back "${step#*:}"'
 done
@@ -596,7 +641,7 @@ t2 "a merge that exits 1 with no conflict fails" "$moved" eval "LATE=1 CODE=1 cr
 t2 "a marker that cannot be removed fails" "$moved" crash rm half 'A merge is open' 'is still there'
 t2 "git crashing after removing the marker fails" "$moved" eval "LATE=1 crash rm half 'A merge is open' 'is not there'"
 
-FIXED="^(BACKED OUT: this branch is at [0-9a-f]{40} again, with docs/plan/APPROVED as it was|MERGE: main [0-9a-f]{40} is open in this branch, not committed\\. Conflicts: [0-9]+|MERGE: this branch (was at [0-9a-f]{40} before it|already holds main [0-9a-f]{40})|MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves|REFUSED: main adds a file where an ignored file is here\\. Git would overwrite it\\. Move it first|REFUSED: the link check of docs/plan did not pass\\. Run it from the project root, and allow no link under docs/plan)\$"
+FIXED="^(BACKED OUT: this branch is at [0-9a-f]{40} again, with docs/plan/APPROVED as committed on this branch|MERGE: main [0-9a-f]{40} is open in this branch, not committed\\. Conflicts: [0-9]+|MERGE: this branch (was at [0-9a-f]{40} before it|already holds main [0-9a-f]{40})|MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves|REFUSED: main adds a file where an ignored file is here\\. Git would overwrite it\\. Move it first|REFUSED: the link check of docs/plan did not pass\\. Run it from the project root, and allow no link under docs/plan)\$"
 NAMES=(file dir dir/x dir/y other $'ha\nrd' '$(touch pwned)' docs/plan/APPROVED vendor vendor/x)
 edit_tree() {
   local n i name
