@@ -36,4 +36,4 @@ Third from last line: `HEAD: <sha>`, the output of `git rev-parse HEAD` (40 hex)
 Last two lines, exactly:
 TURN: <n>
 VERDICT: PASS | CHANGES
-PASS means no confirmed finding above low severity, no step 4a finding at any severity, no open STRIDE row touched by this diff, and no owner acceptance needed. A confirmed finding of low severity is still reported in full but does not make the verdict CHANGES, unless step 4a or 5 raised it. Rate severity by effect, never by the effort to fix it or to avoid a round.
+PASS means no confirmed finding above low severity, no step 4a finding at any severity, no open STRIDE row touched by this diff, and no owner acceptance needed. A confirmed finding of low severity is still reported in full but does not make the verdict CHANGES, unless step 4a or 5 raised it. Low here also covers informational, and a confirmed finding with no stated severity makes the verdict CHANGES. Rate severity by effect, never by the effort to fix it or to avoid a round.
