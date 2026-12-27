@@ -16,7 +16,13 @@ While `.github/CODEOWNERS` still has `@your-github-handle` on a line that is not
 
 After an install, an upgrade or a dry run, `install.sh` checks whether the plan gate is active. If it is not, the last lines printed start with `PLAN GATE NOT ACTIVE` and say what is missing. If `jq` is missing, or `.claude/settings.json` cannot be read as JSON, they start with `PLAN GATE NOT CHECKED`. The exit code does not change.
 
-Active means that `.claude/hooks/plan-gate.sh` is a normal file, `disableAllHooks` is not `true`, and `PreToolUse` entries run that file for both `Edit` and `Write`. The command must be the file alone, with or without `bash` or `sh` in front and `$CLAUDE_PROJECT_DIR` in the path: a command with anything after the file, such as `|| true`, does not count. The matcher must be left out, `""`, `*`, `.*`, or name `Edit` and `Write` exactly, separated by `|`. Other patterns are not evaluated, so they warn.
+Active means that `.claude/hooks/plan-gate.sh` is a normal file that is not empty, `disableAllHooks` is not `true`, and `PreToolUse` entries run that file for both `Edit` and `Write`. Only these forms count, and a setup that works in some other way warns too:
+
+- **Command:** `bash` or `sh`, then the path to the hook under `$CLAUDE_PROJECT_DIR` or `${CLAUDE_PROJECT_DIR}` in double quotes, around the whole path (as the template does) or around just the variable. A direct, unquoted or relative form warns, and so does anything after the file, such as `|| true`.
+- **Other fields of the hook:** only `type`, `command`, `statusMessage`, `onFailure` (`"block"` or `"continue"`, and it may be left out), `shell` (`"bash"`), `timeout` (a number, 10 seconds or more), `async: false`, `asyncRewake: false` and `if: null`. Any other field or value warns.
+- **Matcher:** left out, `""`, `*`, `.*`, or plain names (letters, digits, `_` and spaces) separated by `|`, with `Edit` and `Write` among them. Anything else warns, including a regular expression, a comma-separated list or a name with `-`.
+
+Only `Edit` and `Write` are checked, not `NotebookEdit`, and only the hook entry is checked, not whether Claude Code accepts the whole settings file.
 
 When the settings are the cause, the template's version is saved as `.claude/settings.harness.json`, never over anything with that name. Your `.claude/settings.json` is only read. In a git repo the saved copy is listed in `.git/info/exclude` and is not committed. A dry run judges the files the upgrade would leave behind and only says it would add the copy. Copy the parts you need into your file, then delete the copy.
 

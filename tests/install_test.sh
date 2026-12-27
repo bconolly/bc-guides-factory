@@ -555,6 +555,7 @@ gate_says() { gate_block "$out" | grep -qF -- "$1"; }
 gate_run() { out=$(bash "$ROOT/install.sh" "$@" </dev/null 2>&1); rc=$?; }
 OFF='PLAN GATE NOT ACTIVE: nothing stops code edits before a plan is approved.'
 S=.claude/settings.json; H=.claude/settings.harness.json
+NOHOOK='Missing: there is no non-empty file at .claude/hooks/plan-gate.sh.'
 own_settings() { local d; d=$(new); base_install "$d"; echo '{"model":"mine"}' > "$d/$S"; printf '%s' "$d"; }
 d=$(new); base_install "$d"; gate_run "$d"
 check "gate: an active gate prints no warning" "[ $rc -eq 0 ] && ! grep -q 'PLAN GATE' <<<\"\$out\" && [ ! -e $d/$H ]"
@@ -574,10 +575,22 @@ for kind in link folder; do
 done
 d=$(own_settings); before=$(tree_of "$d"); out=$(up "$d" --dry-run); rc=$?
 check "gate: a dry run says it would add the template's settings and writes nothing" "[ $rc -eq 0 ] && gate_last \"\$out\" && gate_says \"\$OFF\" && gate_says 'would add $H ' && [ \"\$before\" = \"\$(tree_of $d)\" ]"
+check "gate: a dry run that would add the copy does not say no project file would change" "! grep -qE 'Nothing would change|No project file would change' <<<\"\$out\""
+d=$(new); base_install "$d"; rm "$d/$S"; out=$(up "$d" --dry-run)
+check "gate: a dry run whose only change is the copy does not say nothing would change" "gate_says 'would add $H ' && ! grep -q 'Nothing would change' <<<\"\$out\""
+echo old > "$d/$H"; out=$(up "$d" --dry-run)
+check "gate: a dry run with the copy already there still says nothing would change" "gate_says '$H already exists' && grep -q 'Nothing would change' <<<\"\$out\""
+cw=$(new); printf '#!/bin/sh\ncase "$1" in */template/CLAUDE.md|*/template/.claude/settings.json) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v cat)" > "$cw/cat"; chmod +x "$cw/cat"
+d=$(own_settings); out=$(PATH="$cw:$PATH" bash "$ROOT/install.sh" "$d" </dev/null 2>&1); rc=$?
+check "gate: a copy that cannot be written is reported as such" "[ $rc -eq 0 ] && gate_says '$H could not be written.'"
+d=$(new); old_install "$d"; out=$(PATH="$cw:$PATH" up "$d")
+check "no base: a CLAUDE.harness.md that cannot be written is not reported as already there" "grep -q 'CLAUDE.harness.md could not be written' <<<\"\$out\" && ! grep -q 'CLAUDE.harness.md already exists' <<<\"\$out\""
 d=$(new); base_install "$d"; age "$d" "$S" '{}'; out=$(up "$d" --dry-run)
 check "gate: a dry run judges what the upgrade would leave, so settings it would replace do not warn" "grep -q 'would replace $S' <<<\"\$out\" && ! grep -q 'PLAN GATE' <<<\"\$out\""
 d=$(new); base_install "$d"; rm "$d/.claude/hooks/plan-gate.sh"; ln -s format.sh "$d/.claude/hooks/plan-gate.sh"; gate_run "$d"
-check "gate: a hook that is not a normal file is named, and no settings copy is saved" "[ $rc -eq 0 ] && gate_last \"\$out\" && gate_says 'Missing: .claude/hooks/plan-gate.sh is not in the project.' && ! gate_says 'does not run' && [ ! -e $d/$H ]"
+check "gate: a hook that is not a normal file is named, and no settings copy is saved" "[ $rc -eq 0 ] && gate_last \"\$out\" && gate_says "$NOHOOK" && ! gate_says 'does not run' && [ ! -e $d/$H ]"
+d=$(new); base_install "$d"; : > "$d/.claude/hooks/plan-gate.sh"; gate_run "$d"
+check "gate: an empty hook is named, and no settings copy is saved" "[ $rc -eq 0 ] && gate_last \"\$out\" && gate_says \"\$NOHOOK\" && [ ! -e $d/$H ]"
 d=$(new); base_install "$d"; sed -i '1s/{/{"disableAllHooks": true,/' "$d/$S"; gate_run "$d"
 check "gate: disableAllHooks is named" "gate_last \"\$out\" && gate_says 'Missing: \"disableAllHooks\" is true in $S, so no hook runs.' && ! gate_says 'does not run'"
 for bad in '' '{"hooks":' '{} {}'; do
@@ -596,24 +609,46 @@ check "--help prints the usage, changes nothing and exits 0" "[ $rc -eq 0 ] && g
 gate_run --help "$d/not-there"
 check "--help does not look at the target folder" "[ $rc -eq 0 ] && grep -q '^Usage:' <<<\"\$out\""
 
-seed_rng 20261227
 TPL='bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/plan-gate.sh\"'
-hook_entry() { local m=""; [ "$1" = none ] || m="\"matcher\":$1,"; printf '{%s"hooks":[{"type":"command","command":"%s"}]}' "$m" "$2"; }
+gate_entry() { local m=""; [ "$1" = none ] || m="\"matcher\":$1,"; printf '{%s"hooks":[{"type":"command","command":"%s"%s}]}' "$m" "$2" "${3:+,$3}"; }
+gate_with() { printf '{"hooks":{"PreToolUse":[%s]}}\n' "$(gate_entry "$@")" > "$d/$S"; rm -f "$d/$H"; gate_run --no-commit "$d"; }
+gate_warns() { gate_with "$@"; [ $rc -eq 0 ] && gate_last "$out" && gate_says "$OFF" && [ -f "$d/$H" ]; }
+gate_quiet() { gate_with "$@"; [ $rc -eq 0 ] && ! grep -q 'PLAN GATE' <<<"$out" && [ ! -e "$d/$H" ]; }
+ALL='"Edit|Write"'
+GOOD_CMDS=("$TPL" 'sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/plan-gate.sh\"' 'bash \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/plan-gate.sh' 'bash \"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/plan-gate.sh')
+BAD_CMDS=('bash $CLAUDE_PROJECT_DIR/.claude/hooks/plan-gate.sh' '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/plan-gate.sh' 'bash .claude/hooks/plan-gate.sh' '.claude/hooks/plan-gate.sh')
+OTHER_CMDS=('echo .claude/hooks/plan-gate.sh' "$TPL || true" 'bash .claude/hooks/format.sh' 'bash /tmp/.claude/hooks/plan-gate.sh')
+GOOD_FIELDS=('"onFailure":"block"' '"onFailure":"continue"' '"statusMessage":"checking"' '"shell":"bash"' '"timeout":10' '"async":false,"asyncRewake":false,"if":null')
+BAD_FIELDS=('"async":true' '"asyncRewake":true' '"args":[]' '"shell":"powershell"' '"timeout":9' '"timeout":"600"' '"if":"Bash(git *)"' '"onFailure":"ignore"' '"once":true')
+GOOD_MATCHERS=('"Edit|Write|NotebookEdit|MultiEdit"' '"Edit|Write"' '"Write|Edit"' '"Edit | Write|mcp__a__b"' '"*"' '""' '".*"' none)
+BAD_MATCHERS=('"Edit"' '"Write"' '"Bash"' '"MultiEdit|NotebookEdit"' '"EditWrite"' '"Edit|Write|("' '"Edit|Write|mcp__.*"' '"Edit|Write|"' 7)
+d="$(new)/a project"; mkdir "$d"; base_install "$d"; chmod 644 "$d/.claude/hooks/plan-gate.sh"
+gate_expect() { local name="$1" got; shift; "$@"; got=$?; check "$name" "[ $got -eq 0 ]"; }
+for c in "${GOOD_CMDS[@]}"; do gate_expect "gate: command $c is active" gate_quiet "$ALL" "$c"; done
+for c in "${BAD_CMDS[@]}" "${OTHER_CMDS[@]}"; do gate_expect "gate: command $c warns" gate_warns "$ALL" "$c"; done
+for f in "${GOOD_FIELDS[@]}"; do gate_expect "gate: a hook with $f is active" gate_quiet "$ALL" "$TPL" "$f"; done
+for f in "${BAD_FIELDS[@]}"; do gate_expect "gate: a hook with $f warns" gate_warns "$ALL" "$TPL" "$f"; done
+for m in "${GOOD_MATCHERS[@]}"; do gate_expect "gate: matcher $m is active" gate_quiet "$m" "$TPL"; done
+for m in "${BAD_MATCHERS[@]}"; do gate_expect "gate: matcher $m warns" gate_warns "$m" "$TPL"; done
+
+seed_rng 20261227
 d=$(new); base_install "$d"; bad=0; on=0; off=0
-for ((n = 0; n < 40; n++)); do
-  pick '"Edit|Write|NotebookEdit|MultiEdit"' '"Edit|Write"' '"Write|Edit"' '"*"' '""' none; all=$PICK
-  pick '"Edit"' '"Write"' '"Bash"' '"MultiEdit|NotebookEdit"' '"EditWrite"' 7; part=$PICK
-  pick "$TPL" '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/plan-gate.sh' '.claude/hooks/plan-gate.sh'; good=$PICK
-  pick 'echo .claude/hooks/plan-gate.sh' "$TPL || true" 'bash .claude/hooks/format.sh' 'bash /tmp/.claude/hooks/plan-gate.sh'; other=$PICK
+for ((n = 0; n < 60; n++)); do
+  pick "${GOOD_MATCHERS[@]}"; all=$PICK
+  pick "${BAD_MATCHERS[@]}"; part=$PICK
+  pick "${GOOD_CMDS[@]}"; good=$PICK
+  pick "${BAD_CMDS[@]}" "${OTHER_CMDS[@]}"; other=$PICK
+  pick '' "${GOOD_FIELDS[@]}"; fine=$PICK
   active=0; event=PreToolUse; disabled=""
-  case $((RANDOM % 8)) in
-    0|1) list=$(hook_entry "$all" "$good"); active=1 ;;
-    2) list="$(hook_entry '"Edit"' "$good"),$(hook_entry '"Write"' "$good")"; active=1 ;;
-    3) list=$(hook_entry "$part" "$good") ;;
-    4) list=$(hook_entry "$all" "$other") ;;
-    5) list=$(hook_entry "$all" "$good"); pick PostToolUse Stop; event=$PICK ;;
-    6) list=$(hook_entry "$all" "$good"); disabled='"disableAllHooks":true,' ;;
+  case $((RANDOM % 10)) in
+    0|1) list=$(gate_entry "$all" "$good" "$fine"); active=1 ;;
+    2) list="$(gate_entry '"Edit"' "$good" "$fine"),$(gate_entry '"Write"' "$good")"; active=1 ;;
+    3) list=$(gate_entry "$part" "$good") ;;
+    4) list=$(gate_entry "$all" "$other") ;;
+    5) list=$(gate_entry "$all" "$good"); pick PostToolUse Stop; event=$PICK ;;
+    6) list=$(gate_entry "$all" "$good"); disabled='"disableAllHooks":true,' ;;
     7) pick '"x"' 'null' '{}' '{"hooks":"x"}' '{"hooks":[1,null]}' '[]'; list=$PICK ;;
+    8|9) pick "${BAD_FIELDS[@]}"; list=$(gate_entry "$all" "$good" "$PICK") ;;
   esac
   [ -n "$disabled" ] || { pick '' '"disableAllHooks":false,'; disabled=$PICK; }
   json="{$disabled\"hooks\":{\"$event\":[$list]}}"
@@ -623,7 +658,7 @@ for ((n = 0; n < 40; n++)); do
   if [ $active = 1 ]; then on=$((on+1)); ! grep -q 'PLAN GATE' <<<"$out" && [ ! -e "$d/$H" ]
   else off=$((off+1)); gate_last "$out" && gate_says "$OFF" && [ -f "$d/$H" ]; fi && [ $rc -eq 0 ] && cmp -s "$d/mine" "$d/$S" || { bad=$((bad+1)); echo "  case $n expected active=$active: $json"; }
 done
-check "gate: property: the warning prints exactly when the gate is off and the settings never change (40 generated files, $on on, $off off)" "[ $bad -eq 0 ] && [ $on -gt 5 ] && [ $off -gt 5 ]"
+check "gate: property: the warning prints exactly when the gate is off and the settings never change (60 generated files, $on on, $off off)" "[ $bad -eq 0 ] && [ $on -gt 5 ] && [ $off -gt 5 ]"
 fi
 if in_part 2; then
 # --- Base record: the installer notes what it wrote, so --upgrade can tell the owner's edits from old template text ---
