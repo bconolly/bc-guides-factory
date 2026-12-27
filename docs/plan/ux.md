@@ -626,3 +626,13 @@ A new Semgrep finding (exit 1) shows the rule, severity, path and line, never th
 - FEAT-ci-gates/AC-10: `.semgrepignore` has the same code owner and protected-path treatment as the plan files, in the template and where this repo has its own copy.
 
 FEAT-ci-gates/AC-3 is not fully met, accepted by the owner on 27/12/2026. Three more answers changed: a package swapped in by an override or resolution is now looked up, an `NPM:` or `patch:` spec is looked up by its real name, and a `//` line is ignored.
+
+# Plainer mockups from the artificer (FEAT-deslop) acceptance criteria, added 27/12/2026
+
+No screens of our own. A sample screen and its empty state are in the item's archived `mockups/`.
+
+- FEAT-deslop/AC-1: `artificer.md` holds all seven rules as worded in the archived `architecture.md`. A test names a key phrase from each and fails if one is missing.
+- FEAT-deslop/AC-2: Every line in `artificer.md` before this change is still there, unchanged.
+- FEAT-deslop/AC-3: The template and root copies are byte-identical, and the owner accepted the root copy.
+- FEAT-deslop/AC-4: `docs/harness-changes/FEAT-deslop.md` has a row for each changed harness path.
+- FEAT-deslop/AC-5: The owner is shown a sample screen, with its empty state, made by the artificer with the new rules. Phone and desktop screenshots are included, or the report says there was no browser.
