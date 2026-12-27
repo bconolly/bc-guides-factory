@@ -35,7 +35,7 @@ The first feature (no `docs/plan/items/` yet). Go on from:
 Use a folder's date only if the name is `root-` and exactly eight digits; with more than one `root-*` folder, ask the owner which.
 
 Checks, else stop and report:
-- Line 2 of `docs/plan/APPROVED` equals `git hash-object docs/plan/plan.md`, and `intent.md`, `architecture.md` and `security.md` are in `docs/plan/`.
+- `bash .claude/skills/plan-approval/check-approved.sh` prints `approved` (else show its line and say the old plan needs `plan-approval` again), and `intent.md`, `architecture.md` and `security.md` are in `docs/plan/`.
 - No task is unfinished: one the task table of `plan.md`, or a task row of `progress.md`, names with no `done` row in `progress.md` (a task the owner removed does not count). If any is, list each by id and name, change nothing and stop.
 
 1. Offer a new feature with its id, and list every task the owner removed. Say first: the old plan moves to `docs/plan/archive/root-<yyyymmdd>/`, and code edits are refused until the new feature is approved. If it stops, they run `intent-interview` again and it goes on. To go back, move the files back; only once both files are back in `docs/plan/`, `rmdir` the archive folder. Then delete the new feature's files one by one, `rmdir` its folder and `items/`, never recursively, and approve the old plan again with `plan-approval`. Move nothing without the owner's own yes, in a message or card click in this session.
