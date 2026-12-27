@@ -1,10 +1,10 @@
 # Plan: clear the S50 list (FEAT-tidy)
 
-Status: draft, 25/12/2026. Not approved. No code until the owner approves this plan. AC ids are local to this item; outside its folder write `FEAT-tidy/AC-1`.
+Status: approved by the owner on 26/12/2026. T9 and AC-15 were added the same day and approved in a second card. AC ids are local to this item; outside its folder write `FEAT-tidy/AC-1`.
 
 ## Intent
 
-Close the 25 open rows left by slice S50, 6 older rows that are still true, and 2 left by P2. First: a change to a plan or an approval marker does not block a merge in this repo, and the unattended settings do not name item markers. Five open questions for the owner are at the end of `intent.md`.
+Close the 25 open rows left by slice S50, 6 older rows that are still true, and 2 left by P2. First: a change to a plan or an approval marker does not block a merge in this repo, and the unattended settings do not name item markers. The owner's answers of 26/12/2026 are at the end of `intent.md`.
 
 ## UX and acceptance criteria
 
@@ -24,6 +24,7 @@ No screens. From `ux.md`.
 - AC-12: Each CI run tries new generated cases, prints its seed, and passes for any seed unless there is a defect.
 - AC-13: Each changed file under `template/.claude/` has a byte-identical root copy that the owner accepted, and each changed harness path has a row.
 - AC-14: Every skill command that checks an item uses `check-links.sh --item <id>`, and the script refuses an id given without it. The two halves of the test on option-like ids can each fail.
+- AC-15: The Merge gate guide says that GitHub blocks `pull_request_target` by default in public repositories since 02/12/2026, what that looks like on a pull request, and the steps for a policy that allows it for `check.yml` only. A test ties the workflow file and event in those steps to `check.yml`.
 
 ## Architecture
 
@@ -33,6 +34,7 @@ Details, evidence and the order of work: `architecture.md`.
 - Unattended runs stay single-plan only and say so.
 - The guard, the SRE report and the deferred check report what they now skip.
 - Wording and guides for the rest. No new dependency.
+- GitHub blocks the trigger of `check.yml` by default in public repositories, so T1's check does not start until the owner allows it. The guide that ships with the template gets the same steps (T9).
 
 ## Security
 
@@ -58,10 +60,11 @@ Carried from the root `docs/plan/deferred.md`, and closed there, not in this fol
 - T6: S50-T7-sec-17, S50-T7-sec-18.
 - T7: T1.10-sec-3, T1.10-sec-4, S1-fix1-sec-3, S1-fix2-sec-2, S1-fix4-code-2, S1-fix7-code-5.
 - T8: S50-T1-code-2.
+- T9: none. It came from the first pull requests after T1 merged.
 
 Before each task, also check that file's `open` rows that name one of the task's files.
 
-One slice, `FEAT-tidy Clear the S50 list`. Order: T1, T2, T3, T5, T6, T7, T8, with T4 at any time. T3 and T5 to T8 wait for tasks in FEAT-dry and FEAT-deferred (S35): see "Order" in `architecture.md`. T4 adds one row to the shared `docs/plan/security.md`. That makes the root marker stale and blocks code edits for every item until the owner approves the shared files again, so add the row with the next approved change to those files, not on its own. A task that passes 400 lines splits and keeps its id with a letter.
+One slice, `FEAT-tidy Clear the S50 list`. Order: T1, T2, T9, T3, T5, T6, T7, T8, with T4 at any time. T9 starts once the owner has added the policy here, so the steps are ones that worked. T3 and T5 to T8 wait for tasks in FEAT-dry and FEAT-deferred (S35): see "Order" in `architecture.md`. T4 adds one row to the shared `docs/plan/security.md`. That makes the root marker stale and blocks code edits for every item until the owner approves the shared files again, so add the row with the next approved change to those files, not on its own. A task that passes 400 lines splits and keeps its id with a letter.
 
 Size counts added and removed lines, tests and root copies included. All sizes are estimates. **[owner]** means the task changes `.claude/`, `.github/`, CODEOWNERS or a shared plan file, so `inquisitor` holds it until the owner accepts. "+ root" means the same files under root `.claude/`, byte for byte. Each task that changes a harness path also adds rows to `docs/harness-changes/FEAT-tidy.md`.
 
@@ -75,6 +78,7 @@ Size counts added and removed lines, tests and root copies included. All sizes a
 | FEAT-tidy-T6 | Reviewer wording on copied checks **[owner]** | FEAT-tidy Clear the S50 list | AC-10, AC-13 | `template/.claude/agents/{commissar,inquisitor}.md`, + root, `tests/template_test.sh` | 60 | n/a: prose with static checks |
 | FEAT-tidy-T7 | Grading: proxy names and sandbox limits | FEAT-tidy Clear the S50 list | AC-11 | `capabilities/_lib/{pass-env,grade-env}.sh`, `capabilities/benchmark/{replay.sh,run-pilot.sh,RUN-GUIDE.md}`, `capabilities/active-security/README.md`, `tests/{replay,benchmark_pilot}_test.sh` | 140 | for generated lists of names, grading gets exactly the exported names that are not reserved |
 | FEAT-tidy-T8 | New generated cases on each CI run **[owner]** | FEAT-tidy Clear the S50 list | AC-12, AC-13 | `.github/workflows/test.yml`, `tests/{ci,harness_guard,install,active_security}_test.sh`, `tests/install.tests.ps1`, other suites whose minimum counts fail for some seeds | 120 | the existing properties, run with at least 50 different seeds before merge |
+| FEAT-tidy-T9 | The guide covers GitHub's block on the PR check | FEAT-tidy Clear the S50 list | AC-15, AC-13 | `template/docs/security-checks.md`, `tests/ci_test.sh` | 50 | n/a: prose with static checks |
 
 ## Deferred acceptance criteria
 
@@ -82,20 +86,20 @@ None.
 
 ## Planning gate checklist
 
-- [ ] Intent framed through the interview
-- [ ] UX mocked up
-- [ ] Goals and acceptance criteria written from the mockups
+- [x] Intent framed through the interview: the owner answered the open questions on cards, 26/12/2026; `intent.md`
+- [x] UX mocked up: proposed terminal output, no screens; `ux.md`
+- [x] Goals and acceptance criteria written from the mockups: AC-1 to AC-15; `ux.md`
 - [ ] Architecture uses DDD and vertical slices
 - [ ] SOLID principles applied
-- [ ] ACID transactions wherever there is a data store
+- [x] ACID transactions wherever there is a data store: not applicable, scripts and text files with no data store
 - [ ] APIs separate the tiers, with logic in the right tier
 - [ ] Event driven where more than one domain is involved
-- [ ] Authentication answered, including social logins and MFA
-- [ ] Authorisation and roles answered
+- [x] Authentication answered, including social logins and MFA: unchanged, no sign-in; `security.md`
+- [x] Authorisation and roles answered: unchanged, only the owner approves and merges protected files; `security.md`
 - [ ] NIST and OWASP guidance applied
-- [ ] STRIDE table filled in for each trust boundary
-- [ ] SBOM kept, and trusted libraries only
-- [ ] CI security checks in place before PR acceptance
+- [x] STRIDE table filled in for each trust boundary: nine rows, all open (planned); `security.md`
+- [x] SBOM kept, and trusted libraries only: no new dependency; `security.md`
+- [x] CI security checks in place before PR acceptance: existing CI stays, and T1 adds the `check` job and the hidden-character check; `architecture.md`
 - [ ] Costs considered
-- [ ] CI planned and deployment assessed
-- [ ] Plan approved
+- [x] CI planned and deployment assessed: CI and deployment section above; not deployed
+- [x] Plan approved: by card "Yes, approve it (Recommended)", 26/12/2026, for code edits on `claude/clever-gauss-yw063s`; the card named T9 as the only new work

@@ -15,8 +15,6 @@ No screens. What the computer check prints, as an example:
 - AC-142: When the installer cannot write to a path it needs, such as inside a sandbox, it stops before writing anything and prints the command to run in a terminal.
 - AC-143: `/armature:setup` starts only when the user types it. It runs `doctor` first and stops on a missing item, shows the answers and target folder, and installs only after a yes. On native Windows it changes nothing and explains WSL2.
 - AC-144: The plugin adds no hooks, agents, MCP servers or `bin/` folder, and holds no second copy of the installer or template in git. An install through it gives the same files as `install.sh`.
-- AC-145: In a project that already has Armature, setup shows a dry run, then upgrades only after a yes and Claude Code's own approval prompt. Without both, it changes nothing and prints the terminal command. No deny, ask or sandbox rule is loosened.
-- AC-146: The release zip is built from a tag, contains no links, installs with no network access, and has a published SHA-256. Building the same tag twice gives the same hash.
-- AC-147: The README lists every item in the table above, and a person who has not used Armature completes each route from the README alone.
+- AC-145: In a project that already has Armature, setup shows the upgrade's dry run, changes nothing and prints the command to run in a terminal. No deny, ask or sandbox rule is loosened.
+- AC-147: The README lists every item in the computer check table of `docs/plan/easy-install-proposal.md`, and a person who has not used Armature completes the install from the README alone.
 - AC-148: `install.sh --upgrade --dry-run` lists what would be replaced, added, kept and removed, and changes no file. `--upgrade` inside Claude Code still refuses without `--approved-in-chat`.
-- AC-149: The README's download line names one version and its SHA-256. A changed, cut-off or missing download runs nothing and leaves the project unchanged. It works with the tools that come with macOS, Ubuntu and WSL2, or says what is missing.

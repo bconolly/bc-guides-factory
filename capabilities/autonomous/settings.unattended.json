@@ -54,6 +54,7 @@
     "deny": [
       "Bash(git push:*)",
       "Bash(git merge:*)",
+      "Bash(bash .claude/skills/close-feature/merge-main.sh*)",
       "Bash(git rebase:*)",
       "Bash(git config:*)",
       "Bash(git -c:*)",
@@ -69,6 +70,8 @@
       "Bash(ssh:*)",
       "Bash(sudo:*)",
       "Edit(docs/plan/APPROVED)",
+      "Edit(docs/plan/items/*/plan.md)",
+      "Edit(docs/plan/items/*/APPROVED)",
       "Edit(.git/**)",
       "Edit(.gitattributes)",
       "Edit(.claude/**)",

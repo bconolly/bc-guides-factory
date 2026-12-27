@@ -45,6 +45,17 @@ On a branch that is not `item/<id>`, until the first approval, and again after t
 
 A new feature needs a named branch, and a detached HEAD stops every skill. On an `item/<x>` branch with no folder, only `intent-interview` goes on, to create `items/<x>`, except that `bugfix` starts `items/BUG-<n>` on `item/BUG-<n>`.
 
+## Items that change the same files
+
+| Items that change the same files | Rule |
+|---|---|
+| Any two agents | never on one branch |
+| Two features | take turns |
+| A bug fix and a feature | may run side by side, and the bug fix merges first |
+| Two bug fixes | take turns, or are combined before either is built |
+
+`plan-approval` step 4 holds the check for this and its steps. It warns and never blocks: you choose to wait or go ahead.
+
 ## Starting a new feature
 
 Run `intent-interview`.
@@ -73,7 +84,16 @@ The progress check remembers what it last saw for each item in `docs/plan/.progr
 
 After its last slice and before its pull request merges, run the `close-feature` skill on the item's branch. It holds the steps. Findings it carries to the root `deferred.md` are not picked up automatically by a later item.
 
-Until you close it, a finished item's marker still opens code edits on the branch it names. Closed or not, do not reuse that branch name or the item id.
+Closing works in a cloud session, even when `main` has moved: `close-feature` brings `main` into the branch with its own script, which needs git 2.38 or later. Taking turns makes conflicts rarer. Close in a session opened on this one repository, because in a cloud thread inside a claude.ai project the settings and plan gate do not load.
+
+Some things still need your own terminal:
+
+- undoing a merge after it is committed;
+- an `OWNER TERMINAL` refusal from the script;
+- a back-out that keeps failing, or a conflicted file whose name has unusual characters;
+- a project whose main branch is not called `main`. You also change the branch name in the command you run.
+
+Until you close it, a finished item's marker still opens code edits on the branch it names. Closed or not, do not reuse that branch name or the item id. A finished item also keeps showing in the overlap check until its close is merged; closing it ends that.
 
 ## No `docs/plan/items/` folder
 

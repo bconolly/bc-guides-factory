@@ -52,6 +52,7 @@ None of the 25 S50 rows is already fixed.
 - **Merge gate (T1).** `check.yml` is a byte copy of the template's, the only form `tests/ci_test.sh` allows. Root `check.sh` is a wrapper that runs the template's script, as `check-commit-size.sh` already does. Ran in a clone: with the wrapper, a changed item `plan.md` failed and a changed `README.md` passed; with plain copies, a change to the root or an item `plan.md` or `APPROVED` failed.
 - **It takes the owner to switch it on.** After the merge the owner makes `check` a required job (steps in `docs/security-checks.md`, Merge gate). The pull request that adds `check.yml` does not run it.
 - **What it costs in practice.** I ran the template's check on the last 20 merged pull requests: 17 would have failed and needed the owner's bypass, because they change tests, `.claude/`, `.github/`, a plan or a marker.
+- **GitHub blocks the trigger (T9).** Since 02/12/2026 GitHub blocks `pull_request_target` in public repositories unless an Actions event policy allows it ([changelog](https://blog.github.com/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/)). Seen here on 26/12/2026: every "PR check" run ended in `startup_failure` with no job. The owner chose to allow it in the settings, for `check.yml` only, over `pull_request`, which runs the workflow file from the pull request, so a pull request could change its own check. T9 writes the steps into the Merge gate section of `template/docs/security-checks.md`, with the labels seen when the owner added the policy here, because GitHub's docs do not give them all. An upgrade adds a guide only where it is missing, so projects that already have this file do not get the new text. The root `docs/security-checks.md` has no Merge gate section and stays as it is.
 - **Hidden characters (T1).** A step in the `bash` job runs the template's script over this repo.
 - **Unattended runs (T2).** What limits the harm today: `run.sh:131-134` needs an approved root `plan.md`; the gate refuses edits once an item folder appears; `autonomous/check.sh` fails a changed item `plan.md` or `APPROVED` (README line 80). T2 adds a clear refusal at the start and `Edit` denies for item files. It does not deny the folder `docs/plan/items` in the sandbox: srt covers a missing path with an empty folder, which might itself switch the gate to item mode (reasoned from its README, not run).
 - **Guard (T3).** New faults print file and line. Archived records stay unedited. If one fails a new rule, the rule names it as a known exception with a reason.
@@ -70,11 +71,12 @@ n/a
 
 ## Order
 
-T1, then T2: they matter most and wait for nothing except the shared files named below. Then T3, T4, T5, T6, T7, T8. T4 is independent. T4 adds one row to the shared `docs/plan/security.md`. That makes the root marker stale and blocks code edits for every item until the owner approves the shared files again, so add the row with the next approved change to those files, not on its own.
+T1, then T2: they matter most and wait for nothing except the shared files named below. T9 comes next, once the owner has added the policy. Then T3, T4, T5, T6, T7, T8. T4 is independent. T4 adds one row to the shared `docs/plan/security.md`. That makes the root marker stale and blocks code edits for every item until the owner approves the shared files again, so add the row with the next approved change to those files, not on its own.
 
 | Files | Also changed by | Order |
 |---|---|---|
 | `.github/workflows/test.yml`, `tests/ci_test.sh` (T1, T8) | S35-T5; FEAT-headers S34-T4 and S34-T5 | T1 first, S35-T5 rebases on it, T8 after S35-T5 |
+| `tests/ci_test.sh` (T9) | S52 (pull request #211), S35-T5 | Any order, the later one rebases |
 | `check.yml`, `check.sh`, `check-patterns.sh` at the root (T1) | An upgrade of this repo adds them: FEAT-headers S34-T5. FEAT-close P2-T4 also upgrades it | Either order. If an upgrade lands first, T1 only swaps `check.sh` for the wrapper |
 | `template/.github/scripts/check.sh` (run, not changed, by T1) | S35-T2 | Any order: the wrapper always runs the template's script |
 | `capabilities/autonomous/` (T2) | S35-T2 | T2 first |
@@ -102,6 +104,7 @@ Size counts added and removed lines, tests and root copies included. All sizes a
 | FEAT-tidy-T6 | Reviewer wording on copied checks **[owner]** | FEAT-tidy Clear the S50 list | AC-10, AC-13 | `template/.claude/agents/{commissar,inquisitor}.md`, + root, `tests/template_test.sh` | 60 | n/a: prose with static checks |
 | FEAT-tidy-T7 | Grading: proxy names and sandbox limits | FEAT-tidy Clear the S50 list | AC-11 | `capabilities/_lib/{pass-env,grade-env}.sh`, `capabilities/benchmark/{replay.sh,run-pilot.sh,RUN-GUIDE.md}`, `capabilities/active-security/README.md`, `tests/{replay,benchmark_pilot}_test.sh` | 140 | for generated lists of names, grading gets exactly the exported names that are not reserved |
 | FEAT-tidy-T8 | New generated cases on each CI run **[owner]** | FEAT-tidy Clear the S50 list | AC-12, AC-13 | `.github/workflows/test.yml`, `tests/{ci,harness_guard,install,active_security}_test.sh`, `tests/install.tests.ps1`, other suites whose minimum counts fail for some seeds | 120 | the existing properties, run with at least 50 different seeds before merge |
+| FEAT-tidy-T9 | The guide covers GitHub's block on the PR check | FEAT-tidy Clear the S50 list | AC-15, AC-13 | `template/docs/security-checks.md`, `tests/ci_test.sh` | 50 | n/a: prose with static checks |
 
 Each row closes with one task:
 
@@ -113,3 +116,4 @@ Each row closes with one task:
 - T6: S50-T7-sec-17, S50-T7-sec-18.
 - T7: T1.10-sec-3, T1.10-sec-4, S1-fix1-sec-3, S1-fix2-sec-2, S1-fix4-code-2, S1-fix7-code-5.
 - T8: S50-T1-code-2. Also makes the test in S33-T3-flaky-1 pass for any seed; only the owner closes that row.
+- T9: none.

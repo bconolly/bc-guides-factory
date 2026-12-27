@@ -2,22 +2,11 @@
 
 Only finding ids and decision words leave this module, never the reference or the owner's words.
 """
-from datetime import timedelta
-
 import records
 import report
 
 NAME = "docs/sre/decisions.tsv"
 WORDS = ("accepted", "declined", "no-eval", "merged")
-
-
-def _day(text):
-    try:
-        if records.DATE.fullmatch(text):
-            return records.day_of(text)
-    except ValueError:
-        pass
-    raise records.Bad("a date is not a real dd/mm/yyyy date")
 
 
 def _row(line):
@@ -31,7 +20,10 @@ def _row(line):
         raise records.Bad("an unknown decision word")
     if not report.visible(owner_words):
         raise records.Bad("a row without the owner's words")
-    return finding, _day(date), word
+    day = records.real_day(date)
+    if day is None:
+        raise records.Bad("a date is not a real dd/mm/yyyy date")
+    return finding, day, word
 
 
 @records.reader
@@ -45,7 +37,7 @@ def latest(project, today):
         raise records.Bad("too many rows")
     found = {}
     for finding, day, word in map(_row, lines):
-        if day - today > timedelta(days=1):
+        if records.ahead(day, today):
             raise records.Bad("a decision is dated after tomorrow")
         newest, words = found.get(finding, (day, set()))
         if day >= newest:

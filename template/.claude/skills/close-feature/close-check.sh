@@ -14,8 +14,10 @@ report_each() {
 }
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || { fail 'cannot find the folder of this script'; exit 1; }
-unset -f item_id_valid item_first_link item_no_link_below
-. "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F item_id_valid item_first_link item_no_link_below >/dev/null || { fail 'cannot load hooks/item-dir.sh'; exit 1; }
+unset -f item_id_valid item_first_link item_no_link_below item_shared_hash
+. "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F item_id_valid item_first_link item_no_link_below item_shared_hash >/dev/null || { fail 'cannot load hooks/item-dir.sh'; exit 1; }
+unset IS_ID_AWK
+. "$here/../build-slice/plan-slices.sh" 2>/dev/null && [ -n "${IS_ID_AWK:-}" ] || { fail 'cannot load build-slice/plan-slices.sh'; exit 1; }
 id=${1:-}
 [[ $# == 1 ]] && item_id_valid "$id" || { fail 'give one item id of letters, digits, . _ or -, not starting with -'; exit 1; }
 root=${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)} || root=""
@@ -31,9 +33,8 @@ clean() { tr '\000' '\001' | awk '{ sub(/\r$/, ""); if (/[\001\r]/) exit 1 }'; }
 need_record() { need "$1" && { clean <"$1" || { fail "$1 holds a NUL byte or a CR inside a line"; return 1; }; }; }
 marker_line() { sed -n "$1p" "$2" | tr -d '\r \t'; }
 
-ROWS_AWK='
+ROWS_AWK="$IS_ID_AWK"'
   function strip(s) { sub(/\r$/, "", s); gsub(/^[ \t`*_]+|[ \t`*_]+$/, "", s); return s }
-  function is_id(s) { return s ~ /^[A-Za-z0-9._-]+$/ }
   function unpiped() { return $0 ~ /^[ \t]*[`*_]*[A-Za-z0-9._-]+[`*_]*[ \t]*\|/ }
   function is_row(name, strict) {
     if ($0 ~ /^[ \t]*\|/) return $0 !~ /^[ \t]*\|[ \t:|\r-]*$/
@@ -134,10 +135,10 @@ check_item_marker() {
 }
 
 check_marker() {
-  local marker=docs/plan/APPROVED shared=(docs/plan/{intent,architecture,security}.md) f hashes want="" readable=1
-  for f in "${shared[@]}"; do need "$f" || readable=0; done
+  local marker=docs/plan/APPROVED f want readable=1
+  for f in docs/plan/{intent,architecture,security}.md; do need "$f" || readable=0; done
   need_record "$marker" && [ "$readable" = 1 ] || return 0
-  hashes=$(git hash-object --no-filters -- "${shared[@]}" 2>/dev/null) && want=$(printf '%s\n' "$hashes" | git hash-object --stdin 2>/dev/null) || want=""
+  want=$(item_shared_hash .) || want=""
   [ -n "$want" ] || { fail "git cannot hash the shared files"; return; }
   [ "$(marker_line 2 "$marker")" = "$want" ] || fail "$marker does not match the shared files"
 }

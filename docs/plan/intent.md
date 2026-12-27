@@ -228,3 +228,41 @@ Eighth intent: let several sessions plan and build at once in this repo without 
 The owner chose by card, "Rag use only (Recommended)": the next slice shows how the `rag` capability is really used. Helped or hurt verdicts on harness changes are dropped. Reason, measured on this repo on 24/12/2026: with 150 finished tasks, none of the 11 merged changes to `.claude/` that this shallow clone shows could get a real verdict.
 
 On 25/12/2026 the owner chose to move the first report from real `rag` use to later, so the code can merge without it. It is task RAG-2. RAG-1 closes the four small notes from the S41 reviews first, because two of them protect the log.
+
+## SRE capability: S42, monitoring coverage, added 26/12/2026
+
+Item `FEAT-sre-monitoring`. The owner chose by card, "Coverage first (Recommended)": the report shows which things a user does in an app have no monitoring, from one reviewed file, `docs/sre/sre.toml`. It also shows whether each listed Cloudflare Worker keeps its logs. For each gap it gives the entry to add and never invents a target. Success: FEAT-sre-monitoring/AC-1 to FEAT-sre-monitoring/AC-7. After the merge, one real app has the file and the owner has acted on at least one gap; nothing waits for that, and the app is not chosen yet.
+
+Out of scope: reading telemetry, and so whether a target is met or a signal arrives. No project has telemetry (owner, 26/12/2026). It becomes a later slice, planned when a project has data, with evals for production failures (AC-R13) and retrieval quality inside an app (AC-R3).
+
+# Gaps in the CI and guard tests (FEAT-ci-guards, S52), added 26/12/2026
+
+It closes 21 old review notes on the harness guard and the CI tests: 16 fixed and 5 dropped by the owner. It also shares the test suites more evenly between the five CI jobs. Out of scope: workflow changes and new dependencies.
+
+## Overlap warning (FEAT-overlap), added 26/12/2026
+
+Item `FEAT-overlap`. Nothing compared one item's files with another's, so the owner found out at the close, when two branches conflicted. Now the owner is told before code is written, and waits or goes ahead. It warns and never blocks an edit or a merge. Two features take turns, a bug fix may run beside a feature and merges first, and two bug fixes take turns or are combined before either is built. The rule's home is `docs/parallel-items.md`. Success: FEAT-overlap/AC-1 to FEAT-overlap/AC-10.
+
+Not done yet: FEAT-overlap/AC-11, one real run with two overlapping items, recorded in `docs/evals.md` with how many warnings were useful. It needs the owner and a real project, so it follows the merge as FEAT-overlap-T4 (owner, "Yes", 25/12/2026).
+
+Out of scope: blocking, a CI check, locking files, clashes in meaning through different files, resolving conflicts, and projects with a single plan.
+
+# Replay notes (FEAT-replay-notes, S53), added 26/12/2026
+
+It fixes 9 old review notes on the replay tool and its tests, and closes 4 other benchmark notes dropped by the owner. Out of scope: the other 14 benchmark notes, which stay open until the owner plans to use those tools, and any paid run.
+
+# Progress records out of reviews (FEAT-records), added 26/12/2026
+
+In a cloud session a stop hook can have the main session's own progress records committed in the middle of a review. The commissar rightly blocks any change to them, so the owner had to accept a blocker that was only bookkeeping. The build steps now keep the records out of the reviewed changes, and the commissar's rule stays as it is. Out of scope: the stop hook, which belongs to the cloud environment, and who may accept a finding.
+
+# Faster install tests (FEAT-install-speed, S54), added 27/12/2026
+
+It brings the slowest shared CI test job back under 480 seconds after the install tests grew, without removing or weakening a check. Out of scope: the installer itself, and the Windows jobs that run only on main.
+
+# Closing a feature from a cloud session (FEAT-cloud-merge), added 27/12/2026
+
+When two features close at about the same time, the second needs `main` in its own branch. The agent is denied `git merge`, and a cloud session gives the owner no terminal, so `close-feature` stopped there. Now it runs one checked script that brings `main` in, and can back out. The script is a guard rail, not a fence. The owner's words, 25/12/2026: "Hmm we need to be able to manage in the cloud sessions if possible." Success: FEAT-cloud-merge/AC-1 to FEAT-cloud-merge/AC-12.
+
+Not done yet: FEAT-cloud-merge/AC-13, one real close in a cloud session, recorded in `docs/evals.md`. It needs the merged script, so it follows the merge (owner, "Follow-up after merge", 26/12/2026).
+
+Out of scope: merging anything into `main`, approving anything, unattended runs, removing or narrowing a deny rule, and the merge after an overlap wait, before an item is approved, which still needs a terminal.

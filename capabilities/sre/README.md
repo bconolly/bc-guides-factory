@@ -34,9 +34,98 @@ Each run writes `report.md` and `report.json` to `~/.armature-sre/runs/<project>
 | reviewer misses | The `## Reviewer misses` table in `docs/evals.md` |
 | review outcomes | Done rows in each `progress.md`, with slices from the `plan.md` beside it. See [Record folders](#record-folders) |
 | change verdicts | Tables in `docs/evals.md` whose last column is `Verdict` |
+| monitoring coverage | `docs/sre/sre.toml`, and the criteria in `docs/plan/ux.md`. See [Monitoring coverage](#monitoring-coverage) |
+| worker logging | The Wrangler files listed in `docs/sre/sre.toml`, and the names of tracked files. See [Worker logging](#worker-logging) |
 | rag | The files given with `--rag-log` and `--rag-eval`. Both may sit outside the project |
 
 It copies no free text and no quotes from these records into a report. It takes only ids, dates, counts, scores and line numbers, and it names the file. The `rag` files are named "rag call log" and "rag eval", never by their path.
+
+## Monitoring coverage
+
+List the app's user flows in `docs/sre/sre.toml`. The report then shows which flows have no signal, target or alert, which criteria no flow covers, and whether the Workers you list keep their logs. Reading it needs Python 3.11 or newer. The file may be at most 256 KB, and a key may have at most 16 dots.
+
+```toml
+schema = 1
+
+[[flow]]
+id = "place-order"
+criteria = ["AC-3", "FEAT-cart/AC-1"]
+signal = { service = "shop-api", method = "POST", route = "/orders/:id" }
+slo = { target = 99.5, window_days = 7, max_ms = 800 }
+alert = { kind = "platform", confirmed = "20/12/2026" }
+
+[[not_a_flow]]
+criteria = ["AC-9"]
+reason = "build-time check"
+
+[[worker]]
+config = "wrangler.jsonc"
+env = "production"
+```
+
+| Table | Keys |
+|---|---|
+| `[[flow]]` | Write each flow as its own `[[flow]]` table, not as an inline `flow = [...]` list. `id` (a lowercase letter, then up to 39 lowercase letters, digits or `-`; used once). Optional: `criteria`, `signal` (`service` with `method` and `route` for a web request, or `service` with `job` for anything else), `slo` (`target` above 0 and below 100, `window_days` from 1 to 90, optional `max_ms` from 1 to 600000), `alert` (`kind = "platform"` and the date you confirmed it, not after tomorrow (UTC)) |
+| `[[not_a_flow]]` | `criteria` (one or more, none of them in a flow) and `reason` |
+| `[[worker]]` | `config`, the path inside the project to a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`, up to 200 characters of letters, digits, `.`, `_`, `-` and `/`, not starting with `www.`. Optional: `env`, the environment you deploy, else the top level is read. See [Worker logging](#worker-logging) |
+
+- Unknown keys are refused. So are the same `config` and `env` listed twice, more than 200 flows, 50 Workers or 2000 criteria.
+- A criterion is a line of `docs/plan/ux.md`, outside fenced code, that starts with `AC-<n>` or `<item id>/AC-<n>`, as a list item, a table row, a `###` heading or plain text.
+- The source is INCOMPLETE when `sre.toml` breaks a rule, or `ux.md` is missing, has no criteria or leaves a code block open. The report names the file, the entry by its position and the rule, never the text.
+- From these two files the report takes only flow ids, alert dates, counts, line numbers, and each Worker's `config` path and `env` name. Criterion ids, services, routes, jobs and reasons are never copied, so give a flow an id you are happy to see in a report.
+
+### Draft it with Claude, then check it
+
+1. Ask Claude to draft `docs/sre/sre.toml` from `docs/plan/ux.md` and the code, one flow for each thing a user does. Ask it to leave `slo` and `alert` out.
+2. Review every line yourself. A target is your decision, and an alert date means you saw the alert set up on the platform.
+3. Run the report. A broken file is named with the entry and the rule it breaks.
+4. Under "Entries to add", copy the lines straight under the `id` line of the flow they name, above any sub-table such as `[flow.signal]`. Fill in every blank: the file is refused while one is left. For a missing signal, use one of the two forms. `window_days = 7` is a starting value you can change.
+5. Run the report again.
+
+### What the figure means
+
+A flow is covered when it has a signal, a target and an alert. The share is rounded down, so 100% means every flow. With no flows it reads "n/a".
+
+It is what you declared, not checked against live data. It does not prove that the service or route exists, that the signal is received, that the target is met or that the alert still fires.
+
+The report also shows how many criteria it found in `ux.md`, and the lines that name an id which no line defines. Look there for a criterion written in another form, such as a checkbox or a `##` heading, or hidden by a code fence that does not match. A line that only mentions an old id is listed too, and so is an example id inside a code block. The list stops at 2000 lines and then says there may be more.
+
+These forms are not seen: letters or digits joined to the front (`xAC-30`), `ac-30`, `AC30`, `AC 30`, and the second number of a range written `AC-1..30` or `AC-1, 30`.
+
+An item id in bold, brackets or backticks before the slash, as in `**FEAT-cart**/AC-1`, is read as the plain `AC-1`. Write the whole id together, as `FEAT-cart/AC-1`.
+
+## Worker logging
+
+List each Worker as a `[[worker]]` entry in `sre.toml`. For each, the report shows for the environment named whether logs are kept, the sampling rate and whether traces are on.
+
+- A finding is raised when logs are off, not kept (`persist = false`, or a sampling rate of 0) or not stated in the file.
+- A finding is also raised when Wrangler would use another file. It looks for `wrangler.json` in the Worker's folder and then each folder above it, then does the same for `.jsonc`, then `.toml`, so a `wrangler.json` higher up beats a `wrangler.toml` beside the Worker. Only folders inside the project are looked at. A file passed with `--config`, or a build tool's redirect under `.wrangler/deploy`, is not considered.
+- An environment's own `observability` replaces the top-level one whole. Without one, it inherits the top level.
+- `logs.invocation_logs = false` is not reported.
+- One byte order mark at the start of a Wrangler file is passed over, as Wrangler does. `sre.toml` may not have one.
+- Sampling below 100% and traces off are shown, not findings. Both can be a choice about cost.
+- Tracked Wrangler files that no entry lists are counted, not named. Without a list from git the count reads "unknown".
+- The source is INCOMPLETE when a listed file is missing, linked, broken or over 256 KB, lacks the environment, or has a setting of the wrong type. The report names the entry by its position and a fixed reason.
+- Only the `observability` settings are read. No `vars`, routes or other text is copied into a report.
+
+"Entries to add" names each setting to change or add, such as `observability.logs.enabled = true`. These are names, not lines to paste: your file may already have the table or object they belong in. Set each one where it belongs, and leave the other settings as they are.
+
+In `wrangler.toml`, `env.production.observability.logs.enabled = true` is the `enabled` key of this table:
+
+```text
+[env.production.observability.logs]
+enabled = true
+```
+
+In `wrangler.json` or `wrangler.jsonc`, it is this key:
+
+```text
+{ "env": { "production": { "observability": { "logs": { "enabled": true } } } } }
+```
+
+A name without `env.` is a top-level setting. It is named when the environment has no `observability` of its own, and changing it affects every environment that inherits it.
+
+The file is all that is read. Settings made in the Cloudflare dashboard can differ from it and are not seen. Workers Logs keeps logs for 7 days at most, and has usage limits and pricing: see [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
 
 ## Rag use
 
@@ -50,7 +139,7 @@ To turn the call log on, set `RAG_MCP_LOG` to a file path in `capabilities/rag/.
 - A file that is not there, or an empty log, reads "not measured".
 - The limits for the findings (30 days, 10 searches, half of them) are starting values, not measurements.
 
-The report's format is now version 3, so the first run with it cannot compare with an earlier report. The header says so, and every finding reads "new" once.
+The report's format is now version 4, so the first run with it cannot compare with an earlier report. The header says so, and every finding reads "new" once.
 
 ## What each finding means
 
@@ -62,6 +151,10 @@ The report's format is now version 3, so the first run with it cannot compare wi
 | `verdict-missing` | low | Rows in a `Verdict` table have no verdict (`helped`, `hurt`, `no observed effect` or `confounded`) |
 | `rag-unused` | low | The newest timed call in the `rag` call log is more than 30 days old |
 | `rag-empty` | low | At least 10 searches in the last 30 days, and at least half of them returned nothing |
+| `unclassified-criterion` | medium | Criteria in `ux.md` are in no flow and not marked not a flow. It cites their lines |
+| `criterion-not-found` | medium | `sre.toml` names a criterion that `ux.md` does not have. It cites the lines of `sre.toml` |
+| `coverage-gap` | medium | A flow has no signal, target or alert. One for each such flow, naming what is missing. It cites the lines of `sre.toml` that hold the flow's id |
+| `worker-logs` | medium | A listed Worker's logs are off, not kept or not stated in the file, or Wrangler reads another file. One for each such Worker. It cites the listed file, at line 1 |
 
 Review outcomes are counts for each slice. They are not findings.
 
@@ -152,5 +245,6 @@ After the upgrade that added the item ids in [Task ids](#task-ids), a miss row n
 - A decision that is not committed still counts.
 - In a project folder owned by another user, the head reads "unknown" and checks that use git can fail.
 - Review outcomes for tasks with no row in the `plan.md` beside their `progress.md` read "unknown". A fix task is the exception: it reads as the id before `-fixN`.
-- Monitoring coverage is not measured in this version.
+- Monitoring coverage is what `sre.toml` declares. No finding there does not mean the flows are monitored.
+- Worker logging is what the Wrangler file says, not what is deployed.
 - The command changes no evals, plans or code.

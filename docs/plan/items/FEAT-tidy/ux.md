@@ -45,3 +45,4 @@ A generated test in CI:
 - AC-12: Each CI run tries new generated cases, prints its seed, and passes for any seed unless there is a defect.
 - AC-13: Each changed file under `template/.claude/` has a byte-identical root copy that the owner accepted, and each changed harness path has a row.
 - AC-14: Every skill command that checks an item uses `check-links.sh --item <id>`, and the script refuses an id given without it. The two halves of the test on option-like ids can each fail.
+- AC-15: The Merge gate guide says that GitHub blocks `pull_request_target` by default in public repositories since 02/12/2026, what that looks like on a pull request, and the steps for a policy that allows it for `check.yml` only. A test ties the workflow file and event in those steps to `check.yml`.

@@ -207,7 +207,7 @@ No screens.
 - AC-136: The pinned-action checks pass only when the value of every `uses` key is itself a full commit. A commit in a comment, a `? uses` or escaped key, a lone CR or a NUL byte never hides an unpinned action.
 - AC-137: No existing check is removed or weakened, apart from the image and PDF rule in AC-133 and the four Ctrl-C checks deleted in P1-T7-flaky-1, and a renamed check is listed with both names. The S22-fix1 record rows match what was built.
 - AC-156: The workflow checks refuse a container image, in `container:`, `image:` or a service, unless it is pinned by its full digest. Every installed workflow and every one of this repository passes.
-- AC-157: The workflow checks accept a list of plain quoted items, such as `branches: ["main"]`, and a comment that holds quotes. A comment that mentions `uses` or `permissions` is still refused, with or without quotes, except at the end of the `permissions:` line or, for `uses`, of a pinned `uses:` line. Each refusal says which form is accepted.
+- AC-157: The workflow checks accept a list of plain quoted items, such as `branches: ["main"]`, and a comment that holds quotes. A comment that mentions `uses` (as a whole word) or `permissions` is still refused, with or without quotes, with two exceptions: `permissions` at the end of the `permissions:` line, and `uses` at the end of a pinned `uses:` line. Each refusal says which form is accepted.
 
 # Second feature (P1 rest and P2): acceptance criteria
 
@@ -383,3 +383,186 @@ Two new options and one part of the text report. No screens. The numbers are exa
 - AC-173: No query, entry id, error text, project name or file path from either file reaches a report or an error message. Log lines that cannot be read are counted and shown. If no line can be read, or the eval file is broken, the report is INCOMPLETE with exit 1.
 - AC-174: One report from a real `rag` call log is recorded in `docs/evals.md`. It belongs to the later task RAG-2, not to S41.
 - AC-195: The `rag` server creates its call log so that only its owner can read it. The guide says to keep the call log and the eval file outside any repo. The README check tells options with a hyphen apart. A test feeds a line the server really logged to the report.
+
+# UX: monitoring coverage in the SRE report (S42), added 26/12/2026
+
+One reviewed file, `docs/sre/sre.toml`, and one new part of the text report. No screens. The names and numbers are examples. The guide, `capabilities/sre/README.md`, describes every key.
+
+```toml
+schema = 1
+
+[[flow]]
+id = "place-order"
+criteria = ["AC-3", "FEAT-cart/AC-1"]
+signal = { service = "shop-api", method = "POST", route = "/orders/:id" }
+slo = { target = 99.5, window_days = 7, max_ms = 800 }
+alert = { kind = "platform", confirmed = "20/12/2026" }
+
+[[not_a_flow]]
+criteria = ["AC-9"]
+reason = "build-time check"
+
+[[worker]]
+config = "wrangler.jsonc"
+env = "production"
+```
+
+```text
+## Monitoring coverage
+- monitoring coverage: 1 of 2 flows have a signal, a target and an alert (50%)
+  As declared in docs/sre/sre.toml. Not checked against live data.
+  - place-order: signal yes, target yes, alert confirmed 20/12/2026
+  - sign-in: signal yes, target MISSING, alert MISSING
+  - Criteria: 6 found in docs/plan/ux.md: 3 in a flow, 1 not a flow, 2 in neither
+- worker logging: 2 Workers listed
+  As the Wrangler files say. Not checked against what is deployed; dashboard settings can differ.
+  - jobs/wrangler.toml: logs off, traces off
+  - wrangler.jsonc, env production: logs kept, sampling 100%, traces off
+  - 1 tracked Wrangler file is not listed
+
+### Entries to add
+
+In the [[flow]] with id "sign-in":
+
+    slo = { target = , window_days = 7 }
+    alert = { kind = "platform", confirmed = "" }
+
+In jobs/wrangler.toml, change or add these settings:
+
+    observability.logs.enabled = true
+```
+
+When Wrangler would use another file, the entry reads: "For api/wrangler.toml, Wrangler uses wrangler.json in this folder. List that file in its [[worker]] entry instead." With no `docs/sre/sre.toml`, both lines read "not measured".
+
+## Acceptance criteria (S42)
+
+- FEAT-sre-monitoring/AC-1: With no `docs/sre/sre.toml` the coverage reads "not measured" and the exit code does not change. A file that breaks the schema gives an INCOMPLETE report and exit 1. The reason names the entry by its position and the rule it breaks, never the file's text.
+- FEAT-sre-monitoring/AC-2: Every criterion in `docs/plan/ux.md`, with or without a feature prefix, is in a flow, marked not a flow with a reason, or counted as in neither. Those in neither make one finding that cites their lines. An id in `sre.toml` that `ux.md` no longer has makes a finding too.
+- FEAT-sre-monitoring/AC-3: Coverage is the flows with a signal, a target and a confirmed alert, over all flows. The report always says it is declared and not checked against live data. With no flows it reads "n/a", never 0% or 100%. Each flow with a gap makes one finding that names what is missing.
+- FEAT-sre-monitoring/AC-4: For each gap the report gives the entry to add, with the target and the alert date left blank. The file is refused while either is blank, and accepted once both are filled in.
+- FEAT-sre-monitoring/AC-5: For each listed Worker the report shows whether logs are kept, the sampling rate and whether traces are on, for the environment named. A finding is raised when logs are off, not kept, or not stated in the file. Wrangler files that are not listed are counted. TOML, JSON and JSON with comments give the same result.
+- FEAT-sre-monitoring/AC-6: No `vars` name or value, route, service name, reason or other text from these files reaches a report, an error or the terminal. Only flow ids, environment names, file paths, criterion ids, dates, numbers and fixed words do.
+- FEAT-sre-monitoring/AC-7: The guide explains the file, how to draft it with Claude and check it, what "declared" does not prove, and that dashboard settings can differ from the Wrangler file.
+
+# Gaps in the CI and guard tests (FEAT-ci-guards, S52) acceptance criteria, added 26/12/2026
+
+No screens.
+
+- FEAT-ci-guards/AC-196: Each fault named in the notes of tasks 1 to 3 makes at least one check fail, shown first against the old code.
+- FEAT-ci-guards/AC-197: The guard names the same task as before for every commit on main, and its generated merge test passes for 20 different starting numbers.
+- FEAT-ci-guards/AC-198: A comment with "uses" only inside a longer word is accepted. Every unpinned or disguised `uses:` line refused today is still refused.
+- FEAT-ci-guards/AC-199: No check is removed or weakened, and the slowest CI test job stays under 480 seconds.
+
+# UX: overlap warning (FEAT-overlap), added 26/12/2026
+
+Text in the session only. Shown before the approval question, before each slice and at the close:
+
+```
+OVERLAP: FEAT-b (approved, last commit 24/12/2026)
+  same file: src/pay.rs (planned here, changed there)
+  possible: src/ui/ (planned here), src/ui/menu.rs (planned there)
+UNREADABLE: FEAT-c T3 (Files)
+NOTE: new or shortened name: SKILL.md (FEAT-c T4)
+NOT SEEN: uncommitted or unpushed work, forks, branches no marker names, new top-level names without an extension
+OVERLAP CHECK: 1 item overlaps, 1 cell unreadable
+```
+
+Each overlapping item gets its own card, never on the approval card, with the files, the rule that fits, what waiting does, and wait or go ahead. The answer is recorded in the item's `progress.md` in the owner's words.
+
+| When | Wait | Go ahead |
+|---|---|---|
+| Before approval | the plan stays unapproved, so code edits stay refused | the approval question follows |
+| Before a slice | the approval marker is deleted and that is committed, so code edits are refused; the owner approves again when the wait ends | the slice starts |
+| At the close | the close stops and the approval stays | the close goes on |
+
+A wait ends when the other item is on `main`. The owner then runs `git merge --no-edit refs/remotes/origin/main`, because the agent may not merge. A failed fetch is stated and the check goes on. A check that could not run is never reported as no overlap: the owner chooses to go ahead without it or stop.
+
+## Acceptance criteria (FEAT-overlap)
+
+- FEAT-overlap/AC-1: For an item, the script lists every other open item that plans or has changed the same file, or a folder holding it, and says which is planned and which is changed.
+- FEAT-overlap/AC-2: It finds items on local and fetched `origin` branches by the existing branch rule. A closed item that is not merged is open. An item archived on `origin/main` is not.
+- FEAT-overlap/AC-3: Plain, backticked, braced, glob and folder entries are read as in the table in the source proposal. Anything unreadable is named by item and task id, and the result then never says there is no overlap.
+- FEAT-overlap/AC-4: The script changes no file, branch or setting, uses no network, and runs nothing from a branch. No plan prose reaches its output. Every name it prints is plain ASCII and at most 200 characters.
+- FEAT-overlap/AC-5: `plan-approval` shows the result and the matching rule, and asks wait or go ahead before, and apart from, the approval question. Wait writes no marker.
+- FEAT-overlap/AC-6: `build-slice` and `close-feature` check again. Building asks only about items with no recorded `go ahead`.
+- FEAT-overlap/AC-7: Each choice is recorded in the item's `progress.md` with the owner's words. Both record checks still pass with those lines present.
+- FEAT-overlap/AC-8: A failed fetch or a check that could not run is stated plainly, and the owner can still go ahead.
+- FEAT-overlap/AC-9: With no `docs/plan/items/` folder, behaviour is as today. `plan-gate.sh`, `item-dir.sh` and `settings.json` do not change.
+- FEAT-overlap/AC-10: The guide states the four-part rule once. The skills point to it.
+- FEAT-overlap/AC-11: One real run with two overlapping items is recorded in `docs/evals.md`, with how many warnings were useful.
+
+FEAT-overlap/AC-11 is not met yet: see the intent.
+
+# Replay notes (FEAT-replay-notes, S53) acceptance criteria, added 26/12/2026
+
+No screens.
+
+- FEAT-replay-notes/AC-1: Each fault named in the notes of S53-T1 makes at least one check fail, shown first against the old code. A note that asks for one copy or clearer words has a check on that copy or those words.
+- FEAT-replay-notes/AC-2: No check is removed or weakened, and the slowest CI test job stays under 480 seconds.
+
+# Progress records out of reviews (FEAT-records) acceptance criteria, added 26/12/2026
+
+No screens.
+
+- FEAT-records/AC-1: `build-slice` says to call `techmarine` and the two reviewers in the foreground where the session allows it, so the turn does not end while the record is uncommitted.
+- FEAT-records/AC-2: Before every review turn, `build-slice` checks whether `progress.md` or `deferred.md` changed in the reviewed range. If so, it first stops for the owner if the change adds, changes or removes a row or quote and the main session did not make that change. Then it takes them out of the range in one commit that holds nothing else, and keeps their current content uncommitted in the working tree. They are committed when the task is `done`.
+- FEAT-records/AC-3: A scripted test in a throwaway repository runs the command from the skill. Afterwards the reviewed range names neither file, both files on disk are byte for byte the same, and the task's other changes are still in the range. It covers a file that did not exist at the base.
+- FEAT-records/AC-4: The commissar's rule on these files is word for word the same.
+
+# Faster install tests (FEAT-install-speed, S54) acceptance criteria, added 27/12/2026
+
+No screens.
+
+- FEAT-install-speed/AC-1: The install tests run the same checks as before. A project that a test only needs as a starting point is a copy of one real install, and a check proves that the copy equals a fresh install, file by file, with modes and links.
+- FEAT-install-speed/AC-2: Every check runs in exactly one CI test job, whether the install suite runs whole or in three parts.
+- FEAT-install-speed/AC-3: Every shared CI test job of the final pull request run finishes in under 480 seconds.
+- FEAT-install-speed/AC-4: When a suite fails, `tests/run-all.sh` prints each of its `FAIL` lines, as well as its last 20 lines.
+
+# UX: closing a feature from a cloud session (FEAT-cloud-merge), added 27/12/2026
+
+No screens. The owner types nothing new: `close-feature` runs the script. What it prints, as examples (commit ids shortened here, printed whole):
+
+Conflicts to resolve (exit 1). With none, the count is 0 and the exit is 0:
+
+    MERGE: main 3f2a9c1 is open in this branch, not committed. Conflicts: 2
+    MERGE: this branch was at 91be04d before it
+    MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves
+
+Refused, nothing changed (exit 2):
+
+    REFUSED: there are uncommitted or untracked files. Commit or move them first
+
+Refused, and only the owner's own terminal can do it (exit 2):
+
+    REFUSED: main could not be fetched
+    OWNER TERMINAL: this step needs the owner's own terminal
+
+Nothing to do (exit 3):
+
+    MERGE: this branch already holds main 3f2a9c1
+
+Stopped part-way (exit 4):
+
+    FAILED: git did not finish the merge. A merge is open. docs/plan/APPROVED is still there
+
+Backed out (exit 0):
+
+    BACKED OUT: this branch is at 91be04d again, with docs/plan/APPROVED as committed on this branch
+
+## Acceptance criteria (FEAT-cloud-merge)
+
+- FEAT-cloud-merge/AC-1: On an item branch with a clean copy, the script fetches `main` and leaves an uncommitted merge of exactly that commit. It makes no commit and no push.
+- FEAT-cloud-merge/AC-2: Each refusal in `architecture.md` exits 2, gives one reason and leaves the branch, index and working files as they were.
+- FEAT-cloud-merge/AC-3: No argument, git location variable, git setting named in `architecture.md` or old local copy of `main` changes which commit is merged or how. A failed fetch never falls back.
+- FEAT-cloud-merge/AC-4: The branch is matched only through `item-dir.sh`, for a live item and for an archived one. No match, two matches or a linked folder is refused.
+- FEAT-cloud-merge/AC-5: After exit 0 or 1, `docs/plan/APPROVED` is in neither the working copy nor the index, and the plan gate refuses a code edit.
+- FEAT-cloud-merge/AC-6: Exit codes are as in `architecture.md`. A git failure is never reported as 0, 1 or 3.
+- FEAT-cloud-merge/AC-7: No git hook of the project runs. The output holds no remote address, file name or text taken from `main`.
+- FEAT-cloud-merge/AC-8: `--back-out` restores the branch, index, working files and `docs/plan/APPROVED` as they were before the merge. It refuses any open merge that is not of `origin`'s `main`.
+- FEAT-cloud-merge/AC-9: `close-feature` pre-approves only the exact merge command, handles every exit code, and stops if Claude Code refuses the command. It asks the owner before backing out. The local terminal route is used only when the script prints `OWNER TERMINAL`.
+- FEAT-cloud-merge/AC-10: The guides say how to close in a cloud session, name the `git pull` gap, and say what still needs the owner's terminal.
+- FEAT-cloud-merge/AC-11: An unattended run cannot run the script, even while the skill is loaded. No deny rule is removed or narrowed.
+- FEAT-cloud-merge/AC-12: In the scripted test, two features close together through the script, after one back out, and the gate and close check answer as expected at each step.
+- FEAT-cloud-merge/AC-13: One real close in a cloud session, with `main` moved, is recorded in `docs/evals.md`. Follow-up after merge.
+
+FEAT-cloud-merge/AC-13 is not met yet: see the intent.
