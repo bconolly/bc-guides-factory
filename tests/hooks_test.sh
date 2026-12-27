@@ -1622,6 +1622,17 @@ check "review-scope: it takes the verdict of check.sh's check_protected" scope_i
 rs_with_check 'unset -f check_protected'
 check "review-scope: a check.sh without check_protected is task" test "$(rs "$RSB")" = 'task|2'
 
+rs_cmd=$(skill_cmd "$ROOT/template/.claude/skills/build-slice/review-checks.md" 'review-scope.sh')
+rs_run() { (cd "$RT/r" && bash -c "${rs_cmd//<base>/$RSB}" 2>/dev/null); }
+rs_installed() { rs_repo; mkdir -p "$RT/r/.claude/skills/build-slice"; cp "$RS" "$RT/r/.claude/skills/build-slice/"; rs_commit; RSB=$(rsg rev-parse HEAD); }
+rs_installed
+check "review-scope: the skill's command answers slice" test "$(rs_run)" = slice
+printf 'echo slice\n' > "$RT/r/.claude/skills/build-slice/review-scope.sh"
+check "review-scope: an edited script is task by the skill's command" test "$(rs_run)" = 'task: .claude/skills/build-slice/review-scope.sh'
+rs_commit
+check "review-scope: a committed edit of the script is task by the skill's command" test "$(rs_run)" = 'task: .claude/skills/build-slice/review-scope.sh'
+rs_repo
+check "review-scope: a base without the script gives no slice" test "$(rs_run)" != slice
 rs_protected() {
   local p; p=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
   case /$p in */.claude/*|*/.github/*) return 0 ;; esac
