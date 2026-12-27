@@ -661,3 +661,12 @@ Only the build steps change. The commissar reads `git diff <base>...HEAD`, so wh
 - `build-slice` calls the agents in the foreground where the session allows it, so the turn stays open and the records stay uncommitted.
 - Before every reviewer call it checks the reviewed range for the two record files. If they are there, it shows the difference, stops for the owner on any change the main session did not make, then commits the base version with `git reset -q <base> -- <names>`. That changes only the index, so the current rows stay on disk until the commit at `done`.
 - The first design used `git restore --staged`, which the shipped settings deny. The owner accepted the change on 26/12/2026.
+
+# Faster install tests (FEAT-install-speed, S54) architecture
+
+No change to the installer or to anything a project receives.
+
+- `base_install` in `tests/install_test.sh` copies one real install, but only into an ordinary target: an empty folder below the temporary folder, with a plain path, no link on the way and no `.git` at or above it. Any other target gets a real install.
+- `split` in `tests/run-all.sh` is the one place that gives the number of parts of a suite: three for install, two for root_upgrade. `split_part` in `tests/_lib.sh` reads it.
+- GitHub runs eight shared test jobs, `suites (1)` to `suites (8)`. All eight belong in the required checks on main, because a change of weights can move a suite to another job.
+- The owner's decisions, D-S54-1 and D-S54-2, and the measurements are in `docs/plan/archive/FEAT-install-speed/architecture.md`.

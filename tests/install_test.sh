@@ -10,14 +10,30 @@ split_part ARMATURE_INSTALL_PART
 . "$ROOT/tests/_lib.sh" || exit 1
 check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
 new() { local d; d=$(mktemp -d) && [ -d "$d" ] || { echo "mktemp failed" >&2; kill -TERM $$; return 1; }; printf '%s\n' "$d"; }
-repo() { local r; r=$(new); git init -q "$r"; git -C "$r" config commit.gpgsign false; echo base > "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm base; printf '%s' "$r"; }
+repo() { local r=${1:-}; [ -n "$r" ] || r=$(new); git init -q "$r"; git -C "$r" config commit.gpgsign false; echo base > "$r/base.txt"; git -C "$r" add base.txt; git -C "$r" commit -qm base; printf '%s' "$r"; }
 ANS='A\nB\n\n\n\n\n'
 UPANS='Up\nApp\n\n\n\n\n'
 BASEDIR=.claude/harness-base
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 # age <dir> <rel> <text>: the file holds old template text, and the base remembers it (the template moved on since).
 age() { printf '%s\n' "$3" > "$1/$2"; sed -i "s|^[0-9a-f]\{64\}  $2\$|$(sha "$1/$2")  $2|" "$1/$BASEDIR/manifest.sha256"; }
-base_install() { printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$1" >/dev/null 2>&1; }
+CACHE=$(new)
+real_install() { printf "$UPANS" | bash "$ROOT/install.sh" --no-commit "$1" >/dev/null 2>&1; }
+make_install() { mkdir "$1" && real_install "$1"; }
+copy_of() {
+  { [ -d "$CACHE/$1" ] || { "$2" "$CACHE/$1.new" && mv "$CACHE/$1.new" "$CACHE/$1"; }; } &&
+    find "$CACHE/$1" -mindepth 1 -maxdepth 1 -exec cp -a -t "$3" {} + && return
+  echo "could not make the starting project '$1'" >&2; kill -TERM $$; exit 1
+}
+ordinary_target() {
+  local LC_ALL=C p=$1 t=${TMPDIR:-/tmp}
+  t=${t%/}
+  [[ $p == /* && $p =~ ^[A-Za-z0-9._/-]+$ && $p == "$t"/* ]] && [ -d "$p" ] && [ -z "$(ls -A "$p")" ] &&
+    [ "$(cd -P -- "$p" && pwd)" = "$(cd -P -- "$t" && pwd)${p#"$t"}" ] || return 1
+  while [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ]; do [ -n "$p" ] || return 0; p=${p%/*}; done
+  return 1
+}
+base_install() { if ordinary_target "$1"; then copy_of install make_install "$1"; else real_install "$1"; fi; }
 old_install() { base_install "$1"; rm -rf "$1/.claude/harness-base"; }  # a project installed before the base record existed
 up() { local t="$1"; shift; printf "${UPIN-}" | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$@" "$t" 2>&1; }
 setstack() { sed -i "s/^- Stack: .*/- Stack: $2/" "$1/CLAUDE.md"; }
@@ -25,7 +41,10 @@ backup_of() { ls -d "$1"/.harness-backup/*/ 2>/dev/null | head -1 | sed 's,/$,,'
 subseq() { awk 'NR==FNR{o[++n]=$0;next} i<n && $0==o[i+1]{i++} END{exit !(i==n)}' "$1" "$2"; }
 PROPLINE='- Write property tests for pure logic'
 both() { sed -i "$2" "$1/CLAUDE.md" "$1/$BASEDIR/CLAUDE.md"; }  # the template moved on: the owner (never edited) and the base both lack the line
-base_repo() { local r; r=$(repo); rm "$r/base.txt"; git -C "$r" add -A; git -C "$r" commit -qm nobase; printf "$UPANS" | bash "$ROOT/install.sh" --commit "$r" >/dev/null 2>&1; printf '%s' "$r"; }
+make_repo() { local r; r=$(repo) && rm "$r/base.txt" && git -C "$r" add -A && git -C "$r" commit -qm nobase && printf "$UPANS" | bash "$ROOT/install.sh" --commit "$r" >/dev/null 2>&1 && mv "$r" "$1"; }
+git_default_stat() { git -C "$1" -c core.checkStat=default -c core.trustctime=true "${@:2}"; }
+base_repo() { local r; r=$(new); copy_of repo make_repo "$r"; git_default_stat "$r" update-index -q --refresh; printf '%s' "$r"; }
+repo_install() { local r; r=$(new); base_install "$r"; repo "$r"; }
 old_repo() { local r; r=$(base_repo); git -C "$r" rm -rqf .claude/harness-base; git -C "$r" commit -qm "strip base"; printf '%s' "$r"; }
 upc() { local t="$1"; shift; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --commit "$@" "$t" </dev/null 2>&1; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
@@ -34,6 +53,29 @@ fw=$(new); printf '#!/bin/sh\nexit 1\n' > "$fw/mktemp"; chmod +x "$fw/mktemp"
 out=$(PATH="$fw:$PATH" bash -c "$(grep '^new()' "$0"); d=\$(new); echo next-ran" 2>/dev/null); rc=$?
 check "new: a failing mktemp stops the whole run before the next command" "[ $rc -ne 0 ] && ! printf '%s' \"\$out\" | grep -q next-ran"
 rm -rf "$fw"
+
+meta_of() { tree_of "$1"; (cd "$1" && find . -printf '%y %m %p %l\n' | LC_ALL=C sort); }
+files_meta() { meta_of "$1" | grep -vE '(^| )\./\.git(/| |$)'; }
+git_facts() { git -C "$1" ls-files -s; git -C "$1" log --format=%s; git -C "$1" status --porcelain --ignored; cat "$1/.git/config" "$1/.git/info/exclude"; meta_of "$1/.git/hooks"; }
+c=$(new); base_install "$c"; f=$(new); real_install "$f"
+check "starting project: the copy equals a fresh install, file by file, with modes and links" "[ -f $c/CLAUDE.md ] && [ \"\$(meta_of $c)\" = \"\$(meta_of $f)\" ] && ! grep -rqF -- $CACHE $c"
+echo changed >> "$c/CLAUDE.md"; c=$(new); base_install "$c"
+check "starting project: a write to one copy does not reach the next" "[ \"\$(meta_of $c)\" = \"\$(meta_of $f)\" ]"
+c=$(base_repo); f=$(new)/r; make_repo "$f"
+check "starting project: the copied repository equals a fresh one, with its tracked files, a clean status and a fresh index" "[ -z \"\$(git_default_stat $c diff-files --name-only)\" ] && [ \"\$(files_meta $c)\" = \"\$(files_meta $f)\" ] && [ \"\$(git_facts $c)\" = \"\$(git_facts $f)\" ] && [ -n \"\$(git -C $c ls-files .claude)\" ] && [ -z \"\$(git -C $c status --porcelain)\" ] && ! grep -rqF -- $CACHE $c"
+c=$(repo_install); f=$(repo); real_install "$f"
+check "starting project: a repository made install first equals one installed into afterwards" "[ \"\$(files_meta $c)\" = \"\$(files_meta $f)\" ] && [ \"\$(git_facts $c)\" = \"\$(git_facts $f)\" ]"
+fr=$(new); printf 'echo run >> "$0.log"; [ ! -e "$0.fail" ] || exit 1; : > "${@: -1}/made"\n' > "$fr/install.sh"
+starts() { bash -c "$(declare -p UPANS); $(declare -f new real_install make_install copy_of ordinary_target base_install); ROOT=$fr; CACHE=\$(new); $1; echo next-ran" 2>/dev/null; }
+out=$(starts 'for i in 1 2; do x=$(d=$(new); base_install "$d"; ls "$d"); echo "$x"; done'); rc=$?
+check "starting project: the real install is made once and reused from subshells" "[ $rc -eq 0 ] && [ \"\$out\" = \$'made\\nmade\\nnext-ran' ] && [ \$(grep -c run $fr/install.sh.log) -eq 1 ]"
+: > "$fr/install.sh.log"
+out=$(starts 'b=$(new); n=$(printf "\nx"); mkdir -p "$b/plain" "$b/a b" "$b/a\\b" "$b/n$n" "$b/g/.git" "$b/g/in" "$b/real/in" "$b/full"; ln -s real "$b/link"; : > "$b/full/f"; for t in plain "a b" "a\\b" "n$n" g/in link/in full; do base_install "$b/$t"; done'); rc=$?
+check "starting project: an unusual name, a link, a .git above or a folder with files each runs the installer" "[ $rc -eq 0 ] && [ \$(grep -c run $fr/install.sh.log) -eq 7 ]"
+: > "$fr/install.sh.fail"; out=$(starts 'x=$(d=$(new); base_install "$d")'); rc=$?
+check "starting project: a failing real install stops the whole run" "[ $rc -ne 0 ] && [ -z \"\$out\" ]"
+rl=$(new); mkdir -p "$rl/rel/x"; (cd "$rl" && TMPDIR=rel timeout 10 bash -c "$(declare -f ordinary_target); ordinary_target rel/x"); rc=$?
+check "starting project: under a relative TMPDIR no folder counts as ordinary, and the test ends" "[ $rc -eq 1 ]"
 
 # 1. Empty dir: copies template, defaults to Rust, writes answers into CLAUDE.md
 d=$(new)
@@ -505,6 +547,8 @@ check "codeowners: no reminder once every rule line is replaced, though the head
 mv "$d/.github/CODEOWNERS" "$d/owners"; echo 'x @your-github-handle' > "$d/placeholder"; ln -s ../placeholder "$d/.github/CODEOWNERS"
 check "codeowners: a symbolic link is not read, so no reminder" "[ \"\$(reminders \"\$(up $d)\")\" = 0 ]"
 
+fi
+if in_part 2; then
 # --- Base record: the installer notes what it wrote, so --upgrade can tell the owner's edits from old template text ---
 d=$(repo); BASE=$(git -C "$d" rev-parse HEAD); printf "${ANS}\n" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
 nrep=$(cd "$ROOT/template" && find .claude .github/scripts .github/workflows/ci.yml .github/workflows/check.yml -type f | wc -l)
@@ -709,8 +753,6 @@ d=$(old_repo); echo stale > "$d/.claude/agents/techmarine.md"; git -C "$d" commi
 { for i in $(seq 1 100); do grep -q '^Upgrade: ' "$of" && break; sleep 0.1; done; sleep 1; echo "token ghp_abcdefghijklmnopqrstuvwxyz0123456789AB" >> "$d/.claude/agents/techmarine.md"; echo; } | env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade "$d" > "$of" 2>&1
 check "git: a file edited while the commit prompt waited is scanned again, and nothing is committed" "grep -q 'looks like it holds a secret' $of && [ \"\$(git -C $d rev-list --count HEAD)\" = $c0 ] && [ -z \"\$(git -C $d diff --cached --name-only)\" ]"
 
-fi
-if in_part 2; then
 # --- Upgrade: a replaced or kept settings.json that has deny rules the template lacks ---
 DENYJSON='{"permissions":{"deny":[
   "Read(.env)",
@@ -964,7 +1006,8 @@ if [ "$(uname -s)" = Linux ] && ! grep -qi microsoft /proc/version 2>/dev/null; 
   check "warns when the Bash sandbox's bubblewrap and socat are missing" "printf '%s' \"\$out\" | grep -q 'needs bubblewrap and socat (missing: bwrap socat)'"
 fi
 
-
+fi
+if in_part 3; then
 eval "$(grep -E '^(CI_REL|RUST_ONLY_RELS)=' "$ROOT/install.sh")"
 RO="${RUST_ONLY_RELS[*]}"
 none_of() { local x; for x in $RO; do [ ! -e "$1/$x" ] || return 1; done; }
@@ -1089,13 +1132,13 @@ check "rust-only: a backup copy that differs from the file keeps it and says no 
 RMSHIM=$(new) || exit 1; printf '#!/bin/bash\nfor a in "$@"; do case "$a" in deny.toml) echo "rm: simulated failure" >&2; exit 1;; esac; done\nexec /bin/rm "$@"\n' > "$RMSHIM/rm"; chmod +x "$RMSHIM/rm"
 gostack; out=$(UPIN='y\n' PATH="$RMSHIM:$PATH" up "$d" --no-commit); B=$(bk "$d")
 check "rust-only: a failing removal stops the upgrade, says where the backup is and lists nothing removed that still exists" "! printf '%s' \"\$out\" | grep -q 'removed deny.toml' && printf '%s' \"\$out\" | grep -qF 'Could not remove deny.toml.' && printf '%s' \"\$out\" | grep -qF \"Upgrade stopped part way. Your old files are in \${B%/}\""
-d=$(repo); base_install "$d"; setstack "$d" Go; age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed
+d=$(repo_install); setstack "$d" Go; age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed
 n0=$(git -C "$d" rev-list --count HEAD); out=$(UPIN='n\ny\n' up "$d")
 check "rust-only: exactly one answer is read for the offer, the next reaches the commit question" "three_here $d && [ \$(git -C $d rev-list --count HEAD) -gt $n0 ] && git -C $d log -1 --format=%s | grep -q Upgrade"
-d=$(repo); base_install "$d"; setstack "$d" Go; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; mv "$d/.git" "$d/.git-away"; mkdir "$d/.git"; echo "gitdir: /nonexistent" > "$d/.git/HEAD"
+d=$(repo_install); setstack "$d" Go; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; mv "$d/.git" "$d/.git-away"; mkdir "$d/.git"; echo "gitdir: /nonexistent" > "$d/.git/HEAD"
 out=$(UPIN='y\n' up "$d" --no-commit)
 check "rust-only: a .git that git cannot use keeps the file as uncommitted" "! printf '%s' \"\$out\" | grep -q 'removed' && [ -f $d/deny.toml ]"
-gitgo() { d=$(repo); base_install "$d"; setstack "$d" Go; age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; n0=$(git -C "$d" rev-parse HEAD); }
+gitgo() { d=$(repo_install); setstack "$d" Go; age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm installed; n0=$(git -C "$d" rev-parse HEAD); }
 RMSET=$'.github/workflows/ci.yml\ndeny.toml\nrust-toolchain.toml'
 gitgo; out=$(UPIN='y\ny\n' up "$d")
 check "rust-only: y then y commits the removal, so HEAD lacks the three files" "three_gone $d && ! git -C $d cat-file -e HEAD:deny.toml 2>/dev/null && ! git -C $d cat-file -e HEAD:rust-toolchain.toml 2>/dev/null && ! git -C $d cat-file -e HEAD:.github/workflows/ci.yml 2>/dev/null && printf '%s' \"\$out\" | grep -q '^Committed '"
@@ -1493,7 +1536,7 @@ t=$(new); cp -R "$d/." "$t/"; out=$(UPIN='y\n' up "$t" --no-commit); rc=$?
 check "dry run: and that upgrade answered yes refuses" "[ $rc -ne 0 ] && [ -f $t/deny.toml ]"
 out=$(UPIN='n\n' up "$d" --no-commit); rc=$?
 check "dry run: and that upgrade answered no finishes" "[ $rc -eq 0 ] && has 'Already up to date.' && [ -f $d/deny.toml ]"
-d=$(repo); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; echo mine >> "$d/.claude/agents/techmarine.md"; LC_ALL=C sort -o "$d/$BASEDIR/manifest.sha256" "$d/$BASEDIR/manifest.sha256"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm kept; out=$(dry "$d")
+d=$(repo_install); age "$d" .claude/agents/techmarine.md "old dev"; echo mine >> "$d/.claude/agents/techmarine.md"; LC_ALL=C sort -o "$d/$BASEDIR/manifest.sha256" "$d/$BASEDIR/manifest.sha256"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm kept; out=$(dry "$d")
 check "dry run: a keep-only plan in git says nothing about committing" "has 'No project file would change.' && ! printf '%s\n' \"\$out\" | grep -q '^Git: .*commit'"
 d=$(new); old_install "$d"; rm "$d/.claude/hooks/format.sh"; out=$(dry "$d")
 check "dry run: with no base it says where the files it would not add are saved" "has '  would not add .claude/hooks/format.sh' && has '/.harness-backup/<timestamp>/incoming/'"
@@ -1514,7 +1557,7 @@ upc "$d" >/dev/null
 check "dry run: the exclude lines it lists are the ones the upgrade adds, and --commit commits" "[ \$(listed_excl \"\$plan\" | grep -c .) -eq 2 ] && [ \"\$(listed_excl \"\$plan\")\" = \"\$(LC_ALL=C comm -13 <(printf '%s\n' \"\$was\") <(excl $d))\" ] && [ \$(git -C $d rev-parse HEAD) != $n0 ]"
 age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm aged; out=$(dry "$d")
 check "dry run: an exclude line already there is not listed again" "has '  would replace ' && [ -z \"\$(listed_excl \"\$out\")\" ]"
-d=$(repo); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm aged; echo keep > "$d/outside.txt"; rm -f "$d/.git/info/exclude"; ln -s ../../outside.txt "$d/.git/info/exclude"; out=$(dry "$d")
+d=$(repo_install); age "$d" .claude/agents/techmarine.md "old dev"; git -C "$d" add -A >/dev/null; git -C "$d" commit -qm aged; echo keep > "$d/outside.txt"; rm -f "$d/.git/info/exclude"; ln -s ../../outside.txt "$d/.git/info/exclude"; out=$(dry "$d")
 check "dry run: a linked info/exclude is not listed as written" "has '  would replace ' && [ -z \"\$(listed_excl \"\$out\")\" ]"
 d=$(new); base_install "$d"; age "$d" .claude/agents/techmarine.md "old dev"; out=$(dry "$d")
 check "dry run: outside git it says nothing about git" "has '  would replace ' && ! printf '%s\n' \"\$out\" | grep -q '^Git: '"
@@ -1533,7 +1576,7 @@ same_as() { [ "$2" = "$3" ] || { bad=$((bad+1)); echo "  project $n, answer $a: 
 mapfile -t POOL < <(cd "$ROOT/template" && find .claude .github/scripts -type f | LC_ALL=C sort)
 seed_rng 20261226; bad=0; nk=0; nr=0; nl=0; nn=0; nm=0; na=0; nc=0; no=0; errf=$(new)/err
 for ((n = 0; n < 24; n++)); do
-  if ((n % 3)); then d=$(new); else d=$(repo); fi; base_install "$d"
+  if ((n % 3)); then d=$(new); base_install "$d"; else d=$(repo_install); fi
   for ((k = 0; k < (n % 4 == 1 ? 0 : 6); k++)); do
     rel=${POOL[RANDOM % ${#POOL[@]}]}; [ -f "$d/$rel" ] || continue
     case $((RANDOM % 5)) in
