@@ -178,10 +178,16 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 .github/scripts/check-new-deps.py "$BASE_SHA"
-      - name: Semgrep (report only)
-        continue-on-error: true
+      - name: Semgrep, new findings block
+        if: github.event_name == 'pull_request'
         timeout-minutes: 10
-        run: pipx run --spec semgrep==1.189.0 semgrep scan --config p/default --metrics=off --error
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/run-semgrep.py "$BASE_SHA"
+      - name: Semgrep, report only
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 10
+        run: python3 .github/scripts/run-semgrep.py
   commit-size:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

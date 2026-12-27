@@ -3,6 +3,7 @@
 
 Usage: run-semgrep.py [BASE_SHA]
 With BASE_SHA, a high-severity finding that is not on that commit blocks. Without it, report only.
+Rules in .github/semgrep/ run too, once each of them has a test that passes.
 Exit 0: nothing blocks. Exit 1: a blocking finding. Exit 2: the scan did not finish (fails closed).
 Only the rule id, severity, path and line are printed: matched code can hold a secret, and Semgrep's
 messages and errors can copy code. Details: docs/security-checks.md.
@@ -33,34 +34,47 @@ except Exception as err:
     sys.exit(2)
 
 SEMGREP = "semgrep==1.189.0"
+RULES = ".github/semgrep"
 SCAN = ["scan", "--config", "p/default", "--json", "--metrics=off", "--disable-nosem",
-        "--timeout", "30", "--exclude", ".github/semgrep"]
+        "--timeout", "30", "--exclude", RULES]
 PASSING = {"INFO", "LOW", "MEDIUM", "WARNING"}
 PARSE_ERRORS = {"Lexical error", "Syntax error", "Other syntax error", "AST builder error", "PartialParsing"}
+NAMED_ERRORS = {"Timeout", "Out of memory", "Stack overflow", "Fixpoint timeout", "Too many matches"}
 TIME_LIMIT = 530
 GRACE = 10
 AGAIN = ("Run the job again. If it fails again, check that the checkout has full history (fetch-depth: 0) "
-         "and that semgrep.dev is reachable.")
+         "and that semgrep.dev is reachable. If every run fails like this, see docs/security-checks.md.")
+RULE_HELP = f"Fix the rule or its test in {RULES}: see docs/security-checks.md."
+FILE_HELP = ("Running the job again will not help if the same file or rule fails every time: "
+             "see docs/security-checks.md.")
 
 
 class Unfinished(Exception):
-    """Why there is no result. It is printed, so it never holds anything Semgrep wrote."""
+    """Why there is no result, and what to do. Both are printed, so they never hold anything Semgrep wrote."""
+
+    def __init__(self, why, advice=AGAIN):
+        super().__init__(why)
+        self.advice = advice
 
 
 def stop(child):
-    """Stop `child` and every process it started. SIGINT comes first: for the base scan Semgrep moves
-    the checkout to that commit, and it can only move it back if it is not killed outright.
+    """Stop `child` and the processes in its group. A process that started its own session is not
+    stopped, and neither is anything when this script itself gets a SIGTERM. SIGINT comes first: for
+    the base scan Semgrep moves the checkout to that commit, and it can only move it back if it is not
+    killed outright. A second interrupt during that wait must not leave it running.
     """
-    with contextlib.suppress(ProcessLookupError):
+    try:
         if child.poll() is None:
-            os.killpg(child.pid, signal.SIGINT)
-            with contextlib.suppress(subprocess.TimeoutExpired):
+            with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):
+                os.killpg(child.pid, signal.SIGINT)
                 child.wait(GRACE)
-        os.killpg(child.pid, signal.SIGKILL)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(child.pid, signal.SIGKILL)
 
 
-def output(command, deadline, folder, env, failed):
-    """What `command` writes to a file, not a pipe: a process left behind cannot hold the read open."""
+def output(command, deadline, folder, env, failed, accept=0, advice=AGAIN):
+    """The exit code (0 or `accept`) and the output, by file: a process left behind cannot hold it open."""
     with tempfile.TemporaryFile() as out:
         child = subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=out,
                                  stderr=subprocess.DEVNULL, start_new_session=True)
@@ -70,50 +84,119 @@ def output(command, deadline, folder, env, failed):
             raise Unfinished("over the time limit") from None
         finally:
             stop(child)
-        if code:
-            raise Unfinished(f"{failed} {code}")
+        if code not in (0, accept):
+            raise Unfinished(f"{failed} {code}", advice)
         out.seek(0)
-        return out.read()
+        return code, out.read()
 
 
 @contextlib.contextmanager
-def installed(deadline):
-    """A runner for the pinned Semgrep at the top of the repository. `semgrep` finds `pysemgrep` on PATH."""
-    top = repo_top()
+def installed(top, deadline):
+    """A runner for the pinned Semgrep in `top`. `semgrep` finds `pysemgrep` on PATH."""
     with tempfile.TemporaryDirectory() as tools:
         programs = os.path.join(tools, "bin")
         env = {**os.environ, "PIPX_HOME": os.path.join(tools, "home"), "PIPX_BIN_DIR": programs,
                "PIPX_MAN_DIR": os.path.join(tools, "man"), "PYTHONSAFEPATH": "1",
                "PATH": programs + os.pathsep + os.environ.get("PATH", os.defpath)}
         output(["pipx", "install", SEMGREP], deadline, tools, env, "Semgrep could not be installed, pipx exit")
-        yield lambda args: output([os.path.join(programs, "semgrep"), *args], deadline, top, env, "Semgrep exit")
+
+        def semgrep(args, failed="Semgrep exit", **how):
+            return output([os.path.join(programs, "semgrep"), *args], deadline, top, env, failed, **how)
+
+        yield semgrep
+
+
+def parsed(raw, pick):
+    """`pick` applied to Semgrep's JSON. None, or an error while picking, means it could not be read."""
+    try:
+        got = pick(json.loads(raw))
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        got = None
+    if got is None:
+        raise Unfinished("its output could not be read")
+    return got
 
 
 def read_report(raw):
     """The findings, the files read only in part and the count of files scanned, from Semgrep's JSON.
-    An error's type with details is a list that starts with its name.
+    An error's type with details is a list that starts with its name; only a NAMED_ERRORS one is printed.
     """
-    try:
-        report = json.loads(raw)
+    def pick(report):
         results, errors, scanned = report["results"], report["errors"], report["paths"]["scanned"]
         found = [(r["check_id"], r["extra"]["severity"], r["path"], r["start"]["line"]) for r in results]
         notes = [(error["level"], error.get("type"), error.get("path")) for error in errors]
         whole = all(isinstance(value, list) for value in (results, errors, scanned)) and all(
             isinstance(rule, str) and isinstance(severity, str) and isinstance(path, str) and type(line) is int
             for rule, severity, path, line in found)
-    except (ValueError, KeyError, TypeError, AttributeError):
-        whole = False
-    if not whole:
-        raise Unfinished("its output could not be read")
+        return (found, notes, len(scanned)) if whole else None
+
+    found, notes, scanned = parsed(raw, pick)
     if any(level not in ("warn", "info") for level, _, _ in notes):
         raise Unfinished("Semgrep reported an error")
-    part = {}
+    part, missed, unchecked = {}, {}, False
     for _, kind, path in notes:
         kind = kind[0] if isinstance(kind, list) and kind else kind
-        if not (isinstance(kind, str) and kind in PARSE_ERRORS and isinstance(path, str)):
-            raise Unfinished("Semgrep could not check a file or run a rule")
-        part[path] = None
-    return found, part, len(scanned)
+        kind = kind if isinstance(kind, str) else ""
+        if kind in PARSE_ERRORS and isinstance(path, str):
+            part[path] = None
+            continue
+        unchecked = True
+        if isinstance(path, str):
+            missed[f"{path} ({kind})" if kind in NAMED_ERRORS else path] = None
+    if unchecked:
+        for line in missed:
+            say(f"not checked  {line}")
+        raise Unfinished("Semgrep could not check a file or run a rule", FILE_HELP)
+    return found, part, scanned
+
+
+def has_local_rules(top):
+    """Whether RULES holds a rule file. A folder that cannot be read is an error, not an empty one."""
+    def unreadable(err):
+        if not isinstance(err, FileNotFoundError):
+            raise err
+
+    walk = os.walk(os.path.join(top, RULES), onerror=unreadable)
+    return any(name.endswith((".yml", ".yaml")) for _, _, names in walk for name in names)
+
+
+def refuse(label, names, why):
+    """Stop, naming each of `names`, when there are any."""
+    for name in sorted(names):
+        say(f"{label}  {name}")
+    if names:
+        raise Unfinished(why, RULE_HELP)
+
+
+def rule_id(config, rule):
+    """The id Semgrep gives `rule` of the file `config` when it loads the folder: the folders, then the id."""
+    folders = re.sub("[^a-zA-Z0-9._-]", "", os.path.dirname(config).replace("/", ".")).lstrip(".")
+    return f"{folders}.{rule}"
+
+
+def check_rules(semgrep):
+    """Stop unless every rule the scan will load has a passing test that expects a match. `--test` exits
+    0 for a rule with no test or an unloadable file, and omits an untested rule beside a tested one, so
+    its ids are compared with the SARIF list of loaded rules. Exit 1 with no failed rule: an autofix test.
+    """
+    code, raw = semgrep(["scan", "--test", "--json", "--metrics=off", "--disable-nosem", RULES],
+                        "the local rule tests failed or did not run, Semgrep exit", accept=1, advice=RULE_HELP)
+    checks, bare, broken = parsed(raw, lambda report: (
+        [(config, rule, check["passed"], any(match["expected_lines"] for match in check["matches"].values()))
+         for config, tested in report["results"].items() for rule, check in tested["checks"].items()],
+        list(report["config_missing_tests"]),
+        [error["filename"] for error in report["config_with_errors"]]))
+    refuse("not loaded", broken, "Semgrep could not load a local rule")
+    failed = [f"{config}  {rule}" for config, rule, passed, _ in checks if passed is not True]
+    refuse("test failed", failed, "a local rule test failed")
+    if code:
+        raise Unfinished("a local rule test failed", RULE_HELP)
+    refuse("no test", bare, "a local rule has no test")
+    _, raw = semgrep(["scan", "--sarif", "--metrics=off", "--config", RULES, os.devnull],
+                     "the local rules could not be loaded, Semgrep exit", advice=RULE_HELP)
+    loaded = parsed(raw, lambda report: {str(rule["id"]) for rule in report["runs"][0]["tool"]["driver"]["rules"]})
+    tested = {rule_id(config, rule) for config, rule, _, expects in checks if expects}
+    refuse("no test", loaded - tested, "a local rule has no test")
 
 
 def report(found, part, scanned, gated):
@@ -148,8 +231,12 @@ def scan(argv):
     deadline = time.monotonic() + limit
     signal.signal(signal.SIGINT, signal.default_int_handler)
     baseline = ["--baseline-commit", argv[0]] if argv else []
-    with installed(deadline) as semgrep:
-        raw = semgrep(SCAN + baseline)
+    top = repo_top()
+    local = has_local_rules(top)
+    with installed(top, deadline) as semgrep:
+        if local:
+            check_rules(semgrep)
+        _, raw = semgrep(SCAN + (["--config", RULES] if local else []) + baseline)
     return report(*read_report(raw), bool(argv))
 
 
@@ -160,7 +247,7 @@ def run(argv):
     except BaseException as err:
         why = str(err) if isinstance(err, Unfinished) else f"unexpected error: {type(err).__name__}"
         say(f"run-semgrep: the scan did not finish ({why}). This is not a finding, and not a pass.", sys.stderr)
-        say(AGAIN, sys.stderr)
+        say(err.advice if isinstance(err, Unfinished) else AGAIN, sys.stderr)
         return 2
 
 

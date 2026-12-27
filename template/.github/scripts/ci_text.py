@@ -47,7 +47,10 @@ def shown(text):
 def repo_top():
     """The top folder of the repository that holds the working folder."""
     command = ["git", "rev-parse", "--show-toplevel"]
-    return subprocess.run(command, capture_output=True, text=True, errors="surrogateescape", check=True).stdout.strip()
+    result = subprocess.run(command, capture_output=True, text=True, errors="surrogateescape")
+    if result.returncode:
+        raise RuntimeError(f"{' '.join(command)} failed: {result.stderr.strip()}")
+    return result.stdout.strip()
 
 
 def say(text, stream=None):

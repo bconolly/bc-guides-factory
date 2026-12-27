@@ -1325,23 +1325,28 @@ newrepo semgrep
 RS="$ROOT/template/.github/scripts/run-semgrep.py"; SHA=$(printf 'a%.0s' {1..40})
 export SG="$R/sg"; mkdir -p "$SG/bin"
 { echo '#!/usr/bin/env bash'; cat <<'EOF2'; } > "$SG/bin/pipx"
-echo "$*" > "$SG/pipx.args"; pwd -P > "$SG/pipx.cwd"; echo 'stderr hunter2' >&2
+echo "$*" >> "$SG/pipx.args"; pwd -P > "$SG/pipx.cwd"; echo 'stderr hunter2' >&2
 [ -z "${SG_PIPX_RC:-}" ] || exit "$SG_PIPX_RC"
 from="$SG/semgrep"; [ ! -d __pypackages__ ] || from=__pypackages__/semgrep
 mkdir -p "$PIPX_BIN_DIR" && cp "$from" "$PIPX_BIN_DIR/semgrep"
 EOF2
 { echo '#!/usr/bin/env bash'; cat <<'EOF2'; } > "$SG/semgrep"
+echo "$*" >> "$SG/calls"
+case "$*" in
+  *--test*) cat "$SG/test"; exit "${SG_TEST_RC:-0}" ;;
+  *--sarif*) cat "$SG/sarif"; exit "${SG_SARIF_RC:-0}" ;;
+esac
 echo "$*" > "$SG/args"; pwd -P > "$SG/cwd"; echo "$0 ${PYTHONSAFEPATH-} ${PIPX_HOME-}" > "$SG/env"
 if [ -n "${SG_HANG:-}" ]; then trap 'echo int > "$SG/int"' INT; bash -c 'trap "" INT; exec sleep 30' & echo $! > "$SG/pid"; wait; fi
 cat "$SG/out"; echo 'stderr hunter2' >&2; exit "${SG_RC:-0}"
 EOF2
 chmod +x "$SG/bin/pipx" "$SG/semgrep"; git commit -q --allow-empty -m base; mkdir sub
-sg() { rm -f "$SG/args"; out=$(PATH="$SG/bin:$PATH" python3 -I "${SGS:-$RS}" "$@" 2>&1); code=$?; }
+sg() { rm -f "$SG/args" "$SG/calls" "$SG/pipx.args"; out=$(PATH="$SG/bin:$PATH" python3 -I "${SGS:-$RS}" "$@" 2>&1); code=$?; }
 sg_out() { jq -n --arg s "$1" --arg p "${2:-src/run.py}" --argjson e "${3:-[]}" '{errors: $e, paths: {scanned: ["a", "b"]},
   results: [{check_id: "py.shell-true", path: $p, start: {line: 12}, extra: {severity: $s, lines: "hunter2", message: "hunter2"}}]}' > "$SG/out"; }
 gave() { [ "$code" = "$1" ] && [ "$out" = "$2" ]; }
-AGAIN="Run the job again. If it fails again, check that the checkout has full history (fetch-depth: 0) and that semgrep.dev is reachable."
-unfinished() { gave 2 "run-semgrep: the scan did not finish ($1). This is not a finding, and not a pass."$'\n'"$AGAIN"; }
+AGAIN="Run the job again. If it fails again, check that the checkout has full history (fetch-depth: 0) and that semgrep.dev is reachable. If every run fails like this, see docs/security-checks.md."
+unfinished() { gave 2 "${3:+$3$'\n'}run-semgrep: the scan did not finish ($1). This is not a finding, and not a pass."$'\n'"${2:-$AGAIN}"; }
 SCAN="scan --config p/default --json --metrics=off --disable-nosem --timeout 30 --exclude .github/semgrep"
 sg_out ERROR; sg "$SHA"; check "semgrep: a blocking finding on a base exits 1 and prints only rule, severity, path and line" \
   gave 1 $'BLOCKED  py.shell-true (ERROR) src/run.py:12\n2 files scanned.\n1 new high-severity finding. Fix it, or ask the owner to review it.'
@@ -1364,7 +1369,13 @@ MISSED="Findings in the files not fully checked can be missed."
 check "semgrep: a lower severity passes, a file read in part is listed once, and the summary says what it can miss" \
   gave 0 $'found    py.shell-true (WARNING) src/run.py:12\nnot fully checked  bad.py\n2 files scanned.\nno new high-severity finding in what was checked. '"$MISSED"
 sg; check "semgrep: a report names the same limit" test "$(tail -1 <<<"$out")" = "1 finding, reported only. $MISSED"
-echo '{"results": [], "paths": {"scanned": ["a"]}, "errors": [{"level": "warn", "type": "Timeout", "path": "a"}]}' > "$SG/out"; sg "$SHA"; check "semgrep: a rule timeout that emptied the results is not a pass" unfinished "Semgrep could not check a file or run a rule"
+echo '{"results": [], "paths": {"scanned": ["a"]}, "errors": [{"level": "warn", "type": "Timeout", "path": "a"}]}' > "$SG/out"; sg "$SHA"; UNCHECKED="Semgrep could not check a file or run a rule"
+FILE_HELP="Running the job again will not help if the same file or rule fails every time: see docs/security-checks.md."
+check "semgrep: a rule timeout that emptied the results is not a pass, and names the file" unfinished "$UNCHECKED" "$FILE_HELP" 'not checked  a (Timeout)'
+jq -n '{results: [], paths: {scanned: []}, errors: [{level: "warn", type: "Timeout", path: "src/big.py"}, {level: "warn", type: "Timeout", path: "src/big.py"},
+  {level: "warn", type: "hunter2", path: "::error::x", message: "hunter2"}, {level: "warn", type: "Out of memory"}]}' > "$SG/out"; sg "$SHA"
+check "semgrep: each file not checked is listed once, safely, with only a known type" \
+  unfinished "$UNCHECKED" "$FILE_HELP" $'not checked  src/big.py (Timeout)\nnot checked  \\x3A:error\\x3A:x'
 echo '{"results": [], "errors": [], "paths": {"scanned": []}}' > "$SG/out"; sg "$SHA"; check "semgrep: an empty scan passes and says so" gave 0 $'0 files scanned.\nno new high-severity finding.'
 jq -n '{errors: [], paths: {scanned: ["a"]}, results: [("ERROR", "HIGH") as $s | {check_id: "r", path: "a", start: {line: 1}, extra: {severity: $s}}]}' > "$SG/out"
 sg "$(printf 'b%.0s' {1..64})"
@@ -1393,8 +1404,53 @@ sg_out ERROR; rm -f "$SG/int" "$SG/pid"; trap '' INT; SG_HANG=1 ARMATURE_SEMGREP
 check "semgrep: over the time limit is exit 2" unfinished "over the time limit"
 check "semgrep: Semgrep is interrupted first, so that it can put the checkout back" test -s "$SG/int"
 check "semgrep: and the children of the child are stopped" stopped "$SG/pid"
+mkdir -p .github/semgrep/py; echo 'rules: []' > .github/semgrep/py/a.yaml
+tests_out() { jq -n --argjson c "$1" --argjson m "${2:-{\}}" '{config_missing_tests: [], config_with_errors: [], results: {".github/semgrep/py/a.yaml": {checks: $c}}} + $m' > "$SG/test"; }
+loaded() { jq -n '{runs: [{tool: {driver: {rules: [$ARGS.positional[] | {id: .}]}}}]}' --args "$@" > "$SG/sarif"; }
+passing='{passed: true, matches: {"a.py": {expected_lines: [2]}, "b.py": {expected_lines: []}}}'
+ran() { sed 's/ --config p.default .*/ scan/; s/^scan --\(test\|sarif\) .*/\1/' "$SG/calls" 2>/dev/null | paste -sd' ' -; }
+RULE_HELP="Fix the rule or its test in .github/semgrep: see docs/security-checks.md."
+refused() { unfinished "$1" "$RULE_HELP" "${2:-}" && [ ! -e "$SG/args" ]; }
+sg_out ERROR; tests_out "$(jq -n "{r1: $passing}")"; loaded github.semgrep.py.r1; cd sub; sg "$SHA"; cd ..
+check "semgrep local: tested rules are tested, listed, then scanned with the registry rules, after one install" \
+  test "$code $(ran) $(wc -l < "$SG/pipx.args")" = "1 test sarif scan scan 1"
+check "semgrep local: the scan takes the rules folder as a second config" \
+  test "$(cat "$SG/args")" = "$SCAN --config .github/semgrep --baseline-commit $SHA"
+check "semgrep local: the test and the list run on the rules folder" test "$(head -2 "$SG/calls")" = \
+  $'scan --test --json --metrics=off --disable-nosem .github/semgrep\nscan --sarif --metrics=off --config .github/semgrep /dev/null'
+tests_out "$(jq -n "{r1: $passing, r2: {passed: false, matches: {}}}")"; SG_TEST_RC=1 sg "$SHA"
+check "semgrep local: a failed rule test exits 2, names the rule and scans nothing" \
+  refused "a local rule test failed" 'test failed  .github/semgrep/py/a.yaml  r2'
+tests_out "$(jq -n "{r1: $passing}")"; SG_TEST_RC=1 sg "$SHA"
+check "semgrep local: a failed autofix test, which names no rule, exits 2" refused "a local rule test failed"
+loaded github.semgrep.py.r1 github.semgrep.py.r2; sg
+check "semgrep local: a second rule with no test in a tested file exits 2, with no base too" \
+  refused "a local rule has no test" 'no test  github.semgrep.py.r2'
+loaded github.semgrep.py.r1
+for checks in '{}' '{"r1": {"passed": true, "matches": {"a.py": {"expected_lines": []}}}}'; do
+  tests_out "$checks"; sg "$SHA"
+  check "semgrep local: a test file with no annotation for a match is no test ($checks)" \
+    refused "a local rule has no test" 'no test  github.semgrep.py.r1'
+done
+tests_out '{}' '{"config_missing_tests": [".github/semgrep/b.yml"]}'; sg "$SHA"
+check "semgrep local: a rule file with no test file exits 2" refused "a local rule has no test" 'no test  .github/semgrep/b.yml'
+tests_out '{}' '{"config_with_errors": [{"filename": ".github/semgrep/::x.yml", "error": "hunter2"}]}'; sg "$SHA"
+check "semgrep local: a rule file Semgrep cannot load exits 2 though the test exits 0, and prints no error text" \
+  refused "Semgrep could not load a local rule" 'not loaded  .github/semgrep/\x3A:x.yml'
+tests_out "$(jq -n "{r1: $passing}")"; SG_TEST_RC=2 sg "$SHA"
+check "semgrep local: rule tests that did not run exit 2" refused "the local rule tests failed or did not run, Semgrep exit 2"
+SG_SARIF_RC=7 sg "$SHA"; check "semgrep local: rules that cannot be listed exit 2" refused "the local rules could not be loaded, Semgrep exit 7"
+for file in test sarif; do
+  tests_out "$(jq -n "{r1: $passing}")"; loaded github.semgrep.py.r1; echo '{"hunter2": 1}' > "$SG/$file"; sg "$SHA"
+  check "semgrep local: $file output that cannot be read exits 2" unfinished "its output could not be read"
+done
+rm -r .github/semgrep; : > .github/semgrep; sg "$SHA"
+check "semgrep local: a rules folder that cannot be read is not the same as no rules" unfinished "unexpected error: NotADirectoryError"
+rm .github/semgrep; mkdir .github/semgrep; echo x > .github/semgrep/README.md; sg "$SHA"
+check "semgrep local: a folder with no .yml or .yaml file changes nothing" test "$code $(cat "$SG/calls")" = "1 $SCAN --baseline-commit $SHA"
+rm -r .github
 cat > "$R/sg.py" <<'EOF2'
-import io, json, random, sys
+import io, json, random, sys, tempfile
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 rs = __import__("run-semgrep")
@@ -1404,12 +1460,16 @@ state = {}
 class Child:
     pid = 0
     def __init__(self, command, stdout, **options):
-        self.scan = command[0] != "pipx"
-        stdout.write(state["out"] if self.scan else b"")
+        state["ran"].append(next((flag for flag in ("--test", "--sarif", "install") if flag in command), "scan"))
+        self.scan = state["ran"][-1] == "scan"
+        stdout.write(state["out"] if self.scan else state.get(state["ran"][-1], b""))
     def wait(self, timeout=None):
         if not self.scan:
-            return 0
+            state["given"].append(timeout)
+            return state["tested"] if state["ran"][-1] == "--test" else 0
         state["waits"].append(timeout)
+        if state["slow"] == "twice" and len(state["waits"]) > 1:
+            raise KeyboardInterrupt
         if state["slow"]:
             raise rs.subprocess.TimeoutExpired("semgrep", timeout)
         return state["code"]
@@ -1417,9 +1477,10 @@ class Child:
         return None if self.scan and state["slow"] else 0
 rs.subprocess.Popen, rs.os.killpg = Child, lambda pid, sent: state["sent"].append(sent)
 rs.repo_top = lambda: "."
-def run(argv, report, code=0, slow=False):
+def run(argv, report, code=0, slow=False, tested=0):
+    state["tested"] = tested
     state.update(out=report if isinstance(report, bytes) else json.dumps(report).encode(), code=code, slow=slow,
-                 sent=[], waits=[])
+                 sent=[], waits=[], ran=[], given=[])
     out = io.TextIOWrapper(io.BytesIO())
     sys.stdout = sys.stderr = out
     try:
@@ -1493,6 +1554,34 @@ assert len(state["waits"]) == 2 and sum(state["waits"]) <= 540 and state["waits"
 for value, most in [(None, 530), ("5", 5), ("9999", 530), ("inf", 530), ("nan", 530)]:
     rs.os.environ.update({"ARMATURE_SEMGREP_TIMEOUT": value} if value else {})
     assert run([], report())[0] in (0, 1) and most - 2 < state["waits"][0] <= most, (value, state)
+rs.os.environ.pop("ARMATURE_SEMGREP_TIMEOUT", None)
+got, text = run([BASE], report(1), slow="twice")
+assert got == 2 and state["sent"][-2:] == [rs.signal.SIGINT, rs.signal.SIGKILL], (got, text, state)
+top = tempfile.mkdtemp()
+rs.os.makedirs(top + "/.github/semgrep")
+open(top + "/.github/semgrep/a.yml", "w").close()
+rs.repo_top = lambda: top
+kinds = ["passes", "fails", "no check", "no annotation"]
+for case in range(3000):
+    rules = {f"r{n}": rng.choice(kinds[:1] * 6 + kinds) for n in range(rng.randrange(1, 5))}
+    checks = {rule: {"passed": kind != "fails", "matches": {MARK: {"expected_lines": [] if kind == "no annotation" else [2]}}}
+              for rule, kind in rules.items() if kind != "no check"}
+    bare = [".github/semgrep/b.yml"] if rng.random() < 0.1 else []
+    errors = [{"filename": "a.yml", "error": MARK}] if rng.random() < 0.1 else []
+    code = rng.choice([0] * 8 + [1, 2, 7])
+    state["--test"] = json.dumps({"results": {".github/semgrep/a.yml": {"checks": checks}}, "config_missing_tests": bare,
+                                  "config_with_errors": errors}).encode()
+    loaded = [{"id": "github.semgrep." + rule, "help": MARK} for rule in rules]
+    state["--sarif"] = json.dumps({"runs": [{"tool": {"driver": {"rules": loaded}}}]}).encode()
+    argv, found, scanned = rng.choice([[], [BASE]]), report(), rng.choice([0] * 4 + [1, 2])
+    bad = bool(bare or errors or code) or set(rules.values()) != {"passes"}
+    got, text = run(argv, found, scanned, tested=code)
+    blocking = any(r["extra"]["severity"] not in ("INFO", "LOW", "MEDIUM", "WARNING") for r in found["results"])
+    assert got == (2 if bad or scanned else int(bool(argv) and blocking)), (rules, bare, errors, code, text)
+    steps = ["install", "--test", "--sarif", "scan"]
+    assert state["ran"] == steps if not bad else state["ran"] == steps[:len(state["ran"])] and "scan" not in state["ran"], (rules, state)
+    given = state["given"] + state["waits"][:1]
+    assert given == sorted(given, reverse=True) and given[0] <= 530, given
 EOF2
 seed_rng $((RANDOM + 1))
 env -u ARMATURE_SEMGREP_TIMEOUT python3 -I "$R/sg.py" "${ND%/*}" "$((RANDOM + 1))"; code=$?
@@ -1502,9 +1591,30 @@ unset SG
 check "ci.yml runs cargo-deny on bans, licences and sources, pinned" bash -c "grep -qF 'cargo-deny@0.22.3' '$W' && grep -qF 'cargo deny --locked check bans licenses sources' '$W'"
 check "ci.yml security job runs the hidden unicode, gitleaks and new dependency checks" bash -c "grep -qF 'bash .github/scripts/check-hidden-unicode.sh' '$W' && grep -qF 'gitleaks/v8@v8.30.1' '$W' && grep -qF 'gitleaks\" git --no-banner --redact .' '$W' && grep -qF 'python3 .github/scripts/check-new-deps.py \"\$BASE_SHA\"' '$W'"
 check "ci.yml security job checks out full history without credentials" bash -c "grep -A6 -E '^  security:' '$W' | grep -qF 'fetch-depth: 0' && grep -A7 -E '^  security:' '$W' | grep -qF 'persist-credentials: false'"
-check "ci.yml Semgrep is pinned, report only, with metrics off" bash -c "grep -B2 -F 'semgrep==1.189.0' '$W' | grep -qF 'continue-on-error: true' && grep -qF -- '--metrics=off' '$W'"
+security_job=$(sed -n '/^  security:/,/^  commit-size:/p' "$W" | sed '$d')
+semgrep_steps=$(cat <<'EOF2'
+      - name: Semgrep, new findings block
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 10
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/run-semgrep.py "$BASE_SHA"
+      - name: Semgrep, report only
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 10
+        run: python3 .github/scripts/run-semgrep.py
+EOF2
+)
+check "ci.yml ends the security job with the two Semgrep steps, one for pull requests and one for the rest" \
+  test "$(tail -n 10 <<<"$security_job")" = "$semgrep_steps"
+check "ci.yml security job never carries on after a failure, and the workflow holds no Semgrep version" \
+  test "$(grep -cE 'always\(\)|continue-on-error' <<<"$security_job") $(grep -c 'semgrep==' "$W")" = "0 0"
+newrepo outside; rm -rf .git; out=$(GIT_CEILING_DIRECTORIES="$R" python3 -I "$ND" HEAD 2>&1); code=$?; cd "$R" || exit 1
+check "check-new-deps outside a repository says why git failed" test "$code" = 2 -a "$(grep -c 'not a git repository' <<<"$out")" = 1
 check "template ships deny.toml denying unknown registries and git sources" bash -c "grep -qx 'unknown-registry = \"deny\"' '$ROOT/template/deny.toml' && grep -qx 'unknown-git = \"deny\"' '$ROOT/template/deny.toml'"
 check "template ships an empty new-dependency allowlist" bash -c "! grep -vE '^(#|$)' '$ROOT/template/.github/new-dependency-allowlist.txt'"
 
+check "guide: Semgrep blocks new high-severity findings on pull requests, not report only" bash -c \
+  "grep -qE '^\| Semgrep.*\| Fails the job: on a pull request' '$ROOT/template/docs/security-checks.md' && ! grep -qF 'No (report only)' '$ROOT/template/docs/security-checks.md'"
 check "guide: a file with an encoding attribute is not skipped as an image or PDF" grep -qF '`working-tree-encoding` is not skipped as an image or PDF.' "$ROOT/template/docs/security-checks.md"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

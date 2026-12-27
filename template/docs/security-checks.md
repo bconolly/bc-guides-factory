@@ -12,7 +12,9 @@ These run in the `security` job of `.github/workflows/ci.yml`, plus one step in 
 | `check-new-deps.py`, versions | Yes | Each version that `Cargo.lock`, `package-lock.json` or `npm-shrinkwrap.json` gains, transitive packages included, that was published less than 7 days ago, has no publish date, is not in the registry, or is not from crates.io or registry.npmjs.org. A hijacked maintainer can publish a bad version of a good package. |
 | `check-new-deps.py`, sources | Yes | A URL, git or tarball source that a `package.json` newly gives a dependency or an override, because `npm ci` installs it even where the lock file shows the registry version. `jsr:` and protocols the script does not know are flagged too. |
 | `cargo deny check bans licenses sources` | Yes | Crates from an unknown registry or a git source, `*` version requirements, and licences outside the allowlist in `deny.toml`. Vulnerability advisories stay with `cargo audit`. |
-| Semgrep CE, ruleset `p/default` | No (report only) | Common code flaws. Metrics are off. Read the step log. Make it blocking once the noise is known by removing `continue-on-error`. |
+| Semgrep CE, `run-semgrep.py` (ruleset `p/default` and your own rules) | Fails the job: on a pull request for a new high-severity finding, and on every event for a scan that did not finish. | Common code flaws. High severity is `ERROR`, `HIGH`, `CRITICAL` or a severity the script does not know. A finding already on the base commit is not new. `INFO`, `LOW`, `MEDIUM` and `WARNING` are only listed. `nosemgrep` comments are ignored. Metrics are off. |
+
+A failed `security` job does not stop a merge: only the `check` job is meant to be required (see Merge gate). So "Yes" above means the job goes red, as a warning to the person merging. If you edit `ci.yml`, keep the two Semgrep steps last in that job, and add no step there that runs after a failure: a scan stopped while it compares with the base can leave the checkout on the base commit.
 
 ## When a check flags something
 
@@ -39,7 +41,34 @@ These run in the `security` job of `.github/workflows/ci.yml`, plus one step in 
   - For a `package.json` source the spec stands for the version, wherever the file asks for it. A new package with a new version needs both kinds of line.
   - No line accepts, or is printed for, a tag beside a linked package (write a version range), an `integrity` that is not the registry's (fix the lock file), or an odd source that would print without its host or not read back.
 - **No `resolved` in an npm lock file.** Delete the lock file and `node_modules`, then run `npm install --omit-lockfile-registry-resolved=false --before=<date 7 days ago>`. This resolves every version again and gives a large diff.
+- **Semgrep finding** (`BLOCKED`, exit 1). The log gives the rule, severity, path and line, never the matched code. Fix it. For a false positive, the owner reads it and merges; it is then on the base and no longer counts as new.
+- **Semgrep scan did not finish** (exit 2). This is not a finding, and not a pass. It fails on every event. Do what the message says: run the job again for a network or install failure.
+  - `not checked  <path>`: Semgrep ran out of time or memory on the file, or a rule did not run. If it repeats, change the file, or have the owner list it in `.semgrepignore`. That file replaces Semgrep's built-in list of skipped paths, so other folders can start to be scanned.
+  - A rule that does not fit the pinned Semgrep version, such as one whose `min-version` is newer, makes every run exit 2. For a rule in `p/default`, this lasts until the version in `run-semgrep.py` is raised. A local rule like that can show as `test failed` on the rules beside it.
+- **A local run that was killed** while it compared with the base can leave your branch on an older commit. When nothing is uncommitted or untracked, Semgrep moves the branch to the merge base with `git reset --hard` for that scan, then moves it back, so do not edit files during the run. `git reflog` shows your commit just below the `reset: moving to` line; `git reset --keep <that commit>` brings the branch back.
 - **cargo-deny licence.** Add the licence to `allow` in `deny.toml` only if you accept its terms. For a git source, add it to `[sources] allow-git`.
+
+## Your own Semgrep rules
+
+Put rule files (`.yml` or `.yaml`) in `.github/semgrep/` at the top of the repository. The owner reviews them, as for everything under `.github/`. They run with `p/default`, and each rule needs a test beside it: a file with the same name and the language's ending, such as `no-eval.yml` and `no-eval.py`, with a `ruleid:` comment above a line that must match.
+
+```yaml
+rules:
+  - id: no-eval
+    languages: [python]
+    severity: ERROR
+    message: Do not use eval.
+    pattern: eval(...)
+```
+
+```python
+# ruleid: no-eval
+eval(data)
+```
+
+The step fails, on every event, when a test fails, when a rule has no test or its test expects no match, or when Semgrep cannot load a rule. Where it can, the log names what to fix after `test failed`, `no test` or `not loaded`; a rule's name there starts with its folders, such as `github.semgrep.no-eval`. Semgrep can also stop the tests without naming a rule; run `semgrep scan --test .github/semgrep` to see why. A YAML test file is named `<name>.test.yaml`. A test can pass for a rule that is wrong on your real code, for example through `paths`.
+
+A new rule blocks new matches only. Code already on the base that it matches is not counted as new, also in the pull request that adds the rule; runs on other events list it.
 
 ## Merge gate
 
@@ -72,5 +101,8 @@ Whether a rule is enforced on a private repository depends on your GitHub plan: 
 - A new package named with a plain range in `pnpm.packageExtensions` gets no 30-day lookup.
 - The dependency check needs crates.io and registry.npmjs.org at CI time. If either cannot be reached, the step fails rather than passing.
 - gitleaks is installed with `go install` at a pinned version, through the Go module proxy and checksum database. That needs Go on the runner. The GitHub-hosted Ubuntu image is expected to have it, and the step fails with a clear message if it doesn't. If the runner's Go is older than gitleaks needs, Go downloads the right toolchain itself.
-- The Semgrep registry rules were not run in the factory's own tests, because the session that built this could not reach semgrep.dev. The first CI run is the test.
+- `p/default` comes from semgrep.dev and changes over time, so the same commit can get another answer on another day. If semgrep.dev cannot be reached, the step fails.
+- A file Semgrep can only partly read is listed as `not fully checked` and does not fail the step. Semgrep also skips some paths and very large files by its own defaults.
+- Semgrep can cut some data-flow analysis short on large code. The script does not say so.
+- Semgrep and the rule tests share a limit of under 10 minutes. A repository too large for that fails the step.
 - The allowlist and these scripts live under `.github/`, so the `inquisitor` always reports a change to them for the owner.
