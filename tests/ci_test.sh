@@ -1482,11 +1482,12 @@ check_run_expected() {
           bash .github/scripts/check.sh --base "$MERGE_BASE" --head "$HEAD_SHA"
 EOF
 }
+on_events() { awk '/^on:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [a-z_]+:/ { sub(/:.*/, ""); print $1 }' "$1"; }
 check_yml_ok() { parts_are "$1" check_top check_job check_fetch check_run && check_yml_rules_ok "$1"; }
 check_yml_rules_ok() {
   local f="$1" run exprs paths; run=$(run_text "$f")
   [ -f "$f" ] && no_yaml_breaks "$f" && no_top_defaults "$f" &&
-  awk '/^on:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [a-z_]+:/ { n++; t = $1 } END { exit !(n == 1 && t == "pull_request_target:") }' "$f" &&
+  [ "$(on_events "$f")" = pull_request_target ] &&
   [ "$(awk '/^jobs:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [A-Za-z0-9_-]+:[ ]*$/ { print $1 }' "$f")" = 'check:' ] &&
   read_only "$f" &&
   [ "$(grep -c 'actions/checkout@' "$f")" -eq 1 ] && grep -qF "actions/checkout@$PIN" "$f" && grep -qF 'persist-credentials: false' "$f" && grep -qF 'fetch-depth: 0' "$f" &&
@@ -1518,7 +1519,22 @@ merge_gate_text() { sed -n '/^## Merge gate/,/^## [^M]/p' "$SC"; }
 check "security-checks.md Merge gate section tells the owner to replace @your-github-handle in .github/CODEOWNERS" bash -c "$(declare -f merge_gate_text); SC='$SC'; t=\$(merge_gate_text); grep -qF '.github/CODEOWNERS' <<<\"\$t\" && grep -qF '@your-github-handle' <<<\"\$t\""
 check "security-checks.md Merge gate section says a plain git push is allowed, so the branch rule stops a direct push" bash -c "$(declare -f merge_gate_text); SC='$SC'; merge_gate_text | grep -qF 'a plain \`git push\` is allowed, so the branch rule'"
 check "security-checks.md Merge gate section names the required job by the check.yml job id" merge_gate_ok
-CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has run_text code_lines lines_are co_lines parts_are hint_part check_top_expected check_job_expected check_fetch_expected check_run_expected check_yml_rules_ok check_yml_ok); PIN=$PIN"
+policy_steps_ok() {
+  local doc=$1 tpl=$2 text file event
+  text=$(SC="$doc" merge_gate_text)
+  file=$(sed -n 's/.*one workflow file, `\([^`]*\)`.*/\1/p' <<<"$text")
+  event=$(sed -n 's/.*allow only `\([^`]*\)`.*/\1/p' <<<"$text")
+  [ -n "$file" ] && [ -n "$event" ] && [ -f "$tpl/$file" ] && [ "$(on_events "$tpl/$file")" = "$event" ]
+}
+check "security-checks.md policy steps name the check.yml file and its one event" policy_steps_ok "$SC" "$ROOT/template"
+mkdir -p "$Y/pol/.github/workflows"; PY="$Y/pol/.github/workflows/check.yml"
+cp "$CY" "$PY"
+check "policy steps: accepted for a copy of the shipped workflow" policy_steps_ok "$SC" "$Y/pol"
+sed 's/pull_request_target:/pull_request:/' "$CY" > "$PY"
+check "policy steps: refused when the workflow's event changes" eval '! policy_steps_ok "$SC" "$Y/pol"'
+mv "$PY" "${PY%.yml}-pr.yml"; cp "$CY" "${PY%.yml}-pr.yml"
+check "policy steps: refused when the workflow file is renamed" eval '! policy_steps_ok "$SC" "$Y/pol"'
+CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has run_text code_lines lines_are co_lines parts_are hint_part check_top_expected check_job_expected check_fetch_expected check_run_expected on_events check_yml_rules_ok check_yml_ok); PIN=$PIN"
 cy_refused() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_rules_ok "$CY" -E "$2"; }
 cy_refused "pull_request instead of pull_request_target" 's/pull_request_target:/pull_request:/'
 cy_refused "a second trigger" 's/^  pull_request_target:/  push:\n  pull_request_target:/'
