@@ -73,4 +73,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays
 - [ ] Costs considered
 - [x] CI planned and deployment assessed: CI and deployment section above; not deployed
-- [ ] Plan approved
+- [x] Plan approved: "Yes, approve it on the new branch", 27/12/2026, for code edits on `item/FEAT-review-once`
