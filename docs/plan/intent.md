@@ -274,3 +274,11 @@ Older copies of the plan approval check had drifted apart: the approval command 
 Dropped by the owner on 27/12/2026, so those copies stay as they are: FEAT-dry/AC-6 to FEAT-dry/AC-9, FEAT-dry/AC-13 and FEAT-dry/AC-14.
 
 Out of scope: new checks beyond the one that finds a drifted copy, and merging lists or patterns that only look alike.
+
+# Stricter CI gates (FEAT-ci-gates), added 27/12/2026
+
+Projects that install Armature get CI checks that are harder to pass by accident. A dependency version published an hour ago used to pass, and so did any transitive package; an allowlist line had no version, reason or expiry; and Semgrep never blocked anything, whether it found something or failed to run. Now a new locked version must be 7 days old, an exception names its version and expires, a new high-severity Semgrep finding fails the `security` job, and a scan that did not run is not a pass.
+
+The owner accepted the work on 27/12/2026 with FEAT-ci-gates/AC-3 open: see `ux.md`.
+
+Out of scope: running these checks in this repo's own CI, `yarn`, `pnpm` and Python lock files, and fixing findings a project already has. Dropped by the owner on 27/12/2026 and on the backlog: protecting `docs/eval-tasks.md`.

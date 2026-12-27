@@ -598,3 +598,31 @@ The gate cannot be trusted to answer:
 - FEAT-dry/AC-12: Every file the template ships under `.claude/agents` and `.claude/skills` is byte-identical at the root. The test fails when one drifts, and when it finds no files to compare.
 
 The other six were dropped by the owner: see the intent.
+
+# UX: stricter CI gates (FEAT-ci-gates), added 27/12/2026
+
+No screens. The users read CI output and edit one text file.
+
+A young version (exit 1):
+
+    FLAGGED  npm:next@16.6.0-canary.37: published 26/12/2026, under 7 days ago
+    To accept one, check it; then the owner adds its line to .github/new-dependency-allowlist.txt
+        npm:next@16.6.0-canary.37 | <why> | expires 02/01/2027 | remove when it is 7 days old
+    Wait until 02/01/2027, then run the check again.
+
+A new Semgrep finding (exit 1) shows the rule, severity, path and line, never the matched code. A scan that did not finish (exit 2) says "This is not a finding, and not a pass".
+
+## Acceptance criteria (FEAT-ci-gates)
+
+- FEAT-ci-gates/AC-1: A pull request that adds or changes a locked version in `Cargo.lock`, `package-lock.json` or `npm-shrinkwrap.json` fails when that version was published less than 7 days ago. Transitive packages count. The limit is one named value.
+- FEAT-ci-gates/AC-2: The check fails, with a message that says why, when a locked version has no publish date, comes from anywhere but the public registry, or cannot be looked up, or when a lock file cannot be read. It also fails when a `package.json` newly gives a dependency or an `overrides` entry a URL, git or tarball source.
+- FEAT-ci-gates/AC-3: The 30-day rule for new package names gives the same answers as before, except that npm version labels it misread as a git source, such as `github-release`, are now checked, and npm entries that are really a URL, git, folder or tarball source are no longer looked up as a package name.
+- FEAT-ci-gates/AC-4: An exception names the package, exact version, reason, expiry date and "remove when" condition. It clears that version only, for the 7-day rule only, and lasts at most 30 days. For a version from anywhere but the public registry, the reason must also name that source. A malformed line fails the check. An expired line clears nothing and is reported. Existing name-only lines keep working, for the 30-day rule only.
+- FEAT-ci-gates/AC-5: On a pull request, a new Semgrep finding of severity `ERROR`, `HIGH` or `CRITICAL` fails the step, and so does a severity the script does not know. A finding already on the base commit does not fail it. On other events findings are reported only.
+- FEAT-ci-gates/AC-6: A Semgrep run that errors, or gives output that cannot be read, fails the step on every event, with a message and exit code different from those for findings.
+- FEAT-ci-gates/AC-7: A `nosemgrep` comment does not hide a finding, and `.semgrepignore` is a protected path.
+- FEAT-ci-gates/AC-8: Rules in `.github/semgrep/` run with the registry rules. A rule whose test fails, or that has no test, fails the step. With no local rules the step still works.
+- FEAT-ci-gates/AC-9: Output never includes the matched code, and text from a pull request cannot issue a GitHub workflow command.
+- FEAT-ci-gates/AC-10: `.semgrepignore` has the same code owner and protected-path treatment as the plan files, in the template and where this repo has its own copy.
+
+FEAT-ci-gates/AC-3 is not fully met, accepted by the owner on 27/12/2026. Three more answers changed: a package swapped in by an override or resolution is now looked up, an `NPM:` or `patch:` spec is looked up by its real name, and a `//` line is ignored.
