@@ -15,6 +15,7 @@ run code they find in their working folder, so Semgrep is installed from an empt
 pull request's checkout. TIME_LIMIT and GRACE together end inside the workflow's step limit.
 """
 
+import collections
 import contextlib
 import json
 import os
@@ -47,6 +48,25 @@ AGAIN = ("Run the job again. If it fails again, check that the checkout has full
 RULE_HELP = f"Fix the rule or its test in {RULES}: see docs/security-checks.md."
 FILE_HELP = ("Running the job again will not help if the same file or rule fails every time: "
              "see docs/security-checks.md.")
+
+
+LIST_RULES = """
+import json, os, pathlib, sys
+from ruamel.yaml import YAML
+from semgrep.config_resolver import read_config_folder
+from semgrep.rule_lang import prepend_rule_path
+
+sys.path[:] = filter(None, sys.path)
+os.chdir(sys.argv[1])
+found = []
+for _, text, path in read_config_folder(pathlib.Path(sys.argv[2])):
+    try:
+        found += [[path, prepend_rule_path(path, rule["id"]), str(rule["id"]), rule.get("mode")]
+                  for rule in YAML(typ="safe", pure=True).load(text)["rules"]]
+    except Exception:
+        found.append([path, None, None, None])
+print(json.dumps(found))
+"""
 
 
 class Unfinished(Exception):
@@ -92,7 +112,9 @@ def output(command, deadline, folder, env, failed, accept=0, advice=AGAIN):
 
 @contextlib.contextmanager
 def installed(top, deadline):
-    """A runner for the pinned Semgrep in `top`. `semgrep` finds `pysemgrep` on PATH."""
+    """A runner for the pinned Semgrep in `top`, and a lister of the rules it loads from RULES, run by its
+    Python from outside the checkout. `semgrep` finds `pysemgrep` on PATH.
+    """
     with tempfile.TemporaryDirectory() as tools:
         programs = os.path.join(tools, "bin")
         env = {**os.environ, "PIPX_HOME": os.path.join(tools, "home"), "PIPX_BIN_DIR": programs,
@@ -103,7 +125,12 @@ def installed(top, deadline):
         def semgrep(args, failed="Semgrep exit", **how):
             return output([os.path.join(programs, "semgrep"), *args], deadline, top, env, failed, **how)
 
-        yield semgrep
+        def list_rules():
+            python = os.path.join(env["PIPX_HOME"], "venvs", "semgrep", "bin", "python")
+            return output([python, "-I", "-c", LIST_RULES, top, RULES], deadline, tools, env,
+                          "the local rules could not be listed, Semgrep's Python exit", advice=RULE_HELP)[1]
+
+        yield semgrep, list_rules
 
 
 def parsed(raw, pick):
@@ -151,34 +178,49 @@ def read_report(raw):
 
 
 def has_local_rules(top):
-    """Whether RULES holds a rule file. A folder that cannot be read is an error, not an empty one."""
+    """Whether RULES holds a rule file. A folder that cannot be read is an error, not an empty one. A link is
+    refused: its target can lie outside the protected paths, and Semgrep skips a linked folder.
+    """
     def unreadable(err):
         if not isinstance(err, FileNotFoundError):
             raise err
 
-    walk = os.walk(os.path.join(top, RULES), onerror=unreadable)
-    return any(name.endswith((".yml", ".yaml")) for _, _, names in walk for name in names)
+    walked = list(os.walk(os.path.join(top, RULES), onerror=unreadable))
+    paths = [os.path.join(parent, name) for parent, folders, files in walked for name in folders + files]
+    links = [os.path.relpath(path, top) for path in [os.path.join(top, RULES), *paths] if os.path.islink(path)]
+    refuse("link", links, "the local rules folder holds a link")
+    return any(name.endswith((".yml", ".yaml")) for _, _, names in walked for name in names)
 
 
 def refuse(label, names, why):
     """Stop, naming each of `names`, when there are any."""
-    for name in sorted(names):
+    for name in sorted(set(names)):
         say(f"{label}  {name}")
     if names:
         raise Unfinished(why, RULE_HELP)
 
 
-def rule_id(config, rule):
-    """The id Semgrep gives `rule` of the file `config` when it loads the folder: the folders, then the id."""
-    folders = re.sub("[^a-zA-Z0-9._-]", "", os.path.dirname(config).replace("/", ".")).lstrip(".")
-    return f"{folders}.{rule}"
+def plain(name):
+    """Whether `name` may be printed. `--test` can name a check with a test file's text, which can hold a secret."""
+    return re.fullmatch("[A-Za-z0-9._-]+", str(name))
 
 
-def check_rules(semgrep):
-    """Stop unless every rule the scan will load has a passing test that expects a match. `--test` exits
-    0 for a rule with no test or an unloadable file, and omits an untested rule beside a tested one, so
-    its ids are compared with the SARIF list of loaded rules. Exit 1 with no failed rule: an autofix test.
+def check_rules(semgrep, list_rules):
+    """Stop unless each rule the scan will load has its own id, is not a join rule (its inner scan ignores
+    `--disable-nosem` and drops errors) and has a passing test that expects a match. `--test` exits 0 for
+    a rule with no test and omits an untested rule beside a tested one, so what it tested is compared with
+    Semgrep's own list of rule files. Exit 1 with no failed rule is an autofix test.
     """
+    rules = parsed(list_rules(), lambda found: [(file, full, name, mode) for file, full, name, mode in found])
+    def label(file, full):
+        return full if plain(full) else file
+
+    refuse("not loaded", [file for file, full, _, _ in rules if full is None], "Semgrep could not load a local rule")
+    joins = [label(file, full) for file, full, _, mode in rules if mode == "join"]
+    refuse("join rule", joins, "join rules are not supported")
+    times = collections.Counter(full for _, full, _, _ in rules)
+    repeated = [label(file, full) for file, full, _, _ in rules if times[full] > 1]
+    refuse("repeated id", repeated, "two local rules have the same id")
     code, raw = semgrep(["scan", "--test", "--json", "--metrics=off", "--disable-nosem", RULES],
                         "the local rule tests failed or did not run, Semgrep exit", accept=1, advice=RULE_HELP)
     checks, bare, broken = parsed(raw, lambda report: (
@@ -187,16 +229,15 @@ def check_rules(semgrep):
         list(report["config_missing_tests"]),
         [error["filename"] for error in report["config_with_errors"]]))
     refuse("not loaded", broken, "Semgrep could not load a local rule")
-    failed = [f"{config}  {rule}" for config, rule, passed, _ in checks if passed is not True]
+    failed = [f"{config}  {rule}" if plain(rule) else config for config, rule, passed, _ in checks if passed is not True]
     refuse("test failed", failed, "a local rule test failed")
     if code:
         raise Unfinished("a local rule test failed", RULE_HELP)
     refuse("no test", bare, "a local rule has no test")
-    _, raw = semgrep(["scan", "--sarif", "--metrics=off", "--config", RULES, os.devnull],
-                     "the local rules could not be loaded, Semgrep exit", advice=RULE_HELP)
-    loaded = parsed(raw, lambda report: {str(rule["id"]) for rule in report["runs"][0]["tool"]["driver"]["rules"]})
-    tested = {rule_id(config, rule) for config, rule, _, expects in checks if expects}
-    refuse("no test", loaded - tested, "a local rule has no test")
+    tested = {(config, rule) for config, rule, _, expects in checks if expects}
+    untested = [label(file, full) for file, full, name, _ in rules if (file, name) not in tested]
+    refuse("no test", untested, "a local rule has no test")
+    say(f"{len(rules)} local rule{'' if len(rules) == 1 else 's'} tested.")
 
 
 def report(found, part, scanned, gated):
@@ -233,9 +274,9 @@ def scan(argv):
     baseline = ["--baseline-commit", argv[0]] if argv else []
     top = repo_top()
     local = has_local_rules(top)
-    with installed(top, deadline) as semgrep:
+    with installed(top, deadline) as (semgrep, list_rules):
         if local:
-            check_rules(semgrep)
+            check_rules(semgrep, list_rules)
         _, raw = semgrep(SCAN + (["--config", RULES] if local else []) + baseline)
     return report(*read_report(raw), bool(argv))
 

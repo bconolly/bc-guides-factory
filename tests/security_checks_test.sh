@@ -1328,19 +1328,21 @@ export SG="$R/sg"; mkdir -p "$SG/bin"
 echo "$*" >> "$SG/pipx.args"; pwd -P > "$SG/pipx.cwd"; echo 'stderr hunter2' >&2
 [ -z "${SG_PIPX_RC:-}" ] || exit "$SG_PIPX_RC"
 from="$SG/semgrep"; [ ! -d __pypackages__ ] || from=__pypackages__/semgrep
-mkdir -p "$PIPX_BIN_DIR" && cp "$from" "$PIPX_BIN_DIR/semgrep"
+mkdir -p "$PIPX_BIN_DIR" "$PIPX_HOME/venvs/semgrep/bin" && cp "$from" "$PIPX_BIN_DIR/semgrep" && cp "$SG/python" "$PIPX_HOME/venvs/semgrep/bin/python"
+EOF2
+{ echo '#!/usr/bin/env bash'; cat <<'EOF2'; } > "$SG/python"
+echo "rules $1 $2 ${*: -2}" >> "$SG/calls"; pwd -P > "$SG/list.cwd"; cat "$SG/list"; echo 'stderr hunter2' >&2; exit "${SG_LIST_RC:-0}"
 EOF2
 { echo '#!/usr/bin/env bash'; cat <<'EOF2'; } > "$SG/semgrep"
 echo "$*" >> "$SG/calls"
 case "$*" in
   *--test*) cat "$SG/test"; exit "${SG_TEST_RC:-0}" ;;
-  *--sarif*) cat "$SG/sarif"; exit "${SG_SARIF_RC:-0}" ;;
 esac
 echo "$*" > "$SG/args"; pwd -P > "$SG/cwd"; echo "$0 ${PYTHONSAFEPATH-} ${PIPX_HOME-}" > "$SG/env"
 if [ -n "${SG_HANG:-}" ]; then trap 'echo int > "$SG/int"' INT; bash -c 'trap "" INT; exec sleep 30' & echo $! > "$SG/pid"; wait; fi
 cat "$SG/out"; echo 'stderr hunter2' >&2; exit "${SG_RC:-0}"
 EOF2
-chmod +x "$SG/bin/pipx" "$SG/semgrep"; git commit -q --allow-empty -m base; mkdir sub
+chmod +x "$SG/bin/pipx" "$SG/semgrep" "$SG/python"; git commit -q --allow-empty -m base; mkdir sub
 sg() { rm -f "$SG/args" "$SG/calls" "$SG/pipx.args"; out=$(PATH="$SG/bin:$PATH" python3 -I "${SGS:-$RS}" "$@" 2>&1); code=$?; }
 sg_out() { jq -n --arg s "$1" --arg p "${2:-src/run.py}" --argjson e "${3:-[]}" '{errors: $e, paths: {scanned: ["a", "b"]},
   results: [{check_id: "py.shell-true", path: $p, start: {line: 12}, extra: {severity: $s, lines: "hunter2", message: "hunter2"}}]}' > "$SG/out"; }
@@ -1406,27 +1408,31 @@ check "semgrep: Semgrep is interrupted first, so that it can put the checkout ba
 check "semgrep: and the children of the child are stopped" stopped "$SG/pid"
 mkdir -p .github/semgrep/py; echo 'rules: []' > .github/semgrep/py/a.yaml
 tests_out() { jq -n --argjson c "$1" --argjson m "${2:-{\}}" '{config_missing_tests: [], config_with_errors: [], results: {".github/semgrep/py/a.yaml": {checks: $c}}} + $m' > "$SG/test"; }
-loaded() { jq -n '{runs: [{tool: {driver: {rules: [$ARGS.positional[] | {id: .}]}}}]}' --args "$@" > "$SG/sarif"; }
+A=.github/semgrep/py/a.yaml
+listed() { jq -n '[$ARGS.positional[] | split("|") | [.[0], .[1], .[2], .[3]]]' --args "$@" > "$SG/list"; }
+loaded() { local id rules=(); for id; do rules+=("$A|github.semgrep.py.$id|$id"); done; listed "${rules[@]}"; }
 passing='{passed: true, matches: {"a.py": {expected_lines: [2]}, "b.py": {expected_lines: []}}}'
-ran() { sed 's/ --config p.default .*/ scan/; s/^scan --\(test\|sarif\) .*/\1/' "$SG/calls" 2>/dev/null | paste -sd' ' -; }
+ran() { sed 's/ --config p.default .*/ scan/; s/^scan --test .*/test/; s/^rules .*/rules/' "$SG/calls" 2>/dev/null | paste -sd' ' -; }
 RULE_HELP="Fix the rule or its test in .github/semgrep: see docs/security-checks.md."
 refused() { unfinished "$1" "$RULE_HELP" "${2:-}" && [ ! -e "$SG/args" ]; }
-sg_out ERROR; tests_out "$(jq -n "{r1: $passing}")"; loaded github.semgrep.py.r1; cd sub; sg "$SHA"; cd ..
-check "semgrep local: tested rules are tested, listed, then scanned with the registry rules, after one install" \
-  test "$code $(ran) $(wc -l < "$SG/pipx.args")" = "1 test sarif scan scan 1"
+sg_out ERROR; tests_out "$(jq -n "{r1: $passing}")"; loaded r1; cd sub; sg "$SHA"; cd ..
+check "semgrep local: rules are listed and tested, then scanned with the registry rules, after one install" \
+  test "$code $(ran) $(wc -l < "$SG/pipx.args")" = "1 rules test scan scan 1"
 check "semgrep local: the scan takes the rules folder as a second config" \
   test "$(cat "$SG/args")" = "$SCAN --config .github/semgrep --baseline-commit $SHA"
-check "semgrep local: the test and the list run on the rules folder" test "$(head -2 "$SG/calls")" = \
-  $'scan --test --json --metrics=off --disable-nosem .github/semgrep\nscan --sarif --metrics=off --config .github/semgrep /dev/null'
+check "semgrep local: the list and the test run on the rules folder, the list from outside the checkout" \
+  test "$(head -2 "$SG/calls")" = "rules -I -c $(pwd -P) .github/semgrep"$'\n''scan --test --json --metrics=off --disable-nosem .github/semgrep' \
+  -a "$(cat "$SG/list.cwd")" = "$(cat "$SG/pipx.cwd")"
+check "semgrep local: the log says how many rules were tested" test "$(head -1 <<<"$out")" = '1 local rule tested.'
 tests_out "$(jq -n "{r1: $passing, r2: {passed: false, matches: {}}}")"; SG_TEST_RC=1 sg "$SHA"
 check "semgrep local: a failed rule test exits 2, names the rule and scans nothing" \
   refused "a local rule test failed" 'test failed  .github/semgrep/py/a.yaml  r2'
 tests_out "$(jq -n "{r1: $passing}")"; SG_TEST_RC=1 sg "$SHA"
 check "semgrep local: a failed autofix test, which names no rule, exits 2" refused "a local rule test failed"
-loaded github.semgrep.py.r1 github.semgrep.py.r2; sg
+loaded r1 r2; sg
 check "semgrep local: a second rule with no test in a tested file exits 2, with no base too" \
   refused "a local rule has no test" 'no test  github.semgrep.py.r2'
-loaded github.semgrep.py.r1
+loaded r1
 for checks in '{}' '{"r1": {"passed": true, "matches": {"a.py": {"expected_lines": []}}}}'; do
   tests_out "$checks"; sg "$SHA"
   check "semgrep local: a test file with no annotation for a match is no test ($checks)" \
@@ -1439,11 +1445,49 @@ check "semgrep local: a rule file Semgrep cannot load exits 2 though the test ex
   refused "Semgrep could not load a local rule" 'not loaded  .github/semgrep/\x3A:x.yml'
 tests_out "$(jq -n "{r1: $passing}")"; SG_TEST_RC=2 sg "$SHA"
 check "semgrep local: rule tests that did not run exit 2" refused "the local rule tests failed or did not run, Semgrep exit 2"
-SG_SARIF_RC=7 sg "$SHA"; check "semgrep local: rules that cannot be listed exit 2" refused "the local rules could not be loaded, Semgrep exit 7"
-for file in test sarif; do
-  tests_out "$(jq -n "{r1: $passing}")"; loaded github.semgrep.py.r1; echo '{"hunter2": 1}' > "$SG/$file"; sg "$SHA"
+SG_LIST_RC=1 sg "$SHA"; check "semgrep local: rules that cannot be listed exit 2" refused "the local rules could not be listed, Semgrep's Python exit 1"
+for file in test list; do
+  tests_out "$(jq -n "{r1: $passing}")"; loaded r1; echo '{"hunter2": 1}' > "$SG/$file"; sg "$SHA"
   check "semgrep local: $file output that cannot be read exits 2" unfinished "its output could not be read"
 done
+tests_out "$(jq -n "{r1: $passing}")"
+untested() { refused "$@" && ! grep -q -- --test "$SG/calls"; }
+listed "$A|github.semgrep.py.r1|r1" ".github/semgrep/py/b.yml|github.semgrep.py.r1|r1"; sg "$SHA"
+check "semgrep local: an id used by two rules exits 2 before any test" \
+  untested "two local rules have the same id" 'repeated id  github.semgrep.py.r1'
+listed "$A|github.semgrep.py.r1|r1" ".github/semgrep/b.yml|github.semgrep.r1|r1"; sg "$SHA"
+check "semgrep local: a test of an id in one file does not count for that id in another" \
+  refused "a local rule has no test" 'no test  github.semgrep.r1'
+listed "$A|github.semgrep.py.r1|r1|join"; sg "$SHA"
+check "semgrep local: a join rule exits 2 before any test" untested "join rules are not supported" 'join rule  github.semgrep.py.r1'
+listed "$A"; sg "$SHA"
+check "semgrep local: a rule file that cannot be listed is named" untested "Semgrep could not load a local rule" "not loaded  $A"
+loaded r1; tests_out '{"\"hunter2\"  \u0023 ruleid: r1": {"passed": false, "matches": {}}}'; SG_TEST_RC=1 sg "$SHA"
+check "semgrep local: a failed check named by test file text prints the rule file only" refused "a local rule test failed" "test failed  $A"
+tests_out '{}'; loaded 'hunter2 x'; sg "$SHA"
+check "semgrep local: an id that is not a plain name prints the rule file only" refused "a local rule has no test" "no test  $A"
+for pair in '../../../README.md .github/semgrep/py/out.yml' '../.. .github/semgrep/linked'; do
+  read -r target link <<<"$pair"; ln -s "$target" "$link"; sg "$SHA"
+  check "semgrep local: a link in the rules folder exits 2 before anything runs ($link)" \
+    test "$code $(head -1 <<<"$out") $(ran)" = "2 link  $link "
+  rm "$link"
+done
+mv .github/semgrep real-rules; ln -s ../real-rules .github/semgrep; sg "$SHA"
+check "semgrep local: a rules folder that is a link exits 2" test "$code $(head -1 <<<"$out") $(ran)" = "2 link  .github/semgrep "
+rm .github/semgrep; mv real-rules .github/semgrep
+mkdir -p "$SG/stub/semgrep" "$SG/stub/ruamel" top/.github/semgrep
+touch "$SG/stub/semgrep/__init__.py" "$SG/stub/ruamel/__init__.py"
+cat > "$SG/stub/semgrep/config_resolver.py" <<'EOF2'
+def read_config_folder(loc):
+    return [(str(path), path.read_text(), str(path)) for path in sorted(loc.rglob("*"))]
+EOF2
+printf 'def prepend_rule_path(path, rule):\n    return "full." + rule\n' > "$SG/stub/semgrep/rule_lang.py"
+printf 'import json\nclass YAML:\n    def __init__(self, **how):\n        self.load = json.loads\n' > "$SG/stub/ruamel/yaml.py"
+echo '{"rules": [{"id": "x"}, {"id": "y", "mode": "join"}]}' > top/.github/semgrep/a.yml; echo 'hunter2' > top/.github/semgrep/b.yml
+out=$(cd "$SG" && PYTHONPATH="$SG/stub" python3 -c "$(python3 -c 'import runpy, sys; print(runpy.run_path(sys.argv[1])["LIST_RULES"])' "$RS")" "$R/semgrep/top" .github/semgrep)
+check "semgrep local: the listing program gives each rule's file, full id, id and mode, and marks a broken file" test "$(jq -c . <<<"$out")" = \
+  '[[".github/semgrep/a.yml","full.x","x",null],[".github/semgrep/a.yml","full.y","y","join"],[".github/semgrep/b.yml",null,null,null]]'
+rm -r top
 rm -r .github/semgrep; : > .github/semgrep; sg "$SHA"
 check "semgrep local: a rules folder that cannot be read is not the same as no rules" unfinished "unexpected error: NotADirectoryError"
 rm .github/semgrep; mkdir .github/semgrep; echo x > .github/semgrep/README.md; sg "$SHA"
@@ -1460,7 +1504,8 @@ state = {}
 class Child:
     pid = 0
     def __init__(self, command, stdout, **options):
-        state["ran"].append(next((flag for flag in ("--test", "--sarif", "install") if flag in command), "scan"))
+        listing = "list" if command[0].endswith("/python") else "scan"
+        state["ran"].append(next((flag for flag in ("--test", "install") if flag in command), listing))
         self.scan = state["ran"][-1] == "scan"
         stdout.write(state["out"] if self.scan else state.get(state["ran"][-1], b""))
     def wait(self, timeout=None):
@@ -1563,22 +1608,25 @@ open(top + "/.github/semgrep/a.yml", "w").close()
 rs.repo_top = lambda: top
 kinds = ["passes", "fails", "no check", "no annotation"]
 for case in range(3000):
-    rules = {f"r{n}": rng.choice(kinds[:1] * 6 + kinds) for n in range(rng.randrange(1, 5))}
-    checks = {rule: {"passed": kind != "fails", "matches": {MARK: {"expected_lines": [] if kind == "no annotation" else [2]}}}
-              for rule, kind in rules.items() if kind != "no check"}
-    bare = [".github/semgrep/b.yml"] if rng.random() < 0.1 else []
+    rules = [(f".github/semgrep/{rng.choice('ab')}.yml", f"r{rng.randrange(8)}", rng.choice([None] * 15 + ["join"]),
+              rng.choice(kinds[:1] * 6 + kinds)) for _ in range(rng.randrange(1, 5))]
+    checks = {}
+    for file, rule, _, kind in rules:
+        if kind != "no check":
+            checks.setdefault(file, {"checks": {}})["checks"][rule] = {
+                "passed": kind != "fails", "matches": {MARK: {"expected_lines": [] if kind == "no annotation" else [2]}}}
+    bare = [".github/semgrep/c.yml"] if rng.random() < 0.1 else []
     errors = [{"filename": "a.yml", "error": MARK}] if rng.random() < 0.1 else []
     code = rng.choice([0] * 8 + [1, 2, 7])
-    state["--test"] = json.dumps({"results": {".github/semgrep/a.yml": {"checks": checks}}, "config_missing_tests": bare,
-                                  "config_with_errors": errors}).encode()
-    loaded = [{"id": "github.semgrep." + rule, "help": MARK} for rule in rules]
-    state["--sarif"] = json.dumps({"runs": [{"tool": {"driver": {"rules": loaded}}}]}).encode()
+    state["--test"] = json.dumps({"results": checks, "config_missing_tests": bare, "config_with_errors": errors}).encode()
+    state["list"] = json.dumps([[file, "github.semgrep." + rule, rule, mode] for file, rule, mode, _ in rules]).encode()
     argv, found, scanned = rng.choice([[], [BASE]]), report(), rng.choice([0] * 4 + [1, 2])
-    bad = bool(bare or errors or code) or set(rules.values()) != {"passes"}
+    repeated = len({rule for _, rule, _, _ in rules}) < len(rules)
+    bad = bool(bare or errors or code or repeated) or any(mode or kind != "passes" for _, _, mode, kind in rules)
     got, text = run(argv, found, scanned, tested=code)
     blocking = any(r["extra"]["severity"] not in ("INFO", "LOW", "MEDIUM", "WARNING") for r in found["results"])
     assert got == (2 if bad or scanned else int(bool(argv) and blocking)), (rules, bare, errors, code, text)
-    steps = ["install", "--test", "--sarif", "scan"]
+    steps = ["install", "list", "--test", "scan"]
     assert state["ran"] == steps if not bad else state["ran"] == steps[:len(state["ran"])] and "scan" not in state["ran"], (rules, state)
     given = state["given"] + state["waits"][:1]
     assert given == sorted(given, reverse=True) and given[0] <= 530, given
