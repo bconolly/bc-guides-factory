@@ -29,7 +29,7 @@ Stopped part-way (exit 4):
 
 Backed out (exit 0):
 
-    BACKED OUT: this branch is at 91be04d again, with docs/plan/APPROVED as it was
+    BACKED OUT: this branch is at 91be04d again, with docs/plan/APPROVED as committed on this branch
 
 - AC-1: On an item branch with a clean copy, the script fetches `main` and leaves an uncommitted merge of exactly that commit. It makes no commit and no push.
 - AC-2: Each refusal in `architecture.md` exits 2, gives one reason and leaves the branch, index and working files as they were.
