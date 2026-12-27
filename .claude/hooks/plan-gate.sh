@@ -114,16 +114,14 @@ items_mode=0; items_open=0
 if [ -e "$items_dir" ] || [ -L "$items_dir" ]; then
   items_mode=1
   helper="$(dirname "$0")/item-dir.sh"
+  # An inherited function of this name must not stand in for the helper's.
+  unset -f item_shared_hash
   [ -r "$helper" ] && . "$helper"
-  declare -F item_resolve >/dev/null || deny "Plan gate cannot load item-dir.sh (missing or broken), so no item can be resolved. Tell the owner."
+  declare -F item_resolve item_shared_hash >/dev/null || deny "Plan gate cannot load item-dir.sh (missing or broken), so no item can be resolved. Tell the owner."
   item_resolve "$CLAUDE_PROJECT_DIR"
   if [ "$item_state" = item ] && command -v git >/dev/null 2>&1; then
     id=$item_id; item_marker="$plan_dir/APPROVED"
-    shared=""; sf=("$CLAUDE_PROJECT_DIR"/docs/plan/{intent,architecture,security}.md)
-    if regular "${sf[0]}" && regular "${sf[1]}" && regular "${sf[2]}"; then
-      shared=$(git hash-object --no-filters -- "${sf[@]}" 2>/dev/null) || shared=""
-    fi
-    shared_hash=""; [ -z "$shared" ] || shared_hash=$(printf '%s\n' "$shared" | git hash-object --stdin 2>/dev/null)
+    shared_hash=$(item_shared_hash "$CLAUDE_PROJECT_DIR") || shared_hash=""
     plan_hash=$(blob_hash "$plan_dir/plan.md")
     if regular "$root_marker" && regular "$item_marker" \
        && [ -n "$shared_hash" ] && [ "$(marker_line 2 "$root_marker")" = "$shared_hash" ] \
