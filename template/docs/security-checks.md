@@ -31,7 +31,21 @@ These run in the `security` job of `.github/workflows/ci.yml`, plus one step in 
 
 The `check` workflow (`.github/workflows/check.yml`) runs `.github/scripts/check.sh` on every pull request, with a read-only token and no secrets. It fails a pull request that deletes, shortens or skips a test, that adds a symlink pointing outside the repository (`no-outside-symlinks`), or that changes a protected file. The protected list is `PROTECTED` in `.github/scripts/check-patterns.sh`: anything under `.claude/` or `.github/`, `CLAUDE.md`, `CLAUDE.local.md`, `CODEOWNERS`, `REVIEW.md`, `.mcp.json`, `.gitmodules`, `.gitattributes`, the Rust toolchain file, `docs/plan/plan.md` and `docs/plan/APPROVED`, and the same two files in each `docs/plan/items/<id>/` folder. A pull request that changes only unprotected docs passes. The workflow runs the base branch's copy of the script, so a pull request cannot weaken the check that judges it.
 
-A failing check blocks nothing until you make it required. The required job `check` is the one status check to name in the branch rule; set it once:
+**Public repositories: allow the check to start first.** Since 02/12/2026 GitHub blocks `pull_request_target` by default in public repositories unless an Actions policy allows it ([changelog](https://blog.github.com/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/), [GitHub's documentation](https://docs.github.com/actions/how-tos/administer/control-workflow-execution)). While it is blocked, every "PR check" run on a pull request ends in `startup_failure` with no job, so there is no `check` result. Do these steps before you make `check` required, because a required check that never runs blocks every merge that does not use your bypass.
+
+1. On GitHub, open the repository, then Settings, then Actions, then Policies.
+2. Create a policy with any name, for example "Allow PR check".
+3. Set enforcement to Active.
+4. Limit the target to one workflow file, `.github/workflows/check.yml`.
+5. Turn on "Restrict events" and allow only `pull_request_target`.
+6. Leave "Restrict actors" and "Require lockfile" off.
+7. Save.
+
+**If you can't limit the policy to that one file, don't save it.** The event list is an allow list, so a policy that covers every workflow could block your project's other CI.
+
+The changelog says that private and internal repositories aren't affected by this default.
+
+A failing check blocks nothing until you make it required. The required job `check` is the one status check to name in the branch rule; set it once. It is the only required job this guide names, so require your test jobs too, or a failed test does not block a merge.
 
 1. On GitHub, open the repository, then Settings, then Rules, then Rulesets (or Branches, then Add branch protection rule, for a classic rule).
 2. Target the default branch.
