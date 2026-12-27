@@ -73,4 +73,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays
 - [ ] Costs considered
 - [x] CI planned and deployment assessed: CI and deployment section above; not deployed
-- [x] Plan approved: "Yes to both, go ahead and approve the review plan", 27/12/2026, for code edits on `claude/serene-edison-junucz`
+- [ ] Plan approved
