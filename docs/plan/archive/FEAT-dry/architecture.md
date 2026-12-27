@@ -69,7 +69,7 @@ n/a
 
 ## Order
 
-T1, T2, T7, T3, T5, T4, T8, T6. T1 comes first, so the pins exist before anything moves. T7 follows T2, because both edit the gate, `item-dir.sh` and `close-check.sh`. T2 comes before T3, because both edit `plan-approval`, and T5 after T3, because both edit `bugfix`. T4, T6 and T8 can go at any time after T1.
+T1, T2, T3. The owner dropped T4 to T8 on 27/12/2026; what this file says about them is kept as a record of what was found, not as work to do. T3 does not depend on any of them. T2 comes before T3, because both edit `plan-approval`.
 
 Other open items that change the same files. Read in this checkout; plans on other branches were not read.
 
@@ -93,11 +93,6 @@ Size counts added and removed lines, tests and root copies included. All sizes a
 | FEAT-dry-T1 | Pin the copies that stay | FEAT-dry One copy of each check | AC-10, AC-12 | `tests/{hooks,template}_test.sh` | 160 | for generated strings, every id validator and table reader agrees with `item_id_valid`, except on `.`, `..` and ids that start with `-` |
 | FEAT-dry-T2 | One shared-files hash **[owner]** | FEAT-dry One copy of each check | AC-4, AC-5, AC-11 | `template/.claude/hooks/{item-dir,plan-gate}.sh`, `template/.claude/skills/plan-approval/{check-links.sh,SKILL.md}`, `template/.claude/skills/close-feature/close-check.sh`, + root, `docs/installer.md`, `tests/{hooks,template,close_feature}_test.sh`, `tests/_lib.sh` | 230 | for generated project states, the gate allows exactly when an independent recipe in the test says the markers match |
 | FEAT-dry-T3 | Ask the gate if the plan is approved **[owner]** | FEAT-dry One copy of each check | AC-1, AC-2, AC-3, AC-11 | `template/.claude/skills/plan-approval/{check-approved.sh,SKILL.md}`, `template/.claude/skills/{build-slice,bugfix,intent-interview}/SKILL.md`, + root, `tests/template_test.sh` | 250 | for generated project states, the command says yes exactly when the gate allows a code edit |
-| FEAT-dry-T4 | One loader for the Stop hooks **[owner]** | FEAT-dry One copy of each check | AC-6, AC-11 | `template/.claude/hooks/{item-load,progress-check,review-check}.sh`, + root, `tests/hooks_test.sh` | 160 | n/a: a fixed list of missing and broken files, both hooks each time |
-| FEAT-dry-T5 | One branch check, and the missing protected name **[owner]** | FEAT-dry One copy of each check | AC-7, AC-8, AC-11 | `template/.claude/skills/{plan-approval,intent-interview,bugfix,existing-code}/SKILL.md`, + root, `tests/template_test.sh` | 130 | n/a: prose with static checks |
-| FEAT-dry-T6 | One commit id check in the benchmark | FEAT-dry One copy of each check | AC-9 | `capabilities/_lib/git-safe.sh`, `capabilities/benchmark/{audit,prepare,replay}.sh`, `tests/replay_test.sh` | 70 | for generated strings, the function accepts exactly 40 lower-case hex characters |
-| FEAT-dry-T7 | One item marker check **[owner]** | FEAT-dry One copy of each check | AC-5, AC-7, AC-11, AC-13 | `template/.claude/hooks/{item-dir,plan-gate}.sh`, `template/.claude/skills/close-feature/close-check.sh`, `template/.claude/skills/plan-approval/check-overlap.sh`, + root, `docs/installer.md`, `tests/{hooks,template,close_feature,overlap}_test.sh` | 260 | for generated markers, the gate, the close check and the overlap label agree, except in the cases `architecture.md` lists; the gate's two line readers agree |
-| FEAT-dry-T8 | One task id rule in the findings check **[owner]** | FEAT-dry One copy of each check | AC-11, AC-14 | `template/.claude/skills/build-slice/check-deferred.sh`, + root, `tests/hooks_test.sh` | 80 | for generated finding rows, the check gives the answer an independent rule in the test gives |
 
 Rows in `docs/plan/deferred.md`, and the task that closes each. If the order changes, each closes with its last task.
 
