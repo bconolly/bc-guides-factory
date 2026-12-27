@@ -175,7 +175,7 @@ Other words in a report:
 
 The report reads these as ids, each at most 40 characters:
 
-- Capitals then a number, such as `S8`, `T9` or `REN-1`, with tails such as `-T5`, `.2`, `-fix1`, `-code-2` or `-sec-3`.
+- Capitals then a number, such as `S8`, `T9` or `REN-1`, with tails such as `-T5`, `.2`, `-fix1`, `-code-2`, `-sec-3`, `-flaky-1` or `-merge1`. A task number after `T` may end in one lowercase letter, as in `P1-T3a`.
 - A feature item and its tasks: `FEAT-close`, `FEAT-close-T5`. The slug is one to four words of up to 12 lowercase letters and digits, joined by `-`.
 - A bug item's task, written outside its folder: `BUG-7/FIX-1`. It and `BUG-7` cover each other. `BUG-3/FIX-1` does not cover it.
 
@@ -189,15 +189,16 @@ Review outcomes are counted from three places. Any of them may be absent:
 - `docs/plan/items/<id>/`
 - `docs/plan/archive/<name>/`, where the folder holds a `progress.md`. Files lying directly in `archive/` are not records.
 
-Counts for one slice add up over all of them, and each line is cited with its file, so a record folder's name appears in the report. A row that is in two of them is counted twice. The limits of 2000 done rows and 60 seconds cover all of them together.
+Counts for one slice add up over all of them, and each line is cited with its file, so a record folder's name appears in the report. A row that is in two of them is counted twice: the report reads what each record says and does not judge which copy is right. The limits of 2000 done rows and 60 seconds cover all of them together.
 
 The source is never counted in part. It reads "could not be read", and the report is INCOMPLETE, when any one of these is true:
 
 - A record cannot be read.
 - `items/`, `archive/`, anything at any depth inside them, or a record file is a symbolic link.
+- `items/`, `archive/` or a record file is named in another letter case, such as `Progress.md`. This holds for every file the report reads from the project.
 - A `progress.md` under `items/` or `archive/` is not directly inside one folder there, as in `archive/progress.md` or `archive/items/<id>/progress.md`.
 - A folder with a `progress.md` has a name that is not an item id: up to 64 ASCII letters, digits, `.`, `_` and `-`.
-- `items/` and `archive/` hold more than 1000 files and folders between them, counted at every depth.
+- `items/` and `archive/` hold more than 20000 files and folders between them, counted at every depth.
 
 ## Record a decision
 
@@ -237,11 +238,12 @@ A decision stops applying when the finding's record changes:
 
 Each reopened finding has another id, so it needs its own decision. A record put back as it was takes its old id, and the old decision applies again.
 
-After the upgrade that added the item ids in [Task ids](#task-ids), a miss row naming one gets a new finding id, so it needs a new decision.
+After an upgrade that adds forms to [Task ids](#task-ids), such as item ids or letter suffixes, a miss row naming one gets a new finding id, so it needs a new decision.
 
 ## Limits
 
 - A script cannot prove who recorded a decision.
+- The check for links and the open are two steps, by path. A program that writes to the project during the run could swap a folder between them. It is left so: such a program can already change the records themselves, and the report copies no free text from them.
 - A decision that is not committed still counts.
 - In a project folder owned by another user, the head reads "unknown" and checks that use git can fail.
 - Review outcomes for tasks with no row in the `plan.md` beside their `progress.md` read "unknown". A fix task is the exception: it reads as the id before `-fixN`.

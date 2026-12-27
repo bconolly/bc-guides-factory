@@ -27,7 +27,7 @@ MAX_KEY_DOTS = 16
 MAX_ROWS = 2000
 MAX_IDS = 20
 MAX_SUBJECT = 200
-MAX_FOLDERS = 1000
+MAX_ENTRIES = 20000
 MAX_CONFIG = 256 * 1024
 TIMEOUT = 60
 GIT_TIMEOUT = 30
@@ -197,9 +197,20 @@ def _unlinked(project, name):
     return path
 
 
+def _refuse_other_case(path, name):
+    """A case-sensitive disk reads such a name as absent, so the record would be left out without a word."""
+    try:
+        found = os.listdir(path.parent)
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    if any(other != path.name and other.casefold() == path.name.casefold() for other in found):
+        raise Refused("%s is named in another letter case" % name, "a record is named in another letter case")
+
+
 def text_of(project, name):
     """None when absent. A link anywhere on the way is refused, so nothing outside the project is read."""
     path = project / name
+    _refuse_other_case(path, name)
     try:
         path.lstat()
     except FileNotFoundError:
@@ -482,9 +493,9 @@ def _folders(project):
     below is listed too, within the same limit: a link is refused, and so is a progress.md anywhere else, which
     would be left out of the counts.
     """
-    left = MAX_FOLDERS
+    left = MAX_ENTRIES
     for parent in RECORD_PARENTS:
-        _unlinked(project, parent)
+        _refuse_other_case(_unlinked(project, parent), parent)
         pending = [(parent, 0)]
         while pending:
             folder, depth = pending.pop()
@@ -494,12 +505,12 @@ def _folders(project):
             except FileNotFoundError:
                 continue
             if len(found) > left:
-                raise Bad("too many record folders")
+                raise Bad("too many record files and folders")
             left -= len(found)
             for entry in sorted(found, key=lambda e: e.name):
                 if entry.is_symlink():
                     raise Refused("%s holds a symbolic link" % parent, "a symbolic link")
-                if entry.name == "progress.md" and depth != 1:
+                if entry.name.casefold() == "progress.md" and depth != 1:
                     raise Bad("a progress.md is not directly inside a record folder")
                 if entry.is_dir(follow_symlinks=False):
                     child = "%s/%s" % (folder, entry.name)
