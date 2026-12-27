@@ -653,3 +653,11 @@ No change to the design.
 - Replay marks its staged plan with the hash taken without filters, as the runner does. It refuses, before any spend, a task whose `.gitattributes` would convert the plan, because the Baseline harness's plan gate hashes with filters and would block every code edit.
 - The staged task table takes its header from `capabilities/benchmark/plan-template.md`, without the Name column. Replay refuses a template that is not a plain file or whose header does not fit its rows. A reorder or rename among the last three columns is caught only by `tests/replay_test.sh`.
 - The owner's decision, D-S53-1, is in `docs/plan/archive/FEAT-replay-notes/architecture.md`.
+
+# Progress records out of reviews (FEAT-records) architecture
+
+Only the build steps change. The commissar reads `git diff <base>...HEAD`, so what counts is the difference between the base and the head, not the commits between them.
+
+- `build-slice` calls the agents in the foreground where the session allows it, so the turn stays open and the records stay uncommitted.
+- Before every reviewer call it checks the reviewed range for the two record files. If they are there, it shows the difference, stops for the owner on any change the main session did not make, then commits the base version with `git reset -q <base> -- <names>`. That changes only the index, so the current rows stay on disk until the commit at `done`.
+- The first design used `git restore --staged`, which the shipped settings deny. The owner accepted the change on 26/12/2026.
