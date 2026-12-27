@@ -6,6 +6,7 @@ pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
 . "$ROOT/tests/_seed.sh" || exit 1
 W=$(mktemp -d) || exit 1; trap 'drop_scratch "$W"' EXIT
+cd "$W" || exit 1
 unset $(git rev-parse --local-env-vars) GIT_TEMPLATE_DIR
 printf '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n' > "$W/gitconfig"
 export GIT_CONFIG_GLOBAL="$W/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
@@ -60,6 +61,7 @@ READ_CONFIG='git cannot read its settings'
 
 no_maintenance() { GIT_TRACE="$W/commit.trace" commit && grep -q commit "$W/commit.trace" && ! grep -q 'maintenance run' "$W/commit.trace"; }
 case_ "the suite's commits start no background maintenance, which would change .git mid-check" : no_maintenance
+case_ "a path without its prefix cannot reach this repository" : eval '[ "$PWD" -ef "$W" ]'
 case_ "a live item's branch passes every check" : found
 case_ "a branch named in a live item's marker passes" 'mark items/F1 claude/two-b; commit; on claude/two-b' found
 archive() { mkdir -p "$P/docs/plan/archive" && mv "$P/docs/plan/items/F1" "$P/docs/plan/archive/F1" && commit; }
@@ -69,7 +71,7 @@ case_ "an archived item on a named branch passes" 'mark items/F1 claude/two-b; o
 case_ "an unknown argument is refused" : says_no "$ARG" --force
 case_ "an empty argument is refused" : says_no "$ARG" ''
 case_ "a second argument is refused" : says_no "$ARG" --back-out x
-NOT_ROOT='the project-root check did not pass. Run it from the project root, on a named branch, with git'"'"'s settings free of conflicts. If .claude/hooks/item-dir.sh or .claude/skills/plan-approval/check-links.sh is in conflict, run git checkout --ours on it first'
+NOT_ROOT='the project-root check did not pass. Run it from the project root, on a named branch, with git'"'"'s settings free of conflicts. If .claude/hooks/item-dir.sh or .claude/skills/plan-approval/check-links.sh is in conflict or missing, run git checkout HEAD -- on it first'
 NO_MERGE='no merge is open'
 case_ "backing out with no merge open is refused" : says_no "$NO_MERGE" --back-out
 case_ "a run from below the project root is refused" : eval 'AT=docs says_no "$LINKS"'
@@ -532,18 +534,21 @@ t2 "a conflicted file replaced by a folder is kept" "$clash" eval 'opens 2 && rm
 t2 "a conflicted file replaced by a folder of ignored files is kept" "$clash" \
   eval 'opens 2 && ignore "*.log" && rm "${P:?}/file" && put file/x.log && no_back "$IN_WAY"'
 
-harness_clash() {
-  local f=$1 line="MERGE: a harness script is in conflict. Before backing out, run git checkout --ours on: $1" before
-  upstream "sed -i '1a : theirs' \"\$P/$f\"" && sed -i '1a : ours' "$P/$f" && commit || return 1
+harness_broken() {
+  local f=$1 how=$2 line="MERGE: a harness script is in conflict or missing. Before backing out, run git checkout HEAD -- on: $1" before
+  if [ "$how" = deleted ]; then upstream "g rm -q $f" && put mine && commit || return 1
+  else upstream "sed -i '1a : theirs' \"\$P/$f\"" && sed -i '1a : ours' "$P/$f" && commit || return 1; fi
   before=$(state)
-  opens 1 "$line" || return 1
+  if [ "$how" = deleted ]; then opens 0 "$line"; else opens 1 "$line"; fi || return 1
+  [ "$how" != staged ] || g add -A || return 1
   run --back-out
-  [ "$RC" = 2 ] || { echo "rc=$RC $OUT"; return 1; }
-  [ "$f" = "$MM" ] || [ "$OUT" = "REFUSED: $NOT_ROOT" ] || { echo "$OUT"; return 1; }
-  g checkout --ours -- "$f" && returns "$before"
+  if [ "$f" = "$MM" ]; then [ "$RC" != 0 ]; else [ "$RC $OUT" = "2 REFUSED: $NOT_ROOT" ]; fi || { echo "rc=$RC $OUT"; return 1; }
+  g checkout HEAD -- "$f" && returns "$before"
 }
 for script in .claude/hooks/item-dir.sh "$CLR" "$MM"; do
-  t2 "a conflict in ${script##*/} is named, and backing out works after the step given" : harness_clash "$script"
+  for how in conflicted staged deleted; do
+    t2 "${script##*/} $how by the merge is named, and backing out works after the step given" : harness_broken "$script" "$how"
+  done
 done
 
 seen='put docs/plan/.progress-seen old; g add -f docs/plan/.progress-seen; commit; upstream "put new-on-main"'
@@ -561,9 +566,13 @@ fake_git moves "case \" \$* \" in *' --abort '*) '$REAL' \"\$@\" || exit; exec '
 t2 "a HEAD that moves while backing out is not success" "$new_main" \
   eval 'opens && { PATH="$W/moves:$PATH" run --back-out; [ "$RC" = 4 ] && [ "$OUT" = "$(failed_as "$UNDONE" "No merge is open" "is still there")" ]; }'
 
+STASHED='the open merge holds stashed work (autostash), so this script did not make it and will not abort it'
+t2 "a stash that git holds in no file is refused" "$new_main" \
+  eval 'opens && CODE=0 crash MERGE_AUTOSTASH no_back "$STASHED"'
+t2 "git crashing when looking for a stash is refused" "$new_main" eval 'opens && crash MERGE_AUTOSTASH no_back "$READ_OPEN"'
 stashing='put file dirty && g merge --no-ff --no-commit --autostash origin/main && [ -e "$P/.git/MERGE_AUTOSTASH" ]'
 t2 "a hand-made merge that stashed work away is refused" "$new_main; g fetch -q" \
-  eval "$stashing"' && no_back "the open merge holds stashed work (autostash), so this script did not make it and will not abort it"'
+  eval "$stashing"' && no_back "$STASHED"'
 
 head_of() { cat "$P/.git/MERGE_HEAD"; }
 bad_head() { opens && eval "$1" && no_back "$NOT_ONE"; }

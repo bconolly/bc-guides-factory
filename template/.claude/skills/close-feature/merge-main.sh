@@ -10,7 +10,7 @@ NO_STATUS='git cannot tell whether there are uncommitted files'
 OPEN='a merge, rebase, cherry-pick, revert or patch is already open. Finish or abort it first'
 NO_LINKS='the link check of docs/plan did not pass. Run it from the project root, and allow no link under docs/plan'
 HARNESS=(.claude/hooks/item-dir.sh .claude/skills/plan-approval/check-links.sh .claude/skills/close-feature/merge-main.sh)
-NO_ROOT='the project-root check did not pass. Run it from the project root, on a named branch, with git'"'"'s settings free of conflicts. If '"${HARNESS[0]} or ${HARNESS[1]}"' is in conflict, run git checkout --ours on it first'
+NO_ROOT='the project-root check did not pass. Run it from the project root, on a named branch, with git'"'"'s settings free of conflicts. If '"${HARNESS[0]} or ${HARNESS[1]}"' is in conflict or missing, run git checkout HEAD -- on it first'
 UNDONE='git did not finish backing out'
 
 refuse() { printf 'REFUSED: %s\n' "$1"; exit 2; }
@@ -147,11 +147,11 @@ half_done() {
   [ ! -e "$gitdir/MERGE_HEAD" ] || if mute_config_hooks; then drop_marker; else delete_marker; fi
   failed 'git did not finish the merge'
 }
-harness_conflicts() {
+harness_broken() {
   local file left found=''
   for file in "${HARNESS[@]}"; do
     left=$(quiet_git ls-files -u -- "$file" 2>/dev/null) || return 1
-    [ -z "$left" ] || found+=" $file"
+    [[ -z $left && -f $file ]] || found+=" $file"
   done
   printf '%s' "$found"
 }
@@ -167,14 +167,17 @@ find_repo() {
     refuse 'git reads another folder than this project. Check the core.worktree setting'
   mute_config_hooks || refuse "$NO_SETTINGS"
 }
+no_ref() {
+  quiet_git rev-parse -q --verify "$1" >/dev/null 2>&1
+  case $? in 1) ;; 0) refuse "$2" ;; *) refuse 'git cannot tell whether a merge or a pick is open' ;; esac
+}
 no_other_op() {
   local name
   for name in rebase-merge rebase-apply sequencer; do
     [ ! -e "$gitdir/$name" ] || refuse "$OPEN"
   done
   for name in CHERRY_PICK_HEAD REVERT_HEAD; do
-    quiet_git rev-parse -q --verify "$name" >/dev/null 2>&1
-    case $? in 1) ;; 0) refuse "$OPEN" ;; *) refuse 'git cannot tell whether a merge or a pick is open' ;; esac
+    no_ref "$name" "$OPEN"
   done
 }
 changes() {
@@ -200,8 +203,7 @@ back_out() {
     refuse 'the open merge cannot be read as a merge of one commit'
   quiet_git merge-base --is-ancestor "$merged" refs/remotes/origin/main 2>/dev/null ||
     refuse "the open merge is not of origin's main as last fetched, or git cannot tell"
-  [ ! -e "$gitdir/MERGE_AUTOSTASH" ] ||
-    refuse 'the open merge holds stashed work (autostash), so this script did not make it and will not abort it'
+  no_ref MERGE_AUTOSTASH 'the open merge holds stashed work (autostash), so this script did not make it and will not abort it'
   head=$(quiet_git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) || refuse 'this branch has no commit'
   lost_on_abort
   before=$(changes --untracked-files=all) || refuse "$NO_STATUS"
@@ -231,11 +233,11 @@ open_merge() {
   [ "$merged" = 0 ] || [ "$count" -gt 0 ] || half_done
   drop_marker || half_done
   left=$(quiet_git ls-files -- docs/plan/APPROVED 2>/dev/null) && [ -z "$left" ] && marker_gone || half_done
-  count=$(unmerged_count) && broken=$(harness_conflicts) || half_done
+  count=$(unmerged_count) && broken=$(harness_broken) || half_done
   printf 'MERGE: main %s is open in this branch, not committed. Conflicts: %s\n' "$main_id" "$count"
   printf 'MERGE: this branch was at %s before it\n' "$head"
   printf 'MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves\n'
-  [ -z "$broken" ] || printf 'MERGE: a harness script is in conflict. Before backing out, run git checkout --ours on:%s\n' "$broken"
+  [ -z "$broken" ] || printf 'MERGE: a harness script is in conflict or missing. Before backing out, run git checkout HEAD -- on:%s\n' "$broken"
   exit $((count > 0))
 }
 
