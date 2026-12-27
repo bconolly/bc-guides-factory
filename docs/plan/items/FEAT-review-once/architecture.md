@@ -1,6 +1,6 @@
 # Architecture: review once per slice (FEAT-review-once)
 
-Status: draft, waiting for the owner. Checked against main at `109bac85`.
+Status: approved by the owner on 27/12/2026. Checked against main at `109bac85`.
 
 ## How to run it
 

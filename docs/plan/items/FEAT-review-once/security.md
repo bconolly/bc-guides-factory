@@ -1,6 +1,6 @@
 # Security plan: review once per slice (FEAT-review-once)
 
-Status: draft, waiting for the owner. No sign-in, role, secret, permission, network call or dependency is added. Who may approve does not change.
+Status: approved by the owner on 27/12/2026. No sign-in, role, secret, permission, network call or dependency is added. Who may approve does not change.
 
 ## STRIDE table
 

@@ -1,6 +1,6 @@
 # Intent: review once per slice (FEAT-review-once)
 
-Status: draft, waiting for the owner.
+Status: approved by the owner on 27/12/2026.
 
 ## Problem
 

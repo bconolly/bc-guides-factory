@@ -1,6 +1,6 @@
 # Plan: review once per slice (FEAT-review-once)
 
-Status: draft, waiting for the owner. AC ids are local to this item; outside its folder write `FEAT-review-once/AC-1`.
+Status: approved by the owner on 27/12/2026. AC ids are local to this item; outside its folder write `FEAT-review-once/AC-1`.
 
 ## Intent
 
@@ -73,4 +73,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays
 - [ ] Costs considered
 - [x] CI planned and deployment assessed: CI and deployment section above; not deployed
-- [ ] Plan approved
+- [x] Plan approved: "Yes to both, go ahead and approve the review plan", 27/12/2026, for code edits on `claude/serene-edison-junucz`
