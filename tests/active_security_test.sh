@@ -680,16 +680,19 @@ BINDS=0; ! permissions_bind "$W" || BINDS=1
 as_bound() { hand_over "$U"; BOUND=(${UNPRIV[@]+"${UNPRIV[@]}"}); }
 blind() { as_bound; chmod "${2:-600}" "$1"; }
 sighted() { chmod u=rwX,go=rX "$1"; BOUND=(); take_back "$U"; }
+record_lines() { LC_ALL=C sed $'s/\r*$//' "$U/$REC"; }
+mark_read() { [ -f "$U/$REC" ] && LC_ALL=C grep -a -qxF -- "$ZERO  $1" <(record_lines); }
 lost_then_dropped() { upproject "$U"; echo mine >> "$U/$SPY"; uun; damage empty; dropped install >/dev/null 2>&1; }
-spy_marked() { grep -qxF "$ZERO  $SPY" "$U/$REC"; }
 lost_then_dropped; uun
 check "an edited file whose mark was lost survives an uninstall" eval '[ $CODE = 0 ] && grep -qx mine "$U/$SPY" && grep -qF "kept your $SPY" <<<"$OUT"'
 lost_then_dropped; now_current; uun
 check "a file put back to published content after its mark was lost is removed" eval '[ $CODE = 0 ] && [ ! -e "$U/$SPY" ]'
 upproject "$U"; now_current; damage empty; upinstall "$U"
-check "an install over an unusable record marks a shipped file that matches the factory" spy_marked
+check "an install over an unusable record marks a shipped file that matches the factory" mark_read "$SPY"
 upproject "$U"; echo mine >> "$U/$SPY"; damage empty; dropped install >/dev/null 2>&1
-check "but not a file the running factory version does not ship" eval '[ -s "$U/$REC" ] && ! spy_marked'
+check "but not a file the running factory version does not ship" eval '[ -s "$U/$REC" ] && ! mark_read "$SPY"'
+upproject "$U"; echo mine >> "$U/$SCOPEREL"; echo mine >> "$U/$RUNREL"; uun; damage empty; upinstall "$U"; cp "$UC/seed/$SCOPEREL" "$U/$SCOPEREL"; uun
+check "a seed file whose mark was lost stays after an install and a later uninstall" test -f "$U/$SCOPEREL"
 for how in bom utf16 nul empty blank cr cut; do
   kept_doc; doc_back; damage "$how"; upinstall "$U"; installed=$CODE; said="$OUT"; later >/dev/null 2>&1
   check "install over a $how hash record marks a matching file as the owner's" eval '[ $installed = 0 ] && doc_stays'
@@ -823,26 +826,57 @@ cp "$W/list.shipped" "$LIST"
 
 seed_rng "$RANDOM"
 sorts_before() { local LC_ALL=C; [[ "$1" < "$2" ]]; }
-mark_read() { [ -f "$U/$REC" ] && LC_ALL=C grep -a -qxF -- "$ZERO  $1" <(LC_ALL=C sed $'s/\r*$//' "$U/$REC"); }
+rec_usable() { [ -f "$U/$REC" ] && [ -s "$U/$REC" ] && [ "$(tail -c1 "$U/$REC" | wc -l)" -eq 1 ] && ! LC_ALL=C grep -a -qvE '^[0-9a-f]{64}  [^[:cntrl:]]+$' <(record_lines); }
+note_record() {
+  local f; readable=(); was_fit=1; was_lines=""
+  for f in "${!kept[@]}"; do ! mark_read "$f" || readable+=("$f"); done
+  [ ! -e "$U/$REC" ] || { if rec_usable; then was_lines="$(record_lines)"; else was_fit=0; fi; }
+}
 published() {
   local cap="$2/capabilities/active-security" now
-  if [ "$1" = "$SCOPEREL" ]; then now="$cap/seed/$1"; else now="$(capsrc "$2" "$1")"; fi
+  now="$(capsrc "$2" "$1")"
   [ -f "$now" ] && { [ "$(sha256sum < "$now")" = "${kept[$1]}" ] || grep -qxF "${kept[$1]%% *}  $1" "$cap/released.sha256"; }
 }
-lose_marks() { local f; for f in ${readable[@]+"${readable[@]}"}; do mark_read "$f" || lost[$f]=1; done; }
+excused() {
+  [ "$was_fit" = 1 ] && [ -n "${lost[$1]:-}" ] || return 1
+  if [ "$1" = "$SCOPEREL" ]; then
+    [ "${lost[$1]}" = open ] && [ -n "$was_lines" ] && [ "${kept[$1]}" = "$(sha256sum < "$2/capabilities/active-security/seed/$1")" ]
+  else published "$1" "$2" || grep -qxF -- "${kept[$1]%% *}  $1" <<<"$was_lines"; fi
+}
+lose_marks() {
+  local f
+  for f in ${readable[@]+"${readable[@]}"}; do mark_read "$f" || { lost[$f]=1; [ -z "$was_lines" ] || lost[$f]=fit; }; done
+  case "${lost[$SCOPEREL]:-}" in fit|open) lost[$SCOPEREL]=fit; ! rec_usable || lost[$SCOPEREL]=open ;; esac
+}
+after_step() { case "$1" in damage|junk) lose_marks ;; esac; }
 find_marks() { local f; for f in "${!lost[@]}"; do ! mark_read "$f" || unset "lost[$f]"; done; }
-declare -A kept=() lost=(); upproject "$U"; echo mine >> "$U/$SPY"; uun; kept[$SPY]="$(sha256sum < "$U/$SPY")"; readable=("$SPY")
-check "the model never counts an edit as published content" eval '! published "$SPY" "$UF"'
-crlf; lose_marks
-check "the model keeps protecting a file whose mark a CRLF record still holds" test -z "${lost[$SPY]:-}"
-damage empty; lose_marks
-check "the model notes a mark that damage removed" test "${lost[$SPY]:-}" = 1
+note_kept() { kept[$1]="$(sha256sum < "$U/$1")"; unset "lost[$1]"; }
+declare -A kept=() lost=(); upproject "$U"; echo mine >> "$U/$SPY"; uun; note_kept "$SPY"
+crlf; note_record; lose_marks
+check "the model keeps protecting a file whose mark a CRLF record still holds" eval '[ "${readable[*]}" = "$SPY" ] && [ -z "${lost[$SPY]:-}" ]'
+damage empty; lose_marks; noted="${lost[$SPY]:-}"; dropped install >/dev/null 2>&1; find_marks
+now_current; upinstall "$U"; note_kept "$SPY"; lost[$SPY]=1; note_record
+check "the model excuses content a usable record held, though the running version never published it" eval '! published "$SPY" "$UF3" && excused "$SPY" "$UF3"'
+damage empty; note_record
+check "the model excuses nothing while the record is unusable" eval '! excused "$SPY" "$UF"'
 upinstall "$U"; find_marks
-check "the model protects the file again once the record marks it" test -z "${lost[$SPY]:-}"
-now_current; kept[$SPY]="$(sha256sum < "$U/$SPY")"
-check "the model counts the shipped copy as published content" published "$SPY" "$UF"
-echo "older release of $SPY" > "$U/$SPY"; kept[$SPY]="$(sha256sum < "$U/$SPY")"
+check "the model protects the file again once the record marks it" eval '[ -n "$noted" ] && [ -z "${lost[$SPY]:-}" ]'
+lost[$SPY]=1; note_kept "$SPY"
+check "the model protects the file again once an uninstall reports it as kept" test -z "${lost[$SPY]:-}"
+echo "older release of $SPY" > "$U/$SPY"; note_kept "$SPY"
 check "the model counts a listed release as published only for a version that ships the file" eval 'published "$SPY" "$UF3" && ! published "$SPY" "$UFD"'
+add_junk() { echo junk >> "$U/$REC"; }
+step() { note_record; "${@:2}"; after_step "$1"; note_record; }
+unmarked() { printf '%s  %s\n' "$ZERO" "$RUNREL" > "$U/$REC"; }
+seed_kept() { upproject "$U"; echo mine >> "$U/$SCOPEREL"; echo mine >> "$U/$RUNREL"; uun; cp "$UC/seed/$SCOPEREL" "$U/$SCOPEREL"; note_kept "$SCOPEREL"; }
+seed_kept; step damage damage cut; step junk add_junk; cut_then_junk=0; ! excused "$SCOPEREL" "$UF" || cut_then_junk=1
+step damage damage empty; step install unmarked
+check "the model excuses a seed after damage left a usable record, not after an unusable one that an install rewrote" eval '[ $cut_then_junk = 1 ] && ! excused "$SCOPEREL" "$UF"'
+seed_kept; step damage damage cut; step junk add_junk
+check "the model excuses a seed only as the shipped placeholder, while there is a record to use" eval '! (kept[$SCOPEREL]=other; excused "$SCOPEREL" "$UF") && ! (was_lines=; excused "$SCOPEREL" "$UF")'
+seed_kept; step damage damage cut; step install unmarked; by_install=0; ! excused "$SCOPEREL" "$UF" || by_install=1
+seed_kept; add_junk; step damage damage empty; step junk unmarked
+check "the model never excuses a seed for what an install wrote, or for a mark lost from an unusable record" eval '[ $by_install = 0 ] && ! excused "$SCOPEREL" "$UF"'
 unset kept lost
 held=0; reported=0; CASES=30
 PATHS=("${OWNED[@]}" "$SCOPEREL")
@@ -859,7 +893,7 @@ for ((c = 0; c < CASES; c++)); do
     case "$lock" in .armature) pick 000 300 400 500 600 ;; "$REC") pick 000 200 ;; *) PICK=600 ;; esac
     case "$op" in *install|*force) [ "$BINDS" = 0 ] || [ ! -e "$U/$lock" ] || hide="$lock" ;; esac
     [ -z "$hide" ] || { blind "$U/$hide" "$PICK"; ops="$ops@$hide:$PICK"; }
-    readable=(); for f in "${!kept[@]}"; do ! mark_read "$f" || readable+=("$f"); done
+    note_record
     case "$op" in
       install) OUT="$(${BOUND[@]+"${BOUND[@]}"} bash "$inst" install --project "$U" 2>&1)" ;;
       stop-install) pick cp chmod; OUT="$(stopped "$PICK" "$at" ${BOUND[@]+"${BOUND[@]}"} bash "$inst" install --project "$U" 2>&1)" ;;
@@ -870,7 +904,7 @@ for ((c = 0; c < CASES; c++)); do
       damage) pick bom utf16 nul empty cr cut; [ ! -f "$U/$REC" ] || damage "$PICK" ;;
       uninstall) OUT="$(${BOUND[@]+"${BOUND[@]}"} bash "$inst" uninstall --project "$U" 2>&1)" ;;
       stop-uninstall) OUT="$(stopped rm "$at" ${BOUND[@]+"${BOUND[@]}"} bash "$inst" uninstall --project "$U" 2>&1)" ;;
-      junk) [ ! -d "$U/.armature" ] || echo junk >> "$U/$REC" ;;
+      junk) [ ! -d "$U/.armature" ] || add_junk ;;
       edit|restore|putback)
         mkdir -p "$(dirname "$U/$at")"
         if [ "$op" = edit ]; then echo "$RANDOM" >> "$U/$at"
@@ -891,13 +925,13 @@ for ((c = 0; c < CASES; c++)); do
         if [[ "$OUT" == *"next steps"* ]] || sorts_before "$f" "$at" || [ "$(sha256sum < "$U/$f")" != "${kept[$f]}" ]; then unset "kept[$f]"; fi
       done ;;
     esac
-    case "$op" in damage|junk) lose_marks ;; esac
+    after_step "$op"
     for f in "${!kept[@]}"; do
       [ -f "$U/$f" ] && [ "$(sha256sum < "$U/$f")" = "${kept[$f]}" ] && continue
-      if [ -n "${lost[$f]:-}" ] && published "$f" "$from"; then unset "kept[$f]"; else ok=0; fi
+      if excused "$f" "$from"; then unset "kept[$f]"; else ok=0; fi
     done
     case "$op" in *uninstall)
-      while IFS= read -r f; do [ ! -f "$U/$f" ] || kept[$f]="$(sha256sum < "$U/$f")"; reported=$((reported+1)); done < <(sed -n 's/^active-security: kept your \([^;]*\);.*/\1/p' <<<"$OUT") ;;
+      while IFS= read -r f; do [ ! -f "$U/$f" ] || note_kept "$f"; reported=$((reported+1)); done < <(sed -n 's/^active-security: kept your \([^;]*\);.*/\1/p' <<<"$OUT") ;;
     esac
     find_marks
   done
