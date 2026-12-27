@@ -517,3 +517,52 @@ No screens.
 - FEAT-install-speed/AC-2: Every check runs in exactly one CI test job, whether the install suite runs whole or in three parts.
 - FEAT-install-speed/AC-3: Every shared CI test job of the final pull request run finishes in under 480 seconds.
 - FEAT-install-speed/AC-4: When a suite fails, `tests/run-all.sh` prints each of its `FAIL` lines, as well as its last 20 lines.
+
+# UX: closing a feature from a cloud session (FEAT-cloud-merge), added 27/12/2026
+
+No screens. The owner types nothing new: `close-feature` runs the script. What it prints, as examples (commit ids shortened here, printed whole):
+
+Conflicts to resolve (exit 1). With none, the count is 0 and the exit is 0:
+
+    MERGE: main 3f2a9c1 is open in this branch, not committed. Conflicts: 2
+    MERGE: this branch was at 91be04d before it
+    MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves
+
+Refused, nothing changed (exit 2):
+
+    REFUSED: there are uncommitted or untracked files. Commit or move them first
+
+Refused, and only the owner's own terminal can do it (exit 2):
+
+    REFUSED: main could not be fetched
+    OWNER TERMINAL: this step needs the owner's own terminal
+
+Nothing to do (exit 3):
+
+    MERGE: this branch already holds main 3f2a9c1
+
+Stopped part-way (exit 4):
+
+    FAILED: git did not finish the merge. A merge is open. docs/plan/APPROVED is still there
+
+Backed out (exit 0):
+
+    BACKED OUT: this branch is at 91be04d again, with docs/plan/APPROVED as committed on this branch
+
+## Acceptance criteria (FEAT-cloud-merge)
+
+- FEAT-cloud-merge/AC-1: On an item branch with a clean copy, the script fetches `main` and leaves an uncommitted merge of exactly that commit. It makes no commit and no push.
+- FEAT-cloud-merge/AC-2: Each refusal in `architecture.md` exits 2, gives one reason and leaves the branch, index and working files as they were.
+- FEAT-cloud-merge/AC-3: No argument, git location variable, git setting named in `architecture.md` or old local copy of `main` changes which commit is merged or how. A failed fetch never falls back.
+- FEAT-cloud-merge/AC-4: The branch is matched only through `item-dir.sh`, for a live item and for an archived one. No match, two matches or a linked folder is refused.
+- FEAT-cloud-merge/AC-5: After exit 0 or 1, `docs/plan/APPROVED` is in neither the working copy nor the index, and the plan gate refuses a code edit.
+- FEAT-cloud-merge/AC-6: Exit codes are as in `architecture.md`. A git failure is never reported as 0, 1 or 3.
+- FEAT-cloud-merge/AC-7: No git hook of the project runs. The output holds no remote address, file name or text taken from `main`.
+- FEAT-cloud-merge/AC-8: `--back-out` restores the branch, index, working files and `docs/plan/APPROVED` as they were before the merge. It refuses any open merge that is not of `origin`'s `main`.
+- FEAT-cloud-merge/AC-9: `close-feature` pre-approves only the exact merge command, handles every exit code, and stops if Claude Code refuses the command. It asks the owner before backing out. The local terminal route is used only when the script prints `OWNER TERMINAL`.
+- FEAT-cloud-merge/AC-10: The guides say how to close in a cloud session, name the `git pull` gap, and say what still needs the owner's terminal.
+- FEAT-cloud-merge/AC-11: An unattended run cannot run the script, even while the skill is loaded. No deny rule is removed or narrowed.
+- FEAT-cloud-merge/AC-12: In the scripted test, two features close together through the script, after one back out, and the gate and close check answer as expected at each step.
+- FEAT-cloud-merge/AC-13: One real close in a cloud session, with `main` moved, is recorded in `docs/evals.md`. Follow-up after merge.
+
+FEAT-cloud-merge/AC-13 is not met yet: see the intent.
