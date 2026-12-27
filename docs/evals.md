@@ -203,6 +203,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 27/12/2026 | bc-guides-factory | S54 | Acceptance criteria | pass | SCORE: 4 of 4 met | not exercised | not yet |
 | 26/12/2026 | bc-guides-factory | S47 | Acceptance criteria | fail | SCORE: 3 of 4 met | not exercised | not yet |
 | 27/12/2026 | bc-guides-factory | FEAT-ci-gates S-gates | Acceptance criteria | fail | SCORE: 9 of 10 met | not exercised | not yet |
+| 27/12/2026 | bc-guides-factory | FEAT-cloud-merge/AC-13 | A real close in a cloud session uses `merge-main.sh` | pass | Closing FEAT-deslop (#216) with main moved to bdd8e24c. Auto mode; the owner allowed a prompt for the script. Exit 1 with 4 conflicts, all in the shared docs, resolved keeping both sides | not exercised | not yet |
 
 ## Reviewer misses
 
