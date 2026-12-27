@@ -55,11 +55,13 @@ The whole script sits in one function called on its last line, because the merge
 10. A file that `main` adds is already here as an ignored file. Git overwrites it without asking, and backing out deletes it (tried).
 11. A file or folder that `main` changes cannot be written, as in the local sandbox. Adds the `OWNER TERMINAL` line. This tests every changed path, not a fixed list, and is the same test in a cloud session.
 
-After the fetch, a branch that already holds `main` exits 3, before checks 9 to 11. A refusal after the fetch can leave newly fetched history. That changes no branch or file.
+After the fetch, a branch that already holds `main` exits 3, before checks 9 to 11. The script also refuses, before anything changes: git older than 2.38, a folder rename that git cannot settle, a file that `main` changes but git has been told to ignore edits to (assume-unchanged or skip-worktree), and an `APPROVED` that git does not track. A merge driver set up in the local git settings can still keep one side silently, which is within the accepted settings limit.
+
+A refusal after the fetch can leave newly fetched history. That changes no branch or file.
 
 ### Fetching
 
-- Normal copy: `git fetch` of `+refs/heads/main:refs/remotes/origin/main` only. No tags, submodules or pruning, and no password prompt.
+- Normal copy: `git fetch` of `+refs/heads/main:refs/remotes/origin/main` only. No tags, submodules or pruning. The terminal password prompt is off. A saved-password helper may still open its own prompt (owner, 27/12/2026: "Allow helpers").
 - Partial copy, as in a cloud session: `git fetch --unshallow` with every branch, because fetching `main` alone can leave the item's own branch partial. Tried from a cloud session on this repo with an unpushed branch: it worked.
 - Then read the full commit id once and use the id from there on.
 
