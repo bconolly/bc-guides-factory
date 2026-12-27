@@ -711,10 +711,10 @@ id_pins() (
   differ() { echo "$1 disagrees with item_id_valid on [$2]"; bad=1; }
   agree() { local got=1 want=1; [ "$2" != yes ] || got=0; ! chars "$3" || want=0; [ "$got" = "$want" ] || differ "$1" "$3"; }
   same() { [ "$2" = "$3" ] || { echo "$1 disagrees with item_id_valid"; diff <(echo "$2") <(echo "$3") | head -6; bad=1; }; }
-  bad=0; ids=(. .. - -x .x x. x- a.b a_b FEAT-1 'a b' 'a/b' 'a*' '*a' 'a$' 'é' '...' 'a;b' 'a\b' 'a"b' 'a`b' '`a`' 'a&b' 'a(b' 'a)b' 'a,b' 'a#b' 'a%b' 'a<b' 'a>b' 'a~b' 'a!b' 'a?b' 'a[b' 'a]b' 'a{b' 'a}b' 'a^b')
+  bad=0; ids=(. .. - -x .x x. x- a.b a_b FEAT-1 'a b' 'a/b' 'a*' '*a' 'a$' 'é' '...' 'a;b' 'a\b' 'a"b' 'a`b' '`a`' 'a&b' 'a(b' 'a)b' 'a,b' 'a#b' 'a%b' 'a<b' 'a>b' 'a~b' 'a!b' 'a?b' 'a[b' 'a]b' 'a{b' 'a}b' 'a^b' "a'b" 'a:b' 'a+b' 'a@b' 'a=b' $'a\001b')
   seed_rng 20261226
   ALPHABET=(a b Z 0 9 a b Z 0 9 . . - - _ _ ' ' $'\t' / '*' '$' '\' ';' : '"' "'" + @ = é)
-  while [ "${#ids[@]}" -lt 168 ]; do
+  while [ "${#ids[@]}" -lt 174 ]; do
     gen_text
     while [[ $TEXT == [[:blank:]]* ]]; do TEXT=${TEXT:1}; done
     while [[ $TEXT == *[[:blank:]] ]]; do TEXT=${TEXT%?}; done
@@ -786,7 +786,7 @@ id_pins() (
   done
   return "$bad"
 )
-check "property (168 ids): every id validator, table reader and id cleaner that stays agrees with item_id_valid, except on . .. and a leading -" id_pins
+check "property (174 ids): every id validator, table reader and id cleaner that stays agrees with item_id_valid, except on . .. and a leading -" id_pins
 
 IR="$P/ir"; mkdir -p "$IR"; git -C "$IR" init -q; git -C "$IR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
 BASE0=$(git -C "$IR" rev-parse HEAD)
@@ -1096,7 +1096,63 @@ check "ITEM gate: a missing helper with items/ present denies docs/plan too" wit
 check "ITEM gate: a helper that defines no item_resolve denies code edits" with_h "$HC" denied "$IR" "$SRC"
 NH; rmdir "$PL/items" 2>/dev/null || rm -rf "$PL/items"; printf 'plan\n' > "$PL/plan.md"; printf '20/12/2026\n%s\n' "$(git hash-object -- "$PL/plan.md")" > "$PL/APPROVED"
 check "ITEM gate: a missing helper without items/ leaves the legacy gate working" with_h "$HC" allowed "$IR" "$SRC"
+NH; fresh_items_repo; approve_item feat-a; on_branch item/feat-a
+sed 's/^item_shared_hash()/gone()/' "$H/item-dir.sh" > "$HC/item-dir.sh"
+check "ITEM gate: a helper with no item_shared_hash denies code edits" with_h "$HC" denied "$IR" "$SRC"
+inherited_hash() ( item_shared_hash() { shared_hash "$IR"; }; export IR; export -f item_shared_hash shared_hash; with_h "$HC" denied "$IR" "$SRC" )
+check "ITEM gate: an inherited item_shared_hash does not stand in for the helper's" inherited_hash
 rm -rf "$HC"
+
+sh_is() { local got rc=0; got=$(. "$H/item-dir.sh"; item_shared_hash "$IR") || rc=$?; [ "$rc $got" = "$1 $2" ]; }
+sh_fails() { ! (. "$H/item-dir.sh"; item_shared_hash "$IR" >/dev/null); }
+fresh_items_repo
+check "ITEM shared hash: item_shared_hash prints what the recipe here gives" sh_is 0 "$(shared_hash "$IR")"
+for sf in intent architecture security; do
+  fresh_items_repo; rm "$IR/docs/plan/$sf.md"
+  check "ITEM shared hash: a missing $sf.md fails with no output" sh_is 1 ''
+  fresh_items_repo; relink "$IR/docs/plan/$sf.md"
+  check "ITEM shared hash: a linked $sf.md fails with no output" sh_is 1 ''
+done
+FG=$(mktemp -d); fresh_items_repo; approve_item feat-a; on_branch item/feat-a
+for k in 'hash-object --no-filters -- */intent.md*' '*--stdin*'; do
+  fake_git "$FG" "$k"
+  PATH="$FG:$PATH" check "ITEM shared hash: a failing git reaches the caller: $k" sh_fails
+  PATH="$FG:$PATH" check "ITEM gate: a failing git hash of the shared files denies code edits: $k" denied "$IR" "$SRC"
+done
+rm -rf "$FG"
+
+plain_file() { [ -f "$1" ] && [ ! -L "$1" ]; }
+line_of() { sed -n "$1p" "$2" | tr -d '\r \t'; }
+markers_match() {
+  local d="$IR/docs/plan" i="$IR/docs/plan/items/feat-a" f
+  for f in "$d"/{APPROVED,intent.md,architecture.md,security.md} "$i"/{APPROVED,plan.md}; do plain_file "$f" || return 1; done
+  [ "$(line_of 2 "$d/APPROVED")" = "$(shared_hash "$IR")" ] && [ "$(line_of 3 "$i/APPROVED")" = feat-a ] &&
+    [ "$(line_of 2 "$i/APPROVED")" = "$(git hash-object -- "$i/plan.md")" ]
+}
+disturb() {
+  [ $((RANDOM % 8)) = 0 ] && [ -f "$1" ] || return 0
+  case $((RANDOM % 6)) in
+    0) echo more >> "$1" ;;
+    1) rm "$1" ;;
+    2) relink "$1" ;;
+    3) sed -i 's/$/\r/' "$1" ;;
+    4) sed -i '2s/.*/ \t& \t/' "$1" ;;
+    5) sed -i '2d' "$1" ;;
+  esac
+}
+marker_property() {
+  local i f want got yes=0 no=0
+  for i in $(seq 120); do
+    fresh_items_repo; approve_item feat-a; approve_item bug-7; on_branch item/feat-a
+    for f in intent.md architecture.md security.md APPROVED items/feat-a/plan.md items/feat-a/APPROVED; do disturb "$IR/docs/plan/$f"; done
+    [ $((RANDOM % 8)) != 0 ] || cp "$IR/docs/plan/items/bug-7/APPROVED" "$IR/docs/plan/items/feat-a/APPROVED"
+    if markers_match; then want=allowed; yes=$((yes+1)); else want=denied; no=$((no+1)); fi
+    $want "$IR" "$SRC" || { echo "case $i: wanted $want"; (cd "$IR/docs/plan" && grep -r . APPROVED items/feat-a); return 1; }
+  done
+  echo "allow: $yes, deny: $no"; [ "$yes" -ge 20 ] && [ "$no" -ge 20 ]
+}
+seed_rng 20261227
+check "ITEM property (120 cases): the gate allows a code edit exactly when the recipe here says both markers match" marker_property
 
 ID="$H/item-dir.sh"
 idrun() { out=$(CLAUDE_PROJECT_DIR="$IR" bash "$ID" 2>/dev/null); echo "$out|$?"; }

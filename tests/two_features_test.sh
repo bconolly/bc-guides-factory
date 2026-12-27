@@ -6,8 +6,7 @@ pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
 W=$(mktemp -d) || exit 1; trap 'drop_scratch "$W"' EXIT
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+own_git_env
 P="$W/p"; H="$P/.claude/hooks"; R="$P"; G="$P"
 eval "$(sed -n '/^gate() {/,/^allowed()/p' "$ROOT/tests/hooks_test.sh")"
 eval "$(grep -E '^(stopcheck|blocked|allowed_stop|pcheck|pblocked|pallowed)\(\)' "$ROOT/tests/hooks_test.sh")"
