@@ -837,24 +837,27 @@ published() {
   now="$(capsrc "$2" "$1")"
   [ -f "$now" ] && { [ "$(sha256sum < "$now")" = "${kept[$1]}" ] || grep -qxF "${kept[$1]%% *}  $1" "$cap/released.sha256"; }
 }
+shipped() { published "$1" "$UF" || published "$1" "$UF3" || [ "$(sha256sum < "$OLD/$1")" = "${kept[$1]}" ]; }
 excused() {
   [ "$was_fit" = 1 ] && [ -n "${lost[$1]:-}" ] || return 1
   if [ "$1" = "$SCOPEREL" ]; then
-    [ "${lost[$1]}" = open ] && [ -n "$was_lines" ] && [ "${kept[$1]}" = "$(sha256sum < "$2/capabilities/active-security/seed/$1")" ]
-  else published "$1" "$2" || grep -qxF -- "${kept[$1]%% *}  $1" <<<"$was_lines"; fi
+    [ "${lost[$1]}" = open ] && [ "${kept[$1]}" = "$(sha256sum < "$2/capabilities/active-security/seed/$1")" ]
+  else published "$1" "$2" || { grep -qxF -- "${kept[$1]%% *}  $1" <<<"$was_lines" && shipped "$1"; }; fi
 }
-lose_marks() {
-  local f
-  for f in ${readable[@]+"${readable[@]}"}; do mark_read "$f" || { lost[$f]=1; [ -z "$was_lines" ] || lost[$f]=fit; }; done
-  case "${lost[$SCOPEREL]:-}" in fit|open) lost[$SCOPEREL]=fit; ! rec_usable || lost[$SCOPEREL]=open ;; esac
+after_step() {
+  case "$1" in damage|junk|crlf) ;; *) return 0 ;; esac
+  local f; for f in ${readable[@]+"${readable[@]}"}; do mark_read "$f" || lost[$f]=1; done
+  [ "$was_fit" = 1 ] || [ -z "${lost[$SCOPEREL]:-}" ] || ! rec_usable || lost[$SCOPEREL]=open
 }
-after_step() { case "$1" in damage|junk) lose_marks ;; esac; }
-find_marks() { local f; for f in "${!lost[@]}"; do ! mark_read "$f" || unset "lost[$f]"; done; }
+find_marks() {
+  local f; for f in "${!lost[@]}"; do ! mark_read "$f" || unset "lost[$f]"; done
+  [ -z "${lost[$SCOPEREL]:-}" ] || rec_usable || lost[$SCOPEREL]=1
+}
 note_kept() { kept[$1]="$(sha256sum < "$U/$1")"; unset "lost[$1]"; }
 declare -A kept=() lost=(); upproject "$U"; echo mine >> "$U/$SPY"; uun; note_kept "$SPY"
-crlf; note_record; lose_marks
+note_record; crlf; after_step crlf
 check "the model keeps protecting a file whose mark a CRLF record still holds" eval '[ "${readable[*]}" = "$SPY" ] && [ -z "${lost[$SPY]:-}" ]'
-damage empty; lose_marks; noted="${lost[$SPY]:-}"; dropped install >/dev/null 2>&1; find_marks
+note_record; damage empty; after_step damage; noted="${lost[$SPY]:-}"; dropped install >/dev/null 2>&1; find_marks
 now_current; upinstall "$U"; note_kept "$SPY"; lost[$SPY]=1; note_record
 check "the model excuses content a usable record held, though the running version never published it" eval '! published "$SPY" "$UF3" && excused "$SPY" "$UF3"'
 damage empty; note_record
@@ -866,17 +869,18 @@ check "the model protects the file again once an uninstall reports it as kept" t
 echo "older release of $SPY" > "$U/$SPY"; note_kept "$SPY"
 check "the model counts a listed release as published only for a version that ships the file" eval 'published "$SPY" "$UF3" && ! published "$SPY" "$UFD"'
 add_junk() { echo junk >> "$U/$REC"; }
-step() { note_record; "${@:2}"; after_step "$1"; note_record; }
+step() { note_record; "${@:2}"; after_step "$1"; find_marks; note_record; }
 unmarked() { printf '%s  %s\n' "$ZERO" "$RUNREL" > "$U/$REC"; }
 seed_kept() { upproject "$U"; echo mine >> "$U/$SCOPEREL"; echo mine >> "$U/$RUNREL"; uun; cp "$UC/seed/$SCOPEREL" "$U/$SCOPEREL"; note_kept "$SCOPEREL"; }
-seed_kept; step damage damage cut; step junk add_junk; cut_then_junk=0; ! excused "$SCOPEREL" "$UF" || cut_then_junk=1
-step damage damage empty; step install unmarked
-check "the model excuses a seed after damage left a usable record, not after an unusable one that an install rewrote" eval '[ $cut_then_junk = 1 ] && ! excused "$SCOPEREL" "$UF"'
-seed_kept; step damage damage cut; step junk add_junk
-check "the model excuses a seed only as the shipped placeholder, while there is a record to use" eval '! (kept[$SCOPEREL]=other; excused "$SCOPEREL" "$UF") && ! (was_lines=; excused "$SCOPEREL" "$UF")'
-seed_kept; step damage damage cut; step install unmarked; by_install=0; ! excused "$SCOPEREL" "$UF" || by_install=1
-seed_kept; add_junk; step damage damage empty; step junk unmarked
-check "the model never excuses a seed for what an install wrote, or for a mark lost from an unusable record" eval '[ $by_install = 0 ] && ! excused "$SCOPEREL" "$UF"'
+opened=0
+seed_kept; step damage damage cut; step crlf crlf; ! excused "$SCOPEREL" "$UF" || opened=1
+seed_kept; step junk add_junk; step crlf crlf; step damage damage cut; step damage damage cut; step junk add_junk; ! excused "$SCOPEREL" "$UF" || opened=$((opened+1))
+check "the model excuses a seed once a damage, junk or crlf step makes an unusable record usable without its mark" test "$opened" = 2
+seed_kept; step damage damage empty; step install unmarked; step crlf crlf; by_install=0; ! excused "$SCOPEREL" "$UF" || by_install=1
+seed_kept; step damage damage cut; step crlf crlf; step damage damage empty; step install unmarked
+check "the model excuses no seed for what an install wrote, nor anything but the shipped placeholder" eval '[ $by_install = 0 ] && ! excused "$SCOPEREL" "$UF" && seed_kept && step damage damage cut && step crlf crlf && ! (kept[$SCOPEREL]=other; excused "$SCOPEREL" "$UF")'
+upproject "$U"; echo mine >> "$U/$SPY"; note_kept "$SPY"; lost[$SPY]=1; printf '%s  %s\n' "${kept[$SPY]%% *}" "$SPY" > "$U/$REC"; note_record
+check "the model excuses no edit because a usable record holds its hash" eval '! excused "$SPY" "$UF3"'
 unset kept lost
 held=0; reported=0; CASES=30
 PATHS=("${OWNED[@]}" "$SCOPEREL")
