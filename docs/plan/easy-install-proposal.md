@@ -8,6 +8,8 @@ date: 24/12/2026
 
 The owner answered every question and approved this proposal on 24/12/2026. The slices are now in `docs/plan/items/FEAT-easy-install/`, which is the source of truth from here. The rest is the evidence and the build detail.
 
+On 27/12/2026 the owner cut the one-command download (S49-T1, S49-T3, AC-146, AC-149) and upgrading inside Claude Code (part of AC-145). Text below about either is history.
+
 ## Intent
 
 What I intend to do is let someone who is not very technical add Armature to a project by typing a few lines in Claude Code and answering questions in chat, with every safety feature still in place.

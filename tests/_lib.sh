@@ -19,8 +19,11 @@ absent() {
   [ $? -eq 1 ]
 }
 split_part() {
+  local suite n
+  suite=${1#ARMATURE_}; suite=$(tr A-Z a-z <<<"${suite%_PART}")
+  n=$(sed -n "s/^split=.*[ ']$suite:\([2-9]\)[ '].*/\1/p" "${BASH_SOURCE[0]%/*}/run-all.sh")
   PART=${!1-}
-  [ -z "${!1+set}" ] || [ "$PART" = 1 ] || [ "$PART" = 2 ] || { echo "$1 must be 1 or 2, or unset, got '$PART'" >&2; exit 2; }
+  [ -z "${!1+set}" ] || [[ $PART =~ ^[1-9]$ && $PART -le $n ]] || { echo "$1 must be 1 to $n, or unset, got '$PART'" >&2; exit 2; }
   unset "$1"
 }
 in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
@@ -193,10 +196,16 @@ take_back() { [ "${#UNPRIV[@]}" = 0 ] || chown -R "$(id -u):$(id -g)" "$1"; }
 drop_scratch() { chmod -R u+rwX "$1" 2>/dev/null; rm -rf "$1"; }
 tree_of() { (cd "$1" && find . -type f -exec sha256sum {} + | LC_ALL=C sort && find . | LC_ALL=C sort); }
 skill_cmd() { local c; c=$(grep -o '`[^`]*`' "$1" | grep -F -- "$2") && [[ $c != *$'\n'* ]] && c=${c#\`} && printf '%s\n' "${c%\`}"; }
-ROOT_AT='git hash-object --stdin)" > docs/plan/APPROVED'; ITEM_AT='"$b" > docs/plan/items/<id>/APPROVED'
+ROOT_AT='"$h" > docs/plan/APPROVED'; ITEM_AT='"$b" > docs/plan/items/<id>/APPROVED'
 ARCH_AT='mkdir -p docs/plan/archive'; LEGACY_AT='mkdir -p docs/plan && printf'
 PLAN_AT='> docs/plan/items/<id>/plan.md'; SEC_AT='> docs/plan/items/<id>/security.md'
 CLR=.claude/skills/plan-approval/check-links.sh
+own_git_env() { export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; }
+fake_git() {
+  local dir=$1 real; real=$(command -v git) || return 1
+  printf '#!/bin/sh\ncase "$*" in %s) "%s" "$@"; exit 1 ;; esac\nexec "%s" "$@"\n' "${2// /\\ }" "$real" "$real" > "$dir/git" &&
+    chmod +x "$dir/git" && "$dir/git" --version >/dev/null
+}
 cl_install() { mkdir -p "$1/.claude/hooks" "$1/.claude/skills/plan-approval" && cp "$ROOT/template/.claude/hooks/item-dir.sh" "$1/.claude/hooks/" && cp "$ROOT/template/$CLR" "$1/$CLR"; }
 PHEAD=$'# Plan\n\n## Slices and tasks\n\n| Task id | Name | Slice | AC ids | Files | Size | Properties |\n|---|---|---|---|---|---|---|'
 GHEAD=$'| task | state | turn | verdicts |\n|---|---|---|---|'

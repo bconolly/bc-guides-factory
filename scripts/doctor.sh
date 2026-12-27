@@ -132,7 +132,7 @@ sandbox_checks() {
   [ -z "$sandbox_gone" ] || echo "Claude Code's Bash sandbox is on in .claude/settings.json and needs bubblewrap and socat (missing:$sandbox_gone). Claude Code refuses to start without them."
   { [ "$wsl1" = 0 ] && found bwrap; } || return 0
   if bwrap_starts; then ok "bwrap starts"; return 0; fi
-  miss "bwrap start" required "bubblewrap is installed but cannot start here, so Claude Code would refuse to start. Ubuntu's AppArmor can cause this, and so can running this inside a sandbox. See https://code.claude.com/docs/en/sandbox-troubleshooting" "" "" ""
+  miss "bwrap start" required "bubblewrap is installed but cannot start here, so Claude Code would refuse to start. Ubuntu's AppArmor can cause this, and so can running this inside a sandbox. On Ubuntu, see https://code.claude.com/docs/en/sandbox-troubleshooting#apparmor-restriction-stops-bubblewrap" "" "" ""
 }
 computer_checks() {
   claude_code

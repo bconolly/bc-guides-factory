@@ -7,7 +7,7 @@ pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
 . "$ROOT/tests/_seed.sh" || exit 1
 W=$(mktemp -d); trap 'drop_scratch "$W"' EXIT
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+own_git_env
 
 APPROVE=$(skill_cmd "$APPROVAL" "$ROOT_AT")
 check "plan-approval documents one command for the root marker" test "$(grep -c . <<<"$APPROVE")" = 1
@@ -179,6 +179,12 @@ case_ "repro lines and removal notes may hold a pipe" 'removal "$(grow T1 done)"
 for f in APPROVED plan.md progress.md deferred.md; do
   case_ "a NUL byte in $f is refused" 'printf "x\0\n" >> "$A/$f"' says "archive/F1/$f holds a NUL byte"
   case_ "a CR inside a line of $f is refused" 'printf "x\ry\n" >> "$A/$f"' says "archive/F1/$f holds a NUL byte or a CR inside a line"
+done
+for k in 'hash-object --no-filters -- */intent.md*' '*--stdin*'; do
+  fresh; mkdir "$W/fakegit"
+  check "the fake git works: $k" fake_git "$W/fakegit" "$k"
+  PATH="$W/fakegit:$PATH" check "a failing git hash of the shared files is refused: $k" says 'git cannot hash the shared files'
+  rm -r "${W:?}/fakegit"
 done
 case_ "a NUL byte in the root marker is refused" 'printf "x\0\n" >> "$P/docs/plan/APPROVED"' says 'docs/plan/APPROVED holds a NUL byte'
 

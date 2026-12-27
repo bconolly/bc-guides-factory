@@ -32,7 +32,7 @@ I'm Brenden Conolly and I run BC Guides. I have 30 years in technology and speci
 ## The workflow
 
 <p align="center">
-  <img src="docs/brand/workflow/workflow.svg" alt="Armature workflow: interview, UX, architecture and security, then your approval at the amber approval step, then a build, review and fix loop that stops after three turns and asks you, ending in a pull request" width="900">
+  <img src="docs/brand/workflow/workflow.svg" alt="Armature workflow, top to bottom: a crab walks through interview, UX mockups, architecture and security, then waits at an amber gate for your approval. Once you approve, it goes round a build, review and fix loop that stops after three turns and asks you, and a passing build ends as a pull request" width="560">
 </p>
 
 Plan first, then build and check.
@@ -102,7 +102,7 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
 | Existing code read first (optional) | n/a | `existing-code` skill, read-only, writes `docs/plan/existing-code.md` for the interview to read |
 | Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test (or, for a behaviour-preserving change such as a rename, a change route), a one-row plan you approve, then `build-slice` with both reviewers |
-| Closing a finished feature or bug, before merge | n/a | `close-feature` skill: folds it into the shared plan files, archives it, asks for your yes, then runs `close-check.sh` |
+| Closing a finished feature or bug, before merge | n/a | `close-feature` skill: folds it into the shared plan files, archives it, asks for your yes, then runs `close-check.sh`. Closing also works from a cloud session |
 | Re-run a fixed task list after a harness change (optional) | n/a | `eval-set` skill and `docs/eval-tasks.md`: tasks and criteria taken from real failures, re-run after any change to an agent, skill or hook |
 | Shared agent workflow for other recurring work (optional) | n/a | `new-factory` skill: notice, plan, shadow run, then improve, with a one-page brief in `docs/factories/` |
 | Clean up a change for reuse, simplification, efficiency and altitude (optional) | n/a | `/simplify` skill: four read-only review angles, fixes go to the `techmarine` agent. Unproven |
