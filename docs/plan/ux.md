@@ -566,3 +566,13 @@ Backed out (exit 0):
 - FEAT-cloud-merge/AC-13: One real close in a cloud session, with `main` moved, is recorded in `docs/evals.md`. Follow-up after merge.
 
 FEAT-cloud-merge/AC-13 is not met yet: see the intent.
+
+# Plainer mockups from the artificer (FEAT-deslop) acceptance criteria, added 27/12/2026
+
+No screens of our own. A sample screen and its empty state are in the item's archived `mockups/`.
+
+- FEAT-deslop/AC-1: `artificer.md` holds all seven rules as worded in the archived `architecture.md`. A test names a key phrase from each and fails if one is missing.
+- FEAT-deslop/AC-2: Every line in `artificer.md` before this change is still there, unchanged.
+- FEAT-deslop/AC-3: The template and root copies are byte-identical, and the owner accepted the root copy.
+- FEAT-deslop/AC-4: `docs/harness-changes/FEAT-deslop.md` has a row for each changed harness path.
+- FEAT-deslop/AC-5: The owner is shown a sample screen, with its empty state, made by the artificer with the new rules. Phone and desktop screenshots are included, or the report says there was no browser.

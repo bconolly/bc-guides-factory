@@ -419,3 +419,13 @@ Added 27/12/2026. No sign-in, secret, role or dependency is added. One new permi
 | Cloud merge: Script to screen | Information disclosure: a token in the remote address | The address and git's own fetch errors are never printed | FEAT-cloud-merge-T2 | mitigated: `tests/merge_main_test.sh` unreachable-origin test with a token in the address, 27/12/2026 |
 
 Residual, accepted by the owner on 26/12/2026: an agent can already merge with `git pull`; `origin` can be changed; the yes before backing out is an instruction, not a lock.
+
+# Plainer mockups from the artificer (FEAT-deslop) security
+
+Added 27/12/2026. No sign-in, role, secret, permission, tool, network call or dependency is added.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Artificer rules: Outside web text to an agent file | Tampering: text from the post or skill carries instructions into the agent | The rules are in our own words, the exact text is in the archived `architecture.md` for approval, and nothing is installed | Both reviewers compare the diff with the archived `architecture.md`; hidden character lint | mitigated: both reviewers matched the seven lines to the archived `architecture.md`, and the lint passes |
+| Artificer rules: Agent file to its existing guards | Elevation of privilege: an edit weakens the self-contained, stop, write-only-under-`docs/plan/` or data rule | Lines are only added | AC-2: the diff has no removed line; existing checks unchanged | mitigated: 7 lines added, 0 removed in each copy |
+| Artificer rules: Root `.claude/` copy | Tampering: the installed copy differs from the reviewed one | Byte comparison, and the owner accepts the copy | AC-3: existing check in `tests/template_test.sh` | mitigated: same blob, and the owner accepted FEAT-deslop-T1-sec-1 on 26/12/2026 |

@@ -266,3 +266,9 @@ When two features close at about the same time, the second needs `main` in its o
 Not done yet: FEAT-cloud-merge/AC-13, one real close in a cloud session, recorded in `docs/evals.md`. It needs the merged script, so it follows the merge (owner, "Follow-up after merge", 26/12/2026).
 
 Out of scope: merging anything into `main`, approving anything, unattended runs, removing or narrowing a deny rule, and the merge after an overlap wait, before an item is approved, which still needs a terminal.
+
+# Plainer mockups from the artificer (FEAT-deslop), added 27/12/2026
+
+The artificer has seven more rules, so its mockups have less text and decoration, no invented data, and the states and behaviour a build needs. They came from a public post and skill on fixing AI-generated UI, rewritten in our own words. The owner's words, 26/12/2026: "See what we can add to our UX agent". Success: FEAT-deslop/AC-1 to FEAT-deslop/AC-5.
+
+Out of scope: installing that skill, its rules on tooltips, logos, icon sets and input hints, changes to the `ux` skill or `armature.css`, and checking a built app's UI.
