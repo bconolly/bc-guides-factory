@@ -48,6 +48,7 @@ repo_install() { local r; r=$(new); base_install "$r"; repo "$r"; }
 old_repo() { local r; r=$(base_repo); git -C "$r" rm -rqf .claude/harness-base; git -C "$r" commit -qm "strip base"; printf '%s' "$r"; }
 upc() { local t="$1"; shift; env -u CLAUDECODE bash "$ROOT/install.sh" --upgrade --commit "$@" "$t" </dev/null 2>&1; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+UNSURE='PLAN GATE NOT CHECKED: jq is missing, or .claude/settings.json is not valid JSON.'
 if in_part 1; then
 fw=$(new); printf '#!/bin/sh\nexit 1\n' > "$fw/mktemp"; chmod +x "$fw/mktemp"
 out=$(PATH="$fw:$PATH" bash -c "$(grep '^new()' "$0"); d=\$(new); echo next-ran" 2>/dev/null); rc=$?
@@ -547,6 +548,82 @@ check "codeowners: no reminder once every rule line is replaced, though the head
 mv "$d/.github/CODEOWNERS" "$d/owners"; echo 'x @your-github-handle' > "$d/placeholder"; ln -s ../placeholder "$d/.github/CODEOWNERS"
 check "codeowners: a symbolic link is not read, so no reminder" "[ \"\$(reminders \"\$(up $d)\")\" = 0 ]"
 
+
+gate_block() { printf '%s\n' "$1" | sed -n '/^PLAN GATE/,$p'; }
+gate_last() { printf '%s\n' "$1" | awk '/^PLAN GATE/ { seen = 1; if (prev !~ /^(Done|A dry run)/) bad = 1; next } seen && !/^(  |Added )/ { bad = 1 } { prev = $0 } END { exit !(seen && !bad) }'; }
+gate_says() { gate_block "$out" | grep -qF -- "$1"; }
+gate_run() { out=$(bash "$ROOT/install.sh" "$@" </dev/null 2>&1); rc=$?; }
+OFF='PLAN GATE NOT ACTIVE: nothing stops code edits before a plan is approved.'
+S=.claude/settings.json; H=.claude/settings.harness.json
+own_settings() { local d; d=$(new); base_install "$d"; echo '{"model":"mine"}' > "$d/$S"; printf '%s' "$d"; }
+d=$(new); base_install "$d"; gate_run "$d"
+check "gate: an active gate prints no warning" "[ $rc -eq 0 ] && ! grep -q 'PLAN GATE' <<<\"\$out\" && [ ! -e $d/$H ]"
+d=$(repo); mkdir "$d/.claude"; echo '{"model":"mine"}' > "$d/$S"; cp "$d/$S" "$d/mine"
+out=$(printf "$UPANS" | bash "$ROOT/install.sh" --commit "$d" 2>&1); rc=$?
+check "gate: settings without the hook warn last, after Done, and exit 0" "[ $rc -eq 0 ] && gate_last \"\$out\" && gate_says \"\$OFF\" && gate_says 'Missing: $S does not run .claude/hooks/plan-gate.sh before edits.'"
+check "gate: the owner's settings are unchanged and the template's are saved beside them, not committed" "cmp -s $d/mine $d/$S && cmp -s $ROOT/template/$S $d/$H && gate_says \"template's version is in $H\" && ! git -C $d ls-files | grep -qx $H && ! git -C $d status --porcelain | grep -q harness.json"
+echo old > "$d/$H"; gate_run --commit "$d"
+check "gate: an already set-up project warns again and leaves the saved file as it was" "[ $rc -eq 0 ] && gate_last \"\$out\" && grep -q 'Already set up' <<<\"\$out\" && gate_says '$H already exists, so it was left as it is.' && [ \"\$(cat $d/$H)\" = old ]"
+out=$(up "$d" --commit); rc=$?
+check "gate: an upgrade with nothing to change warns last and the saved file does not stop it" "[ $rc -eq 0 ] && gate_last \"\$out\" && grep -q '^Upgrade: 0 replaced, 0 added' <<<\"\$out\" && ! git -C $d ls-files | grep -qx $H"
+for kind in link folder; do
+  d=$(own_settings); echo victim > "$d/victim"
+  if [ $kind = link ]; then ln -s ../victim "$d/$H"; else mkdir "$d/$H"; fi
+  gate_run "$d"
+  check "gate: a $kind named settings.harness.json is left alone" "[ $rc -eq 0 ] && gate_says 'already exists' && [ \"\$(cat $d/victim)\" = victim ] && { [ -L $d/$H ] || [ -d $d/$H ]; }"
+done
+d=$(own_settings); before=$(tree_of "$d"); out=$(up "$d" --dry-run); rc=$?
+check "gate: a dry run says it would add the template's settings and writes nothing" "[ $rc -eq 0 ] && gate_last \"\$out\" && gate_says \"\$OFF\" && gate_says 'would add $H ' && [ \"\$before\" = \"\$(tree_of $d)\" ]"
+d=$(new); base_install "$d"; age "$d" "$S" '{}'; out=$(up "$d" --dry-run)
+check "gate: a dry run judges what the upgrade would leave, so settings it would replace do not warn" "grep -q 'would replace $S' <<<\"\$out\" && ! grep -q 'PLAN GATE' <<<\"\$out\""
+d=$(new); base_install "$d"; rm "$d/.claude/hooks/plan-gate.sh"; ln -s format.sh "$d/.claude/hooks/plan-gate.sh"; gate_run "$d"
+check "gate: a hook that is not a normal file is named, and no settings copy is saved" "[ $rc -eq 0 ] && gate_last \"\$out\" && gate_says 'Missing: .claude/hooks/plan-gate.sh is not in the project.' && ! gate_says 'does not run' && [ ! -e $d/$H ]"
+d=$(new); base_install "$d"; sed -i '1s/{/{"disableAllHooks": true,/' "$d/$S"; gate_run "$d"
+check "gate: disableAllHooks is named" "gate_last \"\$out\" && gate_says 'Missing: \"disableAllHooks\" is true in $S, so no hook runs.' && ! gate_says 'does not run'"
+for bad in '' '{"hooks":' '{} {}'; do
+  d=$(new); base_install "$d"; printf '%s' "$bad" > "$d/$S"; gate_run "$d"
+  check "gate: settings '$bad' are reported as not checked" "[ $rc -eq 0 ] && [ \"\$(gate_block \"\$out\")\" = \"\$UNSURE\" ] && [ ! -e $d/$H ]"
+done
+nj=$(new); ln -s /usr/bin/* /bin/* "$nj"/ 2>/dev/null; rm -f -- "${nj:?}/jq"
+d=$(new); base_install "$d"; out=$(PATH="$nj" bash "$ROOT/install.sh" "$d" </dev/null 2>&1); rc=$?
+check "gate: without jq the gate is not checked, never active" "[ $rc -eq 0 ] && gate_last \"\$out\" && [ \"\$(gate_block \"\$out\")\" = \"\$UNSURE\" ]"
+rm -rf "$nj"
+d=$(own_settings); printf '{"hooks":{"PreToolUse":[{"matcher":"\\u001b[31mODD","hooks":[{"type":"command","command":"ODD \\u001b]0;x"}]}]}}' > "$d/$S"; gate_run "$d"
+check "gate: no text from the settings reaches the terminal" "gate_says \"\$OFF\" && ! grep -q -e ODD -e \$'\\e' <<<\"\$out\""
+check "gate: the installer never says the sandbox is on" "! grep -qiE 'sandbox (is )?(on|active|enabled)' <<<\"\$out\""
+d=$(new); out=$(bash "$ROOT/install.sh" --help "$d" </dev/null 2>&1); rc=$?
+check "--help prints the usage, changes nothing and exits 0" "[ $rc -eq 0 ] && grep -q '^Usage: ./install.sh \\[--help' <<<\"\$out\" && [ -z \"\$(ls -A $d)\" ]"
+gate_run --help "$d/not-there"
+check "--help does not look at the target folder" "[ $rc -eq 0 ] && grep -q '^Usage:' <<<\"\$out\""
+
+seed_rng 20261227
+TPL='bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/plan-gate.sh\"'
+hook_entry() { local m=""; [ "$1" = none ] || m="\"matcher\":$1,"; printf '{%s"hooks":[{"type":"command","command":"%s"}]}' "$m" "$2"; }
+d=$(new); base_install "$d"; bad=0; on=0; off=0
+for ((n = 0; n < 40; n++)); do
+  pick '"Edit|Write|NotebookEdit|MultiEdit"' '"Edit|Write"' '"Write|Edit"' '"*"' '""' none; all=$PICK
+  pick '"Edit"' '"Write"' '"Bash"' '"MultiEdit|NotebookEdit"' '"EditWrite"' 7; part=$PICK
+  pick "$TPL" '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/plan-gate.sh' '.claude/hooks/plan-gate.sh'; good=$PICK
+  pick 'echo .claude/hooks/plan-gate.sh' "$TPL || true" 'bash .claude/hooks/format.sh' 'bash /tmp/.claude/hooks/plan-gate.sh'; other=$PICK
+  active=0; event=PreToolUse; disabled=""
+  case $((RANDOM % 8)) in
+    0|1) list=$(hook_entry "$all" "$good"); active=1 ;;
+    2) list="$(hook_entry '"Edit"' "$good"),$(hook_entry '"Write"' "$good")"; active=1 ;;
+    3) list=$(hook_entry "$part" "$good") ;;
+    4) list=$(hook_entry "$all" "$other") ;;
+    5) list=$(hook_entry "$all" "$good"); pick PostToolUse Stop; event=$PICK ;;
+    6) list=$(hook_entry "$all" "$good"); disabled='"disableAllHooks":true,' ;;
+    7) pick '"x"' 'null' '{}' '{"hooks":"x"}' '{"hooks":[1,null]}' '[]'; list=$PICK ;;
+  esac
+  [ -n "$disabled" ] || { pick '' '"disableAllHooks":false,'; disabled=$PICK; }
+  json="{$disabled\"hooks\":{\"$event\":[$list]}}"
+  ((RANDOM % 8)) || { pick '[]' '"x"' '{"hooks":[]}' '{"hooks":"x"}' '{"hooks":{"PreToolUse":{}}}'; json=$PICK; active=0; }
+  printf '%s\n' "$json" > "$d/$S"; printf '%s\n' "$json" > "$d/mine"; rm -f "$d/$H"
+  gate_run --no-commit "$d"
+  if [ $active = 1 ]; then on=$((on+1)); ! grep -q 'PLAN GATE' <<<"$out" && [ ! -e "$d/$H" ]
+  else off=$((off+1)); gate_last "$out" && gate_says "$OFF" && [ -f "$d/$H" ]; fi && [ $rc -eq 0 ] && cmp -s "$d/mine" "$d/$S" || { bad=$((bad+1)); echo "  case $n expected active=$active: $json"; }
+done
+check "gate: property: the warning prints exactly when the gate is off and the settings never change (40 generated files, $on on, $off off)" "[ $bad -eq 0 ] && [ $on -gt 5 ] && [ $off -gt 5 ]"
 fi
 if in_part 2; then
 # --- Base record: the installer notes what it wrote, so --upgrade can tell the owner's edits from old template text ---
@@ -1444,7 +1521,7 @@ EW='is empty, but the template'
 for flag in '' --reconfigure; do
   d=$(new); base_install "$d"; : > "$d/.claude/settings.json"; : > "$d/docs/evals.md"
   out=$(printf "$UPANS" | env -u CLAUDECODE bash "$ROOT/install.sh" $flag "$d" 2>&1); rc=$?
-  check "empty file: a ${flag:-plain re-run} warns by name, keeps it and finishes" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -qF -- \"Warning: $d/.claude/settings.json $EW\" && [ ! -s $d/.claude/settings.json ] && [ \$(printf '%s' \"\$out\" | grep -c '$EW') -eq 1 ] && printf '%s' \"\$out\" | tail -1 | grep -q '^Done'"
+  check "empty file: a ${flag:-plain re-run} warns by name, keeps it and finishes" "[ $rc -eq 0 ] && printf '%s' \"\$out\" | grep -qF -- \"Warning: $d/.claude/settings.json $EW\" && [ ! -s $d/.claude/settings.json ] && [ \$(printf '%s' \"\$out\" | grep -c '$EW') -eq 1 ] && [[ \$(printf '%s' \"\$out\" | tail -2) == Done*\$'\n'\"\$UNSURE\" ]]"
 done
 d=$(new); base_install "$d"; out=$(bash "$ROOT/install.sh" "$d" </dev/null 2>&1)
 check "empty file: no warning when nothing under .claude is empty" "! printf '%s' \"\$out\" | grep -q '$EW'"
@@ -1613,7 +1690,7 @@ for ((n = 0; n < 24; n++)); do
   notes=$(printf '%s\n' "$p" | grep '^  note: ')
   same_as notes "$notes" "$(printf '%s\n' "$out" | grep '^  note: ')"
   same_as 'exclude lines' "$(listed_excl "$p")" "$(LC_ALL=C comm -13 <(printf '%s\n' "$xwas") <(excl "$d"))"
-  want="$(count "$(listed "$plan" replace)") to replace, $(count "$(listed "$plan" add | grep -vx CLAUDE.harness.md)") to add, $(count "$(listed "$plan" keep)") to keep, $(count "$(listed "$plan" remove)") to remove if you say yes, $(count "$(listed "$plan" 'leave out|not add')") left out, $(printf '%s\n' "$out" | sed -n 's/^Upgrade: .* \([0-9]*\) unchanged\.$/\1/p') unchanged."
+  want="$(count "$(listed "$plan" replace)") to replace, $(count "$(listed "$plan" add | grep -vx -e CLAUDE.harness.md -e .claude/settings.harness.json)") to add, $(count "$(listed "$plan" keep)") to keep, $(count "$(listed "$plan" remove)") to remove if you say yes, $(count "$(listed "$plan" 'leave out|not add')") left out, $(printf '%s\n' "$out" | sed -n 's/^Upgrade: .* \([0-9]*\) unchanged\.$/\1/p') unchanged."
   same_as 'closing counts' "$(printf '%s\n' "$plan" | sed -n 's/^Dry run: \(.*\) Nothing was changed\.$/\1/p')" "$want"
   [ -z "$(listed "$plan" keep)" ] || nk=$((nk+1)); [ -z "$(listed "$plan" remove)" ] || nr=$((nr+1)); [ -z "$(listed "$plan" 'leave out')" ] || nl=$((nl+1))
   [ -z "$(listed "$plan" 'not add')" ] || na=$((na+1)); [ -z "$lines" ] || nc=$((nc+1)); [ -z "$notes" ] || no=$((no+1))

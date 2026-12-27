@@ -12,6 +12,16 @@ To do it by hand instead, copy the contents of `template/` into the project root
 
 While `.github/CODEOWNERS` still has `@your-github-handle` on a line that is not a comment, both installers end an install or upgrade with a reminder to replace it.
 
+## Plan gate warning (bash installer only)
+
+After an install, an upgrade or a dry run, `install.sh` checks whether the plan gate is active. If it is not, the last lines printed start with `PLAN GATE NOT ACTIVE` and say what is missing. If `jq` is missing, or `.claude/settings.json` cannot be read as JSON, they start with `PLAN GATE NOT CHECKED`. The exit code does not change.
+
+Active means that `.claude/hooks/plan-gate.sh` is a normal file, `disableAllHooks` is not `true`, and `PreToolUse` entries run that file for both `Edit` and `Write`. The command must be the file alone, with or without `bash` or `sh` in front and `$CLAUDE_PROJECT_DIR` in the path: a command with anything after the file, such as `|| true`, does not count. The matcher must be left out, `""`, `*`, `.*`, or name `Edit` and `Write` exactly, separated by `|`. Other patterns are not evaluated, so they warn.
+
+When the settings are the cause, the template's version is saved as `.claude/settings.harness.json`, never over anything with that name. Your `.claude/settings.json` is only read. In a git repo the saved copy is listed in `.git/info/exclude` and is not committed. A dry run judges the files the upgrade would leave behind and only says it would add the copy. Copy the parts you need into your file, then delete the copy.
+
+`install.sh --help` prints the usage and changes nothing.
+
 ## Answers file (`--answers <file>`, bash installer only)
 
 `install.sh --answers <file> [target-dir]` takes the six answers from a file and asks nothing. The file is plain text with one `key=value` line for each key, in any order:
