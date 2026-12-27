@@ -54,6 +54,7 @@
     "deny": [
       "Bash(git push:*)",
       "Bash(git merge:*)",
+      "Bash(bash .claude/skills/close-feature/merge-main.sh*)",
       "Bash(git rebase:*)",
       "Bash(git config:*)",
       "Bash(git -c:*)",

@@ -670,3 +670,16 @@ No change to the installer or to anything a project receives.
 - `split` in `tests/run-all.sh` is the one place that gives the number of parts of a suite: three for install, two for root_upgrade. `split_part` in `tests/_lib.sh` reads it.
 - GitHub runs eight shared test jobs, `suites (1)` to `suites (8)`. All eight belong in the required checks on main, because a change of weights can move a suite to another job.
 - The owner's decisions, D-S54-1 and D-S54-2, and the measurements are in `docs/plan/archive/FEAT-install-speed/architecture.md`.
+
+# Closing a feature from a cloud session (FEAT-cloud-merge) architecture
+
+Added 27/12/2026. The full design, with every refusal, is in the item's archived `architecture.md`.
+
+- **The script:** `merge-main.sh` in `close-feature` takes no argument but `--back-out`. It checks, fetches `origin`'s `main` by its full name, fixes the commit id, opens an uncommitted merge of exactly that commit and removes the root `APPROVED`. It never commits, pushes, resolves a conflict or approves. It needs git 2.38 or later.
+- **The item:** found only through `item_resolve` and `item_named` in `item-dir.sh`, live or archived. `item_named` now also reports how many items matched, so two matches are refused. What `item-dir.sh` answers to the gate is unchanged.
+- **Exits:** 0 merged with no conflicts, or backed out. 1 merged, with conflicts. 2 refused, nothing changed. 3 `main` is already in. 4 failed part-way. Any other code counts as 4. `OWNER TERMINAL` marks a refusal that only the owner's own terminal can get past.
+- **Partial copies,** as in a cloud session, get the whole history first. Then `main` is fetched once more on its own.
+- **Git's settings:** hooks, both files and those set in git's settings, `fsmonitor`, remembered conflict answers and autostash are off, and the merge method is fixed. Password helpers stay allowed (owner, 27/12/2026).
+- **Backing out** needs an open merge of `origin`'s `main`. It deletes conflict work, so the skill asks the owner first and it is not pre-approved.
+- **The permission:** the skill's header pre-approves the one exact command. No deny rule changed, and unattended runs deny the script.
+- **`git pull` stays open** as a known gap, because a deny would also block `git pull --ff-only` (owner, 25/12/2026).
