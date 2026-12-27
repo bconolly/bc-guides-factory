@@ -419,3 +419,16 @@ Added 27/12/2026. No sign-in, secret, role or dependency is added. One new permi
 | Cloud merge: Script to screen | Information disclosure: a token in the remote address | The address and git's own fetch errors are never printed | FEAT-cloud-merge-T2 | mitigated: `tests/merge_main_test.sh` unreachable-origin test with a token in the address, 27/12/2026 |
 
 Residual, accepted by the owner on 26/12/2026: an agent can already merge with `git pull`; `origin` can be changed; the yes before backing out is an instruction, not a lock.
+
+# One copy of each check (FEAT-dry) security
+
+Added 27/12/2026. No sign-in, role, secret, permission, network call or dependency is added. No plan gate decision changed.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| One copy: Edit request to the plan gate | Elevation of privilege: moving the shared-files hash lets an unapproved edit through | The gate still refuses links, missing files and an empty hash. It clears the function names before it loads `item-dir.sh`, and refuses if one is missing | FEAT-dry-T2: the old gate against the new one, and the existing gate checks unchanged (FEAT-dry/AC-5) | mitigated |
+| One copy: Skill to the approval answer | Spoofing: an empty or broken gate is read as "approved" | The gate must first refuse a protected file, and a yes needs exit 0 and no output. A failed or empty request is a no | FEAT-dry-T3 and FEAT-dry-T3-fix1: missing, empty, broken and always-allow gates, and no `jq` (FEAT-dry/AC-2) | mitigated |
+| One copy: Approval command to the marker | Tampering: the marker holds a hash the gate reads differently, or an empty one | One hash form, taken before the write. If Git fails, the plan hash can still be empty, and the gate refuses such a marker | FEAT-dry-T2, FEAT-dry-T3: the documented commands are run, then the gate is asked (FEAT-dry/AC-3, FEAT-dry/AC-4) | mitigated |
+| One copy: Root `.claude/` copies | Tampering: the installed copy differs from the reviewed one | Byte comparison in tests, for Markdown as well as scripts, and the owner accepts each task's files | FEAT-dry-T1 (FEAT-dry/AC-12), FEAT-dry-T2 and FEAT-dry-T3 (FEAT-dry/AC-11) | mitigated |
+
+Residual, recorded and not planned: a helper that runs `exit 0` while it loads ends the gate with no refusal, which allows the edit (`FEAT-dry.FEAT-dry-T2-sec-12`). `check-approved.sh` can answer differently from the real hook when Git's own variables are inherited or in a separate worktree. The hook still decides each edit.
