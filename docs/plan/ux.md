@@ -636,3 +636,13 @@ No screens.
 - FEAT-mac-runner/AC-3: With `setsid`, behaviour is unchanged.
 - FEAT-mac-runner/AC-4: The benchmark tools still refuse without `setsid`, before any claude call.
 - FEAT-mac-runner/AC-5: The three autonomous tests pass on a macOS CI job.
+
+# Plainer mockups from the artificer (FEAT-deslop) acceptance criteria, added 27/12/2026
+
+No screens of our own. A sample screen and its empty state are in the item's archived `mockups/`.
+
+- FEAT-deslop/AC-1: `artificer.md` holds all seven rules as worded in the archived `architecture.md`. A test names a key phrase from each and fails if one is missing.
+- FEAT-deslop/AC-2: Every line in `artificer.md` before this change is still there, unchanged.
+- FEAT-deslop/AC-3: The template and root copies are byte-identical, and the owner accepted the root copy.
+- FEAT-deslop/AC-4: `docs/harness-changes/FEAT-deslop.md` has a row for each changed harness path.
+- FEAT-deslop/AC-5: The owner is shown a sample screen, with its empty state, made by the artificer with the new rules. Phone and desktop screenshots are included, or the report says there was no browser.

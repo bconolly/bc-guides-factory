@@ -286,3 +286,9 @@ Out of scope: running these checks in this repo's own CI, `yarn`, `pnpm` and Pyt
 # Unattended runs on a stock Mac (FEAT-mac-runner), added 27/12/2026
 
 The unattended runner refused to start on macOS, which does not ship `setsid`. The owner approved the fix by card on 27/12/2026. It replaces the choice "Refuse, document" of 13/12/2026 for the runner only; the benchmark tools still require `setsid`. Success: FEAT-mac-runner/AC-1 to FEAT-mac-runner/AC-5.
+
+# Plainer mockups from the artificer (FEAT-deslop), added 27/12/2026
+
+The artificer has seven more rules, so its mockups have less text and decoration, no invented data, and the states and behaviour a build needs. They came from a public post and skill on fixing AI-generated UI, rewritten in our own words. The owner's words, 26/12/2026: "See what we can add to our UX agent". Success: FEAT-deslop/AC-1 to FEAT-deslop/AC-5.
+
+Out of scope: installing that skill, its rules on tooltips, logos, icon sets and input hints, changes to the `ux` skill or `armature.css`, and checking a built app's UI.
