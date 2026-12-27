@@ -566,3 +566,35 @@ Backed out (exit 0):
 - FEAT-cloud-merge/AC-13: One real close in a cloud session, with `main` moved, is recorded in `docs/evals.md`. Follow-up after merge.
 
 FEAT-cloud-merge/AC-13 is not met yet: see the intent.
+
+# UX: one copy of each check (FEAT-dry), added 27/12/2026
+
+No screens. The users are the owner and agents in the owner's session.
+
+The plan is approved and unchanged:
+
+    $ bash .claude/skills/plan-approval/check-approved.sh
+    approved
+
+It is not. The reason is the gate's own, and the exit code is 1:
+
+    $ bash .claude/skills/plan-approval/check-approved.sh
+    check-approved: Plan changed since approval (or the marker has no hash). ...
+
+The gate cannot be trusted to answer:
+
+    $ bash .claude/skills/plan-approval/check-approved.sh
+    check-approved: the plan gate did not refuse a protected file
+
+## Acceptance criteria (FEAT-dry)
+
+- FEAT-dry/AC-1: One command says whether the plan is approved and unchanged. It says yes exactly when the plan gate would allow a code edit. `build-slice`, `bugfix` and `intent-interview` use it and compare no plan hash themselves.
+- FEAT-dry/AC-2: That command says no when the gate is missing, empty, broken or fails to refuse a protected file, and when `jq` is missing.
+- FEAT-dry/AC-3: A plan with Windows line endings, approved with the documented commands, opens the gate with and without a Git `text` attribute.
+- FEAT-dry/AC-4: The shared-files hash recipe is in one shipped script. The gate, the close check and the approval command all use it.
+- FEAT-dry/AC-5: No plan gate decision changes. The old and new gates give the same answer for generated projects, and every existing gate check passes with its assertion unchanged.
+- FEAT-dry/AC-10: Copies that stay are pinned: the id patterns agree with each other, and the data rule is present in every file that has it today.
+- FEAT-dry/AC-11: Each changed file under `template/.claude/` has a byte-identical root copy that the owner accepted, and a harness row.
+- FEAT-dry/AC-12: Every file the template ships under `.claude/agents` and `.claude/skills` is byte-identical at the root. The test fails when one drifts, and when it finds no files to compare.
+
+The other six were dropped by the owner: see the intent.

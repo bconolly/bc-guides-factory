@@ -266,3 +266,11 @@ When two features close at about the same time, the second needs `main` in its o
 Not done yet: FEAT-cloud-merge/AC-13, one real close in a cloud session, recorded in `docs/evals.md`. It needs the merged script, so it follows the merge (owner, "Follow-up after merge", 26/12/2026).
 
 Out of scope: merging anything into `main`, approving anything, unattended runs, removing or narrowing a deny rule, and the merge after an overlap wait, before an item is approved, which still needs a terminal.
+
+# One copy of each check (FEAT-dry), added 27/12/2026
+
+Older copies of the plan approval check had drifted apart: the approval command and the plan gate hashed a plan with Windows line endings differently, so an approved plan could stay blocked. Now one command says whether a plan is approved, by asking the gate itself, and the shared-files hash is made in one place. No plan gate decision changed. Success: FEAT-dry/AC-1 to FEAT-dry/AC-5 and FEAT-dry/AC-10 to FEAT-dry/AC-12.
+
+Dropped by the owner on 27/12/2026, so those copies stay as they are: FEAT-dry/AC-6 to FEAT-dry/AC-9, FEAT-dry/AC-13 and FEAT-dry/AC-14.
+
+Out of scope: new checks beyond the one that finds a drifted copy, and merging lists or patterns that only look alike.

@@ -7,6 +7,7 @@
 | FEAT-dry-T7 | building | 0 | base: 09ffff8a55d926bc5086a04537cf6dbd1f522873 |
 | FEAT-dry-T3 | done | 1 | base: 8595c3a90e4caa308f89d76ef9e5facab5683379, head: c18cbe754ca57d231051c525ffff4f43ce04acc0, code: PASS, sec: CHANGES, owner accepted FEAT-dry-T3-sec-1, FEAT-dry-T3-sec-2, FEAT-dry-T3-sec-3, FEAT-dry-T3-sec-4, FEAT-dry-T3-sec-5, FEAT-dry-T3-sec-6, FEAT-dry-T3-sec-7, FEAT-dry-T3-sec-8, FEAT-dry-T3-sec-9, FEAT-dry-T3-sec-10, FEAT-dry-T3-sec-11, FEAT-dry-T3-sec-12, 27/12/2026, deferred: 4, closed: code-1@1d, code-2@1d, sec-1@1a, sec-2@1a, sec-3@1a, sec-4@1a, sec-5@1a, sec-6@1a, sec-7@1a, sec-8@1a, sec-9@1a, sec-10@1a, sec-11@1a, sec-12@1a, sec-13@1d, sec-14@1d, msg: "Yes, accept all ten (Recommended)", msg: "Yes, accept both (Recommended)" |
 | FEAT-dry-T3-fix1 | done | 1 | base: 109bac857b57f04d05927d387b47e68c16f7a639, cause: FEAT-dry-T3, head: eeb7dd9239e63d00d45bfeee0788bd9bd0c813c3, code: PASS, sec: CHANGES, owner accepted FEAT-dry-T3-fix1-sec-1, FEAT-dry-T3-fix1-sec-2, FEAT-dry-T3-fix1-sec-3, 27/12/2026, deferred: 3, closed: code-1@1d, code-2@1d, sec-1@1a, sec-2@1a, sec-3@1a, sec-4@1d, msg: "Yes, accept all three (Recommended)" |
+| slice FEAT-dry | accepted, justicar skipped | 27/12/2026 | msg: "Accept, skip justicar (Recommended)" |
 
 overlap FEAT-tidy go ahead, 26/12/2026: "Go ahead (Recommended)"
 overlap FEAT-close go ahead, 26/12/2026: "Go ahead (Recommended)"
