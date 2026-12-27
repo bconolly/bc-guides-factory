@@ -282,3 +282,7 @@ Projects that install Armature get CI checks that are harder to pass by accident
 The owner accepted the work on 27/12/2026 with FEAT-ci-gates/AC-3 open: see `ux.md`.
 
 Out of scope: running these checks in this repo's own CI, `yarn`, `pnpm` and Python lock files, and fixing findings a project already has. Dropped by the owner on 27/12/2026 and on the backlog: protecting `docs/eval-tasks.md`.
+
+# Unattended runs on a stock Mac (FEAT-mac-runner), added 27/12/2026
+
+The unattended runner refused to start on macOS, which does not ship `setsid`. The owner approved the fix by card on 27/12/2026. It replaces the choice "Refuse, document" of 13/12/2026 for the runner only; the benchmark tools still require `setsid`. Success: FEAT-mac-runner/AC-1 to FEAT-mac-runner/AC-5.

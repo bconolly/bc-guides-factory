@@ -708,3 +708,12 @@ Added 27/12/2026. The full design is in the item's archived `architecture.md`. `
 - **`.semgrepignore`** is in `PROTECTED` and both `CODEOWNERS`.
 - **Only `check` is meant to be a required job.** A red `security` job warns the person merging.
 - **Upgrades:** an edited `ci.yml` and an existing `CODEOWNERS` are kept, so the owner adds those lines by hand. The scripts arrive when unedited.
+
+# Unattended runs on a stock Mac (FEAT-mac-runner) architecture
+
+Added 27/12/2026.
+
+- **`capabilities/_lib/proc.sh`** is the one place that starts and stops process groups. It uses `setsid` when present, otherwise `perl` with `POSIX::setsid` and `exec`, which keeps the process ID. With neither, the runner refuses.
+- **Benchmark tools** (`replay.sh`, `run-pilot.sh`) still require real `setsid`, because they have other Mac gaps.
+- **CI:** the `macos` job in `test.yml` runs the three autonomous tests with `/bin/bash` and a fake claude.
+- **Not proven:** claude's login with the cleared environment, the macOS sandbox with these settings, and `git commit` inside it.
