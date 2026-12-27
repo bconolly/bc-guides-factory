@@ -32,7 +32,7 @@ I'm Brenden Conolly and I run BC Guides. I have 30 years in technology and speci
 ## The workflow
 
 <p align="center">
-  <img src="docs/brand/workflow/workflow.svg" alt="Armature workflow: interview, UX, architecture and security, then your approval at the amber approval step, then a build, review and fix loop that stops after three turns and asks you, ending in a pull request" width="900">
+  <img src="docs/brand/workflow/workflow.svg" alt="Armature workflow, top to bottom: a crab walks through interview, UX mockups, architecture and security, then waits at an amber gate for your approval. Once you approve, it goes round a build, review and fix loop that stops after three turns and asks you, and a passing build ends as a pull request" width="560">
 </p>
 
 Plan first, then build and check.
