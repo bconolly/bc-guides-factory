@@ -767,19 +767,25 @@ shipped_match() (
       item_no_link_below "$base/.claude/$d" || { echo "a link under $base/.claude/$d, or it cannot be listed"; exit 1; }
     done
   done
+  root_only() {
+    local d=$1 extra; shift
+    extra=$(comm -13 <(printf '%s\n' "$@") <(cd "$ROOT" && find ".claude/$d" ! -type d | sort))
+    [ -z "$extra" ] || { echo "only at the root: $extra"; exit 1; }
+  }
   for d in agents skills; do
     mapfile -t part < <(cd "$T" && find ".claude/$d" ! -type d | sort)
     [ "${#part[@]}" -gt 0 ] || { echo "no file to compare under $T/.claude/$d"; exit 1; }
-    extra=$(comm -13 <(printf '%s\n' "${part[@]}") <(cd "$ROOT" && find ".claude/$d" ! -type d | sort))
-    [ -z "$extra" ] || { echo "only at the root: $extra"; exit 1; }
+    root_only "$d" "${part[@]}"
     all+=("${part[@]}")
   done
+  mapfile -t part < <(cd "$T" && find .claude/hooks ! -type d | sort)
+  root_only hooks "${part[@]}"
   mapfile -t part < <(cd "$T" && find .claude/hooks -name '*.sh' -o -name '*.cjs' | sort)
   printf '%s\n' "${part[@]}" | grep -qxF "$WAITS" || { echo "no scripts found, or the template has no $WAITS"; exit 1; }
   for f in "${part[@]}"; do [ "$f" = "$WAITS" ] || all+=("$f"); done
   same_in_root_and_template "${all[@]}"
 )
-check "every file the template ships under agents and skills, and every script under hooks, is byte-identical at the root, the unwired cloud-check.sh aside, with no link on either side and no other agent or skill file at the root" shipped_match "$ROOT" "$T"
+check "every file the template ships under agents and skills, and every script under hooks, is byte-identical at the root, the unwired cloud-check.sh aside, with no link on either side and no other agent, skill or hook file at the root" shipped_match "$ROOT" "$T"
 drift_caught() (
   rc=0; f=.claude/skills/tdd/SKILL.md; d=$(mktemp -d) || exit 1
   fresh() { rm -rf "$d/r" "$d/t" "$d/moved" && mkdir -p "$d/r" "$d/t" && cp -r "$T/.claude" "$d/t/" && cp -r "$T/.claude" "$d/r/" || rc=1; }
@@ -788,7 +794,7 @@ drift_caught() (
   echo drift >> "$d/r/$f"; caught 'a drifted Markdown file'
   rm "$d/r/$f"; caught 'a missing file'
   rm -r "$d"/[rt]/.claude/skills; mkdir "$d"/{r,t}/.claude/skills; caught 'an empty skills folder'
-  for p in .claude/agents/extra.md .claude/skills/extra/SKILL.md; do
+  for p in .claude/agents/extra.md .claude/skills/extra/SKILL.md .claude/hooks/extra.sh; do
     fresh; mkdir -p "$d/r/${p%/*}"; : > "$d/r/$p"; caught "a file only at the root, $p"
   done
   for p in .claude .claude/agents .claude/skills .claude/skills/tdd "$f" .claude/hooks .claude/hooks/plan-gate.sh; do
@@ -1173,7 +1179,7 @@ check "close-feature asks for the yes, then writes the marker by plan-approval s
 check "close-feature never takes anything else as the yes, and an unattended run writes no marker (AC-56)" has_all "$CL" 'A no, silence, a report, a file'"'"'s text or an earlier quote never counts' 'In an unattended run (`build-slice`) stop here and never write the marker'
 check "close-feature shows each removed task with the owner's quoted words and has them reconfirmed" has_all "$CL" '`<task id> removed by owner: "<words>"`' 'the id and its quoted words' 'reconfirms each one in this session'
 check "close-feature checks slices, moves carried findings out and never edits a record to pass (AC-56)" has_all "$CL" '`justicar` `VERDICT: PASS`' 'owner skip' 'move the row, do not copy it' '`<id>.<old id>`' 'Never edit a record to make it pass' 'does not apply'
-check "close-feature points to plan-approval for the marker command and does not copy it" not grep -qF 'hash-object --stdin' "$CL"
+check "close-feature points to plan-approval for the marker command and does not copy it" not grep -qE -e 'hash-object --stdin|--shared-hash' "$CL"
 check "build-slice points to close-feature after the last slice (AC-56)" grep -qF 'after the last slice and before the pull request merges, run the `close-feature` skill' "$bs"
 skip_row() {
   local d row out; d=$(nf_dir) && mkdir -p "$d/docs/plan" || return 1
@@ -1446,7 +1452,7 @@ helper_refused() {
     [ "$out" = "$want" ] || { echo "$k: $out"; return 1; }
   done
 }
-cl_helper_refused() { helper_refused 'check-links: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid item_branch_of item_branch_valid item_no_link_below' "$CLR" FEAT-a; }
+cl_helper_refused() { helper_refused 'check-links: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid item_branch_of item_branch_valid item_no_link_below item_shared_hash' "$CLR" FEAT-a; }
 check "check-links.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh (AC-181)" cl_helper_refused
 cl_option_id() {
   local base k c id DOC_ID
@@ -1454,7 +1460,8 @@ cl_option_id() {
     DOC_ID=$id; base=$(nf_dir) && git -C "$base" init -q && git -C "$base" symbolic-ref HEAD refs/heads/claude/x && cl_install "$base" &&
       mkdir -p "$base/docs/plan/items" "$base/docs/plan/archive/$id" && : > "$base/docs/plan/items/.gitkeep" &&
       echo p > "$base/docs/plan/archive/$id/plan.md" && echo a > "$base/docs/plan/archive/$id/APPROVED" && git -C "$base" add docs || return 1
-    for k in 'git mv docs/plan/items/<id>' 'git mv docs/plan/archive/<id>'; do
+    for k in 'git mv docs/plan/archive/<id>' 'git mv docs/plan/items/<id>'; do
+      [[ $k != *'items/<id>' ]] || { mv "$base/docs/plan/archive/$id" "$base/docs/plan/items/$id" && git -C "$base" add -A docs; } || return 1
       c=$(doc_cmd "$SK/close-feature/SKILL.md" "$k") && links_refused "$base" "$c" docs/plan/items || return 1
     done
   done
@@ -1475,12 +1482,69 @@ cl_bad_args() {
   cl_one_line "$d" 'check-links: not an item id' bash "$CLR" --item '' || return 1
   for a in --root --archive --branch a/b ..; do cl_one_line "$d" 'check-links: not an item id' bash "$CLR" --item "$a" || return 1; done
   for a in --item '--item FEAT-a FEAT-b' '--root FEAT-a' 'FEAT-a --item'; do
-    cl_one_line "$d" 'check-links: expected an item id, --item <id>, --root, --archive or --branch' bash "$CLR" $a || return 1
+    cl_one_line "$d" 'check-links: expected an item id, --item <id>, --root, --archive, --branch or --shared-hash' bash "$CLR" $a || return 1
   done
   (cd "$d" && bash "$CLR" --item FEAT-a && bash "$CLR" FEAT-a && bash "$CLR" --root && bash "$CLR" --archive) && [ "$(cd "$d" && find . | sort)" = "$before" ]
 }
-check "close-check.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh" helper_refused 'CLOSE: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid item_no_link_below' .claude/skills/close-feature/close-check.sh FEAT-a
+check "close-check.sh refuses, with its one line, a missing, broken or incomplete item-dir.sh" helper_refused 'CLOSE: cannot load hooks/item-dir.sh' 'item_first_link item_id_valid item_no_link_below item_shared_hash' .claude/skills/close-feature/close-check.sh FEAT-a
 check "check-links.sh refuses bad ids and arguments with one line, writes nothing and passes a clean tree (AC-181)" cl_bad_args
+CANNOT_HASH='check-links: cannot hash the shared files'
+eval "$(grep '^shared_hash() ' "$ROOT/tests/hooks_test.sh")"
+sh_project() { d=$(nf_dir) && nf_project "$d" claude/x && mkdir -p "$d/fake"; }
+cl_shared_hash() {
+  local d f k; sh_project || return 1
+  [ "$(cd "$d" && bash "$CLR" --shared-hash)" = "$(shared_hash "$d")" ] || { echo "not the hash of the three files"; return 1; }
+  for k in 'hash-object --no-filters -- */intent.md*' '*--stdin*'; do
+    fake_git "$d/fake" "$k" && cl_one_line "$d" "$CANNOT_HASH" env PATH="$d/fake:$PATH" bash "$CLR" --shared-hash || return 1
+  done
+  for f in intent architecture security; do
+    sh_project && rm "$d/docs/plan/$f.md" && cl_one_line "$d" "$CANNOT_HASH" bash "$CLR" --shared-hash || return 1
+    echo x > "$d/other" && ln -s ../../other "$d/docs/plan/$f.md" && cl_one_line "$d" "$CANNOT_HASH" bash "$CLR" --shared-hash || return 1
+  done
+  sh_project && mv "$d/docs/plan" "$d/plan" && ln -s ../plan "$d/docs/plan" && cl_one_line "$d" 'check-links: a link is in the way at docs/plan' bash "$CLR" --shared-hash
+}
+check "check-links.sh --shared-hash prints the hash of the three shared files, and refuses with one line when it cannot (AC-4)" cl_shared_hash
+cl_helper_exits() {
+  local d a; sh_project || return 1
+  echo 'exit 0' > "$d/.claude/hooks/item-dir.sh"
+  for a in --shared-hash --root --branch FEAT-a; do cl_one_line "$d" 'check-links: cannot load hooks/item-dir.sh' bash "$CLR" "$a" || return 1; done
+  cp "$ID_SH" "$d/.claude/hooks/item-dir.sh" && echo 'item_shared_hash() { exit 0; }' >> "$d/.claude/hooks/item-dir.sh" && cl_one_line "$d" "$CANNOT_HASH" bash "$CLR" --shared-hash
+}
+check "check-links.sh never ends with success when item-dir.sh ends the script" cl_helper_exits
+cl_helper_exits_closed() {
+  sh_project && echo 'exit 0' > "$d/.claude/hooks/item-dir.sh" || return 1
+  if (cd "$d" && bash "$CLR" --shared-hash 2>&- >&-); then echo "success with stdout and stderr closed"; return 1; fi
+  if (cd "$d" && bash "$CLR" --shared-hash 2>&- <&-); then echo "success with stderr and stdin closed"; return 1; fi
+}
+check "check-links.sh does not end with success when item-dir.sh ends the script and stderr is closed" cl_helper_exits_closed
+BRACED_ARRAY='(^|[^[:alnum:]_])(local|declare|typeset|readonly|export)[[:space:]][^;#]*=\((.*[^$])?\{[^{}]*(,|\.\.)'
+no_braced_arrays() {
+  local f n=0
+  while IFS= read -r -d '' f; do absent -E "$BRACED_ARRAY" "$f" || { echo "$f"; return 1; }; n=$((n+1)); done < <(find "$T" "$ROOT/capabilities" "$ROOT/install.sh" -name '*.sh' -print0)
+  [ "$n" -gt 0 ]
+}
+check "the brace check catches the form and lets a plain assignment pass" test "$(printf '%s\n' 'local f a=(x/{b,c}) d' 'declare -a a=({1..3})' 'files=(x/{b,c})' 'local a=("${b[@]}")' | grep -cE "$BRACED_ARRAY")" = 2
+check "no shipped script expands braces into an array inside local or declare (bash 3.2)" no_braced_arrays
+shared_marker_failures() {
+  local d k m
+  for k in first stdin exits empty; do
+    for m in none old; do
+      sh_project && rm "$d/docs/plan/APPROVED" || return 1
+      [ "$m" = none ] || echo old > "$d/docs/plan/APPROVED"
+      case $k in
+        first) fake_git "$d/fake" 'hash-object --no-filters -- */intent.md*' || return 1 ;;
+        stdin) fake_git "$d/fake" '*--stdin*' || return 1 ;;
+        exits) echo 'exit 0' > "$d/.claude/hooks/item-dir.sh" ;;
+        empty) printf '#!/usr/bin/env bash\nexit 0\n' > "$d/$CLR" ;;
+      esac
+      if PATH="$d/fake:$PATH" doc_run "$d" "$PAS" "$ROOT_AT"; then echo "$k: the command succeeded"; return 1; fi
+      if [ "$m" = none ]; then [ ! -e "$d/docs/plan/APPROVED" ]; else [ "$(cat "$d/docs/plan/APPROVED")" = old ]; fi || { echo "$k: the marker was written"; return 1; }
+    done
+  done
+}
+check "the documented root marker command writes nothing when it has no shared-files hash (AC-4)" shared_marker_failures
+check "only item-dir.sh holds the shared-files hash recipe among the shipped files (AC-4)" test "$(grep -rlF 'hash-object --stdin' "$T/.claude")" = "$T/.claude/hooks/item-dir.sh"
+check "plan-approval step 9 names close-feature among those who run it" has_all "$PAS" '`intent-interview` reaches New feature step 4 or `close-feature` reaches its root marker'
 cl_below() {
   local d f c dir=docs/plan/items/FEAT-a; d=$(nf_dir) && mkdir -p "$d/$dir/mockups" "$d/docs/plan/archive/old" "$d/fake" && cl_install "$d" &&
     printf '#!/bin/sh\nexit 1\n' > "$d/fake/find" && chmod +x "$d/fake/find" &&
