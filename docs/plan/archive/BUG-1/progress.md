@@ -4,3 +4,4 @@
 | slice BUG-1 | accepted, justicar skipped | 27/12/2026 | msg: "Skip the judge (Recommended)" |
 
 overlap FEAT-tidy go ahead, 26/12/2026: "Go ahead (Recommended)"
+overlap FEAT-tidy go ahead, 27/12/2026: "Yes, close it (Recommended)"
