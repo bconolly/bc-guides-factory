@@ -1217,6 +1217,7 @@ def item_slices_are_named():
 
 OLD_ID = re.compile(r"[A-Z]{1,6}-?[0-9]{1,4}(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*")
 NEW_ID = re.compile(r"(FEAT-[a-z0-9]|BUG-[0-9]{1,4}/FIX-[0-9])")
+NEW_TAIL = re.compile(r"T[0-9]{1,4}[a-z](?![A-Za-z0-9])|[.-](flaky-|merge)[0-9]")
 PARTS = ["FEAT", "BUG", "FIX", "S", "T", "P", "close", "ci", "a", "1", "7", "12345", "-", "-", "-", ".", "/", "_", " ",
          "fix", "code-", "sec-", "c4n words", "..", "<", "`", "|", "\n", "é", "ghp_", "AKIA", "=", "://"]
 
@@ -1246,6 +1247,31 @@ def made_ids(r):
         yield mutated(r, name)
 
 
+def made_task_id(r):
+    number = lambda: r.randint(1, 9999)
+    head = r.choice(["T%d" % number(), "S%d" % number(), "P%d-T%d" % (r.randint(1, 99), number()),
+                     "S%d-T%d" % (r.randint(1, 99), number()), "FEAT-%s-T%d" % (r.choice(["close", "ci-gates"]), number()),
+                     "BUG-%d/FIX-%d" % (r.randint(1, 99), r.randint(1, 9))])
+    letter = r.choice("abz") if re.search(r"T[0-9]+$", head) and r.random() < 0.5 else ""
+    suffix = r.choice(["", "-flaky-%d", "-merge%d", "-fix%d", "-code-%d", "-sec-%d"])
+    return head + letter + (suffix and suffix % r.randint(1, 99))
+
+
+def task_ids_are_taken_whole(root):
+    taken = set()
+    for case in range(2000):
+        name = made_task_id(rng(case))
+        assert report.is_id(name), name
+        assert records._miss_ids("after %s, and more." % name) == [name], name
+        taken.update(name.split("/"))
+    refused = refused_by_item_hooks(root, sorted(taken))
+    assert not refused, refused[:5]
+    script = '. "$1" && shift && printf "%s\\n" "$@" | awk "$IS_ID_AWK !is_id(\\$0)"'
+    helper = str(Path(root) / "template/.claude/skills/build-slice/plan-slices.sh")
+    out = subprocess.run(["bash", "-c", script, "bash", helper, *sorted(taken)], capture_output=True, text=True, check=True)
+    assert out.stdout == "", out.stdout[:200]
+
+
 def refused_by_item_hooks(root, ids):
     """Those the hooks' own id rule refuses, asked in one shell."""
     script = '. "$1" && shift && for id; do item_id_valid "$id" || printf "%s\\n" "$id"; done'
@@ -1263,9 +1289,10 @@ def ids_old_and_new():
                 old += 1
                 assert took, name
             elif took:
-                assert NEW_ID.match(name), name
+                assert NEW_ID.match(name) or NEW_TAIL.search(name), name
                 assert re.fullmatch(r"[A-Za-z0-9./-]+", name) and ".." not in name and len(name) <= report.MAX_ID, name
-                items.add(name.partition("/")[0])
+                if NEW_ID.match(name):
+                    items.add(name.partition("/")[0])
     assert old > 500 and len(items) > 500, (old, len(items))
     refused = refused_by_item_hooks(sys.argv[1], sorted(items))
     assert not refused, refused[:5]
@@ -1276,7 +1303,8 @@ def near_misses_are_refused():
     for name in ("FEAT", "FEAT-", "feat-close", "FEATURE-close", "FEAT-Close", "FEAT_close", "FEAT-close.md", "FEAT--close",
                  "FEAT-../x", "FEAT-close/plan", "FEAT-a-b-c-d-e", "FEAT-" + "a" * 13, long, "FEAT-close-T12345",
                  "BUG-7/", "BUG-7/AC-1", "BUG-7/FIX", "BUG-7/FIX-1/x", "BUG-7//FIX-1", "S1/FIX-1", "BUG/FIX-1",
-                 "docs/plan", "BUG-7/FIX-1 c4n", "c4n-words", "FEAT-close\n", "FEAT-<img>", "FEAT-a_b", "FEAT-a+b", "BUG+7/FIX-1"):
+                 "docs/plan", "S21-merge", "S9-T1-flaky", "S9-T1-flaky-12345", "P1-T3ab", "P1-T3A", "P1a", "S1-3a", "T2b-notes",
+                 "BUG-7/FIX-1 c4n", "c4n-words", "FEAT-close\n", "FEAT-<img>", "FEAT-a_b", "FEAT-a+b", "BUG+7/FIX-1"):
         assert not report.is_id(name), name
 
 
@@ -1324,6 +1352,7 @@ check "property: T1 never matches T1.9" recprop "ids_do_not_prefix_match()"
 check "an eval task naming an item task id closes its miss" recprop "item_ids_close_their_misses()"
 check "a feature item's slice is named" recprop "item_slices_are_named()"
 check "property: every id taken before is still taken, and new ones are item ids" recprop "ids_old_and_new()" "$ROOT"
+check "property: a task id is taken whole, with or without a suffix, and the shell rules take it too" recprop "task_ids_are_taken_whole(sys.argv[1])" "$ROOT"
 check "words near an item id, and overlong ids, are refused" recprop "near_misses_are_refused()"
 check "property: no table text or msg quote reaches a report" recprop "no_text_reaches_a_report()"
 timed() { timeout 60 env PYTHONPATH="$LIB:$W" python3 -B -c "from recs import *; $1()"; }
@@ -1580,6 +1609,40 @@ def the_time_limit_covers_all_records():
         assert refused(folder) == "timed out", refused(folder)
 
 
+OTHER_CASE = "a record is named in another letter case"
+
+
+def finished_features_with_mockups_are_read():
+    texts = {}
+    for i in range(40):
+        name = ITEM + "FEAT-f%d" % i
+        texts.update(pair(name, ["S1-fix1"]))
+        texts.update({"%s/mockups/screen-%d.html" % (name, n): "" for n in range(30)})
+    with project(texts) as folder:
+        assert counted(folder)["S1"][0] == 40, counted(folder)
+
+
+def every_record_of_a_tree_is_read():
+    """Whatever else lies beside and below the records, up to the entry limit."""
+    most = 0
+    for case in range(40):
+        r = rng(case)
+        texts, expected = {}, []
+        for i in range(r.randint(1, 8)):
+            name = r.choice([ITEM, OLD]) + "%s-%d" % (r.choice(["FEAT-a", "BUG", "root", "x.y_Z"]), i)
+            for n in range(r.choice([0, 3, 20, 400])):
+                texts["%s/%s%d" % (name, r.choice(["f", "mockups/s", "mockups/a/b/s", "Progress-", "plans/"]), n)] = ""
+            if r.random() < 0.8:
+                texts[name + "/progress.md"] = "text %d" % i
+                expected.append((name + "/progress.md", "text %d" % i))
+        with project(texts) as folder:
+            entries = sum(1 for parent in records.RECORD_PARENTS for _ in (folder / parent).rglob("*"))
+            assert entries < records.MAX_ENTRIES, (case, entries)
+            most = max(most, entries)
+            assert sorted((path, text) for path, text, _ in records._records(folder)) == sorted(expected), case
+    assert most > 1000, most
+
+
 def a_record_that_cannot_be_counted_is_said():
     """Never a smaller count, and never the folder's own words."""
     good = pair(ROOTED, ["S1-fix1"])
@@ -1629,10 +1692,18 @@ def a_record_that_cannot_be_counted_is_said():
             assert refused(folder) == "a progress.md is not directly inside a record folder", (name, refused(folder))
     check(linked, link(ITEM + "a/deeper"), {ITEM + "a/deeper/x": ""})
     check(linked, link(OLD + "a/b/c"), {OLD + "a/b/c/x": ""})
-    records.MAX_FOLDERS = 3
-    check("too many record folders", nothing, {ITEM + "a/x": "", ITEM + "b/x": "", OLD + "c": "", OLD + "d": ""})
-    check("too many record folders", nothing, {ITEM + "a": "", ITEM + "b": "", OLD + "c": "", OLD + "d": ""})
-    check("too many record folders", nothing, {ITEM + "a/b/c/d": ""})
+    for name in (ROOTED + "/PROGRESS.md", ITEM + "a/Progress.md", OLD + "root-1/progress.MD"):
+        check(OTHER_CASE, nothing, {name: ""})
+    check(OTHER_CASE, nothing, pair(ITEM + "a", ["T1"]), {ITEM + "a/Plan.md": ""})
+    for name in (ITEM, OLD):
+        check(OTHER_CASE, nothing, pair(name.replace("items", "Items").replace("archive", "Archive") + "a", ["T1"]))
+    with project({ROOTED + "/Progress.md": pair(ROOTED, ["S1-fix1"])[ROOTED + "/progress.md"]}) as folder:
+        assert refused(folder) == OTHER_CASE, refused(folder)
+    check("a progress.md is not directly inside a record folder", nothing, {OLD + "Progress.md": ""})
+    records.MAX_ENTRIES = 3
+    check("too many record files and folders", nothing, {ITEM + "a/x": "", ITEM + "b/x": "", OLD + "c": "", OLD + "d": ""})
+    check("too many record files and folders", nothing, {ITEM + "a": "", ITEM + "b": "", OLD + "c": "", OLD + "d": ""})
+    check("too many record files and folders", nothing, {ITEM + "a/b/c/d": ""})
 PY
 itemprop() { PYTHONPATH="$LIB:$W" python3 -B -c "from items import *; $1()" "${@:2}"; }
 printf 'echo "NO DONE ROWS TO OBSERVE"\n' > "$W/quick.sh"
@@ -1643,11 +1714,18 @@ check "property: totals do not depend on how rows are split across folders" item
 check "the order in which folders are listed changes nothing" itemprop listing_order_does_not_matter
 check "the row limit covers all records together" itemprop the_row_limit_covers_all_records "$W/quick.sh"
 check "  ...as does the time limit" timeout 30 env PYTHONPATH="$LIB:$W" python3 -B -c "from items import *; the_time_limit_covers_all_records()" "$W/quick.sh" "$W/lag.sh"
+check "40 finished features with mockups are read" itemprop finished_features_with_mockups_are_read
+check "property: every record of a generated tree under the entry limit is read" itemprop every_record_of_a_tree_is_read
 check "a record that cannot be counted makes the source unreadable" itemprop a_record_that_cannot_be_counted_is_said
 copy items; mkdir -p "$W/items/docs/plan/items/FEAT-close"
 printf '| FEAT-close-T5 | done | 1 | code: PASS, closed: none |\n' > "$W/items/docs/plan/items/FEAT-close/progress.md"
 check "the report names each record it counted" exits 0 on "$W/items" --out "$W/i1"
 check "  ...beside the root record" grep -qF 'docs/plan/progress.md:9; docs/plan/items/FEAT-close/progress.md:1)' "$W/i1/report.md"
+
+copy cased; mv "$W/cased/docs/plan/progress.md" "$W/cased/docs/plan/Progress.md"
+check "a record in another letter case: exit 1" exits 1 on "$W/cased" --out "$W/c1"
+check "  ...the report is INCOMPLETE" grep -q INCOMPLETE "$W/c1/report.md"
+why c1 "review outcomes" "a record is named in another letter case"
 
 plant() {
   local dir=$1 gitdir=$2 tree
