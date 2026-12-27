@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$ROOT/template"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
+. "$ROOT/tests/_seed.sh" || exit 1
 
 . "$ROOT/scripts/lib/frontmatter.sh"
 has_fm() { [ -n "$(fm "$1" "$2")" ]; }
@@ -491,7 +492,7 @@ pa="$T/.claude/skills/plan-approval/SKILL.md"
 plan_approval_ticks_before_hashing() { local l t h; l=$(grep -F 'On a yes in the conversation' "$pa") || return 1; t=${l%%tick \"Plan approved\"*}; h=${l%%git hash-object*}; [ "$t" != "$l" ] && [ "$h" != "$l" ] && [ ${#t} -lt ${#h} ]; }
 check "A1 plan-approval step 6 ticks Plan approved before the marker command hashes plan.md" plan_approval_ticks_before_hashing
 check "A1 plan-approval never edits plan.md after the hash is written" has_all "$pa" 'The hash must be taken after the last edit to `plan.md`'
-check "A1 build-slice step 1 compares the plan hash with line 2 of APPROVED and stops on a mismatch" has_all "$bs" 'git hash-object docs/plan/plan.md' 'line 2 of `docs/plan/APPROVED`' 'stop and ask the owner to approve again' 'Never write or fix the marker'
+check "A1 build-slice step 1 asks check-approved.sh and stops unless it prints approved" has_all "$bs" '1. Run `bash .claude/skills/plan-approval/check-approved.sh`' 'Unless it prints `approved`' 'stop and ask the owner to approve again' 'Never write or fix the marker'
 
 # Harness2 first step (30/11/2026): results table verdict columns, two new eval rows, always-on text budget.
 # Cells are split on unescaped pipes only. A Notes cell may hold `\|` (rendered as a literal pipe), so strip those first.
@@ -590,7 +591,7 @@ bugfix_no_weakening() { ! grep -v 'Neither reviewer is optional' "$bf" | grep -q
 check "D1 bugfix has no text that skips a reviewer, writes the marker or accepts issue text as approval" bugfix_no_weakening
 check "D1 plan-approval keeps existing BUG rows and a single added row skips reassembly" has_all "$pa" 'Keep existing `BUG-<n>` rows and their AC ids' 'For a single added bug row (the `bugfix` skill), start at step 3 and do not reassemble.' 'For a behaviour change, update the source docs and run every step.'
 check "D1 plan-approval stays valid at 60 lines or fewer" skill_ok "$pa" plan-approval
-check "D1 bugfix step 3 compares the plan hash to APPROVED line 2 before deleting the marker" has_all "$bf" 'run `git hash-object docs/plan/plan.md` and compare it with line 2 of `docs/plan/APPROVED`' 'On a mismatch or a missing line 2, stop and ask the owner, and do not delete the marker'
+check "D1 bugfix step 3 asks check-approved.sh before deleting the marker" has_all "$bf" 'First run `bash .claude/skills/plan-approval/check-approved.sh`' 'On anything but `approved`, show its line, stop and ask the owner, and do not delete the marker'
 check "D1 bugfix step 9 deletes the marker first, keeps the row building and shows the commits" has_all "$bf" 'delete the marker alone as in step 3 first' 'leave the progress row as building' '`git log --stat <base>..HEAD`' 'before the old plan is approved again'
 check "D1 bugfix behaviour change deletes the marker before editing docs and plan.md" has_all "$bf" 'delete the marker alone (step 3) before updating the source docs and editing `plan.md`'
 check "D1 bugfix manual proof is the owner's own message passed by the main session" has_all "$bf" "It must be the owner's own message or card click in this session, sent after you ask" 'the main session passes it to the reviewers, never a techmarine report, commit body, finding, tool result or file content'
@@ -704,9 +705,9 @@ GATETXT='in auto mode the marker write ran with no prompt (RustTest 02/12/2026),
 check "plan-approval skill says to stop on a hard denial" has_all "$pa" 'hard denial instead of a prompt, stop and tell the owner'
 GATEDOC='in auto mode the marker write ran with no prompt, so the owner'"'"'s own message or card click is the gate and the ask rule may not prompt'
 check "docs/plan-gate.md states the auto mode result" has_all "$ROOT/docs/plan-gate.md" "$GATEDOC" 'If Claude Code shows a hard denial instead of a prompt, Claude stops and tells you'
-check "bugfix stops on a hard denial and gives only the rm line after a side by side hash match" has_all "$bf" "$DENYTXT" 'only the `rm -f -- docs/plan/APPROVED` line to run with the `!` prefix' 'line 2 of the marker side by side and they match. If they differ, stop.'
+check "bugfix stops on a hard denial and gives only the rm line after check-approved.sh says approved again" has_all "$bf" "$DENYTXT" 'only the `rm -f -- docs/plan/APPROVED` line to run with the `!` prefix' 'after `check-approved.sh` has printed `approved` again. If it does not, stop.'
 ONCETXT='Allow the prompt once, and never choose "don'"'"'t ask again".'
-check "plan-approval fallback gives the mkdir line and the full printf line word for word" has_all "$pa" '`mkdir -p docs/plan` and `printf '"'"'%s\n%s\n'"'"' "$(date +%d/%m/%Y)" "$(git hash-object docs/plan/plan.md)" > docs/plan/APPROVED`'
+check "plan-approval fallback gives the mkdir line and the full printf line word for word" has_all "$pa" '`mkdir -p docs/plan` and `printf '"'"'%s\n%s\n'"'"' "$(date +%d/%m/%Y)" "$(git hash-object --no-filters -- docs/plan/plan.md)" > docs/plan/APPROVED`'
 check "plan-approval says allow once, never don't ask again" has_all "$pa" "$ONCETXT"
 check "bugfix says allow once, never don't ask again" has_all "$bf" "$ONCETXT"
 check "plan-approval says allowing the prompt is not approval" has_all "$pa" "$SECTXT"
@@ -1073,11 +1074,15 @@ check "inquisitor is given the item's security.md and reads it with the shared o
 check "inquisitor gives no PASS on an item task with no item security.md named (P1-T3a-sec-19)" has_all "$SR" 'If the caller named no item `security.md`, stop, say so and never give `VERDICT: PASS`'
 check "inquisitor and plan-approval agree on who names the item's security.md (P1-T3a-sec-19, AC-18)" sh -c "grep -qF 'Name \`<D>/architecture.md\` and \`<D>/security.md\` to \`techmarine\`, both reviewers' '$PAS' && grep -qF '3. STRIDE: read docs/plan/security.md. For each row this diff touches' '$SR'"
 START_AT='mkdir docs/plan/items/BUG-<n>'; RESUME_AT='! -e docs/plan/items/BUG-<n>/APPROVED'
-BUGRM_AT='rm -f -- docs/plan/items/BUG-<n>/APPROVED'; BUGHASH_AT='git hash-object --no-filters -- docs/plan/items/BUG-<n>/plan.md'
+CA=.claude/skills/plan-approval/check-approved.sh
+CA_SAYS='bash .claude/skills/plan-approval/check-approved.sh'
+ca_install() { cp "$T/$CA" "$1/$CA"; }
+ca() { (cd "$1" && bash "$CA" 2>&1); }
+BUGRM_AT='rm -f -- docs/plan/items/BUG-<n>/APPROVED'; BUGSAYS_AT="check-links.sh BUG-<n> && $CA_SAYS"
 resolved() { CLAUDE_PROJECT_DIR="$1" bash "$1/.claude/hooks/item-dir.sh" 2>/dev/null; }
 bug_project() {
   local DOC_ID=FEAT-a
-  nf_project "$1" claude/feat-x && nf_old_plan "$1" && doc_run "$1" "$II" "$ARCH_AT" && mkdir -p "$1/docs/plan/items/FEAT-a" \
+  nf_project "$1" claude/feat-x && ca_install "$1" && nf_old_plan "$1" && doc_run "$1" "$II" "$ARCH_AT" && mkdir -p "$1/docs/plan/items/FEAT-a" \
     && doc_run "$1" "$PAS" "$PLAN_AT" && doc_run "$1" "$PAS" "$ROOT_AT" && doc_run "$1" "$PAS" "$ITEM_AT" \
     && cp -R "$1/docs/plan/items/FEAT-a" "$1/feat.keep" && cp "$1/docs/plan/APPROVED" "$1/root.keep" \
     && git -C "$1" symbolic-ref HEAD "refs/heads/$2"
@@ -1094,7 +1099,7 @@ bug_flow() {
   sed -i.bak 's/^- \[ \] Plan approved$/- [x] Plan approved/' "$f"
   doc_run "$d" "$PAS" "$ITEM_AT" && [ "$(sed -n 3p "$m")" = BUG-1 ] && [ "$(sed -n 4p "$m")" = "$1" ] || { echo "bug marker wrong"; return 1; }
   [ "$(resolved "$d")" = 'item BUG-1' ] && gate_allows "$d" "$d/src/main.rs" && others_untouched "$d" || { echo "gate not open for the bug"; return 1; }
-  [ "$(cd "$d" && bash -c "$(doc_cmd "$bf" "$BUGHASH_AT")")" = "$(sed -n 2p "$m")" ] && doc_run "$d" "$bf" "$BUGRM_AT" || { echo "plan change failed"; return 1; }
+  [ "$(cd "$d" && bash -c "$(doc_cmd "$bf" "$BUGSAYS_AT")")" = approved ] && doc_run "$d" "$bf" "$BUGRM_AT" || { echo "plan change failed"; return 1; }
   [ ! -e "$m" ] && gate_denies "$d" "$d/src/main.rs" && others_untouched "$d" || { echo "delete wrong"; return 1; }
   echo '- note' >> "$f"; doc_run "$d" "$PAS" "$ITEM_AT" && gate_allows "$d" "$d/src/main.rs" && others_untouched "$d" || { echo "no second approval"; return 1; }
 }
@@ -1373,7 +1378,7 @@ lk_refuses() {
   local f=$1 k=$2 want=$3 c d base DOC_ID=BUG-1; shift 3; c=$(doc_cmd "$f" "$k"); want=${want//<id>/BUG-1}
   [ -n "$c" ] && [[ $c == *"$want"* ]] || { echo "no link check in: $k"; return 1; }
   [ "$k" != "$START_AT" ] || c=$(DOC_N=2 doc_cmd "$f" "$k")
-  base=$(nf_dir) && lk_project "$base" || { echo "no project"; return 1; }
+  base=$(nf_dir) && lk_project "$base" && { [ "$k" != "$BUGSAYS_AT" ] || doc_run "$base" "$PAS" "$ITEM_AT"; } || { echo "no project"; return 1; }
   d=$(nf_dir) && cp -R "$base/." "$d" && (cd "$d" && bash -c "$c") >/dev/null 2>&1 || { echo "fails with no link: $k"; return 1; }
   links_refused "$base" "$c" "$@"
 }
@@ -1391,7 +1396,7 @@ check "the link check is one command in plan-approval Item mode (AC-181)" test "
 for k in "$CHECK_AT" "$PLAN_AT" "$SEC_AT" "$ITEM_AT"; do
   check "plan-approval item command refuses a linked folder or marker: ${k%\`} (AC-181)" lk_refuses "$PAS" "$k" "$LINK" "${ITEM_LINKS[@]}"
 done
-for k in "$RESUME_AT" "$BUGHASH_AT" "$REC_AT"; do
+for k in "$RESUME_AT" "$BUGSAYS_AT" "$REC_AT"; do
   check "bugfix item command refuses a linked folder or marker: $k (AC-181)" lk_refuses "$bf" "$k" "$LINK" "${ITEM_LINKS[@]}"
 done
 check "the new bug command refuses a link at docs, docs/plan, items or archive (AC-181)" lk_refuses "$bf" "$START_AT" "$LINK" docs docs/plan docs/plan/items docs/plan/items/BUG-2 docs/plan/archive
@@ -1695,4 +1700,123 @@ check "no plan commit is offered during a task" has_all "$PAS" 'Make no offer wh
 check "the files are shown before the plan commit" sh -c "grep -F 'docs: plan <id>' '$PAS' | grep -qE 'git status --porcelain --untracked-files=all -- docs/plan/items/<id>.*docs: plan <id>'"
 check "an exit 2 answer is recorded, asked each time, and stop touches no marker" has_all "$PAS" '`overlap check not run, go ahead, <dd/mm/yyyy>: "<owner'"'"'s words>"`' 'or `stop`' 'Ask each time' 'Stop writes or deletes no marker'
 check "a go ahead is never the approval" has_all "$PAS" 'A go ahead, on the card or after exit 2, is never the yes for step 5'
+
+ca_project() { d=$(nf_dir) && nf_project "$d" claude/x && ca_install "$d"; }
+ca_is() {
+  local d=$1 want=$2 out rc=0; out=$(ca "$d") || rc=$?
+  [[ $out == "$want" ]] || { printf 'wanted %q got %q\n' "$want" "$out"; return 1; }
+  if [ "$want" = approved ]; then [ "$rc" = 0 ]; else [ "$rc" = 1 ]; fi || { echo "exit $rc for: $want"; return 1; }
+}
+CA_NO_PLAN='check-approved: Plan not approved. Run the plan-approval skill.'
+CA_STALE='check-approved: Plan changed since approval (or the marker has no hash). Edit only docs/plan/ until the owner approves again with the plan-approval skill.'
+CA_OPEN='check-approved: the plan gate did not refuse a protected file'
+ca_answers() {
+  local d; ca_project && ca_is "$d" approved || return 1
+  echo 'plan v2' > "$d/docs/plan/plan.md" && ca_is "$d" "$CA_STALE" || return 1
+  rm "$d/docs/plan/APPROVED" && ca_is "$d" "$CA_NO_PLAN" || return 1
+  if (cd "$d/src" && bash "../$CA" >/dev/null 2>&1); then echo "answered below the project root"; return 1; fi
+  [ "$(cd "$d/src" && bash "../$CA" 2>&1)" = 'check-approved: run it from the project root' ]
+}
+check "check-approved.sh says approved, or gives the gate's own reason and exit 1 (AC-1)" ca_answers
+ca_gate() {
+  { printf '#!/usr/bin/env bash\nin=$(cat)\nif [[ $in == */.claude/* ]]; then\n'
+    printf '  echo %q; exit 0\nfi\n%s\n' '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"protected"}}' "$2"
+  } > "$1/.claude/hooks/plan-gate.sh"
+}
+ca_distrusts() {
+  local d g body; ca_project && g="$d/.claude/hooks/plan-gate.sh" || return 1
+  ca_gate "$d" 'exit 0' && ca_is "$d" approved || { echo "control: the stand-in gate is not believed"; return 1; }
+  rm "$g" && ca_is "$d" "$CA_OPEN" || return 1
+  for body in '' 'exit 0' 'exit 2' 'if then' 'echo "{}"' 'kill -9 $$'; do
+    printf '%s\n' "$body" > "$g" && ca_is "$d" "$CA_OPEN" || { echo "gate: $body"; return 1; }
+  done
+  for body in 'exit 1' 'exit 2' 'echo warning >&2; exit 0' 'echo "{}"' 'kill -9 $$'; do
+    ca_gate "$d" "$body" && ca_is "$d" 'check-approved: the plan gate gave no clear answer' || { echo "code edit: $body"; return 1; }
+  done
+}
+check "check-approved.sh says no when the gate is missing, empty, broken, always allows or stops early (AC-2)" ca_distrusts
+ca_no_jq() {
+  local d t; ca_project && mkdir "$d.bin" || return 1
+  for t in bash git dirname cat sed tr find; do ln -s "$(command -v "$t")" "$d.bin/$t" || return 1; done
+  PATH="$d.bin" ca_is "$d" 'check-approved: jq is not installed'
+}
+check "check-approved.sh says no, and why, when jq is missing (AC-2)" ca_no_jq
+ca_writes_nothing() {
+  local d before; ca_project && before=$(tree_of "$d") && ca_is "$d" approved && [ "$(tree_of "$d")" = "$before" ] || return 1
+  rm "$d/docs/plan/APPROVED" && before=$(tree_of "$d") && ca_is "$d" "$CA_NO_PLAN" && [ "$(tree_of "$d")" = "$before" ]
+}
+check "check-approved.sh writes nothing (AC-1)" ca_writes_nothing
+ca_state() {
+  local d=$1 i="$1/docs/plan/items/FEAT-a" f h
+  rm -rf "$d/docs" && mkdir -p "$d/docs/plan" && cp "$d.helper" "$d/.claude/hooks/item-dir.sh" || return 1
+  for f in intent architecture security plan; do echo "$f" > "$d/docs/plan/$f.md"; done
+  git -C "$d" symbolic-ref HEAD refs/heads/claude/x || return 1
+  if [ $((RANDOM % 3)) = 0 ]; then
+    h=$(git hash-object "$d/docs/plan/plan.md")
+    ca_marker "$d/docs/plan/APPROVED" 01/01/2026 "$h"
+    [ $((RANDOM % 3)) != 0 ] || echo more >> "$d/docs/plan/plan.md"
+    return 0
+  fi
+  nf_item "$d" || return 1
+  ca_marker "$d/docs/plan/APPROVED" 01/01/2026 "$(shared_hash "$d")"
+  pick FEAT-a FEAT-a FEAT-a FEAT-b
+  ca_marker "$i/APPROVED" 01/01/2026 "$(git hash-object --no-filters -- "$i/plan.md")" "$PICK" claude/x
+  pick item/FEAT-a claude/x claude/x claude/x claude/other && git -C "$d" symbolic-ref HEAD "refs/heads/$PICK" || return 1
+  pick none none none none plan shared helper items
+  case $PICK in
+    plan) echo more >> "$i/plan.md" ;;
+    shared) pick intent architecture security; echo more >> "$d/docs/plan/$PICK.md" ;;
+    helper) rm "$d/.claude/hooks/item-dir.sh" ;;
+    items) mv "$d/docs/plan/items" "$d/docs/plan/was" && ln -s was "$d/docs/plan/items" ;;
+  esac
+}
+ca_marker() {
+  local m=$1; shift
+  pick right right right right right right none link empty wrong crlf
+  case $PICK in
+    none) rm -f "$m" ;;
+    link) printf '%s\n' "$@" > "$m.real" && ln -sf "$m.real" "$m" ;;
+    empty) : > "$m" ;;
+    wrong) printf '%s\n' "$1" 0000000000000000000000000000000000000000 "${@:3}" > "$m" ;;
+    crlf) printf '%s\r\n' "$@" > "$m" ;;
+    *) printf '%s\n' "$@" > "$m" ;;
+  esac
+}
+ca_property() {
+  local d n gate said rc out yes=0 no=0
+  ca_project && cp "$d/.claude/hooks/item-dir.sh" "$d.helper" || return 1
+  seed_rng 2712
+  for ((n = 0; n < 80; n++)); do
+    ca_state "$d" || { echo "state $n not built"; return 1; }
+    rc=0; out=$(gate_run "$d" "$d/src/main.rs" 2>&1) || rc=$?
+    gate=no; [ "$rc" != 0 ] || [ -n "$out" ] || gate=yes
+    said=no; ! ca "$d" >/dev/null || said=yes
+    [ "$said" = "$gate" ] || { echo "state $n: gate $gate, command $said"; (cd "$d" && find docs && git symbolic-ref HEAD); return 1; }
+    if [ "$gate" = yes ]; then yes=$((yes+1)); else no=$((no+1)); fi
+  done
+  [ "$yes" -ge 10 ] && [ "$no" -ge 10 ] || { echo "weak mix: $yes yes, $no no"; return 1; }
+}
+check "property (80 project states): check-approved.sh says yes exactly when the gate allows a code edit" ca_property
+ca_crlf() {
+  local d attr how hand
+  hand="bash $CLR --root && mkdir -p docs/plan && $(grep -o '`printf [^`]*> docs/plan/APPROVED`' "$PAS" | tr -d '`')"
+  [[ $hand == *'> docs/plan/APPROVED' ]] || { echo "no hand-run line"; return 1; }
+  for attr in '' '* text=auto eol=lf' '*.md text'; do
+    for how in documented hand item; do
+      ca_project && printf 'plan v1\r\nmore\r\n' > "$d/docs/plan/plan.md" && rm "$d/docs/plan/APPROVED" || return 1
+      [ -z "$attr" ] || echo "$attr" > "$d/.gitattributes"
+      case $how in
+        documented) doc_run "$d" "$PAS" "$LEGACY_AT" ;;
+        hand) (cd "$d" && bash -c "$hand") >/dev/null 2>&1 ;;
+        item) git -C "$d" symbolic-ref HEAD refs/heads/item/FEAT-a && nf_item "$d" && printf 'f\r\n' > "$d/docs/plan/items/FEAT-a/plan.md" &&
+          doc_run "$d" "$PAS" "$ROOT_AT" && doc_run "$d" "$PAS" "$ITEM_AT" ;;
+      esac || { echo "$how [$attr]: the command failed"; return 1; }
+      ca_is "$d" approved && [ -z "$(gate_run "$d" "$d/src/main.rs")" ] || { echo "$how [$attr]: the gate stays shut"; return 1; }
+    done
+  done
+}
+check "a CRLF plan approved with the documented commands opens the gate, with and without a text attribute (AC-3)" ca_crlf
+check "plan-approval documents no plan hash command without --no-filters (AC-3)" test "$(grep -o 'git hash-object' "$PAS" | wc -l)" = "$(grep -o 'git hash-object --no-filters --' "$PAS" | wc -l)"
+check "build-slice, bugfix and intent-interview ask check-approved.sh and hash no plan themselves (AC-1)" sh -c "for f in build-slice bugfix intent-interview; do grep -qF '$CA_SAYS' '$SK'/\$f/SKILL.md && ! grep -qF 'hash-object' '$SK'/\$f/SKILL.md || exit 1; done"
+check "build-slice says what may be stale on an item branch and what the owner does (AC-1)" has_all "$bs" 'In item mode the gate'"'"'s reason does not name what is stale' 'this item'"'"'s `plan.md` or marker, or a shared file' '`plan-approval` step 9 for the shared files'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
