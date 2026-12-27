@@ -1,0 +1,18 @@
+# Progress
+
+| Task | Status | Turn | Verdicts |
+|---|---|---|---|
+| FEAT-ci-gates-T1 | done | 2 | base: 3a4d4899105119da9599482dcdd579768bcb6229, head: 54ba3562c1feed0d8079d7e2a71286cb5b929caf, code: PASS, sec: CHANGES, owner accepted FEAT-ci-gates-T1-sec-1, FEAT-ci-gates-T1-sec-2, FEAT-ci-gates-T1-sec-3, 26/12/2026, deferred: 3, closed: code-1@2f, code-2@2f, code-3@2f, sec-1@2a, sec-2@2a, sec-3@2a, sec-4@2f, sec-5@2f, sec-6@1d, sec-7@1d, sec-8@2d, msg: "Yes" |
+| FEAT-ci-gates-T2 | done | 3 | base: cdbaf30a2e84a08b04993ec30d92b1ed7cbce403, head: 45379605e549cfa473d931d4913244152bf9f5ed, code: PASS, sec: CHANGES, owner accepted FEAT-ci-gates-T2-sec-7, FEAT-ci-gates-T2-sec-15, FEAT-ci-gates-T2-sec-17, FEAT-ci-gates-T2-sec-18, 26/12/2026, deferred: 2, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2f, code-6@3f, code-7@3f, code-8@3f, code-9@3d, sec-1@2f, sec-2@2f, sec-3@2f, sec-4@2w, sec-5@2f, sec-6@2f, sec-7@3a, sec-8@2f, sec-9@2f, sec-10@2f, sec-11@3f, sec-12@3f, sec-13@3f, sec-14@3f, sec-15@3a, sec-16@3f, sec-17@3a, sec-18@3a, sec-19@3d, msg: "Accept all, fix in T2b (Recommended)" |
+| FEAT-ci-gates-T2b | done | 3 | base: 2e52ff159cee208b3e2627b43bce1cb68423e4b4, head: 3430aeb6b63a11585ac617109def40f018ba0ad9, code: PASS, sec: CHANGES, owner accepted FEAT-ci-gates-T2b-sec-1, FEAT-ci-gates-T2b-sec-16, 26/12/2026, deferred: 5, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2f, code-6@3f, code-7@3f, code-8@3d, sec-1@3a, sec-2@2f, sec-3@2f, sec-4@2f, sec-5@2f, sec-6@2f, sec-7@1d, sec-8@2f, sec-9@1d, sec-10@3f, sec-11@2f, sec-12@3f, sec-13@3f, sec-14@3f, sec-15@2d, sec-16@3a, sec-17@3d, msg: "Accept, fix gap in T3 (Recommended)" |
+| FEAT-ci-gates-T3 | done | 3 | base: d0620fd3881548ac23fe51480a914da5509e27e7, head: 3f96c6604ada09a81f04f0d0ec75cacf677b6b38, code: PASS, sec: CHANGES, owner accepted FEAT-ci-gates-T3-sec-1, FEAT-ci-gates-T3-sec-10, 26/12/2026, deferred: 2, closed: code-1@3f, code-2@2f, code-3@2f, code-4@2f, code-5@3f, code-6@3d, sec-1@3a, sec-2@2f, sec-3@2f, sec-4@2f, sec-5@2f, sec-6@2f, sec-7@3f, sec-8@3f, sec-9@2d, sec-10@3a, msg: "Yes" |
+| FEAT-ci-gates-T4 | done | 2 | base: b6c132f8893efb360128c281eb56e474c3c3fd21, head: e6ae0e4a29b2ec9cfec1f427d71d3f1eba49a80f, code: PASS, sec: CHANGES, owner accepted FEAT-ci-gates-T4-sec-1, FEAT-ci-gates-T4-sec-7, 27/12/2026, deferred: 9, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, code-5@2f, code-6@2d, code-7@2d, code-8@2d, sec-1@2a, sec-2@2f, sec-3@2w, sec-4@2f, sec-5@2f, sec-6@2f, sec-7@2a, sec-8@2d, sec-9@2d, sec-10@2d, sec-11@2d, sec-12@2d, sec-13@1d, msg: "Yes" |
+| FEAT-ci-gates-T5 | done | 2 | base: 8f5b3734b7068115ca6379e2406d70f39604f71c, head: e99dcdf7ccb1dbf8cdfa30ca3ca3686138e725ae, code: PASS, sec: CHANGES, owner accepted FEAT-ci-gates-T5-sec-1, FEAT-ci-gates-T5-sec-2, FEAT-ci-gates-T5-sec-11, 27/12/2026, deferred: 1, closed: code-1@2f, code-2@2f, code-3@2f, sec-1@2a, sec-2@2a, sec-3@2f, sec-4@2f, sec-5@2f, sec-6@2f, sec-7@2f, sec-8@2f, sec-9@2f, sec-10@2f, sec-11@2a, sec-12@2d, msg: "Yes" |
+| FEAT-ci-gates-T6 | done | 1 | base: c7ab2468f745ae6787d40034913c939189311635, head: e7c6ea8d4ffb365eb7463f360e561456d147c38c, code: PASS, sec: CHANGES, owner accepted FEAT-ci-gates-T6-sec-1, FEAT-ci-gates-T6-sec-2, 27/12/2026, deferred: 2, closed: sec-1@1a, sec-2@1a, sec-3@1d, sec-4@1d, msg: "Yes" |
+| slice S-gates | judged-fail | 27/12/2026 |
+| slice S-gates | accepted with open criteria: AC-3 | 27/12/2026 | msg: "Yes" |
+
+overlap FEAT-tidy go ahead, 27/12/2026: "Go ahead (Recommended)"
+overlap FEAT-close go ahead, 27/12/2026: "Go ahead (Recommended)"
+overlap FEAT-easy-install go ahead, 27/12/2026: "Go ahead (Recommended)"
+overlap FEAT-review-once go ahead, 27/12/2026: "Go ahead (Recommended)"

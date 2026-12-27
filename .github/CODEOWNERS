@@ -10,6 +10,7 @@ CLAUDE.local.md            @bconolly
 .mcp.json                  @bconolly
 .gitmodules                @bconolly
 .gitattributes             @bconolly
+.semgrepignore             @bconolly
 rust-toolchain             @bconolly
 rust-toolchain.toml        @bconolly
 REVIEW.md                  @bconolly

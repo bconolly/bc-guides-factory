@@ -694,3 +694,17 @@ Added 27/12/2026. The full list of copies, with the reason each one stays, is in
 - **The plan hash:** the approval commands hash the file without Git's line-ending filters, as the gate does.
 - **Copies that stay:** the item marker check (gate, close check and overlap check), the Stop hook fallback, the task id rule, the raw branch commands and the commit id checks. The owner dropped the work to merge them on 27/12/2026. Tests pin that the id patterns agree.
 - **Drift:** a test compares every file under `template/.claude/agents` and `template/.claude/skills` with its root copy, byte for byte.
+
+# Stricter CI gates (FEAT-ci-gates) architecture
+
+Added 27/12/2026. The full design is in the item's archived `architecture.md`. `scripts/` means `template/.github/scripts/`. These ship to projects; this repo's own CI does not run them on itself.
+
+- **`scripts/check-new-deps.py`:** the 30-day rule for new names, and a 7-day rule for every version that `Cargo.lock`, `package-lock.json` or `npm-shrinkwrap.json` gains, transitive ones included. The source is part of the comparison, and npm's `resolved` and `integrity` must be the registry's. A new URL, git or tarball source in a `package.json` is flagged. Exit 0 none flagged, 1 flagged, 2 no answer.
+- **`scripts/dependency_files.py`:** reads manifests, lock files and specs. It talks to nothing outside.
+- **`scripts/run-semgrep.py`:** installs the pinned Semgrep outside the checkout, tests the project's own rules in `.github/semgrep/`, runs one scan and decides from its JSON. Exit 0 no blocking finding or no base given, 1 a new finding of severity `ERROR`, `HIGH`, `CRITICAL` or unknown, 2 no result. The version is set there and nowhere else.
+- **`scripts/ci_text.py`:** makes any text safe to print on one line, for both scripts.
+- **Exceptions** are lines in `.github/new-dependency-allowlist.txt` with the exact version, reason, expiry (at most 30 days) and "remove when". For another source, the reason must name it. Old name-only lines still clear the 30-day rule only.
+- **`ci.yml`:** two Semgrep steps, one for pull requests that passes the base, one for other events that only reports findings. Neither has `continue-on-error`.
+- **`.semgrepignore`** is in `PROTECTED` and both `CODEOWNERS`.
+- **Only `check` is meant to be a required job.** A red `security` job warns the person merging.
+- **Upgrades:** an edited `ci.yml` and an existing `CODEOWNERS` are kept, so the owner adds those lines by hand. The scripts arrive when unedited.
