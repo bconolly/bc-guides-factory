@@ -1511,6 +1511,20 @@ cl_helper_exits() {
   cp "$ID_SH" "$d/.claude/hooks/item-dir.sh" && echo 'item_shared_hash() { exit 0; }' >> "$d/.claude/hooks/item-dir.sh" && cl_one_line "$d" "$CANNOT_HASH" bash "$CLR" --shared-hash
 }
 check "check-links.sh never ends with success when item-dir.sh ends the script" cl_helper_exits
+cl_helper_exits_closed() {
+  sh_project && echo 'exit 0' > "$d/.claude/hooks/item-dir.sh" || return 1
+  if (cd "$d" && bash "$CLR" --shared-hash 2>&- >&-); then echo "success with stdout and stderr closed"; return 1; fi
+  if (cd "$d" && bash "$CLR" --shared-hash 2>&- <&-); then echo "success with stderr and stdin closed"; return 1; fi
+}
+check "check-links.sh does not end with success when item-dir.sh ends the script and stderr is closed" cl_helper_exits_closed
+BRACED_ARRAY='(^|[^[:alnum:]_])(local|declare|typeset|readonly|export)[[:space:]][^;#]*=\((.*[^$])?\{[^{}]*(,|\.\.)'
+no_braced_arrays() {
+  local f n=0
+  while IFS= read -r -d '' f; do absent -E "$BRACED_ARRAY" "$f" || { echo "$f"; return 1; }; n=$((n+1)); done < <(find "$T" "$ROOT/capabilities" "$ROOT/install.sh" -name '*.sh' -print0)
+  [ "$n" -gt 0 ]
+}
+check "the brace check catches the form and lets a plain assignment pass" test "$(printf '%s\n' 'local f a=(x/{b,c}) d' 'declare -a a=({1..3})' 'files=(x/{b,c})' 'local a=("${b[@]}")' | grep -cE "$BRACED_ARRAY")" = 2
+check "no shipped script expands braces into an array inside local or declare (bash 3.2)" no_braced_arrays
 shared_marker_failures() {
   local d k m
   for k in first stdin exits empty; do
@@ -1518,8 +1532,8 @@ shared_marker_failures() {
       sh_project && rm "$d/docs/plan/APPROVED" || return 1
       [ "$m" = none ] || echo old > "$d/docs/plan/APPROVED"
       case $k in
-        first) fake_git "$d/fake" 'hash-object --no-filters -- */intent.md*' ;;
-        stdin) fake_git "$d/fake" '*--stdin*' ;;
+        first) fake_git "$d/fake" 'hash-object --no-filters -- */intent.md*' || return 1 ;;
+        stdin) fake_git "$d/fake" '*--stdin*' || return 1 ;;
         exits) echo 'exit 0' > "$d/.claude/hooks/item-dir.sh" ;;
         empty) printf '#!/usr/bin/env bash\nexit 0\n' > "$d/$CLR" ;;
       esac

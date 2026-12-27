@@ -1115,7 +1115,7 @@ for sf in intent architecture security; do
 done
 FG=$(mktemp -d); fresh_items_repo; approve_item feat-a; on_branch item/feat-a
 for k in 'hash-object --no-filters -- */intent.md*' '*--stdin*'; do
-  fake_git "$FG" "$k"
+  check "ITEM shared hash: the fake git works: $k" fake_git "$FG" "$k"
   PATH="$FG:$PATH" check "ITEM shared hash: a failing git reaches the caller: $k" sh_fails
   PATH="$FG:$PATH" check "ITEM gate: a failing git hash of the shared files denies code edits: $k" denied "$IR" "$SRC"
 done

@@ -4,7 +4,7 @@ refuse() { printf 'check-links: %s\n' "$1" >&2; exit 1; }
 needed=(item_id_valid item_first_link item_branch_of item_branch_valid item_no_link_below item_shared_hash)
 unset -f "${needed[@]}"
 helper="$(dirname "$0")/../../hooks/item-dir.sh"
-exec 3>&2; trap "refuse 'cannot load hooks/item-dir.sh' 2>&3" EXIT
+exec 3>&2; trap "refuse 'cannot load hooks/item-dir.sh' 2>&3; exit 1" EXIT
 [ -r "$helper" ] && . "$helper" 2>/dev/null && declare -F "${needed[@]}" >/dev/null || exit 1
 trap - EXIT; exec 3>&-
 [ . -ef "$(dirname "$0")/../../.." ] || refuse 'run it from the project root'

@@ -181,7 +181,8 @@ for f in APPROVED plan.md progress.md deferred.md; do
   case_ "a CR inside a line of $f is refused" 'printf "x\ry\n" >> "$A/$f"' says "archive/F1/$f holds a NUL byte or a CR inside a line"
 done
 for k in 'hash-object --no-filters -- */intent.md*' '*--stdin*'; do
-  fresh; mkdir "$W/fakegit" && fake_git "$W/fakegit" "$k"
+  fresh; mkdir "$W/fakegit"
+  check "the fake git works: $k" fake_git "$W/fakegit" "$k"
   PATH="$W/fakegit:$PATH" check "a failing git hash of the shared files is refused: $k" says 'git cannot hash the shared files'
   rm -r "${W:?}/fakegit"
 done

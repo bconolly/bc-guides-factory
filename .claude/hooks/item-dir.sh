@@ -21,7 +21,8 @@ item_no_link_below() {
   return 1
 }
 item_shared_hash() {
-  local f files=("$1"/docs/plan/{intent,architecture,security}.md) hashes
+  local f files hashes
+  files=("$1"/docs/plan/{intent,architecture,security}.md)
   for f in "${files[@]}"; do [ -f "$f" ] && [ ! -L "$f" ] || return 1; done
   hashes=$(git hash-object --no-filters -- "${files[@]}" 2>/dev/null) && [ -n "$hashes" ] || return 1
   printf '%s\n' "$hashes" | git hash-object --stdin 2>/dev/null

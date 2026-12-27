@@ -200,7 +200,8 @@ CLR=.claude/skills/plan-approval/check-links.sh
 own_git_env() { export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; }
 fake_git() {
   local dir=$1 real; real=$(command -v git) || return 1
-  printf '#!/bin/sh\ncase "$*" in %s) echo %040d; exit 1 ;; esac\nexec "%s" "$@"\n' "$2" 0 "$real" > "$dir/git" && chmod +x "$dir/git"
+  printf '#!/bin/sh\ncase "$*" in %s) "%s" "$@"; exit 1 ;; esac\nexec "%s" "$@"\n' "${2// /\\ }" "$real" "$real" > "$dir/git" &&
+    chmod +x "$dir/git" && "$dir/git" --version >/dev/null
 }
 cl_install() { mkdir -p "$1/.claude/hooks" "$1/.claude/skills/plan-approval" && cp "$ROOT/template/.claude/hooks/item-dir.sh" "$1/.claude/hooks/" && cp "$ROOT/template/$CLR" "$1/$CLR"; }
 PHEAD=$'# Plan\n\n## Slices and tasks\n\n| Task id | Name | Slice | AC ids | Files | Size | Properties |\n|---|---|---|---|---|---|---|'
