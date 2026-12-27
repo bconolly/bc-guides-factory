@@ -19,3 +19,5 @@
 | FEAT-cloud-merge-T5-sec-5 | FEAT-cloud-merge-T5 | "If it fails" could be read to cover a permission refusal; say "If the script fails" (template/.claude/skills/close-feature/SKILL.md:39) | inquisitor | open |
 | FEAT-cloud-merge-T5-sec-6 | FEAT-cloud-merge-T5 | the question before backing out does not name unstaged edits made after the merge opened, which a retry stages and deletes (template/.claude/skills/close-feature/SKILL.md:39) | inquisitor | open |
 | FEAT-cloud-merge-T5-sec-7 | FEAT-cloud-merge-T5 | "Finish or abort it first" about another open git operation could be taken as a step to do; stop on it instead (template/.claude/skills/close-feature/SKILL.md:39) | inquisitor | open |
+| FEAT-cloud-merge-T6-code-1 | FEAT-cloud-merge-T6 | while the script's merge is open the scenario asks only the gate, not the close check; the reviewer ran that check and the answer is right (tests/two_features_test.sh:69) | commissar | open |
+| FEAT-cloud-merge-T6-code-2 | FEAT-cloud-merge-T6 | marker_gone is a second, weaker copy of the one in merge_main_test.sh (no test for a dangling link); load it as state is loaded (tests/two_features_test.sh:63) | commissar | open |
