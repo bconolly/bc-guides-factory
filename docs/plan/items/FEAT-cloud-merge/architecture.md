@@ -110,7 +110,7 @@ The file is 53 lines, the limit is 60, and `FEAT-overlap` adds to it first. This
    - If Claude Code asks, the owner allows it once. If it refuses, stop and say so. The owner can type `/close-feature` again, and you come back to this step.
    - If Auto mode blocks it, stop and say so. Never try another spelling.
    - Only on `OWNER TERMINAL`: in a cloud session the owner has no terminal in this folder: stop and say this step needs a local session. Else the owner fetches and runs today's merge command in their own terminal.
-   - To back out, ask the owner. On their yes, run the script with `--back-out`. If that fails, the owner runs the abort in their own terminal.
+   - To back out, ask the owner. On their yes, run the script with `--back-out`. If that fails and the output names a step, the agent does that step and runs it again. If it still fails, a cloud session says it needs a local session, and on a local computer the owner runs the abort in their own terminal.
 3. **Step 2.** `git rm -f -- docs/plan/APPROVED` becomes `git rm -f --ignore-unmatch -- docs/plan/APPROVED && [ ! -e docs/plan/APPROVED ]`. Today's command fails when the script has removed the file already.
 4. **The code conflict paragraph.** "or backs out with the abort in step 1" becomes "or backs out as in step 1".
 
