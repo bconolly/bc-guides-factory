@@ -28,12 +28,12 @@ skip_note() {
 }
 weight() {
   case $1 in
-    replay) echo 290 ;; active_security) echo 214 ;; install:3) echo 210 ;; install:2) echo 204 ;; install:1) echo 198 ;;
-    root_upgrade:2) echo 195 ;; fsm) echo 132 ;; root_upgrade:1) echo 120 ;; ci) echo 130 ;; harness_guard) echo 87 ;;
-    pr_check) echo 78 ;; sre) echo 65 ;; overlap) echo 63 ;; cap_setup) echo 74 ;; template) echo 50 ;; hooks) echo 46 ;;
-    autonomous) echo 43 ;; close_feature) echo 34 ;; rag_install) echo 32 ;; hillclimb_state) echo 30 ;; capabilities) echo 28 ;;
-    spend|doctor) echo 24 ;; check_patterns) echo 22 ;; split) echo 16 ;; benchmark_pilot) echo 15 ;; cloud_check) echo 14 ;;
-    mine_tasks|dup_blocks) echo 11 ;; autonomous_check|security_checks) echo 8 ;; autonomous_settings) echo 6 ;; *) echo 3 ;;
+    install:3) echo 249 ;; replay) echo 242 ;; install:2) echo 226 ;; active_security) echo 214 ;; root_upgrade:2) echo 196 ;;
+    install:1) echo 182 ;; fsm) echo 132 ;; root_upgrade:1) echo 111 ;; ci) echo 98 ;; harness_guard) echo 87 ;;
+    pr_check) echo 81 ;; sre) echo 65 ;; cap_setup|overlap) echo 63 ;; template) echo 47 ;; autonomous|hooks) echo 44 ;;
+    close_feature) echo 32 ;; rag_install) echo 30 ;; hillclimb_state) echo 29 ;; capabilities) echo 27 ;; spend|doctor) echo 26 ;;
+    check_patterns) echo 24 ;; split|benchmark_pilot) echo 16 ;; cloud_check) echo 14 ;; mine_tasks|dup_blocks) echo 11 ;;
+    autonomous_check|security_checks) echo 8 ;; install_parity|benchmark_prepare|autonomous_settings) echo 5 ;; *) echo 3 ;;
   esac
 }
 units=()

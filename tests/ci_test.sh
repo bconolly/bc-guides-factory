@@ -1788,7 +1788,7 @@ for pair in "${split_suites[@]}"; do
   for v in '' 0 $((n + 1)) 12 ' 1' '2 ' all; do
     check "$name: $var='$v' fails before any check" part_refused "$file" "$var" "$v"
   done
-  if [ "$n" = 3 ]; then all=1234 want=1234/1/2/3; else all=12 want=1234/1/2; fi
+  want=1234/1/2; [ "$n" != 3 ] || want+=/3
   got=$(parts_of "$file" "" "$var"); for ((p = 1; p <= n; p++)); do got+=/$(parts_of "$file" "$p" "$var"); done
   check "$name: no part runs every part, and each of its $n parts runs only its own" test "$got" = "$want"
 done
@@ -1861,6 +1861,7 @@ parts_shape() {
     /^if in_part [0-9]+; then$/ { if ($3 + 0 != s + 1 || s >= parts || q != "" || (s && prev != "fi")) bad = 1; s++; next }
     /^echo "\$pass passed, \$fail failed"/ { if (s != parts || q != "" || prev != "fi") bad = 1; s = parts + 1 }
     { opened = q; c = code($0) }
+    c ~ /(^|[^A-Za-z0-9_$.-])in_part([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
     c ~ /(^|[^A-Za-z0-9_$.-])(if|elif|while)[ \t]+(![ \t]*(true|:)|false)([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
     c ~ /(^|[^A-Za-z0-9_$.-])until[ \t]+(![ \t]*false|true|:)([^A-Za-z0-9_.=-]|$)/ { bad = 1 }
     c ~ /(^|[^A-Za-z0-9_$.-])(if|elif|while|until)[ \t]*(;|$)|(^|[;&|{(]|then|do|else)[ \t]*false[ \t]*&&/ { bad = 1 }
@@ -1934,6 +1935,10 @@ for v in 'x || exit 1' "printf 'exit 0\\\\n' > x" "echo \"if false; then\" $M ex
   check "parts_shape accepts in part 2: $v" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" "/check \"b\"/i $v"
 done
 check "parts_shape accepts a string of two lines that holds exit 0" edit_accepted "$PS_FNS" parts_shape "$Y/shape.ok" -e "/check \"b\"/i x='one" -e "/check \"b\"/i exit 0'"
+for v in '  if in_part 2; then check "zz" true; fi' '  if in_part 2; then' 'if in_part 4; then check "zz" true; fi' 'in_part 1 && check "zz" true' 'x; in_part 1 || :'; do
+  check "parts_shape refuses another use of in_part: $v" edit_refused "$PS_THREE" parts_shape_three "$Y/shape.three" "/check \"c\"/i\\$v"
+done
+check "parts_shape accepts in_part in a comment or in quoted text" edit_accepted "$PS_THREE" parts_shape_three "$Y/shape.three" -e $'/check "c"/i \043 in_part 2' -e "/check \"c\"/i x='in_part 2' y=\"in_part 1\""
 check "parts_shape refuses a missing file" eval '! parts_shape "$Y/shape.none" 2>/dev/null'
 check "parts_shape refuses an empty file" eval '! parts_shape "$Y/abs.empty"'
 
