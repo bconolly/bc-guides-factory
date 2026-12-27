@@ -90,6 +90,7 @@ Some things still need your own terminal:
 
 - undoing a merge after it is committed;
 - an `OWNER TERMINAL` refusal from the script;
+- a back-out that keeps failing, or a conflicted file whose name has unusual characters;
 - a project whose main branch is not called `main`. You also change the branch name in the command you run.
 
 Until you close it, a finished item's marker still opens code edits on the branch it names. Closed or not, do not reuse that branch name or the item id. A finished item also keeps showing in the overlap check until its close is merged; closing it ends that.

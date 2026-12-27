@@ -25,9 +25,9 @@
 | 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh | changed | `cl_resolve`, used by both two-features checks, looks for the new `git rm` command and runs it with the marker there and again with it gone. | AC-9 |
 | 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: pre-approves only the exact merge command | added | The header line is exact, with no wildcard or `--back-out`, the same command is denied in unattended runs and the script is at that path. | AC-9, AC-11 |
 | 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: only through the merge script | added | The one way in, run exactly so, never unattended. | AC-9 |
-| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: every exit code | added | 0 to 4 and any other code, with no commit after a failure. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: every exit code | added | 0 to 4 and any other code, with no commit after a failure, a second run or a stop after a refusal, and an offer to back out after a failure with a merge open. | AC-9 |
 | 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: refused command | added | The skill stops and tries no other spelling. | AC-9 |
-| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: owner's terminal only on OWNER TERMINAL | added | The local route follows only that line. | AC-9 |
-| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: backing out | added | The question says what is deleted, and `--back-out` follows a yes. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: owner's terminal only on OWNER TERMINAL | added | The local route follows only that line, and merges only if the fetch succeeds. | AC-9 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: backing out | added | The question says what is deleted, `--back-out` follows a yes and any script restore, a step the output names is done before another run, and only then does the owner's terminal come in. | AC-9 |
 | 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: harness script restore and conflict text | added | `git checkout HEAD --` only to back out, and `main`'s text is data. | AC-9 |
-| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: the guides | added | The three guides hold the cloud close, the terminal cases and the `git pull` gap. | AC-10 |
+| 27/12 | S2 | FEAT-cloud-merge-T5 | tests/template_test.sh: the guides | added | The three guides hold the cloud close, the terminal cases, a failing back-out and odd file names among them, and the `git pull` gap. | AC-10 |
