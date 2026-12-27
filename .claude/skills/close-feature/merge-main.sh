@@ -6,10 +6,15 @@ NO_SETTINGS='git cannot read its settings'
 NO_FETCH='main could not be fetched'
 NO_COMPARE='git cannot compare this branch with main'
 NO_TRIAL='git cannot work out what main changes'
+NO_STATUS='git cannot tell whether there are uncommitted files'
+OPEN='a merge, rebase, cherry-pick, revert or patch is already open. Finish or abort it first'
+NO_LINKS='the link check of docs/plan did not pass. Run it from the project root, and allow no link under docs/plan'
+HARNESS=(.claude/hooks/item-dir.sh .claude/skills/plan-approval/check-links.sh .claude/skills/close-feature/merge-main.sh)
+NO_ROOT='the project-root check did not pass. Run it from the project root, on a named branch, with git'"'"'s settings free of conflicts. If '"${HARNESS[0]} or ${HARNESS[1]}"' is in conflict or missing, run git checkout HEAD -- on it first'
+UNDONE='git did not finish backing out'
 
 refuse() { printf 'REFUSED: %s\n' "$1"; exit 2; }
 refuse_terminal() { printf 'REFUSED: %s\nOWNER TERMINAL: this step needs the owner'"'"'s own terminal\n' "$1"; exit 2; }
-unbuilt() { printf 'FAILED: %s is not built yet. Nothing was changed\n' "$1"; exit 4; }
 
 hooks_off=()
 export MERGE_MAIN_OFF=false
@@ -29,7 +34,7 @@ merge_git() {
 }
 check_links() {
   bash "$1/../plan-approval/check-links.sh" "$2" >/dev/null 2>&1 ||
-    refuse 'the link check of docs/plan did not pass. Run it from the project root, and allow no link under docs/plan'
+    refuse "${3-$NO_LINKS}"
 }
 
 fetch_origin() {
@@ -130,12 +135,25 @@ check_paths() {
 
 marker_gone() { [[ ! -e docs/plan/APPROVED && ! -L docs/plan/APPROVED ]]; }
 drop_marker() { quiet_git rm -q -f --ignore-unmatch -- docs/plan/APPROVED >/dev/null 2>&1; }
-half_done() {
+delete_marker() { item_first_link . docs docs/plan || rm -f -- docs/plan/APPROVED 2>/dev/null; }
+failed() {
   local open='No merge is open' marker='is not there'
-  [ ! -e "$gitdir/MERGE_HEAD" ] || { open='A merge is open'; ! mute_config_hooks || drop_marker; }
+  [ ! -e "$gitdir/MERGE_HEAD" ] || open='A merge is open'
   marker_gone || marker='is still there'
-  printf 'FAILED: git did not finish the merge. %s. docs/plan/APPROVED %s\n' "$open" "$marker"
+  printf 'FAILED: %s. %s. docs/plan/APPROVED %s\n' "$1" "$open" "$marker"
   exit 4
+}
+half_done() {
+  [ ! -e "$gitdir/MERGE_HEAD" ] || if mute_config_hooks; then drop_marker; else delete_marker; fi
+  failed 'git did not finish the merge'
+}
+harness_broken() {
+  local file left found=''
+  for file in "${HARNESS[@]}"; do
+    left=$(quiet_git ls-files -u -- "$file" 2>/dev/null) || return 1
+    [[ -z $left && -f $file ]] || found+=" $file"
+  done
+  printf '%s' "$found"
 }
 unmerged_count() {
   local n
@@ -143,8 +161,69 @@ unmerged_count() {
   echo $((n))
 }
 
+find_repo() {
+  gitdir=$(quiet_git rev-parse --absolute-git-dir 2>/dev/null) || refuse 'this folder is not in a git repository'
+  top=$(quiet_git rev-parse --show-toplevel 2>/dev/null) && [[ $(pwd -P)/ == "${top%/}"/* ]] ||
+    refuse 'git reads another folder than this project. Check the core.worktree setting'
+  mute_config_hooks || refuse "$NO_SETTINGS"
+}
+no_ref() {
+  quiet_git rev-parse -q --verify "$1" >/dev/null 2>&1
+  case $? in 1) ;; 0) refuse "$2" ;; *) refuse 'git cannot tell whether a merge or a pick is open' ;; esac
+}
+no_other_op() {
+  local name
+  for name in rebase-merge rebase-apply sequencer; do
+    [ ! -e "$gitdir/$name" ] || refuse "$OPEN"
+  done
+  for name in CHERRY_PICK_HEAD REVERT_HEAD; do
+    no_ref "$name" "$OPEN"
+  done
+}
+changes() {
+  quiet_git status --porcelain --ignore-submodules=none "$@" -- ':/' ':(exclude,glob)docs/plan/.progress-seen*' 2>/dev/null
+}
+
+lost_on_abort() {
+  local path seen=''
+  while IFS= read -r -d '' path; do
+    [ "$path" != / ] || { seen=1; break; }
+    ! overwrites "$path" || refuse 'a file that git does not track stands where backing out would put one back. Move it first'
+  done < <(quiet_git diff-index --cached -z --no-renames --name-only --diff-filter=DU HEAD 2>/dev/null && printf '/\0')
+  [ -n "$seen" ] || refuse 'git cannot list what backing out would restore'
+}
+
+back_out() {
+  local gitdir top head merged before after left
+  find_repo
+  [ -e "$gitdir/MERGE_HEAD" ] || refuse 'no merge is open'
+  no_other_op
+  merged=$(cat "$gitdir/MERGE_HEAD" 2>/dev/null) && [[ $merged =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] &&
+    [ "$(quiet_git cat-file -t "$merged" 2>/dev/null)" = commit ] ||
+    refuse 'the open merge cannot be read as a merge of one commit'
+  quiet_git merge-base --is-ancestor "$merged" refs/remotes/origin/main 2>/dev/null ||
+    refuse "the open merge is not of origin's main as last fetched, or git cannot tell"
+  no_ref MERGE_AUTOSTASH 'the open merge holds stashed work (autostash), so this script did not make it and will not abort it'
+  head=$(quiet_git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) || refuse 'this branch has no commit'
+  lost_on_abort
+  before=$(changes --untracked-files=all) || refuse "$NO_STATUS"
+  if ! merge_git merge --abort >/dev/null 2>&1; then
+    [ -e "$gitdir/MERGE_HEAD" ] && after=$(changes --untracked-files=all) && [ "$after" = "$before" ] &&
+      failed 'git would not back out and changed nothing. Backing out deletes staged work, newly staged files too, so copy anything worth keeping first. If a file was edited after it was staged, stage it and try again'
+    failed "$UNDONE"
+  fi
+  mute_config_hooks && left=$(quiet_git ls-files -- docs/plan/APPROVED 2>/dev/null) || failed "$UNDONE"
+  [ -z "$left" ] || ! marker_gone || quiet_git checkout -q HEAD -- docs/plan/APPROVED >/dev/null 2>&1
+  if marker_gone; then [ -z "$left" ]; else [ -n "$left" ]; fi || failed "$UNDONE"
+  [ ! -e "$gitdir/MERGE_HEAD" ] && [ "$(quiet_git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" = "$head" ] &&
+    after=$(changes --untracked-files=no) || failed "$UNDONE"
+  [ -z "$after" ] || failed 'the merge is backed out, but some files still differ from before it'
+  printf 'BACKED OUT: this branch is at %s again, with docs/plan/APPROVED as committed on this branch\n' "$head"
+  exit 0
+}
+
 open_merge() {
-  local head=$1 merged count left
+  local head=$1 merged count left broken
   merge_git merge --no-ff --no-commit --no-log --no-squash --no-autostash \
     -m "Merge origin/main $main_id into $branch" "$main_id" >/dev/null 2>&1
   merged=$?
@@ -154,15 +233,16 @@ open_merge() {
   [ "$merged" = 0 ] || [ "$count" -gt 0 ] || half_done
   drop_marker || half_done
   left=$(quiet_git ls-files -- docs/plan/APPROVED 2>/dev/null) && [ -z "$left" ] && marker_gone || half_done
-  count=$(unmerged_count) || half_done
+  count=$(unmerged_count) && broken=$(harness_broken) || half_done
   printf 'MERGE: main %s is open in this branch, not committed. Conflicts: %s\n' "$main_id" "$count"
   printf 'MERGE: this branch was at %s before it\n' "$head"
   printf 'MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves\n'
+  [ -z "$broken" ] || printf 'MERGE: a harness script is in conflict or missing. Before backing out, run git checkout HEAD -- on:%s\n' "$broken"
   exit $((count > 0))
 }
 
 merge_main() {
-  local here=${0%/*} vars var gitdir top branch id name changed head main_id usage
+  local here=${0%/*} vars var gitdir top branch id changed head main_id usage
   local needed=(item_resolve item_named item_branch_of item_branch_valid item_id_valid item_first_link item_no_link_below)
 
   { [ $# = 0 ] || { [ $# = 1 ] && [ "$1" = --back-out ]; }; } || refuse 'the only argument this script takes is --back-out'
@@ -172,17 +252,14 @@ merge_main() {
   for var in $vars GIT_{LITERAL,GLOB,NOGLOB,ICASE}_PATHSPECS; do
     case $var in GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS) ;; *) unset "$var" ;; esac
   done
+  [ $# = 0 ] || { check_links "$here" --branch "$NO_ROOT"; back_out; }
   local unloaded='cannot load hooks/item-dir.sh'
   unset -f "${needed[@]}"
   unset item_named_count
   . "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F "${needed[@]}" >/dev/null || refuse "$unloaded"
   check_links "$here" --root
-  [ $# = 0 ] || unbuilt 'backing out'
 
-  gitdir=$(quiet_git rev-parse --absolute-git-dir 2>/dev/null) || refuse 'this folder is not in a git repository'
-  top=$(quiet_git rev-parse --show-toplevel 2>/dev/null) && [[ $(pwd -P)/ == "${top%/}"/* ]] ||
-    refuse 'git reads another folder than this project. Check the core.worktree setting'
-  mute_config_hooks || refuse "$NO_SETTINGS"
+  find_repo
   item_branch_of .
   branch=$item_branch
   [ -n "$branch" ] || refuse 'no branch is checked out, or git cannot read it'
@@ -201,16 +278,9 @@ merge_main() {
   esac
   [ -n "$id" ] || refuse 'this branch has no single item, live or archived'
 
-  local open='a merge, rebase, cherry-pick, revert or patch is already open. Finish or abort it first'
-  for name in MERGE_HEAD rebase-merge rebase-apply sequencer; do
-    [ ! -e "$gitdir/$name" ] || refuse "$open"
-  done
-  for name in CHERRY_PICK_HEAD REVERT_HEAD; do
-    quiet_git rev-parse -q --verify "$name" >/dev/null 2>&1
-    case $? in 1) ;; 0) refuse "$open" ;; *) refuse 'git cannot tell whether a merge or a pick is open' ;; esac
-  done
-  changed=$(quiet_git status --porcelain --untracked-files=all --ignore-submodules=none -- \
-    ':/' ':(exclude,glob)docs/plan/.progress-seen*' 2>/dev/null) || refuse 'git cannot tell whether there are uncommitted files'
+  [ ! -e "$gitdir/MERGE_HEAD" ] || refuse "$OPEN"
+  no_other_op
+  changed=$(changes --untracked-files=all) || refuse "$NO_STATUS"
   [ -z "$changed" ] || refuse 'there are uncommitted or untracked files. Commit or move them first'
   quiet_git config --get "branch.$branch.mergeOptions" >/dev/null 2>&1
   case $? in
