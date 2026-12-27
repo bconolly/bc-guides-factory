@@ -92,17 +92,18 @@ They live in `.github/new-dependency-allowlist.txt`, in the format in `ux.md`. O
 `run-semgrep.py [BASE_SHA]`. With no argument it only reports findings. An empty argument is an error, so a lost variable cannot turn the gate off. The workflow has two steps with opposite conditions: one for pull requests that passes the base, one for other events that passes nothing. Neither has `continue-on-error`.
 
 1. If `.github/semgrep/` holds a `.yml` or `.yaml` file, run the rule tests. A failed test or a rule with no test exits 2: the rules cannot be trusted, so there is no result.
-2. Run one scan: `--config p/default`, the local rules if there are any, `--json --metrics=off --disable-nosem --exclude .github/semgrep`, and `--baseline-commit` when there is a base. No `--error`, so any exit code but 0 means the scan did not finish.
+2. Run one scan: `--config p/default`, the local rules if there are any, `--json --metrics=off --disable-nosem --timeout 30 --exclude .github/semgrep`, and `--baseline-commit` when there is a base. No `--error`, so any exit code but 0 means the scan did not finish.
 3. Read the JSON and decide.
 
 | Result | Exit |
 |---|---|
 | No blocking finding, or no base given | 0 |
 | A blocking finding on a pull request | 1 |
-| Rule test failed or missing, any non-zero Semgrep exit, a JSON error of level `error`, unreadable or incomplete JSON, over 9 minutes in total, bad arguments, or any unexpected error | 2 |
+| Rule test failed or missing, any non-zero Semgrep exit, a JSON error of level `error`, a warning that is not a parse error in a named file (a rule timeout, for example), unreadable or incomplete JSON, over 9 minutes in total, bad arguments, or any unexpected error | 2 |
 
 - It prints only the rule id, severity, path and line, all through `ci_text.py`. It never prints the matched code, Semgrep's message (rules can copy code into it) or Semgrep's own error text.
 - Files Semgrep could only partly read are listed, not failed.
+- Semgrep is installed with `pipx install` from an empty temporary folder and run by its full path, because pipx and pip run code they find in their working folder. The rule tests and the scan share one install and one time limit.
 - The version `semgrep==1.189.0` is a constant in the script and nowhere else. The step limit stays 10 minutes.
 - `.github/semgrep/` is not shipped. A project makes it when a real miss needs a rule. The installer never touches it.
 - **A false positive needs no exception file.** The owner merges it once, and it is then on the base. `security` is not a required job, so this needs no bypass unless the owner made it required. The guide says so.
