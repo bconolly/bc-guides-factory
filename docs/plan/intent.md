@@ -254,3 +254,15 @@ It fixes 9 old review notes on the replay tool and its tests, and closes 4 other
 # Progress records out of reviews (FEAT-records), added 26/12/2026
 
 In a cloud session a stop hook can have the main session's own progress records committed in the middle of a review. The commissar rightly blocks any change to them, so the owner had to accept a blocker that was only bookkeeping. The build steps now keep the records out of the reviewed changes, and the commissar's rule stays as it is. Out of scope: the stop hook, which belongs to the cloud environment, and who may accept a finding.
+
+# Faster install tests (FEAT-install-speed, S54), added 27/12/2026
+
+It brings the slowest shared CI test job back under 480 seconds after the install tests grew, without removing or weakening a check. Out of scope: the installer itself, and the Windows jobs that run only on main.
+
+# Closing a feature from a cloud session (FEAT-cloud-merge), added 27/12/2026
+
+When two features close at about the same time, the second needs `main` in its own branch. The agent is denied `git merge`, and a cloud session gives the owner no terminal, so `close-feature` stopped there. Now it runs one checked script that brings `main` in, and can back out. The script is a guard rail, not a fence. The owner's words, 25/12/2026: "Hmm we need to be able to manage in the cloud sessions if possible." Success: FEAT-cloud-merge/AC-1 to FEAT-cloud-merge/AC-12.
+
+Not done yet: FEAT-cloud-merge/AC-13, one real close in a cloud session, recorded in `docs/evals.md`. It needs the merged script, so it follows the merge (owner, "Follow-up after merge", 26/12/2026).
+
+Out of scope: merging anything into `main`, approving anything, unattended runs, removing or narrowing a deny rule, and the merge after an overlap wait, before an item is approved, which still needs a terminal.

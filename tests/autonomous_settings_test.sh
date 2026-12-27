@@ -30,6 +30,9 @@ check "README says the item denies cover Claude's edit tools, not a shell comman
 check "deny list blocks forced add and hook-skipping commits" jqt '(["Bash(git add -f:*)","Bash(git add --force:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)"] - .permissions.deny) | length == 0'
 check "deny list blocks WebFetch, WebSearch and every MCP tool (they run outside the sandbox)" jqt '(["WebFetch","WebSearch","mcp__*"] - .permissions.deny) | length == 0'
 check "deny list protects the rust toolchain files from Edit" jqt '(["Edit(rust-toolchain.toml)","Edit(rust-toolchain)"] - .permissions.deny) | length == 0'
+MERGE=.claude/skills/close-feature/merge-main.sh
+merge_script_denied() { [ -f "$ROOT/template/$MERGE" ] && jq -e --arg r "Bash(bash $MERGE*)" '.permissions.deny | index($r) != null' "$S" >/dev/null; }
+check "deny list blocks the merge script that brings main into a branch, and the script is at that path" merge_script_denied
 check "no bypass or auto permission mode in the settings" bash -c "! grep -qiE 'bypassPermissions|\"defaultMode\"|dangerously' '$S'"
 
 T="$ROOT/template/.claude/settings.json"
