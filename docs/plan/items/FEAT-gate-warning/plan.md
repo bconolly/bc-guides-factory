@@ -61,4 +61,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays
 - [ ] Costs considered: agent tokens are unknown
 - [x] CI planned and deployment assessed: section above; not deployed
-- [ ] Plan approved
+- [x] Plan approved: "Yes, approve the FEAT-gate-warning plan and start building", 27/12/2026, for code edits on `item/FEAT-gate-warning`

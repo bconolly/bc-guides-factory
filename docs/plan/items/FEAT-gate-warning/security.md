@@ -1,6 +1,6 @@
 # Security plan: say when the plan gate is off (FEAT-gate-warning)
 
-Status: waiting for the owner's approval. No sign-in, role, secret, permission, network call or dependency is added.
+Status: approved by the owner on 27/12/2026. No sign-in, role, secret, permission, network call or dependency is added.
 
 ## STRIDE table
 

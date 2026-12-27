@@ -1,6 +1,6 @@
 # Intent: say when the plan gate is off (FEAT-gate-warning)
 
-Status: waiting for the owner's approval.
+Status: approved by the owner on 27/12/2026.
 
 The installer keeps a project's own `.claude/settings.json`. If that file does not start the plan gate, nothing stops code edits before a plan is approved, and the installer says only "Done". Tried on `main` at bdd8e24c on 27/12/2026: a project whose settings held an empty deny list got no warning and no copy of the template's settings.
 
