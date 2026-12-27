@@ -103,8 +103,8 @@ Paths without a root are under `template/.claude/`, or `template/` for `docs/`. 
 
 ## Order
 
-1. S50 finishes first. It changes `CODEOWNERS`, `check-patterns.sh`, `commissar` and `bugfix`, and creates the item layout.
-2. `FEAT-ci-gates`, the largest security gain.
+1. S50 and then P2 finish first (P2 merged 26/12/2026 in #213). S50 changes `CODEOWNERS`, `check-patterns.sh`, `commissar` and `bugfix`, and creates the item layout.
+2. `FEAT-ci-gates`, the largest security gain. Its plan is now `docs/plan/items/FEAT-ci-gates/plan.md`, which replaces the Item 1 section above.
 3. `FEAT-loop-stop`. It shares no planned file with item 1 and can run beside it.
 4. `FEAT-proof`. AC-12 needs the local rules from item 1, and the eval runs need its results file.
 
@@ -135,7 +135,7 @@ No paid service and no new package. Semgrep is already pinned in CI. The eval ru
 - **D-3, Semgrep registry down.** The check fails, because a scan that did not run is not a pass. An outage therefore blocks merges.
 - **D-4, eval list.** Protect the task list only, and keep results in their own unprotected file. The owner approves new or changed tasks and the cost of a run. The agent records results in the same pull request as the work they test. The first version protected the whole file, which would have needed the owner's bypass for every recorded run.
 - **D-5, evals around `FEAT-proof`.** Run them before and after. The owner approves the cost each time.
-- **D-6, timing.** Straight after S50, before P2, with `FEAT-ci-gates` first.
+- **D-6, timing.** After P2, with `FEAT-ci-gates` first. The owner changed this later on 25/12/2026 from "straight after S50, before P2".
 
 ## Not adopted
 

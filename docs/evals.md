@@ -198,7 +198,11 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 26/12/2026 | bc-guides-factory | S52 | Acceptance criteria | pass | SCORE: 4 of 4 met | not exercised | not yet |
 | 26/12/2026 | bc-guides-factory | FEAT-overlap S1 | Acceptance criteria | pass | SCORE: 10 of 10 met | not exercised | not yet |
 | 26/12/2026 | bc-guides-factory | S53 | Acceptance criteria | pass | SCORE: 2 of 2 met | not exercised | not yet |
+| 27/12/2026 | bc-guides-factory | FEAT-cloud-merge S1 | Acceptance criteria | pass | SCORE: 9 of 9 met | not exercised | not yet |
+| 27/12/2026 | bc-guides-factory | FEAT-cloud-merge S2 | Acceptance criteria | pass | SCORE: 5 of 5 met | not exercised | not yet |
+| 27/12/2026 | bc-guides-factory | S54 | Acceptance criteria | pass | SCORE: 4 of 4 met | not exercised | not yet |
 | 26/12/2026 | bc-guides-factory | S47 | Acceptance criteria | fail | SCORE: 3 of 4 met | not exercised | not yet |
+| 27/12/2026 | bc-guides-factory | FEAT-ci-gates S-gates | Acceptance criteria | fail | SCORE: 9 of 10 met | not exercised | not yet |
 
 ## Reviewer misses
 
@@ -225,6 +229,7 @@ For the factory's own slices, built with Armature since 10/12/2026. Add a row wh
 | 26/12/2026 | FEAT-overlap-T2 | with a corrupt branch file, Git 2.56.1 crashes in `for-each-ref` and the shell's own line appears before the check's one reason; local tests ran Git 2.43.0 | CI | the pull request open and CI green before the close, and tests run with CI's Git version | 1 |
 | 26/12/2026 | S52 merge (#211) | the coordinating session merged #211 as "every check passes" although the "PR check" workflow had ended in `startup_failure`; that result is not among the check runs it read. Run by hand, the check fails #211 for two shortened test files and the changed `docs/plan/APPROVED` | justicar, on S53 | before a merge, read the workflow runs of the head commit as well as its check runs, and run `check.sh` by hand while that workflow cannot start. The owner kept the merge on 26/12/2026 | 1 |
 | 26/12/2026 | S47-T1 | a fix in `tests/install_test.sh` left an older test calling a helper that no longer existed at that point (`parents_of: command not found`, 262 times), so the test still printed ok while checking nothing | main session, reading the test log after both reviewers passed turn 2 | commissar and inquisitor search the test logs for `command not found`, not only the pass count | 1 |
+| 27/12/2026 | FEAT-ci-gates-T2b, FEAT-ci-gates-T3 | the 30-day rule changed for override and resolution aliases, `NPM:` and `patch:` specs and `//` lines, although AC-3 allows two named changes only; tests pinned the new answers and the property's "before" model left these forms out | justicar | code-reviewer check of the change against the wording of the criterion, with the old and new script run on the same input | 1 |
 
 ## Unhobbling measures
 

@@ -47,6 +47,7 @@ harness_guard_test.sh	run-all.sh runs the guard
 ci_test.sh	test.yml runs the harness guard directly
 autonomous_settings_test.sh	every template Bash deny is in the unattended deny list
 autonomous_settings_test.sh	property: for 60 random subsets of the template Bash denies, a list holding them has none missing and a list short of one reports it
+autonomous_settings_test.sh	deny list blocks the merge script that brings main into a branch, and the script is at that path
 pr_check_test.sh	a clean change passes all three checks
 pr_check_test.sh	a docs-only change passes
 pr_check_test.sh	a deleted test fails tests-unchanged

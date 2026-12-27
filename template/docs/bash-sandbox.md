@@ -40,6 +40,8 @@ Ask Claude to run `bash .github/scripts/check-sandbox.sh`. It checks that writes
 - publishing and deploying: `npm publish`, `cargo publish`, `gh release create`, `wrangler deploy` and `publish`
 - deleting data: `wrangler d1 delete`, `wrangler kv namespace delete`, `wrangler r2 bucket delete`, `gh repo delete`
 
+`git pull` can merge and no rule stops it. It is left open on purpose, because a deny would also block `git pull --ff-only`.
+
 A plain `git push` stays allowed. The `git clean` rule matches an `f` anywhere after the first dash, not only in a flag, so it also blocks dry runs such as `git clean -n -f` or `git clean -n src/foo`.
 
 These rules are text patterns on the command, where `*` stands for any text: some are plain prefix matches, others look for a flag later in the line. So they can be dodged. These spellings still get through:

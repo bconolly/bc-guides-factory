@@ -6,12 +6,14 @@ pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
 command -v jq >/dev/null || { echo "jq is required to run these tests"; exit 1; }
 W=$(mktemp -d) || exit 1; trap 'drop_scratch "$W"' EXIT
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+own_git_env
 P="$W/p"; H="$P/.claude/hooks"; R="$P"; G="$P"
 eval "$(sed -n '/^gate() {/,/^allowed()/p' "$ROOT/tests/hooks_test.sh")"
 eval "$(grep -E '^(stopcheck|blocked|allowed_stop|pcheck|pblocked|pallowed)\(\)' "$ROOT/tests/hooks_test.sh")"
 check "the hook drivers of hooks_test.sh are loaded" test "$(type -t gate denied allowed stopcheck blocked allowed_stop pcheck pblocked pallowed | grep -c function)" = 9
+
+eval "$(grep -E '^state\(\)' "$ROOT/tests/merge_main_test.sh")"
+check "the state reader of merge_main_test.sh is loaded" test "$(type -t state)" = function
 
 PLAIN_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$LEGACY_AT")
 SHARED_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$ROOT_AT")
@@ -19,7 +21,10 @@ ITEM_APPROVE=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$ITEM_AT")
 PLAN_SKELETON=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$PLAN_AT")
 SECURITY_SKELETON=$(skill_cmd "$SKILLS/plan-approval/SKILL.md" "$SEC_AT")
 ARCHIVE_ROOT=$(skill_cmd "$SKILLS/intent-interview/SKILL.md" "$ARCH_AT")
-for name in PLAIN_APPROVE SHARED_APPROVE ITEM_APPROVE PLAN_SKELETON SECURITY_SKELETON ARCHIVE_ROOT; do
+BACK_OUT=$(skill_cmd "$SKILLS/close-feature/SKILL.md" '--back-out')
+MERGE_MAIN=${BACK_OUT% --back-out}
+DROP_MARKER=$(skill_cmd "$SKILLS/close-feature/SKILL.md" 'git rm -f --ignore-unmatch -- docs/plan/APPROVED')
+for name in PLAIN_APPROVE SHARED_APPROVE ITEM_APPROVE PLAN_SKELETON SECURITY_SKELETON ARCHIVE_ROOT BACK_OUT DROP_MARKER; do
   check "a skill documents one command for $name" test "$(grep -c . <<<"${!name}")" = 1
 done
 
@@ -49,6 +54,21 @@ close_refuses_live() {
   out=$(CLAUDE_PROJECT_DIR="$P" bash "$P/.claude/skills/close-feature/close-check.sh" "$1") && return 1
   grep -qxF -- "$(live "$1")" <<<"$out"
 }
+
+script_says() {
+  local out rc
+  out=$(skill "$2" 2>&1); rc=$?
+  [ "$rc" = "$1" ] || { echo "rc=$rc $out"; return 1; }
+}
+marker_gone() { [ ! -e "$P/docs/plan/APPROVED" ] && [ -z "$(git -C "$P" ls-files -- docs/plan/APPROVED)" ]; }
+marker_committed() { [ -f "$P/docs/plan/APPROVED" ] && g diff --quiet HEAD -- docs/plan/APPROVED; }
+merges_open() {
+  check "FEAT-d: the $1 script merge stops on conflicts" script_says 1 "$MERGE_MAIN"
+  check "FEAT-d: the $1 merge open is of origin's main" test "$(git -C "$P" rev-parse -q --verify MERGE_HEAD)" = "$(git -C "$W/origin.git" rev-parse main)"
+  check "FEAT-d: the $1 merge leaves no root marker on disk or in the index" marker_gone
+  check "FEAT-d: after the $1 merge code is refused" code_shut
+}
+closed_answers() { code_shut && close_says FEAT-d 'CLOSE CHECK: ok'; }
 
 first_project() {
   local plan="$P/docs/plan" f
@@ -192,8 +212,19 @@ SHARED=(docs/plan/{intent,architecture,ux,security}.md)
 NO_MARKER='CLOSE: docs/plan/APPROVED is missing, a link, not a regular file or unreadable'
 check "FEAT-d: the tree is clean before it merges main" test -z "$(git -C "$P" status --porcelain)"
 check "the second one's merge of main conflicts" eval '! g merge main'
+check "FEAT-d: that merge is aborted" g merge --abort
+git init -q --bare "$W/origin.git" && g remote add origin "$W/origin.git"
+check "a local origin holds main" g push -q origin main
+check "FEAT-d: before the script's merge the gate is shut and the close check ok" closed_answers
+before=$(state)
+merges_open first
+check "FEAT-d: backing out succeeds" script_says 0 "$BACK_OUT"
+check "FEAT-d: backing out restores the branch, index and files" test "$(state)" = "$before"
+check "FEAT-d: the root marker is back as committed" marker_committed
+check "FEAT-d: the gate and close check answer as before the merge" closed_answers
+merges_open second
 (cd "$P" && sed -i '/^<<<<<<< /d; /^=======$/d; /^>>>>>>> /d' "${SHARED[@]}")
-g rm -f docs/plan/APPROVED
+check "FEAT-d: the skill's step 2 command passes after the script removed the marker" skill "$DROP_MARKER"
 g add -- "${SHARED[@]}"
 check "FEAT-d: the merge is committed without a path or a root marker" g commit -qm 'merge main'
 check "after the merge commit code is refused" code_shut

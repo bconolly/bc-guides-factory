@@ -506,4 +506,6 @@ fi
 
 check "README says unattended runs work only with a single plan" has "$ROOT/capabilities/autonomous/README.md" "only with a single \`docs/plan/plan.md\`"
 
+check "unattended runs review per task even when the plan marks a slice" has "$ROOT/capabilities/autonomous/unattended.md" 'Review stays per task, even when `plan.md` holds a `Review: <slice id> once per slice` line.'
+
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

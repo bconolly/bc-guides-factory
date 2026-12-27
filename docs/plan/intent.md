@@ -254,3 +254,31 @@ It fixes 9 old review notes on the replay tool and its tests, and closes 4 other
 # Progress records out of reviews (FEAT-records), added 26/12/2026
 
 In a cloud session a stop hook can have the main session's own progress records committed in the middle of a review. The commissar rightly blocks any change to them, so the owner had to accept a blocker that was only bookkeeping. The build steps now keep the records out of the reviewed changes, and the commissar's rule stays as it is. Out of scope: the stop hook, which belongs to the cloud environment, and who may accept a finding.
+
+# Faster install tests (FEAT-install-speed, S54), added 27/12/2026
+
+It brings the slowest shared CI test job back under 480 seconds after the install tests grew, without removing or weakening a check. Out of scope: the installer itself, and the Windows jobs that run only on main.
+
+# Closing a feature from a cloud session (FEAT-cloud-merge), added 27/12/2026
+
+When two features close at about the same time, the second needs `main` in its own branch. The agent is denied `git merge`, and a cloud session gives the owner no terminal, so `close-feature` stopped there. Now it runs one checked script that brings `main` in, and can back out. The script is a guard rail, not a fence. The owner's words, 25/12/2026: "Hmm we need to be able to manage in the cloud sessions if possible." Success: FEAT-cloud-merge/AC-1 to FEAT-cloud-merge/AC-12.
+
+Not done yet: FEAT-cloud-merge/AC-13, one real close in a cloud session, recorded in `docs/evals.md`. It needs the merged script, so it follows the merge (owner, "Follow-up after merge", 26/12/2026).
+
+Out of scope: merging anything into `main`, approving anything, unattended runs, removing or narrowing a deny rule, and the merge after an overlap wait, before an item is approved, which still needs a terminal.
+
+# One copy of each check (FEAT-dry), added 27/12/2026
+
+Older copies of the plan approval check had drifted apart: the approval command and the plan gate hashed a plan with Windows line endings differently, so an approved plan could stay blocked. Now one command says whether a plan is approved, by asking the gate itself, and the shared-files hash is made in one place. No plan gate decision changed. Success: FEAT-dry/AC-1 to FEAT-dry/AC-5 and FEAT-dry/AC-10 to FEAT-dry/AC-12.
+
+Dropped by the owner on 27/12/2026, so those copies stay as they are: FEAT-dry/AC-6 to FEAT-dry/AC-9, FEAT-dry/AC-13 and FEAT-dry/AC-14.
+
+Out of scope: new checks beyond the one that finds a drifted copy, and merging lists or patterns that only look alike.
+
+# Stricter CI gates (FEAT-ci-gates), added 27/12/2026
+
+Projects that install Armature get CI checks that are harder to pass by accident. A dependency version published an hour ago used to pass, and so did any transitive package; an allowlist line had no version, reason or expiry; and Semgrep never blocked anything, whether it found something or failed to run. Now a new locked version must be 7 days old, an exception names its version and expires, a new high-severity Semgrep finding fails the `security` job, and a scan that did not run is not a pass.
+
+The owner accepted the work on 27/12/2026 with FEAT-ci-gates/AC-3 open: see `ux.md`.
+
+Out of scope: running these checks in this repo's own CI, `yarn`, `pnpm` and Python lock files, and fixing findings a project already has. Dropped by the owner on 27/12/2026 and on the backlog: protecting `docs/eval-tasks.md`.

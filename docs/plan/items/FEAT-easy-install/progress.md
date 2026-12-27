@@ -8,3 +8,10 @@
 | slice S47 | judged-fail | 26/12/2026 |
 | S47-fix1 | done | 2 | base: 3022908f2e309d208c4c4f7c4b140fad8a599369, head: 9e328906d0e2d6f47a795ed832e040f43e59e159, cause: S47-T2, code: PASS, sec: PASS, deferred: 1, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2w, sec-1@2f, sec-2@2f, sec-3@2w, sec-4@2f, sec-5@1d, sec-6@2f |
 | slice S47 | accepted with open criteria: AC-140 | 27/12/2026 | msg: "A, and I accept AC-140" |
+
+overlap FEAT-ci-gates go ahead, 27/12/2026: "Go ahead"
+overlap FEAT-close go ahead, 27/12/2026: "Go ahead"
+overlap FEAT-cloud-merge go ahead, 27/12/2026: "Go ahead"
+overlap FEAT-dry go ahead, 27/12/2026: "Go ahead"
+overlap FEAT-install-speed go ahead, 27/12/2026: "Go ahead"
+overlap FEAT-tidy go ahead, 27/12/2026: "Go ahead"

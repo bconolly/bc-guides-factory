@@ -508,3 +508,121 @@ No screens.
 - FEAT-records/AC-2: Before every review turn, `build-slice` checks whether `progress.md` or `deferred.md` changed in the reviewed range. If so, it first stops for the owner if the change adds, changes or removes a row or quote and the main session did not make that change. Then it takes them out of the range in one commit that holds nothing else, and keeps their current content uncommitted in the working tree. They are committed when the task is `done`.
 - FEAT-records/AC-3: A scripted test in a throwaway repository runs the command from the skill. Afterwards the reviewed range names neither file, both files on disk are byte for byte the same, and the task's other changes are still in the range. It covers a file that did not exist at the base.
 - FEAT-records/AC-4: The commissar's rule on these files is word for word the same.
+
+# Faster install tests (FEAT-install-speed, S54) acceptance criteria, added 27/12/2026
+
+No screens.
+
+- FEAT-install-speed/AC-1: The install tests run the same checks as before. A project that a test only needs as a starting point is a copy of one real install, and a check proves that the copy equals a fresh install, file by file, with modes and links.
+- FEAT-install-speed/AC-2: Every check runs in exactly one CI test job, whether the install suite runs whole or in three parts.
+- FEAT-install-speed/AC-3: Every shared CI test job of the final pull request run finishes in under 480 seconds.
+- FEAT-install-speed/AC-4: When a suite fails, `tests/run-all.sh` prints each of its `FAIL` lines, as well as its last 20 lines.
+
+# UX: closing a feature from a cloud session (FEAT-cloud-merge), added 27/12/2026
+
+No screens. The owner types nothing new: `close-feature` runs the script. What it prints, as examples (commit ids shortened here, printed whole):
+
+Conflicts to resolve (exit 1). With none, the count is 0 and the exit is 0:
+
+    MERGE: main 3f2a9c1 is open in this branch, not committed. Conflicts: 2
+    MERGE: this branch was at 91be04d before it
+    MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves
+
+Refused, nothing changed (exit 2):
+
+    REFUSED: there are uncommitted or untracked files. Commit or move them first
+
+Refused, and only the owner's own terminal can do it (exit 2):
+
+    REFUSED: main could not be fetched
+    OWNER TERMINAL: this step needs the owner's own terminal
+
+Nothing to do (exit 3):
+
+    MERGE: this branch already holds main 3f2a9c1
+
+Stopped part-way (exit 4):
+
+    FAILED: git did not finish the merge. A merge is open. docs/plan/APPROVED is still there
+
+Backed out (exit 0):
+
+    BACKED OUT: this branch is at 91be04d again, with docs/plan/APPROVED as committed on this branch
+
+## Acceptance criteria (FEAT-cloud-merge)
+
+- FEAT-cloud-merge/AC-1: On an item branch with a clean copy, the script fetches `main` and leaves an uncommitted merge of exactly that commit. It makes no commit and no push.
+- FEAT-cloud-merge/AC-2: Each refusal in `architecture.md` exits 2, gives one reason and leaves the branch, index and working files as they were.
+- FEAT-cloud-merge/AC-3: No argument, git location variable, git setting named in `architecture.md` or old local copy of `main` changes which commit is merged or how. A failed fetch never falls back.
+- FEAT-cloud-merge/AC-4: The branch is matched only through `item-dir.sh`, for a live item and for an archived one. No match, two matches or a linked folder is refused.
+- FEAT-cloud-merge/AC-5: After exit 0 or 1, `docs/plan/APPROVED` is in neither the working copy nor the index, and the plan gate refuses a code edit.
+- FEAT-cloud-merge/AC-6: Exit codes are as in `architecture.md`. A git failure is never reported as 0, 1 or 3.
+- FEAT-cloud-merge/AC-7: No git hook of the project runs. The output holds no remote address, file name or text taken from `main`.
+- FEAT-cloud-merge/AC-8: `--back-out` restores the branch, index, working files and `docs/plan/APPROVED` as they were before the merge. It refuses any open merge that is not of `origin`'s `main`.
+- FEAT-cloud-merge/AC-9: `close-feature` pre-approves only the exact merge command, handles every exit code, and stops if Claude Code refuses the command. It asks the owner before backing out. The local terminal route is used only when the script prints `OWNER TERMINAL`.
+- FEAT-cloud-merge/AC-10: The guides say how to close in a cloud session, name the `git pull` gap, and say what still needs the owner's terminal.
+- FEAT-cloud-merge/AC-11: An unattended run cannot run the script, even while the skill is loaded. No deny rule is removed or narrowed.
+- FEAT-cloud-merge/AC-12: In the scripted test, two features close together through the script, after one back out, and the gate and close check answer as expected at each step.
+- FEAT-cloud-merge/AC-13: One real close in a cloud session, with `main` moved, is recorded in `docs/evals.md`. Follow-up after merge.
+
+FEAT-cloud-merge/AC-13 is not met yet: see the intent.
+
+# UX: one copy of each check (FEAT-dry), added 27/12/2026
+
+No screens. The users are the owner and agents in the owner's session.
+
+The plan is approved and unchanged:
+
+    $ bash .claude/skills/plan-approval/check-approved.sh
+    approved
+
+It is not. The reason is the gate's own, and the exit code is 1:
+
+    $ bash .claude/skills/plan-approval/check-approved.sh
+    check-approved: Plan changed since approval (or the marker has no hash). ...
+
+The gate cannot be trusted to answer:
+
+    $ bash .claude/skills/plan-approval/check-approved.sh
+    check-approved: the plan gate did not refuse a protected file
+
+## Acceptance criteria (FEAT-dry)
+
+- FEAT-dry/AC-1: One command says whether the plan is approved and unchanged. It says yes exactly when the plan gate would allow a code edit. `build-slice`, `bugfix` and `intent-interview` use it and compare no plan hash themselves.
+- FEAT-dry/AC-2: That command says no when the gate is missing, empty, broken or fails to refuse a protected file, and when `jq` is missing.
+- FEAT-dry/AC-3: A plan with Windows line endings, approved with the documented commands, opens the gate with and without a Git `text` attribute.
+- FEAT-dry/AC-4: The shared-files hash recipe is in one shipped script. The gate, the close check and the approval command all use it.
+- FEAT-dry/AC-5: No plan gate decision changes. The old and new gates give the same answer for generated projects, and every existing gate check passes with its assertion unchanged.
+- FEAT-dry/AC-10: Copies that stay are pinned: the id patterns agree with each other, and the data rule is present in every file that has it today.
+- FEAT-dry/AC-11: Each changed file under `template/.claude/` has a byte-identical root copy that the owner accepted, and a harness row.
+- FEAT-dry/AC-12: Every file the template ships under `.claude/agents` and `.claude/skills` is byte-identical at the root. The test fails when one drifts, and when it finds no files to compare.
+
+The other six were dropped by the owner: see the intent.
+
+# UX: stricter CI gates (FEAT-ci-gates), added 27/12/2026
+
+No screens. The users read CI output and edit one text file.
+
+A young version (exit 1):
+
+    FLAGGED  npm:next@16.6.0-canary.37: published 26/12/2026, under 7 days ago
+    To accept one, check it; then the owner adds its line to .github/new-dependency-allowlist.txt
+        npm:next@16.6.0-canary.37 | <why> | expires 02/01/2027 | remove when it is 7 days old
+    Wait until 02/01/2027, then run the check again.
+
+A new Semgrep finding (exit 1) shows the rule, severity, path and line, never the matched code. A scan that did not finish (exit 2) says "This is not a finding, and not a pass".
+
+## Acceptance criteria (FEAT-ci-gates)
+
+- FEAT-ci-gates/AC-1: A pull request that adds or changes a locked version in `Cargo.lock`, `package-lock.json` or `npm-shrinkwrap.json` fails when that version was published less than 7 days ago. Transitive packages count. The limit is one named value.
+- FEAT-ci-gates/AC-2: The check fails, with a message that says why, when a locked version has no publish date, comes from anywhere but the public registry, or cannot be looked up, or when a lock file cannot be read. It also fails when a `package.json` newly gives a dependency or an `overrides` entry a URL, git or tarball source.
+- FEAT-ci-gates/AC-3: The 30-day rule for new package names gives the same answers as before, except that npm version labels it misread as a git source, such as `github-release`, are now checked, and npm entries that are really a URL, git, folder or tarball source are no longer looked up as a package name.
+- FEAT-ci-gates/AC-4: An exception names the package, exact version, reason, expiry date and "remove when" condition. It clears that version only, for the 7-day rule only, and lasts at most 30 days. For a version from anywhere but the public registry, the reason must also name that source. A malformed line fails the check. An expired line clears nothing and is reported. Existing name-only lines keep working, for the 30-day rule only.
+- FEAT-ci-gates/AC-5: On a pull request, a new Semgrep finding of severity `ERROR`, `HIGH` or `CRITICAL` fails the step, and so does a severity the script does not know. A finding already on the base commit does not fail it. On other events findings are reported only.
+- FEAT-ci-gates/AC-6: A Semgrep run that errors, or gives output that cannot be read, fails the step on every event, with a message and exit code different from those for findings.
+- FEAT-ci-gates/AC-7: A `nosemgrep` comment does not hide a finding, and `.semgrepignore` is a protected path.
+- FEAT-ci-gates/AC-8: Rules in `.github/semgrep/` run with the registry rules. A rule whose test fails, or that has no test, fails the step. With no local rules the step still works.
+- FEAT-ci-gates/AC-9: Output never includes the matched code, and text from a pull request cannot issue a GitHub workflow command.
+- FEAT-ci-gates/AC-10: `.semgrepignore` has the same code owner and protected-path treatment as the plan files, in the template and where this repo has its own copy.
+
+FEAT-ci-gates/AC-3 is not fully met, accepted by the owner on 27/12/2026. Three more answers changed: a package swapped in by an override or resolution is now looked up, an `NPM:` or `patch:` spec is looked up by its real name, and a `//` line is ignored.

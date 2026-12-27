@@ -95,14 +95,14 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 | Intent interview | 2 | `intent-interview` skill |
 | UX mockups to acceptance criteria | 3 | `ux` skill and `artificer` agent |
 | Architecture | 4 | `architecture` skill and `magos` agent |
-| Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size, and a `security` job: hidden Unicode, gitleaks, new-dependency age, cargo-deny, Semgrep report; see `docs/security-checks.md`) |
+| Security, cost, CI and deploy | 5, 11 | `security-plan` skill, STRIDE table, `ci.yml` (audit, SBOM, commit size, and a `security` job: hidden Unicode, gitleaks, new-dependency and version age, cargo-deny, Semgrep, which fails the job for a new high-severity finding on a pull request; see `template/docs/security-checks.md`) |
 | Approval gate | 6 | `plan-approval` skill and `plan-gate.sh` hook |
 | TDD build | 7 | `tdd` skill (with `property-tests.md` and `mutation-and-coverage.md`), `techmarine` agent, `format.sh` hook |
 | Review, justicar, three turn cap | 8, 9 | `build-slice` skill, `commissar`, `inquisitor`, `justicar`, `review-check.sh` hook |
 | Rules for things you can't take back | 12 | The Never list in `CLAUDE.md` and the deny rules in `settings.json` |
 | Existing code read first (optional) | n/a | `existing-code` skill, read-only, writes `docs/plan/existing-code.md` for the interview to read |
 | Fixing a defect (already built project) | 7, 8 | `bugfix` skill: a failing regression test (or, for a behaviour-preserving change such as a rename, a change route), a one-row plan you approve, then `build-slice` with both reviewers |
-| Closing a finished feature or bug, before merge | n/a | `close-feature` skill: folds it into the shared plan files, archives it, asks for your yes, then runs `close-check.sh` |
+| Closing a finished feature or bug, before merge | n/a | `close-feature` skill: folds it into the shared plan files, archives it, asks for your yes, then runs `close-check.sh`. Closing also works from a cloud session |
 | Re-run a fixed task list after a harness change (optional) | n/a | `eval-set` skill and `docs/eval-tasks.md`: tasks and criteria taken from real failures, re-run after any change to an agent, skill or hook |
 | Shared agent workflow for other recurring work (optional) | n/a | `new-factory` skill: notice, plan, shadow run, then improve, with a one-page brief in `docs/factories/` |
 | Clean up a change for reuse, simplification, efficiency and altitude (optional) | n/a | `/simplify` skill: four read-only review angles, fixes go to the `techmarine` agent. Unproven |
@@ -117,7 +117,7 @@ A hook holds the plan gate, so approval is more than a request. If your project 
 - **If the plan changes**, only `docs/plan/` can be edited until you approve again.
 - **Secrets.** The settings deny reading secret files by name.
 - **Bash** runs in Claude Code's sandbox, which limits writes to the project folder and a temp folder, and network access to an allowlist. See its [limits](template/docs/bash-sandbox.md).
-- **CI** (the Rust `ci.yml`) checks for hidden Unicode, leaked secrets, new dependencies that don't exist or are very recent and more. See [docs/security-checks.md](docs/security-checks.md).
+- **CI** (the Rust `ci.yml`) checks for hidden Unicode, leaked secrets, new dependencies that don't exist or are very recent and more. See [template/docs/security-checks.md](template/docs/security-checks.md).
 
 The gate is not a sandbox. A Bash command can write past it, so don't work around it. The full limits are in [docs/plan-gate.md](docs/plan-gate.md).
 

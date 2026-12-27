@@ -48,10 +48,11 @@ _REFUSED_EARLIER = " (one was found but refused: another report version, damaged
 _STEM = r"[A-Z]{1,6}-?[0-9]{1,4}"
 _LETTERS = "[A-Z]{2,6}"
 _FEATURE = "FEAT(?:-[a-z0-9]{1,12}){1,4}"
+_TASK = "T[0-9]{1,4}[a-z]?"
 BUG_ITEM = "BUG-[0-9]{1,4}/"
 SLICE_WORD = "%s|%s|%s" % (_STEM, _FEATURE, _LETTERS)
-_SHORT_ID = re.compile(r"(?:%s|%s|%sFIX-[0-9]{1,4})(?:[.-](?:(?:T|fix|sec-|code-)?[0-9]{1,4}))*"
-                       % (_STEM, _FEATURE, BUG_ITEM))
+_SHORT_ID = re.compile(r"(?:%s|%s|%s|%sFIX-[0-9]{1,4})(?:[.-](?:%s|(?:fix|merge|sec-|code-|flaky-)?[0-9]{1,4}))*"
+                       % (_TASK, _STEM, _FEATURE, BUG_ITEM, _TASK))
 OUTCOMES = "review outcomes"
 COUNTS = ("tasks", "fixed", "deferred", "accepted", "withdrawn", "late", "unclosed")
 _OUTCOME_LINE = ("  - Slice %(slice)s: fixed %(fixed)d, deferred %(deferred)d, accepted %(accepted)d, withdrawn "

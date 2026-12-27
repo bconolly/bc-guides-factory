@@ -639,7 +639,7 @@ Added 26/12/2026. The full design is in the item's archived `architecture.md`.
 - **Reading the Files column:** `plan-slices.sh` in `build-slice` holds the only reader, `plan_files`, and the only task id rule, `IS_ID_AWK`. It reads plain, backticked, braced, glob and folder entries. Anything it cannot read is named, never skipped.
 - **The check:** `check-overlap.sh <id>` in `plan-approval` reads branches by commit hash with plain git reads. It fetches nothing, writes nothing outside its own temporary folder and runs nothing from a branch. Exit 0: nothing to show. Exit 1: an overlap or something unreadable. Exit 2: it could not run, with the reason.
 - **Which items count:** any item that a local or fetched `origin` branch picks, by the same branch rule as the gate, approved or not, until it is archived on `main`. An item whose plan is on `main` with work left counts too. Each item's plans from its branches and `main` are pooled, so a branch cannot hide what `main` says.
-- **The approval rule is copied:** the check holds a third copy of the marker and branch rule. The owner accepted that until `FEAT-dry` merges the copies (26/12/2026). A shared list of cases runs through both the gate's resolver and the check.
+- **The approval rule is copied:** the check holds a third copy of the marker and branch rule. The owner accepted that on 26/12/2026 and dropped the task to merge the copies on 27/12/2026, so it stays. A shared list of cases runs through both the gate's resolver and the check.
 - **The skills:** `plan-approval` step 4 is the one home of the steps, the card and the record line. `build-slice` step 1 and `close-feature` step 1 point to it. No hook runs the check and the gate never reads its result.
 - **The record line,** below the table in the item's `progress.md`: `overlap <other id> go ahead, <dd/mm/yyyy>: "<owner's words>"`, or `wait`. The latest line for an item counts. After exit 2: `overlap check not run, go ahead, ...`, or `stop`.
 - **Removing a marker is committed,** except while a task is in flight, because a branch switch would otherwise bring the approval back.
@@ -661,3 +661,50 @@ Only the build steps change. The commissar reads `git diff <base>...HEAD`, so wh
 - `build-slice` calls the agents in the foreground where the session allows it, so the turn stays open and the records stay uncommitted.
 - Before every reviewer call it checks the reviewed range for the two record files. If they are there, it shows the difference, stops for the owner on any change the main session did not make, then commits the base version with `git reset -q <base> -- <names>`. That changes only the index, so the current rows stay on disk until the commit at `done`.
 - The first design used `git restore --staged`, which the shipped settings deny. The owner accepted the change on 26/12/2026.
+
+# Faster install tests (FEAT-install-speed, S54) architecture
+
+No change to the installer or to anything a project receives.
+
+- `base_install` in `tests/install_test.sh` copies one real install, but only into an ordinary target: an empty folder below the temporary folder, with a plain path, no link on the way and no `.git` at or above it. Any other target gets a real install.
+- `split` in `tests/run-all.sh` is the one place that gives the number of parts of a suite: three for install, two for root_upgrade. `split_part` in `tests/_lib.sh` reads it.
+- GitHub runs eight shared test jobs, `suites (1)` to `suites (8)`. All eight belong in the required checks on main, because a change of weights can move a suite to another job.
+- The owner's decisions, D-S54-1 and D-S54-2, and the measurements are in `docs/plan/archive/FEAT-install-speed/architecture.md`.
+
+# Closing a feature from a cloud session (FEAT-cloud-merge) architecture
+
+Added 27/12/2026. The full design, with every refusal, is in the item's archived `architecture.md`.
+
+- **The script:** `merge-main.sh` in `close-feature` takes no argument but `--back-out`. It checks, fetches `origin`'s `main` by its full name, fixes the commit id, opens an uncommitted merge of exactly that commit and removes the root `APPROVED`. It never commits, pushes, resolves a conflict or approves. It needs git 2.38 or later.
+- **The item:** found only through `item_resolve` and `item_named` in `item-dir.sh`, live or archived. `item_named` now also reports how many items matched, so two matches are refused. What `item-dir.sh` answers to the gate is unchanged.
+- **Exits:** 0 merged with no conflicts, or backed out. 1 merged, with conflicts. 2 refused, nothing changed. 3 `main` is already in. 4 failed part-way. Any other code counts as 4. `OWNER TERMINAL` marks a refusal that only the owner's own terminal can get past.
+- **Partial copies,** as in a cloud session, get the whole history first. Then `main` is fetched once more on its own.
+- **Git's settings:** hooks, both files and those set in git's settings, `fsmonitor`, remembered conflict answers and autostash are off, and the merge method is fixed. Password helpers stay allowed (owner, 27/12/2026).
+- **Backing out** needs an open merge of `origin`'s `main`. It deletes conflict work, so the skill asks the owner first and it is not pre-approved.
+- **The permission:** the skill's header pre-approves the one exact command. No deny rule changed, and unattended runs deny the script.
+- **`git pull` stays open** as a known gap, because a deny would also block `git pull --ff-only` (owner, 25/12/2026).
+
+# One copy of each check (FEAT-dry) architecture
+
+Added 27/12/2026. The full list of copies, with the reason each one stays, is in the item's archived `architecture.md`.
+
+- **Is the plan approved:** `check-approved.sh` in `plan-approval` sends the plan gate a made-up code edit and reads the answer. It first sends an edit the gate must always refuse, so an empty or broken gate is never read as a yes. A yes needs exit 0 and no output from the gate. It writes nothing. `build-slice`, `bugfix` and `intent-interview` use it and compare no hash themselves.
+- **Its request** is built before it is handed over. A request that fails or is empty is a no. Nothing is passed through a pipe, so a gate that reads nothing adds no error line.
+- **The shared-files hash:** `item_shared_hash` in `item-dir.sh` is the only shipped recipe. The gate, `close-check.sh` and `check-links.sh --shared-hash` use it. If it is missing, the gate refuses.
+- **The plan hash:** the approval commands hash the file without Git's line-ending filters, as the gate does.
+- **Copies that stay:** the item marker check (gate, close check and overlap check), the Stop hook fallback, the task id rule, the raw branch commands and the commit id checks. The owner dropped the work to merge them on 27/12/2026. Tests pin that the id patterns agree.
+- **Drift:** a test compares every file under `template/.claude/agents` and `template/.claude/skills` with its root copy, byte for byte.
+
+# Stricter CI gates (FEAT-ci-gates) architecture
+
+Added 27/12/2026. The full design is in the item's archived `architecture.md`. `scripts/` means `template/.github/scripts/`. These ship to projects; this repo's own CI does not run them on itself.
+
+- **`scripts/check-new-deps.py`:** the 30-day rule for new names, and a 7-day rule for every version that `Cargo.lock`, `package-lock.json` or `npm-shrinkwrap.json` gains, transitive ones included. The source is part of the comparison, and npm's `resolved` and `integrity` must be the registry's. A new URL, git or tarball source in a `package.json` is flagged. Exit 0 none flagged, 1 flagged, 2 no answer.
+- **`scripts/dependency_files.py`:** reads manifests, lock files and specs. It talks to nothing outside.
+- **`scripts/run-semgrep.py`:** installs the pinned Semgrep outside the checkout, tests the project's own rules in `.github/semgrep/`, runs one scan and decides from its JSON. Exit 0 no blocking finding or no base given, 1 a new finding of severity `ERROR`, `HIGH`, `CRITICAL` or unknown, 2 no result. The version is set there and nowhere else.
+- **`scripts/ci_text.py`:** makes any text safe to print on one line, for both scripts.
+- **Exceptions** are lines in `.github/new-dependency-allowlist.txt` with the exact version, reason, expiry (at most 30 days) and "remove when". For another source, the reason must name it. Old name-only lines still clear the 30-day rule only.
+- **`ci.yml`:** two Semgrep steps, one for pull requests that passes the base, one for other events that only reports findings. Neither has `continue-on-error`.
+- **`.semgrepignore`** is in `PROTECTED` and both `CODEOWNERS`.
+- **Only `check` is meant to be a required job.** A red `security` job warns the person merging.
+- **Upgrades:** an edited `ci.yml` and an existing `CODEOWNERS` are kept, so the owner adds those lines by hand. The scripts arrive when unedited.
