@@ -2,27 +2,88 @@
 
 Work the owner wants done later, not in the current slice. Each line has the date it was added and where it came from.
 
+Order approved by the owner on 27/12/2026 ("Go ahead"). Add a new entry under the heading it belongs to, or at the end of Later until it is ranked.
+
+## Now
+
+### 1. Two safety sentences in `CLAUDE.md`
+
+The fakes sentence needs an owner-approved `docs/evals.md` row first.
+
+- 26/12/2026, owner ("Yes please"), Osmani review, tip 8: one sentence in `CLAUDE.md` and `template/CLAUDE.md`: never write or delete an `APPROVED` marker without the owner's yes in this session. Auto mode wrote the marker with no prompt (`docs/evals.md`, Marker permission denials M3), and the article says auto mode reads `CLAUDE.md`. Guidance, not a hard block. The owner allows or makes the `CLAUDE.md` edit.
+- 27/12/2026, owner ("Add it to the to-do list" on a decision card), fakes rule from the General AI guidance project: add one sentence to the "Never post to a real external account from tests. Use fakes." rule in `CLAUDE.md` and `template/CLAUDE.md` (both line 22): "This includes the first failing run: the old code doesn't know about your fake yet, so replace the network call itself." Evidence is reported by that project and not re-run here: the real address was called in 6 of 12 runs with the current rule and 0 of 12 with the addition, all runs still passed, and the addresses were reserved test ones. Run on 27/12/2026 with Claude Opus 5.6, Claude Code 2.1.358, default effort, a small made-up shop program, only the `CLAUDE.md` file tested (Armature's hooks, agents and skills off); the addition was tested in a separate later round. The wider tip comes from Lydia Hallie, "Rethinking Claude Code best practices", 16/12/2026, https://claude.dev/blog/rethinking-claude-code-best-practices/; the sentence itself is the project's own. The owner needs to approve a matching `docs/evals.md` row before the build. The rule itself is unchanged until then.
+
+### 2. Eval baseline
+
+Paid runs: the owner approves the number first. `FEAT-review-once` started without one, so a "before" baseline uses the older version in git.
+
+- 11/12/2026, unhobbling review: do first. Check that `/doctor prompt-audit` and `/claude-api harness-audit` exist in the installed Claude Code, run them, and add real tasks to `docs/eval-tasks.md` as a baseline before changing any agent, skill or hook. Added 26/12/2026: Addy Osmani's "How to hand Claude Code bigger work" gives `/doctor prompt-audit CLAUDE.md` as a working command that changes nothing until approved. Not run here yet, and it does not mention `harness-audit`.
+
+### 3. Review once per slice
+
+In progress as `FEAT-review-once` (#237). Keep this entry until the owner decides its T4, making one review the normal choice.
+
+- 11/12/2026, unhobbling review (claude.dev "Unhobbling agent harnesses", 08/12/2026): review once per slice as a completion check, instead of both reviewers after every task; keep per-task review only where a boundary matters (`.claude/`, `.github/`, auth). Measure cost and score with `eval-set` before and after.
+
+### 4. Shift-left review findings
+
+After `FEAT-review-once`, and in turn with `FEAT-tidy-T6`: all three change the reviewer files.
+
+- 27/12/2026, owner ("Yes please, add it to the backlog"), shift-left prompt ("Fix this and shift left. What could have caught this before I did? Add that, and show me that it fails without your fix."): ask that question of every serious review finding. (1) `techmarine`: for each blocker, major or confirmed security finding, add the earliest automated check that would have caught it (type or lint, then test, then CI) and report `CAUGHT BY: <check> | <failing line without the fix>`, or `n/a` with a reason; "Make no other change" must allow that check. (2) `commissar` and `inquisitor`, turns 2 to 4: confirm the check fails without the fix, else the finding stays open. (3) Reviewer misses table: ask for an automated check first, and a reviewer rule only when automation is not practical. (4) `bugfix`: name the earliest check that could have caught the bug, then add it or record why the regression test is enough. Limits: minor findings are left out; a check that needs `.claude/`, `.github/` or a new dependency goes to the owner as a follow-up, so fixes do not use up the three turn cap. Order: run a builder baseline with `eval-set`; add reviewer tasks from real misses as `docs/plan/eval-set-proposal.md` describes, and baseline those; make the change; re-run both and compare. The owner approves the number of paid runs first. The owner makes or allows the `.claude/` edits, with the same edits in `template/`.
+
+## Next
+
+### 5. Handover card at slice end
+
+- 26/12/2026, owner ("Yes please"), Osmani review, tip 12: a handover card at slice end in `build-slice` (`decision-cards.md`), before the owner merges: the change hardest to undo, what was run to check each change, what was not checked, and decisions made without the owner. The techmarine already reports `VERIFY`, `UNDO` and `NOT DONE` per task; nothing rolls them up.
+
+### 6. Strip hidden control characters in `install.sh`
+
+- 15/12/2026, S8.1 architecture: make bash `clean` and `ask` (`install.sh:83`, `:691`) strip C1 controls and bidi overrides as PowerShell `StripCtl` does. Owner chose a later task.
+
+### 7. Show the caps in the unattended prompt
+
+- 11/12/2026, unhobbling review: show the real time, turn and budget caps in the unattended prompt (`capabilities/autonomous/run.sh:203-206` sets them but does not tell Claude).
+
+### 8. Interview question order
+
+- 26/12/2026, owner ("Yes please"), Osmani "How to hand Claude Code bigger work" review, tip 4: `intent-interview` asks the questions whose answers would change the design first, gives a best guess with each, and stops when the rest no longer matters. It already asks one at a time.
+
+### 9. Simplify the harness
+
+Do these together, after the eval baseline.
+
+- 11/12/2026, unhobbling review: offer the agents instead of making delegation mandatory ("`developer` writes all code"), and say when delegating is worth it.
+- 11/12/2026, unhobbling review, lower priority: shorten the step-by-step process in `build-slice` and `bugfix` to the boundary rules; give a reason for each kept "never" rule; move mutation and coverage to slice end; set effort in agent frontmatter; add a general problem-report path for unattended runs; add real tasks to `docs/eval-tasks.md` (it holds only the example row) so the changes can be measured.
+- 11/12/2026, unhobbling review (with the Osmani "ratchet"): add a removal step to match the add-a-rule step (`code-reviewer.md`, Reviewer misses table). When the model changes, review the rules in `CLAUDE.md`, agents and skills for removal, and re-run `eval-set` before and after.
+- 11/12/2026, unhobbling review: trim the developer's fixed 15-field report (`template/.claude/agents/developer.md`) to the fields the main session acts on (task, changed files, red and green, needs owner approval, not done).
+
+## Later
+
+### 10. Installer
+
+Overlaps `FEAT-installer` and `FEAT-easy-install`, so settle those first.
+
 - 10/12/2026, slice 8 interview: better automatic stack detection in the installers, for repos with no root manifest.
 - 10/12/2026, slice 8 interview: split up the 812-line `install.sh` (`docs/plan/existing-code.md`, Obvious risks).
 - 10/12/2026, slice 8 interview: review which files count as Rust-only (`install.sh:203`).
-- 11/12/2026, unhobbling review (claude.dev "Unhobbling agent harnesses", 08/12/2026): review once per slice as a completion check, instead of both reviewers after every task; keep per-task review only where a boundary matters (`.claude/`, `.github/`, auth). Measure cost and score with `eval-set` before and after.
-- 11/12/2026, unhobbling review: offer the agents instead of making delegation mandatory ("`developer` writes all code"), and say when delegating is worth it.
-- 11/12/2026, unhobbling review: show the real time, turn and budget caps in the unattended prompt (`capabilities/autonomous/run.sh:203-206` sets them but does not tell Claude).
-- 11/12/2026, unhobbling review, lower priority: shorten the step-by-step process in `build-slice` and `bugfix` to the boundary rules; give a reason for each kept "never" rule; move mutation and coverage to slice end; set effort in agent frontmatter; add a general problem-report path for unattended runs; add real tasks to `docs/eval-tasks.md` (it holds only the example row) so the changes can be measured.
-- 11/12/2026, unhobbling review (with the Osmani "ratchet"): add a removal step to match the add-a-rule step (`code-reviewer.md`, Reviewer misses table). When the model changes, review the rules in `CLAUDE.md`, agents and skills for removal, and re-run `eval-set` before and after.
-- 11/12/2026, unhobbling review: do first. Check that `/doctor prompt-audit` and `/claude-api harness-audit` exist in the installed Claude Code, run them, and add real tasks to `docs/eval-tasks.md` as a baseline before changing any agent, skill or hook. Added 26/12/2026: Addy Osmani's "How to hand Claude Code bigger work" gives `/doctor prompt-audit CLAUDE.md` as a working command that changes nothing until approved. Not run here yet, and it does not mention `harness-audit`.
-- 11/12/2026, unhobbling review: trim the developer's fixed 15-field report (`template/.claude/agents/developer.md`) to the fields the main session acts on (task, changed files, red and green, needs owner approval, not done).
-- 11/12/2026, unhobbling architecture: measuring tasks from the owner's own projects (intake, fixture check, secret scan), dropped from S1 by the owner.
-- 15/12/2026, S8.1 architecture: make bash `clean` and `ask` (`install.sh:83`, `:691`) strip C1 controls and bidi overrides as PowerShell `StripCtl` does. Owner chose a later task.
-- 17/12/2026, belai-additions architecture (Q9): a template CI job that runs `run-tests.sh` for non-Rust stacks. Owner chose none for now.
-- 25/12/2026, owner ("Yes please"), P2 session: `FEAT-overlap`, a rule and a check for open items that change the same code, planned after P2 merges. Rule: never two agents on one branch; two features that change the same files take turns; a bug fix may run beside a feature and merges first; two bug fixes in the same files take turns or are combined. Check: when an item's plan is approved, compare its task files with those of other open items and show the overlap, so the owner chooses to wait or go ahead. A warning, not a block, because files such as route lists are often shared harmlessly. Limits to settle in its plan: it sees only pushed plans and listed files.
+
+### 11. Offer `/run-skill-generator`
+
+- 26/12/2026, owner ("Yes please"), Osmani review, tip 1: for projects with an app, once the first slice is accepted, offer `/run-skill-generator` so the "How to run it" steps that worked become a project skill the owner reads before it is committed. Not for Armature itself, which has no app. Check first that the command exists in the installed Claude Code.
+
+### 12. State machines S2 to S5
+
+S2 waits for the owner to accept S1. #169 is parked.
+
 - 25/12/2026, switch to one plan per feature: later state machine slice S2, no task rows yet, planned after the owner accepts S1. #169 (state machines S2, AC-10) stays parked. AC-10: Later slice S2: the plan-approval and slice machines, and `.claude/` hooks calling the engine and failing closed. Planned after the owner accepts S1. Carries these rows of `deferred.md`, still true on 25/12/2026: S1-T2-code-6, S1-T2-sec-3, S1-T2-sec-9, S1-T5-code-7, S1-T5-sec-2, S1-T5-sec-3.
 - 25/12/2026, switch to one plan per feature: later state machine slice S3, no task rows yet, planned after S2. AC-11: Later slice S3: Mermaid diagrams generated from the tables, and a CI check that fails when a committed diagram drifts from its table. Carries these rows of `deferred.md`, still true on 25/12/2026: S1-T2-sec-5, S1-T3-sec-2, S1-T3-sec-9, S1-T3-sec-10, S1-T5-sec-4.
 - 25/12/2026, switch to one plan per feature: later state machine slice S4, no task rows yet, planned after S3. AC-12: Later slice S4: a `state-machines` skill and a `tdd` addition for installed projects, with the exhaustive transition test pattern for Rust `proptest` and TypeScript `fast-check`.
 - 25/12/2026, switch to one plan per feature: later state machine slice S5, no task rows yet, planned after S4. AC-13: Later slice S5: `docs/eval-tasks.md` is re-run after the agent and skill edits, and the result is recorded in `docs/evals.md`.
-- 26/12/2026, owner ("Yes please"), Osmani "How to hand Claude Code bigger work" review, tip 4: `intent-interview` asks the questions whose answers would change the design first, gives a best guess with each, and stops when the rest no longer matters. It already asks one at a time.
-- 26/12/2026, owner ("Yes please"), Osmani review, tip 12: a handover card at slice end in `build-slice` (`decision-cards.md`), before the owner merges: the change hardest to undo, what was run to check each change, what was not checked, and decisions made without the owner. The techmarine already reports `VERIFY`, `UNDO` and `NOT DONE` per task; nothing rolls them up.
-- 26/12/2026, owner ("Yes please"), Osmani review, tip 8: one sentence in `CLAUDE.md` and `template/CLAUDE.md`: never write or delete an `APPROVED` marker without the owner's yes in this session. Auto mode wrote the marker with no prompt (`docs/evals.md`, Marker permission denials M3), and the article says auto mode reads `CLAUDE.md`. Guidance, not a hard block. The owner allows or makes the `CLAUDE.md` edit.
-- 26/12/2026, owner ("Yes please"), Osmani review, tip 1: for projects with an app, once the first slice is accepted, offer `/run-skill-generator` so the "How to run it" steps that worked become a project skill the owner reads before it is committed. Not for Armature itself, which has no app. Check first that the command exists in the installed Claude Code.
-- 27/12/2026, owner ("Add it to the to-do list" on a decision card), fakes rule from the General AI guidance project: add one sentence to the "Never post to a real external account from tests. Use fakes." rule in `CLAUDE.md` and `template/CLAUDE.md` (both line 22): "This includes the first failing run: the old code doesn't know about your fake yet, so replace the network call itself." Evidence is reported by that project and not re-run here: the real address was called in 6 of 12 runs with the current rule and 0 of 12 with the addition, all runs still passed, and the addresses were reserved test ones. Run on 27/12/2026 with Claude Opus 5.6, Claude Code 2.1.358, default effort, a small made-up shop program, only the `CLAUDE.md` file tested (Armature's hooks, agents and skills off); the addition was tested in a separate later round. The wider tip comes from Lydia Hallie, "Rethinking Claude Code best practices", 16/12/2026, https://claude.dev/blog/rethinking-claude-code-best-practices/; the sentence itself is the project's own. The owner needs to approve a matching `docs/evals.md` row before the build. The rule itself is unchanged until then.
-- 27/12/2026, owner ("Yes please, add it to the backlog"), shift-left prompt ("Fix this and shift left. What could have caught this before I did? Add that, and show me that it fails without your fix."): ask that question of every serious review finding. (1) `techmarine`: for each blocker, major or confirmed security finding, add the earliest automated check that would have caught it (type or lint, then test, then CI) and report `CAUGHT BY: <check> | <failing line without the fix>`, or `n/a` with a reason; "Make no other change" must allow that check. (2) `commissar` and `inquisitor`, turns 2 to 4: confirm the check fails without the fix, else the finding stays open. (3) Reviewer misses table: ask for an automated check first, and a reviewer rule only when automation is not practical. (4) `bugfix`: name the earliest check that could have caught the bug, then add it or record why the regression test is enough. Limits: minor findings are left out; a check that needs `.claude/`, `.github/` or a new dependency goes to the owner as a follow-up, so fixes do not use up the three turn cap. Order: run a builder baseline with `eval-set`; add reviewer tasks from real misses as `docs/plan/eval-set-proposal.md` describes, and baseline those; make the change; re-run both and compare. The owner approves the number of paid runs first. The owner makes or allows the `.claude/` edits, with the same edits in `template/`.
+
+## Postponed
+
+Not dropped for good. Not ranked.
+
+- 17/12/2026, belai-additions architecture (Q9): a template CI job that runs `run-tests.sh` for non-Rust stacks. Owner chose none for now.
+- 11/12/2026, unhobbling architecture: measuring tasks from the owner's own projects (intake, fixture check, secret scan), dropped from S1 by the owner.
