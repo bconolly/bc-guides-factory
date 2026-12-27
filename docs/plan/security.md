@@ -385,3 +385,11 @@ No sign-in, role, secret, permission or dependency is added.
 |---|---|---|---|---|
 | Records: agent to the reviewed range | Tampering: an agent commits a false approval row, or deletes a finding | The commissar's blocker is unchanged. The step takes the rows out of the range but leaves them on disk, where the main session reads them as it does today. Residual: a row an agent wrote would no longer be blocked at review, because the step removes it first. So the main session shows the removed difference, and any row or quote added, changed or removed by anyone else stops the task. An edit an agent leaves uncommitted is not shown (open: FEAT-records.FEAT-records-T1-sec-3) | FEAT-records-T1 (FEAT-records/AC-2, FEAT-records/AC-4) | mitigated (FEAT-records-T1) |
 | Records: working tree to the record commit | Repudiation: rows are lost while uncommitted | The step changes only the index. The rows are committed at `done`, or by the stop hook if the session stops. Residual: a cloud machine lost in the middle of a review loses the rows not yet committed | FEAT-records-T1 (FEAT-records/AC-3) | mitigated (FEAT-records-T1) |
+
+# Faster install tests (FEAT-install-speed, S54) security
+
+No new trust boundary, secret, permission or dependency. The workflow change is the number of test jobs.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Test suites to the merge decision | Tampering: a part that no job runs, or a copied project that differs from a real install, lets a broken installer pass | Every part runs in exactly one job, and the copy is compared with a fresh install. The owner adds `suites (6)`, `suites (7)` and `suites (8)` to the required checks after the merge (`FEAT-install-speed.S54-T2-sec-2`) | S54-T1 (FEAT-install-speed/AC-1), S54-T2 (FEAT-install-speed/AC-2) | mitigated (S54-T1, S54-T2) |

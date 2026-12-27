@@ -508,3 +508,12 @@ No screens.
 - FEAT-records/AC-2: Before every review turn, `build-slice` checks whether `progress.md` or `deferred.md` changed in the reviewed range. If so, it first stops for the owner if the change adds, changes or removes a row or quote and the main session did not make that change. Then it takes them out of the range in one commit that holds nothing else, and keeps their current content uncommitted in the working tree. They are committed when the task is `done`.
 - FEAT-records/AC-3: A scripted test in a throwaway repository runs the command from the skill. Afterwards the reviewed range names neither file, both files on disk are byte for byte the same, and the task's other changes are still in the range. It covers a file that did not exist at the base.
 - FEAT-records/AC-4: The commissar's rule on these files is word for word the same.
+
+# Faster install tests (FEAT-install-speed, S54) acceptance criteria, added 27/12/2026
+
+No screens.
+
+- FEAT-install-speed/AC-1: The install tests run the same checks as before. A project that a test only needs as a starting point is a copy of one real install, and a check proves that the copy equals a fresh install, file by file, with modes and links.
+- FEAT-install-speed/AC-2: Every check runs in exactly one CI test job, whether the install suite runs whole or in three parts.
+- FEAT-install-speed/AC-3: Every shared CI test job of the final pull request run finishes in under 480 seconds.
+- FEAT-install-speed/AC-4: When a suite fails, `tests/run-all.sh` prints each of its `FAIL` lines, as well as its last 20 lines.
