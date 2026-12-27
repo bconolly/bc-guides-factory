@@ -37,7 +37,7 @@ The existing `Installer tests` workflow runs the suite. Nothing is deployed.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
-| FIX-1 | Kept-file test stops expecting protection after its record is destroyed | BUG-1 | AC-1, AC-2, AC-3, AC-4 | tests/active_security_test.sh, capabilities/active-security/README.md | 60 | the existing kept-file property, with seeds 200, 1, 2 and 3 and a new random one; fails before the fix with seed 200 |
+| FIX-9 | Kept-file test stops expecting protection after its record is destroyed | BUG-1 | AC-1, AC-2, AC-3, AC-4 | tests/active_security_test.sh, capabilities/active-security/README.md | 60 | the existing kept-file property, with seeds 200, 1, 2 and 3 and a new random one; fails before the fix with seed 200 |
 
 ## Deferred acceptance criteria
 

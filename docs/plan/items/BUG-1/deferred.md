@@ -6,8 +6,5 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
-| FIX-1-code-4 | FIX-1 | the README says marks lost from a cut record are lost "in the same way", but an uninstall can then remove a seed file that is still the placeholder; add one sentence (capabilities/active-security/README.md:31) | commissar | open |
-| FIX-1-sec-3 | FIX-1 | rec_usable in the test repeats record_usable from install.sh, so the two must be kept in step; they agree today (tests/active_security_test.sh) | inquisitor | open |
-| FIX-1-sec-4 | FIX-1 | the README says installing over an unusable record marks files as yours, which includes a record behind a link, where no mark is stored; files are still kept while the link stays (capabilities/active-security/README.md) | inquisitor | open |
-| FIX-1-sec-5 | FIX-1 | no fixed check catches an installer whose install replaces an edited file when a usable record has no line for it; the random test caught it in 1 of 5 seeds; add an install variant beside the lost_then_dropped check (tests/active_security_test.sh) | inquisitor | open |
-| FIX-1-sec-6 | FIX-1 | no check fails if a newly shipped file has no line in released.sha256 and the installer reads no known hash as unedited; cannot happen with the current list (tests/active_security_test.sh) | inquisitor | open |
+| FIX-9-sec-3 | FIX-9 | rec_usable in the test repeats record_usable from install.sh, so the two must be kept in step; they agree today (tests/active_security_test.sh) | inquisitor | dropped by owner, msg: "Drop 2, keep 3 (Recommended)" |
+| FIX-9-sec-4 | FIX-9 | the README says installing over an unusable record marks files as yours, which includes a record behind a link, where no mark is stored; files are still kept while the link stays (capabilities/active-security/README.md) | inquisitor | dropped by owner, msg: "Drop 2, keep 3 (Recommended)" |
