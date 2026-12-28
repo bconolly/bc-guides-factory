@@ -154,7 +154,7 @@ class OneWayIngest(unittest.TestCase):
     def test_unchanged_lines_are_skipped_on_rerun(self):
         d, _ = self.project()
         entries = load_learnings(d)
-        existing = [(e.id, e.content_hash + ":ollama", None) for e in entries]
+        existing = [(e.id, ingest_mod.stamped_hash(e.content_hash), None) for e in entries]
         conn = FakeConn(existing)
         with mock.patch.object(ingest_mod, "connect", return_value=conn), \
              mock.patch.object(ingest_mod, "embed_documents", side_effect=AssertionError("must not embed")):
