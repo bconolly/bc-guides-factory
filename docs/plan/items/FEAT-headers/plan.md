@@ -1,5 +1,7 @@
 # Plan
 
+Status: S34-T1 to S34-T4 were dropped by the owner on 29/12/2026 ("If not, happy for it to go"). S34-T5, the upgrade of this repo's own `.claude/`, is still needed by `FEAT-deferred`.
+
 ## Intent
 
 Item `FEAT-headers`. Its unfinished tasks and their criteria, ids and wording unchanged, from `docs/plan/archive/root-20261225/plan.md`.
