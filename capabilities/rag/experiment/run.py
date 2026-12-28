@@ -29,18 +29,23 @@ import shutil
 import signal
 import subprocess
 import tarfile
+import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import isolate  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 RUNS = HERE / "runs"
 FACTORY = HERE.parents[2]
 MANIFESTS = ("Cargo.toml", "Cargo.lock")
-LEFT_OUT = (":(exclude,glob)**/.claude/**", ":(exclude,glob)docs/plan/**")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 CLAUDE_TIMEOUT = GRADE_TIMEOUT = 60 * 60
-MAX_TURNS, DEFAULT_BUDGET_USD, MAX_BUDGET_USD = 40, 2.0, 5.0
+MAX_TURNS, DEFAULT_BUDGET_USD = 40, "2"
+CAPS = ("error_max_budget_usd", "error_max_turns")
+KILL_WAIT = 30
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep"
 DENIED_TOOLS = "WebFetch,WebSearch,Task,Agent"
 BASH_COMMANDS = ("cargo build", "cargo check", "cargo clippy", "cargo fmt", "cargo test", "cargo nextest run",
@@ -63,89 +68,72 @@ def read_env(path: Path) -> dict[str, str]:
 
 
 def run_bounded(cmd: list[str], cwd: Path | None, timeout: float) -> tuple[int | None, str, str]:
-    """Exit code (None on timeout), stdout and stderr; leaves no process of the group behind."""
-    p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         text=True, errors="replace", start_new_session=True)
-
-    def kill() -> None:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(p.pid, signal.SIGKILL)
-
-    try:
+    """Exit code (None on timeout), stdout and stderr. Files, not pipes, so a child that outlives the run cannot hold it."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True)
         try:
-            out, err = p.communicate(timeout=timeout)
-            return p.returncode, out, err
+            code = p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            kill()
-            out, err = p.communicate()
-            return None, out, err
+            code = None
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+            p.wait(timeout=KILL_WAIT)
+        out.seek(0)
+        err.seek(0)
+        return code, out.read().decode(errors="replace"), err.read().decode(errors="replace")
+
+
+@contextlib.contextmanager
+def exit_on_signals():
+    """Makes SIGTERM and SIGHUP unwind, so that a paid claude is killed with the runner."""
+    signals = (signal.SIGTERM, signal.SIGHUP)
+
+    def leave(signum, _frame):
+        for s in signals:
+            signal.signal(s, signal.SIG_IGN)
+        raise SystemExit(128 + signum)
+
+    before = [signal.signal(s, leave) for s in signals]
+    try:
+        yield
     finally:
-        kill()
-
-
-def git(repo: Path | str, *args: str) -> bytes:
-    cmd = ["git", "-C", str(repo), "-c", "core.hooksPath=" + os.devnull, "-c", "commit.gpgsign=false",
-           "-c", "core.autocrlf=false", "-c", "user.name=experiment", "-c", "user.email=experiment@invalid", *args]
-    return subprocess.run(cmd, check=True, capture_output=True).stdout
-
-
-def work_root() -> Path:
-    base = Path(os.environ.get("ARMATURE_EVAL_ROOT") or Path.home() / ".armature-eval")
-    if not base.is_absolute():
-        raise SystemExit("Refusing: ARMATURE_EVAL_ROOT must be an absolute path")
-    root = (base / "rag-experiment").resolve()
-    if root.is_relative_to(FACTORY.resolve()):
-        raise SystemExit(f"Refusing: the work root is inside the factory checkout: {root}")
-    if any(os.path.lexists(p / ".git") for p in (root, *root.parents)):
-        raise SystemExit(f"Refusing: the work root is inside a git repository: {root}")
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    return root
-
-
-def put(tree: Path, rel: str, data: bytes) -> None:
-    """Writes tree/rel without following any link a run may have left there."""
-    path = tree
-    *parents, name = Path(rel).parts
-    for part in parents:
-        path /= part
-        if path.is_symlink() or (path.exists() and not path.is_dir()):
-            path.unlink()
-        path.mkdir(exist_ok=True)
-    path /= name
-    if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
-    else:
-        path.unlink(missing_ok=True)
-    path.write_bytes(data)
-
-
-def lay_manifests(repo: str, commit: str, tree: Path) -> None:
-    for name in git(repo, "ls-tree", "-r", "-z", "--name-only", commit).decode().split("\0"):
-        if Path(name).name in MANIFESTS:
-            put(tree, name, git(repo, "cat-file", "blob", f"{commit}:{name}"))
+        for s, handler in zip(signals, before):
+            signal.signal(s, handler)
 
 
 def prepare_work(tree: Path, repo: str, tenv: dict, tdir: Path, arm: str) -> None:
     tree.mkdir()
-    tar = git(repo, "archive", "--format=tar", tenv["BASE_COMMIT"], "--", ".", *LEFT_OUT)
+    tar = isolate.git(repo, "archive", "--format=tar", tenv["BASE_COMMIT"])
     with tarfile.open(fileobj=io.BytesIO(tar)) as archive:
         archive.extractall(tree, filter="data")
-    lay_manifests(repo, tenv["HEAD_COMMIT"], tree)
+    leave_out(tree)
+    isolate.lay(repo, tenv["HEAD_COMMIT"], tree, lambda name: Path(name).name in MANIFESTS)
     start = tdir / "start"
     for f in start.rglob("*"):
         if f.is_file():
-            put(tree, f.relative_to(start).as_posix(), f.read_bytes())
+            isolate.put(tree, f.relative_to(start).as_posix(), f.read_bytes())
     if arm == "C":
         add_static(tree)
-    git(tree, "init", "-q", "--template=")
-    git(tree, "add", "-A", "-f")
-    git(tree, "commit", "-q", "-m", "start")
+    isolate.git(tree, "init", "-q", "--template=")
+    isolate.git(tree, "add", "-A", "-f")
+    isolate.git(tree, "commit", "-q", "-m", "start")
+
+
+def leave_out(tree: Path) -> None:
+    """Armature's hooks and plan files never reach a run."""
+    found = [Path(folder, name) for folder, dirs, files in os.walk(tree) for name in dirs + files if name == ".claude"]
+    for path in [*found, tree / "docs/plan"]:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
 
 
 def add_static(tree: Path) -> None:
     md = tree / "CLAUDE.md"
     old = md.read_bytes() if md.is_file() else b""
-    put(tree, "CLAUDE.md", old + (HERE / "arms/static_snippets.md").read_bytes())
+    isolate.put(tree, "CLAUDE.md", old + (HERE / "arms/static_snippets.md").read_bytes())
 
 
 def check_task(task: dict, repos: dict) -> None:
@@ -175,11 +163,13 @@ def apply_arm(arm: str, run_id: str) -> tuple[Path, list[str], Path | None]:
     return resolved, [f"mcp__{server}__{tool}" for tool in LIBRARY_TOOLS], log
 
 
-def mcp_stats(log: Path | None) -> tuple[int, int]:
-    if not log or not log.exists():
-        return 0, 0
-    recs = [json.loads(l) for l in log.read_text().splitlines() if l.strip()]
-    return len(recs), sum(r.get("token_est", 0) for r in recs)
+def mcp_stats(log: bytes) -> tuple[int, int]:
+    records = []
+    for line in log.decode(errors="replace").splitlines():
+        with contextlib.suppress(json.JSONDecodeError):
+            records.append(json.loads(line))
+    records = [r for r in records if isinstance(r, dict)]
+    return len(records), sum(r.get("token_est", 0) for r in records)
 
 
 def parse_result(stdout: str) -> dict:
@@ -188,6 +178,22 @@ def parse_result(stdout: str) -> dict:
     except json.JSONDecodeError:
         out = None
     return out if isinstance(out, dict) else {"is_error": True}
+
+
+def reported(out: dict, usage: dict) -> bool:
+    return bool(out.get("total_cost_usd")) or any(v for k, v in usage.items() if k.endswith("_tokens"))
+
+
+def grade(tdir: Path, repo: str, commit: str, tree: Path, run_id: str) -> tuple[bool, str]:
+    """Never raises for what a run did to its tree: the run is paid for, so its row must still be written."""
+    try:
+        isolate.reset_for_grading(repo, commit, tree)
+        code, out, err = run_bounded(["bash", str(tdir / "hidden_tests.sh"), str(tree)], None, GRADE_TIMEOUT)
+        (RUNS / f"{run_id}.hidden.txt").write_text(out + err)
+        return code == 0, out
+    except Exception as error:
+        print(f"WARNING: {run_id} could not be graded and counts as a fail: {error}", file=sys.stderr)
+        return False, ""
 
 
 def run_one(tree: Path, task: dict, arm: str, rep: int, model: str, repos: dict, budget: float) -> dict:
@@ -209,16 +215,17 @@ def run_one(tree: Path, task: dict, arm: str, rep: int, model: str, repos: dict,
     if stderr:
         (RUNS / f"{run_id}.stderr.txt").write_text(stderr)
     out = parse_result(stdout)
-    usage = out.get("usage") or {}
+    usage = out.get("usage") if isinstance(out.get("usage"), dict) else {}
+    if code is not None and out.get("subtype") not in CAPS and not reported(out, usage):
+        raise SystemExit(f"Stopping: claude exited {code} for {run_id} with no cost or usage reported (sign-in or "
+                         f"allowance problem?). No row was written; see {RUNS / run_id}.json and .stderr.txt")
     is_error = code != 0 or bool(out.get("is_error")) or str(out.get("subtype", "")).startswith("error")
 
-    lay_manifests(repo, tenv["HEAD_COMMIT"], tree)
-    graded, hidden_out, hidden_err = run_bounded(["bash", str(tdir / "hidden_tests.sh"), str(tree)], None, GRADE_TIMEOUT)
-    (RUNS / f"{run_id}.hidden.txt").write_text(hidden_out + hidden_err)
-    calls, mcp_tok = mcp_stats(log)
+    tests_passed, hidden_out = grade(tdir, repo, tenv["HEAD_COMMIT"], tree, run_id)
+    calls, mcp_tok = mcp_stats(log.read_bytes() if log and log.exists() else b"")
     return {
         "task_id": task["task_id"], "arm": arm, "rep": rep,
-        "passed": graded == 0 and not is_error,
+        "passed": tests_passed and not is_error,
         "lint_ok": "lint_ok=true" in hidden_out,
         "is_error": is_error,
         "cost_usd": out.get("total_cost_usd"),
@@ -245,9 +252,9 @@ def pending(plan: list[tuple[str, str, int]], recorded: list[dict]) -> list[tupl
 
 def budget_usd(text: str) -> float:
     with contextlib.suppress(ValueError):
-        if 0 < float(text) <= MAX_BUDGET_USD:
+        if 0 < float(text) <= isolate.run_cap():
             return float(text)
-    raise argparse.ArgumentTypeError(f"must be a number above 0 and at most {MAX_BUDGET_USD:g}")
+    raise argparse.ArgumentTypeError(f"must be a number above 0 and at most {isolate.run_cap():g}")
 
 
 def arm_list(text: str) -> list[str]:
@@ -292,7 +299,7 @@ def select_tasks(wanted: str | None) -> dict[str, dict]:
     return {t["task_id"]: t for t in tasks}
 
 
-def main() -> None:
+def run_experiment() -> None:
     a = parse_args()
     tasks = select_tasks(a.tasks)
     plan = plan_runs(list(tasks), a.arms, a.reps, a.seed)
@@ -317,10 +324,10 @@ def main() -> None:
         check_task(t, repos)
     if "C" in a.arms and not (HERE / "arms/static_snippets.md").exists():
         raise SystemExit("Build arm C first: python experiment/arms/build_static_claude_md.py")
-    root = work_root()
+    root = isolate.work_root(FACTORY)
     RUNS.mkdir(exist_ok=True)
     new_file = not results.exists()
-    with results.open("a", newline="") as f:
+    with results.open("a", newline="") as f, exit_on_signals():
         w = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n")
         if new_file:
             w.writeheader()
@@ -329,6 +336,13 @@ def main() -> None:
             with tempfile.TemporaryDirectory(prefix="run-", dir=root, ignore_cleanup_errors=True) as tmp:
                 w.writerow(run_one(Path(tmp) / "tree", tasks[task_id], arm, rep, a.model, repos, a.max_budget_usd))
                 f.flush()
+
+
+def main() -> None:
+    try:
+        run_experiment()
+    except RuntimeError as error:
+        raise SystemExit(str(error)) from None
 
 
 if __name__ == "__main__":

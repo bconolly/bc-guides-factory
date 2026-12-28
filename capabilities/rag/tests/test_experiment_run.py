@@ -6,9 +6,11 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -34,11 +36,25 @@ seen = {
     "remotes": git("remote").stdout.strip(),
     "status": git("status", "--porcelain").stdout,
     "has_finished": git("cat-file", "-e", os.environ["FAKE_FINISHED"] + "^{commit}").returncode == 0,
+    "pid": os.getpid(),
 }
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps(seen) + "\n")
 mode = os.environ.get("FAKE_MODE", "ok")
-if mode == "sleep":
+if mode == "escape":
+    subprocess.Popen(["sleep", "20"], start_new_session=True)
+if mode == "wipe":
+    shutil.rmtree(tree)
+if mode == "plant":
+    for name in (".cargo/config.toml", "build.rs", "crates/extra/Cargo.toml"):
+        Path(name).parent.mkdir(parents=True, exist_ok=True)
+        Path(name).write_text("agent")
+if mode == "link":
+    os.symlink(os.environ["FAKE_OUTSIDE"], ".cargo")
+if mode == "free":
+    print(json.dumps({"is_error": True, "total_cost_usd": 0, "usage": {"input_tokens": 0, "output_tokens": 0}}))
+    sys.exit(1)
+if mode in ("sleep", "escape"):
     time.sleep(30)
 if mode == "tamper":
     Path("Cargo.toml").write_text("agent")
@@ -57,6 +73,23 @@ HIDDEN_TESTS = '''cp "$(dirname "$0")/hidden/secret.rs" "$1/secret.rs"
 echo lint_ok=true
 grep -q finished "$1/Cargo.toml"
 '''
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def wait_for(check, seconds=15):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def write(root, files):
@@ -93,7 +126,7 @@ class Experiment(unittest.TestCase):
             "crates/x/.claude/y": "nested"})
         self.finished = commit(self.repo, {
             "Cargo.toml": "finished", "Cargo.lock": "lock", "crates/new/Cargo.toml": "new",
-            "src/answer.rs": "the answer"})
+            "src/answer.rs": "the answer", "build.rs": "finished build"})
         self.here = self.tmp / "experiment"
         self.runs = self.here / "runs"
         shutil.copytree(EXPERIMENT / "arms", self.here / "arms")
@@ -119,12 +152,13 @@ class Experiment(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def main(self, *args, arms="A", reps=1, approved=None):
+    def argv(self, *args, arms="A", reps=1, approved=None):
         approved = len(arms.split(",")) * reps if approved is None else approved
-        argv = ["run.py", "--model", "m", "--arms", arms, "--reps", str(reps),
-                "--approved-runs", str(approved), *args]
+        return ["--model", "m", "--arms", arms, "--reps", str(reps), "--approved-runs", str(approved), *args]
+
+    def main(self, *args, **kw):
         out = io.StringIO()
-        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), \
+        with mock.patch.object(sys, "argv", ["run.py", *self.argv(*args, **kw)]), contextlib.redirect_stdout(out), \
                 contextlib.redirect_stderr(out):
             run.main()
         return out.getvalue()
@@ -187,6 +221,36 @@ class CleanStartTest(Experiment):
                     self.main()
         self.assertEqual(self.seen(), [])
 
+    def test_nothing_the_agent_left_can_steer_the_grading(self):
+        write(self.here, {"tasks/t1/hidden_tests.sh": 'cd "$1"\necho lint_ok=true\n'
+                          'find . -path ./.git -prune -o -type f -print | sort\ncat build.rs\n'})
+        write(self.tmp, {"outside/config.toml": "linked"})
+        os.environ["FAKE_OUTSIDE"] = str(self.tmp / "outside")
+        for reps, mode in enumerate(("plant", "link"), 1):
+            os.environ["FAKE_MODE"] = mode
+            self.main(reps=reps, approved=1)
+            graded = (self.runs / f"t1-A-{reps}.hidden.txt").read_text()
+            with self.subTest(mode=mode):
+                self.assertNotIn("config.toml", graded)
+                self.assertNotIn("crates/extra", graded)
+                self.assertIn("./build.rs\n", graded)
+                self.assertIn("finished build", graded)
+        self.assertEqual((self.tmp / "outside/config.toml").read_text(), "linked")
+
+    def test_work_root_holding_the_factory_is_refused(self):
+        with mock.patch.object(run, "FACTORY", self.tmp / "eval/rag-experiment/factory"):
+            (self.tmp / "eval/rag-experiment/factory").mkdir(parents=True)
+            with self.assertRaisesRegex(SystemExit, "factory"):
+                self.main()
+        self.assertEqual(self.seen(), [])
+
+    def test_work_root_inside_a_bare_repository_is_refused(self):
+        git(self.tmp, "init", "-q", "--bare", "bare.git")
+        os.environ["ARMATURE_EVAL_ROOT"] = str(self.tmp / "bare.git" / "eval")
+        with self.assertRaisesRegex(SystemExit, "git repository"):
+            self.main()
+        self.assertEqual(self.seen(), [])
+
     def test_manifests_are_put_back_before_grading(self):
         outside = self.tmp / "outside"
         outside.mkdir()
@@ -235,6 +299,14 @@ class CapsTest(Experiment):
         self.assertEqual([flag(a, "--max-budget-usd") for a in argv], ["2.0", "5.0"])
         self.assertEqual([flag(a, "--max-turns") for a in argv], ["40", "40"])
 
+    def test_budget_ceiling_is_the_shared_spend_cap(self):
+        lib = EXPERIMENT.parent.parent / "_lib/spend.sh"
+        cap = re.search(r"^SPEND_RUN_CAP_USD=(\S+)$", lib.read_text(), re.M).group(1)
+        self.assertEqual(run.budget_usd(cap), float(cap))
+        with mock.patch.object(run.isolate, "run_cap", return_value=1.0), self.assertRaises(SystemExit):
+            self.main()
+        self.assertEqual(self.seen(), [])
+
     def test_bad_budget_is_refused(self):
         for bad in ("x", "0", "-1", "5.01", "nan", "inf", ""):
             with self.subTest(bad=bad), self.assertRaises(SystemExit):
@@ -255,13 +327,54 @@ class CapsTest(Experiment):
         self.assertEqual([(r["passed"], r["is_error"], r["cost_usd"]) for r in self.rows()],
                          [("False", "True", "2.01")] * 2)
 
-    def test_timed_out_or_unreadable_run_is_a_fail_with_no_cost(self):
-        for reps, mode in enumerate(("sleep", "garbage"), 1):
+    def test_timed_out_run_is_a_fail_with_no_cost(self):
+        os.environ["FAKE_MODE"] = "sleep"
+        with mock.patch.object(run, "CLAUDE_TIMEOUT", 2):
+            self.main()
+        row = self.rows()[-1]
+        self.assertEqual((row["passed"], row["is_error"], row["cost_usd"]), ("False", "True", ""))
+
+    def test_a_child_that_escapes_the_group_cannot_hold_the_runner(self):
+        os.environ["FAKE_MODE"] = "escape"
+        began = time.monotonic()
+        with mock.patch.object(run, "CLAUDE_TIMEOUT", 2):
+            self.main()
+        self.assertLess(time.monotonic() - began, 15)
+
+    def test_a_run_that_reports_nothing_stops_the_script_without_a_row(self):
+        for mode in ("garbage", "free"):
             os.environ["FAKE_MODE"] = mode
-            with self.subTest(mode=mode), mock.patch.object(run, "CLAUDE_TIMEOUT", 2):
-                self.main(reps=reps, approved=1)
-                row = self.rows()[-1]
-                self.assertEqual((row["passed"], row["is_error"], row["cost_usd"]), ("False", "True", ""))
+            with self.subTest(mode=mode), self.assertRaisesRegex(SystemExit, "no cost or usage"):
+                self.main(reps=2)
+            self.assertEqual(self.rows(), [])
+        self.assertEqual(len(self.seen()), 2)
+
+    def test_tree_deleted_by_the_agent_still_writes_the_row(self):
+        os.environ["FAKE_MODE"] = "wipe"
+        self.main(reps=2)
+        self.assertEqual([(r["passed"], r["cost_usd"]) for r in self.rows()], [("False", "0.5")] * 2)
+
+    def test_half_written_call_log_still_writes_the_row(self):
+        write(self.tmp, {"calls.jsonl": '{"token_est": 4}\n{"token_'})
+        log = (self.tmp / "calls.jsonl").read_bytes()
+        self.assertEqual(run.mcp_stats(log), (1, 4))
+
+    def test_stopping_the_runner_stops_claude(self):
+        driver = ("import sys; sys.path.insert(0, sys.argv.pop(1)); from pathlib import Path\n"
+                  "import run; run.HERE = Path(sys.argv.pop(1)); run.RUNS = run.HERE / 'runs'; run.main()")
+        os.environ["FAKE_MODE"] = "sleep"
+        log = self.tmp / "seen.jsonl"
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            log.unlink(missing_ok=True)
+            p = subprocess.Popen([sys.executable, "-c", driver, str(EXPERIMENT), str(self.here), *self.argv()],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.addCleanup(p.kill)
+            self.assertTrue(wait_for(lambda: log.exists() and log.read_text().endswith("\n")))
+            pid = self.seen()[0]["pid"]
+            p.send_signal(signum)
+            with self.subTest(signum=signum):
+                self.assertEqual(p.wait(timeout=15), 128 + signum)
+                self.assertTrue(wait_for(lambda: not alive(pid)))
 
     def test_grading_that_times_out_is_a_fail_and_the_next_one_runs(self):
         write(self.here, {"tasks/t1/hidden_tests.sh": "echo lint_ok=true\nsleep 30\n"})
@@ -295,14 +408,15 @@ class ApprovalTest(Experiment):
 
 class PlanPropertyTest(unittest.TestCase):
     def test_each_run_once_and_a_resume_never_repeats_one(self):
-        rng = random.Random(7)
+        seed = int(os.environ.get("RAG_PLAN_SEED") or random.randrange(2**32))
+        rng = random.Random(seed)
         for case in range(300):
             tasks = [f"t{n}" for n in rng.sample(range(50), rng.randint(0, 6))]
             arms = rng.sample(run.ARMS, rng.randint(1, 3))
             reps = rng.randint(1, 4)
             plan = run.plan_runs(tasks, arms, reps, rng.randint(0, 999))
             wanted = {(t, a, r) for t in tasks for a in arms for r in range(1, reps + 1)}
-            with self.subTest(case=case):
+            with self.subTest(replay=f"RAG_PLAN_SEED={seed}", case=case):
                 self.assertEqual(sorted(plan), sorted(wanted))
                 recorded = rng.sample(plan, rng.randint(0, len(plan)))
                 rows = [{"task_id": t, "arm": a, "rep": str(r)} for t, a, r in recorded]
