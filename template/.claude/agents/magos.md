@@ -16,6 +16,7 @@ Produce `docs/plan/architecture.md` with:
 - resilience, for each outbound dependency and each served API: the timeout, the retry policy (idempotent calls only, with jitter and a cap), whether a circuit breaker applies, and the liveness and readiness endpoints (readiness must not depend on every downstream service). Each item becomes an AC mapped to a task, and each testable one goes in that task's `Properties:` entry (for example "every outbound call has a timeout"). Write "n/a" with a reason for a project with no network calls
 - ports (traits) for platform, storage and scheduler
 - DRY: one home for each rule, contract or constant, named in the first task that needs it, so later tasks reuse it and no two tasks write the same code
+- YAGNI: every component, port, event, setting and task traces to an acceptance criterion or a rule in CLAUDE.md. Leave out anything kept only for a possible later need, and list each one in a line under "Left out, not needed yet"
 - data stores and transaction boundaries
 - events, only when more than one domain is involved
 - optional, not a default: for a feature with a lifecycle, model its state as an explicit enum with a tested transition function in the domain crate. Skip it when a feature has no lifecycle.
