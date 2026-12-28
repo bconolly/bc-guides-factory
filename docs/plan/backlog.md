@@ -100,8 +100,8 @@ S2 waits for the owner to accept S1. #169 is parked.
 
 ### Not ranked yet: from the dependency graph review
 
-- 28/12/2026, owner ("Sounds good"), dependency graph review: plans miss files. In `armature-monitor`, 37 of 62 finished tasks that changed app code also changed existing files their plan did not list. The first idea, telling the `magos` to search for what uses the code each task changes, did not help in a trial the same day: six finished BladeTrack tasks were planned again from their starting code, and the runs named 48 of the 58 existing files really changed with that step and 50 without it. One run each, so a small sample. Do not add it.
-- 28/12/2026, from the same trial, not yet agreed by the owner: check each task's Files column against the code just before the task is built, and write full paths. Both sets of trial runs did this. Read by hand, the original BladeTrack plans, written before some of that code existed, covered about 26 of the same 58 files. Not known: how much came from the timing, the full paths or the review findings in the brief.
+- 28/12/2026, owner ("Sounds good"), dependency graph review: plans miss files. In `armature-monitor`, 37 of 62 finished tasks that changed app code also changed existing files their plan did not list. The first idea, telling the `magos` to search for what uses the code each task changes, did not help in a trial the same day: six finished BladeTrack tasks were planned again from their starting code, and the runs named 48 of the 58 existing files really changed with that step and 50 without it. One run each, so a small sample. Do not add it. The trial of code intelligence plugins is dropped too.
+- 28/12/2026, owner ("Yes"), from the same trial: check each task's Files column against the code just before the task is built, and write full paths. Both sets of trial runs did this. Read by hand, the original BladeTrack plans, written before some of that code existed, covered about 26 of the same 58 files. Not known: how much came from the timing, the full paths or the review findings in the brief.
 
 ## Postponed
 
