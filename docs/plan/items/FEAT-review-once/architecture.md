@@ -24,6 +24,7 @@ n/a
   3. After the last task the full tests run first. Then every row goes to `reviewing`, and both reviewers get the slice's first base and one shared turn number.
   4. A finding belongs to the task whose file it names, or to the last task that changed that file. All rows reach `done` together, with the same `head:`.
 - On resume, a row that says `waits for slice review` is shown to the owner like any other `building` row, but is not built again once they confirm it.
+- On resume after an interrupted fix round the caller says `full review`, and both reviewers check the whole slice as on turn 1, at the next turn number (T5).
 - `build-slice/SKILL.md` is at its 60 line limit, so the steps go in `review-checks.md` and the skill points to them.
 - Unattended runs and `bugfix` stay per task. A bug has one task, so nothing changes for it.
 
