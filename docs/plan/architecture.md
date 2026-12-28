@@ -708,3 +708,12 @@ Added 27/12/2026. The full design is in the item's archived `architecture.md`. `
 - **`.semgrepignore`** is in `PROTECTED` and both `CODEOWNERS`.
 - **Only `check` is meant to be a required job.** A red `security` job warns the person merging.
 - **Upgrades:** an edited `ci.yml` and an existing `CODEOWNERS` are kept, so the owner adds those lines by hand. The scripts arrive when unedited.
+
+# Plainer mockups from the artificer (FEAT-deslop) architecture
+
+Added 27/12/2026. The rules are in `.claude/agents/artificer.md` and its template copy, byte for byte the same. No other agent or skill repeats them.
+
+- **What they cover:** copy, no invented data, decoration, layout, states, behaviour as draft criteria, and a final pass before reporting.
+- **States:** each empty, loading or error state is its own file, `<screen>-<state>.html`, so each screen keeps one dominant element.
+- **An owner's own design system** replaces tokens and roles only. The rules still apply.
+- **Limit:** `tests/template_test.sh` proves the words are there, not that the agent follows them. More states mean more files and tokens per screen; how many is unknown.

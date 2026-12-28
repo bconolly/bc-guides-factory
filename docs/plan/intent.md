@@ -282,3 +282,9 @@ Projects that install Armature get CI checks that are harder to pass by accident
 The owner accepted the work on 27/12/2026 with FEAT-ci-gates/AC-3 open: see `ux.md`.
 
 Out of scope: running these checks in this repo's own CI, `yarn`, `pnpm` and Python lock files, and fixing findings a project already has. Dropped by the owner on 27/12/2026 and on the backlog: protecting `docs/eval-tasks.md`.
+
+# Plainer mockups from the artificer (FEAT-deslop), added 27/12/2026
+
+The artificer has seven more rules, so its mockups have less text and decoration, no invented data, and the states and behaviour a build needs. They came from a public post and skill on fixing AI-generated UI, rewritten in our own words. The owner's words, 26/12/2026: "See what we can add to our UX agent". Success: FEAT-deslop/AC-1 to FEAT-deslop/AC-5.
+
+Out of scope: installing that skill, its rules on tooltips, logos, icon sets and input hints, changes to the `ux` skill or `armature.css`, and checking a built app's UI.
