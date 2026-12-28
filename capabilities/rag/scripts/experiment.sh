@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # The 3-arm cost experiment. Uses real Claude Code runs, so it costs money.
 #   scripts/experiment.sh plan    <model-id>    # dry run: print what would run
-#   scripts/experiment.sh pilot   <model-id>    # spec pilot: 3 tasks x 3 arms x 1 rep
-#   scripts/experiment.sh full    <model-id>    # all ready tasks x 3 arms x 3 reps (resumable)
+#   scripts/experiment.sh pilot   <model-id> --approved-runs N   # 3 tasks x 3 arms x 1 rep
+#   scripts/experiment.sh full    <model-id> --approved-runs N   # all ready tasks x 3 arms x 3 reps (resumable)
 #   scripts/experiment.sh analyse               # summarise experiment/runs/results.csv
 # plan and full refuse while any task is still draft (override: ALLOW_PARTIAL=1).
-# pilot refuses if any of its own tasks is not ready (checked in run.py).
+# pilot refuses a task that is not ready; pilot and full refuse unless N, the approved paid runs, equals the runs to do.
 # Pilot tasks default to rust-01,rust-02,react-01; override with PILOT_TASKS=a,b,c.
 . "$(dirname "$0")/_common.sh"
 need uv "Install uv: https://docs.astral.sh/uv/"
 
 cmd="${1:-}"; model="${2:-}"
-usage() { die "Usage: scripts/experiment.sh plan|pilot|full <model-id>   or   scripts/experiment.sh analyse"; }
+extra=("${@:3}")
+usage() { die "Usage: scripts/experiment.sh plan <model-id>   or   pilot|full <model-id> --approved-runs N   or   analyse"; }
 
 if [ "$cmd" = analyse ]; then
   [ -s experiment/runs/results.csv ] || die "No results yet (experiment/runs/results.csv). Run pilot or full first."
@@ -42,8 +43,8 @@ uv run python experiment/arms/build_static_claude_md.py
 
 case "$cmd" in
   plan)  uv run python experiment/run.py --model "$model" --dry-run ;;
-  pilot) uv run python experiment/run.py --model "$model" --tasks "${PILOT_TASKS:-rust-01,rust-02,react-01}" --reps 1
+  pilot) uv run python experiment/run.py --model "$model" --tasks "${PILOT_TASKS:-rust-01,rust-02,react-01}" --reps 1 ${extra[@]+"${extra[@]}"}
          uv run python experiment/analyse.py ${ANALYSE_METRIC:+--metric "$ANALYSE_METRIC"} ;;
-  full)  uv run python experiment/run.py --model "$model"
+  full)  uv run python experiment/run.py --model "$model" ${extra[@]+"${extra[@]}"}
          uv run python experiment/analyse.py ${ANALYSE_METRIC:+--metric "$ANALYSE_METRIC"} ;;
 esac
