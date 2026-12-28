@@ -28,6 +28,7 @@ source "$1"
 grade_env "$2" || exit 1
 printf '%s\\0' "${GRADE_ENV[@]}"'''
 MODEL_PREFIXES = ("ANTHROPIC_", "CLAUDE_")
+TOOLCHAIN_HOMES = ("CARGO_HOME", "RUSTUP_HOME")
 
 
 def shared(script: str, *args: object) -> bytes:
@@ -82,9 +83,16 @@ def lay(repo: str, commit: str, tree: Path, wanted) -> None:
 
 
 def reset_for_grading(repo: str, commit: str, tree: Path) -> None:
-    """Leaves only the finished commit's build and test settings, and no links."""
+    """Leaves only the finished commit's build and test settings, no links and nothing built."""
     pattern = manifest_re()
+    names = git(repo, "ls-tree", "-r", "-z", "--name-only", commit).decode().split("\0")
+    sources = {parent.as_posix() for name in names for parent in Path(name).parents}
     for folder, dirs, files in os.walk(tree):
+        for name in list(dirs):
+            path = Path(folder, name)
+            if name == "target" and not path.is_symlink() and path.relative_to(tree).as_posix() not in sources:
+                shutil.rmtree(path)
+                dirs.remove(name)
         for name in dirs + files:
             path = Path(folder, name)
             if path.is_symlink() or (name in files and pattern.search(path.relative_to(tree).as_posix())):
@@ -179,6 +187,12 @@ def check_agent(name: str, protected: list[Path], root: Path) -> pwd.struct_pass
         raise RuntimeError(f"Refusing: {name} cannot reach the work root {root}. Set ARMATURE_EVAL_ROOT")
     if probe(account, "sudo", "-n", "-l"):
         raise RuntimeError(f"Refusing: {name} can use sudo without a password")
+    for variable in TOOLCHAIN_HOMES:
+        copy = os.environ.get(variable)
+        if copy and not (os.path.isabs(copy) and os.path.isdir(copy)):
+            raise RuntimeError(f"Refusing: {variable} must be the absolute path of a folder: {copy}")
+        if copy and probe(account, "test", "-w", copy):
+            raise RuntimeError(f"Refusing: {name} can write {copy} ({variable}), so one run could change the next")
     for path in protected:
         if probe(account, "test", "-r", str(path)) or probe(account, "test", "-x", str(path)):
             raise RuntimeError(f"Refusing: {name} can read {path}. Remove that access and start again")
@@ -190,14 +204,18 @@ def shell_env(script: str, *args: object) -> dict[str, str]:
 
 
 def identity(account: pwd.struct_passwd) -> dict[str, str]:
-    return {"HOME": account.pw_dir, "USER": account.pw_name, "LOGNAME": account.pw_name, "SHELL": account.pw_shell}
+    return {"USER": account.pw_name, "LOGNAME": account.pw_name, "SHELL": account.pw_shell}
 
 
-def claude_environment(tree: Path, account: pwd.struct_passwd) -> dict[str, str]:
+def claude_environment(tree: Path, account: pwd.struct_passwd, folder: Path) -> dict[str, str]:
+    """A new HOME and TMPDIR in `folder`, so that one run leaves nothing for the next."""
     env = shell_env(CLAUDE_ENV_SCRIPT, LIB / "claude-run.sh", tree)
-    for name in ("CARGO_HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+    for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
         env.pop(name, None)
-    return {**env, **identity(account)}
+    home, tmp = folder / "home", folder / "tmp"
+    home.mkdir(parents=True)
+    tmp.mkdir()
+    return {**env, **identity(account), "HOME": str(home), "TMPDIR": str(tmp), "CLAUDE_CODE_TMPDIR": str(tmp)}
 
 
 def grade_environment(folder: Path, account: pwd.struct_passwd) -> dict[str, str]:
@@ -206,8 +224,8 @@ def grade_environment(folder: Path, account: pwd.struct_passwd) -> dict[str, str
     proxies = [n for n in listed if n.lower().endswith("_proxy")]
     names = [n for n in listed if n not in proxies and not n.startswith(MODEL_PREFIXES)]
     env = shell_env(GRADE_ENV_SCRIPT, LIB / "grade-env.sh", folder, " ".join(names))
-    env.update({n: os.environ[n] for n in proxies if n in os.environ})
-    return {**env, **identity(account)}
+    env.update({n: os.environ[n] for n in [*proxies, *TOOLCHAIN_HOMES] if os.environ.get(n)})
+    return {**env, **identity(account), "CARGO_TARGET_DIR": str(folder / "target")}
 
 
 def stage_hidden(tdir: Path, dest: Path) -> None:

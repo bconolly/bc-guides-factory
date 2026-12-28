@@ -41,6 +41,7 @@ seen = {
     "has_finished": git("cat-file", "-e", os.environ["FAKE_FINISHED"] + "^{commit}").returncode == 0,
     "pid": os.getpid(),
     "env": dict(os.environ),
+    "made": [os.path.isdir(os.environ.get(name, "")) for name in ("HOME", "TMPDIR")],
     "beside": sorted(p.name for p in tree.parent.rglob("*") if "tree" not in p.relative_to(tree.parent).parts),
 }
 config = Path(sys.argv[sys.argv.index("--mcp-config") + 1])
@@ -54,6 +55,10 @@ with open(os.environ["FAKE_LOG"], "a") as log:
 mode = os.environ.get("FAKE_MODE", "ok")
 if mode == "escape":
     subprocess.Popen(["sleep", "20"], start_new_session=True)
+if mode == "build":
+    for name in ("target/debug/built", "crates/new/target/built"):
+        Path(name).parent.mkdir(parents=True, exist_ok=True)
+        Path(name).write_text("agent")
 if mode == "wipe":
     shutil.rmtree(tree)
 if mode == "plant":
@@ -105,7 +110,7 @@ def wait_for(check, seconds=15):
 
 def switch_state(tmp):
     return SimpleNamespace(uid=4242, gid=4242, sudo=False, running=[], reachable=True, readable=set(),
-                           unknown=False, home=str(tmp / "agent-home"), used=[], given=[], killed=[])
+                           unknown=False, writable=set(), home=str(tmp / "agent-home"), used=[], given=[], killed=[])
 
 
 def fake_switch(tmp, state):
@@ -122,7 +127,7 @@ def fake_switch(tmp, state):
         flag, path = cmd[1], Path(cmd[2])
         if path == tmp / "eval/rag-experiment":
             return state.reachable
-        return flag == "-r" and path in state.readable
+        return path in {"-r": state.readable, "-w": state.writable}.get(flag, ())
 
     def kill(uid):
         state.killed.append((uid, any((tmp / "eval/rag-experiment").glob("*/grade"))))
@@ -499,7 +504,7 @@ class AgentUserTest(Experiment):
         write(self.here, {"tasks/t1/hidden_tests.sh": 'echo "here=$0"\n' + HIDDEN_TESTS})
         (self.here / "tasks/t1/hidden/secret.rs").chmod(0o600)
         self.main()
-        self.assertEqual(self.seen()[0]["beside"], [])
+        self.assertEqual(self.seen()[0]["beside"], ["claude-env", "home", "tmp"])
         self.assertEqual(self.switch.killed[:2], [(4242, False), (4242, False)])
         self.assertTrue(self.graded_env()["here"].startswith(str(self.tmp / "eval/rag-experiment")))
         self.assertEqual(self.rows()[0]["passed"], "True")
@@ -513,18 +518,71 @@ class AgentUserTest(Experiment):
     def test_claude_and_grading_each_get_a_listed_environment(self):
         write(self.here, {"tasks/t1/hidden_tests.sh": "env\n"})
         os.environ.update(ANTHROPIC_API_KEY="fake-key", CLAUDE_CODE_X="1", DATABASE_URL="postgres://fake",
-                          HTTPS_PROXY="http://proxy.invalid", SECRET_TOKEN="s", CARGO_HOME="/root/.cargo")
+                          HTTPS_PROXY="http://proxy.invalid", SECRET_TOKEN="s")
         os.environ["ARMATURE_PASS_ENV"] += " DATABASE_URL HTTPS_PROXY ANTHROPIC_API_KEY"
         self.main()
         env, graded = self.seen()[0]["env"], self.graded_env()
-        home = self.switch.home
-        self.assertEqual((env["HOME"], env["USER"], graded["HOME"], graded["USER"]), (home, "agent", home, "agent"))
+        self.assertEqual((env["USER"], graded["USER"]), ("agent", "agent"))
         self.assertEqual((env["ANTHROPIC_API_KEY"], env["CLAUDE_CODE_X"]), ("fake-key", "1"))
         self.assertEqual((env["DATABASE_URL"], graded["DATABASE_URL"]), ("postgres://fake",) * 2)
         self.assertEqual(graded["HTTPS_PROXY"], "http://proxy.invalid")
-        self.assertFalse({"SECRET_TOKEN", "CARGO_HOME"} & set(env))
+        self.assertNotIn("SECRET_TOKEN", env)
         self.assertFalse([n for n in graded if n.startswith(("ANTHROPIC_", "CLAUDE_")) or n == "SECRET_TOKEN"])
-        self.assertTrue(graded["CARGO_HOME"].startswith(str(self.tmp / "eval")))
+
+    def test_each_run_gets_fresh_folders_for_claude_and_others_for_grading(self):
+        write(self.here, {"tasks/t1/hidden_tests.sh": 'env\n[ -d "$HOME" ] && [ -d "$TMPDIR" ] && echo made=yes\n'})
+        os.environ.update(TMPDIR=str(self.tmp), CLAUDE_CODE_TMPDIR=str(self.tmp))
+        os.environ.pop("CARGO_HOME", None)
+        self.main(reps=2)
+        used = []
+        for rep_, seen in zip((r["rep"] for r in self.rows()), self.seen()):
+            run_dir, env = Path(seen["cwd"]).parent, seen["env"]
+            text = (self.runs / f"t1-A-{rep_}.hidden.txt").read_text()
+            graded = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+            folders = [env["HOME"], env["TMPDIR"], graded["HOME"], graded["TMPDIR"],
+                       graded["CARGO_TARGET_DIR"], graded["CARGO_HOME"]]
+            self.assertTrue(all(Path(f).is_relative_to(run_dir) for f in folders), folders)
+            self.assertEqual(env["CLAUDE_CODE_TMPDIR"], env["TMPDIR"])
+            self.assertEqual((seen["made"], graded["made"]), ([True, True], "yes"))
+            self.assertNotIn("CARGO_HOME", env)
+            used += folders
+        self.assertEqual(len(set(used)), 12)
+        self.assertFalse([f for f in used if Path(f).exists()])
+        self.assertEqual(self.switch.given.count("claude-env"), 2)
+
+    def system_copies(self):
+        cargo, rustup = self.tmp / "cargo", self.tmp / "rustup"
+        cargo.mkdir()
+        real = Path(os.environ.get("RUSTUP_HOME") or Path.home() / ".rustup")
+        rustup.symlink_to(real) if real.is_dir() else rustup.mkdir()
+        os.environ.update(CARGO_HOME=str(cargo), RUSTUP_HOME=str(rustup))
+        return cargo, rustup
+
+    def test_system_wide_toolchain_copies_reach_claude_and_grading(self):
+        cargo, rustup = self.system_copies()
+        write(self.here, {"tasks/t1/hidden_tests.sh": "env\n"})
+        self.main()
+        for env in (self.seen()[0]["env"], self.graded_env()):
+            self.assertEqual((env["CARGO_HOME"], env["RUSTUP_HOME"]), (str(cargo), str(rustup)))
+
+    def test_a_toolchain_copy_the_agent_could_write_is_refused(self):
+        for path in self.system_copies():
+            with self.subTest(path=path), mock.patch.object(self.switch, "writable", {path}), \
+                    self.assertRaisesRegex(SystemExit, re.escape(f"can write {path}")):
+                self.main()
+        self.assertEqual(self.seen(), [])
+
+    def test_nothing_the_agent_built_is_there_to_grade(self):
+        base = commit(self.repo, {"src/target/mod.rs": "source"})
+        finished = commit(self.repo, {"Cargo.toml": "finished again"})
+        write(self.here, {
+            "tasks/t1/task.env": f"REPO=rust\nBASE_COMMIT={base}\nHEAD_COMMIT={finished}\n",
+            "tasks/t1/hidden_tests.sh": 'cd "$1"\nfind . -path ./.git -prune -o -print\n'})
+        os.environ["FAKE_MODE"] = "build"
+        self.main()
+        graded = self.hidden_output().split()
+        self.assertFalse([f for f in graded if "built" in f or f in ("./target", "./crates/new/target")])
+        self.assertIn("./src/target/mod.rs", graded)
 
     def test_a_reserved_variable_is_refused_before_any_paid_run(self):
         os.environ["ARMATURE_PASS_ENV"] += " RUSTFLAGS"
@@ -638,6 +696,8 @@ class ScriptTest(unittest.TestCase):
             self.assertEqual([bool(re.search(r"--approved-runs 9 --agent-user agent$", c)) for c in calls], [True, True])
             usage = subprocess.run(["bash", str(tmp / "scripts/experiment.sh")], capture_output=True, text=True, env=env)
             self.assertIn("--approved-runs N --agent-user NAME", usage.stderr)
+            for words in ("fresh HOME", "ANTHROPIC_ or CLAUDE_CODE_", "CARGO_HOME and RUSTUP_HOME"):
+                self.assertIn(words, usage.stderr)
 
 
 if __name__ == "__main__":
