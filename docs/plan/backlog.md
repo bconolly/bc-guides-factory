@@ -98,6 +98,10 @@ S2 waits for the owner to accept S1. #169 is parked.
 
 - 28/12/2026, owner ("Yes please, add them to the backlog"), second look at the Osmani "How to hand Claude Code bigger work" article, tip 5: a fresh agent tries to disprove each blocker, major and confirmed security finding by running code, and reports the commands it ran. Today a finding must quote a real line, but nobody has to show that the failure happens. Minor findings are left out, because it costs extra tokens. After the eval baseline (item 2), so the effect can be measured. To settle in the plan: which agent does it, since the `inquisitor` may only run git commands, and who decides when the two disagree.
 
+### Not ranked yet: from the dependency graph review
+
+- 28/12/2026, owner ("Sounds good"), dependency graph review: the `magos` searches for what uses the code each task changes, and lists those files in the task's Files column. It has Grep but no instruction to do this. Evidence from `armature-monitor`: 37 of 62 finished tasks that changed app code also changed existing files their plan did not list (114 of 361 file changes, some perhaps review fixes). After the eval baseline (item 2). Follow-up: try Claude Code's code intelligence plugins (find references, call tracing) on one local project, and keep them only if plans miss fewer files. They do not run in cloud sessions, and the `magos` would need the `LSP` tool. Not chosen: a separate dependency graph, or a "Waits for" column.
+
 ## Postponed
 
 Not dropped for good. Not ranked.
