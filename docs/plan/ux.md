@@ -661,3 +661,37 @@ Other causes have the same first line and their own "Missing:" line: no non-empt
 - FEAT-gate-warning/AC-2: The owner's `.claude/settings.json` is never changed. The template's version is saved beside it as `.claude/settings.harness.json`, never over an existing file or link. A dry run only says it would do this.
 - FEAT-gate-warning/AC-3: When `jq` is missing or the settings are not valid JSON, it says "PLAN GATE NOT CHECKED", never that the gate is on.
 - FEAT-gate-warning/AC-4: `--help` prints the usage, changes nothing and exits 0. The installer never says the sandbox is on.
+
+# UX: five workflow rules (FEAT-workflow-rules), added 28/12/2026
+
+No screens. These are examples of what the owner is told; the exact words may differ.
+
+## Closing while tests are not finished
+
+    I can't close FEAT-x yet. On commit 1a2b3c4, "bash (2)" is still running on GitHub.
+    Nothing was moved or archived.
+
+## Closing when only the protected files check failed
+
+    On commit 1a2b3c4 every GitHub check passed except "check", which failed only
+    because this pull request changes protected files:
+    .claude/skills/bugfix/SKILL.md, docs/plan/items/FEAT-x/plan.md
+    That needs your review when you merge. I'll go on with closing.
+
+## Closing in a project with no GitHub tests
+
+    This project has no GitHub tests, so nothing on GitHub has checked this commit. I'll go on with closing.
+
+## A bug that may already be known
+
+    This may be known already: FEAT-tidy-T3 in docs/plan/items/FEAT-tidy/plan.md names the same file.
+    Plan a new fix, or leave it to that task?
+
+## Acceptance criteria (FEAT-workflow-rules)
+
+- FEAT-workflow-rules/AC-1: With a `Review:` line in `architecture.md`, `plan-approval` tells the agent to copy it unchanged into `plan.md`. With none, it adds nothing.
+- FEAT-workflow-rules/AC-2: `build-slice` says not to push to a branch with an open pull request while a required local test is failing or unfinished, or before the task's progress row is committed. A backup push to a branch with no pull request is still allowed.
+- FEAT-workflow-rules/AC-3: `close-feature` stops before folding or archiving when a GitHub check or workflow run on the latest commit is failing, running, missing, never started or cannot be read. The one exception is the `check` job of the harness's `PR check` workflow, with a complete log: it may fail because protected files changed, and because tests were deleted, shortened or weakened when the owner accepts each test file by path. A project with no GitHub tests is told so and can go on.
+- FEAT-workflow-rules/AC-4: `bugfix` and `build-slice` say a new fix number must be in no `progress.md` under `docs/plan`, archives included, and `bugfix` no longer starts every new bug at `FIX-1`. `bugfix` step 1 says to search every `deferred.md` and open plan first and show the owner any match.
+- FEAT-workflow-rules/AC-5: `magos.md` holds the resilience bullet word for word, including the "n/a" case.
+- FEAT-workflow-rules/AC-6: No hook, setting, approval rule or turn cap changes. Template and root copies match, each changed harness file has a row in the harness-changes record, and no test is removed or weakened.

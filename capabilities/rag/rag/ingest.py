@@ -30,6 +30,12 @@ def embed_text(e: Entry, code: str) -> str:
     return f"{e.title}\n{e.when_to_use}\nframework: {', '.join(e.framework)}\n\n{code}"
 
 
+def stamped_hash(content_hash: str) -> str:
+    """Content hash plus what produced the vectors. Changing either the embedder or the model
+    makes every stored hash stale, so the next ingest re-embeds instead of mixing vector spaces."""
+    return f"{content_hash}:{config.EMBEDDER}:{config.EMBED_MODEL}"
+
+
 SCHEMA_002 = Path(__file__).resolve().parent.parent / "sql" / "002_learning_kind.sql"
 SCHEMA_003 = Path(__file__).resolve().parent.parent / "sql" / "003_source_ref.sql"
 
@@ -58,7 +64,7 @@ def _sync(entries: list[Entry], force: bool, prune_stmt: tuple[str, tuple] | Non
         existing = {r[0]: (r[1], r[2]) for r in cur.fetchall()}
         for e in entries:
             old_hash, old_verified = existing.get(e.id, (None, None))
-            if not force and old_hash == e.content_hash + f":{config.EMBEDDER}":
+            if not force and old_hash == stamped_hash(e.content_hash):
                 stats["unchanged"] += 1
                 if old_verified != e.verified_at:
                     # Only the verified date moved (tests were re-run): no re-embedding needed.
@@ -80,7 +86,7 @@ def _sync(entries: list[Entry], force: bool, prune_stmt: tuple[str, tuple] | Non
                     content_hash=EXCLUDED.content_hash, updated_at=now()
                 """,
                 (e.id, e.kind, e.lang, e.framework, e.title, e.when_to_use, Jsonb(e.deps),
-                 str(e.path), e.source_ref, e.source_quote, e.verified_at, e.content_hash + f":{config.EMBEDDER}"),
+                 str(e.path), e.source_ref, e.source_quote, e.verified_at, stamped_hash(e.content_hash)),
             )
             cur.execute("DELETE FROM chunks WHERE entry_id = %s", (e.id,))
             for c, v in zip(chunks, vecs):

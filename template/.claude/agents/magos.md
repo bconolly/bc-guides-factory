@@ -13,6 +13,7 @@ With `docs/plan/items/`, the caller names the item folder `<D>`; if it does not,
 Produce `docs/plan/architecture.md` with:
 - domains and their language
 - tiers and the APIs between them
+- resilience, for each outbound dependency and each served API: the timeout, the retry policy (idempotent calls only, with jitter and a cap), whether a circuit breaker applies, and the liveness and readiness endpoints (readiness must not depend on every downstream service). Each item becomes an AC mapped to a task, and each testable one goes in that task's `Properties:` entry (for example "every outbound call has a timeout"). Write "n/a" with a reason for a project with no network calls
 - ports (traits) for platform, storage and scheduler
 - DRY: one home for each rule, contract or constant, named in the first task that needs it, so later tasks reuse it and no two tasks write the same code
 - data stores and transaction boundaries

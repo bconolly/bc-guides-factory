@@ -98,6 +98,11 @@ S2 waits for the owner to accept S1. #169 is parked.
 
 - 28/12/2026, owner ("Yes please, add them to the backlog"), second look at the Osmani "How to hand Claude Code bigger work" article, tip 5: a fresh agent tries to disprove each blocker, major and confirmed security finding by running code, and reports the commands it ran. Today a finding must quote a real line, but nobody has to show that the failure happens. Minor findings are left out, because it costs extra tokens. After the eval baseline (item 2), so the effect can be measured. To settle in the plan: which agent does it, since the `inquisitor` may only run git commands, and who decides when the two disagree.
 
+### Not ranked yet: from the dependency graph review
+
+- 28/12/2026, owner ("Sounds good"), dependency graph review: plans miss files. In `armature-monitor`, 37 of 62 finished tasks that changed app code also changed existing files their plan did not list. The first idea, telling the `magos` to search for what uses the code each task changes, did not help in a trial the same day: six finished BladeTrack tasks were planned again from their starting code, and the runs named 48 of the 58 existing files really changed with that step and 50 without it. One run each, so a small sample. Do not add it. The trial of code intelligence plugins is dropped too.
+- 28/12/2026, owner ("Yes"), from the same trial: check each task's Files column against the code just before the task is built, and write full paths. Both sets of trial runs did this. Read by hand, the original BladeTrack plans, written before some of that code existed, covered about 26 of the same 58 files. Not known: how much came from the timing, the full paths or the review findings in the brief.
+
 ## Postponed
 
 Not dropped for good. Not ranked.

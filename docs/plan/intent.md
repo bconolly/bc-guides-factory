@@ -298,3 +298,9 @@ Out of scope: installing that skill, its rules on tooltips, logos, icon sets and
 The installer keeps a project's own `.claude/settings.json`. If that file did not start the plan gate, nothing stopped code edits before a plan was approved, and the installer said only "Done". Now `install.sh` ends with a plain warning that says what is missing, or says it could not check. This was task S32-T1 of the safeguards work. Success: FEAT-gate-warning/AC-1 to FEAT-gate-warning/AC-4.
 
 Out of scope: `install.ps1`, which S31 replaces with a script that runs `install.sh`, and settings outside the project, which can also turn hooks off.
+
+# Five workflow rules (FEAT-workflow-rules), added 28/12/2026
+
+Five gaps in the written instructions are closed. The agent now copies the one-review line into the plan, waits for tests before it pushes to an open pull request or closes a feature, never reuses a fix number, looks for known issues before planning a bug fix, and plans timeouts, retries, circuit breakers and health checks for each API. Success: FEAT-workflow-rules/AC-1 to FEAT-workflow-rules/AC-6.
+
+Out of scope: any change to a hook, setting, approval rule or turn cap. Dropped by the owner on 27/12/2026: the test for denied commands, renaming fix ids, and the extra bugfix branch check.
