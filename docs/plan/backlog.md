@@ -30,12 +30,14 @@ In progress as `FEAT-review-once` (#237). Keep this entry until the owner decide
 After `FEAT-review-once`, and in turn with `FEAT-tidy-T6`: all three change the reviewer files.
 
 - 27/12/2026, owner ("Yes please, add it to the backlog"), shift-left prompt ("Fix this and shift left. What could have caught this before I did? Add that, and show me that it fails without your fix."): ask that question of every serious review finding. (1) `techmarine`: for each blocker, major or confirmed security finding, add the earliest automated check that would have caught it (type or lint, then test, then CI) and report `CAUGHT BY: <check> | <failing line without the fix>`, or `n/a` with a reason; "Make no other change" must allow that check. (2) `commissar` and `inquisitor`, turns 2 to 4: confirm the check fails without the fix, else the finding stays open. (3) Reviewer misses table: ask for an automated check first, and a reviewer rule only when automation is not practical. (4) `bugfix`: name the earliest check that could have caught the bug, then add it or record why the regression test is enough. Limits: minor findings are left out; a check that needs `.claude/`, `.github/` or a new dependency goes to the owner as a follow-up, so fixes do not use up the three turn cap. Order: run a builder baseline with `eval-set`; add reviewer tasks from real misses as `docs/plan/eval-set-proposal.md` describes, and baseline those; make the change; re-run both and compare. The owner approves the number of paid runs first. The owner makes or allows the `.claude/` edits, with the same edits in `template/`.
+- 28/12/2026, owner ("Yes please, add them to the backlog"), second look at the Osmani "How to hand Claude Code bigger work" article, tip 7: when the owner confirms a reviewer miss (`build-slice` step 5), also ask "What would you have needed to see to get this right the first time?" The answer can be missing information (a log, a ticket, a design doc) to give the agent, not only a new rule, which is all the step proposes today.
 
 ## Next
 
 ### 5. Handover card at slice end
 
 - 26/12/2026, owner ("Yes please"), Osmani review, tip 12: a handover card at slice end in `build-slice` (`decision-cards.md`), before the owner merges: the change hardest to undo, what was run to check each change, what was not checked, and decisions made without the owner. The techmarine already reports `VERIFY`, `UNDO` and `NOT DONE` per task; nothing rolls them up.
+- 28/12/2026, owner ("Yes please, add them to the backlog"), second look at the Osmani "How to hand Claude Code bigger work" article, tip 2: one more line on the handover card: what Claude could not see or reach, and where the owner had to step in.
 
 ### 6. Strip hidden control characters in `install.sh`
 
@@ -91,6 +93,10 @@ S2 waits for the owner to accept S1. #169 is parked.
 - 27/12/2026, found in `FEAT-ci-gates-T6`: the "records out of review" step of `build-slice` takes the task's row out of the commits during a review, so `tests/harness_guard_test.sh` fails in CI for a task that changed a guarded file, until the row is committed again.
 - 26/12/2026, from the repo review: a check that files and methods do not grow past the size limits (a ratchet, like `scripts/comment-ratchet.sh`).
 - 27/12/2026, owner ("Yes"), `FEAT-ci-gates` accepted with AC-3 open: the 30-day rule also changed for override and resolution aliases (the swapped-in package is now looked up), for `NPM:` and `patch:` specs (the real package is looked up) and for `//` lines (ignored). In `template/docs/security-checks.md`, correct "covers direct dependencies only" to name override aliases. Do it with the `.semgrepignore` sentence above.
+
+### Not ranked yet: from the Osmani review
+
+- 28/12/2026, owner ("Yes please, add them to the backlog"), second look at the Osmani "How to hand Claude Code bigger work" article, tip 5: a fresh agent tries to disprove each blocker, major and confirmed security finding by running code, and reports the commands it ran. Today a finding must quote a real line, but nobody has to show that the failure happens. Minor findings are left out, because it costs extra tokens. After the eval baseline (item 2), so the effect can be measured. To settle in the plan: which agent does it, since the `inquisitor` may only run git commands, and who decides when the two disagree.
 
 ## Postponed
 
