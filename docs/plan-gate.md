@@ -6,6 +6,8 @@ Moved from the README.
 
 Before approval, the gate refuses edits to everything outside `docs/plan/`, including `docs/` files such as `docs/evals.md` and files the installer put elsewhere, such as `.github/scripts/check-commit-size.sh` or `rust-toolchain.toml`. That is intended. If one of them needs a change before the plan exists, make the change by hand outside Claude, or add it to the plan as a task and let the `techmarine` make it after approval. Do not work around the gate.
 
+The bash installer warns when the gate is not active (see [installer details](installer.md#plan-gate-warning-bash-installer-only)). It reads only the project's `.claude/settings.json`. Settings outside it (`.claude/settings.local.json`, your home folder, managed settings) can also turn hooks off, and they are not checked.
+
 ## Parallel items
 
 With a `docs/plan/items/` folder, the approval and changed-plan rules at the top of this page do not apply: [template/docs/parallel-items.md](../template/docs/parallel-items.md) is the one source for the rules that do. The protected files and the limits below still apply.

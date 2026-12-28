@@ -717,3 +717,13 @@ Added 27/12/2026. The rules are in `.claude/agents/artificer.md` and its templat
 - **States:** each empty, loading or error state is its own file, `<screen>-<state>.html`, so each screen keeps one dominant element.
 - **An owner's own design system** replaces tokens and roles only. The rules still apply.
 - **Limit:** `tests/template_test.sh` proves the words are there, not that the agent follows them. More states mean more files and tokens per screen; how many is unknown.
+
+# Say when the plan gate is off (FEAT-gate-warning) architecture
+
+Added 28/12/2026. The accepted forms are listed in `docs/installer.md`, the one source for them.
+
+- **One check:** `gate_why` in `install.sh` reads the project's settings with `jq`, never as text, and answers active, off or unknown. `gate_report` prints the result last, for an install, an upgrade and a dry run. The exit code does not change.
+- **Active** means the hook file is a normal, non-empty file, `disableAllHooks` is not true, and `PreToolUse` entries run that file for both `Edit` and `Write`. Commands, hook fields and matchers are allow-lists of forms known to work. Anything else warns, so an unusual setup that does work can get a false warning.
+- **Unknown** when `jq` is missing or the file is not valid JSON. It is never reported as active.
+- **Saved copy:** `save_new` writes a template copy beside the owner's file, for `settings.harness.json` and `CLAUDE.harness.md`: only when nothing has that name, never through a link, and kept out of git.
+- **Limits:** only `Edit` and `Write` are checked, not `NotebookEdit`. Settings outside the project's `.claude/settings.json` are not checked. With `onFailure` left out or `"continue"`, a hook that crashes lets the edit through although the gate counts as active.
