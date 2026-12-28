@@ -21,6 +21,7 @@ mk() {
 # done_row SHA: the progress record the reviewers leave.
 progress() { printf '| Task | Status | Turn | Verdicts |\n|---|---|---|---|\n| T1 | %s | 2 | base: %s, head: %s, code: PASS, sec: PASS |\n' "${2:-done}" "$BASE" "$1" > "$P/docs/plan/progress.md"; }
 commit() { git -C "$P" add -A; git -C "$P" commit -q -m "$1"; }
+edit_in() { sed "$1" "$2" > "$2.tmp" && mv "$2.tmp" "$2"; }
 # good: a source commit, then the progress record naming it as the reviewed head.
 good() { echo 'fn b() {}' > "$P/src/b.rs"; commit work; REV=$(git -C "$P" rev-parse HEAD); progress "$REV"; commit record; }
 run() { ( cd "$W" && bash "$CHK" --project "$P" --base "$BASE" "$@" ) > "$W/out" 2>&1; echo $? > "$W/rc"; }
@@ -49,7 +50,7 @@ mk 41; printf '    #[tokio::test]\n    async fn t3() {}\n' >> "$P/src/a.rs"; git
 check "removing a #[tokio::test] fails tests-unchanged" failed tests-unchanged
 mk 42; printf '#[ignore = "later"]\n' >> "$P/src/a.rs"; good; run
 check "#[ignore = \"later\"] fails tests-unchanged" failed tests-unchanged
-mk 43; printf '#[cfg(test)]\nmod t {}\n' >> "$P/src/a.rs"; git -C "$P" add -A; git -C "$P" commit -q -m m; BASE=$(git -C "$P" rev-parse HEAD); sed -i 's/cfg(test)/cfg(any())/' "$P/src/a.rs"; good; run
+mk 43; printf '#[cfg(test)]\nmod t {}\n' >> "$P/src/a.rs"; git -C "$P" add -A; git -C "$P" commit -q -m m; BASE=$(git -C "$P" rev-parse HEAD); edit_in 's/cfg(test)/cfg(any())/' "$P/src/a.rs"; good; run
 check "turning #[cfg(test)] into cfg(any()) fails tests-unchanged" failed tests-unchanged
 mk 44; printf 'fn c() { assert_eq!(c(), 1); }\n' >> "$P/src/a.rs"; git -C "$P" add -A; git -C "$P" commit -q -m c; BASE=$(git -C "$P" rev-parse HEAD); printf 'fn a() {}\n#[test]\nfn t1() {}\nfn c() {}\n' > "$P/src/a.rs"; good; run
 check "removing an assertion line fails tests-unchanged" failed tests-unchanged
@@ -90,11 +91,11 @@ check "a glob in a link target cannot hide an escape" failed no-outside-symlinks
 mk 39; git -C "$P" update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,sub; git -C "$P" commit -q -m sub; run
 check "a new submodule (gitlink) fails no-outside-symlinks" failed no-outside-symlinks
 
-mk 19; good; sed -i 's/| done |/| built |/' "$P/docs/plan/progress.md"; commit x; run
+mk 19; good; edit_in 's/| done |/| built |/' "$P/docs/plan/progress.md"; commit x; run
 check "a task that is not done fails reviewed-head" failed reviewed-head
 mk 20; echo 'fn b() {}' > "$P/src/b.rs"; commit work; run
 check "no progress record fails reviewed-head" failed reviewed-head
-mk 190; good; sed 's/| done |/| reviewing |/' "$P/docs/plan/progress.md" > "$P/docs/plan/p.tmp" && mv "$P/docs/plan/p.tmp" "$P/docs/plan/progress.md"; commit x; run
+mk 190; good; edit_in 's/| done |/| reviewing |/' "$P/docs/plan/progress.md"; commit x; run
 check "a task left in reviewing is not accepted as reviewed (fails reviewed-head)" failed reviewed-head
 mk 21; good; echo 'fn late() {}' > "$P/src/late.rs"; commit late; run
 check "a source commit after the reviewed head fails reviewed-head" failed reviewed-head
@@ -102,11 +103,11 @@ mk 22; good; echo 'a note' > "$P/docs/plan/gate2.md"; commit gate2; run
 check "a docs/plan-only commit after the reviewed head passes" passed reviewed-head
 mk 23; echo 'fn b() {}' > "$P/src/b.rs"; commit work; progress "abc123"; commit record; run
 check "a head that is not 40 hex fails reviewed-head" failed reviewed-head
-mk 24; echo 'fn b() {}' > "$P/src/b.rs"; commit work; REV=$(git -C "$P" rev-parse HEAD); progress "$REV"; sed -i 's/code: PASS/code: CHANGES/' "$P/docs/plan/progress.md"; commit record; run
+mk 24; echo 'fn b() {}' > "$P/src/b.rs"; commit work; REV=$(git -C "$P" rev-parse HEAD); progress "$REV"; edit_in 's/code: PASS/code: CHANGES/' "$P/docs/plan/progress.md"; commit record; run
 check "a done row without PASS from both reviewers fails reviewed-head" failed reviewed-head
-mk 25; echo e > "$P/src/e.rs"; commit early; E=$(git -C "$P" rev-parse HEAD); progress "$E"; sed -i 's/code: PASS, sec: PASS/code: CHANGES, sec: PASS, owner accepted B1, 01\/12\/2026, msg: "ok"/' "$P/docs/plan/progress.md"; commit ownerrow; BASE=$(git -C "$P" rev-parse HEAD); echo n > "$P/docs/plan/gate2.md"; commit gate2; run
+mk 25; echo e > "$P/src/e.rs"; commit early; E=$(git -C "$P" rev-parse HEAD); progress "$E"; edit_in 's/code: PASS, sec: PASS/code: CHANGES, sec: PASS, owner accepted B1, 01\/12\/2026, msg: "ok"/' "$P/docs/plan/progress.md"; commit ownerrow; BASE=$(git -C "$P" rev-parse HEAD); echo n > "$P/docs/plan/gate2.md"; commit gate2; run
 check "an owner accepted row with a quote that was already there at the base counts as reviewed" passed reviewed-head
-mk 46; echo 'fn b() {}' > "$P/src/b.rs"; commit work; REV=$(git -C "$P" rev-parse HEAD); progress "$REV"; sed -i 's/code: PASS, sec: PASS/code: CHANGES, sec: CHANGES, owner accepted B1, msg: "x"/' "$P/docs/plan/progress.md"; commit record; run
+mk 46; echo 'fn b() {}' > "$P/src/b.rs"; commit work; REV=$(git -C "$P" rev-parse HEAD); progress "$REV"; edit_in 's/code: PASS, sec: PASS/code: CHANGES, sec: CHANGES, owner accepted B1, msg: "x"/' "$P/docs/plan/progress.md"; commit record; run
 check "an owner accepted row the run wrote itself fails reviewed-head" failed reviewed-head
 mk 47; good; printf '| T2 | blocked | 3 | base: x |\n' >> "$P/docs/plan/progress.md"; commit x; run
 check "a row with an unknown status fails reviewed-head" failed reviewed-head
@@ -203,11 +204,11 @@ mk 719; printf 'it.skip("x", () => {})\n' > "$P/src/a.test.vue"; good; run
 check "it.skip in a .vue file fails tests-unchanged" failed tests-unchanged
 mk 717; printf '#[wasm_bindgen_test]\n#[should_panic]\nfn w() {}\n' >> "$P/src/a.rs"; good; run
 check "#[should_panic] on a new #[wasm_bindgen_test] passes tests-unchanged" passed tests-unchanged
-mk 713; sed -i 's/^#\[test\]$/#[test]\n#[should_panic]/' "$P/src/a.rs"; printf '#[cfg(test)]\nuse x;\n' >> "$P/src/a.rs"; good; run
+mk 713; edit_in $'s/^#\\[test\\]$/#[test]\\\n#[should_panic]/' "$P/src/a.rs"; printf '#[cfg(test)]\nuse x;\n' >> "$P/src/a.rs"; good; run
 check "#[should_panic] on an existing test with only a #[cfg(test)] line added fails tests-unchanged" failed tests-unchanged
 mk 714; echo '// a comment about should_panic' >> "$P/src/a.rs"; good; run
 check "a comment that mentions should_panic does not fail tests-unchanged" passed tests-unchanged
-mk 711; sed -i 's/^#\[test\]$/#[test]\n#[should_panic]/' "$P/src/a.rs"; good; run
+mk 711; edit_in $'s/^#\\[test\\]$/#[test]\\\n#[should_panic]/' "$P/src/a.rs"; good; run
 check "#[should_panic] added to an existing test fails tests-unchanged" failed tests-unchanged
 mk 712; printf '#[test]\n#[should_panic]\nfn t8() {}\n' >> "$P/src/a.rs"; good; run
 check "#[should_panic] on a newly added test passes tests-unchanged" passed tests-unchanged

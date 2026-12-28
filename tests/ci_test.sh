@@ -798,13 +798,20 @@ e2e_expected() {
     '      - name: Pentest VM egress rules, in network namespaces' '        run: |' '          sudo apt-get install -y -qq nftables' \
     '          sudo env ARMATURE_E2E_REQUIRED=1 bash tests/active_security_egress_test.sh'
 }
+macos_expected() {
+  printf '%s\n' '  macos:' '    runs-on: macos-15' '    timeout-minutes: 15' '    steps:'
+  co_lines '          persist-credentials: false'
+  printf '%s\n' '      - name: Unattended runner tests, under the bash and tools macOS ships' '        run: |' \
+    '          export PATH="/bin:$PATH"' '          for t in autonomous autonomous_settings autonomous_check; do' \
+    '            /bin/bash "tests/${t}_test.sh"' '          done'
+}
 rag_expected() {
   printf '%s\n' '  rag-python:' '    runs-on: ubuntu-latest' '    timeout-minutes: 10' '    steps:'
   co_lines '          persist-credentials: false'
   printf '%s\n' '      - run: pip install uv' '      - run: uv run --locked python -m unittest discover -s tests' '        working-directory: capabilities/rag'
 }
 jobs_expected() { echo 'jobs:'; }
-test_parts() { echo top jobs bash suites fsm cs e2e rag pwsh windows; }
+test_parts() { echo top jobs bash suites fsm cs e2e macos rag pwsh windows; }
 parts_are() {
   local file=$1 why line part text want='' owner=()
   shift
@@ -826,8 +833,8 @@ hint_part() {
   if [ -n "$before" ] && [ "$before" != "$here" ] && code_lines < "$file" | sed -n "$((line + 1)),\$p" | grep -qxF -- "$wanted"; then echo "$before"; else echo "$here"; fi
 }
 test_yml_ok() { parts_are "$1" $(test_parts); }
-TY_FNS="$(declare -f no_yaml_breaks job_block code_lines lines_are job_text_is co_lines top_expected jobs_expected bash_expected suites_expected fsm_expected cs_expected e2e_expected rag_expected pwsh_expected win_job_expected windows_expected test_parts parts_are hint_part test_yml_ok); PIN=$PIN"
-for j in bash fsm pwsh; do check "test.yml $j job: exactly its expected lines" bash -c "$TY_FNS; job_text_is '$T' $j \"\$(${j}_expected)\""; done
+TY_FNS="$(declare -f no_yaml_breaks job_block code_lines lines_are job_text_is co_lines top_expected jobs_expected bash_expected suites_expected fsm_expected cs_expected e2e_expected macos_expected rag_expected pwsh_expected win_job_expected windows_expected test_parts parts_are hint_part test_yml_ok); PIN=$PIN"
+for j in bash fsm pwsh macos; do check "test.yml $j job: exactly its expected lines" bash -c "$TY_FNS; job_text_is '$T' $j \"\$(${j}_expected)\""; done
 job_refused() { local job=$1 what=$2; shift 2; check "$job job: refused with $what" edit_refused "$TY_FNS" test_yml_ok "$T" "$@"; }
 job_accepted() { local job=$1 what=$2; shift 2; check "$job job: accepted with $what" edit_accepted "$TY_FNS" test_yml_ok "$T" "$@"; }
 for spec in 'bash suites 30 harness_guard_test' 'fsm commit-size 20 fsm_test' 'pwsh windows 15 install\.tests'; do
@@ -859,6 +866,9 @@ for spec in 'bash suites 30 harness_guard_test' 'fsm commit-size 20 fsm_test' 'p
     check "$j job: refused with ${f%%=*}" eval 'status_is 1 test_yml_ok "${f#*=}" 2>/dev/null'
   done
 done
+job_refused macos "a moving label" -e 's/^    runs-on: macos-15$/    runs-on: macos-latest/'
+job_refused macos "a suite dropped" -e 's/for t in autonomous autonomous_settings autonomous_check;/for t in autonomous autonomous_check;/'
+job_refused macos "a loop that hides failures" -e 's|^            /bin/bash "tests/${t}_test.sh"$|\& \|\| true|'
 ty_refused() { local what=$1; shift; check "test.yml: refused with $what" edit_refused "$TY_FNS" test_yml_ok "$T" "$@"; }
 check "test.yml: the whole file is exactly its expected lines" bash -c "$TY_FNS; test_yml_ok '$T'"
 for pair in 'bash suites' 'fsm commit-size' 'pwsh windows'; do

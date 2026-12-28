@@ -8,7 +8,9 @@ pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
 has() { grep -qF -- "$2" "$1"; }
 
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+W=$(mktemp -d) && W=$(cd "$W" && pwd -P) || exit 1
+trap 'rm -rf "$W"' EXIT
+PROC="$ROOT/capabilities/_lib/proc.sh"; cp "$PROC" "$W/proc.sh"
 mkdir -p "$W/bin"
 # Fake claude: records its arguments, then acts on $FAKE_MODE.
 cat > "$W/bin/claude" <<'STUB'
@@ -25,7 +27,7 @@ case "${FAKE_MODE:-done}" in
   nostop) printf '{"result":"I wandered off.","total_cost_usd":0.5,"num_turns":3,"is_error":false}\n' ;;
   hang) echo $$ > "$FAKE_STATE/pid"; sleep 30 & echo $! > "$FAKE_STATE/cpid"; wait ;;
   grand) echo $$ > "$FAKE_STATE/pid"; ( sleep 40 & echo $! > "$FAKE_STATE/gpid"; wait ) & wait ;;
-  detached) echo $$ > "$FAKE_STATE/pid"; setsid sleep 40 & echo $! > "$FAKE_STATE/gpid"; wait ;;
+  detached) echo $$ > "$FAKE_STATE/pid"; . "$FAKE_STATE/proc.sh"; proc_spawn sleep 40; echo "$PROC_PID" > "$FAKE_STATE/gpid"; wait ;;
   edit) echo "sneaky" >> docs/plan/plan.md; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   readin) cat >/dev/null; good_work; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
   gitedit) echo "[core]" >> .git/config; printf '{"result":"UNATTENDED DONE","is_error":false}\n' ;;
@@ -59,8 +61,9 @@ mkproj() {
   git -C "$p" add -A; git -C "$p" commit -q -m init; git -C "$p" checkout -q -b feature
 }
 P="$W/proj"; mkproj "$P"
+source "$ROOT/tests/fixtures/no-setsid.sh"; no_setsid_bin "$W/nosetsid"; no_setsid_bin "$W/nospawner" perl
 R="$W/reports"
-run() { ( cd "$W" && AUTONOMOUS_TEST_SECRET=hunter2 AUTONOMOUS_REPORT_DIR="$R" bash "$RUN" --project "$P" --report-dir "$R" --slice S1 "$@" ) >"$W/out" 2>&1; echo $? > "$W/rc"; }
+run() { ( cd "$W" && PATH="${RUN_PATH:-$PATH}" AUTONOMOUS_TEST_SECRET=hunter2 AUTONOMOUS_REPORT_DIR="$R" bash "$RUN" --project "$P" --report-dir "$R" --slice S1 "$@" ) >"$W/out" 2>&1; echo $? > "$W/rc"; }
 rc() { cat "$W/rc"; }
 report() { ls -d "$R"/*/ 2>/dev/null | tail -1; }
 # gone PIDFILE: the process is dead or a zombie, allowing a moment for init to reap it.
@@ -135,9 +138,6 @@ reset; FAKE_MODE=fail run --max-budget-usd 3
 check "claude failing gives exit 5 with its exit code in the report" bash -c "[ $(rc) = 5 ] && grep -q 'Outcome: CLAUDE-ERROR' '$(report)report.md' && grep -q 'claude exit status: 7' '$(report)report.md'"
 reset; CLAUDE_TIMEOUT_SECS=1 FAKE_MODE=slow run --max-budget-usd 3 --timeout-secs 60
 check "run.sh ignores a CLAUDE_TIMEOUT_SECS left in the owner's shell" bash -c "[ $(rc) = 0 ]"
-reset; FAKE_MODE=hang run --max-budget-usd 3 --timeout-secs 2
-check "hung claude is killed at the time cap: exit 4 and a TIMEOUT report" bash -c "[ $(rc) = 4 ] && grep -q 'TIMEOUT' '$(report)report.md'"
-check "no claude process is left behind after a timeout" bash -c "$(declare -f gone); gone '$W/pid' && gone '$W/cpid'"
 
 # More refusals and exits (code review turn 1).
 # A factory checkout missing its owner check or its rules: copy run.sh alone into a fake tree.
@@ -164,15 +164,23 @@ reset; ( cd "$W" && bash "$RUN" --report-dir "$R" --bogus ) >"$W/out" 2>&1; r=$?
 check "an unknown argument exits 2 and leaves a report" bash -c "[ $r = 2 ] && grep -q 'unknown argument' '$(report)report.md'"
 reset; FAKE_MODE=cap run --max-budget-usd 3
 check "claude reporting a cap or error is exit 5 with the subtype, never done" bash -c "[ $(rc) = 5 ] && grep -q 'error_max_turns' '$(report)report.md'"
-reset; rm -f "$W/gpid" "$W/pid"; FAKE_MODE=grand run --max-budget-usd 3 --timeout-secs 2
-check "time cap also kills claude's grandchildren" bash -c "$(declare -f gone); [ $(rc) = 4 ] && gone '$W/gpid'"
-reset; rm -f "$W/gpid" "$W/pid"; FAKE_MODE=detached run --max-budget-usd 3 --timeout-secs 2
-check "time cap also kills a descendant that started its own session, because the timer is let finish" bash -c "$(declare -f gone); [ $(rc) = 4 ] && gone '$W/gpid'"
-reset; rm -f "$W/pid"
-( cd "$W" && FAKE_MODE=hang bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 --timeout-secs 60 ) >"$W/out" 2>&1 &
-rp=$!; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$W/pid" ] && break; sleep 0.5; done
-kill -TERM "$rp" 2>/dev/null; wait "$rp"; r=$?
-check "SIGTERM to the runner kills claude, exits 6 and the report says INTERRUPTED" bash -c "$(declare -f gone); [ $r = 6 ] && gone '$W/pid' && grep -q 'INTERRUPTED' '$(report)report.md'"
+stop_checks() {
+  local how="$1" RUN_PATH="$2"
+  reset; rm -f "$W/pid" "$W/cpid"; FAKE_MODE=hang run --max-budget-usd 3 --timeout-secs 2
+  check "$how: hung claude is killed at the time cap: exit 4 and a TIMEOUT report" bash -c "[ $(rc) = 4 ] && grep -q 'TIMEOUT' '$(report)report.md'"
+  check "$how: no claude process is left behind after a timeout" bash -c "$(declare -f gone); gone '$W/pid' && gone '$W/cpid'"
+  reset; rm -f "$W/gpid" "$W/pid"; FAKE_MODE=grand run --max-budget-usd 3 --timeout-secs 2
+  check "$how: time cap also kills claude's grandchildren" bash -c "$(declare -f gone); [ $(rc) = 4 ] && gone '$W/gpid'"
+  reset; rm -f "$W/gpid" "$W/pid"; FAKE_MODE=detached run --max-budget-usd 3 --timeout-secs 2
+  check "$how: time cap also kills a descendant in its own process group, because the timer is let finish" bash -c "$(declare -f gone); [ $(rc) = 4 ] && gone '$W/gpid'"
+  reset; rm -f "$W/pid"
+  ( cd "$W" && PATH="$RUN_PATH" FAKE_MODE=hang exec bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 --timeout-secs 60 ) >"$W/out" 2>&1 &
+  rp=$!; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$W/pid" ] && break; sleep 0.5; done
+  kill -TERM "$rp" 2>/dev/null; wait "$rp"; r=$?
+  check "$how: SIGTERM to the runner kills claude, exits 6 and the report says INTERRUPTED" bash -c "$(declare -f gone); [ $r = 6 ] && gone '$W/pid' && grep -q 'INTERRUPTED' '$(report)report.md'"
+}
+stop_checks "as the host is" "$PATH"
+stop_checks "without setsid" "$W/nosetsid"
 
 # Security review turn 1: plan edited during the run, project git config, environment.
 P9="$W/edits"; mkproj "$P9"
@@ -387,9 +395,43 @@ F4="$W/fac4/capabilities/autonomous"; mkdir -p "$F4" "$W/fac4/capabilities/_lib"
 reset; ( cd "$W" && bash "$F4/run.sh" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
 check "a missing spend.sh is a refusal (exit 2) naming the file, not a set -u exit 1" bash -c "[ $r = 2 ] && grep -q 'spend.sh' '$W/out' && [ ! -f '$W/args' ]"
 check "run.sh has no timer of its own: it sources proc.sh and starts and stops claude with proc_spawn and proc_stop" bash -c "grep -q '_lib/proc.sh' '$RUN' && grep -q 'proc_spawn' '$RUN' && grep -q 'proc_stop' '$RUN' && ! grep -qE 'kill -(TERM|KILL)' '$RUN'"
-source "$ROOT/tests/fixtures/no-setsid.sh"; no_setsid_bin "$W/nosetsid"
-reset; ( cd "$W" && PATH="$W/nosetsid" bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
-check "without setsid the run is refused (exit 2) before claude starts, and the report says why" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'setsid' '$(report)report.md'"
+reset; ( cd "$W" && PATH="$W/nospawner" bash "$RUN" --project "$P" --report-dir "$R" --slice S1 --max-budget-usd 3 ) >"$W/out" 2>&1; r=$?
+check "without setsid or perl the run is refused (exit 2) before claude starts, and the report says why" bash -c "[ $r = 2 ] && [ ! -f '$W/args' ] && grep -q 'setsid and perl' '$(report)report.md'"
+
+spawn_in() { local path="$1"; shift; PATH="$path" "$BASH" -c 'source "$1"; shift; proc_spawn bash -c "$@"; wait "$PROC_PID"' _ "$PROC" "$@"; }
+SEED=${PROP_SEED:-$$}; RANDOM=$SEED; echo "property seed: $SEED (PROP_SEED=<n> replays it)"
+ATOMS=(a Z 0 ' ' '"' "'" '$' '$(id)' '`id`' ';' '&' '|' '*' '?' '[' '\' '=' '-' '--' '-e' '%s' '@' '{' '}' $'\n' $'\t' 'é')
+argv_property() {
+  local i j k word path
+  local -a args
+  for i in $(seq 1 40); do
+    args=()
+    for ((j = RANDOM % 6; j > 0; j--)); do
+      word=""; for ((k = RANDOM % 5; k > 0; k--)); do word+=${ATOMS[RANDOM % ${#ATOMS[@]}]}; done
+      args+=("$word")
+    done
+    printf '%s\0' ${args[@]+"${args[@]}"} > "$W/want"
+    for path in "$PATH" "$W/nosetsid"; do
+      spawn_in "$path" 'printf "%s\0" "$@" > "$0"' "$W/got" ${args[@]+"${args[@]}"} && cmp -s "$W/want" "$W/got" || { printf 'differs: %q\n' ${args[@]+"${args[@]}"} >&2; return 1; }
+    done
+  done
+}
+check "property: for 40 generated argument lists, the child gets exactly those arguments however its group is started" argv_property
+
+SHOW='echo "${PERL5OPT-unset}:${PERL5LIB-unset}" > "$0"'
+perl_env_kept() {
+  PERL5OPT=-MNoSuchModule PERL5LIB=/nowhere spawn_in "$W/nosetsid" "$SHOW" "$W/penv" && [ "$(cat "$W/penv")" = '-MNoSuchModule:/nowhere' ]
+}
+check "PERL5OPT and PERL5LIB do not reach the perl helper, and the child still gets them" perl_env_kept
+perl_env_unset() { ( unset PERL5OPT PERL5LIB; spawn_in "$W/nosetsid" "$SHOW" "$W/penv" ) && [ "$(cat "$W/penv")" = 'unset:unset' ]; }
+check "an unset PERL5OPT and PERL5LIB stay unset in the child" perl_env_unset
+
+mkdir "$W/slowperl"; printf '#!/bin/sh\nsleep 2; exec "%s" "$@"\n' "$(command -v perl)" > "$W/slowperl/perl"; chmod +x "$W/slowperl/perl"
+early_stop() {
+  local began=$SECONDS
+  PATH="$W/slowperl:$W/nosetsid" "$BASH" -c 'source "$1"; proc_spawn sleep 20 || exit 1; proc_stop "$PROC_PID"' _ "$PROC" && [ $((SECONDS - began)) -lt 10 ]
+}
+check "a child stopped before it has its own process group is still stopped, not waited out" early_stop
 check "run.sh passes bash -n" bash -n "$RUN"
 check "run.sh has no dangerous flags" bash -c "! grep -qE 'dangerously-skip|bypassPermissions|--allow-dangerously' '$RUN'"
 check "README states the budget overshoot and unproven status" bash -c "grep -qi 'overshoot' '$ROOT/capabilities/autonomous/README.md' && grep -qi 'unproven' '$ROOT/capabilities/autonomous/README.md'"
