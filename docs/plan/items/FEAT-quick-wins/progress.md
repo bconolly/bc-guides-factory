@@ -4,3 +4,5 @@
 |---|---|---|---|
 
 overlap FEAT-mac-runner wait, 28/12/2026: "Wait"
+overlap FEAT-easy-install go ahead, 28/12/2026: "Go ahead"
+overlap FEAT-tidy wait, 28/12/2026: "Wait"
