@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The 3-arm cost experiment. Uses real Claude Code runs, so it costs money.
 #   scripts/experiment.sh plan    <model-id>    # dry run: print what would run
-#   scripts/experiment.sh pilot   <model-id> --approved-runs N   # 3 tasks x 3 arms x 1 rep
-#   scripts/experiment.sh full    <model-id> --approved-runs N   # all ready tasks x 3 arms x 3 reps (resumable)
+#   scripts/experiment.sh pilot   <model-id> --approved-runs N --agent-user NAME   # 3 tasks x 3 arms x 1 rep
+#   scripts/experiment.sh full    <model-id> --approved-runs N --agent-user NAME   # all ready tasks x 3 x 3 (resumable)
 #   scripts/experiment.sh analyse               # summarise experiment/runs/results.csv
 # plan and full refuse while any task is still draft (override: ALLOW_PARTIAL=1).
 # pilot refuses a task that is not ready; pilot and full refuse unless N, the approved paid runs, equals the runs to do.
@@ -12,7 +12,7 @@ need uv "Install uv: https://docs.astral.sh/uv/"
 
 cmd="${1:-}"; model="${2:-}"
 extra=("${@:3}")
-usage() { die "Usage: scripts/experiment.sh plan <model-id>   or   pilot|full <model-id> --approved-runs N   or   analyse"; }
+usage() { die "Usage: scripts/experiment.sh plan <model-id>   or   pilot|full <model-id> --approved-runs N --agent-user NAME   or   analyse"; }
 
 if [ "$cmd" = analyse ]; then
   [ -s experiment/runs/results.csv ] || die "No results yet (experiment/runs/results.csv). Run pilot or full first."
