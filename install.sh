@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lightweight installer for the BC Guides harness.
-# Usage: ./install.sh [--reconfigure | --upgrade [--dry-run | --approved-in-chat]] [--commit | --no-commit] [--answers <file>] [target-dir]    (default: current directory)
+# Usage: ./install.sh [--help] [--reconfigure | --upgrade [--dry-run | --approved-in-chat]] [--commit | --no-commit] [--answers <file>] [target-dir]    (default: current directory)
 # Copies template/ into the target without overwriting anything, looks at the
 # codebase, asks a few questions and records the answers in CLAUDE.md.
 # If CLAUDE.md already has the installer's "## Project" section (the heading and its
@@ -36,6 +36,7 @@ for a in "$@"; do
   if [ "$flags" = 1 ]; then
     case "$a" in
       --) flags=0; continue ;;
+      --help) sed -n 's/^# Usage: /Usage: /p' "$0"; exit 0 ;;
       --reconfigure) reconf=1; rerun+=("$a"); continue ;;
       --upgrade) upgrade=1; rerun+=("$a"); continue ;;
       --dry-run) dry_run=1; rerun+=("$a"); continue ;;
@@ -652,12 +653,21 @@ up_merge() {
   owner_kept "$TARGET/CLAUDE.md" "$merged" "$repf" || merge_refuse
   cmp -s "$merged" "$TARGET/CLAUDE.md" || claude_new=1
 }
+taken() { [ -e "$TARGET/$1" ] || [ -L "$TARGET/$1" ]; }
+save_new() {
+  ! taken "$2" || return 1
+  if parent_is_link "$2" || ! ( set -C; cat "$1" > "$TARGET/$2" ) 2>/dev/null; then return 2; fi
+  echo "$3"
+  git_exclude "$(harness_pattern "$2")" || true
+}
 # Without a base the owner's CLAUDE.md cannot be compared with anything, so it is not changed. The template is saved beside it.
 up_no_base_claude() {
   echo "CLAUDE.md has no recorded base, so it was not changed. Compare it with CLAUDE.harness.md by hand (diff CLAUDE.md CLAUDE.harness.md)."
-  if ( set -C; cat "$SRC/CLAUDE.md" > "$TARGET/CLAUDE.harness.md" ) 2>/dev/null; then echo "  wrote CLAUDE.harness.md (the new template). Delete it when you have merged what you want. It is not committed."
-    git_exclude "$(harness_pattern)" || true
-  else echo "  CLAUDE.harness.md already exists, so it was left as it is."; fi
+  save_new "$SRC/CLAUDE.md" CLAUDE.harness.md "  wrote CLAUDE.harness.md (the new template). Delete it when you have merged what you want. It is not committed." ||
+    case $? in
+      1) echo "  CLAUDE.harness.md already exists, so it was left as it is." ;;
+      *) echo "  CLAUDE.harness.md could not be written." ;;
+    esac
   echo "The base is now recorded from the new template. Template lines you do not merge by hand from CLAUDE.harness.md will count as removed by you on the next upgrade."
 }
 # The entries of the "deny" list in a settings file, without control characters. With jq when it can read the file as JSON,
@@ -748,7 +758,7 @@ exclude_file() {
   printf '%s' "$ex"
 }
 excluded() { grep -qxF -- "$1" "$2" 2>/dev/null; }
-harness_pattern() { printf '/%sCLAUDE.harness.md' "$(g rev-parse --show-prefix 2>/dev/null)"; }
+harness_pattern() { printf '/%s%s' "$(g rev-parse --show-prefix 2>/dev/null)" "${1:-CLAUDE.harness.md}"; }
 # The backups are kept out of git: an entry in info/exclude and a .gitignore inside (created exclusively, never through a link).
 up_exclude() {
   git_exclude '.harness-backup/' || return 0
@@ -913,6 +923,7 @@ up_dry() {
   ! needs_backup || refuse_linked_backup
   backup="$(shown_path "$TARGET")/.harness-backup/<timestamp>"; backup_shown="$backup"
   up_dry_list
+  if wants_copy "$(gate_why)" && ! taken "$SAVED_REL"; then changes=1; fi
   if [ "$changes" = 0 ]; then
     if needs_backup; then echo "No project file would change."; else echo "Nothing would change."; fi
   fi
@@ -943,13 +954,77 @@ upgrade_run() {
   fi
   up_plan; [ "$base_present" = 0 ] || up_merge; up_dirty; up_deny
   upg=("${rep[@]+"${rep[@]}"}"); [ "$claude_new" = 0 ] || upg+=("CLAUDE.md")  # paths the upgrade changed in files git may track
-  [ "$dry_run" = 0 ] || { up_dry; exit 0; }
+  [ "$dry_run" = 0 ] || { up_dry; gate_report; exit 0; }
   up_offer
   up_check_writes; up_backup; applying=1; up_remove; up_apply; [ "$base_present" = 1 ] || up_no_base_claude; write_base; applying=0
   if [ "${#written[@]}" -gt 0 ] || [ "${#keep_ed[@]}" -gt 0 ] || [ "${#rm_done[@]}" -gt 0 ]; then up_changed=1; up_report
   else echo "Upgrade: 0 replaced, 0 added, $unchanged unchanged."; [ "${#left_out[@]}" -eq 0 ] || { if [ "$base_present" = 1 ]; then echo "  ${#left_out[@]} left out (you removed them):"; else echo "  ${#left_out[@]} not added (missing, and there is no recorded base to say whether you removed them):"; fi; printf '    %s\n' "${left_out[@]}"; }; echo "Already up to date."; fi
 }
 
+GATE_REL=.claude/hooks/plan-gate.sh
+SETTINGS_REL=.claude/settings.json
+SAVED_REL=.claude/settings.harness.json
+GATE_RE='\A[ \t]*(ba)?sh[ \t]+"\$(CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})("/\.claude/hooks/plan-gate\.sh|/\.claude/hooks/plan-gate\.sh")[ \t]*\z'
+GATE_JQ='def allowed: .key as $k | .value as $v |
+    if ["type", "command", "statusMessage"] | index($k) then true
+    elif $k == "onFailure" then $v == "block" or $v == "continue"
+    elif $k == "shell" then $v == "bash"
+    elif $k == "timeout" then ($v | type) == "number" and $v >= 10
+    elif $k == "async" or $k == "asyncRewake" then $v == false
+    elif $k == "if" then $v == null
+    else false end;
+  def runs: type == "object" and .type == "command" and (.command | type == "string" and test($re)) and all(to_entries[]; allowed);
+  def names: .matcher as $m | if $m == null or $m == "" or $m == "*" or $m == ".*" then "Edit", "Write"
+    elif ($m | type) == "string" and ($m | test("\\A[A-Za-z0-9_ ]+([|][A-Za-z0-9_ ]+)*\\z")) then $m | split("|")[] | gsub("^ +| +$"; "")
+    else empty end;
+  if length != 1 then "unknown" else (.[0] | objects) // {} |
+    (select(.disableAllHooks == true) | "disabled"),
+    ([.hooks | objects | .PreToolUse | arrays | .[] | objects | select(any(.hooks | arrays | .[]; runs)) | names]
+      | select((index("Edit") and index("Write")) | not) | "noentry")
+  end'
+gate_file() {
+  if [ "$dry_run" = 1 ] && in_list "$1" "${rep[@]+"${rep[@]}"}" "${add[@]+"${add[@]}"}"; then printf '%s' "$SRC/$1"; return 0; fi
+  plain_file "$1" || [ "$1" = "$SETTINGS_REL" ] || return 1
+  printf '%s' "$TARGET/$1"
+}
+gate_why() {
+  local f out
+  command -v jq >/dev/null 2>&1 || { echo unknown; return 0; }
+  f="$(gate_file "$SETTINGS_REL")"
+  if [ ! -e "$f" ]; then out=noentry
+  elif [ ! -f "$f" ] || ! out="$(jq -rs --arg re "$GATE_RE" "$GATE_JQ" < "$f" 2>/dev/null)"; then out=unknown; fi
+  [ "$out" = unknown ] || { f="$(gate_file "$GATE_REL")" && [ -s "$f" ]; } || echo nohook
+  [ -z "$out" ] || printf '%s\n' "$out" | tr -d '\r'
+}
+save_settings() {
+  local note="  Your file was not changed." rc=0
+  if [ "$dry_run" = 0 ]; then
+    save_new "$SRC/$SETTINGS_REL" "$SAVED_REL" "$note The template's version is in $SAVED_REL." || rc=$?
+  elif taken "$SAVED_REL"; then rc=1
+  else
+    echo "  would add $SAVED_REL (the template's settings; not committed). Your file would not be changed."
+    would_exclude "$(harness_pattern "$SAVED_REL")" ""
+  fi
+  case "$rc" in
+    1) echo "$note $SAVED_REL already exists, so it was left as it is." ;;
+    2) echo "$note $SAVED_REL could not be written. Compare with $(shown_path "$SRC/$SETTINGS_REL")." ;;
+  esac
+}
+wants_copy() { case "$1" in *disabled*|*noentry*) return 0 ;; esac; return 1; }
+gate_report() {
+  local why
+  why="$(gate_why)"
+  case "$why" in
+    '') return 0 ;;
+    unknown) echo "PLAN GATE NOT CHECKED: jq is missing, or $SETTINGS_REL is not valid JSON."; return 0 ;;
+  esac
+  echo "PLAN GATE NOT ACTIVE: nothing stops code edits before a plan is approved."
+  case "$why" in *nohook*) echo "  Missing: there is no non-empty file at $GATE_REL." ;; esac
+  case "$why" in *disabled*) echo "  Missing: \"disableAllHooks\" is true in $SETTINGS_REL, so no hook runs." ;; esac
+  case "$why" in *noentry*) echo "  Missing: $SETTINGS_REL does not run $GATE_REL before edits." ;; esac
+  ! wants_copy "$why" || save_settings
+  case "$why" in *noentry*) echo "  Copy its \"hooks\", \"permissions\" and \"sandbox\" parts into your file, then delete the copy." ;; esac
+}
 ask() { local a=""; read -r -p "$1 [$2]: " a || true; a="${a:-$2}"; printf '%s' "$a" | clean_answer; }
 ask_questions() {
   echo; echo "A few questions to fill in CLAUDE.md (Enter accepts the default)."
@@ -1200,3 +1275,4 @@ fi
 if [ "$upgrade" = 0 ]; then echo "Done. Next: start Claude Code here and begin with the interview. Do not ask for code yet."
 elif [ "$up_changed" = 1 ]; then echo "Done. Upgrade finished. Start Claude Code in a new session so it picks up the new agents and hooks."
 else echo "Done."; fi
+gate_report
