@@ -263,7 +263,7 @@ It brings the slowest shared CI test job back under 480 seconds after the instal
 
 When two features close at about the same time, the second needs `main` in its own branch. The agent is denied `git merge`, and a cloud session gives the owner no terminal, so `close-feature` stopped there. Now it runs one checked script that brings `main` in, and can back out. The script is a guard rail, not a fence. The owner's words, 25/12/2026: "Hmm we need to be able to manage in the cloud sessions if possible." Success: FEAT-cloud-merge/AC-1 to FEAT-cloud-merge/AC-12.
 
-Not done yet: FEAT-cloud-merge/AC-13, one real close in a cloud session, recorded in `docs/evals.md`. It needs the merged script, so it follows the merge (owner, "Follow-up after merge", 26/12/2026).
+FEAT-cloud-merge/AC-13, one real close in a cloud session, followed the merge and passed on 27/12/2026 (closing FEAT-deslop, recorded in `docs/evals.md`).
 
 Out of scope: merging anything into `main`, approving anything, unattended runs, removing or narrowing a deny rule, and the merge after an overlap wait, before an item is approved, which still needs a terminal.
 
@@ -292,3 +292,9 @@ The unattended runner refused to start on macOS, which does not ship `setsid`. T
 The artificer has seven more rules, so its mockups have less text and decoration, no invented data, and the states and behaviour a build needs. They came from a public post and skill on fixing AI-generated UI, rewritten in our own words. The owner's words, 26/12/2026: "See what we can add to our UX agent". Success: FEAT-deslop/AC-1 to FEAT-deslop/AC-5.
 
 Out of scope: installing that skill, its rules on tooltips, logos, icon sets and input hints, changes to the `ux` skill or `armature.css`, and checking a built app's UI.
+
+# Say when the plan gate is off (FEAT-gate-warning), added 28/12/2026
+
+The installer keeps a project's own `.claude/settings.json`. If that file did not start the plan gate, nothing stopped code edits before a plan was approved, and the installer said only "Done". Now `install.sh` ends with a plain warning that says what is missing, or says it could not check. This was task S32-T1 of the safeguards work. Success: FEAT-gate-warning/AC-1 to FEAT-gate-warning/AC-4.
+
+Out of scope: `install.ps1`, which S31 replaces with a script that runs `install.sh`, and settings outside the project, which can also turn hooks off.

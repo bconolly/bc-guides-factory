@@ -276,16 +276,11 @@ The four-week upkeep measure stays in `docs/plan/intent.md`, because it cannot b
 
 ## Honest safeguards and headers (S31 to S34) acceptance criteria
 
-No screens. The new end of an install whose settings file was kept:
-
-    PLAN GATE NOT ACTIVE
-    Your .claude/settings.json was kept and does not run the plan gate.
-    Missing: plan gate, deny rules, sandbox.
-    The template copy is saved beside it. Merge it by hand, then start Claude Code.
+No screens. The end of an install whose settings file was kept is in the FEAT-gate-warning section below.
 
 - AC-101: `install.ps1` runs `install.sh` in WSL2 with the same target and options, passes back its exit code, and handles spaces, quotes, `$` and `;` in a path as plain text. With no usable WSL2 it changes nothing and says how to install it.
-- AC-102: When the project's `.claude/settings.json` does not run `plan-gate.sh`, install and upgrade end with "PLAN GATE NOT ACTIVE", say what is missing, and save the template copy beside it. The owner's file is not changed.
-- AC-103: The installer says the sandbox is on only when the project's settings turn it on. It warns when `jq` is missing. `--help` prints the usage and exits 0.
+- AC-102: Replaced by FEAT-gate-warning/AC-1 and FEAT-gate-warning/AC-2.
+- AC-103: Replaced by FEAT-gate-warning/AC-3 and FEAT-gate-warning/AC-4.
 - AC-104: Every stack gets `.github/workflows/security.yml` with the hidden Unicode, gitleaks, new-dependency and Semgrep steps and the commit-size job, unchanged. `ci.yml` keeps only the Rust and web jobs. An upgrade adds the file, and says so when a kept, edited `ci.yml` still has its own copies.
 - AC-105: The settings deny Claude's file tools reading the common credential locations in the home folder, such as `~/.ssh` and `~/.aws`. No existing deny is removed.
 - AC-106: Upgrading `active-security` replaces a file the owner never edited and keeps one they did. If any file is kept, the new version is not recorded and `doctor` warns.
@@ -565,7 +560,7 @@ Backed out (exit 0):
 - FEAT-cloud-merge/AC-12: In the scripted test, two features close together through the script, after one back out, and the gate and close check answer as expected at each step.
 - FEAT-cloud-merge/AC-13: One real close in a cloud session, with `main` moved, is recorded in `docs/evals.md`. Follow-up after merge.
 
-FEAT-cloud-merge/AC-13 is not met yet: see the intent.
+FEAT-cloud-merge/AC-13 was met on 27/12/2026: see the intent.
 
 # UX: one copy of each check (FEAT-dry), added 27/12/2026
 
@@ -646,3 +641,23 @@ No screens of our own. A sample screen and its empty state are in the item's arc
 - FEAT-deslop/AC-3: The template and root copies are byte-identical, and the owner accepted the root copy.
 - FEAT-deslop/AC-4: `docs/harness-changes/FEAT-deslop.md` has a row for each changed harness path.
 - FEAT-deslop/AC-5: The owner is shown a sample screen, with its empty state, made by the artificer with the new rules. Phone and desktop screenshots are included, or the report says there was no browser.
+
+# UX: say when the plan gate is off (FEAT-gate-warning), added 28/12/2026
+
+Terminal output only. The last lines of an install or upgrade, after "Done", when the project's settings do not start the gate:
+
+    PLAN GATE NOT ACTIVE: nothing stops code edits before a plan is approved.
+      Missing: .claude/settings.json does not run .claude/hooks/plan-gate.sh before edits.
+      Your file was not changed. The template's version is in .claude/settings.harness.json.
+      Copy its "hooks", "permissions" and "sandbox" parts into your file, then delete the copy.
+
+Other causes have the same first line and their own "Missing:" line: no non-empty hook file, or `disableAllHooks` is true. When it cannot tell:
+
+    PLAN GATE NOT CHECKED: jq is missing, or .claude/settings.json is not valid JSON.
+
+## Acceptance criteria (FEAT-gate-warning)
+
+- FEAT-gate-warning/AC-1: When the plan gate is off after an install or upgrade, the last lines printed start with "PLAN GATE NOT ACTIVE" and say what is missing. When it is on, they are not printed.
+- FEAT-gate-warning/AC-2: The owner's `.claude/settings.json` is never changed. The template's version is saved beside it as `.claude/settings.harness.json`, never over an existing file or link. A dry run only says it would do this.
+- FEAT-gate-warning/AC-3: When `jq` is missing or the settings are not valid JSON, it says "PLAN GATE NOT CHECKED", never that the gate is on.
+- FEAT-gate-warning/AC-4: `--help` prints the usage, changes nothing and exits 0. The installer never says the sandbox is on.

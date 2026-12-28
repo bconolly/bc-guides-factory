@@ -262,7 +262,7 @@ Authentication: none. Authorisation: as for the installers above. Roles: the own
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
 | PowerShell to WSL2 | Tampering: a path run as a command | Arguments passed as a list, never joined into a command string | S31-T2 property test | open (planned) |
-| Owner's settings to the installer | Elevation of privilege: work starts with no gate | Loud final warning; the file is never changed silently | S32-T1 | open (planned) |
+| Owner's settings to the installer | Elevation of privilege: work starts with no gate and nobody notices | A loud last warning whenever the gate is off; "not checked" when it cannot tell; the file is never changed | FEAT-gate-warning-T1 | mitigated: `tests/install_test.sh` "gate: settings without the hook warn last, after Done, and exit 0", "gate: without jq the gate is not checked, never active" and "gate: property: the warning prints exactly when the gate is off", 28/12/2026 |
 | Capability upgrade | Tampering: old scanner scripts recorded as new | Hash per file; no version recorded when a file is kept | S33-T1: `tests/active_security_test.sh`, `tests/capabilities_test.sh` | mitigated |
 | Header block | Tampering: hiding comments from the ratchet | 6-line limit and the two required fields | S34-T1 property test | open (planned) |
 
@@ -480,3 +480,14 @@ Added 27/12/2026. No sign-in, role, secret, permission, tool, network call or de
 | Artificer rules: Outside web text to an agent file | Tampering: text from the post or skill carries instructions into the agent | The rules are in our own words, the exact text is in the archived `architecture.md` for approval, and nothing is installed | Both reviewers compare the diff with the archived `architecture.md`; hidden character lint | mitigated: both reviewers matched the seven lines to the archived `architecture.md`, and the lint passes |
 | Artificer rules: Agent file to its existing guards | Elevation of privilege: an edit weakens the self-contained, stop, write-only-under-`docs/plan/` or data rule | Lines are only added | AC-2: the diff has no removed line; existing checks unchanged | mitigated: 7 lines added, 0 removed in each copy |
 | Artificer rules: Root `.claude/` copy | Tampering: the installed copy differs from the reviewed one | Byte comparison, and the owner accepts the copy | AC-3: existing check in `tests/template_test.sh` | mitigated: same blob, and the owner accepted FEAT-deslop-T1-sec-1 on 26/12/2026 |
+
+# Say when the plan gate is off (FEAT-gate-warning) security
+
+Added 28/12/2026. No sign-in, role, secret, permission, network call or dependency is added. The gate itself is in the row "Owner's settings to the installer" above.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Plan gate warning: Installer to the project's files | Tampering: the saved copy overwrites a file or follows a link | Written only when nothing has that name, through one shared helper; the owner's settings are only read | FEAT-gate-warning-T1 | mitigated: `tests/install_test.sh` "gate: the owner's settings are unchanged and the template's are saved beside them, not committed" and the existing link and folder tests, 28/12/2026 |
+| Plan gate warning: Project's settings to the terminal | Tampering: odd text in the settings changes what the terminal shows | Fixed wording; no text from the settings is printed | FEAT-gate-warning-T1 | mitigated: `tests/install_test.sh` "gate: no text from the settings reaches the terminal", 28/12/2026 |
+
+Residual: settings outside the project can still turn hooks off, and they are not checked.

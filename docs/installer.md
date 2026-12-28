@@ -12,6 +12,22 @@ To do it by hand instead, copy the contents of `template/` into the project root
 
 While `.github/CODEOWNERS` still has `@your-github-handle` on a line that is not a comment, both installers end an install or upgrade with a reminder to replace it.
 
+## Plan gate warning (bash installer only)
+
+After an install, an upgrade or a dry run, `install.sh` checks whether the plan gate is active. If it is not, the last lines printed start with `PLAN GATE NOT ACTIVE` and say what is missing. If `jq` is missing, or `.claude/settings.json` cannot be read as JSON, they start with `PLAN GATE NOT CHECKED`. The exit code does not change.
+
+Active means that `.claude/hooks/plan-gate.sh` is a normal file that is not empty, `disableAllHooks` is not `true`, and `PreToolUse` entries run that file for both `Edit` and `Write`. Only these forms count, and a setup that works in some other way warns too:
+
+- **Command:** `bash` or `sh`, then the path to the hook under `$CLAUDE_PROJECT_DIR` or `${CLAUDE_PROJECT_DIR}` in double quotes, around the whole path (as the template does) or around just the variable. A direct, unquoted or relative form warns, and so does anything after the file, such as `|| true`.
+- **Other fields of the hook:** only `type`, `command`, `statusMessage`, `onFailure` (`"block"` or `"continue"`, and it may be left out), `shell` (`"bash"`), `timeout` (a number, 10 seconds or more), `async: false`, `asyncRewake: false` and `if: null`. Any other field or value warns. With `onFailure` left out or set to `"continue"`, a hook that crashes or times out lets the edit through, although the gate still counts as active.
+- **Matcher:** left out, `""`, `*`, `.*`, or plain names (letters, digits, `_` and spaces) separated by `|`, with `Edit` and `Write` among them. Anything else warns, including a regular expression, a comma-separated list or a name with `-`.
+
+Only `Edit` and `Write` are checked, not `NotebookEdit`, and only the hook entry is checked, not whether Claude Code accepts the whole settings file.
+
+When the settings are the cause, the template's version is saved as `.claude/settings.harness.json`, never over anything with that name. Your `.claude/settings.json` is only read. In a git repo the saved copy is listed in `.git/info/exclude` and is not committed. A dry run judges the files the upgrade would leave behind and only says it would add the copy. Copy the parts you need into your file, then delete the copy.
+
+`install.sh --help` prints the usage and changes nothing.
+
 ## Answers file (`--answers <file>`, bash installer only)
 
 `install.sh --answers <file> [target-dir]` takes the six answers from a file and asks nothing. The file is plain text with one `key=value` line for each key, in any order:
