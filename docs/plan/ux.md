@@ -622,6 +622,16 @@ A new Semgrep finding (exit 1) shows the rule, severity, path and line, never th
 
 FEAT-ci-gates/AC-3 is not fully met, accepted by the owner on 27/12/2026. Three more answers changed: a package swapped in by an override or resolution is now looked up, an `NPM:` or `patch:` spec is looked up by its real name, and a `//` line is ignored.
 
+## Acceptance criteria (FEAT-mac-runner)
+
+No screens.
+
+- FEAT-mac-runner/AC-1: With no `setsid` and with `perl`, a run starts, and the time cap and SIGTERM stop claude and its children.
+- FEAT-mac-runner/AC-2: With neither, the run exits 2 before claude starts and the report says why.
+- FEAT-mac-runner/AC-3: With `setsid`, behaviour is unchanged.
+- FEAT-mac-runner/AC-4: The benchmark tools still refuse without `setsid`, before any claude call.
+- FEAT-mac-runner/AC-5: The three autonomous tests pass on a macOS CI job.
+
 # Plainer mockups from the artificer (FEAT-deslop) acceptance criteria, added 27/12/2026
 
 No screens of our own. A sample screen and its empty state are in the item's archived `mockups/`.
