@@ -1,6 +1,6 @@
 # Architecture: build only what is needed now (FEAT-yagni)
 
-No new component, dependency or data store. Read at `main` 2c62cc7 on 29/12/2026. Nothing was run.
+No new component, dependency or data store. Read at `main` 2c62cc7 on 29/12/2026, before #234 merged. Nothing was run.
 
 - **Guidance.** Three lines of wording, in `ux.md`. `tests/template_test.sh` pins the old lifecycle line and "Only legal transitions", so those two checks change with it. `property-tests.md` stays under its 50 line limit.
 - **Engine.** `scripts/fsm/`, `docs/machines/` and `tests/fsm_test.sh` go. The CI job `fsm`, `ARMATURE_SKIP_FSM` in `tests/run-all.sh` and their checks in `tests/ci_test.sh` go first, so every commit after that is green. `ci_test.sh` also uses `fsm` as its example of a suite the shards skip; `harness_guard`, which stays skipped, takes that part, so the skip rule is still tested.
