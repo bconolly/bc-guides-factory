@@ -1,6 +1,6 @@
 # Plan: five workflow rules (FEAT-workflow-rules)
 
-Status: approved by the owner on 27/12/2026. AC ids are local to this item; outside its folder write `FEAT-workflow-rules/AC-1`.
+Status: approved by the owner on 27/12/2026, and again on 28/12/2026 with AC-3 changed. AC ids are local to this item; outside its folder write `FEAT-workflow-rules/AC-1`.
 
 ## Intent
 
@@ -12,7 +12,7 @@ No screens. Example messages are in `ux.md`.
 
 - AC-1: With a `Review:` line in `architecture.md`, `plan-approval` tells the agent to copy it unchanged into `plan.md`. With none, it adds nothing.
 - AC-2: `build-slice` says not to push to a branch with an open pull request while a required local test is failing or unfinished, or before the task's progress row is committed. A backup push to a branch with no pull request is still allowed.
-- AC-3: `close-feature` stops before folding or archiving when GitHub tests on the latest commit are failing, running, missing or cannot be read. The one exception is the harness's `check` job when it failed only because protected files changed. A project with no GitHub tests is told so and can go on.
+- AC-3: `close-feature` stops before folding or archiving when a GitHub check or workflow run on the latest commit is failing, running, missing, never started or cannot be read. The one exception is the `check` job of the harness's `PR check` workflow, with a complete log: it may fail because protected files changed, and because tests were deleted, shortened or weakened when the owner accepts each test file by path. A project with no GitHub tests is told so and can go on.
 - AC-4: `bugfix` and `build-slice` say a new fix number must be in no `progress.md` under `docs/plan`, archives included, and `bugfix` no longer starts every new bug at `FIX-1`. `bugfix` step 1 says to search every `deferred.md` and open plan first and show the owner any match.
 - AC-5: `magos.md` holds the resilience bullet word for word, including the "n/a" case.
 - AC-6: No hook, setting, approval rule or turn cap changes. Template and root copies match, each changed harness file has a row in the harness-changes record, and no test is removed or weakened.
@@ -67,4 +67,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays
 - [ ] Costs considered: agent tokens and CI minutes are unknown
 - [x] CI planned and deployment assessed: section above; not deployed
-- [x] Plan approved: "Yes, approve and build (Recommended)", 27/12/2026, for code edits on `item/FEAT-workflow-rules`
+- [x] Plan approved: "Yes, approve and build (Recommended)", 27/12/2026, for code edits on `item/FEAT-workflow-rules`; AC-3 changed: "Yes, change the rule (Recommended)", 28/12/2026
