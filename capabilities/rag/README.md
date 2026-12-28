@@ -86,7 +86,7 @@ Docker publishes Postgres and Ollama on `127.0.0.1` only, so other computers on 
 2. Recreate the venv: `rm -rf .venv && uv sync`. The old one has absolute paths.
 3. Run `scripts/install-hooks.sh` and `scripts/install-schedule.sh`. Both old paths are stale.
 4. Run `mcp-add.sh` again in each project. It swaps the old registration for the plugin.
-5. Run `scripts/ingest.sh` twice. The first run re-embeds everything once because the hash formula changed; the second should report 0 updated.
+5. Run `scripts/ingest.sh` twice. The first run re-embeds everything once (the stored hash now includes `RAG_EMBED_MODEL`, so changing the model re-embeds too); the second should report 0 updated.
 
 ## Configuration
 
