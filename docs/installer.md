@@ -19,7 +19,7 @@ After an install, an upgrade or a dry run, `install.sh` checks whether the plan 
 Active means that `.claude/hooks/plan-gate.sh` is a normal file that is not empty, `disableAllHooks` is not `true`, and `PreToolUse` entries run that file for both `Edit` and `Write`. Only these forms count, and a setup that works in some other way warns too:
 
 - **Command:** `bash` or `sh`, then the path to the hook under `$CLAUDE_PROJECT_DIR` or `${CLAUDE_PROJECT_DIR}` in double quotes, around the whole path (as the template does) or around just the variable. A direct, unquoted or relative form warns, and so does anything after the file, such as `|| true`.
-- **Other fields of the hook:** only `type`, `command`, `statusMessage`, `onFailure` (`"block"` or `"continue"`, and it may be left out), `shell` (`"bash"`), `timeout` (a number, 10 seconds or more), `async: false`, `asyncRewake: false` and `if: null`. Any other field or value warns.
+- **Other fields of the hook:** only `type`, `command`, `statusMessage`, `onFailure` (`"block"` or `"continue"`, and it may be left out), `shell` (`"bash"`), `timeout` (a number, 10 seconds or more), `async: false`, `asyncRewake: false` and `if: null`. Any other field or value warns. With `onFailure` left out or set to `"continue"`, a hook that crashes or times out lets the edit through, although the gate still counts as active.
 - **Matcher:** left out, `""`, `*`, `.*`, or plain names (letters, digits, `_` and spaces) separated by `|`, with `Edit` and `Write` among them. Anything else warns, including a regular expression, a comma-separated list or a name with `-`.
 
 Only `Edit` and `Write` are checked, not `NotebookEdit`, and only the hook entry is checked, not whether Claude Code accepts the whole settings file.

@@ -8,7 +8,10 @@ pass=0; fail=0
 split_part ARMATURE_INSTALL_PART
 . "$ROOT/tests/_seed.sh" || exit 1
 . "$ROOT/tests/_lib.sh" || exit 1
-check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi; }
+check() {
+  if [ $# -ne 2 ]; then fail=$((fail+1)); echo "FAIL $1: check needs exactly 2 arguments (name, expression), got $#"
+  elif eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi
+}
 new() { local d; d=$(mktemp -d) && [ -d "$d" ] || { echo "mktemp failed" >&2; kill -TERM $$; return 1; }; printf '%s\n' "$d"; }
 repo() { local r=${1:-}; [ -n "$r" ] || r=$(new); git init -q "$r"; git -C "$r" config commit.gpgsign false; echo base > "$r/base.txt"; git -C "$r" add base.txt; git -C "$r" commit -qm base; printf '%s' "$r"; }
 ANS='A\nB\n\n\n\n\n'
@@ -588,7 +591,7 @@ check "no base: a CLAUDE.harness.md that cannot be written is not reported as al
 d=$(new); base_install "$d"; age "$d" "$S" '{}'; out=$(up "$d" --dry-run)
 check "gate: a dry run judges what the upgrade would leave, so settings it would replace do not warn" "grep -q 'would replace $S' <<<\"\$out\" && ! grep -q 'PLAN GATE' <<<\"\$out\""
 d=$(new); base_install "$d"; rm "$d/.claude/hooks/plan-gate.sh"; ln -s format.sh "$d/.claude/hooks/plan-gate.sh"; gate_run "$d"
-check "gate: a hook that is not a normal file is named, and no settings copy is saved" "[ $rc -eq 0 ] && gate_last \"\$out\" && gate_says "$NOHOOK" && ! gate_says 'does not run' && [ ! -e $d/$H ]"
+check "gate: a hook that is not a normal file is named, and no settings copy is saved" "[ $rc -eq 0 ] && gate_last \"\$out\" && gate_says \"\$NOHOOK\" && ! gate_says 'does not run' && [ ! -e $d/$H ]"
 d=$(new); base_install "$d"; : > "$d/.claude/hooks/plan-gate.sh"; gate_run "$d"
 check "gate: an empty hook is named, and no settings copy is saved" "[ $rc -eq 0 ] && gate_last \"\$out\" && gate_says \"\$NOHOOK\" && [ ! -e $d/$H ]"
 d=$(new); base_install "$d"; sed -i '1s/{/{"disableAllHooks": true,/' "$d/$S"; gate_run "$d"
