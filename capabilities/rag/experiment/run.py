@@ -6,6 +6,7 @@
 
 Per run it: builds a one-commit copy of the task's BASE_COMMIT outside this checkout
 (under ARMATURE_EVAL_ROOT, default ~/.armature-eval), applies the arm,
+runs claude and then the hidden tests as --agent-user,
 runs `claude -p <prompt> --output-format json`, saves the JSON, runs hidden tests and
 appends one row to runs/results.csv. A run that hits its budget, turn cap or time limit is
 a failed row, with an empty cost when none was reported. Runs are shuffled (seeded) so time-of-day drift
@@ -67,10 +68,11 @@ def read_env(path: Path) -> dict[str, str]:
     return out
 
 
-def run_bounded(cmd: list[str], cwd: Path | None, timeout: float) -> tuple[int | None, str, str]:
+def run_bounded(cmd: list[str], cwd: Path, timeout: float, env: dict, account) -> tuple[int | None, str, str]:
     """Exit code (None on timeout), stdout and stderr. Files, not pipes, so a child that outlives the run cannot hold it."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True)
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                             start_new_session=True, **isolate.as_user(account))
         try:
             code = p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -78,6 +80,8 @@ def run_bounded(cmd: list[str], cwd: Path | None, timeout: float) -> tuple[int |
         finally:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(p.pid, signal.SIGKILL)
+            with contextlib.suppress(RuntimeError):
+                isolate.kill_processes(account.pw_uid)
             p.wait(timeout=KILL_WAIT)
         out.seek(0)
         err.seek(0)
@@ -149,16 +153,18 @@ def check_task(task: dict, repos: dict) -> None:
         raise SystemExit(f"Refusing: {task['task_id']}: REPO in task.env is not a key in repos.env")
 
 
-def apply_arm(arm: str, run_id: str) -> tuple[Path, list[str], Path | None]:
+def apply_arm(arm: str, run_dir: Path, account) -> tuple[Path, list[str], Path | None]:
     """The MCP config, the arm's own tools and, for arm B, the MCP call log path."""
     if arm != "B":
         return HERE / "arms/empty-mcp.json", [], None
-    log = RUNS / f"{run_id}.mcp.jsonl"
-    log.unlink(missing_ok=True)
+    log = run_dir / "mcp/calls.jsonl"
+    log.parent.mkdir()
+    isolate.give_to(account, log.parent)
     cfg = (HERE / "arms/snippets-mcp.json").read_text()
     cfg = cfg.replace("${RAG_PROTOTYPE_DIR}", str(ROOT)).replace("${RAG_MCP_LOG}", str(log))
-    resolved = RUNS / f"{run_id}.mcp-config.json"
+    resolved = run_dir / "mcp-config.json"
     resolved.write_text(cfg)
+    resolved.chmod(0o644)
     (server,) = json.loads(cfg)["mcpServers"]
     return resolved, [f"mcp__{server}__{tool}" for tool in LIBRARY_TOOLS], log
 
@@ -184,11 +190,18 @@ def reported(out: dict, usage: dict) -> bool:
     return bool(out.get("total_cost_usd")) or any(v for k, v in usage.items() if k.endswith("_tokens"))
 
 
-def grade(tdir: Path, repo: str, commit: str, tree: Path, run_id: str) -> tuple[bool, str]:
+def grade(tdir: Path, repo: str, commit: str, run_dir: Path, run_id: str, account) -> tuple[bool, str]:
     """Never raises for what a run did to its tree: the run is paid for, so its row must still be written."""
     try:
+        isolate.kill_processes(account.pw_uid)
+        tree = run_dir / "tree"
         isolate.reset_for_grading(repo, commit, tree)
-        code, out, err = run_bounded(["bash", str(tdir / "hidden_tests.sh"), str(tree)], None, GRADE_TIMEOUT)
+        isolate.give_to(account, tree)
+        isolate.stage_hidden(tdir, run_dir / "grade")
+        env = isolate.grade_environment(run_dir / "grade-env", account)
+        isolate.give_to(account, run_dir / "grade-env")
+        code, out, err = run_bounded(["bash", str(run_dir / "grade/hidden_tests.sh"), str(tree)], run_dir,
+                                     GRADE_TIMEOUT, env, account)
         (RUNS / f"{run_id}.hidden.txt").write_text(out + err)
         return code == 0, out
     except Exception as error:
@@ -196,21 +209,38 @@ def grade(tdir: Path, repo: str, commit: str, tree: Path, run_id: str) -> tuple[
         return False, ""
 
 
-def run_one(tree: Path, task: dict, arm: str, rep: int, model: str, repos: dict, budget: float) -> dict:
+def claude_command(tdir: Path, tenv: dict, model: str, mcp_config: Path, arm_tools: list[str], budget: float) -> list[str]:
+    allowed = [f"Bash({c}:*)" for c in BASH_COMMANDS] + arm_tools
+    return ["claude", "-p", (tdir / "prompt.md").read_text(), "--output-format", "json", "--model", model,
+            "--permission-mode", "acceptEdits", "--setting-sources", "project",
+            "--tools", TOOLS, "--disallowedTools", DENIED_TOOLS, "--allowedTools", ",".join(allowed),
+            "--mcp-config", str(mcp_config), "--strict-mcp-config",
+            "--max-budget-usd", str(budget), "--max-turns", tenv.get("MAX_TURNS", str(MAX_TURNS))]
+
+
+def keep_library_files(mcp_config: Path, log: Path | None, run_id: str) -> tuple[int, int]:
+    """Copies arm B's config and call log out of the run folder, and counts the calls."""
+    if not log:
+        return 0, 0
+    calls = isolate.read_regular(log)
+    (RUNS / f"{run_id}.mcp.jsonl").write_bytes(calls)
+    (RUNS / f"{run_id}.mcp-config.json").write_bytes(mcp_config.read_bytes())
+    return mcp_stats(calls)
+
+
+def run_one(run_dir: Path, task: dict, arm: str, rep: int, model: str, repos: dict, budget: float, account) -> dict:
     tdir = HERE / task["dir"]
     tenv = read_env(tdir / "task.env")
     run_id = f"{task['task_id']}-{arm}-{rep}"
     repo = repos[tenv["REPO"]]
+    tree = run_dir / "tree"
     prepare_work(tree, repo, tenv, tdir, arm)
-    mcp_config, arm_tools, log = apply_arm(arm, run_id)
-    allowed = [f"Bash({c}:*)" for c in BASH_COMMANDS] + arm_tools
+    mcp_config, arm_tools, log = apply_arm(arm, run_dir, account)
+    isolate.give_to(account, tree)
 
-    cmd = ["claude", "-p", (tdir / "prompt.md").read_text(), "--output-format", "json", "--model", model,
-           "--permission-mode", "acceptEdits", "--setting-sources", "project",
-           "--tools", TOOLS, "--disallowedTools", DENIED_TOOLS, "--allowedTools", ",".join(allowed),
-           "--mcp-config", str(mcp_config), "--strict-mcp-config",
-           "--max-budget-usd", str(budget), "--max-turns", tenv.get("MAX_TURNS", str(MAX_TURNS))]
-    code, stdout, stderr = run_bounded(cmd, tree, CLAUDE_TIMEOUT)
+    cmd = claude_command(tdir, tenv, model, mcp_config, arm_tools, budget)
+    env = isolate.claude_environment(tree, account)
+    code, stdout, stderr = run_bounded(cmd, tree, CLAUDE_TIMEOUT, env, account)
     (RUNS / f"{run_id}.json").write_text(stdout or "{}")
     if stderr:
         (RUNS / f"{run_id}.stderr.txt").write_text(stderr)
@@ -221,8 +251,8 @@ def run_one(tree: Path, task: dict, arm: str, rep: int, model: str, repos: dict,
                          f"allowance problem?). No row was written; see {RUNS / run_id}.json and .stderr.txt")
     is_error = code != 0 or bool(out.get("is_error")) or str(out.get("subtype", "")).startswith("error")
 
-    tests_passed, hidden_out = grade(tdir, repo, tenv["HEAD_COMMIT"], tree, run_id)
-    calls, mcp_tok = mcp_stats(log.read_bytes() if log and log.exists() else b"")
+    calls, mcp_tok = keep_library_files(mcp_config, log, run_id)
+    tests_passed, hidden_out = grade(tdir, repo, tenv["HEAD_COMMIT"], run_dir, run_id, account)
     return {
         "task_id": task["task_id"], "arm": arm, "rep": rep,
         "passed": tests_passed and not is_error,
@@ -279,6 +309,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--seed", type=int, default=20261122)
     ap.add_argument("--max-budget-usd", type=budget_usd, default=DEFAULT_BUDGET_USD, help="per run")
     ap.add_argument("--approved-runs", type=int, help="paid runs the owner approved: must equal the number to do")
+    ap.add_argument("--agent-user", help="user kept for the runs, that cannot read the tasks, results or source repos")
     ap.add_argument("--dry-run", action="store_true")
     return ap.parse_args()
 
@@ -319,6 +350,12 @@ def run_experiment() -> None:
     if a.approved_runs != len(todo):
         raise SystemExit(f"Refusing: these runs cost money. Once the owner approves them, pass --approved-runs {len(todo)}")
 
+    if not a.agent_user:
+        raise SystemExit("Refusing: paid runs need --agent-user NAME, a user kept for the runs")
+    run_paid(a, tasks, todo, results)
+
+
+def run_paid(a: argparse.Namespace, tasks: dict, todo: list, results: Path) -> None:
     repos = read_env(HERE / "repos.env")
     for t in tasks.values():
         check_task(t, repos)
@@ -326,6 +363,10 @@ def run_experiment() -> None:
         raise SystemExit("Build arm C first: python experiment/arms/build_static_claude_md.py")
     root = isolate.work_root(FACTORY)
     RUNS.mkdir(exist_ok=True)
+    protected = isolate.protected_paths(HERE / "tasks", RUNS, FACTORY, repos)
+    account = isolate.check_agent(a.agent_user, protected, root)
+    with tempfile.TemporaryDirectory(prefix="check-", dir=root) as tmp:
+        isolate.grade_environment(Path(tmp) / "grade-env", account)
     new_file = not results.exists()
     with results.open("a", newline="") as f, exit_on_signals():
         w = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n")
@@ -334,7 +375,8 @@ def run_experiment() -> None:
         for i, (task_id, arm, rep) in enumerate(todo, 1):
             print(f"[{i}/{len(todo)}] {task_id} arm {arm} rep {rep}", flush=True)
             with tempfile.TemporaryDirectory(prefix="run-", dir=root, ignore_cleanup_errors=True) as tmp:
-                w.writerow(run_one(Path(tmp) / "tree", tasks[task_id], arm, rep, a.model, repos, a.max_budget_usd))
+                Path(tmp).chmod(0o711)
+                w.writerow(run_one(Path(tmp), tasks[task_id], arm, rep, a.model, repos, a.max_budget_usd, account))
                 f.flush()
 
 

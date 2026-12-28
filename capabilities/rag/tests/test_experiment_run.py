@@ -14,6 +14,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 EXPERIMENT = Path(__file__).resolve().parent.parent / "experiment"
@@ -39,7 +40,15 @@ seen = {
     "status": git("status", "--porcelain").stdout,
     "has_finished": git("cat-file", "-e", os.environ["FAKE_FINISHED"] + "^{commit}").returncode == 0,
     "pid": os.getpid(),
+    "env": dict(os.environ),
+    "beside": sorted(p.name for p in tree.parent.rglob("*") if "tree" not in p.relative_to(tree.parent).parts),
 }
+config = Path(sys.argv[sys.argv.index("--mcp-config") + 1])
+seen["mcp"] = json.loads(config.read_text())
+seen["mcp_mode"] = config.stat().st_mode & 0o777
+for server in seen["mcp"]["mcpServers"].values():
+    with open(server["env"]["RAG_MCP_LOG"], "a") as calls:
+        calls.write('{"token_est": 4}\n{"token_')
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps(seen) + "\n")
 mode = os.environ.get("FAKE_MODE", "ok")
@@ -94,6 +103,39 @@ def wait_for(check, seconds=15):
     return False
 
 
+def switch_state(tmp):
+    return SimpleNamespace(uid=4242, gid=4242, sudo=False, running=[], reachable=True, readable=set(),
+                           unknown=False, home=str(tmp / "agent-home"), used=[], given=[], killed=[])
+
+
+def fake_switch(tmp, state):
+    """Stands in for the user switch, so that the tests need no root and no second account."""
+    def account(name):
+        if state.unknown:
+            raise RuntimeError(f"Refusing: no user named {name}")
+        return SimpleNamespace(pw_name=name, pw_uid=state.uid, pw_gid=state.gid, pw_dir=state.home,
+                               pw_shell="/bin/sh")
+
+    def probe(_account, *cmd):
+        if cmd[0] == "sudo":
+            return state.sudo
+        flag, path = cmd[1], Path(cmd[2])
+        if path == tmp / "eval/rag-experiment":
+            return state.reachable
+        return flag == "-r" and path in state.readable
+
+    def kill(uid):
+        state.killed.append((uid, any((tmp / "eval/rag-experiment").glob("*/grade"))))
+
+    return [mock.patch.object(isolate, "agent_account", account),
+            mock.patch.object(isolate, "as_user", lambda a: state.used.append(a.pw_uid) or {}),
+            mock.patch.object(isolate, "give_to", lambda a, path: state.given.append(path.name)),
+            mock.patch.object(isolate, "processes_of", lambda uid: state.running),
+            mock.patch.object(isolate, "kill_processes", kill),
+            mock.patch.object(isolate, "probe", probe),
+            mock.patch.object(os, "geteuid", lambda: 0)]
+
+
 def write(root, files):
     for name, text in files.items():
         path = Path(root) / name
@@ -143,12 +185,18 @@ class Experiment(unittest.TestCase):
             "tasks/t1/start/crates/new/src/lib.rs": ""})
         write(self.tmp, {"bin/claude": FAKE_CLAUDE})
         (self.tmp / "bin/claude").chmod(0o755)
+        self.switch = switch_state(self.tmp)
+        for patcher in fake_switch(self.tmp, self.switch):
+            self.patch(patcher)
         self.patch(mock.patch.object(run, "HERE", self.here))
         self.patch(mock.patch.object(run, "RUNS", self.runs))
         self.patch(mock.patch.dict(os.environ, {
             "PATH": f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}",
             "ARMATURE_EVAL_ROOT": str(self.tmp / "eval"), "FAKE_LOG": str(self.tmp / "seen.jsonl"),
-            "FAKE_FINISHED": self.finished, "FAKE_MODE": "ok"}))
+            "FAKE_FINISHED": self.finished, "FAKE_MODE": "ok",
+            "ARMATURE_PASS_ENV": "FAKE_LOG FAKE_MODE FAKE_FINISHED FAKE_OUTSIDE"}))
+        for name in [n for n in os.environ if n.startswith(("ANTHROPIC_", "CLAUDE_"))]:
+            del os.environ[name]
 
     def patch(self, patcher):
         patcher.start()
@@ -156,7 +204,8 @@ class Experiment(unittest.TestCase):
 
     def argv(self, *args, arms="A", reps=1, approved=None):
         approved = len(arms.split(",")) * reps if approved is None else approved
-        return ["--model", "m", "--arms", arms, "--reps", str(reps), "--approved-runs", str(approved), *args]
+        return ["--model", "m", "--arms", arms, "--reps", str(reps), "--approved-runs", str(approved),
+                "--agent-user", "agent", *args]
 
     def main(self, *args, **kw):
         out = io.StringIO()
@@ -272,8 +321,7 @@ class ToolRulesTest(Experiment):
         allowed, built_in, configs = {}, set(), {}
         for seen in self.seen():
             argv = seen["argv"]
-            cfg = Path(flag(argv, "--mcp-config"))
-            servers = list(json.loads(cfg.read_text())["mcpServers"])
+            servers = list(seen["mcp"]["mcpServers"])
             arm = "B" if servers else "A" if "static entry" not in seen["files"]["CLAUDE.md"] else "C"
             allowed[arm], configs[arm] = flag(argv, "--allowedTools").split(","), servers
             built_in.add((flag(argv, "--tools"), flag(argv, "--disallowedTools"),
@@ -363,12 +411,14 @@ class CapsTest(Experiment):
 
     def test_stopping_the_runner_stops_claude(self):
         driver = ("import sys; sys.path.insert(0, sys.argv.pop(1)); from pathlib import Path\n"
-                  "import run; run.HERE = Path(sys.argv.pop(1)); run.RUNS = run.HERE / 'runs'; run.main()")
+                  "import test_experiment_run as t; tmp = Path(sys.argv.pop(1)); state = t.switch_state(tmp)\n"
+                  "[p.start() for p in t.fake_switch(tmp, state)]\n"
+                  "t.run.HERE = tmp / 'experiment'; t.run.RUNS = t.run.HERE / 'runs'; t.run.main()")
         os.environ["FAKE_MODE"] = "sleep"
         log = self.tmp / "seen.jsonl"
         for signum in (signal.SIGTERM, signal.SIGHUP):
             log.unlink(missing_ok=True)
-            p = subprocess.Popen([sys.executable, "-c", driver, str(EXPERIMENT), str(self.here), *self.argv()],
+            p = subprocess.Popen([sys.executable, "-c", driver, str(Path(__file__).parent), str(self.tmp), *self.argv()],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.addCleanup(p.kill)
             self.assertTrue(wait_for(lambda: log.exists() and log.read_text().endswith("\n")))
@@ -433,6 +483,105 @@ class PlanPropertyTest(unittest.TestCase):
                 run.main()
 
 
+class AgentUserTest(Experiment):
+    def hidden_output(self):
+        return (self.runs / "t1-A-1.hidden.txt").read_text()
+
+    def graded_env(self):
+        return dict(line.split("=", 1) for line in self.hidden_output().splitlines() if "=" in line)
+
+    def test_claude_and_grading_run_as_the_agent_user_on_its_own_tree(self):
+        self.main()
+        self.assertEqual(self.switch.used, [4242, 4242])
+        self.assertEqual(self.switch.given.count("tree"), 2)
+
+    def test_hidden_tests_appear_only_after_the_leftover_processes_are_gone(self):
+        write(self.here, {"tasks/t1/hidden_tests.sh": 'echo "here=$0"\n' + HIDDEN_TESTS})
+        (self.here / "tasks/t1/hidden/secret.rs").chmod(0o600)
+        self.main()
+        self.assertEqual(self.seen()[0]["beside"], [])
+        self.assertEqual(self.switch.killed[:2], [(4242, False), (4242, False)])
+        self.assertTrue(self.graded_env()["here"].startswith(str(self.tmp / "eval/rag-experiment")))
+        self.assertEqual(self.rows()[0]["passed"], "True")
+
+    def test_a_process_that_cannot_be_killed_keeps_the_hidden_tests_back(self):
+        with mock.patch.object(isolate, "kill_processes", side_effect=RuntimeError("still running")):
+            self.main()
+        self.assertEqual((self.rows()[0]["passed"], self.rows()[0]["cost_usd"]), ("False", "0.5"))
+        self.assertFalse((self.runs / "t1-A-1.hidden.txt").exists())
+
+    def test_claude_and_grading_each_get_a_listed_environment(self):
+        write(self.here, {"tasks/t1/hidden_tests.sh": "env\n"})
+        os.environ.update(ANTHROPIC_API_KEY="fake-key", CLAUDE_CODE_X="1", DATABASE_URL="postgres://fake",
+                          HTTPS_PROXY="http://proxy.invalid", SECRET_TOKEN="s", CARGO_HOME="/root/.cargo")
+        os.environ["ARMATURE_PASS_ENV"] += " DATABASE_URL HTTPS_PROXY ANTHROPIC_API_KEY"
+        self.main()
+        env, graded = self.seen()[0]["env"], self.graded_env()
+        home = self.switch.home
+        self.assertEqual((env["HOME"], env["USER"], graded["HOME"], graded["USER"]), (home, "agent", home, "agent"))
+        self.assertEqual((env["ANTHROPIC_API_KEY"], env["CLAUDE_CODE_X"]), ("fake-key", "1"))
+        self.assertEqual((env["DATABASE_URL"], graded["DATABASE_URL"]), ("postgres://fake",) * 2)
+        self.assertEqual(graded["HTTPS_PROXY"], "http://proxy.invalid")
+        self.assertFalse({"SECRET_TOKEN", "CARGO_HOME"} & set(env))
+        self.assertFalse([n for n in graded if n.startswith(("ANTHROPIC_", "CLAUDE_")) or n == "SECRET_TOKEN"])
+        self.assertTrue(graded["CARGO_HOME"].startswith(str(self.tmp / "eval")))
+
+    def test_a_reserved_variable_is_refused_before_any_paid_run(self):
+        os.environ["ARMATURE_PASS_ENV"] += " RUSTFLAGS"
+        with self.assertRaisesRegex(SystemExit, "reserved variable"):
+            self.main()
+        self.assertEqual(self.seen(), [])
+
+    def test_library_server_logs_in_the_run_folder_and_the_log_is_kept(self):
+        self.main(arms="B")
+        seen = self.seen()[0]
+        log = Path(seen["mcp"]["mcpServers"]["snippets"]["env"]["RAG_MCP_LOG"])
+        self.assertTrue(log.is_relative_to(Path(seen["cwd"]).parent))
+        self.assertEqual(seen["mcp_mode"], 0o644)
+        self.assertIn("mcp", self.switch.given)
+        self.assertEqual((self.rows()[0]["mcp_calls"], self.rows()[0]["mcp_tokens_returned"]), ("1", "4"))
+        self.assertIn("token_est", (self.runs / "t1-B-1.mcp.jsonl").read_text())
+        self.assertIn("snippets", (self.runs / "t1-B-1.mcp-config.json").read_text())
+
+    def test_work_root_and_run_folder_can_be_crossed_but_not_listed(self):
+        modes = []
+        with mock.patch.object(isolate, "give_to", lambda a, path: modes.append(path.parent.stat().st_mode & 0o777)):
+            self.main()
+        self.assertEqual((modes[0], (self.tmp / "eval/rag-experiment").stat().st_mode & 0o777), (0o711, 0o711))
+
+
+class RefusalTest(Experiment):
+    def refused(self, pattern):
+        with self.assertRaisesRegex(SystemExit, pattern):
+            self.main()
+        self.assertEqual(self.seen(), [])
+
+    def test_paid_runs_need_an_agent_user_and_root(self):
+        with mock.patch.object(sys, "argv", ["run.py", "--model", "m", "--arms", "A", "--reps", "1",
+                                             "--approved-runs", "1"]), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "--agent-user"):
+            run.main()
+        with mock.patch.object(os, "geteuid", lambda: 1000):
+            self.refused("as root")
+
+    def test_an_agent_user_that_is_not_shut_out_is_refused(self):
+        cases = [("unknown", True, "no user"), ("uid", 0, "is root"), ("gid", 0, "is root"),
+                 ("running", [1], "processes running"), ("reachable", False, "work root"), ("sudo", True, "sudo")]
+        for name, value, pattern in cases:
+            with self.subTest(name=name), mock.patch.object(self.switch, name, value):
+                self.refused(pattern)
+
+    def test_every_folder_that_holds_the_answer_is_named_when_readable(self):
+        factory_git = isolate.git_dirs(run.FACTORY)
+        for path in [self.here / "tasks", self.runs, *factory_git, self.repo, self.repo / ".git"]:
+            with self.subTest(path=path), mock.patch.object(self.switch, "readable", {path}):
+                self.refused(re.escape(f"can read {path}"))
+
+    def test_relative_repo_path_is_refused(self):
+        write(self.here, {"repos.env": "rust=../repo\n"})
+        self.refused("absolute")
+
+
 class UserSwitchTest(unittest.TestCase):
     def test_a_worktree_has_both_of_its_git_folders_protected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -482,12 +631,13 @@ class ScriptTest(unittest.TestCase):
             env = {**os.environ, "PATH": f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}",
                    "UV_LOG": str(tmp / "uv.log"), "RAG_EMBEDDER": "hash"}
             for cmd in ("pilot", "full"):
-                subprocess.run(["bash", str(tmp / "scripts/experiment.sh"), cmd, "m", "--approved-runs", "9"],
+                subprocess.run(["bash", str(tmp / "scripts/experiment.sh"), cmd, "m", "--approved-runs", "9",
+                                "--agent-user", "agent"],
                                check=True, capture_output=True, env=env)
             calls = [c for c in (tmp / "uv.log").read_text().splitlines() if "experiment/run.py" in c]
-            self.assertEqual([bool(re.search(r"--approved-runs 9$", c)) for c in calls], [True, True])
+            self.assertEqual([bool(re.search(r"--approved-runs 9 --agent-user agent$", c)) for c in calls], [True, True])
             usage = subprocess.run(["bash", str(tmp / "scripts/experiment.sh")], capture_output=True, text=True, env=env)
-            self.assertIn("--approved-runs", usage.stderr)
+            self.assertIn("--approved-runs N --agent-user NAME", usage.stderr)
 
 
 if __name__ == "__main__":
