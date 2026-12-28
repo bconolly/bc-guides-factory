@@ -83,4 +83,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing checks stay
 - [ ] Costs considered: capped, but the real cost per run is unknown until the pilot
 - [x] CI planned and deployment assessed: section above; not deployed
-- [ ] Plan approved
+- [x] Plan approved
