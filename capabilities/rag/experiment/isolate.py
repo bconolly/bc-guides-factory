@@ -16,7 +16,6 @@ LIB = Path(__file__).resolve().parents[2] / "_lib"
 REPLAY = LIB.parent / "benchmark/replay.sh"
 WORK_ROOT_SCRIPT = '''source "$1"
 factory=$(resolve "$2") || exit 2
-case "$EVAL_ROOT" in /*) ;; *) refuse "the eval root must be an absolute path" ;; esac
 root=$(resolve "$EVAL_ROOT/rag-experiment") || exit 2
 check_root_dir "$root" "the work root"
 printf %s "$root"'''
@@ -29,6 +28,7 @@ grade_env "$2" || exit 1
 printf '%s\\0' "${GRADE_ENV[@]}"'''
 MODEL_PREFIXES = ("ANTHROPIC_", "CLAUDE_")
 TOOLCHAIN_HOMES = ("CARGO_HOME", "RUSTUP_HOME")
+SHARED_TEMPS = (Path("/tmp"), Path("/var/tmp"), Path("/dev/shm"))
 
 
 def shared(script: str, *args: object) -> bytes:
@@ -119,6 +119,10 @@ def give_to(account: pwd.struct_passwd, folder: Path) -> None:
         os.lchown(path, account.pw_uid, account.pw_gid)
 
 
+def owner(path: Path) -> int:
+    return path.lstat().st_uid
+
+
 def processes_of(uid: int) -> list[int]:
     found = []
     for entry in Path("/proc").iterdir():
@@ -146,14 +150,47 @@ def kill_processes(uid: int) -> None:
     raise RuntimeError("processes of the agent user are still running")
 
 
-def probe(account: pwd.struct_passwd, *cmd: str) -> bool:
+def probe(account: pwd.struct_passwd, *cmd: str, env: dict | None = None, cwd: Path | str = "/") -> bool:
     """Whether the command succeeds when the agent user runs it."""
-    env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": account.pw_dir}
+    env = env or {"PATH": os.environ.get("PATH", os.defpath), "HOME": account.pw_dir}
     try:
-        return subprocess.run(cmd, cwd="/", env=env, capture_output=True, timeout=60,
-                              **as_user(account)).returncode == 0
-    except FileNotFoundError:
+        return subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=300, **as_user(account)).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def require(account: pwd.struct_passwd, what: str, cmd: list[str], env: dict, cwd: Path) -> None:
+    if not probe(account, *cmd, env=env, cwd=cwd):
+        raise RuntimeError(f"Refusing: {account.pw_name} cannot run {what}, so paid runs would fail")
+
+
+def owned(uid: int) -> list[Path]:
+    """What the user owns in the shared temp folders, parents first. Never follows a link."""
+    found = []
+    for top in SHARED_TEMPS:
+        for folder, dirs, files in os.walk(top):
+            for name in dirs + files:
+                with contextlib.suppress(FileNotFoundError):
+                    if owner(Path(folder, name)) == uid:
+                        found.append(Path(folder, name))
+    return found
+
+
+def sweep(uid: int) -> None:
+    if uid == 0:
+        raise RuntimeError("Refusing to remove the files of root")
+    for path in reversed(owned(uid)):
+        with contextlib.suppress(OSError):
+            path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
+    left = owned(uid)
+    if left:
+        raise RuntimeError(f"Stopping: could not remove {left[0]}, left by the agent user. Remove it before another run")
+
+
+def clean_up(account: pwd.struct_passwd) -> None:
+    kill_processes(account.pw_uid)
+    sweep(account.pw_uid)
 
 
 def git_dirs(path: Path) -> list[Path]:
@@ -185,6 +222,11 @@ def check_agent(name: str, protected: list[Path], root: Path) -> pwd.struct_pass
         raise RuntimeError(f"Refusing: {name} has processes running, which a run would kill. Use a user kept for runs")
     if not probe(account, "test", "-x", str(root)):
         raise RuntimeError(f"Refusing: {name} cannot reach the work root {root}. Set ARMATURE_EVAL_ROOT")
+    if probe(account, "test", "-w", str(root)):
+        raise RuntimeError(f"Refusing: {name} can write the work root {root}")
+    left = owned(account.pw_uid)
+    if left:
+        raise RuntimeError(f"Refusing: {name} already owns {left[0]}. Remove it, as runs delete what that user owns there")
     if probe(account, "sudo", "-n", "-l"):
         raise RuntimeError(f"Refusing: {name} can use sudo without a password")
     for variable in TOOLCHAIN_HOMES:

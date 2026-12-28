@@ -52,6 +52,7 @@ DENIED_TOOLS = "WebFetch,WebSearch,Task,Agent"
 BASH_COMMANDS = ("cargo build", "cargo check", "cargo clippy", "cargo fmt", "cargo test", "cargo nextest run",
                  "cargo tree", "ls", "cat", "head", "tail", "grep", "wc", "git status", "git diff", "git log")
 LIBRARY_TOOLS = ("search_snippets", "get_snippet")
+LIBRARY_CHECK = 'import rag.mcp_server; from rag.search import search; search("error handling", k=1)'
 ARMS = ("A", "B", "C")
 FIELDS = ["task_id", "arm", "rep", "passed", "lint_ok", "is_error", "cost_usd", "input_tokens",
           "cache_creation_tokens", "cache_read_tokens", "output_tokens", "num_turns", "duration_ms",
@@ -356,6 +357,32 @@ def run_experiment() -> None:
     run_paid(a, tasks, todo, results)
 
 
+def check_tools(tasks: list[dict], arms: list[str], repos: dict, root: Path, account) -> None:
+    """Refuses before the first paid run what would make runs fail or leave arm B without its library."""
+    for task in tasks:
+        with tempfile.TemporaryDirectory(prefix="check-", dir=root) as tmp:
+            check = Path(tmp)
+            check.chmod(0o711)
+            tdir = HERE / task["dir"]
+            tenv = read_env(tdir / "task.env")
+            tree = check / "tree"
+            prepare_work(tree, repos[tenv["REPO"]], tenv, tdir, "A")
+            isolate.give_to(account, tree)
+            env = isolate.claude_environment(tree, account, check / "claude-env")
+            isolate.give_to(account, check / "claude-env")
+            grading = isolate.grade_environment(check / "grade-env", account)
+            isolate.give_to(account, check / "grade-env")
+            isolate.require(account, "claude --version", ["claude", "--version"], env, tree)
+            isolate.require(account, "cargo --version for claude", ["cargo", "--version"], env, tree)
+            isolate.require(account, "cargo --version for grading", ["cargo", "--version"], grading, tree)
+            if "B" in arms:
+                config = json.loads(apply_arm("B", check, account)[0].read_text())
+                (server,) = config["mcpServers"].values()
+                args = server["args"][:server["args"].index("-m")]
+                isolate.require(account, "the library server (uv, the database and Ollama)",
+                                [server["command"], *args, "-c", LIBRARY_CHECK], {**env, **server["env"]}, tree)
+
+
 def run_paid(a: argparse.Namespace, tasks: dict, todo: list, results: Path) -> None:
     repos = read_env(HERE / "repos.env")
     for t in tasks.values():
@@ -366,8 +393,10 @@ def run_paid(a: argparse.Namespace, tasks: dict, todo: list, results: Path) -> N
     RUNS.mkdir(exist_ok=True)
     protected = isolate.protected_paths(HERE / "tasks", RUNS, FACTORY, repos)
     account = isolate.check_agent(a.agent_user, protected, root)
-    with tempfile.TemporaryDirectory(prefix="check-", dir=root) as tmp:
-        isolate.grade_environment(Path(tmp) / "grade-env", account)
+    try:
+        check_tools([tasks[t] for t in dict.fromkeys(t for t, _, _ in todo)], a.arms, repos, root, account)
+    finally:
+        isolate.clean_up(account)
     new_file = not results.exists()
     with results.open("a", newline="") as f, exit_on_signals():
         w = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n")
@@ -375,10 +404,13 @@ def run_paid(a: argparse.Namespace, tasks: dict, todo: list, results: Path) -> N
             w.writeheader()
         for i, (task_id, arm, rep) in enumerate(todo, 1):
             print(f"[{i}/{len(todo)}] {task_id} arm {arm} rep {rep}", flush=True)
-            with tempfile.TemporaryDirectory(prefix="run-", dir=root, ignore_cleanup_errors=True) as tmp:
-                Path(tmp).chmod(0o711)
-                w.writerow(run_one(Path(tmp), tasks[task_id], arm, rep, a.model, repos, a.max_budget_usd, account))
-                f.flush()
+            try:
+                with tempfile.TemporaryDirectory(prefix="run-", dir=root, ignore_cleanup_errors=True) as tmp:
+                    Path(tmp).chmod(0o711)
+                    w.writerow(run_one(Path(tmp), tasks[task_id], arm, rep, a.model, repos, a.max_budget_usd, account))
+                    f.flush()
+            finally:
+                isolate.clean_up(account)
 
 
 def main() -> None:

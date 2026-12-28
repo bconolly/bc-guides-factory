@@ -55,6 +55,12 @@ with open(os.environ["FAKE_LOG"], "a") as log:
 mode = os.environ.get("FAKE_MODE", "ok")
 if mode == "escape":
     subprocess.Popen(["sleep", "20"], start_new_session=True)
+if mode in ("litter", "stuck"):
+    shared = Path(os.environ["FAKE_SHARED"])
+    (shared / "theirs-dir").mkdir(exist_ok=True)
+    (shared / "theirs-dir" / ("theirs-file" if mode == "litter" else "another-users")).write_text("x")
+    if mode == "litter":
+        os.symlink(shared / "keep", shared / "theirs-link")
 if mode == "build":
     for name in ("target/debug/built", "crates/new/target/built"):
         Path(name).parent.mkdir(parents=True, exist_ok=True)
@@ -110,7 +116,7 @@ def wait_for(check, seconds=15):
 
 def switch_state(tmp):
     return SimpleNamespace(uid=4242, gid=4242, sudo=False, running=[], reachable=True, readable=set(),
-                           unknown=False, writable=set(), home=str(tmp / "agent-home"), used=[], given=[], killed=[])
+                           unknown=False, writable=set(), broken=set(), probes=[], home=str(tmp / "agent-home"), used=[], given=[], killed=[])
 
 
 def fake_switch(tmp, state):
@@ -121,11 +127,17 @@ def fake_switch(tmp, state):
         return SimpleNamespace(pw_name=name, pw_uid=state.uid, pw_gid=state.gid, pw_dir=state.home,
                                pw_shell="/bin/sh")
 
-    def probe(_account, *cmd):
+    def probe(_account, *cmd, env=None, cwd="/"):
         if cmd[0] == "sudo":
             return state.sudo
+        if cmd[0] != "test":
+            state.probes.append((list(cmd), env, Path(cwd)))
+            name = cmd[0]
+            if name == "cargo":
+                name += "-grade" if "CARGO_TARGET_DIR" in env else "-claude"
+            return name not in state.broken
         flag, path = cmd[1], Path(cmd[2])
-        if path == tmp / "eval/rag-experiment":
+        if path == tmp / "eval/rag-experiment" and flag == "-x":
             return state.reachable
         return path in {"-r": state.readable, "-w": state.writable}.get(flag, ())
 
@@ -138,6 +150,8 @@ def fake_switch(tmp, state):
             mock.patch.object(isolate, "processes_of", lambda uid: state.running),
             mock.patch.object(isolate, "kill_processes", kill),
             mock.patch.object(isolate, "probe", probe),
+            mock.patch.object(isolate, "SHARED_TEMPS", (tmp / "shared",)),
+            mock.patch.object(isolate, "owner", lambda path: state.uid if path.name.startswith("theirs") else 0),
             mock.patch.object(os, "geteuid", lambda: 0)]
 
 
@@ -188,7 +202,7 @@ class Experiment(unittest.TestCase):
             "tasks/t1/hidden_tests.sh": HIDDEN_TESTS,
             "tasks/t1/hidden/secret.rs": "hidden",
             "tasks/t1/start/crates/new/src/lib.rs": ""})
-        write(self.tmp, {"bin/claude": FAKE_CLAUDE})
+        write(self.tmp, {"bin/claude": FAKE_CLAUDE, "shared/keep": "mine"})
         (self.tmp / "bin/claude").chmod(0o755)
         self.switch = switch_state(self.tmp)
         for patcher in fake_switch(self.tmp, self.switch):
@@ -199,7 +213,8 @@ class Experiment(unittest.TestCase):
             "PATH": f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}",
             "ARMATURE_EVAL_ROOT": str(self.tmp / "eval"), "FAKE_LOG": str(self.tmp / "seen.jsonl"),
             "FAKE_FINISHED": self.finished, "FAKE_MODE": "ok",
-            "ARMATURE_PASS_ENV": "FAKE_LOG FAKE_MODE FAKE_FINISHED FAKE_OUTSIDE"}))
+            "FAKE_SHARED": str(self.tmp / "shared"),
+            "ARMATURE_PASS_ENV": "FAKE_LOG FAKE_MODE FAKE_FINISHED FAKE_OUTSIDE FAKE_SHARED"}))
         for name in [n for n in os.environ if n.startswith(("ANTHROPIC_", "CLAUDE_"))]:
             del os.environ[name]
 
@@ -255,6 +270,14 @@ class CleanStartTest(Experiment):
         write(self.tmp, {"eval/rag-experiment/keep": "mine"})
         self.main()
         self.assertEqual((self.tmp / "eval/rag-experiment/keep").read_text(), "mine")
+
+    def test_a_relative_eval_root_is_judged_by_where_it_lands(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+        os.environ["ARMATURE_EVAL_ROOT"] = "eval"
+        with mock.patch.object(run, "FACTORY", self.tmp), self.assertRaisesRegex(SystemExit, "factory"):
+            self.main()
+        self.assertEqual(self.seen(), [])
 
     def test_work_root_inside_a_git_repo_is_refused(self):
         os.environ["ARMATURE_EVAL_ROOT"] = str(self.repo / "eval")
@@ -498,22 +521,27 @@ class AgentUserTest(Experiment):
     def test_claude_and_grading_run_as_the_agent_user_on_its_own_tree(self):
         self.main()
         self.assertEqual(self.switch.used, [4242, 4242])
-        self.assertEqual(self.switch.given.count("tree"), 2)
+        self.assertEqual(self.switch.given.count("tree"), 3)
 
     def test_hidden_tests_appear_only_after_the_leftover_processes_are_gone(self):
         write(self.here, {"tasks/t1/hidden_tests.sh": 'echo "here=$0"\n' + HIDDEN_TESTS})
         (self.here / "tasks/t1/hidden/secret.rs").chmod(0o600)
         self.main()
         self.assertEqual(self.seen()[0]["beside"], ["claude-env", "home", "tmp"])
-        self.assertEqual(self.switch.killed[:2], [(4242, False), (4242, False)])
+        self.assertEqual(self.switch.killed[:3], [(4242, False)] * 3)
         self.assertTrue(self.graded_env()["here"].startswith(str(self.tmp / "eval/rag-experiment")))
         self.assertEqual(self.rows()[0]["passed"], "True")
 
-    def test_a_process_that_cannot_be_killed_keeps_the_hidden_tests_back(self):
-        with mock.patch.object(isolate, "kill_processes", side_effect=RuntimeError("still running")):
-            self.main()
-        self.assertEqual((self.rows()[0]["passed"], self.rows()[0]["cost_usd"]), ("False", "0.5"))
-        self.assertFalse((self.runs / "t1-A-1.hidden.txt").exists())
+    def test_a_process_that_cannot_be_killed_fails_the_run_and_stops_the_script(self):
+        def kill(_uid):
+            if self.seen():
+                raise RuntimeError("still running")
+
+        with mock.patch.object(isolate, "kill_processes", kill), self.assertRaisesRegex(SystemExit, "still running"):
+            self.main(reps=2)
+        self.assertEqual([(r["passed"], r["cost_usd"]) for r in self.rows()], [("False", "0.5")])
+        self.assertEqual(len(self.seen()), 1)
+        self.assertFalse(list(self.runs.glob("*.hidden.txt")))
 
     def test_claude_and_grading_each_get_a_listed_environment(self):
         write(self.here, {"tasks/t1/hidden_tests.sh": "env\n"})
@@ -548,7 +576,7 @@ class AgentUserTest(Experiment):
             used += folders
         self.assertEqual(len(set(used)), 12)
         self.assertFalse([f for f in used if Path(f).exists()])
-        self.assertEqual(self.switch.given.count("claude-env"), 2)
+        self.assertEqual(self.switch.given.count("claude-env"), 3)
 
     def system_copies(self):
         cargo, rustup = self.tmp / "cargo", self.tmp / "rustup"
@@ -638,6 +666,66 @@ class RefusalTest(Experiment):
     def test_relative_repo_path_is_refused(self):
         write(self.here, {"repos.env": "rust=../repo\n"})
         self.refused("absolute")
+
+
+class ToolCheckTest(Experiment):
+    def test_a_tool_the_agent_user_cannot_run_is_refused_before_any_paid_run(self):
+        cases = {"claude": "cannot run claude --version", "cargo-claude": "cargo --version for claude",
+                 "cargo-grade": "cargo --version for grading", "uv": "library server"}
+        for broken, words in cases.items():
+            with self.subTest(broken=broken), mock.patch.object(self.switch, "broken", {broken}), \
+                    self.assertRaisesRegex(SystemExit, words):
+                self.main(arms="A,B")
+        self.assertEqual(self.seen(), [])
+
+    def test_the_library_is_queried_with_the_command_and_settings_of_arm_b(self):
+        self.main(arms="B")
+        cmd, env, _ = next(p for p in self.switch.probes if p[0][0] == "uv")
+        self.assertEqual(cmd[:6], ["uv", "run", "--directory", str(run.ROOT), "python", "-c"])
+        for words in ("import rag.mcp_server", "search("):
+            self.assertIn(words, cmd[6])
+        config = json.loads((EXPERIMENT / "arms/snippets-mcp.json").read_text())["mcpServers"]["snippets"]
+        for name in ("RAG_DATABASE_URL", "OLLAMA_URL"):
+            self.assertEqual(env[name], config["env"][name])
+        self.assertEqual(env["USER"], "agent")
+
+    def test_the_library_is_not_needed_without_arm_b(self):
+        self.switch.broken = {"uv"}
+        self.main()
+        self.assertEqual({p[0][0] for p in self.switch.probes}, {"claude", "cargo"})
+
+    def test_a_writable_work_root_is_refused(self):
+        self.switch.writable = {self.tmp / "eval/rag-experiment"}
+        with self.assertRaisesRegex(SystemExit, "can write the work root"):
+            self.main()
+        self.assertEqual(self.seen(), [])
+
+
+class SharedTempTest(Experiment):
+    def test_files_the_user_already_owns_are_refused_and_kept(self):
+        write(self.tmp, {"shared/sub/theirs-old": "old"})
+        with self.assertRaisesRegex(SystemExit, "already owns .*theirs-old"):
+            self.main()
+        self.assertEqual(self.seen(), [])
+        self.assertTrue((self.tmp / "shared/sub/theirs-old").exists())
+
+    def test_what_a_run_and_its_grading_leave_is_removed_without_following_links(self):
+        os.environ["FAKE_MODE"] = "litter"
+        write(self.here, {"tasks/t1/hidden_tests.sh": f'touch "{self.tmp}/shared/theirs-graded"\n'})
+        self.main(reps=2)
+        self.assertEqual([p.name for p in (self.tmp / "shared").iterdir()], ["keep"])
+        self.assertEqual((self.tmp / "shared/keep").read_text(), "mine")
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_the_script_stops_before_the_next_run_if_something_remains(self):
+        os.environ["FAKE_MODE"] = "stuck"
+        with self.assertRaisesRegex(SystemExit, "could not remove .*theirs-dir"):
+            self.main(reps=2)
+        self.assertEqual((len(self.seen()), len(self.rows())), (1, 1))
+
+    def test_root_is_never_swept(self):
+        with self.assertRaises(RuntimeError):
+            isolate.sweep(0)
 
 
 class UserSwitchTest(unittest.TestCase):
