@@ -18,7 +18,7 @@ No screens. The proposed task list is in `ux.md`.
 - AC-6: Arm C's 10 entries and the decision rule are frozen before the pilot.
 - AC-7: The pilot's 9 runs are recorded, with the real cost per run and the number of library calls.
 - AC-8: The full set runs only after the owner approves its number of runs.
-- AC-9: The result, or the early stop, is in `docs/evals.md` and the `rag` README, with the task count, runs per arm, model and limits.
+- AC-9: The result, or the early stop, is in the `rag` README, with the task count, runs per arm, model and limits.
 
 ## Architecture
 
@@ -57,9 +57,9 @@ Sizes count added and removed lines, tests included, and are estimates.
 | FEAT-rag-experiment-T4 | Write tasks 2, 3, 4 and 5 | RX1 Ready to run | AC-5 | `capabilities/rag/experiment/tasks/`, `capabilities/rag/experiment/tasks.csv` | 900, in commits of 400 or fewer | n/a: task text and copied tests |
 | FEAT-rag-experiment-T5 | Write tasks 7, 8, 10, 11 and 12 | RX1 Ready to run | AC-5, AC-6 | `capabilities/rag/experiment/tasks/`, `capabilities/rag/experiment/tasks.csv`, `capabilities/rag/experiment/arms/static_ids.txt`, `capabilities/rag/experiment/arms/static_snippets.md` | 1100, in commits of 400 or fewer | n/a: task text and copied tests |
 | FEAT-rag-experiment-T6 | Approve the task list, the place and the 9 runs **[owner]** | RX2 Pilot | AC-5, AC-6 | `docs/plan/items/FEAT-rag-experiment/progress.md` | 5 | n/a: owner step |
-| FEAT-rag-experiment-T7 | Run the pilot and report | RX2 Pilot | AC-1, AC-7 | `capabilities/rag/.gitignore`, `capabilities/rag/experiment/runs/results.csv`, `docs/evals.md` | 30 | n/a: a run |
+| FEAT-rag-experiment-T7 | Run the pilot and report | RX2 Pilot | AC-1, AC-7 | `capabilities/rag/.gitignore`, `capabilities/rag/experiment/runs/results.csv` | 30 | n/a: a run |
 | FEAT-rag-experiment-T8 | Run the full set **[owner approves the number first]** | RX3 Answer | AC-8 | `capabilities/rag/experiment/runs/results.csv` | 100 | n/a: a run |
-| FEAT-rag-experiment-T9 | Record the result | RX3 Answer | AC-9 | `docs/evals.md`, `capabilities/rag/README.md` | 40 | n/a: prose |
+| FEAT-rag-experiment-T9 | Record the result | RX3 Answer | AC-9 | `capabilities/rag/README.md` | 40 | n/a: prose |
 
 ## Deferred acceptance criteria
 
@@ -67,7 +67,7 @@ None.
 
 ## Planning gate checklist
 
-- [ ] Intent framed through the interview: two decision cards answered on 29/12/2026; two questions still open, `intent.md`
+- [ ] Intent framed through the interview: three decision cards answered on 29/12/2026; where the runs happen is settled in T6, `intent.md`
 - [x] UX mocked up: no screens; the task list is in `ux.md`
 - [x] Goals and acceptance criteria written from the mockups: AC-1 to AC-9
 - [x] Architecture uses DDD and vertical slices: three slices, each ending in something the owner can judge
