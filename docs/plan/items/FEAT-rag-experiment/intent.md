@@ -24,7 +24,10 @@ Read in both repositories, except where a check is named. No paid run was made.
    - BladeTrack's own Armature hooks are in the checkout. They can refuse edits or ask for reviews, which has nothing to do with the library.
    - There is no spending limit per run, and a run that times out stops the whole script without being recorded.
 
-## Open questions for the owner
+## Owner decisions
 
-1. Which tasks: Rust only (recommended), Rust and the app, or Rust and a web React project. This plan is written for Rust only.
-2. Where the runs happen. Recommended: a cloud session, see `architecture.md`.
+- 29/12/2026, "12 Rust tasks only" on a decision card: no React tasks.
+
+## Open question for the owner
+
+Where the runs happen. Recommended: a cloud session, see `architecture.md`. It is settled in T6, before the pilot.
