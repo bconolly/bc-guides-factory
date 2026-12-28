@@ -6,7 +6,7 @@
 
 Per run it: builds a one-commit copy of the task's BASE_COMMIT outside this checkout
 (under ARMATURE_EVAL_ROOT, default ~/.armature-eval), applies the arm,
-runs claude and then the hidden tests as --agent-user,
+runs claude and then the hidden tests as --agent-user, each with a fresh HOME and TMPDIR,
 runs `claude -p <prompt> --output-format json`, saves the JSON, runs hidden tests and
 appends one row to runs/results.csv. A run that hits its budget, turn cap or time limit is
 a failed row, with an empty cost when none was reported. Runs are shuffled (seeded) so time-of-day drift
@@ -239,7 +239,8 @@ def run_one(run_dir: Path, task: dict, arm: str, rep: int, model: str, repos: di
     isolate.give_to(account, tree)
 
     cmd = claude_command(tdir, tenv, model, mcp_config, arm_tools, budget)
-    env = isolate.claude_environment(tree, account)
+    env = isolate.claude_environment(tree, account, run_dir / "claude-env")
+    isolate.give_to(account, run_dir / "claude-env")
     code, stdout, stderr = run_bounded(cmd, tree, CLAUDE_TIMEOUT, env, account)
     (RUNS / f"{run_id}.json").write_text(stdout or "{}")
     if stderr:

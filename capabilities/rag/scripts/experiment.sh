@@ -12,7 +12,9 @@ need uv "Install uv: https://docs.astral.sh/uv/"
 
 cmd="${1:-}"; model="${2:-}"
 extra=("${@:3}")
-usage() { die "Usage: scripts/experiment.sh plan <model-id>   or   pilot|full <model-id> --approved-runs N --agent-user NAME   or   analyse"; }
+usage() { die "Usage: scripts/experiment.sh plan <model-id>   or   pilot|full <model-id> --approved-runs N --agent-user NAME   or   analyse
+Paid runs give claude a fresh HOME and TMPDIR, so it signs in only from ANTHROPIC_ or CLAUDE_CODE_ environment variables.
+CARGO_HOME and RUSTUP_HOME, if set, are used as they are: point them at system-wide copies the agent user cannot write."; }
 
 if [ "$cmd" = analyse ]; then
   [ -s experiment/runs/results.csv ] || die "No results yet (experiment/runs/results.csv). Run pilot or full first."
