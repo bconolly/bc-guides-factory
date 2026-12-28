@@ -3,6 +3,7 @@ import csv
 import io
 import json
 import os
+import pwd
 import random
 import re
 import shutil
@@ -17,6 +18,7 @@ from unittest import mock
 
 EXPERIMENT = Path(__file__).resolve().parent.parent / "experiment"
 sys.path.insert(0, str(EXPERIMENT))
+import isolate  # noqa: E402
 import run  # noqa: E402
 
 FAKE_CLAUDE = r'''#!/usr/bin/env python3
@@ -429,6 +431,41 @@ class PlanPropertyTest(unittest.TestCase):
             with self.subTest(bad=bad), mock.patch.object(sys, "argv", ["run.py", "--model", "m", "--dry-run", *bad]), \
                     contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 run.main()
+
+
+class UserSwitchTest(unittest.TestCase):
+    def test_a_worktree_has_both_of_its_git_folders_protected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            main = Path(tmp).resolve() / "main"
+            main.mkdir()
+            git(main, "init", "-q")
+            commit(main, {"a": "a"})
+            git(main, "worktree", "add", "-q", "../wt")
+            self.assertEqual(isolate.git_dirs(main.parent / "wt"), [main / ".git/worktrees/wt", main / ".git"])
+
+    def test_switch_hands_popen_the_user_and_its_groups(self):
+        me = pwd.getpwuid(os.getuid())
+        self.assertEqual(isolate.as_user(me), {"user": me.pw_uid, "group": me.pw_gid,
+                                               "extra_groups": os.getgrouplist(me.pw_name, me.pw_gid)})
+
+    def test_tree_is_given_without_following_links(self):
+        me = pwd.getpwuid(os.getuid())
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, {"tree/a/b": "x"})
+            os.symlink("/etc/passwd", Path(tmp) / "tree/link")
+            with mock.patch.object(os, "lchown") as chown:
+                isolate.give_to(me, Path(tmp) / "tree")
+        self.assertEqual(sorted(Path(c.args[0]).name for c in chown.call_args_list), ["a", "b", "link", "tree"])
+
+    def test_leftover_processes_are_found_and_killed(self):
+        self.assertIn(os.getpid(), isolate.processes_of(os.getuid()))
+        child = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(child.kill)
+        with mock.patch.object(isolate, "processes_of", side_effect=[[child.pid], []]):
+            isolate.kill_processes(4242)
+        self.assertEqual(child.wait(timeout=10), -signal.SIGKILL)
+        with self.assertRaises(RuntimeError):
+            isolate.kill_processes(0)
 
 
 class ScriptTest(unittest.TestCase):

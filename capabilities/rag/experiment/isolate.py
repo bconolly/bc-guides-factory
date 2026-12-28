@@ -1,10 +1,15 @@
 """What keeps a run apart from the answer, using the shared shell guards in capabilities/_lib and replay.sh."""
 from __future__ import annotations
 
+import contextlib
 import os
+import pwd
 import re
 import shutil
+import signal
+import stat
 import subprocess
+import time
 from pathlib import Path
 
 LIB = Path(__file__).resolve().parents[2] / "_lib"
@@ -15,6 +20,14 @@ case "$EVAL_ROOT" in /*) ;; *) refuse "the eval root must be an absolute path" ;
 root=$(resolve "$EVAL_ROOT/rag-experiment") || exit 2
 check_root_dir "$root" "the work root"
 printf %s "$root"'''
+CLAUDE_ENV_SCRIPT = '''source "$1"
+claude_env "$2" || exit 1
+printf '%s\\0' "${CLAUDE_ENV[@]}"'''
+GRADE_ENV_SCRIPT = '''ARMATURE_PASS_ENV=$3
+source "$1"
+grade_env "$2" || exit 1
+printf '%s\\0' "${GRADE_ENV[@]}"'''
+MODEL_PREFIXES = ("ANTHROPIC_", "CLAUDE_")
 
 
 def shared(script: str, *args: object) -> bytes:
@@ -39,7 +52,9 @@ def run_cap() -> float:
 
 def work_root(factory: Path) -> Path:
     root = Path(shared(WORK_ROOT_SCRIPT, REPLAY, factory).decode())
-    root.mkdir(parents=True, exist_ok=True)
+    if not root.is_dir():
+        root.mkdir(parents=True)
+        root.chmod(0o711)
     return root
 
 
@@ -75,3 +90,140 @@ def reset_for_grading(repo: str, commit: str, tree: Path) -> None:
             if path.is_symlink() or (name in files and pattern.search(path.relative_to(tree).as_posix())):
                 path.unlink()
     lay(repo, commit, tree, pattern.search)
+
+
+def agent_account(name: str) -> pwd.struct_passwd:
+    try:
+        return pwd.getpwnam(name)
+    except KeyError:
+        raise RuntimeError(f"Refusing: no user named {name}") from None
+
+
+def as_user(account: pwd.struct_passwd) -> dict:
+    """The Popen arguments that start a process as that user."""
+    return {"user": account.pw_uid, "group": account.pw_gid,
+            "extra_groups": os.getgrouplist(account.pw_name, account.pw_gid)}
+
+
+def give_to(account: pwd.struct_passwd, folder: Path) -> None:
+    inside = [Path(d, n) for d, dirs, files in os.walk(folder) for n in dirs + files]
+    for path in (folder, *inside):
+        os.lchown(path, account.pw_uid, account.pw_gid)
+
+
+def processes_of(uid: int) -> list[int]:
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        with contextlib.suppress(OSError):
+            fields = dict(line.split(":", 1) for line in (entry / "status").read_text().splitlines() if ":" in line)
+            if str(uid) in fields["Uid"].split() and not fields["State"].strip().startswith("Z"):
+                found.append(int(entry.name))
+    return found
+
+
+def kill_processes(uid: int) -> None:
+    """Also reaches a child that left the run's process group."""
+    if uid == 0:
+        raise RuntimeError("Refusing to kill the processes of root")
+    for _ in range(100):
+        pids = processes_of(uid)
+        if not pids:
+            return
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        time.sleep(0.05)
+    raise RuntimeError("processes of the agent user are still running")
+
+
+def probe(account: pwd.struct_passwd, *cmd: str) -> bool:
+    """Whether the command succeeds when the agent user runs it."""
+    env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": account.pw_dir}
+    try:
+        return subprocess.run(cmd, cwd="/", env=env, capture_output=True, timeout=60,
+                              **as_user(account)).returncode == 0
+    except FileNotFoundError:
+        return False
+
+
+def git_dirs(path: Path) -> list[Path]:
+    out = git(path, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    return list(dict.fromkeys(Path(line) for line in out.decode().splitlines()))
+
+
+def protected_paths(tasks: Path, runs: Path, factory: Path, repos: dict) -> list[Path]:
+    """Everything that holds the answer or the results."""
+    paths = [tasks, runs]
+    if os.path.lexists(factory / ".git"):
+        paths += git_dirs(factory)
+    for repo in map(Path, repos.values()):
+        if not repo.is_absolute():
+            raise RuntimeError(f"Refusing: a path in repos.env is not absolute: {repo}")
+        paths.append(repo)
+        if repo.exists():
+            paths += git_dirs(repo)
+    return paths
+
+
+def check_agent(name: str, protected: list[Path], root: Path) -> pwd.struct_passwd:
+    if os.geteuid() != 0:
+        raise RuntimeError("Refusing: start paid runs as root, so that they can switch to --agent-user")
+    account = agent_account(name)
+    if account.pw_uid == 0 or 0 in os.getgrouplist(name, account.pw_gid):
+        raise RuntimeError(f"Refusing: {name} is root or in its group")
+    if processes_of(account.pw_uid):
+        raise RuntimeError(f"Refusing: {name} has processes running, which a run would kill. Use a user kept for runs")
+    if not probe(account, "test", "-x", str(root)):
+        raise RuntimeError(f"Refusing: {name} cannot reach the work root {root}. Set ARMATURE_EVAL_ROOT")
+    if probe(account, "sudo", "-n", "-l"):
+        raise RuntimeError(f"Refusing: {name} can use sudo without a password")
+    for path in protected:
+        if probe(account, "test", "-r", str(path)) or probe(account, "test", "-x", str(path)):
+            raise RuntimeError(f"Refusing: {name} can read {path}. Remove that access and start again")
+    return account
+
+
+def shell_env(script: str, *args: object) -> dict[str, str]:
+    return dict(pair.split("=", 1) for pair in shared(script, *args).decode().split("\0") if pair)
+
+
+def identity(account: pwd.struct_passwd) -> dict[str, str]:
+    return {"HOME": account.pw_dir, "USER": account.pw_name, "LOGNAME": account.pw_name, "SHELL": account.pw_shell}
+
+
+def claude_environment(tree: Path, account: pwd.struct_passwd) -> dict[str, str]:
+    env = shell_env(CLAUDE_ENV_SCRIPT, LIB / "claude-run.sh", tree)
+    for name in ("CARGO_HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+        env.pop(name, None)
+    return {**env, **identity(account)}
+
+
+def grade_environment(folder: Path, account: pwd.struct_passwd) -> dict[str, str]:
+    """grade_env refuses proxy names, but grading fetches crates, so listed proxies are added after it."""
+    listed = os.environ.get("ARMATURE_PASS_ENV", "").split()
+    proxies = [n for n in listed if n.lower().endswith("_proxy")]
+    names = [n for n in listed if n not in proxies and not n.startswith(MODEL_PREFIXES)]
+    env = shell_env(GRADE_ENV_SCRIPT, LIB / "grade-env.sh", folder, " ".join(names))
+    env.update({n: os.environ[n] for n in proxies if n in os.environ})
+    return {**env, **identity(account)}
+
+
+def stage_hidden(tdir: Path, dest: Path) -> None:
+    dest.mkdir()
+    shutil.copy(tdir / "hidden_tests.sh", dest)
+    if (tdir / "hidden").is_dir():
+        shutil.copytree(tdir / "hidden", dest / "hidden")
+    for path in (dest, *dest.rglob("*")):
+        path.chmod(0o755 if path.is_dir() else 0o644)
+
+
+def read_regular(path: Path) -> bytes:
+    """A file a run could have replaced: never follows a link or waits on a pipe."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return b""
+    with os.fdopen(fd, "rb") as f:
+        return f.read() if stat.S_ISREG(os.fstat(fd).st_mode) else b""
