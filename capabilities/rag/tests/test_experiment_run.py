@@ -71,6 +71,12 @@ if mode == "plant":
     for name in (".cargo/config.toml", "build.rs", "crates/extra/Cargo.toml"):
         Path(name).parent.mkdir(parents=True, exist_ok=True)
         Path(name).write_text("agent")
+if mode == "squat":
+    Path("secret.rs").write_text("agent")
+    os.chmod("secret.rs", 0o444)
+if mode == "squat-dir":
+    Path("secret.rs").mkdir()
+    Path("secret.rs/mine").write_text("agent")
 if mode == "link":
     os.symlink(os.environ["FAKE_OUTSIDE"], ".cargo")
 if mode == "free":
@@ -241,6 +247,17 @@ class Experiment(unittest.TestCase):
             run.main()
         return out.getvalue()
 
+    def start_runner(self, argv):
+        """The runner as its own process, which can be sent signals, with the same fakes."""
+        driver = ("import sys; sys.path.insert(0, sys.argv.pop(1)); from pathlib import Path\n"
+                  "import test_experiment_run as t; tmp = Path(sys.argv.pop(1)); state = t.switch_state(tmp)\n"
+                  "[p.start() for p in t.fake_switch(tmp, state)]\n"
+                  "t.run.HERE = tmp / 'experiment'; t.run.RUNS = t.run.HERE / 'runs'; t.run.main()")
+        p = subprocess.Popen([sys.executable, "-c", driver, str(Path(__file__).parent), str(self.tmp), *argv],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(p.kill)
+        return p
+
     def seen(self):
         log = self.tmp / "seen.jsonl"
         return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
@@ -336,6 +353,14 @@ class CleanStartTest(Experiment):
         with self.assertRaisesRegex(SystemExit, "git repository"):
             self.main()
         self.assertEqual(self.seen(), [])
+
+    def test_the_hidden_files_are_laid_over_whatever_the_agent_left_at_their_path(self):
+        write(self.here, {"tasks/t1/hidden_tests.sh": 'echo lint_ok=true\ncat "$1/secret.rs"\n'})
+        for reps, mode in enumerate(("squat", "squat-dir"), 1):
+            os.environ["FAKE_MODE"] = mode
+            self.main(reps=reps, approved=1)
+            with self.subTest(mode=mode):
+                self.assertEqual((self.runs / f"t1-A-{reps}.hidden.txt").read_text(), "lint_ok=true\nhidden")
 
     def test_manifests_are_put_back_before_grading(self):
         outside = self.tmp / "outside"
@@ -439,23 +464,31 @@ class CapsTest(Experiment):
         self.main(reps=2)
         self.assertEqual([(r["passed"], r["cost_usd"]) for r in self.rows()], [("False", "0.5")] * 2)
 
+    def test_a_token_count_that_is_not_a_number_counts_as_nothing(self):
+        bad = ['"9"', "null", "[1]", "{}", "true", "NaN", "Infinity", "-4", "1" + "0" * 400, "1" * 5000]
+        lines = [f'{{"token_est": {value}}}' for value in [*bad, "4", "2.5"]]
+        lines.append("[" * 100000)
+        calls, tokens = run.mcp_stats("\n".join(lines).encode())
+        self.assertEqual(tokens, 6.5)
+        self.assertEqual(calls, len(bad) + 1)
+
+    def test_the_lint_line_is_read_only_as_a_whole_line(self):
+        for out, wanted in (("lint_ok=true\n", True), ("x\nlint_ok=false\ny", False), ("", None),
+                            ("so lint_ok=true\n", None), ("lint_ok=truest", None)):
+            with self.subTest(out=out):
+                self.assertIs(run.lint_ok(out), wanted)
+
     def test_half_written_call_log_still_writes_the_row(self):
         write(self.tmp, {"calls.jsonl": '{"token_est": 4}\n{"token_'})
         log = (self.tmp / "calls.jsonl").read_bytes()
         self.assertEqual(run.mcp_stats(log), (1, 4))
 
     def test_stopping_the_runner_stops_claude(self):
-        driver = ("import sys; sys.path.insert(0, sys.argv.pop(1)); from pathlib import Path\n"
-                  "import test_experiment_run as t; tmp = Path(sys.argv.pop(1)); state = t.switch_state(tmp)\n"
-                  "[p.start() for p in t.fake_switch(tmp, state)]\n"
-                  "t.run.HERE = tmp / 'experiment'; t.run.RUNS = t.run.HERE / 'runs'; t.run.main()")
         os.environ["FAKE_MODE"] = "sleep"
         log = self.tmp / "seen.jsonl"
         for signum in (signal.SIGTERM, signal.SIGHUP):
             log.unlink(missing_ok=True)
-            p = subprocess.Popen([sys.executable, "-c", driver, str(Path(__file__).parent), str(self.tmp), *self.argv()],
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.addCleanup(p.kill)
+            p = self.start_runner(self.argv())
             self.assertTrue(wait_for(lambda: log.exists() and log.read_text().endswith("\n")))
             pid = self.seen()[0]["pid"]
             p.send_signal(signum)
@@ -833,6 +866,25 @@ class QualifyTest(Experiment):
         with mock.patch.object(self.switch, "readable", {self.here / "tasks"}):
             self.assertRegex(self.qualify()[0], "can read")
         self.assertFalse(list(self.runs.glob("*.hidden.txt")))
+
+    def test_stopping_qualify_stops_the_hidden_tests(self):
+        started = self.tmp / "started"
+        self.hidden(f'echo $$ > "{started}"\nsleep 30\n')
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            started.unlink(missing_ok=True)
+            p = self.start_runner(["--qualify", "--agent-user", "agent"])
+            self.assertTrue(wait_for(lambda: started.exists() and started.read_text().endswith("\n")))
+            p.send_signal(signum)
+            with self.subTest(signum=signum):
+                self.assertEqual(p.wait(timeout=15), 128 + signum)
+                self.assertTrue(wait_for(lambda: not alive(int(started.read_text()))))
+
+    def test_nothing_the_start_half_left_in_a_shared_folder_reaches_the_finished_half(self):
+        shared = self.tmp / "shared"
+        self.hidden(f'echo lint_ok=true\nls "{shared}"\ntouch "{shared}/theirs-left"\ntest -f "$1/src/answer.rs"\n')
+        self.assertEqual(self.qualify()[0], 0)
+        for half in ("start", "finished"):
+            self.assertEqual(self.output(half), "lint_ok=true\nkeep\n")
 
     def test_flags_that_do_not_go_together_are_refused(self):
         for argv in (["--qualify", "--dry-run"], ["--dry-run"]):
