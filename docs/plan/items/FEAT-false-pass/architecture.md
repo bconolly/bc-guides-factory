@@ -20,7 +20,7 @@ n/a
 
 ## T3: the closing rule
 
-In `close-feature` step 1, replace "ends with `CHECKS FAIL`": the last result line printed by `check.sh` must be `CHECKS FAIL`, and lines GitHub adds after it do not count. Add: when `tests-unchanged` failed for a reason that is not a test file the owner accepted by path, stop and show that line. `FEAT-check-split` (#257) uses the same wording a second time, for its `tests-and-links` job, so T3 is built after #257 merges and corrects both places.
+In `close-feature` step 1, replace "ends with `CHECKS FAIL`": the last result line printed by `check.sh` must be `CHECKS FAIL`, and lines GitHub adds after it do not count. Add: when `tests-unchanged` failed for a reason not tied to a test file the owner accepted by path, stop and show that line. A reason that names no file (such as `assertions-lost`) is tied only when the diff shows that every changed line behind it is in test files the owner accepted; if one is elsewhere, or that cannot be told, stop. The owner chose this on 29/12/2026, because deleting one accepted test prints such reasons too. `FEAT-check-split` (#257) uses the same wording a second time, for its `tests-and-links` job, so T3 is built after #257 merges and corrects both places.
 
 ## T4: the review scope check in this repo
 
