@@ -97,6 +97,7 @@ S2 waits for the owner to accept S1. #169 is parked.
 ### Not ranked yet: from the AI security review
 
 - 29/12/2026, owner ("Approve 1 and 2, park 3" on a decision card): a CI check that every MCP server, plugin and marketplace a project turns on is on an allowlist, unchanged and pinned. Design: section SG3 of `docs/plan/items/FEAT-security-gaps/architecture.md`. Pick it up when a project first adds a third-party MCP server or plugin.
+- 29/12/2026, owner ("Accept the upgrade and checks" on a decision card): remove two repeated checks from the template. The approval marker check is in both `close-feature/close-check.sh` and `hooks/plan-gate.sh`; move it to `hooks/item-dir.sh`. The guard for a missing `item-dir.sh` is in both `hooks/review-check.sh` and `hooks/progress-check.sh`; use one loader whose absence also blocks. Then upgrade `armature-monitor`.
 
 ### Not ranked yet: from the Osmani review
 
