@@ -1447,8 +1447,21 @@ concurrency:
 jobs:
 EOF
 }
+check_matrix_expected() {
+  cat <<'EOF'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: check
+            skip: ''
+          - name: tests-and-links
+            skip: protected-untouched
+EOF
+}
 check_job_expected() {
-  printf '%s\n' '  check:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 10' '    steps:'
+  printf '%s\n' '  check:' '    name: ${{ matrix.name }}' '    runs-on: ubuntu-24.04' '    timeout-minutes: 10'
+  check_matrix_expected; echo '    steps:'
   co_lines '          fetch-depth: 0' '          persist-credentials: false'
 }
 check_fetch_expected() {
@@ -1470,11 +1483,12 @@ check_run_expected() {
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHECK_SKIP: ${{ matrix.skip }}
         run: |
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
           MERGE_BASE=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
-          bash .github/scripts/check.sh --base "$MERGE_BASE" --head "$HEAD_SHA"
+          bash .github/scripts/check.sh --base "$MERGE_BASE" --head "$HEAD_SHA" ${CHECK_SKIP:+--skip "$CHECK_SKIP"}
 EOF
 }
 on_events() { awk '/^on:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [a-z_]+:/ { sub(/:.*/, ""); print $1 }' "$1"; }
@@ -1488,7 +1502,9 @@ check_yml_rules_ok() {
   [ "$(grep -c 'actions/checkout@' "$f")" -eq 1 ] && grep -qF "actions/checkout@$PIN" "$f" && grep -qF 'persist-credentials: false' "$f" && grep -qF 'fetch-depth: 0' "$f" &&
   absent -E '^[ -]*(ref|repository|path|token|submodules|allow-unsafe-pr-checkout)[ ]*:' "$f" &&
   absent -E 'secrets\.|GITHUB_TOKEN' "$f" &&
-  exprs=$(grep -E '\$\{\{' "$f") && absent -vE '^ +[A-Z_]+: \$\{\{ github\.event\.pull_request\.(base|head)\.sha \}\}$|^          GH_TOKEN: \$\{\{ github\.token \}\}$|^  group: check-\$\{\{ github\.event\.pull_request\.number \}\}$' <<<"$exprs" &&
+  exprs=$(grep -E '\$\{\{' "$f") && absent -vE '^ +[A-Z_]+: \$\{\{ github\.event\.pull_request\.(base|head)\.sha \}\}$|^          GH_TOKEN: \$\{\{ github\.token \}\}$|^  group: check-\$\{\{ github\.event\.pull_request\.number \}\}$|^    name: \$\{\{ matrix\.name \}\}$|^          CHECK_SKIP: \$\{\{ matrix\.skip \}\}$' <<<"$exprs" &&
+  grep -qxF '    name: ${{ matrix.name }}' "$f" && grep -qxF '          CHECK_SKIP: ${{ matrix.skip }}' "$f" && [ "$(grep -c 'CHECK_SKIP' "$f")" -eq 2 ] &&
+  [ "$(code_lines < "$f" | sed -n '/^    strategy:$/,/^    steps:$/p' | sed '$d')" = "$(check_matrix_expected)" ] &&
   grep -qE '^  pull_request_target:$' "$f" && grep -qxF '    types: [opened, synchronize, reopened, edited]' "$f" &&
   grep -qxF '  cancel-in-progress: true' "$f" && grep -qxE '  group: check-\$\{\{ github\.event\.pull_request\.number \}\}' "$f" &&
   [ "$(grep -c 'github\.token' "$f")" -eq 1 ] && [ "$(grep -c 'GH_TOKEN' "$f")" -eq 2 ] &&
@@ -1501,7 +1517,7 @@ check_yml_rules_ok() {
   grep -qE 'fetch --no-tags .*origin "\$HEAD_SHA"' <<<"$run" &&
   absent -iE 'git (checkout|switch|worktree|merge |pull|cherry-pick|rebase|reset|clone|submodule)|npm|cargo|pip|curl|wget|eval|source |\. ' <<<"$run" &&
   grep -qF 'git merge-base "$BASE_SHA" "$HEAD_SHA"' <<<"$run" &&
-  grep -qE '^bash \.github/scripts/check\.sh --base "\$MERGE_BASE" --head "\$HEAD_SHA"$' <<<"$run" &&
+  grep -qxF 'bash .github/scripts/check.sh --base "$MERGE_BASE" --head "$HEAD_SHA" ${CHECK_SKIP:+--skip "$CHECK_SKIP"}' <<<"$run" &&
   paths=$(grep -oE '[^ "]*/[^ "]*' <<<"$run") && absent -vxF -e '.github/scripts/check.sh' -e 'http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION:' <<<"$paths"
 }
 check "check.yml: job check, pull_request_target only, read-only, one pinned checkout without credentials or ref, no secrets, the base copy of check.sh" check_yml_ok "$CY"
@@ -1514,6 +1530,10 @@ merge_gate_text() { sed -n '/^## Merge gate/,/^## [^M]/p' "$SC"; }
 check "security-checks.md Merge gate section tells the owner to replace @your-github-handle in .github/CODEOWNERS" bash -c "$(declare -f merge_gate_text); SC='$SC'; t=\$(merge_gate_text); grep -qF '.github/CODEOWNERS' <<<\"\$t\" && grep -qF '@your-github-handle' <<<\"\$t\""
 check "security-checks.md Merge gate section says a plain git push is allowed, so the branch rule stops a direct push" bash -c "$(declare -f merge_gate_text); SC='$SC'; merge_gate_text | grep -qF 'a plain \`git push\` is allowed, so the branch rule'"
 check "security-checks.md Merge gate section names the required job by the check.yml job id" merge_gate_ok
+gate_says() { merge_gate_text | grep -qF -- "$1"; }
+check "security-checks.md Merge gate section names the tests-and-links result" gate_says '`tests-and-links`'
+check "security-checks.md Merge gate section says check is the only one of the two to require" gate_says '`check` is still the only one of the two to require'
+check "security-checks.md Merge gate section says a green tests-and-links does not replace reading the protected files" gate_says 'A green `tests-and-links` does not replace reading the protected files'
 policy_steps_ok() {
   local doc=$1 tpl=$2 text file event
   text=$(SC="$doc" merge_gate_text)
@@ -1529,7 +1549,7 @@ sed 's/pull_request_target:/pull_request:/' "$CY" > "$PY"
 check "policy steps: refused when the workflow's event changes" eval '! policy_steps_ok "$SC" "$Y/pol"'
 mv "$PY" "${PY%.yml}-pr.yml"; cp "$CY" "${PY%.yml}-pr.yml"
 check "policy steps: refused when the workflow file is renamed" eval '! policy_steps_ok "$SC" "$Y/pol"'
-CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has run_text code_lines lines_are co_lines parts_are hint_part check_top_expected check_job_expected check_fetch_expected check_run_expected on_events check_yml_rules_ok check_yml_ok); PIN=$PIN"
+CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has run_text code_lines lines_are co_lines parts_are hint_part check_top_expected check_matrix_expected check_job_expected check_fetch_expected check_run_expected on_events check_yml_rules_ok check_yml_ok); PIN=$PIN"
 cy_refused() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_rules_ok "$CY" -E "$2"; }
 cy_refused "pull_request instead of pull_request_target" 's/pull_request_target:/pull_request:/'
 cy_refused "a second trigger" 's/^  pull_request_target:/  push:\n  pull_request_target:/'
@@ -1554,6 +1574,17 @@ cy_refused "no types filter" '/^    types:/d'
 cy_refused "no concurrency cancel" 's/cancel-in-progress: true/cancel-in-progress: false/'
 cy_refused "the head check missing in the fetch step" '0,/\^\[0-9a-f\]\{40\}\$ \]\]/{/HEAD_SHA" =~/d}'
 cy_refused "an expression inside a run line" 's/--head "\$HEAD_SHA"/--head "${{ github.event.pull_request.head.ref }}"/'
+cy_refused "fail-fast on" 's/fail-fast: false/fail-fast: true/'
+cy_refused "fail-fast left at its default, which is on" '/fail-fast:/d'
+cy_refused "the option put on the check entry" "s/skip: ''/skip: protected-untouched/"
+cy_refused "the tests-and-links matrix entry missing" '/- name: tests-and-links$/,+1d'
+cy_refused "the check matrix entry missing" '/- name: check$/,+1d'
+cy_refused "a third matrix entry" 's/^(        include:)$/\1\n          - name: x\n            skip: protected-untouched/'
+cy_refused "a matrix value from the pull request" "s/skip: ''/skip: \${{ github.event.pull_request.title }}/"
+cy_refused "the skip value taken from the pull request" 's/^(          CHECK_SKIP: ).*/\1${{ github.event.pull_request.head.sha }}/'
+cy_refused "the skip value set inside the run block" 's/^(          MERGE_BASE=.*)$/\1\n          CHECK_SKIP=protected-untouched/'
+cy_refused "the option written on the run line" 's/--head "\$HEAD_SHA".*/--head "$HEAD_SHA" --skip protected-untouched/'
+cy_refused "one fixed name for both runs" 's/^    name: .*/    name: check/'
 cy_pinned() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_ok "$CY" -E "${@:2}"; }
 cy_pinned "the header written with git config" 's/^(          git -c .*)$/          git config http.extraheader "AUTHORIZATION: basic $AUTH"\n\1/'
 cy_pinned "the mask line moved after the fetch" -e '/add-mask/{h;d}' -e '/ fetch --no-tags/G'
@@ -1592,7 +1623,8 @@ cy_fixture() {
   git -C "$C" config protocol.file.allow always
   export BASE_SHA HEAD_SHA GH_TOKEN=dummy-secret-token GITHUB_SERVER_URL=https://github.com GIT_CONFIG_GLOBAL=/dev/null; export -n GIT_CONFIG_SYSTEM
 }
-cy_run() { cy_fixture "$1"; run_text "${2:-$CY}" > "$Y/cy.sh"; ( cd "$Y/clone" && bash -e "$Y/cy.sh" ) > "$Y/cy.out" 2>&1; }
+cy_skip() { awk -v e="$2" '$1 == "-" && $2 == "name:" { on = ($3 == e) } on && $1 == "skip:" { v = $2; gsub(/\047/, "", v); print v; found = 1 } END { exit !found }' "$1"; }
+cy_run() { cy_fixture "$1"; CHECK_SKIP=$(cy_skip "${2:-$CY}" "${CY_JOB:-check}") || return 3; export CHECK_SKIP; run_text "${2:-$CY}" > "$Y/cy.sh"; ( cd "$Y/clone" && bash -e "$Y/cy.sh" ) > "$Y/cy.out" 2>&1; }
 cy_run docs; rc=$?
 check "check.yml run lines: a docs-only pull request passes although the base has moved on (the merge-base is the base)" bash -c "[ $rc = 0 ] && grep -q '^CHECKS PASS' '$Y/cy.out'"
 check "check.yml run lines: the token never reaches the output" absent dummy-secret-token "$Y/cy.out"
@@ -1631,6 +1663,12 @@ own_pr docs; rc=$?
 check "this repo's merge gate: a pull request that changes no protected file and weakens no test passes" bash -c "[ $rc = 0 ] && grep -qx 'CHECKS PASS' '$Y/cy.out'"
 own_pr test; rc=$?
 check "this repo's merge gate: a pull request that deletes a test fails" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
+CY_JOB=tests-and-links
+own_pr CLAUDE.md; rc=$?
+check "tests-and-links: a pull request that changes only a protected file passes it" bash -c "[ $rc = 0 ] && grep -qx 'CHECKS PASS' '$Y/cy.out' && ! grep -q 'protected-untouched' '$Y/cy.out'"
+own_pr test; rc=$?
+check "tests-and-links: a pull request that deletes a test fails it" bash -c "[ $rc = 1 ] && grep -q '^FAIL tests-unchanged' '$Y/cy.out'"
+unset CY_JOB
 unset CY_BASE
 
 WR="$Y/wr"; mkdir -p "$WR/.github/scripts" "$WR/template/.github/scripts"
