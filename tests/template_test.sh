@@ -758,7 +758,6 @@ check "new-factory and eval-set are skills with a description and build-slice of
 ARM=docs/plan/mockups/armature.css; DES=.claude/agents/artificer.md; UXS=.claude/skills/ux/SKILL.md
 same_in_root_and_template() { local f; for f in "$@"; do cmp -s "$ROOT/$f" "$T/$f" || { echo "differs: $f"; return 1; }; done; }
 check "artificer.md, ux/SKILL.md and armature.css are byte-identical in root and template" same_in_root_and_template "$DES" "$UXS" "$ARM"
-WAITS=.claude/hooks/cloud-check.sh
 shipped_match() (
   . "$T/.claude/hooks/item-dir.sh" || exit 1
   ROOT=$1 T=$2; all=()
@@ -782,17 +781,19 @@ shipped_match() (
   mapfile -t part < <(cd "$T" && find .claude/hooks ! -type d | sort)
   root_only hooks "${part[@]}"
   mapfile -t part < <(cd "$T" && find .claude/hooks -name '*.sh' -o -name '*.cjs' | sort)
-  printf '%s\n' "${part[@]}" | grep -qxF "$WAITS" || { echo "no scripts found, or the template has no $WAITS"; exit 1; }
-  for f in "${part[@]}"; do [ "$f" = "$WAITS" ] || all+=("$f"); done
+  [ "${#part[@]}" -gt 0 ] || { echo "no script to compare under $T/.claude/hooks"; exit 1; }
+  all+=("${part[@]}")
   same_in_root_and_template "${all[@]}"
 )
-check "every file the template ships under agents and skills, and every script under hooks, is byte-identical at the root, the unwired cloud-check.sh aside, with no link on either side and no other agent, skill or hook file at the root" shipped_match "$ROOT" "$T"
+check "every file the template ships under agents and skills, and every script under hooks, is byte-identical at the root, with no link on either side and no other agent, skill or hook file at the root" shipped_match "$ROOT" "$T"
 drift_caught() (
   rc=0; f=.claude/skills/tdd/SKILL.md; d=$(mktemp -d) || exit 1
   fresh() { rm -rf "$d/r" "$d/t" "$d/moved" && mkdir -p "$d/r" "$d/t" && cp -r "$T/.claude" "$d/t/" && cp -r "$T/.claude" "$d/r/" || rc=1; }
   caught() { ! shipped_match "$d/r" "$d/t" >/dev/null || { echo "not caught: $1"; rc=1; }; }
   fresh; shipped_match "$d/r" "$d/t" >/dev/null || rc=1
   echo drift >> "$d/r/$f"; caught 'a drifted Markdown file'
+  fresh; echo drift >> "$d/r/.claude/hooks/cloud-check.sh"; caught 'a drifted cloud-check.sh'
+  fresh
   rm "$d/r/$f"; caught 'a missing file'
   rm -r "$d"/[rt]/.claude/skills; mkdir "$d"/{r,t}/.claude/skills; caught 'an empty skills folder'
   for p in .claude/agents/extra.md .claude/skills/extra/SKILL.md .claude/hooks/extra.sh; do
@@ -806,7 +807,30 @@ drift_caught() (
   rm -rf "$d"; exit $rc
 )
 check "the root comparison fails on a drifted, missing or root-only file, a link on either side and an empty skills folder" drift_caught
-check "the root's settings.json does not wire cloud-check.sh yet, which is P2-T4 (once it does, drop the exception)" absent -F "${WAITS##*/}" "$ROOT/.claude/settings.json"
+OWNER_REMOVED='["Edit(/.claude/hooks/**)", "Edit(/.claude/agents/**)", "Edit(/.claude/skills/**)", "Edit(/.claude/settings.json)", "Edit(/.claude/settings.local.json)"]'
+root_settings_ok() {
+  local out
+  out=$(jq -rn --slurpfile t "$T/.claude/settings.json" --slurpfile r "$1" --argjson gone "$OWNER_REMOVED" '
+    ($r[0].permissions.deny // []) as $deny
+    | (($t[0].permissions.deny - $gone - $deny)[] | "deny rule missing: \(.)"),
+      (($gone - ($gone - $deny))[] | "deny rule the owner removed is back: \(.)"),
+      (if $r[0].hooks.Stop == $t[0].hooks.Stop and ([$t[0].hooks.Stop[].hooks[].command][2] // "" | contains("cloud-check.sh"))
+       then empty else "Stop hooks differ from the template, or cloud-check.sh is not the third" end)
+  ') && [ -z "$out" ] || { echo "$out"; return 1; }
+}
+check "the root's settings.json has every template deny rule but the five the owner removed, none of those five, and the template's Stop hooks with cloud-check.sh third" root_settings_ok "$ROOT/.claude/settings.json"
+root_settings_caught() (
+  rc=0; s="$ROOT/.claude/settings.json"; d=$(mktemp -d) || exit 1
+  caught() { jq "${@:2}" "$s" > "$d/s.json" && ! root_settings_ok "$d/s.json" >/dev/null || { echo "not caught: $1"; rc=1; }; }
+  root_settings_ok "$s" >/dev/null || rc=1
+  caught 'a missing deny rule' '.permissions.deny -= ["Bash(git merge *)"]'
+  while IFS= read -r rule; do
+    caught "$rule back" --arg rule "$rule" '.permissions.deny += [$rule]'
+  done < <(jq -r '.[]' <<<"$OWNER_REMOVED")
+  caught 'cloud-check.sh not wired' 'del(.hooks.Stop[-1].hooks[-1])'
+  rm -rf "$d"; exit $rc
+)
+check "the root settings.json comparison fails on a missing deny rule, on each of the five coming back and on cloud-check.sh not wired" root_settings_caught
 check "docs/parallel-items.md, which the root skills point to, is byte-identical to the template's" same_in_root_and_template docs/parallel-items.md
 ID_RE='`^[A-Za-z0-9._-]+$`'; ID_DOT='not begin with `-` and not be `.` or `..`'
 check "build-slice states the id rule for task and slice ids, and for a cause" has_all "$BSD/SKILL.md" "Check that \`<task id>\` and \`<slice id>\` match $ID_RE before they go into a command" "matching $ID_RE, never report text"
