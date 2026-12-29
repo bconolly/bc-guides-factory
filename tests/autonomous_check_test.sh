@@ -224,6 +224,10 @@ check "an unknown base is a usage error (exit 2)" bash -c "[ $r = 2 ]"
 check "a missing project is a usage error (exit 2)" bash -c "[ $r = 2 ]"
 ( cd "$W" && bash "$CHK" --bogus ) > "$W/out" 2>&1; r=$?
 check "an unknown argument is a usage error (exit 2)" bash -c "[ $r = 2 ]"
+run --skip protected-untouched
+check "--skip is refused: the unattended run cannot leave out a check (exit 2)" bash -c "[ $(rc) = 2 ] && ! grep -q '^PASS ' '$W/out'"
+mk 36; echo more >> "$P/CLAUDE.md"; good; skip=protected-untouched CHECK_SKIP=protected-untouched run
+check "a skip variable in the environment leaves no check out" failed protected-untouched
 check "the checker names no network tool" bash -c "! grep -qE '\\b(curl|wget|ssh|gh)\\b' '$CHK'"
 
 mk 90; printf '# Plan\n\n| Task id | Name | Slice | AC ids | Files |\n|---|---|---|---|---|\n| T1 | Alpha | S1 | AC-1 | a |\n| T9 | Gamma | S2 | AC-1 | c |\n' > "$P/docs/plan/plan.md"; git -C "$P" add -A; git -C "$P" commit -q -m plan3; BASE=$(git -C "$P" rev-parse HEAD); good; run --slice S1
