@@ -141,8 +141,14 @@ def fake_switch(tmp, state):
             return state.reachable
         return path in {"-r": state.readable, "-w": state.writable}.get(flag, ())
 
-    def kill(uid):
-        state.killed.append((uid, any((tmp / "eval/rag-experiment").glob("*/grade"))))
+    def kill(account):
+        state.killed.append((account.pw_uid, any((tmp / "eval/rag-experiment").glob("*/grade"))))
+
+    def run_as(_account, _find, timeout=None):
+        for path in reversed(isolate.owned(state.uid)):
+            with contextlib.suppress(OSError):
+                path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
+        return 0
 
     return [mock.patch.object(isolate, "agent_account", account),
             mock.patch.object(isolate, "as_user", lambda a: state.used.append(a.pw_uid) or {}),
@@ -150,6 +156,7 @@ def fake_switch(tmp, state):
             mock.patch.object(isolate, "processes_of", lambda uid: state.running),
             mock.patch.object(isolate, "kill_processes", kill),
             mock.patch.object(isolate, "probe", probe),
+            mock.patch.object(isolate, "run_as", run_as),
             mock.patch.object(isolate, "SHARED_TEMPS", (tmp / "shared",)),
             mock.patch.object(isolate, "owner", lambda path: state.uid if path.name.startswith("theirs") else 0),
             mock.patch.object(os, "geteuid", lambda: 0)]
@@ -528,7 +535,7 @@ class AgentUserTest(Experiment):
         (self.here / "tasks/t1/hidden/secret.rs").chmod(0o600)
         self.main()
         self.assertEqual(self.seen()[0]["beside"], ["claude-env", "home", "tmp"])
-        self.assertEqual(self.switch.killed[:3], [(4242, False)] * 3)
+        self.assertEqual(self.switch.killed[:4], [(4242, False)] * 4)
         self.assertTrue(self.graded_env()["here"].startswith(str(self.tmp / "eval/rag-experiment")))
         self.assertEqual(self.rows()[0]["passed"], "True")
 
@@ -725,7 +732,7 @@ class SharedTempTest(Experiment):
 
     def test_root_is_never_swept(self):
         with self.assertRaises(RuntimeError):
-            isolate.sweep(0)
+            isolate.sweep(SimpleNamespace(pw_uid=0))
 
 
 class UserSwitchTest(unittest.TestCase):
@@ -752,15 +759,138 @@ class UserSwitchTest(unittest.TestCase):
                 isolate.give_to(me, Path(tmp) / "tree")
         self.assertEqual(sorted(Path(c.args[0]).name for c in chown.call_args_list), ["a", "b", "link", "tree"])
 
-    def test_leftover_processes_are_found_and_killed(self):
-        self.assertIn(os.getpid(), isolate.processes_of(os.getuid()))
-        child = subprocess.Popen(["sleep", "30"])
-        self.addCleanup(child.kill)
-        with mock.patch.object(isolate, "processes_of", side_effect=[[child.pid], []]):
-            isolate.kill_processes(4242)
-        self.assertEqual(child.wait(timeout=10), -signal.SIGKILL)
-        with self.assertRaises(RuntimeError):
-            isolate.kill_processes(0)
+    def agent(self, uid=4242):
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(isolate, "as_user", lambda a: {"user": a.pw_uid, "group": a.pw_uid}).start()
+        return SimpleNamespace(pw_uid=uid, pw_gid=uid, pw_name="agent")
+
+    def kill_outcomes(self, codes, scans):
+        with mock.patch.object(isolate, "run_as", side_effect=codes) as ran, \
+                mock.patch.object(isolate, "processes_of", side_effect=scans), mock.patch.object(os, "kill") as one:
+            try:
+                isolate.kill_processes(self.agent())
+            finally:
+                one.assert_not_called()
+        return ran
+
+    def test_the_kill_is_one_call_as_the_user_and_the_scan_only_checks_it(self):
+        ran = self.kill_outcomes([0], [[]])
+        cmd = ran.call_args.args[1]
+        self.assertEqual((cmd[:3], cmd[-1]), ([isolate.KILL_PYTHON, "-I", "-c"], "4242"))
+
+    def test_the_kill_is_repeated_when_the_helper_is_killed_or_something_is_left(self):
+        self.assertEqual(self.kill_outcomes([-9, 0], [[]]).call_count, 2)
+        self.assertEqual(self.kill_outcomes([0, 0], [[5], []]).call_count, 2)
+
+    def test_a_helper_that_fails_or_leaves_processes_is_an_error(self):
+        for codes, scans, words in (([3], [[]], "exit 3"), ([1], [[]], "exit 1"),
+                                    ([0] * 100, [[5]] * 100, "still running")):
+            with self.subTest(words=words), self.assertRaisesRegex(RuntimeError, words):
+                self.kill_outcomes(codes, scans)
+
+    def test_a_helper_that_cannot_start_or_hangs_is_an_error(self):
+        for error in (PermissionError("no"), subprocess.TimeoutExpired("kill", 1)):
+            with self.subTest(error=error), mock.patch.object(subprocess, "run", side_effect=error), \
+                    self.assertRaisesRegex(RuntimeError, "helper"):
+                isolate.kill_processes(self.agent())
+
+    def test_root_is_never_killed_or_swept(self):
+        with mock.patch.object(subprocess, "run") as ran:
+            for act in (isolate.kill_processes, isolate.sweep):
+                with self.subTest(act=act.__name__), self.assertRaisesRegex(RuntimeError, "root"):
+                    act(self.agent(0))
+        ran.assert_not_called()
+
+    def helper(self, uid, argument, caps="0000", error="None"):
+        prefix = (f"import io, os\nos.getuid = os.geteuid = lambda: {uid}\n"
+                  f"open = lambda path: io.StringIO('CapEff:\\t{caps}\\n')\n"
+                  f"def fake(*a):\n    print('KILL', *a)\n    if {error}:\n        raise {error}\n"
+                  "os.kill = fake\n")
+        r = subprocess.run([sys.executable, "-I", "-c", prefix + isolate.KILL_ALL, str(argument)],
+                           capture_output=True, text=True)
+        return r.returncode, r.stdout
+
+    def test_the_helper_kills_only_as_the_unprivileged_user_it_was_meant_for(self):
+        self.assertEqual(self.helper(4242, 4242), (0, "KILL -1 9\n"))
+        self.assertEqual(self.helper(4242, 4242, error="ProcessLookupError"), (0, "KILL -1 9\n"))
+        self.assertNotEqual(self.helper(4242, 4242, error="PermissionError")[0], 0)
+        for uid, argument, caps in ((0, 0, "0000"), (0, 4242, "0000"), (4242, 4243, "0000"), (4242, 4242, "0020")):
+            with self.subTest(uid=uid, argument=argument, caps=caps):
+                self.assertEqual(self.helper(uid, argument, caps), (3, ""))
+
+    def spare_user(self):
+        if os.geteuid() != 0:
+            self.skipTest("needs root to start processes as a spare user")
+        account = pwd.getpwnam("nobody")
+        if isolate.processes_of(account.pw_uid):
+            self.skipTest("nobody has other processes, which the test would kill")
+        return account
+
+    def test_a_chain_that_forks_and_exits_does_not_survive(self):
+        account = self.spare_user()
+        chain = ("import os, time\nend = time.time() + 15\nwhile time.time() < end:\n"
+                 "    if os.fork():\n        os._exit(0)\n    os.write(1, b'.')\n")
+        for round_ in range(3):
+            with self.subTest(round=round_), tempfile.TemporaryFile() as beat:
+                subprocess.Popen([isolate.KILL_PYTHON, "-I", "-c", chain], stdout=beat, cwd="/", env={},
+                                 start_new_session=True, **isolate.as_user(account)).wait()
+                self.assertTrue(wait_for(lambda: os.fstat(beat.fileno()).st_size > 0))
+                isolate.kill_processes(account)
+                size = os.fstat(beat.fileno()).st_size
+                time.sleep(0.3)
+                self.assertEqual(os.fstat(beat.fileno()).st_size, size)
+
+    def test_the_sweep_deletes_as_the_user_and_keeps_what_a_link_points_to(self):
+        if os.geteuid() == 0:
+            account = self.spare_user()
+        else:
+            account = pwd.getpwuid(os.getuid())
+            self.addCleanup(mock.patch.stopall)
+            mock.patch.object(isolate, "as_user", lambda a: {}).start()
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chmod(tmp, 0o755)
+            shared, victim = Path(tmp) / "shared", Path(tmp) / "victim"
+            write(victim, {"keep": "mine"})
+            shared.mkdir()
+            shared.chmod(0o1777)
+            make = 'mkdir "$1/d" && echo x > "$1/d/f" && ln -s "$2" "$1/link"'
+            subprocess.run(["sh", "-c", make, "sh", str(shared), str(victim)], check=True, cwd="/",
+                           **isolate.as_user(account))
+            with mock.patch.object(isolate, "SHARED_TEMPS", (shared,)), \
+                    mock.patch.object(subprocess, "run", wraps=subprocess.run) as ran:
+                isolate.sweep(account)
+            self.assertEqual(list(shared.iterdir()), [])
+            self.assertEqual((victim / "keep").read_text(), "mine")
+            self.assertEqual([c.args[0][0] for c in ran.call_args_list], ["/usr/bin/find"])
+            self.assertEqual(ran.call_args.kwargs.get("user", os.getuid()), account.pw_uid)
+
+
+class ProbeTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(isolate, "as_user", lambda a: {})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.me = pwd.getpwuid(os.getuid())
+
+    def test_environment_and_folder_reach_the_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = os.path.realpath(tmp)
+            check = '[ "$X" = 1 ] && [ "$(pwd -P)" = "$D" ]'
+            env = {"X": "1", "D": folder, "PATH": os.defpath}
+            self.assertTrue(isolate.probe(self.me, "sh", "-c", check, env=env, cwd=folder))
+            self.assertFalse(isolate.probe(self.me, "sh", "-c", check, env={**env, "X": "2"}, cwd=folder))
+
+    def test_a_missing_program_or_a_timeout_is_a_no(self):
+        self.assertFalse(isolate.probe(self.me, "no-such-program-here"))
+        with mock.patch.object(isolate, "PROBE_TIMEOUT", 0.2):
+            self.assertFalse(isolate.probe(self.me, "sleep", "5"))
+
+    def test_a_check_that_could_not_run_is_not_read_as_safe(self):
+        for cmd in (("test", "-r", "/x"), ("test", "-w", "/x"), ("sudo", "-n", "-l")):
+            for error in (subprocess.TimeoutExpired("c", 1), PermissionError("no"), OSError("no")):
+                with self.subTest(cmd=cmd, error=error), mock.patch.object(subprocess, "run", side_effect=error), \
+                        self.assertRaisesRegex(RuntimeError, "could not check"):
+                    isolate.probe(self.me, *cmd)
 
 
 class ScriptTest(unittest.TestCase):
