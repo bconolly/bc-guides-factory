@@ -735,7 +735,144 @@ class SharedTempTest(Experiment):
             isolate.sweep(SimpleNamespace(pw_uid=0))
 
 
+TELLS_APART = 'echo lint_ok=true\ntest -f "$1/src/answer.rs"\n'
+
+
+class QualifyTest(Experiment):
+    def setUp(self):
+        super().setUp()
+        self.hidden(TELLS_APART)
+
+    def hidden(self, script, task="t1"):
+        write(self.here, {f"tasks/{task}/hidden_tests.sh": script})
+
+    def qualify(self, *args):
+        out = io.StringIO()
+        argv = ["run.py", "--qualify", "--agent-user", "agent", *args]
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                run.main()
+                return 0, out.getvalue()
+            except SystemExit as stop:
+                return stop.code, out.getvalue()
+
+    def output(self, half, task="t1"):
+        return (self.runs / f"{task}-qualify-{half}.hidden.txt").read_text()
+
+    def test_a_task_that_tells_start_from_finished_qualifies_without_any_claude_run(self):
+        write(self.here, {"tasks.csv": "task_id,dir,status\nt1,tasks/t1,draft\n"})
+        code, out = self.qualify()
+        self.assertEqual((code, out), (0, "t1: qualifies\n"))
+        self.assertEqual(self.seen(), [])
+        self.assertFalse((self.runs / "results.csv").exists())
+        self.assertNotIn("claude", [p[0][0] for p in self.switch.probes])
+        for half in ("start", "finished"):
+            self.assertIn("lint_ok=true", self.output(half))
+        self.assertEqual(self.switch.used, [4242, 4242])
+
+    def test_each_half_is_graded_on_the_tree_a_run_would_get(self):
+        finished = commit(self.repo, {"crates/new/src/lib.rs": "real"})
+        write(self.here, {"tasks/t1/task.env": f"REPO=rust\nBASE_COMMIT={self.base}\nHEAD_COMMIT={finished}\n"})
+        self.hidden('cd "$1"\necho lint_ok=true\nfind . -path ./.git -prune -o -type f -print\n'
+                    'echo "lib=$(cat crates/new/src/lib.rs) start=$(cat src/lib.rs)"\ntest -f src/answer.rs\n')
+        self.assertEqual(self.qualify()[0], 0)
+        start, done = self.output("start"), self.output("finished")
+        self.assertIn("lib= start=start\n", start)
+        self.assertIn("lib=real start=start\n", done)
+        self.assertNotIn("./src/answer.rs", start)
+        self.assertIn("./src/answer.rs\n", done)
+        for text in (start, done):
+            self.assertNotIn(".claude", text)
+            self.assertNotIn("docs/plan", text)
+
+    def test_the_half_that_went_wrong_is_named(self):
+        cases = {"echo lint_ok=true\n": "at the start the hidden tests passed",
+                 "echo lint_ok=true\nexit 101\n": "with the finished code the hidden tests failed"}
+        for script, words in cases.items():
+            self.hidden(script)
+            with self.subTest(words=words):
+                code, out = self.qualify()
+                self.assertEqual(out, f"t1: does not qualify: {words}\n")
+                self.assertEqual(code, "Not qualified: t1")
+
+    def test_an_error_at_the_start_is_never_a_fail_at_the_start(self):
+        cases = {"echo lint_ok=true\nsleep 30\n": "timed out", "echo lint_ok=true\nexit 127\n": "exit 127",
+                 "echo lint_ok=true\nexit 126\n": "exit 126", "echo lint_ok=true\nkill -9 $$\n": "exit -9",
+                 "exit 1\n": "no lint_ok line"}
+        for broken, words in cases.items():
+            self.hidden(f'if [ ! -f "$1/src/answer.rs" ]; then\n{broken}fi\necho lint_ok=true\n')
+            with self.subTest(words=words), mock.patch.object(run, "GRADE_TIMEOUT", 2):
+                code, out = self.qualify()
+                self.assertEqual(code, "Not qualified: t1")
+                self.assertRegex(out, f"^t1: does not qualify: error at the start: .*{words}.*\n$")
+
+    def test_a_grading_error_is_reported_and_leaves_no_old_output_to_read(self):
+        self.qualify()
+        (self.here / "tasks/t1/hidden_tests.sh").unlink()
+        code, out = self.qualify()
+        self.assertEqual(code, "Not qualified: t1")
+        for half in ("at the start", "with the finished code"):
+            self.assertIn(f"error {half}: could not be graded", out)
+        self.assertEqual(list(self.runs.glob("*.hidden.txt")), [])
+
+    def test_a_broken_task_does_not_stop_the_others(self):
+        write(self.here, {"tasks.csv": "task_id,dir,status\nt0,tasks/t0,draft\nt1,tasks/t1,ready\n"
+                                       "t2,tasks/t2,draft\n",
+                          "tasks/t2/task.env": "REPO=rust\nBASE_COMMIT=HEAD\n"})
+        code, out = self.qualify()
+        self.assertEqual(code, "Not qualified: t0, t2")
+        lines = out.splitlines()
+        self.assertRegex(lines[0], "^t0: does not qualify: error: .*task.env")
+        self.assertRegex(lines[2], "^t2: does not qualify: error: .*BASE_COMMIT")
+        self.assertEqual(lines[1], "t1: qualifies")
+        self.assertEqual(self.qualify("--tasks", "t1"), (0, "t1: qualifies\n"))
+
+    def test_the_agent_user_is_required_and_checked(self):
+        with mock.patch.object(sys, "argv", ["run.py", "--qualify"]), self.assertRaisesRegex(SystemExit, "--agent-user"):
+            run.main()
+        with mock.patch.object(self.switch, "readable", {self.here / "tasks"}):
+            self.assertRegex(self.qualify()[0], "can read")
+        self.assertFalse(list(self.runs.glob("*.hidden.txt")))
+
+    def test_flags_that_do_not_go_together_are_refused(self):
+        for argv in (["--qualify", "--dry-run"], ["--dry-run"]):
+            with self.subTest(argv=argv), mock.patch.object(sys, "argv", ["run.py", *argv]), \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+                run.main()
+            self.assertEqual(stop.exception.code, 2)
+
+
+class StoppingTest(Experiment):
+    def test_processes_are_killed_before_a_run_folder_is_removed(self):
+        kills = []
+        root = self.tmp / "eval/rag-experiment"
+        with mock.patch.object(isolate, "kill_processes", lambda a: kills.append(any(root.glob("run-*")))), \
+                mock.patch.object(run, "run_one", side_effect=RuntimeError("boom")), \
+                self.assertRaisesRegex(SystemExit, "boom"):
+            self.main()
+        self.assertEqual(kills[-2:], [True, False])
+
+    def test_the_checks_before_the_first_paid_run_unwind_on_a_signal(self):
+        caught = []
+
+        def check(*_args):
+            caught.extend(signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP))
+
+        with mock.patch.object(run, "check_tools", check):
+            self.main()
+        self.assertEqual(len(caught), 2)
+        self.assertNotIn(signal.SIG_DFL, caught)
+
+
 class UserSwitchTest(unittest.TestCase):
+    def test_the_scan_finds_a_live_process(self):
+        self.assertIn(os.getpid(), isolate.processes_of(os.getuid()))
+
+    def test_a_probe_runs_the_command_as_the_agent_user(self):
+        with mock.patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=0)) as ran:
+            self.assertTrue(isolate.probe(self.agent(), "test", "-r", "/x", env={"PATH": "/bin"}))
+        self.assertEqual((ran.call_args.kwargs["user"], ran.call_args.kwargs["group"]), (4242, 4242))
+
     def test_a_worktree_has_both_of_its_git_folders_protected(self):
         with tempfile.TemporaryDirectory() as tmp:
             main = Path(tmp).resolve() / "main"

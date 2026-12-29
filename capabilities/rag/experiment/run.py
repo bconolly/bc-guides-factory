@@ -3,6 +3,10 @@
     python experiment/run.py --model <model-id> --dry-run          # print the plan only
     python experiment/run.py --model <model-id> --tasks rust-01,rust-06 --reps 1 --approved-runs 6
     python experiment/run.py --model <model-id> --approved-runs N  # N = the number still to do
+    python experiment/run.py --qualify --agent-user NAME [--tasks rust-01]  # no claude, no cost
+
+--qualify takes tasks of any status. A task qualifies only if its hidden tests fail on the tree a run
+starts from and pass on the finished code, both graded as a paid run is. Output: runs/<task>-qualify-*.
 
 Per run it: builds a one-commit copy of the task's BASE_COMMIT outside this checkout
 (under ARMATURE_EVAL_ROOT, default ~/.armature-eval), applies the arm,
@@ -46,6 +50,7 @@ COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 CLAUDE_TIMEOUT = GRADE_TIMEOUT = 60 * 60
 MAX_TURNS, DEFAULT_BUDGET_USD = 40, "2"
 CAPS = ("error_max_budget_usd", "error_max_turns")
+LINT_LINE = re.compile(r"^lint_ok=(true|false)$", re.M)
 KILL_WAIT = 30
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep"
 DENIED_TOOLS = "WebFetch,WebSearch,Task,Agent"
@@ -107,15 +112,28 @@ def exit_on_signals():
             signal.signal(s, handler)
 
 
-def prepare_work(tree: Path, repo: str, tenv: dict, tdir: Path, arm: str) -> None:
+@contextlib.contextmanager
+def run_folder(root: Path, prefix: str, account):
+    """A new folder for one run, removed only once the agent user has nothing running."""
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=root, ignore_cleanup_errors=True) as tmp:
+        folder = Path(tmp)
+        folder.chmod(0o711)
+        try:
+            yield folder
+        finally:
+            isolate.kill_processes(account)
+
+
+def prepare_work(tree: Path, repo: str, tenv: dict, tdir: Path, arm: str, finished: bool = False) -> None:
+    """The tree a run starts from, or with `finished` the finished code, which the start files must not overwrite."""
     tree.mkdir()
-    tar = isolate.git(repo, "archive", "--format=tar", tenv["BASE_COMMIT"])
+    tar = isolate.git(repo, "archive", "--format=tar", tenv["HEAD_COMMIT" if finished else "BASE_COMMIT"])
     with tarfile.open(fileobj=io.BytesIO(tar)) as archive:
         archive.extractall(tree, filter="data")
     leave_out(tree)
     isolate.lay(repo, tenv["HEAD_COMMIT"], tree, lambda name: Path(name).name in MANIFESTS)
     start = tdir / "start"
-    for f in start.rglob("*"):
+    for f in [] if finished else start.rglob("*"):
         if f.is_file():
             isolate.put(tree, f.relative_to(start).as_posix(), f.read_bytes())
     if arm == "C":
@@ -191,19 +209,25 @@ def reported(out: dict, usage: dict) -> bool:
     return bool(out.get("total_cost_usd")) or any(v for k, v in usage.items() if k.endswith("_tokens"))
 
 
+def run_hidden(tdir: Path, repo: str, commit: str, run_dir: Path, run_id: str, account) -> tuple[int | None, str]:
+    """Grades run_dir/tree: the hidden tests' exit code (None on timeout) and what they printed."""
+    isolate.kill_processes(account)
+    tree = run_dir / "tree"
+    isolate.reset_for_grading(repo, commit, tree)
+    isolate.give_to(account, tree)
+    isolate.stage_hidden(tdir, run_dir / "grade")
+    env = isolate.grade_environment(run_dir / "grade-env", account)
+    isolate.give_to(account, run_dir / "grade-env")
+    code, out, err = run_bounded(["bash", str(run_dir / "grade/hidden_tests.sh"), str(tree)], run_dir,
+                                 GRADE_TIMEOUT, env, account)
+    (RUNS / f"{run_id}.hidden.txt").write_text(out + err)
+    return code, out
+
+
 def grade(tdir: Path, repo: str, commit: str, run_dir: Path, run_id: str, account) -> tuple[bool, str]:
     """Never raises for what a run did to its tree: the run is paid for, so its row must still be written."""
     try:
-        isolate.kill_processes(account)
-        tree = run_dir / "tree"
-        isolate.reset_for_grading(repo, commit, tree)
-        isolate.give_to(account, tree)
-        isolate.stage_hidden(tdir, run_dir / "grade")
-        env = isolate.grade_environment(run_dir / "grade-env", account)
-        isolate.give_to(account, run_dir / "grade-env")
-        code, out, err = run_bounded(["bash", str(run_dir / "grade/hidden_tests.sh"), str(tree)], run_dir,
-                                     GRADE_TIMEOUT, env, account)
-        (RUNS / f"{run_id}.hidden.txt").write_text(out + err)
+        code, out = run_hidden(tdir, repo, commit, run_dir, run_id, account)
         return code == 0, out
     except Exception as error:
         print(f"WARNING: {run_id} could not be graded and counts as a fail: {error}", file=sys.stderr)
@@ -282,6 +306,53 @@ def pending(plan: list[tuple[str, str, int]], recorded: list[dict]) -> list[tupl
     return [(t, arm, rep) for t, arm, rep in plan if (t, arm, str(rep)) not in done]
 
 
+def hidden_outcome(code: int | None, out: str) -> str:
+    """"passed" or "failed" only if the script got as far as a verdict, otherwise why it is an error."""
+    if code is None:
+        return "the hidden tests timed out"
+    if not LINT_LINE.search(out):
+        return f"the script printed no lint_ok line (exit {code})"
+    if code < 0 or code >= 126:  # the shell's codes for a command that could not run, and signals
+        return f"the script could not run (exit {code})"
+    return "passed" if code == 0 else "failed"
+
+
+def grade_half(task: dict, finished: bool, repos: dict, root: Path, account) -> str:
+    tdir = HERE / task["dir"]
+    tenv = read_env(tdir / "task.env")
+    run_id = f"{task['task_id']}-qualify-{'finished' if finished else 'start'}"
+    (RUNS / f"{run_id}.hidden.txt").unlink(missing_ok=True)
+    repo = repos[tenv["REPO"]]
+    try:
+        with run_folder(root, "qualify-", account) as folder:
+            prepare_work(folder / "tree", repo, tenv, tdir, "A", finished)
+            return hidden_outcome(*run_hidden(tdir, repo, tenv["HEAD_COMMIT"], folder, run_id, account))
+    except Exception as error:
+        return f"could not be graded: {' '.join(str(error).split())}"
+    finally:
+        isolate.clean_up(account)
+
+
+def qualify_task(task: dict, repos: dict, root: Path, account) -> str:
+    """What stops the task from qualifying, or nothing."""
+    problems = []
+    for where, finished, wanted in (("at the start", False, "failed"), ("with the finished code", True, "passed")):
+        got = grade_half(task, finished, repos, root, account)
+        if got not in ("passed", "failed"):
+            problems.append(f"error {where}: {got}")
+        elif got != wanted:
+            problems.append(f"{where} the hidden tests {got}")
+    return "; ".join(problems)
+
+
+def task_error(task: dict, repos: dict) -> str:
+    try:
+        check_task(task, repos)
+    except (SystemExit, OSError) as error:
+        return f"error: {error}"
+    return ""
+
+
 def budget_usd(text: str) -> float:
     with contextlib.suppress(ValueError):
         if 0 < float(text) <= isolate.run_cap():
@@ -304,8 +375,9 @@ def positive_int(text: str) -> int:
 
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True, help="pin one model id for every run")
-    ap.add_argument("--tasks", help="comma-separated task ids (default: all with status=ready)")
+    ap.add_argument("--model", help="pin one model id for every run")
+    ap.add_argument("--qualify", action="store_true", help="check the tasks, with no claude run")
+    ap.add_argument("--tasks", help="comma-separated task ids (default: all with status=ready; --qualify: all)")
     ap.add_argument("--arms", type=arm_list, default=",".join(ARMS))
     ap.add_argument("--reps", type=positive_int, default=3)
     ap.add_argument("--seed", type=int, default=20261122)
@@ -313,27 +385,64 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--approved-runs", type=int, help="paid runs the owner approved: must equal the number to do")
     ap.add_argument("--agent-user", help="user kept for the runs, that cannot read the tasks, results or source repos")
     ap.add_argument("--dry-run", action="store_true")
-    return ap.parse_args()
+    a = ap.parse_args()
+    if a.qualify and a.dry_run:
+        ap.error("--qualify has no --dry-run")
+    if not (a.qualify or a.model):
+        ap.error("the following arguments are required: --model")
+    return a
 
 
-def select_tasks(wanted: str | None) -> dict[str, dict]:
+def select_tasks(wanted: str | None, any_status: bool = False) -> dict[str, dict]:
     with (HERE / "tasks.csv").open() as f:
         tasks = list(csv.DictReader(f))
     if not wanted:
-        return {t["task_id"]: t for t in tasks if t["status"] == "ready"}
+        return {t["task_id"]: t for t in tasks if any_status or t["status"] == "ready"}
     keep = set(wanted.split(","))
     unknown = keep - {t["task_id"] for t in tasks}
     if unknown:
         raise SystemExit(f"Unknown task ids in --tasks: {sorted(unknown)}")
     tasks = [t for t in tasks if t["task_id"] in keep]
     draft = [t["task_id"] for t in tasks if t["status"] != "ready"]
-    if draft:  # e.g. the pilot's default tasks: never spend money on a half-written task
+    if draft and not any_status:  # e.g. the pilot's default tasks: never spend money on a half-written task
         raise SystemExit(f"Refusing: not status=ready in tasks.csv: {draft}. Finish them first (README, Experiment step 1).")
     return {t["task_id"]: t for t in tasks}
 
 
+def agent_name(a: argparse.Namespace) -> str:
+    if not a.agent_user:
+        raise SystemExit("Refusing: paid runs and --qualify need --agent-user NAME, a user kept for the runs")
+    return a.agent_user
+
+
+def set_up(repos: dict, agent_user: str):
+    """The work root and the agent account, once that user is shown to be shut out of the answers."""
+    root = isolate.work_root(FACTORY)
+    RUNS.mkdir(exist_ok=True)
+    protected = isolate.protected_paths(HERE / "tasks", RUNS, FACTORY, repos)
+    return root, isolate.check_agent(agent_user, protected, root)
+
+
+def qualify(agent_user: str, tasks: dict) -> None:
+    repos = read_env(HERE / "repos.env")
+    root, account = set_up(repos, agent_user)
+    broken = {task_id: task_error(task, repos) for task_id, task in tasks.items()}
+    failed = []
+    with exit_on_signals():
+        for task_id, task in tasks.items():
+            problem = broken[task_id] or qualify_task(task, repos, root, account)
+            print(f"{task_id}: " + (f"does not qualify: {problem}" if problem else "qualifies"), flush=True)
+            if problem:
+                failed.append(task_id)
+    if failed:
+        raise SystemExit(f"Not qualified: {', '.join(failed)}")
+
+
 def run_experiment() -> None:
     a = parse_args()
+    if a.qualify:
+        qualify(agent_name(a), select_tasks(a.tasks, any_status=True))
+        return
     tasks = select_tasks(a.tasks)
     plan = plan_runs(list(tasks), a.arms, a.reps, a.seed)
     results = RUNS / "results.csv"
@@ -352,18 +461,14 @@ def run_experiment() -> None:
     if a.approved_runs != len(todo):
         raise SystemExit(f"Refusing: these runs cost money. Once the owner approves them, pass --approved-runs {len(todo)}")
 
-    if not a.agent_user:
-        raise SystemExit("Refusing: paid runs need --agent-user NAME, a user kept for the runs")
+    agent_name(a)
     run_paid(a, tasks, todo, results)
 
 
 def check_tools(tasks: list[dict], arms: list[str], repos: dict, root: Path, account) -> None:
     """Refuses before the first paid run what would make runs fail or leave arm B without its library."""
     for task in tasks:
-        isolate.kill_processes(account)
-        with tempfile.TemporaryDirectory(prefix="check-", dir=root) as tmp:
-            check = Path(tmp)
-            check.chmod(0o711)
+        with run_folder(root, "check-", account) as check:
             tdir = HERE / task["dir"]
             tenv = read_env(tdir / "task.env")
             tree = check / "tree"
@@ -390,28 +495,25 @@ def run_paid(a: argparse.Namespace, tasks: dict, todo: list, results: Path) -> N
         check_task(t, repos)
     if "C" in a.arms and not (HERE / "arms/static_snippets.md").exists():
         raise SystemExit("Build arm C first: python experiment/arms/build_static_claude_md.py")
-    root = isolate.work_root(FACTORY)
-    RUNS.mkdir(exist_ok=True)
-    protected = isolate.protected_paths(HERE / "tasks", RUNS, FACTORY, repos)
-    account = isolate.check_agent(a.agent_user, protected, root)
-    try:
-        check_tools([tasks[t] for t in dict.fromkeys(t for t, _, _ in todo)], a.arms, repos, root, account)
-    finally:
-        isolate.clean_up(account)
-    new_file = not results.exists()
-    with results.open("a", newline="") as f, exit_on_signals():
-        w = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n")
-        if new_file:
-            w.writeheader()
-        for i, (task_id, arm, rep) in enumerate(todo, 1):
-            print(f"[{i}/{len(todo)}] {task_id} arm {arm} rep {rep}", flush=True)
-            try:
-                with tempfile.TemporaryDirectory(prefix="run-", dir=root, ignore_cleanup_errors=True) as tmp:
-                    Path(tmp).chmod(0o711)
-                    w.writerow(run_one(Path(tmp), tasks[task_id], arm, rep, a.model, repos, a.max_budget_usd, account))
-                    f.flush()
-            finally:
-                isolate.clean_up(account)
+    root, account = set_up(repos, a.agent_user)
+    with exit_on_signals():
+        try:
+            check_tools([tasks[t] for t in dict.fromkeys(t for t, _, _ in todo)], a.arms, repos, root, account)
+        finally:
+            isolate.clean_up(account)
+        new_file = not results.exists()
+        with results.open("a", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n")
+            if new_file:
+                w.writeheader()
+            for i, (task_id, arm, rep) in enumerate(todo, 1):
+                print(f"[{i}/{len(todo)}] {task_id} arm {arm} rep {rep}", flush=True)
+                try:
+                    with run_folder(root, "run-", account) as folder:
+                        w.writerow(run_one(folder, tasks[task_id], arm, rep, a.model, repos, a.max_budget_usd, account))
+                        f.flush()
+                finally:
+                    isolate.clean_up(account)
 
 
 def main() -> None:
