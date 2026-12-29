@@ -2,6 +2,10 @@
 
 No new component or data store. gitleaks 8.30.1 is already the template's pinned tool.
 
+## How to run it
+
+n/a
+
 ## SG1: secret scan in this repo
 
 - A new workflow, `.github/workflows/secrets.yml`, with one job, `secrets`: read-only, full history, no stored credentials, the same install and scan lines as the template's `ci.yml`. A test compares the two, so the version cannot drift.
@@ -21,7 +25,7 @@ A separate pull request in that repo, on branch `claude/project-thread-fmomj1`. 
 
 Known risk: that repo's tests open ports on `127.0.0.1` and start headless Chrome. On a Mac the sandbox may block both. The settings reference lists `sandbox.network.allowLocalBinding` for the ports; nothing was found about Chrome. A cloud session cannot test this, so T4 runs on the owner's Mac. If the tests fail there, the fix is that setting or an unsandboxed run that asks first, and the owner picks.
 
-## SG3: agent tools check (recommended: park)
+## SG3: agent tools check (parked by the owner on 29/12/2026)
 
 - `template/.github/scripts/check-agent-tools.py`, run in the `security` job. It reads tracked files only, starts no server and uses no network.
 - It reads every tracked `.mcp.json`, and `enabledPlugins`, `extraKnownMarketplaces` and `enableAllProjectMcpServers` in `.claude/settings.json`.

@@ -1,0 +1,2 @@
+| Task | Status | Turn | Verdicts |
+|---|---|---|---|

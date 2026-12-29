@@ -1,6 +1,6 @@
 # Intent: close three security gaps (FEAT-security-gaps)
 
-Status: draft, waiting for the owner's approval.
+Status: approved by the owner on 29/12/2026, without SG3.
 
 On 29/12/2026 the owner asked for a check of a "15 AI security projects" post against Armature, then for a plan for the three fixes it suggested. Checked against `main` at 86ebb05, and `armature-monitor` at 13bcec8.
 
@@ -12,7 +12,7 @@ What the planning found:
 
 - gitleaks 8.30.1 over every branch flags 3 strings here and 6 in `armature-monitor`. All 9 are made-up values in tests or fixtures. Without an ignore list, the scan would fail on its first run in both repos.
 - The upgrade would keep `armature-monitor`'s own `ci.yml`, so its security job has to be added by hand.
-- Gap 3 is smaller than it looked. A pull request that changes `.mcp.json` or `.claude/` already fails the PR check until the owner reviews it, and neither repo has a root `.mcp.json` today. Claude recommends parking it until a project first adds a third-party server.
+- Gap 3 is smaller than it looked. A pull request that changes `.mcp.json` or `.claude/` already fails the PR check until the owner reviews it, and neither repo has a root `.mcp.json` today. The owner parked it on 29/12/2026 until a project first adds a third-party server.
 
 - Out of scope: prompt filtering, a tamper-evident log, compliance mapping, and the root git rules here (already approved, in FEAT-close).
-- Success: AC-1 to AC-10 in `plan.md`.
+- Success: AC-1 to AC-7 in `plan.md`.
