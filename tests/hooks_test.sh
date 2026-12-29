@@ -1505,6 +1505,25 @@ rs_repo; rm -rf "$RT/r/.claude"; rs_commit; RSB=$(rsg rev-parse HEAD); ln -s src
 check "review-scope: an added link named .claude is task" scope_is 'task: .claude|0'
 rs_repo; ln -s src "$RT/r/cfg"; rs_commit; RSB=$(rsg rev-parse HEAD); put src/a.txt
 check "review-scope: a change behind an ordinary link is slice" scope_is 'slice|0'
+rs_links() {
+  rs_repo; rm -rf "$RT/r/.claude"
+  while [ $# -gt 0 ]; do mkdir -p "$(dirname "$RT/r/$1")"; ln -s "$2" "$RT/r/$1"; shift 2; done
+}
+rs_based() { rs_commit; RSB=$(rsg rev-parse HEAD); }
+rs_links .claude conf conf/hooks ../other; put conf/kept.md; put other/x; rs_based; put other/x
+check "review-scope: a change behind a link inside a protected link's target is task" scope_is 'task: other/x|0'
+rs_links .claude via/x via deep; put deep/x/f; rs_based; put deep/x/f; rs_commit
+check "review-scope: a change behind a link whose target passes through a link is task" scope_is 'task: deep/x/f|0'
+for item in docs docs/plan docs/plan/items/FEAT-a; do
+  rs_links; mkdir -p "$(dirname "$RT/r/$item")"; ln -s "$(sed 's|[^/]*/|../|g;s|[^/]*$||' <<<"$item")store" "$RT/r/$item"
+  case $item in docs) d=store/plan ;; docs/plan) d=store ;; *) d=store ;; esac
+  put "$d/plan.md"; put "$d/progress.md"; rs_based; put "$d/progress.md"
+  check "review-scope: progress behind a $item link is slice" scope_is 'slice|0'
+  put "$d/plan.md"
+  check "review-scope: the plan behind a $item link is task" scope_is "task: $d/plan.md|0"
+done
+rs_links; put conf/kept.md; ln -s "$RT/r/conf" "$RT/r/.claude"; rs_based; put conf/kept.md
+check "review-scope: an absolute link into the repository is followed on disk" scope_is 'task: conf/kept.md|0'
 rs_one_line() {
   local f got
   for f in '.claude/a b' $'.claude/a\nslice' '.claude/q"u' $'.claude/caf\xc3\xa9' '.claude/-n' $'-x/.claude/y' $'.claude/e\e[2J'; do
@@ -1562,7 +1581,7 @@ check "review-scope: PROTECTED covers the pattern files and the script itself" p
 rs_git_fails() {
   local what got
   rs_ignoring '.claude/x'; put .claude/x; mkdir -p "$RT/bin"
-  for what in '*check-ignore*' '*--show-prefix*' '*--show-toplevel*' '*hash-object*' '*cat-file*' '*merge-base*' '*base_:*' '*diff-index*' '*--cached*' '*--others*' '*ls-files?-z?-v*'; do
+  for what in '*check-ignore*' '*--show-prefix*' '*--show-toplevel*' '*hash-object*' '*cat-file*' '*merge-base*' '*base_:*' '*diff-index*' '*--cached*' '*--others*' '*ls-files?-z?-v*' '*ls-tree*'; do
     [ "$what" != '*base_:*' ] || what="*$RSB:*"
     fake_git "$RT/bin" "$what" || return 1
     got=$(PATH="$RT/bin:$PATH" rs "$RSB")
