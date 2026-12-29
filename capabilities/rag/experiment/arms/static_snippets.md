@@ -198,16 +198,6 @@ mod tests {
 
     // In a real crate, put this in migrations/0001_todos.sql and use
     // #[sqlx::test] (it runs ./migrations automatically).
-        Ok(res.rows_affected() == 1)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // In a real crate, put this in migrations/0001_todos.sql and use
-    // #[sqlx::test] (it runs ./migrations automatically).
     const SCHEMA: &str =
         "CREATE TABLE todos (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, done BOOLEAN NOT NULL DEFAULT false)";
 
@@ -229,72 +219,161 @@ mod tests {
 }
 ```
 
-### tokio background worker with CancellationToken and graceful shutdown
-When to use: Spawning a long-running tokio task (poller, ticker, queue consumer) that must stop cleanly on shutdown. Uses tokio::select! on token.cancelled() and an interval, returns a JoinHandle, and is tested deterministically with tokio::time::pause.
+### Typed config from environment variables with defaults, testable without set_var
+When to use: Loading service configuration (port, database URL, log level, feature flags) from environment variables into a typed struct with defaults and clear errors. Takes a lookup function so tests pass a HashMap instead of calling std::env::set_var, which is unsafe in edition 2024 and racy across tests.
 ```rust
-use std::time::Duration;
+#[derive(Debug, PartialEq)]
+pub struct Config {
+    pub port: u16,
+    pub database_url: String,
+    pub log_level: String,
+    pub enable_metrics: bool,
+}
 
-use tokio::{sync::mpsc, task::JoinHandle, time};
-use tokio_util::sync::CancellationToken;
+impl Config {
+    pub fn from_env() -> Result<Self, String> {
+        Self::from_lookup(|k| std::env::var(k).ok())
+    }
 
-/// Sends a tick number every `period` until cancelled. Returns how many ticks were sent.
-pub fn spawn_ticker(
-    period: Duration,
-    tx: mpsc::Sender<u64>,
-    cancel: CancellationToken,
-) -> JoinHandle<u64> {
-    tokio::spawn(async move {
-        let mut interval = time::interval(period);
-        interval.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
-        let mut n = 0;
-        loop {
-            tokio::select! {
-                // `biased` checks cancellation first, so shutdown wins a tie.
-                biased;
-                _ = cancel.cancelled() => break,
-                _ = interval.tick() => {
-                    n += 1;
-                    if tx.send(n).await.is_err() {
-                        break; // receiver dropped: nothing left to do
-                    }
-                }
-            }
-        }
-        n
-    })
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let port = match get("PORT") {
+            Some(v) => v.parse().map_err(|_| format!("PORT must be a number, got {v:?}"))?,
+            None => 8080,
+        };
+        let database_url = get("DATABASE_URL").ok_or("DATABASE_URL is required")?;
+        let log_level = get("LOG_LEVEL").unwrap_or_else(|| "info".into());
+        let enable_metrics = matches!(get("ENABLE_METRICS").as_deref(), Some("1" | "true" | "yes"));
+        Ok(Config { port, database_url, log_level, enable_metrics })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
-    #[tokio::test(start_paused = true)]
-    async fn stops_on_cancel() {
-        let (tx, mut rx) = mpsc::channel(16);
-        let cancel = CancellationToken::new();
-        let handle = spawn_ticker(Duration::from_secs(1), tx, cancel.clone());
-
-        // First tick fires immediately, then one per second of (paused, auto-advanced) time.
-        assert_eq!(rx.recv().await, Some(1));
-        assert_eq!(rx.recv().await, Some(2));
-        cancel.cancel();
-
-        let sent = time::timeout(Duration::from_secs(5), handle).await.unwrap().unwrap();
-        assert!(sent >= 2);
+    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> =
+            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        move |k| map.get(k).cloned()
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn stops_when_receiver_dropped() {
-        let (tx, rx) = mpsc::channel(1);
-        drop(rx);
-        let handle = spawn_ticker(Duration::from_millis(10), tx, CancellationToken::new());
-        assert_eq!(handle.await.unwrap(), 1);
+    #[test]
+    fn defaults_apply() {
+        let c = Config::from_lookup(env(&[("DATABASE_URL", "postgres://x")])).unwrap();
+        assert_eq!(c.port, 8080);
+        assert_eq!(c.log_level, "info");
+        assert!(!c.enable_metrics);
+    }
+
+    #[test]
+    fn overrides_and_flags() {
+        let c = Config::from_lookup(env(&[("DATABASE_URL", "pg"), ("PORT", "3000"), ("ENABLE_METRICS", "true")])).unwrap();
+        assert_eq!((c.port, c.enable_metrics), (3000, true));
+    }
+
+    #[test]
+    fn errors_are_specific() {
+        assert_eq!(Config::from_lookup(env(&[])).unwrap_err(), "DATABASE_URL is required");
+        assert!(Config::from_lookup(env(&[("DATABASE_URL", "pg"), ("PORT", "x")])).unwrap_err().contains("PORT"));
+    }
+}
+```
+
+### Hand-written error enum with Display, std::error::Error and From, no thiserror
+When to use: A domain or library crate that keeps zero dependencies, so there is no thiserror or anyhow. Write the error enum by hand with a fixed Display text per variant (safe to show to a user), impl std::error::Error with source(), and From conversions so ? works, then test the messages.
+```rust
+use std::fmt;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum UploadError {
+    Empty,
+    TooLarge { size_bytes: u64 },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum AppError {
+    NotFound,
+    Upload(UploadError),
+}
+
+// Fixed, secret-free messages: the HTTP layer can show these as they are.
+impl fmt::Display for UploadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            UploadError::Empty => write!(f, "the video is empty"),
+            UploadError::TooLarge { size_bytes } => write!(f, "the video is too large ({size_bytes} bytes)"),
+        }
+    }
+}
+
+impl fmt::Display for AppError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AppError::NotFound => write!(f, "no such post"),
+            AppError::Upload(e) => write!(f, "upload refused: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for UploadError {}
+
+impl std::error::Error for AppError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            AppError::Upload(e) => Some(e),
+            AppError::NotFound => None,
+        }
+    }
+}
+
+// Lets `?` convert an UploadError inside a function returning AppError.
+impl From<UploadError> for AppError {
+    fn from(e: UploadError) -> Self {
+        AppError::Upload(e)
+    }
+}
+
+pub fn check_size(size_bytes: u64) -> Result<u64, UploadError> {
+    match size_bytes {
+        0 => Err(UploadError::Empty),
+        n if n > 1_000 => Err(UploadError::TooLarge { size_bytes: n }),
+        n => Ok(n),
+    }
+}
+
+pub fn accept(size_bytes: u64) -> Result<u64, AppError> {
+    Ok(check_size(size_bytes)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::error::Error;
+
+    #[test]
+    fn messages_are_fixed_text() {
+        assert_eq!(AppError::NotFound.to_string(), "no such post");
+        assert_eq!(UploadError::Empty.to_string(), "the video is empty");
+        assert_eq!(
+            AppError::Upload(UploadError::TooLarge { size_bytes: 2_000 }).to_string(),
+            "upload refused: the video is too large (2000 bytes)"
+        );
+    }
+
+    #[test]
+    fn question_mark_converts_and_keeps_the_source() {
+        let err = accept(0).unwrap_err();
+        assert_eq!(err, AppError::Upload(UploadError::Empty));
+        assert_eq!(err.source().unwrap().to_string(), "the video is empty");
+        assert!(AppError::NotFound.source().is_none());
+        assert_eq!(accept(10), Ok(10));
     }
 }
 ```
 
 ### serde model with validated newtypes via try_from, deny_unknown_fields and unit tests
-When to use: Deserialising request or config JSON where fields must be validated at parse time (email format, numeric range). Uses
+When to use: Deserialising request or config JSON where fields must be validated at parse time (email format, numeric range). Uses #[serde(try_from = "String")] newtypes so invalid data never becomes a value, plus deny_unknown_fields and defaults, with unit tests for good and bad input.
 ```rust
 use serde::{Deserialize, Serialize};
 
@@ -319,75 +398,6 @@ impl From<Email> for String {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "u8")]
-pub struct Age(u8);
-
-impl TryFrom<u8> for Age {
-    type Error = String;
-    fn try_from(n: u8) -> Result<Self, Self::Error> {
-        if (13..=120).contains(&n) { Ok(Age(n)) } else { Err(format!("age {n} out of range 13..=120")) }
-    }
-}
-
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct SignUp {
-    pub email: Email,
-    pub age: Age,
-    #[serde(default)]
-    pub wants_newsletter: bool,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_and_normalises_valid_input() {
-        let s: SignUp = serde_json::from_str(r#"{"email":" Ada@Example.com ","age":36}"#).unwrap();
-        assert_eq!(s.email, Email("ada@example.com".into()));
-        assert!(!s.wants_newsletter);
-    }
-
-    #[test]
-    fn rejects_bad_email_with_message() {
-        let err = serde_json::from_str::<SignUp>(r#"{"email":"nope","age":36}"#).unwrap_err();
-        assert!(err.to_string().contains("invalid email"));
-    }
-
-    #[test]
-    fn rejects_out_of_range_age_and_unknown_fields() {
-        assert!(serde_json::from_str::<SignUp>(r#"{"email":"a@b.co","age":5}"#).is_err());
-        assert!(serde_json::from_str::<SignUp>(r#"{"email":"a@b.co","age":20,"admin":true}"#).is_err());
-    }
-
-    #[test]
-    fn round_trips_camel_case() {
-        let s = SignUp { email: Email("a@b.co".into()), age: Age(20), wants_newsletter: true };
-        let json = serde_json::to_string(&s).unwrap();
-        assert_eq!(json, r#"{"email":"a@b.co","age":20,"wantsNewsletter":true}"#);
-    }
-}
-```
-
-### Refactor a dependency behind a trait and test with a hand-written fake
-When to use: Making code that calls an external service (email, HTTP API, clock) unit-testable. Extract a trait, make the service generic over it, and in tests use a small fake that records calls in a Mutex<Vec> and can be told to fail. No mocking crate needed.
-```rust
-pub trait Mailer {
-    fn send(&self, to: &str, subject: &str) -> Result<(), String>;
-}
-
-pub struct Signup<M: Mailer> {
-    mailer: M,
-}
-
-impl<M: Mailer> Signup<M> {
-    pub fn new(mailer: M) -> Self {
-        Self { mailer }
-    }
-
-    /// Registers a user and sends a welcome email. Mail failure is reported, not fatal.
     pub fn register(&self, email: &str) -> Result<bool, String> {
         if !email.contains('@') {
             return Err(format!("bad email {email}"));
