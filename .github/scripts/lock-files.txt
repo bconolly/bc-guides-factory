@@ -1,0 +1,8 @@
+# Lock files that carry no reviewable lines, one exact file name per line, matched at any depth.
+Cargo.lock
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+npm-shrinkwrap.json
+bun.lock
+bun.lockb
