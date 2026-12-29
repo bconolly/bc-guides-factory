@@ -8,3 +8,4 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 |----|------|---------|----------|--------|
 | FEAT-yagni-T1-sec-2 | FEAT-yagni-T1 | the YAGNI line names a criterion or a CLAUDE.md rule as reasons to keep a part, not a STRIDE mitigation, so a control needed only by security.md could be listed as left out (.claude/agents/magos.md:19) | inquisitor | fixed in FEAT-yagni-T2 |
 | FEAT-yagni-T2-sec-4 | FEAT-yagni-T2 | the status cell of the "Magos to the plan" row still says open (planned) and is to be set to mitigated when the item closes (docs/plan/items/FEAT-yagni/security.md) | inquisitor | open |
+| FEAT-yagni-T3-sec-3 | FEAT-yagni-T3 | rows 57 to 61 of the shared security plan describe the removed engine and cite tests/fsm_test.sh, so they are to be updated when the item closes (docs/plan/security.md:57) | inquisitor | open |
