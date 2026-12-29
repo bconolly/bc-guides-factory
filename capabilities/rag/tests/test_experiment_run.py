@@ -1145,6 +1145,12 @@ class TaskDatabaseTest(Experiment):
         self.assertEqual([cmd[1] for cmd, _ in probes], ["postgres://db.invalid/x"] * 2)
         self.assertEqual(sorted("CARGO_TARGET_DIR" in env for _, env in probes), [False, True])
 
+    def test_the_database_check_passes_only_on_the_port_of_the_database_that_is_reset(self):
+        self.need_database()
+        self.main()
+        self.assertEqual({cmd[-1] for cmd, _, _ in self.switch.probes if cmd[0] == "psql"},
+                         {f"select 1/(current_setting('port')='{run.TASK_DB_PORT}')::int"})
+
     def test_a_task_that_needs_the_database_is_refused_without_one(self):
         self.need_database()
         cases = {"cannot run psql": mock.patch.object(self.switch, "broken", {"psql"}),
@@ -1183,6 +1189,7 @@ class ResetScriptTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([c.split()[0] for c in calls],
                          ["pg_dropcluster", "pg_createcluster", "pg_ctlcluster", "su", "su"])
+        self.assertIn(f"pg_createcluster -p {run.TASK_DB_PORT} ", " ".join(calls) + " ")
         self.assertEqual(calls[0], "pg_dropcluster --stop 16 ragtasks")
         self.assertIn("-p 5440", calls[1])
         self.assertTrue(calls[1].endswith("16 ragtasks"))

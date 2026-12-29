@@ -57,6 +57,7 @@ LINT_LINE = re.compile(r"^lint_ok=(true|false)$", re.M)
 KILL_WAIT = 30
 RESET_TIMEOUT = 5 * 60
 RESET_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+TASK_DB_PORT = 5440  # of the cluster reset-task-db.sh makes; a test holds the two together
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep"
 DENIED_TOOLS = "WebFetch,WebSearch,Task,Agent"
 BASH_COMMANDS = ("cargo build", "cargo check", "cargo clippy", "cargo fmt", "cargo test", "cargo nextest run",
@@ -581,7 +582,9 @@ def check_database(task_id: str, environments: tuple[dict, ...], tree: Path, acc
         url = env.get("DATABASE_URL")
         if not url:
             raise RuntimeError(f"Refusing: {task_id} needs the database, and DATABASE_URL is not set and exported")
-        isolate.require(account, "psql against DATABASE_URL", ["psql", url, "-Atc", "select 1"], env, tree)
+        # Dividing by zero fails the check on any other server, which would never be wiped.
+        isolate.require(account, f"psql against DATABASE_URL on port {TASK_DB_PORT}",
+                        ["psql", url, "-Atc", f"select 1/(current_setting('port')='{TASK_DB_PORT}')::int"], env, tree)
 
 
 def run_paid(a: argparse.Namespace, tasks: dict, todo: list, results: Path) -> None:
