@@ -90,10 +90,11 @@ stat -c %a "$(dirname "$0")" > "$2/copy-mode"
 cat "$2/fail-lines"; echo "CHECKS FAIL"; exit 1
 STUB
 : > "$P/.github/scripts/check-patterns.sh"
+init_repo() { git -C "$1" init -q "${@:2}" . && git -C "$1" add -A && commit "$1" -m base; }
 stub_repo() {
   local at="$1${2:+/$2}"
   mkdir -p "$at/.github/scripts"; [ "$at" = "$P" ] || cp "$P"/.github/scripts/check*.sh "$at/.github/scripts/"
-  git -C "$1" init -q . && git -C "$1" add -A && commit "$1" -m base
+  init_repo "$1"
 }
 stub_repo "$P"; git -C "$P" update-ref refs/remotes/origin/main HEAD
 echo "pass" > "$P/verdict"; echo "FAIL tests-kept: a test was weakened" > "$P/fail-lines"
@@ -213,10 +214,11 @@ git -C "$O" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master
 PROJ="$O" run
 check "origin/HEAD is preferred over origin/main" ev '[ "$(cat "$O/base-seen")" = "$c0" ]'
 
-SRC="$W/src"; mkdir -p "$SRC/.github/scripts" "$SRC/tests"
-cp "$ROOT"/template/.github/scripts/check.sh "$ROOT"/template/.github/scripts/check-patterns.sh "$SRC/.github/scripts/"
-printf 'test("a", () => { assert(1) })\ntest("b", () => { assert(2) })\n' > "$SRC/tests/a.test.js"
-git -C "$SRC" init -q -b main .; git -C "$SRC" add -A; git -C "$SRC" -c user.email=t@t -c user.name=t commit -q -m base
+scripts_into() { mkdir -p "$2" && cp "$1"/check.sh "$1"/check-patterns.sh "$2/"; }
+two_tests() { mkdir -p "$1/tests" && printf 'test("a", () => { assert(1) })\ntest("b", () => { assert(2) })\n' > "$1/tests/a.test.js"; }
+weaken() { printf 'test("a", () => { assert(1) })\n' > "$1/tests/a.test.js" && commit "$1" -am "weaken a test"; }
+SRC="$W/src"; scripts_into "$ROOT/template/.github/scripts" "$SRC/.github/scripts"; two_tests "$SRC"
+init_repo "$SRC" -b main
 CL="$W/clone"; git clone -q "$SRC" "$CL" 2>/dev/null
 GC() { git -C "$CL" -c user.email=t@t -c user.name=t "$@"; }
 echo "== fresh clone transcript =="
@@ -225,7 +227,7 @@ REMOTE= PROJ="$CL" run; echo "no variable: exit $RC, stdout '$OUT', stderr '$ERR
 check "clone: without the variable exit 0 and no output" ev '[ "$RC$OUT$ERR" = 0 ]'
 PROJ="$CL" run; echo "clean clone: exit $RC, stdout '$OUT', stderr '$ERR'"
 check "clone: with the variable a clean clone exits 0 and prints nothing" ev '[ "$RC$OUT$ERR" = 0 ]'
-printf 'test("a", () => { assert(1) })\n' > "$CL/tests/a.test.js"; GC commit -q -am "weaken a test"
+weaken "$CL"
 for i in 1 2 3; do PROJ="$CL" run; echo "weakened test, run $i: exit $RC, stderr '$ERR'"; [ "$i" = 1 ] && { rc1=$RC; err1=$ERR; }; done
 check "clone: a commit that weakens a test exits 2 with the FAIL line shown" ev '[ "$rc1" = 2 ] && [[ "$err1" == "FAIL tests-unchanged: "*"tests/a.test.js"* ]]'
 PROJ="$CL" run; echo "after the cap: exit $RC, stdout '$OUT'"
@@ -269,6 +271,36 @@ check "property (12 edits, seed $SEED): with a weakened test, any working-tree e
 reset_count; GC revert --no-edit HEAD >/dev/null; PROJ="$CL" run
 check "clone: reverting the weakened test exits 0 again" ev '[ "$RC$OUT$ERR" = 0 ]'
 check "property (12 edits, seed $SEED): on a clean clone, any working-tree edit to the two scripts still exits 0" scripts_follow_base 0
+
+wrapper_files() { scripts_into "$ROOT/.github/scripts" "$1/.github/scripts" && two_tests "$1"; }
+template_files() { scripts_into "$ROOT/template/.github/scripts" "$1/template/.github/scripts"; }
+based() { init_repo "$1" && git -C "$1" update-ref refs/remotes/origin/main HEAD; }
+quiet_script() { mkdir -p "$1/.github/scripts" && printf 'touch "%s"\nexit 0\n' "$2" > "$1/.github/scripts/check.sh" && : > "$1/.github/scripts/check-patterns.sh"; }
+caught_weak() { [ "$RC" = 2 ] && [[ "$ERR" == "FAIL tests-unchanged: "*"tests/a.test.js"* ]]; }
+not_run() { [ "$RC" = 0 ] && [ -z "$ERR" ] && [[ "$(jq -r .systemMessage <<<"$OUT")" == *"not run"* ]]; }
+
+WR="$W/wrapper"; wrapper_files "$WR"; template_files "$WR"; based "$WR"
+reset_count; PROJ="$WR" run
+check "wrapper: a clean repo exits 0 and prints nothing" ev '[ "$RC$OUT$ERR" = 0 ]'
+weaken "$WR"; reset_count; PROJ="$WR" run
+check "wrapper: a weakened test exits 2 with the FAIL line" caught_weak
+quiet_script "$WR/template" "$W/copy-ran"; reset_count; PROJ="$WR" run
+check "wrapper: the working copy of the template scripts is never run" ev 'caught_weak && [ ! -e "$W/copy-ran" ]'
+git -C "$WR" checkout -q -- template
+quiet_script "$W/shared/template" "$W/planted-ran"; mkdir -p "$W/shared/tmp"; TMPDIR="$W/shared/tmp" PROJ="$WR" run
+check "wrapper: a script planted beside the temporary folder is not run" ev 'caught_weak && [ ! -e "$W/planted-ran" ]'
+
+OWN="$W/own"; scripts_into "$ROOT/template/.github/scripts" "$OWN/.github/scripts"; two_tests "$OWN"
+quiet_script "$OWN/template" "$W/unrelated-ran"; based "$OWN"; weaken "$OWN"; reset_count; PROJ="$OWN" run
+check "a full check.sh runs itself, not an unrelated template/ folder's" ev 'caught_weak && [ ! -e "$W/unrelated-ran" ]'
+
+BARE="$W/bare"; wrapper_files "$BARE"; based "$BARE"; template_files "$BARE"; weaken "$BARE"; reset_count; PROJ="$BARE" run
+check "wrapper: no template scripts at the base says the check was not run" not_run
+
+LOOP="$W/loop"; wrapper_files "$LOOP"; scripts_into "$ROOT/.github/scripts" "$LOOP/template/.github/scripts"; based "$LOOP"
+reset_count; TMPDIR="$W/shared/tmp" PROJ="$LOOP" run
+check "wrapper: a wrapper in the template's place is not run either" ev 'not_run && [ ! -e "$W/planted-ran" ]'
+reset_count
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
