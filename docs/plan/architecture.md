@@ -1,31 +1,8 @@
-# Architecture: state machines
+# Architecture: state machines and parallel items
 
-## Parts
-- `docs/machines/<name>.json`: one table per machine (states, events, guards, terminal states). The single source of truth.
-- Engine: a small Python module over stdlib `sqlite3`, behind a thin `fsm.sh` wrapper so Bash hooks can call it. `transition <machine> <id> <event>` validates against the table and commits state plus a history row in one transaction.
-- Export: JSONL of the history, committed. Replaying it rebuilds the database.
-- Views: `progress.md` and a compact state file are generated from the store (the guard test keeps reading task rows).
-- Linter: unreachable states, dead ends, non-determinism, unknown events.
-- Diagrams: Mermaid generated from the tables; CI compares against the committed copy.
+State machines are design guidance, not an engine (FEAT-yagni, at the end of this file).
 
-## Machines
-- `task`: planned, building, in-review, fix, done, blocked-on-owner (after review turn 3).
-- `plan-approval`: draft, approved, stale (plan.md hash changes).
-- `slice`: building, judged-pass, judged-fail.
-- `run` (later): resume point for unattended runs.
-
-## Slices
-- P1 Parallel items (before S1): per-item plan folders and markers under `docs/plan/items/<id>/`, gate resolves the item from branch `item/<id>`, skills use the item's paths. S1 then writes `progress.md` for the current item. Detail: `parallel-items-proposal.md`.
-- S1 Task lifecycle: engine, task table, linter, property tests, progress.md view, one-off migration of existing rows.
-- S2 Approval and slice machines, hooks moved onto the engine.
-- S3 Diagram generation and CI drift check.
-- S4 Template skill and `tdd` update.
-- S5 `eval-set` re-run.
-
-## Open items
-- Read `progress-check.sh`, `review-check.sh` and `tests/hillclimb_state_test.sh` before fixing S1 tasks.
-- Check whether `hypothesis` is acceptable for Python property tests (dependency rule). Not checked.
-- Security: hooks are fail-closed; security-plan STRIDE rows still to settle (database file tampering, wrapper injection via event names, hook fails open if Python is missing).
+- P1 Parallel items: per-item plan folders and markers under `docs/plan/items/<id>/`, gate resolves the item from branch `item/<id>`, skills use the item's paths. Detail: `parallel-items-proposal.md`.
 
 # Long runs (S10 to S14) architecture
 
@@ -325,7 +302,7 @@ Added 22/12/2026. AC-82 to AC-86.
 - Baseline: the `bash` job took a median of 1288 s over its last 10 passing runs. In run 51154417456 the slowest suites were `install` 563 s, `root_upgrade` 215 s, `harness_guard` 157 s and `replay` 153 s.
 - `tests/run-all.sh` stays the one list of suites. It takes `ARMATURE_SHARD=<i>/<n>` and assigns suites to shards from measured weights, with a default weight for a suite that has none, so a new suite always lands in one shard. Weights affect balance only, never whether a suite runs.
 - `tests/install_test.sh` takes `ARMATURE_INSTALL_PART=1` or `2`, cut at the "a replaced or kept settings.json" section (about 299 s and 264 s). Helpers and constants used by both parts move above the cut. The file is not moved or re-indented, so the diff stays small.
-- `test.yml`: a new `suites` job runs 4 shards with `fail-fast: false`. The `bash` job keeps the direct guard step, which `tests/ci_test.sh` requires. The shards skip the repeat of `harness_guard` with an exact `ARMATURE_SKIP_GUARD=1`, like `ARMATURE_SKIP_FSM`. `harness_guard` stays in the suite list, so a local full run is unchanged.
+- `test.yml`: a new `suites` job runs 4 shards with `fail-fast: false`. The `bash` job keeps the direct guard step, which `tests/ci_test.sh` requires. The shards skip the repeat of `harness_guard` with an exact `ARMATURE_SKIP_GUARD=1`. `harness_guard` stays in the suite list, so a local full run is unchanged.
 - Separate runners rather than parallel suites on one runner, so timing-sensitive suites do not compete for the same cores.
 - `cancel-in-progress` becomes true for pull requests only. The Windows jobs run one PowerShell version per matrix entry.
 
@@ -395,7 +372,7 @@ Run by the main session with git 2.43.0 on this repo's history since the Baselin
 
 - AC-87: The guard fails, naming the task and the file, when a gate test file changes in a merge in a way a clean merge of that file would not, by a mode change, through a rename, or under a name with special characters, and that task has no reasoned row.
 - AC-88: When tasks share a base, a commit goes to the task whose recorded head holds it, then to a task with no usable head. An uncommitted edit never goes to a finished task. A later change to `check-patterns.sh` needs a reasoned row from its own task.
-- AC-89: Any added, removed, reordered or respelled line in the `bash` or `fsm` job of `test.yml`, or in `check.yml`, fails the CI suite. Comments and blank lines are the only exception.
+- AC-89: Any added, removed, reordered or respelled line in `test.yml` or `check.yml` fails the CI suite. Comments and blank lines are the only exception.
 - AC-90: A workflow check that looks for forbidden text fails when its search cannot run, for example on an unreadable file.
 - AC-91: After the `check.yml` steps run in the test, neither the token nor its base64 form is in the output, apart from the one mask line, and the clone's git config holds no auth header.
 - AC-92: The suite fails when `PROTECTED` gains a class that no sample path covers, and when part 2 of the installer suite uses a function defined only in part 1.
@@ -714,7 +691,7 @@ Added 27/12/2026. The full design is in the item's archived `architecture.md`. `
 Added 27/12/2026.
 
 - **`capabilities/_lib/proc.sh`** is the one place that starts and stops process groups. It uses `setsid` when present, otherwise `perl` with `POSIX::setsid` and `exec`, which keeps the process ID. With neither, the runner refuses.
-- **Benchmark tools** (`replay.sh`, `run-pilot.sh`) still require real `setsid`, because they have other Mac gaps.
+- **Replay** (`replay.sh`) still requires real `setsid`, because it has other Mac gaps.
 - **CI:** the `macos` job in `test.yml` runs the three autonomous tests with `/bin/bash` and a fake claude.
 - **Not proven:** claude's login with the cleared environment, the macOS sandbox with these settings, and `git commit` inside it.
 
@@ -759,3 +736,15 @@ Added 29/12/2026. Wording in three agents and the `build-slice` skill, and one s
 - **Run-time check:** after each task `review-scope.sh <base>`, run from the base commit, compares every changed, uncommitted and untracked path with `PROTECTED` in `check-patterns.sh`. Anything but `slice` sends everything built so far to both reviewers at once and the rest of the slice goes per task.
 - **Record:** a built task waits as `building` with `waits for slice review`. All rows reach `done` together with one `head:`. After an interrupted fix round both reviewers do a `full review`.
 - **Limits:** the script cannot see that ordinary code deletes data, so the plan line and the reviewers cover that. It can miss a change behind a link already in the base, or one hidden by Git settings. A slice with one code task and other documents gets no line, so it is reviewed per task. Resuming an interrupted fix round has not been tried in a real run. Most tasks in this repo change protected files and stay per task.
+
+# Build only what is needed now (FEAT-yagni) architecture
+
+Added 29/12/2026. No component, dependency or data store is added.
+
+- **YAGNI:** `magos` keeps only parts that trace to an acceptance criterion, a rule in `CLAUDE.md` or a security control in the plan, and lists the rest under "Left out, not needed yet".
+- **State machines:** `magos` asks for one table of states, events and allowed moves when there are three or more states or a wrong move would cause harm. It names the end states, failed and refused ones too. `property-tests.md` says to try every state with every event.
+- **Engine removed:** `scripts/fsm/`, `docs/machines/`, `tests/fsm_test.sh`, the `fsm` job and `ARMATURE_SKIP_FSM`. `harness_guard` is the one suite the shards skip, and `tests/ci_test.sh` checks that it runs in the `bash` job.
+- **Benchmark:** the pilot and hill-climb tools are removed, and the capability has no `run` command. Kept: `replay.sh`, `replay-summary.sh`, `audit.sh`, `replay/` and `plan-template.md`, which holds the task table header `replay.sh` reads. No helper in `capabilities/_lib/` was removed.
+- **ET-2 and ET-7** test code that is gone from `main`. Replay takes both the code and the tests from the commits in each `task.env`, and both still qualified on 29/12/2026.
+- **Sandbox message:** when `srt` will not start, the message no longer names a guide file. It ships with `active-security`, now 0.3.2.
+- **Limits:** the YAGNI and state machine lines are instructions with text checks, not controls. Git keeps the removed code.

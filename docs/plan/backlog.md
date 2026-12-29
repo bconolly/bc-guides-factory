@@ -74,14 +74,11 @@ Overlaps `FEAT-installer` and `FEAT-easy-install`, so settle those first.
 
 - 26/12/2026, owner ("Yes please"), Osmani review, tip 1: for projects with an app, once the first slice is accepted, offer `/run-skill-generator` so the "How to run it" steps that worked become a project skill the owner reads before it is committed. Not for Armature itself, which has no app. Check first that the command exists in the installed Claude Code.
 
-### 12. State machines S2 to S5
+### 12. State machines: guidance, not an engine
 
-S2 waits for the owner to accept S1. #169 is parked.
+Built in `FEAT-yagni` (#251), 29/12/2026. It replaced slices S2 to S5 and #169.
 
-- 25/12/2026, switch to one plan per feature: later state machine slice S2, no task rows yet, planned after the owner accepts S1. #169 (state machines S2, AC-10) stays parked. AC-10: Later slice S2: the plan-approval and slice machines, and `.claude/` hooks calling the engine and failing closed. Planned after the owner accepts S1. Carries these rows of `deferred.md`, still true on 25/12/2026: S1-T2-code-6, S1-T2-sec-3, S1-T2-sec-9, S1-T5-code-7, S1-T5-sec-2, S1-T5-sec-3.
-- 25/12/2026, switch to one plan per feature: later state machine slice S3, no task rows yet, planned after S2. AC-11: Later slice S3: Mermaid diagrams generated from the tables, and a CI check that fails when a committed diagram drifts from its table. Carries these rows of `deferred.md`, still true on 25/12/2026: S1-T2-sec-5, S1-T3-sec-2, S1-T3-sec-9, S1-T3-sec-10, S1-T5-sec-4.
-- 25/12/2026, switch to one plan per feature: later state machine slice S4, no task rows yet, planned after S3. AC-12: Later slice S4: a `state-machines` skill and a `tdd` addition for installed projects, with the exhaustive transition test pattern for Rust `proptest` and TypeScript `fast-check`.
-- 25/12/2026, switch to one plan per feature: later state machine slice S5, no task rows yet, planned after S4. AC-13: Later slice S5: `docs/eval-tasks.md` is re-run after the agent and skill edits, and the result is recorded in `docs/evals.md`.
+- 29/12/2026, owner ("it's a design philosophy and better helps guide the factory toward outcomes but happy for it to be guidance"), YAGNI review: the `magos` and the `tdd` guide say when and how to use a state machine, and the engine is removed. The older slices S2 to S5 are in this file's git history. Their carried findings are settled in `FEAT-yagni-T4`: S1-T2-code-6, S1-T2-sec-3, S1-T2-sec-5, S1-T2-sec-9, S1-T3-sec-2, S1-T3-sec-9, S1-T3-sec-10, S1-T5-code-7, S1-T5-sec-2, S1-T5-sec-3, S1-T5-sec-4.
 
 ### Not ranked yet: from FEAT-ci-gates
 
@@ -103,9 +100,19 @@ S2 waits for the owner to accept S1. #169 is parked.
 - 28/12/2026, owner ("Sounds good"), dependency graph review: plans miss files. In `armature-monitor`, 37 of 62 finished tasks that changed app code also changed existing files their plan did not list. The first idea, telling the `magos` to search for what uses the code each task changes, did not help in a trial the same day: six finished BladeTrack tasks were planned again from their starting code, and the runs named 48 of the 58 existing files really changed with that step and 50 without it. One run each, so a small sample. Do not add it. The trial of code intelligence plugins is dropped too.
 - 28/12/2026, owner ("Yes"), from the same trial: check each task's Files column against the code just before the task is built, and write full paths. Both sets of trial runs did this. Read by hand, the original BladeTrack plans, written before some of that code existed, covered about 26 of the same 58 files. Not known: how much came from the timing, the full paths or the review findings in the brief.
 
+### Not ranked yet: from the YAGNI review
+
+- 29/12/2026, owner ("Replay only" and "Planning only" on decision cards): remove the benchmark pilot and hill-climb tools, and add a YAGNI line for the `magos`. Built in `FEAT-yagni` (#251), with item 12.
+- 29/12/2026, owner ("Finish and run it" on a decision card): fill in the 24 draft tasks of the `rag` experiment (`capabilities/rag/experiment/`) and run it, to learn whether the snippet library saves tokens or rework. It needs its own plan, and the owner approves the number of paid runs first.
+
 ## Postponed
 
 Not dropped for good. Not ranked.
 
 - 17/12/2026, belai-additions architecture (Q9): a template CI job that runs `run-tests.sh` for non-Rust stacks. Owner chose none for now.
 - 11/12/2026, unhobbling architecture: measuring tasks from the owner's own projects (intake, fixture check, secret scan), dropped from S1 by the owner.
+- 29/12/2026, owner ("Maybe later" on a decision card), YAGNI review: the spending gateway, `FEAT-gateway` (S17 to S20). Look again after the first real unattended run. Runs already have a US$5 limit each.
+
+## Dropped
+
+- 29/12/2026, owner ("If not, happy for it to go"), YAGNI review: a YAML header on every file (S34-T1 to S34-T4 in `FEAT-headers`). Agent tracking does not use it. Agent and skill files keep the header Claude Code needs.

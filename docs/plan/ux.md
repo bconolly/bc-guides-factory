@@ -1,43 +1,9 @@
-# UX: state machine engine (command line)
+# UX: parallel items
 
-No screens. The users are the owner and agents in the owner's session. Mockups are terminal output, written before the criteria.
-
-## Mockups
-
-A legal transition prints the new state and the row it wrote:
-
-    $ fsm.sh transition task S1-T1 built --role developer --note "head: 5b0306c"
-    task S1-T1: building -> built (history #14)
-
-An illegal event, an unknown name or the wrong role changes nothing and exits non-zero:
-
-    $ fsm.sh transition task S1-T1 done --role developer
-    refused: event "done" is not allowed from "building" for role "developer"
-
-The compact state agents read, one line per open task:
-
-    $ fsm.sh state task
-    S1-T1 reviewing turn 1
-
-The table linter:
-
-    $ fsm.sh lint docs/machines/task.json
-    ok: 5 states, 7 events, no unreachable state, no dead end, no ambiguity
-
-    $ fsm.sh verify
-    FAIL: history #9 does not match its hash chain
+AC-1 to AC-13 described the state machine engine, which FEAT-yagni removed on 29/12/2026. Their ids are not used again.
 
 ## Acceptance criteria
 
-- AC-1: `fsm.sh transition <machine> <id> <event> --role <role>` moves an item along the table in `docs/machines/<machine>.json` and prints the old and new state. An event that is not allowed from the current state, an unknown machine, id or event, or a role the table does not allow for that event exits non-zero and leaves the state and history unchanged.
-- AC-2: `docs/machines/task.json` defines the task states `building`, `built`, `reviewing`, `reviewed` and `done`, with the events, roles and owner-only moves from `docs/plan/security.md`. `fsm.sh lint` exits non-zero on an unreachable state, a dead end that is not terminal, two transitions for one state and event, or an unknown role or state name.
-- AC-3: A transition writes the new state and its history row in one transaction, and each history row holds the hash of the row before it. `fsm.sh verify` exits non-zero when a row is edited, removed or reordered.
-- AC-4: `fsm.sh export` writes the history as JSONL. `fsm.sh rebuild` recreates a database from that export with the same state for every item, and `verify` replays the export and compares it with the database.
-- AC-5: `fsm.sh progress` generates `docs/plan/progress.md` rows in the existing format (id, state, turn, cell). The hooks `progress-check.sh` and `review-check.sh` and the tests that read the file accept a generated file unchanged.
-- AC-6: `fsm.sh state <machine>` prints one short line per item that is not terminal, so an agent reads state without reading `progress.md` or the plan.
-- AC-7: Hostile input is refused with no change to state or history: shell or SQL metacharacters in the machine, id, event or role; control characters or a token-shaped string in a note; a note that is too long.
-- AC-8: A one-off `fsm.sh import-progress` reads the existing `docs/plan/progress.md` and records each row as an imported transition, keeping the row's original cell text as its note. The generated file then reproduces every row's id, state and turn.
-- AC-9: If Python or the database is missing, unreadable or fails `verify`, `fsm.sh` exits non-zero with a clear message and writes nothing.
 - AC-14: With a `docs/plan/items/` folder, the plan gate maps branch `item/<id>` (id matches `^[A-Za-z0-9._-]+$`) to `docs/plan/items/<id>/` and lets code edits through only when that item's marker matches that item's `plan.md` hash. On a branch that is neither `item/<id>` nor named on line 4 of exactly one item's marker, only `docs/plan/` may be edited.
 - AC-15: Editing or un-approving one item's plan never blocks code edits on another item's branch.
 - AC-16: `plan-approval` and `bugfix` write, check and delete only the current item's marker.
@@ -46,10 +12,6 @@ The table linter:
 - AC-19: Branch names or ids with `..`, `/` beyond the `item/` prefix, control characters or non-ASCII are refused, and the gate fails closed.
 - AC-20: With a `docs/plan/items/` folder, a change to the shared files (`intent.md`, `architecture.md`, `security.md`) blocks code edits on every item branch until the owner re-approves, and an item's marker must carry that item's id on its own line.
 - AC-21: The Stop hooks `progress-check.sh` and `review-check.sh` read the current item's `progress.md` (resolved by one shared helper from branch `item/<id>`, with the same id rule, git command and symlink refusals as the gate) when `docs/plan/items/` exists. On any other branch they check the root `docs/plan/progress.md`, and exit 0 only when that file is absent. The item's sidecar is `docs/plan/.progress-seen-<id>`, covered by the gate's existing `docs/plan/.progress-seen*` rule. A missing helper blocks with a clear reason. The `settings.json` ask rule also covers `docs/plan/items/*/APPROVED`. With no `items/` folder they behave as today.
-- AC-10: Later slice S2: the plan-approval and slice machines, and `.claude/` hooks calling the engine and failing closed. Planned after the owner accepts S1.
-- AC-11: Later slice S3: Mermaid diagrams generated from the tables, and a CI check that fails when a committed diagram drifts from its table.
-- AC-12: Later slice S4: a `state-machines` skill and a `tdd` addition for installed projects, with the exhaustive transition test pattern for Rust `proptest` and TypeScript `fast-check`.
-- AC-13: Later slice S5: `docs/eval-tasks.md` is re-run after the agent and skill edits, and the result is recorded in `docs/evals.md`.
 
 # Long runs (S10 to S14): acceptance criteria
 
@@ -79,7 +41,7 @@ No screens and no new flow, so no mockups. The criteria come from the deferred r
 - AC-32: The template and unattended deny lists also block the combined, reordered and long spellings of force push, prune push, forced clean, forced branch delete, forced checkout and discarding switch that are named in S15-T2. A test matches example commands against the deny list and shows that a plain `git push`, with or without a branch name, stays allowed. `template/docs/bash-sandbox.md` names the spellings that still get through.
 - AC-33: The cloud Stop hook runs the check scripts from the base commit, so editing or deleting them in the session cannot silence it. The check has a time limit, the hook always exits 0 or 2, and its give-up message says what really happened.
 - AC-34: After an install or upgrade, both installers print one reminder while `.github/CODEOWNERS` still holds the placeholder handle, and none once it is replaced. Tests prove that an owner's edited `CODEOWNERS` survives an upgrade. `docs/installer.md` says what the upgrade prints and what the deny rules do and do not stop.
-- AC-35: CI tests fail if the `fsm` job is removed or made conditional while the `bash` job skips that suite. The upgrade proof counts a suite that fails in both the clone and the root as skipped, never as passed. The rule ledger check is shown to refuse a row whose test name does not exist.
+- AC-35: CI tests fail if the `bash` job stops running `harness_guard`, or runs it only on a condition, while the shards skip that suite. The upgrade proof counts a suite that fails in both the clone and the root as skipped, never as passed. The rule ledger check is shown to refuse a row whose test name does not exist.
 - AC-36: `docs/plan/security.md`, the S10 spike note and `docs/harness-changes.md` match what was built. A STRIDE row is marked mitigated only with its passing test named, and anything the owner has not confirmed stays open.
 - AC-37: `check.sh` gives a project in a subfolder of a repo the same verdicts as the same project at the repo root. A test file that only grew is not reported as shortened, a shortened one is, and a change to that project's `docs/plan/plan.md` or `docs/plan/APPROVED` fails `protected-untouched`. Results for a project at the repo root do not change. `template/docs/security-checks.md` says what CI does and does not do for a subfolder install.
 
@@ -187,7 +149,7 @@ No screens. Approved by the owner on 23/12/2026.
 
 - AC-87: The guard fails, naming the task and the file, when a gate test file changes in a merge in a way a clean merge of that file would not, by a mode change, through a rename, or under a name with special characters, and that task has no reasoned row.
 - AC-88: When tasks share a base, a commit goes to the task whose recorded head holds it, then to a task with no usable head. An uncommitted edit never goes to a finished task. A later change to `check-patterns.sh` needs a reasoned row from its own task.
-- AC-89: Any added, removed, reordered or respelled line in the `bash` or `fsm` job of `test.yml`, or in `check.yml`, fails the CI suite. Comments and blank lines are the only exception.
+- AC-89: Any added, removed, reordered or respelled line in `test.yml` or `check.yml` fails the CI suite. Comments and blank lines are the only exception.
 - AC-90: A workflow check that looks for forbidden text fails when its search cannot run, for example on an unreadable file.
 - AC-91: After the `check.yml` steps run in the test, neither the token nor its base64 form is in the output, apart from the one mask line, and the clone's git config holds no auth header.
 - AC-92: The suite fails when `PROTECTED` gains a class that no sample path covers, and when part 2 of the installer suite uses a function defined only in part 1.
@@ -303,7 +265,7 @@ No screens. Messages only.
 - AC-119: A new rag install gets a random database password and pinned images, and its ports are reachable from the same computer only. A failed read never replaces an existing `.env`. CI installs `srt` from a lock file with hashes.
 - AC-120: Each gap listed for S35-T5 has a case that fails when the gap is put back.
 - AC-121: The tests listed for S35-T6 try new generated cases on each run and print the seed, and each fails on the break named in its row.
-- AC-122: An ET-8 run that aborts never counts as a pass. `split.sh` works without `sha256sum` or stops with a clear message. A failed state write stops `hillclimb-state.sh`.
+- AC-122: An ET-8 run that aborts never counts as a pass.
 - AC-123: Each record or guide named for S35-T8 matches the code and the owner's decisions. The reviewers' instructions say that a finding closed only by documentation is not fixed while it still breaks a criterion as worded.
 - AC-138: Auto-update rejects a Rust draft that has no test of its own. The React check stamps an entry only when a passing test really imports it, not when the import is only in a comment or a string.
 - AC-139: Each gap listed for S35-T10 has a test that fails when the gap is put back.
@@ -719,3 +681,19 @@ When a slice marked for one review turns out to touch a sensitive area, the owne
 - FEAT-review-once/AC-8: One real slice is built this way. Its rounds, reviewer time, size and later-found faults are in `docs/evals.md`, and the owner has seen them.
 - FEAT-review-once/AC-9: After the owner's yes on AC-8, `magos` proposes one review for every slice with no sensitive area, and the README says so.
 - FEAT-review-once/AC-10: When a slice marked for one review resumes after an interrupted fix round, both reviewers check everything the slice changed, as on turn 1, at the next turn number, and the count of reviewed files is checked. The turn caps do not change.
+
+# UX: build only what is needed now (FEAT-yagni), added 29/12/2026
+
+No screens. The exact wording is in `magos.md` and `tdd/property-tests.md`.
+
+## Acceptance criteria (FEAT-yagni)
+
+- FEAT-yagni/AC-1: The `magos` is told to leave out any part that no acceptance criterion, `CLAUDE.md` rule or planned security control needs, and to list what it left out.
+- FEAT-yagni/AC-2: The `magos` is told when to use a state machine, to write its table and to name its end states. The `tdd` guide says how to test every state with every event.
+- FEAT-yagni/AC-3: The template and root copies of each changed file match.
+- FEAT-yagni/AC-4: No CI job, script or test calls the engine, and the rule that a suite skipped by the shards must run in its own job is still tested.
+- FEAT-yagni/AC-5: `scripts/fsm/`, `docs/machines/` and `tests/fsm_test.sh` are gone.
+- FEAT-yagni/AC-6: The pilot files are gone, and `replay.sh` behaves as before. ET-2 still qualifies.
+- FEAT-yagni/AC-7: The hill-climb files are gone, and `replay.sh` behaves as before. ET-7 still qualifies.
+- FEAT-yagni/AC-8: `cap.sh validate` passes, and the README files describe only what is left.
+- FEAT-yagni/AC-9: Open findings about removed code are settled by the owner, and #169 is closed with a note that says why.
