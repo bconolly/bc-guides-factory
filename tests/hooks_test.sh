@@ -1496,6 +1496,15 @@ check "review-scope: an untracked link to a device is still a change" scope_is '
 rs_repo; if mknod "$RT/r/.mcp.json" c 1 3 2>/dev/null; then
   check "review-scope: an untracked character device is not a change" scope_is 'slice|0'
 fi
+rs_linked() {
+  rs_repo; rm -rf "$RT/r/.claude"; put conf/kept.md; ln -s conf "$RT/r/.claude"; rs_commit; RSB=$(rsg rev-parse HEAD)
+}
+rs_linked; put conf/kept.md
+check "review-scope: a change behind a .claude link is task" scope_is 'task: conf/kept.md|0'
+rs_repo; rm -rf "$RT/r/.claude"; rs_commit; RSB=$(rsg rev-parse HEAD); ln -s src "$RT/r/.claude"
+check "review-scope: an added link named .claude is task" scope_is 'task: .claude|0'
+rs_repo; ln -s src "$RT/r/cfg"; rs_commit; RSB=$(rsg rev-parse HEAD); put src/a.txt
+check "review-scope: a change behind an ordinary link is slice" scope_is 'slice|0'
 rs_one_line() {
   local f got
   for f in '.claude/a b' $'.claude/a\nslice' '.claude/q"u' $'.claude/caf\xc3\xa9' '.claude/-n' $'-x/.claude/y' $'.claude/e\e[2J'; do

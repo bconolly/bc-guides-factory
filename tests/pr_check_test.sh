@@ -5,6 +5,7 @@ CHK="$ROOT/template/.github/scripts/check.sh"
 CASES="${PR_CHECK_CASES:-300}"
 pass=0; fail=0
 . "$ROOT/tests/_lib.sh" || exit 1
+. "$ROOT/tests/_seed.sh" || exit 1
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
@@ -169,5 +170,98 @@ prop_subfolder() {
   done
 }
 check "property ($CASES cases): a subfolder project gets the verdicts of a root project" prop_subfolder
+
+lay() {
+  local d
+  while [ $# -gt 0 ]; do mkdir -p "$(dirname "$P/$1")"; rm -rf "${P:?}/$1"; ln -s "$2" "$P/$1"; shift 2; done
+}
+touched() {
+  local f=$1; shift
+  mk "$((++linkn))" "${IN:-}"; mkdir -p "$(dirname "$P/$f")"; echo one > "$P/$f"; lay "$@"; commit links; BASE=$(git -C "$P" rev-parse HEAD)
+  echo two >> "$P/$f"; commit change; run
+}
+relinked() { mk "$((++linkn))"; lay "${@:2}"; commit links; BASE=$(git -C "$P" rev-parse HEAD); eval "$1"; commit change; run; }
+allowed() { grep -q '^PASS protected-untouched' "$W/out"; }
+linkn=100
+
+touched conf/settings.json .claude conf
+check "a change behind a .claude link fails protected-untouched" failed protected-untouched
+touched conf/settings.json .claude/hooks ../conf
+check "a change behind a link inside .claude fails protected-untouched" failed protected-untouched
+touched conf/settings.json CLAUDE.md conf/settings.json
+check "a change to the target of a CLAUDE.md link fails protected-untouched" failed protected-untouched
+touched real/settings.json .claude hop hop real
+check "a change behind a link to a link fails protected-untouched" failed protected-untouched
+touched deep/x/f .claude via/x via deep
+check "a change behind a link whose target passes through a link fails" failed protected-untouched
+touched other/x .claude conf conf/hooks ../other
+check "a change behind a link inside a protected link's target fails" failed protected-untouched
+touched anything .claude .
+check "a protected link to the whole repository covers every file" failed protected-untouched
+touched store/plan.md docs/plan ../store
+check "a change to the plan behind a docs/plan link fails" failed protected-untouched
+touched store/plan/APPROVED docs store
+check "a change to the marker behind a docs link fails" failed protected-untouched
+touched store/plan.md docs/plan/items/FEAT-a ../../../store
+check "a change to an item's plan behind a link fails" failed protected-untouched
+touched $'sp ace/[x]*\nnew/f' .claude $'sp ace/[x]*\nnew'
+check "odd names behind a link are matched" failed protected-untouched
+IN=pkg/app touched conf/x .claude conf
+check "subfolder: a change behind the project's .claude link fails" failed protected-untouched
+touched store/notes.md docs/plan ../store
+check "a change to another file behind a docs/plan link passes" allowed
+touched conf/x cfg conf src/alias ../conf
+check "a change behind ordinary links passes" allowed
+touched conf/x .claude elsewhere
+check "a change outside a protected link's target passes" allowed
+touched conf .claude ../conf CLAUDE.md /etc/hosts .github conf/../../conf
+check "a protected link that points outside the repository matches nothing" allowed
+touched src/x .claude .claude src/a CLAUDE.md .github b b .github
+check "links that loop end and match nothing else" allowed
+touched src/x .claude .claude/x
+check "a protected link that grows without end fails closed" failed protected-untouched
+
+for name in .claude .github docs docs/plan docs/plan/items/FEAT-a CLAUDE.md; do
+  relinked 'lay "$name" ../elsewhere'
+  check "adding a link named $name fails protected-untouched" failed protected-untouched
+done
+relinked 'lay .claude other' .claude conf
+check "changing a protected link fails protected-untouched" failed protected-untouched
+relinked 'rm "$P/.claude"' .claude conf
+check "removing a protected link fails protected-untouched" failed protected-untouched
+relinked 'lay hop other' .claude hop hop conf
+check "changing the second link of a protected chain fails protected-untouched" failed protected-untouched
+relinked 'lay cfg conf src/alias ../other'
+check "adding ordinary links passes" allowed
+
+prop_links() {
+  local i j hops dirs names name dir target want f link
+  dirs=(conf 'a b/[c]*' deep/er/store)
+  names=(.claude .github/x docs/plan docs CLAUDE.md cfg src/alias docs/other)
+  for ((i=0; i<LINK_CASES; i++)); do
+    pick "${names[@]}"; name=$PICK; pick "${dirs[@]}"; dir=$PICK
+    case $name in
+      .claude|.github/x) want=1; f=$dir/f ;;
+      docs/plan) pick plan.md notes.md; f=$dir/$PICK; [ "$PICK" = plan.md ] && want=1 || want=0 ;;
+      docs) pick plan/plan.md plan.md; f=$dir/$PICK; [ "$PICK" = plan/plan.md ] && want=1 || want=0 ;;
+      CLAUDE.md) want=1; f=$dir/f ;;
+      *) want=0; f=$dir/f ;;
+    esac
+    [ "$name" = CLAUDE.md ] && target=$f || target=$dir
+    set --; link=$name
+    for ((j=0, hops=RANDOM%3; j<hops; j++)); do set -- "$@" "$link" "$(up "$link")hop$j"; link=hop$j; done
+    set -- "$@" "$link" "$(up "$link")$target"
+    if [ $((RANDOM % 3)) = 0 ]; then want=0; f=outside/${f##*/}; fi
+    git -C "$P" reset -q --hard "$BASE0"; git -C "$P" clean -qfd
+    mkdir -p "$(dirname "$P/$f")"; echo one > "$P/$f"; lay "$@"; commit links; BASE=$(git -C "$P" rev-parse HEAD)
+    echo two >> "$P/$f"; commit change; run
+    if [ "$want" = 1 ]; then failed protected-untouched; else allowed; fi || { printf 'want %s: changed %q, links' "$want" "$f"; printf ' %q' "$@"; echo; cat "$W/out"; return 1; }
+  done
+}
+up() { local p=$1; while [[ $p == */* ]]; do printf ../; p=${p#*/}; done; }
+LINK_CASES=60
+mk 200; BASE0=$BASE
+seed_rng 20261229
+check "property ($LINK_CASES cases): a change is reported exactly when it is behind a protected link" prop_links
 
 echo; echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
