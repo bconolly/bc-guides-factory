@@ -6,3 +6,4 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
+| FEAT-yagni-T1-sec-2 | FEAT-yagni-T1 | the YAGNI line names a criterion or a CLAUDE.md rule as reasons to keep a part, not a STRIDE mitigation, so a control needed only by security.md could be listed as left out (.claude/agents/magos.md:19) | inquisitor | open |
