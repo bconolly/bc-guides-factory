@@ -1650,6 +1650,21 @@ check "review-scope: it takes the verdict of check.sh's check_protected" scope_i
 rs_with_check 'unset -f check_protected'
 check "review-scope: a check.sh without check_protected is task" test "$(rs "$RSB")" = 'task|2'
 
+for how in 'exit 0' 'exec true' 'exec echo slice'; do
+  rs_with_check "$how"
+  check "review-scope: a check.sh ending in $how is task" no_answer "$RSB"
+done
+
+rs_repo; mkdir -p "$RT/r/template/.github/scripts"; printf "PROTECTED='nothing'\n" > "$RT/r/template/.github/scripts/check-patterns.sh"
+cp "$ROOT/template/.github/scripts/check.sh" "$RT/r/template/.github/scripts/"; rs_commit; RSB=$(rsg rev-parse HEAD); put .claude/new.md
+check "review-scope: a template/ folder does not replace a project's own list" scope_is 'task: .claude/new.md|0'
+
+# A clone of this repository, so an upgrade that changes its own check files cannot stop the script here unnoticed.
+rm -rf "$RT/r"; git clone -q "$ROOT" "$RT/r" 2>/dev/null; RSB=$(rsg rev-parse HEAD)
+check "review-scope: on this repository's own files it answers slice" scope_is 'slice|0'
+put .claude/new.md
+check "review-scope: on this repository's own files a protected change is task" scope_is 'task: .claude/new.md|0'
+
 rs_cmd=$(skill_cmd "$ROOT/template/.claude/skills/build-slice/review-checks.md" 'review-scope.sh')
 rs_run() { (cd "$RT/r" && bash -c "${rs_cmd//<base>/$RSB}" 2>/dev/null); }
 rs_installed() { rs_repo; mkdir -p "$RT/r/.claude/skills/build-slice"; cp "$RS" "$RT/r/.claude/skills/build-slice/"; rs_commit; RSB=$(rsg rev-parse HEAD); }
