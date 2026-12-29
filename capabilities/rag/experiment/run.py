@@ -132,15 +132,20 @@ def prepare_work(tree: Path, repo: str, tenv: dict, tdir: Path, arm: str, finish
         archive.extractall(tree, filter="data")
     leave_out(tree)
     isolate.lay(repo, tenv["HEAD_COMMIT"], tree, lambda name: Path(name).name in MANIFESTS)
-    start = tdir / "start"
-    for f in [] if finished else start.rglob("*"):
-        if f.is_file():
-            isolate.put(tree, f.relative_to(start).as_posix(), f.read_bytes())
+    if not finished:
+        overlay(tdir / "start", tree)
     if arm == "C":
         add_static(tree)
     isolate.git(tree, "init", "-q", "--template=")
     isolate.git(tree, "add", "-A", "-f")
     isolate.git(tree, "commit", "-q", "-m", "start")
+
+
+def overlay(folder: Path, tree: Path) -> None:
+    """Writes every file under `folder` at the same path in the tree, over whatever is there."""
+    for f in folder.rglob("*"):
+        if f.is_file():
+            isolate.put(tree, f.relative_to(folder).as_posix(), f.read_bytes())
 
 
 def leave_out(tree: Path) -> None:
@@ -188,13 +193,18 @@ def apply_arm(arm: str, run_dir: Path, account) -> tuple[Path, list[str], Path |
     return resolved, [f"mcp__{server}__{tool}" for tool in LIBRARY_TOOLS], log
 
 
-def mcp_stats(log: bytes) -> tuple[int, int]:
+def token_count(value) -> float:
+    """The agent can write the log: anything but a plain number of a believable size counts as nothing."""
+    return value if type(value) in (int, float) and 0 <= value < 1e12 else 0
+
+
+def mcp_stats(log: bytes) -> tuple[int, float]:
     records = []
     for line in log.decode(errors="replace").splitlines():
-        with contextlib.suppress(json.JSONDecodeError):
+        with contextlib.suppress(ValueError, RecursionError):
             records.append(json.loads(line))
     records = [r for r in records if isinstance(r, dict)]
-    return len(records), sum(r.get("token_est", 0) for r in records)
+    return len(records), sum(token_count(r.get("token_est")) for r in records)
 
 
 def parse_result(stdout: str) -> dict:
@@ -210,10 +220,14 @@ def reported(out: dict, usage: dict) -> bool:
 
 
 def run_hidden(tdir: Path, repo: str, commit: str, run_dir: Path, run_id: str, account) -> tuple[int | None, str]:
-    """Grades run_dir/tree: the hidden tests' exit code (None on timeout) and what they printed."""
+    """Grades run_dir/tree: the hidden tests' exit code (None on timeout) and what they printed.
+
+    The task's hidden/ folder mirrors tree paths and is laid here, because the script's own copy, made as the
+    agent user, fails on what a run left in the way."""
     isolate.kill_processes(account)
     tree = run_dir / "tree"
     isolate.reset_for_grading(repo, commit, tree)
+    overlay(tdir / "hidden", tree)
     isolate.give_to(account, tree)
     isolate.stage_hidden(tdir, run_dir / "grade")
     env = isolate.grade_environment(run_dir / "grade-env", account)
@@ -282,7 +296,7 @@ def run_one(run_dir: Path, task: dict, arm: str, rep: int, model: str, repos: di
     return {
         "task_id": task["task_id"], "arm": arm, "rep": rep,
         "passed": tests_passed and not is_error,
-        "lint_ok": "lint_ok=true" in hidden_out,
+        "lint_ok": lint_ok(hidden_out) is True,
         "is_error": is_error,
         "cost_usd": out.get("total_cost_usd"),
         "input_tokens": usage.get("input_tokens"),
@@ -306,11 +320,17 @@ def pending(plan: list[tuple[str, str, int]], recorded: list[dict]) -> list[tupl
     return [(t, arm, rep) for t, arm, rep in plan if (t, arm, str(rep)) not in done]
 
 
+def lint_ok(out: str) -> bool | None:
+    """What the script's lint_ok line says, or None if it printed none."""
+    found = LINT_LINE.search(out)
+    return found and found[1] == "true"
+
+
 def hidden_outcome(code: int | None, out: str) -> str:
     """"passed" or "failed" only if the script got as far as a verdict, otherwise why it is an error."""
     if code is None:
         return "the hidden tests timed out"
-    if not LINT_LINE.search(out):
+    if lint_ok(out) is None:
         return f"the script printed no lint_ok line (exit {code})"
     if code < 0 or code >= 126:  # the shell's codes for a command that could not run, and signals
         return f"the script could not run (exit {code})"
