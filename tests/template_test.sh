@@ -349,6 +349,9 @@ check "common-mistakes.md has the invisible and look-alike characters note (AC-3
 check "common-mistakes.md has the open once note (AC-3)" has_all "$CM" '## Files: open once, then check the handle' 'O_NOFOLLOW' 'last path component' 'O_NONBLOCK' 'FIFO' 'new dependency'
 check "each note says when it applies and what to do (AC-3)" sh -c "[ \$(grep -c '^## ' '$CM') -eq 3 ] && [ \$(grep -c '^When: ' '$CM') -eq 3 ] && [ \$(grep -c '^Do: ' '$CM') -eq 3 ]"
 check "common-mistakes.md carries no project name and no em dash (AC-3)" sh -c "[ -f '$CM' ] && ! grep -qiE 'gramcast|crates/domain|rusttest' '$CM' && ! grep -q \$'\\xe2\\x80\\x94' '$CM'"
+check "property-tests.md example keeps regression files and marks the assertion (AC-2)" has_all "$PT" 'TestRunner::new(ProptestConfig::with_source_file(file!()))' '// the property: prop_assert!'
+check "common-mistakes.md says which characters the text may need (AC-3)" has_all "$CM" '\u{180e}' '\u{fe00}' '\u{e0100}' 'allow those the text needs: newline, tab, U+200C, U+200D, U+FE00 to U+FE0F'
+check "common-mistakes.md gives the parent folder remedy and refuses a leading dash (AC-3)" has_all "$CM" 'open each folder in turn without following links' 'openat2' 'RESOLVE_NO_SYMLINKS' "!name.starts_with('-')"
 cm_pointer() { [ "$(grep -cF 'common-mistakes.md' "$T/.claude/skills/tdd/SKILL.md")" -eq 1 ] && grep -F 'common-mistakes.md' "$T/.claude/skills/tdd/SKILL.md" | grep -qF 'When the task reads outside input, opens a file or uses a connection, read `common-mistakes.md` in this folder first.'; }
 check "tdd skill points to common-mistakes.md in one line that says when to read it (AC-4)" cm_pointer
 

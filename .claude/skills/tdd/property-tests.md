@@ -22,8 +22,7 @@ A supporting file for the `tdd` skill, not a skill. A property test states what 
 - They run under cargo nextest as ordinary tests.
 
 ## TypeScript and JavaScript
-- Add `fast-check` as a dev-dependency.
-- With Vitest use `@fast-check/vitest` and `test.prop([...])`. With Jest use `@fast-check/jest`. Otherwise use `fc.assert(fc.property(...))` in any runner.
+- Add `fast-check` as a dev-dependency. With Vitest use `@fast-check/vitest` and `test.prop([...])`. With Jest use `@fast-check/jest`. Otherwise use `fc.assert(fc.property(...))` in any runner.
 - The default is 100 runs. fast-check does not read an environment variable for the run count, so add `fc.configureGlobal({ numRuns: Number(process.env.FC_NUM_RUNS) || 100 })` to the test setup file (Vitest or Jest `setupFiles`). CI's FC_NUM_RUNS does nothing until that file exists.
 - fast-check has no regression file. A failure prints its seed and path. Add the shrunk input as a plain example test.
 
@@ -33,11 +32,12 @@ A supporting file for the `tdd` skill, not a skill. A property test states what 
 let valid = "[a-z]{1,8}=[0-9]{1,4}";
 let changed = (valid, any::<char>()).prop_map(|(s, c)| s.replacen('=', &c.to_string(), 1));
 let (inputs, hits) = (prop_oneof![valid, changed, any::<String>()], std::cell::Cell::new(0));
-proptest::test_runner::TestRunner::default().run(&inputs, |s| { hits.set(hits.get() + u32::from(parse(&s).is_ok())); Ok(()) }).unwrap();
+proptest::test_runner::TestRunner::new(ProptestConfig::with_source_file(file!())).run(&inputs, |s| { hits.set(hits.get() + u32::from(parse(&s).is_ok()));
+    // the property: prop_assert!(..) on what parse(&s) gives
+    Ok(()) }).unwrap();
 assert!(hits.get() > 0, "the success branch was never reached");
 ```
-- Keep shrinking on.
-- No fixed seed or lowered case count in committed tests. A seed is for replaying locally.
+- Keep shrinking on. No fixed seed or lowered case count in committed tests. A seed is for replaying locally.
 - Avoid `prop_assume!` or `filter` that rejects most inputs. Build the value with `prop_map` or `.map`.
 - The property must not restate the implementation.
 - A failing property gets a plain example test of the shrunk input before the fix.
