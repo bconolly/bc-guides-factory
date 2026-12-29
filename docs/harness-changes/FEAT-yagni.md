@@ -14,3 +14,4 @@
 | 29/12 | YG2 | FEAT-yagni-T4 | docs/machines/task.json | removed | The task state machine was read only by the engine. | AC-5 |
 | 29/12 | YG2 | FEAT-yagni-T4 | scripts/fsm/fsm.sh | removed | The engine's entry point; nothing calls it. | AC-5 |
 | 29/12 | YG2 | FEAT-yagni-T4 | scripts/fsm/lint.py | removed | Checked only the engine's machine files. | AC-5 |
+| 29/12 | YG2 | FEAT-yagni-T4 | scripts/fsm/fsm.py | removed | The state machine engine is not used. Git keeps the code if it is wanted again. | AC-5 |
