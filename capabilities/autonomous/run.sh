@@ -194,6 +194,7 @@ jq --arg p "$project" '.sandbox.filesystem.denyWrite |= map(if startswith("/") t
 
 prompt="UNATTENDED RUN
 Run the build-slice skill for slice $slice of the approved plan, under these rules.
+Caps for this run: US\$$budget budget, $turns turns, $timeout_secs seconds. The runner ends the run when one is reached.
 
 $(cat "$RULES")"
 out_file=$(mktemp) || refuse "cannot create a temp file"
