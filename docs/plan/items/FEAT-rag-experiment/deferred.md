@@ -6,17 +6,26 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
-| FEAT-rag-experiment-T1-code-9 | FEAT-rag-experiment-T1 | tests/test_experiment_run.py: put back the check that the real processes_of finds a live process (owner accepted, test returns in T2) | commissar | planned in FEAT-rag-experiment-T2 |
-| FEAT-rag-experiment-T1-code-10 | FEAT-rag-experiment-T1 | isolate.py:179 no test shows that probe switches to the agent user | commissar | planned in FEAT-rag-experiment-T2 |
+| FEAT-rag-experiment-T1-code-9 | FEAT-rag-experiment-T1 | tests/test_experiment_run.py: put back the check that the real processes_of finds a live process (owner accepted, test returns in T2) | commissar | fixed in FEAT-rag-experiment-T2 |
+| FEAT-rag-experiment-T1-code-10 | FEAT-rag-experiment-T1 | isolate.py:179 no test shows that probe switches to the agent user | commissar | fixed in FEAT-rag-experiment-T2 |
 | FEAT-rag-experiment-T1-sec-11 | FEAT-rag-experiment-T1 | isolate.py probe reads any failure of a check as no; for test only exit 1 means no | inquisitor | open |
 | FEAT-rag-experiment-T1-sec-12 | FEAT-rag-experiment-T1 | isolate.py probe uses the system PATH, so a sudo in /usr/local/bin is reported as absent | inquisitor | open |
-| FEAT-rag-experiment-T1-sec-13 | FEAT-rag-experiment-T1 | run.py run_paid removes the run folder before the last kill; killing first is simpler to reason about | inquisitor | open |
+| FEAT-rag-experiment-T1-sec-13 | FEAT-rag-experiment-T1 | run.py run_paid removes the run folder before the last kill; killing first is simpler to reason about | inquisitor | fixed in FEAT-rag-experiment-T2 |
 | FEAT-rag-experiment-T1-sec-14 | FEAT-rag-experiment-T1 | isolate.py check_agent does not look for cron, at or a user service that could start a process later | inquisitor | open |
 | FEAT-rag-experiment-T1-sec-15 | FEAT-rag-experiment-T1 | isolate.py give_to changes hard linked files too; safe only while fs.protected_hardlinks is 1, which is not checked | inquisitor | open |
 | FEAT-rag-experiment-T1-sec-16 | FEAT-rag-experiment-T1 | isolate.py sweep: a read-only folder left in /tmp stops the script until someone removes it | inquisitor | open |
 | FEAT-rag-experiment-T1-sec-17 | FEAT-rag-experiment-T1 | isolate.py check_agent does not refuse a user with a range in /etc/subuid, whose processes the kill would miss | inquisitor | open |
 | FEAT-rag-experiment-T1-sec-18 | FEAT-rag-experiment-T1 | isolate.py check_agent refuses group 0 but not other powerful groups such as docker or disk | inquisitor | open |
 | FEAT-rag-experiment-T1-sec-19 | FEAT-rag-experiment-T1 | isolate.py: shared memory, /dev/mqueue and /run/lock can carry something from one run to the next | inquisitor | open |
-| FEAT-rag-experiment-T1-sec-20 | FEAT-rag-experiment-T1 | run.py: SIGTERM during the checks before the first paid run is not caught and can leave a folder behind | inquisitor | open |
+| FEAT-rag-experiment-T1-sec-20 | FEAT-rag-experiment-T1 | run.py: SIGTERM during the checks before the first paid run is not caught and can leave a folder behind | inquisitor | fixed in FEAT-rag-experiment-T2 |
 | FEAT-rag-experiment-T1-sec-21 | FEAT-rag-experiment-T1 | isolate.py claude_environment: code the agent runs can read the Claude sign-in key; use a separate key with a low limit | inquisitor | planned in FEAT-rag-experiment-T6 |
 | FEAT-rag-experiment-T1-sec-22 | FEAT-rag-experiment-T1 | isolate.py: only the top folder of CARGO_HOME and RUSTUP_HOME is checked for write access | inquisitor | open |
+| FEAT-rag-experiment-T2-code-6 | FEAT-rag-experiment-T2 | tasks/_template/hidden_tests.sh:7 shows the old flat hidden folder and a cp whose failure is hidden; hidden/ now mirrors tree paths | commissar | planned in FEAT-rag-experiment-T3 |
+| FEAT-rag-experiment-T2-sec-2 | FEAT-rag-experiment-T2 | run.py: a hard kill during --qualify can leave a folder with the finished code in the work root | inquisitor | open |
+| FEAT-rag-experiment-T2-sec-3 | FEAT-rag-experiment-T2 | run.py: nothing stops --qualify and a paid run from using the same agent user at once | inquisitor | open |
+| FEAT-rag-experiment-T2-sec-4 | FEAT-rag-experiment-T2 | a missing test target also counts as failed at the start; read each qualify-start output before a task is marked ready | inquisitor | planned in FEAT-rag-experiment-T3 |
+| FEAT-rag-experiment-T2-sec-5 | FEAT-rag-experiment-T2 | code the agent wrote runs during grading, so code that exits with 0 could pass; state it in security.md | inquisitor | open |
+| FEAT-rag-experiment-T2-sec-6 | FEAT-rag-experiment-T2 | .config/nextest.toml is not reset before grading; matters only if a task script uses cargo nextest | inquisitor | open |
+| FEAT-rag-experiment-T2-sec-8 | FEAT-rag-experiment-T2 | tasks/_template/hidden/README.md would overwrite the README of a graded tree if copied into a task | inquisitor | planned in FEAT-rag-experiment-T3 |
+| FEAT-rag-experiment-T2-sec-9 | FEAT-rag-experiment-T2 | analyse.py: a run with no cost counts as 0 and can flatter arm B; read the warning before trusting a GO | inquisitor | planned in FEAT-rag-experiment-T9 |
+| FEAT-rag-experiment-T2-sec-10 | FEAT-rag-experiment-T2 | run.py lint_ok reads the first matching line, which the agent's code may print; it is reported only | inquisitor | open |
