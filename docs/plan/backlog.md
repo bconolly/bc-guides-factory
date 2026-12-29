@@ -21,7 +21,7 @@ Paid runs: the owner approves the number first. `FEAT-review-once` started witho
 
 ### 3. Review once per slice
 
-In progress as `FEAT-review-once` (#237). Keep this entry until the owner decides its T4, making one review the normal choice.
+Done as `FEAT-review-once`. After a trial, the owner chose on 29/12/2026 to make one review the normal choice for a slice with no sensitive area.
 
 - 11/12/2026, unhobbling review (claude.dev "Unhobbling agent harnesses", 08/12/2026): review once per slice as a completion check, instead of both reviewers after every task; keep per-task review only where a boundary matters (`.claude/`, `.github/`, auth). Measure cost and score with `eval-set` before and after.
 

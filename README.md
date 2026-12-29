@@ -42,7 +42,7 @@ Plan first, then build and check.
 3. **Security, cost and CI.** You answer the authentication, authorisation and roles questions up front, and fill in `docs/plan/security.md` for each trust boundary.
 4. **Approval.** Nothing is built until you approve the plan.
 5. **Build.** Red/green TDD, commits of 400 lines or fewer and methods under 100 lines. Logic gets property tests (`proptest`, `fast-check`). The techmarine is told to run the linter on every edit, task tests on every task and all tests when a slice is done. Results from mutation testing and coverage are signals, never gates (`mutation-and-coverage.md`).
-6. **Review.** The reviewers run on a different model from the techmarine.
+6. **Review.** The reviewers run on a different model from the techmarine. By default both reviewers check a slice once, at its end, when nothing in it is sensitive. Sensitive slices, slices without the plan line that says so and unattended runs are reviewed after every task. You choose when you approve the plan.
 7. **Stop at three.** Techmarine and reviewers get at most three turns, then you are asked. A loop that retries until it finishes isn't bad, but you learn less from it.
 
 Any failed check goes back to the techmarine.
@@ -76,7 +76,7 @@ For a non-Rust stack, the upgrade lists any unchanged Rust-only files and asks o
 | Agent | Model | Job |
 |---|---|---|
 | `techmarine` | Sonnet | Builds one task, test first. Writes all the code. |
-| `commissar` | Opus | Reviews each task's diff for correctness, design and tests. Read-only. |
+| `commissar` | Opus | Reviews each task's diff, or a whole slice's when it is reviewed once, for correctness, design and tests. Read-only. |
 | `inquisitor` | Opus | Reviews every change with the security-audit skill in guidance mode, the STRIDE table and new dependencies. Read-only. Both reviewers also name `mcp__plugin_armature-rag_snippets__search_snippets` and `mcp__plugin_armature-rag_snippets__get_snippet`, used only if you installed the optional snippet library (`capabilities/rag/`). Not yet verified in a real session. |
 | `justicar` | Opus | Optional. Scores a finished slice against the acceptance criteria and gives a row for `docs/evals.md`. Read-only. |
 | `servitor` | Haiku | Reads one long document and answers numbered questions with verbatim quotes and locations, or `NOT FOUND`. Read-only. For specs, PDFs and long plan files, never for review. Haiku may miss detail, so the techmarine reads the original for anything it changes. |

@@ -1,5 +1,7 @@
 # Plan
 
+Status: S35-T2 to S35-T10 were dropped by the owner on 29/12/2026 ("Drop all 119 and S35 (Recommended)"). None was started, and nothing in this plan is to be built. An item that waits for one of these tasks, such as `FEAT-tidy`, need not wait. The notes they carried are settled in `docs/plan/deferred.md`: 75 dropped, 6 open and 1 planned in `FEAT-false-pass`.
+
 ## Intent
 
 Item `FEAT-deferred`. Its unfinished tasks and their criteria, ids and wording unchanged except AC-122, S35-T7 and S35-T8, which were cut on 29/12/2026 because `FEAT-yagni` removed those scripts and the run guide, from `docs/plan/archive/root-20261225/plan.md`.
