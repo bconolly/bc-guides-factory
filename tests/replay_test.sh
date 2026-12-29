@@ -766,7 +766,7 @@ check "grade env: the check gets its own HOME, TMPDIR and an empty CARGO_HOME" b
 BR="$ROOT/capabilities/benchmark/README.md"
 check "readme: a srt that will not start is not to be bypassed, with the known Ubuntu 26.04 case" bash -c 'for t in "## If the sandbox will not start" "do not bypass the sandbox" "Ubuntu 26.04" "0.0.83" setgroups "not proven" ubuntu-24.04 ARMATURE_SANDBOX=none "throwaway machine"; do grep -qF -- "$t" "$1" || { echo "README lacks: $t"; exit 1; }; done' _ "$BR"
 check "readme: replay's sandbox refusal points at that section" grep -qF 'capabilities/benchmark/README.md, \"If the sandbox will not start\"' "$REPLAY"
-check "readme: the hill-climb guide takes its sandbox prerequisites from it" grep -qF '"If the sandbox will not start" in `README.md`' "$ROOT/capabilities/benchmark/HILLCLIMB.md"
+check "readme: grading on a Mac is said to be untested" grep -qF "Grading on a Mac uses \`srt\`'s macOS sandbox, which has not been tested with replay." "$BR"
 check "readme: replay needs setsid, and where it comes from is said" bash -c 'grep -q "need[s]* \`setsid\`" "$1" && grep -q util-linux "$1"' _ "$BR"
 check "readme: the autonomous runner needs setsid or perl" grep -q 'needs `setsid` or `perl`' "$ROOT/capabilities/autonomous/README.md"
 mkdir -p "$W/dots/root/vis" "$W/dots/keep"

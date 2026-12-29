@@ -35,3 +35,7 @@
 | 29/12 | YG3 | FEAT-yagni-T5 | capabilities/_lib/sandbox.sh | changed | The refusal when `srt` is not found named `RUN-GUIDE.md`, which goes and was never in a project that `active-security` installs into. It now says what to do without naming a file. The warning not to use `none` is unchanged, and so is the sandbox logic. | AC-8 |
 | 29/12 | YG3 | FEAT-yagni-T5 | capabilities/active-security/capability.json | changed | Version 0.3.1 to 0.3.2, because the installed `sandbox.sh` changed. | AC-8 |
 | 29/12 | YG3 | FEAT-yagni-T5 | tests/active_security_test.sh | changed | Adds a check that every file the installed sandbox's messages name is in the installed project. No check is removed. | AC-8 |
+| 29/12 | YG3 | FEAT-yagni-T6 | capabilities/benchmark/plan-template.md | changed | Cut to a title, one line and the task table header that `replay.sh` reads. The pilot text goes. | AC-8 |
+| 29/12 | YG3 | FEAT-yagni-T6 | capabilities/benchmark/HILLCLIMB.md | removed | The guide to hill-climbing the techmarine, which is not used. | AC-7 |
+| 29/12 | YG3 | FEAT-yagni-T6 | tests/replay_test.sh | changed | Removes the check that `HILLCLIMB.md` takes its sandbox prerequisites from the README, as the guide goes. Adds a check that the README says grading on a Mac is untested. | AC-8 |
+| 29/12 | YG3 | FEAT-yagni-T6 | tests/benchmark_evals_test.sh | changed | The README check now also covers the hill-climb tools and `capability.json`. Adds a check that the plan template is only a title, one line and the header. | AC-8 |
