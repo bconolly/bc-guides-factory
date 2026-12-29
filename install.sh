@@ -61,8 +61,17 @@ bad_flags() { echo "$1 Nothing was changed." >&2; exit 2; }
 [ "$dry_run$approved" != 11 ] || bad_flags "A dry run changes nothing and needs no approval, so leave --approved-in-chat out."
 [ "$approved" = 0 ] || [ -n "${CLAUDECODE:-}" ] || bad_flags "--approved-in-chat is only for a run inside Claude Code. Leave it out in your own terminal."
 [ "$dry_run" = 0 ] || export GIT_OPTIONAL_LOCKS=0
+# Printed or recorded text loses control characters and bidi overrides (the set in install.ps1), repeating as removal can join bytes.
+strip_hidden() {
+  local out
+  out="$({ cat; printf 'x\n'; } | LC_ALL=C sed -e ':a' -e $'s/\302[\200-\237]//g' -e $'s/\342\200[\252-\256]//g' -e $'s/\342\201[\246-\251]//g' -e 'ta')" || return
+  printf '%s' "${out%x}"
+}
+clean() { LC_ALL=C tr -d '\000-\011\013-\037\177' | strip_hidden; }
+clean_answer() { LC_ALL=C tr -d '[:cntrl:]' | strip_hidden; }
+shown_path() { printf '%s' "$1" | LC_ALL=C tr -d '\n' | clean; }
 TARGET="${TARGET:-.}"
-[ -d "$TARGET" ] || { echo "Target folder not found: $TARGET" >&2; exit 1; }
+[ -d "$TARGET" ] || { echo "Target folder not found: $(shown_path "$TARGET")" >&2; exit 1; }
 case "$TARGET" in /*) ;; *) TARGET="./$TARGET" ;; esac
 TARGET="$(CDPATH= cd -P -- "$TARGET" && pwd && echo x)"; TARGET="${TARGET%?x}"
 setup_done=0; harness=0
@@ -85,7 +94,6 @@ if [ "$upgrade" = 1 ]; then
   [ -z "${CLAUDECODE:-}" ] || [ "$dry_run$approved" != 00 ] || { echo "Run --upgrade from your own terminal, not inside Claude Code. The plan gate refuses edits to .claude/ once a plan exists. Nothing was changed." >&2; exit 1; }
 fi
 
-clean_answer() { LC_ALL=C tr -d '[:cntrl:]'; }
 in_list() { local n="$1" q; shift; for q in "$@"; do [ "$q" = "$n" ] && return 0; done; return 1; }
 ANSWER_KEYS=(name purpose stack test lint deploy)
 bad_answers() { echo "Cannot use the answers file: $1. It takes one key=value line each for: ${ANSWER_KEYS[*]}. Nothing was changed." >&2; exit 1; }
@@ -124,9 +132,6 @@ found=""
 [ -d "$TARGET/web" ] && found="$found web/"
 [ -f "$TARGET/wrangler.toml" ] && found="$found wrangler.toml"
 [ -d "$TARGET/.github/workflows" ] && found="$found CI"
-# Text that came from a file is printed without control characters (no escape sequences reach the terminal). Newlines stay.
-clean() { tr -d '\000-\011\013-\037\177'; }
-shown_path() { printf '%s' "$1" | clean | tr -d '\n'; }
 recorded_stack() {
   project_section "$TARGET/CLAUDE.md" | awk '/^- Stack:/ { sub(/^- Stack:[ \t]*/, ""); sub(/[ \t]+$/, ""); print; exit }' | clean
 }
@@ -202,7 +207,7 @@ write_refused() {
   probe_clean
   {
     printf 'Cannot write to %s, so nothing was changed. Inside Claude Code or another sandbox, run the installer in your own terminal:\n' "$(shown_path "$1")"
-    printf '  bash %q' "$(dirname "$SRC")/install.sh"; printf ' %q' "${rerun[@]}"; echo
+    LC_ALL=C printf '  bash %q' "$(dirname "$SRC")/install.sh"; LC_ALL=C printf ' %q' "${rerun[@]}"; echo
     echo "Otherwise check that path: its permissions, and that it is not a file where a folder belongs."
   } >&2
   exit 1
@@ -1025,7 +1030,7 @@ gate_report() {
   ! wants_copy "$why" || save_settings
   case "$why" in *noentry*) echo "  Copy its \"hooks\", \"permissions\" and \"sandbox\" parts into your file, then delete the copy." ;; esac
 }
-ask() { local a=""; read -r -p "$1 [$2]: " a || true; a="${a:-$2}"; printf '%s' "$a" | clean_answer; }
+ask() { local a=""; read -r -p "$1 [$(shown_path "$2")]: " a || true; a="${a:-$2}"; printf '%s' "$a" | clean_answer; }
 ask_questions() {
   echo; echo "A few questions to fill in CLAUDE.md (Enter accepts the default)."
   name="$(ask 'Project name' "$(basename "$TARGET")")"
