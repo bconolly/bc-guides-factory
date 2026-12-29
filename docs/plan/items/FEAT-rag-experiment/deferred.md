@@ -18,7 +18,7 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | FEAT-rag-experiment-T1-sec-18 | FEAT-rag-experiment-T1 | isolate.py check_agent refuses group 0 but not other powerful groups such as docker or disk | inquisitor | open |
 | FEAT-rag-experiment-T1-sec-19 | FEAT-rag-experiment-T1 | isolate.py: shared memory, /dev/mqueue and /run/lock can carry something from one run to the next | inquisitor | open |
 | FEAT-rag-experiment-T1-sec-20 | FEAT-rag-experiment-T1 | run.py: SIGTERM during the checks before the first paid run is not caught and can leave a folder behind | inquisitor | fixed in FEAT-rag-experiment-T2 |
-| FEAT-rag-experiment-T1-sec-21 | FEAT-rag-experiment-T1 | isolate.py claude_environment: code the agent runs can read the Claude sign-in key; use a separate key with a low limit | inquisitor | planned in FEAT-rag-experiment-T6 |
+| FEAT-rag-experiment-T1-sec-21 | FEAT-rag-experiment-T1 | isolate.py claude_environment: code the agent runs can read the Claude sign-in key; use a separate key with a low limit | inquisitor | planned in FEAT-rag-experiment-T7 |
 | FEAT-rag-experiment-T1-sec-22 | FEAT-rag-experiment-T1 | isolate.py: only the top folder of CARGO_HOME and RUSTUP_HOME is checked for write access | inquisitor | open |
 | FEAT-rag-experiment-T2-code-6 | FEAT-rag-experiment-T2 | tasks/_template/hidden_tests.sh:7 shows the old flat hidden folder and a cp whose failure is hidden; hidden/ now mirrors tree paths | commissar | fixed in FEAT-rag-experiment-T3 |
 | FEAT-rag-experiment-T2-sec-2 | FEAT-rag-experiment-T2 | run.py: a hard kill during --qualify can leave a folder with the finished code in the work root | inquisitor | open |
@@ -33,7 +33,7 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | FEAT-rag-experiment-T3-code-4 | FEAT-rag-experiment-T3 | run.py:584 the database check proves DATABASE_URL answers, not that it is the server that is reset (port 5440) | commissar | fixed in FEAT-rag-experiment-T4 |
 | FEAT-rag-experiment-T3-sec-3 | FEAT-rag-experiment-T3 | the start tree names the source project in CLAUDE.md, the same in every arm; say so in security.md | inquisitor | open |
 | FEAT-rag-experiment-T3-sec-4 | FEAT-rag-experiment-T3 | README does not say DATABASE_URL must be exported and listed in ARMATURE_PASS_ENV | inquisitor | planned in FEAT-rag-experiment-T9 |
-| FEAT-rag-experiment-T3-sec-6 | FEAT-rag-experiment-T3 | arms/snippets-mcp.json: the library database uses a known login and is not reset, so code in one run could change what arm B reads | inquisitor | planned in FEAT-rag-experiment-T6 |
+| FEAT-rag-experiment-T3-sec-6 | FEAT-rag-experiment-T3 | arms/snippets-mcp.json: the library database uses a known login and is not reset, so code in one run could change what arm B reads | inquisitor | planned in FEAT-rag-experiment-T7 |
 | FEAT-rag-experiment-T3-sec-8 | FEAT-rag-experiment-T3 | run.py local_origins looks only at origin; other copies of the source rely on the note in repos.env | inquisitor | open |
 | FEAT-rag-experiment-T3-sec-9 | FEAT-rag-experiment-T3 | reset-task-db.sh run by hand takes PATH and PG variables from the caller | inquisitor | open |
 | FEAT-rag-experiment-T4-sec-1 | FEAT-rag-experiment-T4 | rust-05: audit.rs, clubs.rs, invites.rs and identity.rs are graded as the run left them, because a correct solution may add to them | inquisitor | open |
