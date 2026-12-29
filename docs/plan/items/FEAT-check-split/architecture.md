@@ -13,6 +13,7 @@ n/a
 - `check.sh` gets one new option, `--skip protected-untouched`. Any other value is a usage error (exit 2). Without it, the script behaves as today.
 - The workflow still runs the base branch's copy of the script, so a pull request cannot switch a check off for itself.
 - The unattended runner's `check.sh` does not accept the option.
+- `close-feature` lets `check` be red when the owner accepted each weakened test by path. The same exception now covers `tests-and-links`, for `tests-unchanged` only.
 
 ## Why `check` is not cut down
 
@@ -29,4 +30,4 @@ A second job would copy the steps that check out the base and fetch the pull req
 
 ## Other work on the same files
 
-#251 (`FEAT-yagni`) also changes `tests/ci_test.sh`, in other parts of the file. `FEAT-false-pass` (planned, not started) changes `check.sh` and `tests/pr_check_test.sh` to follow links to protected files; it changes how that check decides, and this only adds a way to leave it out. `FEAT-tidy` names the same files, but its tasks on them are done. Whichever merges second takes in the other's changes.
+#251 (`FEAT-yagni`) also changes `tests/ci_test.sh`, in other parts of the file. `FEAT-false-pass` (planned, not started) changes `check.sh` and `tests/pr_check_test.sh` to follow links to protected files; it changes how that check decides, and this only adds a way to leave it out. It also rewrites the same `close-feature` paragraph (its T3), so the second to merge joins the two wordings. `FEAT-tidy` names the same files, but its tasks on them are done. Whichever merges second takes in the other's changes.

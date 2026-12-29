@@ -21,4 +21,4 @@ So red then green means: read the protected files, then bypass. Red and red mean
 
 ## Acceptance criteria
 
-AC-1 to AC-6 are in `plan.md`.
+AC-1 to AC-7 are in `plan.md`.

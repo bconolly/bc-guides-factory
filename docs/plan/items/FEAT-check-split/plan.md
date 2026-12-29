@@ -16,6 +16,7 @@ No screens. The table of results is in `ux.md`.
 - AC-4: The unattended runner's `check.sh` refuses `--skip`.
 - AC-5: The workflow still runs only the base branch's script with a read-only token, both results always finish, and the option is fixed text in the workflow. No existing test is removed or weakened.
 - AC-6: `docs/security-checks.md` explains the two results, says that `check` is still the only one of them to require, and says that a green `tests-and-links` does not replace reading the protected files.
+- AC-7: `close-feature` goes on when `tests-and-links` failed only `tests-unchanged`, for test files the owner accepted by path. Any other failure still stops it.
 
 ## Architecture
 
@@ -35,11 +36,11 @@ Changes the `check.yml` workflow here and in the template. New checks go in exis
 
 ## Slices and tasks
 
-One slice, reviewed per task by both reviewers, because it changes CI. **[owner]** means the task changes `.github/` files, so `inquisitor` holds it until the owner accepts.
+One slice, reviewed per task by both reviewers, because it changes CI. **[owner]** means the task changes `.github/` and `.claude/` files, so `inquisitor` holds it until the owner accepts.
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
-| FEAT-check-split-T1 | Add the `tests-and-links` result **[owner]** | CS1 Two results | AC-1, AC-2, AC-3, AC-4, AC-5, AC-6 | `template/.github/scripts/check.sh`, `template/.github/workflows/check.yml`, `.github/workflows/check.yml`, `template/docs/security-checks.md`, `tests/pr_check_test.sh`, `tests/ci_test.sh`, `tests/autonomous_check_test.sh`, `docs/harness-changes/FEAT-check-split.md` | 150 | for generated changes, the result with `--skip` equals the full result with the protected file line left out |
+| FEAT-check-split-T1 | Add the `tests-and-links` result **[owner]** | CS1 Two results | AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7 | `template/.github/scripts/check.sh`, `template/.github/workflows/check.yml`, `.github/workflows/check.yml`, `template/docs/security-checks.md`, `template/.claude/skills/close-feature/SKILL.md`, `.claude/skills/close-feature/SKILL.md`, `tests/template_test.sh`, `tests/pr_check_test.sh`, `tests/ci_test.sh`, `tests/autonomous_check_test.sh`, `docs/harness-changes/FEAT-check-split.md` | 180 | for generated changes, the result with `--skip` equals the full result with the protected file line left out |
 
 ## Deferred acceptance criteria
 
@@ -49,7 +50,7 @@ None.
 
 - [x] Intent framed through the interview: the owner's message of 29/12/2026; `intent.md`
 - [x] UX mocked up: a table of results, no screens; `ux.md`
-- [x] Goals and acceptance criteria written from the mockups: AC-1 to AC-6
+- [x] Goals and acceptance criteria written from the mockups: AC-1 to AC-7
 - [ ] Architecture uses DDD and vertical slices
 - [ ] SOLID principles applied
 - [x] ACID transactions wherever there is a data store: not applicable, no data store
@@ -63,4 +64,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays
 - [x] Costs considered: Cost section above
 - [x] CI planned and deployment assessed: CI and deployment section above; not deployed
-- [x] Plan approved: "Approve the plan", 29/12/2026, for code edits on `claude/project-thread-e3c0nd`
+- [x] Plan approved: "Approve the plan", 29/12/2026, for code edits on `claude/project-thread-e3c0nd`; AC-7 and `close-feature` added: "Approve the plan change", 29/12/2026
