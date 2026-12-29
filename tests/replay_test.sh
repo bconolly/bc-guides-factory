@@ -153,6 +153,20 @@ check "...and the link target is untouched" test "$(cat "$W/victim/plan/plan.md"
 
 check "git_config_unsafe treats a git error as unsafe" git_config_unsafe "$W/not-a-repo-$$"
 check "git_config_unsafe passes a clean repo" bash -c 'source "$1"; ! git_config_unsafe "$2"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$F"
+unsafe_config() {
+  rm -rf "$W/cfg"; git init -q "$W/cfg" && git -C "$W/cfg" config "$1" "$2" && git_config_unsafe "$W/cfg"
+}
+for k in filter.x.clean include.path includeIf.gitdir:/nowhere/.path core.hooksPath core.sshCommand extensions.partialClone remote.origin.promisor; do
+  check "git_config_unsafe flags a repository config that sets $k" unsafe_config "$k" true
+done
+mkdir -p "$W/rs/o/builder" "$W/rs/k"; ln -s "$W/rs/nowhere" "$W/rs/dangling"
+resolve_refused() { local out; out=$(bash -c 'source "$1"; resolve "$2"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$1" 2>&1); [ $? = 2 ] && grep -qF -- "$2" <<<"$out"; }
+check "resolve refuses a dangling link in a path" resolve_refused "$W/rs/dangling/x" "dangling symbolic link"
+check "resolve refuses .. in a part that does not exist yet" resolve_refused "$W/rs/o/new/../h" "does not exist yet"
+check "resolve follows .. through folders that exist and keeps the part still to be made" test "$(resolve "$W/rs/o/builder/../../k/new")" = "$W/rs/k/new"
+nest_refused() { local rc=0; (nested "$1" "$2" one two) 2>/dev/null || rc=$?; [ "$rc" = 2 ]; }
+check "nested refuses equal paths, a path inside the other and one that holds it" eval 'nest_refused /a/b /a/b && nest_refused /a/b/c /a/b && nest_refused /a /a/b'
+check "nested lets two separate paths pass, a shared name prefix included" nested /a/b /a/bc one two
 check "gitx ignores GIT_DIR from the environment" bash -c 'source "$1"; GIT_DIR=/nonexistent gitx -C "$2" rev-parse HEAD >/dev/null' _ "$ROOT/capabilities/_lib/git-safe.sh" "$F"
 for v in GIT_COMMON_DIR GIT_CONFIG_PARAMETERS GIT_CEILING_DIRECTORIES GIT_CONFIG_KEY_3 GIT_CONFIG_VALUE_3; do
   check "git_safe_env drops an owner-set $v" bash -c 'source "$1"; export "$2=/owner"; ! git_safe_env env | grep -q "^$2="' _ "$ROOT/capabilities/_lib/git-safe.sh" "$v"
@@ -748,6 +762,13 @@ for n in DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH RUSTC_WRAPPER RUSTFLAGS CARGO_T
   check "pass env: $n is refused for grading" bash -c "$(declare -f passenv); ROOT='$ROOT'; W='$W'; passenv $n '$n=x'; [ \$? = 1 ] && grep -q '$n' '$W/pe/err'"
 done
 check "readme: the manifest and reserved-name lists are not copied, only pointed to" bash -c 'r="$1/capabilities/benchmark/replay/README.md"; grep -q "GRADE_MANIFEST_RE" "$r" && grep -q "pass_env_reserved" "$r" && ! grep -q "conftest.py" "$r" && ! grep -q "RUSTUP_TOOLCHAIN" "$r" && ! grep -q "cannot force a pass" "$r"' _ "$ROOT"
+check "grade env: the check gets its own HOME, TMPDIR and an empty CARGO_HOME" bash -c 'source "$1/capabilities/_lib/grade-env.sh"; grade_env "$2/g3" && for v in "HOME=$2/g3/home" "CARGO_HOME=$2/g3/cargo_home" "TMPDIR=$2/g3/tmp"; do printf "%s\n" "${GRADE_ENV[@]}" | grep -qxF "$v" || exit 1; done; [ -z "$(ls -A "$2/g3/cargo_home")" ]' _ "$ROOT" "$W/dots"
+BR="$ROOT/capabilities/benchmark/README.md"
+check "readme: a srt that will not start is not to be bypassed, with the known Ubuntu 26.04 case" bash -c 'for t in "## If the sandbox will not start" "do not bypass the sandbox" "Ubuntu 26.04" "0.0.83" setgroups "not proven" ubuntu-24.04 ARMATURE_SANDBOX=none "throwaway machine"; do grep -qF -- "$t" "$1" || { echo "README lacks: $t"; exit 1; }; done' _ "$BR"
+check "readme: replay's sandbox refusal points at that section" grep -qF 'capabilities/benchmark/README.md, \"If the sandbox will not start\"' "$REPLAY"
+check "readme: the hill-climb guide takes its sandbox prerequisites from it" grep -qF '"If the sandbox will not start" in `README.md`' "$ROOT/capabilities/benchmark/HILLCLIMB.md"
+check "readme: replay needs setsid, and where it comes from is said" bash -c 'grep -q "need[s]* \`setsid\`" "$1" && grep -q util-linux "$1"' _ "$BR"
+check "readme: the autonomous runner needs setsid or perl" grep -q 'needs `setsid` or `perl`' "$ROOT/capabilities/autonomous/README.md"
 mkdir -p "$W/dots/root/vis" "$W/dots/keep"
 check "hide: a root that holds the kept folder is hidden whole with the kept folder allowed back, so no entry name can slip past" bash -c 'source "$1/capabilities/_lib/grade-env.sh"; GRADE_HIDES=(); grade_hide_around "$2/root" "$2/root/vis"; [ "${GRADE_HIDES[*]}" = "--hide $2/root --allow-read $2/root/vis" ] && GRADE_HIDES=() && grade_hide_around "$2/root" "$2/keep" && [ "${GRADE_HIDES[*]}" = "--hide $2/root" ]' _ "$ROOT" "$W/dots"
 
@@ -828,6 +849,7 @@ printf '#!/bin/sh\ncp "$2" %s/settings.json\n' "$W/sb" > "$W/sb/srt"; chmod +x "
 sandbox_settings() { PATH="$W/sb/bin:$PATH" ARMATURE_SRT="$W/sb/srt" bash "$ROOT/capabilities/_lib/sandbox.sh" "$@" offline "$W/sb/w" -- true && jq -e "$JQ" "$W/sb/settings.json" >/dev/null; }
 JQ='.filesystem.allowRead == ["/r/keep"] and (.filesystem.denyRead | index("/r") != null)' check "sandbox: --allow-read goes to allowRead and --hide to denyRead" sandbox_settings --hide /r --allow-read /r/keep
 JQ='.filesystem.allowRead == []' check "sandbox: allowRead is empty when no --allow-read is given" sandbox_settings
+JQ='.network.allowedDomains == []' check "sandbox: offline mode allows no network" sandbox_settings
 
 BASELINE=$(sed -n 's/^Baseline: //p' "$ROOT/docs/harness-changes.md")
 REAL_RT="$W/real-runner"; mkdir -p "$REAL_RT" "$W/real-bin"

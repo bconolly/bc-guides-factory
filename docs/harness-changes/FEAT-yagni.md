@@ -15,3 +15,4 @@
 | 29/12 | YG2 | FEAT-yagni-T4 | scripts/fsm/fsm.sh | removed | The engine's entry point; nothing calls it. | AC-5 |
 | 29/12 | YG2 | FEAT-yagni-T4 | scripts/fsm/lint.py | removed | Checked only the engine's machine files. | AC-5 |
 | 29/12 | YG2 | FEAT-yagni-T4 | scripts/fsm/fsm.py | removed | The state machine engine is not used. Git keeps the code if it is wanted again. | AC-5 |
+| 29/12 | YG3 | FEAT-yagni-T5 | tests/replay_test.sh | changed | Takes over, before the pilot suites go, what only they checked about code that stays: each repository config key `git_config_unsafe` flags, what `resolve` and `nested` refuse, the grading check's own `HOME`, `TMPDIR` and empty `CARGO_HOME`, that offline mode allows no network, and the README text on a sandbox that will not start and on `setsid` (it moves from `RUN-GUIDE.md` to the benchmark README, which replay's refusal and `HILLCLIMB.md` now name). No check is removed. | AC-6 |

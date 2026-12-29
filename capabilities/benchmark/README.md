@@ -26,6 +26,12 @@ Both scripts are bash and use `git`. They make no network call.
 
 `HILLCLIMB.md` is the owner-run procedure for trying changes to `template/.claude/agents/techmarine.md` and the `tdd` skill against the replay eval tasks, using `mine-tasks.sh`, `split.sh`, `hillclimb-state.sh` and `replay.sh`. Nothing in it has run, every paid run needs BC's approval, and it never merges. Keep/revert each round is decided on the validation score; test runs are recorded, but the test score is computed only at hand-back.
 
+## If the sandbox will not start
+
+Grading runs code an agent wrote, so use a throwaway machine or virtual machine. It needs sandbox-runtime (`srt`; on Linux also `bwrap`, `socat` and `rg`).
+
+If `srt` is installed but will not start, do not bypass the sandbox. On Ubuntu 26.04, `srt` 0.0.83 failed to start (`apply-seccomp`, write to `/proc/self/setgroups`; nested user namespaces were capability-restricted), seen on the GitHub `ubuntu-26.04` runner image, so CI's bash job is pinned to `ubuntu-24.04`. The root cause on 26.04 is not proven. `ARMATURE_SANDBOX=none` runs that code with your full account and is not a fix for this (replay refuses it): use Ubuntu 24.04, or an `srt` release that is fixed for 26.04 once one exists (none is known yet).
+
 ## The exercises
 
 `leap`, `bob`, `rna-transcription` and `sublist`, picked by name from the Exercism Rust practice list for small, mixed difficulty. **The pick is unverified**: the Aider polyglot Rust folder could not be read when this was written, and nothing was checked offline. `prepare.sh` fails with the exercise name if one is missing from the clone you give it. If one is missing, change `tasks.txt` once, before any run, and keep it fixed for both arms.

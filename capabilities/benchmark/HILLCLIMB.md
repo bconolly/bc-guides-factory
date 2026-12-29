@@ -9,7 +9,7 @@ For BC, for a later run that BC approves separately. **Do not run any of this un
 - Baseline harness ref: the `Baseline:` commit in `docs/harness-changes.md`. Arm `before` accepts only that commit.
 - Instrument ref: the factory's checked-out HEAD, with no uncommitted change under `capabilities/benchmark` or `capabilities/_lib` (`replay.sh` refuses otherwise).
 - `setsid` is needed (util-linux; install it on macOS). Without it replay refuses before any model call.
-- Machine and sandbox: the throwaway machine and sandbox prerequisites in `RUN-GUIDE.md` section 1 apply.
+- Machine and sandbox: the throwaway machine and sandbox prerequisites under "If the sandbox will not start" in `README.md` apply.
 - Cost per run is unknown: ET-1 to ET-3 have never been replayed. Nothing here estimates it.
 
 ## 2. Make the task set
