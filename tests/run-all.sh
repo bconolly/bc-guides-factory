@@ -13,7 +13,7 @@ for s in $split; do unset "$(part_var "${s%:*}")"; done
 cd "$(dirname "$0")/.."
 tests=(install install_parity template hooks ci security_checks rag_install capabilities active_security active_security_pentest
   comment_ratchet autonomous autonomous_settings autonomous_check benchmark_evals
-  harness_guard dup_blocks replay spend ask cap_setup mine_tasks split hillclimb_state check_patterns pr_check
+  harness_guard dup_blocks replay spend ask cap_setup mine_tasks split check_patterns pr_check
   parallel_items
   doctor
   cloud_check root_upgrade sre close_feature two_features overlap merge_main)
@@ -30,7 +30,7 @@ weight() {
     install:3) echo 247 ;; replay) echo 237 ;; install:2) echo 224 ;; root_upgrade:2) echo 215 ;; active_security) echo 211 ;;
     install:1) echo 183 ;; ci) echo 112 ;; root_upgrade:1) echo 110 ;; harness_guard) echo 87 ;;
     pr_check) echo 79 ;; sre) echo 65 ;; cap_setup) echo 63 ;; overlap) echo 62 ;; merge_main) echo 52 ;; template) echo 46 ;; autonomous|hooks) echo 45 ;;
-    close_feature) echo 31 ;; rag_install|doctor) echo 28 ;; hillclimb_state) echo 26 ;; capabilities|check_patterns) echo 25 ;;
+    close_feature) echo 31 ;; rag_install|doctor) echo 28 ;; capabilities|check_patterns) echo 25 ;;
     spend) echo 24 ;; split) echo 15 ;; cloud_check) echo 13 ;; mine_tasks|dup_blocks) echo 11 ;;
     autonomous_check|security_checks) echo 8 ;; install_parity|autonomous_settings) echo 5 ;; *) echo 3 ;;
   esac

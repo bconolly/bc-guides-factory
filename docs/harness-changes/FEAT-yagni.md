@@ -39,3 +39,6 @@
 | 29/12 | YG3 | FEAT-yagni-T6 | capabilities/benchmark/HILLCLIMB.md | removed | The guide to hill-climbing the techmarine, which is not used. | AC-7 |
 | 29/12 | YG3 | FEAT-yagni-T6 | tests/replay_test.sh | changed | Removes the check that `HILLCLIMB.md` takes its sandbox prerequisites from the README, as the guide goes. Adds a check that the README says grading on a Mac is untested. | AC-8 |
 | 29/12 | YG3 | FEAT-yagni-T6 | tests/benchmark_evals_test.sh | changed | The README check now also covers the hill-climb tools and `capability.json`. Adds a check that the plan template is only a title, one line and the header. | AC-8 |
+| 29/12 | YG3 | FEAT-yagni-T6 | capabilities/benchmark/hillclimb-state.sh | removed | Kept the state of a hill-climb, which is not used. Git keeps the code. | AC-7 |
+| 29/12 | YG3 | FEAT-yagni-T6 | tests/hillclimb_state_test.sh | removed | Tested only `hillclimb-state.sh`. The `spend.sh` lock and swap it used are tested by spend_test. ET-7 runs this suite from the task's own commits, not from the tree. | AC-7 |
+| 29/12 | YG3 | FEAT-yagni-T6 | tests/run-all.sh | changed | Drops the hill-climb state suite from the list, with its weight. | AC-7 |
