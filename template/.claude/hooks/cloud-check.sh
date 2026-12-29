@@ -59,11 +59,22 @@ find_base() {
 
 filter_lines() { LC_ALL=C tr -cd 'A-Za-z0-9 ._:,/=\n-' | cut -c1-200; }
 
-copy_base_scripts() {
+copy_scripts() {
   local f
   for f in check.sh check-patterns.sh; do
-    git -C "$1" cat-file blob "$2:./.github/scripts/$f" >"$3/$f" 2>/dev/null || return 1
+    git -C "$1" cat-file blob "$2:./$4/$f" >"$3/$f" 2>/dev/null || return 1
   done
+}
+
+only_calls_template() {
+  local calls=$'set -euo pipefail\nexec bash "$(dirname "$0")/../../template/.github/scripts/check.sh" "$@"'
+  [ "$(grep -vE '^[[:space:]]*(#|$)' "$1")" = "$calls" ]
+}
+
+copy_base_scripts() {
+  copy_scripts "$1" "$2" "$3" .github/scripts || return 1
+  only_calls_template "$3/check.sh" || return 0
+  copy_scripts "$1" "$2" "$3" template/.github/scripts && ! only_calls_template "$3/check.sh"
 }
 
 fail_names() {
