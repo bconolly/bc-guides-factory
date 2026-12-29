@@ -29,7 +29,8 @@ The variables:
 
 - If `BIND_ADDR` and `METRICS_ADDR` end up as the same address, that is `SameAddress`, so metrics are never
   exposed publicly.
-- A database URL that cannot be parsed makes `build_pool` return `Invalid("DATABASE_URL")`.
+- `from_env_map` does not check the URL's format; only `build_pool` does. A database URL that cannot be parsed
+  makes `build_pool` return `Invalid("DATABASE_URL")`.
 - The error messages are `missing required variable <NAME>`, `invalid value for <NAME>` and
   `METRICS_ADDR must differ from BIND_ADDR`. The `Debug` output of `Missing` and `Invalid` includes the name.
 - No error may contain a variable's value, and neither the database URL nor its password may ever show up in
