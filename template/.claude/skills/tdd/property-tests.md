@@ -28,7 +28,14 @@ A supporting file for the `tdd` skill, not a skill. A property test states what 
 - fast-check has no regression file. A failure prints its seed and path. Add the shrunk input as a plain example test.
 
 ## Rules
-- Generators must cover the real domain. Use the real constructors and newtypes, not constants.
+- Generators must cover the real domain. Use the real constructors and newtypes, not constants. To reach the cases that matter, build valid input, then change one part, mix it with plain random input, and check that the success branch was reached:
+```rust
+let valid = "[a-z]{1,8}=[0-9]{1,4}";
+let changed = (valid, any::<char>()).prop_map(|(s, c)| s.replacen('=', &c.to_string(), 1));
+let (inputs, hits) = (prop_oneof![valid, changed, any::<String>()], std::cell::Cell::new(0));
+proptest::test_runner::TestRunner::default().run(&inputs, |s| { hits.set(hits.get() + u32::from(parse(&s).is_ok())); Ok(()) }).unwrap();
+assert!(hits.get() > 0, "the success branch was never reached");
+```
 - Keep shrinking on.
 - No fixed seed or lowered case count in committed tests. A seed is for replaying locally.
 - Avoid `prop_assume!` or `filter` that rejects most inputs. Build the value with `prop_map` or `.map`.

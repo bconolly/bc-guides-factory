@@ -340,6 +340,18 @@ check "README mentions the property tests and the supporting file" has_all "$ROO
 check "root evals.md has the two property rows and a result row" has_all "$EV" '| Property tests flow through |' '| Logic tasks have property tests |' 'BC, 24/11/2026' 'BC approved the first seven' '| 24/11/2026 | bc-guides-factory | Property tests | Property tests flow through | pass, static only |'
 check "property-test files carry no project name and no em dash" sh -c "[ -f '$PT' ] && ! grep -qiE 'gramcast|crates/domain|rusttest' '$PT' && ! grep -q \$'\\xe2\\x80\\x94' '$PT'"
 
+CM="$T/.claude/skills/tdd/common-mistakes.md"
+check "magos plans STRIDE rows with task and AC ids, never a test name (AC-1)" has_all "$AG/magos.md" 'A planned row names its task and AC ids in "Test or evidence", never a test name: the test does not exist yet, and the file is locked after approval.'
+check "property-tests.md says how to make a generator reach the cases that matter (AC-2)" has_all "$PT" 'build valid input, then change one part' 'mix it with plain random input' 'check that the success branch was reached' '```rust' 'prop_oneof!'
+check "common-mistakes.md exists and is 50 lines or fewer (AC-3)" sh -c "[ -f '$CM' ] && [ \$(wc -l < '$CM') -le 50 ]"
+check "common-mistakes.md has the limits note (AC-3)" has_all "$CM" '## Limits on size, count and time' 'While reading, not after' 'Test at the limit and one over' 'One name per limit'
+check "common-mistakes.md has the invisible and look-alike characters note (AC-3)" has_all "$CM" '## Invisible and look-alike characters' 'allowlist' 'bidirectional' 'zero-width' '`char::is_control` covers only general category Cc' 'a denylist cannot catch look-alikes'
+check "common-mistakes.md has the open once note (AC-3)" has_all "$CM" '## Files: open once, then check the handle' 'O_NOFOLLOW' 'last path component' 'O_NONBLOCK' 'FIFO' 'new dependency'
+check "each note says when it applies and what to do (AC-3)" sh -c "[ \$(grep -c '^## ' '$CM') -eq 3 ] && [ \$(grep -c '^When: ' '$CM') -eq 3 ] && [ \$(grep -c '^Do: ' '$CM') -eq 3 ]"
+check "common-mistakes.md carries no project name and no em dash (AC-3)" sh -c "[ -f '$CM' ] && ! grep -qiE 'gramcast|crates/domain|rusttest' '$CM' && ! grep -q \$'\\xe2\\x80\\x94' '$CM'"
+cm_pointer() { [ "$(grep -cF 'common-mistakes.md' "$T/.claude/skills/tdd/SKILL.md")" -eq 1 ] && grep -F 'common-mistakes.md' "$T/.claude/skills/tdd/SKILL.md" | grep -qF 'When the task reads outside input, opens a file or uses a connection, read `common-mistakes.md` in this folder first.'; }
+check "tdd skill points to common-mistakes.md in one line that says when to read it (AC-4)" cm_pointer
+
 # S10: four narrow changes from the brief trial (BC, 25/11/2026).
 check "build-slice carries deferred rows planned in the task into the techmarine call" has_all "$bs" 'planned in <task id>' 'name a file in the task'"'"'s row' 'carried rows' 'never `-flaky-` rows' 'never changes a row'"'"'s status'
 check "techmarine reports each carried row as fixed or still open" has_all "$AG/techmarine.md" 'CARRIED: <row id: fixed, or still open and why; or none>'

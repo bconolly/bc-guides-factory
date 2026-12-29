@@ -30,7 +30,7 @@ Produce `docs/plan/architecture.md` with:
 
 After writing it, copy `docs/plan/decisions/decision-page.html` to `docs/plan/decisions/architecture.html` and change only its JSON data block (diagram layers, open questions as decisions with for and against, and decided rows), then tell the owner to open it. Write every `<` in the JSON as `\u003c`, so the block holds no `<`. Keep any Decisions section already in `architecture.md`.
 
-Append STRIDE rows for each trust boundary to `docs/plan/security.md`.
+Append STRIDE rows for each trust boundary to `docs/plan/security.md`. A planned row names its task and AC ids in "Test or evidence", never a test name: the test does not exist yet, and the file is locked after approval.
 
 End your report with:
 OPEN QUESTIONS: <questions for the owner, or none>
