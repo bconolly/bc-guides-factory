@@ -304,3 +304,9 @@ Out of scope: `install.ps1`, which S31 replaces with a script that runs `install
 Five gaps in the written instructions are closed. The agent now copies the one-review line into the plan, waits for tests before it pushes to an open pull request or closes a feature, never reuses a fix number, looks for known issues before planning a bug fix, and plans timeouts, retries, circuit breakers and health checks for each API. Success: FEAT-workflow-rules/AC-1 to FEAT-workflow-rules/AC-6.
 
 Out of scope: any change to a hook, setting, approval rule or turn cap. Dropped by the owner on 27/12/2026: the test for denied commands, renaming fix ids, and the extra bugfix branch check.
+
+# Review once per slice (FEAT-review-once), added 29/12/2026
+
+Every task used to get both reviewers and up to three rounds, and later rounds rarely found anything serious. Now a slice with nothing sensitive in it is normally reviewed once, by both reviewers, and only something serious starts another round. Sensitive work keeps a review for every task. After a trial on one real slice, the owner chose on 29/12/2026 to make one review the normal choice. The results are in `docs/evals.md`. Success: FEAT-review-once/AC-1 to FEAT-review-once/AC-10.
+
+Out of scope: any change to a hook, to the test rules or to who may approve.

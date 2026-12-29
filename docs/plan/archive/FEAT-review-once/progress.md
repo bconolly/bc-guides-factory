@@ -5,6 +5,8 @@
 | FEAT-review-once-T5 | done | 1 | base: 731b13bd8cf6ca12dfed45d0de8130fbe75e1449, head: 072fc973fe8bda0898f8bce35882476ababebbea, code: PASS, sec: CHANGES, owner accepted FEAT-review-once-T5-sec-1, FEAT-review-once-T5-sec-2, FEAT-review-once-T5-sec-3, FEAT-review-once-T5-sec-4, FEAT-review-once-T5-sec-5, FEAT-review-once-T5-sec-6, 28/12/2026, deferred: 5, closed: code-1@1d, code-2@1d, sec-1@1a, sec-2@1a, sec-3@1a, sec-4@1a, sec-5@1a, sec-6@1a, sec-7@1d, sec-8@1d, sec-9@1d, msg: "Accept all six and merge (Recommended)" |
 | FEAT-review-once-T3 | done | 1 | base: a91e183963c99c12a73234c2bbb43fce06ad4ca4, head: f120448777e86bc77e4d83de1fe8870a1a792ef7, code: PASS, sec: PASS, deferred: 3, closed: code-1@1w, sec-1@1d, sec-2@1d, sec-3@1d |
 | FEAT-review-once-T4 | done | 1 | base: 51b2e6c51630955c2c60b48e0819fd452e47a591, head: 5b29e101bc46a85830286822a70413c6a074d0ca, code: PASS, sec: CHANGES, owner accepted FEAT-review-once-T4-sec-1, FEAT-review-once-T4-sec-2, 29/12/2026, deferred: 5, closed: code-1@1d, code-2@1d, sec-1@1a, sec-2@1a, sec-3@1d, sec-4@1d, sec-5@1d, msg: "yes" |
+| slice RO1 | accepted, justicar skipped | 29/12/2026 | msg: "yes, close it and merge #253 once tests pass" |
+| slice RO2 | accepted, justicar skipped | 29/12/2026 | msg: "yes, close it and merge #253 once tests pass" |
 
 overlap FEAT-ci-gates go ahead, 27/12/2026: "Yes to both, go ahead and approve the review plan"
 overlap FEAT-close go ahead, 27/12/2026: "Yes to both, go ahead and approve the review plan"
