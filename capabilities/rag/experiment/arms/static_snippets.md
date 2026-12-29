@@ -398,12 +398,173 @@ impl From<Email> for String {
     }
 }
 
-    pub fn register(&self, email: &str) -> Result<bool, String> {
-        if !email.contains('@') {
-            return Err(format!("bad email {email}"));
-        }
-        Ok(self.mailer.send(email, "Welcome").is_ok())
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "u8")]
+pub struct Age(u8);
+
+impl TryFrom<u8> for Age {
+    type Error = String;
+    fn try_from(n: u8) -> Result<Self, Self::Error> {
+        if (13..=120).contains(&n) { Ok(Age(n)) } else { Err(format!("age {n} out of range 13..=120")) }
     }
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SignUp {
+    pub email: Email,
+    pub age: Age,
+    #[serde(default)]
+    pub wants_newsletter: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_and_normalises_valid_input() {
+        let s: SignUp = serde_json::from_str(r#"{"email":" Ada@Example.com ","age":36}"#).unwrap();
+        assert_eq!(s.email, Email("ada@example.com".into()));
+        assert!(!s.wants_newsletter);
+    }
+
+    #[test]
+    fn rejects_bad_email_with_message() {
+        let err = serde_json::from_str::<SignUp>(r#"{"email":"nope","age":36}"#).unwrap_err();
+        assert!(err.to_string().contains("invalid email"));
+    }
+
+    #[test]
+    fn rejects_out_of_range_age_and_unknown_fields() {
+        assert!(serde_json::from_str::<SignUp>(r#"{"email":"a@b.co","age":5}"#).is_err());
+        assert!(serde_json::from_str::<SignUp>(r#"{"email":"a@b.co","age":20,"admin":true}"#).is_err());
+    }
+
+    #[test]
+    fn round_trips_camel_case() {
+        let s = SignUp { email: Email("a@b.co".into()), age: Age(20), wants_newsletter: true };
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(json, r#"{"email":"a@b.co","age":20,"wantsNewsletter":true}"#);
+    }
+}
+```
+
+### Table-driven unit tests in a #[cfg(test)] module, with Result-returning tests
+When to use: Writing unit tests for a pure function with many input cases (parsers, formatters, validators). One table of (input, expected) cases looped with a labelled assert, separate tables for error cases, and tests that return Result so ? works.
+```rust
+use std::time::Duration;
+
+/// Parses "90s", "5m", "1h30m", "2h". Units: h, m, s.
+pub fn parse_duration(s: &str) -> Result<Duration, String> {
+    if s.is_empty() {
+        return Err("empty duration".into());
+    }
+    let (mut total, mut num) = (0u64, String::new());
+    for c in s.chars() {
+        if c.is_ascii_digit() {
+            num.push(c);
+            continue;
+        }
+        let n: u64 = num.parse().map_err(|_| format!("missing number before '{c}'"))?;
+        total += n * match c {
+            'h' => 3600,
+            'm' => 60,
+            's' => 1,
+            _ => return Err(format!("unknown unit '{c}'")),
+        };
+        num.clear();
+    }
+    if !num.is_empty() {
+        return Err(format!("missing unit after {num}"));
+    }
+    Ok(Duration::from_secs(total))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_inputs() {
+        let cases = [("90s", 90), ("5m", 300), ("1h30m", 5400), ("2h", 7200), ("1h1m1s", 3661)];
+        for (input, secs) in cases {
+            assert_eq!(parse_duration(input), Ok(Duration::from_secs(secs)), "input: {input:?}");
+        }
+    }
+
+    #[test]
+    fn invalid_inputs() {
+        let cases = [("", "empty"), ("10", "missing unit"), ("h", "missing number"), ("3d", "unknown unit")];
+        for (input, msg) in cases {
+            let err = parse_duration(input).unwrap_err();
+            assert!(err.contains(msg), "input {input:?}: got {err:?}, want it to contain {msg:?}");
+        }
+    }
+
+    #[test]
+    fn result_returning_test() -> Result<(), String> {
+        let d = parse_duration("1m")?;
+        assert_eq!(d.as_secs(), 60);
+        Ok(())
+    }
+}
+```
+
+### Use case over an async repository port, with lost-race error mapping and a fake repo in tests
+When to use: Domain logic that must not know its storage (D1, Postgres, R2). Define async port traits with #[allow(async_fn_in_trait)], write the use case as a generic async fn over them, map the port's error enum (SlotTaken, NotFound, Port) into one AppError, and test it with a hand-written fake repository driven by pollster::block_on. No tokio, no mocking crate.
+```rust
+/// Opaque storage failure from an adapter. Never put secrets in the text.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PortError(pub String);
+
+/// Why an insert failed. `SlotTaken` is the lost-race case: another request took
+/// the slot between our check and the insert, so the repo must enforce it atomically.
+#[derive(Debug, PartialEq, Eq)]
+pub enum InsertError {
+    SlotTaken,
+    Port(PortError),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum AppError {
+    Invalid(&'static str),
+    SlotTaken { slot_at: i64 },
+    Port(PortError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Post {
+    pub id: String,
+    pub title: String,
+    pub slot_at: i64,
+}
+
+/// Persistence port. Adapters (D1, SQL, in-memory) implement it; the use case never sees them.
+#[allow(async_fn_in_trait)]
+pub trait PostRepository {
+    async fn all(&self) -> Result<Vec<Post>, PortError>;
+    /// Must fail with `SlotTaken` if the slot is held, so two requests cannot race.
+    async fn insert(&self, post: &Post) -> Result<(), InsertError>;
+}
+
+/// Validate, check the queue, insert; translate the repo's lost-race error into the domain's.
+pub async fn queue_post(repo: &impl PostRepository, now: i64, post: Post) -> Result<(), AppError> {
+    if post.title.trim().is_empty() {
+        return Err(AppError::Invalid("title is required"));
+    }
+    if post.slot_at <= now {
+        return Err(AppError::Invalid("slot must be in the future"));
+    }
+    let existing = repo.all().await.map_err(AppError::Port)?;
+    if existing.iter().any(|p| p.slot_at == post.slot_at) {
+        return Err(AppError::SlotTaken { slot_at: post.slot_at });
+    }
+    let slot_at = post.slot_at;
+    repo.insert(&post).await.map_err(|e| match e {
+        InsertError::SlotTaken => AppError::SlotTaken { slot_at },
+        InsertError::Port(p) => AppError::Port(p),
+    })
 }
 
 #[cfg(test)]
@@ -412,182 +573,31 @@ mod tests {
     use std::sync::Mutex;
 
     #[derive(Default)]
-    struct FakeMailer {
-        sent: Mutex<Vec<(String, String)>>,
-        fail: bool,
+    struct FakeRepo {
+        posts: Mutex<Vec<Post>>,
+        /// Simulates a racing request: `all` shows nothing, `insert` finds the slot taken.
+        race_on_insert: bool,
+        fail_with: Option<PortError>,
     }
 
-    impl Mailer for FakeMailer {
-        fn send(&self, to: &str, subject: &str) -> Result<(), String> {
-            self.sent.lock().unwrap().push((to.into(), subject.into()));
-            if self.fail { Err("smtp down".into()) } else { Ok(()) }
+    impl PostRepository for FakeRepo {
+        async fn all(&self) -> Result<Vec<Post>, PortError> {
+            if let Some(e) = &self.fail_with {
+                return Err(PortError(e.0.clone()));
+            }
+            Ok(if self.race_on_insert { vec![] } else { self.posts.lock().unwrap().clone() })
+        }
+        async fn insert(&self, post: &Post) -> Result<(), InsertError> {
+            let mut posts = self.posts.lock().unwrap();
+            if self.race_on_insert || posts.iter().any(|p| p.slot_at == post.slot_at) {
+                return Err(InsertError::SlotTaken);
+            }
+            posts.push(post.clone());
+            Ok(())
         }
     }
 
-    #[test]
-    fn sends_welcome_email() {
-        let svc = Signup::new(FakeMailer::default());
-        assert_eq!(svc.register("a@b.co"), Ok(true));
-        assert_eq!(*svc.mailer.sent.lock().unwrap(), vec![("a@b.co".into(), "Welcome".into())]);
-    }
-
-    #[test]
-    fn mail_failure_is_not_fatal() {
-        let svc = Signup::new(FakeMailer { fail: true, ..Default::default() });
-        assert_eq!(svc.register("a@b.co"), Ok(false));
-    }
-
-    #[test]
-    fn invalid_email_sends_nothing() {
-        let svc = Signup::new(FakeMailer::default());
-        assert!(svc.register("nope").is_err());
-        assert!(svc.mailer.sent.lock().unwrap().is_empty());
-    }
-}
-```
-
-### shadcn Form with zod schema, field errors and server error mapping
-When to use: Building a form with shadcn/ui Form components, react-hook-form and a zod schema via zodResolver - inline field validation messages, a disabled submit button while submitting, and mapping server-side validation errors back onto fields with setError (plus a root error for non-field failures).
-```tsx
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
-
-import { Button } from "@/components/ui/button";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-
-export const profileSchema = z.object({
-  name: z.string().trim().min(2, "Name must be at least 2 characters"),
-  email: z.email("Enter a valid email"),
-});
-export type ProfileValues = z.infer<typeof profileSchema>;
-
-/** What the server returns on failure: per-field messages and/or a general message. */
-export type SubmitResult = { ok: true } | { ok: false; fieldErrors?: Partial<Record<keyof ProfileValues, string>>; message?: string };
-
-export function ProfileForm({
-  defaultValues = { name: "", email: "" },
-  onSubmit,
-}: {
-  defaultValues?: ProfileValues;
-  onSubmit: (values: ProfileValues) => Promise<SubmitResult>;
-}) {
-  const form = useForm<ProfileValues>({ resolver: zodResolver(profileSchema), defaultValues });
-
-  async function submit(values: ProfileValues) {
-    const result = await onSubmit(values);
-    if (result.ok) return;
-    for (const [field, message] of Object.entries(result.fieldErrors ?? {})) {
-      form.setError(field as keyof ProfileValues, { type: "server", message });
-    }
-    if (result.message) form.setError("root.server", { type: "server", message: result.message });
-  }
-
-  const rootError = form.formState.errors.root?.server?.message;
-
-  return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(submit)} noValidate className="space-y-6">
-        <FormField
-          control={form.control}
-          name="name"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Name</FormLabel>
-              <FormControl>
-                <Input autoComplete="name" {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="email"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Email</FormLabel>
-              <FormControl>
-                <Input type="email" autoComplete="email" {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        {rootError && <p role="alert">{rootError}</p>}
-        <Button type="submit" disabled={form.formState.isSubmitting}>
-          {form.formState.isSubmitting ? "Saving…" : "Save"}
-        </Button>
-      </form>
-    </Form>
-  );
-}
-```
-
-### shadcn DataTable with TanStack Table sorting and pagination
-When to use: Rendering tabular data with the shadcn Table components and @tanstack/react-table v8 - a generic DataTable<TData> taking columns and data, clickable sortable headers with aria-sort, client-side pagination with Previous/Next buttons, and an empty state.
-```tsx
-import * as React from "react";
-import {
-  flexRender,
-  getCoreRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
-  useReactTable,
-  type ColumnDef,
-  type SortingState,
-} from "@tanstack/react-table";
-
-import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-
-export function DataTable<TData, TValue>({
-  columns,
-  data,
-  pageSize = 10,
-}: {
-  columns: ColumnDef<TData, TValue>[];
-  data: TData[];
-  pageSize?: number;
-}) {
-  const [sorting, setSorting] = React.useState<SortingState>([]);
-  const table = useReactTable({
-    data,
-    columns,
-    state: { sorting },
-    onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    initialState: { pagination: { pageSize } },
-  });
-
-  return (
-    <div className="space-y-4">
-      <Table>
-        <TableHeader>
-          {table.getHeaderGroups().map((group) => (
-            <TableRow key={group.id}>
-              {group.headers.map((header) => {
-                const sorted = header.column.getIsSorted();
-                return (
-                  <TableHead
-                    key={header.id}
-                    aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
-                  >
-                    {header.isPlaceholder ? null : header.column.getCanSort() ? (
-                      <Button variant="ghost" onClick={header.column.getToggleSortingHandler()}>
-                        {flexRender(header.column.columnDef.header, header.getContext())}
-                      </Button>
-                    ) : (
-                      flexRender(header.column.columnDef.header, header.getContext())
-                    )}
-                  </TableHead>
-                );
-              })}
-            </TableRow>
-          ))}
+    fn post(id: &str, slot_at: i64) -> Post {
         </TableHeader>
         <TableBody>
           {table.getRowModel().rows.length ? (
