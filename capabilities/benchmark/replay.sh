@@ -221,7 +221,7 @@ find_factory() {
 }
 
 replay_checks() {
-  proc_ok || refuse "$PROC_NEEDS_SETSID"
+  proc_native_ok || refuse "$PROC_NEEDS_SETSID"
   check_fixture "$FIXTURES/$task"
   read_task_env "$FIXTURES/$task"
   check_commits
@@ -276,7 +276,7 @@ make_work() {
 check_sandbox() {
   local msg
   [ "${ARMATURE_SANDBOX:-srt}" = srt ] || refuse "ARMATURE_SANDBOX must be srt for a replay: grading runs the builder's code"
-  msg=$(ARMATURE_SANDBOX=srt bash "$SANDBOX" offline "$EVAL_ROOT/scratch" -- true 2>&1) || refuse "the sandbox is not available: ${msg##*$'\n'} (do not bypass it; see capabilities/benchmark/RUN-GUIDE.md, section 1)"
+  msg=$(ARMATURE_SANDBOX=srt bash "$SANDBOX" offline "$EVAL_ROOT/scratch" -- true 2>&1) || refuse "the sandbox is not available: ${msg##*$'\n'} (do not bypass it; see capabilities/benchmark/README.md, \"If the sandbox will not start\")"
 }
 
 archive_tests() {

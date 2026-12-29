@@ -57,7 +57,7 @@ run --bogus; check "an unknown argument exits 2" usage_error
 ( cd "$W" && bash "$CHK" --base "$BASE" --project "$W/nope" ) > "$W/out" 2>&1; echo $? > "$W/rc"; check "a missing project folder exits 2" usage_error
 run --head nope; check "an unknown head exits 2" usage_error
 ( cd "$W" && bash "$CHK" --bogus ) > "$W/out" 2>&1
-check "the usage line shows --head as required and --project as optional" grep -qxF 'usage: check.sh --base SHA --head REF [--project DIR]' "$W/out"
+check "the usage line shows --head as required and --project as optional" grep -qxF 'usage: check.sh --base SHA --head REF [--project DIR] [--skip protected-untouched]' "$W/out"
 ( cd "$W" && bash "$CHK" --project "$P" --base deadbeef ) > "$W/out" 2>&1; echo $? > "$W/rc"; check "an unknown base exits 2" usage_error
 run --slice S1; check "run-only options are rejected (exit 2)" usage_error
 check "sourcing defines the checks and runs nothing" bash -c "out=\$(bash -c 'source \"$CHK\"; type check_tests check_protected check_symlinks >/dev/null && echo defined'); [ \"\$out\" = defined ]"
@@ -79,8 +79,8 @@ prop_args() {
   for ((i=0; i<CASES; i++)); do
     n=$((RANDOM % 6)); args=()
     for ((j=0; j<n; j++)); do
-      case $((RANDOM % 6)) in
-        0) args+=(--base) ;; 1) args+=(--head) ;; 2) args+=(--project) ;; 3) args+=("$BASE") ;; 4) args+=("$P") ;; 5) args+=("--${WORDS[RANDOM%4]}") ;;
+      case $((RANDOM % 8)) in
+        0) args+=(--base) ;; 1) args+=(--head) ;; 2) args+=(--project) ;; 3) args+=("$BASE") ;; 4) args+=("$P") ;; 5) args+=("--${WORDS[RANDOM%4]}") ;; 6) args+=(--skip) ;; 7) args+=(protected-untouched) ;;
       esac
     done
     ( cd "$W" && bash "$CHK" "${args[@]}" ) > "$W/pout" 2>&1; rcv=$?
@@ -145,6 +145,7 @@ change() {
     delete) rm -f "$P/tests/a_test.rs" ;;
     protected) mkdir -p "$P/$(dirname "$2")"; echo "line $3" >> "$P/$2" ;;
     docs) mkdir -p "$P/docs"; echo "line $3" >> "$P/docs/a.md" ;;
+    link) ln -sf /etc/passwd "$P/link$3" ;;
     trim) trim_source ;;
   esac
 }
@@ -155,13 +156,16 @@ verdicts() {
   commit g >/dev/null; run
   echo "rc $(rc)"; grep -oE '^(PASS|FAIL) [a-z-]+' "$W/out"
 }
+gen_changes() {
+  local j n kinds=("$@"); cs=()
+  for ((j=0, n=1+RANDOM%3; j<n; j++)); do
+    cs+=("${kinds[RANDOM%${#kinds[@]}]} ${PROT[RANDOM%${#PROT[@]}]} $((RANDOM%4))")
+  done
+}
 prop_subfolder() {
-  local i j n s cs want got
+  local i s cs want got
   for ((i=0; i<CASES; i++)); do
-    s=$((RANDOM % ${#SUBS[@]})); cs=()
-    for ((j=0, n=1+RANDOM%3; j<n; j++)); do
-      cs+=("${KINDS[RANDOM%${#KINDS[@]}]} ${PROT[RANDOM%${#PROT[@]}]} $((RANDOM%4))")
-    done
+    s=$((RANDOM % ${#SUBS[@]})); gen_changes "${KINDS[@]}"
     P=$RP; BASE=$RB; want=$(verdicts "${cs[@]}")
     P=${SP[s]}; BASE=${SB[s]}; got=$(verdicts "${cs[@]}")
     [ "$got" = "$want" ] || { echo "in ${SUBS[s]}: ${cs[*]}"; echo "root: $want"; echo "sub: $got"; return 1; }
@@ -169,5 +173,37 @@ prop_subfolder() {
   done
 }
 check "property ($CASES cases): a subfolder project gets the verdicts of a root project" prop_subfolder
+
+skipped() { run --skip protected-untouched; }
+passes_without_protected() {
+  [ "$(rc)" = 0 ] && [ "$(cat "$W/out")" = $'PASS tests-unchanged\nPASS no-outside-symlinks\nCHECKS PASS' ]
+}
+mk 80; echo x >> "$P/CLAUDE.md"; commit prot; skipped
+check "--skip protected-untouched: a change to a protected file only passes, with the two other checks" passes_without_protected
+mk 81; git -C "$P" rm -q tests/a_test.rs; echo x >> "$P/CLAUDE.md"; commit del; skipped
+check "--skip protected-untouched: a deleted test still fails tests-unchanged" failed tests-unchanged
+mk 82; ln -s /etc/passwd "$P/link"; commit link; skipped
+check "--skip protected-untouched: an outside symlink still fails no-outside-symlinks" failed no-outside-symlinks
+mk 83; git -C "$P" update-index --add --cacheinfo "160000,$BASE,sub"; git -C "$P" commit -qm sub; skipped
+check "--skip protected-untouched: a submodule still fails no-outside-symlinks" failed no-outside-symlinks
+for v in '' tests-unchanged no-outside-symlinks Protected-Untouched 'protected-untouched ' 'protected-untouched,tests-unchanged' '*'; do
+  run --skip "$v"; check "--skip '$v' is a usage error (exit 2)" usage_error
+done
+run --skip; check "--skip without a value exits 2" usage_error
+run --skip tests-unchanged --skip protected-untouched; check "a refused --skip value is not overridden by a later good one" usage_error
+
+prop_skip() {
+  local i cs full want got wrc
+  P=$RP; BASE=$RB
+  for ((i=0; i<CASES; i++)); do
+    gen_changes "${KINDS[@]}" link
+    verdicts "${cs[@]}" >/dev/null; full=$(cat "$W/out")
+    want=$(grep -vE '^(PASS|FAIL) protected-untouched|^CHECKS ' <<<"$full")
+    if grep -q '^FAIL ' <<<"$want"; then wrc=1; want+=$'\nCHECKS FAIL'; else wrc=0; want+=$'\nCHECKS PASS'; fi
+    skipped; got=$(cat "$W/out")
+    [ "$got" = "$want" ] && [ "$(rc)" = "$wrc" ] || { echo "for: ${cs[*]}"; echo "full: $full"; echo "skip (rc $(rc)): $got"; return 1; }
+  done
+}
+check "property ($CASES cases): --skip protected-untouched gives the full result with the protected file line left out" prop_skip
 
 echo; echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
