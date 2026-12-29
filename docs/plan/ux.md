@@ -653,7 +653,7 @@ No screens. These are examples of what the owner is told; the exact words may di
 
 - FEAT-workflow-rules/AC-1: With a `Review:` line in `architecture.md`, `plan-approval` tells the agent to copy it unchanged into `plan.md`. With none, it adds nothing.
 - FEAT-workflow-rules/AC-2: `build-slice` says not to push to a branch with an open pull request while a required local test is failing or unfinished, or before the task's progress row is committed. A backup push to a branch with no pull request is still allowed.
-- FEAT-workflow-rules/AC-3: `close-feature` stops before folding or archiving when a GitHub check or workflow run on the latest commit is failing, running, missing, never started or cannot be read. The one exception is the `check` job of the harness's `PR check` workflow, with a complete log: it may fail because protected files changed, and because tests were deleted, shortened or weakened when the owner accepts each test file by path. A project with no GitHub tests is told so and can go on.
+- FEAT-workflow-rules/AC-3: `close-feature` stops before folding or archiving when a GitHub check or workflow run on the latest commit is failing, running, missing, never started or cannot be read. The one exception is the `check` job of the harness's `PR check` workflow, with a complete log: it may fail because protected files changed, and because tests were deleted, shortened or weakened when the owner accepts each test file by path. FEAT-check-split/AC-7 adds the same for `tests-and-links`. A project with no GitHub tests is told so and can go on.
 - FEAT-workflow-rules/AC-4: `bugfix` and `build-slice` say a new fix number must be in no `progress.md` under `docs/plan`, archives included, and `bugfix` no longer starts every new bug at `FIX-1`. `bugfix` step 1 says to search every `deferred.md` and open plan first and show the owner any match.
 - FEAT-workflow-rules/AC-5: `magos.md` holds the resilience bullet word for word, including the "n/a" case.
 - FEAT-workflow-rules/AC-6: No hook, setting, approval rule or turn cap changes. Template and root copies match, each changed harness file has a row in the harness-changes record, and no test is removed or weakened.
@@ -697,3 +697,26 @@ No screens. The exact wording is in `magos.md` and `tdd/property-tests.md`.
 - FEAT-yagni/AC-7: The hill-climb files are gone, and `replay.sh` behaves as before. ET-7 still qualifies.
 - FEAT-yagni/AC-8: `cap.sh validate` passes, and the README files describe only what is left.
 - FEAT-yagni/AC-9: Open findings about removed code are settled by the owner, and #169 is closed with a note that says why.
+
+# UX: show weakened tests apart from protected files (FEAT-check-split), added 29/12/2026
+
+No screens. In the list of checks on a pull request:
+
+| What the pull request does | `check` | `tests-and-links` |
+|---|---|---|
+| Ordinary change | green | green |
+| Changes a protected file only | red | green |
+| Deletes, shortens or skips a test | red | red |
+| Adds a link outside the repository, or a submodule | red | red |
+
+Red then green means: read the protected files, then bypass. Red and red means: look at the tests or the link first.
+
+## Acceptance criteria (FEAT-check-split)
+
+- FEAT-check-split/AC-1: `check` keeps its name and still fails for a protected file, a weakened test, and an outside link or submodule.
+- FEAT-check-split/AC-2: A second result, `tests-and-links`, is green when only protected files changed, and red for a weakened test or an outside link or submodule.
+- FEAT-check-split/AC-3: `check.sh --skip protected-untouched` leaves out that one check. Any other `--skip` value exits 2, and without the option the output is as before.
+- FEAT-check-split/AC-4: The unattended runner's `check.sh` refuses `--skip`.
+- FEAT-check-split/AC-5: The workflow still runs only the base branch's script with a read-only token, both results always finish, and the option is fixed text in the workflow. No existing test is removed or weakened.
+- FEAT-check-split/AC-6: `docs/security-checks.md` explains the two results, says that `check` is still the only one of them to require, and says that a green `tests-and-links` does not replace reading the protected files.
+- FEAT-check-split/AC-7: `close-feature` goes on when `tests-and-links` failed only `tests-unchanged`, for test files the owner accepted by path. Any other failure still stops it.

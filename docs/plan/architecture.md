@@ -58,9 +58,9 @@ No app. "How to run it" is n/a, so the walking skeleton is exempt.
 1. **Sessions** (local, cloud, unattended). They call nothing directly. Claude Code runs the hooks and enforces the deny rules.
 2. **Claude Code layer**: `settings.json` deny rules and three Stop hooks (`review-check.sh`, `progress-check.sh`, and the new `cloud-check.sh`).
 3. **Check layer**, one script for each scope:
-   - `.github/scripts/check.sh --base SHA [--head REF] [--project DIR]`. Prints one line per check, `PASS <name>` or `FAIL <name>: <plain detail>`, then `CHECKS PASS` or `CHECKS FAIL`. Exits 0 when all pass, 1 on any failure, 2 on a usage error. Reads git objects only and never runs project code. When sourced, it defines the three check functions and runs nothing.
+   - `.github/scripts/check.sh --base SHA [--head REF] [--project DIR] [--skip protected-untouched]`. Prints one line per check, `PASS <name>` or `FAIL <name>: <plain detail>`, then `CHECKS PASS` or `CHECKS FAIL`. Exits 0 when all pass, 1 on any failure, 2 on a usage error. Reads git objects only and never runs project code. When sourced, it defines the three check functions and runs nothing.
    - `capabilities/autonomous/check.sh` (existing CLI and output unchanged). Sources the shared checks and adds the three run-only checks.
-4. **GitHub layer**: `.github/workflows/check.yml`, job `check`, whose checkout sets no `ref`, so it calls the default branch's `check.sh` with `--base <merge base of the PR base and head> --head <PR head sha>`. A required status check and CODEOWNERS sit around it.
+4. **GitHub layer**: `.github/workflows/check.yml`, job `check`, run twice as `check` and `tests-and-links`, whose checkout sets no `ref`, so it calls the default branch's `check.sh` with `--base <merge base of the PR base and head> --head <PR head sha>`. A required status check and CODEOWNERS sit around it.
 
 Contract for `cloud-check.sh` (Stop hook): it reads the hook JSON on stdin and uses only `session_id`, cleaned to `[A-Za-z0-9._-]`.
 - Not a cloud session: exit 0, no output.
@@ -748,3 +748,13 @@ Added 29/12/2026. No component, dependency or data store is added.
 - **ET-2 and ET-7** test code that is gone from `main`. Replay takes both the code and the tests from the commits in each `task.env`, and both still qualified on 29/12/2026.
 - **Sandbox message:** when `srt` will not start, the message no longer names a guide file. It ships with `active-security`, now 0.3.2.
 - **Limits:** the YAGNI and state machine lines are instructions with text checks, not controls. Git keeps the removed code.
+
+# Show weakened tests apart from protected files (FEAT-check-split) architecture
+
+Added 29/12/2026. One new option in `check.sh`, a matrix in `check.yml` and one more exception in the `close-feature` skill. The template and root copies of `check.yml` and the skill match.
+
+- **Two results, one job:** `check.yml` runs its one job twice with a matrix, as `check` with every check and as `tests-and-links` without the protected file check. The job id stays `check`, and `fail-fast` is off so that one red run does not cancel the other. A second job would have copied the steps that use the token.
+- **Required check:** `check` keeps its name and everything it checks, and stays the only one of the two to require. Moving the test check out of it would have let a deleted test through in projects that require only `check`.
+- **Option:** `--skip protected-untouched` is the only value; any other is a usage error. It is fixed text in the workflow. The unattended runner's `check.sh` refuses it.
+- **Closing:** `close-feature` lets `tests-and-links` be red only on `tests-unchanged`, for test files the owner accepted by path.
+- **Limits:** a weakened test shows as two red results. GitHub runs the base branch's workflow, so the new result shows only on pull requests opened or pushed to after the merge, and the names on GitHub were not yet seen when this was written. A pull request can add its own green job with the same name; the real result still shows, and `check` is red because a workflow file changed.
