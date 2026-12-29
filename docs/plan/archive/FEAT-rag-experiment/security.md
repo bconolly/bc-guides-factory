@@ -16,5 +16,5 @@ Status: plan approved 29/12/2026. Rows brought up to date on 29/12/2026, after t
 
 - Code the agent wrote runs during grading, so code that exits with 0 could pass. Some fakes and source files are graded as the run left them.
 - No code checks that the machine is throwaway. Code in a run can read the Claude API key and use the network.
-- The start tree names the source project in `CLAUDE.md`, in every arm. The prompts do not, and web tools are off, but the source is public on GitHub.
+- The start tree names the source project in `CLAUDE.md`, in every arm. The prompts do not, and web tools are off. The source project is private, so its code and the 12 task folders are not kept in this repository.
 - Smaller open findings are in `deferred.md`.
