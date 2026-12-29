@@ -1,0 +1,10 @@
+task_id,arm,rep,passed,lint_ok,is_error,cost_usd,input_tokens,cache_creation_tokens,cache_read_tokens,output_tokens,num_turns,duration_ms,mcp_calls,mcp_tokens_returned,model
+rust-01,C,1,True,True,False,0.19133419999999998,22,31283,278227,8526,16,116156,0,0,claude-sonnet-5-6
+rust-01,B,1,True,True,False,0.2126964,24,29420,213984,11770,19,128256,1,1126,claude-sonnet-5-6
+rust-09,A,1,True,True,False,0.3759139,34,60051,650984,16062,27,249118,0,0,claude-sonnet-5-6
+rust-01,A,1,True,True,False,0.16907190000000002,20,20033,163294,10262,16,111547,0,0,claude-sonnet-5-6
+rust-06,B,1,True,True,False,0.5740487999999999,2,63424,0,109,1,1603,2,1869,claude-sonnet-5-6
+rust-09,B,1,True,True,False,0.44767900000000005,32,69067,815975,19335,27,247088,2,2067,claude-sonnet-5-6
+rust-06,C,1,True,True,False,0.3871644,22,71204,487504,16036,34,197584,0,0,claude-sonnet-5-6
+rust-06,A,1,True,True,False,0.36697949999999996,26,53616,411375,19175,21,215681,0,0,claude-sonnet-5-6
+rust-09,C,1,True,True,False,0.4218818,26,75748,677298,16473,33,254605,0,0,claude-sonnet-5-6
