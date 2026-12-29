@@ -39,7 +39,6 @@ fn email_normalisation_rule() {
     ] {
         assert_eq!(EmailAddress::parse(v).unwrap(), plain, "{v:?}");
     }
-    // Not folded: other Unicode case, plus tags, dots in the local part.
     assert_ne!(
         EmailAddress::parse("coach@example.test").unwrap(),
         EmailAddress::parse("c\u{212A}@example.test").unwrap()

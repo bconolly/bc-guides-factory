@@ -310,7 +310,6 @@ fn single_factor_or_malformed_mfa_values_are_refused() {
     ] {
         let mut map = env(&[("DATABASE_URL", URL), ("MFA_VALUES", bad)]);
         if bad.is_empty() {
-            // An empty value is the same as unset: the default applies.
             assert!(Config::from_env_map(&map).is_ok());
             map.insert("MFA_VALUES".into(), ",".into());
         }
@@ -372,10 +371,10 @@ fn socket_addr() -> impl Strategy<Value = SocketAddr> {
 fn invalid_addr() -> impl Strategy<Value = String> {
     prop_oneof![
         "~[a-z0-9]{3,12}",
-        "[1-9][0-9]{0,2}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}", // IPv4, no port
+        "[1-9][0-9]{0,2}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}",
         "[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}:[0-9]{1,3}~[0-9]",
-        (65536u32..=999_999).prop_map(|port| format!("127.0.0.1:{port}")), // port too big
-        "[a-z]{3,10}:[0-9]{1,5}",                                          // hostname
+        (65536u32..=999_999).prop_map(|port| format!("127.0.0.1:{port}")),
+        "[a-z]{3,10}:[0-9]{1,5}",
     ]
 }
 
@@ -473,7 +472,6 @@ proptest! {
         prop_assert_eq!(result.is_ok(), clean, "{}", list);
         match result {
             Ok(config) => prop_assert_eq!(config.algorithms.len(), items.len()),
-            // An empty list is the same as unset.
             Err(error) if list.is_empty() => {
                 prop_assert_eq!(error, ConfigError::Missing("OIDC_ALGORITHMS"));
             }

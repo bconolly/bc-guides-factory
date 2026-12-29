@@ -190,7 +190,6 @@ proptest! {
         if accepted { prop_assert_eq!((s0, s1), (InviteState::Accepted, InviteState::Accepted)); }
         if s0 == InviteState::Expired { prop_assert_eq!(s1, InviteState::Expired); }
         if s1 != InviteState::Pending {
-            // Terminal: no caller, not even the invited address, gets in.
             prop_assert!(decide_accept(&i, t, Some(&verified("x@y.test"))).is_err());
             prop_assert!(decide_accept(&i, t, Some(&verified(&caller))).is_err());
         }
