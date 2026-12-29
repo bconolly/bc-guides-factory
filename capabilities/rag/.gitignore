@@ -6,6 +6,7 @@ verify/react/src/library/
 experiment/work/
 experiment/runs/*
 !experiment/runs/.gitkeep
+!experiment/runs/results.csv
 eval/results/
 .env
 .ingest-hook.log

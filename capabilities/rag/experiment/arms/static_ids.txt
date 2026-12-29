@@ -1,11 +1,22 @@
-# Arm C: 10 entries pasted into CLAUDE.md. Edit before the first run, then freeze.
+# Arm C: 10 entries pasted into CLAUDE.md. Frozen before the first paid run.
+# The first nine are every entry the task list expects to help; the tenth serves the four route tasks.
+# axum routes and error responses (rust-09 to rust-12)
 rust-axum-handler-apperror
+# Postgres repositories and their tests (rust-06, rust-07, rust-11)
 rust-sqlx-query-as-repo
-rust-tokio-cancellation-token
+# environment settings (rust-01, rust-02)
+rust-config-from-env
+# domain errors without new dependencies (rust-03, rust-04)
+rust-error-enum-no-dependencies
+# validated names, emails and request fields (rust-03)
 rust-serde-validated-newtype
+# table tests for pure rules (rust-04)
+rust-table-driven-tests
+# a use case over async storage ports (rust-05)
+rust-port-trait-async-use-case
+# hand-written fakes for ports (rust-05)
 rust-trait-fake-for-tests
-react-shadcn-form-zod
-react-tanstack-datatable
-react-dialog-optimistic-rename
-react-query-test-wrapper
-react-vitest-setup
+# clean shutdown of tokio tasks (rust-08)
+rust-tokio-cancellation-token
+# request bodies mapped to domain types and domain errors to statuses (rust-09 to rust-12)
+rust-worker-dto-to-domain-mapping

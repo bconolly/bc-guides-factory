@@ -721,6 +721,22 @@ Red then green means: read the protected files, then bypass. Red and red means: 
 - FEAT-check-split/AC-6: `docs/security-checks.md` explains the two results, says that `check` is still the only one of them to require, and says that a green `tests-and-links` does not replace reading the protected files.
 - FEAT-check-split/AC-7: `close-feature` goes on when `tests-and-links` failed only `tests-unchanged`, for test files the owner accepted by path. Any other failure still stops it.
 
+# UX: rag experiment (FEAT-rag-experiment), added 29/12/2026
+
+No screens. The owner approves the task list and each number of paid runs, and gets one result in `capabilities/rag/README.md`.
+
+## Acceptance criteria (FEAT-rag-experiment)
+
+- FEAT-rag-experiment/AC-1: In the library arm, the search tool is allowed under the name Claude Code gives it. A test checks the name against the server the runner starts, and the pilot shows real calls.
+- FEAT-rag-experiment/AC-2: A run starts from one commit with no history, no remote, no Armature hooks and no plan files. A test looks for the finished commit and does not find it.
+- FEAT-rag-experiment/AC-3: Every run has a budget and turn cap. A run that times out or hits a cap is recorded as a fail and the script goes on.
+- FEAT-rag-experiment/AC-4: `run.py --qualify` makes no Claude run, and passes a task only if its hidden tests fail at the start and pass with the finished code.
+- FEAT-rag-experiment/AC-5: All 12 tasks qualify, and the owner has approved the list. The React rows are removed from `tasks.csv`.
+- FEAT-rag-experiment/AC-6: Arm C's 10 entries and the decision rule are frozen before the pilot.
+- FEAT-rag-experiment/AC-7: The pilot's 9 runs are recorded, with the real cost per run and the number of library calls.
+- FEAT-rag-experiment/AC-8: The full set runs only after the owner approves its number of runs. It was not run.
+- FEAT-rag-experiment/AC-9: The result, or the early stop, is in the `rag` README, with the task count, runs per arm, model and limits.
+
 # UX: close three security gaps (FEAT-security-gaps), added 29/12/2026
 
 No screens.
