@@ -103,7 +103,7 @@ Built in `FEAT-yagni` (#251), 29/12/2026. It replaced slices S2 to S5 and #169.
 ### Not ranked yet: from the YAGNI review
 
 - 29/12/2026, owner ("Replay only" and "Planning only" on decision cards): remove the benchmark pilot and hill-climb tools, and add a YAGNI line for the `magos`. Built in `FEAT-yagni` (#251), with item 12.
-- 29/12/2026, owner ("Finish and run it" on a decision card): fill in the 24 draft tasks of the `rag` experiment (`capabilities/rag/experiment/`) and run it, to learn whether the snippet library saves tokens or rework. It needs its own plan, and the owner approves the number of paid runs first.
+- 29/12/2026, owner ("Finish and run it" on a decision card): fill in the 24 draft tasks of the `rag` experiment (`capabilities/rag/experiment/`) and run it, to learn whether the snippet library saves tokens or rework. It needs its own plan, and the owner approves the number of paid runs first. Done in `FEAT-rag-experiment` (#252): the owner stopped it after a 9-run pilot on 12 new Rust tasks. The library cost more and used more tokens on all 3 tasks. Quality is known only as pass or fail, and all 9 runs passed.
 
 ## Postponed
 
