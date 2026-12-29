@@ -12,3 +12,5 @@
 | 29/12 | YG2 | FEAT-yagni-T3 | tests/ci_test.sh | changed | The rule that a suite the shards skip runs unskippably in its own job is now shown with harness_guard in the bash job: the "fsm job:" checks become "guard job:" checks, which also take over the "bash job: refused with" repeat checks. Removed as only about the `fsm` job or its variable: the job's expected lines and their mutations and sweep, "fsm not skipped", and the fsm skip runs. Hint and ra_without checks use other jobs and suites. The skip property covers the one variable left, with the same case count. Adds a check that test.yml and run-all.sh run no engine suite. | AC-4 |
 | 29/12 | YG2 | FEAT-yagni-T4 | tests/fsm_test.sh | removed | The engine's test suite goes with the engine; no job or script has run it since FEAT-yagni-T3. | AC-5 |
 | 29/12 | YG2 | FEAT-yagni-T4 | docs/machines/task.json | removed | The task state machine was read only by the engine. | AC-5 |
+| 29/12 | YG2 | FEAT-yagni-T4 | scripts/fsm/fsm.sh | removed | The engine's entry point; nothing calls it. | AC-5 |
+| 29/12 | YG2 | FEAT-yagni-T4 | scripts/fsm/lint.py | removed | Checked only the engine's machine files. | AC-5 |
