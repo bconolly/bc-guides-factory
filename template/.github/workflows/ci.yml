@@ -169,10 +169,7 @@ jobs:
       - name: No hidden or bidi Unicode characters
         run: bash .github/scripts/check-hidden-unicode.sh
       - name: No secrets in the git history (gitleaks)
-        run: |
-          command -v go >/dev/null || { echo 'Go is not on this runner; gitleaks cannot be installed.'; exit 1; }
-          GOBIN="$RUNNER_TEMP/bin" go install github.com/zricethezav/gitleaks/v8@v8.30.1
-          "$RUNNER_TEMP/bin/gitleaks" git --no-banner --redact .
+        run: bash .github/scripts/run-gitleaks.sh
       - name: New dependencies exist and are not brand new
         if: github.event_name == 'pull_request'
         env:

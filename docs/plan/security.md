@@ -525,3 +525,17 @@ Added 29/12/2026. No sign-in, role, secret, permission, network call or dependen
 | Check split: GitHub results to the close | Elevation of privilege: a close goes on over a red `tests-and-links` that hides a real problem | The exception covers that one job of `PR check`, with a complete log, for `tests-unchanged` only and test files the owner accepted by path; any other failure still stops | FEAT-check-split-T1: FEAT-check-split/AC-7 | mitigated: `tests/template_test.sh` "close-feature lets tests-and-links fail at close only on tests-unchanged", wording only, 29/12/2026 |
 
 Residual: the last two rows are written rules, not controls. The owner dropped FEAT-check-split-T1-sec-8 on 29/12/2026: a pull request can add its own green job called `tests-and-links`, but `check` is then red.
+
+# Close three security gaps (FEAT-security-gaps) security
+
+Added 29/12/2026. No sign-in, role or secret is added. The new workflow has a read-only token and stores no credentials.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Security gaps: commits to this public repo | Information disclosure: a real secret is pushed and nobody notices | gitleaks scans the full history on every pull request and on `main`, with values hidden in the log. It finds a secret after the push, so a hit still means rotating it | FEAT-security-gaps-T1: FEAT-security-gaps/AC-1, FEAT-security-gaps/AC-2 | mitigated: `tests/security_checks_test.sh`, a planted token that failed the scan with its value hidden, and the `secrets` check on PR 258, 29/12/2026 |
+| Security gaps: ignore list to the scan | Tampering: an entry or a comment hides a real secret | Entries are single fingerprints, never a path or a rule, a test refuses any other form, and `gitleaks:allow` comments are ignored | FEAT-security-gaps-T1, FEAT-security-gaps-T3: FEAT-security-gaps/AC-2, FEAT-security-gaps/AC-6 | mitigated: `tests/security_checks_test.sh` here and `supply_chain.rs` in `armature-monitor`, 29/12/2026 |
+| Security gaps: agent in `armature-monitor` to the computer and the internet | Information disclosure, elevation of privilege: an agent misled by text it reads writes outside the project or sends data out | The template's Bash sandbox, host list and deny rules. MCP servers and hooks still run outside the sandbox | FEAT-security-gaps-T2, FEAT-security-gaps-T4: FEAT-security-gaps/AC-4, FEAT-security-gaps/AC-7 | mitigated once its PR 16 merges: `check-sandbox.sh` passed 7 of 7 on the owner's Mac, 29/12/2026 |
+| Security gaps: upgrade to `armature-monitor`'s files | Tampering: the owner's own edits are lost | Dry run first, a backup of each replaced file, `ci.yml` kept, and a pull request the owner reads | FEAT-security-gaps-T2: FEAT-security-gaps/AC-4, FEAT-security-gaps/AC-5 | mitigated: every replaced or removed file matched its recorded hash, and the owner accepted the upgrade, 29/12/2026. Its CI has not run yet |
+| Security gaps: agent tool config to a session | Elevation of privilege: a changed or unpinned MCP server or plugin runs with the owner's access | Allowlist with a hash of each entry, and exact versions | parked with SG3 | parked by the owner, 29/12/2026: changes to these files still need the owner's review |
+
+Residual: the owner dropped FEAT-security-gaps-T1-sec-5, FEAT-security-gaps-T1-sec-6 and FEAT-security-gaps-T2-sec-13 on 29/12/2026. `github.com` is an allowed host, so the sandbox does not stop data going there if a credential is reachable.

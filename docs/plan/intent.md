@@ -307,3 +307,9 @@ Out of scope: `capabilities/autonomous`, the hooks, the reviewers' instructions 
 `check` goes red for a changed protected file, a weakened test or an outside link. The first is normal in this repo, so the owner had to open the log to tell them apart. A second result, `tests-and-links`, now shows on each pull request. It leaves out the protected files, so it is red only when a test or a link needs a look. Success: FEAT-check-split/AC-1 to FEAT-check-split/AC-7.
 
 Out of scope: what counts as a protected file or a weakened test, the branch rules and who can bypass them, and the unattended runner's own checks.
+
+# Close three security gaps (FEAT-security-gaps), added 29/12/2026
+
+A check of a "15 AI security projects" post against Armature found three gaps worth closing. This public repo had no secret scan in its own CI. `armature-monitor` had an old harness, with no Bash sandbox, no git or publish deny rules and no security checks in its CI. Nothing checks which MCP servers and plugins a project turns on. The first two are built. The owner parked the third until a project first adds a third-party server ("Approve 1 and 2, park 3"). Success: FEAT-security-gaps/AC-1 to FEAT-security-gaps/AC-7.
+
+Out of scope: prompt filtering, a tamper-evident log and compliance mapping. Separate work, chosen by the owner: making `armature-monitor`'s tests pass inside the sandbox on a Mac.
