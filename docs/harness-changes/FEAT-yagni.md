@@ -42,3 +42,8 @@
 | 29/12 | YG3 | FEAT-yagni-T6 | capabilities/benchmark/hillclimb-state.sh | removed | Kept the state of a hill-climb, which is not used. Git keeps the code. | AC-7 |
 | 29/12 | YG3 | FEAT-yagni-T6 | tests/hillclimb_state_test.sh | removed | Tested only `hillclimb-state.sh`. The `spend.sh` lock and swap it used are tested by spend_test. ET-7 runs this suite from the task's own commits, not from the tree. | AC-7 |
 | 29/12 | YG3 | FEAT-yagni-T6 | tests/run-all.sh | changed | Drops the hill-climb state suite from the list, with its weight. | AC-7 |
+| 29/12 | YG3 | FEAT-yagni-T6 | capabilities/benchmark/mine-tasks.sh | removed | Listed candidate tasks for the hill-climb; nothing else calls it. | AC-7 |
+| 29/12 | YG3 | FEAT-yagni-T6 | capabilities/benchmark/split.sh | removed | Split tasks into train, validation and test sets for the hill-climb. | AC-7 |
+| 29/12 | YG3 | FEAT-yagni-T6 | tests/mine_tasks_test.sh | removed | Tested only `mine-tasks.sh`. The kept code it also reached, `touches_task_guard` and `git_config_unsafe`, is tested by replay_test. | AC-7 |
+| 29/12 | YG3 | FEAT-yagni-T6 | tests/split_test.sh | removed | Tested only `split.sh`. | AC-7 |
+| 29/12 | YG3 | FEAT-yagni-T6 | tests/run-all.sh | changed | Drops the mine-tasks and split suites from the list, with their weights. | AC-7 |
