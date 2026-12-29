@@ -146,8 +146,8 @@ mod tests {
 }
 ```
 
-### sqlx Postgres repository with query_as, FromRow and a
-When to use: Writing a small data-access layer over Postgres with sqlx - insert with RETURNING, list with a filter, update and check rows_affected - plus an integration test that gets a fresh test database per test via
+### sqlx Postgres repository with query_as, FromRow and a #[sqlx::test] integration test
+When to use: Writing a small data-access layer over Postgres with sqlx - insert with RETURNING, list with a filter, update and check rows_affected - plus an integration test that gets a fresh test database per test via #[sqlx::test]. Uses runtime-checked queries, so it compiles without DATABASE_URL.
 ```rust
 use sqlx::PgPool;
 
@@ -188,6 +188,16 @@ impl TodoRepo {
             .bind(id)
             .execute(&self.pool)
             .await?;
+        Ok(res.rows_affected() == 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // In a real crate, put this in migrations/0001_todos.sql and use
+    // #[sqlx::test] (it runs ./migrations automatically).
         Ok(res.rows_affected() == 1)
     }
 }
