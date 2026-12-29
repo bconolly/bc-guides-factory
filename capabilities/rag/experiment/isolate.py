@@ -29,6 +29,19 @@ printf '%s\\0' "${GRADE_ENV[@]}"'''
 MODEL_PREFIXES = ("ANTHROPIC_", "CLAUDE_")
 TOOLCHAIN_HOMES = ("CARGO_HOME", "RUSTUP_HOME")
 SHARED_TEMPS = (Path("/tmp"), Path("/var/tmp"), Path("/dev/shm"))
+KILL_PYTHON, FIND = "/usr/bin/python3", "/usr/bin/find"
+KILL_ALL = '''import os, signal, sys
+uid = int(sys.argv[1])
+capabilities = int(open("/proc/self/status").read().split("CapEff:")[1].split()[0], 16)
+if uid == 0 or os.getuid() != uid or os.geteuid() != uid or capabilities:
+    sys.exit(3)
+try:
+    os.kill(-1, signal.SIGKILL)
+except ProcessLookupError:
+    pass
+'''
+CHECKS = ("test", "sudo")
+PROBE_TIMEOUT, KILL_TIMEOUT, SWEEP_TIMEOUT = 300, 30, 300
 
 
 def shared(script: str, *args: object) -> bytes:
@@ -135,28 +148,40 @@ def processes_of(uid: int) -> list[int]:
     return found
 
 
-def kill_processes(uid: int) -> None:
-    """Also reaches a child that left the run's process group."""
-    if uid == 0:
+def run_as(account: pwd.struct_passwd, cmd: list[str], timeout: float) -> int:
+    """Runs one of the runner's own helpers as the agent user. Negative status: a signal ended it."""
+    try:
+        return subprocess.run(cmd, cwd="/", env={}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=timeout, **as_user(account)).returncode
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(f"Stopping: the helper {cmd[0]} did not run as {account.pw_name}: {error}") from None
+
+
+def kill_processes(account: pwd.struct_passwd) -> None:
+    """One kill(-1) in the kernel, as the agent user: a scan misses a process that keeps forking and exiting."""
+    if account.pw_uid == 0:
         raise RuntimeError("Refusing to kill the processes of root")
     for _ in range(100):
-        pids = processes_of(uid)
-        if not pids:
+        code = run_as(account, [KILL_PYTHON, "-I", "-c", KILL_ALL, str(account.pw_uid)], KILL_TIMEOUT)
+        if code > 0:
+            raise RuntimeError(f"Stopping: the kill helper failed with exit {code}")
+        if code == 0 and not processes_of(account.pw_uid):
             return
-        for pid in pids:
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(pid, signal.SIGKILL)
         time.sleep(0.05)
     raise RuntimeError("processes of the agent user are still running")
 
 
 def probe(account: pwd.struct_passwd, *cmd: str, env: dict | None = None, cwd: Path | str = "/") -> bool:
-    """Whether the command succeeds when the agent user runs it."""
-    env = env or {"PATH": os.environ.get("PATH", os.defpath), "HOME": account.pw_dir}
+    """Whether the command succeeds when the agent user runs it. For a check, "no" means safe, so it must have run."""
+    env = env or {"PATH": os.defpath, "HOME": account.pw_dir}
     try:
         return subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, timeout=300, **as_user(account)).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
+                              stderr=subprocess.DEVNULL, timeout=PROBE_TIMEOUT, **as_user(account)).returncode == 0
+    except FileNotFoundError:
+        return False
+    except (OSError, subprocess.TimeoutExpired) as error:
+        if cmd[0] in CHECKS:
+            raise RuntimeError(f"Refusing: could not check `{' '.join(cmd)}` as {account.pw_name}: {error}") from None
         return False
 
 
@@ -177,20 +202,22 @@ def owned(uid: int) -> list[Path]:
     return found
 
 
-def sweep(uid: int) -> None:
+def sweep(account: pwd.struct_passwd) -> None:
+    """Deletes as the agent user, so a folder swapped for a link reaches nothing that user could not."""
+    uid = account.pw_uid
     if uid == 0:
         raise RuntimeError("Refusing to remove the files of root")
-    for path in reversed(owned(uid)):
-        with contextlib.suppress(OSError):
-            path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
+    if owned(uid):
+        run_as(account, [FIND, *map(str, SHARED_TEMPS), "-xdev", "-mindepth", "1", "-uid", str(uid), "-delete"],
+               SWEEP_TIMEOUT)
     left = owned(uid)
     if left:
         raise RuntimeError(f"Stopping: could not remove {left[0]}, left by the agent user. Remove it before another run")
 
 
 def clean_up(account: pwd.struct_passwd) -> None:
-    kill_processes(account.pw_uid)
-    sweep(account.pw_uid)
+    kill_processes(account)
+    sweep(account)
 
 
 def git_dirs(path: Path) -> list[Path]:

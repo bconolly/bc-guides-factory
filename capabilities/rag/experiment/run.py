@@ -82,7 +82,7 @@ def run_bounded(cmd: list[str], cwd: Path, timeout: float, env: dict, account) -
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(p.pid, signal.SIGKILL)
             with contextlib.suppress(RuntimeError):
-                isolate.kill_processes(account.pw_uid)
+                isolate.kill_processes(account)
             p.wait(timeout=KILL_WAIT)
         out.seek(0)
         err.seek(0)
@@ -194,7 +194,7 @@ def reported(out: dict, usage: dict) -> bool:
 def grade(tdir: Path, repo: str, commit: str, run_dir: Path, run_id: str, account) -> tuple[bool, str]:
     """Never raises for what a run did to its tree: the run is paid for, so its row must still be written."""
     try:
-        isolate.kill_processes(account.pw_uid)
+        isolate.kill_processes(account)
         tree = run_dir / "tree"
         isolate.reset_for_grading(repo, commit, tree)
         isolate.give_to(account, tree)
@@ -360,6 +360,7 @@ def run_experiment() -> None:
 def check_tools(tasks: list[dict], arms: list[str], repos: dict, root: Path, account) -> None:
     """Refuses before the first paid run what would make runs fail or leave arm B without its library."""
     for task in tasks:
+        isolate.kill_processes(account)
         with tempfile.TemporaryDirectory(prefix="check-", dir=root) as tmp:
             check = Path(tmp)
             check.chmod(0o711)
