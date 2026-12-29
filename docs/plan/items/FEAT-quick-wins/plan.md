@@ -68,4 +68,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays
 - [ ] Costs considered: agent tokens are unknown
 - [x] CI planned and deployment assessed: section above; not deployed
-- [ ] Plan approved
+- [x] Plan approved: by the owner on 29/12/2026
