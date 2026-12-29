@@ -155,7 +155,6 @@ grep -q NOREPORT "$3" || echo "{\"numPassedTests\":$n,\"testResults\":[$res]}" >
 STUB
 printf '\043!/bin/sh\necho $PPID > "${0%%/bin/*}/auto.pid"\ncp -P "$DRAFTS"/*.ts* library/_drafts/react/ 2>/dev/null\ncp -P "$DRAFTS"/*.rs library/_drafts/rust/ 2>/dev/null\necho "{}"\n' > "$W/react/bin/claude"
 printf '\043!/bin/sh\ncase "$*" in *library/_rejected/*) [ -z "$MVFAIL" ] || exit 1 ;; *library/verified.json) [ -z "$RESTOREFAIL" ] || exit 1 ;; esac\n%s "$@" || exit\ncase "$*" in $MVAT) [ -z "$MVSTOP" ] || kill "-$MVSTOP" $PPID ;; esac\n' "$(command -v mv)" > "$W/react/bin/mv"
-# Fake cargo test, shaped like libtest: one test per entry unless NOTEST; IGNORED and FAILS mark it; a filter is a substring unless --exact.
 { printf '\043!/usr/bin/env bash\n'; cat <<'STUB'; } > "$W/react/bin/cargo"
 [ "$1" = test ] || exit 0
 list= exact= words=() p=0 f=0 i=0
