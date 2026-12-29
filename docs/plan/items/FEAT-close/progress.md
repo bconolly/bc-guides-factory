@@ -8,7 +8,7 @@
 | P2-T3 | done | 2 | base: 144389996e511bc3f379a082f4d0ed1314c9f897, head: d6bac4243683b8c4b7c5f6086b7eb0d858167836, code: PASS, sec: PASS, deferred: 4, closed: code-1@2f, code-2@2f, code-3@2d, code-4@2f, code-5@2f, sec-1@2d, sec-2@2d, sec-3@2d |
 | P2-merge1 | done | 2 | base: 327cbc32359ed9b07e18285d787e40ee5a76cc5b, head: c90002a008844870aae3a8845bf6496fb147c38e, code: PASS, sec: CHANGES, owner accepted sec-1, sec-2, sec-3, 26/12/2026, deferred: 0, closed: sec-1@2a, sec-2@2a, sec-3@2a, sec-4@2f, msg: "Yes" |
 | P2-T3-fix1 | done | 3 | base: c71fe8ac341a8522f7cac4a94c2ec6b1c0602468, cause: P2-T3, head: 1a571cb27a58900584f403d8b0f488b452c7dfb0, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@3d, code-3@3d, sec-1@3f, sec-2@1d |
-| P2-T5 | reviewed | 2 | base: 5f6d32ea64e525e17021ffc27401641f67ec2788, head: a1182e45832132ddb1145da75dc7ca2d7c3fc97b, code: PASS, sec: CHANGES |
+| P2-T5 | done | 2 | base: 5f6d32ea64e525e17021ffc27401641f67ec2788, head: a1182e45832132ddb1145da75dc7ca2d7c3fc97b, code: PASS, sec: CHANGES, owner accepted sec-3, sec-4, sec-5, 29/12/2026, deferred: 3, closed: code-1@2f, code-2@2d, sec-1@2f, sec-2@2f, sec-3@2a, sec-4@2a, sec-5@2a, sec-6@1d, sec-7@2d, msg: "Accept all three" |
 
 overlap FEAT-easy-install go ahead, 29/12/2026: "Go ahead with all five"
 overlap FEAT-quick-wins go ahead, 29/12/2026: "Go ahead with all five"
