@@ -1,9 +1,9 @@
 task_id,stack,category,repo,base_commit,dir,status
 rust-01,rust,server settings from environment variables,rust,0f0d53dd966978bfcef1f82d7359f4bd00c57729,tasks/rust-01,ready
-rust-02,rust,sign-in and invite-link settings,rust,TODO,tasks/rust-02,draft
-rust-03,rust,club name email and role rules,rust,TODO,tasks/rust-03,draft
-rust-04,rust,invite token lifecycle and accept decision,rust,TODO,tasks/rust-04,draft
-rust-05,rust,club service over storage ports,rust,TODO,tasks/rust-05,draft
+rust-02,rust,sign-in and invite-link settings,rust,82418c40251a8ceaaab8b4931de1bd2cc3378714,tasks/rust-02,ready
+rust-03,rust,club name email and role rules,rust,ef3e471048ba2be83147ad0b70fc1d56bd055620,tasks/rust-03,ready
+rust-04,rust,invite token lifecycle and accept decision,rust,3fb46047f8ad13c83c39e78175b659f9847a9251,tasks/rust-04,ready
+rust-05,rust,club service over storage ports,rust,1d9fb716499680f606b7f53e56ac1c0a855f4d75,tasks/rust-05,ready
 rust-06,rust,Postgres storage for people clubs and members,rust,dc6a99f634cb90c9bcf089e3e93782c0775f5ae1,tasks/rust-06,ready
 rust-07,rust,Postgres invites and the accept transaction,rust,TODO,tasks/rust-07,draft
 rust-08,rust,header-read timeout and bounded shutdown,rust,TODO,tasks/rust-08,draft
