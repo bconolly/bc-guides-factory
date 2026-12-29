@@ -7,6 +7,7 @@
 | FEAT-yagni-T3 | done | 2 | base: f6283348c8b8d0bbfe80a1bd7eb3262ec984a249, head: 44d7c7ef41e4c64ed12490985b812e293173d158, code: PASS, sec: CHANGES, owner accepted FEAT-yagni-T3-sec-1, 29/12/2026, deferred: 1, closed: code-1@2f, sec-1@2a, sec-2@2f, sec-3@1d, msg: "Accept FEAT-yagni-T3-sec-1" |
 | FEAT-yagni-T4 | done | 1 | base: 4f0e29432db09403aee151df2294b05f0f78e7be, head: 735358bd3faa2d376a9e3e4ab38392d23d62da2a, code: CHANGES, sec: PASS, owner accepted FEAT-yagni-T4-code-1, 29/12/2026, deferred: 1, closed: code-1@1a, sec-1@1d, msg: "Accept FEAT-yagni-T4-code-1" |
 | FEAT-yagni-T5 | done | 1 | base: 37c3ac4a23532bb749e731bc4ccc6813cc76b9b0, head: 9819429344d4fdb011081d1948cc345e26202ef6, code: CHANGES, sec: PASS, owner accepted FEAT-yagni-T5-code-1, 29/12/2026, deferred: 3, closed: code-1@1a, code-2@1d, code-3@1d, sec-1@1d, msg: "Accept FEAT-yagni-T5-code-1" |
+| FEAT-yagni-T6 | reviewed | 1 | base: 4a27c77d588081a056ef721b20356e02519d5db9, head: 0c1a6cd63e44021794312ea71a7e0e73cf349181, code: CHANGES, sec: PASS |
 
 justicar skipped by owner for all three slices, 29/12/2026: "Skip the justicar"
 overlap FEAT-mac-runner wait, 29/12/2026: "Wait"
