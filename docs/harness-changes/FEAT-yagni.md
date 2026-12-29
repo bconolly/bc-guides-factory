@@ -21,3 +21,6 @@
 | 29/12 | YG3 | FEAT-yagni-T5 | tests/replay_test.sh | changed | Removes the two checks on `run-pilot.sh`'s own `capped` helper, which goes; `proc_stop` with and without a grace period and replay's `stop_child` are still checked. The one-home check for `setsid` no longer lists the removed script, and `pilot_shape` is renamed `grade_folder_shape`. | AC-6 |
 | 29/12 | YG3 | FEAT-yagni-T5 | tests/run-all.sh | changed | Drops the pilot and guide suites from the list and the pilot's weight. | AC-6 |
 | 29/12 | YG3 | FEAT-yagni-T5 | tests/benchmark_evals_test.sh | changed | Removes the six checks that pinned the four pilot rows and the header sentence in `docs/evals.md`; the rows stay as history. Every check of the replay fixtures stays. Adds checks that `benchmark` has no `run` command and that the READMEs name no part of the pilot and say how to call `replay.sh`. | AC-8 |
+| 29/12 | YG3 | FEAT-yagni-T5 | capabilities/benchmark/run-pilot.sh | removed | The pilot runner. Nothing calls it since the `run` command and its suite went. | AC-6 |
+| 29/12 | YG3 | FEAT-yagni-T5 | capabilities/benchmark/RUN-GUIDE.md | removed | The guide to the pilot run. Its text on a sandbox that will not start is in the benchmark README. | AC-8 |
+| 29/12 | YG3 | FEAT-yagni-T5 | capabilities/benchmark/architecture-template.md | removed | Read only by the pilot runner. | AC-6 |
