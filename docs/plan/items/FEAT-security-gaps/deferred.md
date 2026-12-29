@@ -11,3 +11,4 @@
 | FEAT-security-gaps-T2-sec-12 | FEAT-security-gaps-T2 | armature-monitor .gitignore lacks the template lines for .dev.vars, *.env and docs/plan/.progress-seen; the upgrade does not touch it (.gitignore) | inquisitor | open |
 | FEAT-security-gaps-T2-sec-13 | FEAT-security-gaps-T2 | github.com is an allowed sandbox host, so the sandbox does not stop data going there if a credential is reachable (template/.claude/settings.json) | inquisitor | open |
 | FEAT-security-gaps-T3-sec-4 | FEAT-security-gaps-T3 | the security job in armature-monitor blocks no merge until the owner makes it a required check (.github/workflows/ci.yml) | inquisitor | open |
+| FEAT-security-gaps-SG1-fix1-code-1 | FEAT-security-gaps-SG1-fix1 | the root deny rule Read(**/secrets.yml) also matches .github/workflows/secrets.yml, so the Read tool may refuse that workflow (.claude/settings.json:52) | commissar | open |
