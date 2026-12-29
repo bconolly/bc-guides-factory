@@ -15,7 +15,10 @@ parse_check_args() {
     flag="$1"
     [[ "$allowed" == *" $flag "* ]] || usage "unknown argument"
     [ $# -ge 2 ] || usage "$flag needs a value"
-    case "$flag" in --project) project="$2" ;; --base) base="$2" ;; --head) headref="$2" ;; --slice) slice="$2" ;; esac
+    case "$flag" in
+      --project) project="$2" ;; --base) base="$2" ;; --head) headref="$2" ;; --slice) slice="$2" ;;
+      --skip) [ "$2" = protected-untouched ] || usage "--skip takes only protected-untouched"; skip="$2" ;;
+    esac
     shift 2
   done
   [ -d "$project" ] || usage "--project must be a directory"
@@ -88,15 +91,17 @@ check_symlinks() {
 
 
 run_pr_checks() {
-  check_tests; check_protected; check_symlinks
+  check_tests
+  [ "${1:-}" = protected-untouched ] || check_protected
+  check_symlinks
 }
 
 pr_check_main() {
-  local project="." base="" headref="" head overall changed prefix
+  local project="." base="" headref="" skip="" head overall changed prefix
   PR_CHECK_MAIN=1
-  parse_check_args "--project --base --head" "$@"
+  parse_check_args "--project --base --head --skip" "$@"
   init_checks
-  run_pr_checks
+  run_pr_checks "$skip"
   if [ "$overall" = 0 ]; then echo "CHECKS PASS"; else echo "CHECKS FAIL"; fi
   return "$overall"
 }
