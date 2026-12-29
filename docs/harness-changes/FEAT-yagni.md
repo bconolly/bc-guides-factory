@@ -28,3 +28,7 @@
 | 29/12 | YG3 | FEAT-yagni-T5 | tests/benchmark_prepare_test.sh | removed | Tested only `prepare.sh`. Its cover of `git_config_unsafe`, `resolve` and `nested` is in replay_test. | AC-6 |
 | 29/12 | YG3 | FEAT-yagni-T5 | tests/benchmark_hidden_test.sh | removed | Tested only `check-hidden.sh`. `sha256_of`, which it used, is tested by active_security_test. | AC-6 |
 | 29/12 | YG3 | FEAT-yagni-T5 | tests/run-all.sh | changed | Drops the bookkeeping, prepare and hidden suites from the list, and prepare's weight entry. | AC-6 |
+| 29/12 | YG3 | FEAT-yagni-T5 | capabilities/benchmark/bookkeeping.sh | removed | The pilot's run plan and results log. | AC-6 |
+| 29/12 | YG3 | FEAT-yagni-T5 | capabilities/benchmark/prepare.sh | removed | Built the pilot's builder and hidden folders. | AC-6 |
+| 29/12 | YG3 | FEAT-yagni-T5 | capabilities/benchmark/check-hidden.sh | removed | The pilot's leak check. | AC-6 |
+| 29/12 | YG3 | FEAT-yagni-T5 | capabilities/benchmark/tasks.txt | removed | The pilot's list of exercises. | AC-6 |
