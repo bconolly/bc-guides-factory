@@ -47,3 +47,4 @@
 | 29/12 | YG3 | FEAT-yagni-T6 | tests/mine_tasks_test.sh | removed | Tested only `mine-tasks.sh`. The kept code it also reached, `touches_task_guard` and `git_config_unsafe`, is tested by replay_test. | AC-7 |
 | 29/12 | YG3 | FEAT-yagni-T6 | tests/split_test.sh | removed | Tested only `split.sh`. | AC-7 |
 | 29/12 | YG3 | FEAT-yagni-T6 | tests/run-all.sh | changed | Drops the mine-tasks and split suites from the list, with their weights. | AC-7 |
+| 29/12 | YG3 | FEAT-yagni-T6 | docs/plan/items/FEAT-deferred/{plan,architecture,ux}.md | changed | S35-T7 and AC-122 keep only their ET-8 part, and no longer close S9-T2-code-2 or S9-T3-sec-5, which are about removed scripts. S35-T8 names the benchmark README in place of the removed run guide. The item is not approved yet. | AC-7 |
