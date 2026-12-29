@@ -14,4 +14,4 @@ If a project's `CLAUDE.md` is a link to `AGENTS.md`, a change to `AGENTS.md` fai
 
 ## Acceptance criteria
 
-AC-1 to AC-3 are in `plan.md`.
+AC-1 to AC-4 are in `plan.md`.

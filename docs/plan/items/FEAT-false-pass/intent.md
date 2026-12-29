@@ -16,6 +16,7 @@ Three checks can say that all is well when it is not, and one written rule stops
 
 - 29/12/2026: "Yes, draft the plan and the drop list", then "Approve the plan (Recommended)".
 - 29/12/2026: the plan also held a fix for `capabilities/benchmark/hillclimb-state.sh`. `FEAT-yagni-T6` removes that script, so the owner took the fix out: "Take it out, drop the note (Recommended)".
+- 29/12/2026: the template upgrade in #255 made `review-scope.sh` crash in this repo. The owner added the fix here: "Add it as fix 4 (Recommended)".
 
 ## Outcome
 
