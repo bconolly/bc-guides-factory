@@ -1637,7 +1637,7 @@ check "semgrep property: exit 1 only for a blocking finding on a base, 2 for any
 unset SG
 
 check "ci.yml runs cargo-deny on bans, licences and sources, pinned" bash -c "grep -qF 'cargo-deny@0.22.3' '$W' && grep -qF 'cargo deny --locked check bans licenses sources' '$W'"
-check "ci.yml security job runs the hidden unicode, gitleaks and new dependency checks" bash -c "grep -qF 'bash .github/scripts/check-hidden-unicode.sh' '$W' && grep -qF 'gitleaks/v8@v8.30.1' '$W' && grep -qF 'gitleaks\" git --no-banner --redact .' '$W' && grep -qF 'python3 .github/scripts/check-new-deps.py \"\$BASE_SHA\"' '$W'"
+check "ci.yml security job runs the hidden unicode, gitleaks and new dependency checks" bash -c "grep -qF 'bash .github/scripts/check-hidden-unicode.sh' '$W' && grep -qF 'run: bash .github/scripts/run-gitleaks.sh' '$W' && grep -qF 'python3 .github/scripts/check-new-deps.py \"\$BASE_SHA\"' '$W'"
 check "ci.yml security job checks out full history without credentials" bash -c "grep -A6 -E '^  security:' '$W' | grep -qF 'fetch-depth: 0' && grep -A7 -E '^  security:' '$W' | grep -qF 'persist-credentials: false'"
 security_job=$(sed -n '/^  security:/,/^  commit-size:/p' "$W" | sed '$d')
 semgrep_steps=$(cat <<'EOF2'
@@ -1687,7 +1687,7 @@ $(grep -m1 -F 'uses: actions/checkout@' <<<"$security_job")
         with:
           fetch-depth: 0
           persist-credentials: false
-$(gitleaks_step "$W")
+$(gitleaks_step "$W" | sed 's,bash \.github/,bash template/.github/,')
 EOF2
 )
 export SECRETS_EXPECTED
@@ -1695,13 +1695,15 @@ secrets_ok() { no_yaml_breaks "$1" && [ "$(grep -vE '^ *(#|$)' "$1")" = "$SECRET
 ignore_ok() { absent -vE '^(#.*)?$|^[0-9a-f]{40}:[^:*?]+:[a-z0-9-]+:[1-9][0-9]*$' "$1"; }
 SEC_FNS=$(declare -f secrets_ok ignore_ok)
 
-check "secrets.yml gitleaks step is the template's, and it is not empty" \
-  test -n "$(gitleaks_step "$W")" -a "$(gitleaks_step "$SEC" 2>/dev/null)" = "$(gitleaks_step "$W")"
+check "ci.yml gitleaks step only calls the gitleaks script" \
+  test "$(gitleaks_step "$W")" = $'      - name: No secrets in the git history (gitleaks)\n        run: bash .github/scripts/run-gitleaks.sh'
+check "secrets.yml calls the same gitleaks script as the template, from template/" \
+  test "$(gitleaks_step "$SEC")" = "$(gitleaks_step "$W" | sed 's,bash \.github/,bash template/.github/,')"
 check "secrets.yml is exactly one read-only, unskippable job over the full history, for pull requests and main" secrets_ok "$SEC"
 for e in 'a skipped job=/^  secrets:$/a\    if: false' 'a step that may fail=$a\        continue-on-error: true' \
   'a path filter=/^  pull_request:$/a\    paths: [src/**]' 'write access=s/contents: read/contents: write/' \
   'a shallow checkout=/fetch-depth: 0/d' 'stored credentials=/persist-credentials: false/d' \
-  'another gitleaks version=s/@v8\.30\.1/@v8.30.0/' 'a scan that cannot fail=$s/$/ || true/'; do
+  'another script=s,template/\.github,.github,' 'a scan that cannot fail=$s/$/ || true/'; do
   check "secrets.yml check: refused with ${e%%=*}" edit_refused "$SEC_FNS" secrets_ok "$SEC" "${e#*=}"
 done
 
@@ -1713,4 +1715,20 @@ for e in 'a bare path=tests/fixtures/secret-verdicts.txt' 'a bare rule=private-k
   check ".gitleaksignore check: refused with ${e%%=*}" edit_refused "$SEC_FNS" ignore_ok "$IGN" "\$a${e#*=}"
 done
 check "no gitleaks config file, which could allow a path or a rule" test ! -e "$ROOT/.gitleaks.toml"
+export GL="$R/gl"; mkdir -p "$GL/bin" "$GL/none"
+printf '#!/bin/sh\necho "go $*" >> "$GL/log"; [ "$GL_GO" = 0 ] || exit 3; mkdir -p "$GOBIN" && cp "$GL/gitleaks" "$GOBIN/gitleaks"\n' > "$GL/bin/go"
+printf '#!/bin/sh\necho "gitleaks $*" >> "$GL/log"; exit "$GL_EXIT"\n' > "$GL/gitleaks"; chmod +x "$GL/bin/go" "$GL/gitleaks"
+export GL_WANT=$'go install github.com/zricethezav/gitleaks/v8@v8.30.1\ngitleaks git --no-banner --redact --ignore-gitleaks-allow .'
+gl_run() { rm -rf "$GL/tmp" "$GL/log"; PATH="$GL/bin:$PATH" RUNNER_TEMP="$GL/tmp" GL_EXIT=$2 GL_GO=${3:-0} bash "$1" >"$GL/out" 2>&1; }
+gitleaks_ok() { gl_run "$1" 0 && [ "$(cat "$GL/log")" = "$GL_WANT" ] || return 1; gl_run "$1" 1; [ $? -eq 1 ]; }
+RG="$ROOT/template/.github/scripts/run-gitleaks.sh"; GL_FNS=$(declare -f gl_run gitleaks_ok)
+check "run-gitleaks: installs the pinned version, scans the history with values hidden and allow comments ignored, and keeps the exit status" gitleaks_ok "$RG"
+for e in 'another version=s/@v8\.30\.1/@v8.30.0/' 'allow comments honoured=s/ --ignore-gitleaks-allow//' \
+  'values shown=s/ --redact//' 'a scan that cannot fail=$s/$/ || true/'; do
+  check "run-gitleaks check: refused with ${e%%=*}" edit_refused "$GL_FNS" gitleaks_ok "$RG" "${e#*=}"
+done
+gl_run "$RG" 0 1; code=$?
+check "run-gitleaks: a failed install fails, and nothing is scanned" test "$code" != 0 -a "$(grep -c '^gitleaks ' "$GL/log")" = 0
+out=$(PATH="$GL/none" "$BASH" "$RG" 2>&1); code=$?
+check "run-gitleaks: without Go it fails and says why" test "$code:$out" = '1:Go is not on this runner; gitleaks cannot be installed.'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
