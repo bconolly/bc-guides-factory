@@ -582,7 +582,7 @@ def check_database(task_id: str, environments: tuple[dict, ...], tree: Path, acc
         url = env.get("DATABASE_URL")
         if not url:
             raise RuntimeError(f"Refusing: {task_id} needs the database, and DATABASE_URL is not set and exported")
-        # Dividing by zero fails the check on any other server, which would never be wiped.
+        # Dividing by zero fails the check on another port, whose server is never wiped. The host is not checked.
         isolate.require(account, f"psql against DATABASE_URL on port {TASK_DB_PORT}",
                         ["psql", url, "-Atc", f"select 1/(current_setting('port')='{TASK_DB_PORT}')::int"], env, tree)
 

@@ -21,9 +21,10 @@ The service's async methods, where `caller` is a `&Principal`:
   `SecretSource`'s bytes and returned encoded; only its hash is stored. The source is asked once for each invite
   issued, and not at all for a refused request.
 - `accept_invite(caller, token: &str) -> Result<Accepted, ServiceError>`: a token that doesn't decode or isn't
-  known is `InviteNotFound`. Whether it may be accepted is `decide_accept`'s answer (`InviteRefused`). Someone
-  who already has a role in the club gets `AlreadyMember`. On success the caller joins with the invited role and
-  the invite is marked accepted.
+  known is `InviteNotFound`. Whether it may be accepted is `decide_accept`'s answer (`InviteRefused`), and that
+  is decided first: only an invite it accepts can then give `AlreadyMember`, to someone who already has a role in
+  the club. So accepting the same invite again is refused as already accepted. On success the caller joins with
+  the invited role and the invite is marked accepted.
 - `list_members(caller, club: ClubId) -> Result<Vec<Member>, ServiceError>`: any member of the club may;
   anyone else, or an unknown club, is `NotFound`.
 
