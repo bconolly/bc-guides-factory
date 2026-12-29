@@ -504,3 +504,17 @@ Added 28/12/2026. No sign-in, role, secret, permission, network service or depen
 | Workflow rules: Findings, plans and check logs to the agent | Tampering: text in them is followed as an instruction or taken as approval | Both new rules call it data; the owner's own answer is still needed | FEAT-workflow-rules-T1 | mitigated: `tests/template_test.sh` "bugfix searches known issues before planning a fix (WR AC-4)" and the WR AC-3 check above, 28/12/2026 |
 
 Residual: these are instructions, not controls, and the tests check their wording only. The plan gate, the pull request checks and the owner's merge stay as the controls.
+
+# Review once per slice (FEAT-review-once) security
+
+Added 29/12/2026. No sign-in, role, secret, permission, network call or dependency is added. Who may approve does not change.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Review once: Plan to reviewers | Elevation of privilege: a sensitive slice is marked for one review and gets less checking | The owner approves the line; no line means per task; `review-scope.sh` sends protected paths back to per task; both reviewers still see every change | FEAT-review-once-T2: FEAT-review-once/AC-4, FEAT-review-once/AC-5 | mitigated: FEAT-review-once-T2, T4: `tests/hooks_test.sh` (review-scope checks), `tests/template_test.sh`, 29/12/2026 |
+| Review once: Changed files to `review-scope.sh` | Tampering: a missing pattern file, bad base, odd file name or untracked file hides a sensitive path | Anything but a clean answer means per task | FEAT-review-once-T2: FEAT-review-once/AC-5 and its property | mitigated: FEAT-review-once-T2: `tests/hooks_test.sh` (review-scope checks and property); gaps left open: FEAT-review-once-T2-code-7, FEAT-review-once-T2-sec-7, FEAT-review-once-T2-sec-8, 29/12/2026 |
+| Review once: Build record to the owner | Repudiation: a built but unreviewed task looks finished, because the Stop hook ignores `building` | The cell says `waits for slice review`; step 4 refuses to finish a slice with a `building` row; `done` still needs both verdicts | FEAT-review-once-T2: FEAT-review-once/AC-6 | mitigated: FEAT-review-once-T2: `tests/template_test.sh`, 29/12/2026 |
+| Review once: Reviewer verdict to `done` | Tampering: a real problem is rated low to avoid a round | Every low finding gets a recorded row the owner sees before the slice closes; second copies of security checks and owner-only files still block | FEAT-review-once-T1: FEAT-review-once/AC-1, FEAT-review-once/AC-2 | mitigated: FEAT-review-once-T1: `tests/template_test.sh`, 29/12/2026 |
+| Review once: Resumed slice to reviewers | Repudiation: a partial check after a lost fix round is recorded as a full review | The caller says `full review`; both reviewers work as on turn 1; the count of files is checked | FEAT-review-once-T5: FEAT-review-once/AC-10 | mitigated: FEAT-review-once-T5: `tests/template_test.sh`, wording only; never tried in a real run (FEAT-review-once-T5-sec-9), 29/12/2026 |
+
+Residual: `review-scope.sh` can miss a protected change behind a link already in the base, or one hidden by a Git filter, a user ignore file or assume-unchanged (FEAT-review-once-T2-code-7, T2-sec-7, T2-sec-8, all open). The reviewers still see every committed change, and the owner approves each review line.

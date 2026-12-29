@@ -748,3 +748,14 @@ Added 28/12/2026. Wording in four skills and one agent, byte for byte the same i
 - **Known issues:** `bugfix` step 1 searches every `deferred.md` and every open `plan.md` first.
 - **Resilience:** `magos` plans the timeout, retry policy, circuit breaker and health endpoints for each outbound dependency and served API, or writes "n/a" with a reason.
 - **Limits:** these are instructions with text checks, not controls, so an agent can still miss one. Two branches can pick the same fix number. A close redone after a merge starts at step 5 and does not read the GitHub checks again. When GitHub cannot run the tests, a feature cannot close until they run.
+
+# Review once per slice (FEAT-review-once) architecture
+
+Added 29/12/2026. Wording in three agents and the `build-slice` skill, and one script, `review-scope.sh`. They are the same in `template/.claude/` and `.claude/`. No hook changed.
+
+- **Small findings:** commissar `minor` findings, hardening notes and confirmed low security findings are recorded in `deferred.md` and never start a round. A second copy of a security check, a change that needs the owner's acceptance and an open STRIDE row the diff touches still block.
+- **Review line:** `magos` writes `Review: <slice id> once per slice, <reason>` for a slice with two or more code tasks and no sensitive area, as the normal choice. Unsure means per task. No line, or any other wording, means per task, and so do unattended runs and `bugfix`.
+- **Sensitive areas:** security checks, sign-in, roles, secrets and permissions; approvals and the plan gate; CI; anything that deletes or overwrites a person's data or files, installers included; real external accounts and payments.
+- **Run-time check:** after each task `review-scope.sh <base>`, run from the base commit, compares every changed, uncommitted and untracked path with `PROTECTED` in `check-patterns.sh`. Anything but `slice` sends everything built so far to both reviewers at once and the rest of the slice goes per task.
+- **Record:** a built task waits as `building` with `waits for slice review`. All rows reach `done` together with one `head:`. After an interrupted fix round both reviewers do a `full review`.
+- **Limits:** the script cannot see that ordinary code deletes data, so the plan line and the reviewers cover that. It can miss a change behind a link already in the base, or one hidden by Git settings. A slice with one code task and other documents gets no line, so it is reviewed per task. Resuming an interrupted fix round has not been tried in a real run. Most tasks in this repo change protected files and stay per task.
