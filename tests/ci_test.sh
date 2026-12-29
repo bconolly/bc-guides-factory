@@ -307,7 +307,8 @@ guard_step_ok() {
     $0 ~ ENVIRON["SK"] { stepbad = 1; if (strict) bad = 1 }
     END { fin(); exit !(n >= 1 && !bad) }' "$1"
 }
-harness_guard_ok() { guard_step_ok "$1" bash 'bash tests\/harness_guard_test\.sh'; }
+on_guard_step() { "$1" "$2" bash 'bash tests\/harness_guard_test\.sh'; }
+harness_guard_ok() { on_guard_step guard_step_ok "$1"; }
 edited() { local file=$1; shift; sed "$@" "$file" > "$Y/edited" || return 1; cmp -s "$file" "$Y/edited"; [ $? -eq 1 ]; }
 status_is() { local want=$1; shift; "$@"; [ $? -eq "$want" ]; }
 verdict() { status_is "$1" bash -c "$2; $3 \"\$1\"" _ "$4"; }
@@ -316,7 +317,7 @@ edit_refused() { edit_verdict 1 "$@"; }
 edit_accepted() { edit_verdict 0 "$@"; }
 yml() { printf 'jobs:\n  %s:\n%s\n' "$1" "$2"; }
 GS='    steps:\n      - run: bash tests/harness_guard_test.sh'
-GH_FNS="$(declare -f yk guard_step_ok harness_guard_ok)"
+GH_FNS="$(declare -f yk guard_step_ok on_guard_step harness_guard_ok)"
 gs_case() { yml "$3" "$(printf "$4")" > "$Y/gs.yml"; check "guard step: $2" verdict "$1" "$GH_FNS" harness_guard_ok "$Y/gs.yml"; }
 check "test.yml runs the harness guard directly" harness_guard_ok "$T"
 gs_case 0 "accepted as a plain step of the bash job" bash "$GS"
@@ -345,11 +346,11 @@ for v in "a missing job=$Y/jl.yml=c" "a missing file=$Y/jl.none=a" "an empty fil
   check "job_lacks: false for $what" eval '! job_lacks "$f" "$j" "needs:" 2>/dev/null'
 done
 unskippable() { guard_step_ok "$1" "$2" "$3" strict && job_lacks "$1" "$2" "$(yk 'needs|shell|defaults|working-directory')"; }
-guard_unskippable() { unskippable "$1" bash 'bash tests\/harness_guard_test\.sh'; }
+guard_unskippable() { on_guard_step unskippable "$1"; }
 guard_job_ok() {
   absent -E '^[^#]*ARMATURE_SKIP_GUARD' "$1" || guard_unskippable "$1" || return 1
 }
-GJ_FNS="$(declare -f yk guard_step_ok job_block job_has unskippable guard_unskippable guard_job_ok)"
+GJ_FNS="$(declare -f yk guard_step_ok job_block job_has unskippable on_guard_step guard_unskippable guard_job_ok)"
 check "test.yml: the suites job skips the guard only while the bash job runs it unconditionally" bash -c "$GJ_FNS; guard_job_ok '$T'"
 printf 'keep\nflag\n' > "$Y/er.txt"
 ER_FNS='has_flag() { grep -qx flag "$1"; }; broken() { no-such-command; }'
