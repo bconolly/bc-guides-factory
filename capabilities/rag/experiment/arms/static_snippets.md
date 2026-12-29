@@ -598,196 +598,206 @@ mod tests {
     }
 
     fn post(id: &str, slot_at: i64) -> Post {
-        </TableHeader>
-        <TableBody>
-          {table.getRowModel().rows.length ? (
-            table.getRowModel().rows.map((row) => (
-              <TableRow key={row.id}>
-                {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
-                ))}
-              </TableRow>
-            ))
-          ) : (
-            <TableRow>
-              <TableCell colSpan={columns.length}>No results.</TableCell>
-            </TableRow>
-          )}
-        </TableBody>
-      </Table>
-      <div className="flex items-center justify-end gap-2">
-        <span>
-          Page {table.getState().pagination.pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
-        </span>
-        <Button variant="outline" size="sm" onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()}>
-          Previous
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => table.nextPage()} disabled={!table.getCanNextPage()}>
-          Next
-        </Button>
-      </div>
-    </div>
-  );
+        Post { id: id.into(), title: "Reel".into(), slot_at }
+    }
+
+    #[test]
+    fn queues_a_valid_post() {
+        let repo = FakeRepo::default();
+        assert_eq!(pollster::block_on(queue_post(&repo, 100, post("a", 200))), Ok(()));
+        assert_eq!(repo.posts.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rejects_invalid_input_before_touching_storage() {
+        let repo = FakeRepo { fail_with: Some(PortError("boom".into())), ..Default::default() };
+        let mut p = post("a", 200);
+        p.title = "  ".into();
+        assert_eq!(pollster::block_on(queue_post(&repo, 100, p)), Err(AppError::Invalid("title is required")));
+        assert_eq!(
+            pollster::block_on(queue_post(&repo, 100, post("a", 50))),
+            Err(AppError::Invalid("slot must be in the future"))
+        );
+    }
+
+    #[test]
+    fn taken_slot_is_reported() {
+        let repo = FakeRepo::default();
+        pollster::block_on(queue_post(&repo, 100, post("a", 200))).unwrap();
+        assert_eq!(
+            pollster::block_on(queue_post(&repo, 100, post("b", 200))),
+            Err(AppError::SlotTaken { slot_at: 200 })
+        );
+    }
+
+    #[test]
+    fn lost_race_at_insert_maps_to_the_same_error() {
+        let repo = FakeRepo { race_on_insert: true, ..Default::default() };
+        assert_eq!(
+            pollster::block_on(queue_post(&repo, 100, post("a", 200))),
+            Err(AppError::SlotTaken { slot_at: 200 })
+        );
+    }
+
+    #[test]
+    fn storage_failure_is_passed_through() {
+        let repo = FakeRepo { fail_with: Some(PortError("down".into())), ..Default::default() };
+        assert_eq!(
+            pollster::block_on(queue_post(&repo, 100, post("a", 200))),
+            Err(AppError::Port(PortError("down".into())))
+        );
+    }
 }
 ```
 
-### shadcn Dialog edit flow with a TanStack Query optimistic update and rollback
-When to use: Editing an item in a shadcn Dialog and updating the cached list immediately (optimistic update) with useMutation - onMutate cancels queries and snapshots the cache, onError rolls back and shows an error, onSettled invalidates; the dialog closes on submit.
-```tsx
-import * as React from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-
-export type Item = { id: number; name: string };
-export const itemsKey = ["items"] as const;
-
-export function useRenameItem(rename: (id: number, name: string) => Promise<Item>) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, name }: { id: number; name: string }) => rename(id, name),
-    onMutate: async ({ id, name }) => {
-      await qc.cancelQueries({ queryKey: itemsKey }); // stop in-flight refetches overwriting us
-      const previous = qc.getQueryData<Item[]>(itemsKey);
-      qc.setQueryData<Item[]>(itemsKey, (old) => old?.map((it) => (it.id === id ? { ...it, name } : it)));
-      return { previous };
-    },
-    onError: (_err, _vars, context) => {
-      if (context?.previous) qc.setQueryData(itemsKey, context.previous);
-    },
-    onSettled: () => qc.invalidateQueries({ queryKey: itemsKey }),
-  });
+### Refactor a dependency behind a trait and test with a hand-written fake
+When to use: Making code that calls an external service (email, HTTP API, clock) unit-testable. Extract a trait, make the service generic over it, and in tests use a small fake that records calls in a Mutex<Vec> and can be told to fail. No mocking crate needed.
+```rust
+pub trait Mailer {
+    fn send(&self, to: &str, subject: &str) -> Result<(), String>;
 }
 
-export function RenameDialog({
-  item,
-  rename,
-}: {
-  item: Item;
-  rename: (id: number, name: string) => Promise<Item>;
-}) {
-  const [open, setOpen] = React.useState(false);
-  const [name, setName] = React.useState(item.name);
-  const mutation = useRenameItem(rename);
-  const inputId = React.useId();
+pub struct Signup<M: Mailer> {
+    mailer: M,
+}
 
-  function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    mutation.mutate({ id: item.id, name: name.trim() });
-    setOpen(false);
-  }
+impl<M: Mailer> Signup<M> {
+    pub fn new(mailer: M) -> Self {
+        Self { mailer }
+    }
 
-  return (
-    <>
-      <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) setName(item.name); }}>
-        <DialogTrigger asChild>
-          <Button variant="outline">Rename</Button>
-        </DialogTrigger>
-        <DialogContent>
-          <form onSubmit={onSubmit}>
-            <DialogHeader>
-              <DialogTitle>Rename item</DialogTitle>
-              <DialogDescription>Changes show immediately and roll back if saving fails.</DialogDescription>
-            </DialogHeader>
-            <Label htmlFor={inputId}>Name</Label>
-            <Input id={inputId} value={name} onChange={(e) => setName(e.target.value)} />
-            <DialogFooter>
-              <Button type="submit" disabled={!name.trim()}>Save</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-      {mutation.isError && <p role="alert">Rename failed. Your change was undone.</p>}
-    </>
-  );
+    /// Registers a user and sends a welcome email. Mail failure is reported, not fatal.
+    pub fn register(&self, email: &str) -> Result<bool, String> {
+        if !email.contains('@') {
+            return Err(format!("bad email {email}"));
+        }
+        Ok(self.mailer.send(email, "Welcome").is_ok())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct FakeMailer {
+        sent: Mutex<Vec<(String, String)>>,
+        fail: bool,
+    }
+
+    impl Mailer for FakeMailer {
+        fn send(&self, to: &str, subject: &str) -> Result<(), String> {
+            self.sent.lock().unwrap().push((to.into(), subject.into()));
+            if self.fail { Err("smtp down".into()) } else { Ok(()) }
+        }
+    }
+
+    #[test]
+    fn sends_welcome_email() {
+        let svc = Signup::new(FakeMailer::default());
+        assert_eq!(svc.register("a@b.co"), Ok(true));
+        assert_eq!(*svc.mailer.sent.lock().unwrap(), vec![("a@b.co".into(), "Welcome".into())]);
+    }
+
+    #[test]
+    fn mail_failure_is_not_fatal() {
+        let svc = Signup::new(FakeMailer { fail: true, ..Default::default() });
+        assert_eq!(svc.register("a@b.co"), Ok(false));
+    }
+
+    #[test]
+    fn invalid_email_sends_nothing() {
+        let svc = Signup::new(FakeMailer::default());
+        assert!(svc.register("nope").is_err());
+        assert!(svc.mailer.sent.lock().unwrap().is_empty());
+    }
 }
 ```
 
-### Testing TanStack Query components with a fresh QueryClient wrapper and mocked fetchers
-When to use: Testing React components or hooks that use useQuery/useMutation - create a new QueryClient per test with retries off, wrap render in QueryClientProvider, mock the fetch layer with vi.fn, and await findBy* for loading, success and error states.
-```tsx
-import * as React from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+### tokio background worker with CancellationToken and graceful shutdown
+When to use: Spawning a long-running tokio task (poller, ticker, queue consumer) that must stop cleanly on shutdown. Uses tokio::select! on token.cancelled() and an interval, returns a JoinHandle, and is tested deterministically with tokio::time::pause.
+```rust
+use std::time::Duration;
 
-import { TodoBrowser, type TodoApi } from "./react-query-list-detail";
+use tokio::{sync::mpsc, task::JoinHandle, time};
+use tokio_util::sync::CancellationToken;
 
-/** New client per test: no shared cache, no retries (so errors surface at once). */
-export function renderWithClient(ui: React.ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
-  return { client, ...render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>) };
+/// Sends a tick number every `period` until cancelled. Returns how many ticks were sent.
+pub fn spawn_ticker(
+    period: Duration,
+    tx: mpsc::Sender<u64>,
+    cancel: CancellationToken,
+) -> JoinHandle<u64> {
+    tokio::spawn(async move {
+        let mut interval = time::interval(period);
+        interval.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
+        let mut n = 0;
+        loop {
+            tokio::select! {
+                // `biased` checks cancellation first, so shutdown wins a tie.
+                biased;
+                _ = cancel.cancelled() => break,
+                _ = interval.tick() => {
+                    n += 1;
+                    if tx.send(n).await.is_err() {
+                        break; // receiver dropped: nothing left to do
+                    }
+                }
+            }
+        }
+        n
+    })
 }
 
-const todos = [
-  { id: 1, title: "Write tests", done: false },
-  { id: 2, title: "Ship", done: true },
-];
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-describe("TodoBrowser", () => {
-  it("loads the list, then the detail of the clicked item", async () => {
-    const api: TodoApi = {
-      list: vi.fn().mockResolvedValue(todos),
-      get: vi.fn().mockImplementation(async (id: number) => todos.find((t) => t.id === id)!),
-    };
-    const user = userEvent.setup();
-    renderWithClient(<TodoBrowser api={api} />);
+    #[tokio::test(start_paused = true)]
+    async fn stops_on_cancel() {
+        let (tx, mut rx) = mpsc::channel(16);
+        let cancel = CancellationToken::new();
+        let handle = spawn_ticker(Duration::from_secs(1), tx, cancel.clone());
 
-    expect(screen.getByText("Loading…")).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "Ship" }));
+        // First tick fires immediately, then one per second of (paused, auto-advanced) time.
+        assert_eq!(rx.recv().await, Some(1));
+        assert_eq!(rx.recv().await, Some(2));
+        cancel.cancel();
 
-    expect(await screen.findByText("Ship: done")).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith(2);
-    expect(api.get).toHaveBeenCalledTimes(1); // detail query was disabled until selection
-  });
+        let sent = time::timeout(Duration::from_secs(5), handle).await.unwrap().unwrap();
+        assert!(sent >= 2);
+    }
 
-  it("shows the error state", async () => {
-    const api: TodoApi = { list: vi.fn().mockRejectedValue(new Error("500")), get: vi.fn() };
-    renderWithClient(<TodoBrowser api={api} />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load todos: 500");
-  });
-
-  it("shows the empty state", async () => {
-    renderWithClient(<TodoBrowser api={{ list: vi.fn().mockResolvedValue([]), get: vi.fn() }} />);
-    expect(await screen.findByText("No todos yet.")).toBeInTheDocument();
-  });
-});
+    #[tokio::test(start_paused = true)]
+    async fn stops_when_receiver_dropped() {
+        let (tx, rx) = mpsc::channel(1);
+        drop(rx);
+        let handle = spawn_ticker(Duration::from_millis(10), tx, CancellationToken::new());
+        assert_eq!(handle.await.unwrap(), 1);
+    }
+}
 ```
 
-### Vitest + React Testing Library setup file with jest-dom matchers and cleanup
-When to use: Setting up or fixing the test environment for a React/shadcn project - the vitest setup file that registers jest-dom matchers like toBeInTheDocument, cleans up the DOM after each test, and polyfills APIs jsdom lacks that Radix/shadcn components call.
-```tsx
-// vitest.config.ts (for reference):
-//   test: { environment: "jsdom", setupFiles: ["./src/test/setup.ts"] },
-//   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } }
-// Conventions:
-// - Query by role and accessible name first (getByRole("button", { name: /save/i })),
-//   by label for inputs, by text last. Avoid test ids unless nothing else is stable.
-// - Use userEvent.setup() rather than fireEvent for user interactions.
-// - Await findBy* for anything that appears after a promise resolves.
-import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+### Worker request DTO with deny_unknown_fields, mapped to a domain type, and domain errors mapped to HTTP status
+When to use: A Cloudflare Worker (worker crate) or any HTTP edge where logic must live in the domain crate. Keep the JSON body shape in a serde DTO with deny_unknown_fields, convert it to the domain type with a fallible mapping (unknown platform name returns None or an error), and map each domain error to a status code and a short fixed message in one pure function that is unit-tested without the Worker runtime.
+```rust
+use serde::Deserialize;
 
-afterEach(() => {
-  cleanup();
-});
+/// JSON body of `POST /api/posts`. Unknown fields are refused, so a client cannot
+/// smuggle in a field the domain never validated (an id, a video it does not own).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueuePostBody {
+    pub title: String,
+    pub platforms: Vec<String>,
+    pub slot_at: i64,
+}
 
-// jsdom does not implement these; Radix (Dialog, Select, Popover) touches them.
-if (!window.matchMedia) {
-  window.matchMedia = (query: string) =>
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    Instagram,
+    Youtube,
     ({
       matches: false,
       media: query,
