@@ -76,7 +76,7 @@ Overlaps `FEAT-installer` and `FEAT-easy-install`, so settle those first.
 
 ### 12. State machines: guidance, not an engine
 
-In `FEAT-yagni`, waiting for the owner's approval. It replaces slices S2 to S5 and #169.
+Built in `FEAT-yagni` (#251), 29/12/2026. It replaced slices S2 to S5 and #169.
 
 - 29/12/2026, owner ("it's a design philosophy and better helps guide the factory toward outcomes but happy for it to be guidance"), YAGNI review: the `magos` and the `tdd` guide say when and how to use a state machine, and the engine is removed. The older slices S2 to S5 are in this file's git history. Their carried findings are settled in `FEAT-yagni-T4`: S1-T2-code-6, S1-T2-sec-3, S1-T2-sec-5, S1-T2-sec-9, S1-T3-sec-2, S1-T3-sec-9, S1-T3-sec-10, S1-T5-code-7, S1-T5-sec-2, S1-T5-sec-3, S1-T5-sec-4.
 
@@ -102,7 +102,7 @@ In `FEAT-yagni`, waiting for the owner's approval. It replaces slices S2 to S5 a
 
 ### Not ranked yet: from the YAGNI review
 
-- 29/12/2026, owner ("Replay only" and "Planning only" on decision cards): remove the benchmark pilot and hill-climb tools, and add a YAGNI line for the `magos`. In `FEAT-yagni`, with item 12.
+- 29/12/2026, owner ("Replay only" and "Planning only" on decision cards): remove the benchmark pilot and hill-climb tools, and add a YAGNI line for the `magos`. Built in `FEAT-yagni` (#251), with item 12.
 - 29/12/2026, owner ("Finish and run it" on a decision card): fill in the 24 draft tasks of the `rag` experiment (`capabilities/rag/experiment/`) and run it, to learn whether the snippet library saves tokens or rework. It needs its own plan, and the owner approves the number of paid runs first.
 
 ## Postponed
