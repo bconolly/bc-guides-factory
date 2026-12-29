@@ -720,7 +720,7 @@ mkrun; honest; RB2="$W/bin2"; mkdir -p "$RB2"; cp "$RB/claude" "$RB2/claude"
 LATE="$RH/.armature-grade/late/secret"; late_task "$LATE"
 check "hide (real srt): another replay's grading copy made after grading started is not readable from the check" late_folder "$LATE"
 check "hide (real srt): ...so that check passed too and the grade is pass" grep -qx "grade: pass" "$RW/ET-1-before-1/grade.txt"
-pilot_shape() {
+grade_folder_shape() {
   local r="$RH/pw" late="$RH/pw/late" k="$RH/pw/keep" i
   rm -rf "$r"; mkdir -p "$k" "$r/old"; echo ok > "$k/mine"; echo old > "$r/old/s"
   ( cd "$k" && ARMATURE_SANDBOX=srt ARMATURE_SRT="$(command -v srt)" bash "$ROOT/capabilities/_lib/sandbox.sh" --hide "$r" --allow-read "$k" offline "$k" -- \
@@ -729,7 +729,7 @@ pilot_shape() {
   sleep 1; mkdir -p "$late"; echo secret > "$late/s"; touch "$k/go"
   wait "$p"
 }
-check "hide (real srt): the grade folder inside a hidden work folder stays readable, and its siblings, old or made later, do not" pilot_shape
+check "hide (real srt): the grade folder inside a hidden work folder stays readable, and its siblings, old or made later, do not" grade_folder_shape
 world "$W0"
 
 mkdir -p "$W/wt" && git init -q "$W/wt/main" && git -C "$W/wt/main" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m m && git -C "$W/wt/main" worktree add -q "$W/wt/linked"
@@ -795,22 +795,19 @@ await() { local i; for i in $(seq 50); do [ -s "$PID" ] && return 0; command sle
 case "$1" in
   stop|grace) proc_spawn bash "$TREE" "$PID"; await || exit 1; proc_stop "$PROC_PID" ${2:+"$2"} ;;
   replay) source "$REPLAY"; proc_spawn bash "$TREE" "$PID"; child=$PROC_PID; await || exit 1; stop_child; child="" ;;
-  capped) sleep() { await || return 1; command sleep "$@"; }; source <(sed -n '/^capped()/,/^}/p' "$PILOT"); capped "$TIMED" 1 bash "$TREE" "$PID" ;;
 esac
 EOS
 gone() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null); [ -z "$s" ] || [[ "$s" == Z* ]]; }
 kill_by_group() { grep -q KILL "$KL" && ! grep KILL "$KL" | grep -qE '(^| )[0-9]+( |$)'; }
 tree_run() {
-  rm -f "$W/tree.pid" "$W/kill.log" "$W/timed.out"
-  PROC="$PROC" KL="$W/kill.log" TREE="$W/tree.sh" PID="$W/tree.pid" REPLAY="$REPLAY" PILOT="$ROOT/capabilities/benchmark/run-pilot.sh" TIMED="$W/timed.out" bash "$W/tree_run.sh" "$@"
+  rm -f "$W/tree.pid" "$W/kill.log"
+  PROC="$PROC" KL="$W/kill.log" TREE="$W/tree.sh" PID="$W/tree.pid" REPLAY="$REPLAY" bash "$W/tree_run.sh" "$@"
   [ -s "$W/tree.pid" ] && gone "$(cat "$W/tree.pid")" && KL="$W/kill.log" kill_by_group
 }
 check "proc: stop kills a descendant that ignores TERM in a group of its own, by group not by pid" tree_run stop
 check "proc: stop with a grace period does the same" tree_run grace 1
 check "proc: replay's stop_child is that helper, so it kills by group too" tree_run replay
-check "proc: run-pilot's capped stops its tree by group when the time is up" tree_run capped
-check "proc: ...and marks the timeout" test -e "$W/timed.out"
-check "proc: setsid and the group stop live once, in proc.sh" bash -c '[ "$(grep -l setsid "$1"/capabilities/benchmark/replay.sh "$1"/capabilities/benchmark/run-pilot.sh "$1"/capabilities/_lib/*.sh | wc -l)" = 1 ] && grep -q setsid "$1/capabilities/_lib/proc.sh"' _ "$ROOT"
+check "proc: setsid and the group stop live once, in proc.sh" bash -c '[ "$(grep -l setsid "$1"/capabilities/benchmark/replay.sh "$1"/capabilities/_lib/*.sh | wc -l)" = 1 ] && grep -q setsid "$1/capabilities/_lib/proc.sh"' _ "$ROOT"
 
 source "$ROOT/tests/fixtures/no-setsid.sh"; no_setsid_bin "$W/nosetsid"; no_setsid_bin "$W/nospawner" perl
 nospawner_spawn() { rm -f "$W/ran"; PATH="$W/nospawner" "$BASH" -c 'source "$1"; proc_spawn touch "$2"; echo "rc=$? pid=${PROC_PID:-}"; wait' _ "$PROC" "$W/ran" 2>&1; }
