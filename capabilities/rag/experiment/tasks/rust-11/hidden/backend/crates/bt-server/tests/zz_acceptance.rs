@@ -1,6 +1,6 @@
 //! Acceptance test for listing my clubs, end to end on the real server and Postgres.
 
-mod common;
+mod zz_common;
 
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
@@ -58,11 +58,11 @@ fn capture() -> &'static (InMemorySpanExporter, SdkTracerProvider) {
     })
 }
 
-async fn start(specs: &[TokenSpec]) -> Option<(common::Running, Vec<String>)> {
+async fn start(specs: &[TokenSpec]) -> Option<(zz_common::Running, Vec<String>)> {
     capture();
-    let url = common::database_url()?;
+    let url = zz_common::database_url()?;
     let metrics = PrometheusBuilder::new().build_recorder().handle();
-    Some(common::start_with(&url, metrics, &[], specs).await)
+    Some(zz_common::start_with(&url, metrics, &[], specs).await)
 }
 
 fn json_of(body: &str) -> Value {
@@ -76,8 +76,8 @@ fn json_of(body: &str) -> Value {
 async fn me_clubs_shows_each_person_only_their_own_clubs() {
     let specs: Vec<_> = (0..3)
         .map(|i| {
-            TokenSpec::new(&common::unique("mine-"))
-                .email(&format!("{}{i}@club.test", common::unique("m")))
+            TokenSpec::new(&zz_common::unique("mine-"))
+                .email(&format!("{}{i}@club.test", zz_common::unique("m")))
         })
         .collect();
     let Some((app, t)) = start(&specs).await else {
@@ -88,11 +88,11 @@ async fn me_clubs_shows_each_person_only_their_own_clubs() {
         let public = app.public;
         async move {
             let (code, _, b) =
-                common::call(public, "GET", "/v1/me/clubs", Some(&token), None).await;
+                zz_common::call(public, "GET", "/v1/me/clubs", Some(&token), None).await;
             (code, b)
         }
     };
-    let tag = common::unique("");
+    let tag = zz_common::unique("");
     let mut ids = Vec::new();
     for (token, name) in [
         (&t[0], format!("Zed {tag}")),
@@ -101,7 +101,7 @@ async fn me_clubs_shows_each_person_only_their_own_clubs() {
     ] {
         let body = json!({"name": name}).to_string();
         let (code, _, b) =
-            common::call(app.public, "POST", "/v1/clubs", Some(token), Some(&body)).await;
+            zz_common::call(app.public, "POST", "/v1/clubs", Some(token), Some(&body)).await;
         assert_eq!(code, 201, "{b}");
         ids.push((json_of(&b)["id"].as_str().unwrap().to_owned(), name));
     }
@@ -122,7 +122,7 @@ async fn me_clubs_shows_each_person_only_their_own_clubs() {
     );
     let (code, body) = mine(&t[2]).await;
     assert_eq!((code, body.as_str()), (200, r#"{"clubs":[]}"#));
-    let (code, _, body) = common::call(app.public, "GET", "/v1/me/clubs", None, None).await;
+    let (code, _, body) = zz_common::call(app.public, "GET", "/v1/me/clubs", None, None).await;
     assert_eq!((code, body.as_str()), (401, ""));
     app.stop().await;
 
@@ -141,4 +141,43 @@ async fn me_clubs_shows_each_person_only_their_own_clubs() {
         assert!(v["fields"]["user_id"].is_string(), "{v}");
         assert!(v["fields"].get("club_id").is_none_or(Value::is_null), "{v}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn me_clubs_are_in_byte_order_of_name_and_then_by_id() {
+    let spec = TokenSpec::new(&zz_common::unique("order-"))
+        .email(&format!("{}@club.test", zz_common::unique("o")));
+    let Some((app, t)) = start(&[spec]).await else {
+        return;
+    };
+    let tag = zz_common::unique("");
+    let names = [
+        "alpha", "Zed", "Twin", "Twin", "Twin", "Twin", "Twin", "Twin",
+    ];
+    let mut want = Vec::new();
+    for name in names {
+        let name = format!("{name} {tag}");
+        let body = json!({"name": name}).to_string();
+        let (code, _, b) =
+            zz_common::call(app.public, "POST", "/v1/clubs", Some(&t[0]), Some(&body)).await;
+        assert_eq!(code, 201, "{b}");
+        want.push((name, json_of(&b)["id"].as_str().unwrap().to_owned()));
+    }
+    want.sort();
+    let (code, _, body) =
+        zz_common::call(app.public, "GET", "/v1/me/clubs", Some(&t[0]), None).await;
+    assert_eq!(code, 200, "{body}");
+    let got: Vec<_> = json_of(&body)["clubs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["name"].as_str().unwrap().to_owned(),
+                c["id"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(got, want);
+    app.stop().await;
 }
