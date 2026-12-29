@@ -8,3 +8,4 @@
 | FEAT-rag-experiment-T4 | done | 2 | base: 73ec9c4546b6fa68ce46a59bfaa350fa1d360870, head: c2d96f5725ec051961232d443ba26ea05caaf3b2, code: PASS, sec: PASS, deferred: 2, closed: code-1@2f, sec-1@1d, sec-2@2f, sec-3@1d |
 | FEAT-rag-experiment-T5 | done | 2 | base: 8971f4b297c5dacc3245ede69b1661a47ca6798e, head: 7297e20ae43dbebf6b57cd8a1051a581fe5452ca, code: PASS, sec: PASS, deferred: 2, closed: code-1@2f, code-2@2f, code-3@2f, code-4@2f, sec-1@2f, sec-2@1d, sec-3@2f, sec-4@1d |
 | FEAT-rag-experiment-T6 | done | 1 | base: b28cecddb1c7029b634e7919eeded275e4d1579e, head: b28cecddb1c7029b634e7919eeded275e4d1579e, owner accepted the 12 tasks, the cloud and 9 pilot runs at most US$2 each, on Sonnet, 29/12/2026, msg: "Approve: cloud, 9 runs, US$18 cap" |
+| FEAT-rag-experiment-T7 | done | 2 | base: 27010bfaed8410396a01e3b0423bc143d4afd7b3, head: 2adc3e1d877f85b58ac1756617b8969669e53ed3, code: PASS, sec: PASS, deferred: 3, closed: code-1@2f, code-2@1d, sec-1@1d, sec-2@2d |
