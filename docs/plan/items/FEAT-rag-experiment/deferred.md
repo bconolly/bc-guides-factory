@@ -30,9 +30,11 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | FEAT-rag-experiment-T2-sec-9 | FEAT-rag-experiment-T2 | analyse.py: a run with no cost counts as 0 and can flatter arm B; read the warning before trusting a GO | inquisitor | planned in FEAT-rag-experiment-T9 |
 | FEAT-rag-experiment-T2-sec-10 | FEAT-rag-experiment-T2 | run.py lint_ok reads the first matching line, which the agent's code may print; it is reported only | inquisitor | open |
 | FEAT-rag-experiment-T3-code-3 | FEAT-rag-experiment-T3 | the free library search for each prompt is not recorded yet; needed for all 12 tasks before the pilot | commissar | planned in FEAT-rag-experiment-T5 |
-| FEAT-rag-experiment-T3-code-4 | FEAT-rag-experiment-T3 | run.py:584 the database check proves DATABASE_URL answers, not that it is the server that is reset (port 5440) | commissar | planned in FEAT-rag-experiment-T4 |
+| FEAT-rag-experiment-T3-code-4 | FEAT-rag-experiment-T3 | run.py:584 the database check proves DATABASE_URL answers, not that it is the server that is reset (port 5440) | commissar | fixed in FEAT-rag-experiment-T4 |
 | FEAT-rag-experiment-T3-sec-3 | FEAT-rag-experiment-T3 | the start tree names the source project in CLAUDE.md, the same in every arm; say so in security.md | inquisitor | open |
 | FEAT-rag-experiment-T3-sec-4 | FEAT-rag-experiment-T3 | README does not say DATABASE_URL must be exported and listed in ARMATURE_PASS_ENV | inquisitor | planned in FEAT-rag-experiment-T9 |
 | FEAT-rag-experiment-T3-sec-6 | FEAT-rag-experiment-T3 | arms/snippets-mcp.json: the library database uses a known login and is not reset, so code in one run could change what arm B reads | inquisitor | planned in FEAT-rag-experiment-T6 |
 | FEAT-rag-experiment-T3-sec-8 | FEAT-rag-experiment-T3 | run.py local_origins looks only at origin; other copies of the source rely on the note in repos.env | inquisitor | open |
 | FEAT-rag-experiment-T3-sec-9 | FEAT-rag-experiment-T3 | reset-task-db.sh run by hand takes PATH and PG variables from the caller | inquisitor | open |
+| FEAT-rag-experiment-T4-sec-1 | FEAT-rag-experiment-T4 | rust-05: audit.rs, clubs.rs, invites.rs and identity.rs are graded as the run left them, because a correct solution may add to them | inquisitor | open |
+| FEAT-rag-experiment-T4-sec-3 | FEAT-rag-experiment-T4 | start trees of later tasks hold the finished code of earlier ones, so a leak between runs could carry an answer | inquisitor | open |
