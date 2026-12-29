@@ -1,6 +1,6 @@
 # UX and acceptance criteria
 
-Item `FEAT-deferred`. Criteria copied word for word from `docs/plan/archive/root-20261225/plan.md`.
+Item `FEAT-deferred`. Criteria copied word for word from `docs/plan/archive/root-20261225/plan.md`, except AC-122, which was cut on 29/12/2026 because `FEAT-yagni` removed the scripts it named.
 
 - AC-117: Each rule that two shipped checks share has one copy, or a test fails when the copies differ.
 - AC-118: Setup stops before reading a secret when it cannot hide typing. A failed or interrupted read never reuses an earlier answer, and the secret is not passed on to other programs.
