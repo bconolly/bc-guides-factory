@@ -8,3 +8,4 @@
 | 29/12 | FP1 | FEAT-false-pass-T1 | tests/hooks_test.sh | changed | Adds review-scope cases for links. No check is removed. | AC-1 |
 | 29/12 | FP1 | FEAT-false-pass-T4 | template/.claude/skills/build-slice/review-scope.sh | changed | Loads the template's files when the project's check.sh, equal to the base's, only starts them, as the pull request check does. A check.sh that execs or exits would end the script with its own exit code, so it is tried in a subshell first and answers task. | AC-4 |
 | 29/12 | FP1 | FEAT-false-pass-T4 | tests/hooks_test.sh | changed | Adds cases for this repository's layout, an installed layout with a template folder, and an unloadable check.sh. No check is removed. | AC-4 |
+| 29/12 | FP1 | FEAT-false-pass-merge1 | tests/pr_check_test.sh | changed | Merge of main (#257) into this branch: both sides of the one conflict are kept, main's `--skip` checks first, then the checks for links; nothing is removed or weakened. | AC-1 |
