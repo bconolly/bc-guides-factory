@@ -87,6 +87,14 @@ hidden_by_base() {
   [ "$status" = 0 ] && [ "$count" = "${#candidates[@]}" ] || die 'git check-ignore failed'
 }
 
+trusted() {
+  local f
+  for f in "$1/check-patterns.sh" "$1/check.sh"; do
+    [ -f "$project/$f" ] && [ -r "$project/$f" ] || die "cannot read $f"
+    same_as_base "$f" || { trap - EXIT; echo "task: $f"; exit 0; }
+  done
+}
+
 main() {
   [ $# -eq 1 ] && [[ $1 =~ ^[0-9a-fA-F]{40}$ ]] || die 'expected the 40 hex base commit'
   base=$1
@@ -99,11 +107,13 @@ main() {
 
   dir=.github/scripts
   [ -e "$project/$dir/check-patterns.sh" ] || [ -L "$project/$dir/check-patterns.sh" ] || dir=template/.github/scripts
-  for f in "$dir/check-patterns.sh" "$dir/check.sh"; do
-    [ -f "$project/$f" ] && [ -r "$project/$f" ] || die "cannot read $f"
-    same_as_base "$f" || { trap - EXIT; echo "task: $f"; exit 0; }
-  done
+  trusted "$dir"
+  if [ "$dir" = .github/scripts ] && grep -qxF -- 'exec bash "$(dirname "$0")/../../template/.github/scripts/check.sh" "$@"' "$project/$dir/check.sh"; then
+    dir=template/.github/scripts
+    trusted "$dir"
+  fi
   unset PROTECTED
+  [ "$(. "$project/$dir/check.sh" >/dev/null 2>&1; echo loaded)" = loaded ] || die 'cannot load check.sh'
   . "$project/$dir/check.sh" || die 'cannot load check.sh'
   declare -F g clean check_protected protected_link follow_links alias_protected >/dev/null || die 'check.sh lacks a function this needs'
   [ -n "${PROTECTED:-}" ] || die 'PROTECTED is empty'

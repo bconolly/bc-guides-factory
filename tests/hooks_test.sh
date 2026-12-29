@@ -1659,7 +1659,6 @@ rs_repo; mkdir -p "$RT/r/template/.github/scripts"; printf "PROTECTED='nothing'\
 cp "$ROOT/template/.github/scripts/check.sh" "$RT/r/template/.github/scripts/"; rs_commit; RSB=$(rsg rev-parse HEAD); put .claude/new.md
 check "review-scope: a template/ folder does not replace a project's own list" scope_is 'task: .claude/new.md|0'
 
-# A clone of this repository, so an upgrade that changes its own check files cannot stop the script here unnoticed.
 rm -rf "$RT/r"; git clone -q "$ROOT" "$RT/r" 2>/dev/null; RSB=$(rsg rev-parse HEAD)
 check "review-scope: on this repository's own files it answers slice" scope_is 'slice|0'
 put .claude/new.md
