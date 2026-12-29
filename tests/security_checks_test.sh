@@ -1665,4 +1665,52 @@ check "template ships an empty new-dependency allowlist" bash -c "! grep -vE '^(
 check "guide: Semgrep blocks new high-severity findings on pull requests, not report only" bash -c \
   "grep -qE '^\| Semgrep.*\| Fails the job: on a pull request' '$ROOT/template/docs/security-checks.md' && ! grep -qF 'No (report only)' '$ROOT/template/docs/security-checks.md'"
 check "guide: a file with an encoding attribute is not skipped as an image or PDF" grep -qF '`working-tree-encoding` is not skipped as an image or PDF.' "$ROOT/template/docs/security-checks.md"
+SEC="$ROOT/.github/workflows/secrets.yml"; IGN="$ROOT/.gitleaksignore"; Y=$R
+gitleaks_step() { awk '/^      - |^ ? ?[^ #]/ { on = 0 } /^      - name: No secrets in the git history \(gitleaks\)$/ { on = 1 } on && !/^ *(#|$)/' "$1"; }
+SECRETS_EXPECTED=$(cat <<EOF2
+name: Secret scan
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
+jobs:
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+$(grep -m1 -F 'uses: actions/checkout@' <<<"$security_job")
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+$(gitleaks_step "$W")
+EOF2
+)
+export SECRETS_EXPECTED
+secrets_ok() { no_yaml_breaks "$1" && [ "$(grep -vE '^ *(#|$)' "$1")" = "$SECRETS_EXPECTED" ]; }
+ignore_ok() { absent -vE '^(#.*)?$|^[0-9a-f]{40}:[^:*?]+:[a-z0-9-]+:[1-9][0-9]*$' "$1"; }
+SEC_FNS=$(declare -f secrets_ok ignore_ok)
+
+check "secrets.yml gitleaks step is the template's, and it is not empty" \
+  test -n "$(gitleaks_step "$W")" -a "$(gitleaks_step "$SEC" 2>/dev/null)" = "$(gitleaks_step "$W")"
+check "secrets.yml is exactly one read-only, unskippable job over the full history, for pull requests and main" secrets_ok "$SEC"
+for e in 'a skipped job=/^  secrets:$/a\    if: false' 'a step that may fail=$a\        continue-on-error: true' \
+  'a path filter=/^  pull_request:$/a\    paths: [src/**]' 'write access=s/contents: read/contents: write/' \
+  'a shallow checkout=/fetch-depth: 0/d' 'stored credentials=/persist-credentials: false/d' \
+  'another gitleaks version=s/@v8\.30\.1/@v8.30.0/' 'a scan that cannot fail=$s/$/ || true/'; do
+  check "secrets.yml check: refused with ${e%%=*}" edit_refused "$SEC_FNS" secrets_ok "$SEC" "${e#*=}"
+done
+
+check ".gitleaksignore holds only comments and whole fingerprints" ignore_ok "$IGN"
+check ".gitleaksignore lists something" grep -q '^[0-9a-f]' "$IGN"
+for e in 'a bare path=tests/fixtures/secret-verdicts.txt' 'a bare rule=private-key' \
+  'a fingerprint without a commit=tests/fixtures/secret-verdicts.txt:private-key:32' \
+  'a short commit=6940212:tests/fixtures/secret-verdicts.txt:private-key:32'; do
+  check ".gitleaksignore check: refused with ${e%%=*}" edit_refused "$SEC_FNS" ignore_ok "$IGN" "\$a${e#*=}"
+done
+check "no gitleaks config file, which could allow a path or a rule" test ! -e "$ROOT/.gitleaks.toml"
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -212,3 +212,9 @@ GHEAD=$'| task | state | turn | verdicts |\n|---|---|---|---|'
 DHEAD=$'| id | task | finding | reviewer | status |\n|----|------|---------|----------|--------|'
 prow() { printf '| %s | name | S1 First slice | AC-1 | a | 1 | n/a |' "$1"; }
 grow() { printf '| %s | %s | 1 | base: %s, code: PASS, sec: PASS |' "$1" "$2" "${3:-x}"; }
+edited() { local file=$1; shift; sed "$@" "$file" > "$Y/edited" || return 1; cmp -s "$file" "$Y/edited"; [ $? -eq 1 ]; }
+status_is() { local want=$1; shift; "$@"; [ $? -eq "$want" ]; }
+verdict() { status_is "$1" bash -c "$2; $3 \"\$1\"" _ "$4"; }
+edit_verdict() { local want=$1 functions=$2 validator=$3 why; shift 3; edited "$@" || return 1; why=$(verdict "$want" "$functions" "$validator" "$Y/edited" 2>&1) || { printf '%s\n' "$why" >&2; return 1; }; }
+edit_refused() { edit_verdict 1 "$@"; }
+edit_accepted() { edit_verdict 0 "$@"; }

@@ -308,12 +308,6 @@ guard_step_ok() {
     END { fin(); exit !(n >= 1 && !bad) }' "$1"
 }
 harness_guard_ok() { guard_step_ok "$1" bash 'bash tests\/harness_guard_test\.sh'; }
-edited() { local file=$1; shift; sed "$@" "$file" > "$Y/edited" || return 1; cmp -s "$file" "$Y/edited"; [ $? -eq 1 ]; }
-status_is() { local want=$1; shift; "$@"; [ $? -eq "$want" ]; }
-verdict() { status_is "$1" bash -c "$2; $3 \"\$1\"" _ "$4"; }
-edit_verdict() { local want=$1 functions=$2 validator=$3 why; shift 3; edited "$@" || return 1; why=$(verdict "$want" "$functions" "$validator" "$Y/edited" 2>&1) || { printf '%s\n' "$why" >&2; return 1; }; }
-edit_refused() { edit_verdict 1 "$@"; }
-edit_accepted() { edit_verdict 0 "$@"; }
 yml() { printf 'jobs:\n  %s:\n%s\n' "$1" "$2"; }
 GS='    steps:\n      - run: bash tests/harness_guard_test.sh'
 GH_FNS="$(declare -f yk guard_step_ok harness_guard_ok)"
@@ -1206,16 +1200,17 @@ prop_images() {
 }
 check "property: over 80 generated workflows with container images, actions_pinned is true only when every image ends in a full digest" prop_images
 
+OWN_WORKFLOWS=(test.yml installer-windows-pr.yml secrets.yml)
 own_workflows_listed() {
   local dir=$1 templates=${2:-$ROOT/template/.github/workflows} f name
   [ ! -L "$dir" ] || { refused "$dir" 'the folder is a link; accepted: a real folder'; return 1; }
-  for name in test.yml installer-windows-pr.yml; do
+  for name in "${OWN_WORKFLOWS[@]}"; do
     plain_file "$dir/$name" || { refused "$dir/$name" 'a listed workflow is missing or is not a regular file; accepted: the file itself'; return 1; }
   done
   find "$dir" -mindepth 1 -maxdepth 1 -print0 > "$Y/found" || { refused "$dir" 'the folder cannot be listed; accepted: a readable folder'; return 1; }
   while IFS= read -r -d '' f; do
     name=${f##*/}
-    case $name in test.yml|installer-windows-pr.yml) continue ;; esac
+    [[ " ${OWN_WORKFLOWS[*]} " != *" $name "* ]] || continue
     plain_file "$f" && plain_file "$templates/$name" && cmp -s "$f" "$templates/$name" ||
       { refused "$f" 'not listed and not an exact copy of a template workflow; accepted: a listed name or that exact copy'; return 1; }
   done < "$Y/found"
@@ -1236,7 +1231,7 @@ each_workflow() {
 }
 pinned_with_comment() { actions_pinned "$1" comment; }
 IW=("$ROOT/template" "$ROOT/capabilities")
-check ".github/workflows/ holds the two listed workflows, and any other entry is an exact template copy" own_workflows_listed "$ROOT/.github/workflows"
+check ".github/workflows/ holds the three listed workflows, and any other entry is an exact template copy" own_workflows_listed "$ROOT/.github/workflows"
 for e in extra.yml .hidden.yml other.yaml notes; do
   rm -rf "$Y/own"; cp -R "$ROOT/.github/workflows" "$Y/own"; : > "$Y/own/$e"
   check "workflow names: refused with $e added" eval '! own_workflows_listed "$Y/own"'
