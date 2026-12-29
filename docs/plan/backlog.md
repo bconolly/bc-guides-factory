@@ -94,6 +94,10 @@ S2 waits for the owner to accept S1. #169 is parked.
 - 26/12/2026, from the repo review: a check that files and methods do not grow past the size limits (a ratchet, like `scripts/comment-ratchet.sh`).
 - 27/12/2026, owner ("Yes"), `FEAT-ci-gates` accepted with AC-3 open: the 30-day rule also changed for override and resolution aliases (the swapped-in package is now looked up), for `NPM:` and `patch:` specs (the real package is looked up) and for `//` lines (ignored). In `template/docs/security-checks.md`, correct "covers direct dependencies only" to name override aliases. Do it with the `.semgrepignore` sentence above.
 
+### Not ranked yet: from the AI security review
+
+- 29/12/2026, owner ("Approve 1 and 2, park 3" on a decision card): a CI check that every MCP server, plugin and marketplace a project turns on is on an allowlist, unchanged and pinned. Design: section SG3 of `docs/plan/items/FEAT-security-gaps/architecture.md`. Pick it up when a project first adds a third-party MCP server or plugin.
+
 ### Not ranked yet: from the Osmani review
 
 - 28/12/2026, owner ("Yes please, add them to the backlog"), second look at the Osmani "How to hand Claude Code bigger work" article, tip 5: a fresh agent tries to disprove each blocker, major and confirmed security finding by running code, and reports the commands it ran. Today a finding must quote a real line, but nobody has to show that the failure happens. Minor findings are left out, because it costs extra tokens. After the eval baseline (item 2), so the effect can be measured. To settle in the plan: which agent does it, since the `inquisitor` may only run git commands, and who decides when the two disagree.
