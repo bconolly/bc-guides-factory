@@ -16,7 +16,7 @@ The Experiment row is as of 29/12/2026. The other rows were not rechecked then.
 | Retrieval quality | hit@1 0.900, hit@3 1.000, MRR@10 0.950 on 60 queries; 8 of 8 off-topic queries return nothing | 23/11, real embeddings. Claude wrote the queries, so expect these numbers to be optimistic |
 | Daily auto-update | Ran once for real: drafted 3 entries, all passed `verify.sh`, about US$1.70 (list price) per run | 23/11. Schedule reinstalled 26/11, first run after the move due 27/11 06:00 |
 | Git hook (re-ingest on pull) | Installed | Has not fired since the move |
-| Experiment | Stopped after the pilot: 9 of 108 runs. All 12 tasks in `tasks.csv` are `ready` | `experiment/runs/results.csv`, 29/12/2026 |
+| Experiment | Stopped after the pilot: 9 of 108 runs. The 12 tasks are not in the repository | `experiment/runs/results.csv`, 29/12/2026 |
 | Giskard LLM judge | No recorded run | |
 
 ## How it works
@@ -188,6 +188,8 @@ Before the 3-term floor, hybrid and text-only tied on hit@1 (0.883, 23/11), so h
 ## Experiment
 
 The experiment compares 3 arms on 12 Rust tasks from one source project: A is no snippets, B is the snippets MCP server, C is 10 entries (about 30,000 characters) added to CLAUDE.md. The decision rule: B is at least 20% cheaper per passing task than A, its pass rate is no lower, and it beats C.
+
+The 12 tasks are not in the repository because they hold code from a private project. The experiment cannot be rerun from here without them.
 
 ### Result: stopped after the pilot
 

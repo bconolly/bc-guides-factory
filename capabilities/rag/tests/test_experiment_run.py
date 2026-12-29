@@ -1227,6 +1227,13 @@ class OriginTest(Experiment):
         self.main()
 
 
+class TaskListTest(unittest.TestCase):
+    def test_every_listed_task_has_its_folder(self):
+        tasks = run.select_tasks(None, any_status=True)
+        missing = [name for name, task in tasks.items() if not (run.HERE / task["dir"] / "task.env").is_file()]
+        self.assertEqual(missing, [])
+
+
 class ScriptTest(unittest.TestCase):
     def test_experiment_sh_passes_the_approved_count_through(self):
         with tempfile.TemporaryDirectory() as tmp:
