@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-patterns.sh" || { echo "check.sh: check-patterns.sh missing" >&2; exit 2; }
 shopt -s nocasematch
-link_path=() link_to=() behind_at=() behind_as=() links_cut=""
+link_path=() link_sha=() reached_at=() reached_as=() passed=() links_cut=""
 
 usage() {
   echo "check.sh: $1" >&2
@@ -78,59 +78,75 @@ below() {
   if [ -z "$2" ]; then rest=/$1; elif [[ "$1" == "$2" || "$1" == "$2"/* ]]; then rest=${1:${#2}}; else return 1; fi
 }
 
-resolve_link() {
-  local left=$2 part dir=""
-  [[ $left != /* ]] || return 1
-  [[ $1 != */* ]] || dir=${1%/*}
+find_link() {
+  local i
+  for ((i=0; i<${#link_path[@]}; i++)); do [[ "${link_path[i]}" != "$1" ]] || { found=$i; return 0; }; done
+  return 1
+}
+
+reach() {
+  local i as=$2
+  if protected_path "$as/x"; then as=.claude; elif protected_path "${as##*/}"; then as=${as##*/}; fi
+  for ((i=side; i<${#reached_at[@]}; i++)); do [[ "${reached_at[i]}" != "$1" || "${reached_as[i]}" != "$as" ]] || return 0; done
+  reached_at+=("$1"); reached_as+=("$as")
+}
+
+walk() {
+  local left=${1##*/} cur="" part next target hops=0
+  [[ $1 != */* ]] || cur=${1%/*}
   while [ -n "$left" ]; do
     part=${left%%/*}
     [[ $left == */* ]] && left=${left#*/} || left=""
     case $part in
-      ''|.) ;;
-      ..) [ -n "$dir" ] || return 1; [[ $dir == */* ]] && dir=${dir%/*} || dir="" ;;
-      *) dir=${dir:+$dir/}$part ;;
+      ''|.) continue ;;
+      ..) [ -n "$cur" ] || return 0; [[ $cur == */* ]] && cur=${cur%/*} || cur=""; continue ;;
     esac
+    next=${cur:+$cur/}$part
+    find_link "$next" || { cur=$next; continue; }
+    passed+=("$next")
+    (( ++hops <= 40 )) || { [ -z "$left" ] || links_cut=1; return 0; }
+    target=$(g cat-file blob "${link_sha[found]}" && printf .) || { links_cut=1; return 0; }
+    target=${target%.}
+    [[ $target != /* ]] || return 0
+    left=$target${left:+/$left}
   done
-  resolved=$dir
-}
-
-behind() {
-  local i
-  for ((i=0; i<${#behind_at[@]}; i++)); do [[ "${behind_at[i]}" != "$1" || "${behind_as[i]}" != "$2" ]] || return 0; done
-  behind_at+=("$1"); behind_as+=("$2")
+  reach "$cur" "$2"
 }
 
 follow_links() {
-  local ref meta path sha resolved rest at as to i n
-  link_path=() link_to=() behind_at=() behind_as=() links_cut=""
+  local ref entry meta side i n at as rest found
+  reached_at=() reached_as=() passed=() links_cut=""
   for ref in "$base" "$head"; do
-    while IFS= read -r -d '' meta; do
-      path=${meta#*$'\t'} sha=${meta%%$'\t'*}
-      [[ $meta == 120000\ * ]] || continue
-      resolve_link "$path" "$(g cat-file blob "${sha##* }")" || resolved=//
-      link_path+=("$path"); link_to+=("$resolved")
-      ! protected_link "$path" || behind "$resolved" "$path"
-    done < <(g ls-tree -r -z --full-tree "$ref")
-  done
-  for ((n=0; n<${#behind_at[@]}; n++)); do
-    [ "$n" -lt 500 ] || { links_cut=1; return; }
-    at=${behind_at[n]} as=${behind_as[n]}
-    for ((i=0; i<${#link_path[@]}; i++)); do
-      if below "${link_path[i]}" "$at"; then behind "${link_to[i]}" "$as$rest"
-      elif below "$at" "${link_path[i]}"; then to=${link_to[i]}$rest; behind "${to#/}" "$as"
-      fi
+    link_path=() link_sha=() side=${#reached_at[@]}
+    while IFS= read -r -d '' entry; do
+      case $entry in
+        /0) ;;
+        /*) links_cut=1 ;;
+        120000\ *) meta=${entry%%$'\t'*}; link_path+=("${entry#*$'\t'}"); link_sha+=("${meta##* }") ;;
+      esac
+    done < <(g ls-tree -r -z --full-tree "$ref"; printf '/%s\0' "$?")
+    for ((i=0; i<${#link_path[@]}; i++)); do ! protected_link "${link_path[i]}" || walk "${link_path[i]}" "${link_path[i]}"; done
+    for ((n=side; n<${#reached_at[@]}; n++)); do
+      [ $((n - side)) -lt 500 ] || { links_cut=1; break; }
+      at=${reached_at[n]} as=${reached_as[n]}
+      for ((i=0; i<${#link_path[@]}; i++)); do
+        below "${link_path[i]}" "$at" && protected_link "$as$rest" || continue
+        walk "${link_path[i]}" "$as$rest"
+      done
     done
   done
 }
 
+alias_protected() {
+  if [ -z "$2" ]; then protected_link "$1"; else protected_path "$1$2"; fi
+}
+
 reaches_protected() {
-  local i rest seen is_link=""
-  for ((i=0; i<${#link_path[@]}; i++)); do [[ "$1" != "${link_path[i]}" ]] || is_link=1; done
-  if [ -n "$is_link" ]; then ! protected_link "$1" || return 0; else ! protected_path "$1" || return 0; fi
-  for ((i=0; i<${#behind_at[@]}; i++)); do
-    below "$1" "${behind_at[i]}" || continue
-    seen=${behind_as[i]}$rest; seen=${seen#/}
-    if [ -z "$rest" ] || [ -n "$is_link" ]; then ! protected_link "$seen" || return 0; else ! protected_path "$seen" || return 0; fi
+  local i rest
+  ! protected_path "$1" || return 0
+  for ((i=0; i<${#passed[@]}; i++)); do [[ "$1" != "${passed[i]}" ]] || return 0; done
+  for ((i=0; i<${#reached_at[@]}; i++)); do
+    ! { below "$1" "${reached_at[i]}" && alias_protected "${reached_as[i]}" "$rest"; } || return 0
   done
   return 1
 }
@@ -141,7 +157,7 @@ check_protected() {
     path=${e#*:}
     ! reaches_protected "$path" || bad="$bad $path"
   done
-  [ -z "$links_cut" ] || bad="$bad too-many-protected-links"
+  [ -z "$links_cut" ] || bad="$bad links-not-followed"
   if [ -z "$bad" ]; then pass protected-untouched; else fail protected-untouched "changed:$bad"; fi
 }
 check_symlinks() {

@@ -18,7 +18,7 @@ linked() {
   local at=$1 link
   [ "${#links[@]}" -gt 0 ] || return 1
   while :; do
-    for link in "${links[@]}"; do [ "$project/$at" -ef "$project/$link" ] && return 0; done
+    for link in "${links[@]}"; do ! { [ "$project/$at" -ef "$project/$link" ] && alias_protected "$link" "${1:${#at}}"; } || return 0; done
     [[ $at == */* ]] || return 1
     at=${at%/*}
   done
@@ -105,11 +105,14 @@ main() {
   done
   unset PROTECTED
   . "$project/$dir/check.sh" || die 'cannot load check.sh'
-  declare -F g clean check_protected protected_link >/dev/null || die 'check.sh lacks a function this needs'
+  declare -F g clean check_protected protected_link follow_links alias_protected >/dev/null || die 'check.sh lacks a function this needs'
   [ -n "${PROTECTED:-}" ] || die 'PROTECTED is empty'
   [[ x =~ $PROTECTED ]]
   [ $? -le 1 ] || die 'PROTECTED is not a valid pattern'
 
+  head=HEAD
+  follow_links
+  [ -z "$links_cut" ] || die 'cannot follow the links'
   links=() candidates=()
   tracked
   diffed
