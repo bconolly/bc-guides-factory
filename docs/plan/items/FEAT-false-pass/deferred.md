@@ -6,3 +6,12 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
+| FEAT-false-pass-T1-code-6 | FEAT-false-pass-T1 | with 300 protected links and 3000 changed files the check takes 24 s; skip head pairs that equal a base pair (template/.github/scripts/check.sh:148) | commissar | open |
+| FEAT-false-pass-T1-code-8 | FEAT-false-pass-T1 | the message links-not-followed is explained nowhere, and template/docs/security-checks.md:77 does not say links are followed or that over 500 protected links always fail (template/.github/scripts/check.sh:171) | commissar | open |
+| FEAT-false-pass-T1-code-9 | FEAT-false-pass-T1 | same as sec-7 (template/.github/scripts/check.sh:102) | commissar | open |
+| FEAT-false-pass-T1-sec-6 | FEAT-false-pass-T1 | the first name that matches ignoring case is followed, so a look-alike link already on the base can hide a change (template/.github/scripts/check.sh:83) | inquisitor | open |
+| FEAT-false-pass-T1-sec-7 | FEAT-false-pass-T1 | when a protected link steps back out of a folder, adding or removing that folder is not reported (template/.github/scripts/check.sh:102) | inquisitor | open |
+| FEAT-false-pass-T1-sec-8 | FEAT-false-pass-T1 | a full-path or outside link on the base that leads back into the project is not followed by the pull request check; name it in the item security.md at close (template/.github/scripts/check.sh:114) | inquisitor | open |
+| FEAT-false-pass-T1-sec-10 | FEAT-false-pass-T1 | no test reaches the 500 limit through many separate links (tests/pr_check_test.sh) | inquisitor | open |
+| FEAT-false-pass-T1-sec-12 | FEAT-false-pass-T1 | an item folder link named CLAUDE.md or REVIEW.md loses cover for the plan.md and APPROVED behind it (template/.github/scripts/check.sh:90) | inquisitor | open |
+| FEAT-false-pass-T1-sec-13 | FEAT-false-pass-T1 | a NUL byte in a link target may be read differently by Bash and the system; not tested (template/.github/scripts/check.sh:112) | inquisitor | open |
