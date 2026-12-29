@@ -76,6 +76,8 @@ A new rule blocks new matches only. Code already on the base that it matches is 
 
 The `check` workflow (`.github/workflows/check.yml`) runs `.github/scripts/check.sh` on every pull request, with a read-only token and no secrets. It fails a pull request that deletes, shortens or skips a test, that adds a symlink pointing outside the repository (`no-outside-symlinks`), or that changes a protected file. The protected list is `PROTECTED` in `.github/scripts/check-patterns.sh`: anything under `.claude/` or `.github/`, `CLAUDE.md`, `CLAUDE.local.md`, `CODEOWNERS`, `REVIEW.md`, `.mcp.json`, `.gitmodules`, `.gitattributes`, `.semgrepignore` (at any depth), the Rust toolchain file, `docs/plan/plan.md` and `docs/plan/APPROVED`, and the same two files in each `docs/plan/items/<id>/` folder. A pull request that changes only unprotected docs passes. The workflow runs the base branch's copy of the script, so a pull request cannot weaken the check that judges it.
 
+The workflow shows two results for each pull request. `check` runs everything above. `tests-and-links` is the same run without the protected file check (`check.sh --skip protected-untouched`), so it is green when `check` is red only because protected files changed, and red for a deleted, shortened or skipped test, an outside symlink or a submodule. A green `tests-and-links` does not replace reading the protected files: it says only that tests and links are fine.
+
 An upgrade never replaces your `CODEOWNERS`. If yours has no line for `.semgrepignore`, add `.semgrepignore @your-github-handle` by hand, with your own handle. The merge gate protects the file without that line.
 
 **Public repositories: allow the check to start first.** Since 02/12/2026 GitHub blocks `pull_request_target` by default in public repositories unless an Actions policy allows it ([changelog](https://blog.github.com/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/), [GitHub's documentation](https://docs.github.com/actions/how-tos/administer/control-workflow-execution)). While it is blocked, every "PR check" run on a pull request ends in `startup_failure` with no job, so there is no `check` result. Do these steps before you make `check` required, because a required check that never runs blocks every merge that does not use your bypass.
@@ -92,7 +94,7 @@ An upgrade never replaces your `CODEOWNERS`. If yours has no line for `.semgrepi
 
 The changelog says that private and internal repositories aren't affected by this default.
 
-A failing check blocks nothing until you make it required. The required job `check` is the one status check to name in the branch rule; set it once. It is the only required job this guide names, so require your test jobs too, or a failed test does not block a merge.
+A failing check blocks nothing until you make it required. The required job `check` is the one status check to name in the branch rule; set it once. `check` is still the only one of the two to require: `tests-and-links` is there to read, not to require. `check` is the only required job this guide names, so require your test jobs too, or a failed test does not block a merge.
 
 1. On GitHub, open the repository, then Settings, then Rules, then Rulesets (or Branches, then Add branch protection rule, for a classic rule).
 2. Target the default branch.
