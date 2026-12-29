@@ -1,0 +1,4 @@
+# Made-up test strings in a commit on another branch. The scan reads every branch. Add single fingerprints only.
+694021225d3c8ee3afcace475a65aeca1f207775:tests/fixtures/secret-verdicts.txt:generic-api-key:27
+694021225d3c8ee3afcace475a65aeca1f207775:tests/fixtures/secret-verdicts.txt:private-key:32
+694021225d3c8ee3afcace475a65aeca1f207775:tests/fixtures/secret-verdicts.txt:github-pat:6

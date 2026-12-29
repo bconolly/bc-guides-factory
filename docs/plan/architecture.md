@@ -769,3 +769,15 @@ Added 29/12/2026. Scripts and data in `capabilities/rag/experiment/`. No depende
 - **Qualify:** `run.py --qualify` shows, with no Claude run, that a task's hidden tests fail at the start and pass on the finished code.
 - **Place:** a throwaway cloud machine only. Linux and root are needed.
 - **Limits:** the full set was not run. The runner saves only the last turn's tokens when a background task wakes Claude again, ignores the model when it skips recorded runs, and the analysis counts a missing cost or turn count as 0.
+
+# Close three security gaps (FEAT-security-gaps) architecture
+
+Added 29/12/2026. No component or data store is added. gitleaks 8.30.1 was already the template's pinned tool.
+
+- **Secret scan here:** `.github/workflows/secrets.yml` has one job, `secrets`: read-only, full history, no stored credentials. It is its own file because `tests/ci_test.sh` pins `test.yml` line by line.
+- **One script:** `template/.github/scripts/run-gitleaks.sh` holds the pinned install and the scan. The template's `ci.yml` and `secrets.yml` both call it. It ignores `gitleaks:allow` comments, so a comment cannot hide a real secret; projects that relied on one need a fingerprint in `.gitleaksignore` after they upgrade.
+- **Ignore list:** `.gitleaksignore` holds whole fingerprints only (commit, file, rule and line), 3 here and 6 in `armature-monitor`, all made-up test strings. A test in each repo refuses any other form and a `.gitleaks.toml`.
+- **`armature-monitor`, in its own pull request:** `install.sh --upgrade`, the seven old agent files removed, its own `ci.yml` kept with the template's `security` job and a `cargo deny` step added, and `CODEOWNERS` with the owner's handle. The upgrade replaces the deny rule `Read(**/.git/**)` with `Edit(**/.git/hooks/**)`.
+- **Sandbox on a Mac:** it works, but 248 of `armature-monitor`'s 1,357 tests fail inside it. The errors read come from opening local ports, writing to `/tmp` and starting Chrome. All pass outside it.
+- **Limits:** the scan finds a secret after the push, so a hit still means rotating it. It misses a secret added only in a merge commit's conflict resolution, and a hit on any branch fails every pull request.
+- **Parked: agent tools check (SG3).** Its design is in `docs/plan/archive/FEAT-security-gaps/architecture.md`.
