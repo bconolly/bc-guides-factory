@@ -11,6 +11,8 @@
 overlap FEAT-yagni go ahead, 29/12/2026: "Go ahead, #251 merges first"
 overlap FEAT-tidy go ahead, 29/12/2026: "Go ahead, #251 merges first"
 overlap FEAT-close go ahead, 29/12/2026: "Go ahead, #251 merges first"
+overlap FEAT-close go ahead, 29/12/2026: "Go ahead of both"
+overlap FEAT-tidy go ahead, 29/12/2026: "Go ahead of both"
 
 AC-5 and AC-6 still need a CI run in armature-monitor. GitHub refuses to start its jobs because of the account's billing (29/12/2026).
 
