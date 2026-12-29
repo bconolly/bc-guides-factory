@@ -2,3 +2,8 @@
 
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
+| FEAT-security-gaps-T1-sec-1 | FEAT-security-gaps-T1 | .gitleaksignore, .gitleaks.toml and deny.toml are not in the protected list, so a pull request that loosens them is not failed by check (template/.github/scripts/check-patterns.sh) | inquisitor | open |
+| FEAT-security-gaps-T1-sec-2 | FEAT-security-gaps-T1 | gitleaks misses a secret added only in the conflict resolution of a merge commit (template/.github/scripts/run-gitleaks.sh:5) | inquisitor | open |
+| FEAT-security-gaps-T1-sec-3 | FEAT-security-gaps-T1 | a secret-like string on any fetched branch fails every pull request, since the scan reads all branches (template/.github/scripts/run-gitleaks.sh:5) | inquisitor | open |
+| FEAT-security-gaps-T2-sec-1 | FEAT-security-gaps-T2 | editing .git/config with the file tools has no deny rule, and it can set core.hooksPath or core.fsmonitor (template/.claude/settings.json) | inquisitor | open |
+| FEAT-security-gaps-T3-code-1 | FEAT-security-gaps-T3 | the template asks for cargo-deny 0.22.3 but its pinned install-action lists only up to 0.22.0, so the download has no recorded checksum (template/.github/workflows/ci.yml:24) | commissar | open |
