@@ -695,3 +695,27 @@ No screens. These are examples of what the owner is told; the exact words may di
 - FEAT-workflow-rules/AC-4: `bugfix` and `build-slice` say a new fix number must be in no `progress.md` under `docs/plan`, archives included, and `bugfix` no longer starts every new bug at `FIX-1`. `bugfix` step 1 says to search every `deferred.md` and open plan first and show the owner any match.
 - FEAT-workflow-rules/AC-5: `magos.md` holds the resilience bullet word for word, including the "n/a" case.
 - FEAT-workflow-rules/AC-6: No hook, setting, approval rule or turn cap changes. Template and root copies match, each changed harness file has a row in the harness-changes record, and no test is removed or weakened.
+
+# UX: review once per slice (FEAT-review-once), added 29/12/2026
+
+No screens. The plan the owner approves holds one line for each slice reviewed once. A slice with no line is reviewed per task.
+
+    Review: S60 once per slice, no task touches a sensitive area
+
+When a slice marked for one review turns out to touch a sensitive area, the owner is told, for example:
+
+    S60 was planned for one review, but T2 changed .github/workflows/test.yml.
+    Both reviewers are checking everything built so far, and the rest of the slice is reviewed per task.
+
+## Acceptance criteria (FEAT-review-once)
+
+- FEAT-review-once/AC-1: A confirmed security finding of low severity does not make the verdict CHANGES by itself. A second copy of a security check, a change that needs the owner's acceptance and an open STRIDE row the diff touches still do.
+- FEAT-review-once/AC-2: After a PASS, small findings are recorded in `deferred.md` as `open` and never start a round. Medium or higher security findings, blockers and majors are still fixed and reviewed again, or accepted by the owner.
+- FEAT-review-once/AC-3: A slice with the plan line `Review: <slice id> once per slice, <reason>` is reviewed once by both reviewers, over everything the slice changed, after its last task and the full tests.
+- FEAT-review-once/AC-4: Without that exact line, in an unattended run and in `bugfix`, review stays per task. `magos` writes the line only for a slice with no sensitive area, and the owner sees it before approving.
+- FEAT-review-once/AC-5: `review-scope.sh` prints `slice` only when no changed, uncommitted or untracked path is protected. A protected path, a missing pattern file, a bad base or a Git failure never prints `slice`.
+- FEAT-review-once/AC-6: If a slice marked for one review touches a sensitive area, both reviewers check everything built so far at once and the rest goes per task. No task is `done` without both verdicts.
+- FEAT-review-once/AC-7: No hook changes. The turn caps, the owner-only decisions and the coverage check stay, and no test is removed or weakened.
+- FEAT-review-once/AC-8: One real slice is built this way. Its rounds, reviewer time, size and later-found faults are in `docs/evals.md`, and the owner has seen them.
+- FEAT-review-once/AC-9: After the owner's yes on AC-8, `magos` proposes one review for every slice with no sensitive area, and the README says so.
+- FEAT-review-once/AC-10: When a slice marked for one review resumes after an interrupted fix round, both reviewers check everything the slice changed, as on turn 1, at the next turn number, and the count of reviewed files is checked. The turn caps do not change.
