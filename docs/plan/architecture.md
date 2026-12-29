@@ -758,3 +758,14 @@ Added 29/12/2026. One new option in `check.sh`, a matrix in `check.yml` and one 
 - **Option:** `--skip protected-untouched` is the only value; any other is a usage error. It is fixed text in the workflow. The unattended runner's `check.sh` refuses it.
 - **Closing:** `close-feature` lets `tests-and-links` be red only on `tests-unchanged`, for test files the owner accepted by path.
 - **Limits:** a weakened test shows as two red results. GitHub runs the base branch's workflow, so the new result shows only on pull requests opened or pushed to after the merge, and the names on GitHub were not yet seen when this was written. A pull request can add its own green job with the same name; the real result still shows, and `check` is red because a workflow file changed.
+
+# Rag experiment (FEAT-rag-experiment) architecture
+
+Added 29/12/2026. Scripts and data in `capabilities/rag/experiment/`. No dependency is added to the factory. How to run it, the result and the faults to fix before more paid runs are in `capabilities/rag/README.md`.
+
+- **Runner:** `run.py` builds a one-commit copy of the starting tree without `.claude/` and `docs/plan/`, adds the finished commit's Cargo files, applies the arm, runs Claude under a budget and turn cap, then grades with hidden tests. It refuses a paid run unless `--approved-runs` equals the runs still to do.
+- **Isolation:** `isolate.py` runs Claude and the grading as a separate user with a fresh home. It refuses a user who is root, has `sudo` without a password, or can read the tasks, results or source repo. It uses the shared guards in `capabilities/_lib/` and `replay.sh`.
+- **Database:** `reset-task-db.sh` remakes a Postgres cluster of its own on port 5440 before the checks, each run and each grading.
+- **Qualify:** `run.py --qualify` shows, with no Claude run, that a task's hidden tests fail at the start and pass on the finished code.
+- **Place:** a throwaway cloud machine only. Linux and root are needed.
+- **Limits:** the full set was not run. The runner saves only the last turn's tokens when a background task wakes Claude again, ignores the model when it skips recorded runs, and the analysis counts a missing cost or turn count as 0.
