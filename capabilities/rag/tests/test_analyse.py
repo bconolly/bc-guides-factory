@@ -76,7 +76,7 @@ class EarlyWarningTest(unittest.TestCase):
         rows = [arm(a, t) for t in ("t1", "t2", "t3", "t4") for a in ("A", "B")]
         rows[2]["passed"] = rows[5]["passed"] = "False"
         out = run_analyse(rows[:-1])
-        self.assertIn("left out of the paired comparison because arm A or B never passed them: 3 of 4 (t2, t3, t4)", out)
+        self.assertIn("left out of the paired comparison (arm A or B never passed them, or has no figure for a pass): 3 of 4 (t2, t3, t4)", out)
         self.assertIn("Paired tasks with passes in A and B: 1", out)
 
     def test_go_without_a_missing_cost(self):
@@ -84,21 +84,46 @@ class EarlyWarningTest(unittest.TestCase):
         self.assertIn("\nGO\n", out)
         self.assertNotIn("WARNING", out)
 
-    def test_an_empty_cost_is_warned_about_and_blocks_go(self):
+    def test_an_empty_cost_is_warned_about_at_the_top_and_again_under_the_verdict(self):
         for name in ("A", "B", "C"):
             out = run_analyse(winning_rows() + [arm(name, passed=str(name == "B"), cost="", rep="2")])
+            warning = (f"WARNING: 1 run(s) have an empty cost (capped or timed out): t1 {name} 2\n"
+                       f"They count as 0, which makes arm {name} look cheaper than it was.\n")
             with self.subTest(arm=name):
-                self.assertIn(f"WARNING: 1 run(s) have an empty cost (capped or timed out): t1 {name} 2", out)
-                self.assertNotIn("\nGO\n", out)
-                self.assertIn("NO-GO", out)
-                self.assertIn("cost -20% True | pass rate held True | beats C True", out)
+                self.assertEqual(out.count(warning), 2)
+                self.assertIn("\nGO\n" + warning, out)
 
-    def test_missing_tokens_block_go_under_the_token_metric(self):
+    def test_the_warning_names_every_arm_it_flatters_and_sits_under_a_no_go_too(self):
+        out = run_analyse([arm("A"), arm("B"), arm("B", cost="", rep="2"), arm("A", cost="", rep="2")])
+        self.assertIn("\nNO-GO (or not enough data)\nWARNING: 2 run(s) have an empty cost (capped or timed out): "
+                      "t1 A 2, t1 B 2\nThey count as 0, which makes arms A, B look cheaper than they were.\n", out)
+
+    def test_missing_tokens_are_warned_about_under_the_token_metric(self):
         rows = [arm("A", output_tokens="9"), arm("B"), arm("C", output_tokens="5")]
-        self.assertIn("\nGO\n", run_analyse(rows, args=("--metric", "tokens")))
+        self.assertNotIn("WARNING", run_analyse(rows, args=("--metric", "tokens")))
         out = run_analyse(rows + [arm("B", passed="False", output_tokens="", rep="2")], args=("--metric", "tokens"))
-        self.assertIn("t1 B 2", out)
-        self.assertNotIn("\nGO\n", out)
+        self.assertEqual(out.count("have empty tokens fields (capped or timed out): t1 B 2"), 2)
+
+
+class DecisionRuleTest(unittest.TestCase):
+    def decision(self, a, b):
+        return run_analyse([arm("A", cost=a), arm("B", cost=b), arm("C", cost="9.0")])
+
+    def test_exactly_20_percent_cheaper_is_at_least_20_percent(self):
+        for a, b in (("1.0", "0.8"), ("2.0", "1.6")):
+            with self.subTest(a=a, b=b):
+                self.assertIn("\nGO\n", self.decision(a, b))
+
+    def test_less_than_20_percent_is_not_enough(self):
+        out = self.decision("1.0", "0.801")
+        self.assertIn("cost -20% False", out)
+        self.assertIn("NO-GO", out)
+
+    def test_a_task_that_passed_with_no_figure_is_left_out_too(self):
+        out = run_analyse([arm("A"), arm("B"), arm("A", "t2", cost=""), arm("B", "t2")])
+        self.assertIn("Paired tasks with passes in A and B: 1", out)
+        self.assertIn("Tasks left out of the paired comparison (arm A or B never passed them, "
+                      "or has no figure for a pass): 1 of 2 (t2)", out)
 
 
 class RowOrderPropertyTest(unittest.TestCase):
