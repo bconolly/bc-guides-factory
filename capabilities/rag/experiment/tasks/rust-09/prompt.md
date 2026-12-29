@@ -28,5 +28,7 @@ middleware, so record the club id on the request's log line.
 
 If storage is unavailable, answer 503.
 
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
+
 The existing database tests use `DATABASE_URL`, which is already set. Add your own tests and make sure
 `cargo test` passes before you finish.

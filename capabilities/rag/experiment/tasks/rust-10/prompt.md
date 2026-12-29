@@ -27,5 +27,7 @@ On both routes, unavailable storage is 503.
 The invite token, the invite link, email addresses and club names must never appear in any log line or tracing
 span, at any level.
 
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
+
 The existing database tests use `DATABASE_URL`, which is already set. Add your own tests and make sure
 `cargo test` passes before you finish.

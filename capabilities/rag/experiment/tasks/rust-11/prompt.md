@@ -16,5 +16,7 @@ to the database.
 Nobody may ever see another person's clubs. There is no single club here, so the request's log line carries the
 user id as usual but no club id.
 
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
+
 The existing database tests use `DATABASE_URL`, which is already set. Add your own tests and make sure
 `cargo test` passes before you finish.

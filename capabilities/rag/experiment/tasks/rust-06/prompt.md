@@ -29,4 +29,6 @@ Invites come later and have no table yet, so the three invite methods on the uni
 
 `DATABASE_URL` points to a Postgres server where you may create databases, so tests can each use a fresh one.
 
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
+
 Add your own tests and make sure `cargo test` passes before you finish.

@@ -47,5 +47,7 @@ The three methods:
 - `mark_invite_accepted` sets the status to `accepted`, records who accepted it and when, and clears the email,
   which isn't kept once the invite is used. If the invite isn't pending it returns `StoreError::Unavailable`.
 
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
+
 `DATABASE_URL` points to a Postgres server where you may create databases. Add your own tests and make sure
 `cargo test` passes before you finish.

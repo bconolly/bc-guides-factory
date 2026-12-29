@@ -32,4 +32,6 @@ from the crate root. All the enums below, `InviteId`, `InviteTokenHash` and `Acc
   `EmailAddress` normal form, otherwise (including an address that does not parse) `EmailMismatch`. Success
   gives the invite's club and the coach role.
 
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
+
 Add your own tests and make sure `cargo test` passes before you finish.

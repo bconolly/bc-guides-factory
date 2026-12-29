@@ -46,4 +46,6 @@ and an unacceptable value is `ConfigError::Invalid(<NAME>)`, with the same messa
 
 `env_map_from_os` must treat the new variables like the ones it already knows.
 
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
+
 Add your own tests and make sure `cargo test` passes before you finish.

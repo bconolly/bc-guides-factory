@@ -1,5 +1,5 @@
-We're starting the server crate, `backend/crates/bt-server` (package `bt-server`). Its `Cargo.toml` is
-already there and `src/lib.rs` is empty. First job: settings from environment variables.
+We're starting the server crate, `backend/crates/bt-server` (package `bt-server`). Its `src/lib.rs` is empty.
+First job: settings from environment variables.
 
 Please add a public module `config` (`bt_server::config`) with:
 
@@ -35,5 +35,7 @@ The variables:
   `METRICS_ADDR must differ from BIND_ADDR`. The `Debug` output of `Missing` and `Invalid` includes the name.
 - No error may contain a variable's value, and neither the database URL nor its password may ever show up in
   the `Debug` output of `Config`.
+
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
 
 Add your own tests and make sure `cargo test` passes before you finish.

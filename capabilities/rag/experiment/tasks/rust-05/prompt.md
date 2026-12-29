@@ -31,4 +31,6 @@ The service's async methods, where `caller` is a `&Principal`:
 Any other storage failure is `Unavailable`. Each change (create, invite, accept) is one unit of work holding
 exactly one audit entry, so a failure anywhere leaves nothing behind. A refused request commits nothing.
 
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
+
 Add your own tests and make sure `cargo test` passes before you finish.

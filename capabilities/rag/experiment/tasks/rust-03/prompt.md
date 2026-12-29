@@ -1,6 +1,6 @@
-We're starting on clubs in the domain crate, `backend/crates/bt-domain`. Its `Cargo.toml` already has what you
-need. Please add a public module `clubs`, with these types also re-exported from the crate root. All the enums
-below, and `ClubId`, derive `Clone`, `Copy`, `Debug`, `PartialEq` and `Eq`.
+We're starting on clubs in the domain crate, `backend/crates/bt-domain`. Please add a public module `clubs`,
+with these types also re-exported from the crate root. All the enums below, and `ClubId`, derive `Clone`,
+`Copy`, `Debug`, `PartialEq` and `Eq`.
 
 - `ClubId`, the tenant id, also `Hash`: `ClubId::new(uuid::Uuid)` and `as_uuid(&self) -> Uuid`.
 - `ClubName`, deriving `Clone`, `Debug`, `PartialEq`, `Eq`:
@@ -25,5 +25,7 @@ below, and `ClubId`, derive `Clone`, `Copy`, `Debug`, `PartialEq` and `Eq`.
 - `authorise(role: Option<Role>, action: Action) -> Result<(), AuthError>`, where `None` means the caller has
   no role in the club. Someone with no role gets `NotFound` for every action, so it looks like an unknown club.
   Any member may view members. Only a club admin may invite a coach; a coach gets `Forbidden`.
+
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
 
 Add your own tests and make sure `cargo test` passes before you finish.

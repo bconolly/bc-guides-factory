@@ -19,5 +19,6 @@ Once `shutdown` completes, `serve` returns `Ok(())` no later than about `drain` 
 connection is stuck in its headers or a request is still being handled. It serves whatever router it is given,
 and otherwise behaves as it does now.
 
-`Cargo.toml` and `Cargo.lock` already list the crates this needs. Add your own tests and make sure `cargo test`
-passes before you finish.
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
+
+Add your own tests and make sure `cargo test` passes before you finish.

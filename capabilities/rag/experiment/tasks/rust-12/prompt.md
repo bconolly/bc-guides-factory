@@ -1,6 +1,6 @@
-Next, the HTTP API crate, `backend/crates/bt-api` (package `bt-api`). Its `Cargo.toml` is already there and
-`src/lib.rs` is empty. It needs the health routes and two protections that apply to every request. The domain's
-`ReadinessService` already decides whether the service is ready.
+Next, the HTTP API crate, `backend/crates/bt-api` (package `bt-api`). Its `src/lib.rs` is empty. It needs the
+health routes and two protections that apply to every request. The domain's `ReadinessService` already decides
+whether the service is ready.
 
 From the crate root:
 
@@ -20,5 +20,7 @@ For every request:
   just "not ready".
 - One whose declared `Content-Length` is more than 64 KiB (65,536 bytes) is answered 413. Exactly 64 KiB is
   still accepted.
+
+`Cargo.toml` and `Cargo.lock` already list the crates this needs; don't change them.
 
 Add your own tests and make sure `cargo test` passes before you finish.
