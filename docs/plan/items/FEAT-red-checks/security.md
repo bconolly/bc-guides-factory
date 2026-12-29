@@ -1,6 +1,6 @@
 # Security plan: finished pull requests stop looking broken (FEAT-red-checks)
 
-Status: draft, waiting for the owner. No secret or dependency is added. One read permission is added: `check` may read this repository's Actions runs.
+Status: approved by the owner on 30/12/2026. No secret or dependency is added. One read permission is added: `check` may read this repository's Actions runs.
 
 ## STRIDE table
 

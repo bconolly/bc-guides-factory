@@ -1,6 +1,6 @@
 # UX: finished pull requests stop looking broken (FEAT-red-checks)
 
-Status: draft, waiting for the owner. No screens of our own; this is what GitHub shows.
+Status: approved by the owner on 30/12/2026. No screens of our own; this is what GitHub shows.
 
 | What the pull request does | `tests-and-links` | `approval` | `check` |
 |---|---|---|---|

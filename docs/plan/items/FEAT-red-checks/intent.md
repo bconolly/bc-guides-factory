@@ -1,6 +1,6 @@
 # Intent: finished pull requests stop looking broken (FEAT-red-checks)
 
-Status: draft, waiting for the owner. Direction chosen by the owner on 30/12/2026.
+Status: approved by the owner on 30/12/2026. Direction chosen by the owner on 30/12/2026.
 
 ## Problem
 

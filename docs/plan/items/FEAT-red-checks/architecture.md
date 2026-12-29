@@ -1,6 +1,6 @@
 # Architecture: finished pull requests stop looking broken (FEAT-red-checks)
 
-Status: draft, waiting for the owner. Checked against main at `47ffe36`.
+Status: approved by the owner on 30/12/2026. Checked against main at `47ffe36`.
 
 ## How to run it
 

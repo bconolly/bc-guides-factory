@@ -1,6 +1,6 @@
 # Plan: finished pull requests stop looking broken (FEAT-red-checks)
 
-Status: draft, waiting for the owner. AC ids are local to this item; outside its folder write `FEAT-red-checks/AC-1`.
+Status: approved by the owner on 30/12/2026. AC ids are local to this item; outside its folder write `FEAT-red-checks/AC-1`.
 
 ## Intent
 
@@ -67,4 +67,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays
 - [x] Costs considered: Cost section above
 - [x] CI planned and deployment assessed: CI and deployment section above; not deployed
-- [ ] Plan approved
+- [x] Plan approved: "Approve the plan", 30/12/2026, for code edits on `claude/project-thread-5714ib`
