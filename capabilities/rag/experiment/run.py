@@ -8,6 +8,9 @@
 --qualify takes tasks of any status. A task qualifies only if its hidden tests fail on the tree a run
 starts from and pass on the finished code, both graded as a paid run is. Output: runs/<task>-qualify-*.
 
+If ARMATURE_PASS_ENV lists DATABASE_URL, the task database is made afresh by reset-task-db.sh before the
+checks, each run and each grading, so nothing in it passes from one to the next.
+
 Per run it: builds a one-commit copy of the task's BASE_COMMIT outside this checkout
 (under ARMATURE_EVAL_ROOT, default ~/.armature-eval), applies the arm,
 runs claude and then the hidden tests as --agent-user, each with a fresh HOME and TMPDIR,
@@ -52,6 +55,8 @@ MAX_TURNS, DEFAULT_BUDGET_USD = 40, "2"
 CAPS = ("error_max_budget_usd", "error_max_turns")
 LINT_LINE = re.compile(r"^lint_ok=(true|false)$", re.M)
 KILL_WAIT = 30
+RESET_TIMEOUT = 5 * 60
+RESET_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep"
 DENIED_TOOLS = "WebFetch,WebSearch,Task,Agent"
 BASH_COMMANDS = ("cargo build", "cargo check", "cargo clippy", "cargo fmt", "cargo test", "cargo nextest run",
@@ -62,6 +67,37 @@ ARMS = ("A", "B", "C")
 FIELDS = ["task_id", "arm", "rep", "passed", "lint_ok", "is_error", "cost_usd", "input_tokens",
           "cache_creation_tokens", "cache_read_tokens", "output_tokens", "num_turns", "duration_ms",
           "mcp_calls", "mcp_tokens_returned", "model"]
+
+
+class DatabaseNotReset(RuntimeError):
+    pass
+
+
+class RowThenStop(RuntimeError):
+    """A paid run whose row must still be written, after which no run can be trusted."""
+
+    def __init__(self, row: dict, cause: Exception):
+        super().__init__(str(cause))
+        self.row = row
+
+
+def database_listed() -> bool:
+    return "DATABASE_URL" in os.environ.get("ARMATURE_PASS_ENV", "").split()
+
+
+def reset_database(account) -> None:
+    """Runs as root with a bare environment: none of the runner's proxies or keys reach the postgres user."""
+    if not database_listed():
+        return
+    try:
+        done = subprocess.run(["bash", str(HERE / "reset-task-db.sh"), account.pw_name], cwd="/",
+                              env={"PATH": RESET_PATH}, stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=RESET_TIMEOUT)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise DatabaseNotReset(f"Stopping: the task database was not reset: {error}") from None
+    if done.returncode:
+        raise DatabaseNotReset("Stopping: the task database was not reset: "
+                               + " ".join(done.stderr.decode(errors="replace").split()))
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -175,6 +211,8 @@ def check_task(task: dict, repos: dict) -> None:
         raise SystemExit(f"Refusing: {task['task_id']}: MAX_TURNS in task.env must be from 1 to {MAX_TURNS}")
     if tenv.get("REPO") not in repos:
         raise SystemExit(f"Refusing: {task['task_id']}: REPO in task.env is not a key in repos.env")
+    if tenv.get("NEEDS_DATABASE", "yes") != "yes":
+        raise SystemExit(f"Refusing: {task['task_id']}: NEEDS_DATABASE in task.env must be yes or left out")
 
 
 def apply_arm(arm: str, run_dir: Path, account) -> tuple[Path, list[str], Path | None]:
@@ -225,6 +263,7 @@ def run_hidden(tdir: Path, repo: str, commit: str, run_dir: Path, run_id: str, a
     The task's hidden/ folder mirrors tree paths and is laid here, because the script's own copy, made as the
     agent user, fails on what a run left in the way."""
     isolate.kill_processes(account)
+    reset_database(account)
     tree = run_dir / "tree"
     isolate.reset_for_grading(repo, commit, tree)
     overlay(tdir / "hidden", tree)
@@ -239,10 +278,14 @@ def run_hidden(tdir: Path, repo: str, commit: str, run_dir: Path, run_id: str, a
 
 
 def grade(tdir: Path, repo: str, commit: str, run_dir: Path, run_id: str, account) -> tuple[bool, str]:
-    """Never raises for what a run did to its tree: the run is paid for, so its row must still be written."""
+    """Never raises for what a run did to its tree: the run is paid for, so its row must still be written.
+
+    A database that was not reset is the one error raised."""
     try:
         code, out = run_hidden(tdir, repo, commit, run_dir, run_id, account)
         return code == 0, out
+    except DatabaseNotReset:
+        raise
     except Exception as error:
         print(f"WARNING: {run_id} could not be graded and counts as a fail: {error}", file=sys.stderr)
         return False, ""
@@ -280,6 +323,7 @@ def run_one(run_dir: Path, task: dict, arm: str, rep: int, model: str, repos: di
     cmd = claude_command(tdir, tenv, model, mcp_config, arm_tools, budget)
     env = isolate.claude_environment(tree, account, run_dir / "claude-env")
     isolate.give_to(account, run_dir / "claude-env")
+    reset_database(account)
     code, stdout, stderr = run_bounded(cmd, tree, CLAUDE_TIMEOUT, env, account)
     (RUNS / f"{run_id}.json").write_text(stdout or "{}")
     if stderr:
@@ -292,8 +336,12 @@ def run_one(run_dir: Path, task: dict, arm: str, rep: int, model: str, repos: di
     is_error = code != 0 or bool(out.get("is_error")) or str(out.get("subtype", "")).startswith("error")
 
     calls, mcp_tok = keep_library_files(mcp_config, log, run_id)
-    tests_passed, hidden_out = grade(tdir, repo, tenv["HEAD_COMMIT"], run_dir, run_id, account)
-    return {
+    broken = None
+    try:
+        tests_passed, hidden_out = grade(tdir, repo, tenv["HEAD_COMMIT"], run_dir, run_id, account)
+    except DatabaseNotReset as error:
+        tests_passed, hidden_out, broken = False, "", error
+    row = {
         "task_id": task["task_id"], "arm": arm, "rep": rep,
         "passed": tests_passed and not is_error,
         "lint_ok": lint_ok(hidden_out) is True,
@@ -307,6 +355,9 @@ def run_one(run_dir: Path, task: dict, arm: str, rep: int, model: str, repos: di
         "duration_ms": out.get("duration_ms"),
         "mcp_calls": calls, "mcp_tokens_returned": mcp_tok, "model": model,
     }
+    if broken:
+        raise RowThenStop(row, broken)
+    return row
 
 
 def plan_runs(task_ids: list[str], arms: list[str], reps: int, seed: int) -> list[tuple[str, str, int]]:
@@ -435,11 +486,22 @@ def agent_name(a: argparse.Namespace) -> str:
     return a.agent_user
 
 
+def local_origins(repos: dict) -> list[Path]:
+    """Where a repo was cloned from, when that is a folder on this computer and so another copy of the answer."""
+    found = []
+    for repo in filter(Path.exists, map(Path, repos.values())):
+        url = isolate.git(repo, "config", "--default", "", "--get", "remote.origin.url").decode().strip()
+        url = url.removeprefix("file://")
+        if url and ":" not in url.split("/")[0]:
+            found.append((repo / url).resolve())
+    return found
+
+
 def set_up(repos: dict, agent_user: str):
     """The work root and the agent account, once that user is shown to be shut out of the answers."""
     root = isolate.work_root(FACTORY)
     RUNS.mkdir(exist_ok=True)
-    protected = isolate.protected_paths(HERE / "tasks", RUNS, FACTORY, repos)
+    protected = isolate.protected_paths(HERE / "tasks", RUNS, FACTORY, repos) + local_origins(repos)
     return root, isolate.check_agent(agent_user, protected, root)
 
 
@@ -487,6 +549,7 @@ def run_experiment() -> None:
 
 def check_tools(tasks: list[dict], arms: list[str], repos: dict, root: Path, account) -> None:
     """Refuses before the first paid run what would make runs fail or leave arm B without its library."""
+    reset_database(account)
     for task in tasks:
         with run_folder(root, "check-", account) as check:
             tdir = HERE / task["dir"]
@@ -501,12 +564,24 @@ def check_tools(tasks: list[dict], arms: list[str], repos: dict, root: Path, acc
             isolate.require(account, "claude --version", ["claude", "--version"], env, tree)
             isolate.require(account, "cargo --version for claude", ["cargo", "--version"], env, tree)
             isolate.require(account, "cargo --version for grading", ["cargo", "--version"], grading, tree)
+            if tenv.get("NEEDS_DATABASE"):
+                check_database(task["task_id"], (env, grading), tree, account)
             if "B" in arms:
                 config = json.loads(apply_arm("B", check, account)[0].read_text())
                 (server,) = config["mcpServers"].values()
                 args = server["args"][:server["args"].index("-m")]
                 isolate.require(account, "the library server (uv, the database and Ollama)",
                                 [server["command"], *args, "-c", LIBRARY_CHECK], {**env, **server["env"]}, tree)
+
+
+def check_database(task_id: str, environments: tuple[dict, ...], tree: Path, account) -> None:
+    if not database_listed():
+        raise RuntimeError(f"Refusing: {task_id} needs the database, so ARMATURE_PASS_ENV must list DATABASE_URL")
+    for env in environments:
+        url = env.get("DATABASE_URL")
+        if not url:
+            raise RuntimeError(f"Refusing: {task_id} needs the database, and DATABASE_URL is not set and exported")
+        isolate.require(account, "psql against DATABASE_URL", ["psql", url, "-Atc", "select 1"], env, tree)
 
 
 def run_paid(a: argparse.Namespace, tasks: dict, todo: list, results: Path) -> None:
@@ -532,6 +607,10 @@ def run_paid(a: argparse.Namespace, tasks: dict, todo: list, results: Path) -> N
                     with run_folder(root, "run-", account) as folder:
                         w.writerow(run_one(folder, tasks[task_id], arm, rep, a.model, repos, a.max_budget_usd, account))
                         f.flush()
+                except RowThenStop as stop:
+                    w.writerow(stop.row)
+                    f.flush()
+                    raise
                 finally:
                     isolate.clean_up(account)
 

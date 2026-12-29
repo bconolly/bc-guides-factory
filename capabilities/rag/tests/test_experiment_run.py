@@ -210,6 +210,7 @@ class Experiment(unittest.TestCase):
             "tasks.csv": "task_id,dir,status\nt1,tasks/t1,ready\n",
             "repos.env": f"rust={self.repo}\n",
             "arms/static_snippets.md": "static entry\n",
+            "reset-task-db.sh": "",
             "tasks/t1/task.env": f"REPO=rust\nBASE_COMMIT={self.base}\nHEAD_COMMIT={self.finished}\n",
             "tasks/t1/prompt.md": "Do the work.",
             "tasks/t1/hidden_tests.sh": HIDDEN_TESTS,
@@ -1082,6 +1083,143 @@ class ProbeTest(unittest.TestCase):
                     isolate.probe(self.me, *cmd)
 
 
+class TaskDatabaseTest(Experiment):
+    def setUp(self):
+        super().setUp()
+        self.patch(mock.patch.dict(os.environ, {
+            "DATABASE_URL": "postgres://db.invalid/x", "ANTHROPIC_API_KEY": "key", "HTTPS_PROXY": "http://p",
+            "ARMATURE_PASS_ENV": os.environ["ARMATURE_PASS_ENV"] + " DATABASE_URL"}))
+        self.stand_in()
+
+    def stand_in(self, fail_at=0):
+        """Records who it reset for, how many claude runs had started and what of the runner's secrets it saw."""
+        write(self.here, {"reset-task-db.sh":
+                          f'n=$(cat "{self.tmp}/seen.jsonl" 2>/dev/null | wc -l)\n'
+                          f'echo "$* claude=$n $ANTHROPIC_API_KEY$HTTPS_PROXY$DATABASE_URL" >> "{self.tmp}/reset.log"\n'
+                          f'[ "$(wc -l < "{self.tmp}/reset.log")" != {fail_at} ] || {{ echo broke >&2; exit 3; }}\n'})
+
+    def resets(self):
+        log = self.tmp / "reset.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def need_database(self, value="yes"):
+        env = (self.here / "tasks/t1/task.env").read_text()
+        write(self.here, {"tasks/t1/task.env": f"{env}NEEDS_DATABASE={value}\n"})
+
+    def test_reset_before_the_checks_each_run_and_each_grading_with_none_of_the_runners_secrets(self):
+        self.main()
+        self.assertEqual(self.resets(), ["agent claude=0 ", "agent claude=0 ", "agent claude=1 "])
+
+    def test_no_reset_unless_the_database_is_passed_to_the_runs(self):
+        os.environ["ARMATURE_PASS_ENV"] = "FAKE_LOG FAKE_MODE FAKE_FINISHED"
+        self.main()
+        self.assertEqual(self.resets(), [])
+
+    def test_a_failed_reset_before_the_first_paid_run_spends_nothing(self):
+        for fail_at in (1, 2):
+            (self.tmp / "reset.log").unlink(missing_ok=True)
+            self.stand_in(fail_at)
+            with self.subTest(fail_at=fail_at), self.assertRaisesRegex(SystemExit, "not reset.*broke"):
+                self.main()
+        self.assertEqual(self.seen(), [])
+        self.assertEqual(self.rows(), [])
+
+    def test_a_failed_reset_before_grading_keeps_the_row_as_a_fail_and_stops(self):
+        self.stand_in(3)
+        with self.assertRaisesRegex(SystemExit, "not reset"):
+            self.main(reps=2)
+        self.assertEqual(len(self.seen()), 1)
+        self.assertEqual([(r["passed"], r["cost_usd"]) for r in self.rows()], [("False", "0.5")])
+
+    def test_qualify_resets_before_each_half(self):
+        write(self.here, {"tasks/t1/hidden_tests.sh": TELLS_APART})
+        with mock.patch.object(sys, "argv", ["run.py", "--qualify", "--agent-user", "agent"]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            run.main()
+        self.assertEqual(self.resets(), ["agent claude=0 "] * 2)
+
+    def test_a_task_that_needs_the_database_is_shown_to_reach_it_as_the_agent_user(self):
+        self.need_database()
+        self.main()
+        probes = [(cmd, env) for cmd, env, _ in self.switch.probes if cmd[0] == "psql"]
+        self.assertEqual([cmd[1] for cmd, _ in probes], ["postgres://db.invalid/x"] * 2)
+        self.assertEqual(sorted("CARGO_TARGET_DIR" in env for _, env in probes), [False, True])
+
+    def test_a_task_that_needs_the_database_is_refused_without_one(self):
+        self.need_database()
+        cases = {"cannot run psql": mock.patch.object(self.switch, "broken", {"psql"}),
+                 "must list DATABASE_URL": mock.patch.dict(os.environ, {"ARMATURE_PASS_ENV": "FAKE_LOG"}),
+                 "DATABASE_URL.*not set": mock.patch.dict(os.environ, {"DATABASE_URL": ""})}
+        for words, broken in cases.items():
+            with self.subTest(words=words), broken, self.assertRaisesRegex(SystemExit, words):
+                self.main()
+        self.assertEqual(self.seen(), [])
+
+    def test_any_other_value_of_the_database_line_is_refused(self):
+        self.need_database("true")
+        with self.assertRaisesRegex(SystemExit, "NEEDS_DATABASE"):
+            self.main()
+        self.assertEqual(self.seen(), [])
+
+
+class ResetScriptTest(unittest.TestCase):
+    TOOLS = ("pg_lsclusters", "pg_dropcluster", "pg_createcluster", "pg_ctlcluster", "su")
+
+    def reset(self, *args, clusters="16 ragtasks 5440 online", broken=""):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "log"
+            for name in self.TOOLS:
+                out = f"echo '{clusters}'" if name == "pg_lsclusters" else f'echo "{name} $*" >> "{log}"'
+                write(tmp, {name: f"#!/bin/sh\n{out}\n[ {name} != '{broken}' ]\n"})
+            write(tmp, {"id": "#!/bin/sh\necho 0\n"})
+            for name in (*self.TOOLS, "id"):
+                (Path(tmp) / name).chmod(0o755)
+            r = subprocess.run(["bash", str(EXPERIMENT / "reset-task-db.sh"), *args], capture_output=True,
+                               env={"PATH": f"{tmp}{os.pathsep}{os.defpath}"})
+            return r.returncode, log.read_text().splitlines() if log.exists() else []
+
+    def test_only_the_throwaway_cluster_is_dropped_and_made_again(self):
+        code, calls = self.reset("ragrun")
+        self.assertEqual(code, 0)
+        self.assertEqual([c.split()[0] for c in calls],
+                         ["pg_dropcluster", "pg_createcluster", "pg_ctlcluster", "su", "su"])
+        self.assertEqual(calls[0], "pg_dropcluster --stop 16 ragtasks")
+        self.assertIn("-p 5440", calls[1])
+        self.assertTrue(calls[1].endswith("16 ragtasks"))
+        self.assertIn("createuser -p 5440 --createdb --no-superuser --no-createrole ragrun", calls[3])
+        self.assertIn("createdb -p 5440 -O ragrun ragrun", calls[4])
+
+    def test_a_cluster_that_is_not_there_yet_is_only_made(self):
+        code, calls = self.reset("ragrun", clusters="16 main 5432 down")
+        self.assertEqual((code, calls[0].split()[0]), (0, "pg_createcluster"))
+
+    def test_any_other_argument_does_nothing(self):
+        for args in ((), ("postgres",), ("ragrun", "main")):
+            with self.subTest(args=args):
+                self.assertEqual(self.reset(*args), (2, []))
+
+    def test_a_step_that_fails_stops_the_script(self):
+        for broken in self.TOOLS:
+            with self.subTest(broken=broken):
+                code, calls = self.reset("ragrun", broken=broken)
+                self.assertNotEqual(code, 0)
+                self.assertNotIn("createdb", " ".join(calls[:-1]))
+
+
+class OriginTest(Experiment):
+    def test_a_local_origin_the_agent_user_can_read_is_refused(self):
+        other = self.tmp / "other-clone"
+        other.mkdir()
+        git(self.repo, "remote", "add", "origin", str(other))
+        self.main()
+        (self.runs / "results.csv").unlink()
+        with mock.patch.object(self.switch, "readable", {other}), \
+                self.assertRaisesRegex(SystemExit, re.escape(f"can read {other}")):
+            self.main()
+        git(self.repo, "remote", "set-url", "origin", "https://example.invalid/x.git")
+        self.main()
+
+
 class ScriptTest(unittest.TestCase):
     def test_experiment_sh_passes_the_approved_count_through(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1101,6 +1239,7 @@ class ScriptTest(unittest.TestCase):
                                check=True, capture_output=True, env=env)
             calls = [c for c in (tmp / "uv.log").read_text().splitlines() if "experiment/run.py" in c]
             self.assertEqual([bool(re.search(r"--approved-runs 9 --agent-user agent$", c)) for c in calls], [True, True])
+            self.assertIn("--tasks rust-01,rust-06,rust-09 --reps 1", calls[0])
             usage = subprocess.run(["bash", str(tmp / "scripts/experiment.sh")], capture_output=True, text=True, env=env)
             self.assertIn("--approved-runs N --agent-user NAME", usage.stderr)
             for words in ("fresh HOME", "ANTHROPIC_ or CLAUDE_CODE_", "CARGO_HOME and RUSTUP_HOME"):
