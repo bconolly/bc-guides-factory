@@ -30,3 +30,17 @@ Pilot: rust-01, rust-06 and rust-09, one each for settings, database and routes.
 The tasks are chosen because the library should help with them. So a NO-GO is strong evidence against the library. A GO covers this kind of Rust work only, not React and not work the library has no entry for.
 
 Known mismatches, left in because real projects have them: the library's sqlx entry is for 0.8 and BladeTrack uses 0.9; the axum entry uses `thiserror`, which BladeTrack does not.
+
+## Library check, 29/12/2026
+
+No Claude run. Each task was searched three ways, at most 3 results each, and the expected entry looked for. Arm C's 10 entries were chosen before any search.
+
+| Query | Expected entry found |
+|---|---|
+| The first paragraph of the prompt, any language | 2 of 12 tasks (rust-05 with one of two, rust-08) |
+| The "Work" text above, Rust only | 2 of 12 (rust-01, rust-05 with one of two). 10 returned nothing |
+| Technical words such as "sqlx postgres repository query", Rust only | 11 of 12, all but rust-03. These queries were written knowing the library, so this is the best case |
+
+So arm B only gets help if Claude searches in technical terms. The pilot shows whether it searches, and for what.
+
+All 12 tasks qualified on 29/12/2026: the hidden tests fail at each start and pass on the finished code.
