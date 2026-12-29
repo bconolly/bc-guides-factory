@@ -348,14 +348,16 @@ check "  ...leaving that entry's stamp" unchanged
 drafts; entry "$W/react/drafts/Draft-Good.ts" draft-case; entry "$W/react/drafts/Draft-Good.test.ts" draft-case-test; run_auto
 check "a draft whose name differs from an entry only in case is rejected" refused Draft-Good.ts 'the library already has'
 
-echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
-
 rust_only() { rm -rf "$RC/library/rust"; mkdir "$RC/library/rust"; for e in "$@"; do entry "$RC/library/rust/${e%:*}.rs" "${e%:*}" "${e#*:}"; done; echo '{}' > "$VJ"; in_copy verify/rust/verify.sh; vrc=$?; }
 rust_only good: bad:FAILS none:NOTEST skip:IGNORED repo:NOTEST query-as-repo:
 check "the Rust check stamps only entries whose own tests passed" test "$(jq -c keys "$VJ")" = '["good","query-as-repo"]'
 for e in bad none skip repo; do check "  ...reporting $e as FAIL" grep -qx "FAIL: library/rust/$e.rs" "$W/react/out"; done
 check "  ...and exits non-zero with the summary" test "$vrc $(tail -1 "$W/react/out")" = "1 passed: 2  failed: 4 bad none repo skip"
+rust_only repo:IGNORED query-as-repo:
+check "another entry's pass does not count for an ignored test" test "$(jq -c keys "$VJ")" = '["query-as-repo"]'
 rust_only none:NOTEST
 check "a Rust run in which nothing passed stamps nothing" test "$vrc $(cat "$VJ")" = '1 {}'
 drafts; entry "$W/react/drafts/draft-none.rs" draft-none NOTEST; rust_only good:; run_auto
 check "a Rust draft with no test is rejected" refused draft-none.rs 'its own test failed: library/rust/draft-none.rs;' rust
+
+echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
