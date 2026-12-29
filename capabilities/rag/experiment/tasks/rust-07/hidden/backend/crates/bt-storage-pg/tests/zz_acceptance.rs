@@ -11,8 +11,11 @@ use uuid::Uuid;
 
 const EMAIL: &str = "coach@example.test";
 
+/// Whole microseconds, which is what `timestamptz` keeps, so stored times compare exactly.
 fn now() -> OffsetDateTime {
-    OffsetDateTime::now_utc()
+    let at = OffsetDateTime::now_utc();
+    at.replace_nanosecond(at.nanosecond() / 1_000 * 1_000)
+        .unwrap()
 }
 
 async fn person(store: &PgStore, subject: &str) -> PersonId {
@@ -32,6 +35,7 @@ struct Fixture {
     admin: PersonId,
     id: InviteId,
     token: InviteToken,
+    expires_at: OffsetDateTime,
 }
 
 async fn fixture(store: &PgStore) -> Fixture {
@@ -57,6 +61,7 @@ async fn fixture(store: &PgStore) -> Fixture {
         Duration::hours(72),
     )
     .unwrap();
+    let expires_at = invite.expires_at;
     tx.insert_invite(id, &token.hash(), &invite, admin, at)
         .await
         .unwrap();
@@ -69,12 +74,21 @@ async fn fixture(store: &PgStore) -> Fixture {
         admin,
         id,
         token,
+        expires_at,
     }
 }
 
 /// The service's accept sequence, one unit of work.
 async fn accept(store: &PgStore, f: &Fixture, who: PersonId) -> Result<(), StoreError> {
-    let at = now();
+    accept_at(store, f, who, now()).await
+}
+
+async fn accept_at(
+    store: &PgStore,
+    f: &Fixture,
+    who: PersonId,
+    at: OffsetDateTime,
+) -> Result<(), StoreError> {
     let mut tx = store.begin().await?;
     let stored = tx
         .invite_for_update(&f.token.hash())
@@ -124,6 +138,7 @@ async fn invite_round_trips_and_unknown_hash_is_none(pool: PgPool) {
         .unwrap();
     assert_eq!(got.id, f.id);
     assert_eq!(got.invite.club_id, f.club);
+    assert_eq!(got.invite.expires_at, f.expires_at);
     assert_eq!(got.invite.status, InviteStatus::Pending);
     assert_eq!(got.invite.email, Some(EmailAddress::parse(EMAIL).unwrap()));
     let unknown = InviteTokenHash::from_bytes([9; 32]);
@@ -135,7 +150,13 @@ async fn accept_clears_the_email_and_records_who_and_when(pool: PgPool) {
     let store = PgStore::new(pool.clone());
     let f = fixture(&store).await;
     let coach = person(&store, "coach").await;
-    accept(&store, &f, coach).await.unwrap();
+    let at = now() - Duration::hours(1);
+    accept_at(&store, &f, coach, at).await.unwrap();
+    let accepted_at: OffsetDateTime = sqlx::query_scalar("SELECT accepted_at FROM invites")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(accepted_at, at);
     let row: (String, Option<String>, Option<Uuid>, bool) =
         sqlx::query_as("SELECT status, email, accepted_by, accepted_at IS NOT NULL FROM invites")
             .fetch_one(&pool)
