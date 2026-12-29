@@ -26,3 +26,4 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | FEAT-false-pass-T4-sec-4 | FEAT-false-pass-T4 | since #255 the protected list has two copies and no test keeps them equal (.github/scripts/check-patterns.sh) | inquisitor | open |
 | FEAT-false-pass-T4-sec-5 | FEAT-false-pass-T4 | the comment in the root check.sh says the list is only in the template, which is no longer true (.github/scripts/check.sh:2) | inquisitor | open |
 | FEAT-false-pass-T4-sec-6 | FEAT-false-pass-T4 | same as code-1: require the wrapper line to be the last line (template/.claude/skills/build-slice/review-scope.sh:111) | inquisitor | open |
+| FEAT-false-pass-merge1-sec-6 | FEAT-false-pass-merge1 | no test combines --skip protected-untouched with a change behind a protected link; both reviewers noted it and one tried it by hand (tests/pr_check_test.sh) | inquisitor | open |
