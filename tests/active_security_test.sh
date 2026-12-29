@@ -81,6 +81,14 @@ check "install writes every project file" bash -c "bash '$INST' install --projec
 check "installed scripts are executable" bash -c "[ -x '$P/.github/active-security/run.sh' ] && [ -x '$P/.github/active-security/sandbox.sh' ]"
 check "the manifest lists exactly the files under project/ and seed/, plus the shared sandbox" bash -c "[ \"\$({ for k in project seed; do (cd '$CAPDIR/'\$k && find . -type f | sed 's#^\./##'); done; echo .github/active-security/sandbox.sh; } | LC_ALL=C sort)\" = \"\$(jq -r '.provides.project_files[]' '$CAPDIR/capability.json')\" ]"
 check "the installed sandbox is identical to its only source, capabilities/_lib/sandbox.sh" cmp -s "$SBX" "$P/.github/active-security/sandbox.sh"
+messages_name_installed_files() {
+  local name names
+  names="$(grep -E '(die|echo) "' "$1/.github/active-security/sandbox.sh" | grep -oE '[A-Za-z0-9_./-]+\.(sh|md|py|toml|yml|json)\b')" || return 1
+  while IFS= read -r name; do
+    [ -n "$(find "$1" -path "*/$name")" ] || { echo "not in an installed project: $name"; return 1; }
+  done <<<"$names"
+}
+check "every file the installed sandbox's messages name is in the installed project" messages_name_installed_files "$P"
 check "no second copy of the sandbox is kept under the capability" bash -c "[ -z \"\$(find '$CAPDIR' -name sandbox.sh)\" ]"
 check "status passes after install" [ "$(rc bash "$INST" status --project "$P")" = 0 ]
 echo 'local change' >> "$P/.github/active-security/run.sh"
