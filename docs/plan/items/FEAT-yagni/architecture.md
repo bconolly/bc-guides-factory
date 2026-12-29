@@ -15,3 +15,9 @@ No new component, dependency or data store. Read at `main` 2c62cc7 on 29/12/2026
 Order: YG1, YG2, YG3. YG1 comes first so the idea is in place before the engine goes.
 
 Left out, not needed yet: a `state-machines` skill (backlog S4), diagrams drawn from the tables (S3), and a plugin for the engine. Git keeps the code if one is wanted.
+
+## How to run it
+
+n/a
+
+Confirmed by the owner, 29/12/2026: "No app, add "How to run it: n/a""
