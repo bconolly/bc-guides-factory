@@ -12,6 +12,7 @@ Built with the "Beyond vibe coding" workflow. The build plan for this project is
   `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace`.
 - Logic lives in the domain crate. The API layer only validates and maps.
 - Platform, storage and scheduler code sit behind traits (ports and adapters).
+- DRY: keep one source of truth for each piece of knowledge (a rule, a constant, a check, a parsing or guard step). Do not repeat code: search for an existing helper before writing one and call it, and when the same logic is needed a second time, extract it and call it from both places instead of copying it. Code that is only similar in shape, not in meaning, is not a copy. This covers tests, scripts, prompts and docs too.
 - Show proof at each step: test summaries, and screenshots for UI.
 - Comment why, not what. No build-process history (review turns, slice ids) in comments.
 
@@ -21,12 +22,5 @@ Built with the "Beyond vibe coding" workflow. The build plan for this project is
 - Never post to a real external account from tests. Use fakes.
 - Never add a dependency without checking it exists, is maintained and is the intended package.
 
-## Agents (see .claude/agents)
-Models are set in each agent's frontmatter.
-- `developer` writes all code, test first.
-- `code-reviewer` reviews every change. A different model from the developer, capped at three turns.
-- `security-reviewer` reviews every change with Cloudflare's security-audit skill (`.claude/skills/security-audit`) in guidance mode.
-- `reader` (cheaper model, read-only) reads a long document and returns quoted answers. Never use it for code review or security review.
-- `judge` (optional) scores a finished slice against the acceptance criteria.
-- Skills outside the build loop: `new-factory` sets up a shared agent workflow for other recurring work, starting in shadow. `eval-set` re-runs `docs/eval-tasks.md` after the owner edits an agent, skill, hook or factory prompt. `simplify` cleans up a change for reuse, simplification, efficiency and altitude.
-- Any failed check goes back to the developer. After three review turns, stop and ask the owner before continuing.
+## Review loop
+- Any failed check goes back to the techmarine. After three review turns, stop and ask the owner before continuing.

@@ -40,3 +40,6 @@ Models are set in each agent's frontmatter.
 - Lint command: bash scripts/comment-ratchet.sh && bash template/.github/scripts/check-hidden-unicode.sh
 - Deploy: not deployed
 - The commands above override the default Rust commands in "Always".
+
+## Review loop
+- Any failed check goes back to the techmarine. After three review turns, stop and ask the owner before continuing.
