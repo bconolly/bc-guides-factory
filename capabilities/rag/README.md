@@ -2,9 +2,11 @@
 
 A local library of tested Rust and React/TypeScript snippets that Claude Code searches through an MCP server. Postgres with pgvector stores the snippets, Ollama embeds them, and search is hybrid (vector plus full text). It is opt-in: the factory's `install.sh` never installs it.
 
-**Open question:** whether it cuts token cost or rework has not been measured. The 3-arm experiment that would answer it has not run (see [Experiment](#experiment)).
+**Open question:** whether it cuts token cost or rework is not settled. In a 9-run pilot it cost more, not less, and the experiment stopped there. Rework was not measured (see [Experiment](#experiment)).
 
 ## Status (26/11/2026)
+
+The Experiment row is as of 29/12/2026. The other rows were not rechecked then.
 
 | Area | State | Evidence |
 |---|---|---|
@@ -14,7 +16,7 @@ A local library of tested Rust and React/TypeScript snippets that Claude Code se
 | Retrieval quality | hit@1 0.900, hit@3 1.000, MRR@10 0.950 on 60 queries; 8 of 8 off-topic queries return nothing | 23/11, real embeddings. Claude wrote the queries, so expect these numbers to be optimistic |
 | Daily auto-update | Ran once for real: drafted 3 entries, all passed `verify.sh`, about US$1.70 (list price) per run | 23/11. Schedule reinstalled 26/11, first run after the move due 27/11 06:00 |
 | Git hook (re-ingest on pull) | Installed | Has not fired since the move |
-| Experiment | Not run. All 24 tasks in `tasks.csv` are `draft` | |
+| Experiment | Stopped after the pilot: 9 of 108 runs. All 12 tasks in `tasks.csv` are `ready` | `experiment/runs/results.csv`, 29/12/2026 |
 | Giskard LLM judge | No recorded run | |
 
 ## How it works
@@ -185,11 +187,43 @@ Before the 3-term floor, hybrid and text-only tied on hit@1 (0.883, 23/11), so h
 
 ## Experiment
 
-The experiment compares 3 arms on 24 real tasks: A is no snippets, B is the snippets MCP server, C is a static CLAUDE.md with 10 entries, about 7 to 8k tokens. The decision rule: B is at least 20% cheaper per passing task than A, its pass rate is no lower, and it beats C.
+The experiment compares 3 arms on 12 Rust tasks from one source project: A is no snippets, B is the snippets MCP server, C is 10 entries (about 30,000 characters) added to CLAUDE.md. The decision rule: B is at least 20% cheaper per passing task than A, its pass rate is no lower, and it beats C.
 
-1. Write the tasks from real work: `experiment/tasks/<id>/` from `_template`, then set `status=ready` in `tasks.csv`.
-2. Set the repo paths in `experiment/repos.env`, and allow the build and test commands in each repo's `.claude/settings.json`.
-3. Run `scripts/experiment.sh pilot <model>` (3 tasks x 3 arms) to estimate cost, then `full` (216 runs, resumable), then `analyse`.
+### Result: stopped after the pilot
+
+The pilot ran on 29/12/2026: 3 tasks, 3 arms, 1 run per cell, 9 runs, model `claude-sonnet-5-6`, Claude Code 2.1.358, US$3.15 total reported cost. Every run passed its hidden tests and lint.
+
+| Task (cost in US$) | A | B | C | B against A |
+|---|---|---|---|---|
+| rust-01 | 0.169 | 0.213 | 0.191 | +25.8% |
+| rust-06 | 0.367 | 0.574 | 0.387 | +56.4% |
+| rust-09 | 0.376 | 0.448 | 0.422 | +19.1% |
+
+B cost more than A on all 3 tasks, median +25.8%. `experiment/analyse.py` printed `NO-GO (or not enough data)`. This is a signal, not proof. The owner stopped here, so the full set (108 runs: 12 tasks x 3 arms x 3 runs, 99 still to do) has not run.
+
+Limits:
+
+- One run per cell, Rust only, one source project and one model.
+- In rust-06 B a test that Claude wrote hung. The cost includes an extra turn, estimated at US$0.16; without it the median is about +19%. Its turns and duration are blank.
+- B made 5 searches. 3 returned entries, both searches for learnings returned nothing, and `get_snippet` was never called.
+
+### Before more paid runs
+
+Fix these known faults first:
+
+- `analyse.py` counts a run with no cost, or no turn count, as 0. It warns about the cost only.
+- `run.py` saves only the last turn's tokens, turns and duration when a background task wakes Claude again. The cost covers the whole run. The rust-06 B token counts were corrected by hand.
+- `run.py` ignores the model when it skips recorded runs, so runs on another model would mix with these.
+
+### Running it
+
+Use a throwaway machine only: runs execute code that nobody watches, and that code can read the API key. Use a separate key with a low spending limit. The runner needs Linux, root, the library database and Ollama set up and ingested, a Claude API key in the environment, and `--agent-user NAME`: a user kept for the runs, which cannot read the tasks, results or source repo. The docstring of `experiment/run.py` and the comments in `scripts/experiment.sh` have the details.
+
+1. To add a task, follow [`experiment/tasks/_template/README.md`](experiment/tasks/_template/README.md).
+2. Set the source repo's path in `experiment/repos.env`, as its comments say. The runner itself allows the build and test commands.
+3. For tasks that need the database, export `DATABASE_URL` and list it in `ARMATURE_PASS_ENV`. The agent user must then be `ragrun`. The database it points to is wiped before each run (see `experiment/reset-task-db.sh`).
+4. Check the tasks, at no cost: `uv run python experiment/run.py --qualify --agent-user NAME`.
+5. Run `scripts/experiment.sh pilot <model>` or `full <model>`, with `--approved-runs N --agent-user NAME`. N is the number of paid runs the owner approved, and must equal the number still to do (`plan <model>` lists them). Then run `scripts/experiment.sh analyse`.
 
 ## Development
 
