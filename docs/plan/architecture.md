@@ -770,3 +770,12 @@ Added 29/12/2026. No component or data store is added. gitleaks 8.30.1 was alrea
 - **Sandbox on a Mac:** it works, but 248 of `armature-monitor`'s 1,357 tests fail inside it. The errors read come from opening local ports, writing to `/tmp` and starting Chrome. All pass outside it.
 - **Limits:** the scan finds a secret after the push, so a hit still means rotating it. It misses a secret added only in a merge commit's conflict resolution, and a hit on any branch fails every pull request.
 - **Parked: agent tools check (SG3).** Its design is in `docs/plan/archive/FEAT-security-gaps/architecture.md`.
+
+# Checks that pass when they should not (FEAT-false-pass) architecture
+
+Added 29/12/2026. No new part: each fix is in the file that already held the rule.
+
+- **Links to protected files:** `check.sh` follows each link committed on the base or the head, links to links included. A change at or below what a protected path really reads is reported, and so is adding, changing or removing a link on the way there. Both sides are read from Git, and link targets are data. Over 500 protected links, or a link that grows without end, fails with `links-not-followed`. A project without such links gets the same results as before.
+- **Review scope:** `review-scope.sh` follows links with the same functions, loaded from `check.sh`. When the root `check.sh` only starts the template's script, as in this repo, and equals the base's, it loads the pair in `template/.github/scripts`; otherwise the project's own. The pair must equal the base's. If it cannot be loaded, the answer is `task`.
+- **Rust stamp:** `capabilities/rag/verify/rust/verify.sh` stamps an entry only when `cargo test` exits 0 and reports at least one passed test of that entry.
+- **Closing rule:** `close-feature` reads the last result line `check.sh` printed, for both `check` and `tests-and-links`. It stops when `tests-unchanged` failed for a reason not tied to a test file the owner accepted. A reason that names no file, such as `assertions-lost`, is tied only when the diff shows every changed line behind it is in accepted test files. This is a written rule, not a control.
