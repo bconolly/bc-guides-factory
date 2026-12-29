@@ -2,23 +2,18 @@
   "schema": 1,
   "name": "benchmark",
   "version": "0.1.0",
-  "description": "Pilot harness comparing a plain build with the factory on four Rust exercises. Needs the autonomous capability.",
+  "description": "Replays the factory's eval tasks against a harness commit and audits the result, with tools to hill-climb the techmarine agent. Call replay.sh directly. Needs the autonomous capability.",
   "scope": "none",
   "requires": [
     "bash",
     "git",
     "jq",
-    "claude",
-    "cargo"
+    "claude"
   ],
   "depends": [
     "autonomous"
   ],
-  "commands": {
-    "run": [
-      "run-pilot.sh"
-    ]
-  },
+  "commands": {},
   "provides": {
     "mcp_servers": [],
     "reviewer_tools": [],
