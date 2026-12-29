@@ -720,3 +720,22 @@ Red then green means: read the protected files, then bypass. Red and red means: 
 - FEAT-check-split/AC-5: The workflow still runs only the base branch's script with a read-only token, both results always finish, and the option is fixed text in the workflow. No existing test is removed or weakened.
 - FEAT-check-split/AC-6: `docs/security-checks.md` explains the two results, says that `check` is still the only one of them to require, and says that a green `tests-and-links` does not replace reading the protected files.
 - FEAT-check-split/AC-7: `close-feature` goes on when `tests-and-links` failed only `tests-unchanged`, for test files the owner accepted by path. Any other failure still stops it.
+
+# UX: close three security gaps (FEAT-security-gaps), added 29/12/2026
+
+No screens.
+
+- **Secret scan:** a check named `secrets` on each pull request here and on `main`. A hit shows the file, line and rule, never the value.
+- **`armature-monitor`:** a `security` job on each pull request, and the PR check for protected files. Claude Code asks before a command reaches a host that is not on the list, and before it runs one outside the sandbox.
+
+## Acceptance criteria (FEAT-security-gaps)
+
+- FEAT-security-gaps/AC-1: Every pull request here, and every push to `main`, runs gitleaks over the full history. A planted fake secret fails it, and the log never shows the value.
+- FEAT-security-gaps/AC-2: The 3 known test strings here are ignored by fingerprint only, and the scan passes.
+- FEAT-security-gaps/AC-3: A test fails if this repo's gitleaks lines differ from the template's.
+- FEAT-security-gaps/AC-4: `armature-monitor` has the template's sandbox, deny rules, hooks, agents and scripts, and its seven old agent files are gone.
+- FEAT-security-gaps/AC-5: `armature-monitor`'s own CI steps are unchanged, and its full test suite passes in CI.
+- FEAT-security-gaps/AC-6: `armature-monitor`'s CI runs the hidden character, gitleaks, new dependency, Semgrep and `cargo deny` checks, and they pass. Its 6 known test strings are ignored by fingerprint only.
+- FEAT-security-gaps/AC-7: On the owner's Mac, Claude Code starts in `armature-monitor`, `check-sandbox.sh` passes, and the test suite result inside the sandbox is recorded.
+
+At the close on 29/12/2026, FEAT-security-gaps/AC-5 and FEAT-security-gaps/AC-6 still needed a CI run in `armature-monitor` (its PR 16). GitHub would not start its jobs because of the account's billing.
