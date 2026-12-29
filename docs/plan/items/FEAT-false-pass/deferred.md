@@ -15,3 +15,7 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 | FEAT-false-pass-T1-sec-10 | FEAT-false-pass-T1 | no test reaches the 500 limit through many separate links (tests/pr_check_test.sh) | inquisitor | open |
 | FEAT-false-pass-T1-sec-12 | FEAT-false-pass-T1 | an item folder link named CLAUDE.md or REVIEW.md loses cover for the plan.md and APPROVED behind it (template/.github/scripts/check.sh:90) | inquisitor | open |
 | FEAT-false-pass-T1-sec-13 | FEAT-false-pass-T1 | a NUL byte in a link target may be read differently by Bash and the system; not tested (template/.github/scripts/check.sh:112) | inquisitor | open |
+| FEAT-false-pass-T2-code-3 | FEAT-false-pass-T2 | the README says only a React draft needs its own test; a Rust entry now needs one too (capabilities/rag/README.md:130) | commissar | open |
+| FEAT-false-pass-T2-sec-2 | FEAT-false-pass-T2 | an entry that later fails or loses its tests keeps its older stamp (capabilities/rag/verify/rust/verify.sh:27) | inquisitor | open |
+| FEAT-false-pass-T2-sec-3 | FEAT-false-pass-T2 | a failed write by record.py is not noticed, so the run can still end in passed (capabilities/rag/verify/rust/verify.sh:27) | inquisitor | open |
+| FEAT-false-pass-T2-sec-4 | FEAT-false-pass-T2 | the tests use a fake cargo; the reviewer confirmed the output with real cargo on a scratch crate, not on the library (tests/rag_install_test.sh) | inquisitor | open |
