@@ -301,3 +301,9 @@ Out of scope: any change to a hook, to the test rules or to who may approve.
 Parts of Armature that nothing used are removed, because unused code still has to be tested, reviewed and kept up to date. The agents are told to plan only what is needed. The state machine engine, the benchmark pilot and the hill-climb tools are gone. `replay.sh` and the eval tasks stay.
 
 Out of scope: `capabilities/autonomous`, the hooks, the reviewers' instructions and the AI pentest agent, which the owner keeps ("Not yet, keep it"). Postponed: the spending gateway ("Maybe later"). Dropped: a YAML header on every file ("If not, happy for it to go").
+
+# Show weakened tests apart from protected files (FEAT-check-split), added 29/12/2026
+
+`check` goes red for a changed protected file, a weakened test or an outside link. The first is normal in this repo, so the owner had to open the log to tell them apart. A second result, `tests-and-links`, now shows on each pull request. It leaves out the protected files, so it is red only when a test or a link needs a look. Success: FEAT-check-split/AC-1 to FEAT-check-split/AC-7.
+
+Out of scope: what counts as a protected file or a weakened test, the branch rules and who can bypass them, and the unattended runner's own checks.
