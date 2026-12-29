@@ -307,3 +307,9 @@ Out of scope: `capabilities/autonomous`, the hooks, the reviewers' instructions 
 `check` goes red for a changed protected file, a weakened test or an outside link. The first is normal in this repo, so the owner had to open the log to tell them apart. A second result, `tests-and-links`, now shows on each pull request. It leaves out the protected files, so it is red only when a test or a link needs a look. Success: FEAT-check-split/AC-1 to FEAT-check-split/AC-7.
 
 Out of scope: what counts as a protected file or a weakened test, the branch rules and who can bypass them, and the unattended runner's own checks.
+
+# Rag experiment, stopped after the pilot (FEAT-rag-experiment), added 29/12/2026
+
+The experiment asks whether the snippet library makes Claude Code cheaper without making it worse. The runner was fixed, 12 Rust tasks were written from finished BladeTrack work, and a pilot of 9 paid runs was made. The library arm cost more on all 3 tasks (median +25.8%) and every run passed. On 29/12/2026 the owner chose "Stop here and record the result", so the full set was not run. The result and its limits are in `capabilities/rag/README.md`. Success: FEAT-rag-experiment/AC-1 to FEAT-rag-experiment/AC-9.
+
+Out of scope: React tasks ("12 Rust tasks only"), and any change to the library, its search or the decision rule.
