@@ -5,9 +5,9 @@ rust-03,rust,club name email and role rules,rust,ef3e471048ba2be83147ad0b70fc1d5
 rust-04,rust,invite token lifecycle and accept decision,rust,3fb46047f8ad13c83c39e78175b659f9847a9251,tasks/rust-04,ready
 rust-05,rust,club service over storage ports,rust,1d9fb716499680f606b7f53e56ac1c0a855f4d75,tasks/rust-05,ready
 rust-06,rust,Postgres storage for people clubs and members,rust,dc6a99f634cb90c9bcf089e3e93782c0775f5ae1,tasks/rust-06,ready
-rust-07,rust,Postgres invites and the accept transaction,rust,TODO,tasks/rust-07,draft
-rust-08,rust,header-read timeout and bounded shutdown,rust,TODO,tasks/rust-08,draft
+rust-07,rust,Postgres invites and the accept transaction,rust,bf09b6274aead725cd4ed81eff3e12cfc3044fad,tasks/rust-07,ready
+rust-08,rust,header-read timeout and bounded shutdown,rust,b0a6952d847f54c4a3d9a7fb4c2393dcb04cfd62,tasks/rust-08,ready
 rust-09,rust,routes to create a club and list members,rust,8a4a60230d42e45bd1973b2c87f000ee8c5e741a,tasks/rust-09,ready
-rust-10,rust,invite and accept routes,rust,TODO,tasks/rust-10,draft
-rust-11,rust,list my clubs from route to database,rust,TODO,tasks/rust-11,draft
-rust-12,rust,health routes request timeout and body limit,rust,TODO,tasks/rust-12,draft
+rust-10,rust,invite and accept routes,rust,3d8d5c3c262e89b79f5dfda0463d0e5852489ae7,tasks/rust-10,ready
+rust-11,rust,list my clubs from route to database,rust,240b72be78a5390520bb767512e3d18d7b20b6fa,tasks/rust-11,ready
+rust-12,rust,health routes request timeout and body limit,rust,5018160de631a61922d731e227cb57ddd43fd1e0,tasks/rust-12,ready
