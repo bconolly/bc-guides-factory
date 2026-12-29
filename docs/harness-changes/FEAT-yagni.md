@@ -24,3 +24,7 @@
 | 29/12 | YG3 | FEAT-yagni-T5 | capabilities/benchmark/run-pilot.sh | removed | The pilot runner. Nothing calls it since the `run` command and its suite went. | AC-6 |
 | 29/12 | YG3 | FEAT-yagni-T5 | capabilities/benchmark/RUN-GUIDE.md | removed | The guide to the pilot run. Its text on a sandbox that will not start is in the benchmark README. | AC-8 |
 | 29/12 | YG3 | FEAT-yagni-T5 | capabilities/benchmark/architecture-template.md | removed | Read only by the pilot runner. | AC-6 |
+| 29/12 | YG3 | FEAT-yagni-T5 | tests/benchmark_bookkeeping_test.sh | removed | Tested only the pilot's bookkeeping. The `spend.sh` functions it used are tested by spend_test. ET-2 runs this suite from the task's own commits, not from the tree. | AC-6 |
+| 29/12 | YG3 | FEAT-yagni-T5 | tests/benchmark_prepare_test.sh | removed | Tested only `prepare.sh`. Its cover of `git_config_unsafe`, `resolve` and `nested` is in replay_test. | AC-6 |
+| 29/12 | YG3 | FEAT-yagni-T5 | tests/benchmark_hidden_test.sh | removed | Tested only `check-hidden.sh`. `sha256_of`, which it used, is tested by active_security_test. | AC-6 |
+| 29/12 | YG3 | FEAT-yagni-T5 | tests/run-all.sh | changed | Drops the bookkeeping, prepare and hidden suites from the list, and prepare's weight entry. | AC-6 |
