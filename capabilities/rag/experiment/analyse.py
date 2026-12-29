@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import math
 import statistics
 from collections import defaultdict
 from pathlib import Path
@@ -48,6 +49,30 @@ def fmt_pct(x):
     return f"{x:.0%}" if x is not None else "-"
 
 
+def missing_figures(rows):
+    """The runs that have no figure, named in an order that does not depend on the file's."""
+    return sorted(f"{r['task_id']} {r['arm']} {r['rep']}" for r in rows if r["_m"] is None)
+
+
+def warn_missing(missing, metric):
+    what = "an empty cost" if metric == "cost" else f"empty {metric} fields"
+    print(f"WARNING: {len(missing)} run(s) have {what} (capped or timed out): {', '.join(missing)}\n"
+          "They count as 0, so a figure that includes them is too low, and there is no GO while they are in the data.")
+
+
+def warn_unused_library(rows):
+    library = [r for r in rows if r["arm"] == "B"]
+    if library:
+        unused = sum(int(r["mcp_calls"] or 0) == 0 for r in library)
+        print(f"Arm B runs that never called the library: {unused} of {len(library)}")
+
+
+def report_left_out(table):
+    left = [t for t, cells in table.items() if not (cells["A"]["pass_rate"] and cells["B"]["pass_rate"])]
+    print(f"Tasks left out of the paired comparison because arm A or B never passed them: "
+          f"{len(left)} of {len(table)}" + (f" ({', '.join(left)})" if left else ""))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--metric", choices=["cost", "tokens", "fresh"], default="cost")
@@ -72,7 +97,7 @@ def main() -> None:
             "n": len(rs),
             "pass_rate": sum(r["passed"] == "True" for r in rs) / len(rs) if rs else None,
             # cost per passing task = total spend / passes (a failed run's spend still counts)
-            "cost_per_pass": (sum(r["_m"] or 0 for r in rs) / max(1, sum(r["passed"] == "True" for r in rs))
+            "cost_per_pass": (math.fsum(r["_m"] or 0 for r in rs) / max(1, sum(r["passed"] == "True" for r in rs))
                               if rs and any(r["passed"] == "True" for r in rs) else None),
             "median_cost_passing": statistics.median(passing) if passing else None,
             "median_turns": statistics.median([f(r["num_turns"]) or 0 for r in rs]) if rs else None,
@@ -103,8 +128,10 @@ def main() -> None:
         }
 
     summ = {arm: overall(arm) for arm in arms}
-    if any(r["_m"] is None for r in rows):
-        print(f"WARNING: {sum(r['_m'] is None for r in rows)} run(s) lack the fields for metric '{a.metric}' and count as 0.")
+    missing = missing_figures(rows)
+    if missing:
+        warn_missing(missing, a.metric)
+    warn_unused_library(rows)
     print("\nOverall:", {k: {m: (round(v, 4) if v is not None else None) for m, v in d.items()} for k, d in summ.items()})
     print("(lint_rate is reported only; it is not part of the decision rule.)")
 
@@ -115,6 +142,7 @@ def main() -> None:
         rel = [(b - a_) / a_ for a_, b in pairs]
         med_change = statistics.median(rel) if rel else None
         print(f"\nPaired tasks with passes in A and B: {len(pairs)}")
+        report_left_out(table)
         if med_change is not None:
             print(f"Median per-task change in {a.metric} per pass, B vs A: {med_change:+.1%}")
             wins = sum(r < 0 for r in rel)
@@ -124,7 +152,7 @@ def main() -> None:
         cond_c = ("C" in arms and summ["B"]["median_cost_per_pass"] < summ["C"]["median_cost_per_pass"]
                   and summ["B"]["pass_rate"] >= summ["C"]["pass_rate"])
         print(f"\nDecision rule: cost -20% {cond_cost} | pass rate held {cond_pass} | beats C {cond_c}")
-        print("GO" if cond_cost and cond_pass and cond_c else "NO-GO (or not enough data)")
+        print("GO" if cond_cost and cond_pass and cond_c and not missing else "NO-GO (or not enough data)")
         if "C" in arms and not cond_c and cond_cost:
             print("Note: if C matches B, a better CLAUDE.md is the cheaper answer.")
 
