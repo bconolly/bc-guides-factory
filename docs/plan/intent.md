@@ -1,28 +1,13 @@
-# Intent: state machines for the workflow and the template
+# Intent: state machines as design guidance
 
-## Goal
-Model the workflow's lifecycles as explicit state machines, so illegal transitions are impossible, quality is provable, and agents read a compact state instead of prose.
-
-## Scope
-- The workflow itself: task lifecycle, plan approval, slice judging, later the unattended run.
-- Template guidance for projects Armature installs: a skill and a `tdd` addition that have the developer write the transition table first.
-
-## Success
-- Illegal transitions are rejected by one engine and by tests.
-- Property tests (random walks) show the invariants hold.
-- Diagrams are generated from the tables and CI fails on drift.
-- Every transition is recorded (who, when, evidence).
-- Agents read a compact state file, not progress prose.
+The owner planned a state machine engine for the workflow on 20/12/2026. On 29/12/2026 the owner changed it to guidance ("it's a design philosophy and better helps guide the factory toward outcomes but happy for it to be guidance"). The engine is gone. The `magos` says when to write a state table, and the `tdd` guide says how to test it. See FEAT-yagni at the end of this file.
 
 ## Decisions (owner, 20/12/2026)
-- Tables live under `docs/machines/` (agents can edit them after plan approval).
-- Store: hybrid. SQLite is the working store (atomic transitions); a JSONL export is committed for reviewable history.
-- First slice: S1 task lifecycle.
-- Parallel items (owner, 20/12/2026): features and bugs progress in parallel on separate branches or worktrees, each with its own plan, marker, `progress.md` and `deferred.md` under `docs/plan/items/<id>/`. The gate picks the item from the branch name `item/<id>`. Projects with no `docs/plan/items/` folder behave as today. Slice P1 comes before S1. Detail: `parallel-items-proposal.md`.
+- Parallel items (owner, 20/12/2026): features and bugs progress in parallel on separate branches or worktrees, each with its own plan, marker, `progress.md` and `deferred.md` under `docs/plan/items/<id>/`. The gate picks the item from the branch name `item/<id>`. Projects with no `docs/plan/items/` folder behave as today. Detail: `parallel-items-proposal.md`.
 
 # Long runs (S10 to S14), added 20/12/2026
 
-The owner confirmed this intent on 20/12/2026. It is kept beside the state machines intent above; both are live.
+The owner confirmed this intent on 20/12/2026. It is kept beside the state machines intent above.
 
 ## Intent: trustworthy long-running unattended runs
 
@@ -304,3 +289,15 @@ Out of scope: `install.ps1`, which S31 replaces with a script that runs `install
 Five gaps in the written instructions are closed. The agent now copies the one-review line into the plan, waits for tests before it pushes to an open pull request or closes a feature, never reuses a fix number, looks for known issues before planning a bug fix, and plans timeouts, retries, circuit breakers and health checks for each API. Success: FEAT-workflow-rules/AC-1 to FEAT-workflow-rules/AC-6.
 
 Out of scope: any change to a hook, setting, approval rule or turn cap. Dropped by the owner on 27/12/2026: the test for denied commands, renaming fix ids, and the extra bugfix branch check.
+
+# Review once per slice (FEAT-review-once), added 29/12/2026
+
+Every task used to get both reviewers and up to three rounds, and later rounds rarely found anything serious. Now a slice with nothing sensitive in it is normally reviewed once, by both reviewers, and only something serious starts another round. Sensitive work keeps a review for every task. After a trial on one real slice, the owner chose on 29/12/2026 to make one review the normal choice. The results are in `docs/evals.md`. Success: FEAT-review-once/AC-1 to FEAT-review-once/AC-10.
+
+Out of scope: any change to a hook, to the test rules or to who may approve.
+
+# Build only what is needed now (FEAT-yagni), added 29/12/2026
+
+Parts of Armature that nothing used are removed, because unused code still has to be tested, reviewed and kept up to date. The agents are told to plan only what is needed. The state machine engine, the benchmark pilot and the hill-climb tools are gone. `replay.sh` and the eval tasks stay.
+
+Out of scope: `capabilities/autonomous`, the hooks, the reviewers' instructions and the AI pentest agent, which the owner keeps ("Not yet, keep it"). Postponed: the spending gateway ("Maybe later"). Dropped: a YAML header on every file ("If not, happy for it to go").

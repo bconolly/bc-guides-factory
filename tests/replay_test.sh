@@ -153,6 +153,20 @@ check "...and the link target is untouched" test "$(cat "$W/victim/plan/plan.md"
 
 check "git_config_unsafe treats a git error as unsafe" git_config_unsafe "$W/not-a-repo-$$"
 check "git_config_unsafe passes a clean repo" bash -c 'source "$1"; ! git_config_unsafe "$2"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$F"
+unsafe_config() {
+  rm -rf "$W/cfg"; git init -q "$W/cfg" && git -C "$W/cfg" config "$1" "$2" && git_config_unsafe "$W/cfg"
+}
+for k in filter.x.clean include.path includeIf.gitdir:/nowhere/.path core.hooksPath core.sshCommand extensions.partialClone remote.origin.promisor; do
+  check "git_config_unsafe flags a repository config that sets $k" unsafe_config "$k" true
+done
+mkdir -p "$W/rs/o/builder" "$W/rs/k"; ln -s "$W/rs/nowhere" "$W/rs/dangling"
+resolve_refused() { local out; out=$(bash -c 'source "$1"; resolve "$2"' _ "$ROOT/capabilities/_lib/git-safe.sh" "$1" 2>&1); [ $? = 2 ] && grep -qF -- "$2" <<<"$out"; }
+check "resolve refuses a dangling link in a path" resolve_refused "$W/rs/dangling/x" "dangling symbolic link"
+check "resolve refuses .. in a part that does not exist yet" resolve_refused "$W/rs/o/new/../h" "does not exist yet"
+check "resolve follows .. through folders that exist and keeps the part still to be made" test "$(resolve "$W/rs/o/builder/../../k/new")" = "$W/rs/k/new"
+nest_refused() { local rc=0; (nested "$1" "$2" one two) 2>/dev/null || rc=$?; [ "$rc" = 2 ]; }
+check "nested refuses equal paths, a path inside the other and one that holds it" eval 'nest_refused /a/b /a/b && nest_refused /a/b/c /a/b && nest_refused /a /a/b'
+check "nested lets two separate paths pass, a shared name prefix included" nested /a/b /a/bc one two
 check "gitx ignores GIT_DIR from the environment" bash -c 'source "$1"; GIT_DIR=/nonexistent gitx -C "$2" rev-parse HEAD >/dev/null' _ "$ROOT/capabilities/_lib/git-safe.sh" "$F"
 for v in GIT_COMMON_DIR GIT_CONFIG_PARAMETERS GIT_CEILING_DIRECTORIES GIT_CONFIG_KEY_3 GIT_CONFIG_VALUE_3; do
   check "git_safe_env drops an owner-set $v" bash -c 'source "$1"; export "$2=/owner"; ! git_safe_env env | grep -q "^$2="' _ "$ROOT/capabilities/_lib/git-safe.sh" "$v"
@@ -706,7 +720,7 @@ mkrun; honest; RB2="$W/bin2"; mkdir -p "$RB2"; cp "$RB/claude" "$RB2/claude"
 LATE="$RH/.armature-grade/late/secret"; late_task "$LATE"
 check "hide (real srt): another replay's grading copy made after grading started is not readable from the check" late_folder "$LATE"
 check "hide (real srt): ...so that check passed too and the grade is pass" grep -qx "grade: pass" "$RW/ET-1-before-1/grade.txt"
-pilot_shape() {
+grade_folder_shape() {
   local r="$RH/pw" late="$RH/pw/late" k="$RH/pw/keep" i
   rm -rf "$r"; mkdir -p "$k" "$r/old"; echo ok > "$k/mine"; echo old > "$r/old/s"
   ( cd "$k" && ARMATURE_SANDBOX=srt ARMATURE_SRT="$(command -v srt)" bash "$ROOT/capabilities/_lib/sandbox.sh" --hide "$r" --allow-read "$k" offline "$k" -- \
@@ -715,7 +729,7 @@ pilot_shape() {
   sleep 1; mkdir -p "$late"; echo secret > "$late/s"; touch "$k/go"
   wait "$p"
 }
-check "hide (real srt): the grade folder inside a hidden work folder stays readable, and its siblings, old or made later, do not" pilot_shape
+check "hide (real srt): the grade folder inside a hidden work folder stays readable, and its siblings, old or made later, do not" grade_folder_shape
 world "$W0"
 
 mkdir -p "$W/wt" && git init -q "$W/wt/main" && git -C "$W/wt/main" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m m && git -C "$W/wt/main" worktree add -q "$W/wt/linked"
@@ -748,6 +762,13 @@ for n in DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH RUSTC_WRAPPER RUSTFLAGS CARGO_T
   check "pass env: $n is refused for grading" bash -c "$(declare -f passenv); ROOT='$ROOT'; W='$W'; passenv $n '$n=x'; [ \$? = 1 ] && grep -q '$n' '$W/pe/err'"
 done
 check "readme: the manifest and reserved-name lists are not copied, only pointed to" bash -c 'r="$1/capabilities/benchmark/replay/README.md"; grep -q "GRADE_MANIFEST_RE" "$r" && grep -q "pass_env_reserved" "$r" && ! grep -q "conftest.py" "$r" && ! grep -q "RUSTUP_TOOLCHAIN" "$r" && ! grep -q "cannot force a pass" "$r"' _ "$ROOT"
+check "grade env: the check gets its own HOME, TMPDIR and an empty CARGO_HOME" bash -c 'source "$1/capabilities/_lib/grade-env.sh"; grade_env "$2/g3" && for v in "HOME=$2/g3/home" "CARGO_HOME=$2/g3/cargo_home" "TMPDIR=$2/g3/tmp"; do printf "%s\n" "${GRADE_ENV[@]}" | grep -qxF "$v" || exit 1; done; [ -z "$(ls -A "$2/g3/cargo_home")" ]' _ "$ROOT" "$W/dots"
+BR="$ROOT/capabilities/benchmark/README.md"
+check "readme: a srt that will not start is not to be bypassed, with the known Ubuntu 26.04 case" bash -c 'for t in "## If the sandbox will not start" "do not bypass the sandbox" "Ubuntu 26.04" "0.0.83" setgroups "not proven" ubuntu-24.04 ARMATURE_SANDBOX=none "throwaway machine"; do grep -qF -- "$t" "$1" || { echo "README lacks: $t"; exit 1; }; done' _ "$BR"
+check "readme: replay's sandbox refusal points at that section" grep -qF 'capabilities/benchmark/README.md, \"If the sandbox will not start\"' "$REPLAY"
+check "readme: grading on a Mac is said to be untested" grep -qF "Grading on a Mac uses \`srt\`'s macOS sandbox, which has not been tested with replay." "$BR"
+check "readme: replay needs setsid, and where it comes from is said" bash -c 'grep -q "need[s]* \`setsid\`" "$1" && grep -q util-linux "$1"' _ "$BR"
+check "readme: the autonomous runner needs setsid or perl" grep -q 'needs `setsid` or `perl`' "$ROOT/capabilities/autonomous/README.md"
 mkdir -p "$W/dots/root/vis" "$W/dots/keep"
 check "hide: a root that holds the kept folder is hidden whole with the kept folder allowed back, so no entry name can slip past" bash -c 'source "$1/capabilities/_lib/grade-env.sh"; GRADE_HIDES=(); grade_hide_around "$2/root" "$2/root/vis"; [ "${GRADE_HIDES[*]}" = "--hide $2/root --allow-read $2/root/vis" ] && GRADE_HIDES=() && grade_hide_around "$2/root" "$2/keep" && [ "${GRADE_HIDES[*]}" = "--hide $2/root" ]' _ "$ROOT" "$W/dots"
 
@@ -774,22 +795,19 @@ await() { local i; for i in $(seq 50); do [ -s "$PID" ] && return 0; command sle
 case "$1" in
   stop|grace) proc_spawn bash "$TREE" "$PID"; await || exit 1; proc_stop "$PROC_PID" ${2:+"$2"} ;;
   replay) source "$REPLAY"; proc_spawn bash "$TREE" "$PID"; child=$PROC_PID; await || exit 1; stop_child; child="" ;;
-  capped) sleep() { await || return 1; command sleep "$@"; }; source <(sed -n '/^capped()/,/^}/p' "$PILOT"); capped "$TIMED" 1 bash "$TREE" "$PID" ;;
 esac
 EOS
 gone() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null); [ -z "$s" ] || [[ "$s" == Z* ]]; }
 kill_by_group() { grep -q KILL "$KL" && ! grep KILL "$KL" | grep -qE '(^| )[0-9]+( |$)'; }
 tree_run() {
-  rm -f "$W/tree.pid" "$W/kill.log" "$W/timed.out"
-  PROC="$PROC" KL="$W/kill.log" TREE="$W/tree.sh" PID="$W/tree.pid" REPLAY="$REPLAY" PILOT="$ROOT/capabilities/benchmark/run-pilot.sh" TIMED="$W/timed.out" bash "$W/tree_run.sh" "$@"
+  rm -f "$W/tree.pid" "$W/kill.log"
+  PROC="$PROC" KL="$W/kill.log" TREE="$W/tree.sh" PID="$W/tree.pid" REPLAY="$REPLAY" bash "$W/tree_run.sh" "$@"
   [ -s "$W/tree.pid" ] && gone "$(cat "$W/tree.pid")" && KL="$W/kill.log" kill_by_group
 }
 check "proc: stop kills a descendant that ignores TERM in a group of its own, by group not by pid" tree_run stop
 check "proc: stop with a grace period does the same" tree_run grace 1
 check "proc: replay's stop_child is that helper, so it kills by group too" tree_run replay
-check "proc: run-pilot's capped stops its tree by group when the time is up" tree_run capped
-check "proc: ...and marks the timeout" test -e "$W/timed.out"
-check "proc: setsid and the group stop live once, in proc.sh" bash -c '[ "$(grep -l setsid "$1"/capabilities/benchmark/replay.sh "$1"/capabilities/benchmark/run-pilot.sh "$1"/capabilities/_lib/*.sh | wc -l)" = 1 ] && grep -q setsid "$1/capabilities/_lib/proc.sh"' _ "$ROOT"
+check "proc: setsid and the group stop live once, in proc.sh" bash -c '[ "$(grep -l setsid "$1"/capabilities/benchmark/replay.sh "$1"/capabilities/_lib/*.sh | wc -l)" = 1 ] && grep -q setsid "$1/capabilities/_lib/proc.sh"' _ "$ROOT"
 
 source "$ROOT/tests/fixtures/no-setsid.sh"; no_setsid_bin "$W/nosetsid"; no_setsid_bin "$W/nospawner" perl
 nospawner_spawn() { rm -f "$W/ran"; PATH="$W/nospawner" "$BASH" -c 'source "$1"; proc_spawn touch "$2"; echo "rc=$? pid=${PROC_PID:-}"; wait' _ "$PROC" "$W/ran" 2>&1; }
@@ -828,6 +846,7 @@ printf '#!/bin/sh\ncp "$2" %s/settings.json\n' "$W/sb" > "$W/sb/srt"; chmod +x "
 sandbox_settings() { PATH="$W/sb/bin:$PATH" ARMATURE_SRT="$W/sb/srt" bash "$ROOT/capabilities/_lib/sandbox.sh" "$@" offline "$W/sb/w" -- true && jq -e "$JQ" "$W/sb/settings.json" >/dev/null; }
 JQ='.filesystem.allowRead == ["/r/keep"] and (.filesystem.denyRead | index("/r") != null)' check "sandbox: --allow-read goes to allowRead and --hide to denyRead" sandbox_settings --hide /r --allow-read /r/keep
 JQ='.filesystem.allowRead == []' check "sandbox: allowRead is empty when no --allow-read is given" sandbox_settings
+JQ='.network.allowedDomains == []' check "sandbox: offline mode allows no network" sandbox_settings
 
 BASELINE=$(sed -n 's/^Baseline: //p' "$ROOT/docs/harness-changes.md")
 REAL_RT="$W/real-runner"; mkdir -p "$REAL_RT" "$W/real-bin"
