@@ -12,7 +12,7 @@ A supporting file for the `tdd` skill, not a skill. A property test states what 
 - Idempotence: doing it twice equals doing it once.
 - Oracle: compare against a simple, slow version.
 - Never panics or throws on any input.
-- Only legal transitions: no sequence of events reaches an illegal state.
+- State machine: try every state with every event. A move in the table gives the listed state; any other is refused and changes nothing. No sequence of events reaches an illegal state, and an end state can be reached from every state.
 
 ## Rust
 - Add `proptest` as a dev-dependency of the domain crate and use the `proptest!` macro.
