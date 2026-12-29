@@ -1,6 +1,6 @@
 # Architecture: show weakened tests apart from protected files (FEAT-check-split)
 
-Status: draft, not approved. Checked against main at `86ebb05`.
+Status: approved by the owner on 29/12/2026. Checked against main at `86ebb05`.
 
 ## How to run it
 

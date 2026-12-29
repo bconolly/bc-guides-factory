@@ -1,6 +1,6 @@
 # UX: show weakened tests apart from protected files (FEAT-check-split)
 
-Status: draft, not approved. No screens.
+Status: approved by the owner on 29/12/2026. No screens.
 
 ## In the list of checks on a pull request
 

@@ -1,6 +1,6 @@
 # Intent: show weakened tests apart from protected files (FEAT-check-split)
 
-Status: draft, not approved.
+Status: approved by the owner on 29/12/2026.
 
 ## Problem
 

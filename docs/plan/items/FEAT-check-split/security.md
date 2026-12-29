@@ -1,6 +1,6 @@
 # Security plan: show weakened tests apart from protected files (FEAT-check-split)
 
-Status: draft, not approved. No sign-in, role, secret, permission, network call or dependency is added. The workflow keeps its read-only token.
+Status: approved by the owner on 29/12/2026. No sign-in, role, secret, permission, network call or dependency is added. The workflow keeps its read-only token.
 
 ## STRIDE table
 

@@ -1,6 +1,6 @@
 # Plan: show weakened tests apart from protected files (FEAT-check-split)
 
-Status: draft, not approved. AC ids are local to this item; outside its folder write `FEAT-check-split/AC-1`.
+Status: approved by the owner on 29/12/2026. AC ids are local to this item; outside its folder write `FEAT-check-split/AC-1`.
 
 ## Intent
 
@@ -63,4 +63,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays
 - [x] Costs considered: Cost section above
 - [x] CI planned and deployment assessed: CI and deployment section above; not deployed
-- [ ] Plan approved
+- [x] Plan approved: "Approve the plan", 29/12/2026, for code edits on `claude/project-thread-e3c0nd`
