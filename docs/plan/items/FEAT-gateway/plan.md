@@ -1,5 +1,7 @@
 # Plan
 
+Status: postponed by the owner on 29/12/2026 ("Maybe later"). Look again after the first real unattended run.
+
 ## Intent
 
 Item `FEAT-gateway`. Its unfinished tasks and their criteria, ids and wording unchanged, from `docs/plan/archive/root-20261225/plan.md`.
