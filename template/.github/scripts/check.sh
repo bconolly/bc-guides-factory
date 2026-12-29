@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-patterns.sh" || { echo "check.sh: check-patterns.sh missing" >&2; exit 2; }
 shopt -s nocasematch
+link_path=() link_to=() behind_at=() behind_as=() links_cut=""
 
 usage() {
   echo "check.sh: $1" >&2
@@ -33,6 +34,7 @@ init_checks() {
   overall=0
   changed=()
   while IFS= read -r -d '' st && IFS= read -r -d '' path; do changed+=("$st:$path"); done < <(gd --name-status -z "$base" "$head")
+  follow_links
 }
 
 g() { git --no-replace-objects -c core.fsmonitor=false -c core.hooksPath=/dev/null -c diff.external= -c core.attributesFile=/dev/null -c color.ui=never -c advice.graftFileDeprecated=false -C "$project" "$@"; }
@@ -65,12 +67,81 @@ check_tests() {
   if [ -z "$bad" ]; then pass tests-unchanged; else fail tests-unchanged "$bad"; fi
 }
 
+protected_path() { [[ "$1" =~ $PROTECTED || "${1#"$prefix"}" =~ $PROTECTED ]]; }
+protected_link() {
+  local under
+  for under in '' / /plan.md /x/plan.md /plan/plan.md; do ! protected_path "$1$under" || return 0; done
+  return 1
+}
+
+below() {
+  if [ -z "$2" ]; then rest=/$1; elif [[ "$1" == "$2" || "$1" == "$2"/* ]]; then rest=${1:${#2}}; else return 1; fi
+}
+
+resolve_link() {
+  local left=$2 part dir=""
+  [[ $left != /* ]] || return 1
+  [[ $1 != */* ]] || dir=${1%/*}
+  while [ -n "$left" ]; do
+    part=${left%%/*}
+    [[ $left == */* ]] && left=${left#*/} || left=""
+    case $part in
+      ''|.) ;;
+      ..) [ -n "$dir" ] || return 1; [[ $dir == */* ]] && dir=${dir%/*} || dir="" ;;
+      *) dir=${dir:+$dir/}$part ;;
+    esac
+  done
+  resolved=$dir
+}
+
+behind() {
+  local i
+  for ((i=0; i<${#behind_at[@]}; i++)); do [[ "${behind_at[i]}" != "$1" || "${behind_as[i]}" != "$2" ]] || return 0; done
+  behind_at+=("$1"); behind_as+=("$2")
+}
+
+follow_links() {
+  local ref meta path sha resolved rest at as to i n
+  link_path=() link_to=() behind_at=() behind_as=() links_cut=""
+  for ref in "$base" "$head"; do
+    while IFS= read -r -d '' meta; do
+      path=${meta#*$'\t'} sha=${meta%%$'\t'*}
+      [[ $meta == 120000\ * ]] || continue
+      resolve_link "$path" "$(g cat-file blob "${sha##* }")" || resolved=//
+      link_path+=("$path"); link_to+=("$resolved")
+      ! protected_link "$path" || behind "$resolved" "$path"
+    done < <(g ls-tree -r -z --full-tree "$ref")
+  done
+  for ((n=0; n<${#behind_at[@]}; n++)); do
+    [ "$n" -lt 500 ] || { links_cut=1; return; }
+    at=${behind_at[n]} as=${behind_as[n]}
+    for ((i=0; i<${#link_path[@]}; i++)); do
+      if below "${link_path[i]}" "$at"; then behind "${link_to[i]}" "$as$rest"
+      elif below "$at" "${link_path[i]}"; then to=${link_to[i]}$rest; behind "${to#/}" "$as"
+      fi
+    done
+  done
+}
+
+reaches_protected() {
+  local i rest seen is_link=""
+  for ((i=0; i<${#link_path[@]}; i++)); do [[ "$1" != "${link_path[i]}" ]] || is_link=1; done
+  if [ -n "$is_link" ]; then ! protected_link "$1" || return 0; else ! protected_path "$1" || return 0; fi
+  for ((i=0; i<${#behind_at[@]}; i++)); do
+    below "$1" "${behind_at[i]}" || continue
+    seen=${behind_as[i]}$rest; seen=${seen#/}
+    if [ -z "$rest" ] || [ -n "$is_link" ]; then ! protected_link "$seen" || return 0; else ! protected_path "$seen" || return 0; fi
+  done
+  return 1
+}
+
 check_protected() {
   local e path bad=""
   for e in ${changed[@]+"${changed[@]}"}; do
     path=${e#*:}
-    [[ "$path" =~ $PROTECTED || "${path#"$prefix"}" =~ $PROTECTED ]] && bad="$bad $path"
+    ! reaches_protected "$path" || bad="$bad $path"
   done
+  [ -z "$links_cut" ] || bad="$bad too-many-protected-links"
   if [ -z "$bad" ]; then pass protected-untouched; else fail protected-untouched "changed:$bad"; fi
 }
 check_symlinks() {

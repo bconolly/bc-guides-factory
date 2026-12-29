@@ -36,7 +36,7 @@ tracked() {
           120000 | 160000) [ "$tag" = H ] || found "$path" ;;
           *) [ "$tag" = H ] || check_path "$path" ;;
         esac
-        if [ "${entry:2:6}" = 120000 ] && is_protected "$path"; then
+        if [ "${entry:2:6}" = 120000 ] && protected_link "$path"; then
           [ -e "$project/$path" ] || found "$path"
           links+=("$path")
         fi ;;
@@ -105,7 +105,7 @@ main() {
   done
   unset PROTECTED
   . "$project/$dir/check.sh" || die 'cannot load check.sh'
-  declare -F g clean check_protected >/dev/null || die 'check.sh lacks a function this needs'
+  declare -F g clean check_protected protected_link >/dev/null || die 'check.sh lacks a function this needs'
   [ -n "${PROTECTED:-}" ] || die 'PROTECTED is empty'
   [[ x =~ $PROTECTED ]]
   [ $? -le 1 ] || die 'PROTECTED is not a valid pattern'
