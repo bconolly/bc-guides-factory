@@ -4,24 +4,24 @@ No screens. The owner sees the task list below, a cost figure before each paid s
 
 ## Proposed tasks, for the owner to approve
 
-Each starts from the commit before the finished one. "Library entry" is the one expected to help, written down before any run. Full commit ids go in each `task.env`.
+Each starts from the commit before the finished one. "Library entry" is the one expected to help, written down before any run.
 
-| Id | Finished commit | Work | Library entry |
-|---|---|---|---|
-| rust-01 | `e409544` | Server settings from environment variables, database address hidden in errors | `rust-config-from-env` |
-| rust-02 | `0dc2296` | Sign-in, MFA and invite-link settings, unsafe algorithms refused | `rust-config-from-env` |
-| rust-03 | `3fb4604` | Club name, email and role rules | `rust-serde-validated-newtype`, `rust-error-enum-no-dependencies` |
-| rust-04 | `20b553c` | Invite token, its lifecycle and the accept decision | `rust-error-enum-no-dependencies`, `rust-table-driven-tests` |
-| rust-05 | `0164c22` | Club service over storage ports | `rust-port-trait-async-use-case`, `rust-trait-fake-for-tests` |
-| rust-06 | `bd2a0a0` (tests in `1875ebd`) | Postgres storage for people, clubs and members | `rust-sqlx-query-as-repo` |
-| rust-07 | `64971f2` | Postgres invites and the accept transaction | `rust-sqlx-query-as-repo` |
-| rust-08 | `451e7fa` | Header-read timeout and a bounded shutdown | `rust-tokio-cancellation-token` |
-| rust-09 | `3d8d5c3` | Routes to create a club and list its members | `rust-axum-handler-apperror` |
-| rust-10 | `ef5f05b` | Invite and accept routes with one identical 404 | `rust-axum-handler-apperror` |
-| rust-11 | `2a5d029` | `GET /v1/me/clubs`, from route to database | `rust-axum-handler-apperror`, `rust-sqlx-query-as-repo` |
-| rust-12 | `3a8264e` | Health routes, request timeout and body limit | `rust-axum-handler-apperror` |
+| Id | Work | Library entry |
+|---|---|---|
+| rust-01 | Server settings from environment variables, database address hidden in errors | `rust-config-from-env` |
+| rust-02 | Sign-in, MFA and invite-link settings, unsafe algorithms refused | `rust-config-from-env` |
+| rust-03 | Club name, email and role rules | `rust-serde-validated-newtype`, `rust-error-enum-no-dependencies` |
+| rust-04 | Invite token, its lifecycle and the accept decision | `rust-error-enum-no-dependencies`, `rust-table-driven-tests` |
+| rust-05 | Club service over storage ports | `rust-port-trait-async-use-case`, `rust-trait-fake-for-tests` |
+| rust-06 | Postgres storage for people, clubs and members | `rust-sqlx-query-as-repo` |
+| rust-07 | Postgres invites and the accept transaction | `rust-sqlx-query-as-repo` |
+| rust-08 | Header-read timeout and a bounded shutdown | `rust-tokio-cancellation-token` |
+| rust-09 | Routes to create a club and list its members | `rust-axum-handler-apperror` |
+| rust-10 | Invite and accept routes with one identical 404 | `rust-axum-handler-apperror` |
+| rust-11 | A list route, from route to database | `rust-axum-handler-apperror`, `rust-sqlx-query-as-repo` |
+| rust-12 | Health routes, request timeout and body limit | `rust-axum-handler-apperror` |
 
-Spares, if one does not qualify: `52c2e64` (refuse blank club names) and `957508a` (Postgres pool and readiness check).
+Two spares were picked in case one does not qualify.
 
 Checked on 29/12/2026, with no Claude run: the finished code of all 12 tasks and both spares builds, and all its own tests pass on Rust 1.97.0 and Postgres 16. Whether the hidden tests fail at each start is checked later, in T3 to T5.
 
