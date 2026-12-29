@@ -8,3 +8,8 @@
 overlap FEAT-false-pass go ahead, 29/12/2026: "Go ahead of all three"
 overlap FEAT-tidy go ahead, 29/12/2026: "Go ahead of all three"
 overlap FEAT-yagni go ahead, 29/12/2026: "Go ahead of all three"
+overlap FEAT-close go ahead, 29/12/2026: "Go ahead of all five"
+overlap FEAT-false-pass go ahead, 29/12/2026: "Go ahead of all five"
+overlap FEAT-quick-wins go ahead, 29/12/2026: "Go ahead of all five"
+overlap FEAT-security-gaps go ahead, 29/12/2026: "Go ahead of all five"
+overlap FEAT-tidy go ahead, 29/12/2026: "Go ahead of all five"
