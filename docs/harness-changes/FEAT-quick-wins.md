@@ -4,3 +4,8 @@
 |---|---|---|---|---|---|---|
 | 29/12 | QW1 | FEAT-quick-wins-T1 | install.sh | changed | Both text filters also remove C1 controls and bidi overrides, until none is left. The missing-folder message, the command to run again and the project name offered at the prompt no longer print them. | AC-1, AC-2 |
 | 29/12 | QW1 | FEAT-quick-wins-T1 | tests/install_test.sh | changed | Adds tests and a property for the two filters and the paths through the installer. Two existing checks now expect these characters to be removed too. No check is removed. | AC-1, AC-2 |
+| 29/12 | QW1 | FEAT-quick-wins-T2 | capabilities/autonomous/run.sh | changed | The unattended prompt states the budget, turn and time caps of the run. Enforcement is unchanged. | AC-3, AC-4 |
+| 29/12 | QW1 | FEAT-quick-wins-T3 | template/CLAUDE.md | changed | Adds the approval marker rule and says the fakes rule covers the first failing run. Guidance only. | AC-5, AC-6 |
+| 29/12 | QW1 | FEAT-quick-wins-T3 | CLAUDE.md | changed | The same two sentences as the template. | AC-5, AC-6 |
+| 29/12 | QW1 | FEAT-quick-wins-T3 | docs/evals.md | changed | Adds the eval for fakes on the first failing run, not yet shown. | AC-6 |
+| 29/12 | QW1 | FEAT-quick-wins-T3 | tests/template_test.sh | changed | Adds static checks for both rules and the eval row, and raises the template CLAUDE.md limit from 2150 to 2400 as the plan approved. A section helper now serves the new checks and an existing one. No check is removed. | AC-5, AC-6 |

@@ -19,8 +19,9 @@ Built with the "Beyond vibe coding" workflow. The build plan for this project is
 ## Never (rules, because these can't be taken back)
 - Never commit secrets, tokens or `.dev.vars`. Secrets live in platform secrets and CI secrets.
 - Never log tokens, API keys or presigned URLs.
-- Never post to a real external account from tests. Use fakes.
+- Never post to a real external account from tests. Use fakes. This includes the first failing run: the old code doesn't know about your fake yet, so replace the network call itself.
 - Never add a dependency without checking it exists, is maintained and is the intended package.
+- Never write an `APPROVED` marker, or delete one outside a skill's own step, without the owner's yes in this session.
 
 ## Review loop
 - Any failed check goes back to the techmarine. After three review turns, stop and ask the owner before continuing.
