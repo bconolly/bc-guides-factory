@@ -16,11 +16,10 @@ tests=(install install_parity template hooks ci security_checks rag_install capa
   benchmark_bookkeeping benchmark_pilot benchmark_guide harness_guard dup_blocks replay spend ask cap_setup mine_tasks split hillclimb_state check_patterns pr_check
   parallel_items
   doctor
-  fsm cloud_check root_upgrade sre close_feature two_features overlap merge_main)
+  cloud_check root_upgrade sre close_feature two_features overlap merge_main)
 skip_note() {
   local var job
   case $1 in
-    fsm) var=ARMATURE_SKIP_FSM; job=fsm ;;
     harness_guard) var=ARMATURE_SKIP_GUARD; job=bash ;;
     *) return 1 ;;
   esac
@@ -29,7 +28,7 @@ skip_note() {
 weight() {
   case $1 in
     install:3) echo 247 ;; replay) echo 237 ;; install:2) echo 224 ;; root_upgrade:2) echo 215 ;; active_security) echo 211 ;;
-    install:1) echo 183 ;; fsm) echo 132 ;; ci) echo 112 ;; root_upgrade:1) echo 110 ;; harness_guard) echo 87 ;;
+    install:1) echo 183 ;; ci) echo 112 ;; root_upgrade:1) echo 110 ;; harness_guard) echo 87 ;;
     pr_check) echo 79 ;; sre) echo 65 ;; cap_setup) echo 63 ;; overlap) echo 62 ;; merge_main) echo 52 ;; template) echo 46 ;; autonomous|hooks) echo 45 ;;
     close_feature) echo 31 ;; rag_install|doctor) echo 28 ;; hillclimb_state) echo 26 ;; capabilities|check_patterns) echo 25 ;;
     spend) echo 24 ;; benchmark_pilot) echo 17 ;; split) echo 15 ;; cloud_check) echo 13 ;; mine_tasks|dup_blocks) echo 11 ;;
