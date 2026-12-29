@@ -200,7 +200,7 @@ out_file=$(mktemp) || refuse "cannot create a temp file"
 err_file=$(mktemp) || refuse "cannot create a temp file"
 
 outcome="INTERRUPTED"; detail="claude was started and the runner did not finish"; code=6
-proc_ok || refuse "$PROC_NEEDS_SETSID"
+proc_ok || refuse "$PROC_NEEDS_SPAWNER"
 claude_argv "$prompt" "$EFFECTIVE" --max-turns "$turns" --max-budget-usd "$budget" --output-format json || refuse "claude_env has not run"
 pushd "$project" >/dev/null || refuse "cannot enter the project"
 proc_spawn "${CLAUDE_CMD[@]}" </dev/null >"$out_file" 2>"$err_file" || refuse "cannot start claude"

@@ -709,6 +709,15 @@ Added 27/12/2026. The full design is in the item's archived `architecture.md`. `
 - **Only `check` is meant to be a required job.** A red `security` job warns the person merging.
 - **Upgrades:** an edited `ci.yml` and an existing `CODEOWNERS` are kept, so the owner adds those lines by hand. The scripts arrive when unedited.
 
+# Unattended runs on a stock Mac (FEAT-mac-runner) architecture
+
+Added 27/12/2026.
+
+- **`capabilities/_lib/proc.sh`** is the one place that starts and stops process groups. It uses `setsid` when present, otherwise `perl` with `POSIX::setsid` and `exec`, which keeps the process ID. With neither, the runner refuses.
+- **Benchmark tools** (`replay.sh`, `run-pilot.sh`) still require real `setsid`, because they have other Mac gaps.
+- **CI:** the `macos` job in `test.yml` runs the three autonomous tests with `/bin/bash` and a fake claude.
+- **Not proven:** claude's login with the cleared environment, the macOS sandbox with these settings, and `git commit` inside it.
+
 # Plainer mockups from the artificer (FEAT-deslop) architecture
 
 Added 27/12/2026. The rules are in `.claude/agents/artificer.md` and its template copy, byte for byte the same. No other agent or skill repeats them.
@@ -727,3 +736,15 @@ Added 28/12/2026. The accepted forms are listed in `docs/installer.md`, the one 
 - **Unknown** when `jq` is missing or the file is not valid JSON. It is never reported as active.
 - **Saved copy:** `save_new` writes a template copy beside the owner's file, for `settings.harness.json` and `CLAUDE.harness.md`: only when nothing has that name, never through a link, and kept out of git.
 - **Limits:** only `Edit` and `Write` are checked, not `NotebookEdit`. Settings outside the project's `.claude/settings.json` are not checked. With `onFailure` left out or `"continue"`, a hook that crashes lets the edit through although the gate counts as active.
+
+# Five workflow rules (FEAT-workflow-rules) architecture
+
+Added 28/12/2026. Wording in four skills and one agent, byte for byte the same in `template/.claude/` and `.claude/`. No script, hook or setting changed. The exact wording is in those files.
+
+- **Review line:** `plan-approval` step 2 copies each `Review:` line from `architecture.md` into `plan.md` unchanged.
+- **Pushing:** `build-slice` step 2 holds a push to an open pull request until the required tests pass and the task's row is committed.
+- **Closing:** `close-feature` step 1 reads every check and workflow run on the latest commit. The `check` job may fail for protected files, because an item's own plan and marker are protected and it would otherwise fail on every item. A deleted, shortened or weakened test needs the owner's yes for each file.
+- **Fix numbers:** `build-slice` step 6 and `bugfix` step 4 take a number found in no `progress.md`, archives included.
+- **Known issues:** `bugfix` step 1 searches every `deferred.md` and every open `plan.md` first.
+- **Resilience:** `magos` plans the timeout, retry policy, circuit breaker and health endpoints for each outbound dependency and served API, or writes "n/a" with a reason.
+- **Limits:** these are instructions with text checks, not controls, so an agent can still miss one. Two branches can pick the same fix number. A close redone after a merge starts at step 5 and does not read the GitHub checks again. When GitHub cannot run the tests, a feature cannot close until they run.

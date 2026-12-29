@@ -461,6 +461,16 @@ Limits:
 - `.npmrc` and `.cargo/config.toml` can point installs at another server, and neither is checked.
 - Semgrep skips some folders and very large files by its own defaults, and a file it can only partly read is listed, not failed.
 
+## Unattended runs on a stock Mac (FEAT-mac-runner) STRIDE
+
+Added 27/12/2026. No sign-in, role, secret or dependency is added. `perl` is already on the host.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Mac runner: Runner to the claude process tree | Elevation of privilege: a process outlives the time cap or an interrupt | Same process group stop, started through `setsid` or `perl`; refuse when neither. A detached process can still outlive it | FEAT-mac-runner-T1 | mitigated: `tests/autonomous_test.sh` stop checks with and without `setsid`, 27/12/2026 |
+| Mac runner: Runner arguments to `perl` | Tampering: an argument or environment variable is read as code | Fixed program string, arguments passed to list-form `exec`, `PERL5OPT` and `PERL5LIB` cleared for the helper | FEAT-mac-runner-T1 | mitigated: `tests/autonomous_test.sh` argument property and PERL5 tests, 27/12/2026 |
+| Mac runner: macOS CI job to the repo | Information disclosure: the job reads a token | Read-only token, no secrets, pinned checkout with credentials not kept | FEAT-mac-runner-T1 | mitigated: `tests/ci_test.sh` macos job check; accepted by the owner, 27/12/2026 |
+
 # Plainer mockups from the artificer (FEAT-deslop) security
 
 Added 27/12/2026. No sign-in, role, secret, permission, tool, network call or dependency is added.
@@ -481,3 +491,16 @@ Added 28/12/2026. No sign-in, role, secret, permission, network call or dependen
 | Plan gate warning: Project's settings to the terminal | Tampering: odd text in the settings changes what the terminal shows | Fixed wording; no text from the settings is printed | FEAT-gate-warning-T1 | mitigated: `tests/install_test.sh` "gate: no text from the settings reaches the terminal", 28/12/2026 |
 
 Residual: settings outside the project can still turn hooks off, and they are not checked.
+
+# Five workflow rules (FEAT-workflow-rules) security
+
+Added 28/12/2026. No sign-in, role, secret, permission, network service or dependency is added. Who may approve, accept or merge does not change.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Workflow rules: Architecture file to the approved plan | Elevation of privilege: a changed or invented review line gives a sensitive slice less checking | Copied word for word, nothing added when there is none; the owner sees it before approving; `review-scope.sh` still sends protected paths back to per task | FEAT-workflow-rules-T1 | mitigated: `tests/template_test.sh` "plan-approval copies each review line into the plan and adds none (WR AC-1)", 28/12/2026 |
+| Workflow rules: GitHub results to the close | Tampering: a failed, missing or old result is taken as a pass, or the protected files exception hides another failure | Only the latest commit counts; anything unread stops the close; the exception covers only the `check` job of `PR check` with a complete log; the owner is shown the protected paths, and must accept each deleted, shortened or weakened test file by path | FEAT-workflow-rules-T1 | mitigated: `tests/template_test.sh` "close-feature stops before folding unless GitHub tests passed, but for protected files and accepted test changes (WR AC-3)", 28/12/2026 |
+| Workflow rules: Build record to the pull request | Repudiation: code is pushed for merging with no record of its reviews | No push to an open pull request before the row is committed | FEAT-workflow-rules-T1 | mitigated: `tests/template_test.sh` "build-slice pushes to an open pull request only with tests passed and the row committed (WR AC-2)", 28/12/2026 |
+| Workflow rules: Findings, plans and check logs to the agent | Tampering: text in them is followed as an instruction or taken as approval | Both new rules call it data; the owner's own answer is still needed | FEAT-workflow-rules-T1 | mitigated: `tests/template_test.sh` "bugfix searches known issues before planning a fix (WR AC-4)" and the WR AC-3 check above, 28/12/2026 |
+
+Residual: these are instructions, not controls, and the tests check their wording only. The plan gate, the pull request checks and the owner's merge stay as the controls.

@@ -78,6 +78,19 @@ jobs:
         run: |
           sudo apt-get install -y -qq nftables
           sudo env ARMATURE_E2E_REQUIRED=1 bash tests/active_security_egress_test.sh
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Unattended runner tests, under the bash and tools macOS ships
+        run: |
+          export PATH="/bin:$PATH"
+          for t in autonomous autonomous_settings autonomous_check; do
+            /bin/bash "tests/${t}_test.sh"
+          done
   rag-python:
     runs-on: ubuntu-latest
     timeout-minutes: 10

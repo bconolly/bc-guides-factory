@@ -55,7 +55,7 @@ check_args() {
   case "$work/" in "$prepared"/*|"$hidden_out"/*|"$source_dir"/*|"$results"/*) die "--work-dir must be outside the prepared, hidden, source and results folders" ;; esac
   [ -f "$factory/capabilities/autonomous/run.sh" ] && [ -f "$factory/install.sh" ] || die "--factory has no capabilities/autonomous/run.sh and install.sh"
   command -v jq >/dev/null || die "jq is required"
-  proc_ok || die "$PROC_NEEDS_SETSID"
+  proc_native_ok || die "$PROC_NEEDS_SETSID"
   [ -f "$results/order.txt" ] && [ -f "$results/key.txt" ] || die "--results-dir has no order.txt and key.txt"
   task=$(awk -v r="$run" '$1 == r {print $2}' "$results/order.txt")
   arm=$(awk -v r="$run" '$1 == r {print $2}' "$results/key.txt")

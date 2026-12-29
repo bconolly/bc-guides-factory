@@ -18,6 +18,7 @@ If `docs/plan/items/` exists, run `bash .claude/hooks/item-dir.sh` first. `item 
 ## Steps
 1. Read `docs/plan/intent.md`, `ux.md`, `architecture.md` and `security.md`. Stop and say so if any is missing.
 2. Assemble `docs/plan/plan.md` from them: intent, UX and acceptance criteria, architecture, security, cost, CI and deployment, and slices and tasks. Keep existing `BUG-<n>` rows and their AC ids.
+   - Copy each `Review: <slice id> once per slice, <reason>` line from `architecture.md` to `## Slices and tasks`, word for word. With none, add nothing.
    - Item mode: keep prose out of the Files column: a plain word that is a top-level folder counts as that folder.
 3. Go through the planning gate checklist in `plan.md`. Tick an item only with evidence, and write the evidence beside it. Leave an item unticked if there is none.
 4. Run `bash .claude/skills/plan-approval/check-owners.sh` (item mode: add `docs/plan/items/<id>/plan.md` as its argument). It prints `UNOWNED: AC-x, AC-y`, `UNOWNED: none` or `UNOWNED: no AC ids found` (treat that as a stop: the criteria are not written as `- AC-1: ...` lines). Show the owner every unticked item, every open STRIDE row, every cost marked "unknown", and every unowned AC id as an unticked item ("AC-x has no task and no Deferred reason"). An id is owned only by a task row or a line under "Deferred acceptance criteria" with a reason.

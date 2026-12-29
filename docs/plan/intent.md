@@ -283,6 +283,10 @@ The owner accepted the work on 27/12/2026 with FEAT-ci-gates/AC-3 open: see `ux.
 
 Out of scope: running these checks in this repo's own CI, `yarn`, `pnpm` and Python lock files, and fixing findings a project already has. Dropped by the owner on 27/12/2026 and on the backlog: protecting `docs/eval-tasks.md`.
 
+# Unattended runs on a stock Mac (FEAT-mac-runner), added 27/12/2026
+
+The unattended runner refused to start on macOS, which does not ship `setsid`. The owner approved the fix by card on 27/12/2026. It replaces the choice "Refuse, document" of 13/12/2026 for the runner only; the benchmark tools still require `setsid`. Success: FEAT-mac-runner/AC-1 to FEAT-mac-runner/AC-5.
+
 # Plainer mockups from the artificer (FEAT-deslop), added 27/12/2026
 
 The artificer has seven more rules, so its mockups have less text and decoration, no invented data, and the states and behaviour a build needs. They came from a public post and skill on fixing AI-generated UI, rewritten in our own words. The owner's words, 26/12/2026: "See what we can add to our UX agent". Success: FEAT-deslop/AC-1 to FEAT-deslop/AC-5.
@@ -294,3 +298,9 @@ Out of scope: installing that skill, its rules on tooltips, logos, icon sets and
 The installer keeps a project's own `.claude/settings.json`. If that file did not start the plan gate, nothing stopped code edits before a plan was approved, and the installer said only "Done". Now `install.sh` ends with a plain warning that says what is missing, or says it could not check. This was task S32-T1 of the safeguards work. Success: FEAT-gate-warning/AC-1 to FEAT-gate-warning/AC-4.
 
 Out of scope: `install.ps1`, which S31 replaces with a script that runs `install.sh`, and settings outside the project, which can also turn hooks off.
+
+# Five workflow rules (FEAT-workflow-rules), added 28/12/2026
+
+Five gaps in the written instructions are closed. The agent now copies the one-review line into the plan, waits for tests before it pushes to an open pull request or closes a feature, never reuses a fix number, looks for known issues before planning a bug fix, and plans timeouts, retries, circuit breakers and health checks for each API. Success: FEAT-workflow-rules/AC-1 to FEAT-workflow-rules/AC-6.
+
+Out of scope: any change to a hook, setting, approval rule or turn cap. Dropped by the owner on 27/12/2026: the test for denied commands, renaming fix ids, and the extra bugfix branch check.

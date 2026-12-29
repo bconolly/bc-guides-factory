@@ -4,7 +4,7 @@ An optional add-on for one run shape: the owner approves the plan (gate 1), the 
 
 **One plan only.** Unattended runs work only with a single `docs/plan/plan.md`. A project with one plan per feature has `docs/plan/items`, and the runner refuses it.
 
-**Status: unproven.** No real unattended run has happened yet. The first one is on a throwaway project, with the owner reading the whole diff. Mac and Linux only (WSL2 on Windows). Bash only. The runner needs `setsid` (from util-linux, present on most Linux; macOS does not ship it, so install a `setsid` from util-linux first). It stops the claude it started by process group, so without `setsid` it refuses to start (exit 2) and calls no model.
+**Status: unproven.** No real unattended run has happened yet. The first one is on a throwaway project, with the owner reading the whole diff. Mac and Linux only (WSL2 on Windows). Bash only. The runner needs `setsid` or `perl`. It stops the claude it started by process group, and it starts that group with `setsid` where the host has it (most Linux) and otherwise with `perl`, which macOS ships. With neither it refuses to start (exit 2) and calls no model.
 
 ## Parts
 
