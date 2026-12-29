@@ -1399,6 +1399,7 @@ gen_bytes() {
   for ((i = 0; i < n; i++)); do
     c=$((RANDOM % 255 + 1)); [ "$c" != 10 ] || c=13
     printf -v c '%03o' "$c"; printf -v c "\\$c"
+    ((RANDOM % 8)) || { pick "${HIDDEN[@]}"; c=$PICK; }
     if ((RANDOM % 2)); then BYTES="$BYTES$c"; else BYTES="$c$BYTES"; fi
   done
 }
@@ -1411,7 +1412,7 @@ for ((n = 0; n < 100; n++)); do
     LC_ALL=C grep -aqxF -- "$want" "$d/CLAUDE.md" || bad=$((bad+1))
   done
 done
-check "answers: property: any answer text reaches CLAUDE.md unchanged apart from control characters and bidi overrides (100 seeded cases, $dirtied values with one)" "[ $bad -eq 0 ]"
+check "answers: property: any answer text reaches CLAUDE.md unchanged apart from control characters and bidi overrides (100 seeded cases, $dirtied values with one)" "[ $bad -eq 0 ] && [ $dirtied -gt 0 ]"
 
 d=$(new); echo '{}' > "$d/package.json"; before=$(tree_of "$d")
 refused_with() { out=$(echo typed | ans_run "${@:2}" "$d"); rc=$?; [ $rc -ne 0 ] && [ $rc -ne 124 ] && printf '%s' "$out" | grep -qF -- "$1" && [ "$(tree_of "$d")" = "$before" ]; }
@@ -1518,8 +1519,16 @@ mkdir "$odd"; echo file > "$odd/docs"
 out=$(LC_ALL=C.UTF-8 bash "$ROOT/install.sh" --no-commit "$odd" </dev/null 2>&1); rc=$?
 check "hidden: the command to run again names the folder without raw ones" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -q '^  bash ' && printf '%s' \"\$out\" | no_hidden"
 rm "$odd/docs"
-out=$(printf '\n\n\n\n\n\n' | LC_ALL=C.UTF-8 script -qec "bash $(printf '%q' "$ROOT/install.sh") $(LC_ALL=C; printf '%q' "$odd")" /dev/null 2>&1)
+at_prompt() { printf "$1" | LC_ALL=C.UTF-8 script -qec "bash $(printf '%q' "$ROOT/install.sh") $(LC_ALL=C; printf '%q' "$2")" /dev/null 2>&1; }
+out=$(at_prompt '\n\n\n\n\n\n' "$odd")
 check "hidden: the project name offered at the prompt is shown without them" "printf '%s' \"\$out\" | grep -q 'Project name \[abc\]' && printf '%s' \"\$out\" | no_hidden"
+top="$(new)/"$'a\302\233b\342\200\256c\033d\ne'; repo "$(mkdir "$top" && printf '%s' "$top")" >/dev/null
+out=$(at_prompt '\n\n\n\n\n\nn\n' "$top")
+check "hidden: the commit question names the repository without them" "printf '%s' \"\$out\" | grep -q 'Commit these .* repo at .*/abcde (only these' && printf '%s' \"\$out\" | no_hidden && ! printf '%s' \"\$out\" | grep -q \$'\\e'"
+out=$(LC_ALL=C.UTF-8 bash "$ROOT/install.sh" $'-x\302\233y\342\200\256z' 2>&1); rc=$?
+check "hidden: an unknown option is named without them" "[ $rc -eq 2 ] && printf '%s' \"\$out\" | grep -q '^Unknown option: -xyz ' && printf '%s' \"\$out\" | no_hidden"
+p=$(new); locked="$p/"$'a\302\233b\342\200\256c'; mkdir "$locked"; hand_over "$p"; chmod 000 "$locked"; out=$(LC_ALL=C.UTF-8 as_user "$locked"); rc=$?; chmod 700 "$locked"
+check "hidden: a folder that cannot be opened is named without them" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'Cannot open the target folder: .*/abc' && printf '%s' \"\$out\" | no_hidden"
 
 if bwrap --dev-bind / / true 2>/dev/null; then
   d=$(new); mkdir "$d/.claude"; : > "$d/.claude/settings.local.json"; before=$(tree_of "$d")

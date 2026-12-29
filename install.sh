@@ -28,6 +28,16 @@
 # out of git through .git/info/exclude, and commits only what it changed (the secret scan runs again after the question).
 set -eu
 
+# Printed or recorded text loses control characters and bidi overrides (the set in install.ps1), repeating as removal can join bytes.
+strip_hidden() {
+  local out
+  out="$({ cat; printf 'x\n'; } | LC_ALL=C sed -e ':a' -e $'s/\302[\200-\237]//g' -e $'s/\342\200[\252-\256]//g' -e $'s/\342\201[\246-\251]//g' -e 'ta')" || return
+  printf '%s' "${out%x}"
+}
+clean() { LC_ALL=C tr -d '\000-\011\013-\037\177' | strip_hidden; }
+clean_answer() { LC_ALL=C tr -d '[:cntrl:]' | strip_hidden; }
+shown_path() { printf '%s' "$1" | LC_ALL=C tr -d '\n' | clean; }
+
 SRC="$(cd "$(dirname "$0")" && pwd)/template"
 TARGET=""; reconf=0; upgrade=0; flags=1; commit_mode=ask; written=(); rep=(); add=(); upg=(); unchanged=0
 answers=""; answers_given=0; want_answers=0; rerun=(); dry_run=0; approved=0
@@ -46,7 +56,7 @@ for a in "$@"; do
       --answers)
         [ "$answers_given" = 0 ] || { echo "--answers can only be given once." >&2; exit 2; }
         answers_given=1; want_answers=1; continue ;;
-      -*) echo "Unknown option: $a (use -- before a folder name that starts with -)" >&2; exit 2 ;;
+      -*) echo "Unknown option: $(shown_path "$a") (use -- before a folder name that starts with -)" >&2; exit 2 ;;
     esac
   fi
   [ -z "$TARGET" ] || { echo "Only one target folder is allowed." >&2; exit 2; }
@@ -61,19 +71,11 @@ bad_flags() { echo "$1 Nothing was changed." >&2; exit 2; }
 [ "$dry_run$approved" != 11 ] || bad_flags "A dry run changes nothing and needs no approval, so leave --approved-in-chat out."
 [ "$approved" = 0 ] || [ -n "${CLAUDECODE:-}" ] || bad_flags "--approved-in-chat is only for a run inside Claude Code. Leave it out in your own terminal."
 [ "$dry_run" = 0 ] || export GIT_OPTIONAL_LOCKS=0
-# Printed or recorded text loses control characters and bidi overrides (the set in install.ps1), repeating as removal can join bytes.
-strip_hidden() {
-  local out
-  out="$({ cat; printf 'x\n'; } | LC_ALL=C sed -e ':a' -e $'s/\302[\200-\237]//g' -e $'s/\342\200[\252-\256]//g' -e $'s/\342\201[\246-\251]//g' -e 'ta')" || return
-  printf '%s' "${out%x}"
-}
-clean() { LC_ALL=C tr -d '\000-\011\013-\037\177' | strip_hidden; }
-clean_answer() { LC_ALL=C tr -d '[:cntrl:]' | strip_hidden; }
-shown_path() { printf '%s' "$1" | LC_ALL=C tr -d '\n' | clean; }
 TARGET="${TARGET:-.}"
 [ -d "$TARGET" ] || { echo "Target folder not found: $(shown_path "$TARGET")" >&2; exit 1; }
 case "$TARGET" in /*) ;; *) TARGET="./$TARGET" ;; esac
-TARGET="$(CDPATH= cd -P -- "$TARGET" && pwd && echo x)"; TARGET="${TARGET%?x}"
+dir="$(CDPATH= cd -P -- "$TARGET" 2>/dev/null && pwd && echo x)" || { echo "Cannot open the target folder: $(shown_path "$TARGET")" >&2; exit 1; }
+TARGET="${dir%?x}"
 setup_done=0; harness=0
 project_section() {
   awk '
@@ -1195,7 +1197,7 @@ if [ "$commit_mode" != no ] && [ "$(( ${#written[@]} + ${#rm_done[@]} ))" -gt 0 
     if [ "$commit_mode" = yes ]; then go=1
     else
       ans=""
-      if read -r -p "Commit these ${#files[@]} $noun files now, to the repo at $(g rev-parse --show-toplevel 2>/dev/null) (only these, nothing else)? [Y/n]: " ans; then
+      if read -r -p "Commit these ${#files[@]} $noun files now, to the repo at $(shown_path "$(g rev-parse --show-toplevel 2>/dev/null)") (only these, nothing else)? [Y/n]: " ans; then
         if [ -z "$ans" ] || is_yes "$ans"; then go=1; fi
       fi
     fi
