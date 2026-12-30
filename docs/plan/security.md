@@ -256,12 +256,12 @@ Authentication, authorisation and roles: unchanged.
 
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
-| Keyboard to setup | Information disclosure: a secret shown or reused | Stop when typing cannot be hidden; clear the answer before each read | S35-T3 | open (planned) |
-| Package registry to CI | Tampering: a changed dependency of `srt` | Lock file with hashes | S35-T4 | open (planned) |
-| Network to the rag services | Information disclosure: a known password on a published port | Random password, ports on this computer only, pinned images | S35-T4 | open (planned) |
+| Keyboard to setup | Information disclosure: a secret shown or reused | Stop when typing cannot be hidden; clear the answer before each read | S16-T2-sec-2 | open, no task: the owner dropped S35 on 29/12/2026 |
+| Package registry to CI | Tampering: a changed dependency of `srt` | Lock file with hashes | none | open, no task: the owner dropped S35 on 29/12/2026 |
+| Network to the rag services | Information disclosure: a known password on a published port | Random password, ports on this computer only, pinned images | FIX-8-sec-5 | open, no task: the owner dropped S35 on 29/12/2026 |
 | Model-written draft to the rag library | Tampering: a draft's test runs without a sandbox and writes a verified stamp | Stamps are restored on every rejection. A test written to attack the check is not covered, for example one that changes the scripts or leaves a process running | S33-T4, `tests/rag_install_test.sh` | accepted by the owner, 24/12/2026 |
 
-Not yet known: whether Docker Engine before 28.0 on Linux lets hosts on the same network reach ports published on 127.0.0.1. S35-T4 checks Docker's documentation first.
+Not yet known: whether Docker Engine before 28.0 on Linux lets hosts on the same network reach ports published on 127.0.0.1. FIX-8-sec-2 stays open for this. No task is planned, because the owner dropped S35 on 29/12/2026.
 
 # SRE capability (S40) security
 
@@ -494,12 +494,12 @@ Added 29/12/2026. No sign-in, role, secret, permission, network call or dependen
 | Boundary | Threat | Mitigation | Test or evidence | Status |
 |---|---|---|---|---|
 | Review once: Plan to reviewers | Elevation of privilege: a sensitive slice is marked for one review and gets less checking | The owner approves the line; no line means per task; `review-scope.sh` sends protected paths back to per task; both reviewers still see every change | FEAT-review-once-T2: FEAT-review-once/AC-4, FEAT-review-once/AC-5 | mitigated: FEAT-review-once-T2, T4: `tests/hooks_test.sh` (review-scope checks), `tests/template_test.sh`, 29/12/2026 |
-| Review once: Changed files to `review-scope.sh` | Tampering: a missing pattern file, bad base, odd file name or untracked file hides a sensitive path | Anything but a clean answer means per task | FEAT-review-once-T2: FEAT-review-once/AC-5 and its property | mitigated: FEAT-review-once-T2: `tests/hooks_test.sh` (review-scope checks and property); gaps left open: FEAT-review-once-T2-code-7, FEAT-review-once-T2-sec-7, FEAT-review-once-T2-sec-8, 29/12/2026 |
+| Review once: Changed files to `review-scope.sh` | Tampering: a missing pattern file, bad base, odd file name or untracked file hides a sensitive path | Anything but a clean answer means per task | FEAT-review-once-T2: FEAT-review-once/AC-5 and its property | mitigated: FEAT-review-once-T2: `tests/hooks_test.sh` (review-scope checks and property); FEAT-review-once-T2-code-7 and FEAT-review-once-T2-sec-7 fixed in FEAT-false-pass-T1; gap left open: FEAT-review-once-T2-sec-8, 29/12/2026 |
 | Review once: Build record to the owner | Repudiation: a built but unreviewed task looks finished, because the Stop hook ignores `building` | The cell says `waits for slice review`; step 4 refuses to finish a slice with a `building` row; `done` still needs both verdicts | FEAT-review-once-T2: FEAT-review-once/AC-6 | mitigated: FEAT-review-once-T2: `tests/template_test.sh`, 29/12/2026 |
 | Review once: Reviewer verdict to `done` | Tampering: a real problem is rated low to avoid a round | Every low finding gets a recorded row the owner sees before the slice closes; second copies of security checks and owner-only files still block | FEAT-review-once-T1: FEAT-review-once/AC-1, FEAT-review-once/AC-2 | mitigated: FEAT-review-once-T1: `tests/template_test.sh`, 29/12/2026 |
 | Review once: Resumed slice to reviewers | Repudiation: a partial check after a lost fix round is recorded as a full review | The caller says `full review`; both reviewers work as on turn 1; the count of files is checked | FEAT-review-once-T5: FEAT-review-once/AC-10 | mitigated: FEAT-review-once-T5: `tests/template_test.sh`, wording only; never tried in a real run (FEAT-review-once-T5-sec-9), 29/12/2026 |
 
-Residual: `review-scope.sh` can miss a protected change behind a link already in the base, or one hidden by a Git filter, a user ignore file or assume-unchanged (FEAT-review-once-T2-code-7, T2-sec-7, T2-sec-8, all open). The reviewers still see every committed change, and the owner approves each review line.
+Residual: `review-scope.sh` can miss a protected change hidden by a Git filter, a user ignore file or assume-unchanged (FEAT-review-once-T2-sec-8, open). It now follows links already in the base (FEAT-false-pass-T1); the gaps left there are listed under FEAT-false-pass. The reviewers still see every committed change, and the owner approves each review line.
 
 # Build only what is needed now (FEAT-yagni) security
 
@@ -526,6 +526,20 @@ Added 29/12/2026. No sign-in, role, secret, permission, network call or dependen
 
 Residual: the last two rows are written rules, not controls. The owner dropped FEAT-check-split-T1-sec-8 on 29/12/2026: a pull request can add its own green job called `tests-and-links`, but `check` is then red.
 
+# Rag experiment (FEAT-rag-experiment) security
+
+Added 29/12/2026. No sign-in, role or new dependency is added.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Rag experiment: Runner to paid Claude runs | Denial of service: spending more than approved | Budget and turn cap on every run, and the runner refuses without a run count that matches the runs to do. The owner approves each stage. The budget cap can overshoot (`docs/evals.md`, 30/11/2026) | FEAT-rag-experiment-T1: `CapsTest`, `ApprovalTest`. FEAT-rag-experiment-T6: 9 runs approved; 9 made, US$3.15 | mitigated (FEAT-rag-experiment-T1) |
+| Rag experiment: Agent to the computer it runs on | Elevation of privilege: unwatched code reads or changes other files | Runs as a separate user that is refused if it is root, can use `sudo` without a password or can read the answers, on a throwaway machine | FEAT-rag-experiment-T1: `AgentUserTest`, `RefusalTest`, `SharedTempTest`, mostly with a stand-in for the user switch; `UserSwitchTest`. FEAT-rag-experiment-T6: cloud container chosen | mitigated (FEAT-rag-experiment-T1) |
+| Rag experiment: Finished work to the agent | Information disclosure: the answer or hidden tests are readable during a run | One-commit copy with no history or remote, hidden tests copied in only after the run, and the runner refuses if the agent user can read the tasks, results or source repo | FEAT-rag-experiment-T1: `CleanStartTest`, `RefusalTest`, `OriginTest`, `AgentUserTest` | mitigated (FEAT-rag-experiment-T1) |
+| Rag experiment: Agent to the grade | Tampering: the agent changes a test or manifest to pass | Hidden tests and the finished commit's build settings are written over the result before grading | FEAT-rag-experiment-T1, FEAT-rag-experiment-T2: the manifest, hidden file and planted file tests in `test_experiment_run.py` | mitigated (FEAT-rag-experiment-T2) |
+| Rag experiment: Results to the public repository | Information disclosure: raw run output holds local paths or secrets | Only `results.csv` and the summary are committed. The rest of `runs/` is ignored by git | No test. By hand: git tracks only `results.csv` and `.gitkeep` there, and `results.csv` holds no path or key | mitigated (FEAT-rag-experiment-T7) |
+
+Residual: code the agent wrote runs during grading, so code that exits with 0 could pass. No code checks that the machine is throwaway, and code in a run can read the Claude API key and use the network. The owner accepted on 29/12/2026 that such code could, with luck, take over the machine (FEAT-rag-experiment-T1, SR-10), so runs belong on a throwaway machine with a low-limit key.
+
 # Close three security gaps (FEAT-security-gaps) security
 
 Added 29/12/2026. No sign-in, role or secret is added. The new workflow has a read-only token and stores no credentials.
@@ -539,3 +553,13 @@ Added 29/12/2026. No sign-in, role or secret is added. The new workflow has a re
 | Security gaps: agent tool config to a session | Elevation of privilege: a changed or unpinned MCP server or plugin runs with the owner's access | Allowlist with a hash of each entry, and exact versions | parked with SG3 | parked by the owner, 29/12/2026: changes to these files still need the owner's review |
 
 Residual: the owner dropped FEAT-security-gaps-T1-sec-5, FEAT-security-gaps-T1-sec-6 and FEAT-security-gaps-T2-sec-13 on 29/12/2026. `github.com` is an allowed host, so the sandbox does not stop data going there if a credential is reachable.
+
+# Checks that pass when they should not (FEAT-false-pass) security
+
+Added 29/12/2026. No sign-in, role, secret, permission, network service or dependency is added.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| False pass: pull request to the merge decision | Tampering: a protected file is changed through a link without the owner's approval | Links on both sides of the change are followed, and a change to such a link is reported | FEAT-false-pass-T1: FEAT-false-pass/AC-1 | mitigated: `tests/pr_check_test.sh` (link checks and property) and `tests/hooks_test.sh` (review-scope link checks), 29/12/2026. Gaps left open are below |
+
+Residual: a link already on the base with a full path, or one that leaves the project and leads back in, is not followed by the pull request check (FEAT-false-pass-T1-sec-8). A look-alike link name on the base (T1-sec-6), a folder a protected link steps back out of (T1-sec-7), and an item folder link named `CLAUDE.md` or `REVIEW.md` (T1-sec-12) can still hide a change. `review-scope.sh` can use a weaker list from a `template` folder if that list is already on the base (T4-code-1, T4-sec-3); "PR check" still reports the change. All are open in `deferred.md`.

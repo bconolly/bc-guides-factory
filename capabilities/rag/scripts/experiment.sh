@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # The 3-arm cost experiment. Uses real Claude Code runs, so it costs money.
 #   scripts/experiment.sh plan    <model-id>    # dry run: print what would run
-#   scripts/experiment.sh pilot   <model-id>    # spec pilot: 3 tasks x 3 arms x 1 rep
-#   scripts/experiment.sh full    <model-id>    # all ready tasks x 3 arms x 3 reps (resumable)
+#   scripts/experiment.sh pilot   <model-id> --approved-runs N --agent-user NAME   # 3 tasks x 3 arms x 1 rep
+#   scripts/experiment.sh full    <model-id> --approved-runs N --agent-user NAME   # all ready tasks x 3 x 3 (resumable)
 #   scripts/experiment.sh analyse               # summarise experiment/runs/results.csv
 # plan and full refuse while any task is still draft (override: ALLOW_PARTIAL=1).
-# pilot refuses if any of its own tasks is not ready (checked in run.py).
-# Pilot tasks default to rust-01,rust-02,react-01; override with PILOT_TASKS=a,b,c.
+# pilot refuses a task that is not ready; pilot and full refuse unless N, the approved paid runs, equals the runs to do.
+# Pilot tasks default to rust-01,rust-06,rust-09; override with PILOT_TASKS=a,b,c.
 . "$(dirname "$0")/_common.sh"
 need uv "Install uv: https://docs.astral.sh/uv/"
 
 cmd="${1:-}"; model="${2:-}"
-usage() { die "Usage: scripts/experiment.sh plan|pilot|full <model-id>   or   scripts/experiment.sh analyse"; }
+extra=("${@:3}")
+usage() { die "Usage: scripts/experiment.sh plan <model-id>   or   pilot|full <model-id> --approved-runs N --agent-user NAME   or   analyse
+Paid runs give claude a fresh HOME and TMPDIR, so it signs in only from ANTHROPIC_ or CLAUDE_CODE_ environment variables.
+CARGO_HOME and RUSTUP_HOME, if set, are used as they are: point them at system-wide copies the agent user cannot write."; }
 
 if [ "$cmd" = analyse ]; then
   [ -s experiment/runs/results.csv ] || die "No results yet (experiment/runs/results.csv). Run pilot or full first."
@@ -25,7 +28,7 @@ case "$cmd" in plan|pilot|full) ;; *) usage ;; esac
 need claude "Install Claude Code: https://docs.claude.com/en/docs/claude-code"
 need git "Install git."
 grep -q '/path/to/your' experiment/repos.env \
-  && die "Edit experiment/repos.env: set the rust= and react= paths to your repo snapshots."
+  && die "Edit experiment/repos.env: set each path to your repo snapshot."
 draft=$(awk -F, 'NR>1 && $7=="draft"{n++} END{print n+0}' experiment/tasks.csv)
 if [ "$draft" -gt 0 ] && [ "$cmd" != pilot ] && [ -z "${ALLOW_PARTIAL:-}" ]; then
   die "$draft task(s) are still status=draft in experiment/tasks.csv, so a $cmd would cover only part of the set. Finish them, or set ALLOW_PARTIAL=1 to run just the ready ones."
@@ -42,8 +45,8 @@ uv run python experiment/arms/build_static_claude_md.py
 
 case "$cmd" in
   plan)  uv run python experiment/run.py --model "$model" --dry-run ;;
-  pilot) uv run python experiment/run.py --model "$model" --tasks "${PILOT_TASKS:-rust-01,rust-02,react-01}" --reps 1
+  pilot) uv run python experiment/run.py --model "$model" --tasks "${PILOT_TASKS:-rust-01,rust-06,rust-09}" --reps 1 ${extra[@]+"${extra[@]}"}
          uv run python experiment/analyse.py ${ANALYSE_METRIC:+--metric "$ANALYSE_METRIC"} ;;
-  full)  uv run python experiment/run.py --model "$model"
+  full)  uv run python experiment/run.py --model "$model" ${extra[@]+"${extra[@]}"}
          uv run python experiment/analyse.py ${ANALYSE_METRIC:+--metric "$ANALYSE_METRIC"} ;;
 esac

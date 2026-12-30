@@ -759,6 +759,17 @@ Added 29/12/2026. One new option in `check.sh`, a matrix in `check.yml` and one 
 - **Closing:** `close-feature` lets `tests-and-links` be red only on `tests-unchanged`, for test files the owner accepted by path.
 - **Limits:** a weakened test shows as two red results. GitHub runs the base branch's workflow, so the new result shows only on pull requests opened or pushed to after the merge, and the names on GitHub were not yet seen when this was written. A pull request can add its own green job with the same name; the real result still shows, and `check` is red because a workflow file changed.
 
+# Rag experiment (FEAT-rag-experiment) architecture
+
+Added 29/12/2026. Scripts and data in `capabilities/rag/experiment/`. No dependency is added to the factory. How to run it, the result and the faults to fix before more paid runs are in `capabilities/rag/README.md`.
+
+- **Runner:** `run.py` builds a one-commit copy of the starting tree without `.claude/` and `docs/plan/`, adds the finished commit's Cargo files, applies the arm, runs Claude under a budget and turn cap, then grades with hidden tests. It refuses a paid run unless `--approved-runs` equals the runs still to do.
+- **Isolation:** `isolate.py` runs Claude and the grading as a separate user with a fresh home. It refuses a user who is root, has `sudo` without a password, or can read the tasks, results or source repo. It uses the shared guards in `capabilities/_lib/` and `replay.sh`.
+- **Database:** `reset-task-db.sh` remakes a Postgres cluster of its own on port 5440 before the checks, each run and each grading.
+- **Qualify:** `run.py --qualify` shows, with no Claude run, that a task's hidden tests fail at the start and pass on the finished code.
+- **Place:** a throwaway cloud machine only. Linux and root are needed.
+- **Limits:** the full set was not run. The runner saves only the last turn's tokens when a background task wakes Claude again, ignores the model when it skips recorded runs, and the analysis counts a missing cost or turn count as 0.
+
 # Close three security gaps (FEAT-security-gaps) architecture
 
 Added 29/12/2026. No component or data store is added. gitleaks 8.30.1 was already the template's pinned tool.
@@ -770,3 +781,12 @@ Added 29/12/2026. No component or data store is added. gitleaks 8.30.1 was alrea
 - **Sandbox on a Mac:** it works, but 248 of `armature-monitor`'s 1,357 tests fail inside it. The errors read come from opening local ports, writing to `/tmp` and starting Chrome. All pass outside it.
 - **Limits:** the scan finds a secret after the push, so a hit still means rotating it. It misses a secret added only in a merge commit's conflict resolution, and a hit on any branch fails every pull request.
 - **Parked: agent tools check (SG3).** Its design is in `docs/plan/archive/FEAT-security-gaps/architecture.md`.
+
+# Checks that pass when they should not (FEAT-false-pass) architecture
+
+Added 29/12/2026. No new part: each fix is in the file that already held the rule.
+
+- **Links to protected files:** `check.sh` follows each link committed on the base or the head, links to links included. A change at or below what a protected path really reads is reported, and so is adding, changing or removing a link on the way there. Both sides are read from Git, and link targets are data. Over 500 protected links, or a link that grows without end, fails with `links-not-followed`. A project without such links gets the same results as before.
+- **Review scope:** `review-scope.sh` follows links with the same functions, loaded from `check.sh`. When the root `check.sh` only starts the template's script, as in this repo, and equals the base's, it loads the pair in `template/.github/scripts`; otherwise the project's own. The pair must equal the base's. If it cannot be loaded, the answer is `task`.
+- **Rust stamp:** `capabilities/rag/verify/rust/verify.sh` stamps an entry only when `cargo test` exits 0 and reports at least one passed test of that entry.
+- **Closing rule:** `close-feature` reads the last result line `check.sh` printed, for both `check` and `tests-and-links`. It stops when `tests-unchanged` failed for a reason not tied to a test file the owner accepted. A reason that names no file, such as `assertions-lost`, is tied only when the diff shows every changed line behind it is in accepted test files. This is a written rule, not a control.

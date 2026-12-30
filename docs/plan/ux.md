@@ -721,6 +721,22 @@ Red then green means: read the protected files, then bypass. Red and red means: 
 - FEAT-check-split/AC-6: `docs/security-checks.md` explains the two results, says that `check` is still the only one of them to require, and says that a green `tests-and-links` does not replace reading the protected files.
 - FEAT-check-split/AC-7: `close-feature` goes on when `tests-and-links` failed only `tests-unchanged`, for test files the owner accepted by path. Any other failure still stops it.
 
+# UX: rag experiment (FEAT-rag-experiment), added 29/12/2026
+
+No screens. The owner approves the task list and each number of paid runs, and gets one result in `capabilities/rag/README.md`.
+
+## Acceptance criteria (FEAT-rag-experiment)
+
+- FEAT-rag-experiment/AC-1: In the library arm, the search tool is allowed under the name Claude Code gives it. A test checks the name against the server the runner starts, and the pilot shows real calls.
+- FEAT-rag-experiment/AC-2: A run starts from one commit with no history, no remote, no Armature hooks and no plan files. A test looks for the finished commit and does not find it.
+- FEAT-rag-experiment/AC-3: Every run has a budget and turn cap. A run that times out or hits a cap is recorded as a fail and the script goes on.
+- FEAT-rag-experiment/AC-4: `run.py --qualify` makes no Claude run, and passes a task only if its hidden tests fail at the start and pass with the finished code.
+- FEAT-rag-experiment/AC-5: All 12 tasks qualify, and the owner has approved the list. The React rows are removed from `tasks.csv`.
+- FEAT-rag-experiment/AC-6: Arm C's 10 entries and the decision rule are frozen before the pilot.
+- FEAT-rag-experiment/AC-7: The pilot's 9 runs are recorded, with the real cost per run and the number of library calls.
+- FEAT-rag-experiment/AC-8: The full set runs only after the owner approves its number of runs. It was not run.
+- FEAT-rag-experiment/AC-9: The result, or the early stop, is in the `rag` README, with the task count, runs per arm, model and limits.
+
 # UX: close three security gaps (FEAT-security-gaps), added 29/12/2026
 
 No screens.
@@ -739,3 +755,14 @@ No screens.
 - FEAT-security-gaps/AC-7: On the owner's Mac, Claude Code starts in `armature-monitor`, `check-sandbox.sh` passes, and the test suite result inside the sandbox is recorded.
 
 At the close on 29/12/2026, FEAT-security-gaps/AC-5 and FEAT-security-gaps/AC-6 still needed a CI run in `armature-monitor` (its PR 16). GitHub would not start its jobs because of the account's billing.
+
+# UX: checks that pass when they should not (FEAT-false-pass), added 29/12/2026
+
+No screens. A change behind a protected link prints `FAIL protected-untouched: changed: <file>`. If a project's `CLAUDE.md` is a link to `AGENTS.md`, a change to `AGENTS.md` now needs the owner's merge too. A Rust snippet with no test prints `FAIL: <file>`.
+
+## Acceptance criteria (FEAT-false-pass)
+
+- FEAT-false-pass/AC-1: "PR check" fails, and `review-scope.sh` asks for a per-task review, when a change touches a file behind a link that stands in for a protected file or folder. "PR check" also fails when such a link is added, changed or removed. A project without such links gets the same results as today.
+- FEAT-false-pass/AC-2: A Rust snippet is stamped only when at least one of its own tests ran and passed. One with no test is reported as `FAIL` and not stamped.
+- FEAT-false-pass/AC-3: The closing rule reads the last lines that `check.sh` itself printed, not the end of the GitHub log. When `tests-unchanged` fails for a reason not tied to a test file the owner accepted, closing stops and shows that line.
+- FEAT-false-pass/AC-4: In this repo, `review-scope.sh` prints `slice` or `task` and exits as designed, although the root `.github/scripts/check.sh` only runs the template's script. A project that installs the template gets the same results as before.
