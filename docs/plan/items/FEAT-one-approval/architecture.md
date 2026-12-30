@@ -1,6 +1,6 @@
 # Architecture: one approval per feature (FEAT-one-approval)
 
-Status: draft, waiting for the owner. Checked against main at `c3e8441`.
+Status: draft, waiting for the owner. Checked against main at `6c73ba1`.
 
 ## How to run it
 
@@ -27,8 +27,8 @@ n/a
 
 ## Other work on the same files
 
-- #261 (`FEAT-false-pass`) is closed and waiting to merge. It changes `close-feature/SKILL.md`, `tests/hooks_test.sh` and `tests/template_test.sh`. Merge it first.
-- #247 (`FEAT-quick-wins`) changes `tests/template_test.sh` and plans to change `intent-interview`. #247 and #262 can merge before or after this. A feature that closed under the old rules and brings this in needs the new line, so its owner says yes once more.
+- #261 (`FEAT-false-pass`) merged on 30/12/2026 and is in this branch.
+- #247 (`FEAT-quick-wins`) changes `tests/template_test.sh` and plans to change `intent-interview`. #247 can merge before or after this. #262 has merged. A feature that closed under the old rules and brings this in needs the new line, so its owner says yes once more.
 
 ## Changes to the shared files at close
 
