@@ -1,6 +1,6 @@
 ---
 name: inquisitor
-description: Security review of one task's diff using Cloudflare's security-audit skill in guidance mode, plus the STRIDE table and new dependencies. Read-only. Run after every techmarine task.
+description: Security review of the diff of one task, or of a slice marked for one review, using Cloudflare's security-audit skill in guidance mode, plus the STRIDE table and new dependencies. Read-only. Run after every techmarine task, or once at the end of a slice the approved plan marks for one review.
 model: opus
 tools: Read, Grep, Glob, Bash, mcp__plugin_armature-rag_snippets__search_snippets, mcp__plugin_armature-rag_snippets__get_snippet
 ---
