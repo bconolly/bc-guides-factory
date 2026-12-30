@@ -1727,6 +1727,83 @@ rec() { printf '{"state":"%s","environments":[{"name":"%s"}]}' "$1" "$2"; }
 OK_REC="[$(rec approved protected-changes)]"
 gate_passes() { gate_run "$@" || { cat "$Y/gate.out"; return 1; }; }
 gate_fails() { local say=$1; shift; status_is 1 gate_run "$@" && grep -qF -- "$say" "$Y/gate.out" || { cat "$Y/gate.out"; return 1; }; }
+check "check job: an ordinary change passes with the approval skipped and no record read" gate_passes success false skipped '' 1
+check "check job: a protected change passes with the approval recorded" gate_passes success true success "$OK_REC"
+check "check job: an approval beside another record and environment passes" gate_passes success true success "[$(rec rejected x),{\"state\":\"approved\",\"environments\":[{\"name\":\"x\"},{\"name\":\"protected-changes\"}]}]"
+for v in failure cancelled skipped ''; do
+  check "check job: fails when tests-and-links ends as [$v], whatever else holds" gate_fails 'tests-and-links did not pass' "$v" false success "$OK_REC"
+  check "check job: fails when protected files changed and approval ends as [$v], with a record" gate_fails 'approve protected-changes' success true "$v" "$OK_REC"
+done
+for v in '' yes True 'false ' 'true false'; do
+  check "check job: fails on the protected output [$v]" gate_fails 'did not say whether protected files changed' success "$v" success "$OK_REC"
+done
+for v in "no record=[]" "a rejected record=[$(rec rejected protected-changes)]" "another environment=[$(rec approved protected-changes-old)]" \
+  "another case=[$(rec approved Protected-Changes)]" "no environment=[{\"state\":\"approved\",\"environments\":[]}]" "an object, not a list={\"a\":$(rec approved protected-changes)}" \
+  "environments as an object=[{\"state\":\"approved\",\"environments\":{\"a\":{\"name\":\"protected-changes\"}}}]" "not JSON=<html>" "nothing=" "two documents=$OK_REC $OK_REC" "a list of words=[\"approved\"]"; do
+  check "check job: fails on ${v%%=*}" gate_fails 'holds no approval for protected-changes' success true success "${v#*=}"
+done
+check "check job: fails when the record cannot be read, although the answer looks approved" gate_fails 'could not be read' success true success "$OK_REC" 1
+gate_without_record() { edited "$CY" -E '/^          jq -es/,+1d' && gate_passes success true success '[]' 0 "$Y/edited"; }
+check "check job: without its record check it would pass with no record, so these tests see it go" gate_without_record
+prop_gate() {
+  local c i tests prot appr rc records state env has want got passed=0 approved=0 refused=0
+  seed_rng 20261230
+  for c in $(seq 150); do
+    pick success success success failure cancelled skipped ''; tests=$PICK
+    pick true true true false false '' True; prot=$PICK
+    pick success success success failure cancelled skipped ''; appr=$PICK
+    pick 0 0 0 0 1; rc=$PICK
+    has=0; records=''
+    for ((i = RANDOM % 4; i > 0; i--)); do
+      pick approved approved rejected pending; state=$PICK
+      pick protected-changes protected-changes protected-changes-old Protected-Changes production; env=$PICK
+      records+="${records:+,}$(rec "$state" "$env")"
+      [ "$state/$env" != approved/protected-changes ] || has=1
+    done
+    records="[$records]"
+    pick ok ok ok ok cut object; case $PICK in cut) records=${records%]}; has=0 ;; object) records='{"message":"Not Found"}'; has=0 ;; esac
+    want=1
+    [ "$tests" != success ] || { [ "$prot" != false ] || want=0; [ "$prot/$appr/$rc/$has" != true/success/0/1 ] || want=0; }
+    got=0; gate_run "$tests" "$prot" "$appr" "$records" "$rc" || got=1
+    [ "$got" = "$want" ] || { echo "case=$c tests=$tests protected=$prot approval=$appr gh=$rc records=$records want=$want got=$got"; return 1; }
+    if [ "$got" = 1 ]; then refused=$((refused+1)); elif [ "$prot" = true ]; then approved=$((approved+1)); else passed=$((passed+1)); fi
+  done
+  [ "$passed" -gt 0 ] && [ "$approved" -gt 0 ] && [ "$refused" -gt 0 ]
+}
+check "property: over 150 generated job results, outputs and records, check passes exactly when tests passed and nothing protected changed or the approval ran and is recorded" prop_gate
+
+stub_check() {
+  printf 'case " $* " in *" --skip "*) echo "CHECKS PASS" ;; *) printf %%b "$STUB_OUT"; exit "$STUB_RC" ;; esac\n' > "$Y/clone/.github/scripts/check.sh"
+}
+decides() { STUB_OUT=$1 STUB_RC=$2; export STUB_OUT STUB_RC; if [ -n "$3" ]; then cy_step && cy_gave "$3"; else ! cy_step && cy_gave ''; fi; }
+cy_fixture docs; stub_check
+P_FAIL='PASS tests-unchanged\nFAIL protected-untouched: changed: a\nPASS no-outside-symlinks\nCHECKS FAIL\n'
+check "protected decision: a protected file as the only failure hands on true" decides "$P_FAIL" 1 true
+check "protected decision: a full pass hands on false" decides 'CHECKS PASS\n' 0 false
+for v in "a usage error=|2" "a crash with no result line=FAIL protected-untouched: changed: a\n|1" "a killed run=$P_FAIL|137" "exit 0 with a failed line=$P_FAIL|0" \
+  "a second failed check=FAIL tests-unchanged: x\n$P_FAIL|1" "a failure that is not the protected one=FAIL no-outside-symlinks: x\nCHECKS FAIL\n|1" \
+  "a failed result with no failed line=CHECKS FAIL\n|1" "a pass line that exits 1=CHECKS PASS\n|1" "text after the result line=${P_FAIL}boom\n|1" "no output=|0"; do
+  o=${v#*=}
+  check "protected decision: the job fails on ${v%%=*}" decides "${o%|*}" "${o##*|}" ''
+done
+prop_decides() {
+  local c i line out rc want last failed yes=0 no=0 fail=0
+  seed_rng 20261231
+  for c in $(seq 100); do
+    out=''; failed=''; last=''
+    for ((i = RANDOM % 3; i > 0; i--)); do
+      pick 'PASS tests-unchanged' 'FAIL protected-untouched: changed: a' 'FAIL protected-untouched: changed: a' 'FAIL tests-unchanged: x' 'warning'; line=$PICK
+      out+="$line\n"; [[ $line != FAIL* ]] || failed+="${line%%:*};"; last=$line
+    done
+    pick 'CHECKS PASS' 'CHECKS FAIL' 'CHECKS FAIL' ''; [ -z "$PICK" ] || { out+="$PICK\n"; last=$PICK; }
+    pick 0 1 1 2; rc=$PICK
+    case "$rc/$last/$failed" in '0/CHECKS PASS/') want=false ;; '1/CHECKS FAIL/FAIL protected-untouched;') want=true ;; *) want='' ;; esac
+    decides "$out" "$rc" "$want" || { echo "case=$c rc=$rc out=$out want=[$want]"; return 1; }
+    case $want in true) yes=$((yes+1)) ;; false) no=$((no+1)) ;; *) fail=$((fail+1)) ;; esac
+  done
+  [ "$yes" -gt 0 ] && [ "$no" -gt 0 ] && [ "$fail" -gt 0 ]
+}
+check "property: over 100 generated outputs and exit codes of the full run, protected is true only when protected-untouched alone failed it" prop_decides
 for v in link:no-outside-symlinks submodule:no-outside-symlinks short:tests-unchanged; do
   cy_run "${v%:*}"; rc=$?
   check "check.yml run lines: a pull request with a ${v%:*} change fails ${v#*:} before any approval" bash -c "[ $rc = 1 ] && grep -q '^FAIL ${v#*:}' '$Y/cy.out'"
