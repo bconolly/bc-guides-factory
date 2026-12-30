@@ -18,6 +18,9 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
+MIN_SAVING = 0.20
+FLOAT_DIVISION_ERROR = 1e-9
+
 
 def f(x):
     try:
@@ -46,6 +49,32 @@ def lint_rate(rs):
 
 def fmt_pct(x):
     return f"{x:.0%}" if x is not None else "-"
+
+
+def missing_warning(rows, metric):
+    """Names the runs with no figure and what they do to the result, or None. The file's order does not show."""
+    missing = [r for r in rows if r["_m"] is None]
+    if not missing:
+        return None
+    runs = sorted(f"{r['task_id']} {r['arm']} {r['rep']}" for r in missing)
+    arms = sorted({r["arm"] for r in missing})
+    what = "an empty cost" if metric == "cost" else f"empty {metric} fields"
+    flattered = f"arm {arms[0]} look cheaper than it was" if len(arms) == 1 else f"arms {', '.join(arms)} look cheaper than they were"
+    return (f"WARNING: {len(runs)} run(s) have {what} (capped or timed out): {', '.join(runs)}\n"
+            f"They count as 0, which makes {flattered}.")
+
+
+def warn_unused_library(rows):
+    library = [r for r in rows if r["arm"] == "B"]
+    if library:
+        unused = sum(int(r["mcp_calls"] or 0) == 0 for r in library)
+        print(f"Arm B runs that never called the library: {unused} of {len(library)}")
+
+
+def report_left_out(tasks, paired):
+    left = [t for t in tasks if t not in paired]
+    print(f"Tasks left out of the paired comparison (arm A or B never passed them, or has no figure for a pass): "
+          f"{len(left)} of {len(tasks)}" + (f" ({', '.join(left)})" if left else ""))
 
 
 def main() -> None:
@@ -103,28 +132,32 @@ def main() -> None:
         }
 
     summ = {arm: overall(arm) for arm in arms}
-    if any(r["_m"] is None for r in rows):
-        print(f"WARNING: {sum(r['_m'] is None for r in rows)} run(s) lack the fields for metric '{a.metric}' and count as 0.")
+    warning = missing_warning(rows, a.metric)
+    if warning:
+        print(warning)
+    warn_unused_library(rows)
     print("\nOverall:", {k: {m: (round(v, 4) if v is not None else None) for m, v in d.items()} for k, d in summ.items()})
     print("(lint_rate is reported only; it is not part of the decision rule.)")
 
     if {"A", "B"} <= set(arms):
         # Paired: tasks where both A and B have at least one pass.
-        pairs = [(table[t]["A"]["cost_per_pass"], table[t]["B"]["cost_per_pass"]) for t in tasks
-                 if table[t]["A"]["cost_per_pass"] and table[t]["B"]["cost_per_pass"]]
-        rel = [(b - a_) / a_ for a_, b in pairs]
+        paired = [t for t in tasks if table[t]["A"]["cost_per_pass"] and table[t]["B"]["cost_per_pass"]]
+        rel = [table[t]["B"]["cost_per_pass"] / table[t]["A"]["cost_per_pass"] - 1 for t in paired]
         med_change = statistics.median(rel) if rel else None
-        print(f"\nPaired tasks with passes in A and B: {len(pairs)}")
+        print(f"\nPaired tasks with passes in A and B: {len(paired)}")
+        report_left_out(tasks, paired)
         if med_change is not None:
             print(f"Median per-task change in {a.metric} per pass, B vs A: {med_change:+.1%}")
             wins = sum(r < 0 for r in rel)
             print(f"B cheaper on {wins}/{len(rel)} tasks")
-        cond_cost = med_change is not None and med_change <= -0.20
+        cond_cost = med_change is not None and med_change <= -MIN_SAVING + FLOAT_DIVISION_ERROR
         cond_pass = summ["B"]["pass_rate"] >= summ["A"]["pass_rate"]
         cond_c = ("C" in arms and summ["B"]["median_cost_per_pass"] < summ["C"]["median_cost_per_pass"]
                   and summ["B"]["pass_rate"] >= summ["C"]["pass_rate"])
         print(f"\nDecision rule: cost -20% {cond_cost} | pass rate held {cond_pass} | beats C {cond_c}")
         print("GO" if cond_cost and cond_pass and cond_c else "NO-GO (or not enough data)")
+        if warning:
+            print(warning)
         if "C" in arms and not cond_c and cond_cost:
             print("Note: if C matches B, a better CLAUDE.md is the cheaper answer.")
 

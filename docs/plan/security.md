@@ -526,6 +526,20 @@ Added 29/12/2026. No sign-in, role, secret, permission, network call or dependen
 
 Residual: the last two rows are written rules, not controls. The owner dropped FEAT-check-split-T1-sec-8 on 29/12/2026: a pull request can add its own green job called `tests-and-links`, but `check` is then red.
 
+# Rag experiment (FEAT-rag-experiment) security
+
+Added 29/12/2026. No sign-in, role or new dependency is added.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Rag experiment: Runner to paid Claude runs | Denial of service: spending more than approved | Budget and turn cap on every run, and the runner refuses without a run count that matches the runs to do. The owner approves each stage. The budget cap can overshoot (`docs/evals.md`, 30/11/2026) | FEAT-rag-experiment-T1: `CapsTest`, `ApprovalTest`. FEAT-rag-experiment-T6: 9 runs approved; 9 made, US$3.15 | mitigated (FEAT-rag-experiment-T1) |
+| Rag experiment: Agent to the computer it runs on | Elevation of privilege: unwatched code reads or changes other files | Runs as a separate user that is refused if it is root, can use `sudo` without a password or can read the answers, on a throwaway machine | FEAT-rag-experiment-T1: `AgentUserTest`, `RefusalTest`, `SharedTempTest`, mostly with a stand-in for the user switch; `UserSwitchTest`. FEAT-rag-experiment-T6: cloud container chosen | mitigated (FEAT-rag-experiment-T1) |
+| Rag experiment: Finished work to the agent | Information disclosure: the answer or hidden tests are readable during a run | One-commit copy with no history or remote, hidden tests copied in only after the run, and the runner refuses if the agent user can read the tasks, results or source repo | FEAT-rag-experiment-T1: `CleanStartTest`, `RefusalTest`, `OriginTest`, `AgentUserTest` | mitigated (FEAT-rag-experiment-T1) |
+| Rag experiment: Agent to the grade | Tampering: the agent changes a test or manifest to pass | Hidden tests and the finished commit's build settings are written over the result before grading | FEAT-rag-experiment-T1, FEAT-rag-experiment-T2: the manifest, hidden file and planted file tests in `test_experiment_run.py` | mitigated (FEAT-rag-experiment-T2) |
+| Rag experiment: Results to the public repository | Information disclosure: raw run output holds local paths or secrets | Only `results.csv` and the summary are committed. The rest of `runs/` is ignored by git | No test. By hand: git tracks only `results.csv` and `.gitkeep` there, and `results.csv` holds no path or key | mitigated (FEAT-rag-experiment-T7) |
+
+Residual: code the agent wrote runs during grading, so code that exits with 0 could pass. No code checks that the machine is throwaway, and code in a run can read the Claude API key and use the network. The owner accepted on 29/12/2026 that such code could, with luck, take over the machine (FEAT-rag-experiment-T1, SR-10), so runs belong on a throwaway machine with a low-limit key.
+
 # Close three security gaps (FEAT-security-gaps) security
 
 Added 29/12/2026. No sign-in, role or secret is added. The new workflow has a read-only token and stores no credentials.
