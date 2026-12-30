@@ -273,3 +273,18 @@ FEAT-review-once AC-8, recorded 29/12/2026. Project BladeTrack, item FEAT-compar
 - The review ran before the device check. BladeTrack's AC-8, AC-10 and AC-11 stay open.
 - Limits: one slice, with no matching slice reviewed per task to compare with, so it does not show whether per-task review would have caught the miss. No fix round happened, so resuming an interrupted fix round (FEAT-review-once-T5-sec-9) was not exercised.
 - The owner has seen the results and answered on 29/12/2026: "Yes, record the trial and make one review the default".
+
+## Simplify trial
+
+The first runs of `/simplify` with its own file, on 30/12/2026, after FEAT-prompt-audit-T2 let it check a diff itself. Both diffs were already merged, so findings were recorded and no fixes were made: steps 1 to 4 ran, step 5 (fixes by the techmarine) did not.
+
+| Diff | Size | Subagents | Findings |
+|---|---|---|---|
+| `60d1f94a` | 3 files, 28 lines added, 9 removed | 0 | 0 kept, 3 dropped with reasons |
+| Pull request 199, `415ca2ed`: the capability installer, and the `rag` draft checks | 19 files outside `docs/` | 2 in one message, one for each part | 11 raised: 8 in shipped code, 3 in tests. No repeats across the parts |
+
+- The main session checked the 8 against the code, and all 8 are real. The 3 in tests were not checked.
+- Two need no change in behaviour: unused code in `capabilities/rag/verify/claim.py:10-17`, and a repeated test in `capabilities/rag/scripts/auto-update.sh:69`.
+- Outside its four angles it also found that `capabilities/active-security/install.sh` needs Bash 4.2 (`mapfile`, `declare -gA`) and does not check for it, so it cannot work with the Bash 3.2 that macOS ships.
+- Pull request 202 was looked at first and left out: its two folders hold one feature, so the skill gives it no subagents.
+- Limits: one run of each size, and the main session chose the diffs and knew what was being tested. The subagents were read-only by agent type (`Explore`), which the skill does not require.

@@ -16,3 +16,8 @@ A fixed list of tasks and what good looks like. Re-run after any change to an ag
 
 | Date | Change | Task | Result | Evidence |
 |---|---|---|---|---|
+| 30/12/2026 | FEAT-prompt-audit-T1 to T3 (wording of `CLAUDE.md`, `simplify` and the reviewer descriptions) | ET-1 | not run | No task here uses the changed wording, there is no earlier run to compare with, and each run costs money. msg: "Skip, record why (Recommended)" |
+| 30/12/2026 | FEAT-prompt-audit-T1 to T3 (wording of `CLAUDE.md`, `simplify` and the reviewer descriptions) | ET-2 | not run | No task here uses the changed wording, there is no earlier run to compare with, and each run costs money. msg: "Skip, record why (Recommended)" |
+| 30/12/2026 | FEAT-prompt-audit-T1 to T3 (wording of `CLAUDE.md`, `simplify` and the reviewer descriptions) | ET-3 | not run | No task here uses the changed wording, there is no earlier run to compare with, and each run costs money. msg: "Skip, record why (Recommended)" |
+| 30/12/2026 | FEAT-prompt-audit-T1 to T3 (wording of `CLAUDE.md`, `simplify` and the reviewer descriptions) | ET-7 | not run | No task here uses the changed wording, there is no earlier run to compare with, and each run costs money. msg: "Skip, record why (Recommended)" |
+| 30/12/2026 | FEAT-prompt-audit-T1 to T3 (wording of `CLAUDE.md`, `simplify` and the reviewer descriptions) | ET-8 | not run | No task here uses the changed wording, there is no earlier run to compare with, and each run costs money. msg: "Skip, record why (Recommended)" |
