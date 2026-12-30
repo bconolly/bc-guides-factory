@@ -1,4 +1,3 @@
-# The overlap check's comparison, loaded by check-overlap.sh. It runs nothing by itself.
 COMPARE_AWK='
   function name(item) { return length(item) > 200 ? "an item whose id cannot be shown" : item }
   function show(path) { return length(path) > 200 || path ~ /[^A-Za-z0-9._\/@+-]/ ? "a file whose name cannot be shown" : path }
