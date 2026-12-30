@@ -428,6 +428,7 @@ check "banner files have no em dash" no_em_dash "$ROOT/assets/banner/armature-ba
 check "build-slice puts owner questions on a decision card with why, benefit and if skipped" has_all "$T/.claude/skills/build-slice/decision-cards.md" '# Decision cards' 'Why:' 'Benefit:' 'If skipped:' 'Group rows by theme' 'Never invent a benefit' 'Approve all'
 check "build-slice step 5 uses decision cards for deferred rows, flaky tests and reviewer misses" has_all "$bs" 'Put each question in step 5 on a decision card' 'decision-cards.md'
 check "both reviewers print a HEAD: line from git rev-parse HEAD (A2)" has_all_in "$A/commissar.md" "$A/inquisitor.md" 'HEAD: <sha>' 'git rev-parse HEAD' '40 hex'
+for n in commissar inquisitor; do check "$n description says after every techmarine task, or once for a slice the approved plan marks (AC-3)" has_all <(fm "$A/$n.md" description) 'Run after every techmarine task, or once at the end of a slice the approved plan marks for one review'; done
 check "build-slice stores head: <sha> in the reviewed row and requires both HEAD lines equal (A2)" has_all "$bs" '| reviewed | 1 | base: <sha>, head: <sha>, code: CHANGES, sec: PASS |' 'Both `HEAD:` lines must be equal' 'exactly 40 hex'
 check "build-slice checks the diff since head names only progress.md and deferred.md before done (A2)" has_all "$bs" 'git diff --name-only <head>..HEAD' 'only `docs/plan/progress.md` and `docs/plan/deferred.md`' 'back to `building`'
 
