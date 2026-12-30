@@ -563,3 +563,15 @@ Added 29/12/2026. No sign-in, role, secret, permission, network service or depen
 | False pass: pull request to the merge decision | Tampering: a protected file is changed through a link without the owner's approval | Links on both sides of the change are followed, and a change to such a link is reported | FEAT-false-pass-T1: FEAT-false-pass/AC-1 | mitigated: `tests/pr_check_test.sh` (link checks and property) and `tests/hooks_test.sh` (review-scope link checks), 29/12/2026. Gaps left open are below |
 
 Residual: a link already on the base with a full path, or one that leaves the project and leads back in, is not followed by the pull request check (FEAT-false-pass-T1-sec-8). A look-alike link name on the base (T1-sec-6), a folder a protected link steps back out of (T1-sec-7), and an item folder link named `CLAUDE.md` or `REVIEW.md` (T1-sec-12) can still hide a change. `review-scope.sh` can use a weaker list from a `template` folder if that list is already on the base (T4-code-1, T4-sec-3); "PR check" still reports the change. All are open in `deferred.md`.
+
+# Stop the mistakes that keep repeating (FEAT-repeat-mistakes) security
+
+Added 30/12/2026. No sign-in, role, secret, permission, network call or dependency is added.
+
+| Boundary | Threat | Mitigation | Test or evidence | Status |
+|---|---|---|---|---|
+| Repeat mistakes: notes to the agent that writes code | Tampering: a wrong example spreads a weakness to every project | Each example is compiled and shown to work, and both reviewers check it | FEAT-repeat-mistakes-T1: FEAT-repeat-mistakes/AC-5 | mitigated: every example compiled and tested once, outside the repo, 30/12/2026. No committed test compiles them |
+| Repeat mistakes: private projects to this public repo | Information disclosure: a note carries code or names from a private project | The notes are written fresh and hold no project's name or code | FEAT-repeat-mistakes-T1: FEAT-repeat-mistakes/AC-3 | mitigated: `tests/template_test.sh` (project name check) and both reviews, 30/12/2026 |
+| Repeat mistakes: plan to the reviewers | Repudiation: a row without a test name hides a missing test | The row still names its task and AC, and the `inquisitor` still confirms that the test exists | FEAT-repeat-mistakes-T1: FEAT-repeat-mistakes/AC-1 | mitigated: `tests/template_test.sh` (magos rule check), 30/12/2026 |
+
+Residual: the character list in `common-mistakes.md` is not complete, and the note says so. It tells the reader to use an allowlist for names.
