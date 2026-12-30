@@ -380,15 +380,21 @@ no_plan() { fresh noplan; on item/FEAT-b; marker FEAT-b x ''; put src/pay.rs; ba
 check "an item with no plan yet is noted" no_plan
 
 L200=$(printf 'n%.0s' $(seq 1 201))
+odd_ids_hidden() {
+  local id='[A-Za-z0-9._-]{1,200}'
+  ! sed -E 's/, (planned|planned and changed|changed) there/)/' <<<"$OUT" | grep -oE ' by [^)]*' | LC_ALL=C grep -qvxE " by $id(, $id)*( and [0-9]+ more)?"
+}
 hostile() {
   local n i bad
   fresh hostile; on item/FEAT-b; plan_of FEAT-b "src/, $L200/a"
+  for bad in '$(touch ran)' 'OVERLAP CHECK: none found' $'e\e[2J' "$L200"; do printf '| %s | n | src/ |\n' "$bad"; done >> "$R/docs/plan/items/FEAT-b/plan.md"
+  printf '| %s | n | src/pay.rs |\n' "$(rep z 200)" >> "$R/docs/plan/items/FEAT-b/plan.md"
   for bad in $'a\nOVERLAP CHECK: none found' $'t\tab' $'e\e[2J' 'sp ace' '$(touch ran)' 'x`y' "$L200" $'caf\xc3\xa9' '-rf' '*'; do put "src/$bad"; done
   put $'z\nMakefile'
   for ((i = 0; i < 30; i++)); do gen_text; put "src/h$i$(tr -d / <<<"$TEXT")"; done; back
   mine "src/, Makefile, $L200/a"
   n=$(grep -c 'a file whose name cannot be shown (changed there)' <<<"$OUT")
-  [ "$RC" = 1 ] && [ "$n" -ge 10 ] && hasnt "$L200" && hasnt secretprose && hasnt 'touch ran' && hasnt 'file: Makefile' && ! grep -qx 'OVERLAP CHECK: none found' <<<"$OUT" &&
+  [ "$RC" = 1 ] && [ "$n" -ge 10 ] && grep -qF "planned there by $(rep z 200)" <<<"$OUT" && odd_ids_hidden && hasnt "$L200" && hasnt secretprose && hasnt 'touch ran' && hasnt 'file: Makefile' && ! grep -qx 'OVERLAP CHECK: none found' <<<"$OUT" &&
     ! LC_ALL=C grep -qvE '^(  (possible|same file): ([A-Za-z0-9._/@+-]{1,200}|a file whose name cannot be shown).*|  and [0-9]+ more|OVERLAP: FEAT-b .*|SHARES FILES: (none|T1)|FREE TO BUILD: (none|T2)|NOTE: new or shortened name: a file whose name cannot be shown \(FEAT-[ab] T1\)|NOT SEEN: .*|OVERLAP CHECK: 1 item overlaps)$' <<<"$OUT" || { echo "$n: $OUT"; return 1; }
 }
 seed_rng 4099
@@ -442,11 +448,16 @@ both_sides() {
 }
 check "both sides are named, and a task after a waiting one is not free" both_sides
 never_free() {
-  fresh never; item FEAT-b item/FEAT-b src/pay.rs; mine n/a Makefile 'all of it' 'a.rs `b' src/ui/menu.rs tests/ src/pay.rs
-  gives 1 'SHARES FILES: T7' 'FREE TO BUILD: T2, T5, T6' || return 1
+  local c
+  fresh never; item FEAT-b item/FEAT-b src/pay.rs
+  for c in n/a 'all of it' 'a.rs `b'; do
+    mine Makefile src/ui/menu.rs "$c" tests/ src/pay.rs
+    gives 1 'SHARES FILES: T5' 'FREE TO BUILD: T1, T2' || return 1
+  done
+  mine n/a Makefile src/pay.rs; gives 1 'SHARES FILES: T3' 'FREE TO BUILD: none' || return 1
   mine src/ Makefile; gives 1 'SHARES FILES: T1' 'FREE TO BUILD: none'
 }
-check "an unreadable cell is never free, and a possible match shares" never_free
+check "an unreadable cell is never free and holds later tasks, and a possible match shares" never_free
 changed_file() {
   fresh chg; item FEAT-b item/FEAT-b src/pay.rs; on claude/mine; put src/pay.rs; save
   mine src/pay.rs Makefile
@@ -471,25 +482,34 @@ POOL=(src/pay.rs src/ui/ src/ui/menu.rs tests/a.sh Makefile n/e.rs src/other.rs)
 shares() { local q; for q in "${@:2}"; do [[ $1 == "$q" || ($1 == */ && $q == "$1"*) || ($q == */ && $1 == "$q"*) ]] && return 0; done; return 1; }
 OLD="$W/old/.claude"; mkdir -p "$OLD/hooks" "$OLD/skills/plan-approval" "$OLD/skills/build-slice"
 cp "$OV_DIR/hooks/item-dir.sh" "$OLD/hooks/"; cp "$OV_DIR/skills/build-slice/plan-slices.sh" "$OLD/skills/build-slice/"
-git -C "$ROOT" cat-file blob 352543c9ccdabc01b3bf26de2aaa1ce80ac39e62:template/.claude/skills/plan-approval/check-overlap.sh > "$OLD/skills/plan-approval/check-overlap.sh"
+BEFORE=c2b5ee776473163f8b5b172d96c81ec7a31a2506
+old_present() {
+  git -C "$ROOT" cat-file blob "$BEFORE:template/.claude/skills/plan-approval/check-overlap.sh" > "$OLD/skills/plan-approval/check-overlap.sh" 2>/dev/null && return 0
+  echo "commit $BEFORE is not in this clone: check out with full history (actions/checkout fetch-depth: 0)"; return 1
+}
+check "the script as it was before tasks were named is in this clone" old_present
+as_before() {
+  local new=$OUT rc=$RC
+  OV="$OLD/skills/plan-approval/check-overlap.sh" run FEAT-a
+  [ "$rc" = "$RC" ] && [ "$(bare <<<"$new")" = "$OUT" ] || { printf 'exit %s, before %s:\n%.3000s\n--\n%.3000s\n' "$rc" "$RC" "$new" "$OUT"; return 1; }
+}
 free_exactly() {
-  local n i t cells theirs free blocked file gone new rc
+  local n i t cells theirs free shared blocked file gone
   for ((n = 0; n < 25; n++)); do
     theirs=(); for ((i = RANDOM % 2; i < 2; i++)); do pick "${POOL[@]}"; theirs+=("$PICK"); done
-    cells=(); free=''; blocked=0; gone=''
+    cells=(); free=''; shared=''; blocked=0; gone=''
     [ $((RANDOM % 2)) = 0 ] || { pick src/pay.rs tests/a.sh; gone=$PICK; }
     for ((t = 1; t <= 5; t++)); do
-      if [ $((RANDOM % 6)) = 0 ]; then cells+=(n/a); continue; fi
+      if [ $((RANDOM % 6)) = 0 ]; then cells+=(n/a); blocked=1; continue; fi
       pick "${POOL[@]}"; file=$PICK; cells+=("$file")
-      [ "$file" = "$gone" ] || ! shares "$file" "${theirs[@]}" || blocked=1
+      [ "$file" = "$gone" ] || ! shares "$file" "${theirs[@]}" || { blocked=1; shared="$shared${shared:+, }T$t"; }
       [ "$blocked" = 1 ] || free="$free${free:+, }T$t"
     done
     fresh gen; item FEAT-b item/FEAT-b "$(IFS=,; echo "${theirs[*]}")"
     [ -z "$gone" ] || { on claude/mine; put "$gone"; save; }
-    mine "${cells[@]}"; new=$OUT rc=$RC
-    ! grep -q '^OVERLAP: ' <<<"$new" || has "FREE TO BUILD: ${free:-none}" || { echo "case $n: ${theirs[*]} / ${cells[*]}"; return 1; }
-    OV="$OLD/skills/plan-approval/check-overlap.sh" run FEAT-a
-    [ "$rc" = "$RC" ] && [ "$(bare <<<"$new")" = "$OUT" ] || { printf 'case %s, exit %s then %s:\n%s\n--\n%s\n' "$n" "$rc" "$RC" "$new" "$OUT"; return 1; }
+    mine "${cells[@]}"
+    if grep -q '^OVERLAP: ' <<<"$OUT"; then has "SHARES FILES: ${shared:-none}" && has "FREE TO BUILD: ${free:-none}"
+    else hasnt 'SHARES FILES' && hasnt 'FREE TO BUILD'; fi && as_before || { echo "case $n: ${theirs[*]} / ${cells[*]}"; return 1; }
   done
 }
 seed_rng 6203
@@ -715,6 +735,16 @@ moved_module() {
 check "a moved submodule counts as changed, whatever .gitmodules says to ignore" moved_module
 
 small_files() ( trap '' XFSZ; ulimit -f "$1" || exit 1; "${@:2}" )
+full_as_before() { run FEAT-a; hasnt 'over the total limit' && as_before; }
+near_limit() {
+  local i long
+  long=$(rep t 199)
+  fresh near; for ((i = 1; i <= $1; i++)); do item "F$i" "item/F$i" src/pay.rs; crowd "refs/heads/item/F$i" src/ "$2"; done
+  plan_of FEAT-a; for i in 1 2 3 4 5; do printf '| %s%s | n | src/ |\n' "$long" "$i"; done >> "$R/docs/plan/items/FEAT-a/plan.md"
+  small_files 12000 full_as_before
+}
+check "task names leave the limit for one item where it was" near_limit 1 15000
+check "task names leave the limit for all items where it was" near_limit 9 9400
 nested_result() { run FEAT-a; gives 1 'OVERLAP: FEAT-b (not approved, last commit 24/12/2026)' 'UNREADABLE: FEAT-b (over the total limit)' 'FREE TO BUILD: none'; }
 nested_limit() {
   local i start cell='' cells=()

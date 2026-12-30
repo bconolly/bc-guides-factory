@@ -231,7 +231,10 @@ COMPARE_AWK='
     if (!(list in list_n)) return "none"
     return list_text[list] (list in more ? " and " more[list] " more" : "")
   }
-  function by(list) { return list in list_n ? " by " listed(list) : "" }
+  function label(list) {
+    if (!(list in label_no)) { label_no[list] = ++labels; print "0\t" labels "\t" (list in list_n ? " by " listed(list) : "") }
+    return label_no[list]
+  }
   function before(a, b) { return length(a) < length(b) || (length(a) == length(b) && (a "") < (b "")) }
   function rank_there(path, id,   n, i) {
     if ((path, id) in there_seen) return
@@ -241,16 +244,16 @@ COMPARE_AWK='
     there_first[path, i] = id
   }
   function there_by(path,   i, list) {
-    if (!(path in there_n)) return ""
+    if (!(path in there_n)) return 0
     list = "t" SUBSEP other_no SUBSEP path
     if (!(list in list_n)) {
       for (i = 1; i <= there_n[path] && i <= list_max; i++) keep(list, there_first[path, i], list_max)
       if (there_n[path] > list_max) more[list] = there_n[path] - list_max
     }
-    return by(list)
+    return label(list)
   }
   function here_by(path, other,   word_ok, list, i, at) {
-    if (("changed", path) in here_source) return ""
+    if (("changed", path) in here_source) return 0
     word_ok = at_top(top_name, path, other); list = "h" SUBSEP word_ok SUBSEP path
     if (!(list in list_n)) for (i = 1; i <= here_n[path]; i++) {
       at = here_at[path, i]
@@ -258,14 +261,15 @@ COMPARE_AWK='
       shared[entry_task[me, at]] = 1
       keep(list, entry_task[me, at], list_max)
     }
-    return by(list)
+    return label(list)
   }
-  function summary(short,   i, task, waiting) {
-    for (i = 1; i <= count[me]; i++) {
-      if (kind[me, i] == "CHANGED") continue
-      task = entry_task[me, i]
-      if (task in shared) { waiting = 1; keep("shares", task, summary_max) }
-      else if (!waiting && !(task in unread)) keep("free", task, summary_max)
+  function my_task(task) { if (!(task in mine_seen)) { mine_seen[task] = 1; mine[++mine_n] = task } }
+  function summary(short,   i, task, held) {
+    for (i = 1; i <= mine_n; i++) {
+      task = mine[i]
+      if (task in shared) keep("shares", task, summary_max)
+      if ((task in shared) || (task in unread)) held = 1
+      else if (!held) keep("free", task, summary_max)
     }
     print "4\t\t1\tSHARES FILES: " listed("shares")
     print "4\t\t2\tFREE TO BUILD: " (short ? "none" : listed("free"))
@@ -315,7 +319,7 @@ COMPARE_AWK='
     return (("planned", path) in here_source) || (("changed", path) in here_source) || ((path in here_word) && at_top(top_name, path, other))
   }
   function source(planned, changed) { return planned ? (changed ? "planned and changed" : "planned") : "changed" }
-  function pair(other, here, path,   here_is_folder, there_is_folder, from_here, from_there, a, b, rank, line) {
+  function pair(other, here, path,   here_is_folder, there_is_folder, from_here, from_there, a, b, rank, line, by_here, by_there) {
     if (written[other] > item_max || total > total_max) { cut[other] = 1; return }
     here_is_folder = (here in here_folder) || ((here in here_word) && at_top(top_folder, here, other))
     there_is_folder = path in there_folder
@@ -323,12 +327,13 @@ COMPARE_AWK='
     from_there = source(("planned", path) in there_source, ("changed", path) in there_source)
     a = show(here (here_is_folder ? "/" : "")); b = show(path (there_is_folder ? "/" : ""))
     rank = here == path && !here_is_folder && !there_is_folder ? 1 : 2
-    from_here = from_here " here" here_by(here, other); from_there = from_there " there" there_by(path)
+    from_here = from_here " here\001"; from_there = from_there " there\002"
     if (rank == 1) line = "  same file: " a " (" from_here ", " from_there ")"
     else line = "  possible: " a " (" from_here "), " b " (" from_there ")"
     line = "1\t" other "\t" rank "\t" here "\t" path "\t" line
-    written[other] += length(line); total += length(line)
-    print line
+    written[other] += length(line) - 2; total += length(line) - 2
+    by_here = here_by(here, other); by_there = there_by(path)
+    print line "\t" by_here "\t" by_there
     hit[other] = 1
   }
   function compare(other, path,   part, depth, i, node) {
@@ -368,6 +373,7 @@ COMPARE_AWK='
   $1 == "FILE" || $1 == "WORD" { add($2, $1, $4, $3, $5) }
   $1 == "CHANGED" { add($2, $1, $4) }
   $1 == "BAD" { bad[$2, $5, $3] = 1 }
+  ($1 == "FILE" || $1 == "WORD" || $1 == "BAD") && $2 == me { my_task($3) }
   END {
     for (item in count) for (i = 1; i <= count[item]; i++) {
       if (kind[item, i] == "CHANGED") continue
@@ -397,12 +403,18 @@ COMPARE_AWK='
 
 SHOW_AWK='
   function rest() { if (extra) print "  and " extra " more"; extra = 0 }
+  function text(   t) {
+    if ($1 != 1) return $NF
+    t = $6; sub(/\001/, label[$7], t); sub(/\002/, label[$8], t)
+    return t
+  }
   function many(k, one, more) { if (k) sum = sum (sum == "" ? "" : ", ") k " " (k == 1 ? one : more) }
   BEGIN { FS = "\t" }
+  $1 == 0 { label[$2] = $3; next }
   { key = $1 FS $2; if (key != last) { rest(); last = key; shown = 0 } }
-  $1 == 1 && $3 == 0 { items++; print $NF; next }
+  $1 == 1 && $3 == 0 { items++; print text(); next }
   $1 == 2 { if ($NF ~ /\(Files\)$/) cells++; else other++ }
-  { if (++shown <= 100) print $NF; else extra++ }
+  { if (++shown <= 100) print text(); else extra++ }
   END {
     rest()
     print "NOT SEEN: uncommitted or unpushed work, forks, branches no marker names, new top-level names without an extension"
