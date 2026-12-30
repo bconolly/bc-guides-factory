@@ -20,10 +20,11 @@ Text only. The table, the card and the record are in `ux.md`.
 - AC-8: The owner gets one card for all overlaps, with the free tasks named. Each item's answer is recorded with the owner's words. With no free task, the choices are `go ahead` and `wait`, as today.
 - AC-9: The rule for two features reads "take turns, task by task" in one place, and the guide says how to show the table.
 - AC-10: With no `docs/plan/items/` folder, behaviour is as today. No hook, gate or settings file changes.
+- AC-11: No file this feature ships is over 400 lines, so an install or upgrade still commits it within the size limit. A missing or broken part stops the check with exit 2, never with `none found`.
 
 ## Architecture
 
-Three additions to one existing read-only script, then the wording in three skills and the guide. Details: `architecture.md`.
+Three additions to one existing read-only script, which is split in three files because of the 400 line limit, then the wording in three skills and the guide. Details: `architecture.md`.
 
 ## Security
 
@@ -39,13 +40,14 @@ No workflow changes. Not deployed. Installed projects get it with their next upg
 
 ## Slices and tasks
 
-One slice, reviewed per task by both reviewers, because it changes `.claude/`. **[owner]** means `inquisitor` holds the task until the owner accepts. Order: T1, T2, T3, T4. T4 waits for `FEAT-one-approval` (#264).
+One slice, reviewed per task by both reviewers, because it changes `.claude/`. **[owner]** means `inquisitor` holds the task until the owner accepts. Order: T1, T5, T2, T3, T4. T4 waits for `FEAT-one-approval` (#264).
 
 | Task id | Name | Slice | AC ids | Files | Size estimate (lines) | Properties |
 |---|---|---|---|---|---|---|
 | FEAT-work-table-T1 | Overlap check names the tasks **[owner]** | WT1 Work table | AC-1, AC-2, AC-10 | `template/.claude/skills/plan-approval/check-overlap.sh`, `.claude/skills/plan-approval/check-overlap.sh`, `tests/overlap_test.sh`, `docs/harness-changes/FEAT-work-table.md` | 220 | for generated plans, a task is free exactly when no file of it or of an earlier task is shared; the items and files found equal those of the version before |
-| FEAT-work-table-T2 | The work table **[owner]** | WT1 Work table | AC-3, AC-4, AC-10 | `template/.claude/skills/plan-approval/check-overlap.sh`, `.claude/skills/plan-approval/check-overlap.sh`, `tests/overlap_test.sh`, `docs/harness-changes/FEAT-work-table.md` | 350 | for generated branches, every open item appears once, done is never above total, and branch order never changes the output; hostile names never reach it |
-| FEAT-work-table-T3 | Is this task ready **[owner]** | WT1 Work table | AC-5, AC-6 | `template/.claude/skills/plan-approval/check-overlap.sh`, `.claude/skills/plan-approval/check-overlap.sh`, `tests/overlap_test.sh`, `docs/harness-changes/FEAT-work-table.md` | 250 | for generated records, adding a later `go ahead` always ends that item's wait, and a task after a waiting one is never ready |
+| FEAT-work-table-T5 | Split the overlap script **[owner]** | WT1 Work table | AC-2, AC-10, AC-11 | `template/.claude/skills/plan-approval/check-overlap.sh`, `.claude/skills/plan-approval/check-overlap.sh`, `template/.claude/skills/plan-approval/overlap-compare.sh`, `.claude/skills/plan-approval/overlap-compare.sh`, `tests/overlap_test.sh`, `docs/harness-changes/FEAT-work-table.md` | 500, in commits of 400 or fewer | none new: a pure move, held by the existing comparison with the version before |
+| FEAT-work-table-T2 | The work table **[owner]** | WT1 Work table | AC-3, AC-4, AC-10 | `template/.claude/skills/plan-approval/check-overlap.sh`, `.claude/skills/plan-approval/check-overlap.sh`, `template/.claude/skills/plan-approval/overlap-table.sh`, `.claude/skills/plan-approval/overlap-table.sh`, `tests/overlap_test.sh`, `docs/harness-changes/FEAT-work-table.md` | 350 | for generated branches, every open item appears once, done is never above total, and branch order never changes the output; hostile names never reach it |
+| FEAT-work-table-T3 | Is this task ready **[owner]** | WT1 Work table | AC-5, AC-6 | `template/.claude/skills/plan-approval/check-overlap.sh`, `.claude/skills/plan-approval/check-overlap.sh`, `template/.claude/skills/plan-approval/overlap-table.sh`, `.claude/skills/plan-approval/overlap-table.sh`, `tests/overlap_test.sh`, `docs/harness-changes/FEAT-work-table.md` | 250 | for generated records, adding a later `go ahead` always ends that item's wait, and a task after a waiting one is never ready |
 | FEAT-work-table-T4 | One card, and turns by task **[owner]** | WT1 Work table | AC-7, AC-8, AC-9, AC-10 | `template/.claude/skills/plan-approval/SKILL.md`, `template/.claude/skills/build-slice/SKILL.md`, `template/.claude/skills/close-feature/SKILL.md`, `template/docs/parallel-items.md`, `.claude/skills/plan-approval/SKILL.md`, `.claude/skills/build-slice/SKILL.md`, `.claude/skills/close-feature/SKILL.md`, `docs/parallel-items.md`, `tests/template_test.sh`, `tests/overlap_test.sh`, `docs/harness-changes/FEAT-work-table.md` | 200 | none: wording with static checks |
 
 ## Deferred acceptance criteria
@@ -56,7 +58,7 @@ None.
 
 - [x] Intent framed through the interview: the owner's message and card answer of 30/12/2026; `intent.md`
 - [x] UX mocked up: the table, the card and the record as text; `ux.md`
-- [x] Goals and acceptance criteria written from the mockups: AC-1 to AC-10
+- [x] Goals and acceptance criteria written from the mockups: AC-1 to AC-11
 - [ ] Architecture uses DDD and vertical slices
 - [ ] SOLID principles applied
 - [x] ACID transactions wherever there is a data store: not applicable, no data store
@@ -70,4 +72,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays
 - [x] Costs considered: Cost section above
 - [x] CI planned and deployment assessed: CI and deployment section above; not deployed
-- [x] Plan approved
+- [ ] Plan approved

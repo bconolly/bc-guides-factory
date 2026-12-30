@@ -8,10 +8,12 @@ n/a
 
 ## Design
 
-Everything goes into the existing `plan-approval/check-overlap.sh`, because it already reads every branch, picks the item, checks the marker and refuses links and odd names. A second script would copy that or need a large move. It stays read-only and offline: the skills run `git fetch` first, as today.
+The one command stays `plan-approval/check-overlap.sh`, because it already reads every branch, picks the item, checks the marker and refuses links and odd names. It stays read-only and offline: the skills run `git fetch` first, as today.
+
+No shipped file may be over 400 lines, or an install or upgrade makes a commit over the size limit. So the script loads two parts from its own folder, as it already loads `item-dir.sh` and `plan-slices.sh`: `overlap-compare.sh` (comparing and showing the result, moved unchanged) and `overlap-table.sh` (`--table` and `--ready`). Neither runs anything by itself, and a missing or broken part ends the check with exit 2.
 
 - **`check-overlap.sh <id>`** (as today) also names tasks. Each entry already carries its task id inside the script; the result now prints it: `same file: <path> (planned here by T2, planned there by T1)`. Two summary lines follow: the tasks here that share files, and the tasks that are free.
-- **`check-overlap.sh --table`** lists the open items. It runs from any branch, `main` included, and needs no item. Task ids come from `plan_files`, done states from the task rows of `progress.md`. The newest branch tip wins when an item is on several.
+- **`check-overlap.sh --table`** lists the open items. It runs from any branch, `main` included, and needs no item. Task ids come from `plan_files`, done states from the task rows of `progress.md`. The newest branch tip wins when an item is on several. An item closed on its branch but not yet on `main` shows `merge it`. An item on `main` with a `progress.md` and no marker is open, with Approved `no`. `LANDED` counts the archive folders on `main`, without `root-*`. A wait that has ended is not shown.
 - **`check-overlap.sh --ready <id> <task>`** reads the item's own `plan.md` and `progress.md` on disk. The latest `overlap` line for each other item counts. It prints `READY`, or `WAITS` with the reason, and exits 0, 1, or 2 when it cannot tell. The build stops on 1 and 2.
 
 ## Rules
