@@ -218,13 +218,13 @@ both() {
   out=$(printf '{"tool_input":{"file_path":"%s/src/a.rs"}}' "$P" | CLAUDE_PROJECT_DIR="$P" bash "$GATE")
   [ -n "$out" ] || gate=0
   run F1
-  [ "$gate" = "$want" ] && [ "$RC" = "$want" ] || { echo "wanted $want, gate=$gate close=$RC: $out $OUT"; return 1; }
+  [ "$gate" = 0 ] && [ "$RC" = "$want" ] || { echo "wanted close=$want and an open gate, gate=$gate close=$RC: $out $OUT"; return 1; }
 }
 gated() {
   local name=$1 want=$2 edit=$3 m
   fresh; git init -q -b item/F2 "$P"; mkdir "$P/docs/plan/items/F2"; cp "$A/plan.md" "$P/docs/plan/items/F2/"; approve_item items/F2 F2
   m="$P/docs/plan/APPROVED"; eval "$edit"
-  check "the gate and the close check agree on a root marker $name" both "$want"
+  check "the gate stays open and the close check still judges a root marker $name" both "$want"
 }
 gated "as approved" 0 :
 gated "with CRLF line ends" 0 'sed -i "s/\$/\r/" "$m"'
