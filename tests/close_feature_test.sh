@@ -141,7 +141,7 @@ for f in intent architecture security; do
   case_ "a missing shared $f.md is named" 'rm "${P:?}/docs/plan/${f:?}.md"' says "docs/plan/$f.md is missing"
   case_ "a linked shared $f.md is refused" 'move_link "$P/docs/plan/$f.md" "$P/m"' says "docs/plan/$f.md is missing, a link"
 done
-for edit in ': the root marker is absent' 'echo junk > "$P/docs/plan/APPROVED"' 'printf "x\0\n" > "$P/docs/plan/APPROVED"' 'ln -s nowhere "$P/docs/plan/APPROVED"'; do
+for edit in 'echo junk > "$P/docs/plan/APPROVED"' 'printf "x\0\n" > "$P/docs/plan/APPROVED"' 'ln -s nowhere "$P/docs/plan/APPROVED"'; do
   case_ "the root marker is not read: $edit" "$edit" passes
 done
 NONE='archive/F1/progress.md has no design accepted line: ask the owner about the shared design changes'
@@ -220,31 +220,32 @@ reader_needed() {
   done
 }
 check "the close check refuses to run without the shared id rule" reader_needed
+check "the close check holds the empty-words test once" test "$(grep -cF '[^ \t\r"]' "$CC")" = 1
 
 GATE="$ROOT/template/.claude/hooks/plan-gate.sh"
 both() {
-  local want=$1 out gate=1
+  local out gate=1
   out=$(printf '{"tool_input":{"file_path":"%s/src/a.rs"}}' "$P" | CLAUDE_PROJECT_DIR="$P" bash "$GATE")
   [ -n "$out" ] || gate=0
-  run F1
-  [ "$gate" = 0 ] && [ "$RC" = "$want" ] || { echo "wanted close=$want and an open gate, gate=$gate close=$RC: $out $OUT"; return 1; }
+  [ "$gate" = 0 ] || { echo "the gate is shut: $out"; return 1; }
+  passes
 }
 gated() {
-  local name=$1 want=$2 edit=$3 m
+  local name=$1 edit=$2 m
   fresh; git init -q -b item/F2 "$P"; mkdir "$P/docs/plan/items/F2"; cp "$A/plan.md" "$P/docs/plan/items/F2/"; approve_item items/F2 F2
   approve; m="$P/docs/plan/APPROVED"; eval "$edit"
-  check "the gate stays open and the close check ignores a root marker $name" both "$want"
+  check "the gate stays open and the close check ignores a root marker $name" both
 }
-gated "as approved" 0 :
-gated "with CRLF line ends" 0 'sed -i "s/\$/\r/" "$m"'
-gated "with spaces and tabs around the hash" 0 'sed -i "2s/.*/ \t&  /" "$m"'
-gated "with another hash" 0 'sed -i "2s/.*/abc/" "$m"'
-gated "with the hash in upper case" 0 'sed -i "2s/.*/\U&/" "$m"'
-gated "with the hash on line 1" 0 'sed -i 1d "$m"'
-gated "with no line 2" 0 'sed -i 2d "$m"'
-gated "older than a shared file" 0 'echo more >> "$P/docs/plan/security.md"'
-gated "that is a link" 0 'move_link "$m" "$P/m"'
-gated "that is missing" 0 'rm "$m"'
+gated "as approved" :
+gated "with CRLF line ends" 'sed -i "s/\$/\r/" "$m"'
+gated "with spaces and tabs around the hash" 'sed -i "2s/.*/ \t&  /" "$m"'
+gated "with another hash" 'sed -i "2s/.*/abc/" "$m"'
+gated "with the hash in upper case" 'sed -i "2s/.*/\U&/" "$m"'
+gated "with the hash on line 1" 'sed -i 1d "$m"'
+gated "with no line 2" 'sed -i 2d "$m"'
+gated "older than a shared file" 'echo more >> "$P/docs/plan/security.md"'
+gated "that is a link" 'move_link "$m" "$P/m"'
+gated "that is missing" 'rm "$m"'
 
 for word in state status; do
   case_ "a task row whose state is '$word' is not a header" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "$(grow T9 "$word")"' says "task T9 is $word, not done"
