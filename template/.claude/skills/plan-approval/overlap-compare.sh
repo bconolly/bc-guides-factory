@@ -190,3 +190,26 @@ COMPARE_AWK='
     for (item in cut) { unreadable(item, "", "(over the total limit)"); short = 1 }
     for (item in hit) { summary(short); break }
   }'
+
+SHOW_AWK='
+  function rest() { if (extra) print "  and " extra " more"; extra = 0 }
+  function text(   t) {
+    if ($1 != 1) return $NF
+    t = $6; sub(/\001/, label[$7], t); sub(/\002/, label[$8], t)
+    return t
+  }
+  function many(k, one, more) { if (k) sum = sum (sum == "" ? "" : ", ") k " " (k == 1 ? one : more) }
+  BEGIN { FS = "\t" }
+  $1 == 0 { label[$2] = $3; next }
+  { key = $1 FS $2; if (key != last) { rest(); last = key; shown = 0 } }
+  $1 == 1 && $3 == 0 { items++; print text(); next }
+  $1 == 2 { if ($NF ~ /\(Files\)$/) cells++; else other++ }
+  { if (++shown <= 100) print text(); else extra++ }
+  END {
+    rest()
+    print "NOT SEEN: uncommitted or unpushed work, forks, branches no marker names, new top-level names without an extension"
+    if (!items && (cells || other)) sum = "0 items overlap"
+    many(items, "item overlaps", "items overlap"); many(cells, "cell unreadable", "cells unreadable"); many(other, "other thing unreadable", "other things unreadable")
+    print "OVERLAP CHECK: " (sum == "" ? "none found" : sum)
+    exit sum != ""
+  }'

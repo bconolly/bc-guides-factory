@@ -6,8 +6,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || die 'cannot find the folde
 unset -f item_id_valid item_first_link item_named plan_files
 . "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F item_id_valid item_first_link item_named >/dev/null || die 'cannot load hooks/item-dir.sh'
 . "$here/../build-slice/plan-slices.sh" 2>/dev/null && declare -F plan_files >/dev/null || die 'cannot load build-slice/plan-slices.sh'
-unset COMPARE_AWK
-. "$here/overlap-compare.sh" 2>/dev/null && [ -n "${COMPARE_AWK:-}" ] || die 'cannot load plan-approval/overlap-compare.sh'
+unset COMPARE_AWK SHOW_AWK
+. "$here/overlap-compare.sh" 2>/dev/null && [ -n "${COMPARE_AWK:-}" ] && [ -n "${SHOW_AWK:-}" ] || die 'cannot load plan-approval/overlap-compare.sh'
 
 plan_max_bytes=1048576
 marker_max_bytes=99999
@@ -210,29 +210,6 @@ branches() {
   ref=$(git symbolic-ref -q HEAD) || ref=''
   [ "$ref" = refs/heads/main ] || { [ -n "$ref" ] && grep -qxF -- "$ref" "$T/picked"; } || { within_budget "$me" && changed "$me" "$head" 0; }
 }
-
-SHOW_AWK='
-  function rest() { if (extra) print "  and " extra " more"; extra = 0 }
-  function text(   t) {
-    if ($1 != 1) return $NF
-    t = $6; sub(/\001/, label[$7], t); sub(/\002/, label[$8], t)
-    return t
-  }
-  function many(k, one, more) { if (k) sum = sum (sum == "" ? "" : ", ") k " " (k == 1 ? one : more) }
-  BEGIN { FS = "\t" }
-  $1 == 0 { label[$2] = $3; next }
-  { key = $1 FS $2; if (key != last) { rest(); last = key; shown = 0 } }
-  $1 == 1 && $3 == 0 { items++; print text(); next }
-  $1 == 2 { if ($NF ~ /\(Files\)$/) cells++; else other++ }
-  { if (++shown <= 100) print text(); else extra++ }
-  END {
-    rest()
-    print "NOT SEEN: uncommitted or unpushed work, forks, branches no marker names, new top-level names without an extension"
-    if (!items && (cells || other)) sum = "0 items overlap"
-    many(items, "item overlaps", "items overlap"); many(cells, "cell unreadable", "cells unreadable"); many(other, "other thing unreadable", "other things unreadable")
-    print "OVERLAP CHECK: " (sum == "" ? "none found" : sum)
-    exit sum != ""
-  }'
 
 me=${1:-}
 [[ $# == 1 && ${#me} -le 200 ]] && item_id_valid "$me" || die 'give one item id of letters, digits, . _ or -, not starting with -'

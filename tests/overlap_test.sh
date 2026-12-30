@@ -582,6 +582,37 @@ check "a reader line of an unknown kind is unreadable" odd_reader
 inherited() { plan_files() { echo; }; export -f plan_files; no_reader; local rc=$?; unset -f plan_files; . "$PS_SH"; return $rc; }
 check "an inherited function does not stand in for the reader" inherited
 
+PART=skills/plan-approval/overlap-compare.sh
+no_compare() { gives 2 'OVERLAP CHECK: could not run: cannot load plan-approval/overlap-compare.sh' && hasnt 'none found'; }
+whole_part() { local d; stub_tree && run_stub && gives 0 'OVERLAP CHECK: none found'; }
+check "a copy of the script with its parts runs" whole_part
+spoilt_part() {
+  local d how; for how in 'rm "$f"' ': > "$f"' 'echo "if (" >> "$f"' 'echo "false" >> "$f"' "sed -i '/^SHOW_AWK=/,\$d' \"\$f\"" "sed -i '/^COMPARE_AWK=/,/^  }'\''\$/d' \"\$f\""; do
+    stub_tree || return 1; local f="$d/$PART"; eval "$how"; run_stub
+    no_compare || { echo "after: $how"; return 1; }
+  done
+}
+check "a missing, empty, broken or incomplete comparison part stops the check" spoilt_part
+cut_part() {
+  local d n total; stub_tree && run_stub && total=$(wc -l < "$d/$PART") && [ "$total" -gt 100 ] || return 1
+  for ((n = 1; n < total; n++)); do
+    head -n "$n" "$OV_DIR/$PART" > "$d/$PART"; OV="$d/skills/plan-approval/check-overlap.sh" run FEAT-a
+    no_compare || { echo "cut after line $n"; return 1; }
+  done
+}
+check "the comparison part cut after any line stops the check" cut_part
+left_over() {
+  local d; stub_tree && : > "$d/$PART" || return 1
+  COMPARE_AWK='BEGIN { }' SHOW_AWK='BEGIN { print "OVERLAP CHECK: none found" }' run_stub; no_compare
+}
+check "a comparison left in the environment does not stand in for the part" left_over
+part_alone() { local out; out=$(cd "$W" && bash "$OV_DIR/$PART" FEAT-a 2>&1) && [ -z "$out" ] || { echo "$out"; return 1; }; }
+check "the comparison part runs nothing by itself" part_alone
+short_files() {
+  local f n; for f in "$OV_DIR"/skills/plan-approval/*.sh; do n=$(wc -l < "$f"); [ "$n" -le 400 ] || { echo "$f: $n lines"; return 1; }; done
+}
+check "no plan-approval script is over 400 lines" short_files
+
 long_id() {
   local id; id=$(rep i 201)
   fresh longid; item "$id" "item/$id" src/pay.rs; mine src/pay.rs
