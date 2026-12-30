@@ -76,11 +76,12 @@ A new rule blocks new matches only. Code already on the base that it matches is 
 
 The `check` workflow (`.github/workflows/check.yml`) runs `.github/scripts/check.sh` on every pull request, with a read-only token and no secrets. It fails a pull request that deletes, shortens or skips a test, or that adds a symlink pointing outside the repository (`no-outside-symlinks`) or a submodule. A pull request that changes a protected file waits for your approval (see below). The protected list is `PROTECTED` in `.github/scripts/check-patterns.sh`: anything under `.claude/` or `.github/`, `CLAUDE.md`, `CLAUDE.local.md`, `CODEOWNERS`, `REVIEW.md`, `.mcp.json`, `.gitmodules`, `.gitattributes`, `.semgrepignore` (at any depth), the Rust toolchain file, `docs/plan/plan.md` and `docs/plan/APPROVED`, and the same two files in each `docs/plan/items/<id>/` folder. A pull request that changes only unprotected docs passes. The workflow runs the base branch's copy of the script, so a pull request cannot weaken the check that judges it.
 
-The workflow shows three results for each pull request:
+The workflow shows two results for each pull request:
 
 - `tests-and-links` runs the check. It is red for a deleted, shortened or skipped test, an outside symlink or a submodule. When only protected files fail it, it stays green, and its log has the line `FAIL protected-untouched` naming them.
-- `approval` runs only when protected files changed, and waits for you. It is skipped otherwise.
-- `check` passes when `tests-and-links` passed and either no protected file changed or GitHub holds your approval for this run. It fails otherwise, and its log says what to do.
+- `check` passes when `tests-and-links` passed and either no protected file changed or GitHub holds your approval for this run. When protected files changed, it first waits for you and shows as waiting. It fails otherwise, also when you reject, and its log or the run page says why.
+
+On a pull request into any branch but the default one, the job is named `check (not the default branch)`, so a pass there never counts for the default branch. A rule on such a branch must not require `check`, which never arrives there. Keep auto-merge off for a pull request that changes a protected file until you have approved it.
 
 A green `tests-and-links` does not replace reading the protected files: it says only that tests and links are fine.
 
@@ -100,7 +101,7 @@ An upgrade never replaces your `CODEOWNERS`. If yours has no line for `.semgrepi
 
 The changelog says that private and internal repositories aren't affected by this default.
 
-A failing check blocks nothing until you make it required. The required job `check` is the one status check to name in the branch rule; set it once. `check` is still the only one of the three to require: `tests-and-links` and `approval` are there to read, not to require. `check` is the only required job this guide names, so require your test jobs too, or a failed test does not block a merge.
+A failing check blocks nothing until you make it required. The required job `check` is the one status check to name in the branch rule; set it once. `check` is still the only one of the two to require: `tests-and-links` is there to read, not to require. `check` is the only required job this guide names, so require your test jobs too, or a failed test does not block a merge.
 
 1. On GitHub, open the repository, then Settings, then Rules, then Rulesets (or Branches, then Add branch protection rule, for a classic rule).
 2. Target the default branch.

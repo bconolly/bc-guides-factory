@@ -50,19 +50,11 @@ jobs:
             echo 'The full check ended as neither a pass nor a protected file change alone'
             exit 1
           fi
-  approval:
-    needs: tests-and-links
-    if: needs.tests-and-links.outputs.protected == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    environment: protected-changes
-    permissions: {}
-    steps:
-      - name: The owner let this job through
-        run: echo 'Protected files changed; the check job reads the approval record'
   check:
-    needs: [tests-and-links, approval]
+    name: ${{ github.base_ref == github.event.repository.default_branch && 'check' || 'check (not the default branch)' }}
+    needs: tests-and-links
     if: always()
+    environment: ${{ needs.tests-and-links.outputs.protected == 'true' && 'protected-changes' || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -72,7 +64,6 @@ jobs:
         env:
           TESTS: ${{ needs.tests-and-links.result }}
           PROTECTED: ${{ needs.tests-and-links.outputs.protected }}
-          APPROVAL: ${{ needs.approval.result }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
@@ -81,7 +72,6 @@ jobs:
           [ "$TESTS" = success ] || stop 'tests-and-links did not pass: read its log, then fix the test, link or submodule'
           if [ "$PROTECTED" = false ]; then exit 0; fi
           [ "$PROTECTED" = true ] || stop 'tests-and-links did not say whether protected files changed: run the workflow again'
-          [ "$APPROVAL" = success ] || stop 'Protected files changed and the approval was rejected or did not run: run the workflow again, then approve protected-changes under Review deployments'
           records=$(gh api "repos/$REPO/actions/runs/$RUN_ID/approvals") || stop 'The approval record could not be read: run this job again'
           jq -es 'length == 1 and (.[0] | type == "array" and any(.[]; .state == "approved" and (.environments | type == "array" and any(.[]; .name == "protected-changes"))))' <<<"$records" >/dev/null ||
             stop 'GitHub holds no approval for protected-changes, so it has no required reviewer (GitHub creates a missing environment without one): see docs/security-checks.md, Merge gate'

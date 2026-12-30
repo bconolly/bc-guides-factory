@@ -1210,7 +1210,7 @@ template_workflows_listed() {
   [ "$(LC_ALL=C ls -A "$1")" = $'check.yml\nci.yml' ] && plain_file "$1/check.yml" && plain_file "$1/ci.yml" ||
     { refused "$1" 'other workflows than listed; accepted: the regular files check.yml and ci.yml'; return 1; }
 }
-check_grants_expected() { printf '%s\n' 'permissions:' '  contents: read' '    permissions: {}' '    permissions:' '      actions: read'; }
+check_grants_expected() { printf '%s\n' 'permissions:' '  contents: read' '    permissions:' '      actions: read'; }
 check_grants() { code_lines < "$1" | awk '{ n = match($0, /[^ ]/) - 1 } on && n > at { print; next } { on = 0 } tolower($0) ~ /permissions/ { on = 1; at = n; print }'; }
 check_grants_ok() { plain_yaml "$1" && [ "$(check_grants "$1")" = "$(check_grants_expected)" ] && absent -E ':[ \t]*["\047]?write' "$1"; }
 installed_read_only() { if [ "$1" = "$ROOT/template/.github/workflows/check.yml" ]; then check_grants_ok "$1"; else read_only "$1"; fi; }
@@ -1495,25 +1495,13 @@ check_run_expected() {
           fi
 EOF
 }
-check_approval_expected() {
-  cat <<'EOF'
-  approval:
-    needs: tests-and-links
-    if: needs.tests-and-links.outputs.protected == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    environment: protected-changes
-    permissions: {}
-    steps:
-      - name: The owner let this job through
-        run: echo 'Protected files changed; the check job reads the approval record'
-EOF
-}
 check_gate_expected() {
   cat <<'EOF'
   check:
-    needs: [tests-and-links, approval]
+    name: ${{ github.base_ref == github.event.repository.default_branch && 'check' || 'check (not the default branch)' }}
+    needs: tests-and-links
     if: always()
+    environment: ${{ needs.tests-and-links.outputs.protected == 'true' && 'protected-changes' || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1523,7 +1511,6 @@ check_gate_expected() {
         env:
           TESTS: ${{ needs.tests-and-links.result }}
           PROTECTED: ${{ needs.tests-and-links.outputs.protected }}
-          APPROVAL: ${{ needs.approval.result }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
@@ -1532,7 +1519,6 @@ check_gate_expected() {
           [ "$TESTS" = success ] || stop 'tests-and-links did not pass: read its log, then fix the test, link or submodule'
           if [ "$PROTECTED" = false ]; then exit 0; fi
           [ "$PROTECTED" = true ] || stop 'tests-and-links did not say whether protected files changed: run the workflow again'
-          [ "$APPROVAL" = success ] || stop 'Protected files changed and the approval was rejected or did not run: run the workflow again, then approve protected-changes under Review deployments'
           records=$(gh api "repos/$REPO/actions/runs/$RUN_ID/approvals") || stop 'The approval record could not be read: run this job again'
           jq -es 'length == 1 and (.[0] | type == "array" and any(.[]; .state == "approved" and (.environments | type == "array" and any(.[]; .name == "protected-changes"))))' <<<"$records" >/dev/null ||
             stop 'GitHub holds no approval for protected-changes, so it has no required reviewer (GitHub creates a missing environment without one): see docs/security-checks.md, Merge gate'
@@ -1540,14 +1526,16 @@ EOF
 }
 on_events() { awk '/^on:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [a-z_]+:/ { sub(/:.*/, ""); print $1 }' "$1"; }
 check_keys_expected() {
-  printf '%s\n' 'jobs:' '  tests-and-links:' "      - uses: actions/checkout@$PIN"$' \043 v4' '  approval:' '    needs: tests-and-links' \
-    "    if: needs.tests-and-links.outputs.protected == 'true'" '    environment: protected-changes' '  check:' '    needs: [tests-and-links, approval]' '    if: always()'
+  printf '%s\n' 'jobs:' '  tests-and-links:' "      - uses: actions/checkout@$PIN"$' \043 v4' '  check:' \
+    "    name: \${{ github.base_ref == github.event.repository.default_branch && 'check' || 'check (not the default branch)' }}" \
+    '    needs: tests-and-links' '    if: always()' \
+    "    environment: \${{ needs.tests-and-links.outputs.protected == 'true' && 'protected-changes' || '' }}"
 }
 check_keys() {
   code_lines < "$1" | sed -n '/^jobs:$/,$p' |
     grep -E "^jobs:\$|^  [^ ]|^    [\"']?name[\"']?[ ]*:|^ +(- )?[\"']?(needs|if|environment|continue-on-error|uses|strategy|container|services|defaults)[\"']?[ ]*:"
 }
-check_yml_ok() { parts_are "$1" check_top check_tests check_fetch check_run check_approval check_gate && check_yml_rules_ok "$1"; }
+check_yml_ok() { parts_are "$1" check_top check_tests check_fetch check_run check_gate && check_yml_rules_ok "$1"; }
 check_yml_rules_ok() {
   local f="$1" run exprs paths; run=$(run_text "$f")
   [ -f "$f" ] && no_yaml_breaks "$f" && no_top_defaults "$f" &&
@@ -1556,7 +1544,7 @@ check_yml_rules_ok() {
   [ "$(grep -c 'actions/checkout@' "$f")" -eq 1 ] && grep -qF "actions/checkout@$PIN" "$f" && grep -qF 'persist-credentials: false' "$f" && grep -qF 'fetch-depth: 0' "$f" &&
   absent -E '^[ -]*(ref|repository|path|token|submodules|allow-unsafe-pr-checkout)[ ]*:' "$f" &&
   absent -E 'secrets\.|GITHUB_TOKEN' "$f" &&
-  exprs=$(grep -E '\$\{\{' "$f") && absent -vE '^ +[A-Z_]+: \$\{\{ github\.event\.pull_request\.(base|head)\.sha \}\}$|^          GH_TOKEN: \$\{\{ github\.token \}\}$|^  group: check-\$\{\{ github\.event\.pull_request\.number \}\}$|^      protected: \$\{\{ steps\.check\.outputs\.protected \}\}$|^          TESTS: \$\{\{ needs\.tests-and-links\.result \}\}$|^          PROTECTED: \$\{\{ needs\.tests-and-links\.outputs\.protected \}\}$|^          APPROVAL: \$\{\{ needs\.approval\.result \}\}$|^          REPO: \$\{\{ github\.repository \}\}$|^          RUN_ID: \$\{\{ github\.run_id \}\}$' <<<"$exprs" &&
+  exprs=$(grep -E '\$\{\{' "$f") && absent -vE '^ +[A-Z_]+: \$\{\{ github\.event\.pull_request\.(base|head)\.sha \}\}$|^          GH_TOKEN: \$\{\{ github\.token \}\}$|^  group: check-\$\{\{ github\.event\.pull_request\.number \}\}$|^      protected: \$\{\{ steps\.check\.outputs\.protected \}\}$|^          TESTS: \$\{\{ needs\.tests-and-links\.result \}\}$|^          PROTECTED: \$\{\{ needs\.tests-and-links\.outputs\.protected \}\}$|^    name: \$\{\{ github\.base_ref == github\.event\.repository\.default_branch && '\''check'\'' \|\| '\''check \(not the default branch\)'\'' \}\}$|^    environment: \$\{\{ needs\.tests-and-links\.outputs\.protected == '\''true'\'' && '\''protected-changes'\'' \|\| '\'''\'' \}\}$|^          REPO: \$\{\{ github\.repository \}\}$|^          RUN_ID: \$\{\{ github\.run_id \}\}$' <<<"$exprs" &&
   absent -E 'CHECK_SKIP|matrix' "$f" && [ "$(grep -c -e '--skip' "$f")" -eq 1 ] &&
   grep -qE '^  pull_request_target:$' "$f" && grep -qxF '    types: [opened, synchronize, reopened, edited]' "$f" &&
   grep -qxF '  cancel-in-progress: true' "$f" && grep -qxE '  group: check-\$\{\{ github\.event\.pull_request\.number \}\}' "$f" &&
@@ -1566,14 +1554,14 @@ check_yml_rules_ok() {
   grep -qxF 'echo "::add-mask::$AUTH"' <<<"$run" && absent -E 'set -[a-z]*x|https?://|echo.*GH_TOKEN|@' <<<"$run" &&
   grep -qF 'git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --no-write-fetch-head origin "$HEAD_SHA"' <<<"$run" &&
   [ "$(grep -cF '[[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]' <<<"$run")" -eq 2 ] && grep -qF '[[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]' <<<"$run" &&
-  job_has "$f" tests-and-links '^    timeout-minutes: [0-9]+$' && job_has "$f" approval '^    timeout-minutes: [0-9]+$' && job_has "$f" check '^    timeout-minutes: [0-9]+$' &&
+  job_has "$f" tests-and-links '^    timeout-minutes: [0-9]+$' && job_has "$f" check '^    timeout-minutes: [0-9]+$' &&
   grep -qE 'fetch --no-tags .*origin "\$HEAD_SHA"' <<<"$run" &&
   absent -iE 'git (checkout|switch|worktree|merge |pull|cherry-pick|rebase|reset|clone|submodule)|npm|cargo|pip|curl|wget|eval|source |\. ' <<<"$run" &&
   grep -qF 'git merge-base "$BASE_SHA" "$HEAD_SHA"' <<<"$run" &&
   [ "$(grep -F 'check.sh' <<<"$run")" = $'bash .github/scripts/check.sh --base "$MERGE_BASE" --head "$HEAD_SHA" --skip protected-untouched\nout=$(bash .github/scripts/check.sh --base "$MERGE_BASE" --head "$HEAD_SHA") || rc=$?' ] &&
   paths=$(grep -oE '[^ "]*/[^ "]*' <<<"$run") && absent -vxF -e '.github/scripts/check.sh' -e 'http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION:' -e 'repos/$REPO/actions/runs/$RUN_ID/approvals' -e '>/dev/null' -e 'docs/security-checks.md,' <<<"$paths"
 }
-check "check.yml: three jobs, pull_request_target only, read access only, one pinned checkout without credentials or ref, no secrets, the base copy of check.sh" check_yml_ok "$CY"
+check "check.yml: two jobs, pull_request_target only, read access only, one pinned checkout without credentials or ref, no secrets, the base copy of check.sh" check_yml_ok "$CY"
 SC="$ROOT/template/docs/security-checks.md"
 merge_gate_ok() {
   local id=check; job_block "$CY" "$id" | grep -qx '    if: always()' && merge_gate_text | grep -qF "required job \`$id\`"
@@ -1584,8 +1572,8 @@ check "security-checks.md Merge gate section says a plain git push is allowed, s
 check "security-checks.md Merge gate section names the required job by the check.yml job id" merge_gate_ok
 gate_says() { merge_gate_text | grep -qF -- "$1"; }
 check "security-checks.md Merge gate section names the tests-and-links result" gate_says '`tests-and-links`'
-check "security-checks.md Merge gate section says check is the only one of the three to require" gate_says '`check` is still the only one of the three to require'
-for v in '`approval`' '`protected-changes`' 'Required reviewers' 'Prevent self-review' 'Allow administrators to bypass' 'Review deployments' 'approve last' \
+check "security-checks.md Merge gate section says check is the only one of the three to require" gate_says '`check` is still the only one of the two to require'
+for v in 'shows two results' '`check (not the default branch)`' 'Keep auto-merge off' '`protected-changes`' 'Required reviewers' 'Prevent self-review' 'Allow administrators to bypass' 'Review deployments' 'approve last' \
   'Without this setup `check` stays red' 'only on some paid plans' 'Claude never approves'; do
   check "security-checks.md Merge gate section gives the approval setup: $v" gate_says "$v"
 done
@@ -1605,7 +1593,7 @@ sed 's/pull_request_target:/pull_request:/' "$CY" > "$PY"
 check "policy steps: refused when the workflow's event changes" eval '! policy_steps_ok "$SC" "$Y/pol"'
 mv "$PY" "${PY%.yml}-pr.yml"; cp "$CY" "${PY%.yml}-pr.yml"
 check "policy steps: refused when the workflow file is renamed" eval '! policy_steps_ok "$SC" "$Y/pol"'
-CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has run_text code_lines lines_are co_lines parts_are hint_part check_top_expected check_tests_expected check_fetch_expected check_run_expected check_approval_expected check_gate_expected check_keys_expected check_keys check_grants_expected check_grants check_grants_ok on_events check_yml_rules_ok check_yml_ok); PIN=$PIN"
+CY_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block job_has run_text code_lines lines_are co_lines parts_are hint_part check_top_expected check_tests_expected check_fetch_expected check_run_expected check_gate_expected check_keys_expected check_keys check_grants_expected check_grants check_grants_ok on_events check_yml_rules_ok check_yml_ok); PIN=$PIN"
 cy_refused() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_rules_ok "$CY" -E "$2"; }
 cy_refused "pull_request instead of pull_request_target" 's/pull_request_target:/pull_request:/'
 cy_refused "a second trigger" 's/^  pull_request_target:/  push:\n  pull_request_target:/'
@@ -1632,26 +1620,33 @@ cy_refused "the head check missing in the fetch step" '0,/\^\[0-9a-f\]\{40\}\$ \
 cy_refused "an expression inside a run line" 's/--head "\$HEAD_SHA"/--head "${{ github.event.pull_request.head.ref }}"/'
 cy_refused "always() removed from check" '/^    if: always\(\)$/d'
 cy_refused "always() narrowed to not cancelled" 's/if: always\(\)/if: ${{ !cancelled() }}/'
-cy_refused "check no longer needing approval" 's/needs: \[tests-and-links, approval\]/needs: tests-and-links/'
-cy_refused "check no longer needing tests-and-links" 's/needs: \[tests-and-links, approval\]/needs: approval/'
-cy_refused "approval no longer needing tests-and-links" '/^    needs: tests-and-links$/d'
-cy_refused "approval skipped for another output" "s/outputs\.protected == 'true'/outputs.protected == 'yes'/"
-cy_refused "the environment renamed" 's/environment: protected-changes/environment: protected/'
+cy_refused "check no longer needing tests-and-links" '/^    needs: tests-and-links$/d'
+cy_refused "the approval job back" "s/^  check:\$/  approval:\n    needs: tests-and-links\n    runs-on: ubuntu-24.04\n    environment: protected-changes\n    permissions: {}\n    steps:\n      - run: true\n&/"
 cy_refused "the environment missing" '/^    environment:/d'
+cy_refused "the environment renamed" "s/'protected-changes'/'protected'/"
+cy_refused "the environment named for every run" 's/^    environment: .*/    environment: protected-changes/'
+cy_refused "the environment never named" "s/^    environment: .*/    environment: \${{ '' }}/"
+cy_refused "the environment condition inverted" "s/outputs\.protected == 'true'/outputs.protected != 'true'/"
+cy_refused "the environment for another output" "s/outputs\.protected == 'true'/outputs.protected == 'yes'/"
+cy_refused "the check job name removed" '/^    name: \$/d'
+cy_refused "check named check on every base branch" 's/^    name: \$.*/    name: check/'
+cy_refused "the name condition inverted" 's/github\.base_ref ==/github.base_ref !=/'
+cy_refused "the two names swapped" "s/'check' \|\| '(check [^']*)'/'\1' || 'check'/"
 cy_refused "a write permission for check" 's/actions: read/actions: write/'
 cy_refused "a second permission for check" 's/^      actions: read$/&\n      contents: read/'
-cy_refused "a permission for approval" 's/permissions: \{\}/permissions: {contents: read}/'
-cy_refused "approval left with the default permissions" '/permissions: \{\}/d'
-cy_refused "a checkout in approval" "/^  approval:\$/,/^  check:\$/s#^    steps:\$#&\n      - uses: actions/checkout@$PIN#"
-cy_refused "a secret in approval" '/^  approval:$/,/^  check:$/s/^        run: .*/        env:\n          X: ${{ secrets.X }}\n&/'
+cy_refused "check left with the default permissions" '/^    permissions:$/,+1d'
+cy_refused "a checkout in check" "/^  check:\$/,\$s#^    steps:\$#&\n      - uses: actions/checkout@$PIN#"
+cy_refused "a secret in check" '/^  check:$/,$s/^          RUN_ID: .*/&\n          X: ${{ secrets.X }}/'
 cy_refused "the skip widened to the full run" 's/(--head "\$HEAD_SHA")\) \|\| rc=/\1 --skip protected-untouched) || rc=/'
 cy_refused "the run with the skip missing" '/--skip protected-untouched$/d'
 cy_refused "a matrix back on the first job" 's/^    outputs:$/    strategy:\n      matrix:\n        x: [1, 2]\n&/'
-cy_refused "the check job renamed" 's/^  check:$/&\n    name: gate/'
+cy_refused "the check job renamed" 's/^    name: \$.*/    name: gate/'
 cy_pinned() { check "check.yml: refused with $1" edit_refused "$CY_FNS" check_yml_ok "$CY" -E "${@:2}"; }
 cy_pinned "the header written with git config" 's/^(          git -c .*)$/          git config http.extraheader "AUTHORIZATION: basic $AUTH"\n\1/'
 cy_pinned "the mask line moved after the fetch" -e '/add-mask/{h;d}' -e '/ fetch --no-tags/G'
 cy_pinned "a printf of the header" 's/^(          echo "::add-mask::.*)$/\1\n          printf "%s\\n" "$AUTH"/'
+cy_pinned "the approval record not read" 's/records=\$\(gh api .*\) \|\| stop/records="$FAKE" || stop/'
+cy_pinned "the approval record check gone" '/^          jq -es/,+1d'
 cy_pinned "an added line" 's/^    runs-on: .*$/&\n    environment: x/'
 cy_pinned "a removed line" '/^name: PR check$/d'
 cy_pinned "two lines in another order" '/^    runs-on:/{N;s/(.*)\n(.*)/\2\n\1/}'
@@ -1663,7 +1658,7 @@ cy_pinned "the job hidden inside another job's quoted value" -e "s/^  check:\$/ 
 check "check.yml: accepted with comment and blank lines outside the run blocks" edit_accepted "$CY_FNS" check_yml_ok "$CY" -e 's/^jobs:$/\o043 a\n\n&\n  \o043 b/' -e '$a\      \o043 c'
 
 for e in 's/fetch-depth: 0/fetch-depth: 1/=check_tests' 's/^          GH_TOKEN: .*/&\n          X: y/=check_fetch' '$a\      - run: true=check_gate' \
-  's/environment: protected-changes/environment: x/=check_approval' 's/^      - name: Run the base copy.*/      - run: true\n&/=check_fetch'; do
+  "s/'protected-changes'/'x'/=check_gate" 's/^      - name: Run the base copy.*/      - run: true\n&/=check_fetch'; do
   check "check.yml: a change for ${e##*=}_expected names that function [${e%=*}]" ty_why check_yml_ok "$CY" "${e%=*}" "${e##*=}_expected"
 done
 CY_IN_RUN=$(awk '/^        run: \|$/ { on = 1; last = NR; next } on && /^          / { for (i = last; i < NR; i++) print i; last = NR; next } { on = 0 }' "$CY" | tr '\n' ' ')
@@ -1724,57 +1719,55 @@ mkdir -p "$Y/bin"
 printf '#!/bin/sh\n[ "$*" = "api repos/o/r/actions/runs/7/approvals" ] && [ -n "${GH_TOKEN-}" ] || { echo "unexpected: gh $*" >&2; exit 64; }\nprintf %%s "$FAKE_RECORDS"\nexit "$FAKE_RC"\n' > "$Y/bin/gh"
 chmod +x "$Y/bin/gh"
 gate_run() {
-  job_script "${6:-$CY}" check > "$Y/gate.sh" && [ -s "$Y/gate.sh" ] &&
-    TESTS=$1 PROTECTED=$2 APPROVAL=$3 FAKE_RECORDS=$4 FAKE_RC=${5:-0} REPO=o/r RUN_ID=7 GH_TOKEN=t PATH="$Y/bin:$PATH" bash -e "$Y/gate.sh" > "$Y/gate.out" 2>&1
+  job_script "${5:-$CY}" check > "$Y/gate.sh" && [ -s "$Y/gate.sh" ] &&
+    TESTS=$1 PROTECTED=$2 FAKE_RECORDS=$3 FAKE_RC=${4:-0} REPO=o/r RUN_ID=7 GH_TOKEN=t PATH="$Y/bin:$PATH" bash -e "$Y/gate.sh" > "$Y/gate.out" 2>&1
 }
 rec() { printf '{"state":"%s","environments":[{"name":"%s"}]}' "$1" "$2"; }
 OK_REC="[$(rec approved protected-changes)]"
 gate_passes() { gate_run "$@" || { cat "$Y/gate.out"; return 1; }; }
 gate_fails() { local say=$1; shift; status_is 1 gate_run "$@" && grep -qF -- "$say" "$Y/gate.out" || { cat "$Y/gate.out"; return 1; }; }
-check "check job: an ordinary change passes with the approval skipped and no record read" gate_passes success false skipped '' 1
-check "check job: a protected change passes with the approval recorded" gate_passes success true success "$OK_REC"
-check "check job: an approval beside another record and environment passes" gate_passes success true success "[$(rec rejected x),{\"state\":\"approved\",\"environments\":[{\"name\":\"x\"},{\"name\":\"protected-changes\"}]}]"
+check "check job: an ordinary change passes with no record read" gate_passes success false '' 1
+check "check job: a protected change passes with the approval recorded" gate_passes success true "$OK_REC"
+check "check job: an approval beside another record and environment passes" gate_passes success true "[$(rec rejected x),{\"state\":\"approved\",\"environments\":[{\"name\":\"x\"},{\"name\":\"protected-changes\"}]}]"
 for v in failure cancelled skipped ''; do
-  check "check job: fails when tests-and-links ends as [$v], whatever else holds" gate_fails 'tests-and-links did not pass' "$v" false success "$OK_REC"
-  check "check job: fails when protected files changed and approval ends as [$v], with a record" gate_fails 'approve protected-changes' success true "$v" "$OK_REC"
+  check "check job: fails when tests-and-links ends as [$v], whatever else holds" gate_fails 'tests-and-links did not pass' "$v" false "$OK_REC"
 done
 for v in '' yes True 'false ' 'true false'; do
-  check "check job: fails on the protected output [$v]" gate_fails 'did not say whether protected files changed' success "$v" success "$OK_REC"
+  check "check job: fails on the protected output [$v]" gate_fails 'did not say whether protected files changed' success "$v" "$OK_REC"
 done
 for v in "no record=[]" "a rejected record=[$(rec rejected protected-changes)]" "another environment=[$(rec approved protected-changes-old)]" \
   "another case=[$(rec approved Protected-Changes)]" "no environment=[{\"state\":\"approved\",\"environments\":[]}]" "an object, not a list={\"a\":$(rec approved protected-changes)}" \
   "environments as an object=[{\"state\":\"approved\",\"environments\":{\"a\":{\"name\":\"protected-changes\"}}}]" "not JSON=<html>" "nothing=" "two documents=$OK_REC $OK_REC" "a list of words=[\"approved\"]"; do
-  check "check job: fails on ${v%%=*}" gate_fails 'holds no approval for protected-changes' success true success "${v#*=}"
+  check "check job: fails on ${v%%=*}" gate_fails 'holds no approval for protected-changes' success true "${v#*=}"
 done
-check "check job: fails when the record cannot be read, although the answer looks approved" gate_fails 'could not be read' success true success "$OK_REC" 1
-gate_without_record() { edited "$CY" -E '/^          jq -es/,+1d' && gate_passes success true success '[]' 0 "$Y/edited"; }
+check "check job: fails when the record cannot be read, although the answer looks approved" gate_fails 'could not be read' success true "$OK_REC" 1
+gate_without_record() { edited "$CY" -E '/^          jq -es/,+1d' && gate_passes success true '[]' 0 "$Y/edited"; }
 check "check job: without its record check it would pass with no record, so these tests see it go" gate_without_record
 prop_gate() {
-  local c i tests prot appr rc records state env has want got passed=0 approved=0 refused=0
-  seed_rng 20261230
-  for c in $(seq 150); do
-    pick success success success failure cancelled skipped ''; tests=$PICK
-    pick true true true false false '' True; prot=$PICK
-    pick success success success failure cancelled skipped ''; appr=$PICK
+  local c i tests prot rc records state env has want got passed=0 approved=0 refused=0
+  seed_rng "$RANDOM"
+  for c in $(seq 200); do
+    pick success success success success failure cancelled skipped ''; tests=$PICK
+    pick true true true true false false '' True; prot=$PICK
     pick 0 0 0 0 1; rc=$PICK
     has=0; records=''
     for ((i = RANDOM % 4; i > 0; i--)); do
-      pick approved approved rejected pending; state=$PICK
-      pick protected-changes protected-changes protected-changes-old Protected-Changes production; env=$PICK
+      pick approved approved approved rejected pending; state=$PICK
+      pick protected-changes protected-changes protected-changes protected-changes-old Protected-Changes production; env=$PICK
       records+="${records:+,}$(rec "$state" "$env")"
       [ "$state/$env" != approved/protected-changes ] || has=1
     done
     records="[$records]"
-    pick ok ok ok ok cut object; case $PICK in cut) records=${records%]}; has=0 ;; object) records='{"message":"Not Found"}'; has=0 ;; esac
+    pick ok ok ok ok ok ok cut object; case $PICK in cut) records=${records%]}; has=0 ;; object) records='{"message":"Not Found"}'; has=0 ;; esac
     want=1
-    [ "$tests" != success ] || { [ "$prot" != false ] || want=0; [ "$prot/$appr/$rc/$has" != true/success/0/1 ] || want=0; }
-    got=0; gate_run "$tests" "$prot" "$appr" "$records" "$rc" || got=1
-    [ "$got" = "$want" ] || { echo "case=$c tests=$tests protected=$prot approval=$appr gh=$rc records=$records want=$want got=$got"; return 1; }
+    [ "$tests" != success ] || { [ "$prot" != false ] || want=0; [ "$prot/$rc/$has" != true/0/1 ] || want=0; }
+    got=0; gate_run "$tests" "$prot" "$records" "$rc" || got=1
+    [ "$got" = "$want" ] || { echo "case=$c tests=$tests protected=$prot gh=$rc records=$records want=$want got=$got"; return 1; }
     if [ "$got" = 1 ]; then refused=$((refused+1)); elif [ "$prot" = true ]; then approved=$((approved+1)); else passed=$((passed+1)); fi
   done
   [ "$passed" -gt 0 ] && [ "$approved" -gt 0 ] && [ "$refused" -gt 0 ]
 }
-check "property: over 150 generated job results, outputs and records, check passes exactly when tests passed and nothing protected changed or the approval ran and is recorded" prop_gate
+check "property: over 200 generated job results, outputs and records, check passes exactly when tests passed and nothing protected changed or the approval is recorded" prop_gate
 
 stub_check() {
   printf 'case " $* " in *" --skip "*) echo "CHECKS PASS" ;; *) printf %%b "$STUB_OUT"; exit "$STUB_RC" ;; esac\n' > "$Y/clone/.github/scripts/check.sh"
@@ -1792,22 +1785,22 @@ for v in "a usage error=|2" "a crash with no result line=FAIL protected-untouche
 done
 prop_decides() {
   local c i line out rc want last failed yes=0 no=0 fail=0
-  seed_rng 20261231
-  for c in $(seq 100); do
+  seed_rng "$RANDOM"
+  for c in $(seq 200); do
     out=''; failed=''; last=''
     for ((i = RANDOM % 3; i > 0; i--)); do
       pick 'PASS tests-unchanged' 'FAIL protected-untouched: changed: a' 'FAIL protected-untouched: changed: a' 'FAIL tests-unchanged: x' 'warning'; line=$PICK
       out+="$line\n"; [[ $line != FAIL* ]] || failed+="${line%%:*};"; last=$line
     done
-    pick 'CHECKS PASS' 'CHECKS FAIL' 'CHECKS FAIL' ''; [ -z "$PICK" ] || { out+="$PICK\n"; last=$PICK; }
-    pick 0 1 1 2; rc=$PICK
+    pick 'CHECKS PASS' 'CHECKS PASS' 'CHECKS FAIL' 'CHECKS FAIL' ''; [ -z "$PICK" ] || { out+="$PICK\n"; last=$PICK; }
+    pick 0 0 1 1 1 2; rc=$PICK
     case "$rc/$last/$failed" in '0/CHECKS PASS/') want=false ;; '1/CHECKS FAIL/FAIL protected-untouched;') want=true ;; *) want='' ;; esac
     decides "$out" "$rc" "$want" || { echo "case=$c rc=$rc out=$out want=[$want]"; return 1; }
     case $want in true) yes=$((yes+1)) ;; false) no=$((no+1)) ;; *) fail=$((fail+1)) ;; esac
   done
   [ "$yes" -gt 0 ] && [ "$no" -gt 0 ] && [ "$fail" -gt 0 ]
 }
-check "property: over 100 generated outputs and exit codes of the full run, protected is true only when protected-untouched alone failed it" prop_decides
+check "property: over 200 generated outputs and exit codes of the full run, protected is true only when protected-untouched alone failed it" prop_decides
 for v in link:no-outside-symlinks submodule:no-outside-symlinks short:tests-unchanged; do
   cy_run "${v%:*}"; rc=$?
   check "check.yml run lines: a pull request with a ${v%:*} change fails ${v#*:} before any approval" bash -c "[ $rc = 1 ] && grep -q '^FAIL ${v#*:}' '$Y/cy.out'"
@@ -1816,14 +1809,14 @@ done
 
 CY_BASE="docs/plan/plan.md docs/plan/APPROVED docs/plan/items/FEAT-a/plan.md docs/plan/items/FEAT-a/APPROVED"
 own_pr() { CY_REPO=$ROOT cy_run "$1" "$RCY"; }
-own_held() { cy_gave true && grep -qxF "FAIL protected-untouched: changed: $1" "$Y/cy.out" && gate_fails 'holds no approval' success true success '[]' 0 "$RCY"; }
+own_held() { cy_gave true && grep -qxF "FAIL protected-untouched: changed: $1" "$Y/cy.out" && gate_fails 'holds no approval' success true '[]' 0 "$RCY"; }
 for f in $CY_BASE CLAUDE.md .github/scripts/check.sh template/.github/scripts/check.sh; do
   own_pr "$f"; rc=$?
   check "this repo's merge gate: a pull request that changes $f fails" eval '[ "$rc" = 0 ] && own_held "$f"'
 done
-check "this repo's merge gate: the recorded approval passes a protected change" gate_passes success true success "$OK_REC" 0 "$RCY"
+check "this repo's merge gate: the recorded approval passes a protected change" gate_passes success true "$OK_REC" 0 "$RCY"
 own_pr docs; rc=$?
-check "this repo's merge gate: a pull request that changes no protected file and weakens no test passes" eval '[ "$rc" = 0 ] && cy_gave false && grep -qx "CHECKS PASS" "$Y/cy.out" && gate_passes success false skipped "" 0 "$RCY"'
+check "this repo's merge gate: a pull request that changes no protected file and weakens no test passes" eval '[ "$rc" = 0 ] && cy_gave false && grep -qx "CHECKS PASS" "$Y/cy.out" && gate_passes success false "" 0 "$RCY"'
 for v in test:tests-unchanged link:no-outside-symlinks submodule:no-outside-symlinks; do
   own_pr "${v%:*}"; rc=$?
   check "this repo's merge gate: a pull request with a ${v%:*} change fails" eval '[ "$rc" = 1 ] && cy_gave "" && grep -q "^FAIL ${v#*:}" "$Y/cy.out"'
@@ -2147,6 +2140,6 @@ check "parts_shape refuses a missing file" eval '! parts_shape "$Y/shape.none" 2
 check "parts_shape refuses an empty file" eval '! parts_shape "$Y/abs.empty"'
 
 check "bash job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs" eval 'sweep_ok bash "$sweep_bash" || { cat "$Y/sweep.bash"; false; }'
-check "check.yml: every seeded decoy or spelling at every line of the file is refused exactly when it changes what runs" eval '[ "$(wc -w <<<"$CY_IN_RUN")" -eq 29 ] && sweep_ok check_yml "$sweep_check" || { cat "$Y/sweep.check_yml"; false; }'
+check "check.yml: every seeded decoy or spelling at every line of the file is refused exactly when it changes what runs" eval '[ "$(wc -w <<<"$CY_IN_RUN")" -eq 28 ] && sweep_ok check_yml "$sweep_check" || { cat "$Y/sweep.check_yml"; false; }'
 check "property: over 100 generated comments and uses: lines, refused exactly when not a plain pinned line or uses is a word of it" eval 'wait "$word_check" 2>/dev/null; cat "$Y/sweep.word"; [ "$(cat "$Y/sweep.word.rc" 2>/dev/null)" = 0 ]'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
