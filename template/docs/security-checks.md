@@ -74,9 +74,15 @@ A new rule blocks new matches only. Code already on the base that it matches is 
 
 ## Merge gate
 
-The `check` workflow (`.github/workflows/check.yml`) runs `.github/scripts/check.sh` on every pull request, with a read-only token and no secrets. It fails a pull request that deletes, shortens or skips a test, that adds a symlink pointing outside the repository (`no-outside-symlinks`), or that changes a protected file. The protected list is `PROTECTED` in `.github/scripts/check-patterns.sh`: anything under `.claude/` or `.github/`, `CLAUDE.md`, `CLAUDE.local.md`, `CODEOWNERS`, `REVIEW.md`, `.mcp.json`, `.gitmodules`, `.gitattributes`, `.semgrepignore` (at any depth), the Rust toolchain file, `docs/plan/plan.md` and `docs/plan/APPROVED`, and the same two files in each `docs/plan/items/<id>/` folder. A pull request that changes only unprotected docs passes. The workflow runs the base branch's copy of the script, so a pull request cannot weaken the check that judges it.
+The `check` workflow (`.github/workflows/check.yml`) runs `.github/scripts/check.sh` on every pull request, with a read-only token and no secrets. It fails a pull request that deletes, shortens or skips a test, or that adds a symlink pointing outside the repository (`no-outside-symlinks`) or a submodule. A pull request that changes a protected file waits for your approval (see below). The protected list is `PROTECTED` in `.github/scripts/check-patterns.sh`: anything under `.claude/` or `.github/`, `CLAUDE.md`, `CLAUDE.local.md`, `CODEOWNERS`, `REVIEW.md`, `.mcp.json`, `.gitmodules`, `.gitattributes`, `.semgrepignore` (at any depth), the Rust toolchain file, `docs/plan/plan.md` and `docs/plan/APPROVED`, and the same two files in each `docs/plan/items/<id>/` folder. A pull request that changes only unprotected docs passes. The workflow runs the base branch's copy of the script, so a pull request cannot weaken the check that judges it.
 
-The workflow shows two results for each pull request. `check` runs everything above. `tests-and-links` is the same run without the protected file check (`check.sh --skip protected-untouched`), so it is green when `check` is red only because protected files changed, and red for a deleted, shortened or skipped test, an outside symlink or a submodule. A green `tests-and-links` does not replace reading the protected files: it says only that tests and links are fine.
+The workflow shows three results for each pull request:
+
+- `tests-and-links` runs the check. It is red for a deleted, shortened or skipped test, an outside symlink or a submodule. When only protected files fail it, it stays green, and its log has the line `FAIL protected-untouched` naming them.
+- `approval` runs only when protected files changed, and waits for you. It is skipped otherwise.
+- `check` passes when `tests-and-links` passed and either no protected file changed or GitHub holds your approval for this run. It fails otherwise, and its log says what to do.
+
+A green `tests-and-links` does not replace reading the protected files: it says only that tests and links are fine.
 
 An upgrade never replaces your `CODEOWNERS`. If yours has no line for `.semgrepignore`, add `.semgrepignore @your-github-handle` by hand, with your own handle. The merge gate protects the file without that line.
 
@@ -94,13 +100,13 @@ An upgrade never replaces your `CODEOWNERS`. If yours has no line for `.semgrepi
 
 The changelog says that private and internal repositories aren't affected by this default.
 
-A failing check blocks nothing until you make it required. The required job `check` is the one status check to name in the branch rule; set it once. `check` is still the only one of the two to require: `tests-and-links` is there to read, not to require. `check` is the only required job this guide names, so require your test jobs too, or a failed test does not block a merge.
+A failing check blocks nothing until you make it required. The required job `check` is the one status check to name in the branch rule; set it once. `check` is still the only one of the three to require: `tests-and-links` and `approval` are there to read, not to require. `check` is the only required job this guide names, so require your test jobs too, or a failed test does not block a merge.
 
 1. On GitHub, open the repository, then Settings, then Rules, then Rulesets (or Branches, then Add branch protection rule, for a classic rule).
 2. Target the default branch.
 3. Turn on "Require status checks to pass" and add the job `check`. If it is not listed, open and close one pull request first: GitHub lists a check only after it has run once.
 4. Turn on "Require a pull request before merging".
-5. For a ruleset, the bypass list starts empty: add the Repository admin role to it, and nothing else. For a classic rule, leave "Do not allow bypassing the above settings" off, because turning it on stops even admins from merging a protected change.
+5. For a ruleset, the bypass list starts empty: add the Repository admin role to it, and nothing else. For a classic rule, leave "Do not allow bypassing the above settings" off, because turning it on stops even admins from merging a change that `check` fails.
 6. Save.
 7. Open `.github/CODEOWNERS` and replace the placeholder handle `@your-github-handle` on every line with your own GitHub handle or a team such as `@org/team`. Until you do, the file names nobody.
 
@@ -108,7 +114,19 @@ Whether a rule is enforced on a private repository depends on your GitHub plan: 
 
 **A project in a subfolder of a repository.** `check.sh` judges it like a project at the root, and also judges deleted or shortened tests, protected files and symlinks elsewhere in the repository. CI does not run it for you: GitHub loads workflows only from the root `.github/workflows/`, so the installed `<folder>/.github/workflows/check.yml` does not run and there is no `check` job from it. Copying that file to the root is not enough: it calls `.github/scripts/check.sh` from the root and passes no `--project`, so that project's `docs/plan/plan.md` and `docs/plan/APPROVED` would not be matched. Running the check from a root workflow has not been tested.
 
-**Protected changes need you.** A pull request that changes a protected file fails `check` by design. You merge it with admin bypass after reading the change: tick "Merge without waiting for requirements" (classic rule) or use your bypass entry in the ruleset. GitHub records each bypass. Agent sessions are denied the merge commands (`git merge`, `gh pr merge`) and force pushes; a plain `git push` is allowed, so the branch rule (steps 3 and 4) is what stops a direct push to the default branch. Those deny rules are prefix matches (see `docs/bash-sandbox.md`), so a session that holds your admin credentials could still bypass the rule. Keep admin credentials out of agent sessions, and in a ruleset give bypass only to your own admin role, never to an app or bot.
+**Protected changes need your approval.** Set this up once, in the repository (check GitHub's [current steps](https://docs.github.com/actions/managing-workflow-runs-and-deployments/managing-deployments/managing-environments-for-deployment)):
+
+1. Open Settings, then Environments, then New environment. Name it `protected-changes`.
+2. Select **Required reviewers** and add yourself.
+3. Leave **Prevent self-review** off if your own account also pushes the pull requests, or you cannot approve them.
+4. Deselect **Allow administrators to bypass configured protection rules**, if offered.
+5. Save the protection rules.
+
+To approve: read the protected files in the pull request, open the waiting run, choose **Review deployments**, tick `protected-changes`, then **Approve and deploy**. GitHub calls it a deployment; nothing is deployed. An approval belongs to one run, so a new push, or an edited title or description, needs a new one: approve last, just before you merge. Claude never approves.
+
+Without this setup `check` stays red for protected changes: GitHub creates the missing environment with no reviewer, and `check` finds no approval. You then merge with admin bypass after reading the change: tick "Merge without waiting for requirements" (classic rule) or use your bypass entry in the ruleset. GitHub records each bypass. In private repositories, GitHub offers required reviewers only on some paid plans.
+
+Agent sessions are denied the merge commands (`git merge`, `gh pr merge`) and force pushes; a plain `git push` is allowed, so the branch rule (steps 3 and 4) is what stops a direct push to the default branch. Those deny rules are prefix matches (see `docs/bash-sandbox.md`), so a session that holds your admin credentials could still bypass the rule or approve. Keep admin credentials out of agent sessions, and in a ruleset give bypass only to your own admin role, never to an app or bot.
 
 **The first pull request that adds `check.yml` does not run it.** `pull_request_target` runs the workflow from the base branch, which does not have the file yet. Review that pull request by hand, then merge it; every pull request after it is checked.
 

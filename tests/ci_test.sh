@@ -1584,7 +1584,11 @@ check "security-checks.md Merge gate section says a plain git push is allowed, s
 check "security-checks.md Merge gate section names the required job by the check.yml job id" merge_gate_ok
 gate_says() { merge_gate_text | grep -qF -- "$1"; }
 check "security-checks.md Merge gate section names the tests-and-links result" gate_says '`tests-and-links`'
-check "security-checks.md Merge gate section says check is the only one of the two to require" gate_says '`check` is still the only one of the two to require'
+check "security-checks.md Merge gate section says check is the only one of the three to require" gate_says '`check` is still the only one of the three to require'
+for v in '`approval`' '`protected-changes`' 'Required reviewers' 'Prevent self-review' 'Allow administrators to bypass' 'Review deployments' 'approve last' \
+  'Without this setup `check` stays red' 'only on some paid plans' 'Claude never approves'; do
+  check "security-checks.md Merge gate section gives the approval setup: $v" gate_says "$v"
+done
 check "security-checks.md Merge gate section says a green tests-and-links does not replace reading the protected files" gate_says 'A green `tests-and-links` does not replace reading the protected files'
 policy_steps_ok() {
   local doc=$1 tpl=$2 text file event
