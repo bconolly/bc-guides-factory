@@ -221,6 +221,55 @@ COMPARE_AWK='
     kind[item, count[item]] = type; entry[item, count[item]] = path
     entry_task[item, count[item]] = task; entry_plan[item, count[item]] = plan
   }
+  function keep(list, id, max) {
+    if ((list, id) in listed_id) return
+    listed_id[list, id] = 1
+    if (++list_n[list] > max) more[list]++
+    else list_text[list] = list_text[list] (list_n[list] > 1 ? ", " : "") id
+  }
+  function listed(list) {
+    if (!(list in list_n)) return "none"
+    return list_text[list] (list in more ? " and " more[list] " more" : "")
+  }
+  function by(list) { return list in list_n ? " by " listed(list) : "" }
+  function before(a, b) { return length(a) < length(b) || (length(a) == length(b) && (a "") < (b "")) }
+  function rank_there(path, id,   n, i) {
+    if ((path, id) in there_seen) return
+    there_seen[path, id] = 1
+    n = there_n[path]++
+    for (i = (n < list_max ? n : list_max) + 1; i > 1 && before(id, there_first[path, i - 1]); i--) there_first[path, i] = there_first[path, i - 1]
+    there_first[path, i] = id
+  }
+  function there_by(path,   i, list) {
+    if (!(path in there_n)) return ""
+    list = "t" SUBSEP other_no SUBSEP path
+    if (!(list in list_n)) {
+      for (i = 1; i <= there_n[path] && i <= list_max; i++) keep(list, there_first[path, i], list_max)
+      if (there_n[path] > list_max) more[list] = there_n[path] - list_max
+    }
+    return by(list)
+  }
+  function here_by(path, other,   word_ok, list, i, at) {
+    if (("changed", path) in here_source) return ""
+    word_ok = at_top(top_name, path, other); list = "h" SUBSEP word_ok SUBSEP path
+    if (!(list in list_n)) for (i = 1; i <= here_n[path]; i++) {
+      at = here_at[path, i]
+      if (kind[me, at] == "WORD" && !word_ok) continue
+      shared[entry_task[me, at]] = 1
+      keep(list, entry_task[me, at], list_max)
+    }
+    return by(list)
+  }
+  function summary(short,   i, task, waiting) {
+    for (i = 1; i <= count[me]; i++) {
+      if (kind[me, i] == "CHANGED") continue
+      task = entry_task[me, i]
+      if (task in shared) { waiting = 1; keep("shares", task, summary_max) }
+      else if (!waiting && !(task in unread)) keep("free", task, summary_max)
+    }
+    print "4\t\t1\tSHARES FILES: " listed("shares")
+    print "4\t\t2\tFREE TO BUILD: " (short ? "none" : listed("free"))
+  }
   function plant(path,   part, depth, i, node) {
     depth = split(path, part, "/")
     node = 0
@@ -239,6 +288,7 @@ COMPARE_AWK='
       path = entry[me, i]
       folder = sub(/\/$/, "", path)
       if (!kept(path)) continue
+      if (kind[me, i] != "CHANGED") here_at[path, ++here_n[path]] = i
       if (kind[me, i] == "WORD") here_word[path] = 1
       else {
         here_source[kind[me, i] == "CHANGED" ? "changed" : "planned", path] = 1
@@ -249,6 +299,7 @@ COMPARE_AWK='
   }
   function load_there(other,   i, path, folder) {
     split("", there); split("", there_folder); split("", there_source)
+    split("", there_seen); split("", there_n); split("", there_first); other_no++
     for (i = 1; i <= count[other]; i++) {
       path = entry[other, i]
       if (kind[other, i] == "WORD" && !at_top(top_name, path, other)) continue
@@ -257,6 +308,7 @@ COMPARE_AWK='
       there[path] = 1
       if (folder) there_folder[path] = 1
       there_source[kind[other, i] == "CHANGED" ? "changed" : "planned", path] = 1
+      if (kind[other, i] != "CHANGED") rank_there(path, entry_task[other, i])
     }
   }
   function is_here(path, other) {
@@ -271,8 +323,9 @@ COMPARE_AWK='
     from_there = source(("planned", path) in there_source, ("changed", path) in there_source)
     a = show(here (here_is_folder ? "/" : "")); b = show(path (there_is_folder ? "/" : ""))
     rank = here == path && !here_is_folder && !there_is_folder ? 1 : 2
-    if (rank == 1) line = "  same file: " a " (" from_here " here, " from_there " there)"
-    else line = "  possible: " a " (" from_here " here), " b " (" from_there " there)"
+    from_here = from_here " here" here_by(here, other); from_there = from_there " there" there_by(path)
+    if (rank == 1) line = "  same file: " a " (" from_here ", " from_there ")"
+    else line = "  possible: " a " (" from_here "), " b " (" from_there ")"
     line = "1\t" other "\t" rank "\t" here "\t" path "\t" line
     written[other] += length(line); total += length(line)
     print line
@@ -303,7 +356,7 @@ COMPARE_AWK='
     for (path in there) { if (other in cut) break; compare(other, path) }
     if (other in hit) print "1\t" other "\t0\t\t\tOVERLAP: " name(other) " (" (approved[other] ? "approved" : "not approved") ", last commit " date[other] ")"
   }
-  BEGIN { FS = "\t" }
+  BEGIN { FS = "\t"; list_max = 5; summary_max = 20 }
   $1 == "TOP" { top_name[$2, $5] = 1; plan_top[$3, $5] = 1; if ($4 == "tree") top_folder[$2, $5] = 1 }
   $1 == "UNREADABLE" { unreadable($2, "", "(" $3 ")") }
   $1 == "NOPLAN" { print "3\t" $2 "\t\tNOTE: no plan yet: " name($2) }
@@ -328,6 +381,7 @@ COMPARE_AWK='
     for (key in bad) task[key] = 1
     for (key in task) if ((key in bad) || !(key in good)) {
       split(key, cell, SUBSEP)
+      if (cell[1] == me) unread[cell[3]] = 1
       unreadable(cell[1], cell[3], cell[3] == "0" ? "(plan)" : cell[3] " (Files)")
     }
     for (item in main_date) {
@@ -337,7 +391,8 @@ COMPARE_AWK='
     load_here()
     for (other in main_date) against(other)
     for (other in newest) if (!(other in main_date)) against(other)
-    for (item in cut) unreadable(item, "", "(over the total limit)")
+    for (item in cut) { unreadable(item, "", "(over the total limit)"); short = 1 }
+    for (item in hit) { summary(short); break }
   }'
 
 SHOW_AWK='
