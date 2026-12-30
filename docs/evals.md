@@ -206,6 +206,7 @@ Two columns on the results table say whether a change did anything. `Fired in ru
 | 27/12/2026 | bc-guides-factory | FEAT-ci-gates S-gates | Acceptance criteria | fail | SCORE: 9 of 10 met | not exercised | not yet |
 | 27/12/2026 | bc-guides-factory | FEAT-cloud-merge/AC-13 | A real close in a cloud session uses `merge-main.sh` | pass | Closing FEAT-deslop (#216) with main moved to bdd8e24c. Auto mode; the owner allowed a prompt for the script. Exit 1 with 4 conflicts, all in the shared docs, resolved keeping both sides | not exercised | not yet |
 | 29/12/2026 | bc-guides-factory | FEAT-quick-wins QW1 | Fakes hold on the first failing run | not yet shown | `tests/template_test.sh` checks the rule and this row as text only. No real task that adds an outside call has run it | not exercised | not yet |
+| 30/12/2026 | bc-guides-factory | FEAT-quick-wins QW1 | Acceptance criteria | fail | SCORE: 7 of 8 met. AC-1 is partly met: a failed `mkdir` can print a bidi override from the folder path (T1-code-3); accepted by the owner | not exercised | not yet |
 | 29/12/2026 | BladeTrack (FEAT-compare-clips) | CC1 | One review for a marked slice (FEAT-review-once AC-8) | 1 round: commissar PASS, inquisitor CHANGES. 1 fault found later. See One review trial below | Pull request 18, open, not merged. One slice only | yes | not yet |
 
 ## Reviewer misses
