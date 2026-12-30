@@ -755,3 +755,14 @@ No screens.
 - FEAT-security-gaps/AC-7: On the owner's Mac, Claude Code starts in `armature-monitor`, `check-sandbox.sh` passes, and the test suite result inside the sandbox is recorded.
 
 At the close on 29/12/2026, FEAT-security-gaps/AC-5 and FEAT-security-gaps/AC-6 still needed a CI run in `armature-monitor` (its PR 16). GitHub would not start its jobs because of the account's billing.
+
+# UX: checks that pass when they should not (FEAT-false-pass), added 29/12/2026
+
+No screens. A change behind a protected link prints `FAIL protected-untouched: changed: <file>`. If a project's `CLAUDE.md` is a link to `AGENTS.md`, a change to `AGENTS.md` now needs the owner's merge too. A Rust snippet with no test prints `FAIL: <file>`.
+
+## Acceptance criteria (FEAT-false-pass)
+
+- FEAT-false-pass/AC-1: "PR check" fails, and `review-scope.sh` asks for a per-task review, when a change touches a file behind a link that stands in for a protected file or folder. "PR check" also fails when such a link is added, changed or removed. A project without such links gets the same results as today.
+- FEAT-false-pass/AC-2: A Rust snippet is stamped only when at least one of its own tests ran and passed. One with no test is reported as `FAIL` and not stamped.
+- FEAT-false-pass/AC-3: The closing rule reads the last lines that `check.sh` itself printed, not the end of the GitHub log. When `tests-unchanged` fails for a reason not tied to a test file the owner accepted, closing stops and shows that line.
+- FEAT-false-pass/AC-4: In this repo, `review-scope.sh` prints `slice` or `task` and exits as designed, although the root `.github/scripts/check.sh` only runs the template's script. A project that installs the template gets the same results as before.

@@ -319,3 +319,9 @@ Out of scope: React tasks ("12 Rust tasks only"), and any change to the library,
 A check of a "15 AI security projects" post against Armature found three gaps worth closing. This public repo had no secret scan in its own CI. `armature-monitor` had an old harness, with no Bash sandbox, no git or publish deny rules and no security checks in its CI. Nothing checks which MCP servers and plugins a project turns on. The first two are built. The owner parked the third until a project first adds a third-party server ("Approve 1 and 2, park 3"). Success: FEAT-security-gaps/AC-1 to FEAT-security-gaps/AC-7.
 
 Out of scope: prompt filtering, a tamper-evident log and compliance mapping. Separate work, chosen by the owner: making `armature-monitor`'s tests pass inside the sandbox on a Mac.
+
+# Checks that pass when they should not (FEAT-false-pass), added 29/12/2026
+
+The recount of open review notes on 29/12/2026 found checks that could say all is well when it was not. "PR check" passed a change to a protected file reached through a link. A Rust snippet with no test was stamped as verified. The closing rule expected `CHECKS FAIL` at the end of the GitHub log, where GitHub adds its own lines. The owner then added a fourth fix: since the upgrade in #255, `review-scope.sh` crashed in this repo. Success: FEAT-false-pass/AC-1 to FEAT-false-pass/AC-4.
+
+Out of scope: someone who can write inside `.git`, any workflow change, a new dependency, and the list of protected files. The owner took a fix for `hillclimb-state.sh` out, because FEAT-yagni removes that script.
