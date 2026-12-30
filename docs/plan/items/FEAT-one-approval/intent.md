@@ -1,6 +1,6 @@
 # Intent: one approval per feature (FEAT-one-approval)
 
-Status: draft, waiting for the owner. Direction chosen by the owner on 30/12/2026.
+Status: approved by the owner on 30/12/2026. Direction chosen by the owner on 30/12/2026.
 
 ## Problem
 

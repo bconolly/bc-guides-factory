@@ -1,6 +1,6 @@
 # Architecture: one approval per feature (FEAT-one-approval)
 
-Status: draft, waiting for the owner. Checked against main at `6c73ba1`.
+Status: approved by the owner on 30/12/2026. Checked against main at `6c73ba1`.
 
 ## How to run it
 

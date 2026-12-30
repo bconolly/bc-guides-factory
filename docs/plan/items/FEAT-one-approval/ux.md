@@ -1,6 +1,6 @@
 # UX: one approval per feature (FEAT-one-approval)
 
-Status: draft, waiting for the owner. No screens.
+Status: approved by the owner on 30/12/2026. No screens.
 
 ## What the owner is asked
 
