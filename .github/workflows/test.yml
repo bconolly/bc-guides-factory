@@ -70,6 +70,8 @@ jobs:
           sudo apt-get install -y -qq nftables
           sudo env ARMATURE_E2E_REQUIRED=1 bash tests/active_security_egress_test.sh
   macos:
+    # After merge or by hand: Mac runners are often down, and a cancelled job makes a sound pull request look broken.
+    if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -103,8 +105,7 @@ jobs:
           persist-credentials: false
       - run: pwsh -NoProfile -File tests/install.tests.ps1
   windows:
-    # Windows minutes cost more than Linux and this job runs the longest, so it
-    # runs after merge to main (or by hand), not on every pull request push.
+    # After merge or by hand: Windows minutes cost more than Linux and this job runs the longest.
     if: github.event_name != 'pull_request'
     runs-on: windows-2025
     timeout-minutes: 40

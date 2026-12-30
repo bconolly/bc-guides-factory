@@ -728,7 +728,8 @@ win_job_expected() {
   printf '%s\n' '      - name: PowerShell 7' "        if: matrix.ps == 'pwsh'" '        shell: pwsh' '        run: pwsh -File tests/install.tests.ps1' \
     '      - name: Windows PowerShell 5.1' "        if: matrix.ps == 'powershell'" '        shell: powershell' '        run: powershell -File tests/install.tests.ps1'
 }
-windows_expected() { win_job_expected "    if: github.event_name != 'pull_request'"; }
+after_merge_if() { echo "    if: github.event_name != 'pull_request'"; }
+windows_expected() { win_job_expected "$(after_merge_if)"; }
 win_main_ok() { no_yaml_breaks "$1" && no_top_defaults "$1" && top_ok "$1" && job_text_is "$1" windows "$(windows_expected)"; }
 win_pr_expected() {
   printf '%s\n' 'name: Installer Windows PR' 'on:' '  pull_request:' '    paths: [install.ps1, tests/install.tests.ps1]' 'permissions:' '  contents: read' \
@@ -736,7 +737,7 @@ win_pr_expected() {
   win_job_expected ''
 }
 win_pr_ok() { no_yaml_breaks "$1" && lines_are "$(win_pr_expected)" < "$1"; }
-WIN_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines lines_are job_text_is co_lines top_expected top_ok win_job_expected windows_expected win_main_ok win_pr_expected win_pr_ok); PIN=$PIN"
+WIN_FNS="$(declare -f yk no_yaml_breaks no_top_defaults job_block code_lines lines_are job_text_is co_lines top_expected top_ok win_job_expected after_merge_if windows_expected win_main_ok win_pr_expected win_pr_ok); PIN=$PIN"
 check "test.yml windows job: PowerShell 7 and 5.1 each run under their own shell, side by side, neither skippable" bash -c "$WIN_FNS; win_main_ok '$T'"
 check "installer-windows-pr.yml: PowerShell 7 and 5.1 each run under their own shell, side by side, neither skippable" bash -c "$WIN_FNS; win_pr_ok '$P'"
 win_refused() { check "${1##*/} windows job: refused with $3" edit_refused "$WIN_FNS" "$2" "$1" "$4"; }
@@ -779,7 +780,8 @@ e2e_expected() {
     '          sudo env ARMATURE_E2E_REQUIRED=1 bash tests/active_security_egress_test.sh'
 }
 macos_expected() {
-  printf '%s\n' '  macos:' '    runs-on: macos-15' '    timeout-minutes: 15' '    steps:'
+  echo '  macos:'; after_merge_if
+  printf '%s\n' '    runs-on: macos-15' '    timeout-minutes: 15' '    steps:'
   co_lines '          persist-credentials: false'
   printf '%s\n' '      - name: Unattended runner tests, under the bash and tools macOS ships' '        run: |' \
     '          export PATH="/bin:$PATH"' '          for t in autonomous autonomous_settings autonomous_check; do' \
@@ -813,7 +815,7 @@ hint_part() {
   if [ -n "$before" ] && [ "$before" != "$here" ] && code_lines < "$file" | sed -n "$((line + 1)),\$p" | grep -qxF -- "$wanted"; then echo "$before"; else echo "$here"; fi
 }
 test_yml_ok() { parts_are "$1" $(test_parts); }
-TY_FNS="$(declare -f no_yaml_breaks job_block code_lines lines_are job_text_is co_lines top_expected jobs_expected bash_expected suites_expected cs_expected e2e_expected macos_expected rag_expected pwsh_expected win_job_expected windows_expected test_parts parts_are hint_part test_yml_ok); PIN=$PIN"
+TY_FNS="$(declare -f no_yaml_breaks job_block code_lines lines_are job_text_is co_lines top_expected jobs_expected bash_expected suites_expected cs_expected e2e_expected macos_expected rag_expected pwsh_expected win_job_expected after_merge_if windows_expected test_parts parts_are hint_part test_yml_ok); PIN=$PIN"
 for j in bash pwsh macos; do check "test.yml $j job: exactly its expected lines" bash -c "$TY_FNS; job_text_is '$T' $j \"\$(${j}_expected)\""; done
 job_refused() { local job=$1 what=$2; shift 2; check "$job job: refused with $what" edit_refused "$TY_FNS" test_yml_ok "$T" "$@"; }
 job_accepted() { local job=$1 what=$2; shift 2; check "$job job: accepted with $what" edit_accepted "$TY_FNS" test_yml_ok "$T" "$@"; }
@@ -846,6 +848,9 @@ for spec in 'bash suites 30 harness_guard_test' 'pwsh windows 15 install\.tests'
     check "$j job: refused with ${f%%=*}" eval 'status_is 1 test_yml_ok "${f#*=}" 2>/dev/null'
   done
 done
+MAC_R='/^  macos:$/,/^  rag-python:$/'
+job_refused macos "the job condition removed" -e "$MAC_R"'{/^    if: /d}'
+job_refused macos "the job condition changed to never" -e "$MAC_R"'s/^    if: .*/    if: false/'
 job_refused macos "a moving label" -e 's/^    runs-on: macos-15$/    runs-on: macos-latest/'
 job_refused macos "a suite dropped" -e 's/for t in autonomous autonomous_settings autonomous_check;/for t in autonomous autonomous_check;/'
 job_refused macos "a loop that hides failures" -e 's|^            /bin/bash "tests/${t}_test.sh"$|\& \|\| true|'
