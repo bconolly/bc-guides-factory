@@ -8,6 +8,8 @@ description: Red, green, refactor for one task, with what to check when and what
 The techmarine always works test first. Each change is small, proven and checked.
 
 ## Steps
+When the task reads outside input, opens a file or uses a connection, read `common-mistakes.md` in this folder first.
+
 1. Red: write a failing test for the next behaviour. Run it. Keep the failing line.
 2. Green: write just enough code to make it pass. Run the test again.
 3. Properties: when the task row names Properties, write one property test per property. Run it red first where possible and keep the failing line. See `property-tests.md` in this folder.
