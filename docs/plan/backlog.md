@@ -8,6 +8,8 @@ Order approved by the owner on 27/12/2026 ("Go ahead"). Add a new entry under th
 
 ### 1. Two safety sentences in `CLAUDE.md`
 
+Done as `FEAT-quick-wins`.
+
 The fakes sentence needs an owner-approved `docs/evals.md` row first.
 
 - 26/12/2026, owner ("Yes please"), Osmani review, tip 8: one sentence in `CLAUDE.md` and `template/CLAUDE.md`: never write or delete an `APPROVED` marker without the owner's yes in this session. Auto mode wrote the marker with no prompt (`docs/evals.md`, Marker permission denials M3), and the article says auto mode reads `CLAUDE.md`. Guidance, not a hard block. The owner allows or makes the `CLAUDE.md` edit.
@@ -41,13 +43,19 @@ After `FEAT-review-once`, and in turn with `FEAT-tidy-T6`: all three change the 
 
 ### 6. Strip hidden control characters in `install.sh`
 
+Done as `FEAT-quick-wins`. One gap stays open in `deferred.md`: a failed `mkdir`, `cp` or redirect.
+
 - 15/12/2026, S8.1 architecture: make bash `clean` and `ask` (`install.sh:83`, `:691`) strip C1 controls and bidi overrides as PowerShell `StripCtl` does. Owner chose a later task.
 
 ### 7. Show the caps in the unattended prompt
 
+Done as `FEAT-quick-wins`.
+
 - 11/12/2026, unhobbling review: show the real time, turn and budget caps in the unattended prompt (`capabilities/autonomous/run.sh:203-206` sets them but does not tell Claude).
 
 ### 8. Interview question order
+
+Done as `FEAT-quick-wins`.
 
 - 26/12/2026, owner ("Yes please"), Osmani "How to hand Claude Code bigger work" review, tip 4: `intent-interview` asks the questions whose answers would change the design first, gives a best guess with each, and stops when the rest no longer matters. It already asks one at a time.
 
