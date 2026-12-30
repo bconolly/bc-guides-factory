@@ -766,3 +766,15 @@ No screens. A change behind a protected link prints `FAIL protected-untouched: c
 - FEAT-false-pass/AC-2: A Rust snippet is stamped only when at least one of its own tests ran and passed. One with no test is reported as `FAIL` and not stamped.
 - FEAT-false-pass/AC-3: The closing rule reads the last lines that `check.sh` itself printed, not the end of the GitHub log. When `tests-unchanged` fails for a reason not tied to a test file the owner accepted, closing stops and shows that line.
 - FEAT-false-pass/AC-4: In this repo, `review-scope.sh` prints `slice` or `task` and exits as designed, although the root `.github/scripts/check.sh` only runs the template's script. A project that installs the template gets the same results as before.
+
+# UX: stop the mistakes that keep repeating (FEAT-repeat-mistakes), added 30/12/2026
+
+No screens. The owner sees no new step.
+
+## Acceptance criteria (FEAT-repeat-mistakes)
+
+- FEAT-repeat-mistakes/AC-1: The `magos` agent says that a planned STRIDE row names task and AC ids in "Test or evidence", never a test name, because the test does not exist yet and the file is locked after approval.
+- FEAT-repeat-mistakes/AC-2: `property-tests.md` says how to make a generator reach the cases that matter: build valid input and then change one part, mix it with plain random input, and check that the success branch was reached. It has one short Rust example and stays at 50 lines or fewer.
+- FEAT-repeat-mistakes/AC-3: A new `common-mistakes.md` in the `tdd` skill has three notes: limits on size, count and time; invisible and look-alike characters; and opening a file once, then checking the open handle. Each says when it applies and what to do. The file is 50 lines or fewer and holds no project's name or code.
+- FEAT-repeat-mistakes/AC-4: `SKILL.md` in the `tdd` skill points to `common-mistakes.md` in one line that says when to read it, so a task with no outside input, file or connection does not load it.
+- FEAT-repeat-mistakes/AC-5: Every Rust example compiles and does what its note says, shown once in the task's proof. The root copies match the template, and no existing test is removed or weakened.

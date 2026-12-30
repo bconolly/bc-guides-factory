@@ -790,3 +790,12 @@ Added 29/12/2026. No new part: each fix is in the file that already held the rul
 - **Review scope:** `review-scope.sh` follows links with the same functions, loaded from `check.sh`. When the root `check.sh` only starts the template's script, as in this repo, and equals the base's, it loads the pair in `template/.github/scripts`; otherwise the project's own. The pair must equal the base's. If it cannot be loaded, the answer is `task`.
 - **Rust stamp:** `capabilities/rag/verify/rust/verify.sh` stamps an entry only when `cargo test` exits 0 and reports at least one passed test of that entry.
 - **Closing rule:** `close-feature` reads the last result line `check.sh` printed, for both `check` and `tests-and-links`. It stops when `tests-unchanged` failed for a reason not tied to a test file the owner accepted. A reason that names no file, such as `assertions-lost`, is tied only when the diff shows every changed line behind it is in accepted test files. This is a written rule, not a control.
+
+# Stop the mistakes that keep repeating (FEAT-repeat-mistakes) architecture
+
+Added 30/12/2026. Text only: no code, service or dependency.
+
+- **Generator advice** is in `property-tests.md`, the one place for it.
+- **The other three notes** are in `common-mistakes.md`, a supporting file of the `tdd` skill. One line in `SKILL.md` says when to read it, so a task with no outside input, file or connection does not load it.
+- **Size:** both supporting files have a 50-line limit, held by `tests/template_test.sh`.
+- **The STRIDE rule** is in `magos.md`: a planned row names its task and AC ids, never a test name.

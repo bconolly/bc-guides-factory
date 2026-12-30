@@ -325,3 +325,9 @@ Out of scope: prompt filtering, a tamper-evident log and compliance mapping. Sep
 The recount of open review notes on 29/12/2026 found checks that could say all is well when it was not. "PR check" passed a change to a protected file reached through a link. A Rust snippet with no test was stamped as verified. The closing rule expected `CHECKS FAIL` at the end of the GitHub log, where GitHub adds its own lines. The owner then added a fourth fix: since the upgrade in #255, `review-scope.sh` crashed in this repo. Success: FEAT-false-pass/AC-1 to FEAT-false-pass/AC-4.
 
 Out of scope: someone who can write inside `.git`, any workflow change, a new dependency, and the list of protected files. The owner took a fix for `hillclimb-state.sh` out, because FEAT-yagni removes that script.
+
+# Stop the mistakes that keep repeating (FEAT-repeat-mistakes), added 30/12/2026
+
+A review of past findings showed four mistakes that repeat in the owner's Rust projects: random test inputs that rarely reach the cases that matter, no limit on size, count or time, invisible or look-alike characters accepted, and a file checked and then opened by path. The snippet library covers none of them. Four short notes now sit beside the `tdd` skill, where the `techmarine` already looks. The `magos` no longer names a test in a planned STRIDE row, because the test does not exist yet and the file is locked after approval. Success: FEAT-repeat-mistakes/AC-1 to FEAT-repeat-mistakes/AC-5.
+
+Not proven: that the notes prevent mistakes. It is judged later by counting these four kinds of finding in the next projects' reviews. Out of scope: a script that checks test names, any change to the snippet library, and notes on Bash.
