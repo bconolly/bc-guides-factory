@@ -14,8 +14,8 @@ report_each() {
 }
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || { fail 'cannot find the folder of this script'; exit 1; }
-unset -f item_id_valid item_first_link item_no_link_below item_shared_hash
-. "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F item_id_valid item_first_link item_no_link_below item_shared_hash >/dev/null || { fail 'cannot load hooks/item-dir.sh'; exit 1; }
+unset -f item_id_valid item_first_link item_no_link_below
+. "$here/../../hooks/item-dir.sh" 2>/dev/null && declare -F item_id_valid item_first_link item_no_link_below >/dev/null || { fail 'cannot load hooks/item-dir.sh'; exit 1; }
 unset IS_ID_AWK
 . "$here/../build-slice/plan-slices.sh" 2>/dev/null && [ -n "${IS_ID_AWK:-}" ] || { fail 'cannot load build-slice/plan-slices.sh'; exit 1; }
 id=${1:-}
@@ -134,18 +134,33 @@ check_item_marker() {
     fail "$marker does not match $plan and the id $id: approve the plan again"
 }
 
-check_marker() {
-  local marker=docs/plan/APPROVED f want readable=1
-  for f in docs/plan/{intent,architecture,security}.md; do need "$f" || readable=0; done
-  need_record "$marker" && [ "$readable" = 1 ] || return 0
-  want=$(item_shared_hash .) || want=""
-  [ -n "$want" ] || { fail "git cannot hash the shared files"; return; }
-  [ "$(marker_line 2 "$marker")" = "$want" ] || fail "$marker does not match the shared files"
+check_shared() {
+  local f
+  for f in docs/plan/{intent,architecture,security}.md; do need "$f"; done
+}
+
+check_design() {
+  local out file=$done_dir/progress.md
+  plain "$file" || return 0
+  out=$(awk -v file="$file" '
+    /^design accepted/ { n++; line = $0 }
+    END {
+      if (!n) print file " has no design accepted line: ask the owner about the shared design changes"
+      else if (n > 1) print file " has more than one design accepted line"
+      else if (line !~ /^design accepted, [0-9][0-9]\/[0-9][0-9]\/[0-9][0-9][0-9][0-9]: ".*"[ \t\r]*$/)
+        print file " has a design accepted line that is not \047design accepted, <dd/mm/yyyy>: \"<words>\"\047"
+      else {
+        sub(/^[^"]*"/, "", line); sub(/"[ \t\r]*$/, "", line)
+        if (line !~ /[^ \t\r"]/) print file " has a design accepted line with no words"
+      }
+      print "END"
+    }' "$file") || fail "$file cannot be read"
+  report_each "$out" design
 }
 
 check_places
 check_archive
-if [ ! -L "$done_dir" ]; then check_tasks; check_findings; check_item_marker; fi
-check_marker
+if [ ! -L "$done_dir" ]; then check_tasks; check_findings; check_item_marker; check_design; fi
+check_shared
 [ "$failed" = 0 ] || exit 1
 echo "CLOSE CHECK: ok"

@@ -225,12 +225,13 @@ kept() {
 refuses() { kept 2 "REFUSED: $1"; }
 TERMINAL="OWNER TERMINAL: this step needs the owner's own terminal"
 local_only() { kept 2 "REFUSED: $1"$'\n'"$TERMINAL"; }
+DROPPED='MERGE: docs/plan/APPROVED is removed. Code edits still need a live item and its own approval'
 marker_gone() { [ ! -e "$P/docs/plan/APPROVED" ] && [ ! -L "$P/docs/plan/APPROVED" ] && [ -z "$(git -C "$P" ls-files -- docs/plan/APPROVED)" ]; }
 opens() {
   local conflicts=${1:-0} extra=${2-} head; head=$(git -C "$P" rev-parse HEAD); run
   [ "$RC" = $((conflicts > 0)) ] && [ "$OUT" = "MERGE: main $MAIN_ID is open in this branch, not committed. Conflicts: $conflicts
 MERGE: this branch was at $head before it
-MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves${extra:+$'\n'$extra}" ] || { echo "rc=$RC $OUT"; return 1; }
+$DROPPED${extra:+$'\n'$extra}" ] || { echo "rc=$RC $OUT"; return 1; }
   [ "$(cat "$P/.git/MERGE_HEAD")" = "$MAIN_ID" ] && [ "$(git -C "$P" rev-parse HEAD)" = "$head" ] && marker_gone
 }
 half() { run; [ "$RC" = 4 ] && [ "$OUT" = "FAILED: git did not finish the merge. $1. docs/plan/APPROVED $2" ] || { echo "rc=$RC $OUT"; return 1; }; }
@@ -653,7 +654,7 @@ t2 "a merge that exits 1 with no conflict fails" "$moved" eval "LATE=1 CODE=1 cr
 t2 "a marker that cannot be removed fails" "$moved" crash rm half 'A merge is open' 'is still there'
 t2 "git crashing after removing the marker fails" "$moved" eval "LATE=1 crash rm half 'A merge is open' 'is not there'"
 
-FIXED="^(BACKED OUT: this branch is at [0-9a-f]{40} again, with docs/plan/APPROVED as committed on this branch|MERGE: main [0-9a-f]{40} is open in this branch, not committed\\. Conflicts: [0-9]+|MERGE: this branch (was at [0-9a-f]{40} before it|already holds main [0-9a-f]{40})|MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves|REFUSED: main adds a file where an ignored file is here\\. Git would overwrite it\\. Move it first|REFUSED: the link check of docs/plan did not pass\\. Run it from the project root, and allow no link under docs/plan)\$"
+FIXED="^(BACKED OUT: this branch is at [0-9a-f]{40} again, with docs/plan/APPROVED as committed on this branch|MERGE: main [0-9a-f]{40} is open in this branch, not committed\\. Conflicts: [0-9]+|MERGE: this branch (was at [0-9a-f]{40} before it|already holds main [0-9a-f]{40})|MERGE: docs/plan/APPROVED is removed\\. Code edits still need a live item and its own approval|REFUSED: main adds a file where an ignored file is here\\. Git would overwrite it\\. Move it first|REFUSED: the link check of docs/plan did not pass\\. Run it from the project root, and allow no link under docs/plan)\$"
 NAMES=(file dir dir/x dir/y other $'ha\nrd' '$(touch pwned)' docs/plan/APPROVED vendor vendor/x)
 edit_tree() {
   local n i name
