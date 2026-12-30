@@ -566,11 +566,13 @@ cannot_run() {
   g update-ref -d refs/remotes/origin/main; stopped 'origin/main is missing, so fetch first' FEAT-a
 }
 check "a check that cannot run says why and exits 2" cannot_run
-stub() {
-  local d="$W/stub/.claude"; rm -rf "$W/stub"; mkdir -p "$d/hooks" "$d/skills/plan-approval" "$d/skills/build-slice"
-  cp "$OV_DIR/hooks/item-dir.sh" "$d/hooks/" && cp "$OV_DIR/skills/plan-approval/check-overlap.sh" "$d/skills/plan-approval/" && printf '%s\n' "$1" > "$d/skills/build-slice/plan-slices.sh"
-  fresh stubbed; plan_of FEAT-a src/; OV="$d/skills/plan-approval/check-overlap.sh" run FEAT-a
+stub_tree() {
+  d="$W/stub/.claude"; rm -rf "$W/stub"; mkdir -p "$d/hooks" "$d/skills/plan-approval" "$d/skills/build-slice"
+  cp "$OV_DIR/hooks/item-dir.sh" "$d/hooks/" && cp "$OV_DIR/skills/build-slice/plan-slices.sh" "$d/skills/build-slice/" &&
+    cp "$OV_DIR"/skills/plan-approval/*.sh "$d/skills/plan-approval/"
 }
+run_stub() { fresh stubbed; plan_of FEAT-a src/; OV="$d/skills/plan-approval/check-overlap.sh" run FEAT-a; }
+stub() { local d; stub_tree && printf '%s\n' "$1" > "$d/skills/build-slice/plan-slices.sh" && run_stub; }
 no_reader() { stub ':'; gives 2 'OVERLAP CHECK: could not run: cannot load build-slice/plan-slices.sh'; }
 check "a reader that does not load stops the check" no_reader
 silent_reader() { stub $'IS_ID_AWK=\'function is_id(s) { return 1 }\'\nplan_files() { cat >/dev/null; }'; gives 1 'UNREADABLE: FEAT-a (plan)'; }
