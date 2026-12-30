@@ -280,11 +280,26 @@ The first runs of `/simplify` with its own file, on 30/12/2026, after FEAT-promp
 
 | Diff | Size | Subagents | Findings |
 |---|---|---|---|
-| `60d1f94a` | 3 files, 28 lines added, 9 removed | 0 | 0 kept, 3 dropped with reasons |
+| `60d1f94a` | 3 files outside `docs/`, 28 lines added, 9 removed | 0 | 0 kept, 3 dropped with reasons |
 | Pull request 199, `415ca2ed`: the capability installer, and the `rag` draft checks | 19 files outside `docs/` | 2 in one message, one for each part | 11 raised: 8 in shipped code, 3 in tests. No repeats across the parts |
 
-- The main session checked the 8 against the code, and all 8 are real. The 3 in tests were not checked.
-- Two need no change in behaviour: unused code in `capabilities/rag/verify/claim.py:10-17`, and a repeated test in `capabilities/rag/scripts/auto-update.sh:69`.
-- Outside its four angles it also found that `capabilities/active-security/install.sh` needs Bash 4.2 (`mapfile`, `declare -gA`) and does not check for it, so it cannot work with the Bash 3.2 that macOS ships.
+- The main session checked the 8 in shipped code by reading, and all 8 are real. The 3 in tests were not checked. None is fixed.
+
+| Where | Finding | Behaviour if fixed |
+|---|---|---|
+| `capabilities/active-security/install.sh:97-111` | The hash record is checked again in full for every file | Same, unless the record changes during a run |
+| `capabilities/cap.sh:263` | Control characters are cleaned at each doctor message, not in `ok`, `warn` and `fail` | Same |
+| `capabilities/active-security/install.sh:32-35` | Repeats `enter_project` of `cap.sh:127-132` | Same, if the order of checks is kept |
+| `capabilities/rag/verify/react/verify.sh:23-40` | Starts vitest once per test file, 11 times | A crash could lose every result, so a missing file must fail |
+| `capabilities/rag/verify/react/verify.sh:33,37` | Starts Python once per id | Ids are read after all the tests, not between them |
+| `capabilities/rag/scripts/auto-update.sh:116` | `claim.py` can run twice on a draft it refused | Stamps are dropped a little earlier |
+| `capabilities/rag/scripts/auto-update.sh:69` | The `-e` test repeats the `find` beside it | Same |
+| `capabilities/rag/verify/claim.py:10-11` and the condition on line 17 | The filter never excludes anything. The rest of line 17 is a live id check | Same |
+| `tests/rag_install_test.sh:140` | Each scenario copies the full library | Not checked |
+| `tests/active_security_test.sh:412` and six more places | Hand-written copies of the `stopped` helper | Not checked |
+| `tests/active_security_test.sh:328` and 11 more places | The "run as the bound user" prefix is repeated | Not checked |
+
+- Dropped for `60d1f94a`: the wrapper line shared with `cloud-check.sh:70` (needs changes well outside the diff), loading `check.sh` twice in `review-scope.sh:116-117` (a guard against a file that exits early), and the wrapper case itself (removing it changes behaviour).
+- Outside its four angles, and not one of the 11, it also found that `capabilities/active-security/install.sh` needs Bash 4.2 (`mapfile`, `declare -gA`) and does not check for it, so it cannot work with the Bash 3.2 that macOS ships.
 - Pull request 202 was looked at first and left out: its two folders hold one feature, so the skill gives it no subagents.
 - Limits: one run of each size, and the main session chose the diffs and knew what was being tested. The subagents were read-only by agent type (`Explore`), which the skill does not require.
