@@ -8,18 +8,11 @@ concurrency:
   group: check-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
-  check:
-    name: ${{ matrix.name }}
+  tests-and-links:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: check
-            skip: ''
-          - name: tests-and-links
-            skip: protected-untouched
+    outputs:
+      protected: ${{ steps.check.outputs.protected }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -35,12 +28,60 @@ jobs:
           echo "::add-mask::$AUTH"
           git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $AUTH" fetch --no-tags --no-write-fetch-head origin "$HEAD_SHA"
       - name: Run the base copy of the check
+        id: check
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CHECK_SKIP: ${{ matrix.skip }}
         run: |
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
           MERGE_BASE=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
-          bash .github/scripts/check.sh --base "$MERGE_BASE" --head "$HEAD_SHA" ${CHECK_SKIP:+--skip "$CHECK_SKIP"}
+          bash .github/scripts/check.sh --base "$MERGE_BASE" --head "$HEAD_SHA" --skip protected-untouched
+          rc=0
+          out=$(bash .github/scripts/check.sh --base "$MERGE_BASE" --head "$HEAD_SHA") || rc=$?
+          printf '%s\n' "$out"
+          last=${out##*$'\n'}
+          failed=$(grep '^FAIL ' <<<"$out" | cut -d: -f1)
+          if [ "$rc" = 0 ] && [ "$last" = 'CHECKS PASS' ] && [ -z "$failed" ]; then
+            echo protected=false >> "$GITHUB_OUTPUT"
+          elif [ "$rc" = 1 ] && [ "$last" = 'CHECKS FAIL' ] && [ "$failed" = 'FAIL protected-untouched' ]; then
+            echo protected=true >> "$GITHUB_OUTPUT"
+          else
+            echo 'The full check ended as neither a pass nor a protected file change alone'
+            exit 1
+          fi
+  approval:
+    needs: tests-and-links
+    if: needs.tests-and-links.outputs.protected == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: protected-changes
+    permissions: {}
+    steps:
+      - name: The owner let this job through
+        run: echo 'Protected files changed; the check job reads the approval record'
+  check:
+    needs: [tests-and-links, approval]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Pass only with passing tests and a recorded approval for protected files
+        env:
+          TESTS: ${{ needs.tests-and-links.result }}
+          PROTECTED: ${{ needs.tests-and-links.outputs.protected }}
+          APPROVAL: ${{ needs.approval.result }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          stop() { echo "$1"; exit 1; }
+          [ "$TESTS" = success ] || stop 'tests-and-links did not pass: read its log, then fix the test, link or submodule'
+          if [ "$PROTECTED" = false ]; then exit 0; fi
+          [ "$PROTECTED" = true ] || stop 'tests-and-links did not say whether protected files changed: run the workflow again'
+          [ "$APPROVAL" = success ] || stop 'Protected files changed and the approval was rejected or did not run: run the workflow again, then approve protected-changes under Review deployments'
+          records=$(gh api "repos/$REPO/actions/runs/$RUN_ID/approvals") || stop 'The approval record could not be read: run this job again'
+          jq -es 'length == 1 and (.[0] | type == "array" and any(.[]; .state == "approved" and (.environments | type == "array" and any(.[]; .name == "protected-changes"))))' <<<"$records" >/dev/null ||
+            stop 'GitHub holds no approval for protected-changes, so it has no required reviewer (GitHub creates a missing environment without one): see docs/security-checks.md, Merge gate'
