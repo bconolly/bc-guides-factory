@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Lints (clippy -D warnings), then runs each Rust library entry's own tests; on pass, records today's date in library/verified.json.
+# Lints (clippy -D warnings), then records today's date in library/verified.json for each Rust entry with a test of its own that ran and passed.
 # A clippy failure stops the run before anything is stamped and exits non-zero. Clippy covers the whole
-# harness, so one lint-failing entry blocks stamping for every Rust entry until it is fixed.
+# harness, so one lint-failing entry blocks all stamping. Tests run by full name: cargo's filter matches anywhere, and it exits 0 when nothing ran.
 # Needs: cargo, and DATABASE_URL for rust-sqlx-query-as-repo (any Postgres where the user can CREATE DATABASE).
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -17,11 +17,14 @@ PY
 cargo build --tests -q || exit 1
 cargo clippy --tests -q -- -D warnings || { echo "FAIL: clippy reported issues; nothing stamped (see above)" >&2; exit 1; }
 pass=(); fail=()
+tests=$(cargo test -q --lib -- --list 2>/dev/null)
 for f in "$ROOT"/library/rust/*.rs; do
   id=$(basename "$f" .rs); mod=${id//-/_}
-  if cargo test -q --lib "${mod}::" >/dev/null 2>&1; then pass+=("$id"); else fail+=("$id"); fi
+  names=$(sed -n "s/^\(${mod}::.*\): test\$/\1/p" <<<"$tests")
+  if [ -n "$names" ] && out=$(cargo test -q --lib -- --exact $names 2>/dev/null) &&
+    grep -q '^test result: ok\. [1-9]' <<<"$out"; then pass+=("$id"); else fail+=("$id"); fi
 done
-python3 "$ROOT/verify/record.py" "${pass[@]}"
+python3 "$ROOT/verify/record.py" ${pass[@]+"${pass[@]}"}
 for i in ${fail[@]+"${fail[@]}"}; do echo "FAIL: library/rust/$i.rs"; done
 echo "passed: ${#pass[@]}  failed: ${#fail[@]} ${fail[*]:-}"
 [ ${#fail[@]} -eq 0 ]

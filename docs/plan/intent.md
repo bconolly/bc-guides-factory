@@ -1,28 +1,13 @@
-# Intent: state machines for the workflow and the template
+# Intent: state machines as design guidance
 
-## Goal
-Model the workflow's lifecycles as explicit state machines, so illegal transitions are impossible, quality is provable, and agents read a compact state instead of prose.
-
-## Scope
-- The workflow itself: task lifecycle, plan approval, slice judging, later the unattended run.
-- Template guidance for projects Armature installs: a skill and a `tdd` addition that have the developer write the transition table first.
-
-## Success
-- Illegal transitions are rejected by one engine and by tests.
-- Property tests (random walks) show the invariants hold.
-- Diagrams are generated from the tables and CI fails on drift.
-- Every transition is recorded (who, when, evidence).
-- Agents read a compact state file, not progress prose.
+The owner planned a state machine engine for the workflow on 20/12/2026. On 29/12/2026 the owner changed it to guidance ("it's a design philosophy and better helps guide the factory toward outcomes but happy for it to be guidance"). The engine is gone. The `magos` says when to write a state table, and the `tdd` guide says how to test it. See FEAT-yagni at the end of this file.
 
 ## Decisions (owner, 20/12/2026)
-- Tables live under `docs/machines/` (agents can edit them after plan approval).
-- Store: hybrid. SQLite is the working store (atomic transitions); a JSONL export is committed for reviewable history.
-- First slice: S1 task lifecycle.
-- Parallel items (owner, 20/12/2026): features and bugs progress in parallel on separate branches or worktrees, each with its own plan, marker, `progress.md` and `deferred.md` under `docs/plan/items/<id>/`. The gate picks the item from the branch name `item/<id>`. Projects with no `docs/plan/items/` folder behave as today. Slice P1 comes before S1. Detail: `parallel-items-proposal.md`.
+- Parallel items (owner, 20/12/2026): features and bugs progress in parallel on separate branches or worktrees, each with its own plan, marker, `progress.md` and `deferred.md` under `docs/plan/items/<id>/`. The gate picks the item from the branch name `item/<id>`. Projects with no `docs/plan/items/` folder behave as today. Detail: `parallel-items-proposal.md`.
 
 # Long runs (S10 to S14), added 20/12/2026
 
-The owner confirmed this intent on 20/12/2026. It is kept beside the state machines intent above; both are live.
+The owner confirmed this intent on 20/12/2026. It is kept beside the state machines intent above.
 
 ## Intent: trustworthy long-running unattended runs
 
@@ -304,3 +289,39 @@ Out of scope: `install.ps1`, which S31 replaces with a script that runs `install
 Five gaps in the written instructions are closed. The agent now copies the one-review line into the plan, waits for tests before it pushes to an open pull request or closes a feature, never reuses a fix number, looks for known issues before planning a bug fix, and plans timeouts, retries, circuit breakers and health checks for each API. Success: FEAT-workflow-rules/AC-1 to FEAT-workflow-rules/AC-6.
 
 Out of scope: any change to a hook, setting, approval rule or turn cap. Dropped by the owner on 27/12/2026: the test for denied commands, renaming fix ids, and the extra bugfix branch check.
+
+# Review once per slice (FEAT-review-once), added 29/12/2026
+
+Every task used to get both reviewers and up to three rounds, and later rounds rarely found anything serious. Now a slice with nothing sensitive in it is normally reviewed once, by both reviewers, and only something serious starts another round. Sensitive work keeps a review for every task. After a trial on one real slice, the owner chose on 29/12/2026 to make one review the normal choice. The results are in `docs/evals.md`. Success: FEAT-review-once/AC-1 to FEAT-review-once/AC-10.
+
+Out of scope: any change to a hook, to the test rules or to who may approve.
+
+# Build only what is needed now (FEAT-yagni), added 29/12/2026
+
+Parts of Armature that nothing used are removed, because unused code still has to be tested, reviewed and kept up to date. The agents are told to plan only what is needed. The state machine engine, the benchmark pilot and the hill-climb tools are gone. `replay.sh` and the eval tasks stay.
+
+Out of scope: `capabilities/autonomous`, the hooks, the reviewers' instructions and the AI pentest agent, which the owner keeps ("Not yet, keep it"). Postponed: the spending gateway ("Maybe later"). Dropped: a YAML header on every file ("If not, happy for it to go").
+
+# Show weakened tests apart from protected files (FEAT-check-split), added 29/12/2026
+
+`check` goes red for a changed protected file, a weakened test or an outside link. The first is normal in this repo, so the owner had to open the log to tell them apart. A second result, `tests-and-links`, now shows on each pull request. It leaves out the protected files, so it is red only when a test or a link needs a look. Success: FEAT-check-split/AC-1 to FEAT-check-split/AC-7.
+
+Out of scope: what counts as a protected file or a weakened test, the branch rules and who can bypass them, and the unattended runner's own checks.
+
+# Rag experiment, stopped after the pilot (FEAT-rag-experiment), added 29/12/2026
+
+The experiment asks whether the snippet library makes Claude Code cheaper without making it worse. The runner was fixed, 12 Rust tasks were written from finished BladeTrack work, and a pilot of 9 paid runs was made. The library arm cost more on all 3 tasks (median +25.8%) and every run passed. On 29/12/2026 the owner chose "Stop here and record the result", so the full set was not run. The result and its limits are in `capabilities/rag/README.md`. Success: FEAT-rag-experiment/AC-1 to FEAT-rag-experiment/AC-9.
+
+Out of scope: React tasks ("12 Rust tasks only"), and any change to the library, its search or the decision rule.
+
+# Close three security gaps (FEAT-security-gaps), added 29/12/2026
+
+A check of a "15 AI security projects" post against Armature found three gaps worth closing. This public repo had no secret scan in its own CI. `armature-monitor` had an old harness, with no Bash sandbox, no git or publish deny rules and no security checks in its CI. Nothing checks which MCP servers and plugins a project turns on. The first two are built. The owner parked the third until a project first adds a third-party server ("Approve 1 and 2, park 3"). Success: FEAT-security-gaps/AC-1 to FEAT-security-gaps/AC-7.
+
+Out of scope: prompt filtering, a tamper-evident log and compliance mapping. Separate work, chosen by the owner: making `armature-monitor`'s tests pass inside the sandbox on a Mac.
+
+# Checks that pass when they should not (FEAT-false-pass), added 29/12/2026
+
+The recount of open review notes on 29/12/2026 found checks that could say all is well when it was not. "PR check" passed a change to a protected file reached through a link. A Rust snippet with no test was stamped as verified. The closing rule expected `CHECKS FAIL` at the end of the GitHub log, where GitHub adds its own lines. The owner then added a fourth fix: since the upgrade in #255, `review-scope.sh` crashed in this repo. Success: FEAT-false-pass/AC-1 to FEAT-false-pass/AC-4.
+
+Out of scope: someone who can write inside `.git`, any workflow change, a new dependency, and the list of protected files. The owner took a fix for `hillclimb-state.sh` out, because FEAT-yagni removes that script.

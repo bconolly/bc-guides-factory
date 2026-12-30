@@ -1,43 +1,9 @@
-# UX: state machine engine (command line)
+# UX: parallel items
 
-No screens. The users are the owner and agents in the owner's session. Mockups are terminal output, written before the criteria.
-
-## Mockups
-
-A legal transition prints the new state and the row it wrote:
-
-    $ fsm.sh transition task S1-T1 built --role developer --note "head: 5b0306c"
-    task S1-T1: building -> built (history #14)
-
-An illegal event, an unknown name or the wrong role changes nothing and exits non-zero:
-
-    $ fsm.sh transition task S1-T1 done --role developer
-    refused: event "done" is not allowed from "building" for role "developer"
-
-The compact state agents read, one line per open task:
-
-    $ fsm.sh state task
-    S1-T1 reviewing turn 1
-
-The table linter:
-
-    $ fsm.sh lint docs/machines/task.json
-    ok: 5 states, 7 events, no unreachable state, no dead end, no ambiguity
-
-    $ fsm.sh verify
-    FAIL: history #9 does not match its hash chain
+AC-1 to AC-13 described the state machine engine, which FEAT-yagni removed on 29/12/2026. Their ids are not used again.
 
 ## Acceptance criteria
 
-- AC-1: `fsm.sh transition <machine> <id> <event> --role <role>` moves an item along the table in `docs/machines/<machine>.json` and prints the old and new state. An event that is not allowed from the current state, an unknown machine, id or event, or a role the table does not allow for that event exits non-zero and leaves the state and history unchanged.
-- AC-2: `docs/machines/task.json` defines the task states `building`, `built`, `reviewing`, `reviewed` and `done`, with the events, roles and owner-only moves from `docs/plan/security.md`. `fsm.sh lint` exits non-zero on an unreachable state, a dead end that is not terminal, two transitions for one state and event, or an unknown role or state name.
-- AC-3: A transition writes the new state and its history row in one transaction, and each history row holds the hash of the row before it. `fsm.sh verify` exits non-zero when a row is edited, removed or reordered.
-- AC-4: `fsm.sh export` writes the history as JSONL. `fsm.sh rebuild` recreates a database from that export with the same state for every item, and `verify` replays the export and compares it with the database.
-- AC-5: `fsm.sh progress` generates `docs/plan/progress.md` rows in the existing format (id, state, turn, cell). The hooks `progress-check.sh` and `review-check.sh` and the tests that read the file accept a generated file unchanged.
-- AC-6: `fsm.sh state <machine>` prints one short line per item that is not terminal, so an agent reads state without reading `progress.md` or the plan.
-- AC-7: Hostile input is refused with no change to state or history: shell or SQL metacharacters in the machine, id, event or role; control characters or a token-shaped string in a note; a note that is too long.
-- AC-8: A one-off `fsm.sh import-progress` reads the existing `docs/plan/progress.md` and records each row as an imported transition, keeping the row's original cell text as its note. The generated file then reproduces every row's id, state and turn.
-- AC-9: If Python or the database is missing, unreadable or fails `verify`, `fsm.sh` exits non-zero with a clear message and writes nothing.
 - AC-14: With a `docs/plan/items/` folder, the plan gate maps branch `item/<id>` (id matches `^[A-Za-z0-9._-]+$`) to `docs/plan/items/<id>/` and lets code edits through only when that item's marker matches that item's `plan.md` hash. On a branch that is neither `item/<id>` nor named on line 4 of exactly one item's marker, only `docs/plan/` may be edited.
 - AC-15: Editing or un-approving one item's plan never blocks code edits on another item's branch.
 - AC-16: `plan-approval` and `bugfix` write, check and delete only the current item's marker.
@@ -46,10 +12,6 @@ The table linter:
 - AC-19: Branch names or ids with `..`, `/` beyond the `item/` prefix, control characters or non-ASCII are refused, and the gate fails closed.
 - AC-20: With a `docs/plan/items/` folder, a change to the shared files (`intent.md`, `architecture.md`, `security.md`) blocks code edits on every item branch until the owner re-approves, and an item's marker must carry that item's id on its own line.
 - AC-21: The Stop hooks `progress-check.sh` and `review-check.sh` read the current item's `progress.md` (resolved by one shared helper from branch `item/<id>`, with the same id rule, git command and symlink refusals as the gate) when `docs/plan/items/` exists. On any other branch they check the root `docs/plan/progress.md`, and exit 0 only when that file is absent. The item's sidecar is `docs/plan/.progress-seen-<id>`, covered by the gate's existing `docs/plan/.progress-seen*` rule. A missing helper blocks with a clear reason. The `settings.json` ask rule also covers `docs/plan/items/*/APPROVED`. With no `items/` folder they behave as today.
-- AC-10: Later slice S2: the plan-approval and slice machines, and `.claude/` hooks calling the engine and failing closed. Planned after the owner accepts S1.
-- AC-11: Later slice S3: Mermaid diagrams generated from the tables, and a CI check that fails when a committed diagram drifts from its table.
-- AC-12: Later slice S4: a `state-machines` skill and a `tdd` addition for installed projects, with the exhaustive transition test pattern for Rust `proptest` and TypeScript `fast-check`.
-- AC-13: Later slice S5: `docs/eval-tasks.md` is re-run after the agent and skill edits, and the result is recorded in `docs/evals.md`.
 
 # Long runs (S10 to S14): acceptance criteria
 
@@ -79,7 +41,7 @@ No screens and no new flow, so no mockups. The criteria come from the deferred r
 - AC-32: The template and unattended deny lists also block the combined, reordered and long spellings of force push, prune push, forced clean, forced branch delete, forced checkout and discarding switch that are named in S15-T2. A test matches example commands against the deny list and shows that a plain `git push`, with or without a branch name, stays allowed. `template/docs/bash-sandbox.md` names the spellings that still get through.
 - AC-33: The cloud Stop hook runs the check scripts from the base commit, so editing or deleting them in the session cannot silence it. The check has a time limit, the hook always exits 0 or 2, and its give-up message says what really happened.
 - AC-34: After an install or upgrade, both installers print one reminder while `.github/CODEOWNERS` still holds the placeholder handle, and none once it is replaced. Tests prove that an owner's edited `CODEOWNERS` survives an upgrade. `docs/installer.md` says what the upgrade prints and what the deny rules do and do not stop.
-- AC-35: CI tests fail if the `fsm` job is removed or made conditional while the `bash` job skips that suite. The upgrade proof counts a suite that fails in both the clone and the root as skipped, never as passed. The rule ledger check is shown to refuse a row whose test name does not exist.
+- AC-35: CI tests fail if the `bash` job stops running `harness_guard`, or runs it only on a condition, while the shards skip that suite. The upgrade proof counts a suite that fails in both the clone and the root as skipped, never as passed. The rule ledger check is shown to refuse a row whose test name does not exist.
 - AC-36: `docs/plan/security.md`, the S10 spike note and `docs/harness-changes.md` match what was built. A STRIDE row is marked mitigated only with its passing test named, and anything the owner has not confirmed stays open.
 - AC-37: `check.sh` gives a project in a subfolder of a repo the same verdicts as the same project at the repo root. A test file that only grew is not reported as shortened, a shortened one is, and a change to that project's `docs/plan/plan.md` or `docs/plan/APPROVED` fails `protected-untouched`. Results for a project at the repo root do not change. `template/docs/security-checks.md` says what CI does and does not do for a subfolder install.
 
@@ -187,7 +149,7 @@ No screens. Approved by the owner on 23/12/2026.
 
 - AC-87: The guard fails, naming the task and the file, when a gate test file changes in a merge in a way a clean merge of that file would not, by a mode change, through a rename, or under a name with special characters, and that task has no reasoned row.
 - AC-88: When tasks share a base, a commit goes to the task whose recorded head holds it, then to a task with no usable head. An uncommitted edit never goes to a finished task. A later change to `check-patterns.sh` needs a reasoned row from its own task.
-- AC-89: Any added, removed, reordered or respelled line in the `bash` or `fsm` job of `test.yml`, or in `check.yml`, fails the CI suite. Comments and blank lines are the only exception.
+- AC-89: Any added, removed, reordered or respelled line in `test.yml` or `check.yml` fails the CI suite. Comments and blank lines are the only exception.
 - AC-90: A workflow check that looks for forbidden text fails when its search cannot run, for example on an unreadable file.
 - AC-91: After the `check.yml` steps run in the test, neither the token nor its base64 form is in the output, apart from the one mask line, and the clone's git config holds no auth header.
 - AC-92: The suite fails when `PROTECTED` gains a class that no sample path covers, and when part 2 of the installer suite uses a function defined only in part 1.
@@ -303,7 +265,7 @@ No screens. Messages only.
 - AC-119: A new rag install gets a random database password and pinned images, and its ports are reachable from the same computer only. A failed read never replaces an existing `.env`. CI installs `srt` from a lock file with hashes.
 - AC-120: Each gap listed for S35-T5 has a case that fails when the gap is put back.
 - AC-121: The tests listed for S35-T6 try new generated cases on each run and print the seed, and each fails on the break named in its row.
-- AC-122: An ET-8 run that aborts never counts as a pass. `split.sh` works without `sha256sum` or stops with a clear message. A failed state write stops `hillclimb-state.sh`.
+- AC-122: An ET-8 run that aborts never counts as a pass.
 - AC-123: Each record or guide named for S35-T8 matches the code and the owner's decisions. The reviewers' instructions say that a finding closed only by documentation is not fixed while it still breaks a criterion as worded.
 - AC-138: Auto-update rejects a Rust draft that has no test of its own. The React check stamps an entry only when a passing test really imports it, not when the import is only in a comment or a string.
 - AC-139: Each gap listed for S35-T10 has a test that fails when the gap is put back.
@@ -691,7 +653,116 @@ No screens. These are examples of what the owner is told; the exact words may di
 
 - FEAT-workflow-rules/AC-1: With a `Review:` line in `architecture.md`, `plan-approval` tells the agent to copy it unchanged into `plan.md`. With none, it adds nothing.
 - FEAT-workflow-rules/AC-2: `build-slice` says not to push to a branch with an open pull request while a required local test is failing or unfinished, or before the task's progress row is committed. A backup push to a branch with no pull request is still allowed.
-- FEAT-workflow-rules/AC-3: `close-feature` stops before folding or archiving when a GitHub check or workflow run on the latest commit is failing, running, missing, never started or cannot be read. The one exception is the `check` job of the harness's `PR check` workflow, with a complete log: it may fail because protected files changed, and because tests were deleted, shortened or weakened when the owner accepts each test file by path. A project with no GitHub tests is told so and can go on.
+- FEAT-workflow-rules/AC-3: `close-feature` stops before folding or archiving when a GitHub check or workflow run on the latest commit is failing, running, missing, never started or cannot be read. The one exception is the `check` job of the harness's `PR check` workflow, with a complete log: it may fail because protected files changed, and because tests were deleted, shortened or weakened when the owner accepts each test file by path. FEAT-check-split/AC-7 adds the same for `tests-and-links`. A project with no GitHub tests is told so and can go on.
 - FEAT-workflow-rules/AC-4: `bugfix` and `build-slice` say a new fix number must be in no `progress.md` under `docs/plan`, archives included, and `bugfix` no longer starts every new bug at `FIX-1`. `bugfix` step 1 says to search every `deferred.md` and open plan first and show the owner any match.
 - FEAT-workflow-rules/AC-5: `magos.md` holds the resilience bullet word for word, including the "n/a" case.
 - FEAT-workflow-rules/AC-6: No hook, setting, approval rule or turn cap changes. Template and root copies match, each changed harness file has a row in the harness-changes record, and no test is removed or weakened.
+
+# UX: review once per slice (FEAT-review-once), added 29/12/2026
+
+No screens. The plan the owner approves holds one line for each slice reviewed once. A slice with no line is reviewed per task.
+
+    Review: S60 once per slice, no task touches a sensitive area
+
+When a slice marked for one review turns out to touch a sensitive area, the owner is told, for example:
+
+    S60 was planned for one review, but T2 changed .github/workflows/test.yml.
+    Both reviewers are checking everything built so far, and the rest of the slice is reviewed per task.
+
+## Acceptance criteria (FEAT-review-once)
+
+- FEAT-review-once/AC-1: A confirmed security finding of low severity does not make the verdict CHANGES by itself. A second copy of a security check, a change that needs the owner's acceptance and an open STRIDE row the diff touches still do.
+- FEAT-review-once/AC-2: After a PASS, small findings are recorded in `deferred.md` as `open` and never start a round. Medium or higher security findings, blockers and majors are still fixed and reviewed again, or accepted by the owner.
+- FEAT-review-once/AC-3: A slice with the plan line `Review: <slice id> once per slice, <reason>` is reviewed once by both reviewers, over everything the slice changed, after its last task and the full tests.
+- FEAT-review-once/AC-4: Without that exact line, in an unattended run and in `bugfix`, review stays per task. `magos` writes the line only for a slice with no sensitive area, and the owner sees it before approving.
+- FEAT-review-once/AC-5: `review-scope.sh` prints `slice` only when no changed, uncommitted or untracked path is protected. A protected path, a missing pattern file, a bad base or a Git failure never prints `slice`.
+- FEAT-review-once/AC-6: If a slice marked for one review touches a sensitive area, both reviewers check everything built so far at once and the rest goes per task. No task is `done` without both verdicts.
+- FEAT-review-once/AC-7: No hook changes. The turn caps, the owner-only decisions and the coverage check stay, and no test is removed or weakened.
+- FEAT-review-once/AC-8: One real slice is built this way. Its rounds, reviewer time, size and later-found faults are in `docs/evals.md`, and the owner has seen them.
+- FEAT-review-once/AC-9: After the owner's yes on AC-8, `magos` proposes one review for every slice with no sensitive area, and the README says so.
+- FEAT-review-once/AC-10: When a slice marked for one review resumes after an interrupted fix round, both reviewers check everything the slice changed, as on turn 1, at the next turn number, and the count of reviewed files is checked. The turn caps do not change.
+
+# UX: build only what is needed now (FEAT-yagni), added 29/12/2026
+
+No screens. The exact wording is in `magos.md` and `tdd/property-tests.md`.
+
+## Acceptance criteria (FEAT-yagni)
+
+- FEAT-yagni/AC-1: The `magos` is told to leave out any part that no acceptance criterion, `CLAUDE.md` rule or planned security control needs, and to list what it left out.
+- FEAT-yagni/AC-2: The `magos` is told when to use a state machine, to write its table and to name its end states. The `tdd` guide says how to test every state with every event.
+- FEAT-yagni/AC-3: The template and root copies of each changed file match.
+- FEAT-yagni/AC-4: No CI job, script or test calls the engine, and the rule that a suite skipped by the shards must run in its own job is still tested.
+- FEAT-yagni/AC-5: `scripts/fsm/`, `docs/machines/` and `tests/fsm_test.sh` are gone.
+- FEAT-yagni/AC-6: The pilot files are gone, and `replay.sh` behaves as before. ET-2 still qualifies.
+- FEAT-yagni/AC-7: The hill-climb files are gone, and `replay.sh` behaves as before. ET-7 still qualifies.
+- FEAT-yagni/AC-8: `cap.sh validate` passes, and the README files describe only what is left.
+- FEAT-yagni/AC-9: Open findings about removed code are settled by the owner, and #169 is closed with a note that says why.
+
+# UX: show weakened tests apart from protected files (FEAT-check-split), added 29/12/2026
+
+No screens. In the list of checks on a pull request:
+
+| What the pull request does | `check` | `tests-and-links` |
+|---|---|---|
+| Ordinary change | green | green |
+| Changes a protected file only | red | green |
+| Deletes, shortens or skips a test | red | red |
+| Adds a link outside the repository, or a submodule | red | red |
+
+Red then green means: read the protected files, then bypass. Red and red means: look at the tests or the link first.
+
+## Acceptance criteria (FEAT-check-split)
+
+- FEAT-check-split/AC-1: `check` keeps its name and still fails for a protected file, a weakened test, and an outside link or submodule.
+- FEAT-check-split/AC-2: A second result, `tests-and-links`, is green when only protected files changed, and red for a weakened test or an outside link or submodule.
+- FEAT-check-split/AC-3: `check.sh --skip protected-untouched` leaves out that one check. Any other `--skip` value exits 2, and without the option the output is as before.
+- FEAT-check-split/AC-4: The unattended runner's `check.sh` refuses `--skip`.
+- FEAT-check-split/AC-5: The workflow still runs only the base branch's script with a read-only token, both results always finish, and the option is fixed text in the workflow. No existing test is removed or weakened.
+- FEAT-check-split/AC-6: `docs/security-checks.md` explains the two results, says that `check` is still the only one of them to require, and says that a green `tests-and-links` does not replace reading the protected files.
+- FEAT-check-split/AC-7: `close-feature` goes on when `tests-and-links` failed only `tests-unchanged`, for test files the owner accepted by path. Any other failure still stops it.
+
+# UX: rag experiment (FEAT-rag-experiment), added 29/12/2026
+
+No screens. The owner approves the task list and each number of paid runs, and gets one result in `capabilities/rag/README.md`.
+
+## Acceptance criteria (FEAT-rag-experiment)
+
+- FEAT-rag-experiment/AC-1: In the library arm, the search tool is allowed under the name Claude Code gives it. A test checks the name against the server the runner starts, and the pilot shows real calls.
+- FEAT-rag-experiment/AC-2: A run starts from one commit with no history, no remote, no Armature hooks and no plan files. A test looks for the finished commit and does not find it.
+- FEAT-rag-experiment/AC-3: Every run has a budget and turn cap. A run that times out or hits a cap is recorded as a fail and the script goes on.
+- FEAT-rag-experiment/AC-4: `run.py --qualify` makes no Claude run, and passes a task only if its hidden tests fail at the start and pass with the finished code.
+- FEAT-rag-experiment/AC-5: All 12 tasks qualify, and the owner has approved the list. The React rows are removed from `tasks.csv`.
+- FEAT-rag-experiment/AC-6: Arm C's 10 entries and the decision rule are frozen before the pilot.
+- FEAT-rag-experiment/AC-7: The pilot's 9 runs are recorded, with the real cost per run and the number of library calls.
+- FEAT-rag-experiment/AC-8: The full set runs only after the owner approves its number of runs. It was not run.
+- FEAT-rag-experiment/AC-9: The result, or the early stop, is in the `rag` README, with the task count, runs per arm, model and limits.
+
+# UX: close three security gaps (FEAT-security-gaps), added 29/12/2026
+
+No screens.
+
+- **Secret scan:** a check named `secrets` on each pull request here and on `main`. A hit shows the file, line and rule, never the value.
+- **`armature-monitor`:** a `security` job on each pull request, and the PR check for protected files. Claude Code asks before a command reaches a host that is not on the list, and before it runs one outside the sandbox.
+
+## Acceptance criteria (FEAT-security-gaps)
+
+- FEAT-security-gaps/AC-1: Every pull request here, and every push to `main`, runs gitleaks over the full history. A planted fake secret fails it, and the log never shows the value.
+- FEAT-security-gaps/AC-2: The 3 known test strings here are ignored by fingerprint only, and the scan passes.
+- FEAT-security-gaps/AC-3: A test fails if this repo's gitleaks lines differ from the template's.
+- FEAT-security-gaps/AC-4: `armature-monitor` has the template's sandbox, deny rules, hooks, agents and scripts, and its seven old agent files are gone.
+- FEAT-security-gaps/AC-5: `armature-monitor`'s own CI steps are unchanged, and its full test suite passes in CI.
+- FEAT-security-gaps/AC-6: `armature-monitor`'s CI runs the hidden character, gitleaks, new dependency, Semgrep and `cargo deny` checks, and they pass. Its 6 known test strings are ignored by fingerprint only.
+- FEAT-security-gaps/AC-7: On the owner's Mac, Claude Code starts in `armature-monitor`, `check-sandbox.sh` passes, and the test suite result inside the sandbox is recorded.
+
+At the close on 29/12/2026, FEAT-security-gaps/AC-5 and FEAT-security-gaps/AC-6 still needed a CI run in `armature-monitor` (its PR 16). GitHub would not start its jobs because of the account's billing.
+
+# UX: checks that pass when they should not (FEAT-false-pass), added 29/12/2026
+
+No screens. A change behind a protected link prints `FAIL protected-untouched: changed: <file>`. If a project's `CLAUDE.md` is a link to `AGENTS.md`, a change to `AGENTS.md` now needs the owner's merge too. A Rust snippet with no test prints `FAIL: <file>`.
+
+## Acceptance criteria (FEAT-false-pass)
+
+- FEAT-false-pass/AC-1: "PR check" fails, and `review-scope.sh` asks for a per-task review, when a change touches a file behind a link that stands in for a protected file or folder. "PR check" also fails when such a link is added, changed or removed. A project without such links gets the same results as today.
+- FEAT-false-pass/AC-2: A Rust snippet is stamped only when at least one of its own tests ran and passed. One with no test is reported as `FAIL` and not stamped.
+- FEAT-false-pass/AC-3: The closing rule reads the last lines that `check.sh` itself printed, not the end of the GitHub log. When `tests-unchanged` fails for a reason not tied to a test file the owner accepted, closing stops and shows that line.
+- FEAT-false-pass/AC-4: In this repo, `review-scope.sh` prints `slice` or `task` and exits as designed, although the root `.github/scripts/check.sh` only runs the template's script. A project that installs the template gets the same results as before.

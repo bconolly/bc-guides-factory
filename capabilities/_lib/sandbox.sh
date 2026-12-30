@@ -47,7 +47,7 @@ if [ "$kind" = none ]; then
 fi
 
 srt="${ARMATURE_SRT:-srt}"
-command -v "$srt" >/dev/null 2>&1 || die "sandbox-runtime (srt) not found. Install it (see setup-ci.sh for the pinned version), or set ARMATURE_SANDBOX=none to run unsandboxed. If srt is installed but will not start, do not use none to get around it: see capabilities/benchmark/RUN-GUIDE.md, section 1."
+command -v "$srt" >/dev/null 2>&1 || die "sandbox-runtime (srt) not found. Install it (see setup-ci.sh for the pinned version), or set ARMATURE_SANDBOX=none to run unsandboxed. If srt is installed but will not start, do not use none to get around it: fix why srt does not start, or run this on a machine where it does."
 case "$(uname -s)" in
   Linux)
     command -v bwrap >/dev/null 2>&1 || die "bubblewrap (bwrap) not found. Install it, for example: sudo apt-get install -y bubblewrap socat ripgrep"

@@ -155,7 +155,23 @@ grep -q NOREPORT "$3" || echo "{\"numPassedTests\":$n,\"testResults\":[$res]}" >
 STUB
 printf '\043!/bin/sh\necho $PPID > "${0%%/bin/*}/auto.pid"\ncp -P "$DRAFTS"/*.ts* library/_drafts/react/ 2>/dev/null\ncp -P "$DRAFTS"/*.rs library/_drafts/rust/ 2>/dev/null\necho "{}"\n' > "$W/react/bin/claude"
 printf '\043!/bin/sh\ncase "$*" in *library/_rejected/*) [ -z "$MVFAIL" ] || exit 1 ;; *library/verified.json) [ -z "$RESTOREFAIL" ] || exit 1 ;; esac\n%s "$@" || exit\ncase "$*" in $MVAT) [ -z "$MVSTOP" ] || kill "-$MVSTOP" $PPID ;; esac\n' "$(command -v mv)" > "$W/react/bin/mv"
-printf '\043!/bin/sh\n[ "$1" = test ] || exit 0\n! grep -q FAILS "../../library/rust/$(echo "${4%%::}" | tr _ -).rs"\n' > "$W/react/bin/cargo"
+{ printf '\043!/usr/bin/env bash\n'; cat <<'STUB'; } > "$W/react/bin/cargo"
+[ "$1" = test ] || exit 0
+list= exact= words=() p=0 f=0 i=0
+for a in "${@:2}"; do case "$a" in --list) list=1 ;; --exact) exact=1 ;; -*) ;; *) words+=("$a") ;; esac; done
+for s in ../../library/rust/*.rs; do
+  t=$(basename "$s" .rs | tr - _)::tests::t hit=
+  ! grep -q NOTEST "$s" || continue
+  [ -z "$list" ] || { echo "$t: test"; continue; }
+  for w in ${words[@]+"${words[@]}"}; do if [ -n "$exact" ]; then [ "$t" != "$w" ] || hit=1; else [[ $t != *"$w"* ]] || hit=1; fi; done
+  [ ${#words[@]} -gt 0 ] && [ -z "$hit" ] && continue
+  if grep -q IGNORED "$s"; then i=$((i+1)); elif grep -q FAILS "$s"; then f=$((f+1)); else p=$((p+1)); fi
+done
+[ -z "$list" ] || exit 0
+v=ok; [ "$f" = 0 ] || v=FAILED
+printf '\nrunning %s tests\n\ntest result: %s. %s passed; %s failed; %s ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n' $((p+f+i)) $v $p $f $i
+[ "$f" = 0 ] || exit 101
+STUB
 printf '\043!/bin/sh\ncase "$*" in *rag.stale*) [ -z "$STALE" ] || { printf "x\\007: quote not found\\n"; exit 1; } ;; esac\n' > "$W/react/bin/uv"
 for c in node npm; do printf '#!/bin/sh\nexit 0\n' > "$W/react/bin/$c"; done
 chmod +x "$W/react/bin/"*
@@ -331,5 +347,17 @@ check "  ...leaving that entry's stamp" unchanged
 
 drafts; entry "$W/react/drafts/Draft-Good.ts" draft-case; entry "$W/react/drafts/Draft-Good.test.ts" draft-case-test; run_auto
 check "a draft whose name differs from an entry only in case is rejected" refused Draft-Good.ts 'the library already has'
+
+rust_only() { rm -rf "$RC/library/rust"; mkdir "$RC/library/rust"; for e in "$@"; do entry "$RC/library/rust/${e%:*}.rs" "${e%:*}" "${e#*:}"; done; echo '{}' > "$VJ"; in_copy verify/rust/verify.sh; vrc=$?; }
+rust_only good: bad:FAILS none:NOTEST skip:IGNORED repo:NOTEST query-as-repo:
+check "the Rust check stamps only entries whose own tests passed" test "$(jq -c keys "$VJ")" = '["good","query-as-repo"]'
+for e in bad none skip repo; do check "  ...reporting $e as FAIL" grep -qx "FAIL: library/rust/$e.rs" "$W/react/out"; done
+check "  ...and exits non-zero with the summary" test "$vrc $(tail -1 "$W/react/out")" = "1 passed: 2  failed: 4 bad none repo skip"
+rust_only repo:IGNORED query-as-repo:
+check "another entry's pass does not count for an ignored test" test "$(jq -c keys "$VJ")" = '["query-as-repo"]'
+rust_only none:NOTEST
+check "a Rust run in which nothing passed stamps nothing" test "$vrc $(cat "$VJ")" = '1 {}'
+drafts; entry "$W/react/drafts/draft-none.rs" draft-none NOTEST; rust_only good:; run_auto
+check "a Rust draft with no test is rejected" refused draft-none.rs 'its own test failed: library/rust/draft-none.rs;' rust
 
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]

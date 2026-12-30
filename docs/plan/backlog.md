@@ -21,7 +21,7 @@ Paid runs: the owner approves the number first. `FEAT-review-once` started witho
 
 ### 3. Review once per slice
 
-In progress as `FEAT-review-once` (#237). Keep this entry until the owner decides its T4, making one review the normal choice.
+Done as `FEAT-review-once`. After a trial, the owner chose on 29/12/2026 to make one review the normal choice for a slice with no sensitive area.
 
 - 11/12/2026, unhobbling review (claude.dev "Unhobbling agent harnesses", 08/12/2026): review once per slice as a completion check, instead of both reviewers after every task; keep per-task review only where a boundary matters (`.claude/`, `.github/`, auth). Measure cost and score with `eval-set` before and after.
 
@@ -74,14 +74,11 @@ Overlaps `FEAT-installer` and `FEAT-easy-install`, so settle those first.
 
 - 26/12/2026, owner ("Yes please"), Osmani review, tip 1: for projects with an app, once the first slice is accepted, offer `/run-skill-generator` so the "How to run it" steps that worked become a project skill the owner reads before it is committed. Not for Armature itself, which has no app. Check first that the command exists in the installed Claude Code.
 
-### 12. State machines S2 to S5
+### 12. State machines: guidance, not an engine
 
-S2 waits for the owner to accept S1. #169 is parked.
+Built in `FEAT-yagni` (#251), 29/12/2026. It replaced slices S2 to S5 and #169.
 
-- 25/12/2026, switch to one plan per feature: later state machine slice S2, no task rows yet, planned after the owner accepts S1. #169 (state machines S2, AC-10) stays parked. AC-10: Later slice S2: the plan-approval and slice machines, and `.claude/` hooks calling the engine and failing closed. Planned after the owner accepts S1. Carries these rows of `deferred.md`, still true on 25/12/2026: S1-T2-code-6, S1-T2-sec-3, S1-T2-sec-9, S1-T5-code-7, S1-T5-sec-2, S1-T5-sec-3.
-- 25/12/2026, switch to one plan per feature: later state machine slice S3, no task rows yet, planned after S2. AC-11: Later slice S3: Mermaid diagrams generated from the tables, and a CI check that fails when a committed diagram drifts from its table. Carries these rows of `deferred.md`, still true on 25/12/2026: S1-T2-sec-5, S1-T3-sec-2, S1-T3-sec-9, S1-T3-sec-10, S1-T5-sec-4.
-- 25/12/2026, switch to one plan per feature: later state machine slice S4, no task rows yet, planned after S3. AC-12: Later slice S4: a `state-machines` skill and a `tdd` addition for installed projects, with the exhaustive transition test pattern for Rust `proptest` and TypeScript `fast-check`.
-- 25/12/2026, switch to one plan per feature: later state machine slice S5, no task rows yet, planned after S4. AC-13: Later slice S5: `docs/eval-tasks.md` is re-run after the agent and skill edits, and the result is recorded in `docs/evals.md`.
+- 29/12/2026, owner ("it's a design philosophy and better helps guide the factory toward outcomes but happy for it to be guidance"), YAGNI review: the `magos` and the `tdd` guide say when and how to use a state machine, and the engine is removed. The older slices S2 to S5 are in this file's git history. Their carried findings are settled in `FEAT-yagni-T4`: S1-T2-code-6, S1-T2-sec-3, S1-T2-sec-5, S1-T2-sec-9, S1-T3-sec-2, S1-T3-sec-9, S1-T3-sec-10, S1-T5-code-7, S1-T5-sec-2, S1-T5-sec-3, S1-T5-sec-4.
 
 ### Not ranked yet: from FEAT-ci-gates
 
@@ -91,8 +88,13 @@ S2 waits for the owner to accept S1. #169 is parked.
 - 27/12/2026, found in `FEAT-ci-gates-T6`: `docs/security-checks.md` at the root is an old copy of `template/docs/security-checks.md`. It still says Semgrep only reports and has no version age rule. The README now links to the template copy. Remove the root copy, or cut it to what this repo runs itself; `.github/scripts/check-new-deps.py` names it. Also raise the `security_checks` weight in `tests/run-all.sh`: 8 there, about 70 seconds when run here.
 - 27/12/2026, owner ("Yes"), `FEAT-ci-gates-T6` review: add one sentence to `template/docs/security-checks.md`: write the patterns in `.semgrepignore` itself, do not make it a link or use `:include`, because the other file is not protected (`FEAT-ci-gates-T6-sec-3`). With it, block writes to `.semgrepignore` in `capabilities/autonomous/settings.unattended.json` (`FEAT-ci-gates-T6-sec-4`).
 - 27/12/2026, found in `FEAT-ci-gates-T6`: the "records out of review" step of `build-slice` takes the task's row out of the commits during a review, so `tests/harness_guard_test.sh` fails in CI for a task that changed a guarded file, until the row is committed again.
-- 26/12/2026, from the repo review: a check that files and methods do not grow past the size limits (a ratchet, like `scripts/comment-ratchet.sh`).
+- 26/12/2026, from the repo review: a check that files and methods do not grow past the size limits (a ratchet, like `scripts/comment-ratchet.sh`). Extended 30/12/2026, see "from the rissalhedna skills review" below.
 - 27/12/2026, owner ("Yes"), `FEAT-ci-gates` accepted with AC-3 open: the 30-day rule also changed for override and resolution aliases (the swapped-in package is now looked up), for `NPM:` and `patch:` specs (the real package is looked up) and for `//` lines (ignored). In `template/docs/security-checks.md`, correct "covers direct dependencies only" to name override aliases. Do it with the `.semgrepignore` sentence above.
+
+### Not ranked yet: from the AI security review
+
+- 29/12/2026, owner ("Approve 1 and 2, park 3" on a decision card): a CI check that every MCP server, plugin and marketplace a project turns on is on an allowlist, unchanged and pinned. Design: section SG3 of `docs/plan/items/FEAT-security-gaps/architecture.md`. Pick it up when a project first adds a third-party MCP server or plugin.
+- 29/12/2026, owner ("Accept the upgrade and checks" on a decision card): remove two repeated checks from the template. The approval marker check is in both `close-feature/close-check.sh` and `hooks/plan-gate.sh`; move it to `hooks/item-dir.sh`. The guard for a missing `item-dir.sh` is in both `hooks/review-check.sh` and `hooks/progress-check.sh`; use one loader whose absence also blocks. Then upgrade `armature-monitor`.
 
 ### Not ranked yet: from the Osmani review
 
@@ -103,9 +105,26 @@ S2 waits for the owner to accept S1. #169 is parked.
 - 28/12/2026, owner ("Sounds good"), dependency graph review: plans miss files. In `armature-monitor`, 37 of 62 finished tasks that changed app code also changed existing files their plan did not list. The first idea, telling the `magos` to search for what uses the code each task changes, did not help in a trial the same day: six finished BladeTrack tasks were planned again from their starting code, and the runs named 48 of the 58 existing files really changed with that step and 50 without it. One run each, so a small sample. Do not add it. The trial of code intelligence plugins is dropped too.
 - 28/12/2026, owner ("Yes"), from the same trial: check each task's Files column against the code just before the task is built, and write full paths. Both sets of trial runs did this. Read by hand, the original BladeTrack plans, written before some of that code existed, covered about 26 of the same 58 files. Not known: how much came from the timing, the full paths or the review findings in the brief.
 
+### Not ranked yet: from the YAGNI review
+
+- 29/12/2026, owner ("Replay only" and "Planning only" on decision cards): remove the benchmark pilot and hill-climb tools, and add a YAGNI line for the `magos`. Built in `FEAT-yagni` (#251), with item 12.
+- 29/12/2026, owner ("Finish and run it" on a decision card): fill in the 24 draft tasks of the `rag` experiment (`capabilities/rag/experiment/`) and run it, to learn whether the snippet library saves tokens or rework. It needs its own plan, and the owner approves the number of paid runs first. Done in `FEAT-rag-experiment` (#262): the owner stopped it after a 9-run pilot on 12 new Rust tasks. The library cost more and used more tokens on all 3 tasks. Quality is known only as pass or fail, and all 9 runs passed.
+
 ## Postponed
 
 Not dropped for good. Not ranked.
 
 - 17/12/2026, belai-additions architecture (Q9): a template CI job that runs `run-tests.sh` for non-Rust stacks. Owner chose none for now.
 - 11/12/2026, unhobbling architecture: measuring tasks from the owner's own projects (intake, fixture check, secret scan), dropped from S1 by the owner.
+- 29/12/2026, owner ("Maybe later" on a decision card), YAGNI review: the spending gateway, `FEAT-gateway` (S17 to S20). Look again after the first real unattended run. Runs already have a US$5 limit each.
+
+## Dropped
+
+- 29/12/2026, owner ("If not, happy for it to go"), YAGNI review: a YAML header on every file (S34-T1 to S34-T4 in `FEAT-headers`). Agent tracking does not use it. Agent and skill files keep the header Claude Code needs.
+
+### Not ranked yet: from the rissalhedna skills review
+
+Ideas from https://github.com/rissalhedna/skills (MIT), written in our own words. None of its four skills is installed.
+
+- 30/12/2026, owner ("Yes please"): make the size check above one-way. It fails when a file grows past its recorded size, and also when a file shrinks until the recorded size is lowered, so a gain is kept. Give `scripts/comment-ratchet.sh` the same rule: on 30/12/2026 three of its baselines were loose by 14 lines in total (`capabilities/autonomous/check.sh`, `capabilities/autonomous/run.sh`, `capabilities/rag/scripts/auto-update.sh`). `install.sh` shows the need: item 10 has it at 812 lines, and it was 1,278 on 30/12/2026. To settle in the plan: how far a file may shrink before the check fails, and who may lower a baseline, since `--update` is for the owner only today.
+- 30/12/2026, owner ("Yes please"): four text rules for the `artificer` (`template/.claude/agents/artificer.md` and the root copy): limit the line width of paragraphs, left-align text that wraps, keep prices, dates and units from splitting across lines on phones, and use equal-width digits in tables and counters. The owner makes or allows the `.claude/` edits.
