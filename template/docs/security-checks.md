@@ -81,7 +81,7 @@ The workflow shows two results for each pull request:
 - `tests-and-links` runs the check. It is red for a deleted, shortened or skipped test, an outside symlink or a submodule. When only protected files fail it, it stays green, and its log has the line `FAIL protected-untouched` naming them.
 - `check` passes when `tests-and-links` passed and either no protected file changed or GitHub holds your approval for this run. When protected files changed, it first waits for you and shows as waiting. It fails otherwise, also when you reject, and its log or the run page says why.
 
-On a pull request into any branch but the default one, the job is named `check (not the default branch)`, so a pass there never counts for the default branch. A rule on such a branch must not require `check`, which never arrives there. Keep auto-merge off for a pull request that changes a protected file until you have approved it.
+On a pull request into any branch but the default one, the job is named `check (not the default branch)`, so a pass there never counts for the default branch. GitHub compares the two names ignoring case, so a branch that differs from the default only in case still gets the name `check`, and `check` fails there. A rule on such a branch must not require `check`, which never arrives there. Keep auto-merge off for a pull request that changes a protected file until you have approved it.
 
 A green `tests-and-links` does not replace reading the protected files: it says only that tests and links are fine.
 
@@ -123,7 +123,7 @@ Whether a rule is enforced on a private repository depends on your GitHub plan: 
 4. Deselect **Allow administrators to bypass configured protection rules**, if offered.
 5. Save the protection rules.
 
-To approve: read the protected files in the pull request, open the waiting run, choose **Review deployments**, tick `protected-changes`, then **Approve and deploy**. GitHub calls it a deployment; nothing is deployed. An approval belongs to one run, so a new push, or an edited title or description, needs a new one: approve last, just before you merge. Claude never approves.
+To approve: read the protected files in the pull request, open the waiting run for the newest commit (an older run may still show as waiting: reject it or leave it), choose **Review deployments**, tick `protected-changes`, then **Approve and deploy**. GitHub calls it a deployment; nothing is deployed. An approval belongs to one run, so a new push, or an edited title or description, needs a new one: approve last, just before you merge. Claude never approves.
 
 Without this setup `check` stays red for protected changes: GitHub creates the missing environment with no reviewer, and `check` finds no approval. You then merge with admin bypass after reading the change: tick "Merge without waiting for requirements" (classic rule) or use your bypass entry in the ruleset. GitHub records each bypass. In private repositories, GitHub offers required reviewers only on some paid plans.
 

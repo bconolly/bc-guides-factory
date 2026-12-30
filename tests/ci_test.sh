@@ -1445,14 +1445,12 @@ on:
     types: [opened, synchronize, reopened, edited]
 permissions:
   contents: read
-concurrency:
-  group: check-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 jobs:
 EOF
 }
 check_tests_expected() {
-  printf '%s\n' '  tests-and-links:' '    runs-on: ubuntu-24.04' '    timeout-minutes: 10' '    outputs:' '      protected: ${{ steps.check.outputs.protected }}' '    steps:'
+  printf '%s\n' '  tests-and-links:' '    concurrency:' '      group: check-${{ github.event.pull_request.number }}' '      cancel-in-progress: true' \
+    '    runs-on: ubuntu-24.04' '    timeout-minutes: 10' '    outputs:' '      protected: ${{ steps.check.outputs.protected }}' '    steps:'
   co_lines '          fetch-depth: 0' '          persist-credentials: false'
 }
 check_fetch_expected() {
@@ -1514,9 +1512,14 @@ check_gate_expected() {
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          SAME: ${{ github.base_ref == github.event.repository.default_branch }}
+          BASE_REF: ${{ github.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           stop() { echo "$1"; exit 1; }
           [ "$TESTS" = success ] || stop 'tests-and-links did not pass: read its log, then fix the test, link or submodule'
+          [ "$SAME" = false ] || { [ "$SAME" = true ] && [ -n "$BASE_REF" ] && [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; } ||
+            stop 'the base branch is not exactly the default branch, though GitHub, which ignores case, calls them equal: rename the branch'
           if [ "$PROTECTED" = false ]; then exit 0; fi
           [ "$PROTECTED" = true ] || stop 'tests-and-links did not say whether protected files changed: run the workflow again'
           records=$(gh api "repos/$REPO/actions/runs/$RUN_ID/approvals") || stop 'The approval record could not be read: run this job again'
@@ -1526,14 +1529,14 @@ EOF
 }
 on_events() { awk '/^on:/ { on = 1; next } /^[^ #]/ { on = 0 } on && /^  [a-z_]+:/ { sub(/:.*/, ""); print $1 }' "$1"; }
 check_keys_expected() {
-  printf '%s\n' 'jobs:' '  tests-and-links:' "      - uses: actions/checkout@$PIN"$' \043 v4' '  check:' \
+  printf '%s\n' 'jobs:' '  tests-and-links:' '    concurrency:' "      - uses: actions/checkout@$PIN"$' \043 v4' '  check:' \
     "    name: \${{ github.base_ref == github.event.repository.default_branch && 'check' || 'check (not the default branch)' }}" \
     '    needs: tests-and-links' '    if: always()' \
     "    environment: \${{ needs.tests-and-links.outputs.protected == 'true' && 'protected-changes' || '' }}"
 }
 check_keys() {
   code_lines < "$1" | sed -n '/^jobs:$/,$p' |
-    grep -E "^jobs:\$|^  [^ ]|^    [\"']?name[\"']?[ ]*:|^ +(- )?[\"']?(needs|if|environment|continue-on-error|uses|strategy|container|services|defaults)[\"']?[ ]*:"
+    grep -E "^jobs:\$|^  [^ ]|^    [\"']?name[\"']?[ ]*:|^ +(- )?[\"']?(concurrency|needs|if|environment|continue-on-error|uses|strategy|container|services|defaults)[\"']?[ ]*:"
 }
 check_yml_ok() { parts_are "$1" check_top check_tests check_fetch check_run check_gate && check_yml_rules_ok "$1"; }
 check_yml_rules_ok() {
@@ -1544,10 +1547,11 @@ check_yml_rules_ok() {
   [ "$(grep -c 'actions/checkout@' "$f")" -eq 1 ] && grep -qF "actions/checkout@$PIN" "$f" && grep -qF 'persist-credentials: false' "$f" && grep -qF 'fetch-depth: 0' "$f" &&
   absent -E '^[ -]*(ref|repository|path|token|submodules|allow-unsafe-pr-checkout)[ ]*:' "$f" &&
   absent -E 'secrets\.|GITHUB_TOKEN' "$f" &&
-  exprs=$(grep -E '\$\{\{' "$f") && absent -vE '^ +[A-Z_]+: \$\{\{ github\.event\.pull_request\.(base|head)\.sha \}\}$|^          GH_TOKEN: \$\{\{ github\.token \}\}$|^  group: check-\$\{\{ github\.event\.pull_request\.number \}\}$|^      protected: \$\{\{ steps\.check\.outputs\.protected \}\}$|^          TESTS: \$\{\{ needs\.tests-and-links\.result \}\}$|^          PROTECTED: \$\{\{ needs\.tests-and-links\.outputs\.protected \}\}$|^    name: \$\{\{ github\.base_ref == github\.event\.repository\.default_branch && '\''check'\'' \|\| '\''check \(not the default branch\)'\'' \}\}$|^    environment: \$\{\{ needs\.tests-and-links\.outputs\.protected == '\''true'\'' && '\''protected-changes'\'' \|\| '\'''\'' \}\}$|^          REPO: \$\{\{ github\.repository \}\}$|^          RUN_ID: \$\{\{ github\.run_id \}\}$' <<<"$exprs" &&
+  exprs=$(grep -E '\$\{\{' "$f") && absent -vE '^ +[A-Z_]+: \$\{\{ github\.event\.pull_request\.(base|head)\.sha \}\}$|^          GH_TOKEN: \$\{\{ github\.token \}\}$|^      group: check-\$\{\{ github\.event\.pull_request\.number \}\}$|^      protected: \$\{\{ steps\.check\.outputs\.protected \}\}$|^          TESTS: \$\{\{ needs\.tests-and-links\.result \}\}$|^          PROTECTED: \$\{\{ needs\.tests-and-links\.outputs\.protected \}\}$|^    name: \$\{\{ github\.base_ref == github\.event\.repository\.default_branch && '\''check'\'' \|\| '\''check \(not the default branch\)'\'' \}\}$|^    environment: \$\{\{ needs\.tests-and-links\.outputs\.protected == '\''true'\'' && '\''protected-changes'\'' \|\| '\'''\'' \}\}$|^          REPO: \$\{\{ github\.repository \}\}$|^          RUN_ID: \$\{\{ github\.run_id \}\}$|^          SAME: \$\{\{ github\.base_ref == github\.event\.repository\.default_branch \}\}$|^          BASE_REF: \$\{\{ github\.base_ref \}\}$|^          DEFAULT_BRANCH: \$\{\{ github\.event\.repository\.default_branch \}\}$' <<<"$exprs" &&
   absent -E 'CHECK_SKIP|matrix' "$f" && [ "$(grep -c -e '--skip' "$f")" -eq 1 ] &&
   grep -qE '^  pull_request_target:$' "$f" && grep -qxF '    types: [opened, synchronize, reopened, edited]' "$f" &&
-  grep -qxF '  cancel-in-progress: true' "$f" && grep -qxE '  group: check-\$\{\{ github\.event\.pull_request\.number \}\}' "$f" &&
+  [ "$(grep -c 'concurrency' "$f")" -eq 1 ] && job_has "$f" tests-and-links '^      cancel-in-progress: true$' &&
+  job_has "$f" tests-and-links '^      group: check-\$\{\{ github\.event\.pull_request\.number \}\}$' &&
   [ "$(grep -c 'github\.token' "$f")" -eq 2 ] && [ "$(grep -c 'GH_TOKEN' "$f")" -eq 3 ] &&
   [ "$(awk '/^      -[ ]/ { st = $0 } /github\.token/ { print st }' "$f")" = $'      - name: Fetch the pull request head as git objects only\n      - name: Pass only with passing tests and a recorded approval for protected files' ] &&
   [ "$(grep -c 'GH_TOKEN' <<<"$run")" -eq 1 ] && grep -qxF 'AUTH=$(printf '"'"'x-access-token:%s'"'"' "$GH_TOKEN" | base64 -w0)' <<<"$run" &&
@@ -1572,8 +1576,8 @@ check "security-checks.md Merge gate section says a plain git push is allowed, s
 check "security-checks.md Merge gate section names the required job by the check.yml job id" merge_gate_ok
 gate_says() { merge_gate_text | grep -qF -- "$1"; }
 check "security-checks.md Merge gate section names the tests-and-links result" gate_says '`tests-and-links`'
-check "security-checks.md Merge gate section says check is the only one of the three to require" gate_says '`check` is still the only one of the two to require'
-for v in 'shows two results' '`check (not the default branch)`' 'Keep auto-merge off' '`protected-changes`' 'Required reviewers' 'Prevent self-review' 'Allow administrators to bypass' 'Review deployments' 'approve last' \
+check "security-checks.md Merge gate section says check is the only one of the two to require" gate_says '`check` is still the only one of the two to require'
+for v in 'shows two results' '`check (not the default branch)`' 'Keep auto-merge off' '`protected-changes`' 'Required reviewers' 'Prevent self-review' 'Allow administrators to bypass' 'Review deployments' 'approve last' 'an older run may still show as waiting' 'ignoring case' \
   'Without this setup `check` stays red' 'only on some paid plans' 'Claude never approves'; do
   check "security-checks.md Merge gate section gives the approval setup: $v" gate_says "$v"
 done
@@ -1616,6 +1620,13 @@ cy_refused "the auth header not masked" '/add-mask/d'
 cy_refused "the retarget trigger type edited missing" 's/, edited\]/]/'
 cy_refused "no types filter" '/^    types:/d'
 cy_refused "no concurrency cancel" 's/cancel-in-progress: true/cancel-in-progress: false/'
+TOP='concurrency:\n  group: check-${{ github.event.pull_request.number }}\n  cancel-in-progress: true\n&'
+ON_CHECK='&\n    concurrency:\n      group: check-${{ github.event.pull_request.number }}\n      cancel-in-progress: true'
+cy_refused "no concurrency group" '/^    concurrency:$/,+2d'
+cy_refused "a concurrency group at the top level too" "s/^jobs:\$/$TOP/"
+cy_refused "the concurrency group at the top level instead" "/^    concurrency:\$/,+2d;s/^jobs:\$/$TOP/"
+cy_refused "a concurrency group on check too" "s/^    needs: tests-and-links\$/$ON_CHECK/"
+cy_refused "the concurrency group on check instead" "/^    concurrency:\$/,+2d;s/^    needs: tests-and-links\$/$ON_CHECK/"
 cy_refused "the head check missing in the fetch step" '0,/\^\[0-9a-f\]\{40\}\$ \]\]/{/HEAD_SHA" =~/d}'
 cy_refused "an expression inside a run line" 's/--head "\$HEAD_SHA"/--head "${{ github.event.pull_request.head.ref }}"/'
 cy_refused "always() removed from check" '/^    if: always\(\)$/d'
@@ -1647,6 +1658,9 @@ cy_pinned "the mask line moved after the fetch" -e '/add-mask/{h;d}' -e '/ fetch
 cy_pinned "a printf of the header" 's/^(          echo "::add-mask::.*)$/\1\n          printf "%s\\n" "$AUTH"/'
 cy_pinned "the approval record not read" 's/records=\$\(gh api .*\) \|\| stop/records="$FAKE" || stop/'
 cy_pinned "the approval record check gone" '/^          jq -es/,+1d'
+cy_pinned "the comparison with the default branch gone" '/^          \[ "\$SAME" = false \]/,+1d'
+cy_pinned "the two names compared without case" 's/^          \[ "\$SAME" = false \].*/          [ "$SAME" != nothing ] ||/'
+cy_pinned "the base branch taken from the default" 's/^          BASE_REF: .*/          BASE_REF: ${{ github.event.repository.default_branch }}/'
 cy_pinned "an added line" 's/^    runs-on: .*$/&\n    environment: x/'
 cy_pinned "a removed line" '/^name: PR check$/d'
 cy_pinned "two lines in another order" '/^    runs-on:/{N;s/(.*)\n(.*)/\2\n\1/}'
@@ -1720,7 +1734,7 @@ printf '#!/bin/sh\n[ "$*" = "api repos/o/r/actions/runs/7/approvals" ] && [ -n "
 chmod +x "$Y/bin/gh"
 gate_run() {
   job_script "${5:-$CY}" check > "$Y/gate.sh" && [ -s "$Y/gate.sh" ] &&
-    TESTS=$1 PROTECTED=$2 FAKE_RECORDS=$3 FAKE_RC=${4:-0} REPO=o/r RUN_ID=7 GH_TOKEN=t PATH="$Y/bin:$PATH" bash -e "$Y/gate.sh" > "$Y/gate.out" 2>&1
+    SAME=${SAME-true} BASE_REF=${BASE_REF-main} DEFAULT_BRANCH=${DEFAULT_BRANCH-main} TESTS=$1 PROTECTED=$2 FAKE_RECORDS=$3 FAKE_RC=${4:-0} REPO=o/r RUN_ID=7 GH_TOKEN=t PATH="$Y/bin:$PATH" bash -e "$Y/gate.sh" > "$Y/gate.out" 2>&1
 }
 rec() { printf '{"state":"%s","environments":[{"name":"%s"}]}' "$1" "$2"; }
 OK_REC="[$(rec approved protected-changes)]"
@@ -1732,6 +1746,24 @@ check "check job: an approval beside another record and environment passes" gate
 for v in failure cancelled skipped ''; do
   check "check job: fails when tests-and-links ends as [$v], whatever else holds" gate_fails 'tests-and-links did not pass' "$v" false "$OK_REC"
 done
+check "check job: a cancelled tests-and-links fails although protected files are approved" gate_fails 'tests-and-links did not pass' cancelled true "$OK_REC"
+gh_same() { [ "${1,,}" = "${2,,}" ] && echo true || echo false; }
+on_base() { local BASE_REF=$1 DEFAULT_BRANCH=$2 SAME; SAME=$(gh_same "$1" "$2"); "${@:3}"; }
+for v in Main MAIN mAIN; do
+  check "check job: a pull request into $v beside default main is refused" on_base "$v" main gate_fails 'not exactly the default branch' success false '' 1
+  check "check job: a pull request into $v beside default main is refused although approved" on_base "$v" main gate_fails 'not exactly the default branch' success true "$OK_REC"
+done
+check "check job: a pull request into main beside default Main is refused" on_base main Main gate_fails 'not exactly the default branch' success false '' 1
+for v in main:main Main:Main other:main; do
+  check "check job: a pull request into ${v%:*}, default ${v#*:}, passes as an ordinary change" on_base "${v%:*}" "${v#*:}" gate_passes success false '' 1
+  check "check job: a pull request into ${v%:*}, default ${v#*:}, passes with the approval" on_base "${v%:*}" "${v#*:}" gate_passes success true "$OK_REC"
+done
+for v in '' True yes 'false '; do
+  SAME=$v check "check job: fails when the comparison result is [$v]" gate_fails 'not exactly the default branch' success false '' 1
+done
+SAME=true BASE_REF= DEFAULT_BRANCH= check "check job: fails when both branch names are missing" gate_fails 'not exactly the default branch' success false '' 1
+gate_without_names() { edited "$CY" -E '/^          \[ "\$SAME" = false \]/,+1d' && on_base Main main gate_passes success false '' 1 "$Y/edited"; }
+check "check job: without its name comparison Main would pass beside main, so these tests see it go" gate_without_names
 for v in '' yes True 'false ' 'true false'; do
   check "check job: fails on the protected output [$v]" gate_fails 'did not say whether protected files changed' success "$v" "$OK_REC"
 done
@@ -1743,11 +1775,22 @@ done
 check "check job: fails when the record cannot be read, although the answer looks approved" gate_fails 'could not be read' success true "$OK_REC" 1
 gate_without_record() { edited "$CY" -E '/^          jq -es/,+1d' && gate_passes success true '[]' 0 "$Y/edited"; }
 check "check job: without its record check it would pass with no record, so these tests see it go" gate_without_record
+gate_case() {
+  local tests=$1 prot=$2 rc=$3 records=$4 has=$5 base=$6 def=$7 same=${8:-} want=1 got=0
+  [ -n "${8+set}" ] || same=$(gh_same "$base" "$def")
+  [ "$tests" != success ] || { [ "$same" != false ] && [ "$same/$base" != "true/$def" ]; } || [ "$same/$base" = true/ ] ||
+    { [ "$prot" != false ] || want=0; [ "$prot/$rc/$has" != true/0/1 ] || want=0; }
+  SAME=$same BASE_REF=$base DEFAULT_BRANCH=$def gate_run "$tests" "$prot" "$records" "$rc" || got=1
+  [ "$got" = "$want" ] || { echo "case=$c tests=$tests protected=$prot gh=$rc records=$records base=$base default=$def same=$same want=$want got=$got"; return 1; }
+  if [ "$got" = 1 ]; then refused=$((refused+1)); elif [ "$prot" = true ]; then approved=$((approved+1)); else passed=$((passed+1)); fi
+}
 prop_gate() {
-  local c i tests prot rc records state env has want got passed=0 approved=0 refused=0
+  local c=fixed i tests prot rc records state env has base def same passed=0 approved=0 refused=0
+  gate_case success false 0 '[]' 0 main main && gate_case success true 0 "$OK_REC" 1 main main &&
+    gate_case success true 0 '[]' 0 main main && gate_case success false 0 '[]' 0 Main main || return 1
   seed_rng "$RANDOM"
   for c in $(seq 200); do
-    pick success success success success failure cancelled skipped ''; tests=$PICK
+    pick success success success success success failure cancelled skipped ''; tests=$PICK
     pick true true true true false false '' True; prot=$PICK
     pick 0 0 0 0 1; rc=$PICK
     has=0; records=''
@@ -1759,15 +1802,15 @@ prop_gate() {
     done
     records="[$records]"
     pick ok ok ok ok ok ok cut object; case $PICK in cut) records=${records%]}; has=0 ;; object) records='{"message":"Not Found"}'; has=0 ;; esac
-    want=1
-    [ "$tests" != success ] || { [ "$prot" != false ] || want=0; [ "$prot/$rc/$has" != true/0/1 ] || want=0; }
-    got=0; gate_run "$tests" "$prot" "$records" "$rc" || got=1
-    [ "$got" = "$want" ] || { echo "case=$c tests=$tests protected=$prot gh=$rc records=$records want=$want got=$got"; return 1; }
-    if [ "$got" = 1 ]; then refused=$((refused+1)); elif [ "$prot" = true ]; then approved=$((approved+1)); else passed=$((passed+1)); fi
+    pick main main main main Main MAIN other ''; base=$PICK
+    pick main main main Main; def=$PICK
+    same=$(gh_same "$base" "$def")
+    pick ok ok ok ok ok ok ok ok ok odd; [ "$PICK" = ok ] || { pick '' True yes; same=$PICK; }
+    gate_case "$tests" "$prot" "$rc" "$records" "$has" "$base" "$def" "$same" || return 1
   done
   [ "$passed" -gt 0 ] && [ "$approved" -gt 0 ] && [ "$refused" -gt 0 ]
 }
-check "property: over 200 generated job results, outputs and records, check passes exactly when tests passed and nothing protected changed or the approval is recorded" prop_gate
+check "property: over 200 generated job results, outputs and records, check passes exactly when tests passed and nothing protected changed or the approval is recorded, and never into a case twin of the default branch" prop_gate
 
 stub_check() {
   printf 'case " $* " in *" --skip "*) echo "CHECKS PASS" ;; *) printf %%b "$STUB_OUT"; exit "$STUB_RC" ;; esac\n' > "$Y/clone/.github/scripts/check.sh"
@@ -1783,8 +1826,16 @@ for v in "a usage error=|2" "a crash with no result line=FAIL protected-untouche
   o=${v#*=}
   check "protected decision: the job fails on ${v%%=*}" decides "${o%|*}" "${o##*|}" ''
 done
+decides_case() {
+  local out=$1 rc=$2 last=$3 failed=$4 want
+  case "$rc/$last/$failed" in '0/CHECKS PASS/') want=false ;; '1/CHECKS FAIL/FAIL protected-untouched;') want=true ;; *) want='' ;; esac
+  decides "$out" "$rc" "$want" || { echo "case=$c rc=$rc out=$out want=[$want]"; return 1; }
+  case $want in true) yes=$((yes+1)) ;; false) no=$((no+1)) ;; *) fail=$((fail+1)) ;; esac
+}
 prop_decides() {
-  local c i line out rc want last failed yes=0 no=0 fail=0
+  local c=fixed i line out rc last failed yes=0 no=0 fail=0
+  decides_case "$P_FAIL" 1 'CHECKS FAIL' 'FAIL protected-untouched;' && decides_case 'CHECKS PASS\n' 0 'CHECKS PASS' '' &&
+    decides_case 'CHECKS FAIL\n' 1 'CHECKS FAIL' '' || return 1
   seed_rng "$RANDOM"
   for c in $(seq 200); do
     out=''; failed=''; last=''
@@ -1794,9 +1845,7 @@ prop_decides() {
     done
     pick 'CHECKS PASS' 'CHECKS PASS' 'CHECKS FAIL' 'CHECKS FAIL' ''; [ -z "$PICK" ] || { out+="$PICK\n"; last=$PICK; }
     pick 0 0 1 1 1 2; rc=$PICK
-    case "$rc/$last/$failed" in '0/CHECKS PASS/') want=false ;; '1/CHECKS FAIL/FAIL protected-untouched;') want=true ;; *) want='' ;; esac
-    decides "$out" "$rc" "$want" || { echo "case=$c rc=$rc out=$out want=[$want]"; return 1; }
-    case $want in true) yes=$((yes+1)) ;; false) no=$((no+1)) ;; *) fail=$((fail+1)) ;; esac
+    decides_case "$out" "$rc" "$last" "$failed" || return 1
   done
   [ "$yes" -gt 0 ] && [ "$no" -gt 0 ] && [ "$fail" -gt 0 ]
 }
@@ -2140,6 +2189,6 @@ check "parts_shape refuses a missing file" eval '! parts_shape "$Y/shape.none" 2
 check "parts_shape refuses an empty file" eval '! parts_shape "$Y/abs.empty"'
 
 check "bash job: every seeded decoy or spelling at every line of the job is refused exactly when it changes what the job runs" eval 'sweep_ok bash "$sweep_bash" || { cat "$Y/sweep.bash"; false; }'
-check "check.yml: every seeded decoy or spelling at every line of the file is refused exactly when it changes what runs" eval '[ "$(wc -w <<<"$CY_IN_RUN")" -eq 28 ] && sweep_ok check_yml "$sweep_check" || { cat "$Y/sweep.check_yml"; false; }'
+check "check.yml: every seeded decoy or spelling at every line of the file is refused exactly when it changes what runs" eval '[ "$(wc -w <<<"$CY_IN_RUN")" -eq 30 ] && sweep_ok check_yml "$sweep_check" || { cat "$Y/sweep.check_yml"; false; }'
 check "property: over 100 generated comments and uses: lines, refused exactly when not a plain pinned line or uses is a word of it" eval 'wait "$word_check" 2>/dev/null; cat "$Y/sweep.word"; [ "$(cat "$Y/sweep.word.rc" 2>/dev/null)" = 0 ]'
 echo "$pass passed, $fail failed"; [ "$fail" -eq 0 ]
