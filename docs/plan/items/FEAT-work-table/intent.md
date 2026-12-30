@@ -1,6 +1,6 @@
 # Intent: work table and task-by-task turns (FEAT-work-table)
 
-Status: draft, waiting for the owner. Direction chosen by the owner on 30/12/2026.
+Status: approved by the owner, 30/12/2026. Direction chosen by the owner on 30/12/2026.
 
 ## Problem
 

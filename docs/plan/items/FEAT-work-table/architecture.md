@@ -1,6 +1,6 @@
 # Architecture: work table and task-by-task turns (FEAT-work-table)
 
-Status: draft, waiting for the owner. Checked against main at `c2b5ee77`.
+Status: approved by the owner, 30/12/2026. Checked against main at `c2b5ee77`.
 
 ## How to run it
 

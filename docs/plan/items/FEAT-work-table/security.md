@@ -1,6 +1,6 @@
 # Security plan: work table and task-by-task turns (FEAT-work-table)
 
-Status: draft, waiting for the owner. No sign-in, role, secret, network call or dependency is added. The third row weakens a control, so it needs the owner's acceptance.
+Status: approved by the owner, 30/12/2026. No sign-in, role, secret, network call or dependency is added. The third row weakens a control, so it needs the owner's acceptance.
 
 ## STRIDE table
 

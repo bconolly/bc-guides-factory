@@ -1,6 +1,6 @@
 # UX: work table and task-by-task turns (FEAT-work-table)
 
-Status: draft, waiting for the owner. Text only, no screens.
+Status: approved by the owner, 30/12/2026. Text only, no screens.
 
 ## The work table
 
