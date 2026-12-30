@@ -233,6 +233,9 @@ check "steward skill has the Unproven line" grep -qF 'Unproven: we have not yet 
 SIM="$T/.claude/skills/simplify/SKILL.md"
 check "simplify skill runs the four angles, sends fixes to the techmarine and has the Unproven line" has_all "$SIM" '**Reuse**' '**Simplification**' '**Efficiency**' '**Altitude**' 'to the `techmarine` agent' 'Unproven: we have not yet run `/simplify` with this file.'
 check "simplify skill has no em dash" sh -c "! grep -q — $SIM"
+check "simplify skill checks the diff itself and uses subagents only for a large diff across modules" has_all "$SIM" 'Check the diff yourself from the four angles below.' 'Use read-only subagents only when a large diff spans unrelated modules: one for each independent part, each given that part of the diff and all four angles, launched in one message.' 'Wait for any subagents, then look for repeats across their parts yourself.'
+check "simplify skill has no fixed launch of four subagents" absent -E 'Launch four|Wait for all four' "$SIM"
+check "README says simplify uses subagents only for a large diff" has_all "$R" 'four review angles, read-only subagents only for a large diff'
 
 # Decision page: one fixed, self-contained template the magos fills with a JSON data block.
 P="$T/docs/plan/decisions/decision-page.html"

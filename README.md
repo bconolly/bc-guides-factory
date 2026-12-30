@@ -105,7 +105,7 @@ Optional: run `/advisor fable` on your own machine so a stronger model is consul
 | Closing a finished feature or bug, before merge | n/a | `close-feature` skill: folds it into the shared plan files, archives it, asks for your yes, then runs `close-check.sh`. Closing also works from a cloud session |
 | Re-run a fixed task list after a harness change (optional) | n/a | `eval-set` skill and `docs/eval-tasks.md`: tasks and criteria taken from real failures, re-run after any change to an agent, skill or hook |
 | Shared agent workflow for other recurring work (optional) | n/a | `new-factory` skill: notice, plan, shadow run, then improve, with a one-page brief in `docs/factories/` |
-| Clean up a change for reuse, simplification, efficiency and altitude (optional) | n/a | `/simplify` skill: four read-only review angles, fixes go to the `techmarine` agent. Unproven |
+| Clean up a change for reuse, simplification, efficiency and altitude (optional) | n/a | `/simplify` skill: four review angles, read-only subagents only for a large diff, fixes go to the `techmarine` agent. Unproven |
 | After the pull request (optional) | n/a | `/steward`, with the rules in the `steward` skill |
 
 ## Safety
