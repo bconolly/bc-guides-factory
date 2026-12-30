@@ -331,3 +331,9 @@ Out of scope: someone who can write inside `.git`, any workflow change, a new de
 A review of past findings showed four mistakes that repeat in the owner's Rust projects: random test inputs that rarely reach the cases that matter, no limit on size, count or time, invisible or look-alike characters accepted, and a file checked and then opened by path. The snippet library covers none of them. Four short notes now sit beside the `tdd` skill, where the `techmarine` already looks. The `magos` no longer names a test in a planned STRIDE row, because the test does not exist yet and the file is locked after approval. Success: FEAT-repeat-mistakes/AC-1 to FEAT-repeat-mistakes/AC-5.
 
 Not proven: that the notes prevent mistakes. It is judged later by counting these four kinds of finding in the next projects' reviews. Out of scope: a script that checks test names, any change to the snippet library, and notes on Bash.
+
+# Four quick wins from the backlog (FEAT-quick-wins), added 30/12/2026
+
+On 28/12/2026 the owner chose "Quick wins: items 1, 6, 7 and 8" from `backlog.md`. `CLAUDE.md` now has a rule about approval markers, and the fakes rule covers the first failing run. `install.sh` removes hidden characters that only `install.ps1` removed before. The unattended prompt states the run's budget, turn and time caps. `intent-interview` asks the questions that would change the design first, and stops when the rest would not. Success: FEAT-quick-wins/AC-1 to FEAT-quick-wins/AC-8. The owner accepted AC-1 as partly met on 30/12/2026 ("Accept 7 of 8").
+
+Out of scope: every other backlog item, the paid eval runs, and `install.ps1`.

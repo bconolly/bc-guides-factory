@@ -778,3 +778,24 @@ No screens. The owner sees no new step.
 - FEAT-repeat-mistakes/AC-3: A new `common-mistakes.md` in the `tdd` skill has three notes: limits on size, count and time; invisible and look-alike characters; and opening a file once, then checking the open handle. Each says when it applies and what to do. The file is 50 lines or fewer and holds no project's name or code.
 - FEAT-repeat-mistakes/AC-4: `SKILL.md` in the `tdd` skill points to `common-mistakes.md` in one line that says when to read it, so a task with no outside input, file or connection does not load it.
 - FEAT-repeat-mistakes/AC-5: Every Rust example compiles and does what its note says, shown once in the task's proof. The root copies match the template, and no existing test is removed or weakened.
+
+# UX: four quick wins (FEAT-quick-wins), added 30/12/2026
+
+No screens.
+
+- **`CLAUDE.md`:** the Never list says "Never write an `APPROVED` marker, or delete one outside a skill's own step, without the owner's yes in this session." The fakes rule adds that it covers the first failing run.
+- **Unattended prompt:** one line before the rules, such as `Caps for this run: US$3 budget, 40 turns, 3600 seconds. The runner ends the run when one is reached.`
+- **Interview:** one question at a time, the ones that would change the design most first, each with a best guess marked as a guess. When the answers left would not change the design, it stops and writes a marked assumption for each area not asked about.
+
+## Acceptance criteria (FEAT-quick-wins)
+
+- FEAT-quick-wins/AC-1: `install.sh` prints no C1 control character and no bidi override from a file, a path or git.
+- FEAT-quick-wins/AC-2: Answers, typed or from an answers file, reach `CLAUDE.md` without those characters. Accents, emoji and other text are unchanged.
+- FEAT-quick-wins/AC-3: The unattended prompt states the budget, turn and time caps the run was started with, and its first line is still exactly `UNATTENDED RUN`.
+- FEAT-quick-wins/AC-4: The caps are still checked and enforced as before.
+- FEAT-quick-wins/AC-5: `CLAUDE.md` and `template/CLAUDE.md` hold the marker rule.
+- FEAT-quick-wins/AC-6: Both files hold the longer fakes rule, and `docs/evals.md` has its row with the result `not yet shown`.
+- FEAT-quick-wins/AC-7: `intent-interview` asks design-changing questions first and gives a best guess with each.
+- FEAT-quick-wins/AC-8: `intent-interview` stops when the rest would not change the design, and writes the areas not asked about as assumptions the owner can correct.
+
+At the close on 30/12/2026, FEAT-quick-wins/AC-1 was partly met: when a write fails part way, the error printed by `mkdir`, `cp` or bash itself can still show a bidi override from the folder's path. It is open in `deferred.md` as `FEAT-quick-wins.FEAT-quick-wins-T1-code-3`.
