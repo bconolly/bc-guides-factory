@@ -35,6 +35,7 @@ marker_line() { sed -n "$1p" "$2" | tr -d '\r \t'; }
 
 ROWS_AWK="$IS_ID_AWK"'
   function strip(s) { sub(/\r$/, "", s); gsub(/^[ \t`*_]+|[ \t`*_]+$/, "", s); return s }
+  function has_words(s) { sub(/^[^"]*"/, "", s); sub(/"[ \t\r]*$/, "", s); return s ~ /[^ \t\r"]/ }
   function unpiped() { return $0 ~ /^[ \t]*[`*_]*[A-Za-z0-9._-]+[`*_]*[ \t]*\|/ }
   function is_row(name, strict) {
     if ($0 ~ /^[ \t]*\|/) return $0 !~ /^[ \t]*\|[ \t:|\r-]*$/
@@ -78,8 +79,7 @@ check_tasks() {
     {
       if ($0 ~ /^[ \t]*\|/) table = FNR
       else if ($0 ~ /^[A-Za-z0-9._-]+ removed by owner: ".*"[ \t\r]*$/) {
-        words = $0; sub(/^[^"]*"/, "", words); sub(/"[ \t\r]*$/, "", words)
-        if (words ~ /[^ \t\r"]/) { id = $0; sub(/ .*/, "", id); noted[++notes] = id; at[notes] = FNR; next }
+        if (has_words($0)) { id = $0; sub(/ .*/, "", id); noted[++notes] = id; at[notes] = FNR; next }
       }
       else if ($0 ~ /^repro-(before|after): "/) next
       if (!is_row("progress.md", 1)) next
@@ -142,17 +142,14 @@ check_shared() {
 check_design() {
   local out file=$done_dir/progress.md
   plain "$file" || return 0
-  out=$(awk -v file="$file" '
+  out=$(awk -v file="$file" "$ROWS_AWK"'
     /^design accepted/ { n++; line = $0 }
     END {
       if (!n) print file " has no design accepted line: ask the owner about the shared design changes"
       else if (n > 1) print file " has more than one design accepted line"
       else if (line !~ /^design accepted, [0-9][0-9]\/[0-9][0-9]\/[0-9][0-9][0-9][0-9]: ".*"[ \t\r]*$/)
         print file " has a design accepted line that is not \047design accepted, <dd/mm/yyyy>: \"<words>\"\047"
-      else {
-        sub(/^[^"]*"/, "", line); sub(/"[ \t\r]*$/, "", line)
-        if (line !~ /[^ \t\r"]/) print file " has a design accepted line with no words"
-      }
+      else if (!has_words(line)) print file " has a design accepted line with no words"
       print "END"
     }' "$file") || fail "$file cannot be read"
   report_each "$out" design
