@@ -6,3 +6,4 @@ Status is one of: `open`, `planned in <task id>`, `fixed in <task id>`, `dropped
 
 | id | task | finding | reviewer | status |
 |----|------|---------|----------|--------|
+| FEAT-red-checks-T1-sec-2 | FEAT-red-checks-T1 | no pull request now runs the unattended runner tests under the bash and tools macOS ships; start the workflow by hand on the branch before merging a change to that runner, which nothing enforces (.github/workflows/test.yml:74) | inquisitor | open |
