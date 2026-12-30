@@ -8,16 +8,20 @@ n/a
 
 ## Design
 
-- **Mac test.** The `macos` job in `test.yml` gets the condition the `windows` job already has, so it runs after a merge to `main` or by hand, not on pull requests.
-- **`check.yml`** goes from one job run twice to three jobs. `check` keeps its name and stays the one required check.
+- **Mac test.** The `macos` job is removed from `test.yml`. The suites it ran stay in `tests/` and still run on Linux. To run them on a Mac: `/bin/bash tests/autonomous_test.sh`, `tests/autonomous_settings_test.sh` and `tests/autonomous_check_test.sh`, with `/bin` first in `PATH`.
+- **`check.yml`** goes from one job run twice to two jobs. `check` stays the one required check.
   1. `tests-and-links` fetches the pull request and runs the base copy of `check.sh` with `--skip protected-untouched`. If that fails, the job is red. If it passes, it runs `check.sh` in full, and a failure there can only be protected files: the job stays green and hands on `protected: true`.
-  2. `approval` runs only when `protected` is true. It names the GitHub environment `protected-changes`, whose required reviewer is the owner, so GitHub holds it until the owner approves. It has no checkout and no secret.
-  3. `check` always runs, also after a failure or a cancel. It passes when `tests-and-links` passed and either no protected file changed, or GitHub's own record for this run shows an approval for `protected-changes`. Anything else fails, including an answer it cannot read.
+  2. `check` always runs, also after a failure or a cancel. When `protected` is true it names the GitHub environment `protected-changes`, whose required reviewer is the owner, so GitHub holds `check` itself until the owner approves. It has no checkout and no secret. It passes when `tests-and-links` passed and either no protected file changed, or GitHub's own record for this run shows an approval for `protected-changes`. Anything else fails, including an answer it cannot read.
+- `check` has that name only on a pull request into the default branch. On any other base branch it is named `check (not the default branch)`.
 - `check.sh` does not change.
 
 ## Why `check` reads the approval record
 
 GitHub creates a missing environment by itself, with no reviewer, and lets the job straight through. Without the record, a project that never set this up would turn green with nobody asked. With it, that project stays red, as today. For the same reason `check` must always run: GitHub counts a skipped required check as passed.
+
+## Why `check` itself waits
+
+With a separate waiting job, `check` had no result on the commit until the approval came. GitHub's required check could then be met by another green `check` on the same commit: a job of that name in a workflow the pull request adds, or a pull request into another branch. The security review of the first build found this. A waiting `check` closes the first and the name rule closes the second.
 
 ## Can Claude approve it?
 

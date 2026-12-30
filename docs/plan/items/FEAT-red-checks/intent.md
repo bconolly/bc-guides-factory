@@ -13,6 +13,7 @@ Most pull requests show a red cross when nothing is broken, so a real failure is
 
 - 30/12/2026: "When will ci work again?", with a screenshot of four open pull requests, all red.
 - 30/12/2026, by card: "Fix both causes". The card said: the Mac test runs after merge, and protected changes wait for the owner's approval on GitHub, then go green. It also said the plan must first prove that Claude cannot give that approval itself.
+- 30/12/2026, later: "Ditch the Mac tests I think", then "That's fine" and "You can always run the tests on the Mac if needed". This replaces running the Mac test after merge.
 
 ## Goal
 
@@ -22,4 +23,4 @@ Red means something is broken. Waiting means the owner has something to read and
 
 - Accepting a deleted, shortened or skipped test. That stays red and needs the owner's bypass.
 - Removing the owner's bypass, or changing which checks are required.
-- A free Mac on demand. A run on `main` can still be cancelled for want of one.
+- Testing on a Mac on GitHub. The owner's Mac can be used when needed.

@@ -2,16 +2,16 @@
 
 Status: approved by the owner on 30/12/2026. No screens of our own; this is what GitHub shows.
 
-| What the pull request does | `tests-and-links` | `approval` | `check` |
-|---|---|---|---|
-| Ordinary change | green | skipped | green |
-| Changes a protected file, not yet approved | green | waiting | waiting |
-| The same, approved by the owner | green | green | green |
-| The same, rejected by the owner | green | red | red |
-| Weakens a test, or adds an outside link or a submodule | red | skipped | red |
-| Changes a protected file in a project that has not set up the approval | green | green | red, as today |
+| What the pull request does | `tests-and-links` | `check` |
+|---|---|---|
+| Ordinary change | green | green |
+| Changes a protected file, not yet approved | green | waiting |
+| The same, approved by the owner | green | green |
+| The same, rejected by the owner | green | red |
+| Weakens a test, or adds an outside link or a submodule | red | red |
+| Changes a protected file in a project that has not set up the approval | green | red, as today |
 
-`macos` shows as skipped on every pull request, as `windows` does today.
+`macos` no longer appears.
 
 ## What the owner does
 
