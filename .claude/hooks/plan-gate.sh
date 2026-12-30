@@ -105,9 +105,10 @@ blob_hash() {
 }
 marker_line() { sed -n "$1p" "$2" 2>/dev/null | tr -d '\r \t'; }
 
-# Parallel items: with docs/plan/items, the branch picks the item (see item-dir.sh). Code edits need the root marker (line 2 = hash
-# of the shared files, so a change there blocks every item) and the item's marker (line 2 = plan hash, line 3 = the id,
-# so a copied marker is refused). Anything unparsable leaves only docs/plan/ editable, never the root plan.
+# Parallel items: with docs/plan/items, the branch picks the item (see item-dir.sh). Code edits need only
+# that item's marker (line 2 = plan hash, line 3 = the id, so a copied marker is refused): the root marker and the shared
+# files are not read, so one item's close does not shut the others. Anything unparsable leaves only docs/plan/ editable,
+# never the root plan.
 # The branch name is only matched or compared as a string, never evaluated.
 items_dir="$CLAUDE_PROJECT_DIR/docs/plan/items"; root_marker="$CLAUDE_PROJECT_DIR/docs/plan/APPROVED"
 items_mode=0; items_open=0
@@ -115,16 +116,14 @@ if [ -e "$items_dir" ] || [ -L "$items_dir" ]; then
   items_mode=1
   helper="$(dirname "$0")/item-dir.sh"
   # An inherited function of this name must not stand in for the helper's.
-  unset -f item_shared_hash
+  unset -f item_resolve
   [ -r "$helper" ] && . "$helper"
-  declare -F item_resolve item_shared_hash >/dev/null || deny "Plan gate cannot load item-dir.sh (missing or broken), so no item can be resolved. Tell the owner."
+  declare -F item_resolve >/dev/null || deny "Plan gate cannot load item-dir.sh (missing or broken), so no item can be resolved. Tell the owner."
   item_resolve "$CLAUDE_PROJECT_DIR"
   if [ "$item_state" = item ] && command -v git >/dev/null 2>&1; then
     id=$item_id; item_marker="$plan_dir/APPROVED"
-    shared_hash=$(item_shared_hash "$CLAUDE_PROJECT_DIR") || shared_hash=""
     plan_hash=$(blob_hash "$plan_dir/plan.md")
-    if regular "$root_marker" && regular "$item_marker" \
-       && [ -n "$shared_hash" ] && [ "$(marker_line 2 "$root_marker")" = "$shared_hash" ] \
+    if regular "$item_marker" \
        && [ -n "$plan_hash" ] && [ "$(marker_line 2 "$item_marker")" = "$plan_hash" ] \
        && [ "$(marker_line 3 "$item_marker")" = "$id" ]; then
       items_open=1

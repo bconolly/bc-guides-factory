@@ -133,7 +133,7 @@ fold() {
 close_feature() {
   local id=$1 d="$P/docs/plan/items/$1" a="$P/docs/plan/archive/$1"
   fold "$id"
-  check "$id: folding makes the old root approval stale for the gate" code_shut
+  check "$id: folding the shared files leaves the open feature's code open" code_open
   check "$id: and for the close check" close_says "$id" "$(live "$id")" \
     "CLOSE: docs/plan/archive/$id is not a folder of its own" "$STALE"
   tree_of "$d" > "$W/$id.tree"
@@ -233,9 +233,9 @@ check "FEAT-d: the close check names the missing marker" close_says FEAT-d "$NO_
 g switch -c item/probe
 new_item probe
 skill "$ITEM_APPROVE" probe
-check "with no root marker an approved item opens no code" code_shut
+check "with no root marker an approved item opens code" code_open
 skill "$SHARED_APPROVE"
-check "and the root marker is all it was missing" code_open
+check "and writing the root marker changes nothing" code_open
 rm -rf "$P/docs/plan/items/probe" "$P/docs/plan/APPROVED"
 g switch claude/d
 

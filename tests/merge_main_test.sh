@@ -251,8 +251,11 @@ approve() {
     echo item/F1 >> "$P/docs/plan/items/F1/APPROVED" && commit
 }
 code_edit() { printf '{"tool_input":{"file_path":"%s"}}' "$P/src.rs" | CLAUDE_PROJECT_DIR="$P" bash "$P/$GATE"; }
-gate_shuts() { [ -z "$(code_edit)" ] && opens && grep -q '"deny"' <<<"$(code_edit)"; }
-t2 "main is left open, not committed, and the plan gate then refuses a code edit" 'approve; upstream "put new-on-main"' gate_shuts
+code_stays_open() { [ -z "$(code_edit)" ] && opens && [ -z "$(code_edit)" ]; }
+t2 "main is left open, not committed, and the plan gate still allows the live item's code edit" 'approve; upstream "put new-on-main"' code_stays_open
+closed_stays_shut() { opens && grep -q '"deny"' <<<"$(code_edit)"; }
+t2 "after main is brought in, a closed feature's branch still refuses a code edit" \
+  'approve; mkdir -p "$P/docs/plan/archive"; g mv docs/plan/items/F1 docs/plan/archive/F1; put docs/plan/items/.gitkeep; commit; upstream "put new-on-main"' closed_stays_shut
 merged_as_designed() {
   opens && [ -f "$P/new-on-main" ] && [ -f "$P/mine" ] &&
     [ "$(head -1 "$P/.git/MERGE_MSG")" = "Merge origin/main $MAIN_ID into item/F1" ] && ! grep -q 'secret subject' "$P/.git/MERGE_MSG"
