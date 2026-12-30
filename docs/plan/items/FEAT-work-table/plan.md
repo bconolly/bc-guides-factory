@@ -72,4 +72,4 @@ None.
 - [x] CI security checks in place before PR acceptance: existing CI stays
 - [x] Costs considered: Cost section above
 - [x] CI planned and deployment assessed: CI and deployment section above; not deployed
-- [ ] Plan approved
+- [x] Plan approved
