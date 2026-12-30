@@ -88,7 +88,7 @@ Built in `FEAT-yagni` (#251), 29/12/2026. It replaced slices S2 to S5 and #169.
 - 27/12/2026, found in `FEAT-ci-gates-T6`: `docs/security-checks.md` at the root is an old copy of `template/docs/security-checks.md`. It still says Semgrep only reports and has no version age rule. The README now links to the template copy. Remove the root copy, or cut it to what this repo runs itself; `.github/scripts/check-new-deps.py` names it. Also raise the `security_checks` weight in `tests/run-all.sh`: 8 there, about 70 seconds when run here.
 - 27/12/2026, owner ("Yes"), `FEAT-ci-gates-T6` review: add one sentence to `template/docs/security-checks.md`: write the patterns in `.semgrepignore` itself, do not make it a link or use `:include`, because the other file is not protected (`FEAT-ci-gates-T6-sec-3`). With it, block writes to `.semgrepignore` in `capabilities/autonomous/settings.unattended.json` (`FEAT-ci-gates-T6-sec-4`).
 - 27/12/2026, found in `FEAT-ci-gates-T6`: the "records out of review" step of `build-slice` takes the task's row out of the commits during a review, so `tests/harness_guard_test.sh` fails in CI for a task that changed a guarded file, until the row is committed again.
-- 26/12/2026, from the repo review: a check that files and methods do not grow past the size limits (a ratchet, like `scripts/comment-ratchet.sh`).
+- 26/12/2026, from the repo review: a check that files and methods do not grow past the size limits (a ratchet, like `scripts/comment-ratchet.sh`). Extended 30/12/2026, see "from the rissalhedna skills review" below.
 - 27/12/2026, owner ("Yes"), `FEAT-ci-gates` accepted with AC-3 open: the 30-day rule also changed for override and resolution aliases (the swapped-in package is now looked up), for `NPM:` and `patch:` specs (the real package is looked up) and for `//` lines (ignored). In `template/docs/security-checks.md`, correct "covers direct dependencies only" to name override aliases. Do it with the `.semgrepignore` sentence above.
 
 ### Not ranked yet: from the AI security review
@@ -121,3 +121,10 @@ Not dropped for good. Not ranked.
 ## Dropped
 
 - 29/12/2026, owner ("If not, happy for it to go"), YAGNI review: a YAML header on every file (S34-T1 to S34-T4 in `FEAT-headers`). Agent tracking does not use it. Agent and skill files keep the header Claude Code needs.
+
+### Not ranked yet: from the rissalhedna skills review
+
+Ideas from https://github.com/rissalhedna/skills (MIT), written in our own words. None of its four skills is installed.
+
+- 30/12/2026, owner ("Yes please"): make the size check above one-way. It fails when a file grows past its recorded size, and also when a file shrinks until the recorded size is lowered, so a gain is kept. Give `scripts/comment-ratchet.sh` the same rule: on 30/12/2026 three of its baselines were loose by 14 lines in total (`capabilities/autonomous/check.sh`, `capabilities/autonomous/run.sh`, `capabilities/rag/scripts/auto-update.sh`). `install.sh` shows the need: item 10 has it at 812 lines, and it was 1,278 on 30/12/2026. To settle in the plan: how far a file may shrink before the check fails, and who may lower a baseline, since `--update` is for the owner only today.
+- 30/12/2026, owner ("Yes please"): four text rules for the `artificer` (`template/.claude/agents/artificer.md` and the root copy): limit the line width of paragraphs, left-align text that wraps, keep prices, dates and units from splitting across lines on phones, and use equal-width digits in tables and counters. The owner makes or allows the `.claude/` edits.
