@@ -471,7 +471,10 @@ check "merge: dropping the Agents section and adding the Review loop keeps every
 OLDBASE="$ROOT/tests/fixtures/claude-md-old-base.md"; FAILEDCHK='- Any failed check goes back to the developer.'
 d=$(new); base_install "$d"; { cat "$OLDBASE"; echo '- my own agents rule'; echo; sed -n '/^## Project/,$p' "$d/CLAUDE.md"; } > "$d/c.old"; mv "$d/c.old" "$d/CLAUDE.md"; cp "$OLDBASE" "$d/$BASEDIR/CLAUDE.md"; cp "$d/CLAUDE.md" "$d/claude.orig"
 out=$(up "$d"); rc=$?; out2=$(up "$d")
-check "old base: every owner line is kept, in order, including the whole old Agents section and the owner's line in it" "[ $rc -eq 0 ] && subseq $d/claude.orig $d/CLAUDE.md && grep -qxF -- '## Agents (see .claude/agents)' $d/CLAUDE.md && grep -qxF -- '- my own agents rule' $d/CLAUDE.md"
+FAKES='^- Never post to a real external account '
+OLDFAKES=$(grep -- "$FAKES" "$OLDBASE") NEWFAKES=$(grep -- "$FAKES" "$ROOT/template/CLAUDE.md") awk 'BEGIN{o=ENVIRON["OLDFAKES"]; n=ENVIRON["NEWFAKES"]} o != "" && $0 == o {$0 = n; hit++} {print} END{exit !(hit == 1 && n != "")}' "$d/claude.orig" > "$d/claude.want"; want=$?
+[ "$want" -eq 0 ] || echo "no fakes line to reword in $OLDBASE, claude.orig or template/CLAUDE.md"
+check "old base: every owner line is kept, in order, including the whole old Agents section and the owner's line in it" "[ $rc -eq 0 ] && [ $want -eq 0 ] && subseq $d/claude.want $d/CLAUDE.md && grep -qxF -- '## Agents (see .claude/agents)' $d/CLAUDE.md && grep -qxF -- '- my own agents rule' $d/CLAUDE.md"
 check "old base: the new Review loop section is added once, and the old failed-check line stays in Agents until the owner deletes it" "[ \"\$(grep -cx '## Review loop' $d/CLAUDE.md)\" = 1 ] && [ \"\$(grep -cF -- '$FAILEDCHK' $d/CLAUDE.md)\" = 1 ] && [ \"\$(grep -cF -- '${FAILEDCHK/developer/techmarine}' $d/CLAUDE.md)\" = 1 ] && printf '%s' \"\$out\" | grep -q '^  added to CLAUDE.md: ## Review loop\$'"
 check "old base: the note says your own lines are kept, and the base moves on so a second upgrade is quiet" "printf '%s' \"\$out\" | grep -q '^CLAUDE.md: your own lines are kept\.' && cmp -s $ROOT/template/CLAUDE.md $d/$BASEDIR/CLAUDE.md && printf '%s' \"\$out2\" | grep -q 'Already up to date'"
 check "old base: no 'the template no longer has' note is printed for a line of the dropped Agents section" "! printf '%s' \"\$out\" | grep -q 'the template no longer has'"
@@ -793,8 +796,8 @@ d=$(base_repo); age "$d" .claude/agents/techmarine.md stale; git -C "$d" commit 
 out=$(upc "$d"); rc=$?
 check "git: when git status itself fails the upgrade refuses and changes nothing" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && [ \"\$(cat $d/.claude/agents/techmarine.md)\" = stale ] && [ ! -e $d/.harness-backup ]"
 p="$(new)/$(printf 'a\033b\302\205c\342\200\256d')"; mkdir -p "$p"; git init -q "$p"; mkdir "$p/pkg"; base_install "$p/pkg"; echo garbage > "$p/.git/HEAD"
-out=$(upc "$p/pkg"); rc=$?; pc=$(printf '%s' "$p/.git" | tr -d '\033')
-check "git: a parent folder name with ESC in the refusal message is not printed (bash removes C0 and DEL only, not C1 or bidi)" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && ! printf '%s' \"\$out\" | grep -i 'could not read the git status' | grep -q \"\$(printf '\\033')\" && printf '%s' \"\$out\" | grep -qF \"it has a .git at $pc but\""
+out=$(upc "$p/pkg"); rc=$?; pc=$(printf '%s' "$p/.git" | tr -d '\033' | sed -e "s/$(printf '\302\205')//" -e "s/$(printf '\342\200\256')//")
+check "git: a parent folder name with ESC, C1 or bidi characters is named in the refusal message without them" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && ! printf '%s' \"\$out\" | grep -i 'could not read the git status' | grep -q \"\$(printf '\\033')\" && printf '%s' \"\$out\" | grep -qF \"it has a .git at $pc but\""
 r=$(repo); mkdir -p "$r/pkg"; base_install "$r/pkg"; age "$r/pkg" .claude/agents/techmarine.md stale; echo garbage > "$r/.git/HEAD"
 out=$(upc "$r/pkg"); rc=$?
 check "git: an upgrade in a subfolder of a repo whose .git git cannot use is refused and nothing changes" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -qi 'could not read the git status' && printf '%s' \"\$out\" | grep -qF \"it has a .git at $r/.git but\" && [ \"\$(cat $r/pkg/.claude/agents/techmarine.md)\" = stale ] && [ ! -e $r/pkg/.harness-backup ]"
@@ -1382,13 +1385,24 @@ check "answers: shell syntax is recorded as text and never run" "[ -z \"\$(ls -A
 printf 'deploy=d\r\nlint= l \r\n\r\ntest=a=b\r\nstack=Go\r\npurpose=p\r\nname=n' > "$AF"; d=$(new); ans_run "$d" >/dev/null
 check "answers: any order, CRLF, blank lines, no last newline, = and outer spaces in a value" "grep -qx -- '- Name: n' $d/CLAUDE.md && grep -qx -- '- Test command: a=b' $d/CLAUDE.md && grep -qx -- '- Lint command:  l ' $d/CLAUDE.md && grep -qx -- '- Deploy: d' $d/CLAUDE.md"
 
+HIDDEN=()
+for cp in $(seq 128 159); do printf -v c '\\302\\%03o' "$cp"; printf -v c "$c"; HIDDEN+=("$c"); done
+for t in '\200\252' '\200\253' '\200\254' '\200\255' '\200\256' '\201\246' '\201\247' '\201\250' '\201\251'; do printf -v c "\\342$t"; HIDDEN+=("$c"); done
+printf '%s\n' "${HIDDEN[@]}" > "$CACHE/hidden"
+no_hidden() { ! LC_ALL=C grep -aqF -f "$CACHE/hidden" "$@"; }
+without_hidden() {
+  local LC_ALL=C s=$1 was='' h
+  while [ "$s" != "$was" ]; do was=$s; for h in "${HIDDEN[@]}"; do s=${s//"$h"/}; done; done
+  printf '%s' "$s"
+}
 d=$(new); answers n p Go t l d; ans_run "$d" >/dev/null
-seed_rng 20260421; bad=0
+seed_rng 20260421; bad=0; dirtied=0
 gen_bytes() {
   local i c n=$((RANDOM % 12)); BYTES="x"
   for ((i = 0; i < n; i++)); do
     c=$((RANDOM % 255 + 1)); [ "$c" != 10 ] || c=13
     printf -v c '%03o' "$c"; printf -v c "\\$c"
+    ((RANDOM % 8)) || { pick "${HIDDEN[@]}"; c=$PICK; }
     if ((RANDOM % 2)); then BYTES="$BYTES$c"; else BYTES="$c$BYTES"; fi
   done
 }
@@ -1396,11 +1410,12 @@ for ((n = 0; n < 100; n++)); do
   vals=(); for k in 0 1 2 3 4 5; do gen_bytes; vals+=("$BYTES"); done
   answers "${vals[@]}"; ans_run --reconfigure "$d" >/dev/null
   i=0; for label in Name Purpose Stack 'Test command' 'Lint command' Deploy; do
-    want="- $label: $(printf '%s' "${vals[$i]}" | LC_ALL=C tr -d '[:cntrl:]')"; i=$((i+1))
+    t=$(printf '%s' "${vals[$i]}" | LC_ALL=C tr -d '[:cntrl:]'); [ "$(without_hidden "$t")" = "$t" ] || dirtied=$((dirtied+1))
+    want="- $label: $(without_hidden "$t")"; i=$((i+1))
     LC_ALL=C grep -aqxF -- "$want" "$d/CLAUDE.md" || bad=$((bad+1))
   done
 done
-check "answers: property: any answer text reaches CLAUDE.md unchanged apart from control characters (100 seeded cases)" "[ $bad -eq 0 ]"
+check "answers: property: any answer text reaches CLAUDE.md unchanged apart from control characters and bidi overrides (100 seeded cases, $dirtied values with one)" "[ $bad -eq 0 ] && [ $dirtied -gt 0 ]"
 
 d=$(new); echo '{}' > "$d/package.json"; before=$(tree_of "$d")
 refused_with() { out=$(echo typed | ans_run "${@:2}" "$d"); rc=$?; [ $rc -ne 0 ] && [ $rc -ne 124 ] && printf '%s' "$out" | grep -qF -- "$1" && [ "$(tree_of "$d")" = "$before" ]; }
@@ -1464,6 +1479,59 @@ unwritable "an upgrade with a read-only agents folder" 'chmod 555 .claude/agents
 unwritable "an upgrade with a read-only base record" 'chmod 444 .claude/harness-base/manifest.sha256' .claude/harness-base/manifest.sha256 --upgrade
 unwritable "--reconfigure with a read-only CLAUDE.md" 'chmod 444 CLAUDE.md' CLAUDE.md --reconfigure --answers "$AF"
 unwritable "an upgrade with a file where the backup folder goes" 'echo x > .harness-backup' .harness-backup --upgrade
+
+eval "$(sed -n -e '/^strip_hidden() {$/,/^}$/p' -e '/^clean() /p' -e '/^clean_answer() /p' -e '/^shown_path() /p' "$ROOT/install.sh")"
+SAFE=(a ' ' $'\n' $'\303\251' $'\303\200' $'\360\237\230\200' $'\342\200\224' $'\342\200\251' $'\342\200\257' $'\342\201\245' $'\342\201\252' $'\302\240' $'\304\200' $'\200' $'\237' $'\377' '\' '%' '*' x)
+same_bytes() { printf '%s' "$1" > "$CACHE/want"; printf '%s' "$2" | "$3" > "$CACHE/got" && cmp -s "$CACHE/want" "$CACHE/got"; }
+all="$(printf '%s' "${HIDDEN[@]}")"
+for f in clean clean_answer; do
+  check "hidden: $f removes every listed character" "same_bytes ab 'a${all}b' $f"
+  check "hidden: $f removes a character that appears only once another is taken out" "same_bytes ab \$'a\\302\\302\\302\\233\\233\\233b' $f && same_bytes ab \$'a\\342\\200\\302\\205\\256b' $f && same_bytes ab \$'a\\302\\342\\200\\256\\233b' $f && same_bytes ab \$'a\\302\\033\\233b' $f"
+  check "hidden: $f leaves accents, emoji, neighbouring characters and stray bytes unchanged, in any locale" "t=\$(printf '%s' \"\${SAFE[@]}\" | LC_ALL=C tr -d '\\n'); same_bytes \"\$t\" \"\$t\" $f && LC_ALL=C.UTF-8 same_bytes \"\$t\" \"\$t\" $f"
+done
+check "hidden: clean keeps newlines, with or without a last one" "same_bytes \$'a\\n\\nb\\n\\n' \$'a\\302\\205\\n\\nb\\n\\n' clean && same_bytes \$'a\\nb' \$'a\\n\\342\\200\\256b' clean && same_bytes '' '' clean && same_bytes \$'\\n' \$'\\n' clean"
+check "hidden: a shown path does not join a character across a removed newline" "[ \"\$(shown_path \$'a\\302\\n\\233b')\" = ab ]"
+PIECES=($'\302' $'\342' $'\200' $'\201' $'\205' $'\233' $'\252' $'\256' $'\246' $'\251' $'\342\200' $'\033' $'\n' a $'\303\251')
+seed_rng 20261229; bad=0; joined=0
+for ((n = 0; n < 300; n++)); do
+  soup=''; for ((i = RANDOM % 12; i > 0; i--)); do pick "${PIECES[@]}"; soup="$soup$PICK"; done
+  mixed=''; want=''
+  for ((i = RANDOM % 8; i > 0; i--)); do
+    pick "${SAFE[@]:0:13}"; mixed="$mixed$PICK"; want="$want$PICK"
+    ((RANDOM % 2)) || { pick "${HIDDEN[@]}"; mixed="$mixed$PICK"; }
+  done
+  for f in clean clean_answer; do
+    printf '%s' "$soup" | $f > "$CACHE/got"; no_hidden "$CACHE/got" || bad=$((bad+1))
+    exp=$want; [ $f = clean ] || exp=${exp//$'\n'/}
+    same_bytes "$exp" "$mixed" $f || bad=$((bad+1))
+  done
+  printf '%s' "$soup" | LC_ALL=C tr -d '[:cntrl:]' | no_hidden || joined=$((joined+1))
+done
+check "hidden: property: no listed character is left, and text without them is unchanged (300 seeded cases, $joined dirty)" "[ $bad -eq 0 ] && [ $joined -gt 0 ]"
+
+kept=$'Caf\303\251 \360\237\230\200'
+dirty=$'Ca\302\233f\303\251 \342\200\256\360\237\230\200\302\342\201\246\205'
+d=$(new); answers "$dirty" "$dirty" Go "$dirty" "$dirty" "$dirty"; ans_run "$d" >/dev/null
+check "hidden: answers from a file reach CLAUDE.md without them" "no_hidden $d/CLAUDE.md && [ \$(grep -cF -- \"\$kept\" $d/CLAUDE.md) -eq 5 ]"
+d=$(new); printf '%s\n' "$dirty" "$dirty" Go "$dirty" "$dirty" "$dirty" | bash "$ROOT/install.sh" "$d" >/dev/null 2>&1
+check "hidden: typed answers reach CLAUDE.md without them" "no_hidden $d/CLAUDE.md && [ \$(grep -cF -- \"\$kept\" $d/CLAUDE.md) -eq 5 ]"
+odd="$(new)/$(printf 'a\302\233b\342\200\256c')"
+out=$(LC_ALL=C.UTF-8 bash "$ROOT/install.sh" "$odd" 2>&1); rc=$?
+check "hidden: a missing target folder is named without them" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'Target folder not found: .*/abc' && printf '%s' \"\$out\" | no_hidden"
+mkdir "$odd"; echo file > "$odd/docs"
+out=$(LC_ALL=C.UTF-8 bash "$ROOT/install.sh" --no-commit "$odd" </dev/null 2>&1); rc=$?
+check "hidden: the command to run again names the folder without raw ones" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -q '^  bash ' && printf '%s' \"\$out\" | no_hidden"
+rm "$odd/docs"
+at_prompt() { printf "$1" | LC_ALL=C.UTF-8 script -qec "bash $(printf '%q' "$ROOT/install.sh") $(LC_ALL=C; printf '%q' "$2")" /dev/null 2>&1; }
+out=$(at_prompt '\n\n\n\n\n\n' "$odd")
+check "hidden: the project name offered at the prompt is shown without them" "printf '%s' \"\$out\" | grep -q 'Project name \[abc\]' && printf '%s' \"\$out\" | no_hidden"
+top="$(new)/"$'a\302\233b\342\200\256c\033d\ne'; repo "$(mkdir "$top" && printf '%s' "$top")" >/dev/null
+out=$(at_prompt '\n\n\n\n\n\nn\n' "$top")
+check "hidden: the commit question names the repository without them" "printf '%s' \"\$out\" | grep -q 'Commit these .* repo at .*/abcde (only these' && printf '%s' \"\$out\" | no_hidden && ! printf '%s' \"\$out\" | grep -q \$'\\e'"
+out=$(LC_ALL=C.UTF-8 bash "$ROOT/install.sh" $'-x\302\233y\342\200\256z' 2>&1); rc=$?
+check "hidden: an unknown option is named without them" "[ $rc -eq 2 ] && printf '%s' \"\$out\" | grep -q '^Unknown option: -xyz ' && printf '%s' \"\$out\" | no_hidden"
+p=$(new); locked="$p/"$'a\302\233b\342\200\256c'; mkdir "$locked"; hand_over "$p"; chmod 000 "$locked"; out=$(LC_ALL=C.UTF-8 as_user "$locked"); rc=$?; chmod 700 "$locked"
+check "hidden: a folder that cannot be opened is named without them" "[ $rc -eq 1 ] && printf '%s' \"\$out\" | grep -q 'Cannot open the target folder: .*/abc' && printf '%s' \"\$out\" | no_hidden"
 
 if bwrap --dev-bind / / true 2>/dev/null; then
   d=$(new); mkdir "$d/.claude"; : > "$d/.claude/settings.local.json"; before=$(tree_of "$d")

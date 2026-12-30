@@ -799,3 +799,12 @@ Added 30/12/2026. Text only: no code, service or dependency.
 - **The other three notes** are in `common-mistakes.md`, a supporting file of the `tdd` skill. One line in `SKILL.md` says when to read it, so a task with no outside input, file or connection does not load it.
 - **Size:** both supporting files have a 50-line limit, held by `tests/template_test.sh`.
 - **The STRIDE rule** is in `magos.md`: a planned row names its task and AC ids, never a test name.
+
+# Four quick wins (FEAT-quick-wins) architecture
+
+Added 30/12/2026. No component, dependency or data store is added.
+
+- **Installer text:** in `install.sh`, `clean` (keeps newlines) and `clean_answer` (removes them) share one helper. It removes the UTF-8 bytes of U+0080 to U+009F, U+202A to U+202E and U+2066 to U+2069, the same set as `StripCtl` in `install.ps1`. It repeats until none is left, because taking one out can join the bytes around it into another. Other text is unchanged. It is not proven on bash 3.2 or on a Mac.
+- **Caps line:** `capabilities/autonomous/run.sh` builds it from the budget, turns and seconds after they are checked as numbers. The caps are enforced as before. The budget can overshoot.
+- **Harness text:** the rules and the interview steps are the same in the root and in `template/`. `tests/template_test.sh` holds the wording as text only, and limits `template/CLAUDE.md` to 2400 characters.
+- **Not done:** `eval-set` was not re-run, because it is paid.

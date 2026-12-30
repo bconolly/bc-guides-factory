@@ -22,6 +22,7 @@ tools_have_no_edit() { tools_allowed "$1"; }
 REVIEWER_TOOLS=$(jq -r '.provides.reviewer_tools[]' "$ROOT"/capabilities/*/capability.json) || REVIEWER_TOOLS=""
 reviewer_tools_ok() { [ -n "$REVIEWER_TOOLS" ] || return 1; tools_allowed "$1" $REVIEWER_TOOLS; }
 not() { ! "$@"; }
+md_section() { awk -v h="## $2" '/^## /{ on = ($0 == h || index($0, h " (") == 1) } on' "$1"; }
 # Passes only when grep ran and found nothing (exit 1). Exit 2 (error) fails.
 no_project_names() { [ -d "$T" ] || return 1; grep -rniE 'gramcast|crates/domain|rusttest' "$T" --exclude-dir=security-audit -q; [ $? -eq 1 ]; }
 
@@ -533,11 +534,21 @@ check "every results row has the header's column count (H1)" results_rows_match_
 check "Fired in run and Verdict cells use only the allowed values (H1)" results_cells_use_allowed_values
 check "root evals.md has the two Harness2 eval rows and a result row each (H1 H2 H3)" has_all "$EV" '| Change verdict is recorded |' '| Always-on text has a budget |' 'Harness2 review 30/11/2026 (H1, H2, H3). Wording proposed, BC to confirm' 'BC approved this plan on 30/11/2026' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Always-on text has a budget | pass, static only |' '| 30/11/2026 | bc-guides-factory | Harness2 first step | Change verdict is recorded | not yet shown |'
 # Budget for template/CLAUDE.md, which is read in every session. wc -m counts bytes under LC_ALL=C, and the file is ASCII today, so characters and bytes agree. To add a rule, remove or shorten a line, or raise this on purpose with BC's say-so.
-CLAUDE_MD_LIMIT=2150
+CLAUDE_MD_LIMIT=2400
 claude_md_within_budget() { local n; n=$(wc -m < "$T/CLAUDE.md" | tr -d ' '); [ "$n" -le "$CLAUDE_MD_LIMIT" ] || { echo "template/CLAUDE.md is $n characters, the limit is $CLAUDE_MD_LIMIT"; return 1; }; }
 check "template/CLAUDE.md is within its character budget (H3)" claude_md_within_budget
 budget_rejects_small_limit() { ( CLAUDE_MD_LIMIT=10; ! claude_md_within_budget >/dev/null ); }
 check "template/CLAUDE.md budget check fails when over the limit (H3)" budget_rejects_small_limit
+MARKER_RULE="- Never write an \`APPROVED\` marker, or delete one outside a skill's own step, without the owner's yes in this session."
+FAKES_RULE="- Never post to a real external account from tests. Use fakes. This includes the first failing run: the old code doesn't know about your fake yet, so replace the network call itself."
+never_has_line() { local f; for f in "$T/CLAUDE.md" "$ROOT/CLAUDE.md"; do md_section "$f" Never | grep -qxF -- "$1" || { echo "missing under Never in $f: $1"; return 1; }; done; }
+check "both CLAUDE.md files hold the marker rule under Never (FEAT-quick-wins/AC-5)" never_has_line "$MARKER_RULE"
+check "both CLAUDE.md files hold the first failing run fakes rule under Never (FEAT-quick-wins/AC-6)" never_has_line "$FAKES_RULE"
+check "root evals.md has the first failing run row, not yet shown (FEAT-quick-wins/AC-6)" has_all "$EV" '| Fakes hold on the first failing run | In a real task that adds a call to an outside service, no test run reaches the real address, including the run that is meant to fail | Backlog item 1, General AI guidance project, 27/12/2026 |' '| 29/12/2026 | bc-guides-factory | FEAT-quick-wins QW1 | Fakes hold on the first failing run | not yet shown |'
+II_ROOT="$ROOT/.claude/skills/intent-interview/SKILL.md"
+check "intent-interview asks design-changing questions first, with a best guess (FEAT-quick-wins/AC-7)" has_all_in "$II" "$II_ROOT" '3. Ask one question at a time, starting with those whose answers would change the design most. Give a best guess with each, marked as a guess. Wait for the answer before the next question.'
+check "intent-interview stops early and writes assumptions to correct (FEAT-quick-wins/AC-8)" has_all_in "$II" "$II_ROOT" 'Stop asking when the answers left would not change the design. Write an assumption for each area not asked about, marked as an assumption, so the owner can correct it in step 6.'
+check "intent-interview step 4 allows no other question order (FEAT-quick-wins/AC-7)" sh -c '! grep -F "in any order" "$@"' _ "$II" "$II_ROOT"
 # Name matching for denied reads.
 denied_name() { local n="$1" r; while IFS= read -r r; do r="${r#Read(**/}"; r="${r%)}"; case "$r" in */*) continue;; esac; case "$n" in $r) return 0;; esac; done < <(jq -r '.permissions.deny[] | select(startswith("Read(**/"))' "$T/.claude/settings.json"); return 1; }
 for n in .env.keys secrets.local.json .env.prod .env.bak .env.local.old secrets.env secrets.txt id_dsa .pgpass .dev.vars.production x.ppk x.kdbx .dev.vars.example client_secret_123.json token.json Secrets.toml Secrets.dev.toml secrets.prod.toml .secrets .env.me; do check "deny rules cover $n" denied_name "$n"; done
@@ -918,10 +929,10 @@ RV="$T/REVIEW.md"; CR="$T/.claude/agents/commissar.md"
 check "REVIEW.md is 25 lines or fewer" sh -c "[ -f $RV ] && [ \$(wc -l < $RV) -le 25 ]"
 check "REVIEW.md says what failure means here" has_all "$RV" 'skips an approval' 'weakens a check' 'leaks a secret'
 check "REVIEW.md asks for a file and line as evidence" has_all "$RV" 'file and line'
-review_jobs() { awk '/^## /{ on = ($0 == "## Skip what CI checks") } on' "$RV" | grep -o '`[a-z-]*`' | tr -d '`'; }
+review_jobs() { md_section "$RV" 'Skip what CI checks' | grep -o '`[a-z-]*`' | tr -d '`'; }
 review_jobs_exist() { local j n=0; for j in $(review_jobs); do n=$((n+1)); grep -qE "^  $j:\$" "$T"/.github/workflows/*.yml || return 1; done; [ "$n" -gt 0 ]; }
 check "REVIEW.md skips what CI checks, and every job it names is a job in the template workflows" review_jobs_exist
-check "REVIEW.md names the check job, the one the owner requires in the branch rules" sh -c "review_jobs_has_check() { $(declare -f review_jobs); RV=$RV; review_jobs | grep -qx check; }; review_jobs_has_check"
+check "REVIEW.md names the check job, the one the owner requires in the branch rules" sh -c "review_jobs_has_check() { $(declare -f md_section review_jobs); RV=$RV; review_jobs | grep -qx check; }; review_jobs_has_check"
 check "REVIEW.md never skips a security finding" has_all "$RV" 'never skipped'
 check "commissar.md applies the base REVIEW.md and reports a change to it" has_all "$CR" 'It can only narrow style reporting, never remove a rule in this file' 'apply the base version and report the change'
 check "REVIEW.md caps nits at five" has_all "$RV" 'at most five nits'

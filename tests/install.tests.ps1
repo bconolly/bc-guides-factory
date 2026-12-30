@@ -623,7 +623,11 @@ $OldBase = Txt (Join-Path $Root 'tests/fixtures/claude-md-old-base.md'); $Failed
 $d = NewDir; BaseInstall $d; $proj = [regex]::Match((Txt "$d/CLAUDE.md"), '(?ms)^## Project.*\z').Value
 Put "$d/CLAUDE.md" ($OldBase + "- my own agents rule`n`n" + $proj); Put "$d/$BaseDir/CLAUDE.md" $OldBase; $orig = Txt "$d/CLAUDE.md"
 $r = Up $d; $new = Txt "$d/CLAUDE.md"; $r2 = Up $d
-Check 'old base: every owner line is kept, in order, including the whole old Agents section and the owner line in it' ((-not $r.Threw) -and (Subseq $orig $new) -and ($new -cmatch '(?m)^## Agents \(see \.claude/agents\)') -and ($new -cmatch '(?m)^- my own agents rule'))
+$fakes = '(?m)^- Never post to a real external account [^\r\n]*'
+$oldFakes = [regex]::Match($OldBase, $fakes).Value; $newFakes = [regex]::Match((Txt "$TmplDir/CLAUDE.md"), $fakes).Value
+$hit = 0; $want = @(foreach ($l in ($orig -split "`n")) { if ($oldFakes -and ($l.TrimEnd("`r") -ceq $oldFakes)) { $hit++; $newFakes + $l.Substring($oldFakes.Length) } else { $l } }) -join "`n"
+if (($hit -ne 1) -or -not $newFakes) { Write-Host 'no fakes line to reword in the old base, the project CLAUDE.md or template/CLAUDE.md' }
+Check 'old base: every owner line is kept, in order, including the whole old Agents section and the owner line in it' ((-not $r.Threw) -and ($hit -eq 1) -and [bool]$newFakes -and (Subseq $want $new) -and ($new -cmatch '(?m)^## Agents \(see \.claude/agents\)') -and ($new -cmatch '(?m)^- my own agents rule'))
 Check 'old base: the new Review loop section is added once, and the old failed-check line stays in Agents until the owner deletes it' (((Cnt $new '^## Review loop\r?$') -eq 1) -and ((Cnt $new ('^' + (Rx $FailedChk))) -eq 1) -and ((Cnt $new ('^' + (Rx ($FailedChk -replace 'developer', 'techmarine')))) -eq 1) -and ($r.Out -cmatch '(?m)^  added to CLAUDE\.md: ## Review loop\r?$'))
 Check 'old base: the note says your own lines are kept, and the base moves on so a second upgrade is quiet' (($r.Out -cmatch '(?m)^CLAUDE\.md: your own lines are kept\.') -and ((Sha "$TmplDir/CLAUDE.md") -ceq (Sha "$d/$BaseDir/CLAUDE.md")) -and ($r2.Out -cmatch 'Already up to date'))
 Check "old base: no 'the template no longer has' note is printed for a line of the dropped Agents section" ($r.Out -cnotmatch 'the template no longer has')
