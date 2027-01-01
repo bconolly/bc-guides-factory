@@ -1,0 +1,12 @@
+# Harness changes: FEAT-prompt-audit
+
+| Date | Slice | Task | Item | Change | Reason | AC |
+|---|---|---|---|---|---|---|
+| 30/12 | PA1 | FEAT-prompt-audit-T2 | template/.claude/skills/simplify/SKILL.md | changed | The session checks the four angles itself and starts read-only subagents only when a large diff spans unrelated modules, one for each independent part with all four angles, then looks for repeats across the parts. The angles and the hand-off to the techmarine do not change. | AC-2 |
+| 30/12 | PA1 | FEAT-prompt-audit-T2 | tests/template_test.sh | changed | Adds checks for the new simplify wording, for no fixed launch of four subagents and for the README line. No check removed or weakened. | AC-2, AC-8 |
+| 30/12 | PA1 | FEAT-prompt-audit-T3 | template/.claude/agents/commissar.md | changed | The description says the review covers one task or a slice marked for one review, and runs after every techmarine task or once at the end of a slice the approved plan marks. The body does not change. | AC-3, AC-6 |
+| 30/12 | PA1 | FEAT-prompt-audit-T3 | template/.claude/agents/inquisitor.md | changed | The description says the review covers one task or a slice marked for one review, and runs after every techmarine task or once at the end of a slice the approved plan marks. The body does not change. | AC-3, AC-6 |
+| 30/12 | PA1 | FEAT-prompt-audit-T3 | tests/template_test.sh | changed | Adds one check that both reviewer descriptions say when they run, naming the approved plan's mark. No check removed or weakened. | AC-3, AC-6, AC-8 |
+| 01/01 | PA3 | FEAT-prompt-audit-T6 | template/.claude/skills/bugfix/SKILL.md | changed | Step 10 moves to item-mode.md beside the skill. A one-line step 10 keeps the condition and says to read the file before step 1, and the Purpose line names it. No rule, confirmation or stop is reworded. | AC-4, AC-5, AC-6 |
+| 01/01 | PA3 | FEAT-prompt-audit-T6 | template/.claude/skills/bugfix/item-mode.md | added | Companion file for item mode: a title, a note on step numbers and the step 10 lines word for word. | AC-4, AC-7 |
+| 01/01 | PA3 | FEAT-prompt-audit-T6 | tests/template_test.sh | changed | Checks on moved text read item-mode.md, absent-text and em dash checks read both files, the one-home and take-turns checks read every skill Markdown file, and the root comparison names item-mode.md. Adds checks for the pointer, the companion and no line left in both. No check removed or weakened. | AC-4, AC-5, AC-6, AC-8 |

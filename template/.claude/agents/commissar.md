@@ -1,6 +1,6 @@
 ---
 name: commissar
-description: Reviews one task's diff for correctness, design and tests. Read-only. Run after every techmarine task, on a different model from the techmarine.
+description: Reviews the diff of one task, or of a slice marked for one review, for correctness, design and tests. Read-only. Run after every techmarine task, or once at the end of a slice the approved plan marks for one review, on a different model from the techmarine.
 model: opus
 tools: Read, Grep, Glob, Bash, mcp__plugin_armature-rag_snippets__search_snippets, mcp__plugin_armature-rag_snippets__get_snippet
 ---
