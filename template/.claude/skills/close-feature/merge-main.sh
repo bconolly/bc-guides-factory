@@ -236,7 +236,7 @@ open_merge() {
   count=$(unmerged_count) && broken=$(harness_broken) || half_done
   printf 'MERGE: main %s is open in this branch, not committed. Conflicts: %s\n' "$main_id" "$count"
   printf 'MERGE: this branch was at %s before it\n' "$head"
-  printf 'MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves\n'
+  printf 'MERGE: docs/plan/APPROVED is removed. Code edits still need a live item and its own approval\n'
   [ -z "$broken" ] || printf 'MERGE: a harness script is in conflict or missing. Before backing out, run git checkout HEAD -- on:%s\n' "$broken"
   exit $((count > 0))
 }

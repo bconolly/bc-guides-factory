@@ -225,12 +225,13 @@ kept() {
 refuses() { kept 2 "REFUSED: $1"; }
 TERMINAL="OWNER TERMINAL: this step needs the owner's own terminal"
 local_only() { kept 2 "REFUSED: $1"$'\n'"$TERMINAL"; }
+DROPPED='MERGE: docs/plan/APPROVED is removed. Code edits still need a live item and its own approval'
 marker_gone() { [ ! -e "$P/docs/plan/APPROVED" ] && [ ! -L "$P/docs/plan/APPROVED" ] && [ -z "$(git -C "$P" ls-files -- docs/plan/APPROVED)" ]; }
 opens() {
   local conflicts=${1:-0} extra=${2-} head; head=$(git -C "$P" rev-parse HEAD); run
   [ "$RC" = $((conflicts > 0)) ] && [ "$OUT" = "MERGE: main $MAIN_ID is open in this branch, not committed. Conflicts: $conflicts
 MERGE: this branch was at $head before it
-MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves${extra:+$'\n'$extra}" ] || { echo "rc=$RC $OUT"; return 1; }
+$DROPPED${extra:+$'\n'$extra}" ] || { echo "rc=$RC $OUT"; return 1; }
   [ "$(cat "$P/.git/MERGE_HEAD")" = "$MAIN_ID" ] && [ "$(git -C "$P" rev-parse HEAD)" = "$head" ] && marker_gone
 }
 half() { run; [ "$RC" = 4 ] && [ "$OUT" = "FAILED: git did not finish the merge. $1. docs/plan/APPROVED $2" ] || { echo "rc=$RC $OUT"; return 1; }; }
@@ -251,8 +252,11 @@ approve() {
     echo item/F1 >> "$P/docs/plan/items/F1/APPROVED" && commit
 }
 code_edit() { printf '{"tool_input":{"file_path":"%s"}}' "$P/src.rs" | CLAUDE_PROJECT_DIR="$P" bash "$P/$GATE"; }
-gate_shuts() { [ -z "$(code_edit)" ] && opens && grep -q '"deny"' <<<"$(code_edit)"; }
-t2 "main is left open, not committed, and the plan gate then refuses a code edit" 'approve; upstream "put new-on-main"' gate_shuts
+code_stays_open() { [ -z "$(code_edit)" ] && opens && [ -z "$(code_edit)" ]; }
+t2 "main is left open, not committed, and the plan gate still allows the live item's code edit" 'approve; upstream "put new-on-main"' code_stays_open
+closed_stays_shut() { opens && grep -q '"deny"' <<<"$(code_edit)"; }
+t2 "after main is brought in, a closed feature's branch still refuses a code edit" \
+  'approve; mkdir -p "$P/docs/plan/archive"; g mv docs/plan/items/F1 docs/plan/archive/F1; put docs/plan/items/.gitkeep; commit; upstream "put new-on-main"' closed_stays_shut
 merged_as_designed() {
   opens && [ -f "$P/new-on-main" ] && [ -f "$P/mine" ] &&
     [ "$(head -1 "$P/.git/MERGE_MSG")" = "Merge origin/main $MAIN_ID into item/F1" ] && ! grep -q 'secret subject' "$P/.git/MERGE_MSG"
@@ -650,7 +654,7 @@ t2 "a merge that exits 1 with no conflict fails" "$moved" eval "LATE=1 CODE=1 cr
 t2 "a marker that cannot be removed fails" "$moved" crash rm half 'A merge is open' 'is still there'
 t2 "git crashing after removing the marker fails" "$moved" eval "LATE=1 crash rm half 'A merge is open' 'is not there'"
 
-FIXED="^(BACKED OUT: this branch is at [0-9a-f]{40} again, with docs/plan/APPROVED as committed on this branch|MERGE: main [0-9a-f]{40} is open in this branch, not committed\\. Conflicts: [0-9]+|MERGE: this branch (was at [0-9a-f]{40} before it|already holds main [0-9a-f]{40})|MERGE: docs/plan/APPROVED is removed, so code edits stay refused until the owner approves|REFUSED: main adds a file where an ignored file is here\\. Git would overwrite it\\. Move it first|REFUSED: the link check of docs/plan did not pass\\. Run it from the project root, and allow no link under docs/plan)\$"
+FIXED="^(BACKED OUT: this branch is at [0-9a-f]{40} again, with docs/plan/APPROVED as committed on this branch|MERGE: main [0-9a-f]{40} is open in this branch, not committed\\. Conflicts: [0-9]+|MERGE: this branch (was at [0-9a-f]{40} before it|already holds main [0-9a-f]{40})|MERGE: docs/plan/APPROVED is removed\\. Code edits still need a live item and its own approval|REFUSED: main adds a file where an ignored file is here\\. Git would overwrite it\\. Move it first|REFUSED: the link check of docs/plan did not pass\\. Run it from the project root, and allow no link under docs/plan)\$"
 NAMES=(file dir dir/x dir/y other $'ha\nrd' '$(touch pwned)' docs/plan/APPROVED vendor vendor/x)
 edit_tree() {
   local n i name

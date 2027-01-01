@@ -47,7 +47,7 @@ close_says() {
   out=$(CLAUDE_PROJECT_DIR="$P" bash "$P/.claude/skills/close-feature/close-check.sh" "$id" 2>&1); rc=$?
   [ "$out" = "$want" ] && [ "$rc" = "$([ "$want" = 'CLOSE CHECK: ok' ]; echo $?)" ] || { echo "rc=$rc $out"; return 1; }
 }
-STALE='CLOSE: docs/plan/APPROVED does not match the shared files'
+unsigned() { echo "CLOSE: docs/plan/archive/$1/progress.md has no design accepted line: ask the owner about the shared design changes"; }
 live() { echo "CLOSE: docs/plan/items/$1 still exists: move the whole folder to docs/plan/archive/$1"; }
 close_refuses_live() {
   local out
@@ -125,6 +125,8 @@ approve_and_build() {
   check "$id: the close check refuses a live item" close_refuses_live "$id"
 }
 
+record_yes() { local a="$P/docs/plan/archive/$1"; sign_design "$a/progress.md" && tree_of "$a" > "$W/$1.tree"; }
+
 fold() {
   local f
   for f in intent architecture ux security; do echo "$1: folded into $f" >> "$P/docs/plan/$f.md"; done
@@ -133,16 +135,17 @@ fold() {
 close_feature() {
   local id=$1 d="$P/docs/plan/items/$1" a="$P/docs/plan/archive/$1"
   fold "$id"
-  check "$id: folding makes the old root approval stale for the gate" code_shut
+  check "$id: folding the shared files leaves the open feature's code open" code_open
   check "$id: and for the close check" close_says "$id" "$(live "$id")" \
-    "CLOSE: docs/plan/archive/$id is not a folder of its own" "$STALE"
+    "CLOSE: docs/plan/archive/$id is not a folder of its own"
   tree_of "$d" > "$W/$id.tree"
   mkdir -p "$P/docs/plan/archive" && g mv "$d" "$a"
   mkdir -p "$P/docs/plan/items" && { [ -n "$(git -C "$P" ls-files docs/plan/items)" ] || touch "$P/docs/plan/items/.gitkeep"; }
   check "$id: code is refused as soon as the folder is archived" code_shut
-  check "$id: the close check names the root marker" close_says "$id" "$STALE"
-  skill "$SHARED_APPROVE"
-  check "$id: the close check is ok once the root marker is rewritten" close_says "$id" 'CLOSE CHECK: ok'
+  check "$id: the close check names the missing design line" close_says "$id" "$(unsigned "$id")"
+  check "$id: the move keeps the folder whole" archive_whole "$id"
+  record_yes "$id"
+  check "$id: the close check is ok once the yes is recorded, with no root marker yes" close_says "$id" 'CLOSE CHECK: ok'
   check "$id: code stays refused on the closed branch" code_shut
   check "$id: the closed branch can still edit docs/plan" allowed "$P" "$P/docs/plan/intent.md"
   check "$id: the stop hooks are quiet after close" stops_quiet
@@ -209,7 +212,6 @@ open_feature claude/d FEAT-d
 check "the first of two open features merges" merge_to_main item/FEAT-c
 g switch claude/d
 SHARED=(docs/plan/{intent,architecture,ux,security}.md)
-NO_MARKER='CLOSE: docs/plan/APPROVED is missing, a link, not a regular file or unreadable'
 check "FEAT-d: the tree is clean before it merges main" test -z "$(git -C "$P" status --porcelain)"
 check "the second one's merge of main conflicts" eval '! g merge main'
 check "FEAT-d: that merge is aborted" g merge --abort
@@ -225,25 +227,27 @@ check "FEAT-d: the gate and close check answer as before the merge" closed_answe
 merges_open second
 (cd "$P" && sed -i '/^<<<<<<< /d; /^=======$/d; /^>>>>>>> /d' "${SHARED[@]}")
 check "FEAT-d: the skill's step 2 command passes after the script removed the marker" skill "$DROP_MARKER"
-g add -- "${SHARED[@]}"
+RECORD="$P/docs/plan/archive/FEAT-d/progress.md"
+unsign_design "$RECORD"
+g add -- "${SHARED[@]}" "$RECORD"
 check "FEAT-d: the merge is committed without a path or a root marker" g commit -qm 'merge main'
 check "after the merge commit code is refused" code_shut
-check "FEAT-d: the close check names the missing marker" close_says FEAT-d "$NO_MARKER"
+check "FEAT-d: after a conflict in the design files the close check wants a new yes" close_says FEAT-d "$(unsigned FEAT-d)"
 
 g switch -c item/probe
 new_item probe
 skill "$ITEM_APPROVE" probe
-check "with no root marker an approved item opens no code" code_shut
+check "with no root marker an approved item opens code" code_open
 skill "$SHARED_APPROVE"
-check "and the root marker is all it was missing" code_open
+check "and writing the root marker changes nothing" code_open
 rm -rf "$P/docs/plan/items/probe" "$P/docs/plan/APPROVED"
 g switch claude/d
 
 (cd "$P" && sed -i '/^FEAT-d:/d' "${SHARED[@]}")
 fold FEAT-d
-check "FEAT-d: folding again still needs a new root marker" close_says FEAT-d "$NO_MARKER"
-skill "$SHARED_APPROVE"
-check "FEAT-d: the close check is ok after the new approval" close_says FEAT-d 'CLOSE CHECK: ok'
+check "FEAT-d: folding again still needs the new yes" close_says FEAT-d "$(unsigned FEAT-d)"
+record_yes FEAT-d
+check "FEAT-d: the close check is ok after the new yes, with no root marker" close_says FEAT-d 'CLOSE CHECK: ok'
 check "FEAT-d: the second close commit leaves no live folder in git" close_commit FEAT-d
 for id in FEAT-c FEAT-d; do
   check "$id's archive is there after the second close" archive_whole "$id"

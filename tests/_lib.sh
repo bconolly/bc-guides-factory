@@ -200,6 +200,9 @@ ROOT_AT='"$h" > docs/plan/APPROVED'; ITEM_AT='"$b" > docs/plan/items/<id>/APPROV
 ARCH_AT='mkdir -p docs/plan/archive'; LEGACY_AT='mkdir -p docs/plan && printf'
 PLAN_AT='> docs/plan/items/<id>/plan.md'; SEC_AT='> docs/plan/items/<id>/security.md'
 CLR=.claude/skills/plan-approval/check-links.sh
+DESIGN_LINE='design accepted, 30/12/2026: "Yes, close it"'
+sign_design() { printf '\n%s\n' "$DESIGN_LINE" >> "$1"; }
+unsign_design() { sed -i.bak '/^design accepted/d' "$1" && rm -f -- "$1.bak"; }
 own_git_env() { export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; }
 fake_git() {
   local dir=$1 real; real=$(command -v git) || return 1

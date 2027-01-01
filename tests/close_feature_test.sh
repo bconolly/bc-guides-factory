@@ -24,7 +24,7 @@ plan_is() {
   [ ! -f "$A/APPROVED" ] || [ -L "$A/APPROVED" ] || sign
   [ -z "${drift:-}" ] || echo drift >> "$A/plan.md"
 }
-progress_is() { rows "$A/progress.md" "$GHEAD" "$@"; }
+progress_is() { rows "$A/progress.md" "$GHEAD" "$@" ${design[@]+"${design[@]}"}; }
 deferred_is() { rows "$A/deferred.md" "${dhead-$DHEAD}" "$@"; }
 note() { printf '%s removed by owner: "%s"' "$1" "${2-drop it}"; }
 removal() { deferred_is; progress_is "$@"; }
@@ -33,10 +33,9 @@ fresh() {
   drop_scratch "${W:?}/p"; P="$W/p"; A="$P/docs/plan/archive/F1"; mkdir -p "$A" "$P/docs/plan/items"
   local f; for f in intent architecture security; do echo "$f" > "$P/docs/plan/$f.md"; done
   cl_install "$P"
-  sign_id=; drift=; unset dhead; : > "$A/APPROVED"
+  sign_id=; drift=; unset dhead; design=('' "$DESIGN_LINE"); : > "$A/APPROVED"
   plan_is "$(prow T1)" "$(prow T2)"; progress_is "$(grow T1 done)" "$(grow T2 done)"
   deferred_is "$(drow 1 'fixed in T2')" "$(drow 2 'dropped by owner, msg: "no"')"
-  approve
 }
 run() { OUT=$(CLAUDE_PROJECT_DIR="$P" bash "$CC" "$@" 2>&1); RC=$?; }
 passes() {
@@ -53,7 +52,7 @@ move_link() { mv "${1:?}" "${2:?}" && ln -s "$2" "$1"; }
 
 case_ "a closed feature passes" : passes
 case_ "a feature with no deferred.md is refused" 'rm "${A:?}/deferred.md"' says 'archive/F1/deferred.md is missing'
-case_ "CRLF rows with odd spacing and markdown pass" 'progress_is "$(grow "**T1**" "**done**")" "$(grow T2 done)"; sed -i "s/|/  |  /2g; s/\$/\r/" "$A/plan.md" "$A/progress.md" "$P/docs/plan/APPROVED"; sign; sed -i "s/\$/\r/" "$A/APPROVED"; sed -i "/^|-/!s/\$/\r/" "$A/deferred.md"' passes
+case_ "CRLF rows with odd spacing and markdown pass" 'progress_is "$(grow "**T1**" "**done**")" "$(grow T2 done)"; sed -i "s/|/  |  /2g; s/\$/\r/" "$A/plan.md" "$A/progress.md"; sign; sed -i "s/\$/\r/" "$A/APPROVED"; sed -i "/^|-/!s/\$/\r/" "$A/deferred.md"' passes
 case_ "slice rows and notes in progress.md are not task rows" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "| slice S1 | judged-fail | msg: \"x\" |" "" "repro-before: \"a | b\""' passes
 case_ "fenced rows and an example row in plan.md are not tasks" 'plan_is "$(prow "(example) T9")" "$(prow T1)" "$(prow T2)" "" "\`\`\`" "$(prow T8)" "\`\`\`"' passes
 
@@ -138,13 +137,24 @@ case_ "an items/ that is not a folder is refused" 'rmdir "${P:?}/docs/plan/items
 case_ "no items/ folder is fine" 'rmdir "${P:?}/docs/plan/items"' passes
 
 for f in intent architecture security; do
-  case_ "a changed $f.md makes the root marker stale" 'echo more >> "$P/docs/plan/$f.md"' says 'APPROVED does not match the shared files'
+  case_ "a changed $f.md makes no difference to the close check" 'echo more >> "$P/docs/plan/$f.md"' passes
+  case_ "a missing shared $f.md is named" 'rm "${P:?}/docs/plan/${f:?}.md"' says "docs/plan/$f.md is missing"
+  case_ "a linked shared $f.md is refused" 'move_link "$P/docs/plan/$f.md" "$P/m"' says "docs/plan/$f.md is missing, a link"
 done
-case_ "a missing shared file is named" 'rm "${P:?}/docs/plan/security.md"' says 'docs/plan/security.md is missing'
-case_ "a missing root marker is named" 'rm "${P:?}/docs/plan/APPROVED"' says 'docs/plan/APPROVED is missing'
-case_ "a linked root marker is refused" 'move_link "$P/docs/plan/APPROVED" "$P/m"' says 'docs/plan/APPROVED is missing, a link'
-case_ "every reason is named, not only the first" 'progress_is "$(grow T1 built)"; deferred_is "$(drow 7 open)"; mkdir "$P/docs/plan/items/F1"; echo x >> "$P/docs/plan/intent.md"; rm "${A:?}/APPROVED"' \
-  says 'task T1 is built' 'task T2 has no row' 'T1-code-7 is open' 'items/F1 still exists' 'APPROVED does not match' 'archive/F1/APPROVED is missing'
+for edit in 'echo junk > "$P/docs/plan/APPROVED"' 'printf "x\0\n" > "$P/docs/plan/APPROVED"' 'ln -s nowhere "$P/docs/plan/APPROVED"'; do
+  case_ "the root marker is not read: $edit" "$edit" passes
+done
+NONE='archive/F1/progress.md has no design accepted line: ask the owner about the shared design changes'
+TWICE='archive/F1/progress.md has more than one design accepted line'
+EMPTY='archive/F1/progress.md has a design accepted line with no words'
+BADLINE='archive/F1/progress.md has a design accepted line that is not'
+case_ "a missing design accepted line is named in full" 'design=(); progress_is "$(grow T1 done)" "$(grow T2 done)"' only "docs/plan/$NONE"
+case_ "two design accepted lines are refused" 'design+=("$DESIGN_LINE"); progress_is "$(grow T1 done)" "$(grow T2 done)"' says "$TWICE"
+case_ "a design accepted line with no words is refused" 'design=("design accepted, 30/12/2026: \" \""); progress_is "$(grow T1 done)" "$(grow T2 done)"' says "$EMPTY"
+case_ "a malformed design accepted line is refused and not echoed" 'design=("design accepted: \"zebra\""); progress_is "$(grow T1 done)" "$(grow T2 done)"' \
+  only "docs/plan/$BADLINE 'design accepted, <dd/mm/yyyy>: \"<words>\"'"
+case_ "every reason is named, not only the first" 'design=(); progress_is "$(grow T1 built)"; deferred_is "$(drow 7 open)"; mkdir "$P/docs/plan/items/F1"; rm "${P:?}/docs/plan/intent.md" "${A:?}/APPROVED"' \
+  says 'task T1 is built' 'task T2 has no row' 'T1-code-7 is open' 'items/F1 still exists' 'docs/plan/intent.md is missing' 'archive/F1/APPROVED is missing' "$NONE"
 
 starved() { OUT=$(trap '' XFSZ; ulimit -f 0; CLAUDE_PROJECT_DIR="$P" BASH_COMPAT=50 bash "$CC" F1 2>&1); RC=$?; }
 starved_refuses() { starved; [ "$RC" = 1 ] && grep -q 'T2 is building' <<<"$OUT" && grep -q 'T1-code-7 is open' <<<"$OUT" || { echo "rc=$RC $OUT"; return 1; }; }
@@ -180,13 +190,12 @@ for f in APPROVED plan.md progress.md deferred.md; do
   case_ "a NUL byte in $f is refused" 'printf "x\0\n" >> "$A/$f"' says "archive/F1/$f holds a NUL byte"
   case_ "a CR inside a line of $f is refused" 'printf "x\ry\n" >> "$A/$f"' says "archive/F1/$f holds a NUL byte or a CR inside a line"
 done
-for k in 'hash-object --no-filters -- */intent.md*' '*--stdin*'; do
+unhashed() {
   fresh; mkdir "$W/fakegit"
-  check "the fake git works: $k" fake_git "$W/fakegit" "$k"
-  PATH="$W/fakegit:$PATH" check "a failing git hash of the shared files is refused: $k" says 'git cannot hash the shared files'
-  rm -r "${W:?}/fakegit"
-done
-case_ "a NUL byte in the root marker is refused" 'printf "x\0\n" >> "$P/docs/plan/APPROVED"' says 'docs/plan/APPROVED holds a NUL byte'
+  fake_git "$W/fakegit" '*--stdin*' || return 1
+  PATH="$W/fakegit:$PATH" passes; local rc=$?; rm -r "${W:?}/fakegit"; return "$rc"
+}
+check "the close check computes no hash of the shared files" unhashed
 
 UNSIGNED='archive/F1/APPROVED does not match'
 case_ "a task deleted from the plan after approval is noticed" 'rows "$A/plan.md" "$PHEAD" "$(prow T1)"' says "$UNSIGNED"
@@ -211,37 +220,38 @@ reader_needed() {
   done
 }
 check "the close check refuses to run without the shared id rule" reader_needed
+check "the close check holds the empty-words test once" test "$(grep -cF '[^ \t\r"]' "$CC")" = 1
 
 GATE="$ROOT/template/.claude/hooks/plan-gate.sh"
 both() {
-  local want=$1 out gate=1
+  local out gate=1
   out=$(printf '{"tool_input":{"file_path":"%s/src/a.rs"}}' "$P" | CLAUDE_PROJECT_DIR="$P" bash "$GATE")
   [ -n "$out" ] || gate=0
-  run F1
-  [ "$gate" = "$want" ] && [ "$RC" = "$want" ] || { echo "wanted $want, gate=$gate close=$RC: $out $OUT"; return 1; }
+  [ "$gate" = 0 ] || { echo "the gate is shut: $out"; return 1; }
+  passes
 }
 gated() {
-  local name=$1 want=$2 edit=$3 m
+  local name=$1 edit=$2 m
   fresh; git init -q -b item/F2 "$P"; mkdir "$P/docs/plan/items/F2"; cp "$A/plan.md" "$P/docs/plan/items/F2/"; approve_item items/F2 F2
-  m="$P/docs/plan/APPROVED"; eval "$edit"
-  check "the gate and the close check agree on a root marker $name" both "$want"
+  approve; m="$P/docs/plan/APPROVED"; eval "$edit"
+  check "the gate stays open and the close check ignores a root marker $name" both
 }
-gated "as approved" 0 :
-gated "with CRLF line ends" 0 'sed -i "s/\$/\r/" "$m"'
-gated "with spaces and tabs around the hash" 0 'sed -i "2s/.*/ \t&  /" "$m"'
-gated "with another hash" 1 'sed -i "2s/.*/abc/" "$m"'
-gated "with the hash in upper case" 1 'sed -i "2s/.*/\U&/" "$m"'
-gated "with the hash on line 1" 1 'sed -i 1d "$m"'
-gated "with no line 2" 1 'sed -i 2d "$m"'
-gated "older than a shared file" 1 'echo more >> "$P/docs/plan/security.md"'
-gated "that is a link" 1 'move_link "$m" "$P/m"'
-gated "that is missing" 1 'rm "$m"'
+gated "as approved" :
+gated "with CRLF line ends" 'sed -i "s/\$/\r/" "$m"'
+gated "with spaces and tabs around the hash" 'sed -i "2s/.*/ \t&  /" "$m"'
+gated "with another hash" 'sed -i "2s/.*/abc/" "$m"'
+gated "with the hash in upper case" 'sed -i "2s/.*/\U&/" "$m"'
+gated "with the hash on line 1" 'sed -i 1d "$m"'
+gated "with no line 2" 'sed -i 2d "$m"'
+gated "older than a shared file" 'echo more >> "$P/docs/plan/security.md"'
+gated "that is a link" 'move_link "$m" "$P/m"'
+gated "that is missing" 'rm "$m"'
 
 for word in state status; do
   case_ "a task row whose state is '$word' is not a header" 'progress_is "$(grow T1 done)" "$(grow T2 done)" "$(grow T9 "$word")"' says "task T9 is $word, not done"
 done
 case_ "a first row that only has a header's state is not a header" 'rows "$A/progress.md" "$(grow T9 state)" "$(grow T1 done)" "$(grow T2 done)"' says 'task T9 is state, not done'
-case_ "the harness header spellings are skipped" 'rows "$A/progress.md" "| Task | Status | Turn | Verdicts |" "|---|---|---|---|" "$(grow T1 done)" "$(grow T2 done)"' passes
+case_ "the harness header spellings are skipped" 'rows "$A/progress.md" "| Task | Status | Turn | Verdicts |" "|---|---|---|---|" "$(grow T1 done)" "$(grow T2 done)" "" "$DESIGN_LINE"' passes
 
 hostile_refused() {
   local id
@@ -287,12 +297,12 @@ gen_case() {
   if rarely; then pick "${STRAY[@]}"; GL+=("$PICK"); want+=('progress.md line'); fi
   if rarely; then pick "${STRAY[@]}"; DL+=("$PICK"); want+=('deferred.md line'); fi
   if rarely; then dhead=; want+=('deferred.md has no table header'); fi
+  if [ $((RANDOM % 8)) = 0 ]; then design=(); want+=('has no design accepted line'); fi
   if rarely; then drift=1; want+=("$UNSIGNED"); elif rarely; then sign_id=F2; want+=("$UNSIGNED"); fi
   write_rows
   if rarely; then pick progress.md deferred.md; printf 'x\0\n' >> "$A/$PICK"; want+=("$PICK holds a NUL byte"); fi
   if [ $((RANDOM % 8)) = 0 ]; then pick APPROVED plan.md progress.md deferred.md; rm "${A:?}/${PICK:?}"; want+=("archive/F1/$PICK is missing"); fi
   if [ $((RANDOM % 8)) = 0 ]; then mkdir "$P/docs/plan/items/F1"; want+=('items/F1 still exists'); fi
-  if [ $((RANDOM % 8)) = 0 ]; then echo x >> "$P/docs/plan/intent.md"; want+=('docs/plan/APPROVED does not match'); fi
 }
 write_rows() {
   [ ! -f "$A/plan.md" ] || plan_is ${PL[@]+"${PL[@]}"}
@@ -310,7 +320,7 @@ expected() {
   local drop='^$'
   [ ${#want[@]} != 0 ] || return 0
   [ -f "$A/progress.md" ] && [ -f "$A/plan.md" ] || drop+='|^task |^progress\.md line'
-  [ -f "$A/progress.md" ] || drop+='|^progress\.md holds'
+  [ -f "$A/progress.md" ] || drop+='|^progress\.md holds|design accepted'
   [ -f "$A/deferred.md" ] || drop+='|^deferred\.md|^T1-code'
   [ -f "$A/plan.md" ] && [ -f "$A/APPROVED" ] || drop+='|F1/APPROVED does not match'
   printf '%s\n' "${want[@]}" | grep -vE -- "$drop"
@@ -354,6 +364,51 @@ prop_read_only() {
     [ "$(tree_of "$P")" = "$before" ] || { echo "case $c changed the project: $OUT"; return 1; }
   done
 }
+design_words() {
+  local n=$((RANDOM % 8)) i; WORDS=''
+  for ((i = 0; i < n; i++)); do pick "$@"; WORDS+=$PICK; done
+}
+design_line() {
+  local date head tail
+  printf -v date '%02d/%02d/%04d' $((1 + RANDOM % 28)) $((1 + RANDOM % 12)) $((2000 + RANDOM % 100))
+  head="design accepted, $date: "
+  pick '' '' ' ' $'\t' $'\r'; tail=$PICK
+  design_words a Z 9 ' ' . , : "'" '"' '*' '$' é 'design accepted'
+  pick yes ok 1 é; WORDS=${WORDS:0:RANDOM % (${#WORDS} + 1)}$PICK$WORDS
+  case $1 in
+    good) LINE="$head\"$WORDS\"$tail" ;;
+    empty) design_words ' ' $'\t' '"'; LINE="$head\"$WORDS\"$tail" ;;
+    bad) pick "design accepted: \"$WORDS\"" "design accepted $date: \"$WORDS\"" "design accepted, $date \"$WORDS\"" \
+          "design accepted, ${date:1}: \"$WORDS\"" "design accepted, ${date:0:8}: \"$WORDS\"" "design accepted, ${date//\//-}: \"$WORDS\"" \
+          "${head}${WORDS//\"/}" "${head}\"${WORDS//\"/}" "${head}${WORDS//\"/}\"" "${head}\"" "${head}\"$WORDS\" later" "$head" 'design accepted'; LINE=$PICK ;;
+    *) pick " $head\"$WORDS\"" "- $head\"$WORDS\"" "Design accepted, $date: \"$WORDS\"" "see $head\"$WORDS\"" \
+          "overlap F2 go ahead, $date: \"$WORDS\"" 'a note' ''; LINE=$PICK ;;
+  esac
+}
+prop_design() {
+  local c i n kind count only_kind want passed=0 refused=0
+  fresh
+  for ((c = 1; c <= 200; c++)); do
+    design=(); count=0; only_kind=; pick 0 1 1 1 2 3; n=$PICK
+    for ((i = 0; i < n; i++)); do
+      pick good good good empty bad other; kind=$PICK; design_line "$kind"; design+=("$LINE")
+      [ "$kind" = other ] || { count=$((count + 1)); only_kind=$kind; }
+    done
+    case $count:$only_kind in
+      1:good) want= ;; 1:empty) want=$EMPTY ;; 1:bad) want=$BADLINE ;; 0:*) want=$NONE ;; *) want=$TWICE ;;
+    esac
+    progress_is "$(grow T1 done)" "$(grow T2 done)" ""; run F1
+    if [ -z "$want" ]; then
+      passed=$((passed + 1)); [ "$RC" = 0 ] && [ "$OUT" = 'CLOSE CHECK: ok' ]
+    else
+      refused=$((refused + 1)); [ "$RC" = 1 ] && [ "$(grep -c . <<<"$OUT")" = 1 ] && grep -qF -- "$want" <<<"$OUT"
+    fi || { printf 'case %s rc=%s %s:' "$c" "$RC" "$OUT"; printf ' [%q]' ${design[@]+"${design[@]}"}; echo; return 1; }
+  done
+  echo "design line property: $passed passing and $refused refused cases"
+  [ "$passed" -ge 30 ] && [ "$refused" -ge 60 ]
+}
+seed_rng 20261230
+check "property: the close check passes exactly when one well-formed design accepted line with words is there (200 cases)" prop_design
 seed_rng 20261225
 check "property: exit 0 exactly when every condition holds, and each bad part is named (150 cases)" prop_exit
 check "property: row order and a zero file-size limit never change the result (50 cases)" prop_order
