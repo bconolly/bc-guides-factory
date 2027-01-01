@@ -104,6 +104,17 @@ Built in `FEAT-yagni` (#251), 29/12/2026. It replaced slices S2 to S5 and #169.
 - 29/12/2026, owner ("Approve 1 and 2, park 3" on a decision card): a CI check that every MCP server, plugin and marketplace a project turns on is on an allowlist, unchanged and pinned. Design: section SG3 of `docs/plan/items/FEAT-security-gaps/architecture.md`. Pick it up when a project first adds a third-party MCP server or plugin.
 - 29/12/2026, owner ("Accept the upgrade and checks" on a decision card): remove two repeated checks from the template. The approval marker check is in both `close-feature/close-check.sh` and `hooks/plan-gate.sh`; move it to `hooks/item-dir.sh`. The guard for a missing `item-dir.sh` is in both `hooks/review-check.sh` and `hooks/progress-check.sh`; use one loader whose absence also blocks. Then upgrade `armature-monitor`.
 
+### Not ranked yet: from the security standards review
+
+31/12/2026, from a cropped screenshot the owner sent (STIX 2.1, MITRE ATT&CK, CAPEC, CVE, CWE, CPE, OCSF and schema versioning). Owner chose "Add to backlog" on 01/01/2027. Ask for the full text before planning: the cut-off part is about schema versioning. Each rule goes in `template/.claude/agents/` and the root copy, with checks in `tests/template_test.sh`. The owner makes or allows the `.claude/` edits.
+
+- `magos`, any project with stored or shared data: name an owner and a version for each schema, say which changes are compatible, and plan how old data is migrated and tested.
+- `magos`, only a project that exchanges security data: a table that maps each internal field to its standard and version, and lists the fields with no match so that detail is kept. Check the STIX 2.1 details against the final standard first.
+- `inquisitor`, every project: a CWE id on each confirmed finding, inside the severity brackets (`confirmed (high, CWE-89)`) so `check-quotes.sh` still reads the line. Use Base or Variant level where one fits, never a category, and write "CWE unknown" instead of a guess.
+- `inquisitor`, only a project with that table: check that the code matches it, that imported data is validated, and that no data is lost without a record.
+
+Left out: CVE lookups (the CI template runs `cargo audit` and `npm audit`, and the reviewer is offline), and a full standards list in every review. The vendored `security-audit` skill stays as it is.
+
 ### Not ranked yet: from the Osmani review
 
 - 28/12/2026, owner ("Yes please, add them to the backlog"), second look at the Osmani "How to hand Claude Code bigger work" article, tip 5: a fresh agent tries to disprove each blocker, major and confirmed security finding by running code, and reports the commands it ran. Today a finding must quote a real line, but nobody has to show that the failure happens. Minor findings are left out, because it costs extra tokens. After the eval baseline (item 2), so the effect can be measured. To settle in the plan: which agent does it, since the `inquisitor` may only run git commands, and who decides when the two disagree.
